@@ -250,11 +250,19 @@ func (a *App) runToolbar(p *project, run *runEntry) {
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		ui.Part("rerun")
 		if a.runToolButton(a.text.Run.Rerun, icons.RotateCcw, a.colors.Success, run.running || !p.runRerunnable(run)) {
-			ui.After(func() { a.rerunRun(p, run) })
+			ui.After(func() {
+				if a.project == p && !run.running && p.runRerunnable(run) {
+					a.rerunRun(p, run)
+				}
+			})
 		}
 		ui.Part("stop")
 		if a.runToolButton(a.runStopLabel(run), icons.Square, a.theme.Danger, !run.running) {
-			ui.After(func() { a.stopRun(p, run) })
+			ui.After(func() {
+				if a.project == p && run.running {
+					a.stopRun(p, run)
+				}
+			})
 		}
 	})
 }
@@ -277,27 +285,14 @@ func (a *App) runStopLabel(run *runEntry) string {
 // runToolButton declares an action of the Run window's toolbars: its icon in tint, as IDEA tints
 // rerun and stop, dimmed and inert while disabled, and naming the action when the pointer rests
 // on it. It reports a click. Viva's icon buttons draw their icon in the text color, so the
-// toolbars draw their own.
+// toolbars draw their own on top of ui.ButtonBase.
 func (a *App) runToolButton(label string, icon gfx.Icon, tint gfx.Color, disabled bool) bool {
-	return a.runToolIcon(label, icon, tint, false, disabled, gfx.HitOptions{Role: gfx.RoleButton, Disabled: disabled})
-}
-
-// runToolToggle declares a switch of the Run window's toolbars, which keeps the background the
-// Git console's switches take while it is on. It reports a click.
-func (a *App) runToolToggle(label string, icon gfx.Icon, on bool) bool {
-	return a.runToolIcon(label, icon, a.colors.Text, on, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on})
-}
-
-// runToolIcon declares the button runToolButton and runToolToggle share.
-func (a *App) runToolIcon(label string, icon gfx.Icon, tint gfx.Color, on, disabled bool, options gfx.HitOptions) bool {
-	if !disabled {
-		options.Cursor = gfx.PointerCursorHand
-	}
-	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(), label, options).Tooltip(label)
-	if on {
-		button = button.Background(a.colors.Active)
-	}
+	button := ui.ButtonBase(label).
+		Size(shellHideSize, shellHideSize).Shrink(0).
+		Radius(a.theme.Metrics.RadiusItem()).
+		Disabled(disabled).
+		Tooltip(label).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	if !disabled {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
 	}
@@ -310,6 +305,33 @@ func (a *App) runToolIcon(label string, icon gfx.Icon, tint gfx.Color, on, disab
 		}
 	})
 	return !disabled && button.Clicked()
+}
+
+// runToolSwitch declares a tinted switch of the Run and Tests toolbars on top of Viva's native
+// ui.SwitchBase, keeping the active background while on and exact button hit bounds.
+func (a *App) runToolSwitch(label string, icon gfx.Icon, tint gfx.Color, on bool) bool {
+	state := on
+	button := ui.SwitchBase(&state, label).
+		Size(shellHideSize, shellHideSize).Shrink(0).HitOutset(0, 0, 0, 0).
+		Radius(a.theme.Metrics.RadiusItem()).
+		Tooltip(label).
+		Pressed(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
+	if on {
+		button = button.Background(a.colors.Active)
+	} else {
+		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
+	}
+	button.Children(func() {
+		ui.Icon(icon).Size(runToolIcon, runToolIcon).Color(tint)
+	})
+	return button.Changed()
+}
+
+// runToolToggle declares a switch of the Run window's toolbars, which keeps the background the
+// Git console's switches take while it is on. It reports a click.
+func (a *App) runToolToggle(label string, icon gfx.Icon, on bool) bool {
+	return a.runToolSwitch(label, icon, a.colors.Text, on)
 }
 
 // runPanes declares the execution tree beside the selected execution's console, with the divider
@@ -651,7 +673,7 @@ func (a *App) runConsole(p *project, run *runEntry) {
 		run.find.invalidate()
 	}
 	ui.Column().Grow(1).Shrink(1).MinWidth(0).FillHeight().Clip().Children(func() {
-		a.runPerformanceChart(run)
+		a.runPerformanceChart(p, run)
 		if run.find.open {
 			ui.Part("find")
 			a.outputFindBar(p, &run.find, &run.output, &run.console)
@@ -670,52 +692,92 @@ func (a *App) runConsole(p *project, run *runEntry) {
 			toggleWrap: a.toggleRunWrapFromMenu,
 			extra: func(menu *ui.MenuItems) {
 				if menu.Item(a.text.Run.Rerun).Disabled(run.running || !p.runRerunnable(run)).Clicked() {
-					ui.After(func() { a.rerunRun(p, run) })
+					ui.After(func() {
+						if a.project == p && !run.running && p.runRerunnable(run) {
+							a.rerunRun(p, run)
+						}
+					})
 				}
 				if menu.Item(a.runStopLabel(run)).Icon(a.actionIcon(actionicons.Stop)).Disabled(!run.running).Clicked() {
-					ui.After(func() { a.stopRun(p, run) })
+					ui.After(func() {
+						if a.project == p && run.running {
+							a.stopRun(p, run)
+						}
+					})
 				}
 				menu.Separator()
 				if menu.Item(a.text.Run.Snapshot.Menu).Clicked() {
-					ui.After(func() { a.snapshotRunOutput(p, run) })
+					ui.After(func() {
+						if a.project == p {
+							a.snapshotRunOutput(p, run)
+						}
+					})
 				}
 			},
 		}
 		a.outputListWithScroll(p, &run.console, outputScopeRun, a.text.Build.Output, &run.output, 0, a.runWrap, &run.scrollToEnd, &run.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(run.output.empty(), &run.find, &run.console, func() {
+	a.runConsoleActions(p, run.output.empty(), &run.find, &run.console, func() {
+		if run.output.empty() {
+			return
+		}
 		run.console.ScrollToEnd()
 		run.scrollToEnd = true
-	}, clearConsole)
+	}, func() {
+		if run.output.empty() {
+			return
+		}
+		clearConsole()
+	})
 }
 
 // runConsoleActions declares the column of a Run window console's actions on its right, which
 // an execution's console, a plugin's output channel and the Debug window's console share: find,
 // soft-wrap, scroll to the end and clear, off while the console is empty.
-func (a *App) runConsoleActions(empty bool, find *outputFind, view *textview.View, scrollToEnd, clear func()) {
+func (a *App) runConsoleActions(p *project, empty bool, find *outputFind, view *textview.View, scrollToEnd, clear func()) {
 	lang := a.language()
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		ui.Part("find")
 		if a.runToolToggle(i18n.Shared(lang, "desktop.editorFind.find"), icons.Search, find.open) {
 			if find.open {
-				ui.After(func() { a.closeOutputFind(find, surfaceButton) })
+				ui.After(func() {
+					if a.project == p {
+						a.closeOutputFind(find, surfaceButton)
+					}
+				})
 			} else {
 				focused := ui.Canvas().Focused()
-				ui.After(func() { a.openOutputFind(find, view, focused, surfaceButton) })
+				ui.After(func() {
+					if a.project == p {
+						a.openOutputFind(find, view, focused, surfaceButton)
+					}
+				})
 			}
 		}
 		ui.Part("wrap")
 		if a.runToolToggle(i18n.Shared(lang, "git.console.wrap"), icons.WrapText, a.runWrap) {
-			ui.After(a.toggleRunWrap)
+			ui.After(func() {
+				if a.project == p {
+					a.toggleRunWrap()
+				}
+			})
 		}
 		ui.Part("end")
 		if a.runToolButton(i18n.Shared(lang, "git.console.scrollToEnd"), icons.ArrowDownToLine, a.colors.Text, empty) {
-			ui.After(scrollToEnd)
+			ui.After(func() {
+				if a.project == p {
+					scrollToEnd()
+				}
+			})
 		}
 		ui.Part("clear")
 		if a.runToolButton(i18n.Shared(lang, "git.console.clear"), icons.Trash2, a.colors.Text, empty) {
-			ui.After(clear)
+			ui.After(func() {
+				if a.project == p {
+					clear()
+				}
+			})
 		}
 	})
 }

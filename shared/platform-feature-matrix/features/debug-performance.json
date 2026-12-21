@@ -5,7 +5,7 @@
   "capability": "运行时显示目标进程树的处理器和内存曲线，可折叠并记住显示偏好。",
   "owner": "Debug",
   "verification": "用合成运行提供者启动含子进程的任务，等待采样后检查曲线和摘要；折叠后重开窗口检查偏好，停止任务后确认采样结束。",
-  "notes": "采样接入已报告进程号的插件运行会话；调试与测试目标尚无独立采样入口。使用原生 sysinfo.Processes 与 Core processMemory.summarize 统计目标进程树的内存中占用（与状态栏内存监控口径一致）及单核基线 CPU 占用率，不启动 ps 或 PowerShell 子进程。每两秒采样，最多保留一百五十个样本。",
+  "notes": "采样接入已报告进程号的插件运行会话；调试与测试目标尚无独立采样入口。使用原生 sysinfo.Processes 与 Core processMemory.summarize 统计目标进程树的内存中占用（与状态栏内存监控口径一致）及单核基线 CPU 占用率，不启动 ps 或 PowerShell 子进程。每两秒采样，最多保留一百五十个样本。 性能图折叠触发器已迁移至 Viva 原生 ui.DisclosureBase（焦点环、稳定身份、键盘 Space 切换）并在 ui.After 复核项目归属。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -18,7 +18,9 @@
       "desktop/internal/sysinfo/process.go",
       "desktop/internal/sysinfo/process_darwin.go",
       "desktop/internal/workbench/run_performance_test.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -33,7 +35,9 @@
       "desktop/internal/sysinfo/process.go",
       "desktop/internal/sysinfo/process_windows.go",
       "desktop/internal/workbench/run_performance_test.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -48,7 +52,9 @@
       "desktop/internal/sysinfo/process.go",
       "desktop/internal/sysinfo/process_linux.go",
       "desktop/internal/workbench/run_performance_test.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "legacy": {

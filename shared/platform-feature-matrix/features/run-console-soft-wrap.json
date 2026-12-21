@@ -5,7 +5,7 @@
   "capability": "运行控制台可切换自动换行或横向滚动，以查看长行的完整内容。",
   "owner": "Run",
   "verification": "输出长行，切换自动换行并调整窗口宽度，检查折行、横向滚动、选区和复制；在其他运行标签检查开关一致。",
-  "notes": "开关在应用内共享，尚未持久化到设置。",
+  "notes": "开关在应用内共享，尚未持久化到设置。 工具栏换行开关与滚动/清空按钮已迁移至 Viva 原生 ui.SwitchBase / ui.ButtonBase（精确热区、焦点环、键盘 Space 切换）并在 ui.After 复核项目归属与空缓冲状态。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,9 @@
       "desktop/internal/workbench/run_view.go",
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/output_style.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -23,7 +25,9 @@
       "desktop/internal/workbench/run_view.go",
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/output_style.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -33,7 +37,9 @@
       "desktop/internal/workbench/run_view.go",
       "desktop/internal/workbench/outputlinks_view.go",
       "desktop/internal/workbench/output_style.go",
-      "desktop/internal/workbench/run_panels_test.go"
+      "desktop/internal/workbench/run_panels_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   }
 }
