@@ -32,6 +32,7 @@ type installedState struct {
 	query string
 	// filter is the chosen filter chip, one of the installedFilter constants.
 	filter int
+	source int
 	// selected is the ID of the chosen plugin and tab the open tab of its detail.
 	selected string
 	tab      int
@@ -79,14 +80,17 @@ const (
 	installedDebug
 	installedInterface
 	installedUpdates
+	installedOfficial
 	installedCommunity
+	installedLocal
+	installedUnknown
 	installedDisabled
 	installedFilterCount
 )
 
 // installedFilterTokens are what the user types after "/" to pick a filter.
 // i18n-exempt: identifier: slash filter command tokens
-var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "update", "community", "disabled"}
+var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "update", "official", "community", "local", "unknown", "disabled"}
 
 // installedFilterTitle is a filter chip's words.
 func installedFilterTitle(language i18n.Language, filter int) string {
@@ -101,8 +105,14 @@ func installedFilterTitle(language i18n.Language, filter int) string {
 		return i18n.Shared(language, "native.interface")
 	case installedUpdates:
 		return i18n.Shared(language, "native.updates")
+	case installedOfficial:
+		return i18n.Shared(language, "native.official")
 	case installedCommunity:
-		return i18n.Shared(language, "native.communityDisk")
+		return i18n.Shared(language, "native.community")
+	case installedLocal:
+		return i18n.Shared(language, "native.local")
+	case installedUnknown:
+		return i18n.Shared(language, "native.unknownSource")
 	case installedDisabled:
 		return i18n.Shared(language, "native.disabled.variant2")
 	}
@@ -181,7 +191,7 @@ func (s *installedState) layout(w *window, language i18n.Language, facts []Plugi
 	}
 	var enabled, disabled []installedRow
 	for index, fact := range facts {
-		if !w.installedMatches(s.filter, fact) || query != "" && !installedFound(fact, query) {
+		if !w.installedMatches(s.source, fact) || !w.installedMatches(s.filter, fact) || query != "" && !installedFound(fact, query) {
 			continue
 		}
 		row := installedRow{fact: index, id: fact.ID, name: installedName(fact), key: s.pluginKey(fact.ID)}
@@ -292,10 +302,17 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 	case installedUpdates:
 		_, update := w.installedUpdate(fact)
 		return update
+	case installedOfficial:
+		return fact.Source == PluginSourceBundled
+	case installedCommunity:
+		return fact.Source == PluginSourceMarketplace
+	case installedLocal:
+		return fact.Source == PluginSourceDisk
+	case installedUnknown:
+		return fact.Source == ""
 	case installedDisabled:
 		return !w.pluginState(fact.ID).Enabled
 	}
-	// Every plugin is a community one: Lithe signs none of them.
 	return true
 }
 
@@ -355,9 +372,19 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 			w.installedSlashMenu(language)
 			return
 		}
-		ui.Flow().FillWidth().Gap(5).LineGap(5).Children(func() {
-			for filter := range installedFilterCount {
-				w.installedChip(language, filter)
+		ui.Row().FillWidth().Gap(6).Children(func() {
+			source, filter := s.source, s.filter
+			title := func(n int) string { return installedFilterTitle(language, n) }
+			ui.Select(&source, []int{installedAll, installedOfficial, installedCommunity, installedLocal, installedUnknown}, func(n int) string {
+				if n == installedAll {
+					return i18n.Shared(language, "native.allSources")
+				}
+				return title(n)
+			}).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.pluginSource"))
+			ui.Select(&filter, []int{installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface, installedUpdates, installedDisabled}, title).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.filterResults"))
+			if source != s.source || filter != s.filter {
+				s.source, s.filter = source, filter
+				s.list.ScrollTo(0, ui.ListStart)
 			}
 		})
 	})
@@ -389,32 +416,6 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 	w.installedList(language, facts)
 }
 
-// installedChip is one filter chip: filled while it is chosen, outlined otherwise.
-func (w *window) installedChip(language i18n.Language, filter int) {
-	s := &w.installed
-	ui.KeyInt(filter)
-	title := installedFilterTitle(language, filter)
-	selected := s.filter
-	chosen := selected == filter
-	// RadioBase already sets Row().Center(); do not call Items(ui.Center) again under -tags dev.
-	chip := ui.RadioBase(&selected, filter, title).Shrink(0).PadX(8).PadY(3).Radius(100).
-		Focus(ui.Look{}.Ring(2, w.theme.Ring))
-	weight := gfx.WeightRegular
-	if chosen {
-		chip = chip.Background(w.pal.selection)
-		weight = gfx.WeightSemibold
-	} else {
-		chip = chip.Stroke(1, w.pal.border).Hover(ui.Look{}.Background(w.pal.hover))
-	}
-	chip.Children(func() {
-		ui.Text(title).FontSize(11).Weight(weight).Color(w.pal.text)
-	})
-	if chip.Changed() {
-		s.filter = selected
-		s.list.ScrollTo(0, ui.ListStart)
-	}
-}
-
 // installedSlashMenu is what typing "/" offers: the filters whose word starts with what
 // follows it. Choosing one picks its chip and clears the search.
 func (w *window) installedSlashMenu(language i18n.Language) {
@@ -438,7 +439,12 @@ func (w *window) installedSlashMenu(language i18n.Language) {
 				ui.Text(title).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
 			if option.Clicked() {
-				s.filter, s.query = filter, ""
+				if filter >= installedOfficial && filter <= installedUnknown {
+					s.source = filter
+				} else {
+					s.filter = filter
+				}
+				s.query = ""
 				s.list.ScrollTo(0, ui.ListStart)
 			}
 		}
@@ -481,6 +487,7 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 				ui.Text(installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
 				ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
+			w.installedOriginBadge(language, fact.Source)
 			if _, update := w.installedUpdate(fact); update {
 				ui.Part("update")
 				available := i18n.Shared(language, "native.updateAvailable.variant2")
@@ -577,7 +584,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
-				w.originBadge(language, false)
+				w.installedOriginBadge(language, fact.Source)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				byline := fact.Version
@@ -681,6 +688,17 @@ func (w *window) uninstallModal(language i18n.Language) {
 			}
 		}
 	})
+}
+
+func (w *window) installedOriginBadge(language i18n.Language, source string) {
+	switch source {
+	case PluginSourceBundled, PluginSourceMarketplace:
+		w.originBadge(language, source == PluginSourceBundled)
+	case PluginSourceDisk:
+		w.pluginSourceBadge(i18n.Shared(language, "native.local"), w.pal.muted)
+	default:
+		w.pluginSourceBadge(i18n.Shared(language, "native.unknownSource"), w.pal.muted)
+	}
 }
 
 // installedNotices are the warnings about where a community plugin came from.
@@ -815,6 +833,8 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 		})
 		w.installedField(i18n.Shared(language, "native.pluginSource"), func() {
 			switch fact.Source {
+			case PluginSourceBundled:
+				w.installedValue(i18n.Shared(language, "desktop.marketplace.bundled"))
 			case PluginSourceDisk:
 				ui.Text(i18n.Shared(language, "native.installedFromDisk")).FontSize(12).Color(w.pal.text).Shrink(0)
 				if fact.Path != "" {

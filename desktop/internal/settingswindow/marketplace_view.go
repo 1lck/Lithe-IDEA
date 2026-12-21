@@ -651,6 +651,10 @@ func (w *window) originBadge(language i18n.Language, official bool) {
 	if official {
 		label, color = i18n.Shared(language, "native.official"), w.pal.accent
 	}
+	w.pluginSourceBadge(label, color)
+}
+
+func (w *window) pluginSourceBadge(label string, color gfx.Color) {
 	ui.Row().Shrink(0).PadX(6).PadY(2).Radius(4).Stroke(1, color).Children(func() {
 		ui.Text(label).FontSize(10).Weight(gfx.WeightSemibold).Color(color)
 	})

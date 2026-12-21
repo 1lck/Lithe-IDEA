@@ -43855,7 +43855,8 @@
       "id": "native.allSources",
       "description": "Native UI: All sources",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "All sources",
@@ -49898,8 +49899,7 @@
       "id": "native.communityDisk",
       "description": "Native UI: Community / Disk",
       "platforms": [
-        "macos",
-        "desktop"
+        "macos"
       ],
       "macos": {
         "key": "Community / Disk",
@@ -92616,7 +92616,8 @@
       "id": "native.unknownSource",
       "description": "Native UI: Unknown source",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Unknown source",

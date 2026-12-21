@@ -964,7 +964,7 @@ type PluginFacts struct {
 	Capabilities []PluginCapability
 	// Settings counts the settings and setting actions the manifest declares.
 	Settings int
-	// Source is where the package came from, PluginSourceDisk or PluginSourceMarketplace, and
+	// Source is where the package came from, one of the PluginSource constants, and
 	// empty when no approval is recorded for this version.
 	Source string
 	// ArchiveSHA256 and ContentDigest are the digests the approval recorded.
@@ -1006,6 +1006,7 @@ type PluginRelease struct {
 
 // Where an installed package came from, as its approval records it.
 const (
+	PluginSourceBundled     = "bundled"
 	PluginSourceDisk        = "disk"
 	PluginSourceMarketplace = "marketplace"
 )

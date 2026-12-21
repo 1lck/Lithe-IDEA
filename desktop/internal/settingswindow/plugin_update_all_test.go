@@ -103,6 +103,7 @@ func TestInstalledTabUpdateAllButtonReflectsAvailableUpdates(t *testing.T) {
 	}
 
 	// Filtering the sidebar list (e.g. to Disabled) must still show the full Update All count.
+	d.click(i18n.Shared(i18n.English, "native.filterResults"))
 	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
 	d.pump()
 	if !d.has(buttonLabel) {

@@ -440,7 +440,7 @@ func (w *window) takeInstalled() (string, bool) {
 // out does not hide it.
 func (w *window) showInstalled(pluginID string) {
 	w.pluginTab = pluginTabInstalled
-	w.installed.query, w.installed.filter = "", installedAll
+	w.installed.query, w.installed.filter, w.installed.source = "", installedAll, installedAll
 	w.installed.selected, w.installed.tab = pluginID, installedFeatures
 }
 

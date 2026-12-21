@@ -4986,7 +4986,7 @@
     "native.community": "社区",
     "native.communityDisk": "社区 / 磁盘",
     "native.communityPluginDiffersFromItsApprovedContentsSelect": "社区插件 {arg1} 与已批准的内容不一致。请重新选择该插件包，或从其插件仓库重新安装。",
-    "native.communityPluginInstalledFromDiskItsPublisherAndRepositoryHaveNotBeenVerified": "从磁盘安装的社区插件，尚未验证发布者与源码仓库。",
+    "native.communityPluginInstalledFromDiskItsPublisherAndRepositoryHaveNotBeenVerified": "从本地安装的插件，尚未验证发布者与源码仓库。",
     "native.communityPluginMaintainedByAThirdPartyReportPluginProblemsInItsOwnRepository": "社区插件由第三方维护，插件问题请到它自己的仓库反馈。",
     "native.communityPluginMustDeclareSignaturerequirementNoneOnlyLithe": "社区插件 {arg1} 必须声明 \"signatureRequirement\": \"none\"；只有 Lithe 可以发布带签名的插件。",
     "native.communityPluginsAreMaintainedByThirdPartiesAndCanRunTheProgramsAboveOnYourMacO5dbe99fc4e": "社区插件由第三方维护，可以在你的 Mac 上运行上面列出的程序。请只安装你信任的插件。",
