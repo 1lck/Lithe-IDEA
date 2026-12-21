@@ -449,20 +449,16 @@ func (v *View) SendLine(text string) bool {
 	return v.sendInput([]byte(text + "\r"))
 }
 
+// ErrClosed is passed to Config.Started when Close runs before the initial
+// launch finishes.
+var ErrClosed = errors.New("termview: terminal closed")
+
 // Close ends the shell and keeps the view from starting another. It returns a channel that
 // is closed once the shell's process has ended and the shell has let go of what it holds;
 // the shell is killed when it outlives its grace period, so the channel is closed soon. A
 // shell that is still starting is ended as soon as it has started, and what was typed for
 // it is dropped; the channel then waits for both. A view with no shell returns a closed
 // one.
-// ErrClosed is passed to Config.Started when Close runs before the initial
-// launch finishes.
-var ErrClosed = errors.New("termview: terminal closed")
-
-// Close ends the shell and returns a channel closed once it has stopped. The shell is killed
-// when it outlives its grace period, so the channel is closed soon. A shell that is still
-// starting is ended as soon as it has started, and what was typed for it is dropped; the
-// channel then waits for both. A view with no shell returns a closed one.
 func (v *View) Close() <-chan struct{} {
 	v.closed = true
 	if l := v.launching; l != nil {

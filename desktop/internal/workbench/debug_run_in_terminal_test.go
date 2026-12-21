@@ -655,14 +655,14 @@ func TestDebugRunInTerminalHelpers(t *testing.T) {
 		return "", errors.New("missing")
 	}, `C:\My Tools\cmd.exe`)
 	wantRaw := `"C:\My Tools\cmd.exe" /d /c ""C:\Program Files\App\app.exe" "a b""`
-	if prog != `C:\My Tools\cmd.exe` || args != nil || raw != wantRaw || !usesShell {
+	if prog != `C:\My Tools\cmd.exe` || args == nil || len(args) != 0 || raw != wantRaw || !usesShell {
 		t.Fatalf("windows comspec = (%q, %#v, %q, %v), want raw %q", prog, args, raw, usesShell, wantRaw)
 	}
 	prog, args, raw, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
 		Args:                        []string{"echo", "ok"},
 		ArgsCanBeInterpretedByShell: true,
 	}, nil, "")
-	if prog != "cmd.exe" || args != nil || raw != `cmd.exe /d /c "echo ok"` || !usesShell {
+	if prog != "cmd.exe" || args == nil || len(args) != 0 || raw != `cmd.exe /d /c "echo ok"` || !usesShell {
 		t.Fatalf("windows cmd default = (%q, %#v, %q, %v)", prog, args, raw, usesShell)
 	}
 

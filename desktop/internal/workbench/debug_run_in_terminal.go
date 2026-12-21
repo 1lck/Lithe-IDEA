@@ -223,7 +223,9 @@ func runInTerminalCommand(goos string, req core.DebugRunInTerminalRequest, lookP
 		if strings.ContainsAny(exe, " \t") && !strings.HasPrefix(exe, `"`) {
 			exe = `"` + exe + `"`
 		}
-		return comspec, nil, exe + ` /d /c "` + command + `"`, true
+		// Return a non-nil empty slice so termview/localshell never treats this
+		// raw command line as an interactive login shell requiring prompt injection.
+		return comspec, []string{}, exe + ` /d /c "` + command + `"`, true
 	}
 	return "/bin/sh", []string{"-c", command}, "", true
 }

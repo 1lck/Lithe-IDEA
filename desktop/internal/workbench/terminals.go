@@ -384,9 +384,9 @@ type terminalOptions struct {
 	args           []string
 	rawCommandLine string
 	env, unset     []string
-	dir        string
-	title      string
-	prefill    string
+	dir            string
+	title          string
+	prefill        string
 	// activate selects the new tab; a background plugin terminal leaves the
 	// selection where it was.
 	activate bool
@@ -435,20 +435,20 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	env := filterUnsetEnv(a.terminalEnvironment(), options.unset, runtime.GOOS == "windows")
 	env = append(env, options.env...)
 	config := termview.Config{
-		Dir:        dir,
+		Dir:            dir,
 		Shell:          shell,
 		Args:           options.args,
 		RawCommandLine: options.rawCommandLine,
 		Env:            env,
-		Unset:      append(slices.Clone(inheritedColorVariables), options.unset...),
-		Scrollback: a.terminalScrollback(),
-		Prefill:    options.prefill,
-		Messages:   a.terminalMessages(),
-		Notify:     a.invalidator.Invalidate,
-		Failed:     a.terminalFailed,
-		OpenLink:   a.openTerminalLink,
-		Zoom:       a.zoomTerminalWheel,
-		Started:    options.started,
+		Unset:          append(slices.Clone(inheritedColorVariables), options.unset...),
+		Scrollback:     a.terminalScrollback(),
+		Prefill:        options.prefill,
+		Messages:       a.terminalMessages(),
+		Notify:         a.invalidator.Invalidate,
+		Failed:         a.terminalFailed,
+		OpenLink:       a.openTerminalLink,
+		Zoom:           a.zoomTerminalWheel,
+		Started:        options.started,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, title: options.title, plugin: options.plugin}
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }
