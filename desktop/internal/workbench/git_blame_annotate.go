@@ -500,10 +500,14 @@ func (a *App) showBlameCommitDiff(p *project, d *document, blk blameAnnotateBloc
 	a.revealDiffLine(t, line+1)
 }
 
+// blameCopyText is the clipboard call used by copyRevisionToClipboard. It is a variable so tests
+// can inject write failures deterministically.
+var blameCopyText = app.SetClipboardText
+
 // copyRevisionToClipboard writes revision to the system clipboard and shows the shared copied toast.
 func (a *App) copyRevisionToClipboard(revision string) {
-	if err := app.SetClipboardText(revision); err != nil {
-		// log-exempt: 剪贴板写入失败属于系统环境不可控错误，已通过界面通知反馈给用户。
+	if err := blameCopyText(revision); err != nil {
+		a.operationFailed("clipboard_copy", err)
 		a.notifyError(err.Error())
 		return
 	}

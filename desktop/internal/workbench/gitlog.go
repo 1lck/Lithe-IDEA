@@ -591,11 +591,15 @@ func (a *App) loadMoreLog(p *project) {
 			}
 			if err != nil {
 				l.moreFailed = true
-				if queued := l.pendingLocateHash; queued != "" {
-					l.pendingLocateHash = ""
-					if l.cursor != "" && !errors.Is(err, context.Canceled) {
-						a.finishShowCommitInGitLog(p, queued)
-					}
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
+				// log-exempt: 用户取消：取消或替换 Git 历史分页读取后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					return false
+				}
+				a.backgroundFailed("git_log_load_more", err)
+				if queued != "" && l.cursor != "" {
+					a.finishShowCommitInGitLog(p, queued)
 				}
 				return false
 			}
@@ -633,8 +637,8 @@ func (l *gitLogState) stopGitLogRead() {
 
 var errLogHistoryChanged = errors.New("Git history changed while its cursor was idle")
 
-// readGitLogPage lets Core resume tracked walks. Until the desktop pin supports tokens,
-// reopen only the affected walk and check its loaded prefix using the old page API.
+// readGitLogPage lets Core resume tracked walks. When no resume token is present (for example
+// with an older Core or untokenized pager), reopen only the affected walk and verify its loaded prefix.
 func readGitLogPage(ctx context.Context, pager historyPager, root, reference, cursor string, pageSize, limit int, resumeToken string, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
 	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, 0, resumeToken)
 	if page.HistoryChanged {

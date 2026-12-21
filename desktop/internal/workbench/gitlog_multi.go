@@ -330,11 +330,15 @@ func (a *App) loadMoreLogRepos(p *project) {
 			if err != nil {
 				l.pending = pending
 				l.moreFailed = true
-				if queued := l.pendingLocateHash; queued != "" {
-					l.pendingLocateHash = ""
-					if !errors.Is(err, context.Canceled) {
-						a.finishShowCommitInGitLog(p, queued)
-					}
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
+				// log-exempt: 用户取消：取消或替换多仓库 Git 历史分页读取后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					return true
+				}
+				a.backgroundFailed("git_log_load_more", err)
+				if queued != "" {
+					a.finishShowCommitInGitLog(p, queued)
 				}
 				return true
 			}
@@ -343,7 +347,7 @@ func (a *App) loadMoreLogRepos(p *project) {
 			if queued := l.pendingLocateHash; queued != "" {
 				l.pendingLocateHash = ""
 				a.finishShowCommitInGitLog(p, queued)
-				if l.projStop == nil {
+				if !l.loading && l.stagedMerge != nil && l.projStop == nil {
 					a.reproject(p, 0)
 				}
 				return true
@@ -376,16 +380,22 @@ func (l *gitLogState) publishMerged(page *logMergedPage) {
 }
 
 // selectedMergedKey follows the selected repository and commit when Core
-// qualifies its key. The merge keeps previously placed commits in order.
+// qualifies its key, even if newly merged commits shift row indices.
 func (l *gitLogState) selectedMergedKey(page *logMergedPage) string {
 	if _, ok := page.byHash[l.selected]; ok {
 		return l.selected
 	}
 	i, ok := l.byHash[l.selected]
-	if !ok || i >= len(page.origins) || l.origins[i].walk != page.origins[i].walk || l.commits[i].Hash != page.commits[i].Hash {
+	if !ok || i < 0 || i >= len(l.origins) || i >= len(l.commits) {
 		return ""
 	}
-	return page.origins[i].key
+	wantWalk, wantHash := l.origins[i].walk, l.commits[i].Hash
+	for j := range min(len(page.origins), len(page.commits)) {
+		if page.origins[j].walk == wantWalk && page.commits[j].Hash == wantHash {
+			return page.origins[j].key
+		}
+	}
+	return ""
 }
 
 func (l *gitLogState) setMergedPaging(pending []int) {

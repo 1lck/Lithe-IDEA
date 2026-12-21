@@ -782,12 +782,47 @@ func TestShowCommitInGitLogMultiRepoLimitReachedClosesCursor(t *testing.T) {
 	})
 	h.app.showCommitInGitLog(p, target)
 	h.settleUntil("multi-repo limit reached closes cursor", func() bool {
-		return !p.log.loadingMore && logger.find(operationRejectedEvent, "git_history_locate", "limit_reached") == 1
+		return !p.log.loadingMore && p.log.projStop == nil && logger.find(operationRejectedEvent, "git_history_locate", "limit_reached") == 1
 	})
 	if !slices.Contains(k.closedCursors(), "limit-reached-cursor") {
 		t.Fatalf("expected limit-reached-cursor closed, got %v", k.closedCursors())
 	}
 	if !p.log.limitReached {
 		t.Fatal("expected limitReached=true when merged limit is exhausted")
+	}
+}
+
+func TestLoadMoreLogLogsNonCancelFailures(t *testing.T) {
+	dir, _ := buildFastImportRepo(t, 110, "main")
+	for _, tc := range []struct {
+		name     string
+		err      error
+		wantLogs int
+	}{
+		{name: "process failure", err: &core.Error{Command: "git.historyPage", Code: core.CodeProcessFailed, Message: "boom"}, wantLogs: 1},
+		{name: "deadline exceeded", err: context.DeadlineExceeded, wantLogs: 1},
+		{name: "context canceled", err: context.Canceled, wantLogs: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger := &locateCaptureLog{}
+			k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+			k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+				if cursor != "" {
+					return core.GitHistoryPage{}, tc.err
+				}
+				return k.gitKernel.GitHistoryPage(ctx, root, reference, cursor, limit, maxCommits, resumeToken...)
+			}
+			h := newHarness(t, k)
+			h.app.logSink = logger
+			p := h.openLog(t, dir)
+
+			h.app.loadMoreLog(p)
+			h.settleUntil("loadMoreLog failure settles", func() bool {
+				return !p.log.loadingMore && p.log.moreFailed
+			})
+			if got := logger.find(backgroundFailedEvent, "git_log_load_more", ""); got != tc.wantLogs {
+				t.Fatalf("git_log_load_more backgroundFailed events = %d, want %d", got, tc.wantLogs)
+			}
+		})
 	}
 }
