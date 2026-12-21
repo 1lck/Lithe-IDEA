@@ -405,6 +405,7 @@ func (a *App) loadNestedRepos(p *project) {
 			if wasWorkspace && !p.workspaceMode() {
 				p.commit.files.invalidate()
 			}
+			a.onAutoFetchReposUpdated(p)
 			if n.discoveryPending {
 				n.discoveryPending = false
 				a.loadNestedRepos(p)

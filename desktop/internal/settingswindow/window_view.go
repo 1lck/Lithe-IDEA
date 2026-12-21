@@ -983,6 +983,7 @@ func (w *window) footer() {
 			w.setGitConsole(core.GitConsolePreferences{}, true)
 			w.setAutoUpdateRejectedPush(false)
 			w.setGitAutoFetch(false, 0)
+			w.resetGitAutoFetchRepos()
 		}
 		ui.Part("message")
 		w.footerMessage(language, applying, count, targets)

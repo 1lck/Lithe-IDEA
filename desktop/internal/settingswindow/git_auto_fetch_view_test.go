@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -36,6 +37,69 @@ func TestGitPageAutoFetchSwitch(t *testing.T) {
 	d.click(w.text.Settings.RestoreDefaults)
 	if len(changes) != 2 || changes[1] != (change{false, 0}) || w.sess.values.GitAutoFetch {
 		t.Fatalf("changes %v, want Restore Defaults to turn the switch off", changes)
+	}
+}
+
+func TestGitPageAutoFetchPerRepositorySwitches(t *testing.T) {
+	type repoToggle struct {
+		key     string
+		enabled bool
+	}
+	var toggles []repoToggle
+	resets := 0
+	repos := []GitAutoFetchRepo{
+		{Key: "/work/alpha", Name: "alpha", AuthPaused: true},
+		{Key: "/work/services/beta", Name: "beta", Path: "services/beta"},
+	}
+	w := newWindow(NewController(Options{
+		Language:               func() i18n.Language { return i18n.English },
+		GitAutoFetchRepos:      func() []GitAutoFetchRepo { return repos },
+		SetGitAutoFetchRepo:    func(key string, enabled bool) { toggles = append(toggles, repoToggle{key, enabled}) },
+		ResetGitAutoFetchRepos: func() { resets++ },
+	}), Values{GitAutoFetchDefault: 300, GitAutoFetchChoices: []int{60, 180, 300, 600, 900, 1800, 3600}})
+	w.sess.page = pageGit
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 2400 })
+
+	help := i18n.Shared(i18n.English, "desktop.git.settings.autoFetchReposHelp")
+	if trigger := d.hintHit(help); trigger.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("autoFetchReposHelp is not behind an ⓘ: %+v", trigger)
+	}
+
+	alphaSwitch := i18n.SharedFormat(i18n.English, "desktop.git.settings.autoFetchRepoSwitch", map[string]string{"repo": "alpha"})
+	pausedBadge := i18n.Shared(i18n.English, "desktop.git.settings.autoFetchRepoAuthPaused")
+	if d.text(pausedBadge) {
+		t.Fatalf("auth paused badge should not show while global background fetch is off")
+	}
+	if !d.text("services/beta") {
+		t.Fatalf("expected disambiguating path %q to be shown", "services/beta")
+	}
+	// Disabled while global auto-fetch is off.
+	d.click(alphaSwitch)
+	if len(toggles) != 0 {
+		t.Fatalf("toggles = %v, want none while global switch is off", toggles)
+	}
+
+	// Turning global auto-fetch on enables the per-repository switches and shows the badge.
+	d.click(i18n.Shared(i18n.English, "desktop.git.settings.autoFetch"))
+	d.pump()
+	if !d.text(pausedBadge) {
+		t.Fatalf("expected auth paused badge %q for alpha while global switch is on", pausedBadge)
+	}
+	d.click(alphaSwitch)
+	d.pump()
+	if len(toggles) != 1 || toggles[0] != (repoToggle{"/work/alpha", false}) {
+		t.Fatalf("toggles = %v, want alpha disabled", toggles)
+	}
+	if !slices.Contains(w.sess.values.GitAutoFetchDisabledRepos, "/work/alpha") {
+		t.Fatalf("values.GitAutoFetchDisabledRepos = %v, want /work/alpha", w.sess.values.GitAutoFetchDisabledRepos)
+	}
+	if d.text(pausedBadge) {
+		t.Fatalf("auth paused badge should hide once alpha is disabled")
+	}
+
+	d.click(w.text.Settings.RestoreDefaults)
+	if resets != 1 || len(w.sess.values.GitAutoFetchDisabledRepos) != 0 {
+		t.Fatalf("resets = %d, disabled = %v; want cleared", resets, w.sess.values.GitAutoFetchDisabledRepos)
 	}
 }
 

@@ -543,6 +543,10 @@ type settings struct {
 	// GitAutoFetchInterval is its interval in seconds; zero is Core's default.
 	GitAutoFetch         bool `json:"gitAutoFetch,omitempty"`
 	GitAutoFetchInterval int  `json:"gitAutoFetchInterval,omitempty"`
+	// GitAutoFetchDisabledRepos lists canonical repository keys excluded from background
+	// auto-fetch while GitAutoFetch is enabled (git_auto_fetch.go). Bounded to
+	// gitAutoFetchMaxDisabledRepos entries (oldest evicted).
+	GitAutoFetchDisabledRepos []string `json:"gitAutoFetchDisabledRepos,omitempty"`
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console (gitconsole_settings.go).
 	GitConsole core.GitConsolePreferences `json:"gitConsole,omitzero"`
@@ -875,6 +879,12 @@ type App struct {
 	// autoFetchChoices is Core's last plan of a background fetch, for the intervals and the
 	// default the Git settings page offers (git_auto_fetch.go).
 	autoFetchChoices core.GitAutoFetchPlan
+	// autoFetchDisabled holds an immutable snapshot of settings.GitAutoFetchDisabledRepos
+	// for lock-free reads by background auto-fetch goroutines.
+	autoFetchDisabled atomic.Pointer[map[string]bool]
+	// autoFetchReposSnap holds the active project's Git repositories for lock-free reads
+	// from the settings window thread.
+	autoFetchReposSnap atomic.Pointer[autoFetchRepoSnapshot]
 	// memory is the memory monitor's last reading (memory_monitor.go).
 	memory memoryState
 	// backdrop is the window's background image, shared by its project tabs, and backdropOpen
@@ -1287,6 +1297,8 @@ func New(options Options) *App {
 	a.consoleEncoding.Store(&consoleEncoding)
 	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
 	a.gitExecutable.Store(&gitExecutable)
+	a.settings.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(a.settings.GitAutoFetchDisabledRepos)
+	a.syncAutoFetchDisabledSnapshot()
 	if options.first != nil {
 		a.agentVersionCheckOff = options.first.agentVersionCheckOff
 		a.providerKeys = options.first.providerKeys
@@ -2159,6 +2171,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.ensurePullRequests(p)
 		a.startGitObservation(p)
 		a.armAutoFetch(p)
+		a.publishAutoFetchRepos()
 		a.loadLog(p)
 		a.activatePluginWorkspace(p)
 		if !p.standalone && !p.safeMode() && p.remote == nil && hasDetectableVcsWindows(a.vcsWindowsShown()) {
@@ -2337,6 +2350,7 @@ func (a *App) disposeProject(p *project) {
 	a.publishWorkspaceBuildOptions(nil)
 	a.activeProjectMappings.Store(nil)
 	a.project = nil
+	a.publishAutoFetchRepos()
 	if a.sessions != nil {
 		a.sessions.forgetProject(a)
 	}

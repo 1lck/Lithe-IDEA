@@ -127,10 +127,11 @@ type Values struct {
 	// default. GitAutoFetchInterval is its interval in seconds, 0 for Core's default, which is
 	// GitAutoFetchDefault; GitAutoFetchChoices are the intervals Core offers. Both are empty
 	// until Core answered.
-	GitAutoFetch         bool
-	GitAutoFetchInterval int
-	GitAutoFetchDefault  int
-	GitAutoFetchChoices  []int
+	GitAutoFetch              bool
+	GitAutoFetchInterval      int
+	GitAutoFetchDefault       int
+	GitAutoFetchChoices       []int
+	GitAutoFetchDisabledRepos []string
 	// GitConsole says which internal Git queries the Git console records and how it draws its
 	// records; the zero value is IntelliJ IDEA's console.
 	GitConsole core.GitConsolePreferences
@@ -560,6 +561,12 @@ type Options struct {
 	// SetGitAutoFetch hands a change of Values.GitAutoFetch or Values.GitAutoFetchInterval to the
 	// settings owner, like SetHideGitGutter.
 	SetGitAutoFetch func(on bool, interval int)
+	// GitAutoFetchRepos reads the active project's Git repositories safely from the settings
+	// window thread. SetGitAutoFetchRepo toggles one repository key, and ResetGitAutoFetchRepos
+	// clears every per-repository exclusion.
+	GitAutoFetchRepos      func() []GitAutoFetchRepo
+	SetGitAutoFetchRepo    func(key string, enabled bool)
+	ResetGitAutoFetchRepos func()
 	// SetGitConsole hands a change of Values.GitConsole to the settings owner, like
 	// SetHideGitGutter.
 	SetGitConsole func(core.GitConsolePreferences)
@@ -697,6 +704,14 @@ type Controller struct {
 	// OnClosed on the settings window's.
 	mu      sync.Mutex
 	current *window
+}
+
+// GitAutoFetchRepo describes one repository of the open project in the Background Fetch card.
+type GitAutoFetchRepo struct {
+	Key        string
+	Name       string
+	Path       string
+	AuthPaused bool
 }
 
 // WorkspaceBuildOptions identifies the editor for one detected instance of a build system.
