@@ -13,6 +13,10 @@ const fmt = std.fmt.allocPrint;
 const page_size = 20;
 const max_comments = 100;
 const issue_page_size = 30;
+const file_page_size = 100;
+const max_file_pages = 15;
+const max_files = 1500;
+const max_commits = 100;
 const max_body = 65536;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
@@ -39,8 +43,9 @@ const Item = struct {
     partial: bool = false,
 };
 const Comment = struct { author: Str, body: Str, created: Str };
+const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
 const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Str = &.{}, moreCommits: bool = false };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Branch = struct { branch: Str, published: bool, base: Str };
@@ -354,7 +359,14 @@ fn restNames(a: Allocator, v: Value, key: Str, leaf: Str) ![]const Str {
     return names_list.items;
 }
 
-const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:30) { pageInfo { hasPreviousPage } nodes { commit { abbreviatedOid messageHeadline } } } } } }";
+// messageHeadline is truncated by GitHub at 72 characters, so read the full
+// message and keep its first line. parents lets the UI draw the commit graph.
+const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:100) { pageInfo { hasPreviousPage } nodes { commit { oid abbreviatedOid message parents(first:8) { nodes { oid } } } } } } } }";
+
+fn firstLine(text_value: Str) Str {
+    const end = std.mem.indexOfAny(u8, text_value, "\r\n") orelse text_value.len;
+    return text_value[0..end];
+}
 
 fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !void {
     const pr = get(get(get(response_data, "data"), "repository"), "pullRequest");
@@ -371,11 +383,28 @@ fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !voi
         d.linkedIssues = issues.items;
     }
     if (childNodes(pr, "commits")) |rows| {
-        var commits: std.ArrayList(Str) = .empty;
-        for (rows[0..@min(rows.len, 30)]) |row| {
-            const commit = get(row, "commit");
+        var commits: std.ArrayList(Commit) = .empty;
+        // GraphQL lists the commits oldest first. Show the newest commit first
+        // so every parent sits below its child, as in the Git log graph.
+        var i: usize = @min(rows.len, max_commits);
+        while (i > 0) {
+            i -= 1;
+            const commit = get(rows[i], "commit");
             const sha = text(get(commit, "abbreviatedOid"));
-            if (sha.len != 0) try commits.append(a, try fmt(a, "{s}  {s}", .{ sha, text(get(commit, "messageHeadline")) }));
+            if (sha.len == 0) continue;
+            var parents: std.ArrayList(Str) = .empty;
+            if (childNodes(commit, "parents")) |prows| {
+                for (prows[0..@min(prows.len, 8)]) |prow| {
+                    const poid = text(get(prow, "oid"));
+                    if (poid.len != 0) try parents.append(a, poid);
+                }
+            }
+            try commits.append(a, .{
+                .oid = text(get(commit, "oid")),
+                .sha = sha,
+                .message = firstLine(text(get(commit, "message"))),
+                .parents = parents.items,
+            });
         }
         d.commits = commits.items;
         d.moreCommits = flag(get(get(pr, "commits"), "pageInfo"), "hasPreviousPage");
@@ -399,6 +428,7 @@ pub const Query = struct {
     found: ?Detail = null,
     check_items: []const Item = &.{},
     check_next: bool = false,
+    file_items: std.ArrayList(Item) = .empty,
     branch_name: Str = "",
     branch_published: bool = false,
 
@@ -439,6 +469,7 @@ pub const Query = struct {
         if (mode == .detail and (n == 0 or kind == .inbox or (kind == .files and pr == 0))) return error.Invalid;
         if (mode == .list and (kind == .issues or kind == .inbox) and page > 1000 / page_size) return error.Invalid;
         if (mode == .list and kind == .files and n == 0) return error.Invalid;
+        if (mode == .list and kind == .files and page != 1) return error.Invalid;
         var q = Query{ .stage = .capabilities, .mode = mode, .repo = repo, .kind = kind, .state = state, .page = page, .n = n, .pr = pr };
         // A repository inbox is one GraphQL page of open PRs and issues with review state.
         if (mode == .list and kind == .inbox) {
@@ -495,6 +526,9 @@ pub const Query = struct {
             .files => fmt(a, "repos/{s}/pulls/{d}/files?per_page=1&page={d}", .{ q.repo, q.pr, q.n }),
             .inbox => unreachable,
         };
+        // The file list is read to the end and scrolled as one tree, so ask for
+        // the largest pages GitHub allows and keep following the next link.
+        if (q.kind == .files) return fmt(a, "repos/{s}/pulls/{d}/files?per_page={d}&page={d}", .{ q.repo, q.n, file_page_size, q.page });
         const path = switch (q.kind) {
             .pulls => try fmt(a, "repos/{s}/pulls?state={s}", .{ q.repo, @tagName(q.state) }),
             // The repository issues REST endpoint mixes issues with pull requests.
@@ -808,15 +842,27 @@ pub const Query = struct {
             else => v,
         };
         if (rows != .array) return error.Response;
+        if (q.kind == .files) {
+            if (rows.array.items.len > file_page_size) return error.Limit;
+            for (rows.array.items) |row| {
+                if (q.file_items.items.len >= max_files) break;
+                // The file's number is its 1-based index across every page so
+                // the single-file detail endpoint (per_page=1&page=n) can find it.
+                const index: i64 = @intCast(q.file_items.items.len + 1);
+                try q.file_items.append(a, try q.file(a, row, index));
+            }
+            if (next and q.page < max_file_pages and q.file_items.items.len < max_files) {
+                q.page += 1;
+                return null;
+            }
+            return .{ .list = .{ .repo = q.repo, .items = q.file_items.items, .hasNext = false } };
+        }
         if (rows.array.items.len > page_size) return error.Limit;
         const incomplete = get(v, "incomplete_results");
         if (incomplete == .bool and incomplete.bool) return error.Upstream;
         const items = try a.alloc(Item, rows.array.items.len);
-        for (rows.array.items, items, 0..) |row, *item, i| {
-            item.* = if (q.kind == .files)
-                try q.file(a, row, (q.page - 1) * page_size + @as(i64, @intCast(i)) + 1)
-            else
-                try q.normalize(a, row);
+        for (rows.array.items, 0..) |row, i| {
+            items[i] = try q.normalize(a, row);
         }
         if (q.kind == .checks and q.page == 1) {
             q.check_items = items;

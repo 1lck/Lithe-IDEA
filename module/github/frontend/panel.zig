@@ -112,6 +112,17 @@ const cancel_icon_cmds = [_]c.VivaPathCommand{
 const filter_icon_cmds = [_]c.VivaPathCommand{
     moveTo(22, 3), lineTo(2, 3), lineTo(10, 12.46), lineTo(10, 19), lineTo(14, 21), lineTo(14, 12.46), closePath(),
 };
+// Lucide git-branch (24x24 viewBox, stroke 2): the PR's source and target branch.
+const branch_icon_cmds = [_]c.VivaPathCommand{
+    moveTo(6, 3),                       lineTo(6, 15),
+    moveTo(21, 6),                      cubicTo(21, 7.66, 19.66, 9, 18, 9),
+    cubicTo(16.34, 9, 15, 7.66, 15, 6), cubicTo(15, 4.34, 16.34, 3, 18, 3),
+    cubicTo(19.66, 3, 21, 4.34, 21, 6), closePath(),
+    moveTo(9, 18),                      cubicTo(9, 19.66, 7.66, 21, 6, 21),
+    cubicTo(4.34, 21, 3, 19.66, 3, 18), cubicTo(3, 16.34, 4.34, 15, 6, 15),
+    cubicTo(7.66, 15, 9, 16.34, 9, 18), closePath(),
+    moveTo(18, 9),                      cubicTo(18, 14, 14, 18, 9, 18),
+};
 
 const PaintSpec = struct { cmds: []const c.VivaPathCommand, view_box: f32, stroke: f32, size: f32 };
 const icon_specs = [_]PaintSpec{
@@ -123,10 +134,11 @@ const icon_specs = [_]PaintSpec{
     .{ .cmds = &back_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &cancel_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
     .{ .cmds = &filter_icon_cmds, .view_box = 24, .stroke = 2, .size = 16 },
+    .{ .cmds = &branch_icon_cmds, .view_box = 24, .stroke = 2, .size = 13 },
 };
-const Icon = enum(u8) { inbox, new_pr, refresh, add_repo, read, back, cancel, filter };
+const Icon = enum(u8) { inbox, new_pr, refresh, add_repo, read, back, cancel, filter, branch };
 comptime {
-    if (@backingInt(Icon.filter) + 1 != icon_specs.len) @compileError("icon spec count");
+    if (@backingInt(Icon.branch) + 1 != icon_specs.len) @compileError("icon spec count");
     if (icon_specs.len > model.max_paint_icons) @compileError("icon paint capacity");
 }
 
@@ -1029,7 +1041,7 @@ fn showList(u: *Ui) void {
             u.l.no_match;
         u.text(empty, 14, 0, muted);
     } else if (u.rc == c.VIVA_OK) {
-        u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 58, .row_callback = listRow, .user = u.s });
+        u.rc = c.viva_list(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaListArgs), .key = m.list_key, .row_count = @intCast(m.count), .grow = 1, .row_height = 58, .row_callback = if (m.kind == .files) treeRow else listRow, .user = u.s });
         // Viva still visits the original row count after a click. Reproject only
         // after the last callback, otherwise later rows can become invalid.
         const clicked = u.s.clicked_review;
@@ -1038,9 +1050,107 @@ fn showList(u: *Ui) void {
             m.setReviewFilter(if (m.review_filter == clicked) .any else clicked);
             u.redraw();
         }
+        if (u.s.fold_requested) {
+            u.s.fold_requested = false;
+            m.toggleFold(u.s.fold_dir);
+            u.s.fold_dir = "";
+            u.redraw();
+        }
     }
-    // GraphQL inbox is a single snapshot even when the server marks it partial.
-    if (m.kind != .inbox and (m.page > 1 or page.?.hasNext)) u.row(13, pager);
+    // GraphQL inbox is a single snapshot and files scroll as one tree.
+    if (m.kind != .inbox and m.kind != .files and (m.page > 1 or page.?.hasNext)) u.row(13, pager);
+}
+const TreeData = struct { instance: *Instance, row: usize };
+fn treeRow(ctx: c.VivaCtx, raw: ?*anyopaque, row: u32, _: u32) callconv(.c) Status {
+    var u = Ui.init(ctx, raw);
+    const m = &u.s.model;
+    if (row >= m.tree_count) return c.VIVA_ERR_INVALID_ARG;
+    const trow = m.tree_rows[row];
+    if (!trow.folder and m.selected == trow.item) {
+        u.style(.{ .mask = c.VIVA_STYLE_BACKGROUND | c.VIVA_STYLE_RADIUS, .background = tok(c.VIVA_COLOR_HOVER), .radius = 5 });
+    }
+    u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .clip = 1 });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    var data = TreeData{ .instance = u.s, .row = row };
+    return c.viva_column(u.s.call, ctx, 2, 1, 0, treeRowOuter, &data);
+}
+fn treeRowOuter(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const TreeData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    u.layout(.{
+        .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_ITEMS | c.VIVA_LAYOUT_PAD_LEFT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_CLIP,
+        .grow = 1,
+        .items = c.VIVA_ALIGN_CENTER,
+        .pad_left = 4,
+        .pad_right = 4,
+        .clip = 1,
+    });
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 1, 0, 4, treeRowMain, @constCast(data));
+    u.divider();
+    return u.rc;
+}
+fn treeIndent(u: *Ui, depth: u8) void {
+    if (depth == 0) return;
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_SHRINK, .width = @as(f32, @floatFromInt(depth)) * 12, .height = 1, .shrink = 0 });
+    u.spacer();
+}
+fn treeRowMain(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const TreeData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    if (data.row >= m.tree_count) return c.VIVA_ERR_INVALID_ARG;
+    const trow = m.tree_rows[data.row];
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_ITEMS | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .grow = 1, .items = c.VIVA_ALIGN_CENTER, .min_width = 0, .clip = 1 });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    return c.viva_row(u.s.call, ctx, 2, 0, 4, if (trow.folder) treeFolderRow else treeFileRow, @constCast(data));
+}
+fn treeFolderRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const TreeData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const trow = m.tree_rows[data.row];
+    const folded = m.filter_len == 0 and m.isFolded(trow.dir);
+    treeIndent(&u, trow.depth);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_SHRINK, .width = 12, .height = 20, .shrink = 0 });
+    u.text(if (folded) "▸" else "▾", 12, 1, muted);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .grow = 1, .min_width = 0, .clip = 1 });
+    if (u.button(1, trow.label, ghost)) {
+        // Viva still visits the original row count after a click, so fold once
+        // the list callbacks finish instead of shrinking rows mid-pass.
+        u.s.fold_requested = true;
+        u.s.fold_dir = trow.dir;
+    }
+    return u.rc;
+}
+fn treeFileRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const TreeData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const trow = m.tree_rows[data.row];
+    treeIndent(&u, trow.depth);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .grow = 1, .min_width = 0, .clip = 1 });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    return c.viva_column(u.s.call, ctx, 2, 0, 2, treeFileContent, @constCast(data));
+}
+fn treeFileContent(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const TreeData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const page = m.pageOf() orelse return c.VIVA_ERR_INVALID_ARG;
+    const trow = m.tree_rows[data.row];
+    if (trow.item >= page.items.len) return c.VIVA_ERR_INVALID_ARG;
+    const item = page.items[trow.item];
+    u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_PAD_RIGHT | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .height = 24, .pad_right = 4, .min_width = 0, .clip = 1 });
+    u.tip(item.title);
+    if (u.button(1, trow.label, ghost)) {
+        if (m.editor_number != 0) u.resetDetail();
+        m.activate(trow.item);
+        u.redraw();
+    }
+    var meta = RowData{ .instance = data.instance, .index = trow.item };
+    u.layout(.{ .mask = c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_ITEMS | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .height = 20, .items = c.VIVA_ALIGN_CENTER, .min_width = 0, .clip = 1 });
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 2, 0, 6, metaContent, &meta);
+    return u.rc;
 }
 fn actions(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
@@ -1231,7 +1341,10 @@ fn detailMetaRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var nbuf: [32]u8 = undefined;
     u.textColor(std.fmt.bufPrint(&nbuf, "#{d}", .{item.number}) catch "#", 12, 0.15, 1, tok(muted));
     if (d.author.len != 0) u.textColor(d.author, 12, 0.15, 1, tok(fg));
-    if (d.branch.len != 0) u.pill(2, d.branch, tok(c.VIVA_COLOR_INFO), tok(c.VIVA_COLOR_HOVER), null, 4, 18);
+    if (d.branch.len != 0) {
+        u.icon(&branch_icon_cmds, 13, tok(c.VIVA_COLOR_INFO));
+        u.pill(2, d.branch, tok(c.VIVA_COLOR_INFO), tok(c.VIVA_COLOR_HOVER), null, 4, 18);
+    }
     return u.rc;
 }
 fn detailLabelsRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
@@ -1313,6 +1426,176 @@ fn reviewNav(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     return u.rc;
 }
+const CommitRowData = struct { instance: *Instance, row: usize, key: u32 };
+const commit_row_height: f32 = 52;
+const commit_lane_width: f32 = 12;
+const commit_graph_left: f32 = 9;
+const commit_palette = [_]c.VivaColor{
+    .{ .r = 59, .g = 130, .b = 246, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 34, .g = 197, .b = 94, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 245, .g = 158, .b = 11, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 168, .g = 85, .b = 247, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 239, .g = 68, .b = 68, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 20, .g = 184, .b = 166, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 236, .g = 72, .b = 153, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+    .{ .r = 100, .g = 116, .b = 139, .a = 255, .token = c.VIVA_COLOR_LITERAL },
+};
+fn commitLaneColor(lane: usize) c.VivaColor {
+    return commit_palette[lane % commit_palette.len];
+}
+fn commitLaneX(lane: usize) f32 {
+    return commit_graph_left + @as(f32, @floatFromInt(lane)) * commit_lane_width;
+}
+fn pathMove(cmds: []c.VivaPathCommand, n: *usize, x: f32, y: f32) void {
+    if (n.* >= cmds.len) return;
+    cmds[n.*] = moveTo(x, y);
+    n.* += 1;
+}
+fn pathLine(cmds: []c.VivaPathCommand, n: *usize, x: f32, y: f32) void {
+    if (n.* >= cmds.len) return;
+    cmds[n.*] = lineTo(x, y);
+    n.* += 1;
+}
+fn pathCubic(cmds: []c.VivaPathCommand, n: *usize, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) void {
+    if (n.* >= cmds.len) return;
+    cmds[n.*] = cubicTo(c1x, c1y, c2x, c2y, x, y);
+    n.* += 1;
+}
+// Draws the commit graph for one row: pass-through lanes, the branch curves
+// from this commit to its parents, and the commit node itself.
+fn paintCommitGraph(ctx: c.VivaCtx, owner: u64, generation: u64, info: [*c]const c.VivaPaintInfo, raw: ?*anyopaque) callconv(.c) Status {
+    _ = owner;
+    _ = generation;
+    if (raw == null or info == null) return c.VIVA_ERR_INVALID_ARG;
+    const data: *const model.CommitPaint = @ptrCast(@alignCast(raw.?));
+    const s = data.instance;
+    const m = &s.model;
+    if (data.row >= m.commit_graph_len) return c.VIVA_OK;
+    const pi = info.*;
+    if (pi.width <= 0 or pi.height <= 0) return c.VIVA_OK;
+    const g = m.commit_graph[data.row];
+    const cy = pi.height * 0.5;
+    const bottom = pi.height;
+    const lanes = @min(@as(usize, g.lanes), model.max_lanes);
+    const parent_count = @min(@as(usize, g.parent_count), g.parent_lanes.len);
+    for (commit_palette, 0..) |col, ci| {
+        var cmds: [64]c.VivaPathCommand = undefined;
+        var n: usize = 0;
+        for (0..lanes) |l| {
+            if (l % commit_palette.len != ci) continue;
+            const x = commitLaneX(l);
+            const bit = @as(u16, 1) << @intCast(l);
+            const top = g.top_mask & bit != 0;
+            const bot = g.bottom_mask & bit != 0;
+            if (l == g.lane) {
+                if (top) {
+                    pathMove(&cmds, &n, x, 0);
+                    pathLine(&cmds, &n, x, cy);
+                }
+                if (bot and parent_count > 0 and g.parent_lanes[0] == g.lane) {
+                    pathMove(&cmds, &n, x, cy);
+                    pathLine(&cmds, &n, x, bottom);
+                }
+            } else if (top and bot) {
+                pathMove(&cmds, &n, x, 0);
+                pathLine(&cmds, &n, x, bottom);
+            }
+        }
+        for (g.parent_lanes[0..parent_count]) |pl| {
+            const l: usize = pl;
+            if (l == g.lane or l >= model.max_lanes or l % commit_palette.len != ci) continue;
+            const x = commitLaneX(g.lane);
+            const px = commitLaneX(l);
+            const mid = cy + (bottom - cy) * 0.55;
+            pathMove(&cmds, &n, x, cy);
+            pathCubic(&cmds, &n, x, mid, px, mid, px, bottom);
+        }
+        if (n == 0) continue;
+        const args = c.VivaPaintPathArgs{
+            .size = @sizeOf(c.VivaPaintPathArgs),
+            .command_count = @intCast(n),
+            .fill_rule = c.VIVA_PATH_FILL_NONZERO,
+            .cap = c.VIVA_CAP_ROUND,
+            .join = c.VIVA_JOIN_ROUND,
+            .x = 0,
+            .y = 0,
+            .width = pi.width,
+            .height = pi.height,
+            .view_box = pi.width,
+            .view_height = pi.height,
+            .stroke_width = 1.5,
+            .fill = rgba(0, 0, 0, 0),
+            .stroke = col,
+            .commands = &cmds,
+        };
+        const rc = c.viva_paint_path(s.call, ctx, &args);
+        if (rc != c.VIVA_OK) return rc;
+    }
+    const nx = commitLaneX(g.lane);
+    const dot = c.VivaPaintRoundedArgs{
+        .size = @sizeOf(c.VivaPaintRoundedArgs),
+        .x = nx - 4,
+        .y = cy - 4,
+        .width = 8,
+        .height = 8,
+        .radius = 4,
+        .color = commitLaneColor(g.lane),
+    };
+    return c.viva_paint_rounded(s.call, ctx, &dot);
+}
+fn commitRow(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const CommitRowData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .min_width = 0, .clip = 1 });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    return c.viva_row(u.s.call, ctx, data.key, 0, 6, commitRowBody, @constCast(data));
+}
+fn commitRowBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const CommitRowData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    if (data.row >= m.commit_graph_len) return c.VIVA_OK;
+    const g = m.commit_graph[data.row];
+    const width = commit_graph_left * 2 + @as(f32, @floatFromInt(g.lanes)) * commit_lane_width;
+    u.s.commit_paint[data.row] = .{ .instance = u.s, .row = data.row };
+    u.rc = c.viva_draw(u.s.call, u.ctx, &.{
+        .size = @sizeOf(c.VivaDrawArgs),
+        .on_paint = paintCommitGraph,
+        .user = @ptrCast(&u.s.commit_paint[data.row]),
+        .owner = u.s.model.owner,
+        .generation = u.s.generation,
+    });
+    if (u.rc != c.VIVA_OK) return u.rc;
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_HEIGHT | c.VIVA_LAYOUT_SHRINK, .width = width, .height = commit_row_height, .shrink = 0 });
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 2, 0, 0, emptyBox, u.s);
+    if (u.rc != c.VIVA_OK) return u.rc;
+    var inner = CommitRowData{ .instance = data.instance, .row = data.row, .key = data.key };
+    u.layout(.{ .mask = c.VIVA_LAYOUT_GROW | c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .grow = 1, .min_width = 0, .clip = 1 });
+    if (u.rc == c.VIVA_OK) u.rc = c.viva_column(u.s.call, ctx, 3, 0, 1, commitText, &inner);
+    return u.rc;
+}
+fn commitText(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
+    const data: *const CommitRowData = @ptrCast(@alignCast(raw.?));
+    var u = Ui.init(ctx, data.instance);
+    const m = &u.s.model;
+    const d = m.detail orelse return c.VIVA_OK;
+    if (data.row >= d.value.commits.len) return c.VIVA_OK;
+    const commit = d.value.commits[data.row];
+    u.layout(.{ .mask = c.VIVA_LAYOUT_MIN_WIDTH | c.VIVA_LAYOUT_CLIP, .min_width = 0, .clip = 1 });
+    u.textColor(commit.message, 13, 0, 2, tok(fg));
+    u.textColor(commit.sha, 11, 0.15, 1, tok(muted));
+    return u.rc;
+}
+fn drawCommits(u: *Ui) void {
+    const m = &u.s.model;
+    const d = m.detail orelse return;
+    if (d.value.moreCommits) u.text(u.l.more_commits, 12, 1, muted);
+    for (d.value.commits, 0..) |_, i| {
+        if (i >= m.commit_graph_len or u.rc != c.VIVA_OK) break;
+        var data = CommitRowData{ .instance = u.s, .row = i, .key = @intCast(900 + i) };
+        u.rc = commitRow(u.ctx, &data);
+    }
+}
 fn detailScroll(u: *Ui) void {
     const m = &u.s.model;
     if (u.rc == c.VIVA_OK) u.rc = c.viva_scroll(u.s.call, u.ctx, &.{ .size = @sizeOf(c.VivaScrollArgs), .key = @truncate(500 +% m.detail_seq +% u.s.body_start), .flags = c.VIVA_SCROLL_FLAG_SCROLLBARS, .direction = c.VIVA_SCROLL_DIRECTION_VERTICAL, .grow = 1, .gap = if (m.kind == .files) 3 else 8, .children = detailBody, .user = u.s }, null);
@@ -1338,7 +1621,7 @@ fn filePatch(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
 }
 fn fileColumns(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     var u = Ui.init(ctx, raw);
-    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK | c.VIVA_LAYOUT_CLIP, .width = 236, .shrink = 0, .clip = 1 });
+    u.layout(.{ .mask = c.VIVA_LAYOUT_WIDTH | c.VIVA_LAYOUT_SHRINK | c.VIVA_LAYOUT_CLIP, .width = 280, .shrink = 0, .clip = 1 });
     u.column(1, fileNavigator);
     if (u.s.model.detail != null) {
         u.flex();
@@ -1400,11 +1683,7 @@ fn detailBody(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     u.flow(15, reviewNav);
     if (u.s.commits_open) {
-        if (d.moreCommits) u.text(u.l.more_commits, 12, 1, muted);
-        for (d.commits) |commit| {
-            u.text(commit, 13, 0, fg);
-            u.divider();
-        }
+        drawCommits(&u);
     } else if (u.s.wide_detail) {
         u.layout(.{ .mask = c.VIVA_LAYOUT_ITEMS, .items = c.VIVA_ALIGN_START });
         if (u.rc == c.VIVA_OK) u.rc = c.viva_row(u.s.call, ctx, 16, 0, 16, reviewColumns, u.s);

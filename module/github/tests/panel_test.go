@@ -634,7 +634,7 @@ func TestReviewResize(t *testing.T) {
 	}{{"en-US", "Show details", "Hide details", "Commits", "Conversation", false}, {"zh-CN", "展开详情", "收起详情", "提交", "对话", true}} {
 		t.Run(tc.locale, func(t *testing.T) {
 			p := openSurface(t, tc.locale, tc.dark, "PR #73 · demo/repo")
-			data := strings.TrimSuffix(detail, "}") + `,"reviewers":["reviewer-one"],"assignees":["alex"],"milestone":"Release 2","linkedIssues":["#42 Keyboard focus"],"branch":"alex:keys → main","labels":["accessibility","ui"],"commits":["35aa310 Improve focus handling"],"comments":[{"author":"lee","created":"2026-12-20","body":"Focus stays on the selected row after the list is refreshed. Please check the last row as well."}]}`
+			data := strings.TrimSuffix(detail, "}") + `,"reviewers":["reviewer-one"],"assignees":["alex"],"milestone":"Release 2","linkedIssues":["#42 Keyboard focus"],"branch":"alex:keys → main","labels":["accessibility","ui"],"commits":[{"oid":"c3","sha":"35aa310","message":"Improve focus handling","parents":["c2","c1"]},{"oid":"c2","sha":"2f1c9aa","message":"Add keyboard navigation","parents":["c1"]},{"oid":"c1","sha":"9b7d011","message":"Initial import","parents":[]}],"comments":[{"author":"lee","created":"2026-12-20","body":"Focus stays on the selected row after the list is refreshed. Please check the last row as well."}]}`
 			p.answer(t, receive(t, p.requests), data, "Add keyboard navigation")
 			for i, width := range []int{1024, 850, 760, 680, 460, 620, 710, 800, 1024} {
 				p.resizeEditor(t, width, 720)
@@ -652,7 +652,13 @@ func TestReviewResize(t *testing.T) {
 					p.expect(t, "#42 Keyboard focus")
 					p.press(t, tc.hide)
 					p.press(t, tc.commits)
-					p.expect(t, "35aa310 Improve focus handling")
+					p.expect(t, "35aa310")
+					p.expect(t, "Improve focus handling")
+					p.expect(t, "2f1c9aa")
+					p.expect(t, "Add keyboard navigation")
+					p.expect(t, "9b7d011")
+					p.expect(t, "Initial import")
+					check(t, p.Screenshot(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), tc.locale+"-commits.png")))
 					p.press(t, tc.conversation)
 				}
 			}
@@ -708,7 +714,7 @@ func TestReviewLayout(t *testing.T) {
 			sidebar := openPanel(t, tc.locale, dark)
 			sidebar.answer(t, sidebar.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
 			p := sidebar.editor(t, "Add keyboard navigation")
-			data := strings.Replace(commented, `"comments":`, `"linkedIssues":["#42 Keyboard focus"],"commits":["35aa310  Improve focus handling"],"labels":["accessibility","desktop"],"reviewers":["jordan"],"assignees":["sam"],"milestone":"Keyboard support","comments":`, 1)
+			data := strings.Replace(commented, `"comments":`, `"linkedIssues":["#42 Keyboard focus"],"commits":[{"oid":"a1","sha":"35aa310","message":"Improve focus handling","parents":[]}],"labels":["accessibility","desktop"],"reviewers":["jordan"],"assignees":["sam"],"milestone":"Keyboard support","comments":`, 1)
 			p.answer(t, receive(t, p.requests), data, "Add keyboard navigation")
 			p.sidebar = sidebar
 			p.split.Pos = 1040
@@ -1205,50 +1211,76 @@ func TestInboxFilters(t *testing.T) {
 }
 
 func TestPRListPaging(t *testing.T) {
-	for _, tc := range []struct{ label, kind string }{{"PR checks", "checks"}, {"Files", "files"}} {
-		t.Run(tc.kind, func(t *testing.T) {
-			p := openPanel(t, "en-US", tc.kind == "files")
-			list := p.answerRepos(t, noRepos)
-			if tc.kind == "files" {
-				p.icon(t, "Inbox")
-				receive(t, list.cancelled)
-				list = receive(t, p.requests)
-			}
-			p.answer(t, list, strings.Replace(pulls, `"number":73`, `"number":73,"repo":"demo/repo"`, 1), "Add keyboard navigation")
-			if p.shows(t, "Next") {
-				t.Fatal("inbox query only supports the first page")
-			}
-			p.icon(t, "Filter issues and pull requests")
-			check(t, p.ClickLabel("Type"))
-			check(t, p.Frame())
-			check(t, p.ClickLabel("PR 2"))
-			check(t, p.Frame())
-			p.press(t, "Show results (2)")
-			p = p.editor(t, "Add keyboard navigation")
-			p.answer(t, receive(t, p.requests), detail, tc.label)
-			p.press(t, tc.label)
-			page := func(n int) requestProbe {
-				t.Helper()
-				r := receive(t, p.requests)
-				args := decode(t, r)
-				if r.name != "github.list" || args["kind"] != tc.kind || args["number"] != float64(73) || args["repo"] != "demo/repo" || args["page"] != float64(n) {
-					t.Fatalf("unexpected %s page %d: %s %s", tc.kind, n, r.name, r.args)
-				}
-				return r
-			}
-			const rows = `{"repo":"demo/repo","items":[{"number":1,"title":"first result","state":"success","author":"dev","url":""}],"hasNext":true}`
-			p.answer(t, page(1), rows, "")
-			p.shot(t, "en-US-pager-"+tc.kind)
-			p.expect(t, "first result")
-			p.press(t, "Next")
-			p.answer(t, page(2), empty, "Previous")
-			if p.shows(t, "Next") {
-				t.Fatal("next offered on last page")
-			}
-			p.press(t, "Previous")
-			p.answer(t, page(1), rows, "first result")
-		})
+	p := openPanel(t, "en-US", false)
+	list := p.answerRepos(t, noRepos)
+	p.answer(t, list, strings.Replace(pulls, `"number":73`, `"number":73,"repo":"demo/repo"`, 1), "Add keyboard navigation")
+	if p.shows(t, "Next") {
+		t.Fatal("inbox query only supports the first page")
 	}
+	p.icon(t, "Filter issues and pull requests")
+	check(t, p.ClickLabel("Type"))
+	check(t, p.Frame())
+	check(t, p.ClickLabel("PR 2"))
+	check(t, p.Frame())
+	p.press(t, "Show results (2)")
+	p = p.editor(t, "Add keyboard navigation")
+	p.answer(t, receive(t, p.requests), detail, "PR checks")
+	p.press(t, "PR checks")
+	page := func(n int) requestProbe {
+		t.Helper()
+		r := receive(t, p.requests)
+		args := decode(t, r)
+		if r.name != "github.list" || args["kind"] != "checks" || args["number"] != float64(73) || args["repo"] != "demo/repo" || args["page"] != float64(n) {
+			t.Fatalf("unexpected checks page %d: %s %s", n, r.name, r.args)
+		}
+		return r
+	}
+	const rows = `{"repo":"demo/repo","items":[{"number":1,"title":"first result","state":"success","author":"dev","url":""}],"hasNext":true}`
+	p.answer(t, page(1), rows, "")
+	p.shot(t, "en-US-pager-checks")
+	p.expect(t, "first result")
+	p.press(t, "Next")
+	p.answer(t, page(2), empty, "Previous")
+	if p.shows(t, "Next") {
+		t.Fatal("next offered on last page")
+	}
+	p.press(t, "Previous")
+	p.answer(t, page(1), rows, "first result")
+}
+
+func TestFilesScrollWithoutPager(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	list := p.answerRepos(t, noRepos)
+	p.icon(t, "Inbox")
+	receive(t, list.cancelled)
+	list = receive(t, p.requests)
+	p.answer(t, list, strings.Replace(pulls, `"number":73`, `"number":73,"repo":"demo/repo"`, 1), "Add keyboard navigation")
+	p = p.editor(t, "Add keyboard navigation")
+	p.answer(t, receive(t, p.requests), detail, "Files")
+	p.press(t, "Files")
+	files := receive(t, p.requests)
+	args := decode(t, files)
+	if files.name != "github.list" || args["kind"] != "files" || args["number"] != float64(73) || args["page"] != float64(1) {
+		t.Fatalf("unexpected files list: %s %s", files.name, files.args)
+	}
+	rows := `{"repo":"demo/repo","items":[
+		{"number":1,"title":"desktop/internal/settingswindow/ai_generation.go","state":"modified","url":"","author":"+2 −1"},
+		{"number":2,"title":"desktop/internal/settingswindow/settings.go","state":"modified","url":"","author":"+4 −2"},
+		{"number":3,"title":"README.md","state":"added","url":"","author":"+1 −0"}],"hasNext":false}`
+	p.answer(t, files, rows, "desktop/internal/settingswindow")
+	if p.shows(t, "Next") || p.shows(t, "Previous") {
+		t.Fatal("files list offered a pager")
+	}
+	p.expect(t, "ai_generation.go")
+	p.expect(t, "settings.go")
+	p.expect(t, "README.md")
+	p.press(t, "desktop/internal/settingswindow")
+	if p.shows(t, "ai_generation.go") {
+		t.Fatal("folder chain did not fold")
+	}
+	p.press(t, "desktop/internal/settingswindow")
+	p.expect(t, "ai_generation.go")
+	p.expect(t, "settings.go")
 }
 
 func TestInboxAndFiles(t *testing.T) {
@@ -1278,47 +1310,46 @@ func TestInboxAndFiles(t *testing.T) {
 	if args := decode(t, files); args["repo"] != "other/tool" || args["kind"] != "files" || args["number"] != float64(5) {
 		t.Fatalf("unexpected files list: %s", files.args)
 	}
-	p.answer(t, files, `{"repo":"other/tool","items":[{"number":1,"title":"src/parse.zig","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"},{"number":2,"title":"src/options.zig","state":"added","url":"","author":"+1 −0"}],"hasNext":false}`, "src/parse.zig")
+	p.answer(t, files, `{"repo":"other/tool","items":[{"number":1,"title":"src/parse.zig","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"},{"number":2,"title":"src/options.zig","state":"added","url":"","author":"+1 −0"}],"hasNext":false}`, "parse.zig")
 	p.expect(t, "other/tool  ·  PR #5  ·  Files")
-	p.press(t, "src/parse.zig")
+	p.expect(t, "src")
+	p.press(t, "parse.zig")
 	patch := receive(t, p.requests)
 	if args := decode(t, patch); args["kind"] != "files" || args["pr"] != float64(5) || args["number"] != float64(1) {
 		t.Fatalf("unexpected file detail: %s", patch.args)
 	}
-	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "        3  +const c = 4;")
+	p.answer(t, patch, `{"title":"src/parse.zig","body":"@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;","state":"modified","url":"https://github.com/other/tool/pull/5/files","author":"+2 −1"}`, "   2       -const b = 2;")
+	// Opening a file shows its patch inline; only the button opens a diff tab.
+	if len(p.requests) != 0 {
+		t.Fatalf("selecting a file opened another tab: %v", p.requests)
+	}
+	p.press(t, "Split Diff")
 	diffReq := receive(t, p.requests)
 	if args := decode(t, diffReq); diffReq.name != "github.showDiff" || args["title"] != "src/parse.zig" || args["originalTitle"] != "PR #5 (base)" {
-		t.Fatalf("unexpected auto showDiff: %s %s", diffReq.name, diffReq.args)
+		t.Fatalf("unexpected Split Diff request: %s %s", diffReq.name, diffReq.args)
 	}
 	diffReq.reply <- `{"ok":true}`
-	p.expect(t, "   2       -const b = 2;")
-	p.press(t, "Split Diff")
-	diffAgain := receive(t, p.requests)
-	if diffAgain.name != "github.showDiff" {
-		t.Fatalf("Split Diff button did not invoke github.showDiff: %s", diffAgain.name)
-	}
-	diffAgain.reply <- `{"ok":true}`
 	if p.shows(t, "Comment") || p.shows(t, "Leave a comment") {
 		t.Fatal("file diff offered a comment box")
 	}
 	p.shot(t, "en-US-files")
 	p.resizeEditor(t, 1040, 720)
-	p.expect(t, "src/options.zig")
+	p.expect(t, "options.zig")
 	p.expect(t, "        3  +const c = 4;")
 	check(t, p.Screenshot(filepath.Join(os.Getenv("GITHUB_PANEL_SHOTS"), "en-US-files-wide.png")))
-	check(t, p.ClickLabel("Filter files on this page"))
+	check(t, p.ClickLabel("Filter files"))
 	check(t, p.Type("options"))
 	check(t, p.Frame())
-	if p.hasButton("src/parse.zig") || !p.hasButton("src/options.zig") {
+	if p.hasButton("parse.zig") || !p.hasButton("options.zig") {
 		t.Fatal("file filter did not narrow the navigator", p.Texts())
 	}
 	p.expect(t, "        3  +const c = 4;")
-	p.press(t, "src/options.zig")
+	p.press(t, "options.zig")
 	second := receive(t, p.requests)
 	if args := decode(t, second); args["number"] != float64(2) || args["pr"] != float64(5) || args["kind"] != "files" {
 		t.Fatal(string(second.args))
 	}
-	p.answer(t, second, `{"title":"src/options.zig","body":"","state":"added","url":"","author":"+1 −0"}`, "src/options.zig")
+	p.answer(t, second, `{"title":"src/options.zig","body":"","state":"added","url":"","author":"+1 −0"}`, "options.zig")
 	if p.shows(t, "        3  +const c = 4;") {
 		t.Fatal("previous patch remained after switching files")
 	}
