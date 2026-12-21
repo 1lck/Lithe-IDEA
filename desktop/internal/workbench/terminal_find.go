@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"net/url"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
@@ -78,25 +77,4 @@ func (a *App) closeTerminalFind(t *terminal) {
 	t.find.bar.Hide()
 	a.focusTerminal(t.id)
 	t.refocusGrid = true
-}
-
-// openTerminalLink opens a link clicked in a terminal: a web address in the system
-// browser. Other schemes a program may emit through OSC 8 are not opened.
-func (a *App) openTerminalLink(target string) {
-	if !isWebURL(target) {
-		return
-	}
-	a.post(func(a *App) {
-		a.performed("terminal.link.open", surfaceButton)
-		if err := openURL(target); err != nil {
-			a.operationFailed("open_url", err)
-			a.notifyError(a.text.Terminal.OpenLinkFailed(err.Error()))
-		}
-	})
-}
-
-// isWebURL reports whether address is an http or https address with a host.
-func isWebURL(address string) bool {
-	parsed, err := url.Parse(address)
-	return err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != ""
 }

@@ -749,6 +749,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // plugins.languageServers.stateRetention selects expired per-workspace state directory names
 // purely from retention bounds, timestamps, and active names in its payload.
 // search.actions matches host-localized action catalog text purely from its payload.
+// terminal.parseLinkTarget interprets terminal link text purely from its payload without
+// touching the filesystem or workspace state.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -776,6 +778,7 @@ var payloadOnlyCommands = map[string]bool{
 	"markdown.outline":                        true,
 	"plugins.languageServers.stateRetention":  true,
 	"search.actions":                          true,
+	"terminal.parseLinkTarget":                true,
 	"text.decode":                             true,
 	"text.encode":                             true,
 	"workbench.notifications.reduceReadState": true,
