@@ -2,12 +2,14 @@ package workbench
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -327,6 +329,17 @@ func (w *fakeOpWatch) snapshot() map[string]bool {
 	return seen
 }
 
+func (w *fakeOpWatch) hasOp(substr string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for k := range w.timers {
+		if strings.Contains(k, substr) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *fakeOpWatch) awaitOp(t *testing.T, h *harness, substr string) (string, *fakeOpTimer) {
 	return w.awaitNewOp(t, h, nil, substr)
 }
@@ -636,6 +649,12 @@ func TestDebugCancelOperationLogExemptExcludesDeadlineExceeded(t *testing.T) {
 	if isClosedDebugWriteError(errors.New("unexpected disk failure")) {
 		t.Fatal("unexpected write error must not be classified as closed stream")
 	}
+	if isClosedDebugWriteError(context.DeadlineExceeded) {
+		t.Fatal("DeadlineExceeded must never be classified as closed stream")
+	}
+	if isClosedDebugWriteError(&debugWriteTimedOut{cause: os.ErrClosed}) {
+		t.Fatal("debugWriteTimedOut wrapping os.ErrClosed must never be classified as closed stream")
+	}
 	if !isClosedDebugWriteError(net.ErrClosed) {
 		t.Fatal("net.ErrClosed must be classified as closed stream")
 	}
@@ -657,10 +676,42 @@ func TestDebugCancelOperationLogExemptExcludesDeadlineExceeded(t *testing.T) {
 	})
 }
 
+type observeLaunchDebugKernel struct {
+	Kernel
+	mu            sync.Mutex
+	launchQueued  bool
+	receivedBytes bytes.Buffer
+	launchReplied bool
+}
+
+func (k *observeLaunchDebugKernel) LaunchDebug(ctx context.Context, sessionID, operationID string, configuration core.DebugLaunchConfiguration) (core.DebugUpdate, error) {
+	update, err := k.Kernel.LaunchDebug(ctx, sessionID, operationID, configuration)
+	if err == nil {
+		k.mu.Lock()
+		k.launchQueued = true
+		k.mu.Unlock()
+	}
+	return update, err
+}
+
+func (k *observeLaunchDebugKernel) ReceiveDebug(ctx context.Context, sessionID string, chunk []byte) (core.DebugUpdate, error) {
+	update, err := k.Kernel.ReceiveDebug(ctx, sessionID, chunk)
+	k.mu.Lock()
+	k.receivedBytes.Write(chunk)
+	data := k.receivedBytes.Bytes()
+	if idx := bytes.Index(data, []byte(`"command":"launch"`)); idx >= 0 && bytes.Contains(data[idx:], []byte(`"type":"response"}`)) {
+		k.launchReplied = true
+	}
+	k.mu.Unlock()
+	return update, err
+}
+
 func TestDebugCancelOperationLaunchTimeoutFailsSessionAndIgnoresLateReply(t *testing.T) {
-	adapter := newCancelTestAdapter(t, "launch")
+	adapter := newCancelTestAdapter(t, "initialize", "launch")
 	watch := newFakeOpWatch()
 	h := debugPluginHarness(t, "dev.lithe.test.debug-hosted", debugHostedManifest, false)
+	observer := &observeLaunchDebugKernel{Kernel: h.app.kernel}
+	h.app.kernel = observer
 	root, _ := fixtureWorkspace(t)
 	h.app.debugHostedPort = func(context.Context, *project, debugAdapter) (int, error) { return adapter.port(), nil }
 	h.app.debugOperationWatch = watch.watch
@@ -673,6 +724,23 @@ func TestDebugCancelOperationLaunchTimeoutFailsSessionAndIgnoresLateReply(t *tes
 		releaseLaunchedDebug(h, p)
 	})
 	h.clickNamed(h.app.text.Debug.Start)
+	initReq := adapter.awaitHeld(t, h, "initialize")
+	awaitStateWithin(t, h, 10*time.Second, "launch queued while initializing", func() bool {
+		observer.mu.Lock()
+		defer observer.mu.Unlock()
+		return observer.launchQueued
+	})
+	if watch.hasOp("launch") {
+		t.Fatal("launch operation timer started before initialize completed")
+	}
+
+	adapter.releaseHeld(t, initReq, map[string]any{
+		"supportsConfigurationDoneRequest": true,
+		"supportsCancelRequest":            true,
+		"supportsExceptionInfoRequest":     true,
+		"supportsDisassembleRequest":       true,
+		"supportsSetVariable":              true,
+	})
 	launchReq := adapter.awaitHeld(t, h, "launch")
 	_, launchTimer := watch.awaitOp(t, h, "launch")
 	launchTimer.trigger()
@@ -686,9 +754,14 @@ func TestDebugCancelOperationLaunchTimeoutFailsSessionAndIgnoresLateReply(t *tes
 	}
 	failedMessage := p.debug.failure
 	adapter.releaseHeld(t, launchReq, map[string]any{})
+	awaitStateWithin(t, h, 10*time.Second, "Core processes late launch reply", func() bool {
+		observer.mu.Lock()
+		defer observer.mu.Unlock()
+		return observer.launchReplied
+	})
 	h.settle()
-	if p.debug.state != "failed" || p.debug.failure != failedMessage {
-		t.Fatalf("late launch reply corrupted failed session: state=%q failure=%q (want %q)", p.debug.state, p.debug.failure, failedMessage)
+	if p.debug.state != "failed" || p.debug.failure != failedMessage || p.debug.status != h.app.text.Debug.Failed {
+		t.Fatalf("late launch reply corrupted failed session: state=%q failure=%q (want %q) status=%q", p.debug.state, p.debug.failure, failedMessage, p.debug.status)
 	}
 }
 

@@ -215,6 +215,10 @@ func isDebugSessionGoneError(err error) bool {
 }
 
 func isClosedDebugWriteError(err error) bool {
+	// Timeouts (including debugWriteTimedOut wrapping os.ErrClosed) are never expected absence.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	return errors.Is(err, net.ErrClosed) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, os.ErrClosed) ||
