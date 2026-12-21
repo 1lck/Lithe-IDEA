@@ -80,9 +80,16 @@ func TestVisualCustomTheme(t *testing.T) {
 				w.sess.page = pageEditor
 				capture("syntax")
 
+				// A missing saved ID leaves the fallback card available to click.
+				w.sess.page = pageTheme
+				missing := core.ThemeConfig{LightTheme: "custom:missing", DarkTheme: "custom:missing"}
+				published = themeTestPublication(t, core.ThemeInput{Mode: mode, Config: missing})
+				capture("missing")
+				published = themeTestPublication(t, core.ThemeInput{Mode: mode})
+				capture("restored")
+
 				// An invalid candidate must leave the open, high-contrast
 				// window readable and expose an actionable source path.
-				w.sess.page = pageTheme
 				config.HighContrast = true
 				contrast, err := core.NewClient().ResolveTheme(ctx, core.ThemeInput{Mode: mode, Config: config, Files: map[string]string{"draft": "{"}})
 				if err != nil {

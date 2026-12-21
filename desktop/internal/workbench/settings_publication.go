@@ -52,7 +52,7 @@ func (a *App) subscribeSettings() {
 	}
 	if startWatch {
 		state := sub.editorPreferences
-		state.themes = appearance.Start(a.store.Dir(), state.invalidate)
+		state.themes = appearance.Start(a.store.Dir(), state.invalidate, a.singleFileThemeSource())
 	}
 	a.settingsSubscription = sub
 	a.settingsPublication = sub.editorPreferences

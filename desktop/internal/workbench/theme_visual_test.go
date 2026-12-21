@@ -84,6 +84,27 @@ func TestVisualThemeReload(t *testing.T) {
 				t.Fatal(err)
 			}
 			shot("override")
+
+			image, _ := writeBackgroundPNG(t, t.TempDir(), "gradient.png", 256, 256)
+			h.chooseBackground(image)
+			h.await("workbench wallpaper", h.app.backdropShown)
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			shot("wallpaper")
+			background := map[string]string{"light": "#FFF3DB", "dark": "#281A30"}[look.theme]
+			h.app.editTheme(appearance.Edit{Command: core.ThemeCommand{
+				Operation: "override", Slot: look.theme, Key: "editor.background", Value: background,
+			}}, "")
+			h.await("saved background above the wallpaper", func() bool {
+				s := h.app.themes.rendered
+				return s != nil && s.Slot.Colors["editor.background"] == background &&
+					h.app.editorLook().Background == s.Color("editor.background", h.app.colors.Editor)
+			})
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			shot("wallpaper-picker")
 		})
 	}
 }

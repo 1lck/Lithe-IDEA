@@ -100,25 +100,28 @@ func compile(p *Publication, previous *Publication) error {
 // The parent preference watch reports creation/replacement of themes/ and
 // overrides. Coalesced callbacks only signal, never read files or touch UI.
 type Runtime struct {
-	dir         string
-	notify      func()
-	latest      atomic.Pointer[Publication]
-	wake        chan struct{}
-	done        chan struct{}
-	cancel      context.CancelFunc
-	generation  atomic.Uint64
-	reattach    atomic.Bool
-	refresh     atomic.Bool
-	mu          sync.Mutex
-	plugins     []core.ThemePlugin
-	preview     *core.ThemeConfig
-	previewMode string
+	dir                string
+	notify             func()
+	latest             atomic.Pointer[Publication]
+	wake               chan struct{}
+	done               chan struct{}
+	cancel             context.CancelFunc
+	generation         atomic.Uint64
+	reattach           atomic.Bool
+	refresh            atomic.Bool
+	mu                 sync.Mutex
+	plugins            []core.ThemePlugin
+	inventoryPublished bool
+	preview            *core.ThemeConfig
+	previewMode        string
 }
 
-func Start(dir string, notify func()) *Runtime {
+// Start resolves the first snapshot on the worker. Single-file windows supply
+// a static inventory reader because they have no project plugin service.
+func Start(dir string, notify func(), initialPlugins func(context.Context) []core.ThemePlugin) *Runtime {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{dir: dir, notify: notify, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	go r.run(ctx)
+	go r.run(ctx, initialPlugins)
 	r.Reload(true)
 	return r
 }
@@ -161,6 +164,7 @@ func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
 	}
 	r.mu.Lock()
 	r.plugins = plugins
+	r.inventoryPublished = true
 	r.mu.Unlock()
 	r.Reload(false)
 }
@@ -190,8 +194,18 @@ func themeFileChanged(names []string) bool {
 	return false
 }
 
-func (r *Runtime) run(ctx context.Context) {
+func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) []core.ThemePlugin) {
 	defer close(r.done)
+	if initialPlugins != nil {
+		plugins := initialPlugins(ctx)
+		r.mu.Lock()
+		// A live inventory, including an empty one after disabling the
+		// last plugin, supersedes an in-flight startup read.
+		if !r.inventoryPublished {
+			r.plugins = plugins
+		}
+		r.mu.Unlock()
+	}
 	var watch *app.DirectoryWatch
 	defer func() {
 		if watch != nil {

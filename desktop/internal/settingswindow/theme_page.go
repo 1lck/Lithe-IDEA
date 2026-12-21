@@ -80,11 +80,11 @@ func (w *window) themeCards(lang i18n.Language) {
 		ui.Scroll().Sideways().Scrollbars().ScrollbarSize(6).FillWidth().Height(themeCardHeight + 8).Children(func() {
 			ui.Row().Width(rowWidth).Height(themeCardHeight).Gap(themeCardGap).Shrink(0).Children(func() {
 				for _, item := range items {
-					slotName, slot := "light", &cat.Light
+					slotName := "light"
 					if item.Dark {
-						slotName, slot = "dark", &cat.Dark
+						slotName = "dark"
 					}
-					selected := savedSlotTheme(e.current.Saved, cat, slot, item.Dark)
+					selected := savedThemeID(e.current.Saved, cat, item.Dark)
 					w.themeCard(slotName, item, item.ID == selected, e.busy)
 				}
 				// The new file takes the appearance the window is showing now.
