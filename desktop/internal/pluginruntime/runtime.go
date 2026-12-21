@@ -70,6 +70,7 @@ type Progress struct {
 type Manager struct {
 	Root       string
 	Downloader *marketplace.ArchiveDownloader
+	hooks      *fsHooks
 }
 
 type inventoryEntry struct {
@@ -182,7 +183,7 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 		return result, err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	if err := removeAbandoned(ctx, base); err != nil {
+	if err := m.removeAbandoned(ctx, base, report); err != nil {
 		return result, err
 	}
 	previous, found, checkErr := m.Verify(ctx, artifact)
@@ -213,7 +214,7 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 	}
 	defer func() {
 		if staging != "" {
-			err = errors.Join(err, os.RemoveAll(staging))
+			err = errors.Join(err, m.removeCleanup(ctx, staging))
 		}
 	}()
 	report("extracting", nil)
@@ -238,8 +239,14 @@ func (m *Manager) Prepare(ctx context.Context, artifact Artifact, validate func(
 	}
 	generation := "install-" + strings.TrimPrefix(filepath.Base(staging), ".staging-")
 	finalDirectory := filepath.Join(base, generation)
-	if err := os.Rename(staging, finalDirectory); err != nil {
-		return result, err
+	// Note: Windows 杀毒软件扫描刚解压的嵌套归档会短暂锁定暂存目录，重试策略见
+	// .agents/notes/implemented/bug-fix/2026-12-20-windows-runtime-staging-rename-retry.md。
+	attempts, recoveredErr, renameErr := m.renameStaging(ctx, staging, finalDirectory)
+	if renameErr != nil {
+		return result, renameErr
+	}
+	if attempts > 1 && recoveredErr != nil {
+		report("verifying", fmt.Errorf("published runtime staging after %d attempts: %w", attempts, recoveredErr))
 	}
 	staging = finalDirectory // Unpublished generation is still this attempt's to remove.
 	encoded, err := json.Marshal(receipt{artifact.CacheKey, artifact.SHA256, generation, entries})
@@ -343,7 +350,7 @@ func installation(directory string, artifact Artifact) (result Installation, err
 	return result, nil
 }
 
-func removeAbandoned(ctx context.Context, base string) error {
+func (m *Manager) removeAbandoned(ctx context.Context, base string, report func(string, error)) error {
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		return err
@@ -353,8 +360,17 @@ func removeAbandoned(ctx context.Context, base string) error {
 			return err
 		}
 		if strings.HasPrefix(entry.Name(), ".staging-") || strings.HasPrefix(entry.Name(), ".archive.") || strings.HasPrefix(entry.Name(), ".archive-") {
-			if err := os.RemoveAll(filepath.Join(base, entry.Name())); err != nil {
-				return err
+			attempts, recoveredErr, removeErr := m.removeStaging(ctx, filepath.Join(base, entry.Name()))
+			if removeErr == nil && attempts > 1 && recoveredErr != nil {
+				report("checking", fmt.Errorf("removed abandoned runtime staging %s after %d attempts: %w", entry.Name(), attempts, recoveredErr))
+				continue
+			}
+			if removeErr != nil {
+				if ctx.Err() == nil && strings.HasPrefix(entry.Name(), ".staging-") && m.isTransientRemoveErr(removeErr) {
+					report("checking", fmt.Errorf("deferred cleanup of locked abandoned staging %s: %w", entry.Name(), removeErr))
+					continue
+				}
+				return removeErr
 			}
 		}
 	}
