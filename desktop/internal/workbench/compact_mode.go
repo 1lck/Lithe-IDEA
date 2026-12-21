@@ -15,9 +15,9 @@ func (a *App) chromeMetrics() chromeMetrics {
 func metricsForDensity(compact bool) chromeMetrics {
 	if compact {
 		return chromeMetrics{
-			titleHeight: 32, titleButton: 24, titleGap: 4, gap: 2, edge: 4,
-			stripeWidth: 32, stripeButton: 26, stripeIcon: 18, stripeGap: 6, stripeInset: 3,
-			headerHeight: 30, headerButton: 22, headerGap: 4, headerLeft: 8, headerRight: 4,
+			titleHeight: 30, titleButton: 24, titleGap: 4, gap: 2, edge: 4,
+			stripeWidth: 30, stripeButton: 26, stripeIcon: 18, stripeGap: 4, stripeInset: 2,
+			headerHeight: 28, headerButton: 22, headerGap: 4, headerLeft: 6, headerRight: 3,
 		}
 	}
 	return chromeMetrics{

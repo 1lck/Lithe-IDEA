@@ -38,7 +38,7 @@ func TestCompactModeReclaimsSpaceAndPersists(t *testing.T) {
 			awaitSettingsSave(t, idle, "compact mode saved")
 		}
 		if compact {
-			check(regular.Width+16, regular.Height+8, 24, 26, 30)
+			check(regular.Width+20, regular.Height+10, 24, 26, 28)
 		} else {
 			check(regular.Width, regular.Height, 28, 30, 41)
 		}
