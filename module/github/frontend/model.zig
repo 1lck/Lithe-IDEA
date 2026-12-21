@@ -3,6 +3,7 @@ const markdown = @import("markdown.zig");
 // Generated from viva.h and lithe_native.h by `zig translate-c` in the build script.
 pub const c = @import("c");
 pub const Str = []const u8;
+const Allocator = std.mem.Allocator;
 pub const Kind = enum { pulls, issues, notifications, checks, files, inbox };
 pub const StateFilter = enum { open, closed, all };
 pub const KindFilter = enum { all, issues, pr };
@@ -37,10 +38,28 @@ pub const Item = struct {
     }
 };
 pub const Page = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
+// One row of the aggregated file tree: a folder chain or a changed file.
+pub const TreeRow = struct {
+    item: u16 = 0,
+    folder: bool = false,
+    depth: u8 = 0,
+    label: Str = "",
+    dir: Str = "",
+};
+// One row of the pull request's commit graph. Masks and lanes use lane indices.
+pub const CommitGraphRow = struct {
+    lane: u8 = 0,
+    lanes: u8 = 1,
+    top_mask: u16 = 0,
+    bottom_mask: u16 = 0,
+    parent_lanes: [4]u8 = @splat(0),
+    parent_count: u8 = 0,
+};
 pub const Repos = struct { registered: []const Str, selected: Str };
 pub const Comment = struct { author: Str, body: Str, created: Str };
+pub const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Str = &.{}, moreCommits: bool = false };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
 pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", previewToken: Str = "" };
 const CheckoutPreview = struct {
     branch: [255]u8 = undefined,
@@ -56,7 +75,11 @@ pub const MergeMethod = enum { merge, squash, rebase };
 pub const alloc = std.heap.c_allocator;
 pub const max_body = 65536;
 pub const max_repo = 140;
-const max_rows = 200;
+const max_rows = 1500;
+const max_tree_rows = 4096;
+const max_folded = 128;
+pub const max_commits = 100;
+pub const max_lanes = 10;
 const max_comments = 100;
 const max_reply = 1024 * 1024;
 const max_message = 512;
@@ -190,6 +213,70 @@ fn matchesQuery(it: Item, viewer: Str, query: Str) bool {
     return true;
 }
 
+const BuildNode = struct {
+    name: Str = "",
+    dir: Str = "",
+    file: ?u16 = null,
+    children: std.ArrayList(*BuildNode) = .empty,
+};
+
+fn insertFileNode(a: Allocator, root: *BuildNode, title: Str, index: u16) !void {
+    var parent = root;
+    var start: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, title, start, '/')) |slash| {
+        const seg = title[start..slash];
+        var found: ?*BuildNode = null;
+        for (parent.children.items) |child| {
+            if (child.file == null and std.mem.eql(u8, child.name, seg)) {
+                found = child;
+                break;
+            }
+        }
+        if (found == null) {
+            const node = try a.create(BuildNode);
+            node.* = .{ .name = seg, .dir = title[0..slash] };
+            try parent.children.append(a, node);
+            found = node;
+        }
+        parent = found.?;
+        start = slash + 1;
+    }
+    const node = try a.create(BuildNode);
+    node.* = .{ .name = if (start < title.len) title[start..] else title, .file = index };
+    try parent.children.append(a, node);
+}
+
+fn nodeBefore(x: *const BuildNode, y: *const BuildNode) bool {
+    if ((x.file == null) != (y.file == null)) return x.file == null;
+    const n = @min(x.name.len, y.name.len);
+    for (0..n) |i| {
+        const cx = std.ascii.toLower(x.name[i]);
+        const cy = std.ascii.toLower(y.name[i]);
+        if (cx != cy) return cx < cy;
+    }
+    return x.name.len < y.name.len;
+}
+
+fn sortNodeChildren(node: *BuildNode) void {
+    const items = node.children.items;
+    var i: usize = 1;
+    while (i < items.len) : (i += 1) {
+        const key = items[i];
+        var j = i;
+        while (j > 0 and nodeBefore(key, items[j - 1])) : (j -= 1) items[j] = items[j - 1];
+        items[j] = key;
+    }
+    for (items) |child| sortNodeChildren(child);
+}
+
+fn firstFileIndex(node: *const BuildNode) u16 {
+    if (node.file) |index| return index;
+    for (node.children.items) |child| {
+        if (child.file != null or child.children.items.len != 0) return firstFileIndex(child);
+    }
+    return 0;
+}
+
 // Fields of the new pull request form, copied out of host snapshots each paint.
 pub const Form = struct {
     title_buf: [256]u8 = undefined,
@@ -291,6 +378,12 @@ pub const Model = struct {
     all_count: usize = 0,
     issue_count: usize = 0,
     pr_count: usize = 0,
+    tree_rows: [max_tree_rows]TreeRow = undefined,
+    tree_count: usize = 0,
+    folded: [max_folded]Str = @splat(""),
+    folded_len: usize = 0,
+    commit_graph: [max_commits]CommitGraphRow = @splat(.{}),
+    commit_graph_len: usize = 0,
     filter: [128]u8 = undefined,
     filter_len: usize = 0,
     filter_too_long: bool = false,
@@ -423,6 +516,7 @@ pub const Model = struct {
         m.more_len = 0;
         m.more_failed = false;
         m.detail_page = 1;
+        m.commit_graph_len = 0;
     }
     // The last loaded comment page decides whether GitHub has more comments.
     pub fn lastPage(m: *const Model) ?Detail {
@@ -461,6 +555,8 @@ pub const Model = struct {
         m.all_count = 0;
         m.issue_count = 0;
         m.pr_count = 0;
+        m.tree_count = 0;
+        m.folded_len = 0;
         m.selected = null;
     }
     fn cancelInbox(m: *Model) void {
@@ -1074,20 +1170,162 @@ pub const Model = struct {
         m.all_count = 0;
         m.issue_count = 0;
         m.pr_count = 0;
+        m.tree_count = 0;
         m.list_key = if (m.list_key == std.math.maxInt(u32)) 100 else m.list_key + 1;
         const page = m.pageOf() orelse return;
         if (m.filter_too_long) return;
+        if (m.kind == .files) {
+            m.projectFiles(page);
+            return;
+        }
         for (page.items, 0..) |it, i| {
             if (!matchesInbox(m, it, page.viewer)) continue;
             m.all_count += 1;
             if (it.pull) m.pr_count += 1 else m.issue_count += 1;
-            if (m.kind != .checks and m.kind != .files) {
+            if (m.kind != .checks) {
                 if (m.kind_filter == .pr and !it.pull) continue;
                 if (m.kind_filter == .issues and it.pull) continue;
             }
             if (m.count >= m.matches.len) break;
             m.matches[m.count] = i;
             m.count += 1;
+        }
+    }
+    // Files are shown as one scrollable, folded tree of directory chains.
+    fn projectFiles(m: *Model, page: *const Page) void {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var root = BuildNode{};
+        var matched: usize = 0;
+        for (page.items, 0..) |it, i| {
+            if (!matchesQuery(it, page.viewer, m.filter[0..m.filter_len])) continue;
+            matched += 1;
+            if (i > std.math.maxInt(u16)) continue;
+            insertFileNode(a, &root, it.title, @intCast(i)) catch return;
+        }
+        m.all_count = matched;
+        sortNodeChildren(&root);
+        m.tree_count = 0;
+        m.flattenTree(&root, 0, 0, m.filter_len != 0);
+        m.count = m.tree_count;
+    }
+    fn flattenTree(m: *Model, node: *const BuildNode, depth: u8, parent_dir_len: usize, expand_all: bool) void {
+        for (node.children.items) |child| {
+            if (m.tree_count >= m.tree_rows.len) return;
+            if (child.file) |index| {
+                m.tree_rows[m.tree_count] = .{ .item = index, .depth = depth, .label = child.name };
+                m.tree_count += 1;
+                continue;
+            }
+            // Single-child folder chains read as one path, like a Git file tree.
+            var end = child;
+            while (end.children.items.len == 1 and end.children.items[0].file == null) end = end.children.items[0];
+            const start = if (parent_dir_len == 0) 0 else parent_dir_len + 1;
+            const label = if (start < end.dir.len) end.dir[start..] else end.dir;
+            m.tree_rows[m.tree_count] = .{ .item = firstFileIndex(end), .folder = true, .depth = depth, .label = label, .dir = end.dir };
+            m.tree_count += 1;
+            if (!expand_all and m.isFolded(end.dir)) continue;
+            m.flattenTree(end, depth + 1, end.dir.len, expand_all);
+        }
+    }
+    pub fn isFolded(m: *const Model, dir: Str) bool {
+        for (m.folded[0..m.folded_len]) |entry| if (std.mem.eql(u8, entry, dir)) return true;
+        return false;
+    }
+    pub fn toggleFold(m: *Model, dir: Str) void {
+        for (m.folded[0..m.folded_len], 0..) |entry, i| {
+            if (std.mem.eql(u8, entry, dir)) {
+                m.folded[i] = m.folded[m.folded_len - 1];
+                m.folded_len -= 1;
+                m.project();
+                return;
+            }
+        }
+        if (m.folded_len < m.folded.len) {
+            m.folded[m.folded_len] = dir;
+            m.folded_len += 1;
+        }
+        m.project();
+    }
+    // Lay the commits out in lanes, newest at the top and parents below.
+    pub fn buildCommitGraph(m: *Model) void {
+        m.commit_graph_len = 0;
+        const detail = m.detail orelse return;
+        const commits = detail.value.commits;
+        var lanes: [max_lanes]Str = @splat("");
+        var lane_count: usize = 0;
+        for (commits, 0..) |commit, i| {
+            if (i >= m.commit_graph.len) break;
+            const oid = if (commit.oid.len != 0) commit.oid else commit.sha;
+            var top: u16 = 0;
+            for (0..lane_count) |l| if (lanes[l].len != 0) {
+                top |= @as(u16, 1) << @intCast(l);
+            };
+            var lane: usize = max_lanes;
+            for (0..lane_count) |l| {
+                if (lanes[l].len != 0 and std.mem.eql(u8, lanes[l], oid)) {
+                    lane = l;
+                    break;
+                }
+            }
+            if (lane == max_lanes) {
+                for (0..lane_count) |l| if (lanes[l].len == 0) {
+                    lane = l;
+                    break;
+                };
+                if (lane == max_lanes and lane_count < max_lanes) {
+                    lane = lane_count;
+                    lane_count += 1;
+                }
+                if (lane == max_lanes) lane = max_lanes - 1;
+            }
+            var row = CommitGraphRow{ .lane = @intCast(lane), .top_mask = top };
+            var next = lanes;
+            var parents: usize = 0;
+            if (commit.parents.len != 0 and commit.parents[0].len != 0) {
+                next[lane] = commit.parents[0];
+                row.parent_lanes[parents] = @intCast(lane);
+                parents += 1;
+            } else {
+                next[lane] = "";
+            }
+            if (commit.parents.len > 1) {
+                for (commit.parents[1..@min(commit.parents.len, row.parent_lanes.len + 1)]) |parent| {
+                    if (parent.len == 0 or parents >= row.parent_lanes.len) continue;
+                    var pl: usize = max_lanes;
+                    for (0..lane_count) |l| {
+                        if (l != lane and next[l].len != 0 and std.mem.eql(u8, next[l], parent)) {
+                            pl = l;
+                            break;
+                        }
+                    }
+                    if (pl == max_lanes) {
+                        for (0..lane_count) |l| if (next[l].len == 0) {
+                            pl = l;
+                            break;
+                        };
+                        if (pl == max_lanes and lane_count < max_lanes) {
+                            pl = lane_count;
+                            lane_count += 1;
+                        }
+                        if (pl == max_lanes) continue;
+                        next[pl] = parent;
+                    }
+                    row.parent_lanes[parents] = @intCast(pl);
+                    parents += 1;
+                }
+            }
+            row.parent_count = @intCast(parents);
+            row.lanes = @intCast(@max(lane_count, lane + 1));
+            var bottom: u16 = 0;
+            for (0..lane_count) |l| if (next[l].len != 0) {
+                bottom |= @as(u16, 1) << @intCast(l);
+            };
+            row.bottom_mask = bottom;
+            lanes = next;
+            m.commit_graph[i] = row;
+            m.commit_graph_len = i + 1;
         }
     }
     fn receiveRepos(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
@@ -1252,20 +1490,22 @@ pub const Model = struct {
             const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch return;
             const d = detail.value;
             var ok = short(d) and d.headRef.len <= 255 and d.branch.len <= 600 and d.labels.len <= 50 and d.comments.len <= max_comments and d.threads.len <= max_comments;
-            ok = ok and d.reviewers.len <= 100 and d.assignees.len <= 100 and d.milestone.len <= 512 and d.commits.len <= 30;
+            ok = ok and d.reviewers.len <= 100 and d.assignees.len <= 100 and d.milestone.len <= 512 and d.commits.len <= max_commits;
             if (d.linkedIssues) |issues| ok = ok and issues.len <= 10;
             for (d.labels) |label| ok = ok and label.len <= 100;
             for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
             for (d.threads) |thread| ok = ok and thread.path.len <= 512 and thread.author.len <= 256 and thread.created.len <= 64;
+            for (d.commits) |commit| {
+                ok = ok and commit.oid.len <= 64 and commit.sha.len <= 64 and commit.message.len <= 4096 and commit.parents.len <= 8;
+                for (commit.parents) |parent| ok = ok and parent.len <= 64;
+            }
             if (!ok) {
                 detail.deinit();
                 return;
             }
             m.detail = detail;
             m.phase = .ready;
-            if (m.kind == .files and d.body.len != 0) {
-                m.showDiff(d.title, d.body, m.parent);
-            }
+            m.buildCommitGraph();
         } else {
             const list = std.json.parseFromSlice(Page, alloc, result[0..len], options) catch return;
             if (!validPage(list.value)) {
@@ -1302,6 +1542,8 @@ pub const PaintIcon = struct {
     accent: bool = false,
 };
 pub const max_paint_icons = 12;
+// Paint callback data for one commit graph row; stable for the instance lifetime.
+pub const CommitPaint = struct { instance: *Instance, row: usize };
 
 // Model is the first field of the enclosing instance; use a shared wrapper
 // rather than assuming Zig's automatic field layout matches a C structure.
@@ -1310,6 +1552,7 @@ pub const Instance = struct {
     call: c.VivaCall,
     generation: u64,
     paint_icons: [max_paint_icons]PaintIcon = undefined,
+    commit_paint: [max_commits]CommitPaint = undefined,
     zh: bool = false,
     clear_filter: bool = false,
     // The search field stays hidden until Cmd+F opens it for the current list.
@@ -1333,6 +1576,8 @@ pub const Instance = struct {
     create_reset: bool = false,
     repo_open: bool = false,
     clicked_review: ReviewFilter = .any,
+    fold_requested: bool = false,
+    fold_dir: Str = "",
     add_open: bool = false,
     add_reset: bool = false,
     add_error: bool = false,
