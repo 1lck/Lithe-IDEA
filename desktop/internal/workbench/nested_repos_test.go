@@ -1125,3 +1125,63 @@ func TestNestedRepoStatusMergeFailClosedAndSessionIsolation(t *testing.T) {
 		t.Fatalf("previous session snapshot leaked into new session: ok=%v repo=%+v", ok, alphaAfter)
 	}
 }
+
+func TestNestedRepoStatusRefreshDroppedInSafeMode(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
+
+	kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.delays = logDelays{}
+	h.open(root)
+	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial nested repo settled", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha"})
+	})
+	silenceWorkspaceFolderWatches(t, h, p)
+	h.settle()
+
+	if err := os.WriteFile(filepath.Join(alpha, "extra.txt"), []byte("changed after safe mode\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alphaBefore, ok := p.nested.repo("alpha")
+	if !ok || !alphaBefore.confirmed || len(alphaBefore.changes) != 1 {
+		t.Fatalf("unexpected initial alpha state: ok=%v repo=%+v", ok, alphaBefore)
+	}
+	revBefore := p.nested.statusRevision
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startedOnce, releaseOnce sync.Once
+	unlock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unlock)
+
+	kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+		startedOnce.Do(func() { close(started) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return core.GitStatus{}, ctx.Err()
+		}
+		return kernel.gitKernel.GitStatus(ctx, path)
+	})
+
+	h.app.refreshNestedRepoStatuses(p)
+	awaitNestedChannelOrWake(t, h, p, "in-flight nested status refresh started", started)
+
+	h.app.applyProjectTrust(p, false)
+	if !p.safeMode() {
+		t.Fatal("expected local project to enter safe mode")
+	}
+
+	unlock()
+	h.settle()
+	if p.nested.statusRevision != revBefore {
+		t.Fatalf("safe mode published in-flight nested status refresh: statusRevision %d -> %d", revBefore, p.nested.statusRevision)
+	}
+	if alphaAfter, ok := p.nested.repo("alpha"); !ok || len(alphaAfter.changes) != 1 {
+		t.Fatalf("safe mode published in-flight nested status changes: ok=%v repo=%+v", ok, alphaAfter)
+	}
+}

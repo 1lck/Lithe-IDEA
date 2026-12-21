@@ -1357,6 +1357,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 	change := t.files[next]
 	previousPath := ""
 	if t.fileMenu != nil {
+		if !t.fileMenu.current(p, t.root) {
+			return
+		}
 		fresh := t.fileMenu.files(p, t.root)
 		t.files = fresh
 		i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })
