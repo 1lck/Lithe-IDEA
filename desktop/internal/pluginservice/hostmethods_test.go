@@ -318,7 +318,7 @@ func (k *callKernel) InvokePluginFunctionInContext(_ context.Context, _, operati
 func TestCredentialsHandlersUseThePluginNamespace(t *testing.T) {
 	service := openHostService(t)
 	backend := &memoryCredentials{items: map[string]string{}}
-	service.Credentials = credentials.New(backend, nil)
+	service.Credentials = credentials.New(backend)
 
 	if _, refusal := respond(t, service, "a", "credentials/set", `{"key":"db.main","secret":"s3cret"}`); refusal != nil {
 		t.Fatalf("set: %+v", refusal)

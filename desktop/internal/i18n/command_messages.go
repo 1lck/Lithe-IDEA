@@ -2,9 +2,9 @@ package i18n
 
 // CommandMessages name the actions of the command catalog (Find Action).
 type CommandMessages struct {
-	Find, Replace, RecentFiles, RecentEdits, NewScratch, ScratchFiles, SaveAs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    string
-	AddNextOccurrence, UnselectOccurrence, SelectAllOccurrences, CloneCaretAbove, CloneCaretBelow                                                                                                                                                                                                                                                                                                                                                                                                                                                                string
-	GroupEditor, GroupApp, GroupView, GroupProject, GroupToolWindows, GroupSearch, GroupGit, GroupRun, GroupTerminal, Settings, Plugins, Logs, ImportLegacy, ThemeSystem, ThemeLight, ThemeDark, LanguageEnglish, LanguageChinese, OpenProject, NewProject, Clone, CloseProject, SaveAll, SearchEverywhere, FindInFiles, ReplaceInFiles, Commit, CommitAndPush, Push, Fetch, UpdateBranch, Branches, GitConsole, Run, Debug, ToggleBreakpoint, NewTerminal, NoActions, FindAction, GitNextChange, GitPreviousChange, Fold, Unfold, FoldAll, UnfoldAll, ToggleVim string
+	Find, Replace, RecentFiles, RecentEdits, NewScratch, ScratchFiles, SaveAs                                                                                                                                                                                                                                                                                                                                                                                                                                                                      string
+	AddNextOccurrence, UnselectOccurrence, SelectAllOccurrences, CloneCaretAbove, CloneCaretBelow                                                                                                                                                                                                                                                                                                                                                                                                                                                  string
+	GroupEditor, GroupApp, GroupView, GroupProject, GroupToolWindows, GroupSearch, GroupGit, GroupRun, GroupTerminal, Settings, Plugins, Logs, ThemeSystem, ThemeLight, ThemeDark, LanguageEnglish, LanguageChinese, OpenProject, NewProject, Clone, CloseProject, SaveAll, SearchEverywhere, FindInFiles, ReplaceInFiles, Commit, CommitAndPush, Push, Fetch, UpdateBranch, Branches, GitConsole, Run, Debug, ToggleBreakpoint, NewTerminal, NoActions, FindAction, GitNextChange, GitPreviousChange, Fold, Unfold, FoldAll, UnfoldAll, ToggleVim string
 	// ToggleTool is the action that toggles a tool window by its name.
 	ToggleTool func(name string) string
 }
@@ -35,7 +35,6 @@ func commandMessages(language Language) CommandMessages {
 		Settings:             Shared(language, "desktop.command.settings"),
 		Plugins:              Shared(language, "desktop.command.plugins"),
 		Logs:                 Shared(language, "desktop.command.logs"),
-		ImportLegacy:         Shared(language, "desktop.command.importLegacy"),
 		ThemeSystem:          Shared(language, "desktop.command.themeSystem"),
 		ThemeLight:           Shared(language, "desktop.command.themeLight"),
 		ThemeDark:            Shared(language, "desktop.command.themeDark"),

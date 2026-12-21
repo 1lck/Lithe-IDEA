@@ -129,7 +129,7 @@ func newGitHubCredentialHarness(t *testing.T, kernel Kernel, backend credentials
 		Kernel:            kernel,
 		Store:             store.At(dir),
 		Languages:         []string{"en-US"},
-		githubCredentials: credentials.New(backend, nil),
+		githubCredentials: credentials.New(backend),
 	})
 	h.app.settings.ProjectOpenDestination = settingswindow.ProjectOpenThisWindow
 	t.Cleanup(func() { h.disposeTabs() })
