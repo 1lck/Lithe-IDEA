@@ -62,6 +62,219 @@ func (t *Terminal) LinksAt(position BufferPosition) (Link, bool) {
 // link when LinksAt scans it. A group of ordinary width holds far fewer.
 const linksAtLimit = 16 << 10
 
+// maxLinkTokenBytes matches Core's maximum candidate text length for terminal.parseLinkTarget.
+const maxLinkTokenBytes = 4096
+
+// maxLinkTokenBuffer leaves room for outer wrappers and trailing punctuation that are trimmed
+// before the maxLinkTokenBytes check.
+const maxLinkTokenBuffer = maxLinkTokenBytes + 256
+
+type tokenRune struct {
+	r     rune
+	start BufferPosition
+	end   BufferPosition
+}
+
+// LinkTokenAt extracts the plain-text token covering position from its soft-wrapped
+// logical line, trimming surrounding delimiters and trailing punctuation while preserving
+// balanced inner brackets and backslashes for Windows paths.
+func (t *Terminal) LinkTokenAt(position BufferPosition) (string, bool) {
+	if position.Line < 0 || position.Line >= t.bufferLineCount() || position.Column < 0 || position.Column >= t.cols {
+		return "", false
+	}
+	first := t.linkGroupStart(position.Line)
+	last := t.linkGroupEnd(position.Line)
+	var runes []tokenRune
+	byteLen := 0
+	overflow := false
+	inTarget := false
+	finish := func() (string, bool) {
+		if !inTarget || overflow || len(runes) == 0 {
+			return "", false
+		}
+		return trimLinkToken(runes, position)
+	}
+	push := func(value rune, start, end BufferPosition) (done bool, token string, ok bool) {
+		if isLinkTokenSeparator(value) {
+			if inTarget {
+				token, ok = finish()
+				return true, token, ok
+			}
+			runes = runes[:0]
+			byteLen = 0
+			overflow = false
+			return false, "", false
+		}
+		if !linkPositionLess(position, start) && linkPositionLess(position, end) {
+			inTarget = true
+		}
+		if !overflow {
+			byteLen += len(string(value))
+			if byteLen > maxLinkTokenBuffer {
+				overflow = true
+				runes = runes[:0]
+			} else {
+				runes = append(runes, tokenRune{r: value, start: start, end: end})
+			}
+		}
+		return false, "", false
+	}
+	for lineIndex := first; lineIndex < last; lineIndex++ {
+		line := t.bufferLine(lineIndex)
+		used := retainedLineUsedCells(line)
+		mark := 0
+		for column := 0; column < used; column++ {
+			cell := line.cells[column]
+			if cell.Attr&WideTail != 0 {
+				continue
+			}
+			width := 1
+			if cell.Attr&WideHead != 0 {
+				width = 2
+			}
+			value := cell.R
+			if value == 0 || value < 0x20 || value >= 0x7f && value < 0xa0 || cell.Attr&Hidden != 0 {
+				value = ' '
+			}
+			start := BufferPosition{Line: lineIndex, Column: column}
+			end := BufferPosition{Line: lineIndex, Column: min(column+width, t.cols)}
+			if done, token, ok := push(value, start, end); done {
+				return token, ok
+			}
+			for mark < len(line.marks) && int(line.marks[mark].Col) < column {
+				mark++
+			}
+			for mark < len(line.marks) && int(line.marks[mark].Col) == column {
+				if done, token, ok := push(line.marks[mark].R, start, end); done {
+					return token, ok
+				}
+				mark++
+			}
+		}
+		if !line.wrapped {
+			if inTarget {
+				return finish()
+			}
+			runes = runes[:0]
+			byteLen = 0
+			overflow = false
+		}
+	}
+	return finish()
+}
+
+func isLinkTokenSeparator(value rune) bool {
+	if unicode.IsSpace(value) || unicode.IsControl(value) {
+		return true
+	}
+	switch value {
+	case '<', '>', '"', '\'', '`',
+		'，', '。', '；', '：', '！', '？', '、',
+		'（', '）', '［', '］', '｛', '｝', '【', '】', '《', '》', '〈', '〉', '“', '”', '‘', '’':
+		return true
+	default:
+		return false
+	}
+}
+
+func trimLinkToken(runes []tokenRune, position BufferPosition) (string, bool) {
+	lo, hi := 0, len(runes)
+	for lo < hi {
+		changed := false
+		for lo < hi {
+			r := runes[hi-1].r
+			if r == ',' || r == ';' || r == '!' || r == ':' {
+				hi--
+				changed = true
+				continue
+			}
+			if r == '.' && !isDotToken(runes[lo:hi]) {
+				hi--
+				changed = true
+				continue
+			}
+			break
+		}
+		if lo >= hi {
+			break
+		}
+		for _, pair := range [][2]rune{{'(', ')'}, {'[', ']'}, {'{', '}'}} {
+			openCount, closeCount := countDelims(runes[lo:hi], pair[0], pair[1])
+			if openCount > closeCount && runes[lo].r == pair[0] {
+				lo++
+				changed = true
+				break
+			}
+			if closeCount > openCount && runes[hi-1].r == pair[1] {
+				hi--
+				changed = true
+				break
+			}
+			if runes[lo].r == pair[0] && runes[hi-1].r == pair[1] && outerPairMatches(runes[lo:hi], pair[0], pair[1]) {
+				lo++
+				hi--
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	if lo >= hi {
+		return "", false
+	}
+	start, end := runes[lo].start, runes[hi-1].end
+	if linkPositionLess(position, start) || !linkPositionLess(position, end) {
+		return "", false
+	}
+	var out strings.Builder
+	for _, entry := range runes[lo:hi] {
+		out.WriteRune(entry.r)
+		if out.Len() > maxLinkTokenBytes {
+			return "", false
+		}
+	}
+	return out.String(), true
+}
+
+func isDotToken(runes []tokenRune) bool {
+	return (len(runes) == 1 && runes[0].r == '.') ||
+		(len(runes) == 2 && runes[0].r == '.' && runes[1].r == '.')
+}
+
+func countDelims(runes []tokenRune, open, close rune) (int, int) {
+	opens, closes := 0, 0
+	for _, entry := range runes {
+		switch entry.r {
+		case open:
+			opens++
+		case close:
+			closes++
+		}
+	}
+	return opens, closes
+}
+
+func outerPairMatches(runes []tokenRune, open, close rune) bool {
+	if len(runes) < 2 || runes[0].r != open || runes[len(runes)-1].r != close {
+		return false
+	}
+	depth := 0
+	for i, entry := range runes {
+		switch entry.r {
+		case open:
+			depth++
+		case close:
+			depth--
+			if depth == 0 {
+				return i == len(runes)-1
+			}
+		}
+	}
+	return false
+}
+
 // scanLinks runs the scanner over buffer lines [first, last). It reports
 // whether the scan stopped early: the limit was reached, or a link covered the
 // position the scanner wants.

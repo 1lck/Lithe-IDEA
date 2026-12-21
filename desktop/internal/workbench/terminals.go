@@ -50,7 +50,9 @@ type terminal struct {
 	// shell is the program the terminal runs, as it was asked for: a path from the
 	// new-terminal menu or the Terminal setting, or empty for the user's login shell.
 	shell string
-	view  *termview.View
+	// dir is the working directory the terminal started in, used to resolve relative links.
+	dir  string
+	view *termview.View
 	// find is the terminal's Find bar (terminal_find.go).
 	find terminalFind
 	// refocusGrid returns focus to the grid on its first frame after Find closes.
@@ -446,11 +448,12 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		Messages:       a.terminalMessages(),
 		Notify:         a.invalidator.Invalidate,
 		Failed:         a.terminalFailed,
-		OpenLink:       a.openTerminalLink,
 		Zoom:           a.zoomTerminalWheel,
 		Started:        options.started,
 	}
-	t := &terminal{id: id, number: set.freeNumber(), shell: shell, title: options.title, plugin: options.plugin}
+	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin}
+	config.OpenLink = func(target string) { a.openTerminalLink(p, t, target, true) }
+	config.OpenTextLink = func(target string) { a.openTerminalLink(p, t, target, false) }
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }
 	if options.plugin != nil {
 		config.Exited = func(status *int) { a.pluginTerminalExited(p, t, status) }

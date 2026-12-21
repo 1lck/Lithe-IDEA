@@ -160,3 +160,44 @@ func TestLinkHoverMarksAndClears(t *testing.T) {
 		t.Fatal("pointer stayed a hand after leaving the link")
 	}
 }
+
+func TestOpenLinkAtPrefersLinksAndFallsBackToTextToken(t *testing.T) {
+	rig := newFontRig(t)
+	var openedLink, openedText string
+	rig.view.cfg.OpenLink = func(target string) { openedLink = target }
+	rig.view.cfg.OpenTextLink = func(target string) { openedText = target }
+	output(rig.view, &rig.shell.fakeShell, "src/main.go:12:4   \x1b]8;;file:///tmp/x.go:3\aLINK\x1b]8;;\a   https://example.test/a")
+	rig.paint()
+	click := gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Modifiers: linkModifier()}
+
+	if !rig.view.openLinkAt(click, term.Position{Row: 0, Column: 2}) {
+		t.Fatal("modified click on plain-text path was not handled")
+	}
+	if openedText != "src/main.go:12:4" || openedLink != "" {
+		t.Fatalf("plain-text click: openText=%q openLink=%q", openedText, openedLink)
+	}
+
+	openedLink, openedText = "", ""
+	if !rig.view.openLinkAt(click, term.Position{Row: 0, Column: 20}) {
+		t.Fatal("modified click on OSC 8 link was not handled")
+	}
+	if openedLink != "file:///tmp/x.go:3" || openedText != "" {
+		t.Fatalf("OSC 8 click: openLink=%q openText=%q", openedLink, openedText)
+	}
+
+	openedLink, openedText = "", ""
+	if !rig.view.openLinkAt(click, term.Position{Row: 0, Column: 30}) {
+		t.Fatal("modified click on web link was not handled")
+	}
+	if openedLink != "https://example.test/a" || openedText != "" {
+		t.Fatalf("web link click: openLink=%q openText=%q", openedLink, openedText)
+	}
+
+	openedLink, openedText = "", ""
+	if rig.view.openLinkAt(click, term.Position{Row: 0, Column: 17}) {
+		t.Fatal("modified click on whitespace was handled")
+	}
+	if openedLink != "" || openedText != "" {
+		t.Fatalf("whitespace click opened link=%q text=%q", openedLink, openedText)
+	}
+}

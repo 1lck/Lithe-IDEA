@@ -145,22 +145,32 @@ func (v *View) hoverCursor() gfx.PointerCursor {
 }
 
 // openLinkAt opens the link under a modified primary click and reports whether
-// there was one.
+// there was one. Explicit OSC 8 and detected web links take precedence over
+// plain-text tokens passed to OpenTextLink.
 func (v *View) openLinkAt(event gfx.PointerEvent, position term.Position) bool {
-	if v.cfg.OpenLink == nil || event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary ||
-		event.Modifiers&linkModifier() == 0 {
+	if (v.cfg.OpenLink == nil && v.cfg.OpenTextLink == nil) || event.Kind != gfx.PointerDown ||
+		event.Button != gfx.PointerButtonPrimary || event.Modifiers&linkModifier() == 0 {
 		return false
 	}
 	line := v.screen.ViewLine(position.Row)
 	if line < 0 {
 		return false
 	}
-	link, ok := v.screen.LinksAt(term.BufferPosition{Line: line, Column: position.Column})
-	if !ok || link.Target == "" {
-		return false
+	pos := term.BufferPosition{Line: line, Column: position.Column}
+	if link, ok := v.screen.LinksAt(pos); ok && link.Target != "" {
+		if v.cfg.OpenLink == nil {
+			return false
+		}
+		v.cfg.OpenLink(link.Target)
+		return true
 	}
-	v.cfg.OpenLink(link.Target)
-	return true
+	if v.cfg.OpenTextLink != nil {
+		if token, ok := v.screen.LinkTokenAt(pos); ok {
+			v.cfg.OpenTextLink(token)
+			return true
+		}
+	}
+	return false
 }
 
 // ChordModifiers are the terminal's Copy and Paste modifiers: Command on macOS

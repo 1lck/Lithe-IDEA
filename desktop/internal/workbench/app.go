@@ -119,6 +119,7 @@ type Kernel interface {
 	processMemoryKernel
 	processPortsKernel
 	MatchOutputLinks(context.Context, core.OutputLinkRequest) ([]core.OutputLink, error)
+	ParseTerminalLinkTargets(context.Context, core.TerminalLinkTargetRequest) ([]*core.TerminalLinkTarget, error)
 	DecodeOutputStyle(ctx context.Context, chunk []byte, policy core.OutputEncodingPolicy, state json.RawMessage) (core.OutputStyleDecoding, error)
 	ResolveOutputEncoding(ctx context.Context, policy core.OutputEncodingPolicy) (core.OutputEncodings, error)
 	CreateDebugSession(ctx context.Context, request core.DebugCreateSessionRequest) (core.DebugUpdate, error)

@@ -213,6 +213,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceHistoryMerge",
 		"lsp.activationPolicy",
 		"search.actions",
+		"terminal.parseLinkTarget",
 		"workbench.notifications.reduceReadState",
 	} {
 		if !payloadOnlyCommands[command] {
@@ -273,6 +274,11 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		NowUnixSeconds: 86_400,
 	}); err != nil || len(expired) != 0 {
 		t.Fatalf("PlanLanguageServerStateRetention with detached remote workspace = %v, %v, want [], nil", expired, err)
+	}
+	if targets, err := client.ParseTerminalLinkTargets(detachedCtx, TerminalLinkTargetRequest{
+		Texts: []string{"https://example.com"},
+	}); err != nil || len(targets) != 1 || targets[0] == nil || targets[0].Kind != TerminalLinkExternal || targets[0].URL != "https://example.com" {
+		t.Fatalf("ParseTerminalLinkTargets with detached remote workspace = %+v, %v, want one external target", targets, err)
 	}
 }
 

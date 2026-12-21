@@ -186,6 +186,10 @@ type Config struct {
 	// OpenLink opens a link the user Command- (Control- off macOS) clicked. Nil leaves
 	// links inert.
 	OpenLink func(target string)
+	// OpenTextLink receives the plain-text token under a modified primary click when
+	// no explicit OSC 8 or detected web link covers the cell. Nil disables plain-text
+	// link clicks while keeping OpenLink unchanged.
+	OpenTextLink func(target string)
 	// Zoom steps the terminal's font size by delta points when the user holds the primary
 	// modifier and scrolls the wheel or trackpad (ported from motty c68a93b0). Nil leaves
 	// the wheel scrolling the terminal.
