@@ -30,6 +30,7 @@ type settingsSubscription struct {
 	once    sync.Once
 	// Shared by live native windows and project tabs using the same directory.
 	editorPreferences *editorPreferencesPublication
+	themeSource       func(context.Context) []core.ThemePlugin
 	editorGeneration  uint64
 	recentRevision    uint64
 }
@@ -42,6 +43,7 @@ func (a *App) subscribeSettings() {
 	}
 	sub := &settingsSubscription{notices: make(chan settingsNotice, 8), done: make(chan struct{})}
 	sub.editorPreferences = a.settingsSaveState()
+	sub.themeSource = a.singleFileThemeSource()
 	startWatch := true
 	for target, existing := range settingsWindows.live {
 		if samePreferencesDirectory(a, target) {
@@ -52,7 +54,10 @@ func (a *App) subscribeSettings() {
 	}
 	if startWatch {
 		state := sub.editorPreferences
-		state.themes = appearance.Start(a.store.Dir(), state.invalidate)
+		state.themes = appearance.Start(a.store.Dir(), state.invalidate, sub.themeSource)
+	} else if sub.themeSource != nil {
+		// A system document may join a project after the last file event.
+		sub.editorPreferences.themes.ReloadPlugins(sub.themeSource)
 	}
 	a.settingsSubscription = sub
 	a.settingsPublication = sub.editorPreferences
@@ -60,6 +65,19 @@ func (a *App) subscribeSettings() {
 	settingsWindows.Unlock()
 	if startWatch {
 		a.startEditorPreferencesWatch(sub.editorPreferences)
+	}
+}
+
+// The first tab to drain a directory event can be a project. Pick a live
+// single-file reader for that directory regardless of which tab opened first.
+func (state *editorPreferencesPublication) reloadSingleFileThemes() {
+	settingsWindows.Lock()
+	defer settingsWindows.Unlock()
+	for _, sub := range settingsWindows.live {
+		if sub.editorPreferences == state && sub.themeSource != nil {
+			state.themes.ReloadPlugins(sub.themeSource)
+			return
+		}
 	}
 }
 

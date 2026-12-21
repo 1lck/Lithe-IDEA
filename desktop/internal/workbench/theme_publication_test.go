@@ -13,7 +13,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app/singleinstance"
 	"github.com/vivaui/viva/gfx"
@@ -271,4 +274,140 @@ func TestThemeCreateWritesCompleteDocumentAndOpensIt(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A wallpaper only takes the place of the implicit editor surface. Choosing
+// a background, including via the settings picker, is an explicit instruction.
+func TestThemeEditorBackgroundOverWallpaper(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	const primary = `{"version":1,"id":"sky","type":"light","name":"Sky","colors":{"editor.background":"#123456"}}`
+	const child = `{"version":1,"id":"day","type":"light","name":"Day","extends":"custom:sky"}`
+	for _, tc := range []struct {
+		name, selection, overrides string
+		explicit                   bool
+	}{
+		{"default", "default-light", "", false},
+		{"derived", "default-light", `{"ui.editor":"#123456"}`, false},
+		{"direct", "custom:sky", "", true},
+		{"inherited", "custom:day", "", true},
+		{"global", "default-light", `{"editor.background":"#123456"}`, true},
+		{"picker", "default-light", `{"[default-light]":{"editor.background":"#123456"}}`, true},
+		{"reset", "default-light", `{"editor.background":"#123456","[default-light]":{"editor.background":"default"}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := core.ThemeInput{Config: core.ThemeConfig{LightTheme: tc.selection}, Files: map[string]string{"sky": primary, "day": child}}
+			if tc.overrides != "" {
+				input.Overrides = &tc.overrides
+			}
+			catalog, err := core.NewClient().ResolveTheme(ctx, input)
+			if err != nil || !catalog.Light.Valid {
+				t.Fatalf("resolve: %v %v", err, catalog.Light.Diagnostics)
+			}
+			snap, err := appearance.Compile(catalog.Light)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &App{project: &project{}, backdrop: &workbenchBackground{set: true, pix: []byte{0, 0, 0, 255}}}
+			a.themes.rendered = snap
+			var want gfx.Color
+			if tc.explicit {
+				want = gfx.RGB24(0x123456)
+			}
+			if got := a.editorLook().Background; got != want {
+				t.Fatalf("origin %s: background %v, want %v", catalog.Light.Origins["editor.background"], got, want)
+			}
+		})
+	}
+}
+
+func TestThemeSingleFileReadsStaticPluginThemes(t *testing.T) {
+	const owner = "dev.lithe.test.themes"
+	const selector = "plugin:" + owner + ":dusk"
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/manifest/themes.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, owner, "1.0.0"), map[string]string{pluginpkg.ManifestFile: string(manifest)})
+	for _, tc := range []struct {
+		name, selection string
+		enabled         bool
+	}{
+		{"selected", selector, true},
+		{"inherited", "custom:night", true},
+		{"disabled", selector, false},
+		{"system-file", selector, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			prefs := store.At(dir)
+			if err := prefs.Save(settingsFile, settings{Theme: themeDark, ThemeConfig: core.ThemeConfig{DarkTheme: tc.selection}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := pluginstate.New(prefs).SetEnabled(owner, tc.enabled); err != nil {
+				t.Fatal(err)
+			}
+			writeFixture(t, filepath.Join(dir, "themes"), map[string]string{"night.json": `{"version":1,"id":"night","name":"Night","type":"dark","extends":"` + selector + `"}`})
+			path := filepath.Join(t.TempDir(), "sample.txt")
+			if err := os.WriteFile(path, []byte("sample"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			k := &testKernel{Client: core.NewClient()}
+			options := Options{Kernel: k, PluginKernel: k, PluginRoot: root, Store: prefs}
+			if tc.name != "system-file" {
+				options.OpenFile = path
+			}
+			h := newHarnessWithOptions(t, options)
+			if options.OpenFile == "" {
+				t.Cleanup(h.disposeTabs)
+				h.app.reloadPluginLanguages()
+				h.open(t.TempDir())
+				h.await("project plugin theme", func() bool {
+					p := h.app.themes.published.Load()
+					return h.app.project != nil && p != nil && p.Catalog.Dark.ID == selector
+				})
+				h.app.openSystemDocument(path)
+			} else {
+				h.app.startPluginInventory()
+			}
+			h.await("document and theme publication", func() bool {
+				file := h.app.sessions.active
+				p := file.themes.published.Load()
+				return file.documentOnly && p != nil && file.project != nil && file.project.docs.byPath(path) != nil && (p.Catalog.Dark.Variables[owner] != nil) == tc.enabled
+			})
+			file := h.app.sessions.active
+			if options.OpenFile == "" && (file == h.app || file.settingsPublication != h.app.settingsPublication) {
+				t.Fatal("system document did not share the project's theme runtime")
+			}
+			slot := file.themes.published.Load().Catalog.Dark
+			if slot.Valid != tc.enabled || slot.Requested != tc.selection || file.plugins != nil {
+				t.Fatalf("selection %q, valid %t, plugin services %t", slot.Requested, slot.Valid, file.plugins != nil)
+			}
+			if tc.enabled && (slot.ID != tc.selection || slot.Tokens["function"].Foreground != "#FFB955") {
+				t.Fatalf("missing plugin palette for %s", tc.selection)
+			}
+			if tc.enabled {
+				// A project process owns its own Store and does not share
+				// the single-file window's in-memory inventory.
+				external := pluginstate.New(store.At(dir))
+				for _, enabled := range []bool{false, true} {
+					if enabled && file != h.app {
+						h.app.closeProject()
+						h.await("file outlives the project", func() bool {
+							return len(file.sessions.list) == 1 && file.sessions.active == file
+						})
+					}
+					if err := external.SetEnabled(owner, enabled); err != nil {
+						t.Fatal(err)
+					}
+					h.await("external plugin state change", func() bool {
+						p := file.themes.published.Load()
+						return p != nil && p.Dark != nil && p.Catalog.Dark.Valid == enabled &&
+							(p.Dark.Slot.Variables[owner] != nil) == enabled && (p.Dark.Slot.ID == tc.selection) == enabled
+					})
+				}
+			}
+		})
+	}
 }

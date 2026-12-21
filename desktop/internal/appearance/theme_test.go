@@ -170,7 +170,7 @@ func TestThemeWatchKeepsLastGoodOnMalformedAtomicReplaceAndRecovers(t *testing.T
 		case changed <- struct{}{}:
 		default:
 		}
-	})
+	}, nil)
 	defer func() {
 		runtime.Close()
 		select {
@@ -203,6 +203,26 @@ func TestThemeWatchKeepsLastGoodOnMalformedAtomicReplaceAndRecovers(t *testing.T
 	broken := wait(false, 0x123456)
 	if broken.Dark != original.Dark || len(broken.Catalog.Dark.Diagnostics) == 0 {
 		t.Fatal("invalid file replaced the last valid palette")
+	}
+	// Previewing the fallback (or moving through several cards) must
+	// not discard the last good colors of the saved, now broken file.
+	for _, id := range []string{"default-dark", "midnight"} {
+		s := core.ThemeConfig{DarkTheme: id}
+		runtime.Preview(&s, "dark")
+		deadline := time.NewTimer(5 * time.Second)
+		for runtime.Load().Dark.Slot.ID != id {
+			select {
+			case <-changed:
+			case <-deadline.C:
+				t.Fatalf("preview for %s did not arrive", id)
+			}
+		}
+		deadline.Stop()
+	}
+	runtime.Preview(nil, "")
+	restored := wait(false, 0x123456)
+	if restored.Dark != original.Dark || restored.Catalog.Dark.Requested != "custom:one" {
+		t.Fatal("cancelling a preview lost the last good theme")
 	}
 	write(next)
 	final := wait(true, 0xaabbcc)
@@ -254,5 +274,51 @@ func TestThemeWatchFiltersTemporaryNamesAndDiscardsRevokedPluginPalettes(t *test
 	}
 	if current.Dark == old.Dark || current.Dark.Slot.Valid || current.Dark.Slot.ID != "default-dark" {
 		t.Fatal("palette from a removed provider survived a broken dependent")
+	}
+}
+
+// A window sharing the directory can disable a plugin while the single-file
+// startup reader is waiting for the filesystem.
+func TestThemeLiveInventorySupersedesInitialRead(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started, release := make(chan struct{}), make(chan struct{})
+	changed := make(chan struct{}, 1)
+	runtime := Start(t.TempDir(), func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}, func(ctx context.Context) []core.ThemePlugin {
+		close(started)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-release:
+			return []core.ThemePlugin{{PluginID: "dev.lithe.test.stale"}}
+		}
+	})
+	defer func() {
+		runtime.Close()
+		select {
+		case <-runtime.Done():
+		case <-time.After(3 * time.Second):
+			t.Error("theme worker did not exit")
+		}
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	runtime.SetPlugins(nil)
+	close(release)
+	select {
+	case <-changed:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if p := runtime.Load(); p == nil || p.Failure != nil || len(p.plugins) != 0 || len(runtime.Plugins()) != 0 {
+		t.Fatal("startup scan replaced the newer empty inventory")
 	}
 }

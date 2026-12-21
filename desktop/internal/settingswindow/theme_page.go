@@ -128,11 +128,7 @@ func themeCardSelected(saved core.ThemeConfig, cat *core.ThemeCatalog, activeDar
 	if item.Dark != activeDark {
 		return false
 	}
-	slot := &cat.Light
-	if item.Dark {
-		slot = &cat.Dark
-	}
-	return item.ID == savedSlotTheme(saved, cat, slot, item.Dark)
+	return item.ID == savedThemeID(saved, cat, item.Dark)
 }
 
 func (w *window) themeCard(slot string, item core.ThemeChoice, selected bool) {

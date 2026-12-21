@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 )
@@ -63,6 +64,10 @@ func (a *App) drainEditorPreferencesWatch() {
 	changes := watch.Changes(nil)
 	initial := !state.watchReady
 	state.watchReady = !changes.Resync
+	if initial || changes.Resync || slices.Contains(changes.Names, pluginstate.FileName) {
+		// Look up live subscribers after releasing the publication lock.
+		defer state.reloadSingleFileThemes()
+	}
 	if changes.Resync {
 		state.themes.Reload(true)
 		// Resync can mean the watched directory was replaced or the stream

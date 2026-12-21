@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -157,7 +156,7 @@ func TestHideToolStripesSyncsAcrossTabsAndPersists(t *testing.T) {
 		t.Fatalf("reloaded app after showing HideToolStripes = %v, want false", reloadedCleared.settings.HideToolStripes)
 	}
 	// Ensure a fresh store without hideToolStripes defaults to shown.
-	fresh := New(Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(t.TempDir())})
+	fresh := New(Options{Kernel: &testKernel{Client: core.NewClient()}, Store: themedTestStore(t, "light")})
 	if fresh.settings.HideToolStripes || !fresh.toolStripesShown() {
 		t.Fatalf("fresh app HideToolStripes = %v, want false", fresh.settings.HideToolStripes)
 	}

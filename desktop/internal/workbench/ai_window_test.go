@@ -500,9 +500,10 @@ func TestAIWindowViewsASearchHitInTheTabShown(t *testing.T) {
 	if logs.actionCount("agents.history.viewHit") != 1 || logs.actionCount("agents.history.view") != 0 {
 		t.Fatalf("viewHit logged %d times and view %d, want 1 and 0", logs.actionCount("agents.history.viewHit"), logs.actionCount("agents.history.view"))
 	}
-	if got := kernel.sent("agentSessions.page"); len(got) == 0 {
-		t.Fatal("the conversation was not read from the hit")
-	}
+	// A callback in the last frame of settleTabs can start the page read.
+	h.await("the conversation page requested for the search hit", func() bool {
+		return kernel.count("agentSessions.page") > 0
+	})
 }
 
 // With no project there is no tab to open the conversation in: the request is refused, and says so.

@@ -13,6 +13,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -28,6 +30,35 @@ type themeState struct {
 	palette       palette
 	pendingMode   bool
 	previewSerial uint64
+}
+
+// Note: .agents/notes/implemented/bug-fix/2026-12-21-theme-selection-and-single-file.md
+// Single-file mode skips startup installation and all project plugin services.
+// Read the same enabled declarations as the CLI before resolving a saved
+// plugin theme or a user theme that inherits from one.
+func (a *App) singleFileThemeSource() func(context.Context) []core.ThemePlugin {
+	if !a.documentOnly || a.sessions == nil || a.sessions.options.PluginKernel == nil {
+		return nil
+	}
+	kernel, pluginRoot, prefs := a.sessions.options.PluginKernel, a.sessions.options.PluginRoot, a.store
+	return func(parent context.Context) []core.ThemePlugin {
+		ctx, cancel := context.WithTimeout(parent, pluginStateTimeout)
+		defer cancel()
+		root := pluginRoot
+		if root == "" {
+			resolved, err := pluginpkg.DefaultRoot()
+			if err != nil {
+				a.backgroundFailedIn(ctx, "plugin_root", err)
+				return nil
+			}
+			root = resolved
+		}
+		themes, err := pluginservice.ReadThemes(ctx, kernel, prefs, root)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			a.backgroundFailedIn(ctx, "theme_reload", err)
+		}
+		return themes
+	}
 }
 
 func (a *App) themeSnapshot() *appearance.Snapshot {

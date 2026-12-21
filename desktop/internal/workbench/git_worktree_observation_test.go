@@ -298,16 +298,31 @@ func TestWorktreeWaitEndsForAMetadataChangeOrClose(t *testing.T) {
 // workspace. Watching the shared info directory picks up in-place edits to info/exclude and
 // survives directory replacement without relying on blind activation rescans.
 func TestLinkedWorktreeDetectsInPlaceExcludeEditAndReplacement(t *testing.T) {
+	// Git installations need not ship a template containing info/exclude.
+	// The test needs an existing file so the first edit is an in-place write.
+	t.Setenv("GIT_TEMPLATE_DIR", t.TempDir())
 	mainDir := newCleanTestRepository(t)
+	info := filepath.Join(mainDir, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeWorktreeFile(t, info, "exclude", "# initial\n")
 	siblingParent := t.TempDir()
 	worktreeDir := filepath.Join(siblingParent, "linked-wt")
 	gitRun(t, mainDir, "worktree", "add", "-b", "wt-exclude", worktreeDir)
 
 	h, p := openObservedRepository(t, worktreeDir, quickWorktreePace)
 	infoDir := filepath.Join(gitCommonDirectory(p.observe.metadata), "info")
+	// Linux watches individual tree nodes by default. Request the real
+	// recursive workspace watch explicitly before asserting full coverage.
+	// Platforms that already registered it reuse the existing watch.
+	h.app.startProjectSearchWatch(p)
 	h.settleUntil("shared info watch active", func() bool {
 		slot := p.observe.watches[infoDir]
-		return slot != nil && slot.active() && p.worktreeWatchCoversRepository()
+		return slot != nil && slot.active()
+	})
+	h.settleUntil("workspace and Git watches cover the linked repository", func() bool {
+		return p.worktreeWatchCoversRepository() && p.observe.watches[infoDir].active()
 	})
 	writeWorktreeFile(t, worktreeDir, "notes.tmp", "draft\n")
 	reportWorktreeChanges(h, p, "notes.tmp")

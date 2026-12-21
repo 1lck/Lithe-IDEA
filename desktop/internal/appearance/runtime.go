@@ -100,24 +100,29 @@ func compile(p *Publication, previous *Publication) error {
 // The parent preference watch reports creation/replacement of themes/ and
 // overrides. Coalesced callbacks only signal, never read files or touch UI.
 type Runtime struct {
-	dir         string
-	notify      func()
-	latest      atomic.Pointer[Publication]
-	wake        chan struct{}
-	done        chan struct{}
-	cancel      context.CancelFunc
-	generation  atomic.Uint64
-	reattach    atomic.Bool
-	refresh     atomic.Bool
-	mu          sync.Mutex
-	plugins     []core.ThemePlugin
-	preview     *core.ThemeConfig
-	previewMode string
+	dir            string
+	notify         func()
+	latest         atomic.Pointer[Publication]
+	wake           chan struct{}
+	done           chan struct{}
+	cancel         context.CancelFunc
+	generation     atomic.Uint64
+	reattach       atomic.Bool
+	refresh        atomic.Bool
+	mu             sync.Mutex
+	plugins        []core.ThemePlugin
+	pluginSource   func(context.Context) []core.ThemePlugin
+	pluginRevision uint64
+	preview        *core.ThemeConfig
+	previewMode    string
 }
 
-func Start(dir string, notify func()) *Runtime {
+// Single-file windows supply a reader for enabled static declarations. It
+// runs on the worker at startup and after a change to the plugin choices.
+func Start(dir string, notify func(), pluginSource func(context.Context) []core.ThemePlugin) *Runtime {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{dir: dir, notify: notify, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	r.pluginSource = pluginSource
 	go r.run(ctx)
 	r.Reload(true)
 	return r
@@ -161,6 +166,10 @@ func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
 	}
 	r.mu.Lock()
 	r.plugins = plugins
+	// A live inventory, even an empty one, supersedes queued and
+	// in-flight reads. A later external change can request a fresh read.
+	r.pluginRevision++
+	r.pluginSource = nil
 	r.mu.Unlock()
 	r.Reload(false)
 }
@@ -190,8 +199,40 @@ func themeFileChanged(names []string) bool {
 	return false
 }
 
+// ReloadPlugins queues a single read for the shared worker. The caller
+// supplies a live subscriber so the runtime need not retain a closed tab.
+func (r *Runtime) ReloadPlugins(source func(context.Context) []core.ThemePlugin) {
+	if r == nil || source == nil {
+		return
+	}
+	r.mu.Lock()
+	r.pluginRevision++
+	r.pluginSource = source
+	r.mu.Unlock()
+	r.Reload(false)
+}
+
+func (r *Runtime) readPlugins(ctx context.Context) {
+	r.mu.Lock()
+	source, revision := r.pluginSource, r.pluginRevision
+	r.pluginSource = nil
+	r.mu.Unlock()
+	if source == nil {
+		return
+	}
+	plugins := source(ctx)
+	r.mu.Lock()
+	if revision == r.pluginRevision {
+		r.plugins = plugins
+	}
+	r.mu.Unlock()
+}
+
 func (r *Runtime) run(ctx context.Context) {
 	defer close(r.done)
+	// The last non-preview publication owns the saved selection's last
+	// good colors. Hovering a different card must not evict them.
+	var saved *Publication
 	var watch *app.DirectoryWatch
 	defer func() {
 		if watch != nil {
@@ -232,6 +273,7 @@ func (r *Runtime) run(ctx context.Context) {
 					watch = nil
 				}
 			}
+			r.readPlugins(ctx)
 			task, cancel := context.WithTimeout(ctx, 5*time.Second)
 			var watchErr error
 			if reattach || watch == nil {
@@ -253,6 +295,10 @@ func (r *Runtime) run(ctx context.Context) {
 			r.mu.Unlock()
 			sources, err := Read(task, r.dir, plugins, NativeANSI(), false)
 			last := r.Load()
+			previous := last
+			if preview == nil {
+				previous = saved
+			}
 			next := Publication{Directory: filepath.Join(r.dir, "themes"), PreviewMode: previewMode, plugins: plugins}
 			if err == nil {
 				next.Saved = sources.Input.Config
@@ -274,7 +320,7 @@ func (r *Runtime) run(ctx context.Context) {
 				}
 				next.Catalog, err = core.NewClient().ResolveTheme(task, sources.Input)
 				if err == nil {
-					err = compile(&next, last)
+					err = compile(&next, previous)
 				}
 			}
 			cancel()
@@ -287,10 +333,15 @@ func (r *Runtime) run(ctx context.Context) {
 				r.refresh.Store(true)
 				continue
 			}
+			if saved != nil && !reflect.DeepEqual(saved.plugins, plugins) {
+				saved = nil
+			}
 			if err != nil {
-				if last != nil && reflect.DeepEqual(last.plugins, plugins) {
-					next = *last
+				if previous != nil && reflect.DeepEqual(previous.plugins, plugins) {
+					next = *previous
 				}
+			} else if preview == nil {
+				saved = &next
 			}
 			next.Failure = errors.Join(err, watchErr)
 			next.Revision = generation

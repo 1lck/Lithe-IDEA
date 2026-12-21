@@ -1548,7 +1548,10 @@ func (a *App) editorLook() editorview.Look {
 	}
 	if s := a.themes.rendered; s != nil {
 		look.Syntax = s.Syntax
-		if !a.backdropShown() || s.Slot.Origins["editor.background"] == "theme" {
+		// Only implicit surfaces let the wallpaper through. An inherited
+		// background or a saved picker value is as explicit as the leaf's.
+		origin := s.Slot.Origins["editor.background"]
+		if !a.backdropShown() || origin == "theme" || origin == "inherited" || origin == "global" || origin == "scoped" {
 			look.Background = s.Color("editor.background", look.Background)
 		}
 		look.Foreground = s.Color("editor.foreground", look.Foreground)

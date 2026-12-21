@@ -542,3 +542,44 @@ func TestThemeCardColorsFallbackMatchesBuiltInDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeBrokenSelectionCanBeReplacedByRenderedFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		config   core.ThemeConfig
+		fallback string
+	}{
+		{"normal", core.ThemeConfig{LightTheme: "custom:gone"}, "default-light"},
+		{"contrast", core.ThemeConfig{HighContrast: true, HighContrastLightTheme: "custom:gone"}, "contrast-light"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pub := themeTestPublication(t, core.ThemeInput{Mode: "light", Config: tc.config})
+			if pub.Catalog.Light.Valid || pub.Catalog.Light.ID != tc.fallback || pub.Catalog.Light.Requested != "custom:gone" {
+				t.Fatal("missing theme did not fall back")
+			}
+			var edits []appearance.Edit
+			w := newWindow(NewController(Options{
+				Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+				Language:       func() i18n.Language { return i18n.English },
+				SystemLanguage: i18n.English,
+				Themes:         func() *appearance.Publication { return pub },
+				EditTheme: func(edit appearance.Edit) {
+					edits = append(edits, edit)
+					if edit.Done != nil {
+						edit.Done(true)
+					}
+				},
+			}), Values{Language: "en", Theme: "light"})
+			w.sess.page = pageGeneral
+			w.generalTab = generalTabAppearance
+			d := openWindow(t, w, func(c *app.Config) { c.Width = 1860; c.Height = 940 })
+			label := w.themeEditor.names[tc.fallback]
+			d.hoverLabel(label)
+			d.click(label)
+			d.pump()
+			if len(edits) != 2 || edits[0].Command.Operation != "preview" || edits[1].Command.Operation != "set" || edits[1].Command.ID != tc.fallback || edits[1].Command.Slot != "light" || edits[1].Before != pub {
+				t.Fatalf("expected explicit fallback preview and save, got %+v", edits)
+			}
+		})
+	}
+}

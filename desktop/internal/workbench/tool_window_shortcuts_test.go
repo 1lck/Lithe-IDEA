@@ -7,7 +7,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -152,7 +151,7 @@ func TestDocumentOnlyToolWindowShortcutsOnlyActOnAllowedCommands(t *testing.T) {
 	if err := os.WriteFile(path, []byte("notes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(t.TempDir()), OpenFile: path})
+	h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: themedTestStore(t, "light"), OpenFile: path})
 	h.app.startupFile = ""
 	h.app.openStandaloneFile(path)
 	h.await("standalone document", func() bool {
