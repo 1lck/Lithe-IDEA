@@ -298,7 +298,15 @@ func TestWorktreeWaitEndsForAMetadataChangeOrClose(t *testing.T) {
 // workspace. Watching the shared info directory picks up in-place edits to info/exclude and
 // survives directory replacement without relying on blind activation rescans.
 func TestLinkedWorktreeDetectsInPlaceExcludeEditAndReplacement(t *testing.T) {
+	// Git installations need not ship a template containing info/exclude.
+	// The test needs an existing file so the first edit is an in-place write.
+	t.Setenv("GIT_TEMPLATE_DIR", t.TempDir())
 	mainDir := newCleanTestRepository(t)
+	info := filepath.Join(mainDir, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeWorktreeFile(t, info, "exclude", "# initial\n")
 	siblingParent := t.TempDir()
 	worktreeDir := filepath.Join(siblingParent, "linked-wt")
 	gitRun(t, mainDir, "worktree", "add", "-b", "wt-exclude", worktreeDir)
