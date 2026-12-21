@@ -74,6 +74,7 @@ type Kernel interface {
 	ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error)
 	ReduceNotificationReadState(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error)
 	SearchActions(ctx context.Context, query string, candidates []core.ActionSearchCandidate) ([]int, error)
+	EvaluateLSPActivation(ctx context.Context, state *core.LSPActivationState, event core.LSPActivationEvent, nowMs uint64) (core.LSPActivationResult, error)
 	NormalizeWorkspaceSession(ctx context.Context, session core.WorkspaceSession) (core.WorkspaceSession, error)
 	PlanWorkspaceSessionRestore(ctx context.Context, req core.WorkspaceSessionRestoreRequest) (core.WorkspaceSessionRestorePlan, error)
 	GitStatus(ctx context.Context, root string) (core.GitStatus, error)
@@ -1068,6 +1069,12 @@ type App struct {
 	// pluginServerNotifiedErrors tracks the last error message notified per
 	// language in the current project so repeated opens do not spam duplicate toasts.
 	pluginServerNotifiedErrors map[string]string
+	// pluginServerActivation holds the opaque Core lsp.activationPolicy failure
+	// history per language in the open project.
+	pluginServerActivation map[string]*core.LSPActivationState
+	pluginActivationEpoch  time.Time
+	// lspActivationClock supplies a monotonic millisecond reading in tests.
+	lspActivationClock func() uint64
 	// pluginDiagnostics holds what each running language server published for
 	// the files of the open project, keyed by plugin so stopping one server
 	// withdraws only its own diagnostics.

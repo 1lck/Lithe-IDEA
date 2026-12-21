@@ -340,7 +340,7 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 		}
 		// Always stop displaced plugins' programs even if a later transaction
 		// for plan.ID superseded this install callback; stopDisplaced checks
-		// displacement observations before acting and startPluginServer picks
+		// displacement observations before acting and startPluginServerExplicit picks
 		// whichever plugin currently owns each shared language.
 		a.stopDisplaced(displaced)
 		a.publishPluginLifecycleChange(plan.ID, ticket)
@@ -371,7 +371,7 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 				for _, d := range p.docs.list {
 					if !d.virtual && !d.scratch && d.languageID != "" && !languages[d.languageID] {
 						languages[d.languageID] = true
-						tab.requestPluginServer(d.languageID, true)
+						tab.requestPluginServer(d.languageID, true, false)
 					}
 				}
 			}

@@ -744,6 +744,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
 // workbench.notifications.reduceReadState reduces per-window notification read metadata purely
 // from its payload.
+// lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
+// payload.
 // search.actions matches host-localized action catalog text purely from its payload.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
@@ -768,6 +770,7 @@ var payloadOnlyCommands = map[string]bool{
 	"git.workspaceStatusMerge":                true,
 	"github.parseRemote":                      true,
 	"languages.matchFirstLine":                true,
+	"lsp.activationPolicy":                    true,
 	"markdown.outline":                        true,
 	"search.actions":                          true,
 	"text.decode":                             true,

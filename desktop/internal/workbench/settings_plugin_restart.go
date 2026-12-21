@@ -51,7 +51,7 @@ func (a *App) restartSettingsPlugin(id, version, scope, workspace string) {
 			a.pluginSettingsRestart.Delete(id)
 			a.invalidator.Invalidate()
 			for _, lang := range retryLanguages {
-				a.startPluginServer(lang)
+				a.startPluginServerExplicit(lang)
 			}
 			return
 		}
@@ -109,7 +109,7 @@ func (a *App) restartSettingsPlugin(id, version, scope, workspace string) {
 			if err != nil {
 				a.notifyError(i18n.Shared(a.language(), "desktop.pluginSettings.restartFailed"))
 			} else {
-				a.startPluginServer(server.session.LanguageID)
+				a.startPluginServerExplicit(server.session.LanguageID)
 			}
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()
