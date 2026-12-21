@@ -108,6 +108,16 @@ func themeChoiceRank(id string) int {
 		return 2
 	case "contrast-light", "contrast-dark":
 		return 3
+	case "solarized-light", "solarized-dark":
+		return 4
+	case "gruvbox-light", "gruvbox-dark":
+		return 5
+	case "catppuccin-latte", "catppuccin-mocha":
+		return 6
+	case "rose-pine-dawn", "dracula":
+		return 7
+	case "github-light", "tokyo-night":
+		return 8
 	default:
 		return 10
 	}

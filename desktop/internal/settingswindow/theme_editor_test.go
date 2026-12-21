@@ -335,6 +335,10 @@ func TestAlmaBuiltInThemesAreAvailable(t *testing.T) {
 	}{
 		{"alma-light", "Alma Dawn", "#FFFFFF", false},
 		{"motty-dark", "Motty Dark", "#282C34", true},
+		{"solarized-light", "Solarized Light", "#FDF6E3", false},
+		{"solarized-dark", "Solarized Dark", "#002B36", true},
+		{"catppuccin-mocha", "Catppuccin Mocha", "#1E1E2E", true},
+		{"dracula", "Dracula", "#282A36", true},
 	} {
 		choice, ok := choices[tc.id]
 		if !ok {
