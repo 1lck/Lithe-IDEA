@@ -744,6 +744,7 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
 // workbench.notifications.reduceReadState reduces per-window notification read metadata purely
 // from its payload.
+// search.actions matches host-localized action catalog text purely from its payload.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -768,6 +769,7 @@ var payloadOnlyCommands = map[string]bool{
 	"github.parseRemote":                      true,
 	"languages.matchFirstLine":                true,
 	"markdown.outline":                        true,
+	"search.actions":                          true,
 	"text.decode":                             true,
 	"text.encode":                             true,
 	"workbench.notifications.reduceReadState": true,
