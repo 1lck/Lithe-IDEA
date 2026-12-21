@@ -1,6 +1,7 @@
 package settingswindow
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -12,18 +13,19 @@ import (
 )
 
 const (
-	// themeCardMinWidth is the narrowest theme preview card; the grid fits as many
-	// columns of cards as the page has room for.
-	themeCardMinWidth = 176
-	themeCardHeight   = 124
-	themeCardGap      = 12
-	themePreviewH     = 78
+	// themeCardWidth is the fixed width of a preview card in the sideways-scrolling
+	// rows; the row scrolls instead of wrapping when the page is too narrow.
+	themeCardWidth  = 176
+	themeCardHeight = 124
+	themeCardGap    = 12
+	themePreviewH   = 78
 )
 
-// themePage is the Theme page: a grid of preview cards for the light and dark themes and the
-// details of the theme in use. A card previews its theme while the pointer rests on it and
-// applies it when clicked. The appearance mode, the high contrast switch and the workbench
-// background are the Appearance card of the General page.
+// themePage is the Theme page: a sideways-scrolling row of preview cards for the light and
+// dark themes, ending with a card that creates a new theme file, and the details of the theme
+// in use. A card previews its theme while the pointer rests on it and applies it when clicked.
+// The appearance mode, the high contrast switch and the workbench background are the
+// Appearance card of the General page.
 func (w *window) themePage() {
 	lang := w.marketLanguage()
 	e := &w.themeEditor
@@ -59,15 +61,20 @@ func (w *window) themeCards(lang i18n.Language) {
 			return themeChoiceRank(a) - themeChoiceRank(b)
 		})
 		w.card(title, help, func() {
-			ui.Part("theme-grid-" + slotName)
-			ui.Grid(themeCardMinWidth).FillWidth().Gap(themeCardGap).Children(func() {
-				for _, id := range ids {
-					item, ok := choices[id]
-					if !ok {
-						item = core.ThemeChoice{ID: id, Name: id, Dark: slot.Dark}
+			ui.Part("theme-row-" + slotName)
+			count := len(ids) + 1
+			rowWidth := float32(count)*themeCardWidth + float32(count-1)*themeCardGap
+			ui.Scroll().Sideways().Scrollbars().ScrollbarSize(6).FillWidth().Height(themeCardHeight + 8).Children(func() {
+				ui.Row().Width(rowWidth).Height(themeCardHeight).Gap(themeCardGap).Shrink(0).Children(func() {
+					for _, id := range ids {
+						item, ok := choices[id]
+						if !ok {
+							item = core.ThemeChoice{ID: id, Name: id, Dark: slot.Dark}
+						}
+						w.themeCard(slotName, item, id == selected, e.busy)
 					}
-					w.themeCard(slotName, item, id == selected, e.busy)
-				}
+					w.themeNewCard(slotName)
+				})
 			})
 		})
 	}
@@ -107,7 +114,7 @@ func (w *window) themeCard(slot string, item core.ThemeChoice, selected, disable
 		border = p.accent
 	}
 	ui.Key("theme-card:" + slot + ":" + item.ID)
-	card := ui.ButtonBase(label).FillWidth().Height(themeCardHeight).Shrink(0).Pad(6).Radius(10).
+	card := ui.ButtonBase(label).Width(themeCardWidth).Height(themeCardHeight).Shrink(0).Pad(6).Radius(10).
 		Items(ui.Start).Justify(ui.Start).Background(p.card).Stroke(stroke, border).
 		Hover(ui.Look{}.Background(p.hover).Border(p.accent)).Children(func() {
 		ui.Column().FillWidth().Gap(6).Items(ui.Start).Children(func() {
@@ -124,6 +131,55 @@ func (w *window) themeCard(slot string, item core.ThemeChoice, selected, disable
 	e.cardTargets[card.N().ID] = target
 	if card.Clicked() && !selected && !disabled {
 		w.applyThemeCommand(core.ThemeCommand{Slot: slot, ID: item.ID})
+	}
+}
+
+// themeNewCard is the trailing + card of a theme row: clicking it creates a new theme file
+// seeded from the slot's current colors and opens that file for editing.
+func (w *window) themeNewCard(slot string) {
+	lang := w.marketLanguage()
+	p := &w.pal
+	label := i18n.Shared(lang, "desktop.theme.newTheme")
+	ui.Key("theme-new:" + slot)
+	card := ui.ButtonBase(label).Width(themeCardWidth).Height(themeCardHeight).Shrink(0).Pad(6).Radius(10).
+		Items(ui.Center).Justify(ui.Center).Background(p.card).Stroke(1, p.line).
+		Hover(ui.Look{}.Background(p.hover).Border(p.accent)).Children(func() {
+		ui.Column().Gap(6).Items(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Icon(icons.Plus).Size(22, 22).Color(p.subtle)
+			ui.Text(label).FontSize(12).Weight(gfx.WeightMedium).Color(p.text).Ellipsis()
+		})
+	})
+	if card.Clicked() && !w.themeEditor.busy {
+		w.createTheme(slot)
+	}
+}
+
+func (w *window) createTheme(slot string) {
+	e := &w.themeEditor
+	if e.busy || e.current == nil || w.ctrl.opts.EditTheme == nil {
+		return
+	}
+	id, name := w.nextCustomTheme()
+	w.sendThemeEdit(core.ThemeCommand{Operation: "create", Slot: slot, ID: id, Name: name}, e.current)
+}
+
+// nextCustomTheme picks the first unused theme-<n> file id and a matching display name.
+func (w *window) nextCustomTheme() (string, string) {
+	lang := w.marketLanguage()
+	used := make(map[string]bool)
+	if e := &w.themeEditor; e.current != nil {
+		for _, choice := range e.current.Catalog.Choices {
+			used[strings.TrimPrefix(choice.ID, "custom:")] = true
+		}
+		for id := range e.current.Catalog.Errors {
+			used[strings.TrimPrefix(id, "custom:")] = true
+		}
+	}
+	for n := 1; ; n++ {
+		id := fmt.Sprintf("theme-%d", n)
+		if !used[id] {
+			return id, fmt.Sprintf("%s %d", i18n.Shared(lang, "desktop.theme.newTheme"), n)
+		}
 	}
 }
 

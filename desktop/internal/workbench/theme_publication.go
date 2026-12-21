@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
@@ -101,8 +103,15 @@ func commitTheme(ctx context.Context, dir string, plugins []core.ThemePlugin, sy
 		if err != nil {
 			return result, err
 		}
-		if updated.Input.Overrides == nil || *updated.Input.Overrides != result.Content {
-			return result, configfile.ErrConflict
+		if result.Target == source.Plan.Overrides {
+			if updated.Input.Overrides == nil || *updated.Input.Overrides != result.Content {
+				return result, configfile.ErrConflict
+			}
+		} else {
+			id := strings.TrimSuffix(filepath.Base(filepath.FromSlash(result.Target)), ".json")
+			if content, ok := updated.Input.Files[id]; !ok || content != result.Content {
+				return result, configfile.ErrConflict
+			}
 		}
 		return result, nil
 	}
@@ -191,6 +200,9 @@ func (a *App) editTheme(edit appearance.Edit, receipt string) {
 			}
 			if edit.Done != nil {
 				edit.Done(true)
+			}
+			if edit.Command.Operation == "create" && result.Target != "" && a.sessions != nil {
+				a.sessions.openDocumentTab(filepath.Join(dir, filepath.FromSlash(result.Target)))
 			}
 		}
 	})
