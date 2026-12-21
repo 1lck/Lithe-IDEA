@@ -215,11 +215,34 @@ func isDebugSessionGoneError(err error) bool {
 }
 
 func isClosedDebugWriteError(err error) bool {
+	// Timeouts (including debugWriteTimedOut wrapping os.ErrClosed) are never expected absence.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	return errors.Is(err, net.ErrClosed) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, os.ErrClosed) ||
 		errors.Is(err, syscall.EPIPE) ||
 		errors.Is(err, syscall.ECONNRESET)
+}
+
+func (a *App) trackDebugLaunchOp(p *project, session *debugSession, operationID string, update core.DebugUpdate) {
+	if operationID == "" {
+		return
+	}
+	if updateFinishesDebugOperation(update, operationID) {
+		session.finishOp(operationID)
+		return
+	}
+	switch update.State {
+	case "initializing":
+		// Core queued launch behind initialize; start the launch timer once receiveDebug sends it.
+		session.pendingLaunchOp = operationID
+	case "failed", "terminating", "terminated":
+		session.finishOp(operationID)
+	default:
+		session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
+	}
 }
 
 func (a *App) startDebugOperationTimer(p *project, session *debugSession, operationID string) func() {
@@ -293,6 +316,9 @@ func (a *App) dispatchCancelDebugOperation(p *project, session *debugSession, op
 				if handlers, ok := p.debug.vars.pending[operationID]; ok {
 					delete(p.debug.vars.pending, operationID)
 					a.finishDebugOperationError(p, session, handlers, err)
+					return
+				}
+				if scope == debugOpScopeFrame {
 					return
 				}
 				if scope == debugOpScopeThreads {

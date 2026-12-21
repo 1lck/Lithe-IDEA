@@ -651,13 +651,24 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			}
 			a.postDebugUpdate(p, session, update)
 		}
-		update, err = a.kernel.LaunchDebug(ctx, session.id, fmt.Sprintf("%s-launch", session.id), prepared.Configuration)
+		operationID := session.nextOperationID("launch")
+		if !session.registerOp(operationID, debugOpScopeSession) {
+			return nil
+		}
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
+			return nil
+		}
+		update, err = a.kernel.LaunchDebug(ctx, session.id, operationID, prepared.Configuration)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
+			session.finishOp(operationID)
 			return a.debugWriteFailed(p, session, err)
 		}
+		a.trackDebugLaunchOp(p, session, operationID, update)
 		a.postDebugUpdate(p, session, update)
 		return nil
 	})

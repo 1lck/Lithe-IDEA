@@ -270,18 +270,19 @@ type debugSession struct {
 	writeTimeout time.Duration
 	// observing is set when a goroutine watches the stream or process end and
 	// will close exitObserved.
-	observing      atomic.Bool
-	stateDirectory string
-	ctx            context.Context
-	startupDone    chan struct{}
-	exitObserved   chan struct{}
-	created        bool
-	operationMu    sync.Mutex
-	opSeq          atomic.Uint64
-	opsMu          sync.Mutex
-	ops            map[string]*debugPendingOp
-	opsClosed      bool
-	cleanupOnce    sync.Once
+	observing       atomic.Bool
+	stateDirectory  string
+	ctx             context.Context
+	startupDone     chan struct{}
+	exitObserved    chan struct{}
+	created         bool
+	operationMu     sync.Mutex
+	pendingLaunchOp string // queued launch operation awaiting initialize; guarded by operationMu
+	opSeq           atomic.Uint64
+	opsMu           sync.Mutex
+	ops             map[string]*debugPendingOp
+	opsClosed       bool
+	cleanupOnce     sync.Once
 	// cleanupDone publishes native teardown completion independently of the UI
 	// callback, so uninstall can wait before removing an adapter's package.
 	cleanupDone chan struct{}
@@ -558,13 +559,30 @@ func (a *App) receiveDebug(p *project, session *debugSession, chunk []byte) {
 		return
 	}
 	session.finishOpsFromUpdate(update)
+	launchOp := ""
+	if session.pendingLaunchOp != "" && update.State != "initializing" {
+		launchOp = session.pendingLaunchOp
+		session.pendingLaunchOp = ""
+	}
 	a.debugAdapterAnswered(session, update.State)
-	if err := session.writeFrames(update.OutboundFrames); err != nil && !session.stopped.Load() {
+	if err := session.writeFrames(update.OutboundFrames); err != nil {
+		if launchOp != "" {
+			session.finishOp(launchOp)
+		}
+		// log-exempt: 用户取消：会话已停止且写入上下文已取消，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && errors.Is(err, context.Canceled) {
+			return
+		}
+		// log-exempt: 预期的缺失：会话已停止且底层通道已关闭，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && isClosedDebugWriteError(err) {
+			return
+		}
 		if finish := a.debugWriteFailed(p, session, err); finish != nil {
 			a.post(finish)
 		}
 		return
 	}
+	a.trackDebugLaunchOp(p, session, launchOp, update)
 	a.postDebugUpdate(p, session, update)
 }
 
