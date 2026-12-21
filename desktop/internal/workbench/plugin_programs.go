@@ -475,6 +475,11 @@ func (a *App) allowLocalPluginPrograms(id string) {
 		}
 		tab.pluginServerMu.Lock()
 		delete(tab.pluginServerSuppressed, id)
+		for languageID, failed := range tab.pluginServerFailed {
+			if failed != nil && failed.pluginID == id {
+				delete(tab.pluginServerActivation, languageID)
+			}
+		}
 		tab.pluginServerMu.Unlock()
 		tab.pluginDiscoveryLaunches.allow(id)
 		tab.buildProviderLaunches.allow(id)

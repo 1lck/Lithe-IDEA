@@ -566,3 +566,102 @@ func TestLSPActivationPolicyCleanupOnDetachAndStopAll(t *testing.T) {
 		t.Fatalf("stopAllPluginServers left activation state = %+v, want empty", remaining)
 	}
 }
+
+func TestLSPActivationPolicyLifecycleScopeAndExtraTransitions(t *testing.T) {
+	kernel := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "missing jdtls"}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	var nowMs atomic.Uint64
+	nowMs.Store(1000)
+	h.app.lspActivationClock = nowMs.Load
+	h.open(t.TempDir())
+	p := h.app.project
+	fixtureFile := filepath.Join(p.root, "Main.fixture")
+	if err := os.WriteFile(fixtureFile, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc := h.openTreeFileTab(p, fixtureFile)
+	doc.languageID = "fixture"
+
+	awaitAttempts := func(want int32, label string) {
+		t.Helper()
+		awaitStateWithin(t, h, 5*time.Second, label, func() bool {
+			h.app.pluginServerMu.Lock()
+			defer h.app.pluginServerMu.Unlock()
+			return !h.app.pluginServerStarting["fixture"] && h.app.pluginServerFailed["fixture"] != nil && kernel.attempts.Load() == want
+		})
+	}
+
+	// Exhaust automatic starts for dev.example.settings serving "fixture".
+	h.app.startPluginServer("fixture")
+	awaitAttempts(1, "failure 1")
+	nowMs.Store(6000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(2, "failure 2")
+	nowMs.Store(11000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(3, "failure 3")
+
+	// Disabling/uninstalling or enabling an unrelated plugin must not unlock "fixture".
+	nowMs.Store(999999)
+	h.app.applyPluginLifecycleChange(true)
+	h.settle()
+	if got := kernel.attempts.Load(); got != 3 {
+		t.Fatalf("unrelated disable/uninstall lifecycle reset lockout: attempts = %d, want 3", got)
+	}
+	h.app.allowLocalPluginPrograms("dev.lithe.test.unrelated")
+	h.app.applyPluginLifecycleChange(true)
+	h.settle()
+	if got := kernel.attempts.Load(); got != 3 {
+		t.Fatalf("unrelated enable/install lifecycle reset lockout: attempts = %d, want 3", got)
+	}
+
+	// Re-enabling or reinstalling the failing plugin itself clears its lockout and starts again.
+	h.app.allowLocalPluginPrograms("dev.example.settings")
+	h.app.applyPluginLifecycleChange(true)
+	awaitAttempts(4, "same plugin re-enabled")
+
+	// A nil session without error clears activation history.
+	h.app.finishPluginServerStart(p, "fixture", "dev.example.settings", "1.0.0", nil, nil)
+	h.app.pluginServerMu.Lock()
+	stateAfterNil := h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if stateAfterNil != nil {
+		t.Fatalf("nil session left activation state = %+v, want nil", stateAfterNil)
+	}
+
+	// detachPluginServer also clears activation history owned via pluginServerPreparations or pluginServers.
+	ctxPrep, cancelPrep := context.WithCancel(context.Background())
+	t.Cleanup(cancelPrep)
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+		"prep-lang":   {ConsecutiveFailures: 2, LastFailureAtMs: 500},
+		"server-lang": {ConsecutiveFailures: 1, LastFailureAtMs: 600},
+		"other-lang":  {ConsecutiveFailures: 3, LastFailureAtMs: 700},
+	}
+	h.app.pluginServerPreparations = map[string]*pluginServerPreparation{
+		"prep-lang": {project: p, cancel: cancelPrep, pluginID: "dev.lithe.test.prep"},
+	}
+	h.app.pluginServers = map[string]*pluginServer{
+		"dev.lithe.test.live": {session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.live", LanguageID: "server-lang"}, project: p, cancel: func() {}},
+	}
+	h.app.pluginServerLanguages = map[string]string{"server-lang": "dev.lithe.test.live"}
+	h.app.pluginServerMu.Unlock()
+
+	h.app.detachPluginServer("dev.lithe.test.prep")
+	h.app.detachPluginServer("dev.lithe.test.live")
+	if ctxPrep.Err() != context.Canceled {
+		t.Fatal("detachPluginServer did not cancel preparation")
+	}
+	h.app.pluginServerMu.Lock()
+	prepState := h.app.pluginServerActivation["prep-lang"]
+	liveState := h.app.pluginServerActivation["server-lang"]
+	otherState := h.app.pluginServerActivation["other-lang"]
+	h.app.pluginServerMu.Unlock()
+	if prepState != nil || liveState != nil {
+		t.Fatalf("detachPluginServer left activation state: prep=%+v live=%+v", prepState, liveState)
+	}
+	if otherState == nil || otherState.ConsecutiveFailures != 3 {
+		t.Fatalf("detachPluginServer disturbed unrelated language: %+v", otherState)
+	}
+}
