@@ -16,7 +16,7 @@
 
 - 在设置卡片和悬停预览中使用同一份已保存配置。比如 `custom:gone` 已不存在，浅色窗口可以用默认浅色绘制，默认卡片仍可预览并点击保存。只打开页面或移开指针都不改文件。预览期间单独保留最后一次未预览时的快照。文件已经损坏时，即使连续悬停多张卡片，移开也能恢复损坏前的最后有效配色。
 - 工作台尊重当前主题、父主题、全局和指定主题范围内的显式 `editor.background`。默认背景或仅由其他颜色推导的背景继续透出壁纸。重置后重新使用解析结果中的来源。
-- 单文件窗口只读取核心服务筛选出的已启用声明。首次读取在主题工作线程中进行，偏好目录监听发现插件启用状态变化或需要重新同步时，单文件窗口在同一工作线程重读静态声明，普通的悬停和绘制不会触发扫描。项目窗口直接发布的清单优先，包括最后一个插件停用后的空清单。清单变化时清除旧快照，防止取消预览后恢复已停用的插件。
+- 单文件窗口只读取核心服务筛选出的已启用声明。首次读取在主题工作线程中进行，偏好目录监听发现插件启用状态变化或需要重新同步时，单文件窗口在同一工作线程重读静态声明，普通的悬停和绘制不会触发扫描。系统打开的文件标签也会订阅已有项目窗口的主题工作线程。目录事件由任一标签消费时，都从同目录仍存活的单文件订阅中选一个读取声明。项目直接发布的清单会使更早排队或正在执行的读取失效，包括最后一个插件停用后的空清单。清单变化时清除旧快照，防止取消预览后恢复已停用的插件。
 
 ## 考虑过的备选方案
 
@@ -28,7 +28,7 @@
 
 ## 验证
 
-运行 `scripts/desktop/desktop-go.sh test -tags dev -count=1 -timeout=90s -run '^TestTheme(BrokenSelection|EditorBackground|SingleFile|LiveInventory|WatchKeepsLastGood)' ./internal/settingswindow ./internal/workbench ./internal/appearance`。断言回退卡片可以保存，壁纸只显示在允许透底的区域，单文件窗口能使用已启用的插件配色，停用后的空清单不会被较早的读取覆盖。
+运行 `scripts/desktop/desktop-go.sh test -tags dev -count=1 -timeout=90s -run '^TestTheme(BrokenSelection|EditorBackground|SingleFile|LiveInventory|WatchKeepsLastGood)' ./internal/settingswindow ./internal/workbench ./internal/appearance`。断言回退卡片可以保存，壁纸只显示在允许透底的区域，单文件独立启动、通过系统打开并与项目共享状态、项目标签关闭后都能响应插件开关，停用后的空清单不会被较早的读取覆盖。
 
 ## 适用范围
 

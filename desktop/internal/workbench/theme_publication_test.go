@@ -337,6 +337,7 @@ func TestThemeSingleFileReadsStaticPluginThemes(t *testing.T) {
 		{"selected", selector, true},
 		{"inherited", "custom:night", true},
 		{"disabled", selector, false},
+		{"system-file", selector, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -353,15 +354,35 @@ func TestThemeSingleFileReadsStaticPluginThemes(t *testing.T) {
 				t.Fatal(err)
 			}
 			k := &testKernel{Client: core.NewClient()}
-			h := newHarnessWithOptions(t, Options{Kernel: k, PluginKernel: k, PluginRoot: root, Store: prefs, OpenFile: path})
-			h.app.startPluginInventory()
+			options := Options{Kernel: k, PluginKernel: k, PluginRoot: root, Store: prefs}
+			if tc.name != "system-file" {
+				options.OpenFile = path
+			}
+			h := newHarnessWithOptions(t, options)
+			if options.OpenFile == "" {
+				t.Cleanup(h.disposeTabs)
+				h.app.reloadPluginLanguages()
+				h.open(t.TempDir())
+				h.await("project plugin theme", func() bool {
+					p := h.app.themes.published.Load()
+					return h.app.project != nil && p != nil && p.Catalog.Dark.ID == selector
+				})
+				h.app.openSystemDocument(path)
+			} else {
+				h.app.startPluginInventory()
+			}
 			h.await("document and theme publication", func() bool {
-				p := h.app.themes.published.Load()
-				return p != nil && h.app.project != nil && h.app.project.docs.byPath(path) != nil && (p.Catalog.Dark.Variables[owner] != nil) == tc.enabled
+				file := h.app.sessions.active
+				p := file.themes.published.Load()
+				return file.documentOnly && p != nil && file.project != nil && file.project.docs.byPath(path) != nil && (p.Catalog.Dark.Variables[owner] != nil) == tc.enabled
 			})
-			slot := h.app.themes.published.Load().Catalog.Dark
-			if slot.Valid != tc.enabled || slot.Requested != tc.selection || h.app.plugins != nil || !h.app.documentOnly {
-				t.Fatalf("selection %q, valid %t, plugin services %t", slot.Requested, slot.Valid, h.app.plugins != nil)
+			file := h.app.sessions.active
+			if options.OpenFile == "" && (file == h.app || file.settingsPublication != h.app.settingsPublication) {
+				t.Fatal("system document did not share the project's theme runtime")
+			}
+			slot := file.themes.published.Load().Catalog.Dark
+			if slot.Valid != tc.enabled || slot.Requested != tc.selection || file.plugins != nil {
+				t.Fatalf("selection %q, valid %t, plugin services %t", slot.Requested, slot.Valid, file.plugins != nil)
 			}
 			if tc.enabled && (slot.ID != tc.selection || slot.Tokens["function"].Foreground != "#FFB955") {
 				t.Fatalf("missing plugin palette for %s", tc.selection)
@@ -371,11 +392,17 @@ func TestThemeSingleFileReadsStaticPluginThemes(t *testing.T) {
 				// the single-file window's in-memory inventory.
 				external := pluginstate.New(store.At(dir))
 				for _, enabled := range []bool{false, true} {
+					if enabled && file != h.app {
+						h.app.closeProject()
+						h.await("file outlives the project", func() bool {
+							return len(file.sessions.list) == 1 && file.sessions.active == file
+						})
+					}
 					if err := external.SetEnabled(owner, enabled); err != nil {
 						t.Fatal(err)
 					}
 					h.await("external plugin state change", func() bool {
-						p := h.app.themes.published.Load()
+						p := file.themes.published.Load()
 						return p != nil && p.Dark != nil && p.Catalog.Dark.Valid == enabled &&
 							(p.Dark.Slot.Variables[owner] != nil) == enabled && (p.Dark.Slot.ID == tc.selection) == enabled
 					})

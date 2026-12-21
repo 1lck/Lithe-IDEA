@@ -100,21 +100,21 @@ func compile(p *Publication, previous *Publication) error {
 // The parent preference watch reports creation/replacement of themes/ and
 // overrides. Coalesced callbacks only signal, never read files or touch UI.
 type Runtime struct {
-	dir          string
-	notify       func()
-	latest       atomic.Pointer[Publication]
-	wake         chan struct{}
-	done         chan struct{}
-	cancel       context.CancelFunc
-	generation   atomic.Uint64
-	reattach     atomic.Bool
-	refresh      atomic.Bool
-	mu           sync.Mutex
-	plugins      []core.ThemePlugin
-	pluginSource func(context.Context) []core.ThemePlugin
-	pluginsDirty bool
-	preview      *core.ThemeConfig
-	previewMode  string
+	dir            string
+	notify         func()
+	latest         atomic.Pointer[Publication]
+	wake           chan struct{}
+	done           chan struct{}
+	cancel         context.CancelFunc
+	generation     atomic.Uint64
+	reattach       atomic.Bool
+	refresh        atomic.Bool
+	mu             sync.Mutex
+	plugins        []core.ThemePlugin
+	pluginSource   func(context.Context) []core.ThemePlugin
+	pluginRevision uint64
+	preview        *core.ThemeConfig
+	previewMode    string
 }
 
 // Single-file windows supply a reader for enabled static declarations. It
@@ -123,7 +123,6 @@ func Start(dir string, notify func(), pluginSource func(context.Context) []core.
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{dir: dir, notify: notify, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
 	r.pluginSource = pluginSource
-	r.pluginsDirty = pluginSource != nil
 	go r.run(ctx)
 	r.Reload(true)
 	return r
@@ -167,7 +166,9 @@ func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
 	}
 	r.mu.Lock()
 	r.plugins = plugins
-	// A project inventory takes ownership, even when it is empty.
+	// A live inventory, even an empty one, supersedes queued and
+	// in-flight reads. A later external change can request a fresh read.
+	r.pluginRevision++
 	r.pluginSource = nil
 	r.mu.Unlock()
 	r.Reload(false)
@@ -198,32 +199,30 @@ func themeFileChanged(names []string) bool {
 	return false
 }
 
-// ReloadPlugins coalesces changes from another process. A project window
-// receives its inventory from SetPlugins and needs no extra filesystem scan.
-func (r *Runtime) ReloadPlugins() {
-	if r == nil {
+// ReloadPlugins queues a single read for the shared worker. The caller
+// supplies a live subscriber so the runtime need not retain a closed tab.
+func (r *Runtime) ReloadPlugins(source func(context.Context) []core.ThemePlugin) {
+	if r == nil || source == nil {
 		return
 	}
 	r.mu.Lock()
-	refresh := r.pluginSource != nil
-	r.pluginsDirty = refresh
+	r.pluginRevision++
+	r.pluginSource = source
 	r.mu.Unlock()
-	if refresh {
-		r.Reload(false)
-	}
+	r.Reload(false)
 }
 
 func (r *Runtime) readPlugins(ctx context.Context) {
 	r.mu.Lock()
-	source, dirty := r.pluginSource, r.pluginsDirty
-	r.pluginsDirty = false
+	source, revision := r.pluginSource, r.pluginRevision
+	r.pluginSource = nil
 	r.mu.Unlock()
-	if source == nil || !dirty {
+	if source == nil {
 		return
 	}
 	plugins := source(ctx)
 	r.mu.Lock()
-	if r.pluginSource != nil {
+	if revision == r.pluginRevision {
 		r.plugins = plugins
 	}
 	r.mu.Unlock()
