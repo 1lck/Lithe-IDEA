@@ -140,6 +140,39 @@ type projectSearch struct {
 	done                   <-chan struct{}
 }
 
+func (p *project) hasInteractiveWatchConsumer() bool {
+	return p != nil && (p.search.watchAttached || p.everywhere.watchAttached || p.tree.recursiveWatch)
+}
+
+func (p *project) hasSharedWatchConsumer() bool {
+	return p != nil && (p.hasInteractiveWatchConsumer() || p.build.watchAttached || p.lspWatch.watchAttached)
+}
+
+// backgroundWatchOwner names the single background consumer responsible for
+// reporting and resetting a failed or resynced shared watch when no interactive
+// consumer (Find in Files, Search Everywhere, or recursive Project tree) is attached.
+func (a *App) backgroundWatchOwner(p *project) string {
+	if p == nil || p.hasInteractiveWatchConsumer() {
+		return ""
+	}
+	if p.build.watchAttached {
+		return "build_marker_watch"
+	}
+	if p.lspWatch.watchAttached {
+		return "lsp_workspace_watch"
+	}
+	return ""
+}
+
+func (a *App) releaseSharedWatchIfUnused(p *project) {
+	if p == nil || p.hasSharedWatchConsumer() || p.search.watch == nil {
+		return
+	}
+	p.search.watch.close()
+	p.search.watch = nil
+	p.search.watchReady, p.search.watchAvailable = false, false
+}
+
 func (a *App) cancelProjectSearch(p *project) {
 	if p.search.countCancel != nil {
 		p.search.countCancel()
@@ -162,11 +195,7 @@ func (a *App) cancelProjectSearch(p *project) {
 		p.search.cancel()
 	}
 	p.search.watchAttached = false
-	if !p.everywhere.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 	p.search.pending = nil
 	p.search.fullResync = true
 }
@@ -228,8 +257,8 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			operation := "workspace_search_incremental_update"
 			if !s.watchAttached && !p.everywhere.watchAttached && p.tree.recursiveWatch {
 				operation = "project_tree_watch"
-			} else if !s.watchAttached && !p.everywhere.watchAttached && p.build.watchAttached {
-				operation = "build_marker_watch"
+			} else if owner := a.backgroundWatchOwner(p); owner != "" {
+				operation = owner
 			}
 			a.backgroundFailed(operation, errWatchEventsLost)
 			// The root may have been replaced, so install a fresh watch before
@@ -258,6 +287,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 	}
 	if p.build.watchAttached {
 		a.applyBuildMarkerWatch(p, ready, watch != nil, err, events)
+	}
+	if p.lspWatch.watchAttached {
+		a.applyLSPWorkspaceWatch(p, ready, watch != nil, err, events)
 	}
 	if changed {
 		a.projectSearchOutdated(p)

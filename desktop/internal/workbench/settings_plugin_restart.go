@@ -93,6 +93,7 @@ func (a *App) restartSettingsPlugin(id, version, scope, workspace string) {
 	server.cancel()
 	a.clearPluginDiagnostics(id)
 	a.releasePluginDocuments(id)
+	a.syncLSPWorkspaceWatch(p)
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
 	}

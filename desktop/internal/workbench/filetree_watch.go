@@ -266,11 +266,7 @@ func (a *App) detachTreeRecursiveWatch(p *project) {
 	p.tree.resyncOnAttach = false
 	p.tree.eventEpoch++
 	p.tree.eventPending = nil
-	if !p.search.watchAttached && !p.everywhere.watchAttached && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 }
 
 func (a *App) treeWatchFailed(err error) {
@@ -311,6 +307,9 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			a.refreshIndexingForChangedFiles(p, rels)
 			a.observeWorkspaceStructureChanges(p, rels, false)
+			if p.lspWatch.watchAttached && !p.lspWatch.watchReady {
+				a.enqueueLSPWorkspaceWatchPaths(p, rels)
+			}
 		}
 	}
 	if changed {

@@ -262,11 +262,7 @@ func (a *App) closeEverywhere(p *project) {
 		s.cancel()
 	}
 	s.watchAttached = false
-	if !p.search.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 	s.watchReady, s.watchAvailable, s.fullResync = false, false, true
 	s.pending = nil
 	a.everywhereView.open, a.everywhereView.focus = false, false

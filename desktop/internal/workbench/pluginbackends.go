@@ -652,6 +652,7 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 		a.semantics.documentID = waiting.documentID
 	}
 	a.openDocumentsForPlugin(p, server, languageID)
+	a.syncLSPWorkspaceWatch(p)
 	a.servePluginServer(server, ctx)
 }
 
@@ -759,6 +760,7 @@ func (a *App) pluginServerExited(pluginID string, server *pluginServer, serveErr
 	a.pluginServerMu.Unlock()
 	a.clearPluginDiagnostics(pluginID)
 	a.releasePluginDocuments(pluginID)
+	a.syncLSPWorkspaceWatch(a.project)
 	if serveErr != nil {
 		a.operationFailed("plugin_server", serveErr)
 		if a.project == server.project && !suppressed {
@@ -844,6 +846,7 @@ func (a *App) detachPluginServer(pluginID string) *pluginservice.LanguageSession
 	}
 	a.clearPluginDiagnostics(pluginID)
 	a.releasePluginDocuments(pluginID)
+	a.syncLSPWorkspaceWatch(a.project)
 	return session
 }
 
@@ -914,6 +917,7 @@ func (a *App) stopAllPluginServers() {
 	// Release document synchronization state after dropping pluginServerMu because pre-commit
 	// release hooks re-enter documentSyncServer.
 	a.releaseAllPluginDocuments()
+	a.detachLSPWorkspaceWatch(a.project)
 	for _, preparation := range stoppedPreparations {
 		a.dismissRuntimePreparationNotice(preparation)
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 )
 
 // PluginDocumentPosition is one position in a document: a zero-based LSP line
@@ -91,6 +92,70 @@ func (c *Client) ClosePluginDocument(ctx context.Context, session, uri string) e
 		SessionID string `json:"sessionId"`
 		URI       string `json:"uri"`
 	}{session, uri}, nil)
+}
+
+// PluginWorkspaceFileChangeKind names the filesystem transition forwarded to a
+// language server through workspace/didChangeWatchedFiles.
+type PluginWorkspaceFileChangeKind string
+
+const (
+	// PluginWorkspaceFileCreated reports a created file (LSP event type 1).
+	PluginWorkspaceFileCreated PluginWorkspaceFileChangeKind = "created"
+	// PluginWorkspaceFileChanged reports a modified file (LSP event type 2).
+	PluginWorkspaceFileChanged PluginWorkspaceFileChangeKind = "changed"
+	// PluginWorkspaceFileDeleted reports a deleted file (LSP event type 3).
+	PluginWorkspaceFileDeleted PluginWorkspaceFileChangeKind = "deleted"
+)
+
+// PluginWorkspaceFileChange is one external file transition reported to Core's
+// lsp.workspaceFilesChanged command. Set either URI or Path (never both); when
+// Path is set, Core resolves it to a document URI using Platform (default "auto").
+type PluginWorkspaceFileChange struct {
+	URI      string
+	Path     string
+	Platform string
+	Kind     PluginWorkspaceFileChangeKind
+}
+
+// MarshalJSON encodes uri as either an explicit URI string or a native path
+// descriptor while rejecting ambiguous entries that specify both.
+func (c PluginWorkspaceFileChange) MarshalJSON() ([]byte, error) {
+	if c.URI != "" && c.Path != "" {
+		return nil, errors.New("core: workspace file change cannot set both URI and Path")
+	}
+	if c.Path != "" {
+		platform := c.Platform
+		if platform == "" {
+			platform = "auto"
+		}
+		return json.Marshal(struct {
+			URI  NativeDocumentPath            `json:"uri"`
+			Kind PluginWorkspaceFileChangeKind `json:"kind"`
+		}{
+			URI:  NativeDocumentPath{Path: c.Path, Platform: platform},
+			Kind: c.Kind,
+		})
+	}
+	return json.Marshal(struct {
+		URI  string                        `json:"uri"`
+		Kind PluginWorkspaceFileChangeKind `json:"kind"`
+	}{
+		URI:  c.URI,
+		Kind: c.Kind,
+	})
+}
+
+// NotifyPluginWorkspaceFilesChanged forwards ordered workspace file changes to
+// one language-server session as workspace/didChangeWatchedFiles. Empty batches
+// return immediately without calling Core.
+func (c *Client) NotifyPluginWorkspaceFilesChanged(ctx context.Context, session string, changes []PluginWorkspaceFileChange) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	return c.Execute(ctx, "lsp.workspaceFilesChanged", struct {
+		SessionID string                      `json:"sessionId"`
+		Changes   []PluginWorkspaceFileChange `json:"changes"`
+	}{session, nonNil(changes)}, nil)
 }
 
 // PluginSemanticRequest is one typed semantic request. Operation is the contract's

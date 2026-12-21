@@ -57,6 +57,7 @@ type Kernel interface {
 	SyncPluginDocument(ctx context.Context, request core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error)
 	SavePluginDocument(ctx context.Context, session, uri, text string) (sent bool, err error)
 	ClosePluginDocument(ctx context.Context, session, uri string) error
+	NotifyPluginWorkspaceFilesChanged(ctx context.Context, session string, changes []core.PluginWorkspaceFileChange) error
 	ConfigureFunctionRelay(ctx context.Context, plugins []core.RelayPlugin, contexts []core.RelayContext) error
 	DecodeRunStart(ctx context.Context, manifest json.RawMessage, workspaceRoot, temporaryDirectory string, params json.RawMessage) (core.RunStart, error)
 	DecodeDebugBackendConfiguration(ctx context.Context, manifest json.RawMessage, params json.RawMessage) (core.DebugBackendStart, error)

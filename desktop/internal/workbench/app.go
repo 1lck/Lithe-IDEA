@@ -742,6 +742,8 @@ type project struct {
 	workflow    pluginWorkflowUI
 	// build is the Run tool window's provider-backed instances and output.
 	build buildState
+	// lspWatch tracks the project's shared watch subscription for active language servers.
+	lspWatch lspWorkspaceWatch
 	// buildSessions are the build provider sessions the project started. They live beside build
 	// rather than in it, so dropping the detected instances never overwrites sessions a background
 	// task still holds or is closing.
