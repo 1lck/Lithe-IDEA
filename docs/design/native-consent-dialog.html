@@ -317,8 +317,9 @@ function dialogHtml(){
       <button class="btn ghost" data-act="cancel">取消</button>
       <span class="sp"></span>
       ${nb(6)}
-      <button class="btn outline" data-act="session">本次应用会话信任此版本</button>
-      <button class="btn pri" data-act="once">仅允许本次运行</button>`;
+      <button class="btn outline" data-act="always" title="此插件的原生视图不再询问，重启后仍然有效。仅对当前这个包生效：插件更新或代码变化后会重新询问，卸载即撤销。">始终允许</button>
+      <button class="btn outline" data-act="session">本次会话信任</button>
+      <button class="btn pri" data-act="once">仅本次运行</button>`;
   return `
   <div class="dlgwrap" data-act="mask">
     <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
@@ -412,7 +413,7 @@ function specHtml(){
       <h2>状态</h2>
       <table class="sp-table">
         <tr><th>状态</th><th>图标块</th><th>标题</th><th>提示条</th><th>操作</th></tr>
-        <tr><td class="k">授权确认</td><td>琥珀 · 盾牌</td><td>允许运行原生代码？</td><td>琥珀 · risk</td><td>取消 · 本次应用会话信任此版本 · <b>仅允许本次运行</b></td></tr>
+        <tr><td class="k">授权确认</td><td>琥珀 · 盾牌</td><td>允许运行原生代码？</td><td>琥珀 · risk</td><td>取消 · 始终允许 · 本次会话信任 · <b>仅本次运行</b></td></tr>
         <tr><td class="k">运行失败</td><td>红 · 叉圆</td><td>允许运行原生代码？（不变）</td><td>红 · failed 置顶，下方保留琥珀 · risk</td><td>同上（直接重试）</td></tr>
         <tr><td class="k">安装前</td><td>琥珀 · 盾牌</td><td>安装 GitHub？</td><td>琥珀 · install</td><td>取消 · <b>安装</b></td></tr>
       </table>
@@ -523,6 +524,7 @@ document.addEventListener("click",ev=>{
   if(act==="cancel"){ closeWith("已取消，未授权"); return; }
   if(act==="once"){ closeWith("演示：已允许本次运行"); return; }
   if(act==="session"){ closeWith("演示：本次会话信任 "+PLUGIN.id+" "+PLUGIN.ver); return; }
+  if(act==="always"){ closeWith("演示：始终允许 "+PLUGIN.id+"（绑定当前包摘要，更新后重新询问）"); return; }
   if(act==="install"){ closeWith("演示：已安装 GitHub 0.2.0，重启 Lithe 后生效"); return; }
   if(act==="reopen"){ S.open=true;S.toast=null;render(); return; }
   if(act==="copy"){

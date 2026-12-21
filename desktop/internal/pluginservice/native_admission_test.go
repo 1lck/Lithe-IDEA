@@ -425,7 +425,28 @@ func TestNativeAlwaysTrustCoversPluginUntilUninstall(t *testing.T) {
 	if err := s.Uninstall(ctx, source.PluginID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := trust.Trusted(source.PluginID); err != nil || ok || s.NativeCandidate(source) {
+	if ok, err := trust.Present(source.PluginID); err != nil || ok || s.NativeCandidate(source) {
 		t.Fatalf("uninstall kept the trust: %v", err)
+	}
+}
+
+// A grant remembered for a different package digest does not cover the installed
+// one: the worker inspects the package and still returns to the consent dialog.
+func TestNativeAlwaysTrustBoundToInstalledDigest(t *testing.T) {
+	f := newNativeFixture(t, false)
+	s, source, ctx := f.service, f.source, t.Context()
+	trust := plugintrust.NewNativeTrust(s.preferences)
+	if err := trust.Trust(source.PluginID, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.resolve(ctx, NativeCheck); !errors.Is(err, ErrNativeConsent) {
+		t.Fatalf("a grant for another package was honoured: %v", err)
+	}
+	grant, err := s.ResolveNative(ctx, source, NativeAlways)
+	if err != nil || grant.Persist == nil || grant.Persist() != nil {
+		t.Fatalf("always consent for the installed package: %v", err)
+	}
+	if err := f.resolve(ctx, NativeCheck); err != nil {
+		t.Fatalf("installed digest asked again after re-trust: %v", err)
 	}
 }
