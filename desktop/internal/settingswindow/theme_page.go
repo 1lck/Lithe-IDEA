@@ -52,11 +52,8 @@ func (w *window) themeCards(lang i18n.Language) {
 		choices[choice.ID] = choice
 	}
 	help := i18n.Shared(lang, "desktop.theme.cardsHelp")
-	grid := func(slotName, title string, slot *core.ThemeSlot) {
-		selected := slot.Requested
-		if !slot.Valid || selected == "" {
-			selected = slot.ID
-		}
+	grid := func(slotName, title string, dark bool, slot *core.ThemeSlot) {
+		selected := savedSlotTheme(e.current.Saved, cat, slot, dark)
 		ids := slices.Clone(slot.Selectable)
 		slices.SortStableFunc(ids, func(a, b string) int {
 			return themeChoiceRank(a) - themeChoiceRank(b)
@@ -74,8 +71,8 @@ func (w *window) themeCards(lang i18n.Language) {
 			})
 		})
 	}
-	grid("light", i18n.Shared(lang, "desktop.theme.light"), &cat.Light)
-	grid("dark", i18n.Shared(lang, "desktop.theme.dark"), &cat.Dark)
+	grid("light", i18n.Shared(lang, "desktop.theme.light"), false, &cat.Light)
+	grid("dark", i18n.Shared(lang, "desktop.theme.dark"), true, &cat.Dark)
 }
 
 func themeChoiceRank(id string) int {

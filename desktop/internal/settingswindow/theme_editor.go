@@ -2,6 +2,7 @@ package settingswindow
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -120,8 +121,12 @@ func (w *window) previewTheme(cmd core.ThemeCommand) {
 	if e.preview != nil && e.preview.Slot == cmd.Slot && e.preview.ID == cmd.ID && e.preview.HighContrast == nil && cmd.HighContrast == nil {
 		return
 	}
+	if e.preview == nil {
+		// The baseline is the publication before the first preview: the one whose saved
+		// configuration the workbench checks every edit against.
+		e.baseline = e.current
+	}
 	e.preview = &cmd
-	e.baseline = e.current
 	w.sendThemeEdit(cmd, e.baseline)
 }
 
@@ -153,8 +158,55 @@ func (w *window) cancelThemePreview() {
 	e.baseline = nil
 }
 
+// savedThemeID is the theme the saved configuration selects for a slot. The publication of a
+// preview keeps the disk configuration in Saved while its Catalog resolves the previewed
+// theme, so the catalog's own request cannot tell a preview from a saved choice.
+func savedThemeID(saved core.ThemeConfig, cat *core.ThemeCatalog, dark bool) string {
+	id := saved.LightTheme
+	if dark {
+		id = saved.DarkTheme
+	}
+	if saved.HighContrast {
+		id = saved.HighContrastLightTheme
+		if dark {
+			id = saved.HighContrastDarkTheme
+		}
+	}
+	if id == "" && !saved.HighContrast && strings.HasPrefix(saved.PluginThemeID, "plugin:") {
+		for _, choice := range cat.Choices {
+			if choice.ID == saved.PluginThemeID && choice.Dark == dark {
+				return saved.PluginThemeID
+			}
+		}
+	}
+	if id == "" || id == "default" {
+		prefix := "default"
+		if saved.HighContrast {
+			prefix = "contrast"
+		}
+		if dark {
+			return prefix + "-dark"
+		}
+		return prefix + "-light"
+	}
+	return id
+}
+
+// savedSlotTheme is the card of a slot that is marked selected and that a click on another
+// card applies over: the saved theme when the slot offers it, else the theme the slot fell
+// back to.
+func savedSlotTheme(saved core.ThemeConfig, cat *core.ThemeCatalog, slot *core.ThemeSlot, dark bool) string {
+	id := savedThemeID(saved, cat, dark)
+	if !slot.Valid || !slices.Contains(slot.Selectable, id) {
+		return slot.ID
+	}
+	return id
+}
+
 // reconcileThemePreview previews the theme card under the pointer, or cancels the
-// preview when the pointer is over the selected theme or no card at all.
+// preview when the pointer is over the saved theme or no card at all. The saved theme is
+// read from the publication's Saved configuration, so the preview it resolves stays on
+// screen while the pointer rests on its card.
 func (w *window) reconcileThemePreview() {
 	e := &w.themeEditor
 	if e.current == nil || w.ctrl.opts.EditTheme == nil {
@@ -174,14 +226,11 @@ func (w *window) reconcileThemePreview() {
 		}
 		return
 	}
-	slot := &e.current.Catalog.Light
+	slot, dark := &e.current.Catalog.Light, false
 	if slotName == "dark" {
-		slot = &e.current.Catalog.Dark
+		slot, dark = &e.current.Catalog.Dark, true
 	}
-	selected := slot.Requested
-	if !slot.Valid || selected == "" {
-		selected = slot.ID
-	}
+	selected := savedSlotTheme(e.current.Saved, &e.current.Catalog, slot, dark)
 	if selected == id || target == e.applied {
 		if e.preview != nil {
 			w.cancelThemePreview()

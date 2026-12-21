@@ -151,11 +151,30 @@ func (w *window) chooseRow(r row) {
 		if ownsPage(r.page) {
 			w.sess.open[r.page] = true
 		}
+		if searching {
+			w.openSearchTab(r.page)
+		}
 		w.selectSettingsPage(r.page, r.dynamic)
 	}
 	if searching {
 		w.revealPage(r)
 		w.clearSearch()
+	}
+}
+
+// openSearchTab chooses the tab of page the search's words name by their keywords, so the
+// cards the search found are the ones the page opens on. A search for the page itself leaves
+// the tab the page was left on.
+func (w *window) openSearchTab(page pageID) {
+	tab, ok := searchTab(w.marketLanguage(), page, w.query)
+	if !ok {
+		return
+	}
+	switch page {
+	case pageGeneral:
+		w.generalTab = tab
+	case pageEditor:
+		w.editorTab = tab
 	}
 }
 

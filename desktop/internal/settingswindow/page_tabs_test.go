@@ -24,12 +24,13 @@ func generalTabsTestWindow(t *testing.T) (*window, *windowDriver) {
 	manager.Directory = filepath.Join(t.TempDir(), "bin")
 	source := &fakeLocalHistory{usage: core.HistoryUsage{UsedBytes: 7 << 19, LimitBytes: 100 << 20}, open: true}
 	w := newWindow(NewController(Options{
-		Text:            func() *i18n.Messages { return i18n.For(i18n.English) },
-		Language:        func() i18n.Language { return i18n.English },
-		SystemLanguage:  i18n.English,
-		CLI:             manager,
-		LocalHistory:    source,
-		SetLocalHistory: func(LocalHistorySettings) {},
+		Text:               func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:           func() i18n.Language { return i18n.English },
+		SystemLanguage:     i18n.English,
+		CLI:                manager,
+		LocalHistory:       source,
+		SetLocalHistory:    func(LocalHistorySettings) {},
+		SettingsNavigation: core.NewClient().SettingsNavigation,
 	}), Values{Language: "en"})
 	w.sess.page = pageGeneral
 	return w, openWindow(t, w, func(c *app.Config) { c.Height = 1400 })
@@ -164,21 +165,25 @@ func TestGeneralAndEditorPagesKeepTheirOwnTab(t *testing.T) {
 		t.Fatal("the Markdown tab did not open")
 	}
 
-	d.click(settings.Editor)
-	d.pump()
+	// The sidebar rows are projected in the background, so wait for the row before clicking it.
+	openRow := func(title string) {
+		t.Helper()
+		d.until("the sidebar row "+title, func() bool { return d.has(title) })
+		d.click(title)
+		d.pump()
+	}
+	openRow(settings.Editor)
 	d.selectTab(tabLabel("desktop.settings.tabs.tabs"))
 	if !d.has(tabsLayout) {
 		t.Fatal("the Tabs tab of the Editor page did not open")
 	}
 
-	d.click(settings.General)
-	d.pump()
+	openRow(settings.General)
 	if w.generalTab != generalTabMarkdown || !d.has(markdown) || d.has(limit) {
 		t.Fatalf("the General page came back on tab %q, want the Markdown tab", w.generalTab)
 	}
 
-	d.click(settings.Editor)
-	d.pump()
+	openRow(settings.Editor)
 	if w.editorTab != editorTabTabs || !d.has(tabsLayout) || d.has(lineNumbers) {
 		t.Fatalf("the Editor page came back on tab %q, want the Tabs tab", w.editorTab)
 	}
@@ -210,5 +215,60 @@ func TestAppearanceCardOnTheGeneralPageAppliesThemeAndBackgroundStrength(t *test
 	d.click("Strong")
 	if !slices.Equal(strengths, []string{"strong"}) {
 		t.Fatalf("the background strength handed over %q, want strong once", strengths)
+	}
+}
+
+// TestSearchOpensTheTabOfTheCardsItFinds: choosing a page row a search found opens the tab
+// whose cards the search's words name, so the cards found are on screen when the search
+// ends; a search for the page itself keeps the tab the page was left on.
+func TestSearchOpensTheTabOfTheCardsItFinds(t *testing.T) {
+	w, d := generalTabsTestWindow(t)
+	d.pump()
+	settings := w.text.Settings
+	cli := i18n.Shared(i18n.English, "desktop.cli.title")
+	refresh := i18n.Shared(i18n.English, "desktop.cli.refresh")
+	treeNames := i18n.Shared(i18n.English, "desktop.settings.treeNameLimit")
+	choose := func() {
+		t.Helper()
+		for _, r := range w.rows {
+			if r.dynamic == "" && r.page == pageGeneral {
+				d.clickHit(d.sidebarHit(w.rowLabel(r)))
+				return
+			}
+		}
+		t.Fatal("the search lists no row for the General page")
+	}
+	search := func(words string) {
+		t.Helper()
+		w.searchField.SetText(words)
+		d.until("the General page found by "+words, func() bool {
+			for _, r := range w.rows {
+				if r.dynamic == "" && r.page == pageGeneral {
+					// A search row carries the path to its page; the tree's rows do not.
+					return w.query == foldQuery(words) && r.path != ""
+				}
+			}
+			return false
+		})
+	}
+
+	search(cli)
+	choose()
+	d.until("the CLI and file associations tab", func() bool {
+		return w.generalTab == generalTabCLI && d.has(refresh)
+	})
+
+	search(treeNames)
+	choose()
+	d.until("the Workbench tab", func() bool {
+		return w.generalTab == generalTabWorkbench && d.has(settings.ResetLayout)
+	})
+
+	// A search for the page itself keeps the tab the page was left on.
+	search(settings.General)
+	choose()
+	d.pump()
+	if w.generalTab != generalTabWorkbench || !d.has(settings.ResetLayout) {
+		t.Fatalf("a search for the page itself opened tab %q, want the Workbench tab it was left on", w.generalTab)
 	}
 }

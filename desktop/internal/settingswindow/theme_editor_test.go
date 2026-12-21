@@ -88,6 +88,113 @@ func TestThemePageHoverPreviewsAndClickApplies(t *testing.T) {
 	}
 }
 
+// TestThemePageKeepsHoverPreviewWhileThePointerRests drives the page with publications that
+// behave as the workbench's do: a preview resolves its Catalog from the previewed
+// configuration while Saved keeps the disk configuration. The preview stays while the pointer
+// rests on its card, a click saves the previewed theme, and leaving the card restores the
+// saved one.
+func TestThemePageKeepsHoverPreviewWhileThePointerRests(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	revision := uint64(1)
+	resolve := func(config core.ThemeConfig) *appearance.Publication {
+		t.Helper()
+		catalog, err := client.ResolveTheme(ctx, core.ThemeInput{Mode: "light", Config: config})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub := &appearance.Publication{Catalog: catalog, Saved: config, Directory: "themes", Revision: revision}
+		revision++
+		if pub.Light, err = appearance.Compile(catalog.Light); err != nil {
+			t.Fatal(err)
+		}
+		if pub.Dark, err = appearance.Compile(catalog.Dark); err != nil {
+			t.Fatal(err)
+		}
+		return pub
+	}
+	var disk core.ThemeConfig
+	pub := resolve(disk)
+	withChoice := func(cmd core.ThemeCommand) core.ThemeConfig {
+		config := disk
+		if cmd.Slot == "light" {
+			config.LightTheme = cmd.ID
+		} else {
+			config.DarkTheme = cmd.ID
+		}
+		return config
+	}
+	var edits []appearance.Edit
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		Themes:         func() *appearance.Publication { return pub },
+		EditTheme: func(edit appearance.Edit) {
+			edits = append(edits, edit)
+			switch edit.Command.Operation {
+			case "preview":
+				pub = resolve(withChoice(edit.Command))
+				pub.Saved = disk
+			case "cancel":
+				pub = resolve(disk)
+			case "set":
+				disk = withChoice(edit.Command)
+				pub = resolve(disk)
+			}
+			if edit.Done != nil {
+				edit.Done(true)
+			}
+		},
+	}), Values{Language: "en", Theme: "light"})
+	w.sess.page = pageTheme
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
+	label := w.themeEditor.names["mist"]
+	d.hoverLabel(label)
+	// The preview publication must not read as a saved choice: the pointer resting on the
+	// card keeps the preview instead of cancelling and starting it again.
+	for range 3 {
+		d.pump()
+	}
+	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "light" || edits[0].Command.ID != "mist" {
+		t.Fatalf("the resting pointer did not keep one preview: %+v", edits)
+	}
+	if w.themeEditor.preview == nil {
+		t.Fatal("the preview was dropped while the pointer rested on its card")
+	}
+	// Clicking the previewed card saves it over the saved theme.
+	d.click(label)
+	d.pump()
+	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.Slot != "light" || edits[1].Command.ID != "mist" {
+		t.Fatalf("clicking the previewed card did not apply it: %+v", edits)
+	}
+	if disk.LightTheme != "mist" {
+		t.Fatalf("the saved configuration is %+v, want mist", disk)
+	}
+	for range 3 {
+		d.pump()
+	}
+	if len(edits) != 2 {
+		t.Fatalf("applying the previewed card left edits behind: %+v", edits)
+	}
+	// Hovering another card previews it, and leaving restores the saved theme.
+	d.hoverLabel(w.themeEditor.names["midnight"])
+	if len(edits) != 3 || edits[2].Command.Operation != "preview" || edits[2].Command.ID != "midnight" {
+		t.Fatalf("hovering midnight did not preview it: %+v", edits)
+	}
+	if err := d.driver.Move(2, 2); err != nil {
+		t.Fatal(err)
+	}
+	d.pump()
+	if len(edits) != 4 || edits[3].Command.Operation != "cancel" {
+		t.Fatalf("leaving the card did not restore the saved theme: %+v", edits)
+	}
+	if w.themeEditor.current.Saved.LightTheme != "mist" || w.themeEditor.preview != nil {
+		t.Fatalf("leaving the card left saved %+v preview %v", w.themeEditor.current.Saved, w.themeEditor.preview)
+	}
+}
+
 func TestThemeHighContrastAppliesImmediately(t *testing.T) {
 	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
 	var edits []appearance.Edit
