@@ -455,6 +455,13 @@ func (a *App) buildOptionsDialog(p *project) {
 	}
 	language := a.language()
 	ready := !e.loading && !e.saving
+	session, instance := e.session, e.instance
+	sameDialog := func() bool {
+		return a.project == p && p.build.options.open && p.build.options.session == session && p.build.options.instance == instance
+	}
+	canEdit := func() bool {
+		return sameDialog() && !p.build.options.loading && !p.build.options.saving
+	}
 	open := true
 	// Opened on an instance the dialog is that build system's options, as the instance's button
 	// says; from the toolbar it is only the scope of detection.
@@ -471,7 +478,7 @@ func (a *App) buildOptionsDialog(p *project) {
 		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {
 			ui.Part("detection")
-			source, sourceLines = a.buildIgnoredPathsSection(p, ready, body.ScrollState().ViewportWidth)
+			source, sourceLines = a.buildIgnoredPathsSection(p, ready, body.ScrollState().ViewportWidth, canEdit)
 			a.buildLinkedRootsSection(p, ready)
 			if e.instance != "" {
 				ui.Part("instance")
@@ -483,11 +490,6 @@ func (a *App) buildOptionsDialog(p *project) {
 				})
 				if len(e.fields) == 0 && !e.loading {
 					ui.Wrap(i18n.Shared(language, "desktop.build.noOptions")).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-				}
-				session, instance := e.session, e.instance
-				canEdit := func() bool {
-					return a.project == p && p.build.options.open && p.build.options.session == session &&
-						p.build.options.instance == instance && !p.build.options.loading && !p.build.options.saving
 				}
 				for index := range e.fields {
 					ui.KeyInt(index)
@@ -511,17 +513,30 @@ func (a *App) buildOptionsDialog(p *project) {
 		}
 	}, func() {
 		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Disabled(e.saving).Clicked() {
-			ui.After(func() { a.closeBuildOptions(p) })
+			ui.After(func() {
+				if !sameDialog() || p.build.options.saving {
+					return
+				}
+				a.closeBuildOptions(p)
+			})
 		}
 		if ui.Button(i18n.Shared(language, "ui.save")).Primary().Disabled(!ready || e.ignored.restoring || p.build.optionSaving).Clicked() {
 			ui.After(func() {
+				if !canEdit() || p.build.options.ignored.restoring || p.build.optionSaving {
+					return
+				}
 				a.performed("build.options.save", surfaceButton)
 				a.saveBuildOptions(p)
 			})
 		}
 	})
 	if closed && !e.saving {
-		ui.After(func() { a.closeBuildOptions(p) })
+		ui.After(func() {
+			if !sameDialog() || p.build.options.saving {
+				return
+			}
+			a.closeBuildOptions(p)
+		})
 	}
 }
 
@@ -534,7 +549,7 @@ func (a *App) buildOptionsHeading(title string) {
 // line, with an ⓘ on how they are written, the layer the shown list comes from, and Restore Default while it
 // comes from this machine. The source area reserves enough lines for any plugin so focusing a rule
 // at the edge of the viewport cannot push it out of the tab order.
-func (a *App) buildIgnoredPathsSection(p *project, ready bool, sourceWidth float32) (focusedSource string, sourceLines int) {
+func (a *App) buildIgnoredPathsSection(p *project, ready bool, sourceWidth float32, canEdit func() bool) (focusedSource string, sourceLines int) {
 	g, language := &p.build.options.ignored, a.language()
 	label := i18n.Shared(language, "desktop.build.ignoredPaths")
 	ui.Column().FillWidth().Gap(10).Children(func() {
@@ -549,6 +564,9 @@ func (a *App) buildIgnoredPathsSection(p *project, ready bool, sourceWidth float
 				ui.Part("restore")
 				if ui.Button(i18n.Shared(language, "native.restoreDefault")).Ghost().Small().Disabled(!ready || g.restoring).Clicked() {
 					ui.After(func() {
+						if !canEdit() || p.build.options.ignored.restoring || p.build.options.ignored.source != core.BuildIgnoredPathsLocal || p.build.options.ignored.inherit {
+							return
+						}
 						a.performed("build.ignoredPaths.restoreDefault", surfaceButton)
 						a.readBuildIgnoredPaths(p, true)
 					})

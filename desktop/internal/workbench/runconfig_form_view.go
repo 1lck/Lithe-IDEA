@@ -286,12 +286,27 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 			body = append(body, field)
 		}
 	}
+	selected := p.runConfigs.dialog.selected
+	isReady := func() bool {
+		if a.project != p || !p.runConfigs.dialog.open {
+			return false
+		}
+		if f.task {
+			t := p.runConfigs.task
+			return t != nil && t.form == f && !t.checking && f.ready()
+		}
+		if p.runConfigs.dialog.saving || !f.ready() {
+			return false
+		}
+		draft := p.runConfigs.dialog.drafts[selected]
+		return draft != nil && draft.form == f
+	}
 	if len(header) > 0 {
 		ui.Part("header")
 		ui.Row().FillWidth().Items(ui.Center).Gap(12).Children(func() {
 			for _, field := range header {
 				ui.Key(field.ID)
-				a.drawRunConfigFormHeaderField(p, f, field, ready)
+				a.drawRunConfigFormHeaderField(p, f, field, ready, isReady)
 			}
 		})
 		for _, field := range header {
@@ -301,19 +316,11 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 	}
 	for _, field := range body {
 		ui.Key(field.ID)
-		a.drawRunConfigFormField(p, f, field, ready)
+		a.drawRunConfigFormField(p, f, field, ready, isReady)
 	}
 	for _, field := range sections {
 		ui.Key(field.ID)
 		title, _ := runConfigFieldTitle(language, field)
-		selected := p.runConfigs.dialog.selected
-		isReady := func() bool {
-			if a.project != p || !p.runConfigs.dialog.open || p.runConfigs.dialog.saving || !f.ready() {
-				return false
-			}
-			draft := p.runConfigs.dialog.drafts[selected]
-			return draft != nil && draft.form == f
-		}
 		ui.Column().FillWidth().Gap(4).Children(func() {
 			a.drawRunConfigBeforeLaunch(p, f.beforeLaunch, title, runConfigFieldHelp(language, f.kind.provider, field), field.Candidates, field.Tasks, ready, isReady, func() { a.runConfigFormEdited(p, f) })
 			a.drawRunConfigFormError(f, field.ID, 0)
@@ -328,13 +335,18 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 
 // drawRunConfigFormHeaderField declares a field of the top row: the name grows, a checkbox
 // keeps its size.
-func (a *App) drawRunConfigFormHeaderField(p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
+func (a *App) drawRunConfigFormHeaderField(p *project, f *runConfigForm, field core.RunEditorField, ready bool, isReady func() bool) {
 	language := a.language()
 	label, _ := runConfigFieldTitle(language, field)
 	if field.Kind == runFieldCheckbox {
 		ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 			if ui.Checkbox(f.flags[field.ID], label).Disabled(!ready).Changed() {
-				ui.After(func() { a.runConfigFormEdited(p, f) })
+				ui.After(func() {
+					if !isReady() {
+						return
+					}
+					a.runConfigFormEdited(p, f)
+				})
 			}
 			a.runConfigFormHelp(language, f.kind.provider, field)
 		})
@@ -342,14 +354,14 @@ func (a *App) drawRunConfigFormHeaderField(p *project, f *runConfigForm, field c
 	}
 	ui.Row().Grow(1).MinWidth(0).Items(ui.Center).Gap(8).Children(func() {
 		ui.Text(label).Shrink(0)
-		a.drawRunConfigFormControl(p, f, field, label, ready)
+		a.drawRunConfigFormControl(p, f, field, label, ready, isReady)
 	})
 }
 
 // drawRunConfigFormField declares one field as a row: its title and ⓘ in the title column,
 // its control beside them, and the reason a saved value was wrong under it. A checkbox
 // carries its own title in the control column.
-func (a *App) drawRunConfigFormField(p *project, f *runConfigForm, field core.RunEditorField, ready bool) {
+func (a *App) drawRunConfigFormField(p *project, f *runConfigForm, field core.RunEditorField, ready bool, isReady func() bool) {
 	language := a.language()
 	label, _ := runConfigFieldTitle(language, field)
 	tall := field.Kind == runFieldMultilineText || field.Kind == runFieldEnvironment
@@ -377,13 +389,18 @@ func (a *App) drawRunConfigFormField(p *project, f *runConfigForm, field core.Ru
 			if field.Kind == runFieldCheckbox {
 				ui.Row().Grow(1).Items(ui.Center).Gap(4).Children(func() {
 					if ui.Checkbox(f.flags[field.ID], label).Disabled(!ready).Changed() {
-						ui.After(func() { a.runConfigFormEdited(p, f) })
+						ui.After(func() {
+							if !isReady() {
+								return
+							}
+							a.runConfigFormEdited(p, f)
+						})
 					}
 					a.runConfigFormHelp(language, f.kind.provider, field)
 				})
 				return
 			}
-			a.drawRunConfigFormControl(p, f, field, label, ready)
+			a.drawRunConfigFormControl(p, f, field, label, ready, isReady)
 		})
 		a.drawRunConfigFormError(f, field.ID, runConfigFormLabelWidth+12)
 	})
@@ -391,13 +408,13 @@ func (a *App) drawRunConfigFormField(p *project, f *runConfigForm, field core.Ru
 
 // drawRunConfigFormControl declares the control of a field by its kind, with the placeholder
 // runConfigFieldPlaceholder gives it.
-func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool) {
+func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.RunEditorField, label string, ready bool, isReady func() bool) {
 	language := a.language()
 	placeholder := runConfigFieldPlaceholder(language, field)
 	edited := func() { a.markRunConfigFormEdited(p, f) }
 	switch field.Kind {
 	case runFieldEnvironment:
-		a.drawRunConfigVariables(p, f, ready)
+		a.drawRunConfigVariables(p, f, ready, isReady)
 	case runFieldChoice:
 		options := field.Options
 		if ui.Choice(f.texts[field.ID], options, func(option string) string {
@@ -418,7 +435,7 @@ func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.
 		}
 	case runFieldFile, runFieldExecutable, runFieldDirectory:
 		// A program Core names a shell family for is chosen from the installed shells.
-		if field.Kind == runFieldExecutable && a.drawRunConfigShellPicker(p, f, field, label, ready) {
+		if field.Kind == runFieldExecutable && a.drawRunConfigShellPicker(p, f, field, label, ready, isReady) {
 			return
 		}
 		box := ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).
@@ -427,7 +444,12 @@ func (a *App) drawRunConfigFormControl(p *project, f *runConfigForm, field core.
 			edited()
 		}
 		if box.ActionClicked() {
-			ui.After(func() { a.browseRunConfigField(p, f, field, label) })
+			ui.After(func() {
+				if !isReady() {
+					return
+				}
+				a.browseRunConfigField(p, f, field, label)
+			})
 		}
 	default:
 		if ui.TextField(f.texts[field.ID], label, placeholder).Grow(1).MinWidth(0).Disabled(!ready).Changed() {
@@ -486,7 +508,7 @@ func runConfigTextAreaHeight(theme *ui.Theme, rows int) float32 {
 
 // drawRunConfigVariables declares the environment variable rows, each a name, a value and its
 // remove button, and the button that adds a row.
-func (a *App) drawRunConfigVariables(p *project, f *runConfigForm, ready bool) {
+func (a *App) drawRunConfigVariables(p *project, f *runConfigForm, ready bool, isReady func() bool) {
 	language := a.language()
 	nameLabel, valueLabel := i18n.Shared(language, "desktop.runConfig.variableName"), i18n.Shared(language, "desktop.runConfig.variableValue")
 	ui.Part("variables")
@@ -505,6 +527,9 @@ func (a *App) drawRunConfigVariables(p *project, f *runConfigForm, ready bool) {
 				ui.Part("remove")
 				if a.gitIconButton(i18n.Shared(language, "desktop.runConfig.variableRemove"), icons.Trash2, false, !ready) {
 					ui.After(func() {
+						if !isReady() {
+							return
+						}
 						f.environment = removeRunConfigVariable(f.environment, variable)
 						a.runConfigFormEdited(p, f)
 					})
@@ -514,6 +539,9 @@ func (a *App) drawRunConfigVariables(p *project, f *runConfigForm, ready bool) {
 		ui.Part("add")
 		if ui.Button(i18n.Shared(language, "desktop.runConfig.variableAdd")).Icon(icons.Plus).Ghost().Disabled(!ready).Clicked() {
 			ui.After(func() {
+				if !isReady() {
+					return
+				}
 				f.environment = append(f.environment, &runConfigVariable{})
 				f.dirty = true
 			})
