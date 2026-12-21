@@ -150,10 +150,12 @@ func (a *App) runSessionTabs(p *project) {
 						return
 					}
 					ui.Part("close")
-					closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+					closeButton = ui.ButtonBase(a.text.Run.CloseSession).
+						Size(terminalCloseSize, terminalCloseSize).Shrink(0).
 						Radius(a.theme.Metrics.RadiusItem()).
-						HitWith(ui.ID(), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
-						Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+						Hover(ui.Look{}.Background(a.colors.Hover)).
+						Pressed(ui.Look{}.Background(a.colors.Active)).
+						Focus(ui.Look{}.Ring(2, a.theme.Ring))
 					closeButton.Children(func() {
 						ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 							StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
@@ -162,18 +164,34 @@ func (a *App) runSessionTabs(p *project) {
 				if tab.detached && tab.groupID != "" {
 					ui.ContextMenu(chip, func(menu *ui.MenuItems) {
 						if menu.Item(a.text.Run.MergeIntoGroup).Clicked() {
-							ui.After(func() { p.mergeRunSessions(firstID) })
+							ui.After(func() {
+								if a.project == p {
+									p.mergeRunSessions(firstID)
+								}
+							})
 						}
 						if !running && menu.Item(a.text.Run.CloseSession).Clicked() {
-							ui.After(func() { p.closeRunTab(tab) })
+							ui.After(func() {
+								if a.project == p {
+									p.closeRunTab(tab)
+								}
+							})
 						}
 					})
 				}
 				switch {
 				case !running && closeButton.Clicked():
-					ui.After(func() { p.closeRunTab(tab) })
+					ui.After(func() {
+						if a.project == p {
+							p.closeRunTab(tab)
+						}
+					})
 				case chip.Clicked():
-					ui.After(func() { p.selectRunTab(tab) })
+					ui.After(func() {
+						if a.project == p {
+							p.selectRunTab(tab)
+						}
+					})
 				}
 			}
 			if outputs {
@@ -219,10 +237,12 @@ func (a *App) runOutputTab(p *project, on bool, count int) {
 			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
 		ui.Part("close")
-		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+		closeButton = ui.ButtonBase(a.text.Editor.CloseTab).
+			Size(terminalCloseSize, terminalCloseSize).Shrink(0).
 			Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(), a.text.Editor.CloseTab, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
-			Hover(ui.Look{}.Background(a.colors.Hover)).Pressed(ui.Look{}.Background(a.colors.Active))
+			Hover(ui.Look{}.Background(a.colors.Hover)).
+			Pressed(ui.Look{}.Background(a.colors.Active)).
+			Focus(ui.Look{}.Ring(2, a.theme.Ring))
 		closeButton.Children(func() {
 			ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 				StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
@@ -231,11 +251,17 @@ func (a *App) runOutputTab(p *project, on bool, count int) {
 	switch {
 	case closeButton.Clicked():
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("run.output.hide", surfaceButton)
 			p.workflow.shown, p.workflow.hidden = false, true
 		})
 	case chip.Clicked():
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("run.output.show", surfaceButton)
 			p.workflow.shown = true
 		})
@@ -354,7 +380,11 @@ func (a *App) runPanes(p *project, tab runTab, run *runEntry) {
 	console.Fill().MinWidth(runConsoleMinWidth)
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()
-		ui.After(func() { a.openOutputFind(&run.find, &run.console, focused, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.openOutputFind(&run.find, &run.console, focused, surfaceShortcut)
+			}
+		})
 	}
 }
 
@@ -439,12 +469,14 @@ func (a *App) runTreeNode(p *project, run *runEntry, selected, multi bool) {
 				chevron = icons.ChevronDown
 				toggleLabel = a.text.Run.CollapseDetails
 			}
-			toggleButton = ui.Row().Size(runTreeChevron, runTreeChevron).Shrink(0).Center().
+			isExpanded := expanded
+			toggleButton = ui.DisclosureBase(&isExpanded, toggleLabel).
+				Size(runTreeChevron, runTreeChevron).Shrink(0).
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(), toggleLabel, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expanded: expanded}).
 				Tooltip(toggleLabel).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
-				Pressed(ui.Look{}.Background(a.colors.Active))
+				Pressed(ui.Look{}.Background(a.colors.Active)).
+				Focus(ui.Look{}.Ring(2, a.theme.Ring))
 			toggleButton.Children(func() {
 				ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle).
 					StateFrom(toggleButton).Hover(ui.Look{}.Color(a.colors.Text))
@@ -470,11 +502,12 @@ func (a *App) runTreeNode(p *project, run *runEntry, selected, multi bool) {
 		}
 		if multi && !run.running {
 			ui.Part("close")
-			closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
+			closeButton = ui.ButtonBase(a.text.Run.CloseSession).
+				Size(terminalCloseSize, terminalCloseSize).Shrink(0).
 				Radius(a.theme.Metrics.RadiusItem()).
-				HitWith(ui.ID(), a.text.Run.CloseSession, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 				Hover(ui.Look{}.Background(a.colors.Hover)).
-				Pressed(ui.Look{}.Background(a.colors.Active))
+				Pressed(ui.Look{}.Background(a.colors.Active)).
+				Focus(ui.Look{}.Ring(2, a.theme.Ring))
 			closeButton.Children(func() {
 				ui.Icon(icons.X).Size(terminalCloseIcon, terminalCloseIcon).Color(a.colors.Subtle).
 					StateFrom(closeButton).Hover(ui.Look{}.Color(a.colors.Text))
@@ -485,24 +518,48 @@ func (a *App) runTreeNode(p *project, run *runEntry, selected, multi bool) {
 	if draggable || (multi && !run.running) {
 		ui.ContextMenu(row, func(menu *ui.MenuItems) {
 			if draggable && menu.Item(a.text.Run.DetachTab).Clicked() {
-				ui.After(func() { p.detachRunSession(run.id, -1) })
+				ui.After(func() {
+					if a.project == p {
+						p.detachRunSession(run.id, -1)
+					}
+				})
 			}
 			if !run.running && menu.Item(a.text.Run.CloseSession).Clicked() {
-				ui.After(func() { p.closeRunSession(run.id) })
+				ui.After(func() {
+					if a.project == p {
+						p.closeRunSession(run.id)
+					}
+				})
 			}
 		})
 	}
 
 	switch {
-	case hasChildren && toggleButton.Clicked():
-		ui.After(func() { p.toggleRunNodeExpanded(run) })
+	case hasChildren && toggleButton.Changed():
+		ui.After(func() {
+			if a.project == p {
+				p.toggleRunNodeExpanded(run)
+			}
+		})
 	case multi && !run.running && closeButton.Clicked():
-		ui.After(func() { p.closeRunSession(run.id) })
+		ui.After(func() {
+			if a.project == p {
+				p.closeRunSession(run.id)
+			}
+		})
 	case row.Clicked():
 		if multi && !selected {
-			ui.After(func() { p.selectRun(run.id) })
+			ui.After(func() {
+				if a.project == p {
+					p.selectRun(run.id)
+				}
+			})
 		} else if hasChildren && !multi {
-			ui.After(func() { p.toggleRunNodeExpanded(run) })
+			ui.After(func() {
+				if a.project == p {
+					p.toggleRunNodeExpanded(run)
+				}
+			})
 		}
 	}
 
