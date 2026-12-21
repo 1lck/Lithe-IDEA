@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -464,4 +467,223 @@ func TestRunAndTestsToolbarButtonsAndTransitionGuards(t *testing.T) {
 		h.app.stopRun(nil, nil)
 		h.app.stopTests(nil)
 	})
+}
+
+func TestRunAndTestsSecondaryControlsUseNativeBase(t *testing.T) {
+	t.Run("run-tab-and-tree-close-and-disclosure", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		root := t.TempDir()
+		h.open(root)
+		p := h.app.project
+		text := h.app.text.Run
+
+		instance := &buildInstance{
+			BuildInstance: core.BuildInstance{ID: "fixture-root", BuildSystemID: "fixture", DisplayName: "Fixture"},
+			PluginID:      "dev.lithe.test.build",
+			System:        pluginservice.BuildSystemDeclaration{DisplayName: "Fixture"},
+		}
+		h.app.post(func(a *App) {
+			standalone := a.beginBuildOperation(p, "build", "standalone", "", nil)
+			a.finishBuildTask(p, standalone, json.RawMessage(`{"exitCode":0}`))
+
+			syncFeed := a.beginBuildSync(p, instance)
+			syncFeed.decoder.deliver("sync ok\n", func(chunk outputChunk, _ error) {
+				syncFeed.session.output.apply(chunk)
+			})
+			a.endBuildSync(syncFeed.session, nil)
+
+			clean := a.beginBuildOperation(p, "build", "Fixture: clean", "", nil)
+			setRunGroupFromInstance(p, clean.session, instance)
+			feedBuildOutput(a, p, clean, "clean ok\n")
+			a.finishBuildTask(p, clean, json.RawMessage(`{"exitCode":0}`))
+
+			a.reduceChrome(core.SetChromeOpen(itemRun, true))
+		})
+		w := pluginWorkbench{app: h.app}
+		for _, update := range []pluginservice.OutputUpdate{
+			{ID: "out", Name: "Results", Action: "create"},
+			{ID: "out", Action: "append", Lines: []string{"channel line"}, MaxLines: 4000, MaxBytes: 512 * 1024},
+		} {
+			if err := callOnWindowErr(h, "output", func(ctx context.Context) error { return w.UpdateOutput(ctx, root, update) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.settleChain()
+
+		// Verify tab close button on the finished standalone tab has unclipped focus ring.
+		standaloneTab := h.pageHit("standalone")
+		tabClose := closeButtonIn(h, standaloneTab.Bounds, text.CloseSession)
+		if tabClose.Role != gfx.RoleButton {
+			t.Fatalf("tab close role = %v, want RoleButton", tabClose.Role)
+		}
+		focusHitByID(t, h, tabClose.ID)
+		tabClose = closeButtonIn(h, h.pageHit("standalone").Bounds, text.CloseSession)
+		if !hasFocusRingAround(h.driver.Snapshot(), tabClose.Bounds, h.app.theme.Ring) {
+			t.Fatalf("focused run tab close button (%+v) rendered no unclipped focus ring", tabClose)
+		}
+
+		// Verify grouped tree node disclosure uses DisclosureBase (Expandable/Expanded, stable ID,
+		// unclipped focus ring, Space toggles expansion).
+		cleanNode := h.pageHit("Fixture: clean, " + text.Succeeded + ", " + text.Duration(0))
+		expandBtn := closeButtonIn(h, cleanNode.Bounds, text.ExpandDetails)
+		if expandBtn.Role != gfx.RoleButton || !expandBtn.Expandable || expandBtn.Expanded {
+			t.Fatalf("run tree disclosure = %+v, want expandable collapsed RoleButton", expandBtn)
+		}
+		focusByTab(t, h, text.ExpandDetails)
+		expandBtn = closeButtonIn(h, h.pageHit("Fixture: clean, "+text.Succeeded+", "+text.Duration(0)).Bounds, text.ExpandDetails)
+		if !hasFocusRingAround(h.driver.Snapshot(), expandBtn.Bounds, h.app.theme.Ring) {
+			t.Fatalf("focused run tree disclosure (%+v) rendered no unclipped focus ring", expandBtn)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space on run tree disclosure: %v", err)
+		}
+		h.settle()
+		collapseBtn := closeButtonIn(h, h.pageHit("Fixture: clean, "+text.Succeeded+", "+text.Duration(0)).Bounds, text.CollapseDetails)
+		if !collapseBtn.Expandable || !collapseBtn.Expanded || collapseBtn.ID != expandBtn.ID {
+			t.Fatalf("after Space expand: got %+v, want expanded=true expandable=true id=%v", collapseBtn, expandBtn.ID)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space to collapse run tree disclosure: %v", err)
+		}
+		h.settle()
+		expandAgain := closeButtonIn(h, h.pageHit("Fixture: clean, "+text.Succeeded+", "+text.Duration(0)).Bounds, text.ExpandDetails)
+		if !expandAgain.Expandable || expandAgain.Expanded || expandAgain.ID != expandBtn.ID {
+			t.Fatalf("after Space collapse: got %+v, want expanded=false expandable=true id=%v", expandAgain, expandBtn.ID)
+		}
+
+		// Verify tree node close button has unclipped focus ring.
+		treeClose := closeButtonIn(h, h.pageHit("Fixture: clean, "+text.Succeeded+", "+text.Duration(0)).Bounds, text.CloseSession)
+		focusHitByID(t, h, treeClose.ID)
+		treeClose = closeButtonIn(h, h.pageHit("Fixture: clean, "+text.Succeeded+", "+text.Duration(0)).Bounds, text.CloseSession)
+		if !hasFocusRingAround(h.driver.Snapshot(), treeClose.Bounds, h.app.theme.Ring) {
+			t.Fatalf("focused run tree close button (%+v) rendered no unclipped focus ring", treeClose)
+		}
+
+		// Verify Output tab close button has unclipped focus ring and Space closes it.
+		outputTab := h.pageHit(h.app.text.Tools.Output)
+		outputClose := closeButtonIn(h, outputTab.Bounds, h.app.text.Editor.CloseTab)
+		if outputClose.Role != gfx.RoleButton {
+			t.Fatalf("output tab close role = %v, want RoleButton", outputClose.Role)
+		}
+		focusHitByID(t, h, outputClose.ID)
+		outputClose = closeButtonIn(h, h.pageHit(h.app.text.Tools.Output).Bounds, h.app.text.Editor.CloseTab)
+		if !hasFocusRingAround(h.driver.Snapshot(), outputClose.Bounds, h.app.theme.Ring) {
+			t.Fatalf("focused output tab close button (%+v) rendered no unclipped focus ring", outputClose)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space on output tab close button: %v", err)
+		}
+		h.settle()
+		if !p.workflow.hidden {
+			t.Fatal("Space on output tab close button did not hide Output tab")
+		}
+	})
+
+	t.Run("tests-suite-disclosure-focus-and-keyboard", func(t *testing.T) {
+		h := testsHarness(t)
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "fixture.test"), []byte("fixture\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		installTestRunner(t, root)
+		p := openTestsPanel(t, h, root)
+		if err := h.driver.Resize(1600, 900); err != nil {
+			t.Fatal(err)
+		}
+		clickRun(t, h)
+		awaitTestRun(t, h, p)
+		h.settleChain()
+
+		if len(p.tests.groups) == 0 {
+			t.Fatal("expected at least one test suite group")
+		}
+		group := p.tests.groups[0]
+		suiteTitle := testGroupTitle(group.project, group.suite)
+		foldHit := func() gfx.Hit {
+			t.Helper()
+			for _, hit := range h.driver.Snapshot().Hits {
+				if hit.Role == gfx.RoleButton && hit.Label == suiteTitle {
+					return hit
+				}
+			}
+			t.Fatalf("suite disclosure button %q not found", suiteTitle)
+			return gfx.Hit{}
+		}
+
+		initial := foldHit()
+		if !initial.Expandable || !initial.Expanded {
+			t.Fatalf("suite disclosure = %+v, want expandable expanded RoleButton", initial)
+		}
+		focusHitByID(t, h, initial.ID)
+		initial = foldHit()
+		if !hasFocusRingAround(h.driver.Snapshot(), initial.Bounds, h.app.theme.Ring) {
+			t.Fatalf("focused suite disclosure (%+v) rendered no unclipped focus ring", initial)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space to collapse suite: %v", err)
+		}
+		h.settle()
+		collapsed := foldHit()
+		if !collapsed.Expandable || collapsed.Expanded || collapsed.ID != initial.ID {
+			t.Fatalf("after Space collapse: got %+v, want expanded=false expandable=true id=%v", collapsed, initial.ID)
+		}
+		if err := h.driver.Key(gfx.KeySpace, 0); err != nil {
+			t.Fatalf("space to expand suite: %v", err)
+		}
+		h.settle()
+		expanded := foldHit()
+		if !expanded.Expandable || !expanded.Expanded || expanded.ID != initial.ID {
+			t.Fatalf("after Space expand: got %+v, want expanded=true expandable=true id=%v", expanded, initial.ID)
+		}
+	})
+
+	t.Run("rerunTestRow-guards-inactive-project-and-nil", func(t *testing.T) {
+		options, kernel := editorActionFixture(t, nil, func(raw json.RawMessage) json.RawMessage {
+			var request struct{ Outcome string }
+			if err := json.Unmarshal(raw, &request); err != nil {
+				t.Error(err)
+				return nil
+			}
+			if request.Outcome != "" {
+				return json.RawMessage(`{}`)
+			}
+			return json.RawMessage(`{"exitCode":0,"testResults":{"format":"litheTestResults","version":0,"tests":[{"project":"web","suite":"Checkout","case":"adds item","status":"passed"}]}}`)
+		})
+		h := newHarnessWithOptions(t, options)
+		if err := h.app.plugins.Manager.SetEnabled(navFixturePluginID, true); err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		h.open(root)
+		p := h.app.project
+		other := &project{root: filepath.Join(root, "other")}
+		if err := startNativeFixtureTests(h, kernel, map[string]any{"runner": "nav.invoke", "filters": []string{"suite", "case"}}); err != nil {
+			t.Fatal(err)
+		}
+		h.await("initial test results", func() bool { return p.tests.hasResults && !p.tests.feedback && !p.tests.running })
+		genBefore := p.tests.generation
+
+		h.app.project = other
+		t.Cleanup(func() { h.app.project = p })
+		h.app.rerunTestRow(p, "web", "Checkout", "")
+		if p.tests.running || p.tests.generation != genBefore {
+			t.Fatalf("rerunTestRow ran for inactive project: running=%v gen=%d (want %d)", p.tests.running, p.tests.generation, genBefore)
+		}
+		h.app.project = p
+		h.app.rerunTestRow(nil, "web", "Checkout", "")
+	})
+}
+
+func focusHitByID(t *testing.T, h *harness, id gfx.ID) {
+	t.Helper()
+	for range 80 {
+		if h.driver.Snapshot().Focused == id {
+			return
+		}
+		if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+			t.Fatalf("tab toward %v: %v", id, err)
+		}
+		h.settle()
+	}
+	t.Fatalf("Tab did not reach hit %v (focused=%v %q)", id, h.driver.Snapshot().Focused, h.focusedName())
 }

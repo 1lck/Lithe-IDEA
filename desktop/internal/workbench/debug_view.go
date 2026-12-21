@@ -536,6 +536,10 @@ func (a *App) debugConsole(p *project) {
 	})
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()
-		ui.After(func() { a.openOutputFind(&c.find, &c.view, focused, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.openOutputFind(&c.find, &c.view, focused, surfaceShortcut)
+			}
+		})
 	}
 }
