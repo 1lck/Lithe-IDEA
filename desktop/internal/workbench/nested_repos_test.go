@@ -600,6 +600,126 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 	_ = parent
 }
 
+func TestNestedRepoDiscoverySkipsParentMetadataHandledByObservation(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, parent := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	h.await("indexing lease installed", func() bool {
+		return p.indexing.loaded && p.indexing.gitIgnore && p.indexing.owner != "" &&
+			p.indexing.status.Revision != 0 && !p.indexing.installing && !p.indexing.refreshing
+	})
+	if p.observe.metadata == nil {
+		t.Fatal("missing git metadata observation context")
+	}
+	gitDir := p.observe.metadata.GitDirectory
+	commonDir := gitCommonDirectory(p.observe.metadata)
+	infoDir := filepath.Join(commonDir, "info")
+
+	installStubWatch := func(dir string) (*stubGitDirWatch, *documentWatch) {
+		t.Helper()
+		w := &stubGitDirWatch{wake: func() {}}
+		slot := &documentWatch{}
+		slot.finish(w, nil)
+		slot.state()
+		if prev := p.observe.watches[dir]; prev != nil {
+			prev.close()
+		}
+		p.observe.watches[dir] = slot
+		w.wake = func() {
+			h.app.post(func(a *App) { a.drainGitWatch(p, gitWatchTarget{dir: dir}, slot) })
+		}
+		t.Cleanup(slot.close)
+		return w, slot
+	}
+	gitWatch, _ := installStubWatch(gitDir)
+	infoWatch, _ := installStubWatch(infoDir)
+	h.settle()
+	awaitNestedDiscoveryStage(t, h, p, "stub metadata watches ready", func() bool {
+		return nestedDiscoverySettled(p) && !p.observe.running && !p.indexing.refreshing
+	})
+
+	// Sanity check: confirm p.root (or its cached canonicalProject alias) aligns with metadata.GitDirectory.
+	aligned := false
+	for _, rootCandidate := range []string{parent, p.git.aliases.canonicalProject} {
+		if rootCandidate == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(gitDir, filepath.Join(rootCandidate, ".git", "config")); err == nil && rel == "config" {
+			aligned = true
+			break
+		}
+	}
+	if !aligned {
+		t.Fatalf("expected p.root (%q) or canonicalProject (%q) to align with GitDirectory %q", parent, p.git.aliases.canonicalProject, gitDir)
+	}
+
+	// 1. Parent metadata paths actively watched by git_observation must not trigger immediate rediscovery.
+	kernel.discoverCalls.Store(0)
+	reportWorktreeChanges(h, p, ".git/info/exclude", ".git/config", ".git/config.worktree", ".git/HEAD", ".git/info")
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 0 {
+		t.Fatalf("parent metadata paths with active observation called workspace.repositories %d times, want 0", got)
+	}
+
+	// 2. Delivering the corresponding metadata event on the stub watch triggers RefreshIndexing -> loadNestedRepos once.
+	gitWatch.push(app.DirectoryChanges{Names: []string{"config"}})
+	reportWorktreeChanges(h, p, ".git/config")
+	awaitNestedDiscoveryStage(t, h, p, "parent .git/config observed once via metadata watch", func() bool {
+		return !p.observe.running && !p.indexing.refreshing && nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+	})
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 1 {
+		t.Fatalf("parent .git/config dual watch events called workspace.repositories %d times, want 1", got)
+	}
+
+	kernel.discoverCalls.Store(0)
+	infoWatch.push(app.DirectoryChanges{Names: []string{"exclude"}})
+	reportWorktreeChanges(h, p, ".git/info/exclude")
+	awaitNestedDiscoveryStage(t, h, p, "parent .git/info/exclude observed once via metadata watch", func() bool {
+		return !p.observe.running && !p.indexing.refreshing && nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+	})
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 1 {
+		t.Fatalf("parent .git/info/exclude dual watch events called workspace.repositories %d times, want 1", got)
+	}
+
+	// 3. Nested subrepo metadata and parent topology directories must still trigger immediate rediscovery.
+	for _, rel := range []string{"sub/.git/config", "sub/.git/info/exclude", ".git/worktrees/wt1", ".git/modules/sub"} {
+		kernel.discoverCalls.Store(0)
+		reportWorktreeChanges(h, p, rel)
+		awaitNestedDiscoveryStage(t, h, p, rel+" triggers immediate discovery", func() bool {
+			return nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+		})
+	}
+
+	// 4. Without an active info watch, parent .git/info/exclude falls back conservatively to immediate discovery.
+	infoWatch.Close()
+	delete(p.observe.watches, infoDir)
+	kernel.discoverCalls.Store(0)
+	reportWorktreeChanges(h, p, ".git/info/exclude")
+	awaitNestedDiscoveryStage(t, h, p, "unwatched parent info/exclude falls back to discovery", func() bool {
+		return nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+	})
+
+	// 5. With gitIgnore disabled, parent .git/config falls back conservatively to immediate discovery.
+	p.indexing.gitIgnore = false
+	kernel.discoverCalls.Store(0)
+	reportWorktreeChanges(h, p, ".git/config")
+	awaitNestedDiscoveryStage(t, h, p, "gitIgnore disabled parent config falls back to discovery", func() bool {
+		return nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+	})
+
+	// 6. Without an active parent gitdir watch, parent .git/config falls back conservatively even with gitIgnore enabled.
+	p.indexing.gitIgnore = true
+	gitWatch.Close()
+	delete(p.observe.watches, gitDir)
+	kernel.discoverCalls.Store(0)
+	reportWorktreeChanges(h, p, ".git/config")
+	awaitNestedDiscoveryStage(t, h, p, "unwatched parent config falls back to discovery", func() bool {
+		return nestedDiscoverySettled(p) && kernel.discoverCalls.Load() == 1
+	})
+}
+
 func TestNestedRepoDiscoveryLogsAndSurfacesTruncation(t *testing.T) {
 	requireTestGit(t)
 	parent := t.TempDir()
