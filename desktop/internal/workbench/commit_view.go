@@ -364,7 +364,7 @@ func (a *App) changeColor(change core.GitChange) gfx.Color {
 	case len(status) < 2:
 		return a.colors.Text
 	case strings.ContainsRune(status, 'U') || status == "AA" || status == "DD":
-		return a.colors.Warning
+		return a.colors.GitConflicted
 	}
 	side := status[1]
 	if change.Staged {

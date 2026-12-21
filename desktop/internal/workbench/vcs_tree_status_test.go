@@ -263,11 +263,11 @@ func TestVcsTreeStatusColorPalette(t *testing.T) {
 		if pal.treeStatusColor("?") != pal.GitUntracked {
 			t.Fatal("untracked letter did not map to GitUntracked")
 		}
-		if pal.treeStatusColor("!") != pal.Warning {
-			t.Fatal("conflict letter did not map to Warning")
+		if pal.treeStatusColor("!") != pal.GitConflicted {
+			t.Fatal("conflict letter did not map to GitConflicted")
 		}
-		if pal.treeStatusColor("I") != pal.Subtle {
-			t.Fatal("ignored letter did not map to Subtle")
+		if pal.treeStatusColor("I") != pal.GitIgnored {
+			t.Fatal("ignored letter did not map to GitIgnored")
 		}
 		if pal.treeStatusColor("M") != pal.GitModified || pal.treeStatusColor("R") != pal.GitRenamed || pal.treeStatusColor("A") != pal.GitAdded || pal.treeStatusColor("D") != pal.GitFileDeleted {
 			t.Fatal("versioned status letters did not map to Git status palette")
@@ -366,7 +366,7 @@ func TestVcsTreeStatusColorsProjectTreeFromProviderStatus(t *testing.T) {
 	if got, want := treeColorOnly(h.app.treeTextColor(p, p.tree.find("notes.txt"))), h.app.colors.treeStatusColor("?"); got != want {
 		t.Fatalf("treeTextColor(notes.txt) = %+v, want %+v", got, want)
 	}
-	if got, want := treeColorOnly(h.app.treeTextColor(p, p.tree.find("logs/ignored.log"))), h.app.colors.Subtle; got != want {
+	if got, want := treeColorOnly(h.app.treeTextColor(p, p.tree.find("logs/ignored.log"))), h.app.colors.GitIgnored; got != want {
 		t.Fatalf("treeTextColor(logs/ignored.log) = %+v, want %+v", got, want)
 	}
 	if got := treeColorOnly(h.app.treeTextColor(p, p.tree.find("logs"))); got != plain {
@@ -406,7 +406,11 @@ func TestVcsTreeStatusColorsProjectTreeFromProviderStatus(t *testing.T) {
 		t.Fatalf("treeDisplayTextColor(non-VCS logs with tint) = %+v, want metadata tint %+v", got, want)
 	}
 	if got, want := h.app.treeDisplayTextColor(p, p.tree.find("src"), excludedEntry, true), h.app.colors.Subtle; got != want {
-		t.Fatalf("treeDisplayTextColor(VCS src when Excluded) = %+v, want Subtle %+v", got, want)
+		t.Fatalf("treeDisplayTextColor(manual excluded src) = %+v, want Subtle %+v", got, want)
+	}
+	vcsExcluded := core.ResolvedDirectoryEntry{Excluded: true, Source: "vcs"}
+	if got, want := h.app.treeDisplayTextColor(p, p.tree.find("src"), vcsExcluded, true), h.app.colors.GitIgnored; got != want {
+		t.Fatalf("treeDisplayTextColor(VCS excluded src) = %+v, want GitIgnored %+v", got, want)
 	}
 
 	// Rolling back src/gone.txt and committing src/main.txt clears src color once refreshed.

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/vivaui/viva/gfx"
 )
 
 // The tree colors exactly the paths the repository reports, rebased onto the project
@@ -85,6 +86,62 @@ func TestTreeStatusLetterReadsBothSidesOfAChange(t *testing.T) {
 	for _, c := range cases {
 		if got := treeStatusLetter(c.change); got != c.want {
 			t.Fatalf("treeStatusLetter(%q) = %q, want %q", c.change.Status, got, c.want)
+		}
+	}
+}
+
+// Git exclusions and plugin VCS ignored paths use the ignored yellow; a manual mark on the
+// path or its nearest excluded ancestor stays the subtle color.
+func TestTreeVcsExcludedDistinguishesGitFromManualMarks(t *testing.T) {
+	p := &project{}
+	p.indexing.status.ExcludedDirectories = map[string]string{
+		"build":        "git",
+		"build/manual": "manual",
+		"docs/out":     "manual",
+	}
+	p.indexing.presentation = map[string]core.ResolvedDirectoryEntry{
+		"build":          {Excluded: true, Source: "vcs"},
+		"build/nested":   {Excluded: true, Source: "inherited"},
+		"docs/out":       {Excluded: true, Source: "user"},
+		"docs/out/child": {Excluded: true, Source: "inherited"},
+		"vendor":         {Excluded: true, Source: "vcs"},
+	}
+	cases := []struct {
+		path string
+		want bool
+	}{
+		{"build", true},
+		{"build/nested", true},
+		{"build/nested/deep/file.txt", true},
+		{"build/manual", false},
+		{"build/manual/file.txt", false},
+		{"docs/out", false},
+		{"docs/out/child", false},
+		{"vendor", true},
+		{"src", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := p.treeVcsExcluded(c.path); got != c.want {
+			t.Fatalf("treeVcsExcluded(%q) = %v, want %v", c.path, got, c.want)
+		}
+	}
+}
+
+// A conflicted change uses the conflict red instead of the warning yellow that ignored
+// paths now use, while an untracked change keeps its own color.
+func TestChangeColorConflictUsesConflictedToken(t *testing.T) {
+	for _, look := range []func() (gfx.Theme, palette){lightLook, darkLook} {
+		_, pal := look()
+		a := &App{colors: pal}
+		if got := a.changeColor(core.GitChange{Status: "UU"}); got != pal.GitConflicted {
+			t.Fatalf("conflict change color = %+v, want GitConflicted %+v", got, pal.GitConflicted)
+		}
+		if got := a.changeColor(core.GitChange{Status: "??", Untracked: true}); got != pal.GitUntracked {
+			t.Fatalf("untracked change color = %+v, want GitUntracked %+v", got, pal.GitUntracked)
+		}
+		if pal.GitConflicted == pal.GitIgnored || pal.GitConflicted == pal.Warning {
+			t.Fatal("conflict color must differ from ignored and warning colors")
 		}
 	}
 }

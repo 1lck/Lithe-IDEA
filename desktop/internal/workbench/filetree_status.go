@@ -140,11 +140,15 @@ func (a *App) treeTextColor(p *project, n *treeNode) (gfx.Color, bool) {
 }
 
 // treeDisplayTextColor resolves the rendered row text color after applying directory metadata
-// rules: Excluded always uses Subtle, whereas Color+TintText only applies when no VCS status wins.
+// rules: a Git or plugin VCS exclusion uses the ignored yellow, a manual exclusion uses Subtle,
+// whereas Color+TintText only applies when no VCS status wins.
 func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedDirectoryEntry, hasMeta bool) gfx.Color {
 	textColor, hasVcs := a.treeTextColor(p, n)
 	if hasMeta {
 		if entry.Excluded {
+			if entry.Source == "vcs" || p.treeVcsExcluded(n.path) {
+				return a.colors.GitIgnored
+			}
 			return a.colors.Subtle
 		}
 		if !hasVcs && entry.Color != "" && (n.dir || entry.TintText) {
@@ -154,4 +158,23 @@ func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedD
 		}
 	}
 	return textColor
+}
+
+// treeVcsExcluded reports whether rel is excluded by Git or a plugin VCS provider rather than
+// by a user or plugin directory mark. A manual mark on the path or its nearest excluded
+// ancestor wins over an outer Git exclusion, matching Core's layer order.
+func (p *project) treeVcsExcluded(rel string) bool {
+	if p == nil || rel == "" {
+		return false
+	}
+	cleaned := path.Clean(rel)
+	if entry, ok := p.indexing.presentation[cleaned]; ok && entry.Excluded && entry.Source == "vcs" {
+		return true
+	}
+	for dir := cleaned; dir != "." && dir != "/" && dir != ""; dir = path.Dir(dir) {
+		if reason, ok := p.indexing.status.ExcludedDirectories[dir]; ok {
+			return reason == "git"
+		}
+	}
+	return false
 }
