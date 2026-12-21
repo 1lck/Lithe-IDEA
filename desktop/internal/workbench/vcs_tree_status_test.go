@@ -441,18 +441,6 @@ func newRealGitProviderHarness(t *testing.T, manifest string) *harness {
 	return h
 }
 
-type realGitStatusKernel struct {
-	*testKernel
-}
-
-func (k *realGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.Client.GitStatus(ctx, root)
-}
-
-func (k *realGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.Client.GitStatusWithIgnored(ctx, root)
-}
-
 func TestVcsTreeStatusRespectsNestedGitAndAmbiguousOwnership(t *testing.T) {
 	requireTestGit(t)
 	h := newRealGitProviderHarness(t, vcsTreeFixtureManifest)

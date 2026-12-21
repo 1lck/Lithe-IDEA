@@ -20,14 +20,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-type vcsAndGitKernel struct {
-	*testKernel
-}
-
-func (k *vcsAndGitKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.testKernel.Client.GitStatus(ctx, root)
-}
-
 func newVcsAndGitHarness(t *testing.T, manifest string) *harness {
 	t.Helper()
 	dir := t.TempDir()
@@ -65,7 +57,7 @@ func newVcsAndGitHarness(t *testing.T, manifest string) *harness {
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.provider-tests", true); err != nil {
 		t.Fatal(err)
 	}
-	kernel := &vcsAndGitKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := newRealGitStatusKernel()
 	return newHarnessWithOptions(t, Options{
 		Kernel:                  kernel,
 		PluginKernel:            pluginservice.Kernel(kernel),

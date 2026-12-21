@@ -182,6 +182,11 @@ func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core
 	return k.gitKernel.GitStatus(ctx, root)
 }
 
+func (k *gatedAutoFetchKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	k.statusCount.Add(1)
+	return k.gitKernel.GitStatusWithIgnored(ctx, root)
+}
+
 func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, root string, _ *core.GitFetchOptions) error {
 	k.fetchCount.Add(1)
 	k.mu.Lock()

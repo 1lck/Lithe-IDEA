@@ -254,6 +254,10 @@ func (k *recentMenuBranchKernel) GitStatus(ctx context.Context, root string) (co
 	return core.GitStatus{}, errors.New("menu performed a full git status scan")
 }
 
+func (k *recentMenuBranchKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.GitStatus(ctx, root)
+}
+
 func TestProjectMenuReadsRecentBranchesWithoutFullGitStatus(t *testing.T) {
 	normal, worktree, detached, invalid, missing := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	makeHead := func(root, head string) {

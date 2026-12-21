@@ -170,8 +170,8 @@ type heldGitStatusKernel struct {
 	release chan struct{}
 }
 
-func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	status, err := k.gitKernel.GitStatus(ctx, root)
+func (k *heldGitStatusKernel) gitStatus(ctx context.Context, root string, read func(context.Context, string) (core.GitStatus, error)) (core.GitStatus, error) {
+	status, err := read(ctx, root)
 	if k.hold.CompareAndSwap(true, false) {
 		k.held <- struct{}{}
 		select {
@@ -181,6 +181,14 @@ func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.
 		}
 	}
 	return status, err
+}
+
+func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatus)
+}
+
+func (k *heldGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatusWithIgnored)
 }
 
 // A working-tree change reported while a status read runs is not read alongside it, and not lost:

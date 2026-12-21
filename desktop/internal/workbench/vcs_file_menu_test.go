@@ -28,7 +28,7 @@ func TestFileVcsMenuLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := newVcsGutterControlledKernel()
 	h := newHarness(t, kernel)
 	if err := h.driver.Resize(1280, 900); err != nil {
 		t.Fatal(err)
