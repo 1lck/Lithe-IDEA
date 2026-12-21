@@ -31,13 +31,12 @@ type cancelTestAdapter struct {
 	writeMu  sync.Mutex
 	seq      int
 
-	holdCommand   map[string]bool
-	holdFrameRef  map[int64]bool
-	heldList      []heldDAPRequest
-	cancelList    []int64
-	completedConn chan struct{}
-	closed        atomic.Bool
-	replyFn       map[int64]func(map[string]any)
+	holdCommand  map[string]bool
+	holdFrameRef map[int64]bool
+	heldList     []heldDAPRequest
+	cancelList   []int64
+	wg           sync.WaitGroup
+	replyFn      map[int64]func(map[string]any)
 }
 
 func newCancelTestAdapter(t *testing.T, holdCommands ...string) *cancelTestAdapter {
@@ -51,22 +50,23 @@ func newCancelTestAdapter(t *testing.T, holdCommands ...string) *cancelTestAdapt
 		hold[cmd] = true
 	}
 	a := &cancelTestAdapter{
-		listener:      listener,
-		holdCommand:   hold,
-		holdFrameRef:  make(map[int64]bool),
-		completedConn: make(chan struct{}, 4),
-		replyFn:       make(map[int64]func(map[string]any)),
+		listener:     listener,
+		holdCommand:  hold,
+		holdFrameRef: make(map[int64]bool),
+		replyFn:      make(map[int64]func(map[string]any)),
 	}
 	t.Cleanup(func() {
-		a.closed.Store(true)
 		_ = listener.Close()
 		a.mu.Lock()
 		for _, conn := range a.conns {
 			_ = conn.Close()
 		}
 		a.mu.Unlock()
+		a.wg.Wait()
 	})
+	a.wg.Add(1)
 	go func() {
+		defer a.wg.Done()
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -75,8 +75,9 @@ func newCancelTestAdapter(t *testing.T, holdCommands ...string) *cancelTestAdapt
 			a.mu.Lock()
 			a.conns = append(a.conns, conn)
 			a.mu.Unlock()
+			a.wg.Add(1)
 			go func() {
-				defer func() { a.completedConn <- struct{}{} }()
+				defer a.wg.Done()
 				defer conn.Close()
 				a.serve(conn)
 			}()
@@ -364,8 +365,15 @@ func (w *fakeOpWatch) allStopCounts() (total, stopped int) {
 }
 
 func startCancelHostedSession(t *testing.T, adapter *cancelTestAdapter, watch *fakeOpWatch) (*harness, *project, *treeRecordingLog) {
+	return startCancelHostedSessionWithKernel(t, adapter, watch, nil)
+}
+
+func startCancelHostedSessionWithKernel(t *testing.T, adapter *cancelTestAdapter, watch *fakeOpWatch, wrap func(Kernel) Kernel) (*harness, *project, *treeRecordingLog) {
 	t.Helper()
 	h := debugPluginHarness(t, "dev.lithe.test.debug-hosted", debugHostedManifest, false)
+	if wrap != nil {
+		h.app.kernel = wrap(h.app.kernel)
+	}
 	root, _ := fixtureWorkspace(t)
 	h.app.debugHostedPort = func(context.Context, *project, debugAdapter) (int, error) { return adapter.port(), nil }
 	if watch != nil {
@@ -405,7 +413,7 @@ func TestDebugCancelOperationTimeoutCancelsAndIgnoresLateReply(t *testing.T) {
 	watch := newFakeOpWatch()
 	h, p, logger := startCancelHostedSession(t, adapter, watch)
 
-	// 1. Timeout on exceptionInfo: sends DAP cancel, resets exceptionLoading, logs timeout, ignores late reply.
+	// 1. Timeout on exceptionInfo: sends DAP cancel, resets exceptionLoading, ignores late reply.
 	h.app.post(func(a *App) { a.requestExceptionInfo(p) })
 	excReq := adapter.awaitHeld(t, h, "exceptionInfo")
 	_, excTimer := watch.awaitOp(t, h, "exceptionInfo")
@@ -415,8 +423,8 @@ func TestDebugCancelOperationTimeoutCancelsAndIgnoresLateReply(t *testing.T) {
 	awaitStateWithin(t, h, 10*time.Second, "exceptionInfo timeout resets loading", func() bool {
 		return !p.debug.exceptionLoading && p.debug.vars.failure != ""
 	})
-	if !hasBackgroundOpLog(logger, "debug_operation_timeout") {
-		t.Fatal("expected backgroundFailed(debug_operation_timeout) log on exceptionInfo timeout")
+	if hasBackgroundOpLog(logger, "debug_operation_timeout") {
+		t.Fatal("unexpected duplicate host backgroundFailed(debug_operation_timeout); Core already logs debug.operation.failed")
 	}
 	adapter.releaseHeld(t, excReq, map[string]any{"exceptionId": "LateError", "description": "should be ignored", "breakMode": "always"})
 	h.settle()
@@ -527,8 +535,8 @@ func TestDebugCancelOperationThreadsTimeoutIsolatesFailureAndCompletionStopsTime
 	if p.debug.state != "paused" || p.debug.failure != "" {
 		t.Fatalf("threads timeout corrupted session state: state=%q failure=%q", p.debug.state, p.debug.failure)
 	}
-	if !hasBackgroundOpLog(logger, "debug_operation_timeout") {
-		t.Fatal("expected backgroundFailed(debug_operation_timeout) log on threads timeout")
+	if hasBackgroundOpLog(logger, "debug_operation_timeout") {
+		t.Fatal("unexpected duplicate host backgroundFailed(debug_operation_timeout); Core already logs debug.operation.failed")
 	}
 }
 
@@ -554,23 +562,32 @@ func TestDebugCancelOperationStopCancelsAllTimers(t *testing.T) {
 
 type failingCancelDebugKernel struct {
 	Kernel
-	err error
+	err      atomic.Pointer[error]
+	onCancel atomic.Pointer[func()]
 }
 
-func (k *failingCancelDebugKernel) CancelDebugOperation(context.Context, string, string, core.DebugCancellationReason) (core.DebugUpdate, error) {
-	return core.DebugUpdate{}, k.err
+func (k *failingCancelDebugKernel) CancelDebugOperation(ctx context.Context, sessionID, operationID string, reason core.DebugCancellationReason) (core.DebugUpdate, error) {
+	if fn := k.onCancel.Load(); fn != nil && *fn != nil {
+		(*fn)()
+	}
+	if err := k.err.Load(); err != nil && *err != nil {
+		return core.DebugUpdate{}, *err
+	}
+	return k.Kernel.CancelDebugOperation(ctx, sessionID, operationID, reason)
 }
 
 func TestDebugCancelOperationCoreErrorLogsAndUnsticksHandler(t *testing.T) {
 	adapter := newCancelTestAdapter(t, "exceptionInfo")
 	watch := newFakeOpWatch()
-	h, p, logger := startCancelHostedSession(t, adapter, watch)
+	var kernel *failingCancelDebugKernel
+	h, p, logger := startCancelHostedSessionWithKernel(t, adapter, watch, func(base Kernel) Kernel {
+		kernel = &failingCancelDebugKernel{Kernel: base}
+		return kernel
+	})
+	cancelErr := errors.New("synthetic cancel failure")
+	kernel.err.Store(&cancelErr)
 
-	h.app.kernel = &failingCancelDebugKernel{
-		Kernel: h.app.kernel,
-		err:    errors.New("synthetic cancel failure"),
-	}
-
+	// 1. Handler-backed operation (exceptionInfo): logs backgroundFailed and resets exceptionLoading.
 	h.app.post(func(a *App) { a.requestExceptionInfo(p) })
 	adapter.awaitHeld(t, h, "exceptionInfo")
 	_, excTimer := watch.awaitOp(t, h, "exceptionInfo")
@@ -582,4 +599,60 @@ func TestDebugCancelOperationCoreErrorLogsAndUnsticksHandler(t *testing.T) {
 	if !hasBackgroundOpLog(logger, "debug_cancel_operation") {
 		t.Fatal("expected backgroundFailed(debug_cancel_operation) log when CancelDebugOperation fails")
 	}
+
+	// 2. Default-handler operation (scopes): resets vars.loading when CancelDebugOperation fails.
+	adapter.mu.Lock()
+	adapter.holdFrameRef[2] = true
+	adapter.mu.Unlock()
+	seen := watch.snapshot()
+	h.app.post(func(a *App) { a.selectDebugFrame(p, 1) })
+	adapter.awaitHeld(t, h, "scopes")
+	_, scopesTimer := watch.awaitNewOp(t, h, seen, "scopes")
+	scopesTimer.trigger()
+
+	awaitStateWithin(t, h, 10*time.Second, "cancel error resets vars.loading for scopes", func() bool {
+		return !p.debug.vars.loading && strings.Contains(p.debug.vars.failure, "synthetic cancel failure")
+	})
+}
+
+func TestDebugCancelOperationLogExemptExcludesDeadlineExceeded(t *testing.T) {
+	adapter := newCancelTestAdapter(t, "exceptionInfo")
+	watch := newFakeOpWatch()
+	var kernel *failingCancelDebugKernel
+	h, p, logger := startCancelHostedSessionWithKernel(t, adapter, watch, func(base Kernel) Kernel {
+		kernel = &failingCancelDebugKernel{Kernel: base}
+		return kernel
+	})
+
+	if isDebugSessionGoneError(context.DeadlineExceeded) {
+		t.Fatal("DeadlineExceeded must never be classified as session gone")
+	}
+	if !isDebugSessionGoneError(&core.Error{Code: core.CodeInvalidRequest, Message: "Debug session was not found."}) {
+		t.Fatal("expected Core session_not_found error to match isDebugSessionGoneError")
+	}
+	if isDebugSessionGoneError(&core.Error{Code: core.CodeInvalidRequest, Message: "Other invalid request"}) {
+		t.Fatal("unrelated invalid_request must not be classified as session gone")
+	}
+	if isClosedDebugWriteError(errors.New("unexpected disk failure")) {
+		t.Fatal("unexpected write error must not be classified as closed stream")
+	}
+	if !isClosedDebugWriteError(net.ErrClosed) {
+		t.Fatal("net.ErrClosed must be classified as closed stream")
+	}
+
+	// Simulate DeadlineExceeded returning after session.stopped turned true: it must still log.
+	session := p.debug.activeSession()
+	deadlineErr := context.DeadlineExceeded
+	kernel.err.Store(&deadlineErr)
+	markStopped := func() { session.stopped.Store(true) }
+	kernel.onCancel.Store(&markStopped)
+
+	h.app.post(func(a *App) { a.requestExceptionInfo(p) })
+	adapter.awaitHeld(t, h, "exceptionInfo")
+	_, excTimer := watch.awaitOp(t, h, "exceptionInfo")
+	excTimer.trigger()
+
+	awaitStateWithin(t, h, 10*time.Second, "DeadlineExceeded while stopped still logs backgroundFailed", func() bool {
+		return hasBackgroundOpLog(logger, "debug_cancel_operation")
+	})
 }

@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"os"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -30,6 +34,11 @@ type debugPendingOp struct {
 	dispatching bool
 	sent        bool
 	stopTimer   func()
+}
+
+type debugCancelledOp struct {
+	id    string
+	scope debugOpScope
 }
 
 func (s *debugSession) nextOperationID(label string) string {
@@ -125,11 +134,11 @@ func (s *debugSession) finishOpsFromUpdate(update core.DebugUpdate) {
 	}
 }
 
-func (s *debugSession) takeCancelOps(scopes ...debugOpScope) []string {
+func (s *debugSession) takeCancelOps(scopes ...debugOpScope) []debugCancelledOp {
 	if s == nil || len(scopes) == 0 {
 		return nil
 	}
-	var ids []string
+	var ops []debugCancelledOp
 	var stops []func()
 	s.opsMu.Lock()
 	for id, op := range s.ops {
@@ -141,34 +150,35 @@ func (s *debugSession) takeCancelOps(scopes ...debugOpScope) []string {
 			stops = append(stops, op.stopTimer)
 		}
 		if op.dispatching || op.sent {
-			ids = append(ids, id)
+			ops = append(ops, debugCancelledOp{id: id, scope: op.scope})
 		}
 	}
 	s.opsMu.Unlock()
 	for _, stop := range stops {
 		stop()
 	}
-	return ids
+	return ops
 }
 
-func (s *debugSession) takeSingleCancelOp(operationID string) bool {
+func (s *debugSession) takeSingleCancelOp(operationID string) (debugOpScope, bool) {
 	if s == nil || operationID == "" {
-		return false
+		return 0, false
 	}
 	s.opsMu.Lock()
 	op := s.ops[operationID]
 	if op == nil {
 		s.opsMu.Unlock()
-		return false
+		return 0, false
 	}
 	delete(s.ops, operationID)
+	scope := op.scope
 	needCore := op.dispatching || op.sent
 	stop := op.stopTimer
 	s.opsMu.Unlock()
 	if stop != nil {
 		stop()
 	}
-	return needCore
+	return scope, needCore
 }
 
 func (s *debugSession) stopAllOps() {
@@ -199,6 +209,19 @@ func updateFinishesDebugOperation(update core.DebugUpdate, operationID string) b
 	return false
 }
 
+func isDebugSessionGoneError(err error) bool {
+	var coreErr *core.Error
+	return errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest && coreErr.Message == "Debug session was not found."
+}
+
+func isClosedDebugWriteError(err error) bool {
+	return errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET)
+}
+
 func (a *App) startDebugOperationTimer(p *project, session *debugSession, operationID string) func() {
 	fire := func() {
 		a.post(func(a *App) {
@@ -225,23 +248,24 @@ func (a *App) cancelDebugOperations(p *project, session *debugSession, scopes ..
 	if p == nil || session == nil {
 		return
 	}
-	for _, id := range session.takeCancelOps(scopes...) {
-		a.dispatchCancelDebugOperation(p, session, id, core.DebugCancellationCancelled)
+	for _, op := range session.takeCancelOps(scopes...) {
+		a.dispatchCancelDebugOperation(p, session, op.id, op.scope, core.DebugCancellationCancelled)
 	}
 }
 
 func (a *App) cancelDebugOperation(p *project, session *debugSession, operationID string, reason core.DebugCancellationReason) {
-	if p == nil || session == nil || a.project != p || !p.debug.hasSession(session) || session.stopped.Load() || !session.created {
+	if p == nil || session == nil || a.project != p || !p.debug.hasSession(session) || session.stopped.Load() {
 		return
 	}
-	if !session.takeSingleCancelOp(operationID) {
+	scope, needCore := session.takeSingleCancelOp(operationID)
+	if !needCore {
 		return
 	}
-	a.dispatchCancelDebugOperation(p, session, operationID, reason)
+	a.dispatchCancelDebugOperation(p, session, operationID, scope, reason)
 }
 
-func (a *App) dispatchCancelDebugOperation(p *project, session *debugSession, operationID string, reason core.DebugCancellationReason) {
-	if p == nil || session == nil || session.stopped.Load() || !session.created {
+func (a *App) dispatchCancelDebugOperation(p *project, session *debugSession, operationID string, scope debugOpScope, reason core.DebugCancellationReason) {
+	if p == nil || session == nil || session.stopped.Load() {
 		return
 	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
@@ -252,8 +276,12 @@ func (a *App) dispatchCancelDebugOperation(p *project, session *debugSession, op
 		}
 		update, err := a.kernel.CancelDebugOperation(ctx, session.id, operationID, reason)
 		if err != nil {
-			// log-exempt: 用户取消：调试会话已停止或操作上下文已取消，无需继续取消单个请求。
-			if session.stopped.Load() || errors.Is(err, context.Canceled) {
+			// log-exempt: 用户取消：操作上下文已取消时无需继续取消单个请求。
+			if errors.Is(err, context.Canceled) {
+				return nil
+			}
+			// log-exempt: 预期的缺失：会话已停止且 Core 已销毁该会话时无需记录取消失败。
+			if session.stopped.Load() && !errors.Is(err, context.DeadlineExceeded) && isDebugSessionGoneError(err) {
 				return nil
 			}
 			return func(a *App) {
@@ -262,18 +290,23 @@ func (a *App) dispatchCancelDebugOperation(p *project, session *debugSession, op
 					return
 				}
 				defer p.debug.bindSession(session)()
-				handlers, ok := p.debug.vars.pending[operationID]
-				if !ok {
+				if handlers, ok := p.debug.vars.pending[operationID]; ok {
+					delete(p.debug.vars.pending, operationID)
+					a.finishDebugOperationError(p, session, handlers, err)
 					return
 				}
-				delete(p.debug.vars.pending, operationID)
-				a.finishDebugOperationError(p, session, handlers, err)
+				if scope == debugOpScopeThreads {
+					p.debug.threadsFailure = err.Error()
+					return
+				}
+				p.debug.failure = err.Error()
+				p.debug.status = a.text.Debug.Failed
 			}
 		}
 		if len(update.OutboundFrames) > 0 {
 			if writeErr := session.writeFrames(update.OutboundFrames); writeErr != nil {
-				// log-exempt: 预期的缺失：调试会话已停止，不再向已关闭通道写入取消请求帧。
-				if session.stopped.Load() {
+				// log-exempt: 预期的缺失：会话已停止且底层通道已关闭，不再向已断开的适配器写入取消请求帧。
+				if session.stopped.Load() && isClosedDebugWriteError(writeErr) {
 					return nil
 				}
 				return func(a *App) { a.finishDebugError(p, session, writeErr) }

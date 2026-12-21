@@ -300,6 +300,10 @@ func (a *App) finishDebugOperationError(p *project, session *debugSession, handl
 		return
 	}
 	p.debug.vars.failure = err.Error()
+	p.debug.vars.loading = false
+	if p.debug.activeSession() != nil {
+		markDebugContainersFailed(&p.debug.vars, err.Error())
+	}
 }
 
 // completeDebugOperation hands a finished operation's result to its handler and

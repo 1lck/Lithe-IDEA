@@ -680,9 +680,8 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			}
 			return
 		case "operationFailed":
-			if event.Code == debugOperationTimedOut {
-				a.backgroundFailed("debug_operation_timeout", context.DeadlineExceeded)
-			}
+			// Core's engine/state.rs already records debug.operation.failed (including
+			// timed_out) with operationId in the drained core event queue.
 			if a.completeDebugOperation(p, event) {
 				continue
 			}
