@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type repositoryDiscoverer interface {
 	DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error)
 	SelectWorkspaceRepository(ctx context.Context, repositories []core.WorkspaceRepository, selected string) (core.WorkspaceRepositorySelection, error)
 	GroupWorkspaceChanges(ctx context.Context, repositories []core.WorkspaceRepositoryChanges) (core.WorkspaceChangeGroups, error)
+	MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error)
 }
 
 // nestedRepo is one repository nested in the project folder: its ID and name as Core lists them,
@@ -41,7 +43,171 @@ type nestedRepo struct {
 	// ahead and behind count the commits the branch and its upstream have that the other lacks.
 	ahead, behind int
 	changes       []core.GitChange
-	err           error
+	// confirmed reports that branch, ahead, behind and changes come from a confirmed GitStatus
+	// read (either current or retained by git.workspaceStatusMerge).
+	confirmed bool
+	err       error
+}
+
+// hasSnapshot reports whether r carries a confirmed GitStatus snapshot, treating synthetic
+// test literals with err == nil as confirmed.
+func (r nestedRepo) hasSnapshot() bool {
+	return r.confirmed || r.err == nil
+}
+
+type nestedRepoRead struct {
+	entry  core.WorkspaceRepository
+	root   string
+	status core.GitStatus
+	err    error
+}
+
+func (n *nestedState) confirmedNestedRoots(session string) ([]string, map[string]nestedRepo) {
+	if n.discoveredSession != session || len(n.repos) == 0 {
+		return nil, nil
+	}
+	roots := make([]string, 0, len(n.repos))
+	snapshots := make(map[string]nestedRepo, len(n.repos))
+	for _, repo := range n.repos {
+		if !repo.hasSnapshot() || repo.id == "" {
+			continue
+		}
+		if _, seen := snapshots[repo.id]; seen {
+			continue
+		}
+		roots = append(roots, repo.id)
+		snapshots[repo.id] = repo
+	}
+	if len(roots) == 0 {
+		return nil, nil
+	}
+	return roots, snapshots
+}
+
+func readNestedRepoStatuses(
+	ctx, repoCtx context.Context,
+	kernel Kernel,
+	discoverer repositoryDiscoverer,
+	nestedEntries []core.WorkspaceRepository,
+	previousRoots []string,
+) ([]nestedRepoRead, core.WorkspaceStatusMergePlan, error) {
+	if len(nestedEntries) == 0 {
+		return nil, core.WorkspaceStatusMergePlan{}, nil
+	}
+	reads := make([]nestedRepoRead, 0, len(nestedEntries))
+	roots := make([]string, 0, len(nestedEntries))
+	outcomes := make([]core.WorkspaceStatusOutcome, 0, len(nestedEntries))
+	for _, repo := range nestedEntries {
+		path := filepath.FromSlash(repo.Path)
+		status, serr := kernel.GitStatus(core.AutomaticRefresh(repoCtx), path)
+		reads = append(reads, nestedRepoRead{entry: repo, root: path, status: status, err: serr})
+		roots = append(roots, repo.ID)
+		outcomes = append(outcomes, core.WorkspaceStatusOutcome{Root: repo.ID, Success: serr == nil})
+	}
+	plan, err := discoverer.MergeWorkspaceStatuses(ctx, roots, previousRoots, outcomes)
+	if err != nil {
+		return reads, core.WorkspaceStatusMergePlan{}, err
+	}
+	return reads, plan, nil
+}
+
+func applyWorkspaceStatusMerge(
+	reads []nestedRepoRead,
+	plan core.WorkspaceStatusMergePlan,
+	current []nestedRepo,
+	fallback map[string]nestedRepo,
+) ([]nestedRepo, bool) {
+	if len(reads) == 0 {
+		if len(plan.Entries) != 0 {
+			return nil, false
+		}
+		return nil, true
+	}
+	if len(plan.Entries) != len(reads) {
+		return nil, false
+	}
+	readByID := make(map[string]nestedRepoRead, len(reads))
+	for _, read := range reads {
+		if _, dup := readByID[read.entry.ID]; dup {
+			return nil, false
+		}
+		readByID[read.entry.ID] = read
+	}
+	prevByID := make(map[string]nestedRepo, len(fallback)+len(current))
+	for id, repo := range fallback {
+		if repo.hasSnapshot() {
+			prevByID[id] = repo
+		}
+	}
+	for _, repo := range current {
+		if repo.hasSnapshot() {
+			prevByID[repo.id] = repo
+		}
+	}
+	seen := make(map[string]bool, len(plan.Entries))
+	merged := make([]nestedRepo, 0, len(plan.Entries))
+	for _, entry := range plan.Entries {
+		read, ok := readByID[entry.Root]
+		if !ok || seen[entry.Root] {
+			return nil, false
+		}
+		seen[entry.Root] = true
+		switch entry.Source {
+		case core.WorkspaceStatusCurrent:
+			if read.err != nil {
+				return nil, false
+			}
+			merged = append(merged, nestedRepo{
+				id:        read.entry.ID,
+				name:      read.entry.Name,
+				root:      read.root,
+				branch:    read.status.Branch,
+				ahead:     read.status.Ahead,
+				behind:    read.status.Behind,
+				changes:   read.status.Changes,
+				confirmed: true,
+			})
+		case core.WorkspaceStatusPrevious:
+			prev, hasPrev := prevByID[entry.Root]
+			if !hasPrev {
+				return nil, false
+			}
+			merged = append(merged, nestedRepo{
+				id:        read.entry.ID,
+				name:      read.entry.Name,
+				root:      read.root,
+				branch:    prev.branch,
+				ahead:     prev.ahead,
+				behind:    prev.behind,
+				changes:   slices.Clone(prev.changes),
+				confirmed: true,
+				err:       read.err,
+			})
+		case core.WorkspaceStatusMissing:
+			merged = append(merged, nestedRepo{
+				id:   read.entry.ID,
+				name: read.entry.Name,
+				root: read.root,
+				err:  read.err,
+			})
+		default:
+			return nil, false
+		}
+	}
+	return merged, true
+}
+
+func (a *App) logNestedRepoReadFailures(reads []nestedRepoRead) {
+	for _, read := range reads {
+		if read.err == nil {
+			continue
+		}
+		// log-exempt: 用户取消：取消或被新刷新替代的子仓库状态读取不记为失败。
+		if errors.Is(read.err, context.Canceled) {
+			continue
+		}
+		a.backgroundFailed("workspace_git_status", read.err)
+	}
 }
 
 // nestedRepoActivationInterval bounds window-activation fallback repository re-discovery so
@@ -138,28 +304,31 @@ func (a *App) loadNestedRepos(p *project) {
 	n.discoveringSession = session
 	n.discoveryPending = false
 	n.lastDiscoveryAt = a.now()
+	previousRoots, prevSnapshots := n.confirmedNestedRoots(session)
 	kernel, root := a.kernel, p.root
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		repoCtx := ctx
 		if binding := core.RemoteWorkspaceOf(owner); binding != nil {
-			ctx = core.WithRemoteWorkspace(ctx, binding)
+			repoCtx = core.WithRemoteWorkspace(ctx, binding)
 		}
-		discovery, err := discoverer.DiscoverWorkspaceRepositories(ctx, root)
+		discovery, err := discoverer.DiscoverWorkspaceRepositories(repoCtx, root)
 		found := discovery.Repositories
-		var repos []nestedRepo
+		var reads []nestedRepoRead
+		var mergePlan core.WorkspaceStatusMergePlan
+		var mergeErr error
 		var slots map[string]int
 		showColors := false
 		if err == nil {
 			ids := make([]string, 0, len(found))
+			nestedEntries := make([]core.WorkspaceRepository, 0, len(found))
 			for _, repo := range found {
 				ids = append(ids, repo.ID)
-				if repo.Role != core.RepositoryNested {
-					continue
+				if repo.Role == core.RepositoryNested {
+					nestedEntries = append(nestedEntries, repo)
 				}
-				path := filepath.FromSlash(repo.Path)
-				status, serr := kernel.GitStatus(core.AutomaticRefresh(ctx), path)
-				repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, ahead: status.Ahead, behind: status.Behind, changes: status.Changes, err: serr})
 			}
-			slots, showColors = assignRepositoryColors(ctx, kernel, ids)
+			reads, mergePlan, mergeErr = readNestedRepoStatuses(ctx, repoCtx, kernel, discoverer, nestedEntries, previousRoots)
+			slots, showColors = assignRepositoryColors(repoCtx, kernel, ids)
 		}
 		return func(a *App) {
 			if p.nested.gen != gen {
@@ -173,6 +342,31 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			if err != nil {
 				a.backgroundFailed("workspace_repositories", err)
+				if n.discoveryPending {
+					n.discoveryPending = false
+					a.loadNestedRepos(p)
+				}
+				return
+			}
+			a.logNestedRepoReadFailures(reads)
+			if mergeErr != nil {
+				// log-exempt: 用户取消：取消或被新刷新替代的子仓库状态合并请求不记为失败。
+				if !errors.Is(mergeErr, context.Canceled) {
+					a.backgroundFailed("workspace_git_status_merge", mergeErr)
+				}
+				if n.discoveryPending {
+					n.discoveryPending = false
+					a.loadNestedRepos(p)
+				}
+				return
+			}
+			var currentRepos []nestedRepo
+			if n.discoveredSession == session {
+				currentRepos = n.repos
+			}
+			repos, ok := applyWorkspaceStatusMerge(reads, mergePlan, currentRepos, prevSnapshots)
+			if !ok {
+				a.backgroundFailed("workspace_git_status_merge", errors.New("workspace status merge plan did not match repository reads"))
 				if n.discoveryPending {
 					n.discoveryPending = false
 					a.loadNestedRepos(p)
@@ -219,7 +413,8 @@ func (a *App) loadNestedRepos(p *project) {
 // refreshNestedRepoStatuses refreshes GitStatus for already-discovered nested repositories
 // without re-running workspace.repositories.
 func (a *App) refreshNestedRepoStatuses(p *project) {
-	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
+	discoverer, ok := a.kernel.(repositoryDiscoverer)
+	if !ok {
 		return
 	}
 	n := &p.nested
@@ -245,17 +440,14 @@ func (a *App) refreshNestedRepoStatuses(p *project) {
 	}
 	n.statusGen++
 	discoveryGen, statusGen := n.gen, n.statusGen
+	previousRoots, prevSnapshots := n.confirmedNestedRoots(session)
 	kernel := a.kernel
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		repoCtx := ctx
 		if binding := core.RemoteWorkspaceOf(owner); binding != nil {
-			ctx = core.WithRemoteWorkspace(ctx, binding)
+			repoCtx = core.WithRemoteWorkspace(ctx, binding)
 		}
-		repos := make([]nestedRepo, 0, len(nestedEntries))
-		for _, repo := range nestedEntries {
-			path := filepath.FromSlash(repo.Path)
-			status, serr := kernel.GitStatus(core.AutomaticRefresh(ctx), path)
-			repos = append(repos, nestedRepo{id: repo.ID, name: repo.Name, root: path, branch: status.Branch, ahead: status.Ahead, behind: status.Behind, changes: status.Changes, err: serr})
-		}
+		reads, mergePlan, mergeErr := readNestedRepoStatuses(ctx, repoCtx, kernel, discoverer, nestedEntries, previousRoots)
 		return func(a *App) {
 			if p.nested.gen != discoveryGen || p.nested.statusGen != statusGen {
 				return
@@ -263,7 +455,24 @@ func (a *App) refreshNestedRepoStatuses(p *project) {
 			if p.remote != nil && (session == "" || session != p.remote.session || p.safeMode()) {
 				return
 			}
+			a.logNestedRepoReadFailures(reads)
+			if mergeErr != nil {
+				// log-exempt: 用户取消：取消或被新刷新替代的子仓库状态合并请求不记为失败。
+				if !errors.Is(mergeErr, context.Canceled) {
+					a.backgroundFailed("workspace_git_status_merge", mergeErr)
+				}
+				return
+			}
 			n := &p.nested
+			var currentRepos []nestedRepo
+			if n.discoveredSession == session {
+				currentRepos = n.repos
+			}
+			repos, ok := applyWorkspaceStatusMerge(reads, mergePlan, currentRepos, prevSnapshots)
+			if !ok {
+				a.backgroundFailed("workspace_git_status_merge", errors.New("workspace status merge plan did not match repository reads"))
+				return
+			}
 			n.repos = repos
 			n.statusRevision++
 			if _, ok := n.repo(n.focus); !ok {
@@ -570,7 +779,7 @@ func (p *project) branchOf(id string) string {
 	if p.isOwnID(id) {
 		return p.git.branch()
 	}
-	if repo, ok := p.nested.repo(id); ok && repo.err == nil {
+	if repo, ok := p.nested.repo(id); ok && repo.hasSnapshot() {
 		return repo.branch
 	}
 	return ""
@@ -585,7 +794,7 @@ func (p *project) trackingOf(id string) (ahead, behind int) {
 		}
 		return p.git.status.Ahead, p.git.status.Behind
 	}
-	if repo, ok := p.nested.repo(id); ok && repo.err == nil {
+	if repo, ok := p.nested.repo(id); ok && repo.hasSnapshot() {
 		return repo.ahead, repo.behind
 	}
 	return 0, 0
@@ -596,7 +805,7 @@ func (p *project) titleTracking() (ahead, behind int) {
 	if p.git.branch() != "" {
 		return p.trackingOf(p.ownID())
 	}
-	if repo := p.logRepo(); repo != nil && repo.err == nil {
+	if repo := p.logRepo(); repo != nil && repo.hasSnapshot() {
 		return repo.ahead, repo.behind
 	}
 	return 0, 0
@@ -608,7 +817,7 @@ func (p *project) titleBranch() string {
 	if branch := p.git.branch(); branch != "" {
 		return branch
 	}
-	if repo := p.logRepo(); repo != nil && repo.err == nil {
+	if repo := p.logRepo(); repo != nil && repo.hasSnapshot() {
 		return repo.branch
 	}
 	return ""
