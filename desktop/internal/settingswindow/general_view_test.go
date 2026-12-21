@@ -90,6 +90,7 @@ func TestGeneralToolStripesSwitchAppliesAndRestores(t *testing.T) {
 		SetHideToolStripes: func(hide bool) { hides = append(hides, hide) },
 	}), Values{Language: i18n.English.Code()})
 	d := openWindow(t, w)
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.workbench"))
 	label := i18n.Shared(i18n.English, "desktop.settings.toolStripes")
 	d.click(label)
 	if !slices.Equal(hides, []bool{true}) {

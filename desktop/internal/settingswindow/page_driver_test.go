@@ -75,6 +75,14 @@ func (d *windowDriver) click(label string) {
 	d.clickHit(d.hit(label))
 }
 
+// selectTab chooses the tab labeled label of a page that groups its cards under tabs, as a
+// user does, and paints the cards the tab holds.
+func (d *windowDriver) selectTab(label string) {
+	d.t.Helper()
+	d.click(label)
+	d.pump()
+}
+
 func (d *windowDriver) clickHit(hit gfx.Hit) {
 	d.t.Helper()
 	if err := d.driver.Click(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {

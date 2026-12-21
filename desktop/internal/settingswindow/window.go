@@ -55,6 +55,15 @@ const (
 	sectionHeight = 26
 	// crumbHeight is the height of the breadcrumb, the prototype's .crumb.
 	crumbHeight = 42
+	// pageTitleFont is the size of the title a page that groups its cards under tabs heads
+	// its content with, pageTitlePadTop the room above it and pageTitleGap the room between
+	// it and the tabs under it.
+	pageTitleFont   = 20
+	pageTitlePadTop = 18
+	pageTitleGap    = 8
+	// tabScrollStride is the room the scroll areas of one page's tabs take in the page's
+	// name, so each tab scrolls on its own.
+	tabScrollStride = 16
 
 	// contentPad is the margin of the page at its sides.
 	contentPad = 26
@@ -227,6 +236,10 @@ type window struct {
 	queryWanted     *string
 	installedWanted *string
 	listingWanted   *string
+	// generalTab and editorTab are the tabs the General and Editor pages show, empty for the
+	// tab each opens on. They are kept while the window is open, so a page the user comes
+	// back to shows the tab it was left on.
+	generalTab, editorTab string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
 	treeNameField, treeDurationField                                                                          *inputnumber.InputNumber

@@ -53,6 +53,7 @@ func TestEditorTabLimitCardSelectsLimitPolicyAndDisablesPolicyWhenUnlimited(t *t
 	})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.tabs"))
 
 	countLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabLimitCount")
 	policyLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicy")
@@ -127,6 +128,7 @@ func TestEditorTabLimitCardPreservesCustomStoredLimit(t *testing.T) {
 	})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.tabs"))
 
 	countLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabLimitCount")
 	policyLabel := i18n.Shared(i18n.English, "desktop.settings.editor.tabPolicy")
@@ -212,6 +214,7 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 			d := openWindow(t, w)
 
 			if tc.page == pageEditor {
+				d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.tabs"))
 				scrollToEditorControl(t, d, policyLabel)
 				if hit := d.hit(countLabel); hit.Value != tc.wantInitCount {
 					t.Fatalf("initial limit control = %+v, want %q", hit, tc.wantInitCount)
@@ -238,7 +241,9 @@ func TestEditorTabLimitRestoreDefaultsReachesOwnerAndPage(t *testing.T) {
 
 			if tc.page != pageEditor {
 				w.sess.page = pageEditor
+				w.inv.Invalidate()
 				d.pump()
+				d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.tabs"))
 			}
 			scrollToEditorControl(t, d, policyLabel)
 			if hit := d.hit(countLabel); hit.Role != gfx.RoleCombobox || hit.Value != defaultCount {

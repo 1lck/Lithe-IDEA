@@ -26,6 +26,7 @@ func TestEditorFoldingCardSavesOnlyTheChangedChoice(t *testing.T) {
 			w.sess.page = pageEditor
 			d := openWindow(t, w)
 			d.pump()
+			d.selectTab(i18n.Shared(language, "desktop.settings.tabs.code"))
 			imports := i18n.Shared(language, "desktop.editorPrefs.folding.imports")
 			methods := i18n.Shared(language, "desktop.editorPrefs.folding.methods")
 			nested := i18n.Shared(language, "desktop.editorPrefs.folding.nestedTypes")
