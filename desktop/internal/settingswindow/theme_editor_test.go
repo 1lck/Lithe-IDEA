@@ -272,12 +272,12 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 		Themes:    func() *appearance.Publication { return current },
 		EditTheme: func(edit appearance.Edit) { saved = append(saved, edit); edit.Done(false) },
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageTheme
+	w.sess.page = pageEditor
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	d.pump()
-	d.click(i18n.SharedFormat(i18n.English, "desktop.theme.editRole", map[string]string{"id": "ui.primary"}))
+	d.click(i18n.SharedFormat(i18n.English, "desktop.theme.editRole", map[string]string{"id": "syntax.keyword"}))
 	d.pump()
-	picker := &w.themeEditor.surface.swatch.picker
+	picker := &w.themeEditor.syntax.swatch.picker
 	if !picker.Open() || !picker.ShowsAlpha() {
 		t.Fatal("expected an alpha-aware picker")
 	}
@@ -289,7 +289,7 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 	}
 	d.click(i18n.Shared(i18n.English, "ui.save"))
 	d.pump()
-	if len(saved) != 1 || saved[0].Before != first || saved[0].Command.Value != "#1155AA80" || saved[0].Command.Operation != "override" {
+	if len(saved) != 1 || saved[0].Before != first || saved[0].Command.Key != "syntax.keyword" || saved[0].Command.Value != "#1155AA80" || saved[0].Command.Operation != "override" {
 		t.Fatalf("original revision or alpha lost: %+v", saved)
 	}
 }

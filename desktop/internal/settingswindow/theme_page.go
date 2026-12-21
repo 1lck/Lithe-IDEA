@@ -41,7 +41,6 @@ func (w *window) themePage() {
 		w.reconcileThemePreview()
 		if e.current != nil && w.ctrl.opts.EditTheme != nil {
 			w.themeCards(lang)
-			w.themeDetails(lang)
 		}
 	})
 }
@@ -198,36 +197,6 @@ func (w *window) nextCustomTheme() (string, string) {
 			return id, fmt.Sprintf("%s %d", i18n.Shared(lang, "desktop.theme.newTheme"), n)
 		}
 	}
-}
-
-func (w *window) themeDetails(lang i18n.Language) {
-	e := &w.themeEditor
-	cat := &e.current.Catalog
-	help := i18n.SharedFormat(lang, "desktop.theme.help", map[string]string{"folder": e.current.Directory})
-	w.card(i18n.Shared(lang, "desktop.theme.currentTheme"), help, func() {
-		if e.current.Failure != nil {
-			ui.Text(i18n.Shared(lang, "desktop.theme.readFailure")).FontSize(12).Color(w.pal.danger)
-		}
-		if snapshot := e.current.Look(w.dark); snapshot != nil {
-			ui.Part("active-theme")
-			ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-				ui.Text(i18n.SharedFormat(lang, "desktop.theme.effective", map[string]string{"name": themeTitle(lang, snapshot.Slot.ID, snapshot.Slot.Name)})).FontSize(12).Color(w.pal.text).Ellipsis().Shrink(1)
-			})
-			w.themeRole(&e.surface, cat.ColorIDs, snapshot)
-		}
-		if id := e.otherProblem; id != "" {
-			ui.Paragraph(themeDiagnostic(lang, id, cat.Errors[id]), 3).FillWidth().FontSize(12).Color(w.pal.warning)
-		}
-		for _, slot := range []*core.ThemeSlot{&cat.Light, &cat.Dark} {
-			for _, d := range slot.Diagnostics {
-				if d.Code == "default_contrast" {
-					continue
-				}
-				ui.Paragraph(themeDiagnostic(lang, slot.Requested, d), 3).FillWidth().FontSize(12).Color(w.pal.warning)
-				break
-			}
-		}
-	})
 }
 
 // themeCardPalette is the colors a preview card draws with, taken from the theme's own
