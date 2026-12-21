@@ -151,7 +151,7 @@ func (a *App) drawStashFiles(p *project) ui.Box {
 		case len(s.files) == 0:
 			a.gitEmpty(i18n.Shared(lang, "git.diff.noChangesInStash"))
 		default:
-			a.drawSavedFileList(&s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
+			a.drawSavedFileList(p, &s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
 		}
 	})
 }
