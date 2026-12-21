@@ -41,7 +41,7 @@ func TestToolStripeButtonsHaveTheToolWindowBarSizes(t *testing.T) {
 	h.open(t.TempDir())
 
 	snapshot := h.driver.Snapshot()
-	stripes := dragStripeRects(gfx.Rect{Width: float32(snapshot.Width), Height: float32(snapshot.Height)})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: float32(snapshot.Width), Height: float32(snapshot.Height)})
 	for _, tc := range []struct {
 		name string
 		side stripeSide

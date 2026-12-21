@@ -347,6 +347,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				}
 			})
 		},
+		SetCompactMode: func(compact bool) {
+			a.post(func(a *App) { a.setCompactMode(compact) })
+		},
 		SetHideToolStripes: func(hide bool) {
 			a.post(func(a *App) { a.setHideToolStripes(hide) })
 		},
@@ -653,6 +656,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			TreeNameLimit:      a.settings.TreeNameLimit,
 			TreeNameDurationMS: a.settings.TreeNameDurationMS,
 			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
+			CompactMode:     a.settings.CompactMode,
 			HideToolStripes: a.settings.HideToolStripes,
 			HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
 			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,

@@ -1,0 +1,38 @@
+{
+  "id": "workbench-compact-mode",
+  "area": "工作台",
+  "group": "工作台布局",
+  "capability": "外观设置可切换并保存工作台紧凑模式，默认关闭",
+  "owner": "Workbench",
+  "verification": "打开项目，在通用的外观与主题中开启紧凑模式，检查主工具栏、工具窗口标题和左右工具条缩小，编辑区变宽变高，字号不变。检查同窗项目标签及重启后的偏好，关闭或恢复默认值后检查常规尺寸。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/settingswindow/compact_mode_test.go",
+      "desktop/internal/workbench/compact_mode.go",
+      "desktop/internal/workbench/compact_mode_test.go",
+      "desktop/internal/workbench/visual_stripe_capture_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/settingswindow/compact_mode_test.go",
+      "desktop/internal/workbench/compact_mode.go",
+      "desktop/internal/workbench/compact_mode_test.go",
+      "desktop/internal/workbench/visual_stripe_capture_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/settingswindow/compact_mode_test.go",
+      "desktop/internal/workbench/compact_mode.go",
+      "desktop/internal/workbench/compact_mode_test.go",
+      "desktop/internal/workbench/visual_stripe_capture_test.go"
+    ]
+  }
+}

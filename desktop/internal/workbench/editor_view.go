@@ -536,10 +536,11 @@ func (a *App) terminalTabs() {
 	u := &a.term
 	place := newGroupPlace(toolGroup)
 	u.tool, u.toolDrawn = place, true
-	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(chromeGap).Clip().Draw(place.stripHook).Children(func() {
+	m := a.chromeMetrics()
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).FillHeight().Items(ui.Center).Gap(m.gap).Clip().Draw(place.stripHook).Children(func() {
 		a.tabBar(place, tabsScroll, func() {
 			ui.Part("new")
-			if ui.Button(a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
+			if ui.Button(a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
 				Tooltip(a.text.Terminal.NewTab).Clicked() {
 				ui.After(func() { a.openToolTerminal("") })
 			}

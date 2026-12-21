@@ -11071,6 +11071,8 @@
     "desktop.keymap.toggleFullscreen": "切换全屏",
     "desktop.keymap.fullscreenFailed": "无法切换全屏：{reason}",
     "desktop.settings.projectColors": "用颜色区分项目",
+    "desktop.settings.compactMode": "紧凑模式",
+    "desktop.settings.compactModeHelp": "缩小主工具栏、工具窗口标题栏和两侧工具条的间距和按钮尺寸，不改变字号。",
     "desktop.settings.projectColorsHelp": "用项目颜色为标题栏和面板之间的区域着色，与项目头像颜色一致。",
     "desktop.settings.toolStripes": "显示左右工具窗口栏",
     "desktop.settings.toolStripesHelp": "显示或隐藏工作台左右两侧的工具窗口栏。隐藏后仍可通过命令菜单或在键位设置中自定义的快捷键打开工具窗口。",

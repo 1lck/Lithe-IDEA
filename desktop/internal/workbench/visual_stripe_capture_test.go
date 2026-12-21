@@ -107,6 +107,13 @@ func TestVisualStripeEllipsis(t *testing.T) {
 				if err := session.Screenshot(filepath.Join(out, scene.id+"-"+look.theme+".png")); err != nil {
 					t.Fatal(err)
 				}
+				if scene.id == "stripes-default" {
+					h.app.settingsWindowOptions().SetCompactMode(true)
+					h.await("compact mode applied", func() bool { return h.app.settings.CompactMode })
+					if err := session.Screenshot(filepath.Join(out, "stripes-compact-"+look.theme+".png")); err != nil {
+						t.Fatal(err)
+					}
+				}
 			})
 		}
 	}

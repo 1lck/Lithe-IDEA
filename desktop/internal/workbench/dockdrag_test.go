@@ -6,8 +6,10 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+const dragSnappedGhostSize = chromeToolButton
+
 func TestDragPhaseAtUsesDetachAndResnapHysteresis(t *testing.T) {
-	stripes := dragStripeRects(gfx.Rect{Width: 1000, Height: 700})
+	stripes := metricsForDensity(false).dragStripeRects(gfx.Rect{Width: 1000, Height: 700})
 	leftInner := stripes[stripeLeft].X + stripes[stripeLeft].Width
 	rightInner := stripes[stripeRight].X
 	point := func(x float32) gfx.Point { return gfx.Point{X: x, Y: stripes[stripeLeft].Y} }
@@ -100,7 +102,7 @@ func TestToolGhostRectsKeepTheGrabOffsetAndClampTheSnappedGhost(t *testing.T) {
 	stripe := gfx.Rect{X: 100, Width: stripeWidth}
 	grab := gfx.Point{X: 7, Y: 9}
 
-	got := snappedToolGhostRect(gfx.Point{Y: 250}, grab, stripe, viewport)
+	got := metricsForDensity(false).snappedToolGhostRect(gfx.Point{Y: 250}, grab, stripe, viewport)
 	want := gfx.Rect{
 		X: stripe.X + (stripe.Width-dragSnappedGhostSize)/2,
 		Y: 250 - grab.Y, Width: dragSnappedGhostSize, Height: dragSnappedGhostSize,
@@ -108,11 +110,11 @@ func TestToolGhostRectsKeepTheGrabOffsetAndClampTheSnappedGhost(t *testing.T) {
 	if got != want {
 		t.Fatalf("snapped ghost = %+v, want %+v with the press offset retained", got, want)
 	}
-	if got := snappedToolGhostRect(gfx.Point{}, grab, stripe, viewport); got.Y != titleBarHeight {
+	if got := metricsForDensity(false).snappedToolGhostRect(gfx.Point{}, grab, stripe, viewport); got.Y != titleBarHeight {
 		t.Errorf("snapped ghost top = %v, want title bar edge %v", got.Y, float32(titleBarHeight))
 	}
 	wantBottom := viewport.Height - statusBarHeight - dragSnappedGhostSize
-	if got := snappedToolGhostRect(gfx.Point{Y: viewport.Height}, grab, stripe, viewport); got.Y != wantBottom {
+	if got := metricsForDensity(false).snappedToolGhostRect(gfx.Point{Y: viewport.Height}, grab, stripe, viewport); got.Y != wantBottom {
 		t.Errorf("snapped ghost bottom = %v, want top edge %v before the status bar", got.Y, wantBottom)
 	}
 

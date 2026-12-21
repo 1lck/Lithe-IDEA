@@ -352,7 +352,7 @@ func (s *windowSessions) initAutoFetchChoices(a *App) {
 // workbench before its project opens, so what it sets is there when the project is.
 func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
-	s.inheritToolStripes(a)
+	s.inheritChromePreferences(a)
 	s.mu.Lock()
 	s.list = append(s.list, a)
 	s.mu.Unlock()
@@ -371,7 +371,7 @@ func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 // replaced in from.
 func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	a := New(s.options)
-	s.inheritToolStripes(a)
+	s.inheritChromePreferences(a)
 	a.remoteBundle, a.remoteAnchor, a.remoteAfter = from.remoteBundle, from.remoteAnchor, from.remoteAfter
 	a.remoteSecretStore = from.remoteSecretStore
 	s.mu.Lock()
@@ -383,12 +383,13 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	a.openRemoteProject(target)
 }
 
-// inheritToolStripes gives a new project tab the tool stripe visibility the window shows,
+// inheritChromePreferences gives a new project tab the window's density and stripe visibility,
 // which may not have reached the settings file yet.
-func (s *windowSessions) inheritToolStripes(a *App) {
+func (s *windowSessions) inheritChromePreferences(a *App) {
 	if s == nil || s.active == nil {
 		return
 	}
+	a.settings.CompactMode = s.active.settings.CompactMode
 	a.settings.HideToolStripes = s.active.settings.HideToolStripes
 }
 

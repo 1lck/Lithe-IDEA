@@ -7,9 +7,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// The fixed sizes of the workbench's chrome. The title bar, the stripes and the status
-// bar are declared by other files with exactly these sizes; this file derives the room
-// of the tool windows and of the editor from them, so the two must stay in step.
+// Regular chrome sizes. The workbench sets the shell insets from the current
+// density before arranging the tool windows and editor.
 const (
 	stripeWidth       = 40
 	statusBarHeight   = 24
