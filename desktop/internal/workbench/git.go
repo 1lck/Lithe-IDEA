@@ -219,6 +219,13 @@ func (a *App) finishGitStatusRead(p *project, read *gitStatusRead, status *core.
 	notify(next)
 }
 
+// gitIgnoredStatusKernel extends the kernel with Git status that also reports ignored paths.
+// Kernels that do not implement it keep the ordinary status; the tree then colors ignored
+// directories from indexing and leaves individual ignored files uncolored.
+type gitIgnoredStatusKernel interface {
+	GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error)
+}
+
 func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
 	a.readGit(p, true, func(ctx context.Context) context.Context {
 		return core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload)
@@ -251,7 +258,13 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 	remote := p.remote != nil
 	p.gitRead.generation = read.generation
 	p.gitRead.cancel = a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		status, err := kernel.GitStatus(policy(ctx), root)
+		var status core.GitStatus
+		var err error
+		if ignored, ok := kernel.(gitIgnoredStatusKernel); ok {
+			status, err = ignored.GitStatusWithIgnored(policy(ctx), root)
+		} else {
+			status, err = kernel.GitStatus(policy(ctx), root)
+		}
 		g := a.newGitState(ctx, root, remote, status, err)
 		return func(a *App) {
 			// Deferred first, so it runs last: the read that follows starts after this answer is
