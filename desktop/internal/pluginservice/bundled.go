@@ -31,6 +31,20 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 	return plugins
 }
 
+// MatchesBundledArchive identifies an offline restore for display only. It
+// cannot grant native consent or change the stored disk approval.
+func (s *Service) MatchesBundledArchive(id, version, digest string) bool {
+	if digest == "" {
+		return false
+	}
+	for _, b := range s.distribution.bundles {
+		if b.ID == id && b.Version == version && b.SHA256 == digest {
+			return true
+		}
+	}
+	return false
+}
+
 // PrepareBundledRestore runs under the review worker's staging guard. Resolve
 // the archive and all trust material from the distribution, not the UI row.
 func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string) (plugininstall.Plan, error) {

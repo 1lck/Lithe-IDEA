@@ -260,6 +260,9 @@ func TestBundledMarketplaceRestore(t *testing.T) {
 	if err != nil || !plan.NeedsApproval() || plan.Source != plugintrust.Disk {
 		t.Fatal("expected local review", err)
 	}
+	if !s.MatchesBundledArchive(id, "1.0.0", plan.ArchiveSHA256) || s.MatchesBundledArchive(id, "1.0.0", "") || s.MatchesBundledArchive(id, "2.0.0", plan.ArchiveSHA256) || s.MatchesBundledArchive(id, "1.0.0", hashHex([]byte("other"))) {
+		t.Fatal("offline origin must match the pinned archive and version")
+	}
 	stale, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
 	if err != nil {
 		t.Fatal(err)

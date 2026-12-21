@@ -80,6 +80,97 @@ jobs:
 
   # A release runs in three stages. First the remote workspace server (linux amd64/arm64) and the
   # Windows GNU release Core are prepared in parallel on Linux runners (no Windows runner queue).
+  plugin-plan:
+    needs: prepare
+    if: ${{ !inputs.feed_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.delta.outputs.matrix }}
+      plan: ${{ steps.delta.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check official release rules
+        run: |
+          /usr/bin/python3 -B scripts/ci/desktop-release/test_official_plugins.py
+          node --test scripts/ci/common/official-plugins.test.mjs
+      - id: delta
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/desktop-release/official_plugins.py plan
+
+  plugin-build:
+    needs: plugin-plan
+    if: needs.plugin-plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plugin-plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: '0.17.1'
+          use-cache: false
+      - shell: bash
+        env:
+          PLAN: ${{ needs.plugin-plan.outputs.plan }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
+          export PYTHON=python3
+          if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
+          "$PYTHON" scripts/ci/desktop-release/official_plugins.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-official-${{ matrix.target }}
+          path: unsigned/*.zip
+          if-no-files-found: error
+          retention-days: 2
+
+  plugin-lock:
+    needs: [plugin-plan, plugin-build]
+    if: >-
+      ${{ !cancelled() && needs.plugin-plan.result == 'success' &&
+      (needs.plugin-build.result == 'success' || needs.plugin-plan.outputs.matrix == '[]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: needs.plugin-build.result == 'success'
+        with:
+          pattern: unsigned-official-*
+          path: unsigned
+          merge-multiple: true
+      - name: Sign changed packages and freeze this desktop's inventory
+        env:
+          PLAN: ${{ needs.plugin-plan.outputs.plan }}
+          SIGNING_KEY: ${{ needs.plugin-build.result == 'success' && secrets.LITHE_PLUGIN_PACKAGE_PRIVATE_KEY || '' }}
+          PUBLISHERS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
+        run: /usr/bin/python3 scripts/ci/desktop-release/official_plugins.py sign
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-official
+          path: signed/
+          if-no-files-found: error
+          retention-days: 7
+
   remote-server:
     name: Remote server
     if: ${{ !inputs.feed_only }}
@@ -167,8 +258,11 @@ jobs:
   # cross-compiled on Linux above.
   build:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
-    if: ${{ !inputs.feed_only }}
-    needs: [prepare, remote-server, windows-core]
+    if: >-
+      ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
+      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success'
+      && needs.plugin-lock.result == 'success' }}
+    needs: [prepare, remote-server, windows-core, plugin-lock]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
@@ -193,24 +287,17 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
-      - name: Validate optional distribution revision
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        env:
-          REVISION: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ && -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]]'
-
-      - name: Check out the pinned distribution inputs
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          repository: ${{ vars.LITHE_DISTRIBUTION_REPOSITORY }}
-          ref: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-          path: .artifacts/distribution
-          persist-credentials: false
-
-      - name: Use signed inputs with the in-tree module catalog
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        run: echo 'LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution' >> "$GITHUB_ENV"
+          name: signed-official
+          path: signed
+      - name: Fetch signed official plugins pinned by this desktop revision
+        env:
+          TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          node scripts/ci/common/official-plugins.mjs "$TARGET" signed
+          [[ -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]] || { echo 'Missing plugin publisher public keys' >&2; exit 1; }
+          echo "LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution/$TARGET" >> "$GITHUB_ENV"
 
       # package-desktop.sh checks the builds remote-server tested against the pinned core and
       # embeds them, instead of building the server again on this runner.
@@ -399,10 +486,11 @@ jobs:
   # Last, the packages of every platform are checked together and published as one release.
   publish:
     name: Publish the release
-    if: ${{ (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.publish) && !inputs.feed_only }}
     needs:
       - prepare
       - build
+      - plugin-plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -423,6 +511,17 @@ jobs:
         env:
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
         run: node scripts/ci/common/desktop-packages.mjs verify "$DESKTOP_VERSION" dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-official
+          path: signed
+      - name: Append only changed plugins to official release volumes
+        if: needs.plugin-plan.outputs.matrix != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plugin-plan.outputs.plan }}
+        run: python3 scripts/ci/desktop-release/official_plugins.py publish
 
       - name: Create or update the GitHub release
         env:
@@ -456,7 +555,7 @@ jobs:
             printf '%s\n' 'No desktop release artifacts were downloaded.' >&2
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" signed/official-plugins.lock.json "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
   # The stable feed is signed apart from the packaging and the release: this job alone is given
   # the private key, and it runs once the release holds the packages the feed points to. With

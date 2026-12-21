@@ -17,6 +17,31 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestInstalledOfficialSource(t *testing.T) {
+	w := new(window)
+	for _, source := range []string{"bundled", PluginSourceDisk, PluginSourceMarketplace, ""} {
+		fact := PluginFacts{ID: "dev.lithe.test.fixture", Vendor: "Lithe", Source: source}
+		if w.installedMatches(installedCommunity, fact) != (source == PluginSourceMarketplace) {
+			t.Fatalf("wrong community filter for %q", source)
+		}
+		found := false
+		for filter, token := range installedFilterTokens {
+			if token == "local" && w.installedMatches(filter, fact) != (source == PluginSourceDisk) {
+				t.Fatalf("wrong local filter for %q", source)
+			}
+			if token == "official" {
+				found = true
+				if w.installedMatches(filter, fact) != (source == "bundled") {
+					t.Fatalf("wrong official filter for %q", source)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing official filter")
+		}
+	}
+}
+
 // installedFixture is an Installed tab over two plugins: Go, on and with an update in the
 // marketplace, and Builder, off. It records what the tab asks the owner to do.
 type installedFixture struct {
@@ -99,7 +124,8 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	}
 	d.pump()
 
-	// The build chip keeps only the plugin that provides a build system.
+	// The build filter keeps only the plugin that provides a build system.
+	d.click(words("native.filterResults"))
 	d.click(words("native.build"))
 	d.pump()
 	if len(w.installed.rows) != 2 || w.installed.rows[1].id != "dev.example.builder" {

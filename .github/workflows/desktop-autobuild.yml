@@ -48,6 +48,7 @@ jobs:
       build: ${{ steps.identity.outputs.build }}
       timestamp: ${{ steps.identity.outputs.timestamp }}
       skip: ${{ steps.identity.outputs.skip }}
+      plugin_lock: ${{ steps.plugin-lock.outputs.lock }}
 
     steps:
       # Generate the matrix from the workflow's own commit so manual runs targeting an older
@@ -119,6 +120,15 @@ jobs:
 
   # The remote workspace server and Windows GNU release Core are prepared in parallel on Linux
   # runners before the platform packaging jobs start.
+      - name: Resolve exact signed plugin versions for all preview targets
+        id: plugin-lock
+        if: steps.identity.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          lock="$(node scripts/ci/common/official-plugins.mjs --preview-lock)"
+          echo "lock=$lock" >> "$GITHUB_OUTPUT"
+
   remote-server:
     name: Remote server
     needs: prepare
@@ -239,24 +249,16 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Validate optional distribution revision
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
+      - name: Fetch signed official plugins pinned by this desktop revision
         env:
-          REVISION: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ && -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]]'
-
-      - name: Check out the pinned distribution inputs
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.LITHE_DISTRIBUTION_REPOSITORY }}
-          ref: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-          path: .artifacts/distribution
-          persist-credentials: false
-
-      - name: Use signed inputs with the in-tree module catalog
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        run: echo 'LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution' >> "$GITHUB_ENV"
+          PLUGIN_LOCK: ${{ needs.prepare.outputs.plugin_lock }}
+          TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          mkdir -p .artifacts/preview-pins
+          printf '%s\n' "$PLUGIN_LOCK" > .artifacts/preview-pins/official-plugins.lock.json
+          node scripts/ci/common/official-plugins.mjs "$TARGET" .artifacts/preview-pins
+          [[ -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]] || { echo 'Missing plugin publisher public keys' >&2; exit 1; }
+          echo "LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution/$TARGET" >> "$GITHUB_ENV"
 
       # package-desktop.sh checks the builds remote-server tested against the core this package
       # links and embeds them, instead of building the server again on this runner.
