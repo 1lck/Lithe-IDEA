@@ -21,12 +21,11 @@ const (
 	themePreviewH   = 78
 )
 
-// themePage is the Theme page: one sideways-scrolling row mixing the light and dark themes,
-// ending with a card that creates a new theme file. A card previews its theme while the
-// pointer rests on it and applies it to the slot its own light or dark type belongs to when
-// clicked. The appearance mode, the high contrast switch
-// and the workbench background are the Appearance card of the General page.
-func (w *window) themePage() {
+// themeCardsSection is the Themes card of the General page's Appearance & Theme tab: one
+// sideways-scrolling row mixing the light and dark themes, ending with a card that creates a
+// new theme file. A card previews its theme while the pointer rests on it and applies it,
+// switching the appearance to its own light or dark type, when clicked.
+func (w *window) themeCardsSection() {
 	lang := w.marketLanguage()
 	e := &w.themeEditor
 	// The pointer's card is looked up among the cards declared last paint. Reading
@@ -37,12 +36,10 @@ func (w *window) themePage() {
 		e.hover = hovered
 	}
 	e.cardTargets = make(map[gfx.ID]string)
-	w.pageScroll(pageTheme, func() {
-		w.reconcileThemePreview()
-		if e.current != nil && w.ctrl.opts.EditTheme != nil {
-			w.themeCards(lang)
-		}
-	})
+	w.reconcileThemePreview()
+	if e.current != nil && w.ctrl.opts.EditTheme != nil {
+		w.themeCards(lang)
+	}
 }
 
 func (w *window) themeCards(lang i18n.Language) {
@@ -72,6 +69,9 @@ func (w *window) themeCards(lang i18n.Language) {
 	slices.SortStableFunc(items, func(a, b core.ThemeChoice) int {
 		return themeChoiceRank(a.ID) - themeChoiceRank(b.ID)
 	})
+	// Only the card of the appearance the window shows is selected, so the row never
+	// looks like it has several current themes at once.
+	activeDark := windowDark(w.sess.values.Theme, w.ctrl.systemDark())
 	help := i18n.Shared(lang, "desktop.theme.cardsHelp")
 	w.card(i18n.Shared(lang, "desktop.theme.cardsTitle"), help, func() {
 		ui.Part("theme-row")
@@ -80,12 +80,11 @@ func (w *window) themeCards(lang i18n.Language) {
 		ui.Scroll().Sideways().Scrollbars().ScrollbarSize(6).FillWidth().Height(themeCardHeight + 8).Children(func() {
 			ui.Row().Width(rowWidth).Height(themeCardHeight).Gap(themeCardGap).Shrink(0).Children(func() {
 				for _, item := range items {
-					slotName, slot := "light", &cat.Light
+					slotName := "light"
 					if item.Dark {
-						slotName, slot = "dark", &cat.Dark
+						slotName = "dark"
 					}
-					selected := savedSlotTheme(e.current.Saved, cat, slot, item.Dark)
-					w.themeCard(slotName, item, item.ID == selected, e.busy)
+					w.themeCard(slotName, item, themeCardSelected(e.current.Saved, cat, activeDark, item))
 				}
 				// The new file takes the appearance the window is showing now.
 				slotName := "light"
@@ -123,7 +122,20 @@ func themeChoiceRank(id string) int {
 	}
 }
 
-func (w *window) themeCard(slot string, item core.ThemeChoice, selected, disabled bool) {
+// themeCardSelected reports whether the card of item is the current theme: the saved theme
+// of the active appearance slot, and never a card of the other slot.
+func themeCardSelected(saved core.ThemeConfig, cat *core.ThemeCatalog, activeDark bool, item core.ThemeChoice) bool {
+	if item.Dark != activeDark {
+		return false
+	}
+	slot := &cat.Light
+	if item.Dark {
+		slot = &cat.Dark
+	}
+	return item.ID == savedSlotTheme(saved, cat, slot, item.Dark)
+}
+
+func (w *window) themeCard(slot string, item core.ThemeChoice, selected bool) {
 	e := &w.themeEditor
 	lang := w.marketLanguage()
 	p := &w.pal
@@ -155,7 +167,10 @@ func (w *window) themeCard(slot string, item core.ThemeChoice, selected, disable
 		})
 	})
 	e.cardTargets[card.N().ID] = target
-	if card.Clicked() && !selected && !disabled {
+	if card.Clicked() && !selected {
+		// The appearance follows the card's own light or dark type; otherwise picking a
+		// theme of the other type would save the slot without changing what is shown.
+		w.setTheme(slot, false)
 		w.applyThemeCommand(core.ThemeCommand{Slot: slot, ID: item.ID})
 	}
 }

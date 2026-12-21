@@ -20,6 +20,7 @@ type themeEditor struct {
 	current                   *appearance.Publication
 	baseline                  *appearance.Publication
 	preview                   *core.ThemeCommand
+	pending                   *core.ThemeCommand
 	busy                      bool
 	outcome                   atomic.Uint32
 	names                     map[string]string
@@ -60,6 +61,13 @@ func (w *window) takeThemePublication(p *appearance.Publication) {
 		e.busy = false
 		e.applied = ""
 		e.syntax.baseline = nil
+	}
+	// A click while another edit was still in flight is applied as soon as the
+	// previous command settles, so a fast hover-then-click never drops the choice.
+	if !e.busy && e.pending != nil {
+		pending := *e.pending
+		e.pending = nil
+		w.applyThemeCommand(pending)
 	}
 	if p == nil || e.current == p && e.language == w.marketLanguage() {
 		return
@@ -132,7 +140,11 @@ func (w *window) previewTheme(cmd core.ThemeCommand) {
 
 func (w *window) applyThemeCommand(cmd core.ThemeCommand) {
 	e := &w.themeEditor
-	if e.busy || w.ctrl.opts.EditTheme == nil {
+	if w.ctrl.opts.EditTheme == nil {
+		return
+	}
+	if e.busy {
+		e.pending = &cmd
 		return
 	}
 	cmd.Operation = "set"
@@ -147,6 +159,21 @@ func (w *window) applyThemeCommand(cmd core.ThemeCommand) {
 		e.applied = ""
 	}
 	w.sendThemeEdit(cmd, base)
+}
+
+// leaveThemeCards clears the hover tracking and drops any preview when the theme cards
+// stop being shown, by switching tabs or opening another page.
+func (w *window) leaveThemeCards() {
+	e := &w.themeEditor
+	if e.hover == "" && e.cardTargets == nil && e.preview == nil && e.pending == nil {
+		return
+	}
+	e.hover = ""
+	e.cardTargets = nil
+	e.pending = nil
+	if e.preview != nil {
+		w.cancelThemePreview()
+	}
 }
 
 func (w *window) cancelThemePreview() {
@@ -231,10 +258,15 @@ func (w *window) reconcileThemePreview() {
 		slot, dark = &e.current.Catalog.Dark, true
 	}
 	selected := savedSlotTheme(e.current.Saved, &e.current.Catalog, slot, dark)
-	if selected == id || target == e.applied {
+	if selected == id {
 		if e.preview != nil {
 			w.cancelThemePreview()
 		}
+		return
+	}
+	// The card just applied keeps its preview on screen until the commit clears it;
+	// cancelling it here would race the queued set for the same card.
+	if target == e.applied {
 		return
 	}
 	if e.busy {
