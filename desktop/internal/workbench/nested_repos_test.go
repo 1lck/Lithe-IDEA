@@ -970,8 +970,18 @@ func TestNestedRepoStatusMergeMissingUnconfirmedAndRemovedNotResurrected(t *test
 	h := newHarness(t, kernel)
 	h.app.logSink = logger
 	h.app.delays = logDelays{}
+	// Startup can refresh nested statuses again when the root status arrives. Expose
+	// the two repositories together in one discovery after those reads have settled.
+	kernel.setDiscoverFn(func(context.Context, string) (core.WorkspaceRepositoriesResult, error) {
+		return core.WorkspaceRepositoriesResult{}, nil
+	})
 	h.open(root)
 	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial workspace reads", func() bool {
+		return p.git.loaded && p.indexing.loaded && p.nested.discoveredOnce && !p.nested.discovering
+	})
+	kernel.setDiscoverFn(nil)
+	h.app.loadNestedRepos(p)
 	awaitNestedDiscoveryStage(t, h, p, "initial discovery with unconfirmed beta", func() bool {
 		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha", "beta"})
 	})
