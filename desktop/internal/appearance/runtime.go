@@ -100,28 +100,31 @@ func compile(p *Publication, previous *Publication) error {
 // The parent preference watch reports creation/replacement of themes/ and
 // overrides. Coalesced callbacks only signal, never read files or touch UI.
 type Runtime struct {
-	dir                string
-	notify             func()
-	latest             atomic.Pointer[Publication]
-	wake               chan struct{}
-	done               chan struct{}
-	cancel             context.CancelFunc
-	generation         atomic.Uint64
-	reattach           atomic.Bool
-	refresh            atomic.Bool
-	mu                 sync.Mutex
-	plugins            []core.ThemePlugin
-	inventoryPublished bool
-	preview            *core.ThemeConfig
-	previewMode        string
+	dir          string
+	notify       func()
+	latest       atomic.Pointer[Publication]
+	wake         chan struct{}
+	done         chan struct{}
+	cancel       context.CancelFunc
+	generation   atomic.Uint64
+	reattach     atomic.Bool
+	refresh      atomic.Bool
+	mu           sync.Mutex
+	plugins      []core.ThemePlugin
+	pluginSource func(context.Context) []core.ThemePlugin
+	pluginsDirty bool
+	preview      *core.ThemeConfig
+	previewMode  string
 }
 
-// Start resolves the first snapshot on the worker. Single-file windows supply
-// a static inventory reader because they have no project plugin service.
-func Start(dir string, notify func(), initialPlugins func(context.Context) []core.ThemePlugin) *Runtime {
+// Single-file windows supply a reader for enabled static declarations. It
+// runs on the worker at startup and after a change to the plugin choices.
+func Start(dir string, notify func(), pluginSource func(context.Context) []core.ThemePlugin) *Runtime {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{dir: dir, notify: notify, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	go r.run(ctx, initialPlugins)
+	r.pluginSource = pluginSource
+	r.pluginsDirty = pluginSource != nil
+	go r.run(ctx)
 	r.Reload(true)
 	return r
 }
@@ -164,7 +167,8 @@ func (r *Runtime) SetPlugins(plugins []core.ThemePlugin) {
 	}
 	r.mu.Lock()
 	r.plugins = plugins
-	r.inventoryPublished = true
+	// A project inventory takes ownership, even when it is empty.
+	r.pluginSource = nil
 	r.mu.Unlock()
 	r.Reload(false)
 }
@@ -194,18 +198,42 @@ func themeFileChanged(names []string) bool {
 	return false
 }
 
-func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) []core.ThemePlugin) {
-	defer close(r.done)
-	if initialPlugins != nil {
-		plugins := initialPlugins(ctx)
-		r.mu.Lock()
-		// A live inventory, including an empty one after disabling the
-		// last plugin, supersedes an in-flight startup read.
-		if !r.inventoryPublished {
-			r.plugins = plugins
-		}
-		r.mu.Unlock()
+// ReloadPlugins coalesces changes from another process. A project window
+// receives its inventory from SetPlugins and needs no extra filesystem scan.
+func (r *Runtime) ReloadPlugins() {
+	if r == nil {
+		return
 	}
+	r.mu.Lock()
+	refresh := r.pluginSource != nil
+	r.pluginsDirty = refresh
+	r.mu.Unlock()
+	if refresh {
+		r.Reload(false)
+	}
+}
+
+func (r *Runtime) readPlugins(ctx context.Context) {
+	r.mu.Lock()
+	source, dirty := r.pluginSource, r.pluginsDirty
+	r.pluginsDirty = false
+	r.mu.Unlock()
+	if source == nil || !dirty {
+		return
+	}
+	plugins := source(ctx)
+	r.mu.Lock()
+	if r.pluginSource != nil {
+		r.plugins = plugins
+	}
+	r.mu.Unlock()
+}
+
+func (r *Runtime) run(ctx context.Context) {
+	defer close(r.done)
+	// The last non-preview publication owns the saved selection's last
+	// good colors. Hovering a different card must not evict them.
+	var saved *Publication
 	var watch *app.DirectoryWatch
 	defer func() {
 		if watch != nil {
@@ -246,6 +274,7 @@ func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) 
 					watch = nil
 				}
 			}
+			r.readPlugins(ctx)
 			task, cancel := context.WithTimeout(ctx, 5*time.Second)
 			var watchErr error
 			if reattach || watch == nil {
@@ -267,6 +296,10 @@ func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) 
 			r.mu.Unlock()
 			sources, err := Read(task, r.dir, plugins, NativeANSI(), false)
 			last := r.Load()
+			previous := last
+			if preview == nil {
+				previous = saved
+			}
 			next := Publication{Directory: filepath.Join(r.dir, "themes"), PreviewMode: previewMode, plugins: plugins}
 			if err == nil {
 				next.Saved = sources.Input.Config
@@ -288,7 +321,7 @@ func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) 
 				}
 				next.Catalog, err = core.NewClient().ResolveTheme(task, sources.Input)
 				if err == nil {
-					err = compile(&next, last)
+					err = compile(&next, previous)
 				}
 			}
 			cancel()
@@ -301,10 +334,15 @@ func (r *Runtime) run(ctx context.Context, initialPlugins func(context.Context) 
 				r.refresh.Store(true)
 				continue
 			}
+			if saved != nil && !reflect.DeepEqual(saved.plugins, plugins) {
+				saved = nil
+			}
 			if err != nil {
-				if last != nil && reflect.DeepEqual(last.plugins, plugins) {
-					next = *last
+				if previous != nil && reflect.DeepEqual(previous.plugins, plugins) {
+					next = *previous
 				}
+			} else if preview == nil {
+				saved = &next
 			}
 			next.Failure = errors.Join(err, watchErr)
 			next.Revision = generation

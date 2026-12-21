@@ -204,6 +204,26 @@ func TestThemeWatchKeepsLastGoodOnMalformedAtomicReplaceAndRecovers(t *testing.T
 	if broken.Dark != original.Dark || len(broken.Catalog.Dark.Diagnostics) == 0 {
 		t.Fatal("invalid file replaced the last valid palette")
 	}
+	// Previewing the fallback (or moving through several cards) must
+	// not discard the last good colors of the saved, now broken file.
+	for _, id := range []string{"default-dark", "midnight"} {
+		s := core.ThemeConfig{DarkTheme: id}
+		runtime.Preview(&s, "dark")
+		deadline := time.NewTimer(5 * time.Second)
+		for runtime.Load().Dark.Slot.ID != id {
+			select {
+			case <-changed:
+			case <-deadline.C:
+				t.Fatalf("preview for %s did not arrive", id)
+			}
+		}
+		deadline.Stop()
+	}
+	runtime.Preview(nil, "")
+	restored := wait(false, 0x123456)
+	if restored.Dark != original.Dark || restored.Catalog.Dark.Requested != "custom:one" {
+		t.Fatal("cancelling a preview lost the last good theme")
+	}
 	write(next)
 	final := wait(true, 0xaabbcc)
 	if final.Dark == original.Dark || final.Revision <= broken.Revision || final.Light != original.Light {

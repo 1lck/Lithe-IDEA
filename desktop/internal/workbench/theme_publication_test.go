@@ -366,6 +366,21 @@ func TestThemeSingleFileReadsStaticPluginThemes(t *testing.T) {
 			if tc.enabled && (slot.ID != tc.selection || slot.Tokens["function"].Foreground != "#FFB955") {
 				t.Fatalf("missing plugin palette for %s", tc.selection)
 			}
+			if tc.enabled {
+				// A project process owns its own Store and does not share
+				// the single-file window's in-memory inventory.
+				external := pluginstate.New(store.At(dir))
+				for _, enabled := range []bool{false, true} {
+					if err := external.SetEnabled(owner, enabled); err != nil {
+						t.Fatal(err)
+					}
+					h.await("external plugin state change", func() bool {
+						p := h.app.themes.published.Load()
+						return p != nil && p.Dark != nil && p.Catalog.Dark.Valid == enabled &&
+							(p.Dark.Slot.Variables[owner] != nil) == enabled && (p.Dark.Slot.ID == tc.selection) == enabled
+					})
+				}
+			}
 		})
 	}
 }
