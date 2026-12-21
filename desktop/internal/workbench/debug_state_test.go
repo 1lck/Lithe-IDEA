@@ -433,10 +433,11 @@ func TestDebugPendingWriteSurvivesEditorReset(t *testing.T) {
 	row := findDebugVariable(v.scopes[0].container.nodes, "count")
 	v.edit = debugVariableEdit{node: row}
 	h.app.setDebugVariable(p, row, "2", false)
-	seq := v.sequence
+	session := p.debug.activeSession()
+	seq := session.opSeq.Load()
 	v.edit = debugVariableEdit{node: row}
 	h.app.setDebugVariable(p, row, "3", false)
-	if v.sequence != seq {
+	if session.opSeq.Load() != seq {
 		t.Fatal("sent a duplicate write")
 	}
 	awaitStateWithin(t, h, 10*time.Second, "first edit", func() bool { return row.value == "2" })
@@ -706,11 +707,12 @@ func TestDebugUnchangedValueSkipsWrite(t *testing.T) {
 	v := &p.debug.vars
 	array := &debugVarNode{ref: 320, typeName: "Box[]", indexed: 2}
 	expandDebugChildren(t, h, p, array)
+	session := p.debug.activeSession()
 	for i, row := range []*debugVarNode{findDebugVariable(v.scopes[0].container.nodes, "count"), array.container.nodes[0]} {
 		v.edit = debugVariableEdit{node: row}
-		seq := v.sequence
+		seq := session.opSeq.Load()
 		h.app.setDebugVariable(p, row, " "+row.value+" ", i == 1)
-		if v.sequence != seq || row.writing || v.edit.node != nil {
+		if session.opSeq.Load() != seq || row.writing || v.edit.node != nil {
 			t.Fatalf("unchanged %q sent a request or kept the editor", row.value)
 		}
 	}
@@ -874,14 +876,15 @@ func TestDebugRefusedSetValueNarrowPane(t *testing.T) {
 			t.Fatalf("%q unreachable within [%v, %v]: %+v", hit.Label, right-width, right, b)
 		}
 	}
-	seq := v.sequence
+	session := p.debug.activeSession()
+	seq := session.opSeq.Load()
 	h.sendClick(center(submit.Bounds))
 	awaitStateWithin(t, h, 10*time.Second, "the second rejected Set Value", func() bool {
-		return v.sequence > seq && v.edit.failure != "" && v.writes == 0
+		return session.opSeq.Load() > seq && v.edit.failure != "" && v.writes == 0
 	})
-	seq = v.sequence
+	seq = session.opSeq.Load()
 	h.clickNamed(h.shared("native.setValueAsExpression"))
-	if !v.edit.expression || v.edit.field.Text() != "42" || v.edit.failure != "" || v.sequence != seq || h.driver.Snapshot().Focused != h.pageHit(h.app.text.Debug.EditValue).ID {
+	if !v.edit.expression || v.edit.field.Text() != "42" || v.edit.failure != "" || session.opSeq.Load() != seq || h.driver.Snapshot().Focused != h.pageHit(h.app.text.Debug.EditValue).ID {
 		t.Fatal("switching to expression must refocus the retained draft without submitting it")
 	}
 }
@@ -939,10 +942,11 @@ func TestDebugRefusedSetValueOffersExpression(t *testing.T) {
 	if v.edit.expression || array.container != before || row.value != "Box(1)" {
 		t.Fatal("a refused Set Value changed the row or the mode")
 	}
-	seq := v.sequence
+	session := p.debug.activeSession()
+	seq := session.opSeq.Load()
 	h.clickNamed(h.shared("native.setValueAsExpression"))
 	h.settle()
-	if !v.edit.expression || v.edit.field.Text() != "new Box(3)" || v.edit.failure != "" || v.sequence != seq {
+	if !v.edit.expression || v.edit.field.Text() != "new Box(3)" || v.edit.failure != "" || session.opSeq.Load() != seq {
 		t.Fatalf("switching kept text %q, expression=%t, and must not send anything", v.edit.field.Text(), v.edit.expression)
 	}
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {

@@ -325,6 +325,29 @@ type DebugInspectRequest struct {
 	ResolveSymbols    *bool  `json:"resolveSymbols,omitempty"`
 }
 
+// DebugCancellationReason names why the host ended a pending debug operation.
+type DebugCancellationReason string
+
+const (
+	DebugCancellationCancelled DebugCancellationReason = "cancelled"
+	DebugCancellationTimedOut  DebugCancellationReason = "timedOut"
+)
+
+// CancelDebugOperation ends one pending debug operation in Core before emitting
+// a terminal operationFailed event and, when the adapter supports it, a DAP
+// cancel request. Core ignores any later adapter response for that operation.
+func (c *Client) CancelDebugOperation(ctx context.Context, sessionID, operationID string, reason DebugCancellationReason) (DebugUpdate, error) {
+	var update DebugUpdate
+	if err := c.Execute(ctx, "debug.cancelOperation", struct {
+		SessionID   string                  `json:"sessionId"`
+		OperationID string                  `json:"operationId"`
+		Reason      DebugCancellationReason `json:"reason"`
+	}{sessionID, operationID, reason}, &update); err != nil {
+		return DebugUpdate{}, err
+	}
+	return update, nil
+}
+
 // InspectDebug queues one typed debugger inspection.
 func (c *Client) InspectDebug(ctx context.Context, request DebugInspectRequest) (DebugUpdate, error) {
 	var update DebugUpdate
