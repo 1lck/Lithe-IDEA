@@ -210,6 +210,82 @@ func TestBundledExistingAndManuallyDeleted(t *testing.T) {
 	}
 }
 
+func TestBundledMarketplaceRestore(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const id = "dev.lithe.test.restore"
+	files := bundleFixture(t, id, "1.0.0")
+	s := openBundleService(t, t.TempDir())
+	if err := files.install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Uninstall(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	s = openBundleService(t, s.Root)
+	if err := files.install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	catalog := s.BundledCatalog()
+	if len(catalog) != 1 || !catalog[0].Bundled || catalog[0].ID != id || catalog[0].Availability.DownloadURL != "" || catalog[0].Availability.Version != "1.0.0" {
+		t.Fatal("missing offline listing", catalog)
+	}
+	if entries, err := s.CurrentInstalled(ctx); err != nil || len(entries) != 0 {
+		t.Fatal("listing revived plugin", entries, err)
+	}
+	release, err := pluginpkg.ProtectStaging(ctx, s.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if _, err := s.PrepareBundledRestore(ctx, id, "2.0.0"); !errors.Is(err, plugininstall.ErrRequest) {
+		t.Fatal("unlisted version", err)
+	}
+	files.write(t, []byte("changed"))
+	if _, err := s.PrepareBundledRestore(ctx, id, "1.0.0"); !errors.Is(err, plugininstall.ErrArchiveDigest) {
+		t.Fatal("changed archive", err)
+	}
+	files.write(t, files.data)
+	key := s.distribution.catalog.keys["test-v1"]
+	s.distribution.catalog.keys["test-v1"] = hex.EncodeToString(make([]byte, 32))
+	if _, err := s.PrepareBundledRestore(ctx, id, "1.0.0"); err == nil {
+		t.Fatal("accepted untrusted signature")
+	}
+	s.distribution.catalog.keys["test-v1"] = key
+	plan, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
+	if err != nil || !plan.NeedsApproval() || plan.Source != plugintrust.Disk {
+		t.Fatal("expected local review", err)
+	}
+	stale, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := s.Installer.Discard(stale); err != nil {
+			t.Error(err)
+		}
+	}()
+	if out := s.CommitInstall(ctx, nil, plan, nil); !out.Installed || !out.Enabled || out.ApprovalErr != nil {
+		t.Fatal(out)
+	}
+	if out := s.CommitInstall(ctx, nil, stale, nil); out.Installed || !errors.Is(out.CommitErr, pluginpkg.ErrPackageExists) {
+		t.Fatal("stale restore replaced an installation", out)
+	}
+	if err := s.Uninstall(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InstallBundled(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := s.CurrentInstalled(ctx); err != nil || len(entries) != 0 {
+		t.Fatal("second uninstall lost", entries, err)
+	}
+}
+
 func TestBundledFailureIsRetryable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -291,6 +367,57 @@ func (b testBundle) prepare(t *testing.T, ctx context.Context, s *Service, sourc
 		}
 	})
 	return plan
+}
+
+func TestBundledMarketplaceNativeConsent(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	f := newNativeFixture(t, true)
+	b := nativeArchive(t, f).pinned(t, nativeVersion(t, true, "2.0.0").catalog)
+	s := openBundleService(t, t.TempDir())
+	if err := b.install(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if plugins := s.BundledCatalog(); len(plugins) != 1 || plugins[0].LatestVersion != f.source.Version {
+		t.Fatal("update-only pin listed", plugins)
+	}
+	if err := s.Uninstall(ctx, f.source.PluginID, nil); err != nil {
+		t.Fatal(err)
+	}
+	release, err := pluginpkg.ProtectStaging(ctx, s.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	plan, err := s.PrepareBundledRestore(ctx, f.source.PluginID, f.source.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := s.CommitInstall(ctx, nil, plan, nil); !out.Installed || !out.Enabled || out.ApprovalErr != nil {
+		t.Fatal(out)
+	}
+	sources := nativeEntries(t, ctx, s)
+	if len(sources) != 2 {
+		t.Fatalf("restored native surfaces: %d", len(sources))
+	}
+	for _, source := range sources {
+		if _, err := s.ResolveNative(ctx, source, NativeCheck); !errors.Is(err, ErrNativeConsent) {
+			t.Fatal("restored preinstall privilege", err)
+		}
+		grant, err := s.ResolveNative(ctx, source, NativeSession)
+		// This fixture has no backend. Remember, not Invoke, carries consent.
+		if err != nil || grant.Remember == nil {
+			t.Fatal("explicit native consent unavailable", source.Surface, err)
+		}
+		grant.Remember()
+		if _, err := s.ResolveNative(ctx, source, NativeCheck); err != nil {
+			t.Fatal("native session not retained", source.Surface, err)
+		}
+	}
 }
 
 func TestBundledNativeInstallationLifetime(t *testing.T) {

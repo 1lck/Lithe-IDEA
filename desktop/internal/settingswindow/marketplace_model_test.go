@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 )
 
@@ -19,6 +20,58 @@ func indexOf(ids ...string) marketplace.Snapshot {
 		plugins[i] = core.MarketplacePlugin{ID: id, Name: id}
 	}
 	return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}}
+}
+
+func TestMarketplaceBundledOfficial(t *testing.T) {
+	const id = "dev.lithe.test.local"
+	local := core.MarketplacePlugin{ID: id, Name: "Local", Bundled: true, Availability: core.MarketplaceAvailability{Status: "available", Version: "1.0.0"}}
+	offline := true
+	var installed core.MarketplacePlugin
+	w := newWindow(NewController(Options{
+		MarketplaceBundled: []core.MarketplacePlugin{local},
+		Marketplace:        func(context.Context) (marketplace.Snapshot, error) { return indexOf(id), nil },
+		MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) {
+			if offline {
+				return marketplace.Snapshot{}, errors.New("offline")
+			}
+			remote := indexOf(id, "dev.lithe.test.remote")
+			remote.Index.Plugins[0].Availability = core.MarketplaceAvailability{Status: "available", Version: "2.0.0"}
+			remote.Index.Plugins[0].Versions = []core.MarketplaceVersion{{Version: "2.0.0"}, {Version: "1.0.0"}}
+			return remote, nil
+		},
+		InstallPlugin: func(p core.MarketplacePlugin, feedback PluginInstallFeedback) { installed = p; feedback.Preparing() },
+	}), Values{})
+	w.sess.page, w.pluginTab = pagePlugins, pluginTabMarketplace
+	w.market.chooseSource(1)
+	if w.market.status != marketReady || w.market.selected != id {
+		t.Fatal("blocked on remote index")
+	}
+	d := openWindow(t, w)
+	d.until("offline fallback", func() bool { return !w.market.active })
+	if w.market.status != marketReady || w.market.selected != id {
+		t.Fatal("lost offline listing")
+	}
+	d.click(i18n.Shared(w.marketLanguage(), "desktop.marketplace.install"))
+	d.until("local review", func() bool { return installed.Bundled })
+	if w.install.marketplace || w.install.download != nil {
+		t.Fatal("offered a download for a local package")
+	}
+	w.dismissPluginInstall()
+	offline = false
+	w.market.start()
+	d.until("remote supplement", func() bool { return !w.market.active })
+	if plugins := w.market.snapshot.Index.Plugins; len(plugins) != 2 || plugins[0].Bundled || !newerOffered(plugins[0], "1.0.0") || plugins[1].Bundled {
+		t.Fatal("remote update hidden", plugins)
+	}
+	installed = core.MarketplacePlugin{}
+	d.click(i18n.Shared(w.marketLanguage(), "desktop.marketplace.installBundled"))
+	d.until("explicit local alternative", func() bool { return installed.Bundled && installed.Availability.Version == "1.0.0" })
+	w.dismissPluginInstall()
+	w.market.chooseSource(0)
+	d.until("community only", func() bool { return !w.market.active })
+	if plugins := w.market.snapshot.Index.Plugins; len(plugins) != 1 || plugins[0].Bundled {
+		t.Fatal(plugins)
+	}
 }
 
 func TestMarketplaceSourceSwitchCancelsAndIgnoresLateResult(t *testing.T) {

@@ -83,6 +83,7 @@ const (
 const pluginReviewMaxDetailsHeight = 210
 
 type pluginInstallDialog struct {
+	bundled     bool
 	name        string
 	version     string
 	marketplace bool
@@ -102,8 +103,14 @@ type pluginInstallDialog struct {
 }
 
 func (w *window) startMarketplaceInstall(plugin core.MarketplacePlugin) {
-	feedback := w.startPluginInstall(plugin.Name, true)
+	feedback := w.startPluginInstall(plugin.Name, !plugin.Bundled)
 	w.install.version = plugin.Availability.Version
+	if plugin.Bundled {
+		w.install.bundled = true
+		w.install.retry = func() { w.startMarketplaceInstall(plugin) }
+		w.ctrl.opts.InstallPlugin(plugin, feedback)
+		return
+	}
 	w.install.download = func() { w.ctrl.opts.InstallPlugin(plugin, feedback) }
 	w.install.retry = func() {
 		w.startMarketplaceInstall(plugin)
@@ -271,6 +278,8 @@ func (w *window) pluginInstallModal() {
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.installCompleteHelp"))
 				case dialog.download != nil:
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.downloadPrompt"))
+				case outcome == pluginInstallFailed && dialog.bundled:
+					ui.Wrap(i18n.Shared(language, "desktop.marketplace.localInstallFailure")).Color(w.pal.danger)
 				case outcome == pluginInstallFailed:
 					ui.Wrap(pluginInstallFailureText(language, dialog.failure.Load())).Color(w.pal.danger)
 					if preparingRuntime {

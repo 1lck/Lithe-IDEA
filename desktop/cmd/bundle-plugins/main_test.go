@@ -55,6 +55,9 @@ func TestBundlePluginsStage(t *testing.T) {
 	if err := json.Unmarshal(data, &index); err != nil || len(index) != 1 || index[0].ID != "dev.lithe.test.shipping" || index[0].Version != "1.0.0" || len(index[0].SHA256) != 64 || strings.Contains(string(data), "example/") {
 		t.Fatalf("unexpected distribution index %s, %v", data, err)
 	}
+	if !strings.Contains(string(data), `"displayName":"Fixture"`) || !strings.Contains(string(data), `"vendor":"Test"`) {
+		t.Fatal("missing verified marketplace metadata")
+	}
 	if index[0].PublicKey != hex.EncodeToString(public) || index[0].KeyID != "test-v1" || len(index[0].TreeSHA256) != 64 {
 		t.Fatalf("missing host pin: %s", data)
 	}

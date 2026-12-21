@@ -48,6 +48,8 @@ type marketRun func(context.Context) (marketResult, error)
 type marketplaceState struct {
 	fetch           func(context.Context) (marketplace.Snapshot, error)
 	official        func(context.Context) (marketplace.Snapshot, error)
+	bundled         []core.MarketplacePlugin
+	bundledIndex    map[string]int // initial official rows, retained for the local alternative
 	installed       func(context.Context) (marketplace.Snapshot, error)
 	reportDiscarded func(error)
 	source          int
@@ -191,7 +193,25 @@ func (m *marketplaceState) sourceRuns() []marketRun {
 	// custom sources. An empty name stands for community, which the page labels itself.
 	named := []namedRun{{name: "", run: single(m.fetch)}}
 	if m.official != nil {
-		named = append(named, namedRun{name: "official", run: single(m.official)})
+		named = append(named, namedRun{name: "official", run: runs[1]})
+	}
+	if len(m.bundled) != 0 {
+		local := marketResult{snapshot: marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: m.bundled}}}
+		bundles := namedRun{name: "official", run: func(context.Context) (marketResult, error) { return local, nil }}
+		named = append(named, bundles)
+		remote := runs[1]
+		runs[1] = func(ctx context.Context) (marketResult, error) {
+			result, err := remote(ctx)
+			if err != nil {
+				return result, err
+			}
+			// Keep the validated listing (including release history and download
+			// provenance) first. The detail offers the local ZIP separately.
+			listing := namedRun{run: func(context.Context) (marketResult, error) { return result, nil }}
+			merged, err := aggregateRun([]namedRun{listing, bundles})(ctx)
+			result.snapshot.Index.Plugins = merged.snapshot.Index.Plugins
+			return result, err
+		}
 	}
 	for _, url := range m.custom {
 		run := single(nil)
@@ -289,6 +309,16 @@ func (m *marketplaceState) start() {
 		return
 	}
 	m.request++
+	if m.source == 1 && len(m.bundled) != 0 {
+		// Show the pinned rows before the remote request even starts. A failed
+		// refresh is logged but cannot take the offline install action away.
+		if m.status != marketReady {
+			m.apply(marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: m.bundled}}, nil)
+			m.bundledIndex = m.index
+		}
+		m.active, m.quiet = true, true
+		return
+	}
 	m.status, m.active, m.quiet = marketLoading, true, false
 }
 

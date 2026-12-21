@@ -320,6 +320,7 @@ func newWindow(c *Controller, current Values) *window {
 	w.marketApplied = w.marketPreferred
 	w.market = newMarketplaceState(c.opts.Marketplace)
 	w.market.official = c.opts.MarketplaceOfficial
+	w.market.bundled = c.opts.MarketplaceBundled
 	w.market.installed = c.opts.MarketplaceInstalled
 	w.market.customFetch = c.opts.FetchMarketplaceSource
 	w.market.setCustom(c.opts.MarketplaceSources)

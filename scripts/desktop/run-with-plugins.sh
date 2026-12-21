@@ -184,14 +184,14 @@ cleanup
 
 # The host installs a bundled plugin only once per ID and keeps any copy that is
 # already there. Each run signs with a new key, so drop the copy an earlier run
-# bundled; the next launch then installs this build. A copy installed by hand
-# (no bundle marker) is left alone.
+# bundled; the next launch then installs this build. The per-ID marker alone
+# survives uninstall and can also coexist with a manually installed copy.
 case "$GOOS" in
     darwin) PLUGIN_ROOT="$HOME/Library/Application Support/Lithe Desktop/plugins" ;;
     *) PLUGIN_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/Lithe Desktop/plugins" ;;
 esac
 for plugin_id in "${INJECTED_IDS[@]}"; do
-    if [[ -d "$PLUGIN_ROOT/.bundled/$plugin_id" ]]; then
+    if [[ -d "$PLUGIN_ROOT/$plugin_id" && -d "$PLUGIN_ROOT/.bundled/$plugin_id/native" ]]; then
         echo "==> Replacing previously injected $plugin_id"
         rm -rf -- "${PLUGIN_ROOT:?}/$plugin_id" "${PLUGIN_ROOT:?}/.bundled/$plugin_id"
     elif [[ -e "$PLUGIN_ROOT/$plugin_id" ]]; then
