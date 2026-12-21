@@ -1184,6 +1184,8 @@ type App struct {
 	navigation navigationView
 	// delays are how long the log waits before it acts on a selection or a filter.
 	delays logDelays
+	// locateMaxPages overrides the per-request git.historyLocate page budget in tests.
+	locateMaxPages int
 	// worktreePace is how reads of working-tree changes are paced (git_observation.go).
 	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that

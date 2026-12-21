@@ -460,39 +460,10 @@ func (a *App) jumpToBlameCommit(p *project, d *document, blk blameAnnotateBlock,
 		return
 	}
 	a.performed("git.blame.showInLog", surface)
+	if !p.walksSeveral() && p.logRepo() != nil {
+		a.setLogRepo(p, "", "", "")
+	}
 	a.showCommitInGitLog(p, blk.hash)
-}
-
-// showCommitInGitLog opens the Git Log tab, selects hash, and scrolls it into view once loaded.
-func (a *App) showCommitInGitLog(p *project, hash string) {
-	if p == nil || hash == "" {
-		return
-	}
-	a.layout.gitTab = gitTabLog
-	if !a.chrome.isOpen(catalogIndex[itemGit]) {
-		a.reduceChrome(core.SetChromeOpen(itemGit, true))
-	}
-	l := &p.log
-	if !l.started {
-		a.loadLog(p)
-		l.pendingSelectHash = hash
-		return
-	}
-	if l.loading {
-		l.pendingSelectHash = hash
-		return
-	}
-	// If a filter is currently hiding the commit, clear filters so the commit can be revealed.
-	if l.visibleRow(hash) < 0 && l.filtered() {
-		a.clearLogFilters(p)
-		a.reproject(p, 0)
-	}
-	l.pendingSelectHash = ""
-	a.selectCommit(p, hash)
-	if l.visibleRow(hash) >= 0 {
-		l.reveal = logRevealWithFocus
-	}
-	a.invalidator.Invalidate()
 }
 
 // clearLogFilters resets active Git Log filters so a jumped-to commit becomes visible.

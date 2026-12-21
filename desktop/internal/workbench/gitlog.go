@@ -196,6 +196,14 @@ type gitLogState struct {
 	reveal logReveal
 	// pendingSelectHash is a commit hash requested before the log finished loading.
 	pendingSelectHash string
+	// pendingLocateHash queues a jump requested while a page read or locate is in flight.
+	pendingLocateHash string
+	// pendingSelectAfterReproject selects a multi-repo commit once its staged merge publishes.
+	pendingSelectAfterReproject string
+	// pendingRevealHash scrolls and focuses the selected commit once reproject publishes.
+	pendingRevealHash string
+	// locateReloads bounds automatic log reloads (historyChanged / branch fallback) per jump.
+	locateReloads int
 
 	// users is the sorted list of authors of the loaded commits, for the user filter;
 	// usersFor is the number of commits it was made from.
@@ -279,6 +287,7 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 		a.logView.pathField.SetText("")
 	}
 	a.releaseLogCursor(p)
+	l.clearPendingLocate()
 	l.gen++
 	gen := l.gen
 	// A projection still running for the old commits must not land on the new ones.
@@ -352,6 +361,7 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			if err != nil {
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
+				l.clearPendingLocate()
 				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
@@ -384,16 +394,25 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			if l.pendingSelectHash != "" {
 				target := l.pendingSelectHash
 				l.pendingSelectHash = ""
-				if l.filtered() {
-					// The first graph is already unfiltered.
-					a.clearLogFilters(p)
-					if expanded != l.expanded {
+				if _, loaded := l.byHash[target]; loaded {
+					l.locateReloads = 0
+					if l.filtered() {
+						// The first graph is already unfiltered.
+						a.clearLogFilters(p)
+						if expanded != l.expanded {
+							l.pendingRevealHash = target
+							a.reproject(p, 0)
+						}
+					}
+					a.selectCommit(p, target)
+					if l.pendingRevealHash == "" && l.visibleRow(target) >= 0 {
+						l.reveal = logRevealWithFocus
+					}
+				} else {
+					if l.filtered() {
 						a.reproject(p, 0)
 					}
-				}
-				a.selectCommit(p, target)
-				if l.visibleRow(target) >= 0 {
-					l.reveal = logRevealWithFocus
+					a.finishShowCommitInGitLog(p, target)
 				}
 			} else if l.filtered() {
 				a.reproject(p, 0)
@@ -562,11 +581,22 @@ func (a *App) loadMoreLog(p *project) {
 			l.stopGitLogRead()
 			l.loadingMore = false
 			if errors.Is(err, errLogHistoryChanged) {
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
 				a.loadLogWithReferenceFailure(p, referenceFailure)
+				if queued != "" && l.loading {
+					l.pendingSelectHash = queued
+				}
 				return false
 			}
 			if err != nil {
 				l.moreFailed = true
+				if queued := l.pendingLocateHash; queued != "" {
+					l.pendingLocateHash = ""
+					if l.cursor != "" && !errors.Is(err, context.Canceled) {
+						a.finishShowCommitInGitLog(p, queued)
+					}
+				}
 				return false
 			}
 			// Only the window thread touches this single-repository map. A
@@ -585,6 +615,10 @@ func (a *App) loadMoreLog(p *project) {
 			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
 			l.resumeToken = page.ResumeToken
 			a.reproject(p, 0)
+			if queued := l.pendingLocateHash; queued != "" {
+				l.pendingLocateHash = ""
+				a.finishShowCommitInGitLog(p, queued)
+			}
 			return true
 		}}
 	})
@@ -840,16 +874,28 @@ func (a *App) reproject(p *project, delay time.Duration) {
 				return
 			}
 			if staged != nil {
-				if selected := l.selectedMergedKey(staged); selected != l.selected {
-					if selected == "" {
-						a.selectCommit(p, "")
-					} else {
-						l.selected = selected
+				if l.pendingSelectAfterReproject == "" {
+					if selected := l.selectedMergedKey(staged); selected != l.selected {
+						if selected == "" {
+							a.selectCommit(p, "")
+						} else {
+							l.selected = selected
+						}
 					}
 				}
 				l.publishMerged(staged)
 			}
 			l.publishGraph(graph, currentRows, projectedRows)
+			if target := l.pendingSelectAfterReproject; target != "" {
+				l.pendingSelectAfterReproject = ""
+				a.selectCommit(p, target)
+			}
+			if revealTarget := l.pendingRevealHash; revealTarget != "" {
+				l.pendingRevealHash = ""
+				if l.selected == revealTarget && l.visibleRow(revealTarget) >= 0 {
+					l.reveal = logRevealWithFocus
+				}
+			}
 			if in.exactPath && l.selected != "" && l.visibleRow(l.selected) < 0 {
 				a.selectCommit(p, "")
 			}
@@ -1098,6 +1144,12 @@ func (a *App) selectCommit(p *project, hash string) {
 	l := &p.log
 	if p.logReads.retired || hash != "" && l.selected == hash && l.filesState != logFilesFailed {
 		return
+	}
+	if hash != l.pendingRevealHash {
+		l.pendingRevealHash = ""
+	}
+	if hash != l.pendingSelectAfterReproject {
+		l.pendingSelectAfterReproject = ""
 	}
 	l.selected = hash
 	l.stopLogSelection()

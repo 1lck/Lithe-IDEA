@@ -253,6 +253,7 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			l.loading = false
 			if err != nil {
 				l.err = err
+				l.clearPendingLocate()
 				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
@@ -263,7 +264,11 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			l.publishMerged(merged)
 			l.setMergedPaging(pending)
 			l.publishGraph(graph, currentRows, nil)
-			if l.filtered() {
+			if l.pendingSelectHash != "" {
+				target := l.pendingSelectHash
+				l.pendingSelectHash = ""
+				a.finishShowCommitInGitLog(p, target)
+			} else if l.filtered() {
 				a.reproject(p, 0)
 			}
 			return true
@@ -314,17 +319,32 @@ func (a *App) loadMoreLogRepos(p *project) {
 			l.loadingMore = false
 			l.walks = walks
 			if errors.Is(err, errLogHistoryChanged) {
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
 				a.loadLog(p)
+				if queued != "" && l.loading {
+					l.pendingSelectHash = queued
+				}
 				return true
 			}
 			if err != nil {
 				l.pending = pending
 				l.moreFailed = true
+				if queued := l.pendingLocateHash; queued != "" {
+					l.pendingLocateHash = ""
+					if !errors.Is(err, context.Canceled) {
+						a.finishShowCommitInGitLog(p, queued)
+					}
+				}
 				return true
 			}
 			l.setMergedPaging(nextPending)
 			l.stagedMerge = merged
 			a.reproject(p, 0)
+			if queued := l.pendingLocateHash; queued != "" {
+				l.pendingLocateHash = ""
+				a.finishShowCommitInGitLog(p, queued)
+			}
 			return true
 		}}
 	})

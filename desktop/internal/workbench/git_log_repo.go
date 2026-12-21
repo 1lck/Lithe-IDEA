@@ -273,6 +273,7 @@ func (a *App) logCursorCloser(owner context.Context, pager historyPager) func(ro
 }
 
 func (l *gitLogState) stopLogPublication() {
+	l.clearPendingLocate()
 	l.gen++
 	l.loading, l.loadingMore = false, false
 	l.projGen++

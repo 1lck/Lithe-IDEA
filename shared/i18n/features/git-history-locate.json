@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.git.log.commitNotFound",
+      "description": "Notification when jumping to a commit in Git Log does not find it in the loaded repository history.",
+      "platforms": ["desktop"],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.git.log.commitNotLoadedWithinBudget",
+      "description": "Notification when jumping to a commit in Git Log reaches the per-request page budget before finding the commit.",
+      "platforms": ["desktop"],
+      "parameters": {
+        "hash": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.git.log.commitNotFound": "Commit {hash} was not found in Git history.",
+      "desktop.git.log.commitNotLoadedWithinBudget": "Commit {hash} was not reached in this history batch. Try again to search older commits."
+    },
+    "zh-CN": {
+      "desktop.git.log.commitNotFound": "在 Git 历史中未找到提交 {hash}。",
+      "desktop.git.log.commitNotLoadedWithinBudget": "本批历史记录尚未检索到提交 {hash}，可重试以继续查找更早提交。"
+    }
+  }
+}
