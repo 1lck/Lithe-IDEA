@@ -75,6 +75,6 @@ func (a *App) openStartupDocuments() {
 		return
 	}
 	if !a.newWindow && !a.documentOnly {
-		a.restoreWorkspaceSession()
+		a.restoreStartupProjects()
 	}
 }

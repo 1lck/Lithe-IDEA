@@ -20409,6 +20409,20 @@
       ]
     },
     {
+      "id": "desktop.updates.otherWindowsOpen",
+      "description": "Update dialog: another Lithe window did not close for the update, so the installer did not run.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.updates.alreadyInstalling",
+      "description": "Update dialog: another Lithe window is already installing the update, so this one did not start it too.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.updates.channel.stable",
       "description": "Name of the stable update channel: released versions.",
       "platforms": [

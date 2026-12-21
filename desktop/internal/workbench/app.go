@@ -905,7 +905,10 @@ type App struct {
 	workspaceTitlePrefix string
 	// updates is the update check, download and install, which every tab of the window
 	// shares (updates.go).
-	updates                *updater
+	updates *updater
+	// updateInbox is this window's update inbox, claimed while the window runs so another
+	// window installing an update can ask it to close (update_multi_window.go).
+	updateInbox            *updateWindowInbox
 	pluginAuto             *pluginAutoUpdater
 	pluginRecommendations  *pluginRecommendationState
 	disableRecommendations bool
@@ -1572,6 +1575,7 @@ func (a *App) Run() error {
 		// Launches queued while the window opened are applied, in order, like Finder events.
 		a.attachLaunches()
 		a.openStartupLink()
+		a.startUpdateInbox()
 		a.startUpdates()
 		a.loadAutoFetchChoices()
 		a.startPluginInventory()
@@ -1593,6 +1597,7 @@ func (a *App) Run() error {
 	})
 	// The next start opens its own window rather than one this shutdown would drop.
 	a.closeLaunches()
+	a.stopUpdateInbox()
 	if a.pluginStartupCancel != nil {
 		a.pluginStartupCancel()
 	}

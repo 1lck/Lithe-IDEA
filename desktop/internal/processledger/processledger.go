@@ -64,6 +64,26 @@ func (r Record) ownerIdentity() (processIdentity, bool) {
 	return processIdentity{pid: r.OwnerPID, started: r.OwnerStarted, command: r.OwnerCommand}, true
 }
 
+// Alive reports whether pid is still the process with that start time and command name: a
+// PID the system reused for another process is not the one the record names.
+func Alive(pid int, started, command string) bool {
+	if pid <= 0 || started == "" || command == "" {
+		return false
+	}
+	return processIdentity{pid: pid, started: started, command: command}.alive()
+}
+
+// Self returns this process's pid and the start time and command name the ledger identifies it
+// by, so another Lithe window can later tell whether this process is still running. ok is false
+// when the platform cannot read them.
+func Self() (pid int, started, command string, ok bool) {
+	id, ok := selfIdentity()
+	if !ok {
+		return 0, "", "", false
+	}
+	return id.pid, id.started, id.command, true
+}
+
 // Ledger is the file of records. A nil Ledger, which Open returns without a directory, records
 // nothing.
 type Ledger struct {

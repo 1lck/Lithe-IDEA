@@ -567,13 +567,22 @@ func (s *windowSessions) releaseWorkspaceNumber() error {
 // so its save failures and its question about running processes are on screen. A tab whose
 // closing is refused keeps the window open.
 func (s *windowSessions) closeAll(allow func()) {
+	s.closeAllWithCancel(allow, nil)
+}
+
+// closeAllWithCancel is closeAll, and calls cancelled instead of allow when the user keeps a
+// project from closing: the window stays open and allow does not run.
+func (s *windowSessions) closeAllWithCancel(allow, cancelled func()) {
 	if !s.closing {
 		s.saveWorkspaceSession()
 		s.closing = true
 	}
-	cancelled := func() {
+	keep := func() {
 		s.closing = false
 		s.saveWorkspaceSession()
+		if cancelled != nil {
+			cancelled()
+		}
 	}
 	a := s.active
 	a.requestCloseProjectWithCancel(func() {
@@ -587,8 +596,8 @@ func (s *windowSessions) closeAll(allow func()) {
 			return
 		}
 		s.leave(a)
-		s.closeAll(allow)
-	}, cancelled)
+		s.closeAllWithCancel(allow, cancelled)
+	}, keep)
 }
 
 // visibleTabCount returns the number of workbenches in the window that currently
