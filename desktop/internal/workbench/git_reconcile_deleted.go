@@ -137,6 +137,39 @@ func (p *project) captureDeletedGitSelection(full []string) []deletedGitSelectio
 	return out
 }
 
+func mergeDeletedGitSelections(groups []deletedGitSelection) []deletedGitSelection {
+	if len(groups) <= 1 {
+		return groups
+	}
+	var order []string
+	byRoot := make(map[string][]core.GitChange, len(groups))
+	seen := make(map[string]map[string]bool, len(groups))
+	for _, group := range groups {
+		if len(group.changes) == 0 {
+			continue
+		}
+		if seen[group.root] == nil {
+			seen[group.root] = make(map[string]bool, len(group.changes))
+			order = append(order, group.root)
+		}
+		for _, ch := range group.changes {
+			if seen[group.root][ch.Path] {
+				continue
+			}
+			seen[group.root][ch.Path] = true
+			byRoot[group.root] = append(byRoot[group.root], ch)
+		}
+	}
+	if len(order) == 0 {
+		return nil
+	}
+	out := make([]deletedGitSelection, 0, len(order))
+	for _, root := range order {
+		out = append(out, deletedGitSelection{root: root, changes: byRoot[root]})
+	}
+	return out
+}
+
 func reconcileDeletedGitSelections(ctx context.Context, kernel Kernel, groups []deletedGitSelection) error {
 	if len(groups) == 0 {
 		return nil

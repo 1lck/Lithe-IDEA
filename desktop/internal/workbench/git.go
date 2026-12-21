@@ -65,7 +65,7 @@ func resolveGitPathAliases(projectRoot, repositoryRoot string) (gitPathAliases, 
 
 func (a *App) newGitState(ctx context.Context, projectRoot string, remote bool, status core.GitStatus, err error) gitState {
 	g := gitState{loaded: true, status: status, err: err}
-	if !remote && err == nil && status.RepositoryRoot != "" {
+	if !remote && err == nil {
 		aliases, aliasErr := resolveGitPathAliases(projectRoot, status.RepositoryRoot)
 		if aliasErr != nil {
 			// log-exempt: 用户取消：取消或替换 Git 状态读取后不再记录路径别名解析失败。

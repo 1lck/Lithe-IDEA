@@ -245,10 +245,58 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo"}, true) })
 		h.await("nested repo directory removed", func() bool {
 			_, err := os.Stat(sub)
-			return errors.Is(err, os.ErrNotExist)
+			p.tree.writeMu.Lock()
+			removing := p.tree.removing["subrepo"]
+			p.tree.writeMu.Unlock()
+			return errors.Is(err, os.ErrNotExist) && removing == 0
 		})
+		h.settleChain()
 		if calls := spy.snapshotCalls(); len(calls) != 0 {
 			t.Fatalf("calls after deleting nested repo root = %+v, want 0", calls)
+		}
+	})
+
+	t.Run("non-Git symlink workspace reconciles nested repo staged addition", func(t *testing.T) {
+		realWS := t.TempDir()
+		sub := filepath.Join(realWS, "subrepo")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, sub, "init", "-q")
+		gitRun(t, sub, "config", "user.name", "Test")
+		gitRun(t, sub, "config", "user.email", "test@example.com")
+		writeTreeFiles(t, sub, "base.txt")
+		gitRun(t, sub, "add", "base.txt")
+		gitRun(t, sub, "commit", "-qm", "sub base")
+		writeTreeFiles(t, sub, "added.txt", "keep.txt")
+		gitRun(t, sub, "add", "added.txt", "keep.txt")
+
+		linkWS := filepath.Join(t.TempDir(), "ws-link")
+		if err := os.Symlink(realWS, linkWS); err != nil {
+			t.Fatal(err)
+		}
+		base := gitKernel{core.NewClient()}
+		spy := &reconcileDeletedSpyKernel{Kernel: base}
+		h := newHarness(t, &reconcileDeletedGitSpy{gitKernel: base, spy: spy})
+		p := h.openTree(t, linkWS)
+		h.await("non-Git symlink workspace nested repo discovered", func() bool {
+			if !p.git.loaded || p.git.isRepository() {
+				return false
+			}
+			for _, repo := range p.nested.repos {
+				if repo.name == "subrepo" && repo.hasSnapshot() && len(repo.changes) == 2 {
+					return true
+				}
+			}
+			return false
+		})
+
+		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo/added.txt"}, true) })
+		h.await("symlink workspace nested addition unstaged", func() bool {
+			return gitCachedFiles(t, sub) == "keep.txt"
+		})
+		if calls := spy.snapshotCalls(); len(calls) != 1 {
+			t.Fatalf("calls after non-Git symlink nested delete = %+v, want 1", calls)
 		}
 	})
 
@@ -292,8 +340,12 @@ func TestReconcileDeletedSelectionSkippedInSafeMode(t *testing.T) {
 	})
 	h.await("safe mode file deleted", func() bool {
 		_, err := os.Stat(filepath.Join(dir, "safe.txt"))
-		return errors.Is(err, os.ErrNotExist)
+		p.tree.writeMu.Lock()
+		removing := p.tree.removing["safe.txt"]
+		p.tree.writeMu.Unlock()
+		return errors.Is(err, os.ErrNotExist) && removing == 0
 	})
+	h.settleChain()
 	if calls := spy.snapshotCalls(); len(calls) != 0 {
 		t.Fatalf("safe mode calls = %+v, want 0", calls)
 	}

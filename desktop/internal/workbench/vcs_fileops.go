@@ -1310,18 +1310,24 @@ func (a *App) executeVcsTreeRemoval(
 		groupOrder = append(groupOrder, key)
 	}
 	var diskItems []vcsRemovalItem
-	var diskFull []string
 	for _, item := range items {
 		if !item.isPlugin {
 			diskItems = append(diskItems, item)
-			diskFull = append(diskFull, item.fullPath)
 			continue
 		}
 		key := item.targetID + "\x00" + item.root.ID
 		groups[key].items = append(groups[key].items, item)
 	}
 	reconcileKernel := a.kernel
-	reconcile := p.captureDeletedGitSelection(diskFull)
+	reconcileByPath := make(map[string][]deletedGitSelection, len(items))
+	for _, item := range items {
+		if _, seen := reconcileByPath[item.fullPath]; seen {
+			continue
+		}
+		if captured := p.captureDeletedGitSelection([]string{item.fullPath}); len(captured) > 0 {
+			reconcileByPath[item.fullPath] = captured
+		}
+	}
 
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		snapshot.take(ctx, "beforeDelete", paths, nil)
@@ -1407,7 +1413,11 @@ func (a *App) executeVcsTreeRemoval(
 				diskRemoved = true
 			}
 		}
-		reconcileErr := reconcileDeletedGitSelections(ctx, reconcileKernel, reconcile)
+		var finalGroups []deletedGitSelection
+		for _, item := range diskItems {
+			finalGroups = append(finalGroups, reconcileByPath[item.fullPath]...)
+		}
+		reconcileErr := reconcileDeletedGitSelections(ctx, reconcileKernel, mergeDeletedGitSelections(finalGroups))
 
 		return func(a *App) {
 			for _, g := range groups {
