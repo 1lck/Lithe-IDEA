@@ -19,12 +19,16 @@ type release struct {
 }
 
 type result struct {
-	Latest    string   `json:"latest"`
-	Suggested string   `json:"suggested"`
-	Status    string   `json:"status"`
-	Strategy  string   `json:"strategy"`
-	Advice    string   `json:"advice"`
-	Release   *release `json:"release,omitempty"`
+	Latest        string         `json:"latest"`
+	Suggested     string         `json:"suggested"`
+	Status        string         `json:"status"`
+	Strategy      string         `json:"strategy"`
+	Advice        string         `json:"advice"`
+	Release       *release       `json:"release,omitempty"`
+	Candidates    []candidate    `json:"candidates,omitempty"`
+	Compatibility *compatibility `json:"compatibility,omitempty"`
+	Changes       []change       `json:"changes,omitempty"`
+	Advisories    []advisory     `json:"advisories,omitempty"`
 }
 
 func outcome(status string) result { return result{Status: status, Strategy: "none"} }
@@ -76,8 +80,8 @@ func decodeUpdate(raw json.RawMessage) result {
 	// Decode optional metadata separately: even a wrong JSON type must not
 	// invalidate an otherwise usable update.
 	var wire struct {
-		Latest, Suggested, Status, Strategy, Advice string
-		Release                                     json.RawMessage
+		Latest, Suggested, Status, Strategy, Advice             string
+		Release, Candidates, Compatibility, Changes, Advisories json.RawMessage
 	}
 	if len(raw) > maxIPC || json.Unmarshal(raw, &wire) != nil {
 		return outcome("failed")
@@ -95,6 +99,9 @@ func decodeUpdate(raw json.RawMessage) result {
 		if encoded, _ := json.Marshal(v); len(encoded) > maxUpdate {
 			return outcome("failed")
 		}
+	}
+	if v.Latest != "" {
+		v.addMetadata(wire.Candidates, wire.Compatibility, wire.Changes, wire.Advisories)
 	}
 	return v
 }

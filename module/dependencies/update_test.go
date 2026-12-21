@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -20,7 +21,7 @@ func TestOptionalRelease(t *testing.T) {
 			t.Fatalf("release: %s", out)
 		}
 		v.Release = nil
-		if v != base {
+		if !reflect.DeepEqual(v, base) {
 			t.Fatalf("lost update: %v", v)
 		}
 	}
@@ -53,7 +54,7 @@ func TestUpdateValidation(t *testing.T) {
 		{Latest: "1", Status: "current", Strategy: "none"}, {Latest: "2", Status: "changeRange", Strategy: "review"},
 		{Latest: "2", Status: "major", Strategy: "parent"}, {Latest: "2", Suggested: "2", Status: "patch", Strategy: "lock"},
 	} {
-		if got := decodeUpdate(encoded(v)); got != v {
+		if got := decodeUpdate(encoded(v)); !reflect.DeepEqual(got, v) {
 			t.Fatal(got, v)
 		}
 	}
@@ -61,7 +62,7 @@ func TestUpdateValidation(t *testing.T) {
 		outcome("bogus"), {Status: "major", Strategy: "execute", Latest: "x"}, {Status: "patch", Strategy: "manifest", Latest: "1"},
 		{Status: "current", Strategy: "none", Latest: "1\x00"}, {Status: "offline", Strategy: "none", Advice: strings.Repeat("<", 4096)},
 	} {
-		if got := decodeUpdate(encoded(bad)); got != outcome("failed") {
+		if got := decodeUpdate(encoded(bad)); !reflect.DeepEqual(got, outcome("failed")) {
 			t.Fatal(got)
 		}
 	}

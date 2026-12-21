@@ -240,9 +240,11 @@ func TestManualCheck(t *testing.T) {
 		t.Fatal("query without confirmation")
 	}
 	r := p.query(t, npmLookup)
-	p.respond(t, r, update, "发布说明 · 5.8.3")
-	p.expect(t, "补丁更新")
+	p.respond(t, r, update, "补丁更新")
+	p.absent(t, "推荐版本", "示例发布说明", "升级前请运行类型检查。")
 	p.expect(t, "5.8.3")
+	p.click(t, "更新记录")
+	p.expect(t, "发布说明 · 5.8.3")
 	for _, label := range []string{"示例发布说明", "改进类型推断。", "维护者建议", "升级前请运行类型检查。", "来源  https://example.org/releases/5.8.3", "提供者： test.lang.ts · 插件转述，未经独立验证"} {
 		p.expect(t, label)
 	}
@@ -296,7 +298,9 @@ func TestCheckEligibility(t *testing.T) {
 		t.Fatal("private check enabled")
 	}
 	p.click(t, "example.org/lib")
-	p.respond(t, p.query(t, goLookup), `{"latest":"v1.4.0","suggested":"v1.4.0","status":"minor","strategy":"manifest"}`, "未提供官方发布说明")
+	p.respond(t, p.query(t, goLookup), `{"latest":"v1.4.0","suggested":"v1.4.0","status":"minor","strategy":"manifest"}`, "小版本更新")
+	p.click(t, "更新记录")
+	p.expect(t, "未提供官方发布说明")
 	p.click(t, "typescript")
 	p.respond(t, p.query(t, npmLookup), `{"latest":"6.0.0","suggested":"","status":"major","strategy":"review"}`, "大版本更新")
 	p.expect(t, "5.8.2 → 6.0.0")
@@ -368,16 +372,20 @@ func TestReleaseAttribution(t *testing.T) {
 	p.answer(t, desktopSample, "检查更新")
 	const base = `{"latest":"2","suggested":"1.1","status":"major","strategy":"review","advice":"插件原文"`
 	for _, release := range []string{"null", `{}`, `{"version":"2","summary":"无来源"}`, `{"version":"2","url":"http://example.org","summary":"无来源"}`, `{"version":"2","url":"https:///notes","summary":"无来源"}`, `{"version":"3","url":"https://example.org","recommendation":"版本不符"}`} {
-		p.respond(t, p.query(t, goLookup), base+`,"release":`+release+`}`, "未提供官方发布说明")
+		p.respond(t, p.query(t, goLookup), base+`,"release":`+release+`}`, "推荐版本 · 1.1")
 		p.expect(t, "语言插件建议")
 		p.expect(t, "插件原文")
+		p.click(t, "更新记录")
+		p.expect(t, "未提供官方发布说明")
 		for _, forbidden := range []string{"维护者建议", "无来源", "版本不符", "迁移指南", "发布说明 ·"} {
 			if strings.Contains(strings.Join(p.Texts(), " "), forbidden) {
 				t.Fatal(p.Texts())
 			}
 		}
 	}
-	p.respond(t, p.query(t, goLookup), base+`,"release":{"version":"1.1","url":"https://example.org/1.1","summary":"<b>摘要</b>"}}`, "发布说明 · 1.1")
+	p.respond(t, p.query(t, goLookup), base+`,"release":{"version":"1.1","url":"https://example.org/1.1","summary":"<b>摘要</b>"}}`, "推荐版本 · 1.1")
+	p.click(t, "更新记录")
+	p.expect(t, "发布说明 · 1.1")
 	p.expect(t, "<b>摘要</b>")
 	if slices.Contains(p.Texts(), "维护者建议") {
 		t.Fatal(p.Texts())
@@ -390,15 +398,29 @@ func TestLongRelease(t *testing.T) {
 	p.answer(t, desktopSample, "检查更新")
 	p.click(t, "typescript")
 	long := strings.Replace(update, "改进类型推断。", strings.Repeat("较长的发布说明。", 120), 1)
-	p.respond(t, p.query(t, npmLookup), long, "发布说明 · 5.8.3")
-	if hit, ok := p.Hit("检查更新"); ok && hit.Bounds.Y < 360 {
-		t.Fatal("expected action below the fold", hit.Bounds)
+	p.respond(t, p.query(t, npmLookup), long, "补丁更新")
+	p.click(t, "更新记录")
+	p.expect(t, "发布说明 · 5.8.3")
+	if hit, ok := p.Hit("检查更新"); !ok || hit.Bounds.Y >= 360 {
+		t.Fatal("expected pinned action", hit.Bounds)
 	}
+	top := p.painted(t, "发布说明 · 5.8.3").Bounds.Y
+	tab := p.painted(t, "更新记录").Bounds.Y
 	check(t, p.Scroll(gfx.ScrollEvent{X: 720, Y: 250, DeltaY: 5000, Precise: true}))
 	check(t, p.Frame())
 	check(t, p.Rest())
 	p.expect(t, "升级前请运行类型检查。")
 	p.snapshot(t, "scrolled")
+	if p.painted(t, "更新记录").Bounds.Y != tab || p.painted(t, "升级前请运行类型检查。").Bounds.Y >= 320 {
+		t.Fatal("history did not scroll under fixed tabs")
+	}
+	p.click(t, "安全公告")
+	p.expect(t, "未提供安全公告")
+	p.click(t, "更新记录")
+	check(t, p.Rest())
+	if y := p.painted(t, "发布说明 · 5.8.3").Bounds.Y; y != top {
+		t.Fatalf("history offset not reset: %v vs %v", y, top)
+	}
 	p.click(t, "检查更新")
 	p.expect(t, "确认查询")
 }
@@ -443,11 +465,14 @@ func TestNarrow(t *testing.T) {
 	p.click(t, "Check for updates")
 	scrollDown()
 	p.snapshot(t, "narrow")
-	if !strings.Contains(strings.Join(p.Texts(), " "), "This language plugin will handle the query and may access the network:") {
+	if !strings.Contains(strings.Join(p.Texts(), " "), "Plugin may access network: test.lang.ts") {
 		t.Fatal(p.Texts())
 	}
+	p.expect(t, "Cancel")
 	p.click(t, "Confirm query")
-	p.answer(t, update, "Release notes · 5.8.3")
+	p.answer(t, update, "Patch update")
+	p.click(t, "History")
+	p.expect(t, "Release notes · 5.8.3")
 	p.click(t, "Hide details")
 	check(t, p.Rest())
 	p.expect(t, "typescript")
