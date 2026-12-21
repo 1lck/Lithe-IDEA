@@ -390,6 +390,8 @@ func (a *App) runCommand(c command, surface actionSurface) {
 func (a *App) openFindAction() {
 	if p := a.project; p != nil {
 		a.openEverywhere(p)
+	} else {
+		a.everywhereView.actionCache = actionMatchCache{}
 	}
 	a.everywhereView.scope = everywhereScopeActions
 	a.everywhereView.actionSelected = 0

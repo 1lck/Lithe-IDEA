@@ -133,9 +133,6 @@ func TestActionSearchExecutesMatchedCommandAndUsesFreshCommandState(t *testing.T
 	kernel := &recordingActionSearchKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 	h.open(t.TempDir())
-	p := h.app.project
-	logger := &notificationReadLog{}
-	h.app.logSink = logger
 
 	// Verify Enter executes a runnable matched command and closes Search Everywhere.
 	h.app.openFindAction()
@@ -205,7 +202,6 @@ func TestActionSearchExecutesMatchedCommandAndUsesFreshCommandState(t *testing.T
 	if ran != 3 {
 		t.Fatalf("cached command closure ran=%d, want 3 (fresh closure)", ran)
 	}
-	_ = p
 }
 
 func TestActionSearchSlashPrefixInAllScope(t *testing.T) {
@@ -280,9 +276,52 @@ func TestActionSearchFailureFailsClosedAndLogsOncePerSnapshot(t *testing.T) {
 		t.Fatalf("action_search failure logs = %d, want 1 (entries=%+v)", failLogs, entries)
 	}
 
+	// Verify /save reuses the failed "save" snapshot cache in All scope without retrying or re-logging.
+	kernel.takeCalls()
+	beforeCachedSlash := len(logger.snapshot())
+	h.app.everywhereView.scope = 0
+	h.app.everywhereView.query.SetText("/save")
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if got := h.app.effectiveEverywhereScope(); got != 0 {
+		t.Fatalf("effectiveEverywhereScope(/save) on cached error = %d, want 0 (All)", got)
+	}
+	if got := kernel.callCount(); got != 0 {
+		t.Fatalf("cached failed /save called SearchActions %d times, want 0", got)
+	}
+	for _, entry := range logger.snapshot()[beforeCachedSlash:] {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "action_search" {
+			t.Fatalf("cached failed /save logged action_search failure again: %+v", entry)
+		}
+	}
+
+	// Verify a new failed /find query in All scope stays on All, calls Core once, and logs once.
+	kernel.takeCalls()
+	beforeSlash := len(logger.snapshot())
+	h.app.everywhereView.query.SetText("/find")
+	h.app.invalidator.Invalidate()
+	h.settle()
+	if got := h.app.effectiveEverywhereScope(); got != 0 {
+		t.Fatalf("effectiveEverywhereScope(/find) on error = %d, want 0 (All)", got)
+	}
+	if got := kernel.callCount(); got != 1 {
+		t.Fatalf("failed /find retried SearchActions %d times, want 1", got)
+	}
+	slashFailLogs := 0
+	for _, entry := range logger.snapshot()[beforeSlash:] {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "action_search" {
+			slashFailLogs++
+		}
+	}
+	if slashFailLogs != 1 {
+		t.Fatalf("action_search failure logs after failed /find = %d, want 1", slashFailLogs)
+	}
+
 	// Recover once Core succeeds and the query changes.
 	failNext = false
+	h.app.everywhereView.scope = everywhereScopeActions
 	h.app.everywhereView.query.SetText("saveall")
+	h.app.invalidator.Invalidate()
 	h.settle()
 	if h.app.everywhereView.actionCount == 0 {
 		t.Fatal("actionCount stayed 0 after recovery")
@@ -292,6 +331,7 @@ func TestActionSearchFailureFailsClosedAndLogsOncePerSnapshot(t *testing.T) {
 	before := len(logger.snapshot())
 	oversized := strings.Repeat("x", 4097)
 	h.app.everywhereView.query.SetText(oversized)
+	h.app.invalidator.Invalidate()
 	h.settle()
 	h.app.invalidator.Invalidate()
 	h.settle()

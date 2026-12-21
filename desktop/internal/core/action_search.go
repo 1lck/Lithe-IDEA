@@ -23,6 +23,8 @@ func (c ActionSearchCandidate) MarshalJSON() ([]byte, error) {
 // through Core's search.actions rule (case-insensitive, NFC-normalized Unicode
 // subsequence matching after removing query whitespace). It returns zero-based
 // candidate offsets in input order without retaining state or performing I/O.
+// Valid indices are strictly less than len(candidates); any out-of-range index
+// returned by Core is rejected with CodeInvalidRequest.
 func (c *Client) SearchActions(ctx context.Context, query string, candidates []ActionSearchCandidate) ([]int, error) {
 	var result struct {
 		Indices []int `json:"indices"`
