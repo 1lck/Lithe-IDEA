@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ebitengine/purego"
 	"github.com/vivaui/viva/capi"
 )
 
@@ -17,6 +18,7 @@ import (
 // calls for v2. Wake and Failed must be worker-safe;
 // Wake schedules a frame, never synchronously entering View or Close.
 type Options struct {
+	EditorTitle                                         string // Visible document title, empty outside an editor tab.
 	Package, Library, SHA256, PluginID, Surface, Locale string
 	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
 	Wake                                                func()
@@ -37,7 +39,7 @@ type Session struct {
 // must Close even if the surface disappears before the first frame.
 func Open(ctx context.Context, o Options) (*Session, error) {
 	kind, id, _ := strings.Cut(o.Surface, ":")
-	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale, "\x00") {
+	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale+o.EditorTitle, "\x00") {
 		return nil, errors.New("nativeplugin: invalid plugin or surface")
 	}
 	if o.MaxPending > maxPendingLimit {
@@ -76,6 +78,13 @@ func (s *Session) View() error {
 			bindings.Store(slot.Owner(), b)
 			if err := b.bind(s.module.bind, slot.InstancePointer(), slot.Owner()); err != nil {
 				return errors.Join(err, s.closeLocked())
+			}
+		}
+		if title := b.opts.EditorTitle; title != "" && s.module.editorTitle != 0 {
+			var present func(uintptr, string) int32
+			purego.RegisterFunc(&present, s.module.editorTitle)
+			if status := present(slot.InstancePointer(), title); status != 0 {
+				return errors.Join(fmt.Errorf("nativeplugin: editor title rejected (%d)", status), s.closeLocked())
 			}
 		}
 	}

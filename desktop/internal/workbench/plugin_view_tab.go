@@ -108,7 +108,9 @@ func (a *App) openPluginViewTab(p *project, request pluginservice.PluginViewRequ
 		title = window.Title
 	}
 	for _, tab := range p.pluginViewTabs.list {
-		if tab.pluginID == request.PluginID && tab.viewID == request.ViewID {
+		// Native documents have separate presentation state per visible title.
+		// Declarative views retain their single instance and can be renamed.
+		if tab.pluginID == request.PluginID && tab.viewID == request.ViewID && (window.NativeView == nil || tab.title == title) {
 			tab.title = title
 			a.selectPluginViewTab(p, tab.id)
 			return nil
@@ -168,7 +170,7 @@ func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
 		tab.end()
 	}
 	if tab.view == nil {
-		tab.view = a.newPluginView(p, &tab.window)
+		tab.view = a.newPluginView(p, &tab.window, tab.title)
 	}
 	ui.KeyInt(tab.id)
 	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() {

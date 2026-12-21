@@ -1,6 +1,9 @@
-# Read-only inputs. Host and Core are Git objects, never the mutable checkout.
-host_rev=9c72f22bc7f843046a8f0625bed83a78dae363bc
-core_rev=86724efaf72ce5a9cc4511df97b7799555219ac5
+# Package inputs use Git objects. Integration tests also verify the two
+# desktop editor adapter files by digest before compiling the harness.
+host_rev=e0944a1a0eae32c4f54b9f50dc47691490fd4ea5
+core_rev=30d3493d6ec8f66a87a1bace826b479421dcd8c8
+editor_bridge_sha=6ccfa4056b83096e23a0598d4f0875fdbd0303a67bdc2ddae81076d6c0193a07
+editor_loader_sha=c77aa281bdf6f0e5435ed6859ea033b29f929a163903f2e95ea18259fe60a4e6
 native_sha=6a1a34f377d2222fb142ca30e82245e1dff6afdbe727c623da48effb5e086000
 viva_sha=0653e29ab69e44995e5d16f25f0e8ec99ece81cb6cc9f0b58f8c11e8402e7459
 # Minimum Zig version. Any installed Zig at or above it is accepted.

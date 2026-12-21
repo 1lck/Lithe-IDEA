@@ -4,7 +4,7 @@
   "group": "插件界面",
   "capability": "工具窗口和设置区域支持经验证的官方预装持续授权，普通安装或重装按次或按会话授权。",
   "owner": "Plugin Platform",
-  "verification": "安装及更新审查未展开时核对风险、库路径和 SHA-256；分别打开工具窗口与设置区域，确认预装可直接加载，禁用时拒绝，重新启用、重启和批准的可信更新保留授权；卸载或手工删除后重装须重新授权。普通授权按次或按会话生效，关闭后释放，迟到结果不挂载。更换库或摘要后检查旧审批失效。原生业务调用不设截止时间；确认主动取消和关闭视图均取消在途请求，迟到回复不影响下一次调用，声明式视图仍受原有时限约束。授权弹窗核对磁盘绝对路径与 SHA-256 的单行显示、仅图标复制按钮、触控板/拖拽/键盘横向滚动，以及取消、Esc、遮罩和关闭不授权后可重开；失败态自动重开并显示原因。安装与批量更新确认的原生警告与授权弹窗提示条一致。macOS 打包产物核对加固运行时签名带 disable-library-validation entitlement；Linux 在 noexec 临时目录下核对快照改用运行时或缓存目录。",
+  "verification": "从工具窗口打开两个不同标题的原生编辑器标签，核对各自收到对应标题；重开同一标题应聚焦已有标签，关闭其中一个不影响另一标签和侧栏；未实现可选标题钩子的旧视图仍可加载。安装及更新审查未展开时核对风险、库路径和 SHA-256；分别打开工具窗口与设置区域，确认预装可直接加载，禁用时拒绝，重新启用、重启和批准的可信更新保留授权；卸载或手工删除后重装须重新授权。普通授权按次或按会话生效，关闭后释放，迟到结果不挂载。更换库或摘要后检查旧审批失效。原生业务调用不设截止时间；确认主动取消和关闭视图均取消在途请求，迟到回复不影响下一次调用，声明式视图仍受原有时限约束。授权弹窗核对磁盘绝对路径与 SHA-256 的单行显示、仅图标复制按钮、触控板/拖拽/键盘横向滚动，以及取消、Esc、遮罩和关闭不授权后可重开；失败态自动重开并显示原因。安装与批量更新确认的原生警告与授权弹窗提示条一致。macOS 打包产物核对加固运行时签名带 disable-library-validation entitlement；Linux 在 noexec 临时目录下核对快照改用运行时或缓存目录。",
   "notes": "原生代码在宿主进程内执行，不受沙箱隔离。安装审批不能代替每次显示时的运行授权；无头测试不代替各平台原生窗口验收。macOS 打包由 viva.toml 的 [mac] entitlements 统一携带库验证例外，ad-hoc 与 Developer ID 签名都需要。",
   "macos": {
     "implementationStatus": "implemented",
@@ -12,6 +12,7 @@
     "evidence": [
       "desktop/entitlements.macos.plist",
       "desktop/viva.toml",
+      "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/nativeplugin/loader.go",
       "desktop/internal/nativeplugin/loader_darwin.go",
       "desktop/internal/nativeplugin/loader_unix.go",
@@ -34,6 +35,7 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/nativeplugin/loader.go",
       "desktop/internal/nativeplugin/loader_windows.go",
       "desktop/internal/nativeplugin/nativeplugin_test.go",
@@ -50,6 +52,7 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/nativeplugin/loader.go",
       "desktop/internal/nativeplugin/loader_linux.go",
       "desktop/internal/nativeplugin/loader_unix.go",
