@@ -733,12 +733,11 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 // openSettingsLink opens a link of the settings window, such as the About page's, in the
 // browser. When the system cannot, the window says so and the log records why.
 func (a *App) openSettingsLink(address string) {
+	a.performed("settings.openLink", surfaceButton)
 	if err := openURL(address); err != nil {
 		a.operationFailed("settings_open_link", err)
-		a.notifyError(i18n.SharedFormat(a.language(), "desktop.terminal.openLinkFailed", map[string]string{"reason": err.Error()}))
-		return
+		a.notifyError(i18n.SharedFormat(a.language(), "desktop.settings.openLinkFailed", map[string]string{"reason": err.Error()}))
 	}
-	a.performed("settings.openLink", surfaceButton)
 }
 
 func (a *App) gitExecutablePath() string {
