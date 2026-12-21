@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -273,6 +274,9 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 
 		linkWS := filepath.Join(t.TempDir(), "ws-link")
 		if err := os.Symlink(realWS, linkWS); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("directory symlink unavailable: %v", err)
+			}
 			t.Fatal(err)
 		}
 		base := gitKernel{core.NewClient()}
