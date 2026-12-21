@@ -386,8 +386,9 @@ func TestVcsTreeStatusColorsProjectTreeFromProviderStatus(t *testing.T) {
 		t.Fatalf("treeTextColor(compact leaf %q) = %+v, want %+v", leaf.path, got, want)
 	}
 
-	// Directory metadata tint must not override plugin VCS status, whereas Excluded stays Subtle
-	// and non-VCS directories keep readable metadata tint.
+	// Directory metadata tint must not override plugin VCS status; a manual exclusion no longer
+	// grays the text (IDEA marks it with an excluded icon), so VCS status still wins, and
+	// non-VCS directories keep readable metadata tint.
 	if p.indexing.presentation == nil {
 		p.indexing.presentation = map[string]core.ResolvedDirectoryEntry{}
 	}
@@ -405,8 +406,8 @@ func TestVcsTreeStatusColorsProjectTreeFromProviderStatus(t *testing.T) {
 	}(); got != want {
 		t.Fatalf("treeDisplayTextColor(non-VCS logs with tint) = %+v, want metadata tint %+v", got, want)
 	}
-	if got, want := h.app.treeDisplayTextColor(p, p.tree.find("src"), excludedEntry, true), h.app.colors.Subtle; got != want {
-		t.Fatalf("treeDisplayTextColor(manual excluded src) = %+v, want Subtle %+v", got, want)
+	if got, want := h.app.treeDisplayTextColor(p, p.tree.find("src"), excludedEntry, true), h.app.colors.treeStatusColor("M"); got != want {
+		t.Fatalf("treeDisplayTextColor(manual excluded src) = %+v, want VCS status %+v", got, want)
 	}
 	vcsExcluded := core.ResolvedDirectoryEntry{Excluded: true, Source: "vcs"}
 	if got, want := h.app.treeDisplayTextColor(p, p.tree.find("src"), vcsExcluded, true), h.app.colors.GitIgnored; got != want {
@@ -446,6 +447,10 @@ type realGitStatusKernel struct {
 
 func (k *realGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
 	return k.Client.GitStatus(ctx, root)
+}
+
+func (k *realGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatusWithIgnored(ctx, root)
 }
 
 func TestVcsTreeStatusRespectsNestedGitAndAmbiguousOwnership(t *testing.T) {
@@ -1147,5 +1152,53 @@ func TestVcsTreeStatusRejectsInvalidOwnerPathsAndCompactsChainHighestRank(t *tes
 	}
 	if letter, ok := proj.treeNodeVcsStatus(abc); !ok || letter != "!" {
 		t.Fatalf("treeNodeVcsStatus(compacted chain with outer conflict) = (%q, %v), want (!, true)", letter, ok)
+	}
+}
+
+func TestGitIgnoredPathsColorTreeRows(t *testing.T) {
+	requireTestGit(t)
+	h := newRealGitProviderHarness(t, vcsTreeFixtureManifest)
+	root := t.TempDir()
+
+	gitRun(t, root, "init")
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.log\nbuild/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("initial\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, root, "add", ".gitignore", "README.md")
+	gitRun(t, root, "commit", "-m", "initial")
+	if err := os.WriteFile(filepath.Join(root, "single.log"), []byte("ignored file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "build"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "build", "out.txt"), []byte("ignored dir\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h.open(root)
+	if err := h.driver.Resize(1280, 1200); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	p := h.app.project
+	h.await("git status with ignored paths settled", func() bool {
+		return p.git.loaded && p.git.tree["single.log"] == "I"
+	})
+	h.chromeAction(core.SetChromeOpen(itemProject, true))
+	h.await("project tree loaded", func() bool { return p.tree.root != nil && p.tree.root.listed })
+	h.settle()
+
+	for _, rel := range []string{"single.log", "build"} {
+		n := p.tree.find(rel)
+		if n == nil {
+			t.Fatalf("tree node %q missing", rel)
+		}
+		if got, want := treeColorOnly(h.app.treeTextColor(p, n)), h.app.colors.GitIgnored; got != want {
+			t.Fatalf("treeTextColor(%q) = %+v, want GitIgnored %+v", rel, got, want)
+		}
 	}
 }

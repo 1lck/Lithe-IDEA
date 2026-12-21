@@ -32,6 +32,10 @@ func (k *testKernel) GitStatus(context.Context, string) (core.GitStatus, error) 
 	return k.status, nil
 }
 
+func (k *testKernel) GitStatusWithIgnored(context.Context, string) (core.GitStatus, error) {
+	return k.status, nil
+}
+
 func (k *testKernel) RemoteListWSLDistributions(context.Context) (core.RemoteWSLDistributions, error) {
 	return core.RemoteWSLDistributions{}, nil
 }

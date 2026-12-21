@@ -20,18 +20,21 @@ func TestNewTreeStatusIndexesChangesForTheProjectRoot(t *testing.T) {
 			{Path: "gone.txt", Status: " D"},
 			{Path: "old/name.go", Status: "R ", OriginalPath: "old/before.go"},
 		},
+		IgnoredPaths: []string{"logs/ignored.log", "build/"},
 	}
 	index := newTreeStatus("/work/project", status)
 	want := map[string]string{
-		"src/app.go":     "M",
-		"src":            "M",
-		"src/util/x.go":  "A",
-		"src/util":       "A",
-		"docs/readme.md": "?",
-		"docs":           "?",
-		"gone.txt":       "D",
-		"old/name.go":    "R",
-		"old":            "R",
+		"src/app.go":       "M",
+		"src":              "M",
+		"src/util/x.go":    "A",
+		"src/util":         "A",
+		"docs/readme.md":   "?",
+		"docs":             "?",
+		"gone.txt":         "D",
+		"old/name.go":      "R",
+		"old":              "R",
+		"logs/ignored.log": "I",
+		"build":            "I",
 	}
 	for path, letter := range want {
 		if got := index[path]; got != letter {
@@ -73,6 +76,7 @@ func TestTreeStatusLetterReadsBothSidesOfAChange(t *testing.T) {
 		want   string
 	}{
 		{core.GitChange{Status: "??", Untracked: true}, "?"},
+		{core.GitChange{Status: "!!"}, "I"},
 		{core.GitChange{Status: "UU"}, "!"},
 		{core.GitChange{Status: "AA"}, "!"},
 		{core.GitChange{Status: "R ", Staged: true}, "R"},
