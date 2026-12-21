@@ -126,6 +126,20 @@ func (p *panel) press(t *testing.T, text string) {
 	check(t, capi.LastError())
 }
 
+// icon presses an icon-only button by its accessible name, which is also its
+// tooltip. Its label text paints transparent, so the icon is what is visible.
+func (p *panel) icon(t *testing.T, label string) {
+	t.Helper()
+	check(t, p.ClickLabel(label))
+	check(t, p.Frame())
+	check(t, capi.LastError())
+}
+
+func (p *panel) hasButton(label string) bool {
+	_, ok := p.Hit(label)
+	return ok
+}
+
 func (p *panel) answer(t *testing.T, r requestProbe, data, want string) {
 	t.Helper()
 	for {
@@ -185,9 +199,9 @@ func (p *panel) answerRepos(t *testing.T, data string) requestProbe {
 }
 
 func TestPanelCancelRetry(t *testing.T) {
-	for _, tc := range []struct{ locale, cancel, cancelled, refresh, back string }{
-		{"en-US", "Cancel", "Cancelled. Refresh to retry.", "Refresh", "Back"},
-		{"zh-CN", "取消", "已取消。可刷新重试。", "刷新", "返回"},
+	for _, tc := range []struct{ locale, cancel, cancelled, refresh, back, filters, state, show string }{
+		{"en-US", "Cancel", "Cancelled. Refresh to retry.", "Refresh", "Back", "Filter issues and pull requests", "Pull request state", "Show results (2)"},
+		{"zh-CN", "取消", "已取消。可刷新重试。", "刷新", "返回", "筛选议题和拉取请求", "拉取请求状态", "查看 2 条"},
 	} {
 		for _, mode := range []string{"light", "dark"} {
 			prefix := tc.locale + "-" + mode
@@ -195,16 +209,20 @@ func TestPanelCancelRetry(t *testing.T) {
 				p := openPanel(t, tc.locale, mode == "dark")
 				list := p.answerRepos(t, noRepos)
 				p.shot(t, prefix+"-pending")
-				p.press(t, tc.cancel)
+				p.icon(t, tc.cancel)
 				receive(t, list.cancelled)
 				p.expect(t, tc.cancelled)
-				p.press(t, tc.refresh)
+				p.icon(t, tc.refresh)
 				retry := receive(t, p.requests)
 				if list.name != "github.list" || retry.name != list.name || string(retry.args) != string(list.args) {
 					t.Fatal("refresh did not retry the cancelled list")
 				}
 				p.answer(t, retry, pulls, "Add keyboard navigation")
 				p.shot(t, prefix+"-list")
+				p.press(t, tc.filters)
+				p.expect(t, tc.state)
+				p.shot(t, prefix+"-filter")
+				p.press(t, tc.show)
 				title, err := p.Locate("Add keyboard navigation")
 				check(t, err)
 				found := false
@@ -224,10 +242,10 @@ func TestPanelCancelRetry(t *testing.T) {
 				if r.name != "github.detail" || !strings.Contains(string(r.args), `"number":73`) {
 					t.Fatalf("unexpected detail: %s %s", r.name, r.args)
 				}
-				p.press(t, tc.cancel)
+				p.icon(t, tc.cancel)
 				receive(t, r.cancelled)
 				p.expect(t, tc.cancelled)
-				p.press(t, tc.refresh)
+				p.icon(t, tc.refresh)
 				p.answer(t, receive(t, p.requests), detail, "Navigate the list with arrow keys.")
 				p.shot(t, prefix+"-detail")
 				p.press(t, tc.back)
@@ -240,7 +258,7 @@ func TestPanelCancelRetry(t *testing.T) {
 func TestRepositoryAndFilter(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), empty, "No matching pull requests or issues.")
-	p.press(t, "Add repositories")
+	p.icon(t, "Add repositories")
 	check(t, p.ClickLabel("Repositories"))
 	check(t, p.Type("demo/repo"))
 	check(t, p.Frame())
@@ -275,9 +293,28 @@ func TestRepositoryAndFilter(t *testing.T) {
 	p.expect(t, "#88")
 }
 
+func TestToolbarIconButtons(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), empty, "No matching pull requests or issues.")
+	var row float32
+	for _, label := range []string{"Inbox", "New PR", "Add repositories", "Refresh"} {
+		hit, ok := p.Hit(label)
+		if !ok {
+			t.Fatalf("toolbar icon button %q has no accessible name", label)
+		}
+		center := hit.Bounds.Y + hit.Bounds.Height/2
+		if row == 0 {
+			row = center
+		} else if center < row-1 || center > row+1 {
+			t.Fatalf("toolbar icon button %q sits on another row: %.1f vs %.1f", label, center, row)
+		}
+	}
+}
+
 func TestNavigation(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.press(t, "Filter issues and pull requests")
 	check(t, p.ClickLabel("Pull request state"))
 	check(t, p.Frame())
 	check(t, p.ClickLabel("Closed"))
@@ -493,11 +530,11 @@ func TestMergeShowsGitHubReason(t *testing.T) {
 func TestMergeKeepsReviewedInboxTarget(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	first := p.answerRepos(t, noRepos)
-	p.press(t, "Inbox")
+	p.icon(t, "Inbox")
 	receive(t, first.cancelled)
 	inbox := strings.Replace(pulls, `"number":73`, `"number":73,"repo":"other/tool"`, 1)
 	p.answer(t, receive(t, p.requests), inbox, "Add keyboard navigation")
-	p.press(t, "Refresh")
+	p.icon(t, "Refresh")
 	refresh := receive(t, p.requests)
 	// The previous snapshot is still interactive while the inbox refreshes.
 	p.press(t, "Add keyboard navigation")
@@ -530,7 +567,7 @@ func TestMergeRequiresReviewedHead(t *testing.T) {
 		if tc.sha != headSHA && p.HasText("Check out") {
 			t.Fatal("offered checkout without a valid head SHA")
 		}
-		p.press(t, "Refresh")
+		p.icon(t, "Refresh")
 	}
 	p.answer(t, receive(t, p.requests), commented, "Merge")
 }
@@ -580,7 +617,11 @@ func TestCheckoutPreviewLifecycle(t *testing.T) {
 	}
 	for _, leave := range []string{"Cancel", "Refresh", "Back"} {
 		r := start()
-		p.press(t, leave)
+		if leave == "Refresh" {
+			p.icon(t, leave)
+		} else {
+			p.press(t, leave)
+		}
 		receive(t, r.cancelled)
 		if leave == "Back" {
 			p.press(t, "Add keyboard navigation")
@@ -628,8 +669,8 @@ func TestCheckoutPreviewLifecycle(t *testing.T) {
 
 func TestCreatePullRequest(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	p.answer(t, p.answerRepos(t, noRepos), pulls, "New PR")
-	p.press(t, "New PR")
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+	p.icon(t, "New PR")
 	br := receive(t, p.requests)
 	if br.name != "github.branch" {
 		t.Fatalf("expected github.branch on New PR, got %s %s", br.name, br.args)
@@ -664,8 +705,8 @@ func TestCreatePullRequest(t *testing.T) {
 
 func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
 	p := openPanel(t, "en-US", false)
-	p.answer(t, p.answerRepos(t, noRepos), pulls, "New PR")
-	p.press(t, "New PR")
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "")
+	p.icon(t, "New PR")
 	br := receive(t, p.requests)
 	if br.name != "github.branch" {
 		t.Fatalf("expected github.branch, got %s %s", br.name, br.args)
@@ -701,7 +742,7 @@ func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
 func TestInboxFilters(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	first := p.answerRepos(t, noRepos)
-	p.press(t, "Inbox")
+	p.icon(t, "Inbox")
 	receive(t, first.cancelled)
 	inbox := `{"repo":"other/tool","items":[` +
 		`{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested","labels":["parser"],"assignees":[],"reviewers":["dev"]},` +
@@ -748,7 +789,7 @@ func TestPRListPaging(t *testing.T) {
 			p := openPanel(t, "en-US", tc.kind == "files")
 			list := p.answerRepos(t, noRepos)
 			if tc.kind == "files" {
-				p.press(t, "Inbox")
+				p.icon(t, "Inbox")
 				receive(t, list.cancelled)
 				list = receive(t, p.requests)
 			}
@@ -787,16 +828,16 @@ func TestPRListPaging(t *testing.T) {
 func TestInboxAndFiles(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	first := p.answerRepos(t, noRepos)
-	p.press(t, "Inbox")
+	p.icon(t, "Inbox")
 	receive(t, first.cancelled)
 	inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"none"}],"hasNext":false,"viewer":"dev"}`
 	p.answer(t, receive(t, p.requests), inbox, "Review the parser")
 	p.expect(t, "other/tool")
 	p.expect(t, "#5")
 	p.expect(t, "@kim")
-	p.press(t, "Mark all as read")
+	p.icon(t, "Mark all as read")
 	check(t, p.Rest())
-	if p.shows(t, "Mark all as read") {
+	if p.hasButton("Mark all as read") {
 		t.Fatal("mark all as read left unread items")
 	}
 	p.expect(t, "other/tool")
@@ -841,14 +882,14 @@ func TestPR3243Regressions(t *testing.T) {
 	t.Run("refresh-in-inbox-detail-does-not-panic", func(t *testing.T) {
 		p := openPanel(t, "en-US", false)
 		first := p.answerRepos(t, noRepos)
-		p.press(t, "Inbox")
+		p.icon(t, "Inbox")
 		receive(t, first.cancelled)
 		inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested"}],"hasNext":false,"viewer":"dev"}`
 		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
 		p.press(t, "Review the parser")
 		p.answer(t, receive(t, p.requests), `{"title":"Review the parser","body":"ok","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","branch":"kim:parser → main","comments":[],"moreComments":false}`, "No comments.")
 		// Refresh while viewing a detail in Inbox must not panic on null item.
-		p.press(t, "Refresh")
+		p.icon(t, "Refresh")
 		p.answer(t, receive(t, p.requests), inbox, "Review the parser")
 	})
 
@@ -868,7 +909,7 @@ func TestPR3243Regressions(t *testing.T) {
 		p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
 
 		// Enter inbox, apply a filter, then Back to repository view: filter must not leak.
-		p.press(t, "Inbox")
+		p.icon(t, "Inbox")
 		inbox := `{"repo":"other/tool","items":[{"number":5,"title":"Review the parser","state":"open","url":"https://github.com/other/tool/pull/5","author":"kim","repo":"other/tool","pull":true,"updatedAt":"2026-12-19T10:00:00Z","reviewStatus":"reviewRequested"}],"hasNext":false,"viewer":"dev"}`
 		// Two targets: registered demo/repo + origin "".
 		r1 := receive(t, p.requests)
@@ -880,13 +921,14 @@ func TestPR3243Regressions(t *testing.T) {
 		check(t, p.Type("@kim"))
 		check(t, p.Frame())
 		p.press(t, "Show results (1)")
-		p.press(t, "Back")
+		p.icon(t, "Back")
 		p.answer(t, receive(t, p.requests), pulls, "Add keyboard navigation")
 	})
 
 	t.Run("closed-pager-preserves-state", func(t *testing.T) {
 		p := openPanel(t, "en-US", false)
 		p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+		p.press(t, "Filter issues and pull requests")
 		check(t, p.ClickLabel("Pull request state"))
 		check(t, p.Frame())
 		check(t, p.ClickLabel("Closed"))

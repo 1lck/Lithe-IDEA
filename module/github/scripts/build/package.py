@@ -1,9 +1,12 @@
-"""Render the final manifest and assemble only the three shipping files."""
+"""Render the final manifest and assemble only the shipping files."""
 
 import hashlib
 import sys
 import zipfile
 from pathlib import Path
+
+# Package icons the manifest names, relative to the package root.
+ICONS = ('icons/github.svg',)
 
 
 def render(root, library, backend):
@@ -19,7 +22,9 @@ def assemble(root, library, backend, archive):
     # Windows stat() doesn't expose Unix modes. Store portable regular-file
     # metadata explicitly so Unix unpackers restore the backend execute bit.
     with zipfile.ZipFile(archive, 'x') as bundle:
-        for name, mode in [('plugin.json', 0o100644), (library, 0o100755), (backend, 0o100755)]:
+        entries = [('plugin.json', 0o100644), (library, 0o100755), (backend, 0o100755)]
+        entries += [(name, 0o100644) for name in ICONS]
+        for name, mode in entries:
             info = zipfile.ZipInfo(name)
             info.create_system = 3
             info.external_attr = mode << 16

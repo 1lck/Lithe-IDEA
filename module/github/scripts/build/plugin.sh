@@ -113,7 +113,8 @@ fi
 
 target=(-target "$triple" -mcpu=baseline -lc -O ReleaseSafe)
 pkg="$work/package"
-mkdir -p "$pkg/lib"
+mkdir -p "$pkg/lib" "$pkg/icons"
+cp icons/github.svg "$pkg/icons/github.svg"
 lib="$pkg/$library"
 # Translate the pinned headers for the same target as the Zig C ABI exports.
 printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
