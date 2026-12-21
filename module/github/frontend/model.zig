@@ -1264,6 +1264,7 @@ pub const PaintIcon = struct {
     view_box: f32,
     stroke: f32,
     size: f32,
+    accent: bool = false,
 };
 pub const max_paint_icons = 12;
 
@@ -1276,6 +1277,9 @@ pub const Instance = struct {
     paint_icons: [max_paint_icons]PaintIcon = undefined,
     zh: bool = false,
     clear_filter: bool = false,
+    // The search field stays hidden until Cmd+F opens it for the current list.
+    search_open: bool = false,
+    focus_search: bool = false,
     copy: enum { idle, copied, failed } = .idle,
     body_start: usize = 0,
     body_seq: u64 = 0,
