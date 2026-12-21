@@ -491,8 +491,9 @@ func (a *App) drawRunConfigStepsChooser(p *project, steps *runConfigSteps, ancho
 					duplicate := slices.ContainsFunc(items, func(entry core.RunBeforeLaunchEntry) bool {
 						return entry.Task == nil && entry.ConfigurationID == candidateID
 					})
-					if replace >= 0 && replace < len(items) {
-						if duplicate && (items[replace].Task != nil || items[replace].ConfigurationID != candidateID) {
+					if replace >= 0 {
+						if replace >= len(items) || items[replace].Task != nil || (duplicate && items[replace].ConfigurationID != candidateID) {
+							steps.replace = -1
 							return false
 						}
 						a.performed("run.configuration.form.beforeLaunch.replace", surfaceButton)
@@ -615,11 +616,7 @@ func (a *App) drawRunConfigTask(p *project) {
 		return
 	}
 	if !p.runConfigs.dialog.open {
-		ui.After(func() {
-			if a.project == p && p.runConfigs.task == t {
-				p.closeRunConfigTask(t)
-			}
-		})
+		p.closeRunConfigTask(t)
 		return
 	}
 	language := a.language()

@@ -210,12 +210,23 @@ func TestBuildTreeRunMarkUsesNativeButtonBaseAndPreservesDisabledPassthrough(t *
 
 	// While busy, task triangle stays non-interactive so clicks fall through to the row.
 	var op *buildOperation
-	h.app.post(func(a *App) { op = a.beginBuildOperation(p, "build", "vet", "", nil) })
+	h.app.post(func(a *App) {
+		p.build.taskID = ""
+		op = a.beginBuildOperation(p, "build", "vet", "", nil)
+	})
 	h.settle()
 	for _, hit := range h.driver.Snapshot().Hits {
 		if !hit.IsLabel && hit.Label == label {
 			t.Fatalf("busy task triangle exposed interactive hit %+v", hit)
 		}
+	}
+	h.sendClick(center(markHit.Bounds))
+	h.settle()
+	if p.build.taskID != "vet" {
+		t.Fatalf("click on busy task triangle did not fall through to select row: taskID=%q, want vet", p.build.taskID)
+	}
+	if len(kernel.requests) != 0 {
+		t.Fatalf("click on busy task triangle dispatched %d build plan requests, want 0", len(kernel.requests))
 	}
 	h.app.post(func(a *App) { a.finishBuildTask(p, op, json.RawMessage(`{"exitCode":0}`)) })
 	h.settle()
@@ -362,6 +373,40 @@ func TestRunConfigBusySelectsAndBeforeLaunchMenusCloseImmediately(t *testing.T) 
 			t.Fatalf("Before Launch chooser stayed open while saving: menu=%v choose=%v replace=%d", e.beforeLaunch.menu, e.beforeLaunch.choose, e.beforeLaunch.replace)
 		}
 	})
+
+	t.Run("stale-replace-rejected", func(t *testing.T) {
+		h, _, e, _ := openEditor(t)
+		addLabel := i18n.Shared(h.app.language(), "desktop.runConfig.beforeLaunchAdd")
+		scrollRunConfigPaneToHit(t, h, addLabel, func() (gfx.Hit, bool) { return h.findPageHit(addLabel) }, 220, false)
+		h.app.post(func(a *App) {
+			e.beforeLaunchCandidates = []core.RunConfigurationName{{ID: "user:other", Name: "Other Config"}}
+			e.beforeLaunch.items = nil
+			e.beforeLaunch.choose = true
+			e.beforeLaunch.replace = 5
+		})
+		h.settle()
+		h.sendClick(center(h.pageHit("Other Config").Bounds))
+		h.settle()
+		if len(e.beforeLaunch.items) != 0 {
+			t.Fatalf("out-of-bounds replace appended item instead of rejecting: %+v", e.beforeLaunch.items)
+		}
+		if e.beforeLaunch.choose || e.beforeLaunch.replace != -1 {
+			t.Fatalf("rejected out-of-bounds replace left chooser state open: choose=%v replace=%d", e.beforeLaunch.choose, e.beforeLaunch.replace)
+		}
+
+		taskStep := &core.RunTaskStep{Name: "Task Step"}
+		h.app.post(func(a *App) {
+			e.beforeLaunch.items = []core.RunBeforeLaunchEntry{{Task: taskStep}}
+			e.beforeLaunch.choose = true
+			e.beforeLaunch.replace = 0
+		})
+		h.settle()
+		h.sendClick(center(h.pageHit("Other Config").Bounds))
+		h.settle()
+		if len(e.beforeLaunch.items) != 1 || e.beforeLaunch.items[0].Task == nil {
+			t.Fatalf("stale replace targeting task step overwrote it: %+v", e.beforeLaunch.items)
+		}
+	})
 }
 
 func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing.T) {
@@ -377,19 +422,28 @@ func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing
 		t.Fatalf("unexpected run mark role: %+v", markHit)
 	}
 
-	// Simulate switching to another project inside the window while a stale delete confirmation
-	// and task edit modal are referenced by p: neither should crash or mutate when clicked on the
-	// active project.
-	h.app.post(func(a *App) {
-		p.runConfigs.deleting = &runConfigDeletion{id: "user:stale", name: "stale"}
+	cancelLabel := i18n.Shared(h.app.language(), "desktop.git.cancel")
+	stale := &runConfigDeletion{id: "user:stale", name: "stale"}
+	other := &project{root: filepath.Join(t.TempDir(), "other"), ctx: t.Context()}
+	t.Cleanup(func() {
+		h.app.post(func(a *App) {
+			if a.project == other {
+				a.project = p
+			}
+		})
 	})
-	h.settle()
-	other := &project{root: filepath.Join(t.TempDir(), "other")}
 	h.app.post(func(a *App) {
+		p.runConfigs.deleting = stale
 		a.project = other
 	})
-	// Restore p cleanly after verifying delete modal guard with pointer swap.
-	cancelLabel := i18n.Shared(h.app.language(), "desktop.git.cancel")
+	h.settle()
+	if p.runConfigs.deleting != stale {
+		t.Fatalf("switching away from project cleared stale delete confirmation: %+v", p.runConfigs.deleting)
+	}
+	if _, visible := h.findPageHit(cancelLabel); visible {
+		t.Fatal("stale delete confirmation stayed visible after switching to another project")
+	}
+
 	h.app.post(func(a *App) {
 		a.project = p
 	})
@@ -401,18 +455,34 @@ func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing
 		t.Fatal("cancel did not clear delete confirmation")
 	}
 
-	// Verify run mark remains safe and does not double-dispatch when busy flips.
+	// Verify Before Launch task modal auto-closes when its dialog closes on the owning project.
+	task := &runConfigTaskEdit{
+		steps: &runConfigSteps{},
+		index: -1,
+		kind:  core.RunTaskKind{DisplayName: "Fixture Task"},
+		form:  &runConfigForm{open: true, texts: map[string]*string{}, flags: map[string]*bool{}},
+	}
 	h.app.post(func(a *App) {
-		op := a.beginBuildOperation(p, "build", "vet", "", nil)
-		a.finishBuildTask(p, op, json.RawMessage(`{"exitCode":0}`))
+		p.runConfigs.dialog.open = true
+		p.runConfigs.task = task
 	})
 	h.settle()
+	if p.runConfigs.task != task {
+		t.Fatal("task modal closed unexpectedly while dialog was open")
+	}
+	h.app.post(func(a *App) {
+		p.runConfigs.dialog.open = false
+	})
+	h.settle()
+	if p.runConfigs.task != nil {
+		t.Fatal("task modal did not auto-close after dialog closed")
+	}
+
+	// Verify run mark remains an accessible native RoleButton with no spurious dispatch.
 	if len(kernel.requests) != 0 {
 		t.Fatalf("unexpected build plan requests during guard test: %d", len(kernel.requests))
 	}
-
-	// Verify build arrow and run mark remain accessible native RoleButton controls.
 	if got := firstNonLabelHit(t, h, label); got.Role != gfx.RoleButton {
-		t.Fatalf("unexpected run mark role after busy cycle: %+v", got)
+		t.Fatalf("unexpected run mark role after guard checks: %+v", got)
 	}
 }
