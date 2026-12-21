@@ -210,6 +210,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
+		"workbench.notifications.reduceReadState",
 	} {
 		if !payloadOnlyCommands[command] {
 			t.Fatalf("%s missing from payloadOnlyCommands", command)
@@ -236,6 +237,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if _, err := client.MergeWorkspaceHistories(detachedCtx, []WorkspaceHistory{{ID: "alpha", Complete: true}}); err != nil {
 		t.Fatalf("MergeWorkspaceHistories with detached remote workspace failed: %v", err)
+	}
+	if _, err := client.ReduceNotificationReadState(detachedCtx, NotificationReadState{}, NotificationArrived(1, nil, false)); err != nil {
+		t.Fatalf("ReduceNotificationReadState with detached remote workspace failed: %v", err)
 	}
 }
 

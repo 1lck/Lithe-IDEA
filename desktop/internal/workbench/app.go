@@ -72,6 +72,7 @@ type Kernel interface {
 	GitCheckoutBranch(ctx context.Context, text string) (string, error)
 	GitDirectoryPointer(ctx context.Context, text string) (string, error)
 	ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error)
+	ReduceNotificationReadState(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error)
 	NormalizeWorkspaceSession(ctx context.Context, session core.WorkspaceSession) (core.WorkspaceSession, error)
 	PlanWorkspaceSessionRestore(ctx context.Context, req core.WorkspaceSessionRestoreRequest) (core.WorkspaceSessionRestorePlan, error)
 	GitStatus(ctx context.Context, root string) (core.GitStatus, error)
@@ -2148,7 +2149,11 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.searchView.reset()
 		a.openTerminals(p)
 		a.openingRoot = ""
+		wasNotificationsVisible := a.notificationsToolVisible()
 		a.project = p
+		if !wasNotificationsVisible && a.notificationsToolVisible() {
+			a.markNotificationsRead()
+		}
 		if a.sessions != nil {
 			a.sessions.noteProjectOpened(a)
 		}
