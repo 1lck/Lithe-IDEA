@@ -50,6 +50,10 @@ type Config struct {
 	// Args starts a specific local executable without interpreting a shell
 	// command. Nil preserves the platform's normal interactive shell behavior.
 	Args []string
+	// RawCommandLine, when non-empty on Windows, is passed verbatim to
+	// CreateProcess instead of ComposeCommandLine(program, Args...) so cmd.exe
+	// /d /c receives shell quoting without CommandLineToArgvW escaping.
+	RawCommandLine string
 	// Dir is the working directory. Empty means the user's home directory.
 	Dir string
 	// PromptToken enables prompt and command reports (OSC 133), bound to the

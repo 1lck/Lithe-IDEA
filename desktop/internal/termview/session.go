@@ -77,7 +77,7 @@ func (v *View) start() {
 	l := &launch{done: make(chan struct{}), cols: cols, rows: rows}
 	config := localshell.Config{
 		Cols: cols, Rows: rows,
-		Shell: v.cfg.Shell, Args: args,
+		Shell: v.cfg.Shell, Args: args, RawCommandLine: v.cfg.RawCommandLine,
 		Dir: v.cfg.Dir, Env: v.cfg.Env, Unset: v.cfg.Unset, Notify: v.cfg.Notify,
 		PromptToken: token,
 		// Called during the start, on the goroutine that starts the shell.

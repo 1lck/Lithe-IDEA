@@ -381,8 +381,9 @@ type terminalOptions struct {
 	shell string
 	// args is the program's argument list: nil runs the shell menu's way, an empty
 	// slice runs it with none.
-	args       []string
-	env, unset []string
+	args           []string
+	rawCommandLine string
+	env, unset     []string
 	dir        string
 	title      string
 	prefill    string
@@ -435,9 +436,10 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	env = append(env, options.env...)
 	config := termview.Config{
 		Dir:        dir,
-		Shell:      shell,
-		Args:       options.args,
-		Env:        env,
+		Shell:          shell,
+		Args:           options.args,
+		RawCommandLine: options.rawCommandLine,
+		Env:            env,
 		Unset:      append(slices.Clone(inheritedColorVariables), options.unset...),
 		Scrollback: a.terminalScrollback(),
 		Prefill:    options.prefill,

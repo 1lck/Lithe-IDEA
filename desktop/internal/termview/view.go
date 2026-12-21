@@ -159,6 +159,8 @@ type Config struct {
 	// Args are the program's arguments. Nil runs the program the way the shell
 	// menu does (see localshell.ArgsFor); an empty slice runs it with none.
 	Args []string
+	// RawCommandLine is forwarded to localshell.Config.RawCommandLine.
+	RawCommandLine string
 	// Env adds variables to the program's environment and Unset removes inherited
 	// ones.
 	Env, Unset []string
@@ -457,6 +459,10 @@ func (v *View) SendLine(text string) bool {
 // launch finishes.
 var ErrClosed = errors.New("termview: terminal closed")
 
+// Close ends the shell and returns a channel closed once it has stopped. The shell is killed
+// when it outlives its grace period, so the channel is closed soon. A shell that is still
+// starting is ended as soon as it has started, and what was typed for it is dropped; the
+// channel then waits for both. A view with no shell returns a closed one.
 func (v *View) Close() <-chan struct{} {
 	v.closed = true
 	if l := v.launching; l != nil {

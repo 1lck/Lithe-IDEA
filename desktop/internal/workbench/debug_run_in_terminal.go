@@ -47,7 +47,36 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 		fail(errors.New("missing executable"), i18n.Shared(lang, "desktop.debug.runInTerminalStartFailed"))
 		return
 	}
-	program, args, usesShell := runInTerminalCommand(runtime.GOOS, req, exec.LookPath, os.Getenv("COMSPEC"))
+	comspec := os.Getenv("COMSPEC")
+	if runtime.GOOS == "windows" && req.ArgsCanBeInterpretedByShell {
+		// Avoid synchronous exec.LookPath PATH I/O on the window thread.
+		a.background(p, debugOperationTimeout, func(context.Context) func(*App) {
+			program, args, rawCommandLine, usesShell := runInTerminalCommand(runtime.GOOS, req, exec.LookPath, comspec)
+			return func(a *App) {
+				a.launchRunInTerminal(p, session, event.RequestID, req, program, args, rawCommandLine, usesShell)
+			}
+		})
+		return
+	}
+	program, args, rawCommandLine, usesShell := runInTerminalCommand(runtime.GOOS, req, exec.LookPath, comspec)
+	a.launchRunInTerminal(p, session, event.RequestID, req, program, args, rawCommandLine, usesShell)
+}
+
+func (a *App) launchRunInTerminal(p *project, session *debugSession, requestID string, req core.DebugRunInTerminalRequest, program string, args []string, rawCommandLine string, usesShell bool) {
+	if a.project != p || !p.debug.hasSession(session) || session.stopped.Load() {
+		return
+	}
+	lang := a.language()
+	if p.remote != nil {
+		a.backgroundFailed("debug_run_in_terminal", errors.New("remote workspace"))
+		a.respondRunInTerminal(p, session, core.DebugRunInTerminalResponse{
+			SessionID: session.id,
+			RequestID: requestID,
+			Success:   false,
+			Message:   i18n.Shared(lang, "desktop.debug.runInTerminalUnavailable"),
+		})
+		return
+	}
 	env, unset := runInTerminalEnvironment(req.Environment)
 	dir := resolveRunInTerminalDir(p.root, req.Cwd)
 	title := req.Title
@@ -59,15 +88,16 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 		responded bool
 	)
 	t := a.newTerminalWith(p, terminalOptions{
-		shell:        program,
-		args:         args,
-		env:          env,
-		unset:        unset,
-		dir:          dir,
-		title:        title,
-		activate:     true,
-		localOnly:    true,
-		runImmediate: true,
+		shell:          program,
+		args:           args,
+		rawCommandLine: rawCommandLine,
+		env:            env,
+		unset:          unset,
+		dir:            dir,
+		title:          title,
+		activate:       true,
+		localOnly:      true,
+		runImmediate:   true,
 		// Keep the debuggee output visible after exit without restarting it on Enter.
 		exited: func(*int) {},
 		started: func(pid int, err error) {
@@ -82,13 +112,14 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 				if session.stopped.Load() || a.project != p || !p.debug.hasSession(session) {
 					return
 				}
-				message := i18n.Shared(lang, "desktop.debug.runInTerminalStartFailed")
+				message := i18n.Shared(a.language(), "desktop.debug.runInTerminalStartFailed")
 				if errors.Is(err, termview.ErrClosed) {
-					message = i18n.Shared(lang, "desktop.debug.runInTerminalClosed")
+					a.backgroundFailed("debug_run_in_terminal", err)
+					message = i18n.Shared(a.language(), "desktop.debug.runInTerminalClosed")
 				}
 				a.respondRunInTerminal(p, session, core.DebugRunInTerminalResponse{
 					SessionID: session.id,
-					RequestID: event.RequestID,
+					RequestID: requestID,
 					Success:   false,
 					Message:   message,
 				})
@@ -108,7 +139,7 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 			}
 			response := core.DebugRunInTerminalResponse{
 				SessionID: session.id,
-				RequestID: event.RequestID,
+				RequestID: requestID,
 				Success:   true,
 			}
 			if pid > 0 && pid <= math.MaxInt32 {
@@ -123,7 +154,13 @@ func (a *App) handleRunInTerminal(p *project, session *debugSession, event core.
 		},
 	})
 	if t == nil {
-		fail(errors.New("terminal unavailable"), i18n.Shared(lang, "desktop.debug.runInTerminalUnavailable"))
+		a.backgroundFailed("debug_run_in_terminal", errors.New("terminal unavailable"))
+		a.respondRunInTerminal(p, session, core.DebugRunInTerminalResponse{
+			SessionID: session.id,
+			RequestID: requestID,
+			Success:   false,
+			Message:   i18n.Shared(lang, "desktop.debug.runInTerminalUnavailable"),
+		})
 		return
 	}
 	termID = t.id
@@ -160,29 +197,35 @@ func (a *App) respondRunInTerminal(p *project, session *debugSession, response c
 	})
 }
 
-func runInTerminalCommand(goos string, req core.DebugRunInTerminalRequest, lookPath func(string) (string, error), comspec string) (program string, args []string, usesShell bool) {
+func runInTerminalCommand(goos string, req core.DebugRunInTerminalRequest, lookPath func(string) (string, error), comspec string) (program string, args []string, rawCommandLine string, usesShell bool) {
 	if !req.ArgsCanBeInterpretedByShell {
 		args = slices.Clone(req.Args[1:])
 		if args == nil {
 			args = []string{}
 		}
-		return req.Args[0], args, false
+		return req.Args[0], args, "", false
 	}
 	command := strings.Join(req.Args, " ")
 	if goos == "windows" {
 		for _, candidate := range []string{"pwsh.exe", "powershell.exe"} {
 			if lookPath != nil {
 				if path, err := lookPath(candidate); err == nil {
-					return path, []string{"-NoLogo", "-NoProfile", "-Command", command}, true
+					return path, []string{"-NoLogo", "-NoProfile", "-Command", command}, "", true
 				}
 			}
 		}
 		if comspec == "" {
 			comspec = "cmd.exe"
 		}
-		return comspec, []string{"/d", "/c", command}, true
+		// cmd.exe /d /c strips the first and last quote rather than decoding
+		// CommandLineToArgvW \" escapes, so pass a raw trailing command line.
+		exe := comspec
+		if strings.ContainsAny(exe, " \t") && !strings.HasPrefix(exe, `"`) {
+			exe = `"` + exe + `"`
+		}
+		return comspec, nil, exe + ` /d /c "` + command + `"`, true
 	}
-	return "/bin/sh", []string{"-c", command}, true
+	return "/bin/sh", []string{"-c", command}, "", true
 }
 
 func runInTerminalEnvironment(entries []core.DebugRunInTerminalEnvVar) (env, unset []string) {

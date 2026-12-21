@@ -20,7 +20,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
+	"github.com/vivaui/viva/gfx"
 )
 
 type runInTerminalReply struct {
@@ -47,7 +47,6 @@ type runInTerminalAdapter struct {
 	ready                 chan struct{}
 	readyOnce             sync.Once
 	conn                  net.Conn
-	sendErr               chan error
 }
 
 func newRunInTerminalAdapter(t *testing.T) *runInTerminalAdapter {
@@ -61,7 +60,6 @@ func newRunInTerminalAdapter(t *testing.T) *runInTerminalAdapter {
 		sawInit:  make(chan struct{}),
 		ready:    make(chan struct{}),
 		replies:  make(chan runInTerminalReply, 8),
-		sendErr:  make(chan error, 8),
 	}
 	t.Cleanup(func() {
 		_ = listener.Close()
@@ -377,16 +375,30 @@ func TestDebugRunInTerminalDirectLaunch(t *testing.T) {
 	awaitStateWithin(t, h, 10*time.Second, "helper output in terminal view", func() bool {
 		return strings.Contains(termTab.view.RetainedText(1<<20), "LITHE_RIT_OUTPUT_OK")
 	})
+	awaitStateWithin(t, h, 10*time.Second, "helper process exited in terminal view", func() bool {
+		return strings.Contains(termTab.view.RetainedText(1<<20), h.app.text.Terminal.SessionEnded)
+	})
+	if strings.Contains(termTab.view.RetainedText(1<<20), h.app.text.Terminal.RestartHint) || termTab.view.Ended() {
+		t.Fatalf("managed debug terminal unexpectedly offered restart: %q", termTab.view.RetainedText(1<<20))
+	}
 	// Managed debug terminals must not restart on Enter once exited.
 	if err := os.Remove(outPath); err != nil {
 		t.Fatal(err)
 	}
-	termTab.view.Pump()
-	if termTab.view.RetainedText(1<<20) == "" {
+	h.app.focusTerminal(termTab.id)
+	h.settle()
+	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !strings.Contains(termTab.view.RetainedText(1<<20), "LITHE_RIT_OUTPUT_OK") {
 		t.Fatal("terminal output cleared unexpectedly")
 	}
 	if _, err := os.Stat(outPath); err == nil {
-		t.Fatal("helper unexpectedly restarted")
+		t.Fatal("helper unexpectedly restarted on Enter")
 	}
 }
 
@@ -511,16 +523,42 @@ func TestDebugRunInTerminalStopClearsLaunchingTerminalAndRemoteRefuses(t *testin
 		a.stopDebugByUser(p)
 	})
 	awaitStateWithin(t, h, 15*time.Second, "session stop closes launching terminal", func() bool {
-		return p.debug.activeSession() == nil && termID != 0 && p.terms.find(termID) == nil && len(session.launchingTerminals) == 0
+		if p.debug.activeSession() != nil || termID == 0 || p.terms.find(termID) != nil || len(session.launchingTerminals) != 0 {
+			return false
+		}
+		if session.cleanupDone == nil {
+			return false
+		}
+		select {
+		case <-session.cleanupDone:
+			return true
+		default:
+			return false
+		}
 	})
 
 	// Verify remote workspace refusal path cleanly rejects without opening a terminal.
 	capture := &captureRunInTerminalKernel{
-		Kernel:  h.app.kernel,
 		replies: make(chan core.DebugRunInTerminalResponse, 1),
 	}
-	baseKernel := h.app.kernel
-	h.app.kernel = capture
+	var baseKernel Kernel
+	restored := false
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		h.app.post(func(a *App) {
+			p.remote = nil
+			p.debug.sessions = nil
+			if baseKernel != nil {
+				a.kernel = baseKernel
+			}
+		})
+		_ = h.driver.Pump()
+	}
+	t.Cleanup(restore)
+
 	initialCount := len(p.terms.list)
 	remoteCtx, remoteCancel := context.WithCancel(t.Context())
 	defer remoteCancel()
@@ -529,6 +567,9 @@ func TestDebugRunInTerminalStopClearsLaunchingTerminalAndRemoteRefuses(t *testin
 	exitObserved := make(chan struct{})
 	close(exitObserved)
 	h.app.post(func(a *App) {
+		baseKernel = a.kernel
+		capture.Kernel = baseKernel
+		a.kernel = capture
 		remoteSession := &debugSession{
 			id:           "remote-check",
 			project:      p,
@@ -572,34 +613,30 @@ func TestDebugRunInTerminalStopClearsLaunchingTerminalAndRemoteRefuses(t *testin
 	if len(p.terms.list) != initialCount {
 		t.Fatalf("remote handleRunInTerminal opened a terminal tab (%d -> %d)", initialCount, len(p.terms.list))
 	}
-	h.app.post(func(a *App) {
-		p.remote = nil
-		p.debug.sessions = nil
-		a.kernel = baseKernel
-	})
+	restore()
 	h.settle()
 }
 
 func TestDebugRunInTerminalHelpers(t *testing.T) {
 	// Direct launch keeps zero-arg slice non-nil so localshell never adds -l.
-	prog, args, usesShell := runInTerminalCommand("darwin", core.DebugRunInTerminalRequest{
+	prog, args, raw, usesShell := runInTerminalCommand("darwin", core.DebugRunInTerminalRequest{
 		Args: []string{"/usr/bin/env"},
 	}, nil, "")
-	if prog != "/usr/bin/env" || args == nil || len(args) != 0 || usesShell {
-		t.Fatalf("direct zero-arg = (%q, %#v, %v)", prog, args, usesShell)
+	if prog != "/usr/bin/env" || args == nil || len(args) != 0 || raw != "" || usesShell {
+		t.Fatalf("direct zero-arg = (%q, %#v, %q, %v)", prog, args, raw, usesShell)
 	}
 
 	// Unix shell-interpreted command uses /bin/sh -c.
-	prog, args, usesShell = runInTerminalCommand("linux", core.DebugRunInTerminalRequest{
+	prog, args, raw, usesShell = runInTerminalCommand("linux", core.DebugRunInTerminalRequest{
 		Args:                        []string{"echo", "hello"},
 		ArgsCanBeInterpretedByShell: true,
 	}, nil, "")
-	if prog != "/bin/sh" || !reflect.DeepEqual(args, []string{"-c", "echo hello"}) || !usesShell {
-		t.Fatalf("unix shell = (%q, %#v, %v)", prog, args, usesShell)
+	if prog != "/bin/sh" || !reflect.DeepEqual(args, []string{"-c", "echo hello"}) || raw != "" || !usesShell {
+		t.Fatalf("unix shell = (%q, %#v, %q, %v)", prog, args, raw, usesShell)
 	}
 
-	// Windows prefers pwsh.exe, then powershell.exe, then COMSPEC/cmd.exe.
-	prog, args, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
+	// Windows prefers pwsh.exe, then powershell.exe, then COMSPEC/cmd.exe with raw command line.
+	prog, args, raw, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
 		Args:                        []string{"Write-Host", "ok"},
 		ArgsCanBeInterpretedByShell: true,
 	}, func(name string) (string, error) {
@@ -608,24 +645,25 @@ func TestDebugRunInTerminalHelpers(t *testing.T) {
 		}
 		return "", errors.New("missing")
 	}, `C:\Windows\System32\cmd.exe`)
-	if prog != `C:\pwsh\pwsh.exe` || !reflect.DeepEqual(args, []string{"-NoLogo", "-NoProfile", "-Command", "Write-Host ok"}) || !usesShell {
-		t.Fatalf("windows pwsh = (%q, %#v, %v)", prog, args, usesShell)
+	if prog != `C:\pwsh\pwsh.exe` || !reflect.DeepEqual(args, []string{"-NoLogo", "-NoProfile", "-Command", "Write-Host ok"}) || raw != "" || !usesShell {
+		t.Fatalf("windows pwsh = (%q, %#v, %q, %v)", prog, args, raw, usesShell)
 	}
-	prog, args, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
-		Args:                        []string{"echo", "ok"},
+	prog, args, raw, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
+		Args:                        []string{`"C:\Program Files\App\app.exe"`, `"a b"`},
 		ArgsCanBeInterpretedByShell: true,
 	}, func(string) (string, error) {
 		return "", errors.New("missing")
-	}, `C:\Custom\cmd.exe`)
-	if prog != `C:\Custom\cmd.exe` || !reflect.DeepEqual(args, []string{"/d", "/c", "echo ok"}) || !usesShell {
-		t.Fatalf("windows comspec = (%q, %#v, %v)", prog, args, usesShell)
+	}, `C:\My Tools\cmd.exe`)
+	wantRaw := `"C:\My Tools\cmd.exe" /d /c ""C:\Program Files\App\app.exe" "a b""`
+	if prog != `C:\My Tools\cmd.exe` || args != nil || raw != wantRaw || !usesShell {
+		t.Fatalf("windows comspec = (%q, %#v, %q, %v), want raw %q", prog, args, raw, usesShell, wantRaw)
 	}
-	prog, args, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
+	prog, args, raw, usesShell = runInTerminalCommand("windows", core.DebugRunInTerminalRequest{
 		Args:                        []string{"echo", "ok"},
 		ArgsCanBeInterpretedByShell: true,
 	}, nil, "")
-	if prog != "cmd.exe" || !reflect.DeepEqual(args, []string{"/d", "/c", "echo ok"}) || !usesShell {
-		t.Fatalf("windows cmd default = (%q, %#v, %v)", prog, args, usesShell)
+	if prog != "cmd.exe" || args != nil || raw != `cmd.exe /d /c "echo ok"` || !usesShell {
+		t.Fatalf("windows cmd default = (%q, %#v, %q, %v)", prog, args, raw, usesShell)
 	}
 
 	// filterUnsetEnv honors exact match on Unix and case-insensitivity on Windows.
@@ -648,7 +686,4 @@ func TestDebugRunInTerminalHelpers(t *testing.T) {
 	if got := resolveRunInTerminalDir("/repo", abs); got != abs {
 		t.Fatalf("abs cwd = %q, want %q", got, abs)
 	}
-
-	// termview.ErrClosed sanity check for closed-before-start message path.
-	_ = termview.ErrClosed
 }
