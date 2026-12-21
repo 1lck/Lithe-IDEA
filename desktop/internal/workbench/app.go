@@ -1499,11 +1499,17 @@ func (a *App) openPlugins(options Options) {
 	service.RunCleanupFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "run_temporary_cleanup", err)
 	}
+	service.TempCleanupFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "language_server_temporary_cleanup", documentLogError(err))
+	}
 	service.StateRetentionFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "language_server_state_retention", documentLogError(err))
 	}
 	if err := service.StartupLeftoversError(); err != nil {
 		a.backgroundFailed("process_ledger_leftovers", err)
+	}
+	if err := service.HostSecretError(); err != nil {
+		a.backgroundFailed("plugin_host_secret", documentLogError(err))
 	}
 	service.ToolchainIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "toolchain_provider_discovery", err)

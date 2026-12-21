@@ -38,10 +38,11 @@ type WorkspaceContext struct {
 // so state a backend keyed by the ID never carries over to a different
 // workspace. The client has one window, so there is normally at most one.
 type WorkspaceContexts struct {
-	mu       sync.Mutex
-	revision uint64
-	byPath   map[string]*WorkspaceContext
-	secret   []byte
+	mu        sync.Mutex
+	revision  uint64
+	byPath    map[string]*WorkspaceContext
+	secret    []byte
+	secretErr error
 	// stateRoot holds the plugin storage; per-workspace state lives below it.
 	stateRoot string
 	onChange  func()
@@ -113,10 +114,21 @@ func newWorkspaceContexts(stateRoot string) *WorkspaceContexts {
 		panic("pluginservice: no randomness for the host secret: " + err.Error())
 	}
 	contexts.secret = secret
-	if os.MkdirAll(stateRoot, 0o700) == nil {
-		_ = os.WriteFile(path, secret, 0o600)
+	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+		contexts.secretErr = err
+	} else if err := os.WriteFile(path, secret, 0o600); err != nil {
+		contexts.secretErr = err
 	}
 	return contexts
+}
+
+// HostSecretError returns any failure persisting the workspace context host
+// secret during Open.
+func (s *Service) HostSecretError() error {
+	if s == nil || s.Contexts == nil {
+		return nil
+	}
+	return s.Contexts.secretErr
 }
 
 // SetObserver installs the function called after the set of contexts changed.
