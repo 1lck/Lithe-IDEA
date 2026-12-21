@@ -426,6 +426,8 @@ type Options struct {
 	// MarketplaceOfficial read, which the repositories dialog shows.
 	MarketplaceURL         string
 	OfficialMarketplaceURL string
+	// MarketplaceBundled is the current distribution's offline official catalog.
+	MarketplaceBundled []core.MarketplacePlugin
 	// MarketplaceOfficial fetches the separately validated official source.
 	MarketplaceOfficial func(context.Context) (marketplace.Snapshot, error)
 	// MarketplaceInstalled reads only local installed metadata, without a network request.

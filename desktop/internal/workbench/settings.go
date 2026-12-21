@@ -44,6 +44,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 	}); ok {
 		navigation = kernel.SettingsNavigation
 	}
+	var bundled []core.MarketplacePlugin
+	if a.plugins != nil {
+		bundled = a.plugins.BundledCatalog()
+	}
 	return settingswindow.Options{
 		CLI:              cli.New(),
 		CLIAction:        func(action string) { a.post(func(a *App) { a.performed("settings.cli."+action, surfaceButton) }) },
@@ -116,6 +120,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		MarketplaceIconError: func(err error) {
 			a.backgroundFailedIn(context.Background(), "plugin_marketplace_icon", err)
 		},
+		MarketplaceBundled:     bundled,
 		OfficialMarketplaceURL: marketplace.OfficialIndexURL,
 		MarketplaceOfficial: func(ctx context.Context) (marketplace.Snapshot, error) {
 			arch := runtime.GOARCH

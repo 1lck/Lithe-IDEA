@@ -75,6 +75,18 @@ func (a *App) refreshPluginState() {
 // installPlugin queues download, preparation and review for the settings window.
 func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswindow.PluginInstallFeedback) {
 	availability := plugin.Availability
+	if plugin.Bundled {
+		a.performed("plugin.install.marketplace", surfaceButton)
+		a.preparePluginInstall(feedback, func(ctx context.Context) (plugininstall.Plan, error) {
+			ctx, cancel := context.WithTimeout(ctx, pluginPrepareTimeout)
+			defer cancel()
+			if feedback.Preparing != nil {
+				feedback.Preparing()
+			}
+			return a.plugins.PrepareBundledRestore(ctx, plugin.ID, availability.Version)
+		})
+		return
+	}
 	if a.pluginDownloads == nil {
 		a.pluginDownloads = marketplace.NewArchiveSession(nil)
 	}

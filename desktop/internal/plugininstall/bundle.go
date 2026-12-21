@@ -14,14 +14,16 @@ import (
 
 // Bundle pins an external ZIP. The executable contains only this metadata.
 type Bundle struct {
-	ID         string `json:"id"`
-	Version    string `json:"version"`
-	Archive    string `json:"archive"`
-	SHA256     string `json:"sha256,omitempty"`
-	KeyID      string `json:"keyID"`
-	PublicKey  string `json:"publicKey"`
-	TreeSHA256 string `json:"treeSHA256"`
-	UpdateOnly bool   `json:"updateOnly,omitempty"`
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName,omitempty"`
+	Vendor      string `json:"vendor,omitempty"`
+	Version     string `json:"version"`
+	Archive     string `json:"archive"`
+	SHA256      string `json:"sha256,omitempty"`
+	KeyID       string `json:"keyID"`
+	PublicKey   string `json:"publicKey"`
+	TreeSHA256  string `json:"treeSHA256"`
+	UpdateOnly  bool   `json:"updateOnly,omitempty"`
 }
 
 // PrepareBundle snapshots a read-only sidecar in private staging before

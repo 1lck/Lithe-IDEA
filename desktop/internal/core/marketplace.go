@@ -115,6 +115,8 @@ type MarketplacePlugin struct {
 	// 1.2.3. It is nil when the tags follow no single prefix, or from a Core that does not derive
 	// it. A repository publishing several plugins gives each its own prefix.
 	ReleaseTagPrefix *string `json:"releaseTagPrefix"`
+	// Bundled is native-only provenance, never a claim from a remote index.
+	Bundled bool `json:"-"`
 	// MarketplaceIndexURL identifies the validated source of a fetched listing. It is
 	// native-only provenance and must never appear in the Core JSON contract.
 	MarketplaceIndexURL string `json:"-"`
