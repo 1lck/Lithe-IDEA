@@ -70,6 +70,9 @@ func TestGitPageAutoFetchPerRepositorySwitches(t *testing.T) {
 	if d.text(pausedBadge) {
 		t.Fatalf("auth paused badge should not show while global background fetch is off")
 	}
+	if !d.text("services/beta") {
+		t.Fatalf("expected disambiguating path %q to be shown", "services/beta")
+	}
 	// Disabled while global auto-fetch is off.
 	d.click(alphaSwitch)
 	if len(toggles) != 0 {

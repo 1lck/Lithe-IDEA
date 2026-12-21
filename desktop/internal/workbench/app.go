@@ -2318,7 +2318,6 @@ func (a *App) disposeProject(p *project) {
 	a.closeTree(p)
 	a.closeGitObservation(p)
 	a.stopAutoFetch(p)
-	a.publishAutoFetchRepos()
 	p.comparePicker.close()
 	a.releaseProjectSearch(p)
 	p.gitHistory.conflicts.reset(p)
@@ -2351,6 +2350,7 @@ func (a *App) disposeProject(p *project) {
 	a.publishWorkspaceBuildOptions(nil)
 	a.activeProjectMappings.Store(nil)
 	a.project = nil
+	a.publishAutoFetchRepos()
 	if a.sessions != nil {
 		a.sessions.forgetProject(a)
 	}

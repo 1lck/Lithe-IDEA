@@ -455,9 +455,15 @@ func (a *App) runAutoFetch(p *project, targets []autoFetchTarget) {
 				}
 				cancelled = true
 			case core.IsAuthenticationFailure(err):
+				if op.Err() == nil && ctx.Err() == nil && a.isAutoFetchRepoKeyDisabled(target.key) {
+					continue
+				}
 				authFailed = err
 				authFailedKey = target.key
 			default:
+				if op.Err() == nil && ctx.Err() == nil && a.isAutoFetchRepoKeyDisabled(target.key) {
+					continue
+				}
 				failed = append(failed, workspaceSyncFailure{name: target.repo.name, err: err})
 				continue
 			}
@@ -477,6 +483,9 @@ func (a *App) runAutoFetch(p *project, targets []autoFetchTarget) {
 				a.armAutoFetch(p)
 				a.publishAutoFetchRepos()
 				return
+			}
+			if authFailed != nil && a.isAutoFetchRepoKeyDisabled(authFailedKey) {
+				authFailed, authFailedKey = nil, ""
 			}
 			if succeeded == 0 && len(failed) == 0 && authFailed == nil {
 				if len(a.autoFetchEnabledTargets(p)) > 0 {
