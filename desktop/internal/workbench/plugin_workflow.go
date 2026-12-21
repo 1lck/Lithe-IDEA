@@ -702,7 +702,11 @@ func (a *App) pluginOutputView(p *project) {
 	console.Fill().MinWidth(runConsoleMinWidth)
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()
-		ui.After(func() { a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut)
+			}
+		})
 	}
 }
 
@@ -735,7 +739,7 @@ func (a *App) pluginOutputRow(state *pluginWorkflowUI, output *pluginOutput, sel
 }
 
 // pluginOutputConsole declares a channel's console with the actions a run's console has on its
-// right: soft-wrap, scroll to the end and clear.
+// right: find, soft-wrap, scroll to the end and clear.
 func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 	if output.find.refocus {
 		if !output.find.returnFocus.IsZero() {
