@@ -80,7 +80,7 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		}
 		v.close()
 	}
-	v := a.newPluginView(p, window)
+	v := a.newPluginView(p, window, "")
 	if p.pluginViews == nil {
 		p.pluginViews = map[string]*pluginViewState{}
 	}
@@ -90,7 +90,7 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 
 // newPluginView makes one showing of window in p, without keeping it among the project's tool
 // window views: an editor tab shows its own (plugin_view_tab.go) and owns its lifetime.
-func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow) *pluginViewState {
+func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editorTitle string) *pluginViewState {
 	// The wake is taken now: the window's invalidator is installed before the first paint and
 	// is safe to call from the call's goroutine.
 	wake := a.invalidator.Invalidate
@@ -100,7 +100,7 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow) *plugi
 		current.NativeView = &declaration
 		v := &pluginViewState{window: current, language: language}
 		v.native = pluginview.NewNative(pluginview.NativeOptions{
-			Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
+			EditorTitle: editorTitle, Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
 			Wake: wake, Go: a.runPluginViewTask,
 			Failed: func(err error) { a.backgroundFailedIn(ctx, "plugin_native_view", err) },
 		})

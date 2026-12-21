@@ -16,7 +16,7 @@ const issue_page_size = 30;
 const max_body = 65536;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, repos, branch, openUrl, openFile, notify, showDiff };
+pub const Mode = enum { list, detail, act, repos, branch, openEditor, openUrl, openFile, notify, showDiff };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
 const Action = enum { comment, review, merge, create, checkoutPreview, checkout, publish };
 const State = enum { open, closed, all };
@@ -40,7 +40,7 @@ const Item = struct {
 };
 const Comment = struct { author: Str, body: Str, created: Str };
 const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Str = &.{}, moreCommits: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Branch = struct { branch: Str, published: bool, base: Str };
@@ -344,8 +344,46 @@ const Checkout = struct {
     }
 };
 
+fn restNames(a: Allocator, v: Value, key: Str, leaf: Str) ![]const Str {
+    const rows = nodesOf(v, key) orelse return &.{};
+    var names_list: std.ArrayList(Str) = .empty;
+    for (rows[0..@min(rows.len, 100)]) |row| {
+        const name = text(get(row, leaf));
+        if (name.len != 0) try names_list.append(a, name);
+    }
+    return names_list.items;
+}
+
+const review_query = "query($owner:String!, $name:String!, $number:Int!) { repository(owner:$owner,name:$name) { pullRequest(number:$number) { headRefOid closingIssuesReferences(first:10) { nodes { number title repository { nameWithOwner } } } commits(last:30) { pageInfo { hasPreviousPage } nodes { commit { abbreviatedOid messageHeadline } } } } } }";
+
+fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !void {
+    const pr = get(get(get(response_data, "data"), "repository"), "pullRequest");
+    if (!eq(d.headSha, text(get(pr, "headRefOid")))) return;
+    if (childNodes(pr, "closingIssuesReferences")) |rows| {
+        var issues: std.ArrayList(Str) = .empty;
+        for (rows[0..@min(rows.len, 10)]) |row| {
+            const n = get(row, "number");
+            if (n != .integer or n.integer <= 0) continue;
+            const source = text(get(get(row, "repository"), "nameWithOwner"));
+            const prefix = if (std.ascii.eqlIgnoreCase(source, repo)) "" else source;
+            try issues.append(a, try fmt(a, "{s}#{d} {s}", .{ prefix, n.integer, text(get(row, "title")) }));
+        }
+        d.linkedIssues = issues.items;
+    }
+    if (childNodes(pr, "commits")) |rows| {
+        var commits: std.ArrayList(Str) = .empty;
+        for (rows[0..@min(rows.len, 30)]) |row| {
+            const commit = get(row, "commit");
+            const sha = text(get(commit, "abbreviatedOid"));
+            if (sha.len != 0) try commits.append(a, try fmt(a, "{s}  {s}", .{ sha, text(get(commit, "messageHeadline")) }));
+        }
+        d.commits = commits.items;
+        d.moreCommits = flag(get(get(pr, "commits"), "pageInfo"), "hasPreviousPage");
+    }
+}
+
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, checkout, publish_remote, publish_head, branch_head, branch_upstream, branch_base },
+    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, review_info, checkout, publish_remote, publish_head, branch_head, branch_upstream, branch_base },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -493,9 +531,10 @@ pub const Query = struct {
             else => {},
         }
         var args: std.ArrayList(Str) = .empty;
-        if (q.stage == .fetch and q.graphql) {
+        if ((q.stage == .fetch and q.graphql) or q.stage == .review_info) {
             const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
-            try args.appendSlice(a, &.{ "api", "graphql", "--hostname", "github.com", "-f", try fmt(a, "query={s}", .{inbox_query}), "-f", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-f", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
+            try args.appendSlice(a, &.{ "api", "graphql", "--hostname", "github.com", "-f", try fmt(a, "query={s}", .{if (q.stage == .review_info) review_query else inbox_query}), "-f", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-f", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
+            if (q.stage == .review_info) try args.appendSlice(a, &.{ "-F", try fmt(a, "number={d}", .{q.n}) });
             return .{ .program = .gh, .args = args.items };
         }
         const write = q.stage == .fetch and q.act != null;
@@ -615,6 +654,15 @@ pub const Query = struct {
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
             return try graphqlInbox(q.*, a, v);
         }
+        if (q.stage == .review_info) {
+            // Optional GraphQL information cannot invalidate the REST conversation.
+            var d = q.found.?;
+            if (!failed) {
+                const graph = rpc.parse(a, bytes) catch return .{ .detail = d };
+                try addReviewInfo(a, &d, q.repo, graph);
+            }
+            return .{ .detail = d };
+        }
         if (failed) {
             // A thread read failure must not hide the conversation already loaded.
             if (q.stage == .threads) {
@@ -719,6 +767,11 @@ pub const Query = struct {
                 }
                 var d = q.found.?;
                 d.threads = threads;
+                if (validHex(d.headSha, 40)) {
+                    q.found = d;
+                    q.stage = .review_info;
+                    return null;
+                }
                 return .{ .detail = d };
             },
             .statuses => {
@@ -788,6 +841,9 @@ pub const Query = struct {
             else => try string(v, "body"),
         };
         var d = Detail{ .title = item.title, .body = content, .state = item.state, .url = item.url, .author = item.author };
+        d.assignees = try restNames(a, v, "assignees", "login");
+        d.milestone = text(get(get(v, "milestone"), "title"));
+        d.reviewers = try restNames(a, v, "requested_reviewers", "login");
         const raw_labels = get(v, "labels");
         if (raw_labels == .array and raw_labels.array.items.len <= 50) {
             const labels = try a.alloc(Str, raw_labels.array.items.len);
@@ -799,6 +855,7 @@ pub const Query = struct {
             const draft = get(v, "draft");
             if (merged == .bool and merged.bool) d.state = "merged" else if (draft == .bool and draft.bool and eq(d.state, "open")) d.state = "draft";
             d.branch = try fmt(a, "{s} → {s}", .{ try string(get(v, "head"), "label"), try string(get(v, "base"), "ref") });
+            d.headRef = text(get(get(v, "head"), "ref"));
             d.headSha = text(get(get(v, "head"), "sha"));
             const mergeable = get(v, "mergeable");
             d.mergeable = if (mergeable == .bool) (if (mergeable.bool) "mergeable" else "conflicting") else if (eq(d.state, "open")) "unknown" else "";
@@ -870,17 +927,15 @@ pub const Query = struct {
                 item.state = try string(v, "state");
                 item.author = try string(get(v, "user"), "login");
                 item.url = try fmt(a, "{s}/{s}/{d}", .{ base, if (q.kind == .pulls or pull) @as(Str, "pull") else "issues", n });
-                if (q.kind == .inbox) {
-                    item.repo = repo;
-                    item.pull = pull;
-                }
-                if (q.kind == .pulls or pull) {
+                if (q.kind == .inbox) item.repo = repo;
+                item.pull = q.kind == .pulls or pull;
+                if (item.pull) {
                     item.headRef = try string(get(v, "head"), "ref");
                     item.baseRef = try string(get(v, "base"), "ref");
                     const merged = get(v, "merged_at");
                     if (merged == .string and merged.string.len != 0) item.state = "merged";
-                    const draft = get(v, "draft");
-                    if (draft == .bool and draft.bool and eq(item.state, "open")) item.state = "draft";
+                    item.draft = flag(v, "draft") and eq(item.state, "open");
+                    if (item.draft) item.state = "draft";
                 }
             },
             .checks => {
@@ -1021,7 +1076,7 @@ fn reviewStatus(a: Allocator, node: Value, viewer: Str, partial: *bool) !Str {
     if (flag(node, "isDraft")) return "draft";
     if (reviews.items.len == 0 and requested) return "reviewRequested";
     if (!requested and requests_more) return "unknown";
-    if (reviews_prev and decision == null) return "unknown";
+    if (!requested and reviews_prev and decision == null) return "unknown";
     if (reviews.items.len == 0 and !requested) return "none";
     if (reviews.items.len != 0 and requested) return "reReviewRequested";
     if (reviews.items.len != 0 and !requested and changed) return "updatedSinceReview";

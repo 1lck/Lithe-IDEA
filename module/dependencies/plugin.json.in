@@ -23,7 +23,7 @@
       "id": "dev.lithe.dependencies.window",
       "title": "Lithe Dependencies",
       "placement": "bottom",
-      "nativeView": { "library": "lib/dependencies.dylib", "sha256": "@SHA256@", "maxPending": 4 }
+      "nativeView": { "library": "@LIBRARY@", "sha256": "@SHA256@", "maxPending": 4 }
     }],
     "commands": [{
       "id": "dev.lithe.dependencies.open",
@@ -32,5 +32,5 @@
       "placements": ["commandPalette"]
     }]
   },
-  "backend": { "launch": { "kind": "packaged", "path": "bin/dependencies@EXE@" } }
+  "backend": { "launch": { "kind": "packaged", "path": "@BACKEND@" } }
 }
