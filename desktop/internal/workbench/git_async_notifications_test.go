@@ -244,7 +244,11 @@ func TestReviewFixRegressions(t *testing.T) {
 		p := h.app.project
 		p.git = gitState{loaded: true, status: core.GitStatus{RepositoryRoot: p.root, Branch: "main"}}
 		h.app.openFile(p, fileA)
-		h.settle()
+		// Opening the document schedules its own diff. Let it finish before counting the save.
+		h.await("initial gutter diff for a.go", func() bool {
+			d := p.docs.byPath(fileA)
+			return d != nil && d.gutter.cancel == nil && kernel.diffCalls.Load() > 0
+		})
 		docA := p.docs.byPath(fileA)
 		kernel.diffCalls.Store(0)
 
