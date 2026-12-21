@@ -760,10 +760,18 @@ func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 		a.outputListWithScroll(p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(output.buffer.empty(), &output.find, &output.view, func() {
+	a.runConsoleActions(p, output.buffer.empty(), &output.find, &output.view, func() {
+		if output.buffer.empty() {
+			return
+		}
 		output.view.ScrollToEnd()
 		output.scrollToEnd = true
-	}, output.clear)
+	}, func() {
+		if output.buffer.empty() {
+			return
+		}
+		output.clear()
+	})
 }
 
 func (a *App) pluginWorkflowStatus() {

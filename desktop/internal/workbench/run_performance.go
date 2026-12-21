@@ -192,7 +192,7 @@ func (r *runEntry) addSample(sample runSample) {
 
 // runPerformanceChart declares the chart of a run's samples and the latest reading beside it. Nothing
 // shows until the first sample arrives.
-func (a *App) runPerformanceChart(run *runEntry) {
+func (a *App) runPerformanceChart(p *project, run *runEntry) {
 	if len(run.samples) == 0 {
 		return
 	}
@@ -201,7 +201,7 @@ func (a *App) runPerformanceChart(run *runEntry) {
 	t := a.text.Run.Performance
 	collapsed := a.settings.RunPerformanceCollapsed
 	ui.Part("performance")
-	ui.Column().FillWidth().Gap(2).PadX(8).Children(func() {
+	ui.Column().FillWidth().Gap(2).PadSides(3, 8, 3, 8).Children(func() {
 		// All executions share this view preference, but keep separate samples.
 		if !collapsed {
 			ui.Part("chart")
@@ -215,14 +215,24 @@ func (a *App) runPerformanceChart(run *runEntry) {
 			if collapsed {
 				label, icon = i18n.Shared(a.language(), "native.expandSection"), icons.ChevronDown
 			}
+			expanded := !collapsed
 			ui.Part("performanceToggle")
-			if a.runToolIcon(label, icon, a.colors.Subtle, false, false, gfx.HitOptions{
-				Role:       gfx.RoleButton,
-				Expandable: true,
-				Expanded:   !collapsed,
-			}) {
+			toggle := ui.DisclosureBase(&expanded, label).
+				Size(shellHideSize, shellHideSize).Shrink(0).
+				Radius(a.theme.Metrics.RadiusItem()).
+				Tooltip(label).
+				Hover(ui.Look{}.Background(a.colors.Hover)).
+				Pressed(ui.Look{}.Background(a.colors.Active)).
+				Focus(ui.Look{}.Ring(2, a.theme.Ring))
+			toggle.Children(func() {
+				ui.Icon(icon).Size(runToolIcon, runToolIcon).Color(a.colors.Subtle)
+			})
+			if toggle.Changed() {
+				wantCollapsed := !expanded
 				ui.After(func() {
-					a.setRunPerformanceCollapsed(!collapsed)
+					if a.project == p {
+						a.setRunPerformanceCollapsed(wantCollapsed)
+					}
 				})
 			}
 			if latest.cpuPercent != nil {

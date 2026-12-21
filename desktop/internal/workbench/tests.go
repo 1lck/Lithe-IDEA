@@ -595,7 +595,7 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 // event still clears the operation, so a replacement run cannot start until the
 // current one really ended.
 func (a *App) stopTests(p *project) {
-	if p == nil || !p.tests.running {
+	if p == nil || a.project != p || !p.tests.running || p.tests.stopping {
 		return
 	}
 	a.recordNativeTest(p.tests.runID, "stop_requested", "")

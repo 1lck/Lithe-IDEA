@@ -5,7 +5,7 @@
   "capability": "在运行窗口分组查看执行记录，可拖动分离、合并和排序，并查看状态、输出及监听端口。",
   "owner": "Run",
   "verification": "用合成提供者启动多个运行和输出通道，检查执行树切换、折叠、标签拖动分离合并与排序；启动本机监听服务检查端口标记，分别停止、重跑和关闭记录。",
-  "notes": "监听端口仅在可取得目标进程号且系统允许读取时显示；Linux 通过进程文件描述符关联网络套接字。",
+  "notes": "监听端口仅在可取得目标进程号且系统允许读取时显示；Linux 通过进程文件描述符关联网络套接字。 运行工具栏重跑/停止按钮已迁移至 Viva 原生 ui.ButtonBase（焦点环、禁用态），并补齐 rerunRun 的 runRerunnable 复核与 ui.After 项目归属守卫。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -19,7 +19,9 @@
       "desktop/internal/core/process_ports.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/workbench/run_ports_test.go",
-      "desktop/internal/sysinfo/ports_darwin.go"
+      "desktop/internal/sysinfo/ports_darwin.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -35,7 +37,9 @@
       "desktop/internal/core/process_ports.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/workbench/run_ports_test.go",
-      "desktop/internal/sysinfo/ports_windows.go"
+      "desktop/internal/sysinfo/ports_windows.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -51,7 +55,9 @@
       "desktop/internal/core/process_ports.go",
       "desktop/internal/workbench/plugin_workflow.go",
       "desktop/internal/workbench/run_ports_test.go",
-      "desktop/internal/sysinfo/ports_linux.go"
+      "desktop/internal/sysinfo/ports_linux.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_test.go",
+      "desktop/internal/workbench/run_tests_toolbars_controls_visual_test.go"
     ]
   }
 }
