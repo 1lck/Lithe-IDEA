@@ -16,7 +16,9 @@ func initIndexingGitRepo(t *testing.T) string {
 		t.Skip("git is not installed")
 	}
 	root := t.TempDir()
-	cmd := exec.Command("git", "init", "--quiet")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "init", "--quiet")
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init failed: %v\n%s", err, out)
@@ -127,6 +129,14 @@ func TestRefreshIndexingPreservesMultipleOwnersAndRejectsClosedLeases(t *testing
 	if err != nil {
 		t.Fatalf("ConfigureIndexing owner-1: %v", err)
 	}
+	owner1Released := false
+	defer func() {
+		releaseCtx, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		if !owner1Released {
+			_, _ = client.ReleaseIndexing(releaseCtx, root, "owner-1", first.Revision)
+		}
+	}()
 	second, err := client.ConfigureIndexing(ctx, root, "owner-2", policy, false)
 	if err != nil {
 		t.Fatalf("ConfigureIndexing owner-2: %v", err)
@@ -150,6 +160,7 @@ func TestRefreshIndexingPreservesMultipleOwnersAndRejectsClosedLeases(t *testing
 	if released, err := client.ReleaseIndexing(ctx, root, "owner-1", first.Revision); err != nil || !released {
 		t.Fatalf("ReleaseIndexing owner-1: released=%v err=%v", released, err)
 	}
+	owner1Released = true
 	if _, err := client.RefreshIndexing(ctx, root, "owner-1", first.Revision); !isCoreCode(err, CodeCancelled) {
 		t.Fatalf("RefreshIndexing closed owner-1: err=%v, want cancelled", err)
 	}

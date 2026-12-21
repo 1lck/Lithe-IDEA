@@ -433,11 +433,17 @@ func TestGitIndexingRefreshCloseAndFailureLogging(t *testing.T) {
 	t.Run("close drops stale response without logging", func(t *testing.T) {
 		entered := make(chan struct{}, 1)
 		release := make(chan struct{})
+		var releaseOnce sync.Once
+		unlock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unlock()
 		k := &spyIndexingKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
 			onRefresh: func(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error) {
 				entered <- struct{}{}
-				<-release
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
 				return core.IndexingStatus{}, context.Canceled
 			},
 		}
@@ -453,13 +459,16 @@ func TestGitIndexingRefreshCloseAndFailureLogging(t *testing.T) {
 		if !h.app.refreshGitIndexing(p) {
 			t.Fatal("expected RefreshIndexing to start")
 		}
-		select {
-		case <-entered:
-		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for RefreshIndexing to enter")
-		}
+		h.await("RefreshIndexing entered", func() bool {
+			select {
+			case <-entered:
+				return true
+			default:
+				return false
+			}
+		})
 		h.app.releaseIndexing(p)
-		close(release)
+		unlock()
 		h.settle()
 		logger.mu.Lock()
 		for _, rec := range logger.events {
@@ -469,6 +478,81 @@ func TestGitIndexingRefreshCloseAndFailureLogging(t *testing.T) {
 			}
 		}
 		logger.mu.Unlock()
+	})
+
+	t.Run("canceled project context drops error without logging", func(t *testing.T) {
+		entered := make(chan struct{}, 1)
+		k := &spyIndexingKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			onRefresh: func(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error) {
+				entered <- struct{}{}
+				<-ctx.Done()
+				return core.IndexingStatus{}, ctx.Err()
+			},
+		}
+		logger := &treeRecordingLog{}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		h.open(t.TempDir())
+		p := h.app.project
+		h.await("initial indexing installed", func() bool {
+			return p.indexing.loaded && p.indexing.status.Revision != 0 && !p.indexing.installing
+		})
+
+		origCtx := p.ctx
+		ctx, cancel := context.WithCancel(origCtx)
+		p.ctx = ctx
+		defer func() {
+			cancel()
+			p.ctx = origCtx
+		}()
+		if !h.app.refreshGitIndexing(p) {
+			t.Fatal("expected RefreshIndexing to start")
+		}
+		h.await("RefreshIndexing entered", func() bool {
+			select {
+			case <-entered:
+				return true
+			default:
+				return false
+			}
+		})
+		cancel()
+		h.await("canceled refresh settled", func() bool {
+			return !p.indexing.refreshing
+		})
+		logger.mu.Lock()
+		for _, rec := range logger.events {
+			if rec.Event == backgroundFailedEvent && rec.Fields["operation"] == "workspace_indexing_refresh" {
+				logger.mu.Unlock()
+				t.Fatalf("unexpected backgroundFailed log on canceled project context: %+v", rec)
+			}
+		}
+		logger.mu.Unlock()
+	})
+
+	t.Run("install failure with policyErr drains pending refresh and discovery", func(t *testing.T) {
+		k := &spyIndexingKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h := newHarness(t, k)
+		h.open(t.TempDir())
+		p := h.app.project
+		h.await("initial indexing installed", func() bool {
+			return p.indexing.loaded && p.indexing.status.Revision != 0 && !p.indexing.installing && !p.nested.discovering
+		})
+
+		k.resetCounts()
+		p.indexing.sharedConfigEnabled = true
+		p.indexing.sharedRules = json.RawMessage(`{"marks":[]}`)
+		h.app.installIndexing(p, true)
+		if !h.app.refreshGitIndexing(p) {
+			t.Fatal("expected pending refresh to queue behind installIndexing")
+		}
+		h.await("policyErr install drains trailing refresh and discovery", func() bool {
+			return !p.indexing.installing && !p.indexing.refreshing && !p.indexing.refreshPending && !p.nested.discovering && k.discoverCalls.Load() == 1
+		})
+		if conf, ref, _ := k.counts(); conf != 0 || ref != 1 {
+			t.Fatalf("policyErr install counts: configure=%d refresh=%d, want 0/1", conf, ref)
+		}
 	})
 
 	t.Run("deadline error logs backgroundFailed and still discovers nested repos", func(t *testing.T) {
@@ -613,7 +697,7 @@ func TestGitIndexingRefreshCloseAndFailureLogging(t *testing.T) {
 		h.await("initial indexing installed", func() bool {
 			return p.indexing.loaded && p.indexing.status.Revision != 0 && !p.indexing.installing
 		})
-		// Sanity-check that an empty sharedRules stays untouched when git_exclude triggers refresh.
+		// Confirm direct RefreshIndexing leaves already-loaded local directory rules untouched.
 		p.indexing.rules = json.RawMessage(`{"marks":{"docs":"sources"}}`)
 		k.resetCounts()
 		if !h.app.refreshGitIndexing(p) {

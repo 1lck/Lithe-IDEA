@@ -249,9 +249,19 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				}
 			}
 			if err != nil {
+				pending := ix.refreshPending
 				ix.refreshPending = false
 				a.operationFailed("workspace_indexing", err)
 				a.notifyError(i18n.Shared(a.language(), "indexing.configureFailed"))
+				if pending {
+					refreshed := false
+					if policyErr != nil && ix.owner != "" && ix.status.Revision != 0 && ix.gitIgnore && p.ctx.Err() == nil {
+						refreshed = a.refreshGitIndexing(p)
+					}
+					if !refreshed && a.project == p && p.remote == nil && !p.safeMode() {
+						a.loadNestedRepos(p)
+					}
+				}
 				return
 			}
 			ix.status = status
