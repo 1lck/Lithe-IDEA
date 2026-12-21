@@ -137,6 +137,15 @@ func (s *workspacePushState) pushTags() core.GitPushTags {
 	return workspacePushTagChoices[s.tags]
 }
 
+// resetTagsSelect deactivates the Push tags select and advances its identity so Viva's
+// multi-frame state retention cannot reopen a previously open popup on the next active paint.
+func (s *workspacePushState) resetTagsSelect() {
+	if s.tagsSelectActive {
+		s.tagsSelectActive = false
+		s.tagsSelectGen++
+	}
+}
+
 // loadWorkspacePush reads Core's review with the choices made so far.
 func (a *App) loadWorkspacePush(p *project) {
 	kernel, ok := a.workspacePusher()
@@ -417,7 +426,8 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 		p.review.workspacePush = workspacePushState{
 			open: true, gen: p.review.workspacePush.gen + 1, bindings: bindings, names: names,
 			checked: maps.Clone(checked), folded: map[string]bool{}, targets: maps.Clone(targets),
-			tagsOn: tagsOn, tags: tags, outcomes: maps.Clone(outcomes),
+			tagsOn: tagsOn, tags: tags, tagsSelectGen: p.review.workspacePush.tagsSelectGen + 1,
+			outcomes: maps.Clone(outcomes),
 		}
 		a.loadWorkspacePush(p)
 	}

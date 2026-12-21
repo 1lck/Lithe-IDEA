@@ -34,12 +34,15 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 		ui.Column().Fill().Gap(8).Children(func() {
 			switch {
 			case !s.reviewed && s.err != "":
+				s.resetTagsSelect()
 				ui.Paragraph(s.err, 4).FontSize(size).Color(a.theme.Danger)
 				return
 			case !s.reviewed:
+				s.resetTagsSelect()
 				a.gitEmpty(i18n.Shared(lang, "git.pushDialog.loading"))
 				return
 			case len(s.repos) == 0:
+				s.resetTagsSelect()
 				a.gitEmpty(i18n.Shared(lang, "desktop.git.pushAll.noRepositories"))
 				return
 			}
@@ -68,6 +71,7 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 					a.drawWorkspacePushFiles(p)
 				})
 			})
+			locked = s.busy || s.loading
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 				label := i18n.Shared(lang, "desktop.git.pushAll.pushTags")
 				if locked {
@@ -86,10 +90,7 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 				names := []string{i18n.Shared(lang, "desktop.git.pushAll.tagsCurrentBranch"), i18n.Shared(lang, "desktop.git.pushAll.tagsAll")}
 				labelOf := func(i int) string { return names[i] }
 				if locked || !s.tagsOn {
-					if s.tagsSelectActive {
-						s.tagsSelectActive = false
-						s.tagsSelectGen++
-					}
+					s.resetTagsSelect()
 					// Separate identity bound to a local copy closes an open popup immediately when locked or unchecked.
 					// Rotating tagsSelectGen prevents Viva's 3-frame state retention from reopening the old popup on fast reloads.
 					shown := s.tags
@@ -183,7 +184,7 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 	})
 	indent := float32(treelist.Gutter + treelist.Disclosure + treelist.Gap)
 	if repo.NeedsTarget && repo.Preview != nil {
-		a.drawWorkspacePushTargetChoice(p, repo, indent)
+		locked = a.drawWorkspacePushTargetChoice(p, repo, indent)
 	}
 	if outcome, ok := s.outcomes[repo.ID]; ok {
 		text, color := i18n.Shared(lang, "desktop.git.pushAll.pushed"), a.colors.Success
@@ -299,8 +300,8 @@ func (a *App) drawWorkspacePushDestination(repo core.WorkspacePushRepository) {
 }
 
 // drawWorkspacePushTargetChoice declares the choice a divergent upstream needs: publish under
-// the branch's own name, or push to the upstream it tracks.
-func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushRepository, indent float32) {
+// the branch's own name, or push to the upstream it tracks, and returns the refreshed lock state.
+func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushRepository, indent float32) bool {
 	s := &p.review.workspacePush
 	locked := s.busy || s.loading
 	lang := a.language()
@@ -323,22 +324,28 @@ func (a *App) drawWorkspacePushTargetChoice(p *project, repo core.WorkspacePushR
 			if locked {
 				ui.Part("publish-disabled")
 				ui.Checkbox(&publish, publishLabel).Disabled(true)
-				ui.Part("upstream-disabled")
-				ui.Checkbox(&toUpstream, upstreamLabel).Disabled(true)
 			} else {
 				ui.Part("publish")
 				if ui.Checkbox(&publish, publishLabel).Changed() && s.targets[id] != core.PushTargetPublish {
 					a.chooseWorkspacePushTarget(p, id, core.PushTargetPublish)
+					locked = s.busy || s.loading
 					ui.Canvas().RequestFrame()
 				}
+			}
+			if locked {
+				ui.Part("upstream-disabled")
+				ui.Checkbox(&toUpstream, upstreamLabel).Disabled(true)
+			} else {
 				ui.Part("upstream")
 				if ui.Checkbox(&toUpstream, upstreamLabel).Changed() && s.targets[id] != core.PushTargetUpstream {
 					a.chooseWorkspacePushTarget(p, id, core.PushTargetUpstream)
+					locked = s.busy || s.loading
 					ui.Canvas().RequestFrame()
 				}
 			}
 		})
 	})
+	return locked
 }
 
 // drawWorkspacePushCommit declares one outgoing commit; clicking it lists its changed files.
@@ -387,6 +394,18 @@ func (a *App) drawWorkspacePushFiles(p *project) {
 			a.gitEmpty(i18n.Shared(lang, "desktop.git.pushAll.noChangedFiles"))
 			return
 		}
-		a.drawSavedFileList(p, &s.files, func(file savedPath) { a.openWorkspacePushFile(p, file.path) })
+		a.drawSavedFileList(p, &s.files, a.workspacePushFileOpener(p, s))
+	}
+}
+
+// workspacePushFileOpener captures the dialog's current selection so a queued ui.After
+// open cannot open a diff after the dialog closes, reloads, or switches commit.
+func (a *App) workspacePushFileOpener(p *project, s *workspacePushState) func(savedPath) {
+	gen, selRepo, selCommit := s.gen, s.selRepo, s.selCommit
+	return func(file savedPath) {
+		if a.project != p || !s.open || s.gen != gen || s.selRepo != selRepo || s.selCommit != selCommit {
+			return
+		}
+		a.openWorkspacePushFile(p, file.path)
 	}
 }

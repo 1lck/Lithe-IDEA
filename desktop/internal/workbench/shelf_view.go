@@ -68,10 +68,20 @@ func (a *App) drawShelfToolbar(p *project) {
 		}
 		folders := !s.tree.hasFolders()
 		if a.gitIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, folders) {
-			ui.After(func() { s.tree.openFolders(true) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(true)
+			})
 		}
 		if a.gitIconButton(i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, folders) {
-			ui.After(func() { s.tree.openFolders(false) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(false)
+			})
 		}
 	})
 }
