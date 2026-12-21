@@ -233,6 +233,59 @@ func (c *Client) GroupWorkspaceChanges(ctx context.Context, repositories []Works
 	return groups, err
 }
 
+// WorkspaceStatusOutcome reports whether one repository's status read succeeded.
+type WorkspaceStatusOutcome struct {
+	Root    string `json:"root"`
+	Success bool   `json:"success"`
+}
+
+// WorkspaceStatusSource identifies which snapshot Core selects for a repository root.
+type WorkspaceStatusSource string
+
+const (
+	// WorkspaceStatusCurrent publishes the status read from the current refresh.
+	WorkspaceStatusCurrent WorkspaceStatusSource = "current"
+	// WorkspaceStatusPrevious retains the previously confirmed status snapshot.
+	WorkspaceStatusPrevious WorkspaceStatusSource = "previous"
+	// WorkspaceStatusMissing marks a failed root that has no prior confirmed snapshot.
+	WorkspaceStatusMissing WorkspaceStatusSource = "missing"
+)
+
+// WorkspaceStatusEntry is Core's snapshot publication decision for one root.
+type WorkspaceStatusEntry struct {
+	Root   string                `json:"root"`
+	Source WorkspaceStatusSource `json:"source"`
+}
+
+// WorkspaceStatusMergePlan is Core's ordered publication plan from git.workspaceStatusMerge.
+type WorkspaceStatusMergePlan struct {
+	Entries        []WorkspaceStatusEntry `json:"entries"`
+	ConfirmedRoots []string               `json:"confirmedRoots"`
+	FailedRoots    []string               `json:"failedRoots"`
+}
+
+// MergeWorkspaceStatuses asks Core how to publish fresh, retained, and unavailable nested
+// repository snapshots without treating failures as clean trees or resurrecting removed roots.
+func (c *Client) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []WorkspaceStatusOutcome) (WorkspaceStatusMergePlan, error) {
+	var plan WorkspaceStatusMergePlan
+	err := c.Execute(ctx, "git.workspaceStatusMerge", struct {
+		Roots         []string                 `json:"roots"`
+		PreviousRoots []string                 `json:"previousRoots"`
+		Outcomes      []WorkspaceStatusOutcome `json:"outcomes"`
+	}{
+		Roots:         nonNil(roots),
+		PreviousRoots: nonNil(previousRoots),
+		Outcomes:      nonNil(outcomes),
+	}, &plan)
+	if err != nil {
+		return WorkspaceStatusMergePlan{}, err
+	}
+	plan.Entries = nonNil(plan.Entries)
+	plan.ConfirmedRoots = nonNil(plan.ConfirmedRoots)
+	plan.FailedRoots = nonNil(plan.FailedRoots)
+	return plan, nil
+}
+
 // WorkspaceRepositoriesResult is Core's bounded repository discovery response.
 type WorkspaceRepositoriesResult struct {
 	Repositories   []WorkspaceRepository `json:"repositories"`

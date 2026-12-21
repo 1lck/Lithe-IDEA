@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 type countingDiscoveryKernel struct {
@@ -736,5 +738,390 @@ func TestNestedRepoInvalidateWhileDiscoveringSchedulesRerun(t *testing.T) {
 	}
 	if got := kernel.discoverCalls.Load(); got != 1 {
 		t.Fatalf("safe mode re-ran discovery: discoverCalls = %d, want 1", got)
+	}
+}
+
+type nestedStatusKernel struct {
+	gitKernel
+	mu         sync.Mutex
+	discoverFn func(context.Context, string) (core.WorkspaceRepositoriesResult, error)
+	statusFn   func(context.Context, string) (core.GitStatus, error)
+	mergeFn    func(context.Context, []string, []string, []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error)
+	mergeCalls atomic.Int64
+}
+
+func (k *nestedStatusKernel) setDiscoverFn(fn func(context.Context, string) (core.WorkspaceRepositoriesResult, error)) {
+	k.mu.Lock()
+	k.discoverFn = fn
+	k.mu.Unlock()
+}
+
+func (k *nestedStatusKernel) setStatusFn(fn func(context.Context, string) (core.GitStatus, error)) {
+	k.mu.Lock()
+	k.statusFn = fn
+	k.mu.Unlock()
+}
+
+func (k *nestedStatusKernel) setMergeFn(fn func(context.Context, []string, []string, []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error)) {
+	k.mu.Lock()
+	k.mergeFn = fn
+	k.mu.Unlock()
+}
+
+func (k *nestedStatusKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
+	k.mu.Lock()
+	fn := k.discoverFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, root)
+	}
+	return k.gitKernel.DiscoverWorkspaceRepositories(ctx, root)
+}
+
+func (k *nestedStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	k.mu.Lock()
+	fn := k.statusFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, root)
+	}
+	return k.gitKernel.GitStatus(ctx, root)
+}
+
+func (k *nestedStatusKernel) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+	k.mergeCalls.Add(1)
+	k.mu.Lock()
+	fn := k.mergeFn
+	k.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, roots, previousRoots, outcomes)
+	}
+	return k.gitKernel.MergeWorkspaceStatuses(ctx, roots, previousRoots, outcomes)
+}
+
+func countLoggedOp(logger *treeRecordingLog, operation string) int {
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	count := 0
+	for _, ev := range logger.events {
+		if ev.Event == backgroundFailedEvent && ev.Level == core.LevelWarn && ev.Fields["operation"] == operation {
+			count++
+		}
+	}
+	return count
+}
+
+func TestNestedRepoStatusMergeRetainsConfirmedSnapshotOnTransientFailure(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
+	initNestedTestRepo(t, beta, "beta.txt", "initial beta")
+	if err := os.WriteFile(filepath.Join(alpha, "alpha.txt"), []byte("alpha changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(beta, "beta.txt"), []byte("beta changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := &treeRecordingLog{}
+	kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.logSink = logger
+	h.app.delays = logDelays{}
+	h.open(root)
+	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial nested repos settled", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha", "beta"})
+	})
+	betaRepo, ok := p.nested.repo("beta")
+	if !ok {
+		t.Fatal("missing beta repository")
+	}
+	betaRoot := betaRepo.root
+	wantBranch := betaRepo.branch
+	wantChanges := slices.Clone(betaRepo.changes)
+	wantCount := p.changedFiles()
+	if wantBranch == "" || len(wantChanges) != 1 || wantCount != 2 {
+		t.Fatalf("unexpected initial beta snapshot: branch=%q changes=%v changedFiles=%d", wantBranch, wantChanges, wantCount)
+	}
+
+	// Inject a transient GitStatus failure for beta while alpha succeeds.
+	wantErr := errors.New("transient beta status failure")
+	alphaRefreshed := filepath.Join(alpha, "alpha-extra.txt")
+	if err := os.WriteFile(alphaRefreshed, []byte("extra\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+		if filepath.Clean(path) == filepath.Clean(betaRoot) {
+			return core.GitStatus{}, wantErr
+		}
+		return kernel.gitKernel.GitStatus(ctx, path)
+	})
+
+	revBefore := p.nested.statusRevision
+	h.app.refreshNestedRepoStatuses(p)
+	awaitNestedDiscoveryStage(t, h, p, "transient beta failure refreshed", func() bool {
+		return p.nested.statusRevision > revBefore && nestedDiscoverySettled(p) && p.changedFiles() == 3
+	})
+
+	betaRepo, ok = p.nested.repo("beta")
+	if !ok {
+		t.Fatal("beta repository disappeared on transient failure")
+	}
+	if betaRepo.err == nil {
+		t.Fatal("expected beta repo.err to record the transient failure")
+	}
+	if betaRepo.branch != wantBranch || len(betaRepo.changes) != len(wantChanges) || betaRepo.changes[0].Path != wantChanges[0].Path {
+		t.Fatalf("beta snapshot was not retained: branch=%q (want %q), changes=%v (want %v)",
+			betaRepo.branch, wantBranch, betaRepo.changes, wantChanges)
+	}
+	if got := p.branchOf("beta"); got != wantBranch {
+		t.Fatalf("branchOf(beta) = %q, want %q", got, wantBranch)
+	}
+	if got := p.changedFiles(); got != 3 {
+		t.Fatalf("changedFiles() = %d, want 3 (2 in alpha + 1 retained in beta)", got)
+	}
+	if got := countLoggedOp(logger, "workspace_git_status"); got != 1 {
+		t.Fatalf("workspace_git_status log count = %d, want 1", got)
+	}
+
+	// Open Commit tool window and confirm beta row still denies stale actions.
+	h.click(center(h.button(itemCommit)))
+	h.settle()
+	h.rightClickAt(h.pageHit("beta.txt").Bounds)
+	assertCommitUnavailableMenu(t, h, "transient beta failure")
+	h.key(gfx.KeyEscape)
+
+	// Staging actions targeting the failed retained snapshot must refuse without mutating it.
+	revStage := p.commit.stagingRevision
+	betaChange := betaRepo.changes[0]
+	h.app.applyStaging(p, "beta", core.StagingPlan{Operation: core.StageChanges, Paths: []string{betaChange.Path}})
+	h.app.stageNestedChange(p, *betaRepo, betaChange)
+	h.app.stageNestedChanges(p, *betaRepo, betaRepo.changes)
+	h.app.stageWorkspace(p, core.WorkspaceStageAll{
+		Operation:    core.StageChanges,
+		Repositories: []core.RepositoryStaging{{ID: "beta", Paths: []string{betaChange.Path}}},
+	})
+	if p.commit.stagingRevision != revStage || len(p.commit.stagingQueue) != 0 || p.commit.stagingRunning {
+		t.Fatalf("staging on failed beta snapshot mutated queue: rev=%d (want %d) queue=%d running=%v",
+			p.commit.stagingRevision, revStage, len(p.commit.stagingQueue), p.commit.stagingRunning)
+	}
+	if betaAfter, ok := p.nested.repo("beta"); !ok || len(betaAfter.changes) != 1 || betaAfter.changes[0].Staged != betaChange.Staged || betaAfter.changes[0].Worktree != betaChange.Worktree {
+		t.Fatalf("staging on failed beta snapshot altered retained change flags: ok=%v repo=%+v", ok, betaAfter)
+	}
+
+	// Second consecutive failure must continue retaining the confirmed snapshot.
+	revBefore = p.nested.statusRevision
+	h.app.refreshNestedRepoStatuses(p)
+	awaitNestedDiscoveryStage(t, h, p, "second consecutive beta failure refreshed", func() bool {
+		return p.nested.statusRevision > revBefore && nestedDiscoverySettled(p)
+	})
+	betaRepo, ok = p.nested.repo("beta")
+	if !ok || betaRepo.err == nil || len(betaRepo.changes) != len(wantChanges) {
+		t.Fatalf("second failure lost beta snapshot: ok=%v repo=%+v", ok, betaRepo)
+	}
+	if got := countLoggedOp(logger, "workspace_git_status"); got != 2 {
+		t.Fatalf("workspace_git_status log count after second failure = %d, want 2", got)
+	}
+
+	// Recovery clears err and publishes the fresh status.
+	kernel.setStatusFn(nil)
+	if err := os.WriteFile(filepath.Join(beta, "beta-extra.txt"), []byte("recovered\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	revBefore = p.nested.statusRevision
+	h.app.refreshNestedRepoStatuses(p)
+	awaitNestedDiscoveryStage(t, h, p, "beta recovery refreshed", func() bool {
+		return p.nested.statusRevision > revBefore && nestedDiscoverySettled(p) && p.changedFiles() == 4
+	})
+	betaRepo, ok = p.nested.repo("beta")
+	if !ok || betaRepo.err != nil || len(betaRepo.changes) != 2 {
+		t.Fatalf("recovery did not publish fresh beta snapshot: ok=%v repo=%+v", ok, betaRepo)
+	}
+	if got := p.changedFiles(); got != 4 {
+		t.Fatalf("changedFiles() after recovery = %d, want 4", got)
+	}
+}
+
+func TestNestedRepoStatusMergeMissingUnconfirmedAndRemovedNotResurrected(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
+	initNestedTestRepo(t, beta, "beta.txt", "initial beta")
+
+	canonicalBeta, err := filepath.EvalSymlinks(beta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+		resolved, rerr := filepath.EvalSymlinks(path)
+		if rerr == nil && filepath.Clean(resolved) == filepath.Clean(canonicalBeta) {
+			return core.GitStatus{}, errors.New("initial beta status unavailable")
+		}
+		return kernel.gitKernel.GitStatus(ctx, path)
+	})
+
+	logger := &treeRecordingLog{}
+	h := newHarness(t, kernel)
+	h.app.logSink = logger
+	h.app.delays = logDelays{}
+	h.open(root)
+	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial discovery with unconfirmed beta", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha", "beta"})
+	})
+	betaRepo, ok := p.nested.repo("beta")
+	if !ok {
+		t.Fatal("missing beta repository")
+	}
+	if betaRepo.confirmed || betaRepo.err == nil || len(betaRepo.changes) != 0 || betaRepo.branch != "" {
+		t.Fatalf("unconfirmed beta should be missing, got %+v", betaRepo)
+	}
+	if got := p.branchOf("beta"); got != "" {
+		t.Fatalf("branchOf(unconfirmed beta) = %q, want empty", got)
+	}
+	if got := countLoggedOp(logger, "workspace_git_status"); got != 1 {
+		t.Fatalf("workspace_git_status log count = %d, want 1", got)
+	}
+
+	// Removing alpha from discovery must not resurrect its previously confirmed snapshot.
+	kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+		res, derr := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
+		res.Repositories = slices.DeleteFunc(slices.Clone(res.Repositories), func(repo core.WorkspaceRepository) bool {
+			return repo.ID == "alpha"
+		})
+		return res, derr
+	})
+	revBefore := p.nested.statusRevision
+	h.app.loadNestedRepos(p)
+	awaitNestedDiscoveryStage(t, h, p, "rediscovery after alpha removal", func() bool {
+		return p.nested.statusRevision > revBefore && nestedDiscoverySettled(p)
+	})
+	if got := nestedRepoIDs(p); !slices.Equal(got, []string{"beta"}) {
+		t.Fatalf("nestedRepoIDs after removal = %v, want [beta]", got)
+	}
+}
+
+func TestNestedRepoStatusMergeFailClosedAndSessionIsolation(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
+	initNestedTestRepo(t, beta, "beta.txt", "initial beta")
+	if err := os.WriteFile(filepath.Join(alpha, "alpha.txt"), []byte("alpha changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := &treeRecordingLog{}
+	kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.logSink = logger
+	h.app.delays = logDelays{}
+	h.open(root)
+	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial discovery settled", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha", "beta"})
+	})
+	alphaBefore, ok := p.nested.repo("alpha")
+	if !ok || !alphaBefore.confirmed || len(alphaBefore.changes) != 1 {
+		t.Fatalf("unexpected initial alpha state: ok=%v repo=%+v", ok, alphaBefore)
+	}
+
+	// Merge error must fail closed without wiping confirmed snapshots.
+	kernel.setMergeFn(func(context.Context, []string, []string, []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+		return core.WorkspaceStatusMergePlan{}, errors.New("synthetic merge failure")
+	})
+	revBefore := p.nested.statusRevision
+	beforeMergeCalls := kernel.mergeCalls.Load()
+	beforeMergeLogs := countLoggedOp(logger, "workspace_git_status_merge")
+	h.app.refreshNestedRepoStatuses(p)
+	h.settleChain()
+	if kernel.mergeCalls.Load() != beforeMergeCalls+1 {
+		t.Fatalf("merge error stub was not called: calls=%d, want %d", kernel.mergeCalls.Load(), beforeMergeCalls+1)
+	}
+	if p.nested.statusRevision != revBefore {
+		t.Fatalf("merge error unexpectedly bumped statusRevision from %d to %d", revBefore, p.nested.statusRevision)
+	}
+	if alphaAfter, ok := p.nested.repo("alpha"); !ok || !alphaAfter.confirmed || len(alphaAfter.changes) != 1 {
+		t.Fatalf("merge error corrupted alpha snapshot: ok=%v repo=%+v", ok, alphaAfter)
+	}
+	if got := countLoggedOp(logger, "workspace_git_status_merge"); got != beforeMergeLogs+1 {
+		t.Fatalf("workspace_git_status_merge log count = %d, want %d", got, beforeMergeLogs+1)
+	}
+
+	// Malformed plan (entry count mismatch, and missing-with-nil-err) must also fail closed.
+	for _, tc := range []struct {
+		name string
+		plan core.WorkspaceStatusMergePlan
+	}{
+		{
+			name: "entry count mismatch",
+			plan: core.WorkspaceStatusMergePlan{
+				Entries: []core.WorkspaceStatusEntry{{Root: "alpha", Source: core.WorkspaceStatusCurrent}},
+			},
+		},
+		{
+			name: "missing source with nil error",
+			plan: core.WorkspaceStatusMergePlan{
+				Entries: []core.WorkspaceStatusEntry{
+					{Root: "alpha", Source: core.WorkspaceStatusMissing},
+					{Root: "beta", Source: core.WorkspaceStatusCurrent},
+				},
+			},
+		},
+	} {
+		kernel.setMergeFn(func(context.Context, []string, []string, []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+			return tc.plan, nil
+		})
+		beforeMergeLogs = countLoggedOp(logger, "workspace_git_status_merge")
+		h.app.refreshNestedRepoStatuses(p)
+		h.settleChain()
+		if p.nested.statusRevision != revBefore {
+			t.Fatalf("%s unexpectedly bumped statusRevision from %d to %d", tc.name, revBefore, p.nested.statusRevision)
+		}
+		if got := countLoggedOp(logger, "workspace_git_status_merge"); got != beforeMergeLogs+1 {
+			t.Fatalf("%s workspace_git_status_merge log count = %d, want %d", tc.name, got, beforeMergeLogs+1)
+		}
+	}
+
+	// loadNestedRepos must also fail closed on merge error without wiping confirmed snapshots.
+	kernel.setMergeFn(func(context.Context, []string, []string, []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+		return core.WorkspaceStatusMergePlan{}, errors.New("load merge failure")
+	})
+	beforeMergeLogs = countLoggedOp(logger, "workspace_git_status_merge")
+	h.app.loadNestedRepos(p)
+	h.settleChain()
+	if p.nested.statusRevision != revBefore {
+		t.Fatalf("loadNestedRepos merge error bumped statusRevision from %d to %d", revBefore, p.nested.statusRevision)
+	}
+	if got := countLoggedOp(logger, "workspace_git_status_merge"); got != beforeMergeLogs+1 {
+		t.Fatalf("loadNestedRepos workspace_git_status_merge log count = %d, want %d", got, beforeMergeLogs+1)
+	}
+
+	// context.Canceled is exempt from logging while context.DeadlineExceeded is logged.
+	beforeStatusLogs := countLoggedOp(logger, "workspace_git_status")
+	h.app.logNestedRepoReadFailures([]nestedRepoRead{{err: context.Canceled}, {err: context.DeadlineExceeded}})
+	if got := countLoggedOp(logger, "workspace_git_status"); got != beforeStatusLogs+1 {
+		t.Fatalf("logNestedRepoReadFailures count = %d, want %d (skip canceled, log deadline)", got, beforeStatusLogs+1)
+	}
+
+	// Switching discoveredSession must prevent carrying prior snapshots into a new session.
+	kernel.setMergeFn(nil)
+	kernel.setStatusFn(func(context.Context, string) (core.GitStatus, error) {
+		return core.GitStatus{}, errors.New("new session status unavailable")
+	})
+	p.nested.discoveredSession = "previous-session"
+	h.app.loadNestedRepos(p)
+	awaitNestedDiscoveryStage(t, h, p, "rediscovery under new session", func() bool {
+		return p.nested.statusRevision > revBefore && nestedDiscoverySettled(p)
+	})
+	if alphaAfter, ok := p.nested.repo("alpha"); !ok || alphaAfter.confirmed || alphaAfter.err == nil || len(alphaAfter.changes) != 0 {
+		t.Fatalf("previous session snapshot leaked into new session: ok=%v repo=%+v", ok, alphaAfter)
 	}
 }

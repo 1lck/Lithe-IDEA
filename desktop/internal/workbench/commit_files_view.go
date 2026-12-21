@@ -128,7 +128,16 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 	switch r.kind {
 	case commitWorkspaceHeader:
 		g := p.nested.groups
-		a.drawChangeListHeader(listRow, t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
+		stageable := false
+		if g.StageAll != nil {
+			for _, repo := range g.StageAll.Repositories {
+				if len(repo.Paths) > 0 && !p.nestedRepoUnavailable(repo.ID) {
+					stageable = true
+					break
+				}
+			}
+		}
+		a.drawChangeListHeader(listRow, t.ChangeList, t.Files(g.FileCount), g.AllStaged, stageable, p.commit.busy, &p.nested.listFolded, func() {
 			if g.StageAll != nil {
 				a.stageWorkspace(p, *g.StageAll)
 			}
@@ -169,7 +178,8 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 		if all {
 			checkLabel = t.UnstageFile(r.dir)
 		}
-		busy := p.commit.busy || (section.list != nil && !p.listsReady())
+		repoUnavailable := section.repo != nil && section.repo.Role != core.RepositoryWorkspace && p.nestedRepoUnavailable(section.repo.ID)
+		busy := p.commit.busy || repoUnavailable || (section.list != nil && !p.listsReady())
 		toggleFold := func() {
 			if f.closed == nil {
 				f.closed = make(map[commitFolderKey]bool)
@@ -216,7 +226,7 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 		selected := f.nestedSelection == (nestedCommitFile{id, change.Path})
 		// A refresh can replace this list slot with the same path in another repository.
 		ui.Key(id + "\x00" + change.Path)
-		toggled, opened, clicked, _ := a.drawChangeRow(change, p.commit.busy, selected, leafIndent, !grouped, func() func(*ui.MenuItems) {
+		toggled, opened, clicked, _ := a.drawChangeRow(change, p.commit.busy || p.nestedRepoUnavailable(id), selected, leafIndent, !grouped, func() func(*ui.MenuItems) {
 			return a.nestedChangeMenuItems(p, id, change)
 		})
 		if toggled {
