@@ -13,65 +13,209 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func TestThemeWindowPreviewRequiresExplicitSave(t *testing.T) {
+func themeTestPublication(t *testing.T, input core.ThemeInput) *appearance.Publication {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	catalog, err := core.NewClient().ResolveTheme(ctx, core.ThemeInput{Mode: "light"})
+	catalog, err := core.NewClient().ResolveTheme(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	light, err := appearance.Compile(catalog.Light)
+	pub := &appearance.Publication{Catalog: catalog, Saved: input.Config, Directory: "themes"}
+	pub.Light, err = appearance.Compile(catalog.Light)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub := &appearance.Publication{Light: light, Catalog: catalog, Directory: "themes"}
-	var commands []core.ThemeCommand
+	pub.Dark, err = appearance.Compile(catalog.Dark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+func (d *windowDriver) hoverLabel(label string) {
+	d.t.Helper()
+	hit := d.hit(label)
+	if err := d.driver.Move(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2); err != nil {
+		d.t.Fatal(err)
+	}
+	d.pump()
+}
+
+func TestThemePageHoverPreviewsAndClickApplies(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
+	var edits []appearance.Edit
 	w := newWindow(NewController(Options{
 		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
 		Language:       func() i18n.Language { return i18n.English },
 		SystemLanguage: i18n.English,
 		Themes:         func() *appearance.Publication { return pub },
 		EditTheme: func(edit appearance.Edit) {
-			commands = append(commands, edit.Command)
+			edits = append(edits, edit)
 			if edit.Done != nil {
 				edit.Done(true)
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageGeneral
+	w.sess.page = pageTheme
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
-	if len(commands) != 0 {
+	if len(edits) != 0 {
 		t.Fatal("opening the settings wrote a theme")
 	}
-	title := i18n.Shared(i18n.English, "desktop.theme.highContrast")
-	d.click(title)
+	label := w.themeEditor.names["mist"]
+	d.hoverLabel(label)
+	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "light" || edits[0].Command.ID != "mist" || edits[0].Before != pub {
+		t.Fatalf("hover preview not dispatched: %+v", edits)
+	}
+	if err := d.driver.Move(2, 2); err != nil {
+		t.Fatal(err)
+	}
 	d.pump()
-	if len(commands) != 1 || w.themeEditor.busy {
-		t.Fatal("preview")
+	if len(edits) != 2 || edits[1].Command.Operation != "cancel" {
+		t.Fatalf("leaving the card did not cancel the preview: %+v", edits)
 	}
-	if commands[0].Operation != "preview" || commands[0].HighContrast == nil || !*commands[0].HighContrast {
-		t.Fatalf("expected contrast preview: %v", commands)
+	d.hoverLabel(label)
+	if len(edits) != 3 || edits[2].Command.Operation != "preview" {
+		t.Fatalf("second hover preview: %+v", edits)
 	}
-	d.click(i18n.Shared(i18n.English, "desktop.theme.discardPreview"))
+	d.click(label)
 	d.pump()
-	if len(commands) != 2 {
-		t.Fatal("preview cancellation")
+	if len(edits) != 4 || edits[3].Command.Operation != "set" || edits[3].Command.Slot != "light" || edits[3].Command.ID != "mist" || edits[3].Before != pub {
+		t.Fatalf("click did not apply the theme: %+v", edits)
 	}
-	if commands[1].Operation != "cancel" {
-		t.Fatalf("cancel saved a preference: %v", commands)
+	if w.themeEditor.preview != nil || w.themeEditor.busy {
+		t.Fatal("applying the theme left a preview open")
 	}
-	d.click(title)
+}
+
+// TestThemePageKeepsHoverPreviewWhileThePointerRests drives the page with publications that
+// behave as the workbench's do: a preview resolves its Catalog from the previewed
+// configuration while Saved keeps the disk configuration. The preview stays while the pointer
+// rests on its card, a click saves the previewed theme, and leaving the card restores the
+// saved one.
+func TestThemePageKeepsHoverPreviewWhileThePointerRests(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := core.NewClient()
+	revision := uint64(1)
+	resolve := func(config core.ThemeConfig) *appearance.Publication {
+		t.Helper()
+		catalog, err := client.ResolveTheme(ctx, core.ThemeInput{Mode: "light", Config: config})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub := &appearance.Publication{Catalog: catalog, Saved: config, Directory: "themes", Revision: revision}
+		revision++
+		if pub.Light, err = appearance.Compile(catalog.Light); err != nil {
+			t.Fatal(err)
+		}
+		if pub.Dark, err = appearance.Compile(catalog.Dark); err != nil {
+			t.Fatal(err)
+		}
+		return pub
+	}
+	var disk core.ThemeConfig
+	pub := resolve(disk)
+	withChoice := func(cmd core.ThemeCommand) core.ThemeConfig {
+		config := disk
+		if cmd.Slot == "light" {
+			config.LightTheme = cmd.ID
+		} else {
+			config.DarkTheme = cmd.ID
+		}
+		return config
+	}
+	var edits []appearance.Edit
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		Themes:         func() *appearance.Publication { return pub },
+		EditTheme: func(edit appearance.Edit) {
+			edits = append(edits, edit)
+			switch edit.Command.Operation {
+			case "preview":
+				pub = resolve(withChoice(edit.Command))
+				pub.Saved = disk
+			case "cancel":
+				pub = resolve(disk)
+			case "set":
+				disk = withChoice(edit.Command)
+				pub = resolve(disk)
+			}
+			if edit.Done != nil {
+				edit.Done(true)
+			}
+		},
+	}), Values{Language: "en", Theme: "light"})
+	w.sess.page = pageTheme
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
+	label := w.themeEditor.names["mist"]
+	d.hoverLabel(label)
+	// The preview publication must not read as a saved choice: the pointer resting on the
+	// card keeps the preview instead of cancelling and starting it again.
+	for range 3 {
+		d.pump()
+	}
+	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "light" || edits[0].Command.ID != "mist" {
+		t.Fatalf("the resting pointer did not keep one preview: %+v", edits)
+	}
+	if w.themeEditor.preview == nil {
+		t.Fatal("the preview was dropped while the pointer rested on its card")
+	}
+	// Clicking the previewed card saves it over the saved theme.
+	d.click(label)
 	d.pump()
-	if len(commands) != 3 || w.themeEditor.busy {
-		t.Fatal("second preview")
+	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.Slot != "light" || edits[1].Command.ID != "mist" {
+		t.Fatalf("clicking the previewed card did not apply it: %+v", edits)
 	}
-	d.click(i18n.Shared(i18n.English, "desktop.theme.savePreview"))
+	if disk.LightTheme != "mist" {
+		t.Fatalf("the saved configuration is %+v, want mist", disk)
+	}
+	for range 3 {
+		d.pump()
+	}
+	if len(edits) != 2 {
+		t.Fatalf("applying the previewed card left edits behind: %+v", edits)
+	}
+	// Hovering another card previews it, and leaving restores the saved theme.
+	d.hoverLabel(w.themeEditor.names["midnight"])
+	if len(edits) != 3 || edits[2].Command.Operation != "preview" || edits[2].Command.ID != "midnight" {
+		t.Fatalf("hovering midnight did not preview it: %+v", edits)
+	}
+	if err := d.driver.Move(2, 2); err != nil {
+		t.Fatal(err)
+	}
 	d.pump()
-	if len(commands) != 4 {
-		t.Fatal("save")
+	if len(edits) != 4 || edits[3].Command.Operation != "cancel" {
+		t.Fatalf("leaving the card did not restore the saved theme: %+v", edits)
 	}
-	if commands[3].Operation != "set" {
-		t.Fatalf("missing explicit save: %v", commands)
+	if w.themeEditor.current.Saved.LightTheme != "mist" || w.themeEditor.preview != nil {
+		t.Fatalf("leaving the card left saved %+v preview %v", w.themeEditor.current.Saved, w.themeEditor.preview)
+	}
+}
+
+func TestThemeHighContrastAppliesImmediately(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
+	var edits []appearance.Edit
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		Themes:         func() *appearance.Publication { return pub },
+		EditTheme: func(edit appearance.Edit) {
+			edits = append(edits, edit)
+			if edit.Done != nil {
+				edit.Done(true)
+			}
+		},
+	}), Values{Language: "en", Theme: "light"})
+	// The high contrast switch is the Appearance card's, on the General page.
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
+	d.click(i18n.Shared(i18n.English, "desktop.theme.highContrast"))
+	d.pump()
+	if len(edits) != 1 || edits[0].Command.Operation != "set" || edits[0].Command.HighContrast == nil || !*edits[0].Command.HighContrast {
+		t.Fatalf("high contrast did not apply at once: %+v", edits)
 	}
 }
 
@@ -128,7 +272,7 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 		Themes:    func() *appearance.Publication { return current },
 		EditTheme: func(edit appearance.Edit) { saved = append(saved, edit); edit.Done(false) },
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageGeneral
+	w.sess.page = pageTheme
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
 	d.pump()
 	d.click(i18n.SharedFormat(i18n.English, "desktop.theme.editRole", map[string]string{"id": "ui.primary"}))
@@ -150,23 +294,9 @@ func TestThemePickerHoldsSourceIdentityWhilePreviewingAlpha(t *testing.T) {
 	}
 }
 
-func TestThemeSlotMenuPreviewsTheOtherAppearanceAndConfirmsOnlyThatSelection(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
+func TestThemeSlotCardsPreviewTheOtherAppearanceAndApplyOnlyThatSelection(t *testing.T) {
 	input := core.ThemeInput{Mode: "light", Config: core.ThemeConfig{LightTheme: "mist"}}
-	resolved, err := core.NewClient().ResolveTheme(ctx, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub := &appearance.Publication{Catalog: resolved, Saved: input.Config}
-	pub.Light, err = appearance.Compile(resolved.Light)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub.Dark, err = appearance.Compile(resolved.Dark)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pub := themeTestPublication(t, input)
 	var edits []appearance.Edit
 	w := newWindow(NewController(Options{
 		Text:     func() *i18n.Messages { return i18n.For(i18n.English) },
@@ -179,18 +309,56 @@ func TestThemeSlotMenuPreviewsTheOtherAppearanceAndConfirmsOnlyThatSelection(t *
 			}
 		},
 	}), Values{Language: "en", Theme: "light"})
-	w.sess.page = pageGeneral
+	w.sess.page = pageTheme
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
-	d.click(i18n.Shared(i18n.English, "desktop.theme.dark"))
-	d.pump()
-	d.click(w.themeEditor.names["midnight"])
-	d.pump()
+	label := w.themeEditor.names["midnight"]
+	d.hoverLabel(label)
 	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "dark" || edits[0].Command.ID != "midnight" || edits[0].Before != pub {
 		t.Fatalf("inactive slot preview not dispatched: %+v", edits)
 	}
-	d.click(i18n.Shared(i18n.English, "desktop.theme.savePreview"))
+	d.click(label)
 	d.pump()
 	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.ID != "midnight" || edits[1].Command.Slot != "dark" || edits[1].Before != pub || edits[1].Command.HighContrast != nil {
 		t.Fatalf("selection changed another field or lost its baseline: %+v", edits)
+	}
+}
+
+func TestAlmaBuiltInThemesAreAvailable(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
+	choices := make(map[string]core.ThemeChoice, len(pub.Catalog.Choices))
+	for _, choice := range pub.Catalog.Choices {
+		choices[choice.ID] = choice
+	}
+	for _, tc := range []struct {
+		id, name, background string
+		dark                 bool
+	}{
+		{"alma-light", "Alma Dawn", "#FFFFFF", false},
+		{"motty-dark", "Motty Dark", "#282C34", true},
+	} {
+		choice, ok := choices[tc.id]
+		if !ok {
+			t.Fatalf("catalog is missing built-in theme %s", tc.id)
+		}
+		if choice.Name != tc.name || choice.Dark != tc.dark || choice.Preview["ui.background"] != tc.background {
+			t.Fatalf("%s = %+v", tc.id, choice)
+		}
+	}
+}
+
+func TestAlmaThemeNamesAreLocalized(t *testing.T) {
+	for _, tc := range []struct {
+		lang i18n.Language
+		id   string
+		want string
+	}{
+		{i18n.English, "alma-light", "Alma Dawn"},
+		{i18n.English, "motty-dark", "Motty Dark"},
+		{i18n.Chinese, "alma-light", "Alma 晨光"},
+		{i18n.Chinese, "motty-dark", "Motty 夜岚"},
+	} {
+		if got := themeTitle(tc.lang, tc.id, "ignored"); got != tc.want {
+			t.Errorf("themeTitle(%s, %s) = %q, want %q", tc.lang.Code(), tc.id, got, tc.want)
+		}
 	}
 }

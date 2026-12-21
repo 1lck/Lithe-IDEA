@@ -19,9 +19,10 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the seven pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
+	pageTheme
 	pageNetwork
 	pageEditor
 	pageFileTypeMappings
@@ -74,6 +75,7 @@ const (
 var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
+	pageTheme:              pageAppearance,
 	pageNetwork:            pageAppearance,
 	pageEditor:             pageAppearance,
 	pageFileTypeMappings:   pageAppearance,
@@ -139,6 +141,8 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AppearanceBehavior
 	case pageGeneral:
 		return messages.General
+	case pageTheme:
+		return messages.Theme
 	case pageNetwork:
 		return messages.Network
 	case pageEditor:
@@ -356,20 +360,67 @@ func kindTitle(language i18n.Language, kind string) string {
 	return i18n.Shared(language, "desktop.buildSettings.kindBuildSystem")
 }
 
-// pageKeywords are the words besides its title a search finds a page by.
-func pageKeywords(language i18n.Language, id pageID) string {
+// pageTabKeywords names the tabs of a page that groups its cards under tabs, in the order
+// its tab bar shows them, with the words besides the page's title that find each tab's cards.
+func pageTabKeywords(language i18n.Language, id pageID) ([]string, func(string) string) {
 	switch id {
 	case pageGeneral:
-		return i18n.Shared(language, "desktop.cli.title") + " " +
-			i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
-			i18n.Shared(language, "desktop.settings.treeNameDuration")
+		return generalTabValues[:], func(tab string) string {
+			switch tab {
+			case generalTabWorkbench:
+				return i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
+					i18n.Shared(language, "desktop.settings.treeNameDuration")
+			case generalTabCLI:
+				return i18n.Shared(language, "desktop.cli.title")
+			}
+			return ""
+		}
 	case pageEditor:
-		return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
+		return editorTabValues[:], func(tab string) string {
+			switch tab {
+			case editorTabDisplay:
+				return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
+			case editorTabCode:
+				return i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
+			}
+			return ""
+		}
+	}
+	return nil, nil
+}
+
+// searchTab is the tab of page whose cards a folded query finds by their keywords. A query
+// that names the page itself picks no tab, so the page opens on the tab it was left on.
+func searchTab(language i18n.Language, id pageID, query string) (string, bool) {
+	tabs, keywords := pageTabKeywords(language, id)
+	for _, tab := range tabs {
+		if words := keywords(tab); words != "" && strings.Contains(strings.ToLower(words), query) {
+			return tab, true
+		}
+	}
+	return "", false
+}
+
+// pageKeywords are the words besides its title a search finds a page by.
+func pageKeywords(language i18n.Language, id pageID) string {
+	if tabs, keywords := pageTabKeywords(language, id); tabs != nil {
+		words := make([]string, 0, len(tabs))
+		for _, tab := range tabs {
+			if text := keywords(tab); text != "" {
+				words = append(words, text)
+			}
+		}
+		return strings.Join(words, " ")
+	}
+	switch id {
+	case pageTheme:
+		return i18n.Shared(language, "desktop.theme.light") + " " +
+			i18n.Shared(language, "desktop.theme.dark") + " " +
+			i18n.Shared(language, "settings.mac.appearance")
 	case pageFileTypeMappings:
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
 	case pageGit:

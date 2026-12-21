@@ -26,6 +26,7 @@ func TestEditorFoldingCardSavesOnlyTheChangedChoice(t *testing.T) {
 			w.sess.page = pageEditor
 			d := openWindow(t, w)
 			d.pump()
+			d.selectTab(i18n.Shared(language, "desktop.settings.tabs.code"))
 			imports := i18n.Shared(language, "desktop.editorPrefs.folding.imports")
 			methods := i18n.Shared(language, "desktop.editorPrefs.folding.methods")
 			nested := i18n.Shared(language, "desktop.editorPrefs.folding.nestedTypes")
@@ -55,7 +56,8 @@ func TestEditorFoldingCardSavesOnlyTheChangedChoice(t *testing.T) {
 	}
 }
 
-// The sidebar search finds the editor page, where the card is, by words about folding.
+// The sidebar search finds the editor page, where the card is, by words about folding, and
+// choosing the result opens the Code tab the card is on.
 func TestSettingsSearchFindsTheFoldingCard(t *testing.T) {
 	queries := map[i18n.Language][]string{
 		i18n.Chinese: {"折叠", "fold", "import"},
@@ -78,11 +80,27 @@ func TestSettingsSearchFindsTheFoldingCard(t *testing.T) {
 				}
 				return false
 			}
+			rowLabel := func() string {
+				for _, r := range w.rows {
+					if r.dynamic == "" && r.page == pageEditor {
+						return w.rowLabel(r)
+					}
+				}
+				return ""
+			}
+			imports := i18n.Shared(language, "desktop.editorPrefs.folding.imports")
 			for _, word := range words {
 				w.searchField.SetText("no such words")
 				d.until("a search nothing matches", func() bool { return w.query == foldQuery("no such words") && !listed() })
 				w.searchField.SetText(word)
 				d.until("the editor page found by "+word, listed)
+				d.clickHit(d.sidebarHit(rowLabel()))
+				d.until("the folding card on the Code tab", func() bool {
+					return w.sess.page == pageEditor && w.editorTab == editorTabCode && d.has(imports)
+				})
+				// The next search starts from another page, as a fresh window does.
+				w.selectSettingsPage(pageGeneral, "")
+				w.editorTab = editorTabDisplay
 			}
 		})
 	}

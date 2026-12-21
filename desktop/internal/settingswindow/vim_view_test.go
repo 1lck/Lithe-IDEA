@@ -21,6 +21,7 @@ func TestVimCardTogglesSettingAndIgnoresPostCloseChanges(t *testing.T) {
 	})
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.code"))
 
 	title := i18n.Shared(i18n.English, "desktop.editor.vimMode")
 	scrollToEditorControl(t, d, title)
@@ -83,6 +84,7 @@ func TestVimCardRestoreDefaultsResetsVimMode(t *testing.T) {
 			d := openWindow(t, w)
 
 			if tc.page == pageEditor {
+				d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.code"))
 				scrollToEditorControl(t, d, title)
 				if hit := d.hit(title); hit.Role != gfx.RoleSwitch || !hit.Checked {
 					t.Fatalf("initial Vim switch = %+v, want checked switch", hit)
@@ -104,7 +106,9 @@ func TestVimCardRestoreDefaultsResetsVimMode(t *testing.T) {
 
 			if tc.page != pageEditor {
 				w.sess.page = pageEditor
+				w.inv.Invalidate()
 				d.pump()
+				d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.code"))
 			}
 			scrollToEditorControl(t, d, title)
 			if hit := d.hit(title); hit.Role != gfx.RoleSwitch || hit.Checked {

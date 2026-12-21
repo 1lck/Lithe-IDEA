@@ -50,7 +50,7 @@ func TestVisualCustomTheme(t *testing.T) {
 					Themes:    func() *appearance.Publication { return published },
 					EditTheme: func(appearance.Edit) { t.Error("opening settings wrote the theme") },
 				}), Values{Theme: mode, Language: lang.Code()})
-				w.sess.page = pageGeneral
+				w.sess.page = pageTheme
 				cfg := w.config()
 				cfg.Width, cfg.Height = 1120, 930
 				session, err := headless.Open(cfg, nil, headless.Options{})
@@ -82,7 +82,7 @@ func TestVisualCustomTheme(t *testing.T) {
 
 				// An invalid candidate must leave the open, high-contrast
 				// window readable and expose an actionable source path.
-				w.sess.page = pageGeneral
+				w.sess.page = pageTheme
 				config.HighContrast = true
 				contrast, err := core.NewClient().ResolveTheme(ctx, core.ThemeInput{Mode: mode, Config: config, Files: map[string]string{"draft": "{"}})
 				if err != nil {
