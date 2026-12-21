@@ -295,7 +295,7 @@ func (a *App) drawRunConfigFormFields(p *project, f *runConfigForm, ready bool) 
 			t := p.runConfigs.task
 			return t != nil && t.form == f && !t.checking && f.ready()
 		}
-		if p.runConfigs.dialog.saving || !f.ready() {
+		if p.runConfigs.dialog.saving || p.runConfigs.dialog.selected != selected || !f.ready() {
 			return false
 		}
 		draft := p.runConfigs.dialog.drafts[selected]
