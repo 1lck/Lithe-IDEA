@@ -586,12 +586,12 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 
 	// Plain index write via metadata watcher must not trigger repository re-discovery.
 	kernel.discoverCalls.Store(0)
+	indexRepositories, _ := metadataAffects(t, *p.observe.metadata,
+		filepath.Join(p.observe.metadata.GitDirectory, "index"),
+		filepath.Join(p.observe.metadata.GitDirectory, "index.lock"))
 	h.app.finishGitObservation(p, gitChangeScope{
-		status: true,
-		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{
-			filepath.Join(p.observe.metadata.GitDirectory, "index"),
-			filepath.Join(p.observe.metadata.GitDirectory, "index.lock"),
-		}, []core.GitMetadataEvent{{Kind: "metadata", IndexOnly: true}, {Kind: "metadata", IndexOnly: true}}, nil),
+		status:           true,
+		nestedStructural: indexRepositories,
 	})
 	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
@@ -606,10 +606,11 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 	if err := os.WriteFile(excludePath, []byte("sub/\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	excludeRepositories, _ := metadataAffects(t, *p.observe.metadata, excludePath)
 	h.app.finishGitObservation(p, gitChangeScope{
 		status:           true,
 		history:          true,
-		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{excludePath}, []core.GitMetadataEvent{{Kind: "metadata"}}, nil),
+		nestedStructural: excludeRepositories,
 	})
 	h.settleUntil("info/exclude metadata change triggers discovery", func() bool {
 		return kernel.discoverCalls.Load() == 1
@@ -747,6 +748,19 @@ func TestNestedRepoDiscoverySkipsParentMetadataHandledByObservation(t *testing.T
 }
 
 func TestParentGitMetadataHandledByObservationBoundaries(t *testing.T) {
+	// parentMetadataMatches asks Core which watched parent metadata entries a workspace path names.
+	parentMetadataMatches := func(p *project, rel string) []core.GitMetadataBaseMatch {
+		t.Helper()
+		paths := make([]string, 0, 2)
+		for _, root := range parentObservationRoots(p) {
+			paths = append(paths, filepath.Join(root, filepath.FromSlash(rel)))
+		}
+		var matches []core.GitMetadataBaseMatch
+		for _, effect := range classifyMetadataEffects(t, *p.observe.metadata, paths...) {
+			matches = append(matches, effect.Matches...)
+		}
+		return matches
+	}
 	newActiveSlot := func() *documentWatch {
 		slot := &documentWatch{}
 		slot.finish(&stubGitDirWatch{}, nil)
@@ -804,39 +818,39 @@ func TestParentGitMetadataHandledByObservationBoundaries(t *testing.T) {
 
 	// Symlink alias + linked worktree: common info/exclude requires both common and info watches active.
 	p := newProject()
-	if !h.app.parentGitMetadataHandledByObservation(p, ".git/info/exclude", false) {
+	if !h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/info/exclude")) {
 		t.Fatal("expected common info/exclude via canonicalProject alias to be handled")
 	}
-	if !h.app.parentGitMetadataHandledByObservation(p, ".git/config.worktree", false) {
+	if !h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/config.worktree")) {
 		t.Fatal("expected common config.worktree via canonicalProject alias to be handled")
 	}
 	// Private linked-worktree info/exclude is not watched by git_observation.
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/worktrees/wt/info/exclude", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/worktrees/wt/info/exclude")) {
 		t.Fatal("private worktree info/exclude must not be skipped")
 	}
 	// Nested subrepo metadata is never handled by parent observation.
-	if h.app.parentGitMetadataHandledByObservation(p, "sub/.git/config.worktree", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, "sub/.git/config.worktree")) {
 		t.Fatal("nested subrepo config.worktree must not be skipped")
 	}
 	// Inactive common watch with still-active info watch falls back conservatively.
 	p.observe.watches[commonDir] = newClosedSlot()
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/info/exclude", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/info/exclude")) {
 		t.Fatal("info/exclude with closed common watch must fall back")
 	}
 	// Missing lease owner, zero revision, and safe mode all fall back conservatively.
 	p = newProject()
 	p.indexing.owner = ""
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/config")) {
 		t.Fatal("empty indexing owner must fall back")
 	}
 	p = newProject()
 	p.indexing.status.Revision = 0
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/config")) {
 		t.Fatal("zero indexing revision must fall back")
 	}
 	p = newProject()
 	p.trust.codeAllowed.Store(false)
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMetadataMatches(p, ".git/config")) {
 		t.Fatal("safe mode must fall back")
 	}
 }

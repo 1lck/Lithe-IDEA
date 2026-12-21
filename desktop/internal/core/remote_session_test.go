@@ -219,6 +219,8 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"build.resolveTestRunOutcome",
 		"debug.validateAdapterEndpoint",
 		"editor.planTextEdits",
+		"git.classifyMetadataEffects",
+		"git.classifyWorkspacePaths",
 		"git.rebasePlanPreview",
 		"git.rollbackPlan",
 		"git.workspaceStatusMerge",

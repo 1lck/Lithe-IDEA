@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -72,6 +71,17 @@ func gitObserveNow() int64 { return int64(time.Since(gitObserveEpoch)) }
 type gitObserveKernel interface {
 	GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error)
 	GitClassifyMetadataChanges(ctx context.Context, metadata core.GitMetadataContext, paths []string) ([]core.GitMetadataEvent, error)
+	GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error)
+}
+
+// workspacePathPlatform is the path syntax Core classifies a workspace's watched paths with: a
+// local workspace on a Windows host uses Windows rules, and every other workspace — a remote host,
+// or a local host that is not Windows — uses POSIX rules.
+func workspacePathPlatform(local bool) string {
+	if local && runtime.GOOS == "windows" {
+		return "windows"
+	}
+	return "posix"
 }
 
 // gitObservation is the Git metadata watch of the open project.
@@ -527,8 +537,18 @@ func (a *App) scheduleGitObservation(p *project) {
 		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
-		scope.nestedStructural = scope.nestedStructural || nestedResync || gitMetadataPathsAffectRepos(metadata, paths, events, err)
-		scope.ignoreRule = scope.ignoreRule || nestedResync || gitMetadataPathsAffectIndexing(metadata, paths, events, err)
+		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, core.GitMetadataEffectsContext{
+			GitDirectory:       metadata.GitDirectory,
+			GitCommonDirectory: metadata.GitCommonDirectory,
+		}, paths, workspacePathPlatform(p.remote == nil))
+		// A classification Core could not answer rescans conservatively.
+		repositories, ignoreRules := effectsErr != nil, effectsErr != nil
+		for _, effect := range effects {
+			repositories = repositories || effect.AffectsRepositories
+			ignoreRules = ignoreRules || effect.AffectsIgnoreRules
+		}
+		scope.nestedStructural = scope.nestedStructural || nestedResync || repositories
+		scope.ignoreRule = scope.ignoreRule || nestedResync || ignoreRules
 		return func(a *App) { a.finishGitObservation(p, scope) }
 	})
 }
@@ -690,69 +710,6 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 		}
 	}
 	return scope
-}
-
-// gitMetadataPathsAffectRepos reports whether any observed Git metadata path can affect
-// repository topology or ignore rules (HEAD, config, config.worktree, info/exclude, worktrees, modules).
-// Plain index writes, refs, and commit logs return false.
-func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
-	return gitMetadataPathsMatch(metadata, paths, events, err, true)
-}
-
-// gitMetadataPathsAffectIndexing reports whether any observed Git metadata path can affect
-// Git ignore evaluation in Core (HEAD, config, config.worktree, info, or info/exclude).
-func gitMetadataPathsAffectIndexing(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
-	return gitMetadataPathsMatch(metadata, paths, events, err, false)
-}
-
-func gitMetadataPathsMatch(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error, includeTopology bool) bool {
-	if events == nil || err != nil {
-		return true
-	}
-	ignoreCase := runtime.GOOS == "windows"
-	bases := []string{metadata.GitDirectory}
-	if metadata.GitCommonDirectory != "" && metadata.GitCommonDirectory != metadata.GitDirectory {
-		bases = append(bases, metadata.GitCommonDirectory)
-	}
-	for _, p := range paths {
-		for _, base := range bases {
-			if base == "" {
-				continue
-			}
-			rel, relErr := filepath.Rel(base, p)
-			if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				continue
-			}
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			if isGitMetadataEntry(parts, includeTopology, ignoreCase) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// isGitMetadataEntry reports whether slash-split path segments relative to a .git directory
-// identify Git metadata that affects ignore evaluation (HEAD, config, config.worktree, info,
-// info/exclude) or, when includeTopology is true, repository topology (worktrees, modules).
-func isGitMetadataEntry(parts []string, includeTopology, ignoreCase bool) bool {
-	if len(parts) == 0 {
-		return false
-	}
-	first := parts[0]
-	switch {
-	case pathSegmentEquals(first, "HEAD", ignoreCase),
-		pathSegmentEquals(first, "config", ignoreCase),
-		pathSegmentEquals(first, "config.worktree", ignoreCase):
-		return true
-	case includeTopology && (pathSegmentEquals(first, "worktrees", ignoreCase) ||
-		pathSegmentEquals(first, "modules", ignoreCase)):
-		return true
-	case pathSegmentEquals(first, "info", ignoreCase):
-		return len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase)
-	default:
-		return false
-	}
 }
 
 // finishGitObservation applies the scope of a classification, or of a working-tree change, to

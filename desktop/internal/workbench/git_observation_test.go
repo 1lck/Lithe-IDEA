@@ -50,56 +50,69 @@ func TestGitScopeSeparatesIndexFromHistory(t *testing.T) {
 	}
 }
 
-func TestGitMetadataPathsAffectIndexing(t *testing.T) {
+// classifyMetadataEffects asks Core what each observed Git metadata path can change, as the window
+// asks it for a local workspace.
+func classifyMetadataEffects(t *testing.T, metadata core.GitMetadataContext, paths ...string) []core.GitMetadataPathEffects {
+	t.Helper()
+	effects, err := core.NewClient().GitClassifyMetadataEffects(t.Context(), core.GitMetadataEffectsContext{
+		GitDirectory:       metadata.GitDirectory,
+		GitCommonDirectory: metadata.GitCommonDirectory,
+	}, paths, workspacePathPlatform(true))
+	if err != nil {
+		t.Fatalf("git.classifyMetadataEffects(%v): %v", paths, err)
+	}
+	if len(effects) != len(paths) {
+		t.Fatalf("git.classifyMetadataEffects(%v) answered %d paths, want %d", paths, len(effects), len(paths))
+	}
+	return effects
+}
+
+// metadataAffects reports whether any observed Git metadata path can change the checkout's
+// repositories or Git's ignore evaluation.
+func metadataAffects(t *testing.T, metadata core.GitMetadataContext, paths ...string) (repositories, ignoreRules bool) {
+	t.Helper()
+	for _, effect := range classifyMetadataEffects(t, metadata, paths...) {
+		repositories = repositories || effect.AffectsRepositories
+		ignoreRules = ignoreRules || effect.AffectsIgnoreRules
+	}
+	return repositories, ignoreRules
+}
+
+func TestGitMetadataEffectsComeFromCore(t *testing.T) {
 	meta := core.GitMetadataContext{
 		RepositoryRoot:     "/repo",
 		GitDirectory:       "/repo/.git/worktrees/wt",
 		GitCommonDirectory: "/repo/.git",
 	}
-	events := []core.GitMetadataEvent{{Kind: "metadata"}}
 	cases := []struct {
-		name string
-		path string
-		want bool
+		name         string
+		path         string
+		repositories bool
+		ignoreRules  bool
 	}{
-		{"common info exclude", "/repo/.git/info/exclude", true},
-		{"common info dir", "/repo/.git/info", true},
-		{"common config", "/repo/.git/config", true},
-		{"common config worktree", "/repo/.git/config.worktree", true},
-		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true},
-		{"worktree HEAD", "/repo/.git/worktrees/wt/HEAD", true},
-		{"worktree index", "/repo/.git/worktrees/wt/index", false},
-		{"worktree index lock", "/repo/.git/worktrees/wt/index.lock", false},
-		{"refs heads main", "/repo/.git/refs/heads/main", false},
-		{"objects entry", "/repo/.git/objects/ab/cdef", false},
-		{"worktrees dir", "/repo/.git/worktrees/other", false},
-		{"modules dir", "/repo/.git/modules/sub", false},
-		{"parent traversal config", "/repo/.git/../config", false},
-		{"parent dir", "/repo", false},
-		{"dotdot prefix filename", "/repo/.git/..config", false},
-		{"dotdot prefix dir", "/repo/.git/..work/config", false},
+		{"common info exclude", "/repo/.git/info/exclude", true, true},
+		{"common info dir", "/repo/.git/info", true, true},
+		{"common config", "/repo/.git/config", true, true},
+		{"common config worktree", "/repo/.git/config.worktree", true, true},
+		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true, true},
+		{"worktree HEAD", "/repo/.git/worktrees/wt/HEAD", true, true},
+		{"worktree index", "/repo/.git/worktrees/wt/index", true, false},
+		{"worktree index lock", "/repo/.git/worktrees/wt/index.lock", true, false},
+		{"refs heads main", "/repo/.git/refs/heads/main", false, false},
+		{"objects entry", "/repo/.git/objects/ab/cdef", false, false},
+		{"worktrees dir", "/repo/.git/worktrees/other", true, false},
+		{"modules dir", "/repo/.git/modules/sub", true, false},
+		{"parent traversal config", "/repo/.git/../config", false, false},
+		{"parent dir", "/repo", false, false},
+		{"dotdot prefix filename", "/repo/.git/..config", false, false},
+		{"dotdot prefix dir", "/repo/.git/..work/config", false, false},
 	}
 	for _, tc := range cases {
-		if got := gitMetadataPathsAffectIndexing(meta, []string{tc.path}, events, nil); got != tc.want {
-			t.Errorf("indexing %s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
+		effect := classifyMetadataEffects(t, meta, tc.path)[0]
+		if effect.AffectsRepositories != tc.repositories || effect.AffectsIgnoreRules != tc.ignoreRules {
+			t.Errorf("%s (%s): repositories=%v ignoreRules=%v, want %v/%v",
+				tc.name, tc.path, effect.AffectsRepositories, effect.AffectsIgnoreRules, tc.repositories, tc.ignoreRules)
 		}
-	}
-	for _, tc := range []struct {
-		name string
-		path string
-		want bool
-	}{
-		{"common config worktree", "/repo/.git/config.worktree", true},
-		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true},
-		{"parent traversal config", "/repo/.git/../config", false},
-		{"dotdot prefix filename", "/repo/.git/..config", false},
-	} {
-		if got := gitMetadataPathsAffectRepos(meta, []string{tc.path}, events, nil); got != tc.want {
-			t.Errorf("repos %s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
-		}
-	}
-	if !gitMetadataPathsAffectIndexing(meta, []string{"/repo/.git/index"}, nil, errTest) {
-		t.Error("classification failure must request indexing refresh")
 	}
 }
 

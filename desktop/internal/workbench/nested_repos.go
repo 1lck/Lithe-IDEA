@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -543,14 +540,27 @@ func (a *App) resumeNestedRepoDiscovery(p *project) {
 	a.loadNestedRepos(p)
 }
 
+// workspacePathClassifier is the part of the kernel that decides what a watched workspace path can
+// change. Core's client implements it; a kernel that does not classifies nothing.
+type workspacePathClassifier interface {
+	GitClassifyWorkspacePaths(ctx context.Context, platform string, paths, repositories []string) ([]core.GitWorkspacePath, error)
+	GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error)
+}
+
 // observeWorkspaceStructureChanges triggers repository re-discovery only when watched workspace
 // changes indicate directory topology, .git structural/config/worktree/exclude state, or ignore
-// rule changes. Ordinary working-tree file edits and .git/index writes are ignored.
+// rule changes. Ordinary working-tree file edits and .git/index writes are ignored. Core decides
+// what each path means, in the same turn the watch batch was drained, so the answer is read
+// against the repositories and metadata watches of that moment.
 func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, resync bool) {
 	if p == nil || a.project != p || p.safeMode() {
 		return
 	}
 	if p.remote != nil && (p.remote.closed || p.remote.session == "") {
+		return
+	}
+	classifier, ok := a.kernel.(workspacePathClassifier)
+	if !ok {
 		return
 	}
 	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
@@ -567,33 +577,140 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 	if len(relPaths) == 0 {
 		return
 	}
-	ignoreCase := p.remote == nil && runtime.GOOS == "windows"
-	indexingHandlesGitIgnore := p.remote == nil && p.indexing.loaded
-	var candidates []string
-	for _, raw := range relPaths {
-		cleaned := path.Clean(filepath.ToSlash(raw))
-		if cleaned == "" || cleaned == "." {
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	platform := workspacePathPlatform(p.remote == nil)
+	repositories := make([]string, 0, len(p.nested.discovered))
+	for _, repo := range p.nested.discovered {
+		repositories = append(repositories, repo.ID)
+	}
+	classified, err := classifier.GitClassifyWorkspacePaths(ctx, platform, relPaths, repositories)
+	if err == nil && len(classified) != len(relPaths) {
+		err = fmt.Errorf("Core classified %d of %d watched workspace paths", len(classified), len(relPaths))
+	}
+	if err != nil {
+		a.backgroundFailed("workspace_structure_classification", err)
+		a.loadNestedRepos(p)
+		return
+	}
+	a.applyWorkspaceStructureChanges(p, classified, a.parentMetadataMatches(ctx, classifier, p, classified, platform))
+}
+
+// parentMetadataMatches asks Core which parent-repository metadata entries each structural watched
+// path names, or answers none when no parent metadata watch can route it to indexing.
+func (a *App) parentMetadataMatches(
+	ctx context.Context,
+	classifier workspacePathClassifier,
+	p *project,
+	classified []core.GitWorkspacePath,
+	platform string,
+) [][]core.GitMetadataBaseMatch {
+	matches := make([][]core.GitMetadataBaseMatch, len(classified))
+	if !a.parentObservationCovers(p) {
+		return matches
+	}
+	roots := parentObservationRoots(p)
+	var paths []string
+	owners := make([]int, 0, len(classified))
+	for i, entry := range classified {
+		if entry.Effect != core.GitWorkspacePathGitStructural {
 			continue
 		}
-		if isGitIgnoreFilePath(cleaned, ignoreCase) {
+		for _, root := range roots {
+			paths = append(paths, filepath.Join(root, filepath.FromSlash(entry.Path)))
+			owners = append(owners, i)
+		}
+	}
+	if len(paths) == 0 {
+		return matches
+	}
+	effects, err := classifier.GitClassifyMetadataEffects(ctx, core.GitMetadataEffectsContext{
+		GitDirectory:       p.observe.metadata.GitDirectory,
+		GitCommonDirectory: p.observe.metadata.GitCommonDirectory,
+	}, paths, platform)
+	if err != nil {
+		// No match means the path discovers again, which is what an unreadable answer must do.
+		a.backgroundFailed("workspace_structure_parent_classification", err)
+		return matches
+	}
+	for i, effect := range effects {
+		if i >= len(owners) {
+			break
+		}
+		owner := owners[i]
+		matches[owner] = append(matches[owner], effect.Matches...)
+	}
+	return matches
+}
+
+// parentObservationRoots are the folders a watched workspace path can name the parent repository's
+// metadata under: the project folder, and the canonical folder a symlinked project stands for.
+func parentObservationRoots(p *project) []string {
+	roots := []string{p.root}
+	if p.git.aliases.projectRoot == p.root && p.git.aliases.canonicalProject != "" &&
+		filepath.Clean(p.git.aliases.canonicalProject) != filepath.Clean(p.root) {
+		roots = append(roots, p.git.aliases.canonicalProject)
+	}
+	return roots
+}
+
+// parentObservationCovers reports whether the parent repository's metadata observation can route a
+// watched metadata entry to indexing, which discovers the repositories again on its own.
+func (a *App) parentObservationCovers(p *project) bool {
+	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+		return false
+	}
+	if !p.indexing.loaded || !p.indexing.gitIgnore || p.indexing.owner == "" || p.indexing.status.Revision == 0 {
+		return false
+	}
+	if a.store == nil || p.observe.metadata == nil {
+		return false
+	}
+	if _, ok := a.kernel.(gitObserveKernel); !ok {
+		return false
+	}
+	if _, ok := a.kernel.(indexingKernel); !ok {
+		return false
+	}
+	return true
+}
+
+// applyWorkspaceStructureChanges discovers the repositories again when Core's reading of the watched
+// paths says topology, .git structural state, ignore rules or a discovered repository changed. Its
+// caller has checked that p is still the open project.
+func (a *App) applyWorkspaceStructureChanges(p *project, classified []core.GitWorkspacePath, parentMatches [][]core.GitMetadataBaseMatch) {
+	indexingHandlesGitIgnore := p.remote == nil && p.indexing.loaded
+	var candidates []string
+	for i, entry := range classified {
+		switch entry.Effect {
+		case core.GitWorkspacePathRoot, core.GitWorkspacePathGitChurn:
+			continue
+		case core.GitWorkspacePathIgnoreRule:
 			if !indexingHandlesGitIgnore {
 				a.loadNestedRepos(p)
 				return
 			}
 			continue
-		}
-		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
-			if structural && !a.parentGitMetadataHandledByObservation(p, cleaned, ignoreCase) {
+		case core.GitWorkspacePathGitStructural:
+			var matches []core.GitMetadataBaseMatch
+			if i < len(parentMatches) {
+				matches = parentMatches[i]
+			}
+			if !a.parentGitMetadataHandledByObservation(p, matches) {
 				a.loadNestedRepos(p)
 				return
 			}
 			continue
-		}
-		if p.nested.matchesDiscoveredRepositoryPath(cleaned, ignoreCase) {
+		case core.GitWorkspacePathRepository:
+			a.loadNestedRepos(p)
+			return
+		case core.GitWorkspacePathOther:
+		default:
+			// An effect this build does not know discovers again conservatively.
 			a.loadNestedRepos(p)
 			return
 		}
-		if node := p.tree.find(cleaned); node != nil {
+		if node := p.tree.find(entry.Path); node != nil {
 			if !node.dir {
 				continue
 			}
@@ -603,7 +720,7 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 			}
 		}
 		if p.remote == nil {
-			candidates = append(candidates, cleaned)
+			candidates = append(candidates, entry.Path)
 		}
 	}
 	if len(candidates) == 0 {
@@ -672,110 +789,32 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 	})
 }
 
-// parentGitMetadataHandledByObservation reports whether cleaned identifies a parent-repository
-// Git metadata entry that active metadata watches already route through finishGitObservation ->
-// refreshGitIndexing -> loadNestedRepos, avoiding a parallel duplicate discovery scan.
-// Nested repositories (sub/.git/*), topology directories (worktrees/modules), and any path
-// without an active matching metadata watch return false so discovery stays conservative.
-func (a *App) parentGitMetadataHandledByObservation(p *project, cleaned string, ignoreCase bool) bool {
-	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+// parentGitMetadataHandledByObservation reports whether Core's reading of a watched workspace path
+// names a parent-repository Git metadata entry that active metadata watches already route through
+// finishGitObservation -> refreshGitIndexing -> loadNestedRepos, avoiding a parallel duplicate
+// discovery scan. Nested repositories (sub/.git/*), topology directories (worktrees/modules), and
+// any path without an active matching metadata watch return false so discovery stays conservative.
+func (a *App) parentGitMetadataHandledByObservation(p *project, matches []core.GitMetadataBaseMatch) bool {
+	if !a.parentObservationCovers(p) {
 		return false
-	}
-	if !p.indexing.loaded || !p.indexing.gitIgnore || p.indexing.owner == "" || p.indexing.status.Revision == 0 {
-		return false
-	}
-	if a.store == nil || p.observe.metadata == nil {
-		return false
-	}
-	if _, ok := a.kernel.(gitObserveKernel); !ok {
-		return false
-	}
-	if _, ok := a.kernel.(indexingKernel); !ok {
-		return false
-	}
-	relPath := filepath.FromSlash(cleaned)
-	candidates := []string{filepath.Join(p.root, relPath)}
-	if p.git.aliases.projectRoot == p.root && p.git.aliases.canonicalProject != "" &&
-		filepath.Clean(p.git.aliases.canonicalProject) != filepath.Clean(p.root) {
-		candidates = append(candidates, filepath.Join(p.git.aliases.canonicalProject, relPath))
 	}
 	meta := p.observe.metadata
 	common := gitCommonDirectory(meta)
-	bases := []string{meta.GitDirectory}
-	if meta.GitCommonDirectory != "" && meta.GitCommonDirectory != meta.GitDirectory {
-		bases = append(bases, meta.GitCommonDirectory)
-	}
-	for _, abs := range candidates {
-		for _, base := range bases {
-			if base == "" {
-				continue
+	for _, match := range matches {
+		dir := meta.GitDirectory
+		if match.Base == core.GitMetadataBaseGitCommonDirectory {
+			dir = meta.GitCommonDirectory
+		}
+		switch match.Entry {
+		case core.GitMetadataEntryDirect:
+			if p.observe.watches[dir].active() {
+				return true
 			}
-			rel, err := filepath.Rel(base, abs)
-			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				continue
+		case core.GitMetadataEntryInfoExclude:
+			if common != "" && filepath.Clean(dir) == filepath.Clean(common) &&
+				p.observe.watches[common].active() && p.observe.watches[filepath.Join(common, "info")].active() {
+				return true
 			}
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			switch {
-			case len(parts) == 1 && isGitMetadataEntry(parts, false, ignoreCase):
-				if p.observe.watches[base].active() {
-					return true
-				}
-			case len(parts) == 2 && pathSegmentEquals(parts[0], "info", ignoreCase) &&
-				pathSegmentEquals(parts[1], "exclude", ignoreCase) &&
-				common != "" && pathSegmentEquals(filepath.Clean(base), filepath.Clean(common), ignoreCase):
-				if p.observe.watches[common].active() && p.observe.watches[filepath.Join(common, "info")].active() {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func isGitIgnoreFilePath(cleaned string, ignoreCase bool) bool {
-	base := path.Base(cleaned)
-	if ignoreCase {
-		return strings.EqualFold(base, ".gitignore")
-	}
-	return base == ".gitignore"
-}
-
-func pathSegmentEquals(a, b string, ignoreCase bool) bool {
-	if ignoreCase {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
-}
-
-// classifyWorkspaceGitPath reports whether cleaned touches a .git entry or subtree and whether
-// that path can alter repository topology or local excludes (as opposed to index/object/ref churn).
-func classifyWorkspaceGitPath(cleaned string, ignoreCase bool) (insideGit bool, structural bool) {
-	parts := strings.Split(cleaned, "/")
-	for i, part := range parts {
-		if !pathSegmentEquals(part, ".git", ignoreCase) {
-			continue
-		}
-		if i == len(parts)-1 {
-			return true, true
-		}
-		rest := parts[i+1:]
-		return true, isGitMetadataEntry(rest, true, ignoreCase)
-	}
-	return false, false
-}
-
-func (n *nestedState) matchesDiscoveredRepositoryPath(cleaned string, ignoreCase bool) bool {
-	for _, repo := range n.discovered {
-		id := repo.ID
-		if id == "" || id == "." || strings.HasPrefix(id, "..") {
-			continue
-		}
-		if pathSegmentEquals(cleaned, id, ignoreCase) {
-			return true
-		}
-		prefix := cleaned + "/"
-		if len(id) > len(prefix) && pathSegmentEquals(id[:len(prefix)], prefix, ignoreCase) {
-			return true
 		}
 	}
 	return false
