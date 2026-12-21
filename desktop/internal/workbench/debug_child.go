@@ -54,7 +54,7 @@ func (a *App) respondStartDebugging(p *project, parent *debugSession, requestID 
 			return func(a *App) { a.finishDebugError(p, parent, err) }
 		}
 		if err := parent.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, parent, err) }
+			return a.debugWriteFailed(p, parent, err)
 		}
 		a.postDebugUpdate(p, parent, update)
 		return nil
