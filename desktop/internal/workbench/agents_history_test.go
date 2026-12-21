@@ -774,12 +774,19 @@ func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
 			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
-			fake := &recordCore{lines: []uint64{10}}
+			root := t.TempDir()
+			sessions := []agents.RecordedSession{
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "One each", MessageCount: 1, SubagentCount: 1},
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Multiple", MessageCount: 2, SubagentCount: 3},
+				{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s3", Path: "/s3.jsonl", Cwd: root, Title: "Zero", MessageCount: 0, SubagentCount: 0},
+			}
+			// Opening the Agents sidebar on History triggers refreshAgentHistory -> reloadAgentHistoryViews,
+			// so serve the same fixture sessions from recordCore instead of letting an empty list wipe them.
+			fake := &recordCore{lines: []uint64{10}, sessions: sessions}
 			h := newHarnessWithOptions(t, Options{
 				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
 				AgentKernel: agents.NewClient(fake),
 			})
-			root := t.TempDir()
 			h.open(root)
 			if err := h.driver.Resize(1200, 800); err != nil {
 				t.Fatal(err)
@@ -792,13 +799,9 @@ func TestAgentHistoryCountSingularAndPlural(t *testing.T) {
 			v.configured = true
 			v.tab = agentsTabHistory
 			v.history = agentHistory{
-				loaded: true,
-				total:  3,
-				sessions: []agents.RecordedSession{
-					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "One each", MessageCount: 1, SubagentCount: 1},
-					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Multiple", MessageCount: 2, SubagentCount: 3},
-					{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s3", Path: "/s3.jsonl", Cwd: root, Title: "Zero", MessageCount: 0, SubagentCount: 0},
-				},
+				loaded:   true,
+				total:    uint64(len(sessions)),
+				sessions: sessions,
 			}
 			v.history.rebuildRows()
 			h.click(center(h.button(itemAgents)))
@@ -919,16 +922,7 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 			if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: tc.langCode, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
-			fake := &recordCore{lines: []uint64{10}}
-			h := newHarnessWithOptions(t, Options{
-				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
-				AgentKernel: agents.NewClient(fake),
-			})
 			root := t.TempDir()
-			h.open(root)
-			if err := h.driver.Resize(1440, 900); err != nil {
-				t.Fatal(err)
-			}
 			// Pick timestamps safely inside 1m and 2d buckets so agentRelativeTime stays stable
 			// across redraws during the test.
 			now := time.Now()
@@ -940,6 +934,28 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 			age2 := i18n.SharedFormat(tc.lang, "desktop.agents.history.metaAge", map[string]string{
 				"age": agentRelativeTime(tc.lang, now, time.UnixMilli(ts2)),
 			})
+			sessions := []agents.RecordedSession{
+				{
+					Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
+					SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "Order total rounding",
+					MessageCount: 1284, SubagentCount: 3, UpdatedAtMs: ts1,
+				},
+				{
+					Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
+					SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Explain the checkout flow",
+					MessageCount: 46, SubagentCount: 1, UpdatedAtMs: ts2,
+				},
+			}
+			// Serve the same sessions from recordCore because opening Agents on History reloads via Core.
+			fake := &recordCore{lines: []uint64{10}, sessions: sessions}
+			h := newHarnessWithOptions(t, Options{
+				Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{tc.langCode},
+				AgentKernel: agents.NewClient(fake),
+			})
+			h.open(root)
+			if err := h.driver.Resize(1440, 900); err != nil {
+				t.Fatal(err)
+			}
 
 			v := &h.app.agentsView
 			v.catalog = []agents.CatalogAgent{{
@@ -949,20 +965,9 @@ func TestAgentHistorySubagentPillNotClippedAtNarrowSidebarWidth(t *testing.T) {
 			v.configured = true
 			v.tab = agentsTabHistory
 			v.history = agentHistory{
-				loaded: true,
-				total:  2,
-				sessions: []agents.RecordedSession{
-					{
-						Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
-						SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: "Order total rounding",
-						MessageCount: 1284, SubagentCount: 3, UpdatedAtMs: ts1,
-					},
-					{
-						Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample",
-						SessionID: "s2", Path: "/s2.jsonl", Cwd: root, Title: "Explain the checkout flow",
-						MessageCount: 46, SubagentCount: 1, UpdatedAtMs: ts2,
-					},
-				},
+				loaded:   true,
+				total:    uint64(len(sessions)),
+				sessions: sessions,
 			}
 			v.history.rebuildRows()
 			h.click(center(h.button(itemAgents)))
@@ -1077,19 +1082,23 @@ func TestAgentHistoryRowsSuppressEllipsisTooltips(t *testing.T) {
 	if err := prefs.Save(settingsFile, settings{Theme: themeDark, Language: "en", DisableAutoSave: true}); err != nil {
 		t.Fatal(err)
 	}
-	fake := &recordCore{lines: []uint64{10}}
+	root := t.TempDir()
+	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
+	sessions := []agents.RecordedSession{
+		{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: longTitle, MessageCount: 4},
+	}
+	// Serve the same session from recordCore because opening Agents on History reloads via Core.
+	fake := &recordCore{lines: []uint64{10}, sessions: sessions}
 	h := newHarnessWithOptions(t, Options{
 		Kernel:      &testKernel{Client: core.NewClient()},
 		Store:       prefs,
 		Languages:   []string{"en"},
 		AgentKernel: agents.NewClient(fake),
 	})
-	root := t.TempDir()
 	h.open(root)
 	if err := h.driver.Resize(1200, 800); err != nil {
 		t.Fatal(err)
 	}
-	longTitle := "Investigate why repeated checkout requests under concurrency return HTTP 500 instead of reusing the idempotent order result"
 	v := &h.app.agentsView
 	v.catalog = []agents.CatalogAgent{{
 		PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample",
@@ -1098,11 +1107,9 @@ func TestAgentHistoryRowsSuppressEllipsisTooltips(t *testing.T) {
 	v.configured = true
 	v.tab = agentsTabHistory
 	v.history = agentHistory{
-		loaded: true,
-		total:  1,
-		sessions: []agents.RecordedSession{
-			{Agent: "dev.lithe.test.agent/sample", PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "s1", Path: "/s1.jsonl", Cwd: root, Title: longTitle, MessageCount: 4},
-		},
+		loaded:   true,
+		total:    uint64(len(sessions)),
+		sessions: sessions,
 	}
 	v.history.rebuildRows()
 	h.click(center(h.button(itemAgents)))
