@@ -164,7 +164,11 @@ func TestImmediateSettingAsksTheBackendForTheConfigurationItsLaunchAnswered(t *t
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { removeTemporary(resolved.directories.temporary) })
+			t.Cleanup(func() {
+				if err := os.RemoveAll(resolved.directories.temporary); err != nil {
+					t.Errorf("remove temporary directory: %v", err)
+				}
+			})
 			if (resolved.configuration != nil) != carries {
 				t.Fatalf("kept the launch for later answers = %v, the answer carried a configuration = %v", resolved.configuration != nil, carries)
 			}

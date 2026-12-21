@@ -66,7 +66,7 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 		temporary:      temporary,
 	}
 	fail := func(err error) (backendLaunch, error) {
-		removeTemporary(temporary)
+		s.removeTemporary(ctx, temporary)
 		return backendLaunch{}, err
 	}
 	if err := directories.create(); err != nil {

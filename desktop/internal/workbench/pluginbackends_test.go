@@ -864,3 +864,81 @@ func TestPluginStateRetentionFailureLogsWithoutPath(t *testing.T) {
 		t.Fatalf("logged fields leaked raw path: %s", encoded)
 	}
 }
+
+func TestPluginTempCleanupFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.TempCleanupFailed == nil {
+		t.Fatal("openPlugins did not wire TempCleanupFailed")
+	}
+	const secretPath = "/private/secret-temp-dir/lithe-server-123"
+	h.app.plugins.TempCleanupFailed(context.Background(), &os.PathError{
+		Op:   "removeall",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_temporary_cleanup" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("temp cleanup failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
+
+func TestOpenPluginsLogsHostSecretPersistErrorWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	secretDir := filepath.Join(pluginRoot, pluginpkg.StateDirectory, "host-secret")
+	if err := os.MkdirAll(secretDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   pluginRoot,
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "plugin_host_secret" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("host secret failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), pluginRoot) || strings.Contains(string(encoded), "host-secret") {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
