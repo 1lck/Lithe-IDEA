@@ -301,7 +301,7 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 				for _, d := range p.docs.list {
 					if !d.virtual && !d.scratch && d.languageID != "" && !languages[d.languageID] {
 						languages[d.languageID] = true
-						tab.requestPluginServer(d.languageID, true)
+						tab.startPluginServerExplicit(d.languageID, true)
 					}
 				}
 			}

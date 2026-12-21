@@ -211,6 +211,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
+		"lsp.activationPolicy",
 		"search.actions",
 		"workbench.notifications.reduceReadState",
 	} {
@@ -245,6 +246,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if indices, err := client.SearchActions(detachedCtx, "run", []ActionSearchCandidate{{Texts: []string{"Run"}}}); err != nil || !slices.Equal(indices, []int{0}) {
 		t.Fatalf("SearchActions with detached remote workspace = %v, %v, want [0], nil", indices, err)
+	}
+	if res, err := client.EvaluateLSPActivation(detachedCtx, nil, LSPActivationAutomaticStart, 1000); err != nil || res.Decision != LSPActivationAllow || res.State != nil || res.RetryAfterMs != nil {
+		t.Fatalf("EvaluateLSPActivation with detached remote workspace = %+v, %v, want allow/nil/nil, nil", res, err)
 	}
 }
 
