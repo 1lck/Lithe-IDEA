@@ -37,11 +37,26 @@ func newTreeStatusWithAliases(projectRoot string, aliases gitPathAliases, status
 		}
 		index[rel] = letter
 		// Folders summarize what changed below them. An inner folder keeps the state of
-		// its own change, because the loop stops at the nearest one first.
-		for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			if _, seen := index[dir]; !seen {
-				index[dir] = letter
+		// its own change, because the loop stops at the nearest one first; ignored paths do
+		// not mark their parents.
+		if vcsTreeStatusPropagates(letter) {
+			for dir := path.Dir(rel); dir != "." && dir != "/"; dir = path.Dir(dir) {
+				if _, seen := index[dir]; !seen {
+					index[dir] = letter
+				}
 			}
+		}
+	}
+	// Ignored paths are direct rows only: an ignored file does not mark its parent folder
+	// as ignored, and an ignored directory keeps Git's trailing slash in the response.
+	for _, ignored := range status.IgnoredPaths {
+		rel, inProject := strings.CutPrefix(ignored, prefix)
+		rel = strings.TrimSuffix(rel, "/")
+		if !inProject || rel == "" {
+			continue
+		}
+		if _, seen := index[rel]; !seen {
+			index[rel] = "I"
 		}
 	}
 	if len(index) == 0 {
@@ -111,6 +126,9 @@ func treeStatusLetter(change core.GitChange) string {
 	if change.Untracked || change.Status == "??" {
 		return "?"
 	}
+	if change.Status == "!!" {
+		return "I"
+	}
 	letters := strings.TrimSpace(change.Status)
 	if letters == "" {
 		return ""
@@ -140,8 +158,9 @@ func (a *App) treeTextColor(p *project, n *treeNode) (gfx.Color, bool) {
 }
 
 // treeDisplayTextColor resolves the rendered row text color after applying directory metadata
-// rules: a Git or plugin VCS exclusion uses the ignored yellow, a manual exclusion uses Subtle,
-// whereas Color+TintText only applies when no VCS status wins.
+// rules: a Git or plugin VCS exclusion uses the ignored yellow, a manual exclusion keeps the
+// ordinary tree text like IDEA's excluded icon, whereas Color+TintText only applies when no VCS
+// status wins.
 func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedDirectoryEntry, hasMeta bool) gfx.Color {
 	textColor, hasVcs := a.treeTextColor(p, n)
 	if hasMeta {
@@ -149,7 +168,7 @@ func (a *App) treeDisplayTextColor(p *project, n *treeNode, entry core.ResolvedD
 			if entry.Source == "vcs" || p.treeVcsExcluded(n.path) {
 				return a.colors.GitIgnored
 			}
-			return a.colors.Subtle
+			return textColor
 		}
 		if !hasVcs && entry.Color != "" && (n.dir || entry.TintText) {
 			if tinted, ok := readableTreeTint(entry.Color, a.colors.Dark); ok {

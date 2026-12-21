@@ -412,11 +412,12 @@ func (a *App) refreshGitTreeOwnership(p *project) {
 	workspaceRoot := p.root
 	repoRoot := p.git.status.RepositoryRoot
 	changes := slices.Clone(p.git.status.Changes)
+	ignoredPaths := slices.Clone(p.git.status.IgnoredPaths)
 	detectedRoots := slices.Clone(p.vcs.detection.Roots)
 	ambiguous := slices.Clone(p.vcs.detection.Ambiguous)
 
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		filtered, direct, err := filterGitTreeChangesByOwnership(ctx, ownerKernel, workspaceRoot, repoRoot, changes, detectedRoots, ambiguous)
+		filtered, direct, err := filterGitTreeChangesByOwnership(ctx, ownerKernel, workspaceRoot, repoRoot, changes, ignoredPaths, detectedRoots, ambiguous)
 		canceled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 		return func(a *App) {
 			if p.safeMode() || p.vcs.generation != vcsGen || p.git.revision != gitRev || p.trust.revision != trustRev || p.vcs.tree.gitFilterRequestID != reqID {
@@ -438,8 +439,8 @@ func (a *App) refreshGitTreeOwnership(p *project) {
 	})
 }
 
-func filterGitTreeChangesByOwnership(ctx context.Context, kernel vcsOwnerKernel, workspaceRoot, repoRoot string, changes []core.GitChange, detectedRoots []core.VcsRoot, ambiguous []core.VcsAmbiguous) (treeStatus, map[string]bool, error) {
-	if len(changes) == 0 {
+func filterGitTreeChangesByOwnership(ctx context.Context, kernel vcsOwnerKernel, workspaceRoot, repoRoot string, changes []core.GitChange, ignoredPaths []string, detectedRoots []core.VcsRoot, ambiguous []core.VcsAmbiguous) (treeStatus, map[string]bool, error) {
+	if len(changes) == 0 && len(ignoredPaths) == 0 {
 		return nil, nil, nil
 	}
 	prefix, ok := treeStatusPrefix(workspaceRoot, repoRoot)
@@ -459,8 +460,8 @@ func filterGitTreeChangesByOwnership(ctx context.Context, kernel vcsOwnerKernel,
 	if len(gitRoots) == 0 {
 		return nil, nil, nil
 	}
-	candidates := make([]vcsTreeEntry, 0, len(changes))
-	byPath := make(map[string]int, len(changes))
+	candidates := make([]vcsTreeEntry, 0, len(changes)+len(ignoredPaths))
+	byPath := make(map[string]int, len(changes)+len(ignoredPaths))
 	for _, change := range changes {
 		letter := treeStatusLetter(change)
 		if letter == "" {
@@ -475,6 +476,17 @@ func filterGitTreeChangesByOwnership(ctx context.Context, kernel vcsOwnerKernel,
 			continue
 		}
 		candidates = addVcsTreeCandidate(candidates, byPath, clean, letter)
+	}
+	for _, ignored := range ignoredPaths {
+		rel, inProject := strings.CutPrefix(ignored, prefix)
+		if !inProject {
+			continue
+		}
+		clean := strings.TrimSuffix(rel, "/")
+		if !isValidVcsOwnerPath(clean) {
+			continue
+		}
+		candidates = addVcsTreeCandidate(candidates, byPath, clean, "I")
 	}
 	kept, err := filterOwnedVcsTreeEntries(ctx, kernel, candidates, detectedRoots, ambiguous, func(ownerRoot string) bool {
 		return gitRoots[ownerRoot]
