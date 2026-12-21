@@ -289,6 +289,48 @@ func (c *Client) PlanPluginLanguageServer(ctx context.Context, manifest json.Raw
 	}{manifest, languageID, directories})
 }
 
+// LanguageServerStateRetention is the retention budget a plugin declares for
+// per-workspace language server state directories.
+type LanguageServerStateRetention struct {
+	MaxEntries uint32 `json:"maxEntries"`
+	MaxAgeDays uint32 `json:"maxAgeDays"`
+}
+
+// LanguageServerStateEntry describes one observed per-workspace state directory
+// name and its last-used modification timestamp in Unix seconds.
+type LanguageServerStateEntry struct {
+	Name                    string `json:"name"`
+	LastModifiedUnixSeconds uint64 `json:"lastModifiedUnixSeconds"`
+}
+
+// LanguageServerStateRetentionRequest is the payload for
+// plugins.languageServers.stateRetention.
+type LanguageServerStateRetentionRequest struct {
+	Retention      LanguageServerStateRetention `json:"retention"`
+	NowUnixSeconds uint64                       `json:"nowUnixSeconds"`
+	Entries        []LanguageServerStateEntry   `json:"entries"`
+	ActiveNames    []string                     `json:"activeNames"`
+}
+
+// PlanLanguageServerStateRetention asks Core which inactive per-workspace
+// language server state directories should be removed for the given retention
+// budget and observations. Core performs no filesystem I/O.
+func (c *Client) PlanLanguageServerStateRetention(ctx context.Context, request LanguageServerStateRetentionRequest) ([]string, error) {
+	if request.Entries == nil {
+		request.Entries = []LanguageServerStateEntry{}
+	}
+	if request.ActiveNames == nil {
+		request.ActiveNames = []string{}
+	}
+	var result struct {
+		ExpiredNames []string `json:"expiredNames"`
+	}
+	if err := c.Execute(ctx, "plugins.languageServers.stateRetention", request, &result); err != nil {
+		return nil, err
+	}
+	return result.ExpiredNames, nil
+}
+
 // DecodePluginLanguageServerLaunch checks the answer of a backend-resolved launch
 // function and returns the plan the host starts.
 func (c *Client) DecodePluginLanguageServerLaunch(ctx context.Context, manifest json.RawMessage, languageID string, directories PluginBackendDirectories, answer json.RawMessage) (PluginBackendPlan, error) {

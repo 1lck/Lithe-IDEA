@@ -175,6 +175,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	}
 	temporary := ""
 	var launch *launchConfiguration
+	retention, hasRetention := declaredLanguageServerStateRetention(manifest, languageID)
 	if provider.server.BackendLaunch {
 		resolved, resolveErr := s.resolveBackendLaunch(ctx, entry.Installed.ID, entry.Installed.Version, manifest, languageID, workspaceContext, start, runtimes, provider.declared.RequiresTools)
 		if resolveErr != nil {
@@ -184,6 +185,16 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.WorkspaceStateDirectory = resolved.directories.workspaceState
 		temporary = resolved.directories.temporary
 		launch = resolved.configuration
+	} else if hasRetention && workspaceContext.Path != "" {
+		workspaceState, dirErr := languageServerWorkspaceStateDir(s.Root, entry.Installed.ID, languageID, workspaceContext.Path)
+		if dirErr != nil {
+			return fail(dirErr)
+		}
+		if mkdirErr := os.MkdirAll(workspaceState, 0o700); mkdirErr != nil {
+			return fail(mkdirErr)
+		}
+		s.touchLanguageServerWorkspaceState(ctx, workspaceState)
+		start.WorkspaceStateDirectory = workspaceState
 	}
 	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
 		removeTemporary(temporary)
@@ -223,6 +234,9 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		launch:            launch,
 	}
 	s.registerLanguageSession(session)
+	if hasRetention && workspaceContext.Path != "" {
+		s.pruneLanguageServerState(ctx, entry.Installed.ID, languageID, retention, workspaceContext.Path)
+	}
 	return session, nil
 }
 

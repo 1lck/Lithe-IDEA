@@ -73,6 +73,9 @@ fi
 # Fail closed if a listed test is missing or stops running through the copy.
 # - Desktop themes: explicit create, override and delete publish only in
 #   native preferences. No packaged theme or signed plugin resource is mutable.
+# - Language server workspace state retention (#2651): per-workspace state
+#   directories are touched, pruned, and reset inside plugin storage only,
+#   never inside the installed plugin package or application bundle.
 installed_package_workflows=(
     desktop/internal/appearance/theme_test.go:TestThemeWritesLeaveInstalledPackageUnchanged
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
@@ -86,6 +89,7 @@ installed_package_workflows=(
     desktop/internal/plugininstall/pending_test.go:TestStageUpdateLeavesInstalledPackageUnchanged
     desktop/internal/pluginservice/package_lifecycle_test.go:TestUninstallWaitsForPackagePublicationInAnotherProcess
     desktop/internal/pluginservice/bundled_test.go:TestBundledPluginsLeaveInstalledPackageUnchanged
+    desktop/internal/pluginservice/state_retention_test.go:TestLanguageServerStateRetentionLeavesInstalledPackageUnchanged
     desktop/internal/workbench/editor_preferences_publication_test.go:TestEditorPreferencesLeavesInstalledPackageUnchanged
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged

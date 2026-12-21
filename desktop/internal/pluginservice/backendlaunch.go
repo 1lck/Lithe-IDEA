@@ -11,7 +11,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
 // backendLaunch is a decoded backend-resolved launch and the directories it uses.
@@ -52,14 +51,17 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 	if workspace.ContextID == "" {
 		return backendLaunch{}, fmt.Errorf("%w: a backend-resolved server needs an open workspace", pluginbackend.ErrRequest)
 	}
-	base := pluginpkg.StateRoot(s.Root, pluginID)
+	workspaceState, err := languageServerWorkspaceStateDir(s.Root, pluginID, languageID, workspace.Path)
+	if err != nil {
+		return backendLaunch{}, err
+	}
 	temporary, err := os.MkdirTemp("", "lithe-server-")
 	if err != nil {
 		return backendLaunch{}, err
 	}
 	directories := pluginDirectories{
 		state:          start.StateDirectory,
-		workspaceState: filepath.Join(base, "servers", languageID, "workspaces", WorkspaceKey(workspace.Path)),
+		workspaceState: workspaceState,
 		log:            start.LogDirectory,
 		temporary:      temporary,
 	}
@@ -72,8 +74,7 @@ func (s *Service) resolveBackendLaunch(ctx context.Context, pluginID, version st
 	}
 	// The host refreshes the directory's time on each start so retention can tell
 	// open workspaces from abandoned ones.
-	now := time.Now()
-	_ = os.Chtimes(directories.workspaceState, now, now)
+	s.touchLanguageServerWorkspaceState(ctx, directories.workspaceState)
 	request := core.PluginBackendDirectories{
 		PluginDirectory:         start.PackageDirectory,
 		StateDirectory:          directories.state,

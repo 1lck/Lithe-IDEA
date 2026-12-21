@@ -61,6 +61,10 @@ func (k *fakeKernel) PlanPluginLanguageServer(context.Context, json.RawMessage, 
 	return k.plan, k.planErr
 }
 
+func (k *fakeKernel) PlanLanguageServerStateRetention(ctx context.Context, request core.LanguageServerStateRetentionRequest) ([]string, error) {
+	return core.NewClient().PlanLanguageServerStateRetention(ctx, request)
+}
+
 func (k *fakeKernel) PlanPluginBuildProvider(context.Context, json.RawMessage, string, core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
 	return k.plan, k.planErr
 }
