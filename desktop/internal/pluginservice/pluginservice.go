@@ -168,6 +168,11 @@ type Service struct {
 	// RunCleanupFailed reports a failure removing a run's temporary directory.
 	// Production always wires the owning log boundary before starting runs.
 	RunCleanupFailed func(ctx context.Context, err error)
+	// TempCleanupFailed reports a failure removing a backend-resolved language server's
+	// temporary directory. Production always wires the owning log boundary.
+	TempCleanupFailed func(ctx context.Context, err error)
+	// removeTempDir overrides temporary-directory deletion in package tests.
+	removeTempDir func(string) error
 	// StateRetentionFailed reports a failure refreshing, planning, or removing
 	// per-workspace language server state directories. Production always wires
 	// the owning log boundary.

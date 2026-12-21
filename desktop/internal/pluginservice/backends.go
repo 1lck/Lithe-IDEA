@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -197,19 +198,19 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.WorkspaceStateDirectory = workspaceState
 	}
 	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
-		removeTemporary(temporary)
+		s.removeTemporary(ctx, temporary)
 		return fail(contextErr)
 	}
 	started, startErr := s.Backend.Start(ctx, start)
 	if startErr != nil {
-		removeTemporary(temporary)
+		s.removeTemporary(ctx, temporary)
 		return fail(startErr)
 	}
 	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
 		preparation.retryCleanup = func(stopCtx context.Context) error {
 			disposed, err := s.Backend.StopAndDispose(stopCtx, started)
 			if disposed {
-				removeTemporary(temporary)
+				s.removeTemporary(stopCtx, temporary)
 			}
 			return s.runtimeStopFailure(stopCtx, disposed, err)
 		}
@@ -294,14 +295,32 @@ func (s *Service) StopLanguageServer(ctx context.Context, session *LanguageSessi
 	disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
 	if disposed {
 		s.unregisterLanguageSession(session)
-		removeTemporary(session.temporary)
+		s.removeTemporary(ctx, session.temporary)
 	}
 	return err
 }
 
-func removeTemporary(directory string) {
-	if directory != "" {
-		_ = os.RemoveAll(directory)
+func (s *Service) removeTemporary(ctx context.Context, directory string) {
+	if directory == "" {
+		return
+	}
+	removeAll := os.RemoveAll
+	if s != nil && s.removeTempDir != nil {
+		removeAll = s.removeTempDir
+	}
+	err := removeAll(directory)
+	if err == nil {
+		return
+	}
+	// log-exempt: 预期的缺失：临时目录尚未创建或已被移除。
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if s != nil && s.TempCleanupFailed != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		s.TempCleanupFailed(ctx, err)
 	}
 }
 
