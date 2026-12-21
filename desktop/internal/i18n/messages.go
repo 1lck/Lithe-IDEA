@@ -133,7 +133,6 @@ type ToolMessages struct {
 	Build         string
 	Agents        string
 	Tests         string
-	Security      string
 	Debug         string
 	Notifications string
 	Background    string

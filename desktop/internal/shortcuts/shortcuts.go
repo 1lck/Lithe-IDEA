@@ -190,7 +190,6 @@ var Catalog = append([]Action{
 	{ID: "tool.agents", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Agents) }},
 	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
 	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
-	{ID: "tool.security", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Security) }},
 	{ID: "tool.notifications", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Notifications) }},
 	{ID: "tool.ports", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Ports) }},
 	{ID: "language.en", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.LanguageEnglish }},

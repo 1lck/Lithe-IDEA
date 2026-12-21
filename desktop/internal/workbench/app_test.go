@@ -412,7 +412,7 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	h.open(t.TempDir())
 
 	// The split zones above the bottom groups start empty: the buttons at the end of each
-	// stripe open in the bottom area instead. References and Security start hidden, so the "…"
+	// stripe open in the bottom area instead. References starts hidden, so the "…"
 	// button ends the top group.
 	want := map[zone][]string{
 		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemGitHub, itemToolWindows},
@@ -820,7 +820,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemBuild]
 		open[slotBottomLeft] = catalogIndex[itemGit]
 		p := l.arrange(window, open)
 
@@ -884,7 +884,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemBuild]
 		p := l.arrange(window, open)
 
 		l.split[shellSplitLeftColumn].Pos = p.leftUpperH + 100

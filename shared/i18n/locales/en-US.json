@@ -7613,7 +7613,6 @@
     "native.searchedLldTimes": "Searched {arg1} times",
     "native.secondsBetweenKeepAliveMessagesWhichDetectADroppedNetworkLeaveEmptyFor15Seconds": "Seconds between keep-alive messages, which detect a dropped network. Leave empty for 15 seconds.",
     "native.secondsToWaitForTheServerToAnswerLeaveEmptyFor15Seconds": "Seconds to wait for the server to answer. Leave empty for 15 seconds.",
-    "native.security": "Security",
     "native.select": "Select",
     "native.select.variant2": "Select {arg1}",
     "native.selectAChangedFileFirst": "Select a changed file first",
