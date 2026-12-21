@@ -164,7 +164,8 @@ func TestMergedLogPublishesRowOriginsWithTheProjection(t *testing.T) {
 		mergeWithCore: true,
 	}
 	p := &project{ctx: t.Context(), root: "/a"}
-	a := &App{project: p, kernel: k, text: i18n.For(i18n.English), now: time.Now}
+	// A failed graph projection posts a notification and checks the tool window's visibility.
+	a := &App{project: p, kernel: k, chrome: newChromeState(), text: i18n.For(i18n.English), now: time.Now}
 	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 	l := &p.log
 	newer, older := int64(2), int64(1)
@@ -207,6 +208,9 @@ func TestMergedLogPublishesRowOriginsWithTheProjection(t *testing.T) {
 	a.drain()
 	if !l.projFailed {
 		t.Fatal("the replacement projection did not fail")
+	}
+	if got := a.notifications.unread(); got != 1 {
+		t.Fatalf("unread notifications after projection failure = %d, want 1", got)
 	}
 	checkRow(row, sharedHash)
 
