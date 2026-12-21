@@ -192,6 +192,11 @@ func (a *App) ensurePullRequests(p *project) {
 			pr.open = true
 			if pr.restoring {
 				a.restoreGitHubRepositories(p)
+			} else if a.prCreate.open {
+				// Hiding cleared the list but kept the draft. Restore the
+				// sidebar data without refreshing editor tabs or the form.
+				a.refreshGitHubInbox(p)
+				a.loadPullRequests(p)
 			} else {
 				a.refreshPullRequests(p)
 			}

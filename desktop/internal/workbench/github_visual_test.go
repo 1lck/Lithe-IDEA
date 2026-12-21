@@ -226,6 +226,12 @@ func TestVisualGitHubToolWindow(t *testing.T) {
 				if a.pullRequests.open || len(a.project.pullRequestTabs.list) != 2 {
 					t.Fatal("hiding the sidebar must preserve both PR editor tabs")
 				}
+				a.openPullRequests(a.project)
+				h.await("reopened sidebar with draft", func() bool { return a.pullRequests.loaded })
+				capture("sidebar-reopened", "desktop.github.createPullRequest")
+				if !a.prCreate.open || a.prCreate.title.Text() != "Generated pull request" || len(a.project.pullRequestTabs.list) != 2 {
+					t.Fatal("reopening the sidebar lost the draft or an editor tab")
+				}
 			})
 		}
 	}
