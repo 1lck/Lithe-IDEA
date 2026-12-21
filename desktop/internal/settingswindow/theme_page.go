@@ -22,9 +22,9 @@ const (
 )
 
 // themePage is the Theme page: one sideways-scrolling row mixing the light and dark themes,
-// ending with a card that creates a new theme file, and the details of the theme in use. A
-// card previews its theme while the pointer rests on it and applies it to the slot its own
-// light or dark type belongs to when clicked. The appearance mode, the high contrast switch
+// ending with a card that creates a new theme file. A card previews its theme while the
+// pointer rests on it and applies it to the slot its own light or dark type belongs to when
+// clicked. The appearance mode, the high contrast switch
 // and the workbench background are the Appearance card of the General page.
 func (w *window) themePage() {
 	lang := w.marketLanguage()
@@ -202,11 +202,11 @@ func (w *window) nextCustomTheme() (string, string) {
 // themeCardPalette is the colors a preview card draws with, taken from the theme's own
 // resolved preview when Core provides it and from the built-in defaults otherwise.
 type themeCardPalette struct {
-	background, panel, editor, text, subtle gfx.Color
-	primary, primaryForeground, line        gfx.Color
-	selection, accent                       gfx.Color
-	keyword, stringColor, comment           gfx.Color
-	number, function, typeName, boolean     gfx.Color
+	background, chrome, editor, text, subtle gfx.Color
+	primary, primaryForeground, line         gfx.Color
+	selection, accent                        gfx.Color
+	keyword, stringColor, comment            gfx.Color
+	number, function, typeName, boolean      gfx.Color
 }
 
 func themeCardColors(item core.ThemeChoice) themeCardPalette {
@@ -224,22 +224,22 @@ func themeCardColors(item core.ThemeChoice) themeCardPalette {
 	}
 	return themeCardPalette{
 		background:        pick("ui.background", "#FFFFFF", "#191A1C"),
-		panel:             pick("ui.panel", "#F2F4F7", "#28292C"),
+		chrome:            pick("ui.chrome", "#E8EBEF", "#28292C"),
 		editor:            pick("ui.editor", "#FFFFFF", "#191A1C"),
 		text:              pick("ui.text", "#1E1F22", "#DFE1E5"),
-		subtle:            pick("ui.subtle", "#8C919C", "#868A91"),
+		subtle:            pick("ui.subtle", "#6C707E", "#868A91"),
 		primary:           pick("ui.primary", "#3574F0", "#3574F0"),
 		primaryForeground: pick("ui.primaryForeground", "#FFFFFF", "#FFFFFF"),
-		line:              pick("ui.line", "#E3E5E8", "#2E3036"),
+		line:              pick("ui.line", "#EBECF0", "#2E3036"),
 		selection:         pick("ui.selection", "#D5E1FF", "#2E436E"),
 		accent:            pick("ui.accent", "#3574F0", "#548AF7"),
-		keyword:           pick("syntax.keyword", "#7D3159", "#F09ABA"),
-		stringColor:       pick("syntax.string", "#17604F", "#99DDB0"),
-		comment:           pick("syntax.comment", "#7A808C", "#868A91"),
-		number:            pick("syntax.number", "#B07A2A", "#E5C07B"),
-		function:          pick("syntax.functionDeclaration", "#2F6BB0", "#70AEFF"),
-		typeName:          pick("syntax.type", "#A84747", "#E5C07B"),
-		boolean:           pick("syntax.boolean", "#7D3159", "#F09ABA"),
+		keyword:           pick("syntax.keyword", "#B83280", "#CF8E6D"),
+		stringColor:       pick("syntax.string", "#287D3C", "#6AAB73"),
+		comment:           pick("syntax.comment", "#68717D", "#7A7E85"),
+		number:            pick("syntax.number", "#A15C00", "#2AACB8"),
+		function:          pick("syntax.functionDeclaration", "#14777D", "#56A8F5"),
+		typeName:          pick("syntax.type", "#4169A8", "#BCBEC4"),
+		boolean:           pick("syntax.boolean", "#B83280", "#CF8E6D"),
 	}
 }
 
@@ -290,7 +290,7 @@ func drawThemeThumbnail(d *ui.DrawContext, c themeCardPalette) {
 	const radius = 7
 	d.Canvas.Rounded(r, radius, c.background)
 	barH := float32(13)
-	d.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: barH}, c.panel)
+	d.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: barH}, c.chrome)
 	dot := float32(2.4)
 	for i := 0; i < 3; i++ {
 		color := c.subtle
@@ -302,7 +302,7 @@ func drawThemeThumbnail(d *ui.DrawContext, c themeCardPalette) {
 	top := r.Y + barH
 	bodyH := r.Height - barH
 	sideW := max(r.Width*0.24, 24)
-	d.Canvas.Fill(gfx.Rect{X: r.X, Y: top, Width: sideW, Height: bodyH}, c.panel)
+	d.Canvas.Fill(gfx.Rect{X: r.X, Y: top, Width: sideW, Height: bodyH}, c.chrome)
 	lineH := float32(2.6)
 	for i := 0; i < 4; i++ {
 		width := sideW - 14

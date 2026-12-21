@@ -428,3 +428,39 @@ func TestThemeRowMixesLightAndDarkAndNewCardCreatesTheme(t *testing.T) {
 		t.Fatalf("hovering a dark card did not preview the dark slot: %+v", edits)
 	}
 }
+
+// TestThemeCardColorsUseChromeForLitheDark checks that Lithe Dark's card takes the chrome
+// color for its sidebar and top bar instead of the editor background's ui.panel value.
+func TestThemeCardColorsUseChromeForLitheDark(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "dark", Config: core.ThemeConfig{DarkTheme: "default-dark"}})
+	wantChrome, _ := parseThemePreviewColor("#28292C")
+	wantBackground, _ := parseThemePreviewColor("#191A1C")
+	wantString, _ := parseThemePreviewColor("#6AAB73")
+	for _, item := range pub.Catalog.Choices {
+		if item.ID != "default-dark" {
+			continue
+		}
+		got := themeCardColors(item)
+		if got.chrome != wantChrome || got.background != wantBackground || got.stringColor != wantString {
+			t.Fatalf("Lithe Dark card colors = %+v", got)
+		}
+		return
+	}
+	t.Fatal("catalog is missing default-dark")
+}
+
+func TestThemeCardColorsFallbackMatchesBuiltInDefaults(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		got := themeCardColors(core.ThemeChoice{Dark: dark})
+		chrome, background, keyword := "#E8EBEF", "#FFFFFF", "#B83280"
+		if dark {
+			chrome, background, keyword = "#28292C", "#191A1C", "#CF8E6D"
+		}
+		wantChrome, _ := parseThemePreviewColor(chrome)
+		wantBackground, _ := parseThemePreviewColor(background)
+		wantKeyword, _ := parseThemePreviewColor(keyword)
+		if got.chrome != wantChrome || got.background != wantBackground || got.keyword != wantKeyword {
+			t.Fatalf("fallback dark=%v = %+v", dark, got)
+		}
+	}
+}
