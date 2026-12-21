@@ -32,11 +32,6 @@ const (
 	// dragGhostBorderWidth is the stroke used by the legacy title and status ghosts and by
 	// the snapped stripe ghost.
 	dragGhostBorderWidth = 1
-	// dragSnappedGhostSize is the side of the stripe ghost, which fits the activity button
-	// column without leaving its stripe.
-	dragSnappedGhostSize = chromeToolButton
-	// dragSnappedGhostIconInset centers the usual stripe icon inside its snapped button.
-	dragSnappedGhostIconInset = (dragSnappedGhostSize - chromeToolIcon) / 2
 	// dragFloatingGhostSize, dragFloatingGhostRadius, and dragFloatingGhostBorderWidth size
 	// the detached image to match the previous client's floating tool button.
 	dragFloatingGhostSize        = 30
@@ -144,7 +139,7 @@ func (a *App) toolAccept(source, _ gfx.ID) bool {
 	}
 	d.x, d.y, d.viewport = point.X, point.Y, a.viewport()
 	if a.dragAllowed(d.item, zoneLeftTop) {
-		d.phase, d.snappedStripe = dragPhaseAt(d.phase, d.snappedStripe, point, dragStripeRects(gfx.Rect{
+		d.phase, d.snappedStripe = dragPhaseAt(d.phase, d.snappedStripe, point, a.chromeMetrics().dragStripeRects(gfx.Rect{
 			Width: d.viewport.Width, Height: d.viewport.Height,
 		}))
 	}
@@ -208,13 +203,13 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 	surface := source.surface()
 	if a.chrome.catalog[item].stripes && a.toolStripesShown() {
 		surface = surfaceStripes
-		if point.Y < titleBarHeight {
+		if point.Y < a.chromeMetrics().titleHeight {
 			surface = surfaceTitle
 		}
 	}
 	switch surface {
 	case surfaceTitle:
-		if point.Y >= titleBarHeight {
+		if point.Y >= a.chromeMetrics().titleHeight {
 			return target, false
 		}
 		target.zone = zoneTitle
@@ -229,7 +224,7 @@ func (a *App) dragLocate(item int, source zone, point gfx.Point, viewport gfx.Si
 		}
 		if phase == dragSnapped {
 			zones := stripeZones(snapped)
-			stripes := dragStripeRects(gfx.Rect{Width: viewport.Width, Height: viewport.Height})
+			stripes := a.chromeMetrics().dragStripeRects(gfx.Rect{Width: viewport.Width, Height: viewport.Height})
 			z, ok := dragStripeZoneAt(point, stripes[snapped], snapped,
 				a.chrome.zoneRects[zones[0]], a.chrome.zoneRects[zones[1]], a.chrome.zoneRects[zones[2]])
 			if !ok {
@@ -339,7 +334,7 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 		canvas.Rounded(d.target.mark, dragMark/2, a.colors.Accent)
 	}
 
-	overTitle := a.chrome.catalog[d.item].stripes && d.y < titleBarHeight
+	overTitle := a.chrome.catalog[d.item].stripes && d.y < a.chromeMetrics().titleHeight
 	if a.dragAllowed(d.item, zoneLeftTop) && !overTitle {
 		if d.phase == dragDetached {
 			a.paintDetachedToolGhost(canvas, d)
@@ -355,13 +350,14 @@ func (a *App) paintDrag(canvas *gfx.Canvas) {
 // inside the icon as the pointer moves vertically.
 func (a *App) paintSnappedToolGhost(canvas *gfx.Canvas, d *dragState) {
 	column := a.dragStripeColumn(d.snappedStripe)
-	ghost := snappedToolGhostRect(
+	m := a.chromeMetrics()
+	ghost := m.snappedToolGhostRect(
 		gfx.Point{X: d.x, Y: d.y}, d.grab, column,
 		gfx.Rect{Width: d.viewport.Width, Height: d.viewport.Height},
 	)
 	canvas.RoundedBorder(ghost, dragGhostRadius, dragGhostBorderWidth, a.colors.Accent, a.colors.Ground)
 	if icon := a.chromeItemIcon(d.item); icon != nil {
-		canvas.DrawIcon(*icon, ghost.Inset(gfx.All(dragSnappedGhostIconInset)), a.colors.Text)
+		canvas.DrawIcon(*icon, ghost.Inset(gfx.All((m.stripeButton-m.stripeIcon)/2)), a.colors.Text)
 	}
 }
 
@@ -373,7 +369,7 @@ func (a *App) dragStripeColumn(side stripeSide) gfx.Rect {
 			return column
 		}
 	}
-	return dragStripeRects(gfx.Rect{Width: a.drag.viewport.Width, Height: a.drag.viewport.Height})[side]
+	return a.chromeMetrics().dragStripeRects(gfx.Rect{Width: a.drag.viewport.Width, Height: a.drag.viewport.Height})[side]
 }
 
 // paintDetachedToolGhost draws the detached icon in the previous client's rounded square

@@ -32,8 +32,8 @@ func TestChromeButtonLabelReuse(t *testing.T) {
 		a.chrome.beginFrame()
 		ui.Row().Children(func() {
 			a.chromeTitleButton(title)
-			a.chromeGlyph(stripe, stripeGlyph(true), a.colors.Subtle, a.colors.Text, selected)
-			a.chromeGlyph(plugin, stripeGlyph(false), a.colors.Subtle, a.colors.Text, false)
+			a.chromeGlyph(stripe, a.chromeMetrics().stripeGlyph(true), a.colors.Subtle, a.colors.Text, selected)
+			a.chromeGlyph(plugin, a.chromeMetrics().stripeGlyph(false), a.colors.Subtle, a.colors.Text, false)
 		})
 	}})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 360, Height: 100}), nil)

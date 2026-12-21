@@ -105,17 +105,18 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	tool := a.chrome.catalog[index]
 	p := a.project
 	tabbed := tool.id == itemGit
-	header := float32(toolTitleHeight)
+	m := a.chromeMetrics()
+	header := m.headerHeight
 	if tabbed || tool.id == itemTerminal || tool.id == itemCommit || tool.id == itemRun || tool.id == itemReferences || tool.id == itemProblems {
-		header = panelHeaderHeight
+		header = min(header, panelHeaderHeight)
 	}
 	if tool.id == itemFind && p != nil {
-		header = 39
+		header = min(header, 39)
 	}
 	if tool.id == itemAgents {
-		header = 40
+		header = min(header, 40)
 		if a.agentShellLayout() >= agentLayoutTab {
-			header = agentTabHeaderHeight
+			header = m.headerHeight + (agentTabHeaderHeight - toolTitleHeight)
 		}
 	}
 	ui.KeyInt(int(s))
@@ -125,7 +126,7 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 		// window, as the earlier client's tool window headers did.
 		ui.Part("header")
 		title := tool.label(a.text)
-		headerRow := ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(shellHeaderGap).PadSides(0, 8, 0, 12).
+		headerRow := ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(m.headerGap).PadSides(0, m.headerRight, 0, m.headerLeft).
 			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
 		headerRow.Children(func() {
 			// The Commit tool window's first tab carries its name, so a project's Commit tool
@@ -188,7 +189,7 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tool.id == itemTerminal && p != nil {
 				label := i18n.Shared(a.language(), "desktop.settings.terminal.wordWrap")
 				ui.Part("terminal-word-wrap")
-				wrap := ui.Button(label).Icon(icons.WrapText).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label)
+				wrap := ui.Button(label).Icon(icons.WrapText).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).Tooltip(label)
 				if a.settings.TerminalBehavior.DisableWordWrap {
 					wrap = wrap.Background(a.colors.Active)
 				}
@@ -201,7 +202,7 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 					})
 				}
 			}
-			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
+			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
 				Tooltip(a.text.Panel.Hide)
 			if hide.Clicked() {
 				*hidden = s
@@ -380,7 +381,7 @@ func (a *App) toolTabs(selected *int, labels []string) {
 // toolTabsWith is toolTabs for a selection the caller keeps its own way: selected is the
 // index of the selected tab, and choose takes the index of a clicked one after the frame.
 func (a *App) toolTabsWith(selected int, labels []string, choose func(int)) {
-	ui.Row().Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
+	ui.Row().Shrink(1).MinWidth(0).Height(min(panelHeaderHeight, a.chromeMetrics().headerHeight)).Items(ui.Center).Gap(2).Clip().Children(func() {
 		for i, label := range labels {
 			ui.KeyInt(i)
 			on := i == selected

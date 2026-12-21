@@ -811,14 +811,30 @@ func (w *window) workbenchCard() {
 	})
 }
 
-// appearanceCard declares the card that chooses the look of every window: the appearance mode,
-// appearanceCard holds the look settings that the theme cards do not choose: the workbench
-// background. Light and dark follow the theme card that is applied, and high contrast is no
-// longer switched here, so neither control can disagree with the selected theme card.
+func (w *window) setCompactMode(compact bool) {
+	if w.sess.finished.Load() || w.sess.values.CompactMode == compact {
+		return
+	}
+	w.sess.values.CompactMode = compact
+	if set := w.ctrl.opts.SetCompactMode; set != nil {
+		set(compact)
+	}
+}
+
+// appearanceCard holds workbench density and background, independent of the theme.
 func (w *window) appearanceCard() {
 	settings := &w.text.Settings
 	narrow := w.extent-2*contentPad-2*cardPad < 460
 	w.card(settings.Appearance, settings.AppearanceHelp, func() {
+		compact := w.sess.values.CompactMode
+		language := w.marketLanguage()
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("compact-mode")
+			if ui.Switch(&compact, i18n.Shared(language, "desktop.settings.compactMode")).Changed() {
+				w.setCompactMode(compact)
+			}
+			w.infoButton(i18n.Shared(language, "desktop.settings.compactModeHelp"))
+		})
 		w.workbenchBackgroundRows(narrow)
 	})
 }
@@ -959,6 +975,7 @@ func (w *window) footer() {
 			w.setFonts(fontprefs.Default(), true)
 			w.setInterfaceWeight(fontprefs.WeightRegular, true)
 			w.setHideGitGutter(false, true)
+			w.setCompactMode(false)
 			w.setHideToolStripes(false, true)
 			w.setInlineGitBlame(false, true)
 			w.setHideChangeLists(false, true)

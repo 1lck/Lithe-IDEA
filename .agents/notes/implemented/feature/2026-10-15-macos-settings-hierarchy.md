@@ -49,6 +49,10 @@
 - 不要在设置视图中再写按页面分支的分组判断。
 - 不要为某个语言或构建工具新增设置分类，让对应插件在清单中注册页面。
 
+### 工作台紧凑模式
+
+「外观与行为 → 通用 → 外观与主题」的紧凑模式默认关闭，和两侧工具条的显隐一样，由客户端保存并在同一窗口的项目标签间同步。它改变的是工作台布局，不是字体偏好。不要缩放整个界面或只缩图标：前者影响阅读，后者不能腾出编辑空间。主工具栏、两侧工具条、工具窗口标题和拖放区域要使用同一套尺寸，否则按钮与落点会错位。紧凑模式的代价是按钮点击区域也会变小。
+
 ### 页面宽度
 
 设置页内容区随窗口宽度伸缩，页面不要自带固定的最大宽度，否则调大设置窗口后右侧会出现空白。需要限制宽度的是单个控件，不是整页。
@@ -71,6 +75,8 @@
 - 更新设置和版本信息在同一页，找“我现在是哪个版本、从哪里更新”只看一处；代价是“关于”不再是纯展示页，页面更长，项目链接要往下滚才能看到。
 
 ## 验证
+
+- `./scripts/desktop/desktop-go.sh test -tags dev -run TestCompactMode ./internal/settingswindow ./internal/workbench`：验证开关、实际布局、偏好保存和恢复。
 
 - `./scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow -count=1`：验证侧栏、面包屑、搜索展开与“关于”排在 AI 之后；`TestBuildKindIsOneRowThatOpensItsPage` 等验证插件页的种类行与分栏页；`TestLanguagesPageListsItsPagesAndOpensThem`、`TestLanguagesPageWithoutPluginPages` 验证“语言与框架”目录页、它的面包屑链接和空页面；`TestLanguagePageDoesNotRepeatItsDirectoryRow` 验证语言页不重复目录行；`TestVersionControlPageListsGitAndGitHubAndOpensThem`、`TestGitAndGitHubAreThePagesOfTheVersionControlGroup` 验证“版本控制”目录页、Git/GitHub 子页和面包屑；`TestGitHubPageAccountAndDeviceFlowActions` 验证独立账号页的登录、浏览器打开、取消、退出和稳定页面标识；`TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace`、`TestBuildDirectoryListsOnlyItsOwnPages` 验证工具分组的五个子页和构建目录页只列自己的子页。
 - 实机打开设置窗口：确认侧栏分组、面包屑，以及从其它入口跳转到某个页面时展开所属分组。

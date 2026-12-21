@@ -68,7 +68,7 @@ func (a *App) runSessionTabs(p *project) {
 	}
 	places := &a.dnd.runPlaces
 	places.beginTabs()
-	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).FillHeight().Items(ui.Center).Gap(2).Clip().
 		Draw(func(d *ui.DrawContext) {
 			places.tabBar = d.Rect
 		}).

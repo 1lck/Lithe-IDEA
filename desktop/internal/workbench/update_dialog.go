@@ -110,6 +110,7 @@ type updateArrowPaint struct {
 // available that the user did not skip. Its tooltip says what it leads to, and a click opens
 // the update dialog.
 func (a *App) updateArrow() {
+	m := a.chromeMetrics()
 	u := a.updates
 	if u == nil {
 		return
@@ -132,7 +133,7 @@ func (a *App) updateArrow() {
 		tint.Alpha = 0.3
 	}
 	ui.Part("update-arrow")
-	box := a.chromeHover(ui.Row().Size(chromeIconButton, chromeIconButton).Shrink(0).Center().Radius(chromeIconButton/2).
+	box := a.chromeHover(ui.Row().Size(m.titleButton, m.titleButton).Shrink(0).Center().Radius(m.titleButton/2).
 		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand}).
 		Tooltip(label).TooltipOn(ui.TooltipBottom))
 	if s.Ready || s.Installing {

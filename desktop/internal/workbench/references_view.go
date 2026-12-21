@@ -404,7 +404,7 @@ func (a *App) referencesPreviewPane(lang i18n.Language) {
 // only tab closes the tool window, as IDEA does. The row takes the room a spacer would.
 func (a *App) referencesSearchTab(p *project) {
 	s := &a.editor.refs
-	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).FillHeight().Items(ui.Center).Gap(2).Clip().Children(func() {
 		if s.project == p && len(s.targets) > 0 {
 			lang := a.language()
 			name := s.symbol
