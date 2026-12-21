@@ -77,6 +77,120 @@ func TestLoaderLimits(t *testing.T) {
 	}
 }
 
+// writeLibrary puts one package file in place and reports its digest.
+func writeLibrary(t testing.TB, root, name string, data []byte) string {
+	t.Helper()
+	target := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func TestRejectInvalidDependencyDeclarations(t *testing.T) {
+	dir := t.TempDir()
+	name := "entry" + libraryExt
+	writeLibrary(t, dir, name, []byte("not an image"))
+	o := options(t, dir, name)
+	valid := Dependency{Library: "lib/helper" + libraryExt, SHA256: strings.Repeat("a", 64)}
+	many := make([]Dependency, maxDependencies+1)
+	for i := range many {
+		many[i] = Dependency{Library: fmt.Sprintf("lib/helper%d%s", i, libraryExt), SHA256: valid.SHA256}
+	}
+	for _, tc := range []struct {
+		name, want   string
+		dependencies []Dependency
+	}{
+		{"empty path", "path", []Dependency{{Library: "", SHA256: valid.SHA256}}},
+		{"escaping path", "path", []Dependency{{Library: "../helper" + libraryExt, SHA256: valid.SHA256}}},
+		{"backslash", "path", []Dependency{{Library: `lib\helper` + libraryExt, SHA256: valid.SHA256}}},
+		{"foreign suffix", "path", []Dependency{{Library: "lib/helper.txt", SHA256: valid.SHA256}}},
+		{"missing digest", "SHA-256", []Dependency{{Library: valid.Library, SHA256: ""}}},
+		{"uppercase digest", "SHA-256", []Dependency{{Library: valid.Library, SHA256: strings.ToUpper(valid.SHA256)}}},
+		{"entry library", "entry library itself", []Dependency{{Library: name, SHA256: o.SHA256}}},
+		{"repeated path", "repeated path", []Dependency{valid, valid}},
+		{"repeated file name", "repeated file name", []Dependency{valid, {Library: "other/HELPER" + libraryExt, SHA256: valid.SHA256}}},
+		{"too many", "too many", many},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := o
+			bad.Dependencies = tc.dependencies
+			before := Stats()
+			if _, err := Open(t.Context(), bad); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			if after := Stats(); after != before {
+				t.Fatalf("a rejected declaration still staged or mapped: %+v -> %+v", before, after)
+			}
+		})
+	}
+}
+
+func TestDependencyBytesVerifiedBeforeLoading(t *testing.T) {
+	dir := t.TempDir()
+	name := "entry" + libraryExt
+	writeLibrary(t, dir, name, []byte("not an image"))
+	o := options(t, dir, name)
+	o.Dependencies = []Dependency{{Library: "lib/helper" + libraryExt, SHA256: strings.Repeat("a", 64)}}
+	writeLibrary(t, dir, "lib/helper"+libraryExt, []byte("unverified dependency bytes"))
+	staging := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, staging)
+	}
+	before := Stats()
+	if _, err := Open(t.Context(), o); err == nil || !strings.Contains(err.Error(), "native dependency SHA-256 mismatch") {
+		t.Fatalf("loaded an entry library with unverified dependencies: %v", err)
+	}
+	// A dependency the package no longer holds is not a launch failure either:
+	// nothing may reach the OS loader with an unresolved import.
+	missing := o
+	missing.Dependencies = []Dependency{{Library: "lib/gone" + libraryExt, SHA256: strings.Repeat("a", 64)}}
+	if _, err := Open(t.Context(), missing); err == nil || errors.Is(err, ErrLaunch) {
+		t.Fatalf("missing dependency reported as a launch: %v", err)
+	}
+	after := Stats()
+	if after.LoadAttempts != before.LoadAttempts || after.Mappings != before.Mappings || after.MappedFileBytes != before.MappedFileBytes ||
+		after.CleanupFailures != before.CleanupFailures {
+		t.Fatalf("unverified dependencies reached the loader: %+v -> %+v", before, after)
+	}
+	if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
+		t.Fatalf("staged images left on disk: %v, %v", files, err)
+	}
+}
+
+func TestDependencyFileNameOwnedByAnotherImage(t *testing.T) {
+	staging := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, staging)
+	}
+	first, second := t.TempDir(), t.TempDir()
+	library := "helper" + libraryExt
+	writeLibrary(t, first, "first"+libraryExt, []byte("first image"))
+	o := options(t, first, "first"+libraryExt)
+	o.Dependencies = []Dependency{{Library: library, SHA256: writeLibrary(t, first, library, []byte("first dependency"))}}
+	writeLibrary(t, second, "second"+libraryExt, []byte("second image"))
+	other := options(t, second, "second"+libraryExt)
+	other.Dependencies = []Dependency{{Library: library, SHA256: writeLibrary(t, second, library, []byte("second dependency"))}}
+	// The first image verifies and stages its dependency before the OS loader
+	// refuses the synthetic image, so the process now owns that file name.
+	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
+		t.Fatalf("first image: %v", err)
+	}
+	before := Stats()
+	if _, err := Open(t.Context(), other); err == nil || !strings.Contains(err.Error(), "already occupies this dependency file name") {
+		t.Fatalf("second image reused a mapped dependency file name: %v", err)
+	}
+	if after := Stats(); after.LoadAttempts != before.LoadAttempts || after.Mappings != before.Mappings {
+		t.Fatalf("conflicting dependency reached the loader: %+v -> %+v", before, after)
+	}
+	if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
+		t.Fatalf("staged images left on disk: %v, %v", files, err)
+	}
+}
+
 func TestFailedImageNotRestaged(t *testing.T) {
 	dir := t.TempDir()
 	name := "bad" + libraryExt
@@ -610,5 +724,82 @@ func TestSweepSnapshotsIgnoresLinkedDirectories(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 2 {
 		t.Fatalf("sweep followed a directory link: %v, %v", files, err)
+	}
+}
+
+// TestSweepSnapshotReclaimsRecordedDependencies is the regression for a snapshot that staged
+// declared dependencies: the marker records every staged file, so a later start reclaims the
+// whole private directory instead of leaving the dependencies behind.
+func TestSweepSnapshotReclaimsRecordedDependencies(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, snapshotPrefix+"1")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image := strings.Repeat("ab", sha256.Size) + "-1" + libraryExt
+	dependency := "lithe-test-dependency" + libraryExt
+	for _, name := range []string{image, dependency} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := markSnapshot(filepath.Join(dir, image), filepath.Join(dir, dependency)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepSnapshot(dir, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("snapshot directory survived the sweep: %v", err)
+	}
+}
+
+// TestSweepSnapshotKeepsUnrecordedFiles leaves a directory whose contents do not match its
+// record alone: a file the marker does not name is not evidence of this snapshot's ownership.
+func TestSweepSnapshotKeepsUnrecordedFiles(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, snapshotPrefix+"2")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image := strings.Repeat("cd", sha256.Size) + "-1" + libraryExt
+	for _, name := range []string{image, "unrelated" + libraryExt} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := markSnapshot(filepath.Join(dir, image)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepSnapshot(dir, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{image, "unrelated" + libraryExt, image + snapshotMarker} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("sweep removed %s: %v", name, err)
+		}
+	}
+}
+
+// TestSweepSnapshotReclaimsLegacyEmptyMarker keeps reclaiming the empty marker older builds
+// wrote beside a single image.
+func TestSweepSnapshotReclaimsLegacyEmptyMarker(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, snapshotPrefix+"3")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image := strings.Repeat("ef", sha256.Size) + "-1" + libraryExt
+	if err := os.WriteFile(filepath.Join(dir, image), []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, image+snapshotMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepSnapshot(dir, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy snapshot directory survived the sweep: %v", err)
 	}
 }

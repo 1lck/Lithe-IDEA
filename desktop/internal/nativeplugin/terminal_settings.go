@@ -67,6 +67,8 @@ func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (Opene
 	if o.Execution.Mode == Isolated {
 		return openTerminalSettingsProcess(ctx, o)
 	}
+	// Core refuses a terminal provider that declares native dependencies, so its settings page
+	// never stages any: the entry library is the only verified image it loads.
 	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)

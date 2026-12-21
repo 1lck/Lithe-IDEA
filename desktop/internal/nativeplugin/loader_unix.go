@@ -55,6 +55,20 @@ func openLibrary(name string) (uintptr, error) {
 	return purego.Dlopen(name, flags)
 }
 
+// A staged file name needs no further spelling rules on Unix. The system
+// loader matches the path or install name recorded in the image, and every
+// staged dependency lives in a directory private to one image.
+func dependencyName(string) error { return nil }
+
+// Staging cannot tell whether this process already maps a library of that name
+// on Unix, so the answer is always false. It does not have to: the loader
+// matches a recorded path or install name rather than a bare file name. An
+// undeclared import is a different matter: ld.so resolves a dependency without
+// a path from its search path and reuses a library another plugin already
+// loaded by name or SONAME, and an absolute macOS install name bypasses the
+// staged directory altogether.
+func moduleLoaded(string) bool { return false }
+
 func symbol(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }

@@ -57,7 +57,7 @@ type nativeGrant struct {
 func (g nativeGrant) matches(other nativeGrant) bool {
 	return g.directory != nil && os.SameFile(g.directory, other.directory) &&
 		g.version == other.version && g.path == other.path && g.manifest == other.manifest &&
-		g.approval == other.approval && g.tree == other.tree && g.view == other.view
+		g.approval == other.approval && g.tree == other.tree && g.view.SameView(other.view)
 }
 
 // NativeCandidate is a memory-only hint for Draw, never a load decision.
@@ -151,7 +151,7 @@ func (source NativeSource) declaresView(official bool) bool {
 	}
 	for _, item := range items {
 		if item.ID == id {
-			return item.View != nil && nativeViewIdentity(*item.View) == nativeViewIdentity(source.View)
+			return item.View != nil && nativeViewIdentity(*item.View).SameView(nativeViewIdentity(source.View))
 		}
 	}
 	return false
@@ -168,6 +168,13 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 	manifest := hashHex(source.manifest)
 	if tree.Files[pluginpkg.ManifestFile] != manifest || source.View.SHA256 == "" || tree.Files[source.View.Library] != source.View.SHA256 {
 		return nativeGrant{}, "", ErrPackageRead
+	}
+	// Every declared dependency is part of what the load runs, so the package must
+	// still hold exactly the bytes the manifest pins for each of them.
+	for _, dependency := range source.View.Dependencies {
+		if dependency.SHA256 == "" || tree.Files[dependency.Library] != dependency.SHA256 {
+			return nativeGrant{}, "", ErrPackageRead
+		}
 	}
 	// Pin an unambiguous package-trust digest over ALL files (including the
 	// envelope), in addition to comparing the legacy installation receipt.

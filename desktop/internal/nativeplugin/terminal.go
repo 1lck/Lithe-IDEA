@@ -176,6 +176,8 @@ func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
 	if o.Stream != nil {
 		cb.stream = *o.Stream
 	}
+	// Core refuses a terminal provider that declares native dependencies, so a terminal surface
+	// never stages any: the entry library is the only verified image it loads.
 	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)

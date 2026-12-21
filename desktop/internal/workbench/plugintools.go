@@ -138,7 +138,10 @@ func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 }
 
 func sameNativeView(a, b *core.PluginNativeView) bool {
-	return a == b || (a != nil && b != nil && *a == *b)
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SameView(*b)
 }
 
 func sameProcessView(a, b *core.PluginProcessView) bool {

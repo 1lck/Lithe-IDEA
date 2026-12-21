@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -448,5 +449,62 @@ func TestNativeAlwaysTrustBoundToInstalledDigest(t *testing.T) {
 	}
 	if err := f.resolve(ctx, NativeCheck); err != nil {
 		t.Fatalf("installed digest asked again after re-trust: %v", err)
+	}
+}
+
+// The declared dependencies are part of what a showing loads, so the package
+// must still hold the exact bytes the manifest pins for each of them.
+func TestNativeInspectionPinsDeclaredDependencies(t *testing.T) {
+	const id, version = "dev.lithe.test.panel", "1.0.0"
+	root := t.TempDir()
+	library, dependency := []byte("synthetic native image"), []byte("synthetic dependency")
+	view := core.PluginNativeView{
+		Library: "lib/panel.dylib", SHA256: hashHex(library),
+		Dependencies: []core.PluginNativeLibrary{{Library: "lib/helper.dylib", SHA256: hashHex(dependency)}},
+	}
+	source := NativeSource{
+		PluginID: id, Version: version, Surface: "toolWindow:window", Package: root, View: view,
+		manifest: []byte(encodeManifest(t, map[string]any{
+			"id": id, "version": version,
+			"ui": map[string]any{"toolWindows": []any{map[string]any{"id": "window", "nativeView": view}}},
+		})),
+	}
+	write := func(name string, data []byte) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(pluginpkg.ManifestFile, source.manifest)
+	write(view.Library, library)
+	write(view.Dependencies[0].Library, dependency)
+
+	catalog := nativeCatalog{}
+	if grant, _, err := catalog.inspect(t.Context(), source, false); err != nil || grant.view.SHA256 != view.SHA256 {
+		t.Fatalf("a pinned package was rejected: %v", err)
+	}
+	// Bytes that no longer match the pinned dependency digest are refused even
+	// though the entry library and the manifest are untouched.
+	write(view.Dependencies[0].Library, []byte("replaced dependency"))
+	if _, _, err := catalog.inspect(t.Context(), source, false); !errors.Is(err, ErrPackageRead) {
+		t.Fatalf("accepted replaced dependency bytes: %v", err)
+	}
+	write(view.Dependencies[0].Library, dependency)
+	// A source that loads more than the manifest declares is not the manifest.
+	extra := source
+	extra.View.Dependencies = append(slices.Clone(view.Dependencies),
+		core.PluginNativeLibrary{Library: "lib/other.dylib", SHA256: hashHex(library)})
+	if _, _, err := catalog.inspect(t.Context(), extra, false); !errors.Is(err, ErrPackageRead) {
+		t.Fatalf("accepted a dependency the manifest does not declare: %v", err)
+	}
+	// Neither is one that drops a declared dependency.
+	omitted := source
+	omitted.View.Dependencies = nil
+	if _, _, err := catalog.inspect(t.Context(), omitted, false); !errors.Is(err, ErrPackageRead) {
+		t.Fatalf("accepted a view that skips a declared dependency: %v", err)
 	}
 }

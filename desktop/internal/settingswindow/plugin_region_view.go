@@ -42,6 +42,14 @@ type regionKey struct {
 	language                                     i18n.Language
 }
 
+// sameKey reports whether both keys name the same showing. The native view
+// declaration carries its dependency list, so the struct is not comparable.
+func (k regionKey) sameKey(other regionKey) bool {
+	return k.plugin == other.plugin && k.version == other.version && k.page == other.page &&
+		k.region == other.region && k.function == other.function && k.pkg == other.pkg &&
+		k.workspace == other.workspace && k.language == other.language && k.native.SameView(other.native)
+}
+
 // regionView is the region the window shows.
 type regionView struct {
 	key     regionKey
@@ -107,7 +115,7 @@ func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	if region.NativeView != nil {
 		key.native, key.workspace = *region.NativeView, p.editor.Snapshot.Workspace()
 	}
-	if w.region != nil && w.region.key != key {
+	if w.region != nil && !w.region.key.sameKey(key) {
 		w.closeRegion()
 	}
 	if region.NativeView != nil {

@@ -60,6 +60,19 @@ type nativeSession interface {
 	Close() error
 }
 
+// nativeDependencies projects the manifest declaration the host verified into
+// the loader's own list, so the loader never has to reach back into Core types.
+func nativeDependencies(view core.PluginNativeView) []nativeplugin.Dependency {
+	if len(view.Dependencies) == 0 {
+		return nil
+	}
+	dependencies := make([]nativeplugin.Dependency, 0, len(view.Dependencies))
+	for _, dependency := range view.Dependencies {
+		dependencies = append(dependencies, nativeplugin.Dependency{Library: dependency.Library, SHA256: dependency.SHA256})
+	}
+	return dependencies
+}
+
 // One mailbox per consent. Retirement and publication are serialized even
 // when the window disappears and will never paint to collect a late result.
 type nativeLoad struct {
@@ -130,6 +143,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
+				Dependencies: nativeDependencies(o.Source.View),
 				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
