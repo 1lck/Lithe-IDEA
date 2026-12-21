@@ -581,6 +581,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			SessionID:                     session.id,
 			AdapterID:                     session.adapterID,
 			RootPath:                      p.root,
+			SupportsRunInTerminalRequest:  p.remote == nil,
 			SupportsStartDebuggingRequest: true,
 			ParentSessionID:               parentSessionID,
 			DisabledCapabilities:          prepared.DisabledCapabilities,

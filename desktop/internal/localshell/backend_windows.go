@@ -105,7 +105,11 @@ func startBackend(config Config) (backend, error) {
 	// the pseudo console, which then shows nothing.
 	startup.StartupInfo.Flags |= windows.STARTF_USESTDHANDLES
 
-	commandLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{program}, config.Args...)))
+	cmdLine := config.RawCommandLine
+	if cmdLine == "" {
+		cmdLine = windows.ComposeCommandLine(append([]string{program}, config.Args...))
+	}
+	commandLine, err := windows.UTF16PtrFromString(cmdLine)
 	if err != nil {
 		return fail(err)
 	}
@@ -218,6 +222,7 @@ func startBackend(config Config) (backend, error) {
 		// while it has a child. A WSL distribution's programs are not Windows
 		// processes, so a WSL terminal always reads as idle.
 		busy: func() bool { return hasChildProcess(process.ProcessId) },
+		pid:  int(process.ProcessId),
 	}, nil
 }
 

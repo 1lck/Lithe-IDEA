@@ -49,7 +49,7 @@ func (v *View) start() {
 	// hold.
 	cols, rows := v.screen.Size()
 	args := v.cfg.Args
-	if args == nil && v.cfg.Open == nil {
+	if args == nil && v.cfg.Open == nil && v.cfg.RawCommandLine == "" {
 		args = localshell.ArgsFor(v.cfg.Shell)
 	}
 	// The user's own shell, started without arguments of its own, reports its prompts and its
@@ -61,7 +61,7 @@ func (v *View) start() {
 	// settings turned the integration off: without a token it starts plain. A program that
 	// Config.Open starts elsewhere is not one localshell can integrate, so it starts plain.
 	token := ""
-	if args == nil && !v.options.PlainShell && v.cfg.Open == nil {
+	if args == nil && !v.options.PlainShell && v.cfg.Open == nil && v.cfg.RawCommandLine == "" {
 		token = rand.Text()
 	}
 	v.screen.SetPromptToken(token)
@@ -77,7 +77,7 @@ func (v *View) start() {
 	l := &launch{done: make(chan struct{}), cols: cols, rows: rows}
 	config := localshell.Config{
 		Cols: cols, Rows: rows,
-		Shell: v.cfg.Shell, Args: args,
+		Shell: v.cfg.Shell, Args: args, RawCommandLine: v.cfg.RawCommandLine,
 		Dir: v.cfg.Dir, Env: v.cfg.Env, Unset: v.cfg.Unset, Notify: v.cfg.Notify,
 		PromptToken: token,
 		// Called during the start, on the goroutine that starts the shell.
@@ -116,6 +116,7 @@ func (v *View) launched() {
 		v.say(sgrFail, v.cfg.Messages.StartFailed(l.err.Error()))
 		v.say(sgrMuted, v.cfg.Messages.RestartHint)
 		v.failed(Failure{Event: eventStartFailed, Stage: stageSpawn, Warn: true, Err: l.err})
+		v.started(0, l.err)
 		v.exited(nil)
 		return
 	}
@@ -141,6 +142,19 @@ func (v *View) launched() {
 	// as a pty holds what is typed before the shell gets to read it.
 	if len(queued) > 0 && !v.shell.Write(queued) {
 		v.failed(Failure{Event: eventInputFailed, Stage: stageSend, Err: errInputBacklog})
+	}
+	pid := 0
+	if identified, ok := l.shell.(interface{ PID() int }); ok {
+		pid = identified.PID()
+	}
+	v.started(pid, nil)
+}
+
+// started reports the initial launch outcome at most once.
+func (v *View) started(pid int, err error) {
+	if v.cfg.Started != nil && !v.startSent {
+		v.startSent = true
+		v.cfg.Started(pid, err)
 	}
 }
 

@@ -16,6 +16,7 @@ package termview
 
 import (
 	"cmp"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -158,12 +159,18 @@ type Config struct {
 	// Args are the program's arguments. Nil runs the program the way the shell
 	// menu does (see localshell.ArgsFor); an empty slice runs it with none.
 	Args []string
+	// RawCommandLine is forwarded to localshell.Config.RawCommandLine.
+	RawCommandLine string
 	// Env adds variables to the program's environment and Unset removes inherited
 	// ones.
 	Env, Unset []string
 	// Prefill is plain text written into the screen before the program starts, for
 	// a reopened terminal. It never reaches the program's input.
 	Prefill string
+	// Started is called at most once on the window thread when the initial
+	// launch finishes, with the process ID (0 if unavailable) and nil error on
+	// success, or 0 and the error on spawn failure or Close before launch settles.
+	Started func(pid int, err error)
 	// Exited is called once when the program ends or cannot start, with its exit
 	// status when it has one. A view with Exited set does not restart on Enter: the
 	// owner decides what happens next.
@@ -278,6 +285,8 @@ type View struct {
 	ended bool
 	// closed is true after Close: the view starts no shell again.
 	closed bool
+	// startSent is true once Started was called.
+	startSent bool
 	// exitSent is true once Exited was called.
 	exitSent bool
 
@@ -440,6 +449,10 @@ func (v *View) SendLine(text string) bool {
 	return v.sendInput([]byte(text + "\r"))
 }
 
+// ErrClosed is passed to Config.Started when Close runs before the initial
+// launch finishes.
+var ErrClosed = errors.New("termview: terminal closed")
+
 // Close ends the shell and keeps the view from starting another. It returns a channel that
 // is closed once the shell's process has ended and the shell has let go of what it holds;
 // the shell is killed when it outlives its grace period, so the channel is closed soon. A
@@ -450,6 +463,7 @@ func (v *View) Close() <-chan struct{} {
 	v.closed = true
 	if l := v.launching; l != nil {
 		v.launching, v.queued = nil, nil
+		v.started(0, ErrClosed)
 		ended := make(chan struct{})
 		go func() {
 			defer close(ended)
@@ -462,6 +476,7 @@ func (v *View) Close() <-chan struct{} {
 		return ended
 	}
 	if v.shell == nil {
+		v.started(0, ErrClosed)
 		return closedChannel
 	}
 	done := v.shell.Done()

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -380,26 +381,37 @@ type terminalOptions struct {
 	shell string
 	// args is the program's argument list: nil runs the shell menu's way, an empty
 	// slice runs it with none.
-	args       []string
-	env, unset []string
-	dir        string
-	title      string
-	prefill    string
+	args           []string
+	rawCommandLine string
+	env, unset     []string
+	dir            string
+	title          string
+	prefill        string
 	// activate selects the new tab; a background plugin terminal leaves the
 	// selection where it was.
 	activate bool
-	plugin   *pluginTerminal
+	// localOnly refuses opening a local process inside a remote workspace.
+	localOnly bool
+	// runImmediate starts the command right away without falling back to the
+	// configured Terminal shell when shell is empty.
+	runImmediate bool
+	started      func(pid int, err error)
+	exited       func(status *int)
+	plugin       *pluginTerminal
 }
 
-// newTerminalWith is newTerminal with the options of a plugin terminal. A terminal of a remote
-// workspace runs the host's login shell on the host (remote_terminal.go); a plugin's terminal
-// would run on this computer, so a remote workspace refuses it.
+// newTerminalWith is newTerminal with the options of a plugin or managed terminal. A terminal
+// of a remote workspace runs the host's login shell on the host (remote_terminal.go); a
+// plugin's or localOnly terminal would run on this computer, so a remote workspace refuses it.
 func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	if options.plugin != nil && a.refuseRemote(p, "open_terminal") {
 		return nil
 	}
+	if options.localOnly && p.remote != nil {
+		return nil
+	}
 	shell := options.shell
-	if shell == "" && options.plugin == nil {
+	if shell == "" && options.plugin == nil && !options.runImmediate {
 		shell = a.settings.TerminalShell
 	}
 	if p.remote != nil {
@@ -420,24 +432,30 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	if dir == "" {
 		dir = p.root
 	}
+	env := filterUnsetEnv(a.terminalEnvironment(), options.unset, runtime.GOOS == "windows")
+	env = append(env, options.env...)
 	config := termview.Config{
-		Dir:        dir,
-		Shell:      shell,
-		Args:       options.args,
-		Env:        append(a.terminalEnvironment(), options.env...),
-		Unset:      append(slices.Clone(inheritedColorVariables), options.unset...),
-		Scrollback: a.terminalScrollback(),
-		Prefill:    options.prefill,
-		Messages:   a.terminalMessages(),
-		Notify:     a.invalidator.Invalidate,
-		Failed:     a.terminalFailed,
-		OpenLink:   a.openTerminalLink,
-		Zoom:       a.zoomTerminalWheel,
+		Dir:            dir,
+		Shell:          shell,
+		Args:           options.args,
+		RawCommandLine: options.rawCommandLine,
+		Env:            env,
+		Unset:          append(slices.Clone(inheritedColorVariables), options.unset...),
+		Scrollback:     a.terminalScrollback(),
+		Prefill:        options.prefill,
+		Messages:       a.terminalMessages(),
+		Notify:         a.invalidator.Invalidate,
+		Failed:         a.terminalFailed,
+		OpenLink:       a.openTerminalLink,
+		Zoom:           a.zoomTerminalWheel,
+		Started:        options.started,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, title: options.title, plugin: options.plugin}
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }
 	if options.plugin != nil {
 		config.Exited = func(status *int) { a.pluginTerminalExited(p, t, status) }
+	} else if options.exited != nil {
+		config.Exited = options.exited
 	}
 	if p.remote != nil {
 		t.host = p.remote.name
@@ -449,11 +467,39 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	t.view.SetOptions(a.terminalOptions())
 	a.terminalInput(t)
 	set.list = append(set.list, t)
-	if options.plugin != nil {
-		// A plugin asked for this program; it runs even while the tab is not on show.
+	if options.plugin != nil || options.runImmediate {
+		// A plugin or debug adapter asked for this program; it runs even while the tab is not on show.
 		t.view.Start()
 	}
 	return t
+}
+
+// filterUnsetEnv drops entries whose variable name appears in unset so overrides
+// removing inherited values also clear base entries added by terminalEnvironment.
+func filterUnsetEnv(base, unset []string, caseInsensitive bool) []string {
+	if len(unset) == 0 || len(base) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base))
+	for _, entry := range base {
+		name, _, _ := strings.Cut(entry, "=")
+		drop := false
+		for _, target := range unset {
+			if caseInsensitive {
+				if strings.EqualFold(name, target) {
+					drop = true
+					break
+				}
+			} else if name == target {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // awaitShellEnd counts the end of a closed terminal's shell as background work, so that

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.debug.runInTerminalExternalUnsupported",
+      "description": "Error response sent to a debug adapter that requests launching the debuggee in an external terminal window.",
+      "platforms": ["desktop"],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.debug.runInTerminalStartFailed",
+      "description": "Error response sent to a debug adapter when starting the debuggee in the integrated terminal fails.",
+      "platforms": ["desktop"],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.debug.runInTerminalClosed",
+      "description": "Error response sent to a debug adapter when the integrated terminal closes before the debuggee starts.",
+      "platforms": ["desktop"],
+      "parameters": {}
+    },
+    {
+      "id": "desktop.debug.runInTerminalUnavailable",
+      "description": "Error response sent to a debug adapter when the integrated terminal cannot be opened for the current debug session.",
+      "platforms": ["desktop"],
+      "parameters": {}
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.debug.runInTerminalExternalUnsupported": "External terminal launch is not supported; use the integrated terminal.",
+      "desktop.debug.runInTerminalStartFailed": "Could not start the debuggee in the integrated terminal.",
+      "desktop.debug.runInTerminalClosed": "The integrated terminal closed before the debuggee started.",
+      "desktop.debug.runInTerminalUnavailable": "The integrated terminal is unavailable for this debug session."
+    },
+    "zh-CN": {
+      "desktop.debug.runInTerminalExternalUnsupported": "暂不支持在外部终端中启动调试目标，请使用集成终端。",
+      "desktop.debug.runInTerminalStartFailed": "无法在集成终端中启动调试目标。",
+      "desktop.debug.runInTerminalClosed": "集成终端在调试目标启动前已关闭。",
+      "desktop.debug.runInTerminalUnavailable": "当前调试会话无法使用集成终端。"
+    }
+  }
+}

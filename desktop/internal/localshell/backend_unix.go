@@ -147,6 +147,7 @@ func startBackend(config Config) (backend, error) {
 			return readErr == nil && err == nil && group > 0 && group != cmd.Process.Pid
 		},
 		promptToken:    promptToken,
+		pid:            cmd.Process.Pid,
 		inputReady:     inputReady,
 		interruptInput: interruptInput,
 		closeAtInput:   closeAtInput,
