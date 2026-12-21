@@ -20,8 +20,9 @@ const (
 	NativeCheck NativeConsent = iota
 	NativeOnce
 	NativeSession
-	// NativeAlways trusts every native view of the plugin, in this and later
-	// versions, until the user uninstalls it. Integrity checks still run each time.
+	// NativeAlways trusts every native view of the plugin at exactly the package
+	// digest shown. Updating the plugin or any change to its code asks again;
+	// uninstalling revokes it. Integrity checks still run each time.
 	NativeAlways
 )
 
@@ -70,6 +71,24 @@ func (s *Service) NativeCandidate(source NativeSource) bool {
 	// the user does not trust only returns to the consent dialog.
 	trusted, loaded := plugintrust.NewNativeTrust(s.preferences).Known(source.PluginID)
 	return trusted || !loaded
+}
+
+// NativeTrustedPlugins lists the plugin IDs the user granted an always-trust
+// grant for native views. The plugin page shows a revoke entry for each.
+func (s *Service) NativeTrustedPlugins() ([]string, error) {
+	if s == nil {
+		return nil, ErrAssembly
+	}
+	return plugintrust.NewNativeTrust(s.preferences).All()
+}
+
+// RevokeNativeTrust forgets the user's always-trust grant for a plugin's native
+// views, so the next showing asks again. Revoking an untrusted plugin is a no-op.
+func (s *Service) RevokeNativeTrust(id string) error {
+	if s == nil {
+		return ErrAssembly
+	}
+	return plugintrust.NewNativeTrust(s.preferences).Revoke(id)
 }
 
 // Normalize only the projected view identity, never the signed manifest bytes.
@@ -186,11 +205,11 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		return NativeAdmission{}, ErrBackendSuperseded
 	}
 	trust := plugintrust.NewNativeTrust(s.preferences)
-	always, err := trust.Trusted(source.PluginID)
+	present, err := trust.Present(source.PluginID)
 	if err != nil {
 		return NativeAdmission{}, err
 	}
-	if !pinned && mode == NativeCheck && !cached && !always {
+	if !pinned && mode == NativeCheck && !cached && !present {
 		return NativeAdmission{}, ErrNativeConsent
 	}
 	grant, receipt, err := catalog.inspect(ctx, source, pinned)
@@ -201,6 +220,12 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	}
 	if err == nil {
 		grant.approval, err = s.checkNativeReceipt(ctx, source, receipt, approval)
+	}
+	// Always-trust binds to this exact package digest; a changed or updated
+	// package keeps the id present but no longer trusted, so the dialog returns.
+	var always bool
+	if err == nil {
+		always, err = trust.Trusted(source.PluginID, grant.tree)
 	}
 	persistent := always
 	if err == nil && pinned && !persistent {
@@ -223,7 +248,7 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		return NativeAdmission{}, ErrNativeConsent
 	}
 	if mode == NativeAlways {
-		result.Persist = func() error { return trust.Trust(source.PluginID) }
+		result.Persist = func() error { return trust.Trust(source.PluginID, grant.tree) }
 	}
 	if !persistent && mode >= NativeSession {
 		result.Remember = func() {

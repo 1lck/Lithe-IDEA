@@ -14,11 +14,12 @@ import (
 
 type admissionProbe struct {
 	nativeProbe
-	trusted  bool
-	mode     pluginservice.NativeConsent
-	resolve  func()
-	err      error
-	persists int
+	trusted   bool
+	mode      pluginservice.NativeConsent
+	resolve   func()
+	err       error
+	persists  int
+	persisted int
 }
 
 func (p *admissionProbe) NativeCandidate(pluginservice.NativeSource) bool { return p.trusted }
@@ -103,7 +104,7 @@ func TestNativeCloseDuringAutomaticVerification(t *testing.T) {
 func TestNativeAlwaysButtonPersistsAfterMounting(t *testing.T) {
 	p := &admissionProbe{}
 	inv := &app.Invalidator{}
-	v := NewNative(NativeOptions{Host: p, Language: i18n.English, Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0"}, Go: func(f func()) { f() }, Wake: inv.Invalidate})
+	v := NewNative(NativeOptions{Host: p, Language: i18n.English, Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0"}, Go: func(f func()) { f() }, Wake: inv.Invalidate, Persisted: func() { p.persisted++ }})
 	v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
 		p.opens++
 		if p.persists != 0 {
@@ -123,11 +124,11 @@ func TestNativeAlwaysButtonPersistsAfterMounting(t *testing.T) {
 	d.repaint()
 	d.click(i18n.Shared(i18n.English, "desktop.nativeView.always"))
 	d.repaint()
-	if p.mode != pluginservice.NativeAlways || p.opens != 1 || p.persists != 1 || !p.trusted {
-		t.Fatalf("always consent: opens %d persists %d", p.opens, p.persists)
+	if p.mode != pluginservice.NativeAlways || p.opens != 1 || p.persists != 1 || p.persisted != 1 || !p.trusted {
+		t.Fatalf("always consent: opens %d persists %d persisted %d", p.opens, p.persists, p.persisted)
 	}
 	d.repaint()
-	if p.persists != 1 {
+	if p.persists != 1 || p.persisted != 1 {
 		t.Fatal("trust saved again on a later frame")
 	}
 }

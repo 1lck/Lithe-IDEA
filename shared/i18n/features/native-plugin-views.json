@@ -11,13 +11,17 @@
     {"id": "desktop.nativeView.digest", "description": "Expected digest for the exact library", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.allow", "description": "Explicit consent to run this instance only", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.session", "description": "Consent for this exact view and package until the application exits", "platforms": ["desktop"]},
-    {"id": "desktop.nativeView.always", "description": "Remembered consent for every native view of this plugin, kept across restarts and updates until it is uninstalled", "platforms": ["desktop"]},
-    {"id": "desktop.nativeView.alwaysNote", "description": "Tooltip of the always-allow button explaining its scope and how it ends", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.always", "description": "Remembered consent for every native view of this exact plugin package, kept across restarts until the plugin is updated or uninstalled", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.alwaysNote", "description": "Tooltip of the always-allow button explaining its scope, that an update re-asks, and how it ends", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.failed", "description": "Recovery after native view failure", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.copy", "description": "Copy button beside a consent detail value", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.copied", "description": "Copy button after the value was copied", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.dismissed", "description": "Native view placeholder after consent was cancelled", "platforms": ["desktop"]},
-    {"id": "desktop.nativeView.authorize", "description": "Button that reopens the native consent dialog", "platforms": ["desktop"]}
+    {"id": "desktop.nativeView.authorize", "description": "Button that reopens the native consent dialog", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.trustSection", "description": "Heading of the native-code trust entry on the plugin Permissions tab", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.trustedState", "description": "Line stating the user granted this plugin package an always-trust grant", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.revoke", "description": "Button that revokes the always-trust grant for a plugin's native views", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.revokeHelp", "description": "Tooltip explaining what revoking the native-code trust does", "platforms": ["desktop"]}
   ],
   "locales": {
     "en-US": {
@@ -32,12 +36,16 @@
       "desktop.nativeView.allow": "Run once",
       "desktop.nativeView.session": "Trust this session",
       "desktop.nativeView.always": "Always allow",
-      "desktop.nativeView.alwaysNote": "Runs every native view of this plugin without asking, also after restarts and updates. Lithe still checks the library digest each time. Uninstalling the plugin revokes this.",
+      "desktop.nativeView.alwaysNote": "Runs this plugin’s native views without asking, also after restarts. Bound to this exact package: Lithe asks again when the plugin updates or its code changes, and uninstalling revokes this.",
       "desktop.nativeView.failed": "The native view could not run. Check the plugin version and library, then try again.",
       "desktop.nativeView.copy": "Copy",
       "desktop.nativeView.copied": "Copied",
       "desktop.nativeView.dismissed": "Native code was not allowed, so this view isn’t running.",
-      "desktop.nativeView.authorize": "Review and allow…"
+      "desktop.nativeView.authorize": "Review and allow…",
+      "desktop.nativeView.trustSection": "Native code",
+      "desktop.nativeView.trustedState": "You set this package to always allow its native views.",
+      "desktop.nativeView.revoke": "Revoke",
+      "desktop.nativeView.revokeHelp": "The next time this plugin shows a native view, Lithe asks again."
     },
     "zh-CN": {
       "desktop.nativeView.title": "允许运行原生代码？",
@@ -51,12 +59,16 @@
       "desktop.nativeView.allow": "仅本次运行",
       "desktop.nativeView.session": "本次会话信任",
       "desktop.nativeView.always": "始终允许",
-      "desktop.nativeView.alwaysNote": "此插件的所有原生视图不再询问，重启和更新后仍然有效。每次加载仍会校验库文件摘要。卸载插件即撤销。",
+      "desktop.nativeView.alwaysNote": "此插件的原生视图不再询问，重启后仍然有效。仅对当前这个包生效：插件更新或代码变化后会重新询问，卸载即撤销。",
       "desktop.nativeView.failed": "无法运行原生视图。请检查插件版本和库文件后重试。",
       "desktop.nativeView.copy": "复制",
       "desktop.nativeView.copied": "已复制",
       "desktop.nativeView.dismissed": "未允许运行原生代码，此视图未运行。",
-      "desktop.nativeView.authorize": "查看并授权…"
+      "desktop.nativeView.authorize": "查看并授权…",
+      "desktop.nativeView.trustSection": "原生代码",
+      "desktop.nativeView.trustedState": "你已将此插件包设为始终允许运行原生视图。",
+      "desktop.nativeView.revoke": "撤销",
+      "desktop.nativeView.revokeHelp": "撤销后，此插件下次显示原生视图时会重新询问。"
     }
   }
 }

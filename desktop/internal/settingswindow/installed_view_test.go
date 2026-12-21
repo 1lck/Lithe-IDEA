@@ -535,6 +535,55 @@ func TestInstalledPermissionsKeepsEachEntryToOneLine(t *testing.T) {
 	}
 }
 
+// TestInstalledPermissionsShowsAndRevokesNativeTrust covers the native-code trust entry on
+// the Permissions & Programs tab: a plugin the user granted an always-trust grant for its
+// native views states the grant and offers to revoke it, revoking removes the entry, and a
+// plugin with no grant shows nothing.
+func TestInstalledPermissionsShowsAndRevokesNativeTrust(t *testing.T) {
+	const id = "dev.lithe.test.versions"
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	open := func(t *testing.T, trusted *bool, revoked *[]string) *windowDriver {
+		w, _, _ := detailFixture(i18n.English, func(o *Options) {
+			o.NativeTrusted = func(plugin string) bool { return plugin == id && *trusted }
+			o.RevokeNativeTrust = func(plugin string) {
+				*revoked = append(*revoked, plugin)
+				*trusted = false
+			}
+		})
+		w.installed.tab = installedPermissions
+		d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+		d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+		d.pump()
+		return d
+	}
+
+	t.Run("without a grant", func(t *testing.T) {
+		untrusted := false
+		var revoked []string
+		d := open(t, &untrusted, &revoked)
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("a plugin without a native trust grant shows a revoke entry")
+		}
+	})
+
+	t.Run("with a grant", func(t *testing.T) {
+		trusted := true
+		var revoked []string
+		d := open(t, &trusted, &revoked)
+		if !d.text(words("desktop.nativeView.trustSection")) || !d.wrapped(words("desktop.nativeView.trustedState")) {
+			t.Fatal("a plugin with a native trust grant does not state it")
+		}
+		d.click(words("desktop.nativeView.revoke"))
+		d.pump()
+		if len(revoked) != 1 || revoked[0] != id {
+			t.Fatalf("revoke calls = %v", revoked)
+		}
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("the revoke entry stayed after revoking")
+		}
+	})
+}
+
 func TestProgramSummaryNamesTheDeclaration(t *testing.T) {
 	for _, tc := range []struct{ program, kind, detail string }{
 		{`{"kind":"buildSystem","buildSystemID":"go","tasks":[{"id":"build"}]}`, "buildSystem", "go"},

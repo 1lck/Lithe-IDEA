@@ -1003,6 +1003,10 @@ type App struct {
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]
+	// pluginNativeTrust is the set of plugins the user granted an always-trust grant for
+	// native views, read from disk off the window thread so the plugin page can show a
+	// revoke entry while painting.
+	pluginNativeTrust atomic.Pointer[map[string]struct{}]
 	// Discovery remains registered until its report is cleaned up, even after
 	// this workbench closes its project or leaves the tab strip.
 	pluginDiscoveryLaunches pluginLaunches

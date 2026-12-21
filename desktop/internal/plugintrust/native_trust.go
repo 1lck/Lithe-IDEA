@@ -2,6 +2,7 @@ package plugintrust
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 
@@ -9,13 +10,14 @@ import (
 )
 
 // nativeTrustFile lists the plugins the user allowed to run native views without
-// asking each time. It is a consent, not an integrity check: every load still
-// verifies the installed package against its approval and the view's digest.
+// asking each time, each pinned to the exact package digest they trusted. It is a
+// consent, not an integrity check: every load still verifies the installed
+// package, and a changed digest sends the user back to the consent dialog.
 const nativeTrustFile = "plugin-native-trust.json"
 
 type nativeTrustContents struct {
-	SchemaVersion int      `json:"schemaVersion"`
-	Plugins       []string `json:"plugins"`
+	SchemaVersion int               `json:"schemaVersion"`
+	Plugins       map[string]string `json:"plugins"`
 }
 
 // Every window of a process opens its own NativeTrust over the same preferences,
@@ -23,10 +25,10 @@ type nativeTrustContents struct {
 // A window drawing a view reads only this memory, never the file.
 var nativeTrust = struct {
 	sync.Mutex
-	loaded map[string]map[string]struct{}
-}{loaded: make(map[string]map[string]struct{})}
+	loaded map[string]map[string]string
+}{loaded: make(map[string]map[string]string)}
 
-// NativeTrust remembers which plugins may always run their native views.
+// NativeTrust remembers which plugin packages may always run their native views.
 type NativeTrust struct {
 	preferences *store.Store
 }
@@ -36,18 +38,20 @@ func NewNativeTrust(preferences *store.Store) *NativeTrust {
 	return &NativeTrust{preferences: preferences}
 }
 
-// Known reports from memory only whether id is trusted. loaded is false until a
-// worker has read the file once in this process; the answer means nothing then.
-func (n *NativeTrust) Known(id string) (trusted, loaded bool) {
+// Known reports from memory only whether id has any remembered grant. loaded is
+// false until a worker has read the file once in this process; the answer means
+// nothing then. The grant's digest still decides on the worker.
+func (n *NativeTrust) Known(id string) (known, loaded bool) {
 	nativeTrust.Lock()
 	defer nativeTrust.Unlock()
 	ids, loaded := nativeTrust.loaded[n.preferences.Dir()]
-	_, trusted = ids[id]
-	return trusted, loaded
+	_, known = ids[id]
+	return known, loaded
 }
 
-// Trusted reports whether id is trusted, reading the file on first use.
-func (n *NativeTrust) Trusted(id string) (bool, error) {
+// Present reports whether id has a remembered grant at any digest, reading the
+// file on first use. A changed package keeps the id present but no longer Trusted.
+func (n *NativeTrust) Present(id string) (bool, error) {
 	nativeTrust.Lock()
 	defer nativeTrust.Unlock()
 	ids, err := n.load()
@@ -58,40 +62,68 @@ func (n *NativeTrust) Trusted(id string) (bool, error) {
 	return ok, nil
 }
 
-// Trust records that id may always run its native views.
-func (n *NativeTrust) Trust(id string) error {
-	return n.change(id, true)
+// All lists the plugin IDs with a remembered grant, reading the file on first
+// use. The digest each is bound to is not reported: a caller showing a revoke
+// entry only needs to know a grant exists.
+func (n *NativeTrust) All() ([]string, error) {
+	nativeTrust.Lock()
+	defer nativeTrust.Unlock()
+	ids, err := n.load()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
-// Revoke forgets the trust in id. Revoking a plugin never trusted is not an error.
+// Trusted reports whether id is trusted at exactly this package digest, reading
+// the file on first use.
+func (n *NativeTrust) Trusted(id, digest string) (bool, error) {
+	nativeTrust.Lock()
+	defer nativeTrust.Unlock()
+	ids, err := n.load()
+	if err != nil {
+		return false, err
+	}
+	stored, ok := ids[id]
+	return ok && digest != "" && stored == digest, nil
+}
+
+// Trust records that id may always run its native views at this exact digest,
+// replacing any digest remembered for an earlier package of the same plugin.
+func (n *NativeTrust) Trust(id, digest string) error {
+	return n.change(id, digest, true)
+}
+
+// Revoke forgets the grant in id. Revoking a plugin never trusted is not an error.
 func (n *NativeTrust) Revoke(id string) error {
-	return n.change(id, false)
+	return n.change(id, "", false)
 }
 
-func (n *NativeTrust) change(id string, trusted bool) error {
+func (n *NativeTrust) change(id, digest string, trusted bool) error {
 	nativeTrust.Lock()
 	defer nativeTrust.Unlock()
 	ids, err := n.load()
 	if err != nil {
 		return err
 	}
-	if _, ok := ids[id]; ok == trusted {
+	if stored, ok := ids[id]; ok == trusted && (!trusted || stored == digest) {
 		return nil
 	}
-	next := make(map[string]struct{}, len(ids)+1)
-	for other := range ids {
-		next[other] = struct{}{}
+	next := maps.Clone(ids)
+	if next == nil {
+		next = make(map[string]string, 1)
 	}
 	if trusted {
-		next[id] = struct{}{}
+		next[id] = digest
 	} else {
 		delete(next, id)
 	}
-	contents := nativeTrustContents{SchemaVersion: 1, Plugins: make([]string, 0, len(next))}
-	for other := range next {
-		contents.Plugins = append(contents.Plugins, other)
-	}
-	slices.Sort(contents.Plugins)
+	contents := nativeTrustContents{SchemaVersion: 1, Plugins: next}
 	if err := n.preferences.Save(nativeTrustFile, contents); err != nil {
 		return fmt.Errorf("write native plugin trust: %w", err)
 	}
@@ -101,7 +133,7 @@ func (n *NativeTrust) change(id string, trusted bool) error {
 
 // load runs under the mutex. The file is read once per process; later changes go
 // through change, which keeps the memory and the file in step.
-func (n *NativeTrust) load() (map[string]struct{}, error) {
+func (n *NativeTrust) load() (map[string]string, error) {
 	dir := n.preferences.Dir()
 	if ids, ok := nativeTrust.loaded[dir]; ok {
 		return ids, nil
@@ -113,9 +145,11 @@ func (n *NativeTrust) load() (map[string]struct{}, error) {
 	if err := n.preferences.Unread(nativeTrustFile); err != nil {
 		return nil, fmt.Errorf("read native plugin trust: %w", err)
 	}
-	ids := make(map[string]struct{}, len(contents.Plugins))
-	for _, id := range contents.Plugins {
-		ids[id] = struct{}{}
+	ids := make(map[string]string, len(contents.Plugins))
+	for id, digest := range contents.Plugins {
+		if id != "" && digest != "" {
+			ids[id] = digest
+		}
 	}
 	nativeTrust.loaded[dir] = ids
 	return ids, nil
