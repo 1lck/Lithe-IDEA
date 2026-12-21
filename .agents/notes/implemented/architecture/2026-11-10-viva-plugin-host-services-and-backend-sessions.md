@@ -56,7 +56,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 
 - `{kind: "tool"}` 启动答复（`serverProcess` 4 的工具引用）暂未接入工具链解析，会被明确拒绝；Java Support 默认答复打包的运行时，不受影响。
 - `Declared()` 仍缺 Java Support 要求的 `debugAdapters` 3、`outputLinkMatchers` 1、`projectGenerators` 1、`settings` 2，属其他车道。
-- 远程工作区、语言服务器状态保留清理（`stateRetention`）、run/debug 处理器尚未实现；其余宿主服务见“第二批宿主服务”。
+- 远程工作区、run/debug 处理器尚未实现；其余宿主服务见“第二批宿主服务”。按工作区的语言服务器状态保留清理（`plugins.languageServers.stateRetention`）已于 `desktop/internal/pluginservice/state_retention.go` 接入，启动时刷新时间戳并在会话登记后由 Core 选出过期目录、保护多窗口活动工作区与跳过符号链接/非常规文件，失败经 `StateRetentionFailed` 接入工作台脱敏日志。
 
 ## 验证
 
@@ -124,7 +124,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 
 ## 适用范围
 
-- `desktop/internal/pluginservice/`（backendhost、contexts、hostmethods、backendlaunch、languagesession、activation）
+- `desktop/internal/pluginservice/`（backendhost、contexts、hostmethods、backendlaunch、languagesession、state_retention、activation）
 - `desktop/internal/pluginbackend/pluginbackend.go`
 - `desktop/internal/pluginhost/`
 - `desktop/internal/workbench/pluginbackends.go`

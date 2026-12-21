@@ -746,6 +746,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
 // payload.
+// plugins.languageServers.stateRetention selects expired per-workspace state directory names
+// purely from retention bounds, timestamps, and active names in its payload.
 // search.actions matches host-localized action catalog text purely from its payload.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
@@ -772,6 +774,7 @@ var payloadOnlyCommands = map[string]bool{
 	"languages.matchFirstLine":                true,
 	"lsp.activationPolicy":                    true,
 	"markdown.outline":                        true,
+	"plugins.languageServers.stateRetention":  true,
 	"search.actions":                          true,
 	"text.decode":                             true,
 	"text.encode":                             true,

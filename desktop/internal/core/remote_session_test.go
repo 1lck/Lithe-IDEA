@@ -250,6 +250,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if res, err := client.EvaluateLSPActivation(detachedCtx, nil, LSPActivationAutomaticStart, 1000); err != nil || res.Decision != LSPActivationAllow || res.State != nil || res.RetryAfterMs != nil {
 		t.Fatalf("EvaluateLSPActivation with detached remote workspace = %+v, %v, want allow/nil/nil, nil", res, err)
 	}
+	if expired, err := client.PlanLanguageServerStateRetention(detachedCtx, LanguageServerStateRetentionRequest{
+		Retention:      LanguageServerStateRetention{MaxEntries: 1, MaxAgeDays: 1},
+		NowUnixSeconds: 86_400,
+	}); err != nil || len(expired) != 0 {
+		t.Fatalf("PlanLanguageServerStateRetention with detached remote workspace = %v, %v, want [], nil", expired, err)
+	}
 }
 
 // Closing every session ends the process's remote development: Core then refuses to connect.
