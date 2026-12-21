@@ -1324,9 +1324,7 @@ func (a *App) executeVcsTreeRemoval(
 		if _, seen := reconcileByPath[item.fullPath]; seen {
 			continue
 		}
-		if captured := p.captureDeletedGitSelection([]string{item.fullPath}); len(captured) > 0 {
-			reconcileByPath[item.fullPath] = captured
-		}
+		reconcileByPath[item.fullPath] = p.captureDeletedGitSelection([]string{item.fullPath})
 	}
 
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
