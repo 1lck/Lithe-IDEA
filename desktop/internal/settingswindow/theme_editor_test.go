@@ -362,3 +362,71 @@ func TestAlmaThemeNamesAreLocalized(t *testing.T) {
 		}
 	}
 }
+
+// TestThemeRowsScrollSidewaysAndNewCardCreatesTheme checks that each appearance's theme
+// cards sit in a sideways-scrolling row whose trailing + card creates the next unused
+// theme-<n> file for that slot.
+func TestThemeRowsScrollSidewaysAndNewCardCreatesTheme(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{
+		Mode: "light",
+		Files: map[string]string{
+			"theme-1": `{"version":1,"id":"theme-1","type":"light","name":"My Theme","colors":{"ui.primary":"#123456"}}`,
+		},
+	})
+	var edits []appearance.Edit
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		Themes:         func() *appearance.Publication { return pub },
+		EditTheme: func(edit appearance.Edit) {
+			edits = append(edits, edit)
+			if edit.Done != nil {
+				edit.Done(true)
+			}
+		},
+	}), Values{Language: "en", Theme: "light"})
+	w.sess.page = pageTheme
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 760; c.Height = 940 })
+	newLabel := i18n.Shared(i18n.English, "desktop.theme.newTheme")
+	if d.has(newLabel) {
+		t.Fatal("the new-theme card was visible before scrolling a narrow row")
+	}
+	first := d.hit(w.themeEditor.names["default-light"])
+	if err := d.driver.Scroll(gfx.ScrollEvent{X: first.Bounds.X + first.Bounds.Width/2, Y: first.Bounds.Y + first.Bounds.Height/2, DeltaX: 400, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	d.pump()
+	if !d.has(newLabel) {
+		t.Fatal("scrolling the row sideways did not reveal the new-theme card")
+	}
+	d.click(newLabel)
+	d.pump()
+	if len(edits) != 1 {
+		t.Fatalf("clicking the new-theme card dispatched %d edits: %+v", len(edits), edits)
+	}
+	cmd := edits[0].Command
+	if cmd.Operation != "create" || cmd.Slot != "light" || cmd.ID != "theme-2" || cmd.Name != "New theme 2" {
+		t.Fatalf("new-theme command = %+v", cmd)
+	}
+	darkFirst := d.hit(w.themeEditor.names["motty-dark"])
+	if err := d.driver.Scroll(gfx.ScrollEvent{X: darkFirst.Bounds.X + darkFirst.Bounds.Width/2, Y: darkFirst.Bounds.Y + darkFirst.Bounds.Height/2, DeltaX: 400, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	d.pump()
+	var darkNew gfx.Hit
+	found := false
+	for _, hit := range d.driver.Snapshot().Hits {
+		if hit.Label == newLabel && !hit.IsLabel && !hit.Backdrop && hit.Bounds.Y >= darkFirst.Bounds.Y {
+			darkNew, found = hit, true
+		}
+	}
+	if !found {
+		t.Fatal("scrolling the dark row sideways did not reveal its new-theme card")
+	}
+	d.clickHit(darkNew)
+	d.pump()
+	if len(edits) != 2 || edits[1].Command.Operation != "create" || edits[1].Command.Slot != "dark" {
+		t.Fatalf("dark new-theme command = %+v", edits)
+	}
+}

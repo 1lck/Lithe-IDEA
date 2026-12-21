@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -218,4 +219,56 @@ func TestThemeEditorPreferenceSavePreservesOtherSettingsAndResetRevealsOverride(
 	if err != nil || string(data) != overrides {
 		t.Fatalf("changed lower-priority source: %s %v", data, err)
 	}
+}
+
+// TestThemeCreateWritesCompleteDocumentAndOpensIt checks the + card flow end to end:
+// the new theme file holds the slot's full resolved palette and opens in an editor tab.
+func TestThemeCreateWritesCompleteDocumentAndOpensIt(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.await("initial catalog", func() bool { return h.app.themes.published.Load() != nil })
+	pub := h.app.themes.published.Load()
+	done := make(chan bool, 1)
+	h.app.editTheme(appearance.Edit{
+		Command: core.ThemeCommand{Operation: "create", Slot: "dark", ID: "theme-1", Name: "New theme 1"},
+		Before:  pub,
+		Done:    func(ok bool) { done <- ok },
+	}, "")
+	var ok bool
+	h.await("theme create done", func() bool {
+		select {
+		case ok = <-done:
+			return true
+		default:
+			return false
+		}
+	})
+	if !ok {
+		t.Fatal("theme create was rejected")
+	}
+	path := filepath.Join(h.store.Dir(), "themes", "theme-1.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		ID, Type, Name string
+		Colors, Syntax map[string]string
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.ID != "theme-1" || doc.Type != "dark" || doc.Name != "New theme 1" {
+		t.Fatalf("created document header = %+v", doc)
+	}
+	if len(doc.Colors) < 100 || doc.Colors["ui.background"] == "" || doc.Syntax["keyword"] == "" {
+		t.Fatalf("created document is not a complete palette: %d colors, %d syntax", len(doc.Colors), len(doc.Syntax))
+	}
+	h.await("created theme document opened", func() bool {
+		for _, session := range h.app.sessions.list {
+			if session.project != nil && session.project.docs.byPath(path) != nil {
+				return true
+			}
+		}
+		return false
+	})
 }

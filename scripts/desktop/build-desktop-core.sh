@@ -524,7 +524,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core #376: native view calls end on completion, cancellation or disposal.
 # Core #378 (branch, pending merge): appearance rules and theme contributions (#3238).
 # Alma/Motty built-in themes (alma-light/motty-dark) and resolved picker preview colors.
-PINNED_CORE_REVISION="55d4cfa7ec52ab198c39a5cc0d334fd361ef1d0c"
+PINNED_CORE_REVISION="ead35a101b0a8cb7177532922d4bdb571580c844"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
