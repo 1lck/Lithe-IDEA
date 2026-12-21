@@ -17057,6 +17057,13 @@
       ]
     },
     {
+      "id": "desktop.semantics.targetRejected",
+      "description": "Banner shown when a language-server navigation target outside the workspace is rejected.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.semantics.targetUnavailable",
       "description": "Banner shown when every language-server target is outside the file system, such as a class inside a jar.",
       "platforms": [

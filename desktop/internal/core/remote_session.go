@@ -746,6 +746,7 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
 // payload.
+// lsp.classifyNavigationTarget classifies physical jump targets purely from its payload.
 // search.actions matches host-localized action catalog text purely from its payload.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
@@ -771,6 +772,7 @@ var payloadOnlyCommands = map[string]bool{
 	"github.parseRemote":                      true,
 	"languages.matchFirstLine":                true,
 	"lsp.activationPolicy":                    true,
+	"lsp.classifyNavigationTarget":            true,
 	"markdown.outline":                        true,
 	"search.actions":                          true,
 	"text.decode":                             true,

@@ -64,7 +64,7 @@ func (a *App) documentLinkPointer(event gfx.PointerEvent, p *project, d *documen
 		if event.Button == gfx.PointerButtonPrimary && linkModifierHeld(event.Modifiers) && view == d.view {
 			if link, ok := d.view.LinkAt(event.X, event.Y); ok && link.ID >= 0 && link.ID < len(d.links) {
 				a.clearHoveredLink()
-				a.openDocumentLink(d.links[link.ID])
+				a.openDocumentLink(d, d.links[link.ID])
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
 		}
@@ -245,7 +245,7 @@ func linkModifierKey(key gfx.Key) bool {
 
 // openDocumentLink follows one link: a file:// target opens in the editor, and http, https or mailto
 // go to the system. Any other scheme is not followed.
-func (a *App) openDocumentLink(link pluginservice.EditorLink) {
+func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 	target, err := url.Parse(link.Target)
 	if err != nil {
 		return
@@ -257,7 +257,14 @@ func (a *App) openDocumentLink(link pluginservice.EditorLink) {
 			return
 		}
 		a.performed("editor.documentLink.open", surfaceButton)
-		a.openFileAtPosition(p, fileURIPath(target), 0, 0)
+		sourceLanguageID := ""
+		if d != nil {
+			sourceLanguageID = d.languageID
+		}
+		a.openNavigationTargetWith(core.PluginSemanticLocation{
+			URI:      link.Target,
+			FilePath: fileURIPath(target),
+		}, sourceLanguageID, false)
 	case "http", "https", "mailto":
 		a.performed("editor.documentLink.open", surfaceButton)
 		if err := app.OpenURL(link.Target); err != nil {

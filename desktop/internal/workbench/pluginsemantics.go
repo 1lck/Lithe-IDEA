@@ -247,14 +247,15 @@ type completionState struct {
 
 // definitionState is the multi-target definition or implementation popup.
 type definitionState struct {
-	open       bool
-	kind       semanticKind
-	targets    []core.PluginSemanticLocation
-	selected   int
-	offset     int
-	documentID int
-	revision   int
-	anchor     *gfx.Rect
+	open             bool
+	kind             semanticKind
+	targets          []core.PluginSemanticLocation
+	selected         int
+	offset           int
+	documentID       int
+	revision         int
+	sourceLanguageID string
+	anchor           *gfx.Rect
 }
 
 // hoverState is the hover popup (pluginsemantics_hover.go).
@@ -296,6 +297,7 @@ type pluginSemantics struct {
 	project    *project
 	documentID int
 	generation uint64
+	navGen     uint64
 	pending    []*semanticPending
 	// A result may reach the window before the submission acknowledgement.
 	// IDs keep those answers apart from requests for the same document and method.
@@ -1364,7 +1366,7 @@ func (a *App) applySemanticDefinition(pending *semanticPending, event core.Backe
 		// Find Usages fills the References tool window, which keeps the answer while the
 		// user works through it, instead of a popup that closes on the first click. The
 		// window's tab names what was searched for, and Rerun asks at the same place again.
-		query := referenceQuery{documentID: d.id, line: pending.line, column: pending.column}
+		query := referenceQuery{documentID: d.id, line: pending.line, column: pending.column, sourceLanguageID: d.languageID}
 		a.showReferences(p, targets, query, identifierAt(d.view.TextSnapshot(), d.view, pending.line, pending.column))
 		return
 	}
@@ -1561,7 +1563,7 @@ func (a *App) presentDefinitionTargetsAt(p *project, d *document, kind semanticK
 		return
 	}
 	if len(targets) == 1 {
-		a.openDefinitionTarget(targets[0])
+		a.openNavigationTargetWith(targets[0], d.languageID, false)
 		return
 	}
 	var anchorCopy *gfx.Rect
@@ -1574,12 +1576,13 @@ func (a *App) presentDefinitionTargetsAt(p *project, d *document, kind semanticK
 	a.semantics.project = p
 	a.semantics.documentID = d.id
 	a.semantics.definition = definitionState{
-		open:       true,
-		kind:       kind,
-		targets:    targets,
-		documentID: d.id,
-		revision:   revision,
-		anchor:     anchorCopy,
+		open:             true,
+		kind:             kind,
+		targets:          targets,
+		documentID:       d.id,
+		revision:         revision,
+		sourceLanguageID: d.languageID,
+		anchor:           anchorCopy,
 	}
 }
 
@@ -1792,43 +1795,13 @@ func (a *App) usableDefinitionTargets(locations []core.PluginSemanticLocation, l
 	return targets
 }
 
-func (a *App) openDefinitionTarget(target core.PluginSemanticLocation) {
-	a.openDefinitionTargetWith(target, false)
-}
-
-func (a *App) openDefinitionTargetInRightSplit(target core.PluginSemanticLocation) {
-	a.openDefinitionTargetWith(target, true)
-}
-
-func (a *App) openDefinitionTargetWith(target core.PluginSemanticLocation, rightSplit bool) {
-	p := a.project
-	if p == nil {
-		return
-	}
-	a.closePluginSemantics()
-	line, col := int(target.Range.Start.Line), int(target.Range.Start.UTF16Column)
-	if target.FilePath == "" {
-		anchor := ""
-		if rightSplit {
-			anchor = activeEditorGroup(p)
-		}
-		a.openContentTargetWith(p, target.URI, line, col, rightSplit, anchor)
-		return
-	}
-	if rightSplit {
-		a.openFileAtPositionInRightSplit(p, target.FilePath, line, col)
-		return
-	}
-	a.openFileAtPosition(p, target.FilePath, line, col)
-}
-
 func (a *App) choosePluginDefinition(index int) {
 	state := &a.semantics.definition
 	if index < 0 || index >= len(state.targets) {
 		a.closeSemanticDefinition()
 		return
 	}
-	a.openDefinitionTarget(state.targets[index])
+	a.openNavigationTargetWith(state.targets[index], state.sourceLanguageID, false)
 }
 
 // acceptPluginCompletion applies the selected completion through Core and

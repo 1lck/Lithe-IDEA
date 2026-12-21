@@ -218,6 +218,8 @@ type documentLocation struct {
 	// rightSplit asks openFileWithTreeFocus to open or move the target into the group to
 	// the right of group, splitting group right when it has no right neighbor.
 	rightSplit bool
+	// readOnly opens the document read-only when Core or the server marks the target read-only.
+	readOnly bool
 }
 
 // documentSet is the files a project has open. The zero value has none.
@@ -492,7 +494,7 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 				p.docs.group = location.group
 			}
 			focus := a.focus
-			a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{large: large}, location.rightSplit, location.group)
+			a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{large: large, readOnly: location.readOnly}, location.rightSplit, location.group)
 			if preview {
 				a.focus = focus
 			}
@@ -579,20 +581,7 @@ func (a *App) openFileInRightSplit(p *project, path string) {
 // A file that is already open is selected and its caret moved without reading
 // it again.
 func (a *App) openFileAtPosition(p *project, path string, line, column int) {
-	if path == "" {
-		return
-	}
-	path = filepath.Clean(path)
-	a.recordNavigationJump(p, path, line, column)
-	if d := p.docs.byPath(path); d != nil {
-		a.selectDocumentAtPosition(p, d, path, line, column)
-		return
-	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
-	a.openFile(p, path)
+	a.openFileAtPositionWithReadOnly(p, path, line, column, false, false)
 }
 
 // selectDocumentAtPosition remembers the spelling already matched by byPath (including
@@ -608,21 +597,45 @@ func (a *App) selectDocumentAtPosition(p *project, d *document, path string, lin
 // openFileAtPositionInRightSplit opens path at a zero-based LSP line and UTF-16 column in
 // the group to the right of the active group, creating a right split when none exists.
 func (a *App) openFileAtPositionInRightSplit(p *project, path string, line, column int) {
+	a.openFileAtPositionWithReadOnly(p, path, line, column, true, false)
+}
+
+// openFileAtPositionWithReadOnly opens path at a zero-based LSP line and UTF-16 column,
+// optionally splitting to the right and forcing read-only mode when required by Core policy.
+func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, column int, rightSplit, readOnly bool) {
 	if p == nil || path == "" {
 		return
 	}
 	path = filepath.Clean(path)
 	a.recordNavigationJump(p, path, line, column)
-	anchor := activeEditorGroup(p)
+	anchor := ""
+	if rightSplit {
+		anchor = activeEditorGroup(p)
+	}
 	if d := p.docs.byPath(path); d != nil {
-		a.openExistingDocumentInRightSplit(p, d, anchor)
-		d.view.GoToNavigation(line, column, false)
+		if readOnly {
+			d.view.SetReadOnly(true)
+			a.updateDocCommentReadOnly(d)
+		}
+		if rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, anchor)
+			d.view.GoToNavigation(line, column, false)
+			return
+		}
+		a.selectDocumentAtPosition(p, d, path, line, column)
 		return
 	}
 	if p.docs.locations == nil {
 		p.docs.locations = make(map[string]documentLocation)
 	}
-	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true, group: anchor, rightSplit: true}
+	p.docs.locations[path] = documentLocation{
+		line:       line + 1,
+		column:     column,
+		columnSet:  true,
+		group:      anchor,
+		rightSplit: rightSplit,
+		readOnly:   readOnly,
+	}
 	a.openFile(p, path)
 }
 
@@ -753,7 +766,7 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 // documentKind is what a document being placed is besides an ordinary file: the text a
 // plugin provided under a URI, or a large document (large_documents.go).
 type documentKind struct {
-	virtual, large bool
+	virtual, large, readOnly bool
 }
 
 // placeDocumentWith places a file or plugin-provided document, optionally placing it into
@@ -792,7 +805,7 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 			a.mirrorDocumentEdit(p, d, edit)
 		},
 	})
-	d.view.SetReadOnly(virtual || d.hostOutside)
+	d.view.SetReadOnly(virtual || d.hostOutside || kind.readOnly)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
 	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)

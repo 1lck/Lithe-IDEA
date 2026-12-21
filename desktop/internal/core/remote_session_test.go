@@ -212,6 +212,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
 		"lsp.activationPolicy",
+		"lsp.classifyNavigationTarget",
 		"search.actions",
 		"workbench.notifications.reduceReadState",
 	} {
@@ -249,6 +250,15 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if res, err := client.EvaluateLSPActivation(detachedCtx, nil, LSPActivationAutomaticStart, 1000); err != nil || res.Decision != LSPActivationAllow || res.State != nil || res.RetryAfterMs != nil {
 		t.Fatalf("EvaluateLSPActivation with detached remote workspace = %+v, %v, want allow/nil/nil, nil", res, err)
+	}
+	if res, err := client.ClassifyNavigationTarget(detachedCtx, NavigationTargetClassificationRequest{
+		Platform:         "posix",
+		WorkspaceRoot:    "/srv/repo",
+		Path:             "/srv/repo/main.go",
+		SourceLanguageID: "go",
+		LanguageID:       "go",
+	}); err != nil || res.Classification != NavigationTargetWorkspace || res.IsReadOnly {
+		t.Fatalf("ClassifyNavigationTarget with detached remote workspace = %+v, %v, want workspace/false, nil", res, err)
 	}
 }
 

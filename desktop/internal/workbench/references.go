@@ -40,8 +40,9 @@ const (
 
 // referenceQuery is the document and position Find Usages was asked at, which Rerun asks again.
 type referenceQuery struct {
-	documentID   int
-	line, column int
+	documentID       int
+	line, column     int
+	sourceLanguageID string
 }
 
 // referenceMarks is the view and the usage the preview's marks were set for, so they are set
@@ -64,9 +65,10 @@ type referencesState struct {
 	groupOf []int
 	// lines is the line of each target as its row shows it, in step with targets; empty until
 	// read.
-	lines       []core.ReferenceLine
-	linesLoaded bool
-	generation  uint64
+	lines         []core.ReferenceLine
+	targetAllowed map[string]bool
+	linesLoaded   bool
+	generation    uint64
 	// collapsed holds the fileKeys of the file nodes the user closed; rootCollapsed closes the
 	// Usages node.
 	collapsed     map[string]bool
@@ -97,16 +99,22 @@ func (a *App) showReferences(p *project, targets []core.PluginSemanticLocation, 
 		s.preview.close()
 	}
 	s.generation++
+	if query.sourceLanguageID == "" && query.documentID != 0 {
+		if src := p.docs.find(query.documentID); src != nil {
+			query.sourceLanguageID = src.languageID
+		}
+	}
 	s.project, s.targets, s.query, s.symbol = p, targets, query, symbol
 	s.locations = make([]core.ReferenceLocation, len(targets))
 	for i, target := range targets {
 		s.locations[i] = referenceLocation(p.root, target)
 	}
 	s.lines = make([]core.ReferenceLine, len(targets))
+	s.targetAllowed = nil
 	s.linesLoaded = false
 	s.collapsed, s.rootCollapsed, s.selected, s.marked = nil, false, "", referenceMarks{}
 	if !a.layoutReferences() {
-		s.targets, s.locations, s.lines, s.groups, s.rows, s.selectedRow = nil, nil, nil, nil, nil, -1
+		s.targets, s.locations, s.lines, s.targetAllowed, s.groups, s.rows, s.selectedRow = nil, nil, nil, nil, nil, nil, -1
 		return
 	}
 	s.reveal = true
@@ -418,16 +426,18 @@ func (a *App) stepReference(forward bool) {
 	a.openReference(s.targets[target])
 }
 
-// loadReferenceLines reads the line of every reference and has Core cut it for its row. An open
-// file's lines come from its editor on the window thread, which only reads rope lines; closed
-// files are read off it.
+// loadReferenceLines classifies each referenced file through Core, reads allowed lines, and
+// has Core cut them for their rows. An open file's lines come from its editor on the window
+// thread, which only reads rope lines; closed files are read off it. Rejected targets never
+// leave disk or populate the preview.
 func (a *App) loadReferenceLines(p *project, generation uint64) {
 	s := &a.editor.refs
 	targets := s.targets
+	groups := s.groups
 	// texts holds the text of each target's start line once read, and read says which are.
 	texts, read := make([]string, len(targets)), make([]bool, len(targets))
-	var closed []core.ReferenceGroup
-	for _, g := range s.groups {
+	closed := make([]bool, len(groups))
+	for gi, g := range groups {
 		path := targets[g.Indices[0]].FilePath
 		if path == "" {
 			continue
@@ -441,24 +451,71 @@ func (a *App) loadReferenceLines(p *project, generation uint64) {
 			}
 			continue
 		}
-		closed = append(closed, g)
+		closed[gi] = true
 	}
 	kernel := a.kernel
+	navKernel, _ := a.kernel.(editorKernel)
+	registry := a.syntaxRegistry()
+	workspaceRoot := navigationWorkspaceRoot(p)
+	sourceLanguageID := s.query.sourceLanguageID
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		for _, g := range closed {
-			// A file that cannot be read keeps its rows without their lines.
-			file := readLines(targets[g.Indices[0]].FilePath, referencePreviewLimit)
-			for _, i := range g.Indices {
-				if line := targets[i].Range.Start.Line; line >= 0 && line < len(file) {
-					texts[i], read[i] = file[line], true
+		allowed := make(map[string]bool, len(groups))
+		var resolvedWorkspaceRoot string
+		var resolveErr error
+		if workspaceRoot != "" {
+			resolvedWorkspaceRoot, resolveErr = resolveRealPath(workspaceRoot)
+			if resolveErr != nil && !errors.Is(resolveErr, context.Canceled) {
+				a.backgroundFailedIn(ctx, "lsp_navigation_target", resolveErr)
+			}
+		}
+		classifyCtx, classifyCancel := context.WithTimeout(ctx, kernelCallTimeout)
+		loggedClassifyErr := resolveErr != nil
+		for gi, g := range groups {
+			target := targets[g.Indices[0]]
+			if target.FilePath == "" {
+				continue
+			}
+			cleanPath := filepath.Clean(target.FilePath)
+			isAllowed, seen := allowed[cleanPath]
+			if !seen {
+				if resolveErr == nil {
+					res, err := a.classifyNavigationTargetWithRoot(classifyCtx, navKernel, registry, workspaceRoot, resolvedWorkspaceRoot, target, sourceLanguageID)
+					if err != nil {
+						if !loggedClassifyErr && !errors.Is(err, context.Canceled) {
+							loggedClassifyErr = true
+							a.backgroundFailedIn(ctx, "lsp_navigation_target", err)
+						}
+					} else {
+						isAllowed = res.Classification != core.NavigationTargetRejected
+					}
+				}
+				allowed[cleanPath] = isAllowed
+			}
+			if !isAllowed {
+				for _, i := range g.Indices {
+					texts[i], read[i] = "", false
+				}
+				continue
+			}
+			if closed[gi] {
+				// A file that cannot be read keeps its rows without their lines.
+				file := readLines(target.FilePath, referencePreviewLimit)
+				for _, i := range g.Indices {
+					if line := targets[i].Range.Start.Line; line >= 0 && line < len(file) {
+						texts[i], read[i] = file[line], true
+					}
 				}
 			}
 		}
+		classifyCancel()
 		request, asked := referenceLinesRequest(targets, texts, read)
 		if len(asked) == 0 {
 			return func(a *App) {
 				if s := &a.editor.refs; s.generation == generation && s.project == p {
+					s.targetAllowed = allowed
 					s.linesLoaded = true
+					a.syncReferencePreview(p)
+					a.invalidator.Invalidate()
 				}
 			}
 		}
@@ -470,11 +527,14 @@ func (a *App) loadReferenceLines(p *project, generation uint64) {
 			if s.generation != generation || s.project != p {
 				return
 			}
+			s.targetAllowed = allowed
+			a.syncReferencePreview(p)
 			if err == nil && len(lines) != len(asked) {
 				err = errors.New("references lines answer does not match its usages")
 			}
 			if err != nil {
 				a.backgroundFailed("references_lines", err)
+				a.invalidator.Invalidate()
 				return
 			}
 			for k, i := range asked {
@@ -553,7 +613,7 @@ func (a *App) syncReferencePreview(p *project) {
 		return
 	}
 	path := s.targets[target].FilePath
-	if path == "" {
+	if path == "" || !s.targetAllowed[filepath.Clean(path)] {
 		if s.preview.path != "" || s.preview.view != nil {
 			s.preview.close()
 		}
@@ -596,10 +656,10 @@ func (a *App) setReferencePreview(show bool) {
 
 // openReference opens the file of a target at its position.
 func (a *App) openReference(target core.PluginSemanticLocation) {
-	a.openDefinitionTarget(target)
+	a.openNavigationTargetWith(target, a.editor.refs.query.sourceLanguageID, false)
 }
 
 // openReferenceInRightSplit opens target in the right split relative to the active group.
 func (a *App) openReferenceInRightSplit(target core.PluginSemanticLocation) {
-	a.openDefinitionTargetInRightSplit(target)
+	a.openNavigationTargetWith(target, a.editor.refs.query.sourceLanguageID, true)
 }
