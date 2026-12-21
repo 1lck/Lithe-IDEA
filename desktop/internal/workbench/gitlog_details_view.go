@@ -279,7 +279,7 @@ func (a *App) logFileRowMenu(p *project, r logFileRow) func(*ui.MenuItems) {
 			}
 			return
 		}
-		if r.file < 0 || r.file >= len(l.files) {
+		if r.file >= len(l.files) {
 			return
 		}
 		file := l.files[r.file]

@@ -5,7 +5,7 @@
   "capability": "批量提交多个仓库的暂存修改，并逐仓库确认和推送",
   "owner": "Git",
   "verification": "在含两个嵌套仓库的目录分别暂存后提交，检查逐仓库结果；提交并推送后检查默认勾选、目的地和顺序，制造子模块失败确认阻止祖先推送。工作区自身不是仓库时也可提交嵌套仓库。在两个仓库修改同一路径，单击选中一行，按回车、双击或右键查看差异，核对差异、文件导航和右键暂存仅作用于该行所属仓库。仓库或会话失效时，菜单只显示禁用的“暂不可用”。折叠仓库或刷新移除文件后清空选择。用方向键在主仓库和子仓库间移动，检查主仓库选择与回滚按钮状态。",
-  "notes": "变更列表范围启用时仅提交项目自身仓库。提交失败不回滚成功仓库；推送窗口尚不能新增远程地址。 推送提交对话框仓库折叠箭头（drawWorkspacePushFold）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space 展开/折叠），忙碌/未勾选态为 Push tags 下拉与复选框切分独立身份并轮换 tagsSelectGen 以避免 3 帧状态保留导致弹层自动重开，同时补齐弹窗动作、commit 选择与 pushUpdate 的 ui.After 实时守卫（Part of #1821）。",
+  "notes": "变更列表范围启用时仅提交项目自身仓库。提交失败不回滚成功仓库；推送窗口尚不能新增远程地址。 推送提交对话框仓库折叠箭头（drawWorkspacePushFold）已迁移为 Viva 原生 ui.DisclosureBase（支持 Tab 聚焦、2px 焦点环与 Space/Enter 展开/折叠），忙碌/未勾选态与提前返回分支统一重置 tagsSelectActive 并轮换 tagsSelectGen（含 reopener）以避免 3 帧状态保留导致弹层自动重开；同步目标切换后在同帧刷新 locked，并补齐弹窗动作、commit 选择、文件打开回调与 pushUpdate 的 ui.After 实时守卫（Part of #1821）。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",

@@ -191,7 +191,7 @@ func (f *savedFiles) openFolders(open bool) {
 			}
 		}
 	}
-	if f.file.path != "" && !f.layers[f.file.layer].atTop(f.file.path) {
+	if f.file.path != "" && (f.file.layer < 0 || f.file.layer >= len(f.layers) || !f.layers[f.file.layer].atTop(f.file.path)) {
 		f.file = savedPath{}
 	}
 }
