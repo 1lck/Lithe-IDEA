@@ -242,10 +242,10 @@ type window struct {
 	generalTab, editorTab string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
-	treeNameField, treeDurationField                                                                          *inputnumber.InputNumber
-	treeNameValue, treeDurationValue                                                                          float64
-	themePick, languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
-	marketSourcePick                                                                                          int
+	treeNameField, treeDurationField                                                               *inputnumber.InputNumber
+	treeNameValue, treeDurationValue                                                               float64
+	languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
+	marketSourcePick                                                                               int
 	// marketSourceDraft is the index URL being typed; marketSourceNotice the last refusal.
 	marketSourceDraft  string
 	marketSourceNotice string
@@ -275,8 +275,7 @@ type window struct {
 	nav       ui.TreeState
 	crumbs    []crumb
 
-	// The words of the two lists, built for labelsFor.
-	themeLabels    []string
+	// The words of the language list, built for labelsFor.
 	languageLabels []string
 	languageCodes  []string
 	labelsFor      labelsKey
@@ -301,8 +300,7 @@ type sidebarKey struct {
 
 // labelsKey is everything the words of the two lists are computed from.
 type labelsKey struct {
-	text       *i18n.Messages
-	systemDark bool
+	text *i18n.Messages
 }
 
 // windowSize is the size of a window's content area, in logical pixels.
@@ -781,12 +779,10 @@ func (w *window) refreshRows() {
 // refreshLabels rebuilds the words of the appearance choice and the language list when the
 // language or the system's look has changed since they were built.
 func (w *window) refreshLabels() {
-	systemDark := w.ctrl.systemDark()
-	key := labelsKey{text: w.text, systemDark: systemDark}
+	key := labelsKey{text: w.text}
 	if w.labelsValid && key == w.labelsFor {
 		return
 	}
-	w.themeLabels = themeLabelsFor(&w.text.Settings, systemDark)
 	w.languageLabels = languageLabelsFor(&w.text.Settings, w.ctrl.opts.SystemLanguage)
 	if w.languageCodes == nil {
 		w.languageCodes = append([]string{""}, make([]string, len(i18n.Languages))...)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -119,6 +120,21 @@ func TestVisualSettings(t *testing.T) {
 						return WorkbenchBackground{Set: true, Status: "fixture.png", Strength: "subtle",
 							Image: gfx.Bitmap{Width: 1, Height: 1, Stride: 4, ID: 1 << 62, Pix: []byte{72, 116, 158, 255}}}
 					}
+					// The appearance and theme cards read the resolved publication, as the
+					// workbench hands it to the settings window.
+					catalog, err := core.NewClient().ResolveTheme(context.Background(), core.ThemeInput{Mode: theme, SystemDark: theme == "dark"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					pub := &appearance.Publication{Catalog: catalog}
+					if pub.Light, err = appearance.Compile(catalog.Light); err != nil {
+						t.Fatal(err)
+					}
+					if pub.Dark, err = appearance.Compile(catalog.Dark); err != nil {
+						t.Fatal(err)
+					}
+					opts.Themes = func() *appearance.Publication { return pub }
+					opts.EditTheme = func(appearance.Edit) {}
 				}
 				if scenario.id == "20-settings-general-tab-cli-files" {
 					// The two cards of that tab are offered only when the client hands the

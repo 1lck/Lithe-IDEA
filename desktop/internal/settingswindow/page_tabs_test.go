@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -48,8 +49,8 @@ func TestGeneralPageGroupsItsCardsUnderTabs(t *testing.T) {
 	if w.generalTab != generalTabAppearance {
 		t.Fatalf("the General page opened on tab %q, want its first tab", w.generalTab)
 	}
-	if !d.has(settings.Language) || !d.has("Dark") {
-		t.Fatal("the first tab does not show the language and appearance cards")
+	if !d.has(settings.Language) || d.has(settings.AppearanceMode) || d.has(i18n.Shared(i18n.English, "desktop.theme.highContrast")) {
+		t.Fatal("the first tab does not show the language card without the old appearance controls")
 	}
 	for _, hidden := range []string{settings.ResetLayout, markdown, limit} {
 		if d.has(hidden) {
@@ -61,7 +62,7 @@ func TestGeneralPageGroupsItsCardsUnderTabs(t *testing.T) {
 	if !d.has(settings.ResetLayout) || !d.has(i18n.Shared(i18n.English, "settings.mac.autoSave")) {
 		t.Fatal("the Workbench tab does not show the workbench and auto save cards")
 	}
-	for _, hidden := range []string{settings.Language, "Dark", markdown, limit} {
+	for _, hidden := range []string{settings.Language, markdown, limit} {
 		if d.has(hidden) {
 			t.Fatalf("the Workbench tab shows the control %q of another tab", hidden)
 		}
@@ -192,7 +193,7 @@ func TestGeneralAndEditorPagesKeepTheirOwnTab(t *testing.T) {
 // TestAppearanceCardOnTheGeneralPageAppliesThemeAndBackgroundStrength: the appearance card
 // moved from the Theme page to the General page's first tab, where choosing the mode and how
 // much of the background image shows still reaches the settings owner.
-func TestAppearanceCardOnTheGeneralPageAppliesThemeAndBackgroundStrength(t *testing.T) {
+func TestAppearanceCardOnTheGeneralPageAppliesBackgroundStrength(t *testing.T) {
 	var themes, strengths []string
 	state := WorkbenchBackground{
 		Set: true, Name: "sunset.png", Width: 4, Height: 2, Status: "sunset.png, 4×2",
@@ -208,9 +209,8 @@ func TestAppearanceCardOnTheGeneralPageAppliesThemeAndBackgroundStrength(t *test
 	}), Values{Language: "en"})
 	d := openWindow(t, w)
 
-	d.click("Dark")
-	if !slices.Equal(themes, []string{themeDark}) {
-		t.Fatalf("the appearance mode handed over %q, want %q once", themes, themeDark)
+	if len(themes) != 0 {
+		t.Fatalf("opening the Appearance card handed over themes %q", themes)
 	}
 	d.click("Strong")
 	if !slices.Equal(strengths, []string{"strong"}) {
@@ -270,5 +270,44 @@ func TestSearchOpensTheTabOfTheCardsItFinds(t *testing.T) {
 	d.pump()
 	if w.generalTab != generalTabWorkbench || !d.has(settings.ResetLayout) {
 		t.Fatalf("a search for the page itself opened tab %q, want the Workbench tab it was left on", w.generalTab)
+	}
+}
+
+// TestGeneralAppearanceTabShowsTheThemeCards: the theme card row belongs to the General
+// page's Appearance & Theme tab, next to the language and appearance cards, and the other
+// tabs do not show it.
+func TestGeneralAppearanceTabShowsTheThemeCards(t *testing.T) {
+	pub := themeTestPublication(t, core.ThemeInput{Mode: "light"})
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		Themes:         func() *appearance.Publication { return pub },
+		EditTheme:      func(appearance.Edit) {},
+	}), Values{Language: "en", Theme: "light"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 1100 })
+	for _, id := range []string{"mist", "motty-dark"} {
+		if label := w.themeEditor.names[id]; !d.has(label) {
+			t.Fatalf("the Appearance & Theme tab does not show the theme card %q", label)
+		}
+	}
+	d.selectTab(tabLabel("desktop.settings.tabs.workbench"))
+	if label := w.themeEditor.names["mist"]; d.has(label) {
+		t.Fatalf("the Workbench tab shows the theme card %q", label)
+	}
+}
+
+// TestThemeKeywordsOpenGeneralAppearanceTab keeps a search for the theme cards opening the
+// General page on its Appearance & Theme tab now that the separate Theme page is gone.
+func TestThemeKeywordsOpenGeneralAppearanceTab(t *testing.T) {
+	for _, tc := range []struct {
+		lang  i18n.Language
+		query string
+	}{{i18n.English, "theme"}, {i18n.Chinese, "主题"}} {
+		tab, ok := searchTab(tc.lang, pageGeneral, tc.query)
+		if !ok || tab != generalTabAppearance {
+			t.Fatalf("%s: search %q chose tab %q (%v), want the Appearance & Theme tab", tc.lang.Code(), tc.query, tab, ok)
+		}
 	}
 }

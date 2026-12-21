@@ -50,7 +50,8 @@ func TestVisualCustomTheme(t *testing.T) {
 					Themes:    func() *appearance.Publication { return published },
 					EditTheme: func(appearance.Edit) { t.Error("opening settings wrote the theme") },
 				}), Values{Theme: mode, Language: lang.Code()})
-				w.sess.page = pageTheme
+				w.sess.page = pageGeneral
+				w.generalTab = generalTabAppearance
 				cfg := w.config()
 				cfg.Width, cfg.Height = 1120, 930
 				session, err := headless.Open(cfg, nil, headless.Options{})
@@ -81,7 +82,8 @@ func TestVisualCustomTheme(t *testing.T) {
 				capture("syntax")
 
 				// A missing saved ID leaves the fallback card available to click.
-				w.sess.page = pageTheme
+				w.sess.page = pageGeneral
+				w.generalTab = generalTabAppearance
 				missing := core.ThemeConfig{LightTheme: "custom:missing", DarkTheme: "custom:missing"}
 				published = themeTestPublication(t, core.ThemeInput{Mode: mode, Config: missing})
 				capture("missing")

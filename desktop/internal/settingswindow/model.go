@@ -19,10 +19,9 @@ import (
 type pageID uint8
 
 const (
-	// pageAppearance is the group "Appearance & Behavior"; the seven pages after it belong to it.
+	// pageAppearance is the group "Appearance & Behavior"; the six pages after it belong to it.
 	pageAppearance pageID = iota
 	pageGeneral
-	pageTheme
 	pageNetwork
 	pageEditor
 	pageFileTypeMappings
@@ -75,7 +74,6 @@ const (
 var parents = [pageCount]pageID{
 	pageAppearance:         noPage,
 	pageGeneral:            pageAppearance,
-	pageTheme:              pageAppearance,
 	pageNetwork:            pageAppearance,
 	pageEditor:             pageAppearance,
 	pageFileTypeMappings:   pageAppearance,
@@ -141,8 +139,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AppearanceBehavior
 	case pageGeneral:
 		return messages.General
-	case pageTheme:
-		return messages.Theme
 	case pageNetwork:
 		return messages.Network
 	case pageEditor:
@@ -367,6 +363,11 @@ func pageTabKeywords(language i18n.Language, id pageID) ([]string, func(string) 
 	case pageGeneral:
 		return generalTabValues[:], func(tab string) string {
 			switch tab {
+			case generalTabAppearance:
+				return i18n.Shared(language, "desktop.theme.light") + " " +
+					i18n.Shared(language, "desktop.theme.dark") + " " +
+					i18n.Shared(language, "desktop.theme.cardsTitle") + " " +
+					i18n.Shared(language, "settings.mac.appearance")
 			case generalTabWorkbench:
 				return i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
 					i18n.Shared(language, "desktop.settings.treeNameDuration")
@@ -417,10 +418,6 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return strings.Join(words, " ")
 	}
 	switch id {
-	case pageTheme:
-		return i18n.Shared(language, "desktop.theme.light") + " " +
-			i18n.Shared(language, "desktop.theme.dark") + " " +
-			i18n.Shared(language, "settings.mac.appearance")
 	case pageFileTypeMappings:
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
 	case pageGit:
@@ -461,31 +458,6 @@ const (
 	themeDark  = "dark"
 )
 
-// themeValues are the segments of the appearance choice in the order they are shown, as
-// the values they store.
-var themeValues = [...]string{"", themeLight, themeDark}
-
-// themeIndex is the segment of the appearance choice for a stored theme. A value the
-// choice does not know falls on the first segment, which follows the system, as the
-// workbench does for it.
-func themeIndex(theme string) int {
-	for index, value := range themeValues {
-		if value == theme {
-			return index
-		}
-	}
-	return 0
-}
-
-// themeValue is the theme to store for a segment of the appearance choice, the reverse of
-// themeIndex. A segment out of range stores the empty theme.
-func themeValue(index int) string {
-	if index < 0 || index >= len(themeValues) {
-		return ""
-	}
-	return themeValues[index]
-}
-
 // languageIndex is the option of the language list for a stored code. Option 0 follows
 // the system, which is what an empty or unknown code does; the languages follow in the
 // order i18n lists them.
@@ -509,17 +481,6 @@ func languageCode(index int) string {
 		return ""
 	}
 	return i18n.Languages[index-1].Code()
-}
-
-// themeLabelsFor are the words of the appearance choice's segments, in the order of
-// themeValues. The first segment follows the system and says what that is now, so the user
-// sees which look "follow the system" gives before choosing it.
-func themeLabelsFor(messages *i18n.SettingsMessages, systemDark bool) []string {
-	effective := messages.Light
-	if systemDark {
-		effective = messages.Dark
-	}
-	return []string{messages.FollowSystem(effective), messages.Light, messages.Dark}
 }
 
 // languageLabelsFor are the options of the language list, in the order languageIndex counts

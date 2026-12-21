@@ -152,7 +152,6 @@ func TestDefaultSidebarListsTheTopLevelWithAppearanceExpanded(t *testing.T) {
 	want := []row{
 		{page: pageAppearance, group: true, expanded: true},
 		{page: pageGeneral, level: 1},
-		{page: pageTheme, level: 1},
 		{page: pageNetwork, level: 1},
 		{page: pageEditor, level: 1},
 		{page: pageFileTypeMappings, level: 1},
@@ -193,8 +192,8 @@ func TestExpandedToolsGroupListsTerminal(t *testing.T) {
 	open := initialOpen()
 	open[pageTools] = true
 	rows := appendVisible(nil, english(), &open, "")
-	if len(rows) != 22 {
-		t.Fatalf("rows = %v, want the 17 of the default sidebar and the five pages of Tools", rows)
+	if len(rows) != 21 {
+		t.Fatalf("rows = %v, want the 16 of the default sidebar and the five pages of Tools", rows)
 	}
 	for i, r := range rows {
 		if r.page != pageTools {
@@ -256,7 +255,7 @@ func TestSearchKeepsTheGroupOfAMatchingPageExpanded(t *testing.T) {
 func TestSearchOnAGroupTitleKeepsAllItsPages(t *testing.T) {
 	var open [pageCount]bool
 	rows := appendVisible(nil, english(), &open, foldQuery("appearance"))
-	want := []pageID{pageAppearance, pageGeneral, pageTheme, pageNetwork, pageEditor, pageFileTypeMappings, pageDirectoryMarks, pageFonts, pageKeymap, pageProcessTermination}
+	want := []pageID{pageAppearance, pageGeneral, pageNetwork, pageEditor, pageFileTypeMappings, pageDirectoryMarks, pageFonts, pageKeymap, pageProcessTermination}
 	if got := pagesOf(rows); !slices.Equal(got, want) {
 		t.Fatalf("pages = %v, want %v", got, want)
 	}
@@ -311,8 +310,8 @@ func TestAppendVisibleKeepsWhatIsAlreadyInDst(t *testing.T) {
 	open := initialOpen()
 	dst := []row{{page: pageAI}}
 	rows := appendVisible(dst, english(), &open, "")
-	if len(rows) != 18 || rows[0] != (row{page: pageAI}) {
-		t.Fatalf("rows = %v, want the old row followed by the 17 of the sidebar", rows)
+	if len(rows) != 17 || rows[0] != (row{page: pageAI}) {
+		t.Fatalf("rows = %v, want the old row followed by the 16 of the sidebar", rows)
 	}
 }
 
@@ -331,7 +330,6 @@ func TestBreadcrumb(t *testing.T) {
 		want []string
 	}{
 		{pageGeneral, []string{"Appearance & Behavior", "General"}},
-		{pageTheme, []string{"Appearance & Behavior", "Theme"}},
 		{pageFonts, []string{"Appearance & Behavior", "Fonts"}},
 		{pageProcessTermination, []string{"Appearance & Behavior", "Process Termination Policy"}},
 		{pageAppearance, []string{"Appearance & Behavior"}},
@@ -421,25 +419,6 @@ func TestContributedPagesGoUnderBuildOrLanguages(t *testing.T) {
 	}
 }
 
-func TestThemeIndexAndValueAreInverse(t *testing.T) {
-	for index, value := range themeValues {
-		if got := themeIndex(value); got != index {
-			t.Errorf("themeIndex(%q) = %d, want %d", value, got, index)
-		}
-		if got := themeValue(index); got != value {
-			t.Errorf("themeValue(%d) = %q, want %q", index, got, value)
-		}
-	}
-	if got := themeIndex("sepia"); got != 0 {
-		t.Errorf("an unknown theme chose segment %d, want the one that follows the system", got)
-	}
-	for _, index := range []int{-1, len(themeValues)} {
-		if got := themeValue(index); got != "" {
-			t.Errorf("themeValue(%d) = %q, want empty", index, got)
-		}
-	}
-}
-
 func TestLanguageIndexAndCodeAreInverse(t *testing.T) {
 	if languageIndex("") != 0 || languageIndex("fr") != 0 {
 		t.Error("an empty or unknown code must choose the option that follows the system")
@@ -461,18 +440,6 @@ func TestLanguageIndexAndCodeAreInverse(t *testing.T) {
 }
 
 func TestLabelsLineUpWithTheirIndexes(t *testing.T) {
-	themes := themeLabelsFor(english(), false)
-	if want := []string{"Follow System (Light)", "Light", "Dark"}; !slices.Equal(themes, want) {
-		t.Errorf("light system theme labels = %q, want %q", themes, want)
-	}
-	themes = themeLabelsFor(chinese(), true)
-	if want := []string{"跟随系统（深色）", "浅色", "深色"}; !slices.Equal(themes, want) {
-		t.Errorf("dark system theme labels = %q, want %q", themes, want)
-	}
-	if len(themes) != len(themeValues) {
-		t.Errorf("%d theme labels for %d segments", len(themes), len(themeValues))
-	}
-
 	languages := languageLabelsFor(english(), i18n.Chinese)
 	if len(languages) != len(i18n.Languages)+1 {
 		t.Fatalf("%d language labels for %d options", len(languages), len(i18n.Languages)+1)
