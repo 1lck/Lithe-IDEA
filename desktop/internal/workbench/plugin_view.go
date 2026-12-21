@@ -153,7 +153,10 @@ func (a *App) pluginViewBody(p *project, window *pluginservice.ToolWindow) {
 func (a *App) pluginViewStateBody(v *pluginViewState) {
 	if v.native != nil {
 		ui.Key("plugin-native-view")
-		ui.Column().Fill().Background(a.colors.Editor).Children(func() { v.native.Draw(a.pluginViewPalette(), true) })
+		box := ui.Column().Fill().Background(a.colors.Editor).Children(func() { v.native.Draw(a.pluginViewPalette(), true) })
+		if a.elementShortcut(box, "editor.find") {
+			ui.After(func() { v.native.Find() })
+		}
 		return
 	}
 	v.session.Open()

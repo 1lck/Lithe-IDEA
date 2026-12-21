@@ -739,6 +739,9 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // the host. editor.find searches the text of the editor or the diff side it is sent, and
 // github.parseRemote reads the GitHub repository out of the remote URL the host's Git answered.
 // diff.compareTexts compares two texts the host already read or holds on the clipboard.
+// git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
+// over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
+// paths through lithe_workspace::remote_path for remote submodule ancestry.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -757,6 +760,9 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.recovery.decide":            true,
 	"git.localExcludePlan":              true,
 	"git.rollbackTargets":               true,
+	"git.workspaceHistoryMerge":         true,
+	"git.workspaceRepositorySelection":  true,
+	"git.workspaceStatusMerge":          true,
 	"github.parseRemote":                true,
 	"languages.matchFirstLine":          true,
 	"markdown.outline":                  true,

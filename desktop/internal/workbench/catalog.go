@@ -166,7 +166,6 @@ const (
 	// and the sessions they recorded (agents.go).
 	itemAgents        = "agents"
 	itemTests         = "tests"
-	itemSecurity      = "security"
 	itemDebug         = "debug"
 	itemNotifications = "notifications"
 	itemBackground    = "background"
@@ -263,12 +262,11 @@ var catalog = []item{
 	{id: itemGit, zone: zoneBottomLeft, icon: &toolicons.Vcs, label: func(m *i18n.Messages) string { return m.Tools.Git }, shortcut: "tool.git", panel: true},
 	{id: itemTerminal, zone: zoneBottomLeft, icon: &toolicons.Terminal, label: func(m *i18n.Messages) string { return m.Tools.Terminal }, shortcut: "tool.terminal", panel: true},
 	{id: itemProblems, zone: zoneBottomLeft, icon: &toolicons.Problems, label: func(m *i18n.Messages) string { return m.Tools.Problems }, shortcut: "tool.problems", panel: true},
-	// References and Security are secondary: their buttons start in the "…" list. Finding usages
+	// The References button starts in the "…" list. Finding usages
 	// still opens the References window (references.go).
 	{id: itemReferences, zone: zoneBottomLeft, icon: stripeLucide(icons.Locate), label: func(m *i18n.Messages) string { return m.Tools.References }, shortcut: "tool.references", panel: true, hiddenByDefault: true},
 	{id: itemRun, zone: zoneBottomLeft, icon: &toolicons.Run, label: func(m *i18n.Messages) string { return m.Tools.Run }, shortcut: "tool.run", panel: true},
 	{id: itemTests, zone: zoneBottomLeft, icon: stripeLucide(icons.CircleCheck), label: func(m *i18n.Messages) string { return m.Tools.Tests }, shortcut: "tool.tests", panel: true},
-	{id: itemSecurity, zone: zoneBottomLeft, icon: stripeLucide(icons.ShieldCheck), label: func(m *i18n.Messages) string { return m.Tools.Security }, shortcut: "tool.security", panel: true, hiddenByDefault: true},
 	{id: itemDebug, zone: zoneBottomLeft, icon: &toolicons.Debug, label: func(m *i18n.Messages) string { return m.Tools.Debug }, shortcut: "tool.debug", panel: true},
 	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, shortcut: "tool.ports", panel: true, remote: true},
 

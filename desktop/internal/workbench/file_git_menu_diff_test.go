@@ -1104,3 +1104,59 @@ func TestOpenFileWhileTablessReadInFlightOpensTab(t *testing.T) {
 		t.Fatalf("stale opening flags left behind: opening=%v wantsTab=%v", p.docs.opening[path], p.docs.openingWantsTab[path])
 	}
 }
+
+func TestFileGitMenuDiffStepPreservesFilesOnRepoError(t *testing.T) {
+	root := fileMenuDiffTestRoot(t)
+	a := filepath.Join(root, "A")
+	fileMenuDiffRepository(t, a, "a.txt", "b.txt")
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openTree(t, root)
+	h.settleUntil("nested repository A ready", func() bool {
+		return p.nested.grouped && len(p.nested.repos) == 1
+	})
+	aID := repositoryID(t, p, "A")
+	h.app.toggleFolder(p, p.tree.find("A"))
+	h.settleUntil("A/a.txt in project tree", func() bool { return p.tree.find("A/a.txt") != nil })
+
+	fileMenuDiffClick(h, h.treeRowHit("a.txt").Bounds)
+	d := fileMenuDiffReady(h, p, "a.txt")
+	if d.fileMenu == nil || len(d.files) != 2 || d.files[0].Path != "a.txt" || d.files[1].Path != "b.txt" {
+		t.Fatalf("initial file-menu diff files = %v, fileMenu = %+v; want [a.txt b.txt]", d.files, d.fileMenu)
+	}
+
+	repo, ok := p.nested.repo(aID)
+	if !ok {
+		t.Fatalf("missing nested repository %q", aID)
+	}
+	savedChanges := slices.Clone(repo.changes)
+	repo.err = errors.New("transient status failure")
+	h.app.stepFile(p, d, 1)
+	if d.change.Path != "a.txt" {
+		t.Fatalf("stepFile while repo.err != nil moved to %q, want a.txt", d.change.Path)
+	}
+	if len(d.files) != 2 || d.files[0].Path != "a.txt" || d.files[1].Path != "b.txt" {
+		t.Fatalf("stepFile while repo.err != nil cleared d.files to %v, want [a.txt b.txt]", d.files)
+	}
+
+	repo.err = nil
+	h.app.stepFile(p, d, 1)
+	if d.change.Path != "b.txt" {
+		t.Fatalf("stepFile after recovery left path %q with files %v", d.change.Path, d.files)
+	}
+	h.settleUntil("Diff for b.txt after recovery", func() bool { return !d.loading })
+	if d.err != "" || d.file == nil {
+		t.Fatalf("Diff for b.txt after recovery failed: err=%q file=%v", d.err, d.file)
+	}
+
+	// When the repository is current and a file drops out of its changes, stepping still refuses
+	// and updates d.files to match the confirmed list.
+	repo.changes = slices.Clone(savedChanges[1:]) // only b.txt remains
+	h.app.stepFile(p, d, -1)
+	if d.change.Path != "b.txt" {
+		t.Fatalf("stepFile to cleaned a.txt moved to %q, want b.txt", d.change.Path)
+	}
+	if len(d.files) != 1 || d.files[0].Path != "b.txt" {
+		t.Fatalf("d.files after confirmed removal = %v, want [b.txt]", d.files)
+	}
+}

@@ -73,6 +73,12 @@ int32_t lithe_native_bind_v2(void *instance, uint64_t owner,
  * caption, borrowed for this call. Nonzero retires the instance. */
 int32_t lithe_native_editor_title(void *instance, const char *title);
 
+/* Optional presentation hook for native views with their own find field. Called
+ * on the UI thread when the user presses the host's Find shortcut while this
+ * view holds the keyboard focus. Return LITHE_NATIVE_OK when the view accepted
+ * the request and will reveal its field on a later draw. */
+int32_t lithe_native_find(void *instance);
+
 #ifdef __cplusplus
 }
 #endif

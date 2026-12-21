@@ -269,6 +269,9 @@ func (gitDiscoveryGate) SelectWorkspaceRepository(context.Context, []core.Worksp
 func (gitDiscoveryGate) GroupWorkspaceChanges(context.Context, []core.WorkspaceRepositoryChanges) (core.WorkspaceChangeGroups, error) {
 	return core.WorkspaceChangeGroups{}, nil
 }
+func (gitDiscoveryGate) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+	return core.NewClient().MergeWorkspaceStatuses(ctx, roots, previousRoots, outcomes)
+}
 
 func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 	for _, operation := range []string{"branch", "sync"} {

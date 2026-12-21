@@ -80949,18 +80949,6 @@
       }
     },
     {
-      "id": "native.security",
-      "description": "Native UI: Security",
-      "platforms": [
-        "macos",
-        "desktop"
-      ],
-      "macos": {
-        "key": "Security",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.select",
       "description": "Native UI: Select",
       "platforms": [

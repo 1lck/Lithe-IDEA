@@ -7613,7 +7613,6 @@
     "native.searchedLldTimes": "搜索了 {arg1} 次",
     "native.secondsBetweenKeepAliveMessagesWhichDetectADroppedNetworkLeaveEmptyFor15Seconds": "发送保活消息的间隔秒数，用于发现网络中断。留空为 15 秒。",
     "native.secondsToWaitForTheServerToAnswerLeaveEmptyFor15Seconds": "等待服务器响应的秒数。留空为 15 秒。",
-    "native.security": "安全",
     "native.select": "多选",
     "native.select.variant2": "勾选 {arg1}",
     "native.selectAChangedFileFirst": "请先选择一个更改文件",

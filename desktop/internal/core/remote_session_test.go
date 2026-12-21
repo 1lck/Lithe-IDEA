@@ -206,8 +206,36 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 			}
 		}
 	}
+	for _, command := range []string{
+		"git.workspaceStatusMerge",
+		"git.workspaceRepositorySelection",
+		"git.workspaceHistoryMerge",
+	} {
+		if !payloadOnlyCommands[command] {
+			t.Fatalf("%s missing from payloadOnlyCommands", command)
+		}
+	}
+	if payloadOnlyCommands["git.workspaceChangeGroups"] {
+		t.Fatal("git.workspaceChangeGroups depends on lithe_workspace::remote_path and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.workspaceChangeGroups"); wire == nil || err != nil {
+		t.Fatalf("git.workspaceChangeGroups = %+v, %v, want the binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
+	}
+
+	detachedCtx := WithRemoteWorkspace(testContext(t), NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
+	client := NewClient()
+	if _, err := client.MergeWorkspaceStatuses(detachedCtx, []string{"alpha"}, nil, []WorkspaceStatusOutcome{{Root: "alpha", Success: true}}); err != nil {
+		t.Fatalf("MergeWorkspaceStatuses with detached remote workspace failed: %v", err)
+	}
+	repos := []WorkspaceRepository{{Path: "/cache/remote/1/abc/repo/alpha", ID: "alpha", Name: "alpha", Role: RepositoryNested}}
+	if _, err := client.SelectWorkspaceRepository(detachedCtx, repos, ""); err != nil {
+		t.Fatalf("SelectWorkspaceRepository with detached remote workspace failed: %v", err)
+	}
+	if _, err := client.MergeWorkspaceHistories(detachedCtx, []WorkspaceHistory{{ID: "alpha", Complete: true}}); err != nil {
+		t.Fatalf("MergeWorkspaceHistories with detached remote workspace failed: %v", err)
 	}
 }
 

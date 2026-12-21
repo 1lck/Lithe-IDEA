@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "按仓库折叠分组显示工作区变更、当前分支和暂存选择",
   "owner": "Git",
-  "verification": "打开含嵌套仓库的工作区及自身不是仓库的目录，检查每组分支、颜色、文件数和暂存复选框；切换目录排除及忽略规则后确认仓库组同步更新。",
-  "notes": "仓库组由发现结果生成；被忽略或手动排除目录中的独立仓库不显示，已跟踪子模块保留。",
+  "verification": "打开含嵌套仓库的工作区及自身不是仓库的目录，检查每组分支、颜色、文件数和暂存复选框；切换目录排除及忽略规则后确认仓库组同步更新；单个子仓库状态读取失败时确认保留上次已确认快照且失败行右键菜单仍不可用。",
+  "notes": "仓库组由发现结果生成；被忽略或手动排除目录中的独立仓库不显示，已跟踪子模块保留。子仓库状态刷新经 Core git.workspaceStatusMerge 规划发布：读取失败时保留已确认快照，未确认仓库保持缺失，已移除仓库不会被复活。Refs #2651：refreshNestedRepoStatuses 在完成回调中对本地与远程项目统一检查 safe mode，切到安全模式后丢弃在途刷新结果。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -14,6 +14,7 @@
       "desktop/internal/workbench/nested_repos_view.go",
       "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
+      "desktop/internal/core/workspace_status_merge_test.go",
       "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/workbench/nested_repos_test.go"
     ]
@@ -26,6 +27,7 @@
       "desktop/internal/workbench/nested_repos_view.go",
       "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
+      "desktop/internal/core/workspace_status_merge_test.go",
       "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/workbench/nested_repos_test.go"
     ]
@@ -38,6 +40,7 @@
       "desktop/internal/workbench/nested_repos_view.go",
       "desktop/internal/workbench/git.go",
       "desktop/internal/core/workspace.go",
+      "desktop/internal/core/workspace_status_merge_test.go",
       "desktop/internal/workbench/workspace_repositories_test.go",
       "desktop/internal/workbench/nested_repos_test.go"
     ]

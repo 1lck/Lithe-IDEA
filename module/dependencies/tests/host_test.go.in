@@ -339,8 +339,10 @@ func TestDependencyModuleLifecycle(t *testing.T) {
 	}
 	probe("https://registry.npmjs.org/typescript/latest", "5.8.3", "lock")
 	if !registry.live {
+		adviceShown := strings.Join(panel.Texts(), " ")
+		click("更新记录")
 		shown := strings.Join(panel.Texts(), " ")
-		if !strings.Contains(shown, "this tag was recreated") || !strings.Contains(shown, "github.com/microsoft/TypeScript") || !strings.Contains(shown, "可只更新锁文件") {
+		if !strings.Contains(shown, "this tag was recreated") || !strings.Contains(shown, "github.com/microsoft/TypeScript") || !strings.Contains(adviceShown, "可只更新锁文件") {
 			t.Fatalf("missing versioned excerpt, provenance or provider advice: %q", shown)
 		}
 	}
@@ -349,6 +351,7 @@ func TestDependencyModuleLifecycle(t *testing.T) {
 	}
 	click("golang.org/x/text")
 	probe("https://proxy.golang.org/golang.org/x/text/@v/list", "v0.22.1", "manifest")
+	click("更新记录")
 	if text := strings.Join(panel.Texts(), " "); !strings.Contains(text, "未提供官方发布说明") || strings.Contains(text, "this tag was recreated") {
 		t.Fatalf("missing notes fallback or leaked previous release: %q", text)
 	}

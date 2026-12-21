@@ -54,6 +54,9 @@ type GitStatus struct {
 	Behind int `json:"behind"`
 	// Changes are the index and working-tree changes in the kernel's deterministic order.
 	Changes []GitChange `json:"changes"`
+	// IgnoredPaths are repository-relative paths Git ignores, including directories with a
+	// trailing slash, when requested with IncludeIgnored. They never enter Changes.
+	IgnoredPaths []string `json:"ignoredPaths,omitempty"`
 }
 
 // gitStatusRequest is the payload of git.status.
@@ -61,6 +64,7 @@ type gitStatusRequest struct {
 	Root                          string `json:"root"`
 	IncludeIndexOnlyChanges       bool   `json:"includeIndexOnlyChanges"`
 	SummarizeUntrackedDirectories bool   `json:"summarizeUntrackedDirectories"`
+	IncludeIgnored                bool   `json:"includeIgnored,omitempty"`
 }
 
 // GitStatus returns the Git status of the directory root.
@@ -76,16 +80,28 @@ type gitStatusRequest struct {
 //
 // GitStatus starts git and blocks; call it from a background goroutine.
 func (c *Client) GitStatus(ctx context.Context, root string) (GitStatus, error) {
+	return c.gitStatus(ctx, root, false)
+}
+
+// GitStatusWithIgnored is GitStatus with the repository's ignored paths included in
+// IgnoredPaths, for callers that color ignored rows in a project tree.
+func (c *Client) GitStatusWithIgnored(ctx context.Context, root string) (GitStatus, error) {
+	return c.gitStatus(ctx, root, true)
+}
+
+func (c *Client) gitStatus(ctx context.Context, root string, includeIgnored bool) (GitStatus, error) {
 	request := gitStatusRequest{
 		Root:                          root,
 		IncludeIndexOnlyChanges:       true,
 		SummarizeUntrackedDirectories: true,
+		IncludeIgnored:                includeIgnored,
 	}
 	var status GitStatus
 	if err := c.Execute(ctx, "git.status", request, &status); err != nil {
 		return GitStatus{}, err
 	}
 	status.Changes = nonNil(status.Changes)
+	status.IgnoredPaths = nonNil(status.IgnoredPaths)
 	return status, nil
 }
 

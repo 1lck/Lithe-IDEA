@@ -454,6 +454,20 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((item['state'], item['headRef'], item['baseRef']), ('merged', 'feat', 'main'))
         self.assertIn('state=closed', self.calls()[1]['args'][-1])
 
+    async def test_files_fetch_all_pages(self):
+        first = ('HTTP/2 200 OK\r\n'
+                 'Link: <https://api.github.com/repos/demo/repo/pulls/7/files?per_page=100&page=2>; rel="next"\r\n\r\n'
+                 '[{"filename":"src/a.zig","status":"modified","additions":2,"deletions":1,"patch":"@@"}]')
+        second = ('HTTP/2 200 OK\r\n\r\n'
+                  '[{"filename":"src/b.zig","status":"added","additions":1,"deletions":0,"patch":"@@"}]')
+        self.can(['pulls/7/files?per_page=100&page=1', first, 0],
+                 ['pulls/7/files?per_page=100&page=2', second, 0])
+        files = (await self.call('list', kind='files', repo='demo/repo', number=7))['result']
+        self.assertEqual([it['title'] for it in files['items']], ['src/a.zig', 'src/b.zig'])
+        self.assertEqual([it['number'] for it in files['items']], [1, 2])
+        self.assertFalse(files['hasNext'])
+        self.assertEqual(len(self.calls()), 2)
+
     async def test_issue_comments_paging(self):
         self.can(['issues/4/comments?per_page=30&page=2', 'HTTP/2 200 OK\r\n\r\n[' +
                   '{"user":{"login":"dev"},"body":"second page","created_at":"2026-12-18T03:00:00Z"}]', 0],
@@ -478,8 +492,12 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         graph = {'headRefOid': 'a' * 40,
                  'closingIssuesReferences': {'nodes': [{'number': 42, 'title': 'Keyboard focus',
                                                        'repository': {'nameWithOwner': 'demo/repo'}}]},
-                 'commits': {'nodes': [{'commit': {'abbreviatedOid': 'abc1234', 'messageHeadline': 'Focus'}}],
-                             'pageInfo': {'hasPreviousPage': True}}}
+                 'commits': {'nodes': [
+                     {'commit': {'oid': 'a' * 40, 'abbreviatedOid': 'abc1234', 'message': 'Focus\n\nDetails',
+                                 'parents': {'nodes': [{'oid': 'b' * 40}]}}},
+                     {'commit': {'oid': 'b' * 40, 'abbreviatedOid': 'def5678', 'message': 'Earlier',
+                                 'parents': {'nodes': []}}},
+                 ], 'pageInfo': {'hasPreviousPage': True}}}
         ok = 'HTTP/2 200 OK\r\n\r\n'
         self.can(['pulls/7/comments', ok + '[]', 0], ['issues/7/comments', ok + '[]', 0],
                  ['repos/demo/repo/pulls/7', ok + json.dumps(pull), 0],
@@ -489,7 +507,11 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail['assignees'], ['lee'])
         self.assertEqual(detail['milestone'], 'Release')
         self.assertEqual(detail['linkedIssues'], ['#42 Keyboard focus'])
-        self.assertEqual(detail['commits'], ['abc1234  Focus'])
+        # Newest first, full first line, parents kept for the graph.
+        self.assertEqual(detail['commits'], [
+            {'oid': 'b' * 40, 'sha': 'def5678', 'message': 'Earlier', 'parents': []},
+            {'oid': 'a' * 40, 'sha': 'abc1234', 'message': 'Focus', 'parents': ['b' * 40]},
+        ])
         self.assertTrue(detail['moreCommits'])
         self.assertIn('number=7', self.calls()[-1]['args'])
 
