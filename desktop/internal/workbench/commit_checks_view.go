@@ -13,14 +13,24 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) drawCommitCheckOptions(p *project, busy bool, caps preCommitCheckCapabilities) {
+func (a *App) drawCommitCheckOptions(p *project, isBusy func() bool, caps preCommitCheckCapabilities) {
 	lang := a.language()
+	busy := isBusy != nil && isBusy()
 	a.commitOptionHeading(i18n.Shared(lang, "desktop.commitChecks.optionsHeading"))
 	checkRow := func(part string, value, block *bool, label, help string) bool {
 		changed := false
 		ui.Part(part)
 		ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-			changed = ui.Checkbox(value, label).Disabled(busy).Changed()
+			if busy {
+				// Use a separate identity bound to a local copy so busy transitions
+				// cannot mutate settings from an in-flight pointer or keyboard event.
+				shown := *value
+				ui.Part("check-disabled")
+				ui.Checkbox(&shown, label).Disabled(true)
+			} else {
+				ui.Part("check")
+				changed = ui.Checkbox(value, label).Changed()
+			}
 			a.commitOptionHelp(help)
 			ui.Spacer()
 			if *value {
@@ -36,8 +46,11 @@ func (a *App) drawCommitCheckOptions(p *project, busy bool, caps preCommitCheckC
 				} else {
 					btn = btn.Ghost()
 				}
-				if btn.Clicked() {
+				if btn.Clicked() && !busy {
 					ui.After(func() {
+						if isBusy != nil && isBusy() {
+							return
+						}
 						*block = !*block
 						a.saveSettings()
 					})
@@ -94,13 +107,20 @@ func (a *App) drawCommitCheckOptions(p *project, busy bool, caps preCommitCheckC
 					choices = append(choices, selected)
 					labels[selected] = selected
 				}
-				if ui.Select(&selected, choices, func(id string) string { return labels[id] }).
-					Label(i18n.Shared(lang, "desktop.commitChecks.runConfigSelect")).
-					Disabled(busy).
-					FillWidth().
-					Changed() {
-					s.CommitRunConfigID = selected
-					a.saveSettings()
+				selectLabel := i18n.Shared(lang, "desktop.commitChecks.runConfigSelect")
+				labelOf := func(id string) string { return labels[id] }
+				if busy {
+					// Use a separate identity bound to a local copy so an open run-config
+					// popup closes immediately when commit or VCS work starts.
+					shown := selected
+					ui.Part("run-config-select-disabled")
+					ui.Select(&shown, choices, labelOf).Label(selectLabel).Disabled(true).FillWidth()
+				} else {
+					ui.Part("run-config-select")
+					if ui.Select(&selected, choices, labelOf).Label(selectLabel).FillWidth().Changed() {
+						s.CommitRunConfigID = selected
+						a.saveSettings()
+					}
 				}
 			})
 		}

@@ -5,7 +5,7 @@
   "capability": "管理工作树并查看、暂存和提交所选工作树的修改与历史",
   "owner": "Git",
   "verification": "在工作树页新建分支、已有分支和分离状态工作树；检查锁定、解锁、修复和删除保护，打开所选工作树的差异与历史并提交其修改；本地工作树可在新窗口打开，操作不得作用于其他检出；列表用 Cmd/Ctrl 点击增减、Shift 点击连选、Cmd/Ctrl+A 全选多个工作树，详情显示数量和所选清单，可按列表顺序复制所选路径，从工具栏和右键菜单批量删除，核对确认清单、取消、部分失败和刷新结果。",
-  "notes": "远程工作树可在同一连接下打开，不能在新窗口打开或交给本机文件管理器；工作树专用设置与悬停快速概览尚未接入；批量删除跳过受保护项，不强制删除有修改的目录，保留分支，确认文案区分 1 个与多个可移除目录的单复数显示；工作树新建、单个/强制/清理确认与批量删除弹窗在 busy 期间已禁用输入/选择器/取消按钮并设置 NoClose，同时守卫后台写操作入口，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。",
+  "notes": "远程工作树可在同一连接下打开，不能在新窗口打开或交给本机文件管理器；工作树专用设置与悬停快速概览尚未接入；批量删除跳过受保护项，不强制删除有修改的目录，保留分支，确认文案区分 1 个与多个可移除目录的单复数显示；工作树新建、单个/强制/清理确认与批量删除弹窗在 busy 期间已禁用输入/选择器/取消按钮并设置 NoClose，同时守卫后台写操作入口与过渡帧回调，新建弹窗中 mode/kind/reference/noCheckout/after 已在 busy 期间切分身份以关闭已展开下拉框，由 workbench_dialogs_disabled_inputs_test.go、workbench_dialogs_disabled_inputs_visual_test.go、workbench_switches_and_guards_test.go 与 workbench_switches_and_guards_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -21,6 +21,8 @@
       "desktop/internal/workbench/gitworktree_visual_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_visual_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },
@@ -39,6 +41,8 @@
       "desktop/internal/workbench/gitworktree_visual_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_visual_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },
@@ -57,6 +61,8 @@
       "desktop/internal/workbench/gitworktree_visual_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
       "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_test.go",
+      "desktop/internal/workbench/workbench_switches_and_guards_visual_test.go",
       "desktop/internal/workbench/remote_worktree.go"
     ]
   },

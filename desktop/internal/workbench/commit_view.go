@@ -526,7 +526,7 @@ func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
 						a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.parentsHelp"))
 					})
 				}
-				a.drawCommitCheckOptions(p, cs.busy, preCommitCheckCapabilities{
+				a.drawCommitCheckOptions(p, func() bool { return cs.busy }, preCommitCheckCapabilities{
 					allowTODO:        true,
 					allowAnalyze:     generates,
 					allowCodeActions: generates,
