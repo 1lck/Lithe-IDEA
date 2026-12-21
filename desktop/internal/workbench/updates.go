@@ -1075,6 +1075,9 @@ func (a *App) installUpdate() {
 	if !ready || updateQuit(a) == nil {
 		return
 	}
+	// What this window has open is read before its tabs close, so the new version can reopen
+	// it (update_multi_window.go).
+	own := a.updateWindowSpec()
 	install := func() {
 		// What to install is read again: a check may have replaced it while the tabs closed.
 		u.mu.Lock()
@@ -1125,23 +1128,39 @@ func (a *App) installUpdate() {
 			a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Installing, s.Ready = false, false })
 			a.downloadUpdate()
 		}
-		if !target.cross {
-			finishInstall(a)
-			return
-		}
-		// Snapshot the settings after the writer has published them, before the
-		// installer can restart into the new build.
-		batch := a.queueSettingsSave()
-		a.background(nil, settingsFlushTimeout, func(ctx context.Context) func(*App) {
-			err := a.keepSettingsForSwitch(ctx, batch, target.channel, feed.Latest.Version, restore)
-			return func(a *App) {
-				if err != nil {
-					a.removeUpdatePayload(payload)
-					a.updateFailed(err)
-					return
-				}
+		installNow := func(a *App) {
+			if !target.cross {
 				finishInstall(a)
+				return
 			}
+			// Snapshot the settings after the writer has published them, before the
+			// installer can restart into the new build.
+			batch := a.queueSettingsSave()
+			a.background(nil, settingsFlushTimeout, func(ctx context.Context) func(*App) {
+				err := a.keepSettingsForSwitch(ctx, batch, target.channel, feed.Latest.Version, restore)
+				return func(a *App) {
+					if err != nil {
+						a.removeUpdatePayload(payload)
+						a.updateFailed(err)
+						return
+					}
+					finishInstall(a)
+				}
+			})
+		}
+		// The installer replaces the executable every other window runs from, so those
+		// windows close first and the new version opens them again (update_multi_window.go).
+		a.closeOtherWindowsForUpdate(own, func(a *App, err error) {
+			if err != nil {
+				a.updateFailed(err)
+				text := i18n.Shared(a.language(), "desktop.updates.otherWindowsOpen")
+				if errors.Is(err, errUpdateAlreadyInstalling) {
+					text = i18n.Shared(a.language(), "desktop.updates.alreadyInstalling")
+				}
+				a.changeUpdate(func(s *settingswindow.UpdateStatus) { s.Failure = text })
+				return
+			}
+			installNow(a)
 		})
 	}
 	if a.sessions == nil {

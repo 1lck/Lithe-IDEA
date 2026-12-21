@@ -11168,6 +11168,8 @@
     "desktop.updates.viewChanges": "View Changes",
     "desktop.updates.manual.managed": "This copy of Lithe is managed by a package manager. Update it there, or install the new version from the downloads page.",
     "desktop.updates.manual.notWritable": "Lithe can't replace the app where it is installed. Install the new version from the downloads page.",
+    "desktop.updates.otherWindowsOpen": "Another Lithe window stayed open. Close the other windows, or answer their prompts, and try again.",
+    "desktop.updates.alreadyInstalling": "Another Lithe window is already installing this update.",
     "desktop.updates.channel.stable": "Stable",
     "desktop.updates.channel.autobuild": "AutoBuild",
     "desktop.updates.arrow.available": "Lithe {version} is available. Click to see what changed",

@@ -11168,6 +11168,8 @@
     "desktop.updates.viewChanges": "查看更新内容",
     "desktop.updates.manual.managed": "这份 Lithe 由软件包管理器安装，请用它更新，或从下载页面安装新版本。",
     "desktop.updates.manual.notWritable": "Lithe 无权替换当前位置的应用，请从下载页面安装新版本。",
+    "desktop.updates.otherWindowsOpen": "还有其他 Lithe 窗口没有关闭。请关闭其他窗口或处理它们的提示后重试。",
+    "desktop.updates.alreadyInstalling": "另一个 Lithe 窗口正在安装这个更新。",
     "desktop.updates.channel.stable": "正式版",
     "desktop.updates.channel.autobuild": "AutoBuild",
     "desktop.updates.arrow.available": "Lithe {version} 可更新，点击查看更新内容",

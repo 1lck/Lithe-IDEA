@@ -135,11 +135,17 @@ func (a *App) launchProjectWindow(path string, launch func(string) error) {
 // --new-window keeps the client from handing its launch back to this process
 // (launch_handoff.go); "--" keeps a folder whose name starts with a dash a path.
 func launchClient(path string) error {
+	return launchClientArgs("--", path)
+}
+
+// launchClientArgs starts this executable as a separate client with args and does not wait for
+// it. --new-window keeps the client from handing its launch back to this process.
+func launchClientArgs(args ...string) error {
 	exe, err := installedpackage.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "--new-window", "--", path)
+	cmd := exec.Command(exe, append([]string{"--new-window"}, args...)...)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
