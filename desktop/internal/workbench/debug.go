@@ -793,7 +793,7 @@ func (a *App) inspectDebugStack(p *project, session *debugSession, threadID int6
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
 			session.finishOp(operationID)
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			return a.debugWriteFailed(p, session, err)
 		}
 		if updateFinishesDebugOperation(update, operationID) {
 			session.finishOp(operationID)
@@ -849,7 +849,7 @@ func (a *App) executeDebugWithGranularity(p *project, command, granularity strin
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
 			session.finishOp(operationID)
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			return a.debugWriteFailed(p, session, err)
 		}
 		if updateFinishesDebugOperation(update, operationID) {
 			session.finishOp(operationID)
@@ -937,7 +937,7 @@ func (a *App) sendSessionBreakpoints(p *project, session *debugSession, path str
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			return a.debugWriteFailed(p, session, err)
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil

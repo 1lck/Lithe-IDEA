@@ -123,30 +123,7 @@ func startBackend(config Config) (backend, error) {
 			return fail(err)
 		}
 	}
-	for _, name := range config.Unset {
-		// Windows environment names are case-insensitive.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			key, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(key, name) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = filtered
-	}
-	for _, entry := range append([]string{"TERM=xterm-256color", "COLORTERM=truecolor"}, config.Env...) {
-		key, _, _ := strings.Cut(entry, "=")
-		// Windows environment names are case-insensitive. An overridden PROMPT
-		// must replace the inherited entry, rather than create ambiguous twins.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			name, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(name, key) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = append(filtered, entry)
-	}
+	environment = applyTerminalEnvironment(environment, config.Unset, config.Env, true)
 	block, err := environmentBlock(environment)
 	if err != nil {
 		return fail(err)

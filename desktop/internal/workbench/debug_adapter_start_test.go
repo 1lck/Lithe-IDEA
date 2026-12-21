@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net"
 	"os"
@@ -284,5 +285,168 @@ func TestDebugAdapterFailureStages(t *testing.T) {
 	timedOut := &debugWriteTimedOut{cause: os.ErrClosed}
 	if !errors.Is(timedOut, context.DeadlineExceeded) || !errors.Is(timedOut, os.ErrClosed) || timedOut.Error() != os.ErrClosed.Error() {
 		t.Fatalf("debugWriteTimedOut = %v, want the write's text that is also a deadline", timedOut)
+	}
+}
+
+type stubDebugWriteKernel struct {
+	Kernel
+	frame string
+}
+
+func (k *stubDebugWriteKernel) update() core.DebugUpdate {
+	return core.DebugUpdate{OutboundFrames: []string{k.frame}}
+}
+
+func (k *stubDebugWriteKernel) DebugStartDebuggingResponse(context.Context, string, string, bool, string) (core.DebugUpdate, error) {
+	return k.update(), nil
+}
+
+func (k *stubDebugWriteKernel) InspectDebug(context.Context, core.DebugInspectRequest) (core.DebugUpdate, error) {
+	return k.update(), nil
+}
+
+func (k *stubDebugWriteKernel) ExecuteDebug(context.Context, string, string, string, *int64, string) (core.DebugUpdate, error) {
+	return k.update(), nil
+}
+
+func (k *stubDebugWriteKernel) SetDebugBreakpoints(context.Context, string, string, []core.DebugSourceBreakpoint) (core.DebugUpdate, error) {
+	return k.update(), nil
+}
+
+type stubDebugTransportKernel struct {
+	outcome string
+	once    sync.Once
+	wrote   chan struct{}
+}
+
+func (k *stubDebugTransportKernel) DebugTransportHandle(_ context.Context, _ string, event core.DebugTransportEvent) (core.DebugTransportStep, error) {
+	if event.Type == "send" {
+		k.once.Do(func() { close(k.wrote) })
+		return core.DebugTransportStep{Outcome: k.outcome}, nil
+	}
+	return core.DebugTransportStep{}, nil
+}
+
+func (k *stubDebugTransportKernel) DebugTransportRelease(context.Context, string) error {
+	return nil
+}
+
+func waitForBackgroundTasks(t *testing.T, a *App) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		a.tasks.running.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(debugAdapterExitWait):
+		t.Fatal("background tasks did not finish before the deadline")
+	}
+}
+
+func TestDebugWriteFailedAtCallSites(t *testing.T) {
+	frame := base64.StdEncoding.EncodeToString([]byte("Content-Length: 2\r\n\r\n{}"))
+	callSites := []struct {
+		name   string
+		invoke func(a *App, p *project, session *debugSession)
+	}{
+		{"respondStartDebugging", func(a *App, p *project, session *debugSession) {
+			a.respondStartDebugging(p, session, "req-1", true, "")
+		}},
+		{"inspectDebugStack", func(a *App, p *project, session *debugSession) {
+			a.inspectDebugStack(p, session, 1)
+		}},
+		{"executeDebugWithGranularity", func(a *App, p *project, session *debugSession) {
+			a.executeDebugWithGranularity(p, "continue", "")
+		}},
+		{"sendSessionBreakpoints", func(a *App, p *project, session *debugSession) {
+			a.sendSessionBreakpoints(p, session, filepath.Join(p.root, "main.go"))
+		}},
+	}
+	outcomes := []struct {
+		name           string
+		outcome        string
+		wantSuppressed bool
+	}{
+		{"streamNotRunning", "rejectedNotRunning", true},
+		{"bufferLimit", "rejectedBufferLimit", false},
+	}
+
+	for _, site := range callSites {
+		for _, tc := range outcomes {
+			t.Run(site.name+"/"+tc.name, func(t *testing.T) {
+				plugins := newRecordingPluginKernel()
+				h := debugPluginHarnessOn(t, debugHostedPluginID, debugHostedManifest, false, plugins)
+				h.open(t.TempDir())
+				p := h.app.project
+				h.app.kernel = &stubDebugWriteKernel{Kernel: h.app.kernel, frame: frame}
+
+				ctx, cancel := context.WithCancel(t.Context())
+				startupDone := make(chan struct{})
+				close(startupDone)
+				id := "desktop-debug-write-" + site.name + "-" + tc.name
+				transportKernel := &stubDebugTransportKernel{outcome: tc.outcome, wrote: make(chan struct{})}
+				transport := newDebugTransport(transportKernel, id, debugTransportHooks{})
+				session := &debugSession{
+					id:           id,
+					project:      p,
+					ctx:          ctx,
+					cancel:       cancel,
+					startupDone:  startupDone,
+					exitObserved: make(chan struct{}),
+					created:      true,
+					coreGone:     true,
+					generation:   p.debug.generation,
+					adapterStart: core.StartPluginAttempt(debugHostedPluginID, core.OperationDebugAdapterStart, id),
+				}
+				if !session.setTransport(transport) {
+					t.Fatal("failed to install stub transport")
+				}
+				p.debug.addSession(session)
+				t.Cleanup(func() {
+					waitForBackgroundTasks(t, h.app)
+					transport.Release()
+					cancel()
+					if session.cleanupDone != nil {
+						select {
+						case <-session.cleanupDone:
+						case <-time.After(debugAdapterExitWait):
+							t.Error("session cleanup did not finish before the deadline")
+						}
+					}
+					p.debug.removeSession(session)
+				})
+
+				site.invoke(h.app, p, session)
+				select {
+				case <-transportKernel.wrote:
+				case <-time.After(debugAdapterExitWait):
+					t.Fatalf("%s did not write outbound frames before the deadline", site.name)
+				}
+				waitForBackgroundTasks(t, h.app)
+				h.settle()
+				waitForBackgroundTasks(t, h.app)
+
+				if tc.wantSuppressed {
+					if p.debug.failure != "" {
+						t.Fatalf("p.debug.failure = %q, want empty when stream is not running", p.debug.failure)
+					}
+					if !p.debug.hasSession(session) {
+						t.Fatal("session was removed when stream is not running")
+					}
+					plugins.none(t)
+					return
+				}
+
+				if p.debug.failure == "" {
+					t.Fatal("p.debug.failure is empty, want failure on buffer rejection")
+				}
+				if p.debug.hasSession(session) {
+					t.Fatal("session remained active after buffer rejection")
+				}
+				wantDebugStart(t, plugins.next(t, "buffer rejection"), debugHostedPluginID, session, "failed", core.StageLaunch)
+			})
+		}
 	}
 }

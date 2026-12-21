@@ -39,8 +39,7 @@ func startBackend(config Config) (backend, error) {
 	if pwd := workingDirectoryVariable(dir); pwd != "" {
 		inherited = append(withoutVariables(inherited, []string{"PWD"}), "PWD="+pwd)
 	}
-	env := append(withoutVariables(inherited, config.Unset), "TERM=xterm-256color", "COLORTERM=truecolor")
-	env = withUTF8Locale(append(env, config.Env...))
+	env := withUTF8Locale(applyTerminalEnvironment(inherited, config.Unset, config.Env, false))
 	bash := filepath.Base(program) == "bash"
 	args := config.Args
 	// runtime is the private directory of an integrated shell's startup files:

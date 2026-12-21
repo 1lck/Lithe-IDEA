@@ -117,6 +117,49 @@ func TestPluginTerminalKeepsItsOwnPWD(t *testing.T) {
 	}
 }
 
+// Default TERM and COLORTERM values respect Config.Unset and can be replaced by
+// Config.Env, including when the same variable is both unset and explicitly set.
+func TestPluginTerminalUnsetsAndOverridesDefaultTerminalVariables(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		config    Config
+		wantTerm  []string
+		wantColor []string
+	}{
+		{"defaults", Config{}, []string{"TERM=xterm-256color"}, []string{"COLORTERM=truecolor"}},
+		{"unset term", Config{Unset: []string{"TERM"}}, nil, []string{"COLORTERM=truecolor"}},
+		{"unset colorterm", Config{Unset: []string{"COLORTERM"}}, []string{"TERM=xterm-256color"}, nil},
+		{"unset both", Config{Unset: []string{"TERM", "COLORTERM"}}, nil, nil},
+		{"override defaults", Config{Env: []string{"TERM=dumb", "COLORTERM="}}, []string{"TERM=dumb"}, []string{"COLORTERM="}},
+		{"override wins over unset", Config{Unset: []string{"TERM"}, Env: []string{"TERM=dumb"}}, []string{"TERM=dumb"}, []string{"COLORTERM=truecolor"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("TERM", "vt100")
+			t.Setenv("COLORTERM", "24bit")
+			config := test.config
+			config.Shell, config.Args, config.Dir, config.Cols, config.Rows = "/usr/bin/env", []string{}, t.TempDir(), 80, 24
+			shell, err := Start(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer shell.Close()
+			var gotTerm, gotColor []string
+			for _, line := range strings.Split(waitForExit(t, shell, 5*time.Second), "\n") {
+				line = strings.TrimSpace(line)
+				switch {
+				case strings.HasPrefix(line, "TERM="):
+					gotTerm = append(gotTerm, line)
+				case strings.HasPrefix(line, "COLORTERM="):
+					gotColor = append(gotColor, line)
+				}
+			}
+			if !slices.Equal(gotTerm, test.wantTerm) || !slices.Equal(gotColor, test.wantColor) {
+				t.Fatalf("TERM=%q COLORTERM=%q, want TERM=%q COLORTERM=%q", gotTerm, gotColor, test.wantTerm, test.wantColor)
+			}
+		})
+	}
+}
+
 // An application opened from Finder inherits no locale, and the C locale it
 // would otherwise see makes macOS ls print "?" for every character of a
 // non-ASCII file name.
