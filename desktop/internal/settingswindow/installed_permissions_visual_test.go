@@ -146,3 +146,48 @@ func TestVisualAgentPermissions(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualInstalledNativeTrust renders the Permissions & Programs tab of a plugin the user
+// granted an always-trust grant for its native views, so the native-code section and its
+// revoke button can be reviewed in both themes and languages. Opt in with
+// -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
+func TestVisualInstalledNativeTrust(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture the native trust entry")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct {
+		theme    string
+		language i18n.Language
+	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
+		t.Run(look.theme, func(t *testing.T) {
+			w, _, _ := detailFixture(look.language, func(opts *Options) {
+				opts.NativeTrusted = func(id string) bool { return id == "dev.lithe.test.versions" }
+				opts.RevokeNativeTrust = func(string) {}
+			})
+			w.sess.values.Theme = look.theme
+			config := w.config()
+			config.Width, config.Height = 1200, 1100
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			d := &windowDriver{t: t, w: w, driver: session.Driver()}
+			d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+			w.installed.tab = installedPermissions
+			w.inv.Invalidate()
+			d.until("the native trust entry", func() bool {
+				return d.text(i18n.Shared(look.language, "desktop.nativeView.trustSection")) &&
+					d.has(i18n.Shared(look.language, "desktop.nativeView.revoke"))
+			})
+			d.pump()
+			if err := session.Screenshot(filepath.Join(out, "installed-native-trust-"+look.language.Code()+"-"+look.theme+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
