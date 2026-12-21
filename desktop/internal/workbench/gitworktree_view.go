@@ -831,11 +831,15 @@ func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, r
 		}
 	}
 	footer := func() {
-		if ui.Button(t.Cancel).Outline().Disabled(busy).Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(busy).Clicked() && !busy {
 			ui.After(a.cancelWorktreeDialog)
 		}
-		if ui.Button(confirm).Danger().Disabled(busy).Clicked() {
-			ui.After(run)
+		if ui.Button(confirm).Danger().Disabled(busy).Clicked() && !busy {
+			ui.After(func() {
+				if a.project != nil && !a.project.worktrees.busy {
+					run()
+				}
+			})
 		}
 	}
 	if ui.Modal(&open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth, NoClose: busy}, body, footer) && !busy {
@@ -878,7 +882,7 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 	open := true
 	body := func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			ui.Select(&cr.mode, worktreeModes, func(mode string) string {
+			modeLabel := func(mode string) string {
 				switch mode {
 				case core.GitWorktreeExistingBranch:
 					return t.ExistingBranch
@@ -886,7 +890,17 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 					return t.DetachedMode
 				}
 				return t.NewBranch
-			}).Label(t.Mode).FillWidth().Disabled(w.busy)
+			}
+			if w.busy {
+				// Use separate identities bound to local copies so open dropdown popups
+				// close immediately when worktree creation starts.
+				shown := cr.mode
+				ui.Part("mode-disabled")
+				ui.Select(&shown, worktreeModes, modeLabel).Label(t.Mode).FillWidth().Disabled(true)
+			} else {
+				ui.Part("mode")
+				ui.Select(&cr.mode, worktreeModes, modeLabel).Label(t.Mode).FillWidth()
+			}
 			switch {
 			case !cr.refsLoaded:
 				ui.Text(t.ReferencesLoading).Muted()
@@ -894,7 +908,7 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 				ui.Paragraph(a.text.Git.Failed(cr.refsErr.Error()), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			default:
 				if cr.mode != core.GitWorktreeExistingBranch {
-					ui.Select(&cr.kind, worktreeReferenceKinds, func(kind string) string {
+					kindLabel := func(kind string) string {
 						switch kind {
 						case "remote":
 							return t.RemoteBranches
@@ -902,12 +916,27 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 							return t.Tags
 						}
 						return t.LocalBranches
-					}).Label(t.Reference).FillWidth().Disabled(w.busy)
+					}
+					if w.busy {
+						shown := cr.kind
+						ui.Part("kind-disabled")
+						ui.Select(&shown, worktreeReferenceKinds, kindLabel).Label(t.Reference).FillWidth().Disabled(true)
+					} else {
+						ui.Part("kind")
+						ui.Select(&cr.kind, worktreeReferenceKinds, kindLabel).Label(t.Reference).FillWidth()
+					}
 				}
 				if len(names) == 0 && cr.mode == core.GitWorktreeExistingBranch {
 					ui.Paragraph(t.NoFreeBranch, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				} else if len(names) > 0 {
-					ui.Select(&cr.reference, names, shortName).Label(t.Reference).FillWidth().Disabled(w.busy)
+					if w.busy {
+						shown := cr.reference
+						ui.Part("reference-disabled")
+						ui.Select(&shown, names, shortName).Label(t.Reference).FillWidth().Disabled(true)
+					} else {
+						ui.Part("reference")
+						ui.Select(&cr.reference, names, shortName).Label(t.Reference).FillWidth()
+					}
 				}
 			}
 			switch cr.mode {
@@ -927,23 +956,38 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 			} else if p.remote != nil {
 				ui.Paragraph(i18n.Shared(a.language(), "desktop.remote.worktree.destination"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Checkbox(&cr.noCheckout, t.NoCheckout).Disabled(w.busy)
+			if w.busy {
+				shown := cr.noCheckout
+				ui.Part("no-checkout-disabled")
+				ui.Checkbox(&shown, t.NoCheckout).Disabled(true)
+			} else {
+				ui.Part("no-checkout")
+				ui.Checkbox(&cr.noCheckout, t.NoCheckout)
+			}
 			if cr.noCheckout {
 				ui.Paragraph(t.NoCheckoutHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			}
-			ui.Select(&cr.after, worktreeAfterChoices, func(after worktreeAfterCreate) string {
+			afterLabel := func(after worktreeAfterCreate) string {
 				if after == worktreeOpenAfter {
 					return t.OpenAfter
 				}
 				return t.Stay
-			}).Label(t.AfterCreate).FillWidth().Disabled(w.busy)
+			}
+			if w.busy {
+				shown := cr.after
+				ui.Part("after-disabled")
+				ui.Select(&shown, worktreeAfterChoices, afterLabel).Label(t.AfterCreate).FillWidth().Disabled(true)
+			} else {
+				ui.Part("after")
+				ui.Select(&cr.after, worktreeAfterChoices, afterLabel).Label(t.AfterCreate).FillWidth()
+			}
 		})
 	}
 	footer := func() {
-		if ui.Button(t.Cancel).Outline().Disabled(w.busy).Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(w.busy).Clicked() && !w.busy {
 			ui.After(a.cancelWorktreeDialog)
 		}
-		if ui.Button(t.Create).Primary().Disabled(!ready).Clicked() {
+		if ui.Button(t.Create).Primary().Disabled(!ready).Clicked() && ready {
 			ui.After(func() { a.submitCreateWorktree(p) })
 		}
 	}

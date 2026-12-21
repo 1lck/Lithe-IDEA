@@ -172,7 +172,6 @@ var Catalog = append([]Action{
 	{ID: "settings.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Settings }, Defaults: chords(chord(keymap.Primary, ","))},
 	{ID: "plugins.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Plugins }},
 	{ID: "logs.open", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.Logs }, Defaults: chords(chord(keymap.Primary|gfx.ModifierShift, "l"))},
-	{ID: "legacy.import", Group: GroupApp, Title: func(m *i18n.Messages) string { return m.Commands.ImportLegacy }},
 	{ID: "theme.system", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeSystem }},
 	{ID: "theme.light", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeLight }},
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},

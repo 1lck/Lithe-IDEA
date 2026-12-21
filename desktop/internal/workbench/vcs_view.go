@@ -598,7 +598,7 @@ func (a *App) drawVcsCommitOptions(p *project, view *vcsView) {
 	ui.Popover(button, &view.optionsOpen, spec, func() {
 		ui.Scroll().Scrollbars().FillWidth().MaxHeight(520).Children(func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
-				a.drawCommitCheckOptions(p, view.isBusy(), preCommitCheckCapabilities{
+				a.drawCommitCheckOptions(p, func() bool { return view.isBusy() }, preCommitCheckCapabilities{
 					allowAnalyze:     true,
 					allowCodeActions: true,
 					allowRunConfig:   true,

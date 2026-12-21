@@ -914,8 +914,6 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 				a.openAIWindow(aiwindow.PageLast)
 			})
 		}
-		a.legacyImportMenuItem(menu)
-		a.credentialImportItem(menu)
 		menu.Separator()
 		if menu.Item(a.text.Title.ThemeMenu).Clicked() {
 			// The theme is chosen in the settings window.

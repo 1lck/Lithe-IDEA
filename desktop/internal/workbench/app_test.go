@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,10 +116,10 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 	}
 	if options.githubCredentials == nil {
 		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
-		options.githubCredentials = credentials.New(&memoryCredentialBackend{}, nil)
+		options.githubCredentials = credentials.New(&memoryCredentialBackend{})
 	}
 	if options.networkCredentials == nil {
-		options.networkCredentials = credentials.New(&memoryCredentialBackend{}, nil)
+		options.networkCredentials = credentials.New(&memoryCredentialBackend{})
 	}
 	h.app = New(options)
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
@@ -351,6 +352,15 @@ func (h *harness) showsFitted(value string) bool {
 		return squeeze(tip.String()) == squeeze(value)
 	}
 	return false
+}
+
+func (h *harness) openGearMenu() {
+	h.t.Helper()
+	gear := center(h.button(itemTitleSettings))
+	if err := h.driver.Click(gear.X, gear.Y); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settleUntil("settings menu", func() bool { return h.hasPopupMenuItem(h.app.text.Title.Keymap) })
 }
 
 // button is where catalog item id was laid out in the last frame.
@@ -987,19 +997,15 @@ func (h *harness) hit(id gfx.ID) gfx.Rect {
 func TestSettingsButtonOpensItsMenu(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
-	gear := center(h.button(itemTitleSettings))
-	if err := h.driver.Click(gear.X, gear.Y); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
+	h.openGearMenu()
 
 	if !h.app.title.gearOpen {
 		t.Fatal("the settings button did not open its menu")
 	}
-	for _, label := range []string{h.app.text.Title.Preferences, h.app.text.Title.Plugins, h.app.text.Title.LogsAndDiagnostics, h.app.text.Title.ThemeMenu, h.app.text.Title.Keymap} {
-		if !h.shows(label) {
-			t.Fatalf("the settings menu does not show %q", label)
-		}
+	title := h.app.text.Title
+	want := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	if got := h.topMenuItems(); !slices.Equal(got, want) {
+		t.Fatalf("settings menu = %q, want %q", got, want)
 	}
 
 	// The window was made without a log, so asking for the log window says so.
@@ -1016,10 +1022,7 @@ func TestSettingsButtonOpensItsMenu(t *testing.T) {
 	}
 	h.app.notice = ""
 
-	if err := h.driver.Click(gear.X, gear.Y); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
+	h.openGearMenu()
 	settings := center(h.hitLabeled(h.app.text.Title.Preferences))
 	if err := h.driver.Click(settings.X, settings.Y); err != nil {
 		t.Fatal(err)
