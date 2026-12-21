@@ -48,6 +48,7 @@ type nativeLoad struct {
 	attempt  *core.PluginAttempt
 	ready    bool
 	remember func()
+	persist  func() error
 	session  nativeSession
 	err      error
 }
@@ -121,7 +122,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 		}
 		load.ready, load.err = true, err
 		if err == nil {
-			load.session, load.remember = session, admission.Remember
+			load.session, load.remember, load.persist = session, admission.Remember, admission.Persist
 		}
 		load.mu.Unlock()
 		o.Wake()
@@ -206,6 +207,13 @@ func (v *Native) frame() {
 	}
 	if err == nil && load.remember != nil {
 		load.remember()
+	}
+	if persist := load.persist; err == nil && persist != nil {
+		v.opts.Go(func() {
+			if err := persist(); err != nil && v.opts.Failed != nil {
+				v.opts.Failed(errors.Join(errors.New("native view trust could not be saved"), err))
+			}
+		})
 	}
 	if result, ok := load.attempt.Ended(load.ctx, stage, err); ok {
 		v.opts.Go(func() { v.opts.Host.RecordOperation(context.WithoutCancel(load.ctx), result) })
