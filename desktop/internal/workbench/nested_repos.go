@@ -455,7 +455,7 @@ func (a *App) refreshNestedRepoStatuses(p *project) {
 			if p.nested.gen != discoveryGen || p.nested.statusGen != statusGen {
 				return
 			}
-			if p.remote != nil && (session == "" || session != p.remote.session || p.safeMode()) {
+			if p.safeMode() || (p.remote != nil && (session == "" || session != p.remote.session)) {
 				return
 			}
 			a.logNestedRepoReadFailures(reads)

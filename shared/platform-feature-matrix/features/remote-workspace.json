@@ -5,7 +5,7 @@
   "capability": "在远程主机或容器中编辑文件、使用终端、搜索、版本控制、运行与端口转发",
   "owner": "Remote",
   "verification": "从连接或主机选择器打开远程文件夹并确认信任，依次检查文件保存及外部冲突、终端、搜索替换、版本控制和工作树、程序及脚本运行、正反向端口转发（含停止全部转发期间禁用添加端口、新增转发规则及行内端口操作，以及会话重置后清除陈旧的添加端口拒绝提示）、打开主机上的文件弹窗路径框焦点下的上下键切换与选中行高亮（含带修饰键上下键移动光标与选区、回车进入目录与打开文件）；断线重连检查运行输出接续和转发恢复，关闭时选择结束或保留进程，最后清理本次会话。分别用固定版本的旧分支和跟随最新版本的分支构建，核对两种架构的内嵌远端服务与客户端使用同一核心提交，版本不符时拒绝打包。覆盖两种处理器架构的 Linux 主机、跳板连接及本机和远端容器；Windows 另验本机子系统。",
-  "notes": "发布包仅嵌入两种处理器架构的 Linux 远端服务，尚不包含远程 Mac 服务。Windows 另有本机子系统入口。插件构建、插件运行和调试等缺少远程接入的操作会拒绝执行；工作区外文件只读。",
+  "notes": "发布包仅嵌入两种处理器架构的 Linux 远端服务，尚不包含远程 Mac 服务。Windows 另有本机子系统入口。插件构建、插件运行和调试等缺少远程接入的操作会拒绝执行；工作区外文件只读。Refs #2651：已核实纯载荷命令 `git.workspaceStatusMerge`、`git.workspaceRepositorySelection` 和 `git.workspaceHistoryMerge` 纳入 `payloadOnlyCommands`；`git.workspaceChangeGroups` 因依赖 `lithe_workspace::remote_path` 映射远端子模块祖先路径而保留绑定。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
