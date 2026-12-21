@@ -178,10 +178,10 @@ func TestThemePageKeepsHoverPreviewWhileThePointerRests(t *testing.T) {
 	if len(edits) != 2 {
 		t.Fatalf("applying the previewed card left edits behind: %+v", edits)
 	}
-	// Hovering another card previews it, and leaving restores the saved theme.
-	d.hoverLabel(w.themeEditor.names["midnight"])
-	if len(edits) != 3 || edits[2].Command.Operation != "preview" || edits[2].Command.ID != "midnight" {
-		t.Fatalf("hovering midnight did not preview it: %+v", edits)
+	// Hovering another card previews it in its own slot, and leaving restores the saved theme.
+	d.hoverLabel(w.themeEditor.names["motty-dark"])
+	if len(edits) != 3 || edits[2].Command.Operation != "preview" || edits[2].Command.Slot != "dark" || edits[2].Command.ID != "motty-dark" {
+		t.Fatalf("hovering a dark card did not preview it: %+v", edits)
 	}
 	if err := d.driver.Move(2, 2); err != nil {
 		t.Fatal(err)
@@ -311,14 +311,14 @@ func TestThemeSlotCardsPreviewTheOtherAppearanceAndApplyOnlyThatSelection(t *tes
 	}), Values{Language: "en", Theme: "light"})
 	w.sess.page = pageTheme
 	d := openWindow(t, w, func(c *app.Config) { c.Width = 1080; c.Height = 940 })
-	label := w.themeEditor.names["midnight"]
+	label := w.themeEditor.names["motty-dark"]
 	d.hoverLabel(label)
-	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "dark" || edits[0].Command.ID != "midnight" || edits[0].Before != pub {
+	if len(edits) != 1 || edits[0].Command.Operation != "preview" || edits[0].Command.Slot != "dark" || edits[0].Command.ID != "motty-dark" || edits[0].Before != pub {
 		t.Fatalf("inactive slot preview not dispatched: %+v", edits)
 	}
 	d.click(label)
 	d.pump()
-	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.ID != "midnight" || edits[1].Command.Slot != "dark" || edits[1].Before != pub || edits[1].Command.HighContrast != nil {
+	if len(edits) != 2 || edits[1].Command.Operation != "set" || edits[1].Command.ID != "motty-dark" || edits[1].Command.Slot != "dark" || edits[1].Before != pub || edits[1].Command.HighContrast != nil {
 		t.Fatalf("selection changed another field or lost its baseline: %+v", edits)
 	}
 }
@@ -363,10 +363,10 @@ func TestAlmaThemeNamesAreLocalized(t *testing.T) {
 	}
 }
 
-// TestThemeRowsScrollSidewaysAndNewCardCreatesTheme checks that each appearance's theme
-// cards sit in a sideways-scrolling row whose trailing + card creates the next unused
-// theme-<n> file for that slot.
-func TestThemeRowsScrollSidewaysAndNewCardCreatesTheme(t *testing.T) {
+// TestThemeRowMixesLightAndDarkAndNewCardCreatesTheme checks that light and dark cards sit
+// in one sideways-scrolling row, a dark card previews its own slot, and the trailing + card
+// creates the next unused theme-<n> file for the appearance the window is showing.
+func TestThemeRowMixesLightAndDarkAndNewCardCreatesTheme(t *testing.T) {
 	pub := themeTestPublication(t, core.ThemeInput{
 		Mode: "light",
 		Files: map[string]string{
@@ -387,16 +387,29 @@ func TestThemeRowsScrollSidewaysAndNewCardCreatesTheme(t *testing.T) {
 		},
 	}), Values{Language: "en", Theme: "light"})
 	w.sess.page = pageTheme
-	d := openWindow(t, w, func(c *app.Config) { c.Width = 760; c.Height = 940 })
+	d := openWindow(t, w, func(c *app.Config) { c.Width = 1100; c.Height = 940 })
+	lightCard := d.hit(w.themeEditor.names["default-light"])
+	darkCard := d.hit(w.themeEditor.names["default-dark"])
+	if lightCard.Bounds.Y != darkCard.Bounds.Y {
+		t.Fatalf("light and dark cards are not in one row: %+v %+v", lightCard.Bounds, darkCard.Bounds)
+	}
 	newLabel := i18n.Shared(i18n.English, "desktop.theme.newTheme")
 	if d.has(newLabel) {
 		t.Fatal("the new-theme card was visible before scrolling a narrow row")
 	}
-	first := d.hit(w.themeEditor.names["default-light"])
-	if err := d.driver.Scroll(gfx.ScrollEvent{X: first.Bounds.X + first.Bounds.Width/2, Y: first.Bounds.Y + first.Bounds.Height/2, DeltaX: 400, Precise: true}); err != nil {
-		t.Fatal(err)
+	at := func() gfx.ScrollEvent {
+		return gfx.ScrollEvent{X: lightCard.Bounds.X + lightCard.Bounds.Width/2, Y: lightCard.Bounds.Y + lightCard.Bounds.Height/2, Precise: true}
 	}
-	d.pump()
+	scroll := func(dx float32) {
+		t.Helper()
+		ev := at()
+		ev.DeltaX = dx
+		if err := d.driver.Scroll(ev); err != nil {
+			t.Fatal(err)
+		}
+		d.pump()
+	}
+	scroll(4000)
 	if !d.has(newLabel) {
 		t.Fatal("scrolling the row sideways did not reveal the new-theme card")
 	}
@@ -409,24 +422,9 @@ func TestThemeRowsScrollSidewaysAndNewCardCreatesTheme(t *testing.T) {
 	if cmd.Operation != "create" || cmd.Slot != "light" || cmd.ID != "theme-2" || cmd.Name != "New theme 2" {
 		t.Fatalf("new-theme command = %+v", cmd)
 	}
-	darkFirst := d.hit(w.themeEditor.names["motty-dark"])
-	if err := d.driver.Scroll(gfx.ScrollEvent{X: darkFirst.Bounds.X + darkFirst.Bounds.Width/2, Y: darkFirst.Bounds.Y + darkFirst.Bounds.Height/2, DeltaX: 400, Precise: true}); err != nil {
-		t.Fatal(err)
-	}
-	d.pump()
-	var darkNew gfx.Hit
-	found := false
-	for _, hit := range d.driver.Snapshot().Hits {
-		if hit.Label == newLabel && !hit.IsLabel && !hit.Backdrop && hit.Bounds.Y >= darkFirst.Bounds.Y {
-			darkNew, found = hit, true
-		}
-	}
-	if !found {
-		t.Fatal("scrolling the dark row sideways did not reveal its new-theme card")
-	}
-	d.clickHit(darkNew)
-	d.pump()
-	if len(edits) != 2 || edits[1].Command.Operation != "create" || edits[1].Command.Slot != "dark" {
-		t.Fatalf("dark new-theme command = %+v", edits)
+	scroll(-4000)
+	d.hoverLabel(w.themeEditor.names["motty-dark"])
+	if len(edits) != 2 || edits[1].Command.Operation != "preview" || edits[1].Command.Slot != "dark" || edits[1].Command.ID != "motty-dark" {
+		t.Fatalf("hovering a dark card did not preview the dark slot: %+v", edits)
 	}
 }

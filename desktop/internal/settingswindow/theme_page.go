@@ -14,18 +14,18 @@ import (
 
 const (
 	// themeCardWidth is the fixed width of a preview card in the sideways-scrolling
-	// rows; the row scrolls instead of wrapping when the page is too narrow.
+	// row; the row scrolls instead of wrapping when the page is too narrow.
 	themeCardWidth  = 176
 	themeCardHeight = 124
 	themeCardGap    = 12
 	themePreviewH   = 78
 )
 
-// themePage is the Theme page: a sideways-scrolling row of preview cards for the light and
-// dark themes, ending with a card that creates a new theme file, and the details of the theme
-// in use. A card previews its theme while the pointer rests on it and applies it when clicked.
-// The appearance mode, the high contrast switch and the workbench background are the
-// Appearance card of the General page.
+// themePage is the Theme page: one sideways-scrolling row mixing the light and dark themes,
+// ending with a card that creates a new theme file, and the details of the theme in use. A
+// card previews its theme while the pointer rests on it and applies it to the slot its own
+// light or dark type belongs to when clicked. The appearance mode, the high contrast switch
+// and the workbench background are the Appearance card of the General page.
 func (w *window) themePage() {
 	lang := w.marketLanguage()
 	e := &w.themeEditor
@@ -53,33 +53,50 @@ func (w *window) themeCards(lang i18n.Language) {
 	for _, choice := range cat.Choices {
 		choices[choice.ID] = choice
 	}
+	// One row mixes both slots; each card knows its own light or dark type, and the light
+	// slot's choices come first so built-in pairs sit next to each other after the sort.
+	var items []core.ThemeChoice
+	seen := make(map[string]bool, len(cat.Choices))
+	for _, slot := range []*core.ThemeSlot{&cat.Light, &cat.Dark} {
+		for _, id := range slot.Selectable {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			item, ok := choices[id]
+			if !ok {
+				item = core.ThemeChoice{ID: id, Name: id, Dark: slot.Dark}
+			}
+			items = append(items, item)
+		}
+	}
+	slices.SortStableFunc(items, func(a, b core.ThemeChoice) int {
+		return themeChoiceRank(a.ID) - themeChoiceRank(b.ID)
+	})
 	help := i18n.Shared(lang, "desktop.theme.cardsHelp")
-	grid := func(slotName, title string, dark bool, slot *core.ThemeSlot) {
-		selected := savedSlotTheme(e.current.Saved, cat, slot, dark)
-		ids := slices.Clone(slot.Selectable)
-		slices.SortStableFunc(ids, func(a, b string) int {
-			return themeChoiceRank(a) - themeChoiceRank(b)
-		})
-		w.card(title, help, func() {
-			ui.Part("theme-row-" + slotName)
-			count := len(ids) + 1
-			rowWidth := float32(count)*themeCardWidth + float32(count-1)*themeCardGap
-			ui.Scroll().Sideways().Scrollbars().ScrollbarSize(6).FillWidth().Height(themeCardHeight + 8).Children(func() {
-				ui.Row().Width(rowWidth).Height(themeCardHeight).Gap(themeCardGap).Shrink(0).Children(func() {
-					for _, id := range ids {
-						item, ok := choices[id]
-						if !ok {
-							item = core.ThemeChoice{ID: id, Name: id, Dark: slot.Dark}
-						}
-						w.themeCard(slotName, item, id == selected, e.busy)
+	w.card(i18n.Shared(lang, "desktop.theme.cardsTitle"), help, func() {
+		ui.Part("theme-row")
+		count := len(items) + 1
+		rowWidth := float32(count)*themeCardWidth + float32(count-1)*themeCardGap
+		ui.Scroll().Sideways().Scrollbars().ScrollbarSize(6).FillWidth().Height(themeCardHeight + 8).Children(func() {
+			ui.Row().Width(rowWidth).Height(themeCardHeight).Gap(themeCardGap).Shrink(0).Children(func() {
+				for _, item := range items {
+					slotName, slot := "light", &cat.Light
+					if item.Dark {
+						slotName, slot = "dark", &cat.Dark
 					}
-					w.themeNewCard(slotName)
-				})
+					selected := savedSlotTheme(e.current.Saved, cat, slot, item.Dark)
+					w.themeCard(slotName, item, item.ID == selected, e.busy)
+				}
+				// The new file takes the appearance the window is showing now.
+				slotName := "light"
+				if w.dark {
+					slotName = "dark"
+				}
+				w.themeNewCard(slotName)
 			})
 		})
-	}
-	grid("light", i18n.Shared(lang, "desktop.theme.light"), false, &cat.Light)
-	grid("dark", i18n.Shared(lang, "desktop.theme.dark"), true, &cat.Dark)
+	})
 }
 
 func themeChoiceRank(id string) int {
@@ -134,7 +151,7 @@ func (w *window) themeCard(slot string, item core.ThemeChoice, selected, disable
 	}
 }
 
-// themeNewCard is the trailing + card of a theme row: clicking it creates a new theme file
+// themeNewCard is the trailing + card of the theme row: clicking it creates a new theme file
 // seeded from the slot's current colors and opens that file for editing.
 func (w *window) themeNewCard(slot string) {
 	lang := w.marketLanguage()

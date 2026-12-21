@@ -41,6 +41,13 @@
       ]
     },
     {
+      "id": "desktop.theme.cardsTitle",
+      "description": "Desktop appearance settings — title of the mixed theme card row",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.theme.cardsHelp",
       "description": "Desktop appearance settings — theme cards preview hint",
       "platforms": [
@@ -340,6 +347,7 @@
       "desktop.theme.highContrast": "High contrast",
       "desktop.theme.named": "{name} ({id})",
       "desktop.theme.pageTitle": "Theme",
+      "desktop.theme.cardsTitle": "Themes",
       "desktop.theme.cardsHelp": "Hover a theme to preview it, click to apply, or click + to create a new theme file.",
       "desktop.theme.highContrastHelp": "Use the high-contrast color variants for the light and dark themes.",
       "desktop.theme.currentTheme": "Current theme",
@@ -384,6 +392,7 @@
       "desktop.theme.highContrast": "高对比度",
       "desktop.theme.named": "{name}（{id}）",
       "desktop.theme.pageTitle": "主题",
+      "desktop.theme.cardsTitle": "主题",
       "desktop.theme.cardsHelp": "将指针移到主题上即可预览，点击即可应用；点击 + 可新建主题文件。",
       "desktop.theme.highContrastHelp": "为浅色和深色主题使用高对比度配色。",
       "desktop.theme.currentTheme": "当前主题",
