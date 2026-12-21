@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"slices"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
@@ -99,8 +97,7 @@ func (a *App) inlineEditProviderPicker(s *inlineEditState) {
 	for i := range indices {
 		indices[i] = i
 	}
-	ui.Part("provider")
-	if ui.Select(&selected, indices, func(i int) string {
+	labelOf := func(i int) string {
 		switch inlineEditChoices[i] {
 		case "codex":
 			return t.ProviderCodex
@@ -108,8 +105,17 @@ func (a *App) inlineEditProviderPicker(s *inlineEditState) {
 			return t.ProviderClaude
 		}
 		return t.ProviderDefault
-	}).Label(t.Provider).Height(26).Disabled(s.running); selected != max(slices.Index(inlineEditChoices, s.source), 0) {
-		choice := inlineEditChoices[selected]
-		ui.After(func() { s.source = choice })
+	}
+	if s.running {
+		// Use a separate identity bound to a local copy so an open provider popup
+		// closes immediately when inline edit starts running.
+		shown := selected
+		ui.Part("provider-disabled")
+		ui.Select(&shown, indices, labelOf).Label(t.Provider).Height(26).Disabled(true)
+		return
+	}
+	ui.Part("provider")
+	if ui.Select(&selected, indices, labelOf).Label(t.Provider).Height(26).Changed() {
+		s.source = inlineEditChoices[selected]
 	}
 }

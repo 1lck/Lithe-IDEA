@@ -176,9 +176,11 @@ func (a *App) groupBody(id string, doc *document) {
 func (a *App) softWrapSwitch() {
 	on := a.softWrap
 	ui.Part("wrap")
-	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(), a.text.Editor.SoftWrap, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Cursor: gfx.PointerCursorHand}).
-		Pressed(ui.Look{}.Background(a.colors.Active))
+	button := ui.SwitchBase(&on, a.text.Editor.SoftWrap).
+		Size(shellHideSize, shellHideSize).Shrink(0).HitOutset(0, 0, 0, 0).
+		Radius(a.theme.Metrics.RadiusItem()).
+		Pressed(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	icon := a.colors.Subtle
 	if on {
 		button = button.Background(a.colors.Active)
@@ -190,8 +192,8 @@ func (a *App) softWrapSwitch() {
 		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
-	if button.Clicked() {
-		a.softWrap = !on
+	if button.Changed() {
+		a.softWrap = on
 	}
 }
 

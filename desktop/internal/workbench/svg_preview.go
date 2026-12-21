@@ -11,7 +11,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -142,6 +141,9 @@ func (a *App) svgActions(p *project, d *document, s *svgPreviewState, entry *pre
 	}
 	if a.svgInteractiveSwitch(s) {
 		ui.After(func() {
+			if !s.interactive && a.previews.siteFailed {
+				return
+			}
 			s.interactive = !s.interactive
 			if s.entry != nil {
 				s.entry.close()
@@ -168,8 +170,11 @@ func (a *App) svgInteractiveSwitch(s *svgPreviewState) bool {
 	}
 	on := s.interactive
 	ui.Part("interactive")
-	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Disabled: disabled, Cursor: gfx.PointerCursorHand})
+	button := ui.SwitchBase(&on, label).
+		Size(shellHideSize, shellHideSize).Shrink(0).HitOutset(0, 0, 0, 0).
+		Radius(a.theme.Metrics.RadiusItem()).
+		Disabled(disabled).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	iconColor := a.colors.Subtle
 	switch {
 	case disabled:
@@ -185,7 +190,7 @@ func (a *App) svgInteractiveSwitch(s *svgPreviewState) bool {
 			icon.StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 		}
 	})
-	return !disabled && button.Clicked()
+	return !disabled && button.Changed()
 }
 
 // svgWebPage is the page of d's picture, opened the first time it is shown and again after it
