@@ -152,6 +152,14 @@ func TestGitHistoryLocateBudgetExhaustedAndExhaustedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	activeCursor := first.NextCursor
+	defer func() {
+		if activeCursor != "" {
+			if _, closeErr := client.CloseGitHistoryCursor(ctx, repo, activeCursor); closeErr != nil {
+				t.Errorf("close cursor failed: %v", closeErr)
+			}
+		}
+	}()
 	if first.Found || !first.HasMore || first.NextCursor == "" || first.PagesLoaded != 1 {
 		t.Fatalf("expected budget exhaustion, got %+v", first)
 	}
@@ -167,13 +175,7 @@ func TestGitHistoryLocateBudgetExhaustedAndExhaustedHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.NextCursor != "" {
-		defer func() {
-			if _, closeErr := client.CloseGitHistoryCursor(ctx, repo, second.NextCursor); closeErr != nil {
-				t.Errorf("close cursor failed: %v", closeErr)
-			}
-		}()
-	}
+	activeCursor = second.NextCursor
 	if !second.Found {
 		t.Fatalf("follow-up locate did not find target %s: %+v", target, second)
 	}

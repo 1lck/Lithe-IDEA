@@ -340,11 +340,15 @@ func (a *App) loadMoreLogRepos(p *project) {
 			}
 			l.setMergedPaging(nextPending)
 			l.stagedMerge = merged
-			a.reproject(p, 0)
 			if queued := l.pendingLocateHash; queued != "" {
 				l.pendingLocateHash = ""
 				a.finishShowCommitInGitLog(p, queued)
+				if l.projStop == nil {
+					a.reproject(p, 0)
+				}
+				return true
 			}
+			a.reproject(p, 0)
 			return true
 		}}
 	})

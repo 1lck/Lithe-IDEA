@@ -402,13 +402,88 @@ func TestShowCommitInGitLogErrorLogsAndCancelsCleanly(t *testing.T) {
 		}
 	})
 
+	t.Run("deadline exceeded logs error and notifies", func(t *testing.T) {
+		logger := &locateCaptureLog{}
+		k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.locateFn = func(context.Context, core.GitHistoryLocateRequest) (core.GitHistoryLocateResponse, error) {
+			return core.GitHistoryLocateResponse{}, context.DeadlineExceeded
+		}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		p := h.openLog(t, dir)
+		h.app.notice = ""
+
+		h.app.showCommitInGitLog(p, target)
+		h.settleUntil("deadline exceeded logged", func() bool {
+			return !p.log.loadingMore && logger.find(operationFailedEvent, "git_history_locate", "") == 1
+		})
+		if !p.log.moreFailed {
+			t.Fatal("expected moreFailed=true on deadline exceeded")
+		}
+		if h.app.notice == "" {
+			t.Fatal("expected error notice on deadline exceeded")
+		}
+	})
+
+	t.Run("superseded non-cancel error logs backgroundFailed", func(t *testing.T) {
+		logger := &locateCaptureLog{}
+		started := make(chan struct{})
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		unblock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unblock()
+		var first sync.Once
+		k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.locateFn = func(ctx context.Context, req core.GitHistoryLocateRequest) (core.GitHistoryLocateResponse, error) {
+			isFirst := false
+			first.Do(func() { isFirst = true })
+			if isFirst {
+				close(started)
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return core.GitHistoryLocateResponse{}, ctx.Err()
+				}
+				return core.GitHistoryLocateResponse{}, &core.Error{Command: "git.historyLocate", Code: core.CodeProcessFailed, Message: "boom"}
+			}
+			return k.gitKernel.GitHistoryLocate(ctx, req)
+		}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		p := h.openLog(t, dir)
+
+		h.app.showCommitInGitLog(p, hashes[1])
+		wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		select {
+		case <-started:
+		case <-wait.Done():
+			t.Fatal("first locate never started")
+		}
+		h.app.showCommitInGitLog(p, target)
+		unblock()
+		h.settleUntil("superseded failure logged and next target selected", func() bool {
+			return !p.log.loadingMore && p.log.projStop == nil && logger.find(backgroundFailedEvent, "git_history_locate", "") == 1 && p.log.selected == target
+		})
+	})
+
 	t.Run("stale locate closes returned cursor", func(t *testing.T) {
 		started := make(chan struct{})
 		release := make(chan struct{})
+		var releaseOnce sync.Once
+		unblock := func() { releaseOnce.Do(func() { close(release) }) }
+		defer unblock()
+		stop, stopCancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer stopCancel()
 		k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 		k.locateFn = func(ctx context.Context, req core.GitHistoryLocateRequest) (core.GitHistoryLocateResponse, error) {
 			close(started)
-			<-release
+			// Simulate Core finishing with a cursor just after loadLog cancelled ctx.
+			select {
+			case <-release:
+			case <-stop.Done():
+				return core.GitHistoryLocateResponse{}, stop.Err()
+			}
 			return core.GitHistoryLocateResponse{
 				Found:      false,
 				HasMore:    true,
@@ -420,15 +495,13 @@ func TestShowCommitInGitLogErrorLogsAndCancelsCleanly(t *testing.T) {
 		p := h.openLog(t, dir)
 
 		h.app.showCommitInGitLog(p, target)
-		wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
 		select {
 		case <-started:
-		case <-wait.Done():
+		case <-stop.Done():
 			t.Fatal("locate request never started")
 		}
 		h.app.loadLog(p)
-		close(release)
+		unblock()
 		h.settleUntil("stale cursor closed", func() bool {
 			return slices.Contains(k.closedCursors(), "stale-locate-cursor") && !p.log.loading
 		})
@@ -441,12 +514,19 @@ func TestShowCommitInGitLogQueuesBehindInFlightLoadMore(t *testing.T) {
 
 	pageStarted := make(chan struct{})
 	releasePage := make(chan struct{})
+	var releaseOnce sync.Once
+	unblockPage := func() { releaseOnce.Do(func() { close(releasePage) }) }
+	defer unblockPage()
 	var pageOnce sync.Once
 	k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 	k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
 		if cursor != "" {
 			pageOnce.Do(func() { close(pageStarted) })
-			<-releasePage
+			select {
+			case <-releasePage:
+			case <-ctx.Done():
+				return core.GitHistoryPage{}, ctx.Err()
+			}
 		}
 		return k.gitKernel.GitHistoryPage(ctx, root, reference, cursor, limit, maxCommits, resumeToken...)
 	}
@@ -467,7 +547,7 @@ func TestShowCommitInGitLogQueuesBehindInFlightLoadMore(t *testing.T) {
 	if len(k.calls()) != 0 {
 		t.Fatalf("locate started while loadMoreLog was in flight: %v", k.calls())
 	}
-	close(releasePage)
+	unblockPage()
 	h.settleUntil("queued locate completes after loadMoreLog", func() bool {
 		return !p.log.loadingMore && p.log.projStop == nil && p.log.selected == target
 	})
@@ -494,6 +574,7 @@ func TestShowCommitInGitLogDeduplicatesLocatedCommits(t *testing.T) {
 	h := newHarness(t, k)
 	p := h.openLog(t, dir)
 	alreadyLoaded := p.log.commits[0]
+	k.mu.Lock()
 	prevFn := k.locateFn
 	k.locateFn = func(ctx context.Context, req core.GitHistoryLocateRequest) (core.GitHistoryLocateResponse, error) {
 		resp, err := prevFn(ctx, req)
@@ -502,6 +583,7 @@ func TestShowCommitInGitLogDeduplicatesLocatedCommits(t *testing.T) {
 		}
 		return resp, err
 	}
+	k.mu.Unlock()
 
 	h.app.showCommitInGitLog(p, target)
 	h.settleUntil("deduplicated locate completes", func() bool {
@@ -579,5 +661,133 @@ func TestShowCommitInGitLogInMultiRepoWalk(t *testing.T) {
 	})
 	if p.log.visibleRow(target) < 0 {
 		t.Fatalf("located multi-repo commit %s not visible", target)
+	}
+}
+
+func TestShowCommitInGitLogMultiRepoPrefersOwnWalkOnSharedHash(t *testing.T) {
+	sharedHash := strings.Repeat("b", 40)
+	nestedKey := sharedHash + "@nested"
+	ownKey := sharedHash + "@own"
+	walks := []logWalk{
+		{id: "own", own: true},
+		{id: "nested", own: false},
+	}
+	// Only nested has sharedHash loaded so far; lookup must miss so own walk is searched.
+	nestedOnly := gitLogState{
+		walks:   walks,
+		commits: []core.GitCommit{{Hash: sharedHash}},
+		origins: []logOrigin{{walk: 1, key: sharedHash}},
+		byHash:  map[string]int{sharedHash: 0},
+	}
+	if key, ok := nestedOnly.loadedCommitKey(sharedHash); ok {
+		t.Fatalf("loadedCommitKey matched nested walk key %q, want miss", key)
+	}
+	// Both walks have sharedHash; lookup must pick ownKey regardless of ordering.
+	both := gitLogState{
+		walks:   walks,
+		commits: []core.GitCommit{{Hash: sharedHash}, {Hash: sharedHash}},
+		origins: []logOrigin{{walk: 1, key: nestedKey}, {walk: 0, key: ownKey}},
+		byHash:  map[string]int{nestedKey: 0, ownKey: 1},
+	}
+	if key, ok := both.loadedCommitKey(sharedHash); !ok || key != ownKey {
+		t.Fatalf("loadedCommitKey = (%q, %v), want (%q, true)", key, ok, ownKey)
+	}
+}
+
+func TestShowCommitInGitLogMultiRepoQueuedHitInStagedMerge(t *testing.T) {
+	parent, ownHashes := buildFastImportRepo(t, 112, "main")
+	target := ownHashes[4]
+	nestedDir := filepath.Join(parent, "nested")
+	initNestedRepo(t, nestedDir)
+
+	pageStarted := make(chan struct{})
+	releasePage := make(chan struct{})
+	var releaseOnce sync.Once
+	unblockPage := func() { releaseOnce.Do(func() { close(releasePage) }) }
+	defer unblockPage()
+	var gateOnce sync.Once
+
+	k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+		if cursor != "" && root == parent {
+			gateOnce.Do(func() { close(pageStarted) })
+			select {
+			case <-releasePage:
+			case <-ctx.Done():
+				return core.GitHistoryPage{}, ctx.Err()
+			}
+		}
+		return k.gitKernel.GitHistoryPage(ctx, root, reference, cursor, limit, maxCommits, resumeToken...)
+	}
+
+	h := newHarness(t, k)
+	p := h.openLog(t, parent)
+	nestedID := repositoryID(t, p, "nested")
+	ownID := p.ownID()
+	h.app.chooseLogRepos(p, []string{ownID, nestedID})
+	h.settleUntil("multi-repo log loaded", func() bool {
+		return !p.log.loading && p.walksSeveral() && p.log.projStop == nil
+	})
+
+	h.app.loadMoreLog(p)
+	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case <-pageStarted:
+	case <-wait.Done():
+		t.Fatal("multi-repo loadMoreLog never reached pager")
+	}
+	h.app.showCommitInGitLog(p, target)
+	unblockPage()
+	h.settleUntil("queued multi-repo target found from stagedMerge", func() bool {
+		return !p.log.loadingMore && p.log.projStop == nil && p.log.selected == target
+	})
+	if len(k.calls()) != 0 {
+		t.Fatalf("expected stagedMerge hit without extra git.historyLocate call, got %d calls", len(k.calls()))
+	}
+	if p.log.visibleRow(target) < 0 {
+		t.Fatalf("target %s not visible after stagedMerge publish", target)
+	}
+}
+
+func TestShowCommitInGitLogMultiRepoLimitReachedClosesCursor(t *testing.T) {
+	parent, ownHashes := buildFastImportRepo(t, 112, "main")
+	target := ownHashes[4]
+	nestedDir := filepath.Join(parent, "nested")
+	initNestedRepo(t, nestedDir)
+
+	logger := &locateCaptureLog{}
+	k := &locateWrapperKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	k.locateFn = func(ctx context.Context, req core.GitHistoryLocateRequest) (core.GitHistoryLocateResponse, error) {
+		commits := make([]core.GitCommit, 200)
+		for i := range commits {
+			commits[i] = core.GitCommit{Hash: fmt.Sprintf("%040x", i+1), ParentHashes: []string{}}
+		}
+		return core.GitHistoryLocateResponse{
+			Found:      false,
+			HasMore:    true,
+			NextCursor: "limit-reached-cursor",
+			Commits:    commits,
+		}, nil
+	}
+	h := newHarness(t, k)
+	h.app.logSink = logger
+	h.app.settings.GitLogMergedLimit = 150
+	p := h.openLog(t, parent)
+	nestedID := repositoryID(t, p, "nested")
+	ownID := p.ownID()
+	h.app.chooseLogRepos(p, []string{ownID, nestedID})
+	h.settleUntil("multi-repo log loaded", func() bool {
+		return !p.log.loading && p.walksSeveral() && p.log.projStop == nil
+	})
+	h.app.showCommitInGitLog(p, target)
+	h.settleUntil("multi-repo limit reached closes cursor", func() bool {
+		return !p.log.loadingMore && logger.find(operationRejectedEvent, "git_history_locate", "limit_reached") == 1
+	})
+	if !slices.Contains(k.closedCursors(), "limit-reached-cursor") {
+		t.Fatalf("expected limit-reached-cursor closed, got %v", k.closedCursors())
+	}
+	if !p.log.limitReached {
+		t.Fatal("expected limitReached=true when merged limit is exhausted")
 	}
 }

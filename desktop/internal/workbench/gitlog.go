@@ -869,6 +869,8 @@ func (a *App) reproject(p *project, delay time.Duration) {
 			}
 			if err != nil {
 				l.projFailed = true
+				l.pendingSelectAfterReproject = ""
+				l.pendingRevealHash = ""
 				a.operationFailed("git_log_project", err)
 				a.notifyError(a.text.Git.Failed(err.Error()))
 				return

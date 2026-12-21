@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -40,16 +41,41 @@ func normalizeCommitHash(hash string) string {
 	return strings.ToLower(strings.TrimSpace(hash))
 }
 
+func ownWalkIndex(walks []logWalk) int {
+	for i := range walks {
+		if walks[i].own {
+			return i
+		}
+	}
+	return -1
+}
+
+// findCommitKeyInOrigins resolves hash within a merged commit slice, restricting matches to
+// the project's own walk when present so a nested repository sharing the same hash never
+// hijacks a jump originating from the project's own repository.
+func findCommitKeyInOrigins(walks []logWalk, commits []core.GitCommit, origins []logOrigin, hash string) (string, bool) {
+	targetWalk := ownWalkIndex(walks)
+	for i, commit := range commits {
+		if i >= len(origins) {
+			break
+		}
+		if !strings.EqualFold(commit.Hash, hash) {
+			continue
+		}
+		if targetWalk >= 0 && origins[i].walk != targetWalk {
+			continue
+		}
+		return origins[i].key, true
+	}
+	return "", false
+}
+
 func (l *gitLogState) loadedCommitKey(hash string) (string, bool) {
+	if l.origins != nil {
+		return findCommitKeyInOrigins(l.walks, l.commits, l.origins, hash)
+	}
 	if _, ok := l.byHash[hash]; ok {
 		return hash, true
-	}
-	if l.origins != nil {
-		for i, commit := range l.commits {
-			if strings.EqualFold(commit.Hash, hash) && i < len(l.origins) {
-				return l.origins[i].key, true
-			}
-		}
 	}
 	return "", false
 }
@@ -62,29 +88,39 @@ func (l *gitLogState) clearPendingLocate() {
 	l.locateReloads = 0
 }
 
-// appendUniqueCommits copies existing before appending commits not already indexed in byHash
-// so concurrent readers of the previous snapshot keep seeing its immutable prefix.
-func appendUniqueCommits(existing []core.GitCommit, byHash map[string]int, incoming []core.GitCommit) ([]core.GitCommit, map[string]int, int) {
-	if byHash == nil {
-		byHash = indexCommits(existing)
-	}
+// appendUniqueSlice copies existing before appending commits whose hash is not already known,
+// keeping concurrent readers of the previous snapshot on its immutable prefix.
+func appendUniqueSlice(existing, incoming []core.GitCommit, known func(string) bool, record func(string, int)) ([]core.GitCommit, int) {
 	added := 0
 	var out []core.GitCommit
 	for _, commit := range incoming {
-		if _, exists := byHash[commit.Hash]; exists {
+		if known(commit.Hash) {
 			continue
 		}
 		if out == nil {
 			out = make([]core.GitCommit, len(existing), len(existing)+len(incoming))
 			copy(out, existing)
 		}
-		byHash[commit.Hash] = len(out)
+		record(commit.Hash, len(out))
 		out = append(out, commit)
 		added++
 	}
 	if out == nil {
-		return existing, byHash, 0
+		return existing, 0
 	}
+	return out, added
+}
+
+func appendUniqueCommits(existing []core.GitCommit, byHash map[string]int, incoming []core.GitCommit) ([]core.GitCommit, map[string]int, int) {
+	if byHash == nil {
+		byHash = indexCommits(existing)
+	}
+	out, added := appendUniqueSlice(
+		existing,
+		incoming,
+		func(hash string) bool { _, ok := byHash[hash]; return ok },
+		func(hash string, idx int) { byHash[hash] = idx },
+	)
 	return out, byHash, added
 }
 
@@ -93,24 +129,12 @@ func appendUniqueWalkCommits(existing, incoming []core.GitCommit) ([]core.GitCom
 	for _, commit := range existing {
 		seen[commit.Hash] = struct{}{}
 	}
-	added := 0
-	var out []core.GitCommit
-	for _, commit := range incoming {
-		if _, exists := seen[commit.Hash]; exists {
-			continue
-		}
-		if out == nil {
-			out = make([]core.GitCommit, len(existing), len(existing)+len(incoming))
-			copy(out, existing)
-		}
-		seen[commit.Hash] = struct{}{}
-		out = append(out, commit)
-		added++
-	}
-	if out == nil {
-		return existing, 0
-	}
-	return out, added
+	return appendUniqueSlice(
+		existing,
+		incoming,
+		func(hash string) bool { _, ok := seen[hash]; return ok },
+		func(hash string, _ int) { seen[hash] = struct{}{} },
+	)
 }
 
 func (a *App) logLocatePagesLimit() int {
@@ -176,6 +200,18 @@ func (a *App) finishShowCommitInGitLog(p *project, target string) {
 		}
 		return
 	}
+	if l.stagedMerge != nil {
+		if key, ok := findCommitKeyInOrigins(l.walks, l.stagedMerge.commits, l.stagedMerge.origins, target); ok {
+			l.clearPendingLocate()
+			if l.filtered() {
+				a.clearLogFilters(p)
+			}
+			l.pendingSelectAfterReproject = key
+			l.pendingRevealHash = key
+			a.reproject(p, 0)
+			return
+		}
+	}
 	if l.loadingMore {
 		l.pendingLocateHash = target
 		return
@@ -188,14 +224,7 @@ func (a *App) finishShowCommitInGitLog(p *project, target string) {
 		return
 	}
 	if !l.hasMore || l.cursor == "" {
-		if l.reference != "" && l.locateReloads < logLocateMaxReloads {
-			reloads := l.locateReloads + 1
-			l.reference, l.referenceLabel = "", ""
-			a.loadLog(p)
-			if l.loading {
-				l.pendingSelectHash = target
-				l.locateReloads = reloads
-			}
+		if a.reloadLogWithoutReference(p, target) {
 			return
 		}
 		a.reportLocateNotFound(target)
@@ -207,6 +236,63 @@ func (a *App) finishShowCommitInGitLog(p *project, target string) {
 		return
 	}
 	a.locateCommitInSingleRepoLog(p, locator, target)
+}
+
+func (a *App) reloadLogWithoutReference(p *project, target string) bool {
+	l := &p.log
+	if l.reference == "" || l.locateReloads >= logLocateMaxReloads {
+		return false
+	}
+	reloads := l.locateReloads + 1
+	l.reference, l.referenceLabel, l.refSelected = "", "", ""
+	a.loadLog(p)
+	if l.loading {
+		l.pendingSelectHash = target
+		l.locateReloads = reloads
+	}
+	return true
+}
+
+func (a *App) handleLocateFailure(p *project, err error) bool {
+	l := &p.log
+	next := l.pendingLocateHash
+	l.pendingLocateHash = ""
+	// log-exempt: 用户取消：取消或替换 Git 历史定位请求后不记录失败。
+	if errors.Is(err, context.Canceled) {
+		if next != "" {
+			a.finishShowCommitInGitLog(p, next)
+		}
+		return false
+	}
+	l.moreFailed = true
+	if next != "" {
+		a.backgroundFailed("git_history_locate", err)
+		a.finishShowCommitInGitLog(p, next)
+		return false
+	}
+	a.operationFailed("git_history_locate", err)
+	a.notifyError(a.text.Git.Failed(err.Error()))
+	return false
+}
+
+func (a *App) handleLocateHistoryChanged(p *project, target string) bool {
+	l := &p.log
+	next := l.pendingLocateHash
+	l.pendingLocateHash = ""
+	if next == "" {
+		next = target
+	}
+	if l.locateReloads < logLocateMaxReloads {
+		reloads := l.locateReloads + 1
+		a.loadLog(p)
+		if l.loading {
+			l.pendingSelectHash = next
+			l.locateReloads = reloads
+		}
+		return false
+	}
+	a.reportLocateNotFound(next)
+	return false
 }
 
 func (a *App) locateCommitInSingleRepoLog(p *project, locator historyLocator, target string) {
@@ -240,41 +326,10 @@ func (a *App) locateCommitInSingleRepoLog(p *project, locator historyLocator, ta
 			l.stopGitLogRead()
 			l.loadingMore = false
 			if err != nil {
-				// log-exempt: 用户取消：取消或替换 Git 历史定位请求后不记录失败。
-				if errors.Is(err, context.Canceled) {
-					if next := l.pendingLocateHash; next != "" {
-						l.pendingLocateHash = ""
-						a.finishShowCommitInGitLog(p, next)
-					}
-					return false
-				}
-				l.moreFailed = true
-				if next := l.pendingLocateHash; next != "" {
-					l.pendingLocateHash = ""
-					a.finishShowCommitInGitLog(p, next)
-					return false
-				}
-				a.operationFailed("git_history_locate", err)
-				a.notifyError(a.text.Git.Failed(err.Error()))
-				return false
+				return a.handleLocateFailure(p, err)
 			}
 			if resp.HistoryChanged {
-				next := l.pendingLocateHash
-				l.pendingLocateHash = ""
-				if next == "" {
-					next = target
-				}
-				if l.locateReloads < logLocateMaxReloads {
-					reloads := l.locateReloads + 1
-					a.loadLog(p)
-					if l.loading {
-						l.pendingSelectHash = next
-						l.locateReloads = reloads
-					}
-					return false
-				}
-				a.reportLocateNotFound(next)
-				return false
+				return a.handleLocateHistoryChanged(p, target)
 			}
 			l.commits, l.byHash, _ = appendUniqueCommits(l.commits, l.byHash, resp.Commits)
 			if len(l.window) < len(l.commits) {
@@ -301,14 +356,7 @@ func (a *App) locateCommitInSingleRepoLog(p *project, locator historyLocator, ta
 				a.reproject(p, 0)
 				return true
 			}
-			if !resp.HasMore && l.reference != "" && l.locateReloads < logLocateMaxReloads {
-				reloads := l.locateReloads + 1
-				l.reference, l.referenceLabel = "", ""
-				a.loadLog(p)
-				if l.loading {
-					l.pendingSelectHash = target
-					l.locateReloads = reloads
-				}
+			if !resp.HasMore && a.reloadLogWithoutReference(p, target) {
 				return false
 			}
 			a.reproject(p, 0)
@@ -324,13 +372,7 @@ func (a *App) locateCommitInSingleRepoLog(p *project, locator historyLocator, ta
 
 func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 	l := &p.log
-	walkIdx := -1
-	for i := range l.walks {
-		if l.walks[i].own {
-			walkIdx = i
-			break
-		}
-	}
+	walkIdx := ownWalkIndex(l.walks)
 	if walkIdx < 0 {
 		if p.git.isRepository() && l.locateReloads < logLocateMaxReloads {
 			reloads := l.locateReloads + 1
@@ -346,12 +388,17 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 	}
 	w := l.walks[walkIdx]
 	if w.complete || w.cursor == "" {
+		if w.capped {
+			a.reportLocateLimitReached(walkCommits(l.walks))
+			return
+		}
 		a.reportLocateNotFound(target)
 		return
 	}
-	room := a.gitLogMergedLimit() - walkCommits(l.walks)
+	mergedLimit := a.gitLogMergedLimit()
+	room := mergedLimit - walkCommits(l.walks)
 	if room <= 0 {
-		a.reportLocateNotFound(target)
+		a.reportLocateLimitReached(walkCommits(l.walks))
 		return
 	}
 	limit := logPageSize
@@ -372,10 +419,11 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 	l.moreFailed = false
 	gen := l.gen
 	owner := p.ctx
+	kernel := a.kernel
 	walks := slices.Clone(l.walks)
-	mergedLimit := a.gitLogMergedLimit()
 
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
+		closeCursor := a.logCursorCloser(ctx, kernel)
 		resp, err := locator.GitHistoryLocate(ctx, core.GitHistoryLocateRequest{
 			Root:        w.root,
 			Order:       "date",
@@ -391,10 +439,18 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 		if err == nil && !resp.HistoryChanged {
 			updated := &walks[walkIdx]
 			updated.commits, _ = appendUniqueWalkCommits(updated.commits, resp.Commits)
+			if resp.HasMore && mergedLimit-walkCommits(walks) <= 0 {
+				if resp.NextCursor != "" {
+					closeCursor(w.root, resp.NextCursor)
+				}
+				resp.NextCursor = ""
+				resp.ResumeToken = ""
+				resp.HasMore = false
+				updated.capped = true
+			}
 			updated.cursor = resp.NextCursor
 			updated.resumeToken = resp.ResumeToken
 			updated.complete = !resp.HasMore
-			updated.capped = updated.capped || (resp.HasMore && mergedLimit-walkCommits(walks) <= 0)
 			commits, origins, pending, mErr := mergeLogWalks(ctx, merger, walks)
 			if mErr != nil {
 				mergeErr = mErr
@@ -410,45 +466,28 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 			l.stopGitLogRead()
 			l.loadingMore = false
 			if err != nil {
-				// log-exempt: 用户取消：取消或替换 Git 历史定位请求后不记录失败。
-				if errors.Is(err, context.Canceled) {
-					if next := l.pendingLocateHash; next != "" {
-						l.pendingLocateHash = ""
-						a.finishShowCommitInGitLog(p, next)
-					}
-					return false
-				}
-				l.moreFailed = true
-				if next := l.pendingLocateHash; next != "" {
-					l.pendingLocateHash = ""
-					a.finishShowCommitInGitLog(p, next)
-					return false
-				}
-				a.operationFailed("git_history_locate", err)
-				a.notifyError(a.text.Git.Failed(err.Error()))
-				return false
+				return a.handleLocateFailure(p, err)
 			}
 			if resp.HistoryChanged {
-				next := l.pendingLocateHash
-				l.pendingLocateHash = ""
-				if next == "" {
-					next = target
-				}
-				if l.locateReloads < logLocateMaxReloads {
-					reloads := l.locateReloads + 1
-					a.loadLog(p)
-					if l.loading {
-						l.pendingSelectHash = next
-						l.locateReloads = reloads
-					}
-					return false
-				}
-				a.reportLocateNotFound(next)
-				return false
+				return a.handleLocateHistoryChanged(p, target)
 			}
 			l.walks = walks
 			if mergeErr != nil {
+				next := l.pendingLocateHash
+				l.pendingLocateHash = ""
+				// log-exempt: 用户取消：取消或替换 Git 历史归并定位请求后不记录失败。
+				if errors.Is(mergeErr, context.Canceled) {
+					if next != "" {
+						a.finishShowCommitInGitLog(p, next)
+					}
+					return true
+				}
 				l.moreFailed = true
+				if next != "" {
+					a.backgroundFailed("git_history_locate", mergeErr)
+					a.finishShowCommitInGitLog(p, next)
+					return true
+				}
 				a.operationFailed("git_history_locate", mergeErr)
 				a.notifyError(a.text.Git.Failed(mergeErr.Error()))
 				return true
@@ -459,18 +498,13 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 
 			if next := l.pendingLocateHash; next != "" {
 				l.pendingLocateHash = ""
-				a.reproject(p, 0)
 				a.finishShowCommitInGitLog(p, next)
+				if l.projStop == nil {
+					a.reproject(p, 0)
+				}
 				return true
 			}
-			foundKey := ""
-			for i, origin := range merged.origins {
-				if origin.walk == walkIdx && strings.EqualFold(merged.commits[i].Hash, target) {
-					foundKey = origin.key
-					break
-				}
-			}
-			if foundKey != "" {
+			if foundKey, ok := findCommitKeyInOrigins(l.walks, merged.commits, merged.origins, target); ok {
 				l.locateReloads = 0
 				if l.filtered() {
 					a.clearLogFilters(p)
@@ -481,8 +515,10 @@ func (a *App) locateCommitInMultiRepoLog(p *project, target string) {
 				return true
 			}
 			a.reproject(p, 0)
-			if resp.HasMore && mergedLimit-walkCommits(l.walks) > 0 {
+			if resp.HasMore {
 				a.reportLocateBudgetExhausted(target)
+			} else if l.walks[walkIdx].capped {
+				a.reportLocateLimitReached(walkCommits(l.walks))
 			} else {
 				a.reportLocateNotFound(target)
 			}
@@ -499,4 +535,9 @@ func (a *App) reportLocateNotFound(target string) {
 func (a *App) reportLocateBudgetExhausted(target string) {
 	a.operationRejected("git_history_locate", "budget_exhausted")
 	a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.git.log.commitNotLoadedWithinBudget", map[string]string{"hash": shortHash(target)}))
+}
+
+func (a *App) reportLocateLimitReached(count int) {
+	a.operationRejected("git_history_locate", "limit_reached")
+	a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.git.log.limitReached", map[string]string{"count": strconv.Itoa(count)}))
 }
