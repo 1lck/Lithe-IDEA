@@ -806,15 +806,15 @@ func TestExecutableLayoutHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "sdk")
 	exe := filepath.Join(home, "bin", "tool")
 	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
-	got, ok := executableLayoutHome(exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
-	if !ok || got != home {
+	got, ok, err := executableLayoutHome(t.Context(), core.NewClient(), exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
+	if err != nil || !ok || got != home {
 		t.Fatalf("executableLayoutHome(%q) = %q, %v; want %q, true", exe, got, ok, home)
 	}
-	if _, ok := executableLayoutHome(filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
+	if _, ok, _ := executableLayoutHome(t.Context(), core.NewClient(), filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
 		t.Fatal("unexpected layout match for non-matching path")
 	}
 	if runtime.GOOS != "windows" {
-		if _, ok := executableLayoutHome("/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
+		if _, ok, _ := executableLayoutHome(t.Context(), core.NewClient(), "/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
 			t.Fatal("unexpected layout match with empty home prefix")
 		}
 	}

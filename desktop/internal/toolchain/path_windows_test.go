@@ -187,8 +187,8 @@ func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			home, ok := executableLayoutHome(test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false)
-			if !ok || home != test.home {
+			home, ok, err := executableLayoutHome(t.Context(), core.NewClient(), test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false)
+			if err != nil || !ok || home != test.home {
 				t.Fatalf("home = %q, %v; want %q", home, ok, test.home)
 			}
 		})

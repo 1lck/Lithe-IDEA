@@ -522,7 +522,11 @@ type preparedTool struct {
 // otherwise consider, and never for workspace executables unless projectCodeAllowed is true.
 func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, maxAncestors int, projectCodeAllowed bool, options Options, fixed *Fixed, preResolvedPin *core.ToolchainPinResolution) (preparedTool, *core.ToolchainPin, string, error) {
 	if fixed != nil && fixed.Home != "" && fixed.Executable == "" && workspace.observe(fixed.Home).Kind == "file" {
-		if home, ok := executableLayoutHome(fixed.Home, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
+		home, ok, err := executableLayoutHome(ctx, kernel, fixed.Home, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive)
+		if err != nil {
+			return preparedTool{definition: definition, fixed: fixed}, nil, "", err
+		}
+		if ok {
 			fixed = &Fixed{Home: home}
 		}
 	}
@@ -618,7 +622,11 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	if !options.Global && workspace.root != "" {
 		observeProjectFiles(workspace, directory, maxAncestors, planned)
 	}
-	prepared.commandHomes = commandHomes(workspace, definition)
+	shellHomes, err := commandHomes(ctx, kernel, workspace, definition)
+	if err != nil {
+		return prepared, nil, "", err
+	}
+	prepared.commandHomes = shellHomes
 	for _, home := range uniqueSorted(evidenceHomes) {
 		workspace.observeToolHome(home, definition)
 	}
@@ -881,53 +889,56 @@ func declaredEnvironment(planned core.ToolchainDiscoveryPlanTool, environment ma
 }
 
 // commandHomes maps each declared shell command to the installation home its
-// found executable belongs to. Core owns the ordering; this only reports where
-// the shell found the command.
-func commandHomes(workspace *workspace, definition core.ToolchainToolDefinition) map[string]string {
+// found executable belongs to. Core owns the ordering and which layout matches;
+// this only reports where the shell found the command.
+func commandHomes(ctx context.Context, kernel Kernel, workspace *workspace, definition core.ToolchainToolDefinition) (map[string]string, error) {
 	homes := make(map[string]string)
 	for _, command := range definition.Commands {
 		executable, err := workspace.lookup(command)
 		if err != nil || executable == "" {
 			continue
 		}
-		if home, ok := executableLayoutHome(executable, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
+		home, ok, err := executableLayoutHome(ctx, kernel, executable, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			homes[command] = home
 		}
 	}
-	return homes
+	return homes, nil
+}
+
+// executableLayoutClassifier is the part of the kernel that names the installation root an
+// executable path belongs to. Core's client implements it; a kernel that does not reads no layout.
+type executableLayoutClassifier interface {
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 }
 
 // executableLayoutHome maps an executable path back to the installation root
 // whose declared layout it matches. Settings accepts the executable path a user
-// enters, while Core continues to store and validate the home.
-func executableLayoutHome(executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool) {
-	executable = filepath.Clean(executable)
-	for _, layout := range layouts {
-		if !platformMatches(layout.Platforms, platform) {
-			continue
-		}
-		suffix := string(filepath.Separator) + filepath.FromSlash(layout.Path)
-		if len(executable) < len(suffix) {
-			continue
-		}
-		tail := executable[len(executable)-len(suffix):]
-		matched := tail == suffix
-		if !caseSensitive {
-			matched = strings.EqualFold(tail, suffix)
-		}
-		if !matched {
-			continue
-		}
-		home := executable[:len(executable)-len(suffix)]
-		if home == "" {
-			continue
-		}
-		if volume := filepath.VolumeName(home); volume != "" && home == volume {
-			return home + string(filepath.Separator), true
-		}
-		return filepath.Clean(home), true
+// enters, while Core continues to store and validate the home. Core decides
+// which layout matches, with the separators and case rules of the platform the
+// workspace was observed on.
+func executableLayoutHome(ctx context.Context, kernel Kernel, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error) {
+	classifier, ok := kernel.(executableLayoutClassifier)
+	if !ok {
+		return "", false, nil
 	}
-	return "", false
+	home, ok, err := classifier.ToolchainExecutableLayoutHome(ctx, executable, layouts, platform, caseSensitive)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	return nativeLayoutHome(home, platform), true, nil
+}
+
+// nativeLayoutHome renders Core's `/`-separated home with the separators of the platform the
+// workspace was observed on, so the host can observe and store it.
+func nativeLayoutHome(home, platform string) string {
+	if platform != "windows" {
+		return home
+	}
+	return strings.ReplaceAll(home, "/", `\`)
 }
 
 func valuesOf(values map[string]string) []string {
