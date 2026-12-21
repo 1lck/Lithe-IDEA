@@ -521,13 +521,14 @@ func (a *App) scheduleGitObservation(p *project) {
 		}
 		if full {
 			return func(a *App) {
-				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync})
+				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
 			}
 		}
 		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
 		scope.nestedStructural = scope.nestedStructural || nestedResync || gitMetadataPathsAffectRepos(metadata, paths, events, err)
+		scope.ignoreRule = scope.ignoreRule || nestedResync || gitMetadataPathsAffectIndexing(metadata, paths, events, err)
 		return func(a *App) { a.finishGitObservation(p, scope) }
 	})
 }
@@ -661,7 +662,7 @@ func (a *App) resumeGitObservation() {
 // again, the history (commits, refs, HEAD, config) moved, the repository was replaced and
 // must be resolved again, or repository topology / ignore rules changed.
 type gitChangeScope struct {
-	status, history, restart, nestedStructural bool
+	status, history, restart, nestedStructural, ignoreRule bool
 }
 
 // gitScopeOf maps Core's classification to a scope. A nil events slice is a full rescan
@@ -669,7 +670,7 @@ type gitChangeScope struct {
 // the status (staging changes it) but not the history.
 func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 	if events == nil || err != nil {
-		return gitChangeScope{status: true, history: true}
+		return gitChangeScope{status: true, history: true, ignoreRule: true}
 	}
 	var scope gitChangeScope
 	for _, e := range events {
@@ -680,6 +681,7 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 			scope.status = true
 			scope.history = true
 			scope.nestedStructural = true
+			scope.ignoreRule = true
 		case "metadata":
 			scope.status = true
 			if !e.IndexOnly {
@@ -694,6 +696,16 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 // repository topology or ignore rules (HEAD, config, info/exclude, worktrees, modules).
 // Plain index writes, refs, and commit logs return false.
 func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
+	return gitMetadataPathsMatch(metadata, paths, events, err, true)
+}
+
+// gitMetadataPathsAffectIndexing reports whether any observed Git metadata path can affect
+// Git ignore evaluation in Core (HEAD, config, info, or info/exclude).
+func gitMetadataPathsAffectIndexing(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
+	return gitMetadataPathsMatch(metadata, paths, events, err, false)
+}
+
+func gitMetadataPathsMatch(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error, includeTopology bool) bool {
 	if events == nil || err != nil {
 		return true
 	}
@@ -716,9 +728,10 @@ func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []strin
 			first := parts[0]
 			switch {
 			case pathSegmentEquals(first, "HEAD", ignoreCase),
-				pathSegmentEquals(first, "config", ignoreCase),
-				pathSegmentEquals(first, "worktrees", ignoreCase),
-				pathSegmentEquals(first, "modules", ignoreCase):
+				pathSegmentEquals(first, "config", ignoreCase):
+				return true
+			case includeTopology && (pathSegmentEquals(first, "worktrees", ignoreCase) ||
+				pathSegmentEquals(first, "modules", ignoreCase)):
 				return true
 			case pathSegmentEquals(first, "info", ignoreCase):
 				if len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase) {
@@ -742,12 +755,16 @@ func (a *App) finishGitObservation(p *project, scope gitChangeScope) {
 		// The repository itself moved: resolve it again and watch its new roots.
 		a.closeGitObservation(p)
 		a.startGitObservation(p)
-		if !p.safeMode() {
+		if !p.safeMode() && !a.refreshGitIndexing(p) {
 			a.loadNestedRepos(p)
 		}
 		return
 	}
-	if scope.nestedStructural && !p.safeMode() {
+	indexingRefreshed := false
+	if scope.ignoreRule && !p.safeMode() {
+		indexingRefreshed = a.refreshGitIndexing(p)
+	}
+	if scope.nestedStructural && !p.safeMode() && !indexingRefreshed {
 		a.loadNestedRepos(p)
 	}
 	if scope.history {

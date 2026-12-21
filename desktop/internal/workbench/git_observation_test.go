@@ -34,9 +34,10 @@ func TestGitScopeSeparatesIndexFromHistory(t *testing.T) {
 	}{
 		{"index only", []core.GitMetadataEvent{{Kind: "metadata", IndexOnly: true}}, gitChangeScope{status: true}},
 		{"commit", []core.GitMetadataEvent{{Kind: "metadata"}}, gitChangeScope{status: true, history: true}},
+		{"ignore rule", []core.GitMetadataEvent{{Kind: "ignoreRule"}}, gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}},
 		{"repository moved", []core.GitMetadataEvent{{Kind: "context"}}, gitChangeScope{restart: true}},
 		{"nothing relevant", []core.GitMetadataEvent{{Kind: "ignored"}}, gitChangeScope{}},
-		{"classification failed", nil, gitChangeScope{status: true, history: true}},
+		{"classification failed", nil, gitChangeScope{status: true, history: true, ignoreRule: true}},
 	}
 	for _, tc := range cases {
 		err := error(nil)
@@ -46,6 +47,39 @@ func TestGitScopeSeparatesIndexFromHistory(t *testing.T) {
 		if got := gitScopeOf(tc.events, err); got != tc.want {
 			t.Errorf("%s: scope = %+v, want %+v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestGitMetadataPathsAffectIndexing(t *testing.T) {
+	meta := core.GitMetadataContext{
+		RepositoryRoot:     "/repo",
+		GitDirectory:       "/repo/.git/worktrees/wt",
+		GitCommonDirectory: "/repo/.git",
+	}
+	events := []core.GitMetadataEvent{{Kind: "metadata"}}
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"common info exclude", "/repo/.git/info/exclude", true},
+		{"common info dir", "/repo/.git/info", true},
+		{"common config", "/repo/.git/config", true},
+		{"worktree HEAD", "/repo/.git/worktrees/wt/HEAD", true},
+		{"worktree index", "/repo/.git/worktrees/wt/index", false},
+		{"worktree index lock", "/repo/.git/worktrees/wt/index.lock", false},
+		{"refs heads main", "/repo/.git/refs/heads/main", false},
+		{"objects entry", "/repo/.git/objects/ab/cdef", false},
+		{"worktrees dir", "/repo/.git/worktrees/other", false},
+		{"modules dir", "/repo/.git/modules/sub", false},
+	}
+	for _, tc := range cases {
+		if got := gitMetadataPathsAffectIndexing(meta, []string{tc.path}, events, nil); got != tc.want {
+			t.Errorf("%s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
+		}
+	}
+	if !gitMetadataPathsAffectIndexing(meta, []string{"/repo/.git/index"}, nil, errTest) {
+		t.Error("classification failure must request indexing refresh")
 	}
 }
 

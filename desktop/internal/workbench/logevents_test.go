@@ -103,6 +103,7 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{operationRejectedLevel, operationRejectedEvent, operationRejectedFields("workspace_search", "invalid_result_path")},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("workspace_search_incremental_update", errWatchEventsLost)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("workspace_search_incremental_update", errWatchEventLimit)},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("workspace_indexing_refresh", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_marker_watch", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_marker_refresh", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_detection", failure)},

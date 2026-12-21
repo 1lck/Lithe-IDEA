@@ -41,6 +41,20 @@ func (c *Client) ConfigureIndexing(ctx context.Context, root, owner string, poli
 	return status, err
 }
 
+// RefreshIndexing invalidates cached external Git ignore decisions and search
+// caches for a live owner/revision lease without changing preferences,
+// replacing release tokens, or reviving a closed lease.
+func (c *Client) RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (IndexingStatus, error) {
+	payload := struct {
+		Root     string `json:"root"`
+		OwnerID  string `json:"ownerId"`
+		Revision uint64 `json:"revision"`
+	}{root, owner, revision}
+	var status IndexingStatus
+	err := c.Execute(ctx, "workspace.refreshIndexing", payload, &status)
+	return status, err
+}
+
 // ReleaseIndexing gives up owner's lease on root, given the revision it last saw. The
 // last lease to go retires the policy and clears the root's indexes.
 func (c *Client) ReleaseIndexing(ctx context.Context, root, owner string, revision uint64) (bool, error) {
