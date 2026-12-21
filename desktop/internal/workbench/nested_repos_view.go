@@ -34,7 +34,7 @@ func (a *App) drawRepositoryHeader(p *project, group core.WorkspaceChangeGroup, 
 			})
 		}
 		ui.Row().Grow(1).Shrink(1).Items(ui.Center).Gap(changeTreeGap).Children(func() {
-			if a.treeCheckbox(&all, group.Name).Disabled(p.commit.busy || group.Staging == nil).Clicked() && group.Staging != nil {
+			if a.treeCheckbox(&all, group.Name).Disabled(p.commit.busy || group.Staging == nil || p.nestedRepoUnavailable(id)).Clicked() && group.Staging != nil {
 				plan := *group.Staging
 				ui.After(func() { a.applyStaging(p, id, plan) })
 			}

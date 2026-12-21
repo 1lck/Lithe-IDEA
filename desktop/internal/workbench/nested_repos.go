@@ -169,7 +169,7 @@ func applyWorkspaceStatusMerge(
 			})
 		case core.WorkspaceStatusPrevious:
 			prev, hasPrev := prevByID[entry.Root]
-			if !hasPrev {
+			if read.err == nil || !hasPrev {
 				return nil, false
 			}
 			merged = append(merged, nestedRepo{
@@ -184,6 +184,9 @@ func applyWorkspaceStatusMerge(
 				err:       read.err,
 			})
 		case core.WorkspaceStatusMissing:
+			if read.err == nil {
+				return nil, false
+			}
 			merged = append(merged, nestedRepo{
 				id:   read.entry.ID,
 				name: read.entry.Name,
@@ -926,11 +929,20 @@ func (a *App) showRepositoryChangesOf(p *project, full string) {
 	a.showChanges()
 }
 
+// nestedRepoUnavailable reports whether id names a nested repository whose latest status read failed.
+func (p *project) nestedRepoUnavailable(id string) bool {
+	if p.isOwnID(id) {
+		return false
+	}
+	repo, ok := p.nested.repo(id)
+	return !ok || repo.err != nil
+}
+
 // applyStaging writes Core's staging plan of the repository with ID id, as a click on the
 // checkbox of its group asks.
 func (a *App) applyStaging(p *project, id string, plan core.StagingPlan) {
 	root := p.rootOf(id)
-	if p.commit.busy || root == "" || len(plan.Paths) == 0 {
+	if p.commit.busy || root == "" || len(plan.Paths) == 0 || p.nestedRepoUnavailable(id) {
 		return
 	}
 	a.writeRepositoryStaging(p, id, root, plan.Operation == core.StageChanges, plan.Paths)
@@ -939,7 +951,7 @@ func (a *App) applyStaging(p *project, id string, plan core.StagingPlan) {
 // stageNestedChange stages or unstages one change of the nested repository repo, as the
 // checkbox of its row asks.
 func (a *App) stageNestedChange(p *project, repo nestedRepo, change core.GitChange) {
-	if p.commit.busy || !change.CanToggleStaging {
+	if p.commit.busy || !change.CanToggleStaging || p.nestedRepoUnavailable(repo.id) {
 		return
 	}
 	a.writeRepositoryStaging(p, repo.id, repo.root, stagesChange(change), change.StagingPaths())
@@ -948,7 +960,7 @@ func (a *App) stageNestedChange(p *project, repo nestedRepo, change core.GitChan
 // stageNestedChanges stages every change in changes of the nested repository repo, or unstages
 // them all when they are all staged, as the checkbox of a folder row asks.
 func (a *App) stageNestedChanges(p *project, repo nestedRepo, changes []core.GitChange) {
-	if p.commit.busy || len(changes) == 0 {
+	if p.commit.busy || len(changes) == 0 || p.nestedRepoUnavailable(repo.id) {
 		return
 	}
 	if allStaged(changes) {
@@ -995,6 +1007,9 @@ func (a *App) stageWorkspace(p *project, plan core.WorkspaceStageAll) {
 	}
 	var writes []write
 	for _, repo := range plan.Repositories {
+		if p.nestedRepoUnavailable(repo.ID) {
+			continue
+		}
 		if root := p.rootOf(repo.ID); root != "" && len(repo.Paths) > 0 {
 			writes = append(writes, write{root: root, paths: repo.Paths})
 		}
