@@ -823,3 +823,44 @@ func TestLSPActivationPolicyLifecycleScopeAndExtraTransitions(t *testing.T) {
 		t.Fatalf("detachPluginServer disturbed unrelated language: %+v", otherState)
 	}
 }
+
+func TestPluginStateRetentionFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.StateRetentionFailed == nil {
+		t.Fatal("openPlugins did not wire StateRetentionFailed")
+	}
+	const secretPath = "/private/secret-workspace-path/state-entry"
+	h.app.plugins.StateRetentionFailed(context.Background(), &os.PathError{
+		Op:   "remove",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_state_retention" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("state retention failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}

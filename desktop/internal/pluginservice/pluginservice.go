@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
@@ -61,6 +62,7 @@ type Kernel interface {
 	DecodeDebugBackendConfiguration(ctx context.Context, manifest json.RawMessage, params json.RawMessage) (core.DebugBackendStart, error)
 	DecodeOutputLinkResolution(ctx context.Context, reply json.RawMessage) (*core.OutputLocation, error)
 	DecodePluginLanguageServerLaunch(ctx context.Context, manifest json.RawMessage, languageID string, directories core.PluginBackendDirectories, answer json.RawMessage) (core.PluginBackendPlan, error)
+	PlanLanguageServerStateRetention(ctx context.Context, request core.LanguageServerStateRetentionRequest) ([]string, error)
 	RecordPluginOperation(ctx context.Context, operation core.PluginOperation) error
 }
 
@@ -166,6 +168,12 @@ type Service struct {
 	// RunCleanupFailed reports a failure removing a run's temporary directory.
 	// Production always wires the owning log boundary before starting runs.
 	RunCleanupFailed func(ctx context.Context, err error)
+	// StateRetentionFailed reports a failure refreshing, planning, or removing
+	// per-workspace language server state directories. Production always wires
+	// the owning log boundary.
+	StateRetentionFailed func(ctx context.Context, err error)
+	// now overrides the wall clock for deterministic retention tests.
+	now func() time.Time
 	// kernel reads what only Core can validate, such as a plugin's grammar.
 	kernel      Kernel
 	preferences *store.Store

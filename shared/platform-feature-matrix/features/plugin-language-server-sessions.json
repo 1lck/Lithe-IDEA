@@ -5,15 +5,18 @@
   "capability": "插件解析语言服务启动计划，转发所属会话的请求与通知，并显示准备状态。",
   "owner": "Extensions",
   "verification": "用合成后端与语言服务替身解析启动计划，核对选择的工具、请求通知、状态和虚拟文档；取消、重开项目和停用插件后拒绝旧会话访问并释放进程与临时目录。",
-  "notes": "本地工作区接入会话和独立可写状态目录；未见远程插件会话与工作区状态保留清理的完整接入，不能把创建目录视为已具备清理策略。",
+  "notes": "本地工作区已接入会话、独立可写状态目录与按工作区状态保留清理（plugins.languageServers.stateRetention，含启动刷新时间戳、多窗口活动保护、符号链接/非常规文件防护与失败脱敏日志，已在 macOS 无头测试验证）；远程插件会话及 Windows/Linux 原生验证仍待补齐。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_session.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/backends.go",
+      "desktop/internal/pluginservice/state_retention.go",
+      "desktop/internal/pluginservice/state_retention_test.go",
       "desktop/internal/pluginservice/hostmethods_test.go"
     ]
   },
@@ -21,10 +24,13 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_session.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/backends.go",
+      "desktop/internal/pluginservice/state_retention.go",
+      "desktop/internal/pluginservice/state_retention_test.go",
       "desktop/internal/pluginservice/hostmethods_test.go"
     ]
   },
@@ -32,10 +38,13 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/plugin_session.go",
       "desktop/internal/pluginservice/backendlaunch.go",
       "desktop/internal/pluginservice/languagesession.go",
       "desktop/internal/pluginservice/hostmethods.go",
       "desktop/internal/pluginservice/backends.go",
+      "desktop/internal/pluginservice/state_retention.go",
+      "desktop/internal/pluginservice/state_retention_test.go",
       "desktop/internal/pluginservice/hostmethods_test.go"
     ]
   },

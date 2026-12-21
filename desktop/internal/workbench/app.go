@@ -1499,6 +1499,9 @@ func (a *App) openPlugins(options Options) {
 	service.RunCleanupFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "run_temporary_cleanup", err)
 	}
+	service.StateRetentionFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "language_server_state_retention", documentLogError(err))
+	}
 	if err := service.StartupLeftoversError(); err != nil {
 		a.backgroundFailed("process_ledger_leftovers", err)
 	}
