@@ -196,6 +196,10 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		UninstallPlugin: func(id string) {
 			a.post(func(a *App) { a.uninstallPlugin(id) })
 		},
+		NativeTrusted: a.nativeTrusted,
+		RevokeNativeTrust: func(id string) {
+			a.post(func(a *App) { a.revokeNativeTrust(id) })
+		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {

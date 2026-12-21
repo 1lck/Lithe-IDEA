@@ -2,6 +2,7 @@ package plugintrust
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -90,6 +91,32 @@ func TestNativeTrustBindsToPackageDigest(t *testing.T) {
 	}
 	if ok, err := trust.Trusted("dev.lithe.test.panel", testDigestB); err != nil || !ok {
 		t.Fatalf("re-trust did not honour the new digest: %v", err)
+	}
+}
+
+func TestNativeTrustAllListsRememberedPlugins(t *testing.T) {
+	preferences := store.At(t.TempDir())
+	t.Cleanup(func() { forgetLoaded(t, preferences) })
+	trust := NewNativeTrust(preferences)
+	if ids, err := trust.All(); err != nil || len(ids) != 0 {
+		t.Fatalf("fresh preferences listed %v: %v", ids, err)
+	}
+	if err := trust.Trust("dev.lithe.test.b", testDigestA); err != nil {
+		t.Fatal(err)
+	}
+	if err := trust.Trust("dev.lithe.test.a", testDigestB); err != nil {
+		t.Fatal(err)
+	}
+	forgetLoaded(t, preferences)
+	ids, err := NewNativeTrust(preferences).All()
+	if err != nil || !slices.Equal(ids, []string{"dev.lithe.test.a", "dev.lithe.test.b"}) {
+		t.Fatalf("All = %v, %v", ids, err)
+	}
+	if err := trust.Revoke("dev.lithe.test.a"); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := trust.All(); err != nil || !slices.Equal(ids, []string{"dev.lithe.test.b"}) {
+		t.Fatalf("All after revoke = %v, %v", ids, err)
 	}
 }
 

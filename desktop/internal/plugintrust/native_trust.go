@@ -3,6 +3,7 @@ package plugintrust
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -59,6 +60,24 @@ func (n *NativeTrust) Present(id string) (bool, error) {
 	}
 	_, ok := ids[id]
 	return ok, nil
+}
+
+// All lists the plugin IDs with a remembered grant, reading the file on first
+// use. The digest each is bound to is not reported: a caller showing a revoke
+// entry only needs to know a grant exists.
+func (n *NativeTrust) All() ([]string, error) {
+	nativeTrust.Lock()
+	defer nativeTrust.Unlock()
+	ids, err := n.load()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ids))
+	for id := range ids {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // Trusted reports whether id is trusted at exactly this package digest, reading

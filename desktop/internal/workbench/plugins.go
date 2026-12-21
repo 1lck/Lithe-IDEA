@@ -39,9 +39,11 @@ func (a *App) refreshPluginState() {
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
-		err = errors.Join(err, factsErr)
+		trusted, trustErr := a.plugins.NativeTrustedPlugins()
+		err = errors.Join(err, factsErr, trustErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
+			a.storeNativeTrust(trusted)
 			if err != nil {
 				a.backgroundFailed("plugin_list", err)
 				if entries == nil {
@@ -67,6 +69,74 @@ func (a *App) refreshPluginState() {
 			a.pluginState.Store(&states)
 			if changed && a.settingsWindow != nil {
 				a.settingsWindow.PluginRegistryChanged()
+			}
+		}
+	})
+}
+
+// storeNativeTrust replaces the remembered native-trust set the plugin page reads.
+func (a *App) storeNativeTrust(ids []string) {
+	set := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+	a.pluginNativeTrust.Store(&set)
+}
+
+// nativeTrusted reports from memory whether the user granted id an always-trust
+// grant for its native views. It is read while the settings window paints.
+func (a *App) nativeTrusted(id string) bool {
+	set := a.pluginNativeTrust.Load()
+	if set == nil {
+		return false
+	}
+	_, ok := (*set)[id]
+	return ok
+}
+
+// nativeTrustPersisted refreshes the remembered native-trust set after an always-trust
+// grant was written, so an open plugin page shows the revoke entry. It runs on a worker.
+func (a *App) nativeTrustPersisted() {
+	if a.plugins == nil {
+		return
+	}
+	trusted, err := a.plugins.NativeTrustedPlugins()
+	a.post(func(a *App) {
+		if err != nil {
+			a.backgroundFailed("plugin_native_trust", err)
+			return
+		}
+		a.storeNativeTrust(trusted)
+		if a.settingsWindow != nil {
+			a.settingsWindow.Invalidate()
+		}
+	})
+}
+
+// revokeNativeTrust forgets the user's always-trust grant for id's native views,
+// so the plugin's next native view asks again, and repaints the plugin page.
+func (a *App) revokeNativeTrust(id string) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+		err := a.plugins.RevokeNativeTrust(id)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_trust", err)
+				return
+			}
+			set := make(map[string]struct{})
+			if current := a.pluginNativeTrust.Load(); current != nil {
+				for trusted := range *current {
+					if trusted != id {
+						set[trusted] = struct{}{}
+					}
+				}
+			}
+			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
 			}
 		}
 	})

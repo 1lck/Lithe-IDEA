@@ -17,7 +17,11 @@
     {"id": "desktop.nativeView.copy", "description": "Copy button beside a consent detail value", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.copied", "description": "Copy button after the value was copied", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.dismissed", "description": "Native view placeholder after consent was cancelled", "platforms": ["desktop"]},
-    {"id": "desktop.nativeView.authorize", "description": "Button that reopens the native consent dialog", "platforms": ["desktop"]}
+    {"id": "desktop.nativeView.authorize", "description": "Button that reopens the native consent dialog", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.trustSection", "description": "Heading of the native-code trust entry on the plugin Permissions tab", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.trustedState", "description": "Line stating the user granted this plugin package an always-trust grant", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.revoke", "description": "Button that revokes the always-trust grant for a plugin's native views", "platforms": ["desktop"]},
+    {"id": "desktop.nativeView.revokeHelp", "description": "Tooltip explaining what revoking the native-code trust does", "platforms": ["desktop"]}
   ],
   "locales": {
     "en-US": {
@@ -37,7 +41,11 @@
       "desktop.nativeView.copy": "Copy",
       "desktop.nativeView.copied": "Copied",
       "desktop.nativeView.dismissed": "Native code was not allowed, so this view isn’t running.",
-      "desktop.nativeView.authorize": "Review and allow…"
+      "desktop.nativeView.authorize": "Review and allow…",
+      "desktop.nativeView.trustSection": "Native code",
+      "desktop.nativeView.trustedState": "You set this package to always allow its native views.",
+      "desktop.nativeView.revoke": "Revoke",
+      "desktop.nativeView.revokeHelp": "The next time this plugin shows a native view, Lithe asks again."
     },
     "zh-CN": {
       "desktop.nativeView.title": "允许运行原生代码？",
@@ -56,7 +64,11 @@
       "desktop.nativeView.copy": "复制",
       "desktop.nativeView.copied": "已复制",
       "desktop.nativeView.dismissed": "未允许运行原生代码，此视图未运行。",
-      "desktop.nativeView.authorize": "查看并授权…"
+      "desktop.nativeView.authorize": "查看并授权…",
+      "desktop.nativeView.trustSection": "原生代码",
+      "desktop.nativeView.trustedState": "你已将此插件包设为始终允许运行原生视图。",
+      "desktop.nativeView.revoke": "撤销",
+      "desktop.nativeView.revokeHelp": "撤销后，此插件下次显示原生视图时会重新询问。"
     }
   }
 }

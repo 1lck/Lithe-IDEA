@@ -73,6 +73,24 @@ func (s *Service) NativeCandidate(source NativeSource) bool {
 	return trusted || !loaded
 }
 
+// NativeTrustedPlugins lists the plugin IDs the user granted an always-trust
+// grant for native views. The plugin page shows a revoke entry for each.
+func (s *Service) NativeTrustedPlugins() ([]string, error) {
+	if s == nil {
+		return nil, ErrAssembly
+	}
+	return plugintrust.NewNativeTrust(s.preferences).All()
+}
+
+// RevokeNativeTrust forgets the user's always-trust grant for a plugin's native
+// views, so the next showing asks again. Revoking an untrusted plugin is a no-op.
+func (s *Service) RevokeNativeTrust(id string) error {
+	if s == nil {
+		return ErrAssembly
+	}
+	return plugintrust.NewNativeTrust(s.preferences).Revoke(id)
+}
+
 // Normalize only the projected view identity, never the signed manifest bytes.
 func nativeViewIdentity(view core.PluginNativeView) core.PluginNativeView {
 	const defaultMaxPending = 64

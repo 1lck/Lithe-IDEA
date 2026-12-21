@@ -1190,6 +1190,28 @@ func (w *window) installedPermissions(language i18n.Language, fact PluginFacts) 
 			ui.KeyInt(1000 + index)
 			w.installedProgram(language, fact, program)
 		}
+		w.installedNativeTrust(language, fact)
+	})
+}
+
+// installedNativeTrust is the native-code trust entry: shown only for a plugin the
+// user granted an always-trust grant for its native views, it states the grant and
+// offers to revoke it, so the plugin's next native view asks again. Plugins trusted
+// by the release table (official, silent) have no user grant and so no entry.
+func (w *window) installedNativeTrust(language i18n.Language, fact PluginFacts) {
+	if w.ctrl.opts.NativeTrusted == nil || w.ctrl.opts.RevokeNativeTrust == nil || !w.ctrl.opts.NativeTrusted(fact.ID) {
+		return
+	}
+	ui.Part("native-trust")
+	ui.Column().FillWidth().Gap(6).PadTop(14).Children(func() {
+		ui.Text(i18n.Shared(language, "desktop.nativeView.trustSection")).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text)
+		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
+			ui.Wrap(i18n.Shared(language, "desktop.nativeView.trustedState")).FontSize(12).Color(w.pal.muted).Grow(1).Shrink(1).MinWidth(0)
+			if ui.Button(i18n.Shared(language, "desktop.nativeView.revoke")).Outline().XSmall().Shrink(0).
+				Tooltip(i18n.Shared(language, "desktop.nativeView.revokeHelp")).Clicked() {
+				w.ctrl.opts.RevokeNativeTrust(fact.ID)
+			}
+		})
 	})
 }
 

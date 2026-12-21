@@ -476,6 +476,13 @@ type Options struct {
 	CommandInstalls CommandInstaller
 	// UninstallPlugin removes the installed version of a plugin.
 	UninstallPlugin func(id string)
+	// NativeTrusted reports whether the user granted this plugin an always-trust grant
+	// for its native views, so the Permissions tab shows a revoke entry. It is read while
+	// painting, so it answers from memory. Nil hides the entry.
+	NativeTrusted func(id string) bool
+	// RevokeNativeTrust forgets that grant, so the plugin's next native view asks again.
+	// It runs on the window's thread and hands the work to its owner.
+	RevokeNativeTrust func(id string)
 	// PluginReleases lists the published releases source names, newest first, for the
 	// Installed tab's changelog. supported is false, with no error, when the repository is not
 	// one it can read releases from. It runs on a worker and must return when ctx is done; nil

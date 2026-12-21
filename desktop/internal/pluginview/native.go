@@ -30,7 +30,10 @@ type NativeOptions struct {
 	Context     context.Context
 	Wake        func()
 	Failed      func(error)
-	Go          func(func())
+	// Persisted runs on the worker after an always-trust grant was written, so the
+	// host can refresh what it shows about the plugin's trust.
+	Persisted func()
+	Go        func(func())
 }
 
 type nativeSession interface {
@@ -210,8 +213,14 @@ func (v *Native) frame() {
 	}
 	if persist := load.persist; err == nil && persist != nil {
 		v.opts.Go(func() {
-			if err := persist(); err != nil && v.opts.Failed != nil {
-				v.opts.Failed(errors.Join(errors.New("native view trust could not be saved"), err))
+			if err := persist(); err != nil {
+				if v.opts.Failed != nil {
+					v.opts.Failed(errors.Join(errors.New("native view trust could not be saved"), err))
+				}
+				return
+			}
+			if v.opts.Persisted != nil {
+				v.opts.Persisted()
 			}
 		})
 	}
