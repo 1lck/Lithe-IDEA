@@ -476,6 +476,7 @@ func TestDebugRemoteAttachAsksBeforeConnectingAndLoopbackDoesNot(t *testing.T) {
 	h.app.debugAttach.host.SetText("debug.example.test")
 	h.app.startDebug(p)
 	awaitStateWithin(t, h, 20*time.Second, "the second confirmation", func() bool { return p.debug.remote != nil })
+	h.settle()
 	h.clickNamed(h.app.text.Debug.RemoteCancel)
 	if p.debug.remote != nil || p.debug.activeSession() != nil {
 		t.Fatal("cancelling the prompt did not drop the attach")

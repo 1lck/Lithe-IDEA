@@ -208,6 +208,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
+		"debug.validateAdapterEndpoint",
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
@@ -250,6 +251,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.refreshIndexing"); wire == nil || err != nil {
 		t.Fatalf("workspace.refreshIndexing = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["build.decodeDiagnostics"] {
+		t.Fatal("build.decodeDiagnostics canonicalizes reported paths against the workspace filesystem and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "build.decodeDiagnostics"); wire == nil || err != nil {
+		t.Fatalf("build.decodeDiagnostics = %+v, %v, want the binding", wire, err)
 	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.orderEntries"); wire != nil || err != nil {
 		t.Fatalf("workspace.orderEntries = %+v, %v, want no binding", wire, err)

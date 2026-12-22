@@ -949,6 +949,7 @@ func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances 
 	p.build.pluginIgnoredPaths = pluginIgnoredPaths
 	a.applyStaticModelErrors(instances)
 	p.build.instances = instances
+	a.pruneBuildDiagnostics(instances)
 	p.tree.clearModuleRoots()
 	for _, instance := range instances {
 		if instance.modelLoaded {
@@ -1602,6 +1603,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 		}
 	}
 	captured := *instance
+	startGen := p.build.generation
 	kernel := a.kernel
 	messages := a.text.Build
 	logs := a.logSink
@@ -1618,7 +1620,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		if plan.Provider == nil {
-			if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages, logs); err != nil {
+			if err := a.runCommandTask(ctx, prepare, p, op, kernel, captured, plan, messages, logs, true, startGen); err != nil {
 				return func(a *App) { a.finishBuildError(p, op, err) }
 			}
 			return nil
@@ -1627,7 +1629,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		a.runProviderOperation(ctx, prepare, p, op, client, plan)
+		a.runProviderOperation(ctx, prepare, p, op, kernel, captured, startGen, client, plan)
 		return nil
 	})
 	return op, nil
@@ -1636,20 +1638,24 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 // runCommandTask expands a command plan through Core, resolves the build tool
 // in Core's candidate order, and runs it as a host-owned process. prepare is ctx ending also
 // when the operation is stopped; the process runs under ctx and ends through Stop.
-func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages, logs core.LogEmitter) error {
+func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages, logs core.LogEmitter, decodeDiagnostics bool, startGen uint64) error {
 	execution, err := a.resolveBuildExecutable(prepare, p, instance, messages)
 	if err != nil {
 		return err
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	span := startRunProcessSpan(ctx, logs, execution.Executable)
+	var diagOut buildDiagnosticOutput
 	process, err := buildprocess.Start(ctx, buildprocess.Spec{
 		Kind:             processledger.KindBuild,
 		Executable:       execution.Executable,
 		Arguments:        plan.Arguments,
 		WorkingDirectory: workingDirectory,
 		Environment:      applyToolchainSelection(plan.Environment, execution.selection()),
-	}, func(_ buildprocess.Stream, text string) {
+	}, func(stream buildprocess.Stream, text string) {
+		if decodeDiagnostics {
+			diagOut.append(stream, text)
+		}
 		a.streamBuildOutput(p, op, text)
 	})
 	if err != nil {
@@ -1659,7 +1665,17 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 	a.post(func(a *App) { a.attachProcess(p, op, process) })
 	err = process.Wait()
 	span.finishExit(ctx, op, err, err)
-	a.post(func(a *App) { a.finishBuildRun(p, op, err) })
+	var decoded []core.BuildDiagnostic
+	applyDiag := false
+	if decodeDiagnostics {
+		decoded, applyDiag = a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagOut.text())
+	}
+	a.post(func(a *App) {
+		if applyDiag {
+			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)
+		}
+		a.finishBuildRun(p, op, err)
+	})
 	return nil
 }
 
@@ -1995,6 +2011,7 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 		Environment:      entry.Environment,
 	}
 	captured := *instance
+	kernel := a.kernel
 	messages := a.text.Build
 	logs := a.logSink
 	op := a.beginRunOperation(p, entry.Name, "", "entry:"+instanceID+"/"+entryID, restartWithInstance(instance.ID, func(a *App, p *project) {
@@ -2006,7 +2023,7 @@ func (a *App) startBuildEntry(p *project, instanceID, entryID string) {
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		if err := a.runCommandTask(ctx, prepare, p, op, captured, plan, messages, logs); err != nil {
+		if err := a.runCommandTask(ctx, prepare, p, op, kernel, captured, plan, messages, logs, false, 0); err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
 		return nil
@@ -2310,7 +2327,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		a.post(func(a *App) { a.attachRequest(p, op, client, operation, false) })
 		// The provider builds before it answers; what it prints meanwhile, such as a compile
 		// error, is the run's console output, which the user reads when the preparation fails.
-		result, _, err := a.awaitProviderOperation(prepare, p, op, operation)
+		result, _, err := a.awaitProviderOperation(prepare, p, op, operation, nil)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
@@ -2398,33 +2415,53 @@ func (a *App) attachRequest(p *project, op *buildOperation, client *buildprovide
 // the bounded window output. prepare ends also when the operation is stopped and bounds only the
 // request's start; once the provider accepted it, a stop cancels it and the terminal answer
 // still ends the operation, so a replacement cannot start before the provider answered.
-func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op *buildOperation, client *buildprovider.Client, plan core.BuildPlan) {
+func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, startGen uint64, client *buildprovider.Client, plan core.BuildPlan) {
 	operation, err := client.Execute(prepare, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 	if err != nil {
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
 	a.post(func(a *App) { a.attachRequest(p, op, client, operation, true) })
-	result, sawProgress, err := a.awaitProviderOperation(ctx, p, op, operation)
+	var diagOut buildDiagnosticOutput
+	result, sawProgress, err := a.awaitProviderOperation(ctx, p, op, operation, func(text string) {
+		diagOut.append(buildprocess.Stdout, text)
+	})
 	if err != nil {
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
-	if !sawProgress {
-		var execution struct {
-			Output string `json:"output"`
-		}
-		if json.Unmarshal(result, &execution) == nil && execution.Output != "" {
-			a.streamBuildOutput(p, op, execution.Output)
+	var execution struct {
+		Output string `json:"output"`
+	}
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &execution); err != nil {
+			a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(err))
 		}
 	}
-	a.post(func(a *App) { a.finishBuildTask(p, op, result) })
+	if !sawProgress && execution.Output != "" {
+		a.streamBuildOutput(p, op, execution.Output)
+	}
+	diagText := diagOut.text()
+	if execution.Output != "" {
+		// Core contract: result.output holds the complete bounded diagnostic text,
+		// so prefer it over progress chunks that may have been dropped under backpressure.
+		var finalOut buildDiagnosticOutput
+		finalOut.append(buildprocess.Stdout, execution.Output)
+		diagText = finalOut.text()
+	}
+	decoded, applyDiag := a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagText)
+	a.post(func(a *App) {
+		if applyDiag {
+			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)
+		}
+		a.finishBuildTask(p, op, result)
+	})
 }
 
 // awaitProviderOperation waits for the provider's answer to operation and meanwhile shows its
 // progress as op's: output in op's console, messages as the window's status. sawOutput says
 // whether any progress carried output. It runs off the window thread.
-func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildOperation, operation *buildprovider.Operation) (result json.RawMessage, sawOutput bool, err error) {
+func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildOperation, operation *buildprovider.Operation, onOutput func(string)) (result json.RawMessage, sawOutput bool, err error) {
 	for {
 		select {
 		case progress, ok := <-operation.Progress():
@@ -2434,6 +2471,9 @@ func (a *App) awaitProviderOperation(ctx context.Context, p *project, op *buildO
 			}
 			if progress.Output != "" {
 				sawOutput = true
+				if onOutput != nil {
+					onOutput(progress.Output)
+				}
 				a.streamBuildOutput(p, op, progress.Output)
 			}
 			if progress.Message != "" {
@@ -2679,6 +2719,9 @@ func (a *App) invalidateBuild(p *project) {
 		modelLoadSeq:         modelLoadSeq,
 	}
 	p.tree.clearModuleRoots()
+	if a.project == p {
+		a.clearAllBuildDiagnostics()
+	}
 }
 
 // streamBuildOutput decodes text op wrote, on the goroutine that read it, and posts the decoded
