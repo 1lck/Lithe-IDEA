@@ -288,7 +288,7 @@ func (t *Terminal) Pump(events, budgetUS uint32) error {
 	}
 	t.consumeWake()
 	t.callbacks.readProgress.Store(false)
-	err := terminalCall("pump", t.plugin.pump, t.slot.InstancePointer(), uintptr(events), uintptr(budgetUS))
+	err := terminalPump(t.plugin.pump, t.slot.InstancePointer(), events, budgetUS)
 	// Providers may consume output on a continuation tick without waking
 	// again. Neither readiness alone nor writing replies implies new pixels.
 	if t.callbacks.readProgress.Load() {
@@ -335,7 +335,7 @@ func (t *Terminal) beginCloseLocked(reason uint32) error {
 	}
 	t.closing = true
 	t.callbacks.draining.Store(true)
-	return terminalCall("begin_close", t.plugin.beginClose, t.slot.InstancePointer(), uintptr(reason))
+	return terminalBeginClose(t.plugin.beginClose, t.slot.InstancePointer(), reason)
 }
 
 // Close also handles cancellation before Start. Retry on ErrTerminalBusy or

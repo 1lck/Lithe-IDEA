@@ -2,10 +2,8 @@ package nativeplugin
 
 import (
 	"errors"
-	"runtime"
 	"unicode"
 	"unicode/utf8"
-	"unsafe"
 )
 
 // TerminalFeatures excludes session bits: those are fixed by the selection.
@@ -70,7 +68,7 @@ func (t *Terminal) Find() error {
 		return err
 	}
 	defer t.mu.Unlock()
-	err := terminalCall("find", t.extras.find, t.slot.InstancePointer())
+	err := terminalAction("find", t.extras.find, t.slot.InstancePointer())
 	if err == nil {
 		t.invalidate()
 	} else if t.module.find != 0 {
@@ -84,7 +82,7 @@ func (t *Terminal) Clear() error {
 		return err
 	}
 	defer t.mu.Unlock()
-	if err := terminalCall("clear", t.extras.clear, t.slot.InstancePointer()); err != nil {
+	if err := terminalAction("clear", t.extras.clear, t.slot.InstancePointer()); err != nil {
 		return err
 	}
 	t.invalidate()
@@ -118,12 +116,8 @@ func terminalText(op string, fn, instance uintptr, limit int) (string, error) {
 		return "", errors.New("nativeplugin: invalid terminal text budget")
 	}
 	buf := make([]byte, limit)
-	var n uint32
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	pins.Pin(&buf[0])
-	pins.Pin(&n)
-	if err := terminalCall(op, fn, instance, uintptr(unsafe.Pointer(&buf[0])), uintptr(limit), uintptr(unsafe.Pointer(&n))); err != nil {
+	n, err := terminalOutput(op, fn, instance, buf)
+	if err != nil {
 		return "", err
 	}
 	if n > uint32(limit) {
@@ -161,11 +155,7 @@ func (t *Terminal) Prefill(text string) error {
 	if text == "" {
 		return nil
 	}
-	data := []byte(text)
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	pins.Pin(&data[0])
-	if err := terminalCall("prefill", t.extras.prefill, t.slot.InstancePointer(), uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); err != nil {
+	if err := terminalPrefill(t.extras.prefill, t.slot.InstancePointer(), text); err != nil {
 		return err
 	}
 	t.invalidate()
