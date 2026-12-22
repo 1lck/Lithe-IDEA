@@ -53,7 +53,18 @@ func (v *View) Layout(area gfx.Rect, scale float32, focused bool) error {
 		scale = 1
 	}
 	dimension := func(n float32) uint32 { return uint32(max(1, math.Round(float64(n)))) }
-	return v.Viewport(nativeplugin.TerminalViewport{Width: dimension(area.Width), Height: dimension(area.Height), WidthPX: dimension(area.Width * scale), HeightPX: dimension(area.Height * scale), Scale: scale, Visible: true, Focused: focused})
+	origin := func(n float32) float32 {
+		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+			return 0
+		}
+		return n
+	}
+	return v.Viewport(nativeplugin.TerminalViewport{
+		Width: dimension(area.Width), Height: dimension(area.Height),
+		WidthPX: dimension(area.Width * scale), HeightPX: dimension(area.Height * scale),
+		Scale: scale, OriginX: origin(area.X), OriginY: origin(area.Y),
+		Visible: true, Focused: focused,
+	})
 }
 
 // View declares the provider's own Viva controls. The host must not also
