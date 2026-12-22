@@ -73,7 +73,7 @@ func (a *App) drawSyncDialog(p *project) {
 func (a *App) syncDialogOf(p *project, title, description string, body, footer func()) {
 	open := true
 	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth}, body, footer) {
-		ui.After(func() { p.log.sync.dialog = syncDialogNone })
+		ui.After(func() { p.log.sync.closeDialog() })
 	}
 }
 
@@ -101,30 +101,41 @@ func (a *App) drawFetchDialog(p *project) {
 			all := !s.onlyRemote
 			if ui.Checkbox(&all, t.AllRemotes).Disabled(busy).Clicked() && !busy {
 				s.onlyRemote = !all
+				s.fetchPlanErr = ""
 			}
 			if s.onlyRemote {
-				submitted = ui.TextField(&s.remote, t.RemoteName, t.RemoteName).FillWidth().Disabled(busy).Submitted()
+				field := ui.TextField(&s.remote, t.RemoteName, t.RemoteName).FillWidth().Disabled(busy)
+				if !busy && field.Changed() {
+					s.fetchPlanErr = ""
+				}
+				submitted = field.Submitted()
 			}
 			prune := !s.keepStale
 			if ui.Checkbox(&prune, t.Prune).Disabled(busy).Clicked() && !busy {
 				s.keepStale = !prune
+				s.fetchPlanErr = ""
 			}
 			submodules := []string{t.Inherit, t.No, t.OnDemand, t.Yes}
 			subChoice := s.submodules
 			ui.Select(&subChoice, syncChoiceIndexes, func(i int) string { return submodules[i] }).Label(t.Submodules).FillWidth().Disabled(busy)
 			if !busy && subChoice != s.submodules {
 				s.submodules = subChoice
+				s.fetchPlanErr = ""
 			}
 			tags := []string{t.Inherit, t.TagsAll, t.TagsNone, t.TagsPrune}
 			tagChoice := s.tags
 			ui.Select(&tagChoice, syncChoiceIndexes, func(i int) string { return tags[i] }).Label(t.Tags).FillWidth().Disabled(busy)
 			if !busy && tagChoice != s.tags {
 				s.tags = tagChoice
+				s.fetchPlanErr = ""
+			}
+			if s.fetchPlanErr != "" {
+				ui.Paragraph(s.fetchPlanErr, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
 		})
 	}, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
-			ui.After(func() { s.dialog = syncDialogNone })
+			ui.After(func() { s.closeDialog() })
 		}
 		if ui.Button(t.FetchButton).Primary().Disabled(!ready).Clicked() && ready {
 			ui.After(func() { a.submitFetchOptions(p) })
