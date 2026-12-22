@@ -15,6 +15,7 @@ func (p *project) unloadBuildModel(instance *buildInstance) {
 		p.tree.changeModuleRoots(instance.Model.Projects, -1)
 	}
 	instance.presentModuleRoots = nil
+	instance.syncFingerprint = ""
 }
 
 // changeModuleRoots applies one model's addition or removal. Several models can
@@ -110,6 +111,18 @@ func (p *project) isBuildMarkerFile(filePath string) bool {
 	if p == nil || filePath == "" {
 		return false
 	}
+	if rel, err := filepath.Rel(p.root, filePath); err == nil && !strings.HasPrefix(rel, "..") {
+		if normalized := normalizeWatchRelPath(rel); normalized != "" {
+			if _, ok := p.build.syncWatchPaths[normalized]; ok {
+				return true
+			}
+			for i := range p.build.instances {
+				if slices.Contains(p.build.instances[i].Markers, normalized) {
+					return true
+				}
+			}
+		}
+	}
 	name := filepath.Base(filePath)
 	if _, ok := p.build.markerNames[name]; ok {
 		return true
@@ -151,7 +164,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 			continue
 		}
 		p.revokeBuildTests(instance.ID)
-		if !slices.Contains(instance.Markers, name) {
+		if !instanceMatchesWatchedFile(*instance, relative, name) {
 			continue
 		}
 		key := buildMarkerReloadKey{instanceID: instance.ID, rel: relative}
