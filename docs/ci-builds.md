@@ -65,6 +65,16 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 - 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包在 `ubuntu-22.04` / `ubuntu-22.04-arm` 上通过 `scripts/ci/common/linux-glibc228-env.sh` 进入 `almalinux:8.10`（glibc 2.28）容器构建，并由 `scripts/desktop/verify/verify-linux-glibc.mjs` 检查 ELF 符号不超过 `GLIBC_2.28`，其运行时图形库依赖仍按 `desktop/viva.toml` 与 `scripts/install/linux.sh` 声明验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
 - 本地复现与 CI 相同的检查见 [`desktop-getting-started.md`](development/desktop-getting-started.md) 的“提交前检查”。
 
+### 发布用的 Viva 版本
+
+AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是跟随 [Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的最新提交。`prepare` 运行 [follow-viva.sh](../scripts/desktop/follow-viva.sh) 解析一次提交，打包和签名更新源的作业各自在一次性检出里把 `go.mod`、`go.sum` 改到同一个提交，所以一次运行只有一个 Viva 版本。实际提交写在运行摘要里，也能用 `go version -m <程序>` 从安装包读出。仓库里的固定版本不变，本地构建、`make run` 和 PR 检查仍然使用它。
+
+- 固定版本与最新提交的 `capi/viva.h` 不同时，`prepare` 直接失败。原生插件按固定版本的头文件编译，换了头文件就无法加载，要先用 PR 升级 `desktop/` 和 `module/` 的固定版本。
+- 读不到 Lithe-viva 时给出警告，改用固定版本。
+- 要锁定版本，手动运行时填 `viva_revision`（40 位提交或 `pinned`）；推送标签触发的发布读取仓库变量 `LITHE_VIVA_REVISION`，用完要清空。
+- 重跑失败的作业沿用 `prepare` 的结果；重跑全部作业或新建一次运行会重新解析。
+- 定时 AutoBuild 只看 Lithe-IDEA 自己有没有新提交，只有 Lithe-viva 更新时不会触发新包。
+
 ### AutoBuild 每日发布
 
 `desktop-autobuild.yml` 每天 UTC 10:00（北京时间 18:00）定时运行，也可以在 Actions 页手动运行，并通过 `source_branch` 选择要构建的分支（默认 `main`）。定时任务使用默认分支 `main` 上的工作流文件，并构建 `main` 的源码；手动运行可以通过 `source_branch` 覆盖源码分支。工作流修复通过 PR 直接合入 `main`。
@@ -73,7 +83,7 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 
 1. `prepare` 固定源码提交与 Actions 运行的创建时间（UTC）。版本为 `X.Y.Z-autobuild.YYYYMMDDHHMMSS`，重试同一次运行沿用该时间。定时任务仅在滚动标签和所有已启用下载源的有效签名清单都指向该提交时跳过。
 2. `build` 在 macOS arm64 与 x64（`macos-26`）、Windows x64（`windows-2022`）、Linux x64 和 arm64 上检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
-3. `publish` 对照源码与发布脚本的 Viva fork 固定版本，从工作流自身的提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
+3. `publish` 从工作流自身的提交运行发布脚本，并用安装包所用的同一个 Viva 提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
 
 同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本，deb 和 rpm 的原生版本用 `~autobuild.` 排在同基础版本的正式版之前。旧的纯数字 AutoBuild 首次接入可手动安装。
 
@@ -83,7 +93,7 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
-- 用 `scripts/desktop/build-viva-tool.sh` 编译 `desktop/go.mod` 固定的 Viva fork，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg、deb 和 rpm 不进更新源。
+- 用 `scripts/desktop/build-viva-tool.sh` 编译本次发布所用的 Viva 提交，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg、deb 和 rpm 不进更新源。
 - 增量补丁以当前更新源提供的版本为基线：下载该版本 Release 中各平台的 zip 或 tar.gz，同时核对更新源里的摘要和 Release 的 `.sha256`，一致后传给 `viva feed -patch-from`，生成的 `.patch` 上传到本版 Release。下载失败或摘要不符的平台只发完整包；还没有更新源时全部发完整包。更新源已经提供更新的版本时保持不变；对同一版本重新运行时，沿用原补丁的基线版本。
 - Windows 客户端安装 NSIS 安装程序，补丁只挂在同平台的 zip 上；两者的文件布局相同，客户端对 NSIS 安装版使用 zip 的补丁。
 - `stable.notes.md` 是 `docs/releases/v<version>.md`，首行为 `<!-- lithe-update-notes version=<version> -->`。更新对话框在用户决定下载前显示它；它不签名，安装哪个文件只由签名的更新源决定。

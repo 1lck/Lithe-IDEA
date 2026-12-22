@@ -43,9 +43,15 @@ manifest change or a mixed change gets normal checks.
 
 ## Sync Viva before a desktop release
 
-The desktop app links the Viva commit that the `replace` directive in
-`desktop/go.mod` pins: a commit on `main` of
-[Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva), the fork of
+Desktop Release and AutoBuild link the latest commit on `main` of
+[Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva), resolved once
+per run by `scripts/desktop/follow-viva.sh`. Local builds and pull request
+checks link the commit that the `replace` directive in `desktop/go.mod` pins, so
+a pin behind the fork means the released combination was never checked by CI.
+The run fails when the two commits have different `capi/viva.h` files. To ship
+another commit, set the `viva_revision` input, or the repository variable
+`LITHE_VIVA_REVISION` for a tag push, to a full commit or `pinned`; clear the
+variable afterwards. The repository is the fork of
 [vivaui/viva](https://github.com/vivaui/viva). `desktop/go.mod` still writes
 the fork's former path `github.com/Lithe-IDEA/viva`, which GitHub redirects.
 The procedure, with the exact commands, is the section "发版前同步上游" of
@@ -58,7 +64,8 @@ things:
 2. Open pull requests in the fork. Each one is a patch of ours that fork
    `main` does not contain yet.
 3. Whether the `replace` target in `desktop/go.mod` at the release target
-   commit is the head of fork `main`.
+   commit is the head of fork `main`. When it is behind, list the commits in
+   between: the release ships them although Lithe CI has not checked them.
 4. Lithe workarounds for Viva: the open items of issue
    [#1821](https://github.com/1lck/Lithe-IDEA/issues/1821), and comments or
    skipped tests under `desktop/` that cite a Viva pull request or issue.
@@ -329,7 +336,8 @@ before committing the notes.
 - For a desktop release, confirm that "Sync Viva before a desktop release"
   allows continuing: the release target commit pins the head of fork `main`,
   and fork `main` contains upstream `main`, or the user's decision to skip
-  the sync is recorded in the release report.
+  the sync is recorded in the release report. After the run, report the Viva
+  commit from its summary.
 - For a desktop release, confirm that the plugin capability category follows
   “Trace the host capabilities that plugins need”: every capability version
   and host method the release adds for a plugin has a bullet naming the
