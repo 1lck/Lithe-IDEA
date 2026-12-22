@@ -28,4 +28,5 @@ type debugStateKernel interface {
 	PlanDebugDisassemblyWindow(ctx context.Context, direction, reference string, count, instructionsBefore uint32) (core.DebugDisassemblyFetch, error)
 	ReduceDebugDisassemblyPage(ctx context.Context, fetch core.DebugDisassemblyFetch, reply core.DebugDisassemblyReply, knownAddresses []string) (core.DebugDisassemblyStep, error)
 	CancelDebugOperation(ctx context.Context, sessionID, operationID string, reason core.DebugCancellationReason) (core.DebugUpdate, error)
+	ValidateDebugAdapterEndpoint(ctx context.Context, host string, port int) (core.DebugAdapterEndpoint, error)
 }
