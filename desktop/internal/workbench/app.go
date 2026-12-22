@@ -234,6 +234,7 @@ type Kernel interface {
 	GitCreateBranch(ctx context.Context, root, name string, from core.GitReference, checkout bool) error
 	GitRenameBranch(ctx context.Context, root string, branch core.GitReference, name string) error
 	GitFetch(ctx context.Context, root string, options *core.GitFetchOptions) error
+	GitFetchPlan(ctx context.Context, options core.GitFetchOptions, root string) (core.GitFetchPlan, error)
 	GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error)
 	GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error)
 	GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error

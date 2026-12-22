@@ -63,6 +63,7 @@ type buildDetectionSnapshot struct {
 	pluginIgnoredPaths []core.BuildPluginIgnoredPaths
 	backendTargets     []pluginservice.BuildBackendTarget
 	diagErr            error
+	syncErr            error
 }
 
 type buildMarkerProbeItem struct {
@@ -70,6 +71,7 @@ type buildMarkerProbeItem struct {
 	trackedRoot     bool
 	shallowOnly     bool
 	expectedMarkers []string
+	expectedWatch   []string
 	excludedMarkers []string
 }
 
@@ -174,6 +176,14 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 			} else {
 				instance.modelError = err.Error()
 				diagErrs = append(diagErrs, err)
+			}
+		}
+		if sync, computed, syncErr := computeBuildSyncFingerprint(ctx, kernel, workspaceRoot, instance, buildProjectPaths(instance.Model.Projects)); syncErr != nil {
+			snapshot.syncErr = errors.Join(snapshot.syncErr, syncErr)
+		} else if computed {
+			instance.syncWatch = sync.Watch
+			if instance.modelLoaded {
+				instance.syncFingerprint = sync.Fingerprint
 			}
 		}
 		instances = append(instances, instance)
@@ -495,6 +505,11 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			directTrigger = true
 			continue
 		}
+		if _, ok := p.build.syncWatchPaths[rel]; ok {
+			recordBuildMarkerPath(p, rel)
+			directTrigger = true
+			continue
+		}
 		if base == ".gitignore" || rel == buildTeamOptionsFile {
 			p.build.markerRefreshReloadAll = true
 			directTrigger = true
@@ -504,6 +519,7 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			continue
 		}
 		for _, item := range matchingInactiveLinkedRoots(rel, p.build.instances, p.build.linkedRoots) {
+			item.expectedWatch = syncWatchPathsUnder(item.rel, p.build.syncWatchPaths)
 			probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, item)
 		}
 		if tracked := matchingTrackedBuildRoots(rel, p.build.instances); len(tracked) > 0 {
@@ -512,20 +528,25 @@ func (a *App) applyBuildMarkerWatch(p *project, ready, available bool, err error
 			}
 			continue
 		}
+		expectedWatch := syncWatchPathsUnder(rel, p.build.syncWatchPaths)
 		if _, hasChild := parentWithChild[rel]; hasChild {
-			if !hasDotPathSegment(rel) {
+			if !hasDotPathSegment(rel) || len(expectedWatch) > 0 {
 				excluded := enclosingOutermostMarkers(rel, p.build.instances, p.build.systems)
-				if len(excluded) < len(p.build.markerNames) {
+				if len(excluded) < len(p.build.markerNames) || len(expectedWatch) > 0 {
 					probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{
 						rel:             rel,
 						shallowOnly:     true,
+						expectedWatch:   expectedWatch,
 						excludedMarkers: excluded,
 					})
 				}
 			}
 			continue
 		}
-		probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{rel: rel})
+		probeCandidates = appendUniqueBuildMarkerProbeItem(probeCandidates, buildMarkerProbeItem{
+			rel:           rel,
+			expectedWatch: expectedWatch,
+		})
 	}
 	alreadyReloadAll := p.build.markerRefreshReloadAll
 	if directTrigger {
@@ -805,6 +826,7 @@ func sameBuildMarkerProbeItem(left, right buildMarkerProbeItem) bool {
 		left.trackedRoot == right.trackedRoot &&
 		left.shallowOnly == right.shallowOnly &&
 		slices.Equal(left.expectedMarkers, right.expectedMarkers) &&
+		slices.Equal(left.expectedWatch, right.expectedWatch) &&
 		slices.Equal(left.excludedMarkers, right.excludedMarkers)
 }
 
@@ -840,14 +862,17 @@ func appendUniqueBuildMarkerProbeItem(items []buildMarkerProbeItem, item buildMa
 		if !items[i].trackedRoot && !item.trackedRoot {
 			if !items[i].shallowOnly {
 				// Existing full recursive probe subsumes a shallow probe on the same directory.
+				items[i].expectedWatch = mergeExpectedWatch(items[i].expectedWatch, item.expectedWatch)
 				return items
 			}
 			if !item.shallowOnly {
+				item.expectedWatch = mergeExpectedWatch(items[i].expectedWatch, item.expectedWatch)
 				items[i] = item
 				return items
 			}
 			// Two shallow probes on the same directory: keep only markers excluded by both.
 			items[i].excludedMarkers = intersectSortedStrings(items[i].excludedMarkers, item.excludedMarkers)
+			items[i].expectedWatch = mergeExpectedWatch(items[i].expectedWatch, item.expectedWatch)
 			return items
 		}
 	}
@@ -955,6 +980,22 @@ func probeDirectoriesForBuildMarkers(ctx context.Context, workspaceRoot string, 
 		}
 		if !info.IsDir() {
 			continue
+		}
+		for _, watchRel := range item.expectedWatch {
+			if ctx.Err() != nil {
+				return buildMarkerProbeResult{}
+			}
+			watchInfo, werr := os.Stat(filepath.Join(workspaceRoot, filepath.FromSlash(watchRel)))
+			if werr != nil {
+				if errors.Is(werr, fs.ErrNotExist) {
+					// log-exempt: 预期的缺失：声明的 sync.watch 文件尚未存在，不应视为失效。
+					continue
+				}
+				return buildMarkerProbeResult{reloadAll: true}
+			}
+			if !watchInfo.IsDir() && !slices.Contains(result.foundMarkers, watchRel) {
+				result.foundMarkers = append(result.foundMarkers, watchRel)
+			}
 		}
 		if item.shallowOnly {
 			for marker := range markerNames {
@@ -1070,14 +1111,19 @@ func (a *App) refreshBuildMarkers(p *project) {
 	kernel, prefs := a.kernel, a.buildPrefsStore()
 	language := a.language().Code()
 	workspaceRoot, canonicalRoot := p.root, p.build.canonicalRoot
+	baselines := snapshotBuildSyncBaselines(p.build.instances)
 	p.build.markerRefreshCancel = a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		docs, docsErr := buildprefs.Read(ctx, prefs, workspaceRoot)
 		if docsErr != nil {
 			return func(a *App) {
-				a.finishBuildMarkerRefresh(p, generation, seq, changedPaths, nil, reloadAll, buildDetectionSnapshot{canonicalRoot: canonicalRoot}, docsErr)
+				a.finishBuildMarkerRefreshWithSync(p, generation, seq, changedPaths, nil, nil, nil, reloadAll, buildDetectionSnapshot{canonicalRoot: canonicalRoot}, docsErr)
 			}
 		}
 		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
+		currentSync, syncErr := computeCurrentBuildSyncFingerprints(ctx, kernel, workspaceRoot, snapshot.instances, baselines)
+		if syncErr != nil {
+			snapshot.syncErr = errors.Join(snapshot.syncErr, syncErr)
+		}
 		var changedStamps map[string]buildFileStamp
 		var stampErr error
 		if !reloadAll && len(changedPaths) > 0 {
@@ -1087,12 +1133,16 @@ func (a *App) refreshBuildMarkers(p *project) {
 			}
 		}
 		return func(a *App) {
-			a.finishBuildMarkerRefresh(p, generation, seq, changedPaths, changedStamps, reloadAll, snapshot, err)
+			a.finishBuildMarkerRefreshWithSync(p, generation, seq, changedPaths, changedStamps, baselines, currentSync, reloadAll, snapshot, err)
 		}
 	})
 }
 
 func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, changedPaths []string, changedStamps map[string]buildFileStamp, reloadAll bool, snapshot buildDetectionSnapshot, err error) {
+	a.finishBuildMarkerRefreshWithSync(p, generation, seq, changedPaths, changedStamps, nil, nil, reloadAll, snapshot, err)
+}
+
+func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint64, changedPaths []string, changedStamps map[string]buildFileStamp, baselines map[string]buildSyncBaseline, currentSync map[string]core.BuildSyncFingerprint, reloadAll bool, snapshot buildDetectionSnapshot, err error) {
 	if a.project != p || p.build.generation != generation || p.build.markerRefreshSeq != seq {
 		// log-exempt: 用户取消：刷新已被新的检测代次、后续刷新或项目关闭取代。
 		return
@@ -1106,16 +1156,22 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 		defer a.runBuildMarkerDirProbe(p)
 	}
 	if snapshot.diagErr != nil {
+		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 		if remaining := buildLogError(snapshot.diagErr); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
-		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
+	}
+	if snapshot.syncErr != nil {
+		// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+		if remaining := buildLogError(snapshot.syncErr); remaining != nil {
+			a.backgroundFailed("build_sync_fingerprint", remaining)
+		}
 	}
 	if err != nil {
+		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 buildLogError 返回 nil，不作为后台故障上报。
 		if remaining := buildLogError(err); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
-		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 buildLogError 返回 nil，不作为后台故障上报。
 		if len(snapshot.instances) == 0 && len(snapshot.systems) == 0 {
 			return
 		}
@@ -1141,9 +1197,16 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 		for i := range p.build.instances {
 			if p.build.instances[i].ModelSource == "static" && p.build.instances[i].pendingOptions == nil {
 				p.build.instances[i].presentModuleRoots = snapshot.instances[i].presentModuleRoots
+				if len(snapshot.instances[i].syncWatch) > 0 {
+					p.build.instances[i].syncWatch = snapshot.instances[i].syncWatch
+				}
+				if snapshot.instances[i].modelLoaded && snapshot.instances[i].syncFingerprint != "" {
+					p.build.instances[i].syncFingerprint = snapshot.instances[i].syncFingerprint
+				}
 			}
 		}
-		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, reloadAll)
+		p.build.syncWatchPaths = buildSyncWatchPathSet(p.build.instances)
+		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
 		return
 	}
 
@@ -1165,6 +1228,7 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 	p.build.localLinkedRoots = snapshot.localLinkedRoots
 	p.build.teamLinkedRoots = snapshot.teamLinkedRoots
 	p.build.instances = merged
+	p.build.syncWatchPaths = buildSyncWatchPathSet(merged)
 	a.pruneBuildDiagnostics(merged, revokedTestIDs...)
 	p.build.backendTargets = snapshot.backendTargets
 	p.tree.clearModuleRoots()
@@ -1203,7 +1267,7 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 		return
 	}
 	p.build.status = ""
-	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, reloadAll)
+	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
 	if sel := p.selectedBuildInstance(); sel != nil && !sel.modelLoaded && !sel.modelLoading && sel.modelError == "" {
 		a.loadBuildModel(p, p.build.selected)
 	}
@@ -1215,8 +1279,8 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 // overflow, directory moves, or watcher resync, without committing pending
 // option edits, triggering modal trust prompts in safe mode, or duplicating a
 // model reload already started by an in-editor marker save.
-func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, changedStamps map[string]buildFileStamp, reloadAll bool) {
-	if p == nil || len(p.build.instances) == 0 || (!reloadAll && len(changedPaths) == 0) {
+func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, changedStamps map[string]buildFileStamp, baselines map[string]buildSyncBaseline, currentSync map[string]core.BuildSyncFingerprint, reloadAll bool) {
+	if p == nil || len(p.build.instances) == 0 {
 		return
 	}
 	affected := make([]bool, len(p.build.instances))
@@ -1228,31 +1292,55 @@ func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, chang
 			affected[i] = true
 		}
 	} else {
-		affectedPaths = affectedBuildInstancePaths(p, changedPaths)
-		for idx, paths := range affectedPaths {
-			instanceID := p.build.instances[idx].ID
-			var remaining []string
-			for _, rel := range paths {
-				key := buildMarkerReloadKey{instanceID: instanceID, rel: rel}
-				if saved, ok := p.build.savedMarkerStamps[key]; ok {
-					if current, hasStamp := changedStamps[rel]; hasStamp && saved.equal(current) {
+		if len(changedPaths) > 0 {
+			affectedPaths = affectedBuildInstancePaths(p, changedPaths)
+			for idx, paths := range affectedPaths {
+				instanceID := p.build.instances[idx].ID
+				var remaining []string
+				for _, rel := range paths {
+					key := buildMarkerReloadKey{instanceID: instanceID, rel: rel}
+					if saved, ok := p.build.savedMarkerStamps[key]; ok {
+						if current, hasStamp := changedStamps[rel]; hasStamp && saved.equal(current) {
+							continue
+						}
+						delete(p.build.savedMarkerStamps, key)
+					}
+					if watched, ok := p.build.watchMarkerStamps[key]; ok {
+						if current, hasStamp := changedStamps[rel]; hasStamp && watched.equal(current) {
+							continue
+						}
+						delete(p.build.watchMarkerStamps, key)
+					}
+					remaining = append(remaining, rel)
+				}
+				if len(remaining) > 0 {
+					inst := p.build.instances[idx]
+					cur, hasCur := currentSync[inst.ID]
+					if inst.modelLoaded && !inst.modelLoading && inst.modelError == "" &&
+						syncBaselineMatchesInstance(baselines, inst) &&
+						hasCur && cur.Fingerprint != "" &&
+						cur.Fingerprint == inst.syncFingerprint &&
+						allPathsCoveredBySyncWatch(remaining, inst.syncWatch) {
+						delete(affectedPaths, idx)
 						continue
 					}
-					delete(p.build.savedMarkerStamps, key)
+					affected[idx] = true
+					affectedPaths[idx] = remaining
+				} else {
+					delete(affectedPaths, idx)
 				}
-				if watched, ok := p.build.watchMarkerStamps[key]; ok {
-					if current, hasStamp := changedStamps[rel]; hasStamp && watched.equal(current) {
-						continue
-					}
-					delete(p.build.watchMarkerStamps, key)
-				}
-				remaining = append(remaining, rel)
 			}
-			if len(remaining) > 0 {
+		}
+		for idx := range p.build.instances {
+			if affected[idx] {
+				continue
+			}
+			inst := p.build.instances[idx]
+			if !inst.modelLoaded || inst.modelLoading || !syncBaselineMatchesInstance(baselines, inst) {
+				continue
+			}
+			if cur, hasCur := currentSync[inst.ID]; hasCur && cur.Fingerprint != "" && cur.Fingerprint != inst.syncFingerprint {
 				affected[idx] = true
-				affectedPaths[idx] = remaining
-			} else {
-				delete(affectedPaths, idx)
 			}
 		}
 	}
@@ -1342,8 +1430,12 @@ func (a *App) reloadStaticBuildModelWithAppliedOptions(p *project, index int) {
 		})
 		var presentRoots []string
 		var rootsErr error
+		var sync core.BuildSyncFingerprint
+		var syncComputed bool
+		var syncErr error
 		if err == nil && p.remote == nil {
 			presentRoots, rootsErr = existingModuleRoots(p.root, model.Projects)
+			sync, syncComputed, syncErr = computeBuildSyncFingerprint(ctx, kernel, p.root, captured, buildProjectPaths(model.Projects))
 		}
 		return func(a *App) {
 			if a.project != p || p.build.generation != generation {
@@ -1353,7 +1445,11 @@ func (a *App) reloadStaticBuildModelWithAppliedOptions(p *project, index int) {
 			if rootsErr != nil {
 				a.backgroundFailed("build_marker_watch", rootsErr)
 			}
-			a.finishBuildModelWithRoots(p, buildInstanceIdentityOf(captured), model, presentRoots, err)
+			// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+			if safeErr := buildLogError(syncErr); safeErr != nil {
+				a.backgroundFailed("build_sync_fingerprint", safeErr)
+			}
+			a.finishBuildModelWithSync(p, buildInstanceIdentityOf(captured), model, presentRoots, sync, syncComputed, err)
 		}
 	})
 }
@@ -1407,6 +1503,11 @@ func affectedBuildInstancePaths(p *project, changedPaths []string) map[int][]str
 		rel := normalizeWatchRelPath(raw)
 		if rel == "" {
 			continue
+		}
+		for index, inst := range p.build.instances {
+			if slices.Contains(inst.syncWatch, rel) && !slices.Contains(hit[index], rel) {
+				hit[index] = append(hit[index], rel)
+			}
 		}
 		base := path.Base(rel)
 		bestBySystem := make(map[string]struct {
@@ -1566,6 +1667,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 			next[i].BuildInstance.ModelError = old.BuildInstance.ModelError
 			next[i].Model = old.Model
 			next[i].presentModuleRoots = old.presentModuleRoots
+			next[i].syncFingerprint = old.syncFingerprint
+			next[i].syncWatch = preferSyncWatchPaths(old.syncWatch, next[i].syncWatch)
 			next[i].modelLoaded = old.modelLoaded
 			next[i].modelLoading = old.modelLoading
 			next[i].modelLoadSeq = old.modelLoadSeq
@@ -1588,6 +1691,10 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 				sameMarketplaceRejection(old.ModelError, next[i].ModelError)
 			if staticUnchanged {
 				next[i].Model = old.Model
+				if old.syncFingerprint != "" {
+					next[i].syncFingerprint = old.syncFingerprint
+				}
+				next[i].syncWatch = preferSyncWatchPaths(old.syncWatch, next[i].syncWatch)
 				next[i].modelLoaded = old.modelLoaded
 				next[i].modelLoading = old.modelLoading
 				next[i].modelLoadSeq = old.modelLoadSeq
@@ -1608,6 +1715,12 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 		}
 		next[i].Model = old.Model
 		next[i].presentModuleRoots = old.presentModuleRoots
+		if old.modelLoaded {
+			next[i].syncFingerprint = old.syncFingerprint
+			next[i].syncWatch = preferSyncWatchPaths(old.syncWatch, next[i].syncWatch)
+		} else {
+			next[i].syncWatch = preferSyncWatchPaths(next[i].syncWatch, old.syncWatch)
+		}
 		next[i].modelLoaded = old.modelLoaded
 		next[i].modelLoading = old.modelLoading
 		next[i].modelLoadSeq = old.modelLoadSeq

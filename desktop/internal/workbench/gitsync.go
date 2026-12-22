@@ -68,6 +68,9 @@ type syncState struct {
 	settingsLoading bool
 	settingsNote    string
 	tagBehavior     string
+	// fetchPlanErr holds Core git.fetchPlan validation failure text while the Fetch Options
+	// dialog stays open so the user can fix invalid remote names or incompatible options.
+	fetchPlanErr string
 
 	// progress is the latest Git phase of the running operation as the UI thread saw it;
 	// relay carries it from the goroutine that runs Core, coalescing bursts.
@@ -125,6 +128,12 @@ func (a *App) postSyncProgress(p *project, relay *syncProgressRelay, progress co
 // and when targeting one remote, holds a non-blank remote name.
 func (s *syncState) fetchReady() bool {
 	return !s.busy && !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
+}
+
+// closeDialog dismisses the active sync dialog and clears transient Fetch Options validation errors.
+func (s *syncState) closeDialog() {
+	s.dialog = syncDialogNone
+	s.fetchPlanErr = ""
 }
 
 // fetchOptions are the options the fetch dialog describes.
@@ -257,7 +266,7 @@ func (a *App) openFetchOptions(p *project) {
 	s.remote.SetText("")
 	s.settingsGen++
 	gen := s.settingsGen
-	s.settingsLoading, s.settingsNote, s.tagBehavior = true, "", ""
+	s.settingsLoading, s.settingsNote, s.tagBehavior, s.fetchPlanErr = true, "", "", ""
 	kernel, root := a.kernel, p.logRepositoryRoot()
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		settings, err := kernel.GitFetchSettingsOf(ctx, root)
@@ -269,6 +278,11 @@ func (a *App) openFetchOptions(p *project) {
 			s.settingsLoading = false
 			switch {
 			case err != nil:
+				// log-exempt: 用户取消：项目关闭后取消获取默认配置读取。
+				if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
+				a.backgroundFailed("git_fetch_settings", err)
 				s.keepStale = false
 				s.settingsNote = a.text.Sync.SettingsFailed(syncReason(err))
 			default:
@@ -301,18 +315,54 @@ func (a *App) applyFetchSettings(s *syncState, settings core.GitFetchSettings) {
 	}
 }
 
-// submitFetchOptions fetches with the options of the open dialog.
+// validateFetchOptions validates the dialog's explicit fetch choices through Core's
+// git.fetchPlan without inspecting a repository, so malformed remote names or
+// incompatible prune/tag combinations fail before closing the dialog or running Git.
+func (a *App) validateFetchOptions(p *project, options core.GitFetchOptions) (core.GitFetchPlan, error) {
+	parent := context.Background()
+	if p != nil && p.ctx != nil {
+		parent = p.ctx
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(parent), kernelCallTimeout)
+	defer cancel()
+	return a.kernel.GitFetchPlan(ctx, options, "")
+}
+
+// submitFetchOptions validates and fetches with the options of the open dialog.
 func (a *App) submitFetchOptions(p *project) {
+	if p == nil {
+		return
+	}
 	s := &p.log.sync
 	if s.dialog != syncDialogFetch || !s.fetchReady() {
 		return
 	}
 	options := s.fetchOptions()
-	s.dialog = syncDialogNone
 	a.performed("git.fetch.options", surfaceButton)
+	plan, err := a.validateFetchOptions(p, options)
+	if err != nil {
+		// log-exempt: 用户取消：项目关闭后取消获取选项校验。
+		if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			return
+		}
+		var coreErr *core.Error
+		if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
+			a.operationRejected("git_fetch_plan", "invalid_options")
+		} else {
+			a.operationFailed("git_fetch_plan", err)
+		}
+		s.fetchPlanErr = a.text.Sync.FetchFailed(syncReason(err))
+		a.invalidator.Invalidate()
+		return
+	}
+	s.closeDialog()
 	a.runSync(p, "git_fetch", a.text.Sync.Fetching(), a.text.Sync.FetchFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
-			return func(a *App) { a.notifySuccess(a.text.Sync.Fetched) }, kernel.GitFetch(ctx, root, &options)
+			repoPlan, err := kernel.GitFetchPlan(ctx, plan.Options, root)
+			if err != nil {
+				return nil, err
+			}
+			return func(a *App) { a.notifySuccess(a.text.Sync.Fetched) }, kernel.GitFetch(ctx, root, &repoPlan.Options)
 		})
 }
 
