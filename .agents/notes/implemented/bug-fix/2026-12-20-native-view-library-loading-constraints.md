@@ -24,6 +24,8 @@
 
 ### 正确做法
 
+- 验证宿主抢占信号恢复时，用系统头文件读取 `SIGURG` 的回调、标志和逐个信号的屏蔽状态。`sigaction` 的存储缓冲区可能含有填充或没有使用的字节。直接比较整块内存，会把无关差异当作回调被替换或未恢复。
+
 - 新增原生库视图或调整 macOS 签名方式时，保留这个 entitlement，并核对打包产物的 `codesign -d --entitlements`。
 - Linux 新增快照位置时，让 `snapshotDir` 先验证可执行再写入镜像。
 - 修改加载器时，同时看 `native-modules` 工作流在 Windows 上的结果。它现在也监听 `desktop/internal/nativeplugin/**`。
