@@ -34,7 +34,7 @@ func TestPackagedTerminal(t *testing.T) {
 	check(json.Unmarshal(data, &manifest))
 	provider := manifest.UI.TerminalProviders[0]
 	row := provider.Variants[0]
-	features := TerminalInteractive | TerminalHiddenStart | TerminalClear | TerminalRetainedText
+	features := TerminalInteractive | TerminalHiddenStart | TerminalClear | TerminalRetainedText | TerminalCopy
 	output := "from desktop"
 	o := TerminalOptions{
 		Package: root, PluginID: manifest.ID, Library: provider.NativeView.Library, SHA256: provider.NativeView.SHA256,

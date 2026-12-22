@@ -63,7 +63,7 @@ static inline VivaStatus paint_rect(Motty *m, VivaCtx ctx, float x, float y, flo
     VivaPaintRectArgs args = {.size=sizeof args, .x=x, .y=y, .width=w, .height=h, .color=color};
     return viva_paint_rect(m->call, ctx, &args);
 }
-VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers);
+VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor);
 
 // All offsets are into the separate, synchronously borrowed text buffer.
 typedef struct {
