@@ -86,9 +86,18 @@ replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva <fork commit 的伪
 - 不要再写 `go run` 或 `go install` 的 `github.com/vivaui/viva/cmd/viva@<版本>`。
 - 打包脚本按“实际构建的源码版本”（有 `replace` 时取它的伪版本）缓存工具；本地路径替换没有版本，每次都重新构建。
 
+### 发版跟随 fork `main`
+
+2026-12-22 起，Desktop Release 和 AutoBuild 自动使用 fork `main` 的最新提交，不再要求先把固定版本升到最新。`desktop/go.mod` 的固定版本继续供本地构建和 PR 检查使用。
+
+- `scripts/desktop/follow-viva.sh` 在 `prepare` 解析一次提交，其余作业用同一个提交，在一次性检出里改写 `go.mod` 和 `go.sum`。改写不提交回仓库。
+- 正确做法：最新提交改了 `capi/viva.h` 时停止发布，先用 PR 升级 `desktop/` 和 `module/` 的固定版本。不要这样做：放宽这项比较，让按旧头文件编译的原生插件进入安装包；宿主会拒绝加载它们。
+- 只有读不到 fork 时才退回固定版本，并给出警告。用 `LITHE_VIVA_REVISION`（40 位提交或 `pinned`）可以锁定版本，用来重建旧版本或避开有问题的提交。
+- 代价：发布的组合可能没有经过 Lithe 的 PR 检查和同机性能对照，仓库提交本身也不再决定安装包内容。所以每次运行都在摘要里记录实际提交，程序的构建信息里也有；fork `main` 不改写历史的规则因此更重要。
+
 ### 发版和 PR 说明
 
-发版构建直接使用 `desktop/go.mod` 和 `desktop/go.sum` 固定的 commit，不需要上游 tag。改动 Viva 固定版本的 PR，要在说明里写清楚新固定的 fork commit、它比上游多出的补丁，以及每个补丁对应的上游 PR。
+发版不需要上游 tag。改动 Viva 固定版本的 PR，要在说明里写清楚新固定的 fork commit、它比上游多出的补丁，以及每个补丁对应的上游 PR。
 
 ## 考虑过的备选方案
 

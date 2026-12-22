@@ -23,6 +23,10 @@ on:
         description: "Only sign the stable update feed again for the published release, with this commit's feed script; nothing is built or uploaded but the feed and its patches"
         type: boolean
         default: false
+      viva_revision:
+        description: "Lithe-viva commit to ship, or \"pinned\" for the one desktop/go.mod pins; empty follows the latest main"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -46,6 +50,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       timestamp: ${{ steps.time.outputs.timestamp }}
       preempted_runs: ${{ steps.preempt.outputs.preempted_runs }}
+      viva: ${{ steps.viva.outputs.revision }}
 
     steps:
       - name: Check out source
@@ -67,6 +72,22 @@ jobs:
       - name: Record the build time
         id: time
         run: printf 'timestamp=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
+      # Every later job ships the commit resolved here, so a push to Lithe-viva during the run cannot
+      # mix two Viva versions. It runs before other workflows are cancelled for this release.
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Follow the latest Viva
+        id: viva
+        env:
+          LITHE_VIVA_REVISION: ${{ inputs.viva_revision || vars.LITHE_VIVA_REVISION }}
+        run: |
+          revision="$(./scripts/desktop/follow-viva.sh)"
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
       # Give Desktop Release top runner priority by cancelling competing CI, AutoBuild and Core
       # cache runs as soon as the release version is validated. Preempted CI runs are resumed
@@ -413,6 +434,11 @@ jobs:
           path: .artifacts/desktop/lithe-core/${{ matrix.rust-target }}/release
           key: ${{ steps.core-stage.outputs.cache-primary-key }}
 
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
+
       - name: Package and verify on macOS
         if: matrix.os == 'darwin'
         shell: bash
@@ -590,12 +616,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      # viva feed is built from the fork desktop/go.mod pins.
+      # viva feed is built from the Viva the packages link.
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
           go-version-file: desktop/go.mod
           cache-dependency-path: desktop/go.sum
+
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
 
       - name: Download the packages
         if: ${{ !inputs.feed_only }}
