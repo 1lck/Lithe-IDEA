@@ -346,16 +346,6 @@ node scripts/i18n/generate-i18n.mjs --check
   </tr>
   <tr>
     <td width="112" align="center">
-      <a href="https://dash.clidex.dev">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
-      </a>
-    </td>
-    <td>
-      <a href="https://dash.clidex.dev"><strong>Clidex</strong></a> provides AI infrastructure and API access for native AI command-line tools at just 0.8% of official pricing. Thank you to Clidex for supporting Lithe!
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
       <a href="https://www.atlascloud.ai/zh">
         <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/atlas-cloud.png" width="112" alt="Atlas Cloud">
       </a>
