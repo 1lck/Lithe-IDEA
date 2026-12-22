@@ -332,6 +332,8 @@ type buildOutcome struct {
 	Version     *BuildToolVersion      `json:"version"`
 	// Dependencies is the answer of build.decodeDependencies.
 	Dependencies *BuildDependencyTree `json:"dependencies"`
+	// Diagnostics answers build.decodeDiagnostics.
+	Diagnostics []BuildDiagnostic `json:"diagnostics"`
 	// Storage and Edit answer build.resolveStoredOptions and build.editStoredOption; build.editIgnoredPaths
 	// decodes its own edit, and Options answers build.resolveOptions.
 	Storage *BuildStoredOptions   `json:"storage"`
