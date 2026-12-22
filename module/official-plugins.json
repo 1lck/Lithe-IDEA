@@ -88,42 +88,42 @@
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "darwin-arm64"
     },
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "darwin-amd64"
     },
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "linux-amd64"
     },
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "linux-arm64"
     },
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "windows-amd64"
     },
     {
       "id": "dev.lithe.terminal",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "terminal/dist/package",
       "target": "windows-arm64"
     }

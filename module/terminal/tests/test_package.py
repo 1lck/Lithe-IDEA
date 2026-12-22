@@ -85,7 +85,7 @@ class Packaging(unittest.TestCase):
         self.assertCountEqual([r['target'] for r in rows], [f'{s}-{a}' for s in ('darwin', 'linux', 'windows')
                                                             for a in ('amd64', 'arm64')])
         for row in rows:
-            self.assertIs(row['defaultBundled'], False)
+            self.assertIs(row['defaultBundled'], True)
             self.assertEqual(row['localArchive'], 'terminal/dist/package')
             self.assertEqual(row['version'], manifest['version'])
 
