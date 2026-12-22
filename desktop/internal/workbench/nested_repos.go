@@ -553,7 +553,7 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 			continue
 		}
 		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
-			if structural {
+			if structural && !a.parentGitMetadataHandledByObservation(p, cleaned, ignoreCase) {
 				a.loadNestedRepos(p)
 				return
 			}
@@ -642,6 +642,66 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 	})
 }
 
+// parentGitMetadataHandledByObservation reports whether cleaned identifies a parent-repository
+// Git metadata entry that active metadata watches already route through finishGitObservation ->
+// refreshGitIndexing -> loadNestedRepos, avoiding a parallel duplicate discovery scan.
+// Nested repositories (sub/.git/*), topology directories (worktrees/modules), and any path
+// without an active matching metadata watch return false so discovery stays conservative.
+func (a *App) parentGitMetadataHandledByObservation(p *project, cleaned string, ignoreCase bool) bool {
+	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+		return false
+	}
+	if !p.indexing.loaded || !p.indexing.gitIgnore || p.indexing.owner == "" || p.indexing.status.Revision == 0 {
+		return false
+	}
+	if a.store == nil || p.observe.metadata == nil {
+		return false
+	}
+	if _, ok := a.kernel.(gitObserveKernel); !ok {
+		return false
+	}
+	if _, ok := a.kernel.(indexingKernel); !ok {
+		return false
+	}
+	relPath := filepath.FromSlash(cleaned)
+	candidates := []string{filepath.Join(p.root, relPath)}
+	if p.git.aliases.projectRoot == p.root && p.git.aliases.canonicalProject != "" &&
+		filepath.Clean(p.git.aliases.canonicalProject) != filepath.Clean(p.root) {
+		candidates = append(candidates, filepath.Join(p.git.aliases.canonicalProject, relPath))
+	}
+	meta := p.observe.metadata
+	common := gitCommonDirectory(meta)
+	bases := []string{meta.GitDirectory}
+	if meta.GitCommonDirectory != "" && meta.GitCommonDirectory != meta.GitDirectory {
+		bases = append(bases, meta.GitCommonDirectory)
+	}
+	for _, abs := range candidates {
+		for _, base := range bases {
+			if base == "" {
+				continue
+			}
+			rel, err := filepath.Rel(base, abs)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			switch {
+			case len(parts) == 1 && isGitMetadataEntry(parts, false, ignoreCase):
+				if p.observe.watches[base].active() {
+					return true
+				}
+			case len(parts) == 2 && pathSegmentEquals(parts[0], "info", ignoreCase) &&
+				pathSegmentEquals(parts[1], "exclude", ignoreCase) &&
+				common != "" && pathSegmentEquals(filepath.Clean(base), filepath.Clean(common), ignoreCase):
+				if p.observe.watches[common].active() && p.observe.watches[filepath.Join(common, "info")].active() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func isGitIgnoreFilePath(cleaned string, ignoreCase bool) bool {
 	base := path.Base(cleaned)
 	if ignoreCase {
@@ -669,18 +729,7 @@ func classifyWorkspaceGitPath(cleaned string, ignoreCase bool) (insideGit bool, 
 			return true, true
 		}
 		rest := parts[i+1:]
-		first := rest[0]
-		switch {
-		case pathSegmentEquals(first, "HEAD", ignoreCase),
-			pathSegmentEquals(first, "config", ignoreCase),
-			pathSegmentEquals(first, "worktrees", ignoreCase),
-			pathSegmentEquals(first, "modules", ignoreCase):
-			return true, true
-		case pathSegmentEquals(first, "info", ignoreCase):
-			return true, len(rest) == 1 || pathSegmentEquals(rest[1], "exclude", ignoreCase)
-		default:
-			return true, false
-		}
+		return true, isGitMetadataEntry(rest, true, ignoreCase)
 	}
 	return false, false
 }

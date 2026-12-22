@@ -65,6 +65,8 @@ func TestGitMetadataPathsAffectIndexing(t *testing.T) {
 		{"common info exclude", "/repo/.git/info/exclude", true},
 		{"common info dir", "/repo/.git/info", true},
 		{"common config", "/repo/.git/config", true},
+		{"common config worktree", "/repo/.git/config.worktree", true},
+		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true},
 		{"worktree HEAD", "/repo/.git/worktrees/wt/HEAD", true},
 		{"worktree index", "/repo/.git/worktrees/wt/index", false},
 		{"worktree index lock", "/repo/.git/worktrees/wt/index.lock", false},
@@ -72,10 +74,28 @@ func TestGitMetadataPathsAffectIndexing(t *testing.T) {
 		{"objects entry", "/repo/.git/objects/ab/cdef", false},
 		{"worktrees dir", "/repo/.git/worktrees/other", false},
 		{"modules dir", "/repo/.git/modules/sub", false},
+		{"parent traversal config", "/repo/.git/../config", false},
+		{"parent dir", "/repo", false},
+		{"dotdot prefix filename", "/repo/.git/..config", false},
+		{"dotdot prefix dir", "/repo/.git/..work/config", false},
 	}
 	for _, tc := range cases {
 		if got := gitMetadataPathsAffectIndexing(meta, []string{tc.path}, events, nil); got != tc.want {
-			t.Errorf("%s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
+			t.Errorf("indexing %s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"common config worktree", "/repo/.git/config.worktree", true},
+		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true},
+		{"parent traversal config", "/repo/.git/../config", false},
+		{"dotdot prefix filename", "/repo/.git/..config", false},
+	} {
+		if got := gitMetadataPathsAffectRepos(meta, []string{tc.path}, events, nil); got != tc.want {
+			t.Errorf("repos %s (%s): got %v, want %v", tc.name, tc.path, got, tc.want)
 		}
 	}
 	if !gitMetadataPathsAffectIndexing(meta, []string{"/repo/.git/index"}, nil, errTest) {
