@@ -5,7 +5,7 @@
   "capability": "终端背景随主题和背景图变化，并向程序回答或推送颜色信息",
   "owner": "Terminal",
   "verification": "打开终端并切换明暗主题及工作台背景图，检查默认背景与前景更新；使用能查询默认颜色及订阅背景变化的终端程序，核对颜色应答和明暗报告。",
-  "notes": "背景图下画布可透出图片，但颜色应答采用不透明编辑器底色；Windows 回落到系统伪终端时，颜色查询可能被系统消费。",
+  "notes": "背景图下画布可透出图片，但颜色应答采用不透明编辑器底色；Windows 回落到系统伪终端时，颜色查询可能被系统消费。终端向下滚动（CSI T / CSI L / ESC M）按被逐出底行 ID 回收内联图片，保留下移的顶行图片。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,6 +13,7 @@
       "desktop/internal/termview/paint.go",
       "desktop/internal/termview/palette.go",
       "desktop/internal/term/terminal.go",
+      "desktop/internal/term/image_test.go",
       "desktop/internal/term/csi.go",
       "desktop/internal/workbench/terminal.go"
     ]
@@ -24,6 +25,7 @@
       "desktop/internal/termview/paint.go",
       "desktop/internal/termview/palette.go",
       "desktop/internal/term/terminal.go",
+      "desktop/internal/term/image_test.go",
       "desktop/internal/workbench/terminal.go",
       "desktop/internal/localshell/conpty_windows.go"
     ]
@@ -35,6 +37,7 @@
       "desktop/internal/termview/paint.go",
       "desktop/internal/termview/palette.go",
       "desktop/internal/term/terminal.go",
+      "desktop/internal/term/image_test.go",
       "desktop/internal/term/csi.go",
       "desktop/internal/workbench/terminal.go"
     ]
