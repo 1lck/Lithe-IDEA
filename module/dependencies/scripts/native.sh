@@ -55,8 +55,14 @@ trap 'exit 130' INT TERM HUP
 for file in go.mod go.sum; do
     git -C "$host" cat-file blob "HEAD:desktop/$file" > "$work/$file"
 done
-for file in bridge.go nativeplugin.go loader.go loader_unix.go loader_darwin.go loader_linux.go loader_windows.go lithe_native.h; do
-    git -C "$host" cat-file blob "HEAD:desktop/internal/nativeplugin/$file" > "$work/$file"
+# The whole loader, so a file added to it is never missing here. The terminal
+# bridge needs its own header, and the desktop's tests need the desktop.
+loader=$(git -C "$host" ls-tree --name-only HEAD:desktop/internal/nativeplugin)
+for file in $loader; do
+    case "$file" in
+        terminal*|*_test.go) ;;
+        *.go|lithe_native.h) git -C "$host" cat-file blob "HEAD:desktop/internal/nativeplugin/$file" > "$work/$file" ;;
+    esac
 done
 
 native_pkg_path() {
