@@ -751,6 +751,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // search.actions matches host-localized action catalog text purely from its payload.
 // terminal.parseLinkTarget interprets terminal link text purely from its payload without
 // touching the filesystem or workspace state.
+// workspace.orderEntries compares sibling names and directory flags purely from its payload
+// without touching disk or workspace state.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -783,6 +785,7 @@ var payloadOnlyCommands = map[string]bool{
 	"text.encode":                             true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,
+	"workspace.orderEntries":                  true,
 	"workspace.replaceText":                   true,
 	"workspace.searchPresentation":            true,
 }

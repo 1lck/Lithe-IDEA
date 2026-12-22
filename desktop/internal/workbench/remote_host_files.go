@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 
@@ -148,6 +149,11 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 	listing, kernel, lost := f.listing, a.kernel, a.remoteSessionLost(p)
 	a.background(p, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
 		directory, err := kernel.RemoteReadDir(ctx, session, dir)
+		var folders, files []string
+		var orderErr error
+		if err == nil {
+			folders, files, orderErr = orderRemoteDirectory(ctx, kernel, directory)
+		}
 		return func(a *App) {
 			if r.closed || !f.open || f.listing != listing {
 				// log-exempt: 用户取消：弹窗已关闭或路径已改，不再应用列出结果。
@@ -164,11 +170,17 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 				f.readErr = remoteReadDirFailureText(a.language(), err)
 				return
 			}
-			f.entries = nil
-			for _, name := range remoteEntryNames(directory, true) {
+			if orderErr != nil {
+				// log-exempt: 用户取消：取消或替换远端目录排序请求后不记录失败。
+				if !errors.Is(orderErr, context.Canceled) {
+					a.backgroundFailed("remote_read_dir", remoteLogError(orderErr))
+				}
+			}
+			f.entries = make([]remoteHostEntry, 0, len(folders)+len(files))
+			for _, name := range folders {
 				f.entries = append(f.entries, remoteHostEntry{name: name, folder: true})
 			}
-			for _, name := range remoteEntryNames(directory, false) {
+			for _, name := range files {
 				f.entries = append(f.entries, remoteHostEntry{name: name})
 			}
 			f.skipped = directory.SkippedNonUTF8

@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"path"
@@ -287,6 +286,11 @@ func (a *App) listRemoteFolder(dir string) {
 	listing, generation, kernel, session := b.listing, r.generation, a.kernel, b.session.ID
 	a.background(nil, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
 		directory, err := kernel.RemoteReadDir(ctx, session, dir)
+		var folders, files []string
+		var orderErr error
+		if err == nil {
+			folders, files, orderErr = orderRemoteDirectory(ctx, kernel, directory)
+		}
 		return func(a *App) {
 			r := &a.remote
 			if !r.open || r.generation != generation || r.browser != b || b.listing != listing {
@@ -305,7 +309,13 @@ func (a *App) listRemoteFolder(dir string) {
 				b.readErr = remoteReadDirFailureText(a.language(), err)
 				return
 			}
-			b.folders, b.files, b.skipped = remoteEntryNames(directory, true), remoteEntryNames(directory, false), directory.SkippedNonUTF8
+			if orderErr != nil {
+				// log-exempt: 用户取消：取消或替换远端目录排序请求后不记录失败。
+				if !errors.Is(orderErr, context.Canceled) {
+					a.backgroundFailed("remote_read_dir", remoteLogError(orderErr))
+				}
+			}
+			b.folders, b.files, b.skipped = folders, files, directory.SkippedNonUTF8
 			a.markRemoteRepositories(b)
 		}
 	})
@@ -358,26 +368,76 @@ func (a *App) markRemoteRepositories(b *remoteBrowser) {
 	})
 }
 
-// remoteEntryNames are the names of directory's folders and links to folders when folders is
-// set, or of its other entries, hidden ones last.
-func remoteEntryNames(directory core.RemoteDirectory, folders bool) []string {
-	var names []string
-	for _, entry := range directory.Entries {
-		if entry.Metadata.IsDirectory() == folders {
-			names = append(names, entry.Name)
+// orderRemoteDirectory orders directory's entries through Core's workspace.orderEntries
+// (IDEA natural file-name order) on the caller's background goroutine, partitioning
+// folders from files and keeping hidden entries last in each group. If Core refuses or
+// fails to order the listing, it returns the entries partitioned in enumeration order
+// alongside the error so the caller records the failure without silently dropping it.
+func orderRemoteDirectory(ctx context.Context, kernel Kernel, directory core.RemoteDirectory) (folders, files []string, err error) {
+	n := len(directory.Entries)
+	if n == 0 {
+		return nil, nil, nil
+	}
+	items := make([]core.WorkspaceOrderEntry, n)
+	for i, entry := range directory.Entries {
+		items[i] = core.WorkspaceOrderEntry{Name: entry.Name, IsDirectory: entry.Metadata.IsDirectory()}
+	}
+	order, orderErr := kernel.OrderWorkspaceEntries(ctx, items, true)
+	if orderErr == nil && !validOrderPermutation(order, n) {
+		orderErr = errors.New("invalid entry order response")
+	}
+	if orderErr != nil {
+		folders, files = partitionRemoteEntries(directory.Entries, nil)
+		return folders, files, orderErr
+	}
+	folders, files = partitionRemoteEntries(directory.Entries, order)
+	return folders, files, nil
+}
+
+func validOrderPermutation(order []int, n int) bool {
+	if len(order) != n {
+		return false
+	}
+	seen := make([]bool, n)
+	for _, idx := range order {
+		if idx < 0 || idx >= n || seen[idx] {
+			return false
+		}
+		seen[idx] = true
+	}
+	return true
+}
+
+func partitionRemoteEntries(entries []core.RemoteDirectoryEntry, order []int) (folders, files []string) {
+	var hiddenFolders, hiddenFiles []string
+	visit := func(entry core.RemoteDirectoryEntry) {
+		hidden := strings.HasPrefix(entry.Name, ".")
+		if entry.Metadata.IsDirectory() {
+			if hidden {
+				hiddenFolders = append(hiddenFolders, entry.Name)
+			} else {
+				folders = append(folders, entry.Name)
+			}
+			return
+		}
+		if hidden {
+			hiddenFiles = append(hiddenFiles, entry.Name)
+		} else {
+			files = append(files, entry.Name)
 		}
 	}
-	slices.SortStableFunc(names, func(x, y string) int {
-		hiddenX, hiddenY := strings.HasPrefix(x, "."), strings.HasPrefix(y, ".")
-		if hiddenX != hiddenY {
-			if hiddenX {
-				return 1
-			}
-			return -1
+	if order == nil {
+		for _, entry := range entries {
+			visit(entry)
 		}
-		return cmp.Compare(strings.ToLower(x), strings.ToLower(y))
-	})
-	return names
+	} else {
+		for _, idx := range order {
+			visit(entries[idx])
+		}
+	}
+	folders = append(folders, hiddenFolders...)
+	files = append(files, hiddenFiles...)
+	return folders, files
 }
 
 // remoteReadDirFailureText says why a host folder could not be listed.

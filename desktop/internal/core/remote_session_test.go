@@ -215,6 +215,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"search.actions",
 		"terminal.parseLinkTarget",
 		"workbench.notifications.reduceReadState",
+		"workspace.orderEntries",
 	} {
 		if !payloadOnlyCommands[command] {
 			t.Fatalf("%s missing from payloadOnlyCommands", command)
@@ -250,6 +251,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.refreshIndexing"); wire == nil || err != nil {
 		t.Fatalf("workspace.refreshIndexing = %+v, %v, want the binding", wire, err)
 	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.orderEntries"); wire != nil || err != nil {
+		t.Fatalf("workspace.orderEntries = %+v, %v, want no binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
 	}
@@ -258,6 +262,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	client := NewClient()
 	if _, err := client.MergeWorkspaceStatuses(detachedCtx, []string{"alpha"}, nil, []WorkspaceStatusOutcome{{Root: "alpha", Success: true}}); err != nil {
 		t.Fatalf("MergeWorkspaceStatuses with detached remote workspace failed: %v", err)
+	}
+	if order, err := client.OrderWorkspaceEntries(detachedCtx, []WorkspaceOrderEntry{{Name: "v0.1.12.md"}, {Name: "v0.1.4.md"}}, true); err != nil || !slices.Equal(order, []int{1, 0}) {
+		t.Fatalf("OrderWorkspaceEntries with detached remote workspace = %v, %v; want [1 0], nil", order, err)
 	}
 	repos := []WorkspaceRepository{{Path: "/cache/remote/1/abc/repo/alpha", ID: "alpha", Name: "alpha", Role: RepositoryNested}}
 	if _, err := client.SelectWorkspaceRepository(detachedCtx, repos, ""); err != nil {
