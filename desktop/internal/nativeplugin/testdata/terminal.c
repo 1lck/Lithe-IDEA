@@ -1,0 +1,257 @@
+#include "viva.h"
+#include "lithe_native_terminal.h"
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    VivaCall call;
+    uint64_t owner;
+    LitheTerminalStreamV1 stream;
+    int32_t (*wake)(uint64_t);
+    int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
+    int bound, started, closing, stopped, visible, rejected;
+    uint32_t offset;
+    LitheTerminalExtrasV1 extras;
+    uint8_t *history;
+    uint32_t history_len;
+    int bad_text, refuse;
+} Term;
+
+static int32_t event(Term *t, const char *text) {
+    uint8_t buf[64];
+    uint32_t n = (uint32_t)strlen(text);
+    memcpy(buf, text, n);
+    int32_t rc = t->emit(t->owner, buf, n);
+    memset(buf, 0, n); /* host must copy before returning */
+    return rc;
+}
+
+static int32_t prefill(void *ptr, const uint8_t *text, uint32_t len) {
+    Term *t = ptr;
+    if (!text || !len || len > LITHE_TERM_MAX_TEXT || t->started || t->closing) return LITHE_TERM_INVALID;
+    uint32_t n = 1;
+    if (t->stream.write && (t->stream.write(t->owner, text, len, &n) != LITHE_TERM_GONE || n))
+        return LITHE_TERM_FAILED;
+    uint8_t *history = malloc(len);
+    if (!history) return LITHE_TERM_FAILED;
+    memcpy(history, text, len);
+    free(t->history);
+    t->history = history;
+    t->history_len = len;
+    return event(t, "{\"event\":\"prefill\"}");
+}
+
+static int32_t output(Term *t, const uint8_t *src, uint32_t len, uint8_t *dst, uint32_t cap, uint32_t *n) {
+    if (!t->started || !dst || !cap || cap > LITHE_TERM_MAX_TEXT || !n || *n) return LITHE_TERM_INVALID;
+    if (t->bad_text == 1) { *n = UINT32_MAX; return LITHE_TERM_OK; }
+    if (t->bad_text == 2) { dst[0] = 0xff; *n = 1; return LITHE_TERM_OK; }
+    if (t->bad_text == 3) { dst[0] = 0x1b; *n = 1; return LITHE_TERM_OK; }
+    uint32_t pos = len > cap ? len - cap : 0;
+    while (pos < len && (src[pos] & 0xc0) == 0x80) pos++;
+    *n = len - pos;
+    if (*n) memcpy(dst, src + pos, *n);
+    return t->refuse ? LITHE_TERM_LATER : LITHE_TERM_OK;
+}
+
+static int32_t snapshot(void *ptr, uint8_t *dst, uint32_t cap, uint32_t *n) {
+    Term *t = ptr;
+    return output(t, t->history, t->history_len, dst, cap, n);
+}
+
+static int32_t copy_text(void *ptr, uint8_t *dst, uint32_t cap, uint32_t *n) {
+    Term *t = ptr;
+    if (t->closing) return LITHE_TERM_GONE;
+    return output(t, (const uint8_t *)"selection", 9, dst, cap, n);
+}
+
+static int32_t clear_text(void *ptr) {
+    Term *t = ptr;
+    if (!t->started || t->closing) return LITHE_TERM_GONE;
+    t->history_len = 0;
+    return event(t, "{\"event\":\"clear\"}");
+}
+
+static int32_t find_text(void *ptr) {
+    Term *t = ptr;
+    if (!t->started || t->closing) return LITHE_TERM_GONE;
+    return event(t, "{\"event\":\"find\"}");
+}
+
+#ifdef LEGACY_FIND
+VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
+    Term *t = ptr;
+    if (event(t, "{\"event\":\"legacy\"}")) return 4;
+    return t->refuse ? 3 : 0;
+}
+#endif
+
+static int32_t viewport(void *ptr, const LitheViewportV1 *v) {
+    Term *t = ptr;
+    if (t->closing || v->size != sizeof *v || v->abi != 1 || v->scale != 2 ||
+        v->width != 640 || v->height != 240 || v->width_px != 1280 ||
+        v->height_px != 480 || v->visible != v->focused) return LITHE_TERM_INVALID;
+    t->visible = v->visible;
+    if (!t->stream.resize) return LITHE_TERM_OK;
+    uint32_t n = 42;
+    if (!t->started && (t->stream.write(t->owner, (const uint8_t *)"x", 1, &n) != LITHE_TERM_GONE || n))
+        return LITHE_TERM_FAILED;
+    if (t->stream.resize(t->owner, 0, 0, 0, 0) != LITHE_TERM_INVALID) return LITHE_TERM_FAILED;
+    return t->stream.resize(t->owner, 80, 12, v->width_px, v->height_px);
+}
+
+static int32_t start(void *ptr, const uint8_t *plan, uint32_t n) {
+    Term *t = ptr;
+    const char *want = t->stream.read ? "{}" : "{\"argv\":[\"a b\"]}";
+    if (t->started++ || t->closing || t->visible || n != strlen(want) || memcmp(want, plan, n))
+        return LITHE_TERM_INVALID;
+    if (t->rejected) return LITHE_TERM_FAILED;
+    /* The host must dispatch its bind-time copy, not reread plugin memory. */
+    memset(&t->extras, 0, sizeof t->extras);
+    if (event(t, "[]") != LITHE_TERM_INVALID || event(t, "{\"bad\":\"\xff\"}") != LITHE_TERM_INVALID ||
+        t->emit(t->owner, NULL, 1) != LITHE_TERM_INVALID || t->wake(t->owner)) return LITHE_TERM_FAILED;
+    return event(t, "{\"event\":\"ready\"}");
+}
+
+static int32_t pump(void *ptr, uint32_t flags, uint32_t budget) {
+    Term *t = ptr;
+    if ((!t->started && !t->closing) || budget != 2000) return LITHE_TERM_INVALID;
+    if (flags == LITHE_TERM_TICK) return t->wake(t->owner);
+    if (!t->stream.read) return LITHE_TERM_UNSUPPORTED;
+    static const uint8_t reply[] = {0x1b, 0, 0xff, 'R'};
+    uint32_t n = 42;
+    if (flags == LITHE_TERM_READABLE) {
+        uint8_t data[4];
+        if (t->stream.read(t->owner, NULL, 1, &n) != LITHE_TERM_INVALID || n ||
+            t->stream.read(t->owner, data, UINT32_MAX, &n) != LITHE_TERM_INVALID || n ||
+            t->stream.write(t->owner, data, 1, NULL) != LITHE_TERM_INVALID) return LITHE_TERM_FAILED;
+        int32_t rc = t->stream.read(t->owner, data, sizeof data, &n);
+        if (t->closing) return rc == LITHE_TERM_EOF && !n ? event(t, "{\"event\":\"drained\"}") : LITHE_TERM_FAILED;
+        if (rc || n != 2 || data[0] != 0xff || data[1] != 0) return LITHE_TERM_FAILED;
+        rc = t->stream.write(t->owner, reply, sizeof reply, &n);
+        return rc == LITHE_TERM_LATER && !n ? LITHE_TERM_OK : LITHE_TERM_FAILED;
+    }
+    if (flags != LITHE_TERM_WRITABLE || t->offset >= sizeof reply) return LITHE_TERM_INVALID;
+    int32_t rc = t->stream.write(t->owner, reply + t->offset, sizeof reply - t->offset, &n);
+    if (rc || n != 1) return LITHE_TERM_FAILED;
+    t->offset += n;
+    return LITHE_TERM_OK;
+}
+
+static int32_t begin_close(void *ptr, uint32_t reason) {
+    Term *t = ptr;
+    uint32_t n = 99;
+    if (!t->bound || t->closing++ || (reason && reason != 7)) return LITHE_TERM_INVALID;
+    if (t->stream.write && (t->stream.write(t->owner, (const uint8_t *)"x", 1, &n) != LITHE_TERM_GONE || n ||
+        t->stream.resize(t->owner, 1, 1, 1, 1) != LITHE_TERM_GONE)) return LITHE_TERM_FAILED;
+    /* Cancellation revokes delivery but must not prevent native cleanup. */
+    int32_t rc = event(t, "{\"event\":\"closing\"}");
+    return rc == LITHE_TERM_GONE ? LITHE_TERM_OK : rc;
+}
+
+static VivaStatus draw(VivaCtx ctx, void *ptr) {
+    Term *t = ptr;
+    if (!t->visible || !t->started || t->closing) return VIVA_ERR_INTERNAL;
+    return viva_text(t->call, ctx, 1, "terminal", 8);
+}
+
+static VivaStatus stop(void *ptr) {
+    Term *t = ptr;
+    t->stopped++;
+    if (t->closing != t->bound || t->started > 1 || (t->wake &&
+        (t->wake(t->owner) != LITHE_TERM_GONE || event(t, "{}") != LITHE_TERM_GONE))) return VIVA_ERR_INTERNAL;
+    return VIVA_OK;
+}
+
+static VivaStatus destroy(void *ptr) {
+    Term *t = ptr;
+    int valid = t->stopped == 1;
+    free(t->history);
+    free(t);
+    return valid ? VIVA_OK : VIVA_ERR_INTERNAL;
+}
+
+VIVA_PLUGIN_EXPORT VivaStatus viva_plugin_open(VivaCall call, uint64_t abi, uint64_t owner,
+    uint64_t generation, const VivaPlugin **table, void **instance) {
+    static const VivaPlugin plugin = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin), VIVA_BUILD_ID,
+                                      0, draw, stop, destroy};
+    Term *t = calloc(1, sizeof *t);
+    if (!t) return VIVA_ERR_INTERNAL;
+    t->owner = owner;
+    t->call = call;
+    *instance = t;
+    *table = &plugin;
+    return VIVA_OK;
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheTerminalHostV1 *h,
+    uint32_t capacity, LitheTerminalPluginV1 *out) {
+    Term *t = ptr;
+    char selection[256];
+    if (!h || h->size != sizeof *h || h->abi != 1 || !h->binding || h->binding != t->owner ||
+        !h->wake || !h->emit || h->surface || !h->selection || h->selection_len >= sizeof selection ||
+        (h->required & ~h->allowed) || !out || capacity != sizeof *out || h->wake(h->binding) != LITHE_TERM_GONE) return LITHE_TERM_INVALID;
+    for (uint32_t i = 0; i < capacity; ++i) if (((uint8_t *)out)[i]) return LITHE_TERM_INVALID;
+    memcpy(selection, h->selection, h->selection_len);
+    selection[h->selection_len] = 0;
+    if (!strstr(selection, "\"surface\":\"canvas\"") || !strstr(selection, "\"provider\":\"test\"")) return LITHE_TERM_INVALID;
+    if (h->stream) {
+        if (!strstr(selection, "\"session\":\"stream\"") || h->stream->abi != 1 || h->stream->size != sizeof *h->stream ||
+            !h->stream->read || !h->stream->write || !h->stream->resize) return LITHE_TERM_INVALID;
+        t->stream = *h->stream;
+    } else if (!strstr(selection, "\"session\":\"managed\"")) return LITHE_TERM_INVALID;
+    t->wake = h->wake;
+    t->emit = h->emit;
+    *out = (LitheTerminalPluginV1){sizeof *out, 1, h->stream ? LITHE_TERM_STREAM : LITHE_TERM_MANAGED,
+                                   start, viewport, pump, begin_close, NULL};
+#define VARIANT(x) strstr(selection, "\"variant\":\"" x "\"")
+    out->features |= LITHE_TERM_INTERACTIVE | LITHE_TERM_HIDDEN_START;
+    if (VARIANT("reject")) return LITHE_TERM_FAILED;
+    if (VARIANT("short")) out->size = offsetof(LitheTerminalPluginV1, extras) - 1;
+    else if (VARIANT("truncated")) out->size--;
+    else if (VARIANT("oversize")) out->size++;
+    else if (VARIANT("abi")) out->abi++;
+    else if (VARIANT("mixed")) out->features = LITHE_TERM_STREAM | LITHE_TERM_MANAGED;
+    else if (VARIANT("unknown")) out->features |= LITHE_TERM_REQUIRE(1u << 16) | (1u << 16);
+    else if (VARIANT("unadvertised-required")) out->features |= LITHE_TERM_REQUIRE(LITHE_TERM_COPY);
+    else if (VARIANT("wrong")) out->features = LITHE_TERM_STREAM;
+    else if (VARIANT("extras")) out->extras = &t->extras;
+    else if (VARIANT("start")) out->start = NULL;
+    else if (VARIANT("viewport")) out->viewport = NULL;
+    else if (VARIANT("pump")) out->pump = NULL;
+    else if (VARIANT("close")) out->begin_close = NULL;
+    else {
+        if (VARIANT("prefix")) out->size = offsetof(LitheTerminalPluginV1, extras);
+        if (VARIANT("unknown-optional")) out->features |= UINT64_C(1) << 31;
+        if (strstr(selection, "\"variant\":\"ops")) {
+            const uint32_t ops = LITHE_TERM_FIND | LITHE_TERM_COPY | LITHE_TERM_CLEAR | LITHE_TERM_RETAINED_TEXT;
+            out->features |= ops | (1u << 22);
+            t->extras = (LitheTerminalExtrasV1){sizeof t->extras, 1, find_text, copy_text, clear_text, snapshot, prefill};
+            out->extras = &t->extras;
+            if (VARIANT("ops-short")) t->extras.size--;
+            else if (VARIANT("ops-long")) t->extras.size++;
+            else if (VARIANT("ops-abi")) t->extras.abi++;
+            else if (VARIANT("ops-prefix")) out->size = offsetof(LitheTerminalPluginV1, extras);
+            else if (VARIANT("ops-null")) out->extras = NULL;
+            else if (VARIANT("ops-no-find")) t->extras.find = NULL;
+            else if (VARIANT("ops-no-copy")) t->extras.copy = NULL;
+            else if (VARIANT("ops-no-clear")) t->extras.clear = NULL;
+            else if (VARIANT("ops-no-snapshot")) t->extras.snapshot = NULL;
+            else if (VARIANT("ops-no-prefill")) t->extras.prefill = NULL;
+            else if (VARIANT("ops-undeclared")) out->features &= ~(uint64_t)LITHE_TERM_COPY;
+            else {
+                if (VARIANT("ops-policy") && (h->allowed != ops || h->required != LITHE_TERM_COPY)) return LITHE_TERM_INVALID;
+                if (VARIANT("ops-needs-copy")) out->features |= LITHE_TERM_REQUIRE(LITHE_TERM_COPY);
+                if (VARIANT("ops-long-text")) t->bad_text = 1;
+                if (VARIANT("ops-invalid-text")) t->bad_text = 2;
+                if (VARIANT("ops-control")) t->bad_text = 3;
+                if (VARIANT("ops-refuse")) t->refuse = 1;
+                t->bound = 1;
+            }
+            return LITHE_TERM_OK;
+        }
+        t->rejected = VARIANT("fail-start") != NULL;
+        t->bound = 1;
+    }
+    return LITHE_TERM_OK;
+}
