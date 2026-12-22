@@ -170,13 +170,19 @@ VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint
 
 static VivaStatus VIVA_CALL draw(VivaCtx ctx, void *p) {
     Motty *m = p;
-    return m && m->handle ? (VivaStatus)TO_PLUGIN(m, mottyDraw(m, ctx)) : VIVA_ERR_NOT_ACTIVE;
+    if (!m || !m->handle) return VIVA_ERR_NOT_ACTIVE;
+    if (m->is_settings) return (VivaStatus)TO_PLUGIN(m, mottySettingsDraw(m, ctx));
+    return (VivaStatus)TO_PLUGIN(m, mottyDraw(m, ctx));
 }
 
 static VivaStatus VIVA_CALL stop(void *p) {
     Motty *m = p;
     if (m && m->handle) {
-        (void)TO_PLUGIN(m, (mottyStop(m), 0));
+        if (m->is_settings) {
+            (void)TO_PLUGIN(m, (mottySettingsStop(m), 0));
+        } else {
+            (void)TO_PLUGIN(m, (mottyStop(m), 0));
+        }
         m->handle = 0;
     }
     return VIVA_OK;
@@ -268,5 +274,32 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *p, const LitheTer
     m->emit = h->emit;
     *out = (LitheTerminalPluginV1){sizeof *out, LITHE_TERM_ABI, features,
         start, viewport, pump, begin_close, &extras};
+    return LITHE_TERM_OK;
+}
+
+static int32_t settings_configure(void *p, const uint8_t *config, uint32_t len) {
+    Motty *m = p;
+    if (!m || !m->handle || !m->is_settings) return LITHE_TERM_GONE;
+    if (!config || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
+    return (int32_t)TO_PLUGIN(m, mottySettingsConfigure(m, (uint8_t *)config, len));
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_settings_bind_v1(void *p,
+        const LitheTerminalSettingsHostV1 *h, uint32_t capacity,
+        LitheTerminalSettingsPluginV1 *out) {
+    Motty *m = p;
+    if (!m || m->handle || !h || h->size < sizeof *h || h->abi != LITHE_TERM_ABI ||
+        h->binding != m->owner || !h->update || !out || capacity < sizeof *out) {
+        return LITHE_TERM_INVALID;
+    }
+    m->is_settings = 1;
+    m->settings_update = h->update;
+    m->handle = TO_PLUGIN(m, mottySettingsBind(m));
+    if (!m->handle) {
+        m->is_settings = 0;
+        m->settings_update = NULL;
+        return LITHE_TERM_FAILED;
+    }
+    *out = (LitheTerminalSettingsPluginV1){sizeof *out, LITHE_TERM_ABI, settings_configure};
     return LITHE_TERM_OK;
 }

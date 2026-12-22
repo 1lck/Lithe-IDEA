@@ -17,11 +17,12 @@
 } } while (0)
 
 typedef int32_t (*Bind)(void *, const LitheTerminalHostV1 *, uint32_t, LitheTerminalPluginV1 *);
+typedef int32_t (*BindSettings)(void *, const LitheTerminalSettingsHostV1 *, uint32_t, LitheTerminalSettingsPluginV1 *);
 static _Thread_local int ui_thread;
 static VivaDrawArgs draw;
 static VivaTextCallback insert;
 static void *text_user;
-static int ready, resized, painted, received, sent;
+static int ready, resized, painted, received, sent, settings_drawn, settings_updates;
 
 static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args, void *out) {
     CHECK(ui_thread && ctx == 1);
@@ -50,8 +51,47 @@ static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args,
         break;
     }
     case VIVA_OP_LAYOUT:
+    case VIVA_OP_STYLE:
+    case VIVA_OP_TOOLTIP:
     case VIVA_OP_PAINT_RECT:
         break;
+    case VIVA_OP_PARAGRAPH:
+        settings_drawn++;
+        break;
+    case VIVA_OP_SCROLL: {
+        const VivaScrollArgs *sc = args;
+        CHECK(sc->size == sizeof *sc && sc->children);
+        return sc->children(ctx, sc->user);
+    }
+    case VIVA_OP_COLUMN:
+    case VIVA_OP_ROW: {
+        const VivaBoxArgs *b = args;
+        CHECK(b->size == sizeof *b && b->children);
+        return b->children(ctx, b->user);
+    }
+    case VIVA_OP_SELECT:
+    case VIVA_OP_SWITCH: {
+        const VivaChoiceArgs *ch = args;
+        VivaChoiceState *st = out;
+        CHECK(ch->size == sizeof *ch && st && st->size == sizeof *st);
+        st->flags = 0;
+        st->value = ch->value;
+        break;
+    }
+    case VIVA_OP_TEXT_FIELD: {
+        const VivaTextInputArgs *ta = args;
+        VivaInputState *st = out;
+        CHECK(ta->size == sizeof *ta && st && st->size == sizeof *st);
+        st->flags = 0;
+        st->value = (VivaStr){0};
+        break;
+    }
+    case VIVA_OP_BUTTON_VARIANT: {
+        const VivaButtonVariantArgs *bt = args;
+        CHECK(bt->size == sizeof *bt && out);
+        *(uint32_t *)out = bt->key == 45 ? 1u : 0u;
+        break;
+    }
     default:
         return VIVA_ERR_INVALID_ARG;
     }
@@ -85,6 +125,12 @@ static int32_t push(uint64_t id, const uint8_t *data, uint32_t len, uint32_t *n)
 static int32_t resize_grid(uint64_t id, uint32_t cols, uint32_t rows, uint32_t w, uint32_t h) {
     CHECK(ui_thread && id == 42 && cols == 80 && rows == 24 && w == 800 && h == 528);
     resized++;
+    return LITHE_TERM_OK;
+}
+static int32_t settings_update(uint64_t id, const uint8_t *patch, uint32_t len) {
+    CHECK(ui_thread && id == 43 && patch && len > 0);
+    CHECK(strstr((const char *)patch, "scrollback") != NULL);
+    settings_updates++;
     return LITHE_TERM_OK;
 }
 
@@ -143,6 +189,21 @@ int main(int argc, char **argv) {
     CHECK(strstr((char *)data, "saved") && strstr((char *)data, "motty"));
     CHECK(x->clear(p) == 0 && term.begin_close(p, 0) == 0);
     CHECK(plugin->stop(p) == VIVA_OK && plugin->destroy(p) == VIVA_OK);
-    puts("PASS viva_plugin_open (reject build 1, accept build 2), lithe_native_terminal_bind_v1, stream/grid/text/close");
+
+    BindSettings bind_settings = (BindSettings)symbol("lithe_native_terminal_settings_bind_v1");
+    CHECK(bind_settings);
+    const VivaPlugin *sp = NULL;
+    void *si = NULL;
+    CHECK(open_plugin(dispatch, VIVA_HOST_ABI(1, 1, 2, 0), 43, 9, &sp, &si) == VIVA_OK);
+    LitheTerminalSettingsHostV1 sh = {.size = sizeof sh, .abi = 1, .binding = 43, .update = settings_update};
+    LitheTerminalSettingsPluginV1 splug = {0};
+    CHECK(bind_settings(si, &sh, sizeof splug, &splug) == LITHE_TERM_OK);
+    CHECK(splug.size == sizeof splug && splug.abi == 1 && splug.configure);
+    const uint8_t cfg[] = "{\"title\":\"Terminal\",\"badge\":\"Motty\",\"shellsLoaded\":true,\"scrollback\":{\"value\":1000,\"min\":100,\"max\":5000,\"default\":10000,\"step\":500}}";
+    CHECK(splug.configure(si, cfg, sizeof cfg - 1) == LITHE_TERM_OK);
+    CHECK(sp->draw(1, si) == VIVA_OK && settings_drawn > 0 && settings_updates == 1);
+    CHECK(sp->stop(si) == VIVA_OK && sp->destroy(si) == VIVA_OK);
+
+    puts("PASS viva_plugin_open, lithe_native_terminal_bind_v1, lithe_native_terminal_settings_bind_v1");
     return 0;
 }
