@@ -41,7 +41,7 @@ static VivaStatus apply_grow_text_layout(Motty *m, VivaCtx ctx) {
 
 static VivaStatus VIVA_CALL badge_children(VivaCtx ctx, void *user) {
     SettingsDraw *d = user;
-    return draw_para(d, ctx, 12, d->model->badge, 10.0f, 0.23f, d->model->accent_color, 0);
+    return draw_para(d, ctx, 12, d->model->badge, 10.0f, 0.23f, d->model->badge_color, 0);
 }
 
 static VivaStatus VIVA_CALL header_children(VivaCtx ctx, void *user) {
@@ -58,16 +58,60 @@ static VivaStatus VIVA_CALL header_children(VivaCtx ctx, void *user) {
     if (rc != VIVA_OK) return rc;
     VivaStyleArgs st = {.size = sizeof st,
         .mask = VIVA_STYLE_RADIUS | VIVA_STYLE_BORDER_WIDTH | VIVA_STYLE_BORDER_COLOR,
-        .border_color = d->model->accent_color, .border_width = 1.0f, .radius = 4.0f};
+        .border_color = d->model->badge_color, .border_width = 1.0f, .radius = 4.0f};
     rc = viva_style(d->m->call, ctx, &st);
     if (rc != VIVA_OK) return rc;
     return viva_row(d->m->call, ctx, 13, 0.0f, 0.0f, badge_children, d);
 }
 
+static VivaStatus draw_help(SettingsDraw *d, VivaCtx ctx, uint32_t key, SettingsSpan title, SettingsSpan help) {
+    if (help.len == 0) return VIVA_OK;
+    VivaStr text = span_str(d, help);
+    VivaStatus rc = viva_tooltip(d->m->call, ctx, 0, text.data, text.len);
+    if (rc != VIVA_OK) return rc;
+    VivaLayoutArgs l = {.size = sizeof l, .mask = VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT |
+        VIVA_LAYOUT_PAD_LEFT | VIVA_LAYOUT_PAD_RIGHT | VIVA_LAYOUT_SHRINK, .width = 22.0f, .height = 22.0f};
+    rc = viva_layout(d->m->call, ctx, &l);
+    if (rc != VIVA_OK) return rc;
+    VivaStyleArgs style = {.size = sizeof style, .mask = VIVA_STYLE_FOREGROUND,
+        .foreground = d->model->accent_color};
+    rc = viva_style(d->m->call, ctx, &style);
+    if (rc != VIVA_OK) return rc;
+    uint32_t clicked = 0;
+    rc = viva_button_variant(d->m->call, ctx, key, VIVA_BUTTON_GHOST, "ⓘ", sizeof "ⓘ" - 1, &clicked);
+    if (rc != VIVA_OK) return rc;
+    if (clicked) d->m->settings_help_key = key;
+    if (d->m->settings_help_key != key) return VIVA_OK;
+
+    VivaStr label = span_str(d, title);
+    VivaPopoverArgs panel = {.size = sizeof panel, .key = key, .anchor_key = key,
+        .flags = VIVA_POPOVER_INSTANT, .open = 1, .width = 320.0f, .offset = 4.0f,
+        .title = &label, .description = &text};
+    uint32_t state = 0;
+    rc = viva_popover(d->m->call, ctx, &panel, &state);
+    if (!(state & VIVA_OVERLAY_OPEN)) d->m->settings_help_key = 0;
+    return rc;
+}
+
+typedef struct {
+    SettingsDraw *d;
+    uint32_t key;
+    SettingsSpan title, help;
+} CardHeader;
+
+static VivaStatus VIVA_CALL card_header_children(VivaCtx ctx, void *user) {
+    CardHeader *h = user;
+    VivaStatus rc = draw_para(h->d, ctx, h->key, h->title, 12.0f, 0.23f, h->d->model->muted_color, 0);
+    if (rc != VIVA_OK) return rc;
+    return draw_help(h->d, ctx, h->key + 1, h->title, h->help);
+}
+
 static VivaStatus draw_card_header(SettingsDraw *d, VivaCtx ctx, uint32_t key, SettingsSpan title, SettingsSpan help) {
-    VivaStatus rc = draw_para(d, ctx, key, title, 12.0f, 0.23f, d->model->muted_color, 0);
-    if (rc != VIVA_OK || help.len == 0) return rc;
-    return draw_para(d, ctx, key + 1, help, 11.0f, 0.0f, d->model->muted_color, 0);
+    CardHeader h = {d, key, title, help};
+    VivaLayoutArgs l = {.size = sizeof l, .mask = VIVA_LAYOUT_ITEMS, .items = VIVA_ALIGN_CENTER};
+    VivaStatus rc = viva_layout(d->m->call, ctx, &l);
+    if (rc != VIVA_OK) return rc;
+    return viva_row(d->m->call, ctx, key, 0.0f, 4.0f, card_header_children, &h);
 }
 
 static VivaStatus draw_card_box(SettingsDraw *d, VivaCtx ctx, uint32_t key, float gap, VivaChildren body) {
@@ -164,16 +208,16 @@ static VivaStatus VIVA_CALL switch_row_children(VivaCtx ctx, void *user) {
         *r->changed_out = 1;
         *r->value_out = (st.flags & VIVA_CHOICE_CHECKED) ? 1 : 0;
     }
-    return VIVA_OK;
+    return draw_help(d, ctx, r->key + 1000, r->label, r->help);
 }
 
 static VivaStatus draw_switch_row(SettingsDraw *d, VivaCtx ctx, uint32_t row_key, uint32_t sw_key,
                                   SettingsSpan label, SettingsSpan help, uint8_t value,
                                   uint8_t *changed_out, uint8_t *value_out) {
     SwitchRow r = {d, sw_key, label, help, value, changed_out, value_out};
-    VivaLayoutArgs l = {.size = sizeof l,
-        .mask = VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_ITEMS | VIVA_LAYOUT_GAP,
-        .height = 28.0f, .items = VIVA_ALIGN_CENTER, .gap = 6.0f};
+    // Include Viva's expanded switch hit target, not just the visible track.
+    VivaLayoutArgs l = {.size = sizeof l, .mask = VIVA_LAYOUT_MIN_HEIGHT | VIVA_LAYOUT_ITEMS,
+        .min_height = 36.0f, .items = VIVA_ALIGN_CENTER};
     VivaStatus rc = viva_layout(d->m->call, ctx, &l);
     if (rc != VIVA_OK) return rc;
     return viva_row(d->m->call, ctx, row_key, 0.0f, 6.0f, switch_row_children, &r);
@@ -235,10 +279,10 @@ static VivaStatus VIVA_CALL scrollback_row_children(VivaCtx ctx, void *user) {
     if (ist.flags & VIVA_INPUT_FOCUSED) d->events->scrollback_text_focused = 1;
     if (ist.flags & VIVA_INPUT_CHANGED) d->events->scrollback_text_changed = 1;
     if (ist.flags & VIVA_INPUT_SUBMITTED) d->events->scrollback_text_submitted = 1;
-    if (ist.value.data && ist.value.len > 0 && d->text_out && d->text_cap > 0) {
-        uint32_t copy = ist.value.len < d->text_cap ? ist.value.len : d->text_cap;
-        memcpy(d->text_out, ist.value.data, copy);
-        *d->text_len = copy;
+    // An oversized edit is invalid like an empty field. Never commit a numeric prefix.
+    if (ist.value.data && ist.value.len > 0 && d->text_out && ist.value.len <= d->text_cap) {
+        memcpy(d->text_out, ist.value.data, ist.value.len);
+        *d->text_len = ist.value.len;
     }
 
     clicked = 0;

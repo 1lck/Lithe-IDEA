@@ -8,15 +8,27 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
-func TestPackagedTerminal(t *testing.T) {
-	check := func(err error) {
+func checkErrors(t *testing.T) func(error) {
+	t.Helper()
+	return func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func packagedTerminal(t *testing.T) TerminalOptions {
+	t.Helper()
+	check := checkErrors(t)
 	root, err := filepath.Abs("../package")
 	check(err)
 	data, err := os.ReadFile(filepath.Join(root, "plugin.json"))
@@ -36,7 +48,7 @@ func TestPackagedTerminal(t *testing.T) {
 	row := provider.Variants[0]
 	features := TerminalInteractive | TerminalHiddenStart | TerminalClear | TerminalRetainedText | TerminalCopy
 	output := "from desktop"
-	o := TerminalOptions{
+	return TerminalOptions{
 		Package: root, PluginID: manifest.ID, Library: provider.NativeView.Library, SHA256: provider.NativeView.SHA256,
 		Selection:        TerminalSelection{Provider: provider.ID, Variant: row.ID, Session: row.Session, Surface: row.Surface},
 		SelectedFeatures: features, RequiredFeatures: features, GrantedFeatures: features,
@@ -54,6 +66,12 @@ func TestPackagedTerminal(t *testing.T) {
 			Resize: func(uint32, uint32, uint32, uint32) TerminalStatus { return TerminalOK },
 		},
 	}
+}
+
+func TestPackagedTerminal(t *testing.T) {
+	check := checkErrors(t)
+	o := packagedTerminal(t)
+	features := o.SelectedFeatures
 	bad := o
 	bad.SHA256 = strings.Repeat("0", 64)
 	if _, err := OpenTerminal(t.Context(), bad); err == nil {
@@ -76,5 +94,243 @@ func TestPackagedTerminal(t *testing.T) {
 	check(err)
 	if !strings.Contains(text, "history") || !strings.Contains(text, "from desktop") {
 		t.Fatalf("incomplete snapshot: %q", text)
+	}
+}
+
+func TestPackagedTerminalSettings(t *testing.T) {
+	for _, lang := range []string{"en-US", "zh-CN"} {
+		for _, mode := range []string{"dark", "light"} {
+			t.Run(lang+"-"+mode, func(t *testing.T) {
+				testSettingsPage(t, lang, mode)
+			})
+		}
+	}
+}
+
+func settingsTheme(mode string) gfx.Theme {
+	theme := ui.LightTheme()
+	theme.Background, theme.Foreground = gfx.RGB24(0xf5f5f7), gfx.RGB24(0x1f2328)
+	theme.MutedForeground, theme.Border, theme.Input = gfx.RGB24(0x59636e), gfx.RGB24(0xededf0), gfx.RGB24(0xc9ccd6)
+	if mode == "dark" {
+		theme = ui.DarkTheme()
+		theme.Background, theme.Foreground, theme.Card = gfx.RGB24(0x1c1d20), gfx.RGB24(0xdfe1e5), gfx.RGB24(0x2b2d30)
+		theme.MutedForeground, theme.Border, theme.Input = gfx.RGB24(0x8c8d8e), gfx.RGB24(0x34363a), gfx.RGB24(0x4e5157)
+	}
+	theme.Primary, theme.PrimaryForeground = gfx.RGB24(0x3871e1), gfx.RGB24(0xffffff)
+	theme.Popover, theme.PopoverForeground = theme.Card, theme.Foreground
+	theme.Metrics = theme.Metrics.WithDensity(gfx.DensityCompact)
+	return theme
+}
+
+func settingsLabels(lang string) (string, string, string, map[string]string) {
+	title, badge, auto := "Terminal", "Motty Terminal", "Automatic (zsh)"
+	labels := map[string]string{
+		"defaultShellTitle": "Default shell", "defaultShellLabel": "Default shell", "defaultShellHelp": "The shell a new terminal runs, including the one the Terminal tool window opens by itself. The ⌄ menu beside + opens a terminal in another installed shell.",
+		"behaviorTitle": "Behavior", "shellIntegration": "Shell integration", "shellIntegrationHelp": "Lets the shell report its prompt, commands and current folder to Lithe.",
+		"clickMoveHelp": "Clicking on the command being typed moves the cursor to where you clicked.", "optionAsMetaHelp": "Option with a letter sends Escape and the letter.",
+		"wordWrap": "Wrap long lines", "wordWrapHelp": "When this is on, a long line wraps onto the next row at the terminal width.",
+		"scrollbackTitle": "Scrollback", "scrollbackLines": "Lines kept", "scrollbackHelp": "How many lines of history a new terminal keeps above its screen (100–50,000). Open terminals keep their current limit.",
+		"cursorTitle": "Cursor", "cursorHelp": "The shape the cursor takes until a program asks for its own, and how thick the bar and underline draw. Open terminals change at once.",
+		"cursorShape": "Shape", "cursorShapeBar": "Bar", "cursorThickness": "Thickness", "cursorThick": "Thick",
+	}
+	if lang == "zh-CN" {
+		title, badge, auto = "终端", "Motty 终端", "自动（zsh）"
+		labels = map[string]string{
+			"defaultShellTitle": "默认 Shell", "defaultShellLabel": "默认 Shell", "defaultShellHelp": "新建终端时运行的 Shell，也包括终端工具窗口自动打开的那个。+ 旁边的 ⌄ 菜单可以用其他已安装的 Shell 新建终端。",
+			"behaviorTitle": "行为", "shellIntegration": "Shell 集成", "shellIntegrationHelp": "让 Shell 向 Lithe 报告提示符、命令和当前文件夹。",
+			"clickMove": "单击移动光标", "clickMoveHelp": "在正在输入的命令上单击，光标移到单击的位置。", "optionAsMeta": "Option 键当作 Meta 键", "optionAsMetaHelp": "Option 加字母发送 Esc 加该字母。",
+			"wordWrap": "自动换行", "wordWrapHelp": "开启时一条长行按终端宽度折到下一行。",
+			"scrollbackTitle": "回滚行数", "scrollbackHelp": "新建终端在屏幕上方保留的历史行数（100–50000）。已打开的终端保持原有上限。", "scrollbackLines": "保留行数", "scrollbackLess": "减少行数", "scrollbackMore": "增加行数", "scrollbackDefault": "恢复默认",
+			"cursorTitle": "光标", "cursorHelp": "程序没有指定光标形状时终端使用的形状，以及竖线和下划线光标的粗细。已打开的终端立即生效。",
+			"cursorShape": "形状", "cursorShapeBlock": "方块", "cursorShapeBar": "竖线", "cursorShapeUnderline": "下划线", "cursorThickness": "粗细", "cursorThin": "细", "cursorNormal": "标准", "cursorThick": "粗",
+		}
+	}
+	return title, badge, auto, labels
+}
+
+func checkSettingsLayout(t *testing.T, snap app.Snapshot, theme gfx.Theme, mode, title, badge, auto string, labels map[string]string) {
+	t.Helper()
+	if problems := headless.CheckLayout(snap); len(problems) != 0 {
+		t.Errorf("settings layout: %v", problems)
+	}
+	badgeColor := gfx.RGB24(0x9a6700)
+	if mode == "dark" {
+		badgeColor = gfx.RGB24(0xd29922)
+	}
+	cards, outline := 0, false
+	for _, p := range snap.Primitives {
+		if p.Color == badgeColor {
+			outline = true
+		}
+		if p.Kind == app.RectanglePrimitive && p.Color == theme.Card && p.Radius > 0 && p.Bounds.Width > float32(snap.Width)/2 {
+			if p.Bounds.Y < 0 || p.Bounds.Y+p.Bounds.Height > float32(snap.Height) {
+				t.Errorf("card outside viewport: %v", p.Bounds)
+			}
+			cards++
+		}
+	}
+	if !outline {
+		t.Error("missing provider badge outline")
+	}
+	if cards != 4 {
+		t.Errorf("painted %d settings cards, want 4", cards)
+	}
+	for _, text := range []string{title, badge, auto, labels["defaultShellTitle"], labels["behaviorTitle"], labels["shellIntegration"], labels["scrollbackTitle"], "2000", labels["cursorTitle"], labels["cursorThickness"]} {
+		found := false
+		for _, label := range snap.Labels {
+			if label.Value == text {
+				found = true
+				if text == badge && (label.Color != badgeColor || label.Weight != gfx.WeightSemibold) {
+					t.Errorf("expected semibold amber badge, got color %v weight %v", label.Color, label.Weight)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("not painted: %q", text)
+		}
+	}
+}
+
+func testSettingsPage(t *testing.T, lang, mode string) {
+	check := checkErrors(t)
+	o := packagedTerminal(t)
+	inv := new(app.Invalidator)
+	var patches []string
+	settings, err := OpenTerminalSettings(t.Context(), TerminalSettingsOptions{
+		Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID,
+		Wake: inv.Invalidate, Update: func(raw json.RawMessage) TerminalStatus {
+			patches = append(patches, string(raw))
+			return TerminalOK
+		},
+	})
+	check(err)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() { check(settings.Close()) }()
+	check(settings.Mount())
+
+	theme := settingsTheme(mode)
+	rgba := func(c gfx.Color) [4]byte {
+		return [4]byte{byte(c.Red*255 + 0.5), byte(c.Green*255 + 0.5), byte(c.Blue*255 + 0.5), 255}
+	}
+	colors := map[string][4]byte{"text": rgba(theme.Foreground), "muted": rgba(theme.MutedForeground), "card": rgba(theme.Card), "line": rgba(theme.Border), "accent": rgba(theme.Primary)}
+	title, badge, auto, labels := settingsLabels(lang)
+	config, err := json.Marshal(map[string]any{
+		"title": title, "badge": badge, "dark": mode == "dark", "colors": colors, "labels": labels,
+		"shellsLoaded": true, "shellAutoLabel": auto, "shells": []map[string]string{{"path": "/bin/zsh", "label": "zsh"}, {"path": "/bin/bash", "label": "bash"}},
+		"optionAsMetaOffered": true, "scrollback": map[string]int{"value": 2000, "min": 100, "max": 50000, "default": 10000, "step": 500},
+	})
+	check(err)
+	check(settings.Configure(config))
+	var drawErr error
+	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
+		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			if drawErr == nil {
+				drawErr = settings.View()
+			}
+		})
+	}})
+	cfg := app.Config{Width: 640, Height: 620, Invalidator: inv}
+	s, err := headless.Open(desktop.Configure(page, cfg), nil, headless.Options{})
+	check(err)
+	defer s.Close()
+	check(s.Frame())
+	screenshot := func(suffix string) {
+		t.Helper()
+		if dir := os.Getenv("LITHE_TERMINAL_SCREENSHOTS"); dir != "" {
+			check(os.MkdirAll(dir, 0755))
+			check(s.Screenshot(filepath.Join(dir, lang+"-"+mode+suffix+".png")))
+		}
+	}
+	screenshot("")
+	check(drawErr)
+	for _, key := range []string{"defaultShellHelp", "scrollbackHelp", "cursorHelp"} {
+		if s.HasText(labels[key]) {
+			t.Errorf("%s should be behind an information button", key)
+		}
+	}
+	checkSettingsLayout(t, s.Snapshot(), theme, mode, title, badge, auto, labels)
+	if len(patches) != 0 {
+		t.Fatalf("opening wrote %q", patches)
+	}
+	click := func(label string) {
+		t.Helper()
+		check(s.ClickLabel(label))
+		check(s.Frame())
+		check(drawErr)
+	}
+	wantPatch := func(want string) {
+		t.Helper()
+		if len(patches) != 1 || patches[0] != want {
+			t.Fatalf("patches = %q, want %s; painted %q", patches, want, s.Texts())
+		}
+		patches = nil
+	}
+	check(s.Keys("tab"))
+	check(s.Keys("enter"))
+	check(s.Frame())
+	check(drawErr)
+	screenshot("-help")
+	helpVisible := func() bool {
+		var painted strings.Builder
+		for _, label := range s.Snapshot().Labels {
+			painted.WriteString(label.Value)
+		}
+		return strings.Contains(strings.ReplaceAll(painted.String(), " ", ""), strings.ReplaceAll(labels["defaultShellHelp"], " ", ""))
+	}
+	if !helpVisible() {
+		t.Fatal("keyboard did not reveal the complete shell help")
+	}
+	check(s.Keys("escape"))
+	check(s.Frame())
+	if helpVisible() || len(patches) != 0 {
+		t.Fatalf("Escape should dismiss help without changes, patches: %q", patches)
+	}
+	click(labels["shellIntegration"])
+	wantPatch(`{"behavior":{"disableShellIntegration":true}}`)
+	click("+")
+	wantPatch(`{"scrollback":2500}`)
+	field := func(want string) {
+		t.Helper()
+		hit, err := s.Locate(labels["scrollbackTitle"])
+		check(err)
+		if hit.Value != want {
+			t.Fatalf("scrollback displays %q, want %q", hit.Value, want)
+		}
+	}
+	field("2500")
+	click(labels["scrollbackTitle"])
+	check(s.Keys("cmd+a"))
+	check(s.Type("3200"))
+	if len(patches) != 0 {
+		t.Fatalf("typing wrote %q before commit", patches)
+	}
+	check(s.Keys("enter"))
+	check(s.Frame())
+	wantPatch(`{"scrollback":3200}`)
+	click(labels["scrollbackTitle"])
+	check(s.Keys("cmd+a"))
+	check(s.Type(strings.Repeat("0", 60) + "12345"))
+	check(s.Keys("enter"))
+	check(s.Frame())
+	if len(patches) != 0 {
+		t.Fatalf("overlong input committed a truncated value: %q", patches)
+	}
+	field("3200")
+	click(labels["defaultShellLabel"])
+	click("bash")
+	wantPatch(`{"shell":"/bin/bash"}`)
+	click(labels["cursorShape"])
+	click(labels["cursorShapeBar"])
+	wantPatch(`{"cursor":{"shape":"bar","thickness":""}}`)
+	click(labels["cursorThickness"])
+	click(labels["cursorThick"])
+	wantPatch(`{"cursor":{"shape":"bar","thickness":"thick"}}`)
+	check(settings.Configure(config))
+	check(s.Frame())
+	check(drawErr)
+	field("2000")
+	if !s.HasText(auto) || len(patches) != 0 {
+		t.Fatalf("configure did not restore initial values silently: %q, patches %q", s.Texts(), patches)
 	}
 }
