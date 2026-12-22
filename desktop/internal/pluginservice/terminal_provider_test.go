@@ -353,3 +353,54 @@ func TestTerminalProviderBindingFailureAndCancellation(t *testing.T) {
 		}
 	}
 }
+
+func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
+	ctx := t.Context()
+	const id = "org.example.settings"
+	image := terminalImage(t, id)
+	s := openBundleService(t, t.TempDir())
+	providers, err := s.EnabledTerminalProviders(ctx)
+	if err != nil || len(providers) != 0 {
+		t.Fatalf("empty service providers = %+v, err = %v", providers, err)
+	}
+	installTerminal(t, s, id, image, true)
+	providers, err = s.EnabledTerminalProviders(ctx)
+	if err != nil || len(providers) != 1 || providers[0].PluginID != id || providers[0].ProviderID != id+".main" || providers[0].Version != "1.0.0" {
+		t.Fatalf("enabled providers = %+v, err = %v", providers, err)
+	}
+	var gotPatch string
+	settings, err := s.OpenTerminalSettings(ctx, id, id+".main", func(patch json.RawMessage) nativeplugin.TerminalStatus {
+		gotPatch = string(patch)
+		return nativeplugin.TerminalOK
+	}, nil)
+	if err != nil || settings == nil {
+		t.Fatalf("OpenTerminalSettings: %v", err)
+	}
+	runtime.LockOSThread()
+	if err := settings.Mount(); err != nil {
+		runtime.UnlockOSThread()
+		t.Fatalf("Mount: %v", err)
+	}
+	if err := settings.Configure(json.RawMessage(`{"trigger":true}`)); err != nil {
+		runtime.UnlockOSThread()
+		t.Fatalf("Configure: %v", err)
+	}
+	if err := settings.Close(); err != nil {
+		runtime.UnlockOSThread()
+		t.Fatalf("Close: %v", err)
+	}
+	runtime.UnlockOSThread()
+	if gotPatch != `{"scrollback":2000}` {
+		t.Fatalf("gotPatch = %q, want {\"scrollback\":2000}", gotPatch)
+	}
+	if err := s.Disable(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	providers, err = s.EnabledTerminalProviders(ctx)
+	if err != nil || len(providers) != 0 {
+		t.Fatalf("disabled plugin still listed: %+v, err = %v", providers, err)
+	}
+	if disabled, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil); disabled != nil || !errors.Is(err, ErrBackendSuperseded) {
+		t.Fatalf("opened settings for disabled plugin: %v, %v", disabled, err)
+	}
+}
