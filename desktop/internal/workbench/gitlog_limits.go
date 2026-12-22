@@ -36,7 +36,7 @@ func (a *App) setGitLogLimits(single, merged int) {
 		return
 	}
 	if p.walksSeveral() && mergedChanged || !p.walksSeveral() && singleChanged {
-		a.loadLog(p)
+		a.loadLogFresh(p)
 	}
 }
 

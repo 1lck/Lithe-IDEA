@@ -1191,6 +1191,8 @@ type App struct {
 	delays logDelays
 	// locateMaxPages overrides the per-request git.historyLocate page budget in tests.
 	locateMaxPages int
+	// logPageLimit overrides logPageSize for paging and refresh-window tests.
+	logPageLimit int
 	// worktreePace is how reads of working-tree changes are paced (git_observation.go).
 	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that
