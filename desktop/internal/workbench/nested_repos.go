@@ -237,8 +237,14 @@ type nestedState struct {
 	dirCheckPending      []string
 	dirCheckRunning      bool
 	dirCheckGen          int
-	repos                []nestedRepo
-	statusRevision       uint64
+	// structurePending are the watched workspace paths that wait for Core's reading of what they
+	// can change; structureRunning says one reading is in flight, and structureGen counts them so
+	// the answer of a superseded reading is dropped.
+	structurePending []string
+	structureRunning bool
+	structureGen     int
+	repos            []nestedRepo
+	statusRevision   uint64
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -550,8 +556,8 @@ type workspacePathClassifier interface {
 // observeWorkspaceStructureChanges triggers repository re-discovery only when watched workspace
 // changes indicate directory topology, .git structural/config/worktree/exclude state, or ignore
 // rule changes. Ordinary working-tree file edits and .git/index writes are ignored. Core decides
-// what each path means, in the same turn the watch batch was drained, so the answer is read
-// against the repositories and metadata watches of that moment.
+// what each path means, off the window thread, against the repositories and metadata watches of
+// the turn the watch batch was drained in.
 func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, resync bool) {
 	if p == nil || a.project != p || p.safeMode() {
 		return
@@ -559,8 +565,7 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 	if p.remote != nil && (p.remote.closed || p.remote.session == "") {
 		return
 	}
-	classifier, ok := a.kernel.(workspacePathClassifier)
-	if !ok {
+	if _, ok := a.kernel.(workspacePathClassifier); !ok {
 		return
 	}
 	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
@@ -577,39 +582,126 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 	if len(relPaths) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
-	defer cancel()
-	platform := workspacePathPlatform(p.remote == nil)
-	repositories := make([]string, 0, len(p.nested.discovered))
-	for _, repo := range p.nested.discovered {
-		repositories = append(repositories, repo.ID)
-	}
-	classified, err := classifier.GitClassifyWorkspacePaths(ctx, platform, relPaths, repositories)
-	if err == nil && len(classified) != len(relPaths) {
-		err = fmt.Errorf("Core classified %d of %d watched workspace paths", len(classified), len(relPaths))
-	}
-	if err != nil {
-		a.backgroundFailed("workspace_structure_classification", err)
+	n := &p.nested
+	if len(n.structurePending)+len(relPaths) > gitObserveMaxPaths {
+		// More paths than one reading carries: discover again instead of asking.
+		n.structureGen++
+		n.structurePending = nil
 		a.loadNestedRepos(p)
 		return
 	}
-	a.applyWorkspaceStructureChanges(p, classified, a.parentMetadataMatches(ctx, classifier, p, classified, platform))
+	n.structurePending = append(n.structurePending, relPaths...)
+	a.drainWorkspaceStructureClassification(p)
+}
+
+// drainWorkspaceStructureClassification asks Core, off the window thread, what the watched paths
+// that waited can change, and applies the answer on the window thread. The repositories and the
+// parent metadata watches it reads are those of the turn the paths were drained in; an answer
+// whose repositories or metadata changed since then discovers again instead of being applied.
+// Paths that arrive while one reading runs wait for the next one.
+func (a *App) drainWorkspaceStructureClassification(p *project) {
+	n := &p.nested
+	if n.structureRunning || len(n.structurePending) == 0 {
+		return
+	}
+	classifier, ok := a.kernel.(workspacePathClassifier)
+	if !ok {
+		n.structurePending = nil
+		return
+	}
+	paths := n.structurePending
+	n.structurePending = nil
+	n.structureRunning = true
+	n.structureGen++
+	gen := n.structureGen
+	platform := workspacePathPlatform(p.remote == nil)
+	repositories := make([]string, 0, len(n.discovered))
+	for _, repo := range n.discovered {
+		repositories = append(repositories, repo.ID)
+	}
+	metadata := core.GitMetadataEffectsContext{}
+	if p.observe.metadata != nil {
+		metadata.GitDirectory = p.observe.metadata.GitDirectory
+		metadata.GitCommonDirectory = p.observe.metadata.GitCommonDirectory
+	}
+	roots := parentObservationRoots(p)
+	covers := a.parentObservationCovers(p)
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		classified, err := classifier.GitClassifyWorkspacePaths(ctx, platform, paths, repositories)
+		if err == nil && len(classified) != len(paths) {
+			err = fmt.Errorf("Core classified %d of %d watched workspace paths", len(classified), len(paths))
+		}
+		var matches [][]core.GitMetadataBaseMatch
+		var parentErr error
+		if err == nil && covers {
+			matches, parentErr = parentMetadataMatches(ctx, classifier, metadata, roots, classified, platform)
+		}
+		return func(a *App) {
+			n := &p.nested
+			n.structureRunning = false
+			if a.project != p || p.safeMode() {
+				return
+			}
+			defer a.drainWorkspaceStructureClassification(p)
+			if n.structureGen != gen {
+				// A later reading supersedes this one; it answers the paths that waited since.
+				return
+			}
+			if parentErr != nil {
+				// No match means the path discovers again, which is what an unreadable answer
+				// must do.
+				a.backgroundFailed("workspace_structure_parent_classification", parentErr)
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_structure_classification", err)
+				a.loadNestedRepos(p)
+				return
+			}
+			if !sameDiscoveredRepositories(n.discovered, repositories) || !sameMetadataContext(p, metadata) {
+				// The answer was read against other repositories or metadata watches.
+				a.loadNestedRepos(p)
+				return
+			}
+			a.applyWorkspaceStructureChanges(p, classified, matches)
+		}
+	})
+}
+
+// sameDiscoveredRepositories reports whether Core still lists the repositories a reading was asked
+// against, in the same order.
+func sameDiscoveredRepositories(discovered []core.WorkspaceRepository, repositories []string) bool {
+	if len(discovered) != len(repositories) {
+		return false
+	}
+	for index, repo := range discovered {
+		if repo.ID != repositories[index] {
+			return false
+		}
+	}
+	return true
+}
+
+// sameMetadataContext reports whether the parent repository's metadata watches are still the ones a
+// reading was asked against.
+func sameMetadataContext(p *project, metadata core.GitMetadataEffectsContext) bool {
+	if p.observe.metadata == nil {
+		return metadata.GitDirectory == "" && metadata.GitCommonDirectory == ""
+	}
+	return p.observe.metadata.GitDirectory == metadata.GitDirectory &&
+		p.observe.metadata.GitCommonDirectory == metadata.GitCommonDirectory
 }
 
 // parentMetadataMatches asks Core which parent-repository metadata entries each structural watched
 // path names, or answers none when no parent metadata watch can route it to indexing.
-func (a *App) parentMetadataMatches(
+func parentMetadataMatches(
 	ctx context.Context,
 	classifier workspacePathClassifier,
-	p *project,
+	metadata core.GitMetadataEffectsContext,
+	roots []string,
 	classified []core.GitWorkspacePath,
 	platform string,
-) [][]core.GitMetadataBaseMatch {
+) ([][]core.GitMetadataBaseMatch, error) {
 	matches := make([][]core.GitMetadataBaseMatch, len(classified))
-	if !a.parentObservationCovers(p) {
-		return matches
-	}
-	roots := parentObservationRoots(p)
 	var paths []string
 	owners := make([]int, 0, len(classified))
 	for i, entry := range classified {
@@ -622,25 +714,21 @@ func (a *App) parentMetadataMatches(
 		}
 	}
 	if len(paths) == 0 {
-		return matches
+		return matches, nil
 	}
-	effects, err := classifier.GitClassifyMetadataEffects(ctx, core.GitMetadataEffectsContext{
-		GitDirectory:       p.observe.metadata.GitDirectory,
-		GitCommonDirectory: p.observe.metadata.GitCommonDirectory,
-	}, paths, platform)
+	effects, err := classifier.GitClassifyMetadataEffects(ctx, metadata, paths, platform)
+	if err == nil && len(effects) != len(paths) {
+		err = fmt.Errorf("Core classified %d of %d parent metadata paths", len(effects), len(paths))
+	}
 	if err != nil {
 		// No match means the path discovers again, which is what an unreadable answer must do.
-		a.backgroundFailed("workspace_structure_parent_classification", err)
-		return matches
+		return matches, err
 	}
 	for i, effect := range effects {
-		if i >= len(owners) {
-			break
-		}
 		owner := owners[i]
 		matches[owner] = append(matches[owner], effect.Matches...)
 	}
-	return matches
+	return matches, nil
 }
 
 // parentObservationRoots are the folders a watched workspace path can name the parent repository's
