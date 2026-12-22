@@ -103,7 +103,11 @@ typedef struct LitheTerminalSurfaceV1 {
 
 /* binding is this Viva owner's token. Only wake and emit may be called
  * from workers. Callbacks become available after successful negotiation
- * and are revoked before stop. Events are UTF-8 JSON objects <= 256 KiB. */
+ * and are revoked before stop. Events are UTF-8 JSON objects <= 256 KiB.
+ * Wake after publishing display changes not implied by stream read progress
+ * or a successful display action, and when yielding with more work queued.
+ * Wakes may coalesce: retain pending work across turns. An idle tick, draw
+ * or unchanged viewport must not unconditionally wake. Emit is not a wake. */
 typedef struct LitheTerminalHostV1 {
     uint32_t size, abi;
     uint64_t binding;

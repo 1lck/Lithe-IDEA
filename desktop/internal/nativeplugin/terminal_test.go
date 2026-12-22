@@ -249,6 +249,32 @@ func TestTerminalManagedOwners(t *testing.T) {
 	}
 }
 
+func TestTerminalWakeContinuation(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	o := terminalFixture(t, "terminal")
+	wakes := 0
+	o.Wake = func() { wakes++ }
+	s := openTestTerminal(t, o)
+	checkTerminal(t, s.Mount())
+	checkTerminal(t, s.Start(json.RawMessage(`{"argv":["a b"]}`)))
+	// Start wakes once. Each tick requests another turn from inside the
+	// native call, even when no frame can consume the pending wake.
+	for _, draining := range []bool{false, true} {
+		if draining {
+			checkTerminal(t, s.BeginClose(7))
+		}
+		before := wakes
+		if terminalWake(s.slot.Owner()) != TerminalOK.word() || wakes != before {
+			t.Fatalf("draining=%t: duplicate wake not coalesced", draining)
+		}
+		checkTerminal(t, s.Pump(TerminalTick, 2000))
+		if wakes != before+1 {
+			t.Fatalf("draining=%t: lost continuation wake", draining)
+		}
+	}
+}
+
 func TestTerminalCallbackDrain(t *testing.T) {
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)

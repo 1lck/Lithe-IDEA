@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/vivaui/viva/capi"
 )
 
@@ -40,21 +38,6 @@ const (
 // A Windows callback must return one machine word. C reads its low int32.
 func (s TerminalStatus) word() uintptr { return uintptr(uint32(s)) }
 
-type terminalHost struct {
-	size, abi           uint32
-	binding             uint64
-	selection           *byte
-	length              uint32
-	stream              *terminalStreamTable
-	wake, emit, surface uintptr
-	allowed, required   TerminalFeatures
-}
-
-type terminalStreamTable struct {
-	size, abi           uint32
-	read, write, resize uintptr
-}
-
 type terminalPlugin struct {
 	size, abi                             uint32
 	features                              uint64
@@ -73,15 +56,7 @@ type terminalView struct {
 	scale                           float32
 }
 
-var (
-	terminalOwners    sync.Map // one capi.Owner per mount, never re-enabled
-	terminalWakeAddr  = sync.OnceValue(func() uintptr { return purego.NewCallback(terminalWake) })
-	terminalEmitAddr  = sync.OnceValue(func() uintptr { return purego.NewCallback(terminalEmit) })
-	terminalStreamABI = sync.OnceValue(func() terminalStreamTable {
-		return terminalStreamTable{uint32(unsafe.Sizeof(terminalStreamTable{})), terminalABI,
-			purego.NewCallback(terminalRead), purego.NewCallback(terminalWrite), purego.NewCallback(terminalResize)}
-	})
-)
+var terminalOwners sync.Map // one capi.Owner per mount, never re-enabled
 
 // TerminalCallError keeps retry, EOF and failure distinguishable without
 // parsing diagnostics. It never contains a plan, event or terminal bytes.
@@ -94,37 +69,23 @@ func (e *TerminalCallError) Error() string {
 	return fmt.Sprintf("nativeplugin: terminal %s returned %d", e.Operation, e.Status)
 }
 
-func terminalCall(name string, fn uintptr, args ...uintptr) error {
-	result, _, _ := purego.SyscallN(fn, args...)
-	if status := TerminalStatus(result); status != TerminalOK {
+func terminalResult(name string, status TerminalStatus) error {
+	if status != TerminalOK {
 		return &TerminalCallError{Operation: name, Status: status}
 	}
 	return nil
 }
 
 func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalExtras, error) {
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	host := terminalHost{
-		size: uint32(unsafe.Sizeof(terminalHost{})), abi: terminalABI, binding: slot.Owner(),
-		selection: &t.selection[0], length: uint32(len(t.selection)), wake: terminalWakeAddr(), emit: terminalEmitAddr(),
-		allowed: t.allowed, required: t.required,
-	}
-	pins.Pin(host.selection)
 	want := TerminalFeatures(terminalManaged)
 	if t.callbacks.stream.Read != nil {
-		table := terminalStreamABI()
-		host.stream = &table
-		pins.Pin(host.stream)
 		want = terminalStream
 	}
-	var out terminalPlugin
-	pins.Pin(&host)
-	pins.Pin(&out)
-	capacity := unsafe.Sizeof(out)
-	if err := terminalCall("bind", t.module.terminalBind, slot.InstancePointer(), uintptr(unsafe.Pointer(&host)), capacity, uintptr(unsafe.Pointer(&out))); err != nil {
+	out, err := t.callTerminalBind(slot, want == terminalStream)
+	if err != nil {
 		return terminalPlugin{}, terminalExtras{}, err
 	}
+	capacity := unsafe.Sizeof(out)
 	// Never inspect the optional pointer of a prefix-only table.
 	if (out.size != uint32(unsafe.Offsetof(out.extras)) && out.size != uint32(capacity)) || out.abi != terminalABI ||
 		out.startFn == 0 || out.viewportFn == 0 || out.pump == 0 || out.beginClose == 0 {
@@ -155,13 +116,6 @@ func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalEx
 	return out, extra, nil
 }
 
-func (p terminalPlugin) start(instance uintptr, plan []byte) error {
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	pins.Pin(&plan[0])
-	return terminalCall("start", p.startFn, instance, uintptr(unsafe.Pointer(&plan[0])), uintptr(len(plan)))
-}
-
 func (p terminalPlugin) viewport(instance uintptr, v TerminalViewport) error {
 	view := terminalView{size: uint32(unsafe.Sizeof(terminalView{})), abi: terminalABI,
 		width: v.Width, height: v.Height, widthPX: v.WidthPX, heightPX: v.HeightPX, scale: v.Scale}
@@ -171,22 +125,21 @@ func (p terminalPlugin) viewport(instance uintptr, v TerminalViewport) error {
 	if v.Focused {
 		view.focused = 1
 	}
-	var pins runtime.Pinner
-	defer pins.Unpin()
-	pins.Pin(&view)
-	return terminalCall("viewport", p.viewportFn, instance, uintptr(unsafe.Pointer(&view)))
+	return terminalSetViewport(p.viewportFn, instance, view)
 }
 
 type terminalCallbacks struct {
-	ctx      context.Context
-	slot     *capi.Instance
-	wake     func()
-	emit     func(json.RawMessage) TerminalStatus
-	stream   TerminalStream
-	started  atomic.Bool
-	draining atomic.Bool
-	revoked  atomic.Bool
-	inFlight atomic.Int64
+	ctx          context.Context
+	slot         *capi.Instance
+	wake         func()
+	emit         func(json.RawMessage) TerminalStatus
+	stream       TerminalStream
+	wakePending  atomic.Bool
+	readProgress atomic.Bool
+	started      atomic.Bool
+	draining     atomic.Bool
+	revoked      atomic.Bool
+	inFlight     atomic.Int64
 }
 
 // Delete the owner first. A racing lookup either observes revocation before
@@ -217,7 +170,11 @@ func terminalWake(owner uint64) uintptr {
 		return TerminalGone.word()
 	}
 	defer cb.inFlight.Add(-1)
-	cb.wake()
+	// Both host.wake and Viva's slot.Wake can arrive on a worker. Never
+	// reenter the instance or take the UI lock here.
+	if cb.wakePending.CompareAndSwap(false, true) {
+		cb.wake()
+	}
 	return TerminalOK.word()
 }
 
@@ -277,6 +234,9 @@ func terminalTransfer(owner uint64, data *byte, size uint32, n *uint32, write bo
 	}
 	if count == 0 && status == TerminalOK {
 		return TerminalLater.word()
+	}
+	if !write && count > 0 {
+		cb.readProgress.Store(true)
 	}
 	*n = uint32(count)
 	return status.word()

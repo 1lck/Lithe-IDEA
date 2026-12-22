@@ -16,6 +16,7 @@ typedef struct {
     uint8_t *history;
     uint32_t history_len;
     int bad_text, refuse;
+    uint8_t glyph;
 } Term;
 
 static int32_t event(Term *t, const char *text) {
@@ -69,12 +70,14 @@ static int32_t clear_text(void *ptr) {
     Term *t = ptr;
     if (!t->started || t->closing) return LITHE_TERM_GONE;
     t->history_len = 0;
+    if (t->glyph) t->glyph = 'C';
     return event(t, "{\"event\":\"clear\"}");
 }
 
 static int32_t find_text(void *ptr) {
     Term *t = ptr;
     if (!t->started || t->closing) return LITHE_TERM_GONE;
+    if (t->glyph) t->glyph = 'F';
     return event(t, "{\"event\":\"find\"}");
 }
 
@@ -116,6 +119,16 @@ static int32_t start(void *ptr, const uint8_t *plan, uint32_t n) {
 static int32_t pump(void *ptr, uint32_t flags, uint32_t budget) {
     Term *t = ptr;
     if ((!t->started && !t->closing) || budget != 2000) return LITHE_TERM_INVALID;
+    if (t->glyph) {
+        if (!t->stream.read) return LITHE_TERM_OK;
+        uint32_t n = 0;
+        uint8_t byte;
+        int32_t rc = t->stream.read(t->owner, &byte, 1, &n);
+        if (rc == LITHE_TERM_LATER && !n) return LITHE_TERM_OK;
+        if (rc || n != 1) return LITHE_TERM_FAILED;
+        t->glyph = byte; /* No wake on ordinary read progress. */
+        return LITHE_TERM_OK;
+    }
     if (flags == LITHE_TERM_TICK) return t->wake(t->owner);
     if (!t->stream.read) return LITHE_TERM_UNSUPPORTED;
     static const uint8_t reply[] = {0x1b, 0, 0xff, 'R'};
@@ -152,6 +165,7 @@ static int32_t begin_close(void *ptr, uint32_t reason) {
 static VivaStatus draw(VivaCtx ctx, void *ptr) {
     Term *t = ptr;
     if (!t->visible || !t->started || t->closing) return VIVA_ERR_INTERNAL;
+    if (t->glyph) return viva_text(t->call, ctx, 1, (const char *)&t->glyph, 1);
     return viva_text(t->call, ctx, 1, "terminal", 8);
 }
 
@@ -206,6 +220,7 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheT
                                    start, viewport, pump, begin_close, NULL};
 #define VARIANT(x) strstr(selection, "\"variant\":\"" x "\"")
     out->features |= LITHE_TERM_INTERACTIVE | LITHE_TERM_HIDDEN_START;
+    if (VARIANT("ops-frame")) t->glyph = '0';
     if (VARIANT("reject")) return LITHE_TERM_FAILED;
     if (VARIANT("short")) out->size = offsetof(LitheTerminalPluginV1, extras) - 1;
     else if (VARIANT("truncated")) out->size--;

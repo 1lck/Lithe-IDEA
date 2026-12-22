@@ -20,6 +20,8 @@ import (
 // version/build ID nor this extension detects layout changes within a build ID.
 // Wake and Emit must be worker-safe, nonblocking and only enqueue work for this
 // generation, never call back into Terminal. Emit owns its copy on return.
+// Wake is coalesced: schedule a pump turn (even while hidden or draining)
+// before the next visible frame. Discard queued work for retired owners.
 type TerminalOptions struct {
 	Package, Library, SHA256, PluginID string
 	PinnedVivaVerified                 bool
@@ -81,7 +83,7 @@ type Terminal struct {
 	extras    terminalExtras
 	allowed   TerminalFeatures
 	required  TerminalFeatures
-	visible   bool
+	viewport  TerminalViewport
 	closing   bool
 	closed    bool
 }
@@ -223,6 +225,7 @@ func (t *Terminal) Start(plan json.RawMessage) error {
 	if err := t.plugin.start(t.slot.InstancePointer(), plan); err != nil {
 		return errors.Join(err, t.closeLocked())
 	}
+	t.invalidate()
 	return nil
 }
 
@@ -241,8 +244,30 @@ func (t *Terminal) Viewport(v TerminalViewport) error {
 	if err := t.plugin.viewport(t.slot.InstancePointer(), v); err != nil {
 		return err
 	}
-	t.visible = v.Visible
+	if t.viewport != v {
+		t.viewport = v
+		t.invalidate()
+	}
 	return nil
+}
+
+// Only the UI thread changes the memo key. Showing a hidden terminal always
+// invalidates, so hidden output and drain work need no redraws.
+func (t *Terminal) invalidate() {
+	if t.viewport.Visible && !t.closing {
+		t.slot.Invalidate()
+	}
+}
+
+// A wake can mean new pixels or a request to continue pumping. Keep the
+// notification latched through Invalidate (which itself calls slot.Wake),
+// then rearm BEFORE entering the plugin, even for a hidden pump. A worker
+// arriving after the reset schedules another turn instead of losing it.
+func (t *Terminal) consumeWake() {
+	if t.callbacks.wakePending.Load() {
+		t.invalidate()
+		t.callbacks.wakePending.Store(false)
+	}
 }
 
 // Pump runs without a draw context, including while hidden or draining.
@@ -261,7 +286,15 @@ func (t *Terminal) Pump(events, budgetUS uint32) error {
 	if events == 0 || events & ^allowed != 0 || budgetUS == 0 {
 		return errors.New("nativeplugin: unsupported terminal pump events or budget")
 	}
-	return terminalCall("pump", t.plugin.pump, t.slot.InstancePointer(), uintptr(events), uintptr(budgetUS))
+	t.consumeWake()
+	t.callbacks.readProgress.Store(false)
+	err := terminalPump(t.plugin.pump, t.slot.InstancePointer(), events, budgetUS)
+	// Providers may consume output on a continuation tick without waking
+	// again. Neither readiness alone nor writing replies implies new pixels.
+	if t.callbacks.readProgress.Load() {
+		t.invalidate()
+	}
+	return err
 }
 
 // View declares the visible Viva canvas; it never mounts or starts a session.
@@ -273,7 +306,8 @@ func (t *Terminal) View() error {
 	if t.closing {
 		return errTerminalState
 	}
-	if t.visible {
+	if t.viewport.Visible {
+		t.consumeWake()
 		t.slot.View()
 		if !t.slot.Active() {
 			return errors.Join(errors.New("nativeplugin: terminal draw failed"), t.closeLocked())
@@ -301,7 +335,7 @@ func (t *Terminal) beginCloseLocked(reason uint32) error {
 	}
 	t.closing = true
 	t.callbacks.draining.Store(true)
-	return terminalCall("begin_close", t.plugin.beginClose, t.slot.InstancePointer(), uintptr(reason))
+	return terminalBeginClose(t.plugin.beginClose, t.slot.InstancePointer(), reason)
 }
 
 // Close also handles cancellation before Start. Retry on ErrTerminalBusy or
