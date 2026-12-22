@@ -98,6 +98,11 @@ if [[ $mode != build ]]; then
 fi
 
 viva=$(cd "$work" && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
+# The desktop module graph comes from HEAD, not an uncommitted checkout.
+python=${PYTHON:-python3}
+if [[ $os == windows ]]; then python=${PYTHON:-python}; fi
+"$python" -c 'import hashlib,sys; sys.exit(0 if hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest() == sys.argv[2] else "Unexpected Viva header: require ABI build 2")' \
+    "$viva/viva.h" 2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13
 printf '#include "viva.h"\n#include "lithe_native.h"\n' > "$work/bindings.h"
 "$zig" translate-c "$work/bindings.h" -I "$viva" -I "$work" -target "$triple" -lc > "$work/c.zig"
 

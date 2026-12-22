@@ -525,7 +525,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core #378 (branch, pending merge): appearance rules and theme contributions (#3238).
 # Alma/Motty built-in themes (alma-light/motty-dark) and resolved picker preview colors.
 # Git ignored and conflicted color tokens, plus git.status includeIgnored for single ignored files (#3280).
-PINNED_CORE_REVISION="f5d33aaae90362e919e66a181d380a653bc44c4e"
+# Integration pin: Core #392 (terminal providers) with Viva #147 (ABI 1.1 build 2).
+# Do not release until both have merged and the pins have been refreshed and retested.
+PINNED_CORE_REVISION="c0ac4af7ba93f8c660273a6456e60bc0461c6842"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
