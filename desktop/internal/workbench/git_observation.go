@@ -723,25 +723,36 @@ func gitMetadataPathsMatch(metadata core.GitMetadataContext, paths []string, eve
 			if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				continue
 			}
-			slashed := filepath.ToSlash(rel)
-			parts := strings.Split(slashed, "/")
-			first := parts[0]
-			switch {
-			case pathSegmentEquals(first, "HEAD", ignoreCase),
-				pathSegmentEquals(first, "config", ignoreCase),
-				pathSegmentEquals(first, "config.worktree", ignoreCase):
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			if isGitMetadataEntry(parts, includeTopology, ignoreCase) {
 				return true
-			case includeTopology && (pathSegmentEquals(first, "worktrees", ignoreCase) ||
-				pathSegmentEquals(first, "modules", ignoreCase)):
-				return true
-			case pathSegmentEquals(first, "info", ignoreCase):
-				if len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase) {
-					return true
-				}
 			}
 		}
 	}
 	return false
+}
+
+// isGitMetadataEntry reports whether slash-split path segments relative to a .git directory
+// identify Git metadata that affects ignore evaluation (HEAD, config, config.worktree, info,
+// info/exclude) or, when includeTopology is true, repository topology (worktrees, modules).
+func isGitMetadataEntry(parts []string, includeTopology, ignoreCase bool) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	first := parts[0]
+	switch {
+	case pathSegmentEquals(first, "HEAD", ignoreCase),
+		pathSegmentEquals(first, "config", ignoreCase),
+		pathSegmentEquals(first, "config.worktree", ignoreCase):
+		return true
+	case includeTopology && (pathSegmentEquals(first, "worktrees", ignoreCase) ||
+		pathSegmentEquals(first, "modules", ignoreCase)):
+		return true
+	case pathSegmentEquals(first, "info", ignoreCase):
+		return len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase)
+	default:
+		return false
+	}
 }
 
 // finishGitObservation applies the scope of a classification, or of a working-tree change, to

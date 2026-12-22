@@ -685,24 +685,16 @@ func (a *App) parentGitMetadataHandledByObservation(p *project, cleaned string, 
 				continue
 			}
 			parts := strings.Split(filepath.ToSlash(rel), "/")
-			first := parts[0]
 			switch {
-			case len(parts) == 1 && (pathSegmentEquals(first, "HEAD", ignoreCase) ||
-				pathSegmentEquals(first, "config", ignoreCase) ||
-				pathSegmentEquals(first, "config.worktree", ignoreCase)):
+			case len(parts) == 1 && isGitMetadataEntry(parts, false, ignoreCase):
 				if p.observe.watches[base].active() {
 					return true
 				}
-			case pathSegmentEquals(first, "info", ignoreCase):
-				if len(parts) == 1 {
-					if p.observe.watches[base].active() {
-						return true
-					}
-				} else if len(parts) == 2 && pathSegmentEquals(parts[1], "exclude", ignoreCase) &&
-					common != "" && filepath.Clean(base) == filepath.Clean(common) {
-					if p.observe.watches[filepath.Join(common, "info")].active() {
-						return true
-					}
+			case len(parts) == 2 && pathSegmentEquals(parts[0], "info", ignoreCase) &&
+				pathSegmentEquals(parts[1], "exclude", ignoreCase) &&
+				common != "" && pathSegmentEquals(filepath.Clean(base), filepath.Clean(common), ignoreCase):
+				if p.observe.watches[common].active() && p.observe.watches[filepath.Join(common, "info")].active() {
+					return true
 				}
 			}
 		}
@@ -737,18 +729,7 @@ func classifyWorkspaceGitPath(cleaned string, ignoreCase bool) (insideGit bool, 
 			return true, true
 		}
 		rest := parts[i+1:]
-		first := rest[0]
-		switch {
-		case pathSegmentEquals(first, "HEAD", ignoreCase),
-			pathSegmentEquals(first, "config", ignoreCase),
-			pathSegmentEquals(first, "worktrees", ignoreCase),
-			pathSegmentEquals(first, "modules", ignoreCase):
-			return true, true
-		case pathSegmentEquals(first, "info", ignoreCase):
-			return true, len(rest) == 1 || pathSegmentEquals(rest[1], "exclude", ignoreCase)
-		default:
-			return true, false
-		}
+		return true, isGitMetadataEntry(rest, true, ignoreCase)
 	}
 	return false, false
 }
