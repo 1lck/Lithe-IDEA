@@ -5,6 +5,7 @@ package nativeplugin
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -56,6 +57,37 @@ func openLibrary(name string) (uintptr, error) {
 
 func symbol(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
+}
+
+// dlsym on Linux also searches dependencies. dladdr identifies each mapping
+// even after the loader has unlinked the uniquely named private snapshot.
+func (m module) ownsSymbols(addresses ...uintptr) bool {
+	sym, err := purego.Dlsym(purego.RTLD_DEFAULT, "dladdr")
+	if err != nil || sym == 0 {
+		return false
+	}
+	type dlInfo struct {
+		filename            *byte
+		base, name, address uintptr
+	}
+	var dladdr func(uintptr, *dlInfo) int32
+	purego.RegisterFunc(&dladdr, sym)
+	var base uintptr
+	for i, addr := range addresses {
+		var info dlInfo
+		if dladdr(addr, &info) == 0 || info.base == 0 {
+			return false
+		}
+		if i == 0 {
+			if filepath.Base(unix.BytePtrToString(info.filename)) != m.snapshot {
+				return false
+			}
+			base = info.base
+		} else if info.base != base {
+			return false
+		}
+	}
+	return true
 }
 
 // The image outlives its file name, so load unlinks the snapshot at once.

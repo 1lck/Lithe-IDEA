@@ -23,6 +23,44 @@ const (
 	maxTerminalIO   = 256 << 10
 )
 
+// Viva #147 (66bccd57ddb3) exposes its table only after calling open. Require
+// the same const VivaPlugin as a data export, named with the lowercase SHA-256
+// of capi/viva.h. Build numbers alone have covered incompatible layouts. This
+// is a compatibility check on approved code, not a substitute for trust.
+const terminalVivaSymbol = "lithe_native_terminal_viva_v1_2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13"
+
+type terminalVivaPlugin struct {
+	major, minor, size, build uint32
+	features                  uint64
+	draw, stop, destroy       uintptr
+}
+
+func (m module) checkTerminalViva() error {
+	addr, err := symbol(m.handle, terminalVivaSymbol)
+	if err != nil || addr == 0 || addr%unsafe.Alignof(terminalVivaPlugin{}) != 0 {
+		return ErrTerminalViva
+	}
+	sizes, err := capi.ABISizes()
+	if err != nil || uintptr(sizes[1]) != unsafe.Sizeof(terminalVivaPlugin{}) {
+		return ErrTerminalViva
+	}
+	// Never borrow a descriptor or entry from a dependency or forwarded DLL.
+	end := addr + uintptr(sizes[1]) - 1
+	if end < addr || !m.ownsSymbols(addr, end, m.open, m.terminalBind) {
+		return ErrTerminalViva
+	}
+	// The loader never unmaps this native address. Inspect the fixed header
+	// before the remaining fields; no plugin function runs during preflight.
+	table := *(**terminalVivaPlugin)(unsafe.Pointer(&addr))
+	if table.major != 1 || table.minor != 1 || table.size != sizes[1] || table.build != 2 ||
+		table.features&^capi.HostFeatures() != 0 || table.draw == 0 || table.stop == 0 || table.destroy == 0 {
+		return ErrTerminalViva
+	}
+	// capi.Mount independently validates the actual open result before it
+	// activates the instance. No terminal callbacks are bound until then.
+	return nil
+}
+
 type TerminalStatus int32
 
 const (

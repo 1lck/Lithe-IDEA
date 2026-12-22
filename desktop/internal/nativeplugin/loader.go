@@ -48,6 +48,10 @@ func (s LoaderStats) admits(size int64) bool {
 }
 
 type module struct {
+	// Keep the original handle for terminal-only symbol checks, including
+	// when a tool window populated the cache before terminal admission.
+	handle                        uintptr
+	snapshot                      string
 	open, bind, editorTitle, find uintptr
 	terminalBind                  uintptr
 	multi                         bool
@@ -194,6 +198,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += n
+	m.handle, m.snapshot = handle, filepath.Base(snapshot.Name())
 	m.open, err = symbol(handle, "viva_plugin_open")
 	if err != nil || m.open == 0 {
 		images[o.SHA256] = image{err: ErrEntry}
