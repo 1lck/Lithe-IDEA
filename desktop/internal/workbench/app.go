@@ -1090,6 +1090,9 @@ type App struct {
 	// withdraws only its own diagnostics.
 	pluginDiagnostics    map[string]*plugindiag.Set
 	rawPluginDiagnostics map[string]map[string][]core.PluginDiagnostic
+	// buildDiagnostics holds decoded diagnostics per build instance ID, kept separate
+	// from pluginDiagnostics so stopping a language server does not clear build results.
+	buildDiagnostics map[string]*plugindiag.Set
 	// semantics is the editor's pending and presented language answers.
 	semantics            pluginSemantics
 	preCommitAutomation  *preCommitAutomationRun
