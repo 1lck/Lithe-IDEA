@@ -421,10 +421,14 @@ func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, al
 		)
 		if err == nil {
 			firstPageLimit, planErr := planHistoryRefreshLimit(ctx, planner, prevLoadedCount, pageSize, limit, effectivePreserve)
-			if planErr != nil && !errors.Is(planErr, context.Canceled) {
-				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_refresh", err: planErr})
+			if errors.Is(planErr, context.Canceled) {
+				err = planErr
+			} else {
+				if planErr != nil {
+					windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_refresh", err: planErr})
+				}
+				page, err = kernel.GitHistoryPage(ctx, root, reference, "", firstPageLimit, limit, "")
 			}
-			page, err = kernel.GitHistoryPage(ctx, root, reference, "", firstPageLimit, limit, "")
 		}
 		if err == nil && effectivePreserve && len(prevHashes) > 0 && page.HasMore && page.NextCursor != "" {
 			var extFailures []windowPlanFailure
@@ -434,7 +438,9 @@ func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, al
 		if err == nil && effectivePreserve && prevSelected != "" {
 			var recErr error
 			reconciledSelected, recErr = reconcileHistorySelection(ctx, planner, commitHashesBounded(page.Commits, core.GitHistoryWindowMaxCommits), prevSelected)
-			if recErr != nil && !errors.Is(recErr, context.Canceled) {
+			if errors.Is(recErr, context.Canceled) {
+				err = recErr
+			} else if recErr != nil {
 				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_reconcile", err: recErr})
 			}
 		}
@@ -681,15 +687,20 @@ func (a *App) loadMoreLog(p *project) {
 				err = errLogHistoryChanged
 			}
 		}
+		cursorClosed := false
 		if err == nil {
 			var merged []core.GitCommit
 			var mergedHasMore bool
 			merged, mergedHasMore, err = mergeHistoryPage(ctx, planner, loaded, page.Commits, page.HasMore, limit)
 			if err != nil {
-				if page.NextCursor != "" {
+				// Core reuses the same cursor token across continuation pages. Leave
+				// it open for Retry/locate when unchanged; close and clear it only
+				// when the server returned a distinct cursor.
+				if page.NextCursor != "" && page.NextCursor != cursor {
 					closeCursor(root, page.NextCursor)
-					page.NextCursor = ""
+					cursorClosed = true
 				}
+				page.NextCursor = ""
 			} else {
 				loaded = merged
 				page.HasMore = mergedHasMore
@@ -715,6 +726,9 @@ func (a *App) loadMoreLog(p *project) {
 				return false
 			}
 			if err != nil {
+				if cursorClosed {
+					l.cursor, l.resumeToken = "", ""
+				}
 				l.moreFailed = true
 				queued := l.pendingLocateHash
 				l.pendingLocateHash = ""

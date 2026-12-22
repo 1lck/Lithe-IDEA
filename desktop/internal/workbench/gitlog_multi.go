@@ -239,7 +239,9 @@ func (a *App) loadLogRepos(p *project, gen int, prevSelected string) {
 		if err == nil && prevSelected != "" {
 			var recErr error
 			reconciledSelected, recErr = reconcileHistorySelection(ctx, planner, originKeysBounded(origins, core.GitHistoryWindowMaxCommits), prevSelected)
-			if recErr != nil && !errors.Is(recErr, context.Canceled) {
+			if errors.Is(recErr, context.Canceled) {
+				err = recErr
+			} else if recErr != nil {
 				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_reconcile", err: recErr})
 			}
 		}

@@ -64,9 +64,9 @@ type historyWindowReconcileRequest struct {
 }
 
 type historyWindowReconcileWireResponse struct {
-	Selected []string `json:"selected"`
-	Focused  *string  `json:"focused"`
-	Anchor   *string  `json:"anchor"`
+	Selected []*string `json:"selected"`
+	Focused  *string   `json:"focused"`
+	Anchor   *string   `json:"anchor"`
 }
 
 func optionalWindowString(value string) *string {
@@ -174,11 +174,22 @@ func (c *Client) GitHistoryWindowReconcileSelection(ctx context.Context, window,
 	if err != nil {
 		return GitHistoryWindowSelection{}, err
 	}
+	return decodeHistoryWindowReconcile(raw)
+}
+
+func decodeHistoryWindowReconcile(raw historyWindowReconcileWireResponse) (GitHistoryWindowSelection, error) {
 	if raw.Selected == nil {
 		return GitHistoryWindowSelection{}, newParseError("git.historyWindow", "reconcileSelection returned null selected list", "")
 	}
+	selectedOut := make([]string, len(raw.Selected))
+	for i, item := range raw.Selected {
+		if item == nil {
+			return GitHistoryWindowSelection{}, newParseError("git.historyWindow", "reconcileSelection returned null selected element", "")
+		}
+		selectedOut[i] = *item
+	}
 	return GitHistoryWindowSelection{
-		Selected: raw.Selected,
+		Selected: selectedOut,
 		Focused:  derefWindowString(raw.Focused),
 		Anchor:   derefWindowString(raw.Anchor),
 	}, nil

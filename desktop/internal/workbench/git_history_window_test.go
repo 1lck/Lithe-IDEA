@@ -16,12 +16,7 @@ import (
 )
 
 type historyWindowCall struct {
-	limit          int
-	maxCommits     int
-	cursor         string
-	reference      string
-	returnedCount  int
-	returnedHasMor bool
+	limit int
 }
 
 type historyWindowTestKernel struct {
@@ -34,10 +29,8 @@ type historyWindowTestKernel struct {
 	extendPlanFn   func(ctx context.Context, previous, page []string, canContinue bool) (int, error)
 	mergePageFn    func(ctx context.Context, window, page []string, pageHasMore bool) (core.GitHistoryWindowMergeResult, error)
 	reconcileSelFn func(ctx context.Context, window, selected []string, focused, anchor string) (core.GitHistoryWindowSelection, error)
-	refreshCalls   int
 	extendCalls    int
 	mergeCalls     int
-	reconcileCalls int
 }
 
 func (k *historyWindowTestKernel) GitHistoryPage(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
@@ -54,14 +47,7 @@ func (k *historyWindowTestKernel) GitHistoryPage(ctx context.Context, root, refe
 		page, err = k.gitKernel.GitHistoryPage(ctx, root, reference, cursor, limit, maxCommits, resumeToken...)
 	}
 	k.mu.Lock()
-	k.pageCalls = append(k.pageCalls, historyWindowCall{
-		limit:          limit,
-		maxCommits:     maxCommits,
-		cursor:         cursor,
-		reference:      reference,
-		returnedCount:  len(page.Commits),
-		returnedHasMor: page.HasMore,
-	})
+	k.pageCalls = append(k.pageCalls, historyWindowCall{limit: limit})
 	k.mu.Unlock()
 	return page, err
 }
@@ -75,7 +61,6 @@ func (k *historyWindowTestKernel) CloseGitHistoryCursor(ctx context.Context, roo
 
 func (k *historyWindowTestKernel) GitHistoryWindowRefreshPlan(ctx context.Context, loadedCount, pageSize int, preserveLoaded bool) (int, error) {
 	k.mu.Lock()
-	k.refreshCalls++
 	fn := k.refreshPlanFn
 	k.mu.Unlock()
 	if fn != nil {
@@ -108,7 +93,6 @@ func (k *historyWindowTestKernel) GitHistoryWindowMergePage(ctx context.Context,
 
 func (k *historyWindowTestKernel) GitHistoryWindowReconcileSelection(ctx context.Context, window, selected []string, focused, anchor string) (core.GitHistoryWindowSelection, error) {
 	k.mu.Lock()
-	k.reconcileCalls++
 	fn := k.reconcileSelFn
 	k.mu.Unlock()
 	if fn != nil {
@@ -131,21 +115,18 @@ func (k *historyWindowTestKernel) closed() []string {
 
 type windowCaptureLog struct {
 	logwindow.Source
-	mu        sync.Mutex
-	events    []string
-	ops       []string
-	opDetails []string
+	mu  sync.Mutex
+	ops []string
 }
 
-func (l *windowCaptureLog) Emit(_ core.LogLevel, event, _ string, fields map[string]any) {
+func (l *windowCaptureLog) Emit(level core.LogLevel, event, _ string, fields map[string]any) {
+	if level != backgroundFailedLevel || event != backgroundFailedEvent {
+		return
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.events = append(l.events, event)
 	if op, ok := fields["operation"].(string); ok {
 		l.ops = append(l.ops, op)
-	}
-	if detail, ok := fields["message"].(string); ok {
-		l.opDetails = append(l.opDetails, detail)
 	}
 }
 
@@ -420,17 +401,23 @@ func TestGitHistoryWindowScopeChangesStartFresh(t *testing.T) {
 	})
 
 	t.Run("deleted reference fallback starts fresh", func(t *testing.T) {
+		deletedDir, deletedMain := buildFastImportRepo(t, 10, "main")
+		buildFastImportCommits(t, deletedDir, 120, "side", deletedMain[0], "side")
 		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 		h := newHarness(t, k)
-		p := h.openLog(t, dir)
+		p := h.openLog(t, deletedDir)
 		h.app.setLogReference(p, "refs/heads/side", "side")
 		h.settleUntil("side branch loaded", func() bool {
-			return !p.log.loading && p.log.reference == "refs/heads/side"
+			return !p.log.loading && p.log.reference == "refs/heads/side" && p.log.projStop == nil
 		})
-		h.app.selectCommit(p, p.log.commits[0].Hash)
+		h.app.loadMoreLog(p)
+		h.settleUntil("side branch second page loaded", func() bool {
+			return !p.log.loadingMore && p.log.projStop == nil && len(p.log.commits) > logPageSize
+		})
+		h.app.selectCommit(p, p.log.commits[logPageSize+1].Hash)
 		h.settleUntil("selection settled", func() bool { return p.log.filesState == logFilesReady })
 
-		gitRun(t, dir, "branch", "-D", "side")
+		gitRun(t, deletedDir, "branch", "-D", "side")
 		before := len(k.calls())
 		h.app.refreshLog(p)
 		h.settleUntil("fallback reload settled", func() bool {
@@ -471,19 +458,28 @@ func TestGitHistoryWindowScopeChangesStartFresh(t *testing.T) {
 	})
 
 	t.Run("setLogRepo starts fresh", func(t *testing.T) {
-		nestedParent, _ := buildFastImportRepo(t, 10, "main")
+		nestedParent, _ := buildFastImportRepo(t, 125, "main")
 		initNestedRepo(t, filepath.Join(nestedParent, "nested"))
 		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 		h := newHarness(t, k)
 		p := h.openLog(t, nestedParent)
+		h.app.loadMoreLog(p)
+		h.settleUntil("parent second page loaded", func() bool {
+			return !p.log.loadingMore && p.log.projStop == nil && len(p.log.commits) > logPageSize
+		})
 		nestedID := repositoryID(t, p, "nested")
-		h.app.selectCommit(p, p.log.commits[0].Hash)
+		h.app.selectCommit(p, p.log.commits[logPageSize+1].Hash)
 		h.settleUntil("selection settled", func() bool { return p.log.filesState == logFilesReady })
 
+		before := len(k.calls())
 		h.app.setLogRepo(p, nestedID, "", "")
 		h.settleUntil("repo switch settled", func() bool {
 			return !p.log.loading && p.log.projStop == nil
 		})
+		calls := k.calls()[before:]
+		if len(calls) == 0 || calls[0].limit != logPageSize {
+			t.Fatalf("setLogRepo calls = %+v, want fresh page size %d", calls, logPageSize)
+		}
 		if p.log.selected != "" {
 			t.Fatalf("setLogRepo retained selection %q, want empty", p.log.selected)
 		}
@@ -491,23 +487,147 @@ func TestGitHistoryWindowScopeChangesStartFresh(t *testing.T) {
 }
 
 func TestGitHistoryWindowPlannerErrorLoggedAndNonBlocking(t *testing.T) {
-	dir, _ := buildFastImportRepo(t, 12, "main")
-	k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
-	k.refreshPlanFn = func(context.Context, int, int, bool) (int, error) {
-		return 0, errors.New("planner boom")
-	}
-	logger := &windowCaptureLog{}
-	h := newHarness(t, k)
-	h.app.logSink = logger
-	t.Cleanup(func() { h.app.logSink = nil })
+	t.Run("refreshPlan error logged", func(t *testing.T) {
+		dir, _ := buildFastImportRepo(t, 12, "main")
+		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.refreshPlanFn = func(context.Context, int, int, bool) (int, error) {
+			return 0, errors.New("planner boom")
+		}
+		logger := &windowCaptureLog{}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
 
-	p := h.openLog(t, dir)
-	if p.log.loading || p.log.err != nil || len(p.log.commits) == 0 {
-		t.Fatalf("planner error broke log load: loading=%v err=%v commits=%d", p.log.loading, p.log.err, len(p.log.commits))
-	}
-	if !logger.hasOperation("git_history_window_refresh") {
-		t.Fatalf("expected git_history_window_refresh failure log, got ops=%v", logger.ops)
-	}
+		p := h.openLog(t, dir)
+		if p.log.loading || p.log.err != nil || len(p.log.commits) == 0 {
+			t.Fatalf("planner error broke log load: loading=%v err=%v commits=%d", p.log.loading, p.log.err, len(p.log.commits))
+		}
+		if !logger.hasOperation("git_history_window_refresh") {
+			t.Fatalf("expected git_history_window_refresh WARN failure log, got ops=%v", logger.ops)
+		}
+	})
+
+	t.Run("extend HistoryChanged logs failure and closes cursor", func(t *testing.T) {
+		dir, _ := buildFastImportRepo(t, 10, "main")
+		commits := makeSyntheticCommits("ee", 6)
+		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.extendPlanFn = func(context.Context, []string, []string, bool) (int, error) { return 2, nil }
+		k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+			if cursor == "ext-cur" {
+				return core.GitHistoryPage{HistoryChanged: true}, nil
+			}
+			return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "ext-cur"}, nil
+		}
+		logger := &windowCaptureLog{}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		p := h.openLog(t, dir)
+		h.app.refreshLog(p)
+		h.settleUntil("refresh after HistoryChanged settled", func() bool {
+			return !p.log.loading && p.log.projStop == nil
+		})
+		if p.log.hasMore || p.log.cursor != "" {
+			t.Fatalf("expected cursor cleared on HistoryChanged, got hasMore=%v cursor=%q", p.log.hasMore, p.log.cursor)
+		}
+		if !slices.Contains(k.closed(), "ext-cur") {
+			t.Fatalf("expected ext-cur closed, got %v", k.closed())
+		}
+		if !logger.hasOperation("git_history_window_extend") {
+			t.Fatalf("expected git_history_window_extend WARN log, got ops=%v", logger.ops)
+		}
+	})
+
+	t.Run("mergePage failure keeps live reused cursor", func(t *testing.T) {
+		dir, _ := buildFastImportRepo(t, 6, "main")
+		commits := makeSyntheticCommits("ff", 4)
+		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+			if cursor == "" {
+				if limit > 2 {
+					return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "win-cur"}, nil
+				}
+				return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "same-cur"}, nil
+			}
+			return core.GitHistoryPage{Commits: commits[2:4], HasMore: true, NextCursor: "same-cur"}, nil
+		}
+		k.mergePageFn = func(context.Context, []string, []string, bool) (core.GitHistoryWindowMergeResult, error) {
+			return core.GitHistoryWindowMergeResult{}, context.DeadlineExceeded
+		}
+		logger := &windowCaptureLog{}
+		h := newHarness(t, k)
+		h.app.delays = logDelays{}
+		h.app.logPageLimit = 2
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		h.open(dir)
+		p := h.app.project
+		h.settleUntil("initial page loaded", func() bool {
+			return p.log.started && !p.log.loading && p.log.cursor == "same-cur"
+		})
+		h.app.loadMoreLog(p)
+		h.settleUntil("failed merge settled", func() bool {
+			return !p.log.loadingMore && p.log.moreFailed
+		})
+		if p.log.cursor != "same-cur" || slices.Contains(k.closed(), "same-cur") {
+			t.Fatalf("reused cursor was closed or cleared on merge error: cursor=%q closed=%v", p.log.cursor, k.closed())
+		}
+		if !logger.hasOperation("git_log_load_more") {
+			t.Fatalf("expected git_log_load_more WARN log, got ops=%v", logger.ops)
+		}
+	})
+
+	t.Run("mergePage failure closes distinct replaced cursor", func(t *testing.T) {
+		dir, _ := buildFastImportRepo(t, 6, "main")
+		commits := makeSyntheticCommits("dd", 4)
+		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
+			if cursor == "" {
+				return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "old-cur"}, nil
+			}
+			return core.GitHistoryPage{Commits: commits[2:4], HasMore: true, NextCursor: "new-cur"}, nil
+		}
+		k.mergePageFn = func(context.Context, []string, []string, bool) (core.GitHistoryWindowMergeResult, error) {
+			return core.GitHistoryWindowMergeResult{}, context.DeadlineExceeded
+		}
+		h := newHarness(t, k)
+		h.app.delays = logDelays{}
+		h.app.logPageLimit = 2
+		h.open(dir)
+		p := h.app.project
+		h.settleUntil("initial page loaded", func() bool {
+			return p.log.started && !p.log.loading && p.log.cursor == "old-cur"
+		})
+		h.app.loadMoreLog(p)
+		h.settleUntil("failed merge settled", func() bool {
+			return !p.log.loadingMore && p.log.moreFailed
+		})
+		if p.log.cursor != "" || !slices.Contains(k.closed(), "new-cur") {
+			t.Fatalf("replaced cursor not closed/cleared: cursor=%q closed=%v", p.log.cursor, k.closed())
+		}
+	})
+
+	t.Run("reconcileSelection error logged", func(t *testing.T) {
+		dir, _ := buildFastImportRepo(t, 8, "main")
+		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		k.reconcileSelFn = func(context.Context, []string, []string, string, string) (core.GitHistoryWindowSelection, error) {
+			return core.GitHistoryWindowSelection{}, errors.New("reconcile boom")
+		}
+		logger := &windowCaptureLog{}
+		h := newHarness(t, k)
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		p := h.openLog(t, dir)
+		h.app.selectCommit(p, p.log.commits[0].Hash)
+		h.settleUntil("selection settled", func() bool { return p.log.filesState == logFilesReady })
+		h.app.refreshLog(p)
+		h.settleUntil("refresh settled", func() bool {
+			return !p.log.loading && p.log.projStop == nil
+		})
+		if !logger.hasOperation("git_history_window_reconcile") {
+			t.Fatalf("expected git_history_window_reconcile WARN log, got ops=%v", logger.ops)
+		}
+	})
 }
 
 func TestGitHistoryWindowMultiRepoRefreshReconcilesSelection(t *testing.T) {

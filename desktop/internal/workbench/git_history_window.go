@@ -121,6 +121,8 @@ func extendHistoryRefreshPage(
 		}
 		closeCursor(root, page.NextCursor)
 		page.NextCursor, page.HasMore = "", false
+		// Keep page 1 visible without looping, while surfacing the truncated continuation.
+		failures = append(failures, windowPlanFailure{op: "git_history_window_extend", err: errLogHistoryChanged})
 		return page, failures, nil
 	}
 	merged, hasMore, mergeErr := mergeHistoryPage(ctx, planner, page.Commits, extPage.Commits, extPage.HasMore, maxLimit)
@@ -179,11 +181,16 @@ func mergeHistoryPage(
 		copy(out, loaded)
 		for _, idx := range merged.Append {
 			out = append(out, incoming[idx])
+			if maxLimit > 0 && len(out) >= maxLimit {
+				break
+			}
 		}
 		hasMore := merged.HasMore
-		// When the user configured GitLogLimit > 5000, don't let Core's 5000-entry
-		// window cap stop continuation paging if more history exists beyond 5000.
-		if maxLimit > core.GitHistoryWindowMaxCommits && len(out) == core.GitHistoryWindowMaxCommits && pageHasMore {
+		if maxLimit > 0 && len(out) >= maxLimit {
+			hasMore = false
+		} else if maxLimit > core.GitHistoryWindowMaxCommits && len(out) == core.GitHistoryWindowMaxCommits && pageHasMore {
+			// When the user configured GitLogLimit > 5000, don't let Core's 5000-entry
+			// window cap stop continuation paging if more history exists beyond 5000.
 			hasMore = true
 		}
 		return out, hasMore, nil
@@ -197,6 +204,10 @@ func mergeHistoryPage(
 	for i := range loaded {
 		seen[loaded[i].Hash] = struct{}{}
 	}
+	capHint := len(loaded) + len(incoming)
+	if maxLimit > 0 && capHint > maxLimit {
+		capHint = maxLimit
+	}
 	var out []core.GitCommit
 	for i := range incoming {
 		if _, dup := seen[incoming[i].Hash]; dup {
@@ -204,13 +215,13 @@ func mergeHistoryPage(
 		}
 		seen[incoming[i].Hash] = struct{}{}
 		if out == nil {
-			out = make([]core.GitCommit, len(loaded), len(loaded)+len(incoming))
+			out = make([]core.GitCommit, len(loaded), capHint)
 			copy(out, loaded)
 		}
+		out = append(out, incoming[i])
 		if maxLimit > 0 && len(out) >= maxLimit {
 			break
 		}
-		out = append(out, incoming[i])
 	}
 	if out == nil {
 		return loaded, false, nil

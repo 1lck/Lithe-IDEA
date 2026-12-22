@@ -196,4 +196,13 @@ func TestGitHistoryWindowBoundaries(t *testing.T) {
 	if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
 		t.Fatalf("oversized extendPlan error = %v, want %s", err, CodeInvalidRequest)
 	}
+
+	// Null element inside reconcileSelection.selected is rejected explicitly.
+	var wire historyWindowReconcileWireResponse
+	if err := json.Unmarshal([]byte(`{"selected":[null],"focused":null,"anchor":null}`), &wire); err != nil {
+		t.Fatalf("decode wire response: %v", err)
+	}
+	if _, err := decodeHistoryWindowReconcile(wire); err == nil {
+		t.Fatal("expected parse error for null element in reconcileSelection.selected")
+	}
 }
