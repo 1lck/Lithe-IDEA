@@ -907,18 +907,18 @@ func (a *App) loadBuildSystems(p *project) {
 		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
 		return func(a *App) {
 			if a.project == p && p.build.generation == generation {
+				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 				if safeErr := buildLogError(snapshot.diagErr); safeErr != nil {
 					a.backgroundFailed("build_marker_refresh", safeErr)
 				}
-				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 				// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
 				if safeErr := buildLogError(snapshot.syncErr); safeErr != nil {
 					a.backgroundFailed("build_sync_fingerprint", safeErr)
 				}
+				// log-exempt: 用户取消：取消或关闭项目后放弃构建系统检测，不记为后台故障。
 				if safeErr := buildLogError(err); safeErr != nil {
 					a.backgroundFailed("build_detection", safeErr)
 				}
-				// log-exempt: 用户取消：取消或关闭项目后放弃构建系统检测，不记为后台故障。
 			}
 			a.finishBuildDetectionWith(p, generation, snapshot.instances, snapshot.systems, snapshot.linkedRoots, snapshot.localLinkedRoots, snapshot.teamLinkedRoots, snapshot.canonicalRoot, snapshot.pluginIgnoredPaths, snapshot.backendTargets, err)
 		}
