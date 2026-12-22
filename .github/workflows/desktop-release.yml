@@ -133,6 +133,11 @@ jobs:
           [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
           export PYTHON=python3
           if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
+          if command -v cygpath >/dev/null 2>&1; then
+            export BASH_EXE="$(cygpath -w "$BASH")"
+          else
+            export BASH_EXE="$BASH"
+          fi
           "$PYTHON" scripts/ci/desktop-release/official_plugins.py build
       - uses: actions/upload-artifact@v7
         with:

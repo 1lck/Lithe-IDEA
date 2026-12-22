@@ -237,6 +237,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
 
       # package-desktop.sh checks the builds remote-server tested against the core this package
       # links and embeds them, instead of building the server again on this runner.
@@ -355,7 +356,13 @@ jobs:
       - name: Build and sign this preview's bundled modules locally
         env:
           TARGET: ${{ matrix.os }}-${{ matrix.arch }}
-        run: node scripts/ci/desktop-autobuild/preview-modules.mjs "$TARGET"
+        run: |
+          if command -v cygpath >/dev/null 2>&1; then
+            export BASH_EXE="$(cygpath -w "$BASH")"
+          else
+            export BASH_EXE="$BASH"
+          fi
+          node scripts/ci/desktop-autobuild/preview-modules.mjs "$TARGET"
 
       # Each platform receives only its own signing secrets.
       - name: Package

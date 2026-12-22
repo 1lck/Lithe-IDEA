@@ -3,7 +3,7 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import stat
@@ -106,14 +106,56 @@ def plan():
         print('plan=' + json.dumps(result), file=output)
 
 
+def _is_wsl_bash(path):
+    normalized = path.replace('/', '\\').lower()
+    return (normalized.endswith('\\system32\\bash.exe')
+            or normalized.endswith('\\syswow64\\bash.exe')
+            or '\\windowsapps\\' in normalized)
+
+
+def resolve_bash(env=None, is_windows=None, which=shutil.which, exists=os.path.isfile):
+    if env is None:
+        env = os.environ
+    if is_windows is None:
+        is_windows = os.name == 'nt'
+    if not is_windows:
+        return env.get('BASH_EXE') or 'bash'
+    override = env.get('BASH_EXE')
+    if override and exists(override) and not _is_wsl_bash(override):
+        return override
+    candidate = which('bash')
+    if candidate and not _is_wsl_bash(candidate):
+        return candidate
+    candidates = []
+    git_exe = which('git')
+    if git_exe:
+        git_dir = PureWindowsPath(git_exe).parent
+        for rel in (
+            PureWindowsPath('..', 'usr', 'bin', 'bash.exe'),
+            PureWindowsPath('..', 'bin', 'bash.exe'),
+            PureWindowsPath('..', '..', 'usr', 'bin', 'bash.exe'),
+            PureWindowsPath('..', '..', 'bin', 'bash.exe'),
+        ):
+            candidates.append(str(git_dir / rel))
+    candidates.extend([
+        r'C:\Program Files\Git\usr\bin\bash.exe',
+        r'C:\Program Files\Git\bin\bash.exe',
+    ])
+    for path in candidates:
+        if exists(path) and not _is_wsl_bash(path):
+            return path
+    raise RuntimeError('Git Bash executable not found; refusing to invoke WSL bash')
+
+
 def build(changed):
     out = Path('unsigned')
     out.mkdir()
+    bash = resolve_bash()
     for name, entry in changed.items():
         if entry['target'] != os.environ['TARGET']:
             continue
         directory = Path('module', entry['module'])
-        subprocess.run(['bash', 'scripts/build/ci.sh'], cwd=directory, check=True, timeout=1800)
+        subprocess.run([bash, 'scripts/build/ci.sh'], cwd=directory, check=True, timeout=1800)
         # Native package scripts may spell Darwin as macos. Normalize only the asset name.
         archive, = (directory / 'dist').glob('*.zip')
         shutil.copyfile(archive, out / name)

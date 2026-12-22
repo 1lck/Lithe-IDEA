@@ -628,6 +628,13 @@ func TestBuildSyncFingerprintIgnoresStaleConcurrentBaselineAndPreservesExpectedW
 			},
 		}
 
+		// Isolate the synthetic generation check from real OS watcher events for Cargo.lock.
+		h.app.post(func(a *App) {
+			a.closeTree(p)
+			replaceSearchWatchForTest(p, &documentWatch{})
+		})
+		h.settle()
+
 		// Simulate a newer model load finishing before the older refresh returns.
 		if err := os.WriteFile(filepath.Join(root, "Cargo.lock"), []byte("version = 3\n"), 0o600); err != nil {
 			t.Fatal(err)
