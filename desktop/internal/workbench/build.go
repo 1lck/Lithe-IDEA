@@ -2399,7 +2399,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 func (a *App) attachRequest(p *project, op *buildOperation, client *buildprovider.Client, request *buildprovider.Operation, execution bool) {
 	if op.cancelled || !p.build.owns(op) {
 		a.background(p, buildStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
+			a.cancelBuildProviderRequest(ctx, p, client, request)
 			return nil
 		})
 		return
@@ -2409,6 +2409,73 @@ func (a *App) attachRequest(p *project, op *buildOperation, client *buildprovide
 		op.ide.start()
 		p.build.status = a.text.Build.Running
 	}
+}
+
+func buildRequestDone(request *buildprovider.Operation) bool {
+	if request == nil || request.Done() == nil {
+		return false
+	}
+	select {
+	case <-request.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// filterBuildCancelError removes benign cancel outcomes (user/project cancellation
+// and already-closed sessions or finished requests) while retaining timeouts and
+// unexpected failures.
+func filterBuildCancelError(err error, client *buildprovider.Client, request *buildprovider.Operation) error {
+	gone := client.Closed() || buildRequestDone(request)
+	return filterErrorTree(err, func(leaf error) bool {
+		if errors.Is(leaf, context.DeadlineExceeded) {
+			return false
+		}
+		if errors.Is(leaf, context.Canceled) ||
+			errors.Is(leaf, pluginbackend.ErrNoSession) ||
+			errors.Is(leaf, buildprovider.ErrClosed) {
+			return true
+		}
+		var coreErr *core.Error
+		if errors.As(leaf, &coreErr) {
+			return coreErr.Code == core.CodeConnectionClosed || (gone && coreErr.Code == core.CodeInvalidRequest)
+		}
+		return false
+	})
+}
+
+func (a *App) cancelBuildProviderRequest(ctx context.Context, p *project, client *buildprovider.Client, request *buildprovider.Operation) {
+	if err := client.Cancel(ctx, request); err != nil {
+		// log-exempt: 用户取消：取消或项目关闭引发的取消结果不记为后台故障；超时与其他失败照常记录。
+		// log-exempt: 预期的缺失：请求或会话已结束（ErrClosed、ErrNoSession、connection_closed 或已终态的 invalid_request）。
+		if remaining := filterBuildCancelError(err, client, request); remaining != nil {
+			a.backgroundFailedIn(ctx, "build_provider_cancel", p.logError(remaining))
+		}
+	}
+}
+
+func decodeBuildTaskResult(result json.RawMessage) (output string, exitCode *int, outputErr, exitErr error) {
+	if len(result) == 0 {
+		return "", nil, nil, nil
+	}
+	var execution struct {
+		Output string `json:"output"`
+	}
+	if err := json.Unmarshal(result, &execution); err != nil {
+		var typeErr *json.UnmarshalTypeError
+		if !json.Valid(result) || (errors.As(err, &typeErr) && typeErr.Field == "") {
+			return "", nil, err, nil
+		}
+		outputErr = err
+	}
+	var status struct {
+		ExitCode *int `json:"exitCode"`
+	}
+	if err := json.Unmarshal(result, &status); err != nil {
+		return execution.Output, nil, outputErr, err
+	}
+	return execution.Output, status.ExitCode, outputErr, nil
 }
 
 // runProviderOperation sends one provider task and forwards progress and its final output into
@@ -2430,23 +2497,22 @@ func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op 
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
-	var execution struct {
-		Output string `json:"output"`
+	output, exitCode, outputErr, exitErr := decodeBuildTaskResult(result)
+	if outputErr != nil {
+		a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(outputErr))
 	}
-	if len(result) > 0 {
-		if err := json.Unmarshal(result, &execution); err != nil {
-			a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(err))
-		}
+	if exitErr != nil {
+		a.backgroundFailedIn(ctx, "build_task_result_decode", p.logError(exitErr))
 	}
-	if !sawProgress && execution.Output != "" {
-		a.streamBuildOutput(p, op, execution.Output)
+	if !sawProgress && output != "" {
+		a.streamBuildOutput(p, op, output)
 	}
 	diagText := diagOut.text()
-	if execution.Output != "" {
+	if output != "" {
 		// Core contract: result.output holds the complete bounded diagnostic text,
 		// so prefer it over progress chunks that may have been dropped under backpressure.
 		var finalOut buildDiagnosticOutput
-		finalOut.append(buildprocess.Stdout, execution.Output)
+		finalOut.append(buildprocess.Stdout, output)
 		diagText = finalOut.text()
 	}
 	decoded, applyDiag := a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagText)
@@ -2454,7 +2520,7 @@ func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op 
 		if applyDiag {
 			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)
 		}
-		a.finishBuildTask(p, op, result)
+		a.finishBuildTaskWithExitCode(p, op, exitCode)
 	})
 }
 
@@ -2539,8 +2605,15 @@ func (a *App) finishBuildTask(p *project, op *buildOperation, result json.RawMes
 	var execution struct {
 		ExitCode *int `json:"exitCode"`
 	}
-	_ = json.Unmarshal(result, &execution)
-	code := execution.ExitCode
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &execution); err != nil {
+			a.backgroundFailed("build_task_result_decode", p.logError(err))
+		}
+	}
+	a.finishBuildTaskWithExitCode(p, op, execution.ExitCode)
+}
+
+func (a *App) finishBuildTaskWithExitCode(p *project, op *buildOperation, code *int) {
 	switch {
 	case op.cancelled:
 		a.endBuildOperation(p, op, "cancelled", code, "", a.text.Build.Cancelled)
@@ -2620,7 +2693,7 @@ func (a *App) stopOperation(p *project, operation *buildOperation) {
 	if operation.provider != nil && operation.request != nil {
 		client, request := operation.provider, operation.request
 		a.background(p, buildStopTimeout, func(ctx context.Context) func(*App) {
-			_ = client.Cancel(ctx, request)
+			a.cancelBuildProviderRequest(ctx, p, client, request)
 			return nil
 		})
 	}
