@@ -274,6 +274,7 @@ func (v *View) Pump() bool {
 	if bits&eventWake != 0 {
 		for n := len(s.events); n > 0 && v.stream == s; n-- {
 			event := <-s.events
+			v.handleEvent(event)
 			if v.cfg.Event != nil {
 				v.cfg.Event(event)
 			}
@@ -284,4 +285,25 @@ func (v *View) Pump() bool {
 		return true
 	}
 	return changed
+}
+
+func (v *View) handleEvent(event json.RawMessage) {
+	var payload struct {
+		Event string `json:"event"`
+		URI   string `json:"uri"`
+		Text  string `json:"text"`
+	}
+	if err := json.Unmarshal(event, &payload); err != nil {
+		return
+	}
+	switch payload.Event {
+	case "openLink":
+		if v.cfg.OpenLink != nil && payload.URI != "" {
+			v.cfg.OpenLink(payload.URI)
+		}
+	case "openTextLink":
+		if v.cfg.OpenTextLink != nil && payload.Text != "" {
+			v.cfg.OpenTextLink(payload.Text)
+		}
+	}
 }

@@ -66,7 +66,8 @@ func terminalSetViewport(fn, instance uintptr, v terminalView) error {
 	rc := C.lithe_go_terminal_viewport(C.uintptr_t(fn), C.uintptr_t(instance), C.LitheViewportV1{
 		size: C.sizeof_LitheViewportV1, abi: C.LITHE_TERM_ABI,
 		width: C.uint32_t(v.width), height: C.uint32_t(v.height), visible: C.uint32_t(v.visible),
-		width_px: C.uint32_t(v.widthPX), height_px: C.uint32_t(v.heightPX), focused: C.uint32_t(v.focused), scale: C.float(v.scale),
+		width_px: C.uint32_t(v.widthPX), height_px: C.uint32_t(v.heightPX), focused: C.uint32_t(v.focused),
+		scale: C.float(v.scale), origin_x: C.float(v.originX), origin_y: C.float(v.originY),
 	})
 	return terminalResult("viewport", TerminalStatus(rc))
 }

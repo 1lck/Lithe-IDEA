@@ -48,7 +48,7 @@ func checkTerminal(t *testing.T, err error) {
 }
 
 func testViewport(visible bool) TerminalViewport {
-	return TerminalViewport{Width: 640, Height: 240, WidthPX: 1280, HeightPX: 480, Scale: 2, Visible: visible, Focused: visible}
+	return TerminalViewport{Width: 640, Height: 240, WidthPX: 1280, HeightPX: 480, Scale: 2, OriginX: 12, OriginY: 34, Visible: visible, Focused: visible}
 }
 
 func TestTerminalAdmission(t *testing.T) {
