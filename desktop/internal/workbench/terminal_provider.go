@@ -248,12 +248,23 @@ func (a *App) chooseTerminalProvider(ctx context.Context, title string, rows []c
 }
 
 func (a *App) terminalConsent(ctx context.Context, language i18n.Language, source pluginservice.NativeSource) pluginservice.NativeConsent {
-	word := func(key string) string { return i18n.Shared(language, "desktop.nativeView."+key) }
-	prompt := &pluginPrompt{title: word("title"), text: strings.Join([]string{
-		word("riskTitle"), word("risk"), source.PluginID + " @ " + source.Version, source.Surface,
-		filepath.Join(source.Package, filepath.FromSlash(source.View.Library)), "SHA-256: " + source.View.SHA256,
-		word("sessionNote"), word("alwaysNote"),
-	}, "\n"), actions: []string{i18n.Shared(language, "ui.cancel"), word("always"), word("session"), word("allow")}}
+	prompt := &pluginPrompt{
+		title: i18n.Shared(language, "desktop.nativeView.title"),
+		text: strings.Join([]string{
+			i18n.Shared(language, "desktop.nativeView.riskTitle"),
+			i18n.Shared(language, "desktop.nativeView.risk"),
+			source.PluginID + " @ " + source.Version, source.Surface,
+			filepath.Join(source.Package, filepath.FromSlash(source.View.Library)), "SHA-256: " + source.View.SHA256,
+			i18n.Shared(language, "desktop.nativeView.sessionNote"),
+			i18n.Shared(language, "desktop.nativeView.alwaysNote"),
+		}, "\n"),
+		actions: []string{
+			i18n.Shared(language, "ui.cancel"),
+			i18n.Shared(language, "desktop.nativeView.always"),
+			i18n.Shared(language, "desktop.nativeView.session"),
+			i18n.Shared(language, "desktop.nativeView.allow"),
+		},
+	}
 	choice, err := a.askUser(ctx, prompt)
 	if err == nil && choice != nil && ctx.Err() == nil {
 		switch *choice {
