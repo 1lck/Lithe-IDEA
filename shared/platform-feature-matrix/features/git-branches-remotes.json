@@ -181,7 +181,11 @@
       "desktop/internal/workbench/git_auto_fetch_test.go",
       "desktop/internal/settingswindow/git_auto_fetch_view.go",
       "desktop/internal/settingswindow/git_auto_fetch_view_test.go",
-      "desktop/internal/settingswindow/git_auto_fetch_visual_test.go"
+      "desktop/internal/settingswindow/git_auto_fetch_visual_test.go",
+      "desktop/internal/core/git_fetch_plan.go",
+      "desktop/internal/core/git_fetch_plan_test.go",
+      "desktop/internal/workbench/git_fetch_plan_test.go",
+      "desktop/internal/workbench/git_fetch_plan_visual_test.go"
     ]
   },
   "legacy": {
