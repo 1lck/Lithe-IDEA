@@ -50,7 +50,7 @@ func (t *testTerminal) Prefill(text string) error {
 	t.text = append(t.text, text...)
 	return nil
 }
-func (t *testTerminal) Find() error                                  { return nil }
+func (t *testTerminal) Find() error { return nil }
 func (t *testTerminal) Clear() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
