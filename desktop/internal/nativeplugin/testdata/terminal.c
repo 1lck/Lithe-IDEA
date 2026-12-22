@@ -10,11 +10,14 @@ typedef struct {
     LitheTerminalStreamV1 stream;
     int32_t (*wake)(uint64_t);
     int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
-    int bound, started, closing, stopped, visible, rejected;
+    int32_t (*update)(uint64_t, const uint8_t *, uint32_t);
+    int bound, settings, started, closing, stopped, visible, rejected;
     uint32_t offset;
     LitheTerminalExtrasV1 extras;
     uint8_t *history;
     uint32_t history_len;
+    uint8_t *config;
+    uint32_t config_len;
     int bad_text, refuse;
     uint8_t glyph;
 } Term;
@@ -165,6 +168,12 @@ static int32_t begin_close(void *ptr, uint32_t reason) {
 
 static VivaStatus draw(VivaCtx ctx, void *ptr) {
     Term *t = ptr;
+    if (t->settings) {
+        if (t->config && t->config_len) {
+            return viva_text(t->call, ctx, 1, (const char *)t->config, t->config_len);
+        }
+        return viva_text(t->call, ctx, 1, "settings", 8);
+    }
     if (!t->visible || !t->started || t->closing) return VIVA_ERR_INTERNAL;
     if (t->glyph) return viva_text(t->call, ctx, 1, (const char *)&t->glyph, 1);
     return viva_text(t->call, ctx, 1, "terminal", 8);
@@ -173,6 +182,11 @@ static VivaStatus draw(VivaCtx ctx, void *ptr) {
 static VivaStatus stop(void *ptr) {
     Term *t = ptr;
     t->stopped++;
+    if (t->settings) {
+        if (t->update && t->update(t->owner, (const uint8_t *)"{}", 2) != LITHE_TERM_GONE)
+            return VIVA_ERR_INTERNAL;
+        return VIVA_OK;
+    }
     if (t->closing != t->bound || t->started > 1 || (t->wake &&
         (t->wake(t->owner) != LITHE_TERM_GONE || event(t, "{}") != LITHE_TERM_GONE))) return VIVA_ERR_INTERNAL;
     return VIVA_OK;
@@ -182,6 +196,7 @@ static VivaStatus destroy(void *ptr) {
     Term *t = ptr;
     int valid = t->stopped == 1;
     free(t->history);
+    free(t->config);
     free(t);
     return valid ? VIVA_OK : VIVA_ERR_INTERNAL;
 }
@@ -319,3 +334,54 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheT
     }
     return LITHE_TERM_OK;
 }
+
+#ifndef NO_SETTINGS
+static int32_t settings_configure(void *ptr, const uint8_t *config, uint32_t len) {
+    Term *t = ptr;
+    if (!t->settings || !config || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
+    uint8_t *copy = malloc(len + 1);
+    if (!copy) return LITHE_TERM_FAILED;
+    memcpy(copy, config, len);
+    copy[len] = 0;
+    free(t->config);
+    t->config = copy;
+    t->config_len = len;
+    if (strstr((const char *)copy, "\"reject\":true")) return LITHE_TERM_FAILED;
+    if (strstr((const char *)copy, "\"trigger\":true")) {
+        const char bad[] = "[]";
+        if (t->update(t->owner, (const uint8_t *)bad, sizeof bad - 1) != LITHE_TERM_INVALID)
+            return LITHE_TERM_FAILED;
+        const char patch[] = "{\"scrollback\":2000}";
+        uint8_t buf[32];
+        memcpy(buf, patch, sizeof patch - 1);
+        int32_t rc = t->update(t->owner, buf, sizeof patch - 1);
+        memset(buf, 0, sizeof patch - 1);
+        return rc;
+    }
+    return LITHE_TERM_OK;
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_settings_bind_v1(void *ptr,
+    const LitheTerminalSettingsHostV1 *h, uint32_t capacity, LitheTerminalSettingsPluginV1 *out) {
+    Term *t = ptr;
+    if (!t || t->bound || t->settings || !h || h->size != sizeof *h || h->abi != LITHE_TERM_ABI ||
+        !h->binding || h->binding != t->owner || !h->update || !out || capacity != sizeof *out ||
+        h->update(h->binding, (const uint8_t *)"{}", 2) != LITHE_TERM_GONE) return LITHE_TERM_INVALID;
+    for (uint32_t i = 0; i < capacity; ++i) if (((uint8_t *)out)[i]) return LITHE_TERM_INVALID;
+#ifdef REJECT_SETTINGS_BIND
+    return LITHE_TERM_FAILED;
+#endif
+    t->update = h->update;
+    *out = (LitheTerminalSettingsPluginV1){sizeof *out, LITHE_TERM_ABI, settings_configure};
+#ifdef BAD_SETTINGS_SIZE
+    out->size--;
+#elif defined(BAD_SETTINGS_ABI)
+    out->abi++;
+#elif defined(BAD_SETTINGS_CONFIGURE)
+    out->configure = NULL;
+#else
+    t->settings = 1;
+#endif
+    return LITHE_TERM_OK;
+}
+#endif
