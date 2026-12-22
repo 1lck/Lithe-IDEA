@@ -15,7 +15,7 @@ func TestOpenStartsTheProgramElsewhere(t *testing.T) {
 	refuse := true
 	shell := &fakeShell{done: make(chan struct{}), output: []byte("host$ ")}
 	var failures []Failure
-	view := New(Config{
+	view := testView(Config{
 		Shell: "ignored", Dir: "/ignored",
 		Messages: Messages{
 			SessionEnded:       "ended",
@@ -33,13 +33,14 @@ func TestOpenStartsTheProgramElsewhere(t *testing.T) {
 			return shell, nil
 		},
 	})
+	t.Cleanup(func() { view.Close() })
 	view.ensureStarted()
-	cols, rows := view.screen.Size()
+	cols, rows := 80, 24
 	if len(sizes) != 1 || sizes[0] != [2]int{cols, rows} {
 		t.Fatalf("opened with %v, want the screen's %dx%d", sizes, cols, rows)
 	}
-	if !view.Ended() || !strings.Contains(view.RetainedText(1<<16), "could not start: the host is not connected") {
-		t.Fatalf("a failed open shows %q and ended = %v", view.RetainedText(1<<16), view.Ended())
+	if !view.Ended() || !strings.Contains(view.Message(), "could not start: the host is not connected") {
+		t.Fatalf("a failed open shows %q and ended = %v", view.Message(), view.Ended())
 	}
 	if len(failures) != 1 || failures[0].Event != eventStartFailed || !errors.Is(failures[0].Err, refusal) {
 		t.Fatalf("failures = %+v, want the start failure", failures)
