@@ -451,18 +451,26 @@ func TestBuildSyncFingerprintInEditorSaveAndStaticSeparateModelFile(t *testing.T
 
 type failingBuildSyncKernel struct {
 	*buildBackendTestKernel
-	mu  sync.Mutex
-	err error
+	mu    sync.Mutex
+	err   error
+	calls int
 }
 
 func (k *failingBuildSyncKernel) BuildSyncFingerprint(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildSyncFingerprintRequest) (core.BuildSyncFingerprint, error) {
 	k.mu.Lock()
+	k.calls++
 	err := k.err
 	k.mu.Unlock()
 	if err != nil {
 		return core.BuildSyncFingerprint{}, err
 	}
 	return k.buildBackendTestKernel.BuildSyncFingerprint(ctx, manifest, buildSystemID, request)
+}
+
+func (k *failingBuildSyncKernel) callCount() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.calls
 }
 
 func TestBuildSyncFingerprintFailureLogsAndFailsSafe(t *testing.T) {
@@ -526,6 +534,9 @@ func TestBuildSyncFingerprintFailureLogsAndFailsSafe(t *testing.T) {
 			})
 
 			events := recorder.matching("app.background.operation_failed", "build_sync_fingerprint")
+			if kernel.callCount() == 0 {
+				t.Fatal("expected BuildSyncFingerprint to be invoked at least once")
+			}
 			if tc.wantEvent && len(events) == 0 {
 				t.Fatalf("expected build_sync_fingerprint log event for %v, got none", tc.err)
 			}
@@ -557,5 +568,143 @@ func TestBuildSyncFingerprintFailureLogsAndFailsSafe(t *testing.T) {
 				return !p.build.markerRefreshing && !p.build.instances[0].modelLoading
 			})
 		})
+	}
+}
+
+func TestBuildSyncFingerprintIgnoresStaleConcurrentBaselineAndPreservesExpectedWatch(t *testing.T) {
+	// P1-1: stale currentSync computed before modelLoadSeq/modelVersion advanced
+	// must NOT unload or trigger a redundant reload of the newer loaded model.
+	t.Run("stale baseline does not reload newer model generation", func(t *testing.T) {
+		pluginRoot := t.TempDir()
+		installBuildSyncToolPlugin(t, pluginRoot)
+
+		planned := make(chan core.BuildPlanRequest, 8)
+		base := &buildBackendTestKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+		}
+		base.onPlanModel = func(ctx context.Context, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error) {
+			if buildSystemID == "sync-cargo" {
+				planned <- request
+				return core.BuildPlan{}, errors.New("synthetic sync model stop")
+			}
+			return base.testKernel.PlanBuildModel(ctx, nil, buildSystemID, request)
+		}
+		h := newHarnessWithOptions(t, Options{
+			Kernel:       base,
+			PluginKernel: base,
+			PluginRoot:   pluginRoot,
+			Store:        newBuildReloadStore(t),
+		})
+		h.app.trustEveryWorkspace = true
+		if err := h.app.plugins.Manager.SetEnabled(buildSyncTestPluginID, true); err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		writeFixture(t, root, map[string]string{
+			"Cargo.toml": "[package]\nname = \"demo\"\n",
+		})
+		h.open(root)
+		p := h.app.project
+
+		awaitStateWithin(t, h, 8*time.Second, "initial detection settles", func() bool {
+			return p.build.loaded && !p.build.loading && !p.build.markerRefreshing &&
+				p.build.watchReady && len(p.build.instances) == 1
+		})
+		awaitStateWithin(t, h, 8*time.Second, "initial model load finishes", func() bool {
+			select {
+			case <-planned:
+			default:
+			}
+			return !p.build.instances[0].modelLoading
+		})
+
+		projects := []core.BuildProject{{ID: "root", Name: "demo", Path: "."}}
+		settleLoadedModelWithRealSync(t, h, p, base, projects)
+		staleBaselines := snapshotBuildSyncBaselines(p.build.instances)
+		staleSync := map[string]core.BuildSyncFingerprint{
+			p.build.instances[0].ID: {
+				Fingerprint: "fp-old-before-reload",
+				Watch:       []string{"Cargo.lock", "Cargo.toml"},
+			},
+		}
+
+		// Simulate a newer model load finishing before the older refresh returns.
+		if err := os.WriteFile(filepath.Join(root, "Cargo.lock"), []byte("version = 3\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		newSync := settleLoadedModelWithRealSync(t, h, p, base, projects)
+		for len(planned) > 0 {
+			<-planned
+		}
+
+		h.app.post(func(a *App) {
+			a.reloadAffectedBuildModels(p, nil, nil, staleBaselines, staleSync, false)
+		})
+		h.settle()
+		if len(planned) != 0 {
+			t.Fatalf("stale baseline triggered %d spurious reload(s)", len(planned))
+		}
+		if !p.build.instances[0].modelLoaded || p.build.instances[0].syncFingerprint != newSync.Fingerprint {
+			t.Fatalf("newer model was disturbed: loaded=%v fp=%q want=%q",
+				p.build.instances[0].modelLoaded, p.build.instances[0].syncFingerprint, newSync.Fingerprint)
+		}
+	})
+
+	// P1-2 & P2-3: upgrading shallowOnly -> full preserves items[i].expectedWatch,
+	// mergeExpectedWatch does not mutate shared backing arrays, and probeDirectoriesForBuildMarkers
+	// detects an existing expectedWatch file while ignoring absent ones.
+	t.Run("expectedWatch probe merge and immutability", func(t *testing.T) {
+		shared := make([]string, 1, 4)
+		shared[0] = "sub/a.lock"
+		items := appendUniqueBuildMarkerProbeItem(nil, buildMarkerProbeItem{
+			rel:           "sub",
+			shallowOnly:   true,
+			expectedWatch: shared,
+		})
+		items = appendUniqueBuildMarkerProbeItem(items, buildMarkerProbeItem{
+			rel:           "sub",
+			shallowOnly:   false,
+			expectedWatch: []string{"sub/b.lock"},
+		})
+		if len(items) != 1 || items[0].shallowOnly {
+			t.Fatalf("expected single upgraded full probe item, got %+v", items)
+		}
+		want := []string{"sub/a.lock", "sub/b.lock"}
+		if !slices.Equal(items[0].expectedWatch, want) {
+			t.Fatalf("upgraded expectedWatch = %v, want %v", items[0].expectedWatch, want)
+		}
+		if !slices.Equal(shared, []string{"sub/a.lock"}) {
+			t.Fatalf("mergeExpectedWatch mutated caller backing slice: %v", shared)
+		}
+
+		root := t.TempDir()
+		writeFixture(t, root, map[string]string{
+			"sub/a.lock": "version = 3\n",
+		})
+		res := probeDirectoriesForBuildMarkers(t.Context(), root, []buildMarkerProbeItem{{
+			rel:           "sub",
+			shallowOnly:   true,
+			expectedWatch: []string{"sub/a.lock", "sub/missing.lock"},
+		}}, map[string]struct{}{"Cargo.toml": {}})
+		if res.reloadAll {
+			t.Fatal("absent expectedWatch file must not escalate to reloadAll")
+		}
+		if !slices.Equal(res.foundMarkers, []string{"sub/a.lock"}) {
+			t.Fatalf("foundMarkers = %v, want [sub/a.lock]", res.foundMarkers)
+		}
+	})
+}
+
+func TestBuildProjectPathsDoesNotFoldEscapingPaths(t *testing.T) {
+	got := buildProjectPaths([]core.BuildProject{
+		{Path: ""},
+		{Path: "."},
+		{Path: "./"},
+		{Path: "../outside"},
+		{Path: "sub"},
+	})
+	want := []string{".", "sub"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("buildProjectPaths = %v, want %v", got, want)
 	}
 }

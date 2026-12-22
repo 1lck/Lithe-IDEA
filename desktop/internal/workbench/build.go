@@ -911,10 +911,10 @@ func (a *App) loadBuildSystems(p *project) {
 					a.backgroundFailed("build_marker_refresh", safeErr)
 				}
 				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
+				// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
 				if safeErr := buildLogError(snapshot.syncErr); safeErr != nil {
 					a.backgroundFailed("build_sync_fingerprint", safeErr)
 				}
-				// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
 				if safeErr := buildLogError(err); safeErr != nil {
 					a.backgroundFailed("build_detection", safeErr)
 				}
@@ -1078,10 +1078,10 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 			if rootsErr != nil {
 				a.backgroundFailed("build_marker_watch", rootsErr)
 			}
+			// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
 			if safeErr := buildLogError(syncErr); safeErr != nil {
 				a.backgroundFailed("build_sync_fingerprint", safeErr)
 			}
-			// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
 			a.finishBuildModelWithSync(p, buildInstanceIdentityOf(captured), model, presentRoots, sync, syncComputed, err)
 		}
 	})

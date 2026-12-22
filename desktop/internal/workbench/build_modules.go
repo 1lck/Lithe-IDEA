@@ -111,7 +111,7 @@ func (p *project) isBuildMarkerFile(filePath string) bool {
 	if p == nil || filePath == "" {
 		return false
 	}
-	if rel, err := filepath.Rel(p.root, filePath); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(p.root, filePath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		if normalized := normalizeWatchRelPath(rel); normalized != "" {
 			if _, ok := p.build.syncWatchPaths[normalized]; ok {
 				return true

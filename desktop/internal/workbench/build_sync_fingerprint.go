@@ -30,6 +30,8 @@ type buildSyncBaseline struct {
 	OptionFingerprint string
 	Projects          []string
 	ModelLoaded       bool
+	ModelLoadSeq      uint64
+	ModelVersion      uint64
 	HasPendingOptions bool
 	Fingerprint       string
 }
@@ -41,9 +43,16 @@ func buildProjectPaths(projects []core.BuildProject) []string {
 	seen := make(map[string]struct{}, len(projects))
 	out := make([]string, 0, len(projects))
 	for _, proj := range projects {
+		if proj.Path == "" || proj.Path == "." || proj.Path == "./" {
+			if _, dup := seen["."]; !dup {
+				seen["."] = struct{}{}
+				out = append(out, ".")
+			}
+			continue
+		}
 		rel := normalizeWatchRelPath(proj.Path)
 		if rel == "" {
-			rel = "."
+			continue
 		}
 		if _, dup := seen[rel]; dup {
 			continue
@@ -171,6 +180,8 @@ func snapshotBuildSyncBaselines(instances []buildInstance) map[string]buildSyncB
 			OptionFingerprint: inst.OptionFingerprint,
 			Projects:          projects,
 			ModelLoaded:       inst.modelLoaded,
+			ModelLoadSeq:      inst.modelLoadSeq,
+			ModelVersion:      inst.modelVersion,
 			HasPendingOptions: inst.pendingOptions != nil,
 			Fingerprint:       inst.syncFingerprint,
 		}
@@ -196,20 +207,10 @@ func computeCurrentBuildSyncFingerprints(ctx context.Context, kernel Kernel, wor
 		if !sameOwner {
 			continue
 		}
-		if !base.ModelLoaded && base.Fingerprint == "" && !base.HasPendingOptions {
+		if base.ModelSource == "" || !base.ModelLoaded || base.Fingerprint == "" {
 			continue
 		}
-		if base.ModelSource == "static" && !base.HasPendingOptions &&
-			base.OptionFingerprint == inst.OptionFingerprint &&
-			inst.syncFingerprint != "" &&
-			slices.Equal(base.Projects, buildProjectPaths(inst.Model.Projects)) {
-			if results == nil {
-				results = make(map[string]core.BuildSyncFingerprint, len(detected))
-			}
-			results[inst.ID] = core.BuildSyncFingerprint{
-				Fingerprint: inst.syncFingerprint,
-				Watch:       inst.syncWatch,
-			}
+		if base.ModelSource == "static" && !base.HasPendingOptions {
 			continue
 		}
 		target := inst
@@ -232,7 +233,7 @@ func computeCurrentBuildSyncFingerprints(ctx context.Context, kernel Kernel, wor
 	return results, errors.Join(errs...)
 }
 
-func mergeBuildSyncWatchPaths(primary, fallback []string) []string {
+func preferSyncWatchPaths(primary, fallback []string) []string {
 	if len(primary) > 0 {
 		return primary
 	}
@@ -243,11 +244,27 @@ func mergeExpectedWatch(existing, incoming []string) []string {
 	if len(incoming) == 0 {
 		return existing
 	}
+	merged := slices.Clone(existing)
 	for _, rel := range incoming {
-		if !slices.Contains(existing, rel) {
-			existing = append(existing, rel)
+		if !slices.Contains(merged, rel) {
+			merged = append(merged, rel)
 		}
 	}
-	sort.Strings(existing)
-	return existing
+	sort.Strings(merged)
+	return merged
+}
+
+func syncBaselineMatchesInstance(baselines map[string]buildSyncBaseline, inst buildInstance) bool {
+	if len(baselines) == 0 || inst.syncFingerprint == "" {
+		return false
+	}
+	base, ok := baselines[inst.ID]
+	if !ok {
+		return false
+	}
+	return base.ModelLoaded &&
+		base.Fingerprint != "" &&
+		inst.modelLoadSeq == base.ModelLoadSeq &&
+		inst.modelVersion == base.ModelVersion &&
+		inst.syncFingerprint == base.Fingerprint
 }
