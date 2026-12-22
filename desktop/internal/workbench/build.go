@@ -96,6 +96,7 @@ type buildState struct {
 	localLinkedRoots        map[string][]string
 	teamLinkedRoots         map[string][]string
 	markerNames             map[string]struct{}
+	syncWatchPaths          map[string]struct{}
 	canonicalRoot           string
 	pendingLocalWrites      []func()
 	dispatchingLocalWrite   bool
@@ -153,6 +154,11 @@ type buildInstance struct {
 	// off the window thread when the model loaded, so absent virtual module
 	// roots do not arm deletion tracking or trigger Windows parent-mtime storms.
 	presentModuleRoots []string
+	// syncFingerprint is Core's build.syncFingerprint digest for the currently
+	// loaded model (empty while unloaded), and syncWatch lists the normalized
+	// workspace-relative paths Core reported as inputs to that digest.
+	syncFingerprint string
+	syncWatch       []string
 	// modelError says why the last load did not bring a model; modelStopped says the user stopped
 	// it, which shows without the warning of a failure.
 	modelError   string
@@ -905,6 +911,10 @@ func (a *App) loadBuildSystems(p *project) {
 					a.backgroundFailed("build_marker_refresh", safeErr)
 				}
 				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
+				// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+				if safeErr := buildLogError(snapshot.syncErr); safeErr != nil {
+					a.backgroundFailed("build_sync_fingerprint", safeErr)
+				}
 				if safeErr := buildLogError(err); safeErr != nil {
 					a.backgroundFailed("build_detection", safeErr)
 				}
@@ -949,6 +959,7 @@ func (a *App) finishBuildDetectionWith(p *project, generation uint64, instances 
 	p.build.pluginIgnoredPaths = pluginIgnoredPaths
 	a.applyStaticModelErrors(instances)
 	p.build.instances = instances
+	p.build.syncWatchPaths = buildSyncWatchPathSet(instances)
 	a.pruneBuildDiagnostics(instances)
 	p.tree.clearModuleRoots()
 	for _, instance := range instances {
@@ -1051,8 +1062,12 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 		}
 		var presentRoots []string
 		var rootsErr error
+		var sync core.BuildSyncFingerprint
+		var syncComputed bool
+		var syncErr error
 		if err == nil && p.remote == nil {
 			presentRoots, rootsErr = existingModuleRoots(p.root, model.Projects)
+			sync, syncComputed, syncErr = computeBuildSyncFingerprint(ctx, kernel, p.root, captured, buildProjectPaths(model.Projects))
 		}
 		return func(a *App) {
 			a.endBuildSync(feed.session, err)
@@ -1063,7 +1078,11 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 			if rootsErr != nil {
 				a.backgroundFailed("build_marker_watch", rootsErr)
 			}
-			a.finishBuildModelWithRoots(p, buildInstanceIdentityOf(captured), model, presentRoots, err)
+			// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
+			if safeErr := buildLogError(syncErr); safeErr != nil {
+				a.backgroundFailed("build_sync_fingerprint", safeErr)
+			}
+			a.finishBuildModelWithSync(p, buildInstanceIdentityOf(captured), model, presentRoots, sync, syncComputed, err)
 		}
 	})
 }
@@ -1358,6 +1377,10 @@ func (a *App) finishBuildModelFor(p *project, identity buildInstanceIdentity, mo
 }
 
 func (a *App) finishBuildModelWithRoots(p *project, identity buildInstanceIdentity, model core.BuildModel, presentModuleRoots []string, err error) {
+	a.finishBuildModelWithSync(p, identity, model, presentModuleRoots, core.BuildSyncFingerprint{}, false, err)
+}
+
+func (a *App) finishBuildModelWithSync(p *project, identity buildInstanceIdentity, model core.BuildModel, presentModuleRoots []string, sync core.BuildSyncFingerprint, syncComputed bool, err error) {
 	if a.project != p {
 		// log-exempt: 用户取消：项目已切换或关闭，放弃过期构建模型加载结果。
 		return
@@ -1421,11 +1444,18 @@ func (a *App) finishBuildModelWithRoots(p *project, identity buildInstanceIdenti
 		}
 		instance.Model = model
 		instance.presentModuleRoots = presentModuleRoots
+		if syncComputed {
+			instance.syncFingerprint = sync.Fingerprint
+			if len(sync.Watch) > 0 {
+				instance.syncWatch = sync.Watch
+			}
+		}
 		instance.modelLoaded = true
 		instance.modelUntrusted = false
 		instance.modelStopped = false
 		instance.modelError = ""
 		instance.modelVersion++
+		p.build.syncWatchPaths = buildSyncWatchPathSet(p.build.instances)
 		p.tree.changeModuleRoots(model.Projects, 1)
 		p.build.status = ""
 		// The runs the model offers become run configurations.

@@ -264,6 +264,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.fetchPlan"); wire == nil || err != nil {
 		t.Fatalf("git.fetchPlan = %+v, %v, want the binding", wire, err)
 	}
+	if payloadOnlyCommands["build.syncFingerprint"] {
+		t.Fatal("build.syncFingerprint reads workspace files and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "build.syncFingerprint"); wire == nil || err != nil {
+		t.Fatalf("build.syncFingerprint = %+v, %v, want the binding", wire, err)
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.orderEntries"); wire != nil || err != nil {
 		t.Fatalf("workspace.orderEntries = %+v, %v, want no binding", wire, err)
 	}

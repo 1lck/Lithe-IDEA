@@ -115,6 +115,7 @@ func TestLogEventsMatchCatalog(t *testing.T) {
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_options_resolve", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_options_dropped", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_options_runtime", failure)},
+		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("build_sync_fingerprint", failure)},
 		{backgroundFailedLevel, backgroundFailedEvent, operationFailedFields("plugin_backend_start", failure)},
 		{operationFailedLevel, operationFailedEvent, operationFailedFields("workbench_background", documentLogError(errors.New("image: unknown format")))},
 		{operationFailedLevel, operationFailedEvent, operationFailedFields("workbench_background_save", failure)},

@@ -345,6 +345,8 @@ type buildOutcome struct {
 	Tree *BuildModelTree `json:"tree"`
 	// Entrypoints answers build.decodeRunEntrypoints.
 	Entrypoints *BuildRunEntrypoints `json:"entrypoints"`
+	// Sync answers build.syncFingerprint.
+	Sync *BuildSyncFingerprint `json:"sync"`
 }
 
 func (o buildOutcome) failure(command string) error {
