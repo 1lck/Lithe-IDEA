@@ -95,12 +95,13 @@ func TestEverywhereRowsDrawTheIconOfTheReportedSymbolKind(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "SearchNotes.txt"), []byte("Search notes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.open(root)
+	// Opening a project starts background reads of the installed run types.
 	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.app.plugins = service
+	h.open(root)
 	p := h.app.project
 	server := &pluginServer{
 		session:    &pluginservice.LanguageSession{PluginID: "dev.lithe.test.symbols", Session: pluginbackend.Session{ID: "symbols"}},
@@ -109,10 +110,14 @@ func TestEverywhereRowsDrawTheIconOfTheReportedSymbolKind(t *testing.T) {
 		state:      "ready",
 		features:   map[string]bool{featureWorkspaceSymbols: true},
 	}
+	h.app.pluginServerMu.Lock()
 	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.symbols": server}
+	h.app.pluginServerMu.Unlock()
 	defer func() {
 		h.app.closeEverywhere(p)
+		h.app.pluginServerMu.Lock()
 		delete(h.app.pluginServers, "dev.lithe.test.symbols")
+		h.app.pluginServerMu.Unlock()
 	}()
 	h.app.openEverywhere(p)
 	h.app.everywhereView.scope = 0
