@@ -1085,6 +1085,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionRunStart")
 	case "terminal.create":
 		return i18n.Shared(language, "desktop.marketplace.permissionTerminalCreate")
+	case "terminal.provide":
+		return i18n.Shared(language, "desktop.marketplace.permissionTerminalProvide")
 	case "commands.install":
 		return i18n.Shared(language, "desktop.marketplace.permissionCommandsInstall")
 	case "runtimes.install":
