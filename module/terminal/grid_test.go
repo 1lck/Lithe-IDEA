@@ -36,7 +36,7 @@ func TestGridMixedAndScroll(t *testing.T) {
 	s := newSession(&fakeStream{})
 	defer s.stop()
 	s.grid = true
-	s.viewport(viewport{800, 44, 800, 44, true, true})
+	s.viewport(viewport{width: 800, height: 44, widthPX: 800, heightPX: 44, visible: true, focused: true})
 	s.screen.Write([]byte("\x1b[44m    \x1b[m\r\n  Wm中文e\u0301\x1b[8mXX\x1b[m\x1b[1;2;3;4;9;31mA \x1b[m"))
 	var g gridRecord
 	if s.paint(&g, 800, 44) != ok || len(g.lines) != 1 || g.ys[0] != 22 || len(g.recording) != 3 {
@@ -75,7 +75,7 @@ func TestGridDense(t *testing.T) {
 	s := newSession(&fakeStream{})
 	defer s.stop()
 	s.grid = true
-	s.viewport(viewport{800, 528, 800, 528, true, false})
+	s.viewport(viewport{width: 800, height: 528, widthPX: 800, heightPX: 528, visible: true, focused: false})
 	for y := 0; y < 24; y++ {
 		s.screen.Write([]byte(fmt.Sprintf("\x1b[%d;1H", y+1)))
 		for x := 0; x < 18; x++ {
@@ -117,7 +117,7 @@ func TestGridLayerBudgets(t *testing.T) {
 			s := newSession(&fakeStream{})
 			defer s.stop()
 			s.grid = true
-			s.viewport(viewport{10000, 1760, 10000, 1760, true, true})
+			s.viewport(viewport{width: 10000, height: 1760, widthPX: 10000, heightPX: 1760, visible: true, focused: true})
 			s.screen.Write([]byte(strings.Repeat(tt.row, 80)))
 			f := s.prepare()
 			if len(f.layers) != tt.layers {

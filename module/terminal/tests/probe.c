@@ -33,7 +33,7 @@ static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args,
     case VIVA_OP_CONTROL: {
         const VivaControlArgs *control = args;
         CHECK(control->size == sizeof *control && control->role == VIVA_ROLE_TERMINAL);
-        CHECK(control->on_key && control->on_text);
+        CHECK(control->on_key && control->on_text && control->on_pointer && control->on_scroll);
         insert = control->on_text;
         text_user = control->text_user;
         *(uint32_t *)out = 0;
@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
           plugin->minor == 1 && plugin->build_id == 2 && plugin->draw && plugin->stop && plugin->destroy);
     const uint8_t selection[] = "{\"provider\":\"dev.lithe.terminal.motty\",\"variant\":\"canvas\",\"session\":\"stream\",\"surface\":\"canvas\"}";
     const uint32_t features = LITHE_TERM_INTERACTIVE | LITHE_TERM_HIDDEN_START |
-                              LITHE_TERM_CLEAR | LITHE_TERM_RETAINED_TEXT;
+                              LITHE_TERM_CLEAR | LITHE_TERM_RETAINED_TEXT | LITHE_TERM_COPY;
     LitheTerminalStreamV1 stream = {sizeof stream, 1, pull, push, resize_grid};
     LitheTerminalHostV1 host = {.size=sizeof host, .abi=1, .binding=42, .selection=selection,
         .selection_len=sizeof selection - 1, .stream=&stream, .wake=wake, .emit=emit,
@@ -124,11 +124,11 @@ int main(int argc, char **argv) {
     CHECK(term.size == sizeof term && term.abi == 1 && term.features == (features | LITHE_TERM_STREAM));
     CHECK(term.start && term.viewport && term.pump && term.begin_close && term.extras);
     const LitheTerminalExtrasV1 *x = term.extras;
-    CHECK(x->abi == 1 && x->size == sizeof *x && x->snapshot && x->prefill && x->clear && !x->copy && !x->find);
+    CHECK(x->abi == 1 && x->size == sizeof *x && x->snapshot && x->prefill && x->clear && x->copy && !x->find);
     CHECK(x->prefill(p, (const uint8_t *)"saved", 5) == 0 && !sent);
     CHECK(term.start(p, (const uint8_t *)"{}", 2) == 0 && ready == 1);
     CHECK(term.pump(p, LITHE_TERM_READABLE, 100000) == 0 && received);
-    LitheViewportV1 view = {sizeof view, 800, 528, 1, 1, 800, 528, 1, 1};
+    LitheViewportV1 view = {sizeof view, 800, 528, 1, 1, 800, 528, 1, 1, 0, 0};
     CHECK(term.viewport(p, &view) == 0 && resized == 1);
     CHECK(plugin->draw(1, p) == VIVA_OK && draw.on_paint && insert);
     VivaPaintInfo info = {.size=sizeof info, .width=800, .height=528, .opacity=1, .now_ns=1234};
@@ -138,6 +138,7 @@ int main(int argc, char **argv) {
     CHECK(insert(42, 7, &event, &state, text_user) == VIVA_OK && sent == 1);
     uint8_t data[512] = {0};
     uint32_t n = 0;
+    CHECK(x->copy(p, data, sizeof data - 1, &n) == 0 && n == 0);
     CHECK(x->snapshot(p, data, sizeof data - 1, &n) == 0 && n < sizeof data);
     CHECK(strstr((char *)data, "saved") && strstr((char *)data, "motty"));
     CHECK(x->clear(p) == 0 && term.begin_close(p, 0) == 0);
