@@ -53,6 +53,10 @@ type remoteHostFiles struct {
 	listing uint64
 	// listCancel cancels the running directory listing, if any.
 	listCancel context.CancelFunc
+	// prevDir and prevReadErr preserve the last settled directory state so a cancelled
+	// active listing restores dir/readErr to match the current entries slice.
+	prevDir     string
+	prevReadErr string
 	// readErr is why dir could not be listed, or that the text names no host folder.
 	readErr string
 	// rowsFor is the text rows were chosen for; rows are the indexes of the entries shown, and
@@ -100,6 +104,7 @@ func (p *project) closeRemoteHostFiles() {
 	f.stopListing()
 	f.listing++
 	f.entries, f.rows, f.head, f.session, f.dir, f.rowsFor, f.readErr, f.skipped = nil, nil, "", "", "", "", "", 0
+	f.prevDir, f.prevReadErr = "", ""
 	f.list = ui.ListState{}
 	f.query.SetText("")
 }
@@ -152,10 +157,14 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 	r := p.remote
 	f := &r.hostFiles
 	f.stopListing()
+	if !f.loading {
+		f.prevDir, f.prevReadErr = f.dir, f.readErr
+	}
 	f.listing++
 	f.dir = dir
 	session := f.session
 	if session == "" {
+		f.loading = false
 		f.readErr = i18n.Shared(a.language(), "desktop.remote.document.disconnected")
 		return
 	}
@@ -178,6 +187,7 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 			if err != nil {
 				// log-exempt: 用户取消：取消远端目录读取请求后不记录失败。
 				if errors.Is(err, context.Canceled) {
+					f.dir, f.readErr = f.prevDir, f.prevReadErr
 					return
 				}
 				f.rowsFor = "\x00"
@@ -193,6 +203,7 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 			if orderErr != nil {
 				// log-exempt: 用户取消：取消远端目录排序请求后不记录失败。
 				if errors.Is(orderErr, context.Canceled) {
+					f.dir, f.readErr = f.prevDir, f.prevReadErr
 					return
 				}
 				a.backgroundFailed("remote_order_entries", remoteLogError(orderErr))

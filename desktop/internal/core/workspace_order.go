@@ -10,7 +10,7 @@ type WorkspaceOrderEntry struct {
 }
 
 type workspaceOrderResult struct {
-	Order []int `json:"order"`
+	Order []*int `json:"order"`
 }
 
 // OrderWorkspaceEntries orders natively enumerated directory siblings with Core's
@@ -32,8 +32,18 @@ func (c *Client) OrderWorkspaceEntries(ctx context.Context, entries []WorkspaceO
 	return validateWorkspaceEntryOrder(result.Order, len(entries))
 }
 
-func validateWorkspaceEntryOrder(order []int, n int) ([]int, error) {
-	if order == nil || !isIndexPermutation(order, n) {
+func validateWorkspaceEntryOrder(raw []*int, n int) ([]int, error) {
+	if raw == nil || len(raw) != n {
+		return nil, newParseError("workspace.orderEntries", "entry order returned an invalid permutation", "")
+	}
+	order := make([]int, n)
+	for i, item := range raw {
+		if item == nil {
+			return nil, newParseError("workspace.orderEntries", "entry order returned an invalid permutation", "")
+		}
+		order[i] = *item
+	}
+	if !isIndexPermutation(order, n) {
 		return nil, newParseError("workspace.orderEntries", "entry order returned an invalid permutation", "")
 	}
 	return order, nil

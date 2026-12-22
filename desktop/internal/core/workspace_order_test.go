@@ -165,6 +165,7 @@ func TestOrderWorkspaceEntriesValidation(t *testing.T) {
 			{"empty order empty", `{"order": []}`, 0, []int{}},
 			{"empty order nonempty", `{"order": []}`, 1, nil},
 			{"duplicate order", `{"order": [0, 0]}`, 2, nil},
+			{"element null order", `{"order": [null, 1]}`, 2, nil},
 			{"negative order", `{"order": [-1]}`, 1, nil},
 			{"too long order", `{"order": [0, 1, 2]}`, 2, nil},
 			{"valid order", `{"order": [1, 0]}`, 2, []int{1, 0}},

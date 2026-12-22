@@ -58,6 +58,10 @@ type remoteBrowser struct {
 	listing uint64
 	// listCancel cancels the running directory listing, if any.
 	listCancel context.CancelFunc
+	// prevDir and prevReadErr preserve the last settled directory state so a cancelled
+	// active listing restores dir/readErr to match the preserved entries.
+	prevDir     string
+	prevReadErr string
 	// readErr is why dir could not be listed; err why the folder could not be opened.
 	readErr string
 	opening bool
@@ -292,6 +296,9 @@ func (a *App) listRemoteFolder(dir string) {
 		return
 	}
 	b.stopListing()
+	if !b.loading {
+		b.prevDir, b.prevReadErr = b.dir, b.readErr
+	}
 	b.listing++
 	b.loading, b.readErr, b.err, b.dir = true, "", "", dir
 	b.path.SetText(dir)
@@ -314,6 +321,10 @@ func (a *App) listRemoteFolder(dir string) {
 			if err != nil {
 				// log-exempt: 用户取消：取消远端目录读取请求后不记录失败。
 				if errors.Is(err, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
 					return
 				}
 				b.folders, b.files, b.skipped, b.repositories, b.list = nil, nil, 0, nil, ui.ListState{}
@@ -330,6 +341,10 @@ func (a *App) listRemoteFolder(dir string) {
 			if orderErr != nil {
 				// log-exempt: 用户取消：取消远端目录排序请求后不记录失败。
 				if errors.Is(orderErr, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
 					return
 				}
 				a.backgroundFailed("remote_order_entries", remoteLogError(orderErr))
