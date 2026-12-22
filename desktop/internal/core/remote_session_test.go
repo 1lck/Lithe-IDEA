@@ -300,6 +300,18 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}); err != nil || len(targets) != 1 || targets[0] == nil || targets[0].Kind != TerminalLinkExternal || targets[0].URL != "https://example.com" {
 		t.Fatalf("ParseTerminalLinkTargets with detached remote workspace = %+v, %v, want one external target", targets, err)
 	}
+	if limit, err := client.GitHistoryWindowRefreshPlan(detachedCtx, 320, 50, true); err != nil || limit != 320 {
+		t.Fatalf("GitHistoryWindowRefreshPlan with detached remote workspace = %d, %v, want 320, nil", limit, err)
+	}
+	if ext, err := client.GitHistoryWindowExtendPlan(detachedCtx, []string{"c1", "c2", "c3"}, []string{"n1", "c1"}, true); err != nil || ext != 1 {
+		t.Fatalf("GitHistoryWindowExtendPlan with detached remote workspace = %d, %v, want 1, nil", ext, err)
+	}
+	if merged, err := client.GitHistoryWindowMergePage(detachedCtx, []string{"c1", "c2"}, []string{"c2", "c3"}, true); err != nil || !slices.Equal(merged.Append, []int{1}) || !merged.HasMore {
+		t.Fatalf("GitHistoryWindowMergePage with detached remote workspace = %+v, %v, want {[1] true}, nil", merged, err)
+	}
+	if sel, err := client.GitHistoryWindowReconcileSelection(detachedCtx, []string{"c1", "c2"}, []string{"c2"}, "c2", "c2"); err != nil || !slices.Equal(sel.Selected, []string{"c2"}) || sel.Focused != "c2" || sel.Anchor != "c2" {
+		t.Fatalf("GitHistoryWindowReconcileSelection with detached remote workspace = %+v, %v, want c2 retained", sel, err)
+	}
 }
 
 // Closing every session ends the process's remote development: Core then refuses to connect.

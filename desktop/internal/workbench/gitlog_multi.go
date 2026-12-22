@@ -183,21 +183,25 @@ func (p *project) logBranchRepoAt(root string) string {
 
 // loadLogRepos reads the first page of each repository the log walks, has Core merge them and lay
 // the merged list out, and reads the references of the first one for the reference pane.
-func (a *App) loadLogRepos(p *project, gen int) {
+func (a *App) loadLogRepos(p *project, gen int, prevSelected string) {
 	l := &p.log
 	merger, ok := a.kernel.(historyMerger)
 	if !ok {
 		l.loading, l.err = false, errNoHistoryMerge
+		l.refreshMultiSelected = ""
+		l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 		return
 	}
 	kernel, active, expanded, limit := a.kernel, p.logRoot(), l.expanded, a.gitLogMergedLimit()
+	planner, _ := kernel.(historyWindowPlanner)
 	orgRoot := p.logRepositoryRoot()
 	if orgRoot == "" {
 		orgRoot = active
 	}
 	orgPlan := a.prepareBranchOrgRead(p, orgRoot)
-	walks := make([]logWalk, 0, len(p.nested.chosen))
-	for _, id := range p.nested.chosen {
+	chosenSnapshot := slices.Clone(p.nested.chosen)
+	walks := make([]logWalk, 0, len(chosenSnapshot))
+	for _, id := range chosenSnapshot {
 		if root := p.rootOf(id); root != "" {
 			walks = append(walks, logWalk{id: id, root: root, own: p.isOwnID(id)})
 		}
@@ -221,12 +225,23 @@ func (a *App) loadLogRepos(p *project, gen int) {
 				w.remotes = remoteRefNames(theirs.References)
 			}
 		}
-		var commits []core.GitCommit
-		var origins []logOrigin
-		var pending []int
-		var graph core.Graph
+		var (
+			commits            []core.GitCommit
+			origins            []logOrigin
+			pending            []int
+			graph              core.Graph
+			reconciledSelected string
+			windowFailures     []windowPlanFailure
+		)
 		if err == nil {
 			commits, origins, pending, err = mergeLogWalks(ctx, merger, walks)
+		}
+		if err == nil && prevSelected != "" {
+			var recErr error
+			reconciledSelected, recErr = reconcileHistorySelection(ctx, planner, originKeysBounded(origins, core.GitHistoryWindowMaxCommits), prevSelected)
+			if recErr != nil && !errors.Is(recErr, context.Canceled) {
+				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_reconcile", err: recErr})
+			}
 		}
 		if err == nil {
 			input := graphInput(commits, origins)
@@ -251,14 +266,18 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			}
 			l.stopGitLogRead()
 			l.loading = false
+			l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
+			a.logWindowFailures(windowFailures)
 			if err != nil {
 				l.err = err
 				l.clearPendingLocate()
 				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+				l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
 			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
+			l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", chosenSnapshot
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			l.walks = walks
 			l.publishMerged(merged)
@@ -268,8 +287,13 @@ func (a *App) loadLogRepos(p *project, gen int) {
 				target := l.pendingSelectHash
 				l.pendingSelectHash = ""
 				a.finishShowCommitInGitLog(p, target)
-			} else if l.filtered() {
-				a.reproject(p, 0)
+			} else {
+				if l.filtered() {
+					a.reproject(p, 0)
+				}
+				if reconciledSelected != "" {
+					a.selectCommit(p, reconciledSelected)
+				}
 			}
 			return true
 		}}
