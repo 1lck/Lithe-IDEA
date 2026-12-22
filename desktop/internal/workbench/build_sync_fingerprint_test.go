@@ -708,3 +708,74 @@ func TestBuildProjectPathsDoesNotFoldEscapingPaths(t *testing.T) {
 		t.Fatalf("buildProjectPaths = %v, want %v", got, want)
 	}
 }
+
+func TestReloadBuildForSavedFileLeadingDotDotNames(t *testing.T) {
+	root := t.TempDir()
+	cases := []struct {
+		name     string
+		instRoot string
+		marker   string
+		path     string
+		wantHit  bool
+	}{
+		{
+			name:     "leading dotdot filename at root",
+			instRoot: ".",
+			marker:   "..marker.toml",
+			path:     filepath.Join(root, "..marker.toml"),
+			wantHit:  true,
+		},
+		{
+			name:     "leading dotdot directory inside root",
+			instRoot: "..foo",
+			marker:   "fixture.toml",
+			path:     filepath.Join(root, "..foo", "fixture.toml"),
+			wantHit:  true,
+		},
+		{
+			name:     "parent directory itself",
+			instRoot: ".",
+			marker:   "fixture.toml",
+			path:     filepath.Dir(root),
+			wantHit:  false,
+		},
+		{
+			name:     "escaping sibling directory",
+			instRoot: ".",
+			marker:   "fixture.toml",
+			path:     filepath.Join(filepath.Dir(root), "outside", "fixture.toml"),
+			wantHit:  false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &App{}
+			p := &project{
+				root: root,
+				build: buildState{
+					instances: []buildInstance{{
+						BuildInstance: core.BuildInstance{
+							ID:      "inst",
+							Root:    tc.instRoot,
+							Markers: []string{tc.marker},
+						},
+						modelLoading: true,
+					}},
+					discovered: map[string]*buildDiscoveredTests{
+						"inst": {loaded: true},
+					},
+				},
+			}
+			app.reloadBuildForSavedFile(p, tc.path)
+			gotReload := p.build.instances[0].modelReloadPending
+			_, testsStillPresent := p.build.discovered["inst"]
+			if gotReload != tc.wantHit {
+				t.Fatalf("modelReloadPending = %v, want %v", gotReload, tc.wantHit)
+			}
+			if testsStillPresent == tc.wantHit {
+				t.Fatalf("discovered tests still present = %v, want %v", testsStillPresent, !tc.wantHit)
+			}
+		})
+	}
+}

@@ -149,7 +149,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		return
 	}
 	relative, err := filepath.Rel(p.root, path)
-	if err != nil || strings.HasPrefix(relative, "..") {
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return
 	}
 	relative = normalizeWatchRelPath(relative)

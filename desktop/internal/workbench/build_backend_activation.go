@@ -857,7 +857,6 @@ func appendUniqueBuildMarkerProbeItem(items []buildMarkerProbeItem, item buildMa
 					items[i].expectedMarkers = append(items[i].expectedMarkers, m)
 				}
 			}
-			items[i].expectedWatch = mergeExpectedWatch(items[i].expectedWatch, item.expectedWatch)
 			return items
 		}
 		if !items[i].trackedRoot && !item.trackedRoot {
@@ -1157,10 +1156,10 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 		defer a.runBuildMarkerDirProbe(p)
 	}
 	if snapshot.diagErr != nil {
+		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 		if remaining := buildLogError(snapshot.diagErr); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
-		// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 	}
 	if snapshot.syncErr != nil {
 		// log-exempt: 用户取消：仅包含 context.Canceled 的指纹计算错误不记为后台故障。
@@ -1169,10 +1168,10 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 		}
 	}
 	if err != nil {
+		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 buildLogError 返回 nil，不作为后台故障上报。
 		if remaining := buildLogError(err); remaining != nil {
 			a.backgroundFailed("build_marker_refresh", remaining)
 		}
-		// log-exempt: 用户取消：当 err 仅包含 context.Canceled 时 buildLogError 返回 nil，不作为后台故障上报。
 		if len(snapshot.instances) == 0 && len(snapshot.systems) == 0 {
 			return
 		}
