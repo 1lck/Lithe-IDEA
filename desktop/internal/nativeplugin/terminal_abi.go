@@ -178,15 +178,17 @@ func (p terminalPlugin) viewport(instance uintptr, v TerminalViewport) error {
 }
 
 type terminalCallbacks struct {
-	ctx      context.Context
-	slot     *capi.Instance
-	wake     func()
-	emit     func(json.RawMessage) TerminalStatus
-	stream   TerminalStream
-	started  atomic.Bool
-	draining atomic.Bool
-	revoked  atomic.Bool
-	inFlight atomic.Int64
+	ctx          context.Context
+	slot         *capi.Instance
+	wake         func()
+	emit         func(json.RawMessage) TerminalStatus
+	stream       TerminalStream
+	wakePending  atomic.Bool
+	readProgress atomic.Bool
+	started      atomic.Bool
+	draining     atomic.Bool
+	revoked      atomic.Bool
+	inFlight     atomic.Int64
 }
 
 // Delete the owner first. A racing lookup either observes revocation before
@@ -217,7 +219,11 @@ func terminalWake(owner uint64) uintptr {
 		return TerminalGone.word()
 	}
 	defer cb.inFlight.Add(-1)
-	cb.wake()
+	// Both host.wake and Viva's slot.Wake can arrive on a worker. Never
+	// reenter the instance or take the UI lock here.
+	if cb.wakePending.CompareAndSwap(false, true) {
+		cb.wake()
+	}
 	return TerminalOK.word()
 }
 
@@ -277,6 +283,9 @@ func terminalTransfer(owner uint64, data *byte, size uint32, n *uint32, write bo
 	}
 	if count == 0 && status == TerminalOK {
 		return TerminalLater.word()
+	}
+	if !write && count > 0 {
+		cb.readProgress.Store(true)
 	}
 	*n = uint32(count)
 	return status.word()

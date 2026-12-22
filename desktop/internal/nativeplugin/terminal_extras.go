@@ -71,7 +71,9 @@ func (t *Terminal) Find() error {
 	}
 	defer t.mu.Unlock()
 	err := terminalCall("find", t.extras.find, t.slot.InstancePointer())
-	if t.module.find != 0 && err != nil {
+	if err == nil {
+		t.invalidate()
+	} else if t.module.find != 0 {
 		return &TerminalCallError{Operation: "find", Status: TerminalFailed}
 	}
 	return err
@@ -82,7 +84,11 @@ func (t *Terminal) Clear() error {
 		return err
 	}
 	defer t.mu.Unlock()
-	return terminalCall("clear", t.extras.clear, t.slot.InstancePointer())
+	if err := terminalCall("clear", t.extras.clear, t.slot.InstancePointer()); err != nil {
+		return err
+	}
+	t.invalidate()
+	return nil
 }
 
 // Copy returns selection text. Only the host may decide to use a clipboard.
@@ -159,5 +165,9 @@ func (t *Terminal) Prefill(text string) error {
 	var pins runtime.Pinner
 	defer pins.Unpin()
 	pins.Pin(&data[0])
-	return terminalCall("prefill", t.extras.prefill, t.slot.InstancePointer(), uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
+	if err := terminalCall("prefill", t.extras.prefill, t.slot.InstancePointer(), uintptr(unsafe.Pointer(&data[0])), uintptr(len(data))); err != nil {
+		return err
+	}
+	t.invalidate()
+	return nil
 }

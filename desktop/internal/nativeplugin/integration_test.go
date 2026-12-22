@@ -15,11 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/capi"
-	"github.com/vivaui/viva/headless"
-	"github.com/vivaui/viva/ui"
-	"github.com/vivaui/viva/ui/desktop"
 )
 
 func compilePanel(t testing.TB, root string, flags ...string) Options {
@@ -39,26 +35,6 @@ func openSession(t *testing.T, o Options) *Session {
 		}
 	})
 	return s
-}
-
-func paint(t *testing.T, s interface{ View() error }, want string) *headless.Session {
-	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func() {
-		ui.Column().Fill().Children(func() {
-			if err := s.View(); err != nil {
-				t.Error(err)
-			}
-		})
-	}})
-	h, err := headless.Open(desktop.Configure(page, app.Config{Title: "Native", Width: 320, Height: 160}), nil, headless.Options{Strict: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
-	if !slices.Contains(h.Texts(), want) {
-		t.Fatalf("want %s, got %v (Viva: %v)", want, h.Texts(), capi.LastError())
-	}
-	return h
 }
 
 func TestTerminalCanvasIntegration(t *testing.T) {
