@@ -44,6 +44,125 @@ type terminalProvider struct {
 	admission NativeAdmission
 }
 
+// TerminalProviderInfo identifies an enabled terminal provider plugin whose
+// native library targets the current operating system.
+type TerminalProviderInfo struct {
+	PluginID   string
+	ProviderID string
+	Title      string
+	Version    string
+}
+
+func terminalLibraryExt() string {
+	return map[string]string{"darwin": ".dylib", "linux": ".so", "windows": ".dll"}[runtime.GOOS]
+}
+
+// EnabledTerminalProviders returns every enabled installed terminal provider
+// whose native library matches the current OS and declares a canvas surface.
+func (s *Service) EnabledTerminalProviders(ctx context.Context) ([]TerminalProviderInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s == nil || s.Manager == nil {
+		return nil, nil
+	}
+	entries, err := s.Manager.Installed()
+	if err != nil {
+		return nil, err
+	}
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	ext := terminalLibraryExt()
+	var providers []TerminalProviderInfo
+	for i, installed := range snapshot.manifests {
+		owner, declared := installed.entry.Installed, snapshot.contributions(i)
+		if !installed.entry.Enabled || declared.PluginID != owner.ID || declared.Identity.ID != owner.ID || declared.Identity.Version != owner.Version {
+			continue
+		}
+		for _, provider := range declared.TerminalProviders {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if path.Ext(provider.NativeView.Library) != ext {
+				continue
+			}
+			hasCanvas := false
+			for _, row := range provider.Candidates {
+				if row.PluginID == owner.ID && row.ProviderID == provider.ID && row.Surface == "canvas" {
+					hasCanvas = true
+					break
+				}
+			}
+			if !hasCanvas {
+				continue
+			}
+			title := provider.Title
+			if title == "" {
+				title = declared.Identity.DisplayName
+			}
+			if title == "" {
+				title = owner.ID
+			}
+			providers = append(providers, TerminalProviderInfo{
+				PluginID:   owner.ID,
+				ProviderID: provider.ID,
+				Title:      title,
+				Version:    owner.Version,
+			})
+		}
+	}
+	if len(providers) == 0 {
+		return nil, errors.Join(readErr, snapshot.catalogErr)
+	}
+	return providers, nil
+}
+
+// OpenTerminalSettings verifies admission for an enabled terminal provider
+// plugin and maps its native library for the Settings window off the UI thread.
+func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) nativeplugin.TerminalStatus, wake func()) (*nativeplugin.TerminalSettings, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s == nil || s.Manager == nil || onUpdate == nil || pluginID == "" || providerID == "" {
+		return nil, ErrAssembly
+	}
+	entries, err := s.Manager.Installed()
+	if err != nil {
+		return nil, err
+	}
+	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	ext := terminalLibraryExt()
+	for i, installed := range snapshot.manifests {
+		owner, declared := installed.entry.Installed, snapshot.contributions(i)
+		if !installed.entry.Enabled || owner.ID != pluginID || declared.PluginID != owner.ID || declared.Identity.ID != owner.ID || declared.Identity.Version != owner.Version {
+			continue
+		}
+		for _, provider := range declared.TerminalProviders {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if provider.ID != providerID || path.Ext(provider.NativeView.Library) != ext {
+				continue
+			}
+			source := NativeSource{
+				PluginID: owner.ID, Version: owner.Version, Package: owner.Path,
+				Surface: "terminalProvider:" + provider.ID, View: provider.NativeView, manifest: installed.manifest,
+			}
+			if _, err := s.ResolveNative(ctx, source, NativeCheck); err != nil {
+				return nil, err
+			}
+			return nativeplugin.OpenTerminalSettings(ctx, nativeplugin.TerminalSettingsOptions{
+				Package:  source.Package,
+				Library:  source.View.Library,
+				SHA256:   source.View.SHA256,
+				PluginID: source.PluginID,
+				Update:   onUpdate,
+				Wake:     wake,
+			})
+		}
+	}
+	return nil, errors.Join(readErr, snapshot.catalogErr, ErrBackendSuperseded)
+}
+
 // terminalProviders builds a short-lived inventory. A second, unapproved
 // install must not force a chooser or displace a trusted default.
 func (s *Service) terminalProviders(ctx context.Context, o TerminalProviderOptions) ([]terminalProvider, error) {
@@ -54,7 +173,7 @@ func (s *Service) terminalProviders(ctx context.Context, o TerminalProviderOptio
 	snapshot, readErr := s.ReadInstalled(ctx, entries)
 	issues := []error{readErr, snapshot.catalogErr}
 	var providers []terminalProvider
-	ext := map[string]string{"darwin": ".dylib", "linux": ".so", "windows": ".dll"}[runtime.GOOS]
+	ext := terminalLibraryExt()
 	for i, installed := range snapshot.manifests {
 		owner, declared := installed.entry.Installed, snapshot.contributions(i)
 		if !installed.entry.Enabled || declared.PluginID != owner.ID || declared.Identity.ID != owner.ID || declared.Identity.Version != owner.Version {
