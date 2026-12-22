@@ -17,6 +17,14 @@ type fetchPlanTestKernel struct {
 	planCalls  atomic.Int32
 	fetchCalls atomic.Int32
 	planFn     func(ctx context.Context, options core.GitFetchOptions, root string) (core.GitFetchPlan, error)
+	settingsFn func(ctx context.Context, root string) (core.GitFetchSettings, error)
+}
+
+func (k *fetchPlanTestKernel) GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error) {
+	if k.settingsFn != nil {
+		return k.settingsFn(ctx, root)
+	}
+	return k.gitKernel.GitFetchSettingsOf(ctx, root)
 }
 
 func (k *fetchPlanTestKernel) GitFetchPlan(ctx context.Context, options core.GitFetchOptions, root string) (core.GitFetchPlan, error) {
@@ -256,6 +264,58 @@ func TestFetchOptionsPlannerUnexpectedErrorAndCancellationLogging(t *testing.T) 
 		}
 		if len(loggedEvents(logger, operationRejectedEvent)) != beforeRejected {
 			t.Fatalf("unexpected operation_rejected on project cancellation: %+v", loggedEvents(logger, operationRejectedEvent))
+		}
+	})
+}
+
+func TestFetchOptionsSettingsErrorAndCancellationLogging(t *testing.T) {
+	t.Run("timeout_logs_background_failed", func(t *testing.T) {
+		h, p, _, kernel, logger := newFetchPlanHarness(t)
+		kernel.settingsFn = func(context.Context, string) (core.GitFetchSettings, error) {
+			return core.GitFetchSettings{}, context.DeadlineExceeded
+		}
+		h.app.openFetchOptions(p)
+		s := &p.log.sync
+		h.await("fetch settings failed", func() bool { return s.dialog == syncDialogFetch && !s.settingsLoading })
+		if s.keepStale {
+			t.Fatal("keepStale = true after settings read failure, want false")
+		}
+		wantNote := h.app.text.Sync.SettingsFailed(syncReason(context.DeadlineExceeded))
+		if s.settingsNote != wantNote {
+			t.Fatalf("settingsNote = %q, want %q", s.settingsNote, wantNote)
+		}
+		if !hasFailedEvent(logger, backgroundFailedEvent, "git_fetch_settings") {
+			t.Fatalf("expected %s git_fetch_settings, got %+v", backgroundFailedEvent, loggedEvents(logger, backgroundFailedEvent))
+		}
+		for _, ev := range loggedEvents(logger, backgroundFailedEvent) {
+			if ev.Fields["operation"] == "git_fetch_settings" && ev.Level != backgroundFailedLevel {
+				t.Fatalf("git_fetch_settings level = %v, want %v", ev.Level, backgroundFailedLevel)
+			}
+		}
+		if hasFailedEvent(logger, operationFailedEvent, "git_fetch_settings") {
+			t.Fatalf("unexpected %s for background git_fetch_settings fallback: %+v", operationFailedEvent, loggedEvents(logger, operationFailedEvent))
+		}
+	})
+
+	t.Run("project_cancellation_is_silent", func(t *testing.T) {
+		h, p, _, kernel, logger := newFetchPlanHarness(t)
+		kernel.settingsFn = func(context.Context, string) (core.GitFetchSettings, error) {
+			p.cancel()
+			return core.GitFetchSettings{}, context.Canceled
+		}
+		beforeBg := len(loggedEvents(logger, backgroundFailedEvent))
+		beforeOp := len(loggedEvents(logger, operationFailedEvent))
+		h.app.openFetchOptions(p)
+		s := &p.log.sync
+		h.await("fetch settings settled", func() bool { return s.dialog == syncDialogFetch && !s.settingsLoading })
+		if s.settingsNote != "" {
+			t.Fatalf("settingsNote = %q on project cancellation, want empty", s.settingsNote)
+		}
+		if got := len(loggedEvents(logger, backgroundFailedEvent)); got != beforeBg {
+			t.Fatalf("unexpected %s on project cancellation: %+v", backgroundFailedEvent, loggedEvents(logger, backgroundFailedEvent))
+		}
+		if got := len(loggedEvents(logger, operationFailedEvent)); got != beforeOp {
+			t.Fatalf("unexpected %s on project cancellation: %+v", operationFailedEvent, loggedEvents(logger, operationFailedEvent))
 		}
 	})
 }

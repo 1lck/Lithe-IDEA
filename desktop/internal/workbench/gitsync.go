@@ -278,6 +278,11 @@ func (a *App) openFetchOptions(p *project) {
 			s.settingsLoading = false
 			switch {
 			case err != nil:
+				// log-exempt: 用户取消：项目关闭后取消获取默认配置读取。
+				if p.ctx != nil && p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
+				a.backgroundFailed("git_fetch_settings", err)
 				s.keepStale = false
 				s.settingsNote = a.text.Sync.SettingsFailed(syncReason(err))
 			default:
