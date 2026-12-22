@@ -19,17 +19,20 @@ func TestPromptResizeWaitsForStableSizeAndDropsRoundTrip(t *testing.T) {
 		for _, cols := range []int{90, 80, 92, 95} {
 			shell.Resize(cols, 24)
 			synctest.Wait()
+			// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock by half the stability window.
 			time.Sleep(promptResizeDelay / 2)
 			synctest.Wait()
 			if len(sizes) != 0 {
 				t.Fatal(sizes)
 			}
 		}
+		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock past the stability window.
 		time.Sleep(promptResizeDelay)
 		synctest.Wait()
 		shell.Resize(90, 24)
 		shell.Resize(95, 24)
 		synctest.Wait()
+		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock so the stable size is sent.
 		time.Sleep(promptResizeDelay)
 		synctest.Wait()
 		if !slices.Equal(sizes, []int{95}) {
@@ -38,6 +41,7 @@ func TestPromptResizeWaitsForStableSizeAndDropsRoundTrip(t *testing.T) {
 		shell.sawMark('C')
 		shell.Resize(100, 24)
 		synctest.Wait()
+		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock past the resize interval.
 		time.Sleep(resizeInterval)
 		synctest.Wait()
 		if !slices.Equal(sizes, []int{95, 100}) {

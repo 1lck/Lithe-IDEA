@@ -129,6 +129,7 @@ func TestUIRetryClosesBusyNativeAfterTabRemoval(t *testing.T) {
 			t.Fatal("ignored busy")
 		default:
 		}
+		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock until the posted retry runs.
 		time.Sleep(time.Millisecond)
 		synctest.Wait()
 		select {
@@ -236,6 +237,7 @@ func TestStalledFinalReadHasBoundedDrain(t *testing.T) {
 		if exits != 0 {
 			t.Fatal("did not allow final read")
 		}
+		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock to the native drain deadline.
 		time.Sleep(drainTimeout)
 		synctest.Wait()
 		v.Pump()
