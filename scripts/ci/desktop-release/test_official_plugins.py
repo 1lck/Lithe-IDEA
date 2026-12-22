@@ -2,7 +2,7 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,6 +74,63 @@ class OfficialPackages(unittest.TestCase):
                            'pluginID=ZGV2LmxpdGhlLnRlc3QuZml4dHVyZQ\npluginVersion=MC4xLjA\n'
                            f'file=cGx1Z2luLmpzb24={digest}\n')
                 key.public_key().verify(base64.b64decode(doc['signature']), payload.encode())
+
+    def test_resolve_bash(self):
+        self.assertEqual(p.resolve_bash(env={}, is_windows=False), 'bash')
+        self.assertEqual(p.resolve_bash(env={'BASH_EXE': '/opt/bash'}, is_windows=False), '/opt/bash')
+
+        git_bash = r'C:\Program Files\Git\usr\bin\bash.exe'
+        # Prefer explicit BASH_EXE when it exists and is not WSL bash.
+        self.assertEqual(
+            p.resolve_bash(
+                env={'BASH_EXE': git_bash},
+                is_windows=True,
+                which=lambda _: r'C:\Windows\System32\bash.exe',
+                exists=lambda path: path == git_bash,
+            ),
+            git_bash,
+        )
+        # Reject WSL bash and derive Git Bash from git.exe.
+        derived_bash = str(PureWindowsPath(r'D:\Tools\Git\cmd') / '..' / 'usr' / 'bin' / 'bash.exe')
+        self.assertEqual(
+            p.resolve_bash(
+                env={},
+                is_windows=True,
+                which=lambda cmd: r'C:\Windows\System32\bash.exe' if cmd == 'bash' else r'D:\Tools\Git\cmd\git.exe',
+                exists=lambda path: path == derived_bash,
+            ),
+            derived_bash,
+        )
+        # Fail closed when only WSL bash is available.
+        with self.assertRaisesRegex(RuntimeError, 'WSL bash'):
+            p.resolve_bash(
+                env={'BASH_EXE': r'C:\Windows\System32\bash.exe'},
+                is_windows=True,
+                which=lambda cmd: r'C:\Windows\System32\bash.exe' if cmd == 'bash' else None,
+                exists=lambda _: False,
+            )
+
+    def test_build_uses_resolved_bash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cwd = os.getcwd()
+            try:
+                os.chdir(folder)
+                dist = Path('module', 'fixture', 'dist')
+                dist.mkdir(parents=True)
+                (dist / 'fixture.zip').write_bytes(b'zip')
+                changed = {'fixture.zip': {'target': 'windows-amd64', 'module': 'fixture'}}
+                with patch.object(p, 'resolve_bash', return_value=r'C:\Git\usr\bin\bash.exe'), \
+                        patch.object(p.subprocess, 'run') as run, \
+                        patch.dict(os.environ, TARGET='windows-amd64'):
+                    p.build(changed)
+                run.assert_called_once_with(
+                    [r'C:\Git\usr\bin\bash.exe', 'scripts/build/ci.sh'],
+                    cwd=Path('module', 'fixture'),
+                    check=True,
+                    timeout=1800,
+                )
+            finally:
+                os.chdir(cwd)
 
 
 if __name__ == '__main__':
