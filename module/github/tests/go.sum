@@ -1,6 +1,8 @@
-github.com/Lithe-IDEA/viva v0.7.2-0.20261219053810-7556a1a6d38f h1:pjFRx9PN/QF4k+fYlKLfzkCSCEE77tjFLRXVPRNuDg0=
-github.com/Lithe-IDEA/viva v0.7.2-0.20261219053810-7556a1a6d38f/go.mod h1:e9In6+J77G7B9ow4enZ2FSOFh7U3q4cQ5iJr3Qn/Olk=
+github.com/Lithe-IDEA/viva v0.7.2-0.20261222104459-44f3d49d5dcd h1:Jy3IhoamX5g8x5YsQp9y6zfPJt9cIPohlTQtWgATNOA=
+github.com/Lithe-IDEA/viva v0.7.2-0.20261222104459-44f3d49d5dcd/go.mod h1:e9In6+J77G7B9ow4enZ2FSOFh7U3q4cQ5iJr3Qn/Olk=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
+github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
+github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

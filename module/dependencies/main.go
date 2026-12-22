@@ -23,7 +23,7 @@ const (
 func main() { os.Exit(backend().Listen()) }
 
 func backend() *lithe.Backend {
-	b := lithe.NewBackend(pluginID).Version("0.1.0")
+	b := lithe.NewBackend(pluginID).Version("0.1.1")
 	for _, name := range []string{"dependencies.list", "dependencies.check"} {
 		if err := b.Function(name, func(params json.RawMessage, call *lithe.Context) (any, error) {
 			call.SuppressSuccessDiagnostics()
