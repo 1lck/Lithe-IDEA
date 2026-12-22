@@ -693,14 +693,15 @@ func (a *App) loadMoreLog(p *project) {
 			var mergedHasMore bool
 			merged, mergedHasMore, err = mergeHistoryPage(ctx, planner, loaded, page.Commits, page.HasMore, limit)
 			if err != nil {
-				// Core reuses the same cursor token across continuation pages. Leave
-				// it open for Retry/locate when unchanged; close and clear it only
-				// when the server returned a distinct cursor.
-				if page.NextCursor != "" && page.NextCursor != cursor {
+				// Core has already advanced the session past loaded commits (even
+				// when reusing the same cursor token). Close it and clear local
+				// cursor/resumeToken so Retry reloads cleanly instead of hitting a
+				// resume-token mismatch or skipping the failed page.
+				if page.NextCursor != "" {
 					closeCursor(root, page.NextCursor)
 					cursorClosed = true
+					page.NextCursor = ""
 				}
-				page.NextCursor = ""
 			} else {
 				loaded = merged
 				page.HasMore = mergedHasMore

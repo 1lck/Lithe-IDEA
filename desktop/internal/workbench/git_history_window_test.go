@@ -538,21 +538,35 @@ func TestGitHistoryWindowPlannerErrorLoggedAndNonBlocking(t *testing.T) {
 		}
 	})
 
-	t.Run("mergePage failure keeps live reused cursor", func(t *testing.T) {
+	t.Run("mergePage failure closes advanced cursor and Retry reloads cleanly", func(t *testing.T) {
 		dir, _ := buildFastImportRepo(t, 6, "main")
 		commits := makeSyntheticCommits("ff", 4)
+		var failMerge sync.Once
+		shouldFail := true
 		k := &historyWindowTestKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		var mu sync.Mutex
 		k.pageFn = func(ctx context.Context, root, reference, cursor string, limit, maxCommits int, resumeToken ...string) (core.GitHistoryPage, error) {
 			if cursor == "" {
 				if limit > 2 {
-					return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "win-cur"}, nil
+					return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "win-cur", ResumeToken: "tok-win"}, nil
 				}
-				return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "same-cur"}, nil
+				return core.GitHistoryPage{Commits: commits[:2], HasMore: true, NextCursor: "same-cur", ResumeToken: "tok-100"}, nil
 			}
-			return core.GitHistoryPage{Commits: commits[2:4], HasMore: true, NextCursor: "same-cur"}, nil
+			return core.GitHistoryPage{Commits: commits[2:4], HasMore: true, NextCursor: "same-cur", ResumeToken: "tok-200"}, nil
 		}
-		k.mergePageFn = func(context.Context, []string, []string, bool) (core.GitHistoryWindowMergeResult, error) {
-			return core.GitHistoryWindowMergeResult{}, context.DeadlineExceeded
+		k.mergePageFn = func(ctx context.Context, window, page []string, pageHasMore bool) (core.GitHistoryWindowMergeResult, error) {
+			mu.Lock()
+			fail := shouldFail
+			mu.Unlock()
+			if fail {
+				failMerge.Do(func() {
+					mu.Lock()
+					shouldFail = false
+					mu.Unlock()
+				})
+				return core.GitHistoryWindowMergeResult{}, context.DeadlineExceeded
+			}
+			return k.gitKernel.GitHistoryWindowMergePage(ctx, window, page, pageHasMore)
 		}
 		logger := &windowCaptureLog{}
 		h := newHarness(t, k)
@@ -569,12 +583,22 @@ func TestGitHistoryWindowPlannerErrorLoggedAndNonBlocking(t *testing.T) {
 		h.settleUntil("failed merge settled", func() bool {
 			return !p.log.loadingMore && p.log.moreFailed
 		})
-		if p.log.cursor != "same-cur" || slices.Contains(k.closed(), "same-cur") {
-			t.Fatalf("reused cursor was closed or cleared on merge error: cursor=%q closed=%v", p.log.cursor, k.closed())
+		if p.log.cursor != "" || p.log.resumeToken != "" || !slices.Contains(k.closed(), "same-cur") {
+			t.Fatalf("advanced cursor not closed/cleared on merge error: cursor=%q resume=%q closed=%v", p.log.cursor, p.log.resumeToken, k.closed())
 		}
 		if !logger.hasOperation("git_log_load_more") {
 			t.Fatalf("expected git_log_load_more WARN log, got ops=%v", logger.ops)
 		}
+		// Simulate Retry fallback (gitlog_view.go: l.walks == nil && l.cursor == "" -> loadLog).
+		p.log.moreFailed = false
+		h.app.loadLog(p)
+		h.settleUntil("reload after merge error settled", func() bool {
+			return !p.log.loading && p.log.projStop == nil && len(p.log.commits) == 2 && p.log.cursor == "same-cur"
+		})
+		h.app.loadMoreLog(p)
+		h.settleUntil("recovered continuation merged", func() bool {
+			return !p.log.loadingMore && p.log.projStop == nil && len(p.log.commits) == 4
+		})
 	})
 
 	t.Run("mergePage failure closes distinct replaced cursor", func(t *testing.T) {

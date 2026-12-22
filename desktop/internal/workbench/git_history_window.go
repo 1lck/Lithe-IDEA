@@ -167,6 +167,9 @@ func mergeHistoryPage(
 		out := append(slices.Clip(loaded), incoming...)
 		return out, pageHasMore, nil
 	}
+	if maxLimit > 0 && len(loaded) >= maxLimit {
+		return loaded, false, nil
+	}
 	if len(loaded) < core.GitHistoryWindowMaxCommits && len(loaded)+len(incoming) <= core.GitHistoryWindowMaxCommits {
 		windowHashes := commitHashesBounded(loaded, 0)
 		pageHashes := commitHashesBounded(incoming, 0)
@@ -197,9 +200,6 @@ func mergeHistoryPage(
 	}
 	// Beyond Core's 5000-identity mergePage bound, deduplicate locally while
 	// respecting maxLimit and ending empty continuations so paging stops cleanly.
-	if maxLimit > 0 && len(loaded) >= maxLimit {
-		return loaded, false, nil
-	}
 	seen := make(map[string]struct{}, len(loaded)+len(incoming))
 	for i := range loaded {
 		seen[loaded[i].Hash] = struct{}{}
