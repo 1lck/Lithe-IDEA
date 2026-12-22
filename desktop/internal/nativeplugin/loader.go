@@ -54,6 +54,7 @@ type module struct {
 	snapshot                      string
 	open, bind, editorTitle, find uintptr
 	terminalBind                  uintptr
+	terminalSettingsBind          uintptr
 	multi                         bool
 }
 
@@ -217,6 +218,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	}
 	// log-exempt: 预期的缺失：only OpenTerminal requires this extension.
 	m.terminalBind, _ = symbol(handle, "lithe_native_terminal_bind_v1")
+	// log-exempt: 预期的缺失：only OpenTerminalSettings requires this extension.
+	m.terminalSettingsBind, _ = symbol(handle, "lithe_native_terminal_settings_bind_v1")
 	images[o.SHA256] = image{module: m}
 	return m, nil
 }
