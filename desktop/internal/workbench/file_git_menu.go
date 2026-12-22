@@ -254,7 +254,6 @@ func (a *App) showFileHistory(p *project, repoID, rel string) {
 	if root == "" {
 		return
 	}
-	a.performed("git.log.fileHistory", surfaceButton)
 	a.setLogRepo(p, repoID, "", "")
 	l := &p.log
 	if !l.started {
