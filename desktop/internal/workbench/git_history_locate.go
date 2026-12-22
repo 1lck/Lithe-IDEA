@@ -245,7 +245,7 @@ func (a *App) reloadLogWithoutReference(p *project, target string) bool {
 	}
 	reloads := l.locateReloads + 1
 	l.reference, l.referenceLabel, l.refSelected = "", "", ""
-	a.loadLog(p)
+	a.loadLogFresh(p)
 	if l.loading {
 		l.pendingSelectHash = target
 		l.locateReloads = reloads

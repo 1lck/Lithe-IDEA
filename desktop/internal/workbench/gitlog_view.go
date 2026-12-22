@@ -1129,6 +1129,10 @@ func (a *App) drawLogFooter(p *project, footer ui.Box) {
 						return
 					}
 					l.moreFailed = false
+					if l.walks == nil && l.cursor == "" {
+						a.loadLog(p)
+						return
+					}
 					a.loadMoreLog(p)
 				})
 			}
