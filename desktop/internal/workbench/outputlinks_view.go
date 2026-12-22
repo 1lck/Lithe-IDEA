@@ -7,7 +7,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -142,8 +141,18 @@ func (ink *outputInk) color(color *core.OutputColor, bold bool) (gfx.Color, bool
 		if bold && index < 8 {
 			index += 8
 		}
-		red, green, blue := term.Resolve(uint8(index), &ink.ansi)
-		return rgbColor(red, green, blue), true
+		switch {
+		case index < 16:
+			c := ink.ansi[index]
+			return rgbColor(c[0], c[1], c[2]), true
+		case index < 232:
+			levels := [...]uint8{0, 95, 135, 175, 215, 255}
+			i := index - 16
+			return rgbColor(levels[i/36], levels[i/6%6], levels[i%6]), true
+		default:
+			gray := uint8(8 + 10*(index-232))
+			return rgbColor(gray, gray, gray), true
+		}
 	}
 	if len(color.RGB) != 7 || color.RGB[0] != '#' {
 		return gfx.Color{}, false

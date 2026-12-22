@@ -51,8 +51,11 @@ type terminal struct {
 	// new-terminal menu or the Terminal setting, or empty for the user's login shell.
 	shell string
 	// dir is the working directory the terminal started in, used to resolve relative links.
-	dir  string
-	view *termview.View
+	dir      string
+	view     *termview.View
+	provider string
+	declared bool
+	area     gfx.Rect
 	// find is the terminal's Find bar (terminal_find.go).
 	find terminalFind
 	// refocusGrid returns focus to the grid on its first frame after Find closes.
@@ -71,16 +74,13 @@ type terminal struct {
 	// pastingImage is set while a picture pasted into the terminal is being saved
 	// (terminal_paste_image.go).
 	pastingImage bool
-	// input and draw are the Control's handlers and painter, made once with the terminal;
-	// hit is the identity the paint declared it with.
-	input ui.Handlers
-	draw  func(*ui.DrawContext)
-	hit   gfx.ID
+	hit          gfx.ID
 }
 
 // terminalSet is the terminals of a project and where each one is placed. The zero value is
 // a project with no terminal and is safe to use.
 type terminalSet struct {
+	provider *core.TerminalProviderPreference
 	// list is every terminal, in the order they were opened, wherever it is placed.
 	list []*terminal
 	// next, nextGroup and nextNode are the last terminal id, editor group number and split
@@ -282,7 +282,7 @@ func (a *App) closeTerminals(p *project) {
 	}
 	for _, t := range p.terms.list {
 		t.endHost()
-		a.awaitShellEnd(t.view.Close())
+		a.retireTerminal(t)
 		t.removeCommandScripts()
 		a.finishPluginTerminal(t, "closed", nil)
 	}
@@ -293,6 +293,11 @@ func (a *App) closeTerminals(p *project) {
 // beginTerminalFrame forgets what the last paint declared for the terminals, before the next
 // one declares it afresh. The gesture that drags a tab is not part of a paint and is kept.
 func (a *App) beginTerminalFrame() {
+	if p := a.project; p != nil {
+		for _, t := range p.terms.list {
+			t.declared = false
+		}
+	}
 	u := &a.term
 	u.tool = nil
 	u.groups = u.groups[:0]
@@ -304,6 +309,13 @@ func (a *App) beginTerminalFrame() {
 // endTerminalFrame settles what the paint declared: a Terminal tool window that was not shown
 // tries afresh the next time, and the strips of groups that are gone are dropped.
 func (a *App) endTerminalFrame() {
+	if p := a.project; p != nil {
+		for _, t := range p.terms.list {
+			if !t.declared {
+				_ = t.view.Hide()
+			}
+		}
+	}
 	u := &a.term
 	if !u.toolDrawn {
 		u.autoFailed = false
@@ -452,6 +464,7 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		Started:        options.started,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin}
+	a.configureTerminal(p, t, &config)
 	config.OpenLink = func(target string) { a.openTerminalLink(p, t, target, true) }
 	config.OpenTextLink = func(target string) { a.openTerminalLink(p, t, target, false) }
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }
@@ -468,7 +481,6 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	// A terminal can start before its first paint (Start below), and the switches decide how
 	// its shell starts.
 	t.view.SetOptions(a.terminalOptions())
-	a.terminalInput(t)
 	set.list = append(set.list, t)
 	if options.plugin != nil || options.runImmediate {
 		// A plugin or debug adapter asked for this program; it runs even while the tab is not on show.
@@ -537,7 +549,7 @@ func (a *App) closeTerminal(p *project, id int) {
 		return
 	}
 	t.endHost()
-	a.awaitShellEnd(t.view.Close())
+	a.retireTerminal(t)
 	t.removeCommandScripts()
 	a.finishPluginTerminal(t, "closed", nil)
 	set.list = slices.DeleteFunc(set.list, func(x *terminal) bool { return x.id == id })
