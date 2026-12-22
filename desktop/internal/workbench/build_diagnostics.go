@@ -118,6 +118,33 @@ func hasBuildInstance(instances []buildInstance, id string) bool {
 	})
 }
 
+func sameBuildInstanceOwner(a, b buildInstance) bool {
+	return a.ID == b.ID &&
+		a.PluginID == b.PluginID &&
+		a.Version == b.Version &&
+		a.BuildSystemID == b.BuildSystemID &&
+		a.ModelSource == b.ModelSource &&
+		a.OptionFingerprint == b.OptionFingerprint
+}
+
+func hasMatchingBuildInstanceOwner(instances []buildInstance, target buildInstance) bool {
+	return slices.ContainsFunc(instances, func(inst buildInstance) bool {
+		return sameBuildInstanceOwner(inst, target)
+	})
+}
+
+func opStopped(op *buildOperation) bool {
+	if op == nil || op.stopped == nil {
+		return false
+	}
+	select {
+	case <-op.stopped:
+		return true
+	default:
+		return false
+	}
+}
+
 func buildDiagnosticSeverity(severity string) plugindiag.Severity {
 	switch strings.ToLower(strings.TrimSpace(severity)) {
 	case "error":
@@ -135,7 +162,8 @@ func buildDiagnosticsSet(root, source string, diagnostics []core.BuildDiagnostic
 	byFile := make(map[string][]plugindiag.Diagnostic)
 	for _, diag := range diagnostics {
 		rel := path.Clean(strings.ReplaceAll(diag.Path, "\\", "/"))
-		if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || filepath.IsAbs(filepath.FromSlash(rel)) {
+		nativeRel := filepath.FromSlash(rel)
+		if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || filepath.IsAbs(nativeRel) || filepath.VolumeName(nativeRel) != "" {
 			continue
 		}
 		if diag.Line < 1 || strings.TrimSpace(diag.Message) == "" {
@@ -179,6 +207,13 @@ func (a *App) decodeBuildDiagnostics(ctx, prepare context.Context, p *project, o
 	if !ok {
 		return nil, false
 	}
+	for _, err := range []error{prepare.Err(), ctx.Err(), p.ctx.Err()} {
+		if errors.Is(err, context.DeadlineExceeded) {
+			a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(err))
+			return nil, false
+		}
+	}
+	// log-exempt: 用户取消：构建任务被取消或项目已关闭，放弃诊断解码结果。
 	if prepare.Err() != nil || ctx.Err() != nil || p.ctx.Err() != nil {
 		return nil, false
 	}
@@ -198,7 +233,7 @@ func (a *App) decodeBuildDiagnostics(ctx, prepare context.Context, p *project, o
 			return nil, false
 		}
 		// log-exempt: 用户取消：构建任务被取消或项目已关闭，放弃诊断解码结果。
-		if (p.ctx.Err() != nil || prepare.Err() != nil) && errors.Is(err, context.Canceled) {
+		if (errors.Is(p.ctx.Err(), context.Canceled) || opStopped(op) || errors.Is(prepare.Err(), context.Canceled)) && errors.Is(err, context.Canceled) {
 			return nil, false
 		}
 		a.backgroundFailedIn(decodeCtx, "build_diagnostics_decode", p.logError(err))
@@ -210,7 +245,7 @@ func (a *App) decodeBuildDiagnostics(ctx, prepare context.Context, p *project, o
 // applyBuildDiagnostics atomically replaces one build instance's diagnostics
 // on the window thread before the build operation is released.
 func (a *App) applyBuildDiagnostics(p *project, op *buildOperation, startGen uint64, instance buildInstance, diagnostics []core.BuildDiagnostic) {
-	if a.project != p || !p.build.owns(op) || op.cancelled || p.build.generation != startGen || !hasBuildInstance(p.build.instances, instance.ID) {
+	if a.project != p || !p.build.owns(op) || op.cancelled || p.build.generation != startGen || !hasMatchingBuildInstanceOwner(p.build.instances, instance) {
 		return
 	}
 	if len(diagnostics) == 0 {
@@ -230,7 +265,7 @@ func (a *App) applyBuildDiagnostics(p *project, op *buildOperation, startGen uin
 	}
 	set, err := buildDiagnosticsSet(p.root, source, diagnostics)
 	if err != nil {
-		a.backgroundFailed("build_diagnostics", err)
+		a.backgroundFailed("build_diagnostics", p.logError(err))
 		return
 	}
 	if a.buildDiagnostics == nil {
@@ -250,13 +285,13 @@ func (a *App) clearAllBuildDiagnostics() {
 	a.markProblemsChanged()
 }
 
-func (a *App) pruneBuildDiagnostics(instances []buildInstance) {
+func (a *App) pruneBuildDiagnostics(instances []buildInstance, revokedIDs ...string) {
 	if len(a.buildDiagnostics) == 0 {
 		return
 	}
 	removed := false
 	for id := range a.buildDiagnostics {
-		if !hasBuildInstance(instances, id) {
+		if !hasBuildInstance(instances, id) || slices.Contains(revokedIDs, id) {
 			delete(a.buildDiagnostics, id)
 			removed = true
 		}

@@ -2430,16 +2430,26 @@ func (a *App) runProviderOperation(ctx, prepare context.Context, p *project, op 
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
-	if !sawProgress {
-		var execution struct {
-			Output string `json:"output"`
-		}
-		if json.Unmarshal(result, &execution) == nil && execution.Output != "" {
-			diagOut.append(buildprocess.Stdout, execution.Output)
-			a.streamBuildOutput(p, op, execution.Output)
+	var execution struct {
+		Output string `json:"output"`
+	}
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &execution); err != nil {
+			a.backgroundFailedIn(ctx, "build_diagnostics_decode", p.logError(err))
 		}
 	}
-	decoded, applyDiag := a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagOut.text())
+	if !sawProgress && execution.Output != "" {
+		a.streamBuildOutput(p, op, execution.Output)
+	}
+	diagText := diagOut.text()
+	if execution.Output != "" {
+		// Core contract: result.output holds the complete bounded diagnostic text,
+		// so prefer it over progress chunks that may have been dropped under backpressure.
+		var finalOut buildDiagnosticOutput
+		finalOut.append(buildprocess.Stdout, execution.Output)
+		diagText = finalOut.text()
+	}
+	decoded, applyDiag := a.decodeBuildDiagnostics(ctx, prepare, p, op, kernel, instance, diagText)
 	a.post(func(a *App) {
 		if applyDiag {
 			a.applyBuildDiagnostics(p, op, startGen, instance, decoded)

@@ -230,6 +230,15 @@ func TestBuildDiagnosticsProviderRunner(t *testing.T) {
 					"exitCode": 1,
 					"output":   "{\"lithe\":\"diagnostic\",\"path\":\"src/warn.txt\",\"line\":2,\"severity\":\"warning\",\"message\":\"provider final warning\"}\n",
 				})
+			case "progress-and-final":
+				notify("lithe/build/progress", map[string]any{
+					"operationID": req.ID,
+					"output":      "compiling...\n",
+				})
+				reply(req.ID, map[string]any{
+					"exitCode": 1,
+					"output":   "compiling...\n{\"lithe\":\"diagnostic\",\"path\":\"src/warn.txt\",\"line\":2,\"column\":2,\"severity\":\"warning\",\"message\":\"provider combined final warning\"}\n",
+				})
 			default:
 				reply(req.ID, map[string]any{"exitCode": 0, "output": ""})
 			}
@@ -421,6 +430,18 @@ func TestBuildDiagnosticsProviderTaskAndLifecycleIsolation(t *testing.T) {
 		t.Fatalf("final-output diagnostics = %v, want provider final warning", set)
 	}
 
+	// 3b. When both progress and result.output arrive, decode from result.output
+	// without duplicating result.output into the task console.
+	writeBuildDiagFile(t, filepath.Join(root, "provider-diag.marker"), "progress-and-final")
+	combinedOp := runTaskAndAwait(t, h, p)
+	set = h.app.buildDiagnostics[instance.ID]
+	if set == nil || len(set.All()) != 1 || set.All()[0].Message != "provider combined final warning" || set.All()[0].Column != 1 {
+		t.Fatalf("progress-and-final diagnostics = %v, want provider combined final warning at col 1", set)
+	}
+	if console := combinedOp.session.output.all(); !strings.Contains(console, "compiling...") || strings.Contains(console, "provider combined final warning") {
+		t.Fatalf("progress-and-final console = %q, want progress text without duplicated final output", console)
+	}
+
 	// 4. Detection removing the instance prunes its build diagnostics.
 	h.app.post(func(a *App) {
 		a.finishBuildDetectionWith(p, p.build.generation, nil, nil, nil, nil, nil, "", nil, nil, nil)
@@ -428,6 +449,42 @@ func TestBuildDiagnosticsProviderTaskAndLifecycleIsolation(t *testing.T) {
 	h.settle()
 	if h.app.buildDiagnostics[instance.ID] != nil {
 		t.Fatalf("build diagnostics survived removal by detection")
+	}
+
+	// 4b. Marker refresh removes diagnostics when an instance disappears or changes owner,
+	// and drops in-flight diagnostics from the previous owner.
+	stale := problemSet(t, plugindiag.Diagnostic{
+		FileKey: filepath.Clean(appFile), DisplayPath: "src/app.txt",
+		Line: 0, Column: 0, Severity: plugindiag.SeverityError, Message: "stale owner",
+	})
+	h.app.post(func(a *App) {
+		p.build.instances = []buildInstance{instance}
+		a.buildDiagnostics = map[string]*plugindiag.Set{instance.ID: stale}
+		a.finishBuildMarkerRefresh(p, p.build.generation, p.build.markerRefreshSeq, nil, nil, false, buildDetectionSnapshot{}, nil)
+	})
+	h.settle()
+	if h.app.buildDiagnostics[instance.ID] != nil {
+		t.Fatalf("build diagnostics survived removal by marker refresh")
+	}
+	replaced := instance
+	replaced.Version = "2.0.0"
+	inFlight := &buildOperation{stopped: make(chan struct{})}
+	h.app.post(func(a *App) {
+		p.build.instances = []buildInstance{instance}
+		p.build.operation = inFlight
+		startGen := p.build.generation
+		a.buildDiagnostics = map[string]*plugindiag.Set{instance.ID: stale}
+		a.finishBuildMarkerRefresh(p, startGen, p.build.markerRefreshSeq, nil, nil, false, buildDetectionSnapshot{
+			instances: []buildInstance{replaced},
+		}, nil)
+		a.applyBuildDiagnostics(p, inFlight, startGen, instance, []core.BuildDiagnostic{{
+			Path: "src/app.txt", Line: 1, Severity: "error", Message: "from old owner",
+		}})
+		p.build.operation = nil
+	})
+	h.settle()
+	if h.app.buildDiagnostics[instance.ID] != nil {
+		t.Fatalf("build diagnostics survived owner replacement or stale in-flight apply: %+v", h.app.buildDiagnostics[instance.ID].All())
 	}
 
 	// 5. invalidateBuild and clearAllPluginDiagnostics clear build diagnostics.
@@ -485,9 +542,16 @@ func TestBuildDiagnosticsCancellationPreservesPrevious(t *testing.T) {
 	h.settle()
 
 	var op *buildOperation
+	var startErr error
 	h.app.post(func(a *App) {
-		op, _ = a.runBuildTask(p, "", "", "build", nil)
+		op, startErr = a.runBuildTask(p, "", "", "build", nil)
 	})
+	awaitStateWithin(t, h, 10*time.Second, "blocking command task to start", func() bool {
+		return op != nil || startErr != nil
+	})
+	if startErr != nil || op == nil {
+		t.Fatalf("runBuildTask failed: op=%v err=%v", op, startErr)
+	}
 	started := filepath.Join(p.root, "command-started.marker")
 	awaitStateWithin(t, h, 10*time.Second, "blocking command task to start", func() bool {
 		_, err := os.Stat(started)
@@ -583,6 +647,24 @@ func TestBuildDiagnosticsDecodeFailureLogsAndKeepsPrevious(t *testing.T) {
 			}
 		})
 	}
+	t.Run("context already deadline exceeded", func(t *testing.T) {
+		h, _, p := buildCommandHarness(t)
+		recorder := newBuildOptionLogRecorder()
+		h.app.logSink = recorder
+		t.Cleanup(func() { h.app.logSink = nil })
+
+		instance := buildDiagCommandInstance(buildDiagCommandManifest)
+		expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		op := &buildOperation{stopped: make(chan struct{})}
+		if got, ok := h.app.decodeBuildDiagnostics(expired, context.Background(), p, op, h.app.kernel, instance, ""); ok || got != nil {
+			t.Fatalf("decodeBuildDiagnostics on expired ctx = (%v, %v), want (nil, false)", got, ok)
+		}
+		logs := recorder.matching("app.background.operation_failed", "build_diagnostics_decode")
+		if len(logs) != 1 || logs[0].level != core.LevelWarn {
+			t.Fatalf("expired ctx decode logs = %+v, want 1 warn event", logs)
+		}
+	})
 }
 
 func TestBuildDiagnosticOutputStreamsAndBounds(t *testing.T) {
@@ -624,5 +706,55 @@ func TestBuildDiagnosticOutputStreamsAndBounds(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "\n") {
 		t.Fatalf("bounded output cut mid-line: %q", got[max(0, len(got)-32):])
+	}
+
+	// No-newline stdout + stderr reserves separator byte and respects cap.
+	var noNewline buildDiagnosticOutput
+	noNewline.append(buildprocess.Stdout, strings.Repeat("a", buildDiagnosticOutputBytes-2))
+	noNewline.append(buildprocess.Stderr, "b")
+	noNewline.append(buildprocess.Stderr, "overflow")
+	joined := noNewline.text()
+	if len(joined) > buildDiagnosticOutputBytes {
+		t.Fatalf("no-newline joined length = %d, want <= %d", len(joined), buildDiagnosticOutputBytes)
+	}
+	if !strings.HasSuffix(joined, "\nb") {
+		t.Fatalf("expected newline separator before stderr, got tail %q", joined[len(joined)-8:])
+	}
+
+	// Single line exceeding cap truncates on a UTF-8 rune boundary.
+	var singleLine buildDiagnosticOutput
+	singleLine.append(buildprocess.Stdout, strings.Repeat("界", buildDiagnosticOutputBytes/2))
+	singleText := singleLine.text()
+	if len(singleText) > buildDiagnosticOutputBytes {
+		t.Fatalf("single-line length = %d, want <= %d", len(singleText), buildDiagnosticOutputBytes)
+	}
+	if !utf8.ValidString(singleText) {
+		t.Fatal("single-line truncation broke UTF-8 boundary")
+	}
+
+	// buildDiagnosticsSet filters invalid paths/lines/messages and normalizes optional columns and severities.
+	root := t.TempDir()
+	set, err := buildDiagnosticsSet(root, "Fixture", []core.BuildDiagnostic{
+		{Path: "../escape.txt", Line: 1, Severity: "error", Message: "bad"},
+		{Path: "/abs.txt", Line: 1, Severity: "error", Message: "bad"},
+		{Path: ".", Line: 1, Severity: "error", Message: "bad"},
+		{Path: "", Line: 1, Severity: "error", Message: "bad"},
+		{Path: "src/zero.txt", Line: 0, Severity: "error", Message: "bad"},
+		{Path: "src/empty.txt", Line: 1, Severity: "error", Message: "   "},
+		{Path: "src/info.txt", Line: 2, Severity: "mystery", Message: "info msg"},
+		{Path: "src/hint.txt", Line: 3, Severity: "hint", Message: "hint msg"},
+	})
+	if err != nil {
+		t.Fatalf("buildDiagnosticsSet error = %v", err)
+	}
+	items := set.All()
+	if len(items) != 2 {
+		t.Fatalf("buildDiagnosticsSet items = %+v, want 2", items)
+	}
+	if items[0].DisplayPath != "src/hint.txt" || items[0].Line != 2 || items[0].Column != 0 || items[0].Severity != plugindiag.SeverityHint {
+		t.Fatalf("hint item = %+v", items[0])
+	}
+	if items[1].DisplayPath != "src/info.txt" || items[1].Line != 1 || items[1].Column != 0 || items[1].Severity != plugindiag.SeverityInformation {
+		t.Fatalf("info item = %+v", items[1])
 	}
 }

@@ -1165,6 +1165,7 @@ func (a *App) finishBuildMarkerRefresh(p *project, generation, seq uint64, chang
 	p.build.localLinkedRoots = snapshot.localLinkedRoots
 	p.build.teamLinkedRoots = snapshot.teamLinkedRoots
 	p.build.instances = merged
+	a.pruneBuildDiagnostics(merged, revokedTestIDs...)
 	p.build.backendTargets = snapshot.backendTargets
 	p.tree.clearModuleRoots()
 	for _, instance := range merged {
