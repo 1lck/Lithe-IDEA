@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -15,14 +16,26 @@ type remoteOrderTestKernel struct {
 	*remoteHostKernel
 	dirs       map[string]core.RemoteDirectory
 	orderCalls atomic.Int32
+	statCalls  atomic.Int32
+	readDirFn  func(ctx context.Context, session, dir string) (core.RemoteDirectory, error)
 	orderFn    func(ctx context.Context, entries []core.WorkspaceOrderEntry, directoriesFirst bool) ([]int, error)
 }
 
 func (k *remoteOrderTestKernel) RemoteReadDir(ctx context.Context, session string, dir string) (core.RemoteDirectory, error) {
+	if k.readDirFn != nil {
+		if listing, err := k.readDirFn(ctx, session, dir); listing.Entries != nil || err != nil {
+			return listing, err
+		}
+	}
 	if listing, ok := k.dirs[dir]; ok {
 		return listing, nil
 	}
 	return k.remoteHostKernel.RemoteReadDir(ctx, session, dir)
+}
+
+func (k *remoteOrderTestKernel) RemoteStat(ctx context.Context, session, hostPath string) (core.RemoteFileMetadata, error) {
+	k.statCalls.Add(1)
+	return k.remoteHostKernel.RemoteStat(ctx, session, hostPath)
 }
 
 func (k *remoteOrderTestKernel) OrderWorkspaceEntries(ctx context.Context, entries []core.WorkspaceOrderEntry, directoriesFirst bool) ([]int, error) {
@@ -99,32 +112,40 @@ func TestRemoteBrowserAndHostFilesOrder(t *testing.T) {
 	}
 }
 
+func orderLogEvents(t *testing.T, logger *treeRecordingLog, event, operation string) []core.LogEvent {
+	t.Helper()
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	var matched []core.LogEvent
+	for _, ev := range logger.events {
+		if ev.Event == event && ev.Fields["operation"] == operation {
+			matched = append(matched, ev)
+		}
+		encoded := fmt.Sprint(ev.Fields)
+		if strings.Contains(encoded, "/secret/host/path") || strings.Contains(encoded, remoteTestHost) {
+			t.Fatalf("log leaked remote detail: %+v", ev)
+		}
+	}
+	return matched
+}
+
 func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 	listing := core.RemoteDirectory{
 		Entries: []core.RemoteDirectoryEntry{
-			{Name: ".hidden-dir", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
+			{Name: ".hidden-z", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
+			{Name: "dir-z", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
+			{Name: ".hidden-a", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
 			{Name: "dir-b", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
-			{Name: ".hidden-file", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindFile}},
+			{Name: ".env-z", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindFile}},
+			{Name: "file-z", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindFile}},
+			{Name: ".env-a", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindFile}},
 			{Name: "file-a", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindFile}},
 		},
 	}
-
-	countRedactedFailures := func(t *testing.T, logger *treeRecordingLog) int {
-		t.Helper()
-		logger.mu.Lock()
-		defer logger.mu.Unlock()
-		failures := 0
-		for _, ev := range logger.events {
-			if ev.Event == "app.background.operation_failed" && ev.Fields["operation"] == "remote_read_dir" {
-				failures++
-			}
-			encoded := fmt.Sprint(ev.Fields)
-			if strings.Contains(encoded, "/secret/host/path") || strings.Contains(encoded, remoteTestHost) {
-				t.Fatalf("log leaked remote detail: %+v", ev)
-			}
-		}
-		return failures
-	}
+	wantFallbackFolders := []string{"dir-z", "dir-b", ".hidden-z", ".hidden-a"}
+	wantFallbackFiles := []string{"file-z", "file-a", ".env-z", ".env-a"}
+	wantFallbackVisible := []string{"dir-z/", "dir-b/", "file-z", "file-a"}
+	wantFallbackHidden := []string{".hidden-z/", ".hidden-a/", ".env-z", ".env-a"}
 
 	t.Run("error falls back and redacts", func(t *testing.T) {
 		h, base, _, logger := remoteWorkspaceHarness(t)
@@ -141,18 +162,26 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 		}
 		h.app.kernel = k
 		b := h.connectAndBrowse(t)
-		before := countRedactedFailures(t, logger)
+		before := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
 		h.app.listRemoteFolder(remoteTestHome + "/fail")
 		h.await("fallback browser listing", func() bool { return !b.loading && b.dir == remoteTestHome+"/fail" })
 		h.settle()
 		if b.readErr != "" {
 			t.Fatalf("browser readErr = %q, want fallback listing", b.readErr)
 		}
-		if !slices.Equal(b.folders, []string{"dir-b", ".hidden-dir"}) || !slices.Equal(b.files, []string{"file-a", ".hidden-file"}) {
-			t.Fatalf("browser fallback folders=%q files=%q", b.folders, b.files)
+		if !slices.Equal(b.folders, wantFallbackFolders) || !slices.Equal(b.files, wantFallbackFiles) {
+			t.Fatalf("browser fallback folders=%q files=%q, want %q / %q", b.folders, b.files, wantFallbackFolders, wantFallbackFiles)
 		}
-		if got := countRedactedFailures(t, logger); got != before+1 {
-			t.Fatalf("browser app.background.operation_failed(remote_read_dir) delta = %d, want 1", got-before)
+		events := orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")
+		if len(events) != before+1 {
+			t.Fatalf("browser remote_order_entries delta = %d, want 1", len(events)-before)
+		}
+		if got := fmt.Sprint(events[len(events)-1].Fields["error"]); !strings.Contains(got, "workspace.orderEntries") || !strings.Contains(got, string(core.CodeInvalidRequest)) {
+			t.Fatalf("browser log error = %q, want workspace.orderEntries and %s", got, core.CodeInvalidRequest)
+		}
+		if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+			t.Fatalf("browser remote_read_dir delta = %d, want 0", got-beforeRead)
 		}
 
 		h.app.listRemoteFolder(remoteTestHome)
@@ -160,7 +189,8 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 		h.settle()
 		p := h.openBrowsedProject(t, b)
 		f := h.openHostFilesFromMenu(t, p)
-		beforeHost := countRedactedFailures(t, logger)
+		beforeHost := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		beforeHostRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
 		f.query.SetText("~/fail/")
 		h.redraw()
 		h.await("fallback host listing", func() bool { return !f.loading && f.dir == remoteTestHome+"/fail" })
@@ -168,15 +198,62 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 		if f.readErr != "" {
 			t.Fatalf("host files readErr = %q, want fallback listing", f.readErr)
 		}
-		if got := remoteHostRowNames(f); !slices.Equal(got, []string{"dir-b/", "file-a"}) {
-			t.Fatalf("host files fallback visible = %q", got)
+		if got := remoteHostRowNames(f); !slices.Equal(got, wantFallbackVisible) {
+			t.Fatalf("host files fallback visible = %q, want %q", got, wantFallbackVisible)
 		}
 		h.typeText(".")
-		if got := remoteHostRowNames(f); !slices.Equal(got, []string{".hidden-dir/", ".hidden-file"}) {
-			t.Fatalf("host files fallback hidden = %q", got)
+		if got := remoteHostRowNames(f); !slices.Equal(got, wantFallbackHidden) {
+			t.Fatalf("host files fallback hidden = %q, want %q", got, wantFallbackHidden)
 		}
-		if got := countRedactedFailures(t, logger); got != beforeHost+1 {
-			t.Fatalf("host files app.background.operation_failed(remote_read_dir) delta = %d, want 1", got-beforeHost)
+		hostEvents := orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")
+		if len(hostEvents) != beforeHost+1 {
+			t.Fatalf("host files remote_order_entries delta = %d, want 1", len(hostEvents)-beforeHost)
+		}
+		if got := fmt.Sprint(hostEvents[len(hostEvents)-1].Fields["error"]); !strings.Contains(got, "workspace.orderEntries") || !strings.Contains(got, string(core.CodeInvalidRequest)) {
+			t.Fatalf("host files log error = %q, want workspace.orderEntries and %s", got, core.CodeInvalidRequest)
+		}
+		if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeHostRead {
+			t.Fatalf("host files remote_read_dir delta = %d, want 0", got-beforeHostRead)
+		}
+	})
+
+	t.Run("deadline exceeded logs remote_order_entries", func(t *testing.T) {
+		h, base, _, logger := remoteWorkspaceHarness(t)
+		k := &remoteOrderTestKernel{
+			remoteHostKernel: base,
+			dirs:             map[string]core.RemoteDirectory{remoteTestHome + "/timeout": listing},
+			orderFn: func(context.Context, []core.WorkspaceOrderEntry, bool) ([]int, error) {
+				return nil, context.DeadlineExceeded
+			},
+		}
+		h.app.kernel = k
+		b := h.connectAndBrowse(t)
+		before := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		h.app.listRemoteFolder(remoteTestHome + "/timeout")
+		h.await("timeout browser listing", func() bool { return !b.loading && b.dir == remoteTestHome+"/timeout" })
+		h.settle()
+		if !slices.Equal(b.folders, wantFallbackFolders) || !slices.Equal(b.files, wantFallbackFiles) {
+			t.Fatalf("timeout browser fallback folders=%q files=%q", b.folders, b.files)
+		}
+		if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != before+1 {
+			t.Fatalf("timeout browser remote_order_entries delta = %d, want 1", got-before)
+		}
+
+		h.app.listRemoteFolder(remoteTestHome)
+		h.await("home listing", func() bool { return !b.loading && b.dir == remoteTestHome })
+		h.settle()
+		p := h.openBrowsedProject(t, b)
+		f := h.openHostFilesFromMenu(t, p)
+		beforeHost := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		f.query.SetText("~/timeout/")
+		h.redraw()
+		h.await("timeout host listing", func() bool { return !f.loading && f.dir == remoteTestHome+"/timeout" })
+		h.settle()
+		if got := remoteHostRowNames(f); !slices.Equal(got, wantFallbackVisible) {
+			t.Fatalf("timeout host files fallback visible = %q, want %q", got, wantFallbackVisible)
+		}
+		if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeHost+1 {
+			t.Fatalf("timeout host files remote_order_entries delta = %d, want 1", got-beforeHost)
 		}
 	})
 
@@ -186,8 +263,9 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 			order []int
 		}{
 			{"short", []int{0, 1}},
-			{"duplicate", []int{0, 0, 2, 3}},
-			{"out of range", []int{0, 1, 2, 9}},
+			{"negative", []int{-1, 1, 2, 3, 4, 5, 6, 7}},
+			{"duplicate", []int{0, 0, 2, 3, 4, 5, 6, 7}},
+			{"out of range", []int{0, 1, 2, 3, 4, 5, 6, 9}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				h, base, _, logger := remoteWorkspaceHarness(t)
@@ -200,15 +278,15 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 				}
 				h.app.kernel = k
 				b := h.connectAndBrowse(t)
-				before := countRedactedFailures(t, logger)
+				before := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
 				h.app.listRemoteFolder(remoteTestHome + "/bad")
 				h.await("bad permutation listing", func() bool { return !b.loading && b.dir == remoteTestHome+"/bad" })
 				h.settle()
-				if !slices.Equal(b.folders, []string{"dir-b", ".hidden-dir"}) || !slices.Equal(b.files, []string{"file-a", ".hidden-file"}) {
-					t.Fatalf("browser fallback folders=%q files=%q", b.folders, b.files)
+				if !slices.Equal(b.folders, wantFallbackFolders) || !slices.Equal(b.files, wantFallbackFiles) {
+					t.Fatalf("browser fallback folders=%q files=%q, want %q / %q", b.folders, b.files, wantFallbackFolders, wantFallbackFiles)
 				}
-				if got := countRedactedFailures(t, logger); got != before+1 {
-					t.Fatalf("bad permutation app.background.operation_failed(remote_read_dir) delta = %d, want 1", got-before)
+				if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != before+1 {
+					t.Fatalf("bad permutation remote_order_entries delta = %d, want 1", got-before)
 				}
 			})
 		}
@@ -230,7 +308,327 @@ func TestRemoteOrderFallbackLogsRedactedAndHandlesEmpty(t *testing.T) {
 			t.Fatalf("empty listing got folders=%q files=%q", b.folders, b.files)
 		}
 		if got := k.orderCalls.Load(); got != before {
-			t.Fatalf("empty directory called OrderWorkspaceEntries %d times", got-before)
+			t.Fatalf("empty browser directory called OrderWorkspaceEntries %d times", got-before)
+		}
+
+		h.app.listRemoteFolder(remoteTestHome)
+		h.await("home listing", func() bool { return !b.loading && b.dir == remoteTestHome })
+		h.settle()
+		p := h.openBrowsedProject(t, b)
+		f := h.openHostFilesFromMenu(t, p)
+		beforeHost := k.orderCalls.Load()
+		f.query.SetText("~/empty/")
+		h.redraw()
+		h.await("empty host listing", func() bool { return !f.loading && f.dir == remoteTestHome+"/empty" })
+		h.settle()
+		if len(f.entries) != 0 || len(f.rows) != 0 {
+			t.Fatalf("empty host listing got entries=%d rows=%d", len(f.entries), len(f.rows))
+		}
+		if got := k.orderCalls.Load(); got != beforeHost {
+			t.Fatalf("empty host directory called OrderWorkspaceEntries %d times", got-beforeHost)
+		}
+	})
+}
+
+func TestRemoteOrderCancellationSkipsLoggingAndPreservesList(t *testing.T) {
+	cancelCases := []struct {
+		name string
+		err  error
+	}{
+		{"context.Canceled", context.Canceled},
+		{"core.CodeCancelled", &core.Error{Command: "workspace.orderEntries", Code: core.CodeCancelled, Message: "cancelled"}},
+	}
+	nonEmpty := core.RemoteDirectory{
+		Entries: []core.RemoteDirectoryEntry{
+			{Name: "other", Metadata: core.RemoteFileMetadata{Kind: core.RemoteFileKindDirectory}},
+		},
+	}
+
+	t.Run("browser", func(t *testing.T) {
+		for _, tc := range cancelCases {
+			t.Run("order/"+tc.name, func(t *testing.T) {
+				h, base, _, logger := remoteWorkspaceHarness(t)
+				k := &remoteOrderTestKernel{
+					remoteHostKernel: base,
+					dirs:             map[string]core.RemoteDirectory{remoteTestHome + "/cancel": nonEmpty},
+					orderFn: func(context.Context, []core.WorkspaceOrderEntry, bool) ([]int, error) {
+						return nil, tc.err
+					},
+				}
+				h.app.kernel = k
+				b := h.connectAndBrowse(t)
+				wantFolders := slices.Clone(b.folders)
+				wantFiles := slices.Clone(b.files)
+				beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+				beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+				beforeStats := k.statCalls.Load()
+
+				h.app.listRemoteFolder(remoteTestHome + "/cancel")
+				h.await("cancelled browser order", func() bool { return !b.loading && b.dir == remoteTestHome+"/cancel" })
+				h.settle()
+				if b.listCancel != nil || b.readErr != "" {
+					t.Fatalf("listCancel=%v readErr=%q, want nil and empty", b.listCancel != nil, b.readErr)
+				}
+				if !slices.Equal(b.folders, wantFolders) || !slices.Equal(b.files, wantFiles) {
+					t.Fatalf("cancelled order overwrote list: folders=%q files=%q, want %q / %q", b.folders, b.files, wantFolders, wantFiles)
+				}
+				if got := k.statCalls.Load(); got != beforeStats {
+					t.Fatalf("cancelled order triggered %d RemoteStat calls, want 0", got-beforeStats)
+				}
+				if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+					t.Fatalf("cancelled order logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+				}
+				if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+					t.Fatalf("cancelled order logged remote_read_dir delta=%d, want 0", got-beforeRead)
+				}
+			})
+
+			t.Run("readDir/"+tc.name, func(t *testing.T) {
+				h, base, _, logger := remoteWorkspaceHarness(t)
+				k := &remoteOrderTestKernel{
+					remoteHostKernel: base,
+					readDirFn: func(_ context.Context, _, dir string) (core.RemoteDirectory, error) {
+						if dir == remoteTestHome+"/cancel" {
+							return core.RemoteDirectory{}, tc.err
+						}
+						return core.RemoteDirectory{}, nil
+					},
+				}
+				h.app.kernel = k
+				b := h.connectAndBrowse(t)
+				wantFolders := slices.Clone(b.folders)
+				wantFiles := slices.Clone(b.files)
+				beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+				beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+				beforeStats := k.statCalls.Load()
+
+				h.app.listRemoteFolder(remoteTestHome + "/cancel")
+				h.await("cancelled browser readDir", func() bool { return !b.loading && b.dir == remoteTestHome+"/cancel" })
+				h.settle()
+				if b.listCancel != nil || b.readErr != "" {
+					t.Fatalf("listCancel=%v readErr=%q, want nil and empty", b.listCancel != nil, b.readErr)
+				}
+				if !slices.Equal(b.folders, wantFolders) || !slices.Equal(b.files, wantFiles) {
+					t.Fatalf("cancelled readDir overwrote list: folders=%q files=%q, want %q / %q", b.folders, b.files, wantFolders, wantFiles)
+				}
+				if got := k.statCalls.Load(); got != beforeStats {
+					t.Fatalf("cancelled readDir triggered %d RemoteStat calls, want 0", got-beforeStats)
+				}
+				if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+					t.Fatalf("cancelled readDir logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+				}
+				if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+					t.Fatalf("cancelled readDir logged remote_read_dir delta=%d, want 0", got-beforeRead)
+				}
+			})
+		}
+	})
+
+	t.Run("host files", func(t *testing.T) {
+		for _, tc := range cancelCases {
+			t.Run("order/"+tc.name, func(t *testing.T) {
+				h, base, _, logger := remoteWorkspaceHarness(t)
+				k := &remoteOrderTestKernel{
+					remoteHostKernel: base,
+					dirs:             map[string]core.RemoteDirectory{remoteTestHome + "/cancel": nonEmpty},
+				}
+				h.app.kernel = k
+				p := h.openRemoteTestProject(t)
+				f := h.openHostFilesFromMenu(t, p)
+				wantRows := remoteHostRowNames(f)
+				k.orderFn = func(context.Context, []core.WorkspaceOrderEntry, bool) ([]int, error) {
+					return nil, tc.err
+				}
+				beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+				beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+
+				h.app.listRemoteHostFolder(p, remoteTestHome+"/cancel")
+				h.await("cancelled host order", func() bool { return !f.loading && f.dir == remoteTestHome+"/cancel" })
+				h.settle()
+				if f.listCancel != nil || f.readErr != "" {
+					t.Fatalf("listCancel=%v readErr=%q, want nil and empty", f.listCancel != nil, f.readErr)
+				}
+				if got := remoteHostRowNames(f); !slices.Equal(got, wantRows) {
+					t.Fatalf("cancelled host order overwrote rows: %q, want %q", got, wantRows)
+				}
+				if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+					t.Fatalf("cancelled host order logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+				}
+				if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+					t.Fatalf("cancelled host order logged remote_read_dir delta=%d, want 0", got-beforeRead)
+				}
+			})
+
+			t.Run("readDir/"+tc.name, func(t *testing.T) {
+				h, base, _, logger := remoteWorkspaceHarness(t)
+				k := &remoteOrderTestKernel{
+					remoteHostKernel: base,
+					readDirFn: func(_ context.Context, _, dir string) (core.RemoteDirectory, error) {
+						if dir == remoteTestHome+"/cancel" {
+							return core.RemoteDirectory{}, tc.err
+						}
+						return core.RemoteDirectory{}, nil
+					},
+				}
+				h.app.kernel = k
+				p := h.openRemoteTestProject(t)
+				f := h.openHostFilesFromMenu(t, p)
+				wantRows := remoteHostRowNames(f)
+				beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+				beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+
+				h.app.listRemoteHostFolder(p, remoteTestHome+"/cancel")
+				h.await("cancelled host readDir", func() bool { return !f.loading && f.dir == remoteTestHome+"/cancel" })
+				h.settle()
+				if f.listCancel != nil || f.readErr != "" {
+					t.Fatalf("listCancel=%v readErr=%q, want nil and empty", f.listCancel != nil, f.readErr)
+				}
+				if got := remoteHostRowNames(f); !slices.Equal(got, wantRows) {
+					t.Fatalf("cancelled host readDir overwrote rows: %q, want %q", got, wantRows)
+				}
+				if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+					t.Fatalf("cancelled host readDir logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+				}
+				if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+					t.Fatalf("cancelled host readDir logged remote_read_dir delta=%d, want 0", got-beforeRead)
+				}
+			})
+		}
+	})
+}
+
+func TestRemoteOrderCancelsInFlightListings(t *testing.T) {
+	awaitDir := func(t *testing.T, ch <-chan string, desc string) string {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case dir := <-ch:
+			return dir
+		case <-timer.C:
+			t.Fatalf("timed out waiting for %s", desc)
+			return ""
+		}
+	}
+	newBlockingKernel := func(t *testing.T, base *remoteHostKernel) (*remoteOrderTestKernel, chan string, chan string) {
+		t.Helper()
+		started := make(chan string, 4)
+		canceled := make(chan string, 4)
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		k := &remoteOrderTestKernel{
+			remoteHostKernel: base,
+			readDirFn: func(ctx context.Context, _, dir string) (core.RemoteDirectory, error) {
+				switch dir {
+				case remoteTestHome + "/first", remoteTestHome + "/second", remoteTestHome + "/third":
+					started <- dir
+					select {
+					case <-ctx.Done():
+						canceled <- dir
+						return core.RemoteDirectory{}, ctx.Err()
+					case <-release:
+						return core.RemoteDirectory{}, context.Canceled
+					}
+				}
+				return core.RemoteDirectory{}, nil
+			},
+		}
+		return k, started, canceled
+	}
+
+	t.Run("browser directory switch and leave", func(t *testing.T) {
+		h, base, _, logger := remoteWorkspaceHarness(t)
+		k, started, canceled := newBlockingKernel(t, base)
+		h.app.kernel = k
+		h.connectAndBrowse(t)
+		beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+
+		h.app.listRemoteFolder(remoteTestHome + "/first")
+		if got := awaitDir(t, started, "first browser listing started"); got != remoteTestHome+"/first" {
+			t.Fatalf("started %q, want /first", got)
+		}
+		h.app.listRemoteFolder(remoteTestHome + "/second")
+		if got := awaitDir(t, canceled, "first browser listing canceled"); got != remoteTestHome+"/first" {
+			t.Fatalf("canceled %q, want /first", got)
+		}
+		if got := awaitDir(t, started, "second browser listing started"); got != remoteTestHome+"/second" {
+			t.Fatalf("started %q, want /second", got)
+		}
+		h.app.backFromRemoteBrowser()
+		if got := awaitDir(t, canceled, "second browser listing canceled"); got != remoteTestHome+"/second" {
+			t.Fatalf("canceled %q, want /second", got)
+		}
+		if h.app.remote.browser != nil {
+			t.Fatal("backFromRemoteBrowser left browser open")
+		}
+		h.app.wait()
+		h.settle()
+		if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+			t.Fatalf("canceled browser listings logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+		}
+		if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+			t.Fatalf("canceled browser listings logged remote_read_dir delta=%d, want 0", got-beforeRead)
+		}
+	})
+
+	t.Run("host files directory switch, invalid path, and close", func(t *testing.T) {
+		h, base, _, logger := remoteWorkspaceHarness(t)
+		k, started, canceled := newBlockingKernel(t, base)
+		h.app.kernel = k
+		p := h.openRemoteTestProject(t)
+		f := h.openHostFilesFromMenu(t, p)
+		beforeOrder := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries"))
+		beforeRead := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir"))
+
+		pumpFrame := func() {
+			t.Helper()
+			h.app.invalidator.Invalidate()
+			if err := h.driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		f.query.SetText("~/first/")
+		pumpFrame()
+		if got := awaitDir(t, started, "first host listing started"); got != remoteTestHome+"/first" {
+			t.Fatalf("started %q, want /first", got)
+		}
+		f.query.SetText("~/second/")
+		pumpFrame()
+		if got := awaitDir(t, canceled, "first host listing canceled"); got != remoteTestHome+"/first" {
+			t.Fatalf("canceled %q, want /first", got)
+		}
+		if got := awaitDir(t, started, "second host listing started"); got != remoteTestHome+"/second" {
+			t.Fatalf("started %q, want /second", got)
+		}
+		f.query.SetText("relative")
+		pumpFrame()
+		if got := awaitDir(t, canceled, "second host listing canceled by invalid path"); got != remoteTestHome+"/second" {
+			t.Fatalf("canceled %q, want /second", got)
+		}
+		if f.listCancel != nil {
+			t.Fatal("invalid path left listCancel set")
+		}
+		f.query.SetText("~/third/")
+		pumpFrame()
+		if got := awaitDir(t, started, "third host listing started"); got != remoteTestHome+"/third" {
+			t.Fatalf("started %q, want /third", got)
+		}
+		p.closeRemoteHostFiles()
+		if got := awaitDir(t, canceled, "third host listing canceled by close"); got != remoteTestHome+"/third" {
+			t.Fatalf("canceled %q, want /third", got)
+		}
+		if f.listCancel != nil {
+			t.Fatal("closeRemoteHostFiles left listCancel set")
+		}
+		h.app.wait()
+		h.settle()
+		if got := len(orderLogEvents(t, logger, "app.background.operation_failed", "remote_order_entries")); got != beforeOrder {
+			t.Fatalf("canceled host listings logged remote_order_entries delta=%d, want 0", got-beforeOrder)
+		}
+		if got := len(orderLogEvents(t, logger, "app.notification.operation_failed", "remote_read_dir")); got != beforeRead {
+			t.Fatalf("canceled host listings logged remote_read_dir delta=%d, want 0", got-beforeRead)
 		}
 	})
 }

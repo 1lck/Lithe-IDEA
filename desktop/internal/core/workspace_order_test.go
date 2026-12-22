@@ -120,3 +120,75 @@ func TestOrderWorkspaceEntriesEmptyStabilityAndUnknownField(t *testing.T) {
 		t.Fatalf("unknown field err = %v, want %s", err, CodeInvalidRequest)
 	}
 }
+
+func TestOrderWorkspaceEntriesValidation(t *testing.T) {
+	t.Run("isIndexPermutation", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			order []int
+			n     int
+			want  bool
+		}{
+			{"empty zero", []int{}, 0, true},
+			{"empty one", []int{}, 1, false},
+			{"single valid", []int{0}, 1, true},
+			{"reversed valid", []int{1, 0}, 2, true},
+			{"three valid", []int{2, 0, 1}, 3, true},
+			{"negative single", []int{-1}, 1, false},
+			{"negative mixed", []int{-1, 0}, 2, false},
+			{"duplicate", []int{0, 0}, 2, false},
+			{"duplicate three", []int{0, 1, 1}, 3, false},
+			{"out of range single", []int{1}, 1, false},
+			{"out of range pair", []int{0, 2}, 2, false},
+			{"too short", []int{0}, 2, false},
+			{"too long", []int{0, 1, 2}, 2, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				if got := isIndexPermutation(tc.order, tc.n); got != tc.want {
+					t.Fatalf("isIndexPermutation(%v, %d) = %v, want %v", tc.order, tc.n, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("decoded response", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			raw       string
+			n         int
+			wantOrder []int
+		}{
+			{"missing order empty", `{}`, 0, nil},
+			{"missing order nonempty", `{}`, 1, nil},
+			{"null order empty", `{"order": null}`, 0, nil},
+			{"null order nonempty", `{"order": null}`, 1, nil},
+			{"empty order empty", `{"order": []}`, 0, []int{}},
+			{"empty order nonempty", `{"order": []}`, 1, nil},
+			{"duplicate order", `{"order": [0, 0]}`, 2, nil},
+			{"negative order", `{"order": [-1]}`, 1, nil},
+			{"too long order", `{"order": [0, 1, 2]}`, 2, nil},
+			{"valid order", `{"order": [1, 0]}`, 2, []int{1, 0}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var result workspaceOrderResult
+				if err := json.Unmarshal([]byte(tc.raw), &result); err != nil {
+					t.Fatalf("json.Unmarshal(%s): %v", tc.raw, err)
+				}
+				got, err := validateWorkspaceEntryOrder(result.Order, tc.n)
+				if tc.wantOrder == nil {
+					var coreErr *Error
+					if !errors.As(err, &coreErr) || coreErr.Code != CodeParseFailed || coreErr.Command != "workspace.orderEntries" {
+						t.Fatalf("raw=%s n=%d: err = %v, want %s for workspace.orderEntries", tc.raw, tc.n, err, CodeParseFailed)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("raw=%s n=%d: unexpected error %v", tc.raw, tc.n, err)
+				}
+				if got == nil || !slices.Equal(got, tc.wantOrder) {
+					t.Fatalf("raw=%s n=%d: got %#v, want %#v", tc.raw, tc.n, got, tc.wantOrder)
+				}
+			})
+		}
+	})
+}

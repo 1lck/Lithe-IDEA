@@ -51,6 +51,8 @@ type remoteHostFiles struct {
 	loading bool
 	// listing counts the listings, so that only the latest applies.
 	listing uint64
+	// listCancel cancels the running directory listing, if any.
+	listCancel context.CancelFunc
 	// readErr is why dir could not be listed, or that the text names no host folder.
 	readErr string
 	// rowsFor is the text rows were chosen for; rows are the indexes of the entries shown, and
@@ -80,13 +82,22 @@ func (a *App) openRemoteHostFiles(p *project, surface actionSurface) {
 	f.query.SetText(start)
 }
 
-// closeRemoteHostFiles hides the popup; a listing still running is dropped.
+// stopListing cancels the running directory listing, if any.
+func (f *remoteHostFiles) stopListing() {
+	if f.listCancel != nil {
+		f.listCancel()
+		f.listCancel = nil
+	}
+}
+
+// closeRemoteHostFiles hides the popup; a listing still running is cancelled and dropped.
 func (p *project) closeRemoteHostFiles() {
 	if p.remote == nil {
 		return
 	}
 	f := &p.remote.hostFiles
 	f.open, f.focus, f.loading = false, false, false
+	f.stopListing()
 	f.listing++
 	f.entries, f.rows, f.head, f.session, f.dir, f.rowsFor, f.readErr, f.skipped = nil, nil, "", "", "", "", "", 0
 	f.list = ui.ListState{}
@@ -116,6 +127,7 @@ func (a *App) syncRemoteHostFiles(p *project) {
 	if session := r.binding.SessionID(); head != f.head || session != f.session {
 		f.head, f.session = head, session
 		f.entries, f.skipped, f.readErr, f.dir, f.loading, f.rowsFor = nil, 0, "", "", false, "\x00"
+		f.stopListing()
 		f.listing++
 		dir, valid := "", false
 		if head != "" {
@@ -139,6 +151,8 @@ func (a *App) syncRemoteHostFiles(p *project) {
 func (a *App) listRemoteHostFolder(p *project, dir string) {
 	r := p.remote
 	f := &r.hostFiles
+	f.stopListing()
+	f.listing++
 	f.dir = dir
 	session := f.session
 	if session == "" {
@@ -147,7 +161,7 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 	}
 	f.loading = true
 	listing, kernel, lost := f.listing, a.kernel, a.remoteSessionLost(p)
-	a.background(p, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
+	f.listCancel = a.background(p, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
 		directory, err := kernel.RemoteReadDir(ctx, session, dir)
 		var folders, files []string
 		var orderErr error
@@ -159,8 +173,14 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 				// log-exempt: 用户取消：弹窗已关闭或路径已改，不再应用列出结果。
 				return
 			}
-			f.loading, f.rowsFor = false, "\x00"
+			f.listCancel = nil
+			f.loading = false
 			if err != nil {
+				// log-exempt: 用户取消：取消远端目录读取请求后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					return
+				}
+				f.rowsFor = "\x00"
 				a.operationFailed("remote_read_dir", remoteLogError(err))
 				if remoteConnectionClosed(err) {
 					lost(session)
@@ -171,11 +191,13 @@ func (a *App) listRemoteHostFolder(p *project, dir string) {
 				return
 			}
 			if orderErr != nil {
-				// log-exempt: 用户取消：取消或替换远端目录排序请求后不记录失败。
-				if !errors.Is(orderErr, context.Canceled) {
-					a.backgroundFailed("remote_read_dir", remoteLogError(orderErr))
+				// log-exempt: 用户取消：取消远端目录排序请求后不记录失败。
+				if errors.Is(orderErr, context.Canceled) {
+					return
 				}
+				a.backgroundFailed("remote_order_entries", remoteLogError(orderErr))
 			}
+			f.rowsFor = "\x00"
 			f.entries = make([]remoteHostEntry, 0, len(folders)+len(files))
 			for _, name := range folders {
 				f.entries = append(f.entries, remoteHostEntry{name: name, folder: true})
