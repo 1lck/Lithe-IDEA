@@ -163,6 +163,13 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionTerminalProvide",
+      "description": "Plugin permission list (installed plugin details and install review): registering a native terminal provider still requires separate approval to load native code",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.marketplace.permissionTerminalCreate",
       "description": "Plugin permission list (installed plugin details and install review): what the terminal.create permission lets the plugin do",
       "platforms": [
@@ -356,6 +363,7 @@
       "desktop.marketplace.permissionKeymapsReadSelectedSources": "Read keymap files only from the source you choose to import",
       "desktop.marketplace.permissionBrowserOpen": "Open web pages and HTML files in your default browser",
       "desktop.marketplace.permissionWindowMessages": "Show information, warning and error messages",
+      "desktop.marketplace.permissionTerminalProvide": "Offer a native terminal that requires separate approval to load",
       "desktop.marketplace.permissionTerminalCreate": "Open and manage its own terminals",
       "desktop.marketplace.permissionTestsStart": "Run tests in the Tests window and read their results",
       "desktop.marketplace.permissionRunStart": "Start and stop runs in the Run window",
@@ -405,6 +413,7 @@
       "desktop.marketplace.permissionKeymapsReadSelectedSources": "只读取你选择导入的来源中的快捷键文件",
       "desktop.marketplace.permissionBrowserOpen": "在默认浏览器中打开网页和 HTML 文件",
       "desktop.marketplace.permissionWindowMessages": "显示提示、警告和错误消息",
+      "desktop.marketplace.permissionTerminalProvide": "提供原生终端，加载前需另行授权",
       "desktop.marketplace.permissionTerminalCreate": "打开和管理插件自己的终端",
       "desktop.marketplace.permissionTestsStart": "在“测试”窗口运行测试并读取结果",
       "desktop.marketplace.permissionRunStart": "在“运行”窗口中启动和停止运行",

@@ -29,6 +29,7 @@ const (
 // Mappings counts successful OS loads, even if entry lookup subsequently fails.
 type LoaderStats struct {
 	Checks, VerifiedHits, Snapshots, CleanupFailures uint64
+	DeferredSnapshots                                uint64 // Windows images moved aside since startup.
 	LoadAttempts, Mappings                           int
 	MappedFileBytes                                  int64
 }
@@ -111,6 +112,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	hash := sha256.New()
 	var dst io.Writer = hash
 	var snapshot *os.File
+	var mapped bool
 	if !hit {
 		if totals.CleanupFailures != 0 {
 			return m, errors.New("native snapshot cleanup failed; restart required")
@@ -128,10 +130,10 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		defer func() {
 			var cleanup error
 			if snapshot != nil {
-				cleanup = removeSnapshot(snapshot.Name())
+				cleanup = removeSnapshot(snapshot.Name(), mapped)
 			}
 			if cleanup = errors.Join(cleanup, os.Remove(dir)); cleanup != nil {
-				// Do not keep staging fresh files if the OS cannot unlink them.
+				// Stop staging if the image could neither be removed nor retired.
 				totals.CleanupFailures++
 				err = errors.Join(err, fmt.Errorf("native snapshot cleanup: %w", cleanup))
 				if entry, loaded := images[o.SHA256]; loaded {
@@ -174,6 +176,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		images[o.SHA256] = image{err: ErrLaunch}
 		return m, fmt.Errorf("%w: %w", ErrLaunch, err)
 	}
+	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += n
 	m.open, err = symbol(handle, "viva_plugin_open")

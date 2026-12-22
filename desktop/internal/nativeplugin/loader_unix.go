@@ -55,4 +55,4 @@ func symbol(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }
 
-func removeSnapshot(name string) error { return os.Remove(name) }
+func removeSnapshot(name string, _ bool) error { return os.Remove(name) }
