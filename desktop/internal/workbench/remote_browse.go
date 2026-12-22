@@ -56,6 +56,12 @@ type remoteBrowser struct {
 	loading      bool
 	// listing counts the listings, so that only the latest applies.
 	listing uint64
+	// listCancel cancels the running directory listing, if any.
+	listCancel context.CancelFunc
+	// prevDir and prevReadErr preserve the last settled directory state so a cancelled
+	// active listing restores dir/readErr to match the preserved entries.
+	prevDir     string
+	prevReadErr string
 	// readErr is why dir could not be listed; err why the folder could not be opened.
 	readErr string
 	opening bool
@@ -238,10 +244,19 @@ func (a *App) browseRemote(entry core.SavedRemoteConnection, host remoteHost, se
 	a.listRemoteFolder(path.Clean(start))
 }
 
+// stopListing cancels the running directory listing, if any.
+func (b *remoteBrowser) stopListing() {
+	if b.listCancel != nil {
+		b.listCancel()
+		b.listCancel = nil
+	}
+}
+
 // leaveRemoteBrowser stops choosing a folder and gives its session back (returnRemoteSession).
 func (a *App) leaveRemoteBrowser() {
 	r := &a.remote
 	if b := r.browser; b != nil {
+		b.stopListing()
 		r.browser = nil
 		a.returnRemoteSession(b.entryID, b.session)
 	}
@@ -280,11 +295,15 @@ func (a *App) listRemoteFolder(dir string) {
 	if b == nil || b.opening {
 		return
 	}
+	b.stopListing()
+	if !b.loading {
+		b.prevDir, b.prevReadErr = b.dir, b.readErr
+	}
 	b.listing++
 	b.loading, b.readErr, b.err, b.dir = true, "", "", dir
 	b.path.SetText(dir)
 	listing, generation, kernel, session := b.listing, r.generation, a.kernel, b.session.ID
-	a.background(nil, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
+	b.listCancel = a.background(nil, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
 		directory, err := kernel.RemoteReadDir(ctx, session, dir)
 		var folders, files []string
 		var orderErr error
@@ -297,8 +316,18 @@ func (a *App) listRemoteFolder(dir string) {
 				// log-exempt: 用户取消：已换了文件夹、返回或关闭窗口，不再应用列出结果。
 				return
 			}
-			b.loading, b.folders, b.files, b.skipped, b.repositories, b.list = false, nil, nil, 0, nil, ui.ListState{}
+			b.listCancel = nil
+			b.loading = false
 			if err != nil {
+				// log-exempt: 用户取消：取消远端目录读取请求后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
+					return
+				}
+				b.folders, b.files, b.skipped, b.repositories, b.list = nil, nil, 0, nil, ui.ListState{}
 				a.operationFailed("remote_read_dir", remoteLogError(err))
 				if remoteConnectionClosed(err) {
 					// The session is gone: choosing over it cannot go on.
@@ -310,12 +339,17 @@ func (a *App) listRemoteFolder(dir string) {
 				return
 			}
 			if orderErr != nil {
-				// log-exempt: 用户取消：取消或替换远端目录排序请求后不记录失败。
-				if !errors.Is(orderErr, context.Canceled) {
-					a.backgroundFailed("remote_read_dir", remoteLogError(orderErr))
+				// log-exempt: 用户取消：取消远端目录排序请求后不记录失败。
+				if errors.Is(orderErr, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
+					return
 				}
+				a.backgroundFailed("remote_order_entries", remoteLogError(orderErr))
 			}
-			b.folders, b.files, b.skipped = folders, files, directory.SkippedNonUTF8
+			b.folders, b.files, b.skipped, b.repositories, b.list = folders, files, directory.SkippedNonUTF8, nil, ui.ListState{}
 			a.markRemoteRepositories(b)
 		}
 	})
@@ -606,6 +640,7 @@ func (a *App) openRemoteFolderNow(dir string, trusted bool) {
 				connectionID: b.entryID, name: b.name, host: b.host, session: b.session,
 				remoteRoot: dir, root: remoteplaceholder.Root(anchor, b.host.workspaceIdentity(b.entryID), dir), trusted: trusted,
 			}
+			b.stopListing()
 			// The session is the workspace's from here on.
 			r.browser = nil
 			a.closeRemote()
