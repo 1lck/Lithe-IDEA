@@ -85,14 +85,8 @@ func syntheticRetentionPlugin(t *testing.T, root, id, version, languageID string
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, id, version)
-	exe := filepath.Join(dir, "server", "bin", "fake-lsp")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeTestLanguageServer(t, filepath.Join(dir, "server", "bin", "fake-lsp"))
 	if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return pluginmanager.Entry{

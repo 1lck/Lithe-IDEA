@@ -145,9 +145,8 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 	t.Run("classifies files, skips dirs and hidden paths, excludes only owning server", func(t *testing.T) {
 		h := newHarnessWithEmptyPluginService(t)
 		root := t.TempDir()
-		h.open(root)
-		p := h.app.project
-
+		// Populate the fixture before either the shared or per-directory watches can
+		// forward setup writes as an extra batch alongside the synthetic changes.
 		dirPath := filepath.Join(root, "pkg")
 		if err := os.MkdirAll(filepath.Join(root, ".git"), 0o700); err != nil {
 			t.Fatal(err)
@@ -173,9 +172,9 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 			t.Fatal(err)
 		}
 
-		// Install an inert watch slot so OS FSEvents from setup files do not race
-		// with the synthetic batch delivered below.
-		p.search.watch = &documentWatch{}
+		h.open(root)
+		p := h.app.project
+		replaceSearchWatchForTest(p, &documentWatch{})
 		javaKernel := newWatchRecordKernel()
 		xmlKernel := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", javaKernel)
@@ -258,7 +257,7 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 			<-release
 			return nil
 		}
-		p.search.watch = &documentWatch{}
+		replaceSearchWatchForTest(p, &documentWatch{})
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		h.app.syncLSPWorkspaceWatch(p)
 		t.Cleanup(func() {
@@ -311,7 +310,7 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 		h.open(t.TempDir())
 		p := h.app.project
 
-		p.search.watch = &documentWatch{}
+		replaceSearchWatchForTest(p, &documentWatch{})
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		h.app.syncLSPWorkspaceWatch(p)
@@ -404,7 +403,7 @@ func TestLSPWorkspaceWatchForwardsExternalChangesAndExcludesOpenDocuments(t *tes
 
 			h.open(root)
 			p := h.app.project
-			p.search.watch = &documentWatch{}
+			replaceSearchWatchForTest(p, &documentWatch{})
 			rk := newWatchRecordKernel()
 			seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 			h.app.syncLSPWorkspaceWatch(p)
@@ -456,7 +455,7 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		p.tree.recursiveWatch = false
 		p.build.watchAttached = true
 		p.lspWatch.watchAttached = true
-		p.search.watch = &documentWatch{}
+		replaceSearchWatchForTest(p, &documentWatch{})
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		t.Cleanup(func() {
@@ -497,7 +496,7 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		p.tree.recursiveWatch = false
 		p.build.watchAttached = false
 		p.lspWatch.watchAttached = true
-		p.search.watch = &documentWatch{}
+		replaceSearchWatchForTest(p, &documentWatch{})
 		rk := newWatchRecordKernel()
 		seedPluginServer(h, p, "dev.lithe.test.java", "java", rk)
 		t.Cleanup(func() {
@@ -531,7 +530,7 @@ func TestLSPWorkspaceWatchAndBuildMarkerWatchHandleRegistrationFailureTogether(t
 		p.lspWatch.watchAttached = true
 		slot := &documentWatch{}
 		slot.finish(&lostSearchWatch{}, nil)
-		p.search.watch = slot
+		replaceSearchWatchForTest(p, slot)
 		t.Cleanup(func() {
 			h.app.detachTreeRecursiveWatch(p)
 			h.app.detachLSPWorkspaceWatch(p)
@@ -640,14 +639,13 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 		t.Fatal("real Core LSP helper did not reach ready state")
 	}
 
-	h := newHarnessWithEmptyPluginService(t)
-	h.open(root)
-	p := h.app.project
-
 	changedFile := filepath.Join(root, "Changed.txt")
 	if err := os.WriteFile(changedFile, []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	h := newHarnessWithEmptyPluginService(t)
+	h.open(root)
+	p := h.app.project
 	changedURI, err := client.PluginDocumentURI(ctx, changedFile, "auto")
 	if err != nil {
 		t.Fatal(err)
@@ -669,7 +667,7 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 		done:   make(chan struct{}),
 	}
 	close(server.done)
-	p.search.watch = &documentWatch{}
+	replaceSearchWatchForTest(p, &documentWatch{})
 	h.app.pluginServerMu.Lock()
 	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.watch-e2e": server}
 	h.app.pluginServerLanguages = map[string]string{"plaintext": "dev.lithe.test.watch-e2e"}
@@ -715,12 +713,20 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 				if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
 					t.Fatalf("decode watched message %q: %v", raw, err)
 				}
-				want := map[string]int{changedURI: 2, deletedURI: 3}
+				// Only the diagnostic echo is redacted. Keep the real paths for the watch.
+				want := make(map[string]int, 2)
+				for uri, kind := range map[string]int{changedURI: 2, deletedURI: 3} {
+					logged, err := client.RedactText(ctx, uri)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want[logged] = kind
+				}
 				got := make(map[string]int, len(decoded.Changes))
 				for _, item := range decoded.Changes {
 					got[item.URI] = item.Type
 				}
-				if !reflect.DeepEqual(got, want) {
+				if len(decoded.Changes) != 2 || len(want) != 2 || !reflect.DeepEqual(got, want) {
 					t.Fatalf("e2e watched changes = %+v, want %+v", got, want)
 				}
 				return

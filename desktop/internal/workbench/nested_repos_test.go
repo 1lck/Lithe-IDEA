@@ -77,8 +77,12 @@ func (w *controlledDirectoryWatch) isClosed() bool {
 }
 
 func nestedDiscoverySettled(p *project) bool {
+	return nestedDiscoveryIdle(p) && p.nested.grouped
+}
+
+// An empty discovery has no changes to group.
+func nestedDiscoveryIdle(p *project) bool {
 	return p.nested.discoveredOnce &&
-		p.nested.grouped &&
 		!p.nested.discovering &&
 		!p.nested.discoveryPending &&
 		!p.nested.dirCheckRunning &&
@@ -1200,15 +1204,18 @@ func TestNestedRepoStatusMergeMissingUnconfirmedAndRemovedNotResurrected(t *test
 	h := newHarness(t, kernel)
 	h.app.logSink = logger
 	h.app.delays = logDelays{}
-	// Startup can refresh nested statuses again when the root status arrives. Expose
-	// the two repositories together in one discovery after those reads have settled.
+	// Publishing root status refreshes nested statuses, and finishing an indexing
+	// refresh starts another discovery. Keep both repositories hidden until those
+	// startup reads finish so only the explicit discovery below logs beta's error.
 	kernel.setDiscoverFn(func(context.Context, string) (core.WorkspaceRepositoriesResult, error) {
 		return core.WorkspaceRepositoriesResult{}, nil
 	})
 	h.open(root)
 	p := h.app.project
 	awaitNestedDiscoveryStage(t, h, p, "initial workspace reads", func() bool {
-		return p.git.loaded && p.indexing.loaded && p.nested.discoveredOnce && !p.nested.discovering
+		return p.git.loaded && p.gitRead.generation == 0 && !p.gitRead.pending && !p.observe.running &&
+			p.indexing.loaded && !p.indexing.installing && !p.indexing.refreshing && !p.indexing.refreshPending &&
+			nestedDiscoveryIdle(p)
 	})
 	kernel.setDiscoverFn(nil)
 	h.app.loadNestedRepos(p)

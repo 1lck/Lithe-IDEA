@@ -189,6 +189,20 @@ func TestReconcileDeletedSelectionHandlesDirectoryAndPartialDeleteFailure(t *tes
 	})
 }
 
+// The index changes before the window processes finishRemoval. Wait for the
+// deletion guard to clear before issuing another write against the parent.
+func removeStagedNestedAddition(t *testing.T, h *harness, p *project, sub string) {
+	t.Helper()
+	h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo/added.txt"}, true) })
+	h.await("nested addition deleted and removal finished", func() bool {
+		_, err := os.Stat(filepath.Join(sub, "added.txt"))
+		return errors.Is(err, os.ErrNotExist) && !p.tree.removalConflicts("subrepo")
+	})
+	if got := gitCachedFiles(t, sub); got != "keep.txt" {
+		t.Fatalf("nested cached files = %q, want %q", got, "keep.txt")
+	}
+}
+
 func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T) {
 	t.Run("nested repo addition reconciles nested root and deleting repo root skips it", func(t *testing.T) {
 		root := newTestRepository(t)
@@ -218,10 +232,7 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 			return false
 		})
 
-		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo/added.txt"}, true) })
-		h.await("nested repo addition unstaged", func() bool {
-			return gitCachedFiles(t, sub) == "keep.txt"
-		})
+		removeStagedNestedAddition(t, h, p, sub)
 		wantSub, err := filepath.EvalSymlinks(sub)
 		if err != nil {
 			t.Fatal(err)
@@ -239,6 +250,8 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 			t.Fatalf("calls after nested file delete = %+v, want 1 call for %s", calls, wantSub)
 		}
 
+		// Let the status and tree reads started by finishRemoval release the directory.
+		h.settleChain()
 		// Deleting the nested repo root itself must not reconcile against the deleted repo.
 		spy.mu.Lock()
 		spy.calls = nil
@@ -246,10 +259,7 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo"}, true) })
 		h.await("nested repo directory removed", func() bool {
 			_, err := os.Stat(sub)
-			p.tree.writeMu.Lock()
-			removing := p.tree.removing["subrepo"]
-			p.tree.writeMu.Unlock()
-			return errors.Is(err, os.ErrNotExist) && removing == 0
+			return errors.Is(err, os.ErrNotExist) && !p.tree.removalConflicts("subrepo")
 		})
 		h.settleChain()
 		if calls := spy.snapshotCalls(); len(calls) != 0 {
@@ -295,10 +305,7 @@ func TestReconcileDeletedSelectionHandlesSubdirProjectAndNestedRepo(t *testing.T
 			return false
 		})
 
-		h.app.post(func(a *App) { a.removeTreeItems(p, []string{"subrepo/added.txt"}, true) })
-		h.await("symlink workspace nested addition unstaged", func() bool {
-			return gitCachedFiles(t, sub) == "keep.txt"
-		})
+		removeStagedNestedAddition(t, h, p, sub)
 		if calls := spy.snapshotCalls(); len(calls) != 1 {
 			t.Fatalf("calls after non-Git symlink nested delete = %+v, want 1", calls)
 		}

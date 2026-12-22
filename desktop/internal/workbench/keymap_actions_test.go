@@ -175,7 +175,8 @@ func TestVSCodeF5ResumesPausedDebugSession(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "tests"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "tests", "debug_source.go"), []byte("package tests\n\nfunc main() {}\n"), 0o600); err != nil {
+	source := filepath.Join(root, "tests", "debug_source.go")
+	if err := os.WriteFile(source, []byte("package tests\n\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p := openDebugPanel(t, h, root)
@@ -210,30 +211,40 @@ func TestVSCodeF5ResumesPausedDebugSession(t *testing.T) {
 	}
 
 	// Focused editor starts debug on F5 when no session is active.
-	_, d := openSyncDocument(t, h, root, filepath.Join("tests", "debug_source.go"))
-	h.app.focusDocument(d.id)
-	h.settle()
-	if h.app.focusedDocument(h.driver.Snapshot().Focused) != d.view {
-		t.Fatal("editor did not receive focus")
+	// Keep the adapter's three-line source intact so its first stop can reveal line 3.
+	h.app.openFileAtPosition(p, source, 0, 0)
+	h.await("debug source open", func() bool { return p.docs.byPath(source) != nil })
+	d := p.docs.byPath(source)
+	focusEditor := func() {
+		t.Helper()
+		h.app.focusDocument(d.id)
+		h.settleUntil("keyboard focus in the debug source", func() bool {
+			return h.app.focusedDocument(h.driver.Snapshot().Focused) == d.view
+		})
 	}
+	focusEditor()
 	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
 		t.Fatal(err)
 	}
-	awaitStateWithin(t, h, 30*time.Second, "F5 starts debug and pauses", func() bool {
+	// The stopped event precedes the stack reply. Revealing its source requests
+	// editor focus, so switching to the terminal before that reply races the reveal.
+	awaitStateWithin(t, h, 30*time.Second, "F5 pauses and reveals the stopped frame", func() bool {
 		if p.debug.failure != "" {
 			t.Fatalf("debug start failed: %s", p.debug.failure)
 		}
-		return p.debug.state == "paused" && p.debug.activeSession() != nil
+		line, _ := d.view.CaretUTF16()
+		return p.debug.state == "paused" && p.debug.activeSession() != nil &&
+			p.debug.pausedThread != nil && len(p.debug.frames) > 0 &&
+			line == 2 && d.debugGutter.execution == 2
 	})
 
 	// Focused terminal also blocks F5 from resuming a paused session.
 	h.app.reduceChrome(core.SetChromeOpen(itemTerminal, true))
 	h.settle()
 	h.app.focusTerminal(term.id)
-	h.settle()
-	if !term.view.Owns(h.driver.Snapshot().Focused) {
-		t.Fatalf("terminal did not regain focus: open=%v hit=%v focused=%v", h.app.chrome.isOpen(catalogIndex[itemTerminal]), term.hit, h.driver.Snapshot().Focused)
-	}
+	h.settleUntil("terminal focus after the breakpoint", func() bool {
+		return term.view.Owns(h.driver.Snapshot().Focused)
+	})
 	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -243,12 +254,16 @@ func TestVSCodeF5ResumesPausedDebugSession(t *testing.T) {
 	}
 
 	// Focused editor resumes on F5 when paused, and ignores F5 while running.
-	h.app.focusDocument(d.id)
-	h.settle()
+	focusEditor()
 	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
 		t.Fatal(err)
 	}
-	awaitDocumentState(t, h, func() bool { return p.debug.state == "running" })
+	awaitStateWithinDiag(t, h, 8*time.Second, "editor F5 resumes the paused session", func() bool {
+		return p.debug.state == "running" && len(p.debug.frames) == 0
+	}, func() string {
+		return fmt.Sprintf("state=%s frames=%d editorFocused=%v", p.debug.state, len(p.debug.frames),
+			h.app.focusedDocument(h.driver.Snapshot().Focused) == d.view)
+	})
 	if err := h.driver.Key(gfx.KeyF5, 0); err != nil {
 		t.Fatal(err)
 	}
