@@ -2,10 +2,10 @@ name: Native module packages
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['module/**', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/go.mod', 'desktop/go.sum', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
   push:
     branches: [main]
-    paths: ['module/**', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/go.mod', 'desktop/go.sum', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
 permissions:
   contents: read
 jobs:
@@ -50,7 +50,7 @@ jobs:
           root = pathlib.Path('module')
           catalog = json.loads((root / 'official-plugins.json').read_text())
           paths = {entry['localArchive'].split('/')[0] for entry in catalog['plugins']
-                   if entry.get('defaultBundled') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
+                   if entry.get('localArchive') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
           if not paths:
               raise SystemExit('No modules registered for this target')
           for name in sorted(paths):
