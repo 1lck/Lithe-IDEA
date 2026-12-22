@@ -68,7 +68,7 @@ func (s *Service) handleBuildGetOptions(ctx context.Context, params json.RawMess
 		var rejected *core.MarketplaceRejection
 		if errors.As(err, &rejected) {
 			switch rejected.Code {
-			case "plugin.build.unavailable":
+			case core.CodeBuildUnavailable:
 				return nil, failure("plugin.host.foreignContribution", "The calling plugin does not declare this build system.")
 			case "plugin.build.invalidRoot":
 				return nil, failure("plugin.host.invalidParams", "The root must be a workspace-relative path.")
