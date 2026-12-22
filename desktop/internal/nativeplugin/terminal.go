@@ -1,0 +1,337 @@
+package nativeplugin
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"github.com/vivaui/viva/capi"
+)
+
+// TerminalOptions describes a single already approved variant and generation.
+// Before calling OpenTerminal the caller must verify installation, authorization,
+// target and compatibility with the exact pinned Viva headers. Neither the Viva
+// version/build ID nor this extension detects layout changes within a build ID.
+// Wake and Emit must be worker-safe, nonblocking and only enqueue work for this
+// generation, never call back into Terminal. Emit owns its copy on return.
+type TerminalOptions struct {
+	Package, Library, SHA256, PluginID string
+	PinnedVivaVerified                 bool
+	Selection                          TerminalSelection
+	// ResolveAndOpenTerminal supplies the first two masks from Core's row
+	// and the request. Admission must grant features explicitly; a grant
+	// alone cannot add features to a row. Direct callers supply all three.
+	SelectedFeatures, RequiredFeatures TerminalFeatures
+	GrantedFeatures                    TerminalFeatures
+	Stream                             *TerminalStream
+	Wake                               func()
+	Emit                               func(json.RawMessage) TerminalStatus
+}
+
+// No execution parameters or environment are part of negotiation.
+type TerminalSelection struct {
+	Provider string `json:"provider"`
+	Variant  string `json:"variant"`
+	Session  string `json:"session"` // stream or managed
+	Surface  string `json:"surface"` // canvas only
+}
+
+// TerminalStream is the selected session's nonblocking endpoint, not a PTY
+// factory. Buffers are borrowed until return; Write must not mutate its input.
+// Return progress with OK, then EOF or Later on a subsequent call.
+type TerminalStream struct {
+	Read   func([]byte) (int, TerminalStatus)
+	Write  func([]byte) (int, TerminalStatus)
+	Resize func(cols, rows, widthPX, heightPX uint32) TerminalStatus
+}
+
+type TerminalViewport struct {
+	Width, Height, WidthPX, HeightPX uint32
+	Scale                            float32
+	Visible, Focused                 bool
+}
+
+const (
+	TerminalReadable uint32 = 1 << iota
+	TerminalWritable
+	TerminalTick
+)
+
+var (
+	ErrTerminalEntry = errors.New("nativeplugin: missing lithe_native_terminal_bind_v1")
+	ErrTerminalBusy  = errors.New("nativeplugin: terminal call in progress; retry later")
+	errTerminalState = errors.New("nativeplugin: invalid terminal lifecycle state")
+)
+
+// Terminal owns one Viva instance. After OpenTerminal all operations are
+// serialized on the UI thread, except disposal before Mount. Never copy it.
+type Terminal struct {
+	mu        sync.Mutex
+	module    module
+	selection []byte
+	callbacks *terminalCallbacks
+	slot      *capi.Instance
+	plugin    terminalPlugin
+	extras    terminalExtras
+	allowed   TerminalFeatures
+	required  TerminalFeatures
+	visible   bool
+	closing   bool
+	closed    bool
+}
+
+// OpenTerminal verifies and maps the approved library off the UI thread. It
+// does not mount, start, or grant the regular native backend bridge. Always Close.
+func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
+	if !o.PinnedVivaVerified {
+		return nil, errors.New("nativeplugin: caller must verify pinned Viva compatibility before loading")
+	}
+	for _, id := range []string{o.PluginID, o.Selection.Provider, o.Selection.Variant} {
+		if len(id) > maxParams || !utf8.ValidString(id) || strings.TrimSpace(id) == "" || strings.ContainsRune(id, 0) {
+			return nil, errors.New("nativeplugin: invalid terminal identity")
+		}
+	}
+	if o.Selection.Surface != "canvas" {
+		return nil, errors.New("nativeplugin: unsupported terminal surface")
+	}
+	allowed := o.SelectedFeatures & o.GrantedFeatures & terminalKnownFeatures
+	if o.RequiredFeatures&^allowed != 0 {
+		return nil, errors.New("nativeplugin: required terminal feature unknown, undeclared or denied")
+	}
+	if o.Wake == nil || o.Emit == nil {
+		return nil, errors.New("nativeplugin: missing terminal callbacks")
+	}
+	cb := &terminalCallbacks{ctx: ctx, wake: o.Wake, emit: o.Emit}
+	switch o.Selection.Session {
+	case "stream":
+		if o.Stream == nil || o.Stream.Read == nil || o.Stream.Write == nil || o.Stream.Resize == nil {
+			return nil, errors.New("nativeplugin: incomplete terminal stream")
+		}
+		cb.stream = *o.Stream
+	case "managed":
+		if o.Stream != nil {
+			return nil, errors.New("nativeplugin: managed terminal cannot receive a stream")
+		}
+	default:
+		return nil, errors.New("nativeplugin: unsupported terminal session")
+	}
+	selection, err := json.Marshal(o.Selection)
+	if err != nil || len(selection) > maxParams {
+		return nil, errors.New("nativeplugin: invalid terminal selection")
+	}
+	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
+	if err != nil {
+		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if m.terminalBind == 0 {
+		return nil, ErrTerminalEntry
+	}
+	return &Terminal{module: m, selection: selection, callbacks: cb, allowed: allowed, required: o.RequiredFeatures}, nil
+}
+
+// Mount binds while hidden, without a page, a drawing context or a launch.
+func (t *Terminal) Mount() error {
+	if !t.mu.TryLock() {
+		return ErrTerminalBusy
+	}
+	defer t.mu.Unlock()
+	if t.closed || t.slot != nil || t.callbacks == nil {
+		return errTerminalState
+	}
+	cb := t.callbacks
+	if err := cb.ctx.Err(); err != nil {
+		return errors.Join(err, t.closeLocked())
+	}
+	slot, err := capi.Mount(t.module.open)
+	if err != nil {
+		return errors.Join(err, t.closeLocked())
+	}
+	t.slot = slot
+	cb.slot = slot
+	owner := slot.Owner()
+	slot.Wake = func() { terminalWake(owner) }
+	plugin, extras, err := t.bindTerminal(slot)
+	t.selection = nil
+	if err != nil {
+		return errors.Join(err, t.closeLocked())
+	}
+	t.plugin, t.extras = plugin, extras
+	// Even a valid binding can offer less than the selected row. Retire it
+	// without publishing the owner or sending a launch plan.
+	actual := TerminalFeatures(plugin.features) & t.allowed
+	needs := TerminalFeatures(plugin.features>>32) &^ (terminalStream | terminalManaged)
+	if (t.required|needs)&^actual != 0 {
+		return errors.Join(errors.New("nativeplugin: required terminal feature unavailable at bind"), t.closeLocked())
+	}
+	terminalOwners.Store(owner, cb)
+	if err := cb.ctx.Err(); err != nil {
+		return errors.Join(err, t.closeLocked())
+	}
+	return nil
+}
+
+func (t *Terminal) enter() error {
+	if !t.mu.TryLock() {
+		return ErrTerminalBusy
+	}
+	if t.closed || t.slot == nil || !t.slot.Active() {
+		t.mu.Unlock()
+		return errTerminalState
+	}
+	if err := t.callbacks.ctx.Err(); err != nil {
+		t.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func terminalObject(data []byte) bool {
+	return len(data) <= maxParams && utf8.Valid(data) && json.Valid(data) && bytes.TrimSpace(data)[0] == '{'
+}
+
+// Start submits one approved managed plan. Stream launches belong to the
+// transport; pass nil or {}. Acceptance is not evidence of process startup.
+func (t *Terminal) Start(plan json.RawMessage) error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if t.callbacks.started.Load() || t.closing {
+		return errTerminalState
+	}
+	if t.callbacks.stream.Read != nil {
+		if plan != nil && !bytes.Equal(plan, []byte("{}")) {
+			return errors.New("nativeplugin: stream cannot receive a launch plan")
+		}
+		plan = []byte("{}")
+	}
+	if !terminalObject(plan) {
+		return errors.New("nativeplugin: invalid terminal plan")
+	}
+	// Allow synchronous stream I/O from start, but not from a pre-launch
+	// viewport. Even a rejected call may have side effects. Never retry it.
+	t.callbacks.started.Store(true)
+	if err := t.plugin.start(t.slot.InstancePointer(), plan); err != nil {
+		return errors.Join(err, t.closeLocked())
+	}
+	return nil
+}
+
+func (t *Terminal) Viewport(v TerminalViewport) error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return errTerminalState
+	}
+	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) || v.Focused && !v.Visible ||
+		v.Visible && (v.Width == 0 || v.Height == 0 || v.WidthPX == 0 || v.HeightPX == 0) {
+		return errors.New("nativeplugin: invalid terminal viewport")
+	}
+	if err := t.plugin.viewport(t.slot.InstancePointer(), v); err != nil {
+		return err
+	}
+	t.visible = v.Visible
+	return nil
+}
+
+// Pump runs without a draw context, including while hidden or draining.
+func (t *Terminal) Pump(events, budgetUS uint32) error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if !t.callbacks.started.Load() && !t.closing {
+		return errTerminalState
+	}
+	allowed := TerminalTick
+	if t.callbacks.stream.Read != nil {
+		allowed |= TerminalReadable | TerminalWritable
+	}
+	if events == 0 || events & ^allowed != 0 || budgetUS == 0 {
+		return errors.New("nativeplugin: unsupported terminal pump events or budget")
+	}
+	return terminalCall("pump", t.plugin.pump, t.slot.InstancePointer(), uintptr(events), uintptr(budgetUS))
+}
+
+// View declares the visible Viva canvas; it never mounts or starts a session.
+func (t *Terminal) View() error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return errTerminalState
+	}
+	if t.visible {
+		t.slot.View()
+		if !t.slot.Active() {
+			return errors.Join(errors.New("nativeplugin: terminal draw failed"), t.closeLocked())
+		}
+	}
+	return nil
+}
+
+// BeginClose stops new input. The caller can keep pumping pending output and
+// cleanup events, then call Close when the provider can safely be stopped.
+func (t *Terminal) BeginClose(reason uint32) error {
+	if !t.mu.TryLock() {
+		return ErrTerminalBusy
+	}
+	defer t.mu.Unlock()
+	if t.closed || t.slot == nil || !t.slot.Active() {
+		return errTerminalState
+	}
+	return t.beginCloseLocked(reason)
+}
+
+func (t *Terminal) beginCloseLocked(reason uint32) error {
+	if t.closing {
+		return nil
+	}
+	t.closing = true
+	t.callbacks.draining.Store(true)
+	return terminalCall("begin_close", t.plugin.beginClose, t.slot.InstancePointer(), uintptr(reason))
+}
+
+// Close also handles cancellation before Start. Retry on ErrTerminalBusy or
+// a Viva drain timeout; neither permits destroying an instance still in use.
+func (t *Terminal) Close() error {
+	if !t.mu.TryLock() {
+		return ErrTerminalBusy
+	}
+	defer t.mu.Unlock()
+	return t.closeLocked()
+}
+
+func (t *Terminal) closeLocked() error {
+	t.closed = true
+	t.selection = nil
+	if t.slot == nil {
+		t.callbacks = nil
+		return nil
+	}
+	var err error
+	if t.plugin.beginClose != 0 && t.slot.Active() {
+		err = t.beginCloseLocked(0)
+	}
+	terminalOwners.Delete(t.slot.Owner())
+	if !t.callbacks.revoke() {
+		return errors.Join(err, ErrTerminalBusy)
+	}
+	if closeErr := t.slot.Close(); closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	t.slot, t.callbacks = nil, nil
+	return err
+}
