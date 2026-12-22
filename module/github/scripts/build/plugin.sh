@@ -78,8 +78,14 @@ zig_version=$("$zig" version | tr -d '\r')
 newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
 # Read blobs directly: git archive with core.autocrlf=true rewrites the ABI header.
-for input in lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go loader_windows.go loader_darwin.go loader_linux.go; do
-    git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input"
+# Take the whole loader, so a file added to it is never missing here. The terminal
+# bridge needs its own header, and the desktop's tests need the desktop.
+loader=$(git -C "$host" ls-tree --name-only "$host_rev:desktop/internal/nativeplugin")
+for input in $loader; do
+    case "$input" in
+        terminal*|*_test.go) ;;
+        *.go|lithe_native.h) git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input" ;;
+    esac
 done
 verify "$work/lithe_native.h" "$native_sha"
 # Exercise the desktop editor presentation hook in integration tests. The
