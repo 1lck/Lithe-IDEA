@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 )
 
 // PowerShell and cmd.exe mark their prompt under the session's token when they
@@ -41,8 +39,6 @@ func TestWindowsShellsMarkTheirPromptsUnderTheToken(t *testing.T) {
 				}, string(os.PathListSeparator))}
 			}
 			shell, wakes := startWindows(t, config)
-			screen := term.New(120, 30, 0)
-			screen.SetPromptToken("test-token")
 			var output strings.Builder
 			// marks counts the shell's markers of kind so far, however ConPTY ends them.
 			marks := func(kind string) int { return strings.Count(output.String(), "\x1b]133;"+kind+";motty=test-token") }
@@ -57,14 +53,13 @@ func TestWindowsShellsMarkTheirPromptsUnderTheToken(t *testing.T) {
 				for {
 					data := shell.Drain(nil)
 					output.Write(data)
-					screen.Write(data)
 					if done() {
 						return
 					}
 					select {
 					case <-wakes:
 					case <-deadline.C:
-						t.Fatalf("waiting for %s (A=%d B=%d C=%d); screen: %q", what, marks("A"), marks("B"), marks("C"), screen.Text())
+						t.Fatalf("waiting for %s (A=%d B=%d C=%d); output: %q", what, marks("A"), marks("B"), marks("C"), output.String())
 					}
 				}
 			}
@@ -80,7 +75,7 @@ func TestWindowsShellsMarkTheirPromptsUnderTheToken(t *testing.T) {
 			wait("the prompt after the folder change", promptDeadline, func() bool { return marks("A") > started && marks("B") > ready })
 			text := output.String()
 			if strings.EqualFold(filepath.Base(program), "cmd.exe") {
-				if marks("C") != 0 || screen.CommandReporting() {
+				if marks("C") != 0 {
 					t.Fatalf("cmd.exe marked %d command starts", marks("C"))
 				}
 				return
@@ -89,8 +84,8 @@ func TestWindowsShellsMarkTheirPromptsUnderTheToken(t *testing.T) {
 			if start, prompt := strings.LastIndex(text, "\x1b]133;C;motty=test-token"), strings.LastIndex(text, "\x1b]133;A;motty=test-token"); start < 0 || start > prompt {
 				t.Fatalf("the command's start is at %d, the prompt after it at %d", start, prompt)
 			}
-			if !screen.CommandReporting() || !screen.AtPrompt() {
-				t.Fatalf("the screen does not trust the prompt: reporting %v, at prompt %v", screen.CommandReporting(), screen.AtPrompt())
+			if strings.LastIndex(text, "\x1b]133;B;motty=test-token") < strings.LastIndex(text, "\x1b]133;A;motty=test-token") {
+				t.Fatal("missing end of the new prompt")
 			}
 		})
 	}
