@@ -400,6 +400,63 @@ func TestImageContentIDsAreUniqueAcrossTerminals(t *testing.T) {
 	}
 }
 
+func TestScrollDownKeepsTopRowImageAndDropsEvictedBottomRowImage(t *testing.T) {
+	t.Run("preserves top-row image across CSI T, CSI L, and ESC M", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			seq  string
+		}{
+			{name: "CSI T", seq: "\x1b[T"},
+			{name: "CSI L", seq: "\x1b[1;1H\x1b[L"},
+			{name: "ESC M", seq: "\x1b[1;1H\x1bM"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				terminal := New(8, 4, 10)
+				feed(terminal, "\x1b[1;1H\x1bPq#1;2;100;0;0~\x1b\\")
+				terminal.WaitImages()
+				before := terminal.Images()
+				if len(before) != 1 {
+					t.Fatalf("before placements = %d, want 1", len(before))
+				}
+				topLine := before[0].LineID
+
+				feed(terminal, tc.seq)
+				after := terminal.Images()
+				if len(after) != 1 || after[0].LineID != topLine {
+					t.Fatalf("after %s: placements = %+v, want line %d preserved", tc.name, after, topLine)
+				}
+				if row, ok := terminal.ImageRow(topLine); !ok || row != 1 {
+					t.Fatalf("after %s: ImageRow(%d) = (%d, %v), want (1, true)", tc.name, topLine, row, ok)
+				}
+			})
+		}
+	})
+
+	t.Run("drops evicted bottom-row image on CSI T", func(t *testing.T) {
+		terminal := New(8, 4, 10)
+		// Kitty C=1 keeps the cursor on row 4 so the image stays anchored on the bottom row.
+		raw := base64.StdEncoding.EncodeToString([]byte{255, 0, 0})
+		feed(terminal, "\x1b[4;1H\x1b_Ga=T,f=24,s=1,v=1,i=1,C=1;"+raw+"\x1b\\")
+		terminal.WaitImages()
+		before := terminal.Images()
+		if len(before) != 1 {
+			t.Fatalf("before placements = %d, want 1", len(before))
+		}
+		bottomLine := before[0].LineID
+		if row, ok := terminal.ImageRow(bottomLine); !ok || row != 3 {
+			t.Fatalf("before CSI T: ImageRow(%d) = (%d, %v), want (3, true)", bottomLine, row, ok)
+		}
+
+		feed(terminal, "\x1b[T")
+		if after := terminal.Images(); len(after) != 0 {
+			t.Fatalf("after CSI T: leaked evicted placement %+v (line %d)", after, bottomLine)
+		}
+		if _, ok := terminal.ImageRow(bottomLine); ok {
+			t.Fatalf("evicted line %d still resolved a row", bottomLine)
+		}
+	})
+}
+
 func FuzzTerminalImages(f *testing.F) {
 	for _, seed := range []string{
 		"\x1b_Ga=T,f=32,s=1,v=1;/////w==\x1b\\",
