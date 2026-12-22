@@ -44,6 +44,9 @@ func openSource(root, name string) (*os.File, error) {
 }
 
 func openLibrary(name string) (uintptr, error) {
+	if err := keepPreemption(); err != nil {
+		return 0, err
+	}
 	flags := purego.RTLD_NOW | purego.RTLD_LOCAL
 	if runtime.GOOS == "darwin" {
 		flags |= 0x100 // RTLD_FIRST: do not resolve entry points in dependencies.
@@ -54,5 +57,8 @@ func openLibrary(name string) (uintptr, error) {
 func symbol(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }
+
+// The image outlives its file name, so load unlinks the snapshot at once.
+const retainMappedSnapshot = false
 
 func removeSnapshot(name string) error { return os.Remove(name) }

@@ -66,23 +66,19 @@ func symbol(handle uintptr, name string) (uintptr, error) {
 	return windows.GetProcAddress(windows.Handle(handle), name)
 }
 
-// Unmapped snapshots (including failed verification) permit normal deletion.
-// A mapped image needs POSIX disposition to unlink its private name while the
-// image section stays alive.
+// Windows denies both normal and POSIX deletion of a file while it is mapped as
+// an image, and images are never unloaded. Such a snapshot has to outlive the
+// process; sweepSnapshots collects it later.
+const retainMappedSnapshot = true
+
+// removeSnapshot deletes a snapshot that was never mapped, such as one that
+// failed verification.
 func removeSnapshot(name string) error {
-	if err := os.Remove(name); err == nil || errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	path, err := windows.UTF16PtrFromString(name)
-	if err != nil {
+	if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	h, err := windows.CreateFile(path, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		return err
-	}
-	flags := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS)
-	err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&flags)), uint32(unsafe.Sizeof(flags)))
-	return errors.Join(err, windows.CloseHandle(h))
+	return nil
 }
+
+// Go preempts threads on Windows without signals, so a library cannot disturb it.
+func restorePreemption() error { return nil }

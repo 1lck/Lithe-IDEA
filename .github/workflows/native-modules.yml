@@ -2,10 +2,10 @@ name: Native module packages
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['module/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
   push:
     branches: [main]
-    paths: ['module/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
 permissions:
   contents: read
 jobs:

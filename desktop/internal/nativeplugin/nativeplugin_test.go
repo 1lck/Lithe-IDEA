@@ -382,3 +382,44 @@ func TestBridgeRejectsInvalidOrRetiredRequests(t *testing.T) {
 		t.Fatal("accepted request after cancellation")
 	}
 }
+
+func TestSweepSnapshotsRemovesOnlyStaleSnapshots(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	library := strings.Repeat("ab", 32) + "-1" + libraryExt
+	add := func(dir string, age time.Duration, files ...string) {
+		t.Helper()
+		path := filepath.Join(root, dir)
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range files {
+			if err := os.WriteFile(filepath.Join(path, name), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("lithe-native-stale", 2*time.Hour, library)
+	add("lithe-native-empty", 2*time.Hour)
+	add("lithe-native-recent", time.Minute, library)
+	add("lithe-native-foreign", 2*time.Hour, "notes.txt")
+	add("lithe-native-mixed", 2*time.Hour, library, "notes.txt")
+	add("unrelated", 2*time.Hour, library)
+	if err := sweepSnapshots([]string{filepath.Join(root, "missing"), root}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if got := strings.Join(left, " "); got != "lithe-native-foreign lithe-native-mixed lithe-native-recent unrelated" {
+		t.Fatalf("left %q", got)
+	}
+}
