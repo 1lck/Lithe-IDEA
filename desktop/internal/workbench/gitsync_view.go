@@ -153,7 +153,7 @@ func (a *App) drawDivergedDialog(p *project) {
 	pre := s.preflight
 	a.syncDialogOf(p, t.DivergeTitle, t.DivergePrompt(s.branch, pre.Upstream, pre.Ahead, pre.Behind), nil, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {
-			ui.After(func() { s.dialog = syncDialogNone })
+			ui.After(func() { s.closeDialog() })
 		}
 		if ui.Button(t.Merge).Outline().Disabled(busy).Clicked() && !busy {
 			ui.After(func() { a.resolveDiverged(p, core.GitPullMerge) })
