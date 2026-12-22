@@ -100,6 +100,21 @@ func (s *Service) bindProof(ctx context.Context, id, version string, directory o
 	return root.Link(filepath.Join(pkg, publisherFile), name)
 }
 
+// hostInstalled reports whether path is still the installation this host made and
+// verified: the live proof names it and its bytes match the receipt. It does not
+// ask the current catalog, because a newer client need not pin the old version
+// or its key. The package that replaces it is what has to verify.
+func (s *Service) hostInstalled(ctx context.Context, path string, record plugintrust.Record) (bool, error) {
+	if ok, err := s.hasProof(record); err != nil || !ok {
+		return false, err
+	}
+	tree, err := plugininstall.InspectInstalled(ctx, path)
+	if err != nil || tree.ContentDigest != record.ContentDigest {
+		return false, errors.Join(ErrPackageRead, err)
+	}
+	return true, nil
+}
+
 // Capture continuity before publication. Neither an old receipt nor a new
 // signed package alone is an upgrade. Core selects the base even when disabled.
 func (s *Service) updateBase(ctx context.Context, id, version string) (bool, error) {
@@ -119,12 +134,7 @@ func (s *Service) updateBase(ctx context.Context, id, version string) (bool, err
 		if err != nil || !found || record.PluginID != id || record.Version != base.Version {
 			return false, err
 		}
-		if ok, err := s.hasProof(record); err != nil || !ok {
-			return false, err
-		}
-		review := plugintrust.Review{Programs: record.ApprovedPrograms, Permissions: record.Permissions}
-		_, err = s.verifiedTree(ctx, id, base.Version, base.Path, record.ContentDigest, review)
-		return err == nil, err
+		return s.hostInstalled(ctx, base.Path, record)
 	}
 	return false, nil
 }
@@ -179,6 +189,12 @@ func (s *Service) pruneRemovedBundles(ctx context.Context) (err error) {
 	for _, record := range records {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		// A missing package is then this host's doing, not a manual deletion.
+		if interrupted, err := s.bundleUpgradeBegun(record.PluginID); err != nil {
+			return err
+		} else if interrupted {
+			continue
 		}
 		name, err := s.proofPath(record)
 		if err != nil {
