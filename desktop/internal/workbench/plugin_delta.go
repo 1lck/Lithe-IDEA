@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
@@ -48,10 +49,14 @@ func (a *App) startPluginInventory() {
 	a.pluginStartupCancel = a.background(nil, pluginPrepareTimeout, func(ctx context.Context) func(*App) {
 		err := service.ActivatePendingUpdates(ctx)
 		bundleErr := service.InstallBundled(ctx)
+		sweepErr := nativeplugin.SweepSnapshots()
 		return func(a *App) {
 			a.pluginStartupCancel = nil
 			if bundleErr != nil && !errors.Is(bundleErr, context.Canceled) {
 				a.backgroundFailed("plugin_install_bundled", bundleErr)
+			}
+			if sweepErr != nil {
+				a.backgroundFailed("plugin_sweep_native_snapshots", sweepErr)
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
 				a.backgroundFailed("plugin_activate_pending", err)

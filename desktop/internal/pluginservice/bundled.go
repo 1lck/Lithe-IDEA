@@ -71,7 +71,9 @@ func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string)
 	return plugininstall.Plan{}, plugininstall.ErrRequest
 }
 
-// InstallBundled runs on the inventory worker before the first discovery.
+// InstallBundled runs on the inventory worker before the first discovery. It
+// installs a bundled plugin once, and afterwards keeps that installation at the
+// version this client ships.
 // No package is loaded or started here. One damaged archive cannot hide peers.
 func (s *Service) InstallBundled(ctx context.Context) error {
 	var failures []error
@@ -112,8 +114,12 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 	// approval removal, including a manual deletion of the package directory.
 	markers := filepath.Join(s.Root, ".bundled")
 	marker := filepath.Join(markers, b.ID)
-	if seen, err := exists(marker); seen || err != nil {
+	if seen, err := exists(marker); err != nil {
 		return err
+	} else if seen {
+		if settled, err := s.bundleSettled(b); settled || err != nil {
+			return err
+		}
 	}
 	ticket := s.ReserveLifecycle(b.ID)
 	defer ticket.Release()
@@ -132,8 +138,10 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	if seen, err := exists(marker); seen || err != nil {
+	if seen, err := exists(marker); err != nil {
 		return err
+	} else if seen {
+		return s.upgradeBundle(ctx, dir, b)
 	}
 	if err := os.MkdirAll(markers, 0o700); err != nil {
 		return err

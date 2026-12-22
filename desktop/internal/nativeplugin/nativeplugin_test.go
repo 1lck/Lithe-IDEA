@@ -382,3 +382,98 @@ func TestBridgeRejectsInvalidOrRetiredRequests(t *testing.T) {
 		t.Fatal("accepted request after cancellation")
 	}
 }
+
+func TestSweepSnapshotsRemovesOnlyStaleSnapshots(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	library := strings.Repeat("ab", 32) + "-1" + libraryExt
+	add := func(dir string, age time.Duration, files ...string) {
+		t.Helper()
+		path := filepath.Join(root, dir)
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range files {
+			if err := os.WriteFile(filepath.Join(path, name), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("lithe-native-11", 2*time.Hour)
+	add("lithe-native-12", time.Minute, library)
+	add("lithe-native-13", 2*time.Hour, "notes.txt")
+	add("lithe-native-14", 2*time.Hour, library, "notes.txt")
+	add("unrelated", 2*time.Hour, library)
+	// Use the same generators as load so a toolchain change cannot silently
+	// leave all real snapshots behind.
+	dir, err := snapshotDir([]string{root}, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.CreateTemp(dir, strings.Repeat("ab", 32)+"-*"+libraryExt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-2 * time.Hour)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepSnapshots([]string{filepath.Join(root, "missing"), root}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if got := strings.Join(left, " "); got != "lithe-native-12 lithe-native-13 lithe-native-14 unrelated" {
+		t.Fatalf("left %q", got)
+	}
+}
+
+// Similar names in the user's temporary directory need not belong to the loader.
+func TestSweepSnapshotsPreservesLookalikes(t *testing.T) {
+	root := t.TempDir()
+	digest := strings.Repeat("ab", 32)
+	cutoff := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	cases := []struct{ dir, file string }{
+		{"lithe-native-logs", ""},
+		{"lithe-native-other", digest + "-7" + libraryExt},
+		{"lithe-native-1", digest + "-backup" + libraryExt},
+		{"lithe-native-2", digest + "-" + libraryExt},
+		{"lithe-native-3", strings.ToUpper(digest) + "-8" + libraryExt},
+		{"lithe-native-4", digest + "-8.tmp" + libraryExt},
+	}
+	for _, tc := range cases {
+		dir := filepath.Join(root, tc.dir)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if tc.file != "" {
+			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("unrelated"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := cutoff.Add(-2 * time.Hour)
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sweepSnapshots([]string{root}, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		if _, err := os.Lstat(filepath.Join(root, tc.dir, tc.file)); err != nil {
+			t.Errorf("sweep did not preserve %s/%s: %v", tc.dir, tc.file, err)
+		}
+	}
+}

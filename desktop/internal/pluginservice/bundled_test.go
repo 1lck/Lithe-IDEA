@@ -149,9 +149,9 @@ func TestBundledPluginsLeaveInstalledPackageUnchanged(t *testing.T) {
 	if err := next.install(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	entries, err = s.Manager.Installed()
-	if err != nil || len(entries) != 1 || entries[0].Enabled || entries[0].Installed.Version != "1.0.0" {
-		t.Fatalf("disabled package was replaced: %+v, %v", entries, err)
+	entries, err = s.CurrentInstalled(ctx)
+	if err != nil || len(entries) != 1 || entries[0].Enabled || entries[0].Installed.Version != "2.0.0" {
+		t.Fatalf("host upgrade must update a disabled plugin and keep it off: %+v, %v", entries, err)
 	}
 	if err := s.Uninstall(ctx, id, nil); err != nil {
 		t.Fatal(err)

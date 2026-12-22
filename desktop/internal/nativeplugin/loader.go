@@ -11,7 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -29,9 +31,10 @@ const (
 // Mappings counts successful OS loads, even if entry lookup subsequently fails.
 type LoaderStats struct {
 	Checks, VerifiedHits, Snapshots, CleanupFailures uint64
-	DeferredSnapshots                                uint64 // Windows images moved aside since startup.
 	LoadAttempts, Mappings                           int
 	MappedFileBytes                                  int64
+	// Retained counts snapshots the OS keeps on disk while their image is mapped.
+	Retained uint64
 }
 
 // Stats waits for any in-progress load; call off the UI thread.
@@ -65,6 +68,14 @@ var (
 	totals    LoaderStats
 	// Serialized by loadGate. Do not allocate another copy buffer on each hit.
 	copyBuffer [32 << 10]byte
+)
+
+const (
+	snapshotPrefix = "lithe-native-"
+	// Another running client may be between writing and mapping its snapshot.
+	// That takes seconds, so anything this old was left by a finished process or
+	// is mapped, and the OS refuses to delete a mapped one.
+	snapshotStaleAge = time.Hour
 )
 
 func load(ctx context.Context, o Options) (m module, err error) {
@@ -128,12 +139,17 @@ func load(ctx context.Context, o Options) (m module, err error) {
 			return m, err
 		}
 		defer func() {
+			if mapped && retainMappedSnapshot {
+				// The image budget bounds these; a later process deletes them.
+				totals.Retained++
+				return
+			}
 			var cleanup error
 			if snapshot != nil {
-				cleanup = removeSnapshot(snapshot.Name(), mapped)
+				cleanup = removeSnapshot(snapshot.Name())
 			}
 			if cleanup = errors.Join(cleanup, os.Remove(dir)); cleanup != nil {
-				// Stop staging if the image could neither be removed nor retired.
+				// Do not keep staging fresh files if the OS cannot unlink them.
 				totals.CleanupFailures++
 				err = errors.Join(err, fmt.Errorf("native snapshot cleanup: %w", cleanup))
 				if entry, loaded := images[o.SHA256]; loaded {
@@ -217,7 +233,7 @@ func snapshotDir(roots []string, executable func(string) error) (string, error) 
 			lastErr = err
 			continue
 		}
-		dir, err := os.MkdirTemp(abs, "lithe-native-*")
+		dir, err := os.MkdirTemp(abs, snapshotPrefix+"*")
 		if err != nil {
 			lastErr = err
 			continue
@@ -235,6 +251,76 @@ func snapshotDir(roots []string, executable func(string) error) (string, error) 
 		lastErr = errors.New("no native snapshot directory available")
 	}
 	return "", lastErr
+}
+
+// SweepSnapshots deletes the snapshots finished processes had to leave behind on
+// systems that keep a mapped file. Call it once at startup, off the UI thread.
+// An error names what stayed, for example because another client still maps it;
+// the next start tries again, and loading does not depend on it.
+func SweepSnapshots() error {
+	if !retainMappedSnapshot {
+		return nil
+	}
+	return sweepSnapshots(snapshotRoots(), time.Now().Add(-snapshotStaleAge))
+}
+
+// sweepSnapshots removes only what load itself creates: a real directory holding
+// nothing but one library named after its digest.
+func sweepSnapshots(roots []string, before time.Time) error {
+	var failures []error
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failures = append(failures, err)
+		}
+		for _, entry := range entries {
+			suffix, ok := strings.CutPrefix(entry.Name(), snapshotPrefix)
+			if ok && entry.IsDir() && snapshotNumber(suffix) {
+				failures = append(failures, sweepSnapshot(filepath.Join(root, entry.Name()), before))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func sweepSnapshot(dir string, before time.Time) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && (!info.IsDir() || !info.ModTime().Before(before))) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(files) > 1 || (len(files) == 1 && !isSnapshot(files[0])) {
+		return nil // Not written by this loader.
+	}
+	for _, file := range files {
+		if err := removeSnapshot(filepath.Join(dir, file.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(dir)
+}
+
+// MkdirTemp and CreateTemp append a decimal uint32. Prefer leaving an
+// unrecognized name behind to deleting a neighbour's file or empty directory.
+func snapshotNumber(s string) bool {
+	n, err := strconv.ParseUint(s, 10, 32)
+	return err == nil && strconv.FormatUint(n, 10) == s
+}
+
+func isSnapshot(file os.DirEntry) bool {
+	stem, ext := strings.CutSuffix(file.Name(), libraryExt)
+	digest, suffix, sep := strings.Cut(stem, "-")
+	if !ext || !sep || !file.Type().IsRegular() || !snapshotNumber(suffix) || len(digest) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil && digest == strings.ToLower(digest)
 }
 
 type sourceReader struct {
