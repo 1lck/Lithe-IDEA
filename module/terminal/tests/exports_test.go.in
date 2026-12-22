@@ -1,0 +1,81 @@
+// Copied beside the desktop loader in an isolated Go module by the build.
+package nativeplugin
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestPackagedTerminal(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := filepath.Abs("../package")
+	check(err)
+	data, err := os.ReadFile(filepath.Join(root, "plugin.json"))
+	check(err)
+	var manifest struct {
+		ID string
+		UI struct {
+			TerminalProviders []struct {
+				ID         string
+				NativeView struct{ Library, SHA256 string }
+				Variants   []struct{ ID, Session, Surface string }
+			}
+		}
+	}
+	check(json.Unmarshal(data, &manifest))
+	provider := manifest.UI.TerminalProviders[0]
+	row := provider.Variants[0]
+	features := TerminalInteractive | TerminalHiddenStart | TerminalClear | TerminalRetainedText
+	output := "from desktop"
+	o := TerminalOptions{
+		Package: root, PluginID: manifest.ID, Library: provider.NativeView.Library, SHA256: provider.NativeView.SHA256,
+		PinnedVivaVerified: true,
+		Selection:          TerminalSelection{Provider: provider.ID, Variant: row.ID, Session: row.Session, Surface: row.Surface},
+		SelectedFeatures:   features, RequiredFeatures: features, GrantedFeatures: features,
+		Wake: func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
+		Stream: &TerminalStream{
+			Read: func(dst []byte) (int, TerminalStatus) {
+				if output == "" {
+					return 0, TerminalLater
+				}
+				n := copy(dst, output)
+				output = output[n:]
+				return n, TerminalOK
+			},
+			Write:  func([]byte) (int, TerminalStatus) { return 0, TerminalFailed },
+			Resize: func(uint32, uint32, uint32, uint32) TerminalStatus { return TerminalOK },
+		},
+	}
+	bad := o
+	bad.SHA256 = strings.Repeat("0", 64)
+	if _, err := OpenTerminal(t.Context(), bad); err == nil {
+		t.Fatal("accepted a different library digest")
+	}
+	term, err := OpenTerminal(t.Context(), o)
+	check(err)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() { check(term.Close()) }()
+	check(term.Mount())
+	if term.Features() != features {
+		t.Fatalf("unexpected features: %x", term.Features())
+	}
+	check(term.Prefill("history"))
+	check(term.Start(nil))
+	check(term.Pump(TerminalReadable, 100000))
+	check(term.BeginClose(0))
+	text, err := term.Snapshot(1024)
+	check(err)
+	if !strings.Contains(text, "history") || !strings.Contains(text, "from desktop") {
+		t.Fatalf("incomplete snapshot: %q", text)
+	}
+}

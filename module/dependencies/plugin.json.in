@@ -2,7 +2,7 @@
   "schemaVersion": 0,
   "id": "dev.lithe.dependencies",
   "displayName": "Lithe Dependencies",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "pluginAPIVersion": 0,
   "requires": { "ui": 0, "nativeUI": 0, "backend": 0, "pluginFunctions": 0 },
   "pluginFunctions": {

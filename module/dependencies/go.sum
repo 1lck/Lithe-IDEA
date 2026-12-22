@@ -1,2 +1,4 @@
+github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261222112032-0d85dd7facb1 h1:ZMOOmOj65pokpVWRFR6upyynwklPyGDd7tWrLAEgv+0=
+github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261222112032-0d85dd7facb1/go.mod h1:dox9F+LPBk11XiGQd7HTLLZNiF8NhDFqXF1yD00tsTU=
 golang.org/x/mod v0.44.0 h1:hg0fDBZ88WVX4qybWUskhnZCKlW/QT+FsC6RL0a8DhQ=
 golang.org/x/mod v0.44.0/go.mod h1:xvLutBHi5/CniiRvjdOQFmiqkA+6W75eqB/YrRpUnVo=

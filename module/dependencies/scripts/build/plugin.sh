@@ -33,13 +33,13 @@ case "$os" in
     *) echo "Unsupported OS: $os" >&2; exit 2 ;;
 esac
 library="lib/$lib_name"
-archive="dev.lithe.dependencies-0.1.0-$platform-$arch.zip"
+archive="dev.lithe.dependencies-0.1.1-$platform-$arch.zip"
 
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
 export LITHE_HOST_DIR="$host"
 
 SDK_MODULE="github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go"
-CORE_REVISION="30d3493d6ec8f66a87a1bace826b479421dcd8c8"
+CORE_REVISION="0d85dd7facb1529089d9dc03774c60c5e4887971"
 CORE_REPO="${LITHE_CORE_RUST_REPO:-https://github.com/Lithe-IDEA/Lithe-core-rust.git}"
 
 if [[ $mode == frontend ]]; then

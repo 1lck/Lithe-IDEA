@@ -3,7 +3,7 @@
   "plugins": [
     {
       "id": "dev.lithe.dependencies",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "target": "darwin-arm64"
