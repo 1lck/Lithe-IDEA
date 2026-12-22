@@ -355,7 +355,13 @@ func mottySettingsDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 	l := &s.cfg.Labels
 	sb := &s.cfg.Scrollback
 	beh := &s.cfg.Behavior
+	// The provider outline uses the settings source-badge palette, not the action accent.
+	badge := C.VivaColor{r: 0x9a, g: 0x67, b: 0x00, a: 255}
+	if s.cfg.Dark {
+		badge = C.VivaColor{r: 0xd2, g: 0x99, b: 0x22, a: 255}
+	}
 	model := C.SettingsModel{
+		badge_color:            badge,
 		title:                  addSpan(s.cfg.Title),
 		badge:                  addSpan(s.cfg.Badge),
 		shell_title:            addSpan(l.DefaultShellTitle),

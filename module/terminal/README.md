@@ -15,6 +15,8 @@ make check         # 再检查 gofmt，成功后发布本机开发包到 dist
 bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 ```
 
+`make test` 和 `make check` 中的 `TestPackagedTerminalSettings` 从打包清单加载真实动态库，用 `OpenTerminalSettings` 和 Viva 无头页面检查中英明暗四种场景的卡片、徽章、布局、帮助与输入回写。要同时保存页面和帮助浮层 PNG，在模块目录运行 `LITHE_TERMINAL_SCREENSHOTS="$PWD/.artifacts/settings" make test`。请用绝对路径，加载器的临时工作目录会在测试后删除。主题和配置由测试提供，不启动完整设置窗口。
+
 | GOOS | GOARCH | 库 | 开发 ZIP 平台名 |
 | --- | --- | --- | --- |
 | darwin | arm64 / amd64 | `lib/terminal.dylib` | macos |

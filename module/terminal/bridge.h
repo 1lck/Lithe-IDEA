@@ -31,6 +31,7 @@ struct Motty {
     int32_t (*wake)(uint64_t);
     int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
     uint8_t is_settings;
+    uint32_t settings_help_key;
     int32_t (*settings_update)(uint64_t, const uint8_t *, uint32_t);
     PaintLayer first, *extra;
 #ifdef VIVA_OP_PAINT_GRID
@@ -132,7 +133,7 @@ typedef struct {
     SettingsSpan cursor_title, cursor_help;
     SettingsSpan cursor_shape_label, cursor_shape_opts[3];
     SettingsSpan cursor_thickness_label, cursor_thickness_opts[3];
-    VivaColor text_color, muted_color, card_color, line_color, accent_color;
+    VivaColor text_color, muted_color, card_color, line_color, accent_color, badge_color;
     int32_t shell_index;
     int32_t cursor_shape_index;
     int32_t cursor_thickness_index;
