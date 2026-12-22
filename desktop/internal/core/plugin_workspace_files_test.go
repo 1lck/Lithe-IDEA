@@ -168,10 +168,20 @@ func TestPluginWorkspaceFilesChangedForwardsNormalizedEvents(t *testing.T) {
 	}
 
 	params := waitForWatchedFilesLog(t, ctx, client, started.SessionID)
+	// The peer echoes the wire message via window/logMessage. Core redacts home
+	// directories in that diagnostic, including Windows temp paths under Users.
+	loggedURI := func(uri string) string {
+		t.Helper()
+		logged, err := client.RedactText(ctx, uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return logged
+	}
 	want := []any{
-		map[string]any{"uri": createdURI, "type": float64(1)},
-		map[string]any{"uri": changedURI, "type": float64(2)},
-		map[string]any{"uri": deletedURI, "type": float64(3)},
+		map[string]any{"uri": loggedURI(createdURI), "type": float64(1)},
+		map[string]any{"uri": loggedURI(changedURI), "type": float64(2)},
+		map[string]any{"uri": loggedURI(deletedURI), "type": float64(3)},
 	}
 	if got := params["changes"]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("workspace/didChangeWatchedFiles changes = %#v, want %#v", got, want)

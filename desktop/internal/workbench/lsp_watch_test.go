@@ -713,12 +713,20 @@ func TestLSPWorkspaceWatchEndToEndDeliversToRealCoreSession(t *testing.T) {
 				if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
 					t.Fatalf("decode watched message %q: %v", raw, err)
 				}
-				want := map[string]int{changedURI: 2, deletedURI: 3}
+				// Only the diagnostic echo is redacted. Keep the real paths for the watch.
+				want := make(map[string]int, 2)
+				for uri, kind := range map[string]int{changedURI: 2, deletedURI: 3} {
+					logged, err := client.RedactText(ctx, uri)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want[logged] = kind
+				}
 				got := make(map[string]int, len(decoded.Changes))
 				for _, item := range decoded.Changes {
 					got[item.URI] = item.Type
 				}
-				if !reflect.DeepEqual(got, want) {
+				if len(decoded.Changes) != 2 || len(want) != 2 || !reflect.DeepEqual(got, want) {
 					t.Fatalf("e2e watched changes = %+v, want %+v", got, want)
 				}
 				return

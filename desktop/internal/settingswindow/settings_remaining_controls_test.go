@@ -355,6 +355,10 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 	var startOnce, relOnce sync.Once
 	var applyCalls atomic.Int32
 	stop := func() { relOnce.Do(func() { close(release) }) }
+	previewWork := *w.keyImport.request
+	previewStarted, previewRelease := make(chan struct{}), make(chan struct{})
+	signalPreview := sync.OnceFunc(func() { close(previewStarted) })
+	releasePreview := sync.OnceFunc(func() { close(previewRelease) })
 	w.keyImport.effect = ui.NewEffectKeyed[keymapImportResult, *keymapImportWork](func(ctx context.Context, work *keymapImportWork) (keymapImportResult, error) {
 		if work.Apply {
 			applyCalls.Add(1)
@@ -366,11 +370,20 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 			}
 			return keymapImportResult{}, keymapimport.ErrChanged
 		}
+		if work == &previewWork {
+			signalPreview()
+			select {
+			case <-previewRelease:
+			case <-ctx.Done():
+				return keymapImportResult{}, ctx.Err()
+			}
+		}
 		return runKeymapImport(ctx, work)
 	})
 
 	d := openWindow(t, w)
 	t.Cleanup(stop)
+	t.Cleanup(releasePreview)
 	d.pump()
 
 	language := i18n.English
@@ -442,18 +455,18 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 	stop()
 	waitSettingsEffect(t, d, "keymap import apply finish", func() bool { return !w.keyImport.busy })
 
-	// Preview mode (!Apply) must keep Cancel enabled.
-	w.keyImport.busy = true
-	w.keyImport.request = &keymapImportWork{Format: "vscode", Apply: false}
-	w.inv.Invalidate()
-	d.pump()
-	if d.hit(cancelLabel).Disabled {
-		t.Fatal("Cancel button unexpectedly disabled during preview read")
+	// Keep the real preview in flight while checking Cancel. Consume its result
+	// before recording picker failures so the two asynchronous reads cannot overlap.
+	w.startKeymapImport(&previewWork)
+	waitSettingsSignal(t, d, "keymap preview start", previewStarted)
+	if !w.keyImport.busy || d.hit(cancelLabel).Disabled {
+		t.Fatal("expected Cancel to remain enabled during the preview read")
 	}
-	w.keyImport.busy = false
-	w.keyImport.failure = nil
-	w.inv.Invalidate()
-	d.pump()
+	releasePreview()
+	waitSettingsEffect(t, d, "keymap preview finish", func() bool { return !w.keyImport.busy })
+	if !w.keyImport.ready || w.keyImport.failure != nil {
+		t.Fatalf("keymap preview did not finish successfully: %v", w.keyImport.failure)
+	}
 
 	// Picker guards: drop late path/error when dialog closed, format changed, or entered busy while picker was open.
 	origPicker := openKeymapImportFiles
