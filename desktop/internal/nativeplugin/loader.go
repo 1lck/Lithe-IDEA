@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -31,6 +32,8 @@ type LoaderStats struct {
 	Checks, VerifiedHits, Snapshots, CleanupFailures uint64
 	LoadAttempts, Mappings                           int
 	MappedFileBytes                                  int64
+	// Retained counts snapshots the OS keeps on disk while their image is mapped.
+	Retained uint64
 }
 
 // Stats waits for any in-progress load; call off the UI thread.
@@ -64,6 +67,14 @@ var (
 	totals    LoaderStats
 	// Serialized by loadGate. Do not allocate another copy buffer on each hit.
 	copyBuffer [32 << 10]byte
+)
+
+const (
+	snapshotPrefix = "lithe-native-"
+	// Another running client may be between writing and mapping its snapshot.
+	// That takes seconds, so anything this old was left by a finished process or
+	// is mapped, and the OS refuses to delete a mapped one.
+	snapshotStaleAge = time.Hour
 )
 
 func load(ctx context.Context, o Options) (m module, err error) {
@@ -111,6 +122,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	hash := sha256.New()
 	var dst io.Writer = hash
 	var snapshot *os.File
+	var mapped bool
 	if !hit {
 		if totals.CleanupFailures != 0 {
 			return m, errors.New("native snapshot cleanup failed; restart required")
@@ -126,6 +138,11 @@ func load(ctx context.Context, o Options) (m module, err error) {
 			return m, err
 		}
 		defer func() {
+			if mapped && retainMappedSnapshot {
+				// The image budget bounds these; a later process deletes them.
+				totals.Retained++
+				return
+			}
 			var cleanup error
 			if snapshot != nil {
 				cleanup = removeSnapshot(snapshot.Name())
@@ -174,6 +191,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		images[o.SHA256] = image{err: ErrLaunch}
 		return m, fmt.Errorf("%w: %w", ErrLaunch, err)
 	}
+	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += n
 	m.open, err = symbol(handle, "viva_plugin_open")
@@ -214,7 +232,7 @@ func snapshotDir(roots []string, executable func(string) error) (string, error) 
 			lastErr = err
 			continue
 		}
-		dir, err := os.MkdirTemp(abs, "lithe-native-*")
+		dir, err := os.MkdirTemp(abs, snapshotPrefix+"*")
 		if err != nil {
 			lastErr = err
 			continue
@@ -232,6 +250,64 @@ func snapshotDir(roots []string, executable func(string) error) (string, error) 
 		lastErr = errors.New("no native snapshot directory available")
 	}
 	return "", lastErr
+}
+
+// SweepSnapshots deletes the snapshots finished processes had to leave behind on
+// systems that keep a mapped file. Call it once at startup, off the UI thread.
+// An error names what stayed, for example because another client still maps it;
+// the next start tries again, and loading does not depend on it.
+func SweepSnapshots() error {
+	if !retainMappedSnapshot {
+		return nil
+	}
+	return sweepSnapshots(snapshotRoots(), time.Now().Add(-snapshotStaleAge))
+}
+
+// sweepSnapshots removes only what load itself creates: a real directory holding
+// nothing but one library named after its digest.
+func sweepSnapshots(roots []string, before time.Time) error {
+	var failures []error
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failures = append(failures, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && strings.HasPrefix(entry.Name(), snapshotPrefix) {
+				failures = append(failures, sweepSnapshot(filepath.Join(root, entry.Name()), before))
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func sweepSnapshot(dir string, before time.Time) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && (!info.IsDir() || !info.ModTime().Before(before))) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(files) > 1 || (len(files) == 1 && !isSnapshot(files[0])) {
+		return nil // Not written by this loader.
+	}
+	for _, file := range files {
+		if err := removeSnapshot(filepath.Join(dir, file.Name())); err != nil {
+			return err
+		}
+	}
+	return os.Remove(dir)
+}
+
+func isSnapshot(file os.DirEntry) bool {
+	digest, _, ok := strings.Cut(file.Name(), "-")
+	raw, err := hex.DecodeString(digest)
+	return ok && err == nil && len(raw) == sha256.Size && file.Type().IsRegular() && path.Ext(file.Name()) == libraryExt
 }
 
 type sourceReader struct {

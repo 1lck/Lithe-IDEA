@@ -68,7 +68,7 @@ func (s *Session) View() error {
 		return errors.Join(err, s.closeLocked())
 	}
 	if s.slot == nil {
-		slot, err := capi.Mount(s.module.open)
+		slot, err := mount(s.module.open)
 		if err != nil {
 			return errors.Join(err, s.closeLocked())
 		}
@@ -101,6 +101,20 @@ func (s *Session) View() error {
 	}
 	b.wakePending()
 	return nil
+}
+
+// mount makes the first call into a library, after which its runtime, if it has
+// one, is initialized and the host can take its signal handler back.
+func mount(open uintptr) (*capi.Instance, error) {
+	slot, err := capi.Mount(open)
+	if restoreErr := restorePreemption(); restoreErr != nil {
+		err = errors.Join(err, restoreErr)
+		if slot != nil {
+			err = errors.Join(err, slot.Close())
+		}
+		return nil, err
+	}
+	return slot, err
 }
 
 // Find asks the mounted view to show its own find field. It reports false when

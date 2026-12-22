@@ -153,7 +153,7 @@ func (t *Terminal) Mount() error {
 	if err := cb.ctx.Err(); err != nil {
 		return errors.Join(err, t.closeLocked())
 	}
-	slot, err := capi.Mount(t.module.open)
+	slot, err := mount(t.module.open)
 	if err != nil {
 		return errors.Join(err, t.closeLocked())
 	}
