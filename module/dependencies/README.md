@@ -1,4 +1,4 @@
-# Lithe Dependencies · 0.1.0（macOS arm64 开发原型）
+# Lithe Dependencies · 0.1.1（macOS arm64 开发原型）
 
 `dev.lithe.dependencies` 是可卸载的 `nativeView` 依赖浏览器。**它消费接口，不实现各语言的包管理。** 面板没有 `network.request`、`workspace.files.read` 或写入权限。它只声明 `ui.contribute`、`backend.launch`、`workspace.metadata`，不依赖任何具体语言插件的安装。没有兼容提供者时显示「未接入依赖提供者」。真实语言插件需要分别接入下面的约定；测试用提供者不随模块分发。
 
@@ -93,7 +93,7 @@
 
 ## 构建与验证
 
-使用 Lithe-IDEA `9c7c4aa`、Core `30d3493d6ec8f66a87a1bace826b479421dcd8c8`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
+使用已提交 Viva #147 ABI 1.1 build 2 依赖的 Lithe-IDEA、Core `c0ac4af7ba93f8c660273a6456e60bc0461c6842`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
 
 ```sh
 export LITHE_HOST_DIR=/path/to/Lithe-IDEA

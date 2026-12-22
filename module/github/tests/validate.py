@@ -20,7 +20,7 @@ result = validate()
 if result['status'] != 'ok' or result['plugin']['ui']['toolWindows'][0]['nativeView'] != manifest['ui']['toolWindows'][0]['nativeView']:
     raise ValueError(result)
 review = validate('plugins.marketplace.installReview', expectedID='dev.lithe.github',
-                  expectedVersion='0.1.0')['review']
+                  expectedVersion='0.1.1')['review']
 view = manifest['ui']['toolWindows'][0]['nativeView']
 programs = {p['kind']: p for p in review['programs']}
 if (len(review['programs']) != 2 or set(programs) != {'packagedBackend', 'nativeView'}

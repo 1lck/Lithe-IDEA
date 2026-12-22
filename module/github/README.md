@@ -1,8 +1,8 @@
 # GitHub 原生工具窗口（官方开发模块）
 
-`module/github` 与桌面同仓，独立构建和测试，不随桌面构建自动安装。`dev.lithe.github` 0.1.0 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
+`module/github` 与桌面同仓，独立构建和测试，不随桌面构建自动安装。`dev.lithe.github` 0.1.1 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
 
-**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.0-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库与 IDE 同进程，不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
+**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.1-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库与 IDE 同进程，不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
 
 ## PR 与 Issue 列表配色
 
@@ -37,7 +37,7 @@
 
 ## 从干净检出构建
 
-需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `7556a1a6d38f` 和加载依赖。首次构建可能下载 Go 模块。
+需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `66bccd57ddb3` 和加载依赖。首次构建可能下载 Go 模块。
 
 在模块目录用 `bash scripts/build/plugin.sh package` 构建本机包；`bash scripts/build/ci.sh` 同时检查格式、执行单测、加载动态库、用真实 Git 和离线仓库验证包内后端。Windows 设置 `PYTHON=python`。工作流 `native-modules.yml` 按同仓清单在六种原生 runner 上运行并上传签名前 ZIP。
 
@@ -52,7 +52,7 @@ make check
 需要自行安装 Zig，版本不低于 `inputs.lock` 中的 `zig_min`（当前 0.17.1）。脚本默认使用 `PATH` 上的 `zig`，也可设置 `ZIG` 为可执行文件路径。脚本按 `inputs.lock` 校验宿主 ABI 头和 Viva 头，不在运行时下载工具链。`.zig-cache/` 和 `.artifacts/` 为模块私有输出。
 
 - 宿主默认 `../..`，可用 `LITHE_HOST_DIR` 指定。加载器和头文件取自 Git 提交 `e0944a1a0eae32c4f54b9f50dc47691490fd4ea5`，浅克隆须先补齐该对象。集成测试另按 `inputs.lock` 的摘要验证本地 `nativeplugin.go` 和 `loader.go`，以测试配套的桌面标题回调。
-- Core 固定为 `30d3493d6ec8f66a87a1bace826b479421dcd8c8`。可在桌面构建和模块测试前导出 `LITHE_CORE_RUST_DIR` 指向该提交的干净外部检出（建议绝对路径）。未指定时，测试依次从桌面仓库的同级 `Lithe-core-rust` 和桌面管理的 `.artifacts/desktop/lithe-core-rust/source` 查找该提交的清单 Schema。
+- Core 固定为 `c0ac4af7ba93f8c660273a6456e60bc0461c6842`。可在桌面构建和模块测试前导出 `LITHE_CORE_RUST_DIR` 指向该提交的干净外部检出（建议绝对路径）。未指定时，测试依次从桌面仓库的同级 `Lithe-core-rust` 和桌面管理的 `.artifacts/desktop/lithe-core-rust/source` 查找该提交的清单 Schema。
 - `LITHE_CORE_BUILD` 可指向已生成的 Core 目录，默认使用桌面 `.artifacts/desktop/lithe-core/aarch64-apple-darwin/debug`。需要 `identity.txt`、`include/`、`lib/` 和 `native-static-libs.txt`；检查拒绝修订不符或非干净的缓存。
 
 ## 构建目标与测试边界

@@ -4,12 +4,14 @@
   "group": "插件界面",
   "capability": "原生终端画布宿主按实际读取进度刷新可见内容，按实例合并唤醒；隐藏与关闭排空期间继续推进但不重绘。",
   "owner": "Plugin Platform",
-  "verification": "使用合成原生库运行 TestTerminalPumpFrame、TestTerminalWakeFrame 和 TestTerminalWakeContinuation，核对连续读取后文字和像素更新、空闲不重绘、并发唤醒合并以及隐藏与排空时的续调。分别用默认 cgo 和 terminal_purego 重跑，并在各平台原生窗口复核。",
-  "notes": "仅内部宿主桥，不代表工作台已切换终端实现。无 cgo 时桥选择 purego，不代表整个桌面支持无 cgo 构建。",
+  "verification": "使用合成原生库运行 TestTerminalPumpFrame、TestTerminalWakeFrame 和 TestTerminalWakeContinuation，核对连续读取后文字和像素更新、空闲不重绘、并发唤醒合并以及隐藏与排空时的续调。用支持 Grid 的 Viva 1.1 build 2 验证批量等宽绘制，检查宿主拒绝旧 build；由固定 Core 校验终端提供者清单、安装审查中的库摘要及授权。分别用默认 cgo 和 terminal_purego 重跑，并在各平台原生窗口复核。",
+  "notes": "Core 负责提供者契约与授权，Viva 负责画布 ABI；需配套更新原生库，不能复用 build 1。仅内部宿主桥，不代表工作台已切换终端实现。无 cgo 时桥选择 purego，不代表整个桌面支持无 cgo 构建。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "scripts/desktop/build-desktop-core.sh",
+      "desktop/go.mod",
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
@@ -20,6 +22,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "scripts/desktop/build-desktop-core.sh",
+      "desktop/go.mod",
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
@@ -30,6 +34,8 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
+      "scripts/desktop/build-desktop-core.sh",
+      "desktop/go.mod",
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
