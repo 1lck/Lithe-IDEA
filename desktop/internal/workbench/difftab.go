@@ -241,6 +241,9 @@ type diffEditor struct {
 	// were last set from.
 	decorated *diffLayout
 	palette   diffPalette
+	// decoratedCurrent is the difference the view's tints were last set for, so stepping to
+	// another difference re-decorates the deeper focus tint.
+	decoratedCurrent int
 	// x and y are the scroll the tab last saw the view at: a scroll that differs is the
 	// user's, and the other side follows it.
 	x, y float32
@@ -1398,10 +1401,19 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
-	a.openDiffWorkingFile(p, t, 0, 0, false)
+	// A saved comparison keeps its own jump targets and offsets; the working tree opens at the
+	// difference the user stands on so stepping then opening keeps the place (#3371). An editor
+	// that is already open keeps its caret, as before.
+	if t.saved != nil && t.saved.title != "" {
+		a.openDiffWorkingFile(p, t, 0, 0, false, true)
+		return
+	}
+	e, before := t.activeSide()
+	line, column := a.diffCursorSourceLocation(t, e, before)
+	a.openDiffWorkingFile(p, t, line, column, true, true)
 }
 
-func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor bool) {
+func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor, keepOpenCaret bool) {
 	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
@@ -1421,7 +1433,11 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 	}
 	path := t.documentPath(p)
 	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
-		openAt(path)
+		if keepOpenCaret {
+			a.openFile(p, path)
+		} else {
+			openAt(path)
+		}
 		return
 	}
 	candidates := t.aliasDocumentCandidates(p)

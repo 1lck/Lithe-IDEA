@@ -412,7 +412,7 @@ func (a *App) jumpToDiffSideSource(p *project, t *diffTab, e *diffEditor, before
 		return
 	}
 	line, column := a.diffCursorSourceLocation(t, e, before)
-	a.openDiffWorkingFile(p, t, line, column, true)
+	a.openDiffWorkingFile(p, t, line, column, true, false)
 }
 
 func (a *App) diffCursorNavigable(p *project, t *diffTab, e *diffEditor, before bool) bool {
