@@ -4,7 +4,7 @@
   "group": "终端",
   "capability": "Shell 集成上报命令和提示符，支持提示符重排与点击移动光标",
   "owner": "Terminal",
-  "verification": "在支持集成的 Shell 运行命令，回到提示符后调整终端大小并点击输入行，检查提示符不重复和光标移动。在终端设置分别关闭集成与点击移动，重开会话核对生效。在 macOS 和 Linux 上分别于后台任务报出 PID 和返回提示符时关闭集成 Bash、Zsh，核对普通任务结束，Bash 中 disown 和 disown -h 的运行中任务保留。",
+  "verification": "在支持集成的 Shell 运行命令，回到提示符后调整终端大小并点击输入行，检查提示符不重复和光标移动。在终端设置分别关闭集成与点击移动，重开会话核对生效。在 macOS 和 Linux 上分别于后台任务报出 PID 和返回提示符时关闭集成 Bash、Zsh，核对普通任务结束，Bash 中 disown 和 disown -h 的运行中任务保留。 用合成提供者运行 TestTerminalBehaviorSwitchesApplyWhenFlipped，检查逐项回写不覆盖其他开关。",
   "notes": "Unix 集成支持 bash 和 zsh；Windows 的命令提示符不上报命令开始，部分提示符交互不可用，PowerShell 依赖行编辑组件。两个设置开关均已接入。 提示符点击移动光标待提供者指针输入接入后恢复（Part of #3284）。",
   "macos": {
     "implementationStatus": "partial",
@@ -17,8 +17,9 @@
       "desktop/internal/localshell/shell_unix_test.go",
       "desktop/internal/localshell/integration_unix_test.go",
       "desktop/internal/termview/session.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
-      "module/terminal/session.go"
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go"
     ]
   },
   "windows": {
@@ -27,8 +28,9 @@
     "evidence": [
       "desktop/internal/localshell/integration_windows.go",
       "desktop/internal/localshell/backend_windows.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
-      "module/terminal/session.go"
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go"
     ]
   },
   "linux": {
@@ -41,8 +43,9 @@
       "desktop/internal/localshell/shell.go",
       "desktop/internal/localshell/shell_unix_test.go",
       "desktop/internal/localshell/integration_unix_test.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
-      "module/terminal/session.go"
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go"
     ]
   }
 }

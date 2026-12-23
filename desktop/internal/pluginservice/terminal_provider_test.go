@@ -3,7 +3,6 @@
 package pluginservice
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -12,54 +11,23 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
-// Compile the native host's test provider with an owned provider ID, not
-// its standalone "test" ID. Use the exact header selected by the Go build.
 func terminalImage(t *testing.T, id string, flags ...string) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	run := func(input []byte, name string, args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.WaitDelay = time.Second
-		cmd.Stdin = bytes.NewReader(input)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", name, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	include := run(nil, "go", "list", "-f", "{{.Dir}}", "github.com/vivaui/viva/capi")
-	source, err := os.ReadFile("../nativeplugin/testdata/terminal.c")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source = bytes.Replace(source, []byte(`\"test\"`), []byte(`\"`+id+`.main\"`), 1)
-	flag := "-shared"
-	if runtime.GOOS == "darwin" {
-		flag = "-dynamiclib"
-	}
-	out := filepath.Join(t.TempDir(), "terminal"+terminalTestExt())
-	header, err := os.ReadFile(filepath.Join(include, "viva.h"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := []string{flag, "-fPIC", "-I../nativeplugin", "-I" + include, "-DTEST_VIVA_SHA256=" + hashHex(header), "-x", "c", "-", "-o", out}
-	run(source, run(nil, "go", "env", "CC"), append(args, flags...)...)
-	image, err := os.ReadFile(out)
+	root := t.TempDir()
+	name := contractfixture.TerminalLibrary(t, root, id, terminalTestExt(), flags...)
+	image, err := os.ReadFile(filepath.Join(root, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,8 +361,25 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	if gotPatch != `{"scrollback":2000}` {
 		t.Fatalf("gotPatch = %q, want {\"scrollback\":2000}", gotPatch)
 	}
+	stale, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus {
+		t.Error("stale update reached the settings owner")
+		return nativeplugin.TerminalOK
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() {
+		if err := stale.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if err := s.Disable(ctx, id, nil); err != nil {
 		t.Fatal(err)
+	}
+	if err := stale.Mount(); !errors.Is(err, ErrBackendSuperseded) {
+		t.Fatalf("mounted stale provider after disable: %v", err)
 	}
 	providers, err = s.EnabledTerminalProviders(ctx)
 	if err != nil || len(providers) != 0 {

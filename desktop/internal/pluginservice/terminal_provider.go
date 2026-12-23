@@ -147,14 +147,18 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 				PluginID: owner.ID, Version: owner.Version, Package: owner.Path,
 				Surface: "terminalProvider:" + provider.ID, View: provider.NativeView, manifest: installed.manifest,
 			}
-			if _, err := s.ResolveNative(ctx, source, NativeCheck); err != nil {
+			admission, err := s.ResolveNative(ctx, source, NativeCheck)
+			if err != nil {
 				return nil, err
 			}
+			key := s.preparationKey(pluginID)
+			generation := admission.generation
 			return nativeplugin.OpenTerminalSettings(ctx, nativeplugin.TerminalSettingsOptions{
 				Package:  source.Package,
 				Library:  source.View.Library,
 				SHA256:   source.View.SHA256,
 				PluginID: source.PluginID,
+				Check:    func() error { return checkTerminalGeneration(key, generation) },
 				Update:   onUpdate,
 				Wake:     wake,
 			})
@@ -335,9 +339,13 @@ func (l *TerminalProviderLoad) check() error {
 			return err
 		}
 	}
+	return checkTerminalGeneration(l.key, l.admission.generation)
+}
+
+func checkTerminalGeneration(key runtimePreparationKey, generation uint64) error {
 	lifecycleCoordinator.mu.Lock()
 	defer lifecycleCoordinator.mu.Unlock()
-	if lifecycleCoordinator.latest[l.key] != l.admission.generation || lifecycleCoordinator.lanes[l.key] != nil {
+	if lifecycleCoordinator.latest[key] != generation || lifecycleCoordinator.lanes[key] != nil {
 		return ErrBackendSuperseded
 	}
 	return nil
