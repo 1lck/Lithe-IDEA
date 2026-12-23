@@ -230,6 +230,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"lsp.builtinNavigation",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
+		"runConfig.selectContextConfiguration",
 		"search.actions",
 		"terminal.parseLinkTarget",
 		"workbench.notifications.reduceReadState",
@@ -395,6 +396,14 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if scheme, err := client.ReduceKeymapSchemes(detachedCtx, KeymapSchemeRequest{Current: map[string][]string{"search.files": {"meta+f"}}}); err != nil || scheme.State.Active != "default" {
 		t.Fatalf("ReduceKeymapSchemes with detached remote workspace = %+v, %v, want default active", scheme, err)
+	}
+	srcPath, sym := "src/App.java", "demo.App"
+	if id, matched, err := client.SelectRunContextConfiguration(detachedCtx, RunContextSelectionRequest{
+		SourcePath: srcPath,
+		Symbol:     sym,
+		Candidates: []RunContextCandidate{{ID: "cfg-1", SourcePath: &srcPath, Symbol: &sym}},
+	}); err != nil || !matched || id != "cfg-1" {
+		t.Fatalf("SelectRunContextConfiguration with detached remote workspace = (%q, %v, %v), want (\"cfg-1\", true, nil)", id, matched, err)
 	}
 }
 

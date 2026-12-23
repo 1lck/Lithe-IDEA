@@ -823,6 +823,7 @@ var payloadOnlyCommands = map[string]bool{
 	"plugins.hostApi.authorize":               true,
 	"plugins.hostApi.describe":                true,
 	"plugins.languageServers.stateRetention":  true,
+	"runConfig.selectContextConfiguration":    true,
 	"search.actions":                          true,
 	"terminal.parseLinkTarget":                true,
 	"text.decode":                             true,

@@ -182,10 +182,11 @@ type Kernel interface {
 	// BuildModelTree lays out a loaded model as the Build tool window's tree (build_tree.go).
 	BuildModelTree(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildModelTreeRequest) (core.BuildModelTree, error)
 	DecodeBuildRun(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunRequest) (core.BuildLaunch, error)
-	// PlanBuildRunEntrypoints, DecodeBuildRunEntrypoints and CreateRunEntrypointConfiguration
-	// run the entrypoint the current file holds (title_run_entrypoints.go).
+	// PlanBuildRunEntrypoints, DecodeBuildRunEntrypoints, SelectRunContextConfiguration and
+	// CreateRunEntrypointConfiguration run the entrypoint the current file holds (title_run_entrypoints.go).
 	PlanBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
 	DecodeBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunEntrypointsRequest) ([]core.BuildRunEntrypoint, error)
+	SelectRunContextConfiguration(ctx context.Context, request core.RunContextSelectionRequest) (string, bool, error)
 	CreateRunEntrypointConfiguration(ctx context.Context, request core.RunEntrypointConfigurationRequest) (string, []core.RunConfigChange, error)
 	ToolchainRegistryOf(ctx context.Context, manifests []json.RawMessage) (core.ToolchainRegistry, error)
 	// ToolchainSettingsViewOf lays out the Toolchains settings list

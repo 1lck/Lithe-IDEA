@@ -76,6 +76,9 @@ type runConfigState struct {
 	currentFile bool
 	// pending is the title bar's Run or Debug waiting for the configurations to be read.
 	pending titleAction
+	// pendingCurrentFile is a Current File Run or Debug requested while currentFile is false
+	// (such as from the editor context menu) that waits for the in-flight configuration refresh.
+	pendingCurrentFile titleAction
 }
 
 // configuration is the listed configuration id, or nil.
@@ -261,6 +264,7 @@ func (a *App) refreshRunConfigurations(p *project) {
 			a.backgroundFailed("run_configuration_refresh", err)
 			s.loading, s.failure = false, err.Error()
 			s.reveal, s.start, s.startAction = "", "", titleActionNone
+			s.pendingCurrentFile = titleActionNone
 			a.settleTitleAction(p)
 			return
 		}
@@ -310,6 +314,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	}
 	if err != nil {
 		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.pendingCurrentFile = titleActionNone
 		if errors.Is(err, context.Canceled) {
 			// log-exempt: 用户取消：项目关闭或刷新被取消时不再记录运行配置刷新失败，也不写入取消文本。
 			return
@@ -320,6 +325,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	}
 	if closing {
 		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.pendingCurrentFile = titleActionNone
 		return
 	}
 	s.failure = ""
@@ -373,6 +379,12 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 			s.selected = *resolved.DefaultRunConfiguration
 		} else if len(s.list) > 0 {
 			s.selected = s.list[0].ID
+		}
+	}
+	if pending := s.pendingCurrentFile; pending != titleActionNone {
+		s.pendingCurrentFile = titleActionNone
+		if a.project == p {
+			a.performCurrentFileAction(p, pending)
 		}
 	}
 }

@@ -1,13 +1,16 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,4 +228,348 @@ func TestCurrentFileUsesAnEditorRunActionWithoutABuildEntrypoint(t *testing.T) {
 	if !slices.Contains(noticeTexts(h.app), want) {
 		t.Fatalf("Run did not invoke the editor entry: notices = %v", noticeTexts(h.app))
 	}
+}
+
+type entrypointCreateSpyKernel struct {
+	Kernel
+	creates  atomic.Int32
+	selects  atomic.Int32
+	onSelect func(context.Context, core.RunContextSelectionRequest) (string, bool, error)
+}
+
+func (k *entrypointCreateSpyKernel) SelectRunContextConfiguration(ctx context.Context, request core.RunContextSelectionRequest) (string, bool, error) {
+	k.selects.Add(1)
+	if k.onSelect != nil {
+		return k.onSelect(ctx, request)
+	}
+	return k.Kernel.SelectRunContextConfiguration(ctx, request)
+}
+
+func (k *entrypointCreateSpyKernel) CreateRunEntrypointConfiguration(ctx context.Context, request core.RunEntrypointConfigurationRequest) (string, []core.RunConfigChange, error) {
+	k.creates.Add(1)
+	return k.Kernel.CreateRunEntrypointConfiguration(ctx, request)
+}
+
+func TestRunOnCurrentFileReusesExistingContextConfiguration(t *testing.T) {
+	h := entrypointHarness(t)
+	spy := &entrypointCreateSpyKernel{Kernel: h.app.kernel}
+	h.app.kernel = spy
+	root := entrypointWorkspace(t)
+	h.open(root)
+	p := h.app.project
+	h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+	awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+		return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+	})
+	openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+	h.app.post(func(a *App) {
+		a.chooseTitleConfiguration(p, "")
+		a.titleRun(p)
+	})
+	first := awaitProcessRun(t, h, p, "Main", nil)
+	if spy.creates.Load() != 1 || spy.selects.Load() != 1 {
+		t.Fatalf("first run creates = %d selects = %d, want 1 and 1", spy.creates.Load(), spy.selects.Load())
+	}
+	localPath := filepath.Join(root, ".lithe", "run", "plugin", "dev.lithe.test.provider-tests.local.toml")
+	raw, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := strings.Replace(string(raw), `name = "Main"`, `name = "Custom Main"`, 1)
+	if renamed == string(raw) {
+		t.Fatalf("expected saved local config to contain name = \"Main\":\n%s", raw)
+	}
+	if err := os.WriteFile(localPath, []byte(renamed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	savedID := p.runConfigs.list[0].ID
+	h.app.post(func(a *App) { a.refreshRunConfigurations(p) })
+	awaitStateWithin(t, h, time.Minute, "the renamed configuration", func() bool {
+		cfg := p.runConfigs.configuration(savedID)
+		return p.runConfigsSettled() && cfg != nil && cfg.Name == "Custom Main"
+	})
+
+	h.app.post(func(a *App) {
+		a.chooseTitleConfiguration(p, "")
+		a.titleRun(p)
+	})
+	awaitProcessRun(t, h, p, "Custom Main", first)
+	if spy.creates.Load() != 1 || spy.selects.Load() != 2 {
+		t.Fatalf("second run creates = %d selects = %d, want 1 and 2 (reuse without rewrite)", spy.creates.Load(), spy.selects.Load())
+	}
+	after, err := os.ReadFile(localPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != renamed {
+		t.Fatalf("second run rewrote local config:\ngot:\n%s\nwant:\n%s", after, renamed)
+	}
+}
+
+func TestRunOnCurrentFileReusesTeamLayerConfiguration(t *testing.T) {
+	h := entrypointHarness(t)
+	root := entrypointWorkspace(t)
+	h.open(root)
+	p := h.app.project
+	h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+	awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+		return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+	})
+	// Generate a valid plugin TOML document via Core's local writer, then relocate it to the
+	// shared project (team) layer so no local configuration exists before Current File runs.
+	ctx := t.Context()
+	plugins := h.app.runConfigPlugins(ctx)
+	instance := p.build.instances[0]
+	teamID, changes, err := h.app.kernel.CreateRunEntrypointConfiguration(ctx, core.RunEntrypointConfigurationRequest{
+		Root: root, Name: "Team Main",
+		Build: core.RunProviderReference{
+			PluginID: instance.PluginID, BuildSystemID: instance.BuildSystemID, Root: instance.Root,
+			Run: "main", ProjectID: instance.Model.Projects[0].ID, Execution: "application", UserArguments: []string{},
+		},
+		Entrypoint: "example.Main",
+		Plugins:    plugins,
+	})
+	if err != nil || len(changes) != 1 || changes[0].Content == nil {
+		t.Fatalf("CreateRunEntrypointConfiguration() = %q, %+v, %v", teamID, changes, err)
+	}
+	teamPath := filepath.Join(root, ".lithe", "run", "plugin", "dev.lithe.test.provider-tests.toml")
+	if err := os.MkdirAll(filepath.Dir(teamPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(teamPath, []byte(*changes[0].Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spy := &entrypointCreateSpyKernel{Kernel: h.app.kernel}
+	h.app.kernel = spy
+	localPath := filepath.Join(root, ".lithe", "run", "plugin", "dev.lithe.test.provider-tests.local.toml")
+	h.app.post(func(a *App) { a.refreshRunConfigurations(p) })
+	awaitStateWithin(t, h, time.Minute, "the team layer configuration", func() bool {
+		cfg := p.runConfigs.configuration(teamID)
+		return p.runConfigsSettled() && cfg != nil && cfg.Name == "Team Main" && cfg.Source == "project"
+	})
+
+	openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+	h.app.post(func(a *App) {
+		a.chooseTitleConfiguration(p, "")
+		a.titleRun(p)
+	})
+	awaitProcessRun(t, h, p, "Team Main", nil)
+	if spy.creates.Load() != 0 {
+		t.Fatalf("creates = %d, want 0 when team layer already defines matching entrypoint", spy.creates.Load())
+	}
+	if _, err := os.Stat(localPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected no local config to be created, stat err = %v", err)
+	}
+}
+
+func TestEntrypointContextSelectionPriorityAndBoundaries(t *testing.T) {
+	client := core.NewClient()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	makeCfg := func(id, source, root, entrypoint string, disabled bool, avail *core.RunAvailability) core.RunConfiguration {
+		ref, err := json.Marshal(core.RunProviderReference{
+			PluginID: "dev.lithe.test.provider", BuildSystemID: "fixture", Root: root,
+			Run: "main", ProjectID: "app", Execution: "application", UserArguments: []string{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		buildRun, err := json.Marshal(map[string]string{"entrypoint": entrypoint})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return core.RunConfiguration{
+			ID: id, Provider: "build.provider", Source: source, Disabled: disabled, Availability: avail,
+			Extensions: map[string]json.RawMessage{"build": ref, "build-run": buildRun},
+		}
+	}
+	found := entrypointFound{
+		instance: buildInstance{
+			BuildInstance: core.BuildInstance{BuildSystemID: "fixture", Root: "Services/App"},
+			PluginID:      "dev.lithe.test.provider",
+		},
+		entry:   core.BuildRunEntrypoint{Run: "main", Entrypoint: "example.Main"},
+		project: core.BuildProject{ID: "app"},
+	}
+
+	t.Run("preferred second match wins", func(t *testing.T) {
+		req, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{
+			makeCfg("user:first", "local", "Services/App", "example.Main", false, nil),
+			makeCfg("user:second", "local", "Services/App", "example.Main", false, nil),
+		}, "user:second", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, matched, err := client.SelectRunContextConfiguration(ctx, req)
+		if err != nil || !matched || id != "user:second" {
+			t.Fatalf("got (%q, %v, %v), want (\"user:second\", true, nil)", id, matched, err)
+		}
+	})
+
+	t.Run("edited generated entry beats unedited generated", func(t *testing.T) {
+		req, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{
+			makeCfg("generated:one", "generated", "Services/App", "example.Main", false, nil),
+			makeCfg("generated:edited", "project", "Services/App", "example.Main", false, nil),
+		}, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, matched, err := client.SelectRunContextConfiguration(ctx, req)
+		if err != nil || !matched || id != "generated:edited" {
+			t.Fatalf("got (%q, %v, %v), want (\"generated:edited\", true, nil)", id, matched, err)
+		}
+	})
+
+	t.Run("disabled and unavailable entries are skipped", func(t *testing.T) {
+		req, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{
+			makeCfg("user:disabled", "local", "Services/App", "example.Main", true, nil),
+			makeCfg("user:unavailable", "local", "Services/App", "example.Main", false, &core.RunAvailability{Status: "unavailable", Code: "missing"}),
+			makeCfg("user:active", "local", "Services/App", "example.Main", false, nil),
+		}, "user:disabled", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, matched, err := client.SelectRunContextConfiguration(ctx, req)
+		if err != nil || !matched || id != "user:active" {
+			t.Fatalf("got (%q, %v, %v), want (\"user:active\", true, nil)", id, matched, err)
+		}
+	})
+
+	t.Run("path case policy applies to source path only", func(t *testing.T) {
+		winFound := found
+		winFound.instance.Root = `Services\App`
+		reqCI, err := entrypointContextSelectionRequest(winFound, []core.RunConfiguration{
+			makeCfg("wrong-symbol", "local", "services/app", "example.main", false, nil),
+			makeCfg("match-path", "local", "services/app", "example.Main", false, nil),
+		}, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, matched, err := client.SelectRunContextConfiguration(ctx, reqCI); err != nil || !matched || id != "match-path" {
+			t.Fatalf("case-insensitive got (%q, %v, %v), want (\"match-path\", true, nil)", id, matched, err)
+		}
+		reqCS, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{
+			makeCfg("wrong-case", "local", "services/app", "example.Main", false, nil),
+		}, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, matched, err := client.SelectRunContextConfiguration(ctx, reqCS); err != nil || matched || id != "" {
+			t.Fatalf("case-sensitive got (%q, %v, %v), want (\"\", false, nil)", id, matched, err)
+		}
+	})
+
+	t.Run("malformed build-run extension reports error and skips symbol", func(t *testing.T) {
+		bad := makeCfg("user:bad", "local", "Services/App", "example.Main", false, nil)
+		bad.Extensions["build-run"] = json.RawMessage(`{invalid`)
+		good := makeCfg("user:good", "local", "Services/App", "example.Main", false, nil)
+		req, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{bad, good}, "", false)
+		if err == nil {
+			t.Fatal("expected decode error for malformed build-run extension")
+		}
+		if id, matched, err := client.SelectRunContextConfiguration(ctx, req); err != nil || !matched || id != "user:good" {
+			t.Fatalf("got (%q, %v, %v), want (\"user:good\", true, nil)", id, matched, err)
+		}
+	})
+}
+
+func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating(t *testing.T) {
+	t.Run("stale selection after document switch is dropped", func(t *testing.T) {
+		h := entrypointHarness(t)
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		spy := &entrypointCreateSpyKernel{
+			Kernel: h.app.kernel,
+			onSelect: func(ctx context.Context, req core.RunContextSelectionRequest) (string, bool, error) {
+				started <- struct{}{}
+				select {
+				case <-release:
+					return "user:main", true, nil
+				case <-ctx.Done():
+					return "", false, ctx.Err()
+				}
+			},
+		}
+		h.app.kernel = spy
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		h.app.post(func(a *App) {
+			a.chooseTitleConfiguration(p, "")
+			a.titleRun(p)
+		})
+		awaitValueWithin(t, h, 15*time.Second, started, "context selection start")
+		openSource(t, h, p, filepath.Join(root, "src", "Util.java"))
+		close(release)
+		awaitStateWithin(t, h, 15*time.Second, "stale selection completion", func() bool {
+			return !p.runConfigs.findingEntrypoint
+		})
+		if p.runConfigs.selected != "" || !p.runConfigs.currentFile || p.build.active() || spy.creates.Load() != 0 {
+			t.Fatalf("stale selection mutated state: selected=%q currentFile=%v active=%v creates=%d",
+				p.runConfigs.selected, p.runConfigs.currentFile, p.build.active(), spy.creates.Load())
+		}
+	})
+
+	t.Run("selection error fails without calling create", func(t *testing.T) {
+		h := entrypointHarness(t)
+		boom := errors.New("fixture context selection failed")
+		spy := &entrypointCreateSpyKernel{
+			Kernel: h.app.kernel,
+			onSelect: func(context.Context, core.RunContextSelectionRequest) (string, bool, error) {
+				return "", false, boom
+			},
+		}
+		h.app.kernel = spy
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		h.app.post(func(a *App) {
+			a.chooseTitleConfiguration(p, "")
+			a.titleRun(p)
+		})
+		awaitStateWithin(t, h, 15*time.Second, "selection error notice", func() bool {
+			return slices.Contains(noticeTexts(h.app), boom.Error()) && !p.runConfigs.findingEntrypoint
+		})
+		if spy.creates.Load() != 0 || p.build.active() {
+			t.Fatalf("selection error fell back to create=%d active=%v", spy.creates.Load(), p.build.active())
+		}
+	})
+
+	t.Run("context menu current file waits for in-flight config refresh", func(t *testing.T) {
+		h := entrypointHarness(t)
+		spy := &entrypointCreateSpyKernel{Kernel: h.app.kernel}
+		h.app.kernel = spy
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.loading = true
+			p.runConfigs.generation++
+			a.performCurrentFileAction(p, titleActionRun)
+			if p.runConfigs.pendingCurrentFile != titleActionRun || p.runConfigs.pending != titleActionNone {
+				t.Errorf("expected pendingCurrentFile=run pending=none, got %v / %v", p.runConfigs.pendingCurrentFile, p.runConfigs.pending)
+			}
+			a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{}, nil)
+		})
+		awaitProcessRun(t, h, p, "Main", nil)
+		if spy.selects.Load() != 1 || spy.creates.Load() != 1 {
+			t.Fatalf("after refresh selects=%d creates=%d, want 1 and 1", spy.selects.Load(), spy.creates.Load())
+		}
+	})
 }
