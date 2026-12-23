@@ -215,7 +215,7 @@ func TestEditorEditsCarryVersionAndMapFailures(t *testing.T) {
 		`{"range":{"start":{"line":0,"column":1},"end":{"line":1,"column":1}},"text":"x"}`,
 	} {
 		_, refusal = respond(t, service, "a", "editor/applyEdits", `{`+contextJSONOf(workspace)+`,"documentID":"d1","expectedVersion":3,"edits":[`+bad+`]}`)
-		if refusal == nil || refusal.Code != codeInvalidParams {
+		if refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Fatalf("bad range accepted: %+v", refusal)
 		}
 	}
@@ -287,7 +287,7 @@ func TestEditorOpenStaysInsideTheWorkspace(t *testing.T) {
 		t.Fatalf("open request = %+v", got)
 	}
 	for _, path := range []string{"../x", "src/../../x", "/etc/passwd", `src\a.txt`, "link/escape.txt", "link"} {
-		if refused := open(path); refused == nil || refused.Code != codeInvalidParams {
+		if refused := open(path); refused == nil || refused.Code != CodeInvalidParams {
 			t.Errorf("%q: %+v", path, refused)
 		}
 	}
@@ -331,7 +331,7 @@ func TestWindowMessagesAreRateLimitedPerPlugin(t *testing.T) {
 		`{` + contextJSONOf(workspace) + `,"text":"x","actions":["a","b","c","d"]}`,
 		`{` + contextJSONOf(workspace) + `,"text":"x","actions":["` + strings.Repeat("a", 41) + `"]}`,
 	} {
-		if _, refusal = respond(t, service, "c", "window/showError", bad); refusal == nil || refusal.Code != codeInvalidParams {
+		if _, refusal = respond(t, service, "c", "window/showError", bad); refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Errorf("%s: %+v", bad, refusal)
 		}
 	}
@@ -367,7 +367,7 @@ func TestBrowserOpensOnlyHTTPAddresses(t *testing.T) {
 		}
 	}
 	for _, address := range []string{"file:///etc/passwd", "javascript:alert(1)", "ftp://x/y", "http://user:pw@host/", "/relative", "https://"} {
-		if _, refusal := respond(t, service, "a", "browser/openExternal", `{`+contextJSONOf(workspace)+`,"url":"`+address+`"}`); refusal == nil || refusal.Code != codeInvalidParams {
+		if _, refusal := respond(t, service, "a", "browser/openExternal", `{`+contextJSONOf(workspace)+`,"url":"`+address+`"}`); refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Errorf("%s accepted: %+v", address, refusal)
 		}
 	}
@@ -561,7 +561,7 @@ func TestTerminalLimitsAndConsent(t *testing.T) {
 		`"executable":"sh","retainedContextBytes":262145`,
 		`"executable":"sh","cwd":{"rootID":"nope","path":""}`,
 	} {
-		if refused := create(body); refused == nil || (refused.Code != codeInvalidParams) {
+		if refused := create(body); refused == nil || (refused.Code != CodeInvalidParams) {
 			t.Errorf("%s accepted or wrong code: %+v", body, refused)
 		}
 	}

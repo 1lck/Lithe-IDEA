@@ -289,8 +289,8 @@ func TestPluginWorkbenchEditRejectsInvalidRangesWithoutMutating(t *testing.T) {
 				})
 			})
 			var hostErr *pluginservice.HostError
-			if !errors.As(err, &hostErr) || hostErr.Code != "plugin.host.invalidParams" {
-				t.Fatalf("err = %v, want plugin.host.invalidParams", err)
+			if !errors.As(err, &hostErr) || hostErr.Code != pluginservice.CodeInvalidParams {
+				t.Fatalf("err = %v, want %s", err, pluginservice.CodeInvalidParams)
 			}
 			if tc.wantReason != "" && hostErr.Details["reason"] != tc.wantReason {
 				t.Fatalf("details = %+v, want reason %q", hostErr.Details, tc.wantReason)

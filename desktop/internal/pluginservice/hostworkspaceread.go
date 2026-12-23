@@ -124,7 +124,7 @@ func WorkspaceReadError(err error) error {
 		case core.CodeEntryNotFound, core.CodeWorkspaceNotFound:
 			code = CodeNotFound
 		case core.CodeInvalidRequest, core.CodeParseFailed:
-			code = codeInvalidParams
+			code = CodeInvalidParams
 		case core.CodePermissionDenied:
 			code = CodePermissionDenied
 		case core.CodeNotSupported:

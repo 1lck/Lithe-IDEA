@@ -5,13 +5,14 @@
   "capability": "跳转到指定行或行列，并可选择目标整行",
   "owner": "Editor",
   "verification": "从状态栏、右键菜单或快捷键打开跳转，输入行号及行列，检查越界限制、整行选择和含中文与表情的列定位；用后退命令返回原位置。",
-  "notes": "macOS 默认使用命令键加 L，Windows 和 Linux 默认使用控制键加 G；组合输入期间不打断输入法。",
+  "notes": "macOS 默认使用命令键加 L，Windows 和 Linux 默认使用控制键加 G；组合输入期间不打断输入法；CRLF 文档下整行选择和超长列定位停在行尾 \\r\\n 之前（文件末尾无 \\n 的孤立 \\r 保留）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/navigation.go",
       "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/view_test.go",
       "desktop/internal/workbench/navigation.go",
       "desktop/internal/workbench/navigation_test.go",
       "desktop/internal/workbench/editor_menu.go"
@@ -23,6 +24,7 @@
     "evidence": [
       "desktop/internal/core/navigation.go",
       "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/view_test.go",
       "desktop/internal/workbench/navigation.go",
       "desktop/internal/workbench/navigation_test.go",
       "desktop/internal/workbench/editor_menu.go"
@@ -34,6 +36,7 @@
     "evidence": [
       "desktop/internal/core/navigation.go",
       "desktop/internal/editorview/view.go",
+      "desktop/internal/editorview/view_test.go",
       "desktop/internal/workbench/navigation.go",
       "desktop/internal/workbench/navigation_test.go",
       "desktop/internal/workbench/editor_menu.go"

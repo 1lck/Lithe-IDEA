@@ -89,7 +89,7 @@ func failure(code, message string) *pluginhost.Failure {
 }
 
 func invalidParams(err error) *pluginhost.Failure {
-	return failure("plugin.host.invalidParams", err.Error())
+	return failure(CodeInvalidParams, err.Error())
 }
 
 func contextFailure(err error) *pluginhost.Failure {

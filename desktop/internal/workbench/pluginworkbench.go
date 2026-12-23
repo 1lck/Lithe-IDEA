@@ -321,10 +321,10 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
 		if edit.Range.Start.Line < 0 || edit.Range.Start.Column < 0 || edit.Range.End.Line < 0 || edit.Range.End.Column < 0 {
-			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit range is outside the document.")
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "An edit range is outside the document.")
 		}
 		if !utf8.ValidString(edit.Text) {
-			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit contains invalid UTF-8.")
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "An edit contains invalid UTF-8.")
 		}
 		coreEdits = append(coreEdits, core.EditorTextEdit{
 			Range: core.EditorTextRange{
@@ -448,7 +448,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			if needsFullSync {
 				d.sync.full, d.sync.pending = wasFull, wasPending
 			}
-			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "The edits overlap or split a character.")
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeInvalidParams, "The edits overlap or split a character.")
 		}
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
 	})
@@ -479,7 +479,7 @@ func editorEditRejectionError(rejection *core.EditorTextEditRejection) error {
 		details["positionIndex"] = *rejection.PositionIndex
 	}
 	return &pluginservice.HostError{
-		Code:    "plugin.host.invalidParams",
+		Code:    pluginservice.CodeInvalidParams,
 		Message: message,
 		Details: details,
 	}
@@ -564,7 +564,7 @@ func (w pluginWorkbench) Open(ctx context.Context, root string, request pluginse
 		case statErr != nil:
 			return struct{}{}, hostError(pluginservice.CodeNotFound, "The file does not exist.")
 		case info.IsDir():
-			return struct{}{}, hostError("plugin.host.invalidParams", "The resource is a directory.")
+			return struct{}{}, hostError(pluginservice.CodeInvalidParams, "The resource is a directory.")
 		}
 		previous := p.selectedDocument(p.docs.group)
 		finish := func(d *document, openErr error, already bool) {

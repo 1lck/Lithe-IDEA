@@ -36,7 +36,7 @@ const (
 	CodeUnsupportedOption    = "plugin.host.unsupportedOption"
 	CodeTimeout              = "plugin.host.timeout"
 	CodeUnavailable          = "plugin.host.unavailable"
-	codeInvalidParams        = "plugin.host.invalidParams"
+	CodeInvalidParams        = "plugin.host.invalidParams"
 	codeAuthorityUnsupported = "plugin.host.authorityUnsupported"
 )
 

@@ -506,7 +506,7 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 	case "packaged":
 		path, err := pluginhost.ResolveExecutable(entry.Installed.Path, start.Executable.Value)
 		if err != nil {
-			return "", nil, failure("plugin.host.invalidParams", err.Error())
+			return "", nil, failure(CodeInvalidParams, err.Error())
 		}
 		return path, environment, nil
 	case "toolchain":
@@ -526,7 +526,7 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 		}
 		return resolved.Path, environment, nil
 	}
-	return "", nil, failure("plugin.host.invalidParams", "The executable kind is unknown.")
+	return "", nil, failure(CodeInvalidParams, "The executable kind is unknown.")
 }
 
 // runStartFailure maps a Core refusal to the contract's failure: the code is
@@ -535,7 +535,7 @@ func runStartFailure(err error) *pluginhost.Failure {
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) {
 		details, _ := json.Marshal(map[string]string{"code": rejection.Code, "field": rejection.Field})
-		return &pluginhost.Failure{Code: "plugin.host.invalidParams", Message: rejection.Message, Details: details}
+		return &pluginhost.Failure{Code: CodeInvalidParams, Message: rejection.Message, Details: details}
 	}
 	return failure(pluginhost.CodeHostFailure, err.Error())
 }

@@ -331,7 +331,7 @@ func TestRunStopEndsTheRunAndOnlyForItsOwner(t *testing.T) {
 		t.Fatalf("stopping an ended run: %+v", refusal)
 	}
 	// Exactly one of runID and sessionID is named.
-	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{}`); refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if _, refusal := respond(t, h.service, runFixturePlugin, "run/stop", `{}`); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("an empty stop = %+v, want invalidParams", refusal)
 	}
 }
@@ -388,7 +388,7 @@ func TestRunStartRefusals(t *testing.T) {
 	// Core's own code and field travel in details.
 	bad := h.params(t, "print", map[string]any{"label": "bad\nlabel"})
 	_, refusal = respond(t, h.service, runFixturePlugin, "run/start", bad)
-	if refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("a label with a line break = %+v", refusal)
 	}
 	var details struct{ Code, Field string }

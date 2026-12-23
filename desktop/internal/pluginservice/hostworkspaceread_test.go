@@ -101,14 +101,14 @@ func TestWorkspaceReadsUseCoreAndPreservePublicResourceEnvelopes(t *testing.T) {
 	}
 	for _, test := range []struct{ method, path, extra, code string }{
 		{"readFile", "missing", "", CodeNotFound},
-		{"readFile", "../outside", "", codeInvalidParams},
-		{"readFile", "a.txt", `"maximumBytes":131073`, codeInvalidParams},
+		{"readFile", "../outside", "", CodeInvalidParams},
+		{"readFile", "a.txt", `"maximumBytes":131073`, CodeInvalidParams},
 	} {
 		if _, refusal := call("a", test.method, test.path, test.extra); refusal == nil || refusal.Code != test.code {
 			t.Fatalf("%+v = %+v", test, refusal)
 		}
 	}
-	if _, refusal := call("b", "readFile", "a.txt", ""); refusal == nil || refusal.Code != codeInvalidParams {
+	if _, refusal := call("b", "readFile", "a.txt", ""); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("another plugin's root = %+v", refusal)
 	}
 	service.Contexts.Close(workspace.Path)

@@ -165,7 +165,7 @@ func retainedBudget(value *int) (int, *pluginhost.Failure) {
 		return defaultRetainedBytes, nil
 	}
 	if *value < 0 || *value > maximumRetainedBytes {
-		return 0, failure(codeInvalidParams, "retainedContextBytes is 0 to 262144.")
+		return 0, failure(CodeInvalidParams, "retainedContextBytes is 0 to 262144.")
 	}
 	return *value, nil
 }
@@ -184,7 +184,7 @@ func validExecutable(name string) bool {
 // validateTerminal checks the launch data against the contract's limits.
 func validateTerminal(request terminalCreateParams) *pluginhost.Failure {
 	if !validExecutable(request.Executable) {
-		return failure(codeInvalidParams, "executable is an absolute path or a bare command.")
+		return failure(CodeInvalidParams, "executable is an absolute path or a bare command.")
 	}
 	if len(request.Arguments) > maxTerminalArguments {
 		return failure(CodeLimitExceeded, "A terminal takes at most 256 arguments.")
@@ -201,7 +201,7 @@ func validateTerminal(request terminalCreateParams) *pluginhost.Failure {
 	}
 	for name, value := range request.Environment {
 		if name == "" || strings.ContainsAny(name, "=\x00") || strings.HasPrefix(strings.ToUpper(name), terminalReservedVariable) {
-			return failure(codeInvalidParams, "An environment name is empty, has = or is reserved.")
+			return failure(CodeInvalidParams, "An environment name is empty, has = or is reserved.")
 		}
 		total += len(name)
 		if value != nil {
@@ -215,7 +215,7 @@ func validateTerminal(request terminalCreateParams) *pluginhost.Failure {
 		return failure(CodeLimitExceeded, "The launch data is at most 64 KiB.")
 	}
 	if request.Title != "" && (len(request.Title) > maxTerminalTitleBytes || strings.ContainsAny(request.Title, "\r\n\x00") || !utf8.ValidString(request.Title)) {
-		return failure(codeInvalidParams, "title is one line of at most 128 bytes.")
+		return failure(CodeInvalidParams, "title is one line of at most 128 bytes.")
 	}
 	return nil
 }
@@ -240,7 +240,7 @@ func (s *Service) handleTerminalCreate(ctx context.Context, params json.RawMessa
 	if request.Cwd != nil {
 		resolved, err := s.resolveResource(caller.PluginID, workspace, *request.Cwd)
 		if err != nil {
-			return nil, failure(codeInvalidParams, "cwd is not a directory inside the workspace.")
+			return nil, failure(CodeInvalidParams, "cwd is not a directory inside the workspace.")
 		}
 		directory = resolved
 	}

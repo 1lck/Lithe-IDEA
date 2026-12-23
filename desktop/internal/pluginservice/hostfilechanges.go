@@ -234,7 +234,7 @@ func (s *Service) handleWorkspaceTrash(ctx context.Context, host FileChangeHost,
 // The path itself is Core's to check.
 func (s *Service) checkRoot(pluginID string, workspace WorkspaceContext, resource Resource) *pluginhost.Failure {
 	if resource.RootID == "" || resource.RootID != s.Contexts.RootID(pluginID, workspace.Path) {
-		return failure(codeInvalidParams, "The resource is not in a root of the workspace.")
+		return failure(CodeInvalidParams, "The resource is not in a root of the workspace.")
 	}
 	return nil
 }
@@ -256,11 +256,11 @@ func ChangeError(err error) error {
 		case core.CodeEntryNotFound:
 			return &HostError{Code: CodeNotFound, Message: "The resource or the directory that would hold it does not exist."}
 		case core.CodeInvalidRequest:
-			return &HostError{Code: codeInvalidParams, Message: coreErr.Message + "."}
+			return &HostError{Code: CodeInvalidParams, Message: coreErr.Message + "."}
 		case core.CodePermissionDenied:
 			// The directory holding the entry resolves outside the root, which editor/open also
 			// refuses as invalid params.
-			return &HostError{Code: codeInvalidParams, Message: "The resource is not a path inside the workspace."}
+			return &HostError{Code: CodeInvalidParams, Message: "The resource is not a path inside the workspace."}
 		}
 	}
 	return &HostError{Code: CodeFailed, Message: fmt.Sprintf("The change failed: %v", err)}

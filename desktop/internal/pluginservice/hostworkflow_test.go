@@ -261,7 +261,7 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	}
 	// A view of another plugin, or a window the plugin never declared, is Core's refusal.
 	foreign := mustMarshal(map[string]any{"context": workspace.ContextRef, "viewID": "dev.lithe.test.other.explorer"})
-	if _, refusal := respond(t, service, "a", "editor/openView", string(foreign)); refusal == nil || refusal.Code != codeInvalidParams || len(window.views) != 1 {
+	if _, refusal := respond(t, service, "a", "editor/openView", string(foreign)); refusal == nil || refusal.Code != CodeInvalidParams || len(window.views) != 1 {
 		t.Fatalf("undeclared view = %+v, views=%d", refusal, len(window.views))
 	}
 
