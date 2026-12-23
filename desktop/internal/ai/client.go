@@ -1,6 +1,6 @@
 // Package ai is the desktop side of Lithe's AI generation: the commit message (matrix id
-// ai-commit-generation), the editor's inline edit (ai-inline-edit) and the pull request
-// description draft. It mirrors Core's lithe-ai crate. Core names and parses the user's own
+// ai-commit-generation) and the editor's inline edit (ai-inline-edit).
+// It mirrors Core's lithe-ai crate. Core names and parses the user's own
 // Codex or Claude configuration, captures the commit evidence, plans every provider request and
 // decodes every answer; this package reads the files Core names, resolves the credential
 // locator, makes the HTTP call and runs each generation from the first call to the last.
@@ -28,8 +28,6 @@ type Kernel interface {
 	DecodeCommitMessage(ctx context.Context, protocol string, response json.RawMessage, includeBody bool) (string, error)
 	PlanInlineEdit(ctx context.Context, provider InlineEditProvider, model InlineEditModel, edit InlineEdit) (InlineEditPlan, error)
 	DecodeInlineEdit(ctx context.Context, wireProtocol string, response json.RawMessage) (string, error)
-	PlanPullRequest(ctx context.Context, provider PlanProvider, options PullRequestOptions, comparison PullRequestComparison) (HTTPRequest, error)
-	DecodePullRequest(ctx context.Context, protocol string, response json.RawMessage) (title, description string, err error)
 	PlanCompletion(ctx context.Context, provider PlanProvider, options CompletionOptions, system, prompt string) (HTTPRequest, error)
 	DecodeCompletion(ctx context.Context, protocol string, response json.RawMessage) (string, error)
 }

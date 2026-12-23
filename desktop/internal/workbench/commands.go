@@ -185,12 +185,6 @@ func (a *App) commands() []command {
 			continue
 		}
 		id := it.id
-		if id == itemGitHub {
-			add(toolCommandPrefix+id, t.GroupToolWindows, a.text.Tools.GitHubToggle, "", true, func() {
-				a.reduceChrome(core.ToggleChrome(id))
-			})
-			continue
-		}
 		add(toolCommandPrefix+id, t.GroupToolWindows, t.ToggleTool(it.label(a.text)), "", true, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()

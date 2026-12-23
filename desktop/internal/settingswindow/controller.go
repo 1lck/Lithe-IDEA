@@ -422,8 +422,6 @@ type Options struct {
 	FileTypeMappings FileTypeMappingsSource
 	// PluginInstallsClosed releases downloads retained by the settings session.
 	PluginInstallsClosed func()
-	// GitHub is the account the GitHub settings page shows and drives; nil hides the card.
-	GitHub *GitHubAccount
 	// GitIdentity inspects and writes source-backed Git user.name/user.email config; nil hides the card.
 	GitIdentity GitIdentitySource
 	// GitExecution inspects and explicitly edits allowlisted Git execution policy settings.

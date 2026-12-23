@@ -18,7 +18,7 @@
 | --- | --- |
 | 外观与行为 | 常规、网络、编辑器、文件类型映射、目录标记、字体、快捷键和进程终止 |
 | 插件 | 插件的安装、启用和插件自带的选项；一级页面，不属于任何分组 |
-| 版本控制 | 分组本身是目录页；当前有两个并列子页：“Git”（可执行文件、执行策略、作者身份、提交签名、变更标记、行尾 Blame、变更列表、Git 日志上限和 Git 控制台）与“GitHub”（账号连接、设备登录和退出登录）。2026-11-21 之前这些开关直接放在“版本控制”自己的页面上；以后加 SVN 等系统时，新增一个子页，不往 Git 页里塞 |
+| 版本控制 | 分组本身是目录页；当前只有子页“Git”（可执行文件、执行策略、作者身份、提交签名、变更标记、行尾 Blame、变更列表、Git 日志上限和 Git 控制台）。2026-11-21 之前这些开关直接放在“版本控制”自己的页面上；以后加 SVN 等系统时，新增一个子页，不往 Git 页里塞 |
 | 构建、执行、部署 | 分组本身是目录页；固定子页“工具链”（插件声明的全部工具，包括项目 JDK）和“调试器”（单步过滤等调试设置）；插件声明的构建工具页、编译器页按种类排在后面，以及运行配置、服务运行和框架、构建工具注入的配置 |
 | 语言与框架 | 没有固定子页；插件声明的语言页、框架页（语言服务开关、Spring Boot 等框架配置）排在下面，有子页时它成为分组，分组本身是目录页 |
 | 工具 | 终端、搜索（搜索和替换文件大小预算）、控制台（运行、构建和测试控制台的输出编码）、可信位置（本机可信文件夹列表，与工具链共用偏好目录的 toolchains/global.json，#2207 加入）、远程工作区；控制台和可信位置 2026-11-21 前在“构建、执行、部署”下；插件带来的专用工具可以放进对应工具页。日志与诊断不属于设置，它是独立的日志窗口 |
@@ -62,7 +62,7 @@
 - **完整实现三级树。** 未采用。目前“构建工具 → Maven”“服务运行”“框架支持”没有对应的独立页面，为凑树形结构拆页面或放空页会增加没有内容的入口。
 - **“外观与行为 › 更新”独立成页，“关于”只放一张不可编辑的更新卡片。** 2026-11-18 起不再采用。两处显示同一个当前版本和检查状态，用户要在两页之间来回找渠道和发布源；用户决定把整套更新设置迁入“关于”，删除独立更新页。
 - **“版本控制”保持一级页面，Git 的开关直接放在上面。** 2026-11-21 起不再采用。用户决定让“版本控制”和“语言与框架”一样显示总览，Git 的设置搬进“Git”子页；以后加其他版本控制系统时，各自一个子页，目录页一眼能看出有哪些系统。代价是从侧栏进 Git 设置多点一次；Git 控制台和 Git 日志里的设置按钮直接打开 Git 页，不受影响。
-- **GitHub 账号继续放在 Git 页。** 2026-12-07 起不再采用。账号登录属于托管服务，Git 配置属于本地工具；分为并列的 Git 与 GitHub 页后，用户找登录入口不必滚过执行策略与签名配置。代价是侧栏多一个子页，目录与搜索需要同时登记。
+- **在 Git 设置里管理托管服务账号。** Git 配置属于本地工具，托管服务的身份由对应模块管理，见[协作功能归属](../simplification/2026-12-23-github-module-only.md)。
 - **“控制台”“可信位置”放在“构建、执行、部署”下。** 2026-11-21 起不再采用。用户决定移到“工具”：这两页不是构建或运行配置本身，控制台编码对所有控制台生效，可信位置决定项目以什么方式打开，都属于通用工具设置。“构建、执行、部署”目录页因此只列工具链、调试器和插件声明的种类，打开它也不再读取可信文件夹。
 - **规则只写在 `AGENTS.md`。** 未采用。入口文件只保留指向本笔记的提醒，详细规则放在笔记中，避免多份规则漂移。
 
@@ -78,7 +78,7 @@
 
 - `./scripts/desktop/desktop-go.sh test -tags dev -run TestCompactMode ./internal/settingswindow ./internal/workbench`：验证开关、实际布局、偏好保存和恢复。
 
-- `./scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow -count=1`：验证侧栏、面包屑、搜索展开与“关于”排在 AI 之后；`TestBuildKindIsOneRowThatOpensItsPage` 等验证插件页的种类行与分栏页；`TestLanguagesPageListsItsPagesAndOpensThem`、`TestLanguagesPageWithoutPluginPages` 验证“语言与框架”目录页、它的面包屑链接和空页面；`TestLanguagePageDoesNotRepeatItsDirectoryRow` 验证语言页不重复目录行；`TestVersionControlPageListsGitAndGitHubAndOpensThem`、`TestGitAndGitHubAreThePagesOfTheVersionControlGroup` 验证“版本控制”目录页、Git/GitHub 子页和面包屑；`TestGitHubPageAccountAndDeviceFlowActions` 验证独立账号页的登录、浏览器打开、取消、退出和稳定页面标识；`TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace`、`TestBuildDirectoryListsOnlyItsOwnPages` 验证工具分组的五个子页和构建目录页只列自己的子页。
+- `./scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow -count=1`：验证侧栏、面包屑、搜索展开与“关于”排在 AI 之后；`TestBuildKindIsOneRowThatOpensItsPage` 等验证插件页的种类行与分栏页；`TestLanguagesPageListsItsPagesAndOpensThem`、`TestLanguagesPageWithoutPluginPages` 验证“语言与框架”目录页、它的面包屑链接和空页面；`TestLanguagePageDoesNotRepeatItsDirectoryRow` 验证语言页不重复目录行；`TestVersionControlPageListsAndOpensGit`、`TestGitIsTheOnlyPageOfTheVersionControlGroup` 验证“版本控制”目录页、Git 子页和面包屑；`TestToolsGroupHoldsTerminalSearchConsoleTrustedLocationsAndRemoteWorkspace`、`TestBuildDirectoryListsOnlyItsOwnPages` 验证工具分组的五个子页和构建目录页只列自己的子页。
 - 实机打开设置窗口：确认侧栏分组、面包屑，以及从其它入口跳转到某个页面时展开所属分组。
 
 ## 适用范围

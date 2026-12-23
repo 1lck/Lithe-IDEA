@@ -227,7 +227,6 @@ func (a *App) endPaint() {
 	a.endAgentHistoryFrame()
 	a.endAgentRecordFrame()
 	a.endAgentChatFrame()
-	a.endGitHubMarkdownFrame()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
@@ -281,19 +280,12 @@ func (a *App) workbench() {
 	// the main column.
 	m := a.chromeMetrics()
 	a.layout.insetH = m.titleHeight + statusBarHeight + a.sessions.stripHeight()
-	// Use the inbox's compact default without changing the shared splitter preference.
-	left := a.layout.left
-	github := catalogIndex[itemGitHub]
-	if _, saved := a.layoutMemory.size(layoutShellLeft); !saved && left == shellLeftDefault && a.pullRequests.inbox.open &&
-		(open[slotLeftTop] == github || open[slotLeftBottom] == github) {
-		left = 352
-	}
 	if a.toolStripesShown() {
 		a.layout.insetW = 2 * m.stripeWidth
 	} else {
 		a.layout.insetW = 0
 	}
-	plan := a.layout.arrangeWithLeft(ui.PageBounds(), open, left)
+	plan := a.layout.arrange(ui.PageBounds(), open)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
 	hidden := slotCount

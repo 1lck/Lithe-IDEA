@@ -777,16 +777,6 @@
       ]
     },
     {
-      "id": "ai.pullRequestNumber",
-      "description": "Windows UI: ai.pullRequestNumber",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
       "id": "ai.recent",
       "description": "Windows UI: ai.recent",
       "platforms": [
@@ -3041,86 +3031,6 @@
       }
     },
     {
-      "id": "commandPalette.actions.githubCheckAuth.label",
-      "description": "Windows UI: commandPalette.actions.github-check-auth.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-check-auth.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubNewIssue.label",
-      "description": "Windows UI: commandPalette.actions.github-new-issue.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-new-issue.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubNewPullRequest.label",
-      "description": "Windows UI: commandPalette.actions.github-new-pull-request.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-new-pull-request.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubRefresh.label",
-      "description": "Windows UI: commandPalette.actions.github-refresh.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-refresh.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubRunWorkflow.label",
-      "description": "Windows UI: commandPalette.actions.github-run-workflow.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-run-workflow.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubShowActions.label",
-      "description": "Windows UI: commandPalette.actions.github-show-actions.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-show-actions.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubShowIssues.label",
-      "description": "Windows UI: commandPalette.actions.github-show-issues.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-show-issues.label"
-      }
-    },
-    {
-      "id": "commandPalette.actions.githubShowPullRequests.label",
-      "description": "Windows UI: commandPalette.actions.github-show-pull-requests.label",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "commandPalette.actions.github-show-pull-requests.label"
-      }
-    },
-    {
       "id": "commandPalette.actions.goToLine.label",
       "description": "Windows UI: commandPalette.actions.go-to-line.label",
       "platforms": [
@@ -4380,13 +4290,6 @@
     {
       "id": "commandPalette.categories.Git",
       "description": "Windows UI: commandPalette.categories.Git",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "commandPalette.categories.GitHub",
-      "description": "Windows UI: commandPalette.categories.GitHub",
       "platforms": [
         "windows"
       ]
@@ -11348,430 +11251,6 @@
       "parameters": {
         "path": "string"
       }
-    },
-    {
-      "id": "desktop.github.approve",
-      "description": "Pull-request detail button: submit an approving review",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.branchExists",
-      "description": "Pull-request checkout review: the proposed local branch already exists",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.cancelSignIn",
-      "description": "Button that stops the GitHub device sign-in",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkFailed",
-      "description": "PR panel: a completed check that failed, timed out, was cancelled or needs action",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkPassed",
-      "description": "PR panel: a completed check that succeeded",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkRunning",
-      "description": "PR panel: a check that has not completed",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkSkipped",
-      "description": "PR panel: a completed check that was skipped or is neutral",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkUnknown",
-      "description": "PR panel: a completed check whose conclusion the panel does not know",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkedOut",
-      "description": "Notice after a pull request was checked out to a local branch",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "branch": "string"
-      }
-    },
-    {
-      "id": "desktop.github.checkedOutHint",
-      "description": "Pull-request detail: a checkout just finished",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checkoutBranch",
-      "description": "Pull-request checkout review: the local branch Core proposes",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "branch": "string"
-      }
-    },
-    {
-      "id": "desktop.github.checks",
-      "description": "PR panel: section title of the head commit's checks (check runs and commit statuses)",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.checksUnavailable",
-      "description": "PR panel: checks cannot be read because the pull request has no head commit SHA",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.comment",
-      "description": "Button that posts the comment typed in the pull-request panel",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.confirmCheckout",
-      "description": "Pull-request checkout review: run the reviewed checkout",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.createDetached",
-      "description": "Create pull request dialog: HEAD is detached",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.createPullRequest",
-      "description": "Create pull request dialog: create the pull request",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.createUnpublished",
-      "description": "Create pull request dialog: the branch has commits its remote does not have",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.denied",
-      "description": "Device sign-in failure: the user refused",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.draft",
-      "description": "Pull-request row marker for a draft",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.draftChoice",
-      "description": "Create pull request dialog: start as a draft",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.draftFailed",
-      "description": "Notice when the AI draft of a pull request description failed",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.github.draftNoProvider",
-      "description": "Notice when no AI provider can draft a pull request description",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.enterCode",
-      "description": "GitHub device sign-in: asks the user to type the code on GitHub",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.expired",
-      "description": "Device sign-in failure: the code expired",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.failed",
-      "description": "Device sign-in failure with the reason",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.github.filter.closed",
-      "description": "Pull-request panel filter: closed pull requests",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.filter.open",
-      "description": "Pull-request panel filter: open pull requests",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.generateDescription",
-      "description": "Create pull request dialog: draft the title and description with the AI provider",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.loading",
-      "description": "Pull-request panel while the list is read",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.newPullRequest",
-      "description": "Pull-request panel button and title of the create dialog",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.noChecks",
-      "description": "PR panel: the head commit has no checks",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.noPullRequests",
-      "description": "Pull-request panel when the filter matches nothing",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.noReviewThreads",
-      "description": "PR panel: the pull request has no line review comments",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.openFailed",
-      "description": "Notice when the pull request page could not be opened in the browser",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.github.openInBrowser",
-      "description": "Pull-request detail button: open the page on GitHub",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.prBody",
-      "description": "Create pull request dialog: description field",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.prBranches",
-      "description": "Create pull request dialog: the head and base branches",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "head": "string",
-        "base": "string"
-      }
-    },
-    {
-      "id": "desktop.github.prTitle",
-      "description": "Create pull request dialog: title field",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.publishBranch",
-      "description": "Create pull request dialog: publish the checkout's branch so a pull request can be made from it",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.publishDivergent",
-      "description": "Publish branch: the remote branch differs and the Push dialog must decide",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.pullRequests",
-      "description": "Git log menu item and title of the pull-request panel",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.reply",
-      "description": "Label and placeholder of the reply field of a pull request",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.requestChanges",
-      "description": "Pull-request detail button: submit a review requesting changes",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.reviewCheckout",
-      "description": "Pull-request detail button: ask Core for the checkout of the head branch",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.reviewNeedsBody",
-      "description": "Pull-request review: requesting changes needs a comment",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.reviewThreads",
-      "description": "PR panel: section title of the line review threads, grouped by file",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.settingsHelp",
-      "description": "Help under the GitHub account card title",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.settingsTitle",
-      "description": "Title of the GitHub account card on the Git settings page",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.signIn",
-      "description": "Button that starts the GitHub device sign-in",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.signInFirst",
-      "description": "Pull-request panel: the account must sign in before the list loads",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.signOut",
-      "description": "Button that removes the stored GitHub token",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.signOutFailed",
-      "description": "Notice when the stored GitHub token could not be removed",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "desktop.github.threadLine",
-      "description": "PR panel: a review thread's line, opens the file at it",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "line": "string"
-      }
-    },
-    {
-      "id": "desktop.github.threadOutdated",
-      "description": "PR panel: a review thread whose line is gone (its anchor is outdated)",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.unavailable",
-      "description": "Pull-request panel: GitHub cannot be reached from this build",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.working",
-      "description": "GitHub account card while the sign-in starts or validates",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.history.close",
@@ -27490,13 +26969,6 @@
       ]
     },
     {
-      "id": "git.diff.viewOnGitHub",
-      "description": "Windows UI: git.diff.viewOnGitHub",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
       "id": "git.diff.worktree",
       "description": "Windows UI: git.diff.worktree",
       "platforms": [
@@ -33615,2428 +33087,6 @@
       ]
     },
     {
-      "id": "github.actionRunActions",
-      "description": "Windows UI: github.actionRunActions",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.actions",
-      "description": "Windows UI: github.actions",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.activity",
-      "description": "Windows UI: github.activity",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.addAssignee",
-      "description": "Windows UI: github.addAssignee",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.addComment",
-      "description": "Windows UI: github.addComment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.added",
-      "description": "Windows UI: github.added",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.aiDraftUnusable",
-      "description": "Windows UI: github.aiDraftUnusable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.all",
-      "description": "Windows UI: github.all",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.allIssues",
-      "description": "Windows UI: github.allIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.allRuns",
-      "description": "Windows UI: github.allRuns",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.approve",
-      "description": "Windows UI: github.approve",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.approvePullRequest",
-      "description": "Windows UI: github.approvePullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.assigned",
-      "description": "Windows UI: github.assigned",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.assignees",
-      "description": "Windows UI: github.assignees",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.author",
-      "description": "Windows UI: github.author",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.base",
-      "description": "Windows UI: github.base",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.behindBase",
-      "description": "Windows UI: github.behindBase",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.blockCommands",
-      "description": "Windows UI: github.blockCommands",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.blocked",
-      "description": "Windows UI: github.blocked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.branch",
-      "description": "Windows UI: github.branch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.branchNameCopied",
-      "description": "Windows UI: github.branchNameCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.branchNameUnavailable",
-      "description": "Windows UI: github.branchNameUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.branches",
-      "description": "Windows UI: github.branches",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.browseRepository",
-      "description": "Windows UI: github.browseRepository",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.cancel",
-      "description": "Windows UI: github.cancel",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.cancelled",
-      "description": "Windows UI: github.cancelled",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.changedFiles",
-      "description": "Windows UI: github.changedFiles",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.changes",
-      "description": "Windows UI: github.changes",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.changesRequested",
-      "description": "Windows UI: github.changesRequested",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.changesRequestedLower",
-      "description": "Windows UI: github.changesRequestedLower",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.check",
-      "description": "Windows UI: github.check",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.checkedOutPr",
-      "description": "Windows UI: github.checkedOutPr",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.checkingAccount",
-      "description": "Windows UI: github.checkingAccount",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.checkoutBranch",
-      "description": "Windows UI: github.checkoutBranch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.checks",
-      "description": "Windows UI: github.checks",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.checksPassed",
-      "description": "Windows UI: github.checksPassed",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.checksPassedWithConflicts",
-      "description": "Windows UI: github.checksPassedWithConflicts",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.checksPending",
-      "description": "Windows UI: github.checksPending",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.chooseBase",
-      "description": "Windows UI: github.chooseBase",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseBaseBranch",
-      "description": "Windows UI: github.chooseBaseBranch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseBranchOrTag",
-      "description": "Windows UI: github.chooseBranchOrTag",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseHead",
-      "description": "Windows UI: github.chooseHead",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseHeadBranch",
-      "description": "Windows UI: github.chooseHeadBranch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseLabels",
-      "description": "Windows UI: github.chooseLabels",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseWorkflow",
-      "description": "Windows UI: github.chooseWorkflow",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseWorkflowDescription",
-      "description": "Windows UI: github.chooseWorkflowDescription",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.chooseWorkflowRef",
-      "description": "Windows UI: github.chooseWorkflowRef",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.close",
-      "description": "Windows UI: github.close",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closeAsNotPlanned",
-      "description": "Windows UI: github.closeAsNotPlanned",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closePr",
-      "description": "Windows UI: github.closePr",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closePullRequest",
-      "description": "Windows UI: github.closePullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closePullRequestConfirm",
-      "description": "Windows UI: github.closePullRequestConfirm",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closedAgo",
-      "description": "Windows UI: github.closedAgo",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "time": "string"
-      }
-    },
-    {
-      "id": "github.closedBy",
-      "description": "Windows UI: github.closedBy",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "author": "string"
-      }
-    },
-    {
-      "id": "github.closedIssues",
-      "description": "Windows UI: github.closedIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.closing",
-      "description": "Windows UI: github.closing",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.collapseDiffForFile",
-      "description": "Windows UI: github.collapseDiffForFile",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "path": "string"
-      }
-    },
-    {
-      "id": "github.comment",
-      "description": "Windows UI: github.comment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commentActions",
-      "description": "Windows UI: github.commentActions",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commentAdded",
-      "description": "Windows UI: github.commentAdded",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commentDeleted",
-      "description": "Windows UI: github.commentDeleted",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commentUpdated",
-      "description": "Windows UI: github.commentUpdated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commenting",
-      "description": "Windows UI: github.commenting",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commentsCount",
-      "description": "Windows UI: github.commentsCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.commit",
-      "description": "Windows UI: github.commit",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commitDiffUnavailable",
-      "description": "Windows UI: github.commitDiffUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.commitShaCopied",
-      "description": "Windows UI: github.commitShaCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.connectGitHub",
-      "description": "Windows UI: github.connectGitHub",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.conversationLocked",
-      "description": "Windows UI: github.conversationLocked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyBranchName",
-      "description": "Windows UI: github.copyBranchName",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyCommitSha",
-      "description": "Windows UI: github.copyCommitSha",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyFailed",
-      "description": "Windows UI: github.copyFailed",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "error": "string"
-      }
-    },
-    {
-      "id": "github.copyFullCommitSha",
-      "description": "Windows UI: github.copyFullCommitSha",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyJobLogs",
-      "description": "Windows UI: github.copyJobLogs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyLink",
-      "description": "Windows UI: github.copyLink",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.copyTitle",
-      "description": "Windows UI: github.copyTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.couldNotLoadNotifications",
-      "description": "Windows UI: github.couldNotLoadNotifications",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.couldNotMatchNotificationActionsRun",
-      "description": "Windows UI: github.couldNotMatchNotificationActionsRun",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.create",
-      "description": "Windows UI: github.create",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.createDraftPullRequest",
-      "description": "Windows UI: github.createDraftPullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.created",
-      "description": "Windows UI: github.created",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.creating",
-      "description": "Windows UI: github.creating",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.delete",
-      "description": "Windows UI: github.delete",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.deleteComment",
-      "description": "Windows UI: github.deleteComment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.deleteCommentConfirm",
-      "description": "Windows UI: github.deleteCommentConfirm",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.deleted",
-      "description": "Windows UI: github.deleted",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.describeRequestedChanges",
-      "description": "Windows UI: github.describeRequestedChanges",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.description",
-      "description": "Windows UI: github.description",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.draft",
-      "description": "Windows UI: github.draft",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.edit",
-      "description": "Windows UI: github.edit",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.editCommentPlaceholder",
-      "description": "Windows UI: github.editCommentPlaceholder",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.editDescription",
-      "description": "Windows UI: github.editDescription",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.editTitle",
-      "description": "Windows UI: github.editTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.edited",
-      "description": "Windows UI: github.edited",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.enableSidebarSections",
-      "description": "Windows UI: github.enableSidebarSections",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.event",
-      "description": "Windows UI: github.event",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.expandDiffForFile",
-      "description": "Windows UI: github.expandDiffForFile",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "path": "string"
-      }
-    },
-    {
-      "id": "github.failed",
-      "description": "Windows UI: github.failed",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.failedCheckoutPr",
-      "description": "Windows UI: github.failedCheckoutPr",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.failedClosePullRequest",
-      "description": "Windows UI: github.failedClosePullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.failedResolveActionsRun",
-      "description": "Windows UI: github.failedResolveActionsRun",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.failedUpdatePullRequest",
-      "description": "Windows UI: github.failedUpdatePullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.filesChanged",
-      "description": "Windows UI: github.filesChanged",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.filesCount",
-      "description": "Windows UI: github.filesCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.filterLabel",
-      "description": "Windows UI: github.filterLabel",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "label": "string"
-      }
-    },
-    {
-      "id": "github.filterSection",
-      "description": "Windows UI: github.filterSection",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "section": "string"
-      }
-    },
-    {
-      "id": "github.filteredFilesCount",
-      "description": "Windows UI: github.filteredFilesCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "shown": "string",
-        "total": "string"
-      }
-    },
-    {
-      "id": "github.fromPath",
-      "description": "Windows UI: github.fromPath",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "path": "string"
-      }
-    },
-    {
-      "id": "github.generate",
-      "description": "Windows UI: github.generate",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.generating",
-      "description": "Windows UI: github.generating",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.githubUsername",
-      "description": "Windows UI: github.githubUsername",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.hasConflicts",
-      "description": "Windows UI: github.hasConflicts",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.head",
-      "description": "Windows UI: github.head",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.hideChangedFiles",
-      "description": "Windows UI: github.hideChangedFiles",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.hideLogSearch",
-      "description": "Windows UI: github.hideLogSearch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.inProgress",
-      "description": "Windows UI: github.inProgress",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.inRepository",
-      "description": "Windows UI: github.inRepository",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "repository": "string"
-      }
-    },
-    {
-      "id": "github.invalidDiffFilePath",
-      "description": "Windows UI: github.invalidDiffFilePath",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueActions",
-      "description": "Windows UI: github.issueActions",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueClosed",
-      "description": "Windows UI: github.issueClosed",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueCreated",
-      "description": "Windows UI: github.issueCreated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueDraftGenerated",
-      "description": "Windows UI: github.issueDraftGenerated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueLinkCopied",
-      "description": "Windows UI: github.issueLinkCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueLinkUnavailable",
-      "description": "Windows UI: github.issueLinkUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueLocked",
-      "description": "Windows UI: github.issueLocked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueMilestone",
-      "description": "Windows UI: github.issueMilestone",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueReopened",
-      "description": "Windows UI: github.issueReopened",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueTitle",
-      "description": "Windows UI: github.issueTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueType",
-      "description": "Windows UI: github.issueType",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueUnlocked",
-      "description": "Windows UI: github.issueUnlocked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issueUpdated",
-      "description": "Windows UI: github.issueUpdated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.issues",
-      "description": "Windows UI: github.issues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.itemByAuthor",
-      "description": "Windows UI: github.itemByAuthor",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "author": "string",
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.jobsCount",
-      "description": "Windows UI: github.jobsCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.jobsFailed",
-      "description": "Windows UI: github.jobsFailed",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.jobsRunning",
-      "description": "Windows UI: github.jobsRunning",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.labels",
-      "description": "Windows UI: github.labels",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.labelsCount",
-      "description": "Windows UI: github.labelsCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.leaveComment",
-      "description": "Windows UI: github.leaveComment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.linked",
-      "description": "Windows UI: github.linked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.linkedIssues",
-      "description": "Windows UI: github.linkedIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loading",
-      "description": "Windows UI: github.loading",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingActionRun",
-      "description": "Windows UI: github.loadingActionRun",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingActivity",
-      "description": "Windows UI: github.loadingActivity",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingDiff",
-      "description": "Windows UI: github.loadingDiff",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingFileDiff",
-      "description": "Windows UI: github.loadingFileDiff",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingIssue",
-      "description": "Windows UI: github.loadingIssue",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingIssues",
-      "description": "Windows UI: github.loadingIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingJobLogs",
-      "description": "Windows UI: github.loadingJobLogs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingLabels",
-      "description": "Windows UI: github.loadingLabels",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingLogs",
-      "description": "Windows UI: github.loadingLogs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingMoreActivityItems",
-      "description": "Windows UI: github.loadingMoreActivityItems",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.loadingMoreComments",
-      "description": "Windows UI: github.loadingMoreComments",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.loadingMoreJobs",
-      "description": "Windows UI: github.loadingMoreJobs",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.loadingNotifications",
-      "description": "Windows UI: github.loadingNotifications",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingPr",
-      "description": "Windows UI: github.loadingPr",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.loadingPullRequests",
-      "description": "Windows UI: github.loadingPullRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.loadingWorkflowRuns",
-      "description": "Windows UI: github.loadingWorkflowRuns",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.lockAsOffTopic",
-      "description": "Windows UI: github.lockAsOffTopic",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.lockAsResolved",
-      "description": "Windows UI: github.lockAsResolved",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.lockAsSpam",
-      "description": "Windows UI: github.lockAsSpam",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.lockAsTooHeated",
-      "description": "Windows UI: github.lockAsTooHeated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.locked",
-      "description": "Windows UI: github.locked",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.lockedAs",
-      "description": "Windows UI: github.lockedAs",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
-      "id": "github.logsAvailableAfterJobFinishes",
-      "description": "Windows UI: github.logsAvailableAfterJobFinishes",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommand.bulletList",
-      "description": "Windows UI: github.markdownCommand.bullet-list",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.bullet-list"
-      }
-    },
-    {
-      "id": "github.markdownCommand.codeBlock",
-      "description": "Windows UI: github.markdownCommand.code-block",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.code-block"
-      }
-    },
-    {
-      "id": "github.markdownCommand.divider",
-      "description": "Windows UI: github.markdownCommand.divider",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommand.heading1",
-      "description": "Windows UI: github.markdownCommand.heading-1",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.heading-1"
-      }
-    },
-    {
-      "id": "github.markdownCommand.heading2",
-      "description": "Windows UI: github.markdownCommand.heading-2",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.heading-2"
-      }
-    },
-    {
-      "id": "github.markdownCommand.heading3",
-      "description": "Windows UI: github.markdownCommand.heading-3",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.heading-3"
-      }
-    },
-    {
-      "id": "github.markdownCommand.numberedList",
-      "description": "Windows UI: github.markdownCommand.numbered-list",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.numbered-list"
-      }
-    },
-    {
-      "id": "github.markdownCommand.paragraph",
-      "description": "Windows UI: github.markdownCommand.paragraph",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommand.quote",
-      "description": "Windows UI: github.markdownCommand.quote",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommand.table",
-      "description": "Windows UI: github.markdownCommand.table",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommand.taskList",
-      "description": "Windows UI: github.markdownCommand.task-list",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommand.task-list"
-      }
-    },
-    {
-      "id": "github.markdownCommandGroup.basicBlocks",
-      "description": "Windows UI: github.markdownCommandGroup.basic blocks",
-      "platforms": [
-        "windows"
-      ],
-      "windows": {
-        "key": "github.markdownCommandGroup.basic blocks"
-      }
-    },
-    {
-      "id": "github.markdownCommandGroup.insert",
-      "description": "Windows UI: github.markdownCommandGroup.insert",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownCommandGroup.lists",
-      "description": "Windows UI: github.markdownCommandGroup.lists",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownEditor",
-      "description": "Windows UI: github.markdownEditor",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.markdownRenderNeedsFix",
-      "description": "Windows UI: github.markdownRenderNeedsFix",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "error": "string"
-      }
-    },
-    {
-      "id": "github.merge",
-      "description": "Windows UI: github.merge",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.mergePullRequest",
-      "description": "Windows UI: github.mergePullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.milestone",
-      "description": "Windows UI: github.milestone",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.modified",
-      "description": "Windows UI: github.modified",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.myPrs",
-      "description": "Windows UI: github.myPrs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.newIssue",
-      "description": "Windows UI: github.newIssue",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.newPullRequest",
-      "description": "Windows UI: github.newPullRequest",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noActivity",
-      "description": "Windows UI: github.noActivity",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noAssignees",
-      "description": "Windows UI: github.noAssignees",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noChecksReported",
-      "description": "Windows UI: github.noChecksReported",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noCommentsYet",
-      "description": "Windows UI: github.noCommentsYet",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noDescriptionProvided",
-      "description": "Windows UI: github.noDescriptionProvided",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noDiffHunksForFile",
-      "description": "Windows UI: github.noDiffHunksForFile",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noFileChanges",
-      "description": "Windows UI: github.noFileChanges",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noFilesMatchFilters",
-      "description": "Windows UI: github.noFilesMatchFilters",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noIssues",
-      "description": "Windows UI: github.noIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noLabels",
-      "description": "Windows UI: github.noLabels",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noLogLinesMatchSearch",
-      "description": "Windows UI: github.noLogLinesMatchSearch",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noLogsAvailableForStep",
-      "description": "Windows UI: github.noLogsAvailableForStep",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMatchingBlocks",
-      "description": "Windows UI: github.noMatchingBlocks",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMatchingIssues",
-      "description": "Windows UI: github.noMatchingIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMatchingLabels",
-      "description": "Windows UI: github.noMatchingLabels",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMatchingPullRequests",
-      "description": "Windows UI: github.noMatchingPullRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMatchingWorkflowRuns",
-      "description": "Windows UI: github.noMatchingWorkflowRuns",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noMilestone",
-      "description": "Windows UI: github.noMilestone",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noPullRequests",
-      "description": "Windows UI: github.noPullRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noRepositorySelected",
-      "description": "Windows UI: github.noRepositorySelected",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noReviewers",
-      "description": "Windows UI: github.noReviewers",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noStepsReported",
-      "description": "Windows UI: github.noStepsReported",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noType",
-      "description": "Windows UI: github.noType",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noUnreadNotifications",
-      "description": "Windows UI: github.noUnreadNotifications",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.noWorkflowRuns",
-      "description": "Windows UI: github.noWorkflowRuns",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.none",
-      "description": "Windows UI: github.none",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notAuthenticated",
-      "description": "Windows UI: github.notAuthenticated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notAuthenticatedDescription",
-      "description": "Windows UI: github.notAuthenticatedDescription",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notConnected",
-      "description": "Windows UI: github.notConnected",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notConnectedDescription",
-      "description": "Windows UI: github.notConnectedDescription",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notifications",
-      "description": "Windows UI: github.notifications",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.notificationsCount",
-      "description": "Windows UI: github.notificationsCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.open",
-      "description": "Windows UI: github.open",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openAttachment",
-      "description": "Windows UI: github.openAttachment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openChangedFilesForPr",
-      "description": "Windows UI: github.openChangedFilesForPr",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.openCommitInBrowser",
-      "description": "Windows UI: github.openCommitInBrowser",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openCommitOnGitHub",
-      "description": "Windows UI: github.openCommitOnGitHub",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openCommitSha",
-      "description": "Windows UI: github.openCommitSha",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "sha": "string"
-      }
-    },
-    {
-      "id": "github.openIssues",
-      "description": "Windows UI: github.openIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openOnGitHub",
-      "description": "Windows UI: github.openOnGitHub",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openPr",
-      "description": "Windows UI: github.openPr",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openPrs",
-      "description": "Windows UI: github.openPrs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.openedAgo",
-      "description": "Windows UI: github.openedAgo",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "time": "string"
-      }
-    },
-    {
-      "id": "github.optionalReviewNote",
-      "description": "Windows UI: github.optionalReviewNote",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.overview",
-      "description": "Windows UI: github.overview",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.partialChecksPassed",
-      "description": "Windows UI: github.partialChecksPassed",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "passed": "string",
-        "total": "string"
-      }
-    },
-    {
-      "id": "github.patchErrors",
-      "description": "Windows UI: github.patchErrors",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.pendingCheck",
-      "description": "Windows UI: github.pendingCheck",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pendingChecks",
-      "description": "Windows UI: github.pendingChecks",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.peopleCount",
-      "description": "Windows UI: github.peopleCount",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "count": "string"
-      }
-    },
-    {
-      "id": "github.prCheckoutBranchLabel",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Local branch: ",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutChanged",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "The checkout or origin remote changed. Review the pull request checkout again.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutChecking",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Checking pull request checkout…",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutConfirmDescription",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Fetch the pull request and create a local branch. Existing branches will not be reset.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutConfirmTitle",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Check out pull request?",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutConflict",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "The pull request branch already exists. Rename or remove it before retrying.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prCheckoutInspectFailed",
-      "description": "GitHub pull request checkout",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Could not check the pull request checkout. Check the repository and try again.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "github.prDraftGenerated",
-      "description": "Windows UI: github.prDraftGenerated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.prLinkCopied",
-      "description": "Windows UI: github.prLinkCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.prLinkUnavailable",
-      "description": "Windows UI: github.prLinkUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestActionFailed",
-      "description": "Windows UI: github.pullRequestActionFailed",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestActions",
-      "description": "Windows UI: github.pullRequestActions",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestApproved",
-      "description": "Windows UI: github.pullRequestApproved",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestClosed",
-      "description": "Windows UI: github.pullRequestClosed",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestCreated",
-      "description": "Windows UI: github.pullRequestCreated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestMerged",
-      "description": "Windows UI: github.pullRequestMerged",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestNumber",
-      "description": "Windows UI: github.pullRequestNumber",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.pullRequestTitle",
-      "description": "Windows UI: github.pullRequestTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequestUpdated",
-      "description": "Windows UI: github.pullRequestUpdated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.pullRequests",
-      "description": "Windows UI: github.pullRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.queued",
-      "description": "Windows UI: github.queued",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.readyToMerge",
-      "description": "Windows UI: github.readyToMerge",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.ref",
-      "description": "Windows UI: github.ref",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refresh",
-      "description": "Windows UI: github.refresh",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refreshIssues",
-      "description": "Windows UI: github.refreshIssues",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refreshJobLogs",
-      "description": "Windows UI: github.refreshJobLogs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refreshPullRequests",
-      "description": "Windows UI: github.refreshPullRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refreshWorkflowRuns",
-      "description": "Windows UI: github.refreshWorkflowRuns",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.refreshing",
-      "description": "Windows UI: github.refreshing",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.removeAssignee",
-      "description": "Windows UI: github.removeAssignee",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "assignee": "string"
-      }
-    },
-    {
-      "id": "github.renamed",
-      "description": "Windows UI: github.renamed",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reopen",
-      "description": "Windows UI: github.reopen",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reopening",
-      "description": "Windows UI: github.reopening",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.repositoryNotGitRepo",
-      "description": "Windows UI: github.repositoryNotGitRepo",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.requestChanges",
-      "description": "Windows UI: github.requestChanges",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.retry",
-      "description": "Windows UI: github.retry",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.retryAuthCheck",
-      "description": "Windows UI: github.retryAuthCheck",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reviewRequests",
-      "description": "Windows UI: github.reviewRequests",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reviewRequired",
-      "description": "Windows UI: github.reviewRequired",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reviewRequiredTitle",
-      "description": "Windows UI: github.reviewRequiredTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.reviewers",
-      "description": "Windows UI: github.reviewers",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.run",
-      "description": "Windows UI: github.run",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.runLinkCopied",
-      "description": "Windows UI: github.runLinkCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.runLinkUnavailable",
-      "description": "Windows UI: github.runLinkUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.runNumber",
-      "description": "Windows UI: github.runNumber",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "number": "string"
-      }
-    },
-    {
-      "id": "github.runWorkflow",
-      "description": "Windows UI: github.runWorkflow",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.running",
-      "description": "Windows UI: github.running",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.save",
-      "description": "Windows UI: github.save",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.saving",
-      "description": "Windows UI: github.saving",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.savingTitle",
-      "description": "Windows UI: github.savingTitle",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.searchFiles",
-      "description": "Windows UI: github.searchFiles",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.searchGitHub",
-      "description": "Windows UI: github.searchGitHub",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.searchLogs",
-      "description": "Windows UI: github.searchLogs",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.selectFile",
-      "description": "Windows UI: github.selectFile",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.selectGitRepositoryFolder",
-      "description": "Windows UI: github.selectGitRepositoryFolder",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.selectedFolderNotGitRepo",
-      "description": "Windows UI: github.selectedFolderNotGitRepo",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.selecting",
-      "description": "Windows UI: github.selecting",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.showChangedFiles",
-      "description": "Windows UI: github.showChangedFiles",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.skipped",
-      "description": "Windows UI: github.skipped",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.state",
-      "description": "Windows UI: github.state",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.status",
-      "description": "Windows UI: github.status",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.stepLogsCopied",
-      "description": "Windows UI: github.stepLogsCopied",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.stepLogsNotLoaded",
-      "description": "Windows UI: github.stepLogsNotLoaded",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.success",
-      "description": "Windows UI: github.success",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.successful",
-      "description": "Windows UI: github.successful",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.temporarilyUnavailable",
-      "description": "Windows UI: github.temporarilyUnavailable",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.textFormatting",
-      "description": "Windows UI: github.textFormatting",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.title",
-      "description": "Windows UI: github.title",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.tryAgain",
-      "description": "Windows UI: github.tryAgain",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.type",
-      "description": "Windows UI: github.type",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.typeGitHubUsernames",
-      "description": "Windows UI: github.typeGitHubUsernames",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.unassigned",
-      "description": "Windows UI: github.unassigned",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.unknown",
-      "description": "Windows UI: github.unknown",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.unlockConversation",
-      "description": "Windows UI: github.unlockConversation",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.updated",
-      "description": "Windows UI: github.updated",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.updatedAgo",
-      "description": "Windows UI: github.updatedAgo",
-      "platforms": [
-        "windows"
-      ],
-      "parameters": {
-        "time": "string"
-      }
-    },
-    {
-      "id": "github.updatingComment",
-      "description": "Windows UI: github.updatingComment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.workflow",
-      "description": "Windows UI: github.workflow",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.workflowQueued",
-      "description": "Windows UI: github.workflowQueued",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.working",
-      "description": "Windows UI: github.working",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.writeComment",
-      "description": "Windows UI: github.writeComment",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.writeDescription",
-      "description": "Windows UI: github.writeDescription",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "github.writeReview",
-      "description": "Windows UI: github.writeReview",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
       "id": "history.clearFailed",
       "description": "Native UI: local history storage clear failure with an explicit retry action.",
       "platforms": [
@@ -38538,13 +35588,6 @@
     {
       "id": "keybindings.commands.workbench.showFindReplace.title",
       "description": "Windows UI: keybindings.commands.workbench.showFindReplace.title",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
-      "id": "keybindings.commands.workbench.showGitHub.title",
-      "description": "Windows UI: keybindings.commands.workbench.showGitHub.title",
       "platforms": [
         "windows"
       ]
@@ -42055,13 +39098,6 @@
       ]
     },
     {
-      "id": "menu.github",
-      "description": "Windows UI: menu.github",
-      "platforms": [
-        "windows"
-      ]
-    },
-    {
       "id": "menu.globalSearch",
       "description": "Windows UI: menu.globalSearch",
       "platforms": [
@@ -43588,17 +40624,6 @@
       }
     },
     {
-      "id": "native.addsToThePullRequestConversationWithoutAnApprovalDecision",
-      "description": "Native UI: Adds to the pull request conversation without an approval decision.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Adds to the pull request conversation without an approval decision.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.advancedConfigurationAndSources",
       "description": "Native UI: Advanced configuration and sources",
       "platforms": [
@@ -44657,17 +41682,6 @@
       ],
       "macos": {
         "key": "Approve for me",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.approvePullRequest",
-      "description": "Native UI: Approve pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Approve pull request",
         "arguments": []
       }
     },
@@ -45882,17 +42896,6 @@
       }
     },
     {
-      "id": "native.branchPublishedToGitHub",
-      "description": "Native UI: Branch published to GitHub",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Branch published to GitHub",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.branchTracksWhichHasADifferentNameChooseWhichBranchToUpdate",
       "description": "Native UI: Branch '%@' tracks '%@', which has a different name. Choose which branch to update.",
       "platforms": [
@@ -46829,17 +43832,6 @@
       }
     },
     {
-      "id": "native.changesRequested",
-      "description": "Native UI: Changes requested",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Changes requested",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.changesWereSavedButLitheCouldNotReload",
       "description": "Native UI: Changes were saved, but Lithe could not reload them: %@",
       "platforms": [
@@ -47161,17 +44153,6 @@
       }
     },
     {
-      "id": "native.checkingOutPullRequest",
-      "description": "Native UI: Checking out pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Checking out pull request…",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.checkingSelectedCommitsAndRepositoryState",
       "description": "Native UI: Checking selected commits and repository state…",
       "platforms": [
@@ -47404,17 +44385,6 @@
       }
     },
     {
-      "id": "native.chooseABaseAndCompareBranchThenDescribeThePullRequest",
-      "description": "Native UI: Choose a base and compare branch, then describe the pull request.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Choose a base and compare branch, then describe the pull request.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.chooseABehaviorOnTheRightLitheShowsTheValueGitIsUsingAndTheValueAResetWouldRestore",
       "description": "Native UI: Choose a behavior on the right. Lithe shows the value Git is using and the value a reset would restore.",
       "platforms": [
@@ -47532,17 +44502,6 @@
       ],
       "macos": {
         "key": "Choose a private key file.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.chooseAPullRequestToReviewItsContextFilesAndConversation",
-      "description": "Native UI: Choose a pull request to review its context, files, and conversation.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Choose a pull request to review its context, files, and conversation.",
         "arguments": []
       }
     },
@@ -48730,39 +45689,6 @@
       }
     },
     {
-      "id": "native.closePullRequest",
-      "description": "Native UI: Close Pull Request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Close Pull Request",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.closePullRequest.variant2",
-      "description": "Native UI: Close pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Close pull request",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.closePullRequest.variant3",
-      "description": "Native UI: Close pull request?",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Close pull request?",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.closeRunConfiguration",
       "description": "Native UI: Close run configuration",
       "platforms": [
@@ -48944,17 +45870,6 @@
       ],
       "macos": {
         "key": "Closing a terminal tab",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.closingPullRequest",
-      "description": "Native UI: Closing pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Closing pull request…",
         "arguments": []
       }
     },
@@ -49399,17 +46314,6 @@
       ],
       "macos": {
         "key": "Combined commit message",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.combinesThePullRequestIntoOneCommitOnTheBaseBranch",
-      "description": "Native UI: Combines the pull request into one commit on the base branch.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Combines the pull request into one commit on the base branch.",
         "arguments": []
       }
     },
@@ -50459,17 +47363,6 @@
       ],
       "macos": {
         "key": "Connect",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.connectAGitHubAccountBeforeContinuing",
-      "description": "Native UI: Connect a GitHub account before continuing",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Connect a GitHub account before continuing",
         "arguments": []
       }
     },
@@ -52281,28 +49174,6 @@
       }
     },
     {
-      "id": "native.createPullRequest",
-      "description": "Native UI: Create Pull Request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Create Pull Request",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.createPullRequest.variant2",
-      "description": "Native UI: Create pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Create pull request",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.createRecoveryBranch",
       "description": "Native UI: Create Recovery Branch",
       "platforms": [
@@ -52417,17 +49288,6 @@
       ],
       "macos": {
         "key": "Creating project…",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.creatingPullRequest",
-      "description": "Native UI: Creating pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Creating pull request…",
         "arguments": []
       }
     },
@@ -52600,17 +49460,6 @@
       ],
       "macos": {
         "key": "Current File remains available. Add a supported Java or Maven entry point, then identify the project again.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.currentGitHubRepository",
-      "description": "Native UI: Current GitHub repository",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Current GitHub repository",
         "arguments": []
       }
     },
@@ -55439,17 +52288,6 @@
       }
     },
     {
-      "id": "native.editPullRequest",
-      "description": "Native UI: Edit pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Edit pull request",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.editRunConfiguration",
       "description": "Native UI: Edit run configuration",
       "platforms": [
@@ -57274,17 +54112,6 @@
       ],
       "macos": {
         "key": "Explain the intent, testing, and anything reviewers should know…",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.explainWhatMustChangeBeforeThisPullRequestCanBeApproved",
-      "description": "Native UI: Explain what must change before this pull request can be approved.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Explain what must change before this pull request can be approved.",
         "arguments": []
       }
     },
@@ -59416,77 +56243,6 @@
       }
     },
     {
-      "id": "native.githubAuthorizationFailed",
-      "description": "Native UI: GitHub authorization failed:",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub authorization failed:",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubAuthorizationFailed.variant2",
-      "description": "Native UI: GitHub authorization failed: %@",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub authorization failed: %@",
-        "arguments": [
-          "arg1"
-        ]
-      },
-      "parameters": {
-        "arg1": "string"
-      }
-    },
-    {
-      "id": "native.githubAuthorizationWasCancelled",
-      "description": "Native UI: GitHub authorization was cancelled.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub authorization was cancelled.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubCouldNotBeReachedCheckYourInternetProxyOrVPNConnectionAndTryAgain",
-      "description": "Native UI: GitHub could not be reached. Check your internet, proxy, or VPN connection and try again.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub could not be reached. Check your internet, proxy, or VPN connection and try again.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubDidNotReturnAnyFileChangesForThisPullRequest",
-      "description": "Native UI: GitHub did not return any file changes for this pull request.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub did not return any file changes for this pull request.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubProducedAnInvalidRequest",
-      "description": "Native UI: GitHub produced an invalid request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub produced an invalid request",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.githubRejectedTheUpdateRequestBecauseASharedAPILimitWasReachedOpenTheReleasePa741bf3b6a2",
       "description": "Native UI: GitHub rejected the update request because a shared API limit was reached. Open the Release page or try again after the limit resets.",
       "platforms": [
@@ -59495,66 +56251,6 @@
       "macos": {
         "key": "GitHub rejected the update request because a shared API limit was reached. Open the Release page or try again after the limit resets.",
         "arguments": []
-      }
-    },
-    {
-      "id": "native.githubReturnedAnInvalidHttpResponse",
-      "description": "Native UI: GitHub returned an invalid HTTP response",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub returned an invalid HTTP response",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubReturnedAnUnexpectedResponse",
-      "description": "Native UI: GitHub returned an unexpected response",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub returned an unexpected response",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubSignInAndPullRequestManagementAreTemporarilyUnavailable",
-      "description": "Native UI: GitHub sign-in and pull request management are temporarily unavailable.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub sign-in and pull request management are temporarily unavailable.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubSignInIsUnavailableInThisBuild",
-      "description": "Native UI: GitHub sign-in is unavailable in this build.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub sign-in is unavailable in this build.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.githubUser",
-      "description": "Native UI: GitHub user %@",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "GitHub user %@",
-        "arguments": [
-          "arg1"
-        ]
-      },
-      "parameters": {
-        "arg1": "string"
       }
     },
     {
@@ -64162,17 +60858,6 @@
       }
     },
     {
-      "id": "native.linkedThisConversationToAPullRequest",
-      "description": "Native UI: Linked this conversation to a pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Linked this conversation to a pull request",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.linkedWorktree",
       "description": "Native UI: Linked worktree",
       "platforms": [
@@ -66029,17 +62714,6 @@
       }
     },
     {
-      "id": "native.loadingPullRequests",
-      "description": "Native UI: Loading pull requests",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Loading pull requests",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.loadingRunServices",
       "description": "Native UI: Loading run services...",
       "platforms": [
@@ -66929,17 +63603,6 @@
       }
     },
     {
-      "id": "native.markdownIsSupportedOnGitHub",
-      "description": "Native UI: Markdown is supported on GitHub",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Markdown is supported on GitHub",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.markdownSupport",
       "description": "Native UI: Markdown Support",
       "platforms": [
@@ -67552,17 +64215,6 @@
       }
     },
     {
-      "id": "native.mergePullRequest",
-      "description": "Native UI: Merge pull request?",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Merge pull request?",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.merged",
       "description": "Native UI: Merged",
       "platforms": [
@@ -67570,17 +64222,6 @@
       ],
       "macos": {
         "key": "Merged",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.mergingPullRequest",
-      "description": "Native UI: Merging pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Merging pull request…",
         "arguments": []
       }
     },
@@ -69696,17 +66337,6 @@
       }
     },
     {
-      "id": "native.noGitHubOrigin",
-      "description": "Native UI: No GitHub origin",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "No GitHub origin",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.noGitRepositoryIsOpen",
       "description": "Native UI: No Git repository is open",
       "platforms": [
@@ -70518,28 +67148,6 @@
       ],
       "macos": {
         "key": "No published release is available yet.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.noPullRequests",
-      "description": "Native UI: No pull requests",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "No pull requests",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.noPullRequestsMatchTheSelectedState",
-      "description": "Native UI: No pull requests match the selected state.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "No pull requests match the selected state.",
         "arguments": []
       }
     },
@@ -71851,17 +68459,6 @@
       }
     },
     {
-      "id": "native.openAGitProjectBeforeUsingPullRequests",
-      "description": "Native UI: Open a Git project before using pull requests",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Open a Git project before using pull requests",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.openAICommitSettings",
       "description": "Native UI: Open AI & Commit settings",
       "platforms": [
@@ -72189,28 +68786,6 @@
       ],
       "macos": {
         "key": "Open Git Console",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.openGitHub",
-      "description": "Native UI: Open GitHub",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Open GitHub",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.openGitHubProfile",
-      "description": "Native UI: Open GitHub profile",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Open GitHub profile",
         "arguments": []
       }
     },
@@ -75481,127 +72056,6 @@
       }
     },
     {
-      "id": "native.pullRequestCheckedOutAsALocalBranch",
-      "description": "Native UI: Pull request checked out as a local branch",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request checked out as a local branch",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestClosed",
-      "description": "Native UI: Pull request closed",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request closed",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestCreated",
-      "description": "Native UI: Pull request created",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request created",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestDescriptionGeneration",
-      "description": "Native UI: Pull request description generation",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request description generation",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestGenerationUsesTheSelectedProviderLanguageReasoningEffortAndDiffLimitAbove",
-      "description": "Native UI: Pull request generation uses the selected provider, language, reasoning effort, and diff limit above.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request generation uses the selected provider, language, reasoning effort, and diff limit above.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestMerged",
-      "description": "Native UI: Pull request merged",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request merged",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestReopened",
-      "description": "Native UI: Pull request reopened",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request reopened",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestUpdated",
-      "description": "Native UI: Pull request updated",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull request updated",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequests",
-      "description": "Native UI: Pull Requests",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull Requests",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestsIntegrationIsUnderDevelopment",
-      "description": "Native UI: Pull Requests integration is under development",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull Requests integration is under development",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pullRequestsUnavailable",
-      "description": "Native UI: Pull requests unavailable",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Pull requests unavailable",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.pullStrategy",
       "description": "Native UI: Pull strategy",
       "platforms": [
@@ -75677,28 +72131,6 @@
       ],
       "macos": {
         "key": "Push only",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pushTheLatestCommitsBeforeComparingOrCreatingAPullRequest",
-      "description": "Native UI: Push the latest commits before comparing or creating a pull request.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Push the latest commits before comparing or creating a pull request.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.pushThisBranchToGitHub",
-      "description": "Native UI: Push this branch to GitHub",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Push this branch to GitHub",
         "arguments": []
       }
     },
@@ -76042,17 +72474,6 @@
       ],
       "macos": {
         "key": "Ready",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.readyToCreate",
-      "description": "Native UI: Ready to create",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Ready to create",
         "arguments": []
       }
     },
@@ -76519,17 +72940,6 @@
       ],
       "macos": {
         "key": "Refresh project history",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.refreshPullRequests",
-      "description": "Native UI: Refresh pull requests",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Refresh pull requests",
         "arguments": []
       }
     },
@@ -77638,50 +74048,6 @@
       }
     },
     {
-      "id": "native.reopenPullRequest",
-      "description": "Native UI: Reopen Pull Request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Reopen Pull Request",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.reopenPullRequest.variant2",
-      "description": "Native UI: Reopen pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Reopen pull request",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.reopenPullRequest.variant3",
-      "description": "Native UI: Reopen pull request?",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Reopen pull request?",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.reopeningPullRequest",
-      "description": "Native UI: Reopening pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Reopening pull request…",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.repairOrPruneTheMissingCheckoutBeforeChangingItsLock",
       "description": "Native UI: Repair or prune the missing checkout before changing its lock.",
       "platforms": [
@@ -78034,17 +74400,6 @@
       ],
       "macos": {
         "key": "Repository URL",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.requestChanges",
-      "description": "Native UI: Request changes",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Request changes",
         "arguments": []
       }
     },
@@ -78750,17 +75105,6 @@
       }
     },
     {
-      "id": "native.restoringGitHubConnection",
-      "description": "Native UI: Restoring GitHub connection",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Restoring GitHub connection",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.result",
       "description": "Native UI: Result",
       "platforms": [
@@ -79172,17 +75516,6 @@
       }
     },
     {
-      "id": "native.reviewApproved",
-      "description": "Native UI: Review approved",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Review approved",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.reviewChanges",
       "description": "Native UI: Review changes",
       "platforms": [
@@ -79190,17 +75523,6 @@
       ],
       "macos": {
         "key": "Review changes",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.reviewCommentSubmitted",
-      "description": "Native UI: Review comment submitted",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Review comment submitted",
         "arguments": []
       }
     },
@@ -80487,17 +76809,6 @@
       }
     },
     {
-      "id": "native.savingReplacesTheCurrentGitHubMetadata",
-      "description": "Native UI: Saving replaces the current GitHub metadata.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Saving replaces the current GitHub metadata.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.savingWritesTo",
       "description": "Native UI: Saving writes to",
       "platforms": [
@@ -81147,17 +77458,6 @@
       ],
       "macos": {
         "key": "Select a project history entry",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.selectAPullRequest",
-      "description": "Native UI: Select a pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Select a pull request",
         "arguments": []
       }
     },
@@ -82777,28 +79077,6 @@
       ],
       "macos": {
         "key": "Sign in to Codex",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.signInToGitHub",
-      "description": "Native UI: Sign in to GitHub",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Sign in to GitHub",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.signInToViewAndManagePullRequests",
-      "description": "Native UI: Sign in to view and manage pull requests.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Sign in to view and manage pull requests.",
         "arguments": []
       }
     },
@@ -85570,21 +81848,6 @@
       }
     },
     {
-      "id": "native.theAIProviderReturnedAnEmptyPullRequestDescription",
-      "description": "Native UI: The AI provider returned an empty pull request description.",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "macos": {
-        "key": "The AI provider returned an empty pull request description.",
-        "arguments": []
-      },
-      "windows": {
-        "key": "aiCommit.AI_PULL_REQUEST_EMPTY_RESPONSE"
-      }
-    },
-    {
       "id": "native.theAIProviderReturnedAnHTTPError",
       "description": "Native UI: The AI provider returned an HTTP error.",
       "platforms": [
@@ -85593,21 +81856,6 @@
       "macos": {
         "key": "The AI provider returned an HTTP error.",
         "arguments": []
-      }
-    },
-    {
-      "id": "native.theAIProviderReturnedAnUnexpectedPullRequestDescription",
-      "description": "Native UI: The AI provider returned an unexpected pull request description.",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "macos": {
-        "key": "The AI provider returned an unexpected pull request description.",
-        "arguments": []
-      },
-      "windows": {
-        "key": "aiCommit.AI_PULL_REQUEST_INVALID_RESPONSE"
       }
     },
     {
@@ -86605,17 +82853,6 @@
       ],
       "macos": {
         "key": "The generated title or description would replace text you already entered.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.theGitHubAuthorizationCodeExpiredStartAgain",
-      "description": "Native UI: The GitHub authorization code expired. Start again.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "The GitHub authorization code expired. Start again.",
         "arguments": []
       }
     },
@@ -88123,17 +84360,6 @@
       }
     },
     {
-      "id": "native.thePullRequestWillReturnToTheOpenListAndCanReceiveNewReviews",
-      "description": "Native UI: The pull request will return to the open list and can receive new reviews.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "The pull request will return to the open list and can receive new reviews.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.theRebaseWasAbortedInspectTheBranchAndWorkingFilesBeforeContinuingYourWork",
       "description": "Native UI: The rebase was aborted. Inspect the branch and working files before continuing your work.",
       "platforms": [
@@ -88351,21 +84577,6 @@
       "macos": {
         "key": "The selected branch diff is sent to the active AI provider when you generate.",
         "arguments": []
-      }
-    },
-    {
-      "id": "native.theSelectedBranchesHaveNoTextualChangesToSummarize",
-      "description": "Native UI: The selected branches have no textual changes to summarize.",
-      "platforms": [
-        "macos",
-        "windows"
-      ],
-      "macos": {
-        "key": "The selected branches have no textual changes to summarize.",
-        "arguments": []
-      },
-      "windows": {
-        "key": "aiCommit.AI_PULL_REQUEST_EMPTY_COMPARISON"
       }
     },
     {
@@ -89432,17 +85643,6 @@
       }
     },
     {
-      "id": "native.thisDoesNotDeleteTheBranchOrCommitsThePullRequestCanBeReopenedLater",
-      "description": "Native UI: This does not delete the branch or commits. The pull request can be reopened later.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "This does not delete the branch or commits. The pull request can be reopened later.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.thisEntryBelongsToTheOpenProjectAndIsManagedByLitheIDEAccess",
       "description": "Native UI: This entry belongs to the open project and is managed by Lithe IDE access.",
       "platforms": [
@@ -89991,22 +86191,6 @@
       }
     },
     {
-      "id": "native.thisUpdatesOnGitHubAndCannotBeUndoneFromLithe",
-      "description": "Native UI:  This updates %@ on GitHub and cannot be undone from Lithe.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": " This updates %@ on GitHub and cannot be undone from Lithe.",
-        "arguments": [
-          "arg1"
-        ]
-      },
-      "parameters": {
-        "arg1": "string"
-      }
-    },
-    {
       "id": "native.thisValueIsNotAllowed",
       "description": "Native UI: This value is not allowed.",
       "platforms": [
@@ -90126,17 +86310,6 @@
       ],
       "macos": {
         "key": "This working copy is no longer available. Refresh and try again.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.thisWorktreeHasADetachedHEADPublishItAsABranchBeforeCreatingAPullRequest",
-      "description": "Native UI: This worktree has a detached HEAD. Publish it as a branch before creating a pull request.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "This worktree has a detached HEAD. Publish it as a branch before creating a pull request.",
         "arguments": []
       }
     },
@@ -92497,17 +88670,6 @@
       }
     },
     {
-      "id": "native.uncommittedChangesStayInThisWorktreeAndAreNotIncludedInThePullRequest",
-      "description": "Native UI: Uncommitted changes stay in this worktree and are not included in the pull request.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Uncommitted changes stay in this worktree and are not included in the pull request.",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.uncommittedSubmoduleChanges",
       "description": "Native UI: Uncommitted submodule changes",
       "platforms": [
@@ -92670,17 +88832,6 @@
       ],
       "macos": {
         "key": "Unlink",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.unlinkedThePullRequest",
-      "description": "Native UI: Unlinked the pull request",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Unlinked the pull request",
         "arguments": []
       }
     },
@@ -93458,17 +89609,6 @@
         "arg1": "string",
         "arg2": "integer",
         "arg3": "integer"
-      }
-    },
-    {
-      "id": "native.updatingPullRequest",
-      "description": "Native UI: Updating pull request…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Updating pull request…",
-        "arguments": []
       }
     },
     {
@@ -94759,17 +90899,6 @@
       }
     },
     {
-      "id": "native.waitingForGitHub",
-      "description": "Native UI: Waiting for GitHub…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Waiting for GitHub…",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.waitingForJVMPerformanceData",
       "description": "Native UI: Waiting for JVM performance data…",
       "platforms": [
@@ -95001,28 +91130,6 @@
       }
     },
     {
-      "id": "native.watchingPullRequestChecks",
-      "description": "Native UI: Watching pull request checks",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Watching pull request checks",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.watchingPullRequestChecksAndFixingFailures",
-      "description": "Native UI: Watching pull request checks and fixing failures",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Watching pull request checks and fixing failures",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.welcomeToLithe",
       "description": "Native UI: Welcome to Lithe",
       "platforms": [
@@ -95030,17 +91137,6 @@
       ],
       "macos": {
         "key": "Welcome to Lithe",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.whatDoesThisPullRequestChange",
-      "description": "Native UI: What does this pull request change?",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "What does this pull request change?",
         "arguments": []
       }
     },
@@ -95294,17 +91390,6 @@
       ],
       "macos": {
         "key": "Without Remember in Keychain, Lithe asks every time it connects. A remembered secret is answered only the first time the server asks for it; if it is rejected, Lithe asks you.",
-        "arguments": []
-      }
-    },
-    {
-      "id": "native.workWithGithubRepositoriesIssuesPullRequestsAndActionsAPersonalAccessTokenIsRequired",
-      "description": "Native UI: Work with GitHub repositories, issues, pull requests and Actions. A personal access token is required.",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Work with GitHub repositories, issues, pull requests and Actions. A personal access token is required.",
         "arguments": []
       }
     },
@@ -104042,12 +100127,12 @@
     },
     {
       "id": "settings.network.info.scope",
-      "description": "Native UI: These settings apply to Lithe's own requests: the plugin marketplace, GitHub and AI providers. Terminal commands, Git, build tool dependency downloads and the built-in updater keep their own network settings; the updater always follows the system proxy. Changes apply to new requests.",
+      "description": "Native UI: These settings apply to Lithe's own requests: the plugin marketplace and AI providers. Terminal commands, Git, build tool dependency downloads and the built-in updater keep their own network settings; the updater always follows the system proxy. Changes apply to new requests.",
       "platforms": [
         "macos"
       ],
       "macos": {
-        "key": "These settings apply to Lithe's own requests: the plugin marketplace, GitHub and AI providers. Terminal commands, Git, build tool dependency downloads and the built-in updater keep their own network settings; the updater always follows the system proxy. Changes apply to new requests.",
+        "key": "These settings apply to Lithe's own requests: the plugin marketplace and AI providers. Terminal commands, Git, build tool dependency downloads and the built-in updater keep their own network settings; the updater always follows the system proxy. Changes apply to new requests.",
         "arguments": []
       }
     },

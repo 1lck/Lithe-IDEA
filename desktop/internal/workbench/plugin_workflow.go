@@ -374,7 +374,7 @@ func (w pluginWorkbench) OpenPluginView(ctx context.Context, root string, reques
 }
 
 // GenerateAI answers one prompt with the AI provider the user configured: the provider,
-// credential, endpoint and limits commit messages and pull request descriptions use
+// credential, endpoint and limits commit messages use
 // (ai_generation.go, aicommit.go). The prompt and the system instruction are the plugin's own
 // text and the answer is its own content, so the host keeps neither; a failure names the class
 // of failure only, which is what keeps a credential, a prompt and an answer out of the plugin's

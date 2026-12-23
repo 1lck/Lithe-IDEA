@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// The generation choices are Lithe's own preferences: the commit message generator, the pull
-// request description and the inline edit pick their provider and output from them. They are
+// The generation choices are Lithe's own preferences: the commit message generator
+// and the inline edit pick their provider and output from them. They are
 // stored in the application's settings, never in the Codex or Claude configuration, so the page
 // says so. The provider lines show what the platform read from those configurations; the page
 // never shows a key. A provider of AI management's global list is picked here by its id only:
@@ -43,7 +43,7 @@ type AIProviderStatus struct {
 
 // AIGlobalProvider is one provider of AI management's global list as the Generation page offers
 // it. Usable says generation can call it: it is enabled and reachable over a protocol commit
-// messages, pull request descriptions and inline edits are planned for.
+// messages and inline edits are planned for.
 type AIGlobalProvider struct {
 	ID     string
 	Name   string

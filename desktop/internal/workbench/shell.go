@@ -224,10 +224,6 @@ func (p shellPlan) pos(which shellSplit) float32 {
 // cross. The left column is limited first, so a window too small for everything gives
 // the right column the less.
 func (l *layoutState) arrange(window gfx.Rect, open [slotCount]int) shellPlan {
-	return l.arrangeWithLeft(window, open, l.left)
-}
-
-func (l *layoutState) arrangeWithLeft(window gfx.Rect, open [slotCount]int, left float32) shellPlan {
 	l.windowW, l.windowH = window.Width, window.Height
 	p := shellPlan{
 		width:       shellFloor(window.Width - l.insetW),
@@ -272,7 +268,7 @@ func (l *layoutState) arrangeWithLeft(window gfx.Rect, open [slotCount]int, left
 		if p.right() {
 			keep += shellPanelMin
 		}
-		p.leftW = shellSnap(shellClamp(left, shellPanelMin, room-keep))
+		p.leftW = shellSnap(shellClamp(l.left, shellPanelMin, room-keep))
 	}
 	if p.right() {
 		p.rightW = shellSnap(shellClamp(l.right, shellPanelMin, room-shellEditorMin-p.leftW))

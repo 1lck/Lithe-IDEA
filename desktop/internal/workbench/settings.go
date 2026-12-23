@@ -66,7 +66,6 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		PluginInstallsClosed: func() {
 			a.post(func(a *App) { a.closePluginDownloads() })
 		},
-		GitHub:       a.githubSettings(),
 		GitIdentity:  appGitIdentity{app: a},
 		GitExecution: appGitExecution{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.

@@ -139,13 +139,15 @@
 
 ### 协作（5）
 
+> 下列五项仅记录迁移时的能力。宿主现已移除内置实现，见[协作功能归属](../.agents/notes/implemented/simplification/2026-12-23-github-module-only.md)。
+
 | id | 能力 | 分类 | 基线 mac/win | Viva 现状 | 缺口 / 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `ai-pull-request-description` | AI 生成 Pull Request 标题与描述 | 必须迁移 | 实现/部分 | 完成 | `workbench/github_create.go` |
-| `github-device-authorization` | GitHub 设备授权 | 必须迁移 | 实现/缺 | 完成 | `workbench/github_account.go` |
-| `github-prs` | Pull Request 列表与详情 | 必须迁移 | 实现/部分 | 完成 | `workbench/github_prs.go` |
-| `github-pull-request-checkout` | GitHub 拉取请求安全检出 | 必须迁移 | 实现/缺 | 完成 | `workbench/github_prs.go` |
-| `github-reviews-comments` | Review 与评论 | 必须迁移 | 实现/实现 | 部分 | `workbench/github_checks.go` |
+| `ai-pull-request-description` | AI 生成 Pull Request 标题与描述 | 必须迁移 | 实现/部分 | 完成 | 旧宿主实现已退役 |
+| `github-device-authorization` | GitHub 设备授权 | 必须迁移 | 实现/缺 | 完成 | 旧宿主实现已退役 |
+| `github-prs` | Pull Request 列表与详情 | 必须迁移 | 实现/部分 | 完成 | 旧宿主实现已退役 |
+| `github-pull-request-checkout` | GitHub 拉取请求安全检出 | 必须迁移 | 实现/缺 | 完成 | 旧宿主实现已退役 |
+| `github-reviews-comments` | Review 与评论 | 必须迁移 | 实现/实现 | 部分 | 旧宿主实现已退役 |
 
 ### 发行（1）
 

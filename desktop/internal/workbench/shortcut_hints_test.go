@@ -15,14 +15,14 @@ import (
 // Exercise both placements: Search can also be moved from the title bar to a stripe.
 func TestChromeTooltipSteadyPaint(t *testing.T) {
 	a := &App{chrome: newChromeState(), text: i18n.For(i18n.English)}
-	search, github := catalogIndex[itemTitleSearch], catalogIndex[itemGitHub]
+	search, project := catalogIndex[itemTitleSearch], catalogIndex[itemProject]
 	if a.chromeTooltip(search, a.text.Title.Search) == a.text.Title.Search ||
-		a.chromeTooltip(github, a.text.Tools.GitHub) == a.text.Tools.GitHub {
+		a.chromeTooltip(project, a.text.Tools.Project) == a.text.Tools.Project {
 		t.Fatal("expected both buttons to advertise their bindings")
 	}
 	if n := testing.AllocsPerRun(100, func() {
 		a.chromeTooltip(search, a.text.Title.Search)
-		a.chromeTooltip(github, a.text.Tools.GitHub)
+		a.chromeTooltip(project, a.text.Tools.Project)
 	}); n != 0 {
 		t.Fatalf("unchanged title and stripe tooltips allocated %g times per paint", n)
 	}
@@ -45,7 +45,7 @@ func BenchmarkChromeEditorScroll(b *testing.B) {
 			}
 			h.open(root)
 			if variant == "rebound" {
-				h.app.settings.Keymap = shortcuts.Overrides{"search.everywhere": {"f7"}, "tool.github": {"f8"}}
+				h.app.settings.Keymap = shortcuts.Overrides{"search.everywhere": {"f7"}, "tool.project": {"f8"}}
 			}
 			p := h.app.project
 			h.app.openFileAt(p, path, 1)
@@ -87,11 +87,11 @@ func BenchmarkChromeEditorScroll(b *testing.B) {
 
 func BenchmarkChromeTooltips(b *testing.B) {
 	a := &App{chrome: newChromeState(), text: i18n.For(i18n.English)}
-	search, github := catalogIndex[itemTitleSearch], catalogIndex[itemGitHub]
+	search, project := catalogIndex[itemTitleSearch], catalogIndex[itemProject]
 	b.ReportAllocs()
 	for b.Loop() {
 		a.chromeTooltip(search, a.text.Title.Search)
-		a.chromeTooltip(github, a.text.Tools.GitHub)
+		a.chromeTooltip(project, a.text.Tools.Project)
 		a.actionTooltip(a.text.Debug.StepOver, shortcuts.StepOver)
 	}
 }

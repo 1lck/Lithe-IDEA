@@ -8,7 +8,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
-// Commit messages, pull request descriptions and inline edits can call a provider of AI
+// Commit messages and inline edits can call a provider of AI
 // management's global list (matrix id ai-commit-generation). The user adds the provider, its
 // address, models and key once, in AI management; Settings › AI › Generation stores only its id
 // and, optionally, a model. Everything else is read from the list and the provider key store at

@@ -388,8 +388,8 @@ type Options struct {
 	// PluginRoot is the directory installed plugin packages live in. Empty asks
 	// pluginpkg.DefaultRoot, which is the platform's own data directory.
 	PluginRoot string
-	// AIKernel runs AI generation (the ai package): the commit message, the inline edit and
-	// the pull request description, with the providers of the user's Codex and Claude
+	// AIKernel runs AI generation (the ai package): commit messages and inline edits,
+	// with the providers of the user's Codex and Claude
 	// configuration. nil leaves AI generation unavailable instead of refusing to start.
 	AIKernel ai.Kernel
 	// AgentKernel runs the agents of agent plugins (API-45, the agents package): the Agent tool
@@ -413,10 +413,6 @@ type Options struct {
 	// sets it, as IDEA turns trust checks off in unit-test mode; the project tabs of the window
 	// share it through the options they are made with.
 	trustEveryWorkspace bool
-	// githubCredentials replaces the platform credential store for GitHub sign-in; nil uses
-	// credentials.Default(). The window's project tabs share it through windowSessions.options
-	// so headless tests never touch the host keychain.
-	githubCredentials *credentials.Store
 	// networkCredentials replaces the platform credential store for proxy passwords; nil uses
 	// credentials.Default(). The window's project tabs share it through windowSessions.options
 	// so headless tests never touch the host keychain.
@@ -673,10 +669,6 @@ type settings struct {
 	// ProviderKeyStorage selects where Lithe keeps global AI provider API keys: "file" (default,
 	// owner-only file in application data) or "keychain" (system keychain).
 	ProviderKeyStorage string `json:"providerKeyStorage,omitempty"`
-	// GitHubInboxColors are the user's status colors of the GitHub inbox rows, by status key
-	// ("open" stands for issues and ready pull requests); a status without one keeps its
-	// default (github_inbox_view.go).
-	GitHubInboxColors map[string]string `json:"githubInboxColors,omitempty"`
 }
 
 const (
@@ -777,8 +769,6 @@ type project struct {
 	ideAPI ideAPIState
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
 	tasks backgroundTasksState
-	// pullRequestTabs are the project session's GitHub editor tabs.
-	pullRequestTabs pullRequestTabSet
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
 	pluginViewTabs pluginViewTabSet
 	// diffs are the Diff tabs of the editor area.
@@ -842,15 +832,8 @@ type App struct {
 	editorFocus int
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
-	// github is the GitHub account and its sign-in (github_account.go).
-	github *githubAccount
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
 	network networkState
-	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
-	pullRequests pullRequestState
-	// prCreate is the GitHub tool window's create form (github_create.go).
-	prCreate            prCreateState
-	githubMarkdownQueue []*pullRequestMarkdown
 	// savedBackground is the window background last offered to the store (window_background.go).
 	savedBackground gfx.Color
 	focus           focusTarget
@@ -1158,13 +1141,11 @@ type App struct {
 	documentReader       func(string) ([]byte, error)
 	// compareClipboardText reads the clipboard for Compare with Clipboard; nil uses app.ClipboardText.
 	compareClipboardText func() (string, error)
-	// reviewPrefsIO replaces file reads and writes for GitHub agent review preferences in tests.
-	reviewPrefsIO func(ctx context.Context, dir, path string, save bool, data []byte) ([]byte, error)
-	chrome        *chromeState
-	shortcutUI    shortcutPresentation
-	drag          dragState
-	title         titleState
-	layout        layoutState
+	chrome               *chromeState
+	shortcutUI           shortcutPresentation
+	drag                 dragState
+	title                titleState
+	layout               layoutState
 	// One pointer can reveal at most one sidebar row in this window.
 	sidebarPreview sidebarPreviewState
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
@@ -1382,10 +1363,8 @@ func New(options Options) *App {
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
-		a.github = first.github
 	} else {
 		a.sessions = newWindowSessions(a, options)
-		a.github = &githubAccount{credentials: options.githubCredentials}
 		a.updates = newUpdater(a.settings)
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()
@@ -1393,7 +1372,6 @@ func New(options Options) *App {
 		a.aiAgents = new(aiWindowAgents)
 		a.aiWindow = a.newAIWindow()
 	}
-	a.github.setInboxColors(a.settings.GitHubInboxColors)
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
 	if options.Logs != nil && options.first == nil {
@@ -1616,9 +1594,6 @@ func (a *App) Run() error {
 		a.startUpdates()
 		a.loadAutoFetchChoices()
 		a.startPluginInventory()
-		if !a.documentOnly {
-			a.loadGitHubAccount()
-		}
 		// Core's stop time applies to every process stopped from now on, and Core decides what an
 		// earlier run left behind; both need the window, which delivers their answers.
 		if !a.documentOnly {
@@ -1675,7 +1650,6 @@ const (
 func (a *App) shutdownSessions() {
 	sessions := a.sessions.everyOne()
 	for _, session := range sessions {
-		session.cancelGitHubAccount()
 		session.unsubscribeSettings()
 		session.stopWatchingDiagnostics()
 		session.stopLSPLog()
@@ -1776,7 +1750,6 @@ func (a *App) systemAppearanceChanged() {
 func (a *App) closed() {
 	a.shortcutUI = shortcutPresentation{}
 	a.stopTerminalZoomSave()
-	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.closeClone()
 	a.closeNewProject()
@@ -2220,7 +2193,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreProjectLayout(p)
 		a.installIndexing(p, false)
 		a.loadGit(p)
-		a.ensurePullRequests(p)
 		a.startGitObservation(p)
 		a.armAutoFetch(p)
 		a.publishAutoFetchRepos()
@@ -2319,12 +2291,6 @@ func (a *App) finishCloseProject(p *project, after func()) {
 // disposeProject releases a project after close approval or after the window
 // loop has returned. It does not ask questions or switch tabs.
 func (a *App) disposeProject(p *project) {
-	for _, tab := range p.pullRequestTabs.list {
-		tab.dispose()
-	}
-	p.pullRequestTabs = pullRequestTabSet{}
-	a.closePullRequests()
-	a.closeCreatePullRequest()
 	a.clearFileGitMenu()
 	a.clearFileVcsMenu()
 	// A tab click can be the last event before close, with no following paint.

@@ -46,7 +46,7 @@ func (e *UnavailableError) Error() string { return "AI_PROVIDER_UNAVAILABLE_" + 
 func (e *UnavailableError) Unwrap() error { return ErrProviderUnavailable }
 
 // GenerationProtocol reports whether generation can call a provider of this wire protocol:
-// Core plans commit messages, pull request drafts and inline edits for these three.
+// Core plans commit messages and inline edits for these three.
 func GenerationProtocol(protocol string) bool {
 	switch protocol {
 	case "chatCompletions", "responses", "anthropicMessages":

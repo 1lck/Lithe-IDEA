@@ -175,12 +175,6 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 			return a.tabLabel(tab), a.tabIcon(tab), true
 		}
 	}
-	if id, ok := memberPullRequest(member); ok {
-		if tab := p.pullRequestTabs.find(id); tab != nil {
-			shown := shownTab{pr: tab}
-			return a.tabLabel(shown), a.tabIcon(shown), true
-		}
-	}
 	if id, ok := memberPluginView(member); ok {
 		if tab := p.pluginViewTabs.find(id); tab != nil {
 			shown := shownTab{pluginView: tab}

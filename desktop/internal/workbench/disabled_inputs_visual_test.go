@@ -4,7 +4,6 @@ package workbench
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
@@ -215,9 +213,8 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 }
 
 // TestVisualRemainingWorkbenchBusyDisabledInputs captures paired idle (focused) and busy frames
-// across dark/zh-Hans and light/en for the remaining 7 workbench busy-disabled input sites
-// (#1821 Item 1 Batch 4): plugin VCS commit, Agent question answer, GitHub PR reply and create PR
-// markdown editors, Remote Dev Container form, Remote host browser path, Run Config copy/folder
+// across dark/zh-Hans and light/en for the remaining workbench busy-disabled input sites
+// (#1821 Item 1 Batch 4): plugin VCS commit, Agent question answer, Remote Dev Container form, Remote host browser path, Run Config copy/folder
 // name fields, and Build Options ignored paths.
 func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
@@ -354,65 +351,6 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			agentKernel.gate.Store(nil)
-		})
-
-		t.Run("github-reply-"+look.theme, func(t *testing.T) {
-			h, session := open(t, &testKernel{Client: core.NewClient()}, nil)
-			h.open(newTestRepository(t))
-			gate := newBlockingGate(t)
-			client := &pullRequestClientStub{
-				respond: func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
-					if request.Operation == "createPullRequestComment" {
-						if err := gate.SignalAndWait(ctx); err != nil {
-							return nil, err
-						}
-						return nil, errors.New("comment blocked")
-					}
-					return pullRequestFixtureResponse(request)
-				},
-			}
-			h.app.github.mu.Lock()
-			h.app.github.client, h.app.github.token = client, "fixture-token"
-			h.app.github.mu.Unlock()
-			p := h.app.project
-			detail := fixtureMergeablePullRequest(7)
-			h.app.pullRequests = pullRequestState{
-				open: true, owner: p, root: p.git.repositoryRoot(p.root),
-				repo: &core.GitHubRepo{Owner: "fixture", Name: "workspace"}, filter: "open",
-				loaded: true, items: []githubapi.PullRequest{detail}, selected: 7,
-			}
-			installFixturePullRequestTab(h, &pullRequestTab{
-				open: true, root: p.root, repo: h.app.pullRequests.repo, selected: 7,
-				tab: pullRequestOverview, detail: &detail, detailGen: 1, mergeMethod: "squash",
-				descriptionText: newPullRequestMarkdown(detail.Body),
-			})
-			h.chromeAction(core.SetChromeOpen(itemGitHub, true))
-
-			lang := h.app.language()
-			pr := p.pullRequestTabs.list[0]
-			h.sendClick(center(h.pageHit(i18n.Shared(lang, "desktop.github.markdown.edit")).Bounds))
-			replyLabel := i18n.Shared(lang, "desktop.github.reply")
-			h.sendClick(center(h.pageHit(replyLabel).Bounds))
-			if err := h.driver.Type("Looks ready to merge"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(replyLabel).ID {
-				t.Fatalf("github reply idle focused ID = %v, want %v", got, h.pageHit(replyLabel).ID)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-reply-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			h.app.postPullRequestComment(p, pr)
-			gate.AwaitStarted(t, "createPullRequestComment")
-			pumpBusyFrame(t, h)
-			if !pr.replyPending {
-				t.Fatal("PR reply did not enter pending state")
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-reply-busy-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
 		})
 
 		t.Run("remote-devcontainer-"+look.theme, func(t *testing.T) {
@@ -569,97 +507,6 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			kernel.editGate.Store(nil)
-		})
-	}
-}
-
-// TestVisualGitHubCreatePullRequestTitleDisabled captures paired idle (focused), busy
-// (submitting PR), and generating (AI drafting) frames for the Create Pull Request form controls
-// (#2911, #2914) across dark/zh-Hans and light/en at 1280x900.
-func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
-	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
-	if out == "" {
-		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
-	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		t.Run(look.theme, func(t *testing.T) {
-			prefs := store.At(t.TempDir())
-			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
-				t.Fatal(err)
-			}
-			var session *headless.Session
-			state := newCreatePRDisabledHarnessWithDriver(t, prefs, []string{look.language}, func(config app.Config) (*app.Driver, func(), error) {
-				config.Width, config.Height = 1280, 900
-				s, err := headless.Open(config, nil, headless.Options{})
-				if err != nil {
-					return nil, nil, err
-				}
-				session = s
-				return s.Driver(), s.Close, nil
-			})
-			h := state.h
-			p := h.app.project
-			cr := &h.app.prCreate
-			cr.body.SetText("Summary of changes")
-			h.app.invalidator.Invalidate()
-			h.settle()
-
-			lang := h.app.language()
-			titleLabel := i18n.Shared(lang, "desktop.github.prTitle")
-			baseLabel := i18n.Shared(lang, "desktop.github.create.base")
-			createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
-			h.sendClick(center(h.pageHit(titleLabel).Bounds))
-			if err := h.driver.Type("Fix disabled PR title input"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
-				t.Fatalf("create PR title idle focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
-			}
-			if h.pageHit(baseLabel).Disabled || h.pageHit(createLabel).Disabled {
-				t.Fatalf("create PR idle controls disabled = (base:%v create:%v), want both false", h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			busyGate := newBlockingGate(t)
-			state.submitGate.Store(busyGate)
-			h.app.submitCreatePullRequest(p)
-			busyGate.AwaitStarted(t, "createPullRequest")
-			pumpBusyFrame(t, h)
-			if !cr.busy || !h.pageHit(titleLabel).Disabled {
-				t.Fatalf("create PR busy state = (busy:%v titleDisabled:%v), want both true", cr.busy, h.pageHit(titleLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-busy-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			state.submitGate.Store(nil)
-			busyGate.Release()
-			h.settle()
-
-			h.sendClick(center(h.pageHit(titleLabel).Bounds))
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
-				t.Fatalf("create PR title pre-generating focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
-			}
-			genGate := newBlockingGate(t)
-			state.aiKernel.gate.Store(genGate)
-			h.app.generatePullRequestDescription(p)
-			genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
-			pumpBusyFrame(t, h)
-			if !cr.generating || !h.pageHit(titleLabel).Disabled || !h.pageHit(baseLabel).Disabled || !h.pageHit(createLabel).Disabled {
-				t.Fatalf("create PR generating state = (generating:%v titleDisabled:%v baseDisabled:%v createDisabled:%v), want all true", cr.generating, h.pageHit(titleLabel).Disabled, h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-generating-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			state.aiKernel.gate.Store(nil)
-			genGate.Release()
-			h.settle()
 		})
 	}
 }

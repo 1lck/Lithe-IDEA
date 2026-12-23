@@ -11,7 +11,7 @@ import (
 // (ai.decodeCommitMessage). A generation never stages, commits or pushes: its result is a
 // draft, and it is checked against the Git state again before it replaces typed text.
 
-// PlanProvider is the credential-free provider description Core plans a commit or pull request
+// PlanProvider is the credential-free provider description Core plans a commit
 // request for. Credentials never cross the Core boundary.
 type PlanProvider struct {
 	ID                  string `json:"id"`

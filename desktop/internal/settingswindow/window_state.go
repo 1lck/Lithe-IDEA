@@ -46,7 +46,6 @@ var pageNames = map[pageID]string{
 	pagePlugins:            "plugins",
 	pageVersionControl:     "versionControl",
 	pageGit:                "git",
-	pageGitHub:             "github",
 	pageBuild:              "build",
 	pageToolchains:         "toolchains",
 	pageDebuggers:          "debuggers",

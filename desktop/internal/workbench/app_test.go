@@ -136,10 +136,6 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 	if options.PluginRecommendationFetcher == nil && !options.DisablePluginRecommendations {
 		options.DisablePluginRecommendations = true
 	}
-	if options.githubCredentials == nil {
-		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
-		options.githubCredentials = credentials.New(&memoryCredentialBackend{})
-	}
 	if options.networkCredentials == nil {
 		options.networkCredentials = credentials.New(&memoryCredentialBackend{})
 	}
@@ -199,9 +195,6 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		workbenches := h.app.sessions.everyOne()
 		if len(workbenches) == 0 {
 			workbenches = []*App{h.app}
-		}
-		for _, a := range workbenches {
-			a.cancelGitHubAccount()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -436,7 +429,7 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	// stripe open in the bottom area instead. References starts hidden, so the "…"
 	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemGitHub, itemToolWindows},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
 		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
 		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},

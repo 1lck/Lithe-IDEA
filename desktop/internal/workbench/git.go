@@ -288,8 +288,6 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 			if !accepted {
 				return
 			}
-			// Git status establishes the actual root for a restored GitHub sidebar.
-			a.ensurePullRequests(p)
 			if g.safeMode {
 				a.backgroundFailed("git_status_safe_mode", err)
 				return

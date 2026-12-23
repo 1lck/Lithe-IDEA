@@ -157,10 +157,6 @@ func (a *App) groupBody(id string, doc *document) {
 		a.agentChatBody(a.project, conversation, true)
 		return
 	}
-	if tab := a.project.selectedPullRequestTab(id); tab != nil {
-		a.drawPullRequestEditor(a.project, tab)
-		return
-	}
 	if tab := a.project.selectedPluginViewTab(id); tab != nil {
 		a.pluginViewTabBody(a.project, tab)
 		return

@@ -22,7 +22,7 @@ Viva 要求同一个容器里的兄弟元素在一次绘制里名字（`ui.Key`�
 
 | 位置 | 重复从哪来 |
 | --- | --- |
-| 拉取请求详情（`github_checks_view.go`） | 检查项、评审文件、文件下的评审线程都在同一列里从 `KeyInt(0)` 编号；线程用 `i*1000+j` 拼编号，第一个文件的第一条线程和第一个检查项同名。只要拉取请求有评审线程就崩溃。 |
+| 旧拉取请求详情（已随内置功能退役） | 检查项、评审文件、文件下的评审线程都在同一列里从 `KeyInt(0)` 编号；线程用 `i*1000+j` 拼编号，第一个文件的第一条线程和第一个检查项同名。只要拉取请求有评审线程就崩溃。 |
 | 推送对话框（`gitpush_workspace_view.go`） | `ui.Key(repo.ID)` 只给仓库那一行命名，各仓库的提交仍在同一个容器里以提交哈希命名；同一个仓库的两个工作树待推送同一个提交时重名。 |
 | 构建选项的关联目录（`build_linked_roots.go`） | 旧代码连续设置构建系统 ID 和目录，想用两个字段命名，但第二个 `Key` 覆盖了第一个，行实际只以目录命名；同一个目录关联给两个构建系统时重名。 |
 | 构建选项的忽略规则（`build_options.go`） | 同样连写两个 `Key`，分组实际只以构建系统 ID 命名；两个插件给同一个构建系统声明规则时重名。 |
@@ -104,14 +104,13 @@ Core 已经在单个插件内部检查很多声明是否唯一，在源头去重
 ## 验证
 
 - `./scripts/desktop/desktop-go.sh test -tags dev ./internal/rowkey/ ./internal/aiwindow/ ./internal/settingswindow/ ./internal/workbench/`
-- 每个修复点都有回归测试，在修复前的代码上全部失败，修复后通过：`TestPullRequestDetailShowsChecksFilesAndThreadsTogether`、`TestPushCommitsDialogListsTheSameCommitUnderTwoRepositories`、`TestBuildOptionsListTheSameFolderLinkedForTwoBuildSystems`、`TestBuildOptionsShowTheRulesOfTwoPluginsForOneBuildSystem`、`TestDirectoryMarksListTypesThatShareAnID`、`TestDebugBreakpointsDialogListsAFilterTheAdapterRepeats`。
-- `TestVisualRowsOfRepeatedData`（`vivahead && lithevisual`）截取拉取请求详情和推送对话框在重复数据下的样子，用来确认新增的容器没有改变间距。
+- 每个修复点都有回归测试，在修复前的代码上全部失败，修复后通过：`TestPushCommitsDialogListsTheSameCommitUnderTwoRepositories`、`TestBuildOptionsListTheSameFolderLinkedForTwoBuildSystems`、`TestBuildOptionsShowTheRulesOfTwoPluginsForOneBuildSystem`、`TestDirectoryMarksListTypesThatShareAnID`、`TestDebugBreakpointsDialogListsAFilterTheAdapterRepeats`。
+- `TestVisualRowsOfRepeatedData`（`vivahead && lithevisual`）截取推送对话框在重复数据下的样子，用来确认新增的容器没有改变间距。
 
 ## 适用范围
 
 - `desktop/internal/rowkey/`
 - `desktop/internal/aiwindow/`
-- `desktop/internal/workbench/github_checks_view.go`
 - `desktop/internal/workbench/gitpush_workspace_view.go`
 - `desktop/internal/workbench/build_linked_roots.go`
 - `desktop/internal/workbench/build_options.go`
