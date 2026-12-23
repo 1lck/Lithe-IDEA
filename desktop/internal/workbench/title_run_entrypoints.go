@@ -2,9 +2,11 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -16,10 +18,11 @@ import (
 // Run and Debug on Current File start the entrypoint a build provider finds in the open file, such as a
 // Java class with a main method that no build file names (#2104). A build system that declares
 // a run with entrypoints (buildProviders 1) answers lithe/build/runEntrypoints for a file; Core
-// plans the request and checks the answer. The first entrypoint is saved as a local run
-// configuration named after it, selected in the title bar and started like any provider run,
-// so the user edits its arguments and runs it again from the run configuration menu. Saving
-// the same entrypoint again reuses the saved configuration.
+// plans the request and checks the answer. Before writing a new local configuration, the host asks
+// Core runConfig.selectContextConfiguration to reuse an existing effective configuration (local,
+// project or generated, preferring the selected and edited entries and skipping disabled or
+// unavailable ones). Only when nothing matches is the first entrypoint saved as a local run
+// configuration named after it, selected in the title bar and started like any provider run.
 
 // entrypointCandidate is one detected instance that may find an entrypoint in the file.
 type entrypointCandidate struct {
@@ -82,6 +85,14 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		a.runCurrentFileEditorAction(p, doc, action, nil)
 		return
 	}
+	if s.loading {
+		if s.currentFile {
+			s.pending = action
+		} else {
+			s.pendingCurrentFile = action
+		}
+		return
+	}
 	if doc.dirty() || doc.saving || doc.conflicted {
 		s.findingEntrypoint = true
 		a.saveBeforeClose(p, doc, func(ok bool) {
@@ -114,10 +125,74 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 				return
 			}
 			if found != nil {
+				if s.loading {
+					if s.currentFile {
+						s.pending = action
+					} else {
+						s.pendingCurrentFile = action
+					}
+					return
+				}
+				configs := slices.Clone(s.list)
+				preferred, configGen := s.selected, s.generation
+				selectionReq, decodeErr := entrypointContextSelectionRequest(*found, configs, preferred, runtime.GOOS == "windows")
+				if decodeErr != nil {
+					a.backgroundFailed("title_run_current_file", decodeErr)
+				}
 				s.findingEntrypoint = true
 				a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-					id, err := a.saveEntrypointConfiguration(ctx, p, kernel, *found)
-					return func(a *App) { a.startEntrypointConfiguration(p, id, action, err) }
+					id, reused, err := a.selectOrSaveEntrypointConfiguration(ctx, p, kernel, *found, selectionReq)
+					cancelled := errors.Is(ctx.Err(), context.Canceled)
+					return func(a *App) {
+						s.findingEntrypoint = false
+						// log-exempt: 用户取消：项目关闭或请求取消后没有入口需要启动。
+						if cancelled {
+							return
+						}
+						docChanged := p.selectedDocument(p.docs.group) != doc || doc.path != documentPath || doc.view.Revision() != revision
+						if err != nil {
+							if docChanged {
+								a.backgroundFailed("title_run_current_file", err)
+								return
+							}
+							a.operationFailed("title_run_current_file", err)
+							a.notifyError(err.Error())
+							return
+						}
+						if reused {
+							if docChanged {
+								return
+							}
+							if s.loading {
+								if s.currentFile {
+									s.pending = action
+								} else {
+									s.pendingCurrentFile = action
+								}
+								return
+							}
+							if s.generation != configGen {
+								return
+							}
+							cfg := s.configuration(id)
+							if cfg == nil || cfg.Disabled || cfg.Unavailable() {
+								return
+							}
+							s.currentFile = false
+							s.selected = id
+							if action == titleActionDebug {
+								a.titleStart(p, action)
+							} else {
+								a.runConfiguration(p, id)
+							}
+							return
+						}
+						if docChanged {
+							a.refreshRunConfigurations(p)
+							return
+						}
+						a.startEntrypointConfiguration(p, id, action)
+					}
 				})
 				return
 			}
@@ -213,6 +288,87 @@ func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, ins
 	})
 }
 
+// entrypointContextSelectionRequest builds the Core context selection payload from the
+// current effective run configuration list, keeping display order. Only target-less build
+// provider configurations matching the discovered plugin, build system, run declaration and
+// project ID are offered as candidates.
+func entrypointContextSelectionRequest(found entrypointFound, configs []core.RunConfiguration, preferredID string, caseInsensitivePaths bool) (core.RunContextSelectionRequest, error) {
+	sourcePath := found.instance.Root
+	if sourcePath == "" {
+		sourcePath = "."
+	}
+	var preferred *string
+	if preferredID != "" {
+		id := preferredID
+		preferred = &id
+	}
+	candidates := make([]core.RunContextCandidate, 0, len(configs))
+	var decodeErrs []error
+	for _, cfg := range configs {
+		ref, ok := cfg.BuildReference()
+		if !ok || ref.TargetID != "" {
+			continue
+		}
+		if ref.PluginID != found.instance.PluginID ||
+			ref.BuildSystemID != found.instance.BuildSystemID ||
+			ref.Run != found.entry.Run ||
+			ref.ProjectID != found.project.ID {
+			continue
+		}
+		var symbol *string
+		if raw, has := cfg.Extensions[runConfigProviderNamespace]; has && len(raw) > 0 {
+			var choices struct {
+				Entrypoint string `json:"entrypoint"`
+			}
+			if err := json.Unmarshal(raw, &choices); err != nil {
+				decodeErrs = append(decodeErrs, err)
+			} else if choices.Entrypoint != "" {
+				ep := choices.Entrypoint
+				symbol = &ep
+			}
+		}
+		candPath := ref.Root
+		if candPath == "" {
+			candPath = "."
+		}
+		// Core merge.rs rewrites source to "project" or "local" when an entry is edited,
+		// so only trust the ID prefix when Source is absent.
+		generated := cfg.Source == "generated" || (cfg.Source == "" && strings.HasPrefix(cfg.ID, "generated:"))
+		candidates = append(candidates, core.RunContextCandidate{
+			ID:         cfg.ID,
+			SourcePath: &candPath,
+			Symbol:     symbol,
+			Generated:  generated,
+			Disabled:   cfg.Disabled || cfg.Unavailable(),
+		})
+	}
+	return core.RunContextSelectionRequest{
+		SourcePath:           sourcePath,
+		Symbol:               found.entry.Entrypoint,
+		PreferredID:          preferred,
+		CaseInsensitivePaths: caseInsensitivePaths,
+		Candidates:           candidates,
+	}, errors.Join(decodeErrs...)
+}
+
+// selectOrSaveEntrypointConfiguration asks Core whether an existing effective configuration
+// matches found before saving a new local configuration. Core selection errors fail instead of
+// silently creating a duplicate entry.
+func (a *App) selectOrSaveEntrypointConfiguration(ctx context.Context, p *project, kernel Kernel, found entrypointFound, selectionReq core.RunContextSelectionRequest) (id string, reused bool, err error) {
+	selectedID, matched, err := kernel.SelectRunContextConfiguration(ctx, selectionReq)
+	if err != nil {
+		return "", false, err
+	}
+	if matched {
+		return selectedID, true, nil
+	}
+	id, err = a.saveEntrypointConfiguration(ctx, p, kernel, found)
+	if err != nil {
+		return "", false, err
+	}
+	return id, false, nil
+}
+
 // saveEntrypointConfiguration has Core save the local configuration that starts found and
 // writes it, returning its ID.
 func (a *App) saveEntrypointConfiguration(ctx context.Context, p *project, kernel Kernel, found entrypointFound) (string, error) {
@@ -235,14 +391,9 @@ func (a *App) saveEntrypointConfiguration(ctx context.Context, p *project, kerne
 
 // startEntrypointConfiguration makes the saved configuration what the title bar runs and starts
 // it once the configurations are read again.
-func (a *App) startEntrypointConfiguration(p *project, id string, action titleAction, err error) {
+func (a *App) startEntrypointConfiguration(p *project, id string, action titleAction) {
 	s := &p.runConfigs
 	s.findingEntrypoint = false
-	if err != nil {
-		a.operationFailed("title_run_current_file", err)
-		a.notifyError(err.Error())
-		return
-	}
 	s.currentFile = false
 	s.reveal, s.start, s.startAction = id, id, action
 	a.refreshRunConfigurations(p)
