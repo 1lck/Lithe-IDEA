@@ -528,7 +528,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 			candidateHomes = append(candidateHomes, core.ToolchainSystemInstallation{Tool: planned.Tool, Home: home})
 		}
 	}
-	prepared.environment = declaredEnvironment(planned, workspace.environment)
+	prepared.environment = declaredEnvironment(planned, workspace.environment, workspace.caseSensitive)
 	// Every home whose executable Core may select has to be in the evidence set,
 	// including a stored pin and a per-operation fixed choice.
 	// Both the lexical spelling a user configured and its canonical target are
@@ -536,7 +536,7 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	// canonical executable and home.
 	evidenceHomes := append([]string(nil), homes...)
 	for _, variable := range planned.Environment {
-		value := workspace.environment[variable.Variable]
+		value := workspace.envValue(variable.Variable)
 		if value == "" || !filepath.IsAbs(value) {
 			continue
 		}
@@ -808,10 +808,10 @@ func isSafeRelativeAnchor(value string) bool {
 
 // declaredEnvironment passes only the home variables the definition declares.
 // Other login-shell values never cross the Core boundary.
-func declaredEnvironment(planned core.ToolchainDiscoveryPlanTool, environment map[string]string) map[string]string {
+func declaredEnvironment(planned core.ToolchainDiscoveryPlanTool, environment map[string]string, caseSensitive bool) map[string]string {
 	values := make(map[string]string)
 	for _, candidate := range planned.Environment {
-		if value := environment[candidate.Variable]; value != "" {
+		if value := envLookup(environment, candidate.Variable, caseSensitive); value != "" {
 			values[candidate.Variable] = value
 		}
 	}

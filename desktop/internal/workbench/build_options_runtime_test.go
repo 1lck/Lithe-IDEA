@@ -7,12 +7,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // treeOptionsRuntimeManifest runs the fixture's build tool, a wrapper in the project, on a runtime the
@@ -134,4 +137,164 @@ func TestBuildExecutionSourceLabel(t *testing.T) {
 			t.Errorf("source %+v = %q, want %q", test.source, got, test.want)
 		}
 	}
+}
+
+func TestBuildOptionsRefreshRuntimesAfterToolchainSave(t *testing.T) {
+	openDialogWithRuntime := func(t *testing.T, initial core.ToolchainSelection) (*harness, *project, *atomic.Pointer[core.ToolchainSelection]) {
+		t.Helper()
+		h, p := openTreeOptionsProjectWith(t, &testKernel{Client: core.NewClient()}, treeOptionsRuntimeManifest)
+		if err := os.WriteFile(filepath.Join(p.root, "fixturew"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var current atomic.Pointer[core.ToolchainSelection]
+		current.Store(&initial)
+		h.app.toolchainResolve = func(_ context.Context, _, _, tool, _ string) (core.ToolchainSelection, error) {
+			if tool != "fixture-runtime" {
+				return core.ToolchainSelection{}, nil
+			}
+			return *current.Load(), nil
+		}
+		h.clickNamed(h.instanceOptions(p))
+		awaitStateWithin(t, h, 10*time.Second, "the runtime section to load", func() bool {
+			e := &p.build.options
+			return e.open && !e.loading && e.runtimesLoaded && len(e.runtimes) == 2
+		})
+		h.settle()
+		return h, p, &current
+	}
+
+	t.Run("project-pin-save-refreshes-open-dialog", func(t *testing.T) {
+		h, p, current := openDialogWithRuntime(t, core.ToolchainSelection{
+			Executable: "/opt/fixture-runtime-21/bin/run",
+			Version:    "21.0.2",
+			Layer:      "global",
+		})
+		h.app.toolchainRoot.Store(&p.root)
+		p.build.options.ignored.text += "\ncustom-unsaved"
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := (settingsToolchains{app: h.app}).Load(ctx)
+		if err != nil {
+			t.Fatalf("Load project toolchains: %v", err)
+		}
+		updated := core.ToolchainSelection{
+			Executable: "/opt/fixture-runtime-8/bin/run",
+			Version:    "8.0.412",
+			Layer:      "pinned",
+		}
+		current.Store(&updated)
+		if _, err := (settingsToolchains{app: h.app}).Save(ctx, snap, []toolchain.Edit{{
+			Tool: "fixture-runtime",
+			Pin:  &core.ToolchainPin{Home: "/opt/fixture-runtime-8", Version: "8.0.412", Provider: "host:system"},
+		}}); err != nil {
+			t.Fatalf("Save project pin: %v", err)
+		}
+
+		awaitStateWithin(t, h, 10*time.Second, "open dialog runtimes to refresh after project pin save", func() bool {
+			e := &p.build.options
+			return len(e.runtimes) == 2 && e.runtimes[1].executable == updated.Executable
+		})
+		if !p.build.options.open {
+			t.Fatal("dialog closed unexpectedly on runtime refresh")
+		}
+		if !strings.Contains(p.build.options.ignored.text, "custom-unsaved") {
+			t.Fatalf("unsaved ignored paths edit was lost: %q", p.build.options.ignored.text)
+		}
+		if label := buildExecutionSourceLabel(h.app.language(), p.build.options.runtimes[1].source); !strings.Contains(label, "8.0.412") {
+			t.Fatalf("refreshed source label = %q, want version 8.0.412", label)
+		}
+	})
+
+	t.Run("global-catalog-save-refreshes-open-dialog", func(t *testing.T) {
+		h, p, current := openDialogWithRuntime(t, core.ToolchainSelection{
+			Executable: "/opt/fixture-runtime-21/bin/run",
+			Version:    "21.0.2",
+			Layer:      "automatic",
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		snap, err := (settingsToolchains{app: h.app}).LoadScope(ctx, "global")
+		if err != nil {
+			t.Fatalf("LoadScope(global): %v", err)
+		}
+		updated := core.ToolchainSelection{
+			Executable: "/opt/fixture-runtime-8/bin/run",
+			Version:    "8.0.412",
+			Layer:      "global",
+		}
+		current.Store(&updated)
+		if _, err := (settingsToolchains{app: h.app}).Save(ctx, snap, []toolchain.Edit{{
+			Tool: "fixture-runtime",
+			Pin:  &core.ToolchainPin{Home: "/opt/fixture-runtime-8", Version: "8.0.412", Provider: "host:default"},
+		}}); err != nil {
+			t.Fatalf("Save global catalog: %v", err)
+		}
+
+		awaitStateWithin(t, h, 10*time.Second, "open dialog runtimes to refresh after global catalog save", func() bool {
+			e := &p.build.options
+			return len(e.runtimes) == 2 && e.runtimes[1].executable == updated.Executable
+		})
+		if label := buildExecutionSourceLabel(h.app.language(), p.build.options.runtimes[1].source); !strings.Contains(label, "8.0.412") {
+			t.Fatalf("refreshed source label = %q, want version 8.0.412", label)
+		}
+	})
+
+	t.Run("stale-runtime-generation-does-not-overwrite-newer-refresh", func(t *testing.T) {
+		h, p := openTreeOptionsProjectWith(t, &testKernel{Client: core.NewClient()}, treeOptionsRuntimeManifest)
+		if err := os.WriteFile(filepath.Join(p.root, "fixturew"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		firstEntered := make(chan struct{})
+		releaseFirst := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+		defer release()
+		var calls atomic.Int32
+		h.app.toolchainResolve = func(_ context.Context, _, _, tool, _ string) (core.ToolchainSelection, error) {
+			if tool != "fixture-runtime" {
+				return core.ToolchainSelection{}, nil
+			}
+			if calls.Add(1) == 1 {
+				close(firstEntered)
+				<-releaseFirst
+				return core.ToolchainSelection{Executable: "/opt/stale/bin/run", Version: "21.0.2", Layer: "global"}, nil
+			}
+			return core.ToolchainSelection{Executable: "/opt/fresh/bin/run", Version: "8.0.412", Layer: "pinned"}, nil
+		}
+
+		// Open without h.clickNamed's implicit settle(), which would wait for the gated first call.
+		h.app.openBuildOptions(p, p.selectedBuildInstance())
+		select {
+		case <-firstEntered:
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for initial runtime resolution to start")
+		}
+		h.app.refreshOpenBuildOptionsRuntimes(p.root)
+		awaitStateWithin(t, h, 10*time.Second, "fresh runtime resolution to complete", func() bool {
+			e := &p.build.options
+			return len(e.runtimes) == 2 && e.runtimes[1].executable == "/opt/fresh/bin/run"
+		})
+		release()
+		awaitStateWithin(t, h, 10*time.Second, "stale runtime resolution to finish without overwriting", func() bool {
+			return calls.Load() >= 2
+		})
+		h.settle()
+		if got := p.build.options.runtimes[1].executable; got != "/opt/fresh/bin/run" {
+			t.Fatalf("stale runtime overwrote newer result: got %q, want /opt/fresh/bin/run", got)
+		}
+	})
+
+	t.Run("other-project-save-does-not-refresh-unrelated-dialog", func(t *testing.T) {
+		h, p, _ := openDialogWithRuntime(t, core.ToolchainSelection{
+			Executable: "/opt/fixture-runtime-21/bin/run",
+			Version:    "21.0.2",
+			Layer:      "global",
+		})
+		before := p.build.options.runtimesGeneration
+		h.app.refreshOpenBuildOptionsRuntimes(t.TempDir())
+		if got := p.build.options.runtimesGeneration; got != before {
+			t.Fatalf("unrelated project refresh bumped runtimesGeneration: %d -> %d", before, got)
+		}
+	})
 }
