@@ -415,6 +415,14 @@ func (a *App) refreshProjectSearch(p *project) {
 	p.search.fullResync = true
 	p.search.want = searchQuery{}
 	a.updateProjectSearch(p, query)
+	if strings.TrimSpace(query.text) == "" {
+		if a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.prepareProjectSearchWarm(p)
+		}
+		if a.everywhereView.open {
+			a.prepareEverywhereSearchWarm(p)
+		}
+	}
 }
 
 func (a *App) runProjectSearch(p *project) {
@@ -424,8 +432,13 @@ func (a *App) runProjectSearch(p *project) {
 	}
 	query, generation := s.want, s.generation
 	waitInv := s.warmInvalidated
-	full, paths := s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
-	s.fullResync, s.pending = false, nil
+	next := s.next
+	s.next = false
+	full, paths := false, []string(nil)
+	if !next {
+		full, paths = s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
+		s.fullResync, s.pending = false, nil
+	}
 	s.indexUsed = true
 	ctx, cancel := context.WithCancel(p.ctx)
 	s.cancel, s.running = cancel, true
@@ -447,8 +460,6 @@ func (a *App) runProjectSearch(p *project) {
 	}
 	snapshots := captureSearchText(p)
 	request := s.request
-	next := s.next
-	s.next = false
 	if !next {
 		noFileResults := 0
 		request = core.WorkspaceSearchRequest{Root: root, Query: query.text, FileMask: query.mask,
