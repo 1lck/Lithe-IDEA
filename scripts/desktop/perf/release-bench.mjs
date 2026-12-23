@@ -9,9 +9,10 @@
 // Both directories are disposable checkouts: the head may already follow a
 // newer Viva, and the attribution temporarily gives it the base's dependencies.
 //
-// Round one measures everything on both sides. Round two measures only what got
-// worse, again on both sides and on the head's code with the base's
-// dependencies. A regression counts when both rounds show it.
+// Round one measures everything on both sides. Rounds two and three measure only
+// what got worse, again on both sides and on the head's code with the base's
+// dependencies, in opposite orders. A regression counts when all three show it.
+// --only BenchmarkA,BenchmarkB limits a local run to those benchmarks.
 //
 // Regressions are warnings and exit 0. Exit 1 means the head was not measured
 // completely, so the report cannot vouch for what is missing.
@@ -158,9 +159,29 @@ export function render({ names, base, head, updates, first, warnings, unconfirme
     ...(failed.length ? ['## 运行失败的套件', '', ...failed.map(error => `- ${error}`), ''] : []),
     '## 怎么读', '',
     '- “实现”指换成上一版依赖后仍然变差；“依赖”指只有换上新依赖才变差；“两者叠加”指单看哪一步都没有超过门限；“无法拆分”指本版代码不能配上一版依赖运行。',
-    '- 门限：耗时 15%，每次操作的分配字节 5%，分配次数 1%，保留内存和峰值内存 15%。变差的项目两轮都超过门限、且两端样本基本不重叠才列为变差，表中数值取自第二轮。',
+    '- 门限：耗时 15%，每次操作的分配字节 5%，分配次数 1%，保留内存和峰值内存 15%。变差的项目最多测三轮，每轮都超过门限、且两端样本基本不重叠才列为变差，表中数值取自最后一轮。',
     `- 在 ${head.meta.machine} 上无头运行，不包括真实窗口上屏、应用启动、macOS 和 Windows。`,
     '- 上一版的 Viva 和 Core 取自该版本标签里固定的修订；发版时若跟到更新的提交，这里不会体现。', ''].join('\n');
+}
+
+// Measures the candidates again and returns the ones that are still worse, with
+// their source. The reversed pass swaps every order, so what a busy spell did to
+// one version in one pass it cannot do again in the other.
+function again({ base, head, updates, candidates, out, reversed }) {
+  const only = new Set(candidates.map(({ name }) => (name === history ? 'history' : topLevel(name))));
+  const at = label => join(out, `${label}-${reversed ? 'reversed' : 'again'}`);
+  const withOld = () => (updates.length ? withBaseDependencies(base, head,
+    side => measure([[side, at('head-with-base-dependencies')]], only)[0]) : null);
+  let mixed = reversed ? null : withOld();
+  const sides = [[base, at('base')], [head, at('head')]];
+  const measured = measure(reversed ? sides.reverse() : sides, only);
+  const [before, after] = reversed ? measured.reverse() : measured;
+  if (reversed) mixed = withOld();
+  const now = allMoved(before, after);
+  return candidates.flatMap(change => {
+    const confirmed = now.find(same(change));
+    return confirmed ? [{ ...confirmed, source: source(change, { updated: updates.length > 0, before, mixed, after }) }] : [];
+  });
 }
 
 function run(options) {
@@ -173,23 +194,19 @@ function run(options) {
     side.goMod = read(join(side.root, 'desktop/go.mod'));
   }
   const updates = dependencyUpdates(base, head);
-  const [before, after] = measure([[base, join(out, 'base')], [head, join(out, 'head')]]);
+  const only = options.only ? new Set(options.only.split(',')) : null;
+  const [before, after] = measure([[base, join(out, 'base')], [head, join(out, 'head')]], only);
   const first = { base: before, head: after };
   const worse = allMoved(first.base, first.head).filter(change => change.worse);
 
-  let warnings = [], unconfirmed = [];
-  if (worse.length) {
-    const only = new Set(worse.map(({ name }) => (name === history ? 'history' : topLevel(name))));
-    const mixed = updates.length ? withBaseDependencies(base, head,
-      side => measure([[side, join(out, 'head-with-base-dependencies')]], only)[0]) : null;
-    const [before, after] = measure([[base, join(out, 'base-again')], [head, join(out, 'head-again')]], only);
-    const again = allMoved(before, after);
-    for (const change of worse) {
-      const confirmed = again.find(same(change));
-      if (confirmed) warnings.push({ ...confirmed, source: source(change, { updated: updates.length > 0, before, mixed, after }) });
-      else unconfirmed.push(change);
-    }
+  let candidates = worse, unconfirmed = [];
+  for (const reversed of [false, true]) {
+    if (!candidates.length) break;
+    const found = again({ base, head, updates, candidates, out, reversed });
+    unconfirmed.push(...candidates.filter(change => !found.some(same(change))));
+    candidates = found;
   }
+  const warnings = candidates;
 
   const names = { base: options['base-name'], head: options['head-name'] };
   const markdown = render({ names, base, head, updates, first, warnings, unconfirmed, repository: process.env.GITHUB_REPOSITORY });
@@ -209,7 +226,7 @@ function run(options) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const flags = ['base', 'head', 'base-sha', 'head-sha', 'head-core', 'base-name', 'head-name', 'machine', 'out'];
-  const { values } = parseArgs({ options: Object.fromEntries(flags.map(key => [key, { type: 'string' }])) });
+  const { values } = parseArgs({ options: Object.fromEntries([...flags, 'only'].map(key => [key, { type: 'string' }])) });
   const absent = flags.filter(key => !values[key]);
   if (absent.length) throw new Error(`missing ${absent.map(key => `--${key}`).join(', ')}`);
   run(values);
