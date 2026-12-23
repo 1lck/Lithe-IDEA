@@ -108,6 +108,8 @@ func (a *App) enqueueRecent(request recentRequest) {
 				return nil
 			}
 			job := v.pending[0]
+			// The array behind the queue outlives the entry, and with it the document's text.
+			v.pending[0] = recentRequest{}
 			v.pending = v.pending[1:]
 			v.mu.Unlock()
 			p := job.project
