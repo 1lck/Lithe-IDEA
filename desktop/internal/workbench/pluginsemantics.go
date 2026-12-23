@@ -68,6 +68,10 @@ const (
 	builtinCompletionTimeout = 5 * time.Second
 	// maxBuiltinCompletionBytes caps document snapshot copies sent to lsp.builtinCompletions.
 	maxBuiltinCompletionBytes = 2 << 20
+	// builtinHoverTimeout bounds Core's in-memory current-file hover fallback.
+	builtinHoverTimeout = 5 * time.Second
+	// maxBuiltinHoverBytes caps document snapshot copies sent to lsp.builtinHover.
+	maxBuiltinHoverBytes = 2 << 20
 	// semanticEditTimeout bounds snippet conversion and Core's edit validation
 	// when a completion is accepted.
 	semanticEditTimeout = 10 * time.Second
@@ -847,7 +851,10 @@ func (a *App) submitSemanticLocationsWithOrigin(kind semanticKind, p *project, d
 
 // startPluginHover asks for hover contents at a caret position.
 func (a *App) startPluginHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) {
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
+		return
+	}
+	if fromPointer && a.plugins == nil {
 		return
 	}
 	if d.caretView().IsComposing() {
@@ -872,7 +879,12 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 	a.cancelSemanticKind(pluginSemanticHover)
 	server, ok := a.semanticServer(d)
 	if !ok && !a.languageServerStarting(d.languageID) {
-		a.startProviderHover(p, d, line, column, anchor, fromPointer, requireCaret)
+		if a.startProviderHover(p, d, line, column, anchor, fromPointer, requireCaret) {
+			return
+		}
+		if !fromPointer {
+			a.startBuiltinHover(p, d, line, column, anchor, requireCaret)
+		}
 		return
 	}
 	if !ok || !server.isReady() || !a.semanticDocumentReady(d) {
@@ -898,12 +910,12 @@ func (a *App) startPluginHover(p *project, d *document, line, column int, anchor
 
 // startProviderHover shows a plugin hover provider's text when no language server serves the document.
 // A language server that is ready keeps its own hover, since a plugin's text would show twice.
-func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) {
+func (a *App) startProviderHover(p *project, d *document, line, column int, anchor gfx.Rect, fromPointer, requireCaret bool) bool {
 	if a.plugins == nil || d == nil || d.virtual || d.path == "" {
-		return
+		return false
 	}
 	if !a.plugins.HasHoverProvider(p.root, d.path, d.languageID) {
-		return
+		return false
 	}
 	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
 	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, fromPointer)
@@ -939,6 +951,7 @@ func (a *App) startProviderHover(p *project, d *document, line, column int, anch
 			a.showSemanticHover(p, d, contents, markdown, line, column, nil, anchor, fromPointer)
 		}
 	})
+	return true
 }
 
 // startPluginCompletion asks for an explicit completion list.
@@ -1759,7 +1772,7 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 	return true
 }
 
-func builtinCompletionPath(d *document) string {
+func builtinSemanticPath(d *document) string {
 	if d == nil || d.virtual || d.tabless {
 		return ""
 	}
@@ -1780,7 +1793,7 @@ func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) 
 		d.virtual || d.tabless || d.large || d.view.ReadOnly() || d.caretView().IsComposing() {
 		return false
 	}
-	filePath := builtinCompletionPath(d)
+	filePath := builtinSemanticPath(d)
 	if filePath == "" {
 		return false
 	}
@@ -1836,6 +1849,68 @@ func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) 
 				open: true, automatic: false, items: items, documentID: d.id,
 				revision: revision, line: line, column: column,
 			}
+		}
+	})
+	pending.cancelProvider = cancel
+	return true
+}
+
+// startBuiltinHover asks Core's lsp.builtinHover command for a minimal Markdown
+// hover of the identifier at the caret when no language server or plugin hover
+// provider serves the file. It runs only on explicit Quick Documentation.
+func (a *App) startBuiltinHover(p *project, d *document, line, column int, anchor gfx.Rect, requireCaret bool) bool {
+	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.tabless || d.large || d.caretView().IsComposing() {
+		return false
+	}
+	filePath := builtinSemanticPath(d)
+	if filePath == "" {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinHoverBytes {
+		return false
+	}
+	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
+	a.performed("editor.semantics.hover", surfaceShortcut)
+	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, false)
+	pending.anchor = anchor
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	kernel := a.kernel
+	cancel := a.background(p, builtinHoverTimeout, func(ctx context.Context) func(*App) {
+		hover, err := kernel.BuiltinHover(ctx, core.LspBuiltinHoverRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动、编辑或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
+				!a.semanticPositionCurrent(pending, d) || d.caretView().IsComposing()
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置悬停。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_hover", err)
+				}
+				if !stale {
+					a.closeSemanticHover()
+				}
+				return
+			}
+			if stale {
+				return
+			}
+			if hover == nil || hover.Contents == "" {
+				a.closeSemanticHover()
+				return
+			}
+			a.showSemanticHover(p, d, hover.Contents, hover.IsMarkdown, line, column, hover.Range, anchor, false)
 		}
 	})
 	pending.cancelProvider = cancel
