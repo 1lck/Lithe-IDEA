@@ -28,7 +28,7 @@ func importWorkbenchKeys(t *testing.T, h *harness, content string) {
 		}
 		catalog = append(catalog, keymapimport.Action{ID: action.ID, Keys: keys, Customized: h.app.settings.Keymap.Changed(action.ID)})
 	}
-	preview, err := keymapimport.Parse("idea", content, catalog)
+	preview, err := keymapimport.Parse(t.Context(), "idea", content, catalog)
 	if err != nil || len(preview.Conflicts) != 0 || len(preview.Skipped) != 0 {
 		t.Fatalf("IDEA import=%+v error=%v", preview, err)
 	}

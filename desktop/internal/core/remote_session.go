@@ -799,6 +799,7 @@ var payloadOnlyCommands = map[string]bool{
 	"github.parseRemote":                      true,
 	"keymap.analyzeConflicts":                 true,
 	"keymap.modifierGestureStep":              true,
+	"keymap.planImportBindings":               true,
 	"keymap.schemes.reduce":                   true,
 	"keymap.workbenchActions":                 true,
 	"languages.matchFirstLine":                true,
