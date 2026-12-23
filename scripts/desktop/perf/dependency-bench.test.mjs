@@ -21,7 +21,6 @@ function sample(name, ns = 100, allocs = 0) {
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) extra += ' 150 p99-ns 220 worst-ns';
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
       name.startsWith('BenchmarkOutputEncodingBridge/')) extra += ' 320 MB/s';
-  if (name.startsWith('BenchmarkWrite')) extra += ' 250 cpu-MB/s 110 cpu-ns/op';
   if (name === 'BenchmarkTokenizeJava') extra += ' 12000 ns/line';
   return `${name}-8 1 ${ns} ns/op${extra} ${allocs * 8} B/op ${allocs} allocs/op\n`;
 }
@@ -104,7 +103,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 34]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 26]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -117,7 +116,7 @@ test('requires the whole matrix, every metric and exactly six rows including whe
   assert.throws(() => readSuite('editor', raw('editor').replace(' -25 after-close-B', '')), /after-close-B/);
   assert.throws(() => readSuite('special', raw('special').replace(' 80 publish-ns/op', '')), /publish-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 220 worst-ns', '')), /worst-ns/);
-  assert.throws(() => readSuite('modules', raw('modules').replace(' 110 cpu-ns/op', '')), /cpu-ns\/op/);
+  assert.throws(() => readSuite('modules', raw('modules').replace(' 320 MB/s', '')), /MB\/s/);
   assert.throws(() => readSuite('modules', raw('modules').replace(' 12000 ns/line', '')), /ns\/line/);
   assert.throws(() => readSuite('encoding', raw('encoding').replaceAll('64MiB', '10MiB')), /missing scenarios/);
   assert.throws(() => readSuite('encoding', raw('encoding').replace('-8 1 ', '-8 2 ')), /iteration/);
