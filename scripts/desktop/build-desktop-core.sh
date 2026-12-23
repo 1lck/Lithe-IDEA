@@ -528,9 +528,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Integration pin: Core #392 (terminal providers) with Viva #147 (ABI 1.1 build 2).
 # Do not release until both have merged and the pins have been refreshed and retested.
 # Core main #394: git.lineHistory traces uncommitted edits through the line they replaced (#3390).
-# Follow-up branch (pending merge): changes.primaryRow names the traced line inside a block.
-# Follow-up branch (pending merge): ui.terminalProviders[].icon names a provider in the picker.
-PINNED_CORE_REVISION="32627395960f3cbc7d522c6fce3e81c56d0eabff"
+# Core main #395: changes.primaryRow names the traced line inside a block. The pin is main at #396.
+PINNED_CORE_REVISION="857a9575c0f1262c391d83b7d64d0df0b1d1e643"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

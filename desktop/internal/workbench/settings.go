@@ -22,11 +22,9 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 )
 
 // newSettingsWindow makes the controller of the settings window. The settings are a window
@@ -38,8 +36,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 }
 
 func (a *App) settingsWindowOptions() settingswindow.Options {
-	// The same service reads the index and the icons: it learns the CNB icon mirrors from the index.
-	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
+	service := a.pluginListings.service
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -97,33 +94,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			}
 			return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}}, nil
 		},
-		Marketplace: func(ctx context.Context) (marketplace.Snapshot, error) {
-			arch := runtime.GOARCH
-			if arch == "amd64" {
-				arch = "x64"
-			}
-			return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, runtime.GOOS+"-"+arch, pluginhost.Declared().Clone())
-		},
-		MarketplaceURL: marketplace.CommunityRepositoryURL,
-		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
-		// stored and a stored one that no longer compiles is dropped and read again.
-		// A bundled listing's icon is inside the executable and touches neither network nor cache.
-		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
-			if a.plugins != nil {
-				if icon, ok := a.plugins.BundledIcon(address); ok {
-					return pluginicons.Compile(address, icon)
-				}
-			}
-			var icon gfx.Icon
-			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
-				icon, err = pluginicons.CompileSVG(address, data)
-				return err
-			})
-			if err != nil {
-				return gfx.Icon{}, err
-			}
-			return icon, nil
-		},
+		Marketplace:     a.pluginListings.index,
+		MarketplaceURL:  marketplace.CommunityRepositoryURL,
+		MarketplaceIcon: a.pluginListings.icon,
 		MarketplaceIconError: func(err error) {
 			a.backgroundFailedIn(context.Background(), "plugin_marketplace_icon", err)
 		},

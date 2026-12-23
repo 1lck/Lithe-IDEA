@@ -565,7 +565,6 @@ func (a *App) reloadPluginLanguages() {
 		}
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
-		terminalIcons := a.readTerminalPluginIcons(ctx, terminalPlugins)
 		vcsPlugins, vcsErr := snapshot.VcsPlugins()
 		a.pluginReloadMu.Lock()
 		stale := a.pluginReloadGeneration.Load() != generation
@@ -598,7 +597,7 @@ func (a *App) reloadPluginLanguages() {
 			}
 			a.pluginCommands = commands
 			if snapshotErr == nil || len(terminalPlugins) > 0 {
-				a.terminalPlugins.set(terminalTicket, terminalPlugins, terminalIcons)
+				a.showTerminalPlugins(terminalTicket, terminalPlugins)
 			}
 			shortcuts.SetPluginActions(pluginCommandActions(commands))
 			if loadErr != nil {
