@@ -509,8 +509,19 @@ func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bo
 			}
 			sidebarNameSlot().Grow(1).Children(func() {
 				label := name.Label(r.label)
-				if r.kind == logRefReference {
-					a.drawLogRefMenu(label.LabelFor(row), p, *r.ref)
+				var target ui.Box
+				hasTarget := false
+				if r.kind == logRefReference || (r.kind == logRefForeign && r.ref != nil && r.ref.Kind == "tag") {
+					target = label.LabelFor(row)
+					hasTarget = true
+				}
+				if hasTarget && r.ref != nil && r.ref.Kind == "tag" {
+					if tag, ok := p.logTagForRow(r); ok {
+						target.Tooltip(a.tagTooltip(tag))
+					}
+				}
+				if hasTarget && r.kind == logRefReference {
+					a.drawLogRefMenu(target, p, *r.ref)
 				}
 			})
 			if r.kind != logRefHead && r.ref != nil {

@@ -242,6 +242,7 @@ func (a *App) drawLogTrackingNodes(menu *ui.MenuItems, p *project, r core.GitRef
 // adoptLogBranches makes the branch dialogs act on the references and the repository of the log.
 func (a *App) adoptLogBranches(p *project) {
 	a.branch.refs = p.log.refs
+	a.branch.tags = p.log.tags
 	a.branch.repo = p.logBranchRepo()
 }
 

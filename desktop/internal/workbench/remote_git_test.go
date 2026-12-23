@@ -41,6 +41,7 @@ type remoteHostGit struct {
 	// references are the host repository's references; worktrees are its linked worktrees' host
 	// folders, and creations the worktrees Core was asked to create (remote_worktree_test.go).
 	references core.GitReferences
+	tags       []core.GitTag
 	worktrees  []string
 	creations  []remoteWorktreeCreation
 }
@@ -201,6 +202,15 @@ func (k *remoteHostKernel) GitRebaseSession(ctx context.Context, root string) (*
 func (k *remoteHostKernel) GitOperationState(ctx context.Context, root string) (core.GitOperation, error) {
 	return onHost(ctx, k, "git.operationState", func() (core.GitOperation, error) { return k.Client.GitOperationState(ctx, root) },
 		func(string) (core.GitOperation, error) { return core.GitOperation{}, nil })
+}
+
+func (k *remoteHostKernel) GitTags(ctx context.Context, root string) ([]core.GitTag, error) {
+	return onHost(ctx, k, "git.tags", func() ([]core.GitTag, error) { return k.Client.GitTags(ctx, root) },
+		func(string) ([]core.GitTag, error) {
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			return slices.Clone(k.git.tags), nil
+		})
 }
 
 func (k *remoteHostKernel) GitReferences(ctx context.Context, root string) (core.GitReferences, error) {

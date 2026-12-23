@@ -554,13 +554,14 @@ func (a *App) drawLogCommitDetail(p *project) ui.Box {
 			return
 		}
 		d := l.detail
+		commitRoot, _ := p.logCommitAt(l.selected)
 		labels := l.selectedLabels()
 		ui.Scroll().Scrollbars().Grow(1).Pad(logDetailPad).Gap(8).Children(func() {
 			a.drawLogDetailText(d)
 			if chips := slices.DeleteFunc(slices.Clone(labels), func(x core.GraphLabel) bool { return x.Kind == "head" }); len(chips) > 0 {
 				ui.Flow().FillWidth().Gap(logRefChipGap).Children(func() {
 					for _, label := range chips {
-						a.drawLogRefChip(label)
+						a.drawLogRefChip(p, commitRoot, label)
 					}
 				})
 			}
@@ -656,10 +657,15 @@ func (a *App) drawLogDetailText(d *core.GitCommitDetail) {
 // measures a chip as it is laid out here, and a name is drawn whole unless the chip is wider
 // than a line; then the chip has a line to itself, shrinks to it and its name ends in an
 // ellipsis.
-func (a *App) drawLogRefChip(label core.GraphLabel) {
+func (a *App) drawLogRefChip(p *project, commitRoot string, label core.GraphLabel) {
 	ui.Key(label.ID)
 	chip := ui.Row().Height(logRefChipHeight).Shrink(1).Items(ui.Center).Gap(logRefChipGap).PadX(logRefChipPad).
 		Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover)
+	if label.Kind == "tag" {
+		if tag, ok := p.logTagForRoot(commitRoot, label.Title); ok {
+			chip = chip.HitWith(ui.ID(), label.Title, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).Tooltip(a.tagTooltip(tag))
+		}
+	}
 	chip.Children(func() {
 		ui.Icon(icons.Tag).Size(logRefIconSize, logRefIconSize).Color(referenceColor(label.Kind, a.colors.Dark))
 		ui.Text(label.Title).FontSize(a.theme.Metrics.FontSizeS).Ellipsis()

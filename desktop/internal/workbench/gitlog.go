@@ -106,6 +106,7 @@ type gitLogState struct {
 	err     error
 
 	refs     core.GitReferences
+	tags     map[string]core.GitTag
 	refIndex *logRefIndex
 	// current is the short name of the checked out branch, empty when HEAD is detached.
 	current string
@@ -385,7 +386,7 @@ func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, al
 	a.selectCommit(p, "")
 	if !p.logHasRepository() {
 		l.loading = false
-		l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+		l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
 		l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 		l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
 		return
@@ -409,6 +410,11 @@ func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, al
 		closeCursor := a.logCursorCloser(ctx, kernel)
 		org, orgErr := orgPlan.loadFavorites()
 		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, root, org.favorites)
+		var tags map[string]core.GitTag
+		var tagErr error
+		if err == nil {
+			tags, tagErr = readGitTags(ctx, kernel, root, refs)
+		}
 		if err == nil && reference != "" && reference != headReference.FullName && !hasReference(refs.References, reference) {
 			reference = ""
 		}
@@ -471,12 +477,13 @@ func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, al
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
 				l.clearPendingLocate()
-				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+				l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
 				l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
+			l.refs, l.tags, l.sections, l.current, l.refIndex = refs, tags, sections, current, index
+			a.logTagReadFailure(tagErr)
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""

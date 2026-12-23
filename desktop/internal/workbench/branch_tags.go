@@ -68,7 +68,23 @@ func (a *App) drawTagDialog(p *project) {
 func (a *App) drawTagDeleteDialog(p *project) {
 	b := &a.branch
 	lang := a.language()
-	a.branchDialogOf(i18n.Shared(lang, "desktop.tags.deleteTitle"), i18n.SharedFormat(lang, "desktop.tags.deletePrompt", map[string]string{"name": b.target.ShortName}), nil, func() {
+	var body func()
+	if tag, ok := b.tags[b.target.ShortName]; ok {
+		lines := a.tagDetailLines(tag)
+		body = func() {
+			ui.Part("tag-details")
+			ui.Column().FillWidth().Gap(4).Pad(8).Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover).Children(func() {
+				for i, line := range lines {
+					color := a.colors.Subtle
+					if i == 0 {
+						color = a.colors.Text
+					}
+					ui.Paragraph(line, 3).FontSize(a.theme.Metrics.FontSizeS).Color(color)
+				}
+			})
+		}
+	}
+	a.branchDialogOf(i18n.Shared(lang, "desktop.tags.deleteTitle"), i18n.SharedFormat(lang, "desktop.tags.deletePrompt", map[string]string{"name": b.target.ShortName}), body, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
@@ -133,6 +149,10 @@ func (a *App) confirmDeleteTag(p *project) {
 			return nil
 		},
 		func(a *App, status core.GitStatus) {
+			delete(a.branch.tags, name)
+			if p != nil && root == p.logRepositoryRoot() {
+				delete(p.log.tags, name)
+			}
 			a.applyBranchFavoritesPruned(p, root, []string{tag.FullName})
 			a.dropLogReference(p, root, tag.FullName)
 			a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.tags.deleted", map[string]string{"name": name}))

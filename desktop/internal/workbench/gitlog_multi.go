@@ -211,6 +211,11 @@ func (a *App) loadLogRepos(p *project, gen int, prevSelected string) {
 		closeCursor := a.logCursorCloser(ctx, kernel)
 		org, orgErr := orgPlan.loadFavorites()
 		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, active, org.favorites)
+		var tags map[string]core.GitTag
+		var tagErr error
+		if err == nil {
+			tags, tagErr = readGitTags(ctx, kernel, active, refs)
+		}
 		for i := range walks {
 			if err != nil {
 				break
@@ -273,12 +278,13 @@ func (a *App) loadLogRepos(p *project, gen int, prevSelected string) {
 			if err != nil {
 				l.err = err
 				l.clearPendingLocate()
-				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+				l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
 				l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
+			l.refs, l.tags, l.sections, l.current, l.refIndex = refs, tags, sections, current, index
+			a.logTagReadFailure(tagErr)
 			l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", chosenSnapshot
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			l.walks = walks
