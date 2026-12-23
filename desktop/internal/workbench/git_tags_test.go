@@ -388,3 +388,114 @@ func TestRemoteWorkspaceGitTagsUsesRemoteKernel(t *testing.T) {
 		t.Fatalf("remote tag tooltip = %q, want message, target hash, and formatted date", tip)
 	}
 }
+
+func TestAdoptLogRepositoryAtSyncsTags(t *testing.T) {
+	dir, _ := newTagDialogTestRepo(t)
+	nestedDir := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nestedDir, "init", "-b", "main")
+	gitRun(t, nestedDir, "config", "user.email", "test@example.com")
+	gitRun(t, nestedDir, "config", "user.name", "Lithe Test")
+	if err := os.WriteFile(filepath.Join(nestedDir, "nested.txt"), []byte("nested\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, nestedDir, "add", "nested.txt")
+	gitRun(t, nestedDir, "commit", "-qm", "nested initial")
+	gitRun(t, nestedDir, "-c", "tag.gpgSign=false", "tag", "-a", "sub-v1", "-m", "Nested Release 1")
+
+	prefs, _ := newBranchOrgTestStore(t)
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    gitKernel{core.NewClient()},
+		Store:     prefs,
+		Languages: []string{"en-US"},
+	})
+	p := h.openLog(t, dir)
+	var nestedRepo workspaceRepository
+	h.await("log tags and nested repo tags loaded", func() bool {
+		if p.log.loading || len(p.log.tags) != 2 {
+			return false
+		}
+		for _, repo := range p.workspaceRepositories() {
+			if repo.id != p.logRepoID() && len(p.nested.references[repo.id].tags) == 1 {
+				nestedRepo = repo
+				return true
+			}
+		}
+		return false
+	})
+
+	// Switching to a nested repository replaces branch.tags with that repository's tags.
+	h.app.adoptLogRepositoryAt(p, nestedRepo.root)
+	if h.app.branch.repo != nestedRepo.root {
+		t.Fatalf("branch.repo = %q, want %q", h.app.branch.repo, nestedRepo.root)
+	}
+	if _, ok := h.app.branch.tags["sub-v1"]; !ok {
+		t.Fatalf("branch.tags missing nested tag sub-v1: %+v", h.app.branch.tags)
+	}
+	if _, leaked := h.app.branch.tags["v1.0.0"]; leaked {
+		t.Fatalf("branch.tags leaked active repo tag v1.0.0: %+v", h.app.branch.tags)
+	}
+
+	// Switching to an unknown repository clears branch.tags instead of reusing stale metadata.
+	h.app.adoptLogRepositoryAt(p, filepath.Join(dir, "missing"))
+	if h.app.branch.tags != nil {
+		t.Fatalf("branch.tags = %+v for unknown repo, want nil", h.app.branch.tags)
+	}
+
+	// Switching back to the log's own repository restores its tags.
+	h.app.adoptLogRepositoryAt(p, p.logRepositoryRoot())
+	if h.app.branch.repo != "" {
+		t.Fatalf("branch.repo = %q for active repo, want empty", h.app.branch.repo)
+	}
+	if _, ok := h.app.branch.tags["v1.0.0"]; !ok {
+		t.Fatalf("branch.tags missing active tag v1.0.0: %+v", h.app.branch.tags)
+	}
+	if _, leaked := h.app.branch.tags["sub-v1"]; leaked {
+		t.Fatalf("branch.tags leaked nested tag sub-v1: %+v", h.app.branch.tags)
+	}
+}
+
+func TestLogNewBranchButtonSyncsTagMetadata(t *testing.T) {
+	dir, _ := newTagDialogTestRepo(t)
+	prefs, _ := newBranchOrgTestStore(t)
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    gitKernel{core.NewClient()},
+		Store:     prefs,
+		Languages: []string{"en-US"},
+	})
+	p := h.openLog(t, dir)
+	h.await("log tags loaded", func() bool {
+		return !p.log.loading && len(p.log.tags) == 2
+	})
+	h.app.branch.repo = "stale-repo"
+	h.app.branch.tags = map[string]core.GitTag{"stale-tag": {Name: "stale-tag"}}
+
+	h.clickNamed(h.app.text.Git.NewBranch)
+	h.await("create branch dialog opened", func() bool {
+		return h.app.branch.dialog == branchDialogCreate
+	})
+	if h.app.branch.repo != "" {
+		t.Fatalf("branch.repo = %q, want empty", h.app.branch.repo)
+	}
+	if _, stale := h.app.branch.tags["stale-tag"]; stale {
+		t.Fatalf("branch.tags kept stale-tag after opening New Branch from Git Log: %+v", h.app.branch.tags)
+	}
+	if _, ok := h.app.branch.tags["v1.0.0"]; !ok {
+		t.Fatalf("branch.tags missing v1.0.0 after opening New Branch from Git Log: %+v", h.app.branch.tags)
+	}
+}
+
+func TestGitLogRepoLabelStatusSkipsFocus(t *testing.T) {
+	dir := newTestRepository(t)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	p := h.openLog(t, dir)
+	h.await("initial log loaded", func() bool { return !p.log.loading })
+	p.nested.repos = nil
+	p.nested.logRepo = "nested-only"
+	h.app.invalidator.Invalidate()
+	h.redraw()
+	wantLabel := h.app.text.Git.Repositories.Current(p.repositoryName(p.logRepoID()))
+	findStatusHit(t, h, wantLabel)
+}

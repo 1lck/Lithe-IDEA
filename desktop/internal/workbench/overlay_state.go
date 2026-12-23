@@ -24,5 +24,5 @@ func (a *App) drawGitRemovalPath(path string) {
 		HitWith(func() gfx.ID {
 			ui.Part("removal-path")
 			return ui.ID()
-		}(), path, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(path)
+		}(), path, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).Tooltip(path)
 }
