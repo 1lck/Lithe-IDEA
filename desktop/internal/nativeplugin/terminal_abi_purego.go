@@ -107,3 +107,44 @@ func terminalPrefill(fn, instance uintptr, text string) error {
 	pins.Pin(&data[0])
 	return terminalCall("prefill", fn, instance, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
 }
+
+type terminalSettingsHost struct {
+	size, abi uint32
+	binding   uint64
+	update    uintptr
+}
+
+var terminalSettingsUpdateAddr = sync.OnceValue(func() uintptr { return purego.NewCallback(terminalSettingsUpdate) })
+
+func (s *TerminalSettings) callTerminalSettingsBind(slot *capi.Instance) (terminalSettingsPlugin, error) {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	host := terminalSettingsHost{
+		size: uint32(unsafe.Sizeof(terminalSettingsHost{})), abi: terminalABI,
+		binding: slot.Owner(), update: terminalSettingsUpdateAddr(),
+	}
+	var out terminalSettingsPlugin
+	pins.Pin(&host)
+	pins.Pin(&out)
+	capacity := unsafe.Sizeof(out)
+	if err := terminalCall("settings_bind", s.module.terminalSettingsBind, slot.InstancePointer(), uintptr(unsafe.Pointer(&host)), capacity, uintptr(unsafe.Pointer(&out))); err != nil {
+		return terminalSettingsPlugin{}, err
+	}
+	return out, nil
+}
+
+func terminalConfigure(fn, instance uintptr, config []byte) error {
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&config[0])
+	return terminalCall("configure", fn, instance, uintptr(unsafe.Pointer(&config[0])), uintptr(len(config)))
+}
+
+func terminalReadCaret(fn, instance uintptr) (terminalCaret, error) {
+	out := terminalCaret{size: uint32(unsafe.Sizeof(terminalCaret{})), abi: terminalABI}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&out)
+	err := terminalCall("caret", fn, instance, uintptr(unsafe.Pointer(&out)))
+	return out, err
+}

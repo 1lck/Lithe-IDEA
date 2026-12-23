@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -48,8 +49,13 @@ func (s LoaderStats) admits(size int64) bool {
 }
 
 type module struct {
+	// Keep the original handle for terminal-only symbol checks, including
+	// when a tool window populated the cache before terminal admission.
+	handle                        uintptr
+	snapshot                      string
 	open, bind, editorTitle, find uintptr
 	terminalBind                  uintptr
+	terminalSettingsBind          uintptr
 	multi                         bool
 }
 
@@ -71,6 +77,7 @@ var (
 
 const (
 	snapshotPrefix = "lithe-native-"
+	snapshotMarker = ".lithe-snapshot"
 	// Another running client may be between writing and mapping its snapshot.
 	// That takes seconds, so anything this old was left by a finished process or
 	// is mapped, and the OS refuses to delete a mapped one.
@@ -122,7 +129,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	hash := sha256.New()
 	var dst io.Writer = hash
 	var snapshot *os.File
-	var mapped bool
+	var mapped, marked bool
 	if !hit {
 		if totals.CleanupFailures != 0 {
 			return m, errors.New("native snapshot cleanup failed; restart required")
@@ -132,8 +139,12 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		}
 		// Never reopen the package path after verification. Hash exactly the
 		// bytes written into a fresh, private image with a unique loader name.
+		roots, rootErr := snapshotRoots()
+		if rootErr != nil {
+			return m, rootErr
+		}
 		var dir string
-		dir, err = snapshotDir(snapshotRoots(), snapshotExecutable)
+		dir, err = snapshotDir(roots, snapshotExecutable)
 		if err != nil {
 			return m, err
 		}
@@ -146,6 +157,9 @@ func load(ctx context.Context, o Options) (m module, err error) {
 			var cleanup error
 			if snapshot != nil {
 				cleanup = removeSnapshot(snapshot.Name())
+				if marked && cleanup == nil {
+					cleanup = removeSnapshot(snapshot.Name() + snapshotMarker)
+				}
 			}
 			if cleanup = errors.Join(cleanup, os.Remove(dir)); cleanup != nil {
 				// Do not keep staging fresh files if the OS cannot unlink them.
@@ -183,6 +197,14 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		totals.VerifiedHits++
 		return cached.module, cached.err
 	}
+	if retainMappedSnapshot {
+		// Record the exact verified filename before mapping. A failed load
+		// removes both files; a mapped DLL keeps the record until a later start.
+		if err := markSnapshot(snapshot.Name()); err != nil {
+			return m, err
+		}
+		marked = true
+	}
 	// Only memoize OS loader outcomes after verifying the entire snapshot.
 	// Cancellation, changed sources and transient staging errors are not hits.
 	totals.LoadAttempts++
@@ -194,6 +216,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += n
+	m.handle, m.snapshot = handle, filepath.Base(snapshot.Name())
 	m.open, err = symbol(handle, "viva_plugin_open")
 	if err != nil || m.open == 0 {
 		images[o.SHA256] = image{err: ErrEntry}
@@ -212,6 +235,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	}
 	// log-exempt: 预期的缺失：only OpenTerminal requires this extension.
 	m.terminalBind, _ = symbol(handle, "lithe_native_terminal_bind_v1")
+	// log-exempt: 预期的缺失：only OpenTerminalSettings requires this extension.
+	m.terminalSettingsBind, _ = symbol(handle, "lithe_native_terminal_settings_bind_v1")
 	images[o.SHA256] = image{module: m}
 	return m, nil
 }
@@ -252,6 +277,19 @@ func snapshotDir(roots []string, executable func(string) error) (string, error) 
 	return "", lastErr
 }
 
+// The zero-byte sibling binds cleanup to a specific image without reading
+// DLL contents at startup. Never truncate an existing file to make a marker.
+func markSnapshot(name string) error {
+	marker, err := os.OpenFile(name+snapshotMarker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := marker.Close(); err != nil {
+		return errors.Join(err, removeSnapshot(marker.Name()))
+	}
+	return nil
+}
+
 // SweepSnapshots deletes the snapshots finished processes had to leave behind on
 // systems that keep a mapped file. Call it once at startup, off the UI thread.
 // An error names what stayed, for example because another client still maps it;
@@ -260,20 +298,34 @@ func SweepSnapshots() error {
 	if !retainMappedSnapshot {
 		return nil
 	}
-	return sweepSnapshots(snapshotRoots(), time.Now().Add(-snapshotStaleAge))
+	roots, err := snapshotRoots()
+	if err != nil {
+		return err
+	}
+	return sweepSnapshots(roots, time.Now().Add(-snapshotStaleAge))
 }
 
-// sweepSnapshots removes only what load itself creates: a real directory holding
-// nothing but one library named after its digest.
+// A directory or library name alone is not evidence of ownership. Leave
+// incomplete snapshots and unrelated files alone, even if their names match.
 func sweepSnapshots(roots []string, before time.Time) error {
 	var failures []error
 	for _, root := range roots {
+		info, err := os.Lstat(root)
+		// log-exempt: 预期的缺失：没有快照缓存时无须回收，也不进入链接目录。
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
+			continue
+		}
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
 		entries, err := os.ReadDir(root)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failures = append(failures, err)
 		}
 		for _, entry := range entries {
-			if entry.IsDir() && strings.HasPrefix(entry.Name(), snapshotPrefix) {
+			suffix, ok := strings.CutPrefix(entry.Name(), snapshotPrefix)
+			if ok && entry.IsDir() && snapshotNumber(suffix) {
 				failures = append(failures, sweepSnapshot(filepath.Join(root, entry.Name()), before))
 			}
 		}
@@ -293,8 +345,17 @@ func sweepSnapshot(dir string, before time.Time) error {
 	if err != nil {
 		return err
 	}
-	if len(files) > 1 || (len(files) == 1 && !isSnapshot(files[0])) {
-		return nil // Not written by this loader.
+	// ReadDir sorts by name, so the DLL comes before its marker. Never
+	// remove the marker first: a mapped DLL must remain eligible for retry.
+	if len(files) != 2 || !isSnapshot(files[0]) || files[1].Name() != files[0].Name()+snapshotMarker {
+		return nil
+	}
+	marker, err := files[1].Info()
+	if err != nil {
+		return err
+	}
+	if !marker.Mode().IsRegular() || marker.Size() != 0 {
+		return nil
 	}
 	for _, file := range files {
 		if err := removeSnapshot(filepath.Join(dir, file.Name())); err != nil {
@@ -304,10 +365,21 @@ func sweepSnapshot(dir string, before time.Time) error {
 	return os.Remove(dir)
 }
 
+// MkdirTemp and CreateTemp append a decimal uint32. Prefer leaving an
+// unrecognized name behind to deleting a neighbour's file or empty directory.
+func snapshotNumber(s string) bool {
+	n, err := strconv.ParseUint(s, 10, 32)
+	return err == nil && strconv.FormatUint(n, 10) == s
+}
+
 func isSnapshot(file os.DirEntry) bool {
-	digest, _, ok := strings.Cut(file.Name(), "-")
-	raw, err := hex.DecodeString(digest)
-	return ok && err == nil && len(raw) == sha256.Size && file.Type().IsRegular() && path.Ext(file.Name()) == libraryExt
+	stem, ext := strings.CutSuffix(file.Name(), libraryExt)
+	digest, suffix, sep := strings.Cut(stem, "-")
+	if !ext || !sep || !file.Type().IsRegular() || !snapshotNumber(suffix) || len(digest) != sha256.Size*2 {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil && digest == strings.ToLower(digest)
 }
 
 type sourceReader struct {

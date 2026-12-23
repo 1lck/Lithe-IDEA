@@ -376,10 +376,10 @@ func TestDebugRunInTerminalDirectLaunch(t *testing.T) {
 		return strings.Contains(termTab.view.RetainedText(1<<20), "LITHE_RIT_OUTPUT_OK")
 	})
 	awaitStateWithin(t, h, 10*time.Second, "helper process exited in terminal view", func() bool {
-		return strings.Contains(termTab.view.RetainedText(1<<20), h.app.text.Terminal.SessionEnded)
+		return strings.Contains(termTab.view.Message(), h.app.text.Terminal.SessionEnded)
 	})
-	if strings.Contains(termTab.view.RetainedText(1<<20), h.app.text.Terminal.RestartHint) || termTab.view.Ended() {
-		t.Fatalf("managed debug terminal unexpectedly offered restart: %q", termTab.view.RetainedText(1<<20))
+	if strings.Contains(termTab.view.Message(), h.app.text.Terminal.RestartHint) || termTab.view.Ended() {
+		t.Fatalf("managed debug terminal unexpectedly offered restart: %q", termTab.view.Message())
 	}
 	// Managed debug terminals must not restart on Enter once exited.
 	if err := os.Remove(outPath); err != nil {

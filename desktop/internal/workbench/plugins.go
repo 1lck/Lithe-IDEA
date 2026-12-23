@@ -64,6 +64,9 @@ func (a *App) refreshPluginState() {
 				// An open New Project window lists the generators again, and the open project
 				// reads the debug adapters the changed plugins declare.
 				a.newProject.revision++
+				if previous != nil {
+					a.term.shells.resetSettings()
+				}
 				a.invalidateDebugAdapters(a.project)
 			}
 			a.pluginState.Store(&states)
@@ -358,6 +361,10 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 		if reload {
 			tab.invalidateBuild(tab.project)
 			tab.reloadPluginLanguages()
+		}
+		tab.term.shells.resetSettings()
+		if tab.settingsWindow != nil {
+			tab.settingsWindow.PluginRegistryChanged()
 		}
 		tab.refreshPluginState()
 	}

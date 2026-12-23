@@ -123,13 +123,51 @@ typedef struct LitheTerminalHostV1 {
 typedef struct LitheViewportV1 {
     uint32_t size, width, height, visible; /* logical content size */
     uint32_t abi, width_px, height_px, focused;
-    float scale;
+    float scale, origin_x, origin_y;
 } LitheViewportV1;
+
+/* The cells an input method writes over, in logical pixels from the top left
+ * of the content. */
+typedef struct LitheTerminalCaretV1 {
+    uint32_t size, abi;
+    float x, y, width, height;
+} LitheTerminalCaretV1;
 
 /* UI thread, no reentry. start accepts one plan, not a launch confirmation.
  * Stream receives {} only. begin_close also applies before start; pump may
  * continue to drain, but writes and resizes are then refused. stop must
- * quiesce workers; destroy releases the instance. No library unload. */
+ * quiesce workers; destroy releases the instance. No library unload.
+ *
+ * configure hands over the appearance and behavior the user chose in the
+ * desktop, as one complete UTF-8 JSON object <= LITHE_TERM_MAX_TEXT bytes. The
+ * host calls it after bind and before the first viewport, and again whenever a
+ * value changes, until begin_close. An object replaces the previous one; a
+ * missing member means the plugin's own default, and unknown members are
+ * ignored. It must not write to the transport, but may resize it when the
+ * cell changed. The host redraws after OK.
+ *
+ *   colors        "#rrggbb" or "#rrggbbaa" members: background, solid (opaque
+ *                 ground under reversed cells and glyph edges), foreground,
+ *                 cursor, selection; ansi, an array of 16 of them
+ *   font          face (a Viva mono_face of this process), size, weight (a
+ *                 Viva text weight), ligatures, and the grid it gives:
+ *                 cellWidth and cellHeight in logical pixels, snapped to the
+ *                 display, the height with the line spacing in it. Both are
+ *                 missing until the terminal was laid out once
+ *   cursor        shape ("", "bar", "underline"), thickness ("", "thin",
+ *                 "thick"); "" is a block and the normal thickness
+ *   scrollback    lines to keep
+ *   behavior      disableClickMove, optionAsMeta, disableWordWrap
+ *                 promptToken (optional, initial configure only): opaque OSC
+ *                 133 marker binding for this stream, 1..128 ASCII letters,
+ *                 digits, '-' or '_'. Never log, persist, display or forward.
+ *                 Later appearance changes do not replace this binding.
+ *
+ * caret tells where an input method composes: the cursor's cell, and as many
+ * more to its right as the running composition takes. The host asks with each
+ * frame while the terminal has the keyboard, and lays the composition out there
+ * in the configured font and foreground. A plugin that draws the composition
+ * itself leaves the slot empty. */
 typedef struct LitheTerminalPluginV1 {
     uint32_t size, abi;
     uint64_t features; /* session + optional support + LITHE_TERM_REQUIRE */
@@ -138,6 +176,8 @@ typedef struct LitheTerminalPluginV1 {
     int32_t (*pump)(void *instance, uint32_t events, uint32_t budget_us);
     int32_t (*begin_close)(void *instance, uint32_t reason);
     const LitheTerminalExtrasV1 *extras; /* optional, plugin-owned */
+    int32_t (*configure)(void *instance, const uint8_t *config, uint32_t len); /* optional */
+    int32_t (*caret)(void *instance, LitheTerminalCaretV1 *out); /* optional */
 } LitheTerminalPluginV1;
 
 /* Write at most out_capacity bytes. A failed bind must release temporary
@@ -147,4 +187,29 @@ extern "C"
 #endif
 int32_t lithe_native_terminal_bind_v1(void *instance, const LitheTerminalHostV1 *host,
                                       uint32_t out_capacity, LitheTerminalPluginV1 *out);
+
+/* Native terminal settings view, hosted inside the desktop Settings window.
+ * Uses the same viva_plugin_open entry and terminal Viva descriptor, bound
+ * via lithe_native_terminal_settings_bind_v1 instead of lithe_native_terminal_bind_v1.
+ * All calls run on the UI thread with no reentry. Payloads are UTF-8 JSON
+ * objects <= LITHE_TERM_MAX_TEXT bytes. Host tables and byte spans are
+ * borrowed for one call only. */
+typedef struct LitheTerminalSettingsHostV1 {
+    uint32_t size, abi;
+    uint64_t binding;
+    int32_t (*update)(uint64_t binding, const uint8_t *patch, uint32_t len);
+} LitheTerminalSettingsHostV1;
+
+typedef struct LitheTerminalSettingsPluginV1 {
+    uint32_t size, abi;
+    int32_t (*configure)(void *instance, const uint8_t *config, uint32_t len);
+} LitheTerminalSettingsPluginV1;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+int32_t lithe_native_terminal_settings_bind_v1(void *instance,
+                                               const LitheTerminalSettingsHostV1 *host,
+                                               uint32_t out_capacity,
+                                               LitheTerminalSettingsPluginV1 *out);
 #endif

@@ -220,8 +220,8 @@
 | `windows-startup-feedback` | Windows 启动和新窗口在页面渲染前就用当前主题背景色，不再闪白屏 | 平台专属 | 专属/实现 | 未开始 | Windows 启动防闪白 |
 | `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 放弃 | 实现/专属 | — | 见“放弃”表 |
 | `terminal-copy-shortcut` | Windows 终端在有选中内容时用 Ctrl+C 复制，无选中时仍… | 平台专属 | 专属/实现 | 未开始 | Windows 终端 Ctrl+C 语义 |
-| `terminal-extended-keyboard` | 终端向 TUI 程序传递带修饰键的按键（如 Shift+Enter … | 必须迁移 | 实现/实现 | 部分 | term/keyboard.go、win32input*.go |
-| `terminal-interaction` | 复制粘贴、搜索、调整大小、终端 Control 输入与切换快捷键及 … | 必须迁移 | 实现/实现 | 完成 | term/、termview/（选择、搜索、键盘、鼠标）、workbench/fonts.go（终端 Nerd Font） |
+| `terminal-extended-keyboard` | 终端向 TUI 程序传递带修饰键的按键（如 Shift+Enter … | 必须迁移 | 实现/实现 | 部分 | `termview/input.go`（宿主快捷键；协议编码归提供者） |
+| `terminal-interaction` | 复制粘贴、搜索、调整大小、终端 Control 输入与切换快捷键及 … | 必须迁移 | 实现/实现 | 部分 | `termview/`（快捷键、查找请求与事件转发）、workbench/fonts.go（终端 Nerd Font） |
 | `terminal-long-command-input` | Windows Shell 超长命令输入 | 平台专属 | 专属/实现 | 未开始 | Windows Shell 长命令输入 |
 | `terminal-native-palette` | macOS 终端 ANSI 配色逐项按与 Lithe 编辑器背景的 … | 必须迁移 | 实现/专属 | 完成 | `nativeterm/nativeterm.go` |
 | `terminal-sessions` | 多会话与标签 | 必须迁移 | 实现/实现 | 部分 | — |
@@ -440,7 +440,7 @@
 | `ai-chat-session` | 对话会话与流式响应 | 缺/实现 | Windows 自带 AI Chat 会话与流式响应；Viva 桌面端不做对话（Agent 对话也已于 2026-11-12 放弃） |
 | `macos-shared-scrollbar-style` | macOS 共享滚动条样式 | 实现/专属 | 旧 AppKit 滚动条样式规格；Viva 用 hscroll/共享控件统一绘制，不再逐平台复刻 |
 | `macos-shared-selection-focus` | macOS 普通选中行主题与区域和窗口焦点 | 实现/专属 | 旧 macOS 原生列表选中行与焦点样式；Viva treelist 自带活动/失焦选择色 |
-| `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 实现/专属 | 旧 macOS 终端 Metal 画布清屏语义；Viva termview 自绘，不再有该合成路径 |
+| `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 实现/专属 | 旧 macOS 终端 Metal 画布清屏语义；Viva 宿主挂载提供者的原生控件，不再有该合成路径 |
 | `project-sidebar-tree-disclosure-icons` | 项目树展开与折叠箭头使用 IDEA Community 明暗 SVG… | 实现/专属 | 旧 macOS 树展开/折叠箭头 SVG 规格；Viva 公共 treelist 已自带展开图标 |
 | `database-plugin-migration` | 内置数据库模块的连接迁入插件与安装提示 | 实现/专属 | 旧内置数据库模块的连接迁入插件的过渡实现；Viva 从未内置数据库模块，旧连接迁移放入数据来源清单（database.profiles.v1） |
 | `git-commit-sidebar-toolbar-icons` | macOS Commit/Shelf 标签采用共享选中与悬停样式、1… | 实现/专属 | 旧 macOS Commit/Shelf 标签的样式规格；Viva commit_view 已重做界面 |

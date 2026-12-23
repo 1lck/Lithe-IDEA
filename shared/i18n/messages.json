@@ -18327,6 +18327,44 @@
       ]
     },
     {
+      "id": "desktop.settings.terminal.fontAuto",
+      "description": "Settings > Terminal: Automatic family with the resolved terminal face",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.settings.terminal.fontHelp",
+      "description": "Settings > Terminal: How the terminal resolves automatic family and line height",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.fontNext",
+      "description": "Settings > Terminal: Next page of installed families",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.fontPrevious",
+      "description": "Settings > Terminal: Previous page of installed families",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.settings.terminal.keywords",
+      "description": "Settings > Terminal: Search terms for terminal settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.terminal.optionAsMeta",
       "description": "Terminal settings page, behavior: macOS Option as Meta switch",
       "platforms": [
@@ -100434,7 +100472,8 @@
       "id": "settings.editor.fontLigaturesDescription",
       "description": "Windows UI: settings.editor.fontLigaturesDescription",
       "platforms": [
-        "windows"
+        "windows",
+        "desktop"
       ]
     },
     {

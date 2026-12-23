@@ -3,6 +3,7 @@ package settingswindow
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,12 +15,15 @@ import (
 )
 
 type surfacesResult struct {
-	pageIndices map[string]int
-	labels      map[string][]string
-	ids         map[string][]string
-	pages       []core.SettingsPage
-	rows        []row
-	err         error
+	key                  surfacesKey
+	pageIndices          map[string]int
+	labels               map[string][]string
+	ids                  map[string][]string
+	pages                []core.SettingsPage
+	rows                 []row
+	err                  error
+	terminalProviders    []TerminalProviderInfo
+	terminalProvidersErr error
 }
 
 // surfacesKey names one request of the catalog: the sidebar it is for and how many times
@@ -32,10 +36,12 @@ type surfacesKey struct {
 // surfacesJob is what one run works from. The window thread publishes a new one when the
 // key changes and the run takes it once, so nothing the run reads is written again.
 type surfacesJob struct {
-	language i18n.Language
-	key      rowsKey
-	pages    []core.SettingsPage
-	loaded   bool
+	language             i18n.Language
+	key                  surfacesKey
+	pages                []core.SettingsPage
+	loaded               bool
+	terminalProviders    []TerminalProviderInfo
+	terminalProvidersErr error
 }
 
 // One page Effect owns catalog I/O and Core search. Rendering retains only the immutable
@@ -52,13 +58,15 @@ type settingsSurfaces struct {
 	jobMu          sync.Mutex
 	job            surfacesJob
 	// epoch counts invalidations of the loaded catalog.
-	epoch             uint64
-	want              surfacesKey
-	loaded, requested bool
-	revision          uint64
-	pages             []core.SettingsPage
-	rows              []row
-	failed            error
+	epoch                uint64
+	want                 surfacesKey
+	loaded, requested    bool
+	revision             uint64
+	pages                []core.SettingsPage
+	rows                 []row
+	failed               error
+	terminalProviders    []TerminalProviderInfo
+	terminalProvidersErr error
 }
 
 func newSettingsSurfaces(opts Options) settingsSurfaces {
@@ -72,6 +80,9 @@ func (s *settingsSurfaces) bind() {
 
 func (s *settingsSurfaces) invalidate() {
 	s.loaded = false
+	s.terminalProviders = nil
+	s.rows = slices.DeleteFunc(s.rows, func(r row) bool { return r.page == pageTerminal })
+	s.terminalProvidersErr = nil
 	s.requested = false
 	s.epoch++
 }
@@ -88,7 +99,14 @@ func (s *settingsSurfaces) request(key rowsKey) {
 	if s.opts.Language != nil {
 		language = s.opts.Language()
 	}
-	s.job = surfacesJob{key: key, pages: s.pages, loaded: s.loaded, language: language}
+	s.job = surfacesJob{
+		key:                  want,
+		pages:                s.pages,
+		loaded:               s.loaded,
+		language:             language,
+		terminalProviders:    s.terminalProviders,
+		terminalProvidersErr: s.terminalProvidersErr,
+	}
 	s.jobMu.Unlock()
 }
 
@@ -100,8 +118,13 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 	s.jobMu.Unlock()
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	opts, key := s.opts, job.key
-	result := surfacesResult{pages: job.pages}
+	opts, key := s.opts, job.key.rows
+	result := surfacesResult{
+		key:                  job.key,
+		pages:                job.pages,
+		terminalProviders:    job.terminalProviders,
+		terminalProvidersErr: job.terminalProvidersErr,
+	}
 	if !job.loaded && opts.SettingsPages != nil {
 		var err error
 		result.pages, err = opts.SettingsPages(ctx, job.language)
@@ -118,6 +141,22 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 				reportSettingsError(opts, pluginSettingsOperation, err)
 			}
 		}
+	}
+	if !job.loaded && opts.TerminalProviders != nil && opts.OpenTerminalSettings != nil {
+		providers, err := opts.TerminalProviders(ctx)
+		result.terminalProvidersErr = err
+		if err != nil {
+			result.terminalProviders = nil
+			// log-exempt: 用户取消：快速搜索或关闭窗口取代旧请求。
+			if !errors.Is(err, context.Canceled) {
+				reportSettingsError(opts, terminalSettingsOperation, err)
+			}
+		} else {
+			result.terminalProviders = providers
+		}
+	}
+	if opts.SettingsNavigation == nil {
+		return result, nil
 	}
 	result.pageIndices = make(map[string]int, len(result.pages))
 	result.labels = make(map[string][]string, len(result.pages))
@@ -141,7 +180,11 @@ func (s *settingsSurfaces) run(parent context.Context) (surfacesResult, error) {
 	for _, page := range result.pages {
 		contributed[contributedParent(page.Kind)] = true
 	}
+	showTerminal := len(result.terminalProviders) > 0
 	for id := pageID(0); id < pageCount; id++ {
+		if id == pageTerminal && !showTerminal {
+			continue
+		}
 		name := "static:" + strconv.Itoa(int(id))
 		var parent *string
 		if parents[id] != noPage {
@@ -254,11 +297,13 @@ func (s *settingsSurfaces) take() bool {
 		return false
 	}
 	result, _, ok := s.effect.Take()
-	if !ok {
+	if !ok || !s.requested || result.key != s.want {
 		return false
 	}
-	s.pages, s.rows, s.failed = result.pages, result.rows, result.err
+	s.pages, s.rows, s.failed = result.pages, result.rows, errors.Join(result.err, result.terminalProvidersErr)
 	s.pageIndices, s.labels, s.contributorIDs = result.pageIndices, result.labels, result.ids
+	s.terminalProviders = result.terminalProviders
+	s.terminalProvidersErr = result.terminalProvidersErr
 	s.loaded = true
 	s.revision++
 	return true
@@ -266,7 +311,7 @@ func (s *settingsSurfaces) take() bool {
 
 // declare keeps the request for the current sidebar alive.
 func (s *settingsSurfaces) declare() {
-	if s.effect != nil && s.requested && s.opts.SettingsNavigation != nil {
+	if s.effect != nil && s.requested && (s.opts.SettingsNavigation != nil || s.opts.TerminalProviders != nil) {
 		ui.Effect(s.effect, s.want)
 	}
 }
@@ -292,6 +337,9 @@ func (s *settingsSurfaces) selected(key string) *core.SettingsPage {
 func (w *window) selectSettingsPage(page pageID, key string) {
 	if w.dynamicPage == key && w.sess.page == page {
 		return
+	}
+	if w.sess.page == pageTerminal {
+		w.closeTerminalSettings()
 	}
 	if w.sess.page == pageGeneral && w.generalTab == generalTabAppearance && (page != pageGeneral || key != "") {
 		w.leaveThemeCards()

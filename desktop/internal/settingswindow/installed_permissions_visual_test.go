@@ -63,14 +63,22 @@ func TestVisualInstalledPermissions(t *testing.T) {
 }
 
 func TestVisualAgentPermissions(t *testing.T) {
+	capturePermissionReview(t, "agent", []string{"agents.run", "agents.native", "agents.sessions.read", "agents.usage.read"})
+}
+
+func TestVisualTerminalPermissions(t *testing.T) {
+	capturePermissionReview(t, "terminal", []string{"ui.contribute", "terminal.create", "terminal.provide"})
+}
+
+func capturePermissionReview(t *testing.T, group string, permissions []string) {
+	t.Helper()
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
-		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture agent permissions")
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture plugin permissions")
 	}
 	if err := os.MkdirAll(out, 0755); err != nil {
 		t.Fatal(err)
 	}
-	permissions := []string{"agents.run", "agents.native", "agents.sessions.read", "agents.usage.read"}
 	for _, look := range []struct {
 		theme    string
 		language i18n.Language
@@ -106,7 +114,7 @@ func TestVisualAgentPermissions(t *testing.T) {
 					d.until("install confirmation", func() bool { return d.text(i18n.Shared(look.language, "desktop.marketplace.confirmInstall")) })
 				}
 				d.pump()
-				d.until("agent usage permission", func() bool { return d.text("agents.usage.read") })
+				d.until("last "+group+" permission", func() bool { return d.text(permissions[len(permissions)-1]) })
 				// The snapshot exposes dialog controls even at the start of its fade-in.
 				if err := session.Advance(time.Second); err != nil {
 					t.Fatal(err)
@@ -139,7 +147,7 @@ func TestVisualAgentPermissions(t *testing.T) {
 						t.Fatalf("%s: missing visible description %q for %s", surface, desc, id)
 					}
 				}
-				if err := session.Screenshot(filepath.Join(out, "agent-permissions-"+surface+"-"+look.language.Code()+"-"+look.theme+".png")); err != nil {
+				if err := session.Screenshot(filepath.Join(out, group+"-permissions-"+surface+"-"+look.language.Code()+"-"+look.theme+".png")); err != nil {
 					t.Fatal(err)
 				}
 			}

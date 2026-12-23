@@ -32,9 +32,17 @@ func (s *fakeShell) Write(p []byte) bool {
 func (s *fakeShell) Resize(int, int)       {}
 func (s *fakeShell) Done() <-chan struct{} { return s.done }
 func (s *fakeShell) Err() error            { return s.err }
-func (s *fakeShell) Close()                {}
-func (s *fakeShell) Busy() bool            { return s.busy }
-func (s *fakeShell) Kind() shellkind.Kind  { return s.kind }
+func (s *fakeShell) Close() {
+	if s.done != nil {
+		select {
+		case <-s.done:
+		default:
+			close(s.done)
+		}
+	}
+}
+func (s *fakeShell) Busy() bool           { return s.busy }
+func (s *fakeShell) Kind() shellkind.Kind { return s.kind }
 
 type exitStatus int
 
@@ -51,7 +59,7 @@ func newFakeView(fake *fakeShell, config Config, started *localshell.Config) *Vi
 		*started = c
 		return fake, nil
 	}
-	return New(config)
+	return testView(config)
 }
 
 // A view with an owner reports the program's end once, with its status, does not
@@ -104,7 +112,7 @@ func TestOwnedViewReportsItsEndOnceAndKeepsRetainedText(t *testing.T) {
 
 func TestRetainedTextNeverSplitsACharacter(t *testing.T) {
 	var started localshell.Config
-	shell := &fakeShell{done: make(chan struct{}), output: []byte("ab你好\r\n")}
+	shell := &fakeShell{done: make(chan struct{}), output: []byte("ab你好")}
 	view := newFakeView(shell, Config{Shell: "tool"}, &started)
 	view.ensureStarted()
 	view.Pump()
@@ -123,7 +131,7 @@ func TestRetainedTextNeverSplitsACharacter(t *testing.T) {
 
 func TestStartFailureIsAnExitOfAnOwnedView(t *testing.T) {
 	failed := false
-	view := New(Config{Shell: "missing", Messages: Messages{StartFailed: func(reason string) string { return reason }}, Exited: func(status *int) { failed = status == nil }, start: func(localshell.Config) (shell, error) {
+	view := testView(Config{Shell: "missing", Messages: Messages{StartFailed: func(reason string) string { return reason }}, Exited: func(status *int) { failed = status == nil }, start: func(localshell.Config) (shell, error) {
 		return nil, errors.New("not found")
 	}})
 	view.ensureStarted()
@@ -138,7 +146,7 @@ func TestAShellStartedOnAFallbackIsLoggedAndKeepsRunning(t *testing.T) {
 	reason := errors.New("conpty: install conpty.dll: access denied")
 	var failures []Failure
 	fake := &fakeShell{done: make(chan struct{})}
-	view := New(Config{Shell: "tool", Args: []string{}, Failed: func(f Failure) { failures = append(failures, f) },
+	view := testView(Config{Shell: "tool", Args: []string{}, Failed: func(f Failure) { failures = append(failures, f) },
 		start: func(config localshell.Config) (shell, error) {
 			config.Degraded(reason)
 			return fake, nil

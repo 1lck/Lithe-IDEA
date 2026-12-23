@@ -2,25 +2,31 @@
 package terminalui
 
 import (
+	"regexp"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 )
 
+type searchOptions struct{ MatchCase, WholeWord, Regexp bool }
+
 // FindBar holds one terminal's search input and match position.
 type FindBar struct {
+	snapshot string
+	matches  [][]int
+
 	field ui.Field
 	// editor is the field's text, bound once the bar first opens so that opening it can
 	// select the query.
 	editor         *text.Editor
 	query          string
-	options        term.SearchOptions
+	options        searchOptions
 	matchCase      bool
 	wholeWord      bool
 	regexp         bool
@@ -57,8 +63,8 @@ func (f *FindBar) Show(query string) {
 // text the view no longer holds any match for.
 func (f *FindBar) Hide() {
 	f.focus = false
-	f.query = ""
-	f.options = term.SearchOptions{}
+	f.query, f.snapshot, f.matches = "", "", nil
+	f.options = searchOptions{}
 	f.count, f.current, f.valid = 0, 0, false
 }
 
@@ -94,6 +100,47 @@ func (f *FindBar) historyStep(delta int) {
 	}
 }
 
+// Search only an explicit, bounded, plain-text snapshot. This does not own
+// a screen selection or interpret stream data. Keep the most recent match.
+func (f *FindBar) search(snapshot string) {
+	f.snapshot, f.matches, f.count, f.current, f.valid = snapshot, nil, 0, 0, true
+	if f.query == "" {
+		return
+	}
+	pattern := f.query
+	if !f.options.Regexp {
+		pattern = regexp.QuoteMeta(pattern)
+	}
+	if f.options.WholeWord {
+		pattern = `\b(?:` + pattern + `)\b`
+	}
+	if !f.options.MatchCase {
+		pattern = "(?i)" + pattern
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		f.valid = false
+		return
+	}
+	f.matches = re.FindAllStringIndex(snapshot, -1)
+	f.count = len(f.matches)
+	f.current = max(0, f.count-1)
+}
+
+func (f *FindBar) step(delta int) {
+	if f.count > 0 {
+		f.current = (f.current + delta + f.count) % f.count
+	}
+}
+
+func (f *FindBar) match() string {
+	if f.count == 0 {
+		return ""
+	}
+	m := f.matches[f.current]
+	return f.snapshot[m[0]:m[1]]
+}
+
 // FindStyle contains the workbench colors and caption size for this frame.
 type FindStyle struct {
 	Panel, Subtle gfx.Color
@@ -102,17 +149,17 @@ type FindStyle struct {
 }
 
 // Draw declares the visible bar and delegates closing to the owning terminal.
-func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
+func (f *FindBar) Draw(terminalID int, snapshot string, words *i18n.TerminalMessages, style FindStyle, closeFind func()) {
 	ui.Part("term-find" + strconv.Itoa(terminalID))
 	id := ui.ID()
 	if f.focus || f.refocus {
 		ui.Canvas().RequestFocus(id)
 		f.focus, f.refocus = false, false
 	}
-	options := term.SearchOptions{MatchCase: f.matchCase, WholeWord: f.wholeWord, Regexp: f.regexp}
-	if query := f.field.Text(); query != f.query || options != f.options {
+	options := searchOptions{MatchCase: f.matchCase, WholeWord: f.wholeWord, Regexp: f.regexp}
+	if query := f.field.Text(); query != f.query || options != f.options || snapshot != f.snapshot {
 		f.query, f.options = query, options
-		f.count, f.current, f.valid = view.FindWith(query, options)
+		f.search(snapshot)
 	}
 	ui.Part("term-find-row" + strconv.Itoa(terminalID))
 	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(6).Background(style.Panel).Children(func() {
@@ -139,7 +186,7 @@ func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.Terminal
 		if field.Submitted() {
 			f.remember(f.query)
 			if f.valid {
-				f.count, f.current = view.FindStep(-1)
+				f.step(-1)
 			}
 		}
 		label := words.FindNone
@@ -154,18 +201,37 @@ func (f *FindBar) Draw(terminalID int, view *termview.View, words *i18n.Terminal
 		ui.Key("previous")
 		if ui.Button(words.FindPrevious).Icon(icons.ChevronUp).IconOnly().Ghost().Disabled(f.count == 0).
 			Tooltip(words.FindPrevious).Clicked() {
-			f.count, f.current = view.FindStep(-1)
+			f.step(-1)
 		}
 		ui.Key("next")
 		if ui.Button(words.FindNext).Icon(icons.ChevronDown).IconOnly().Ghost().Disabled(f.count == 0).
 			Tooltip(words.FindNext).Clicked() {
-			f.count, f.current = view.FindStep(1)
+			f.step(1)
 		}
 		ui.Key("close")
 		if ui.Button(words.FindClose).Icon(icons.X).IconOnly().Ghost().Tooltip(words.FindClose).Clicked() {
 			ui.After(closeFind)
 		}
 	})
+	if f.count > 0 {
+		m := f.matches[f.current]
+		left, right := f.snapshot[:m[0]], f.snapshot[m[1]:]
+		left = left[strings.LastIndexByte(left, '\n')+1:]
+		if i := strings.IndexByte(right, '\n'); i >= 0 {
+			right = right[:i]
+		}
+		if len(left) > 60 {
+			left = left[len(left)-60:]
+			for len(left) > 0 && !utf8.RuneStart(left[0]) {
+				left = left[1:]
+			}
+		}
+		ui.Row().FillWidth().PadX(8).Background(style.Panel).Children(func() {
+			ui.Text(left).Color(style.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+			ui.Text(f.match()).Bold().Shrink(1).MinWidth(0).Ellipsis()
+			ui.Text(right).Color(style.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+		})
+	}
 	ui.Part("term-find-options" + strconv.Itoa(terminalID))
 	ui.Row().FillWidth().PadX(8).PadY(4).Items(ui.Center).Gap(18).Background(style.Panel).Children(func() {
 		ui.Part("case")

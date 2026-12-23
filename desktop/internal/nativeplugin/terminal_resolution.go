@@ -9,8 +9,8 @@ import (
 )
 
 // TerminalAdmission must recheck installation, package identity, workspace,
-// capability grants and pinned layout for this exact row. It must not launch a
-// process. The returned callbacks and endpoint belong to this generation only.
+// capabilities and load consent for this exact row. It must not launch a
+// process. OpenTerminal checks the selected image's Viva ABI after admission.
 type TerminalAdmission func(context.Context, core.TerminalProviderCandidate, string) (TerminalOptions, error)
 
 // ResolveAndOpenTerminal runs off the UI thread with a trusted inventory.

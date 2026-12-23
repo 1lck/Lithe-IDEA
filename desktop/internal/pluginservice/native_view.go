@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -17,6 +18,10 @@ type NativeSource struct {
 	View                                core.PluginNativeView
 	manifest                            json.RawMessage
 	workspace                           string
+}
+
+func (source NativeSource) isTerminal() bool {
+	return strings.HasPrefix(source.Surface, "terminalProvider:")
 }
 
 func (w ToolWindow) NativeSource(workspace string) NativeSource {
@@ -48,7 +53,8 @@ func (s *Service) resolveApproved(ctx context.Context, source NativeSource, rece
 		return nil, ErrPackageRead
 	}
 	*receipt = approval
-	if !declared.HasBackend {
+	// Terminals bind only the dedicated stream and extras tables.
+	if !declared.HasBackend || source.isTerminal() {
 		return nil, nil
 	}
 	if s.Host == nil || !slices.Contains(approval.Permissions, "backend.launch") {
@@ -80,6 +86,9 @@ func (s *Service) resolveApproved(ctx context.Context, source NativeSource, rece
 
 func nativeApproved(record plugintrust.Record, source NativeSource) bool {
 	if record.PluginID != source.PluginID || !slices.Contains(record.Permissions, "ui.contribute") {
+		return false
+	}
+	if source.isTerminal() && !slices.Contains(record.Permissions, "terminal.provide") {
 		return false
 	}
 	for _, program := range record.ApprovedPrograms {

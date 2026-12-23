@@ -449,81 +449,74 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	return result
 }
 
-// terminalView declares the control of a terminal in the group or the tool window that shows
-// it. The terminal paints into it and takes keys, pointer, wheel and typing through its
-// handlers (see terminalInput).
+// A named container scopes workbench shortcuts without installing a second
+// keyboard, pointer or IME handler over the provider's controls.
 func (a *App) terminalView(t *terminal) {
 	name := "term" + strconv.Itoa(t.id)
+	t.declared = true
+	v := t.view
+	v.SetMessages(a.terminalMessages())
+	a.styleTerminal(v)
 	ui.Part(name)
 	t.hit = ui.ID()
-	if t.find.open {
-		ui.Part(name + "-find")
-		ui.Column().Fill().Children(func() {
-			a.terminalFindBar(t)
-			a.terminalGrid(name, t)
-		})
-		return
-	}
-	a.terminalGrid(name, t)
-}
-
-// terminalGrid owns terminal input in either layout. A focused grid's Find and zoom
-// chords take precedence over the window's editor Find and folding bindings.
-func (a *App) terminalGrid(name string, t *terminal) {
-	ui.Part(name)
-	box := ui.Control(a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+	box := ui.Column().Fill().Clip().Hit(t.hit, a.text.Terminal.Label)
+	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
 	if t.refocusGrid {
 		box.RequestFocus()
 		t.refocusGrid = false
 	}
-	// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
 	box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
-	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
-	if box.Shortcut(primaryModifier(), "f") {
-		selection := t.find.openingSelection(t.view)
-		ui.After(func() {
-			t.find.show(selection)
-			a.performed("terminal.find.open", surfaceShortcut)
+	box.Children(func() {
+		if t.find.open {
+			a.terminalFindBar(t)
+		}
+		if msg := v.Message(); msg != "" {
+			ui.Wrap(msg).FillWidth().Pad(6).Shrink(0)
+		}
+		ui.Part("native")
+		var first int
+		ui.Column().Fill().Clip().Draw(func(dc *ui.DrawContext) {
+			first = len(dc.Canvas.Hits())
+			if t.area != dc.Rect {
+				t.area = dc.Rect
+				a.invalidator.Invalidate()
+			}
+		}).DrawOver(func(dc *ui.DrawContext) {
+			// Draw and DrawOver bracket only this provider's subtree. The
+			// native ID can change on remount, moving a tab or reopening Find.
+			var control gfx.ID
+			for _, hit := range dc.Canvas.Hits()[first:] {
+				if hit.Role == gfx.RoleTerminal && !hit.Disabled {
+					control = hit.ID
+					break
+				}
+			}
+			v.BindControl(t.hit, control)
+			if !control.IsZero() && (dc.Canvas.FocusRequest() == t.hit || dc.Canvas.Focused() == t.hit && dc.Canvas.FocusRequest().IsZero()) {
+				dc.Canvas.RequestFocus(control)
+			}
+		}).Children(func() {
+			canvas := ui.Canvas()
+			font := v.Font()
+			v.SetCell(canvas.MonoCellSize(font.Size, font.Face))
+			if err := v.Layout(t.area, canvas.PixelScale(), v.Owns(canvas.Focused())); err == nil {
+				if err := v.View(); err != nil {
+					a.invalidator.Invalidate()
+				}
+			}
 		})
+	})
+	if box.Shortcut(primaryModifier(), "f") {
+		ui.After(func() { a.openTerminalFind(t, surfaceShortcut) })
+	}
+	if v.Ended() && !t.find.open && box.Shortcut(0, "enter") {
+		ui.After(func() { v.Restart() })
+	}
+	if t.find.open && box.Shortcut(0, "escape") {
+		ui.After(func() { a.closeTerminalFind(t) })
 	}
 	a.terminalZoomShortcuts(box)
 	a.terminalMenu(box, t)
-}
-
-// terminalInput makes the handlers and the painter of terminal t, once, when it is opened.
-func (a *App) terminalInput(t *terminal) {
-	t.input = ui.Handlers{
-		Role: gfx.RoleTerminal,
-		Key: func(event gfx.KeyEvent) gfx.EventResult {
-			if t.find.open && event.Key == gfx.KeyEscape && !event.Release {
-				a.closeTerminalFind(t)
-				return gfx.EventResult{Handled: true, Repaint: true}
-			}
-			// The terminal sees the release of a key as well: a program can ask for them.
-			result, _ := t.view.Key(event)
-			return result
-		},
-		Pointer: func(event gfx.PointerEvent) gfx.EventResult {
-			result, _ := t.view.Pointer(event)
-			return result
-		},
-		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
-			result, _ := t.view.Scroll(event)
-			return result
-		},
-		Text: t.view.TextInput,
-	}
-	t.draw = func(dc *ui.DrawContext) {
-		t.view.Bind(t.hit, t.input.Parts())
-		// The words are handed over each paint so a change of language reaches the terminals
-		// at once; what a terminal already wrote into its grid stays in the language it was
-		// written in.
-		t.view.SetMessages(a.terminalMessages())
-		t.view.SetFont(a.terminalFont())
-		t.view.SetCursor(a.terminalCursor())
-		t.view.SetOptions(a.terminalOptions())
-		t.view.Paint(dc.Canvas, dc.Rect, a.terminalLook())
-	}
 }
 
 // terminalTabs declares the tabs in the header of the Terminal tool window, after its title:
@@ -665,6 +658,11 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 // Viva's Tree does not do itself.
 func (a *App) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if p := a.project; p != nil {
+		if v := a.focusedTerminal(event.Target); v != nil {
+			if result, ok := v.Scroll(event); ok {
+				return result
+			}
+		}
 		if result := a.term.stripWheel(event); result.Handled {
 			return result
 		}

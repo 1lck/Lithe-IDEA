@@ -22,6 +22,7 @@ test('dev rebuild refreshes bundled copies but preserves uninstall markers and m
     *) exit 1 ;;
   esac`);
   script('scripts/desktop/desktop-go.sh', `if [[ $1 == run ]]; then
+    [[ "$LITHE_OFFICIAL_PLUGIN_ICON_ROOT" == */module ]]
     mkdir -p "$5"
     touch "$5/index.json" "$5/0.zip"
   fi`);

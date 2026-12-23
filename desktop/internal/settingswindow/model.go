@@ -275,6 +275,10 @@ func matches(messages *i18n.SettingsMessages, id pageID, query string) bool {
 // matches keeps all its pages, since the user named the whole group; otherwise only the
 // pages that match are kept under it. A group with nothing to show is dropped.
 func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string) []row {
+	return appendVisibleFiltered(dst, messages, open, query, true)
+}
+
+func appendVisibleFiltered(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string, showTerminal bool) []row {
 	searching := query != ""
 	for id := pageID(0); id < pageCount; id++ {
 		if parents[id] != noPage {
@@ -293,6 +297,9 @@ func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]
 		dst = append(dst, row{page: id, group: true, expanded: expanded})
 		if expanded {
 			for child := id + 1; child < pageCount && parents[child] == id; child++ {
+				if child == pageTerminal && !showTerminal {
+					continue
+				}
 				if own || matches(messages, child, query) {
 					dst = append(dst, row{page: child, level: 1})
 				}
@@ -430,6 +437,8 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return i18n.Shared(language, "desktop.buildSettings.keywordsToolchains")
 	case pageDebuggers:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsDebuggers")
+	case pageTerminal:
+		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
 	case pageTrustedLocations:

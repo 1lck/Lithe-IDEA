@@ -39,9 +39,9 @@ type appFonts struct {
 func resolveScopeFont(fonts []fontprefs.Font, scope fontprefs.Scope) scopeFont {
 	resolved := fontprefs.For(fonts, scope)
 	if resolved.Family == "" && scope == fontprefs.Terminal {
-		resolved.Family = preferredTerminalFamily()
+		resolved.Family = automaticTerminalFamily()
 	}
-	if resolved.Family == "" && (scope == fontprefs.Terminal || scope == fontprefs.Editor) {
+	if resolved.Family == "" && scope == fontprefs.Editor {
 		// The code font is the bundled monospace face when the user chose none; the terminal
 		// takes it too when no Nerd Font is there.
 		resolved.Family = bundled().Mono
@@ -74,6 +74,13 @@ var preferredTerminalFamily = sync.OnceValue(func() string {
 	}
 	return firstAvailableFamily(terminalNerdFonts, app.MonospaceFamilies(), bundled().Terminal)
 })
+
+func automaticTerminalFamily() string {
+	if family := preferredTerminalFamily(); family != "" {
+		return family
+	}
+	return bundled().Mono
+}
 
 // firstAvailableFamily is the first of preferred that is installed or bundled, or "".
 func firstAvailableFamily(preferred, installed []string, bundled string) string {

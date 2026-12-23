@@ -189,6 +189,51 @@ func TestVisualCompletionPopup(t *testing.T) {
 	}
 }
 
+// Exercise the provider menu without the historical project archive, including
+// locales the archive-based workbench capture does not cover.
+func TestVisualTerminalSettingsMenu(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range []string{"en-US", "zh-CN"} {
+		for _, theme := range []string{"light", "dark"} {
+			name := "m15-terminal-shell-menu-" + theme + "-" + language
+			t.Run(name, func(t *testing.T) {
+				opts, _ := terminalMenuOptions(t, theme)
+				opts.Languages = []string{language}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, opts, func(config app.Config) (*app.Driver, func(), error) {
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(t.TempDir())
+				h.app.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+				h.settleUntil("shell menu button", func() bool { return h.showsControl(h.app.text.Terminal.ShellMenu) })
+				showVisualShellMenu(h)
+				if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func showVisualShellMenu(h *harness) {
+	h.app.listShells = func() []localshell.Choice {
+		return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}
+	}
+	h.clickNamed(h.app.text.Terminal.ShellMenu)
+	h.settleUntil("terminal settings menu", func() bool { return h.shows(h.app.text.Terminal.Settings) && h.shows("bash") })
+}
+
 // TestVisualWorkbench uses the archive's repository in a private temporary checkout.
 // No installed plugins, user settings, native windows or network services are used.
 func TestVisualWorkbench(t *testing.T) {
@@ -253,7 +298,12 @@ func TestVisualWorkbench(t *testing.T) {
 						t.Fatal(err)
 					}
 					var session *headless.Session
-					h := newHarnessWithDriver(t, Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{"zh-Hans"}, Version: "0.1.0"}, func(config app.Config) (*app.Driver, func(), error) {
+					opts := Options{Kernel: gitKernel{core.NewClient()}, Store: prefs, Languages: []string{"zh-Hans"}, Version: "0.1.0"}
+					if scene.id == "m15-terminal-shell-menu" {
+						fixture, _ := terminalMenuOptions(t, theme)
+						opts.PluginRoot, opts.PluginKernel, opts.Store = fixture.PluginRoot, fixture.PluginKernel, fixture.Store
+					}
+					h := newHarnessWithDriver(t, opts, func(config app.Config) (*app.Driver, func(), error) {
 						config.Width, config.Height = 1440, 871
 						if scene.docs < 0 {
 							config.Width, config.Height = 800, 682
@@ -352,10 +402,7 @@ func TestVisualWorkbench(t *testing.T) {
 							h.rightClickAt(h.topHit(term.hit))
 						}
 						if scene.id == "m15-terminal-shell-menu" {
-							h.app.listShells = func() []localshell.Choice {
-								return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}
-							}
-							h.clickNamed(h.app.text.Terminal.ShellMenu)
+							showVisualShellMenu(h)
 						}
 					case "02-new-empty-project":
 						h.openNewProjectSheet()

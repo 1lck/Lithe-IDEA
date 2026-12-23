@@ -684,9 +684,13 @@ func (w *window) marketPluginIcon(plugin core.MarketplacePlugin, size float32) {
 }
 
 // pluginIcon draws the SVG at address when it has been read and compiled, and the initials
-// avatar of id and name until then, and when there is no address or the SVG is unusable. The
+// avatar of id and name until then, and when there is no address or the SVG is unusable.
+// Without an address, a plugin this client ships uses the icon it was packaged with. The
 // market tab and the Installed tab both use it, so one URL is read once between them.
 func (w *window) pluginIcon(address *string, id, name string, size float32) {
+	if address == nil {
+		address = w.market.bundledIcon(id)
+	}
 	if address != nil {
 		if icon, ok := w.marketIcons.lookup(*address); ok {
 			ui.Icon(icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))

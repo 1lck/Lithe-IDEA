@@ -12,19 +12,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/gfx"
 )
 
 // TerminalOptions describes a single already approved variant and generation.
-// Before calling OpenTerminal the caller must verify installation, authorization,
-// target and compatibility with the exact pinned Viva headers. Neither the Viva
-// version/build ID nor this extension detects layout changes within a build ID.
+// The caller must verify installation, authorization and native load consent
+// before OpenTerminal: OS loading itself can run library initializers.
 // Wake and Emit must be worker-safe, nonblocking and only enqueue work for this
 // generation, never call back into Terminal. Emit owns its copy on return.
 // Wake is coalesced: schedule a pump turn (even while hidden or draining)
 // before the next visible frame. Discard queued work for retired owners.
 type TerminalOptions struct {
 	Package, Library, SHA256, PluginID string
-	PinnedVivaVerified                 bool
 	Selection                          TerminalSelection
 	// ResolveAndOpenTerminal supplies the first two masks from Core's row
 	// and the request. Admission must grant features explicitly; a grant
@@ -55,7 +54,7 @@ type TerminalStream struct {
 
 type TerminalViewport struct {
 	Width, Height, WidthPX, HeightPX uint32
-	Scale                            float32
+	Scale, OriginX, OriginY          float32
 	Visible, Focused                 bool
 }
 
@@ -67,6 +66,7 @@ const (
 
 var (
 	ErrTerminalEntry = errors.New("nativeplugin: missing lithe_native_terminal_bind_v1")
+	ErrTerminalViva  = errors.New("nativeplugin: missing or incompatible terminal Viva descriptor")
 	ErrTerminalBusy  = errors.New("nativeplugin: terminal call in progress; retry later")
 	errTerminalState = errors.New("nativeplugin: invalid terminal lifecycle state")
 )
@@ -91,9 +91,6 @@ type Terminal struct {
 // OpenTerminal verifies and maps the approved library off the UI thread. It
 // does not mount, start, or grant the regular native backend bridge. Always Close.
 func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
-	if !o.PinnedVivaVerified {
-		return nil, errors.New("nativeplugin: caller must verify pinned Viva compatibility before loading")
-	}
 	for _, id := range []string{o.PluginID, o.Selection.Provider, o.Selection.Variant} {
 		if len(id) > maxParams || !utf8.ValidString(id) || strings.TrimSpace(id) == "" || strings.ContainsRune(id, 0) {
 			return nil, errors.New("nativeplugin: invalid terminal identity")
@@ -136,6 +133,9 @@ func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
 	}
 	if m.terminalBind == 0 {
 		return nil, ErrTerminalEntry
+	}
+	if err := m.checkTerminalViva(); err != nil {
+		return nil, err
 	}
 	return &Terminal{module: m, selection: selection, callbacks: cb, allowed: allowed, required: o.RequiredFeatures}, nil
 }
@@ -229,6 +229,56 @@ func (t *Terminal) Start(plan json.RawMessage) error {
 	return nil
 }
 
+// Configure hands over one complete set of appearance and behavior values, in
+// the shape the ABI header describes. A plugin that has no use for them leaves
+// the slot empty and answers TerminalUnsupported.
+func (t *Terminal) Configure(config json.RawMessage) error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return errTerminalState
+	}
+	if !terminalObject(config) {
+		return errors.New("nativeplugin: invalid terminal configuration")
+	}
+	if t.plugin.configureFn == 0 {
+		return &TerminalCallError{Operation: "configure", Status: TerminalUnsupported}
+	}
+	if err := terminalConfigure(t.plugin.configureFn, t.slot.InstancePointer(), config); err != nil {
+		return err
+	}
+	t.invalidate()
+	return nil
+}
+
+// Caret is where an input method composes, relative to the content's top left.
+// A plugin that draws the composition itself leaves the slot empty and answers
+// TerminalUnsupported.
+func (t *Terminal) Caret() (gfx.Rect, error) {
+	if err := t.enter(); err != nil {
+		return gfx.Rect{}, err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return gfx.Rect{}, errTerminalState
+	}
+	if t.plugin.caretFn == 0 {
+		return gfx.Rect{}, &TerminalCallError{Operation: "caret", Status: TerminalUnsupported}
+	}
+	c, err := terminalReadCaret(t.plugin.caretFn, t.slot.InstancePointer())
+	if err != nil {
+		return gfx.Rect{}, err
+	}
+	for _, n := range []float32{c.x, c.y, c.width, c.height} {
+		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+			return gfx.Rect{}, errors.New("nativeplugin: invalid terminal caret")
+		}
+	}
+	return gfx.Rect{X: c.x, Y: c.y, Width: c.width, Height: c.height}, nil
+}
+
 func (t *Terminal) Viewport(v TerminalViewport) error {
 	if err := t.enter(); err != nil {
 		return err
@@ -237,7 +287,10 @@ func (t *Terminal) Viewport(v TerminalViewport) error {
 	if t.closing {
 		return errTerminalState
 	}
-	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) || v.Focused && !v.Visible ||
+	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) ||
+		math.IsNaN(float64(v.OriginX)) || math.IsInf(float64(v.OriginX), 0) ||
+		math.IsNaN(float64(v.OriginY)) || math.IsInf(float64(v.OriginY), 0) ||
+		v.Focused && !v.Visible ||
 		v.Visible && (v.Width == 0 || v.Height == 0 || v.WidthPX == 0 || v.HeightPX == 0) {
 		return errors.New("nativeplugin: invalid terminal viewport")
 	}

@@ -21,8 +21,8 @@ func terminalFixture(t *testing.T, fixture string, flags ...string) TerminalOpti
 	o := compileNative(t, t.TempDir(), fixture, flags...)
 	return TerminalOptions{
 		Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID,
-		PinnedVivaVerified: true, Selection: TerminalSelection{Provider: "test", Variant: "prefix", Session: "managed", Surface: "canvas"},
-		Wake: func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
+		Selection: TerminalSelection{Provider: "test", Variant: "prefix", Session: "managed", Surface: "canvas"},
+		Wake:      func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
 	}
 }
 
@@ -48,14 +48,13 @@ func checkTerminal(t *testing.T, err error) {
 }
 
 func testViewport(visible bool) TerminalViewport {
-	return TerminalViewport{Width: 640, Height: 240, WidthPX: 1280, HeightPX: 480, Scale: 2, Visible: visible, Focused: visible}
+	return TerminalViewport{Width: 640, Height: 240, WidthPX: 1280, HeightPX: 480, Scale: 2, OriginX: 12, OriginY: 34, Visible: visible, Focused: visible}
 }
 
 func TestTerminalAdmission(t *testing.T) {
 	o := terminalFixture(t, "panel", "-DPLAIN")
 	before := Stats()
 	for _, change := range []func(*TerminalOptions){
-		func(o *TerminalOptions) { o.PinnedVivaVerified = false },
 		func(o *TerminalOptions) { o.PluginID = "" },
 		func(o *TerminalOptions) { o.Selection.Provider = "\x00" },
 		func(o *TerminalOptions) { o.Selection.Variant = "\xff" },
@@ -94,6 +93,57 @@ func TestTerminalAdmission(t *testing.T) {
 	o.SHA256 = strings.Repeat("0", 64)
 	if _, err := OpenTerminal(t.Context(), o); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("bypassed verified loader: %v", err)
+	}
+}
+
+func TestTerminalVivaPreflight(t *testing.T) {
+	for _, tc := range []struct{ name, flag string }{
+		{"missing", "-DNO_DESCRIPTOR"},
+		{"other-header", "-DBAD_HEADER"},
+		{"build-1", "-DOLD_BUILD"},
+		{"major", "-DBAD_MAJOR"},
+		{"minor", "-DBAD_MINOR"},
+		{"short", "-DTEST_VIVA_SIZE=16"},
+		{"other-layout", "-DTEST_VIVA_SIZE=56"},
+		{"features", "-DTEST_VIVA_FEATURES=0x8000"},
+		{"missing-draw", "-DTEST_VIVA_DRAW=NULL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := terminalFixture(t, "terminal", tc.flag)
+			before := capi.Stats()
+			// Loading the same image as an ordinary view must neither require
+			// the private terminal export nor confer terminal compatibility.
+			view, err := Open(t.Context(), Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256,
+				PluginID: o.PluginID, Surface: "toolWindow:test"})
+			checkTerminal(t, err)
+			checkTerminal(t, view.Close())
+			cached := Stats()
+			if term, err := OpenTerminal(t.Context(), o); term != nil || !errors.Is(err, ErrTerminalViva) {
+				t.Fatalf("incompatible image passed preflight: %v", err)
+			}
+			if Stats().VerifiedHits != cached.VerifiedHits+1 {
+				t.Fatal("expected preflight on the reverified cached image")
+			}
+			if after := capi.Stats(); after.PluginOpen != before.PluginOpen || after.ActiveInstances != before.ActiveInstances {
+				t.Fatal("incompatible image reached Viva")
+			}
+		})
+	}
+}
+
+func TestTerminalVivaReturnedTableMismatch(t *testing.T) {
+	o := terminalFixture(t, "terminal", "-DBAD_RETURNED_TABLE")
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	term := openTestTerminal(t, o)
+	before := capi.Stats()
+	if err := term.Mount(); err == nil || !strings.Contains(err.Error(), "plugin build id") {
+		t.Fatalf("expected capi to reject the returned build: %v", err)
+	}
+	after := capi.Stats()
+	if after.PluginOpen != before.PluginOpen+1 || after.ActiveInstances != before.ActiveInstances ||
+		after.PluginStop != before.PluginStop || after.PluginDestroy != before.PluginDestroy {
+		t.Fatal("activated or called an unvalidated table")
 	}
 }
 

@@ -2,27 +2,47 @@ package termview
 
 import (
 	"strings"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
+	"unicode"
+	"unicode/utf8"
 )
 
-// Paste sends text to the live shell as a paste, the way the clipboard is pasted:
-// bracketed when the program asked for bracketed paste, so a shell inserts it at the
-// prompt without running it. It reports whether the shell took it.
-func (v *View) Paste(text string) bool {
+// SendLine is an explicit workbench command, not a synthetic key event.
+func (v *View) SendLine(text string) bool {
+	v.ensureStarted()
+	return v.sendInput(text + "\r")
+}
+
+func (v *View) sendInput(text string) bool {
 	if !v.live() || text == "" {
 		return false
 	}
-	return v.sendPaste(text)
+	if len(text) <= maxQueuedInput && v.stream.send([]byte(text)) {
+		return true
+	}
+	v.failed(Failure{Event: eventInputFailed, Stage: stageSend, Err: errInputBacklog})
+	return false
 }
 
-// sendPaste encodes text as a paste and sends it to the shell. A bracketed paste
-// with a line break starts a multiline edit so a later click can move the shell's
-// cursor across those lines.
-func (v *View) sendPaste(text string) bool {
-	bracketed := v.screen.Modes().BracketedPaste
-	if bracketed && strings.ContainsAny(text, "\r\n") {
-		v.screen.BeginMultilineInput()
+// Paste is for host-originated plain text (e.g. a dropped, quoted path).
+// V1 has no paste action. Never forward control sequences or line breaks
+// as unbracketed keystrokes; native editing/paste belongs to the provider.
+func (v *View) Paste(text string) bool {
+	if len(text) > maxQueuedInput || !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		return false
 	}
-	return v.sendInput(term.EncodePaste(text, bracketed))
+	return v.sendInput(text)
+}
+
+func (v *View) PasteClipboard() {
+	if !v.live() {
+		return
+	}
+	text, err := v.cfg.Clipboard()
+	if err != nil || text == "" {
+		if v.cfg.PasteImage != nil {
+			v.cfg.PasteImage()
+		}
+		return
+	}
+	v.Paste(text)
 }

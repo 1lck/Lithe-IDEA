@@ -77,6 +77,7 @@ fi
 #   directories are touched, pruned, and reset inside plugin storage only,
 #   never inside the installed plugin package or application bundle.
 installed_package_workflows=(
+    desktop/internal/nativeplugin/nativeplugin_test.go:TestSnapshotsLeaveInstalledPackageUnchanged
     desktop/internal/appearance/theme_test.go:TestThemeWritesLeaveInstalledPackageUnchanged
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
     desktop/internal/remoteserver/remoteserver_test.go:TestResolveLeavesTheInstalledPackageUnchanged

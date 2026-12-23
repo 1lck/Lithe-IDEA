@@ -47,6 +47,10 @@ int32_t lithe_go_terminal_pump(uintptr_t fn, uintptr_t instance, uint32_t events
     return TERMINAL_FN(LitheTerminalPluginV1, pump)((void *)instance, events, budget_us);
 }
 
+int32_t lithe_go_terminal_caret(uintptr_t fn, uintptr_t instance, LitheTerminalCaretV1 *out) {
+    return TERMINAL_FN(LitheTerminalPluginV1, caret)((void *)instance, out);
+}
+
 int32_t lithe_go_terminal_begin_close(uintptr_t fn, uintptr_t instance, uint32_t reason) {
     return TERMINAL_FN(LitheTerminalPluginV1, begin_close)((void *)instance, reason);
 }
@@ -59,4 +63,23 @@ TerminalOutputResult lithe_go_terminal_output(uintptr_t fn, uintptr_t instance, 
     TerminalOutputResult result = {0};
     result.status = TERMINAL_FN(LitheTerminalExtrasV1, copy)((void *)instance, dst, capacity, &result.count);
     return result;
+}
+
+static int32_t terminal_settings_update(uint64_t binding, const uint8_t *patch, uint32_t len) {
+    return goLitheTerminalSettingsUpdate(binding, (uint8_t *)patch, len);
+}
+
+TerminalSettingsBindResult lithe_go_terminal_settings_bind(uintptr_t fn, uintptr_t instance, uint64_t binding) {
+    const LitheTerminalSettingsHostV1 host = {
+        .size = sizeof host, .abi = LITHE_TERM_ABI, .binding = binding,
+        .update = terminal_settings_update,
+    };
+    TerminalSettingsBindResult result = {0};
+    __typeof__(&lithe_native_terminal_settings_bind_v1) bind = (__typeof__(bind))fn;
+    result.status = bind((void *)instance, &host, sizeof result.plugin, &result.plugin);
+    return result;
+}
+
+int32_t lithe_go_terminal_settings_configure(uintptr_t fn, uintptr_t instance, const uint8_t *data, uint32_t len) {
+    return TERMINAL_FN(LitheTerminalSettingsPluginV1, configure)((void *)instance, data, len);
 }

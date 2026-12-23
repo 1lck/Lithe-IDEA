@@ -2,10 +2,10 @@
   "id": "native-terminal-canvas-host",
   "area": "插件",
   "group": "插件界面",
-  "capability": "原生终端画布宿主按实际读取进度刷新可见内容，按实例合并唤醒；隐藏与关闭排空期间继续推进但不重绘。",
+  "capability": "原生终端画布接收工作台主题、ANSI 色板、实测字体网格、光标及交互选项，提供输入法组字位置；按实际读取进度刷新可见内容，合并唤醒，隐藏与关闭排空期间继续推进但不重绘。",
   "owner": "Plugin Platform",
-  "verification": "使用合成原生库运行 TestTerminalPumpFrame、TestTerminalWakeFrame 和 TestTerminalWakeContinuation，核对连续读取后文字和像素更新、空闲不重绘、并发唤醒合并以及隐藏与排空时的续调。用支持 Grid 的 Viva 1.1 build 2 验证批量等宽绘制，检查宿主拒绝旧 build；由固定 Core 校验终端提供者清单、安装审查中的库摘要及授权。分别用默认 cgo 和 terminal_purego 重跑，并在各平台原生窗口复核。",
-  "notes": "Core 负责提供者契约与授权，Viva 负责画布 ABI；需配套更新原生库，不能复用 build 1。仅内部宿主桥，不代表工作台已切换终端实现。无 cgo 时桥选择 purego，不代表整个桌面支持无 cgo 构建。",
+  "verification": "运行 TestAppearanceReachesTheProvider、TestHiddenTerminalReceivesChangedColorsOnce 和 TestCompositionLiesOnTheCursor，检查首帧顺序、已打开会话明暗换色与字号变化、隐藏会话的颜色通知和组字位置。使用合成原生库运行 TestTerminalPumpFrame、TestTerminalWakeFrame 和 TestTerminalWakeContinuation，核对连续读取后文字和像素更新、空闲不重绘、并发唤醒合并以及隐藏与排空时的续调。用支持 Grid 的 Viva 1.1 build 2 验证批量等宽绘制，检查宿主拒绝旧 build；由固定 Core 校验终端提供者清单、安装审查中的库摘要及授权。分别用默认 cgo 和 terminal_purego 重跑，并在各平台原生窗口复核。",
+  "notes": "终端提供者通过私有桥的可选 configure 和 caret 接口接收绘制参数、返回光标几何。Core 负责提供者契约与授权，Viva 负责画布 ABI。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,11 @@
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
-      "desktop/internal/nativeplugin/terminal_frame_test.go"
+      "desktop/internal/nativeplugin/terminal_frame_test.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/configure_test.go",
+      "desktop/internal/nativeplugin/terminal_extras_test.go",
+      "desktop/internal/workbench/terminal.go"
     ]
   },
   "windows": {
@@ -27,7 +31,11 @@
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
-      "desktop/internal/nativeplugin/terminal_frame_test.go"
+      "desktop/internal/nativeplugin/terminal_frame_test.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/configure_test.go",
+      "desktop/internal/nativeplugin/terminal_extras_test.go",
+      "desktop/internal/workbench/terminal.go"
     ]
   },
   "linux": {
@@ -39,7 +47,11 @@
       "desktop/internal/nativeplugin/terminal.go",
       "desktop/internal/nativeplugin/terminal_abi_cgo.go",
       "desktop/internal/nativeplugin/terminal_abi_purego.go",
-      "desktop/internal/nativeplugin/terminal_frame_test.go"
+      "desktop/internal/nativeplugin/terminal_frame_test.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/configure_test.go",
+      "desktop/internal/nativeplugin/terminal_extras_test.go",
+      "desktop/internal/workbench/terminal.go"
     ]
   }
 }

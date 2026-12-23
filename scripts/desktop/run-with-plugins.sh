@@ -167,6 +167,7 @@ PUBLISHER_KEYS="$(cd "$DESKTOP_DIR" && go run ./cmd/dev-sign-plugin "${SIGN_DIRS
 echo "==> Staging bundled plugin index & sidecars"
 SIDECARS="$STAGE/lithe-plugins"
 LITHE_OFFICIAL_PLUGIN_ROOT="$INPUT_ROOT" \
+LITHE_OFFICIAL_PLUGIN_ICON_ROOT="$ROOT_DIR/module" \
 LITHE_PLUGIN_PUBLISHER_KEYS="$PUBLISHER_KEYS" \
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$SELECTED_CATALOG" "$TARGET" "$SIDECARS"
 

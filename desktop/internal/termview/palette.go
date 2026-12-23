@@ -3,7 +3,6 @@ package termview
 import (
 	"math"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -20,7 +19,7 @@ var (
 	})
 )
 
-// ansiTable splits 0xRRGGBB values into the channels term.Resolve reads, so the tables above
+// ansiTable splits 0xRRGGBB values into RGB channels, so the tables above
 // can be written the way a design tool shows them.
 func ansiTable(colors [16]uint32) [16][3]uint8 {
 	var table [16][3]uint8
@@ -30,45 +29,44 @@ func ansiTable(colors [16]uint32) [16][3]uint8 {
 	return table
 }
 
-// newPalette resolves a look into the colors rows are prepared with. epoch must differ from
-// the epoch of every palette built before it, so a cached row is never reused in new colors.
-func newPalette(look Look, epoch uint32) palette {
-	pal := palette{
-		dark:      look.Dark,
-		terminal:  look.Background,
-		ground:    look.Background,
-		termFG:    look.Foreground,
-		cursor:    look.Cursor,
-		selection: look.Selection,
-		epoch:     epoch,
-	}
+// Look is the workbench's palette for the terminal and for output consoles.
+// Background may be clear, over a background image; Solid is then the opaque
+// color behind the text. Native and Resolved are compared by address, so the
+// caller keeps one table for as long as its colors are the same.
+type Look struct {
+	Dark                                             bool
+	Background, Solid, Foreground, Cursor, Selection gfx.Color
+	Native                                           *[16]NativeColor
+	Resolved                                         *[16][3]uint8
+}
+type NativeColor struct {
+	RGB [3]uint8
+	Set bool
+}
+
+func (look Look) solid() gfx.Color {
 	if look.Solid != (gfx.Color{}) {
-		pal.terminal = look.Solid
+		return look.Solid
 	}
+	return look.Background
+}
+func (look Look) ANSI() [16][3]uint8 {
 	if look.Resolved != nil {
-		pal.ansi = *look.Resolved
-		return pal
+		return *look.Resolved
 	}
+	table := lightANSI
 	if look.Dark {
-		pal.ansi = darkANSI
-	} else {
-		pal.ansi = lightANSI
+		table = darkANSI
 	}
 	if look.Native != nil {
-		background := rgb8(pal.terminal)
-		for index, native := range look.Native {
-			if native.Set && contrastRatio(native.RGB, background) >= nativeContrast {
-				pal.ansi[index] = native.RGB
+		background := rgb8(look.solid())
+		for i, c := range look.Native {
+			if c.Set && contrastRatio(c.RGB, background) >= nativeContrast {
+				table[i] = c.RGB
 			}
 		}
 	}
-	return pal
-}
-
-// ANSI is the 16 ANSI colors the terminal draws with in look, for consoles outside the terminal
-// view that color their output the same way.
-func (look Look) ANSI() [16][3]uint8 {
-	return newPalette(look, 0).ansi
+	return table
 }
 
 // nativeContrast is the least contrast, by WCAG 2's ratio, a color of the system terminal's
@@ -96,52 +94,9 @@ func relativeLuminance(color [3]uint8) float64 {
 	return 0.2126*linear(color[0]) + 0.7152*linear(color[1]) + 0.0722*linear(color[2])
 }
 
-// termColor resolves a terminal color; fallback stands in for the default.
-func (pal *palette) termColor(color term.Color, fallback gfx.Color) gfx.Color {
-	switch color.Kind() {
-	case term.PaletteColor:
-		red, green, blue := term.Resolve(color.Index(), &pal.ansi)
-		return gfx.RGB(red, green, blue)
-	case term.TrueColor:
-		return gfx.RGB(color.Components())
-	}
-	return fallback
-}
-
-// brighten maps one of the eight base palette colors to its bright variant. The
-// 256-color cube and true color are exactly what the program asked for and are
-// left alone. Programs mark a directory, an address or a heading with bold and one of the
-// base colors (ls writes 01;34), and terminals have long drawn that in the bright variant.
-func brighten(color term.Color) term.Color {
-	if color.Kind() == term.PaletteColor && color.Index() < 8 {
-		return term.Indexed(color.Index() + 8)
-	}
-	return color
-}
-
-// withAlpha is the color with its alpha multiplied by alpha, so a color that is already
-// translucent stays proportionally so.
-func withAlpha(color gfx.Color, alpha float32) gfx.Color {
-	color.Alpha *= alpha
-	return color
-}
-
 // rgb8 is the 8-bit channels of a color, the inverse of ui.RGB: each channel is clamped to
 // 0 to 1 and rounded to the nearest of 255 steps.
 func rgb8(color gfx.Color) [3]uint8 {
 	channel := func(value float32) uint8 { return uint8(min(max(value, 0), 1)*255 + 0.5) }
 	return [3]uint8{channel(color.Red), channel(color.Green), channel(color.Blue)}
-}
-
-// applyLook gives the view the palette of look when it differs from the one in use. A new
-// palette starts a new epoch, so every prepared row is built again in the new colors, and
-// the screen is told the default colors it answers a program's color query with (OSC 10
-// and 11): programs such as Codex or Helix pick a light or dark theme from that answer.
-func (v *View) applyLook(look Look) {
-	if v.hasLook && look == v.look {
-		return
-	}
-	v.pal = newPalette(look, v.pal.epoch+1)
-	v.screen.SetDefaultColors(rgb8(look.Foreground), rgb8(v.pal.terminal))
-	v.look, v.hasLook = look, true
 }

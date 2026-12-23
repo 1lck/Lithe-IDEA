@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 )
 
@@ -57,9 +56,9 @@ func (a *App) terminalCursor() termview.Cursor {
 	prefs := a.workbenchPreferences()
 	switch prefs.TerminalCursorShape.Value {
 	case settingswindow.CursorShapeBar:
-		cursor.Shape = term.CursorBar
+		cursor.Shape = termview.CursorBar
 	case settingswindow.CursorShapeUnderline:
-		cursor.Shape = term.CursorUnderline
+		cursor.Shape = termview.CursorUnderline
 	}
 	switch prefs.TerminalCursorThickness.Value {
 	case settingswindow.CursorThicknessThin:

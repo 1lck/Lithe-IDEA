@@ -131,22 +131,19 @@ func requireFontButtons(t *testing.T, d *windowDriver, w *window, what string, s
 }
 
 // TestFontsSaveGivesTheCheckedPlacesTheLook covers the flow of the page: the places that share
-// the editor's font start checked, unchecking one and stepping the size hand nothing to the
-// owner, and Save gives the checked places the new size while the unchecked one keeps its font.
+// the editor's font start checked, but Save never changes the hidden terminal scope.
 func TestFontsSaveGivesTheCheckedPlacesTheLook(t *testing.T) {
 	var changed [][]fontprefs.Font
 	w, d := fontsWindow(t, nil, nil, &changed)
-	for _, scope := range fontprefs.Scopes {
+	if hits := fontHits(d, w.fontWords().scope(fontprefs.Terminal), gfx.RoleCheckbox); len(hits) != 0 {
+		t.Fatal("the shared Fonts page still offers the terminal")
+	}
+	for _, scope := range []fontprefs.Scope{fontprefs.Editor, fontprefs.Output} {
 		if !fontsPlace(t, d, w, scope).Checked {
-			t.Fatalf("%s is not checked at first, though every place shares the editor's font", scope)
+			t.Fatalf("%s is not checked at first", scope)
 		}
 	}
 	requireFontButtons(t, d, w, "before any change", false, false)
-
-	fontsClick(t, d, fontsPlace(t, d, w, fontprefs.Terminal))
-	if fontsPlace(t, d, w, fontprefs.Terminal).Checked {
-		t.Fatal("clicking Terminal left it checked")
-	}
 	if !d.text(w.fontWords().scopes([]fontprefs.Scope{fontprefs.Editor, fontprefs.Output})) {
 		t.Fatal("the card's title does not name the checked places")
 	}
@@ -184,33 +181,25 @@ func TestFontsSavingAPlacesLookForAnotherJoinsThem(t *testing.T) {
 	editor.Size = 15
 	var changed [][]fontprefs.Font
 	w, d := fontsWindow(t, []fontprefs.Font{editor, fontOf(fontprefs.Terminal, fontprefs.Output)}, nil, &changed)
-	if !fontsPlace(t, d, w, fontprefs.Editor).Checked || fontsPlace(t, d, w, fontprefs.Terminal).Checked || fontsPlace(t, d, w, fontprefs.Output).Checked {
+	if !fontsPlace(t, d, w, fontprefs.Editor).Checked || fontsPlace(t, d, w, fontprefs.Output).Checked {
 		t.Fatal("at first only the editor, which has its font to itself, should be checked")
 	}
 	requireFontButtons(t, d, w, "with the editor checked", false, false)
 
-	fontsClick(t, d, fontsPlace(t, d, w, fontprefs.Terminal))
+	fontsClick(t, d, fontsPlace(t, d, w, fontprefs.Output))
 	if !d.text(w.fontWords().sizeValue(15)) {
-		t.Fatal("checking Terminal changed the size the card shows, want the editor's")
+		t.Fatal("checking Output changed the size the card shows, want the editor's")
 	}
-	requireFontButtons(t, d, w, "with the terminal checked too", true, false)
+	requireFontButtons(t, d, w, "with the output checked too", true, false)
 	fontsClick(t, d, fontsControl(t, d, w, "ui.save", gfx.RoleButton))
-	shared := fontOf(fontprefs.Editor, fontprefs.Terminal)
+	shared := fontOf(fontprefs.Editor, fontprefs.Output)
 	shared.Size = 15
-	output := fontOf(fontprefs.Output)
+	terminal := fontOf(fontprefs.Terminal)
 	if len(changed) != 1 {
 		t.Fatalf("Save handed %d lists, want 1", len(changed))
 	}
-	requireFonts(t, "giving the terminal the editor's font", changed[0], []fontprefs.Font{shared, output})
-
-	fontsClick(t, d, fontsPlace(t, d, w, fontprefs.Output))
-	fontsClick(t, d, fontsControl(t, d, w, "ui.save", gfx.RoleButton))
-	every := fontprefs.Default()
-	every[0].Size = 15
-	if len(changed) != 2 {
-		t.Fatalf("the second Save handed %d lists in all, want 2", len(changed))
-	}
-	requireFonts(t, "giving every place the editor's font", changed[1], every)
+	requireFonts(t, "giving the output the editor's font", changed[0], []fontprefs.Font{shared, terminal})
+	requireFontButtons(t, d, w, "after joining editor and output", false, false)
 }
 
 // TestFontsRevertDropsTheUnsavedLook covers Revert, which brings the card back to the stored
@@ -235,7 +224,7 @@ func TestFontsRevertDropsTheUnsavedLook(t *testing.T) {
 	}
 	requireFontButtons(t, d, w, "after Revert", false, false)
 
-	for _, scope := range fontprefs.Scopes {
+	for _, scope := range []fontprefs.Scope{fontprefs.Editor, fontprefs.Output} {
 		fontsClick(t, d, fontsPlace(t, d, w, scope))
 	}
 	if !d.text(i18n.Shared(w.fontWords().language, "desktop.settings.fontsNoneChecked")) {

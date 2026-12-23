@@ -195,16 +195,15 @@ type window struct {
 	settingsNotices chan string
 	// terminal is the Terminal page's list of installed shells.
 	terminal terminalShellState
+	// terminalSettings hosts the active terminal provider plugin's native settings view.
+	terminalSettings    *terminalSettingsHost
+	terminalProviderKey string
 	// fonts is the Fonts page's list of installed fixed-pitch families, and fontEdit the
 	// places checked on it and the unsaved look being set up for them (fonts_view.go).
 	fonts    fontListState
 	fontEdit fontEditState
 	// generation is the Generation page's state (ai_generation.go).
 	generation *aiGeneration
-	// scrollbackField is the Terminal page's history field; scrollbackEditing says the user
-	// typed in it since the stored number was last shown.
-	scrollbackField   ui.Field
-	scrollbackEditing bool
 	// stopTimeField is the Process Termination page's stop time field; stopTimeEditing says
 	// the user typed in it since the stored time was last shown.
 	stopTimeField   ui.Field
@@ -243,10 +242,10 @@ type window struct {
 	generalTab, editorTab string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
-	treeNameField, treeDurationField                                                               *inputnumber.InputNumber
-	treeNameValue, treeDurationValue                                                               float64
-	languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
-	marketSourcePick                                                                               int
+	treeNameField, treeDurationField                                                    *inputnumber.InputNumber
+	treeNameValue, treeDurationValue                                                    float64
+	languagePick, tabRowsPick, tabOverflowPick, projectOpenPick, backgroundStrengthPick string
+	marketSourcePick                                                                    int
 	// marketSourceDraft is the index URL being typed; marketSourceNotice the last refusal.
 	marketSourceDraft  string
 	marketSourceNotice string
@@ -350,7 +349,7 @@ func newWindow(c *Controller, current Values) *window {
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
 	w.stepping = newSteppingState(c.opts.SteppingAdapters, c.opts.NormalizeSteppingFilters)
 	w.terminal = newTerminalShellState(c.opts.TerminalShells)
-	w.fonts = newFontListState(c.opts.MonospaceFamilies)
+	w.fonts = newFontListState(c.opts.MonospaceFamilies, c.opts.AutomaticTerminalFamily)
 	w.changelog = newChangelogState(c.opts.PluginReleases, func(err error) { reportSettingsError(c.opts, "plugin_releases", err) })
 	w.generation = newAIGeneration(c.opts, func() { w.inv.Invalidate() })
 	w.nav.Node, w.nav.Key, w.nav.RowHeight, w.nav.Indent = w.navNode, w.navKey, rowHeight, levelIndent
@@ -503,6 +502,7 @@ func (w *window) wake() {
 		w.showMarketplacePlugin(id)
 	}
 	if w.pluginRegistryChanged.Swap(false) {
+		w.closeTerminalSettings()
 		w.dynamic.invalidate()
 		w.commands.invalidate()
 		w.rowsValid = false
@@ -570,6 +570,7 @@ func (w *window) closed() {
 	}
 	w.marketIcons.reset(0)
 	w.closeRegion()
+	w.closeTerminalSettings()
 	w.dismissPluginInstall()
 	if w.ctrl.opts.PluginInstallsClosed != nil {
 		w.ctrl.opts.PluginInstallsClosed()
@@ -757,6 +758,8 @@ func (w *window) refreshRows() {
 	projected := w.ctrl.opts.SettingsNavigation != nil
 	if projected {
 		w.dynamic.request(key)
+	} else if w.ctrl.opts.TerminalProviders != nil {
+		w.dynamic.request(rowsKey{})
 	}
 	full := sidebarKey{rows: key, revision: w.dynamic.revision}
 	if w.query != "" {
@@ -769,7 +772,7 @@ func (w *window) refreshRows() {
 	if projected {
 		pages = w.dynamic.rows
 	} else {
-		pages = appendVisible(nil, &w.text.Settings, &key.open, w.query)
+		pages = appendVisibleFiltered(nil, &w.text.Settings, &key.open, w.query, len(w.dynamic.terminalProviders) != 0)
 	}
 	if w.query == "" {
 		w.rows = pages

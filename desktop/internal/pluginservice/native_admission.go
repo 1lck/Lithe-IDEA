@@ -36,6 +36,12 @@ type NativeAdmission struct {
 	Invoke   NativeInvoke
 	Remember func()
 	Persist  func() error
+
+	// Terminal providers need the very same approval for the per-load Core check.
+	permissions []string
+	consented   bool
+	generation  uint64
+	grant       nativeGrant
 }
 
 // The lifecycle coordinator owns these in-memory grants across windows. Its
@@ -114,7 +120,8 @@ func (source NativeSource) declaresView(official bool) bool {
 			Requirement string `json:"signatureRequirement"`
 		} `json:"vendor"`
 		UI struct {
-			Windows []surface `json:"toolWindows"`
+			Windows   []surface `json:"toolWindows"`
+			Terminals []surface `json:"terminalProviders"`
 		} `json:"ui"`
 		Regions []surface `json:"settingRegions"`
 	}
@@ -130,6 +137,13 @@ func (source NativeSource) declaresView(official bool) bool {
 	switch kind {
 	case "toolWindow":
 		items = manifest.UI.Windows
+	case "terminalProvider":
+		// A manual grant cannot waive a required publisher signature. Only
+		// unsigned community packages can run without a distribution pin.
+		if !official && manifest.Vendor.Requirement != "none" {
+			return false
+		}
+		items = manifest.UI.Terminals
 	case "settingRegion":
 		items = manifest.Regions
 	}
@@ -160,6 +174,9 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 		if err := c.verify(source, source.Version, pin, tree); err != nil {
 			return nativeGrant{}, "", err
 		}
+	} else if source.isTerminal() && tree.Files[publisherFile] != "" {
+		// Never ignore a present envelope just because the package says none.
+		return nativeGrant{}, "", ErrPackageRead
 	}
 	return nativeGrant{directory: tree.Directory, version: source.Version, path: source.Package,
 		manifest: manifest, tree: pin, view: nativeViewIdentity(source.View)}, tree.ContentDigest, nil
@@ -209,7 +226,7 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err != nil {
 		return NativeAdmission{}, err
 	}
-	if !pinned && mode == NativeCheck && !cached && !present {
+	if !pinned && mode == NativeCheck && !cached && !present && !source.isTerminal() {
 		return NativeAdmission{}, ErrNativeConsent
 	}
 	grant, receipt, err := catalog.inspect(ctx, source, pinned)
@@ -243,7 +260,17 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, err
 	}
-	if !persistent && mode == NativeCheck && !lifecycleCoordinator.native[key][source.Surface].matches(grant) {
+	if source.isTerminal() {
+		result.permissions, result.generation, result.grant = approval.Permissions, generation, grant
+	}
+	result.consented = persistent || mode != NativeCheck || lifecycleCoordinator.native[key][source.Surface].matches(grant)
+	if !result.consented {
+		if source.isTerminal() {
+			// Discovery needs the verified identity for an explicit prompt, not
+			// a grant. Probing another provider must not evict sibling grants.
+			delete(lifecycleCoordinator.native[key], source.Surface)
+			return result, ErrNativeConsent
+		}
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, ErrNativeConsent
 	}

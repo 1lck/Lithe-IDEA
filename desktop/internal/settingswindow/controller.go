@@ -390,6 +390,21 @@ type SearchPreferencesSource interface {
 	Save(context.Context, searchprefs.Snapshot, core.StoredSearchPreferences) (searchprefs.Snapshot, error)
 }
 
+// TerminalProviderInfo identifies an enabled terminal provider plugin whose
+// native settings view can be hosted under Tools > Terminal.
+type TerminalProviderInfo = pluginservice.TerminalProviderInfo
+
+// TerminalSettingsSession is an opened native terminal settings view hosted by
+// the Settings window. After OpenTerminalSettings returns it off the UI thread,
+// Mount, Configure, View and Close run on the UI thread (closing an unmounted
+// session is safe from any thread).
+type TerminalSettingsSession interface {
+	Mount() error
+	Configure(json.RawMessage) error
+	View() error
+	Close() error
+}
+
 // Options configure the settings window.
 type Options struct {
 	Themes           func() *appearance.Publication
@@ -522,9 +537,16 @@ type Options struct {
 	// SetTabLimit hands a change of Values.EditorTabLimit or EditorTabPolicy to the
 	// settings owner.
 	SetTabLimit func(limit int, policy string)
+	// TerminalProviders lists the enabled terminal provider plugins whose native settings
+	// view the Terminal page can host. It runs off the window thread. Both callbacks and an enabled provider
+	// are required to offer Tools > Terminal.
+	TerminalProviders func(context.Context) ([]TerminalProviderInfo, error)
+	// OpenTerminalSettings verifies admission and maps the native settings library for an
+	// enabled terminal provider off the window thread.
+	OpenTerminalSettings func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (TerminalSettingsSession, error)
 	// TerminalShells lists the installed shells for the Terminal page and names the
 	// program automatic runs (localshell.InstalledShells and localshell.DefaultShell).
-	// It runs off the window thread. Nil leaves the page unavailable.
+	// It runs off the window thread.
 	TerminalShells func() (shells []localshell.Choice, automatic string)
 	// SetTerminalShell hands a change of Values.TerminalShell to the settings owner,
 	// like SetTabRows.
@@ -551,6 +573,8 @@ type Options struct {
 	// sorted as the page should show them. It runs off the window thread. Nil shows only
 	// the system's default font and the families already stored.
 	MonospaceFamilies func() []string
+	// AutomaticTerminalFamily resolves the runtime fallback off the UI thread alongside the list.
+	AutomaticTerminalFamily func() string
 	// SetHideGitGutter and SetInlineGitBlame hand a change of Values.HideGitGutter and
 	// Values.InlineGitBlame to the settings owner, like SetTabRows.
 	SetHideGitGutter  func(bool)
