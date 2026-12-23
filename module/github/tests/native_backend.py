@@ -40,6 +40,21 @@ async def probe(proc, root):
                                                  'folders': [{'path': str(root)}]})
     if reply.get('id') != 'branch' or reply['result']['branch'] != 'native-probe':
         raise ValueError(reply)
+    # Exercise the packaged native host protocol without a network transport or a keychain.
+    req = await exchange(id='status', method='lithe/function/invoke', params={
+        'functionID': 'github.account', 'operationID': 'offline', 'context': context,
+        'params': {'action': 'status'}})
+    if req.get('method') != 'lithe/host/credentials/get' or req['params'] != {'key': 'github.com.device.v1'}:
+        raise ValueError('Expected isolated credential lookup')
+    req = await exchange(id=req['id'], result={'secret': 'fixture-only'})
+    if (req.get('method') != 'lithe/host/network/request' or req['params']['context'] != context
+            or req['params']['url'] != 'https://api.github.com/user' or req['params']['method'] != 'GET'
+            or req['params']['headers']['Authorization'] != 'Bearer fixture-only'):
+        raise ValueError('Unexpected managed network request')
+    reply = await exchange(id=req['id'], result={'status': 200, 'headers': {}, 'encoding': 'utf8',
+                                                'body': '{"login":"fixture"}'})
+    if reply.get('id') != 'status' or reply['result'] != {'login': 'fixture'}:
+        raise ValueError('Unexpected status result')
     reply = await exchange(id='end', method='shutdown', params={})
     if reply.get('id') != 'end' or reply['result'] is not None:
         raise ValueError(reply)
@@ -52,9 +67,8 @@ async def main(package):
     exe = package / 'bin' / ('github-backend.exe' if os.name == 'nt' else 'github-backend')
     with tempfile.TemporaryDirectory(prefix='native 测试 ') as folder:
         root = Path(folder).resolve()
-        for args in (['init', '-b', 'native-probe'], ['-c', 'user.name=Probe', '-c',
-                     'user.email=probe@example.invalid', 'commit', '--no-gpg-sign', '--allow-empty', '-m', 'probe']):
-            subprocess.run(['git', *args], cwd=root, check=True, timeout=15)
+        # symbolic-ref must work even on an unborn branch. Never create commits or run user hooks.
+        subprocess.run(['git', 'init', '-b', 'native-probe'], cwd=root, check=True, timeout=15)
         proc = await asyncio.create_subprocess_exec(str(exe), cwd=root, stdin=asyncio.subprocess.PIPE,
                                                     stdout=asyncio.subprocess.PIPE)
         try:
@@ -63,7 +77,7 @@ async def main(package):
             if proc.returncode is None:
                 proc.kill()
                 await asyncio.wait_for(proc.wait(), 5)
-    print('Native backend: initialize, workspace, Git branch and shutdown passed')
+    print('Native backend: initialize, workspace, Git branch, offline account and shutdown passed')
 
 
 if __name__ == '__main__':

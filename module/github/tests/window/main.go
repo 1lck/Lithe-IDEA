@@ -1,5 +1,5 @@
 // The macOS smoke test uses the pinned native loader and the built Core, not
-// a web view or a headless driver. Only the upstream gh command is a fixture.
+// a web view or a headless driver. The host network and credential services are offline fixtures.
 package main
 
 /*
@@ -61,14 +61,24 @@ func core(command string, payload object, out any) error {
 	return nil
 }
 
-type backend struct{ SessionID string }
+type backend struct {
+	SessionID string
+	folder    string
+}
 
 func (b backend) wait(ctx context.Context, phase string) (json.RawMessage, error) {
 	for ctx.Err() == nil {
 		var batch struct {
 			Events []struct {
 				SessionID, State, OperationID, Method, Type string
-				Result                                      struct{ Value json.RawMessage }
+				Result                                      struct {
+					Value         json.RawMessage
+					HostRequestID string
+					Params        struct {
+						URL, Method string
+						Headers     map[string]string
+					}
+				}
 			}
 		}
 		if err := core("lsp.waitEvents", object{"sessionId": b.SessionID, "timeoutMilliseconds": 100}, &batch); err != nil {
@@ -78,13 +88,43 @@ func (b backend) wait(ctx context.Context, phase string) (json.RawMessage, error
 			if e.SessionID != b.SessionID {
 				continue
 			}
+			if e.Type == "hostRequest" {
+				var result any
+				switch e.Method {
+				case "lithe/host/workspace/getContext":
+					result = object{"contextID": "fixture", "generation": 1, "authority": object{"kind": "local"}, "folders": []object{{"path": b.folder}}}
+				case "lithe/host/credentials/get":
+					result = object{"secret": "fixture-only"}
+				case "lithe/host/network/request":
+					p := e.Result.Params
+					if p.Method != "GET" || p.Headers["Authorization"] != "Bearer fixture-only" {
+						return nil, errors.New("unexpected transport request")
+					}
+					var body string
+					switch p.URL {
+					case "https://api.github.com/user":
+						body = `{"login":"fixture"}`
+					case "https://api.github.com/search/issues?q=involves%3A%40me+is%3Aopen+archived%3Afalse&sort=updated&order=desc&per_page=20&page=1":
+						body = `{"items":[{"number":7,"title":"Native round trip","state":"open","user":{"login":"fixture"},"repository_url":"https://api.github.com/repos/demo/repo"}]}`
+					default:
+						return nil, errors.New("unexpected API path")
+					}
+					result = object{"status": 200, "headers": object{}, "body": body, "encoding": "utf8"}
+				default:
+					return nil, errors.New("unexpected host request")
+				}
+				if err := core("lsp.hostResponse", object{"sessionId": b.SessionID, "hostRequestID": e.Result.HostRequestID, "result": result}, nil); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if e.State == phase {
 				return nil, nil
 			}
 			if e.State == "stopped" || e.State == "failed" {
 				return nil, errors.New("unexpected backend termination")
 			}
-			if phase == "repos" && e.OperationID == "smoke.repos" && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
+			if (phase == "repos" || phase == "account") && e.OperationID == "smoke."+phase && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
 				return e.Result.Value, nil
 			}
 			if phase == "list" && e.OperationID == "smoke.list" && e.Type == "requestCompleted" && e.Method == "lithe/function/invoke" {
@@ -129,11 +169,12 @@ func smoke(root, fixture string) (err error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return err
 	}
-	var b backend
+	b := backend{folder: fixture}
 	uri := url.URL{Scheme: "file", Path: fixture}
 	if err := core("lsp.startServer", object{
 		"pluginId": manifest.ID, "providerId": manifest.ID, "role": "backend", "functionRelayEnabled": false,
-		"rootUri": uri.String(), "workingDirectory": fixture, "environment": object{"PATH": fixture, "HOME": fixture},
+		"hostServices": []string{"credentials", "lithe/host/network/request", "workspace"},
+		"rootUri":      uri.String(), "workingDirectory": fixture, "environment": object{"PATH": "/usr/bin", "HOME": fixture},
 		"executablePath": filepath.Join(root, manifest.Backend.Launch.Path), "locale": "zh-CN",
 	}, &b); err != nil {
 		return err
@@ -165,14 +206,18 @@ func smoke(root, fixture string) (err error) {
 		}
 		op, phase := "smoke.repos", "repos"
 		switch name {
+		case "github.account":
+			if params["action"] != "status" {
+				return nil, errors.New("only fixture status is allowed")
+			}
+			op, phase = "smoke.account", "account"
 		case "github.repos":
 			if params["action"] != "get" {
 				return nil, errors.New("unexpected repositories query")
 			}
 		case "github.list":
 			op, phase = "smoke.list", "list"
-			// No editor workspace in this isolated window: the inbox asks GitHub
-			// for the viewer's items directly instead of reading a project origin.
+			// This isolated workspace has no origin; only personal search is expected.
 			if params["kind"] != "inbox" || params["state"] != "open" || params["repo"] != "" {
 				return nil, errors.New("unexpected initial query")
 			}
@@ -181,6 +226,7 @@ func smoke(root, fixture string) (err error) {
 		}
 		if err := core("lsp.functionRequest", object{
 			"sessionId": b.SessionID, "operationId": op, "nativeView": true,
+			"context":  object{"contextID": "fixture", "generation": 1},
 			"function": object{"pluginID": manifest.ID, "functionID": name}, "params": params,
 		}, nil); err != nil {
 			return nil, err
@@ -234,5 +280,5 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println("macOS: native window → v2 → Core nativeView → packaged Zig backend → fixture gh → result frame; clean shutdown")
+	fmt.Println("macOS: native window → v2 → Core nativeView → packaged Zig backend → fixture host → result frame; clean shutdown")
 }

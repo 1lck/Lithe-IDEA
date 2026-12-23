@@ -1,5 +1,5 @@
-//! Presentation subset for the native panel. The pinned Viva C ABI exposes
-//! paragraphs and buttons, not MarkdownView. All slices borrow the response;
+//! Presentation subset for the native panel. Keep a single interaction policy
+//! for bounded pages, discussions and unsent drafts. All slices borrow the response;
 //! never interpret HTML, fetch images, or resolve relative links as files.
 const std = @import("std");
 const Str = []const u8;
@@ -40,7 +40,7 @@ fn run(text: Str, marker: u8) usize {
 
 pub const Fence = struct {
     marker: u8 = 0,
-    width: u16 = 0,
+    width: usize = 0,
 
     // On Next, account for each line on the page where it starts. Look
     // ahead by at most one page if a delimiter crosses the UTF-8 boundary.
@@ -109,7 +109,7 @@ pub fn block(line: Str) Block {
 
 pub const Span = struct {
     text: Str,
-    kind: enum { plain, strong, emphasis, code, link } = .plain,
+    kind: enum { plain, strong, emphasis, code, link, issue, mention } = .plain,
     url: Str = "",
 };
 
@@ -166,6 +166,15 @@ pub const Inline = struct {
                     };
                     if (end == n or (s[0] != '`' and (s[n] == ' ' or s[end - 1] == ' '))) continue;
                     return it.take(i, end + n, .{ .text = s[n..end], .kind = if (s[0] == '`') .code else if (n == 2) .strong else .emphasis });
+                },
+                '#', '@' => {
+                    if (i > 0 and !std.ascii.isWhitespace(text[i - 1]) and text[i - 1] != '(') continue;
+                    var end: usize = 1;
+                    while (end < s.len and (if (s[0] == '#') std.ascii.isDigit(s[end]) else std.ascii.isAlphanumeric(s[end]) or s[end] == '-')) end += 1;
+                    if (end == 1 or (end < s.len and !std.ascii.isWhitespace(s[end]) and mem.indexOfScalar(u8, ".,;:!?)", s[end]) == null)) continue;
+                    if (s[0] == '#' and (end > 17 or s[1] == '0')) continue;
+                    if (s[0] == '@' and (end > 40 or s[1] == '-' or s[end - 1] == '-')) continue;
+                    return it.take(i, end, .{ .text = s[0..end], .kind = if (s[0] == '#') .issue else .mention });
                 },
                 '[' => {
                     const end = mem.indexOfScalar(u8, s, ']') orelse break;
@@ -234,4 +243,17 @@ test "inline code, images and blocked destinations never become buttons" {
     }
     try std.testing.expectEqualStrings("https://c/a_(b)", it.next().?.url);
     try std.testing.expect(it.next() == null);
+}
+
+test "GitHub references respect code, email and identifier boundaries" {
+    var it = Inline{ .rest = "See #42, @dev-team and \u{60}#3\u{60} or me@example.org, a#2 #0 #2x @-bad @org/team" };
+    var found: usize = 0;
+    while (it.next()) |span| switch (span.kind) {
+        .issue, .mention => {
+            try std.testing.expectEqualStrings(if (found == 0) "#42" else "@dev-team", span.text);
+            found += 1;
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(2, found);
 }

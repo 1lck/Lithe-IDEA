@@ -27,7 +27,7 @@ if (len(review['programs']) != 2 or set(programs) != {'packagedBackend', 'native
         or programs['packagedBackend']['path'] != manifest['backend']['launch']['path']
         or programs['nativeView']['library'] != view['library']
         or programs['nativeView']['sha256'] != view['sha256']
-        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'editor.open', 'ui.contribute', 'window.messages', 'workspace.metadata']):
+        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'credentials.store', 'editor.open', 'network.request', 'ui.contribute', 'window.messages', 'workspace.metadata']):
     raise ValueError(review)
 print('Core: install review verified both programs, native digest and permissions')
 del capabilities['nativeUI']

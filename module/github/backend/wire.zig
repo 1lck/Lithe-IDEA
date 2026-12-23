@@ -63,7 +63,8 @@ pub fn parse(a: std.mem.Allocator, bytes: Str) !Value {
 
 pub const Input = struct {
     const max_header = 8192;
-    const max_body = 256 * 1024;
+    // A 128 KiB managed HTTP body is nested inside an escaped JSON frame.
+    const max_body = 1024 * 1024;
     buf: [max_header + max_body]u8 = undefined,
     used: usize = 0,
     start: usize = 0,
@@ -105,6 +106,7 @@ pub const Input = struct {
     }
     pub fn discard(in: *Input) void {
         std.mem.copyForwards(u8, &in.buf, in.buf[in.end..in.used]);
+        @memset(in.buf[in.used - in.end .. in.used], 0);
         in.used -= in.end;
         in.start = 0;
     }
@@ -114,6 +116,7 @@ pub fn send(msg: anytype) !void {
     const a = std.heap.page_allocator;
     const bytes = try std.json.Stringify.valueAlloc(a, msg, .{});
     defer a.free(bytes);
+    defer @memset(bytes, 0);
     if (bytes.len > 1024 * 1024) return error.Limit;
     var buf: [64]u8 = undefined;
     const header = try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{bytes.len});
@@ -124,14 +127,14 @@ const Description = struct { code: Str, en: Str, zh: Str };
 fn describe(err: anyerror) Description {
     return switch (err) {
         error.Invalid => .{ .code = "github.invalid", .en = "Invalid GitHub request.", .zh = "GitHub 请求参数无效。" },
-        error.Workspace => .{ .code = "github.workspace", .en = "Cannot identify the repository. Enter owner/name.", .zh = "无法识别当前仓库，请输入 owner/name。" },
-        error.Missing => .{ .code = "github.missing", .en = "Install GitHub CLI (gh) and make it available on PATH.", .zh = "请安装 GitHub CLI (gh) 并将其加入 PATH。" },
-        error.Auth => .{ .code = "github.auth", .en = "Check your GitHub CLI sign-in and permissions.", .zh = "请检查 GitHub CLI 的登录状态和权限。" },
+        error.Workspace => .{ .code = "github.workspace", .en = "Open an authorized workspace and check the repository.", .zh = "请打开已授权的工作区并检查仓库。" },
+        error.Missing => .{ .code = "github.missing", .en = "Install Git and make it available on PATH.", .zh = "请安装 Git 并将其加入 PATH。" },
+        error.Auth => .{ .code = "github.auth", .en = "Check your GitHub sign-in and permissions.", .zh = "请检查 GitHub 的登录状态和权限。" },
         error.Cancelled => .{ .code = "github.cancelled", .en = "Cancelled.", .zh = "已取消。" },
         error.Busy => .{ .code = "github.busy", .en = "A GitHub request is running. Try again shortly.", .zh = "GitHub 请求正在进行，请稍后再试。" },
-        error.Limit => .{ .code = "github.limit", .en = "GitHub response exceeds the size limit.", .zh = "GitHub 响应超过大小限制。" },
+        error.Limit => .{ .code = "github.limit", .en = "GitHub request or response exceeds the size limit.", .zh = "GitHub 请求或响应超过大小限制。" },
         error.Response => .{ .code = "github.response", .en = "Unexpected GitHub response.", .zh = "GitHub 响应格式异常。" },
-        else => .{ .code = "github.unavailable", .en = "GitHub request failed. Check gh, access and connectivity.", .zh = "GitHub 请求失败，请检查 gh、访问权限和网络。" },
+        else => .{ .code = "github.unavailable", .en = "GitHub request failed. Check access and connectivity.", .zh = "GitHub 请求失败，请检查访问权限和网络。" },
     };
 }
 pub fn reject(id: Value, code: i32, err: anyerror, zh: bool) !void {
