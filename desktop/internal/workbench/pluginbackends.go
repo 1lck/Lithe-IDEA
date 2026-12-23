@@ -655,6 +655,9 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 		a.semantics.startingCompletion = waiting
 		a.semantics.project = waiting.project
 		a.semantics.documentID = waiting.documentID
+	} else if navigation != nil {
+		a.semantics.project = navigation.project
+		a.semantics.documentID = navigation.documentID
 	}
 	a.openDocumentsForPlugin(p, server, languageID)
 	a.syncLSPWorkspaceWatch(p)

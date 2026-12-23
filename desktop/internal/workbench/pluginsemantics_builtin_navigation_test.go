@@ -98,12 +98,12 @@ func TestBuiltinNavigationDefinitionJumpsAndShowsMultiTargetPopup(t *testing.T) 
 		h.open(t.TempDir())
 		p, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", source)
 		d.languageID = "swift"
-		// Unsaved edit keeps navigation working against the live editor snapshot.
-		edited := "struct RocketShip {}\nfunc launch(ship: RocketShip) {}\nlet next = RocketShip\n"
+		// Unsaved edit moves the declaration line so jumping proves the live snapshot is used.
+		edited := "// header\nstruct RocketShip {}\nfunc launch(ship: RocketShip) {}\nlet next = RocketShip\n"
 		if !d.view.ApplyTextChange(editorview.PrepareTextChange(d.view.TextSnapshot(), edited, 0)) {
 			t.Fatal("failed to apply unsaved edit")
 		}
-		d.view.GoToNavigation(2, 15, false)
+		d.view.GoToNavigation(3, 15, false)
 		h.redraw()
 
 		if err := h.driver.Key(gfx.KeyF12, 0); err != nil {
@@ -111,21 +111,21 @@ func TestBuiltinNavigationDefinitionJumpsAndShowsMultiTargetPopup(t *testing.T) 
 		}
 		awaitStateWithin(t, h, 3*time.Second, "built-in F12 jumped to declaration", func() bool {
 			line, col := d.view.CaretUTF16()
-			return line == 0 && col == 7
+			return line == 1 && col == 7
 		})
 		if h.app.semantics.definition.open {
 			t.Fatal("single declaration should jump directly instead of opening chooser")
 		}
 		h.app.stepNavigation(p, false)
 		line, col := d.view.CaretUTF16()
-		if line != 2 || col != 15 {
-			t.Fatalf("navigate back caret = %d:%d, want 2:15", line, col)
+		if line != 3 || col != 15 {
+			t.Fatalf("navigate back caret = %d:%d, want 3:15", line, col)
 		}
 
 		// Primary+Click uses requireCaret=false and still jumps to the clicked symbol.
 		d.view.GoToNavigation(0, 0, false)
 		h.redraw()
-		d.view.GoToNavigation(1, 22, false)
+		d.view.GoToNavigation(2, 22, false)
 		cell, ok := d.view.CaretRect()
 		if !ok {
 			t.Fatal("caret rect unavailable")
@@ -140,7 +140,7 @@ func TestBuiltinNavigationDefinitionJumpsAndShowsMultiTargetPopup(t *testing.T) 
 		})
 		awaitStateWithin(t, h, 3*time.Second, "built-in Cmd+Click jumped to declaration", func() bool {
 			gotLine, gotCol := d.view.CaretUTF16()
-			return gotLine == 0 && gotCol == 7
+			return gotLine == 1 && gotCol == 7
 		})
 	})
 
@@ -316,7 +316,9 @@ func TestBuiltinNavigationSkipsVirtualScratchTablessLargeAndOverLimitDocuments(t
 				if d == nil || !d.scratch {
 					t.Fatalf("expected scratch tab, got %+v", d)
 				}
-				d.view.ApplyTextChange(editorview.PrepareTextChange(d.view.TextSnapshot(), "let x = 1\nlet y = x\n", 0))
+				if !d.view.ApplyTextChange(editorview.PrepareTextChange(d.view.TextSnapshot(), "let x = 1\nlet y = x\n", 0)) {
+					t.Fatal("failed to edit scratch tab")
+				}
 				return p, d
 			},
 		},
@@ -447,6 +449,28 @@ func TestBuiltinNavigationYieldsToLanguageServerAndProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("finishPluginServerStart preserves navigation caret-sync ownership", func(t *testing.T) {
+		f := newSemanticFixture(t)
+		f.d.view.GoToNavigation(0, 1, false)
+		waiting := f.h.app.newSemanticPending(pluginSemanticDefinition, f.p, f.d, nil, 0, 1, true, false)
+		f.h.app.semantics.startingNavigation = waiting
+		f.h.app.semantics.startingCompletion = nil
+		f.h.app.pluginServerMu.Lock()
+		delete(f.h.app.pluginServers, f.server.session.PluginID)
+		delete(f.h.app.pluginServerLanguages, f.d.languageID)
+		f.h.app.pluginServerMu.Unlock()
+		f.h.app.finishPluginServerStart(f.p, f.d.languageID, "", "", f.server.session, nil)
+		t.Cleanup(f.h.app.stopAllPluginServers)
+		if f.h.app.semantics.project != f.p || f.h.app.semantics.documentID != f.d.id {
+			t.Fatalf("semantics owner = (%v, %d), want (%v, %d)", f.h.app.semantics.project, f.h.app.semantics.documentID, f.p, f.d.id)
+		}
+		f.d.view.GoToNavigation(0, 2, false)
+		f.h.app.pluginSemanticsCaretSync()
+		if f.h.app.semantics.startingNavigation != nil {
+			t.Fatal("startingNavigation survived caret move after finishPluginServerStart")
+		}
+	})
+
 	t.Run("registered plugin definition provider returning empty owns F12", func(t *testing.T) {
 		f, base := newRegisteredProviderFixture(t, json.RawMessage(`{"definition":{"function":"fixture.complete"}}`))
 		kernel := &providerWithBuiltinNavigationKernel{completionProviderKernel: base}
@@ -467,16 +491,47 @@ func TestBuiltinNavigationYieldsToLanguageServerAndProvider(t *testing.T) {
 			t.Fatalf("BuiltinNavigation called %d times with registered definition provider", got)
 		}
 	})
+	t.Run("usages lookup does not fall back to builtin navigation", func(t *testing.T) {
+		kernel := &gatedBuiltinNavigationKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h := newHarness(t, kernel)
+		h.open(t.TempDir())
+		p, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", "let rocketFuel = 1\nlet reserve = rocketFuel\n")
+		d.languageID = "swift"
+		d.view.GoToNavigation(0, 4, false)
+		h.redraw()
+		if h.app.startBuiltinNavigation(pluginSemanticReferences, p, d, 0, 4, true, true, nil) {
+			t.Fatal("startBuiltinNavigation accepted usages=true")
+		}
+		if got := kernel.callCount(); got != 0 {
+			t.Fatalf("BuiltinNavigation called %d times for usages=true", got)
+		}
+	})
 }
 
 func TestBuiltinNavigationDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 	t.Run("caret moved before reply drops result", func(t *testing.T) {
 		release := make(chan struct{})
-		defer close(release)
+		var releaseOnce sync.Once
+		closeRelease := func() { releaseOnce.Do(func() { close(release) }) }
+		defer closeRelease()
+		done := make(chan struct{}, 1)
 		kernel := &gatedBuiltinNavigationKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
 			started:    make(chan struct{}, 1),
-			release:    release,
+			fn: func(_ context.Context, _ core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error) {
+				<-release
+				select {
+				case done <- struct{}{}:
+				default:
+				}
+				return []core.PluginSemanticLocation{{
+					FilePath: "/unused.swift",
+					Range: core.PluginDocumentRange{
+						Start: core.PluginDocumentPosition{Line: 0, UTF16Column: 4},
+						End:   core.PluginDocumentPosition{Line: 0, UTF16Column: 14},
+					},
+				}}, nil
+			},
 		}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
@@ -487,22 +542,30 @@ func TestBuiltinNavigationDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 		if err := h.driver.Key(gfx.KeyF12, 0); err != nil {
 			t.Fatal(err)
 		}
-		awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in navigation started")
+		awaitStateWithin(t, h, 3*time.Second, "built-in navigation started", func() bool {
+			return kernel.callCount() == 1
+		})
 		d.view.GoToNavigation(1, 4, false)
 		h.app.pluginSemanticsCaretSync()
-		awaitStateWithin(t, h, 3*time.Second, "caret move removed pending navigation", func() bool {
-			return len(h.app.semantics.pending) == 0
-		})
+		closeRelease()
+		awaitValueWithin(t, h, 3*time.Second, done, "stale built-in navigation returned")
+		h.settle()
 		line, col := d.view.CaretUTF16()
 		if line != 1 || col != 4 {
 			t.Fatalf("stale navigation moved caret to %d:%d, want 1:4", line, col)
+		}
+		if h.app.semantics.definition.open {
+			t.Fatal("stale navigation opened chooser after caret move")
 		}
 	})
 
 	t.Run("document edited before reply drops result", func(t *testing.T) {
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
-		defer close(release)
+		done := make(chan struct{}, 1)
+		var releaseOnce sync.Once
+		closeRelease := func() { releaseOnce.Do(func() { close(release) }) }
+		defer closeRelease()
 		kernel := &gatedBuiltinNavigationKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
 			fn: func(_ context.Context, _ core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error) {
@@ -511,6 +574,10 @@ func TestBuiltinNavigationDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 				default:
 				}
 				<-release
+				select {
+				case done <- struct{}{}:
+				default:
+				}
 				return []core.PluginSemanticLocation{{
 					FilePath: "/unused.swift",
 					Range: core.PluginDocumentRange{
@@ -534,11 +601,14 @@ func TestBuiltinNavigationDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 			t.Fatal("failed to edit document")
 		}
 		h.app.pluginSemanticsEdited(d)
-		awaitStateWithin(t, h, 3*time.Second, "edit cleared pending navigation", func() bool {
-			return len(h.app.semantics.pending) == 0
-		})
+		closeRelease()
+		awaitValueWithin(t, h, 3*time.Second, done, "stale built-in navigation returned after edit")
+		h.settle()
 		if h.app.semantics.definition.open {
 			t.Fatal("stale navigation opened chooser after edit")
+		}
+		if len(h.app.semantics.pending) != 0 {
+			t.Fatalf("pending = %d, want 0", len(h.app.semantics.pending))
 		}
 	})
 

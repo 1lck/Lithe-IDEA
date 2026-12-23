@@ -1951,7 +1951,9 @@ func (a *App) startBuiltinHover(p *project, d *document, line, column int, ancho
 // by absolute path. It presents targets directly instead of calling DeclarationOrUsages,
 // because no-server responses carry empty URIs.
 func (a *App) startBuiltinNavigation(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) bool {
-	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+	// lsp.builtinNavigation has no includeDeclaration=false mode, so avoid falling back
+	// for a declaration's usages lookup when an active language server exits mid-flight.
+	if usages || p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
 		d.virtual || d.scratch || d.large || (d.tabless && origin == nil) {
 		return false
 	}
@@ -2003,10 +2005,6 @@ func (a *App) startBuiltinNavigation(kind semanticKind, p *project, d *document,
 				return
 			}
 			if stale {
-				return
-			}
-			if usages {
-				a.presentUsagesAt(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), revision, diffOriginAnchor(origin))
 				return
 			}
 			if kind == pluginSemanticReferences {

@@ -186,7 +186,7 @@ func TestVisualBuiltinNavigation(t *testing.T) {
 				awaitStateWithin(t, h, 3*time.Second, "built-in references tool window", func() bool {
 					return h.app.chrome.isOpen(catalogIndex[itemReferences]) &&
 						h.app.editor.refs.linesLoaded &&
-						len(h.app.editor.refs.targets) >= 3
+						len(h.app.editor.refs.targets) == 3
 				})
 				h.redraw()
 				if err := session.Screenshot(filepath.Join(out, "builtin-navigation-references-"+theme+"-"+language+".png")); err != nil {
