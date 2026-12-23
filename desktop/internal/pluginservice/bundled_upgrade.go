@@ -89,11 +89,11 @@ func (s *Service) wantsBundle(ctx context.Context, b plugininstall.Bundle) (bool
 // The version number alone does not identify a package: a rebuilt module may
 // keep it while its bytes and signing key change, so the same version is replaced
 // in place. The user's choice to disable the plugin is kept.
-func (s *Service) upgradeBundle(ctx context.Context, dir string, b plugininstall.Bundle) (err error) {
+func (s *Service) upgradeBundle(ctx context.Context, b plugininstall.Bundle) (err error) {
 	if wanted, err := s.wantsBundle(ctx, b); err != nil || !wanted {
 		return err
 	}
-	plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+	plan, err := s.Installer.PrepareBundle(ctx, s.Root, s.distribution.archives, b)
 	if err != nil {
 		return err
 	}

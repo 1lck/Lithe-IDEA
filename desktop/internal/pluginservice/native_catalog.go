@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
@@ -11,13 +12,14 @@ import (
 )
 
 // Note: .agents/notes/implemented/architecture/2026-12-19-native-view-admission.md
-// Only the packager supplies trust roots. The executable contains no archives.
+// Only the packager supplies trust roots and archives.
 var packagedDistribution distribution
 
 type distribution struct {
-	catalog  nativeCatalog
-	bundles  []plugininstall.Bundle
-	sidecars func() (string, error)
+	catalog nativeCatalog
+	bundles []plugininstall.Bundle
+	// archives holds the ZIP each bundle names.
+	archives fs.FS
 }
 
 type nativeCatalog struct {
@@ -29,12 +31,12 @@ type nativeRelease struct {
 	id, version, keyID, treeSHA256 string
 }
 
-func readDistribution(data []byte, sidecars func() (string, error)) (distribution, error) {
+func readDistribution(data []byte, archives fs.FS) (distribution, error) {
 	var index []plugininstall.Bundle
 	if err := json.Unmarshal(data, &index); err != nil {
 		return distribution{}, err
 	}
-	d := distribution{sidecars: sidecars, catalog: nativeCatalog{keys: make(map[string]string)}}
+	d := distribution{archives: archives, catalog: nativeCatalog{keys: make(map[string]string)}}
 	for _, b := range index {
 		if old, ok := d.catalog.keys[b.KeyID]; ok && old != b.PublicKey {
 			return distribution{}, ErrPackageRead

@@ -30,7 +30,6 @@ TARGET="$GOOS-$GOARCH"
 GOEXE="$(go env GOEXE)"
 BIN_DIR="$ROOT_DIR/.artifacts/desktop/bin"
 BIN="$BIN_DIR/lithe$GOEXE"
-SIDECAR_DIR="$BIN_DIR/lithe-plugins"
 PLUGIN_INPUTS="$DESKTOP_DIR/internal/pluginservice/bundled"
 
 if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then
@@ -86,7 +85,6 @@ PY
 if [[ -z "$ARCHIVES" ]]; then
     echo "==> No registered modules for $TARGET; building plain Dev client"
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" build -tags dev -o "$BIN" ./cmd/lithe
-    rm -rf -- "$SIDECAR_DIR"
     cleanup
     [[ "$BUILD_ONLY" -eq 1 ]] && exit 0
     exec "$BIN"
@@ -142,7 +140,6 @@ done <<< "$ARCHIVES"
 
 build_plain() {
     "$ROOT_DIR/scripts/desktop/desktop-go.sh" build -tags dev -o "$BIN" ./cmd/lithe
-    rm -rf -- "$SIDECAR_DIR"
 }
 
 if [[ ${#INJECTED_IDS[@]} -eq 0 ]]; then
@@ -164,22 +161,17 @@ PY
 echo "==> Signing packaged modules with a throwaway Ed25519 key"
 PUBLISHER_KEYS="$(cd "$DESKTOP_DIR" && go run ./cmd/dev-sign-plugin "${SIGN_DIRS[@]}")"
 
-echo "==> Staging bundled plugin index & sidecars"
-SIDECARS="$STAGE/lithe-plugins"
+echo "==> Staging bundled plugins"
 LITHE_OFFICIAL_PLUGIN_ROOT="$INPUT_ROOT" \
 LITHE_OFFICIAL_PLUGIN_ICON_ROOT="$ROOT_DIR/module" \
 LITHE_PLUGIN_PUBLISHER_KEYS="$PUBLISHER_KEYS" \
-    "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$SELECTED_CATALOG" "$TARGET" "$SIDECARS"
+    "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$SELECTED_CATALOG" "$TARGET" "$STAGE/bundled"
 
-mkdir -p "$PLUGIN_INPUTS" "$BIN_DIR"
-cp "$SIDECARS/index.json" "$PLUGIN_INPUTS/index.json"
+mkdir -p "$BIN_DIR"
+mv "$STAGE/bundled" "$PLUGIN_INPUTS"
 
 echo "==> Building Dev client with injected plugins"
 "$ROOT_DIR/scripts/desktop/desktop-go.sh" build -tags dev,lithe_bundled_plugins -o "$BIN" ./cmd/lithe
-
-rm -rf -- "$SIDECAR_DIR"
-mkdir -p "$SIDECAR_DIR"
-cp "$SIDECARS"/*.zip "$SIDECAR_DIR/"
 
 cleanup
 
@@ -200,6 +192,6 @@ for plugin_id in "${INJECTED_IDS[@]}"; do
     fi
 done
 
-echo "==> Injected ${INJECTED_IDS[*]} into $SIDECAR_DIR"
+echo "==> Injected ${INJECTED_IDS[*]} into $BIN"
 [[ "$BUILD_ONLY" -eq 1 ]] && exit 0
 exec "$BIN"

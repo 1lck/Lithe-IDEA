@@ -63,7 +63,7 @@ digest() {
     fi
 }
 
-# This version's update archives; the dmg, deb and rpm are not installed by the updater.
+# This version's update archives; the updater does not install the dmg.
 shopt -s nullglob
 ARCHIVES=()
 for path in "$DIR/lithe-$VERSION-darwin-"*.zip "$DIR/lithe-$VERSION-windows-"*-setup.exe \

@@ -36,7 +36,7 @@ case "$1" in
             [[ "$LITHE_OFFICIAL_PLUGIN_ICON_ROOT" == */module ]]
             mkdir -p "$5"
             printf '%s' "$4" > "$5/index.json"
-            printf sidecar > "$5/0.zip"
+            printf archive > "$5/0.zip"
             [[ -s "$3" ]] || exit 1
         else
             [[ "$2" == ./cmd/file-associations-manifest && "$3" == --check ]]
@@ -55,7 +55,7 @@ case "$1" in
             'printf "%s\\n" "$@" > "$FIXTURE_ROOT/viva-args.txt"' \\
             'cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"' \\
             'cp internal/buildinfo/package_info.go "$FIXTURE_ROOT/package-info.go"' \\
-            'if [[ "$*" == *lithe_bundled_plugins* ]]; then [[ ! -e internal/pluginservice/bundled/0.zip ]]; cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; fi' \\
+            'if [[ "$*" == *lithe_bundled_plugins* ]]; then cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; cp internal/pluginservice/bundled/0.zip "$FIXTURE_ROOT/embedded-plugin"; fi' \\
             'rm -rf "$FIXTURE_ROOT/embedded-remote-server"' \\
             'cp -R internal/remoteserver "$FIXTURE_ROOT/embedded-remote-server"' > "$3"
         chmod +x "$3"
@@ -230,8 +230,6 @@ test('packaging selects the distribution target and cleans inputs on success and
     assert.equal(await readFile(path.join(root, 'plugin-target'), 'utf8'), 'darwin-amd64');
     await assert.rejects(readdir(generated), { code: 'ENOENT' });
     const out = path.join(root, 'dist/desktop/darwin-amd64');
-    assert.equal(await readFile(path.join(out, 'lithe-plugins/0.zip'), 'utf8'), 'sidecar');
-    assert.equal(await run('unzip', ['-p', path.join(out, 'lithe-0.0.1-darwin-amd64.zip'), 'lithe-plugins/0.zip']), 'sidecar');
     const invalid = path.join(root, 'invalid.json');
     await writeFile(invalid, '');
     await failed('bash', args, { LITHE_OFFICIAL_PLUGINS: invalid, LITHE_OFFICIAL_PLUGIN_ROOT: 'signed inputs' });
@@ -240,15 +238,25 @@ test('packaging selects the distribution target and cleans inputs on success and
   });
 });
 
-test('Windows ships the sidecar through Viva, not through go:embed', async () => {
-  await withFixture({ goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' }, async ({ root, run }) => {
-    const catalog = path.join(root, 'distribution.json');
-    await writeFile(catalog, '{}');
-    await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign'], { LITHE_OFFICIAL_PLUGINS: catalog });
-    assert.match(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--file\n.*0\.zip=lithe-plugins\/0\.zip/);
-    await assert.rejects(readdir(path.join(root, 'desktop/internal/pluginservice/bundled')), { code: 'ENOENT' });
+// The updaters and the Linux install script replace the program alone, so files beside it are lost.
+for (const host of [
+  { goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' },
+  { goos: 'windows', goarch: 'amd64', rustHost: 'x86_64-pc-windows-msvc' },
+  { goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' },
+]) {
+  test(`${host.goos} packages carry the plugin archives inside the program`, { timeout: 90000 }, async () => {
+    await withFixture(host, async ({ root, run }) => {
+      const catalog = path.join(root, 'distribution.json');
+      await writeFile(catalog, '{}');
+      await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign'], { LITHE_OFFICIAL_PLUGINS: catalog });
+      assert.equal(await readFile(path.join(root, 'embedded-plugin'), 'utf8'), 'archive');
+      assert.doesNotMatch(await readFile(path.join(root, 'viva-args.txt'), 'utf8'), /--file/);
+      const out = await readdir(path.join(root, `dist/desktop/${host.goos}-${host.goarch}`));
+      assert.equal(out.includes('lithe-plugins'), false);
+      await assert.rejects(readdir(path.join(root, 'desktop/internal/pluginservice/bundled')), { code: 'ENOENT' });
+    });
   });
-});
+}
 
 test('an amd64 macOS package on an arm64 host embeds the amd64 helper', async () => {
   await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run, coreBuilds }) => {

@@ -85,7 +85,7 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 2. `build` 在 macOS arm64 与 x64（`macos-26`）、Windows x64（`windows-2022`）、Linux x64 和 arm64 上检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
 3. `publish` 从工作流自身的提交运行发布脚本，并用安装包所用的同一个 Viva 提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
 
-同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本，deb 和 rpm 的原生版本用 `~autobuild.` 排在同基础版本的正式版之前。旧的纯数字 AutoBuild 首次接入可手动安装。
+同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本。旧的纯数字 AutoBuild 首次接入可手动安装。
 
 ### 稳定版
 
@@ -93,7 +93,7 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
-- 用 `scripts/desktop/build-viva-tool.sh` 编译本次发布所用的 Viva 提交，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg、deb 和 rpm 不进更新源。
+- 用 `scripts/desktop/build-viva-tool.sh` 编译本次发布所用的 Viva 提交，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg 不进更新源。
 - 增量补丁以当前更新源提供的版本为基线：下载该版本 Release 中各平台的 zip 或 tar.gz，同时核对更新源里的摘要和 Release 的 `.sha256`，一致后传给 `viva feed -patch-from`，生成的 `.patch` 上传到本版 Release。下载失败或摘要不符的平台只发完整包；还没有更新源时全部发完整包。更新源已经提供更新的版本时保持不变；对同一版本重新运行时，沿用原补丁的基线版本。
 - Windows 客户端安装 NSIS 安装程序，补丁只挂在同平台的 zip 上；两者的文件布局相同，客户端对 NSIS 安装版使用 zip 的补丁。
 - `stable.notes.md` 是 `docs/releases/v<version>.md`，首行为 `<!-- lithe-update-notes version=<version> -->`。更新对话框在用户决定下载前显示它；它不签名，安装哪个文件只由签名的更新源决定。
@@ -122,10 +122,10 @@ Desktop Release 与 AutoBuild 共同读取 `scripts/ci/common/desktop-packages.m
 | macOS Apple 芯片（ARM64） | DMG、ZIP |
 | macOS Intel（x64） | DMG、ZIP |
 | Windows x64 | 安装版 EXE、便携版 ZIP |
-| Linux x64 | DEB、RPM、tar.gz |
-| Linux ARM64 | DEB、RPM、tar.gz |
+| Linux x64 | tar.gz |
+| Linux ARM64 | tar.gz |
 
-总共 12 个包和 12 个 `.sha256` 校验文件。RPM 架构名分别是 `x86_64` 和 `aarch64`。两个流程发布前都按完整清单校验文件名、非空内容和 SHA-256；少包、多包、旧包或哈希不一致均停止发布。Desktop Release 额外检查 RPM 内的版本、发行号和架构，以及 RPM 内部摘要。RPM 使用固定 Viva 打包器声明必需的文字与 XCB 共享库依赖，包管理器按共享库能力选择当前发行版的提供者。
+总共 8 个包和 8 个 `.sha256` 校验文件。Linux 由 `scripts/install/linux.sh` 下载 tar.gz 并安装，不提供 deb 和 rpm。两个流程发布前都按完整清单校验文件名、非空内容和 SHA-256；少包、多包、旧包或哈希不一致均停止发布。预装插件的归档编入程序本体，因此各种格式和应用内更新都带着它们。
 
 macOS 的本地手动打包可用 `package-desktop.sh --ad-hoc-sign` 生成有完整资源签名的测试包；此选项不代替 Developer ID 或 Apple 公证，首次打开仍按 README 手动放行。所有签名只在构建阶段执行，应用运行时不修改安装目录。新增格式仍使用原有 `dist/desktop/` 和 `dist/autobuild/` 输出，没有新增可复用缓存或运行时资源。
 

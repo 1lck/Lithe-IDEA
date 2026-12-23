@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
-// Bundle pins an external ZIP. The executable contains only this metadata.
+// Bundle pins one plugin ZIP the client carries.
 type Bundle struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName,omitempty"`
@@ -28,15 +29,13 @@ type Bundle struct {
 	UpdateOnly bool   `json:"updateOnly,omitempty"`
 }
 
-// PrepareBundle snapshots a read-only sidecar in private staging before
-// verification. Even an in-place change during extraction cannot replace the
-// bytes reviewed by Core. The caller holds ProtectStaging throughout.
-func (s *Service) PrepareBundle(ctx context.Context, root, dir string, b Bundle) (plan Plan, err error) {
-	if b.ID == "" || b.Version == "" || b.SHA256 == "" || !filepath.IsAbs(dir) || pluginpkg.CheckIdentity("archive", b.Archive) != nil {
+// PrepareBundle copies b's archive out of archives into private staging, then
+// reviews it like any other package. The caller holds ProtectStaging throughout.
+func (s *Service) PrepareBundle(ctx context.Context, root string, archives fs.FS, b Bundle) (plan Plan, err error) {
+	if b.ID == "" || b.Version == "" || b.SHA256 == "" || archives == nil || pluginpkg.CheckIdentity("archive", b.Archive) != nil {
 		return Plan{}, ErrRequest
 	}
-	path := filepath.Join(dir, b.Archive)
-	info, err := os.Lstat(path)
+	info, err := fs.Stat(archives, b.Archive)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -53,7 +52,7 @@ func (s *Service) PrepareBundle(ctx context.Context, root, dir string, b Bundle)
 			plan = Plan{}
 		}
 	}()
-	file, err := os.Open(path)
+	file, err := archives.Open(b.Archive)
 	if err != nil {
 		return Plan{}, err
 	}

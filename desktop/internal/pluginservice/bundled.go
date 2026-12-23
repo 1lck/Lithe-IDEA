@@ -35,7 +35,7 @@ func (s *Service) BundledIcon(address string) ([]byte, bool) {
 }
 
 // BundledCatalog reads only the executable's pins, never the installation
-// inventory, the network or a mutable sidecar. Update-only pins have no ZIP.
+// inventory or the network. Update-only pins have no ZIP.
 func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 	var plugins []core.MarketplacePlugin
 	for _, b := range s.distribution.bundles {
@@ -77,11 +77,7 @@ func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string)
 		if b.ID != id || b.Version != version {
 			continue
 		}
-		dir, err := s.distribution.sidecars()
-		if err != nil {
-			return plugininstall.Plan{}, err
-		}
-		plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+		plan, err := s.Installer.PrepareBundle(ctx, s.Root, s.distribution.archives, b)
 		if err != nil {
 			return plugininstall.Plan{}, err
 		}
@@ -108,15 +104,11 @@ func (s *Service) InstallBundled(ctx context.Context) error {
 	if len(s.distribution.bundles) == 0 {
 		return errors.Join(failures...)
 	}
-	dir, err := s.distribution.sidecars()
-	if err != nil {
-		return errors.Join(append(failures, err)...)
-	}
 	for _, bundle := range s.distribution.bundles {
 		if ctx.Err() != nil {
 			return errors.Join(append(failures, ctx.Err())...)
 		}
-		if err := s.installBundle(ctx, dir, bundle); err != nil {
+		if err := s.installBundle(ctx, bundle); err != nil {
 			failures = append(failures, fmt.Errorf("bundle %s@%s: %w", bundle.ID, bundle.Version, err))
 		}
 	}
@@ -131,7 +123,7 @@ func exists(path string) (bool, error) {
 	return err == nil, err
 }
 
-func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall.Bundle) (err error) {
+func (s *Service) installBundle(ctx context.Context, b plugininstall.Bundle) (err error) {
 	if err := pluginpkg.CheckIdentity("plugin ID", b.ID); err != nil {
 		return err
 	}
@@ -166,7 +158,7 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 	if seen, err := exists(marker); err != nil {
 		return err
 	} else if seen {
-		return s.upgradeBundle(ctx, dir, b)
+		return s.upgradeBundle(ctx, b)
 	}
 	if err := os.MkdirAll(markers, 0o700); err != nil {
 		return err
@@ -177,7 +169,7 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 		// Any existing version, even disabled or manually installed, wins.
 		return os.Mkdir(marker, 0o700)
 	}
-	plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+	plan, err := s.Installer.PrepareBundle(ctx, s.Root, s.distribution.archives, b)
 	if err != nil {
 		return err
 	}

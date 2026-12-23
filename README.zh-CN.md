@@ -126,7 +126,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
   ```
 
-  [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) 里的 `.deb`、`.rpm` 由包管理器管理，不会自动更新。也可以手动解压 Linux 的 `.tar.gz`，运行其中的 `./install.sh`。
+  0.8.38 之后不再提供 `.deb` 和 `.rpm`。装过旧包的用户运行上面的安装命令，脚本会提示先卸载旧包，设置会保留。也可以从 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) 下载 `.tar.gz`，解压后运行其中的 `./install.sh`。
 - **源码运行 / 预发布构建：** 查看 [Releases](https://github.com/1lck/Lithe-IDEA/releases) 中的版本说明，或通过下方 [如何开发](#如何开发) 直接从源码构建运行。
 
 <details>

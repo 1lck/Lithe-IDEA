@@ -95,7 +95,7 @@ func (b testBundle) write(t *testing.T, data []byte) {
 }
 
 func (b testBundle) install(ctx context.Context, s *Service) error {
-	d, err := readDistribution(b.index, func() (string, error) { return b.dir, nil })
+	d, err := readDistribution(b.index, os.DirFS(b.dir))
 	if err != nil {
 		return err
 	}
