@@ -161,6 +161,55 @@ func TestDependencyBytesVerifiedBeforeLoading(t *testing.T) {
 	}
 }
 
+// TestDependencyNameNotOwnedBeforeLoader guards #3324 review P1: a load that fails
+// during staging (a later dependency digest mismatch) or is cancelled before the OS
+// loader runs must not permanently own the dependency file names it staged. Uses
+// synthetic bytes and unique names so it never collides with a real mapped image.
+func TestDependencyNameNotOwnedBeforeLoader(t *testing.T) {
+	staging := t.TempDir()
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, staging)
+	}
+	dir := t.TempDir()
+	entry := "rollback-entry" + libraryExt
+	writeLibrary(t, dir, entry, []byte("synthetic entry"))
+	o := options(t, dir, entry)
+	helper := "rollback-helper" + libraryExt
+	helperDigest := writeLibrary(t, dir, helper, []byte("helper bytes"))
+	extra := "rollback-extra" + libraryExt
+	writeLibrary(t, dir, extra, []byte("extra bytes"))
+
+	// A second dependency whose digest mismatches fails during staging, before the
+	// OS loader is called.
+	bad := o
+	bad.Dependencies = []Dependency{
+		{Library: helper, SHA256: helperDigest},
+		{Library: extra, SHA256: strings.Repeat("0", 64)},
+	}
+	if _, err := Open(t.Context(), bad); err == nil || !strings.Contains(err.Error(), "native dependency SHA-256 mismatch") {
+		t.Fatalf("multi-dependency staging failure: %v", err)
+	}
+	if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
+		t.Fatalf("failed staging left images: %v, %v", files, err)
+	}
+
+	// Cancellation before the loader must not own the names either.
+	cancelled, cancelNow := context.WithCancel(t.Context())
+	cancelNow()
+	if _, err := Open(cancelled, bad); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled open: %v", err)
+	}
+
+	// The helper name was staged but never mapped: declaring it again with other
+	// bytes must reach verification (SHA mismatch), not be refused as already owned.
+	retry := o
+	retry.Dependencies = []Dependency{{Library: helper, SHA256: strings.Repeat("1", 64)}}
+	_, err := Open(t.Context(), retry)
+	if err == nil || !strings.Contains(err.Error(), "native dependency SHA-256 mismatch") {
+		t.Fatalf("dependency name permanently owned before the loader ran: %v", err)
+	}
+}
+
 func TestDependencyFileNameOwnedByAnotherImage(t *testing.T) {
 	staging := t.TempDir()
 	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
