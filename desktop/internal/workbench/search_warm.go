@@ -181,9 +181,11 @@ func (a *App) maybeWarmSearchIndex(p *project) {
 	s.indexUsed = true
 	if findConsumedFull {
 		s.fullResync = false
+		s.warmFailedInv = nil
 	}
 	if everywhereConsumedFull {
 		p.everywhere.fullResync = false
+		s.warmFailedEverywhereInv = nil
 	}
 
 	var inv *warmInvalidation

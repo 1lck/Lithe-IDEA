@@ -268,6 +268,7 @@ func (a *App) closeEverywhere(p *project) {
 	a.releaseSharedWatchIfUnused(p)
 	s.watchReady, s.watchAvailable, s.fullResync = false, false, true
 	s.pending = nil
+	p.search.warmFailedEverywhereInv = nil
 	a.everywhereView.open, a.everywhereView.focus = false, false
 	a.cancelSearchWarmIfUnused(p)
 	a.everywhereView.filterOpen = false
@@ -463,7 +464,7 @@ func (a *App) runEverywhere(p *project, next bool) {
 			page, err = kernel.SearchEverywherePage(operation, request)
 		}
 		return func(a *App) {
-			if err == nil && waitInv != nil && p.search.warmFailedEverywhereInv == waitInv {
+			if err == nil && !next && generation == s.generation && waitInv != nil && p.search.warmFailedEverywhereInv == waitInv {
 				p.search.warmFailedEverywhereInv = nil
 				s.fullResync = false
 			}

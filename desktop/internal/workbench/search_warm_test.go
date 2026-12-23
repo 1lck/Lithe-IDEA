@@ -25,6 +25,7 @@ type warmSearchKernel struct {
 	onWarm       func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error)
 	onInvalidate func(context.Context, string) error
 	onSearch     func(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error)
+	onEverywhere func(context.Context, core.EverywhereSearchRequest) (core.EverywhereSearchPage, error)
 }
 
 func newWarmSearchKernel(base *core.Client) *warmSearchKernel {
@@ -63,6 +64,13 @@ func (k *warmSearchKernel) SearchWorkspacePage(ctx context.Context, request core
 		return k.onSearch(ctx, request)
 	}
 	return k.Client.SearchWorkspacePage(ctx, request)
+}
+
+func (k *warmSearchKernel) SearchEverywherePage(ctx context.Context, request core.EverywhereSearchRequest) (core.EverywhereSearchPage, error) {
+	if k.onEverywhere != nil {
+		return k.onEverywhere(ctx, request)
+	}
+	return k.Client.SearchEverywherePage(ctx, request)
 }
 
 func (k *warmSearchKernel) snapshotWarm() ([]core.WorkspaceSearchIndexWarmRequest, []error) {
@@ -466,4 +474,177 @@ func TestSearchIndexWarmRemoteWorkspaceRoutesOverSession(t *testing.T) {
 	if got := k.searched().builds; got != built {
 		t.Fatalf("warm ran while remote watch was partial: builds %d -> %d", built, got)
 	}
+}
+
+func TestSearchIndexWarmStaleAndNextPagePreserveFullResync(t *testing.T) {
+	t.Run("find_stale_callback_preserves_full_resync", func(t *testing.T) {
+		invStarted := make(chan struct{})
+		releaseInv := make(chan struct{})
+		firstSearchStarted := make(chan struct{})
+		releaseFirstSearch := make(chan struct{})
+		var invOnce, searchOnce sync.Once
+		unblockInv := func() { invOnce.Do(func() { close(releaseInv) }) }
+		unblockSearch := func() { searchOnce.Do(func() { close(releaseFirstSearch) }) }
+		defer unblockInv()
+		defer unblockSearch()
+
+		var invCount, searchCount atomic.Int32
+		k := newWarmSearchKernel(core.NewClient())
+		k.onInvalidate = func(context.Context, string) error {
+			if invCount.Add(1) == 1 {
+				close(invStarted)
+				<-releaseInv
+			}
+			return nil
+		}
+		k.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			return core.WorkspaceSearchIndexStatus{}, errors.New("warm failed")
+		}
+		k.onSearch = func(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
+			if searchCount.Add(1) == 1 {
+				close(firstSearchStarted)
+				<-releaseFirstSearch
+			}
+			return core.WorkspaceSearchPage{Matches: []core.WorkspaceSearchMatch{{Kind: "content", Path: "a.go"}}}, nil
+		}
+
+		h := newHarness(t, k)
+		h.app.searchView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		watch := &batchSearchWatch{}
+		slot := &documentWatch{}
+		slot.finish(watch, nil)
+		slot.state()
+		replaceSearchWatchForTest(p, slot)
+		p.search.watchReady, p.search.watchAvailable = true, true
+		p.search.fullResync = true
+
+		h.app.openFindInFiles(p, false)
+		select {
+		case <-invStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("warm invalidation did not start")
+		}
+		h.app.searchView.query.SetText("needle")
+		h.app.updateProjectSearch(p, searchQuery{text: "needle"})
+		awaitStateWithin(t, h, 5*time.Second, "search starts waiting on warm invalidation", func() bool {
+			return p.search.running
+		})
+		unblockInv()
+		select {
+		case <-firstSearchStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("first search did not start")
+		}
+		awaitStateWithin(t, h, 5*time.Second, "failed warm marks fullResync and warmFailedInv", func() bool {
+			return !p.search.warmRunning && p.search.fullResync && p.search.warmFailedInv != nil
+		})
+
+		// Deliver a file change while fullResync is true so queueSearchChanges drops the path and
+		// bumps generation, then let the stale first search finish with err == nil.
+		watch.names = []string{"edited.txt"}
+		h.app.drainProjectSearchWatch(p, slot)
+		unblockSearch()
+		awaitStateWithin(t, h, 5*time.Second, "replacement search completes", func() bool {
+			return searchCount.Load() == 2 && !p.search.running && !p.search.loading
+		})
+		if got := invCount.Load(); got != 2 {
+			t.Fatalf("invalidate calls = %d, want 2 (warm invalidation + replacement full resync)", got)
+		}
+	})
+
+	t.Run("everywhere_next_page_preserves_full_resync", func(t *testing.T) {
+		invStarted := make(chan struct{})
+		releaseInv := make(chan struct{})
+		page2Started := make(chan struct{})
+		releasePage2 := make(chan struct{})
+		var invOnce, page2Once sync.Once
+		unblockInv := func() { invOnce.Do(func() { close(releaseInv) }) }
+		unblockPage2 := func() { page2Once.Do(func() { close(releasePage2) }) }
+		defer unblockInv()
+		defer unblockPage2()
+
+		var pageCount atomic.Int32
+		var blockNextInv, failNextWarm atomic.Bool
+		nextCursor := "page-2"
+		k := newWarmSearchKernel(core.NewClient())
+		k.onInvalidate = func(context.Context, string) error {
+			if blockNextInv.CompareAndSwap(true, false) {
+				close(invStarted)
+				<-releaseInv
+			}
+			return nil
+		}
+		k.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			if failNextWarm.Load() {
+				return core.WorkspaceSearchIndexStatus{}, errors.New("warm failed")
+			}
+			return core.WorkspaceSearchIndexStatus{}, nil
+		}
+		k.onEverywhere = func(context.Context, core.EverywhereSearchRequest) (core.EverywhereSearchPage, error) {
+			if pageCount.Add(1) == 1 {
+				return core.EverywhereSearchPage{
+					Matches:    []core.WorkspaceSearchMatch{{Kind: "content", Path: "a.go"}},
+					NextCursor: &nextCursor,
+				}, nil
+			}
+			close(page2Started)
+			<-releasePage2
+			return core.EverywhereSearchPage{
+				Matches: []core.WorkspaceSearchMatch{{Kind: "content", Path: "b.go"}},
+			}, nil
+		}
+
+		h := newHarness(t, k)
+		h.app.everywhereView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+
+		h.app.openEverywhere(p)
+		awaitStateWithinDiag(t, h, 5*time.Second, "initial warm completes", func() bool {
+			return !p.search.warmRunning && p.search.warmReady && k.invalidations.Load() == 1
+		}, func() string {
+			return fmt.Sprintf("warmRunning=%v warmReady=%v inv=%d fullResync=%v watchReady=%v watchAvail=%v open=%v",
+				p.search.warmRunning, p.search.warmReady, k.invalidations.Load(), p.everywhere.fullResync, p.everywhere.watchReady, p.everywhere.watchAvailable, h.app.everywhereView.open)
+		})
+		h.app.everywhereView.query.SetText("needle")
+		h.app.updateEverywhere(p, "needle", 0)
+		awaitStateWithin(t, h, 5*time.Second, "everywhere page 1 completes", func() bool {
+			return !p.everywhere.running && p.everywhere.cursor != nil
+		})
+
+		// Start a second warm that consumes everywhere.fullResync and blocks in InvalidateWorkspaceSearch,
+		// then start page 2 (which skips invalidation) before the warm fails.
+		p.everywhere.fullResync = true
+		p.search.warmReady = false
+		blockNextInv.Store(true)
+		failNextWarm.Store(true)
+		h.app.maybeWarmSearchIndex(p)
+		select {
+		case <-invStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("second warm invalidation did not start")
+		}
+		h.app.runEverywhere(p, true)
+		select {
+		case <-page2Started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("everywhere page 2 did not start")
+		}
+		unblockInv()
+		awaitStateWithin(t, h, 5*time.Second, "second failed warm marks everywhere fullResync", func() bool {
+			return !p.search.warmRunning && p.everywhere.fullResync && p.search.warmFailedEverywhereInv != nil
+		})
+		invBeforePage2 := k.invalidations.Load()
+		failNextWarm.Store(false)
+		unblockPage2()
+		awaitStateWithin(t, h, 5*time.Second, "everywhere page 2 and follow-up warm complete", func() bool {
+			return !p.everywhere.running && !p.search.warmRunning
+		})
+		if got := k.invalidations.Load(); got != invBeforePage2+1 {
+			t.Fatalf("invalidate calls after page 2 = %d, want %d (page 2 must preserve fullResync for follow-up warm)", got, invBeforePage2+1)
+		}
+	})
 }

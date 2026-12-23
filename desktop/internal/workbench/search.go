@@ -210,6 +210,7 @@ func (a *App) cancelProjectSearch(p *project) {
 	a.releaseSharedWatchIfUnused(p)
 	p.search.pending = nil
 	p.search.fullResync = true
+	p.search.warmFailedInv = nil
 }
 
 // Register away from the window thread: Linux may need to walk the tree and
@@ -524,7 +525,7 @@ func (a *App) runProjectSearch(p *project) {
 				s.loading = false
 				return
 			}
-			if err == nil && waitInv != nil && s.warmFailedInv == waitInv {
+			if err == nil && !next && generation == s.generation && waitInv != nil && s.warmFailedInv == waitInv {
 				s.warmFailedInv = nil
 				s.fullResync = false
 			}
@@ -912,7 +913,9 @@ func (a *App) openFindInFiles(p *project, replace bool) {
 		a.searchView.replaceOpen = true
 	}
 	a.searchView.focus = true
-	a.prepareProjectSearchWarm(p)
+	if a.chrome.isOpen(catalogIndex[itemFind]) {
+		a.prepareProjectSearchWarm(p)
+	}
 }
 
 // openFindInFilesInScope opens Find in Files scoped to exact project-relative paths (such as
