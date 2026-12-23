@@ -12008,8 +12008,79 @@
       ]
     },
     {
+      "id": "desktop.lineHistory.ambiguous",
+      "description": "Note: traced lines that resemble several replaced lines, or are pieces of a split or joined statement",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "lines": "string"
+      }
+    },
+    {
+      "id": "desktop.lineHistory.beforeEdit",
+      "description": "Beside the commit count when the traced lines carry uncommitted edits: the commits are those of the lines before the edit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.lineHistory.changesTruncated",
+      "description": "Shown under a list of changed lines that was cut at its limit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.lineHistory.collapse",
+      "description": "Accessible name of the button that closes a commit of the line history",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "commit": "string"
+      }
+    },
+    {
+      "id": "desktop.lineHistory.dissimilar",
+      "description": "Note: traced lines too different from the code they replaced to be matched",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "lines": "string"
+      }
+    },
+    {
       "id": "desktop.lineHistory.empty",
       "description": "Shown when no commit touched the traced lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.lineHistory.expand",
+      "description": "Accessible name of the button that opens a commit of the line history",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "commit": "string"
+      }
+    },
+    {
+      "id": "desktop.lineHistory.failed",
+      "description": "Shown when the line history could not be read, with the reason",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.lineHistory.fileHistory",
+      "description": "Button that shows the history of the whole file in the Git Log",
       "platforms": [
         "desktop"
       ]
@@ -12025,20 +12096,15 @@
       }
     },
     {
-      "id": "desktop.lineHistory.lines",
-      "description": "Description under the line history title: the file and the traced line range",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "file": "string",
-        "start": "string",
-        "end": "string"
-      }
-    },
-    {
       "id": "desktop.lineHistory.loading",
       "description": "Shown while the line history is traced",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.lineHistory.openDiff",
+      "description": "Button that opens the diff of the whole file at a commit",
       "platforms": [
         "desktop"
       ]
@@ -12051,18 +12117,8 @@
       ]
     },
     {
-      "id": "desktop.lineHistory.rewritten",
-      "description": "Note: traced lines rewritten in the editor cannot be matched to history reliably",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "lines": "string"
-      }
-    },
-    {
-      "id": "desktop.lineHistory.title",
-      "description": "Title of the line history dialog",
+      "id": "desktop.lineHistory.retry",
+      "description": "Button that reads the line history again after a failure",
       "platforms": [
         "desktop"
       ]
@@ -12070,6 +12126,13 @@
     {
       "id": "desktop.lineHistory.truncated",
       "description": "Shown when the line history is cut at its limit",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.lineHistory.uncommitted",
+      "description": "Badge of the working tree section: the change is not committed",
       "platforms": [
         "desktop"
       ]

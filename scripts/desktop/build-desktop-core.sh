@@ -527,7 +527,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Git ignored and conflicted color tokens, plus git.status includeIgnored for single ignored files (#3280).
 # Integration pin: Core #392 (terminal providers) with Viva #147 (ABI 1.1 build 2).
 # Do not release until both have merged and the pins have been refreshed and retested.
-PINNED_CORE_REVISION="0d85dd7facb1529089d9dc03774c60c5e4887971"
+# Core PR #394 (branch, pending merge, includes main #389): git.lineHistory traces uncommitted
+# edits through the line they replaced (#3390).
+PINNED_CORE_REVISION="e7a5a942f4f512b8edb921b2a5ffbf2347a58f9a"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

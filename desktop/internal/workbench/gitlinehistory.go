@@ -7,14 +7,14 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/ui"
 )
 
 // This file keeps the line history of the editor (matrix id git-line-history): the first-parent
 // commits that touched the caret line or the selected lines of a file. Core traces the lines
 // (git.lineHistory) against the editor's snapshot, so unsaved edits are answered too; this file
-// starts the trace in the background, keeps the answer, drops an answer the dialog no longer
-// waits for, and opens the file's diff of a commit. The dialog is declared in
+// starts the trace in the background, keeps the answer, drops an answer the popover no longer
+// waits for, reads the lines around a commit's change when its row is opened, and opens the
+// file's diff of a commit. The popover under the traced lines is declared in
 // gitlinehistory_view.go, and the editor menu item in editor_menu.go.
 
 // lineHistoryKernel is the part of the kernel the line history uses. *core.Client implements
@@ -23,7 +23,25 @@ type lineHistoryKernel interface {
 	GitLineHistory(ctx context.Context, request core.LineHistoryRequest) (core.LineHistory, error)
 }
 
-// lineHistoryState is the open line history dialog of a project.
+const (
+	// lineHistoryContext is how many unchanged lines an opened commit shows around its change.
+	lineHistoryContext = 2
+	// lineHistoryDetailRows is the most lines an opened commit shows; the file's diff has the rest.
+	lineHistoryDetailRows = 80
+)
+
+// lineHistoryDetail is a commit of the popover whose row was opened: the lines of the file's diff
+// around the traced ones, once they are read.
+type lineHistoryDetail struct {
+	open      bool
+	loaded    bool
+	busy      bool
+	err       string
+	rows      []core.GitDiffRow
+	truncated bool
+}
+
+// lineHistoryState is the open line history popover of a project.
 type lineHistoryState struct {
 	open bool
 	// gen counts the traces started; an answer of an older trace is dropped.
@@ -35,7 +53,15 @@ type lineHistoryState struct {
 	end     int
 	err     string
 	history core.LineHistory
-	list    ui.ListState
+	// details are the commits opened so far, by hash.
+	details map[string]*lineHistoryDetail
+	// failed is the trace to run again after a failure, nil otherwise.
+	failed *core.LineHistoryRequest
+	// doc is the document the popover stands in, by id so that a closed one is not kept, and
+	// revision its text when the lines were traced: an edit closes the popover.
+	doc, revision int
+	// anchorTop is where the last paint of the popover found its line.
+	anchorTop float32
 }
 
 // lineHistoryRange is the one-based inclusive line range an editor asks about: the selected
@@ -54,7 +80,7 @@ func lineHistoryRange(d *document) (start, end int) {
 }
 
 // startLineHistory traces the lines the editor asks about in d against the repository of the
-// project and opens the dialog with the answer.
+// project and opens the popover with the answer.
 func (a *App) startLineHistory(p *project, d *document, surface actionSurface) {
 	root := p.git.repositoryRoot(p.root)
 	rel, inside := p.gitRelativePath(d.path)
@@ -70,14 +96,20 @@ func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surf
 	if !ok || a.refuseLarge(d) {
 		return
 	}
-	h := &p.lineHistory
 	a.performed("git.lineHistory", surface)
 	start, end := lineHistoryRange(d)
 	content, _ := d.view.Text()
-	h.gen++
+	a.traceLineHistory(p, kernel, d.id, d.view.Revision(), core.LineHistoryRequest{Root: root, Path: rel, Content: string(content), StartLine: start, EndLine: end})
+}
+
+// traceLineHistory runs request and shows its answer, in place of what the popover showed.
+func (a *App) traceLineHistory(p *project, kernel lineHistoryKernel, doc, revision int, request core.LineHistoryRequest) {
+	h := &p.lineHistory
+	*h = lineHistoryState{
+		open: true, gen: h.gen + 1, busy: true, doc: doc, revision: revision,
+		root: request.Root, path: request.Path, start: request.StartLine, end: request.EndLine,
+	}
 	gen := h.gen
-	*h = lineHistoryState{open: true, gen: gen, busy: true, root: root, path: rel, start: start, end: end}
-	request := core.LineHistoryRequest{Root: root, Path: rel, Content: string(content), StartLine: start, EndLine: end}
 	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
 		history, err := kernel.GitLineHistory(ctx, request)
 		return func(a *App) {
@@ -88,6 +120,7 @@ func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surf
 			h.busy = false
 			if err != nil {
 				h.err = reviewReason(err)
+				h.failed = &request
 				a.operationFailed("git_line_history", err)
 				return
 			}
@@ -96,11 +129,115 @@ func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surf
 	})
 }
 
-// closeLineHistory closes the dialog and drops the trace it waits for.
+// retryLineHistory runs the trace that failed again.
+func (a *App) retryLineHistory(p *project) {
+	kernel, ok := a.kernel.(lineHistoryKernel)
+	if request := p.lineHistory.failed; ok && request != nil {
+		a.performed("git.lineHistory.retry", surfaceButton)
+		a.traceLineHistory(p, kernel, p.lineHistory.doc, p.lineHistory.revision, *request)
+	}
+}
+
+// toggleLineHistoryCommit opens or closes the row of commit. The first time it opens, the lines
+// around the change are read from the file's diff; until then the change itself is shown.
+func (a *App) toggleLineHistoryCommit(p *project, commit core.LineHistoryCommit) {
+	h := &p.lineHistory
+	detail := h.details[commit.Hash]
+	if detail == nil {
+		detail = &lineHistoryDetail{}
+		if h.details == nil {
+			h.details = map[string]*lineHistoryDetail{}
+		}
+		h.details[commit.Hash] = detail
+	}
+	detail.open = !detail.open
+	kernel, ok := a.kernel.(gitReviewKernel)
+	// The diff of the new name alone reads a renamed file as an added one, so a rename keeps the
+	// lines the trace answered.
+	if !detail.open || detail.loaded || detail.busy || !ok || commit.PreviousPath != "" {
+		return
+	}
+	detail.busy, detail.err = true, ""
+	gen := h.gen
+	request := core.GitDiffRequest{Root: h.root, Path: commit.PathAtCommit, Commit: commit.Hash}
+	a.background(p, reviewTimeout, func(ctx context.Context) func(*App) {
+		files, err := kernel.GitDiff(ctx, request)
+		return func(a *App) {
+			if p.lineHistory.gen != gen {
+				return
+			}
+			detail.busy = false
+			if err != nil {
+				detail.err = reviewReason(err)
+				a.operationFailed("git_line_history_context", err)
+				return
+			}
+			detail.loaded = true
+			for _, file := range files {
+				if file.Path == commit.PathAtCommit {
+					detail.rows, detail.truncated = lineHistoryContextRows(file.Rows, commit.RelevantRanges)
+				}
+			}
+		}
+	})
+}
+
+// lineHistoryContextRows are the rows of a file's diff that lie in ranges, with the unchanged
+// lines next to them, and whether more than lineHistoryDetailRows were cut.
+func lineHistoryContextRows(rows []core.GitDiffRow, ranges []core.LineHistoryRange) ([]core.GitDiffRow, bool) {
+	within := func(row core.GitDiffRow) bool {
+		for _, r := range ranges {
+			if row.NewLine != nil && *row.NewLine >= r.NewStart && *row.NewLine <= r.NewEnd ||
+				row.NewLine == nil && row.OldLine != nil && *row.OldLine >= r.OldStart && *row.OldLine <= r.OldEnd {
+				return true
+			}
+		}
+		return false
+	}
+	var out []core.GitDiffRow
+	next := 0
+	for i, row := range rows {
+		if row.Kind == "information" || !within(row) {
+			continue
+		}
+		from := i
+		for from > next && i-from < lineHistoryContext && rows[from-1].Kind == "context" {
+			from--
+		}
+		to := i + 1
+		for to < len(rows) && to-i <= lineHistoryContext && rows[to].Kind == "context" {
+			to++
+		}
+		for ; next < to; next++ {
+			if next < from {
+				continue
+			}
+			if len(out) == lineHistoryDetailRows {
+				return out, true
+			}
+			out = append(out, rows[next])
+		}
+	}
+	return out, false
+}
+
+// closeLineHistory closes the popover, drops the trace it waits for and frees the answer.
 func (a *App) closeLineHistory(p *project) {
 	h := &p.lineHistory
-	h.open = false
-	h.gen++
+	*h = lineHistoryState{gen: h.gen + 1}
+}
+
+// lineHistoryFileHistory shows the history of the whole traced file in the Git Log.
+func (a *App) lineHistoryFileHistory(p *project) {
+	h := &p.lineHistory
+	for _, repo := range p.workspaceRepositories() {
+		if repo.root == h.root {
+			rel := h.path
+			a.closeLineHistory(p)
+			a.showFileHistory(p, repo.id, rel)
+			return
+		}
+	}
 }
 
 // openLineHistoryCommit opens the diff of the file a traced commit changed, the file as it is
@@ -110,21 +247,62 @@ func (a *App) openLineHistoryCommit(p *project, commit core.LineHistoryCommit) {
 		return
 	}
 	a.performed("git.lineHistory.openCommit", surfaceButton)
-	t := a.openCommitDiff(p, p.lineHistory.root, commit.Hash, core.GitCommitFile{Status: "M", Path: commit.PathAtCommit})
+	root := p.lineHistory.root
+	a.closeLineHistory(p)
+	t := a.openCommitDiff(p, root, commit.Hash, core.GitCommitFile{Status: "M", Path: commit.PathAtCommit})
 	if len(commit.RelevantRanges) > 0 {
 		a.revealDiffLine(t, commit.RelevantRanges[0].NewStart)
 	}
 }
 
-// unmappedLinesOf is the traced lines of kind, as a comma-separated list of line numbers.
-func unmappedLinesOf(lines []core.LineHistoryUnmapped, kind string) string {
-	var numbers []string
-	for _, line := range lines {
-		if line.Kind == kind {
-			numbers = append(numbers, strconv.Itoa(line.Line))
+// unmappedLinesOf is the traced lines of kind and reason, as line numbers and ranges of them.
+func unmappedLinesOf(lines []core.LineHistoryUnmapped, kind, reason string) string {
+	var out strings.Builder
+	first, last := 0, 0
+	flush := func() {
+		if first == 0 {
+			return
 		}
+		if out.Len() > 0 {
+			out.WriteString(", ")
+		}
+		out.WriteString(lineRangeText(first, last))
 	}
-	return strings.Join(numbers, ", ")
+	for _, line := range lines {
+		if line.Kind != kind || line.Reason != reason {
+			continue
+		}
+		if first != 0 && line.Line == last+1 {
+			last = line.Line
+			continue
+		}
+		flush()
+		first, last = line.Line, line.Line
+	}
+	flush()
+	return out.String()
+}
+
+// lineRangeText is a line number, or the first and last of several.
+func lineRangeText(start, end int) string {
+	if start == end {
+		return strconv.Itoa(start)
+	}
+	return strconv.Itoa(start) + "-" + strconv.Itoa(end)
+}
+
+// lineHistoryInline splits a changed row into what its two sides share and the one stretch in
+// which they differ, so the change reads on a single line. ok is false for any other change.
+func lineHistoryInline(row core.GitDiffRow) (before, removed, added, after string, ok bool) {
+	if row.Kind != "changed" || len(row.LeftChanges) != 1 || len(row.RightChanges) != 1 {
+		return "", "", "", "", false
+	}
+	left := utf16ByteOffsets(row.Left, row.LeftChanges[0][:])
+	right := utf16ByteOffsets(row.Right, row.RightChanges[0][:])
+	if row.Left[:left[0]] != row.Right[:right[0]] || row.Left[left[1]:] != row.Right[right[1]:] {
+		return "", "", "", "", false
+	}
+	return row.Left[:left[0]], row.Left[left[0]:left[1]], row.Right[right[0]:right[1]], row.Left[left[1]:], true
 }
 
 // gutterContextLine is called for a secondary press on line (zero-based) of the gutter of d. The
