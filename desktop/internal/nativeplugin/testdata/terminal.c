@@ -1,5 +1,6 @@
 #include "viva.h"
 #include "lithe_native_terminal.h"
+#include <math.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,7 @@ typedef struct {
     int32_t (*wake)(uint64_t);
     int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
     int32_t (*update)(uint64_t, const uint8_t *, uint32_t);
-    int bound, settings, started, closing, stopped, visible, rejected;
+    int bound, settings, started, closing, stopped, visible, rejected, bad_caret;
     uint32_t offset;
     LitheTerminalExtrasV1 extras;
     uint8_t *history;
@@ -105,6 +106,25 @@ static int32_t viewport(void *ptr, const LitheViewportV1 *v) {
         return LITHE_TERM_FAILED;
     if (t->stream.resize(t->owner, 0, 0, 0, 0) != LITHE_TERM_INVALID) return LITHE_TERM_FAILED;
     return t->stream.resize(t->owner, 80, 12, v->width_px, v->height_px);
+}
+
+static int32_t caret(void *ptr, LitheTerminalCaretV1 *out) {
+    Term *t = ptr;
+    if (out->size != sizeof *out || out->abi != 1) return LITHE_TERM_INVALID;
+    if (!t->started) return LITHE_TERM_LATER;
+    out->x = 24.5f;
+    out->y = 44;
+    out->width = t->bad_caret ? NAN : 21;
+    out->height = 22;
+    return LITHE_TERM_OK;
+}
+
+static int32_t configure(void *ptr, const uint8_t *config, uint32_t len) {
+    static const char reject[] = "{\"reject\":true}";
+    Term *t = ptr;
+    if (!config || !len || t->closing) return LITHE_TERM_INVALID;
+    if (len == sizeof reject - 1 && !memcmp(config, reject, len)) return LITHE_TERM_FAILED;
+    return event(t, t->started ? "{\"event\":\"reconfigure\"}" : "{\"event\":\"configure\"}");
 }
 
 static int32_t start(void *ptr, const uint8_t *plan, uint32_t n) {
@@ -294,7 +314,7 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheT
     t->wake = h->wake;
     t->emit = h->emit;
     *out = (LitheTerminalPluginV1){sizeof *out, 1, h->stream ? LITHE_TERM_STREAM : LITHE_TERM_MANAGED,
-                                   start, viewport, pump, begin_close, NULL};
+                                   start, viewport, pump, begin_close, NULL, configure, caret};
 #define VARIANT(x) strstr(selection, "\"variant\":\"" x "\"")
     out->features |= LITHE_TERM_INTERACTIVE | LITHE_TERM_HIDDEN_START;
     if (VARIANT("ops-frame")) t->glyph = '0';
@@ -314,6 +334,10 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheT
     else if (VARIANT("close")) out->begin_close = NULL;
     else {
         if (VARIANT("prefix")) out->size = offsetof(LitheTerminalPluginV1, extras);
+        if (VARIANT("no-configure")) out->configure = NULL;
+        if (VARIANT("no-caret")) out->caret = NULL;
+        t->bad_caret = VARIANT("bad-caret") != NULL;
+        if (VARIANT("extras-prefix")) out->size = offsetof(LitheTerminalPluginV1, configure);
         if (VARIANT("unknown-optional")) out->features |= UINT64_C(1) << 31;
         if (strstr(selection, "\"variant\":\"ops")) {
             const uint32_t ops = LITHE_TERM_FIND | LITHE_TERM_COPY | LITHE_TERM_CLEAR | LITHE_TERM_RETAINED_TEXT;

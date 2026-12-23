@@ -27,6 +27,7 @@ int32_t lithe_go_terminal_settings_configure(uintptr_t fn, uintptr_t instance, c
 int32_t lithe_go_terminal_input(uintptr_t fn, uintptr_t instance, const uint8_t *data, uint32_t len);
 int32_t lithe_go_terminal_viewport(uintptr_t fn, uintptr_t instance, LitheViewportV1 view);
 int32_t lithe_go_terminal_pump(uintptr_t fn, uintptr_t instance, uint32_t events, uint32_t budget_us);
+int32_t lithe_go_terminal_caret(uintptr_t fn, uintptr_t instance, LitheTerminalCaretV1 *out);
 int32_t lithe_go_terminal_begin_close(uintptr_t fn, uintptr_t instance, uint32_t reason);
 int32_t lithe_go_terminal_action(uintptr_t fn, uintptr_t instance);
 TerminalOutputResult lithe_go_terminal_output(uintptr_t fn, uintptr_t instance, uint8_t *dst, uint32_t capacity);
@@ -57,8 +58,12 @@ func (t *Terminal) callTerminalBind(slot *capi.Instance, stream bool) (terminalP
 		startFn: uintptr(unsafe.Pointer(p.start)), viewportFn: uintptr(unsafe.Pointer(p.viewport)),
 		pump: uintptr(unsafe.Pointer(p.pump)), beginClose: uintptr(unsafe.Pointer(p.begin_close)),
 	}
-	if p.size == C.sizeof_LitheTerminalPluginV1 {
+	// Go must not hold a pointer read from beyond the table the plugin filled in.
+	if uintptr(p.size) >= unsafe.Offsetof(p.configure) {
 		out.extras = (*terminalExtras)(unsafe.Pointer(p.extras))
+	}
+	if p.size == C.sizeof_LitheTerminalPluginV1 {
+		out.configureFn, out.caretFn = uintptr(unsafe.Pointer(p.configure)), uintptr(unsafe.Pointer(p.caret))
 	}
 	return out, nil
 }
@@ -147,10 +152,17 @@ func (s *TerminalSettings) callTerminalSettingsBind(slot *capi.Instance) (termin
 	}, nil
 }
 
-func terminalSettingsConfigure(fn, instance uintptr, config []byte) error {
+func terminalConfigure(fn, instance uintptr, config []byte) error {
 	rc := C.lithe_go_terminal_settings_configure(C.uintptr_t(fn), C.uintptr_t(instance),
 		(*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(config))), C.uint32_t(len(config)))
 	return terminalResult("configure", TerminalStatus(rc))
+}
+
+func terminalReadCaret(fn, instance uintptr) (terminalCaret, error) {
+	out := C.LitheTerminalCaretV1{size: C.sizeof_LitheTerminalCaretV1, abi: C.LITHE_TERM_ABI}
+	rc := C.lithe_go_terminal_caret(C.uintptr_t(fn), C.uintptr_t(instance), &out)
+	return terminalCaret{x: float32(out.x), y: float32(out.y), width: float32(out.width), height: float32(out.height)},
+		terminalResult("caret", TerminalStatus(rc))
 }
 
 //export goLitheTerminalSettingsUpdate

@@ -22,6 +22,11 @@ func mottyText(m *C.Motty, e *C.VivaTextEvent, state *C.VivaTextState) C.int32_t
 		return C.VIVA_ERR_INVALID_ARG
 	}
 	next := C.VivaTextState{size: state.size}
+	marked := ""
+	if e.kind == C.VIVA_TEXT_EVENT_SET_MARKED {
+		marked = text
+	}
+	p.compose(marked)
 	switch e.kind {
 	case C.VIVA_TEXT_EVENT_SET_MARKED:
 		n := C.uint32_t(utf8.RuneCountInString(text))

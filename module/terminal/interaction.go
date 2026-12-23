@@ -85,10 +85,6 @@ type scrollbarState struct {
 	hover    bool
 }
 
-type pixelRect struct {
-	x, y, w, h int
-}
-
 func linkModifier() gfx.Modifiers {
 	if interactionPlatform == "darwin" {
 		return gfx.ModifierMeta
@@ -334,18 +330,6 @@ func (s *session) copySelection(dst []byte) (int, int) {
 	return copy(dst, clean.Bytes()), ok
 }
 
-func (s *session) positionAt(x, y float32) term.Position {
-	cols, rows := s.screen.Size()
-	if cols <= 0 || rows <= 0 {
-		return term.Position{}
-	}
-	col := int(math.Floor(float64(x-s.view.originX) / float64(cellWidth)))
-	row := int(math.Floor(float64(y-s.view.originY) / float64(cellHeight)))
-	col = max(0, min(cols-1, col))
-	row = max(0, min(rows-1, row))
-	return term.Position{Column: col, Row: row}
-}
-
 func (s *session) adjustWide(pos term.Position) term.Position {
 	if row := s.screen.Row(pos.Row); pos.Column < len(row.Cells) &&
 		row.Cells[pos.Column].Attr&term.WideTail != 0 && pos.Column > 0 {
@@ -375,7 +359,7 @@ func (s *session) scrollbarVisible() bool {
 	return s.scrollbarActive() && (s.screen.ViewOffset() > 0 || s.pointerOnSurface || s.bar.dragging)
 }
 
-func (s *session) scrollbarGeometry(width, height int) (track, thumb pixelRect, ok bool) {
+func (s *session) scrollbarGeometry(width, height float32) (track, thumb pixelRect, ok bool) {
 	scrollback := s.screen.Scrollback()
 	_, rows := s.screen.Size()
 	if s.screen.Modes().AltScreen || scrollback <= 0 || rows <= 0 || width <= scrollbarWidth || height <= 0 {
@@ -383,19 +367,15 @@ func (s *session) scrollbarGeometry(width, height int) (track, thumb pixelRect, 
 	}
 	track = pixelRect{x: width - scrollbarWidth, y: 0, w: scrollbarWidth, h: height}
 	total := scrollback + rows
-	thumbH := max(scrollbarMinThumb, height*rows/total)
-	if thumbH > height {
-		thumbH = height
-	}
+	thumbH := min(height, max(scrollbarMinThumb, height*float32(rows)/float32(total)))
 	scrollable := height - thumbH
 	offset := s.screen.ViewOffset()
 	thumbY := scrollable
 	if scrollable > 0 && scrollback > 0 {
-		thumbY = int(math.Round(float64(scrollback-offset) / float64(scrollback) * float64(scrollable)))
+		thumbY = float32(math.Round(float64(scrollback-offset) / float64(scrollback) * float64(scrollable)))
 		thumbY = max(0, min(scrollable, thumbY))
 	}
-	thumbW := max(2, scrollbarWidth-2*scrollbarInset)
-	thumb = pixelRect{x: width - scrollbarWidth + scrollbarInset, y: thumbY, w: thumbW, h: thumbH}
+	thumb = pixelRect{x: width - scrollbarWidth + scrollbarInset, y: thumbY, w: scrollbarWidth - 2*scrollbarInset, h: thumbH}
 	return track, thumb, true
 }
 
@@ -407,13 +387,13 @@ func (s *session) handleScrollbarPointer(e pointerEvent) (handled, changed bool)
 		}
 		return false, false
 	}
-	track, thumb, ok := s.scrollbarGeometry(s.view.width, s.view.height)
+	track, thumb, ok := s.scrollbarGeometry(float32(s.view.width), float32(s.view.height))
 	if !ok {
 		return false, false
 	}
 	lx := e.x - s.view.originX
 	ly := e.y - s.view.originY
-	onTrack := e.kind != pointerExit && lx >= float32(track.x) && lx <= float32(track.x+track.w) && ly >= 0 && ly <= float32(track.h)
+	onTrack := e.kind != pointerExit && lx >= track.x && lx <= track.x+track.w && ly >= 0 && ly <= track.h
 	prevHover := s.bar.hover
 	s.bar.hover = onTrack || s.bar.dragging
 	hoverChanged := prevHover != s.bar.hover
@@ -426,15 +406,15 @@ func (s *session) handleScrollbarPointer(e pointerEvent) (handled, changed bool)
 		_, rows := s.screen.Size()
 		page := max(1, rows-1)
 		switch {
-		case ly < float32(thumb.y):
+		case ly < thumb.y:
 			moved := s.screen.Scroll(page)
 			return true, moved || hoverChanged
-		case ly >= float32(thumb.y+thumb.h):
+		case ly >= thumb.y+thumb.h:
 			moved := s.screen.Scroll(-page)
 			return true, moved || hoverChanged
 		default:
 			s.bar.dragging = true
-			s.bar.grab = ly - float32(thumb.y)
+			s.bar.grab = ly - thumb.y
 			s.bar.hover = true
 			return true, true
 		}
@@ -446,7 +426,7 @@ func (s *session) handleScrollbarPointer(e pointerEvent) (handled, changed bool)
 		scrollback := s.screen.Scrollback()
 		moved := false
 		if scrollable > 0 && scrollback > 0 {
-			desiredY := max(0, min(float32(scrollable), ly-s.bar.grab))
+			desiredY := max(0, min(scrollable, ly-s.bar.grab))
 			lineFromTop := int(math.Round(float64(desiredY) / float64(scrollable) * float64(scrollback)))
 			target := max(0, min(scrollback, scrollback-lineFromTop))
 			moved = s.screen.Scroll(target - s.screen.ViewOffset())
@@ -684,7 +664,7 @@ func isInputClick(e pointerEvent) bool {
 }
 
 func (s *session) moveInputCursor(pos term.Position) bool {
-	if !s.canInput() || !s.screen.CommandReporting() || s.screen.Modes().AltScreen {
+	if s.look.noClickMove || !s.canInput() || !s.screen.CommandReporting() || s.screen.Modes().AltScreen {
 		return false
 	}
 	moves, ok := s.screen.InputMove(pos)
@@ -835,6 +815,7 @@ func (s *session) scroll(e scrollEvent) bool {
 		return false
 	}
 	modes := s.screen.Modes()
+	cellWidth, cellHeight := s.look.cellW, s.look.cellH
 	precise := e.flags&scrollPrecise != 0
 	if modes.Mouse != term.MouseOff && s.canInput() && e.modifiers&gfx.ModifierShift == 0 {
 		pos := s.positionAt(e.x, e.y)
@@ -882,6 +863,20 @@ func (s *session) scroll(e scrollEvent) bool {
 		return true
 	}
 
+	if s.unwraps() {
+		// Shift+wheel, or the sideways part of a trackpad's gesture.
+		sideways := e.deltaX
+		if e.modifiers&gfx.ModifierShift != 0 && sideways == 0 {
+			sideways, e.deltaY = e.deltaY, 0
+		}
+		s.wheelX += scrollStep(sideways, cellWidth, precise) / cellWidth
+		cells := int(s.wheelX)
+		s.wheelX -= float32(cells)
+		if s.scrollSideways(cells) {
+			s.invalidate()
+		}
+	}
+
 	stepY := scrollStep(e.deltaY, cellHeight, precise)
 	if e.pages != 0 && e.deltaY != 0 && s.view.height > 0 {
 		pages := e.pages
@@ -919,45 +914,12 @@ func (s *session) scroll(e scrollEvent) bool {
 	return true
 }
 
-func (s *session) paintSelection(dst canvas, width, height int) int {
-	if !s.selection.selected {
-		return 0
-	}
-	cols, rows := s.screen.Size()
-	for y := 0; y < rows; y++ {
-		py := y * cellHeight
-		if py >= height {
-			break
-		}
-		from, to, ok := s.selection.span(s.screen.LineNumber(y), s.screen.Row(y), cols)
-		if !ok {
-			continue
-		}
-		x := from * cellWidth
-		w := (to - from) * cellWidth
-		if x >= width || w <= 0 {
-			continue
-		}
-		if x+w > width {
-			w = width - x
-		}
-		if rc := dst.rect(x, py, w, cellHeight, selectionColor); rc != 0 {
-			return rc
-		}
-	}
-	return 0
-}
-
-func (s *session) paintHoverLink(dst canvas, width, height int) int {
+func (s *session) paintHoverLink(dst canvas) int {
 	if !s.hoverLinkValid {
-		return 0
+		return ok
 	}
 	cols, rows := s.screen.Size()
-	for y := 0; y < rows; y++ {
-		py := y * cellHeight
-		if py >= height {
-			break
-		}
+	for y := range rows {
 		line := s.screen.ViewLine(y)
 		if line < s.hoverLink.Start.Line || line > s.hoverLink.End.Line {
 			continue
@@ -969,36 +931,28 @@ func (s *session) paintHoverLink(dst canvas, width, height int) int {
 		if line == s.hoverLink.End.Line {
 			to = s.hoverLink.End.Column
 		}
-		from = max(0, from)
-		to = min(cols, to)
-		if from >= to {
-			continue
-		}
-		x := from * cellWidth
-		w := (to - from) * cellWidth
-		if x >= width || w <= 0 {
-			continue
-		}
-		if x+w > width {
-			w = width - x
-		}
-		if rc := dst.rect(x, py+cellHeight-1, w, 1, linkUnderlineColor); rc != 0 {
-			return rc
+		if r, visible := s.cells(y, from, to); visible {
+			if rc := dst.rect(pixelRect{r.x, r.y + r.h - 1, r.w, 1}, s.frame.look.foreground); rc != ok {
+				return rc
+			}
 		}
 	}
-	return 0
+	return ok
 }
 
-func (s *session) paintScrollbar(dst canvas, width, height int) int {
+// The scrollbar has no track of its own. Its thumb is the ink of the terminal,
+// so it shows on every theme, and gets stronger under the pointer.
+func (s *session) paintScrollbar(dst canvas, width, height float32) int {
 	if !s.scrollbarVisible() {
-		return 0
+		return ok
 	}
-	track, thumb, ok := s.scrollbarGeometry(width, height)
-	if !ok {
-		return 0
+	_, thumb, shown := s.scrollbarGeometry(width, height)
+	if !shown {
+		return ok
 	}
-	if rc := dst.rect(track.x, track.y, track.w, track.h, scrollbarTrackColor); rc != 0 {
-		return rc
+	alpha := uint8(56)
+	if s.bar.hover || s.bar.dragging {
+		alpha = 140
 	}
-	return dst.rect(thumb.x, thumb.y, thumb.w, thumb.h, scrollbarThumbColor)
+	return dst.rect(thumb, withAlpha(s.frame.look.foreground, alpha))
 }

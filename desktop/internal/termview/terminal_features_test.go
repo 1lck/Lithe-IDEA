@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/vivaui/viva/gfx"
 )
 
 // peer records calls, not terminal semantics. Tests use plain data, or
@@ -18,10 +19,13 @@ type peer struct {
 	calls          []string
 	views          []nativeplugin.TerminalViewport
 	pumps          []uint32
+	configs        []json.RawMessage
 	input          []byte
 	selection      string
 	snapshotLimits []int
 	fail           string
+	refuse         error // what Configure answers
+	caret          gfx.Rect
 	chunk          int
 	pause          bool
 	closeBusy      bool
@@ -29,6 +33,9 @@ type peer struct {
 
 func newPeer(o OpenOptions) *peer {
 	return &peer{OpenOptions: o, features: nativeplugin.TerminalHiddenStart | nativeplugin.TerminalInteractive | nativeplugin.TerminalFind | nativeplugin.TerminalClear | nativeplugin.TerminalCopy | nativeplugin.TerminalRetainedText}
+}
+func openPeer(p *peer) func(context.Context, OpenOptions) (Terminal, error) {
+	return func(_ context.Context, o OpenOptions) (Terminal, error) { p.OpenOptions = o; return p, nil }
 }
 func testView(c Config) *View {
 	v := New(c)
@@ -54,7 +61,12 @@ func (p *peer) Viewport(next nativeplugin.TerminalViewport) error {
 	p.views = append(p.views, next)
 	return p.call("viewport")
 }
-func (p *peer) View() error { return p.call("view") }
+func (p *peer) View() error              { return p.call("view") }
+func (p *peer) Caret() (gfx.Rect, error) { return p.caret, p.call("caret") }
+func (p *peer) Configure(config json.RawMessage) error {
+	p.configs = append(p.configs, slices.Clone(config))
+	return errors.Join(p.refuse, p.call("configure"))
+}
 func (p *peer) Prefill(text string) error {
 	p.input = append(p.input, text...)
 	return p.call("prefill")

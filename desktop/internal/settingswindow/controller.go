@@ -573,6 +573,8 @@ type Options struct {
 	// sorted as the page should show them. It runs off the window thread. Nil shows only
 	// the system's default font and the families already stored.
 	MonospaceFamilies func() []string
+	// AutomaticTerminalFamily resolves the runtime fallback off the UI thread alongside the list.
+	AutomaticTerminalFamily func() string
 	// SetHideGitGutter and SetInlineGitBlame hand a change of Values.HideGitGutter and
 	// Values.InlineGitBlame to the settings owner, like SetTabRows.
 	SetHideGitGutter  func(bool)

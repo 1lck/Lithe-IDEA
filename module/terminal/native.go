@@ -9,6 +9,7 @@ import "C"
 
 import (
 	"runtime/cgo"
+	"time"
 	"unicode/utf8"
 	"unsafe"
 
@@ -90,9 +91,7 @@ func mottyBind(m *C.Motty, data *C.uint8_t, n C.uint32_t) C.uintptr_t {
 	if !matchesSelection(span(data, n)) {
 		return 0
 	}
-	p := &plugin{session: newSession(nativeHost{m})}
-	p.grid = C.MOTTY_GRID != 0
-	return C.uintptr_t(cgo.NewHandle(p))
+	return C.uintptr_t(cgo.NewHandle(&plugin{session: newSession(nativeHost{m})}))
 }
 
 //export mottyStop
@@ -109,6 +108,18 @@ func mottyStart(m *C.Motty, plan *C.uint8_t, n C.uint32_t) C.int32_t {
 		return invalid
 	}
 	return C.int32_t(instance(m).start(span(plan, n)))
+}
+
+//export mottyConfigure
+func mottyConfigure(m *C.Motty, data *C.uint8_t, n C.uint32_t) C.int32_t {
+	return C.int32_t(instance(m).configure(span(data, n)))
+}
+
+//export mottyCaret
+func mottyCaret(m *C.Motty, x, y, width, height *C.float) C.int32_t {
+	r, rc := instance(m).caret()
+	*x, *y, *width, *height = C.float(r.x), C.float(r.y), C.float(r.w), C.float(r.h)
+	return C.int32_t(rc)
 }
 
 //export mottyViewport
@@ -234,7 +245,7 @@ func mottyDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 		return C.VIVA_OK
 	}
 	layers := len(s.prepare().layers)
-	return C.declare_canvas(m, ctx, C.float(s.view.width), C.float(s.view.height), C.uint32_t(layers), C.uint32_t(s.cursorShape()))
+	return C.declare_canvas(m, ctx, C.float(s.view.width), C.float(s.view.height), C.uint32_t(layers), C.uint32_t(s.cursorShape()), boolU8(s.look.optionAsMeta))
 }
 
 type nativeCanvas struct {
@@ -242,52 +253,40 @@ type nativeCanvas struct {
 	data   []byte
 	lines  []C.MottyLine
 	spans  []C.MottySpan
-	before int // rects preceding the grid, excluding the cursor
+	before int           // rects preceding the grid, excluding what lies over it
+	next   time.Duration // the frame to ask for, 0 for none
 }
 
-func (c *nativeCanvas) gridLine(item uint64, y, width int, runs []run, data []byte) int {
+func (c *nativeCanvas) gridLine(item uint64, x, y, width float32, runs []run, data []byte) int {
 	if len(c.lines) == 0 {
 		c.before = len(c.ops)
 	}
-	c.lines = append(c.lines, C.MottyLine{item: C.uint64_t(item), y: C.float(y), width: C.float(width),
+	c.lines = append(c.lines, C.MottyLine{item: C.uint64_t(item), x: C.float(x), y: C.float(y), width: C.float(width),
 		bytes: C.uint32_t(len(data)), spans: C.uint32_t(len(runs))})
 	c.data = append(c.data, data...)
 	for _, r := range runs {
-		span := C.MottySpan{column: C.uint16_t(r.left), bytes: C.uint16_t(r.end - r.start),
-			cells: C.uint16_t(r.right - r.left), flags: C.uint8_t(r.flags), color: literal(r.color)}
-		if r.bold {
-			span.bold = 1
-		}
-		if r.dim {
-			span.color.a = 153
-		}
-		c.spans = append(c.spans, span)
+		c.spans = append(c.spans, C.MottySpan{column: C.uint16_t(r.left), bytes: C.uint16_t(r.end - r.start),
+			cells: C.uint16_t(r.right - r.left), flags: C.uint8_t(r.flags), bold: boolU8(r.bold), color: literal(r.color)})
 	}
 	return 0
 }
 
-func literal(c rgb) C.VivaColor {
-	return C.VivaColor{r: C.uint8_t(c[0]), g: C.uint8_t(c[1]), b: C.uint8_t(c[2]), a: 255, token: C.VIVA_COLOR_LITERAL}
+func literal(c rgba) C.VivaColor {
+	return C.VivaColor{r: C.uint8_t(c[0]), g: C.uint8_t(c[1]), b: C.uint8_t(c[2]), a: C.uint8_t(c[3]), token: C.VIVA_COLOR_LITERAL}
 }
 
-func (c *nativeCanvas) rect(x, y, w, h int, color rgb) int {
-	c.ops = append(c.ops, C.PaintOp{x: C.float(x), y: C.float(y), w: C.float(w), h: C.float(h), color: literal(color)})
+func (c *nativeCanvas) rect(r pixelRect, color rgba) int {
+	c.ops = append(c.ops, C.PaintOp{x: C.float(r.x), y: C.float(r.y), w: C.float(r.w), h: C.float(r.h), color: literal(color)})
 	return 0
 }
 
-func (c *nativeCanvas) text(x, y, w int, color rgb, bold bool, data []byte) int {
-	var weight C.float
-	if bold {
-		weight = 0.4
-	}
-	c.ops = append(c.ops, C.PaintOp{x: C.float(x), y: C.float(y), w: C.float(w), h: cellHeight,
-		weight: weight, color: literal(color), offset: C.uint32_t(len(c.data)), len: C.uint32_t(len(data))})
-	c.data = append(c.data, data...)
+func (c *nativeCanvas) frameIn(delay time.Duration) int {
+	c.next = delay
 	return 0
 }
 
 //export mottyPaint
-func mottyPaint(m *C.Motty, ctx C.VivaCtx, width, height C.float, layer C.uint32_t) C.VivaStatus {
+func mottyPaint(m *C.Motty, ctx C.VivaCtx, width, height C.float, layer, flags C.uint32_t, now C.int64_t) C.VivaStatus {
 	p := instance(m)
 	if !p.view.visible || p.closing || int(layer) >= len(p.frame.layers) {
 		return C.VIVA_OK
@@ -295,14 +294,19 @@ func mottyPaint(m *C.Motty, ctx C.VivaCtx, width, height C.float, layer C.uint32
 	// One synchronous Go -> C call per layer. All borrowed slices contain
 	// scalar values only; the bridge assembles Viva's nested pointers.
 	c := &p.batch
-	c.ops, c.data = c.ops[:0], c.data[:0]
-	c.lines, c.spans, c.before = c.lines[:0], c.spans[:0], 0
-	if rc := p.paintLayer(c, int(width), int(height), int(layer)); rc != 0 {
+	*c = nativeCanvas{ops: c.ops[:0], data: c.data[:0], lines: c.lines[:0], spans: c.spans[:0]}
+	at := moment{now: time.Duration(now),
+		still: flags&C.VIVA_PAINT_FLAG_REDUCE_MOTION != 0 || flags&C.VIVA_PAINT_FLAG_HAS_CLOCK == 0}
+	if rc := p.paintLayer(c, at, float32(width), float32(height), int(layer)); rc != 0 {
 		return C.VivaStatus(rc)
 	}
+	l := &p.frame.look
+	font := C.MottyFont{face: C.uint32_t(l.face), size: C.float(l.size),
+		weight: C.float(l.strokeWeight(false)), bold: C.float(l.strokeWeight(true)),
+		cell_width: C.float(l.cellW), cell_height: C.float(l.cellH)}
 	return C.paint_layer(m, ctx, unsafe.SliceData(c.ops), C.uint32_t(len(c.ops)),
 		(*C.char)(unsafe.Pointer(unsafe.SliceData(c.data))), unsafe.SliceData(c.lines), C.uint32_t(len(c.lines)),
-		unsafe.SliceData(c.spans), C.uint32_t(len(c.spans)), C.uint32_t(c.before), cellWidth, cellHeight)
+		unsafe.SliceData(c.spans), C.uint32_t(len(c.spans)), C.uint32_t(c.before), font, C.int64_t(c.next))
 }
 
 func settingsInstance(m *C.Motty) *settingsSession {
@@ -348,9 +352,34 @@ func mottySettingsDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 		return C.SettingsSpan{offset: off, len: C.uint32_t(len(text))}
 	}
 	_, shellLabels, shellIndex := s.shellOptions()
-	shellSpans := make([]C.SettingsSpan, len(shellLabels))
-	for i, lbl := range shellLabels {
-		shellSpans[i] = addSpan(lbl)
+	// Keep the Go/C boundary pointer-free: one span table, ordered by field.
+	fc := &s.cfg.fontSettings
+	opts := make([]C.SettingsSpan, 0, len(shellLabels)+len(fc.FontFamilies)+len(sizeLabels)+1+len(spacingLabels))
+	for _, label := range shellLabels {
+		opts = append(opts, addSpan(label))
+	}
+	familyIndex := 0
+	if len(fc.FontFamilies) > 0 {
+		for i, family := range fc.FontFamilies {
+			label := family
+			if family == fc.Font.Family {
+				familyIndex = i
+				if fc.FontMissingLabel != "" {
+					label = fc.FontMissingLabel
+				}
+			}
+			if i == 0 {
+				label = fc.FontAutoLabel
+			}
+			opts = append(opts, addSpan(label))
+		}
+		for _, label := range sizeLabels {
+			opts = append(opts, addSpan(label))
+		}
+		opts = append(opts, addSpan(fc.FontSpacingAutoLabel))
+		for _, label := range spacingLabels {
+			opts = append(opts, addSpan(label))
+		}
 	}
 	l := &s.cfg.Labels
 	sb := &s.cfg.Scrollback
@@ -361,6 +390,15 @@ func mottySettingsDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 		badge = C.VivaColor{r: 0xd2, g: 0x99, b: 0x22, a: 255}
 	}
 	model := C.SettingsModel{
+		font_title: addSpan(l.FontTitle), font_help: addSpan(l.FontHelp),
+		font_family: addSpan(l.FontFamily), font_size: addSpan(l.FontSize),
+		font_weight: addSpan(l.FontWeight), font_weight_help: addSpan(l.FontWeightHelp),
+		font_spacing: addSpan(l.FontSpacing), font_ligatures: addSpan(l.FontLigatures),
+		font_ligatures_help: addSpan(l.FontLigaturesHelp), font_previous: addSpan(l.FontPrevious), font_next: addSpan(l.FontNext),
+		weight_text: addSpan(s.weightField.text), weight_sync: boolU8(s.weightField.syncText),
+		family_count: C.uint32_t(len(fc.FontFamilies)), size_count: C.uint32_t(len(sizeLabels)), spacing_count: C.uint32_t(1 + len(spacingLabels)),
+		family_index: C.int32_t(familyIndex), size_index: C.int32_t(fc.Font.Size - minFontSize), spacing_index: C.int32_t(spacingIndex(fc.Font.LineSpacing)),
+		fonts_loaded: boolU8(fc.FontsLoaded), font_has_previous: boolU8(fc.FontPage > 0), font_has_next: boolU8(fc.FontPage+1 < fc.FontPages), ligatures_on: boolU8(fc.Font.Ligatures),
 		badge_color:            badge,
 		title:                  addSpan(s.cfg.Title),
 		badge:                  addSpan(s.cfg.Badge),
@@ -420,12 +458,20 @@ func mottySettingsDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 	var textLen C.uint32_t
 	rc := C.declare_settings(m, ctx, &model,
 		(*C.char)(unsafe.Pointer(unsafe.SliceData(buf))), C.uint32_t(len(buf)),
-		unsafe.SliceData(shellSpans), C.uint32_t(len(shellSpans)),
+		unsafe.SliceData(opts), C.uint32_t(len(opts)), C.uint32_t(len(shellLabels)),
 		&events, (*C.char)(unsafe.Pointer(&textBuf[0])), C.uint32_t(len(textBuf)), &textLen)
 	if rc != C.VIVA_OK {
 		return rc
 	}
 	ev := settingsEventState{
+		fontEvents: fontEvents{
+			familyChanged: events.family_changed != 0, familyIndex: int(events.family_index), pageDelta: int(events.font_page_delta),
+			sizeChanged: events.size_changed != 0, sizeIndex: int(events.size_index),
+			spacingChanged: events.spacing_changed != 0, spacingIndex: int(events.spacing_index),
+			ligaturesChanged: events.ligatures_changed != 0, ligaturesOn: events.ligatures_on != 0,
+			weightChanged: events.weight_changed != 0, weightFocused: events.weight_focused != 0, weightSubmitted: events.weight_submitted != 0,
+			weight: C.GoStringN(&events.weight[0], C.int(events.weight_len)),
+		},
 		shellChanged:             events.shell_changed != 0,
 		shellIndex:               int(events.shell_index),
 		shellIntegrationChanged:  events.shell_integration_changed != 0,

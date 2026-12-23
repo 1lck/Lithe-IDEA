@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/gfx"
 )
 
 // TerminalOptions describes a single already approved variant and generation.
@@ -226,6 +227,56 @@ func (t *Terminal) Start(plan json.RawMessage) error {
 	}
 	t.invalidate()
 	return nil
+}
+
+// Configure hands over one complete set of appearance and behavior values, in
+// the shape the ABI header describes. A plugin that has no use for them leaves
+// the slot empty and answers TerminalUnsupported.
+func (t *Terminal) Configure(config json.RawMessage) error {
+	if err := t.enter(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return errTerminalState
+	}
+	if !terminalObject(config) {
+		return errors.New("nativeplugin: invalid terminal configuration")
+	}
+	if t.plugin.configureFn == 0 {
+		return &TerminalCallError{Operation: "configure", Status: TerminalUnsupported}
+	}
+	if err := terminalConfigure(t.plugin.configureFn, t.slot.InstancePointer(), config); err != nil {
+		return err
+	}
+	t.invalidate()
+	return nil
+}
+
+// Caret is where an input method composes, relative to the content's top left.
+// A plugin that draws the composition itself leaves the slot empty and answers
+// TerminalUnsupported.
+func (t *Terminal) Caret() (gfx.Rect, error) {
+	if err := t.enter(); err != nil {
+		return gfx.Rect{}, err
+	}
+	defer t.mu.Unlock()
+	if t.closing {
+		return gfx.Rect{}, errTerminalState
+	}
+	if t.plugin.caretFn == 0 {
+		return gfx.Rect{}, &TerminalCallError{Operation: "caret", Status: TerminalUnsupported}
+	}
+	c, err := terminalReadCaret(t.plugin.caretFn, t.slot.InstancePointer())
+	if err != nil {
+		return gfx.Rect{}, err
+	}
+	for _, n := range []float32{c.x, c.y, c.width, c.height} {
+		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
+			return gfx.Rect{}, errors.New("nativeplugin: invalid terminal caret")
+		}
+	}
+	return gfx.Rect{X: c.x, Y: c.y, Width: c.width, Height: c.height}, nil
 }
 
 func (t *Terminal) Viewport(v TerminalViewport) error {

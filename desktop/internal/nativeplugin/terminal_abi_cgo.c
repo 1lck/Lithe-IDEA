@@ -47,6 +47,10 @@ int32_t lithe_go_terminal_pump(uintptr_t fn, uintptr_t instance, uint32_t events
     return TERMINAL_FN(LitheTerminalPluginV1, pump)((void *)instance, events, budget_us);
 }
 
+int32_t lithe_go_terminal_caret(uintptr_t fn, uintptr_t instance, LitheTerminalCaretV1 *out) {
+    return TERMINAL_FN(LitheTerminalPluginV1, caret)((void *)instance, out);
+}
+
 int32_t lithe_go_terminal_begin_close(uintptr_t fn, uintptr_t instance, uint32_t reason) {
     return TERMINAL_FN(LitheTerminalPluginV1, begin_close)((void *)instance, reason);
 }

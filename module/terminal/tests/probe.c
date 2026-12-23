@@ -22,7 +22,11 @@ static _Thread_local int ui_thread;
 static VivaDrawArgs draw;
 static VivaTextCallback insert;
 static void *text_user;
-static int ready, resized, painted, received, sent, settings_drawn, settings_updates;
+static int ready, resized, painted, grounds, cursors, frames, received, sent, settings_drawn, settings_updates;
+
+static int same_color(VivaColor color, uint8_t r, uint8_t g, uint8_t b) {
+    return !color.token && color.r == r && color.g == g && color.b == b && color.a == 255;
+}
 
 static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args, void *out) {
     CHECK(ui_thread && ctx == 1);
@@ -35,6 +39,7 @@ static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args,
         const VivaControlArgs *control = args;
         CHECK(control->size == sizeof *control && control->role == VIVA_ROLE_TERMINAL);
         CHECK(control->on_key && control->on_text && control->on_pointer && control->on_scroll);
+        CHECK(control->text_flags == (VIVA_CONTROL_TEXT_NAVIGATION_KEYS | VIVA_CONTROL_TEXT_ALT_SENDS_ESCAPE));
         insert = control->on_text;
         text_user = control->text_user;
         *(uint32_t *)out = 0;
@@ -47,13 +52,28 @@ static VivaStatus VIVA_CALL dispatch(VivaCtx ctx, uint32_t op, const void *args,
     case VIVA_OP_PAINT_GRID: {
         const VivaPaintGridArgs *grid = args;
         CHECK(grid->size == sizeof *grid && grid->line_count && grid->lines);
+        CHECK(grid->font_size == 15 && grid->cell_width == 10 && grid->mono_face == 3);
+        CHECK(grid->lines[0].x == 14 && grid->lines[0].run_count);
+        CHECK(same_color(grid->lines[0].runs[0].color, 0x1f, 0x23, 0x28));
         painted++;
+        break;
+    }
+    case VIVA_OP_PAINT_RECT: {
+        const VivaPaintRectArgs *rect = args;
+        CHECK(rect->size == sizeof *rect);
+        grounds += same_color(rect->color, 0xff, 0xff, 0xff) && rect->width == 828;
+        cursors += same_color(rect->color, 0x09, 0x69, 0xda);
+        break;
+    }
+    case VIVA_OP_REQUEST_FRAME_IN: {
+        const VivaRequestFrameArgs *frame = args;
+        CHECK(frame->size == sizeof *frame && frame->delay_ns > 0);
+        frames++;
         break;
     }
     case VIVA_OP_LAYOUT:
     case VIVA_OP_STYLE:
     case VIVA_OP_TOOLTIP:
-    case VIVA_OP_PAINT_RECT:
         break;
     case VIVA_OP_PARAGRAPH:
         settings_drawn++;
@@ -174,11 +194,22 @@ int main(int argc, char **argv) {
     CHECK(x->prefill(p, (const uint8_t *)"saved", 5) == 0 && !sent);
     CHECK(term.start(p, (const uint8_t *)"{}", 2) == 0 && ready == 1);
     CHECK(term.pump(p, LITHE_TERM_READABLE, 100000) == 0 && received);
-    LitheViewportV1 view = {sizeof view, 800, 528, 1, 1, 800, 528, 1, 1, 0, 0};
+    const uint8_t look[] = "{\"colors\":{\"background\":\"#ffffff\",\"foreground\":\"#1f2328\",\"cursor\":\"#0969da\"},"
+        "\"font\":{\"face\":3,\"size\":15,\"cellWidth\":10,\"cellHeight\":22},\"behavior\":{\"optionAsMeta\":true}}";
+    CHECK(term.configure && term.configure(p, (const uint8_t *)"[", 1) == LITHE_TERM_INVALID);
+    CHECK(term.configure(p, look, sizeof look - 1) == LITHE_TERM_OK && !resized);
+    LitheTerminalCaretV1 caret = {0};
+    CHECK(term.caret && term.caret(p, &caret) == LITHE_TERM_INVALID);
+    caret = (LitheTerminalCaretV1){.size=sizeof caret, .abi=1};
+    CHECK(term.caret(p, &caret) == LITHE_TERM_OK && caret.width == 10 && caret.height == 22);
+    /* 80 x 24 cells of 10 x 22 inside the margins of 14 and 8. */
+    LitheViewportV1 view = {sizeof view, 828, 544, 1, 1, 828, 544, 1, 1, 0, 0};
     CHECK(term.viewport(p, &view) == 0 && resized == 1);
     CHECK(plugin->draw(1, p) == VIVA_OK && draw.on_paint && insert);
-    VivaPaintInfo info = {.size=sizeof info, .width=800, .height=528, .opacity=1, .now_ns=1234};
+    VivaPaintInfo info = {.size=sizeof info, .width=828, .height=544, .opacity=1, .now_ns=1234,
+        .flags=VIVA_PAINT_FLAG_HAS_CLOCK};
     CHECK(draw.on_paint(1, 42, 7, &info, draw.user) == VIVA_OK && painted);
+    CHECK(grounds && cursors && frames == 1);
     VivaTextEvent event = {.size=sizeof event, .kind=VIVA_TEXT_EVENT_INSERT, .text={"hi", 2, 0}};
     VivaTextState state = {.size=sizeof state};
     CHECK(insert(42, 7, &event, &state, text_user) == VIVA_OK && sent == 1);

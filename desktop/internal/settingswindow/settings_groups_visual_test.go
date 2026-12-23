@@ -28,6 +28,7 @@ func TestVisualSettingsGroups(t *testing.T) {
 		name string
 		page pageID
 	}{
+		{"fonts", pageFonts},
 		{"version-control", pageVersionControl},
 		{"git", pageGit},
 		{"github", pageGitHub},
@@ -50,7 +51,7 @@ func TestVisualSettingsGroups(t *testing.T) {
 					Toolchains: loader,
 				}), Values{Theme: look.theme, Language: language.Code()})
 				w.sess.page = scene.page
-				w.sess.open[pageAppearance] = false
+				w.sess.open[pageAppearance] = scene.page == pageFonts
 				w.sess.open[pageVersionControl] = true
 				w.sess.open[pageBuild] = true
 				w.sess.open[pageTools] = true

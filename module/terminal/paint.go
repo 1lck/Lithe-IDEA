@@ -1,60 +1,31 @@
 package main
 
 import (
-	"strings"
+	"time"
 	"unicode/utf8"
 
 	"lithe.local/mottyterminal/internal/term"
 )
 
 const (
-	cellWidth  = 10
-	cellHeight = 22
 	// Viva capi/paint.go and capi/contract.go, per paint callback.
 	maxPaintOps  = 1024
 	maxPaintText = 64 << 10
 	// At most 500 visible rows. Keep each row intact for stable identity.
 	maxGridLines = 500
 	maxGridRuns  = 32768
+	// Kept free in every layer for what lies over the text: the cursor's
+	// outline, the link underline, the scrollbar and the next frame request.
+	tailOps = 16
 )
 
-type rgb = [3]uint8
+type pixelRect struct{ x, y, w, h float32 }
 
-var (
-	foreground          = rgb{222, 230, 240}
-	background          = rgb{23, 29, 39}
-	selectionColor      = rgb{48, 86, 138}
-	linkUnderlineColor  = rgb{133, 188, 255}
-	scrollbarTrackColor = rgb{34, 42, 54}
-	scrollbarThumbColor = rgb{112, 126, 148}
-	palette             = [16]rgb{
-		{24, 28, 36}, {237, 103, 110}, {141, 203, 130}, {232, 190, 98},
-		{101, 159, 232}, {188, 139, 211}, {94, 198, 202}, {203, 211, 220},
-		{106, 116, 132}, {255, 132, 135}, {167, 228, 153}, {255, 218, 132},
-		{133, 188, 255}, {216, 165, 245}, {134, 222, 224}, {255, 255, 255},
-	}
-)
-
-func resolve(c term.Color, fallback rgb) rgb {
-	switch c.Kind() {
-	case term.TrueColor:
-		r, g, b := c.Components()
-		return rgb{r, g, b}
-	case term.PaletteColor:
-		r, g, b := term.Resolve(c.Index(), &palette)
-		return rgb{r, g, b}
-	}
-	return fallback
-}
-
+// canvas takes one layer's drawing, in logical pixels of the panel.
 type canvas interface {
-	rect(x, y, w, h int, color rgb) int
-	text(x, y, w int, color rgb, bold bool, data []byte) int
-}
-
-type gridCanvas interface {
-	canvas
-	gridLine(item uint64, y, width int, runs []run, data []byte) int
+	rect(r pixelRect, color rgba) int
+	gridLine(item uint64, x, y, width float32, runs []run, data []byte) int
+	frameIn(delay time.Duration) int
 }
 
 const (
@@ -64,28 +35,15 @@ const (
 	gridLigatures
 )
 
-type style struct {
-	fg, bg rgb
-	bold   bool
-}
-
-func cellStyle(c term.Cell, reverse bool) style {
-	fg, bg := resolve(c.FG, foreground), resolve(c.BG, background)
-	if reverse != (c.Attr&term.Inverse != 0) {
-		fg, bg = bg, fg
-	}
-	return style{fg, bg, c.Attr&term.Bold != 0}
-}
-
 // A row has at most 1000 cells and 32 marks. Offsets refer to owned UTF-8,
 // never to Motty's borrowed cells or a previous paint callback's context.
 type run struct {
 	left, right uint16 // half-open cell coordinates
 	start, end  uint16 // byte range, empty for backgrounds
-	color       rgb
+	color       rgba
 	bold        bool
+	ascii       bool // one byte for each cell, so the run can be cut anywhere
 	flags       uint8
-	dim         bool
 }
 
 type paintRow struct {
@@ -99,7 +57,7 @@ type paintRow struct {
 // As in termview, only plain ASCII can share a shaped run. A fallback
 // glyph or a base with combining marks gets its own exact cell span, but
 // all runs in the row still go through the same grid submission.
-func (p *paintRow) gridCell(left, right uint16, c term.Cell, st style, marks []term.Mark) {
+func (p *paintRow) gridCell(left, right uint16, c term.Cell, st style, marks []term.Mark, ligatures bool) {
 	var flags uint8
 	if c.Attr&term.Italic != 0 {
 		flags |= gridItalic
@@ -117,14 +75,15 @@ func (p *paintRow) gridCell(left, right uint16, c term.Cell, st style, marks []t
 		}
 		c.R, marks = ' ', nil // preserve decoration, never expose hidden text
 	}
-	dim := c.Attr&term.Dim != 0
 	ascii := right == left+1 && c.R >= ' ' && c.R < 127 && len(marks) == 0
 	if n := len(p.labels); ascii && n > 0 {
 		last := &p.labels[n-1]
-		if last.right == left && last.color == st.fg && last.bold == st.bold && last.dim == dim &&
-			last.flags&^gridLigatures == flags && (last.flags&gridLigatures != 0 || last.end-last.start == 1) {
+		if last.ascii && last.right == left && last.color == st.ink && last.bold == st.bold && last.flags&^gridLigatures == flags {
 			p.data = append(p.data, byte(c.R))
-			last.right, last.end, last.flags = right, uint16(len(p.data)), flags|gridLigatures
+			last.right, last.end = right, uint16(len(p.data))
+			if ligatures {
+				last.flags |= gridLigatures
+			}
 			return
 		}
 	}
@@ -137,14 +96,12 @@ func (p *paintRow) gridCell(left, right uint16, c term.Cell, st style, marks []t
 		p.data = utf8.AppendRune(p.data, mark.R)
 	}
 	p.labels = append(p.labels, run{left: left, right: right, start: start, end: uint16(len(p.data)),
-		color: st.fg, bold: st.bold, flags: flags, dim: dim})
+		color: st.ink, bold: st.bold, ascii: ascii, flags: flags})
 }
 
-func (p *paintRow) build(row term.Row, reverse bool, bg rgb, grid bool) {
+func (p *paintRow) build(row term.Row, l *look) {
 	p.item, p.version = row.ID, row.Version
 	p.fills, p.labels, p.data = p.fills[:0], p.labels[:0], p.data[:0]
-	var prev style
-	var prevWide, prevOver bool
 	mark := 0
 	// Used includes erased cells carrying a background. Nothing beyond it
 	// needs even a style lookup, including on a freshly recycled line.
@@ -152,55 +109,28 @@ func (p *paintRow) build(row term.Row, reverse bool, bg rgb, grid bool) {
 		if c.Attr&term.WideTail != 0 {
 			continue
 		}
-		wide := c.Attr&term.WideHead != 0
 		left, right := uint16(x), uint16(x+1)
-		if wide {
+		if c.Attr&term.WideHead != 0 {
 			right++
 		}
-		st := cellStyle(c, reverse)
-		if st.bg != bg {
-			if n := len(p.fills); n > 0 && p.fills[n-1].right == left && p.fills[n-1].color == st.bg {
+		st := l.cell(c)
+		if st.fill[3] != 0 && st.fill != l.ground {
+			if n := len(p.fills); n > 0 && p.fills[n-1].right == left && p.fills[n-1].color == st.fill {
 				p.fills[n-1].right = right
 			} else {
-				p.fills = append(p.fills, run{left: left, right: right, color: st.bg})
+				p.fills = append(p.fills, run{left: left, right: right, color: st.fill})
 			}
 		}
 		first := mark
 		for mark < len(row.Marks) && int(row.Marks[mark].Col) == x {
 			mark++
 		}
-		if grid {
-			p.gridCell(left, right, c, st, row.Marks[first:mark])
-			continue
-		}
-		if c.R == 0 || c.Attr&term.Hidden != 0 || (c.R == ' ' && first == mark) {
-			continue
-		}
-		// Re-anchor after gaps, style and width changes. Viva's proportional
-		// spaces must not position the next column or a double-width run.
-		// The pinned macOS UI font can advance farther than 10 px for
-		// these single-cell letters (notably m/W). A long label of them
-		// would clip whole trailing characters. Anchor those individually,
-		// and periodically reset the origin for narrower proportional runs.
-		over := !wide && (c.R > 127 || strings.ContainsRune("%&@CDGHMNOQUWmw", c.R) ||
-			(st.bold && strings.ContainsRune("04689ABKRVXY", c.R)))
-		n := len(p.labels)
-		if n == 0 || p.labels[n-1].right != left || st != prev || wide != prevWide || over || prevOver ||
-			right-p.labels[n-1].left > 16 {
-			p.labels = append(p.labels, run{left: left, start: uint16(len(p.data)), color: st.fg, bold: st.bold})
-		}
-		prev, prevWide, prevOver = st, wide, over
-		p.data = utf8.AppendRune(p.data, c.R)
-		for _, m := range row.Marks[first:mark] {
-			p.data = utf8.AppendRune(p.data, m.R)
-		}
-		label := &p.labels[len(p.labels)-1]
-		label.right, label.end = right, uint16(len(p.data))
+		p.gridCell(left, right, c, st, row.Marks[first:mark], l.ligatures)
 	}
 }
 
 type strip struct {
-	y    int
+	row  int // of the screen
 	runs []run
 	data []byte
 }
@@ -209,28 +139,34 @@ type paintFrame struct {
 	version    uint64
 	cols       int
 	reverse    bool
-	base       style
+	look       look
 	cache      map[uint64]*paintRow
 	rows       []*paintRow
 	free       []*paintRow
 	strips     []strip
 	layers     []int // first strip of each paint callback
 	firstLabel int   // index in strips where text labels begin
+	cursor     cursorPaint
+	cut        []run // scratch for a row cut at the cursor or the view's edges
 }
 
 // Prepare once at declaration. Cache by identity, not y: scrolling usually
 // moves every row, but only the newly written rows need encoding. Retain no
 // history and recycle the buffers of rows that scrolled out of the viewport.
 func (s *session) prepare() *paintFrame {
+	s.follow()
 	f := &s.frame
 	if f.cache != nil && f.version == s.screen.Version() {
 		return f
 	}
 	cols, rows := s.screen.Size()
 	reverse := s.screen.Modes().ReverseVideo
-	if f.cols != cols || len(f.rows) != rows || f.reverse != reverse {
-		*f = paintFrame{cols: cols, reverse: reverse, base: cellStyle(term.Cell{}, reverse),
+	if f.cache == nil || f.cols != cols || len(f.rows) != rows || f.reverse != reverse {
+		*f = paintFrame{cols: cols, reverse: reverse, look: s.look,
 			cache: make(map[uint64]*paintRow, rows), rows: make([]*paintRow, rows)}
+		if reverse {
+			f.look = s.look.reversed()
+		}
 	}
 	f.version = s.screen.Version()
 	for y := range f.rows {
@@ -256,150 +192,210 @@ func (s *session) prepare() *paintFrame {
 			f.rows[y] = p
 		}
 		if p.item != row.ID || p.version != row.Version {
-			p.build(row, reverse, f.base.bg, s.grid)
+			p.build(row, &f.look)
 		}
 		f.cache[row.ID] = p
 	}
-	f.plan(s.grid)
+	f.plan()
 	return f
 }
 
 // Keep rectangles together instead of interleaving the renderer's shapes
 // and labels. Even a maximally fragmented row fits one callback per pass.
-// Overflow adds another layer, never a plain-text or truncated fallback.
-func (f *paintFrame) plan(grid bool) {
+// Overflow adds another layer, never a truncated fallback.
+func (f *paintFrame) plan() {
 	clear(f.strips)
 	f.strips = f.strips[:0]
 	f.layers = append(f.layers[:0], 0)
-	ops, size, lines, spans := 1, 0, 0, 0 // backdrop; reserve one op for the cursor
-	add := func(y int, runs []run, data []byte) {
-		if len(runs) == 0 {
-			return
-		}
-		cost, count := len(runs), 0
-		if grid && len(data) > 0 {
-			// A single grid dispatch is charged per row, plus one
-			// mono measurement for the layer's first row.
-			cost, count = 1, len(runs)
-			if lines == 0 {
-				cost++
-			}
-		}
-		if ops+cost > maxPaintOps-1 || size+len(data) > maxPaintText ||
-			spans+count > maxGridRuns || lines == maxGridLines {
-			f.layers = append(f.layers, len(f.strips))
-			ops, size, lines, spans = 0, 0, 0, 0
-			if count != 0 {
-				cost = 2
-			}
-		}
-		f.strips = append(f.strips, strip{y * cellHeight, runs, data})
-		ops += cost
-		size += len(data)
-		if count != 0 {
-			lines++
-			spans += count
-		}
+	ops, size, lines, spans := 1, 0, 0, 0 // the backdrop
+	next := func() {
+		f.layers = append(f.layers, len(f.strips))
+		ops, size, lines, spans = 0, 0, 0, 0
 	}
+	const limit = maxPaintOps - tailOps
 	for y, row := range f.rows {
-		add(y, row.fills, nil)
+		if len(row.fills) == 0 {
+			continue
+		}
+		if ops+len(row.fills) > limit {
+			next()
+		}
+		f.strips = append(f.strips, strip{row: y, runs: row.fills})
+		ops += len(row.fills)
 	}
+	// The selection and a block cursor lie between the fills and the text, with
+	// at most one rectangle for each row and one for the cursor.
 	f.firstLabel = len(f.strips)
+	if ops += len(f.rows) + 1; ops+3 > limit { // and the first row of text
+		next()
+		ops = len(f.rows) + 1
+	}
 	for y, row := range f.rows {
-		add(y, row.labels, row.data)
+		if len(row.labels) == 0 {
+			continue
+		}
+		// One dispatch is charged for each row, and one mono measurement for the
+		// layer. The cursor may cut a run into three.
+		count := len(row.labels) + 2
+		if ops+2 > limit || size+len(row.data) > maxPaintText || spans+count > maxGridRuns || lines == maxGridLines {
+			next()
+		}
+		if lines == 0 {
+			ops++
+		}
+		f.strips = append(f.strips, strip{y, row.labels, row.data})
+		ops++
+		lines++
+		size += len(row.data)
+		spans += count
 	}
 }
 
-func (s *session) paint(dst canvas, width, height int) int {
+// labels is a row's text as it shows now: without what word wrap off scrolled
+// out of the view, and in the ground's color under a block cursor. The cached
+// row stays whole, so moving the cursor or the view encodes nothing.
+func (s *session) labels(line strip) ([]run, []byte) {
+	f := &s.frame
+	from, to := 0, f.cols
+	if s.flow.unwrapped {
+		from, to, _ = s.flow.window(line.row, 0, f.cols)
+	}
+	on, off := -1, -1
+	if f.cursor.inverts() && f.cursor.at.Y == line.row {
+		on, off = s.cursorSpan(f.cursor)
+	}
+	if from <= 0 && to >= f.cols && on < 0 {
+		return line.runs, line.data
+	}
+	cut := f.cut[:0]
+	add := func(r run, left, right int, color rgba) {
+		left, right = max(left, int(r.left)), min(right, int(r.right))
+		if left >= right {
+			return
+		}
+		if r.ascii {
+			r.start, r.end = r.start+uint16(left)-r.left, r.start+uint16(right)-r.left
+			r.left, r.right = uint16(left), uint16(right)
+		} else if left != int(r.left) || right != int(r.right) {
+			return // half a wide character at the edge of the view
+		}
+		r.color = color
+		cut = append(cut, r)
+	}
+	for _, r := range line.runs {
+		if off <= int(r.left) || on >= int(r.right) {
+			add(r, from, to, r.color)
+			continue
+		}
+		if !r.ascii {
+			add(r, from, to, f.look.solid)
+			continue
+		}
+		add(r, from, min(to, on), r.color)
+		add(r, max(from, on), min(to, off), f.look.solid)
+		add(r, max(from, off), to, r.color)
+	}
+	f.cut = cut
+	if len(cut) == 0 {
+		return nil, nil
+	}
+	return cut, line.data[cut[0].start:cut[len(cut)-1].end]
+}
+
+func (s *session) paint(dst canvas, at moment, width, height float32) int {
 	s.prepare()
 	for i := range s.frame.layers {
-		if rc := s.paintLayer(dst, width, height, i); rc != 0 {
+		if rc := s.paintLayer(dst, at, width, height, i); rc != ok {
 			return rc
 		}
 	}
-	return 0
+	return ok
 }
 
-func (s *session) paintLayer(dst canvas, width, height, layer int) int {
+func (s *session) paintLayer(dst canvas, at moment, width, height float32, layer int) int {
 	f := &s.frame
 	if layer == 0 {
-		if rc := dst.rect(0, 0, width, height, f.base.bg); rc != 0 {
+		f.cursor = s.placeCursor(at)
+		if rc := dst.rect(pixelRect{0, 0, width, height}, f.look.ground); rc != ok {
 			return rc
 		}
 	}
 	last := layer+1 == len(f.layers)
-	end := len(f.strips)
+	start, end := f.layers[layer], len(f.strips)
 	if !last {
 		end = f.layers[layer+1]
 	}
-	start := f.layers[layer]
-	selectionDrawn := false
-	drawSelection := func() int {
-		selectionDrawn = true
-		return s.paintSelection(dst, width, height)
-	}
-	for i := start; i < end; i++ {
-		if i == f.firstLabel && !selectionDrawn {
-			if rc := drawSelection(); rc != 0 {
-				return rc
+	if start < f.firstLabel {
+		for _, line := range f.strips[start:min(end, f.firstLabel)] {
+			for _, r := range line.runs {
+				if area, visible := s.cells(line.row, int(r.left), int(r.right)); visible {
+					if rc := dst.rect(area, r.color); rc != ok {
+						return rc
+					}
+				}
 			}
 		}
+	}
+	// The layer the text begins in, or the last one of a screen without any.
+	if start <= f.firstLabel && (last || end > f.firstLabel) {
+		if rc := s.paintUnderText(dst); rc != ok {
+			return rc
+		}
+	}
+	for i := max(start, f.firstLabel); i < end; i++ {
 		line := f.strips[i]
-		if line.y >= height {
+		runs, data := s.labels(line)
+		if len(runs) == 0 {
 			continue
 		}
-		if s.grid && len(line.data) > 0 {
-			// The layout clips the whole canvas. Allow a little space for
-			// overhang like termview, without rasterizing unused columns.
-			cols := min(f.cols, int(line.runs[len(line.runs)-1].right)+1)
-			item := f.rows[line.y/cellHeight].item
-			if rc := dst.(gridCanvas).gridLine(item, line.y, cols*cellWidth+1, line.runs, line.data); rc != 0 {
-				return rc
-			}
-			continue
-		}
-		for _, r := range line.runs {
-			x, w := int(r.left)*cellWidth, int(r.right-r.left)*cellWidth
-			if x >= width {
-				break
-			}
-			var rc int
-			if r.end == 0 {
-				rc = dst.rect(x, line.y, w, cellHeight, r.color)
-			} else {
-				rc = dst.text(x, line.y, w, r.color, r.bold, line.data[r.start:r.end])
-			}
-			if rc != 0 {
-				return rc
-			}
-		}
-	}
-	if last && f.firstLabel == len(f.strips) && !selectionDrawn {
-		if rc := drawSelection(); rc != 0 {
+		// The layout clips the whole canvas. Allow a little space for
+		// overhang like termview, without rasterizing unused columns.
+		cols := min(f.cols, int(runs[len(runs)-1].right)+1)
+		x, y := s.origin(line.row)
+		if rc := dst.gridLine(f.rows[line.row].item, x, y, float32(cols)*f.look.cellW+1, runs, data); rc != ok {
 			return rc
 		}
 	}
-	if last {
-		if rc := s.paintHoverLink(dst, width, height); rc != 0 {
-			return rc
-		}
-		cursor := s.screen.Cursor()
-		if cursor.Visible && s.view.focused && !s.ended {
-			x, y := cursor.X*cellWidth, cursor.Y*cellHeight
-			var rc int
-			if cursor.Style == term.CursorBar {
-				rc = dst.rect(x, y, 2, cellHeight, f.base.fg)
-			} else {
-				// Use an underline for block too, so the glyph stays legible.
-				rc = dst.rect(x, y+cellHeight-2, cellWidth, 2, f.base.fg)
+	if !last {
+		return ok
+	}
+	if rc := s.paintHoverLink(dst); rc != ok {
+		return rc
+	}
+	if rc := s.paintCursor(dst, &f.look, f.cursor); rc != ok {
+		return rc
+	}
+	if rc := s.paintScrollbar(dst, width, height); rc != ok {
+		return rc
+	}
+	if f.cursor.next > 0 {
+		return dst.frameIn(f.cursor.next)
+	}
+	return ok
+}
+
+// paintUnderText draws the selection and the block cursor between the
+// program's backgrounds and the text.
+func (s *session) paintUnderText(dst canvas) int {
+	f := &s.frame
+	if s.selection.selected {
+		for y := range f.rows {
+			from, to, selected := s.selection.span(s.screen.LineNumber(y), s.screen.Row(y), f.cols)
+			if !selected {
+				continue
 			}
-			if rc != 0 {
-				return rc
+			if area, visible := s.cells(y, from, to); visible {
+				if rc := dst.rect(area, f.look.selection); rc != ok {
+					return rc
+				}
 			}
-		}
-		if rc := s.paintScrollbar(dst, width, height); rc != 0 {
-			return rc
 		}
 	}
-	return 0
+	if f.cursor.inverts() {
+		from, to := s.cursorSpan(f.cursor)
+		if area, visible := s.cells(f.cursor.at.Y, from, to); visible {
+			return dst.rect(area, f.look.cursor)
+		}
+	}
+	return ok
 }

@@ -11,7 +11,7 @@ import (
 
 func TestHiddenMountPumpShowAndHide(t *testing.T) {
 	v, p, n := liveTestView(t, Config{Prefill: "restored"})
-	if !slices.Equal(n.calls, []string{"mount", "viewport", "prefill", "start"}) || n.views[0].Visible || len(p.input) != 0 {
+	if !slices.Equal(n.calls, []string{"mount", "configure", "viewport", "prefill", "start"}) || n.views[0].Visible || len(p.input) != 0 {
 		t.Fatal(n.calls)
 	}
 	if err := v.View(); err != nil {
@@ -19,7 +19,7 @@ func TestHiddenMountPumpShowAndHide(t *testing.T) {
 	}
 	p.output = []byte("next")
 	v.Pump()
-	if !slices.Equal(n.calls, []string{"mount", "viewport", "prefill", "start", "pump"}) || string(n.input) != "restorednext" {
+	if !slices.Equal(n.calls, []string{"mount", "configure", "viewport", "prefill", "start", "pump"}) || string(n.input) != "restorednext" {
 		t.Fatal(n.calls)
 	}
 	for range 2 {
@@ -36,7 +36,7 @@ func TestHiddenMountPumpShowAndHide(t *testing.T) {
 	if len(n.views) != 3 || !n.views[1].Focused || n.views[1].HeightPX != 480 || n.views[1].WidthPX != 1280 || n.views[1].OriginX != 12 || n.views[1].OriginY != 34 || n.views[2].Visible || n.views[2].Focused || !v.live() {
 		t.Fatal(n.views)
 	}
-	if !slices.Equal(n.calls[5:], []string{"viewport", "view", "viewport"}) {
+	if !slices.Equal(n.calls[6:], []string{"viewport", "view", "viewport"}) {
 		t.Fatal(n.calls)
 	}
 }

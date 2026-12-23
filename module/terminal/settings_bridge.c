@@ -8,7 +8,7 @@ typedef struct {
     const SettingsModel *model;
     const char *strings;
     uint32_t strings_len;
-    const SettingsSpan *shell_opts;
+    const SettingsSpan *options;
     uint32_t shell_count;
     SettingsEvents *events;
     char *text_out;
@@ -151,7 +151,7 @@ static VivaStatus VIVA_CALL shell_row_children(VivaCtx ctx, void *user) {
         if (!opts) return VIVA_ERR_INTERNAL;
     }
     for (uint32_t i = 0; i < n; ++i) {
-        opts[i] = span_str(d, d->shell_opts[i]);
+        opts[i] = span_str(d, d->options[i]);
     }
     VivaStr lbl = span_str(d, d->model->shell_label);
     uint32_t flags = VIVA_CHOICE_SET_VALUE;
@@ -315,62 +315,146 @@ static VivaStatus VIVA_CALL scrollback_card_body(VivaCtx ctx, void *user) {
 
 typedef struct {
     SettingsDraw *d;
-    uint32_t label_key, select_key;
+    uint32_t key;
     SettingsSpan label;
     const SettingsSpan *opts;
+    uint32_t count;
     int32_t value;
     uint8_t *changed_out;
     int32_t *value_out;
-} Select3Row;
+    uint8_t family;
+} ChoiceRow;
 
-static VivaStatus VIVA_CALL select3_row_children(VivaCtx ctx, void *user) {
-    Select3Row *r = user;
+static VivaStatus font_page_button(SettingsDraw *d, VivaCtx ctx, int delta) {
+    const SettingsModel *m = d->model;
+    if (delta < 0 ? !m->font_has_previous : !m->font_has_next) return VIVA_OK;
+    VivaStr tip = span_str(d, delta < 0 ? m->font_previous : m->font_next);
+    VivaStatus rc = viva_tooltip(d->m->call, ctx, 0, tip.data, tip.len);
+    if (rc != VIVA_OK) return rc;
+    uint32_t clicked = 0;
+    rc = viva_button_variant(d->m->call, ctx, delta < 0 ? 82 : 83, VIVA_BUTTON_GHOST,
+        delta < 0 ? "‹" : "›", sizeof "‹" - 1, &clicked);
+    if (clicked) d->events->font_page_delta = delta;
+    return rc;
+}
+
+static VivaStatus VIVA_CALL choice_children(VivaCtx ctx, void *user) {
+    ChoiceRow *r = user;
     SettingsDraw *d = r->d;
     VivaStatus rc = apply_grow_text_layout(d->m, ctx);
     if (rc != VIVA_OK) return rc;
-    rc = draw_para(d, ctx, r->label_key, r->label, 12.0f, 0.0f, d->model->text_color, 0);
+    rc = draw_para(d, ctx, r->key, r->label, 12.0f, 0.0f, d->model->text_color, 1);
     if (rc != VIVA_OK) return rc;
-
-    VivaLayoutArgs sl = {.size = sizeof sl, .mask = VIVA_LAYOUT_WIDTH, .width = 200.0f};
+    if (r->family) {
+        rc = font_page_button(d, ctx, -1);
+        if (rc != VIVA_OK) return rc;
+    }
+    if (r->family && r->value >= 0 && (uint32_t)r->value < r->count) {
+        VivaStr tip = span_str(d, r->opts[r->value]);
+        rc = viva_tooltip(d->m->call, ctx, 0, tip.data, tip.len);
+        if (rc != VIVA_OK) return rc;
+    }
+    VivaLayoutArgs sl = {.size = sizeof sl, .mask = VIVA_LAYOUT_WIDTH, .width = r->family ? 340.0f : 200.0f};
     rc = viva_layout(d->m->call, ctx, &sl);
     if (rc != VIVA_OK) return rc;
-
-    VivaStr opts[3] = {span_str(d, r->opts[0]), span_str(d, r->opts[1]), span_str(d, r->opts[2])};
+    VivaStr opts[256]; // Viva's maximum option count
+    if (r->count > sizeof opts / sizeof *opts) return VIVA_ERR_INVALID_ARG;
+    for (uint32_t i = 0; i < r->count; i++) opts[i] = span_str(d, r->opts[i]);
     VivaStr lbl = span_str(d, r->label);
-    VivaChoiceArgs a = {.size = sizeof a, .key = r->select_key, .flags = VIVA_CHOICE_SET_VALUE,
-        .value = r->value, .label = &lbl, .options = opts, .count = 3,
+    VivaChoiceArgs a = {.size = sizeof a, .key = r->key + 1, .flags = VIVA_CHOICE_SET_VALUE,
+        .value = r->value, .label = &lbl, .options = opts, .count = r->count,
         .owner = d->m->owner, .generation = d->m->generation};
+    if (r->family && !d->model->fonts_loaded) a.flags |= VIVA_CHOICE_DISABLED;
     VivaChoiceState st = {.size = sizeof st};
-    rc = viva_select(d->m->call, ctx, &a, &st);
+    rc = r->family ? viva_combobox(d->m->call, ctx, &a, &st) : viva_select(d->m->call, ctx, &a, &st);
     if (rc != VIVA_OK) return rc;
     if (st.flags & VIVA_CHOICE_CHANGED) {
         *r->changed_out = 1;
         *r->value_out = st.value;
     }
-    return VIVA_OK;
+    return r->family ? font_page_button(d, ctx, 1) : VIVA_OK;
+}
+
+static VivaStatus field_row(SettingsDraw *d, VivaCtx ctx, uint32_t key, VivaChildren children, void *data) {
+    VivaLayoutArgs l = {.size = sizeof l, .mask = VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_ITEMS,
+        .height = 28.0f, .items = VIVA_ALIGN_CENTER};
+    VivaStatus rc = viva_layout(d->m->call, ctx, &l);
+    if (rc != VIVA_OK) return rc;
+    return viva_row(d->m->call, ctx, key, 0.0f, 8.0f, children, data);
 }
 
 static VivaStatus VIVA_CALL cursor_card_body(VivaCtx ctx, void *user) {
     SettingsDraw *d = user;
     const SettingsModel *m = d->model;
-    Select3Row shape = {d, 53, 54, m->cursor_shape_label, m->cursor_shape_opts,
-        m->cursor_shape_index, &d->events->cursor_shape_changed, &d->events->cursor_shape_index};
-    VivaLayoutArgs l1 = {.size = sizeof l1,
-        .mask = VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_ITEMS | VIVA_LAYOUT_GAP,
-        .height = 28.0f, .items = VIVA_ALIGN_CENTER, .gap = 8.0f};
-    VivaStatus rc = viva_layout(d->m->call, ctx, &l1);
+    ChoiceRow shape = {d, 53, m->cursor_shape_label, m->cursor_shape_opts, 3,
+        m->cursor_shape_index, &d->events->cursor_shape_changed, &d->events->cursor_shape_index, 0};
+    VivaStatus rc = field_row(d, ctx, 51, choice_children, &shape);
     if (rc != VIVA_OK) return rc;
-    rc = viva_row(d->m->call, ctx, 51, 0.0f, 8.0f, select3_row_children, &shape);
-    if (rc != VIVA_OK) return rc;
+    ChoiceRow thick = {d, 55, m->cursor_thickness_label, m->cursor_thickness_opts, 3,
+        m->cursor_thickness_index, &d->events->cursor_thickness_changed, &d->events->cursor_thickness_index, 0};
+    return field_row(d, ctx, 52, choice_children, &thick);
+}
 
-    Select3Row thick = {d, 55, 56, m->cursor_thickness_label, m->cursor_thickness_opts,
-        m->cursor_thickness_index, &d->events->cursor_thickness_changed, &d->events->cursor_thickness_index};
-    VivaLayoutArgs l2 = {.size = sizeof l2,
-        .mask = VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_ITEMS | VIVA_LAYOUT_GAP,
-        .height = 28.0f, .items = VIVA_ALIGN_CENTER, .gap = 8.0f};
-    rc = viva_layout(d->m->call, ctx, &l2);
+static VivaStatus VIVA_CALL weight_children(VivaCtx ctx, void *user) {
+    SettingsDraw *d = user;
+    const SettingsModel *m = d->model;
+    VivaStatus rc = draw_para(d, ctx, 71, m->font_weight, 12.0f, 0.0f, m->text_color, 1);
     if (rc != VIVA_OK) return rc;
-    return viva_row(d->m->call, ctx, 52, 0.0f, 8.0f, select3_row_children, &thick);
+    rc = draw_help(d, ctx, 72, m->font_weight, m->font_weight_help);
+    if (rc != VIVA_OK) return rc;
+    rc = apply_grow_text_layout(d->m, ctx);
+    if (rc != VIVA_OK) return rc;
+    rc = draw_para(d, ctx, 73, (SettingsSpan){0, 0}, 12.0f, 0.0f, m->text_color, 1);
+    if (rc != VIVA_OK) return rc;
+    VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_WIDTH, .width = 200.0f};
+    rc = viva_layout(d->m->call, ctx, &layout);
+    if (rc != VIVA_OK) return rc;
+    VivaStr label = span_str(d, m->font_weight), text = span_str(d, m->weight_text);
+    VivaTextInputArgs input = {.size = sizeof input, .key = 74, .label = &label,
+        .value = m->weight_sync ? &text : NULL, .owner = d->m->owner, .generation = d->m->generation};
+    VivaInputState st = {.size = sizeof st};
+    rc = viva_text_field(d->m->call, ctx, &input, &st);
+    if (rc != VIVA_OK) return rc;
+    SettingsEvents *ev = d->events;
+    ev->weight_changed = !!(st.flags & VIVA_INPUT_CHANGED);
+    ev->weight_focused = !!(st.flags & VIVA_INPUT_FOCUSED);
+    ev->weight_submitted = !!(st.flags & VIVA_INPUT_SUBMITTED);
+    if (st.value.data && st.value.len <= sizeof ev->weight) {
+        memcpy(ev->weight, st.value.data, st.value.len);
+        ev->weight_len = st.value.len;
+    }
+    return VIVA_OK;
+}
+
+static VivaStatus VIVA_CALL font_card_body(VivaCtx ctx, void *user) {
+    SettingsDraw *d = user;
+    const SettingsModel *m = d->model;
+    SettingsEvents *ev = d->events;
+    const SettingsSpan *families = d->options + d->shell_count;
+    const SettingsSpan *sizes = families + m->family_count;
+    ChoiceRow family = {d, 66, m->font_family, families, m->family_count, m->family_index,
+        &ev->family_changed, &ev->family_index, 1};
+    ChoiceRow size = {d, 68, m->font_size, sizes, m->size_count, m->size_index,
+        &ev->size_changed, &ev->size_index, 0};
+    ChoiceRow spacing = {d, 75, m->font_spacing, sizes + m->size_count, m->spacing_count, m->spacing_index,
+        &ev->spacing_changed, &ev->spacing_index, 0};
+    VivaStatus rc = field_row(d, ctx, 61, choice_children, &family);
+    if (rc != VIVA_OK) return rc;
+    rc = field_row(d, ctx, 62, choice_children, &size);
+    if (rc != VIVA_OK) return rc;
+    rc = field_row(d, ctx, 63, weight_children, d);
+    if (rc != VIVA_OK) return rc;
+    rc = field_row(d, ctx, 64, choice_children, &spacing);
+    if (rc != VIVA_OK) return rc;
+    return draw_switch_row(d, ctx, 65, 165, m->font_ligatures, m->font_ligatures_help,
+        m->ligatures_on, &ev->ligatures_changed, &ev->ligatures_on);
+}
+
+static VivaStatus VIVA_CALL font_section_children(VivaCtx ctx, void *user) {
+    SettingsDraw *d = user;
+    VivaStatus rc = draw_card_header(d, ctx, 600, d->model->font_title, d->model->font_help);
+    if (rc != VIVA_OK) return rc;
+    return draw_card_box(d, ctx, 60, 4.0f, font_card_body);
 }
 
 static VivaStatus VIVA_CALL shell_section_children(VivaCtx ctx, void *user) {
@@ -422,6 +506,10 @@ static VivaStatus VIVA_CALL scroll_children(VivaCtx ctx, void *user) {
 
     rc = draw_section(d, ctx, 20, shell_section_children);
     if (rc != VIVA_OK) return rc;
+    if (d->model->family_count) {
+        rc = draw_section(d, ctx, 60, font_section_children);
+        if (rc != VIVA_OK) return rc;
+    }
     rc = draw_section(d, ctx, 30, behavior_section_children);
     if (rc != VIVA_OK) return rc;
     rc = draw_section(d, ctx, 40, scrollback_section_children);
@@ -431,12 +519,15 @@ static VivaStatus VIVA_CALL scroll_children(VivaCtx ctx, void *user) {
 
 static VivaStatus declare_settings_on_ui(Motty *m, VivaCtx ctx, const SettingsModel *model,
                                          const char *strings, uint32_t strings_len,
-                                         const SettingsSpan *shell_opts, uint32_t shell_count,
+                                         const SettingsSpan *options, uint32_t option_count, uint32_t shell_count,
                                          SettingsEvents *events, char *text_out, uint32_t text_cap,
                                          uint32_t *text_len) {
+    uint64_t count = shell_count;
+    if (model->family_count) count += (uint64_t)model->family_count + model->size_count + model->spacing_count;
+    if (count != option_count) return VIVA_ERR_INVALID_ARG;
     memset(events, 0, sizeof *events);
     *text_len = 0;
-    SettingsDraw d = {m, model, strings, strings_len, shell_opts, shell_count,
+    SettingsDraw d = {m, model, strings, strings_len, options, shell_count,
         events, text_out, text_cap, text_len};
     VivaLayoutArgs l = {.size = sizeof l,
         .mask = VIVA_LAYOUT_GROW | VIVA_LAYOUT_SHRINK | VIVA_LAYOUT_MIN_HEIGHT |
@@ -456,9 +547,9 @@ static VivaStatus declare_settings_on_ui(Motty *m, VivaCtx ctx, const SettingsMo
 
 VivaStatus declare_settings(Motty *m, VivaCtx ctx, const SettingsModel *model,
                             const char *strings, uint32_t strings_len,
-                            const SettingsSpan *shell_opts, uint32_t shell_count,
+                            const SettingsSpan *options, uint32_t option_count, uint32_t shell_count,
                             SettingsEvents *events, char *text_out, uint32_t text_cap,
                             uint32_t *text_len) {
     return TO_HOST(m, declare_settings_on_ui(m, ctx, model, strings, strings_len,
-        shell_opts, shell_count, events, text_out, text_cap, text_len));
+        options, option_count, shell_count, events, text_out, text_cap, text_len));
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/gfx"
 )
 
 const terminalOps = TerminalFind | TerminalCopy | TerminalClear | TerminalRetainedText
@@ -238,5 +239,109 @@ func TestTerminalFindSingleDispatch(t *testing.T) {
 	}
 	if legacy != 2 || extra != 0 {
 		t.Fatalf("legacy: %d, extra: %d", legacy, extra)
+	}
+}
+
+func TestTerminalConfigure(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	base := terminalFixture(t, "terminal")
+	plan, look := json.RawMessage(`{"argv":["a b"]}`), json.RawMessage(`{"scrollback":9}`)
+
+	o := base
+	o.Selection.Variant = "full"
+	var events []string
+	o.Emit = func(data json.RawMessage) TerminalStatus {
+		events = append(events, string(data))
+		return TerminalOK
+	}
+	s := openTestTerminal(t, o)
+	if s.Configure(look) == nil {
+		t.Fatal("configured before the mount")
+	}
+	checkTerminal(t, s.Mount())
+	checkTerminal(t, s.Configure(look))
+	for _, bad := range []string{"", "[]", "{", "{\"a\":\"\xff\"}", `{"a":"` + strings.Repeat("x", maxParams) + `"}`} {
+		if s.Configure(json.RawMessage(bad)) == nil {
+			t.Fatalf("accepted configuration %.20q", bad)
+		}
+	}
+	checkTerminal(t, s.Viewport(testViewport(false)))
+	checkTerminal(t, s.Start(plan))
+	checkTerminal(t, s.Configure(look))
+	// A refused object leaves the terminal running with the values it had.
+	var failure *TerminalCallError
+	if err := s.Configure(json.RawMessage(`{"reject":true}`)); !errors.As(err, &failure) || failure.Operation != "configure" || failure.Status != TerminalFailed {
+		t.Fatalf("expected a configure failure, got %v", err)
+	}
+	checkTerminal(t, s.Configure(look))
+	checkTerminal(t, s.BeginClose(7))
+	if s.Configure(look) == nil {
+		t.Fatal("configured while draining")
+	}
+	want := []string{`{"event":"configure"}`, `{"event":"ready"}`, `{"event":"reconfigure"}`, `{"event":"reconfigure"}`, `{"event":"closing"}`}
+	if !slices.Equal(events, want) {
+		t.Fatalf("configure events: %v", events)
+	}
+
+	// The slot is optional, and a table that ends before it is never read past.
+	for _, variant := range []string{"no-configure", "extras-prefix", "prefix"} {
+		o := base
+		o.Selection.Variant = variant
+		s := openTestTerminal(t, o)
+		checkTerminal(t, s.Mount())
+		if err := s.Configure(look); !errors.As(err, &failure) || failure.Status != TerminalUnsupported {
+			t.Fatalf("%s: expected an unsupported configure, got %v", variant, err)
+		}
+		checkTerminal(t, s.Viewport(testViewport(false)))
+		checkTerminal(t, s.Start(plan))
+	}
+}
+
+func TestTerminalCaret(t *testing.T) {
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	base := terminalFixture(t, "terminal")
+	plan := json.RawMessage(`{"argv":["a b"]}`)
+	var failure *TerminalCallError
+	for variant, want := range map[string]TerminalStatus{
+		"full": TerminalOK, "bad-caret": TerminalOK,
+		"no-caret": TerminalUnsupported, "extras-prefix": TerminalUnsupported, "prefix": TerminalUnsupported,
+	} {
+		t.Run(variant, func(t *testing.T) {
+			o := base
+			o.Selection.Variant = variant
+			s := openTestTerminal(t, o)
+			if _, err := s.Caret(); err == nil {
+				t.Fatal("asked before the mount")
+			}
+			checkTerminal(t, s.Mount())
+			checkTerminal(t, s.Viewport(testViewport(false)))
+			early := want
+			if want == TerminalOK {
+				early = TerminalLater
+			}
+			if _, err := s.Caret(); !errors.As(err, &failure) || failure.Operation != "caret" || failure.Status != early {
+				t.Fatalf("before the start: %v", err)
+			}
+			checkTerminal(t, s.Start(plan))
+			got, err := s.Caret()
+			switch {
+			case want != TerminalOK:
+				if !errors.As(err, &failure) || failure.Status != want {
+					t.Fatalf("got %v, want status %d", err, want)
+				}
+			case variant == "bad-caret":
+				if err == nil {
+					t.Fatalf("accepted %v", got)
+				}
+			case err != nil || got != gfx.Rect{X: 24.5, Y: 44, Width: 21, Height: 22}:
+				t.Fatalf("caret %v, %v", got, err)
+			}
+			checkTerminal(t, s.BeginClose(7))
+			if _, err := s.Caret(); err == nil {
+				t.Fatal("asked while draining")
+			}
+		})
 	}
 }

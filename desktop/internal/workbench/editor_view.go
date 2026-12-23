@@ -456,9 +456,7 @@ func (a *App) terminalView(t *terminal) {
 	t.declared = true
 	v := t.view
 	v.SetMessages(a.terminalMessages())
-	v.SetFont(a.terminalFont())
-	v.SetCursor(a.terminalCursor())
-	v.SetOptions(a.terminalOptions())
+	a.styleTerminal(v)
 	ui.Part(name)
 	t.hit = ui.ID()
 	box := ui.Column().Fill().Clip().Hit(t.hit, a.text.Terminal.Label)
@@ -499,6 +497,8 @@ func (a *App) terminalView(t *terminal) {
 			}
 		}).Children(func() {
 			canvas := ui.Canvas()
+			font := v.Font()
+			v.SetCell(canvas.MonoCellSize(font.Size, font.Face))
 			if err := v.Layout(t.area, canvas.PixelScale(), v.Owns(canvas.Focused())); err == nil {
 				if err := v.View(); err != nil {
 					a.invalidator.Invalidate()

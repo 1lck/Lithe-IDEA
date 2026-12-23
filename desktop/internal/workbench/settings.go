@@ -321,7 +321,8 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		InterfaceWeightSupported: interfaceWeightSupported,
 		// The Fonts page lists the installed fixed-pitch families; reading them is slow, so
 		// the page asks for them off its window thread.
-		MonospaceFamilies: app.MonospaceFamilies,
+		MonospaceFamilies:       app.MonospaceFamilies,
+		AutomaticTerminalFamily: automaticTerminalFamily,
 		// The Terminal page hosts the enabled terminal provider plugin's native settings
 		// view and lists the shells the new-terminal menu offers, found the same way.
 		TerminalProviders: a.plugins.EnabledTerminalProviders,

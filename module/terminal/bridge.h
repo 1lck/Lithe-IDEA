@@ -34,10 +34,8 @@ struct Motty {
     uint32_t settings_help_key;
     int32_t (*settings_update)(uint64_t, const uint8_t *, uint32_t);
     PaintLayer first, *extra;
-#ifdef VIVA_OP_PAINT_GRID
     VivaGridRun *grid_runs; // reusable scalar scratch, never holds Go pointers
     uint32_t grid_capacity;
-#endif
 };
 
 static inline int32_t host_read(Motty *m, uint8_t *p, uint32_t len, uint32_t *n) {
@@ -55,40 +53,20 @@ static inline int32_t host_settings_update(Motty *m, uint8_t *p, uint32_t len) {
     return TO_HOST(m, m->settings_update(m->owner, p, len));
 }
 
-// The text span is borrowed synchronously. Build the nested pointers here,
-// rather than passing a Go object containing a pointer into the Go heap.
-static inline VivaStatus paint_text(Motty *m, VivaCtx ctx, float x, float y, float w,
-                                    float h, float weight, VivaColor color, char *p, uint32_t n) {
-    VivaStr str = {p, n, 0};
-    VivaPaintTextArgs args = {.size=sizeof args, .x=x, .y=y, .width=w, .height=h,
-        .font_size=15, .weight=weight, .text=&str, .color=color};
-    return viva_paint_text(m->call, ctx, &args);
-}
-static inline VivaStatus paint_rect(Motty *m, VivaCtx ctx, float x, float y, float w,
-                                    float h, VivaColor color) {
-    VivaPaintRectArgs args = {.size=sizeof args, .x=x, .y=y, .width=w, .height=h, .color=color};
-    return viva_paint_rect(m->call, ctx, &args);
-}
-VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor);
+// meta makes the Option key send Escape instead of composing characters.
+VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers,
+                          uint32_t cursor, uint8_t meta);
 
-// All offsets are into the separate, synchronously borrowed text buffer.
 typedef struct {
-    float x, y, w, h, weight;
+    float x, y, w, h;
     VivaColor color;
-    uint32_t offset, len;
 } PaintOp;
-
-#ifdef VIVA_OP_PAINT_GRID
-#define MOTTY_GRID 1
-#else
-#define MOTTY_GRID 0
-#endif
 
 // Pointer-free descriptors. Only the C callback stack builds the borrowed
 // pointers into Go's concatenated bytes, never the persistent Motty object.
 typedef struct {
     uint64_t item;
-    float y, width;
+    float x, y, width;
     uint32_t bytes, spans;
 } MottyLine;
 typedef struct {
@@ -96,30 +74,29 @@ typedef struct {
     uint8_t flags, bold;
     VivaColor color;
 } MottySpan;
+typedef struct {
+    uint32_t face; // the host's Viva mono face
+    float size, weight, bold, cell_width, cell_height;
+} MottyFont;
 
+// paint_layer draws the first `before` rectangles, the grid and the remaining
+// rectangles, then asks for another frame in next_ns unless that is 0.
 VivaStatus paint_layer(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_t count,
                        char *text, const MottyLine *lines, uint32_t rows,
                        const MottySpan *spans, uint32_t runs, uint32_t before,
-                       float cell_width, float cell_height);
-
-static inline VivaStatus paint_batch(Motty *m, VivaCtx ctx, const PaintOp *ops,
-                                     uint32_t count, char *text) {
-    for (uint32_t i = 0; i < count; i++) {
-        const PaintOp *op = ops + i;
-        VivaStatus rc = op->len
-            ? paint_text(m, ctx, op->x, op->y, op->w, op->h, op->weight, op->color,
-                         text + op->offset, op->len)
-            : paint_rect(m, ctx, op->x, op->y, op->w, op->h, op->color);
-        if (rc != VIVA_OK) return rc;
-    }
-    return VIVA_OK;
-}
+                       MottyFont font, int64_t next_ns);
 
 typedef struct {
     uint32_t offset, len;
 } SettingsSpan;
 
 typedef struct {
+    SettingsSpan font_title, font_help, font_family, font_size, font_weight, font_weight_help;
+    SettingsSpan font_spacing, font_ligatures, font_ligatures_help, font_previous, font_next;
+    SettingsSpan weight_text;
+    uint32_t family_count, size_count, spacing_count;
+    int32_t family_index, size_index, spacing_index;
+    uint8_t fonts_loaded, font_has_previous, font_has_next, ligatures_on, weight_sync;
     SettingsSpan title, badge;
     SettingsSpan shell_title, shell_help, shell_label;
     SettingsSpan behavior_title;
@@ -152,6 +129,11 @@ typedef struct {
 } SettingsModel;
 
 typedef struct {
+    uint8_t family_changed, size_changed, spacing_changed, ligatures_changed, ligatures_on;
+    int32_t family_index, size_index, spacing_index, font_page_delta;
+    uint8_t weight_changed, weight_focused, weight_submitted;
+    char weight[16];
+    uint32_t weight_len;
     uint8_t shell_changed;
     int32_t shell_index;
     uint8_t shell_integration_changed, shell_integration_on;
@@ -173,7 +155,7 @@ typedef struct {
 
 VivaStatus declare_settings(Motty *m, VivaCtx ctx, const SettingsModel *model,
                             const char *strings, uint32_t strings_len,
-                            const SettingsSpan *shell_opts, uint32_t shell_count,
+                            const SettingsSpan *options, uint32_t option_count, uint32_t shell_count,
                             SettingsEvents *events, char *text_out, uint32_t text_cap,
                             uint32_t *text_len);
 #endif

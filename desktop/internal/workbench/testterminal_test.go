@@ -7,6 +7,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
+	"github.com/vivaui/viva/gfx"
 )
 
 // testTerminal stands in for an installed native terminal provider in tests
@@ -43,6 +44,8 @@ func (l *testTerminalLoad) Close() error                      { return nil }
 func (t *testTerminal) Mount() error                                 { return nil }
 func (t *testTerminal) Viewport(nativeplugin.TerminalViewport) error { return nil }
 func (t *testTerminal) View() error                                  { return nil }
+func (t *testTerminal) Configure(json.RawMessage) error              { return nil }
+func (t *testTerminal) Caret() (gfx.Rect, error)                     { return gfx.Rect{}, nil }
 func (t *testTerminal) Features() nativeplugin.TerminalFeatures      { return t.features }
 func (t *testTerminal) Prefill(text string) error {
 	t.mu.Lock()

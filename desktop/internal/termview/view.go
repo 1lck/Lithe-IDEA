@@ -43,10 +43,12 @@ type shell = Stream
 // an in-memory peer, never a parser or a second rendering path.
 type Terminal interface {
 	Mount() error
+	Configure(json.RawMessage) error
 	Viewport(nativeplugin.TerminalViewport) error
 	Start(json.RawMessage) error
 	Pump(uint32, uint32) error
 	View() error
+	Caret() (gfx.Rect, error)
 	Features() nativeplugin.TerminalFeatures
 	Prefill(string) error
 	Snapshot(int) (string, error)
@@ -136,6 +138,10 @@ type View struct {
 	font                Font
 	cursor              Cursor
 	options             Options
+	look                Look
+	cellW, cellH        float32
+	sent                style // the last one the provider was given, while configured
+	configured          bool
 	zoomWheel           float32
 }
 
