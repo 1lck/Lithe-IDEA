@@ -27,23 +27,53 @@ func buildConsumerID(instance buildInstance) string {
 	return instance.PluginID + "/" + instance.BuildSystemID
 }
 
+// consumerPreferencesError marks failures reading, inspecting, or decoding the
+// local consumer preferences source so build/run preparation fails closed
+// instead of treating them as an optional missing build-tool hint.
+type consumerPreferencesError struct{ err error }
+
+func (e *consumerPreferencesError) Error() string { return e.err.Error() }
+func (e *consumerPreferencesError) Unwrap() error { return e.err }
+
+func wrapConsumerPreferencesError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &consumerPreferencesError{err: err}
+}
+
+func isTerminalBuildToolHintError(err error) bool {
+	var prefsErr *consumerPreferencesError
+	if errors.As(err, &prefsErr) || errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+		return true
+	}
+	var unavailable *toolchain.UnavailableError
+	if errors.As(err, &unavailable) && unavailable.Terminal {
+		return true
+	}
+	var rejection *core.MarketplaceRejection
+	return errors.As(err, &rejection)
+}
+
 // loadConsumerToolchainPreferences captures the local Run document that stores
 // toolchain.preferences and returns its inert document plus a post-discovery
 // verifier. When neither local.yaml nor legacy local.json exists it skips
-// runConfig.inspect altogether.
+// runConfig.inspect altogether (linearized as no preferences at start time).
+// When a local Run document exists, runConfig.inspect validates the workspace
+// run/toolchain layers alongside it so malformed files fail closed.
 func loadConsumerToolchainPreferences(ctx context.Context, kernel Kernel, root string) (json.RawMessage, func(context.Context) error, error) {
 	if root == "" || kernel == nil {
 		return nil, nil, nil
 	}
 	yamlSnap, err := configfile.Capture(ctx, root, ".lithe/run/local.yaml", maxRunLocalDocumentBytes)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapConsumerPreferencesError(err)
 	}
 	var jsonSnap configfile.Snapshot
 	if !yamlSnap.Exists() {
 		jsonSnap, err = configfile.Capture(ctx, root, ".lithe/run/local.json", maxRunLocalDocumentBytes)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, wrapConsumerPreferencesError(err)
 		}
 		if !jsonSnap.Exists() {
 			return nil, nil, nil
@@ -54,21 +84,21 @@ func loadConsumerToolchainPreferences(ctx context.Context, kernel Kernel, root s
 			if errors.Is(err, configfile.ErrConflict) {
 				return errors.Join(toolchain.ErrConsumerPreferencesConflict, err)
 			}
-			return err
+			return wrapConsumerPreferencesError(err)
 		}
 		if !yamlSnap.Exists() {
 			if err := jsonSnap.Verify(ctx); err != nil {
 				if errors.Is(err, configfile.ErrConflict) {
 					return errors.Join(toolchain.ErrConsumerPreferencesConflict, err)
 				}
-				return err
+				return wrapConsumerPreferencesError(err)
 			}
 		}
 		return nil
 	}
 	inspection, err := kernel.InspectRunConfigurations(ctx, core.RunConfigInspectRequest{Root: root})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, wrapConsumerPreferencesError(err)
 	}
 	if err := verify(ctx); err != nil {
 		return nil, nil, err
@@ -81,7 +111,7 @@ func loadConsumerToolchainPreferences(ctx context.Context, kernel Kernel, root s
 		Preferences json.RawMessage `json:"preferences"`
 	}
 	if err := json.Unmarshal(trimmed, &tc); err != nil {
-		return nil, nil, err
+		return nil, nil, wrapConsumerPreferencesError(err)
 	}
 	prefs := bytes.TrimSpace(tc.Preferences)
 	if len(prefs) == 0 || bytes.Equal(prefs, []byte("null")) {

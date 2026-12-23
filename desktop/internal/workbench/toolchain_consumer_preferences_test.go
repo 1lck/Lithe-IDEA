@@ -481,3 +481,122 @@ func TestBuildConsumerIDRequiresBothParts(t *testing.T) {
 		t.Fatalf("complete instance = %q, want dev.lithe.test.a/engine", got)
 	}
 }
+
+func TestAddBuildToolHintFailsClosedOnPreferenceErrors(t *testing.T) {
+	manifest := consumerPrefsManifest()
+	sdkDefault := filepath.Join(t.TempDir(), "sdk-default")
+	sdkConsumer := filepath.Join(t.TempDir(), "sdk-consumer")
+	writeSyntheticSDK(t, sdkDefault)
+	consumerHome, _ := writeSyntheticSDK(t, sdkConsumer)
+	t.Setenv("LITHE_TEST_CONSUMER_SDK_HOME", sdkDefault)
+
+	instance := buildInstance{
+		BuildInstance: core.BuildInstance{Root: ".", BuildSystemID: consumerPrefsBuildSystemID},
+		PluginID:      consumerPrefsPluginID,
+		Manifest:      manifest,
+	}
+	consumerID := consumerPrefsPluginID + "/" + consumerPrefsBuildSystemID
+
+	t.Run("malformed local.yaml aborts preparation", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
+		writeLocalRunFile(t, p.root, "local.yaml", []byte("version: [broken"))
+		var request core.BuildPlanRequest
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, &request, nil)
+		if err == nil {
+			t.Fatal("expected fail-closed error on malformed local.yaml")
+		}
+		if request.Tool != nil {
+			t.Fatalf("request.Tool = %+v, want nil on error", request.Tool)
+		}
+	})
+
+	t.Run("mid-discovery conflict aborts preparation", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
+		localPath := writeLocalRunJSON(t, p.root, "local.yaml", map[string]any{
+			"version":        2,
+			"configurations": []any{},
+			"toolchain": map[string]any{
+				"preferences": map[string]any{
+					"version": 1,
+					"workspace": map[string]any{
+						"consumers": map[string]any{
+							consumerID: map[string]any{
+								consumerPrefsToolID: map[string]any{"home": consumerHome},
+							},
+						},
+					},
+				},
+			},
+		})
+		var once sync.Once
+		var mutateErr error
+		h.app.toolchainProbe = func(_ context.Context, _ string, _ []string) (string, int, error) {
+			once.Do(func() {
+				mutateErr = os.WriteFile(localPath, []byte(`{"version":2,"configurations":[],"toolchain":{"preferences":{"version":1}}}`), 0o600)
+			})
+			return "SDK 2.0\n", 0, nil
+		}
+		var request core.BuildPlanRequest
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, &request, nil)
+		if mutateErr != nil {
+			t.Fatalf("failed to mutate local.yaml during probe: %v", mutateErr)
+		}
+		if !errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+			t.Fatalf("err = %v, want ErrConsumerPreferencesConflict", err)
+		}
+		if request.Tool != nil {
+			t.Fatalf("request.Tool = %+v, want nil on conflict", request.Tool)
+		}
+	})
+
+	t.Run("terminal run tool override missing aborts preparation", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
+		missingHome := filepath.Join(t.TempDir(), "does-not-exist")
+		var request core.BuildPlanRequest
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, &request, map[string]core.ToolchainFixed{
+			consumerPrefsToolID: {Home: missingHome},
+		})
+		var unavailable *toolchain.UnavailableError
+		if !errors.As(err, &unavailable) || !unavailable.Terminal {
+			t.Fatalf("err = %v (%T), want terminal UnavailableError", err, err)
+		}
+		if request.Tool != nil {
+			t.Fatalf("request.Tool = %+v, want nil on terminal override error", request.Tool)
+		}
+	})
+
+	t.Run("nil kernel returns error without reading app field", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, nil, p, instance, h.app.text.Build, nil); err == nil {
+			t.Fatal("expected error for nil kernel")
+		}
+	})
+
+	t.Run("ordinary missing tool still proceeds without hint", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
+		t.Setenv("LITHE_TEST_CONSUMER_SDK_HOME", "")
+		t.Setenv("PATH", t.TempDir())
+		var request core.BuildPlanRequest
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := h.app.addBuildToolHintWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, &request, nil); err != nil {
+			t.Fatalf("ordinary missing tool should omit hint without aborting, got %v", err)
+		}
+		if request.Tool != nil {
+			t.Fatalf("request.Tool = %+v, want nil when tool is missing", request.Tool)
+		}
+	})
+}

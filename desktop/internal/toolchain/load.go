@@ -375,6 +375,11 @@ func managedDependencyToolID(pluginID, depID string) string {
 func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumVersion string, fixed *Fixed, manifests []json.RawMessage, options Options) (Selection, error) {
 	selection, err := resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
 	if errors.Is(err, errProviderGenerationChanged) {
+		if !options.Global && options.VerifyConsumerPreferences != nil {
+			if verifyErr := options.VerifyConsumerPreferences(ctx); verifyErr != nil {
+				return Selection{}, verifyErr
+			}
+		}
 		return resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
 	}
 	return selection, err

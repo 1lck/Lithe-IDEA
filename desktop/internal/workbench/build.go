@@ -1719,18 +1719,24 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 // The hint is optional in the contract: when nothing resolves, the request goes without it, the
 // provider reports what it misses, and the reason is logged here.
 func (a *App) addBuildToolHint(ctx context.Context, p *project, instance buildInstance, request *core.BuildPlanRequest) {
-	a.addBuildToolHintWithTools(ctx, a.kernel, p, instance, request, nil)
+	if err := a.addBuildToolHintWithTools(ctx, a.kernel, p, instance, a.text.Build, request, nil); err != nil {
+		a.backgroundFailedIn(ctx, "build_run_tool", err)
+	}
 }
 
-func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, request *core.BuildPlanRequest, runTools map[string]core.ToolchainFixed) {
-	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, a.text.Build, runTools)
+func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, request *core.BuildPlanRequest, runTools map[string]core.ToolchainFixed) error {
+	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, runTools)
 	if err != nil {
+		if isTerminalBuildToolHintError(err) {
+			return err
+		}
 		a.backgroundFailedIn(ctx, "build_run_tool", err)
-		return
+		return nil
 	}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
+	return nil
 }
 
 // resolveBuildExecutable asks Core for the ordered candidates, checks them in
@@ -1742,7 +1748,7 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 
 func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
 	if kernel == nil {
-		kernel = a.kernel
+		return buildExecution{}, errors.New("build executable kernel is unavailable")
 	}
 	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
 	if err != nil {
@@ -2225,7 +2231,9 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			return
 		}
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-			a.addBuildToolHint(ctx, p, captured, &request)
+			if err := a.addBuildToolHintWithTools(ctx, kernel, p, captured, messages, &request, nil); err != nil {
+				return fail(err)
+			}
 			plan, err := kernel.PlanBuildDebug(ctx, captured.Manifest, captured.BuildSystemID, request)
 			if err != nil {
 				return fail(err)
@@ -2364,7 +2372,9 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			OptionOverrides:    overrides,
 			ProjectCodeAllowed: p.trust.allowed(),
 		}
-		a.addBuildToolHintWithTools(prepare, kernel, p, captured, &request, runTools)
+		if err := a.addBuildToolHintWithTools(prepare, kernel, p, captured, messages, &request, runTools); err != nil {
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
 		plan, err := kernel.PlanBuildRun(prepare, captured.Manifest, captured.BuildSystemID, request)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
