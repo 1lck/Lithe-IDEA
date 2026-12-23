@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,18 +154,20 @@ func providerRuns(instances []buildInstance) ([]core.RunProviderRun, bool) {
 }
 
 // generatedRunTypeConfigurationID finds the resolved generated `build.run-type`
-// configuration corresponding to a decoded BuildRunEntry.
-func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (string, bool) {
+// configuration corresponding to a decoded BuildRunEntry. It also returns the
+// first decode or JSON validation error encountered while comparing candidate
+// references so the caller can log it once at the handling boundary.
+func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (string, bool, error) {
 	if entry.RunType == nil {
-		return "", false
+		return "", false, nil
 	}
 	wantKey := core.RunTypeKey{
 		PluginID:      entry.RunType.PluginID,
 		BuildSystemID: entry.RunType.BuildSystemID,
 		Type:          entry.RunType.Type,
 	}
-	wantJSON, _ := json.Marshal(entry.RunType)
 	fallback := ""
+	var firstErr error
 	for index := range p.runConfigs.list {
 		cfg := &p.runConfigs.list[index]
 		if !strings.HasPrefix(cfg.ID, "generated:run-type:") {
@@ -176,18 +179,61 @@ func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (str
 		}
 		if cfg.Cwd == entry.WorkingDirectory {
 			var ref core.RunTypeReference
-			if json.Unmarshal(cfg.Extensions["build"], &ref) == nil {
-				gotJSON, _ := json.Marshal(&ref)
-				if string(gotJSON) == string(wantJSON) {
-					return cfg.ID, true
+			if err := json.Unmarshal(cfg.Extensions["build"], &ref); err != nil {
+				if firstErr == nil {
+					firstErr = err
 				}
+			} else if equal, err := runTypeReferencesEqual(*entry.RunType, ref); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else if equal {
+				return cfg.ID, true, firstErr
 			}
 		}
 		if fallback == "" && (cfg.Name == entry.Name || cfg.Name == entry.Name+" ("+entry.WorkingDirectory+")") {
 			fallback = cfg.ID
 		}
 	}
-	return fallback, fallback != ""
+	return fallback, fallback != "", firstErr
+}
+
+func runTypeReferencesEqual(want, got core.RunTypeReference) (bool, error) {
+	if want.PluginID != got.PluginID || want.BuildSystemID != got.BuildSystemID || want.Type != got.Type {
+		return false, nil
+	}
+	if len(want.Values) != len(got.Values) {
+		return false, nil
+	}
+	for key, wantRaw := range want.Values {
+		gotRaw, ok := got.Values[key]
+		if !ok {
+			return false, nil
+		}
+		wantCompact, err := compactJSONValue(wantRaw)
+		if err != nil {
+			return false, err
+		}
+		gotCompact, err := compactJSONValue(gotRaw)
+		if err != nil {
+			return false, err
+		}
+		if !bytes.Equal(wantCompact, gotCompact) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func compactJSONValue(raw json.RawMessage) ([]byte, error) {
+	if raw == nil {
+		return []byte("null"), nil
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // refreshRunConfigurations inspects root's run configuration state through Core,
@@ -256,16 +302,23 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	}
 	s.refreshCancel = nil
 	s.loading = false
-	defer a.settleTitleAction(p)
-	a.loadRunConfigPins(p)
-	a.loadRunConfigTypes(p, false)
+	closing := p.ctx != nil && p.ctx.Err() != nil
+	if !closing {
+		defer a.settleTitleAction(p)
+		a.loadRunConfigPins(p)
+		a.loadRunConfigTypes(p, false)
+	}
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			a.backgroundFailed("run_configuration_refresh", err)
-		} else {
-			// log-exempt: 用户取消：项目关闭或被新刷新取代时不再记录运行配置刷新失败。
+		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		if errors.Is(err, context.Canceled) {
+			// log-exempt: 用户取消：项目关闭或刷新被取消时不再记录运行配置刷新失败，也不写入取消文本。
+			return
 		}
+		a.backgroundFailed("run_configuration_refresh", err)
 		s.failure = err.Error()
+		return
+	}
+	if closing {
 		s.reveal, s.start, s.startAction = "", "", titleActionNone
 		return
 	}

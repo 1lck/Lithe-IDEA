@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -256,14 +257,15 @@ func TestRefreshRunConfigurationsRegeneratesOnStaleProviderModel(t *testing.T) {
 
 func TestRefreshRunConfigurationsLogsInspectFailureAndSkipsGenerate(t *testing.T) {
 	tests := []struct {
-		name     string
-		err      error
-		wantLog  bool
-		wantCode string
+		name        string
+		err         error
+		wantLog     bool
+		wantFailure bool
+		wantCode    string
 	}{
-		{"core failure", &core.Error{Command: "runConfig.inspect", Code: core.CodeInvalidRequest, Message: "bad snapshot"}, true, string(core.CodeInvalidRequest)},
-		{"timeout", context.DeadlineExceeded, true, ""},
-		{"cancelled", context.Canceled, false, ""},
+		{"core failure", &core.Error{Command: "runConfig.inspect", Code: core.CodeInvalidRequest, Message: "bad snapshot"}, true, true, string(core.CodeInvalidRequest)},
+		{"timeout", context.DeadlineExceeded, true, true, ""},
+		{"cancelled", context.Canceled, false, false, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -294,8 +296,8 @@ func TestRefreshRunConfigurationsLogsInspectFailureAndSkipsGenerate(t *testing.T
 			if inspects != 1 || generates != 0 || resolves != 0 {
 				t.Fatalf("counts = (inspect=%d generate=%d resolve=%d), want (1, 0, 0)", inspects, generates, resolves)
 			}
-			if p.runConfigs.loading || p.runConfigs.failure == "" {
-				t.Fatalf("state = (loading=%v failure=%q), want stopped with failure", p.runConfigs.loading, p.runConfigs.failure)
+			if p.runConfigs.loading || (p.runConfigs.failure != "") != tc.wantFailure {
+				t.Fatalf("state = (loading=%v failure=%q), want stopped with wantFailure=%v", p.runConfigs.loading, p.runConfigs.failure, tc.wantFailure)
 			}
 			got := recorder.matching("app.background.operation_failed", "run_configuration_refresh")
 			if tc.wantLog {
@@ -430,5 +432,271 @@ func TestRefreshRunConfigurationsCancelsSupersededInspectBeforeGenerate(t *testi
 	}
 	if got := recorder.matching("app.background.operation_failed", "run_configuration_refresh"); len(got) != 0 {
 		t.Fatalf("superseded cancellation logged failures = %+v, want 0", got)
+	}
+}
+
+type decideSpyKernel struct {
+	*testKernel
+	mu          sync.Mutex
+	decideCalls int
+}
+
+func (k *decideSpyKernel) DecideTitleAction(ctx context.Context, facts core.TitleActionFacts) (string, error) {
+	k.mu.Lock()
+	k.decideCalls++
+	k.mu.Unlock()
+	return k.testKernel.DecideTitleAction(ctx, facts)
+}
+
+func (k *decideSpyKernel) calls() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.decideCalls
+}
+
+func TestFinishRunConfigurationsCancellationAndClosing(t *testing.T) {
+	tests := []struct {
+		name          string
+		cancelProject bool
+		priorFailure  string
+		err           error
+		pending       titleAction
+		wantFailure   string
+		wantRefresh   int
+		wantTitleErr  int
+		wantDecide    int
+		wantNoNotices bool
+		wantFollowUp  bool
+	}{
+		{
+			name:          "project canceled while attached skips settle and cancel text",
+			cancelProject: true,
+			err:           context.Canceled,
+			pending:       titleActionRun,
+			wantNoNotices: true,
+		},
+		{
+			name:          "project canceled with nil error skips settle and follow-up loads",
+			cancelProject: true,
+			err:           nil,
+			pending:       titleActionRun,
+			wantNoNotices: true,
+		},
+		{
+			name:          "project canceled with deadline exceeded logs failure without settling",
+			cancelProject: true,
+			err:           context.DeadlineExceeded,
+			pending:       titleActionRun,
+			wantFailure:   context.DeadlineExceeded.Error(),
+			wantRefresh:   1,
+			wantNoNotices: true,
+		},
+		{
+			name:          "canceled with live project omits cancel text",
+			err:           context.Canceled,
+			pending:       titleActionNone,
+			wantNoNotices: true,
+		},
+		{
+			name:          "canceled with live project preserves prior real failure",
+			priorFailure:  "previous failure",
+			err:           context.Canceled,
+			pending:       titleActionNone,
+			wantFailure:   "previous failure",
+			wantNoNotices: true,
+		},
+		{
+			name:         "deadline exceeded with live project logs and settles",
+			err:          context.DeadlineExceeded,
+			pending:      titleActionRun,
+			wantFailure:  context.DeadlineExceeded.Error(),
+			wantRefresh:  1,
+			wantDecide:   1,
+			wantFollowUp: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			kernel := &decideSpyKernel{testKernel: &testKernel{Client: core.NewClient()}}
+			recorder := newBuildOptionLogRecorder()
+			h := newHarnessWithOptions(t, Options{Kernel: kernel, Logs: recorder, Store: newBuildReloadStore(t)})
+			h.open(root)
+			p := h.app.project
+			awaitRunConfigsAfter(t, h, p, 0)
+			// Wait for the initial type read kicked off by open so follow-up assertions stay deterministic.
+			awaitStateWithin(t, h, 5*time.Second, "initial run config types to settle", func() bool {
+				return !p.runConfigs.typesLoading
+			})
+
+			done := make(chan struct{})
+			h.app.post(func(a *App) {
+				defer close(done)
+				p.runConfigs.browser.pinsLoaded = false
+				p.runConfigs.types = nil
+				p.runConfigs.typesLoading = false
+				p.runConfigs.loading = true
+				p.runConfigs.failure = tc.priorFailure
+				p.runConfigs.pending = tc.pending
+				p.runConfigs.reveal, p.runConfigs.start, p.runConfigs.startAction = "cfg-1", "cfg-1", titleActionDebug
+				if tc.cancelProject {
+					p.cancel()
+				}
+				a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{}, tc.err)
+			})
+			awaitStateWithin(t, h, 5*time.Second, "finishRunConfigurations to run", func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			})
+
+			if p.runConfigs.loading {
+				t.Fatal("loading stayed true after finishRunConfigurations")
+			}
+			if p.runConfigs.failure != tc.wantFailure {
+				t.Fatalf("failure = %q, want %q", p.runConfigs.failure, tc.wantFailure)
+			}
+			if p.runConfigs.reveal != "" || p.runConfigs.start != "" || p.runConfigs.startAction != titleActionNone {
+				t.Fatalf("pending reveal/start not cleared: reveal=%q start=%q action=%v", p.runConfigs.reveal, p.runConfigs.start, p.runConfigs.startAction)
+			}
+			if got := kernel.calls(); got != tc.wantDecide {
+				t.Fatalf("DecideTitleAction calls = %d, want %d", got, tc.wantDecide)
+			}
+			if got := len(recorder.matching("app.background.operation_failed", "run_configuration_refresh")); got != tc.wantRefresh {
+				t.Fatalf("run_configuration_refresh warnings = %d, want %d", got, tc.wantRefresh)
+			}
+			if got := len(recorder.matching("app.notification.operation_failed", "title_run")); got != tc.wantTitleErr {
+				t.Fatalf("title_run errors = %d, want %d", got, tc.wantTitleErr)
+			}
+			if tc.wantNoNotices && len(h.app.notifications.list) != 0 {
+				t.Fatalf("notifications = %+v, want 0", h.app.notifications.list)
+			}
+			if tc.wantFollowUp && !p.runConfigs.browser.pinsLoaded {
+				t.Fatal("expected loadRunConfigPins to run when project context is active")
+			}
+			if tc.cancelProject && (p.runConfigs.browser.pinsLoaded || p.runConfigs.typesLoading) {
+				t.Fatalf("follow-up loads ran on canceled project: pinsLoaded=%v typesLoading=%v", p.runConfigs.browser.pinsLoaded, p.runConfigs.typesLoading)
+			}
+		})
+	}
+}
+
+func TestRunBuildEntryLogsMalformedRunTypeReferenceAndMatchesEquivalentJSON(t *testing.T) {
+	tests := []struct {
+		name         string
+		cfgName      string
+		cfgBuildJSON string
+		entryValues  map[string]json.RawMessage
+		wantNotice   string
+		wantWarnLogs int
+	}{
+		{
+			name:         "matches equivalent whitespace without logging",
+			cfgName:      "different-name",
+			cfgBuildJSON: `{"pluginID":"dev.lithe.test.rt","buildSystemID":"bs","type":"app","values":{"targets": [ "build" ]}}`,
+			entryValues:  map[string]json.RawMessage{"targets": json.RawMessage(`["build"]`)},
+			wantNotice:   "matched-exact",
+		},
+		{
+			name:         "matches nil and empty values without logging",
+			cfgName:      "different-name",
+			cfgBuildJSON: `{"pluginID":"dev.lithe.test.rt","buildSystemID":"bs","type":"app","values":{}}`,
+			entryValues:  nil,
+			wantNotice:   "matched-exact",
+		},
+		{
+			name:         "matches nil raw value with json null without logging",
+			cfgName:      "different-name",
+			cfgBuildJSON: `{"pluginID":"dev.lithe.test.rt","buildSystemID":"bs","type":"app","values":{"targets":null}}`,
+			entryValues:  map[string]json.RawMessage{"targets": nil},
+			wantNotice:   "matched-exact",
+		},
+		{
+			name:         "logs malformed candidate extensions.build and still falls back by name",
+			cfgName:      "run-1",
+			cfgBuildJSON: `{"pluginID":"dev.lithe.test.rt","buildSystemID":"bs","type":"app","values":123}`,
+			entryValues:  map[string]json.RawMessage{"targets": json.RawMessage(`["build"]`)},
+			wantNotice:   "matched-exact",
+			wantWarnLogs: 1,
+		},
+		{
+			name:         "logs invalid raw json in entry runType values instead of silently discarding",
+			cfgName:      "different-name",
+			cfgBuildJSON: `{"pluginID":"dev.lithe.test.rt","buildSystemID":"bs","type":"app","values":{"targets":["build"]}}`,
+			entryValues:  map[string]json.RawMessage{"targets": json.RawMessage(`{`)},
+			wantWarnLogs: 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := newBuildOptionLogRecorder()
+			h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Logs: recorder, Store: newBuildReloadStore(t)})
+			root := t.TempDir()
+			h.open(root)
+			p := h.app.project
+			awaitRunConfigsAfter(t, h, p, 0)
+
+			done := make(chan struct{})
+			h.app.post(func(a *App) {
+				defer close(done)
+				p.build.instances = []buildInstance{{
+					BuildInstance: core.BuildInstance{ID: "bs@sub", PluginID: "dev.lithe.test.rt", BuildSystemID: "bs", Root: "sub", ModelSource: "provider"},
+					PluginID:      "dev.lithe.test.rt",
+					Model: core.BuildModel{
+						Run: []core.BuildRunEntry{{
+							ID:               "entry-1",
+							Name:             "run-1",
+							Provider:         core.RunTypeProvider,
+							Execution:        "task",
+							WorkingDirectory: "sub",
+							RunType: &core.RunTypeReference{
+								PluginID:      "dev.lithe.test.rt",
+								BuildSystemID: "bs",
+								Type:          "app",
+								Values:        tc.entryValues,
+							},
+						}},
+					},
+					modelLoaded: true,
+				}}
+				p.build.selected = 0
+				p.runConfigs.list = []core.RunConfiguration{{
+					ID:                     "generated:run-type:0123456789abcdef",
+					Name:                   tc.cfgName,
+					Provider:               core.RunTypeProvider,
+					Execution:              "task",
+					Cwd:                    "sub",
+					AllowMultipleInstances: true,
+					Extensions:             map[string]json.RawMessage{"build": json.RawMessage(tc.cfgBuildJSON)},
+					Availability:           &core.RunAvailability{Status: "unavailable", Code: "invalidConfiguration", Message: "matched-exact"},
+				}}
+				a.runBuildEntry(p, "entry-1")
+			})
+			awaitStateWithin(t, h, 5*time.Second, "runBuildEntry to run", func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			})
+
+			if tc.wantNotice != "" && !strings.Contains(lastNotice(h), tc.wantNotice) {
+				t.Fatalf("lastNotice = %q, want substring %q", lastNotice(h), tc.wantNotice)
+			}
+			if tc.wantNotice == "" && strings.Contains(lastNotice(h), "matched-exact") {
+				t.Fatalf("lastNotice = %q, must not match invalid candidate", lastNotice(h))
+			}
+			got := recorder.matching("app.background.operation_failed", "run_configuration_match")
+			if len(got) != tc.wantWarnLogs {
+				t.Fatalf("run_configuration_match warnings = %+v, want %d", got, tc.wantWarnLogs)
+			}
+			if tc.wantWarnLogs > 0 && got[0].level != core.LevelWarn {
+				t.Fatalf("run_configuration_match level = %v, want WARN", got[0].level)
+			}
+		})
 	}
 }

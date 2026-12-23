@@ -2003,7 +2003,11 @@ func (a *App) runBuildEntry(p *project, entryID string) {
 	for index := range instance.Model.Run {
 		entry := &instance.Model.Run[index]
 		if entry.ID == entryID && entry.RunType != nil {
-			if id, ok := p.generatedRunTypeConfigurationID(*entry); ok {
+			id, ok, err := p.generatedRunTypeConfigurationID(*entry)
+			if err != nil {
+				a.backgroundFailed("run_configuration_match", err)
+			}
+			if ok {
 				a.runConfiguration(p, id)
 				return
 			}
