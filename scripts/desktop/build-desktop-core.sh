@@ -529,7 +529,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Do not release until both have merged and the pins have been refreshed and retested.
 # Core main #394: git.lineHistory traces uncommitted edits through the line they replaced (#3390).
 # Follow-up branch (pending merge): changes.primaryRow names the traced line inside a block.
-PINNED_CORE_REVISION="34c66e4104c96f3fe53c6845d60ef97e01109c14"
+# Follow-up branch (pending merge): ui.terminalProviders[].icon names a provider in the picker.
+PINNED_CORE_REVISION="32627395960f3cbc7d522c6fce3e81c56d0eabff"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

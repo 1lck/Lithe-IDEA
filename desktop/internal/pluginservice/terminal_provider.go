@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 )
 
 // TerminalProviderOptions belongs to one workspace/session generation. Supplying
@@ -51,6 +52,11 @@ type TerminalProviderInfo struct {
 	ProviderID string
 	Title      string
 	Version    string
+	// Package is the installed package directory, read only.
+	Package string
+	// IconHost names a host icon; Icon instead names read-only package resources.
+	IconHost string
+	Icon     pluginicons.Declaration
 }
 
 func terminalLibraryExt() string {
@@ -71,6 +77,16 @@ func (s *Service) EnabledTerminalProviders(ctx context.Context) ([]TerminalProvi
 		return nil, err
 	}
 	snapshot, readErr := s.ReadInstalled(ctx, entries)
+	providers := snapshot.TerminalProviders()
+	if len(providers) == 0 {
+		return nil, errors.Join(readErr, snapshot.catalogErr, ctx.Err())
+	}
+	return providers, nil
+}
+
+// TerminalProviders lists the providers EnabledTerminalProviders does from an installation
+// already read.
+func (snapshot InstalledSnapshot) TerminalProviders() []TerminalProviderInfo {
 	ext := terminalLibraryExt()
 	var providers []TerminalProviderInfo
 	for i, installed := range snapshot.manifests {
@@ -79,9 +95,6 @@ func (s *Service) EnabledTerminalProviders(ctx context.Context) ([]TerminalProvi
 			continue
 		}
 		for _, provider := range declared.TerminalProviders {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
 			if path.Ext(provider.NativeView.Library) != ext {
 				continue
 			}
@@ -102,18 +115,21 @@ func (s *Service) EnabledTerminalProviders(ctx context.Context) ([]TerminalProvi
 			if title == "" {
 				title = owner.ID
 			}
-			providers = append(providers, TerminalProviderInfo{
+			info := TerminalProviderInfo{
 				PluginID:   owner.ID,
 				ProviderID: provider.ID,
 				Title:      title,
 				Version:    owner.Version,
-			})
+				Package:    owner.Path,
+			}
+			if icon := provider.Icon; icon != nil {
+				info.IconHost = icon.Host
+				info.Icon = pluginicons.Declaration{Path: icon.Path, DarkPath: icon.DarkPath, Mode: icon.Mode}
+			}
+			providers = append(providers, info)
 		}
 	}
-	if len(providers) == 0 {
-		return nil, errors.Join(readErr, snapshot.catalogErr)
-	}
-	return providers, nil
+	return providers
 }
 
 // OpenTerminalSettings verifies admission for an enabled terminal provider

@@ -20,6 +20,9 @@ func TestBundledCatalogAddressesTheShippedIcon(t *testing.T) {
 	if got, ok := s.BundledIcon(*catalog[0].Icon); !ok || string(got) != svg {
 		t.Fatalf("icon = %q, %v", got, ok)
 	}
+	if got, ok := s.ShippedIcon("dev.lithe.test.drawn"); !ok || string(got) != svg {
+		t.Fatalf("shipped icon = %q, %v", got, ok)
+	}
 	for _, address := range []string{"", "https://example.com/icon.svg", bundledIconScheme + "dev.lithe.test.plain", bundledIconScheme + "dev.lithe.test.unknown"} {
 		if _, ok := s.BundledIcon(address); ok {
 			t.Fatalf("%q resolved to a shipped icon", address)

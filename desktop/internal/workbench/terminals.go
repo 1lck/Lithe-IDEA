@@ -29,6 +29,9 @@ const (
 	// otherwise the width of its title.
 	terminalChipMinWidth = 72
 	terminalChipMaxWidth = 168
+	// terminalChipPluginWidth is what a tab that also names its terminal plugin may take beyond
+	// that: the plugin comes last, so it is what a narrower tab would cut off.
+	terminalChipPluginWidth = 96
 	// terminalChipIcon is the size of the icon in a tab, and terminalChipGap the room
 	// between the icon, the title and the close button.
 	terminalChipIcon = 14
@@ -54,8 +57,12 @@ type terminal struct {
 	dir      string
 	view     *termview.View
 	provider string
-	declared bool
-	area     gfx.Rect
+	// explicit is the provider the user asked for when opening this terminal, until it has
+	// started once: no other one may take its place. using is the provider it last ran with,
+	// which a restart prefers over the user's default.
+	explicit, using *core.TerminalProviderPreference
+	declared        bool
+	area            gfx.Rect
 	// find is the terminal's Find bar (terminal_find.go).
 	find terminalFind
 	// refocusGrid returns focus to the grid on its first frame after Find closes.
@@ -80,7 +87,6 @@ type terminal struct {
 // terminalSet is the terminals of a project and where each one is placed. The zero value is
 // a project with no terminal and is safe to use.
 type terminalSet struct {
-	provider *core.TerminalProviderPreference
 	// list is every terminal, in the order they were opened, wherever it is placed.
 	list []*terminal
 	// next, nextGroup and nextNode are the last terminal id, editor group number and split
@@ -387,7 +393,12 @@ func dockable(member string) bool {
 // The tool window's group is made if the state has none, so a project is never without
 // the group the tool window's tabs are listed in.
 func (a *App) newTerminal(p *project, shell string) *terminal {
-	options := terminalOptions{shell: shell, activate: true}
+	return a.openTerminalWith(p, shell, nil)
+}
+
+// openTerminalWith is newTerminal in provider; nil follows the user's default.
+func (a *App) openTerminalWith(p *project, shell string, provider *core.TerminalProviderPreference) *terminal {
+	options := terminalOptions{shell: shell, provider: provider, activate: true}
 	if p.standalone {
 		if d := a.selectedEditorDocument(); d != nil {
 			options.dir = filepath.Dir(d.path)
@@ -400,6 +411,8 @@ func (a *App) newTerminal(p *project, shell string) *terminal {
 // selection. A user's terminal leaves everything but shell unset.
 type terminalOptions struct {
 	shell string
+	// provider is the terminal provider to run in; nil follows the user's default.
+	provider *core.TerminalProviderPreference
 	// args is the program's argument list: nil runs the shell menu's way, an empty
 	// slice runs it with none.
 	args           []string
@@ -470,7 +483,7 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		Zoom:           a.zoomTerminalWheel,
 		Started:        options.started,
 	}
-	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin}
+	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin, explicit: options.provider}
 	a.configureTerminal(p, t, &config)
 	config.OpenLink = func(target string) { a.openTerminalLink(p, t, target, true) }
 	config.OpenTextLink = func(target string) { a.openTerminalLink(p, t, target, false) }
@@ -635,7 +648,7 @@ func (a *App) dropTab(member string, target dropTarget) {
 	}
 }
 
-// terminalTitle is the name on a terminal's tab: the plugin's title, or "Local (n)".
+// terminalTitle is the name of a terminal: the plugin's title, or "Local (n)".
 func (a *App) terminalTitle(t *terminal) string {
 	if t.title != "" {
 		return t.title

@@ -145,7 +145,7 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 	}
 	if id, ok := memberTerminal(member); ok {
 		if t := p.terms.find(id); t != nil {
-			return a.terminalTitle(t), icons.SquareTerminal, true
+			return a.terminalTabTitle(t), icons.SquareTerminal, true
 		}
 		return "", gfx.Icon{}, false
 	}

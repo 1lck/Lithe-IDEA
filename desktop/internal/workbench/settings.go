@@ -559,7 +559,7 @@ func (a *App) openMarketplacePlugin(surface actionSurface, pluginID string) {
 // openTerminalSettings shows the settings window on its Terminal page, where the shell new
 // terminals run is picked.
 func (a *App) openTerminalSettings(surface actionSurface) {
-	if a.term.shells.settings {
+	if len(a.terminalPlugins.list) > 0 {
 		a.openSettingsPage(surface, settingsTerminal)
 	}
 }
@@ -670,7 +670,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
-		if a.application == nil || (page == settingsTerminal && !a.term.shells.settings) {
+		if a.application == nil || (page == settingsTerminal && len(a.terminalPlugins.list) == 0) {
 			return
 		}
 		// A failed resolution is logged and leaves the zero values, as editor preferences do.

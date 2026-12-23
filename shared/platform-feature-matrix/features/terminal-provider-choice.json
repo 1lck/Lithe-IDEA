@@ -1,0 +1,42 @@
+{
+  "id": "terminal-provider-choice",
+  "area": "工作台",
+  "group": "终端",
+  "capability": "启用多个终端插件时，在新建终端菜单中按图标和名称选择插件打开终端并记为默认，标签显示所用插件名称",
+  "owner": "Terminal",
+  "verification": "启用两个终端插件，从终端工具窗口的下拉菜单分别用两个插件新建终端，确认标签带各自的插件名、菜单勾选最近成功启动的插件；点“+”沿用默认且不再询问；重启应用后默认保留；重启标签沿用原插件；停用默认插件后新终端回退到另一个，标签不再带插件名。运行 TestTerminalPluginChosenFromMenu。",
+  "notes": "只启用一个终端插件时界面不变。远程工作区的“+”沿用默认，没有选择菜单。拒绝加载的插件不会成为默认。插件未声明图标时用客户端随包图标，再没有则用通用终端图标；标签只显示名称。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/terminal_plugins.go",
+      "desktop/internal/workbench/terminal_plugins_test.go",
+      "desktop/internal/workbench/terminal_provider.go",
+      "desktop/internal/workbench/terminal_shells.go",
+      "desktop/internal/pluginservice/terminal_provider.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/terminal_plugins.go",
+      "desktop/internal/workbench/terminal_plugins_test.go",
+      "desktop/internal/workbench/terminal_provider.go",
+      "desktop/internal/workbench/terminal_shells.go",
+      "desktop/internal/pluginservice/terminal_provider.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/terminal_plugins.go",
+      "desktop/internal/workbench/terminal_plugins_test.go",
+      "desktop/internal/workbench/terminal_provider.go",
+      "desktop/internal/workbench/terminal_shells.go",
+      "desktop/internal/pluginservice/terminal_provider.go"
+    ]
+  }
+}
