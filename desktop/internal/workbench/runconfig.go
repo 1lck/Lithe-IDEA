@@ -19,11 +19,12 @@ import (
 // thread reads or writes it.
 type runConfigState struct {
 	// generation rejects the answer of a refresh another one replaced.
-	generation uint64
-	loading    bool
-	list       []core.RunConfiguration
-	selected   string
-	failure    string
+	generation    uint64
+	refreshCancel context.CancelFunc
+	loading       bool
+	list          []core.RunConfiguration
+	selected      string
+	failure       string
 	// hidden counts the saved configurations left out of list because nothing here starts
 	// them, so an empty list can say so: user entries of another provider, and saved entries
 	// Core reports as orphaned because they no longer match a generated configuration, such as
@@ -189,15 +190,20 @@ func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (str
 	return fallback, fallback != ""
 }
 
-// refreshRunConfigurations has Core generate the runs the loaded models declare and
-// resolve the configurations again. Nothing is written into the workspace. It runs
-// without any loaded model too, so built-in process runs list and start while no
-// build plugin works.
+// refreshRunConfigurations inspects root's run configuration state through Core,
+// regenerates the in-memory generated layer only when missing or stale for the
+// current provider snapshot, and resolves the effective configurations again.
+// Nothing is written into the workspace. It runs without any loaded model too,
+// so built-in process runs list and start while no build plugin works.
 func (a *App) refreshRunConfigurations(p *project) {
 	if p == nil {
 		return
 	}
 	s := &p.runConfigs
+	if s.refreshCancel != nil {
+		s.refreshCancel()
+		s.refreshCancel = nil
+	}
 	s.generation++
 	generation := s.generation
 	s.loading = true
@@ -206,7 +212,9 @@ func (a *App) refreshRunConfigurations(p *project) {
 	if loaded {
 		data, err := json.Marshal(runs)
 		if err != nil {
+			a.backgroundFailed("run_configuration_refresh", err)
 			s.loading, s.failure = false, err.Error()
+			a.settleTitleAction(p)
 			return
 		}
 		snapshot = data
@@ -214,11 +222,26 @@ func (a *App) refreshRunConfigurations(p *project) {
 		snapshot = json.RawMessage("[]")
 	}
 	root, kernel := p.root, a.kernel
-	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+	s.refreshCancel = a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		if snapshot != nil {
-			if _, err := kernel.GenerateRunConfigurations(ctx, root, snapshot); err != nil {
+			inspected, err := kernel.InspectRunConfigurations(ctx, core.RunConfigInspectRequest{
+				Root:         root,
+				ProviderRuns: snapshot,
+			})
+			if err != nil {
 				return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
 			}
+			if inspected.NeedsGeneration() {
+				if err := ctx.Err(); err != nil {
+					return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
+				}
+				if _, err := kernel.GenerateRunConfigurations(ctx, root, snapshot); err != nil {
+					return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
+				}
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
 		}
 		resolved, err := kernel.ResolveRunConfigurations(ctx, root, a.runConfigPlugins(ctx))
 		return func(a *App) { a.finishRunConfigurations(p, generation, resolved, err) }
@@ -230,11 +253,17 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	if generation != s.generation {
 		return
 	}
+	s.refreshCancel = nil
 	s.loading = false
 	defer a.settleTitleAction(p)
 	a.loadRunConfigPins(p)
 	a.loadRunConfigTypes(p, false)
 	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			a.backgroundFailed("run_configuration_refresh", err)
+		} else {
+			// log-exempt: 用户取消：项目关闭或被新刷新取代时不再记录运行配置刷新失败。
+		}
 		s.failure = err.Error()
 		s.reveal, s.start, s.startAction = "", "", titleActionNone
 		return

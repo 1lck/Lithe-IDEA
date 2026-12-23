@@ -167,17 +167,9 @@ func (r RunConfiguration) RunTypeReference() (RunTypeKey, bool) {
 // RunConfigResolution is what `runConfig.resolve` returns: the effective
 // configurations, Core's findings about them and the default one.
 type RunConfigResolution struct {
-	Configurations []RunConfiguration `json:"configurations"`
-	Diagnostics    []struct {
-		ID   string `json:"id,omitempty"`
-		Code string `json:"code"`
-		// Path is the workspace-relative file a diagnostic about a whole saved document
-		// names, such as a plugin's TOML document that cannot be read; Core left the
-		// configurations it holds out.
-		Path    string `json:"path,omitempty"`
-		Message string `json:"message"`
-	} `json:"diagnostics"`
-	DefaultRunConfiguration *string `json:"defaultRunConfiguration"`
+	Configurations          []RunConfiguration    `json:"configurations"`
+	Diagnostics             []RunConfigDiagnostic `json:"diagnostics"`
+	DefaultRunConfiguration *string               `json:"defaultRunConfiguration"`
 	// SortAlphabetically says Configurations are listed by name; otherwise they come in
 	// the order the user placed them on this machine.
 	SortAlphabetically bool `json:"sortAlphabetically"`
