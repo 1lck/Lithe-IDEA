@@ -806,6 +806,7 @@ var payloadOnlyCommands = map[string]bool{
 	"lsp.activationPolicy":                    true,
 	"lsp.builtinCompletions":                  true,
 	"lsp.builtinHover":                        true,
+	"lsp.builtinNavigation":                   true,
 	"markdown.outline":                        true,
 	"plugins.hostApi.authorize":               true,
 	"plugins.hostApi.describe":                true,

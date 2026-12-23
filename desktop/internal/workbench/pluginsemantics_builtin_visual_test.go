@@ -112,3 +112,87 @@ func TestVisualBuiltinHover(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualBuiltinNavigation captures the built-in current-file definition chooser
+// (F12) and References tool window fallback (Shift+F12) in light and dark themes
+// across English and Simplified Chinese.
+func TestVisualBuiltinNavigation(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run("definition-"+theme+"-"+language, func(t *testing.T) {
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, map[string]string{"theme": theme}); err != nil {
+					t.Fatal(err)
+				}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1000, 640
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(t.TempDir())
+				const source = "let rocketFuel = 1\nlet rocketFuel = 2\nlet total = rocketFuel\n"
+				_, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", source)
+				d.languageID = "swift"
+				d.view.GoToNavigation(2, 15, false)
+				h.redraw()
+				if err := h.driver.Key(gfx.KeyF12, 0); err != nil {
+					t.Fatalf("press F12: %v", err)
+				}
+				awaitStateWithin(t, h, 3*time.Second, "built-in definition chooser", func() bool {
+					return h.app.semantics.definition.open && len(h.app.semantics.definition.targets) == 2 && h.shows("main.swift:1:5")
+				})
+				h.redraw()
+				if err := session.Screenshot(filepath.Join(out, "builtin-navigation-definition-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+
+			t.Run("references-"+theme+"-"+language, func(t *testing.T) {
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, map[string]string{"theme": theme}); err != nil {
+					t.Fatal(err)
+				}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1000, 640
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(t.TempDir())
+				const source = "let rocketFuel = 1\nlet reserve = rocketFuel\nreturn rocketFuel\n"
+				_, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", source)
+				d.languageID = "swift"
+				d.view.GoToNavigation(1, 17, false)
+				h.redraw()
+				if err := h.driver.Key(gfx.KeyF12, gfx.ModifierShift); err != nil {
+					t.Fatalf("press Shift+F12: %v", err)
+				}
+				awaitStateWithin(t, h, 3*time.Second, "built-in references tool window", func() bool {
+					return h.app.chrome.isOpen(catalogIndex[itemReferences]) &&
+						h.app.editor.refs.linesLoaded &&
+						len(h.app.editor.refs.targets) == 3
+				})
+				h.redraw()
+				if err := session.Screenshot(filepath.Join(out, "builtin-navigation-references-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
