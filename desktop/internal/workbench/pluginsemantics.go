@@ -1781,17 +1781,19 @@ func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) 
 			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
 		})
 		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动或关闭流程移除，过期结果直接丢弃。
+				return
+			}
 			if err != nil {
 				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置补全。
 				if !errors.Is(err, context.Canceled) {
 					a.backgroundFailed("builtin_completion", err)
 				}
-				if a.removePending(pending) {
-					a.closeSemanticCompletion()
-				}
+				a.closeSemanticCompletion()
 				return
 			}
-			if !a.removePending(pending) || a.project != p || p.docs.find(d.id) != d ||
+			if a.project != p || p.docs.find(d.id) != d ||
 				!d.view.TextSnapshot().Same(snapshot) || !completionPositionCurrent(d, revision, line, column) || d.view.ReadOnly() {
 				return
 			}

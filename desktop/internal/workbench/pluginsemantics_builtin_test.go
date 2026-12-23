@@ -253,7 +253,7 @@ func TestBuiltinCompletionYieldsToLanguageServerAndProvider(t *testing.T) {
 		if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "struct RocketShip {}\nlet r = Roc\n", 0)) {
 			t.Fatal("failed to update fixture text")
 		}
-		// Unregister the fixture's completion provider by leaving no server starting after discovery ends.
+		// No completion provider is registered; fall back only after server discovery finds none.
 		language := f.d.languageID
 		preparation := beginCompletionLanguageDiscovery(f)
 		f.d.view.GoToNavigation(1, 11, false)
@@ -347,7 +347,7 @@ func TestBuiltinCompletionDropsStaleAndCancelsOnCaretMoveOrClose(t *testing.T) {
 		if err := h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
 			t.Fatal(err)
 		}
-		awaitSignalWithin(t, h, 3*time.Second, kernel.started, "built-in completion started")
+		awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in completion started")
 		d.view.GoToNavigation(0, 0, false)
 		close(kernel.release)
 		awaitStateWithin(t, h, 3*time.Second, "stale completion settled", func() bool {
@@ -373,7 +373,7 @@ func TestBuiltinCompletionDropsStaleAndCancelsOnCaretMoveOrClose(t *testing.T) {
 		if err := h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
 			t.Fatal(err)
 		}
-		awaitSignalWithin(t, h, 3*time.Second, kernel.started, "built-in completion started")
+		awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in completion started")
 		if !d.view.ApplyTextChange(editorview.PrepareTextChange(d.view.TextSnapshot(), "struct RocketShip {}\nlet r = Rock\n", 33)) {
 			t.Fatal("failed to edit document while completion was pending")
 		}
@@ -391,7 +391,6 @@ func TestBuiltinCompletionDropsStaleAndCancelsOnCaretMoveOrClose(t *testing.T) {
 			t.Run(mode, func(t *testing.T) {
 				started := make(chan struct{}, 2)
 				canceled := make(chan struct{}, 1)
-				first := make(chan struct{})
 				kernel := &gatedBuiltinKernel{
 					testKernel: &testKernel{Client: core.NewClient()},
 					fn: func(ctx context.Context, _ core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error) {
@@ -415,8 +414,7 @@ func TestBuiltinCompletionDropsStaleAndCancelsOnCaretMoveOrClose(t *testing.T) {
 				if !h.app.startBuiltinCompletion(p, d, 1, 11) {
 					t.Fatal("first startBuiltinCompletion failed")
 				}
-				awaitSignalWithin(t, h, 3*time.Second, started, "first built-in completion started")
-				close(first)
+				awaitValueWithin(t, h, 3*time.Second, started, "first built-in completion started")
 				if mode == "replace" {
 					if !h.app.startBuiltinCompletion(p, d, 1, 11) {
 						t.Fatal("second startBuiltinCompletion failed")
@@ -425,8 +423,7 @@ func TestBuiltinCompletionDropsStaleAndCancelsOnCaretMoveOrClose(t *testing.T) {
 				} else {
 					h.app.closeProject()
 				}
-				awaitSignalWithin(t, h, 3*time.Second, canceled, "in-flight built-in completion canceled")
-				<-first
+				awaitValueWithin(t, h, 3*time.Second, canceled, "in-flight built-in completion canceled")
 			})
 		}
 	})
@@ -471,21 +468,5 @@ func TestBuiltinCompletionLogsNonCancelErrorAndExemptsCancel(t *testing.T) {
 				t.Fatalf("logs for %v = %+v (len=%d), want %d", tc.err, got, len(got), tc.wantCount)
 			}
 		})
-	}
-}
-
-func awaitSignalWithin(t *testing.T, h *harness, timeout time.Duration, ch <-chan struct{}, description string) {
-	t.Helper()
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-ch:
-			return
-		case <-deadline.C:
-			t.Fatalf("%s did not happen before the deadline", description)
-		default:
-			h.driver.Pump()
-		}
 	}
 }

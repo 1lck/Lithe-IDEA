@@ -75,7 +75,7 @@ func TestBuiltinCompletionsExcludesExactMatchAndKeywords(t *testing.T) {
 func TestBuiltinCompletionsHandlesUTF16SurrogatesAndCRLF(t *testing.T) {
 	client := NewClient()
 	ctx := testContext(t)
-	// "🚀" occupies 2 UTF-16 code units; " = Ro" is 5 units, so end column is 2 + 5 = 7.
+	// "// " is 3 UTF-16 units, "🚀" is 2 units, and " = Ro" is 5 units (end column 10).
 	source := "struct RocketShip {}\r\n// 🚀 = Ro\r\n"
 	items, err := client.BuiltinCompletions(ctx, LspBuiltinCompletionRequest{
 		FilePath: "emoji.swift",
