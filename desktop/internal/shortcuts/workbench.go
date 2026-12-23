@@ -118,10 +118,15 @@ func (o Overrides) availableWorkbenchDefaults(action Action) []keymap.Chord {
 }
 
 func (o Overrides) claimedByActiveAction(chord keymap.Chord) bool {
-	name := chord.Name()
+	name := encodedKeyName(chord)
+	legacy := chord.Name()
 	for id, keys := range o {
 		for _, encoded := range keys {
-			if len(encoded) < len(name) || !strings.EqualFold(encoded[len(encoded)-len(name):], name) {
+			matches := len(encoded) >= len(name) && strings.EqualFold(encoded[len(encoded)-len(name):], name)
+			if !matches && legacy != name {
+				matches = len(encoded) >= len(legacy) && strings.EqualFold(encoded[len(encoded)-len(legacy):], legacy)
+			}
+			if !matches {
 				continue
 			}
 			if stored, ok := Decode(encoded); ok && stored == chord {

@@ -322,25 +322,43 @@ func TestKeymapConflictCheckUsesCoreForChordsSpacePlusAndMouse(t *testing.T) {
 		})
 	}
 
-	// Space is checked directly because shortcuts.Encode still emits a trailing space that
-	// keymap.schemes.reduce rejects on initial page load (tracked separately as a follow-up).
-	t.Run("space_conflict_check", func(t *testing.T) {
+	t.Run("space", func(t *testing.T) {
 		spaceChord := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+		secondSpace := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt | gfx.ModifierShift, Char: ' '}
+		var writes []shortcuts.Overrides
 		var reported []string
 		keys := shortcuts.Overrides(nil).With(owner.ID, []keymap.Chord{spaceChord})
 		w := newWindow(NewController(Options{
+			SetKeymap:     func(value shortcuts.Overrides) { writes = append(writes, value) },
 			SettingsError: func(operation string, err error) { reported = append(reported, operation) },
-		}), Values{})
+		}), Values{Keymap: keys})
 		w.sess.page = pageKeymap
 		openWindow(t, w).pump()
 
-		msg, blocked := w.checkKeymapConflict(action, keys, []keymap.Chord{spaceChord})
-		want := w.text.Keymap.Conflict(shortcuts.Text(w.text, spaceChord), owner.Title(w.text))
-		if !blocked || msg != want || len(reported) != 0 {
-			t.Fatalf("space conflict = (%q, %v), want (%q, true), errors=%v", msg, blocked, want, reported)
+		if w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("initial load with space binding failed: scheme=%q errors=%v", w.scheme.failure, reported)
 		}
-		if msg, blocked := w.checkKeymapConflict(action, keys, []keymap.Chord{free}); blocked || msg != "" || len(reported) != 0 {
-			t.Fatalf("free chord with space owner = (%q, %v), want (\"\", false), errors=%v", msg, blocked, reported)
+		w.recordChord(action, nil, spaceChord)
+		want := w.text.Keymap.Conflict(shortcuts.Text(w.text, spaceChord), owner.Title(w.text))
+		if w.keymap.message != want || w.keymap.messageFor != action.ID {
+			t.Fatalf("conflict message = %q (for %q), want %q (for %q)", w.keymap.message, w.keymap.messageFor, want, action.ID)
+		}
+		if len(writes) != 0 || len(reported) != 0 {
+			t.Fatalf("unexpected writes=%v or errors=%v", writes, reported)
+		}
+
+		w.recordChord(action, nil, secondSpace)
+		if w.keymap.message != "" || w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("saving space chord failed: msg=%q scheme=%q errors=%v", w.keymap.message, w.scheme.failure, reported)
+		}
+		if len(writes) != 1 || !slices.Equal(writes[0].Effective(action), []keymap.Chord{secondSpace}) {
+			t.Fatalf("saved space writes = %v, want [%v]", writes, secondSpace)
+		}
+		if got := w.sess.values.Keymap[action.ID]; !slices.Equal(got, []string{"ctrl+alt+shift+space"}) {
+			t.Fatalf("stored space chord = %v, want [ctrl+alt+shift+space]", got)
+		}
+		if !w.reduceScheme(core.KeymapSchemeRequest{}) || w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("reload after saving space failed: scheme=%q errors=%v", w.scheme.failure, reported)
 		}
 	})
 }

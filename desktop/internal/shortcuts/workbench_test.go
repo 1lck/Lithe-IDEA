@@ -6,6 +6,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -97,6 +98,16 @@ func TestBuiltinKeymapsUseBindableCatalogKeys(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestClaimedByActiveActionMatchesCanonicalAndLegacySpace(t *testing.T) {
+	space := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+	for _, encoded := range []string{"ctrl+alt+space", "ctrl+alt+ "} {
+		o := Overrides{"settings.open": {encoded}}
+		if !o.claimedByActiveAction(space) {
+			t.Fatalf("claimedByActiveAction missed %q", encoded)
 		}
 	}
 }
