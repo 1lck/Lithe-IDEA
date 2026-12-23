@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/ui"
 )
@@ -71,7 +72,7 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 		if len(dropped) > 0 {
 			values, readErr = readDroppedBuildOptions(ctx, kernel, prefs, root, instance, dropped)
 		}
-		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
+		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
 		if readErr != nil {
 			if safeErr := buildLogError(readErr); safeErr != nil {
 				a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
@@ -142,9 +143,9 @@ func sameWorkspaceRoot(left, right string) bool {
 }
 
 func (a *App) readBuildInstanceRuntimes(p *project, instance buildInstance, session, generation int) {
-	tool, messages := buildSystemName(&instance), a.text.Build
+	kernel, tool, messages := a.kernel, buildSystemName(&instance), a.text.Build
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
+		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
 		if planErr != nil {
 			if safeErr := buildLogError(planErr); safeErr != nil {
 				a.backgroundFailedIn(ctx, "build_options_runtime", safeErr)
@@ -166,12 +167,15 @@ func (a *App) readBuildInstanceRuntimes(p *project, instance buildInstance, sess
 
 // resolveBuildRuntimes is the build tool, named tool, and each runtime it runs on, resolved through the
 // candidates Core orders for the instance, the same lookup a build makes but without its version probes.
-func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, instance buildInstance, tool string, messages i18n.BuildMessages) ([]buildRuntimeView, error) {
-	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, kernel Kernel, instance buildInstance, tool string, messages i18n.BuildMessages) ([]buildRuntimeView, error) {
+	if kernel == nil {
+		return nil, errors.New("build options kernel is unavailable")
+	}
+	settings, err := pluginsettings.New(kernel, a.globalToolchainRoot()).Load(ctx, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
-	invocation, err := a.kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +234,8 @@ func readDroppedBuildOptions(ctx context.Context, kernel Kernel, prefs buildpref
 	if err := json.Unmarshal(storage.Local, &local); err != nil {
 		return nil, err
 	}
-	if len(bytes.TrimSpace(local.Document)) == 0 {
+	trimmed := bytes.TrimSpace(local.Document)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 		return nil, errors.New("build.resolveStoredOptions returned no local document")
 	}
 	var options []buildDroppedOption

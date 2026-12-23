@@ -179,8 +179,9 @@ type BuildResolvedChoice struct {
 
 // ValidateBuildProjectOptions validates and normalizes a persisted v1 team Build options
 // document through Core's pure payload command build.projectOptions without reading or writing
-// any file. Values belonging to inactive plugins are preserved; malformed documents fail with
-// plugin.build.invalidOptionsDocument.
+// any file. Values belonging to inactive plugins are preserved; syntactically invalid JSON
+// bytes fail during request encoding, while schema-invalid valid JSON documents (and empty or
+// nil input, sent as JSON null) fail with plugin.build.invalidOptionsDocument.
 func (c *Client) ValidateBuildProjectOptions(ctx context.Context, document json.RawMessage) (json.RawMessage, error) {
 	const command = "build.projectOptions"
 	if len(bytes.TrimSpace(document)) == 0 {

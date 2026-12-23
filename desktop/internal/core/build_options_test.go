@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -560,7 +559,7 @@ func TestValidateBuildProjectOptionsBoundsAndPayloadOnly(t *testing.T) {
 	}
 
 	// Disconnected remote workspace context still validates locally without a session.
-	remoteCtx := WithRemoteWorkspace(context.Background(), NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
+	remoteCtx := WithRemoteWorkspace(ctx, NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
 	if _, err := client.ValidateBuildProjectOptions(remoteCtx, json.RawMessage(`{"version":1.0,"systems":{}}`)); err != nil {
 		t.Fatalf("disconnected remote workspace validation failed: %v", err)
 	}

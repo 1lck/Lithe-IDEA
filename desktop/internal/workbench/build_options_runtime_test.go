@@ -310,7 +310,42 @@ func (k *recordingBuildProjectOptionsKernel) ValidateBuildProjectOptions(ctx con
 	return k.testKernel.ValidateBuildProjectOptions(ctx, document)
 }
 
+type malformedLocalStorageKernel struct {
+	*testKernel
+	local json.RawMessage
+}
+
+func (k *malformedLocalStorageKernel) ResolveStoredBuildOptions(_ context.Context, _, _ json.RawMessage) (core.BuildStoredOptions, error) {
+	return core.BuildStoredOptions{Local: k.local}, nil
+}
+
+type gatingBuildRuntimeKernel struct {
+	*testKernel
+	settingsGate atomic.Pointer[blockingGate]
+	planCalls    atomic.Int32
+}
+
+func (k *gatingBuildRuntimeKernel) ReadPluginSettingsState(ctx context.Context, manifest json.RawMessage, scope, source *string, localization *core.PluginSettingsLocalizationRequest) (core.PluginSettingsState, error) {
+	if gate := k.settingsGate.Load(); gate != nil {
+		if err := gate.SignalAndWait(ctx); err != nil {
+			return core.PluginSettingsState{}, err
+		}
+	}
+	return k.testKernel.ReadPluginSettingsState(ctx, manifest, scope, source, localization)
+}
+
+func (k *gatingBuildRuntimeKernel) PlanBuildInvocation(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildInvocationRequest) (core.BuildInvocation, error) {
+	k.planCalls.Add(1)
+	return k.testKernel.PlanBuildInvocation(ctx, manifest, buildSystemID, request)
+}
+
 func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T) {
+	timedCtx := func(t *testing.T) context.Context {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		t.Cleanup(cancel)
+		return ctx
+	}
 	writeTeamOptions := func(t *testing.T, root, content string) {
 		t.Helper()
 		teamPath := filepath.Join(root, filepath.FromSlash(buildprefs.TeamFile))
@@ -330,7 +365,7 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 		}
 		writeTeamOptions(t, p.root, `{"version":1.0,"systems":{"fixture-profiles":{"options":{"legacyHome":"/team/fixture"}}}}`)
 		local := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/local/fixture"}}}}}`)
-		if err := buildprefs.WriteLocal(context.Background(), h.app.buildPrefsStore(), p.root, local); err != nil {
+		if err := buildprefs.WriteLocal(timedCtx(t), h.app.buildPrefsStore(), p.root, local); err != nil {
 			t.Fatal(err)
 		}
 		h.app.requestBuildReload(p)
@@ -394,7 +429,7 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				h, p, prefs, kernel, log, _ := openBuildOptionLoggingHarness(t, treeOptionsToolbarManifest)
-				if err := buildprefs.WriteLocal(context.Background(), prefs, p.root, json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/local/fixture"}}}}}`)); err != nil {
+				if err := buildprefs.WriteLocal(timedCtx(t), prefs, p.root, json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/local/fixture"}}}}}`)); err != nil {
 					t.Fatal(err)
 				}
 				runPosted(t, h, func(a *App) { a.reloadBuildSystems(p) })
@@ -406,7 +441,7 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 
 				writeTeamOptions(t, p.root, tc.team)
 				instance := *p.selectedBuildInstance()
-				got, err := readDroppedBuildOptions(context.Background(), kernel, prefs, p.root, instance, []string{"legacyHome"})
+				got, err := readDroppedBuildOptions(timedCtx(t), kernel, prefs, p.root, instance, []string{"legacyHome"})
 				var rejection *core.MarketplaceRejection
 				if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
 					t.Fatalf("readDroppedBuildOptions(%s) err = %v, want plugin.build.invalidOptionsDocument", tc.name, err)
@@ -415,7 +450,10 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 					t.Fatalf("readDroppedBuildOptions(%s) returned %+v, want nil", tc.name, got)
 				}
 
-				runPosted(t, h, func(a *App) { a.openBuildOptions(p, p.selectedBuildInstance()) })
+				runPosted(t, h, func(a *App) {
+					a.performed("build.options.open", surfaceButton)
+					a.openBuildOptions(p, p.selectedBuildInstance())
+				})
 				awaitStateWithin(t, h, 10*time.Second, "dialog settles with rejected team document", func() bool {
 					e := &p.build.options
 					return e.open && !e.loading && e.runtimesLoaded
@@ -424,7 +462,11 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 				if len(p.build.options.dropped) != 0 {
 					t.Fatalf("dialog showed dropped options %+v for invalid team doc %s", p.build.options.dropped, tc.name)
 				}
-				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", "", 1)
+				openOp := log.lastPerformedOp("build.options.open")
+				if openOp == "" {
+					t.Fatalf("missing app.action.performed op for build.options.open (%s)", tc.name)
+				}
+				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", openOp, 1)
 			})
 		}
 	})
@@ -454,11 +496,11 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 				})
 				h.settle()
 
-				if err := buildprefs.WriteLocal(context.Background(), prefs, p.root, tc.local); err != nil {
+				if err := buildprefs.WriteLocal(timedCtx(t), prefs, p.root, tc.local); err != nil {
 					t.Fatal(err)
 				}
 				instance := *p.selectedBuildInstance()
-				got, err := readDroppedBuildOptions(context.Background(), kernel, prefs, p.root, instance, []string{"legacyHome"})
+				got, err := readDroppedBuildOptions(timedCtx(t), kernel, prefs, p.root, instance, []string{"legacyHome"})
 				var rejection *core.MarketplaceRejection
 				if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
 					t.Fatalf("readDroppedBuildOptions(%s) err = %v, want plugin.build.invalidOptionsDocument", tc.name, err)
@@ -467,7 +509,10 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 					t.Fatalf("readDroppedBuildOptions(%s) returned %+v, want nil", tc.name, got)
 				}
 
-				runPosted(t, h, func(a *App) { a.openBuildOptions(p, p.selectedBuildInstance()) })
+				runPosted(t, h, func(a *App) {
+					a.performed("build.options.open", surfaceButton)
+					a.openBuildOptions(p, p.selectedBuildInstance())
+				})
 				awaitStateWithin(t, h, 10*time.Second, "dialog settles with rejected local document", func() bool {
 					e := &p.build.options
 					return e.open && !e.loading && e.runtimesLoaded
@@ -476,15 +521,108 @@ func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T)
 				if len(p.build.options.dropped) != 0 {
 					t.Fatalf("dialog showed dropped options %+v for invalid local doc %s", p.build.options.dropped, tc.name)
 				}
-				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", "", 1)
+				openOp := log.lastPerformedOp("build.options.open")
+				if openOp == "" {
+					t.Fatalf("missing app.action.performed op for build.options.open (%s)", tc.name)
+				}
+				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", openOp, 1)
+			})
+		}
+	})
+
+	t.Run("malformed-local-document-from-core", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			local json.RawMessage
+		}{
+			{name: "empty", local: json.RawMessage(`{}`)},
+			{name: "null", local: json.RawMessage(`{"document":null}`)},
+			{name: "non-object", local: json.RawMessage(`{"document":[]}`)},
+			{name: "invalid-json", local: json.RawMessage(`{"document":{bad}}`)},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				kernel := &malformedLocalStorageKernel{
+					testKernel: &testKernel{Client: core.NewClient()},
+					local:      tc.local,
+				}
+				got, err := readDroppedBuildOptions(timedCtx(t), kernel, nil, t.TempDir(), buildInstance{BuildSystemID: "fixture-profiles", Root: "."}, []string{"legacyHome"})
+				if err == nil || got != nil {
+					t.Fatalf("readDroppedBuildOptions(%s) = (%+v, %v), want (nil, error)", tc.name, got, err)
+				}
 			})
 		}
 	})
 
 	t.Run("nil-kernel-rejected", func(t *testing.T) {
-		got, err := readDroppedBuildOptions(context.Background(), nil, nil, t.TempDir(), buildInstance{BuildSystemID: "fixture-profiles", Root: "."}, []string{"legacyHome"})
+		got, err := readDroppedBuildOptions(timedCtx(t), nil, nil, t.TempDir(), buildInstance{BuildSystemID: "fixture-profiles", Root: "."}, []string{"legacyHome"})
 		if err == nil || got != nil {
 			t.Fatalf("readDroppedBuildOptions(nil kernel) = (%+v, %v), want (nil, error)", got, err)
+		}
+	})
+}
+
+func TestBuildOptionsResolveRuntimesUsesCapturedKernel(t *testing.T) {
+	capturedKernel := &gatingBuildRuntimeKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h, p := openTreeOptionsProjectWith(t, capturedKernel, treeOptionsRuntimeManifest)
+	if err := os.WriteFile(filepath.Join(p.root, "fixturew"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.app.toolchainResolve = func(_ context.Context, _, _, tool, _ string) (core.ToolchainSelection, error) {
+		if tool != "fixture-runtime" {
+			return core.ToolchainSelection{}, nil
+		}
+		return core.ToolchainSelection{Executable: "/opt/fixture-runtime/bin/run", Version: "21.0.2", Layer: "global"}, nil
+	}
+	h.clickNamed(h.instanceOptions(p))
+	awaitStateWithin(t, h, 10*time.Second, "initial dialog runtimes loaded", func() bool {
+		e := &p.build.options
+		return e.open && !e.loading && e.runtimesLoaded && len(e.runtimes) == 2
+	})
+	h.settle()
+
+	replacementKernel := &gatingBuildRuntimeKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	beforePlanCalls := capturedKernel.planCalls.Load()
+	gate := newBlockingGate(t)
+	capturedKernel.settingsGate.Store(gate)
+	defer func() {
+		capturedKernel.settingsGate.Store(nil)
+		gate.Release()
+	}()
+
+	var gen int
+	runPosted(t, h, func(a *App) {
+		e := &p.build.options
+		e.runtimesGeneration++
+		gen = e.runtimesGeneration
+		e.runtimesLoaded = false
+		a.readBuildInstanceRuntimes(p, *p.selectedBuildInstance(), e.session, gen)
+	})
+	gate.AwaitStarted(t, "ReadPluginSettingsState")
+	runPosted(t, h, func(a *App) {
+		a.kernel = replacementKernel
+	})
+	gate.Release()
+	awaitStateWithin(t, h, 10*time.Second, "runtime refresh finishes with captured kernel", func() bool {
+		e := &p.build.options
+		return e.runtimesLoaded && e.runtimesGeneration == gen && len(e.runtimes) == 2
+	})
+	capturedKernel.settingsGate.Store(nil)
+	runPosted(t, h, func(a *App) {
+		a.kernel = capturedKernel
+	})
+	if got := capturedKernel.planCalls.Load(); got != beforePlanCalls+1 {
+		t.Fatalf("capturedKernel PlanBuildInvocation calls = %d, want %d", got, beforePlanCalls+1)
+	}
+	if got := replacementKernel.planCalls.Load(); got != 0 {
+		t.Fatalf("replacementKernel PlanBuildInvocation calls = %d, want 0", got)
+	}
+
+	t.Run("nil-kernel-rejected", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		got, err := h.app.resolveBuildRuntimes(ctx, p, nil, *p.selectedBuildInstance(), "Fixture Build", h.app.text.Build)
+		if err == nil || got != nil {
+			t.Fatalf("resolveBuildRuntimes(nil kernel) = (%+v, %v), want (nil, error)", got, err)
 		}
 	})
 }
