@@ -35,7 +35,7 @@ func (a *App) remoteSearchChanged(p *project, names []string, resync bool) {
 	if resync || !available {
 		a.invalidateSearchWarm(p)
 	}
-	if s := &p.search; s.watch != nil && s.watchReady {
+	if s := &p.search; s.watch != nil && s.watchReady && !s.want.openFiles {
 		s.watchAvailable = available
 		if resync {
 			s.pending, s.fullResync = nil, true

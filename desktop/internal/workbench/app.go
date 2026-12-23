@@ -333,6 +333,7 @@ type Kernel interface {
 	SearchWorkspace(ctx context.Context, request core.WorkspaceSearchRequest) ([]core.WorkspaceSearchMatch, error)
 	SearchWorkspacePage(ctx context.Context, request core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error)
 	CountWorkspaceSearch(ctx context.Context, request core.WorkspaceSearchRequest) (core.WorkspaceSearchCounts, error)
+	SearchTextBatch(ctx context.Context, request core.SearchTextBatchRequest) ([]core.SearchTextBatchFile, error)
 	WarmWorkspaceSearch(ctx context.Context, request core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error)
 	InvalidateWorkspaceSearch(ctx context.Context, root string) error
 	FilterWorkspaceChanges(ctx context.Context, paths []string) ([]string, error)

@@ -824,6 +824,7 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 	if !virtual {
 		a.noteRecentFile(p, d, "opened")
 	}
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // placeEditorMember opens member, a file's, a Diff tab's, a viewer tab's or the LSP Logs tab's,
@@ -1408,6 +1409,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	a.releaseFileMenuDiffDocument(p, d.id)
 	a.focusSelected(p, group)
 	d.abortPendingChecks()
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // Once the document is removed, a queued or in-flight disk check can no
