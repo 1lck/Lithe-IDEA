@@ -13,20 +13,9 @@ import (
 	"github.com/vivaui/viva/keymap"
 )
 
-// keymapConflictEncode encodes chord in the format accepted by Core's keymap.analyzeConflicts.
-// Viva's Chord.Name emits a literal space (" ") for Space, which Core's whitespace splitter
-// would reject as an empty key, so Space is written as "space".
-func keymapConflictEncode(c keymap.Chord) string {
-	encoded := shortcuts.Encode(c)
-	if c.Char == ' ' {
-		return strings.TrimSuffix(encoded, " ") + "space"
-	}
-	return encoded
-}
-
 // keymapConflictKey matches Core's canonical key string produced by parse_step for chord.
 func keymapConflictKey(c keymap.Chord) string {
-	return strings.ToLower(keymapConflictEncode(c))
+	return strings.ToLower(shortcuts.Encode(c))
 }
 
 // keymapConflictLayers builds the two-layer request for Core keymap.analyzeConflicts:
@@ -39,7 +28,7 @@ func keymapConflictLayers(actionID string, keys shortcuts.Overrides, candidates 
 		for _, chord := range keys.Effective(action) {
 			base = append(base, core.KeymapBindingEntry{
 				Command: action.ID,
-				Key:     keymapConflictEncode(chord),
+				Key:     shortcuts.Encode(chord),
 			})
 		}
 	}
@@ -49,7 +38,7 @@ func keymapConflictLayers(actionID string, keys shortcuts.Overrides, candidates 
 	for _, chord := range candidates {
 		override.Entries = append(override.Entries, core.KeymapBindingEntry{
 			Command: actionID,
-			Key:     keymapConflictEncode(chord),
+			Key:     shortcuts.Encode(chord),
 		})
 	}
 	return []core.KeymapBindingLayer{{Entries: base}, override}

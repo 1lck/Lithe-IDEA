@@ -260,3 +260,43 @@ func TestImportPreservedPresetKeysDisplaceWithoutConflict(t *testing.T) {
 		t.Fatalf("customized preset key did not conflict: %+v", p)
 	}
 }
+
+func TestImportCanonicalKeyAliasesAndSpace(t *testing.T) {
+	catalog := []Action{
+		{ID: "editor.find", Keys: []string{"ctrl+enter"}},
+		{ID: "navigate.gotoLine", Keys: []string{"ctrl+page_up"}},
+		{ID: "search.findAction", Keys: []string{"ctrl+page_down"}},
+		{ID: "debug.toggleBreakpoint", Keys: []string{"ctrl+space"}},
+	}
+	for _, tc := range []struct {
+		name, format, input, want string
+	}{
+		{"vscode_enter", "vscode", `[{"command":"actions.find","key":"ctrl+enter"}]`, "ctrl+enter"},
+		{"vscode_return", "vscode", `[{"command":"actions.find","key":"ctrl+return"}]`, "ctrl+enter"},
+		{"vscode_pageup", "vscode", `[{"command":"actions.find","key":"ctrl+pageup"}]`, "ctrl+page_up"},
+		{"vscode_page_up", "vscode", `[{"command":"actions.find","key":"ctrl+page_up"}]`, "ctrl+page_up"},
+		{"vscode_pagedown", "vscode", `[{"command":"actions.find","key":"ctrl+pagedown"}]`, "ctrl+page_down"},
+		{"vscode_page_down", "vscode", `[{"command":"actions.find","key":"ctrl+page_down"}]`, "ctrl+page_down"},
+		{"vscode_space", "vscode", `[{"command":"actions.find","key":"ctrl+space"}]`, "ctrl+space"},
+		{"idea_enter", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl ENTER"/></action></keymap>`, "ctrl+enter"},
+		{"idea_return", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl RETURN"/></action></keymap>`, "ctrl+enter"},
+		{"idea_page_up", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl PAGE_UP"/></action></keymap>`, "ctrl+page_up"},
+		{"idea_pageup", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl PAGEUP"/></action></keymap>`, "ctrl+page_up"},
+		{"idea_page_down", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl PAGE_DOWN"/></action></keymap>`, "ctrl+page_down"},
+		{"idea_pagedown", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl PAGEDOWN"/></action></keymap>`, "ctrl+page_down"},
+		{"idea_space", "idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl SPACE"/></action></keymap>`, "ctrl+space"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Parse(tc.format, tc.input, catalog)
+			if err != nil {
+				t.Fatalf("Parse failed: %v", err)
+			}
+			if len(p.Skipped) != 0 {
+				t.Fatalf("unexpected skipped rules: %+v", p.Skipped)
+			}
+			if got := p.Proposal["editor.find"]; !reflect.DeepEqual(got, []string{tc.want}) {
+				t.Fatalf("editor.find = %v, want [%s]", got, tc.want)
+			}
+		})
+	}
+}

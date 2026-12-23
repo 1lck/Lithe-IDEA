@@ -340,8 +340,18 @@ var modifierNames = []struct {
 	{gfx.ModifierMeta, "meta"},
 }
 
+func encodedKeyName(c keymap.Chord) string {
+	name := c.Name()
+	if name == " " {
+		return "space"
+	}
+	return name
+}
+
 // Encode is how the settings file keeps a chord: its modifiers then its key name,
-// joined by "+" ("meta+shift+o", "f5"). The key "+" itself ends the text.
+// joined by "+" ("meta+shift+o", "ctrl+alt+space", "f5"). Space is written as
+// "space" rather than a literal space so Core's whitespace-delimited binding grammar
+// accepts saved schemes. The key "+" itself ends the text.
 func Encode(c keymap.Chord) string {
 	var parts []string
 	for _, m := range modifierNames {
@@ -349,10 +359,11 @@ func Encode(c keymap.Chord) string {
 			parts = append(parts, m.name)
 		}
 	}
-	return strings.Join(append(parts, c.Name()), "+")
+	return strings.Join(append(parts, encodedKeyName(c)), "+")
 }
 
 // Decode reads what Encode wrote; ok is false for text that is not a bindable chord.
+// A literal space (" ") is still accepted for compatibility with older settings files.
 func Decode(text string) (keymap.Chord, bool) {
 	var modifiers gfx.Modifiers
 	for {
@@ -372,6 +383,9 @@ func Decode(text string) (keymap.Chord, bool) {
 			return keymap.Chord{}, false
 		}
 		text = text[index+1:]
+	}
+	if text == "space" {
+		text = " "
 	}
 	c, ok := keymap.Parse(modifiers, text)
 	if !ok || !Bindable(c) {

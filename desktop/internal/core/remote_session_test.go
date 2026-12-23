@@ -213,6 +213,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
 		"keymap.analyzeConflicts",
+		"keymap.modifierGestureStep",
+		"keymap.schemes.reduce",
+		"keymap.workbenchActions",
 		"lsp.activationPolicy",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
@@ -337,6 +340,15 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		}},
 	}); err != nil || len(conflicts.Conflicts) != 1 || !slices.Equal(conflicts.Conflicts[0].Commands, []string{"a", "b"}) {
 		t.Fatalf("AnalyzeKeymapConflicts with detached remote workspace = %+v, %v, want conflict [a b]", conflicts, err)
+	}
+	if wk, err := client.WorkbenchKeymap(detachedCtx, KeymapPlatform(), KeymapDebugState{}); err != nil || len(wk.Defaults) == 0 {
+		t.Fatalf("WorkbenchKeymap with detached remote workspace = %+v, %v, want defaults", wk, err)
+	}
+	if state, triggered, err := client.ModifierGestureStep(detachedCtx, nil, ModifierGestureEvent{Kind: "flags", Shift: true}, 1.0); err != nil || len(state) == 0 || triggered {
+		t.Fatalf("ModifierGestureStep with detached remote workspace = %s, %v, %v", state, triggered, err)
+	}
+	if scheme, err := client.ReduceKeymapSchemes(detachedCtx, KeymapSchemeRequest{Current: map[string][]string{"search.files": {"meta+f"}}}); err != nil || scheme.State.Active != "default" {
+		t.Fatalf("ReduceKeymapSchemes with detached remote workspace = %+v, %v, want default active", scheme, err)
 	}
 }
 

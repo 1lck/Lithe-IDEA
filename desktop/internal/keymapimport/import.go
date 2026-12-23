@@ -202,7 +202,7 @@ func canonical(text string) (string, bool) {
 		modifiers = append(modifiers, name)
 		rest = tail
 	}
-	aliases := map[string]string{"enter": "return", "esc": "escape", "backquote": "`", "back_space": "backspace", "page_up": "pageup", "page_down": "pagedown", "equals": "=", "minus": "-", "slash": "/", "comma": ",", "period": ".", "open_bracket": "[", "close_bracket": "]", "back_slash": "\\", "semicolon": ";", "quote": "'"}
+	aliases := map[string]string{"return": "enter", "esc": "escape", "backquote": "`", "back_space": "backspace", "pageup": "page_up", "pagedown": "page_down", "equals": "=", "minus": "-", "slash": "/", "comma": ",", "period": ".", "open_bracket": "[", "close_bracket": "]", "back_slash": "\\", "semicolon": ";", "quote": "'"}
 	if value, ok := aliases[rest]; ok {
 		rest = value
 	}
