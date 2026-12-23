@@ -310,8 +310,16 @@ func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 				if p.commit.busy {
 					return
 				}
+				normalized, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+				if !ok {
+					return
+				}
+				paths := stagedPaths(normalized)
+				if len(paths) == 0 {
+					return
+				}
 				a.performed("git.unstageAll", surfaceContextMenu)
-				a.writeStaging(p, false, staged)
+				a.writeStaging(p, false, paths)
 			})
 		}
 		if len(committable) > 0 || stageable || len(staged) > 0 {
@@ -364,6 +372,10 @@ func stagingPaths(changes []core.GitChange) []string {
 // staged entries, then opens the Commit tool window on its Changes tab.
 func (a *App) commitTreeBatchChanges(p *project, changes []core.GitChange) {
 	if a.project != p || p == nil || len(changes) == 0 || p.commit.busy {
+		return
+	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
 		return
 	}
 	paths := stagingPaths(changes)

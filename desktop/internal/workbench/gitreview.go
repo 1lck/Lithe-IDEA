@@ -357,7 +357,11 @@ func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) 
 	if _, ok := a.reviewKernel(); !ok || p == nil || len(changes) == 0 || p.review.rollback.busy {
 		return
 	}
-	p.review.rollback = rollbackState{open: true, root: root, changes: changes}
+	normalized, ok := a.normalizeGitChanges(p, root, changes)
+	if !ok || len(normalized) == 0 {
+		return
+	}
+	p.review.rollback = rollbackState{open: true, root: root, changes: normalized}
 }
 
 // closeRollbackDialog dismisses the rollback confirmation when no rollback is running.

@@ -219,6 +219,7 @@ type Kernel interface {
 	EditorDropTargets(ctx context.Context, query core.EditorDropQuery) (core.EditorDropRules, error)
 	ReduceRowSelection(ctx context.Context, rows []string, selection core.RowSelection, action core.RowAction) (core.RowSelectionResult, error)
 	GitRollbackTargets(ctx context.Context, changes []core.GitChange, selection core.RowSelection) ([]core.GitChange, error)
+	GitNormalizeChangeTargets(ctx context.Context, targets []core.GitChangeTarget) ([]int, error)
 	ProjectTreeRows(ctx context.Context, query core.ProjectTreeQuery) (core.ProjectTreeRows, error)
 	GitStage(ctx context.Context, root string, paths []string) error
 	GitClone(ctx context.Context, root, source, destination string) error

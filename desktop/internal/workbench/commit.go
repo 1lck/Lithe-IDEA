@@ -673,6 +673,10 @@ func (a *App) stageChanges(p *project, changes []core.GitChange, surface actionS
 	if p.commit.busy || !p.listsReady() {
 		return
 	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
+		return
+	}
 	if allStaged(changes) {
 		if paths := stagedPaths(changes); len(paths) > 0 {
 			a.performed("git.unstageAll", surface)

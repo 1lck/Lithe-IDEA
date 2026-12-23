@@ -501,6 +501,10 @@ func (a *App) activateChangeList(p *project, id string) {
 
 // moveToChangeList moves changes to the list id.
 func (a *App) moveToChangeList(p *project, changes []core.GitChange, id string) {
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok {
+		return
+	}
 	p.lists.clearSelection()
 	files := changeListFiles(p.git.repositoryRoot(p.root), changes)
 	a.changeListAction(p, "git.changelists.move", core.ChangeListAction{Type: "move", ID: id, Files: &files}, nil, nil)
@@ -513,15 +517,18 @@ func (a *App) openChangeListDialog(p *project, dialog changeListDialog, move []c
 	if l.running && l.dialog != changeListNoDialog {
 		return
 	}
-	l.dialog, l.nameError, l.move = dialog, "", nil
+	var moveFiles []core.ChangeListFile
+	if dialog == changeListCreate && len(move) > 0 {
+		normalized, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), move)
+		if !ok {
+			return
+		}
+		moveFiles = changeListFiles(p.git.repositoryRoot(p.root), normalized)
+	}
+	l.dialog, l.nameError, l.move = dialog, "", moveFiles
 	l.target = l.activeID()
 	l.name.SetText("")
-	switch dialog {
-	case changeListCreate:
-		if len(move) > 0 {
-			l.move = changeListFiles(p.git.repositoryRoot(p.root), move)
-		}
-	case changeListRename:
+	if dialog == changeListRename {
 		if list, ok := l.list(l.target); ok {
 			l.name.SetText(list.Name)
 		}
