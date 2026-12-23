@@ -79,6 +79,9 @@ const (
 	installedBuild
 	installedDebug
 	installedInterface
+	installedNativeUI
+	installedWebView
+	installedDeclarativeUI
 	installedUpdates
 	installedOfficial
 	installedCommunity
@@ -90,7 +93,7 @@ const (
 
 // installedFilterTokens are what the user types after "/" to pick a filter.
 // i18n-exempt: identifier: slash filter command tokens
-var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "update", "official", "community", "local", "unknown", "disabled"}
+var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "native", "webview", "declarative", "update", "official", "community", "local", "unknown", "disabled"}
 
 // installedFilterTitle is a filter chip's words.
 func installedFilterTitle(language i18n.Language, filter int) string {
@@ -103,6 +106,12 @@ func installedFilterTitle(language i18n.Language, filter int) string {
 		return i18n.Shared(language, "native.debug")
 	case installedInterface:
 		return i18n.Shared(language, "native.interface")
+	case installedNativeUI:
+		return i18n.Shared(language, "desktop.plugins.interfaceNative")
+	case installedWebView:
+		return i18n.Shared(language, "desktop.plugins.interfaceWeb")
+	case installedDeclarativeUI:
+		return i18n.Shared(language, "desktop.plugins.interfaceDeclarative")
 	case installedUpdates:
 		return i18n.Shared(language, "native.updates")
 	case installedOfficial:
@@ -298,7 +307,14 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 	case installedDebug:
 		return has(CapabilityDebugger)
 	case installedInterface:
-		return has(CapabilityToolWindow, CapabilityCommand)
+		// A plugin that only draws on a settings page or in a terminal has an interface too.
+		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityCommand)
+	case installedNativeUI:
+		return slices.Contains(fact.Interfaces, PluginInterfaceNative)
+	case installedWebView:
+		return slices.Contains(fact.Interfaces, PluginInterfaceWeb)
+	case installedDeclarativeUI:
+		return slices.Contains(fact.Interfaces, PluginInterfaceView)
 	case installedUpdates:
 		_, update := w.installedUpdate(fact)
 		return update
@@ -373,7 +389,7 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 			w.installedSlashMenu(language)
 			return
 		}
-		ui.Row().FillWidth().Gap(6).Children(func() {
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
 			source, filter := s.source, s.filter
 			title := func(n int) string { return installedFilterTitle(language, n) }
 			ui.Select(&source, []int{installedAll, installedOfficial, installedCommunity, installedLocal, installedUnknown}, func(n int) string {
@@ -382,7 +398,8 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 				}
 				return title(n)
 			}).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.pluginSource"))
-			ui.Select(&filter, []int{installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface, installedUpdates, installedDisabled}, title).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.filterResults"))
+			ui.Select(&filter, []int{installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface, installedNativeUI, installedWebView, installedDeclarativeUI, installedUpdates, installedDisabled}, title).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.filterResults"))
+			w.infoButton(i18n.Shared(language, "desktop.plugins.interfaceHelp"))
 			if source != s.source || filter != s.filter {
 				s.source, s.filter = source, filter
 				s.list.ScrollTo(0, ui.ListStart)
@@ -968,6 +985,8 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 		return i18n.Shared(language, "native.command")
 	case CapabilityVersionControl:
 		return i18n.Shared(language, "native.versionControl")
+	case CapabilityTerminal:
+		return i18n.Shared(language, "desktop.plugins.capabilityTerminal")
 	case CapabilityAgent:
 		return i18n.Shared(language, "desktop.plugins.capabilityAgent")
 	}

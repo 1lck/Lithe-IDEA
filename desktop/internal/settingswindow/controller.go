@@ -992,6 +992,9 @@ type PluginFacts struct {
 	Capabilities []PluginCapability
 	// Settings counts the settings and setting actions the manifest declares.
 	Settings int
+	// Interfaces are the ways the plugin draws its own interface, each one of the
+	// PluginInterface constants.
+	Interfaces []string
 	// Source is where the package came from, one of the PluginSource constants, and
 	// empty when no approval is recorded for this version.
 	Source string
@@ -1039,6 +1042,16 @@ const (
 	PluginSourceMarketplace = "marketplace"
 )
 
+// The ways a plugin draws its own interface, in the words Core's summary uses.
+const (
+	// PluginInterfaceNative is a native library the host loads from the package.
+	PluginInterfaceNative = "nativeView"
+	// PluginInterfaceWeb is a page shown in a web view.
+	PluginInterfaceWeb = "web"
+	// PluginInterfaceView is a tree of JSON nodes the backend returns and the host draws.
+	PluginInterfaceView = "view"
+)
+
 // PluginCapability is one thing an installed plugin provides, as its manifest declares it.
 type PluginCapability struct {
 	// Kind is one of the Capability constants.
@@ -1072,6 +1085,7 @@ const (
 	CapabilityToolWindow      = "toolWindow"
 	CapabilityCommand         = "command"
 	CapabilityVersionControl  = "versionControl"
+	CapabilityTerminal        = "terminalProvider"
 	// CapabilityAgent is an agent of the API-45 agents section; its CLI is the missing command
 	// the card offers to install.
 	CapabilityAgent = "agent"
