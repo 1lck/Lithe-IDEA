@@ -324,6 +324,9 @@ func (a *App) documentInput(p *project, d *document) {
 		if newTop, ok := d.gutterPeekAnchorTop(); ok && (!d.gutter.peekAnchorValid || math.Abs(float64(newTop-d.gutter.peekAnchorTop)) > 0.5) {
 			a.invalidator.Invalidate()
 		}
+		if newTop, ok := p.lineHistory.lineHistoryAnchorTop(d); ok && math.Abs(float64(newTop-p.lineHistory.anchorTop)) > 0.5 {
+			a.invalidator.Invalidate()
+		}
 		a.syncViewportColorDecorations(p, d)
 		if prefs.InlayHints && previousArea != dc.Rect {
 			nextFirst, nextLast, ok := v.VisibleLineRange()

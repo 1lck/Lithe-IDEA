@@ -474,6 +474,7 @@ func (a *App) overlays() {
 		a.navigationPopup()
 		a.semanticPopups()
 		a.gitGutterPeekOverlay(a.project)
+		a.lineHistoryOverlay(a.project)
 		a.gitBlameHoverOverlay(a.project)
 	}
 	if p := a.project; p != nil {

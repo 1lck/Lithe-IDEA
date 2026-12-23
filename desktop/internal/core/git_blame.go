@@ -54,21 +54,43 @@ type LineHistoryCommit struct {
 	PreviousPath   string             `json:"previousPath,omitempty"`
 	CompareBase    string             `json:"compareBase"`
 	RelevantRanges []LineHistoryRange `json:"relevantRanges"`
+	// Changes is what the commit did to the traced lines.
+	Changes LineHistoryChanges `json:"changes"`
+}
+
+// LineHistoryChanges is a list of changed lines Core bounds; Truncated says that there are more.
+type LineHistoryChanges struct {
+	Rows      []GitDiffRow `json:"rows"`
+	Truncated bool         `json:"truncated"`
 }
 
 // LineHistoryUnmapped is a traced line Core could not map onto the base commit: Kind is
-// "new" for an inserted line and "unreliable" for a rewritten one.
+// "new" for an inserted line and "unreliable" for a rewritten one, whose Reason is "ambiguous"
+// when several replaced lines fit it and "dissimilar" when none does.
 type LineHistoryUnmapped struct {
-	Line int    `json:"line"`
-	Kind string `json:"kind"`
+	Line   int    `json:"line"`
+	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// LineHistoryRewritten is a traced line with an uncommitted edit: its history is that of line
+// RevisionLine of the base commit, which it replaced.
+type LineHistoryRewritten struct {
+	Line         int `json:"line"`
+	RevisionLine int `json:"revisionLine"`
 }
 
 // LineHistory is the commits that touched a line range, newest first.
 type LineHistory struct {
 	BaseCommit    string                `json:"baseCommit"`
 	UnmappedLines []LineHistoryUnmapped `json:"unmappedLines"`
-	Commits       []LineHistoryCommit   `json:"commits"`
-	Truncated     bool                  `json:"truncated"`
+	// RewrittenLines are the lines traced through the committed line they edit.
+	RewrittenLines []LineHistoryRewritten `json:"rewrittenLines"`
+	// LocalChanges is what the editor changed in the traced lines since the base commit, with the
+	// replaced lines Core could not match to an unreliable one as removals.
+	LocalChanges LineHistoryChanges  `json:"localChanges"`
+	Commits      []LineHistoryCommit `json:"commits"`
+	Truncated    bool                `json:"truncated"`
 }
 
 // LineHistoryRequest traces lines StartLine..EndLine (one-based, inclusive) of Content, the

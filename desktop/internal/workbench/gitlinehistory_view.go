@@ -1,83 +1,315 @@
 package workbench
 
 import (
-	"strconv"
-	"time"
+	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/vivaui/viva/components"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
-// drawLineHistoryDialog declares the line history of the editor: the commits that touched the
-// traced lines, newest first, with the lines Core could not map onto the base commit. A click
-// on a commit opens the diff of the file at that commit. State and the trace are in
-// gitlinehistory.go.
-func (a *App) drawLineHistoryDialog(p *project) {
+const (
+	lineHistoryMinWidth = 320
+	lineHistoryMaxWidth = 680
+	// lineHistoryMaxHeight is about ten one-line commits; more of them scroll.
+	lineHistoryMaxHeight = 260
+	lineHistoryRowHeight = 24
+	// lineHistoryPreviewRows is the most uncommitted lines the popover shows above the commits.
+	lineHistoryPreviewRows = 3
+	lineHistoryNumberWidth = 30
+	// lineHistoryTextLimit is the most bytes of a line the popover lays out: it shows the start of
+	// a line and cuts the rest at its edge.
+	lineHistoryTextLimit = 400
+)
+
+// lineHistoryAnchorTop is the top of the last traced line in d, under which the popover stands.
+func (h *lineHistoryState) lineHistoryAnchorTop(d *document) (float32, bool) {
+	if !h.open || d == nil || h.doc != d.id || d.lastArea.Height <= 0 || d.view.LineHeight() <= 0 {
+		return 0, false
+	}
+	return d.view.LineTop(h.end - 1), true
+}
+
+// lineHistoryOverlay declares the line history as a popover in the text, under the traced lines:
+// a line for the uncommitted edit, then a line for each commit, newest first. It takes no room
+// from the editor. State and the trace are in gitlinehistory.go.
+func (a *App) lineHistoryOverlay(p *project) {
+	if p == nil || !p.lineHistory.open {
+		return
+	}
 	h := &p.lineHistory
-	lang := a.language()
+	d := p.docs.find(h.doc)
+	if d == nil || p.selectedDocument(d.group) != d || d.view.Revision() != h.revision {
+		a.closeLineHistory(p)
+		return
+	}
+	top, ok := h.lineHistoryAnchorTop(d)
+	if !ok {
+		return
+	}
+	h.anchorTop = top
+	area := d.lastArea
+	left := max(area.X, d.view.TextLeft()-9)
+	top = min(max(top, area.Y), area.Bottom()-1)
+	bottom := min(max(h.anchorTop+d.view.LineHeight(), top+1), area.Bottom())
+	width := min(max(area.Right()-left-8, lineHistoryMinWidth), lineHistoryMaxWidth)
+	var anchor ui.Box
+	ui.Part("line-history-anchor")
+	ui.Stack().Fill().Children(func() {
+		anchor = ui.Row().Absolute().Left(left).Top(top).Width(width).Height(bottom - top)
+	})
+	spec := ui.PopoverSpec{
+		Side: components.PopoverBottom, Align: ui.Start, Offset: 2, Width: width, Padding: 4,
+		Instant: true, KeepOpenOnAnchor: true,
+	}
 	open := true
-	description := i18n.SharedFormat(lang, "desktop.lineHistory.lines", map[string]string{
-		"file":  h.path,
-		"start": strconv.Itoa(h.start),
-		"end":   strconv.Itoa(h.end),
-	})
-	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.lineHistory.title"), ui.ModalSpec{Description: description, Width: reviewDialogWidth, Height: reviewDialogHeight}, func() {
-		ui.Column().Fill().Gap(8).Children(func() {
-			if h.err != "" {
-				ui.Paragraph(h.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
-			}
-			a.drawLineHistoryNotes(h)
-			switch {
-			case h.busy:
-				a.gitEmpty(i18n.Shared(lang, "desktop.lineHistory.loading"))
-			case h.err != "":
-			case len(h.history.Commits) == 0:
-				a.gitEmpty(i18n.Shared(lang, "desktop.lineHistory.empty"))
-			default:
-				a.drawLineHistoryRows(p, h)
-			}
-		})
-	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
-			open = false
-		}
-	})
-	if closed || !open {
-		ui.After(func() { a.closeLineHistory(p) })
+	ui.Key("line-history")
+	ui.Popover(anchor, &open, spec, func() { a.drawLineHistory(p, h) })
+	if !open {
+		a.closeLineHistory(p)
 	}
 }
 
-// drawLineHistoryNotes declares what Core says about the trace beside its commits: a truncated
-// list, and the lines that have no history of their own.
-func (a *App) drawLineHistoryNotes(h *lineHistoryState) {
+// drawLineHistory declares what the popover holds.
+func (a *App) drawLineHistory(p *project, h *lineHistoryState) {
 	lang := a.language()
-	size := a.theme.Metrics.FontSizeS
-	if h.history.Truncated {
-		ui.Paragraph(i18n.Shared(lang, "desktop.lineHistory.truncated"), 2).FontSize(size).Color(a.colors.Subtle)
+	switch {
+	case h.busy:
+		ui.Row().FillWidth().Height(lineHistoryRowHeight).Items(ui.Center).PadX(6).Children(func() {
+			a.lineHistoryNote(i18n.Shared(lang, "desktop.lineHistory.loading"))
+		})
+		return
+	case h.err != "":
+		ui.Part("failure")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).PadX(6).PadY(2).Children(func() {
+			ui.Paragraph(i18n.SharedFormat(lang, "desktop.lineHistory.failed", map[string]string{"reason": h.err}), 4).
+				FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger).Grow(1).Shrink(1).MinWidth(0)
+			ui.Part("retry")
+			if ui.Button(i18n.Shared(lang, "desktop.lineHistory.retry")).Outline().Small().Shrink(0).Clicked() {
+				ui.After(func() { a.retryLineHistory(p) })
+			}
+		})
+		return
 	}
-	if inserted := unmappedLinesOf(h.history.UnmappedLines, "new"); inserted != "" {
-		ui.Paragraph(i18n.SharedFormat(lang, "desktop.lineHistory.inserted", map[string]string{"lines": inserted}), 2).FontSize(size).Color(a.colors.Subtle)
+	ui.Part("answer")
+	ui.Scroll().Scrollbars().FillWidth().MaxHeight(lineHistoryMaxHeight).Children(func() {
+		ui.Column().FillWidth().Children(func() {
+			a.drawLineHistoryHead(p, h)
+			for i, commit := range h.history.Commits {
+				ui.KeyInt(i)
+				a.drawLineHistoryCommit(p, h, commit)
+			}
+			if h.history.Truncated {
+				a.lineHistoryNote(i18n.Shared(lang, "desktop.lineHistory.truncated"))
+			}
+		})
+	})
+}
+
+// drawLineHistoryHead declares what stands over the commits: the uncommitted change, and the
+// lines without a history and why.
+func (a *App) drawLineHistoryHead(p *project, h *lineHistoryState) {
+	lang := a.language()
+	small := a.theme.Metrics.FontSizeS
+	history := &h.history
+	if rows := history.LocalChanges.Rows; len(rows) > 0 {
+		ui.Part("local")
+		ui.Row().FillWidth().Items(ui.Start).Gap(8).PadX(6).PadY(3).Radius(4).Background(a.colors.Accent.WithAlpha(0.08)).Children(func() {
+			ui.Text(i18n.Shared(lang, "desktop.lineHistory.uncommitted")).FontSize(small).Color(a.colors.Accent).Shrink(0)
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				for i, row := range rows {
+					if i == lineHistoryPreviewRows {
+						ui.Text("…").FontSize(small).Color(a.colors.Subtle)
+						break
+					}
+					a.drawLineHistoryChange(row)
+				}
+			})
+			if len(history.RewrittenLines) > 0 && len(history.Commits) > 0 {
+				ui.Text(i18n.Shared(lang, "desktop.lineHistory.beforeEdit")).FontSize(small).Color(a.colors.Subtle).Shrink(0)
+			}
+		})
 	}
-	if rewritten := unmappedLinesOf(h.history.UnmappedLines, "unreliable"); rewritten != "" {
-		ui.Paragraph(i18n.SharedFormat(lang, "desktop.lineHistory.rewritten", map[string]string{"lines": rewritten}), 2).FontSize(size).Color(a.colors.Subtle)
+	inserted := unmappedLinesOf(history.UnmappedLines, "new", "")
+	ambiguous := unmappedLinesOf(history.UnmappedLines, "unreliable", "ambiguous")
+	dissimilar := unmappedLinesOf(history.UnmappedLines, "unreliable", "dissimilar")
+	if inserted != "" || ambiguous != "" || dissimilar != "" {
+		ui.Part("notes")
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).PadX(6).PadY(3).Children(func() {
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				if inserted != "" {
+					a.lineHistoryNote(i18n.SharedFormat(lang, "desktop.lineHistory.inserted", map[string]string{"lines": inserted}))
+				}
+				if ambiguous != "" {
+					a.lineHistoryNote(i18n.SharedFormat(lang, "desktop.lineHistory.ambiguous", map[string]string{"lines": ambiguous}))
+				}
+				if dissimilar != "" {
+					a.lineHistoryNote(i18n.SharedFormat(lang, "desktop.lineHistory.dissimilar", map[string]string{"lines": dissimilar}))
+				}
+			})
+			if ambiguous != "" || dissimilar != "" {
+				ui.Part("file-history")
+				if ui.Button(i18n.Shared(lang, "desktop.lineHistory.fileHistory")).Link().Small().PadX(0).Shrink(0).Clicked() {
+					ui.After(func() { a.lineHistoryFileHistory(p) })
+				}
+			}
+		})
+	}
+	// The notes already say why there is nothing to list.
+	if len(history.Commits) == 0 && len(history.UnmappedLines) == 0 {
+		a.lineHistoryNote(i18n.Shared(lang, "desktop.lineHistory.empty"))
 	}
 }
 
-// drawLineHistoryRows declares the traced commits, one row each.
-func (a *App) drawLineHistoryRows(p *project, h *lineHistoryState) {
-	size := a.theme.Metrics.FontSizeS
-	ui.List(&h.list, len(h.history.Commits), func(row ui.ListRow) {
-		commit := h.history.Commits[row.Index]
-		when := time.Unix(commit.AuthorTime, 0).Format("2006-01-02")
-		row.Element.FillWidth().Height(reviewRowHeight + 6).Items(ui.Center).Gap(8).PadX(8).
-			Hover(ui.Look{}.Background(a.colors.Hover)).Children(func() {
-			ui.Text(shortHash(commit.Hash)).Mono().FontSize(size).Color(a.colors.Accent).Width(64).Shrink(0)
-			ui.Text(commit.Subject).FontSize(size).Ellipsis().Grow(1)
-			ui.Text(commit.AuthorName).FontSize(size).Color(a.colors.Subtle).Ellipsis().Width(120).Shrink(0)
-			ui.Text(when).FontSize(size).Color(a.colors.Subtle).Width(84).Shrink(0)
-		})
-		if row.Element.Clicked() {
-			ui.After(func() { a.openLineHistoryCommit(p, commit) })
+// lineHistoryNote declares small secondary text.
+func (a *App) lineHistoryNote(text string) {
+	ui.Paragraph(text, 4).FillWidth().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+}
+
+// drawLineHistoryCommit declares a commit on one line: what it changed, its subject, author, date
+// and hash. A click opens the lines around the change under it.
+func (a *App) drawLineHistoryCommit(p *project, h *lineHistoryState, commit core.LineHistoryCommit) {
+	lang := a.language()
+	small := a.theme.Metrics.FontSizeS
+	detail := h.details[commit.Hash]
+	expanded := detail != nil && detail.open
+	hash := shortHash(commit.Hash)
+	ui.Column().FillWidth().Children(func() {
+		label, chevron := i18n.SharedFormat(lang, "desktop.lineHistory.expand", map[string]string{"commit": hash}), icons.ChevronRight
+		if expanded {
+			label, chevron = i18n.SharedFormat(lang, "desktop.lineHistory.collapse", map[string]string{"commit": hash}), icons.ChevronDown
 		}
-	}).Scrollbars()
+		open := expanded
+		ui.Part("row")
+		row := ui.DisclosureBase(&open, label).FillWidth().Height(lineHistoryRowHeight).Items(ui.Center).Gap(8).PadX(6).Radius(4).
+			Hover(ui.Look{}.Background(a.colors.Hover)).
+			Focus(ui.Look{}.Ring(2, a.theme.Ring))
+		row.Children(func() {
+			ui.Icon(chevron).Size(10, 10).Color(a.colors.Subtle).Shrink(0)
+			if rows := commit.Changes.Rows; len(rows) > 0 {
+				ui.Row().Items(ui.Center).Gap(4).MaxWidthPercent(50).Shrink(1).MinWidth(0).Clip().Children(func() {
+					a.drawLineHistoryChange(rows[0])
+					if len(rows) > 1 {
+						ui.Text("…").FontSize(small).Color(a.colors.Subtle).Shrink(0)
+					}
+				})
+			}
+			ui.Text(commit.Subject).FontSize(small).Color(a.colors.Text).Ellipsis().Grow(1).Shrink(1).MinWidth(60)
+			ui.Text(truncateBlameAuthor(commit.AuthorName, 16)).FontSize(small).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(formatBlameDate(commit.AuthorTime)).FontSize(small).Color(a.colors.Subtle).Shrink(0)
+			ui.Text(hash).Mono().FontSize(small).Color(a.colors.Accent).Shrink(0)
+		})
+		if row.Changed() {
+			ui.After(func() { a.toggleLineHistoryCommit(p, commit) })
+		}
+		if !expanded {
+			return
+		}
+		rows, truncated := commit.Changes.Rows, commit.Changes.Truncated
+		if len(detail.rows) > 0 {
+			rows, truncated = detail.rows, detail.truncated
+		}
+		ui.Part("context")
+		ui.Column().FillWidth().PadX(6).PadY(4).Gap(4).Children(func() {
+			ui.Column().FillWidth().Radius(4).Background(a.colors.Editor).Clip().Children(func() {
+				for _, row := range rows {
+					a.drawLineHistoryRow(row)
+				}
+			})
+			if truncated {
+				a.lineHistoryNote(i18n.Shared(lang, "desktop.lineHistory.changesTruncated"))
+			}
+			if detail.err != "" {
+				ui.Paragraph(detail.err, 3).FillWidth().FontSize(small).Color(a.theme.Danger)
+			}
+			ui.Part("diff")
+			if ui.Button(i18n.Shared(lang, "desktop.lineHistory.openDiff")).Link().Small().PadX(0).Clicked() {
+				ui.After(func() { a.openLineHistoryCommit(p, commit) })
+			}
+		})
+	})
+}
+
+// drawLineHistoryChange declares a changed row on one line and without indentation: the old text
+// before the new one where they differ, the new text alone when they differ in several places.
+func (a *App) drawLineHistoryChange(row core.GitDiffRow) {
+	palette := a.diffPalette()
+	ui.Row().Items(ui.Center).Shrink(1).MinWidth(0).Clip().Children(func() {
+		if before, removed, added, after, ok := lineHistoryInline(row); ok {
+			a.lineHistoryCode(strings.TrimLeft(before, " \t"))
+			a.lineHistoryWord(removed, palette.removed).Strike()
+			a.lineHistoryCode(" → ")
+			a.lineHistoryWord(added, palette.added)
+			a.lineHistoryCode(after)
+			return
+		}
+		if row.Kind == "removal" {
+			a.lineHistoryWord("- "+strings.TrimLeft(row.Left, " \t"), palette.removed)
+			return
+		}
+		a.lineHistoryWord("+ "+strings.TrimLeft(row.Right, " \t"), palette.added)
+	})
+}
+
+// drawLineHistoryRow declares a row of a diff, a changed one as the old line over the new one.
+func (a *App) drawLineHistoryRow(row core.GitDiffRow) {
+	palette := a.diffPalette()
+	switch row.Kind {
+	case "changed", "removal":
+		a.drawLineHistoryLine(row.OldLine, "-", row.Left, row.LeftChanges, &palette.removed)
+		if row.Kind == "changed" {
+			a.drawLineHistoryLine(row.NewLine, "+", row.Right, row.RightChanges, &palette.added)
+		}
+	case "addition":
+		a.drawLineHistoryLine(row.NewLine, "+", row.Right, nil, &palette.added)
+	case "context":
+		a.drawLineHistoryLine(row.NewLine, " ", row.Text(), nil, nil)
+	}
+}
+
+// drawLineHistoryLine declares one line of code, tinted when it changed, with its changed
+// stretches tinted once more.
+func (a *App) drawLineHistoryLine(number *int, sign, text string, changes [][2]int, color *gfx.Color) {
+	line := ui.Row().FillWidth().Items(ui.Center).PadX(4).Clip()
+	if color != nil {
+		line.Background(color.WithAlpha(diffTint))
+	}
+	line.Children(func() {
+		ui.Text(lineNumber(number)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Width(lineHistoryNumberWidth).Shrink(0)
+		ui.Text(sign).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Width(16).Shrink(0)
+		if color == nil || len(changes) == 0 {
+			a.lineHistoryCode(text)
+			return
+		}
+		cuts := make([]int, 0, 2*len(changes))
+		for _, c := range changes {
+			cuts = append(cuts, c[0], c[1])
+		}
+		offsets := utf16ByteOffsets(text, cuts)
+		at := 0
+		for i := 0; i < len(offsets) && at < lineHistoryTextLimit; i += 2 {
+			a.lineHistoryCode(text[at:offsets[i]])
+			a.lineHistoryWord(text[offsets[i]:offsets[i+1]], *color)
+			at = offsets[i+1]
+		}
+		if at < lineHistoryTextLimit {
+			a.lineHistoryCode(text[at:])
+		}
+	})
+}
+
+// lineHistoryCode declares a stretch of code.
+func (a *App) lineHistoryCode(text string) ui.Box {
+	if len(text) > lineHistoryTextLimit {
+		text = strings.ToValidUTF8(text[:lineHistoryTextLimit], "")
+	}
+	return ui.Text(strings.ReplaceAll(text, "\t", "    ")).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Shrink(0)
+}
+
+// lineHistoryWord declares a changed stretch of code on a tint of color.
+func (a *App) lineHistoryWord(text string, color gfx.Color) ui.Box {
+	return a.lineHistoryCode(text).Background(color.WithAlpha(2 * diffTint)).Radius(3)
 }

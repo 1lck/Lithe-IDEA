@@ -34,9 +34,6 @@ func (a *App) reviewOverlays(p *project) {
 	if r.tools.open {
 		a.drawToolsDialog(p)
 	}
-	if p.lineHistory.open {
-		a.drawLineHistoryDialog(p)
-	}
 	if p.rebase.open {
 		a.drawRebaseDialog(p)
 	}
