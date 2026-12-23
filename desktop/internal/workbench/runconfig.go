@@ -214,6 +214,7 @@ func (a *App) refreshRunConfigurations(p *project) {
 		if err != nil {
 			a.backgroundFailed("run_configuration_refresh", err)
 			s.loading, s.failure = false, err.Error()
+			s.reveal, s.start, s.startAction = "", "", titleActionNone
 			a.settleTitleAction(p)
 			return
 		}

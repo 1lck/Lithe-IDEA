@@ -47,8 +47,6 @@ type inspectSpyKernel struct {
 	resolves     int
 	inspectErr   error
 	onInspect    func(ctx context.Context, call int)
-	onGenerate   func(call int)
-	inspectCtx   context.Context
 	firstStarted chan struct{}
 }
 
@@ -58,14 +56,11 @@ func (k *inspectSpyKernel) InspectRunConfigurations(ctx context.Context, request
 	call := k.inspects
 	err := k.inspectErr
 	hook := k.onInspect
-	if call == 1 {
-		k.inspectCtx = ctx
-		if k.firstStarted != nil {
-			select {
-			case <-k.firstStarted:
-			default:
-				close(k.firstStarted)
-			}
+	if call == 1 && k.firstStarted != nil {
+		select {
+		case <-k.firstStarted:
+		default:
+			close(k.firstStarted)
 		}
 	}
 	k.mu.Unlock()
@@ -81,12 +76,7 @@ func (k *inspectSpyKernel) InspectRunConfigurations(ctx context.Context, request
 func (k *inspectSpyKernel) GenerateRunConfigurations(ctx context.Context, root string, providerRuns json.RawMessage) (core.RunConfigGeneration, error) {
 	k.mu.Lock()
 	k.generates++
-	call := k.generates
-	hook := k.onGenerate
 	k.mu.Unlock()
-	if hook != nil {
-		hook(call)
-	}
 	return k.testKernel.GenerateRunConfigurations(ctx, root, providerRuns)
 }
 
@@ -266,13 +256,14 @@ func TestRefreshRunConfigurationsRegeneratesOnStaleProviderModel(t *testing.T) {
 
 func TestRefreshRunConfigurationsLogsInspectFailureAndSkipsGenerate(t *testing.T) {
 	tests := []struct {
-		name    string
-		err     error
-		wantLog bool
+		name     string
+		err      error
+		wantLog  bool
+		wantCode string
 	}{
-		{"core failure", &core.Error{Command: "runConfig.inspect", Code: core.CodeInvalidRequest, Message: "bad snapshot"}, true},
-		{"timeout", context.DeadlineExceeded, true},
-		{"cancelled", context.Canceled, false},
+		{"core failure", &core.Error{Command: "runConfig.inspect", Code: core.CodeInvalidRequest, Message: "bad snapshot"}, true, string(core.CodeInvalidRequest)},
+		{"timeout", context.DeadlineExceeded, true, ""},
+		{"cancelled", context.Canceled, false, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,8 +298,13 @@ func TestRefreshRunConfigurationsLogsInspectFailureAndSkipsGenerate(t *testing.T
 				t.Fatalf("state = (loading=%v failure=%q), want stopped with failure", p.runConfigs.loading, p.runConfigs.failure)
 			}
 			got := recorder.matching("app.background.operation_failed", "run_configuration_refresh")
-			if tc.wantLog && len(got) != 1 {
-				t.Fatalf("logged events = %+v, want 1", got)
+			if tc.wantLog {
+				if len(got) != 1 || got[0].level != core.LevelWarn {
+					t.Fatalf("logged events = %+v, want 1 WARN", got)
+				}
+				if tc.wantCode != "" && got[0].fields["error_code"] != tc.wantCode {
+					t.Fatalf("logged error_code = %v, want %q (fields=%+v)", got[0].fields["error_code"], tc.wantCode, got[0].fields)
+				}
 			}
 			if !tc.wantLog && len(got) != 0 {
 				t.Fatalf("logged events = %+v, want 0 for context.Canceled", got)
@@ -326,20 +322,34 @@ func TestRefreshRunConfigurationsSkipsInspectWhenSnapshotNil(t *testing.T) {
 	awaitRunConfigsAfter(t, h, p, 0)
 	kernel.resetCounts()
 
-	// Unloaded model or failed detection (such as remote workspaces) yields snapshot == nil.
-	since := p.runConfigs.generation
-	h.app.post(func(a *App) {
-		p.build.loaded, p.build.failed, p.build.instances = true, "remote build tools unavailable", nil
-		a.refreshRunConfigurations(p)
-	})
-	awaitRunConfigsAfter(t, h, p, since)
+	// Failed detection (such as remote workspaces) and unloaded instances yield snapshot == nil.
+	unloaded := runInspectTestInstance("app", "main", "Main")
+	unloaded.modelLoaded = false
+	for _, tc := range []struct {
+		name      string
+		instances []buildInstance
+		failed    string
+	}{
+		{"failed detection", nil, "remote build tools unavailable"},
+		{"unloaded model", []buildInstance{unloaded}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel.resetCounts()
+			since := p.runConfigs.generation
+			h.app.post(func(a *App) {
+				p.build.loaded, p.build.failed, p.build.instances = true, tc.failed, tc.instances
+				a.refreshRunConfigurations(p)
+			})
+			awaitRunConfigsAfter(t, h, p, since)
 
-	inspects, generates, resolves := kernel.counts()
-	if inspects != 0 || generates != 0 || resolves != 1 {
-		t.Fatalf("snapshot=nil counts = (inspect=%d generate=%d resolve=%d), want (0, 0, 1)", inspects, generates, resolves)
-	}
-	if p.runConfigs.failure != "" {
-		t.Fatalf("failure = %q, want empty", p.runConfigs.failure)
+			inspects, generates, resolves := kernel.counts()
+			if inspects != 0 || generates != 0 || resolves != 1 {
+				t.Fatalf("snapshot=nil counts = (inspect=%d generate=%d resolve=%d), want (0, 0, 1)", inspects, generates, resolves)
+			}
+			if p.runConfigs.failure != "" {
+				t.Fatalf("failure = %q, want empty", p.runConfigs.failure)
+			}
+		})
 	}
 }
 
@@ -369,7 +379,8 @@ func TestRefreshRunConfigurationsCancelsSupersededInspectBeforeGenerate(t *testi
 		firstDone <- ctx.Err()
 	}
 
-	h := newHarness(t, kernel)
+	recorder := newBuildOptionLogRecorder()
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, Logs: recorder, Store: newBuildReloadStore(t)})
 	h.open(root)
 	p := h.app.project
 	awaitRunConfigsAfter(t, h, p, 0)
@@ -416,5 +427,8 @@ func TestRefreshRunConfigurationsCancelsSupersededInspectBeforeGenerate(t *testi
 	}
 	if len(p.runConfigs.list) != 1 || p.runConfigs.list[0].Name != "Run New" {
 		t.Fatalf("final list = %+v, want Run New", p.runConfigs.list)
+	}
+	if got := recorder.matching("app.background.operation_failed", "run_configuration_refresh"); len(got) != 0 {
+		t.Fatalf("superseded cancellation logged failures = %+v, want 0", got)
 	}
 }
