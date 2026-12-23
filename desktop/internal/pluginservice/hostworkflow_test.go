@@ -246,7 +246,7 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	service, workspace, _ := workflowService(t, window)
 	session := service.Host.Running("a")
 	session.manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.explorer","title":"Explorer"}]}}`)
-	granted := pluginhost.GrantServices([]string{"lithe/host/editor/openView", "lithe/host/ai/generate"}, service.HostServices)
+	granted := pluginhost.GrantServices([]string{"lithe/host/editor/openView", "lithe/host/ai/generate"}, hostAPICatalog(t), service.HostServices)
 	if strings.Join(granted, ",") != "lithe/host/editor/openView,lithe/host/ai/generate" {
 		t.Fatalf("granted = %v", granted)
 	}

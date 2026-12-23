@@ -91,7 +91,7 @@ func TestFirstHostRequestAfterInitialize(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			session := pluginbackend.Session{ID: started.SessionID, PluginID: plugin, ProviderID: plugin}
+			session := pluginbackend.Session{ID: started.SessionID, PluginID: plugin, ProviderID: plugin, Granted: []string{"workspace"}}
 			t.Cleanup(func() {
 				cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
 				defer stop()

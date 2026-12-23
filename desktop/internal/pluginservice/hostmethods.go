@@ -15,15 +15,11 @@ import (
 )
 
 // Host service grants and methods this client answers. A launch plan lists
-// service-level grants ("workspace", "functions") next to method-level ones, and
-// Core narrows the session to the intersection with what Register/GrantService
-// declared here, so a method is only advertised when a handler exists.
+// service-level grants ("workspace", "functions") next to method-level ones;
+// Core's `plugins.hostApi.describe` catalog determines which grants are
+// admitted from the registered native handlers and Core-served methods.
 const (
 	grantWorkspace = "workspace"
-	// grantFunctions is the cross-plugin relay. Core finds the provider, checks the
-	// declarations and dispatches the call itself; the host only supplies the
-	// plugin and context snapshot (SyncFunctionRelay) and starts a callee's backend.
-	grantFunctions = "functions"
 
 	methodListContexts   = pluginhost.MethodPrefix + "workspace/listContexts"
 	methodGetContext     = pluginhost.MethodPrefix + "workspace/getContext"
@@ -81,11 +77,6 @@ func (s *Service) registerHostServices() error {
 	}
 	if err := s.HostServices.Register(methodDebugStart, s.Runs.handleDebugStart); err != nil {
 		return err
-	}
-	for _, grant := range append([]string{grantWorkspace, grantFunctions}, agentHostMethods...) {
-		if err := s.HostServices.GrantService(grant); err != nil {
-			return err
-		}
 	}
 	return nil
 }

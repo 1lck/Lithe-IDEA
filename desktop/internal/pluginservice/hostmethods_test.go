@@ -37,13 +37,52 @@ func respond(t *testing.T, service *Service, plugin, method, params string) (jso
 	return service.HostServices.Respond(callerContext(plugin), pluginhost.MethodPrefix+method, json.RawMessage(params))
 }
 
+func hostAPICatalog(t *testing.T) []core.PluginHostAPIMethod {
+	t.Helper()
+	catalog, err := core.NewClient().DescribePluginHostAPI(t.Context())
+	if err != nil {
+		t.Fatalf("DescribePluginHostAPI: %v", err)
+	}
+	return catalog
+}
+
 func TestHostServicesGrantWhatIsServed(t *testing.T) {
-	granted := pluginhost.GrantServices([]string{
-		"workspace", "functions", "credentials", methodLSRequest, "lithe/host/run/start",
-	}, openHostService(t).HostServices)
-	want := []string{"workspace", "functions", "credentials", methodLSRequest, "lithe/host/run/start"}
-	if strings.Join(granted, ",") != strings.Join(want, ",") {
-		t.Fatalf("granted = %v, want %v", granted, want)
+	service := openHostService(t)
+	catalog := hostAPICatalog(t)
+	requested := []string{
+		"workspace",
+		"functions",
+		"credentials",
+		pluginhost.MethodPrefix + "agents/write",
+		pluginhost.MethodPrefix + "agents/report",
+		pluginhost.MethodPrefix + "agents/usage",
+		methodLSRequest,
+		"lithe/host/run/start",
+	}
+	granted := pluginhost.GrantServices(requested, catalog, service.HostServices)
+	if strings.Join(granted, ",") != strings.Join(requested, ",") {
+		t.Fatalf("granted = %v, want %v", granted, requested)
+	}
+
+	// Missing even one native method blocks the aggregate grant while Core-served grants still pass.
+	noop := func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		return json.RawMessage(`{}`), nil
+	}
+	partial := pluginhost.NewServices()
+	for _, m := range []string{
+		methodListContexts,
+		methodGetContext,
+		methodCredentialsGet,
+		methodCredentialsSet,
+	} {
+		if err := partial.Register(m, noop); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := pluginhost.GrantServices([]string{"workspace", "credentials", "functions", pluginhost.MethodPrefix + "agents/write"}, catalog, partial)
+	want := "functions," + pluginhost.MethodPrefix + "agents/write"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("partial aggregate granted = %v, want %s", got, want)
 	}
 }
 
@@ -370,6 +409,7 @@ func (m *memoryCredentials) Delete(service, account string) error {
 }
 
 // pluginhostGrant is what a launch plan asking for these methods is granted.
-func pluginhostGrant(service *Service, methods ...string) []string {
-	return pluginhost.GrantServices(methods, service.HostServices)
+func pluginhostGrant(t *testing.T, service *Service, methods ...string) []string {
+	t.Helper()
+	return pluginhost.GrantServices(methods, hostAPICatalog(t), service.HostServices)
 }
