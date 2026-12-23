@@ -118,6 +118,7 @@ export function readSuite(suite, text, names = scenarios[suite]) {
   if (missing.length) throw new Error(`${suite}: missing scenarios: ${missing.join(', ')}`);
   for (const [name, result] of parsed.results) {
     if (!names.includes(name)) throw new Error(`${suite}: unexpected scenario ${name}`);
+    result.samplesOf = new Map();
     result.maxAllocs = 0;
     result.maxBytes = 0;
   }
@@ -136,6 +137,7 @@ export function readSuite(suite, text, names = scenarios[suite]) {
       const unit = pairs[i + 1];
       if (values.has(unit) || !Number.isFinite(Number(pairs[i]))) throw new Error(`${name}: invalid ${unit}`);
       values.set(unit, Number(pairs[i]));
+      result.samplesOf.set(unit, [...(result.samplesOf.get(unit) ?? []), Number(pairs[i])]);
     }
     for (const unit of requiredMetrics(name)) {
       if (!values.has(unit)) throw new Error(`${name}: missing ${unit}`);

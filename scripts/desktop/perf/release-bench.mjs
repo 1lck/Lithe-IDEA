@@ -33,11 +33,24 @@ function median(values) {
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.ceil((sorted.length - 1) / 2)]) / 2;
 }
 
-// Runs the plan, whole or for the benchmarks in `only`, and keeps what succeeded.
-function measure(side, dir, only = null) {
-  mkdirSync(dir, { recursive: true });
-  const plan = commands(dir, process.platform, only).filter(({ name }) => name !== 'checks');
-  const errors = attempt(plan, command => execute(side, dir, command));
+// Runs the plan, whole or for the benchmarks in `only`, on every side and keeps
+// what succeeded. The sides take turns suite by suite, so a machine that slows
+// down over the run slows them alike.
+function measure(sides, only = null) {
+  const plans = sides.map(([, dir]) => {
+    mkdirSync(dir, { recursive: true });
+    return commands(dir, process.platform, only).filter(({ name }) => name !== 'checks');
+  });
+  const errors = sides.map(() => []);
+  for (const step of plans[0].keys()) {
+    for (const [index, [side, dir]] of sides.entries()) {
+      errors[index].push(...attempt([plans[index][step]], command => execute(side, dir, command)));
+    }
+  }
+  return sides.map(([, dir], index) => ({ ...collect(dir, plans[index], only), errors: errors[index] }));
+}
+
+function collect(dir, plan, only) {
   const results = new Map(), missing = [];
   for (const suite of Object.keys(scenarios)) {
     if (!plan.some(({ name }) => name === suite)) continue;
@@ -53,7 +66,7 @@ function measure(side, dir, only = null) {
       missing.push(history);
     }
   }
-  return { results, missing, errors };
+  return { results, missing };
 }
 
 export function moved(name, a, b) {
@@ -145,7 +158,7 @@ export function render({ names, base, head, updates, first, warnings, unconfirme
     ...(failed.length ? ['## 运行失败的套件', '', ...failed.map(error => `- ${error}`), ''] : []),
     '## 怎么读', '',
     '- “实现”指换成上一版依赖后仍然变差；“依赖”指只有换上新依赖才变差；“两者叠加”指单看哪一步都没有超过门限；“无法拆分”指本版代码不能配上一版依赖运行。',
-    '- 门限：耗时 15%，每次操作的分配字节 5%，分配次数 1%，保留内存和峰值内存 15%。变差的项目两轮都超过门限才列为变差，表中数值取自第二轮。',
+    '- 门限：耗时 15%，每次操作的分配字节 5%，分配次数 1%，保留内存和峰值内存 15%。变差的项目两轮都超过门限、且两端样本基本不重叠才列为变差，表中数值取自第二轮。',
     `- 在 ${head.meta.machine} 上无头运行，不包括真实窗口上屏、应用启动、macOS 和 Windows。`,
     '- 上一版的 Viva 和 Core 取自该版本标签里固定的修订；发版时若跟到更新的提交，这里不会体现。', ''].join('\n');
 }
@@ -160,16 +173,16 @@ function run(options) {
     side.goMod = read(join(side.root, 'desktop/go.mod'));
   }
   const updates = dependencyUpdates(base, head);
-  const first = { base: measure(base, join(out, 'base')), head: measure(head, join(out, 'head')) };
+  const [before, after] = measure([[base, join(out, 'base')], [head, join(out, 'head')]]);
+  const first = { base: before, head: after };
   const worse = allMoved(first.base, first.head).filter(change => change.worse);
 
   let warnings = [], unconfirmed = [];
   if (worse.length) {
     const only = new Set(worse.map(({ name }) => (name === history ? 'history' : topLevel(name))));
-    const before = measure(base, join(out, 'base-again'), only);
-    const mixed = updates.length
-      ? withBaseDependencies(base, head, side => measure(side, join(out, 'head-with-base-dependencies'), only)) : null;
-    const after = measure(head, join(out, 'head-again'), only);
+    const mixed = updates.length ? withBaseDependencies(base, head,
+      side => measure([[side, join(out, 'head-with-base-dependencies')]], only)[0]) : null;
+    const [before, after] = measure([[base, join(out, 'base-again')], [head, join(out, 'head-again')]], only);
     const again = allMoved(before, after);
     for (const change of worse) {
       const confirmed = again.find(same(change));

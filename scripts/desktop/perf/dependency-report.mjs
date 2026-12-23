@@ -48,13 +48,23 @@ function limits(row) {
     .map(([unit, limit]) => `${unit}≤${limitFor(limit, sizeBytes)}${unit === 'ns' && row.timeNote ? ' (CPU 不符，未判)' : ''}`).join('; ');
 }
 
+// Whether the samples of both sides lie apart, but for one outlier each. A
+// median alone moves past any threshold on a busy machine.
+function apart(low, high) {
+  if (!low || !high) return true;
+  const sort = values => [...values].sort((a, b) => a - b);
+  return sort(low).at(-2) < sort(high)[1];
+}
+
 // Every measured value that moved past its noise floor, in either direction.
 // The forced GC of the memory scenarios makes their time and allocations noise.
 export function changes(name, a, b) {
   const found = [];
   const judge = (unit, from, to, floor, ratio) => {
     const diff = Math.abs(to - from);
-    if (diff >= floor && diff > Math.abs(from) * ratio) found.push({ unit, from, to, worse: to > from });
+    if (diff < floor || diff <= Math.abs(from) * ratio) return;
+    const [before, after] = [a, b].map(side => side.samplesOf?.get(unit));
+    if (to > from ? apart(before, after) : apart(after, before)) found.push({ unit, from, to, worse: to > from });
   };
   if (!name.startsWith('BenchmarkEditorViewMemory/')) {
     judge('ns/op', a.nsPerOp, b.nsPerOp, 20, 0.15);

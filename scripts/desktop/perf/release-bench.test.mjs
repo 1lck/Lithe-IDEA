@@ -23,6 +23,17 @@ test('time, bytes and allocations are each reported past their threshold, in bot
   assert.deepEqual(units(measured(1000, 0, 0), measured(1000, 1, 64)), ['B/op true', 'allocs/op true']);
 });
 
+test('a moved median is noise while the samples overlap', () => {
+  const side = values => {
+    const entry = measured(values[3]);
+    entry.results.get(name).samplesOf = new Map([['ns/op', values]]);
+    return entry;
+  };
+  const before = side([980, 990, 1000, 1010, 1020, 1900]);
+  assert.equal(allMoved(before, side([1000, 1005, 1300, 1310, 1320, 1330])).length, 0);
+  assert.equal(allMoved(before, side([1000, 1290, 1300, 1310, 1320, 1330])).length, 1);
+});
+
 test('a regression is traced to the code, the dependencies, both or neither step alone', () => {
   const change = { name, unit: 'ns/op', worse: true };
   const from = (a, b, c) => source(change, { updated: true, before: measured(a), mixed: measured(b), after: measured(c) });

@@ -341,8 +341,8 @@ before anything is published, run an authorized preflight with
 `publish=false`.
 
 1. Open the run summary page or the job log; the report is printed in both
-   and is not attached to the release. Record the number of warnings of each source in the release report to the
-   user. Do not say performance is unchanged when the job failed or when
+   and is not attached to the release. Tell the user the number of warnings
+   of each source. Do not say performance is unchanged when the job failed or when
    scenarios are listed under "本版没有测到".
 2. Follow each warning by its source:
    - 依赖: compare the two revisions under "依赖更新". Fix a Viva regression in

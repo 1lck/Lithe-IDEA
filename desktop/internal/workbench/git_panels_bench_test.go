@@ -49,7 +49,7 @@ func perfChangedRepository(b *testing.B) string {
 	return dir
 }
 
-// benchWheel scrolls the point down and up again, a frame each time.
+// benchWheel scrolls the point down and up again, a frame each time, and ends where it began.
 func benchWheel(b *testing.B, h *harness, at gfx.Point) {
 	b.Helper()
 	wheel := func(delta float32) {
@@ -64,12 +64,18 @@ func benchWheel(b *testing.B, h *harness, at gfx.Point) {
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
-	for i := 0; b.Loop(); i++ {
-		if i%2 == 0 {
+	down := true
+	for b.Loop() {
+		if down {
 			wheel(-240)
 		} else {
 			wheel(240)
 		}
+		down = !down
+	}
+	b.StopTimer()
+	if down {
+		wheel(-240)
 	}
 }
 
