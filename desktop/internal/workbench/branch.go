@@ -92,6 +92,7 @@ type branchSession struct {
 	loading, loaded bool
 	err             error
 	refs            core.GitReferences
+	tags            map[string]core.GitTag
 	sections        [3]logSection
 	// collapsed holds the sections the user folded, by key: one of branchSectionKeys, or
 	// "nested/" and a nested repository's ID.
@@ -201,6 +202,11 @@ func (a *App) loadBranches(p *project) {
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		org, orgErr := orgPlan.loadFavorites()
 		refs, sections, _, err := readReferencesWithFavorites(ctx, kernel, root, org.favorites)
+		var tags map[string]core.GitTag
+		var tagErr error
+		if err == nil {
+			tags, tagErr = readGitTags(ctx, kernel, root, refs)
+		}
 		return func(a *App) {
 			b := &a.branch
 			if b.gen != gen {
@@ -208,6 +214,12 @@ func (a *App) loadBranches(p *project) {
 			}
 			b.loading, b.loaded = false, true
 			b.refs, b.sections, b.err = refs, sections, err
+			if err != nil {
+				b.tags = nil
+			} else {
+				b.tags = tags
+				a.logTagReadFailure(tagErr)
+			}
 			a.applyLoadedBranchOrganization(p, root, org, orgErr, orgPlan)
 		}
 	})
@@ -246,7 +258,7 @@ func (a *App) selectBranchRepo(p *project, root string) {
 		return
 	}
 	b.repo = root
-	b.refs, b.sections = core.GitReferences{}, [3]logSection{}
+	b.refs, b.tags, b.sections = core.GitReferences{}, nil, [3]logSection{}
 	b.loaded, b.err = false, nil
 	a.loadBranches(p)
 }

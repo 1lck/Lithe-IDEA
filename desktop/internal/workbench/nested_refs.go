@@ -21,6 +21,7 @@ import (
 // sections of its node.
 type nestedReferences struct {
 	refs     core.GitReferences
+	tags     map[string]core.GitTag
 	sections [3]logSection
 	err      error
 }
@@ -63,6 +64,7 @@ func (a *App) loadNestedReferences(p *project) {
 		type readOutcome struct {
 			root    string
 			refs    nestedReferences
+			tagErr  error
 			org     branchOrgPrefs
 			orgErr  error
 			orgPlan branchOrgReadPlan
@@ -71,9 +73,15 @@ func (a *App) loadNestedReferences(p *project) {
 		for _, r := range reads {
 			org, orgErr := r.orgPlan.loadFavorites()
 			refs, sections, _, err := readReferencesWithFavorites(ctx, kernel, r.root, org.favorites)
+			var tags map[string]core.GitTag
+			var tagErr error
+			if err == nil {
+				tags, tagErr = readGitTags(ctx, kernel, r.root, refs)
+			}
 			out[r.id] = readOutcome{
 				root:    r.root,
-				refs:    nestedReferences{refs: refs, sections: sections, err: err},
+				refs:    nestedReferences{refs: refs, tags: tags, sections: sections, err: err},
+				tagErr:  tagErr,
 				org:     org,
 				orgErr:  orgErr,
 				orgPlan: r.orgPlan,
@@ -88,6 +96,9 @@ func (a *App) loadNestedReferences(p *project) {
 				p.nested.references = loaded
 				a.logView.invalidateRefRows()
 				for _, item := range out {
+					if item.refs.err == nil {
+						a.logTagReadFailure(item.tagErr)
+					}
 					a.applyLoadedBranchOrganization(p, item.root, item.org, item.orgErr, item.orgPlan)
 				}
 			}

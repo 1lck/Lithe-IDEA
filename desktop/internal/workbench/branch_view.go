@@ -612,9 +612,17 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 	if current {
 		options.Value = t.Current
 	}
+	var tag core.GitTag
+	var hasTag bool
+	if r.Kind == "tag" && !strings.HasPrefix(section, commonSectionPrefix) {
+		tag, hasTag = b.tags[r.ShortName]
+	}
 	ui.Key(rowKey)
 	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).
 		PadLeft(branchInset(depth)).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), r.ShortName, options)
+	if hasTag {
+		row = row.Tooltip(a.tagTooltip(tag))
+	}
 	if open {
 		row = row.Background(a.colors.Selection)
 	} else {
@@ -631,6 +639,11 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 		if r.UpstreamShortName != "" {
 			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
 				Ellipsis().MaxWidth(branchPopupWidth / 3)
+		} else if hasTag {
+			if trailing := tagRowTrailing(tag); trailing != "" {
+				ui.Text(trailing).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
+					Ellipsis().MaxWidth(branchPopupWidth / 3)
+			}
 		}
 		ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
