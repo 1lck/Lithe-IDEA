@@ -99,13 +99,17 @@ func (t *Terminal) reflowMain() {
 
 	r := &t.reflow
 	r.lines = r.lines[:0]
+	stored := 0
 	for first := 0; first < limit; {
 		last := first
 		for last < limit-1 && t.mainLine(last).wrapped {
 			last++
 		}
 		l := t.mainLine(first)
-		width := l.endWidth()
+		width := l.used // the cells past it are blank
+		if width > t.cols {
+			width = t.thaw(l).endWidth()
+		}
 		for _, a := range anchors {
 			if a.cursor && !a.moved && a.index == first {
 				width = max(width, a.col+1)
@@ -123,6 +127,11 @@ func (t *Terminal) reflowMain() {
 			t.rewrap(first, last, &anchors)
 		}
 		first = last + 1
+		// Lines this far above the screen stay in the history. Packing them right
+		// away keeps a reflow from holding all of it unpacked.
+		for ; stored < len(r.lines)-rows && !top.moved; stored++ {
+			t.trimForHistory(r.lines[stored])
+		}
 	}
 	prefix := len(r.lines)
 	if prompt {
@@ -160,7 +169,7 @@ func (t *Terminal) reflowMain() {
 	for i := range s.lines {
 		var l *line
 		if start+i < end {
-			l = r.lines[start+i]
+			l = t.own(r.lines[start+i])
 		} else {
 			l = t.allocLine()
 		}
@@ -315,18 +324,18 @@ func (t *Terminal) dropPromptRows() {
 // mainNeedsReflow reports whether any line is wrapped or no longer fits.
 func (t *Terminal) mainNeedsReflow(total int) bool {
 	for i := 0; i < total; i++ {
-		if l := t.mainLine(i); l.wrapped || l.endWidth() > t.cols {
+		if l := t.mainLine(i); l.wrapped || l.used > t.cols && t.thaw(l).endWidth() > t.cols {
 			return true
 		}
 	}
 	return false
 }
 
-// mainLine is line i of the main buffer: the history, oldest first, then the
-// screen.
+// mainLine is line i of the main buffer: the history, oldest first and without
+// its cells, then the screen.
 func (t *Terminal) mainLine(i int) *line {
 	if i < t.histCount {
-		return t.histAt(i)
+		return t.histLine(i)
 	}
 	return t.main.lines[i-t.histCount]
 }
@@ -338,7 +347,7 @@ func (t *Terminal) rewrap(first, last int, anchors *[3]reflowAnchor) {
 	r.cells, r.links, r.marks, r.run = r.cells[:0], r.links[:0], r.marks[:0], r.run[:0]
 	linked := false
 	for index := first; index <= last; index++ {
-		l := t.mainLine(index)
+		l := t.own(t.mainLine(index))
 		r.run = append(r.run, l)
 		// A row the line continues from is full to its edge; only the line's
 		// last row ends in padding.
@@ -481,7 +490,7 @@ func (t *Terminal) refillHistory(lines []*line) {
 	clear(t.hist)
 	t.histHead, t.histCount, t.histBytes = 0, len(lines), 0
 	for i, l := range lines {
-		l.trimForHistory()
+		t.trimForHistory(l)
 		t.hist[i] = l
 		t.histBytes += lineHistoryBytes(l)
 	}
@@ -489,18 +498,16 @@ func (t *Terminal) refillHistory(lines []*line) {
 	t.view = min(t.view, t.histCount)
 }
 
-// trimForHistory drops l's trailing empty cells, as history stores them.
-func (l *line) trimForHistory() {
+// trimForHistory packs l without its trailing empty cells, as history stores it.
+func (t *Terminal) trimForHistory(l *line) {
+	if l.packed != nil {
+		return
+	}
 	used := l.historyUsed(len(l.cells))
-	l.used = used
-	if used == 0 {
-		l.cells = nil
-	} else if cap(l.cells) > used+used/4+16 {
-		cells := make([]Cell, used)
-		copy(cells, l.cells[:used])
-		l.cells = cells
-	} else {
-		l.cells = l.cells[:used]
+	cells := l.cells
+	t.store(l, cells[:used])
+	if cap(cells) > cap(t.spareCells) {
+		t.spareCells = cells
 	}
 	if len(l.marks) == 0 {
 		l.marks = nil

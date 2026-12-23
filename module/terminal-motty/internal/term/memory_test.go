@@ -172,8 +172,8 @@ func TestReflowWideningDoesNotInflateHistoryCapacityOrEvictLines(t *testing.T) {
 	}
 	for i := range tight.histCount {
 		l := tight.histAt(i)
-		if historyCellCapExcess(cap(l.cells), len(l.cells)) {
-			t.Fatalf("history line %d keeps capacity %d for %d cells", i, cap(l.cells), len(l.cells))
+		if historyCapExcess(cap(l.packed), len(l.packed)) {
+			t.Fatalf("history line %d keeps capacity %d for %d bytes", i, cap(l.packed), len(l.packed))
 		}
 	}
 }

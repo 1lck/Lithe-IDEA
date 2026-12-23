@@ -137,7 +137,7 @@ func (t *Terminal) InputMove(position Position) (moves int, ok bool) {
 	}
 	bottom := t.inputBottom(base, count, cursor)
 	for line := start.Line; line < last; line++ {
-		if !t.bufferLine(int(line-base)).wrapped && line >= bottom {
+		if !t.bufferMeta(int(line-base)).wrapped && line >= bottom {
 			return 0, false
 		}
 	}

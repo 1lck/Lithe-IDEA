@@ -13,13 +13,13 @@ func (t *Terminal) LogicalLineText(row, maxBytes int) (text string, id uint64, o
 		return "", 0, false
 	}
 	first, last := index, index
-	for first > 0 && t.bufferLine(first-1).wrapped {
+	for first > 0 && t.bufferMeta(first-1).wrapped {
 		first--
 		if last-first >= maxBytes {
 			return "", 0, false
 		}
 	}
-	for last+1 < t.bufferLineCount() && t.bufferLine(last).wrapped {
+	for last+1 < t.bufferLineCount() && t.bufferMeta(last).wrapped {
 		last++
 		if last-first >= maxBytes {
 			return "", 0, false
@@ -67,7 +67,7 @@ func (t *Terminal) LogicalLineText(row, maxBytes int) (text string, id uint64, o
 			}
 		}
 	}
-	return string(data), t.bufferLine(first).id, true
+	return string(data), t.bufferMeta(first).id, true
 }
 
 // RowIsWrapped reports whether view row is part of a soft-wrapped line
@@ -80,10 +80,10 @@ func (t *Terminal) RowIsWrapped(row int) bool {
 	if index < 0 || index >= t.bufferLineCount() {
 		return false
 	}
-	if t.bufferLine(index).wrapped {
+	if t.bufferMeta(index).wrapped {
 		return true
 	}
-	return index > 0 && t.bufferLine(index-1).wrapped
+	return index > 0 && t.bufferMeta(index-1).wrapped
 }
 
 // LogicalLineRows returns the slice of visible or retained Rows that form the
@@ -97,10 +97,10 @@ func (t *Terminal) LogicalLineRows(row int) []Row {
 		return nil
 	}
 	first, last := index, index
-	for first > 0 && t.bufferLine(first-1).wrapped {
+	for first > 0 && t.bufferMeta(first-1).wrapped {
 		first--
 	}
-	for last+1 < t.bufferLineCount() && t.bufferLine(last).wrapped {
+	for last+1 < t.bufferLineCount() && t.bufferMeta(last).wrapped {
 		last++
 	}
 	count := last - first + 1
@@ -128,10 +128,10 @@ func (t *Terminal) LogicalLineRange(row, from, to int) (first, last int, ok bool
 		return 0, 0, false
 	}
 	first, last = index, index
-	for first > from && t.bufferLine(first-1).wrapped {
+	for first > from && t.bufferMeta(first-1).wrapped {
 		first--
 	}
-	for last < to && t.bufferLine(last).wrapped {
+	for last < to && t.bufferMeta(last).wrapped {
 		last++
 	}
 	return first, last, true
@@ -166,7 +166,7 @@ func (c *logicalNumberCache) dropOldest() {
 // lineHead reports whether buffer row i begins a logical line:
 // row 0 when the last dropped line did not wrap into it, every other row whose predecessor did not wrap.
 func (t *Terminal) lineHead(i int) bool {
-	return i == 0 && !t.droppedWrapped || i > 0 && !t.bufferLine(i-1).wrapped
+	return i == 0 && !t.droppedWrapped || i > 0 && !t.bufferMeta(i-1).wrapped
 }
 
 // logicalLineNumber returns the number of the logical line buffer row i belongs to,
@@ -175,7 +175,7 @@ func (t *Terminal) lineHead(i int) bool {
 // over and the cost of a frame does not grow with the scrollback.
 func (t *Terminal) logicalLineNumber(i int) uint64 {
 	cache := &t.logicalNumbers
-	if !cache.valid || cache.row >= t.bufferLineCount() || (cache.row >= 0 && t.bufferLine(cache.row).id != cache.id) {
+	if !cache.valid || cache.row >= t.bufferLineCount() || (cache.row >= 0 && t.bufferMeta(cache.row).id != cache.id) {
 		cache.row, cache.number = -1, t.scrolled-uint64(t.histCount)-t.droppedContinuations
 	}
 	for cache.row < i {
@@ -190,7 +190,7 @@ func (t *Terminal) logicalLineNumber(i int) uint64 {
 		}
 		cache.row--
 	}
-	cache.id, cache.valid = t.bufferLine(cache.row).id, true
+	cache.id, cache.valid = t.bufferMeta(cache.row).id, true
 	return cache.number
 }
 

@@ -70,7 +70,7 @@ func (t *Terminal) SelectionFitsOneLine(anchor, focus Point, maxRows int) bool {
 		return false
 	}
 	for line := anchor.Line; line < focus.Line; line++ {
-		if !t.bufferLine(int(line - base)).wrapped {
+		if !t.bufferMeta(int(line - base)).wrapped {
 			return false
 		}
 	}
