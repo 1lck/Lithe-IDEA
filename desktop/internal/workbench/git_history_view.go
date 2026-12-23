@@ -46,8 +46,11 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		lang := a.language()
 		single, revision := len(revisions) == 1, revisions[0]
 		commit, _ := p.log.commit(keys[0])
+		// Each item waits only for its own kind of work in the window: the history actions for
+		// one another, the branch dialogs for theirs. Core queues the Git writes that change the
+		// same state.
 		busy := p.historyBusy()
-		branchBusy := busy || a.branch.busy
+		branchBusy := a.branch.busy
 		hints, ready := a.historyHints(p, root, revisions)
 		menu.WidthRange(220, 300)
 		menu.Sub(i18n.Shared(lang, "menu.copy"), func(sub *ui.MenuItems) {
@@ -69,7 +72,7 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithLocal")).Icon(a.actionIcon(actionicons.Diff)).Disabled(!single || !canCompare || !p.hasRepository() || p.log.comparing).Clicked() {
 			ui.After(func() { a.compareCommitWithLocal(p, root, revision) })
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchExportable(p)).Clicked() {
 			a.exportCommitGitPatch(p, root, commit)
 		}
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Disabled(!single || branchBusy).Clicked() {

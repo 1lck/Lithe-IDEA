@@ -82,7 +82,7 @@ func (h *harness) pumpFrame() {
 func (h *harness) awaitPushRejectedQuestion(p *project) *pushUpdateState {
 	h.t.Helper()
 	sync := &p.log.sync
-	h.awaitWithin(reviewTimeout, "the rejected push question", func() bool { return sync.dialog == syncDialogPushRejected && !sync.busy })
+	h.awaitWithin(reviewTimeout, "the rejected push question", func() bool { return sync.dialog == syncDialogPushRejected && !sync.active() })
 	h.settleChain()
 	return &sync.pushUpdate
 }
@@ -103,7 +103,7 @@ func TestContinueOperationStateFailureRetainsPushReviewAction(t *testing.T) {
 
 	h.app.controlGitOperation(p, core.GitOperationContinue)
 	h.awaitWithin(reviewTimeout, "the failed operation-state read", func() bool {
-		return !p.gitHistory.busy && p.waitingPushAt(local) == nil && !p.log.sync.busy
+		return !p.gitHistory.busy && p.waitingPushAt(local) == nil && !p.log.sync.active()
 	})
 	failed := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
 		return n.act != nil && n.actLabel == h.shared("desktop.gitReview.pushReviewAction")
@@ -134,7 +134,8 @@ func TestRejectedPushAsksThenMergesAndPushesAgain(t *testing.T) {
 	syncStarted, syncRelease := make(chan struct{}), make(chan struct{})
 	releaseSync := sync.OnceFunc(func() { close(syncRelease) })
 	defer releaseSync()
-	h.app.runSyncAt(p, local, "git_fetch", "fetch", nil, func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
+	update := p.log.sync.pushUpdate.push
+	first := h.app.runSyncAt(p, local, "git_push_update", pushUpdateLabel(h.app.language(), update.branch), nil, func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
 		close(syncStarted)
 		select {
 		case <-syncRelease:
@@ -143,34 +144,36 @@ func TestRejectedPushAsksThenMergesAndPushesAgain(t *testing.T) {
 		}
 		return nil, nil
 	})
-	awaitTaskGroupSignal(t, syncStarted, "unrelated sync start")
+	awaitTaskGroupSignal(t, syncStarted, "first update start")
 	completed := false
-	p.log.sync.done = func(*App, error) { completed = true }
+	first.done = func(*App, error) { completed = true }
 	h.app.confirmPushUpdate(p, core.GitPullMerge)
-	if p.log.sync.dialog != syncDialogPushRejected || p.log.sync.done == nil {
-		t.Fatal("a busy sync discarded the rejected push dialog or its completion hook")
+	if p.log.sync.dialog != syncDialogPushRejected || first.done == nil {
+		t.Fatal("the same update already running discarded the rejected push dialog or its completion hook")
 	}
 	reviewed := false
-	waiting := &waitingPush{push: rejectedPush{root: local, review: func(*App) { reviewed = true }}}
+	waiting := &waitingPush{push: rejectedPush{root: local, branch: update.branch, review: func(*App) { reviewed = true }}}
 	p.log.sync.pushUpdate.waiting = waiting
 	h.app.resumeWaitingPush(p, waiting)
 	paused := slices.IndexFunc(h.app.notifications.list, func(n *notification) bool {
 		return n.text == h.shared("desktop.pushUpdate.syncBusy") && n.act != nil
 	})
 	if paused < 0 || p.waitingPushAt(local) != nil {
-		t.Fatal("a concurrent sync must leave a manual retry instead of a pending push")
+		t.Fatal("the same update already running must leave a manual retry instead of a pending push")
 	}
 	releaseSync()
-	h.awaitWithin(reviewTimeout, "the unrelated sync", func() bool { return !p.log.sync.busy })
+	h.awaitWithin(reviewTimeout, "the first update", func() bool { return !p.log.sync.active() })
 	if !completed || reviewed {
-		t.Fatal("the unrelated sync lost its completion or retried the push automatically")
+		t.Fatal("the first update lost its completion or retried the push automatically")
 	}
 	h.app.notifications.list[paused].act(h.app)
 	if !reviewed {
 		t.Fatal("the notification did not reopen the waiting push")
 	}
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
-	h.awaitWithin(reviewTimeout, "the merged push", func() bool { return !p.log.sync.busy && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD") })
+	h.awaitWithin(reviewTimeout, "the merged push", func() bool {
+		return !p.log.sync.active() && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD")
+	})
 	if subject := gitRun(t, remote, "log", "-1", "--format=%s", "main"); subject != "Merge remote-tracking branch 'origin/main'" {
 		t.Fatalf("remote tip subject = %q, want the merge of origin/main", subject)
 	}
@@ -187,7 +190,9 @@ func TestRejectedPushUpdatesWithoutAskingWhenPreferred(t *testing.T) {
 	h.app.settings.AutoUpdateRejectedPush = true
 
 	h.pushReviewed(p)
-	h.awaitWithin(reviewTimeout, "the rebased push", func() bool { return !p.log.sync.busy && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD") })
+	h.awaitWithin(reviewTimeout, "the rebased push", func() bool {
+		return !p.log.sync.active() && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD")
+	})
 	if p.log.sync.dialog != syncDialogNone {
 		t.Fatalf("dialog %v opened although the preference updates without asking", p.log.sync.dialog)
 	}
@@ -208,7 +213,7 @@ func TestRejectedPushWaitsForConflictsAndPushesAfterContinue(t *testing.T) {
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 	conflicts := &p.gitHistory.conflicts
 	h.awaitWithin(reviewTimeout, "the conflicted update", func() bool {
-		return !p.log.sync.busy && p.waitingPushAt(local) != nil && conflicts.open && len(p.gitHistory.operation.ConflictedPaths) == 1
+		return !p.log.sync.active() && p.waitingPushAt(local) != nil && conflicts.open && len(p.gitHistory.operation.ConflictedPaths) == 1
 	})
 	if remoteHead(t, remote) != remoteBefore {
 		t.Fatal("the conflicted update pushed")
@@ -251,7 +256,7 @@ func TestRejectedPushWaitsForConflictsAndPushesAfterContinue(t *testing.T) {
 	}
 	h.sendNamed(h.shared("desktop.pushUpdate.continueAndPush"))
 	h.awaitWithin(reviewTimeout, "the push after continuing", func() bool {
-		return !p.gitHistory.busy && !p.log.sync.busy && p.waitingPushAt(local) == nil && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD")
+		return !p.gitHistory.busy && !p.log.sync.active() && p.waitingPushAt(local) == nil && remoteHead(t, remote) == gitRun(t, local, "rev-parse", "HEAD")
 	})
 }
 
@@ -279,7 +284,7 @@ func TestRejectedPushReportsChangesTheAutostashCouldNotRestore(t *testing.T) {
 	}
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 	want := i18n.SharedFormat(h.app.language(), "desktop.pushUpdate.unresolvedStash", map[string]string{"branch": "main", "stash": "stash@{0}"})
-	h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.busy && h.notified(want) })
+	h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.active() && h.notified(want) })
 	if remoteHead(t, remote) != remoteBefore {
 		t.Fatal("the update pushed while restored changes conflicted")
 	}
@@ -295,14 +300,14 @@ func TestAbortingAConflictedUpdateDropsTheWaitingPush(t *testing.T) {
 	h.awaitPushRejectedQuestion(p)
 	remoteBefore := remoteHead(t, remote)
 	h.clickNamed(h.shared("desktop.pushUpdate.merge"))
-	h.awaitWithin(reviewTimeout, "the conflicted update", func() bool { return !p.log.sync.busy && p.waitingPushAt(local) != nil })
+	h.awaitWithin(reviewTimeout, "the conflicted update", func() bool { return !p.log.sync.active() && p.waitingPushAt(local) != nil })
 	h.awaitWithin(reviewTimeout, "the operation state", func() bool { return p.gitHistory.operation.Kind == gitOperationMerge })
 
 	h.app.controlGitOperation(p, core.GitOperationAbort)
 	h.awaitWithin(reviewTimeout, "the aborted update", func() bool {
 		return !p.gitHistory.busy && p.waitingPushAt(local) == nil && p.gitHistory.operation.Kind == ""
 	})
-	if remoteHead(t, remote) != remoteBefore || p.log.sync.busy {
+	if remoteHead(t, remote) != remoteBefore || p.log.sync.active() {
 		t.Fatal("aborting the update pushed")
 	}
 }

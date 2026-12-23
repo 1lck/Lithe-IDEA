@@ -61,11 +61,12 @@ func TestVisualGitBackgroundStatusAndNotifications(t *testing.T) {
 
 			lang := h.app.language()
 			percent := 65
-			p.log.sync.busy = true
-			p.log.sync.label = i18n.Shared(lang, "git.pushing")
-			p.log.sync.hasProgress = true
-			p.log.sync.progress = core.GitProgress{Stage: "Writing objects", Percent: &percent}
-			p.log.sync.cancel = func() {}
+			p.log.sync.runs = []*syncRun{{
+				id: 1, operation: "git_push", label: i18n.Shared(lang, "git.pushing"), cancel: func() {},
+				hasProgress: true, progress: core.GitProgress{Stage: "Writing objects", Percent: &percent},
+			}, {
+				id: 2, operation: "git_fetch", label: h.app.text.Sync.Fetching(), cancel: func() {},
+			}}
 			p.review.rollback.busy = true
 			p.tasks.open = true
 

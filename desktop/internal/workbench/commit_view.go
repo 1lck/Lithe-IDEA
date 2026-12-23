@@ -134,18 +134,18 @@ func (a *App) drawCommitToolbar(p *project) {
 			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
 		}
 		ui.Menu(button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
-			patchReady := a.gitPatchAvailable(p)
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!patchReady).Clicked() {
+			exportReady := a.gitPatchExportable(p)
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!a.gitPatchAvailable(p)).Clicked() {
 				ui.After(func() { a.chooseGitPatch(p, p.logRepositoryRoot(), surfaceMenu) })
 			}
 			menu.Separator()

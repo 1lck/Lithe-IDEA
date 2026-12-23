@@ -378,7 +378,7 @@ func (a *App) autoFetchDue(p *project) {
 	if len(targets) == 0 {
 		return
 	}
-	if p.log.sync.busy {
+	if p.log.sync.active() {
 		f.ended = time.Now()
 		a.armAutoFetch(p)
 		return

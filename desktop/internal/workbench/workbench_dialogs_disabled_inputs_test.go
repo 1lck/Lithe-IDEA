@@ -1469,15 +1469,15 @@ func TestBranchRowMenusNewBranchFromDisabledWhileBusy(t *testing.T) {
 
 		h.app.post(func(a *App) {
 			a.branch.busy = false
-			p.log.sync.busy = true
+			p.log.sync.runs = []*syncRun{{root: p.root, operation: "git_push", cancel: func() {}}}
 		})
 		pumpBusyFrame(t, h)
-		if !popupHitInfo(t, h, newFromLabel).Disabled {
-			t.Fatal("New Branch from main not disabled while log.sync.busy is true")
+		if popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("New Branch from main disabled by a push that runs beside it")
 		}
 
 		h.app.post(func(a *App) {
-			p.log.sync.busy = false
+			p.log.sync.runs = nil
 			a.closeBranches()
 		})
 		pumpBusyFrame(t, h)
@@ -1503,15 +1503,15 @@ func TestBranchRowMenusNewBranchFromDisabledWhileBusy(t *testing.T) {
 
 		h.app.post(func(a *App) {
 			a.branch.busy = false
-			p.log.sync.busy = true
+			p.log.sync.runs = []*syncRun{{root: p.root, operation: "git_push", cancel: func() {}}}
 		})
 		pumpBusyFrame(t, h)
-		if !popupHitInfo(t, h, newFromLabel).Disabled {
-			t.Fatal("common New Branch from main not disabled while log.sync.busy is true")
+		if popupHitInfo(t, h, newFromLabel).Disabled {
+			t.Fatal("common New Branch from main disabled by a push that runs beside it")
 		}
 
 		h.app.post(func(a *App) {
-			p.log.sync.busy = false
+			p.log.sync.runs = nil
 			a.closeBranches()
 		})
 		pumpBusyFrame(t, h)

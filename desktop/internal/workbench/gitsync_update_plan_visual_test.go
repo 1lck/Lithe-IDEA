@@ -60,7 +60,7 @@ func TestVisualGitUpdatePlanBlocked(t *testing.T) {
 			h.app.updateBranchAt(p, dir, featureRef, surfaceContextMenu)
 			wantNotice := i18n.SharedFormat(h.app.language(), "desktop.sync.localChanges", map[string]string{"name": "feature"})
 			h.await("blocked update toast visible", func() bool {
-				return !p.log.sync.busy && h.app.notice == wantNotice
+				return !p.log.sync.active() && h.app.notice == wantNotice
 			})
 			h.redraw()
 			h.settle()

@@ -239,7 +239,7 @@ func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawBranchViewToggles(p *project, root string) {
 	lang := a.language()
 	grouped := a.branchGroupByPrefix(p, root)
-	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded || p.log.sync.busy
+	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(chromeEdge).Children(func() {
 		ui.Spacer()
 		ui.Part("favorites-only")
@@ -366,14 +366,16 @@ func (a *App) drawWorkspaceBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, query string) bool {
 	b, g := &a.branch, a.text.Git
 	lang := a.language()
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	sync := &p.log.sync
 	_, canPush := a.workspacePusher()
 	commonCurrent := b.common.current()
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, sync.running(p.root, "git_workspace_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllWorkspace(p, surfaceButton)
@@ -382,7 +384,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if update := i18n.Shared(lang, "desktop.branch.updateProject"); named(update) {
 		shown++
-		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, busy) {
+		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, sync.running(p.root, "git_workspace_update")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateWorkspaceProject(p, surfaceButton)
@@ -397,7 +399,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("ws-push", icons.ArrowUp, push, busy || !canPush) {
+		if a.drawBranchAction("ws-push", icons.ArrowUp, push, !canPush) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openWorkspacePushAll(p, surfaceButton)
@@ -406,7 +408,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if pull := a.text.Sync.Pull.MenuItem; named(pull) {
 		shown++
-		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, busy) {
+		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, false) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPullDialog(p)
@@ -418,7 +420,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if named(t.NewBranch) {
 		shown++
-		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
+		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, b.busy || !commonCurrent.IsCurrent) {
 			ui.After(func() { a.beginCreateCommon(p, commonCurrent) })
 		}
 	}
@@ -509,13 +511,15 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	busy := b.busy
 	onBranch := current.IsCurrent
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("fetch", icons.Download, g.Fetch, p.log.sync.running(root, "git_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllAt(p, root, surfaceButton)
@@ -524,7 +528,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if named(g.UpdateBranch) {
 		shown++
-		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, busy || !onBranch) {
+		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, !onBranch || a.syncUpdating(p, root, current.ShortName)) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateCurrentBranchAt(p, root, current.ShortName, surfaceButton)
@@ -539,7 +543,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("push", icons.ArrowUp, push, busy || !onBranch) {
+		if a.drawBranchAction("push", icons.ArrowUp, push, !onBranch) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, core.GitReference{}, surfaceButton)
@@ -802,7 +806,8 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each item waits only for its own kind of work, as in drawBranchActions.
+	busy := b.busy
 	head := b.currentReference()
 	fav := a.branchFavorite(p, root, r.FullName)
 	favLabel := i18n.Shared(lang, "desktop.branch.addToFavorites")
@@ -840,13 +845,13 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
-		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(a.syncUpdating(p, root, r.ShortName) || !current && r.UpstreamShortName == "").Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateBranchAt(p, root, r, surfaceMenu)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, r, surfaceMenu)

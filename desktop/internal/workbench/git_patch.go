@@ -33,16 +33,23 @@ type gitPatchState struct {
 	list                                         ui.ListState
 }
 
-func (a *App) gitPatchAvailable(p *project) bool {
+// gitPatchExportable reports whether a patch can be exported now. Exporting only reads, so it
+// waits for the patch dialog's own work and never for a Git write.
+func (a *App) gitPatchExportable(p *project) bool {
 	_, ok := a.kernel.(gitPatchKernel)
 	return ok && p != nil && p.remote == nil && p.hasRepository() && !p.git.safeMode &&
-		!p.patch.picking && !p.patch.exporting && !p.patch.applying && !p.historyBusy() &&
-		!p.commit.busy && !p.commit.stagingActive() && !a.branch.busy && !p.log.sync.busy &&
-		!p.stash.busy && !p.shelf.busy && !p.review.rollback.busy && p.docs.hostWrites.running == 0
+		!p.patch.picking && !p.patch.exporting && !p.patch.applying
+}
+
+// gitPatchAvailable reports whether a patch can be applied now. Beyond the patch dialog's own work
+// it waits for the operations of the window that change files: the shelf and rollback, and those
+// that may rewrite open documents. Core queues the Git writes that change the same checkout.
+func (a *App) gitPatchAvailable(p *project) bool {
+	return a.gitPatchExportable(p) && !p.shelf.busy && !p.review.rollback.busy && p.docs.hostWrites.running == 0
 }
 
 func (a *App) exportGitPatch(p *project, request core.GitPatchExportRequest, surface actionSurface) {
-	if !a.gitPatchAvailable(p) {
+	if !a.gitPatchExportable(p) {
 		return
 	}
 	a.performed("git.patch.export", surface)

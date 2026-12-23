@@ -46,13 +46,18 @@ var (
 	syncTagChoices       = []core.GitFetchTags{core.GitFetchTagsInherit, core.GitFetchTagsAll, core.GitFetchTagsNone, core.GitFetchTagsPrune}
 )
 
-// syncState is what the log tab of a project knows about its fetch and update operations.
+// syncState is what the log tab of a project knows about its fetch, update, pull and push
+// operations.
 type syncState struct {
 	dialog syncDialog
-	// busy is set while an operation runs; label words it, and cancel stops it.
-	busy   bool
-	label  string
-	cancel context.CancelFunc
+	// runs are the operations running now, oldest first. Several may run at once: Core queues
+	// the ones that change the same Git state and lets the others run side by side, so the
+	// window only refuses a second copy of an operation that is already running.
+	runs []*syncRun
+	// started counts the operations started, numbering each run.
+	started int
+	// questions are the dialogs of ended operations waiting for the open one to close (ask).
+	questions []func()
 
 	// The fetch dialog: one remote instead of all, whether stale tracking branches stay,
 	// and the picked submodule and tag policies.
@@ -72,16 +77,6 @@ type syncState struct {
 	// dialog stays open so the user can fix invalid remote names or incompatible options.
 	fetchPlanErr string
 
-	// progress is the latest Git phase of the running operation as the UI thread saw it;
-	// relay carries it from the goroutine that runs Core, coalescing bursts.
-	progress    core.GitProgress
-	hasProgress bool
-	relay       *syncProgressRelay
-
-	// done, when set, is called once on the window thread with the outcome of the operation
-	// that is running, for a dialog that follows it (the Push dialog).
-	done func(a *App, err error)
-
 	// preflight, branch and root, its repository, are what the diverged dialog is about.
 	preflight core.GitPullPreflight
 	branch    string
@@ -94,6 +89,83 @@ type syncState struct {
 	pushUpdate pushUpdateState
 }
 
+// syncRun is one sync operation running in the background. Its fields change on the window
+// thread only.
+type syncRun struct {
+	// id numbers it among the project's runs, for the Background Tasks list.
+	id int
+	// root is the repository it works in and operation the kind of work; with label, which
+	// names its target, they identify it, so the same request is not started twice.
+	root      string
+	operation string
+	// label words it, and cancel stops it.
+	label  string
+	cancel context.CancelFunc
+
+	// progress is the latest Git phase as the window thread saw it; relay carries it from the
+	// goroutine that runs Core, coalescing bursts.
+	progress    core.GitProgress
+	hasProgress bool
+	relay       *syncProgressRelay
+
+	// done, when set, is called once on the window thread with the outcome, for a dialog that
+	// follows it (the Push dialog).
+	done func(a *App, err error)
+}
+
+// active reports whether any sync operation runs.
+func (s *syncState) active() bool {
+	return len(s.runs) > 0
+}
+
+// running reports whether an operation of kind operation runs in the repository at root.
+func (s *syncState) running(root, operation string) bool {
+	return slices.ContainsFunc(s.runs, func(r *syncRun) bool { return r.root == root && r.operation == operation })
+}
+
+// find is the running operation that does what operation and label say in root, nil when none.
+func (s *syncState) find(root, operation, label string) *syncRun {
+	for _, r := range s.runs {
+		if r.root == root && r.operation == operation && r.label == label {
+			return r
+		}
+	}
+	return nil
+}
+
+// last is the newest running operation of kind operation in root, nil when none.
+func (s *syncState) last(root, operation string) *syncRun {
+	for _, r := range slices.Backward(s.runs) {
+		if r.root == root && r.operation == operation {
+			return r
+		}
+	}
+	return nil
+}
+
+// syncPulling reports whether source is already being pulled into the repository at root.
+func (a *App) syncPulling(p *project, root, source string) bool {
+	return p.log.sync.find(root, "git_pull", a.text.Sync.Updating(source)) != nil
+}
+
+// syncUpdating reports whether branch of the repository at root is being brought up to its
+// upstream, so its Update item waits for that run.
+func (a *App) syncUpdating(p *project, root, branch string) bool {
+	return p.log.sync.find(root, "git_update_branch", a.text.Sync.Updating(branch)) != nil
+}
+
+// fetching reports whether a fetch runs in the repository the log walks, so another one waits
+// for it instead of fetching the same remotes again.
+func (p *project) fetching() bool {
+	return p.log.sync.running(p.logRepositoryRoot(), "git_fetch")
+}
+
+// finish forgets run once it ended and releases its context.
+func (s *syncState) finish(run *syncRun) {
+	run.cancel()
+	s.runs = slices.DeleteFunc(s.runs, func(r *syncRun) bool { return r == run })
+}
+
 // syncProgressRelay hands the newest Git phase from Core's request goroutine to the UI
 // thread. Git prints many lines per second; only the latest one is worth a redraw.
 type syncProgressRelay struct {
@@ -102,9 +174,10 @@ type syncProgressRelay struct {
 	latest  core.GitProgress
 }
 
-// postSyncProgress queues the newest phase of the operation owning relay for the UI thread.
-// It never blocks on the UI thread, as Core requires of an event observer.
-func (a *App) postSyncProgress(p *project, relay *syncProgressRelay, progress core.GitProgress) {
+// postSyncProgress queues the newest phase of run for the UI thread. It never blocks on the
+// UI thread, as Core requires of an event observer.
+func (a *App) postSyncProgress(p *project, run *syncRun, progress core.GitProgress) {
+	relay := run.relay
 	relay.mu.Lock()
 	relay.latest = progress
 	if relay.pending {
@@ -118,22 +191,39 @@ func (a *App) postSyncProgress(p *project, relay *syncProgressRelay, progress co
 		latest := relay.latest
 		relay.pending = false
 		relay.mu.Unlock()
-		if s := &p.log.sync; a.project == p && s.busy && s.relay == relay {
-			s.progress, s.hasProgress = latest, true
+		if a.project == p && slices.Contains(p.log.sync.runs, run) {
+			run.progress, run.hasProgress = latest, true
 		}
 	})
 }
 
-// fetchReady reports whether no sync is running, the fetch dialog has loaded repository defaults,
-// and when targeting one remote, holds a non-blank remote name.
+// fetchReady reports whether the fetch dialog has loaded repository defaults and, when targeting
+// one remote, holds a non-blank remote name.
 func (s *syncState) fetchReady() bool {
-	return !s.busy && !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
+	return !s.settingsLoading && (!s.onlyRemote || strings.TrimSpace(s.remote.Text()) != "")
 }
 
-// closeDialog dismisses the active sync dialog and clears transient Fetch Options validation errors.
+// ask opens the question an operation ended with. Operations end while the user may be filling in
+// another dialog, which must not turn into the question under the pointer, so the question waits
+// until that dialog closes.
+func (s *syncState) ask(open func()) {
+	if s.dialog != syncDialogNone {
+		s.questions = append(s.questions, open)
+		return
+	}
+	open()
+}
+
+// closeDialog dismisses the active sync dialog, clears transient Fetch Options validation errors,
+// and opens the next question waiting for it (ask).
 func (s *syncState) closeDialog() {
 	s.dialog = syncDialogNone
 	s.fetchPlanErr = ""
+	if len(s.questions) > 0 {
+		next := s.questions[0]
+		s.questions = s.questions[1:]
+		next()
+	}
 }
 
 // fetchOptions are the options the fetch dialog describes.
@@ -149,34 +239,53 @@ func (s *syncState) fetchOptions() core.GitFetchOptions {
 	return options
 }
 
-// runSync runs work against the repository the log walks, see runSyncAt.
-func (a *App) runSync(p *project, operation, label string, failed func(reason string) string,
-	work func(ctx context.Context, kernel Kernel, root string) (func(*App), error)) {
-	a.runSyncAt(p, p.logRepositoryRoot(), operation, label, failed, work)
-}
-
-// runSyncAt runs work against the repository at root in the background, with the status line
-// and Cancel button. work returns what to do on the UI thread once it succeeded. The status
-// and the log are read again afterwards whatever the outcome, since a failed fetch may have
-// moved some references. The Pull dialog names its own repository, which may not be the one
-// the log walks.
-func (a *App) runSyncAt(p *project, root, operation, label string, failed func(reason string) string,
-	work func(ctx context.Context, kernel Kernel, root string) (func(*App), error)) {
+// startSync adds a run of operation in root to the running ones, with the context its Cancel
+// button ends. It returns no run when the same operation already runs.
+func (a *App) startSync(p *project, root, operation, label string) (context.Context, *syncRun) {
 	s := &p.log.sync
-	if s.busy {
-		return
+	if s.find(root, operation, label) != nil {
+		return nil, nil
 	}
 	op, cancel := context.WithCancel(p.ctx)
-	relay := &syncProgressRelay{}
-	s.busy, s.label, s.cancel = true, label, cancel
-	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
+	s.started++
+	run := &syncRun{id: s.started, root: root, operation: operation, label: label, cancel: cancel, relay: &syncProgressRelay{}}
+	s.runs = append(s.runs, run)
 	a.autoFetchSyncStarted(p)
+	return op, run
+}
+
+// runSync runs work against the repository the log walks, see runSyncAt.
+func (a *App) runSync(p *project, operation, label string, failed func(reason string) string,
+	work func(ctx context.Context, kernel Kernel, root string) (func(*App), error)) *syncRun {
+	return a.runSyncAt(p, p.logRepositoryRoot(), operation, label, failed, work)
+}
+
+// runSyncAt runs work against the repository at root in the background, with a status line
+// and Cancel button of its own. work returns what to do on the UI thread once it succeeded.
+// The status and the log are read again afterwards whatever the outcome, since a failed fetch
+// may have moved some references. The Pull dialog names its own repository, which may not be
+// the one the log walks.
+//
+// It returns the started operation, whose done hook the caller may set, or nil when the same
+// operation already runs. It does not wait for other operations: Core queues the ones that
+// change the same Git state.
+func (a *App) runSyncAt(p *project, root, operation, label string, failed func(reason string) string,
+	work func(ctx context.Context, kernel Kernel, root string) (func(*App), error)) *syncRun {
+	op, run := a.startSync(p, root, operation, label)
+	if run == nil {
+		return nil
+	}
 	kernel := a.kernel
-	a.backgroundHostWrite(p, syncTimeout, func(ctx context.Context) func(*App) {
+	background := a.backgroundHostWrite
+	if operation == "git_fetch" {
+		// A fetch moves references only, so nothing that watches the open files waits for it.
+		background = a.background
+	}
+	background(p, syncTimeout, func(ctx context.Context) func(*App) {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		defer context.AfterFunc(op, stop)()
-		ctx = core.WithGitProgress(ctx, func(progress core.GitProgress) { a.postSyncProgress(p, relay, progress) })
+		ctx = core.WithGitProgress(ctx, func(progress core.GitProgress) { a.postSyncProgress(p, run, progress) })
 		// Every sync is one the user started, so its transfer may ask for credentials.
 		done, err := work(a.gitAuthentication(ctx), kernel, root)
 		readCtx, readCancel := context.WithTimeout(p.ctx, gitTimeout)
@@ -185,17 +294,15 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 		status, statusErr := kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(readCtx), core.GitQueryReload), p.root)
 		nextState := a.newGitState(readCtx, p.root, p.remote != nil, status, statusErr)
 		return func(a *App) {
-			s := &p.log.sync
-			s.busy, s.cancel, s.relay, s.hasProgress = false, nil, nil, false
-			cancel()
+			p.log.sync.finish(run)
 			if statusErr == nil && a.setGit(p, nextState, generation) {
 				a.gitStatusPublished(p)
 			}
 			if p.log.started {
 				a.loadLog(p)
 			}
-			if hook := s.done; hook != nil {
-				s.done = nil
+			if hook := run.done; hook != nil {
+				run.done = nil
 				hook(a, err)
 			}
 			a.autoFetchSyncEnded(p, err)
@@ -217,6 +324,7 @@ func (a *App) runSyncAt(p *project, root, operation, label string, failed func(r
 			}
 		}
 	})
+	return run
 }
 
 // syncReason is the line of err to show: Git's own first line when Core gave one.
@@ -228,10 +336,10 @@ func syncReason(err error) string {
 	return err.Error()
 }
 
-// cancelSync stops the operation in flight.
-func (a *App) cancelSync(p *project) {
-	if s := &p.log.sync; s.busy && s.cancel != nil {
-		s.cancel()
+// cancelSync stops run if it still runs.
+func (a *App) cancelSync(p *project, run *syncRun) {
+	if slices.Contains(p.log.sync.runs, run) && run.cancel != nil {
+		run.cancel()
 	}
 }
 
@@ -243,7 +351,7 @@ func (a *App) fetchAll(p *project, surface actionSurface) {
 // fetchAllAt fetches every remote of the repository at root with Core's default options.
 // surface is where the user asked.
 func (a *App) fetchAllAt(p *project, root string, surface actionSurface) {
-	if p.log.sync.busy {
+	if p.log.sync.running(root, "git_fetch") {
 		return
 	}
 	a.performed("git.fetch", surface)
@@ -258,9 +366,6 @@ func (a *App) fetchAllAt(p *project, root string, surface actionSurface) {
 // anything; until that answer arrives the dialog cannot fetch, so no stale default is sent.
 func (a *App) openFetchOptions(p *project) {
 	s := &p.log.sync
-	if s.busy {
-		return
-	}
 	s.dialog = syncDialogFetch
 	s.onlyRemote, s.keepStale, s.submodules, s.tags = false, false, 0, 0
 	s.remote.SetText("")
@@ -334,7 +439,7 @@ func (a *App) submitFetchOptions(p *project) {
 		return
 	}
 	s := &p.log.sync
-	if s.dialog != syncDialogFetch || !s.fetchReady() {
+	if s.dialog != syncDialogFetch || !s.fetchReady() || p.fetching() {
 		return
 	}
 	options := s.fetchOptions()
@@ -395,7 +500,7 @@ func (a *App) updateCurrentBranch(p *project, surface actionSurface) {
 // root, up to its upstream. A branch that has diverged asks how to combine, unless Git's
 // configuration already says. surface is where the user asked.
 func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface actionSurface) {
-	if branch == "" || p.log.sync.busy {
+	if branch == "" || a.syncUpdating(p, root, branch) {
 		return
 	}
 	a.performed("git.updateBranch", surface)
@@ -418,7 +523,7 @@ func (a *App) updateCurrentBranchAt(p *project, root, branch string, surface act
 			case pre.Diverged && pre.ConfiguredStrategy == "":
 				return func(a *App) {
 					s := &p.log.sync
-					s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, root
+					s.ask(func() { s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, root })
 				}, nil
 			}
 			strategy := pre.ConfiguredStrategy
@@ -455,7 +560,7 @@ func (a *App) updateBranchAt(p *project, root string, r core.GitReference, surfa
 		return
 	}
 	updater, ok := a.kernel.(branchUpdateKernel)
-	if !ok || p.log.sync.busy {
+	if !ok || a.syncUpdating(p, root, r.ShortName) {
 		return
 	}
 	branch := r.ShortName
@@ -509,7 +614,7 @@ func (a *App) updateBranchAt(p *project, root string, r core.GitReference, surfa
 				case core.GitUpdatePlanStepChooseStrategy:
 					return func(a *App) {
 						s := &p.log.sync
-						s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, targetRoot
+						s.ask(func() { s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, pre, branch, targetRoot })
 					}, nil
 				case core.GitUpdatePlanStepPull:
 					upstream := pre.Upstream
@@ -589,15 +694,15 @@ func (a *App) reportUpdatePlanBlocked(operation, name string, blocker core.GitUp
 // resolveDiverged combines the diverged branch with its upstream the way the user chose.
 func (a *App) resolveDiverged(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
-	if s.busy || s.dialog != syncDialogDiverged {
+	branch, root := s.branch, s.root
+	if s.dialog != syncDialogDiverged || a.syncPulling(p, root, branch) {
 		return
 	}
-	branch := s.branch
-	s.dialog = syncDialogNone
+	s.closeDialog()
 	t := a.text.Sync
 	a.performed("git.pull", surfaceButton)
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runSyncAt(p, s.root, "git_pull", t.Updating(branch), t.UpdateFailed,
+	a.runSyncAt(p, root, "git_pull", t.Updating(branch), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			done := func(a *App) {
 				if strategy == core.GitPullRebase {

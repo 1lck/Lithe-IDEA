@@ -769,7 +769,7 @@ func TestBranchOrganizationBusyGatingAndConcurrencyOrdering(t *testing.T) {
 		Store:     prefs,
 		Languages: []string{"en-US"},
 	})
-	p := h.openLog(t, dir)
+	h.openLog(t, dir)
 	if err := h.driver.Resize(1280, 1400); err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +793,6 @@ func TestBranchOrganizationBusyGatingAndConcurrencyOrdering(t *testing.T) {
 	h.app.branch.busy = true
 	t.Cleanup(func() {
 		h.app.branch.busy = false
-		p.log.sync.busy = false
 	})
 	h.logRefMenu("gamma")
 	if hit := findTopHit(gfx.RoleMenuItem, requireSharedText(t, h, "desktop.branch.addToFavorites")); !hit.Disabled {
@@ -809,17 +808,17 @@ func TestBranchOrganizationBusyGatingAndConcurrencyOrdering(t *testing.T) {
 	h.app.branch.busy = false
 	h.click(center(h.hitLabeled(h.app.text.Title.BranchMenu)))
 	h.await("branch popup loaded for busy check", func() bool { return h.app.branch.open && h.app.branch.loaded && !h.app.branch.loading })
-	p.log.sync.busy = true
+	h.app.branch.busy = true
 	h.app.invalidator.Invalidate()
 	h.settle()
 	if hit := findTopHit(gfx.RoleButton, requireSharedText(t, h, "desktop.branch.groupByPrefix")); !hit.Disabled {
-		t.Fatal("Branch Popup Group by Prefix toggle should be disabled while sync.busy is true")
+		t.Fatal("Branch Popup Group by Prefix toggle should be disabled while branch.busy is true")
 	}
 	h.click(center(h.branchRow("alpha")))
 	if hit := findTopHit(gfx.RoleMenuItem, requireSharedText(t, h, "desktop.branch.addToFavorites")); !hit.Disabled {
-		t.Fatal("Branch Popup row favorite item should be disabled while sync.busy is true")
+		t.Fatal("Branch Popup row favorite item should be disabled while branch.busy is true")
 	}
-	p.log.sync.busy = false
+	h.app.branch.busy = false
 	h.key(gfx.KeyEscape)
 
 	// 2. Atomic delta writers + pre-assigned op sequences avoid clobbering across concurrent operations:

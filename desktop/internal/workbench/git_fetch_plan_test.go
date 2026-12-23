@@ -77,8 +77,8 @@ func TestFetchOptionsInvalidCombinationKeepsDialogOpenAndSkipsGitFetch(t *testin
 
 	h.sendClick(center(syncDialogControlHit(t, h, gfx.RoleButton, h.app.text.Sync.FetchButton).Bounds))
 	h.redraw()
-	if s.dialog != syncDialogFetch || s.busy {
-		t.Fatalf("after invalid fetch options: dialog=%v busy=%v, want dialog kept open and idle", s.dialog, s.busy)
+	if s.dialog != syncDialogFetch || s.active() {
+		t.Fatalf("after invalid fetch options: dialog=%v busy=%v, want dialog kept open and idle", s.dialog, s.active())
 	}
 	if !strings.Contains(s.fetchPlanErr, "Tag pruning requires pruning stale references") {
 		t.Fatalf("fetchPlanErr = %q, want tag pruning error", s.fetchPlanErr)
@@ -103,7 +103,9 @@ func TestFetchOptionsInvalidCombinationKeepsDialogOpenAndSkipsGitFetch(t *testin
 	}
 
 	h.sendClick(center(syncDialogControlHit(t, h, gfx.RoleButton, h.app.text.Sync.FetchButton).Bounds))
-	h.await("fetch finished", func() bool { return s.dialog == syncDialogNone && !s.busy && h.app.notice == h.app.text.Sync.Fetched })
+	h.await("fetch finished", func() bool {
+		return s.dialog == syncDialogNone && !s.active() && h.app.notice == h.app.text.Sync.Fetched
+	})
 	if got := kernel.fetchCalls.Load(); got != 1 {
 		t.Fatalf("GitFetch calls = %d, want 1", got)
 	}
@@ -126,8 +128,8 @@ func TestFetchOptionsInvalidRemoteNameKeepsDialogOpenAndClearsOnEdit(t *testing.
 		s.fetchPlanErr = ""
 		h.redraw()
 		h.app.submitFetchOptions(p)
-		if s.dialog != syncDialogFetch || s.busy {
-			t.Fatalf("remote %q: dialog=%v busy=%v, want kept open and idle", bad, s.dialog, s.busy)
+		if s.dialog != syncDialogFetch || s.active() {
+			t.Fatalf("remote %q: dialog=%v busy=%v, want kept open and idle", bad, s.dialog, s.active())
 		}
 		if s.fetchPlanErr == "" {
 			t.Fatalf("remote %q: expected inline fetchPlanErr", bad)
@@ -160,7 +162,9 @@ func TestFetchOptionsInvalidRemoteNameKeepsDialogOpenAndClearsOnEdit(t *testing.
 		t.Fatalf("remote text = %q, want origin", s.remote.Text())
 	}
 	h.sendClick(center(syncDialogControlHit(t, h, gfx.RoleButton, h.app.text.Sync.FetchButton).Bounds))
-	h.await("fetch succeeded", func() bool { return s.dialog == syncDialogNone && !s.busy && h.app.notice == h.app.text.Sync.Fetched })
+	h.await("fetch succeeded", func() bool {
+		return s.dialog == syncDialogNone && !s.active() && h.app.notice == h.app.text.Sync.Fetched
+	})
 	if got := kernel.fetchCalls.Load(); got != 1 {
 		t.Fatalf("GitFetch calls = %d, want 1", got)
 	}
@@ -176,7 +180,7 @@ func TestFetchOptionsRepositoryPlanRejectsUnconfiguredAndSkippedRemotesBeforeGit
 		s.remote.SetText("missing")
 		h.redraw()
 		h.app.submitFetchOptions(p)
-		h.await("fetch failed", func() bool { return s.dialog == syncDialogNone && !s.busy && h.app.notice != "" })
+		h.await("fetch failed", func() bool { return s.dialog == syncDialogNone && !s.active() && h.app.notice != "" })
 		if got := kernel.fetchCalls.Load(); got != 0 {
 			t.Fatalf("GitFetch calls = %d, want 0 when repo plan fails", got)
 		}
@@ -204,7 +208,7 @@ func TestFetchOptionsRepositoryPlanRejectsUnconfiguredAndSkippedRemotesBeforeGit
 		s.onlyRemote = false
 		h.redraw()
 		h.app.submitFetchOptions(p)
-		h.await("fetch failed", func() bool { return s.dialog == syncDialogNone && !s.busy && h.app.notice != "" })
+		h.await("fetch failed", func() bool { return s.dialog == syncDialogNone && !s.active() && h.app.notice != "" })
 		if got := kernel.fetchCalls.Load(); got != 0 {
 			t.Fatalf("GitFetch calls = %d, want 0 when all remotes are skipped", got)
 		}
@@ -227,8 +231,8 @@ func TestFetchOptionsPlannerUnexpectedErrorAndCancellationLogging(t *testing.T) 
 		s := &p.log.sync
 		h.await("fetch settings loaded", func() bool { return s.dialog == syncDialogFetch && !s.settingsLoading })
 		h.app.submitFetchOptions(p)
-		if s.dialog != syncDialogFetch || s.busy {
-			t.Fatalf("dialog=%v busy=%v, want kept open and idle", s.dialog, s.busy)
+		if s.dialog != syncDialogFetch || s.active() {
+			t.Fatalf("dialog=%v busy=%v, want kept open and idle", s.dialog, s.active())
 		}
 		if s.fetchPlanErr == "" {
 			t.Fatal("expected inline fetchPlanErr on DeadlineExceeded")

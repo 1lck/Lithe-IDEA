@@ -113,7 +113,7 @@ func (a *App) drawLogStripe(p *project) {
 			ui.After(func() { l.branchesHidden = true })
 		}
 		ui.Divider().Width(20)
-		if a.gitIconButton(g.NewBranch, icons.Plus, false, l.sync.busy) {
+		if a.gitIconButton(g.NewBranch, icons.Plus, false, false) {
 			from := l.currentReference()
 			if hasSelected {
 				from = selected
@@ -124,7 +124,7 @@ func (a *App) drawLogStripe(p *project) {
 				a.beginCreate(p, from)
 			})
 		}
-		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || l.sync.busy) {
+		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || a.syncUpdating(p, p.logRepositoryRoot(), target.ShortName)) {
 			ui.After(func() { a.updateBranch(p, target, surfaceButton) })
 		}
 		if a.gitIconButton(g.DeleteBranch, icons.Trash2, false, a.branch.busy || !deletable) {
@@ -143,7 +143,7 @@ func (a *App) drawLogStripe(p *project) {
 		if a.gitIconButton(g.FindBranch, icons.Search, false, false) {
 			a.logView.focus = logRefSearchID
 		}
-		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, l.sync.busy) {
+		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, p.fetching()) {
 			ui.After(func() { a.fetchAll(p, surfaceButton) })
 		}
 		if a.gitIconButton(g.LocateBranch, icons.Locate, false, !hasSelected && l.current == "") {

@@ -360,7 +360,9 @@ func (s *workspacePushState) canPushWorkspace() bool {
 // action to reopen the dialog and inspect per-repository outcomes.
 func (a *App) submitWorkspacePush(p *project) {
 	s := &p.review.workspacePush
-	if !s.canPushWorkspace() || p.log.sync.busy {
+	// Another push of the project's repository is refused here; anything else Core queues or runs
+	// beside it.
+	if !s.canPushWorkspace() || p.log.sync.running(p.root, "git_push") {
 		return
 	}
 	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
@@ -368,7 +370,7 @@ func (a *App) submitWorkspacePush(p *project) {
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
 	outcomes := map[string]workspacePushOutcome{}
-	a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
+	run := a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
 		pusher, ok := kernel.(workspacePushKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
@@ -396,7 +398,11 @@ func (a *App) submitWorkspacePush(p *project) {
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
 	})
-	p.log.sync.done = func(a *App, err error) {
+	if run == nil {
+		s.busy = false
+		return
+	}
+	run.done = func(a *App, err error) {
 		s := &p.review.workspacePush
 		s.busy = false
 		s.outcomes = outcomes
@@ -439,7 +445,7 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 // dialog reopens on the repositories the run left unpushed.
 func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
 	s := &p.review.workspacePush
-	if s.busy || s.loading || p.log.sync.busy || !s.outcomes[id].updatable {
+	if s.busy || s.loading || !s.outcomes[id].updatable {
 		return
 	}
 	i := slices.IndexFunc(s.repos, func(repo core.WorkspacePushRepository) bool { return repo.ID == id })
