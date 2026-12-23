@@ -319,7 +319,7 @@ func settingsTheme(mode string) gfx.Theme {
 }
 
 func settingsLabels(lang string) (string, string, string, map[string]string) {
-	title, badge, auto := "Terminal", "Motty Terminal", "Automatic (zsh)"
+	title, badge, auto := "Terminal", "terminal-motty", "Automatic (zsh)"
 	labels := map[string]string{
 		"fontTitle": "Fonts", "fontHelp": "Automatic chooses the preferred monospace font. Changes apply to open terminals.",
 		"fontFamily": "Font Family", "fontSize": "Font Size", "fontWeight": "Weight", "fontWeightHelp": "Enter a value from 100 to 900.",
@@ -334,7 +334,7 @@ func settingsLabels(lang string) (string, string, string, map[string]string) {
 		"cursorShape": "Shape", "cursorShapeBar": "Bar", "cursorThickness": "Thickness", "cursorThick": "Thick",
 	}
 	if lang == "zh-CN" {
-		title, badge, auto = "终端", "Motty 终端", "自动（zsh）"
+		title, badge, auto = "终端", "terminal-motty", "自动（zsh）"
 		labels = map[string]string{
 			"fontTitle": "字体", "fontHelp": "自动选择首选等宽字体。改动对已打开的终端立即生效。",
 			"fontFamily": "字体", "fontSize": "字体大小", "fontWeight": "字重", "fontWeightHelp": "输入 100–900 的整数，默认 400。",

@@ -1,8 +1,8 @@
 {
-  "displayName": "Motty 终端",
+  "displayName": "terminal-motty",
   "terminalProviders": {
     "dev.lithe.terminal.motty": {
-      "title": "Motty 终端"
+      "title": "terminal-motty"
     }
   }
 }
