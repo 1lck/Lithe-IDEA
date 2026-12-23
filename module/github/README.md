@@ -51,7 +51,7 @@ make check
 
 需要自行安装 Zig，版本不低于 `inputs.lock` 中的 `zig_min`（当前 0.17.1）。脚本默认使用 `PATH` 上的 `zig`，也可设置 `ZIG` 为可执行文件路径。脚本按 `inputs.lock` 校验宿主 ABI 头和 Viva 头，不在运行时下载工具链。`.zig-cache/` 和 `.artifacts/` 为模块私有输出。
 
-- 宿主默认 `../..`，可用 `LITHE_HOST_DIR` 指定。加载器和头文件取自 Git 提交 `93570f777506d495272a720edb6f346d3b3af5c4`，浅克隆须先补齐该对象。集成测试另按 `inputs.lock` 的摘要验证本地 `nativeplugin.go` 和 `loader.go`，以测试配套的桌面标题回调。
+- 宿主默认 `../..`，可用 `LITHE_HOST_DIR` 指定。打包所用的加载器和头文件取自 `inputs.lock` 的 `host_rev`，浅克隆须先补齐该对象。macOS 的 `make test` 和 `make check` 会另外从本地宿主读取 `nativeplugin.go`、`loader.go` 和 `loader_darwin.go`，逐一核对锁定的摘要，确保桌面标题回调、加载器与快照目录接口配套。
 - Core 固定为 `0d85dd7facb1529089d9dc03774c60c5e4887971`。可在桌面构建和模块测试前导出 `LITHE_CORE_RUST_DIR` 指向该提交的干净外部检出（建议绝对路径）。未指定时，测试依次从桌面仓库的同级 `Lithe-core-rust` 和桌面管理的 `.artifacts/desktop/lithe-core-rust/source` 查找该提交的清单 Schema。
 - `LITHE_CORE_BUILD` 可指向已生成的 Core 目录，默认使用桌面 `.artifacts/desktop/lithe-core/aarch64-apple-darwin/debug`。需要 `identity.txt`、`include/`、`lib/` 和 `native-static-libs.txt`；检查拒绝修订不符或非干净的缓存。
 

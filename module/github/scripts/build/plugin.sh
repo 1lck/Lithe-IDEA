@@ -88,12 +88,13 @@ for input in $loader; do
     esac
 done
 verify "$work/lithe_native.h" "$native_sha"
-# Exercise the desktop editor presentation hook in integration tests. The
-# package still targets the pinned v2 binding; no checkout code enters it.
+# Test the desktop editor hook with its matching macOS staging adapter.
+# The package still uses only the pinned host revision.
 if [[ $mode == test || $mode == check ]]; then
-    cp "$host"/desktop/internal/nativeplugin/{nativeplugin,loader}.go "$work/"
+    cp "$host"/desktop/internal/nativeplugin/{nativeplugin,loader,loader_darwin}.go "$work/"
     verify "$work/nativeplugin.go" "$editor_bridge_sha"
     verify "$work/loader.go" "$editor_loader_sha"
+    verify "$work/loader_darwin.go" "$editor_darwin_sha"
 fi
 viva=$(cd tests && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 verify "$viva/viva.h" "$viva_sha"

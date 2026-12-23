@@ -1,9 +1,10 @@
-# Package inputs use Git objects. Integration tests also verify the two
+# Package inputs use Git objects. Integration tests also verify the three
 # desktop editor adapter files by digest before compiling the harness.
 host_rev=0c86e900dc6d57ead1e2a038698a593c517dbb9e
 core_rev=0d85dd7facb1529089d9dc03774c60c5e4887971
 editor_bridge_sha=dcca256343720eaf6ac33dcea8234c40e3bae63943788ce840e1957fa066a013
-editor_loader_sha=627ef4b510bc97b80468bebc3f4777e049172897f6619d5ff3fa567bc1fb2bcf
+editor_loader_sha=c689b2857ccc546222641b1b2cd22eb6b8ff194ac7a7363712f0fa3d86e35554
+editor_darwin_sha=afb71ceb27d947e73e50805d80be288699f62859e2947effdf29e662d40b7c6b
 native_sha=5ebc5261ab7f36a6ba669f8cf5538f486bf211a1afdfbb5b2388d84ff26b36c2
 viva_sha=2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13
 # Minimum Zig version. Any installed Zig at or above it is accepted.
