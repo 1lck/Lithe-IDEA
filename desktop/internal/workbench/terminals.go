@@ -466,22 +466,24 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	if dir == "" {
 		dir = p.root
 	}
-	env := filterUnsetEnv(a.terminalEnvironment(), options.unset, runtime.GOOS == "windows")
-	env = append(env, options.env...)
 	config := termview.Config{
 		Dir:            dir,
 		Shell:          shell,
 		Args:           options.args,
 		RawCommandLine: options.rawCommandLine,
-		Env:            env,
-		Unset:          append(slices.Clone(inheritedColorVariables), options.unset...),
-		Scrollback:     a.terminalScrollback(),
-		Prefill:        options.prefill,
-		Messages:       a.terminalMessages(),
-		Notify:         a.invalidator.Invalidate,
-		Failed:         a.terminalFailed,
-		Zoom:           a.zoomTerminalWheel,
-		Started:        options.started,
+		Env: func(program termview.Program) []string {
+			env := filterUnsetEnv(a.terminalEnvironment(program), options.unset, runtime.GOOS == "windows")
+			return append(env, options.env...)
+		},
+		// The version of the terminal Lithe was started from is not this one's.
+		Unset:      append(append(slices.Clone(inheritedColorVariables), "TERM_PROGRAM_VERSION"), options.unset...),
+		Scrollback: a.terminalScrollback(),
+		Prefill:    options.prefill,
+		Messages:   a.terminalMessages(),
+		Notify:     a.invalidator.Invalidate,
+		Failed:     a.terminalFailed,
+		Zoom:       a.zoomTerminalWheel,
+		Started:    options.started,
 	}
 	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin, explicit: options.provider}
 	a.configureTerminal(p, t, &config)
@@ -495,7 +497,7 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	}
 	if p.remote != nil {
 		t.host = p.remote.name
-		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir, config.Env)
+		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir)
 	}
 	t.view = termview.New(config)
 	// A terminal can start before its first paint (Start below). The switches decide how its

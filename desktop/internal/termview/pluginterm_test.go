@@ -69,7 +69,7 @@ func TestOwnedViewReportsItsEndOnceAndKeepsRetainedText(t *testing.T) {
 	shell := &fakeShell{done: make(chan struct{}), output: []byte("hello\r\nworld\r\n"), err: exitStatus(3)}
 	var statuses []int
 	view := newFakeView(shell, Config{
-		Shell: "tool", Args: []string{}, Env: []string{"A=1"}, Unset: []string{"B"}, Dir: "/work",
+		Shell: "tool", Args: []string{}, Env: func(Program) []string { return []string{"A=1"} }, Unset: []string{"B"}, Dir: "/work",
 		Prefill: "old line 1\nold line 2",
 		Exited: func(status *int) {
 			if status == nil {

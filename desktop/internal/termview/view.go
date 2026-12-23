@@ -96,13 +96,17 @@ type Config struct {
 	// Only the transport can report a PID or exit status.
 	Event func(json.RawMessage)
 	// OpenStream runs on a worker. It supersedes Open for remote transports
-	// that can take a per-generation wake and cancellation context.
-	OpenStream                 func(context.Context, int, int, func()) (Stream, error)
+	// that can take a per-generation wake and cancellation context. It gets
+	// the columns, the rows, what Env answered and the wake.
+	OpenStream                 func(context.Context, int, int, []string, func()) (Stream, error)
 	Open                       func(cols, rows int) (Shell, error)
 	Dir, Shell, RawCommandLine string
-	Args, Env, Unset           []string
-	Scrollback                 int
-	Prefill                    string
+	Args, Unset                []string
+	// Env is asked on the UI thread before every start, once the provider
+	// has said which terminal it is.
+	Env        func(Program) []string
+	Scrollback int
+	Prefill    string
 	// RetainBytes reads the current close override. Nil or zero disables
 	// capture on Close. Live RetainedText calls have their own byte budget.
 	RetainBytes            func() int

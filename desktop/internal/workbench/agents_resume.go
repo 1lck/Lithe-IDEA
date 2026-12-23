@@ -13,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 )
 
 // resumableSessionID is the backend session ID that can be resumed for conversation, empty when
@@ -134,7 +135,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		conversation.history.continuing = true
 	}
 	kernel, service, root := a.agentKernel, a.plugins, p.root
-	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	base := append(loginenv.Environ(), a.terminalEnvironment(termview.Program{})...)
 	oldID, record := conversation.transcript.Session, conversation.history
 	var reader *agents.RecordView
 	cwd := agentFileDir(p, conversation)

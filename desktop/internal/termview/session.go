@@ -92,6 +92,15 @@ func (v *View) settle() bool {
 			v.fail(err)
 			return true
 		}
+		// The provider emitted ready before its start returned.
+		s := v.stream
+		v.deliver(s)
+		if v.stream != s {
+			return true
+		}
+		if v.cfg.Env != nil {
+			c.Env = v.cfg.Env(s.program)
+		}
 		v.launch(c)
 		return true
 	}
@@ -152,7 +161,7 @@ func (v *View) mount(required nativeplugin.TerminalFeatures, promptToken string)
 func (v *View) shellConfig() localshell.Config {
 	c := localshell.Config{
 		Shell: v.cfg.Shell, Dir: v.cfg.Dir,
-		Env: v.cfg.Env, Unset: v.cfg.Unset, Args: v.cfg.Args, RawCommandLine: v.cfg.RawCommandLine,
+		Unset: v.cfg.Unset, Args: v.cfg.Args, RawCommandLine: v.cfg.RawCommandLine,
 	}
 	if v.cfg.OpenStream == nil && v.cfg.Open == nil && c.Args == nil && c.RawCommandLine == "" {
 		c.Args = localshell.ArgsFor(c.Shell)
@@ -175,7 +184,7 @@ func (v *View) launch(c localshell.Config) {
 		case s.ctx.Err() != nil:
 			l.err = s.ctx.Err()
 		case remote != nil:
-			l.shell, l.err = remote(s.ctx, c.Cols, c.Rows, s.ready)
+			l.shell, l.err = remote(s.ctx, c.Cols, c.Rows, c.Env, s.ready)
 		case legacy != nil:
 			l.shell, l.err = legacy(c.Cols, c.Rows)
 		default:

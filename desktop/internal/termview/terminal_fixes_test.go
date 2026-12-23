@@ -252,7 +252,7 @@ func TestStalledFinalReadHasBoundedDrain(t *testing.T) {
 func TestRemoteReadyResumesBlockedWriteAndPendingRead(t *testing.T) {
 	p := &fullStream{fakeShell: fakeShell{done: make(chan struct{})}, full: true}
 	var ready func()
-	v := testView(Config{OpenStream: func(_ context.Context, _, _ int, r func()) (Stream, error) {
+	v := testView(Config{OpenStream: func(_ context.Context, _, _ int, _ []string, r func()) (Stream, error) {
 		ready = r
 		return p, nil
 	}})

@@ -26,6 +26,7 @@ type endpoint struct {
 	notify                          func()
 	signals                         atomic.Uint32
 	events                          chan json.RawMessage
+	program                         Program
 	process                         Stream
 	cols, rows                      int
 	input, output                   []byte
@@ -272,13 +273,7 @@ func (v *View) Pump() bool {
 		return true
 	}
 	if bits&eventWake != 0 {
-		for n := len(s.events); n > 0 && v.stream == s; n-- {
-			event := <-s.events
-			v.handleEvent(event)
-			if v.cfg.Event != nil {
-				v.cfg.Event(event)
-			}
-		}
+		v.deliver(s)
 	}
 	if v.stream == s && s.eof && v.shell != nil {
 		v.shellEnded()
@@ -287,16 +282,31 @@ func (v *View) Pump() bool {
 	return changed
 }
 
+// deliver handles the events queued so far. A handler may retire s.
+func (v *View) deliver(s *endpoint) {
+	for n := len(s.events); n > 0 && v.stream == s; n-- {
+		event := <-s.events
+		v.handleEvent(event)
+		if v.cfg.Event != nil {
+			v.cfg.Event(event)
+		}
+	}
+}
+
 func (v *View) handleEvent(event json.RawMessage) {
 	var payload struct {
-		Event string `json:"event"`
-		URI   string `json:"uri"`
-		Text  string `json:"text"`
+		Event          string `json:"event"`
+		URI            string `json:"uri"`
+		Text           string `json:"text"`
+		Program        string `json:"program"`
+		ProgramVersion string `json:"programVersion"`
 	}
 	if err := json.Unmarshal(event, &payload); err != nil {
 		return
 	}
 	switch payload.Event {
+	case "ready":
+		v.stream.program = declaredProgram(payload.Program, payload.ProgramVersion)
 	case "openLink":
 		if v.cfg.OpenLink != nil && payload.URI != "" {
 			v.cfg.OpenLink(payload.URI)
