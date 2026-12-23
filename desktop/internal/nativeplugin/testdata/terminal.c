@@ -169,6 +169,19 @@ static int32_t begin_close(void *ptr, uint32_t reason) {
 static VivaStatus draw(VivaCtx ctx, void *ptr) {
     Term *t = ptr;
     if (t->settings) {
+#ifdef SETTINGS_EDIT
+        uint32_t clicked = 0;
+        VivaStatus rc = viva_button_variant(t->call, ctx, 1, VIVA_BUTTON_GHOST, "Set history", 11, &clicked);
+        if (rc != VIVA_OK) return rc;
+        if (clicked) {
+            const char patch[] = "{\"scrollback\":2000}";
+            if (t->update(t->owner, (const uint8_t *)patch, sizeof patch - 1) != LITHE_TERM_OK)
+                return VIVA_ERR_INTERNAL;
+        }
+        if (t->config && strstr((const char *)t->config, "\"scrollback\":{\"value\":2000,"))
+            return viva_text(t->call, ctx, 2, "Updated", 7);
+        return VIVA_OK;
+#endif
         if (t->config && t->config_len) {
             return viva_text(t->call, ctx, 1, (const char *)t->config, t->config_len);
         }

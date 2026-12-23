@@ -16,8 +16,10 @@ import (
 // whose native Viva settings view will be hosted in the Settings window.
 type TerminalSettingsOptions struct {
 	Package, Library, SHA256, PluginID string
-	Update                             func(json.RawMessage) TerminalStatus
-	Wake                               func()
+	// Check revalidates admission in memory before UI calls and callback delivery.
+	Check  func() error
+	Update func(json.RawMessage) TerminalStatus
+	Wake   func()
 }
 
 var (
@@ -31,6 +33,7 @@ type TerminalSettings struct {
 	mu        sync.Mutex
 	module    module
 	callbacks *terminalSettingsCallbacks
+	check     func() error
 	wake      func()
 	slot      *capi.Instance
 	plugin    terminalSettingsPlugin
@@ -60,7 +63,23 @@ func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (*Term
 		return nil, err
 	}
 	cb := &terminalSettingsCallbacks{ctx: ctx, update: o.Update}
-	return &TerminalSettings{module: m, callbacks: cb, wake: o.Wake}, nil
+	if check, update := o.Check, o.Update; check != nil {
+		cb.update = func(raw json.RawMessage) TerminalStatus {
+			if check() != nil {
+				return TerminalGone
+			}
+			return update(raw)
+		}
+	}
+	return &TerminalSettings{module: m, callbacks: cb, wake: o.Wake, check: o.Check}, nil
+}
+
+// Check also guards edits queued just before a lifecycle change.
+func (s *TerminalSettings) Check() error {
+	if s.check != nil {
+		return s.check()
+	}
+	return nil
 }
 
 // Mount opens the Viva instance and binds the terminal settings ABI on the UI thread.
@@ -73,7 +92,7 @@ func (s *TerminalSettings) Mount() error {
 		return errTerminalState
 	}
 	cb := s.callbacks
-	if err := cb.ctx.Err(); err != nil {
+	if err := errors.Join(cb.ctx.Err(), s.Check()); err != nil {
 		return errors.Join(err, s.closeLocked())
 	}
 	slot, err := mount(s.module.open)
@@ -91,7 +110,7 @@ func (s *TerminalSettings) Mount() error {
 	}
 	s.plugin = plugin
 	terminalSettingsOwners.Store(slot.Owner(), cb)
-	if err := cb.ctx.Err(); err != nil {
+	if err := errors.Join(cb.ctx.Err(), s.Check()); err != nil {
 		return errors.Join(err, s.closeLocked())
 	}
 	return nil
@@ -105,7 +124,7 @@ func (s *TerminalSettings) enter() error {
 		s.mu.Unlock()
 		return errTerminalState
 	}
-	if err := s.callbacks.ctx.Err(); err != nil {
+	if err := errors.Join(s.callbacks.ctx.Err(), s.Check()); err != nil {
 		s.mu.Unlock()
 		return err
 	}

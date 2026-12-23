@@ -4,7 +4,7 @@
   "group": "终端",
   "capability": "终端支持文本和图片粘贴、选区复制与搜索、块选择、字号缩放、光标设置、自动换行开关与查找选项",
   "owner": "Terminal",
-  "verification": "在终端拖选复制、块选择并按选中文字搜索，粘贴文本和剪贴板图片，使用主键+=/-/0 或主键+滚轮缩放并重置终端字体大小且确认重启后保留、编辑器折叠快捷键不受影响，调整面板大小；修改光标形状和粗细；Windows 有选区时按 Ctrl+C 复制，无选区时检查中断命令。在终端设置关闭自动换行，确认长行并排显示、出现横向滚动条并可用 Shift 滚轮或横向滚动查看其余部分；打开终端查找切换大小写、整词与正则选项，核对匹配数与高亮，关闭后重开同一查询确认重新搜索并显示当前计数；Windows 与 Linux 上确认默认 Ctrl+V 粘贴、关闭“使用 Ctrl+V 粘贴”后 Ctrl+V 交给程序而 Ctrl+Shift+V 仍粘贴；悬停链接确认出现下划线与手型光标并在移出后恢复；使用主键点击 OSC 8 与普通文本中的本地或远端文件路径（含 :line[:column]、file://、~）以及 http/https/mailto 链接，确认非法协议被拒绝、缺失或目录显式提示并记日志、裸词静默忽略。",
+  "verification": "在终端拖选复制、块选择并按选中文字搜索，粘贴文本和剪贴板图片，使用主键+=/-/0 或主键+滚轮缩放并重置终端字体大小且确认重启后保留、编辑器折叠快捷键不受影响，调整面板大小；修改光标形状和粗细；Windows 有选区时按 Ctrl+C 复制，无选区时检查中断命令。在终端设置关闭自动换行，确认长行并排显示、出现横向滚动条并可用 Shift 滚轮或横向滚动查看其余部分；打开终端查找切换大小写、整词与正则选项，核对匹配数与高亮，关闭后重开同一查询确认重新搜索并显示当前计数；Windows 与 Linux 上确认默认 Ctrl+V 粘贴、关闭“使用 Ctrl+V 粘贴”后 Ctrl+V 交给程序而 Ctrl+Shift+V 仍粘贴；悬停链接确认出现下划线与手型光标并在移出后恢复；使用主键点击 OSC 8 与普通文本中的本地或远端文件路径（含 :line[:column]、file://、~）以及 http/https/mailto 链接，确认非法协议被拒绝、缺失或目录显式提示并记日志、裸词静默忽略。 用合成提供者运行 TestTerminalBehaviorSwitchesApplyWhenFlipped、TestTerminalCursorChoicesApplyWhenChosen 和 TestTerminalRestoreDefaultsReachesOwnerAndPage，核对宿主回写及还原。",
   "notes": "macOS 使用 Command 复制粘贴和字号缩放（⌘=/⌘+/⌘-/⌘0 与 ⌘+滚轮），可设置 Option 作为 Meta，并优先选择可用图标字体；Windows 与 Linux 使用 Ctrl+=/Ctrl++/Ctrl+-/Ctrl+0 与 Ctrl+滚轮缩放终端字体，程序开启鼠标上报时滚轮继续透传给程序；Linux 使用 Ctrl+Shift 复制粘贴，普通 Ctrl+C 始终交给程序；Windows 普通 Ctrl+C 仅在有选区时复制。Windows 与 Linux 默认 Ctrl+V 粘贴，关闭设置里的“使用 Ctrl+V 粘贴”后普通 Ctrl+V 交给程序（面向 Vim 等程序，不看全屏状态），Ctrl+Shift+V 与 Shift+Insert 始终粘贴。关闭自动换行只在程序不占用网格时生效（非 alternate screen 且未开启鼠标上报），长行的各行并排显示并支持横向滚动；查找选项（大小写、整词、正则）在查找栏下方的选项行切换，关闭查找栏时清除匹配结果，重开时重新搜索。图片粘贴仅本地终端，写入用户缓存后粘贴路径。终端链接点击经 Core 纯规则命令 terminal.parseLinkTarget 解析（Part of #2651），支持 OSC 8 与普通文本词元、本地与远端路径（远端不展开本地 ~）及 http/https/mailto 外链白名单，已由 Core 夹具测试、term/termview 单测与 workbench 无头测试覆盖；Windows 与 Linux 实机验证仍为 pending。 终端显示与输入改由原生终端提供者插件负责，鼠标选择、滚动条、链接悬停与点击待提供者指针输入接入后恢复（Part of #3284）。",
   "macos": {
     "implementationStatus": "partial",
@@ -26,12 +26,15 @@
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/settingswindow/terminal_cursor_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
       "shared/i18n/features/terminal-links.json",
       "shared/i18n/features/terminal-word-wrap.json",
       "shared/i18n/features/terminal-ctrl-v.json",
-      "desktop/internal/termview/view.go",
-      "module/terminal/session.go"
+      "desktop/internal/termview/view.go"
     ]
   },
   "windows": {
@@ -54,12 +57,15 @@
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/settingswindow/terminal_cursor_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
       "shared/i18n/features/terminal-links.json",
       "shared/i18n/features/terminal-word-wrap.json",
       "shared/i18n/features/terminal-ctrl-v.json",
-      "desktop/internal/termview/view.go",
-      "module/terminal/session.go"
+      "desktop/internal/termview/view.go"
     ]
   },
   "linux": {
@@ -82,12 +88,15 @@
       "desktop/internal/workbench/terminal_paste_image.go",
       "desktop/internal/workbench/terminal_env.go",
       "desktop/internal/workbench/fonts.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/settingswindow/terminal_cursor_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
       "shared/i18n/features/terminal-links.json",
       "shared/i18n/features/terminal-word-wrap.json",
       "shared/i18n/features/terminal-ctrl-v.json",
-      "desktop/internal/termview/view.go",
-      "module/terminal/session.go"
+      "desktop/internal/termview/view.go"
     ]
   },
   "legacy": {
