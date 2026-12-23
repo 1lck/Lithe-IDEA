@@ -13,13 +13,13 @@ import (
 // windowDriver drives a settings window's Page headlessly and addresses controls by their
 // accessible name (Hit.Label), as a user or assistive technology would.
 type windowDriver struct {
-	t      *testing.T
+	t      testing.TB
 	w      *window
 	driver *app.Driver
 }
 
 // openWindow opens w in a headless driver and closes it with the test.
-func openWindow(t *testing.T, w *window, adjust ...func(*app.Config)) *windowDriver {
+func openWindow(t testing.TB, w *window, adjust ...func(*app.Config)) *windowDriver {
 	t.Helper()
 	config := w.config()
 	for _, fn := range adjust {

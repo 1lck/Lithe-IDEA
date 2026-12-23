@@ -14,7 +14,7 @@ import (
 )
 
 // changeOf is the status entry of path in the project's Git status.
-func changeOf(t *testing.T, p *project, path string) core.GitChange {
+func changeOf(t testing.TB, p *project, path string) core.GitChange {
 	t.Helper()
 	for _, change := range p.git.status.Changes {
 		if change.Path == path {

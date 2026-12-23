@@ -13,7 +13,7 @@ export const files = [...Object.keys(scenarios).map(key => `${key}.txt`), 'check
 
 export function loadSide(dir, expected) {
   const meta = JSON.parse(read(join(dir, 'revision.json')));
-  if (!/^[a-f0-9]{40}$/.test(meta.sha) || !/^[a-f0-9]{40}$/.test(meta.core) || !meta.viva || !meta.go ||
+  if (!/^[a-f0-9]{40}$/.test(meta.sha) || !/^[a-f0-9]{40}$/.test(meta.core) || !meta.viva || !meta.terminalViva || !meta.go ||
       !meta.rust || !meta.machine || meta.profile !== 'release') throw new Error(`${dir}: incomplete revision`);
   for (const [key, value] of Object.entries(expected)) {
     if (meta[key] !== value) throw new Error(`${dir}: stale or mismatched ${key}`);
@@ -87,10 +87,10 @@ export function verdict(before, after) {
 }
 
 export function describe(side) {
-  const { sha, viva, limn, core, repository, go, rust, machine, profile } = side.meta;
+  const { sha, viva, terminalViva, limn, core, repository, go, rust, machine, profile } = side.meta;
   const { goos, goarch, cpu } = side.suites.editor.machine;
   const extra = limn ? ` · Limn \`${limn}\`` : '';
-  return `\`${sha}\` · Viva \`${viva}\`${extra} · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
+  return `\`${sha}\` · Viva \`${viva}\` · 终端模块 Viva \`${terminalViva}\`${extra} · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
 }
 
 export function comparison(label, base, head, budgets) {

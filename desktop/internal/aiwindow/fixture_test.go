@@ -1385,7 +1385,7 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 
 // settle waits, up to a deadline, until the model's background work has returned and its
 // results are applied.
-func settle(t *testing.T, m *Model) {
+func settle(t testing.TB, m *Model) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() {

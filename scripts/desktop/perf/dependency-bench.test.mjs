@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
+import { attempt, commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
 import { checks, historyRSS, historyTest, readSuite, scenarios, validateChecks } from './dependency-scenarios.mjs';
 import { digest, files, report } from './dependency-report.mjs';
 
@@ -44,7 +44,7 @@ function fixture(t) {
   function side(label, letter, ns) {
     const path = join(dir, label);
     mkdirSync(path);
-    const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`,
+    const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`, terminalViva: `viva@${letter}`,
       limn: `github.com/ekesti/limn@v0.9.${letter}`,
       profile: 'release', machine: 'fixture', go: 'go1', rust: 'rust1', ...budgets };
     const hashes = {};
@@ -62,8 +62,8 @@ function fixture(t) {
 
 test('dependency-only changes include replace, workspace and Core; effective version follows Go resolution', () => {
   for (const path of ['desktop/go.mod', 'desktop/go.sum', 'desktop/go.work', 'desktop/go.work.sum', 'go.work', 'go.work.sum',
-    'scripts/desktop/build-desktop-core.sh', 'rust-toolchain.toml']) assert.ok(dependencyChanged([path]), path);
-  assert.equal(dependencyChanged(['desktop/internal/workbench/root.go', 'docs/ci-builds.md']), false);
+    'module/terminal-motty/go.mod', 'module/terminal-motty/go.sum', 'scripts/desktop/build-desktop-core.sh', 'rust-toolchain.toml']) assert.ok(dependencyChanged([path]), path);
+  assert.equal(dependencyChanged(['desktop/internal/workbench/root.go', 'module/terminal-motty/tests/go.mod', 'module/dependencies/go.mod', 'docs/ci-builds.md']), false);
   const mod = { Path: 'github.com/vivaui/viva', Version: 'v1.0.1' };
   assert.equal(effectiveViva(mod), `${mod.Path}@v1.0.1`);
   assert.equal(effectiveViva({ ...mod, Replace: { Path: 'fork/viva', Version: 'v1.0.0' } }), 'fork/viva@v1.0.0');
@@ -76,7 +76,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const plan = commands('out', 'linux');
   for (const suite of Object.keys(scenarios)) {
     const command = plan.find(item => item.name === suite);
-    if (suite === 'modules') {
+    if (suite === 'modules' || suite === 'terminal') {
       assert.match(command.cmd, /desktop-go\.sh$/);
       const regex = new RegExp(command.args[command.args.indexOf('-bench') + 1]);
       for (const name of scenarios.modules) assert.match(name.split('/')[0], regex);
@@ -104,8 +104,18 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   assert.throws(() => historyRSS(history.replace('PASS', 'SKIP'), 'linux'), /RSS/);
 });
 
+test('a failed suite is reported and the rest still run', () => {
+  const ran = [];
+  const failed = attempt(['a', 'b', 'c'], name => {
+    ran.push(name);
+    if (name !== 'b') throw new Error(`${name} failed`);
+  });
+  assert.deepEqual(ran, ['a', 'b', 'c']);
+  assert.deepEqual(failed, ['a failed', 'c failed']);
+});
+
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 16, 9, 26]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 22, 9, 51, 28]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
