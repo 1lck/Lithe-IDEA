@@ -212,6 +212,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
+		"keymap.analyzeConflicts",
 		"lsp.activationPolicy",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
@@ -325,6 +326,17 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if sel, err := client.GitHistoryWindowReconcileSelection(detachedCtx, []string{"c1", "c2"}, []string{"c2"}, "c2", "c2"); err != nil || !slices.Equal(sel.Selected, []string{"c2"}) || sel.Focused != "c2" || sel.Anchor != "c2" {
 		t.Fatalf("GitHistoryWindowReconcileSelection with detached remote workspace = %+v, %v, want c2 retained", sel, err)
+	}
+	if conflicts, err := client.AnalyzeKeymapConflicts(detachedCtx, KeymapAnalyzeConflictsRequest{
+		Platform: KeymapBindingPlatform(),
+		Layers: []KeymapBindingLayer{{
+			Entries: []KeymapBindingEntry{
+				{Command: "a", Key: "ctrl+k"},
+				{Command: "b", Key: "ctrl+k"},
+			},
+		}},
+	}); err != nil || len(conflicts.Conflicts) != 1 || !slices.Equal(conflicts.Conflicts[0].Commands, []string{"a", "b"}) {
+		t.Fatalf("AnalyzeKeymapConflicts with detached remote workspace = %+v, %v, want conflict [a b]", conflicts, err)
 	}
 }
 
