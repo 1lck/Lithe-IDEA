@@ -1158,6 +1158,10 @@ type App struct {
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
 	layoutMemory layoutMemory
 	logView      logView
+	// lineHistoryWidth is the width the user dragged the line history to, 0 while it follows the
+	// editor, and lineHistoryResize the drag. Every project shares them.
+	lineHistoryWidth  float32
+	lineHistoryResize popoverResize
 	// branch is the title bar's branch popup and the dialogs it opens.
 	branch              branchState
 	branchOrg           map[string]branchOrgPrefs

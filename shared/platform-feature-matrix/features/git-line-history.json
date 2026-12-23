@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "在代码行下方的浮层查询光标行或所选行的修改历史，已改写但未提交的行追溯修改前的代码，并打开相关提交差异",
   "owner": "Git",
-  "verification": "把已提交的行改动少量字符，分别在未保存和已保存未提交时查询，应列出与修改前相同的提交；在其上方插入一行后结果不变。覆盖新增行、差别过大的改写、拆分或重复行、多行选区、重命名和查询失败重试；展开提交查看上下文，滚动编辑器后浮层应跟随代码行，按 Esc 或编辑后关闭，并打开完整文件差异。",
-  "notes": "查询使用当前编辑器快照并沿首父链追踪。Core 只在新旧两行互为明确最佳匹配时才对应，不按行号猜测；未能对应的行说明原因并列出被替换的原代码。",
+  "verification": "把已提交的行改动少量字符，分别在未保存和已保存未提交时查询，应列出与修改前相同的提交；在其上方插入一行后结果不变。覆盖新增行、差别过大的改写、拆分或重复行、多行选区、重命名和查询失败重试；展开提交查看上下文，滚动编辑器后浮层应跟随代码行，按 Esc 或编辑后关闭，并打开完整文件差异。对行尾有改动的长行查询，浮层应与正文同宽并直接显示改动处；Markdown 分栏和窄窗口下浮层不应伸出窗口。拖动浮层右边框调整宽度，换一行、换项目和重启后都应保持该宽度。",
+  "notes": "查询使用当前编辑器快照并沿首父链追踪。Core 只在新旧两行互为明确最佳匹配时才对应，不按行号猜测；未能对应的行说明原因并列出被替换的原代码。同一次提交改写整块时，单行预览只显示被查询的那一行。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,6 +13,7 @@
       "desktop/internal/core/git_blame.go",
       "desktop/internal/workbench/gitlinehistory.go",
       "desktop/internal/workbench/gitlinehistory_view.go",
+      "desktop/internal/workbench/popover_resize.go",
       "desktop/internal/workbench/editor_menu.go",
       "desktop/internal/workbench/gitlinehistory_test.go"
     ]
@@ -24,6 +25,7 @@
       "desktop/internal/core/git_blame.go",
       "desktop/internal/workbench/gitlinehistory.go",
       "desktop/internal/workbench/gitlinehistory_view.go",
+      "desktop/internal/workbench/popover_resize.go",
       "desktop/internal/workbench/editor_menu.go",
       "desktop/internal/workbench/gitlinehistory_test.go"
     ]
@@ -35,6 +37,7 @@
       "desktop/internal/core/git_blame.go",
       "desktop/internal/workbench/gitlinehistory.go",
       "desktop/internal/workbench/gitlinehistory_view.go",
+      "desktop/internal/workbench/popover_resize.go",
       "desktop/internal/workbench/editor_menu.go",
       "desktop/internal/workbench/gitlinehistory_test.go"
     ]

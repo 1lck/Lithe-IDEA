@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -253,9 +254,187 @@ func TestLineHistoryInlineShowsOneChangedStretch(t *testing.T) {
 	if !ok || before != "名 = " || removed != "30" || added != "31" || after != ";" {
 		t.Fatalf("inline = %q %q %q %q %v", before, removed, added, after, ok)
 	}
+	grown := core.GitDiffRow{Kind: "changed", Left: "open(a);", Right: "open(a, b);", RightChanges: [][2]int{{6, 9}}}
+	before, removed, added, after, ok = lineHistoryInline(grown)
+	if !ok || before != "open(a" || removed != "" || added != ", b" || after != ");" {
+		t.Fatalf("grown inline = %q %q %q %q %v", before, removed, added, after, ok)
+	}
+	cut := core.GitDiffRow{Kind: "changed", Left: grown.Right, Right: grown.Left, LeftChanges: grown.RightChanges}
+	before, removed, added, after, ok = lineHistoryInline(cut)
+	if !ok || before != "open(a" || removed != ", b" || added != "" || after != ");" {
+		t.Fatalf("cut inline = %q %q %q %q %v", before, removed, added, after, ok)
+	}
 	row.Right = "号 = 31;"
 	if _, _, _, _, ok := lineHistoryInline(row); ok {
 		t.Fatal("two sides that differ outside the stretch read as one line")
+	}
+}
+
+func TestLineHistoryCutKeepsTheChangeInSight(t *testing.T) {
+	long := strings.Repeat("a", 50) + "X" + strings.Repeat("b", 50)
+	wide := strings.Repeat("中", 50) + "X"
+	for _, c := range []struct {
+		name                       string
+		text                       string
+		change, end, columns, want int
+	}{
+		{"the whole line fits", long, 50, 51, 101, 0},
+		{"half a row stays before a short change", long, 50, 51, 40, 30},
+		{"a longer change leaves less", long, 50, 75, 40, 35},
+		{"a change longer than the row leaves the least", long, 50, 101, 40, 38},
+		{"the change is near the start", long, 10, 11, 40, 0},
+		{"a wide character takes two columns", wide, 150, 151, 40, 120},
+		{"an empty line", "", 0, 0, 40, 0},
+	} {
+		if got := lineHistoryCut(c.text, c.change, c.end, c.columns); got != c.want {
+			t.Errorf("%s: cut = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLineHistoryShowsTheChangeAtTheEndOfALongLine(t *testing.T) {
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	dir := newTestRepository(t)
+	file := filepath.Join(dir, "notes.txt")
+	start := strings.Repeat("word ", 60)
+	for _, value := range []string{"old", "new"} {
+		if err := os.WriteFile(file, []byte(start+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "notes.txt")
+		gitRun(t, dir, "commit", "-m", "Write "+value)
+	}
+	p := h.openCommit(dir)
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	h.app.focusDocument(d.id)
+	h.redraw()
+	traceLine(h, p, d, 1)
+	area := d.lastArea
+	seen := map[string]bool{}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Bounds.X < area.Right() {
+			seen[label.Value] = true
+		}
+	}
+	if !seen["…"] || !seen["old"] || !seen["new"] {
+		t.Fatal("the row of a commit does not start shortly before its change")
+	}
+	if got, want := p.lineHistory.columns, int((area.Right()-d.view.TextLeft())/(h.app.theme.Metrics.FontSizeS*lineHistoryColumnEms)); got < want-2 {
+		t.Fatalf("the popover is %d columns wide, want about the %d of the text", got, want)
+	}
+
+	// An editor narrower than the popover's least width: the popover moves to stay in the window.
+	const width = 860
+	if err := h.driver.Resize(width, 800); err != nil {
+		t.Fatal(err)
+	}
+	h.redraw()
+	traceLine(h, p, d, 1)
+	hash, found := shortHash(p.lineHistory.history.Commits[0].Hash), false
+	if room := d.lastArea.Right() - d.view.TextLeft(); room >= lineHistoryNarrowest {
+		t.Fatalf("the text is %v wide, want less than the popover's least width", room)
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == hash {
+			found = true
+			if label.Bounds.X < 0 || label.Bounds.Right() > width {
+				t.Fatalf("the hash of a commit is at %v, outside the window", label.Bounds)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no commit is shown in a narrow window")
+	}
+}
+
+func TestLineHistoryKeepsTheWidthItsRightBorderWasDraggedTo(t *testing.T) {
+	prefs := t.TempDir()
+	near := func(got, want float32) bool { return max(got-want, want-got) < 0.01 }
+	// open traces the first line of a new repository's file.
+	open := func(h *harness) (*project, *document) {
+		t.Helper()
+		if err := h.driver.Resize(1400, 800); err != nil {
+			t.Fatal(err)
+		}
+		dir := newTestRepository(t)
+		file := filepath.Join(dir, "notes.txt")
+		if err := os.WriteFile(file, []byte("one\ntwo\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "notes.txt")
+		gitRun(t, dir, "commit", "-m", "Write notes")
+		p := h.openCommit(dir)
+		h.app.openFile(p, file)
+		h.settleChain()
+		d := p.docs.byPath(file)
+		h.app.focusDocument(d.id)
+		h.redraw()
+		traceLine(h, p, d, 1)
+		return p, d
+	}
+	// hash is where the popover shows the hash of its commit, the last thing on the row.
+	hash := func(h *harness, p *project) gfx.Rect {
+		t.Helper()
+		want := shortHash(p.lineHistory.history.Commits[0].Hash)
+		for _, label := range h.driver.Snapshot().Labels {
+			if label.Value == want {
+				return label.Bounds
+			}
+		}
+		t.Fatal("the line history shows no commit")
+		return gfx.Rect{}
+	}
+
+	h := newLayoutHarness(t, prefs)
+	p, d := open(h)
+	resize := &h.app.lineHistoryResize
+	left, before, row := resize.left, resize.width, hash(h, p)
+	border := gfx.Point{X: left + before, Y: center(row).Y}
+	if err := h.driver.Move(border.X, border.Y); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.driver.Snapshot().Cursor; got != app.CursorResizeHorizontal {
+		t.Fatalf("the cursor over the right border = %v, want the resize cursor", got)
+	}
+	h.drag(border, gfx.Point{X: border.X - 150, Y: border.Y})
+	h.settle()
+	want := before - 150
+	if got := hash(h, p); !near(resize.width, want) || resize.left != left || !near(got.X, row.X-150) {
+		t.Fatalf("after the drag the popover is at %v, %v wide, its hash at %v; want %v, %v, %v", resize.left, resize.width, got.X, left, want, row.X-150)
+	}
+
+	h.key(gfx.KeyEscape)
+	if p.lineHistory.open {
+		t.Fatal("Escape did not close the line history")
+	}
+	traceLine(h, p, d, 2)
+	if !near(resize.width, want) {
+		t.Fatalf("the next line opens %v wide, want %v", resize.width, want)
+	}
+	border.Y = center(hash(h, p)).Y
+	h.drag(gfx.Point{X: resize.left + resize.width, Y: border.Y}, gfx.Point{X: 0, Y: border.Y})
+	h.settle()
+	if resize.width != lineHistoryMinWidth {
+		t.Fatalf("the narrowest drag makes it %v wide, want %v", resize.width, lineHistoryMinWidth)
+	}
+	h.drag(gfx.Point{X: resize.left + resize.width, Y: border.Y}, gfx.Point{X: 1399, Y: border.Y})
+	h.settle()
+	if got := resize.left + resize.width; !near(got, 1400-popoverResizeMargin) {
+		t.Fatalf("the widest drag ends at %v, want %v", got, 1400-popoverResizeMargin)
+	}
+	want = resize.width
+	closeWindowViaRequest(t, h)
+	h.app.shutdownSessions()
+	if got := savedLayout(t, prefs).Sizes[layoutLineHistoryWidth]; got != want {
+		t.Fatalf("saved width = %v, want %v", got, want)
+	}
+
+	again := newLayoutHarness(t, prefs)
+	open(again)
+	if got := again.app.lineHistoryResize.width; got != want {
+		t.Fatalf("another project after a restart opens it %v wide, want %v", got, want)
 	}
 }
 
@@ -269,5 +448,32 @@ func TestUnmappedLinesJoinsConsecutiveLines(t *testing.T) {
 	}
 	if got := unmappedLinesOf(lines, "unreliable", "ambiguous"); got != "6" {
 		t.Fatalf("ambiguous lines = %q", got)
+	}
+}
+
+func TestLineHistoryShowsTheTracedLineOfABlockRewrittenAtOnce(t *testing.T) {
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	dir := newTestRepository(t)
+	file := filepath.Join(dir, "limits.txt")
+	for _, value := range []string{"1", "2"} {
+		text := "alpha = " + value + "\r\nbravo = " + value + "\r\ncharlie = " + value + "\r\n"
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "-c", "core.autocrlf=false", "add", "limits.txt")
+		gitRun(t, dir, "commit", "-m", "Set limits to "+value)
+	}
+	p := h.openCommit(dir)
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	h.app.focusDocument(d.id)
+	h.redraw()
+	traceLine(h, p, d, 2)
+	if len(p.lineHistory.history.Commits) != 2 {
+		t.Fatalf("commits = %q, want two", lineHistorySubjects(p.lineHistory.history))
+	}
+	if h.shows("+ alpha = 1") || h.shows("+ alpha = 2") || !h.shows("+ bravo = 1") {
+		t.Error("a commit's line shows a neighbour of the traced line")
 	}
 }

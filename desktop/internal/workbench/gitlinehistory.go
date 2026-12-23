@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -62,6 +63,60 @@ type lineHistoryState struct {
 	doc, revision int
 	// anchorTop is where the last paint of the popover found its line.
 	anchorTop float32
+	// columns is about how many columns of code the popover is wide.
+	columns int
+}
+
+// previewColumns is about how many columns the change on a commit's row has.
+func (h *lineHistoryState) previewColumns() int { return h.columns * lineHistoryPreviewPercent / 100 }
+
+// contextColumns is about how many columns a line of an opened commit has beside its number.
+func (h *lineHistoryState) contextColumns() int { return max(h.columns-12, 0) }
+
+// lineHistoryLead is the least columns of a cut line that stay before its change.
+const lineHistoryLead = 12
+
+// lineHistoryCut is the byte of text to start showing it from in a row of columns, so that the
+// change from the byte change to the byte end is in sight: 0 when all of text fits or the change
+// is near its start. What comes before the change gets the room the change leaves, at most half of
+// the row and at least lineHistoryLead.
+func lineHistoryCut(text string, change, end, columns int) int {
+	width := 0
+	for _, r := range text {
+		if width += lineHistoryRuneColumns(r); width > columns {
+			break
+		}
+	}
+	if width <= columns {
+		return 0
+	}
+	lead := columns
+	for _, r := range text[change:end] {
+		if lead -= lineHistoryRuneColumns(r); lead <= lineHistoryLead {
+			break
+		}
+	}
+	lead = max(min(lead, columns/2), lineHistoryLead)
+	cut := change
+	for cut > 0 {
+		r, size := utf8.DecodeLastRuneInString(text[:cut])
+		if lead -= lineHistoryRuneColumns(r); lead < 0 {
+			break
+		}
+		cut -= size
+	}
+	return cut
+}
+
+// lineHistoryRuneColumns is about how many columns r takes: East Asian text and emoji take two.
+func lineHistoryRuneColumns(r rune) int {
+	switch {
+	case r == '\t':
+		return 4
+	case r >= 0x2E80:
+		return 2
+	}
+	return 1
 }
 
 // lineHistoryRange is the one-based inclusive line range an editor asks about: the selected
@@ -104,6 +159,7 @@ func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surf
 
 // traceLineHistory runs request and shows its answer, in place of what the popover showed.
 func (a *App) traceLineHistory(p *project, kernel lineHistoryKernel, doc, revision int, request core.LineHistoryRequest) {
+	a.lineHistoryResize.reset()
 	h := &p.lineHistory
 	*h = lineHistoryState{
 		open: true, gen: h.gen + 1, busy: true, doc: doc, revision: revision,
@@ -223,6 +279,7 @@ func lineHistoryContextRows(rows []core.GitDiffRow, ranges []core.LineHistoryRan
 
 // closeLineHistory closes the popover, drops the trace it waits for and frees the answer.
 func (a *App) closeLineHistory(p *project) {
+	a.lineHistoryResize.reset()
 	h := &p.lineHistory
 	*h = lineHistoryState{gen: h.gen + 1}
 }
@@ -292,13 +349,26 @@ func lineRangeText(start, end int) string {
 }
 
 // lineHistoryInline splits a changed row into what its two sides share and the one stretch in
-// which they differ, so the change reads on a single line. ok is false for any other change.
+// which they differ, so the change reads on a single line; a stretch only one side has leaves the
+// other empty. ok is false for any other change.
 func lineHistoryInline(row core.GitDiffRow) (before, removed, added, after string, ok bool) {
-	if row.Kind != "changed" || len(row.LeftChanges) != 1 || len(row.RightChanges) != 1 {
+	if row.Kind != "changed" || len(row.LeftChanges) > 1 || len(row.RightChanges) > 1 || len(row.LeftChanges)+len(row.RightChanges) == 0 {
 		return "", "", "", "", false
 	}
-	left := utf16ByteOffsets(row.Left, row.LeftChanges[0][:])
-	right := utf16ByteOffsets(row.Right, row.RightChanges[0][:])
+	// A side without the stretch lacks it at the place where the other has it.
+	var l, r [2]int
+	if len(row.LeftChanges) == 1 {
+		l = row.LeftChanges[0]
+		r = [2]int{l[0], l[0]}
+	}
+	if len(row.RightChanges) == 1 {
+		r = row.RightChanges[0]
+		if len(row.LeftChanges) == 0 {
+			l = [2]int{r[0], r[0]}
+		}
+	}
+	left := utf16ByteOffsets(row.Left, l[:])
+	right := utf16ByteOffsets(row.Right, r[:])
 	if row.Left[:left[0]] != row.Right[:right[0]] || row.Left[left[1]:] != row.Right[right[1]:] {
 		return "", "", "", "", false
 	}

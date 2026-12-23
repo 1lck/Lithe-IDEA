@@ -18,8 +18,8 @@ import (
 
 // The layout memory keeps what the user arranged in the workbench for the next time it opens, as
 // IntelliJ IDEA keeps the proportions of its splitters and the expanded nodes of its trees: where
-// each splitter of the tool windows was dragged, the width of a resized column, the tab a tool
-// window showed, and, per project, which folders of the project tree were open and which sections
+// each splitter of the tool windows was dragged, the width of a resized column or of the line
+// history, the tab a tool window showed, and, per project, which folders of the project tree were open and which sections
 // and folders of the Git log's reference pane were closed.
 //
 // A size is remembered when a drag ends, never while it runs: a window made narrow clamps what a
@@ -61,6 +61,7 @@ const (
 	layoutGitLogRootColumn  = "git.log.column.root"
 	layoutGitLogAuthorWidth = "git.log.column.author"
 	layoutGitLogDateWidth   = "git.log.column.date"
+	layoutLineHistoryWidth  = "git.lineHistory.width"
 
 	// The trees a project keeps.
 	layoutTreeProject = "project"

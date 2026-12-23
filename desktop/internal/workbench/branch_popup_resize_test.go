@@ -213,7 +213,7 @@ func TestWorkspaceBranchPopupResizesBeforeOpeningRepositoryPanel(t *testing.T) {
 	h.drag(edge, gfx.Point{X: edge.X + 1200, Y: edge.Y})
 	h.settle()
 	wide := h.popupHit(search)
-	if wide.X != initial.X || wide.Right() != 1200-branchPopupMargin-inset/2 {
+	if wide.X != initial.X || wide.Right() != 1200-popoverResizeMargin-inset/2 {
 		t.Fatalf("search at maximum width does not fit the window: %+v", wide)
 	}
 	edge = branchPopupEdge(wide)
@@ -283,7 +283,7 @@ func TestBranchPopupGripSupportsKeyboardResize(t *testing.T) {
 	h.key(gfx.KeyEnd)
 	wide := h.popupHit(search)
 	inset := branchPopupWidth - before.Width
-	if wide.X != before.X || wide.Right() != 1200-branchPopupMargin-inset/2 {
+	if wide.X != before.X || wide.Right() != 1200-popoverResizeMargin-inset/2 {
 		t.Fatalf("End: popup should reach the right margin, got %+v", wide)
 	}
 	h.key(gfx.KeyHome)
@@ -319,12 +319,12 @@ func focusBranchPopupGrip(t *testing.T, h *harness) {
 
 func TestBranchPopupDragEdgeCases(t *testing.T) {
 	t.Run("narrow viewport below minimum width", func(t *testing.T) {
-		var d branchPopupDrag
+		var d popoverResize
 		chosen := float32(360)
 		viewport := gfx.Rect{X: 0, Y: 0, Width: 220, Height: 400}
-		d.left = branchPopupMargin
-		width, _ := d.layout(viewport, &chosen)
-		want := float32(220 - 2*branchPopupMargin)
+		d.left = popoverResizeMargin
+		width, _ := d.layout(viewport, &chosen, branchPopupWidth, branchPopupMinWidth)
+		want := float32(220 - 2*popoverResizeMargin)
 		if width != want {
 			t.Fatalf("narrow layout width = %g, want %g", width, want)
 		}
@@ -343,11 +343,11 @@ func TestBranchPopupDragEdgeCases(t *testing.T) {
 	})
 
 	t.Run("lost capture finishes drag cleanly and nil chosenWidth does not panic", func(t *testing.T) {
-		var d branchPopupDrag
+		var d popoverResize
 		chosen := float32(360)
 		viewport := gfx.Rect{X: 0, Y: 0, Width: 1200, Height: 720}
 		d.left = 100
-		d.layout(viewport, &chosen)
+		d.layout(viewport, &chosen, branchPopupWidth, branchPopupMinWidth)
 		d.pointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, ScreenX: 460})
 		d.pointer(gfx.PointerEvent{Kind: gfx.PointerMove, Captured: true, ScreenX: 520})
 		if !d.active || d.live != 420 {
@@ -359,7 +359,7 @@ func TestBranchPopupDragEdgeCases(t *testing.T) {
 		if d.active || chosen != 420 {
 			t.Fatalf("uncaptured move left active=%v chosen=%g, want false 420", d.active, chosen)
 		}
-		d.layout(viewport, &chosen)
+		d.layout(viewport, &chosen, branchPopupWidth, branchPopupMinWidth)
 		if res := d.key(gfx.KeyEvent{Key: gfx.KeyRight}); !res.Handled || chosen != 436 {
 			t.Fatalf("keyboard resize after lost capture: handled=%v chosen=%g, want true 436", res.Handled, chosen)
 		}
