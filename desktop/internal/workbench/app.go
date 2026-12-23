@@ -1555,6 +1555,9 @@ func (a *App) openPlugins(options Options) {
 	service.ContextIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "plugin_workspace_context_refresh", err)
 	}
+	service.BackendIssue = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "plugin_backend_serve", err)
+	}
 	service.OnSearchProvidersChanged = a.everywhereRefreshPluginTabs
 	service.SetRuntimeLanguage(a.language().Code())
 	if service.Host != nil {
@@ -1576,7 +1579,11 @@ func (a *App) canIdleStopPluginBackend(pluginID string) bool {
 	defer cancel()
 	sessions, err := a.agentKernel.Sessions(ctx)
 	if err != nil {
-		// log-exempt: best-effort idle probe; keep the backend alive when live sessions cannot be checked
+		// log-exempt: 用户取消：退出或调用方取消会话列表探测时不记录后台失败。
+		if errors.Is(err, context.Canceled) {
+			return false
+		}
+		a.backgroundFailedIn(ctx, "plugin_backend_idle_probe", err)
 		return false
 	}
 	for _, session := range sessions {

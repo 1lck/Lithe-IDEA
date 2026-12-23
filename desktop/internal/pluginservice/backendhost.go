@@ -688,7 +688,10 @@ func (b *BackendSession) serve(ctx context.Context) {
 	}
 	b.signal()
 	b.mu.Unlock()
-	_ = err
+	// log-exempt: 用户取消：停止或替换后台会话时主动 cancel 结束事件循环。
+	if err != nil && !(errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled)) && b.host.service.BackendIssue != nil {
+		b.host.service.BackendIssue(ctx, err)
+	}
 	// Everything the session created in the host goes with it.
 	b.host.service.resources.releaseSession(b.Session.ID)
 	// Keep the session registered until its process is disposed so the next

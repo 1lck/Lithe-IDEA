@@ -3,6 +3,8 @@ package pluginservice
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -101,5 +103,89 @@ func TestStopAllWakesABackendBlockedInTheCoreEventWait(t *testing.T) {
 	}
 	if !session.isEnded() {
 		t.Fatal("StopAll returned before the backend session ended")
+	}
+}
+
+type failingWaitKernel struct {
+	*fakeKernel
+	wait func(ctx context.Context) ([]core.BackendEvent, error)
+}
+
+func (k *failingWaitKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	return k.wait(ctx)
+}
+
+func TestBackendSessionServeReportsUnexpectedErrorAndSkipsStopCancellation(t *testing.T) {
+	unexpectedErr := errors.New("event stream broken")
+	for _, tc := range []struct {
+		name          string
+		cancelContext bool
+		waitErr       error
+		events        []core.BackendEvent
+		wantReported  string
+	}{
+		{name: "unexpected error", waitErr: unexpectedErr, wantReported: unexpectedErr.Error()},
+		{name: "deadline exceeded", waitErr: context.DeadlineExceeded, wantReported: context.DeadlineExceeded.Error()},
+		{name: "unexpected cancellation", waitErr: context.Canceled, wantReported: context.Canceled.Error()},
+		{name: "malformed host request", events: []core.BackendEvent{{Type: pluginbackend.EventHostRequestCancelled, Result: json.RawMessage(`{"hostRequestID":`)}}, wantReported: "invalid hostRequestCancelled payload"},
+		{name: "host stop cancellation", cancelContext: true, waitErr: context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &failingWaitKernel{
+				fakeKernel: &fakeKernel{},
+				wait: func(context.Context) ([]core.BackendEvent, error) {
+					return tc.events, tc.waitErr
+				},
+			}
+			service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mu sync.Mutex
+			var reported []error
+			service.BackendIssue = func(_ context.Context, err error) {
+				mu.Lock()
+				reported = append(reported, err)
+				mu.Unlock()
+			}
+			serveCtx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancelContext {
+				cancel()
+			}
+			session := &BackendSession{
+				host:      service.Host,
+				PluginID:  "dev.lithe.test.serve-issue",
+				Session:   pluginbackend.Session{ID: "session-serve-issue"},
+				cancel:    cancel,
+				done:      make(chan struct{}),
+				functions: map[string]bool{},
+				waiters:   map[string]chan core.BackendEvent{},
+				progress:  map[string]func(json.RawMessage){},
+				changed:   make(chan struct{}),
+			}
+			service.Host.mu.Lock()
+			service.Host.sessions[session.PluginID] = session
+			service.Host.mu.Unlock()
+
+			go session.serve(serveCtx)
+			select {
+			case <-session.done:
+			case <-time.After(stopDeadline):
+				t.Fatal("backend serve loop did not finish before deadline")
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if tc.wantReported == "" {
+				if len(reported) != 0 {
+					t.Fatalf("reported = %v, want none", reported)
+				}
+				return
+			}
+			if len(reported) != 1 || !strings.Contains(reported[0].Error(), tc.wantReported) {
+				t.Fatalf("reported = %v, want error containing %q", reported, tc.wantReported)
+			}
+		})
 	}
 }

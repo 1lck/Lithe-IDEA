@@ -33,10 +33,13 @@ const (
 	notifyLSNotification = pluginhost.MethodPrefix + "languageServer/didReceiveNotification"
 )
 
-// registerHostServices wires the handlers of every host service this client
-// serves. A later service (run, debug, terminal, editor, documents, credentials)
-// adds one more register call here: a handler gets the caller from
-// pluginhost.CallerFrom, so per-plugin scoping never needs a second registry.
+// registerHostServices wires the baseline host service handlers served during
+// Open (workspace, build, recent projects, subscriptions, language server,
+// credentials, run, and debug). Workbench-backed services (browser, workflows,
+// workspace find/watch/read, documents, editor, terminals, content providers,
+// file changes, tests, editor actions/providers, search providers, and window
+// messages) register later through AttachWorkbench on the same HostServices
+// registry, where handlers get the caller from pluginhost.CallerFrom.
 func (s *Service) registerHostServices() error {
 	machine := []struct {
 		method  string
