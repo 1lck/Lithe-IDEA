@@ -58,9 +58,22 @@ func (p *parsed) skip(command, reason string) {
 	p.skipped = append(p.skipped, Skipped{command, reason})
 }
 
-// BindingPlanner runs Core's keymap.planImportBindings command.
+// BindingPlanner runs Core's keymap import and shortcut context commands.
 type BindingPlanner interface {
 	PlanKeymapImportBindings(ctx context.Context, request core.KeymapImportPlanRequest) (core.KeymapImportPlan, error)
+	ParseKeymapContext(ctx context.Context, expression string) (core.KeymapParseContextResponse, error)
+	EvaluateKeymapContext(ctx context.Context, parsed core.KeymapParsedContext, values map[string]bool) (bool, error)
+}
+
+func mapCoreImportError(ctx context.Context, err error) error {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	var coreErr *core.Error
+	if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
+		return fmt.Errorf("%w: %w", ErrDocument, err)
+	}
+	return err
 }
 
 // Parse imports only explicitly configured keys, never guessed defaults. All
@@ -86,7 +99,7 @@ func ParseWithPlanner(ctx context.Context, planner BindingPlanner, format, conte
 	var err error
 	switch format {
 	case "vscode":
-		p, err = parseVSCode(content)
+		p, err = parseVSCode(ctx, planner, content)
 	case "idea":
 		p, err = parseIDEA(content)
 	default:
@@ -193,14 +206,7 @@ func ParseWithPlanner(ctx context.Context, planner BindingPlanner, format, conte
 		Incoming: core.KeymapImportIncoming{Bindings: incomingBindings},
 	})
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return Preview{}, err
-		}
-		var coreErr *core.Error
-		if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
-			return Preview{}, fmt.Errorf("%w: %w", ErrDocument, err)
-		}
-		return Preview{}, err
+		return Preview{}, mapCoreImportError(ctx, err)
 	}
 	displacedByID := make(map[string]map[string]bool, len(plan.Displaced))
 	for _, conflict := range plan.Conflicts {

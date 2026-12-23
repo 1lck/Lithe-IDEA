@@ -1,10 +1,6 @@
 package workbench
 
 import (
-	"runtime"
-	"slices"
-	"strings"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -334,12 +330,10 @@ func (a *App) workbench() {
 // which the keymap does not bind.
 func (a *App) windowShortcuts() {
 	fired := ""
+	focused := ui.Canvas().Focused()
 	enabledDebug := a.debugShortcutActions(a.project)
 	for key := range a.windowKeys {
-		if shortcuts.IsDebugControl(key.id) && (!slices.Contains(enabledDebug, key.id) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
-			continue
-		}
-		if a.shortcutApplies(key.id) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
+		if a.shortcutAppliesWith(key.id, focused, enabledDebug) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
 			fired = key.id
 		}
 	}
@@ -354,7 +348,6 @@ func (a *App) windowShortcuts() {
 	if fired == "" {
 		return
 	}
-	focused := ui.Canvas().Focused()
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
 	ui.After(func() { a.runShortcut(fired, view, term) })
 }
@@ -382,29 +375,6 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 		}
 	}
 	return pressed
-}
-
-// shortcutApplies reports whether the action's chord acts where the focus is now.
-func (a *App) shortcutApplies(id string) bool {
-	focused := ui.Canvas().Focused()
-	if strings.HasPrefix(id, toolCommandPrefix) {
-		if a.project == nil {
-			return false
-		}
-		// An editor-only window runs only the commands Core allows for a file target; its other
-		// tool window keys must not be consumed without an action.
-		return !a.documentOnly || a.documentCommands[id]
-	}
-	switch id {
-	case shortcuts.StartOrContinue:
-		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil
-	case shortcuts.InlineEdit:
-		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
-	case shortcuts.GoToLine:
-		return a.project != nil && a.focusedTerminal(focused) == nil &&
-			(runtime.GOOS == "darwin" || a.focusedDocument(focused) != nil)
-	}
-	return true
 }
 
 // runShortcut runs the action a chord was pressed for. view is the editor that had the
