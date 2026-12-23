@@ -85,6 +85,18 @@ static int32_t VIVA_CALL key(uint64_t owner, uint64_t generation, const VivaKeyE
     return (int32_t)TO_PLUGIN(m, mottyKey(m, e->key, e->modifiers, e->text, repeat, release));
 }
 
+static int32_t VIVA_CALL pointer(uint64_t owner, uint64_t generation, const VivaPointerEvent *e, void *user) {
+    Motty *m = user;
+    if (!active(m, owner, generation) || !e || e->size != sizeof *e) return 0;
+    return (int32_t)TO_PLUGIN(m, mottyPointer(m, e->kind, e->button, e->modifiers, e->flags, e->click_count, e->x, e->y));
+}
+
+static int32_t VIVA_CALL scroll(uint64_t owner, uint64_t generation, const VivaScrollEvent *e, void *user) {
+    Motty *m = user;
+    if (!active(m, owner, generation) || !e || e->size != sizeof *e) return 0;
+    return (int32_t)TO_PLUGIN(m, mottyScroll(m, e->modifiers, e->flags, e->x, e->y, e->delta_x, e->delta_y, e->pages));
+}
+
 #ifdef VIVA_TEXT_EVENT_INSERT
 static int32_t VIVA_CALL text(uint64_t owner, uint64_t generation, const VivaTextEvent *e,
                               VivaTextState *state, void *user) {
@@ -99,6 +111,7 @@ typedef struct {
     Motty *m;
     VivaLayoutArgs layout;
     uint32_t layers;
+    uint32_t cursor;
 } Canvas;
 
 static VivaStatus VIVA_CALL canvas_children(VivaCtx ctx, void *user) {
@@ -119,8 +132,12 @@ static VivaStatus VIVA_CALL canvas_children(VivaCtx ctx, void *user) {
         if (rc != VIVA_OK) return rc;
     }
     const VivaStr label = {"Terminal", 8, 0};
-    VivaControlArgs a = {.size=sizeof a, .key=1, .role=VIVA_ROLE_TERMINAL, .label=&label,
-        .on_key=key, .key_user=m, .owner=m->owner, .generation=m->generation};
+    VivaControlArgs a = {.size=sizeof a, .key=1, .role=VIVA_ROLE_TERMINAL,
+        .cursor=canvas->cursor, .label=&label,
+        .on_key=key, .key_user=m,
+        .on_pointer=pointer, .pointer_user=m,
+        .on_scroll=scroll, .scroll_user=m,
+        .owner=m->owner, .generation=m->generation};
 #ifdef VIVA_TEXT_EVENT_INSERT
     a.on_text = text;
     a.text_user = m;
@@ -130,8 +147,8 @@ static VivaStatus VIVA_CALL canvas_children(VivaCtx ctx, void *user) {
     return viva_control(m->call, ctx, &a, &state);
 }
 
-static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers) {
-    Canvas canvas = {.m=m, .layers=layers, .layout={.size=sizeof(VivaLayoutArgs),
+static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor) {
+    Canvas canvas = {.m=m, .layers=layers, .cursor=cursor, .layout={.size=sizeof(VivaLayoutArgs),
         .width=width, .height=height, .clip=1,
         .mask=VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_CLIP}};
     if (layers == 1) return canvas_children(ctx, &canvas);
@@ -147,19 +164,25 @@ static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height
     return viva_stack(m->call, ctx, 2, 0, 0, canvas_children, &canvas);
 }
 
-VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers) {
-    return TO_HOST(m, declare_on_ui(m, ctx, width, height, layers));
+VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor) {
+    return TO_HOST(m, declare_on_ui(m, ctx, width, height, layers, cursor));
 }
 
 static VivaStatus VIVA_CALL draw(VivaCtx ctx, void *p) {
     Motty *m = p;
-    return m && m->handle ? (VivaStatus)TO_PLUGIN(m, mottyDraw(m, ctx)) : VIVA_ERR_NOT_ACTIVE;
+    if (!m || !m->handle) return VIVA_ERR_NOT_ACTIVE;
+    if (m->is_settings) return (VivaStatus)TO_PLUGIN(m, mottySettingsDraw(m, ctx));
+    return (VivaStatus)TO_PLUGIN(m, mottyDraw(m, ctx));
 }
 
 static VivaStatus VIVA_CALL stop(void *p) {
     Motty *m = p;
     if (m && m->handle) {
-        (void)TO_PLUGIN(m, (mottyStop(m), 0));
+        if (m->is_settings) {
+            (void)TO_PLUGIN(m, (mottySettingsStop(m), 0));
+        } else {
+            (void)TO_PLUGIN(m, (mottyStop(m), 0));
+        }
         m->handle = 0;
     }
     return VIVA_OK;
@@ -215,6 +238,9 @@ static int32_t begin_close(void *p, uint32_t reason) {
     (void)reason;
     return (int32_t)TO_PLUGIN(p, mottyClose(p));
 }
+static int32_t copy_selection(void *p, uint8_t *dst, uint32_t cap, uint32_t *n) {
+    return (int32_t)TO_PLUGIN(p, mottyCopy(p, dst, cap, n));
+}
 static int32_t clear_grid(void *p) { return (int32_t)TO_PLUGIN(p, mottyClear(p)); }
 static int32_t snapshot(void *p, uint8_t *dst, uint32_t cap, uint32_t *n) {
     return (int32_t)TO_PLUGIN(p, mottySnapshot(p, dst, cap, n));
@@ -226,9 +252,9 @@ static int32_t prefill(void *p, const uint8_t *text, uint32_t len) {
 VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *p, const LitheTerminalHostV1 *h,
         uint32_t capacity, LitheTerminalPluginV1 *out) {
     static const LitheTerminalExtrasV1 extras = {.size=sizeof extras, .abi=LITHE_TERM_ABI,
-        .clear=clear_grid, .snapshot=snapshot, .prefill=prefill};
+        .copy=copy_selection, .clear=clear_grid, .snapshot=snapshot, .prefill=prefill};
     const uint32_t features = LITHE_TERM_STREAM | LITHE_TERM_HIDDEN_START |
-        LITHE_TERM_RETAINED_TEXT | LITHE_TERM_CLEAR
+        LITHE_TERM_RETAINED_TEXT | LITHE_TERM_CLEAR | LITHE_TERM_COPY
 #ifdef VIVA_TEXT_EVENT_INSERT
         | LITHE_TERM_INTERACTIVE
 #endif
@@ -248,5 +274,32 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *p, const LitheTer
     m->emit = h->emit;
     *out = (LitheTerminalPluginV1){sizeof *out, LITHE_TERM_ABI, features,
         start, viewport, pump, begin_close, &extras};
+    return LITHE_TERM_OK;
+}
+
+static int32_t settings_configure(void *p, const uint8_t *config, uint32_t len) {
+    Motty *m = p;
+    if (!m || !m->handle || !m->is_settings) return LITHE_TERM_GONE;
+    if (!config || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
+    return (int32_t)TO_PLUGIN(m, mottySettingsConfigure(m, (uint8_t *)config, len));
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_settings_bind_v1(void *p,
+        const LitheTerminalSettingsHostV1 *h, uint32_t capacity,
+        LitheTerminalSettingsPluginV1 *out) {
+    Motty *m = p;
+    if (!m || m->handle || !h || h->size < sizeof *h || h->abi != LITHE_TERM_ABI ||
+        h->binding != m->owner || !h->update || !out || capacity < sizeof *out) {
+        return LITHE_TERM_INVALID;
+    }
+    m->is_settings = 1;
+    m->settings_update = h->update;
+    m->handle = TO_PLUGIN(m, mottySettingsBind(m));
+    if (!m->handle) {
+        m->is_settings = 0;
+        m->settings_update = NULL;
+        return LITHE_TERM_FAILED;
+    }
+    *out = (LitheTerminalSettingsPluginV1){sizeof *out, LITHE_TERM_ABI, settings_configure};
     return LITHE_TERM_OK;
 }

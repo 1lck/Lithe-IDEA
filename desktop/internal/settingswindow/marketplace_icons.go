@@ -109,5 +109,5 @@ func (s *marketplaceIcons) lookup(address string) (gfx.Icon, bool) {
 	if !entry.done {
 		ui.Effect(entry.effect, address)
 	}
-	return entry.icon, len(entry.icon.Commands) > 0 || len(entry.icon.Layers) > 0
+	return entry.icon, len(entry.icon.Commands) > 0 || len(entry.icon.Layers) > 0 || entry.icon.Bitmap != nil
 }

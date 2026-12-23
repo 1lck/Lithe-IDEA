@@ -7,8 +7,7 @@ type Options struct {
 	// commands and folder (see start). It applies from the next shell the view starts; the one
 	// running keeps what it started with.
 	PlainShell bool
-	// NoClickMove keeps a click on the line being typed from moving the shell's cursor there
-	// (see moveInputCursor).
+	// NoClickMove keeps a click on the line being typed from moving the shell's cursor there.
 	NoClickMove bool
 	// OptionAsMeta sends an Option chord on a Mac keyboard as Escape and the key, the Meta key of
 	// shells and Emacs, instead of letting Option type the accent or symbol the layout puts there.
@@ -22,11 +21,6 @@ type Options struct {
 	WordWrapOff bool
 }
 
-// SetOptions changes the switches from the next event or paint on. The workbench calls it every
-// frame with the switches its settings name, and once before a view starts its shell.
-func (v *View) SetOptions(o Options) {
-	if v.options.WordWrapOff != o.WordWrapOff {
-		v.unwrapped = unwrappedState{}
-	}
-	v.options = o
-}
+func (v *View) SetOptions(o Options) { v.options = o }
+
+func (v *View) Options() Options { return v.options }

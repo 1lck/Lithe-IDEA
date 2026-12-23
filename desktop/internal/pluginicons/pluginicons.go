@@ -318,6 +318,15 @@ func CompilePNG(name string, data []byte) (gfx.Icon, error) {
 	}, nil
 }
 
+// Compile compiles an icon whose bytes carry no trusted file name: a PNG by its signature, and
+// anything else as SVG. Both keep their original colors.
+func Compile(name string, data []byte) (gfx.Icon, error) {
+	if bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+		return CompilePNG(name, data)
+	}
+	return CompileSVG(name, data)
+}
+
 // CompileSVG compiles bounded, passive SVG bytes in their original fill colors.
 // It runs off the UI thread and shares the package icon decoder's safety and
 // dimension checks. Callers own the resulting in-memory icon; no file is written.

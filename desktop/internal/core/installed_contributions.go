@@ -38,14 +38,15 @@ type PluginContributions struct {
 	ToolchainProviderIDs []string                    `json:"toolchainProviderIDs"`
 	AgentTools           map[string]string           `json:"agentTools"`
 
-	PluginID           string                    `json:"pluginID"`
-	Languages          []ContributedLanguage     `json:"languages"`
-	SearchLanguages    []SearchLanguageSource    `json:"searchLanguages"`
-	BuildSystems       []ContributedBuildSystem  `json:"buildSystems"`
-	DebugAdapters      []ContributedDebugAdapter `json:"debugAdapters"`
-	VcsProviders       []ContributedVcsProvider  `json:"vcsProviders"`
-	OutputLinkMatchers []OutputLinkMatcher       `json:"outputLinkMatchers"`
-	Functions          *ContributedFunctions     `json:"functions"`
+	PluginID           string                        `json:"pluginID"`
+	Languages          []ContributedLanguage         `json:"languages"`
+	SearchLanguages    []SearchLanguageSource        `json:"searchLanguages"`
+	BuildSystems       []ContributedBuildSystem      `json:"buildSystems"`
+	DebugAdapters      []ContributedDebugAdapter     `json:"debugAdapters"`
+	VcsProviders       []ContributedVcsProvider      `json:"vcsProviders"`
+	OutputLinkMatchers []OutputLinkMatcher           `json:"outputLinkMatchers"`
+	Functions          *ContributedFunctions         `json:"functions"`
+	TerminalProviders  []ContributedTerminalProvider `json:"terminalProviders"`
 }
 
 // PluginIdentity comes from the validated manifest, not its installation path.

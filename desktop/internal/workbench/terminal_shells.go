@@ -16,8 +16,10 @@ type shellMenu struct {
 	open, loading bool
 	// drawn says this paint declared the menu's button. A menu whose button left the paint,
 	// because the tool window was hidden or the project closed, is closed.
-	drawn bool
-	list  []localshell.Choice
+	drawn     bool
+	list      []localshell.Choice
+	settings  bool
+	providers *ui.EffectState[bool, int]
 }
 
 // shellMenuButton declares the button that opens the new-terminal menu and, while it is open,
@@ -32,6 +34,22 @@ func (a *App) shellMenuButton() {
 	button, clicked := a.toolIconButton(a.text.Terminal.ShellMenu, icons.ChevronDown, m.open, false)
 	wasOpen := m.open
 	if m.open {
+		if m.providers == nil {
+			service := a.plugins
+			m.providers = ui.NewEffect[bool, int](func(parent context.Context) (bool, error) {
+				ctx, cancel := context.WithTimeout(parent, pluginStateTimeout)
+				defer cancel()
+				providers, err := service.EnabledTerminalProviders(ctx)
+				return len(providers) > 0, err
+			})
+		}
+		ui.Effect(m.providers, 1)
+		if available, err, ok := m.providers.Take(); ok {
+			m.settings = err == nil && available
+			if err != nil {
+				a.backgroundFailed("plugin_list", err)
+			}
+		}
 		ui.Menu(button, &m.open, func(menu *ui.MenuItems) {
 			menu.WidthRange(tabMenuWidth, tabMenuWidth)
 			switch {
@@ -47,17 +65,26 @@ func (a *App) shellMenuButton() {
 					}
 				}
 			}
-			menu.Separator()
-			if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
-				ui.After(func() { a.openTerminalSettings(surfaceMenu) })
+			if m.settings {
+				menu.Separator()
+				if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
+					ui.After(func() { a.openTerminalSettings(surfaceMenu) })
+				}
 			}
 		})
 	}
 	if clicked && !wasOpen {
 		u.closeStripMenus()
+		m.resetSettings()
 		m.open = true
 		ui.After(a.findShells)
 	}
+}
+
+// Drop both the visible entry and any result still in flight for the old catalog.
+func (m *shellMenu) resetSettings() {
+	m.settings = false
+	m.providers = nil
 }
 
 // openToolTerminal opens another terminal in the Terminal tool window, running shell, or the

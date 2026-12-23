@@ -65,7 +65,7 @@ class Packaging(unittest.TestCase):
                         self.assertEqual(manifest['activationEvents'], ['onTerminalProvider:' + provider['id']])
                         self.assertEqual(provider['nativeView'], {'library': library, 'sha256': hashlib.sha256(data).hexdigest()})
                         self.assertEqual(provider['variants'], [{'id': 'canvas', 'session': 'stream', 'surface': 'canvas',
-                            'authority': ['local', 'remote'], 'features': ['interactive', 'hiddenStart', 'retainedText', 'clear']}])
+                            'authority': ['local', 'remote'], 'features': ['interactive', 'hiddenStart', 'retainedText', 'clear', 'copy']}])
                         for locale, title in [('en', provider['title']), ('zh-Hans', 'Motty 终端')]:
                             labels = json.loads(bundle.read(f'resources/l10n/{locale}.json'))
                             self.assertEqual(labels['terminalProviders'][provider['id']]['title'], title)
@@ -85,7 +85,7 @@ class Packaging(unittest.TestCase):
         self.assertCountEqual([r['target'] for r in rows], [f'{s}-{a}' for s in ('darwin', 'linux', 'windows')
                                                             for a in ('amd64', 'arm64')])
         for row in rows:
-            self.assertIs(row['defaultBundled'], False)
+            self.assertIs(row['defaultBundled'], True)
             self.assertEqual(row['localArchive'], 'terminal/dist/package')
             self.assertEqual(row['version'], manifest['version'])
 

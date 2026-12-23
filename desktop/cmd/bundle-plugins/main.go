@@ -20,12 +20,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
+
+// maxIconBytes keeps the icons of every module well inside the 64 KiB index.
+const maxIconBytes = 8 << 10
 
 type catalog struct {
 	SchemaVersion int `json:"schemaVersion"`
@@ -36,6 +40,8 @@ type catalog struct {
 		UpdateOnly     bool   `json:"updateOnly,omitempty"`
 		Target         string `json:"target,omitempty"`
 		LocalArchive   string `json:"localArchive"`
+		// Icon is the listing's SVG or PNG in the module sources, not a file of the package.
+		Icon string `json:"icon,omitempty"`
 	} `json:"plugins"`
 }
 
@@ -76,6 +82,15 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	iconRoot := os.Getenv("LITHE_OFFICIAL_PLUGIN_ICON_ROOT")
+	if iconRoot == "" {
+		iconRoot = filepath.Dir(manifest)
+	}
+	iconFiles, err := os.OpenRoot(iconRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, iconFiles.Close()) }()
 	if err := os.Mkdir(output, 0o700); err != nil {
 		return err
 	}
@@ -139,6 +154,11 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 			}
 			bundle.DisplayName, bundle.Vendor = state.Metadata.DisplayName, state.Metadata.Vendor
 			bundle.Archive = name
+			if entry.Icon != "" {
+				if bundle.Icon, err = readIcon(iconFiles, entry.Icon); err != nil {
+					return fmt.Errorf("icon of %s: %w", entry.ID, err)
+				}
+			}
 		}
 		index = append(index, bundle)
 	}
@@ -150,6 +170,22 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 		return errors.New("bundled plugin index exceeds 64 KiB")
 	}
 	return os.WriteFile(filepath.Join(output, "index.json"), encoded, 0o600)
+}
+
+// readIcon returns the SVG or PNG at name once the renderer has compiled it, so a listing
+// icon the client cannot draw fails the build instead of showing initials.
+func readIcon(root *os.Root, name string) ([]byte, error) {
+	if _, err := pluginpkg.ValidatePath(name); err != nil {
+		return nil, err
+	}
+	var icon bytes.Buffer
+	if err := copyFile(root.FS(), name, &icon, maxIconBytes); err != nil {
+		return nil, err
+	}
+	if _, err := pluginicons.Compile(name, icon.Bytes()); err != nil {
+		return nil, err
+	}
+	return icon.Bytes(), nil
 }
 
 func stageArchive(ctx context.Context, root *os.Root, source, dest string) (string, error) {

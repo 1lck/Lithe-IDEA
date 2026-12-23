@@ -4,8 +4,8 @@
   "group": "终端",
   "capability": "发现并选择本地 Shell，配置默认 Shell 和终端回滚行数",
   "owner": "Terminal",
-  "verification": "在终端设置选择自动或已发现的 Shell，核对显示的实际路径；从新建菜单启动不同 Shell；修改回滚行数后创建新终端并输出足量内容检查上限。",
-  "notes": "Unix 从系统 Shell 列表、常见路径和环境路径发现并按实际文件去重；Windows 按 Shell 家族列出。回滚行数对新会话生效。 后续审查修复（Part of #2651，来源 PR #3347）：localshell 默认 TERM/COLORTERM 经 applyTerminalEnvironment 统一处理，Config.Unset 可移除默认项（Windows 忽略大小写），Config.Env 显式覆盖始终优先于默认值与 Unset。",
+  "verification": "在终端设置选择自动或已发现的 Shell，核对显示的实际路径；从新建菜单启动不同 Shell；修改回滚行数后创建新终端并输出足量内容检查上限。 用合成提供者运行 TestTerminalPageHiddenWhenNoProvidersEnabled、TestTerminalSettingsMenuTracksInstalledProviders、TestTerminalSettingsNativeViewEditsAndCloses 和 TestTerminalSettingsRejectQueuedAndLateUpdates，核对入口随启停与卸载同步、禁止过期挂载与写入，并检查设置页重开、恢复默认和明暗主题。",
+  "notes": "Unix 从系统 Shell 列表、常见路径和环境路径发现并按实际文件去重；Windows 按 Shell 家族列出。回滚行数对新会话生效。 后续审查修复（Part of #2651，来源 PR #3347）：localshell 默认 TERM/COLORTERM 经 applyTerminalEnvironment 统一处理，Config.Unset 可移除默认项（Windows 忽略大小写），Config.Env 显式覆盖始终优先于默认值与 Unset。 工具分组、搜索及新建终端菜单只向已启用且匹配当前平台的提供者开放设置入口。原生设置界面由提供者绘制，宿主负责准入、偏好规范化、回写、重置和会话撤销。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,9 +15,20 @@
       "desktop/internal/localshell/environment.go",
       "desktop/internal/localshell/environment_test.go",
       "desktop/internal/localshell/shell_unix_test.go",
-      "desktop/internal/settingswindow/terminal_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
+      "desktop/internal/settingswindow/terminal_lifecycle_test.go",
+      "desktop/internal/settingswindow/terminal_native_test.go",
       "desktop/internal/workbench/terminal_shells.go",
-      "desktop/internal/workbench/terminal_env.go"
+      "desktop/internal/workbench/terminal_env.go",
+      "desktop/internal/nativeplugin/terminal_settings.go",
+      "desktop/internal/pluginservice/terminal_provider.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/settingswindow/settings_surfaces.go",
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/terminal_shells_test.go"
     ]
   },
   "windows": {
@@ -28,9 +39,20 @@
       "desktop/internal/localshell/discovery_windows.go",
       "desktop/internal/localshell/environment.go",
       "desktop/internal/localshell/environment_test.go",
-      "desktop/internal/settingswindow/terminal_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
+      "desktop/internal/settingswindow/terminal_lifecycle_test.go",
+      "desktop/internal/settingswindow/terminal_native_test.go",
       "desktop/internal/workbench/terminal_shells.go",
-      "desktop/internal/workbench/terminal_env.go"
+      "desktop/internal/workbench/terminal_env.go",
+      "desktop/internal/nativeplugin/terminal_settings.go",
+      "desktop/internal/pluginservice/terminal_provider.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/settingswindow/settings_surfaces.go",
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/terminal_shells_test.go"
     ]
   },
   "linux": {
@@ -42,9 +64,20 @@
       "desktop/internal/localshell/environment.go",
       "desktop/internal/localshell/environment_test.go",
       "desktop/internal/localshell/shell_unix_test.go",
-      "desktop/internal/settingswindow/terminal_view.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_view_test.go",
+      "desktop/internal/settingswindow/terminal_reset_test.go",
+      "desktop/internal/settingswindow/terminal_lifecycle_test.go",
+      "desktop/internal/settingswindow/terminal_native_test.go",
       "desktop/internal/workbench/terminal_shells.go",
-      "desktop/internal/workbench/terminal_env.go"
+      "desktop/internal/workbench/terminal_env.go",
+      "desktop/internal/nativeplugin/terminal_settings.go",
+      "desktop/internal/pluginservice/terminal_provider.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/settingswindow/settings_surfaces.go",
+      "desktop/internal/workbench/settings.go",
+      "desktop/internal/workbench/terminal_shells_test.go"
     ]
   },
   "legacy": {

@@ -15,6 +15,8 @@ make check         # 再检查 gofmt，成功后发布本机开发包到 dist
 bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 ```
 
+`make test` 和 `make check` 中的 `TestPackagedTerminalSettings` 从打包清单加载真实动态库，用 `OpenTerminalSettings` 和 Viva 无头页面检查中英明暗四种场景的卡片、徽章、布局、帮助与输入回写。要同时保存页面和帮助浮层 PNG，在模块目录运行 `LITHE_TERMINAL_SCREENSHOTS="$PWD/.artifacts/settings" make test`。请用绝对路径，加载器的临时工作目录会在测试后删除。主题和配置由测试提供，不启动完整设置窗口。
+
 | GOOS | GOARCH | 库 | 开发 ZIP 平台名 |
 | --- | --- | --- | --- |
 | darwin | arm64 / amd64 | `lib/terminal.dylib` | macos |
@@ -34,11 +36,11 @@ bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 
 可先预填纯文本，仅改变显示；用 `{}` 启动一次，隐藏中仍可 pump。短写或 Later 后保留剩余数据至 Writable。`ready` 表示接受启动计划，`drained` 表示收到 EOF，均不代表进程状态。begin_close 停止发送，允许排空及读取最后快照。stop 回收 Go handle，destroy 释放 C 对象。禁止 dlclose/FreeLibrary；保持库映射到进程退出。
 
-Viva 的常规 C 插件假设不启动 Go runtime；本模块是例外。Darwin amd64 两个 Go runtime 共用固定 TLS 槽，直接同线程调用会崩溃。该目标每实例用独立 pthread 执行插件 Go，所有 stream、输入关联和 Viva 宿主调用同步回到等待的 UI 线程；不修改 TLS，不允许重入。其他平台直接调用。发布前仍需各原生 runner 验证双 runtime、信号与线程行为。网格按 10×22 逻辑像素排格，使用 Viva mono 测量和 grid，支持文本提交及预编辑；不提供鼠标选择、查找、内嵌图片绘制或独立滚动条。
+Viva 的常规 C 插件假设不启动 Go runtime；本模块是例外。Darwin amd64 两个 Go runtime 共用固定 TLS 槽，直接同线程调用会崩溃。该目标每实例用独立 pthread 执行插件 Go，所有 stream、输入关联和 Viva 宿主调用同步回到等待的 UI 线程；不修改 TLS，不允许重入。其他平台直接调用。发布前仍需各原生 runner 验证双 runtime、信号与线程行为。网格按 10×22 逻辑像素排格，使用 Viva mono 测量和 grid，支持文本提交及预编辑、鼠标选区与复制、滚动条、鼠标上报和链接点击；不提供查找和内嵌图片绘制。
 
 ## 同仓接入
 
-主 `module/official-plugins.json` 中该 ID 为六行，均 `defaultBundled: false`、`localArchive: terminal/dist/package`：工作台仍用内置终端，切换到终端提供者的 PR 才改为随包内置。不要覆盖其他条目或手改发行锁。主 `native-modules.yml`、预览和发布流程按登记表发现模块；应把 `desktop/go.mod`、`desktop/go.sum`、`desktop/internal/nativeplugin/**` 加入原生 CI 的 PR/push 路径过滤。现有六 runner、Go、Zig 足够，无需 Core SDK。桌面、GitHub 的 `tests/go.mod`/`go.sum` 与 `inputs.lock` 的 `viva_sha` 必须成套升级；Dependencies 从 `HEAD:desktop/go.mod`、`go.sum` 获取版本，须对已包含新锁的检出重建。两旧模块都要升版并跑各自的 `lithe_native_bind_v2` 探针，不能沿用 build 1 发行 ZIP。Core 和桌面需支持终端贡献、安装审查和每次加载的授权。
+主 `module/official-plugins.json` 中该 ID 为六行，均 `defaultBundled: true`、`localArchive: terminal/dist/package`。不要覆盖其他条目或手改发行锁。主 `native-modules.yml`、预览和发布流程按登记表发现模块；应把 `desktop/go.mod`、`desktop/go.sum`、`desktop/internal/nativeplugin/**` 加入原生 CI 的 PR/push 路径过滤。现有六 runner、Go、Zig 足够，无需 Core SDK。桌面、GitHub 的 `tests/go.mod`/`go.sum` 与 `inputs.lock` 的 `viva_sha` 必须成套升级；Dependencies 从 `HEAD:desktop/go.mod`、`go.sum` 获取版本，须对已包含新锁的检出重建。两旧模块都要升版并跑各自的 `lithe_native_bind_v2` 探针，不能沿用 build 1 发行 ZIP。Core 和桌面需支持终端贡献、安装审查和每次加载的授权。
 
 ## 来源
 

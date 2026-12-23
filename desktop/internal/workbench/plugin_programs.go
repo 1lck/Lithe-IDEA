@@ -374,6 +374,7 @@ func (a *App) detachLocalPluginPrograms(id string) (*pluginservice.LanguageSessi
 			continue
 		}
 		server := tab.detachPluginServer(id)
+		stops = append(stops, tab.detachTerminalProvider(id))
 		stops = append(stops, tab.pluginDiscoveryLaunches.stop(id))
 		stops = append(stops, tab.buildProviderLaunches.stop(id))
 		if p := tab.project; p != nil {

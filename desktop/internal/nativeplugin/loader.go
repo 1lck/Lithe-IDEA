@@ -49,8 +49,13 @@ func (s LoaderStats) admits(size int64) bool {
 }
 
 type module struct {
+	// Keep the original handle for terminal-only symbol checks, including
+	// when a tool window populated the cache before terminal admission.
+	handle                        uintptr
+	snapshot                      string
 	open, bind, editorTitle, find uintptr
 	terminalBind                  uintptr
+	terminalSettingsBind          uintptr
 	multi                         bool
 }
 
@@ -211,6 +216,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	mapped = true
 	totals.Mappings++
 	totals.MappedFileBytes += n
+	m.handle, m.snapshot = handle, filepath.Base(snapshot.Name())
 	m.open, err = symbol(handle, "viva_plugin_open")
 	if err != nil || m.open == 0 {
 		images[o.SHA256] = image{err: ErrEntry}
@@ -229,6 +235,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	}
 	// log-exempt: 预期的缺失：only OpenTerminal requires this extension.
 	m.terminalBind, _ = symbol(handle, "lithe_native_terminal_bind_v1")
+	// log-exempt: 预期的缺失：only OpenTerminalSettings requires this extension.
+	m.terminalSettingsBind, _ = symbol(handle, "lithe_native_terminal_settings_bind_v1")
 	images[o.SHA256] = image{module: m}
 	return m, nil
 }

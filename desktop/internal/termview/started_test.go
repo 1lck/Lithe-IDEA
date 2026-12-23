@@ -20,7 +20,7 @@ func TestViewStartedReportsPIDOnce(t *testing.T) {
 	fake := &pidFakeShell{fakeShell: fakeShell{done: make(chan struct{})}, pid: 4321}
 	var calls []int
 	var errs []error
-	view := New(Config{
+	view := testView(Config{
 		Messages: Messages{
 			SessionEnded:       "ended",
 			SessionEndedStatus: func(int) string { return "ended" },
@@ -54,7 +54,7 @@ func TestViewStartedFiresBeforeExitedOnSpawnFailure(t *testing.T) {
 	wantErr := errors.New("boom")
 	var order []string
 	var gotErr error
-	view := New(Config{
+	view := testView(Config{
 		Messages: Messages{
 			SessionEnded:       "ended",
 			SessionEndedStatus: func(int) string { return "ended" },
@@ -91,7 +91,7 @@ func TestViewStartedReportsClosedWhenClosedWhileLaunching(t *testing.T) {
 	var calls int
 	var gotErr error
 	fake := &pidFakeShell{fakeShell: fakeShell{done: make(chan struct{})}, pid: 9876}
-	view := New(Config{
+	view := testView(Config{
 		Notify: func() {
 			select {
 			case woke <- struct{}{}:

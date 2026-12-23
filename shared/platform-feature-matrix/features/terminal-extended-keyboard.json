@@ -2,38 +2,38 @@
   "id": "terminal-extended-keyboard",
   "area": "工作台",
   "group": "终端",
-  "capability": "终端按程序协商的键盘协议传递带修饰键的按键",
+  "capability": "终端宿主处理剪贴板快捷键，未认领的按键交给原生控件",
   "owner": "Terminal",
-  "verification": "在协商扩展键盘协议的终端程序中输入 Shift+Enter、Control+Enter 和 Alt+Enter，检查按键区分及释放事件；退出程序后确认普通 Shell 输入恢复。",
-  "notes": "程序需主动协商所支持的键盘协议；Windows 另有系统伪终端输入模式，传递结果还取决于 Shell 和程序。",
+  "verification": "聚焦终端，分别使用平台粘贴快捷键和 Shift+Enter，确认粘贴只执行一次，未认领的按键和释放事件不被宿主截获。",
+  "notes": "宿主不注册第二套键盘或输入法编码器。扩展键盘协议协商及按键编码属于提供者。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/term/keyboard.go",
       "desktop/internal/termview/input.go",
-      "desktop/internal/termview/session.go",
-      "desktop/internal/localshell/backend_unix.go"
+      "desktop/internal/termview/clipboard_test.go",
+      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/term/keyboard.go",
-      "desktop/internal/term/win32input.go",
       "desktop/internal/termview/input.go",
-      "desktop/internal/localshell/backend_windows.go"
+      "desktop/internal/termview/clipboard_test.go",
+      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/term/keyboard.go",
       "desktop/internal/termview/input.go",
-      "desktop/internal/termview/session.go",
-      "desktop/internal/localshell/backend_unix.go"
+      "desktop/internal/termview/clipboard_test.go",
+      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go"
     ]
   },
   "legacy": {

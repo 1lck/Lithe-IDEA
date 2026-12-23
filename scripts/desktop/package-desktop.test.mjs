@@ -33,6 +33,7 @@ case "$1" in
             if [[ -d "$FIXTURE_ROOT/signed inputs" ]]; then
                 [[ "$LITHE_OFFICIAL_PLUGIN_ROOT" -ef "$FIXTURE_ROOT/signed inputs" ]]
             fi
+            [[ "$LITHE_OFFICIAL_PLUGIN_ICON_ROOT" == */module ]]
             mkdir -p "$5"
             printf '%s' "$4" > "$5/index.json"
             printf sidecar > "$5/0.zip"

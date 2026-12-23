@@ -15,6 +15,8 @@ type PluginOperationName string
 // The contributions the host runs, written as Core's tokens. A command contribution reuses the
 // SDK method name, so a declarative plugin logs the same work the way an SDK-backed one does.
 const (
+	// OperationTerminalProviderOpen covers a consented terminal load through binding.
+	OperationTerminalProviderOpen PluginOperationName = "terminalProvider/open"
 	// OperationNativeViewOpen covers one consented library load through its first frame.
 	OperationNativeViewOpen PluginOperationName = "nativeView/open"
 	// OperationLanguageServerStart is a languageServers[] start, from resolving the launch to

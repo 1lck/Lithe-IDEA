@@ -92,6 +92,10 @@ func TestVisualSettings(t *testing.T) {
 					PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} }, SystemDark: func() bool { return theme == "dark" },
 					SetNetwork: func(NetworkSettings, *string) {}, SetLocalHistory: func(LocalHistorySettings) {},
 					StopTime: func() (StopTime, bool) { return StopTime{Default: 5, Min: 1, Max: 30}, true },
+					TerminalProviders: func(context.Context) ([]TerminalProviderInfo, error) {
+						return []TerminalProviderInfo{testTerminalProvider()}, nil
+					},
+					OpenTerminalSettings: openTestTerminalSettings,
 					TerminalShells: func() ([]localshell.Choice, string) {
 						return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}, "/bin/zsh"
 					},
@@ -173,6 +177,9 @@ func TestVisualSettings(t *testing.T) {
 				}
 				w := newWindow(NewController(opts), values)
 				w.sess.page = scenario.page
+				if scenario.page == pageTerminal {
+					w.sess.show(pageTerminal)
+				}
 				if scenario.id == "29-marketplace-recommendations" && (w.pluginTab != pluginTabMarketplace || w.marketQuery != "") {
 					t.Fatal("recommendations must open the unfiltered Marketplace")
 				}
@@ -191,7 +198,7 @@ func TestVisualSettings(t *testing.T) {
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
 				switch scenario.page {
 				case pageTerminal:
-					d.until("shell choices", func() bool { return w.terminal.loaded })
+					d.terminalSession()
 				case pageToolchains:
 					d.until("toolchain facts", func() bool { return w.toolchains.current().loaded })
 				case pageBuild:

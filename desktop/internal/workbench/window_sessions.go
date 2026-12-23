@@ -322,6 +322,16 @@ func (s *windowSessions) activate(a *App) {
 	s.noteProjectUsed(a)
 	left.clearFileGitMenu()
 	left.clearFileVcsMenu()
+	// The old workbench no longer receives a declaration, but still drains
+	// its terminal streams on each wake.
+	if p := left.project; p != nil {
+		for _, t := range p.terms.list {
+			if t.declared {
+				t.declared = false
+				_ = t.view.Hide()
+			}
+		}
+	}
 	if lost := s.of(left).OnFocusLost; lost != nil {
 		lost()
 	}

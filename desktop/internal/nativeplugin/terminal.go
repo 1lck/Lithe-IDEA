@@ -15,16 +15,14 @@ import (
 )
 
 // TerminalOptions describes a single already approved variant and generation.
-// Before calling OpenTerminal the caller must verify installation, authorization,
-// target and compatibility with the exact pinned Viva headers. Neither the Viva
-// version/build ID nor this extension detects layout changes within a build ID.
+// The caller must verify installation, authorization and native load consent
+// before OpenTerminal: OS loading itself can run library initializers.
 // Wake and Emit must be worker-safe, nonblocking and only enqueue work for this
 // generation, never call back into Terminal. Emit owns its copy on return.
 // Wake is coalesced: schedule a pump turn (even while hidden or draining)
 // before the next visible frame. Discard queued work for retired owners.
 type TerminalOptions struct {
 	Package, Library, SHA256, PluginID string
-	PinnedVivaVerified                 bool
 	Selection                          TerminalSelection
 	// ResolveAndOpenTerminal supplies the first two masks from Core's row
 	// and the request. Admission must grant features explicitly; a grant
@@ -55,7 +53,7 @@ type TerminalStream struct {
 
 type TerminalViewport struct {
 	Width, Height, WidthPX, HeightPX uint32
-	Scale                            float32
+	Scale, OriginX, OriginY          float32
 	Visible, Focused                 bool
 }
 
@@ -67,6 +65,7 @@ const (
 
 var (
 	ErrTerminalEntry = errors.New("nativeplugin: missing lithe_native_terminal_bind_v1")
+	ErrTerminalViva  = errors.New("nativeplugin: missing or incompatible terminal Viva descriptor")
 	ErrTerminalBusy  = errors.New("nativeplugin: terminal call in progress; retry later")
 	errTerminalState = errors.New("nativeplugin: invalid terminal lifecycle state")
 )
@@ -91,9 +90,6 @@ type Terminal struct {
 // OpenTerminal verifies and maps the approved library off the UI thread. It
 // does not mount, start, or grant the regular native backend bridge. Always Close.
 func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
-	if !o.PinnedVivaVerified {
-		return nil, errors.New("nativeplugin: caller must verify pinned Viva compatibility before loading")
-	}
 	for _, id := range []string{o.PluginID, o.Selection.Provider, o.Selection.Variant} {
 		if len(id) > maxParams || !utf8.ValidString(id) || strings.TrimSpace(id) == "" || strings.ContainsRune(id, 0) {
 			return nil, errors.New("nativeplugin: invalid terminal identity")
@@ -136,6 +132,9 @@ func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
 	}
 	if m.terminalBind == 0 {
 		return nil, ErrTerminalEntry
+	}
+	if err := m.checkTerminalViva(); err != nil {
+		return nil, err
 	}
 	return &Terminal{module: m, selection: selection, callbacks: cb, allowed: allowed, required: o.RequiredFeatures}, nil
 }
@@ -237,7 +236,10 @@ func (t *Terminal) Viewport(v TerminalViewport) error {
 	if t.closing {
 		return errTerminalState
 	}
-	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) || v.Focused && !v.Visible ||
+	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) ||
+		math.IsNaN(float64(v.OriginX)) || math.IsInf(float64(v.OriginX), 0) ||
+		math.IsNaN(float64(v.OriginY)) || math.IsInf(float64(v.OriginY), 0) ||
+		v.Focused && !v.Visible ||
 		v.Visible && (v.Width == 0 || v.Height == 0 || v.WidthPX == 0 || v.HeightPX == 0) {
 		return errors.New("nativeplugin: invalid terminal viewport")
 	}

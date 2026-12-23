@@ -1,6 +1,18 @@
 package core
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"slices"
+)
+
+// ContributedTerminalProvider keeps Core's complete rows with their reviewed library.
+type ContributedTerminalProvider struct {
+	ID         string                      `json:"id"`
+	Title      string                      `json:"title"`
+	NativeView PluginNativeView            `json:"nativeView"`
+	Candidates []TerminalProviderCandidate `json:"candidates"`
+}
 
 // TerminalProviderCandidate is one enabled, platform-ready variant supplied by the trusted host.
 type TerminalProviderCandidate struct {
@@ -57,4 +69,59 @@ func (c *Client) ResolveTerminalProvider(ctx context.Context, request ResolveTer
 		return TerminalProviderResolution{}, err
 	}
 	return result, nil
+}
+
+// Equal compares the whole selection, including list order, not just its IDs.
+func (row TerminalProviderCandidate) Equal(other TerminalProviderCandidate) bool {
+	return row.PluginID == other.PluginID && row.ProviderID == other.ProviderID &&
+		row.VariantID == other.VariantID && row.Session == other.Session && row.Surface == other.Surface &&
+		slices.Equal(row.Authority, other.Authority) && slices.Equal(row.Features, other.Features)
+}
+
+// AuthorizeTerminalProviderRequest carries current host facts, not manifest permissions.
+type AuthorizeTerminalProviderRequest struct {
+	Manifest           json.RawMessage           `json:"manifest"`
+	HostCapabilities   map[string][]int          `json:"hostCapabilities"`
+	PluginID           string                    `json:"pluginID"`
+	Version            string                    `json:"version"`
+	Enabled            bool                      `json:"enabled"`
+	GrantedPermissions []string                  `json:"grantedPermissions"`
+	Authority          string                    `json:"authority"`
+	Selected           TerminalProviderCandidate `json:"selected"`
+	NativeView         PluginNativeView          `json:"nativeView"`
+	LoadConsent        bool                      `json:"loadConsent"`
+}
+
+type TerminalProviderPlan struct {
+	ActivationEvent string                    `json:"activationEvent"`
+	NativeView      PluginNativeView          `json:"nativeView"`
+	Selected        TerminalProviderCandidate `json:"selected"`
+}
+
+// AuthorizeTerminalProvider checks a single load. The plan is not a reusable grant.
+func (c *Client) AuthorizeTerminalProvider(ctx context.Context, request AuthorizeTerminalProviderRequest) (TerminalProviderPlan, error) {
+	const command = "terminal.authorizeProvider"
+	if request.GrantedPermissions == nil {
+		request.GrantedPermissions = []string{}
+	}
+	if request.Selected.Features == nil {
+		request.Selected.Features = []string{}
+	}
+	var result struct {
+		Status string                `json:"status"`
+		Plan   *TerminalProviderPlan `json:"plan"`
+		Error  *MarketplaceRejection `json:"error"`
+	}
+	if err := c.Execute(ctx, command, request, &result); err != nil {
+		return TerminalProviderPlan{}, err
+	}
+	if result.Status == "rejected" && result.Error != nil {
+		return TerminalProviderPlan{}, result.Error
+	}
+	plan := result.Plan
+	if result.Status != "ok" || plan == nil || result.Error != nil || !plan.Selected.Equal(request.Selected) ||
+		plan.NativeView != request.NativeView || plan.ActivationEvent != "onTerminalProvider:"+request.Selected.ProviderID {
+		return TerminalProviderPlan{}, newParseError(command, "invalid terminal provider plan", "")
+	}
+	return *plan, nil
 }

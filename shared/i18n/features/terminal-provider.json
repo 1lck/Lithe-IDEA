@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.terminalProvider.choose",
+      "description": "Dialog title asking the user which installed native terminal provider to use",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.terminalProvider.unavailable",
+      "description": "Error shown when no compatible native terminal provider is installed and enabled",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.terminalProvider.choose": "Choose a terminal provider",
+      "desktop.terminalProvider.unavailable": "No terminal provider is available. Install and enable a compatible native terminal plugin."
+    },
+    "zh-CN": {
+      "desktop.terminalProvider.choose": "选择终端提供者",
+      "desktop.terminalProvider.unavailable": "没有可用的终端提供者。请安装并启用兼容的原生终端插件。"
+    }
+  }
+}

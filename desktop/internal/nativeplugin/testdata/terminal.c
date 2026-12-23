@@ -10,11 +10,14 @@ typedef struct {
     LitheTerminalStreamV1 stream;
     int32_t (*wake)(uint64_t);
     int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
-    int bound, started, closing, stopped, visible, rejected;
+    int32_t (*update)(uint64_t, const uint8_t *, uint32_t);
+    int bound, settings, started, closing, stopped, visible, rejected;
     uint32_t offset;
     LitheTerminalExtrasV1 extras;
     uint8_t *history;
     uint32_t history_len;
+    uint8_t *config;
+    uint32_t config_len;
     int bad_text, refuse;
     uint8_t glyph;
 } Term;
@@ -92,6 +95,7 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
 static int32_t viewport(void *ptr, const LitheViewportV1 *v) {
     Term *t = ptr;
     if (t->closing || v->size != sizeof *v || v->abi != 1 || v->scale != 2 ||
+        v->origin_x != 12 || v->origin_y != 34 ||
         v->width != 640 || v->height != 240 || v->width_px != 1280 ||
         v->height_px != 480 || v->visible != v->focused) return LITHE_TERM_INVALID;
     t->visible = v->visible;
@@ -164,6 +168,25 @@ static int32_t begin_close(void *ptr, uint32_t reason) {
 
 static VivaStatus draw(VivaCtx ctx, void *ptr) {
     Term *t = ptr;
+    if (t->settings) {
+#ifdef SETTINGS_EDIT
+        uint32_t clicked = 0;
+        VivaStatus rc = viva_button_variant(t->call, ctx, 1, VIVA_BUTTON_GHOST, "Set history", 11, &clicked);
+        if (rc != VIVA_OK) return rc;
+        if (clicked) {
+            const char patch[] = "{\"scrollback\":2000}";
+            if (t->update(t->owner, (const uint8_t *)patch, sizeof patch - 1) != LITHE_TERM_OK)
+                return VIVA_ERR_INTERNAL;
+        }
+        if (t->config && strstr((const char *)t->config, "\"scrollback\":{\"value\":2000,"))
+            return viva_text(t->call, ctx, 2, "Updated", 7);
+        return VIVA_OK;
+#endif
+        if (t->config && t->config_len) {
+            return viva_text(t->call, ctx, 1, (const char *)t->config, t->config_len);
+        }
+        return viva_text(t->call, ctx, 1, "settings", 8);
+    }
     if (!t->visible || !t->started || t->closing) return VIVA_ERR_INTERNAL;
     if (t->glyph) return viva_text(t->call, ctx, 1, (const char *)&t->glyph, 1);
     return viva_text(t->call, ctx, 1, "terminal", 8);
@@ -172,6 +195,11 @@ static VivaStatus draw(VivaCtx ctx, void *ptr) {
 static VivaStatus stop(void *ptr) {
     Term *t = ptr;
     t->stopped++;
+    if (t->settings) {
+        if (t->update && t->update(t->owner, (const uint8_t *)"{}", 2) != LITHE_TERM_GONE)
+            return VIVA_ERR_INTERNAL;
+        return VIVA_OK;
+    }
     if (t->closing != t->bound || t->started > 1 || (t->wake &&
         (t->wake(t->owner) != LITHE_TERM_GONE || event(t, "{}") != LITHE_TERM_GONE))) return VIVA_ERR_INTERNAL;
     return VIVA_OK;
@@ -181,20 +209,69 @@ static VivaStatus destroy(void *ptr) {
     Term *t = ptr;
     int valid = t->stopped == 1;
     free(t->history);
+    free(t->config);
     free(t);
     return valid ? VIVA_OK : VIVA_ERR_INTERNAL;
 }
 
+/* Export the actual table, not a pointer or a function. The fixture builders
+ * derive the suffix from the viva.h they pass to the compiler. */
+#define VIVA_TABLE_NAME(sha) lithe_native_terminal_viva_v1_##sha
+#define VIVA_TABLE(sha) VIVA_TABLE_NAME(sha)
+#ifdef BAD_HEADER
+#undef TEST_VIVA_SHA256
+#define TEST_VIVA_SHA256 0000000000000000000000000000000000000000000000000000000000000000
+#endif
+#ifdef OLD_BUILD
+#undef VIVA_BUILD_ID
+#define VIVA_BUILD_ID 1u
+#endif
+#ifdef BAD_MAJOR
+#undef VIVA_ABI_MAJOR
+#define VIVA_ABI_MAJOR 2u
+#endif
+#ifdef BAD_MINOR
+#undef VIVA_ABI_MINOR
+#define VIVA_ABI_MINOR 0u
+#endif
+#ifndef TEST_VIVA_SIZE
+#define TEST_VIVA_SIZE sizeof(VivaPlugin)
+#endif
+#ifndef TEST_VIVA_FEATURES
+#define TEST_VIVA_FEATURES 0
+#endif
+#ifndef TEST_VIVA_DRAW
+#define TEST_VIVA_DRAW draw
+#endif
+#ifdef NO_DESCRIPTOR
+static
+#else
+VIVA_PLUGIN_EXPORT
+#endif
+const VivaPlugin VIVA_TABLE(TEST_VIVA_SHA256) = {
+    VIVA_ABI_MAJOR, VIVA_ABI_MINOR, TEST_VIVA_SIZE, VIVA_BUILD_ID,
+    TEST_VIVA_FEATURES, TEST_VIVA_DRAW, stop, destroy
+};
+
 VIVA_PLUGIN_EXPORT VivaStatus viva_plugin_open(VivaCall call, uint64_t abi, uint64_t owner,
     uint64_t generation, const VivaPlugin **table, void **instance) {
-    static const VivaPlugin plugin = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin), VIVA_BUILD_ID,
-                                      0, draw, stop, destroy};
+    if ((abi & 0xffff) != VIVA_ABI_MAJOR || ((abi >> 16) & 0xffff) != VIVA_ABI_MINOR ||
+        ((abi >> 32) & 0xffff) != VIVA_BUILD_ID) return VIVA_ERR_INCOMPATIBLE;
+#ifdef BAD_RETURNED_TABLE
+    /* No allocation: capi must not call even destroy on a mismatched table. */
+    static const VivaPlugin wrong = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin), 1,
+                                     0, draw, stop, destroy};
+    static Term unused;
+    *instance = &unused;
+    *table = &wrong;
+#else
     Term *t = calloc(1, sizeof *t);
     if (!t) return VIVA_ERR_INTERNAL;
     t->owner = owner;
     t->call = call;
     *instance = t;
-    *table = &plugin;
+    *table = &VIVA_TABLE(TEST_VIVA_SHA256);
+#endif
     return VIVA_OK;
 }
 
@@ -270,3 +347,54 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *ptr, const LitheT
     }
     return LITHE_TERM_OK;
 }
+
+#ifndef NO_SETTINGS
+static int32_t settings_configure(void *ptr, const uint8_t *config, uint32_t len) {
+    Term *t = ptr;
+    if (!t->settings || !config || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
+    uint8_t *copy = malloc(len + 1);
+    if (!copy) return LITHE_TERM_FAILED;
+    memcpy(copy, config, len);
+    copy[len] = 0;
+    free(t->config);
+    t->config = copy;
+    t->config_len = len;
+    if (strstr((const char *)copy, "\"reject\":true")) return LITHE_TERM_FAILED;
+    if (strstr((const char *)copy, "\"trigger\":true")) {
+        const char bad[] = "[]";
+        if (t->update(t->owner, (const uint8_t *)bad, sizeof bad - 1) != LITHE_TERM_INVALID)
+            return LITHE_TERM_FAILED;
+        const char patch[] = "{\"scrollback\":2000}";
+        uint8_t buf[32];
+        memcpy(buf, patch, sizeof patch - 1);
+        int32_t rc = t->update(t->owner, buf, sizeof patch - 1);
+        memset(buf, 0, sizeof patch - 1);
+        return rc;
+    }
+    return LITHE_TERM_OK;
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_settings_bind_v1(void *ptr,
+    const LitheTerminalSettingsHostV1 *h, uint32_t capacity, LitheTerminalSettingsPluginV1 *out) {
+    Term *t = ptr;
+    if (!t || t->bound || t->settings || !h || h->size != sizeof *h || h->abi != LITHE_TERM_ABI ||
+        !h->binding || h->binding != t->owner || !h->update || !out || capacity != sizeof *out ||
+        h->update(h->binding, (const uint8_t *)"{}", 2) != LITHE_TERM_GONE) return LITHE_TERM_INVALID;
+    for (uint32_t i = 0; i < capacity; ++i) if (((uint8_t *)out)[i]) return LITHE_TERM_INVALID;
+#ifdef REJECT_SETTINGS_BIND
+    return LITHE_TERM_FAILED;
+#endif
+    t->update = h->update;
+    *out = (LitheTerminalSettingsPluginV1){sizeof *out, LITHE_TERM_ABI, settings_configure};
+#ifdef BAD_SETTINGS_SIZE
+    out->size--;
+#elif defined(BAD_SETTINGS_ABI)
+    out->abi++;
+#elif defined(BAD_SETTINGS_CONFIGURE)
+    out->configure = NULL;
+#else
+    t->settings = 1;
+#endif
+    return LITHE_TERM_OK;
+}
+#endif

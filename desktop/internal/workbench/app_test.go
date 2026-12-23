@@ -144,6 +144,9 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		options.networkCredentials = credentials.New(&memoryCredentialBackend{})
 	}
 	h.app = New(options)
+	// Workbench tests install no terminal package: the in-memory provider starts
+	// the real shell and answers from what the host streams to it.
+	h.app.openTerminal = testTerminalOpen
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
 	h.app.remoteSecretStore = &memorySecrets{}
 	h.config = h.app.Config()

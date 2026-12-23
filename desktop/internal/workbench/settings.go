@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
@@ -106,7 +108,13 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		MarketplaceURL: marketplace.CommunityRepositoryURL,
 		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
 		// stored and a stored one that no longer compiles is dropped and read again.
+		// A bundled listing's icon is inside the executable and touches neither network nor cache.
 		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
+			if a.plugins != nil {
+				if icon, ok := a.plugins.BundledIcon(address); ok {
+					return pluginicons.Compile(address, icon)
+				}
+			}
 			var icon gfx.Icon
 			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
 				icon, err = pluginicons.CompileSVG(address, data)
@@ -314,8 +322,26 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		// The Fonts page lists the installed fixed-pitch families; reading them is slow, so
 		// the page asks for them off its window thread.
 		MonospaceFamilies: app.MonospaceFamilies,
-		// The Terminal page lists the shells the new-terminal menu offers, found the same
-		// way, and names the login shell a terminal runs while the setting is automatic.
+		// The Terminal page hosts the enabled terminal provider plugin's native settings
+		// view and lists the shells the new-terminal menu offers, found the same way.
+		TerminalProviders: a.plugins.EnabledTerminalProviders,
+		OpenTerminalSettings: func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (settingswindow.TerminalSettingsSession, error) {
+			if a.plugins == nil {
+				return nil, errors.New("plugin service unavailable")
+			}
+			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+				if err := onUpdate(patch); errors.Is(err, context.Canceled) {
+					return nativeplugin.TerminalGone
+				} else if err != nil {
+					return nativeplugin.TerminalInvalid
+				}
+				return nativeplugin.TerminalOK
+			}, wake)
+			if err != nil {
+				return nil, err
+			}
+			return session, nil
+		},
 		TerminalShells: func() ([]localshell.Choice, string) {
 			return a.listShells(), localshell.DefaultShell()
 		},
@@ -533,7 +559,9 @@ func (a *App) openMarketplacePlugin(surface actionSurface, pluginID string) {
 // openTerminalSettings shows the settings window on its Terminal page, where the shell new
 // terminals run is picked.
 func (a *App) openTerminalSettings(surface actionSurface) {
-	a.openSettingsPage(surface, settingsTerminal)
+	if a.term.shells.settings {
+		a.openSettingsPage(surface, settingsTerminal)
+	}
 }
 
 // openKeymapSettings shows the settings window on its Keymap page.
@@ -642,7 +670,7 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
-		if a.application == nil {
+		if a.application == nil || (page == settingsTerminal && !a.term.shells.settings) {
 			return
 		}
 		// A failed resolution is logged and leaves the zero values, as editor preferences do.

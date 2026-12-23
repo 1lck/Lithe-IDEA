@@ -161,8 +161,9 @@ func TestCoreTakesEveryResultTheHostRecords(t *testing.T) {
 		StageTimeout: "host.timedOut", StageExit: "host.commandFailed", StageDecode: "host.outputInvalid",
 	}
 	contributions := map[PluginOperationName]map[PluginStage]string{
-		OperationNativeViewOpen:      {StageResolve: "host.executableUnavailable", StageLaunch: "host.launchFailed", StageInitialize: "host.initializeFailed"},
-		OperationLanguageServerStart: processStart, OperationDebugAdapterStart: processStart,
+		OperationTerminalProviderOpen: {StageResolve: "host.executableUnavailable", StageLaunch: "host.launchFailed", StageInitialize: "host.initializeFailed"},
+		OperationNativeViewOpen:       {StageResolve: "host.executableUnavailable", StageLaunch: "host.launchFailed", StageInitialize: "host.initializeFailed"},
+		OperationLanguageServerStart:  processStart, OperationDebugAdapterStart: processStart,
 		OperationBuildModel: commandRun, OperationBuildDependencies: commandRun, OperationBuildTestDiscovery: commandRun,
 	}
 	allStages := []PluginStage{StagePlan, StageResolve, StageLaunch, StageInitialize, StageTimeout, StageExit, StageDecode}

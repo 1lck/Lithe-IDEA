@@ -123,7 +123,7 @@ typedef struct LitheTerminalHostV1 {
 typedef struct LitheViewportV1 {
     uint32_t size, width, height, visible; /* logical content size */
     uint32_t abi, width_px, height_px, focused;
-    float scale;
+    float scale, origin_x, origin_y;
 } LitheViewportV1;
 
 /* UI thread, no reentry. start accepts one plan, not a launch confirmation.
@@ -147,4 +147,29 @@ extern "C"
 #endif
 int32_t lithe_native_terminal_bind_v1(void *instance, const LitheTerminalHostV1 *host,
                                       uint32_t out_capacity, LitheTerminalPluginV1 *out);
+
+/* Native terminal settings view, hosted inside the desktop Settings window.
+ * Uses the same viva_plugin_open entry and terminal Viva descriptor, bound
+ * via lithe_native_terminal_settings_bind_v1 instead of lithe_native_terminal_bind_v1.
+ * All calls run on the UI thread with no reentry. Payloads are UTF-8 JSON
+ * objects <= LITHE_TERM_MAX_TEXT bytes. Host tables and byte spans are
+ * borrowed for one call only. */
+typedef struct LitheTerminalSettingsHostV1 {
+    uint32_t size, abi;
+    uint64_t binding;
+    int32_t (*update)(uint64_t binding, const uint8_t *patch, uint32_t len);
+} LitheTerminalSettingsHostV1;
+
+typedef struct LitheTerminalSettingsPluginV1 {
+    uint32_t size, abi;
+    int32_t (*configure)(void *instance, const uint8_t *config, uint32_t len);
+} LitheTerminalSettingsPluginV1;
+
+#ifdef __cplusplus
+extern "C"
+#endif
+int32_t lithe_native_terminal_settings_bind_v1(void *instance,
+                                               const LitheTerminalSettingsHostV1 *host,
+                                               uint32_t out_capacity,
+                                               LitheTerminalSettingsPluginV1 *out);
 #endif
