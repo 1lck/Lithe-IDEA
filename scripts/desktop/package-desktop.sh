@@ -300,7 +300,9 @@ if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
     CATALOG="$(cd "$(dirname "$CATALOG")" && pwd -P)/$(basename "$CATALOG")"
     PLUGIN_STAGE="$(mktemp -d "$OUT_DIR/.plugin-stage.XXXXXXXX")"
     SIDECARS="$PLUGIN_STAGE/lithe-plugins"
+    # Listing icons come from the module sources even when the catalog and packages do not.
     GOARCH="$(go env GOHOSTARCH)" LITHE_CORE_TARGET="" LITHE_DESKTOP_CORE_PROFILE=release \
+        LITHE_OFFICIAL_PLUGIN_ICON_ROOT="$ROOT_DIR/module" \
         "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$CATALOG" "$GOOS-$ARCH" "$SIDECARS"
     # Keep archives outside the Go source tree even during compilation. An
     # update-only release still needs its pins even though it ships no ZIP.

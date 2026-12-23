@@ -262,6 +262,17 @@ func aggregateRun(sources []namedRun) marketRun {
 	}
 }
 
+// bundledIcon is the icon address of the plugin this client ships under id, whichever source is
+// shown. It is nil for any other plugin.
+func (m *marketplaceState) bundledIcon(id string) *string {
+	for i := range m.bundled {
+		if m.bundled[i].ID == id {
+			return m.bundled[i].Icon
+		}
+	}
+	return nil
+}
+
 // aggregateSource is the index of the aggregate of every source, after the custom ones.
 func (m *marketplaceState) aggregateSource() int { return marketFixedSources + len(m.custom) }
 

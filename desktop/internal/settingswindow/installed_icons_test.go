@@ -1,7 +1,10 @@
 package settingswindow
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"sync/atomic"
 	"testing"
 
@@ -80,6 +83,20 @@ func TestInstalledPluginsShowTheirMarketplaceSVGAndShareTheRead(t *testing.T) {
 	}
 }
 
+// A PNG icon compiles to a bitmap without vector commands. The store must count it as drawable,
+// or the plugin keeps its initials although the icon loaded.
+func TestInstalledPluginsShowAPNGIcon(t *testing.T) {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	w := installedIconWindow(func(context.Context, string) (gfx.Icon, error) {
+		return pluginicons.Compile("icon.png", data.Bytes())
+	})
+	d := openWindow(t, w)
+	waitForMarketIconFrame(d, "the PNG replacing the installed plugin's initials", func() bool { return !d.text("BI") })
+}
+
 // The market tab and the Installed tab read the same URL once: switching between them keeps the
 // compiled icon instead of emptying the store on one of the two.
 func TestInstalledAndMarketTabsShareTheIconStore(t *testing.T) {
@@ -119,4 +136,17 @@ func TestInstalledIconsAreReleasedWhenTheWindowLeavesThePluginPage(t *testing.T)
 	if len(w.marketIcons.entries) != 0 {
 		t.Fatalf("%d icons stayed in memory after leaving the plugin page", len(w.marketIcons.entries))
 	}
+}
+
+// A plugin this client ships keeps its packaged icon on the Installed tab when the index the page
+// read does not list it, or lists it without an icon.
+func TestInstalledBundledPluginsFallBackToTheirPackagedIcon(t *testing.T) {
+	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) { return compileTestIcon(address) })
+	plain, local := "test-bundled:plain", "test-bundled:local"
+	w.market.bundled = []core.MarketplacePlugin{
+		{ID: installedIconPlain, Name: "Plain Plugin", Bundled: true, Icon: &plain},
+		{ID: installedIconLocal, Name: "Local Package", Bundled: true, Icon: &local},
+	}
+	d := openWindow(t, w)
+	waitForMarketIconFrame(d, "the packaged icons", func() bool { return !d.text("PP") && !d.text("LP") })
 }

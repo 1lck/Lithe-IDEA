@@ -108,7 +108,13 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		MarketplaceURL: marketplace.CommunityRepositoryURL,
 		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
 		// stored and a stored one that no longer compiles is dropped and read again.
+		// A bundled listing's icon is inside the executable and touches neither network nor cache.
 		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
+			if a.plugins != nil {
+				if icon, ok := a.plugins.BundledIcon(address); ok {
+					return pluginicons.Compile(address, icon)
+				}
+			}
 			var icon gfx.Icon
 			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
 				icon, err = pluginicons.CompileSVG(address, data)
