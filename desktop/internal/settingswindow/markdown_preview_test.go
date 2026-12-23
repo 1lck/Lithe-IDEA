@@ -108,3 +108,45 @@ func TestMarkdownPreviewSettingsTogglesRemoteImages(t *testing.T) {
 		t.Fatalf("expected Restore Defaults callback [false true false], got %v", reopenedChanges)
 	}
 }
+
+func TestMarkdownNativePreviewRestoreDefaults(t *testing.T) {
+	var changes []bool
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		SetMarkdownNativePreview: func(native bool) {
+			changes = append(changes, native)
+		},
+	}), Values{Language: "en"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 900 })
+	d.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+
+	nativeLabel := i18n.Shared(i18n.English, "settings.editor.markdownNativePreview")
+	nativeHelp := i18n.Shared(i18n.English, "settings.editor.markdownNativePreviewHelp")
+	if d.hit(nativeLabel).Checked {
+		t.Fatal("native Markdown preview should default to disabled")
+	}
+
+	d.click(nativeLabel)
+	d.pump()
+	if info := d.hintHit(nativeHelp); info.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("native info accessibility = %+v", info)
+	}
+	if !d.hit(nativeLabel).Checked || !w.sess.values.MarkdownNativePreview {
+		t.Fatalf("toggling on failed: checked=%v native=%v", d.hit(nativeLabel).Checked, w.sess.values.MarkdownNativePreview)
+	}
+	if len(changes) != 1 || !changes[0] {
+		t.Fatalf("expected callback [true], got %v", changes)
+	}
+
+	d.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	d.pump()
+	if d.hit(nativeLabel).Checked || w.sess.values.MarkdownNativePreview {
+		t.Fatalf("Restore Defaults did not reset native preview: checked=%v native=%v", d.hit(nativeLabel).Checked, w.sess.values.MarkdownNativePreview)
+	}
+	if len(changes) != 2 || changes[1] {
+		t.Fatalf("expected Restore Defaults callback [true false], got %v", changes)
+	}
+}
