@@ -73,6 +73,22 @@ func (k *warmSearchKernel) SearchEverywherePage(ctx context.Context, request cor
 	return k.Client.SearchEverywherePage(ctx, request)
 }
 
+type paginatedBatchSearchKernel struct {
+	*warmSearchKernel
+	filtered atomic.Int32
+	updated  atomic.Int32
+}
+
+func (k *paginatedBatchSearchKernel) FilterWorkspaceChanges(_ context.Context, paths []string) ([]string, error) {
+	k.filtered.Add(int32(len(paths)))
+	return slices.Clone(paths), nil
+}
+
+func (k *paginatedBatchSearchKernel) UpdateWorkspaceSearch(_ context.Context, _ string, paths []string) error {
+	k.updated.Add(int32(len(paths)))
+	return nil
+}
+
 func (k *warmSearchKernel) snapshotWarm() ([]core.WorkspaceSearchIndexWarmRequest, []error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -645,6 +661,243 @@ func TestSearchIndexWarmStaleAndNextPagePreserveFullResync(t *testing.T) {
 		})
 		if got := k.invalidations.Load(); got != invBeforePage2+1 {
 			t.Fatalf("invalidate calls after page 2 = %d, want %d (page 2 must preserve fullResync for follow-up warm)", got, invBeforePage2+1)
+		}
+	})
+
+	t.Run("find_next_page_preserves_full_resync", func(t *testing.T) {
+		var pageCount atomic.Int32
+		nextCursor := "page-2"
+		k := newWarmSearchKernel(core.NewClient())
+		k.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			return core.WorkspaceSearchIndexStatus{}, nil
+		}
+		k.onSearch = func(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
+			if pageCount.Add(1) == 1 {
+				return core.WorkspaceSearchPage{
+					Matches:    []core.WorkspaceSearchMatch{{Kind: "content", Path: "a.go"}},
+					NextCursor: &nextCursor,
+				}, nil
+			}
+			return core.WorkspaceSearchPage{
+				Matches: []core.WorkspaceSearchMatch{{Kind: "content", Path: "b.go"}},
+			}, nil
+		}
+
+		h := newHarness(t, k)
+		h.app.searchView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+
+		h.app.openFindInFiles(p, false)
+		awaitStateWithin(t, h, 5*time.Second, "initial warm completes", func() bool {
+			return !p.search.warmRunning && p.search.warmReady
+		})
+		h.app.searchView.query.SetText("needle")
+		h.app.updateProjectSearch(p, searchQuery{text: "needle"})
+		awaitStateWithin(t, h, 5*time.Second, "find page 1 completes", func() bool {
+			return !p.search.running && p.search.cursor != nil && len(p.search.matches) == 1
+		})
+
+		p.search.fullResync = true
+		invBeforePage2 := k.invalidations.Load()
+		h.app.loadMoreProjectSearch(p)
+		awaitStateWithin(t, h, 5*time.Second, "find page 2 completes", func() bool {
+			return !p.search.running && !p.search.warmRunning && len(p.search.matches) == 2
+		})
+		if got := k.invalidations.Load(); got != invBeforePage2+1 {
+			t.Fatalf("invalidate calls after page 2 = %d, want %d (page 2 must preserve fullResync for follow-up warm)", got, invBeforePage2+1)
+		}
+	})
+
+	t.Run("find_next_page_preserves_pending_changes", func(t *testing.T) {
+		var pageCount atomic.Int32
+		nextCursor := "page-2"
+		base := newWarmSearchKernel(core.NewClient())
+		base.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			return core.WorkspaceSearchIndexStatus{}, nil
+		}
+		base.onSearch = func(context.Context, core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error) {
+			if pageCount.Add(1) == 1 {
+				return core.WorkspaceSearchPage{
+					Matches:    []core.WorkspaceSearchMatch{{Kind: "content", Path: "a.go"}},
+					NextCursor: &nextCursor,
+				}, nil
+			}
+			return core.WorkspaceSearchPage{
+				Matches: []core.WorkspaceSearchMatch{{Kind: "content", Path: "b.go"}},
+			}, nil
+		}
+		k := &paginatedBatchSearchKernel{warmSearchKernel: base}
+
+		h := newHarness(t, k)
+		h.app.searchView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+
+		h.app.openFindInFiles(p, false)
+		awaitStateWithin(t, h, 5*time.Second, "initial warm completes", func() bool {
+			return !p.search.warmRunning && p.search.warmReady
+		})
+		h.app.searchView.query.SetText("needle")
+		h.app.updateProjectSearch(p, searchQuery{text: "needle"})
+		awaitStateWithin(t, h, 5*time.Second, "find page 1 completes", func() bool {
+			return !p.search.running && p.search.cursor != nil && len(p.search.matches) == 1
+		})
+
+		p.search.pending = []string{"edited.txt"}
+		h.app.loadMoreProjectSearch(p)
+		awaitStateWithin(t, h, 5*time.Second, "find page 2 completes", func() bool {
+			return !p.search.running && !p.search.loading && len(p.search.matches) == 2
+		})
+		if k.filtered.Load() != 0 || k.updated.Load() != 0 {
+			t.Fatalf("pagination unexpectedly synced index: filtered=%d updated=%d", k.filtered.Load(), k.updated.Load())
+		}
+		h.app.updateProjectSearch(p, searchQuery{text: "other"})
+		awaitStateWithin(t, h, 5*time.Second, "next query applies pending changes", func() bool {
+			return !p.search.running && !p.search.loading
+		})
+		if k.filtered.Load() != 1 || k.updated.Load() != 1 {
+			t.Fatalf("next query after pagination filtered=%d updated=%d, want 1/1", k.filtered.Load(), k.updated.Load())
+		}
+	})
+}
+
+func TestSearchPreferencesSaveRewarmsAndResyncs(t *testing.T) {
+	t.Run("find_in_files_empty_query_rewarms_after_save_and_refresh", func(t *testing.T) {
+		k := newWarmSearchKernel(core.NewClient())
+		k.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			return core.WorkspaceSearchIndexStatus{}, nil
+		}
+		h := newHarness(t, k)
+		h.app.searchView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+
+		h.app.openFindInFiles(p, false)
+		awaitStateWithin(t, h, 5*time.Second, "initial find warm completes", func() bool {
+			calls, _ := k.snapshotWarm()
+			return len(calls) == 1 && !p.search.warmRunning && p.search.warmReady
+		})
+		initialInv := k.invalidations.Load()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		prefs := appSearchPreferences{app: h.app}
+		baseline, err := prefs.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newLimit := uint64(32 << 20)
+		if _, err := prefs.Save(ctx, baseline, core.StoredSearchPreferences{MaxFileBytes: &newLimit}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithinDiag(t, h, 5*time.Second, "find re-warms after preferences save", func() bool {
+			calls, _ := k.snapshotWarm()
+			return len(calls) == 2 && k.invalidations.Load() == initialInv+1 && !p.search.warmRunning && p.search.warmReady
+		}, func() string {
+			calls, _ := k.snapshotWarm()
+			return fmt.Sprintf("warmCalls=%d inv=%d (want %d) warmRunning=%v warmReady=%v fullResync=%v maxFileBytes=%d",
+				len(calls), k.invalidations.Load(), initialInv+1, p.search.warmRunning, p.search.warmReady, p.search.fullResync, h.app.searchPreferences.MaxFileBytes)
+		})
+		calls, _ := k.snapshotWarm()
+		if calls[1].MaxFileBytes != newLimit {
+			t.Fatalf("warm after save used MaxFileBytes=%d, want %d", calls[1].MaxFileBytes, newLimit)
+		}
+
+		h.app.refreshProjectSearch(p)
+		awaitStateWithinDiag(t, h, 5*time.Second, "find re-warms after refresh with empty query", func() bool {
+			calls, _ := k.snapshotWarm()
+			return len(calls) == 3 && k.invalidations.Load() == initialInv+2 && !p.search.warmRunning && p.search.warmReady
+		}, func() string {
+			calls, _ := k.snapshotWarm()
+			return fmt.Sprintf("warmCalls=%d inv=%d (want %d) warmRunning=%v warmReady=%v fullResync=%v",
+				len(calls), k.invalidations.Load(), initialInv+2, p.search.warmRunning, p.search.warmReady, p.search.fullResync)
+		})
+	})
+
+	t.Run("everywhere_open_resyncs_and_rewarms_on_save", func(t *testing.T) {
+		k := newWarmSearchKernel(core.NewClient())
+		k.onWarm = func(context.Context, core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error) {
+			return core.WorkspaceSearchIndexStatus{}, nil
+		}
+		h := newHarness(t, k)
+		h.app.everywhereView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+
+		h.app.openEverywhere(p)
+		awaitStateWithin(t, h, 5*time.Second, "initial everywhere warm completes", func() bool {
+			calls, _ := k.snapshotWarm()
+			return len(calls) == 1 && k.invalidations.Load() == 1 && !p.search.warmRunning && p.search.warmReady
+		})
+		p.everywhere.query = "needle"
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		prefs := appSearchPreferences{app: h.app}
+		baseline, err := prefs.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newLimit := uint64(32 << 20)
+		if _, err := prefs.Save(ctx, baseline, core.StoredSearchPreferences{MaxFileBytes: &newLimit}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithinDiag(t, h, 5*time.Second, "everywhere re-warms and invalidates after preferences save", func() bool {
+			calls, _ := k.snapshotWarm()
+			return p.everywhere.query == "" && len(calls) == 2 && k.invalidations.Load() == 2 && !p.search.warmRunning && p.search.warmReady
+		}, func() string {
+			calls, _ := k.snapshotWarm()
+			return fmt.Sprintf("query=%q warmCalls=%d inv=%d warmRunning=%v warmReady=%v fullResync=%v maxFileBytes=%d",
+				p.everywhere.query, len(calls), k.invalidations.Load(), p.search.warmRunning, p.search.warmReady, p.everywhere.fullResync, h.app.searchPreferences.MaxFileBytes)
+		})
+		calls, _ := k.snapshotWarm()
+		if calls[1].MaxFileBytes != newLimit {
+			t.Fatalf("everywhere warm after save used MaxFileBytes=%d, want %d", calls[1].MaxFileBytes, newLimit)
+		}
+	})
+
+	t.Run("everywhere_open_without_warm_marks_full_resync_on_save", func(t *testing.T) {
+		k := newWarmSearchKernel(core.NewClient())
+		k.onEverywhere = func(context.Context, core.EverywhereSearchRequest) (core.EverywhereSearchPage, error) {
+			return core.EverywhereSearchPage{Matches: []core.WorkspaceSearchMatch{{Kind: "content", Path: "a.go"}}}, nil
+		}
+		h := newHarness(t, k)
+		h.app.everywhereView.delay = 0
+		h.open(t.TempDir())
+		p := h.app.project
+		attachReadySearchWatchForTest(p)
+		h.app.everywhereView.followSymlinks = true
+		h.app.openEverywhere(p)
+		p.everywhere.fullResync = false
+		p.everywhere.query = "needle"
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		prefs := appSearchPreferences{app: h.app}
+		baseline, err := prefs.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newLimit := uint64(32 << 20)
+		if _, err := prefs.Save(ctx, baseline, core.StoredSearchPreferences{MaxFileBytes: &newLimit}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "preferences save applied", func() bool {
+			return h.app.searchPreferences.MaxFileBytes == newLimit && p.everywhere.query == ""
+		})
+		invBefore := k.invalidations.Load()
+		h.app.everywhereView.query.SetText("needle")
+		h.app.updateEverywhere(p, "needle", 0)
+		awaitStateWithin(t, h, 5*time.Second, "everywhere search after save completes", func() bool {
+			return !p.everywhere.running && !p.everywhere.loading && len(p.everywhere.matches) == 1
+		})
+		if got := k.invalidations.Load(); got != invBefore+1 {
+			t.Fatalf("invalidate calls after save and everywhere query = %d, want %d", got, invBefore+1)
 		}
 	})
 }
