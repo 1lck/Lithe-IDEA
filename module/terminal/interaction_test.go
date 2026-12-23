@@ -111,6 +111,41 @@ func TestPointerOriginAndSelectionCopy(t *testing.T) {
 	}
 }
 
+// On Linux the block chord, Ctrl+Alt, contains the link modifier, Ctrl: the press must start a
+// block over text and links instead of opening them, while Ctrl alone still opens them.
+func TestBlockChordIsNotALinkClick(t *testing.T) {
+	previous := interactionPlatform
+	t.Cleanup(func() { interactionPlatform = previous })
+	for _, platform := range []string{"linux", "darwin", "windows"} {
+		t.Run(platform, func(t *testing.T) {
+			interactionPlatform = platform
+			s, h := startVisibleSession(t, 400, 110, 0, 0)
+			s.screen.Write([]byte("https://a.dev/x\r\nmain.go:12"))
+			at := func(column, row int) (float32, float32) {
+				return float32(column)*cellWidth + 1, float32(row)*cellHeight + 2
+			}
+			before := len(h.events)
+			block := blockSelectionModifiers()
+			x, y := at(1, 0)
+			s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, modifiers: block, x: x, y: y})
+			x, y = at(3, 1)
+			s.pointer(pointerEvent{kind: pointerMove, modifiers: block, flags: pointerCaptured, x: x, y: y})
+			s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, modifiers: block, flags: pointerCaptured, x: x, y: y})
+			if got := copyText(t, s, 256); got != "ttp\nain" {
+				t.Fatalf("block copy = %q, want %q", got, "ttp\nain")
+			}
+			if len(h.events) != before {
+				t.Fatalf("block selection opened a link: %v", h.events[before:])
+			}
+			x, y = at(2, 0)
+			s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, modifiers: linkModifier(), x: x, y: y})
+			if len(h.events) != before+1 {
+				t.Fatalf("link click sent %d events, want 1", len(h.events)-before)
+			}
+		})
+	}
+}
+
 func TestMouseTrackingPassthroughAndShiftOverride(t *testing.T) {
 	s, h := startVisibleSession(t, 200, 110, 40, 20)
 	// Enable SGR mouse reporting (mode 1000 + 1006).

@@ -103,6 +103,16 @@ func blockSelectionModifiers() gfx.Modifiers {
 	return gfx.ModifierControl | gfx.ModifierAlt
 }
 
+// opensLinks reports whether modifiers ask to open the link under the pointer. The block chord
+// starts a block selection instead: on Linux it contains the link modifier.
+func opensLinks(modifiers gfx.Modifiers) bool {
+	chord := blockSelectionModifiers()
+	if chord&linkModifier() != 0 && modifiers&chord == chord {
+		return false
+	}
+	return modifiers&linkModifier() != 0
+}
+
 func (sel *terminalSelection) clear() bool {
 	changed := sel.dragging || sel.selected
 	*sel = terminalSelection{}
@@ -476,7 +486,7 @@ func (s *session) updateLinkHover(e pointerEvent, pos term.Position) bool {
 			bpos := term.BufferPosition{Line: line, Column: pos.Column}
 			if found, hit := s.screen.LinksAt(bpos); hit && found.Target != "" {
 				link, ok = found, true
-			} else if e.modifiers&linkModifier() != 0 {
+			} else if opensLinks(e.modifiers) {
 				if token, hit := s.screen.LinkTokenAt(bpos); hit && token != "" {
 					if spanLink, hitSpan := s.tokenSpanAt(pos.Row, pos.Column, line, token); hitSpan {
 						link, ok = spanLink, true
@@ -537,7 +547,7 @@ func (s *session) emitLinkEvent(kind, key, value string) {
 }
 
 func (s *session) openLinkAt(e pointerEvent, pos term.Position) bool {
-	if e.kind != pointerDown || e.button != pointerButtonPrimary || e.modifiers&linkModifier() == 0 {
+	if e.kind != pointerDown || e.button != pointerButtonPrimary || !opensLinks(e.modifiers) {
 		return false
 	}
 	line := s.screen.ViewLine(pos.Row)

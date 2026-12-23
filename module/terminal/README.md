@@ -36,7 +36,7 @@ bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 
 可先预填纯文本，仅改变显示；用 `{}` 启动一次，隐藏中仍可 pump。短写或 Later 后保留剩余数据至 Writable。`ready` 表示接受启动计划，`drained` 表示收到 EOF，均不代表进程状态。begin_close 停止发送，允许排空及读取最后快照。stop 回收 Go handle，destroy 释放 C 对象。禁止 dlclose/FreeLibrary；保持库映射到进程退出。
 
-Viva 的常规 C 插件假设不启动 Go runtime；本模块是例外。Darwin amd64 两个 Go runtime 共用固定 TLS 槽，直接同线程调用会崩溃。该目标每实例用独立 pthread 执行插件 Go，所有 stream、输入关联和 Viva 宿主调用同步回到等待的 UI 线程；不修改 TLS，不允许重入。其他平台直接调用。发布前仍需各原生 runner 验证双 runtime、信号与线程行为。网格按 10×22 逻辑像素排格，使用 Viva mono 测量和 grid，支持文本提交及预编辑；不提供鼠标选择、查找、内嵌图片绘制或独立滚动条。
+Viva 的常规 C 插件假设不启动 Go runtime；本模块是例外。Darwin amd64 两个 Go runtime 共用固定 TLS 槽，直接同线程调用会崩溃。该目标每实例用独立 pthread 执行插件 Go，所有 stream、输入关联和 Viva 宿主调用同步回到等待的 UI 线程；不修改 TLS，不允许重入。其他平台直接调用。发布前仍需各原生 runner 验证双 runtime、信号与线程行为。网格按 10×22 逻辑像素排格，使用 Viva mono 测量和 grid，支持文本提交及预编辑、鼠标选区与复制、滚动条、鼠标上报和链接点击；不提供查找和内嵌图片绘制。
 
 ## 同仓接入
 
