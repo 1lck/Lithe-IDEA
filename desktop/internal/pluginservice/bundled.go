@@ -7,12 +7,32 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
+
+// bundledIconScheme addresses an SVG inside the executable. No index can name one:
+// Core accepts only web addresses there.
+const bundledIconScheme = "lithe-bundled-icon:"
+
+// BundledIcon is the SVG a BundledCatalog listing's Icon addresses, and whether
+// address is such an address. Any other icon is read through the marketplace.
+func (s *Service) BundledIcon(address string) ([]byte, bool) {
+	id, ok := strings.CutPrefix(address, bundledIconScheme)
+	if !ok {
+		return nil, false
+	}
+	for _, b := range s.distribution.bundles {
+		if b.ID == id && b.Icon != "" {
+			return []byte(b.Icon), true
+		}
+	}
+	return nil, false
+}
 
 // BundledCatalog reads only the executable's pins, never the installation
 // inventory, the network or a mutable sidecar. Update-only pins have no ZIP.
@@ -23,8 +43,13 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 		if name == "" {
 			name = b.ID
 		}
+		var icon *string
+		if b.Icon != "" {
+			address := bundledIconScheme + b.ID
+			icon = &address
+		}
 		plugins = append(plugins, core.MarketplacePlugin{
-			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, LatestVersion: b.Version,
+			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, Icon: icon, LatestVersion: b.Version,
 			Availability: core.MarketplaceAvailability{Status: "available", Version: b.Version},
 		})
 	}

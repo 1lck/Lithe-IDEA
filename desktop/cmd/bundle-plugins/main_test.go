@@ -64,6 +64,39 @@ func TestBundlePluginsStage(t *testing.T) {
 	if _, err := pluginpkg.Extract(filepath.Join(out, index[0].Archive), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	if index[0].Icon != "" {
+		t.Fatal("an entry that names no icon got one")
+	}
+	const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#123456" d="M0 0H8V8H0Z"/></svg>`
+	icons := t.TempDir()
+	for name, content := range map[string]string{"icon.svg": icon, "text.svg": `<svg viewBox="0 0 8 8"><text>A</text></svg>`, "large.svg": icon + strings.Repeat(" ", maxIconBytes)} {
+		if err := os.WriteFile(filepath.Join(icons, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withIcon := func(name string) string {
+		return strings.Replace(selected, `"target"`, `"icon":"`+name+`","target"`, 1)
+	}
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ICON_ROOT", icons)
+	write(withIcon("icon.svg"))
+	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(root, "with-icon")); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(root, "with-icon", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []plugininstall.Bundle
+	if err := json.Unmarshal(data, &listed); err != nil || len(listed) != 1 || listed[0].Icon != icon {
+		t.Fatalf("the index lost the listing icon: %s, %v", data, err)
+	}
+	for _, name := range []string{"missing.svg", "../icon.svg", "text.svg", "large.svg"} {
+		write(withIcon(name))
+		if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(t.TempDir(), "bad")); err == nil {
+			t.Fatalf("staged unusable icon %s", name)
+		}
+	}
+	t.Setenv("LITHE_OFFICIAL_PLUGIN_ICON_ROOT", "")
 	write(strings.Replace(selected, "example/dist/package", "output/0.zip", 1))
 	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(root, "from-zip")); err != nil {
 		t.Fatal(err)

@@ -120,3 +120,16 @@ func TestInstalledIconsAreReleasedWhenTheWindowLeavesThePluginPage(t *testing.T)
 		t.Fatalf("%d icons stayed in memory after leaving the plugin page", len(w.marketIcons.entries))
 	}
 }
+
+// A plugin this client ships keeps its packaged icon on the Installed tab when the index the page
+// read does not list it, or lists it without an icon.
+func TestInstalledBundledPluginsFallBackToTheirPackagedIcon(t *testing.T) {
+	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) { return compileTestIcon(address) })
+	plain, local := "test-bundled:plain", "test-bundled:local"
+	w.market.bundled = []core.MarketplacePlugin{
+		{ID: installedIconPlain, Name: "Plain Plugin", Bundled: true, Icon: &plain},
+		{ID: installedIconLocal, Name: "Local Package", Bundled: true, Icon: &local},
+	}
+	d := openWindow(t, w)
+	waitForMarketIconFrame(d, "the packaged icons", func() bool { return !d.text("PP") && !d.text("LP") })
+}
