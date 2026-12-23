@@ -163,11 +163,11 @@ func TestEditorContextMenuCompareWithClipboardWholeFileAndSelection(t *testing.T
 	// Selection Compare with Clipboard uses selection text and preserves line offset for Jump to Source.
 	h.app.selectDocument(p, d.id)
 	h.settle()
-	startOff, err := d.view.OffsetOf(1, 0)
+	startOff, err := editorview.OffsetOfSnapshot(d.view.TextSnapshot(), 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	endOff, err := d.view.OffsetOf(2, 0)
+	endOff, err := editorview.OffsetOfSnapshot(d.view.TextSnapshot(), 2, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,11 +599,11 @@ func TestCompareSelectionUTF16OffsetAndVirtualScratchIsolation(t *testing.T) {
 	h.settleChain()
 
 	// Select from "你好" (row 0, UTF-16 col 10 due to "prefix " (7) + surrogate pair 😀 (2) + " " (1)) to row 1 col 11.
-	startOff, err := d.view.OffsetOf(0, 10)
+	startOff, err := editorview.OffsetOfSnapshot(d.view.TextSnapshot(), 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	endOff, err := d.view.OffsetOf(1, 11)
+	endOff, err := editorview.OffsetOfSnapshot(d.view.TextSnapshot(), 1, 11)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
@@ -311,11 +311,84 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 	})
 }
 
-// Edit applies a batch to the editor's own text, so it joins the undo stack as
-// one step and reaches the language-server session like typing does. A stale
-// version, a read-only view and an input-method composition are refused before
-// anything changes.
+// Edit validates, orders, and normalizes line endings through Core's
+// editor.planTextEdits off the window thread, then rechecks document identity,
+// revision, read-only state, and IME composition on the window thread before
+// applying the batch as one undoable step.
 func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginservice.EditRequest) (pluginservice.EditResult, error) {
+	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
+	for _, edit := range request.Edits {
+		if edit.Range.Start.Line < 0 || edit.Range.Start.Column < 0 || edit.Range.End.Line < 0 || edit.Range.End.Column < 0 {
+			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit range is outside the document.")
+		}
+		coreEdits = append(coreEdits, core.EditorTextEdit{
+			Range: core.EditorTextRange{
+				Start: core.EditorTextPosition{Line: edit.Range.Start.Line, Column: edit.Range.Start.Column},
+				End:   core.EditorTextPosition{Line: edit.Range.End.Line, Column: edit.Range.End.Column},
+			},
+			Text: edit.Text,
+		})
+	}
+	type prepared struct {
+		documentID string
+		version    int
+		text       string
+		kernel     Kernel
+		empty      bool
+	}
+	snapshot, err := onWindow(w.app, ctx, func(a *App) (prepared, error) {
+		p, err := a.projectAt(root)
+		if err != nil {
+			return prepared{}, err
+		}
+		d := p.publicDocument(request.DocumentID)
+		if d == nil {
+			return prepared{}, hostError(pluginservice.CodeNotFound, "The document is not open.")
+		}
+		current := d.view.Revision()
+		if current != request.ExpectedVersion {
+			return prepared{}, &pluginservice.HostError{Code: pluginservice.CodeVersionConflict,
+				Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}}
+		}
+		if d.view.ReadOnly() {
+			return prepared{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
+		}
+		if d.view.IsComposing() {
+			return prepared{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
+		}
+		if len(coreEdits) == 0 {
+			return prepared{documentID: documentPublicID(d), version: current, empty: true}, nil
+		}
+		if a.kernel == nil {
+			return prepared{}, hostError(pluginservice.CodeUnavailable, "The editor edit planner is unavailable.")
+		}
+		return prepared{
+			documentID: documentPublicID(d),
+			version:    current,
+			text:       d.view.TextSnapshot().String(),
+			kernel:     a.kernel,
+		}, nil
+	})
+	if err != nil {
+		return pluginservice.EditResult{}, err
+	}
+	if snapshot.empty {
+		return pluginservice.EditResult{DocumentID: snapshot.documentID, Version: snapshot.version, Applied: true}, nil
+	}
+	plan, err := snapshot.kernel.PlanEditorTextEdits(ctx, core.EditorTextEditPlanRequest{
+		Text:  snapshot.text,
+		Edits: coreEdits,
+	})
+	if err != nil {
+		return pluginservice.EditResult{}, err
+	}
+	if plan.Rejection != nil {
+		return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", editorEditRejectionMessage(plan.Rejection))
+	}
+	byteEdits, err := plannedEditsToByteEdits(snapshot.text, plan.Edits)
+	if err != nil {
+		return pluginservice.EditResult{}, err
+	}
 	return onWindow(w.app, ctx, func(a *App) (pluginservice.EditResult, error) {
 		p, err := a.projectAt(root)
 		if err != nil {
@@ -335,27 +408,7 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		if d.view.IsComposing() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
-		edits := make([]editorview.TextEdit, 0, len(request.Edits))
-		for _, edit := range request.Edits {
-			start, err := d.view.OffsetOf(edit.Range.Start.Line-1, edit.Range.Start.Column-1)
-			if err != nil {
-				return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit starts outside the document.")
-			}
-			end, err := d.view.OffsetOf(edit.Range.End.Line-1, edit.Range.End.Column-1)
-			if err != nil {
-				return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit ends outside the document.")
-			}
-			edits = append(edits, editorview.TextEdit{Range: editorview.Range{Start: start, End: end}, Text: edit.Text})
-		}
-		// Edits of one batch are given against the same text; applying them needs
-		// document order, and two that overlap have no meaning.
-		slices.SortStableFunc(edits, func(x, y editorview.TextEdit) int {
-			if x.Start != y.Start {
-				return x.Start - y.Start
-			}
-			return x.End - y.End
-		})
-		if err := d.view.ApplyEdits(edits); err != nil {
+		if err := d.view.ApplyEdits(byteEdits); err != nil {
 			switch {
 			case errors.Is(err, editorview.ErrReadOnly):
 				return pluginservice.EditResult{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
@@ -366,6 +419,69 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		}
 		return pluginservice.EditResult{DocumentID: documentPublicID(d), Version: d.view.Revision(), Applied: true}, nil
 	})
+}
+
+func editorEditRejectionMessage(rejection *core.EditorTextEditRejection) string {
+	switch rejection.Reason {
+	case "rangeOutOfBounds":
+		return "An edit range is outside the document."
+	case "reversed":
+		return "An edit range is reversed."
+	case "splitsSurrogatePair":
+		return "An edit splits a surrogate pair."
+	case "overlappingRanges":
+		return "The edits overlap."
+	default:
+		return "The edits are invalid."
+	}
+}
+
+// plannedEditsToByteEdits converts Core's ascending, non-overlapping UTF-16
+// edit plan into byte-range edits in one forward walk over text.
+func plannedEditsToByteEdits(text string, planned []core.EditorPlannedTextEdit) ([]editorview.TextEdit, error) {
+	edits := make([]editorview.TextEdit, 0, len(planned))
+	walkByte, walkUTF16, lastEnd := 0, 0, 0
+	advanceTo := func(targetUTF16 int) (int, error) {
+		for walkUTF16 < targetUTF16 {
+			if walkByte >= len(text) {
+				return 0, errors.New("planned edit exceeds document length")
+			}
+			r, size := utf8.DecodeRuneInString(text[walkByte:])
+			units := 1
+			if r > 0xffff {
+				units = 2
+			}
+			if walkUTF16+units > targetUTF16 {
+				return 0, errors.New("planned edit splits a surrogate pair")
+			}
+			walkByte += size
+			walkUTF16 += units
+		}
+		return walkByte, nil
+	}
+	for _, item := range planned {
+		if item.UTF16Offset < 0 || item.UTF16Length < 0 || item.UTF16Offset < lastEnd {
+			return nil, errors.New("planned edits are negative, out of order, or overlapping")
+		}
+		endUTF16 := item.UTF16Offset + item.UTF16Length
+		if endUTF16 < item.UTF16Offset {
+			return nil, errors.New("planned edit range overflows")
+		}
+		start, err := advanceTo(item.UTF16Offset)
+		if err != nil {
+			return nil, err
+		}
+		end, err := advanceTo(endUTF16)
+		if err != nil {
+			return nil, err
+		}
+		lastEnd = endUTF16
+		edits = append(edits, editorview.TextEdit{
+			Range: editorview.Range{Start: start, End: end},
+			Text:  item.Text,
+		})
+	}
+	return edits, nil
 }
 
 // openFinished runs the callers that waited for path to open.

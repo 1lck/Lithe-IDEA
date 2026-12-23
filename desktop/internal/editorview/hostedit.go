@@ -65,14 +65,8 @@ func lineContentEnd(text rope.Rope, line int) int {
 	return end
 }
 
-// OffsetOf resolves a zero-based line and UTF-16 column to a byte offset. Unlike
-// ByteOffset, a column past the line or inside a surrogate pair is an error, so a
-// plugin's stale range is refused instead of silently moved.
-func (v *View) OffsetOf(line, column int) (int, error) {
-	return OffsetOfSnapshot(v.text, line, column)
-}
-
-// OffsetOfSnapshot resolves a UTF-16 position against immutable editor text.
+// OffsetOfSnapshot resolves a zero-based line and UTF-16 column against immutable editor text.
+// Unlike ByteOffset, a column past the line or inside a surrogate pair is an error.
 func OffsetOfSnapshot(text rope.Rope, line, column int) (int, error) {
 	if line < 0 || line >= text.LineCount() || column < 0 {
 		return 0, ErrPosition
