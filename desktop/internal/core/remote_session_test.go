@@ -209,6 +209,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	for _, command := range []string{
 		"debug.validateAdapterEndpoint",
+		"git.rebasePlanPreview",
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
@@ -332,6 +333,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if merged, err := client.GitHistoryWindowMergePage(detachedCtx, []string{"c1", "c2"}, []string{"c2", "c3"}, true); err != nil || !slices.Equal(merged.Append, []int{1}) || !merged.HasMore {
 		t.Fatalf("GitHistoryWindowMergePage with detached remote workspace = %+v, %v, want {[1] true}, nil", merged, err)
+	}
+	if plan, err := client.GitRebasePlanPreview(detachedCtx,
+		[]RebaseCommit{{Hash: "1111111111111111111111111111111111111111", Message: "first\n"}},
+		[]RebaseStep{{Hash: "1111111111111111111111111111111111111111", Action: "pick"}},
+	); err != nil || plan.Issue != nil || plan.OutputCommitCount != 1 {
+		t.Fatalf("GitRebasePlanPreview with detached remote workspace = %+v, %v, want valid count 1", plan, err)
 	}
 	if sel, err := client.GitHistoryWindowReconcileSelection(detachedCtx, []string{"c1", "c2"}, []string{"c2"}, "c2", "c2"); err != nil || !slices.Equal(sel.Selected, []string{"c2"}) || sel.Focused != "c2" || sel.Anchor != "c2" {
 		t.Fatalf("GitHistoryWindowReconcileSelection with detached remote workspace = %+v, %v, want c2 retained", sel, err)

@@ -743,6 +743,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // diff.compareTexts compares two texts the host already read or holds on the clipboard.
 // git.historyWindow plans history refresh limits, head-displacement extensions, continuation
 // deduplication, and selection retention purely from commit identity payloads.
+// git.rebasePlanPreview validates interactive rebase drafts and derives step messages and
+// startSteps purely from commit and step payloads without touching any repository or process.
 // git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
 // over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
@@ -782,6 +784,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.recovery.decide":                  true,
 	"git.historyWindow":                       true,
 	"git.localExcludePlan":                    true,
+	"git.rebasePlanPreview":                   true,
 	"git.rollbackTargets":                     true,
 	"git.workspaceHistoryMerge":               true,
 	"git.workspaceRepositorySelection":        true,
