@@ -51373,17 +51373,6 @@
       }
     },
     {
-      "id": "native.discoveringMaven",
-      "description": "Native UI: Discovering Maven…",
-      "platforms": [
-        "macos"
-      ],
-      "macos": {
-        "key": "Discovering Maven…",
-        "arguments": []
-      }
-    },
-    {
       "id": "native.disk",
       "description": "Native UI: Disk",
       "platforms": [

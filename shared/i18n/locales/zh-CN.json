@@ -5010,7 +5010,6 @@
     "native.discoverTests": "发现测试",
     "native.discoveredTests": "已发现的测试",
     "native.discovering": "正在检测…",
-    "native.discoveringMaven": "正在检测 Maven…",
     "native.disk": "磁盘",
     "native.dismiss": "关闭提示",
     "native.dismissHistoryOperationResult": "关闭历史操作结果",

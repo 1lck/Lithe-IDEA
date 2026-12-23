@@ -72,6 +72,9 @@ func (p *project) discoveredTestsView(instance *buildInstance) buildDiscoveredTe
 // revokeBuildTests forgets the tests the instance discovered: a reloaded model or a saved
 // source file can rename, add or remove them, and a selector Core no longer recognizes would
 // only fail when run. Cancel an in-flight discovery and discard its result by generation.
+// It intentionally retains p.build.testOutcomes so merged status icons survive rediscovery;
+// full detection replacement and plugin unload clear outcomes via revokeAllBuildTests and
+// revokePluginBuildTests.
 func (p *project) revokeBuildTests(instanceID string) {
 	if tests := p.build.discovered[instanceID]; tests != nil {
 		tests.generation++
@@ -515,6 +518,10 @@ func (a *App) buildTestRow(row ui.ListRow, p *project, instance *buildInstance, 
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	}
 	ui.Spacer()
+	if spec.test == nil {
+		a.buildTestsMenu(element, p, instance)
+		return
+	}
 	test := *spec.test
 	label := i18n.Shared(a.language(), "native.runTests")
 	ui.Part("run")
