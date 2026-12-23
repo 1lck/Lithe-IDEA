@@ -30,7 +30,7 @@ type warmInvalidation struct {
 // prepareProjectSearchWarm attaches Find in Files' shared watch when eligible
 // and starts background warming once the watch is ready.
 func (a *App) prepareProjectSearchWarm(p *project) {
-	if p == nil || p.standalone || p.root == "" {
+	if p == nil || p.standalone || p.root == "" || a.searchView.scopeMode == "openFiles" {
 		return
 	}
 	if a.searchView.includeGenerated || a.searchView.followSymlinks {
@@ -124,6 +124,7 @@ func (a *App) maybeWarmSearchIndex(p *project) {
 		return
 	}
 	findEligible := a.chrome.isOpen(catalogIndex[itemFind]) &&
+		a.searchView.scopeMode != "openFiles" &&
 		p.search.watchAttached &&
 		p.search.watchReady &&
 		p.search.watchAvailable &&

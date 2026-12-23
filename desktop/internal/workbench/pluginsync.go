@@ -82,7 +82,7 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 	a.checkpointDocument(p, d)
 	a.markRecentlyEdited(p, d)
 	if a.project == p && !d.virtual {
-		if p.search.watchAttached && strings.TrimSpace(p.search.want.text) != "" {
+		if (p.search.watchAttached || p.search.want.openFiles) && strings.TrimSpace(p.search.want.text) != "" {
 			query := p.search.want
 			p.search.want = searchQuery{}
 			a.updateProjectSearch(p, query)

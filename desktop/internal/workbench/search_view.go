@@ -23,8 +23,17 @@ func (a *App) searchPanel() {
 		return
 	}
 	language := a.language()
-	query := searchQuery{text: v.query.Text(), mask: v.mask.Text(), scope: v.scope.Text(), includeIgnored: v.includeIgnored,
-		includeGenerated: v.includeGenerated, followSymlinks: v.followSymlinks, matchCase: v.matchCase, wholeWords: v.wholeWords, regex: v.regex}
+	openFiles := v.scopeMode == "openFiles"
+	query := searchQuery{
+		text: v.query.Text(), mask: v.mask.Text(), scope: v.scope.Text(),
+		openFiles: openFiles, includeIgnored: v.includeIgnored,
+		includeGenerated: v.includeGenerated, followSymlinks: v.followSymlinks,
+		matchCase: v.matchCase, wholeWords: v.wholeWords, regex: v.regex,
+	}
+	if openFiles {
+		query.mask, query.scope, query.scopePathsKey = "", "", ""
+		query.includeIgnored, query.includeGenerated, query.followSymlinks = false, false, false
+	}
 	if v.focus {
 		ui.Canvas().RequestFocus(searchQueryID)
 		v.focus = false
@@ -39,8 +48,8 @@ func (a *App) searchPanel() {
 				v.query.SetText("")
 				ui.Canvas().RequestFocus(searchQueryID)
 			}
-			a.searchReplaceToggle()
-			a.searchOptions(language)
+			a.searchReplaceToggle(openFiles)
+			a.searchOptions(language, openFiles)
 			refresh := ui.Button(i18n.Shared(language, "ui.refresh")).Icon(icons.RefreshCw).IconOnly().Ghost().
 				Disabled(strings.TrimSpace(p.search.want.text) == "").Tooltip(i18n.Shared(language, "ui.refresh"))
 			if refresh.Clicked() {
@@ -49,7 +58,11 @@ func (a *App) searchPanel() {
 			}
 		})
 		scopeReady := a.searchScopeControls(p, language)
-		query.scope, query.scopePathsKey = v.activeScope()
+		if openFiles {
+			query.scope, query.scopePathsKey = "", ""
+		} else {
+			query.scope, query.scopePathsKey = v.activeScope()
+		}
 		if !scopeReady {
 			query.text = ""
 		}
@@ -58,8 +71,11 @@ func (a *App) searchPanel() {
 		ui.Row().FillWidth().PadX(10).PadSides(0, 10, 10, 10).Children(func() {
 			label := i18n.Shared(language, "native.fileMask")
 			mask := ui.TextField(&v.mask, label, i18n.Shared(language, "desktop.search.fileMaskPlaceholder"), ui.WithID(searchMaskID)).
-				Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).Grow(1).MinWidth(0)
-			if mask.ActionClicked() {
+				Icon(icons.Search).Action(icons.X, i18n.Shared(language, "native.clearSearch")).Grow(1).MinWidth(0).Disabled(openFiles)
+			if openFiles {
+				mask.Tooltip(i18n.Shared(language, "desktop.search.openFilesUnsupported"))
+			}
+			if !openFiles && mask.ActionClicked() {
 				a.performed("workspace.search.clear", surfaceButton)
 				v.mask.SetText("")
 				ui.Canvas().RequestFocus(searchMaskID)
@@ -89,7 +105,7 @@ func (a *App) searchPanel() {
 
 // searchOptions is the button that opens the match case, whole word and regular
 // expression switches.
-func (a *App) searchOptions(language i18n.Language) {
+func (a *App) searchOptions(language i18n.Language, openFiles bool) {
 	v := &a.searchView
 	button := ui.Button(i18n.Shared(language, "native.searchOptions")).Icon(icons.Settings).IconOnly().Ghost().
 		Tooltip(i18n.Shared(language, "native.searchOptions"))
@@ -97,19 +113,23 @@ func (a *App) searchOptions(language i18n.Language) {
 		v.optionsOpen = !v.optionsOpen
 	}
 	ui.Popover(button, &v.optionsOpen, ui.PopoverSpec{Align: ui.End, Width: 300}, func() {
-		option := func(label, action string, value *bool) {
+		option := func(label, action string, value *bool, disabled bool) {
 			// The checkbox writes the click into *value only once Changed is read or the
 			// paint ends, so comparing *value right after it misses the click.
-			if ui.Checkbox(value, label).Changed() {
+			checkbox := ui.Checkbox(value, label).Disabled(disabled)
+			if disabled {
+				checkbox.Tooltip(i18n.Shared(language, "desktop.search.openFilesUnsupported"))
+			}
+			if !disabled && checkbox.Changed() {
 				a.performed(action, surfaceButton)
 			}
 		}
-		option(i18n.Shared(language, "native.matchCase"), "workspace.search.matchCase", &v.matchCase)
-		option(i18n.Shared(language, "native.wholeWords"), "workspace.search.wholeWords", &v.wholeWords)
-		option(i18n.Shared(language, "native.regularExpression"), "workspace.search.regularExpression", &v.regex)
-		option(i18n.Shared(language, "desktop.search.includeIgnored"), "workspace.search.includeIgnored", &v.includeIgnored)
-		option(i18n.Shared(language, "desktop.search.includeGenerated"), "workspace.search.includeGenerated", &v.includeGenerated)
-		option(i18n.Shared(language, "desktop.search.followSymlinks"), "workspace.search.followSymlinks", &v.followSymlinks)
+		option(i18n.Shared(language, "native.matchCase"), "workspace.search.matchCase", &v.matchCase, false)
+		option(i18n.Shared(language, "native.wholeWords"), "workspace.search.wholeWords", &v.wholeWords, false)
+		option(i18n.Shared(language, "native.regularExpression"), "workspace.search.regularExpression", &v.regex, false)
+		option(i18n.Shared(language, "desktop.search.includeIgnored"), "workspace.search.includeIgnored", &v.includeIgnored, openFiles)
+		option(i18n.Shared(language, "desktop.search.includeGenerated"), "workspace.search.includeGenerated", &v.includeGenerated, openFiles)
+		option(i18n.Shared(language, "desktop.search.followSymlinks"), "workspace.search.followSymlinks", &v.followSymlinks, openFiles)
 		ui.Wrap(i18n.Shared(language, "desktop.search.symlinkHelp")).FontSize(11).Muted()
 	})
 }
@@ -143,9 +163,19 @@ func (a *App) searchResults(p *project, language i18n.Language) {
 	})
 	v.list.Label = func(i int) string {
 		if rows[i].MatchIndex == nil {
+			if name, _, scratch, ok := openFileGroupTitle(p, rows[i].Path); ok && scratch {
+				return name
+			}
 			return rows[i].Path
 		}
-		return searchMatchLabel(results[*rows[i].MatchIndex])
+		match := results[*rows[i].MatchIndex]
+		if name, _, scratch, ok := openFileGroupTitle(p, match.Path); ok && scratch {
+			if match.Line == nil {
+				return name
+			}
+			return name + searchLinePosition(match)
+		}
+		return searchMatchLabel(match)
 	}
 	opened := -1
 	resultList := ui.List(&v.list, len(rows), func(row ui.ListRow) {
@@ -157,8 +187,14 @@ func (a *App) searchResults(p *project, language i18n.Language) {
 					icon = icons.ChevronRight
 				}
 				ui.Icon(icon).Size(14, 14).Shrink(0)
-				native := filepath.FromSlash(item.Path)
-				name, folder := filepath.Base(native), filepath.Dir(native)
+				name, folder, scratch, isOpen := openFileGroupTitle(p, item.Path)
+				if !isOpen {
+					native := filepath.FromSlash(item.Path)
+					name = filepath.Base(native)
+					if dir := filepath.Dir(native); dir != "." {
+						folder = filepath.ToSlash(dir)
+					}
+				}
 				ui.Icon(fileicons.ForFile(name, a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 				count := item.Count
 				if p.search.counts != nil {
@@ -171,8 +207,10 @@ func (a *App) searchResults(p *project, language i18n.Language) {
 				sidebarNameSlot().Children(func() { preview.Label(name) })
 				countLabel := i18n.SharedFormat(language, "desktop.search.group", map[string]string{"path": "", "count": strconv.Itoa(count)})
 				ui.Text(strings.TrimSpace(countLabel)).FontSize(13).Shrink(0)
-				if folder != "." {
-					ui.Text(filepath.ToSlash(folder)).FontSize(11).Color(a.colors.Subtle).Shrink(1).MinWidth(0).Ellipsis()
+				if scratch {
+					ui.Text(i18n.Shared(language, "desktop.search.scratchBadge")).FontSize(11).Color(a.colors.Subtle).Shrink(0)
+				} else if folder != "" {
+					ui.Text(folder).FontSize(11).Color(a.colors.Subtle).Shrink(buildDetailShrink).MinWidth(0).Ellipsis()
 				}
 			})
 			if row.Element.Clicked() {
@@ -248,11 +286,19 @@ func (a *App) searchPanelGroupMenu(target ui.Box, p *project, relPath string, la
 }
 
 func (a *App) searchPanelMatchMenu(target ui.Box, p *project, matchIndex int, result core.WorkspaceSearchMatch, language i18n.Language) {
+	fallback := searchMatchLabel(result)
+	if name, _, scratch, ok := openFileGroupTitle(p, result.Path); ok && scratch {
+		if result.Line == nil {
+			fallback = name
+		} else {
+			fallback = name + searchLinePosition(result)
+		}
+	}
 	a.searchPanelRowMenu(target, p, searchPanelRowMenuSpec{
 		relPath:    result.Path,
 		matchIndex: matchIndex,
 		result:     result,
-		copyText:   firstNonEmptyText(strings.TrimSpace(result.Preview), searchMatchLabel(result)),
+		copyText:   firstNonEmptyText(strings.TrimSpace(result.Preview), fallback),
 		language:   language,
 	})
 }
@@ -266,11 +312,27 @@ type searchPanelRowMenuSpec struct {
 }
 
 func (a *App) searchPanelRowMenu(target ui.Box, p *project, spec searchPanelRowMenuSpec) {
-	full, ok := everywhereResultPath(p, core.WorkspaceSearchMatch{Path: spec.relPath})
+	openTarget, isOpenTarget := p.search.openTargets[spec.relPath]
+	var full string
+	var hasFilePath, canJump bool
+	if isOpenTarget {
+		canJump = true
+		if !openTarget.scratch && openTarget.fullPath != "" {
+			full = openTarget.fullPath
+			hasFilePath = true
+		}
+	} else {
+		full, hasFilePath = everywhereResultPath(p, core.WorkspaceSearchMatch{Path: spec.relPath})
+		canJump = hasFilePath
+	}
+	copyText := spec.copyText
+	if isOpenTarget && openTarget.scratch && spec.matchIndex < 0 {
+		copyText = openTarget.name
+	}
 	ui.ContextMenu(target, func(menu *ui.MenuItems) {
 		language := spec.language
 		menu.WidthRange(220, 300)
-		if ok {
+		if canJump {
 			jumpItem := menu.Item(i18n.Shared(language, "git.jumpToSource"))
 			if spec.matchIndex >= 0 {
 				jumpItem = a.withCommandKeys(jumpItem, shortcuts.OpenSelected)
@@ -285,7 +347,19 @@ func (a *App) searchPanelRowMenu(target ui.Box, p *project, spec searchPanelRowM
 						a.openSearchResult(p, spec.result)
 						return
 					}
-					a.openFile(p, full)
+					if isOpenTarget {
+						if d := p.docs.find(openTarget.docID); d != nil && !d.tabless {
+							a.selectDocument(p, d.id)
+							return
+						}
+						if openTarget.scratch {
+							a.openScratch(p, spec.relPath)
+							return
+						}
+					}
+					if hasFilePath {
+						a.openFile(p, full)
+					}
 				})
 			}
 			if menu.Item(i18n.Shared(language, "desktop.contextMenu.openInRightSplit")).Clicked() {
@@ -298,10 +372,22 @@ func (a *App) searchPanelRowMenu(target ui.Box, p *project, spec searchPanelRowM
 						a.openSearchResultInRightSplit(p, spec.result)
 						return
 					}
-					a.openFileInRightSplit(p, full)
+					if isOpenTarget {
+						if d := p.docs.find(openTarget.docID); d != nil && !d.tabless {
+							a.openExistingDocumentInRightSplit(p, d, activeEditorGroup(p))
+							return
+						}
+						if openTarget.scratch {
+							a.openScratch(p, spec.relPath)
+							return
+						}
+					}
+					if hasFilePath {
+						a.openFileInRightSplit(p, full)
+					}
 				})
 			}
-			if p.remote == nil && menu.Item(revealLabel(language)).Clicked() {
+			if hasFilePath && p.remote == nil && menu.Item(revealLabel(language)).Clicked() {
 				ui.After(func() {
 					if a.project != p {
 						return
@@ -312,16 +398,16 @@ func (a *App) searchPanelRowMenu(target ui.Box, p *project, spec searchPanelRowM
 			}
 			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(spec.copyText == "").Clicked() {
+		if menu.Item(i18n.Shared(language, "menu.copy")).Icon(a.actionIcon(actionicons.Copy)).Disabled(copyText == "").Clicked() {
 			ui.After(func() {
 				if a.project != p {
 					return
 				}
 				a.performed("workspace.search.copy", surfaceContextMenu)
-				a.copyMenuText(spec.copyText)
+				a.copyMenuText(copyText)
 			})
 		}
-		if ok {
+		if hasFilePath {
 			a.copyPathMenu(menu, full, true, "workspace.search")
 		}
 		if menu.Item(i18n.Shared(language, "desktop.contextMenu.excludeFromResults")).Clicked() {

@@ -13,7 +13,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 	}
 	ui.Column().FillWidth().PadSides(0, 10, 6, 10).Gap(6).Children(func() {
 		ui.Part("scope-kind")
-		ui.Select(&v.scopeMode, []string{"project", "module", "directory", "custom"}, func(value string) string {
+		ui.Select(&v.scopeMode, []string{"project", "module", "directory", "custom", "openFiles"}, func(value string) string {
 			switch value {
 			case "module":
 				return i18n.Shared(language, "desktop.search.scopeModule")
@@ -21,6 +21,8 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 				return i18n.Shared(language, "desktop.search.scopeDirectory")
 			case "custom":
 				return i18n.Shared(language, "desktop.search.scopeCustom")
+			case "openFiles":
+				return i18n.Shared(language, "desktop.search.scopeOpenFiles")
 			default:
 				return i18n.Shared(language, "desktop.search.scopeProject")
 			}
@@ -28,6 +30,13 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 		switch v.scopeMode {
 		case "project":
 			v.scope.SetText("")
+		case "openFiles":
+			v.scope.SetText("")
+			if !hasSearchableOpenFiles(p) {
+				ui.Text(i18n.Shared(language, "desktop.search.noOpenFiles")).Muted()
+				ready = false
+				return
+			}
 		case "module":
 			paths := []string{}
 			titles := map[string]string{}

@@ -234,6 +234,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"terminal.parseLinkTarget",
 		"workbench.notifications.reduceReadState",
 		"workspace.orderEntries",
+		"workspace.searchTextBatch",
 	} {
 		if !payloadOnlyCommands[command] {
 			t.Fatalf("%s missing from payloadOnlyCommands", command)

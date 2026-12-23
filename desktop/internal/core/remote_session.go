@@ -775,6 +775,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // touching the filesystem or workspace state.
 // workspace.orderEntries compares sibling names and directory flags purely from its payload
 // without touching disk or workspace state.
+// workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
+// without touching disk or workspace state.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -830,6 +832,7 @@ var payloadOnlyCommands = map[string]bool{
 	"workspace.orderEntries":                  true,
 	"workspace.replaceText":                   true,
 	"workspace.searchPresentation":            true,
+	"workspace.searchTextBatch":               true,
 }
 
 // RemoteWorkspaceOf is the binding WithRemoteWorkspace put in ctx, nil for a local context.

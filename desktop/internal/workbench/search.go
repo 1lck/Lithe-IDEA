@@ -45,6 +45,7 @@ var (
 
 type searchQuery struct {
 	text, mask, scope, scopePathsKey string
+	openFiles                        bool
 	matchCase, wholeWords, regex     bool
 	includeIgnored                   bool
 	includeGenerated, followSymlinks bool
@@ -127,6 +128,7 @@ type projectSearch struct {
 	excluded                   bool
 	excludedFiles              map[string]bool
 	excludeGen                 uint64
+	openTargets                map[string]openFileSearchTarget
 	collapsed                  map[string]bool
 	presentation               core.SearchPresentation
 	presentationGeneration     uint64
@@ -198,6 +200,7 @@ func (a *App) cancelProjectSearch(p *project) {
 	p.search.pendingMatches = nil
 	p.search.excluded = false
 	p.search.excludedFiles = nil
+	p.search.openTargets = nil
 	p.search.presentation = core.SearchPresentation{}
 	p.search.want = searchQuery{}
 	p.search.loading = false
@@ -315,10 +318,10 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 	if p.lspWatch.watchAttached {
 		a.applyLSPWorkspaceWatch(p, ready, watch != nil, err, events)
 	}
-	if changed {
+	if changed && !s.want.openFiles {
 		a.projectSearchOutdated(p)
 	}
-	if s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
+	if !s.want.openFiles && s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
 		a.runProjectSearch(p)
 	}
 	if ready || changed {
@@ -374,6 +377,7 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	s.generation++
 	s.matches, s.pendingMatches, s.failed = nil, nil, false
 	s.excluded, s.excludedFiles = false, nil
+	s.openTargets = nil
 	s.cursor, s.next = nil, false
 	s.collapsed = make(map[string]bool)
 	s.presentation = core.SearchPresentation{}
@@ -384,12 +388,18 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	}
 	if strings.TrimSpace(query.text) == "" {
 		s.loading = false
-		if a.chrome.isOpen(catalogIndex[itemFind]) {
+		if !query.openFiles && a.chrome.isOpen(catalogIndex[itemFind]) {
 			a.prepareProjectSearchWarm(p)
 		}
 		return
 	}
 	s.loading = true
+	if query.openFiles {
+		if !s.running {
+			a.runProjectSearch(p)
+		}
+		return
+	}
 	wasAttached := s.watchAttached
 	s.watchAttached = true
 	// A remote workspace's search waits for no local watch; the host watch tells the user once
@@ -410,13 +420,15 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 }
 
 func (a *App) refreshProjectSearch(p *project) {
-	a.invalidateSearchWarm(p)
 	query := p.search.want
-	p.search.fullResync = true
+	if !query.openFiles {
+		a.invalidateSearchWarm(p)
+		p.search.fullResync = true
+	}
 	p.search.want = searchQuery{}
 	a.updateProjectSearch(p, query)
 	if strings.TrimSpace(query.text) == "" {
-		if a.chrome.isOpen(catalogIndex[itemFind]) {
+		if !query.openFiles && a.chrome.isOpen(catalogIndex[itemFind]) {
 			a.prepareProjectSearchWarm(p)
 		}
 		if a.everywhereView.open {
@@ -427,7 +439,11 @@ func (a *App) refreshProjectSearch(p *project) {
 
 func (a *App) runProjectSearch(p *project) {
 	s := &p.search
-	if s.running || !s.watchReady || strings.TrimSpace(s.want.text) == "" {
+	if s.running || (!s.want.openFiles && !s.watchReady) || strings.TrimSpace(s.want.text) == "" {
+		return
+	}
+	if s.want.openFiles {
+		a.runOpenFilesSearch(p, s.want, s.generation)
 		return
 	}
 	query, generation := s.want, s.generation
@@ -699,7 +715,7 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 		if err != nil && !errors.Is(err, context.Canceled) {
 			a.backgroundFailed("workspace_search", p.logError(err))
 		}
-		if s.watchReady && strings.TrimSpace(s.want.text) != "" {
+		if (s.want.openFiles || s.watchReady) && strings.TrimSpace(s.want.text) != "" {
 			a.runProjectSearch(p)
 		}
 		return
@@ -715,7 +731,9 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 	}
 	s.matches = matches
 	s.pendingMatches = nil
-	a.maybeWarmSearchIndex(p)
+	if !s.want.openFiles {
+		a.maybeWarmSearchIndex(p)
+	}
 }
 
 func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
@@ -727,6 +745,38 @@ func (a *App) openSearchResultInRightSplit(p *project, result core.WorkspaceSear
 }
 
 func (a *App) openSearchResultTarget(p *project, result core.WorkspaceSearchMatch, rightSplit bool) {
+	if target, ok := p.search.openTargets[result.Path]; ok {
+		line := 0
+		if result.Line != nil && *result.Line > 0 {
+			line = *result.Line - 1
+		}
+		col := 0
+		if result.Line != nil && len(result.ContentMatchRanges) > 0 {
+			col = result.ContentMatchRanges[0].Start
+		}
+		if d := p.docs.find(target.docID); d != nil && !d.tabless {
+			if rightSplit {
+				a.openExistingDocumentInRightSplit(p, d, activeEditorGroup(p))
+			} else {
+				a.selectDocument(p, d.id)
+			}
+			d.view.GoToNavigation(line, col, false)
+			return
+		}
+		if target.scratch {
+			a.openScratch(p, result.Path)
+			return
+		}
+		if target.fullPath != "" {
+			if rightSplit {
+				a.openFileAtPositionInRightSplit(p, target.fullPath, line, col)
+				return
+			}
+			a.openFileAtPosition(p, target.fullPath, line, col)
+			return
+		}
+		return
+	}
 	// Defend the adapter boundary even though Core returns workspace-relative paths.
 	relative := filepath.FromSlash(result.Path)
 	if relative == "" || filepath.IsAbs(relative) {
@@ -921,10 +971,13 @@ func (a *App) openFindInFiles(p *project, replace bool) {
 	a.searchView.queryEditor.SetSelection(text.Range{Start: 0, End: a.searchView.queryEditor.RuneCount()})
 	a.reduceChrome(core.SetChromeOpen(itemFind, true))
 	if replace {
+		if a.searchView.scopeMode == "openFiles" {
+			a.searchView.scopeMode = "project"
+		}
 		a.searchView.replaceOpen = true
 	}
 	a.searchView.focus = true
-	if a.chrome.isOpen(catalogIndex[itemFind]) {
+	if a.searchView.scopeMode != "openFiles" && a.chrome.isOpen(catalogIndex[itemFind]) {
 		a.prepareProjectSearchWarm(p)
 	}
 }

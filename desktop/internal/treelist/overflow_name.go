@@ -11,6 +11,11 @@ import (
 
 const fadeWidth = 20
 
+// overflowSlack ignores subpixel flex-shrink rounding (e.g. when a sibling detail label
+// carries a large Shrink weight like buildDetailShrink) so an intact label is not hidden
+// beneath the 20px fade gradient.
+const overflowSlack = 0.5
+
 // OverflowName decorates an unshrunk, single-line tree label. The returned box
 // remains the row's label, drag source and menu target. Only the paint escapes
 // the viewport; the preview never participates in layout or hit testing.
@@ -32,7 +37,7 @@ func (n OverflowName) Label(value string) ui.Box {
 		c := d.Canvas
 		clip, ok := c.ClipBounds()
 		r := d.Rect
-		if !ok || r.Right() <= clip.Right() || r.X >= clip.Right() || r.Bottom() <= clip.Y || r.Y >= clip.Bottom() {
+		if !ok || r.Right() <= clip.Right()+overflowSlack || r.X >= clip.Right() || r.Bottom() <= clip.Y || r.Y >= clip.Bottom() {
 			return
 		}
 		hover := c.Hovered() == n.Row
