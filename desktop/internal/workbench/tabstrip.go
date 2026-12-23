@@ -250,8 +250,12 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
-	width := tabChrome + canvas.TextWidth(a.terminalTitle(s.term), size)
-	return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
+	limit := float32(terminalChipMaxWidth)
+	if a.terminalPluginLabel(s.term) != "" {
+		limit += terminalChipPluginWidth
+	}
+	width := tabChrome + canvas.TextWidth(a.terminalTabTitle(s.term), size)
+	return min(max(width, terminalChipMinWidth), limit)
 }
 
 // squeezeTabs narrows the widest tabs, down to the least width of a tab, until the tabs and
@@ -659,7 +663,7 @@ func (a *App) tabLabel(t shownTab) string {
 	case t.pluginView != nil:
 		return t.pluginView.title
 	}
-	return a.terminalTitle(t.term)
+	return a.terminalTabTitle(t.term)
 }
 
 func (a *App) tabIcon(t shownTab) gfx.Icon {

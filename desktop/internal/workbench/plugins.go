@@ -65,7 +65,7 @@ func (a *App) refreshPluginState() {
 				// reads the debug adapters the changed plugins declare.
 				a.newProject.revision++
 				if previous != nil {
-					a.term.shells.resetSettings()
+					a.refreshTerminalPlugins()
 				}
 				a.invalidateDebugAdapters(a.project)
 			}
@@ -362,7 +362,7 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 			tab.invalidateBuild(tab.project)
 			tab.reloadPluginLanguages()
 		}
-		tab.term.shells.resetSettings()
+		tab.refreshTerminalPlugins()
 		if tab.settingsWindow != nil {
 			tab.settingsWindow.PluginRegistryChanged()
 		}
@@ -480,6 +480,7 @@ func (a *App) reloadPluginLanguages() {
 		}
 	}
 	agentTicket := a.agentConfigureTicket()
+	terminalTicket := a.terminalPlugins.ticket()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		if a.pluginReloadGeneration.Load() != generation {
 			return nil
@@ -563,6 +564,8 @@ func (a *App) reloadPluginLanguages() {
 			}
 		}
 		commands, commandsErr := snapshot.ToolCommands()
+		terminalPlugins := snapshot.TerminalProviders()
+		terminalIcons := a.readTerminalPluginIcons(ctx, terminalPlugins)
 		vcsPlugins, vcsErr := snapshot.VcsPlugins()
 		a.pluginReloadMu.Lock()
 		stale := a.pluginReloadGeneration.Load() != generation
@@ -594,6 +597,9 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			if snapshotErr == nil || len(terminalPlugins) > 0 {
+				a.terminalPlugins.set(terminalTicket, terminalPlugins, terminalIcons)
+			}
 			shortcuts.SetPluginActions(pluginCommandActions(commands))
 			if loadErr != nil {
 				a.backgroundFailed("plugin_languages", loadErr)

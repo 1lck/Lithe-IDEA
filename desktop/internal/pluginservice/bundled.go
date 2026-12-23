@@ -26,6 +26,11 @@ func (s *Service) BundledIcon(address string) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
+	return s.ShippedIcon(id)
+}
+
+// ShippedIcon is the SVG or PNG the executable holds for a plugin Lithe ships.
+func (s *Service) ShippedIcon(id string) ([]byte, bool) {
 	for _, b := range s.distribution.bundles {
 		if b.ID == id && len(b.Icon) > 0 {
 			return b.Icon, true

@@ -16,15 +16,13 @@ type shellMenu struct {
 	open, loading bool
 	// drawn says this paint declared the menu's button. A menu whose button left the paint,
 	// because the tool window was hidden or the project closed, is closed.
-	drawn     bool
-	list      []localshell.Choice
-	settings  bool
-	providers *ui.EffectState[bool, int]
+	drawn bool
+	list  []localshell.Choice
 }
 
 // shellMenuButton declares the button that opens the new-terminal menu and, while it is open,
-// the menu: a row for each installed shell, which opens a terminal running it, then the
-// Terminal settings. A name only one installation has is shown alone, and a name two
+// the menu: a row for each installed shell, which opens a terminal running it, the terminal
+// plugins when there is a choice of them, then the Terminal settings. A name only one installation has is shown alone, and a name two
 // installations share carries the path, as the system's bash and Homebrew's do.
 func (a *App) shellMenuButton() {
 	u := &a.term
@@ -34,22 +32,6 @@ func (a *App) shellMenuButton() {
 	button, clicked := a.toolIconButton(a.text.Terminal.ShellMenu, icons.ChevronDown, m.open, false)
 	wasOpen := m.open
 	if m.open {
-		if m.providers == nil {
-			service := a.plugins
-			m.providers = ui.NewEffect[bool, int](func(parent context.Context) (bool, error) {
-				ctx, cancel := context.WithTimeout(parent, pluginStateTimeout)
-				defer cancel()
-				providers, err := service.EnabledTerminalProviders(ctx)
-				return len(providers) > 0, err
-			})
-		}
-		ui.Effect(m.providers, 1)
-		if available, err, ok := m.providers.Take(); ok {
-			m.settings = err == nil && available
-			if err != nil {
-				a.backgroundFailed("plugin_list", err)
-			}
-		}
 		ui.Menu(button, &m.open, func(menu *ui.MenuItems) {
 			menu.WidthRange(tabMenuWidth, tabMenuWidth)
 			switch {
@@ -65,7 +47,8 @@ func (a *App) shellMenuButton() {
 					}
 				}
 			}
-			if m.settings {
+			a.terminalProviderRows(menu)
+			if len(a.terminalPlugins.list) > 0 {
 				menu.Separator()
 				if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
 					ui.After(func() { a.openTerminalSettings(surfaceMenu) })
@@ -75,27 +58,30 @@ func (a *App) shellMenuButton() {
 	}
 	if clicked && !wasOpen {
 		u.closeStripMenus()
-		m.resetSettings()
 		m.open = true
-		ui.After(a.findShells)
+		ui.After(func() {
+			a.findShells()
+			a.refreshTerminalPlugins()
+		})
 	}
-}
-
-// Drop both the visible entry and any result still in flight for the old catalog.
-func (m *shellMenu) resetSettings() {
-	m.settings = false
-	m.providers = nil
 }
 
 // openToolTerminal opens another terminal in the Terminal tool window, running shell, or the
 // Terminal setting's when shell is empty, and gives it the keyboard.
 func (a *App) openToolTerminal(shell string) {
-	if t := a.newTerminal(a.project, shell); t != nil {
-		if a.documentOnly {
-			a.reduceChrome(core.SetChromeOpen(itemTerminal, true))
-		}
-		a.focusTerminal(t.id)
+	a.showToolTerminal(a.newTerminal(a.project, shell))
+}
+
+// showToolTerminal gives a terminal just opened in the Terminal tool window the keyboard; nil
+// is one that could not be opened.
+func (a *App) showToolTerminal(t *terminal) {
+	if t == nil {
+		return
 	}
+	if a.documentOnly {
+		a.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+	}
+	a.focusTerminal(t.id)
 }
 
 // findShells looks for the installed shells off the window thread, unless a search is

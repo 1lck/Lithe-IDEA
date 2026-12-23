@@ -592,7 +592,9 @@ type settings struct {
 	RecentProjectCapacity *int `json:"recentProjectCapacity,omitempty"`
 	// TerminalShell is the executable a new terminal runs, as settingswindow.Values says;
 	// empty runs the user's default shell (localshell.DefaultShell).
-	TerminalShell    string                           `json:"terminalShell,omitempty"`
+	TerminalShell string `json:"terminalShell,omitempty"`
+	// TerminalProvider is the provider new terminals run in, the one the user chose last; nil
+	// leaves the choice to Core, and one that is no longer enabled is passed over.
 	TerminalProvider *core.TerminalProviderPreference `json:"terminalProvider,omitempty"`
 	// TerminalScrollback is the history lines a new terminal keeps; zero selects Core's default.
 	TerminalScrollback int `json:"terminalScrollback,omitempty"`
@@ -955,6 +957,8 @@ type App struct {
 	instructions aiInstructionsDraft
 	// settingsWindow opens the settings window and keeps at most one open.
 	settingsWindow *settingswindow.Controller
+	// terminalPlugins are the enabled terminal providers (terminal_plugins.go).
+	terminalPlugins terminalPlugins
 	// pluginCommands are the ui.commands of the enabled plugins, which the command palette offers
 	// (plugintools.go). Only the window thread reads or writes them.
 	pluginCommands []pluginservice.ToolCommand

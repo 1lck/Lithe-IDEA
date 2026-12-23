@@ -42,9 +42,6 @@ func (a *App) retireTerminal(t *terminal) {
 
 func (a *App) detachTerminalProvider(id string) func(context.Context) error {
 	if p := a.project; p != nil {
-		if pref := p.terms.provider; pref != nil && pref.PluginID == id {
-			p.terms.provider = nil
-		}
 		for _, t := range slices.Clone(p.terms.list) {
 			if t.provider != id {
 				continue
@@ -113,7 +110,7 @@ func (a *App) configureTerminal(p *project, t *terminal, cfg *termview.Config) {
 			}
 			t.provider = ""
 			return generation{a.plugins, a.language(), pluginservice.TerminalProviderOptions{
-				Authority: authority, Context: p.pluginContext, User: a.settings.TerminalProvider, Workspace: p.terms.provider,
+				Authority: authority, Context: p.pluginContext, Explicit: t.explicit, Workspace: t.using, User: a.settings.TerminalProvider,
 				Stream: open.Stream, Wake: open.Wake, Emit: open.Emit, RequiredFeatures: open.RequiredFeatures,
 				GrantedFeatures: terminalGrants, Go: func(work func()) {
 					a.tasks.running.Add(1)
@@ -143,7 +140,10 @@ func (a *App) configureTerminal(p *project, t *terminal, cfg *termview.Config) {
 			if len(rows) == 0 {
 				return nil, errors.Join(termview.ErrNoProvider, err)
 			}
-			o.Explicit, err = a.chooseTerminalProvider(ctx, choose, rows)
+			// The names only label the rows; without them the IDs do.
+			// log-exempt: 列表只用于显示名称，读取失败已由上面的解析结果报告。
+			named, _ := g.service.EnabledTerminalProviders(ctx)
+			o.Explicit, err = a.chooseTerminalProvider(ctx, choose, terminalChoiceLabels(rows, named), rows)
 			if err != nil {
 				return nil, err
 			}
@@ -198,8 +198,10 @@ func (l *terminalLoad) Mount() (termview.Terminal, error) {
 	if err != nil {
 		return nil, err
 	}
+	l.tab.using = &core.TerminalProviderPreference{PluginID: l.selected.PluginID, ProviderID: l.selected.ProviderID, VariantID: l.selected.VariantID}
+	l.tab.explicit = nil
 	if l.explicit != nil {
-		l.project.terms.provider = l.explicit
+		l.app.setDefaultTerminalProvider(*l.explicit)
 	}
 	return native, nil
 }
@@ -231,11 +233,8 @@ func terminalChoices(ctx context.Context, service *pluginservice.Service, o plug
 	return choices
 }
 
-func (a *App) chooseTerminalProvider(ctx context.Context, title string, rows []core.TerminalProviderCandidate) (*core.TerminalProviderPreference, error) {
-	prompt := &pluginPrompt{title: title}
-	for _, row := range rows {
-		prompt.choices = append(prompt.choices, strings.Join([]string{row.PluginID, row.ProviderID, row.VariantID}, " · "))
-	}
+func (a *App) chooseTerminalProvider(ctx context.Context, title string, labels []string, rows []core.TerminalProviderCandidate) (*core.TerminalProviderPreference, error) {
+	prompt := &pluginPrompt{title: title, choices: labels}
 	choice, err := a.askUser(ctx, prompt)
 	if err != nil {
 		return nil, err
