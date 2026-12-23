@@ -10,7 +10,6 @@ import (
 type ContributedTerminalProvider struct {
 	ID         string                      `json:"id"`
 	Title      string                      `json:"title"`
-	Icon       *ContributedIcon            `json:"icon"`
 	NativeView PluginNativeView            `json:"nativeView"`
 	Candidates []TerminalProviderCandidate `json:"candidates"`
 }

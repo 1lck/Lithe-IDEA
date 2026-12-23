@@ -53,6 +53,7 @@ func TestMarketplacePinWithoutGitHubAccount(t *testing.T) {
 				return http.StatusOK, `{"schemaVersion":0,"plugins":[]}`
 			})
 			a := &App{kernel: tc.kernel}
+			a.pluginListings = a.newPluginListings()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			snapshot, err := a.settingsWindowOptions().FetchMarketplaceSource(ctx, "https://github.com/example/plugins")
@@ -76,6 +77,7 @@ func TestMarketplaceReleasesWithoutGitHubAccount(t *testing.T) {
 		]`
 	})
 	a := &App{kernel: core.NewClient()}
+	a.pluginListings = a.newPluginListings()
 	read := a.settingsWindowOptions().PluginReleases
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

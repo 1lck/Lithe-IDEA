@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -125,18 +126,15 @@ func TestVisualTerminalPluginChoice(t *testing.T) {
 				}
 				first := core.TerminalProviderPreference{PluginID: "org.example.first", ProviderID: "org.example.first.main"}
 				second := core.TerminalProviderPreference{PluginID: "org.example.second", ProviderID: "org.example.second.main"}
-				pack := t.TempDir()
-				if err := os.WriteFile(filepath.Join(pack, "icon.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#d9622b" d="M8 1l7 13H1z"/></svg>`), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				icon := pluginicons.Declaration{Path: "icon.svg", Mode: pluginicons.ModeOriginal}
-				if err := a.pluginIcons.Read(first.PluginID, pack, icon); err != nil {
+				icon, err := pluginicons.CompileSVG("icon.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#d9622b" d="M8 1l7 13H1z"/></svg>`))
+				if err != nil {
 					t.Fatal(err)
 				}
 				a.terminalPlugins.set(a.terminalPlugins.ticket(), []pluginservice.TerminalProviderInfo{
-					{PluginID: first.PluginID, ProviderID: first.ProviderID, Title: "Aurora", Icon: icon},
+					{PluginID: first.PluginID, ProviderID: first.ProviderID, Title: "Aurora"},
 					{PluginID: second.PluginID, ProviderID: second.ProviderID, Title: "Borealis"},
-				}, nil)
+				})
+				a.terminalPlugins.icons = map[string]gfx.Icon{first.PluginID: icon}
 				a.settings.TerminalProvider = &first
 				h.open(t.TempDir())
 				a.newTerminal(a.project, "")

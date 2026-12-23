@@ -10,7 +10,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 )
 
 // TerminalProviderOptions belongs to one workspace/session generation. Supplying
@@ -52,11 +51,6 @@ type TerminalProviderInfo struct {
 	ProviderID string
 	Title      string
 	Version    string
-	// Package is the installed package directory, read only.
-	Package string
-	// IconHost names a host icon; Icon instead names read-only package resources.
-	IconHost string
-	Icon     pluginicons.Declaration
 }
 
 func terminalLibraryExt() string {
@@ -115,18 +109,12 @@ func (snapshot InstalledSnapshot) TerminalProviders() []TerminalProviderInfo {
 			if title == "" {
 				title = owner.ID
 			}
-			info := TerminalProviderInfo{
+			providers = append(providers, TerminalProviderInfo{
 				PluginID:   owner.ID,
 				ProviderID: provider.ID,
 				Title:      title,
 				Version:    owner.Version,
-				Package:    owner.Path,
-			}
-			if icon := provider.Icon; icon != nil {
-				info.IconHost = icon.Host
-				info.Icon = pluginicons.Declaration{Path: icon.Path, DarkPath: icon.DarkPath, Mode: icon.Mode}
-			}
-			providers = append(providers, info)
+			})
 		}
 	}
 	return providers

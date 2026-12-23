@@ -960,6 +960,8 @@ type App struct {
 	settingsWindow *settingswindow.Controller
 	// terminalPlugins are the enabled terminal providers (terminal_plugins.go).
 	terminalPlugins terminalPlugins
+	// pluginListings read the icons of installed plugins (plugin_listing_icons.go).
+	pluginListings *pluginListings
 	// pluginCommands are the ui.commands of the enabled plugins, which the command palette offers
 	// (plugintools.go). Only the window thread reads or writes them.
 	pluginCommands []pluginservice.ToolCommand
@@ -1380,6 +1382,7 @@ func New(options Options) *App {
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
+		a.pluginListings = first.pluginListings
 	} else {
 		a.sessions = newWindowSessions(a, options)
 		a.updates = newUpdater(a.settings)
@@ -1432,6 +1435,9 @@ func New(options Options) *App {
 	a.applyNetwork()
 	a.loadSearchPreferences()
 	a.loadGlobalFileTypeMappings()
+	if options.first == nil {
+		a.pluginListings = a.newPluginListings()
+	}
 	if !a.documentOnly {
 		a.openPlugins(options)
 	}

@@ -2,14 +2,13 @@ package workbench
 
 import (
 	"context"
-	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -20,8 +19,8 @@ import (
 type terminalPlugins struct {
 	list   []pluginservice.TerminalProviderInfo
 	labels []string
-	// shipped are the icons Lithe itself holds for plugins that declare none, by plugin ID.
-	shipped        map[string]gfx.Icon
+	// icons are the plugins' marketplace icons read so far, by plugin ID.
+	icons          map[string]gfx.Icon
 	started, shown uint64
 }
 
@@ -31,11 +30,11 @@ func (s *terminalPlugins) ticket() uint64 {
 	return s.started
 }
 
-func (s *terminalPlugins) set(ticket uint64, list []pluginservice.TerminalProviderInfo, shipped map[string]gfx.Icon) {
+func (s *terminalPlugins) set(ticket uint64, list []pluginservice.TerminalProviderInfo) {
 	if ticket < s.shown {
 		return
 	}
-	s.shown, s.list, s.labels, s.shipped = ticket, list, terminalProviderLabels(list), shipped
+	s.shown, s.list, s.labels = ticket, list, terminalProviderLabels(list)
 }
 
 // tabLabel names the provider on a terminal's tab. It is empty while there is only one, which
@@ -103,51 +102,48 @@ func (a *App) refreshTerminalPlugins() {
 	ticket := a.terminalPlugins.ticket()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		list, err := a.plugins.EnabledTerminalProviders(ctx)
-		shipped := a.readTerminalPluginIcons(ctx, list)
 		return func(a *App) {
 			if err != nil {
 				a.backgroundFailed("plugin_list", err)
 				return
 			}
-			a.terminalPlugins.set(ticket, list, shipped)
+			a.showTerminalPlugins(ticket, list)
 		}
 	})
 }
 
-// readTerminalPluginIcons reads the icons the providers declare, off the window thread, and
-// answers the shipped icons of plugins that declare none. A broken icon is reported and leaves
-// its provider the terminal icon.
-func (a *App) readTerminalPluginIcons(ctx context.Context, list []pluginservice.TerminalProviderInfo) map[string]gfx.Icon {
-	shipped := make(map[string]gfx.Icon)
-	for _, info := range list {
-		var err error
-		if info.Icon.Path != "" {
-			err = a.pluginIcons.Read(info.PluginID, info.Package, info.Icon)
-		} else if data, ok := a.plugins.ShippedIcon(info.PluginID); ok && info.IconHost == "" {
-			var icon gfx.Icon
-			if icon, err = pluginicons.Compile(info.PluginID, data); err == nil {
-				shipped[info.PluginID] = icon
-			}
-		}
-		if err != nil {
-			a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", info.PluginID, err))
+// showTerminalPlugins publishes a list just read and looks for the icons of its menu rows, which
+// one plugin has none of.
+func (a *App) showTerminalPlugins(ticket uint64, list []pluginservice.TerminalProviderInfo) {
+	a.terminalPlugins.set(ticket, list)
+	if len(a.terminalPlugins.list) < 2 {
+		return
+	}
+	var ids []string
+	for _, info := range a.terminalPlugins.list {
+		if !slices.Contains(ids, info.PluginID) {
+			ids = append(ids, info.PluginID)
 		}
 	}
-	return shipped
+	listings := a.pluginListings
+	a.background(nil, pluginListingTimeout, func(ctx context.Context) func(*App) {
+		found, err := listings.read(ctx, ids, a.plugins.BundledCatalog())
+		return func(a *App) {
+			if err != nil {
+				a.backgroundFailed("plugin_icon", err)
+			}
+			if a.terminalPlugins.icons == nil {
+				a.terminalPlugins.icons = make(map[string]gfx.Icon, len(found))
+			}
+			maps.Copy(a.terminalPlugins.icons, found)
+		}
+	})
 }
 
-// terminalPluginIcon is the icon the provider declares, or else the one Lithe ships for its
-// plugin, and the terminal icon without either.
-func (a *App) terminalPluginIcon(info pluginservice.TerminalProviderInfo) gfx.Icon {
-	if info.Icon.Path != "" {
-		if found, ok := a.pluginIcons.Lookup(info.PluginID, info.Icon); ok {
-			return found.For(a.colors.Dark)
-		}
-	}
-	if icon, ok := pluginview.HostIcon(info.IconHost); ok {
-		return icon
-	}
-	if icon, ok := a.terminalPlugins.shipped[info.PluginID]; ok {
+// terminalPluginIcon is the icon the settings window shows for the plugin, and the terminal
+// icon until it has been read or when there is none.
+func (a *App) terminalPluginIcon(id string) gfx.Icon {
+	if icon, ok := a.terminalPlugins.icons[id]; ok {
 		return icon
 	}
 	return icons.SquareTerminal
@@ -164,7 +160,7 @@ func (a *App) terminalProviderRows(menu *ui.MenuItems) {
 	preferred := a.settings.TerminalProvider
 	for i, info := range a.terminalPlugins.list {
 		checked := preferred != nil && preferred.PluginID == info.PluginID && preferred.ProviderID == info.ProviderID
-		if menu.Item(a.terminalPlugins.labels[i]).Icon(a.terminalPluginIcon(info)).Checked(checked).Clicked() {
+		if menu.Item(a.terminalPlugins.labels[i]).Icon(a.terminalPluginIcon(info.PluginID)).Checked(checked).Clicked() {
 			ui.After(func() {
 				a.openProviderTerminal(core.TerminalProviderPreference{PluginID: info.PluginID, ProviderID: info.ProviderID})
 			})

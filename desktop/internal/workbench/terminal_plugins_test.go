@@ -4,9 +4,11 @@ package workbench
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -31,9 +33,6 @@ const (
 	firstTerminal  = "org.example.first"
 	secondTerminal = "org.example.second"
 )
-
-// terminalPluginIconPath is the icon installTerminalPlugin packs.
-const terminalPluginIconPath = "icons/terminal.svg"
 
 func terminalPreference(id string) core.TerminalProviderPreference {
 	return core.TerminalProviderPreference{PluginID: id, ProviderID: id + ".main"}
@@ -66,7 +65,6 @@ func installTerminalPlugin(t *testing.T, a *App, id, title string) {
 	digest := sha256.Sum256(image)
 	provider := manifest["ui"].(map[string]any)["terminalProviders"].([]any)[0].(map[string]any)
 	provider["title"] = title
-	provider["icon"] = map[string]any{"path": terminalPluginIconPath, "mode": "original"}
 	provider["nativeView"] = map[string]any{"library": "lib/display" + ext, "sha256": hex.EncodeToString(digest[:])}
 	manifest["vendor"].(map[string]any)["signatureRequirement"] = "none"
 	declaration, err := json.Marshal(manifest)
@@ -82,7 +80,6 @@ func installTerminalPlugin(t *testing.T, a *App, id, title string) {
 	writer := zip.NewWriter(file)
 	for name, content := range map[string][]byte{
 		"plugin.json": declaration, "lib/display" + ext: image,
-		terminalPluginIconPath: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="#3551f3" d="M2 2h12v12H2z"/></svg>`),
 	} {
 		entry, err := writer.Create(name)
 		if err != nil {
@@ -129,14 +126,23 @@ func twoTerminalPlugins(t *testing.T) *harness {
 	a := h.app
 	a.openTerminal = nil
 	a.listShells = func() []localshell.Choice { return []localshell.Choice{{Name: "fixture-shell", Path: "/bin/sh"}} }
+	address := "https://example.com/first.svg"
+	a.pluginListings.fetch = func(context.Context) (marketplace.Snapshot, error) {
+		return listingOf(core.MarketplacePlugin{ID: firstTerminal, Icon: &address}), nil
+	}
+	a.pluginListings.icon = func(_ context.Context, got string) (gfx.Icon, error) {
+		if got != address {
+			return gfx.Icon{}, fmt.Errorf("asked for %q", got)
+		}
+		return icons.Settings, nil
+	}
 	installTerminalPlugin(t, a, firstTerminal, "First")
 	installTerminalPlugin(t, a, secondTerminal, "Second")
 	a.applyPluginLifecycleChange(false)
 	h.settleUntil("both plugins", func() bool { return len(a.terminalPlugins.list) == 2 })
-	for _, info := range a.terminalPlugins.list {
-		if _, ok := a.pluginIcons.Lookup(info.PluginID, info.Icon); !ok || info.Icon.Path != terminalPluginIconPath {
-			t.Fatalf("no icon for %+v", info)
-		}
+	h.settleUntil("the listed icon", func() bool { return reflect.DeepEqual(a.terminalPluginIcon(firstTerminal), icons.Settings) })
+	if got := a.terminalPluginIcon(secondTerminal); !reflect.DeepEqual(got, icons.SquareTerminal) {
+		t.Fatalf("an unlisted plugin shows %+v", got)
 	}
 	return h
 }
@@ -258,32 +264,12 @@ func TestTerminalPluginLabels(t *testing.T) {
 	}
 }
 
-func TestTerminalPluginWithoutAnIconShowsTheTerminal(t *testing.T) {
-	a := new(App)
-	terminal := icons.SquareTerminal
-	for name, info := range map[string]pluginservice.TerminalProviderInfo{
-		"none":       {PluginID: "a"},
-		"unreadable": {PluginID: "a", Icon: pluginicons.Declaration{Path: "missing.svg"}},
-	} {
-		if got := a.terminalPluginIcon(info); !reflect.DeepEqual(got, terminal) {
-			t.Errorf("%s: icon = %+v", name, got)
-		}
-	}
-	a.terminalPlugins.shipped = map[string]gfx.Icon{"a": icons.Settings}
-	if got := a.terminalPluginIcon(pluginservice.TerminalProviderInfo{PluginID: "a"}); !reflect.DeepEqual(got, icons.Settings) {
-		t.Error("the shipped icon was ignored")
-	}
-	if got := a.terminalPluginIcon(pluginservice.TerminalProviderInfo{IconHost: "database"}); reflect.DeepEqual(got, terminal) {
-		t.Error("a host icon was ignored")
-	}
-}
-
 // A slow read that began first must not bring back a plugin a later one no longer found.
 func TestTerminalPluginsKeepTheLatestRead(t *testing.T) {
 	var s terminalPlugins
 	early, late := s.ticket(), s.ticket()
-	s.set(late, nil, nil)
-	s.set(early, []pluginservice.TerminalProviderInfo{{PluginID: "gone"}}, nil)
+	s.set(late, nil)
+	s.set(early, []pluginservice.TerminalProviderInfo{{PluginID: "gone"}})
 	if len(s.list) != 0 {
 		t.Fatalf("list = %v", s.list)
 	}
