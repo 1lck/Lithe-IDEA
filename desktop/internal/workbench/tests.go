@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
@@ -294,6 +295,8 @@ func (a *App) startTests(p *project, selection testSelection) {
 	if independent {
 		p.tests.status = a.text.Tests.Running
 	}
+	kernel := a.kernel
+	messages := a.text.Build
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx, cancel := context.WithCancel(ctx)
 		unlink := context.AfterFunc(runCtx, cancel)
@@ -306,7 +309,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 		if independent {
 			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
 		} else {
-			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis, prevOutcomes, outcomesRev)
+			publish = a.executeTestRun(ctx, kernel, p, captured, selection, messages, generation, startedMillis, prevOutcomes, outcomesRev)
 		}
 		if ctx.Err() != nil {
 			reason := testContextTermination(ctx)
@@ -318,7 +321,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 
 // executeTestRun runs on a background goroutine. It posts progress and returns
 // the publication callback; Core calls happen here, never on the window thread.
-func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInstance, selection testSelection, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
 	request := core.BuildTestRequest{
 		Root:               instance.Root,
 		Options:            instance.Options,
@@ -330,25 +333,25 @@ func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInst
 		Projects:           selection.projects,
 		ProjectCodeAllowed: p.trust.allowed(),
 	}
-	plan, err := a.kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
+	plan, err := kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	if plan.Provider == nil {
-		return a.executeTestCommand(ctx, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
+		return a.executeTestCommand(ctx, kernel, p, instance, selection, messages, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 	}
-	return a.executeTestProvider(ctx, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
+	return a.executeTestProvider(ctx, kernel, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 }
 
 // executeTestCommand resolves the executable through Core's candidate order,
 // runs it, and normalizes its declared reports.
-func (a *App) executeTestCommand(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
-	executable, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+func (a *App) executeTestCommand(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+	executable, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	decoder := newOutputDecoder(kernel, a.outputEncodingPolicy())
 	operation := &testOperation{}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	process, err := buildprocess.Start(ctx, buildprocess.Spec{
@@ -388,8 +391,8 @@ func (a *App) executeTestCommand(ctx context.Context, p *project, instance build
 
 // executeTestProvider runs the provider's lithe/build/test request. The reply's
 // canonical report, when negotiated, is passed back to Core without parsing.
-func (a *App) executeTestProvider(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
-	client, err := a.buildProvider(ctx, p, instance)
+func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
@@ -406,7 +409,7 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 		p.tests.status = a.text.Tests.Running
 	})
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	decoder := newOutputDecoder(kernel, a.outputEncodingPolicy())
 	var providerResult json.RawMessage
 	for {
 		select {

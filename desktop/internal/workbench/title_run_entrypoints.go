@@ -279,7 +279,7 @@ func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, ins
 	if plan.Provider == nil {
 		return nil, errors.New("the build system answered with a command plan")
 	}
-	client, err := a.buildProvider(ctx, p, instance)
+	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
 		return nil, err
 	}

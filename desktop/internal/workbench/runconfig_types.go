@@ -265,7 +265,7 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 // plugin package is read-only, so the writable state directory the plan may name is the
 // plugin's per-workspace state, outside it.
 func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, instances []buildInstance, messages i18n.BuildMessages) (buildprocess.Spec, error) {
-	return a.declaredProcessSpec(ctx, p, root, pluginRoot, instances, messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
 		return kernel.PlanRunConfiguration(ctx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
 			ConfigurationID: id, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
@@ -285,7 +285,7 @@ type declaredPlanSources struct {
 // declaredProcessSpec is the process of a plan of a declared kind or task: request asks Core
 // for the plan with the plugin's manifest and sources, and the process runs the build tool the
 // instance the plan picks resolves, at the plan's working directory under the project.
-func (a *App) declaredProcessSpec(ctx context.Context, p *project, root, pluginRoot string, instances []buildInstance, messages i18n.BuildMessages, request func(json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, error) {
+func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project, root, pluginRoot string, instances []buildInstance, messages i18n.BuildMessages, request func(json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, error) {
 	first := instances[0]
 	state := buildStateDirectory(pluginRoot, root, first)
 	if err := os.MkdirAll(state, 0o700); err != nil {
@@ -313,7 +313,7 @@ func (a *App) declaredProcessSpec(ctx context.Context, p *project, root, pluginR
 	if err != nil {
 		return buildprocess.Spec{}, err
 	}
-	execution, err := a.resolveBuildExecutable(ctx, p, instances[index], messages)
+	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instances[index], messages, nil)
 	if err != nil {
 		return buildprocess.Spec{}, err
 	}

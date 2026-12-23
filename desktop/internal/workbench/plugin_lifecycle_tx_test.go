@@ -504,8 +504,9 @@ func TestWorkbenchPluginLifecycleDuplicateUninstallAndRetryAfterFailure(t *testi
 
 	// Start a build provider so StopPluginBackend is invoked on uninstall.
 	var client *buildprovider.Client
+	appKernel := h.app.kernel
 	h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		started, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+		started, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -597,8 +598,9 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 	}
 	h.open(proj)
 
+	appKernel := h.app.kernel
 	h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		_, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+		_, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      alpha, Version: "1.0.0", PackageDirectory: dirAlpha, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -737,8 +739,9 @@ func TestWorkbenchPluginLifecycleIndependentNativeWindowDetachesAndRefreshes(t *
 
 	var clientHidden, clientB *buildprovider.Client
 	startIn := func(h *harness, dst **buildprovider.Client) {
+		appKernel := h.app.kernel
 		h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-			started, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+			started, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 				BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 				PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 			})
@@ -842,8 +845,9 @@ func TestWorkbenchPluginLifecycleSymlinkPeerWindowDetachesAndRefreshes(t *testin
 	winB.open(projB)
 
 	var clientB *buildprovider.Client
+	winBKernel := winB.app.kernel
 	winB.app.background(winB.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		started, err := winB.app.buildProvider(ctx, winB.app.project, buildInstance{
+		started, err := winB.app.buildProvider(ctx, winBKernel, winB.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 		})

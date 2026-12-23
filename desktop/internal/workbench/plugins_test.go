@@ -449,11 +449,12 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 			p := h.app.project
 			var client *buildprovider.Client
 			runtime := p.vcs.runtime()
+			appKernel := h.app.kernel
 			h.app.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
-				uri, err := h.app.kernel.PluginDocumentURI(ctx, root, "auto")
+				uri, err := appKernel.PluginDocumentURI(ctx, root, "auto")
 				var started *buildprovider.Client
 				if err == nil && role == "build" {
-					started, err = h.app.buildProvider(ctx, p, buildInstance{
+					started, err = h.app.buildProvider(ctx, appKernel, p, buildInstance{
 						BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 						PluginID:      id, Version: "1.0.0", PackageDirectory: directory, Manifest: json.RawMessage(manifest),
 					})
@@ -555,8 +556,9 @@ func TestUninstallWaitsForAProviderStillStartingInHiddenTab(t *testing.T) {
 	directory := filepath.Join(service.Root, id, "1.0.0")
 	var release sync.Once
 	t.Cleanup(func() { release.Do(func() { close(kernel.release) }) })
+	hiddenKernel := hidden.app.kernel
 	hidden.app.background(hidden.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		_, err := hidden.app.buildProvider(ctx, hidden.app.project, buildInstance{
+		_, err := hidden.app.buildProvider(ctx, hiddenKernel, hidden.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"}, PluginID: id,
 			Version: "1.0.0", PackageDirectory: directory, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -590,7 +592,7 @@ func TestUninstallWaitsForAProviderStillStartingInHiddenTab(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err = hidden.app.buildProvider(ctx, hidden.app.project, buildInstance{PluginID: id})
+	_, err = hidden.app.buildProvider(ctx, hidden.app.kernel, hidden.app.project, buildInstance{PluginID: id})
 	if !errors.Is(err, buildprovider.ErrClosed) {
 		t.Fatalf("a stale request could start the uninstalled plugin: %v", err)
 	}

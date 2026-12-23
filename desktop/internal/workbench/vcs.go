@@ -902,9 +902,9 @@ func vcsBuildCall(tool []string, window *vcsWindow, root core.VcsRoot, operation
 // runVcs runs call away from the window thread: it starts the provider's session when none
 // runs, resolves the provider's client, has Core send the operation, waits for its reply and has
 // Core check it. It returns the checked reply and what the provider negotiated.
-func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call vcsCall) (json.RawMessage, map[string]int, error) {
-	kernel, ok := a.vcsKernel()
-	if !ok || a.plugins == nil || a.plugins.Backend == nil {
+func (a *App) runVcs(ctx context.Context, coreKernel Kernel, p *project, sessions *vcsRuntime, call vcsCall) (json.RawMessage, map[string]int, error) {
+	kernel, ok := coreKernel.(vcsKernel)
+	if coreKernel == nil || !ok || a.plugins == nil || a.plugins.Backend == nil {
 		return nil, nil, errVcsNotNegotiated
 	}
 	if !p.trust.allowed() {
@@ -913,11 +913,11 @@ func (a *App) runVcs(ctx context.Context, p *project, sessions *vcsRuntime, call
 	key := vcsSessionKey(call.window)
 	client := sessions.live(key)
 	if client == nil {
-		settings, err := a.loadPluginPreferenceSources(ctx, call.window.Manifest, p.root)
+		settings, err := a.loadPluginPreferenceSources(ctx, coreKernel, call.window.Manifest, p.root)
 		if err != nil {
 			return nil, nil, err
 		}
-		rootURI, err := a.kernel.PluginDocumentURI(ctx, p.root, "auto")
+		rootURI, err := coreKernel.PluginDocumentURI(ctx, p.root, "auto")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1067,9 +1067,10 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 	workspaceRoot := p.root
 	detectedRoots := slices.Clone(p.vcs.detection.Roots)
 	ambiguous := slices.Clone(p.vcs.detection.Ambiguous)
-	ownerKernel, _ := a.kernel.(vcsOwnerKernel)
+	coreKernel := a.kernel
+	ownerKernel, _ := coreKernel.(vcsOwnerKernel)
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		var status core.VcsStatusReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &status)
@@ -1143,7 +1144,8 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 // that is still a change is compared anew, and one without local changes any more shows that
 // it has no differences.
 func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
-	kernel, ok := a.vcsKernel()
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(vcsKernel)
 	if !ok {
 		return
 	}
@@ -1163,7 +1165,7 @@ func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
 		call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
 		sessions := p.vcs.runtime()
 		a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-			file, _, err := a.readVcsDiff(ctx, p, sessions, kernel, call, change)
+			file, _, err := a.readVcsDiff(ctx, coreKernel, p, sessions, kernel, call, change)
 			return func(a *App) {
 				if !p.live(tab, gen) {
 					return
@@ -1210,8 +1212,9 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 	t.state.historyLoading, t.state.historyFailure = true, ""
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsReadTimeout)
 	sessions := p.vcs.runtime()
+	coreKernel := a.kernel
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		var page core.VcsHistoryReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &page)
@@ -1365,8 +1368,9 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 	t.view.busy, t.view.notice, t.view.failure = operation, "", ""
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsWriteTimeout)
 	sessions := p.vcs.runtime()
+	coreKernel := a.kernel
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		return func(a *App) {
 			if p.vcs.views[t.id] != t.view {
 				return
@@ -1543,14 +1547,15 @@ func (a *App) openVcsWorkingDiff(p *project, t vcsTarget, relPath string, reveal
 }
 
 func (a *App) openVcsDiffTab(p *project, t vcsTarget, change core.VcsChange, revealLine int) {
-	kernel, ok := a.vcsKernel()
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(vcsKernel)
 	if !ok {
 		return
 	}
 	call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		file, capabilities, err := a.readVcsDiff(ctx, p, sessions, kernel, call, change)
+		file, capabilities, err := a.readVcsDiff(ctx, coreKernel, p, sessions, kernel, call, change)
 		return func(a *App) {
 			if capabilities != nil && p.vcs.views[t.id] == t.view {
 				t.view.capabilities = capabilities
@@ -1580,8 +1585,8 @@ func (a *App) openVcsDiffTab(p *project, t vcsTarget, change core.VcsChange, rev
 
 // readVcsDiff reads the base of change and its file in the working copy and has Core compare
 // them. A file that is binary on either side is a binary diff without lines.
-func (a *App) readVcsDiff(ctx context.Context, p *project, sessions *vcsRuntime, kernel vcsKernel, call vcsCall, change core.VcsChange) (core.GitDiffFile, map[string]int, error) {
-	decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+func (a *App) readVcsDiff(ctx context.Context, coreKernel Kernel, p *project, sessions *vcsRuntime, kernel vcsKernel, call vcsCall, change core.VcsChange) (core.GitDiffFile, map[string]int, error) {
+	decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 	if err != nil {
 		return core.GitDiffFile{}, capabilities, err
 	}

@@ -199,7 +199,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -274,7 +274,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 				return core.ToolchainSelection{}, fmt.Errorf("unexpected tool %q", tool)
 			}
 		}
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -311,7 +311,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(workspace)
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -349,7 +349,7 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		if _, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build); err == nil {
+		if _, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil); err == nil {
 			t.Fatal("explicit setting fell back to command after probe failure")
 		}
 	})
@@ -376,10 +376,10 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 			return core.ToolchainSelection{Executable: pinned, Layer: "pinned", Version: "1.0.0"}, nil
 		}
-		_, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
+		_, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
 			ExecutableMissing: "missing",
 			VersionTooOld:     func(want, got string) string { return "too old: " + got + " < " + want },
-		})
+		}, nil)
 		if err == nil || !strings.Contains(err.Error(), "too old") {
 			t.Fatalf("err = %v, want too-old error without fallback", err)
 		}
