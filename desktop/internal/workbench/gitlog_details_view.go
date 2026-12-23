@@ -663,7 +663,7 @@ func (a *App) drawLogRefChip(p *project, commitRoot string, label core.GraphLabe
 		Radius(a.theme.Metrics.RadiusItem()).Background(a.colors.Hover)
 	if label.Kind == "tag" {
 		if tag, ok := p.logTagForRoot(commitRoot, label.Title); ok {
-			chip = chip.HitWith(ui.ID(), label.Title, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(a.tagTooltip(tag))
+			chip = chip.HitWith(ui.ID(), label.Title, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true}).Tooltip(a.tagTooltip(tag))
 		}
 	}
 	chip.Children(func() {

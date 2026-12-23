@@ -208,12 +208,10 @@ func TestGitLogRefPaneAndDetailChipTagTooltips(t *testing.T) {
 	// Foreign tag row tooltip inside multi-repository Git Log reference pane.
 	wantNestedMsg := i18n.SharedFormat(h.app.language(), "desktop.tags.annotationMessage", map[string]string{"message": "Nested Release 1"})
 	wantNestedSummary := i18n.SharedFormat(h.app.language(), "desktop.tags.summaryAnnotated", map[string]string{"hash": shortTagTarget(nestedHead)})
-	if len(p.workspaceRepositories()) > 1 {
-		nestedHit := findTreeLabelHit(t, h, "sub-v1")
-		nestedTip, _ := h.restForTip(nestedHit)
-		if !strings.Contains(nestedTip, wantNestedSummary) || !strings.Contains(nestedTip, wantNestedMsg) {
-			t.Fatalf("foreign tag row tooltip = %q (hit=%+v, repos=%d, nestedRefs=%+v), want %q and %q", nestedTip, nestedHit, len(p.workspaceRepositories()), p.nested.references, wantNestedSummary, wantNestedMsg)
-		}
+	nestedHit := findTreeLabelHit(t, h, "sub-v1")
+	nestedTip, _ := h.restForTip(nestedHit)
+	if !strings.Contains(nestedTip, wantNestedSummary) || !strings.Contains(nestedTip, wantNestedMsg) {
+		t.Fatalf("foreign tag row tooltip = %q (hit=%+v, repos=%d, nestedRefs=%+v), want %q and %q", nestedTip, nestedHit, len(p.workspaceRepositories()), p.nested.references, wantNestedSummary, wantNestedMsg)
 	}
 
 	// Exercise multi-repo loadLogRepos path explicitly by choosing all repositories.
@@ -221,14 +219,12 @@ func TestGitLogRefPaneAndDetailChipTagTooltips(t *testing.T) {
 	for _, repo := range p.workspaceRepositories() {
 		allIDs = append(allIDs, repo.id)
 	}
-	if len(allIDs) > 1 {
-		h.app.chooseLogRepos(p, allIDs)
-		h.await("multi-repo log loaded", func() bool {
-			return !p.log.loading && len(p.log.tags) == 2
-		})
-		if _, ok := p.log.tags["v1.0.0"]; !ok {
-			t.Fatal("multi-repo loadLogRepos lost active repo tag metadata")
-		}
+	h.app.chooseLogRepos(p, allIDs)
+	h.await("multi-repo log loaded", func() bool {
+		return !p.log.loading && p.walksSeveral() && len(p.log.tags) == 2
+	})
+	if _, ok := p.log.tags["v1.0.0"]; !ok {
+		t.Fatal("multi-repo loadLogRepos lost active repo tag metadata")
 	}
 }
 
@@ -247,6 +243,9 @@ func findStatusHit(t *testing.T, h *harness, label string) gfx.Rect {
 	t.Helper()
 	for _, hit := range h.driver.Snapshot().Hits {
 		if hit.Label == label && hit.Role == gfx.RoleStatus {
+			if hit.Focusable {
+				t.Fatalf("status chip hit %q must not be focusable", label)
+			}
 			return hit.Bounds
 		}
 	}
