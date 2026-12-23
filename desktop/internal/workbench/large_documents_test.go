@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
 )
 
 // largeTestBudget is the whole-file budget the tests set, so that a file of a few kilobytes
@@ -282,5 +283,34 @@ func TestReadLargeDocumentClassifiesEachPart(t *testing.T) {
 	cancel()
 	if _, err := readLargeDocument(ctx, write("cancelled", partBoundaryText("é")), limit); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled read: %v", err)
+	}
+}
+
+// The queue that notes a file as recently opened held the text of the last one after it was
+// closed, so closing a file of a gigabyte gave nothing back until another file was opened.
+func TestClosedLargeDocumentReleasesItsText(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.log")
+	const size = 16 << 20
+	if err := os.WriteFile(path, bytes.Repeat([]byte("2026-12-23 INFO request served\n"), size/31), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(dir)
+	h.app.searchPreferences.MaxFileBytes = largeTestBudget
+	p := h.app.project
+	before := int64(editorperf.LiveHeap())
+	h.app.openFile(p, path)
+	h.await("the large document", func() bool { return p.docs.byPath(path) != nil })
+	h.settle()
+	if held := int64(editorperf.LiveHeap()) - before; held < size/2 {
+		t.Fatalf("the open document holds %d bytes, too few to tell whether closing it frees them", held)
+	}
+	h.app.closeDocument(p, p.docs.byPath(path).id)
+	h.await("the document to close", func() bool { return p.docs.byPath(path) == nil })
+	h.settle()
+	perfPaint(t, h)
+	if held := int64(editorperf.LiveHeap()) - before; held > size/4 {
+		t.Fatalf("the closed document left %d bytes of its %d on the heap", held, size)
 	}
 }

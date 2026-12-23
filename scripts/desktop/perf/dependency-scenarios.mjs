@@ -38,6 +38,7 @@ export const scenarios = {
     ...cases('EditorViewPaint', ['plain', 'large-fold', 'go', 'indent-guides', 'java', 'wrap', 'minimap',
       'longline', 'longline-wrap', 'cjk', 'mixed', 'selection', 'markers', 'colors', 'gutter'], sizes),
     ...cases('EditorViewType', ['go', 'longline', 'longline-wrap', 'minimap', 'longline-wrap-minimap', 'colors', 'wrap'], sizes),
+    ...cases('EditorViewMinimapEdit', ['type', 'enter', 'caret'], sizes),
     ...cases('EditorViewScroll', ['go', 'large-fold'], sizes),
     ...cases('EditorViewMemory', ['go', 'json', 'markdown', 'mixed', ...history], sizes),
     ...cases('EditorViewFrameJitter', ['idle', 'busy']), ...cases('EditorViewWrapSettle', sizes),
@@ -51,6 +52,7 @@ export const scenarios = {
     ...cases('WorkbenchOutputAppend', ['line', '64KiB'], ['0lines', '4000lines']),
     'BenchmarkWorkbenchOutputScroll/wheel/4000lines', ...cases('WorkbenchAgentStream/delta', ['10turns', '400turns']),
     ...cases('WorkbenchType', ['plain', 'breakpoint', 'breakpointBelow', 'breakpointEnd'], sizes),
+    ...cases('WorkbenchTypeLayers', ['window', 'workbench', 'console', 'output'], sizes),
   ],
   special: [
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
@@ -78,6 +80,8 @@ function requiredMetrics(name) {
   if (name.startsWith('BenchmarkEditorViewMemory/')) units.push('retained-B', 'retained/text-byte');
   if (name.includes('/history-')) units.push('edit-delta-B/doc');
   if (name.includes('/history-close-multiple-')) units.push('after-close-B');
+  if (name.startsWith('BenchmarkEditorViewMinimapEdit/')) units.push('minimap-rows/op', 'minimap-px/op');
+  if (name.startsWith('BenchmarkWorkbenchTypeLayers/')) units.push('dispatch-ns/op', 'paint-ns/op', 'publish-ns/op', 'paints/op', 'late-paints/op', 'late-ns/op', 'p95-ns');
   if (name.startsWith('BenchmarkGitLogAppend100/Page/')) units.push('publish-ns/op');
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) units.push('p99-ns', 'worst-ns');
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
