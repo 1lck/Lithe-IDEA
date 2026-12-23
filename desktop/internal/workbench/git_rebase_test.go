@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,7 +162,8 @@ func TestRebaseDialogValidatesDraftWithCorePlanPreviewAndDisablesStart(t *testin
 	commitA := core.RebaseCommit{Hash: hashA, Message: "First change\n"}
 	commitB := core.RebaseCommit{Hash: hashB, Message: "Second change\n"}
 	var (
-		startCalls    int
+		startCalls    atomic.Int32
+		startMu       sync.Mutex
 		gotStartSteps []core.RebaseStep
 	)
 	kernel := &stubRebaseKernel{
@@ -173,8 +175,10 @@ func TestRebaseDialogValidatesDraftWithCorePlanPreviewAndDisablesStart(t *testin
 			}, nil
 		},
 		startFn: func(_ context.Context, _ string, _ core.RebasePreview, steps []core.RebaseStep) (*core.RebaseSession, error) {
-			startCalls++
+			startMu.Lock()
 			gotStartSteps = append([]core.RebaseStep(nil), steps...)
+			startMu.Unlock()
+			startCalls.Add(1)
 			return &core.RebaseSession{Status: "completed"}, nil
 		},
 	}
@@ -183,7 +187,7 @@ func TestRebaseDialogValidatesDraftWithCorePlanPreviewAndDisablesStart(t *testin
 	h.app.logSink = logger
 	h.open(t.TempDir())
 	p := h.app.project
-	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000", "base") })
+	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000") })
 	h.await("rebase preview loaded", func() bool { return p.rebase.open && !p.rebase.previewBusy && p.rebase.planReady })
 	h.settle()
 
@@ -206,8 +210,8 @@ func TestRebaseDialogValidatesDraftWithCorePlanPreviewAndDisablesStart(t *testin
 	}
 	h.app.post(func(a *App) { a.startRebase(p) })
 	h.settle()
-	if !p.rebase.open || startCalls != 0 {
-		t.Fatalf("startRebase proceeded with invalid leading fixup: open=%v startCalls=%d", p.rebase.open, startCalls)
+	if !p.rebase.open || startCalls.Load() != 0 {
+		t.Fatalf("startRebase proceeded with invalid leading fixup: open=%v startCalls=%d", p.rebase.open, startCalls.Load())
 	}
 	if !hasRejectedEvent(logger, "git_rebase_start", "invalid_rebase_plan") {
 		t.Fatalf("expected operation_rejected git_rebase_start/invalid_rebase_plan, got %+v", loggedEvents(logger, operationRejectedEvent))
@@ -246,17 +250,31 @@ func TestRebaseDialogValidatesDraftWithCorePlanPreviewAndDisablesStart(t *testin
 		t.Fatalf("derived squash stepMessage = %q, want %q", got, "Updated second\n\nFirst change\n")
 	}
 
+	// startRebase is ignored while the message editor is open.
+	h.app.post(func(a *App) { a.openRebaseMessage(p, commitB, "reword") })
+	h.settle()
+	h.app.post(func(a *App) { a.startRebase(p) })
+	h.settle()
+	if !p.rebase.open || p.rebase.editMode != rebaseEditPlan || startCalls.Load() != 0 {
+		t.Fatalf("startRebase proceeded while message editor open: open=%v editMode=%d startCalls=%d", p.rebase.open, p.rebase.editMode, startCalls.Load())
+	}
+	h.app.post(func(a *App) { a.cancelRebaseMessage(p) })
+	h.settle()
+
 	// Starting the rebase forwards Core's startSteps verbatim (reword keeps message, default squash stays nil).
 	h.app.post(func(a *App) { a.startRebase(p) })
-	h.await("rebase start completed", func() bool { return !p.rebase.busy && startCalls == 1 })
-	if len(gotStartSteps) != 2 {
-		t.Fatalf("start steps len = %d, want 2", len(gotStartSteps))
+	h.await("rebase start completed", func() bool { return !p.rebase.busy && startCalls.Load() == 1 })
+	startMu.Lock()
+	steps := append([]core.RebaseStep(nil), gotStartSteps...)
+	startMu.Unlock()
+	if len(steps) != 2 {
+		t.Fatalf("start steps len = %d, want 2", len(steps))
 	}
-	if gotStartSteps[0].Hash != hashB || gotStartSteps[0].Action != "reword" || gotStartSteps[0].Message == nil || *gotStartSteps[0].Message != "Updated second\n" {
-		t.Fatalf("startSteps[0] = %+v, want reword hashB with explicit message", gotStartSteps[0])
+	if steps[0].Hash != hashB || steps[0].Action != "reword" || steps[0].Message == nil || *steps[0].Message != "Updated second\n" {
+		t.Fatalf("startSteps[0] = %+v, want reword hashB with explicit message", steps[0])
 	}
-	if gotStartSteps[1].Hash != hashA || gotStartSteps[1].Action != "squash" || gotStartSteps[1].Message != nil {
-		t.Fatalf("startSteps[1] = %+v, want squash hashA with nil message override", gotStartSteps[1])
+	if steps[1].Hash != hashA || steps[1].Action != "squash" || steps[1].Message != nil {
+		t.Fatalf("startSteps[1] = %+v, want squash hashA with nil message override", steps[1])
 	}
 }
 
@@ -279,7 +297,7 @@ func TestRebaseMessageEditorRejectsInvalidMessageViaCorePlanPreview(t *testing.T
 	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 	h.open(t.TempDir())
 	p := h.app.project
-	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000", "base") })
+	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000") })
 	h.await("rebase preview loaded", func() bool { return p.rebase.open && !p.rebase.previewBusy && p.rebase.planReady })
 	h.settle()
 
@@ -336,7 +354,9 @@ func TestRebaseMessageEditorRejectsInvalidMessageViaCorePlanPreview(t *testing.T
 
 func TestRebasePlanPreviewFailureFailsClosedAndLogs(t *testing.T) {
 	const hashA = "1111111111111111111111111111111111111111"
-	var startCalls int
+	var startCalls atomic.Int32
+	var failPreview atomic.Bool
+	failPreview.Store(true)
 	kernel := &stubRebaseKernel{
 		testKernel: &testKernel{Client: core.NewClient()},
 		previewFn: func(context.Context, string, string) (core.RebasePreview, error) {
@@ -345,11 +365,14 @@ func TestRebasePlanPreviewFailureFailsClosedAndLogs(t *testing.T) {
 				Commits: []core.RebaseCommit{{Hash: hashA, Message: "Only change\n"}},
 			}, nil
 		},
-		planPreviewFn: func(context.Context, []core.RebaseCommit, []core.RebaseStep) (core.RebasePlanPreview, error) {
-			return core.RebasePlanPreview{}, errors.New("plan preview failed")
+		planPreviewFn: func(ctx context.Context, commits []core.RebaseCommit, steps []core.RebaseStep) (core.RebasePlanPreview, error) {
+			if failPreview.Load() {
+				return core.RebasePlanPreview{}, errors.New("plan preview failed")
+			}
+			return core.NewClient().GitRebasePlanPreview(ctx, commits, steps)
 		},
 		startFn: func(context.Context, string, core.RebasePreview, []core.RebaseStep) (*core.RebaseSession, error) {
-			startCalls++
+			startCalls.Add(1)
 			return &core.RebaseSession{Status: "completed"}, nil
 		},
 	}
@@ -358,7 +381,7 @@ func TestRebasePlanPreviewFailureFailsClosedAndLogs(t *testing.T) {
 	h.app.logSink = logger
 	h.open(t.TempDir())
 	p := h.app.project
-	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000", "base") })
+	h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, "0000000000000000000000000000000000000000") })
 	h.await("rebase preview loaded", func() bool { return p.rebase.open && !p.rebase.previewBusy })
 	h.settle()
 
@@ -373,13 +396,48 @@ func TestRebasePlanPreviewFailureFailsClosedAndLogs(t *testing.T) {
 		t.Fatalf("expected background_failed git_rebase_plan_preview, got %+v", loggedEvents(logger, backgroundFailedEvent))
 	}
 
+	// Opening squash without an existing override shows the preview error immediately in editErr.
+	h.app.post(func(a *App) {
+		a.openRebaseMessage(p, core.RebaseCommit{Hash: hashA, Message: "Only change\n"}, "squash")
+	})
+	h.settle()
+	if p.rebase.editMode != rebaseEditPlan || p.rebase.editErr != "plan preview failed" {
+		t.Fatalf("openRebaseMessage(squash) on preview error = mode=%d err=%q, want plan and 'plan preview failed'", p.rebase.editMode, p.rebase.editErr)
+	}
+	h.app.post(func(a *App) { a.cancelRebaseMessage(p) })
+	h.settle()
+
 	// Direct startRebase also fails closed and logs operation_failed without calling GitRebaseStart.
 	h.app.post(func(a *App) { a.startRebase(p) })
 	h.settle()
-	if !p.rebase.open || startCalls != 0 {
-		t.Fatalf("startRebase proceeded despite plan preview failure: open=%v startCalls=%d", p.rebase.open, startCalls)
+	if !p.rebase.open || startCalls.Load() != 0 {
+		t.Fatalf("startRebase proceeded despite plan preview failure: open=%v startCalls=%d", p.rebase.open, startCalls.Load())
 	}
 	if !hasFailedEvent(logger, operationFailedEvent, "git_rebase_plan_preview") {
 		t.Fatalf("expected operation_failed git_rebase_plan_preview, got %+v", loggedEvents(logger, operationFailedEvent))
+	}
+
+	// Existing squash override is preserved without overwriting editErr when preview fails.
+	p.rebase.actions[hashA] = "squash"
+	p.rebase.messages[hashA] = "kept override\n"
+	h.app.post(func(a *App) {
+		a.openRebaseMessage(p, core.RebaseCommit{Hash: hashA, Message: "Only change\n"}, "squash")
+	})
+	h.settle()
+	if p.rebase.message.Text() != "kept override\n" || p.rebase.editErr != "" {
+		t.Fatalf("openRebaseMessage(squash) with existing override = text=%q err=%q, want kept override and empty err", p.rebase.message.Text(), p.rebase.editErr)
+	}
+	h.app.post(func(a *App) { a.cancelRebaseMessage(p) })
+	h.settle()
+
+	// Closing the dialog prevents startRebase from firing even if preview recovers.
+	failPreview.Store(false)
+	h.app.post(func(a *App) {
+		a.closeRebase(p)
+		a.startRebase(p)
+	})
+	h.settle()
+	if startCalls.Load() != 0 {
+		t.Fatalf("startRebase proceeded while dialog closed: startCalls=%d", startCalls.Load())
 	}
 }

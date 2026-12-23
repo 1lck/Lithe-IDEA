@@ -52,7 +52,7 @@ func TestVisualGitRebasePlanPreview(t *testing.T) {
 			h.open(t.TempDir())
 			p := h.app.project
 
-			h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, baseHash, "base") })
+			h.app.post(func(a *App) { a.beginRebaseFromHere(p, p.root, baseHash) })
 			h.await("rebase preview loaded", func() bool { return p.rebase.open && !p.rebase.previewBusy && p.rebase.planReady })
 			h.app.post(func(a *App) { a.setRebaseAction(p, hashB, "squash") })
 			h.redraw()

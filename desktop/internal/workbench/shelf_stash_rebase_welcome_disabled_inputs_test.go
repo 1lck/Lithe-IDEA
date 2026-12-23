@@ -311,6 +311,8 @@ func TestRebaseEditorDisabledInputsAndGuardsWhileBusy(t *testing.T) {
 	lang := h.app.language()
 	amendTitle := i18n.Shared(lang, "desktop.rebase.amendTitle")
 	applyLabel := i18n.Shared(lang, "desktop.rebase.messageApply")
+	cancelLabel := i18n.Shared(lang, "desktop.gitReview.cancel")
+	closeLabel := i18n.Shared(lang, "desktop.gitReview.close")
 
 	h.app.post(func(a *App) { a.openRebaseAmend(p) })
 	h.settle()
@@ -341,12 +343,18 @@ func TestRebaseEditorDisabledInputsAndGuardsWhileBusy(t *testing.T) {
 	}
 
 	assertFocusedInputDisabledAndRejectsEdits(t, h, amendTitle, focusID, p.rebase.message.Text, wantText)
-	if !h.pageHit(applyLabel).Disabled {
-		t.Fatalf("%q disabled = false while busy, want true", applyLabel)
+	for _, label := range []string{applyLabel, cancelLabel, closeLabel} {
+		if !h.pageHit(label).Disabled {
+			t.Fatalf("%q disabled = false while busy, want true", label)
+		}
+	}
+	if _, hasClose := h.findPageHit("Close dialog"); hasClose {
+		t.Fatal("modal close button shown while busy")
 	}
 
 	h.app.post(func(a *App) {
 		a.confirmRebaseMessage(p)
+		a.cancelRebaseMessage(p)
 		a.openRebaseAmend(p)
 	})
 	pumpBusyFrame(t, h)
@@ -361,8 +369,11 @@ func TestRebaseEditorDisabledInputsAndGuardsWhileBusy(t *testing.T) {
 	h.await("rebase control settled", func() bool { return !p.rebase.busy })
 	h.settle()
 	recovered := h.pageHit(amendTitle)
-	if recovered.Disabled || h.pageHit(applyLabel).Disabled {
+	if recovered.Disabled || h.pageHit(applyLabel).Disabled || h.pageHit(cancelLabel).Disabled || h.pageHit(closeLabel).Disabled {
 		t.Fatal("rebase editor controls remained disabled after busy ended")
+	}
+	if _, hasClose := h.findPageHit("Close dialog"); !hasClose {
+		t.Fatal("expected Close dialog button after busy ended")
 	}
 	h.sendClick(center(recovered.Bounds))
 	if err := h.driver.Type("!"); err != nil {
@@ -371,6 +382,22 @@ func TestRebaseEditorDisabledInputsAndGuardsWhileBusy(t *testing.T) {
 	h.settle()
 	if got := p.rebase.message.Text(); got != wantText+"!" {
 		t.Fatalf("rebase message after recovery = %q, want %q", got, wantText+"!")
+	}
+
+	// Blank amend message disables Apply and confirmRebaseMessage refuses to send an empty amend.
+	p.rebase.message.SetText("   ")
+	h.redraw()
+	h.settle()
+	if !h.pageHit(applyLabel).Disabled {
+		t.Fatalf("%q disabled = false for blank amend message, want true", applyLabel)
+	}
+	h.app.post(func(a *App) { a.confirmRebaseMessage(p) })
+	h.settle()
+	if !p.rebase.open || p.rebase.editMode != rebaseEditAmend {
+		t.Fatalf("blank amend closed editor: open=%v editMode=%d", p.rebase.open, p.rebase.editMode)
+	}
+	if got := gate.calls.Load(); got != 1 {
+		t.Fatalf("GitRebaseControl calls after blank amend = %d, want 1", got)
 	}
 }
 

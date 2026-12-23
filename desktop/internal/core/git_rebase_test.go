@@ -181,3 +181,65 @@ func TestGitRebasePlanPreviewBoundaries(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateRebasePlanPreviewRejectsMalformedResponses(t *testing.T) {
+	const (
+		hashA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		hashB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	)
+	steps := []RebaseStep{{Hash: hashA, Action: "pick"}}
+	valid := RebasePlanPreview{
+		Steps:             []RebasePlanPreviewStep{{Hash: hashA, Action: "pick", Message: "one\n"}},
+		StartSteps:        []RebaseStep{{Hash: hashA, Action: "pick"}},
+		OutputCommitCount: 1,
+	}
+	if _, err := validateRebasePlanPreview(valid, steps); err != nil {
+		t.Fatalf("valid response rejected: %v", err)
+	}
+	emptyHash := ""
+	cases := []struct {
+		name string
+		plan RebasePlanPreview
+	}{
+		{
+			name: "output count exceeds input steps",
+			plan: RebasePlanPreview{
+				Steps:             valid.Steps,
+				StartSteps:        valid.StartSteps,
+				OutputCommitCount: 2,
+			},
+		},
+		{
+			name: "preview step hash mismatch",
+			plan: RebasePlanPreview{
+				Steps:             []RebasePlanPreviewStep{{Hash: hashB, Action: "pick", Message: "one\n"}},
+				StartSteps:        valid.StartSteps,
+				OutputCommitCount: 1,
+			},
+		},
+		{
+			name: "start step hash mismatch",
+			plan: RebasePlanPreview{
+				Steps:             valid.Steps,
+				StartSteps:        []RebaseStep{{Hash: hashB, Action: "pick"}},
+				OutputCommitCount: 1,
+			},
+		},
+		{
+			name: "issue with empty hash",
+			plan: RebasePlanPreview{
+				Issue:             &RebasePlanIssue{Code: "emptyRewordMessage", Hash: &emptyHash},
+				Steps:             valid.Steps,
+				StartSteps:        valid.StartSteps,
+				OutputCommitCount: 1,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := validateRebasePlanPreview(tc.plan, steps); err == nil {
+				t.Fatalf("validateRebasePlanPreview() = %+v, nil; want error", got)
+			}
+		})
+	}
+}

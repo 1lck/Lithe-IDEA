@@ -40,7 +40,6 @@ type rebaseState struct {
 	// busy is true only while an actual rebase write (start or control) is in flight.
 	busy    bool
 	base    string
-	subject string
 	preview core.RebasePreview
 	// actions holds the chosen action of each commit of the preview, by hash.
 	actions map[string]string
@@ -97,7 +96,7 @@ func rebaseDone(status string) bool {
 
 // beginRebaseFromHere opens the rebase dialog on the commits after base in the repository at root
 // and reads their preview.
-func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
+func (a *App) beginRebaseFromHere(p *project, root, base string) {
 	if _, ok := a.kernel.(rebaseKernel); !ok || p.rebase.busy {
 		return
 	}
@@ -110,7 +109,7 @@ func (a *App) beginRebaseFromHere(p *project, root, base, subject string) {
 	r := &p.rebase
 	r.gen++
 	gen := r.gen
-	*r = rebaseState{open: true, gen: gen, previewBusy: true, base: base, subject: subject, session: r.session, sessionGen: r.sessionGen, root: root}
+	*r = rebaseState{open: true, gen: gen, previewBusy: true, base: base, session: r.session, sessionGen: r.sessionGen, root: root}
 	kernel := a.kernel.(rebaseKernel)
 	a.performed("git.rebase.fromHere", surfaceContextMenu)
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
@@ -155,7 +154,7 @@ func (a *App) closeRebase(p *project) {
 func (a *App) startRebase(p *project) {
 	kernel, ok := a.kernel.(rebaseKernel)
 	r := &p.rebase
-	if !ok || r.busy || r.previewBusy || !r.preview.Allowed || len(r.preview.Commits) == 0 || len(r.order) == 0 {
+	if !ok || !r.open || r.editMode != rebaseEditNone || r.busy || r.previewBusy || !r.preview.Allowed || len(r.preview.Commits) == 0 || len(r.order) == 0 {
 		return
 	}
 	a.performed("git.rebase.start", surfaceButton)
@@ -450,9 +449,19 @@ func (a *App) openRebaseMessage(p *project, commit core.RebaseCommit, action str
 	start := commit.Message
 	switch action {
 	case "squash":
+		hasExisting := false
+		if r.actions[commit.Hash] == "squash" {
+			if existing, ok := r.messages[commit.Hash]; ok {
+				start = existing
+				hasExisting = true
+			}
+		}
 		plan, err := a.previewRebasePlan(r.preview.Commits, r.draftStepsWith(commit.Hash, "squash", nil))
 		if err != nil {
 			a.backgroundFailed("git_rebase_plan_preview", err)
+			if !hasExisting {
+				r.editErr = reviewReason(err)
+			}
 		} else {
 			for _, step := range plan.Steps {
 				if step.Hash == commit.Hash {
@@ -461,13 +470,9 @@ func (a *App) openRebaseMessage(p *project, commit core.RebaseCommit, action str
 				}
 			}
 		}
-		if r.actions[commit.Hash] == "squash" {
-			if existing, ok := r.messages[commit.Hash]; ok {
-				start = existing
-				break
-			}
+		if !hasExisting {
+			start = r.editDefault
 		}
-		start = r.editDefault
 	case "reword":
 		if r.actions[commit.Hash] == "reword" {
 			if existing, ok := r.messages[commit.Hash]; ok {
@@ -521,6 +526,9 @@ func (a *App) confirmRebaseMessage(p *project) {
 		r.editErr = ""
 	case rebaseEditAmend:
 		msg := strings.TrimSpace(r.message.Text())
+		if msg == "" {
+			return
+		}
 		r.editMode = rebaseEditNone
 		r.editDefault = ""
 		r.editErr = ""
@@ -531,6 +539,9 @@ func (a *App) confirmRebaseMessage(p *project) {
 
 // cancelRebaseMessage closes the message editor without changing the plan or the session.
 func (a *App) cancelRebaseMessage(p *project) {
+	if p.rebase.busy {
+		return
+	}
 	if p.rebase.editMode == rebaseEditAmend {
 		p.rebase.open = false
 	}

@@ -114,7 +114,7 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "desktop.rebase.fromHere")).Disabled(!single || busy).Clicked() {
 				// The rebase works in the repository of the commit, nested or the project's own.
-				a.beginRebaseFromHere(p, root, revision, "")
+				a.beginRebaseFromHere(p, root, revision)
 			}
 		}).Icon(a.actionIcon(actionicons.Edit))
 		if rootNamesOffered(p) {
