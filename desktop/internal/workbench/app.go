@@ -41,6 +41,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
@@ -1510,6 +1511,14 @@ func (a *App) openPlugins(options Options) {
 	service.Backend.SetToolEntryResolver(a.resolveBackendToolEntry)
 	service.Backend.SetLogFacts(a.recordEngineFact)
 	service.Backend.SetTraceFailed(a.traceFailed)
+	service.Backend.SetHostAPIFailed(func(ctx context.Context, stage string, err error) {
+		switch stage {
+		case pluginbackend.HostAPIStageDescribe:
+			a.backgroundFailedIn(ctx, "plugin_host_api_describe", err)
+		default:
+			a.backgroundFailedIn(ctx, "plugin_host_api_authorize", err)
+		}
+	})
 	a.watchDiagnostics()
 	service.LanguageTool = a.resolveLanguageTool
 	service.LogDirectory = a.pluginLogDirectory

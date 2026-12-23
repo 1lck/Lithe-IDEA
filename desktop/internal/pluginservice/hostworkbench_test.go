@@ -179,12 +179,12 @@ func contextJSONOf(workspace WorkspaceContext) string {
 
 func TestWorkbenchMethodsAreOnlyGrantedWithAWindow(t *testing.T) {
 	bare := openHostService(t)
-	granted := pluginhostGrant(bare, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal)
+	granted := pluginhostGrant(t, bare, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal)
 	if len(granted) != 0 {
 		t.Fatalf("a service without a window granted %v", granted)
 	}
 	service, _, _, _ := openWorkbenchService(t)
-	granted = pluginhostGrant(service, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", "lithe/host/preview/openHTML", methodEditorGetActive)
+	granted = pluginhostGrant(t, service, methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", "lithe/host/preview/openHTML", methodEditorGetActive)
 	want := []string{methodEditorApplyEdits, methodTerminalCreate, methodRegisterContentProvider, methodBrowserOpenExternal, "lithe/host/run/start", methodEditorGetActive}
 	if strings.Join(granted, ",") != strings.Join(want, ",") {
 		t.Fatalf("granted = %v, want %v", granted, want)

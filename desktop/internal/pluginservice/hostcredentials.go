@@ -11,12 +11,11 @@ import (
 
 // The credential methods of protocol version 2. They are granted by the
 // credentials.store permission, which a launch plan lists as the service-level
-// grant "credentials". Core has already checked the permission, the key alphabet
-// and the size of the secret; the handlers repeat the cheap checks because the
-// platform store must never see a malformed item.
+// grant "credentials". Core's `plugins.hostApi.describe` catalog admits the
+// grant once all three handlers are registered. Core has already checked the
+// permission, the key alphabet and the size of the secret; the handlers repeat
+// the cheap checks because the platform store must never see a malformed item.
 const (
-	grantCredentials = "credentials"
-
 	methodCredentialsGet    = pluginhost.MethodPrefix + "credentials/get"
 	methodCredentialsSet    = pluginhost.MethodPrefix + "credentials/set"
 	methodCredentialsDelete = pluginhost.MethodPrefix + "credentials/delete"
@@ -40,7 +39,7 @@ func (s *Service) registerCredentials() error {
 			return err
 		}
 	}
-	return s.HostServices.GrantService(grantCredentials)
+	return nil
 }
 
 // credentialRequest decodes the params and finds the caller, whose plugin ID is

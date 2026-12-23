@@ -5,18 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 )
-
-// agentHostMethods are the API-45 backend methods Core answers itself: write and report for a
-// plugin with agents.native, usage for agents.usage.read. The host never receives them; it only
-// lets a backend's start request advertise them.
-var agentHostMethods = []string{
-	pluginhost.MethodPrefix + "agents/write",
-	pluginhost.MethodPrefix + "agents/report",
-	pluginhost.MethodPrefix + "agents/usage",
-}
 
 // ErrAgentNotActivating reports an agent of a stopped backend whose manifest does not list
 // onAgent:<agentID>, so using the agent must not start the backend.

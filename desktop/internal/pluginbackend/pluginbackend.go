@@ -94,6 +94,8 @@ type Kernel interface {
 	DestroyPluginBackend(ctx context.Context, session string) error
 	SetDetailedDiagnostics(ctx context.Context, session string, enabled bool) error
 	RespondPluginHostRequest(ctx context.Context, session, requestID string, result json.RawMessage, failure *core.PluginHostFailure) error
+	DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error)
+	AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error)
 	RequestPluginSemantics(ctx context.Context, request core.PluginSemanticRequest) (string, error)
 	RequestPluginBuild(ctx context.Context, request core.PluginBuildProviderRequest) (string, error)
 	RequestPluginVcs(ctx context.Context, request core.PluginVcsRequest) (string, error)
@@ -218,6 +220,8 @@ type Runner struct {
 	// logFacts receives the catalog facts Core attaches to runtime events. Nil
 	// drops them.
 	logFacts LogFacts
+	// hostAPIFailed receives Core host-API catalog or authorization failures.
+	hostAPIFailed atomic.Pointer[HostAPIFailed]
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
 	trace traceSwitch
 	// locale holds the UI's current BCP 47 language tag for newly started sessions.
@@ -229,6 +233,35 @@ type Runner struct {
 // redacted. The writer derives the channel from them exactly as Core did. It runs
 // on the goroutine that read the event, so it must queue the fact, not write it.
 type LogFacts func(level core.LogLevel, event string, fields map[string]any)
+
+// HostAPI failure stages passed to HostAPIFailed.
+const (
+	HostAPIStageDescribe  = "describe"
+	HostAPIStageAuthorize = "authorize"
+)
+
+// HostAPIFailed receives failures from Core's plugins.hostApi.describe or
+// plugins.hostApi.authorize calls.
+type HostAPIFailed func(ctx context.Context, stage string, err error)
+
+// SetHostAPIFailed installs the sink for host-API catalog and authorization
+// failures. It may be called safely at startup before sessions run.
+func (r *Runner) SetHostAPIFailed(sink HostAPIFailed) {
+	if sink == nil {
+		r.hostAPIFailed.Store(nil)
+		return
+	}
+	r.hostAPIFailed.Store(&sink)
+}
+
+func (r *Runner) reportHostAPIFailure(ctx context.Context, stage string, err error) {
+	if r == nil || err == nil {
+		return
+	}
+	if sink := r.hostAPIFailed.Load(); sink != nil && *sink != nil {
+		(*sink)(ctx, stage, err)
+	}
+}
 
 // SetLogFacts installs the sink of the facts on runtime events. It must be called
 // before the first Start.
@@ -390,9 +423,17 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 	if err != nil {
 		return Session{}, err
 	}
-	granted := pluginhost.GrantServices(plan.Backend.HostServices, r.services)
-	if request.Preparation {
-		granted = nil
+	var granted []string
+	if !request.Preparation && len(plan.Backend.HostServices) > 0 && r.services != nil {
+		catalog, err := r.kernel.DescribePluginHostAPI(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Session{}, ctx.Err()
+			}
+			r.reportHostAPIFailure(ctx, HostAPIStageDescribe, err)
+		} else {
+			granted = pluginhost.GrantServices(plan.Backend.HostServices, catalog, r.services)
+		}
 	}
 	// A packaged launch runs the program the package ships; a runtime launch runs the
 	// packaged runtime, which VerifyLaunch put in Runtime; a system-command launch
@@ -812,14 +853,42 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 		return errors.New("pluginbackend: a host request carries no identifier")
 	}
 	method := event.Method
-	if method == "" {
-		method = payload.Service
-	}
+	service := payload.Service
 	ctx, settle := pluginhost.TrackResponse(ctx)
 	// Release dependent calls even if dispatch or the wire reply panics.
 	receiptErr := errHostResponseAborted
 	defer func() { settle(receiptErr) }()
-	result, failure := r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
+	authCtx := ctx
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+		authCtx, cancel = context.WithTimeout(ctx, pluginhost.RequestTimeout)
+		defer cancel()
+	}
+	var result json.RawMessage
+	var failure *pluginhost.Failure
+	decision, authErr := r.kernel.AuthorizePluginHostAPI(authCtx, method, service, session.Granted)
+	switch {
+	case authErr != nil:
+		// log-exempt: 用户取消：会话结束或后端取消请求时中止宿主 API 授权核验。
+		if ctx.Err() != nil && errors.Is(authErr, context.Canceled) {
+			receiptErr = ctx.Err()
+			return ctx.Err()
+		}
+		r.reportHostAPIFailure(ctx, HostAPIStageAuthorize, authErr)
+		failure = &pluginhost.Failure{Code: pluginhost.CodePermissionDenied, Message: "Host API authorization failed."}
+	case !decision.Allowed:
+		code := decision.Code
+		if code == "" {
+			code = pluginhost.CodePermissionDenied
+		}
+		message := "The plugin does not declare the permission for this host service."
+		if code == pluginhost.CodeUnavailable {
+			message = "The host offers no such service to this plugin process."
+		}
+		failure = &pluginhost.Failure{Code: code, Message: message}
+	default:
+		result, failure = r.services.Respond(pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: session.PluginID, SessionID: session.ID}), method, payload.Params)
+	}
 	var hostFailure *core.PluginHostFailure
 	if failure != nil {
 		hostFailure = &core.PluginHostFailure{

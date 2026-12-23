@@ -106,6 +106,14 @@ func (k *fakeKernel) RespondPluginHostRequest(context.Context, string, string, j
 	return k.hostResponseErr
 }
 
+func (k *fakeKernel) DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error) {
+	return core.NewClient().DescribePluginHostAPI(ctx)
+}
+
+func (k *fakeKernel) AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error) {
+	return core.NewClient().AuthorizePluginHostAPI(ctx, method, service, grants)
+}
+
 func (k *fakeKernel) DecodePluginGrammar(_ context.Context, _ json.RawMessage, languageID, source string) (core.PluginEditorLanguage, error) {
 	k.decoded = append(k.decoded, languageID)
 	if k.grammarErr != nil {

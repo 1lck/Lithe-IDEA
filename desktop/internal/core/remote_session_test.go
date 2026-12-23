@@ -213,6 +213,8 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
 		"lsp.activationPolicy",
+		"plugins.hostApi.authorize",
+		"plugins.hostApi.describe",
 		"search.actions",
 		"terminal.parseLinkTarget",
 		"workbench.notifications.reduceReadState",

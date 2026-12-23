@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // Launch kinds the contract defines.
@@ -185,25 +187,53 @@ func (e *CommandMissingError) Error() string {
 	return CommandMissingCode + ": none of the commands " + strings.Join(e.Commands, ", ") + " is available"
 }
 
-// GrantServices narrows the host services a launch asks for to those this host
-// can actually answer.
+// GrantServices narrows the host-service grants a launch asks for using Core's
+// `plugins.hostApi.describe` catalog.
 //
-// The contract has the host pass the plan's list through unchanged, so a service
-// this host never registered would be advertised and then fail on the first call.
-// The intersection is what the start request may carry.
-func GrantServices(requested []string, services *Services) []string {
-	if services == nil || len(requested) == 0 {
+// A grant is admitted only when Core declares it and every non-Core-served
+// method under that grant has a registered native handler. Implicit methods
+// (empty Grant) need no grant and are never returned. Duplicate requested
+// grants are deduplicated while preserving the first occurrence's order.
+func GrantServices(requested []string, catalog []core.PluginHostAPIMethod, services *Services) []string {
+	if services == nil || len(requested) == 0 || len(catalog) == 0 {
 		return nil
 	}
-	available := make(map[string]struct{})
+	registered := make(map[string]struct{})
 	for _, method := range services.Grant() {
-		available[method] = struct{}{}
+		registered[method] = struct{}{}
+	}
+	byGrant := make(map[string][]core.PluginHostAPIMethod, len(catalog))
+	for _, entry := range catalog {
+		if entry.Grant == "" {
+			continue
+		}
+		byGrant[entry.Grant] = append(byGrant[entry.Grant], entry)
 	}
 	granted := make([]string, 0, len(requested))
-	for _, method := range requested {
-		if _, ok := available[method]; ok {
-			granted = append(granted, method)
+	seen := make(map[string]struct{}, len(requested))
+	for _, grant := range requested {
+		if _, dup := seen[grant]; dup {
+			continue
 		}
+		methods := byGrant[grant]
+		if len(methods) == 0 {
+			continue
+		}
+		admitted := true
+		for _, method := range methods {
+			if method.CoreServed {
+				continue
+			}
+			if _, ok := registered[method.Method]; !ok {
+				admitted = false
+				break
+			}
+		}
+		if !admitted {
+			continue
+		}
+		seen[grant] = struct{}{}
+		granted = append(granted, grant)
 	}
 	if len(granted) == 0 {
 		return nil
