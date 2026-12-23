@@ -51,6 +51,8 @@ type markdownWeb struct {
 	line float64
 	// language is the language of the strings the page was given.
 	language i18n.Language
+	// remoteImages records whether the page was opened with external image loading allowed.
+	remoteImages bool
 }
 
 // The messages the Markdown page takes.
@@ -98,7 +100,8 @@ func (a *App) setMarkdownNativePreview(value bool) {
 // markdownWebPage is the web page of d, opened the first time it is shown and again after it was
 // closed or the file renamed. It is nil while the page is native.
 func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) *markdownWeb {
-	if w := s.web; w != nil && !w.entry.closed && w.path == d.path && a.markdownWebEnabled() {
+	allowRemote := a.markdownRemoteImagesAllowed()
+	if w := s.web; w != nil && !w.entry.closed && w.path == d.path && a.markdownWebEnabled() && w.remoteImages == allowRemote {
 		return w
 	}
 	line := 1.0
@@ -118,7 +121,11 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 	if !ok || !a.markdownWebEnabled() {
 		return nil
 	}
-	w := &markdownWeb{path: d.path, rendered: -1, rendering: -1, line: line}
+	w := &markdownWeb{path: d.path, rendered: -1, rendering: -1, line: line, remoteImages: allowRemote}
+	var remote *webpreview.Remote
+	if allowRemote {
+		remote = a.previewRemote()
+	}
 	// The page asks for its images on goroutines of its own: what they need is copied here.
 	path, root := d.path, p.previewWorkspaceRoot()
 	entry := a.openPreviewPage(webpreview.Config{
@@ -126,14 +133,14 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 		Resolve: func(ctx context.Context, reference string) (core.MarkdownReference, error) {
 			return kernel.ResolveMarkdownReference(ctx, path, root, reference, core.MarkdownResource)
 		},
-		Remote: a.previewRemote(),
+		Remote: remote,
 		OnMessage: func(message webpreview.Message) {
-			if s.web == w {
+			if s.web == w && !w.entry.closed {
 				a.markdownWebMessage(p, d, s, w, message)
 			}
 		},
 		Follow: func(address string) {
-			if s.web == w {
+			if s.web == w && !w.entry.closed {
 				a.followMarkdownLink(p, d, s, address)
 			}
 		},

@@ -279,8 +279,11 @@ func (w pluginWorkbench) OpenPreview(ctx context.Context, root string, request p
 					if d.html != nil && d.html.entry != nil {
 						d.html.entry.close()
 					}
-					if d.markdown != nil && d.markdown.web != nil {
-						d.markdown.web.entry.close()
+					if d.markdown != nil {
+						d.markdown.cancelImages()
+						if d.markdown.web != nil {
+							d.markdown.web.entry.close()
+						}
 					}
 					d.html, d.markdown = nil, nil
 				}

@@ -1,0 +1,110 @@
+package settingswindow
+
+import (
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
+)
+
+func TestMarkdownPreviewSettingsTogglesRemoteImages(t *testing.T) {
+	var changes []bool
+	w := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		SetDisableMarkdownRemoteImages: func(disabled bool) {
+			changes = append(changes, disabled)
+		},
+	}), Values{Language: "en"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 900 })
+	d.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+
+	remoteLabel := i18n.Shared(i18n.English, "settings.editor.markdownLoadRemoteImages")
+	nativeLabel := i18n.Shared(i18n.English, "settings.editor.markdownNativePreview")
+	helpText := i18n.Shared(i18n.English, "settings.editor.markdownLoadRemoteImagesHelp")
+	if !d.has(nativeLabel) || !d.has(remoteLabel) {
+		t.Fatalf("Markdown tab missing switches: native=%v remote=%v", d.has(nativeLabel), d.has(remoteLabel))
+	}
+	if !d.hit(remoteLabel).Checked {
+		t.Fatal("network image loading should default to enabled")
+	}
+
+	d.click(remoteLabel)
+	d.pump()
+	if d.hit(remoteLabel).Checked || !w.sess.values.DisableMarkdownRemoteImages {
+		t.Fatalf("toggling off failed: checked=%v disabled=%v", d.hit(remoteLabel).Checked, w.sess.values.DisableMarkdownRemoteImages)
+	}
+	if len(changes) != 1 || !changes[0] {
+		t.Fatalf("expected callback [true], got %v", changes)
+	}
+
+	// Verify ⓘ info button exposes the network-image help copy on hover.
+	infoHit := d.hintHit(helpText)
+	if infoHit.Label != i18n.Shared(i18n.English, "native.moreInformation") {
+		t.Fatalf("info accessibility = %+v", infoHit)
+	}
+	if d.showsHelp(helpText) {
+		t.Fatal("help text should not be permanently visible")
+	}
+	ix, iy := infoHit.Bounds.X+infoHit.Bounds.Width/2, infoHit.Bounds.Y+infoHit.Bounds.Height/2
+	if err := d.driver.Move(ix, iy); err != nil {
+		t.Fatal(err)
+	}
+	if !d.showsHelp(helpText) {
+		t.Fatalf("hovering info button did not display help text %q", helpText)
+	}
+	// Multi-line tooltips center vertically beside the glyph, so check right-side placement.
+	foundRight := false
+	for _, text := range d.driver.Snapshot().Texts {
+		if len(text.Value) >= 8 && len(helpText) >= len(text.Value) && helpText[:len(text.Value)] == text.Value {
+			if text.Bounds.X >= infoHit.Bounds.X+infoHit.Bounds.Width {
+				foundRight = true
+			}
+		}
+	}
+	if !foundRight {
+		t.Fatalf("hovering info button did not open help to the right of glyph %v", infoHit.Bounds)
+	}
+
+	// Re-open with persisted disabled state.
+	var reopenedChanges []bool
+	reopened := newWindow(NewController(Options{
+		Text:           func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:       func() i18n.Language { return i18n.English },
+		SystemLanguage: i18n.English,
+		SetDisableMarkdownRemoteImages: func(disabled bool) {
+			reopenedChanges = append(reopenedChanges, disabled)
+		},
+	}), Values{Language: "en", DisableMarkdownRemoteImages: true})
+	reopened.sess.page = pageGeneral
+	d2 := openWindow(t, reopened, func(c *app.Config) { c.Height = 900 })
+	d2.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+	if d2.hit(remoteLabel).Checked {
+		t.Fatal("persisted DisableMarkdownRemoteImages=true should render switch off")
+	}
+	d2.click(remoteLabel)
+	d2.pump()
+	if !d2.hit(remoteLabel).Checked || reopened.sess.values.DisableMarkdownRemoteImages {
+		t.Fatalf("toggling on failed: checked=%v disabled=%v", d2.hit(remoteLabel).Checked, reopened.sess.values.DisableMarkdownRemoteImages)
+	}
+	if len(reopenedChanges) != 1 || reopenedChanges[0] {
+		t.Fatalf("expected callback [false], got %v", reopenedChanges)
+	}
+
+	// Restore Defaults resets DisableMarkdownRemoteImages back to false (network images on).
+	d2.click(remoteLabel)
+	d2.pump()
+	if !reopened.sess.values.DisableMarkdownRemoteImages {
+		t.Fatal("expected DisableMarkdownRemoteImages=true before Restore Defaults")
+	}
+	d2.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	d2.pump()
+	if !d2.hit(remoteLabel).Checked || reopened.sess.values.DisableMarkdownRemoteImages {
+		t.Fatalf("Restore Defaults did not re-enable remote images: checked=%v disabled=%v", d2.hit(remoteLabel).Checked, reopened.sess.values.DisableMarkdownRemoteImages)
+	}
+	if len(reopenedChanges) != 3 || reopenedChanges[2] {
+		t.Fatalf("expected Restore Defaults callback [false true false], got %v", reopenedChanges)
+	}
+}

@@ -40,6 +40,96 @@ type markdownImage struct {
 	bitmap  gfx.Bitmap
 	loading bool
 	failed  bool
+	remote  bool
+	cancel  context.CancelFunc
+}
+
+// markdownRemoteImagesAllowed reports whether external http/https images may be fetched in
+// Markdown previews.
+func (a *App) markdownRemoteImagesAllowed() bool {
+	return !a.settings.DisableMarkdownRemoteImages
+}
+
+// setDisableMarkdownRemoteImages persists the Markdown network-image setting across every open
+// workbench tab, cancelling in-flight loads and dropping remote bitmaps or reopening web pages
+// with the new policy at once.
+func (a *App) setDisableMarkdownRemoteImages(disabled bool) {
+	tabs := a.openTabs()
+	foundSelf := false
+	for _, tab := range tabs {
+		if tab == a {
+			foundSelf = true
+			break
+		}
+	}
+	if !foundSelf {
+		tabs = append(tabs, a)
+	}
+	changed := false
+	for _, tab := range tabs {
+		if tab.settings.DisableMarkdownRemoteImages != disabled {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return
+	}
+	allow := !disabled
+	for _, tab := range tabs {
+		tab.settings.DisableMarkdownRemoteImages = disabled
+		if tab.previews.remote != nil {
+			tab.previews.remote.SetEnabled(allow)
+		}
+		tab.refreshMarkdownRemoteImages(allow)
+		tab.invalidator.Invalidate()
+	}
+	a.saveSettings()
+}
+
+// refreshMarkdownRemoteImages drops remote/in-flight native image entries and closes open
+// Markdown web pages whose image policy no longer matches allow. Leaving s.web non-nil lets
+// markdownWebPage preserve the scroll line when reopening the page on the next frame.
+func (a *App) refreshMarkdownRemoteImages(allow bool) {
+	if a.project == nil {
+		return
+	}
+	for _, d := range a.project.docs.list {
+		if s := d.markdown; s != nil {
+			s.resetRemoteImages()
+			if w := s.web; w != nil && !w.entry.closed && w.remoteImages != allow {
+				w.entry.close()
+			}
+		}
+	}
+}
+
+// resetRemoteImages cancels in-flight image loads and drops cached remote/failed entries so a
+// policy toggle applies immediately while keeping already-loaded local workspace bitmaps.
+func (s *markdownPreviewState) resetRemoteImages() {
+	s.imagesGen++
+	for destination, img := range s.images {
+		if img.loading || img.remote || img.failed {
+			if img.cancel != nil {
+				img.cancel()
+				img.cancel = nil
+			}
+			delete(s.images, destination)
+		}
+	}
+	s.laidRevision = -1
+}
+
+// cancelImages cancels every in-flight native image load and drops the cached map.
+func (s *markdownPreviewState) cancelImages() {
+	s.imagesGen++
+	for _, img := range s.images {
+		if img.cancel != nil {
+			img.cancel()
+			img.cancel = nil
+		}
+	}
+	s.images = nil
 }
 
 // markdownImageBitmap answers the page's question for one destination of d: the bitmap when it is
@@ -52,24 +142,54 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 	if s.images == nil {
 		s.images = map[string]*markdownImage{}
 	}
+	allowRemote := a.markdownRemoteImagesAllowed()
 	if image := s.images[destination]; image != nil {
+		if image.remote && !allowRemote {
+			return gfx.Bitmap{}, false
+		}
 		return image.bitmap, !image.loading && !image.failed
 	}
 	kernel, ok := a.kernel.(markdownKernel)
 	if !ok {
 		return gfx.Bitmap{}, false
 	}
-	image := &markdownImage{loading: true}
+	var remote *webpreview.Remote
+	if allowRemote {
+		remote = a.previewRemote()
+	}
+	reqCtx, reqCancel := context.WithCancel(p.ctx)
+	image := &markdownImage{loading: true, cancel: reqCancel}
 	s.images[destination] = image
-	path, root, remote := s.path, p.previewWorkspaceRoot(), a.previewRemote()
+	gen := s.imagesGen
+	path, root := s.path, p.previewWorkspaceRoot()
 	a.background(p, markdownImageTimeout, func(ctx context.Context) func(*App) {
-		bitmap, err := loadMarkdownImage(ctx, kernel, path, root, destination, remote)
+		loadCtx, loadCancel := context.WithCancel(ctx)
+		unlink := context.AfterFunc(reqCtx, loadCancel)
+		defer unlink()
+		defer loadCancel()
+		if reqCtx.Err() != nil {
+			loadCancel()
+		}
+		bitmap, isRemote, err := loadMarkdownImage(loadCtx, kernel, path, root, destination, remote)
+		unlink()
+		loadCancel()
+		reqCancel()
 		return func(a *App) {
-			// The file may have been renamed or closed while the image loaded.
-			if d.markdown != s || s.images[destination] != image {
+			// The file may have been renamed, closed, or toggled while the image loaded.
+			if d.markdown != s || s.imagesGen != gen || s.images[destination] != image {
 				return
 			}
 			image.loading = false
+			image.cancel = nil
+			image.remote = isRemote
+			if isRemote && !a.markdownRemoteImagesAllowed() {
+				image.failed = true
+				image.bitmap = gfx.Bitmap{}
+				if err == nil {
+					s.laidRevision = -1
+				}
+				return
+			}
 			if err != nil {
 				image.failed = true
 				return
@@ -83,19 +203,21 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 }
 
 // loadMarkdownImage resolves one image of a document through Core, reads or downloads it and
-// decodes it.
-func loadMarkdownImage(ctx context.Context, kernel markdownKernel, documentPath, workspaceRoot, destination string, remote *webpreview.Remote) (gfx.Bitmap, error) {
+// decodes it. It also reports whether Core classified the destination as a remote URL.
+func loadMarkdownImage(ctx context.Context, kernel markdownKernel, documentPath, workspaceRoot, destination string, remote *webpreview.Remote) (gfx.Bitmap, bool, error) {
 	resolved, err := kernel.ResolveMarkdownReference(ctx, documentPath, workspaceRoot, destination, core.MarkdownResource)
 	if err != nil {
-		return gfx.Bitmap{}, err
+		return gfx.Bitmap{}, false, err
 	}
+	isRemote := resolved.Kind == "remote"
 	data, _, err := webpreview.LoadResource(ctx, resolved, remote)
 	if err != nil {
-		return gfx.Bitmap{}, err
+		return gfx.Bitmap{}, isRemote, err
 	}
 	hash := fnv.New64a()
 	_, _ = hash.Write([]byte(resolved.Path + "\x00" + resolved.URL))
-	return decodeImageData(data, hash.Sum64()&0x00ffffffffffffff|0x4d00000000000000)
+	bitmap, err := decodeImageData(data, hash.Sum64()&0x00ffffffffffffff|0x4d00000000000000)
+	return bitmap, isRemote, err
 }
 
 // downloadMarkdownImage fetches an image address for webpreview.Remote, which asks without a
