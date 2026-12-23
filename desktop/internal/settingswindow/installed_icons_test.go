@@ -1,7 +1,10 @@
 package settingswindow
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"sync/atomic"
 	"testing"
 
@@ -78,6 +81,20 @@ func TestInstalledPluginsShowTheirMarketplaceSVGAndShareTheRead(t *testing.T) {
 	if d.text("BI") || calls.Load() != 1 {
 		t.Fatalf("initials=%v reads=%d: the row and the header share one read, and later frames neither lose nor repeat it", d.text("BI"), calls.Load())
 	}
+}
+
+// A PNG icon compiles to a bitmap without vector commands. The store must count it as drawable,
+// or the plugin keeps its initials although the icon loaded.
+func TestInstalledPluginsShowAPNGIcon(t *testing.T) {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	w := installedIconWindow(func(context.Context, string) (gfx.Icon, error) {
+		return pluginicons.Compile("icon.png", data.Bytes())
+	})
+	d := openWindow(t, w)
+	waitForMarketIconFrame(d, "the PNG replacing the installed plugin's initials", func() bool { return !d.text("BI") })
 }
 
 // The market tab and the Installed tab read the same URL once: switching between them keeps the
