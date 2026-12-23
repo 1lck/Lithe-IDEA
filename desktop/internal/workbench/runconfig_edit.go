@@ -87,15 +87,19 @@ type providerRunChoices struct {
 const runConfigProviderNamespace = "build-run"
 
 // providerRunEditorState reads the provider choices of a configuration into the editor.
-func providerRunEditorState(configuration core.RunConfiguration) (runConfigEditor, bool) {
+// It returns any JSON decode error from the build-run extension so the caller can log it
+// once while falling back to empty choices.
+func providerRunEditorState(configuration core.RunConfiguration) (runConfigEditor, bool, error) {
 	var state runConfigEditor
 	if _, ok := configuration.BuildReference(); !ok {
-		return state, false
+		return state, false, nil
 	}
 	var choices providerRunChoices
+	var decodeErr error
 	if raw, ok := configuration.Extensions[runConfigProviderNamespace]; ok && len(raw) > 0 {
 		if err := json.Unmarshal(raw, &choices); err != nil {
 			choices = providerRunChoices{}
+			decodeErr = err
 		}
 	}
 	state.provider = true
@@ -108,7 +112,7 @@ func providerRunEditorState(configuration core.RunConfiguration) (runConfigEdito
 			state.tools = append(state.tools, runConfigTool{id: id, kind: kind, path: path, initial: path})
 		}
 	}
-	return state, true
+	return state, true, decodeErr
 }
 
 // openRunConfigEditor reads the editor of configuration id, nil when it is not listed. The
@@ -125,7 +129,10 @@ func (a *App) openRunConfigEditor(p *project, id string) *runConfigEditor {
 	}
 	var buildInstance *buildInstance
 	var optionSnapshot map[string]json.RawMessage
-	if provider, ok := providerRunEditorState(*configuration); ok {
+	if provider, ok, decodeErr := providerRunEditorState(*configuration); ok {
+		if decodeErr != nil {
+			a.backgroundFailed("run_configuration_edit", decodeErr)
+		}
 		e.provider, e.runtimeArguments, e.entrypoint, e.options, e.tools = true, provider.runtimeArguments, provider.entrypoint, provider.options, provider.tools
 		if reference, ok := configuration.BuildReference(); ok {
 			e.optionFields = p.runOptionFields(reference, e.options)

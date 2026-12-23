@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -684,6 +685,212 @@ func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating
 		awaitProcessRun(t, h, p, "Main", nil)
 		if spy.selects.Load() != 1 || spy.creates.Load() != 1 {
 			t.Fatalf("after refresh selects=%d creates=%d, want 1 and 1", spy.selects.Load(), spy.creates.Load())
+		}
+	})
+}
+
+type entrypointPendingSpyKernel struct {
+	*entrypointCreateSpyKernel
+	decides       atomic.Int32
+	onDetect      func(context.Context, string, []json.RawMessage, core.BuildDetectOptions) (core.BuildDetection, error)
+	onDecodeModel func(context.Context, json.RawMessage, string, core.BuildDecodeModelRequest) (core.BuildModel, error)
+}
+
+func (k *entrypointPendingSpyKernel) DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoot string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error) {
+	if k.onDetect != nil {
+		return k.onDetect(ctx, workspaceRoot, manifests, options)
+	}
+	return k.Kernel.DetectBuildSystemsWithOptions(ctx, workspaceRoot, manifests, options)
+}
+
+func (k *entrypointPendingSpyKernel) DecideTitleAction(ctx context.Context, facts core.TitleActionFacts) (string, error) {
+	k.decides.Add(1)
+	return k.Kernel.DecideTitleAction(ctx, facts)
+}
+
+func (k *entrypointPendingSpyKernel) DecodeBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeModelRequest) (core.BuildModel, error) {
+	if k.onDecodeModel != nil {
+		return k.onDecodeModel(ctx, manifest, buildSystemID, request)
+	}
+	return k.Kernel.DecodeBuildModel(ctx, manifest, buildSystemID, request)
+}
+
+func hasRunNamed(p *project, name string) bool {
+	for _, entry := range p.build.runs {
+		if entry.label == name {
+			return true
+		}
+	}
+	return false
+}
+
+func TestCurrentFileActionQueuesPendingCurrentFileDuringDetectionAndModelLoad(t *testing.T) {
+	t.Run("waits for build detection without launching selected config", func(t *testing.T) {
+		h := entrypointHarness(t)
+		detectStarted := make(chan struct{}, 1)
+		detectRelease := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(detectRelease) }) }
+		t.Cleanup(release)
+		var gateNext atomic.Bool
+		createSpy := &entrypointCreateSpyKernel{Kernel: h.app.kernel}
+		spy := &entrypointPendingSpyKernel{
+			entrypointCreateSpyKernel: createSpy,
+			onDetect: func(ctx context.Context, workspaceRoot string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error) {
+				if gateNext.CompareAndSwap(true, false) {
+					select {
+					case detectStarted <- struct{}{}:
+					default:
+					}
+					select {
+					case <-detectRelease:
+					case <-ctx.Done():
+						return core.BuildDetection{}, ctx.Err()
+					}
+				}
+				return createSpy.Kernel.DetectBuildSystemsWithOptions(ctx, workspaceRoot, manifests, options)
+			},
+		}
+		h.app.kernel = spy
+		root := entrypointWorkspace(t)
+		writeBeforeLaunchDocument(t, root, "configurations.yaml", beforeLaunchEcho("user:other", "other-ran"))
+		h.open(root)
+		p := h.app.project
+		awaitStateWithin(t, h, 15*time.Second, "decoy config loaded before gated reload", func() bool {
+			return !p.runConfigs.loading && p.runConfigs.configuration("user:other") != nil && p.build.loaded
+		})
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		gateNext.Store(true)
+		h.app.post(func(a *App) { a.reloadBuildSystems(p) })
+		awaitValueWithin(t, h, 15*time.Second, detectStarted, "gated build detection start")
+		pendingState := make(chan [2]titleAction, 1)
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.selected = "user:other"
+			a.performCurrentFileAction(p, titleActionRun)
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
+		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action during detection")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
+		release()
+		awaitProcessRun(t, h, p, "Main", nil)
+		if spy.decides.Load() != 0 || createSpy.selects.Load() != 1 || createSpy.creates.Load() != 1 || hasRunNamed(p, "other") {
+			t.Fatalf("decides=%d selects=%d creates=%d otherRan=%v", spy.decides.Load(), createSpy.selects.Load(), createSpy.creates.Load(), hasRunNamed(p, "other"))
+		}
+	})
+
+	startModelLoadGate := func(t *testing.T, modelErr error) (*harness, *project, *entrypointPendingSpyKernel, string, func()) {
+		t.Helper()
+		h := entrypointHarness(t)
+		modelStarted := make(chan struct{}, 1)
+		modelRelease := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(modelRelease) }) }
+		t.Cleanup(release)
+		createSpy := &entrypointCreateSpyKernel{Kernel: h.app.kernel}
+		spy := &entrypointPendingSpyKernel{
+			entrypointCreateSpyKernel: createSpy,
+			onDecodeModel: func(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeModelRequest) (core.BuildModel, error) {
+				select {
+				case modelStarted <- struct{}{}:
+				default:
+				}
+				select {
+				case <-modelRelease:
+					if modelErr != nil {
+						return core.BuildModel{}, modelErr
+					}
+					return createSpy.Kernel.DecodeBuildModel(ctx, manifest, buildSystemID, request)
+				case <-ctx.Done():
+					return core.BuildModel{}, ctx.Err()
+				}
+			},
+		}
+		h.app.kernel = spy
+		root := entrypointWorkspace(t)
+		writeBeforeLaunchDocument(t, root, "configurations.yaml", beforeLaunchEcho("user:other", "other-ran"))
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitValueWithin(t, h, time.Minute, modelStarted, "provider model decode start")
+		awaitStateWithin(t, h, 15*time.Second, "model loading with settled detection", func() bool {
+			return p.build.loaded && !p.build.loading && !p.runConfigs.loading &&
+				len(p.build.instances) == 1 && p.build.instances[0].modelLoading &&
+				p.runConfigs.configuration("user:other") != nil
+		})
+		return h, p, spy, root, release
+	}
+
+	t.Run("waits for model load without launching selected config", func(t *testing.T) {
+		h, p, spy, root, release := startModelLoadGate(t, nil)
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		pendingState := make(chan [2]titleAction, 1)
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.selected = "user:other"
+			a.performCurrentFileAction(p, titleActionRun)
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
+		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action during model load")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
+		release()
+		awaitProcessRun(t, h, p, "Main", nil)
+		if spy.decides.Load() != 0 || spy.selects.Load() != 1 || spy.creates.Load() != 1 || hasRunNamed(p, "other") {
+			t.Fatalf("decides=%d selects=%d creates=%d otherRan=%v", spy.decides.Load(), spy.selects.Load(), spy.creates.Load(), hasRunNamed(p, "other"))
+		}
+	})
+
+	t.Run("model load failure clears pendingCurrentFile", func(t *testing.T) {
+		h, p, spy, root, release := startModelLoadGate(t, errors.New("fixture model failed"))
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		pendingState := make(chan [2]titleAction, 1)
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.selected = "user:other"
+			a.performCurrentFileAction(p, titleActionRun)
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
+		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action during failing model load")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
+		release()
+		awaitStateWithin(t, h, 15*time.Second, "model load failure settles pendingCurrentFile", func() bool {
+			return !p.build.instances[0].modelLoading && p.build.instances[0].modelError != "" &&
+				p.runConfigs.pendingCurrentFile == titleActionNone && p.runConfigs.pending == titleActionNone
+		})
+		if spy.decides.Load() != 0 || p.build.active() || hasRunNamed(p, "other") {
+			t.Fatalf("decides=%d active=%v otherRan=%v", spy.decides.Load(), p.build.active(), hasRunNamed(p, "other"))
+		}
+	})
+
+	t.Run("safe mode during model load clears pendingCurrentFile without trust prompt", func(t *testing.T) {
+		h, p, spy, root, release := startModelLoadGate(t, errors.New("fixture model failed"))
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		pendingState := make(chan [2]titleAction, 1)
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.selected = "user:other"
+			a.performCurrentFileAction(p, titleActionRun)
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
+			p.trust.codeAllowed.Store(false)
+		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action before trust revoked")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
+		release()
+		awaitStateWithin(t, h, 15*time.Second, "untrusted model load settles pendingCurrentFile", func() bool {
+			return !p.build.instances[0].modelLoading && p.build.instances[0].modelUntrusted &&
+				p.runConfigs.pendingCurrentFile == titleActionNone && p.runConfigs.pending == titleActionNone
+		})
+		if p.trust.asking || len(h.app.prompts.queue) != 0 || spy.decides.Load() != 0 || p.build.active() || hasRunNamed(p, "other") {
+			t.Fatalf("asking=%v prompts=%d decides=%d active=%v otherRan=%v",
+				p.trust.asking, len(h.app.prompts.queue), spy.decides.Load(), p.build.active(), hasRunNamed(p, "other"))
 		}
 	})
 }

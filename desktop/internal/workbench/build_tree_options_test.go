@@ -463,7 +463,10 @@ func TestBuildAndRunOptionEditorsResolveAndSaveModelChoices(t *testing.T) {
 		if config == nil {
 			t.Fatal("the saved run configuration was not read back")
 		}
-		state, _ := providerRunEditorState(*config)
+		state, ok, err := providerRunEditorState(*config)
+		if !ok || err != nil {
+			t.Fatalf("providerRunEditorState ok=%v err=%v", ok, err)
+		}
 		var tokens []string
 		if err := json.Unmarshal(state.options["profiles"], &tokens); err != nil || !slices.Equal(tokens, want) {
 			t.Fatalf("run configuration profile override = %q (err %v), want %q", tokens, err, want)

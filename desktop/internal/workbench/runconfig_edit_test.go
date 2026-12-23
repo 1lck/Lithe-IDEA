@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -238,5 +239,45 @@ func TestRunConfigEditorSavesGeneratedConfigOnExplicitScopePick(t *testing.T) {
 	h.settle()
 	if d.dirty() {
 		t.Fatal("reopened configuration after saving should not start dirty")
+	}
+}
+
+func TestOpenRunConfigEditorLogsInvalidBuildRunJSON(t *testing.T) {
+	root := t.TempDir()
+	h, p := loadedRunConfigs(t, &testKernel{Client: core.NewClient()}, root)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	id := p.runConfigs.selected
+	opened := make(chan *runConfigEditor, 1)
+	rawCfgCh := make(chan core.RunConfiguration, 1)
+	h.app.post(func(a *App) {
+		cfg := p.runConfigs.configuration(id)
+		if cfg.Extensions == nil {
+			cfg.Extensions = map[string]json.RawMessage{}
+		}
+		cfg.Extensions[runConfigProviderNamespace] = json.RawMessage("{invalid")
+		rawCfgCh <- *cfg
+		opened <- a.openRunConfigEditor(p, id)
+	})
+	rawCfg := awaitValueWithin(t, h, 10*time.Second, rawCfgCh, "mutated run configuration")
+	e := awaitValueWithin(t, h, 10*time.Second, opened, "run configuration editor")
+	if e == nil || !e.provider || e.entrypoint != "" || e.runtimeArguments != "" || len(e.tools) != 0 || len(e.options) != 0 {
+		t.Fatalf("editor fallback state = %+v, want provider=true with empty choices", e)
+	}
+	awaitStateWithin(t, h, 10*time.Second, "editor finished loading", func() bool { return !e.loading })
+	if state, ok, err := providerRunEditorState(rawCfg); !ok || err == nil || !state.provider {
+		t.Fatalf("providerRunEditorState = (%+v, %v, %v), want ok=true with decode error", state, ok, err)
+	}
+
+	logger.mu.Lock()
+	var matched []core.LogEvent
+	for _, ev := range logger.events {
+		if ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "run_configuration_edit" {
+			matched = append(matched, ev)
+		}
+	}
+	logger.mu.Unlock()
+	if len(matched) != 1 {
+		t.Fatalf("run_configuration_edit backgroundFailed events = %+v, want exactly 1", matched)
 	}
 }
