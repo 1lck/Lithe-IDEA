@@ -312,18 +312,48 @@ func TestLinkHoverAndClickEmission(t *testing.T) {
 	}
 }
 
+func TestPromptClickRejectsUntrustedMarks(t *testing.T) {
+	for _, tc := range []struct{ name, config, command, prompt string }{
+		{"no integration", "", ";motty=other", ";motty=other"},
+		{"no suffix", "current", "", ""},
+		{"missing command", "current", "", ";motty=current"},
+		{"wrong session", "current", ";motty=other", ";motty=other"},
+		{"untrusted command", "current", ";motty=other", ";motty=current"},
+		{"untrusted prompt", "current", ";motty=current", ";motty=other"},
+		{"invalid token", "invalid;field", ";motty=invalid;field", ";motty=invalid;field"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, h := newGrid(t, 30, 5, `"behavior":{"promptToken":"`+tc.config+`"}`)
+			// A later appearance update must not authorize a different shell.
+			configure(t, s, `"behavior":{"promptToken":"other"}`)
+			if tc.name != "missing command" {
+				h.output.WriteString("\x1b]133;C" + tc.command + "\a")
+			}
+			h.output.WriteString("\x1b]133;A" + tc.prompt + "\a$ \x1b]133;B" + tc.prompt + "\aecho hello")
+			if s.pump(readable, 100000) != ok || !strings.Contains(snapshot(t, s, 128), "echo hello") {
+				t.Fatal("command was not displayed")
+			}
+			x, y := float32(padX+2*cellWidth+1), float32(padY+5)
+			s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: x, y: y})
+			s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: x, y: y})
+			if h.input.Len() != 0 {
+				t.Fatal("untrusted prompt enabled cursor movement")
+			}
+		})
+	}
+}
+
 func TestPromptClickToMoveCursor(t *testing.T) {
-	s, h := startVisibleSession(t, 300, 110, 10, 10)
-	s.screen.SetPromptToken("t")
+	s, h := newGrid(t, 30, 5, `"behavior":{"promptToken":"t"}`)
 	// Enable command reporting via OSC 133: C (command start), D (command end), A (prompt start), B (input start), typed text.
-	s.screen.Write([]byte("\x1b]133;C;motty=t\x07\x1b]133;D;0;motty=t\x07\x1b]133;A;motty=t\x07$ \x1b]133;B;motty=t\x07echo hello"))
-	if !s.screen.CommandReporting() {
+	h.output.WriteString("\x1b]133;C;motty=t\x07\x1b]133;D;0;motty=t\x07\x1b]133;A;motty=t\x07$ \x1b]133;B;motty=t\x07echo hello")
+	if s.pump(readable, 100000) != ok || !s.screen.CommandReporting() {
 		t.Fatal("expected CommandReporting to be enabled")
 	}
 	// Cursor is at col 12 (end of "$ echo hello"). Click on 'e' at col 2 -> 10 left arrows.
 	h.input.Reset()
-	clickX := float32(10 + 2*cellWidth + 1)
-	clickY := float32(10 + 5)
+	clickX := float32(padX + 2*cellWidth + 1)
+	clickY := float32(padY + 5)
 	s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: clickX, y: clickY})
 	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: clickX, y: clickY})
 	want := strings.Repeat("\x1b[D", 10)
@@ -331,11 +361,23 @@ func TestPromptClickToMoveCursor(t *testing.T) {
 		t.Fatalf("prompt click input = %q, want %q", got, want)
 	}
 
+	// A redraw moves the caret left; application cursor mode now needs SS3 right.
+	h.output.WriteString("\x1b[10D\x1b[?1h")
+	if s.pump(readable, 100000) != ok {
+		t.Fatal("caret redraw failed")
+	}
+	h.input.Reset()
+	s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: clickX + 3*cellWidth, y: clickY})
+	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: clickX + 3*cellWidth, y: clickY})
+	if h.input.String() != strings.Repeat("\x1bOC", 3) {
+		t.Fatal("expected three application-mode right arrows")
+	}
+
 	// A drag selection on the prompt must NOT send cursor moves.
 	h.input.Reset()
-	s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: 10 + 2*cellWidth + 1, y: clickY})
-	s.pointer(pointerEvent{kind: pointerMove, flags: pointerCaptured, x: 10 + 5*cellWidth + 1, y: clickY})
-	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: 10 + 5*cellWidth + 1, y: clickY})
+	s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: clickX, y: clickY})
+	s.pointer(pointerEvent{kind: pointerMove, flags: pointerCaptured, x: padX + 5*cellWidth + 1, y: clickY})
+	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: padX + 5*cellWidth + 1, y: clickY})
 	if h.input.Len() != 0 {
 		t.Fatalf("drag sent unexpected cursor moves: %q", h.input.String())
 	}

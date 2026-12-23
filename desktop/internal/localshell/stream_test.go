@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,8 +12,21 @@ import (
 
 func TestPromptResizeWaitsForStableSizeAndDropsRoundTrip(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
 		var sizes []int
-		shell := resizeTestShell(backend{resize: func(cols, rows int) { sizes = append(sizes, cols) }})
+		shell := resizeTestShell(backend{resize: func(cols, rows int) {
+			mu.Lock()
+			sizes = append(sizes, cols)
+			mu.Unlock()
+		}})
+		checkSizes := func(want ...int) {
+			t.Helper()
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(sizes, want) {
+				t.Fatalf("sizes = %v, want %v", sizes, want)
+			}
+		}
 		shell.sawMark('B')
 		go shell.resizeLoop()
 		defer close(shell.resizeWake)
@@ -22,9 +36,7 @@ func TestPromptResizeWaitsForStableSizeAndDropsRoundTrip(t *testing.T) {
 			// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock by half the stability window.
 			time.Sleep(promptResizeDelay / 2)
 			synctest.Wait()
-			if len(sizes) != 0 {
-				t.Fatal(sizes)
-			}
+			checkSizes()
 		}
 		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock past the stability window.
 		time.Sleep(promptResizeDelay)
@@ -35,18 +47,14 @@ func TestPromptResizeWaitsForStableSizeAndDropsRoundTrip(t *testing.T) {
 		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock so the stable size is sent.
 		time.Sleep(promptResizeDelay)
 		synctest.Wait()
-		if !slices.Equal(sizes, []int{95}) {
-			t.Fatal(sizes)
-		}
+		checkSizes(95)
 		shell.sawMark('C')
 		shell.Resize(100, 24)
 		synctest.Wait()
 		// test-stability: allow(go-real-sleep) reason: advance the synctest virtual clock past the resize interval.
 		time.Sleep(resizeInterval)
 		synctest.Wait()
-		if !slices.Equal(sizes, []int{95, 100}) {
-			t.Fatal(sizes)
-		}
+		checkSizes(95, 100)
 	})
 }
 

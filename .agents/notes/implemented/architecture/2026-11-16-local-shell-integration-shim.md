@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-本地终端里的默认 bash、zsh（以及 WSL 发行版里的 bash、zsh）现在都经一段 `/bin/sh` 小脚本（下称“垫片”，shim）启动。垫片先让 Shell 正常读完用户自己的启动文件，再挂上提示符钩子。Shell 因此会上报提示符、命令开始与结束和退出码，每条上报都带一个每次启动新生成的令牌（token）。宿主用令牌识别本次会话的上报。以下两项是迁移前的屏幕行为，不是当前宿主的保证：在提示符处调整大小时只留下一份提示符；单击正在输入的命令行时，把光标移到点击处。日常开发要注意三点：一是本地垫片写完启动文件后用 `exec` 变成用户 Shell，存放启动文件的临时目录由 Lithe 创建、在 Shell 结束后由 Lithe 删除，不要改回“sh 等待 Shell”；二是令牌只发给“用户自己的 Shell、没带参数”的启动；三是 cmd 没有“命令开始”标记，这两项功能对它不生效；PowerShell 经 PSReadLine 上报命令开始（#2008）。
+本地终端里的默认 bash、zsh（以及 WSL 发行版里的 bash、zsh）现在都经一段 `/bin/sh` 小脚本（下称“垫片”，shim）启动。垫片先让 Shell 正常读完用户自己的启动文件，再挂上提示符钩子。Shell 因此会上报提示符、命令开始与结束和退出码，每条上报都带一个每次启动新生成的令牌（token）。宿主用令牌识别本次会话的上报。宿主在首次配置时绑定本次会话，终端提供者负责判断当前输入区并将单击转换为方向键。日常开发要注意三点：一是本地垫片写完启动文件后用 `exec` 变成用户 Shell，存放启动文件的临时目录由 Lithe 创建、在 Shell 结束后由 Lithe 删除，不要改回“sh 等待 Shell”；二是令牌只发给“用户自己的 Shell、没带参数”的启动；三是 cmd 没有“命令开始”标记，这两项功能对它不生效；PowerShell 经 PSReadLine 上报命令开始（#2008）。
 
 ## 问题
 
@@ -21,7 +21,7 @@ Motty 的两项终端改进依赖这条链路：
 
 ### 谁拿到令牌
 
-`termview.View.launch` 只为本地默认 Shell 生成 `localshell.Config.PromptToken`：未指定命令行，`Args` 经 `localshell.ArgsFor` 补全后仍为空（nil），且未启用 `PlainShell`。每次启动都用 `rand.Text()` 换新令牌。宿主不再创建屏幕或调用 `SetPromptToken`。
+`termview.View.shellConfig` 只为本地默认 Shell 生成 `localshell.Config.PromptToken`：未指定命令行，`Args` 经 `localshell.ArgsFor` 补全后仍为空（nil），且未启用 `PlainShell`。每次启动都用 `rand.Text()` 换新令牌。首次 `Configure` 的 `behavior.promptToken` 与本地 Shell 使用同一个值，在首次视口和输出前交付。`Start` 仍只接收空对象。外观更新不携带或更换绑定，关闭后不复用。不要把令牌写入偏好、诊断、启动文件或命令行。Unix 使用匿名管道，Shell 在读取用户启动文件前读完并关闭描述符 3；WSL 与 PowerShell 用启动环境变量，钩子读取后立即移除。
 
 正确做法：新增一种“启动用户自己的 Shell”的入口时，保持 `Args` 为 nil，让 termview 决定是否集成。
 不要这样做：给命令行工具或插件进程手动塞一个令牌。它打印的同样序列会被当成 Shell 的提示符，点击就会把方向键发给这个程序。
@@ -53,19 +53,19 @@ WSL 发行版里的 Shell 由 `wsl.exe` 启动，Windows 一侧删不到发行�
 正确做法：要显示 Shell 当前目录（例如新终端继承目录、标签标题）时，先设计界面消费方，再从 Motty 的 `integration.go` 把 OSC 7 上报同步回来，并在同一次改动里加解析和测试。
 不要这样做：只为“以后可能用到”保留解析和回调。没有调用方的代码照样要维护，还会让人误以为功能已经接通。
 
-### 迁移前的屏幕规则：只认“命令开始”之后的提示符
+### 屏幕规则：只认“命令开始”之后的提示符
 
-屏幕只有在 Shell 至少上报过一次命令开始（OSC 133 C）之后，才把 OSC 133 A 当成提示符开始（`commandMarks`）。`AtPrompt()` 等于“提示符有效且不在备用屏”，`CommandReporting()` 就是 `commandMarks`。原因是：cmd 只上报 A 和 B，不上报 C，终端无从知道它什么时候开始运行程序。如果对它也启用这两项功能，运行中的程序会收到本该给行编辑器的方向键，或者在全屏程序运行时延迟告诉它尺寸。没有 PSReadLine 的 PowerShell 同样只有 A 和 B。
+屏幕只有在 Shell 至少上报过一次命令开始（OSC 133 C）之后，才把 OSC 133 A 当成提示符开始（`commandMarks`）。`AtPrompt()` 等于“提示符有效且不在备用屏”，`CommandReporting()` 就是 `commandMarks`。原因是：cmd 不能上报 C，终端无从知道它什么时候开始运行程序。如果对它也启用这两项功能，运行中的程序会收到本该给行编辑器的方向键，或者在全屏程序运行时延迟告诉它尺寸。没有 PSReadLine 的 PowerShell 同样只有 A 和 B。
 
-这和 Motty 一致，代价是 bash/zsh 刚打开、还没执行过任何命令时，第一个提示符上点击不会移动光标，调整大小也和以前一样立即发送。
+Bash、Zsh 和装好 PSReadLine 包装函数的 PowerShell 在首个提示符之前先发一次 C，声明具备命令上报能力。不能为首行取消校验。
 
 ### PowerShell 在 PSReadLine 交回命令行时上报命令开始（#2008）
 
 PowerShell 主机经 `PSConsoleHostReadLine` 向 PSReadLine 要下一行输入，用户确认后函数返回，主机随即运行这一行。集成脚本在 PSReadLine 已加载（`Function:\PSConsoleHostReadLine` 存在）时包住这个函数：调原函数拿到行，用 `[Console]::Write` 写出带令牌的 OSC 133 C，再原样返回这一行。做法与 VS Code 的 PowerShell 集成相同。PSReadLine 开头读 `$?` 给错误提示符上色，所以包装函数沿用提示符包装的写法，先按 `$global:?` 重建失败状态再调原函数（`TestPowerShellReadLineIntegrationMarksTheCommandStart`）。历史记录、按键绑定和用户自定义的 `prompt` 都在 PSReadLine 和原提示符函数里，不受影响。
 
-cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画提示符时展开），所以 cmd 保持只上报 A 和 B。
+cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画提示符时展开），且子进程会继承 `PROMPT`。因此不再把会话令牌写入 cmd 提示符，保留用户原有提示符。
 
-正确做法：只在 `PSConsoleHostReadLine` 返回之后、返回行之前上报 C。
+正确做法：除初次声明外，只在 `PSConsoleHostReadLine` 返回之后、返回行之前上报 C。
 不要这样做：绑定 Enter 键（`Set-PSReadLineKeyHandler`）上报 C，那会覆盖用户自己的 Enter 绑定；或者用 `AddToHistoryHandler` 上报，用户常自定义它，而且不进历史的行也会运行。
 
 ### 迁移前的调整大小：屏幕跟随每一步，Shell 只收到停下来的尺寸
@@ -78,7 +78,7 @@ cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画�
 
 ### 点击移动光标
 
-原生终端提供者迁移后，宿主侧点击处理暂未恢复（Part of #3284）；迁移前的实现是：主键单击（不带修饰键，或只带 Option/Alt），松开时没有形成拖选，Shell 正在运行、已上报过命令开始、不在备用屏，才计算位移。计算前先 `Pump()` 一次，把还没解析的输出（例如上一次方向键的回显）算进去，再按程序要求的光标键编码（普通或应用光标键模式）重复发送左右方向键。位移由 `term.Terminal.InputMove` 计算，宽字符和软换行按显示位置处理。点在提示符上、输入行以外时不发送。与 Motty 的差异：没有设置开关，始终启用。
+宿主不处理指针坐标，只传递会话绑定和点击移动开关。提供者只应在有可信命令开始及当前输入区标记、非备用屏、允许输入时把单击转换为方向键；拖选不能发送方向键。集成开关在下次启动生效，点击开关对当前会话生效。
 
 ## 考虑过的备选方案
 
@@ -98,22 +98,18 @@ cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画�
 
 删掉的代码以后可能要加回来。没有采用：没有调用方的回调和解析一直没人验证，也会让人误以为功能已经接通；需要时从 Motty 同步，成本很低。
 
-### 给点击移动加设置开关
-
-Motty 有开关。没有采用：只在命令行输入区、单击且未拖动时生效，不影响选择和链接，暂不需要让用户关闭。
-
 ## 后果
 
-- 收益：本地 bash/zsh、WSL 和带 PSReadLine 的 PowerShell 里，提示符处调整大小不再留下重复提示符；单击命令行可以移动光标。Windows PowerShell/cmd 的提示符上报首次真正启用。
-- 代价：每次启动本地 bash/zsh 多运行一次 `sh`（随即变成 Shell，不常驻）；`TMPDIR` 下会短暂出现一个私有目录；第一个提示符上点击不生效。
+- 收益：本地 bash/zsh、WSL 和带 PSReadLine 的 PowerShell 里，提示符处调整大小不再留下重复提示符；单击命令行可以移动光标。
+- 代价：每次启动本地 bash/zsh 多运行一次 `sh`（随即变成 Shell，不常驻）；`TMPDIR` 下会短暂出现一个私有目录。
 - 关闭集成终端时等 Shell 回到提示符再挂断（#2005、[#2054](https://github.com/1lck/Lithe-IDEA/issues/2054)）。Bash 运行 `PROMPT_COMMAND` 时可能无法把挂断转给后台任务。提示符钩子也能启动前台程序，所以前台进程组无法区分正在运行的用户命令和提示符钩子。显示过提示符的 Shell 如还未打出下一个 B 标记，就继续读取并丢弃输出，最多等原有的 1 秒宽限再发送 SIGHUP。未经集成或还没有提示符的 Shell 立即挂断。
 - Unix 上即使已经出现 B 标记，刚 fork 的后台进程也可能在 exec 之前用继承的信号处理器接收挂断，随后继续执行（[#2054 的信号跟踪](https://github.com/1lck/Lithe-IDEA/issues/2054#issuecomment-7191210928)）。从最近一次 B 标记起给 Bash 和 Zsh 的后台任务留 100 毫秒，关闭时异步等剩余时间。等待期间 PTY 中的输入可能启动下一条命令，每次唤醒都重新核对标记，沿用关闭时确定的 1 秒截止时间。已空闲超过 100 毫秒的提示符不增加等待。用 `TestHangupUsesLatestPromptWithinOriginalDeadline` 验证三种时序。
 - 伪终端主端（PTY master）留到 Shell 退出并完成有界输出排空。Unix 上关闭主端会让 Shell 的读端看到 EOF 或 EIO，与 Bash 处理 SIGHUP 的顺序产生竞争。保留主端使 Bash 有机会把信号转给自己的任务。Linux 并发复现显示，Bash 打出 B 标记后仍可能错过 SIGHUP；即使在输入循环附近补发，信号、Readline 清场和 Shell 退出仍是时序竞争。集成 Bash 因此在提示符处改用受控关闭：后端用终端属性确认 Readline 已把终端切到非 canonical、无回显的输入模式，先发送终端中断，放弃包括多行续行在内的未完成输入。100 毫秒后若 Readline 还停在原提示符和输入模式，只补发一次中断，仍沿用原有等待上限。看到新主提示符后，再写入关闭键序列。这个键序列在 Readline 里绑定为宏而不是 `bind -x` 命令，因此 macOS 自带的 Bash 3.2 也能处理；在 vi 命令键位映射中宏先进入插入模式，再输入 `__motty_close` 并回车。[#2454](https://github.com/1lck/Lithe-IDEA/issues/2454) 修复后，`__motty_close` 在交互命令内恢复 Bash 默认的 SIGHUP 处理器，然后向 Shell 自身发送 SIGHUP。这样由 Bash 按任务进程组转发挂断，跳过标记为 `disown -h` 的任务，并唤醒需要处理挂断的停止任务。恢复默认处理器只发生在关闭时，避免自定义 HUP trap 阻止这次挂断。Lithe 将 Shell 的挂断退出视为正常关闭。键序列不是后端直接拼接的命令文本，不会和用户留下的一半输入拼接；未输完的多行命令也不会被当成命令执行。受控关闭后 100 毫秒仍补一次普通 SIGHUP，覆盖用户覆盖按键绑定等情况；最终仍由强制结束兜底。
 - 不要这样做：给会话里所有进程组都发挂断。用户完全 `disown` 掉的任务会被一起结束；也不要用 `jobs -p` 重建挂断名单。它列出 Bash 仍登记的任务进程组首进程 PID，其中包含 `disown -h` 标记的任务，无法区分哪些应收到挂断。其他终端（如 Ghostty）也只挂断 Shell 自己的进程组。也不要不经过中断和新提示符确认，就把 `exit` 当普通输入直接写入终端：它会接到用户未完成的命令后面，多行输入还可能被拼接执行。
 - 仍然存在的限制：通过 SIGHUP 关闭集成 Bash 时，遵循 Bash 原生的 SIGHUP 退出顺序（先保存历史记录，再运行 `EXIT` trap，与标准终端窗口关闭一致）。`disown -h` 只防止 Bash 转发 SIGHUP。Bash 退出时清理停止任务、操作系统处置孤儿停止进程组仍遵循各自的规则。没有集成、但用户自己配了 `PROMPT_COMMAND` 的 bash 不变。Shell 没有子进程完成 exec 的标记，极端调度延迟仍可能超过启动宽限。一直不回提示符的 Shell（例如在 `PROMPT_COMMAND` 里死循环）在 1 秒后照常挂断。
 - 没有消费方的回调和目录上报已由 #1984 删除，见“只上报有消费方的内容”。
-- Windows：PowerShell 的 `-NoExit -EncodedCommand` 启动和 cmd 的 `PROMPT` 环境变量由 termview 首次启用，实机运行验收还没做，见 #2008。
-- 重新评估的触发条件：cmd 有了能上报命令开始的方式；termview 能拿到外层拖动的按下/松开事件；或者用户反馈需要关闭点击移动。
+- Windows：PowerShell 的 `-NoExit -EncodedCommand` 启动不再内嵌令牌，实机运行验收还没做，见 #2008。
+- 重新评估的触发条件：cmd 有了能上报命令开始的方式；termview 能拿到外层拖动的按下/松开事件。
 
 ## 验证
 
@@ -122,7 +118,7 @@ Motty 有开关。没有采用：只在命令行输入区、单击且未拖动�
 - `TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY` 用可控后端验证关闭顺序。即使提示符钩子占用前台进程组，也先等 B 标记，发出挂断后再等 Shell 退出，最后关闭主端。`TestClosingAnIntegratedBashHangsUpTheWholeJob` 覆盖管道任务的整个进程组；`TestClosingAnIntegratedBashHangsUpAStoppedJob` 覆盖停止任务会被 CONT 后继续处理 HUP；`TestClosingAnIntegratedBashWithUnfinishedInputHangsUpItsJobs` 覆盖未输完的多行命令；`TestClosingAnIntegratedViBashHangsUpItsJobs` 覆盖 vi 插入模式以及命令模式下宏先进入插入模式；`TestClosingAnIntegratedBashLeavesDisownedJobs` 覆盖完全 `disown` 的任务仍在运行；`TestClosingAnIntegratedBashLeavesHangupExemptJobs` 验证普通任务结束，而仍在任务表中的 `disown -h` 任务继续运行，包括 Shell 自己原先忽略 HUP 和第一次输入中断丢失的情形；`TestHangupWaitsForTheBashInputModeBeforeForcingExit` 覆盖输入模式、受控关闭、普通挂断补发和强制结束的顺序。高负载下重复运行 `TestClosingAnIntegratedShellHangsUpTheShellAndItsJobs` 和 `TestClosingAnIntegratedShellRightAfterACommandHangsUpItsJobs`，确认不再有后台任务残留。
 - 运行 `./internal/workbench/` 测试前后统计 `TMPDIR` 下的 `motty-shell.*` 目录，数量不变。
 - `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`：确认运行时没有写入发行目录。
-- 在 Windows 上运行 `TestWindowsShellsMarkTheirPromptsUnderTheToken`（PowerShell 在下一个提示符前标记命令开始、屏幕开启两项功能，cmd 不标记）、`TestPowerShellReadLineIntegrationMarksTheCommandStart`、`TestPowerShellPromptIntegrationPreservesCustomPromptAndExitStatus`，它们只在 Windows 编译。
+- 在 Windows 上运行 `TestWindowsShellsMarkTheirPromptsUnderTheToken`（PowerShell 在下一个提示符前标记命令开始、屏幕开启两项功能）、`TestCommandPromptDoesNotExportSessionBinding`、`TestPowerShellReadLineIntegrationMarksTheCommandStart`、`TestPowerShellPromptIntegrationPreservesCustomPromptAndExitStatus`，它们只在 Windows 编译。
 
 ## 适用范围
 

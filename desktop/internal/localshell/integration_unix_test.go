@@ -157,8 +157,8 @@ func TestIntegrationStartsOnlyBashAndZshWithATokenTheScriptCanCarry(t *testing.T
 	if !strings.Contains(args[1], `exec "$1"`) || strings.Contains(args[1], "mktemp") {
 		t.Fatalf("sh does not become the shell in the directory it was given: %q", args[1])
 	}
-	if !strings.Contains(args[1], ";motty=Tok-en_2") || strings.Contains(args[1], "__MOTTY_SUFFIX__") {
-		t.Fatalf("the script does not carry the token: %q", args[1])
+	if strings.Contains(strings.Join(args, " "), "Tok-en_2") {
+		t.Fatal("the session token reached the process command line")
 	}
 }
 
@@ -202,6 +202,10 @@ func TestIntegratedShellReportsPromptsAndCommands(t *testing.T) {
 				t.Fatalf("the shell did not announce command-start reporting: %q", s.output)
 			}
 			busyWithin(t, s.shell, false)
+			s.run("env | grep -q 'pty-test-''token'; echo inherited=$?\r", 1, "inherited=")
+			if !strings.Contains(s.output, "inherited=1\r\n") {
+				t.Fatal("child environment contains prompt token")
+			}
 
 			s.run("false\r", 1, "")
 			if s.lastExit() != 1 {
@@ -585,6 +589,19 @@ func TestClosingAShellDuringItsStartupRemovesItsPrivateDirectory(t *testing.T) {
 				t.Fatalf("the startup directory is not there while the startup runs: %v, %v", files, err)
 			}
 
+			if err := filepath.WalkDir(runtimeDir, func(path string, entry os.DirEntry, err error) error {
+				if err != nil || entry.IsDir() {
+					return err
+				}
+				data, err := os.ReadFile(path)
+				if strings.Contains(string(data), s.token) {
+					t.Errorf("prompt token written to startup file %s", entry.Name())
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+
 			s.shell.Close()
 			select {
 			case <-s.shell.Done():
@@ -616,7 +633,10 @@ func TestIntegratedBashDebugTrapReportsEachCommandLineOnce(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return Config{Shell: "/bin/sh", Args: integrationArgsWith(program, true, "debug-trap-token", dir), Env: env}
+				// This fixture starts sh directly rather than through the FD 3 backend.
+				args := integrationArgsWith(program, true, "debug-trap-token", dir)
+				args[1] = strings.Replace(args[1], "IFS= read -r _motty_token <&3\nexec 3<&-", "_motty_token=debug-trap-token", 1)
+				return Config{Shell: "/bin/sh", Args: args, Env: env}
 			}, program, profile.text)
 		})
 	}

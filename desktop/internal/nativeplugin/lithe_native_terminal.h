@@ -158,6 +158,10 @@ typedef struct LitheTerminalCaretV1 {
  *                 "thick"); "" is a block and the normal thickness
  *   scrollback    lines to keep
  *   behavior      disableClickMove, optionAsMeta, disableWordWrap
+ *                 promptToken (optional, initial configure only): opaque OSC
+ *                 133 marker binding for this stream, 1..128 ASCII letters,
+ *                 digits, '-' or '_'. Never log, persist, display or forward.
+ *                 Later appearance changes do not replace this binding.
  *
  * caret tells where an input method composes: the cursor's cell, and as many
  * more to its right as the running composition takes. The host asks with each

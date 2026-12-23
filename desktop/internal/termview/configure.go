@@ -53,9 +53,10 @@ type configurationCursor struct {
 }
 
 type configurationBehavior struct {
-	NoClickMove  bool `json:"disableClickMove,omitempty"`
-	OptionAsMeta bool `json:"optionAsMeta,omitempty"`
-	WordWrapOff  bool `json:"disableWordWrap,omitempty"`
+	PromptToken  string `json:"promptToken,omitempty"` // mount only, never part of style or preferences
+	NoClickMove  bool   `json:"disableClickMove,omitempty"`
+	OptionAsMeta bool   `json:"optionAsMeta,omitempty"`
+	WordWrapOff  bool   `json:"disableWordWrap,omitempty"`
 }
 
 func (a style) configuration(scrollback int) configuration {
@@ -130,7 +131,7 @@ func (v *View) SetCell(width, height float32) {
 // configure sends the provider the appearance in use when it differs from the last one it was
 // given. A provider that has no use for it, or that refuses it, keeps drawing with what it has:
 // neither is a reason to end the program that runs in the terminal.
-func (v *View) configure() {
+func (v *View) configure(promptToken string) {
 	next := style{look: v.look, font: v.font, cellW: v.cellW, cellH: v.cellH, cursor: v.cursor, options: v.options}
 	// The launch reads the one and Shortcut the other; the provider has no part in either.
 	next.options.PlainShell, next.options.CtrlVSendsToProgram = false, false
@@ -138,7 +139,9 @@ func (v *View) configure() {
 		return
 	}
 	v.sent, v.configured = next, true
-	data, err := json.Marshal(next.configuration(v.cfg.Scrollback))
+	config := next.configuration(v.cfg.Scrollback)
+	config.Behavior.PromptToken = promptToken
+	data, err := json.Marshal(config)
 	if err == nil {
 		err = v.native.Configure(data)
 	}

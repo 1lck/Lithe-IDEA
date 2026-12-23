@@ -47,7 +47,7 @@ func (v *View) Hide() error {
 	// Notify only once the provider knows that it must not repaint. A hidden
 	// program can still ask about the background through its stream.
 	if v.running && v.sent.look != v.look {
-		v.configure()
+		v.configure("")
 	}
 	return nil
 }
@@ -62,7 +62,7 @@ func (v *View) Layout(area gfx.Rect, scale float32, focused bool) error {
 		scale = 1
 	}
 	dimension := func(n float32) uint32 { return uint32(max(1, math.Round(float64(n)))) }
-	v.configure()
+	v.configure("")
 	origin := func(n float32) float32 {
 		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
 			return 0

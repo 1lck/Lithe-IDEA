@@ -56,7 +56,7 @@ func startBackend(config Config) (backend, error) {
 			return backend{}, err
 		}
 	} else {
-		config = integrateWindowsShell(config, program, environmentValue(environment, "PROMPT"))
+		config = integrateWindowsShell(config, program)
 	}
 
 	var inRead, inWrite, outRead, outWrite windows.Handle

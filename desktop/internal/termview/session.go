@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -86,11 +87,12 @@ func (v *View) settle() bool {
 			v.fail(o.err)
 			return true
 		}
-		if err := v.mount(o.required); err != nil {
+		c := v.shellConfig()
+		if err := v.mount(o.required, c.PromptToken); err != nil {
 			v.fail(err)
 			return true
 		}
-		v.launch()
+		v.launch(c)
 		return true
 	}
 	if l := v.launching; l != nil {
@@ -104,7 +106,7 @@ func (v *View) settle() bool {
 	return false
 }
 
-func (v *View) mount(required nativeplugin.TerminalFeatures) error {
+func (v *View) mount(required nativeplugin.TerminalFeatures, promptToken string) error {
 	if v.native == nil {
 		return ErrNoProvider
 	}
@@ -123,7 +125,7 @@ func (v *View) mount(required nativeplugin.TerminalFeatures) error {
 	}
 	// Ahead of the first viewport: the cell decides the grid the shell starts with.
 	v.configured = false
-	v.configure()
+	v.configure(promptToken)
 	initial := v.viewport
 	initial.Visible, initial.Focused = false, false
 	if err := v.native.Viewport(initial); err != nil {
@@ -146,22 +148,28 @@ func (v *View) mount(required nativeplugin.TerminalFeatures) error {
 	return v.stream.ctx.Err()
 }
 
-func (v *View) launch() {
-	s := v.stream
-	l := &launch{done: make(chan struct{}), cols: s.cols, rows: s.rows}
-	v.launching = l
+// Decide integration once per mount, before either side sees any stream bytes.
+func (v *View) shellConfig() localshell.Config {
 	c := localshell.Config{
-		Cols: s.cols, Rows: s.rows, Shell: v.cfg.Shell, Dir: v.cfg.Dir,
+		Shell: v.cfg.Shell, Dir: v.cfg.Dir,
 		Env: v.cfg.Env, Unset: v.cfg.Unset, Args: v.cfg.Args, RawCommandLine: v.cfg.RawCommandLine,
-		Notify: s.ready, Degraded: func(err error) { l.degraded = append(l.degraded, err) },
 	}
-	start, remote, legacy, notify := v.cfg.start, v.cfg.OpenStream, v.cfg.Open, v.cfg.Notify
-	if remote == nil && legacy == nil && c.Args == nil && c.RawCommandLine == "" {
+	if v.cfg.OpenStream == nil && v.cfg.Open == nil && c.Args == nil && c.RawCommandLine == "" {
 		c.Args = localshell.ArgsFor(c.Shell)
-		if c.Args == nil && !v.options.PlainShell {
+		if c.Args == nil && !v.options.PlainShell && !strings.EqualFold(filepath.Base(c.Shell), "cmd.exe") {
 			c.PromptToken = rand.Text()
 		}
 	}
+	return c
+}
+
+func (v *View) launch(c localshell.Config) {
+	s := v.stream
+	l := &launch{done: make(chan struct{}), cols: s.cols, rows: s.rows}
+	v.launching = l
+	c.Cols, c.Rows, c.Notify = s.cols, s.rows, s.ready
+	c.Degraded = func(err error) { l.degraded = append(l.degraded, err) }
+	start, remote, legacy, notify := v.cfg.start, v.cfg.OpenStream, v.cfg.Open, v.cfg.Notify
 	run := func() {
 		switch {
 		case s.ctx.Err() != nil:
