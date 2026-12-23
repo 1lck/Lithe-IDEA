@@ -4,7 +4,7 @@
   "group": "诊断与日志",
   "capability": "在问题面板按文件和严重程度浏览诊断，筛选后预览并跳转到源码。",
   "owner": "Diagnostics",
-  "verification": "由合成语言服务报告项目内多个文件的诊断，检查项目与当前文件分页、严重程度筛选、分组折叠和共享文档预览；双击或回车跳到诊断位置。",
+  "verification": "由合成语言服务报告项目内多个文件的诊断，检查项目与当前文件分页、严重程度筛选、分组折叠和共享文档预览；切换文档只读状态应同步已绑定的可编辑源码预览（锁定后不可编辑、解锁后恢复双向同步）；双击或回车跳到诊断位置。",
   "notes": "问题面板尚无快速修复灯泡与更多操作菜单；诊断内容来自语言服务或其他通用提供者。",
   "macos": {
     "implementationStatus": "partial",
@@ -15,6 +15,8 @@
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/problems_preview.go",
       "desktop/internal/workbench/source_preview.go",
+      "desktop/internal/workbench/status_items.go",
+      "desktop/internal/workbench/status_items_test.go",
       "desktop/internal/workbench/problems_test.go"
     ]
   },
@@ -27,6 +29,8 @@
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/problems_preview.go",
       "desktop/internal/workbench/source_preview.go",
+      "desktop/internal/workbench/status_items.go",
+      "desktop/internal/workbench/status_items_test.go",
       "desktop/internal/workbench/problems_test.go"
     ]
   },
@@ -39,6 +43,8 @@
       "desktop/internal/workbench/problems_view.go",
       "desktop/internal/workbench/problems_preview.go",
       "desktop/internal/workbench/source_preview.go",
+      "desktop/internal/workbench/status_items.go",
+      "desktop/internal/workbench/status_items_test.go",
       "desktop/internal/workbench/problems_test.go"
     ]
   },

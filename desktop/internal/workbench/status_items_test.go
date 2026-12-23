@@ -1,9 +1,13 @@
 package workbench
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
@@ -88,5 +92,69 @@ func TestToggleLineEndingNormalizesLoneCRAndForcesFullLSPSync(t *testing.T) {
 				t.Fatalf("after second toggle text = %q, want %q", got, tc.wantSecond)
 			}
 		})
+	}
+}
+
+func TestToggleReadOnlySyncsEditableSourcePreview(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	path := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(path, []byte("zero\none\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, path)
+	h.settle()
+	d := p.docs.byPath(path)
+	if d == nil || d.tabless {
+		t.Fatal("the file did not open in a tab")
+	}
+	h.app.pluginDiagnostics = map[string]*plugindiag.Set{"demo": problemSet(t,
+		plugindiag.Diagnostic{FileKey: path, DisplayPath: "a.txt", Line: 0, Column: 0, Severity: plugindiag.SeverityError, Message: "broken"},
+	)}
+	h.app.markProblemsChanged()
+	h.app.problems.show, h.app.problems.project = true, true
+	openProblemsPanel(t, h)
+	preview := &h.app.problems.preview
+	h.clickNamed(problemsRowNamed(t, h, problemsDiagnosticRow(t, h, "broken")))
+	awaitDocumentState(t, h, func() bool { return preview.view != nil && preview.doc == d })
+	if d.view.ReadOnly() || preview.view.ReadOnly() {
+		t.Fatalf("initial readOnly = doc:%v preview:%v, want false/false", d.view.ReadOnly(), preview.view.ReadOnly())
+	}
+
+	h.app.toggleReadOnly(d)
+	if !d.view.ReadOnly() || !preview.view.ReadOnly() {
+		t.Fatalf("after locking readOnly = doc:%v preview:%v, want true/true", d.view.ReadOnly(), preview.view.ReadOnly())
+	}
+	h.click(center(h.hit(preview.hit)))
+	preview.view.GoToLine(1)
+	if err := h.driver.Type("X"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := d.view.TextSnapshot().String(); got != "zero\none\n" || d.dirty() {
+		t.Fatalf("typing in locked preview changed document to %q (dirty=%v)", got, d.dirty())
+	}
+	if got := preview.view.TextSnapshot().String(); got != "zero\none\n" {
+		t.Fatalf("typing in locked preview changed preview text to %q", got)
+	}
+
+	h.app.toggleReadOnly(d)
+	if d.view.ReadOnly() || preview.view.ReadOnly() {
+		t.Fatalf("after unlocking readOnly = doc:%v preview:%v, want false/false", d.view.ReadOnly(), preview.view.ReadOnly())
+	}
+	d.view.ApplyEdit(editorview.Edit{Text: "// "}, true)
+	if got := preview.view.TextSnapshot().String(); got != "// zero\none\n" {
+		t.Fatalf("edit in unlocked document did not mirror into preview: %q", got)
+	}
+	h.click(center(h.hit(preview.hit)))
+	preview.view.GoToLine(2)
+	if err := h.driver.Type("Y"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if got := d.view.TextSnapshot().String(); got != "// zero\nYone\n" {
+		t.Fatalf("typing in unlocked preview = %q, want %q", got, "// zero\nYone\n")
 	}
 }
