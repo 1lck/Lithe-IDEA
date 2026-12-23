@@ -71,6 +71,10 @@ static int32_t on_text(uint64_t owner, uint64_t generation, const VivaTextEvent 
     return t->stream.write(t->owner, (const uint8_t *)e->text.data, e->text.len, &n);
 }
 
+static int32_t on_scroll(uint64_t owner, uint64_t generation, const VivaScrollEvent *e, void *user) {
+    return 1;
+}
+
 static VivaStatus draw(VivaCtx ctx, void *p) {
     Term *t = p;
     VivaDrawArgs d = {.size = sizeof d, .on_paint = paint, .user = t, .owner = t->owner, .generation = t->generation};
@@ -84,7 +88,7 @@ static VivaStatus draw(VivaCtx ctx, void *p) {
     if (rc != VIVA_OK) return rc;
     const VivaStr label = {"Terminal", 8, 0};
     VivaControlArgs c = {.size = sizeof c, .key = 1, .role = VIVA_ROLE_TERMINAL, .label = &label, .on_key = on_key, .key_user = t,
-        .on_text = on_text, .text_user = t, .owner = t->owner, .generation = t->generation, .text_flags = VIVA_CONTROL_TEXT_NAVIGATION_KEYS};
+        .on_text = on_text, .text_user = t, .on_scroll = on_scroll, .scroll_user = t, .owner = t->owner, .generation = t->generation, .text_flags = VIVA_CONTROL_TEXT_NAVIGATION_KEYS};
     uint32_t state = 0;
     return viva_control(t->call, ctx, &c, &state);
 }
@@ -122,6 +126,8 @@ static int32_t pump(void *p, uint32_t events, uint32_t budget) {
             } else if (data[i] == '!') {
                 char event[32];
                 for (int k = 0; k < 100; k++) t->host.emit(t->owner, (const uint8_t *)event, (uint32_t)snprintf(event, sizeof event, "{\"n\":%d}", k));
+            } else if (data[i] == '#') { /* show the width, which decides what a program printed */
+                t->len += (uint32_t)snprintf(t->line + t->len, sizeof t->line - t->len, "%u;", t->view.width);
             } else if (data[i] == '\n') {
                 t->len = 0;
             } else if (t->len < sizeof t->line) {

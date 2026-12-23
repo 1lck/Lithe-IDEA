@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/event.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
@@ -41,8 +42,8 @@ static LitheTerminalExtrasV1 extras;
 
 static Buf incoming, output, replies, frame, last_frame, layers, text_value;
 static size_t output_at;
-static uint32_t taken, replay, room = PROC_WRITE_WINDOW;
-static bool started, closing, ended, end_seen, replaying, stalled, blocked, progressed;
+static uint32_t taken, room = PROC_WRITE_WINDOW, grid[4];
+static bool started, closing, ended, end_seen, replaying, resized, stalled, blocked, progressed;
 static bool dirty, unshown, waiting_for_cell, failed;
 static LitheViewportV1 view;
 static uint32_t look, ops, clips, unsupported;
@@ -57,12 +58,25 @@ static uint32_t cell_at;
 
 static int64_t clock_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
+/* A large buffer comes from the system and not from malloc, which would keep the
+ * megabytes of every flood of output after it is freed. */
+enum { SMALL = 64 << 10 };
+
+static void release(Buf *b) {
+    if (b->cap > SMALL) munmap(b->p, b->cap);
+    else free(b->p);
+}
+
 static void reserve(Buf *b, size_t more) {
     if (b->cap - b->n >= more) return;
-    size_t cap = b->cap ? b->cap : 4096;
-    while (cap - b->n < more) cap *= 2;
-    if (!(b->p = realloc(b->p, cap))) _exit(70);
-    b->cap = cap;
+    Buf next = {.n = b->n, .cap = b->cap ? b->cap : 4096};
+    while (next.cap - next.n < more) next.cap *= 2;
+    if (next.cap > SMALL) next.p = mmap(NULL, next.cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    else next.p = malloc(next.cap);
+    if (!next.p || next.p == MAP_FAILED) _exit(70);
+    if (b->n) memcpy(next.p, b->p, b->n);
+    release(b);
+    *b = next;
 }
 
 static void put(Buf *b, const void *data, size_t n) {
@@ -76,8 +90,8 @@ static void put32(Buf *b, uint32_t v) { put(b, &v, sizeof v); }
 
 /* Keep what an ordinary turn needs and give the rest back. */
 static void trim(Buf *b) {
-    if (b->n || b->cap <= 64 << 10) return;
-    free(b->p);
+    if (b->n || b->cap <= SMALL) return;
+    release(b);
     *b = (Buf){0};
 }
 
@@ -138,7 +152,6 @@ static int32_t host_read(uint64_t binding, uint8_t *dst, uint32_t cap, uint32_t 
     if (binding != OWNER || !pthread_main_np() || !started) return LITHE_TERM_GONE;
     if (!dst || !cap || cap > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
     size_t have = output.n - output_at;
-    if (replaying && have > replay) have = replay; /* what follows has to be answered again */
     if (!have) {
         if (!ended || replaying) return LITHE_TERM_LATER;
         end_seen = true;
@@ -147,8 +160,7 @@ static int32_t host_read(uint64_t binding, uint8_t *dst, uint32_t cap, uint32_t 
     if (have > cap) have = cap;
     memcpy(dst, output.p + output_at, have);
     output_at += have;
-    if (replaying) replay -= (uint32_t)have;
-    taken += (uint32_t)have;
+    if (!replaying) taken += (uint32_t)have;
     progressed = true;
     *n = (uint32_t)have;
     return LITHE_TERM_OK;
@@ -178,7 +190,9 @@ static int32_t host_resize(uint64_t binding, uint32_t cols, uint32_t rows, uint3
     if (binding != OWNER || !pthread_main_np() || closing || !atomic_load(&bound)) return LITHE_TERM_GONE;
     if (!cols || !rows || cols > 32767 || rows > 32767 || !width || !height) return LITHE_TERM_INVALID;
     uint32_t size[] = {cols, rows, width, height};
-    message(PROC_RESIZE, 0, size, sizeof size, NULL, 0);
+    memcpy(grid, size, sizeof grid);
+    resized = replaying; /* the shell went through these sizes already and needs the last one only */
+    if (!replaying) message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
     return LITHE_TERM_OK;
 }
 
@@ -365,7 +379,7 @@ static int32_t host_call(uint64_t ctx, uint32_t op, const void *args, void *out)
 /* One frame at a time: the next one is drawn once the desktop took this one, so a
  * flood of output costs as many frames as the desktop shows and not more. */
 static void draw(void) {
-    if (!started || !dirty || !view.visible || unshown || failed || closing) return;
+    if (!started || !dirty || !view.visible || replaying || unshown || failed || closing) return;
     dirty = has_draw = has_control = waiting_for_cell = false;
     next_frame = 0;
     ops = clips = unsupported = 0;
@@ -419,12 +433,12 @@ static void draw(void) {
  * library has not refused, WRITABLE once after a refused write, TICK after a wake. */
 
 static bool readable(void) {
-    if (stalled || (replaying && !replay)) return false;
+    if (stalled) return false;
     return output.n > output_at || (ended && !end_seen);
 }
 
 static bool can_pump(void) {
-    return started && !failed && (atomic_load(&woken) || readable() || (blocked && room) || (replaying && !replay));
+    return started && !failed && (atomic_load(&woken) || readable() || (blocked && room));
 }
 
 static void pump(void) {
@@ -447,8 +461,6 @@ static void pump(void) {
         else if (events & LITHE_TERM_READABLE) stalled = true;
         if (rc != LITHE_TERM_OK && rc != LITHE_TERM_LATER && !(rc == LITHE_TERM_EOF && end_seen)) fail("could not process output", rc);
     }
-    /* A library may parse what it read in a later turn, and says so with a wake. */
-    if (replaying && !replay && !atomic_load(&woken)) replaying = stalled = false;
     /* While output keeps coming the library may never catch up entirely. */
     if (output_at && output_at >= output.n - output_at) {
         memmove(output.p, output.p + output_at, output.n -= output_at);
@@ -459,6 +471,12 @@ static void pump(void) {
         message(PROC_TAKEN, 0, &taken, sizeof taken, NULL, 0);
         taken = 0;
     }
+}
+
+/* Lets the library finish what arrived. It may parse what it read in a later turn, and
+ * says so with a wake, but one that wakes itself all the time is not waited for. */
+static void drain(void) {
+    for (int idle = 0; idle < 64 && !failed && started && (readable() || atomic_load(&woken)); idle = progressed ? 0 : idle + 1) pump();
 }
 
 /* Requests. */
@@ -580,7 +598,7 @@ static void send_text(uint32_t id, const uint8_t *p, uint32_t n) {
             Buf value = {0};
             uint32_t len = next.value.data ? next.value.len : 0;
             put(&value, next.value.data, len < 64 << 10 ? len : 64 << 10);
-            free(text_value.p);
+            release(&text_value);
             text_value = value;
             text_state = next;
             text_state.value = (VStr){(const char *)text_value.p, (uint32_t)text_value.n, 0};
@@ -608,9 +626,7 @@ static int32_t act(int32_t (*action)(void *)) {
     return rc;
 }
 
-static int32_t start(uint32_t again) {
-    replay = again;
-    replaying = again != 0;
+static int32_t start(void) {
     started = true;
     dirty = true;
     return terminal.start(instance, (const uint8_t *)"{}", 2);
@@ -636,6 +652,11 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         return reply(h->id, rc, &terminal.features, sizeof terminal.features, NULL, 0);
     }
     if (!atomic_load(&bound)) return reply(h->id, LITHE_TERM_GONE, NULL, 0, NULL, 0);
+    /* What happened after some output must not overtake it now. The desktop does not
+     * hold back what it plays again, so this also bounds the output that waits here. */
+    if (replaying && (h->type != PROC_OUTPUT || output.n - output_at >= PROC_READ_WINDOW)) drain();
+    /* The first frame declares what takes the input. Someone may have typed before it. */
+    if (!control.size && h->type >= PROC_KEY && h->type <= PROC_TEXT) draw();
     switch (h->type) {
     case PROC_CONFIGURE:
         rc = terminal.configure ? terminal.configure(instance, p, n) : LITHE_TERM_UNSUPPORTED;
@@ -648,7 +669,7 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         rc = extras.prefill ? extras.prefill(instance, p, n) : LITHE_TERM_UNSUPPORTED;
         break;
     case PROC_START:
-        rc = start(word(p, n, 0));
+        rc = start();
         break;
     case PROC_OUTPUT:
         put(&output, p, n);
@@ -701,6 +722,12 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         break;
     case PROC_SYNC:
         break;
+    case PROC_REPLAY:
+        replaying = word(p, n, 0);
+        if (!replaying && resized) message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
+        resized = stalled = false;
+        dirty = true;
+        return;
     default:
         _exit(64); /* the desktop does not speak this protocol */
     }
@@ -814,7 +841,7 @@ __attribute__((constructor)) static void lithe_terminal_process(int argc, char *
     struct pollfd wait[] = {{PROC_SOCKET, POLLIN, 0}, {wake_pipe[0], POLLIN, 0}};
     for (;;) {
         /* Work left over from the last turn runs at once, but only after new input. */
-        bool more = can_pump() || (dirty && started && view.visible && !unshown && !failed && !closing);
+        bool more = can_pump() || (dirty && started && view.visible && !replaying && !unshown && !failed && !closing);
         if (poll(wait, 2, more ? 0 : until_next_frame()) < 0 && errno != EINTR) _exit(71);
         if (wait[1].revents) {
             char drop[16];

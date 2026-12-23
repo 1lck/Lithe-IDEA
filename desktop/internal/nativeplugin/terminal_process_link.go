@@ -55,6 +55,7 @@ const (
 	procClear      = C.PROC_CLEAR
 	procBeginClose = C.PROC_BEGIN_CLOSE
 	procSync       = C.PROC_SYNC
+	procReplay     = C.PROC_REPLAY
 
 	procReply     = C.PROC_REPLY
 	procTaken     = C.PROC_TAKEN
@@ -99,6 +100,7 @@ type terminalLink struct {
 	err     error
 
 	outMu  sync.Mutex
+	replay func(io.Writer) error // goes out before out
 	out    []byte
 	queued chan struct{}
 
@@ -113,6 +115,7 @@ type terminalLink struct {
 	stuck    bool
 	hang     *time.Timer
 	waiting  uint32
+	parting  uint32 // the question whose answer goes to the inbox
 	answer   *terminalAnswer
 	answered chan struct{}
 
@@ -127,6 +130,7 @@ type terminalInbox struct {
 	cells  []terminalCell
 	events []json.RawMessage
 	taken  int
+	parted *terminalAnswer
 	failed error
 }
 
@@ -247,6 +251,31 @@ func (l *terminalLink) send(kind, id uint32, parts ...[]byte) {
 	}
 }
 
+// play sends what an earlier process got. Call it before anything else is sent. It is
+// written as it is read, because it can be far more than the socket takes at once.
+func (l *terminalLink) play(replay func(io.Writer) error) {
+	l.outMu.Lock()
+	l.replay = func(w io.Writer) error {
+		if _, err := w.Write(appendMessage(nil, procReplay, appendWords(nil, 1))); err != nil {
+			return err
+		}
+		return replay(w)
+	}
+	l.outMu.Unlock()
+	l.send(procReplay, 0, appendWords(nil, 0))
+}
+
+// part asks the last question before the process may go. The answer arrives in the inbox.
+func (l *terminalLink) part(kind uint32, parts ...[]byte) {
+	if l.lastID == math.MaxUint32 {
+		l.lastID = 0
+	}
+	l.mu.Lock()
+	l.parting = l.lastID + 1
+	l.mu.Unlock()
+	l.ask(0, false, kind, parts...)
+}
+
 // ask sends a question and waits up to limit for the answer. The frame that shows
 // its effect arrives before the answer. While an earlier question is overdue the
 // process gets no second chance to hold up the UI thread, unless the caller insists.
@@ -331,10 +360,17 @@ func (l *terminalLink) write() {
 			return
 		}
 		l.outMu.Lock()
-		data := l.out
-		l.out = nil
+		data, replay := l.out, l.replay
+		l.out, l.replay = nil, nil
 		l.outMu.Unlock()
-		if _, err := l.socket.Write(data); err != nil {
+		var err error
+		if replay != nil {
+			err = replay(l.socket)
+		}
+		if err == nil {
+			_, err = l.socket.Write(data)
+		}
+		if err != nil {
 			// log-exempt: 同因收尾失败：the reader sees the same end of the socket and reports it.
 			return
 		}
@@ -411,26 +447,41 @@ func (l *terminalLink) finish(err error) {
 	l.wake()
 }
 
+// answers ends the wait for a question. It reports false when nothing was asked.
+func (l *terminalLink) answers(id uint32, status int32, body []byte) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.asked--; l.asked > 0 {
+		l.hang.Reset(terminalHangLimit)
+	} else {
+		l.hang.Stop()
+	}
+	if l.asked < 0 {
+		return false
+	}
+	if id != 0 && id == l.waiting {
+		l.answer = &terminalAnswer{status, bytes.Clone(body)}
+		l.answered <- struct{}{}
+	}
+	return true
+}
+
 // receive runs on the reader. Decoding happens here and not on the UI thread, and
 // nothing that arrives is trusted: a malformed message ends the process.
 func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error {
 	m := wireReader{data: body}
 	switch kind {
 	case procReply:
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		if l.asked--; l.asked > 0 {
-			l.hang.Reset(terminalHangLimit)
-		} else {
-			l.hang.Stop()
-		}
-		if l.asked < 0 {
+		if !l.answers(id, status, body) {
 			return errTerminalMessage
 		}
-		if id == l.waiting {
-			l.answer = &terminalAnswer{status, bytes.Clone(body)}
-			l.answered <- struct{}{}
-		}
+		l.arrive(func(box *terminalInbox) bool {
+			if id == 0 || id != l.parting {
+				return false
+			}
+			box.parted = &terminalAnswer{status, bytes.Clone(body)}
+			return true
+		})
 	case procTaken:
 		n := m.u32()
 		l.arrive(func(box *terminalInbox) bool { box.taken += int(n); return l.starved })

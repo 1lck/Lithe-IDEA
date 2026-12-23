@@ -29,7 +29,7 @@ enum {
     PROC_CONFIGURE,    /* JSON */
     PROC_VIEWPORT,     /* u32 width, height, visible, width_px, height_px, focused; f32 scale, origin_x, origin_y */
     PROC_PREFILL,      /* text */
-    PROC_START,        /* u32: the first bytes of output are shown again, without answering them */
+    PROC_START,
     PROC_OUTPUT,       /* bytes of the shell */
     PROC_OUTPUT_END,
     PROC_PASSED_ON,    /* u32: bytes of PROC_INPUT the shell took */
@@ -46,6 +46,7 @@ enum {
     PROC_CLEAR,
     PROC_BEGIN_CLOSE,  /* u32 reason */
     PROC_SYNC,
+    PROC_REPLAY,       /* u32: 1 before messages an earlier process already got, 0 after them */
     /* From the process. */
     PROC_REPLY = 64,   /* status; the payload depends on the request */
     PROC_TAKEN,        /* u32: bytes of PROC_OUTPUT the library read */

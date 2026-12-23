@@ -254,19 +254,21 @@ func TestTerminalProcessFlood(t *testing.T) {
 
 func TestTerminalProcessCrash(t *testing.T) {
 	kill := func(s *processTerminal) { checkTerminal(t, s.link.command.Process.Kill()) }
+	size := func(rows uint32) [4]uint32 { return [4]uint32{80, rows, 1280, 480} }
 	for _, tc := range []struct {
 		name     string
 		crash    func(*processTerminal)
 		restarts int
 		after    string
+		sizes    [][4]uint32
 	}{
 		// The picture before the crash comes back and the program's question is not
 		// answered a second time.
-		{"killed", kill, 1, "beforemore"},
-		{"key", func(s *processTerminal) { s.keyEvent(gfx.KeyEvent{Text: fixtureKill}) }, 1, "beforemore"},
+		{"killed", kill, 1, "beforemore", nil},
+		{"key", func(s *processTerminal) { s.keyEvent(gfx.KeyEvent{Text: fixtureKill}) }, 1, "beforemore", nil},
 		// Output that crashes the library does so again when it is shown again, and
-		// is left out the second time.
-		{"output", func(s *processTerminal) { s.output = []byte(fixtureSegfault) }, 2, "more"},
+		// is left out the second time. The program then has to draw its screen again.
+		{"output", func(s *processTerminal) { s.output = []byte(fixtureSegfault) }, 2, "more", [][4]uint32{size(11), size(12)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := startProcessTerminal(t)
@@ -276,8 +278,7 @@ func TestTerminalProcessCrash(t *testing.T) {
 			tc.crash(s)
 			s.until("a new process", func() bool { return s.restarts == tc.restarts && s.link != nil })
 			s.show("more", tc.after)
-			s.until("the shell's size", func() bool { return len(s.sizes) > 1 })
-			if smaller, last := s.sizes[0], s.sizes[len(s.sizes)-1]; smaller != [4]uint32{80, 11, 1280, 480} || last != [4]uint32{80, 12, 1280, 480} {
+			if !slices.Equal(s.sizes, tc.sizes) {
 				t.Fatalf("the shell got the sizes %v", s.sizes)
 			}
 			if s.keyEvent(gfx.KeyEvent{Text: "k"}); s.typed != "answer" && s.typed != "answerk" {
