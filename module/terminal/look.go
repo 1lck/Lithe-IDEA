@@ -65,7 +65,7 @@ func defaultLook() look {
 // parseLook reads the object configure documents in lithe_native_terminal.h.
 // A missing or unusable member keeps the default; only a document that is no
 // JSON object is refused.
-func parseLook(data []byte) (look, bool) {
+func parseLook(data []byte) (look, string, bool) {
 	l := defaultLook()
 	var c struct {
 		Colors struct {
@@ -79,10 +79,13 @@ func parseLook(data []byte) (look, bool) {
 		}
 		Cursor     struct{ Shape, Thickness string }
 		Scrollback *int
-		Behavior   struct{ DisableClickMove, OptionAsMeta, DisableWordWrap bool }
+		Behavior   struct {
+			DisableClickMove, OptionAsMeta, DisableWordWrap bool
+			PromptToken                                     string
+		}
 	}
 	if json.Unmarshal(data, &c) != nil {
-		return l, false
+		return l, "", false
 	}
 	if color, ok := hexColor(c.Colors.Background); ok {
 		l.ground = color
@@ -133,7 +136,11 @@ func parseLook(data []byte) (look, bool) {
 	}
 	l.noClickMove, l.optionAsMeta = c.Behavior.DisableClickMove, c.Behavior.OptionAsMeta
 	l.noWrap = c.Behavior.DisableWordWrap
-	return l, true
+	token := c.Behavior.PromptToken
+	if len(token) > 128 || strings.Trim(token, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		token = ""
+	}
+	return l, token, true
 }
 
 // hexColor reads #rrggbb, opaque, or #rrggbbaa.

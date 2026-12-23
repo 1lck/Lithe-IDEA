@@ -16,7 +16,7 @@ func TestPlainShellStartsTheUsersShellWithoutIntegration(t *testing.T) {
 	view.SetOptions(Options{PlainShell: true})
 	view.ensureStarted()
 	if started.PromptToken != "" {
-		t.Fatalf("the plain shell started with token %q", started.PromptToken)
+		t.Fatal("the plain shell started with a token")
 	}
 
 	view.SetOptions(Options{})

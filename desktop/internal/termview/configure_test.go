@@ -19,6 +19,7 @@ func lastConfig(t *testing.T, p *peer) configuration {
 	if err := json.Unmarshal(p.configs[len(p.configs)-1], &got); err != nil {
 		t.Fatal(err)
 	}
+	got.Behavior.PromptToken = "" // Never print session metadata in appearance diagnostics.
 	return got
 }
 

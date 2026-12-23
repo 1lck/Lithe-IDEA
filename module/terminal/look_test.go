@@ -53,7 +53,7 @@ const lightLook = `"colors":{"background":"#ffffff80","solid":"#fafbfc","foregro
 "#57606a","#a40e26","#116329","#633c01","#218bff","#a475f9","#3192aa","#8c959f"]}`
 
 func TestParseLook(t *testing.T) {
-	l, valid := parseLook([]byte(`{` + lightLook + `,"font":{"face":7,"size":13,"weight":0.2,"cellWidth":7.5,"cellHeight":20,"ligatures":true},
+	l, _, valid := parseLook([]byte(`{` + lightLook + `,"font":{"face":7,"size":13,"weight":0.2,"cellWidth":7.5,"cellHeight":20,"ligatures":true},
 "cursor":{"shape":"bar","thickness":"thick"},"scrollback":1234,
 "behavior":{"disableClickMove":true,"optionAsMeta":true,"disableWordWrap":true},"later":{"unknown":1}}`))
 	want := defaultLook()
@@ -66,24 +66,24 @@ func TestParseLook(t *testing.T) {
 	if !valid || !reflect.DeepEqual(l, want) || l.ansi[1] != (rgb{0xcf, 0x22, 0x2e}) || l.ansi[15] != (rgb{0x8c, 0x95, 0x9f}) {
 		t.Fatalf("look = %+v (%v)\nwant  %+v", l, valid, want)
 	}
-	if l, valid := parseLook([]byte(`{}`)); !valid || !reflect.DeepEqual(l, defaultLook()) {
+	if l, _, valid := parseLook([]byte(`{}`)); !valid || !reflect.DeepEqual(l, defaultLook()) {
 		t.Fatalf("empty configuration = %+v", l)
 	}
 	// Unusable values keep the defaults, and a cell that was not measured is estimated.
-	l, valid = parseLook([]byte(`{"colors":{"background":"red","ansi":["#1","#010203"]},"font":{"size":20,"weight":-0.3,"cellWidth":-1},"scrollback":-5}`))
+	l, _, valid = parseLook([]byte(`{"colors":{"background":"red","ansi":["#1","#010203"]},"font":{"size":20,"weight":-0.3,"cellWidth":-1},"scrollback":-5}`))
 	if !valid || l.ground != defaultLook().ground || l.ansi[0] != defaultLook().ansi[0] || l.ansi[1] != (rgb{1, 2, 3}) ||
 		l.cellW != 12 || l.cellH != 26 || l.weight != 0 || l.scrollback != 0 {
 		t.Fatalf("partial configuration = %+v (%v)", l, valid)
 	}
 	for _, bad := range []string{"", "[]", "{", `{"font":3}`, "\xff"} {
-		if _, valid := parseLook([]byte(bad)); valid {
+		if _, _, valid := parseLook([]byte(bad)); valid {
 			t.Errorf("accepted %q", bad)
 		}
 	}
 }
 
 func TestLookOfCells(t *testing.T) {
-	l, _ := parseLook([]byte("{" + lightLook + "}"))
+	l, _, _ := parseLook([]byte("{" + lightLook + "}"))
 	dark := defaultLook()
 	bright := term.Indexed(9)
 	for _, tt := range []struct {
@@ -205,8 +205,7 @@ func TestStrokeWeight(t *testing.T) {
 }
 
 func TestOptionsReachTheSession(t *testing.T) {
-	s, h := newGrid(t, 30, 5, `"behavior":{"disableClickMove":true}`)
-	s.screen.SetPromptToken("t")
+	s, h := newGrid(t, 30, 5, `"behavior":{"disableClickMove":true,"promptToken":"t"}`)
 	s.screen.Write([]byte("\x1b]133;C;motty=t\x07\x1b]133;D;0;motty=t\x07\x1b]133;A;motty=t\x07$ \x1b]133;B;motty=t\x07echo hello"))
 	x, y := float32(padX+2*cellWidth+1), float32(padY+5)
 	for range 2 {

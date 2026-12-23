@@ -12,7 +12,7 @@ REV = '44f3d49d5dcdbe554901099c19b717ec682cabae'
 FORK = 'github.com/Lithe-IDEA/viva'
 VERSION = 'v0.7.2-0.20261222104459-' + REV[:12]
 VIVA_SHA = '2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13'
-TERMINAL_SHA = '4fd56c65f86b84de4eef41dabcf848a21c785137bb37fcd22ca4b07eea71f303'
+TERMINAL_SHA = '9ef9081e7f177a70d745e58346d65094adcd7b514d89ab2f96c4e235297b16a5'
 
 
 def verified(path, expected, desktop=False):

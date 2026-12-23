@@ -67,6 +67,25 @@ func startBackend(config Config) (backend, error) {
 	cmd := exec.Command(program, args...)
 	cmd.Dir = dir
 	cmd.Env = env
+	if promptToken != "" {
+		// FD 3 carries one bounded line (at most 129 bytes). Fill the pipe
+		// before launch, without a writer goroutine or a token in argv/env.
+		r, w, err := os.Pipe()
+		if err != nil {
+			removeRuntime()
+			return backend{}, err
+		}
+		defer r.Close()
+		_, err = w.WriteString(promptToken + "\n")
+		if closeErr := w.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			removeRuntime()
+			return backend{}, err
+		}
+		cmd.ExtraFiles = []*os.File{r}
+	}
 	size := &pty.Winsize{Cols: uint16(max(config.Cols, 1)), Rows: uint16(max(config.Rows, 1))}
 	master, err := pty.StartWithSize(cmd, size)
 	if err != nil {

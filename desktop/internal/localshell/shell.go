@@ -62,7 +62,7 @@ type Config struct {
 	Dir string
 	// PromptToken enables prompt and command reports (OSC 133), bound to the
 	// token, for the shells that support them: Bash and Zsh on Unix and in a WSL
-	// distribution, and the prompts alone of PowerShell and cmd.exe on Windows.
+	// distribution, and PowerShell (command starts require PSReadLine).
 	// It applies only when Args is nil. Empty leaves the shell's startup and
 	// prompt untouched.
 	PromptToken string

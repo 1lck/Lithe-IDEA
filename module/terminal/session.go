@@ -59,6 +59,7 @@ type session struct {
 	frame  paintFrame
 	blink  cursorBlink
 
+	configured                      bool
 	started, closing, ended, broken bool
 	pending                         []byte
 	blocked, reading, dirty         bool
@@ -98,10 +99,15 @@ func (s *session) configure(config []byte) int {
 	if s.closing {
 		return gone
 	}
-	next, valid := parseLook(config)
+	next, token, valid := parseLook(config)
 	if !valid {
 		return invalid
 	}
+	// A theme or option change cannot establish or replace shell identity.
+	if !s.started && !s.configured {
+		s.screen.SetPromptToken(token)
+	}
+	s.configured = true
 	s.look = next
 	s.applyLook()
 	s.frame, s.flow.valid = paintFrame{}, false
@@ -272,6 +278,7 @@ func (s *session) beginClose() int {
 }
 
 func (s *session) stop() {
+	s.screen.SetPromptToken("")
 	s.screen.SetReply(nil)
 	s.screen.WaitImages()
 	s.host = nil

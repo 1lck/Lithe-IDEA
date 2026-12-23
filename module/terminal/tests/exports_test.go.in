@@ -226,6 +226,73 @@ func TestPackagedTerminalAppearance(t *testing.T) {
 	}
 }
 
+// A click must travel through Viva and the shared library back to stream.write.
+func TestPackagedTerminalPromptClick(t *testing.T) {
+	check := checkErrors(t)
+	o := packagedTerminal(t)
+	output := "\x1b]133;C;motty=fixture\a\x1b]133;D;0;motty=fixture\a\x1b]133;A;motty=fixture\a$ \x1b]133;B;motty=fixture\aecho hello"
+	o.Stream.Read = func(dst []byte) (int, TerminalStatus) {
+		if output == "" {
+			return 0, TerminalLater
+		}
+		n := copy(dst, output)
+		output = output[n:]
+		return n, TerminalOK
+	}
+	var input strings.Builder
+	o.Stream.Write = func(data []byte) (int, TerminalStatus) {
+		n, _ := input.Write(data)
+		return n, TerminalOK
+	}
+	term, err := OpenTerminal(t.Context(), o)
+	check(err)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer func() { check(term.Close()) }()
+	check(term.Mount())
+	const width, height = 428, 136
+	const font = `"font":{"cellWidth":10,"cellHeight":20}`
+	check(term.Configure(json.RawMessage(`{` + font + `,"behavior":{"promptToken":"fixture"}}`)))
+	v := TerminalViewport{Width: width, Height: height, WidthPX: width, HeightPX: height, Scale: 1}
+	check(term.Viewport(v))
+	check(term.Start(nil))
+	v.Visible, v.Focused = true, true
+	check(term.Viewport(v))
+	check(term.Pump(TerminalReadable, 100000))
+	var drawErr error
+	page := ui.NewPage(ui.PageConfig{View: func() {
+		ui.Column().FillWidth().Grow(1).Children(func() {
+			if drawErr == nil {
+				drawErr = term.View()
+			}
+		})
+	}})
+	s, err := headless.Open(desktop.Configure(page, app.Config{Width: width, Height: height}), nil, headless.Options{})
+	check(err)
+	defer s.Close()
+	check(s.Frame())
+	check(drawErr)
+	caret, err := term.Caret()
+	check(err)
+	if dir := os.Getenv("LITHE_TERMINAL_SCREENSHOTS"); dir != "" {
+		check(os.MkdirAll(dir, 0755))
+		check(s.Screenshot(filepath.Join(dir, "terminal-first-command.png")))
+	}
+	// Click the h of hello, five cells before the caret.
+	check(s.Click(caret.X-4.5*caret.Width, caret.Y+caret.Height/2))
+	check(drawErr)
+	if input.String() != strings.Repeat("\x1b[D", 5) {
+		t.Fatalf("first command click wrote %d bytes, want five left arrows", input.Len())
+	}
+	input.Reset()
+	check(term.Configure(json.RawMessage(`{` + font + `,"behavior":{"disableClickMove":true}}`)))
+	check(s.Click(caret.X-9.5*caret.Width, caret.Y+caret.Height/2))
+	check(drawErr)
+	if input.Len() != 0 {
+		t.Fatal("disabled click wrote to the terminal")
+	}
+}
+
 func TestPackagedTerminalSettings(t *testing.T) {
 	for _, lang := range []string{"en-US", "zh-CN"} {
 		for _, mode := range []string{"dark", "light"} {
