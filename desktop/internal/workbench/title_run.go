@@ -173,10 +173,20 @@ func (a *App) titleStart(p *project, action titleAction) {
 // settleTitleAction asks again for the press that waited, after every answer that can settle
 // the configurations: detection, a model and the configurations.
 func (a *App) settleTitleAction(p *project) {
-	if p == nil || a.project != p || p.runConfigs.pending == titleActionNone {
+	if p == nil || a.project != p {
 		return
 	}
-	a.decideTitleAction(p, p.runConfigs.pending, "settled")
+	if p.runConfigs.pending != titleActionNone {
+		p.runConfigs.pendingCurrentFile = titleActionNone
+		a.decideTitleAction(p, p.runConfigs.pending, "settled")
+		return
+	}
+	if pending := p.runConfigs.pendingCurrentFile; pending != titleActionNone && p.runConfigsSettled() {
+		p.runConfigs.pendingCurrentFile = titleActionNone
+		if !p.safeMode() {
+			a.performCurrentFileAction(p, pending)
+		}
+	}
 }
 
 // decideTitleAction reports the facts a press depends on to Core and does what Core decides:

@@ -383,11 +383,10 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 			s.selected = s.list[0].ID
 		}
 	}
-	if pending := s.pendingCurrentFile; pending != titleActionNone {
+	// Defer draining pendingCurrentFile to settleTitleAction so it waits for
+	// runConfigsSettled() and honors safeMode() consistently.
+	if s.pendingCurrentFile != titleActionNone && (started || a.project != p || p.safeMode()) {
 		s.pendingCurrentFile = titleActionNone
-		if !started && s.pending == titleActionNone && a.project == p {
-			a.performCurrentFileAction(p, pending)
-		}
 	}
 }
 

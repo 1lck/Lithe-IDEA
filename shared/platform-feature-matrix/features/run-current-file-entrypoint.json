@@ -5,7 +5,7 @@
   "capability": "标题栏选择当前文件后，按提供者声明的入口或编辑器动作运行与调试源码。",
   "owner": "Run",
   "verification": "用合成提供者声明当前文件的运行及调试入口，检查首次生成保存配置、复用已改名本机/团队层配置而不重复写盘、Core 选择优先级（选中项、已编辑优先于生成、跳过禁用/不可用、Windows 路径规则）、配置刷新等待、过期结果拒绝、选择错误不重复建项与跨插件调试适配器匹配；移除入口后检查回退到合成编辑器动作，无可用动作时给出原因。",
-  "notes": "优先使用构建提供者入口，其次使用当前文件的编辑器动作；宿主不自行识别具体语言的入口。已接入 Rust Core 纯载荷命令 runConfig.selectContextConfiguration（加入 payloadOnlyCommands，Part of #2651）：发现入口后先通过 Core 匹配当前有效的运行配置（本机、团队层与生成层），复用时不再写盘或覆盖自定义名称，跳过禁用/不可用项，并在配置刷新期间等待（独立 pendingCurrentFile，避免误启动其他配置）以及在文档或配置刷新变化后拒绝过期选择结果；仅在无匹配时创建新本机配置。三平台验证状态保持 pending（当前仅在 macOS arm64 完成无头自动化验证）。",
+  "notes": "优先使用构建提供者入口，其次使用当前文件的编辑器动作；宿主不自行识别具体语言的入口。已接入 Rust Core 纯载荷命令 runConfig.selectContextConfiguration（加入 payloadOnlyCommands，Part of #2651）：发现入口后先通过 Core 匹配当前有效的运行配置（本机、团队层与生成层），复用时不再写盘或覆盖自定义名称，跳过禁用/不可用项，并在构建检测、模型加载与配置刷新期间统一使用独立 pendingCurrentFile（避免误启动标题栏选中的其他配置，并在模型加载失败或切回安全模式时排空清理）以及在文档或配置刷新变化后拒绝过期选择结果；仅在无匹配时创建新本机配置。三平台验证状态保持 pending（当前仅在 macOS arm64 完成无头自动化验证）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

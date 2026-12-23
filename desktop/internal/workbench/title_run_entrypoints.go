@@ -65,7 +65,11 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	}
 	file := filepath.ToSlash(relative)
 	if !p.build.loaded {
-		s.pending = action
+		if s.currentFile {
+			s.pending = action
+		} else {
+			s.pendingCurrentFile = action
+		}
 		a.loadBuildSystems(p)
 		return
 	}
@@ -73,7 +77,11 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	for _, candidate := range candidates {
 		instance := &p.build.instances[candidate.index]
 		if instance.modelLoading || (!instance.modelLoaded && instance.modelError == "") {
-			s.pending = action
+			if s.currentFile {
+				s.pending = action
+			} else {
+				s.pendingCurrentFile = action
+			}
 			if !instance.modelLoading {
 				a.loadBuildModel(p, candidate.index)
 			}
