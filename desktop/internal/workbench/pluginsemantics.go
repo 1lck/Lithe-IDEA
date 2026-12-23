@@ -72,6 +72,10 @@ const (
 	builtinHoverTimeout = 5 * time.Second
 	// maxBuiltinHoverBytes caps document snapshot copies sent to lsp.builtinHover.
 	maxBuiltinHoverBytes = 2 << 20
+	// builtinNavigationTimeout bounds Core's in-memory current-file navigation fallback.
+	builtinNavigationTimeout = 5 * time.Second
+	// maxBuiltinNavigationBytes caps document snapshot copies sent to lsp.builtinNavigation.
+	maxBuiltinNavigationBytes = 2 << 20
 	// semanticEditTimeout bounds snippet conversion and Core's edit validation
 	// when a completion is accepted.
 	semanticEditTimeout = 10 * time.Second
@@ -315,6 +319,7 @@ type pluginSemantics struct {
 	// startingCompletion is the manual request waiting for language-server discovery to finish.
 	startingCompletion *semanticPending
 	startingHover      *semanticPending
+	startingNavigation *semanticPending
 	// merge is the explicit completion whose language-server and provider answers are pending.
 	merge         *completionMergeJoin
 	definition    definitionState
@@ -792,7 +797,7 @@ func (a *App) startPluginLocations(kind semanticKind, p *project, d *document, l
 
 func (a *App) startPluginLocationsWithOrigin(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) {
 	a.cancelContentOpen()
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
 		return
 	}
 	if origin == nil && d.caretView().IsComposing() {
@@ -805,16 +810,27 @@ func (a *App) startPluginLocationsWithOrigin(kind semanticKind, p *project, d *d
 	a.cancelSemanticKind(pluginSemanticHover)
 	a.closeSemanticCompletion()
 	a.closeSemanticDefinition()
-	if kind == pluginSemanticDefinition && a.startProviderDefinition(p, d, line, column) {
+	server, ok := a.semanticServer(d)
+	if !ok {
+		a.cancelSemanticKind(kind)
+		a.semantics.startingNavigation = nil
+		if a.languageServerStarting(d.languageID) {
+			waiting := a.newSemanticPending(kind, p, d, nil, line, column, requireCaret, false)
+			waiting.usages = usages
+			waiting.diffOrigin = origin
+			a.semantics.startingNavigation = waiting
+			return
+		}
+		if kind == pluginSemanticDefinition && a.startProviderDefinition(p, d, line, column) {
+			return
+		}
+		a.startBuiltinNavigation(kind, p, d, line, column, requireCaret, usages, origin)
 		return
 	}
+	a.semantics.startingNavigation = nil
 	if !a.semanticDocumentReady(d) {
 		a.deferSemantic(p, d, func(a *App) { a.startPluginLocationsWithOrigin(kind, p, d, line, column, requireCaret, usages, origin) })
 		a.startDocumentSync(p, d)
-		return
-	}
-	server, ok := a.semanticServer(d)
-	if !ok {
 		return
 	}
 	if !server.isReady() {
@@ -1928,6 +1944,89 @@ func (a *App) startBuiltinHover(p *project, d *document, line, column int, ancho
 	return true
 }
 
+// startBuiltinNavigation asks Core's lsp.builtinNavigation command for current-file
+// definition or reference locations when no language server (or definition provider)
+// serves the file. Unlike hover and completion, it requires an absolute document path
+// because navigation targets, openFileAtPosition, and References preview resolve files
+// by absolute path. It presents targets directly instead of calling DeclarationOrUsages,
+// because no-server responses carry empty URIs.
+func (a *App) startBuiltinNavigation(kind semanticKind, p *project, d *document, line, column int, requireCaret, usages bool, origin *diffSemanticOrigin) bool {
+	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.scratch || d.large || (d.tabless && origin == nil) {
+		return false
+	}
+	if origin == nil && d.caretView().IsComposing() {
+		return false
+	}
+	if origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()) {
+		return false
+	}
+	filePath := strings.TrimSpace(d.path)
+	if filePath == "" || !filepath.IsAbs(filePath) {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinNavigationBytes {
+		return false
+	}
+	a.cancelSemanticKind(kind)
+	a.performed("editor.semantics."+string(kind), surfaceShortcut)
+	pending := a.newSemanticPending(kind, p, d, nil, line, column, requireCaret, false)
+	pending.usages = usages
+	pending.diffOrigin = origin
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	method := kind.method()
+	kernel := a.kernel
+	cancel := a.background(p, builtinNavigationTimeout, func(ctx context.Context) func(*App) {
+		locations, err := kernel.BuiltinNavigation(ctx, core.LspBuiltinNavigationRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+			Method:   method,
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动、编辑或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
+				!a.semanticPositionCurrent(pending, d) ||
+				(origin == nil && d.caretView().IsComposing()) ||
+				(origin != nil && (origin.editor == nil || origin.editor.view == nil || origin.editor.view.IsComposing()))
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置导航。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_navigation", err)
+				}
+				return
+			}
+			if stale {
+				return
+			}
+			if usages {
+				a.presentUsagesAt(p, d, a.usableDefinitionTargets(locations, maxReferenceTargets), len(locations), revision, diffOriginAnchor(origin))
+				return
+			}
+			if kind == pluginSemanticReferences {
+				targets := a.usableDefinitionTargets(locations, maxReferenceTargets)
+				if len(targets) == 0 {
+					a.presentDefinitionTargetsAt(p, d, kind, targets, len(locations), revision, diffOriginAnchor(origin))
+					return
+				}
+				query := referenceQuery{documentID: d.id, line: line, column: column}
+				a.showReferences(p, targets, query, identifierAt(d.view.TextSnapshot(), d.view, line, column))
+				return
+			}
+			targets := a.usableDefinitionTargets(locations, maxDefinitionTargets)
+			a.presentDefinitionTargetsAt(p, d, pluginSemanticDefinition, targets, len(locations), revision, diffOriginAnchor(origin))
+		}
+	})
+	pending.cancelProvider = cancel
+	return true
+}
+
 func completionPositionCurrent(d *document, revision, line, column int) bool {
 	if d == nil || d.view.Revision() != revision || d.caretView().IsComposing() {
 		return false
@@ -2246,6 +2345,22 @@ func (a *App) resumeStartingHover(p *project, languageID string) {
 	}
 }
 
+// resumeStartingNavigation runs at document sync or when discovery ends without a server.
+func (a *App) resumeStartingNavigation(p *project, languageID string) {
+	waiting := a.semantics.startingNavigation
+	if waiting == nil || waiting.project != p || a.project != p || a.languageServerStarting(languageID) {
+		return
+	}
+	d := p.docs.find(waiting.documentID)
+	if d != nil && d.languageID != languageID {
+		return
+	}
+	a.semantics.startingNavigation = nil
+	if d != nil && d.view.Revision() == waiting.revision && a.semanticPositionCurrent(waiting, d) {
+		a.startPluginLocationsWithOrigin(waiting.kind, p, d, waiting.line, waiting.column, waiting.requireCaret, waiting.usages, waiting.diffOrigin)
+	}
+}
+
 // resumeStartingCompletion runs at document sync or when discovery ends without a server.
 func (a *App) resumeStartingCompletion(p *project, languageID string) {
 	waiting := a.semantics.startingCompletion
@@ -2284,6 +2399,11 @@ func (a *App) resumeDeferredSemantics() {
 	if waiting := a.semantics.startingHover; waiting != nil {
 		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
 			a.resumeStartingHover(p, d.languageID)
+		}
+	}
+	if waiting := a.semantics.startingNavigation; waiting != nil {
+		if p, d := a.currentSemanticDocument(waiting.documentID); p == waiting.project && d != nil && a.semanticDocumentReady(d) {
+			a.resumeStartingNavigation(p, d.languageID)
 		}
 	}
 	if waiting := a.semantics.startingCompletion; waiting != nil {
@@ -2396,6 +2516,12 @@ func (a *App) pluginSemanticsCaretSync() {
 			state.startingCompletion = nil
 		}
 	}
+	if waiting := state.startingNavigation; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if d == nil || p != waiting.project || d.view.Revision() != waiting.revision || !a.semanticPositionCurrent(waiting, d) {
+			state.startingNavigation = nil
+		}
+	}
 	if state.definition.open {
 		p, d := a.currentSemanticDocument(state.definition.documentID)
 		if d == nil || p != a.project || d.view.Revision() != state.definition.revision {
@@ -2447,6 +2573,9 @@ func (a *App) pluginSemanticsEdited(d *document) {
 	if d != nil {
 		a.preCommitDocumentClosed(d)
 	}
+	if d != nil && a.semantics.startingNavigation != nil && a.semantics.startingNavigation.documentID == d.id {
+		a.semantics.startingNavigation = nil
+	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
 	}
@@ -2467,6 +2596,9 @@ func (a *App) pluginSemanticsDocumentClosed(d *document) {
 	}
 	if d != nil {
 		a.preCommitDocumentClosed(d)
+	}
+	if d != nil && a.semantics.startingNavigation != nil && a.semantics.startingNavigation.documentID == d.id {
+		a.semantics.startingNavigation = nil
 	}
 	if d == nil || a.semantics.documentID != d.id {
 		return
@@ -2554,6 +2686,9 @@ func (a *App) closeSemanticHover() {
 func (a *App) cancelSemanticKind(kind semanticKind) {
 	if kind == pluginSemanticHover {
 		a.semantics.startingHover = nil
+	}
+	if a.semantics.startingNavigation != nil && a.semantics.startingNavigation.kind == kind {
+		a.semantics.startingNavigation = nil
 	}
 	for _, pending := range append([]*semanticPending(nil), a.semantics.pending...) {
 		if pending.kind == kind {

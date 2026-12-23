@@ -343,6 +343,7 @@ type Kernel interface {
 	ApplyPluginTextEdits(ctx context.Context, text string, edits []core.PluginTextEdit) (string, error)
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
 	BuiltinHover(ctx context.Context, request core.LspBuiltinHoverRequest) (*core.PluginSemanticHover, error)
+	BuiltinNavigation(ctx context.Context, request core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error)
 	PlainPluginSnippet(ctx context.Context, value string) (string, error)
 	PlanPluginWorkspaceEdit(ctx context.Context, workspaceRoot string, changes map[string][]core.PluginTextEdit, open []core.PluginOpenDocument) (core.PluginWorkspaceEditPlan, error)
 	QueryProblems(ctx context.Context, request core.ProblemsQuery) (core.ProblemsResult, error)

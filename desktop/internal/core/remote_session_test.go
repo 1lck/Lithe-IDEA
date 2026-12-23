@@ -222,6 +222,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"lsp.activationPolicy",
 		"lsp.builtinCompletions",
 		"lsp.builtinHover",
+		"lsp.builtinNavigation",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
 		"search.actions",

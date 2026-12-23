@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -339,6 +340,235 @@ func TestBuiltinHoverIsPayloadOnlyOverRemoteWorkspace(t *testing.T) {
 		}
 		if hover == nil || hover.Contents != "`RocketShip`" {
 			t.Fatalf("attached=%v hover = %+v, want `RocketShip`", attached, hover)
+		}
+	}
+}
+
+func TestBuiltinNavigationPrefersDeclarationsAndFindsReferences(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	source := "let service = 1\nprint(service)\nreturn service\n"
+	declPos := PluginDocumentPosition{Line: 0, UTF16Column: 4}
+	usePos := PluginDocumentPosition{Line: 1, UTF16Column: 8}
+
+	for _, method := range []string{
+		"textDocument/definition",
+		"textDocument/declaration",
+		"textDocument/typeDefinition",
+	} {
+		t.Run(method, func(t *testing.T) {
+			locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+				FilePath: "/workspace/main.swift",
+				Text:     source,
+				Position: usePos,
+				Method:   method,
+			})
+			if err != nil {
+				t.Fatalf("BuiltinNavigation(%s) error = %v", method, err)
+			}
+			wantRange := PluginDocumentRange{
+				Start: PluginDocumentPosition{Line: 0, UTF16Column: 4},
+				End:   PluginDocumentPosition{Line: 0, UTF16Column: 11},
+			}
+			if len(locations) != 1 || locations[0].FilePath != "/workspace/main.swift" ||
+				locations[0].Range != wantRange || locations[0].IsReadOnly || locations[0].DisplayPath != nil {
+				t.Fatalf("locations = %+v, want single declaration at %+v", locations, wantRange)
+			}
+		})
+	}
+
+	t.Run("definition without declaration returns all occurrences in order", func(t *testing.T) {
+		plain := "print(service)\nreturn service\n"
+		locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+			FilePath: "/workspace/use.swift",
+			Text:     plain,
+			Position: PluginDocumentPosition{Line: 0, UTF16Column: 7},
+			Method:   "textDocument/definition",
+		})
+		if err != nil {
+			t.Fatalf("BuiltinNavigation() error = %v", err)
+		}
+		if len(locations) != 2 ||
+			locations[0].Range.Start != (PluginDocumentPosition{Line: 0, UTF16Column: 6}) ||
+			locations[1].Range.Start != (PluginDocumentPosition{Line: 1, UTF16Column: 7}) {
+			t.Fatalf("locations = %+v, want both occurrences in order", locations)
+		}
+	})
+
+	t.Run("references returns all occurrences in document order", func(t *testing.T) {
+		locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+			FilePath: "/workspace/main.swift",
+			Text:     source,
+			Position: usePos,
+			Method:   "textDocument/references",
+		})
+		if err != nil {
+			t.Fatalf("BuiltinNavigation() error = %v", err)
+		}
+		if len(locations) != 3 ||
+			locations[0].Range.Start != declPos ||
+			locations[1].Range.Start != (PluginDocumentPosition{Line: 1, UTF16Column: 6}) ||
+			locations[2].Range.Start != (PluginDocumentPosition{Line: 2, UTF16Column: 7}) {
+			t.Fatalf("locations = %+v, want 3 occurrences in order", locations)
+		}
+	})
+
+	t.Run("implementation excludes cursor occurrence", func(t *testing.T) {
+		locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+			FilePath: "/workspace/main.swift",
+			Text:     source,
+			Position: usePos,
+			Method:   "textDocument/implementation",
+		})
+		if err != nil {
+			t.Fatalf("BuiltinNavigation() error = %v", err)
+		}
+		if len(locations) != 2 ||
+			locations[0].Range.Start != declPos ||
+			locations[1].Range.Start != (PluginDocumentPosition{Line: 2, UTF16Column: 7}) {
+			t.Fatalf("locations = %+v, want declaration and third occurrence only", locations)
+		}
+	})
+}
+
+func TestBuiltinNavigationReturnsEmptyForKeywordsNonIdentifiersAndEmpty(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	source := "let service = 1\nfunc run() { return }\n"
+	for _, tc := range []struct {
+		name string
+		text string
+		pos  PluginDocumentPosition
+	}{
+		{"keyword let", source, PluginDocumentPosition{Line: 0, UTF16Column: 1}},
+		{"keyword func", source, PluginDocumentPosition{Line: 1, UTF16Column: 2}},
+		{"whitespace", source, PluginDocumentPosition{Line: 0, UTF16Column: 3}},
+		{"punctuation", source, PluginDocumentPosition{Line: 1, UTF16Column: 11}},
+		{"empty text", "", PluginDocumentPosition{Line: 0, UTF16Column: 0}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+				FilePath: "/workspace/main.swift",
+				Text:     tc.text,
+				Position: tc.pos,
+				Method:   "textDocument/definition",
+			})
+			if err != nil {
+				t.Fatalf("BuiltinNavigation() error = %v", err)
+			}
+			if locations == nil || len(locations) != 0 {
+				t.Fatalf("locations = %#v, want non-nil empty slice", locations)
+			}
+		})
+	}
+}
+
+func TestBuiltinNavigationHandlesUTF16SurrogatesCRLFAndCap(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	// "// " is 3 UTF-16 units, "🚀" is 2 units, and " " is 1 unit (identifier at 6..16).
+	source := "struct RocketShip {}\r\n// 🚀 RocketShip\r\n"
+	locations, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+		FilePath: "emoji.swift",
+		Text:     source,
+		Position: PluginDocumentPosition{Line: 1, UTF16Column: 10},
+		Method:   "textDocument/references",
+	})
+	if err != nil {
+		t.Fatalf("BuiltinNavigation() error = %v", err)
+	}
+	wantUse := PluginDocumentRange{
+		Start: PluginDocumentPosition{Line: 1, UTF16Column: 6},
+		End:   PluginDocumentPosition{Line: 1, UTF16Column: 16},
+	}
+	if len(locations) != 2 || locations[1].Range != wantUse {
+		t.Fatalf("locations = %+v, want second occurrence at %+v", locations, wantUse)
+	}
+
+	var many strings.Builder
+	for range 220 {
+		many.WriteString("targetItem\n")
+	}
+	capped, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+		FilePath: "/workspace/many.txt",
+		Text:     many.String(),
+		Position: PluginDocumentPosition{Line: 0, UTF16Column: 2},
+		Method:   "textDocument/references",
+	})
+	if err != nil {
+		t.Fatalf("capped BuiltinNavigation() error = %v", err)
+	}
+	if len(capped) != 200 {
+		t.Fatalf("len(capped) = %d, want 200", len(capped))
+	}
+}
+
+func TestBuiltinNavigationRejectsInvalidRequests(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	for _, tc := range []struct {
+		name string
+		req  LspBuiltinNavigationRequest
+	}{
+		{"empty path", LspBuiltinNavigationRequest{FilePath: "", Text: "a", Method: "textDocument/definition"}},
+		{"whitespace path", LspBuiltinNavigationRequest{FilePath: "   ", Text: "a", Method: "textDocument/definition"}},
+		{"negative line", LspBuiltinNavigationRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: -1, UTF16Column: 0}, Method: "textDocument/definition"}},
+		{"negative column", LspBuiltinNavigationRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: 0, UTF16Column: -1}, Method: "textDocument/definition"}},
+		{"out of range line", LspBuiltinNavigationRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: 5, UTF16Column: 0}, Method: "textDocument/definition"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := client.BuiltinNavigation(ctx, tc.req)
+			var coreErr *Error
+			if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
+				t.Fatalf("BuiltinNavigation() = %+v, %v; want %s", got, err, CodeInvalidRequest)
+			}
+		})
+	}
+	// LSP lenient position policy clamps columns past the line end to the end of the line.
+	clamped, err := client.BuiltinNavigation(ctx, LspBuiltinNavigationRequest{
+		FilePath: "a.txt",
+		Text:     "struct Alpha",
+		Position: PluginDocumentPosition{Line: 0, UTF16Column: 50},
+		Method:   "textDocument/definition",
+	})
+	if err != nil {
+		t.Fatalf("clamped column BuiltinNavigation() error = %v", err)
+	}
+	wantClamped := PluginDocumentRange{
+		Start: PluginDocumentPosition{Line: 0, UTF16Column: 7},
+		End:   PluginDocumentPosition{Line: 0, UTF16Column: 12},
+	}
+	if len(clamped) != 1 || clamped[0].Range != wantClamped {
+		t.Fatalf("clamped locations = %+v, want [%+v]", clamped, wantClamped)
+	}
+}
+
+func TestBuiltinNavigationIsPayloadOnlyOverRemoteWorkspace(t *testing.T) {
+	if !payloadOnlyCommands["lsp.builtinNavigation"] {
+		t.Fatal("lsp.builtinNavigation must be in payloadOnlyCommands")
+	}
+	client := NewClient()
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	request := LspBuiltinNavigationRequest{
+		FilePath: "/srv/repo/main.swift",
+		Text:     "let service = 1\nprint(service)\n",
+		Position: PluginDocumentPosition{Line: 1, UTF16Column: 8},
+		Method:   "textDocument/definition",
+	}
+	for _, attached := range []bool{false, true} {
+		if attached {
+			binding.Attach("session-7")
+		}
+		ctx := WithRemoteWorkspace(context.Background(), binding)
+		if wire, _, _, err := remoteWorkspaceRequest(ctx, "lsp.builtinNavigation"); wire != nil || err != nil {
+			t.Fatalf("attached=%v remoteWorkspaceRequest = %+v, %v; want nil, nil", attached, wire, err)
+		}
+		locations, err := client.BuiltinNavigation(ctx, request)
+		if err != nil {
+			t.Fatalf("attached=%v BuiltinNavigation() error = %v", attached, err)
+		}
+		if len(locations) != 1 || locations[0].Range.Start != (PluginDocumentPosition{Line: 0, UTF16Column: 4}) {
+			t.Fatalf("attached=%v locations = %+v, want declaration at 0:4", attached, locations)
 		}
 	}
 }

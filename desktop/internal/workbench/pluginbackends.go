@@ -534,6 +534,7 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 			a.pluginServerMu.Unlock()
 			a.resumeStartingCompletion(preparation.project, languageID)
 			a.resumeStartingHover(preparation.project, languageID)
+			a.resumeStartingNavigation(preparation.project, languageID)
 		}
 		return
 	}
@@ -551,6 +552,7 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 		a.resumeStartingCompletion(preparation.project, languageID)
 		if preparation.project != nil && a.project == preparation.project && !a.languageServerStarting(languageID) {
 			a.resumeStartingHover(preparation.project, languageID)
+			a.resumeStartingNavigation(preparation.project, languageID)
 			for _, d := range preparation.project.docs.list {
 				if !d.virtual && d.languageID == languageID {
 					a.requestSemanticTokens(preparation.project, d)
@@ -645,8 +647,10 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 	// A manual completion waiting for discovery predates the session being replaced.
 	waiting := a.semantics.startingCompletion
 	hover := a.semantics.startingHover
+	navigation := a.semantics.startingNavigation
 	a.releasePluginDocuments(session.PluginID)
 	a.semantics.startingHover = hover
+	a.semantics.startingNavigation = navigation
 	if waiting != nil {
 		a.semantics.startingCompletion = waiting
 		a.semantics.project = waiting.project

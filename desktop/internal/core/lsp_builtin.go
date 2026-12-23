@@ -49,3 +49,30 @@ func (c *Client) BuiltinHover(ctx context.Context, request LspBuiltinHoverReques
 	}
 	return response.Hover, nil
 }
+
+// LspBuiltinNavigationRequest asks Core for lightweight current-file navigation
+// locations (definition, declaration, typeDefinition, implementation, or references)
+// from a single in-memory document snapshot when no language server is available.
+type LspBuiltinNavigationRequest struct {
+	FilePath string                 `json:"filePath"`
+	Text     string                 `json:"text"`
+	Position PluginDocumentPosition `json:"position"`
+	Method   string                 `json:"method"`
+}
+
+// BuiltinNavigation invokes Core's pure payload command lsp.builtinNavigation.
+// Core returns at most 200 current-file identifier occurrences in document order:
+// textDocument/definition, textDocument/declaration, and textDocument/typeDefinition
+// prefer declaration-looking occurrences; textDocument/implementation excludes the
+// occurrence at the cursor; other methods (such as textDocument/references) return
+// every matching occurrence. Returns an empty non-nil slice when the cursor is not
+// on an identifier or rests on a language keyword.
+func (c *Client) BuiltinNavigation(ctx context.Context, request LspBuiltinNavigationRequest) ([]PluginSemanticLocation, error) {
+	var response struct {
+		Locations []PluginSemanticLocation `json:"locations"`
+	}
+	if err := c.Execute(ctx, "lsp.builtinNavigation", request, &response); err != nil {
+		return nil, err
+	}
+	return nonNil(response.Locations), nil
+}
