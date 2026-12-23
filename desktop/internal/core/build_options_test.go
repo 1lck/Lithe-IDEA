@@ -1,11 +1,13 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -399,5 +401,167 @@ func TestBuildLinkedRootsRelocate(t *testing.T) {
 	}
 	if got := relocated.LocalLinkedRoots["alpha"]; !slices.Equal(got, []string{"archive/renamed/sub"}) {
 		t.Fatalf("relocated LocalLinkedRoots = %v, want [archive/renamed/sub]", got)
+	}
+}
+
+func TestValidateBuildProjectOptionsFollowsContractFixtures(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	rawValidation, err := os.ReadFile(contractfixture.CoreFixture("build-project-options/validation.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var validation struct {
+		Cases []struct {
+			Name     string          `json:"name"`
+			Valid    bool            `json:"valid"`
+			Document json.RawMessage `json:"document"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(rawValidation, &validation); err != nil {
+		t.Fatal(err)
+	}
+	if len(validation.Cases) != 20 {
+		t.Fatalf("validation.json cases = %d, want 20", len(validation.Cases))
+	}
+	for _, tc := range validation.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			normalized, err := client.ValidateBuildProjectOptions(ctx, tc.Document)
+			if !tc.Valid {
+				var rejection *MarketplaceRejection
+				if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
+					t.Fatalf("case %q err = %v, want plugin.build.invalidOptionsDocument", tc.Name, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("case %q unexpected error: %v", tc.Name, err)
+			}
+			var decoded struct {
+				Version int             `json:"version"`
+				Systems json.RawMessage `json:"systems"`
+			}
+			if err := json.Unmarshal(normalized, &decoded); err != nil {
+				t.Fatalf("case %q invalid normalized JSON %s: %v", tc.Name, normalized, err)
+			}
+			if decoded.Version != 1 {
+				t.Fatalf("case %q normalized version = %d, want 1", tc.Name, decoded.Version)
+			}
+			second, err := client.ValidateBuildProjectOptions(ctx, normalized)
+			if err != nil {
+				t.Fatalf("case %q second validation failed: %v", tc.Name, err)
+			}
+			var redecoded struct {
+				Systems json.RawMessage `json:"systems"`
+			}
+			if err := json.Unmarshal(second, &redecoded); err != nil {
+				t.Fatalf("case %q invalid second JSON %s: %v", tc.Name, second, err)
+			}
+			if string(decoded.Systems) != string(redecoded.Systems) {
+				t.Fatalf("case %q systems changed on second pass: %s -> %s", tc.Name, decoded.Systems, redecoded.Systems)
+			}
+			if tc.Name == "unknown system retained" && !strings.Contains(string(decoded.Systems), `"future-tool"`) {
+				t.Fatalf("case %q dropped unknown system: %s", tc.Name, decoded.Systems)
+			}
+			if tc.Name == "per root empty selection and inactive custom choice" && !strings.Contains(string(decoded.Systems), `"savedChoices"`) {
+				t.Fatalf("case %q dropped savedChoices: %s", tc.Name, decoded.Systems)
+			}
+		})
+	}
+
+	rawDefaults, err := os.ReadFile(contractfixture.CoreFixture("build-project-options/shared-defaults.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	normalizedDefaults, err := client.ValidateBuildProjectOptions(ctx, rawDefaults)
+	if err != nil {
+		t.Fatalf("shared-defaults.json validation failed: %v", err)
+	}
+	var defaults struct {
+		Systems map[string]struct {
+			Instances map[string]struct {
+				Offline bool `json:"offline"`
+			} `json:"instances"`
+			SavedChoices map[string][]string `json:"savedChoices"`
+		} `json:"systems"`
+	}
+	if err := json.Unmarshal(normalizedDefaults, &defaults); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaults.Systems["make"].SavedChoices["profiles"]; !slices.Equal(got, []string{"ci", "manual"}) {
+		t.Fatalf("shared-defaults savedChoices.profiles = %v, want [ci manual]", got)
+	}
+	if !defaults.Systems["make"].Instances["services/a"].Offline {
+		t.Fatalf("shared-defaults instances[services/a].offline = false, want true")
+	}
+}
+
+func TestValidateBuildProjectOptionsBoundsAndPayloadOnly(t *testing.T) {
+	client, ctx := NewClient(), testContext(t)
+	assertRejected := func(name string, doc json.RawMessage) {
+		t.Helper()
+		_, err := client.ValidateBuildProjectOptions(ctx, doc)
+		var rejection *MarketplaceRejection
+		if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
+			t.Fatalf("%s err = %v, want plugin.build.invalidOptionsDocument", name, err)
+		}
+	}
+
+	assertRejected("nil document", nil)
+	assertRejected("empty document", json.RawMessage{})
+	assertRejected("invalid ignoredPaths", json.RawMessage(`{"version":1,"systems":{},"ignoredPaths":["!"]}`))
+
+	systems := make(map[string]any, 33)
+	for i := range 33 {
+		systems["tool-"+strconv.Itoa(i)] = map[string]any{}
+	}
+	tooManySystems, err := json.Marshal(map[string]any{"version": 1, "systems": systems})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRejected("33 systems", tooManySystems)
+
+	options := make(map[string]bool, 257)
+	for i := range 257 {
+		options["option-"+strconv.Itoa(i)] = true
+	}
+	tooManyOptions, err := json.Marshal(map[string]any{"version": 1, "systems": map[string]any{"tool": map[string]any{"options": options}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRejected("257 options", tooManyOptions)
+
+	instances := make(map[string]any, 257)
+	for i := range 257 {
+		instances["root-"+strconv.Itoa(i)] = map[string]any{}
+	}
+	tooManyRoots, err := json.Marshal(map[string]any{"version": 1, "systems": map[string]any{"tool": map[string]any{"instances": instances}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRejected("257 roots", tooManyRoots)
+
+	// linkedRoots are normalized (sorted, deduplicated, empty entries removed).
+	linkedDoc := json.RawMessage(`{"version":1,"systems":{},"linkedRoots":{"beta":["z","a","z"],"empty":[]}}`)
+	normalized, err := client.ValidateBuildProjectOptions(ctx, linkedDoc)
+	if err != nil {
+		t.Fatalf("linkedRoots normalization failed: %v", err)
+	}
+	var decoded struct {
+		LinkedRoots map[string][]string `json:"linkedRoots"`
+	}
+	if err := json.Unmarshal(normalized, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded.LinkedRoots["beta"]; !slices.Equal(got, []string{"a", "z"}) {
+		t.Fatalf("linkedRoots[beta] = %v, want [a z]", got)
+	}
+	if _, ok := decoded.LinkedRoots["empty"]; ok {
+		t.Fatalf("expected empty linkedRoots entry to be omitted, got %v", decoded.LinkedRoots)
+	}
+
+	// Disconnected remote workspace context still validates locally without a session.
+	remoteCtx := WithRemoteWorkspace(context.Background(), NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
+	if _, err := client.ValidateBuildProjectOptions(remoteCtx, json.RawMessage(`{"version":1.0,"systems":{}}`)); err != nil {
+		t.Fatalf("disconnected remote workspace validation failed: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,6 +296,195 @@ func TestBuildOptionsRefreshRuntimesAfterToolchainSave(t *testing.T) {
 		h.app.refreshOpenBuildOptionsRuntimes(t.TempDir())
 		if got := p.build.options.runtimesGeneration; got != before {
 			t.Fatalf("unrelated project refresh bumped runtimesGeneration: %d -> %d", before, got)
+		}
+	})
+}
+
+type recordingBuildProjectOptionsKernel struct {
+	*testKernel
+	calls atomic.Int32
+}
+
+func (k *recordingBuildProjectOptionsKernel) ValidateBuildProjectOptions(ctx context.Context, document json.RawMessage) (json.RawMessage, error) {
+	k.calls.Add(1)
+	return k.testKernel.ValidateBuildProjectOptions(ctx, document)
+}
+
+func TestBuildOptionsDroppedOptionsValidateTeamAndLocalThroughCore(t *testing.T) {
+	writeTeamOptions := func(t *testing.T, root, content string) {
+		t.Helper()
+		teamPath := filepath.Join(root, filepath.FromSlash(buildprefs.TeamFile))
+		if err := os.MkdirAll(filepath.Dir(teamPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(teamPath, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("valid-team-version-1.0-and-clear-local-keeps-team", func(t *testing.T) {
+		kernel := &recordingBuildProjectOptionsKernel{testKernel: &testKernel{Client: core.NewClient()}}
+		h, p := openTreeOptionsProjectWith(t, kernel, treeOptionsRuntimeManifest)
+		if err := os.WriteFile(filepath.Join(p.root, "fixturew"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTeamOptions(t, p.root, `{"version":1.0,"systems":{"fixture-profiles":{"options":{"legacyHome":"/team/fixture"}}}}`)
+		local := json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/local/fixture"}}}}}`)
+		if err := buildprefs.WriteLocal(context.Background(), h.app.buildPrefsStore(), p.root, local); err != nil {
+			t.Fatal(err)
+		}
+		h.app.requestBuildReload(p)
+		awaitStateWithin(t, h, 10*time.Second, "detection reports dropped option from both layers", func() bool {
+			instance := p.selectedBuildInstance()
+			return !p.build.loading && instance != nil && slices.Contains(instance.DroppedOptions, "legacyHome")
+		})
+		h.settle()
+
+		h.clickNamed(h.instanceOptions(p))
+		awaitStateWithin(t, h, 10*time.Second, "dialog loads validated team and local dropped option", func() bool {
+			e := &p.build.options
+			return e.open && !e.loading && e.runtimesLoaded && len(e.dropped) == 1
+		})
+		if got := kernel.calls.Load(); got < 1 {
+			t.Fatalf("ValidateBuildProjectOptions calls = %d, want >= 1", got)
+		}
+		entry := p.build.options.dropped[0]
+		if !entry.hasLocal || entry.local != "/local/fixture" || !entry.hasTeam || entry.team != "/team/fixture" {
+			t.Fatalf("dropped entry = %+v, want local=/local/fixture and team=/team/fixture", entry)
+		}
+
+		callsBeforeClear := kernel.calls.Load()
+		h.settle()
+		h.scrollBuildOptionsToBottom()
+		h.clickShared("desktop.build.clearDropped")
+		awaitStateWithin(t, h, 10*time.Second, "clearing local preserves team dropped option", func() bool {
+			e := &p.build.options
+			return e.open && !e.saving && len(e.dropped) == 1 && !e.dropped[0].hasLocal && e.dropped[0].hasTeam
+		})
+		if got := kernel.calls.Load(); got <= callsBeforeClear {
+			t.Fatalf("ValidateBuildProjectOptions was not called on reload after clear: before=%d after=%d", callsBeforeClear, got)
+		}
+		if got := p.build.options.dropped[0]; got.team != "/team/fixture" {
+			t.Fatalf("preserved team value = %q, want /team/fixture", got.team)
+		}
+	})
+
+	t.Run("invalid-team-document-rejected", func(t *testing.T) {
+		cases := []struct {
+			name string
+			team string
+		}{
+			{
+				name: "unsupported-version",
+				team: `{"version":2,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/bad"}}}}`,
+			},
+			{
+				name: "numeric-option",
+				team: `{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":42}}}}`,
+			},
+			{
+				name: "unknown-field",
+				team: `{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/bad"}}},"extra":true}`,
+			},
+			{
+				name: "escaping-root",
+				team: `{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/bad"},"instances":{"../outside":{}}}}}`,
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				h, p, prefs, kernel, log, _ := openBuildOptionLoggingHarness(t, treeOptionsToolbarManifest)
+				if err := buildprefs.WriteLocal(context.Background(), prefs, p.root, json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/local/fixture"}}}}}`)); err != nil {
+					t.Fatal(err)
+				}
+				runPosted(t, h, func(a *App) { a.reloadBuildSystems(p) })
+				awaitStateWithin(t, h, 10*time.Second, "initial detection reports dropped option", func() bool {
+					instance := p.selectedBuildInstance()
+					return !p.build.loading && instance != nil && slices.Contains(instance.DroppedOptions, "legacyHome")
+				})
+				h.settle()
+
+				writeTeamOptions(t, p.root, tc.team)
+				instance := *p.selectedBuildInstance()
+				got, err := readDroppedBuildOptions(context.Background(), kernel, prefs, p.root, instance, []string{"legacyHome"})
+				var rejection *core.MarketplaceRejection
+				if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
+					t.Fatalf("readDroppedBuildOptions(%s) err = %v, want plugin.build.invalidOptionsDocument", tc.name, err)
+				}
+				if got != nil {
+					t.Fatalf("readDroppedBuildOptions(%s) returned %+v, want nil", tc.name, got)
+				}
+
+				runPosted(t, h, func(a *App) { a.openBuildOptions(p, p.selectedBuildInstance()) })
+				awaitStateWithin(t, h, 10*time.Second, "dialog settles with rejected team document", func() bool {
+					e := &p.build.options
+					return e.open && !e.loading && e.runtimesLoaded
+				})
+				h.settle()
+				if len(p.build.options.dropped) != 0 {
+					t.Fatalf("dialog showed dropped options %+v for invalid team doc %s", p.build.options.dropped, tc.name)
+				}
+				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", "", 1)
+			})
+		}
+	})
+
+	t.Run("invalid-local-document-rejected", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			local json.RawMessage
+		}{
+			{
+				name:  "invalid-outer-version",
+				local: json.RawMessage(`{"version":2,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/opt/bad"}}}}}`),
+			},
+			{
+				name:  "invalid-inner-numeric-option",
+				local: json.RawMessage(`{"version":1,"document":{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":42}}}}}`),
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				h, p, prefs, kernel, log, _ := openBuildOptionLoggingHarness(t, treeOptionsToolbarManifest)
+				writeTeamOptions(t, p.root, `{"version":1,"systems":{"fixture-profiles":{"options":{"legacyHome":"/team/fixture"}}}}`)
+				runPosted(t, h, func(a *App) { a.reloadBuildSystems(p) })
+				awaitStateWithin(t, h, 10*time.Second, "initial detection reports dropped option from team", func() bool {
+					instance := p.selectedBuildInstance()
+					return !p.build.loading && instance != nil && slices.Contains(instance.DroppedOptions, "legacyHome")
+				})
+				h.settle()
+
+				if err := buildprefs.WriteLocal(context.Background(), prefs, p.root, tc.local); err != nil {
+					t.Fatal(err)
+				}
+				instance := *p.selectedBuildInstance()
+				got, err := readDroppedBuildOptions(context.Background(), kernel, prefs, p.root, instance, []string{"legacyHome"})
+				var rejection *core.MarketplaceRejection
+				if !errors.As(err, &rejection) || rejection.Code != "plugin.build.invalidOptionsDocument" {
+					t.Fatalf("readDroppedBuildOptions(%s) err = %v, want plugin.build.invalidOptionsDocument", tc.name, err)
+				}
+				if got != nil {
+					t.Fatalf("readDroppedBuildOptions(%s) returned %+v, want nil", tc.name, got)
+				}
+
+				runPosted(t, h, func(a *App) { a.openBuildOptions(p, p.selectedBuildInstance()) })
+				awaitStateWithin(t, h, 10*time.Second, "dialog settles with rejected local document", func() bool {
+					e := &p.build.options
+					return e.open && !e.loading && e.runtimesLoaded
+				})
+				h.settle()
+				if len(p.build.options.dropped) != 0 {
+					t.Fatalf("dialog showed dropped options %+v for invalid local doc %s", p.build.options.dropped, tc.name)
+				}
+				assertLoggedWithoutPath(t, log, backgroundFailedEvent, backgroundFailedLevel, "build_options_dropped", "", "", 1)
+			})
+		}
+	})
+
+	t.Run("nil-kernel-rejected", func(t *testing.T) {
+		got, err := readDroppedBuildOptions(context.Background(), nil, nil, t.TempDir(), buildInstance{BuildSystemID: "fixture-profiles", Root: "."}, []string{"legacyHome"})
+		if err == nil || got != nil {
+			t.Fatalf("readDroppedBuildOptions(nil kernel) = (%+v, %v), want (nil, error)", got, err)
 		}
 	})
 }
