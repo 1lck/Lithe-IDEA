@@ -160,7 +160,18 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 							return
 						}
 						if reused {
-							if docChanged || s.generation != configGen || s.loading {
+							if docChanged {
+								return
+							}
+							if s.loading {
+								if s.currentFile {
+									s.pending = action
+								} else {
+									s.pendingCurrentFile = action
+								}
+								return
+							}
+							if s.generation != configGen {
 								return
 							}
 							cfg := s.configuration(id)
@@ -180,7 +191,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 							a.refreshRunConfigurations(p)
 							return
 						}
-						a.startEntrypointConfiguration(p, id, action, nil)
+						a.startEntrypointConfiguration(p, id, action)
 					}
 				})
 				return
@@ -292,7 +303,7 @@ func entrypointContextSelectionRequest(found entrypointFound, configs []core.Run
 		preferred = &id
 	}
 	candidates := make([]core.RunContextCandidate, 0, len(configs))
-	var firstErr error
+	var decodeErrs []error
 	for _, cfg := range configs {
 		ref, ok := cfg.BuildReference()
 		if !ok || ref.TargetID != "" {
@@ -310,9 +321,7 @@ func entrypointContextSelectionRequest(found entrypointFound, configs []core.Run
 				Entrypoint string `json:"entrypoint"`
 			}
 			if err := json.Unmarshal(raw, &choices); err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
+				decodeErrs = append(decodeErrs, err)
 			} else if choices.Entrypoint != "" {
 				ep := choices.Entrypoint
 				symbol = &ep
@@ -339,7 +348,7 @@ func entrypointContextSelectionRequest(found entrypointFound, configs []core.Run
 		PreferredID:          preferred,
 		CaseInsensitivePaths: caseInsensitivePaths,
 		Candidates:           candidates,
-	}, firstErr
+	}, errors.Join(decodeErrs...)
 }
 
 // selectOrSaveEntrypointConfiguration asks Core whether an existing effective configuration
@@ -382,14 +391,9 @@ func (a *App) saveEntrypointConfiguration(ctx context.Context, p *project, kerne
 
 // startEntrypointConfiguration makes the saved configuration what the title bar runs and starts
 // it once the configurations are read again.
-func (a *App) startEntrypointConfiguration(p *project, id string, action titleAction, err error) {
+func (a *App) startEntrypointConfiguration(p *project, id string, action titleAction) {
 	s := &p.runConfigs
 	s.findingEntrypoint = false
-	if err != nil {
-		a.operationFailed("title_run_current_file", err)
-		a.notifyError(err.Error())
-		return
-	}
 	s.currentFile = false
 	s.reveal, s.start, s.startAction = id, id, action
 	a.refreshRunConfigurations(p)

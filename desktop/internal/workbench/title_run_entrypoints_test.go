@@ -471,11 +471,86 @@ func TestEntrypointContextSelectionPriorityAndBoundaries(t *testing.T) {
 			t.Fatalf("got (%q, %v, %v), want (\"user:good\", true, nil)", id, matched, err)
 		}
 	})
+
+	t.Run("empty source falls back to generated prefix and filters target or identity mismatches", func(t *testing.T) {
+		withTarget := makeCfg("user:target", "local", "Services/App", "example.Main", false, nil)
+		targetRef, err := json.Marshal(core.RunProviderReference{
+			PluginID: "dev.lithe.test.provider", BuildSystemID: "fixture", Root: "Services/App",
+			Run: "main", ProjectID: "app", TargetID: "jar", Execution: "application", UserArguments: []string{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		withTarget.Extensions["build"] = targetRef
+		otherPlugin := makeCfg("user:other-plugin", "local", "Services/App", "example.Main", false, nil)
+		otherRef, err := json.Marshal(core.RunProviderReference{
+			PluginID: "dev.lithe.test.other", BuildSystemID: "fixture", Root: "Services/App",
+			Run: "main", ProjectID: "app", Execution: "application", UserArguments: []string{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherPlugin.Extensions["build"] = otherRef
+		fallbackGen := makeCfg("generated:fallback", "", "Services/App", "example.Main", false, nil)
+		edited := makeCfg("user:edited", "local", "Services/App", "example.Main", false, nil)
+
+		req, err := entrypointContextSelectionRequest(found, []core.RunConfiguration{withTarget, otherPlugin, fallbackGen, edited}, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(req.Candidates) != 2 || !req.Candidates[0].Generated || req.Candidates[1].Generated {
+			t.Fatalf("candidates = %+v, want [generated:fallback(gen=true), user:edited(gen=false)]", req.Candidates)
+		}
+		if id, matched, err := client.SelectRunContextConfiguration(ctx, req); err != nil || !matched || id != "user:edited" {
+			t.Fatalf("got (%q, %v, %v), want (\"user:edited\", true, nil)", id, matched, err)
+		}
+	})
+}
+
+func seedTeamEntrypointConfiguration(t *testing.T, h *harness, p *project, root, name string) string {
+	t.Helper()
+	ctx := t.Context()
+	plugins := h.app.runConfigPlugins(ctx)
+	instance := p.build.instances[0]
+	teamID, changes, err := h.app.kernel.CreateRunEntrypointConfiguration(ctx, core.RunEntrypointConfigurationRequest{
+		Root: root, Name: name,
+		Build: core.RunProviderReference{
+			PluginID: instance.PluginID, BuildSystemID: instance.BuildSystemID, Root: instance.Root,
+			Run: "main", ProjectID: instance.Model.Projects[0].ID, Execution: "application", UserArguments: []string{},
+		},
+		Entrypoint: "example.Main",
+		Plugins:    plugins,
+	})
+	if err != nil || len(changes) != 1 || changes[0].Content == nil {
+		t.Fatalf("CreateRunEntrypointConfiguration() = %q, %+v, %v", teamID, changes, err)
+	}
+	teamPath := filepath.Join(root, ".lithe", "run", "plugin", "dev.lithe.test.provider-tests.toml")
+	if err := os.MkdirAll(filepath.Dir(teamPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(teamPath, []byte(*changes[0].Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.post(func(a *App) { a.refreshRunConfigurations(p) })
+	awaitStateWithin(t, h, time.Minute, "the team layer configuration", func() bool {
+		cfg := p.runConfigs.configuration(teamID)
+		return p.runConfigsSettled() && cfg != nil && cfg.Name == name && cfg.Source == "project"
+	})
+	return teamID
 }
 
 func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating(t *testing.T) {
 	t.Run("stale selection after document switch is dropped", func(t *testing.T) {
 		h := entrypointHarness(t)
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		// Seed a real matching configuration so this test would fail if the docChanged guard were removed.
+		teamID := seedTeamEntrypointConfiguration(t, h, p, root, "Team Main")
 		started := make(chan struct{}, 1)
 		release := make(chan struct{})
 		spy := &entrypointCreateSpyKernel{
@@ -484,20 +559,14 @@ func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating
 				started <- struct{}{}
 				select {
 				case <-release:
-					return "user:main", true, nil
+					return teamID, true, nil
 				case <-ctx.Done():
 					return "", false, ctx.Err()
 				}
 			},
 		}
 		h.app.kernel = spy
-		root := entrypointWorkspace(t)
-		h.open(root)
-		p := h.app.project
-		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
-		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
-			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
-		})
+		runsBefore := len(p.build.runs)
 		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
 		h.app.post(func(a *App) {
 			a.chooseTitleConfiguration(p, "")
@@ -509,9 +578,51 @@ func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating
 		awaitStateWithin(t, h, 15*time.Second, "stale selection completion", func() bool {
 			return !p.runConfigs.findingEntrypoint
 		})
-		if p.runConfigs.selected != "" || !p.runConfigs.currentFile || p.build.active() || spy.creates.Load() != 0 {
-			t.Fatalf("stale selection mutated state: selected=%q currentFile=%v active=%v creates=%d",
-				p.runConfigs.selected, p.runConfigs.currentFile, p.build.active(), spy.creates.Load())
+		if !p.runConfigs.currentFile || p.build.active() || len(p.build.runs) != runsBefore || spy.creates.Load() != 0 {
+			t.Fatalf("stale selection mutated state: currentFile=%v active=%v runs=%d(want %d) creates=%d",
+				p.runConfigs.currentFile, p.build.active(), len(p.build.runs), runsBefore, spy.creates.Load())
+		}
+	})
+
+	t.Run("stale reused selection after config generation change is dropped", func(t *testing.T) {
+		h := entrypointHarness(t)
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		teamID := seedTeamEntrypointConfiguration(t, h, p, root, "Team Main")
+		started := make(chan struct{}, 1)
+		release := make(chan struct{})
+		spy := &entrypointCreateSpyKernel{
+			Kernel: h.app.kernel,
+			onSelect: func(ctx context.Context, req core.RunContextSelectionRequest) (string, bool, error) {
+				started <- struct{}{}
+				select {
+				case <-release:
+					return teamID, true, nil
+				case <-ctx.Done():
+					return "", false, ctx.Err()
+				}
+			},
+		}
+		h.app.kernel = spy
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		h.app.post(func(a *App) {
+			a.chooseTitleConfiguration(p, "")
+			a.titleRun(p)
+		})
+		awaitValueWithin(t, h, 15*time.Second, started, "context selection start")
+		h.app.post(func(a *App) { p.runConfigs.generation++ })
+		close(release)
+		awaitStateWithin(t, h, 15*time.Second, "stale generation completion", func() bool {
+			return !p.runConfigs.findingEntrypoint
+		})
+		if !p.runConfigs.currentFile || p.build.active() || spy.creates.Load() != 0 {
+			t.Fatalf("stale generation mutated state: currentFile=%v active=%v creates=%d",
+				p.runConfigs.currentFile, p.build.active(), spy.creates.Load())
 		}
 	})
 
@@ -557,16 +668,19 @@ func TestRunOnCurrentFileRejectsStaleContextSelectionAndErrorsWithoutDuplicating
 			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
 		})
 		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		pendingState := make(chan [2]titleAction, 1)
 		h.app.post(func(a *App) {
 			p.runConfigs.currentFile = false
 			p.runConfigs.loading = true
 			p.runConfigs.generation++
 			a.performCurrentFileAction(p, titleActionRun)
-			if p.runConfigs.pendingCurrentFile != titleActionRun || p.runConfigs.pending != titleActionNone {
-				t.Errorf("expected pendingCurrentFile=run pending=none, got %v / %v", p.runConfigs.pendingCurrentFile, p.runConfigs.pending)
-			}
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
 			a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{}, nil)
 		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
 		awaitProcessRun(t, h, p, "Main", nil)
 		if spy.selects.Load() != 1 || spy.creates.Load() != 1 {
 			t.Fatalf("after refresh selects=%d creates=%d, want 1 and 1", spy.selects.Load(), spy.creates.Load())

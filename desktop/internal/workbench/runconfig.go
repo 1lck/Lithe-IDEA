@@ -361,10 +361,12 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		s.selected = s.reveal
 	}
 	s.reveal = ""
+	started := false
 	if start := s.start; start != "" {
 		action := s.startAction
 		s.start, s.startAction = "", titleActionNone
 		if s.configuration(start) != nil {
+			started = true
 			s.selected = start
 			if action == titleActionDebug {
 				a.titleStart(p, action)
@@ -383,7 +385,7 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	}
 	if pending := s.pendingCurrentFile; pending != titleActionNone {
 		s.pendingCurrentFile = titleActionNone
-		if a.project == p {
+		if !started && s.pending == titleActionNone && a.project == p {
 			a.performCurrentFileAction(p, pending)
 		}
 	}
