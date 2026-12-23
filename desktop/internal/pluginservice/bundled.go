@@ -15,11 +15,11 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
-// bundledIconScheme addresses an SVG inside the executable. No index can name one:
+// bundledIconScheme addresses an icon inside the executable. No index can name one:
 // Core accepts only web addresses there.
 const bundledIconScheme = "lithe-bundled-icon:"
 
-// BundledIcon is the SVG a BundledCatalog listing's Icon addresses, and whether
+// BundledIcon is the SVG or PNG a BundledCatalog listing's Icon addresses, and whether
 // address is such an address. Any other icon is read through the marketplace.
 func (s *Service) BundledIcon(address string) ([]byte, bool) {
 	id, ok := strings.CutPrefix(address, bundledIconScheme)
@@ -27,8 +27,8 @@ func (s *Service) BundledIcon(address string) ([]byte, bool) {
 		return nil, false
 	}
 	for _, b := range s.distribution.bundles {
-		if b.ID == id && b.Icon != "" {
-			return []byte(b.Icon), true
+		if b.ID == id && len(b.Icon) > 0 {
+			return b.Icon, true
 		}
 	}
 	return nil, false
@@ -44,7 +44,7 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 			name = b.ID
 		}
 		var icon *string
-		if b.Icon != "" {
+		if len(b.Icon) > 0 {
 			address := bundledIconScheme + b.ID
 			icon = &address
 		}

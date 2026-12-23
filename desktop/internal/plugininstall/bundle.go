@@ -17,8 +17,8 @@ type Bundle struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName,omitempty"`
 	Vendor      string `json:"vendor,omitempty"`
-	// Icon is the listing's SVG document, checked by the packager.
-	Icon       string `json:"icon,omitempty"`
+	// Icon is the listing's SVG or PNG file, checked by the packager.
+	Icon       []byte `json:"icon,omitempty"`
 	Version    string `json:"version"`
 	Archive    string `json:"archive"`
 	SHA256     string `json:"sha256,omitempty"`

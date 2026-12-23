@@ -10,7 +10,7 @@ import (
 func TestBundledCatalogAddressesTheShippedIcon(t *testing.T) {
 	const svg = `<svg viewBox="0 0 8 8"/>`
 	s := &Service{distribution: distribution{bundles: []plugininstall.Bundle{
-		{ID: "dev.lithe.test.drawn", Version: "1.0.0", Icon: svg},
+		{ID: "dev.lithe.test.drawn", Version: "1.0.0", Icon: []byte(svg)},
 		{ID: "dev.lithe.test.plain", Version: "1.0.0"},
 	}}}
 	catalog := s.BundledCatalog()

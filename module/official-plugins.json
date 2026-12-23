@@ -102,7 +102,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "darwin-arm64"
     },
     {
@@ -110,7 +110,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "darwin-amd64"
     },
     {
@@ -118,7 +118,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "linux-amd64"
     },
     {
@@ -126,7 +126,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "linux-arm64"
     },
     {
@@ -134,7 +134,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "windows-amd64"
     },
     {
@@ -142,7 +142,7 @@
       "version": "0.1.0",
       "defaultBundled": true,
       "localArchive": "terminal/dist/package",
-      "icon": "terminal/assets/icon.svg",
+      "icon": "terminal/assets/icon.png",
       "target": "windows-arm64"
     }
   ]

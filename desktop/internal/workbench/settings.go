@@ -111,8 +111,8 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		// A bundled listing's icon is inside the executable and touches neither network nor cache.
 		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
 			if a.plugins != nil {
-				if svg, ok := a.plugins.BundledIcon(address); ok {
-					return pluginicons.CompileSVG(address, svg)
+				if icon, ok := a.plugins.BundledIcon(address); ok {
+					return pluginicons.Compile(address, icon)
 				}
 			}
 			var icon gfx.Icon

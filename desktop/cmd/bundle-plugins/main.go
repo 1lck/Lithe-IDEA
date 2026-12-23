@@ -40,7 +40,7 @@ type catalog struct {
 		UpdateOnly     bool   `json:"updateOnly,omitempty"`
 		Target         string `json:"target,omitempty"`
 		LocalArchive   string `json:"localArchive"`
-		// Icon is the listing's SVG in the module sources, not a file of the package.
+		// Icon is the listing's SVG or PNG in the module sources, not a file of the package.
 		Icon string `json:"icon,omitempty"`
 	} `json:"plugins"`
 }
@@ -172,20 +172,20 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 	return os.WriteFile(filepath.Join(output, "index.json"), encoded, 0o600)
 }
 
-// readIcon returns the SVG at name once the renderer has compiled it, so a listing
+// readIcon returns the SVG or PNG at name once the renderer has compiled it, so a listing
 // icon the client cannot draw fails the build instead of showing initials.
-func readIcon(root *os.Root, name string) (string, error) {
+func readIcon(root *os.Root, name string) ([]byte, error) {
 	if _, err := pluginpkg.ValidatePath(name); err != nil {
-		return "", err
+		return nil, err
 	}
-	var svg bytes.Buffer
-	if err := copyFile(root.FS(), name, &svg, maxIconBytes); err != nil {
-		return "", err
+	var icon bytes.Buffer
+	if err := copyFile(root.FS(), name, &icon, maxIconBytes); err != nil {
+		return nil, err
 	}
-	if _, err := pluginicons.CompileSVG(name, svg.Bytes()); err != nil {
-		return "", err
+	if _, err := pluginicons.Compile(name, icon.Bytes()); err != nil {
+		return nil, err
 	}
-	return svg.String(), nil
+	return icon.Bytes(), nil
 }
 
 func stageArchive(ctx context.Context, root *os.Root, source, dest string) (string, error) {
