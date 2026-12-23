@@ -116,7 +116,6 @@ func TestMergeBuildTestOutcomesNilSlicesAndNullDelimitedIDs(t *testing.T) {
 }
 
 func TestDecodeBuildTestResultsDecodesTypedCoverage(t *testing.T) {
-	root := t.TempDir()
 	client := NewClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -135,7 +134,7 @@ func TestDecodeBuildTestResultsDecodesTypedCoverage(t *testing.T) {
 	}`)
 	results, err := client.DecodeInlineTestResults(ctx, inline)
 	if err != nil {
-		t.Fatalf("DecodeInlineTestResults(%s): %v", root, err)
+		t.Fatalf("DecodeInlineTestResults: %v", err)
 	}
 	want := []BuildTestCoverage{
 		{Project: "lib"},

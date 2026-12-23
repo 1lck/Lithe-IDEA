@@ -64,7 +64,7 @@ func buildTestOutcomeScope(results core.BuildTestResults) core.BuildTestOutcomeS
 		for _, cov := range results.Coverage {
 			switch {
 			case cov.Suite == "":
-				if cov.Project == "" {
+				if cov.Project == "" || cov.Case != "" {
 					continue
 				}
 				prefix := cov.Project + "\x00"

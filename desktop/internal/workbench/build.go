@@ -2819,6 +2819,7 @@ func (a *App) invalidateBuild(p *project) {
 	refreshSeq := p.build.markerRefreshSeq + 1
 	probeSeq := p.build.markerProbeSeq + 1
 	modelLoadSeq := p.build.modelLoadSeq + 1
+	testOutcomesRev := p.build.testOutcomesRev + 1
 	p.build = buildState{
 		runs:                 runs,
 		view:                 view,
@@ -2828,6 +2829,7 @@ func (a *App) invalidateBuild(p *project) {
 		markerRefreshSeq:     refreshSeq,
 		markerProbeSeq:       probeSeq,
 		modelLoadSeq:         modelLoadSeq,
+		testOutcomesRev:      testOutcomesRev,
 	}
 	p.tree.clearModuleRoots()
 	if a.project == p {

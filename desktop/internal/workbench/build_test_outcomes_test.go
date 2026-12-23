@@ -106,6 +106,14 @@ func TestBuildTestOutcomesMergeWithExplicitCoverageAndPreserveOutOfScope(t *test
 	assertStatus(libB, "", false)
 	assertStatus(rootR, "passed", true)
 
+	// Malformed coverage with Case set but Suite empty must not widen to a project prefix.
+	malformedScope := buildTestOutcomeScope(core.BuildTestResults{
+		Coverage: []core.BuildTestCoverage{{Project: "lib", Case: "orphan"}},
+	})
+	if len(malformedScope.IDs) != 0 || len(malformedScope.Prefixes) != 0 {
+		t.Fatalf("malformed coverage widened scope to %+v, want empty", malformedScope)
+	}
+
 	// Run 4: project-level coverage with zero tests clears only lib.
 	prev, _ = p.snapshotBuildTestOutcomes(instance.ID)
 	run4 := core.BuildTestResults{
@@ -335,8 +343,9 @@ func TestBuildTestOutcomesEndToEndProviderRerunAndRevocation(t *testing.T) {
 	if got, ok := p.discoveredTestOutcome(instance, libPass); !ok || got != "passed" {
 		t.Fatalf("after provider run, libPasses outcome = (%q, %v), want (passed, true)", got, ok)
 	}
-	if reqBytes, err := os.ReadFile(filepath.Join(root, "test-request.json")); err == nil && !json.Valid(reqBytes) {
-		t.Fatalf("provider received invalid request json")
+	reqBytes, err := os.ReadFile(filepath.Join(root, "test-request.json"))
+	if err != nil || !json.Valid(reqBytes) {
+		t.Fatalf("provider request json invalid or missing: err=%v bytes=%q", err, reqBytes)
 	}
 
 	// Interrupted and errored runs leave merged history intact.
@@ -390,26 +399,64 @@ func TestBuildTestOutcomesEndToEndProviderRerunAndRevocation(t *testing.T) {
 		t.Fatalf("expected all outcomes cleared after revokeAllBuildTests, got %d", len(p.build.testOutcomes))
 	}
 
+	// invalidateBuild clears outcomes and keeps testOutcomesRev strictly advancing
+	// so a stale pre-invalidation update cannot land after rebuild with generation 1.
+	savedInstance := *instance
+	p.setBuildTestOutcomes(savedInstance.ID, staleOutcomes)
+	preInvalidateRev := p.build.testOutcomesRev
+	h.app.invalidateBuild(p)
+	if len(p.build.testOutcomes) != 0 {
+		t.Fatalf("expected outcomes cleared after invalidateBuild, got %d", len(p.build.testOutcomes))
+	}
+	if p.build.testOutcomesRev <= preInvalidateRev {
+		t.Fatalf("testOutcomesRev after invalidateBuild = %d, want > %d", p.build.testOutcomesRev, preInvalidateRev)
+	}
+	p.build.instances = []buildInstance{savedInstance}
+	p.tests.generation++
+	p.tests.running = true
+	h.app.finishTestRunWithOutcomes(p, p.tests.generation, testSelection{instanceID: savedInstance.ID}, core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited", ExitCode: new(int)}, &buildTestOutcomeUpdate{
+		instanceID: savedInstance.ID,
+		rev:        preInvalidateRev,
+		outcomes:   staleOutcomes,
+	})
+	if got, ok := p.discoveredTestOutcome(&savedInstance, libPass); ok {
+		t.Fatalf("stale update landed after invalidateBuild: %q", got)
+	}
+
 	// Merge failure still publishes Tests window results and records backgroundFailed.
+	recorder := newBuildOptionLogRecorder()
+	prevLog := h.app.logSink
+	h.app.logSink = recorder
+	t.Cleanup(func() { h.app.logSink = prevLog })
 	fm := &failingMergeKernel{Client: core.NewClient(), err: errors.New("synthetic merge failure")}
 	h.app.kernel = fm
 	p.tests.generation++
 	p.tests.running = true
 	p.tests.failed = ""
 	res := core.BuildTestResults{Tests: []core.BuildTestCase{{Suite: "S", Case: "c", Status: "passed"}}, Summary: core.BuildTestSummary{Total: 1, Passed: 1}}
-	h.app.finishTestRunWithOutcomes(p, p.tests.generation, testSelection{instanceID: instance.ID}, res, core.BuildTestTermination{Kind: "exited", ExitCode: new(int)}, &buildTestOutcomeUpdate{
-		instanceID: instance.ID,
+	h.app.finishTestRunWithOutcomes(p, p.tests.generation, testSelection{instanceID: savedInstance.ID}, res, core.BuildTestTermination{Kind: "exited", ExitCode: new(int)}, &buildTestOutcomeUpdate{
+		instanceID: savedInstance.ID,
 		rev:        p.build.testOutcomesRev,
 		err:        fm.err,
 	})
 	if !p.tests.hasResults || p.tests.verdict.Outcome != "passed" {
 		t.Fatalf("merge failure blocked Tests publication: hasResults=%v verdict=%+v", p.tests.hasResults, p.tests.verdict)
 	}
-	if got, ok := p.discoveredTestOutcome(instance, core.BuildDiscoveredTest{Suite: "S", Case: "c"}); ok {
+	if got, ok := p.discoveredTestOutcome(&savedInstance, core.BuildDiscoveredTest{Suite: "S", Case: "c"}); ok {
 		t.Fatalf("failed merge unexpectedly mutated outcomes: %q", got)
 	}
+	loggedMergeFailure := false
+	for _, ev := range loggedEvents(recorder.treeRecordingLog, backgroundFailedEvent) {
+		if ev.Fields["operation"] == "build_test_outcome_merge" {
+			loggedMergeFailure = true
+			break
+		}
+	}
+	if !loggedMergeFailure {
+		t.Fatalf("expected %s event for build_test_outcome_merge, got %+v", backgroundFailedEvent, loggedEvents(recorder.treeRecordingLog, backgroundFailedEvent))
+	}
 	// Verify the failing merge kernel itself propagates the error cleanly from mergeBuildTestOutcomes.
-	if _, err := h.app.mergeBuildTestOutcomes(context.Background(), instance.PluginID, nil, res); err == nil || !strings.Contains(err.Error(), "synthetic merge failure") || fm.calls.Load() != 1 {
+	if _, err := h.app.mergeBuildTestOutcomes(context.Background(), savedInstance.PluginID, nil, res); err == nil || !strings.Contains(err.Error(), "synthetic merge failure") || fm.calls.Load() != 1 {
 		t.Fatalf("mergeBuildTestOutcomes error = %v, calls = %d", err, fm.calls.Load())
 	}
 }
