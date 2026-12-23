@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-本地终端里的默认 bash、zsh（以及 WSL 发行版里的 bash、zsh）现在都经一段 `/bin/sh` 小脚本（下称“垫片”，shim）启动。垫片先让 Shell 正常读完用户自己的启动文件，再挂上提示符钩子。Shell 因此会上报提示符、命令开始与结束和退出码，每条上报都带一个每次启动新生成的令牌（token）。终端只认这个令牌，并用这些上报做两件用户看得到的事：在提示符处调整大小时只留下一份提示符；单击正在输入的命令行时，把光标移到点击处。日常开发要注意三点：一是本地垫片写完启动文件后用 `exec` 变成用户 Shell，存放启动文件的临时目录由 Lithe 创建、在 Shell 结束后由 Lithe 删除，不要改回“sh 等待 Shell”；二是令牌只发给“用户自己的 Shell、没带参数”的启动；三是 cmd 没有“命令开始”标记，这两项功能对它不生效；PowerShell 经 PSReadLine 上报命令开始（#2008）。
+本地终端里的默认 bash、zsh（以及 WSL 发行版里的 bash、zsh）现在都经一段 `/bin/sh` 小脚本（下称“垫片”，shim）启动。垫片先让 Shell 正常读完用户自己的启动文件，再挂上提示符钩子。Shell 因此会上报提示符、命令开始与结束和退出码，每条上报都带一个每次启动新生成的令牌（token）。宿主用令牌识别本次会话的上报。以下两项是迁移前的屏幕行为，不是当前宿主的保证：在提示符处调整大小时只留下一份提示符；单击正在输入的命令行时，把光标移到点击处。日常开发要注意三点：一是本地垫片写完启动文件后用 `exec` 变成用户 Shell，存放启动文件的临时目录由 Lithe 创建、在 Shell 结束后由 Lithe 删除，不要改回“sh 等待 Shell”；二是令牌只发给“用户自己的 Shell、没带参数”的启动；三是 cmd 没有“命令开始”标记，这两项功能对它不生效；PowerShell 经 PSReadLine 上报命令开始（#2008）。
 
 ## 问题
 
@@ -21,7 +21,7 @@ Motty 的两项终端改进依赖这条链路：
 
 ### 谁拿到令牌
 
-`termview.View.start` 只在 `args == nil` 时生成令牌（`crypto/rand` 的 `rand.Text()`，只含 A–Z 和 2–7，满足集成脚本对令牌字符的要求），然后同时交给屏幕（`SetPromptToken`）和 `localshell.Config.PromptToken`。`args` 先经过 `localshell.ArgsFor`：Windows 的 Git Bash 会得到 `--login -i`，所以拿不到令牌。插件终端总是传非 nil 的参数，也拿不到。每次重启 Shell 都换新令牌；屏幕换令牌时清掉旧 Shell 留下的提示符位置和命令标记，所以重启前旧 Shell 写了一半的序列不会被当成新 Shell 的提示符。
+`termview.View.launch` 只为本地默认 Shell 生成 `localshell.Config.PromptToken`：未指定命令行，`Args` 经 `localshell.ArgsFor` 补全后仍为空（nil），且未启用 `PlainShell`。每次启动都用 `rand.Text()` 换新令牌。宿主不再创建屏幕或调用 `SetPromptToken`。
 
 正确做法：新增一种“启动用户自己的 Shell”的入口时，保持 `Args` 为 nil，让 termview 决定是否集成。
 不要这样做：给命令行工具或插件进程手动塞一个令牌。它打印的同样序列会被当成 Shell 的提示符，点击就会把方向键发给这个程序。
@@ -53,7 +53,7 @@ WSL 发行版里的 Shell 由 `wsl.exe` 启动，Windows 一侧删不到发行�
 正确做法：要显示 Shell 当前目录（例如新终端继承目录、标签标题）时，先设计界面消费方，再从 Motty 的 `integration.go` 把 OSC 7 上报同步回来，并在同一次改动里加解析和测试。
 不要这样做：只为“以后可能用到”保留解析和回调。没有调用方的代码照样要维护，还会让人误以为功能已经接通。
 
-### 只认“命令开始”之后的提示符
+### 迁移前的屏幕规则：只认“命令开始”之后的提示符
 
 屏幕只有在 Shell 至少上报过一次命令开始（OSC 133 C）之后，才把 OSC 133 A 当成提示符开始（`commandMarks`）。`AtPrompt()` 等于“提示符有效且不在备用屏”，`CommandReporting()` 就是 `commandMarks`。原因是：cmd 只上报 A 和 B，不上报 C，终端无从知道它什么时候开始运行程序。如果对它也启用这两项功能，运行中的程序会收到本该给行编辑器的方向键，或者在全屏程序运行时延迟告诉它尺寸。没有 PSReadLine 的 PowerShell 同样只有 A 和 B。
 
@@ -68,9 +68,9 @@ cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画�
 正确做法：只在 `PSConsoleHostReadLine` 返回之后、返回行之前上报 C。
 不要这样做：绑定 Enter 键（`Set-PSReadLineKeyHandler`）上报 C，那会覆盖用户自己的 Enter 绑定；或者用 `AddToHistoryHandler` 上报，用户常自定义它，而且不进历史的行也会运行。
 
-### 调整大小：屏幕跟随每一步，Shell 只收到停下来的尺寸
+### 迁移前的调整大小：屏幕跟随每一步，Shell 只收到停下来的尺寸
 
-- 屏幕（`term/resize.go`）在提示符有效时，只重新折行提示符之前的内容，提示符那几行保持原样并另存一份；Shell 重画开始写入时（`clearStalePrompt`）再清掉旧行。
+- 屏幕在提示符有效时，只重新折行提示符之前的内容，提示符那几行保持原样并另存一份；Shell 重画开始写入时（`clearStalePrompt`）再清掉旧行。
 - termview（`session.go` 的 `resizeShell`/`settleShellResize`）在 Shell 停在提示符时，先不告诉它新尺寸，而是等尺寸在画布时钟上保持 100 毫秒（`shellResizeDelay`）再发一次；回到 Shell 已知的尺寸就不发。其余情况（命令运行中、全屏程序、没有标记的 Shell）立即发送。
 - 画布没有时钟（`canvas.HasClock()` 为 false）时时间不会流逝，因此永远不等待，直接发送。
 
@@ -117,7 +117,8 @@ Motty 有开关。没有采用：只在命令行输入区、单击且未拖动�
 
 ## 验证
 
-- `./scripts/desktop/desktop-go.sh test ./internal/localshell/... ./internal/term/... ./internal/termview/... -count=1`：真实 bash/zsh 经垫片启动并上报提示符和命令，第一个提示符出现时启动目录已删除；挂断能结束 Shell 和后台任务；命令刚结束、bash 还在运行 `PROMPT_COMMAND`（包括慢的 `PROMPT_COMMAND`）时关闭，后台任务也会结束（`TestClosingAnIntegratedShellRightAfterACommandHangsUpItsJobs`，关掉推迟后 bash 的三个用例都会失败）；一直不回提示符的 Shell 在宽限期后结束（`TestClosingAnIntegratedShellThatNeverPromptsStillEndsIt`）；标记识别跨分片、只认本会话令牌（`TestPromptMarks*`、`TestPromptMarksAcrossEverySplit`）；命令结束只在退出码有效时收回输入模式（`TestACommandEndReclaimsOnlyWithAValidStatus`）；WSL 脚本在起始目录启动登录 Shell（`TestWSLScriptStartsTheLoginShellInTheStartFolder`）；启动文件还在运行时关闭，Shell 被结束、目录被删除（`TestClosingAShellDuringItsStartupRemovesItsPrivateDirectory`）；令牌每次启动更换；提示符处尺寸保持后只发一次；点击按条件发送方向键。
+- `./scripts/desktop/desktop-go.sh test ./internal/localshell/... ./internal/termview/... -count=1`：真实 bash/zsh 经垫片启动并上报提示符和命令，第一个提示符出现时启动目录已删除；挂断能结束 Shell 和后台任务；命令刚结束、bash 还在运行 `PROMPT_COMMAND`（包括慢的 `PROMPT_COMMAND`）时关闭，后台任务也会结束（`TestClosingAnIntegratedShellRightAfterACommandHangsUpItsJobs`，关掉推迟后 bash 的三个用例都会失败）；一直不回提示符的 Shell 在宽限期后结束（`TestClosingAnIntegratedShellThatNeverPromptsStillEndsIt`）；标记识别跨分片、只认本会话令牌（`TestPromptMarks*`）；WSL 脚本在起始目录启动登录 Shell（`TestWSLScriptStartsTheLoginShellInTheStartFolder`）；启动文件还在运行时关闭，Shell 被结束、目录被删除（`TestClosingAShellDuringItsStartupRemovesItsPrivateDirectory`）；令牌每次启动更换。
+- 屏幕解析测试 `TestPromptMarksAcrossEverySplit`、`TestACommandEndReclaimsOnlyWithAValidStatus` 已迁至终端提供者，不在上述宿主测试范围内。
 - `TestCloseLetsTheShellHandleHangupBeforeReleasingThePTY` 用可控后端验证关闭顺序。即使提示符钩子占用前台进程组，也先等 B 标记，发出挂断后再等 Shell 退出，最后关闭主端。`TestClosingAnIntegratedBashHangsUpTheWholeJob` 覆盖管道任务的整个进程组；`TestClosingAnIntegratedBashHangsUpAStoppedJob` 覆盖停止任务会被 CONT 后继续处理 HUP；`TestClosingAnIntegratedBashWithUnfinishedInputHangsUpItsJobs` 覆盖未输完的多行命令；`TestClosingAnIntegratedViBashHangsUpItsJobs` 覆盖 vi 插入模式以及命令模式下宏先进入插入模式；`TestClosingAnIntegratedBashLeavesDisownedJobs` 覆盖完全 `disown` 的任务仍在运行；`TestClosingAnIntegratedBashLeavesHangupExemptJobs` 验证普通任务结束，而仍在任务表中的 `disown -h` 任务继续运行，包括 Shell 自己原先忽略 HUP 和第一次输入中断丢失的情形；`TestHangupWaitsForTheBashInputModeBeforeForcingExit` 覆盖输入模式、受控关闭、普通挂断补发和强制结束的顺序。高负载下重复运行 `TestClosingAnIntegratedShellHangsUpTheShellAndItsJobs` 和 `TestClosingAnIntegratedShellRightAfterACommandHangsUpItsJobs`，确认不再有后台任务残留。
 - 运行 `./internal/workbench/` 测试前后统计 `TMPDIR` 下的 `motty-shell.*` 目录，数量不变。
 - `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`：确认运行时没有写入发行目录。
@@ -134,8 +135,5 @@ Motty 有开关。没有采用：只在命令行输入区、单击且未拖动�
 - `desktop/internal/localshell/prompt_marks.go`
 - `desktop/internal/localshell/wsl.go`
 - `desktop/internal/localshell/integration_windows.go`
-- `desktop/internal/term/terminal.go`
-- `desktop/internal/term/parser.go`
-- `desktop/internal/term/resize.go`
 - `desktop/internal/termview/session.go`
 - `desktop/internal/termview/provider.go`

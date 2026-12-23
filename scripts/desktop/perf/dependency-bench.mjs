@@ -75,9 +75,9 @@ export function commands(out, platform = process.platform) {
     bench('encoding', 'workbench', '--bench', '^BenchmarkLargeDocumentEncoding$', '--large-bytes', '64MiB', '--benchtime', '1x'),
     { name: 'modules', cmd, stdout: 'modules.txt',
       args: ['test', '-run', '^$', '-bench',
-        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|WritePlainText|WriteColoredText|WriteCJKText|WriteScrollback|WriteScrollbackWide|WriteFullScreenRedraw|WriteFullScreenRedrawStamped|Row|CoreToggleLineComment|OutputEncodingBridge|RankNamesMarketplace1000|EverywhereSearchIndex|TokenizeJava|HighlighterLine|HighlighterTypeLetter|HighlighterKeystroke)$',
+        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|CoreToggleLineComment|OutputEncodingBridge|RankNamesMarketplace1000|EverywhereSearchIndex|TokenizeJava|HighlighterLine|HighlighterTypeLetter|HighlighterKeystroke)$',
         '-benchmem', '-count', count, '-benchtime', '200ms', '-timeout', '30m',
-        './internal/editorview', './internal/logwindow', './internal/term', './internal/core', './internal/editor/textmate', './internal/editor/syntax'] },
+        './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate', './internal/editor/syntax'] },
     // -exec times the test process, not the compiler, linker or Core build.
     ...Array.from({ length: rounds }, (_, i) => ({ name: `history-${i + 1}`, cmd, stdout: `history-${i + 1}.txt`,
       args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,
