@@ -119,8 +119,7 @@ func (a *App) drawLogStripe(p *project) {
 				from = selected
 			}
 			ui.After(func() {
-				a.branch.refs = l.refs
-				a.branch.repo = p.logBranchRepo()
+				a.adoptLogBranches(p)
 				a.beginCreate(p, from)
 			})
 		}
@@ -863,7 +862,7 @@ func (a *App) drawLogRepoLabel(p *project) {
 			label = label.Hover(ui.Look{}.Background(a.colors.Hover))
 		}
 	} else {
-		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus})
+		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	}
 	label = label.Tooltip(tip)
 	label.Children(func() {

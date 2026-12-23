@@ -172,6 +172,17 @@ func (p *project) referencesAt(root string) core.GitReferences {
 	return out
 }
 
+// tagsAt is the tag metadata of the repository at root as the reference pane last read it,
+// mirroring referencesAt for a branch dialog acting in a repository other than the log's own.
+func (p *project) tagsAt(root string) map[string]core.GitTag {
+	for _, repo := range p.workspaceRepositories() {
+		if repo.root == root {
+			return p.nested.references[repo.id].tags
+		}
+	}
+	return nil
+}
+
 // logBranchRepoAt is what the branch dialogs act on for a commit of root: the nested repository's
 // root, or empty for the project's own repository.
 func (p *project) logBranchRepoAt(root string) string {
