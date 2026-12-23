@@ -132,6 +132,7 @@ type Kernel interface {
 	LaunchDebug(ctx context.Context, sessionID, operationID string, configuration core.DebugLaunchConfiguration) (core.DebugUpdate, error)
 	NormalizeSteppingFilters(ctx context.Context, adapterID string, filters core.DebugSteppingFilters) (core.DebugSteppingFilters, error)
 	InspectRunConfigurations(ctx context.Context, request core.RunConfigInspectRequest) (core.RunConfigInspection, error)
+	ProjectToolchain(ctx context.Context, request core.RunProjectToolchainRequest) (core.RunProjectToolchain, error)
 	GenerateRunConfigurations(ctx context.Context, root string, providerRuns json.RawMessage) (core.RunConfigGeneration, error)
 	ResolveRunConfigurations(ctx context.Context, root string, plugins []core.RunInstalledPlugin) (core.RunConfigResolution, error)
 	DecideTitleAction(ctx context.Context, facts core.TitleActionFacts) (string, error)

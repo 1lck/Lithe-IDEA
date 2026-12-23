@@ -55,69 +55,90 @@ func isTerminalBuildToolHintError(err error) bool {
 	return errors.As(err, &rejection)
 }
 
-// loadConsumerToolchainPreferences captures the local Run document that stores
-// toolchain.preferences and returns its inert document plus a post-discovery
-// verifier. When neither local.yaml nor legacy local.json exists it skips
-// runConfig.inspect altogether (linearized as no preferences at start time).
-// When a local Run document exists, runConfig.inspect validates the workspace
-// run/toolchain layers alongside it so malformed files fail closed.
-func loadConsumerToolchainPreferences(ctx context.Context, kernel Kernel, root string) (json.RawMessage, func(context.Context) error, error) {
+// projectToolchainState holds the inert local toolchain preferences and saved
+// runtime executable paths returned by Core runConfig.projectToolchain.
+type projectToolchainState struct {
+	preferences        json.RawMessage
+	runtimeExecutables map[string]string
+}
+
+func normalizeProjectToolchainPath(directory string) string {
+	trimmed := strings.TrimSpace(directory)
+	if trimmed == "" || trimmed == "." {
+		return "."
+	}
+	path := filepath.ToSlash(trimmed)
+	if path != "/" {
+		path = strings.TrimSuffix(path, "/")
+	}
+	return path
+}
+
+// loadProjectToolchain captures the local Run document and local toolchains
+// file, queries Core runConfig.projectToolchain for the provider root, and
+// returns the inert toolPreferences and runtimeExecutablePaths plus a
+// post-discovery verifier. When none of local.yaml, legacy local.json, or
+// .lithe/toolchains/local.json exists it skips the Core call altogether.
+func loadProjectToolchain(ctx context.Context, kernel Kernel, root, directory string) (projectToolchainState, func(context.Context) error, error) {
 	if root == "" || kernel == nil {
-		return nil, nil, nil
+		return projectToolchainState{}, nil, nil
 	}
 	yamlSnap, err := configfile.Capture(ctx, root, ".lithe/run/local.yaml", maxRunLocalDocumentBytes)
 	if err != nil {
-		return nil, nil, wrapConsumerPreferencesError(err)
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
 	}
 	var jsonSnap configfile.Snapshot
 	if !yamlSnap.Exists() {
 		jsonSnap, err = configfile.Capture(ctx, root, ".lithe/run/local.json", maxRunLocalDocumentBytes)
 		if err != nil {
-			return nil, nil, wrapConsumerPreferencesError(err)
-		}
-		if !jsonSnap.Exists() {
-			return nil, nil, nil
+			return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
 		}
 	}
+	localToolchainsSnap, err := configfile.Capture(ctx, root, ".lithe/toolchains/local.json", maxRunLocalDocumentBytes)
+	if err != nil {
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
+	}
+	if !yamlSnap.Exists() && !jsonSnap.Exists() && !localToolchainsSnap.Exists() {
+		return projectToolchainState{}, nil, nil
+	}
 	verify := func(ctx context.Context) error {
-		if err := yamlSnap.Verify(ctx); err != nil {
-			if errors.Is(err, configfile.ErrConflict) {
-				return errors.Join(toolchain.ErrConsumerPreferencesConflict, err)
-			}
-			return wrapConsumerPreferencesError(err)
-		}
-		if !yamlSnap.Exists() {
-			if err := jsonSnap.Verify(ctx); err != nil {
+		verifySnap := func(snap configfile.Snapshot) error {
+			if err := snap.Verify(ctx); err != nil {
 				if errors.Is(err, configfile.ErrConflict) {
 					return errors.Join(toolchain.ErrConsumerPreferencesConflict, err)
 				}
 				return wrapConsumerPreferencesError(err)
 			}
+			return nil
 		}
-		return nil
+		if err := verifySnap(yamlSnap); err != nil {
+			return err
+		}
+		if !yamlSnap.Exists() {
+			if err := verifySnap(jsonSnap); err != nil {
+				return err
+			}
+		}
+		return verifySnap(localToolchainsSnap)
 	}
-	inspection, err := kernel.InspectRunConfigurations(ctx, core.RunConfigInspectRequest{Root: root})
+	res, err := kernel.ProjectToolchain(ctx, core.RunProjectToolchainRequest{
+		Root: root,
+		Path: normalizeProjectToolchainPath(directory),
+	})
 	if err != nil {
-		return nil, nil, wrapConsumerPreferencesError(err)
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
 	}
 	if err := verify(ctx); err != nil {
-		return nil, nil, err
+		return projectToolchainState{}, nil, err
 	}
-	trimmed := bytes.TrimSpace(inspection.Toolchain)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, verify, nil
+	var prefs json.RawMessage
+	if trimmed := bytes.TrimSpace(res.ToolPreferences); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		prefs = res.ToolPreferences
 	}
-	var tc struct {
-		Preferences json.RawMessage `json:"preferences"`
-	}
-	if err := json.Unmarshal(trimmed, &tc); err != nil {
-		return nil, nil, wrapConsumerPreferencesError(err)
-	}
-	prefs := bytes.TrimSpace(tc.Preferences)
-	if len(prefs) == 0 || bytes.Equal(prefs, []byte("null")) {
-		return nil, verify, nil
-	}
-	return tc.Preferences, verify, nil
+	return projectToolchainState{
+		preferences:        prefs,
+		runtimeExecutables: res.Toolchain.RuntimeExecutablePaths,
+	}, verify, nil
 }
 
 // buildExecution is the executable and environment Core's candidate order
@@ -224,7 +245,9 @@ func (a *App) resolveToolchainSelectionFrom(ctx context.Context, root, directory
 
 // resolveConsumerToolchainSelection resolves one tool for a build or run
 // consumer, consulting .lithe/run/local.yaml toolchain.preferences via Core's
-// toolchains.resolveConsumerPreferences and honoring any explicit Run override.
+// runConfig.projectToolchain and toolchains.resolveConsumerPreferences,
+// applying saved .lithe/toolchains/local.json runtimeExecutablePaths below
+// directory pins, and honoring any explicit Run override.
 func (a *App) resolveConsumerToolchainSelection(ctx context.Context, kernel Kernel, root, directory, consumer, tool, minimumVersion string, fixed *core.ToolchainFixed) (core.ToolchainSelection, error) {
 	if a.toolchainResolve != nil {
 		return a.toolchainResolve(ctx, root, directory, tool, minimumVersion)
@@ -236,17 +259,18 @@ func (a *App) resolveConsumerToolchainSelection(ctx context.Context, kernel Kern
 	if err != nil {
 		return core.ToolchainSelection{}, err
 	}
-	prefs, verify, err := loadConsumerToolchainPreferences(ctx, kernel, root)
+	if directory == "" {
+		directory = "."
+	}
+	state, verify, err := loadProjectToolchain(ctx, kernel, root, directory)
 	if err != nil {
 		return core.ToolchainSelection{}, err
 	}
 	options := a.toolchainOptions(root)
 	options.Consumer = consumer
-	options.ConsumerPreferences = prefs
+	options.ConsumerPreferences = state.preferences
+	options.ProjectRuntimeExecutables = state.runtimeExecutables
 	options.VerifyConsumerPreferences = verify
-	if directory == "" {
-		directory = "."
-	}
 	return toolchain.Resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
 }
 
