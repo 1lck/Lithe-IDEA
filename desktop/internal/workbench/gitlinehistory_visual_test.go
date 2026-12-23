@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 )
 
 // TestVisualLineHistoryPopover captures the line history in the text: an uncommitted edit
@@ -105,6 +106,11 @@ func TestVisualLineHistoryLongLine(t *testing.T) {
 			h.redraw()
 			traceLine(h, p, d, 3)
 			shot("traced")
+			resize := &h.app.lineHistoryResize
+			border := gfx.Point{X: resize.left + resize.width, Y: d.view.LineTop(3) + 20}
+			h.drag(border, gfx.Point{X: border.X - 160, Y: border.Y})
+			h.settle()
+			shot("dragged")
 			commit := p.lineHistory.history.Commits[1]
 			h.clickNamed(i18n.SharedFormat(h.app.language(), "desktop.lineHistory.expand", map[string]string{"commit": shortHash(commit.Hash)}))
 			h.await("the lines around the change", func() bool {

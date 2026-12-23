@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -332,7 +333,7 @@ func TestLineHistoryShowsTheChangeAtTheEndOfALongLine(t *testing.T) {
 	h.redraw()
 	traceLine(h, p, d, 1)
 	hash, found := shortHash(p.lineHistory.history.Commits[0].Hash), false
-	if room := d.lastArea.Right() - d.view.TextLeft(); room >= lineHistoryMinWidth {
+	if room := d.lastArea.Right() - d.view.TextLeft(); room >= lineHistoryNarrowest {
 		t.Fatalf("the text is %v wide, want less than the popover's least width", room)
 	}
 	for _, label := range h.driver.Snapshot().Labels {
@@ -345,6 +346,95 @@ func TestLineHistoryShowsTheChangeAtTheEndOfALongLine(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no commit is shown in a narrow window")
+	}
+}
+
+func TestLineHistoryKeepsTheWidthItsRightBorderWasDraggedTo(t *testing.T) {
+	prefs := t.TempDir()
+	near := func(got, want float32) bool { return max(got-want, want-got) < 0.01 }
+	// open traces the first line of a new repository's file.
+	open := func(h *harness) (*project, *document) {
+		t.Helper()
+		if err := h.driver.Resize(1400, 800); err != nil {
+			t.Fatal(err)
+		}
+		dir := newTestRepository(t)
+		file := filepath.Join(dir, "notes.txt")
+		if err := os.WriteFile(file, []byte("one\ntwo\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "notes.txt")
+		gitRun(t, dir, "commit", "-m", "Write notes")
+		p := h.openCommit(dir)
+		h.app.openFile(p, file)
+		h.settleChain()
+		d := p.docs.byPath(file)
+		h.app.focusDocument(d.id)
+		h.redraw()
+		traceLine(h, p, d, 1)
+		return p, d
+	}
+	// hash is where the popover shows the hash of its commit, the last thing on the row.
+	hash := func(h *harness, p *project) gfx.Rect {
+		t.Helper()
+		want := shortHash(p.lineHistory.history.Commits[0].Hash)
+		for _, label := range h.driver.Snapshot().Labels {
+			if label.Value == want {
+				return label.Bounds
+			}
+		}
+		t.Fatal("the line history shows no commit")
+		return gfx.Rect{}
+	}
+
+	h := newLayoutHarness(t, prefs)
+	p, d := open(h)
+	resize := &h.app.lineHistoryResize
+	left, before, row := resize.left, resize.width, hash(h, p)
+	border := gfx.Point{X: left + before, Y: center(row).Y}
+	if err := h.driver.Move(border.X, border.Y); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.driver.Snapshot().Cursor; got != app.CursorResizeHorizontal {
+		t.Fatalf("the cursor over the right border = %v, want the resize cursor", got)
+	}
+	h.drag(border, gfx.Point{X: border.X - 150, Y: border.Y})
+	h.settle()
+	want := before - 150
+	if got := hash(h, p); !near(resize.width, want) || resize.left != left || !near(got.X, row.X-150) {
+		t.Fatalf("after the drag the popover is at %v, %v wide, its hash at %v; want %v, %v, %v", resize.left, resize.width, got.X, left, want, row.X-150)
+	}
+
+	h.key(gfx.KeyEscape)
+	if p.lineHistory.open {
+		t.Fatal("Escape did not close the line history")
+	}
+	traceLine(h, p, d, 2)
+	if !near(resize.width, want) {
+		t.Fatalf("the next line opens %v wide, want %v", resize.width, want)
+	}
+	border.Y = center(hash(h, p)).Y
+	h.drag(gfx.Point{X: resize.left + resize.width, Y: border.Y}, gfx.Point{X: 0, Y: border.Y})
+	h.settle()
+	if resize.width != lineHistoryMinWidth {
+		t.Fatalf("the narrowest drag makes it %v wide, want %v", resize.width, lineHistoryMinWidth)
+	}
+	h.drag(gfx.Point{X: resize.left + resize.width, Y: border.Y}, gfx.Point{X: 1399, Y: border.Y})
+	h.settle()
+	if got := resize.left + resize.width; !near(got, 1400-popoverResizeMargin) {
+		t.Fatalf("the widest drag ends at %v, want %v", got, 1400-popoverResizeMargin)
+	}
+	want = resize.width
+	closeWindowViaRequest(t, h)
+	h.app.shutdownSessions()
+	if got := savedLayout(t, prefs).Sizes[layoutLineHistoryWidth]; got != want {
+		t.Fatalf("saved width = %v, want %v", got, want)
+	}
+
+	again := newLayoutHarness(t, prefs)
+	open(again)
+	if got := again.app.lineHistoryResize.width; got != want {
+		t.Fatalf("another project after a restart opens it %v wide, want %v", got, want)
 	}
 }
 

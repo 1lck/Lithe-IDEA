@@ -12,12 +12,15 @@ import (
 )
 
 const (
-	// lineHistoryMinWidth is what a narrow editor, such as one beside its preview, still gets: the
-	// popover then reaches over what is next to it.
-	lineHistoryMinWidth = 680
-	// lineHistoryMaxWidth only holds on a very wide editor: the popover is as wide as the text, so
-	// that long lines and subjects show as much as they can.
-	lineHistoryMaxWidth = 1200
+	// Until the user drags its right border, the popover is as wide as the text, so that long lines
+	// and subjects show as much as they can. lineHistoryNarrowest is what a narrow editor, such as
+	// one beside its preview, still gets: the popover then reaches over what is next to it.
+	// lineHistoryWidest only holds on a very wide editor.
+	lineHistoryNarrowest = 680
+	lineHistoryWidest    = 1200
+	// lineHistoryMinWidth is the narrowest a drag makes it.
+	lineHistoryMinWidth = 400
+	lineHistoryPadding  = 4
 	// lineHistoryMaxHeight is about ten one-line commits; more of them scroll.
 	lineHistoryMaxHeight = 260
 	lineHistoryRowHeight = 24
@@ -65,20 +68,34 @@ func (a *App) lineHistoryOverlay(p *project) {
 	top = min(max(top, area.Y), area.Bottom()-1)
 	// The next line's top, so that every row of a wrapped line stays uncovered.
 	bottom := min(max(d.view.LineTop(h.end), h.anchorTop+d.view.LineHeight(), top+1), area.Bottom())
-	width := min(max(area.Right()-left-8, lineHistoryMinWidth), lineHistoryMaxWidth)
+	fallback := min(max(area.Right()-left-popoverResizeMargin, lineHistoryNarrowest), lineHistoryWidest)
+	resize := &a.lineHistoryResize
+	if left != resize.anchorX && !resize.active {
+		// The text moved, as beside a tool window that opened: the popover goes with it.
+		resize.placed = false
+	}
+	a.chosenSize(layoutLineHistoryWidth, &a.lineHistoryWidth, resize.active)
+	width, offset := resize.layout(ui.PageBounds(), &a.lineHistoryWidth, fallback, lineHistoryMinWidth)
 	h.columns = int(width / (a.theme.Metrics.FontSizeS * lineHistoryColumnEms))
 	var anchor ui.Box
 	ui.Part("line-history-anchor")
 	ui.Stack().Fill().Children(func() {
-		anchor = ui.Row().Absolute().Left(left).Top(top).Width(width).Height(bottom - top)
+		anchor = ui.Row().Absolute().Left(left).Top(top).Width(width).Height(bottom - top).
+			Draw(resize.recordAnchor)
 	})
 	spec := ui.PopoverSpec{
-		Side: components.PopoverBottom, Align: ui.Start, Offset: 2, Width: width, Padding: 4,
-		Instant: true, KeepOpenOnAnchor: true,
+		Side: components.PopoverBottom, Align: ui.Start, AlignOffset: offset, Offset: 2, Width: width,
+		Margin: popoverResizeMargin, Padding: lineHistoryPadding, Instant: true, KeepOpenOnAnchor: true,
 	}
 	open := true
 	ui.Key("line-history")
-	ui.Popover(anchor, &open, spec, func() { a.drawLineHistory(p, h) })
+	ui.Popover(anchor, &open, spec, func() {
+		ui.Column().FillWidth().Draw(resize.recordPanel).Children(func() {
+			a.drawLineHistory(p, h)
+			ui.Part("resize")
+			resize.handle(a.text.Panel.Resize, lineHistoryPadding, a.theme.Ring)
+		})
+	})
 	if !open {
 		a.closeLineHistory(p)
 	}

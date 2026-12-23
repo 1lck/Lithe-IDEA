@@ -159,6 +159,7 @@ func (a *App) startLineHistoryIn(p *project, d *document, root, rel string, surf
 
 // traceLineHistory runs request and shows its answer, in place of what the popover showed.
 func (a *App) traceLineHistory(p *project, kernel lineHistoryKernel, doc, revision int, request core.LineHistoryRequest) {
+	a.lineHistoryResize.reset()
 	h := &p.lineHistory
 	*h = lineHistoryState{
 		open: true, gen: h.gen + 1, busy: true, doc: doc, revision: revision,
@@ -278,6 +279,7 @@ func lineHistoryContextRows(rows []core.GitDiffRow, ranges []core.LineHistoryRan
 
 // closeLineHistory closes the popover, drops the trace it waits for and frees the answer.
 func (a *App) closeLineHistory(p *project) {
+	a.lineHistoryResize.reset()
 	h := &p.lineHistory
 	*h = lineHistoryState{gen: h.gen + 1}
 }
