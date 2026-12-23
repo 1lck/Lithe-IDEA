@@ -215,7 +215,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
 		"keymap.analyzeConflicts",
+		"keymap.evaluateContext",
 		"keymap.modifierGestureStep",
+		"keymap.parseContext",
 		"keymap.planImportBindings",
 		"keymap.schemes.reduce",
 		"keymap.workbenchActions",
@@ -361,6 +363,13 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if wk, err := client.WorkbenchKeymap(detachedCtx, KeymapPlatform(), KeymapDebugState{}); err != nil || len(wk.Defaults) == 0 {
 		t.Fatalf("WorkbenchKeymap with detached remote workspace = %+v, %v, want defaults", wk, err)
+	}
+	parsedCtx, err := client.ParseKeymapContext(detachedCtx, "editorFocus && !vimMode")
+	if err != nil || parsedCtx.Parsed == nil {
+		t.Fatalf("ParseKeymapContext with detached remote workspace = %+v, %v, want parsed table", parsedCtx, err)
+	}
+	if matches, err := client.EvaluateKeymapContext(detachedCtx, *parsedCtx.Parsed, map[string]bool{"editorFocus": true}); err != nil || !matches {
+		t.Fatalf("EvaluateKeymapContext with detached remote workspace = %v, %v, want true", matches, err)
 	}
 	if state, triggered, err := client.ModifierGestureStep(detachedCtx, nil, ModifierGestureEvent{Kind: "flags", Shift: true}, 1.0); err != nil || len(state) == 0 || triggered {
 		t.Fatalf("ModifierGestureStep with detached remote workspace = %s, %v, %v", state, triggered, err)

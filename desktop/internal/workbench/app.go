@@ -1161,6 +1161,7 @@ type App struct {
 	compareClipboardText func() (string, error)
 	chrome               *chromeState
 	shortcutUI           shortcutPresentation
+	shortcutContexts     shortcutContextCache
 	drag                 dragState
 	title                titleState
 	layout               layoutState
@@ -1790,6 +1791,7 @@ func (a *App) systemAppearanceChanged() {
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
 	a.shortcutUI = shortcutPresentation{}
+	a.shortcutContexts = shortcutContextCache{}
 	a.stopTerminalZoomSave()
 	a.unsubscribeSettings()
 	a.closeClone()

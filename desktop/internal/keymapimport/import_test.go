@@ -304,9 +304,20 @@ func TestImportCanonicalKeyAliasesAndSpace(t *testing.T) {
 }
 
 type spyBindingPlanner struct {
-	calls    []core.KeymapImportPlanRequest
-	delegate BindingPlanner
-	fn       func(context.Context, core.KeymapImportPlanRequest) (core.KeymapImportPlan, error)
+	calls      []core.KeymapImportPlanRequest
+	parseCalls []string
+	evalCalls  []core.KeymapParsedContext
+	delegate   BindingPlanner
+	fn         func(context.Context, core.KeymapImportPlanRequest) (core.KeymapImportPlan, error)
+	parseFn    func(context.Context, string) (core.KeymapParseContextResponse, error)
+	evalFn     func(context.Context, core.KeymapParsedContext, map[string]bool) (bool, error)
+}
+
+func (s *spyBindingPlanner) fallback() BindingPlanner {
+	if s.delegate != nil {
+		return s.delegate
+	}
+	return core.NewClient()
 }
 
 func (s *spyBindingPlanner) PlanKeymapImportBindings(ctx context.Context, req core.KeymapImportPlanRequest) (core.KeymapImportPlan, error) {
@@ -314,7 +325,23 @@ func (s *spyBindingPlanner) PlanKeymapImportBindings(ctx context.Context, req co
 	if s.fn != nil {
 		return s.fn(ctx, req)
 	}
-	return s.delegate.PlanKeymapImportBindings(ctx, req)
+	return s.fallback().PlanKeymapImportBindings(ctx, req)
+}
+
+func (s *spyBindingPlanner) ParseKeymapContext(ctx context.Context, expression string) (core.KeymapParseContextResponse, error) {
+	s.parseCalls = append(s.parseCalls, expression)
+	if s.parseFn != nil {
+		return s.parseFn(ctx, expression)
+	}
+	return s.fallback().ParseKeymapContext(ctx, expression)
+}
+
+func (s *spyBindingPlanner) EvaluateKeymapContext(ctx context.Context, parsed core.KeymapParsedContext, values map[string]bool) (bool, error) {
+	s.evalCalls = append(s.evalCalls, parsed)
+	if s.evalFn != nil {
+		return s.evalFn(ctx, parsed, values)
+	}
+	return s.fallback().EvaluateKeymapContext(ctx, parsed, values)
 }
 
 func TestParseDelegatesKeyboardConflictAndDisplacementToCore(t *testing.T) {
@@ -502,6 +529,93 @@ func TestParseMouseAndKeyboardInteractionWithCorePlan(t *testing.T) {
 		}
 		if !reflect.DeepEqual(p.Proposal["navigate.gotoLine"], []string{"ctrl++"}) {
 			t.Fatalf("navigate.gotoLine proposal = %+v", p.Proposal)
+		}
+	})
+}
+
+func TestImportVSCodeWhenUsesCoreContext(t *testing.T) {
+	for _, when := range []string{"", "   ", "true", "(true)", "!false", "false == false", `'a' == 'a'`, "true || editorFocus"} {
+		t.Run("unconditional/"+when, func(t *testing.T) {
+			spy := &spyBindingPlanner{delegate: core.NewClient()}
+			content := `[{"command":"workbench.action.gotoLine","key":"alt+g","when":"` + when + `"},{"command":"actions.find","key":"ctrl+j","when":"` + when + `"}]`
+			p, err := ParseWithPlanner(t.Context(), spy, "vscode", content, importCatalog())
+			if err != nil {
+				t.Fatalf("Parse(%q) error = %v", when, err)
+			}
+			if len(p.Skipped) != 0 || !reflect.DeepEqual(p.Proposal["navigate.gotoLine"], []string{"alt+g"}) || !reflect.DeepEqual(p.Proposal["editor.find"], []string{"ctrl+j"}) {
+				t.Fatalf("when=%q skipped or missing proposal: %+v", when, p)
+			}
+			if len(spy.parseCalls) != 1 || len(spy.evalCalls) != 1 {
+				t.Fatalf("when=%q parseCalls=%d evalCalls=%d, want 1 and 1 (cached)", when, len(spy.parseCalls), len(spy.evalCalls))
+			}
+		})
+	}
+	for _, tc := range []struct {
+		when     string
+		wantEval int
+	}{
+		{"false", 1},
+		{"!true", 1},
+		{`'a' == 'b'`, 1},
+		{"editorTextFocus", 0},
+		{"editorFocus && !terminalFocus", 0},
+		{"editorFocus && @", 0},
+		{`resourceExtname =~ /\\.go$/`, 0},
+	} {
+		t.Run("conditional/"+tc.when, func(t *testing.T) {
+			spy := &spyBindingPlanner{delegate: core.NewClient()}
+			content := `[{"command":"workbench.action.gotoLine","key":"alt+g"},{"command":"workbench.action.gotoLine","key":"ctrl+g","when":"` + tc.when + `"},{"command":"actions.find","key":"ctrl+j"}]`
+			p, err := ParseWithPlanner(t.Context(), spy, "vscode", content, importCatalog())
+			if err != nil {
+				t.Fatalf("Parse(%q) error = %v", tc.when, err)
+			}
+			if _, ok := p.Proposal["navigate.gotoLine"]; ok {
+				t.Fatalf("when=%q flattened conditional command: %+v", tc.when, p)
+			}
+			if !reflect.DeepEqual(p.Proposal["editor.find"], []string{"ctrl+j"}) {
+				t.Fatalf("when=%q blocked unrelated valid command: %+v", tc.when, p)
+			}
+			if len(p.Skipped) != 1 || p.Skipped[0].Reason != "conditional" {
+				t.Fatalf("when=%q skipped = %+v, want single conditional skip", tc.when, p.Skipped)
+			}
+			if len(spy.parseCalls) != 1 || len(spy.evalCalls) != tc.wantEval {
+				t.Fatalf("when=%q parseCalls=%d evalCalls=%d, want 1 and %d", tc.when, len(spy.parseCalls), len(spy.evalCalls), tc.wantEval)
+			}
+		})
+	}
+
+	t.Run("planner errors propagate without partial proposal", func(t *testing.T) {
+		content := `[{"command":"actions.find","key":"ctrl+j","when":"true"}]`
+		canceled, cancel := context.WithCancel(t.Context())
+		cancel()
+		spy := &spyBindingPlanner{delegate: core.NewClient()}
+		if _, err := ParseWithPlanner(canceled, spy, "vscode", content, importCatalog()); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled err = %v, want context.Canceled", err)
+		}
+		sentinel := errors.New("context boom")
+		parseErrSpy := &spyBindingPlanner{parseFn: func(context.Context, string) (core.KeymapParseContextResponse, error) {
+			return core.KeymapParseContextResponse{}, sentinel
+		}}
+		if _, err := ParseWithPlanner(t.Context(), parseErrSpy, "vscode", content, importCatalog()); !errors.Is(err, sentinel) {
+			t.Fatalf("parse error = %v, want %v", err, sentinel)
+		}
+		evalInvalidSpy := &spyBindingPlanner{
+			delegate: core.NewClient(),
+			evalFn: func(context.Context, core.KeymapParsedContext, map[string]bool) (bool, error) {
+				return false, &core.Error{Code: core.CodeInvalidRequest, Message: "bad table"}
+			},
+		}
+		if _, err := ParseWithPlanner(t.Context(), evalInvalidSpy, "vscode", content, importCatalog()); !errors.Is(err, ErrDocument) {
+			t.Fatalf("eval invalid_request err = %v, want ErrDocument", err)
+		}
+		evalErrSpy := &spyBindingPlanner{
+			delegate: core.NewClient(),
+			evalFn: func(context.Context, core.KeymapParsedContext, map[string]bool) (bool, error) {
+				return false, sentinel
+			},
+		}
+		if _, err := ParseWithPlanner(t.Context(), evalErrSpy, "vscode", content, importCatalog()); !errors.Is(err, sentinel) {
+			t.Fatalf("eval error = %v, want %v", err, sentinel)
 		}
 	})
 }
