@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -60,7 +62,7 @@ func droppedBuildOptionIDs(instance *buildInstance, fields []runOptionField) []s
 // readBuildInstanceDetails fills the dialog's Runtime section and the values of its dropped options in the
 // background. Both are read for this opening of the dialog only; nothing is stored.
 func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropped []string) {
-	session, prefs, root, messages := p.build.options.session, a.buildPrefsStore(), p.root, a.text.Build
+	session, runtimeGeneration, prefs, root, messages := p.build.options.session, p.build.options.runtimesGeneration, a.buildPrefsStore(), p.root, a.text.Build
 	tool := buildSystemName(&instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		var values []buildDroppedOption
@@ -88,6 +90,70 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 			}
 			if readErr == nil {
 				e.dropped = values
+			}
+			if e.runtimesGeneration == runtimeGeneration {
+				e.runtimes, e.runtimesLoaded = runtimes, true
+				if planErr != nil {
+					e.runtimes = []buildRuntimeView{{name: tool, failure: planErr.Error()}}
+				}
+			}
+		}
+	})
+}
+
+// refreshOpenBuildOptionsRuntimes re-resolves the Runtime section of an already-open build
+// options dialog after toolchain or workspace-trust settings change, without disturbing
+// unsaved option edits or dropped-option state. An empty root applies to the active project
+// (global setting change); a non-empty root only refreshes that matching project.
+func (a *App) refreshOpenBuildOptionsRuntimes(root string) {
+	p := a.project
+	if p == nil || (root != "" && !sameWorkspaceRoot(p.root, root)) {
+		return
+	}
+	e := &p.build.options
+	if !e.open || e.instance == "" {
+		return
+	}
+	instance := p.buildInstanceByID(e.instance)
+	if instance == nil {
+		return
+	}
+	e.runtimesGeneration++
+	a.readBuildInstanceRuntimes(p, *instance, e.session, e.runtimesGeneration)
+}
+
+func sameWorkspaceRoot(left, right string) bool {
+	if left == right {
+		return true
+	}
+	normalize := func(path string) string {
+		cleaned := filepath.Clean(path)
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+			cleaned = filepath.Clean(resolved)
+		}
+		return cleaned
+	}
+	a, b := normalize(left), normalize(right)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func (a *App) readBuildInstanceRuntimes(p *project, instance buildInstance, session, generation int) {
+	tool, messages := buildSystemName(&instance), a.text.Build
+	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
+		if planErr != nil {
+			if safeErr := buildLogError(planErr); safeErr != nil {
+				a.backgroundFailedIn(ctx, "build_options_runtime", safeErr)
+			}
+			// log-exempt: 用户取消：取消或关闭项目后放弃刷新构建运行时，不记为后台故障。
+		}
+		return func(a *App) {
+			e := &p.build.options
+			if !e.open || e.session != session || e.runtimesGeneration != generation {
+				return
 			}
 			e.runtimes, e.runtimesLoaded = runtimes, true
 			if planErr != nil {

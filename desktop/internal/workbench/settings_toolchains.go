@@ -66,6 +66,7 @@ func (s settingsToolchains) SetWorkspaceTrust(ctx context.Context, snapshot tool
 	// applyProjectTrust retries failed language servers only when leaving safe mode.
 	s.app.post(func(a *App) {
 		a.reloadProjectTrust(a.project)
+		a.refreshOpenBuildOptionsRuntimes(snapshot.Root)
 	})
 	updated, err = s.loadAt(ctx, snapshot.Root)
 	if err != nil {
@@ -96,6 +97,7 @@ func (s settingsToolchains) SaveTrustedLocations(ctx context.Context, locations 
 	}
 	s.app.post(func(a *App) {
 		a.reloadProjectTrust(a.project)
+		a.refreshOpenBuildOptionsRuntimes("")
 	})
 	updated, err = toolchain.ReadTrustedLocations(ctx, s.app.kernel, s.app.globalToolchainRoot())
 	if err != nil {
@@ -207,7 +209,10 @@ func (s settingsToolchains) Save(ctx context.Context, snapshot toolchain.Snapsho
 		if _, err := snapshot.SaveCatalog(ctx, s.app.kernel, edits); err != nil {
 			return snapshot, err
 		}
-		s.app.post(func(a *App) { a.retryFailedPluginServers() })
+		s.app.post(func(a *App) {
+			a.retryFailedPluginServers()
+			a.refreshOpenBuildOptionsRuntimes("")
+		})
 		updated, err = s.LoadScope(ctx, "global")
 		if err != nil {
 			return snapshot, errors.Join(toolchain.ErrPinCommitted, err)
@@ -224,7 +229,10 @@ func (s settingsToolchains) Save(ctx context.Context, snapshot toolchain.Snapsho
 	if _, _, err := snapshot.SavePins(ctx, s.app.kernel, edits); err != nil {
 		return snapshot, err
 	}
-	s.app.post(func(a *App) { a.retryFailedPluginServers() })
+	s.app.post(func(a *App) {
+		a.retryFailedPluginServers()
+		a.refreshOpenBuildOptionsRuntimes(snapshot.Root)
+	})
 	// A project switch during an already confirmed save must not retarget its
 	// reread. The settings page continues to describe the captured source.
 	updated, err = s.loadAt(ctx, snapshot.Root)
@@ -249,10 +257,15 @@ func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, sn
 	if s.app.plugins == nil {
 		return snapshot, errors.New("the plugin host is not available")
 	}
+	targetRoot := snapshot.Root
+	if scope == "global" {
+		targetRoot = ""
+	}
 	if choice != nil {
 		if err := s.app.plugins.PrepareToolDownload(ctx, *choice, progress); err != nil {
 			return snapshot, err
 		}
+		s.app.post(func(a *App) { a.refreshOpenBuildOptionsRuntimes(targetRoot) })
 	} else {
 		pluginID := tool.ManagedRuntimePluginID
 		if pluginID == "" {
@@ -261,7 +274,10 @@ func (s settingsToolchains) PrepareRuntime(ctx context.Context, scope string, sn
 		if err := s.app.plugins.PreparePluginRuntimes(ctx, pluginID, progress); err != nil {
 			return snapshot, err
 		}
-		s.app.post(func(a *App) { a.retryFailedPluginServers() })
+		s.app.post(func(a *App) {
+			a.retryFailedPluginServers()
+			a.refreshOpenBuildOptionsRuntimes(targetRoot)
+		})
 	}
 	if scope == "global" {
 		return s.LoadScope(ctx, "global")
