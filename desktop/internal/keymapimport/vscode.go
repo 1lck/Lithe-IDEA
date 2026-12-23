@@ -42,6 +42,16 @@ func isUnconditionalWhen(ctx context.Context, planner BindingPlanner, cache map[
 	return false, nil
 }
 
+// decodeJSONString requires a JSON string token and rejects missing values,
+// non-strings, and literal null (which encoding/json decodes to "" for string).
+func decodeJSONString(raw json.RawMessage) (string, bool) {
+	var value *string
+	if json.Unmarshal(raw, &value) != nil || value == nil {
+		return "", false
+	}
+	return *value, true
+}
+
 func parseVSCode(ctx context.Context, planner BindingPlanner, content string) (parsed, error) {
 	p := parsed{bindings: make(shortcuts.Overrides)}
 	if !boundedJSONDepth(content) {
@@ -58,8 +68,12 @@ func parseVSCode(ctx context.Context, planner BindingPlanner, content string) (p
 	blocked := make(map[string]bool)
 	whenCache := make(map[string]bool)
 	for _, rule := range rules {
-		var command, key string
-		if json.Unmarshal(rule["command"], &command) != nil || !validID(command) || json.Unmarshal(rule["key"], &key) != nil {
+		command, ok := decodeJSONString(rule["command"])
+		if !ok || !validID(command) {
+			return p, ErrDocument
+		}
+		key, ok := decodeJSONString(rule["key"])
+		if !ok {
 			return p, ErrDocument
 		}
 		removal := strings.HasPrefix(command, "-")
@@ -72,8 +86,8 @@ func parseVSCode(ctx context.Context, planner BindingPlanner, content string) (p
 		if removal {
 			reason = "removal"
 		} else if raw, ok := rule["when"]; ok {
-			var when string
-			if json.Unmarshal(raw, &when) != nil {
+			when, ok := decodeJSONString(raw)
+			if !ok {
 				return p, ErrDocument
 			}
 			unconditional, err := isUnconditionalWhen(ctx, planner, whenCache, when)
