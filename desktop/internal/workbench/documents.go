@@ -1371,6 +1371,9 @@ func (a *App) removeDocument(p *project, d *document) {
 			d.cancelEditorActions()
 			a.invalidateEditorActions(d)
 			d.folds.release(a)
+			if d.markdown != nil {
+				d.markdown.cancelImages()
+			}
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1391,6 +1394,9 @@ func (a *App) removeDocument(p *project, d *document) {
 	d.cancelEditorActions()
 	a.invalidateEditorActions(d)
 	d.folds.release(a)
+	if d.markdown != nil {
+		d.markdown.cancelImages()
+	}
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)
@@ -1498,6 +1504,9 @@ func (a *App) closeDocuments(p *project) {
 	}
 	for _, d := range p.docs.list {
 		a.closePreviewsOfDocument(d)
+		if d.markdown != nil {
+			d.markdown.cancelImages()
+		}
 		d.gutter.cancelPending()
 		d.cancelEditorActions()
 		a.invalidateEditorActions(d)

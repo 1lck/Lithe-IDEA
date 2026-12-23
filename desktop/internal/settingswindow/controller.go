@@ -160,6 +160,9 @@ type Values struct {
 	// MarkdownNativePreview draws Markdown files natively rather than in the web page; the
 	// web page is the default.
 	MarkdownNativePreview bool
+	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
+	// images; network images load by default.
+	DisableMarkdownRemoteImages bool
 	// ProcessTermination is the Process Termination page's part of Core's termination
 	// settings; the zero value keeps Core's defaults.
 	ProcessTermination ProcessTermination
@@ -695,6 +698,9 @@ type Options struct {
 	SetDisableAutoSave func(bool)
 	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
 	SetMarkdownNativePreview func(bool)
+	// SetDisableMarkdownRemoteImages hands a change of Values.DisableMarkdownRemoteImages to the
+	// settings owner.
+	SetDisableMarkdownRemoteImages func(bool)
 	// ResetLayout puts the workbench's buttons back where the catalog puts them. It runs
 	// at once, on the settings window's thread, when the user presses the button, because
 	// pressing it is its own confirmation.

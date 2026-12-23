@@ -342,3 +342,147 @@ func TestIsSVGRecognizesTheRootElementOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteSetEnabledBlocksCancelsAndReloads(t *testing.T) {
+	var fetches atomic.Int32
+	entered := make(chan struct{}, 1)
+	cancelled := make(chan struct{}, 1)
+	release := make(chan struct{})
+	remote := &Remote{
+		Fetch: func(ctx context.Context, address string) ([]byte, error) {
+			count := fetches.Add(1)
+			if address == "https://example.com/slow.png" && count == 2 {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				select {
+				case <-ctx.Done():
+					select {
+					case cancelled <- struct{}{}:
+					default:
+					}
+				case <-release:
+				}
+				<-release
+				return []byte("\x89PNG\r\n\x1a\nstale"), nil
+			}
+			return []byte("\x89PNG\r\n\x1a\n" + address), nil
+		},
+	}
+	ctx := context.Background()
+
+	remote.SetEnabled(false)
+	if remote.Enabled() {
+		t.Fatal("remote should report disabled")
+	}
+	if _, _, err := remote.Get(ctx, "https://example.com/blocked.png"); !errors.Is(err, ErrNotLoaded) {
+		t.Fatalf("disabled Get error = %v, want ErrNotLoaded", err)
+	}
+	if got := fetches.Load(); got != 0 {
+		t.Fatalf("disabled Get fetched %d times, want 0", got)
+	}
+
+	remote.SetEnabled(true)
+	if !remote.Enabled() {
+		t.Fatal("remote should report enabled")
+	}
+	if data, mime, err := remote.Get(ctx, "https://example.com/cached.png"); err != nil || mime != "image/png" || !strings.HasSuffix(string(data), "cached.png") {
+		t.Fatalf("cached Get = %q %q %v", data, mime, err)
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("expected 1 fetch after initial load, got %d", got)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, _, err := remote.Get(ctx, "https://example.com/slow.png")
+		errCh <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(waitLimit):
+		t.Fatal("slow fetch did not start")
+	}
+
+	remote.SetEnabled(false)
+	if remote.order.Len() != 0 || remote.bytes != 0 {
+		t.Fatalf("disabling remote kept %d cached entries (%d bytes)", remote.order.Len(), remote.bytes)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(waitLimit):
+		t.Fatal("disabling remote did not cancel in-flight fetch context")
+	}
+	close(release)
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, ErrNotLoaded) {
+			t.Fatalf("cancelled Get returned %v, want ErrNotLoaded", err)
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("cancelled Get did not return")
+	}
+
+	// Re-enabling must immediately fetch fresh without hitting a poisoned 30s failure cache.
+	remote.SetEnabled(true)
+	data, mime, err := remote.Get(ctx, "https://example.com/slow.png")
+	if err != nil || mime != "image/png" || !strings.HasSuffix(string(data), "slow.png") {
+		t.Fatalf("re-enabled Get = %q %q %v", data, mime, err)
+	}
+	if got := fetches.Load(); got != 3 {
+		t.Fatalf("expected 3 fetches after re-enable reload, got %d", got)
+	}
+}
+
+func TestMarkdownResourceRefusesRemoteWhenDisabledButServesLocal(t *testing.T) {
+	dir := t.TempDir()
+	picture := filepath.Join(dir, "local.png")
+	if err := os.WriteFile(picture, []byte("\x89PNG\r\n\x1a\nlocal"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var fetches atomic.Int32
+	remote := &Remote{
+		Fetch: func(context.Context, string) ([]byte, error) {
+			fetches.Add(1)
+			return []byte("\x89PNG\r\n\x1a\nremote"), nil
+		},
+	}
+	remote.SetEnabled(false)
+	resolve := func(_ context.Context, reference string) (core.MarkdownReference, error) {
+		switch reference {
+		case "local.png":
+			return core.MarkdownReference{Kind: "file", Path: picture, MIME: "image/png"}, nil
+		case "https://example.com/remote.png":
+			return core.MarkdownReference{Kind: "remote", URL: reference}, nil
+		}
+		return core.MarkdownReference{Kind: "none"}, nil
+	}
+
+	for _, tc := range []struct {
+		name   string
+		remote *Remote
+	}{
+		{"nil remote", nil},
+		{"disabled remote", remote},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := testPage(t, Config{Page: MarkdownPage, Resolve: resolve, Remote: tc.remote})
+			if got := status(request(t, page, resourceRoute+encoded("https://example.com/remote.png"))); got != 404 {
+				t.Fatalf("remote status = %d, want 404", got)
+			}
+			local := request(t, page, resourceRoute+encoded("local.png"))
+			if status(local) != 200 || local.MIME != "image/png" || string(local.Data) != "\x89PNG\r\n\x1a\nlocal" {
+				t.Fatalf("local response = %d %q %q", status(local), local.MIME, local.Data)
+			}
+		})
+	}
+	if got := fetches.Load(); got != 0 {
+		t.Fatalf("remote fetch ran %d times while disabled, want 0", got)
+	}
+
+	script := string(request(t, testPage(t, Config{Page: MarkdownPage}), "markdown.js").Data)
+	if !strings.Contains(script, "querySelectorAll('source')") {
+		t.Fatal("markdown.js does not strip <source> srcset/src attributes")
+	}
+}

@@ -151,6 +151,10 @@
       image.removeAttribute('srcset');
       rewrite(image, 'src');
     }
+    for (const source of root.querySelectorAll('source')) {
+      source.removeAttribute('srcset');
+      source.removeAttribute('src');
+    }
     for (const image of root.querySelectorAll('image')) {
       rewrite(image, 'href');
       rewrite(image, 'href', XLINK);

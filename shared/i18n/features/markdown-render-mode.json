@@ -28,6 +28,20 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "settings.editor.markdownLoadRemoteImages",
+      "description": "Switch label: allow Markdown previews to load external http and https images over the network",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownLoadRemoteImagesHelp",
+      "description": "Information about loading external http and https images in Markdown previews, network access, and local workspace image boundaries",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -35,13 +49,17 @@
       "settings.editor.markdownPreview": "Markdown Preview",
       "settings.editor.markdownPreviewDescription": "Choose how Markdown files are rendered",
       "settings.editor.markdownNativePreview": "Render Markdown natively",
-      "settings.editor.markdownNativePreviewHelp": "The web page shows everything a Markdown file holds, including raw HTML, inline SVG, math and diagrams. Native rendering is lighter and faster, and it shows Markdown only; HTML in the file is not drawn. Changes apply to open files at once."
+      "settings.editor.markdownNativePreviewHelp": "The web page shows everything a Markdown file holds, including raw HTML, inline SVG, math and diagrams. Native rendering is lighter and faster, and it shows Markdown only; HTML in the file is not drawn. Changes apply to open files at once.",
+      "settings.editor.markdownLoadRemoteImages": "Load network images in Markdown",
+      "settings.editor.markdownLoadRemoteImagesHelp": "When enabled, Markdown previews fetch external http and https images over the network (including Markdown and embedded HTML images) using the application's proxy settings. When turned off, no external image requests are made and alt text is shown instead; local workspace images still follow workspace boundaries. Changes apply to open files at once."
     },
     "zh-CN": {
       "settings.editor.markdownPreview": "Markdown 预览",
       "settings.editor.markdownPreviewDescription": "选择 Markdown 文件的渲染方式",
       "settings.editor.markdownNativePreview": "使用原生渲染 Markdown",
-      "settings.editor.markdownNativePreviewHelp": "网页渲染会显示 Markdown 文件中的全部内容，包括 HTML、内联 SVG、公式和图表。原生渲染更轻快，只显示 Markdown，文件中的 HTML 不会绘制。修改后已打开的文件立即生效。"
+      "settings.editor.markdownNativePreviewHelp": "网页渲染会显示 Markdown 文件中的全部内容，包括 HTML、内联 SVG、公式和图表。原生渲染更轻快，只显示 Markdown，文件中的 HTML 不会绘制。修改后已打开的文件立即生效。",
+      "settings.editor.markdownLoadRemoteImages": "在 Markdown 中加载网络图片",
+      "settings.editor.markdownLoadRemoteImagesHelp": "开启后，Markdown 预览会按应用代理设置联网加载外部 http 和 https 图片（含 Markdown 图片与内嵌 HTML 图片）。关闭后不再发起外部图片请求，改为显示替代文字；本地工作区图片仍遵守既有访问边界。修改后已打开的文件立即生效。"
     }
   }
 }

@@ -85,11 +85,13 @@ type Remote struct {
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 
-	mu      sync.Mutex
-	entries map[string]*list.Element
-	order   list.List
-	bytes   int
-	calls   map[string]*remoteCall
+	mu         sync.Mutex
+	disabled   bool
+	generation uint64
+	entries    map[string]*list.Element
+	order      list.List
+	bytes      int
+	calls      map[string]*remoteCall
 }
 
 // remoteEntry is one kept answer.
@@ -103,22 +105,69 @@ type remoteEntry struct {
 
 // remoteCall is one fetch in flight.
 type remoteCall struct {
-	done chan struct{}
-	data []byte
-	mime string
-	err  error
+	done       chan struct{}
+	cancel     context.CancelFunc
+	generation uint64
+	data       []byte
+	mime       string
+	err        error
+}
+
+// Enabled reports whether Remote currently allows external image fetches.
+func (r *Remote) Enabled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.disabled
+}
+
+// SetEnabled enables or disables external image fetches. Disabling clears cached
+// entries and cancels every in-flight fetch without poisoning the failure cache.
+func (r *Remote) SetEnabled(enabled bool) {
+	r.mu.Lock()
+	if r.disabled == !enabled {
+		r.mu.Unlock()
+		return
+	}
+	r.disabled = !enabled
+	r.generation++
+	var cancels []context.CancelFunc
+	if r.disabled {
+		for address, call := range r.calls {
+			if call.cancel != nil {
+				cancels = append(cancels, call.cancel)
+			}
+			delete(r.calls, address)
+		}
+		r.entries = nil
+		r.order.Init()
+		r.bytes = 0
+	}
+	r.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 }
 
 // Get is the image at address and its type, fetched or kept.
 func (r *Remote) Get(ctx context.Context, address string) ([]byte, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	r.mu.Lock()
+	if r.disabled {
+		r.mu.Unlock()
+		return nil, "", ErrNotLoaded
+	}
 	if entry, ok := r.lookup(address); ok {
 		r.mu.Unlock()
 		return entry.data, entry.mime, entry.err
 	}
 	call, waiting := r.calls[address]
+	var fetchCtx context.Context
 	if !waiting {
-		call = &remoteCall{done: make(chan struct{})}
+		var cancel context.CancelFunc
+		fetchCtx, cancel = context.WithCancel(context.Background())
+		call = &remoteCall{done: make(chan struct{}), cancel: cancel, generation: r.generation}
 		if r.calls == nil {
 			r.calls = map[string]*remoteCall{}
 		}
@@ -127,20 +176,29 @@ func (r *Remote) Get(ctx context.Context, address string) ([]byte, string, error
 	r.mu.Unlock()
 	if !waiting {
 		// The fetch belongs to every request waiting for it, so one page closing does not end it.
-		go r.fetch(address, call)
+		go r.fetch(fetchCtx, address, call)
 	}
 	select {
 	case <-call.done:
+		r.mu.Lock()
+		stale := r.disabled || r.generation != call.generation
+		r.mu.Unlock()
+		if stale {
+			return nil, "", ErrNotLoaded
+		}
 		return call.data, call.mime, call.err
 	case <-ctx.Done():
 		return nil, "", ctx.Err()
 	}
 }
 
-func (r *Remote) fetch(address string, call *remoteCall) {
-	data, err := r.Fetch(context.Background(), address)
+func (r *Remote) fetch(fetchCtx context.Context, address string, call *remoteCall) {
+	defer call.cancel()
+	data, err := r.Fetch(fetchCtx, address)
 	mime := ""
-	if err == nil {
+	if err == nil && fetchCtx.Err() != nil {
+		err = fetchCtx.Err()
+	} else if err == nil {
 		mime, err = imageType(data)
 	}
 	if err != nil {
@@ -148,8 +206,12 @@ func (r *Remote) fetch(address string, call *remoteCall) {
 	}
 	call.data, call.mime, call.err = data, mime, err
 	r.mu.Lock()
-	delete(r.calls, address)
-	r.store(&remoteEntry{address: address, data: data, mime: mime, err: err})
+	if r.calls[address] == call {
+		delete(r.calls, address)
+	}
+	if !r.disabled && r.generation == call.generation && fetchCtx.Err() == nil {
+		r.store(&remoteEntry{address: address, data: data, mime: mime, err: err})
+	}
 	r.mu.Unlock()
 	close(call.done)
 }

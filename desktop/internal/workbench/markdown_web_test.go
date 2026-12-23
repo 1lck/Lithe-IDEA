@@ -5,15 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -370,5 +374,150 @@ func TestMarkdownPageIsNativeOnceAWebPageCannotOpen(t *testing.T) {
 	h.settle()
 	if tries != 1 {
 		t.Fatalf("another page was tried after one failed: %d tries", tries)
+	}
+}
+
+// TestMarkdownWebRemoteImagesSettingGatesAndReopensAtScrollLine verifies that the web preview
+// omits Remote when disabled, preserves the scroll line when reopening on toggle, disables the
+// shared Remote cache on toggle off, and propagates the setting across openTabs().
+func TestMarkdownWebRemoteImagesSettingGatesAndReopensAtScrollLine(t *testing.T) {
+	remotePNG := pngOf(t, 3, 2)
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(remotePNG)
+	}))
+	t.Cleanup(server.Close)
+
+	preferences := store.At(t.TempDir())
+	if err := os.MkdirAll(preferences.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(preferences.Dir(), settingsFile), []byte(`{"theme":"dark","disableMarkdownRemoteImages":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel: &testKernel{Client: core.NewClient()},
+		Store:  preferences,
+	})
+	pages := fakePreviews(h)
+
+	root := t.TempDir()
+	localPath := filepath.Join(root, "local.png")
+	if err := os.WriteFile(localPath, pngOf(t, 2, 2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	readme := filepath.Join(root, "README.md")
+	remoteURL := server.URL + "/web.png"
+	if err := os.WriteFile(readme, []byte("# Web\n\n![local](local.png)\n\n![remote]("+remoteURL+")\n\n<img src=\""+remoteURL+"\" alt=\"html\">\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.open(root)
+	p := h.app.project
+	h.app.openFile(p, readme)
+	h.settle()
+	if len(*pages) != 1 {
+		t.Fatalf("opened %d web pages, want 1", len(*pages))
+	}
+	first := (*pages)[0]
+	if first.config.Remote != nil {
+		t.Fatal("disabled web preview must not receive a Remote fetcher")
+	}
+	first.load()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	remoteRef, err := first.config.Resolve(ctx, remoteURL)
+	if err != nil || remoteRef.Kind != "remote" {
+		t.Fatalf("remote ref = %+v, %v", remoteRef, err)
+	}
+	if _, _, err := webpreview.LoadResource(ctx, remoteRef, first.config.Remote); !errors.Is(err, webpreview.ErrNotLoaded) {
+		t.Fatalf("disabled LoadResource(remote) = %v, want ErrNotLoaded", err)
+	}
+	localRef, err := first.config.Resolve(ctx, "local.png")
+	if err != nil || localRef.Kind != "file" {
+		t.Fatalf("local ref = %+v, %v", localRef, err)
+	}
+	if data, mime, err := webpreview.LoadResource(ctx, localRef, first.config.Remote); err != nil || mime != "image/png" || len(data) == 0 {
+		t.Fatalf("local LoadResource = len=%d mime=%q err=%v", len(data), mime, err)
+	}
+	if got := hits.Load(); got != 0 {
+		t.Fatalf("expected 0 HTTP hits while disabled, got %d", got)
+	}
+
+	// Register a sibling tab sharing windowSessions so openTabs() covers multi-tab sync.
+	origSessions := h.app.sessions
+	sibling := &App{invalidator: h.app.invalidator}
+	h.app.sessions = &windowSessions{
+		webReady: true,
+		active:   h.app,
+		list:     []*App{h.app, sibling},
+		configs:  map[*App]app.Config{},
+	}
+	t.Cleanup(func() { h.app.sessions = origSessions })
+
+	d := p.docs.byPath(readme)
+	if d == nil {
+		t.Fatal("missing README document")
+	}
+	// In Preview-only mode, ready preserves w.line instead of re-reading the split editor's top line.
+	d.pageMode = pageOnly
+	first.config.OnMessage(webpreview.Message{Type: "scrolled", Line: 12.5})
+	h.app.setDisableMarkdownRemoteImages(false)
+	h.settle()
+	if !first.closed {
+		t.Fatal("old web preview was not closed when enabling remote images")
+	}
+	if sibling.settings.DisableMarkdownRemoteImages {
+		t.Fatal("sibling tab did not receive DisableMarkdownRemoteImages=false")
+	}
+	if len(*pages) != 2 {
+		t.Fatalf("expected reopened web page (2 total), got %d", len(*pages))
+	}
+	second := (*pages)[1]
+	if second.config.Remote == nil || !second.config.Remote.Enabled() {
+		t.Fatal("enabled web preview did not receive an enabled Remote fetcher")
+	}
+	second.load()
+	scrolls := sentOf[markdownPageScroll](second)
+	if len(scrolls) == 0 || scrolls[len(scrolls)-1].Line != 12.5 {
+		t.Fatalf("expected reopened web preview to preserve scroll line 12.5, got %+v", scrolls)
+	}
+	if data, mime, err := webpreview.LoadResource(ctx, remoteRef, second.config.Remote); err != nil || mime != "image/png" || len(data) == 0 {
+		t.Fatalf("enabled LoadResource(remote) = len=%d mime=%q err=%v", len(data), mime, err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("expected 1 HTTP hit after enable, got %d", got)
+	}
+
+	h.app.setDisableMarkdownRemoteImages(true)
+	h.settle()
+	if !second.closed {
+		t.Fatal("enabled web preview was not closed when disabling remote images")
+	}
+	if h.app.previews.remote.Enabled() {
+		t.Fatal("shared Remote fetcher stayed enabled after disable")
+	}
+	if !sibling.settings.DisableMarkdownRemoteImages {
+		t.Fatal("sibling tab did not receive DisableMarkdownRemoteImages=true")
+	}
+	if len(*pages) != 3 {
+		t.Fatalf("expected third web page after disable, got %d", len(*pages))
+	}
+	third := (*pages)[2]
+	if third.config.Remote != nil {
+		t.Fatal("reopened disabled web preview must not receive a Remote fetcher")
+	}
+	third.load()
+	scrolls = sentOf[markdownPageScroll](third)
+	if len(scrolls) == 0 || scrolls[len(scrolls)-1].Line != 12.5 {
+		t.Fatalf("expected disabled web preview to preserve scroll line 12.5, got %+v", scrolls)
+	}
+	if _, _, err := webpreview.LoadResource(ctx, remoteRef, third.config.Remote); !errors.Is(err, webpreview.ErrNotLoaded) {
+		t.Fatalf("re-disabled LoadResource(remote) = %v, want ErrNotLoaded", err)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("expected no additional HTTP hits after re-disable, got %d", got)
 	}
 }

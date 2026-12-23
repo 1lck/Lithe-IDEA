@@ -578,6 +578,9 @@ type settings struct {
 	// MarkdownNativePreview draws Markdown files with the native renderer instead of the web
 	// page of Core's HTML (markdown_web.go); the web page is the default.
 	MarkdownNativePreview bool `json:"markdownNativePreview,omitempty"`
+	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
+	// images (markdown_images.go); network images load by default.
+	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
 	// EditorTabRows and EditorTabOverflow say how an editor group lays out tabs that do not
 	// fit in one row, as settingswindow.Values does; see App.tabLayout.
 	EditorTabRows     string `json:"editorTabRows,omitempty"`
