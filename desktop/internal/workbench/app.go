@@ -77,6 +77,7 @@ type Kernel interface {
 	ReduceNotificationReadState(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error)
 	SearchActions(ctx context.Context, query string, candidates []core.ActionSearchCandidate) ([]int, error)
 	OrderWorkspaceEntries(ctx context.Context, entries []core.WorkspaceOrderEntry, directoriesFirst bool) ([]int, error)
+	PlanEditorTextEdits(ctx context.Context, request core.EditorTextEditPlanRequest) (core.EditorTextEditPlan, error)
 	EvaluateLSPActivation(ctx context.Context, state *core.LSPActivationState, event core.LSPActivationEvent, nowMs uint64) (core.LSPActivationResult, error)
 	NormalizeWorkspaceSession(ctx context.Context, session core.WorkspaceSession) (core.WorkspaceSession, error)
 	PlanWorkspaceSessionRestore(ctx context.Context, req core.WorkspaceSessionRestoreRequest) (core.WorkspaceSessionRestorePlan, error)

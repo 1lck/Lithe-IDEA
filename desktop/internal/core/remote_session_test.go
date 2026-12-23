@@ -209,6 +209,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	for _, command := range []string{
 		"debug.validateAdapterEndpoint",
+		"editor.planTextEdits",
 		"git.rebasePlanPreview",
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",

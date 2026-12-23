@@ -736,8 +736,10 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // that will then fail. workspace.filterChanges drops the host watch's changes in folders Core
 // hides, by name alone; workspace.searchPresentation groups search results by the paths it is
 // sent, and workspace.replaceText replaces in the text it is sent, which Replace All read from
-// the host. editor.find searches the text of the editor or the diff side it is sent, and
-// github.parseRemote reads the GitHub repository out of a marketplace source URL.
+// the host. editor.find searches the text of the editor or the diff side it is sent,
+// editor.planTextEdits validates, orders, and normalizes plugin document edit batches strictly
+// from payload text, and github.parseRemote reads the GitHub repository out of a marketplace
+// source URL.
 // debug.validateAdapterEndpoint inspects only the host and port in its payload
 // without touching the filesystem or workspace state.
 // diff.compareTexts compares two texts the host already read or holds on the clipboard.
@@ -780,6 +782,7 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.lineEdit":                         true,
 	"editor.navigationHistory.reduce":         true,
 	"editor.parseNavigationInput":             true,
+	"editor.planTextEdits":                    true,
 	"editor.recent.reduce":                    true,
 	"editor.recovery.decide":                  true,
 	"git.historyWindow":                       true,
