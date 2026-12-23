@@ -470,3 +470,51 @@ func TestBuiltinCompletionLogsNonCancelErrorAndExemptsCancel(t *testing.T) {
 		})
 	}
 }
+
+func TestBuiltinCompletionErrorKeepsStateWhenStale(t *testing.T) {
+	recorder := newBuildOptionLogRecorder()
+	kernel := &gatedBuiltinKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		started:    make(chan struct{}, 1),
+		release:    make(chan struct{}),
+		err:        errors.New("boom"),
+	}
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, Logs: recorder, Store: prefs})
+	h.open(t.TempDir())
+	p, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", "struct RocketShip {}\nlet r = Roc\n")
+	_, other := openSyncDocumentText(t, h, h.app.project.root, "other.swift", "let x = 1\n")
+	d.view.GoToNavigation(1, 11, false)
+	h.redraw()
+	if !h.app.startBuiltinCompletion(p, d, 1, 11) {
+		t.Fatal("startBuiltinCompletion failed")
+	}
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(kernel.release)
+		}
+	}
+	defer release()
+	awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in completion started")
+	d.view.SetReadOnly(true)
+	h.app.semantics.completion = completionState{open: true, documentID: other.id}
+	h.app.semantics.startingCompletion = &semanticPending{kind: pluginSemanticCompletion, project: p, documentID: other.id}
+	release()
+	awaitStateWithin(t, h, 3*time.Second, "stale built-in completion error settled", func() bool {
+		return len(h.app.semantics.pending) == 0
+	})
+	if !h.app.semantics.completion.open || h.app.semantics.completion.documentID != other.id {
+		t.Fatalf("stale built-in completion error closed newer completion state: %+v", h.app.semantics.completion)
+	}
+	if h.app.semantics.startingCompletion == nil || h.app.semantics.startingCompletion.documentID != other.id {
+		t.Fatalf("stale built-in completion error cleared newer startingCompletion: %+v", h.app.semantics.startingCompletion)
+	}
+	if got := recorder.matching("app.background.operation_failed", "builtin_completion"); len(got) != 1 {
+		t.Fatalf("builtin_completion error logs = %+v, want 1", got)
+	}
+}
