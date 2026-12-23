@@ -15,7 +15,7 @@ import (
 )
 
 func runConfigInstance(root string) buildInstance {
-	return buildInstance{
+	instance := buildInstance{
 		BuildInstance: core.BuildInstance{ID: "engine@" + root, PluginID: "dev.example.engine", BuildSystemID: "engine", Root: root, ModelSource: "provider"},
 		PluginID:      "dev.example.engine",
 		System:        pluginservice.BuildSystemDeclaration{Runs: []pluginservice.BuildRunDeclaration{{ID: "application", Name: "Run", Tags: []string{"app"}}}},
@@ -28,6 +28,8 @@ func runConfigInstance(root string) buildInstance {
 		},
 		modelLoaded: true,
 	}
+	instance.Manifest = buildTestManifest(&instance)
+	return instance
 }
 
 // The snapshot lists every target a run applies to, under its workspace-relative

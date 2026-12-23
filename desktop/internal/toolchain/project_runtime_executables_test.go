@@ -249,4 +249,31 @@ func TestResolveAppliesProjectRuntimeExecutablesPrecedence(t *testing.T) {
 			t.Fatalf("err = %v (%T), want terminal UnavailableError", err, err)
 		}
 	})
+
+	t.Run("empty directory normalizes once and avoids duplicate ResolveToolchainPins", func(t *testing.T) {
+		root := t.TempDir()
+		spy := &pinSpyKernel{Client: client}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		got, err := Resolve(ctx, spy, root, "", toolID, "", nil, manifests, baseOptions(root))
+		if err != nil {
+			t.Fatalf("Resolve failed: %v", err)
+		}
+		if filepath.Clean(got.Executable) != filepath.Clean(savedExe) {
+			t.Fatalf("Executable = %q, want saved runtime executable %q", got.Executable, savedExe)
+		}
+		if len(spy.pinDirectories) != 1 || spy.pinDirectories[0] != "." {
+			t.Fatalf("ResolveToolchainPins directories = %v, want single call with \".\"", spy.pinDirectories)
+		}
+	})
+}
+
+type pinSpyKernel struct {
+	*core.Client
+	pinDirectories []string
+}
+
+func (k *pinSpyKernel) ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error) {
+	k.pinDirectories = append(k.pinDirectories, directory)
+	return k.Client.ResolveToolchainPins(ctx, document, directory, tool)
 }

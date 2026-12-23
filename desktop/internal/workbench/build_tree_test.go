@@ -477,6 +477,7 @@ func TestBuildTreeFilterKeepsMatchesUnderTheirProjects(t *testing.T) {
 func TestBuildTargetRowShowsThePathAndTheFullNameOnHover(t *testing.T) {
 	instance := runConfigInstance("go")
 	instance.System.DisplayName = "Engine"
+	instance.Manifest = nil
 	instance.Model.Targets = []core.BuildTarget{
 		{ID: "api", ProjectID: "server", Name: "example.com/shop/cmd/api", Path: "shop/cmd/api", Tags: []string{"app"}},
 		{ID: "cli", ProjectID: "server", Name: "shop-cli", Path: "cli", Tags: []string{"app"}},
@@ -628,8 +629,10 @@ func TestBuildTreeLoadsOpenModelsAFewAtATime(t *testing.T) {
 func TestBuildTreeRowsChooseTheirBuildSystem(t *testing.T) {
 	alpha := runConfigInstance("alpha")
 	alpha.System.DisplayName = "Engine"
+	alpha.Manifest = nil
 	beta := runConfigInstance("beta")
 	beta.BuildSystemID, beta.System.DisplayName = "forge", "Forge"
+	beta.Manifest = nil
 	beta.Model.Projects = []core.BuildProject{{ID: "server", Path: "server", Name: "tools"}}
 	beta.Model.Targets = []core.BuildTarget{
 		{ID: "main", ProjectID: "server", Name: "Beta Main", Tags: []string{"app"}},
@@ -771,6 +774,7 @@ func TestBuildTreeRunMarksRunTheirRowsAtOnce(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
 	instance.System.Dependencies = &pluginservice.BuildDependenciesDeclaration{Scopes: []string{"project"}}
+	instance.Manifest = nil
 	instance.Model.Targets[0].Path = "server/cmd/main"
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
@@ -835,6 +839,7 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 		{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"},
 		{ID: "check", DisplayName: "Check", Group: "verification", FromModel: true, Source: "provider"},
 	}
+	instance.Manifest = nil
 	instance.Model.Tasks = []core.BuildTask{{ID: "server:check", ProjectID: "server", Name: "check", Template: "check", Group: "verification", Execution: "task"}}
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})

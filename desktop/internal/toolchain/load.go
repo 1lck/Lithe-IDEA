@@ -158,7 +158,7 @@ func load(ctx context.Context, kernel Kernel, root, directory string, manifests 
 		if !ok {
 			continue
 		}
-		prepared, pin, source, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, nil)
+		prepared, pin, source, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, nil, nil)
 		if err != nil {
 			return Snapshot{}, err
 		}
@@ -389,6 +389,9 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 	if kernel == nil {
 		return Selection{}, fmt.Errorf("toolchain: no Core client")
 	}
+	if directory == "" {
+		directory = "."
+	}
 	workspace, err := newWorkspace(root, options)
 	if err != nil {
 		return Selection{}, err
@@ -443,13 +446,9 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 			if len(bytes.TrimSpace(doc)) == 0 {
 				doc = json.RawMessage(`{"version":1}`)
 			}
-			dir := directory
-			if dir == "" {
-				dir = "."
-			}
 			prefs, prefErr := kernel.ResolveToolchainConsumerPreferences(ctx, core.ToolchainConsumerPreferenceRequest{
 				Document:  doc,
-				Directory: dir,
+				Directory: directory,
 				Consumer:  options.Consumer,
 				Tool:      planned.Tool,
 				Fixed:     fixed,
@@ -459,22 +458,20 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 			}
 			resolvedFixed = prefs.Fixed
 		}
+		var preResolvedPin *core.ToolchainPinResolution
 		if !options.Global && resolvedFixed == nil && len(options.ProjectRuntimeExecutables) > 0 {
 			if exe := strings.TrimSpace(options.ProjectRuntimeExecutables[planned.Tool]); exe != "" {
-				dir := directory
-				if dir == "" {
-					dir = "."
-				}
-				pinRes, pinErr := kernel.ResolveToolchainPins(ctx, captured.document, dir, planned.Tool)
+				pinRes, pinErr := kernel.ResolveToolchainPins(ctx, captured.document, directory, planned.Tool)
 				if pinErr != nil {
 					return Selection{}, pinErr
 				}
+				preResolvedPin = &pinRes
 				if pinRes.Pin == nil {
 					resolvedFixed = &core.ToolchainFixed{Executable: exe}
 				}
 			}
 		}
-		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, resolvedFixed)
+		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, resolvedFixed, preResolvedPin)
 		if err != nil {
 			return Selection{}, err
 		}
@@ -523,7 +520,7 @@ type preparedTool struct {
 // prepareTool performs the declared native reads for one tool. Core only sees
 // facts this function observed; a probe is run only for executables Core would
 // otherwise consider, and never for workspace executables unless projectCodeAllowed is true.
-func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, maxAncestors int, projectCodeAllowed bool, options Options, fixed *Fixed) (preparedTool, *core.ToolchainPin, string, error) {
+func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, registry json.RawMessage, document json.RawMessage, planned core.ToolchainDiscoveryPlanTool, definition core.ToolchainToolDefinition, directory string, maxAncestors int, projectCodeAllowed bool, options Options, fixed *Fixed, preResolvedPin *core.ToolchainPinResolution) (preparedTool, *core.ToolchainPin, string, error) {
 	if fixed != nil && fixed.Home != "" && fixed.Executable == "" && workspace.observe(fixed.Home).Kind == "file" {
 		if home, ok := executableLayoutHome(fixed.Home, definition.ExecutableLayouts, workspace.platform, workspace.caseSensitive); ok {
 			fixed = &Fixed{Home: home}
@@ -536,9 +533,15 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 			prepared.globalDefault = &core.ToolchainGlobalDefault{Home: *entry.DefaultHome}
 		}
 	}
-	pinResolution, err := kernel.ResolveToolchainPins(ctx, document, directory, planned.Tool)
-	if err != nil {
-		return prepared, nil, "", err
+	var pinResolution core.ToolchainPinResolution
+	var err error
+	if preResolvedPin != nil {
+		pinResolution = *preResolvedPin
+	} else {
+		pinResolution, err = kernel.ResolveToolchainPins(ctx, document, directory, planned.Tool)
+		if err != nil {
+			return prepared, nil, "", err
+		}
 	}
 	homes, err := workspace.expandScans(planned)
 	if err != nil {
