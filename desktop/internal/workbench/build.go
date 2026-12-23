@@ -129,6 +129,10 @@ type buildState struct {
 	dependencies map[string]*buildDependencies
 	// discovered are the discovered tests by instance (build_tests.go).
 	discovered map[string]*buildDiscoveredTests
+	// testOutcomes keeps each build instance's merged per-test outcome history
+	// (test_outcomes.go), keyed by instance ID and merged via Core build.mergeTestOutcomes.
+	testOutcomes    map[string]*buildTestOutcomes
+	testOutcomesRev uint64
 }
 
 func (s *buildState) reset() {
