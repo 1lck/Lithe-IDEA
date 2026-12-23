@@ -13,10 +13,11 @@ const coreScript = 'scripts/desktop/build-desktop-core.sh';
 const read = file => readFileSync(file, 'utf8');
 const shaPattern = /^[0-9a-f]{40}$/;
 const suites = ['editor', 'workbench'];
+export const terminal = 'module/terminal-motty';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, timeout: 30000, encoding: 'utf8' });
 
 export function dependencyChanged(paths) {
-  return paths.some(path => /^(?:desktop\/)?go\.(?:mod|sum|work(?:\.sum)?)$/.test(path) ||
+  return paths.some(path => /^(?:desktop\/|module\/terminal-motty\/)?go\.(?:mod|sum|work(?:\.sum)?)$/.test(path) ||
     ['rust-toolchain.toml', coreScript, 'desktop/vendor/modules.txt'].includes(path));
 }
 
@@ -38,12 +39,15 @@ export function optionalModule(root, env, path) {
   return effectiveModule(JSON.parse(result.stdout.trim()), path);
 }
 
-function revision(root, sha) {
-  if (git(root, 'rev-parse', 'HEAD').trim() !== sha || git(root, 'status', '--porcelain', '--untracked-files=normal').trim()) {
+// A release follows newer dependencies than the checkout pins, so its head is
+// not clean and names the Core it ships.
+export function revision(root, sha, { followed = false, core: shipped = '' } = {}) {
+  if (git(root, 'rev-parse', 'HEAD').trim() !== sha ||
+      (!followed && git(root, 'status', '--porcelain', '--untracked-files=normal').trim())) {
     throw new Error(`expected a clean checkout of ${sha}`);
   }
   const script = read(join(root, coreScript));
-  const core = /^PINNED_CORE_REVISION="([a-f0-9]{40})"$/m.exec(script)?.[1];
+  const core = shipped || /^PINNED_CORE_REVISION="([a-f0-9]{40})"$/m.exec(script)?.[1];
   const repository = /^PINNED_CORE_REPOSITORY="([^"]+)"$/m.exec(script)?.[1];
   if (!core || !repository) throw new Error(`cannot resolve Core pin at ${sha}`);
   const work = ['desktop/go.work', 'go.work'].find(file => existsSync(join(root, file)));
@@ -55,37 +59,48 @@ function revision(root, sha) {
   const rust = tool('rustc', '--version');
   const viva = effectiveViva(JSON.parse(tool('go', '-C', 'desktop', 'list', '-m', '-json', 'github.com/vivaui/viva')));
   const limn = optionalModule(root, env, 'github.com/ekesti/limn');
-  const meta = { sha, core, repository, go, rust, viva, ...(limn ? { limn } : {}), profile: 'release' };
+  // Native modules pin their own Viva, which can differ from the app's.
+  const terminalViva = existsSync(join(root, terminal, 'go.mod'))
+    ? effectiveViva(JSON.parse(tool('go', '-C', terminal, 'list', '-m', '-json', 'github.com/vivaui/viva'))) : '';
+  const meta = { sha, core, repository, go, rust, viva, ...(terminalViva ? { terminalViva } : {}), ...(limn ? { limn } : {}), profile: 'release' };
   for (const suite of suites) meta[suite] = digest(read(join(root, 'desktop/benchmarks', `${suite}-budgets.json`)));
   return { root, env, meta };
 }
 
-export function commands(out, platform = process.platform) {
+export const topLevel = name => name.split('/')[0];
+
+// The whole plan, or only the benchmarks named in `only` (top-level names, and
+// 'history' for the peak RSS test).
+export function commands(out, platform = process.platform, only = null) {
   if (!['linux', 'darwin'].includes(platform)) throw new Error('history RSS measurement requires Linux or macOS');
   const count = String(rounds);
+  const names = suite => [...new Set(scenarios[suite].map(topLevel))].filter(name => !only || only.has(name));
+  const pattern = suite => `^Benchmark(${names(suite).map(name => name.slice('Benchmark'.length)).join('|')})$`;
   const bench = (name, entry, ...options) => ({ name, cmd: `scripts/desktop/perf/${entry}-bench.sh`,
-    args: ['run', '--count', count, ...options, '--out', join(out, `${name}.txt`)], stdout: `${name}.log` });
+    args: ['run', '--count', count, '--bench', pattern(name), ...options, '--out', join(out, `${name}.txt`)], stdout: `${name}.log` });
   const cmd = 'scripts/desktop/desktop-go.sh';
-  return [
-    { name: 'checks', cmd, args: ['test', '-json', '-count=1', '-timeout=5m', '-run', `^(${Object.values(checks).flat().join('|')})$`,
-      ...Object.keys(checks).map(name => `./internal/${name}`)], stdout: 'checks.jsonl' },
+  const packages = (name, where, ...list) => ({ name, cmd, stdout: `${name}.txt`,
+    args: ['test', ...where, '-run', '^$', '-bench', pattern(name), '-benchmem', '-count', count, '-benchtime', '200ms',
+      '-timeout', '30m', ...list] });
+  const plan = [
     ...suites.map(name => bench(name, name)),
-    bench('special', 'workbench', '--bench',
-      '^Benchmark(GitLogSteady|GitLogAppend100|ChromeEditorScroll|ChromeTooltips|ProjectTreeResize1000|LargeDocumentWindow)$'),
-    bench('encoding', 'workbench', '--bench', '^BenchmarkLargeDocumentEncoding$', '--large-bytes', '64MiB', '--benchtime', '1x'),
-    { name: 'modules', cmd, stdout: 'modules.txt',
-      args: ['test', '-run', '^$', '-bench',
-        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|CoreToggleLineComment|OutputEncodingBridge|RankNamesMarketplace1000|EverywhereSearchIndex|TokenizeJava|HighlighterLine|HighlighterTypeLetter|HighlighterKeystroke)$',
-        '-benchmem', '-count', count, '-benchtime', '200ms', '-timeout', '30m',
-        './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate', './internal/editor/syntax'] },
-    // -exec times the test process, not the compiler, linker or Core build.
-    ...Array.from({ length: rounds }, (_, i) => ({ name: `history-${i + 1}`, cmd, stdout: `history-${i + 1}.txt`,
-      args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,
-        '-run', `^${historyTest}$`, './internal/workbench'] })),
-  ];
+    bench('special', 'workbench'),
+    bench('encoding', 'workbench', '--large-bytes', '64MiB', '--benchtime', '1x'),
+    packages('modules', [], './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate',
+      './internal/editor/syntax', './internal/settingswindow', './internal/aiwindow'),
+    packages('terminal', ['-C', `../${terminal}`], './internal/term'),
+  ].filter(({ name }) => names(name).length > 0);
+  // -exec times the test process, not the compiler, linker or Core build.
+  const history = Array.from({ length: !only || only.has('history') ? rounds : 0 }, (_, i) => ({ name: `history-${i + 1}`, cmd,
+    stdout: `history-${i + 1}.txt`,
+    args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,
+      '-run', `^${historyTest}$`, './internal/workbench'] }));
+  const tests = { name: 'checks', cmd, args: ['test', '-json', '-count=1', '-timeout=5m', '-run', `^(${Object.values(checks).flat().join('|')})$`,
+    ...Object.keys(checks).map(name => `./internal/${name}`)], stdout: 'checks.jsonl' };
+  return [...(only ? [] : [tests]), ...plan, ...history];
 }
 
-function execute({ root, env }, dir, { name, cmd, args, stdout }) {
+export function execute({ root, env }, dir, { name, cmd, args, stdout }) {
   console.log(`Running ${name}`);
   const output = openSync(join(dir, stdout), 'wx');
   const log = openSync(join(dir, `${name}.stderr`), 'wx');
@@ -99,11 +114,25 @@ function execute({ root, env }, dir, { name, cmd, args, stdout }) {
   }
 }
 
+// One broken suite must not hide what the others measured: run them all, then
+// name every failure. The comparison still fails.
+export function attempt(list, run) {
+  return list.flatMap(command => {
+    try {
+      run(command);
+      return [];
+    } catch (error) {
+      return [error.message];
+    }
+  });
+}
+
 function collect(side, dir) {
   mkdirSync(dir);
   const manifest = join(dir, 'revision.json');
   writeFileSync(manifest, JSON.stringify(side.meta, null, 2));
-  for (const command of commands(dir)) execute(side, dir, command);
+  const failed = attempt(commands(dir), command => execute(side, dir, command));
+  if (failed.length) throw new Error(failed.join('\n'));
   if (git(side.root, 'diff', '--name-only', 'HEAD').trim()) throw new Error('tracked files changed during benchmarks');
   const hashes = Object.fromEntries(files.map(file => [file, digest(read(join(dir, file)))]));
   writeFileSync(manifest, JSON.stringify({ ...side.meta, files: hashes }, null, 2));
@@ -121,8 +150,14 @@ function run(options) {
       writeFileSync(join(out, name), read(join(base.root, 'desktop/benchmarks', name)));
       if (base.meta[suite] !== head.meta[suite]) throw new Error(`change ${name} separately from dependencies`);
     }
-    collect(base, join(out, 'base'));
-    collect(head, join(out, 'head'));
+    const failed = attempt([['base', base], ['head', head]], ([name, side]) => {
+      try {
+        collect(side, join(out, name));
+      } catch (error) {
+        throw new Error(`${name}: ${error.message}`);
+      }
+    });
+    if (failed.length) throw new Error(failed.join('\n'));
     for (const suite of suites) {
       execute(head, out, { name: `${suite}-compare`, cmd: `scripts/desktop/perf/${suite}-bench.sh`,
         args: ['compare', join(out, 'base', `${suite}.txt`), join(out, 'head', `${suite}.txt`)], stdout: `${suite}-compare.md` });

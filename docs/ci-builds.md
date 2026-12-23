@@ -19,7 +19,7 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 ### 依赖变更的同机双基线
 
-Desktop CI 的必需任务 `Compare dependency performance`（`dependency-perf`）在 PR 上直接比较事件的 base 与 head 两棵树（不是试合并提交）。它在 `linux-test` 之后运行，复用该任务按 Core pin 缓存的 release Core，与 macOS、Windows 并行，不拖慢其他平台；非依赖 PR 只做检测即通过。根目录或 `desktop/` 的 `go.mod`、`go.sum`、`go.work`、`go.work.sum`，以及 `desktop/vendor/modules.txt`、`rust-toolchain.toml` 或 `scripts/desktop/build-desktop-core.sh` 的增删改都会触发，包括只换 Viva `replace`、回退或只改 Core pin。不依赖标签或业务目录。普通业务改动仍按影响范围跑本地基线。
+Desktop CI 的必需任务 `Compare dependency performance`（`dependency-perf`）在 PR 上直接比较事件的 base 与 head 两棵树（不是试合并提交）。它在 `linux-test` 之后运行，复用该任务按 Core pin 缓存的 release Core，与 macOS、Windows 并行，不拖慢其他平台；非依赖 PR 只做检测即通过。根目录、`desktop/` 或 `module/terminal-motty/` 的 `go.mod`、`go.sum`、`go.work`、`go.work.sum`，以及 `desktop/vendor/modules.txt`、`rust-toolchain.toml` 或 `scripts/desktop/build-desktop-core.sh` 的增删改都会触发，包括只换 Viva `replace`、回退或只改 Core pin。不依赖标签或业务目录。普通业务改动仍按影响范围跑本地基线。
 
 在同一台空闲 Linux（GNU time）或 macOS 机器准备两个干净、可信的检出。使用相同 Go、Rust 工具链，设置 `BASE`、`HEAD_DIR` 为两端目录，`BASE_SHA`、`HEAD_SHA` 为已核实的完整 PR 提交，`MACHINE` 为稳定机器标签，`OUT` 为父目录已存在、尚未使用的新路径：
 
@@ -30,12 +30,14 @@ node scripts/desktop/perf/dependency-bench.mjs run \
   --machine "$MACHINE" --out "$OUT"
 ```
 
-只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt`、`modules.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
+只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt`、`modules.txt`、`terminal.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
 
-`detect` 在含两端 Git 对象的仓库根目录运行；`run` 不切分支，先 base 后 head，按 Go 实际解析的 Viva 模块和版本记录，拒绝无修订的本地替换。两侧各锁定自己的 Core pin，强制 release；Core 未变时使用相同修订。混有业务或 Core 变化时，整份 PR 的结果不能单独归因给 Viva；另固定宿主只切换 Viva，记录不兼容所需的最小适配。**不要在带凭据的机器上运行不可信 PR**。CI 只用 `pull_request`、只读权限、无持久检出凭据的一次性 GitHub 托管机，不在长期参考机自动执行 PR 代码。
+`detect` 在含两端 Git 对象的仓库根目录运行；`run` 不切分支，先 base 后 head，按 Go 实际解析的 Viva 模块和版本记录（终端模块自己固定的 Viva 单独记录），拒绝无修订的本地替换。两侧各锁定自己的 Core pin，强制 release；Core 未变时使用相同修订。混有业务或 Core 变化时，整份 PR 的结果不能单独归因给 Viva；另固定宿主只切换 Viva，记录不兼容所需的最小适配。**不要在带凭据的机器上运行不可信 PR**。CI 只用 `pull_request`、只读权限、无持久检出凭据的一次性 GitHub 托管机，不在长期参考机自动执行 PR 代码。
 
-- 两端分别调用 `editor-bench.sh`、`workbench-bench.sh` 的 `run --count 6`，各做一次 `compare`。使用原始 base 预算，变更预算要另开变更。当前完整矩阵为编辑器 183 项（含 `BenchmarkEditorViewMemory/history-*` 的保留堆、编辑增量、多文档关闭后内存）、工作台 28 项。新增子项需同步 `dependency-scenarios.mjs` 和测试。
-- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips、ProjectTreeResize1000、LargeDocumentWindow（10MiB wheel/fling，含 `p99-ns`/`worst-ns`）共 16 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`modules.txt`：文档块绘制与滚动（零分配）、日志窗口表格滚动与按键、Core 行注释/输出编码桥接/市场排序/全局搜索索引、TextMate Java 分词及 Limn 高亮器读取/打字/按键（含零分配项）共 26 项，200ms × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
+- 两端分别调用 `editor-bench.sh`、`workbench-bench.sh` 的 `run --count 6`，各做一次 `compare`。使用原始 base 预算，变更预算要另开变更。当前完整矩阵为编辑器 189 项（含 `BenchmarkEditorViewMemory/history-*` 的保留堆、编辑增量、多文档关闭后内存）、工作台 36 项。新增子项需同步 `dependency-scenarios.mjs` 和测试。
+- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips、ProjectTreeResize1000、ProjectTreeFirstExpand500、OpenProjectWithSyntheticBuildBackend、LargeDocumentWindow（10MiB wheel/fling，含 `p99-ns`/`worst-ns`）、GitPanels（提交窗口 1000 处变更、差异页 5000 行的绘制与滚动）共 22 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`modules.txt`：文档块绘制与滚动（零分配）、日志窗口表格滚动与按键、Core 行注释/输出编码桥接/市场排序/全局与工作区搜索索引、CoreCommand（经桌面桥接调用 Git 状态、差异、历史、追溯，以及目录、文件、项目树、Markdown、悬停文档、补全合并等 13 条命令）、设置窗口 5 页与 AI 窗口 5 页的整帧绘制、TextMate Java 分词及 Limn 高亮器读取/打字/按键（含零分配项）共 51 项，200ms × 6。`terminal.txt`：`module/terminal-motty/internal/term` 的写入、回滚、链接、搜索、选择、图片解码等 28 项，200ms × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
+- 尚未覆盖：终端模块的会话绘制（主包要用打包时生成的头文件）、插件视图、调试与合并面板，Core 的 LSP、调试、构建、远程和 Agent 会话命令，以及真实窗口上屏、进程启动、macOS 和 Windows。这些范围的变慢不会被本对比发现。
+- 一个套件失败时继续运行其余套件和另一端，最后一并列入 `failure.txt`，对比仍判失败。
 - `checks.jsonl` 必须明确通过滚轮跟随帧时间、边界停止、零分配，Git 快滚预取、标题提示稳态及快捷键查找零分配六项测试；不按空闲或光标定时闪烁的帧数猜测回归。
 - `report.md` 按场景列出中位数、绝对差和百分比、最大分配次数、原预算和结论。缺端、缺样本、子项失败、跳过、机器或修订不符、原始文件摘要变化，以及不依赖参考机 CPU 的三类确定性回归（零分配路径新增分配、非内存场景分配次数增长超过 25% 且至少增加 20 allocs/op、关闭后保留内存 `after-close-B` 超过 256 KiB 且增长超过 25% 和 256 KiB）均直接失败。原 CPU 不匹配时不判绝对时间预算。已有超预算和新增超预算分列；即使预算内，耗时增长超过 15% 且至少增加 20 ns/op 也需复核。强制 GC 的内存项看保留量，不用计时定性。
 - 共享 runner 的计时异常只触发复核，不凭单次结果下性能结论。按[贡献流程](../CONTRIBUTING.md#依赖变更的性能证据)在空闲参考机交替复测、保留全部样本并在 PR 写明逐项解释、修复或回退与复测结果。未解释不得合入。无头测试不证明原生上屏、P95/P99 或其他平台表现。
@@ -52,6 +54,18 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 - 格式与脚本作业还运行[测试稳定性检查](../.agents/skills/write-stable-tests/SKILL.md)。PR 用目标提交与试合并提交作比较，推送到 `main` 时比较推送前后两个提交。只拦截新引入的阻塞用法，没有适用测试时输出 `N/A`。手动运行缺少基线，仍执行检查器的自测。
 - [远端服务](../.github/workflows/desktop-remote-server.yml) 由 CI、Release 和 AutoBuild 调用。先在同一台 runner 构建 Linux musl 的 amd64 与 arm64 文件，核验静态链接、ELF 架构、清单与 SHA-256，上传 `remote-server-linux-musl`。再由两种架构的原生 runner 下载、核验并运行各自的冒烟测试。
 - Linux 的桌面测试先在 AlmaLinux 8.10 容器构建 Core，校验 `lithe-mcp` 和 `lithe` 的 glibc 2.28 兼容性，再在宿主机运行 Go 检查。
+
+### 发版性能对比
+
+Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：Viva 用本次运行解析到的提交，Core 用打包所用的修订。标签发布和 `publish=false` 的预检都会运行，`publish` 等它结束后再发布。任务只给警告，变差或没有测成都不会阻止发布。
+
+1. 两端按套件交替，各测一轮全部场景，范围与上一节的双基线相同。上一版没有的基准只列出，不算失败。
+2. 只对变差的场景再测两轮：上一版、本版代码配上一版依赖、本版，第三轮把先后顺序倒过来，避免机器一时变慢被当成退化。三轮都超过门限、且两端六个样本基本不重叠才警告。
+3. 按最后一轮判断来源。换上一版依赖后仍变差是“实现”，只有换上新依赖才变差是“依赖”，本版代码不能配上一版依赖运行时写“无法拆分”。
+
+门限为耗时 15%、每次操作的分配字节 5%、分配次数 1%、保留内存和峰值内存 15%。报告打印在任务日志和运行摘要页，不附到 GitHub Release，报告与原始数据在 artifact `release-performance` 中保留 90 天。任务变红表示本版有场景没有测到，查报告的“本版没有测到”和对应 `.stderr`。
+
+本地复现时准备两个可丢弃的检出，运行 [release-bench.mjs](../scripts/desktop/perf/release-bench.mjs)，参数见文件开头。加 `--only BenchmarkGitLogAppend100` 可只测某个场景。
 
 ### 本地复现与产物
 

@@ -47,6 +47,8 @@ func BenchmarkGitLogAppend100(b *testing.B) {
 			ctx, cancel := context.WithCancel(b.Context())
 			p := &project{ctx: ctx}
 			a := &App{kernel: k, project: p}
+			// The default limit is 5,000 commits, where the log stops growing.
+			a.settings.GitLogLimit = len(all)
 			wait := func() {
 				deadline, stop := context.WithTimeout(context.Background(), 10*time.Second)
 				defer stop()

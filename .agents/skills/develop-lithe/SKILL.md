@@ -139,6 +139,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 - **上限与释放**：缓存、队列、历史、日志与输出缓冲必须有命名上限和淘汰策略；关闭项目/窗口/面板/标签即释放独占子进程、监听、定时器和缓存；JVM 等子进程显式设内存上限。
 - **数据与线程**：大数据只由一层持完整副本，跨 C ABI/IPC 只传增量、分页或可见窗口；主线程禁止文件/目录/进程 I/O 及与总量成正比的扫描排序，后台工作必须可取消并丢弃过期结果；高频事件发送端按批合并。
 - **热路径与呈现**：逐帧/每次按键的热路径避免不必要堆分配与全量扫描；交给 Viva 的字符串保持不可变（不得 `unsafe` 复用缓冲）；一帧开销只取决于可见视口；滚动内容默认虚拟化（见[滚动内容与连续列表](references/scrolling-content.md)）；拖动/滚动逐帧状态留在视图本地，不发到 `workbench.App` 根状态。
+- **性能基线随功能增长**：新增窗口、页面、面板、列表、常用 Core 命令或其他用户会反复触发的路径时，同一 PR 补基准并登记到升级对比和发版对比共用的场景清单；修复性能缺陷时补能测出该缺陷的基准。做法与豁免见[性能基线的覆盖](references/performance-coverage.md)。
 - **测量与验证**：无数据不写性能结论，须在同一空闲机对比改动前后。编辑器模块跑 `scripts/desktop/perf/editor-bench.sh`（[编辑器性能基线](references/editor-performance.md)），工作台关键路径跑 `scripts/desktop/perf/workbench-bench.sh`（[工作台性能基线](references/workbench-performance.md)）；不得调高预算、删场景或缩规模；基线测不到的真机/进程/常驻内存项在打包应用上测，做不到则标明未验证。
 
 ## 五、界面与交互
@@ -260,6 +261,7 @@ git diff --name-only --no-renames origin/main HEAD -- desktop/ shared/platform-f
 | 缺陷修复 | 第八节回归测试（修前红、修后绿）及下方对应行检查 |
 | 启动/打开项目/项目树/搜索/控制台/Agent 流式/输入 | 改动前后各跑 `scripts/desktop/perf/workbench-bench.sh run --count 6` 并 `compare` 写进 PR（[工作台性能基线](references/workbench-performance.md)） |
 | Viva 或桌面依赖升级、回退、切源（含只改 `replace`、校验文件或 Core 固定修订） | 不论人或 Agent 操作，必须生成当前 base/head 的同机性能报告：编辑器、工作台各 `run --count 6` 并分别 `compare`，再核对滚动、快捷键、Git 日志和编码专项。按 [贡献流程](../../../CONTRIBUTING.md#依赖变更的性能证据) 复核后才能合入 |
+| 新增用户会反复触发的路径，或新增、修改基准 | 按[性能基线的覆盖](references/performance-coverage.md)补基准、登记场景，并运行 `node --test scripts/desktop/perf/*.test.mjs`；PR 的“性能”一行写明新增的场景名或豁免理由 |
 | 编辑器模块 | 改动前后各跑 `scripts/desktop/perf/editor-bench.sh run --count 6` 并 `compare` 写进 PR（[编辑器性能基线](references/editor-performance.md)） |
 | Skill、开发指南、贡献流程或 PR 模板 | `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-guides.test.mjs`。核对引用的路径、命令和调用方。改评审工具或 CI 约定时同时跑 [lithe-code-review](../lithe-code-review/SKILL.md) 的离线测试 |
 | Agent Note 或架构决策迁移 | `./scripts/agent-notes/verify-agent-notes.sh` |

@@ -58,7 +58,8 @@ export const scenarios = {
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
-    'BenchmarkProjectTreeResize1000',
+    'BenchmarkProjectTreeResize1000', 'BenchmarkProjectTreeFirstExpand500', 'BenchmarkOpenProjectWithSyntheticBuildBackend',
+    ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
     ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']),
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
@@ -69,9 +70,23 @@ export const scenarios = {
     ...cases('OutputEncodingBridge', ['ascii', 'utf8'], ['4096', '32768'], ['text', 'bytes']),
     ...cases('OutputEncodingBridge', ['mixed-1pct-gbk', 'gbk'], ['4096', '32768'], ['bytes']),
     'BenchmarkRankNamesMarketplace1000',
-    ...cases('EverywhereSearchIndex', ['warm', 'rebuild']),
+    ...['EverywhereSearchIndex', 'WorkspaceSearchIndex'].flatMap(op => cases(op, ['warm', 'rebuild'])),
+    ...cases('CoreCommand', ['GitStatus/2000files', 'GitDiff/2000lines', 'GitHistoryPage/100', 'GitCommitFiles', 'GitReferences/100',
+      'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
+      'MarkdownOutline/500', 'HoverDoc', 'MergeCompletions/4000']),
+    ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
+    ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
+  ],
+  terminal: [
+    ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
+      .map(op => `BenchmarkWrite${op}`),
+    'BenchmarkRow', 'BenchmarkWidth', 'BenchmarkOSC52ClipboardWrite', 'BenchmarkImagesUnused', 'BenchmarkEncodeKittyKey',
+    'BenchmarkAppendMouse', 'BenchmarkSearchScrollback', 'BenchmarkSelectedText',
+    ...['AtScrollback', 'Scrollback', 'ScrollbackOneMatch', 'ResultLimit', 'OSC8Scrollback'].map(op => `BenchmarkLinks${op}`),
+    ...cases('LogicalLineNumbersLargeScrollback', ['live', 'scrolled']),
+    ...cases('DecodeImage', ['png', 'jpeg'], ['1024', '2048']), ...cases('WordBounds', ['default', 'custom']),
   ],
 };
 
@@ -90,7 +105,7 @@ function requiredMetrics(name) {
   return units;
 }
 
-export function readSuite(suite, text) {
+export function readSuite(suite, text, names = scenarios[suite]) {
   const parsed = parseBenchOutput(text);
   validateBenchOutput(parsed, { what: suite, expectedCount: rounds });
   for (const key of ['goos', 'goarch', 'cpu']) {
@@ -99,10 +114,11 @@ export function readSuite(suite, text) {
       throw new Error(`${suite}: missing or inconsistent ${key}`);
     }
   }
-  const missing = scenarios[suite].filter(name => !parsed.results.has(name));
+  const missing = names.filter(name => !parsed.results.has(name));
   if (missing.length) throw new Error(`${suite}: missing scenarios: ${missing.join(', ')}`);
   for (const [name, result] of parsed.results) {
-    if (!scenarios[suite].includes(name)) throw new Error(`${suite}: unexpected scenario ${name}`);
+    if (!names.includes(name)) throw new Error(`${suite}: unexpected scenario ${name}`);
+    result.samplesOf = new Map();
     result.maxAllocs = 0;
     result.maxBytes = 0;
   }
@@ -121,6 +137,7 @@ export function readSuite(suite, text) {
       const unit = pairs[i + 1];
       if (values.has(unit) || !Number.isFinite(Number(pairs[i]))) throw new Error(`${name}: invalid ${unit}`);
       values.set(unit, Number(pairs[i]));
+      result.samplesOf.set(unit, [...(result.samplesOf.get(unit) ?? []), Number(pairs[i])]);
     }
     for (const unit of requiredMetrics(name)) {
       if (!values.has(unit)) throw new Error(`${name}: missing ${unit}`);
@@ -132,6 +149,23 @@ export function readSuite(suite, text) {
     result.maxBytes = Math.max(result.maxBytes, values.get('B/op'));
   }
   return parsed;
+}
+
+// What a suite did measure completely, for a side that may predate a benchmark
+// or have a broken one. Each scenario is held to the same rules as readSuite.
+export function readAvailable(suite, text) {
+  const lines = text.split(/\r?\n/);
+  const header = lines.filter(line => /^(goos|goarch|cpu): /.test(line)).join('\n');
+  const results = new Map(), missing = [];
+  for (const name of scenarios[suite]) {
+    const own = lines.filter(line => line.startsWith('Benchmark') && line.split(/\s/)[0].replace(/-\d+$/, '') === name);
+    try {
+      results.set(name, readSuite(suite, [header, ...own].join('\n'), [name]).results.get(name));
+    } catch {
+      missing.push(name);
+    }
+  }
+  return { results, missing };
 }
 
 export function validateChecks(text) {

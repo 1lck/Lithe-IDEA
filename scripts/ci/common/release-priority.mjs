@@ -16,9 +16,10 @@ export const DEFAULT_PREEMPT_WORKFLOWS = [
 ];
 export const RESUMABLE_WORKFLOWS = new Set(["desktop-ci.yml", "desktop-core-cache.yml"]);
 export const DEFAULT_RELEASE_WORKFLOW = "desktop-release.yml";
-// Jobs in desktop-release.yml that run only on ubuntu-latest after all macOS/Windows
-// packaging runners have already been released.
+// Jobs in desktop-release.yml that hold no macOS/Windows runner while they run: the ones after
+// packaging, and the performance comparison beside it. The packaging jobs still count.
 export const RELEASE_POST_BUILD_JOBS = new Set([
+  "Compare release performance",
   "Publish the release",
   "Publish the stable update feed",
   "Resume preempted CI",

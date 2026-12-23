@@ -464,13 +464,13 @@ func withLibraryOnlyBackup(m *Model) {
 
 // openScenario builds the production window for one scenario in a language and appearance and
 // starts its model; the caller opens a driver over its config and settles the scenario.
-func openScenario(t *testing.T, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
+func openScenario(t testing.TB, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
 	t.Helper()
 	return openScenarioOver(t, newFakeSource(), language, dark, page)
 }
 
 // openScenarioOver is openScenario over a source of the test's own.
-func openScenarioOver(t *testing.T, source Source, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
+func openScenarioOver(t testing.TB, source Source, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
 	t.Helper()
 	log := &hostLog{}
 	opts := testOptions(source, log)

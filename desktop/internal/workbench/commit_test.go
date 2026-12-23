@@ -17,7 +17,7 @@ import (
 
 // requireTestGit skips the test without Git and gives Git an isolated
 // configuration and a fixed identity, so the user's settings never change a result.
-func requireTestGit(t *testing.T) {
+func requireTestGit(t testing.TB) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -53,7 +53,7 @@ func requireTestGit(t *testing.T) {
 }
 
 // gitRun runs Git in dir and returns its trimmed output.
-func gitRun(t *testing.T, dir string, args ...string) string {
+func gitRun(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -69,7 +69,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 
 // newTestRepository is a repository on main with one commit and one modified file,
 // changed.txt, that is not staged.
-func newTestRepository(t *testing.T) string {
+func newTestRepository(t testing.TB) string {
 	t.Helper()
 	requireTestGit(t)
 	dir := t.TempDir()
