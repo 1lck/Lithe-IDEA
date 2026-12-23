@@ -42,6 +42,48 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.plugins.kind",
+      "description": "Installed plugins, filter panel: the label over the kinds of plugin",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.allKinds",
+      "description": "Installed plugins, filter panel: the choice that keeps every kind of plugin",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.interface",
+      "description": "Installed plugins, filter panel and overview: the label for how a plugin draws its interface",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.allInterfaces",
+      "description": "Installed plugins, filter panel: the choice that keeps plugins whatever draws their interface",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.allStatuses",
+      "description": "Installed plugins, filter panel: the choice that keeps plugins in every status",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.resetFilters",
+      "description": "Installed plugins, filter panel: the button that clears every filter",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -51,7 +93,13 @@
       "desktop.plugins.interfaceWeb": "WebView",
       "desktop.plugins.interfaceDeclarative": "Declarative UI",
       "desktop.plugins.interfaceHelp": "How a plugin draws its interface. A plugin can use more than one way.\n• Native UI: loads its own native library.\n• WebView: shows its own web page.\n• Declarative UI: describes the interface as a JSON node tree that Lithe draws with its own controls.",
-      "desktop.plugins.capabilityTerminal": "Terminal"
+      "desktop.plugins.capabilityTerminal": "Terminal",
+      "desktop.plugins.kind": "Plugin type",
+      "desktop.plugins.allKinds": "All types",
+      "desktop.plugins.interface": "UI type",
+      "desktop.plugins.allInterfaces": "All UI types",
+      "desktop.plugins.allStatuses": "All statuses",
+      "desktop.plugins.resetFilters": "Reset"
     },
     "zh-CN": {
       "desktop.marketplace.programsSettingsHelp": "设置值只会填入程序模板预留的位置，不会改变这里列出的程序，所以修改设置不需要重新审查。",
@@ -59,7 +107,13 @@
       "desktop.plugins.interfaceWeb": "WebView",
       "desktop.plugins.interfaceDeclarative": "声明式 UI",
       "desktop.plugins.interfaceHelp": "插件绘制界面的方式，一个插件可以同时使用多种：\n• 原生 UI：加载插件自己的原生库来绘制。\n• WebView：显示插件自己的网页。\n• 声明式 UI：用 JSON 节点树描述界面，由 Lithe 用自己的控件绘制。",
-      "desktop.plugins.capabilityTerminal": "终端"
+      "desktop.plugins.capabilityTerminal": "终端",
+      "desktop.plugins.kind": "插件类型",
+      "desktop.plugins.allKinds": "全部类型",
+      "desktop.plugins.interface": "UI 类型",
+      "desktop.plugins.allInterfaces": "全部 UI 类型",
+      "desktop.plugins.allStatuses": "全部状态",
+      "desktop.plugins.resetFilters": "重置"
     }
   }
 }

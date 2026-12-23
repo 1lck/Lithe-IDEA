@@ -120,21 +120,19 @@ func TestInstalledFiltersUseNativeSelectAndGuardUninstallWhileInstalling(t *test
 	d.until("marketplace index", func() bool { return w.market.status == marketReady })
 	d.pump()
 
-	label := i18n.Shared(i18n.English, "native.filterResults")
-	source := i18n.Shared(i18n.English, "native.pluginSource")
-	d.click(source)
-	d.click(i18n.Shared(i18n.English, "native.local"))
+	filters := &w.installed.filters
+	d.filterInstalled(installedBySource, installedLocal)
 	d.until("local packages only", func() bool { return w.installed.selected == "dev.example.builder" })
-	d.click(label)
-	d.click(installedFilterTitle(i18n.English, installedBuild))
-	d.until("build filter", func() bool { return w.installed.filter == installedBuild })
-	d.click(source)
-	d.click(i18n.Shared(i18n.English, "native.community"))
+	d.filterInstalled(installedByKind, installedBuild)
+	d.until("build filter", func() bool { return filters[installedByKind] == installedBuild })
+	d.filterInstalled(installedBySource, installedCommunity)
 	d.until("no community builds", func() bool { return len(w.installed.rows) == 0 })
-	d.click(source)
-	d.click(i18n.Shared(i18n.English, "native.allSources"))
-	d.until("all sources restored", func() bool { return w.installed.source == installedAll && len(w.installed.rows) == 2 })
-	hit, ok := findRoleHit(d, label, gfx.RoleCombobox)
+	d.filterInstalled(installedBySource, installedAll)
+	d.until("all sources restored", func() bool { return filters[installedBySource] == installedAll && len(w.installed.rows) == 2 })
+	d.click(i18n.Shared(i18n.English, "native.filterResults"))
+	d.pump()
+	kind, _ := installedGroupTitle(i18n.English, installedByKind)
+	hit, ok := findRoleHit(d, kind, gfx.RoleCombobox)
 	if !ok {
 		t.Fatal("missing filter select")
 	}
@@ -144,7 +142,9 @@ func TestInstalledFiltersUseNativeSelectAndGuardUninstallWhileInstalling(t *test
 	d.key(gfx.KeyUp)
 	d.key(gfx.KeyUp)
 	d.key(gfx.KeyEnter)
-	d.until("keyboard reset", func() bool { return w.installed.filter == installedAll })
+	d.until("keyboard reset", func() bool { return filters[installedByKind] == installedAll })
+	d.click(i18n.Shared(i18n.English, "native.filterResults"))
+	d.pump()
 
 	// Select dev.example.go so both Update and Uninstall buttons are visible on the detail panel.
 	w.installed.selected = "dev.example.go"

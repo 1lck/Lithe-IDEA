@@ -435,11 +435,11 @@ func (w *window) takeInstalled() (string, bool) {
 }
 
 // showInstalled switches the plugin page to the Installed tab on the Features of pluginID, where
-// its missing commands show, with every plugin listed so that a search or a chip that leaves it
+// its missing commands show, with every plugin listed so that a search or a filter that leaves it
 // out does not hide it.
 func (w *window) showInstalled(pluginID string) {
 	w.pluginTab = pluginTabInstalled
-	w.installed.query, w.installed.filter, w.installed.source = "", installedAll, installedAll
+	w.installed.query, w.installed.filters, w.installed.filterOpen = "", [installedGroupCount]int{}, false
 	w.installed.selected, w.installed.tab = pluginID, installedFeatures
 }
 

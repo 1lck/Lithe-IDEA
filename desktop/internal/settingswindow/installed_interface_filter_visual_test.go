@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualInstalledInterfaceFilter renders the Installed list with the filter menu open, with
-// the declarative filter chosen and with the help of the interface filters shown. Opt in with
+// TestVisualInstalledInterfaceFilter renders the Installed list with the filter panel open,
+// with its interface choices, with the declarative filter chosen and with the help shown. Opt in with
 // -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
 func TestVisualInstalledInterfaceFilter(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
@@ -45,28 +46,26 @@ func TestVisualInstalledInterfaceFilter(t *testing.T) {
 			}
 			d.until("the marketplace index", func() bool { return w.market.status == marketReady })
 			d.pump()
-			d.click(i18n.Shared(look.language, "native.filterResults"))
-			if err := d.driver.Advance(time.Second); err != nil {
-				t.Fatal(err)
+			settle := func() {
+				if err := d.driver.Advance(time.Second); err != nil {
+					t.Fatal(err)
+				}
 			}
+			d.click("Mixed Panels")
+			d.click(i18n.Shared(look.language, "native.filterResults"))
+			settle()
+			shoot("panel")
+			title, _ := installedGroupTitle(look.language, installedByInterface)
+			d.clickRole(title, gfx.RoleCombobox)
+			settle()
 			shoot("menu")
-			d.click(i18n.Shared(look.language, "desktop.plugins.interfaceDeclarative"))
-			d.pump()
+			d.clickRole(installedFilterTitle(look.language, installedDeclarativeUI), gfx.RoleOption)
+			settle()
 			if want := []string{"Mixed Panels", "Settings Page"}; !slices.Equal(w.installed.listed(), want) {
 				t.Fatalf("the declarative filter lists %q, want %q", w.installed.listed(), want)
 			}
 			shoot("chosen")
-			help := i18n.Shared(look.language, "desktop.plugins.interfaceHelp")
-			info := d.hintHit(help).Bounds
-			if err := d.driver.Move(info.X+info.Width/2, info.Y+info.Height/2); err != nil {
-				t.Fatal(err)
-			}
-			if err := d.driver.Advance(2 * time.Second); err != nil {
-				t.Fatal(err)
-			}
-			if !d.showsHelp(help) {
-				t.Fatal("the help of the interface filters is not shown")
-			}
+			d.hoverFilterHelp()
 			shoot("help")
 		})
 	}

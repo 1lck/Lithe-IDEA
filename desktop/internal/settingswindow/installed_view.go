@@ -20,7 +20,7 @@ import (
 )
 
 // The Installed tab of the plugin page, laid out as the macOS client's is: a search with
-// filter chips over the installed plugins, the enabled ones before the disabled ones, beside
+// a filter panel over the installed plugins, the enabled ones before the disabled ones, beside
 // the chosen plugin's header, its notices and six tabs. What it shows comes from the owner's
 // InstalledPlugins, which answers from memory; the marketplace index the page reads adds the
 // updates, descriptions and repositories, and the repository's releases the changelog
@@ -30,18 +30,19 @@ import (
 type installedState struct {
 	// query is the search text; a text that starts with "/" picks a filter instead.
 	query string
-	// filter is the chosen filter chip, one of the installedFilter constants.
-	filter int
-	source int
+	// filters are the chosen filter of each group, installedAll where a group keeps every
+	// plugin; a plugin is listed when all of them keep it. filterOpen says their panel is open.
+	filters    [installedGroupCount]int
+	filterOpen bool
 	// selected is the ID of the chosen plugin and tab the open tab of its detail.
 	selected string
 	tab      int
-	// list is the plugin list, listFor the plugin it last showed as chosen and rows what it
+	// list is the plugin list, shown the plugin it last showed as chosen and rows what it
 	// lists this paint.
-	list    ui.ListState
-	listFor string
-	rows    []installedRow
-	bound   bool
+	list  ui.ListState
+	shown shownChoice
+	rows  []installedRow
+	bound bool
 	// keys are the list keys the plugins have had, by plugin ID; see rowKey.
 	keys map[string]int
 	// programsOpen are the program declarations the Permissions & Programs tab shows in
@@ -72,7 +73,7 @@ type installedRow struct {
 	key int
 }
 
-// The filter chips of the Installed tab, in the order the chips show them.
+// The filters of the Installed tab, in the order typing "/" lists them.
 const (
 	installedAll = iota
 	installedLanguageServers
@@ -87,15 +88,60 @@ const (
 	installedCommunity
 	installedLocal
 	installedUnknown
+	installedEnabled
 	installedDisabled
 	installedFilterCount
 )
 
+// The groups of the filter panel, in the order it shows them. Each has one filter chosen.
+const (
+	installedBySource = iota
+	installedByStatus
+	installedByKind
+	installedByInterface
+	installedGroupCount
+)
+
+// installedGroupFilters are the filters of each group, after the choice that keeps them all.
+var installedGroupFilters = [installedGroupCount][]int{
+	installedBySource:    {installedAll, installedOfficial, installedCommunity, installedLocal, installedUnknown},
+	installedByStatus:    {installedAll, installedUpdates, installedEnabled, installedDisabled},
+	installedByKind:      {installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface},
+	installedByInterface: {installedAll, installedNativeUI, installedWebView, installedDeclarativeUI},
+}
+
+// installedGroupTitle is the words over a group's choices, and those of the choice that keeps
+// every plugin.
+func installedGroupTitle(language i18n.Language, group int) (title, all string) {
+	switch group {
+	case installedByStatus:
+		return i18n.Shared(language, "native.status"), i18n.Shared(language, "desktop.plugins.allStatuses")
+	case installedByKind:
+		return i18n.Shared(language, "desktop.plugins.kind"), i18n.Shared(language, "desktop.plugins.allKinds")
+	case installedByInterface:
+		return i18n.Shared(language, "desktop.plugins.interface"), i18n.Shared(language, "desktop.plugins.allInterfaces")
+	}
+	return i18n.Shared(language, "native.pluginSource"), i18n.Shared(language, "native.allSources")
+}
+
+// choose picks a filter in its group and shows the list from its start.
+func (s *installedState) choose(filter int) {
+	for group, filters := range installedGroupFilters {
+		if filter != installedAll && slices.Contains(filters, filter) {
+			s.filters[group] = filter
+		}
+	}
+	s.list.ScrollTo(0, ui.ListStart)
+}
+
+// filtered reports whether a group leaves plugins out.
+func (s *installedState) filtered() bool { return s.filters != [installedGroupCount]int{} }
+
 // installedFilterTokens are what the user types after "/" to pick a filter.
 // i18n-exempt: identifier: slash filter command tokens
-var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "native", "webview", "declarative", "update", "official", "community", "local", "unknown", "disabled"}
+var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "native", "webview", "declarative", "update", "official", "community", "local", "unknown", "enabled", "disabled"}
 
-// installedFilterTitle is a filter chip's words.
+// installedFilterTitle is a filter's words.
 func installedFilterTitle(language i18n.Language, filter int) string {
 	switch filter {
 	case installedLanguageServers:
@@ -122,6 +168,8 @@ func installedFilterTitle(language i18n.Language, filter int) string {
 		return i18n.Shared(language, "native.local")
 	case installedUnknown:
 		return i18n.Shared(language, "native.unknownSource")
+	case installedEnabled:
+		return i18n.Shared(language, "native.enabled.variant2")
 	case installedDisabled:
 		return i18n.Shared(language, "native.disabled.variant2")
 	}
@@ -186,7 +234,7 @@ func (w *window) installedColumns(language i18n.Language) {
 }
 
 // layout works out the rows the list shows this paint: the plugins the search and the
-// chip keep, enabled first, each group under its heading. A chosen plugin the rows no
+// filters keep, enabled first, each group under its heading. A chosen plugin the rows no
 // longer hold gives way to the first one.
 func (s *installedState) layout(w *window, language i18n.Language, facts []PluginFacts) {
 	if !s.bound {
@@ -200,7 +248,8 @@ func (s *installedState) layout(w *window, language i18n.Language, facts []Plugi
 	}
 	var enabled, disabled []installedRow
 	for index, fact := range facts {
-		if !w.installedMatches(s.source, fact) || !w.installedMatches(s.filter, fact) || query != "" && !installedFound(fact, query) {
+		kept := func(filter int) bool { return w.installedMatches(filter, fact) }
+		if slices.ContainsFunc(s.filters[:], func(filter int) bool { return !kept(filter) }) || query != "" && !installedFound(fact, query) {
 			continue
 		}
 		row := installedRow{fact: index, id: fact.ID, name: installedName(fact), key: s.pluginKey(fact.ID)}
@@ -294,7 +343,7 @@ func installedFound(fact PluginFacts, query string) bool {
 	return false
 }
 
-// installedMatches reports whether the filter chip keeps the plugin.
+// installedMatches reports whether the filter keeps the plugin.
 func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 	has := func(kinds ...string) bool {
 		return slices.ContainsFunc(fact.Capabilities, func(capability PluginCapability) bool { return slices.Contains(kinds, capability.Kind) })
@@ -326,6 +375,8 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 		return fact.Source == PluginSourceDisk
 	case installedUnknown:
 		return fact.Source == ""
+	case installedEnabled:
+		return w.pluginState(fact.ID).Enabled
 	case installedDisabled:
 		return !w.pluginState(fact.ID).Enabled
 	}
@@ -362,7 +413,7 @@ func (w *window) installedUpdate(fact PluginFacts) (core.MarketplacePlugin, bool
 }
 
 // installedUpdates returns all installed plugins (including disabled ones) that have
-// an available marketplace update, independent of the active search query or filter chip.
+// an available marketplace update, independent of the active search query or filters.
 func (w *window) installedUpdates(facts []PluginFacts) []updateAllItem {
 	var updates []updateAllItem
 	seen := make(map[string]bool, len(facts))
@@ -378,33 +429,19 @@ func (w *window) installedUpdates(facts []PluginFacts) []updateAllItem {
 	return updates
 }
 
-// installedSidebar is the Installed tab's list column: the search and the filter chips,
+// installedSidebar is the Installed tab's list column: the search and the filters,
 // how many are installed and enabled, then the plugins.
 func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 	s := &w.installed
 	ui.Column().FillWidth().Shrink(0).Pad(8).Gap(8).Children(func() {
-		search := i18n.Shared(language, "native.typeToSeeOptions")
-		ui.TextField(&s.query, search, search).Icon(icons.Search).FillWidth().Height(30)
+		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+			search := i18n.Shared(language, "native.typeToSeeOptions")
+			ui.TextField(&s.query, search, search).Icon(icons.Search).Grow(1).Shrink(1).MinWidth(0).Height(30)
+			w.installedFilterButton(language)
+		})
 		if strings.HasPrefix(s.query, "/") {
 			w.installedSlashMenu(language)
-			return
 		}
-		ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
-			source, filter := s.source, s.filter
-			title := func(n int) string { return installedFilterTitle(language, n) }
-			ui.Select(&source, []int{installedAll, installedOfficial, installedCommunity, installedLocal, installedUnknown}, func(n int) string {
-				if n == installedAll {
-					return i18n.Shared(language, "native.allSources")
-				}
-				return title(n)
-			}).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.pluginSource"))
-			ui.Select(&filter, []int{installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface, installedNativeUI, installedWebView, installedDeclarativeUI, installedUpdates, installedDisabled}, title).Grow(1).Shrink(1).MinWidth(0).Label(i18n.Shared(language, "native.filterResults"))
-			w.infoButton(i18n.Shared(language, "desktop.plugins.interfaceHelp"))
-			if source != s.source || filter != s.filter {
-				s.source, s.filter = source, filter
-				s.list.ScrollTo(0, ui.ListStart)
-			}
-		})
 	})
 	ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
 	enabled := 0
@@ -434,8 +471,57 @@ func (w *window) installedSidebar(language i18n.Language, facts []PluginFacts) {
 	w.installedList(language, facts)
 }
 
+// installedFilterButton is the funnel beside the search and the panel it opens: one choice per
+// group, each of which filters the list at once. The funnel is lit while a filter is on, since
+// the closed panel does not show which are.
+func (w *window) installedFilterButton(language i18n.Language) {
+	s := &w.installed
+	label := i18n.Shared(language, "native.filterResults")
+	ui.Part("filter")
+	button := ui.Button(label).Icon(icons.Filter).IconOnly().Ghost().Size(30, 30).Shrink(0).Tooltip(label)
+	if s.filtered() {
+		button.Background(w.pal.accent.WithAlpha(0.14)).Color(w.pal.accent)
+	}
+	if button.Clicked() {
+		s.filterOpen = !s.filterOpen
+	}
+	ui.Part("filter-panel")
+	ui.Popover(button, &s.filterOpen, ui.PopoverSpec{Align: ui.End, Offset: 4, Width: 260, Padding: 12}, func() {
+		ui.Column().FillWidth().Gap(10).Children(func() {
+			for group, filters := range installedGroupFilters {
+				title, all := installedGroupTitle(language, group)
+				ui.KeyInt(group)
+				ui.Column().FillWidth().Gap(4).Children(func() {
+					ui.Row().FillWidth().Height(18).Gap(4).Items(ui.Center).Children(func() {
+						ui.Text(title).FontSize(12).Color(w.pal.muted)
+						if group == installedByInterface {
+							w.infoButton(i18n.Shared(language, "desktop.plugins.interfaceHelp"))
+						}
+					})
+					chosen := s.filters[group]
+					ui.Select(&chosen, filters, func(filter int) string {
+						if filter == installedAll {
+							return all
+						}
+						return installedFilterTitle(language, filter)
+					}).FillWidth().Label(title)
+					if chosen != s.filters[group] {
+						s.filters[group] = chosen
+						s.list.ScrollTo(0, ui.ListStart)
+					}
+				})
+			}
+			ui.Part("reset")
+			if ui.Button(i18n.Shared(language, "desktop.plugins.resetFilters")).Outline().Small().FillWidth().Disabled(!s.filtered()).Clicked() {
+				s.filters = [installedGroupCount]int{}
+				s.list.ScrollTo(0, ui.ListStart)
+			}
+		})
+	})
+}
+
 // installedSlashMenu is what typing "/" offers: the filters whose word starts with what
-// follows it. Choosing one picks its chip and clears the search.
+// follows it. Choosing one picks it in its group and clears the search.
 func (w *window) installedSlashMenu(language i18n.Language) {
 	s := &w.installed
 	typed := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s.query), "/"))
@@ -457,13 +543,8 @@ func (w *window) installedSlashMenu(language i18n.Language) {
 				ui.Text(title).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
 			if option.Clicked() {
-				if filter >= installedOfficial && filter <= installedUnknown {
-					s.source = filter
-				} else {
-					s.filter = filter
-				}
+				s.choose(filter)
 				s.query = ""
-				s.list.ScrollTo(0, ui.ListStart)
 			}
 		}
 		if !found {
@@ -472,20 +553,12 @@ func (w *window) installedSlashMenu(language i18n.Language) {
 	})
 }
 
-// installedList is the plugins the search and the chip keep, under their groups' headings.
+// installedList is the plugins the search and the filters keep, under their groups' headings.
 func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 	s := &w.installed
-	if s.listFor != s.selected {
-		s.listFor = s.selected
-		s.list.Select(-1)
-		for index, row := range s.rows {
-			if row.heading == "" && row.id == s.selected {
-				s.list.Select(index)
-				s.list.ScrollIntoView(index)
-				break
-			}
-		}
-	}
+	s.shown.update(&s.list, s.selected, slices.IndexFunc(s.rows, func(row installedRow) bool {
+		return row.heading == "" && row.id == s.selected
+	}))
 	ui.List(&s.list, len(s.rows), func(row ui.ListRow) {
 		entry := s.rows[row.Index]
 		if row.Header {
@@ -520,7 +593,7 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 	if s.list.Changed() {
 		if index := s.list.Selected(); index >= 0 && index < len(s.rows) && s.rows[index].heading == "" {
 			s.selected = s.rows[index].id
-			s.listFor = s.selected
+			s.shown = shownChoice{id: s.selected, row: index}
 		}
 	}
 }
@@ -847,11 +920,10 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	ui.Column().FillWidth().Gap(9).Children(func() {
 		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
 		w.installedField(i18n.Shared(language, "native.provides"), func() {
-			provides := w.providedKinds(language, fact)
-			if provides == "" {
-				provides = none
-			}
-			w.installedValue(provides)
+			w.installedTags(w.providedKinds(language, fact), none)
+		})
+		w.installedFieldHelp(i18n.Shared(language, "desktop.plugins.interface"), i18n.Shared(language, "desktop.plugins.interfaceHelp"), func() {
+			w.installedTags(interfaceTitles(language, fact), none)
 		})
 		w.installedField(i18n.Shared(language, "native.pluginSource"), func() {
 			switch fact.Source {
@@ -951,15 +1023,43 @@ func (w *window) openContributedPage(key, pluginID string) {
 	w.contributorID = pluginID
 }
 
+// installedTags shows each title as a tag, on more lines where they do not fit on one, or none
+// when there are no titles.
+func (w *window) installedTags(titles []string, none string) {
+	if len(titles) == 0 {
+		w.installedValue(none)
+		return
+	}
+	ui.Flow().Grow(1).Shrink(1).MinWidth(0).Gap(6).LineGap(6).Children(func() {
+		for _, title := range titles {
+			w.pluginSourceBadge(title, w.pal.muted)
+		}
+	})
+}
+
+// interfaceTitles are the ways the plugin draws its interface, in the filter's words and order.
+func interfaceTitles(language i18n.Language, fact PluginFacts) []string {
+	var titles []string
+	for _, item := range []struct {
+		kind   string
+		filter int
+	}{{PluginInterfaceNative, installedNativeUI}, {PluginInterfaceWeb, installedWebView}, {PluginInterfaceView, installedDeclarativeUI}} {
+		if slices.Contains(fact.Interfaces, item.kind) {
+			titles = append(titles, installedFilterTitle(language, item.filter))
+		}
+	}
+	return titles
+}
+
 // providedKinds is the kinds of what the plugin provides, each named once.
-func (w *window) providedKinds(language i18n.Language, fact PluginFacts) string {
+func (w *window) providedKinds(language i18n.Language, fact PluginFacts) []string {
 	var kinds []string
 	for _, capability := range fact.Capabilities {
 		if title := capabilityKindTitle(language, capability.Kind); title != "" && !slices.Contains(kinds, title) {
 			kinds = append(kinds, title)
 		}
 	}
-	return strings.Join(kinds, ", ")
+	return kinds
 }
 
 // capabilityKindTitle is the words of a capability's kind.

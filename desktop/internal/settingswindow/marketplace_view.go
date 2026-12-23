@@ -3,6 +3,7 @@ package settingswindow
 import (
 	"errors"
 	"hash/fnv"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -367,17 +368,7 @@ func (w *window) repositoryChoices() []int {
 // pointer or by the arrows, selects its plugin; a row's own button installs or updates it.
 func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePlugin, rows []int) {
 	m := w.market
-	if m.listFor != m.selected {
-		m.listFor = m.selected
-		m.list.Select(-1)
-		for row, index := range rows {
-			if plugins[index].ID == m.selected {
-				m.list.Select(row)
-				m.list.ScrollIntoView(row)
-				break
-			}
-		}
-	}
+	m.shown.update(&m.list, m.selected, slices.IndexFunc(rows, func(index int) bool { return plugins[index].ID == m.selected }))
 	ui.List(&m.list, len(rows), func(row ui.ListRow) {
 		plugin := plugins[rows[row.Index]]
 		row.Element.FillWidth().Height(marketRowHeight).PadX(14).Gap(10).Items(ui.Center).Hover(ui.Look{}.Background(w.pal.hover))
@@ -396,7 +387,7 @@ func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePl
 	if m.list.Changed() {
 		if row := m.list.Selected(); row >= 0 && row < len(rows) {
 			m.selected = plugins[rows[row]].ID
-			m.listFor = m.selected
+			m.shown = shownChoice{id: m.selected, row: row}
 		}
 	}
 }
