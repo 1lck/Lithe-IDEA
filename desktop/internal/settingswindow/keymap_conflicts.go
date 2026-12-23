@@ -43,17 +43,14 @@ func keymapConflictLayers(actionID string, keys shortcuts.Overrides, candidates 
 			})
 		}
 	}
-	override := core.KeymapBindingLayer{}
-	if len(candidates) == 0 {
-		override.DisabledCommands = []string{actionID}
-	} else {
-		override.Entries = make([]core.KeymapBindingEntry, 0, len(candidates))
-		for _, chord := range candidates {
-			override.Entries = append(override.Entries, core.KeymapBindingEntry{
-				Command: actionID,
-				Key:     keymapConflictEncode(chord),
-			})
-		}
+	override := core.KeymapBindingLayer{
+		Entries: make([]core.KeymapBindingEntry, 0, len(candidates)),
+	}
+	for _, chord := range candidates {
+		override.Entries = append(override.Entries, core.KeymapBindingEntry{
+			Command: actionID,
+			Key:     keymapConflictEncode(chord),
+		})
 	}
 	return []core.KeymapBindingLayer{{Entries: base}, override}
 }
