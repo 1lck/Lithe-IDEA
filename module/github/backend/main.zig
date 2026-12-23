@@ -8,6 +8,7 @@ const get = rpc.get;
 const text = rpc.text;
 const eq = rpc.eq;
 const sys = @import("sys.zig");
+const device = @import("device.zig");
 const context_method = "lithe/host/workspace/getContext";
 const capabilities_method = "lithe/host/getCapabilities";
 const browser_open_method = "lithe/host/browser/openExternal";
@@ -49,17 +50,29 @@ const Job = struct {
     function: Str,
     context: Value,
     host_id: ?i64 = null,
-    host_op: enum { none, open_editor, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
+    host_op: enum { none, start, waiting, poll, get_secret, api, save, remove, open_editor, open_url, open_file_ctx, open_file, notify, show_diff } = .none,
     host_arg: Str = "",
+    flow: device.Flow = .{},
+    secret: [2048]u8 = @splat(0),
+    secret_len: usize = 0,
+    account_change: bool = false,
     host_line: i64 = 1,
     query: gh.Query = undefined,
     child: ?Child = null,
+
+    fn setSecret(j: *Job, value: Str) !void {
+        if (!device.validSecret(value)) return error.Auth;
+        @memcpy(j.secret[0..value.len], value);
+        j.secret_len = value.len;
+    }
 
     fn elapsed(j: *Job) u64 {
         return sys.millis() - j.started;
     }
     fn cleanup(j: *Job) void {
         if (j.child) |*c| c.stop();
+        std.crypto.secureZero(u8, &j.secret);
+        std.crypto.secureZero(u8, &j.flow.code);
         j.arena.deinit();
         j.active = false;
     }
@@ -71,6 +84,10 @@ const Session = struct {
     jobs: [max_jobs]Job = @splat(.{ .arena = undefined, .started = 0, .id = undefined, .op = undefined, .function = undefined, .context = undefined }),
     sequence: i64 = 0,
     ticket: u64 = 0,
+    challenge: device.Flow = .{},
+    challenge_context: [128]u8 = undefined,
+    challenge_generation: i64 = 0,
+    challenge_context_len: usize = 0,
     checkout_key: [32]u8 = undefined,
 
     fn find(s: *Session, id: Value) ?*Job {
@@ -91,10 +108,119 @@ const Session = struct {
         j.host_id = s.sequence;
         try rpc.send(.{ .jsonrpc = "2.0", .id = s.sequence, .method = method, .params = params });
     }
+    fn finish(j: *Job, result: anytype) !void {
+        try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
+        j.cleanup();
+    }
+    fn oauth(s: *Session, j: *Job, path: Str, params: anytype) !void {
+        const payload = try std.json.Stringify.valueAlloc(j.arena.allocator(), params, .{});
+        defer std.crypto.secureZero(u8, payload);
+        return s.ask(j, device.network, .{
+            .context = j.context,
+            .url = path,
+            .method = "POST",
+            .headers = .{ .Accept = "application/json", .@"Content-Type" = "application/json", .@"User-Agent" = "Lithe-GitHub" },
+            .body = payload,
+            .maximumResponseBytes = 8192,
+        });
+    }
+    // A pending device login is the only deadline that wakes an idle session.
+    fn deadline(s: *Session) !?i32 {
+        const now = sys.millis();
+        if (s.challenge.len != 0 and now >= s.challenge.expires) s.challenge = .{};
+        var next: ?u64 = if (s.challenge.len == 0) null else s.challenge.expires;
+        for (&s.jobs) |*j| {
+            if (!j.active or (j.host_op != .waiting and j.host_op != .poll)) continue;
+            if (now >= j.flow.expires) {
+                try s.fail(j, error.Auth);
+                continue;
+            }
+            if (j.host_op == .waiting and now >= j.flow.due) {
+                j.host_op = .poll;
+                try s.oauth(j, "https://github.com/login/oauth/access_token", .{ .client_id = device.client, .device_code = j.flow.code[0..j.flow.len], .grant_type = "urn:ietf:params:oauth:grant-type:device_code" });
+            }
+            const due = if (j.host_op == .waiting) @min(j.flow.expires, j.flow.due) else j.flow.expires;
+            next = @min(next orelse due, due);
+        }
+        return if (next) |time| @intCast(time - now) else null;
+    }
+    fn networkReply(s: *Session, j: *Job, reply: Value) !void {
+        const status = get(reply, "status");
+        const body = get(reply, "body");
+        if (status != .integer or status.integer < 100 or status.integer > 599 or body != .string or !eq(text(get(reply, "encoding")), "utf8")) return error.Response;
+        if (body.string.len > 128 * 1024) return error.Limit;
+        const a = j.arena.allocator();
+        const failed = status.integer < 200 or status.integer >= 300;
+        if (j.host_op == .start or j.host_op == .poll) {
+            if (failed) return error.Auth;
+            if (body.string.len > 8192) return error.Limit;
+            var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer scratch.deinit();
+            const value = try rpc.parse(scratch.allocator(), body.string);
+            if (j.host_op == .start) {
+                s.challenge = try device.Flow.start(value, j.started, sys.millis());
+                const context_id = text(get(j.context, "contextID"));
+                @memcpy(s.challenge_context[0..context_id.len], context_id);
+                s.challenge_context_len = context_id.len;
+                s.challenge_generation = get(j.context, "generation").integer;
+                return finish(j, .{ .userCode = s.challenge.user[0..s.challenge.user_len] });
+            }
+            if (try j.flow.answer(value, sys.millis())) |token| {
+                try j.setSecret(token);
+                return s.api(j);
+            }
+            j.host_op = .waiting;
+            return;
+        }
+        if (status.integer == 401 and !j.account_change) {
+            if (j.query.mode == .account) return finish(j, .{ .login = "" });
+            return finish(j, .{ .signedOut = true });
+        }
+        if (std.mem.indexOf(u8, body.string, j.secret[0..j.secret_len]) != null) return error.Response;
+        if (j.query.mode == .account) {
+            if (failed) return error.Upstream;
+            const login = text(get(try rpc.parse(a, body.string), "login"));
+            if (!gh.validLogin(login)) return error.Response;
+            if (j.flow.len != 0) {
+                j.host_op = .save;
+                return s.ask(j, device.credentials ++ "set", .{ .key = device.key, .secret = j.secret[0..j.secret_len] });
+            }
+            if (j.query.logout_user.len == 0) return finish(j, .{ .login = login });
+            if (!std.ascii.eqlIgnoreCase(login, j.query.logout_user)) return error.Auth;
+            j.host_op = .remove;
+            return s.ask(j, device.credentials ++ "delete", .{ .key = device.key });
+        }
+        if (status.integer >= 300 and status.integer < 400) return error.Upstream;
+        var next = false;
+        const links = get(get(reply, "headers"), "Link");
+        if (links == .array) for (links.array.items) |link| {
+            if (std.mem.indexOf(u8, text(link), "rel=\"next\"") != null) next = true;
+        };
+        // Results in Query (including previous pages) must outlive this host frame.
+        const ephemeral = j.query.kind == .files and j.query.mode == .list;
+        try s.consume(j, if (ephemeral) body.string else try a.dupe(u8, body.string), failed, next);
+    }
     fn hostReply(s: *Session, j: *Job, message: Value) !void {
         j.host_id = null;
         if (j.host_op != .none) {
-            if (get(message, "error") != .null) return error.Upstream;
+            if (get(message, "error") != .null or !message.object.contains("result")) {
+                if (j.host_op == .api and (j.query.stage == .threads or j.query.stage == .review_info or j.query.stage == .statuses)) return s.consume(j, "", true, false);
+                return error.Upstream;
+            }
+            const reply = get(message, "result");
+            switch (j.host_op) {
+                .get_secret => {
+                    if (reply == .null) {
+                        if (j.query.mode == .account) return finish(j, .{ .login = "" });
+                        return finish(j, .{ .signedOut = true });
+                    }
+                    try j.setSecret(text(get(reply, "secret")));
+                    return s.api(j);
+                },
+                .start, .poll, .api => return s.networkReply(j, reply),
+                .save, .remove => if (reply != .null) return error.Response,
+                else => {},
+            }
             if (j.host_op == .open_file_ctx) {
                 const result = get(message, "result");
                 const folders = get(result, "folders");
@@ -146,13 +272,13 @@ const Session = struct {
         if (j.query.mode == .branch) {
             j.query.stage = .branch_head;
         } else if (j.query.act) |act| {
-            if (act.action == .publish) {
-                j.query.stage = .publish_remote;
+            if (act.action == .publish or act.action == .publishPreview) {
+                try j.query.beginPublish(j.arena.allocator(), &s.checkout_key, j.context, path);
             } else if (act.action == .checkout or act.action == .checkoutPreview) {
                 try j.query.beginCheckout(j.arena.allocator(), &s.checkout_key, j.context, path);
-            } else j.query.stage = .detect;
+            } else j.query.stage = .detect_git;
         } else {
-            j.query.stage = .detect;
+            j.query.stage = .detect_git;
         }
         // The host reply frame is discarded before a queued job may start.
         s.enqueue(j, try j.arena.allocator().dupe(u8, path));
@@ -165,7 +291,7 @@ const Session = struct {
     fn dispatch(s: *Session) !void {
         var running: usize = 0;
         for (&s.jobs) |*j| {
-            if (j.active and j.child != null) running += 1;
+            if (j.active and (j.child != null or j.host_op == .get_secret or j.host_op == .api)) running += 1;
         }
         while (running < max_children) {
             var oldest: ?*Job = null;
@@ -175,36 +301,50 @@ const Session = struct {
             }
             const j = oldest orelse break;
             j.queued = null;
-            launch(j, j.cwd) catch |e| {
+            s.launch(j) catch |e| {
                 try s.fail(j, e);
                 continue;
             };
             running += 1;
         }
     }
-    fn launch(j: *Job, cwd: ?Str) !void {
+    fn api(s: *Session, j: *Job) !void {
         const a = j.arena.allocator();
-        j.child = try Child.start(a, try j.query.command(a), cwd);
+        const request = try j.query.http(a);
+        if (request.body.len > 128 * 1024) return error.Limit;
+        const auth = try std.fmt.allocPrint(a, "Bearer {s}", .{j.secret[0..j.secret_len]});
+        defer std.crypto.secureZero(u8, auth);
+        j.host_op = .api;
+        return s.ask(j, device.network, .{
+            .context = j.context,
+            .url = try std.fmt.allocPrint(a, "https://api.github.com/{s}", .{request.path}),
+            .method = request.method,
+            .headers = .{ .Authorization = auth, .Accept = "application/vnd.github+json", .@"Content-Type" = "application/json", .@"User-Agent" = "Lithe-GitHub" },
+            .body = request.body,
+            .maximumResponseBytes = 128 * 1024,
+            .timeoutMilliseconds = 30000,
+        });
     }
-    fn advance(j: *Job, readable: bool) !void {
+    fn launch(s: *Session, j: *Job) !void {
+        const a = j.arena.allocator();
+        if (try j.query.git(a)) |cmd| {
+            j.child = try Child.start(a, cmd, j.cwd);
+            return;
+        }
+        if (j.secret_len != 0) return s.api(j);
+        j.host_op = .get_secret;
+        return s.ask(j, device.credentials ++ "get", .{ .key = device.key });
+    }
+    fn consume(s: *Session, j: *Job, bytes: Str, failed: bool, next: bool) !void {
+        if (try j.query.consume(j.arena.allocator(), bytes, failed, next)) |result| return finish(j, result);
+        j.host_op = .none;
+        // Continue in the same slot; a queued job must not strand a partial result.
+        try s.launch(j);
+    }
+    fn advance(s: *Session, j: *Job, readable: bool) !void {
         const out = try j.child.?.step(readable) orelse return;
         j.child = null;
-        const a = j.arena.allocator();
-        if (try j.query.consume(a, out.bytes, out.failed)) |result| {
-            try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
-            j.cleanup();
-        } else {
-            launch(j, j.cwd) catch |e| {
-                if (e == error.Missing) {
-                    if (try j.query.consume(a, "", true)) |result| {
-                        try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
-                        j.cleanup();
-                        return;
-                    }
-                }
-                return e;
-            };
-        }
+        try s.consume(j, out.bytes, out.failed, false);
     }
     fn invoke(s: *Session, id: Value, p: Value, arena: *std.heap.ArenaAllocator) !void {
         const func = text(get(p, "functionID"));
@@ -222,10 +362,25 @@ const Session = struct {
         // Transfer this frame's storage only for an accepted invocation.
         j.* = .{ .active = true, .arena = arena.*, .started = sys.millis(), .id = id, .op = op, .function = func, .context = get(p, "context") };
         arena.* = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        const action = text(get(get(p, "params"), "action"));
+        j.account_change = mode == .account and (eq(action, "login") or eq(action, "wait") or eq(action, "logout"));
+        if (j.account_change or mode == .act) {
+            for (&s.jobs) |*other| {
+                if (other.active and other != j and (other.account_change or (j.account_change and eq(other.function, "github.act")))) return s.fail(j, error.Busy);
+            }
+        }
+        const gen = get(j.context, "generation");
+        if (!rpc.token(text(get(j.context, "contextID"))) or gen != .integer or gen.integer <= 0) return s.fail(j, error.Workspace);
+        j.context = try rpc.parse(j.arena.allocator(), try std.json.Stringify.valueAlloc(j.arena.allocator(), .{ .contextID = text(get(j.context, "contextID")), .generation = gen.integer }, .{}));
+        if (mode == .account and eq(action, "logout")) s.challenge = .{};
+        if (mode == .account and eq(action, "login")) {
+            s.challenge = .{};
+            j.host_op = .start;
+            return s.oauth(j, "https://github.com/login/device/code", .{ .client_id = device.client, .scope = "repo read:user" });
+        }
         if (mode == .openEditor or mode == .openUrl or mode == .openFile or mode == .notify or mode == .showDiff) {
             const generation = get(j.context, "generation");
             const ctx_id = text(get(j.context, "contextID"));
-            if (!rpc.token(ctx_id) or generation != .integer or generation.integer <= 0) return s.fail(j, error.Workspace);
             const params = get(p, "params");
             if (params != .object) return s.fail(j, error.Invalid);
             const ctx_ref = .{ .contextID = ctx_id, .generation = generation.integer };
@@ -283,6 +438,15 @@ const Session = struct {
         }
         j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
         j.query.zh = s.zh;
+        if (mode == .account and eq(action, "wait")) {
+            if (s.challenge.len == 0 or s.challenge_generation != gen.integer or
+                !eq(text(get(j.context, "contextID")), s.challenge_context[0..s.challenge_context_len]) or
+                !eq(text(get(get(p, "params"), "userCode")), s.challenge.user[0..s.challenge.user_len])) return s.fail(j, error.Auth);
+            j.flow = s.challenge;
+            s.challenge = .{};
+            j.host_op = .waiting;
+            return;
+        }
         // Reserve writes through the entire preflight, including host round trips.
         if (j.query.act) |act| {
             for (&s.jobs) |*other| {
@@ -295,16 +459,6 @@ const Session = struct {
             }
         }
         if (j.query.stage == .capabilities) {
-            const generation = get(j.context, "generation");
-            if (!rpc.token(text(get(j.context, "contextID"))) or generation != .integer or generation.integer <= 0) {
-                if (j.query.mode == .list and j.query.kind == .inbox and j.query.repo.len == 0) {
-                    j.query.graphql = false;
-                    j.query.stage = .fetch;
-                    s.enqueue(j, null);
-                    return;
-                }
-                return s.fail(j, error.Workspace);
-            }
             // An empty tuple serializes as [], but Core requires an object.
             return s.ask(j, capabilities_method, struct {}{});
         }
@@ -326,13 +480,7 @@ const Session = struct {
             if (msg.object.contains("result") or msg.object.contains("error")) {
                 if (id == .integer) for (&s.jobs) |*j| {
                     if (!j.active or j.host_id != id.integer) continue;
-                    s.hostReply(j, msg) catch |e| {
-                        if (j.query.mode == .list and j.query.kind == .inbox and j.query.repo.len == 0) {
-                            j.query.graphql = false;
-                            j.query.stage = .fetch;
-                            s.enqueue(j, null);
-                        } else try s.fail(j, e);
-                    };
+                    s.hostReply(j, msg) catch |e| try s.fail(j, e);
                     break;
                 };
             } else try rpc.reject(.null, -32600, error.Invalid, s.zh);
@@ -357,7 +505,9 @@ const Session = struct {
                         .{ .id = "github.openEditor" },
                         .{ .id = "github.act" },
                         .{ .id = "github.repos" },
+                        .{ .id = "github.account" },
                         .{ .id = "github.branch" },
+                        .{ .id = "github.compare" },
                         .{ .id = "github.openUrl" },
                         .{ .id = "github.openFile" },
                         .{ .id = "github.notify" },
@@ -387,9 +537,14 @@ fn run() !void {
     defer for (&s.jobs) |*j| {
         if (j.active) j.cleanup();
     };
-    var input = rpc.Input{};
+    const input = try std.heap.page_allocator.create(rpc.Input);
+    defer std.heap.page_allocator.destroy(input);
+    defer std.crypto.secureZero(u8, &input.buf);
+    defer std.crypto.secureZero(u8, &s.challenge.code);
+    input.* = .{};
     try sys.platform.init();
     while (true) {
+        const timeout = try s.deadline();
         try s.dispatch();
         var files: [1 + max_children]?std.Io.File = undefined;
         var ready: [1 + max_children]bool = undefined;
@@ -404,7 +559,7 @@ fn run() !void {
                 files[count] = c.process.stdout;
             }
         }
-        try sys.platform.waitReadable(files.len, files[0 .. count + 1], ready[0 .. count + 1]);
+        try sys.platform.waitReadable(files.len, files[0 .. count + 1], ready[0 .. count + 1], timeout);
         if (ready[0]) {
             if (!try input.read()) return;
             while (try input.next()) |bytes| {
@@ -415,7 +570,7 @@ fn run() !void {
         // Frames may reuse a cancelled slot, but only dispatch starts new jobs.
         for (owners[0..count], ready[1 .. count + 1]) |j, readable| {
             if (!j.active or j.child == null) continue;
-            Session.advance(j, readable) catch |e| try s.fail(j, e);
+            s.advance(j, readable) catch |e| try s.fail(j, e);
         }
     }
 }

@@ -10,7 +10,7 @@
     "displayName": "Lithe",
     "signatureRequirement": "publisherPackage"
   },
-  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata", "browser.open", "editor.open", "window.messages"],
+  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata", "browser.open", "editor.open", "window.messages", "credentials.store", "network.request"],
   "activationEvents": ["onView:dev.lithe.github.window", "onCommand:dev.lithe.github.open"],
   "ui": {
     "toolWindows": [{

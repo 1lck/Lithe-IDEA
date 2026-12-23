@@ -58,10 +58,10 @@ pub fn writeFrame(header: Str, body: Str) !void {
     try writer.await(sys.io);
 }
 
-pub fn waitReadable(comptime _: usize, files: []const ?File, ready: []bool) !void {
+pub fn waitReadable(comptime _: usize, files: []const ?File, ready: []bool, timeout: ?i32) !void {
     // With no children a blocking stdin read is exactly what we want. Otherwise
     // never read an empty pipe: a slow CLI must not block cancellation frames.
-    if (files.len == 1) {
+    if (files.len == 1 and timeout == null) {
         ready[0] = true;
         return;
     }
@@ -74,22 +74,16 @@ pub fn waitReadable(comptime _: usize, files: []const ?File, ready: []bool) !voi
         r.* = PeekNamedPipe(f.handle, null, 0, null, &available, null) == .FALSE or available != 0;
         any = any or r.*;
     }
-    if (!any) try sys.io.sleep(.fromMilliseconds(10), .awake);
-}
-
-fn feed(file: File, input: Str) File.Writer.Error!void {
-    defer file.close(sys.io);
-    try file.writeStreamingAll(sys.io, input);
+    if (!any) try sys.io.sleep(.fromMilliseconds(@min(timeout orelse 10, 10)), .awake);
 }
 
 pub const Process = struct {
     child: std.process.Child,
     job: ?HANDLE,
     stdout: ?File,
-    writer: ?std.Io.Future(File.Writer.Error!void),
     code: ?u32 = null,
 
-    pub fn spawn(args: []const Str, env: *const std.process.Environ.Map, cwd: ?Str, input: ?Str) !Process {
+    pub fn spawn(args: []const Str, env: *const std.process.Environ.Map, cwd: ?Str) !Process {
         const job = CreateJobObjectW(null, null) orelse return error.Spawn;
         errdefer win.CloseHandle(job);
         var limits = std.mem.zeroes(JobLimits);
@@ -103,7 +97,7 @@ pub const Process = struct {
             .argv = args,
             .cwd = if (cwd orelse env.get("SystemRoot")) |dir| .{ .path = dir } else .inherit,
             .environ_map = env,
-            .stdin = if (input == null) .ignore else .pipe,
+            .stdin = .ignore,
             .stdout = .pipe,
             .stderr = .ignore,
             .start_suspended = true,
@@ -111,12 +105,9 @@ pub const Process = struct {
         });
         errdefer child.kill(sys.io);
         if (AssignProcessToJobObject(job, child.id.?) == .FALSE or ResumeThread(child.thread_handle) != 1) return error.Spawn;
-        // The writer owns the pipe; the job arena owns input until join.
-        const writer = if (input) |bytes| try sys.io.concurrent(feed, .{ child.stdin.?, bytes }) else null;
-        child.stdin = null;
         const stdout = child.stdout;
         child.stdout = null; // Drain it independently of the leader's lifetime.
-        return .{ .child = child, .job = job, .stdout = stdout, .writer = writer };
+        return .{ .child = child, .job = job, .stdout = stdout };
     }
 
     pub fn poll(self: *Process) !?u32 {
@@ -134,11 +125,6 @@ pub const Process = struct {
         self.code = code;
         win.CloseHandle(self.job.?);
         self.job = null;
-        if (self.writer) |*writer| {
-            // Preserve gh's own error response if it rejected the request early.
-            writer.await(sys.io) catch if (code == 0) return error.Upstream;
-            self.writer = null;
-        }
         return code;
     }
 
@@ -148,8 +134,5 @@ pub const Process = struct {
         if (self.job) |job| win.CloseHandle(job);
         self.job = null;
         self.child.kill(sys.io);
-        // log-exempt: 同因收尾失败：the cancelled tree may have closed stdin mid-write.
-        if (self.writer) |*writer| writer.cancel(sys.io) catch {};
-        self.writer = null;
     }
 };

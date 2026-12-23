@@ -113,8 +113,9 @@ if [[ $mode == smoke ]]; then
     "$python" tests/archive.py dist/package "dist/$archive" "$platform" "$arch"
     unzip -q "dist/$archive" -d "$work/package"
     mkdir "$work/window" "$work/fixture"
+    # Keep origin detection inside a fresh repository, never the developer checkout.
+    git init -q --template= "$work/fixture"
     cp tests/window/main.go "$work/window/"
-    install -m 755 tests/window/gh.sh "$work/fixture/gh"
     export CGO_CFLAGS="\"-I$cache/include\""
     native_libs=$(cat "$cache/native-static-libs.txt")
     export CGO_LDFLAGS="\"-L$cache/lib\" -llithe_core $native_libs"
@@ -182,9 +183,20 @@ if [[ $mode != package ]]; then
     cp tests/*_test.go "$work/"
     export GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
     before=$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)
-    (cd "$work" && go mod verify && go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v .)
+    # Keep the two screenshot-heavy groups and remaining race tests bounded.
+    (
+        cd "$work"
+        go mod verify
+        race=(go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v)
+        panels='TestAccountAndPalette|TestPanelCancelRetry|TestMixedReviewRows'
+        reviews='TestReviewResize|TestReviewLayout'
+        "${race[@]}" -run "^($panels)$" .
+        "${race[@]}" -run "^($reviews)$" .
+        "${race[@]}" -skip "^($panels|$reviews)$" .
+    )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig
+        "$zig" test backend/device.zig -lc
         "$python" backend/test_async.py "$pkg/$backend" -v
     fi
     [[ $before == "$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)" ]]
