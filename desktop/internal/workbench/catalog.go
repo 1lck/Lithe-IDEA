@@ -692,12 +692,17 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 		return
 	}
 	wasAgentsOpen := a.chrome.isOpen(catalogIndex[itemAgents])
+	wasFindOpen := a.chrome.isOpen(catalogIndex[itemFind])
 	a.applyChromeLayout(layout)
 	if !wasAgentsOpen && a.chrome.isOpen(catalogIndex[itemAgents]) && a.agentsView.tab == agentsTabHistory && a.project != nil {
 		a.wantAgentHistory(a.project)
 	}
-	if a.project != nil && !a.chrome.isOpen(catalogIndex[itemFind]) {
-		a.cancelProjectSearch(a.project)
+	if a.project != nil {
+		if !a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.cancelProjectSearch(a.project)
+		} else if !wasFindOpen {
+			a.prepareProjectSearchWarm(a.project)
+		}
 	}
 	if !a.chrome.isOpen(catalogIndex[itemGitHub]) {
 		a.closePullRequests()
