@@ -79,7 +79,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
     if (suite === 'modules' || suite === 'terminal') {
       assert.match(command.cmd, /desktop-go\.sh$/);
       const regex = new RegExp(command.args[command.args.indexOf('-bench') + 1]);
-      for (const name of scenarios.modules) assert.match(name.split('/')[0], regex);
+      for (const name of scenarios[suite]) assert.match(name.split('/')[0], regex);
       assert.equal(command.args[command.args.indexOf('-count') + 1], '6');
       continue;
     }
@@ -89,7 +89,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const special = plan.find(item => item.name === 'special');
   const regex = new RegExp(special.args[special.args.indexOf('--bench') + 1]);
   for (const name of scenarios.special) assert.match(name.split('/')[0], regex);
-  assert.match(plan.find(item => item.name === 'encoding').args.join(' '), /LargeDocumentEncoding\$ --large-bytes 64MiB --benchtime 1x/);
+  assert.match(plan.find(item => item.name === 'encoding').args.join(' '), /LargeDocumentEncoding\)\$ --large-bytes 64MiB --benchtime 1x/);
   assert.equal(plan.filter(item => item.name.startsWith('history-')).length, 6);
   for (const name of ['TestWheelFollowsFrameTime', 'TestWheelStopsAtBounds', 'TestWheelMotionDoesNotAllocate',
     'TestLogViewportPrefetchesAheadOfFastScroll', 'TestChromeTooltipSteadyPaint', 'TestFindDoesNotAllocateDuringPaint']) {

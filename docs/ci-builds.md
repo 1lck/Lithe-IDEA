@@ -55,6 +55,18 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 - [远端服务](../.github/workflows/desktop-remote-server.yml) 由 CI、Release 和 AutoBuild 调用。先在同一台 runner 构建 Linux musl 的 amd64 与 arm64 文件，核验静态链接、ELF 架构、清单与 SHA-256，上传 `remote-server-linux-musl`。再由两种架构的原生 runner 下载、核验并运行各自的冒烟测试。
 - Linux 的桌面测试先在 AlmaLinux 8.10 容器构建 Core，校验 `lithe-mcp` 和 `lithe` 的 glibc 2.28 兼容性，再在宿主机运行 Go 检查。
 
+### 发版性能对比
+
+Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：Viva 用本次运行解析到的提交，Core 用打包所用的修订。标签发布和 `publish=false` 的预检都会运行，`publish` 等它结束后再发布。任务只给警告，变差或没有测成都不会阻止发布。
+
+1. 两端各测一轮全部场景，范围与上一节的双基线相同。上一版没有的基准只列出，不算失败。
+2. 只对变差的场景再测一轮：上一版、本版代码配上一版依赖、本版。两轮都超过门限才警告。
+3. 按第二轮判断来源。换上一版依赖后仍变差是“实现”，只有换上新依赖才变差是“依赖”，本版代码不能配上一版依赖运行时写“无法拆分”。
+
+门限为耗时 15%、每次操作的分配字节 5%、分配次数 1%、保留内存和峰值内存 15%。报告写入运行摘要，以 `lithe-<版本>-performance.md` 附在 GitHub Release 上，原始数据在 artifact `release-performance` 中保留 90 天。任务变红表示本版有场景没有测到，查报告的“本版没有测到”和对应 `.stderr`。
+
+本地复现时准备两个可丢弃的检出，运行 [release-bench.mjs](../scripts/desktop/perf/release-bench.mjs)，参数见文件开头。
+
 ### 本地复现与产物
 
 - 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。

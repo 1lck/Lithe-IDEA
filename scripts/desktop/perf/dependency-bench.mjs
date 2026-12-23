@@ -13,7 +13,7 @@ const coreScript = 'scripts/desktop/build-desktop-core.sh';
 const read = file => readFileSync(file, 'utf8');
 const shaPattern = /^[0-9a-f]{40}$/;
 const suites = ['editor', 'workbench'];
-const terminal = 'module/terminal-motty';
+export const terminal = 'module/terminal-motty';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, timeout: 30000, encoding: 'utf8' });
 
 export function dependencyChanged(paths) {
@@ -39,12 +39,15 @@ export function optionalModule(root, env, path) {
   return effectiveModule(JSON.parse(result.stdout.trim()), path);
 }
 
-function revision(root, sha) {
-  if (git(root, 'rev-parse', 'HEAD').trim() !== sha || git(root, 'status', '--porcelain', '--untracked-files=normal').trim()) {
+// A release follows newer dependencies than the checkout pins, so its head is
+// not clean and names the Core it ships.
+export function revision(root, sha, { followed = false, core: shipped = '' } = {}) {
+  if (git(root, 'rev-parse', 'HEAD').trim() !== sha ||
+      (!followed && git(root, 'status', '--porcelain', '--untracked-files=normal').trim())) {
     throw new Error(`expected a clean checkout of ${sha}`);
   }
   const script = read(join(root, coreScript));
-  const core = /^PINNED_CORE_REVISION="([a-f0-9]{40})"$/m.exec(script)?.[1];
+  const core = shipped || /^PINNED_CORE_REVISION="([a-f0-9]{40})"$/m.exec(script)?.[1];
   const repository = /^PINNED_CORE_REPOSITORY="([^"]+)"$/m.exec(script)?.[1];
   if (!core || !repository) throw new Error(`cannot resolve Core pin at ${sha}`);
   const work = ['desktop/go.work', 'go.work'].find(file => existsSync(join(root, file)));
@@ -57,42 +60,47 @@ function revision(root, sha) {
   const viva = effectiveViva(JSON.parse(tool('go', '-C', 'desktop', 'list', '-m', '-json', 'github.com/vivaui/viva')));
   const limn = optionalModule(root, env, 'github.com/ekesti/limn');
   // Native modules pin their own Viva, which can differ from the app's.
-  const terminalViva = effectiveViva(JSON.parse(tool('go', '-C', terminal, 'list', '-m', '-json', 'github.com/vivaui/viva')));
-  const meta = { sha, core, repository, go, rust, viva, terminalViva, ...(limn ? { limn } : {}), profile: 'release' };
+  const terminalViva = existsSync(join(root, terminal, 'go.mod'))
+    ? effectiveViva(JSON.parse(tool('go', '-C', terminal, 'list', '-m', '-json', 'github.com/vivaui/viva'))) : '';
+  const meta = { sha, core, repository, go, rust, viva, ...(terminalViva ? { terminalViva } : {}), ...(limn ? { limn } : {}), profile: 'release' };
   for (const suite of suites) meta[suite] = digest(read(join(root, 'desktop/benchmarks', `${suite}-budgets.json`)));
   return { root, env, meta };
 }
 
-export function commands(out, platform = process.platform) {
+export const topLevel = name => name.split('/')[0];
+
+// The whole plan, or only the benchmarks named in `only` (top-level names, and
+// 'history' for the peak RSS test).
+export function commands(out, platform = process.platform, only = null) {
   if (!['linux', 'darwin'].includes(platform)) throw new Error('history RSS measurement requires Linux or macOS');
   const count = String(rounds);
+  const names = suite => [...new Set(scenarios[suite].map(topLevel))].filter(name => !only || only.has(name));
+  const pattern = suite => `^Benchmark(${names(suite).map(name => name.slice('Benchmark'.length)).join('|')})$`;
   const bench = (name, entry, ...options) => ({ name, cmd: `scripts/desktop/perf/${entry}-bench.sh`,
-    args: ['run', '--count', count, ...options, '--out', join(out, `${name}.txt`)], stdout: `${name}.log` });
+    args: ['run', '--count', count, '--bench', pattern(name), ...options, '--out', join(out, `${name}.txt`)], stdout: `${name}.log` });
   const cmd = 'scripts/desktop/desktop-go.sh';
-  return [
-    { name: 'checks', cmd, args: ['test', '-json', '-count=1', '-timeout=5m', '-run', `^(${Object.values(checks).flat().join('|')})$`,
-      ...Object.keys(checks).map(name => `./internal/${name}`)], stdout: 'checks.jsonl' },
+  const packages = (name, where, ...list) => ({ name, cmd, stdout: `${name}.txt`,
+    args: ['test', ...where, '-run', '^$', '-bench', pattern(name), '-benchmem', '-count', count, '-benchtime', '200ms',
+      '-timeout', '30m', ...list] });
+  const plan = [
     ...suites.map(name => bench(name, name)),
-    bench('special', 'workbench', '--bench',
-      '^Benchmark(GitLogSteady|GitLogAppend100|ChromeEditorScroll|ChromeTooltips|ProjectTreeResize1000|ProjectTreeFirstExpand500|OpenProjectWithSyntheticBuildBackend|LargeDocumentWindow|GitPanels)$'),
-    bench('encoding', 'workbench', '--bench', '^BenchmarkLargeDocumentEncoding$', '--large-bytes', '64MiB', '--benchtime', '1x'),
-    { name: 'modules', cmd, stdout: 'modules.txt',
-      args: ['test', '-run', '^$', '-bench',
-        '^Benchmark(DocBlockPaint|DocBlockScroll|TableScroll|TableKeyDown|CoreToggleLineComment|OutputEncodingBridge|CoreCommand|RankNamesMarketplace1000|EverywhereSearchIndex|WorkspaceSearchIndex|SettingsPagePaint|AIWindowPagePaint|TokenizeJava|HighlighterLine|HighlighterTypeLetter|HighlighterKeystroke)$',
-        '-benchmem', '-count', count, '-benchtime', '200ms', '-timeout', '30m',
-        './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate', './internal/editor/syntax',
-        './internal/settingswindow', './internal/aiwindow'] },
-    { name: 'terminal', cmd, stdout: 'terminal.txt',
-      args: ['test', '-C', `../${terminal}`, '-run', '^$', '-bench', '.', '-benchmem', '-count', count, '-benchtime', '200ms',
-        '-timeout', '30m', './internal/term'] },
-    // -exec times the test process, not the compiler, linker or Core build.
-    ...Array.from({ length: rounds }, (_, i) => ({ name: `history-${i + 1}`, cmd, stdout: `history-${i + 1}.txt`,
-      args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,
-        '-run', `^${historyTest}$`, './internal/workbench'] })),
-  ];
+    bench('special', 'workbench'),
+    bench('encoding', 'workbench', '--large-bytes', '64MiB', '--benchtime', '1x'),
+    packages('modules', [], './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate',
+      './internal/editor/syntax', './internal/settingswindow', './internal/aiwindow'),
+    packages('terminal', ['-C', `../${terminal}`], './internal/term'),
+  ].filter(({ name }) => names(name).length > 0);
+  // -exec times the test process, not the compiler, linker or Core build.
+  const history = Array.from({ length: !only || only.has('history') ? rounds : 0 }, (_, i) => ({ name: `history-${i + 1}`, cmd,
+    stdout: `history-${i + 1}.txt`,
+    args: ['test', '-v', '-count=1', '-timeout=2m', '-exec', `/usr/bin/time ${platform === 'darwin' ? '-l' : '-v'}`,
+      '-run', `^${historyTest}$`, './internal/workbench'] }));
+  const tests = { name: 'checks', cmd, args: ['test', '-json', '-count=1', '-timeout=5m', '-run', `^(${Object.values(checks).flat().join('|')})$`,
+    ...Object.keys(checks).map(name => `./internal/${name}`)], stdout: 'checks.jsonl' };
+  return [...(only ? [] : [tests]), ...plan, ...history];
 }
 
-function execute({ root, env }, dir, { name, cmd, args, stdout }) {
+export function execute({ root, env }, dir, { name, cmd, args, stdout }) {
   console.log(`Running ${name}`);
   const output = openSync(join(dir, stdout), 'wx');
   const log = openSync(join(dir, `${name}.stderr`), 'wx');

@@ -34,7 +34,7 @@ export function loadSide(dir, expected) {
   return { meta, suites, rss: (rss[2] + rss[3]) / 2 };
 }
 
-const number = n => Number(n.toFixed(3));
+export const number = n => Number(n.toFixed(3));
 function delta(a, b) {
   const relative = a > 0 ? `${number(100 * (b - a) / a)}%` : 'n/a';
   return `${number(a)} → ${number(b)} (${b > a ? '+' : ''}${number(b - a)}, ${relative})`;
@@ -46,6 +46,29 @@ function limits(row) {
   return Object.entries({ ns: budget.nsMax, B: budget.bytesMax, allocs: budget.allocsMax, scale: budget.scaleMax,
     ...budget.metricsMax }).filter(([, value]) => value !== undefined)
     .map(([unit, limit]) => `${unit}≤${limitFor(limit, sizeBytes)}${unit === 'ns' && row.timeNote ? ' (CPU 不符，未判)' : ''}`).join('; ');
+}
+
+// Every measured value that moved past its noise floor, in either direction.
+// The forced GC of the memory scenarios makes their time and allocations noise.
+export function changes(name, a, b) {
+  const found = [];
+  const judge = (unit, from, to, floor, ratio) => {
+    const diff = Math.abs(to - from);
+    if (diff >= floor && diff > Math.abs(from) * ratio) found.push({ unit, from, to, worse: to > from });
+  };
+  if (!name.startsWith('BenchmarkEditorViewMemory/')) {
+    judge('ns/op', a.nsPerOp, b.nsPerOp, 20, 0.15);
+    judge('B/op', a.bytesPerOp, b.bytesPerOp, 64, 0.05);
+    judge('allocs/op', a.allocsPerOp, b.allocsPerOp, 1, 0.01);
+  }
+  for (const [unit, from] of Object.entries(a.metrics)) {
+    const to = b.metrics[unit];
+    if (to === undefined) continue;
+    if (/^(retained-B|after-close-B|edit-delta-B\/doc)$/.test(unit)) judge(unit, from, to, 65536, 0.15);
+    else if (/^(publish-ns\/op|p9\d-ns|worst-ns)$/.test(unit)) judge(unit, from, to, 20, 0.15);
+    else if (/^minimap-(rows|px)\/op$/.test(unit)) judge(unit, from, to, 1, 0.01);
+  }
+  return found;
 }
 
 // Allocation maxima catch a single new allocation even when five other samples
@@ -70,19 +93,15 @@ export function verdict(before, after) {
   if (newOver) labels.push('新增超预算');
   else if (after.status === 'over') labels.push('已有超预算');
   else if (before.status === 'over') labels.push('回到预算内');
-  const slower = !memory && b.nsPerOp - a.nsPerOp >= 20 && (b.nsPerOp - a.nsPerOp) / a.nsPerOp > 0.15;
-  const growth = ['retained-B', 'after-close-B', 'edit-delta-B/doc', 'publish-ns/op', 'p99-ns', 'worst-ns'].filter(unit => {
-    const prev = a.metrics[unit];
-    if (prev === undefined || b.metrics[unit] === undefined) return false;
-    const diff = b.metrics[unit] - prev;
-    return diff >= (unit.endsWith('-ns') || unit === 'publish-ns/op' ? 20 : 65536) && diff > Math.abs(prev) * 0.15;
-  });
+  const moved = changes(after.name, a, b);
+  const slower = moved.some(({ unit, worse }) => unit === 'ns/op' && worse);
+  const growth = moved.filter(({ unit, worse }) => worse && unit !== 'ns/op').map(({ unit }) => unit);
   if (slower) labels.push('明显变慢');
   if (growth.length) labels.push(`${growth.join(', ')} 增长`);
   if (b.maxAllocs > a.maxAllocs) labels.push('分配峰值增加');
   const review = newOver || slower || growth.length > 0 || b.maxAllocs > a.maxAllocs;
   if (review && !failure) labels.push('需复核');
-  if (!memory && a.nsPerOp - b.nsPerOp >= 20 && (a.nsPerOp - b.nsPerOp) / a.nsPerOp > 0.15) labels.push('耗时改善');
+  if (moved.some(({ unit, worse }) => unit === 'ns/op' && !worse)) labels.push('耗时改善');
   return { failure, review, label: labels.join('；') || (memory ? '内存未见明显增长' : '阈值内/可能波动') };
 }
 

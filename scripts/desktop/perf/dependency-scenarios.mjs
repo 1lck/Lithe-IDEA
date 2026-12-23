@@ -105,7 +105,7 @@ function requiredMetrics(name) {
   return units;
 }
 
-export function readSuite(suite, text) {
+export function readSuite(suite, text, names = scenarios[suite]) {
   const parsed = parseBenchOutput(text);
   validateBenchOutput(parsed, { what: suite, expectedCount: rounds });
   for (const key of ['goos', 'goarch', 'cpu']) {
@@ -114,10 +114,10 @@ export function readSuite(suite, text) {
       throw new Error(`${suite}: missing or inconsistent ${key}`);
     }
   }
-  const missing = scenarios[suite].filter(name => !parsed.results.has(name));
+  const missing = names.filter(name => !parsed.results.has(name));
   if (missing.length) throw new Error(`${suite}: missing scenarios: ${missing.join(', ')}`);
   for (const [name, result] of parsed.results) {
-    if (!scenarios[suite].includes(name)) throw new Error(`${suite}: unexpected scenario ${name}`);
+    if (!names.includes(name)) throw new Error(`${suite}: unexpected scenario ${name}`);
     result.maxAllocs = 0;
     result.maxBytes = 0;
   }
@@ -147,6 +147,23 @@ export function readSuite(suite, text) {
     result.maxBytes = Math.max(result.maxBytes, values.get('B/op'));
   }
   return parsed;
+}
+
+// What a suite did measure completely, for a side that may predate a benchmark
+// or have a broken one. Each scenario is held to the same rules as readSuite.
+export function readAvailable(suite, text) {
+  const lines = text.split(/\r?\n/);
+  const header = lines.filter(line => /^(goos|goarch|cpu): /.test(line)).join('\n');
+  const results = new Map(), missing = [];
+  for (const name of scenarios[suite]) {
+    const own = lines.filter(line => line.startsWith('Benchmark') && line.split(/\s/)[0].replace(/-\d+$/, '') === name);
+    try {
+      results.set(name, readSuite(suite, [header, ...own].join('\n'), [name]).results.get(name));
+    } catch {
+      missing.push(name);
+    }
+  }
+  return { results, missing };
 }
 
 export function validateChecks(text) {

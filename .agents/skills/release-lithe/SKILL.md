@@ -331,6 +331,33 @@ before committing the notes.
   human contribution can be verified for a release, write a brief equivalent
   sentence instead of leaving the section empty.
 
+## Read the performance report
+
+Desktop Release measures the build it ships against the previous release on
+Linux, in the job `Compare release performance`. It only warns: neither a
+regression nor a failed measurement stops the publish job. A person or agent
+therefore has to read the report before the release is announced. To read it
+before anything is published, run an authorized preflight with
+`publish=false`.
+
+1. Open the run summary, or `lithe-<version>-performance.md` on the release.
+   Record the number of warnings of each source in the release report to the
+   user. Do not say performance is unchanged when the job failed or when
+   scenarios are listed under "本版没有测到".
+2. Follow each warning by its source:
+   - 依赖: compare the two revisions under "依赖更新". Fix a Viva regression in
+     the fork and a Core regression in Lithe-core-rust, or ship the previous
+     Viva with `viva_revision`.
+   - 实现: use the code link of the report and the scenario's name to find the
+     change between the two versions.
+   - 实现和依赖, 两者叠加 or 无法拆分: change one dependency at a time and
+     measure the scenario again.
+3. Tell the user which warnings remain and let the user decide whether the
+   release waits. Do not raise a threshold or drop a scenario to clear one.
+
+The method and thresholds are in
+[CI builds](../../../docs/ci-builds.md#发版性能对比).
+
 ## Validate before publishing
 
 - For a desktop release, confirm that "Sync Viva before a desktop release"
