@@ -115,6 +115,9 @@ func TestImportRejectsMalformedUnsafeOrOversizedDocuments(t *testing.T) {
 		{"idea", `<keymap><action id="Find"/><action id="Find"/></keymap>`},
 		{"idea", `<keymap><action id="Find" id="GotoLine"/></keymap>`},
 		{"idea", `<keymap><action id="Find"><keyboard-shortcut first-keystroke="ctrl F">oops</keyboard-shortcut></action></keymap>`},
+		{"vscode", `[{"command":"actions.find","key":"ctrl+f","when":null}]`},
+		{"vscode", `[{"command":"actions.find","key":null}]`},
+		{"vscode", `[{"command":null,"key":"ctrl+f"}]`},
 	}
 	for i, tc := range cases {
 		t.Run(tc.format+string(rune('A'+i)), func(t *testing.T) {
@@ -192,7 +195,7 @@ func TestImportSourceRejectsInvalidEncodingSizeMissingAndCanceledRead(t *testing
 	}
 }
 func TestImportNativeKeyValidationMatchesDispatcher(t *testing.T) {
-	for _, key := range []string{"a", "shift+a", "shift+space", "ctrl+ctrl+f", "ctrl+k ctrl+f", "[KeyA]"} {
+	for _, key := range []string{"", "a", "shift+a", "shift+space", "ctrl+ctrl+f", "ctrl+k ctrl+f", "[KeyA]"} {
 		p, err := Parse(t.Context(), "vscode", `[{"command":"actions.find","key":"`+key+`"}]`, importCatalog())
 		if err != nil {
 			t.Fatal(err)
