@@ -459,6 +459,21 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 			}
 			resolvedFixed = prefs.Fixed
 		}
+		if !options.Global && resolvedFixed == nil && len(options.ProjectRuntimeExecutables) > 0 {
+			if exe := strings.TrimSpace(options.ProjectRuntimeExecutables[planned.Tool]); exe != "" {
+				dir := directory
+				if dir == "" {
+					dir = "."
+				}
+				pinRes, pinErr := kernel.ResolveToolchainPins(ctx, captured.document, dir, planned.Tool)
+				if pinErr != nil {
+					return Selection{}, pinErr
+				}
+				if pinRes.Pin == nil {
+					resolvedFixed = &core.ToolchainFixed{Executable: exe}
+				}
+			}
+		}
 		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, resolvedFixed)
 		if err != nil {
 			return Selection{}, err

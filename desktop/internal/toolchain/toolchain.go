@@ -176,6 +176,11 @@ type Options struct {
 	// VerifyConsumerPreferences rechecks the consumer preferences source bytes
 	// after discovery and probing so a concurrent edit fails closed.
 	VerifyConsumerPreferences func(context.Context) error
+	// ProjectRuntimeExecutables holds the inert runtimeExecutablePaths map returned
+	// by Core runConfig.projectToolchain from .lithe/toolchains/local.json. It
+	// applies only when no explicit run override, consumer preference, or directory
+	// pin selects the tool.
+	ProjectRuntimeExecutables map[string]string
 	Downloads                 map[string][]Download
 	// ManagedFacts inspects only the packages Core identified as managed.
 	ManagedFacts func(context.Context, []json.RawMessage, []core.ToolchainIdentity, map[string][]Download) (map[string][]string, map[string]string, []ManagedDependency)
