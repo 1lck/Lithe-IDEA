@@ -533,6 +533,7 @@ func (a *App) finishPluginServerPreparation(preparation *pluginServerPreparation
 			delete(a.pluginServerStarting, languageID)
 			a.pluginServerMu.Unlock()
 			a.resumeStartingCompletion(preparation.project, languageID)
+			a.resumeStartingHover(preparation.project, languageID)
 		}
 		return
 	}

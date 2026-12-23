@@ -802,6 +802,7 @@ func (a *App) startPluginLocationsWithOrigin(kind semanticKind, p *project, d *d
 		return
 	}
 	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
 	a.closeSemanticCompletion()
 	a.closeSemanticDefinition()
 	if kind == pluginSemanticDefinition && a.startProviderDefinition(p, d, line, column) {
@@ -918,6 +919,9 @@ func (a *App) startProviderHover(p *project, d *document, line, column int, anch
 		return false
 	}
 	revision, id, path, language, root, plugins := d.view.Revision(), documentPublicID(d), d.path, d.languageID, p.root, a.plugins
+	if !fromPointer {
+		a.performed("editor.semantics.hover", surfaceShortcut)
+	}
 	pending := a.newSemanticPending(pluginSemanticHover, p, d, nil, line, column, requireCaret, fromPointer)
 	a.semantics.pending = append(a.semantics.pending, pending)
 	pending.cancelProvider = a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
@@ -927,7 +931,10 @@ func (a *App) startProviderHover(p *project, d *document, line, column int, anch
 				return
 			}
 			if err != nil {
-				a.backgroundFailed("plugin_provider", err)
+				// log-exempt: 用户取消：新请求、关闭弹窗、光标移动、切换标签或关闭项目取消了过期的插件悬停。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("plugin_provider", err)
+				}
 				return
 			}
 			if len(parts) == 0 {
@@ -983,6 +990,7 @@ func (a *App) requestPluginCompletion(p *project, d *document, line, column int,
 		}
 	}
 	a.closeSemanticHover()
+	a.cancelSemanticKind(pluginSemanticHover)
 	a.closeSemanticDefinition()
 	a.closeSemanticCompletion()
 	server, ok := a.semanticServer(d)
@@ -1819,16 +1827,19 @@ func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) 
 				// log-exempt: 用户取消：请求已被新请求、光标移动或关闭流程移除，过期结果直接丢弃。
 				return
 			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || !completionPositionCurrent(d, revision, line, column) || d.view.ReadOnly()
 			if err != nil {
 				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置补全。
 				if !errors.Is(err, context.Canceled) {
 					a.backgroundFailed("builtin_completion", err)
 				}
-				a.closeSemanticCompletion()
+				if !stale {
+					a.closeSemanticCompletion()
+				}
 				return
 			}
-			if a.project != p || p.docs.find(d.id) != d ||
-				!d.view.TextSnapshot().Same(snapshot) || !completionPositionCurrent(d, revision, line, column) || d.view.ReadOnly() {
+			if stale {
 				return
 			}
 			if len(items) > maxCompletionItems {

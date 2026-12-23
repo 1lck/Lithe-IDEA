@@ -142,7 +142,8 @@ func TestBuiltinHoverManualFallbackShowsIdentifierAndDismissesWithEscape(t *test
 				t.Fatalf("press F1: %v", err)
 			}
 			awaitStateWithin(t, h, 3*time.Second, "built-in hover popup", func() bool {
-				return h.app.semantics.hover.open
+				hover := h.app.semantics.hover
+				return hover.open && hover.page != nil && strings.Contains(hover.page.label, "RocketShip")
 			})
 			hover := h.app.semantics.hover
 			if hover.contents != "`RocketShip`" {
