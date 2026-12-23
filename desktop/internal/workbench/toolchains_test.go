@@ -78,9 +78,9 @@ func TestResolveBuildExecutableUsesToolchainSelection(t *testing.T) {
 			PathPrepend: []string{"/tool/bin"},
 		}, nil
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), p, buildInstance{
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, p, buildInstance{
 		BuildInstance: core.BuildInstance{Root: "."},
-	}, h.app.text.Build)
+	}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +123,9 @@ func TestResolveBuildExecutableFallsBackFromAnUnavailableToolchain(t *testing.T)
 	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 		return core.ToolchainSelection{}, &toolchain.UnavailableError{Tool: "dev.example:compiler", Code: "notFound"}
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), p, buildInstance{
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, p, buildInstance{
 		BuildInstance: core.BuildInstance{Root: "."},
-	}, h.app.text.Build)
+	}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestBuildRuntimeDependenciesUseTheSelectedInstallation(t *testing.T) {
 		}
 		return core.ToolchainSelection{Executable: executable}, nil
 	}
-	execution, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	execution, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestBuildRuntimeRefusesAnInvalidPinBeforeFallback(t *testing.T) {
 	h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 		return core.ToolchainSelection{}, refusal
 	}
-	_, err := h.app.resolveBuildExecutable(context.Background(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+	_, err := h.app.resolveBuildExecutableWithTools(context.Background(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 	if !errors.Is(err, refusal) {
 		t.Fatalf("invalid pin fell through to another installation: %v", err)
 	}

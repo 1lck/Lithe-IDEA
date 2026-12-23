@@ -73,10 +73,12 @@ func (p *project) reloadBuildDependencies() {
 
 // loadBuildDependencies loads the tree of projectID into deps off the window thread.
 func (a *App) loadBuildDependencies(p *project, instance *buildInstance, projectID string, deps *buildDependencies, refresh bool) {
-	kernel, ok := a.kernel.(buildDependencyKernel)
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(buildDependencyKernel)
 	if !ok {
 		return
 	}
+	messages := a.text.Build
 	var selection *core.BuildSelection
 	if projectID != "" {
 		project, found := buildProjectByID(instance.Model, projectID)
@@ -91,7 +93,7 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 	generation := deps.generation
 	captured := *instance
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		tree, err := a.buildDependencyTree(ctx, p, captured, kernel, selection, refresh)
+		tree, err := a.buildDependencyTree(ctx, p, captured, coreKernel, kernel, selection, messages, refresh)
 		return func(a *App) {
 			if deps.generation != generation {
 				return
@@ -112,7 +114,7 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 // dependency declaration names. A command plan has no plugin process to log it, so the host
 // records it as the plugin's lithe/build/dependencies operation, at the stages
 // buildCommandStage describes; a provider request is the plugin's own to log.
-func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buildInstance, kernel buildDependencyKernel, selection *core.BuildSelection, refresh bool) (core.BuildDependencyTree, error) {
+func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildDependencyKernel, selection *core.BuildSelection, messages i18n.BuildMessages, refresh bool) (core.BuildDependencyTree, error) {
 	attempt := core.StartPluginAttempt(instance.PluginID, core.OperationBuildDependencies, core.OriginOf(ctx).Operation)
 	defer attempt.Abandon()
 	fail := func(stage core.PluginStage, err error) (core.BuildDependencyTree, error) {
@@ -122,7 +124,7 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 	// The declaration's source decides: a system with a provider process may still read its
 	// tree with a command, which needs the host's output file and the host's operation record.
 	provider := instance.System.Dependencies != nil && instance.System.Dependencies.Source == "provider"
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		if provider {
 			return core.BuildDependencyTree{}, err
@@ -147,7 +149,7 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 		if plan.Provider == nil {
 			return core.BuildDependencyTree{}, errors.New("the build system answered with a command plan")
 		}
-		client, err := a.buildProvider(ctx, p, instance)
+		client, err := a.buildProvider(ctx, execKernel, p, instance)
 		if err != nil {
 			return core.BuildDependencyTree{}, err
 		}

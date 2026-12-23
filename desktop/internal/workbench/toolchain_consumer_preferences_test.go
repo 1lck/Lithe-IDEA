@@ -237,7 +237,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		exec, err := h.app.resolveBuildExecutable(ctx, p, instance, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("resolveBuildExecutable failed: %v", err)
 		}
@@ -296,7 +296,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		exec, err := h.app.resolveBuildExecutable(ctx, p, subInstance, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, subInstance, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("resolveBuildExecutable failed: %v", err)
 		}
@@ -326,7 +326,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		exec, err := h.app.resolveBuildExecutable(ctx, p, instance, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("resolveBuildExecutable with local.json failed: %v", err)
 		}
@@ -341,7 +341,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		writeLocalRunFile(t, p.root, "local.yaml", []byte("version: [broken"))
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if _, err := h.app.resolveBuildExecutable(ctx, p, instance, h.app.text.Build); err == nil {
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); err == nil {
 			t.Fatal("malformed local.yaml must fail closed")
 		}
 	})
@@ -396,7 +396,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		spy.inspectCalls.Store(0)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		exec, err := h.app.resolveBuildExecutable(ctx, p, instance, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("resolveBuildExecutable failed: %v", err)
 		}
@@ -457,7 +457,7 @@ func TestBuildConsumerToolchainPreferences(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, err := h.app.resolveBuildExecutable(ctx, p, instance, h.app.text.Build)
+		_, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
 		if mutateErr != nil {
 			t.Fatalf("failed to mutate local.yaml during probe: %v", mutateErr)
 		}
@@ -579,6 +579,9 @@ func TestAddBuildToolHintFailsClosedOnPreferenceErrors(t *testing.T) {
 		h, p := newConsumerPrefsHarness(t, &testKernel{Client: client}, client, manifest)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if _, err := h.app.loadPluginPreferenceSources(ctx, nil, instance.Manifest, p.root); err == nil {
+			t.Fatal("expected error for nil kernel in loadPluginPreferenceSources")
+		}
 		if _, err := h.app.resolveBuildExecutableWithTools(ctx, nil, p, instance, h.app.text.Build, nil); err == nil {
 			t.Fatal("expected error for nil kernel")
 		}

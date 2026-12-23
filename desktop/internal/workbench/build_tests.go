@@ -253,10 +253,12 @@ func (a *App) startBuildTests(p *project, selection testSelection) {
 
 // discoverBuildTests runs the instance's declared discovery off the window thread.
 func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bool) {
-	kernel, ok := a.kernel.(buildTestDiscoveryKernel)
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(buildTestDiscoveryKernel)
 	if !ok || instance.System.Test == nil || !instance.System.Test.Discovery {
 		return
 	}
+	messages := a.text.Build
 	tests := p.discoveredTestsOf(instance)
 	if tests.loading {
 		return
@@ -277,7 +279,7 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 			// log-exempt: 用户取消：发现请求在后台执行前已因实例失效撤销。
 			return nil
 		}
-		discovery, err := a.buildTestDiscovery(ctx, p, captured, kernel, refresh)
+		discovery, err := a.buildTestDiscovery(ctx, p, captured, coreKernel, kernel, messages, refresh)
 		return func(a *App) {
 			if tests.generation != generation {
 				return
@@ -296,11 +298,11 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 }
 
 // buildTestDiscovery plans, executes and decodes a discovery request.
-func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance buildInstance, kernel buildTestDiscoveryKernel, refresh bool) (core.BuildTestDiscovery, error) {
+func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, refresh bool) (core.BuildTestDiscovery, error) {
 	if instance.System.Test.DiscoveryCommand {
-		return a.commandTestDiscovery(ctx, p, instance, kernel)
+		return a.commandTestDiscovery(ctx, p, instance, execKernel, kernel, messages)
 	}
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
@@ -313,9 +315,9 @@ func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance build
 		return core.BuildTestDiscovery{}, err
 	}
 	if plan.Provider == nil {
-		return core.BuildTestDiscovery{}, errors.New(a.text.Build.CommandUnsupported)
+		return core.BuildTestDiscovery{}, errors.New(messages.CommandUnsupported)
 	}
-	client, err := a.buildProvider(ctx, p, instance)
+	client, err := a.buildProvider(ctx, execKernel, p, instance)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
@@ -335,7 +337,7 @@ func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance build
 }
 
 // commandTestDiscovery runs the plan in the workspace and owns the report until Core decodes it.
-func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance buildInstance, kernel buildTestDiscoveryKernel) (core.BuildTestDiscovery, error) {
+func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages) (core.BuildTestDiscovery, error) {
 	ctx, finish, err := a.pluginDiscoveryLaunches.begin(ctx, instance.PluginID)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
@@ -371,9 +373,9 @@ func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance bui
 		return fail(core.StagePlan, err)
 	}
 	if plan.Provider != nil || plan.Output != "outputFile" || plan.Decoder != "litheTestDiscovery" {
-		return fail(core.StagePlan, errors.New(a.text.Build.CommandUnsupported))
+		return fail(core.StagePlan, errors.New(messages.CommandUnsupported))
 	}
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		return fail(core.StageResolve, err)
 	}

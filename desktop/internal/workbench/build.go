@@ -689,8 +689,9 @@ func buildStateDirectory(pluginRoot, workspace string, instance buildInstance) s
 }
 
 // buildProvider starts a provider process, or attaches to the language server
-// that shares it. The caller runs this away from the window thread.
-func (a *App) buildProvider(ctx context.Context, p *project, instance buildInstance) (client *buildprovider.Client, err error) {
+// that shares it. The caller runs this away from the window thread with a
+// kernel captured on the window thread.
+func (a *App) buildProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance) (client *buildprovider.Client, err error) {
 	ctx, finish, err := a.buildProviderLaunches.begin(ctx, instance.PluginID)
 	if err != nil {
 		return nil, err
@@ -709,7 +710,7 @@ func (a *App) buildProvider(ctx context.Context, p *project, instance buildInsta
 	p.buildSessions.mu.Unlock()
 	const maxSourceAttempts = 3
 	for range maxSourceAttempts {
-		client, err = a.buildProviderWithSources(ctx, p, instance, detached)
+		client, err = a.buildProviderWithSources(ctx, kernel, p, instance, detached)
 		// log-exempt: 预期的缺失：读取或启动期间工具链来源已更新，在原请求期限内重试。
 		if err == errBuildProviderSourceChanged {
 			continue
@@ -727,8 +728,8 @@ func (a *App) buildToolchainSource(ctx context.Context, p *project) (toolchain.S
 	return revision, err
 }
 
-func (a *App) buildProviderWithSources(ctx context.Context, p *project, instance buildInstance, detached uint64) (*buildprovider.Client, error) {
-	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+func (a *App) buildProviderWithSources(ctx context.Context, kernel Kernel, p *project, instance buildInstance, detached uint64) (*buildprovider.Client, error) {
+	settings, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
@@ -736,7 +737,7 @@ func (a *App) buildProviderWithSources(ctx context.Context, p *project, instance
 	if err != nil {
 		return nil, err
 	}
-	rootURI, err := a.kernel.PluginDocumentURI(ctx, p.root, "auto")
+	rootURI, err := kernel.PluginDocumentURI(ctx, p.root, "auto")
 	if err != nil {
 		return nil, err
 	}
@@ -1055,12 +1056,13 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 	captured := *instance
 	generation := p.build.generation
 	kernel := a.kernel
+	messages := a.text.Build
 	// The load is a session of the Run window, which shows what the tool prints meanwhile.
 	feed := a.beginBuildSync(p, instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx, cancel := feed.bind(ctx)
 		defer cancel()
-		model, err := a.buildModel(ctx, p, captured, kernel, feed, a.text.Build, refresh)
+		model, err := a.buildModel(ctx, p, captured, kernel, feed, messages, refresh)
 		if err != nil && feed.stopRequested() {
 			err = errBuildModelStopped
 		}
@@ -1144,7 +1146,7 @@ func (a *App) buildModel(ctx context.Context, p *project, instance buildInstance
 	case "command":
 		return a.commandModel(ctx, p, instance, kernel, feed, messages, resolved...)
 	default:
-		return a.providerModel(ctx, p, instance, kernel, feed, refresh, resolved...)
+		return a.providerModel(ctx, p, instance, kernel, feed, messages, refresh, resolved...)
 	}
 }
 
@@ -1194,7 +1196,7 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 	if len(resolved) > 0 {
 		execution = resolved[0]
 	} else {
-		execution, err = a.resolveBuildExecutable(ctx, p, instance, messages)
+		execution, err = a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	}
 	if err != nil {
 		return fail(core.StageResolve, err)
@@ -1300,7 +1302,7 @@ func (e *buildLaunchError) Unwrap() error { return e.cause }
 
 // providerModel asks the build system's provider for the model. feed, when set, is the load's Run
 // window session, which shows the output and status the provider reports while it works.
-func (a *App) providerModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, refresh bool, resolved ...buildExecution) (core.BuildModel, error) {
+func (a *App) providerModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, refresh bool, resolved ...buildExecution) (core.BuildModel, error) {
 	// The host resolves the build tool the provider runs with, so the provider never searches
 	// for it; an explicit tool setting that does not exist fails here, as it does for commands.
 	var tool *core.BuildTool
@@ -1309,7 +1311,7 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 	if len(resolved) > 0 {
 		execution = resolved[0]
 	} else {
-		execution, err = a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+		execution, err = a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	}
 	if err != nil {
 		return core.BuildModel{}, err
@@ -1332,7 +1334,7 @@ func (a *App) providerModel(ctx context.Context, p *project, instance buildInsta
 	if plan.Provider == nil {
 		return core.BuildModel{}, errors.New("the build system answered with a command model")
 	}
-	client, err := a.buildProvider(ctx, p, instance)
+	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
 		return core.BuildModel{}, err
 	}
@@ -1659,7 +1661,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 			}
 			return nil
 		}
-		client, err := a.buildProvider(prepare, p, captured)
+		client, err := a.buildProvider(prepare, kernel, p, captured)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
@@ -1673,7 +1675,7 @@ func (a *App) runBuildTask(p *project, projectID, targetID, taskID string, userA
 // in Core's candidate order, and runs it as a host-owned process. prepare is ctx ending also
 // when the operation is stopped; the process runs under ctx and ends through Stop.
 func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *buildOperation, kernel Kernel, instance buildInstance, plan core.BuildPlan, messages i18n.BuildMessages, logs core.LogEmitter, decodeDiagnostics bool, startGen uint64) error {
-	execution, err := a.resolveBuildExecutable(prepare, p, instance, messages)
+	execution, err := a.resolveBuildExecutableWithTools(prepare, kernel, p, instance, messages, nil)
 	if err != nil {
 		return err
 	}
@@ -1713,17 +1715,11 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 	return nil
 }
 
-// addBuildToolHint gives a provider's run or debug preparation the build executable the host
+// addBuildToolHintWithTools gives a provider's run or debug preparation the build executable the host
 // resolves for instance, as dependency and test requests already carry it, so a provider that
 // builds with the user's tool (a Maven wrapper, the configured executable) uses the same one.
-// The hint is optional in the contract: when nothing resolves, the request goes without it, the
-// provider reports what it misses, and the reason is logged here.
-func (a *App) addBuildToolHint(ctx context.Context, p *project, instance buildInstance, request *core.BuildPlanRequest) {
-	if err := a.addBuildToolHintWithTools(ctx, a.kernel, p, instance, a.text.Build, request, nil); err != nil {
-		a.backgroundFailedIn(ctx, "build_run_tool", err)
-	}
-}
-
+// Ordinary resolution misses are logged and omitted so the provider reports what it lacks;
+// terminal preference/pin errors are returned so callers fail closed.
 func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, request *core.BuildPlanRequest, runTools map[string]core.ToolchainFixed) error {
 	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, runTools)
 	if err != nil {
@@ -1739,18 +1735,14 @@ func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *p
 	return nil
 }
 
-// resolveBuildExecutable asks Core for the ordered candidates, checks them in
+// resolveBuildExecutableWithTools asks Core for the ordered candidates, checks them in
 // that order, and probes the declared minimum version. It never falls back to
 // a guessed tool name.
-func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance buildInstance, messages i18n.BuildMessages) (buildExecution, error) {
-	return a.resolveBuildExecutableWithTools(ctx, a.kernel, p, instance, messages, nil)
-}
-
 func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
 	if kernel == nil {
 		return buildExecution{}, errors.New("build executable kernel is unavailable")
 	}
-	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+	settings, err := a.loadPluginPreferenceSources(ctx, kernel, instance.Manifest, p.root)
 	if err != nil {
 		return buildExecution{}, err
 	}
@@ -2241,7 +2233,7 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			if plan.Provider == nil {
 				return fail(errors.New(messages.CommandUnsupported))
 			}
-			client, err := a.buildProvider(ctx, p, captured)
+			client, err := a.buildProvider(ctx, kernel, p, captured)
 			if err != nil {
 				return fail(err)
 			}
@@ -2382,7 +2374,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 		if plan.Provider == nil {
 			return func(a *App) { a.finishBuildError(p, op, errors.New(messages.CommandUnsupported)) }
 		}
-		client, err := a.buildProvider(prepare, p, captured)
+		client, err := a.buildProvider(prepare, kernel, p, captured)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}

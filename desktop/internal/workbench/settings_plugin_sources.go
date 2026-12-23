@@ -156,6 +156,7 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 		return result, nil
 	}
 	type captured struct {
+		kernel    Kernel
 		messages  i18n.BuildMessages
 		project   *project
 		instances []buildInstance
@@ -181,7 +182,7 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 			}
 			// Copy native handles on their owning thread. Their tool/options identities
 			// remain bound to this captured workspace generation.
-			reply <- captured{a.text.Build, p, append([]buildInstance(nil), p.build.instances...), p.build.loading, p.build.failed}
+			reply <- captured{a.kernel, a.text.Build, p, append([]buildInstance(nil), p.build.instances...), p.build.loading, p.build.failed}
 		})
 		select {
 		case current = <-reply:
@@ -215,11 +216,11 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 		if instance.PluginID != plan.PluginID || instance.BuildSystemID != plan.BuildSystemID {
 			continue
 		}
-		execution, err := s.app.resolveBuildExecutable(ctx, current.project, instance, current.messages)
+		execution, err := s.app.resolveBuildExecutableWithTools(ctx, current.kernel, current.project, instance, current.messages, nil)
 		if err != nil {
 			return result, err
 		}
-		model, err := s.app.buildModel(ctx, current.project, instance, s.app.kernel, nil, current.messages, refresh, execution)
+		model, err := s.app.buildModel(ctx, current.project, instance, current.kernel, nil, current.messages, refresh, execution)
 		if err != nil {
 			return result, err
 		}

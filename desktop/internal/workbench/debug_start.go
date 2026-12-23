@@ -489,8 +489,9 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	targetUnavailable := i18n.Shared(a.language(), "desktop.debug.targetUnavailable")
 	hosted := adapter.Declaration.Transport == "tcpLanguageServer"
 	announced := adapter.Declaration.Transport == "tcpAnnounced"
-	// Background work reads this copy, never a.text, which the window thread owns.
+	// Background work reads these copies, never a.text or a.kernel, which the window thread owns.
 	messages := a.text.Debug
+	kernel := a.kernel
 	// A child shares its parent's generation, so the parent's replies stay current.
 	if start.parent == nil {
 		p.debug.generation++
@@ -621,7 +622,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			// Assigned only by startup; cleanup reads it after startupDone closes.
 			session.stateDirectory = stateDirectory
 			preparationContext, cancelPreparation := context.WithTimeout(ctx, debugOperationTimeout)
-			prepared, err = a.prepareDebugLaunch(preparationContext, start, session.stateDirectory, p, targetPath, generation, targetUnavailable)
+			prepared, err = a.prepareDebugLaunch(preparationContext, kernel, start, session.stateDirectory, p, targetPath, generation, targetUnavailable)
 			if err != nil {
 				// Only the adapter's own launch is the plugin's start; a debuggee that cannot be
 				// found or a remote endpoint waiting for the user is not. The preparation's
@@ -637,7 +638,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 			}
 		}
 		prepared.Configuration.SteppingFilters = stepping
-		policy, err := a.kernel.DebugTransportPolicy(ctx)
+		policy, err := kernel.DebugTransportPolicy(ctx)
 		if err != nil {
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}

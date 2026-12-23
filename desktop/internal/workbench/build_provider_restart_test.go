@@ -130,8 +130,9 @@ func requestProvider(t *testing.T, h *harness, p *project, instance buildInstanc
 	var client *buildprovider.Client
 	var failure error
 	done := false
+	appKernel := h.app.kernel
 	h.app.background(p, 90*time.Second, func(ctx context.Context) func(*App) {
-		started, err := h.app.buildProvider(ctx, p, instance)
+		started, err := h.app.buildProvider(ctx, appKernel, p, instance)
 		return func(*App) { client, failure, done = started, err, true }
 	})
 	awaitStateWithin(t, h, 90*time.Second, "the provider request", func() bool { return done })
@@ -411,8 +412,9 @@ func TestBuildProviderRetriesAStartOvertakenByToolchainSave(t *testing.T) {
 	oldHome, newHome := newFixtureRuntime(t), newFixtureRuntime(t)
 	saveFixtureToolchain(t, ctx, h.app, oldHome)
 	result := make(chan error, 1)
+	appKernel := h.app.kernel
 	h.app.background(project, 0, func(context.Context) func(*App) {
-		_, err := h.app.buildProvider(ctx, project, instance)
+		_, err := h.app.buildProvider(ctx, appKernel, project, instance)
 		result <- err
 		return nil
 	})

@@ -196,7 +196,8 @@ func (a *App) refreshVcsDocumentGutter(p *project, d *document, root core.VcsRoo
 		a.clearDocumentGutter(d)
 		return
 	}
-	kernel, ok := a.vcsKernel()
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(vcsKernel)
 	if !ok {
 		a.clearDocumentGutter(d)
 		return
@@ -243,7 +244,7 @@ func (a *App) refreshVcsDocumentGutter(p *project, d *document, root core.VcsRoo
 			before := ""
 			if !unversioned {
 				var decoded json.RawMessage
-				decoded, capabilities, err = a.runVcs(ctx, p, sessions, call)
+				decoded, capabilities, err = a.runVcs(ctx, coreKernel, p, sessions, call)
 				if err == nil {
 					var base core.VcsBaseContentReply
 					err = json.Unmarshal(decoded, &base)
