@@ -39,25 +39,9 @@ type Stream interface {
 type Shell = Stream
 type shell = Stream
 
-// Terminal mirrors only the native operations the host uses. Tests substitute
-// an in-memory peer, never a parser or a second rendering path.
-type Terminal interface {
-	Mount() error
-	Configure(json.RawMessage) error
-	Viewport(nativeplugin.TerminalViewport) error
-	Start(json.RawMessage) error
-	Pump(uint32, uint32) error
-	View() error
-	Caret() (gfx.Rect, error)
-	Features() nativeplugin.TerminalFeatures
-	Prefill(string) error
-	Snapshot(int) (string, error)
-	Find() error
-	Copy(int) (string, error)
-	Clear() error
-	BeginClose(uint32) error
-	Close() error
-}
+// Terminal is what the host needs of a native terminal. Tests substitute an
+// in-memory peer, never a parser or a second rendering path.
+type Terminal = nativeplugin.OpenedTerminal
 
 var _ Terminal = (*nativeplugin.Terminal)(nil)
 var _ Stream = (*localshell.Shell)(nil)

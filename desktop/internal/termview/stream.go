@@ -256,6 +256,10 @@ func (v *View) Pump() bool {
 	s.progress = 0
 	if flags != 0 && s.fault == nil {
 		err := v.native.Pump(flags, pumpBudgetUS)
+		if restarted, ok := errors.AsType[*nativeplugin.TerminalRestartedError](err); ok {
+			v.report("terminal_provider_restart", restarted)
+			err = nil
+		}
 		var call *nativeplugin.TerminalCallError
 		if err != nil && !(errors.As(err, &call) && (call.Status == nativeplugin.TerminalLater || call.Status == nativeplugin.TerminalEOF && s.eof)) {
 			s.fault = err
