@@ -18,12 +18,11 @@ func (w *window) markdownPreviewCard() {
 		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
 			ui.Part("markdown-native-preview")
 			if ui.Switch(&native, i18n.Shared(language, "settings.editor.markdownNativePreview")).Changed() {
-				if w.sess.finished.Load() || w.sess.values.MarkdownNativePreview == native {
-					return
-				}
-				w.sess.values.MarkdownNativePreview = native
-				if w.ctrl.opts.SetMarkdownNativePreview != nil {
-					w.ctrl.opts.SetMarkdownNativePreview(native)
+				if !w.sess.finished.Load() && w.sess.values.MarkdownNativePreview != native {
+					w.sess.values.MarkdownNativePreview = native
+					if w.ctrl.opts.SetMarkdownNativePreview != nil {
+						w.ctrl.opts.SetMarkdownNativePreview(native)
+					}
 				}
 			}
 			ui.Part("markdown-native-preview-info")

@@ -964,6 +964,10 @@ func (w *window) footer() {
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
+			w.sess.values.MarkdownNativePreview = false
+			if w.ctrl.opts.SetMarkdownNativePreview != nil {
+				w.ctrl.opts.SetMarkdownNativePreview(false)
+			}
 			w.sess.values.DisableMarkdownRemoteImages = false
 			if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
 				w.ctrl.opts.SetDisableMarkdownRemoteImages(false)
