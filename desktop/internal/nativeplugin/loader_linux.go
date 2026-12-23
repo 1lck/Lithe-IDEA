@@ -13,7 +13,7 @@ import (
 // snapshotRoots lists staging roots in preference order. Hardened Linux
 // systems may mount the default temp directory noexec, so the per-user runtime
 // and cache directories are fallbacks for the verified image.
-func snapshotRoots() []string {
+func snapshotRoots() ([]string, error) {
 	roots := []string{os.TempDir()}
 	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" {
 		roots = append(roots, runtimeDir)
@@ -21,9 +21,9 @@ func snapshotRoots() []string {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		// log-exempt: 预期的缺失：without a cache directory the temp and runtime roots remain.
-		return roots
+		return roots, nil
 	}
-	return append(roots, filepath.Join(cache, "lithe-native"))
+	return append(roots, filepath.Join(cache, "lithe-native")), nil
 }
 
 func snapshotExecutable(dir string) error {

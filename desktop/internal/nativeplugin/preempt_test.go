@@ -4,8 +4,10 @@ package nativeplugin
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,15 +25,33 @@ func preemptionAction(t *testing.T) sigaction.Action {
 }
 
 func TestGoLibraryDoesNotTakeHostPreemption(t *testing.T) {
+	// The loader deliberately keeps each image for the process lifetime. A
+	// second load of the same fixture (e.g. -count=2) cannot take SIGURG again.
+	const childDir = "LITHE_TEST_PREEMPTION_LIBRARY_DIR"
+	name := "goruntime" + libraryExt
+	if dir := os.Getenv(childDir); dir != "" {
+		checkHostPreemption(t, dir, name)
+		return
+	}
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	name := "goruntime" + libraryExt
 	build := exec.CommandContext(ctx, "go", "build", "-buildmode=c-shared", "-o", filepath.Join(dir, name), "./testdata/goruntime")
 	build.WaitDelay = time.Second
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	child := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v", "-test.timeout=15s")
+	child.Env = append(os.Environ(), childDir+"="+dir)
+	child.WaitDelay = time.Second
+	out, err := child.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()+" ") {
+		t.Fatalf("isolated preemption check: %v\n%s", err, out)
+	}
+}
+
+func checkHostPreemption(t *testing.T, dir, name string) {
+	t.Helper()
 	if err := keepPreemption(); err != nil {
 		t.Fatal(err)
 	}

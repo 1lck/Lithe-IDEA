@@ -11,9 +11,34 @@ import (
 
 const libraryExt = ".dll"
 
-// snapshotRoots keeps the default temp directory; Windows does not restrict
-// LoadLibraryEx by mount flags.
-func snapshotRoots() []string { return []string{os.TempDir()} }
+// Only this loader owns the cache. Never enumerate the shared temp directory,
+// including for snapshots made by older versions without an ownership record.
+func snapshotRoots() ([]string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(cache) {
+		return nil, errors.New("native snapshot cache must be absolute")
+	}
+	// A junction in either app-owned component could redirect staging and
+	// cleanup outside the cache. Missing components are created by snapshotDir.
+	for _, part := range []string{"Lithe", "native-snapshots"} {
+		cache = filepath.Join(cache, part)
+		info, err := os.Lstat(cache)
+		// log-exempt: 预期的缺失：首次加载前缓存目录尚未创建。
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, errors.New("native snapshot cache must be a real directory")
+		}
+	}
+	return []string{cache}, nil
+}
 
 func snapshotExecutable(string) error { return nil }
 

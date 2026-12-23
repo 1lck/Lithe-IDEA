@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 )
 
 func options(t testing.TB, root, name string) Options {
@@ -84,8 +86,14 @@ func TestFailedImageNotRestaged(t *testing.T) {
 	}
 	o := options(t, dir, name)
 	staging := t.TempDir()
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "LOCALAPPDATA"} {
 		t.Setenv(key, staging)
+	}
+	if retainMappedSnapshot {
+		staging = filepath.Join(staging, "Lithe", "native-snapshots")
+		if err := os.MkdirAll(staging, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	before := Stats()
 	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
@@ -95,7 +103,7 @@ func TestFailedImageNotRestaged(t *testing.T) {
 		t.Fatalf("snapshot left on disk: %v, %v", files, err)
 	}
 	// A verified rejection must not need another writable staging directory.
-	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "LOCALAPPDATA"} {
 		t.Setenv(key, file)
 	}
 	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
@@ -394,8 +402,14 @@ func TestSweepSnapshotsRemovesOnlyStaleSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range files {
-			if err := os.WriteFile(filepath.Join(path, name), []byte("x"), 0o600); err != nil {
+			file := filepath.Join(path, name)
+			if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 				t.Fatal(err)
+			}
+			if name == library {
+				if err := markSnapshot(file); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
@@ -420,6 +434,9 @@ func TestSweepSnapshotsRemovesOnlyStaleSnapshots(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := markSnapshot(file.Name()); err != nil {
+		t.Fatal(err)
+	}
 	old := now.Add(-2 * time.Hour)
 	if err := os.Chtimes(dir, old, old); err != nil {
 		t.Fatal(err)
@@ -435,23 +452,27 @@ func TestSweepSnapshotsRemovesOnlyStaleSnapshots(t *testing.T) {
 	for _, entry := range entries {
 		left = append(left, entry.Name())
 	}
-	if got := strings.Join(left, " "); got != "lithe-native-12 lithe-native-13 lithe-native-14 unrelated" {
+	if got := strings.Join(left, " "); got != "lithe-native-11 lithe-native-12 lithe-native-13 lithe-native-14 unrelated" {
 		t.Fatalf("left %q", got)
 	}
 }
 
-// Similar names in the user's temporary directory need not belong to the loader.
+// Even inside the cache, neither a plausible name nor an unrelated marker suffices.
 func TestSweepSnapshotsPreservesLookalikes(t *testing.T) {
 	root := t.TempDir()
 	digest := strings.Repeat("ab", 32)
 	cutoff := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
 	cases := []struct{ dir, file string }{
 		{"lithe-native-logs", ""},
+		{"lithe-native-20261223", ""},
+		{"lithe-native-42", digest + "-123" + libraryExt},
 		{"lithe-native-other", digest + "-7" + libraryExt},
 		{"lithe-native-1", digest + "-backup" + libraryExt},
 		{"lithe-native-2", digest + "-" + libraryExt},
 		{"lithe-native-3", strings.ToUpper(digest) + "-8" + libraryExt},
 		{"lithe-native-4", digest + "-8.tmp" + libraryExt},
+		{"lithe-native-5", digest + "-8" + libraryExt},
+		{"lithe-native-6", digest + "-8" + libraryExt},
 	}
 	for _, tc := range cases {
 		dir := filepath.Join(root, tc.dir)
@@ -459,8 +480,27 @@ func TestSweepSnapshotsPreservesLookalikes(t *testing.T) {
 			t.Fatal(err)
 		}
 		if tc.file != "" {
-			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("unrelated"), 0o600); err != nil {
+			name := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(name, []byte("unrelated"), 0o600); err != nil {
 				t.Fatal(err)
+			}
+			switch tc.dir {
+			case "lithe-native-42": // Exact filename, no marker.
+			case "lithe-native-5":
+				if err := markSnapshot(filepath.Join(dir, digest+"-9"+libraryExt)); err != nil {
+					t.Fatal(err)
+				}
+			case "lithe-native-6":
+				if err := os.WriteFile(name+snapshotMarker, []byte("unrelated"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := markSnapshot(name); !errors.Is(err, os.ErrExist) {
+					t.Fatalf("marker creation must be exclusive: %v", err)
+				}
+			default:
+				if err := markSnapshot(name); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		old := cutoff.Add(-2 * time.Hour)
@@ -475,5 +515,100 @@ func TestSweepSnapshotsPreservesLookalikes(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(root, tc.dir, tc.file)); err != nil {
 			t.Errorf("sweep did not preserve %s/%s: %v", tc.dir, tc.file, err)
 		}
+	}
+}
+
+// Exercise the platform's actual staging and startup paths in an installed copy.
+// The copy redirects its user cache; also isolate the shared temp directory.
+func TestSnapshotsLeaveInstalledPackageUnchanged(t *testing.T) {
+	if !installedpackagetest.Run(t) {
+		return
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Join(cache, "temp")
+	if err := os.MkdirAll(temp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP", "XDG_RUNTIME_DIR"} {
+		t.Setenv(key, temp)
+	}
+	roots, err := snapshotRoots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := snapshotDir(roots, snapshotExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installedpackagetest.Outside(t, dir)
+	if !retainMappedSnapshot {
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if filepath.Dir(dir) != filepath.Join(cache, "Lithe", "native-snapshots") {
+		t.Fatalf("unexpected native cache %s", dir)
+	}
+	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	legacy := filepath.Join(temp, "lithe-native-42")
+	if err := os.Mkdir(legacy, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, legacy} {
+		name := filepath.Join(path, strings.Repeat("ab", 32)+"-1"+libraryExt)
+		if err := os.WriteFile(name, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := markSnapshot(name); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := SweepSnapshots(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale cache entry not removed: %v", err)
+	}
+	if files, err := os.ReadDir(legacy); err != nil || len(files) != 2 {
+		t.Fatalf("shared temp changed: %v, %v", files, err)
+	}
+}
+
+func TestSweepSnapshotsIgnoresLinkedDirectories(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	dir := filepath.Join(outside, "lithe-native-1")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, strings.Repeat("a", 64)+"-1"+libraryExt)
+	if err := os.WriteFile(name, []byte("unrelated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := markSnapshot(name); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(dir, old, old); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "cache")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks not available: %v", err)
+	}
+	if err := os.Symlink(dir, filepath.Join(root, "lithe-native-2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sweepSnapshots([]string{link, root}, old.Add(snapshotStaleAge)); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 2 {
+		t.Fatalf("sweep followed a directory link: %v, %v", files, err)
 	}
 }
