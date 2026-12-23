@@ -18,7 +18,7 @@ func (a *App) drawRebaseDialog(p *project) {
 	lang := a.language()
 	open := true
 	description := i18n.SharedFormat(lang, "desktop.rebase.description", map[string]string{"hash": shortHash(r.base)})
-	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.rebase.title"), ui.ModalSpec{Description: description, Width: reviewDialogWidth, Height: reviewDialogHeight}, func() {
+	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.rebase.title"), ui.ModalSpec{Description: description, Width: reviewDialogWidth, Height: reviewDialogHeight, NoClose: r.busy}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
 			if r.err != "" {
 				ui.Paragraph(r.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
@@ -47,7 +47,7 @@ func (a *App) drawRebaseDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Disabled(r.busy).Clicked() {
 			open = false
 		}
 		startable := !r.busy && !r.previewBusy && r.editMode == rebaseEditNone && r.preview.Allowed && len(r.preview.Commits) > 0 && r.planReady && r.plan.Issue == nil
@@ -55,7 +55,7 @@ func (a *App) drawRebaseDialog(p *project) {
 			ui.After(func() { a.startRebase(p) })
 		}
 	})
-	if closed || !open {
+	if (closed || !open) && !r.busy {
 		ui.After(func() { a.closeRebase(p) })
 	}
 }
@@ -82,7 +82,7 @@ func (a *App) drawRebaseRows(p *project) {
 				hash := commit.Hash
 				ui.After(func() { a.moveRebaseCommit(p, hash, 1) })
 			}
-			if ui.Button(rebaseActionText(lang, action)).Outline().Shrink(0).Clicked() {
+			if ui.Button(rebaseActionText(lang, action)).Outline().MinWidth(108).Shrink(0).Clicked() {
 				next := nextRebaseAction(action)
 				if next == "reword" || next == "squash" {
 					ui.After(func() { a.openRebaseMessage(p, commit, next) })
@@ -116,13 +116,19 @@ func (a *App) drawRebaseEditor(p *project) {
 		}
 		if ui.TextArea(&r.message, title, title).FillWidth().Grow(1).Disabled(r.busy).Changed() {
 			r.editErr = ""
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
 		}
 		ui.Row().FillWidth().Shrink(0).Gap(6).Children(func() {
 			ui.Spacer()
-			if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() {
 				ui.After(func() { a.cancelRebaseMessage(p) })
 			}
-			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(r.busy || (r.editMode == rebaseEditPlan && r.editAction == "reword" && strings.TrimSpace(r.message.Text()) == "")).Clicked() {
+			applyDisabled := r.busy ||
+				((r.editMode == rebaseEditAmend || (r.editMode == rebaseEditPlan && r.editAction == "reword")) &&
+					strings.TrimSpace(r.message.Text()) == "")
+			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(applyDisabled).Clicked() {
 				ui.After(func() { a.confirmRebaseMessage(p) })
 			}
 		})

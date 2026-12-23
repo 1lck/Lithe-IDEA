@@ -119,16 +119,30 @@ func (c *Client) GitRebasePlanPreview(ctx context.Context, commits []RebaseCommi
 	if err := c.Execute(ctx, "git.rebasePlanPreview", payload, &plan); err != nil {
 		return RebasePlanPreview{}, err
 	}
+	return validateRebasePlanPreview(plan, steps)
+}
+
+func validateRebasePlanPreview(plan RebasePlanPreview, steps []RebaseStep) (RebasePlanPreview, error) {
 	plan.Steps = nonNil(plan.Steps)
 	plan.StartSteps = nonNil(plan.StartSteps)
 	if len(plan.Steps) != len(steps) || len(plan.StartSteps) != len(steps) {
 		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned %d preview steps and %d start steps for %d inputs", len(plan.Steps), len(plan.StartSteps), len(steps))
 	}
-	if plan.OutputCommitCount < 0 {
-		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned negative outputCommitCount %d", plan.OutputCommitCount)
+	if plan.OutputCommitCount < 0 || plan.OutputCommitCount > len(steps) {
+		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned out-of-range outputCommitCount %d for %d steps", plan.OutputCommitCount, len(steps))
 	}
-	if plan.Issue != nil && plan.Issue.Code == "" {
-		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned an issue with an empty code")
+	for i, step := range steps {
+		if plan.Steps[i].Hash != step.Hash || plan.StartSteps[i].Hash != step.Hash {
+			return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview step %d hash mismatch for input %s", i, step.Hash)
+		}
+	}
+	if plan.Issue != nil {
+		if plan.Issue.Code == "" {
+			return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned an issue with an empty code")
+		}
+		if plan.Issue.Hash != nil && *plan.Issue.Hash == "" {
+			return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned an issue with an empty hash")
+		}
 	}
 	return plan, nil
 }
