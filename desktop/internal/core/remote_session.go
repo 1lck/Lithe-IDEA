@@ -740,8 +740,10 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // editor.planTextEdits validates, orders, and normalizes plugin document edit batches strictly
 // from payload text, and github.parseRemote reads the GitHub repository out of a marketplace
 // source URL.
-// build.mergeTestOutcomes reduces test identifier lists purely from its request payload
-// without touching the filesystem, workspace, network, or processes.
+// build.decodeInlineTestResults, build.mergeTestOutcomes and build.resolveTestRunOutcome compute
+// purely from their request payloads (inline canonical report validation, test identifier list
+// reduction, and run verdict reduction) without touching the filesystem, workspace, network, or
+// processes.
 // debug.validateAdapterEndpoint inspects only the host and port in its payload
 // without touching the filesystem or workspace state.
 // diff.compareTexts compares two texts the host already read or holds on the clipboard.
@@ -777,7 +779,9 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
+	"build.decodeInlineTestResults":           true,
 	"build.mergeTestOutcomes":                 true,
+	"build.resolveTestRunOutcome":             true,
 	"debug.validateAdapterEndpoint":           true,
 	"diff.compareTexts":                       true,
 	"document.lifecycle":                      true,

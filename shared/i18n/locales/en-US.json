@@ -5010,7 +5010,6 @@
     "native.discoverTests": "Discover Tests",
     "native.discoveredTests": "Discovered Tests",
     "native.discovering": "Discovering…",
-    "native.discoveringMaven": "Discovering Maven…",
     "native.disk": "Disk",
     "native.dismiss": "Dismiss",
     "native.dismissHistoryOperationResult": "Dismiss history operation result",

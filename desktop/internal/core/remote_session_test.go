@@ -208,7 +208,9 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
+		"build.decodeInlineTestResults",
 		"build.mergeTestOutcomes",
+		"build.resolveTestRunOutcome",
 		"debug.validateAdapterEndpoint",
 		"editor.planTextEdits",
 		"git.rebasePlanPreview",
@@ -297,8 +299,10 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.searchIndex.warm"); wire == nil || err != nil {
 		t.Fatalf("workspace.searchIndex.warm = %+v, %v, want the binding", wire, err)
 	}
-	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.orderEntries"); wire != nil || err != nil {
-		t.Fatalf("workspace.orderEntries = %+v, %v, want no binding", wire, err)
+	for _, command := range []string{"build.decodeInlineTestResults", "build.resolveTestRunOutcome", "workspace.orderEntries"} {
+		if wire, _, _, err := remoteWorkspaceRequest(ctx, command); wire != nil || err != nil {
+			t.Fatalf("%s = %+v, %v, want no binding", command, wire, err)
+		}
 	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
@@ -306,6 +310,13 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 
 	detachedCtx := WithRemoteWorkspace(testContext(t), NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
 	client := NewClient()
+	if results, err := client.DecodeInlineTestResults(detachedCtx, json.RawMessage(`{"format":"litheTestResults","version":0,"tests":[{"suite":"S","case":"c","status":"passed"}]}`)); err != nil || results.Summary.Total != 1 || results.Summary.Passed != 1 {
+		t.Fatalf("DecodeInlineTestResults with detached remote workspace = %+v, %v, want 1 passed", results, err)
+	}
+	exitZero := 0
+	if verdict, err := client.ResolveBuildTestOutcome(detachedCtx, BuildTestTermination{Kind: "exited", ExitCode: &exitZero}, "", "", "c", &BuildTestSummary{Total: 1, Passed: 1}); err != nil || verdict.Outcome != "passed" || !verdict.Success {
+		t.Fatalf("ResolveBuildTestOutcome with detached remote workspace = %+v, %v, want passed", verdict, err)
+	}
 	if _, err := client.MergeWorkspaceStatuses(detachedCtx, []string{"alpha"}, nil, []WorkspaceStatusOutcome{{Root: "alpha", Success: true}}); err != nil {
 		t.Fatalf("MergeWorkspaceStatuses with detached remote workspace failed: %v", err)
 	}

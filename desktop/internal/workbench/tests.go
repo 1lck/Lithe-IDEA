@@ -144,7 +144,14 @@ func buildModelProjectPaths(model core.BuildModel) []string {
 	return paths
 }
 
-func (s *testState) reset() { *s = testState{selectedRow: -1, selectedGroup: -1, selectedCase: -1} }
+func (s *testState) reset() {
+	*s = testState{
+		generation:    s.generation + 1,
+		selectedRow:   -1,
+		selectedGroup: -1,
+		selectedCase:  -1,
+	}
+}
 
 // clearResults drops what a finished run showed, ahead of a new run or after an interrupted
 // one. The pick, the folds, the filters and the sort stay: a rerun finds them again.
