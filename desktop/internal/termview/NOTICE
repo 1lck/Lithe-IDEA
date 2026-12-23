@@ -8,7 +8,7 @@ Copyright 2026 Motty contributors
 The following ports and changes are historical. The screen and encoders now
 live in the native terminal provider, not in the desktop host:
 
-- module/terminal/internal/term from internal/term (the screen and its encoders)
+- module/terminal-motty/internal/term from internal/term (the screen and its encoders)
 - desktop/internal/localshell  from internal/localshell (the local shell on a pty)
 - desktop/internal/shellkind   from internal/shellkind (shell detection)
 - desktop/internal/termview    from internal/workbench (the terminal view: the row cache,
