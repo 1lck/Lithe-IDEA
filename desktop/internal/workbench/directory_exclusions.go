@@ -272,8 +272,11 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			// Results found under the previous policy are stale. A plugin or a new folder can
 			// install a policy at any moment, so run the search again with what the user typed
 			// rather than clearing the Find in Files form; opening a project clears it already.
+			a.invalidateSearchWarm(p)
 			if strings.TrimSpace(p.search.want.text) != "" {
 				a.refreshProjectSearch(p)
+			} else {
+				a.maybeWarmSearchIndex(p)
 			}
 			a.refreshDirectoryPresentation(p)
 			if a.project == p && p.remote == nil && !p.safeMode() {
@@ -353,8 +356,11 @@ func (a *App) refreshGitIndexing(p *project) bool {
 				ix.warned = true
 				a.notifyInfo(i18n.Shared(a.language(), "indexing.gitFailed"))
 			}
+			a.invalidateSearchWarm(p)
 			if strings.TrimSpace(p.search.want.text) != "" {
 				a.refreshProjectSearch(p)
+			} else {
+				a.maybeWarmSearchIndex(p)
 			}
 			a.refreshDirectoryPresentation(p)
 			if a.project == p && p.remote == nil && !p.safeMode() {

@@ -109,35 +109,46 @@ func (v *searchView) activeScope() (expression, pathsKey string) {
 }
 
 type projectSearch struct {
-	counts                 *core.WorkspaceSearchCounts
-	countDone              <-chan struct{}
-	countFailed            bool
-	countRevision          uint64
-	countCancel            context.CancelFunc
-	request                core.WorkspaceSearchRequest
-	cursor                 *string
-	next                   bool
-	want                   searchQuery
-	generation             uint64
-	cancel                 context.CancelFunc
-	running, loading       bool
-	indexUsed              bool
-	matches                []core.WorkspaceSearchMatch
-	pendingMatches         []core.WorkspaceSearchMatch
-	excluded               bool
-	excludedFiles          map[string]bool
-	excludeGen             uint64
-	collapsed              map[string]bool
-	presentation           core.SearchPresentation
-	presentationGeneration uint64
-	failed                 bool
-	watch                  *documentWatch
-	watchAttached          bool
-	watchReady             bool
-	watchAvailable         bool
-	fullResync             bool
-	pending                []string
-	done                   <-chan struct{}
+	counts                     *core.WorkspaceSearchCounts
+	countDone                  <-chan struct{}
+	countFailed                bool
+	countRevision              uint64
+	countCancel                context.CancelFunc
+	request                    core.WorkspaceSearchRequest
+	cursor                     *string
+	next                       bool
+	want                       searchQuery
+	generation                 uint64
+	cancel                     context.CancelFunc
+	running, loading           bool
+	indexUsed                  bool
+	matches                    []core.WorkspaceSearchMatch
+	pendingMatches             []core.WorkspaceSearchMatch
+	excluded                   bool
+	excludedFiles              map[string]bool
+	excludeGen                 uint64
+	collapsed                  map[string]bool
+	presentation               core.SearchPresentation
+	presentationGeneration     uint64
+	failed                     bool
+	watch                      *documentWatch
+	watchAttached              bool
+	watchReady                 bool
+	watchAvailable             bool
+	fullResync                 bool
+	pending                    []string
+	done                       <-chan struct{}
+	warmGen                    uint64
+	warmKey                    searchWarmKey
+	warmRunning                bool
+	warmReady                  bool
+	warmConsumedFindFull       bool
+	warmConsumedEverywhereFull bool
+	warmCancel                 context.CancelFunc
+	warmDone                   <-chan struct{}
+	warmInvalidated            *warmInvalidation
+	warmFailedInv              *warmInvalidation
+	warmFailedEverywhereInv    *warmInvalidation
 }
 
 func (p *project) hasInteractiveWatchConsumer() bool {
@@ -195,9 +206,11 @@ func (a *App) cancelProjectSearch(p *project) {
 		p.search.cancel()
 	}
 	p.search.watchAttached = false
+	a.cancelSearchWarmIfUnused(p)
 	a.releaseSharedWatchIfUnused(p)
 	p.search.pending = nil
 	p.search.fullResync = true
+	p.search.warmFailedInv = nil
 }
 
 // Register away from the window thread: Linux may need to walk the tree and
@@ -261,6 +274,7 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 				operation = owner
 			}
 			a.backgroundFailed(operation, errWatchEventsLost)
+			a.invalidateSearchWarm(p)
 			// The root may have been replaced, so install a fresh watch before
 			// rebuilding. The new watch covers changes during the rebuild.
 			slot.close()
@@ -275,14 +289,22 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			}
 			changed = true
 		} else if len(events.Names) > 0 {
+			wasFindFull := s.fullResync
 			a.queueSearchChanges(&s.pending, &s.fullResync, events.Names)
+			if s.fullResync && !wasFindFull {
+				a.invalidateSearchWarm(p)
+			}
 			a.refreshIndexingForChangedFiles(p, events.Names)
 			a.observeWorkspaceStructureChanges(p, events.Names, false)
 			changed = true
 		}
 	}
 	if p.everywhere.watchAttached {
+		wasEverywhereFull := p.everywhere.fullResync
 		a.applyEverywhereWatch(p, ready, available, err, events)
+		if p.everywhere.fullResync && !wasEverywhereFull {
+			a.invalidateSearchWarm(p)
+		}
 	}
 	if p.tree.recursiveWatch {
 		a.applyTreeRecursiveWatch(p, ready, watch != nil, err, events)
@@ -298,6 +320,9 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 	}
 	if s.watchReady && !s.running && strings.TrimSpace(s.want.text) != "" {
 		a.runProjectSearch(p)
+	}
+	if ready || changed {
+		a.maybeWarmSearchIndex(p)
 	}
 }
 
@@ -359,6 +384,9 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 	}
 	if strings.TrimSpace(query.text) == "" {
 		s.loading = false
+		if a.chrome.isOpen(catalogIndex[itemFind]) {
+			a.prepareProjectSearchWarm(p)
+		}
 		return
 	}
 	s.loading = true
@@ -382,6 +410,7 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 }
 
 func (a *App) refreshProjectSearch(p *project) {
+	a.invalidateSearchWarm(p)
 	query := p.search.want
 	p.search.fullResync = true
 	p.search.want = searchQuery{}
@@ -394,6 +423,7 @@ func (a *App) runProjectSearch(p *project) {
 		return
 	}
 	query, generation := s.want, s.generation
+	waitInv := s.warmInvalidated
 	full, paths := s.fullResync || !s.watchAvailable || p.remoteWatchMisses(query.includeGenerated), s.pending
 	s.fullResync, s.pending = false, nil
 	s.indexUsed = true
@@ -450,6 +480,13 @@ func (a *App) runProjectSearch(p *project) {
 		defer done()
 		var err error
 		if !next {
+			var warmFailed bool
+			warmFailed, err = waitWarmInvalidation(operation, waitInv, false)
+			if warmFailed {
+				full = true
+			}
+		}
+		if err == nil && !next {
 			err = synchronizeSearchIndex(operation, kernel, root, full, paths)
 		}
 		var matches []core.WorkspaceSearchMatch
@@ -487,6 +524,10 @@ func (a *App) runProjectSearch(p *project) {
 				s.running, s.cancel = false, nil
 				s.loading = false
 				return
+			}
+			if err == nil && !next && generation == s.generation && waitInv != nil && s.warmFailedInv == waitInv {
+				s.warmFailedInv = nil
+				s.fullResync = false
 			}
 			if generation == s.generation && err == nil {
 				s.cursor = cursor
@@ -601,6 +642,7 @@ func synchronizeSearchIndex(ctx context.Context, kernel Kernel, root string, ful
 // its empty placeholder; the indexes Core keyed by the session stay until Core
 // drops them when a session closes (#2277).
 func (a *App) releaseProjectSearch(p *project) {
+	a.cancelWarmSearchIndex(p)
 	if p.search.countCancel != nil {
 		p.search.countCancel()
 		p.search.countCancel = nil
@@ -613,10 +655,10 @@ func (a *App) releaseProjectSearch(p *project) {
 		return
 	}
 	kernel, root, sink, finished, everywhereFinished := a.kernel, p.root, a.logSink, p.search.done, p.everywhere.done
-	countFinished := p.search.countDone
+	countFinished, warmFinished := p.search.countDone, p.search.warmDone
 	a.background(nil, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		var err error
-		for _, job := range []<-chan struct{}{finished, everywhereFinished, countFinished} {
+		for _, job := range []<-chan struct{}{finished, everywhereFinished, countFinished, warmFinished} {
 			if job == nil || err != nil {
 				continue
 			}
@@ -662,6 +704,7 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 	}
 	s.matches = matches
 	s.pendingMatches = nil
+	a.maybeWarmSearchIndex(p)
 }
 
 func (a *App) openSearchResult(p *project, result core.WorkspaceSearchMatch) {
@@ -870,6 +913,9 @@ func (a *App) openFindInFiles(p *project, replace bool) {
 		a.searchView.replaceOpen = true
 	}
 	a.searchView.focus = true
+	if a.chrome.isOpen(catalogIndex[itemFind]) {
+		a.prepareProjectSearchWarm(p)
+	}
 }
 
 // openFindInFilesInScope opens Find in Files scoped to exact project-relative paths (such as
