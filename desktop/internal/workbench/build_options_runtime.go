@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -62,13 +63,13 @@ func droppedBuildOptionIDs(instance *buildInstance, fields []runOptionField) []s
 // readBuildInstanceDetails fills the dialog's Runtime section and the values of its dropped options in the
 // background. Both are read for this opening of the dialog only; nothing is stored.
 func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropped []string) {
-	session, runtimeGeneration, prefs, root, messages := p.build.options.session, p.build.options.runtimesGeneration, a.buildPrefsStore(), p.root, a.text.Build
+	session, runtimeGeneration, kernel, prefs, root, messages := p.build.options.session, p.build.options.runtimesGeneration, a.kernel, a.buildPrefsStore(), p.root, a.text.Build
 	tool := buildSystemName(&instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		var values []buildDroppedOption
 		var readErr error
 		if len(dropped) > 0 {
-			values, readErr = readDroppedBuildOptions(ctx, prefs, root, instance, dropped)
+			values, readErr = readDroppedBuildOptions(ctx, kernel, prefs, root, instance, dropped)
 		}
 		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
 		if readErr != nil {
@@ -203,24 +204,40 @@ func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, instance bui
 }
 
 // readDroppedBuildOptions is the value each dropped option has in the local and the team document, as the
-// instance's root reads it: the root's own value, else the build system's, else its instance default. An
-// option that has neither is left out.
-func readDroppedBuildOptions(ctx context.Context, prefs buildprefs.LocalStore, root string, instance buildInstance, ids []string) ([]buildDroppedOption, error) {
+// instance's root reads it: the root's own value, else the build system's, else its instance default. Both
+// layers are validated through Core (build.projectOptions for the standalone team document and
+// build.resolveStoredOptions for the local envelope) before extracting values. An option that has neither
+// is left out.
+func readDroppedBuildOptions(ctx context.Context, kernel Kernel, prefs buildprefs.LocalStore, root string, instance buildInstance, ids []string) ([]buildDroppedOption, error) {
+	if kernel == nil {
+		return nil, errors.New("build options kernel is unavailable")
+	}
 	docs, err := buildprefs.Read(ctx, prefs, root)
+	if err != nil {
+		return nil, err
+	}
+	teamDoc, err := kernel.ValidateBuildProjectOptions(ctx, docs.Team)
+	if err != nil {
+		return nil, err
+	}
+	storage, err := kernel.ResolveStoredBuildOptions(ctx, teamDoc, docs.Local)
 	if err != nil {
 		return nil, err
 	}
 	var local struct {
 		Document json.RawMessage `json:"document"`
 	}
-	if err := json.Unmarshal(docs.Local, &local); err != nil {
+	if err := json.Unmarshal(storage.Local, &local); err != nil {
 		return nil, err
+	}
+	if len(bytes.TrimSpace(local.Document)) == 0 {
+		return nil, errors.New("build.resolveStoredOptions returned no local document")
 	}
 	var options []buildDroppedOption
 	for _, id := range ids {
 		option := buildDroppedOption{id: id}
 		option.local, option.hasLocal = storedBuildOptionValue(local.Document, instance.BuildSystemID, instance.Root, id)
-		option.team, option.hasTeam = storedBuildOptionValue(docs.Team, instance.BuildSystemID, instance.Root, id)
+		option.team, option.hasTeam = storedBuildOptionValue(teamDoc, instance.BuildSystemID, instance.Root, id)
 		if option.hasLocal || option.hasTeam {
 			options = append(options, option)
 		}
@@ -284,7 +301,7 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 	}
 	e.saving, e.failure = true, ""
 	p.build.optionSaving = true
-	session, prefs, root, target := e.session, a.buildPrefsStore(), p.root, *instance
+	session, kernel, prefs, root, target := e.session, a.kernel, a.buildPrefsStore(), p.root, *instance
 	a.saveBuildOptionChanges(p, instance, changes, nil, func(_ json.RawMessage, err error) {
 		a.finishBuildLocalWrite(p)
 		if err != nil {
@@ -303,7 +320,7 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 			return
 		}
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-			values, err := readDroppedBuildOptions(ctx, prefs, root, target, ids)
+			values, err := readDroppedBuildOptions(ctx, kernel, prefs, root, target, ids)
 			if err != nil {
 				if safeErr := buildLogError(err); safeErr != nil {
 					a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
