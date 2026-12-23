@@ -129,6 +129,10 @@ type buildState struct {
 	dependencies map[string]*buildDependencies
 	// discovered are the discovered tests by instance (build_tests.go).
 	discovered map[string]*buildDiscoveredTests
+	// testOutcomes keeps each build instance's merged per-test outcome history
+	// (test_outcomes.go), keyed by instance ID and merged via Core build.mergeTestOutcomes.
+	testOutcomes    map[string]*buildTestOutcomes
+	testOutcomesRev uint64
 }
 
 func (s *buildState) reset() {
@@ -2815,6 +2819,7 @@ func (a *App) invalidateBuild(p *project) {
 	refreshSeq := p.build.markerRefreshSeq + 1
 	probeSeq := p.build.markerProbeSeq + 1
 	modelLoadSeq := p.build.modelLoadSeq + 1
+	testOutcomesRev := p.build.testOutcomesRev + 1
 	p.build = buildState{
 		runs:                 runs,
 		view:                 view,
@@ -2824,6 +2829,7 @@ func (a *App) invalidateBuild(p *project) {
 		markerRefreshSeq:     refreshSeq,
 		markerProbeSeq:       probeSeq,
 		modelLoadSeq:         modelLoadSeq,
+		testOutcomesRev:      testOutcomesRev,
 	}
 	p.tree.clearModuleRoots()
 	if a.project == p {

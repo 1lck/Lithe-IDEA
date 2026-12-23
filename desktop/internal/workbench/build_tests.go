@@ -41,6 +41,10 @@ type buildDiscoveredTests struct {
 	// generation rejects a discovery a reload replaced.
 	generation uint64
 	cancel     context.CancelFunc
+	// ambiguousCase and ambiguousSuite record identifiers seen under two or more
+	// project paths so unqualified test reports never paint the wrong project.
+	ambiguousCase  map[testNameKey]bool
+	ambiguousSuite map[string]bool
 }
 
 // discoveredTestsOf is the discovery state of instance, created empty the first time.
@@ -78,12 +82,13 @@ func (p *project) revokeBuildTests(instanceID string) {
 	}
 }
 
-// revokeAllBuildTests forgets every discovered list, for a detection that replaced the
-// instances.
+// revokeAllBuildTests forgets every discovered list and merged outcome history,
+// for a detection that replaced the instances.
 func (p *project) revokeAllBuildTests() {
 	for id := range p.build.discovered {
 		p.revokeBuildTests(id)
 	}
+	p.clearAllBuildTestOutcomes()
 }
 
 func (p *project) revokePluginBuildTests(pluginID string) {
@@ -92,6 +97,50 @@ func (p *project) revokePluginBuildTests(pluginID string) {
 			p.revokeBuildTests(id)
 		}
 	}
+	p.clearPluginBuildTestOutcomes(pluginID)
+}
+
+func setDiscoveredTests(target *buildDiscoveredTests, list []core.BuildDiscoveredTest) {
+	target.tests = list
+	target.ambiguousCase, target.ambiguousSuite = indexDiscoveredAmbiguity(list)
+}
+
+func indexDiscoveredAmbiguity(tests []core.BuildDiscoveredTest) (map[testNameKey]bool, map[string]bool) {
+	if len(tests) == 0 {
+		return nil, nil
+	}
+	caseProj := make(map[testNameKey]string, len(tests))
+	suiteProj := make(map[string]string, len(tests))
+	var ambiguousCase map[testNameKey]bool
+	var ambiguousSuite map[string]bool
+	for _, tc := range tests {
+		projectPath := ""
+		if tc.Project != nil {
+			projectPath = tc.Project.Path
+		}
+		if tc.Suite != "" {
+			if first, seen := suiteProj[tc.Suite]; !seen {
+				suiteProj[tc.Suite] = projectPath
+			} else if first != projectPath {
+				if ambiguousSuite == nil {
+					ambiguousSuite = map[string]bool{}
+				}
+				ambiguousSuite[tc.Suite] = true
+			}
+		}
+		if tc.Case != "" {
+			key := testNameKey{tc.Suite, tc.Case}
+			if first, seen := caseProj[key]; !seen {
+				caseProj[key] = projectPath
+			} else if first != projectPath {
+				if ambiguousCase == nil {
+					ambiguousCase = map[testNameKey]bool{}
+				}
+				ambiguousCase[key] = true
+			}
+		}
+	}
+	return ambiguousCase, ambiguousSuite
 }
 
 // buildTestDeclares reports whether the instance declares the test scope.
@@ -238,7 +287,7 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 				return
 			}
 			tests.loaded = true
-			tests.tests = discovery.Tests
+			setDiscoveredTests(tests, discovery.Tests)
 		}
 	})
 }
@@ -454,7 +503,13 @@ func (a *App) buildTestRow(row ui.ListRow, p *project, instance *buildInstance, 
 	element := a.buildTreeRowElement(row, spec)
 	ui.Part("arrow")
 	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
-	ui.Icon(icons.CircleCheck).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+	icon, tint := icons.CircleCheck, a.colors.Subtle
+	if spec.test != nil {
+		if status, ok := p.discoveredTestOutcome(instance, *spec.test); ok {
+			icon, tint = a.testStatusMark(status)
+		}
+	}
+	ui.Icon(icon).Size(14, 14).Shrink(0).Color(tint)
 	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)

@@ -252,6 +252,8 @@ func (a *App) startTests(p *project, selection testSelection) {
 		return
 	}
 	var captured buildInstance
+	var prevOutcomes []testOutcomeRecord
+	var outcomesRev uint64
 	independent := selection.source != nil && selection.source.Runner != ""
 	if !independent {
 		instance := p.buildInstanceByID(selection.instanceID)
@@ -260,6 +262,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 			return
 		}
 		captured = *instance
+		prevOutcomes, outcomesRev = p.snapshotBuildTestOutcomes(selection.instanceID)
 	}
 	p.tests.generation++
 	generation := p.tests.generation
@@ -296,7 +299,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 		if independent {
 			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
 		} else {
-			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis, prevOutcomes, outcomesRev)
 		}
 		if ctx.Err() != nil {
 			reason := testContextTermination(ctx)
@@ -308,7 +311,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 
 // executeTestRun runs on a background goroutine. It posts progress and returns
 // the publication callback; Core calls happen here, never on the window thread.
-func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInstance, selection testSelection, generation uint64, startedMillis int64) func(*App) {
+func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInstance, selection testSelection, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
 	request := core.BuildTestRequest{
 		Root:               instance.Root,
 		Options:            instance.Options,
@@ -325,14 +328,14 @@ func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInst
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	if plan.Provider == nil {
-		return a.executeTestCommand(ctx, p, instance, selection, plan, generation, startedMillis)
+		return a.executeTestCommand(ctx, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 	}
-	return a.executeTestProvider(ctx, p, instance, selection, plan, generation, startedMillis)
+	return a.executeTestProvider(ctx, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 }
 
 // executeTestCommand resolves the executable through Core's candidate order,
 // runs it, and normalizes its declared reports.
-func (a *App) executeTestCommand(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64) func(*App) {
+func (a *App) executeTestCommand(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
 	executable, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
@@ -371,12 +374,14 @@ func (a *App) executeTestCommand(ctx context.Context, p *project, instance build
 	if decodeErr != nil {
 		return func(a *App) { a.finishTestError(p, generation, decodeErr) }
 	}
-	return func(a *App) { a.finishTestRun(p, generation, selection, result, termination) }
+	merged, mergeErr := a.mergeBuildTestOutcomes(ctx, instance.PluginID, prevOutcomes, result)
+	update := &buildTestOutcomeUpdate{instanceID: instance.ID, rev: outcomesRev, outcomes: merged, err: mergeErr}
+	return func(a *App) { a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update) }
 }
 
 // executeTestProvider runs the provider's lithe/build/test request. The reply's
 // canonical report, when negotiated, is passed back to Core without parsing.
-func (a *App) executeTestProvider(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64) func(*App) {
+func (a *App) executeTestProvider(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
 	client, err := a.buildProvider(ctx, p, instance)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
@@ -460,7 +465,9 @@ completed:
 	if decodeErr != nil {
 		return func(a *App) { a.finishTestError(p, generation, decodeErr) }
 	}
-	return func(a *App) { a.finishTestRun(p, generation, selection, result, termination) }
+	merged, mergeErr := a.mergeBuildTestOutcomes(ctx, instance.PluginID, prevOutcomes, result)
+	update := &buildTestOutcomeUpdate{instanceID: instance.ID, rev: outcomesRev, outcomes: merged, err: mergeErr}
+	return func(a *App) { a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update) }
 }
 
 // testResultsRequest builds the decode request. notBeforeMillis is the host's
@@ -523,6 +530,10 @@ func testContextTermination(ctx context.Context) core.BuildTestTermination {
 
 // finishTestRun reduces the run through Core and publishes the result tree.
 func (a *App) finishTestRun(p *project, generation uint64, selection testSelection, results core.BuildTestResults, termination core.BuildTestTermination) {
+	a.finishTestRunWithOutcomes(p, generation, selection, results, termination, nil)
+}
+
+func (a *App) finishTestRunWithOutcomes(p *project, generation uint64, selection testSelection, results core.BuildTestResults, termination core.BuildTestTermination, update *buildTestOutcomeUpdate) {
 	if a.project != p || p.tests.generation != generation {
 		return
 	}
@@ -542,6 +553,15 @@ func (a *App) finishTestRun(p *project, generation uint64, selection testSelecti
 	p.tests.groups = groupTestResults(results)
 	p.tests.rebuildRows()
 	p.tests.settleSelection()
+	if update != nil {
+		if update.err != nil {
+			if !errors.Is(update.err, context.Canceled) {
+				a.backgroundFailed("build_test_outcome_merge", update.err)
+			}
+		} else if update.outcomes != nil && p.build.testOutcomesRev == update.rev && p.buildInstanceByID(update.instanceID) != nil {
+			p.setBuildTestOutcomes(update.instanceID, update.outcomes)
+		}
+	}
 	a.completePluginTest(p, verdict.Outcome)
 }
 

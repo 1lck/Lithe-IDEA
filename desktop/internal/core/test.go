@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // BuildTestRequest is the selection a build-system test plan runs. Core decides
@@ -60,12 +61,22 @@ type BuildTestSummary struct {
 	Skipped int `json:"skipped"`
 }
 
+// BuildTestCoverage is one provider-owned completed scope reported by
+// build.decodeTestResults: a missing Suite covers the whole Project, and a
+// missing Case covers the whole Suite. Hosts never infer coverage from
+// request selectors.
+type BuildTestCoverage struct {
+	Project string `json:"project"`
+	Suite   string `json:"suite,omitempty"`
+	Case    string `json:"case,omitempty"`
+}
+
 // BuildTestResults is Core's normalized answer to build.decodeTestResults.
 type BuildTestResults struct {
-	Tests    []BuildTestCase   `json:"tests"`
-	Summary  BuildTestSummary  `json:"summary"`
-	Success  bool              `json:"success"`
-	Coverage []json.RawMessage `json:"coverage,omitempty"`
+	Tests    []BuildTestCase     `json:"tests"`
+	Summary  BuildTestSummary    `json:"summary"`
+	Success  bool                `json:"success"`
+	Coverage []BuildTestCoverage `json:"coverage,omitempty"`
 }
 
 // BuildTestTermination says how a test process ended, as the host observed it.
@@ -226,4 +237,72 @@ func (c *Client) ResolveBuildTestOutcome(ctx context.Context, termination BuildT
 		return BuildTestVerdict{}, newParseError(command, "test outcome returned no verdict", "")
 	}
 	return verdict, nil
+}
+
+// Sources returned by build.mergeTestOutcomes.
+const (
+	BuildTestOutcomeSourcePrevious = "previous"
+	BuildTestOutcomeSourceIncoming = "incoming"
+)
+
+// BuildTestOutcomeScope selects which test result identifiers a run replaces in
+// build.mergeTestOutcomes. An entry is covered when it equals one of IDs or
+// starts with one of Prefixes. Empty Prefixes entries are forwarded so Core
+// rejects them with CodeInvalidRequest.
+type BuildTestOutcomeScope struct {
+	IDs      []string `json:"ids,omitempty"`
+	Prefixes []string `json:"prefixes,omitempty"`
+}
+
+// BuildTestOutcomeMergeEntry identifies one entry of the merged history by its
+// input list (BuildTestOutcomeSourcePrevious or BuildTestOutcomeSourceIncoming)
+// and zero-based position in that slice.
+type BuildTestOutcomeMergeEntry struct {
+	Source string `json:"source"`
+	Index  int    `json:"index"`
+}
+
+// MergeBuildTestOutcomes merges a run's test result identifiers into the stored
+// history through Core's pure payload command build.mergeTestOutcomes.
+func (c *Client) MergeBuildTestOutcomes(ctx context.Context, previous, incoming []string, scope BuildTestOutcomeScope) ([]BuildTestOutcomeMergeEntry, error) {
+	const command = "build.mergeTestOutcomes"
+	if previous == nil {
+		previous = []string{}
+	}
+	if incoming == nil {
+		incoming = []string{}
+	}
+	payload := struct {
+		Previous []string              `json:"previous"`
+		Incoming []string              `json:"incoming"`
+		Scope    BuildTestOutcomeScope `json:"scope"`
+	}{
+		Previous: previous,
+		Incoming: incoming,
+		Scope:    scope,
+	}
+	var response struct {
+		Entries []BuildTestOutcomeMergeEntry `json:"entries"`
+	}
+	if err := c.Execute(ctx, command, payload, &response); err != nil {
+		return nil, err
+	}
+	if response.Entries == nil {
+		return []BuildTestOutcomeMergeEntry{}, nil
+	}
+	for _, entry := range response.Entries {
+		switch entry.Source {
+		case BuildTestOutcomeSourcePrevious:
+			if entry.Index < 0 || entry.Index >= len(previous) {
+				return nil, newParseError(command, fmt.Sprintf("previous index %d out of range [0, %d)", entry.Index, len(previous)), "")
+			}
+		case BuildTestOutcomeSourceIncoming:
+			if entry.Index < 0 || entry.Index >= len(incoming) {
+				return nil, newParseError(command, fmt.Sprintf("incoming index %d out of range [0, %d)", entry.Index, len(incoming)), "")
+			}
+		default:
+			return nil, newParseError(command, fmt.Sprintf("unexpected merge source %q", entry.Source), "")
+		}
+	}
+	return response.Entries, nil
 }
