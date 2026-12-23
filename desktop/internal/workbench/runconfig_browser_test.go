@@ -19,10 +19,12 @@ func runBrowserInstances() []buildInstance {
 	engine := runConfigInstance("app")
 	engine.System.DisplayName = "Engine"
 	engine.System.Runs = append(engine.System.Runs, pluginservice.BuildRunDeclaration{ID: "serve", Name: "Serve", Execution: "service", Tags: []string{"app"}})
+	engine.Manifest = buildTestManifest(&engine)
 	alpha := runConfigInstance("tools")
 	alpha.BuildInstance = core.BuildInstance{ID: "alpha@tools", PluginID: "dev.example.alpha", BuildSystemID: "alpha", Root: "tools", ModelSource: "provider"}
 	alpha.PluginID = "dev.example.alpha"
 	alpha.System.DisplayName = "Alpha"
+	alpha.Manifest = buildTestManifest(&alpha)
 	return []buildInstance{engine, alpha}
 }
 

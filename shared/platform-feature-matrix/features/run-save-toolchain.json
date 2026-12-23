@@ -5,7 +5,7 @@
   "capability": "运行和调试前先保存文档，并按工具选择解析程序、环境变量与命令搜索路径。",
   "owner": "Run",
   "verification": "修改多个文档后启动内置运行、合成提供者运行及调试，检查先保存且保存失败不启动；选择不同工具安装，检查运行时参数、环境导出与搜索路径顺序，取消编辑不改配置。",
-  "notes": "工具解析使用声明的通用候选与用户选择，不含特定运行时的目录规则。工具目录在搜索路径前置并去重；Windows 环境变量与路径合并忽略键名大小写。构建与运行消费者通过 Core runConfig.projectToolchain 读取 .lithe/run/local.yaml（及旧版 local.json）中的 toolchain.preferences 与 .lithe/toolchains/local.json 中的 runtimeExecutablePaths（传入工作区相对 provider 根路径并复核三份本地源防并发篡改），再经 Core toolchains.resolveConsumerPreferences 与 toolchains.resolvePins 按“显式运行覆盖（runConfig.providerLaunchInputs.tools）> 消费者偏好 > 目录 pin > 已保存 runtimeExecutablePaths > 自动发现”解析。",
+  "notes": "工具解析使用声明的通用候选与用户选择，不含特定运行时的目录规则。工具目录在搜索路径前置并去重；Windows 环境变量与路径合并忽略键名大小写。构建与运行消费者通过 Core runConfig.projectToolchain 读取 .lithe/run/local.yaml（及旧版 local.json）中的 toolchain.preferences 与 .lithe/toolchains/local.json（1 MiB 上限，与 Core toolchains.pinStoragePlan 一致）中的 runtimeExecutablePaths（传入去除多余尾随斜杠并保留根路径 \"/\" 的工作区相对 provider 根路径并复核三份本地源防并发篡改），再经 Core toolchains.resolveConsumerPreferences 与 toolchains.resolvePins 按“显式运行覆盖（runConfig.providerLaunchInputs.tools）> 消费者偏好 > 目录 pin > 已保存 runtimeExecutablePaths > 自动发现”解析；toolchain.Resolve 入口将空目录归一化为 \".\"，并在未固定且存在已保存 runtimeExecutablePaths 时复用已解析的 pin 结果。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

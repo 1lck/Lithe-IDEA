@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -238,6 +239,58 @@ func TestBuildProjectToolchainRuntimeExecutables(t *testing.T) {
 			t.Fatalf("request.Tool = %+v, want nil on malformed local toolchains", request.Tool)
 		}
 	})
+
+	t.Run("local toolchains json enforces 1 MiB limit with ErrTooLarge", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newProjectToolchainHarness(t, &testKernel{Client: client}, client, manifest)
+		prefix := `{"version":1,"toolchains":{}}`
+		padded := func(size int) []byte {
+			buf := make([]byte, size)
+			copy(buf, prefix)
+			for i := len(prefix); i < size; i++ {
+				buf[i] = ' '
+			}
+			return buf
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+
+		// Exact 1 MiB valid JSON is accepted.
+		writeLocalToolchainsFile(t, p.root, padded(maxLocalToolchainsDocumentBytes))
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); err != nil {
+			t.Fatalf("1 MiB valid .lithe/toolchains/local.json failed: %v", err)
+		}
+
+		// 1 MiB + 1 byte valid JSON fails closed with configfile.ErrTooLarge.
+		writeLocalToolchainsFile(t, p.root, padded(maxLocalToolchainsDocumentBytes+1))
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); !errors.Is(err, configfile.ErrTooLarge) {
+			t.Fatalf("err = %v, want configfile.ErrTooLarge for %d-byte local toolchains json", err, maxLocalToolchainsDocumentBytes+1)
+		}
+	})
+}
+
+func TestNormalizeProjectToolchainPath(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"", "."},
+		{"   ", "."},
+		{".", "."},
+		{"./", "."},
+		{"/", "/"},
+		{"///", "/"},
+		{"nested/child/", "nested/child"},
+		{"nested/child///", "nested/child"},
+		{"nested/child", "nested/child"},
+		{"/nested/", "/nested"},
+		{"nested/../other/", "nested/../other"},
+	}
+	for _, tc := range cases {
+		if got := normalizeProjectToolchainPath(tc.input); got != tc.want {
+			t.Errorf("normalizeProjectToolchainPath(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
 }
 
 type projectToolchainSpyKernel struct {
@@ -267,6 +320,12 @@ func (k *projectToolchainSpyKernel) recordedPaths() []string {
 	out := make([]string, len(k.paths))
 	copy(out, k.paths)
 	return out
+}
+
+func (k *projectToolchainSpyKernel) resetPaths() {
+	k.mu.Lock()
+	k.paths = nil
+	k.mu.Unlock()
 }
 
 func TestBuildProjectToolchainWiringAndPrecedence(t *testing.T) {
@@ -429,6 +488,7 @@ func TestBuildProjectToolchainWiringAndPrecedence(t *testing.T) {
 		})
 		spy.inspectCalls.Store(0)
 		spy.projectToolchainCalls.Store(0)
+		spy.resetPaths()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, subInstance, h.app.text.Build, nil)
@@ -447,6 +507,104 @@ func TestBuildProjectToolchainWiringAndPrecedence(t *testing.T) {
 		paths := spy.recordedPaths()
 		if len(paths) == 0 || paths[0] != "nested/child" {
 			t.Fatalf("ProjectToolchain paths = %v, want nested/child", paths)
+		}
+	})
+
+	t.Run("local.yaml takes precedence over legacy local.json", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newProjectToolchainHarness(t, &testKernel{Client: client}, client, manifest)
+		runDir := filepath.Join(p.root, ".lithe", "run")
+		if err := os.MkdirAll(runDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeRunDoc := func(name, home string) {
+			t.Helper()
+			doc, err := json.Marshal(map[string]any{
+				"version":        2,
+				"configurations": []any{},
+				"toolchain": map[string]any{
+					"preferences": map[string]any{
+						"version": 1,
+						"workspace": map[string]any{
+							"consumers": map[string]any{
+								consumerID: map[string]any{
+									projectToolchainToolID: map[string]any{"home": home},
+								},
+							},
+						},
+					},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(runDir, name), doc, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		writeRunDoc("local.yaml", consumerHome)
+		writeRunDoc("local.json", runHome)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		exec, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
+		if err != nil {
+			t.Fatalf("resolveBuildExecutableWithTools failed: %v", err)
+		}
+		if filepath.Clean(exec.Executable) != filepath.Clean(consumerExe) {
+			t.Fatalf("executable = %q, want %q from local.yaml (not legacy local.json %q)", exec.Executable, consumerExe, runExe)
+		}
+	})
+
+	t.Run("creating local toolchains json mid-discovery when only local.yaml existed fails closed with conflict", func(t *testing.T) {
+		client := core.NewClient()
+		h, p := newProjectToolchainHarness(t, &testKernel{Client: client}, client, manifest)
+		runPath := filepath.Join(p.root, ".lithe", "run", "local.yaml")
+		if err := os.MkdirAll(filepath.Dir(runPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runDoc, err := json.Marshal(map[string]any{
+			"version":        2,
+			"configurations": []any{},
+			"toolchain": map[string]any{
+				"preferences": map[string]any{
+					"version": 1,
+					"workspace": map[string]any{
+						"consumers": map[string]any{
+							consumerID: map[string]any{
+								projectToolchainToolID: map[string]any{"home": consumerHome},
+							},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(runPath, runDoc, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		toolchainsPath := filepath.Join(p.root, ".lithe", "toolchains", "local.json")
+		var once sync.Once
+		var mutateErr error
+		h.app.toolchainProbe = func(_ context.Context, _ string, _ []string) (string, int, error) {
+			once.Do(func() {
+				if err := os.MkdirAll(filepath.Dir(toolchainsPath), 0o755); err != nil {
+					mutateErr = err
+					return
+				}
+				mutateErr = os.WriteFile(toolchainsPath, []byte(`{"version":1,"toolchains":{}}`), 0o600)
+			})
+			return "SDK 2.0\n", 0, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_, err = h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil)
+		if mutateErr != nil {
+			t.Fatalf("failed to create local toolchains json during probe: %v", mutateErr)
+		}
+		if !errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+			t.Fatalf("err = %v, want ErrConsumerPreferencesConflict", err)
 		}
 	})
 

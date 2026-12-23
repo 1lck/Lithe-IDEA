@@ -184,6 +184,7 @@ func TestBuildAndRunConfigDisclosuresUseNativeDisclosureBaseAndKeyboard(t *testi
 func TestBuildTreeRunMarkUsesNativeButtonBaseAndPreservesDisabledPassthrough(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
+	instance.Manifest = nil
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 2)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
 	openBuildWindow(t, h, p)
@@ -414,6 +415,7 @@ func TestRunConfigBusySelectsAndBeforeLaunchMenusCloseImmediately(t *testing.T) 
 func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
+	instance.Manifest = nil
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 2)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
 	openBuildWindow(t, h, p)

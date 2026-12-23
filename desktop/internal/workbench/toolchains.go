@@ -16,7 +16,11 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
-const maxRunLocalDocumentBytes = 4 << 20
+const (
+	maxRunLocalDocumentBytes = 4 << 20
+	// Matches Core toolchains.pinStoragePlan maximumDocumentBytes (1 MiB) for .lithe/toolchains/local.json.
+	maxLocalToolchainsDocumentBytes = 1 << 20
+)
 
 // buildConsumerID returns the inert "pluginID/buildSystemID" identity used by
 // toolchains.resolveConsumerPreferences, or empty when either half is missing.
@@ -69,7 +73,10 @@ func normalizeProjectToolchainPath(directory string) string {
 	}
 	path := filepath.ToSlash(trimmed)
 	if path != "/" {
-		path = strings.TrimSuffix(path, "/")
+		path = strings.TrimRight(path, "/")
+		if path == "" {
+			return "/"
+		}
 	}
 	return path
 }
@@ -94,7 +101,7 @@ func loadProjectToolchain(ctx context.Context, kernel Kernel, root, directory st
 			return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
 		}
 	}
-	localToolchainsSnap, err := configfile.Capture(ctx, root, ".lithe/toolchains/local.json", maxRunLocalDocumentBytes)
+	localToolchainsSnap, err := configfile.Capture(ctx, root, ".lithe/toolchains/local.json", maxLocalToolchainsDocumentBytes)
 	if err != nil {
 		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
 	}
