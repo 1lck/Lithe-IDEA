@@ -152,6 +152,16 @@ func awaitNestedChannelOrWake(t *testing.T, h *harness, p *project, stage string
 // so OS directory notifications from test setup/teardown cannot race with injected watch batches.
 func silenceWorkspaceFolderWatches(t *testing.T, h *harness, p *project) {
 	t.Helper()
+	installQuietWorkspaceWatches(p)
+	h.settle()
+	awaitNestedDiscoveryStage(t, h, p, "workspace folder watches silenced", func() bool {
+		return nestedDiscoverySettled(p)
+	})
+}
+
+// An empty discovery has no grouped results. Let the caller choose which
+// reads must finish after detaching the native watches.
+func installQuietWorkspaceWatches(p *project) {
 	for _, slot := range p.tree.watches {
 		slot.close()
 	}
@@ -165,11 +175,6 @@ func silenceWorkspaceFolderWatches(t *testing.T, h *harness, p *project) {
 	searchSlot.state()
 	replaceSearchWatchForTest(p, searchSlot)
 	p.search.watchReady, p.search.watchAvailable = true, true
-
-	h.settle()
-	awaitNestedDiscoveryStage(t, h, p, "workspace folder watches silenced", func() bool {
-		return nestedDiscoverySettled(p)
-	})
 }
 
 func reportTreeWatchChangesForTest(t *testing.T, h *harness, p *project, dir string, names ...string) {
@@ -1212,11 +1217,17 @@ func TestNestedRepoStatusMergeMissingUnconfirmedAndRemovedNotResurrected(t *test
 	})
 	h.open(root)
 	p := h.app.project
-	awaitNestedDiscoveryStage(t, h, p, "initial workspace reads", func() bool {
+	startupIdle := func() bool {
 		return p.git.loaded && p.gitRead.generation == 0 && !p.gitRead.pending && !p.observe.running &&
 			p.indexing.loaded && !p.indexing.installing && !p.indexing.refreshing && !p.indexing.refreshPending &&
-			nestedDiscoveryIdle(p)
-	})
+			p.tree.root != nil && p.tree.root.listed && !p.tree.reading && nestedDiscoveryIdle(p)
+	}
+	awaitNestedDiscoveryStage(t, h, p, "initial workspace reads", startupIdle)
+	// A late .git notification can queue another discovery during the explicit
+	// one. Detach both event sources and drain work already started by them.
+	installQuietWorkspaceWatches(p)
+	h.settle()
+	awaitNestedDiscoveryStage(t, h, p, "startup reads after watch replacement", startupIdle)
 	kernel.setDiscoverFn(nil)
 	h.app.loadNestedRepos(p)
 	awaitNestedDiscoveryStage(t, h, p, "initial discovery with unconfirmed beta", func() bool {
