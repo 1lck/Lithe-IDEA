@@ -714,6 +714,7 @@ func (a *App) startPluginImplementationWithOrigin(p *project, d *document, line,
 	a.closeSemanticHover()
 	a.closeSemanticCompletion()
 	a.closeSemanticDefinition()
+	a.cancelSemanticKind(pluginSemanticDefinition)
 	server, ok := a.semanticServer(d)
 	if !ok {
 		a.triggerNavigationLaneActionAt(p, d, line, "navigate-down", diffOriginAnchor(origin))
@@ -781,12 +782,6 @@ func (a *App) triggerNavigationLaneActionAt(p *project, d *document, line int, l
 // startPluginReferences asks for every reference to the symbol at the caret.
 func (a *App) startPluginReferences(p *project, d *document, line, column int) {
 	a.startPluginLocations(pluginSemanticReferences, p, d, line, column, true, false)
-}
-
-// startPluginUsages asks for the usages of the declaration a go-to-declaration gesture was
-// made on, without the declaration itself.
-func (a *App) startPluginUsages(p *project, d *document, line, column int, requireCaret bool) {
-	a.startPluginLocations(pluginSemanticReferences, p, d, line, column, requireCaret, true)
 }
 
 // startPluginLocations asks for a location list (definition, implementation or references); usages
@@ -1630,8 +1625,8 @@ func (a *App) presentDefinitionTargetsAt(p *project, d *document, kind semanticK
 }
 
 // startProviderDefinition asks a plugin's definition provider when no language server serves the
-// document. It reports whether a provider took the request; with a server, the server answers alone
-// for now, because merging provider locations with the server's answer is not wired yet.
+// document. It reports whether a provider took the request; when a server serves the document,
+// applySemanticDefinition merges provider locations with the server's answer via mergeProviderDefinitions.
 func (a *App) startProviderDefinition(p *project, d *document, line, column int) bool {
 	if a.plugins == nil || p == nil || d == nil || d.virtual || d.path == "" {
 		return false
@@ -2518,6 +2513,12 @@ func (a *App) pluginSemanticsCaretSync() {
 		p, d := a.currentSemanticDocument(waiting.documentID)
 		if d == nil || p != waiting.project || d.view.Revision() != waiting.revision || !a.semanticPositionCurrent(waiting, d) {
 			state.startingNavigation = nil
+		}
+	}
+	if waiting := state.startingHover; waiting != nil {
+		p, d := a.currentSemanticDocument(waiting.documentID)
+		if d == nil || p != waiting.project || d.view.Revision() != waiting.revision || !a.semanticPositionCurrent(waiting, d) {
+			state.startingHover = nil
 		}
 	}
 	if state.definition.open {
