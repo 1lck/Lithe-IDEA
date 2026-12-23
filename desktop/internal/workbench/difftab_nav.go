@@ -236,7 +236,7 @@ func (a *App) diffLinkPointer(event gfx.PointerEvent, p *project, t *diffTab, e 
 }
 
 func (a *App) triggerDiffSemanticNavigation(p *project, t *diffTab, e *diffEditor, before bool, kind semanticKind, paneLine, paneCol int, requireCaret bool) bool {
-	if a.plugins == nil || p == nil || t == nil || e == nil || e.view == nil || a.project != p || !t.canNavigateWorkingFile(p) || e.view.IsComposing() {
+	if (kind == pluginSemanticImplementation && a.plugins == nil) || p == nil || t == nil || e == nil || e.view == nil || a.project != p || !t.canNavigateWorkingFile(p) || e.view.IsComposing() {
 		return false
 	}
 	line, column, ok := a.diffWorkingPosition(t, e, before, paneLine, paneCol)

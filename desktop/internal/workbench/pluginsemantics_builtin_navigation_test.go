@@ -19,7 +19,6 @@ type gatedBuiltinNavigationKernel struct {
 	*testKernel
 	mu       sync.Mutex
 	calls    int
-	started  chan struct{}
 	release  chan struct{}
 	canceled chan struct{}
 	result   []core.PluginSemanticLocation
@@ -32,17 +31,11 @@ func (k *gatedBuiltinNavigationKernel) BuiltinNavigation(ctx context.Context, re
 	k.mu.Lock()
 	k.calls++
 	fn := k.fn
-	started, release, canceled := k.started, k.release, k.canceled
+	release, canceled := k.release, k.canceled
 	result, hasRes, err := k.result, k.hasRes, k.err
 	k.mu.Unlock()
 	if fn != nil {
 		return fn(ctx, request)
-	}
-	if started != nil {
-		select {
-		case started <- struct{}{}:
-		default:
-		}
 	}
 	if release != nil {
 		select {
@@ -471,6 +464,44 @@ func TestBuiltinNavigationYieldsToLanguageServerAndProvider(t *testing.T) {
 		}
 	})
 
+	t.Run("finishPluginServerStart preserves hover caret-sync ownership", func(t *testing.T) {
+		f := newSemanticFixture(t)
+		f.d.view.GoToNavigation(0, 1, false)
+		waiting := f.h.app.newSemanticPending(pluginSemanticHover, f.p, f.d, nil, 0, 1, true, false)
+		f.h.app.semantics.startingHover = waiting
+		f.h.app.semantics.startingCompletion = nil
+		f.h.app.semantics.startingNavigation = nil
+		f.h.app.pluginServerMu.Lock()
+		delete(f.h.app.pluginServers, f.server.session.PluginID)
+		delete(f.h.app.pluginServerLanguages, f.d.languageID)
+		f.h.app.pluginServerMu.Unlock()
+		f.h.app.finishPluginServerStart(f.p, f.d.languageID, "", "", f.server.session, nil)
+		t.Cleanup(f.h.app.stopAllPluginServers)
+		if f.h.app.semantics.project != f.p || f.h.app.semantics.documentID != f.d.id {
+			t.Fatalf("semantics owner = (%v, %d), want (%v, %d)", f.h.app.semantics.project, f.h.app.semantics.documentID, f.p, f.d.id)
+		}
+		f.d.view.GoToNavigation(0, 2, false)
+		f.h.app.pluginSemanticsCaretSync()
+		if f.h.app.semantics.startingHover != nil {
+			t.Fatal("startingHover survived caret move after finishPluginServerStart")
+		}
+
+		// A pointer hover does not require the caret to stay put, but a document edit invalidates it.
+		f.h.app.semantics.startingHover = f.h.app.newSemanticPending(pluginSemanticHover, f.p, f.d, nil, 0, 2, false, true)
+		f.d.view.GoToNavigation(0, 3, false)
+		f.h.app.pluginSemanticsCaretSync()
+		if f.h.app.semantics.startingHover == nil {
+			t.Fatal("pointer startingHover was cleared by caret move")
+		}
+		if !f.d.view.ApplyTextChange(editorview.PrepareTextChange(f.d.view.TextSnapshot(), "edited", 0)) {
+			t.Fatal("failed to edit document")
+		}
+		f.h.app.pluginSemanticsCaretSync()
+		if f.h.app.semantics.startingHover != nil {
+			t.Fatal("pointer startingHover survived document edit")
+		}
+	})
+
 	t.Run("registered plugin definition provider returning empty owns F12", func(t *testing.T) {
 		f, base := newRegisteredProviderFixture(t, json.RawMessage(`{"definition":{"function":"fixture.complete"}}`))
 		kernel := &providerWithBuiltinNavigationKernel{completionProviderKernel: base}
@@ -517,7 +548,6 @@ func TestBuiltinNavigationDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 		done := make(chan struct{}, 1)
 		kernel := &gatedBuiltinNavigationKernel{
 			testKernel: &testKernel{Client: core.NewClient()},
-			started:    make(chan struct{}, 1),
 			fn: func(_ context.Context, _ core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error) {
 				<-release
 				select {

@@ -658,6 +658,9 @@ func (a *App) finishPluginServerStart(p *project, languageID, failedPluginID, fa
 	} else if navigation != nil {
 		a.semantics.project = navigation.project
 		a.semantics.documentID = navigation.documentID
+	} else if hover != nil {
+		a.semantics.project = hover.project
+		a.semantics.documentID = hover.documentID
 	}
 	a.openDocumentsForPlugin(p, server, languageID)
 	a.syncLSPWorkspaceWatch(p)
