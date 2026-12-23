@@ -415,6 +415,13 @@ func perfRunConsole(t testing.TB, lines int) (*harness, *runEntry, *outputDecode
 	t.Helper()
 	h := perfHarness(t)
 	h.open(t.TempDir())
+	run, decoder := perfShowConsole(t, h, lines)
+	return h, run, decoder
+}
+
+// perfShowConsole shows a run in the Run window of h's project, whose console holds lines lines.
+func perfShowConsole(t testing.TB, h *harness, lines int) (*runEntry, *outputDecoder) {
+	t.Helper()
 	p := h.app.project
 	run := &runEntry{id: "run-1", label: "Serve", running: true, processRunning: true, output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
 	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
@@ -432,7 +439,7 @@ func perfRunConsole(t testing.TB, lines int) (*harness, *runEntry, *outputDecode
 	}
 	h.settle()
 	perfPaint(t, h)
-	return h, run, decoder
+	return run, decoder
 }
 
 // BenchmarkWorkbenchOutputAppend is a running program printing: one chunk decoded by Core, added
@@ -869,6 +876,31 @@ func TestWorkbenchAgentStreamVerification(t *testing.T) {
 // perfTypeLine is the one-based line BenchmarkWorkbenchType types on.
 const perfTypeLine = 2000
 
+// perfOpenForTyping opens a project of one Go file holding text in h, with the caret on
+// perfTypeLine.
+func perfOpenForTyping(b *testing.B, h *harness, text []byte) *document {
+	b.Helper()
+	root := b.TempDir()
+	path := filepath.Join(root, "main.go")
+	if err := os.WriteFile(path, text, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	// Auto-save writes the file a while after an edit, which would land in a later iteration at
+	// random.
+	h.app.settings.DisableAutoSave = true
+	h.open(root)
+	p := h.app.project
+	// The same line at every size: the small document is the start of the large one. It is far
+	// enough down that the text before it spans rope leaves, as in any file longer than a screen
+	// or two.
+	h.app.openFileAt(p, path, perfTypeLine)
+	h.awaitWithin(60*time.Second, "the file", func() bool {
+		d := p.docs.byPath(path)
+		return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
+	})
+	return p.docs.byPath(path)
+}
+
 // BenchmarkWorkbenchType is a keystroke and its frame in a file opened through the window, so it
 // includes what the window does on every edit and the editor's own baseline leaves out. "plain"
 // is a file without breakpoints. The others have one breakpoint, which every edit moves with the
@@ -880,26 +912,9 @@ func BenchmarkWorkbenchType(b *testing.B) {
 		for _, size := range editorperf.Sizes() {
 			b.Run(variant+"/"+size.Name, func(b *testing.B) {
 				text := editorperf.Text(editorperf.Go, size.Bytes)
-				root := b.TempDir()
-				path := filepath.Join(root, "main.go")
-				if err := os.WriteFile(path, text, 0o600); err != nil {
-					b.Fatal(err)
-				}
 				h := perfHarness(b)
-				// Auto-save writes the file a while after an edit, which would land in a later
-				// iteration at random.
-				h.app.settings.DisableAutoSave = true
-				h.open(root)
+				d := perfOpenForTyping(b, h, text)
 				p := h.app.project
-				// The same line at every size: the small document is the start of the large one.
-				// It is far enough down that the text before it spans rope leaves, as in any
-				// file longer than a screen or two.
-				h.app.openFileAt(p, path, perfTypeLine)
-				h.awaitWithin(60*time.Second, "the file", func() bool {
-					d := p.docs.byPath(path)
-					return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
-				})
-				d := p.docs.byPath(path)
 				switch variant {
 				case "breakpoint":
 					h.app.toggleBreakpointAt(p, d.path, 10)

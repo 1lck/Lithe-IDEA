@@ -17,6 +17,8 @@ function sample(name, ns = 100, allocs = 0) {
   if (name.startsWith('BenchmarkEditorViewMemory/')) extra += ' 4096 retained-B 0.1 retained/text-byte';
   if (name.includes('/history-')) extra += ' -3 edit-delta-B/doc';
   if (name.includes('/history-close-multiple-')) extra += ' -25 after-close-B';
+  if (name.startsWith('BenchmarkEditorViewMinimapEdit/')) extra += ' 373 minimap-rows/op 320000 minimap-px/op';
+  if (name.startsWith('BenchmarkWorkbenchTypeLayers/')) extra += ' 20 dispatch-ns/op 70 paint-ns/op 10 publish-ns/op 1 paints/op 0.9 late-paints/op 60 late-ns/op 150 p95-ns';
   if (name.startsWith('BenchmarkGitLogAppend100/Page/')) extra += ' 80 publish-ns/op';
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) extra += ' 150 p99-ns 220 worst-ns';
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
@@ -103,7 +105,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 26]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 16, 9, 26]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -114,6 +116,8 @@ test('requires the whole matrix, every metric and exactly six rows including whe
     assert.throws(() => readSuite(key, text + `--- FAIL: ${names[0]}\nPASS\n`), /failures/);
   }
   assert.throws(() => readSuite('editor', raw('editor').replace(' -25 after-close-B', '')), /after-close-B/);
+  assert.throws(() => readSuite('editor', raw('editor').replace(' 320000 minimap-px/op', '')), /minimap-px/);
+  assert.throws(() => readSuite('workbench', raw('workbench').replace(' 150 p95-ns', '')), /p95-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 80 publish-ns/op', '')), /publish-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 220 worst-ns', '')), /worst-ns/);
   assert.throws(() => readSuite('modules', raw('modules').replace(' 320 MB/s', '')), /MB\/s/);

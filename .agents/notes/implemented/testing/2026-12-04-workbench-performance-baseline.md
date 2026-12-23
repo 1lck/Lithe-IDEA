@@ -123,7 +123,7 @@ CI 的共享 runner 负载不稳定，耗时结果不可比；参考机之外的
 
 ## 验证
 
-- `scripts/desktop/perf/workbench-bench.sh run`：运行全部 24 项基准并生成报告，每一项都有判定状态。
+- `scripts/desktop/perf/workbench-bench.sh run`：运行全部基准并生成报告，每一项都有判定状态。
 - `scripts/desktop/perf/editor-bench.sh run --bench '^BenchmarkEditorRopeLineOf'`：抽成共享库之后编辑器入口仍然可用。
 - `node --test scripts/desktop/perf/editor-perf-report.test.mjs`：校验报告生成器、计数规模的规模比，以及两份预算文件（格式、模式不互相遮蔽、每个场景都有预算）。
 - `shellcheck -S warning scripts/desktop/perf/editor-bench.sh scripts/desktop/perf/workbench-bench.sh scripts/desktop/perf/perf-bench-lib.sh`

@@ -48,7 +48,7 @@ func benchSyntax(kind editorperf.Kind) *syntax.Syntax {
 // window sets for every document so that a language server can follow its edits, so an edit costs
 // what reporting it costs. It stops the benchmark when a kind that has a language finds no syntax
 // for it, which would otherwise time plain text under the name of a colored document.
-func benchConfig(b *testing.B, kind editorperf.Kind, text []byte, highlight bool) Config {
+func benchConfig(b testing.TB, kind editorperf.Kind, text []byte, highlight bool) Config {
 	b.Helper()
 	cfg := Config{
 		HitID:           gfx.Item(1),
@@ -91,7 +91,7 @@ var sinkPosition int
 // into. The window paints every frame into the same canvas, which keeps the room it grew for the
 // first; a benchmark that started with a new canvas would count that growth, once, in its first
 // frame, and spread it over every frame it measures.
-func benchView(b *testing.B, canvas *gfx.Canvas, kind editorperf.Kind, size editorperf.Size, highlight bool, layout ...func(v *View)) *View {
+func benchView(b testing.TB, canvas *gfx.Canvas, kind editorperf.Kind, size editorperf.Size, highlight bool, layout ...func(v *View)) *View {
 	b.Helper()
 	v := New(benchConfig(b, kind, editorperf.Text(kind, size.Bytes), highlight))
 	b.Cleanup(v.Close)
@@ -156,13 +156,7 @@ type paintCase struct {
 
 var paintCases = []paintCase{
 	{name: "plain", kind: editorperf.Go},
-	{name: "large-fold", kind: editorperf.Go, arrange: func(v *View) {
-		v.GoToLine(1)
-		v.SetFoldRanges([]FoldRange{{1, min(1025, v.text.LineCount()-2)}})
-		if !v.ToggleFold(1) {
-			panic("large-fold fixture is too short")
-		}
-	}},
+	{name: "large-fold", kind: editorperf.Go, arrange: arrangePaintFold},
 	{name: "go", kind: editorperf.Go, highlight: true},
 	{name: "indent-guides", kind: editorperf.Go, highlight: true, arrange: benchIndentGuides},
 	{name: "java", kind: editorperf.Java, highlight: true},
@@ -211,6 +205,26 @@ var paintCases = []paintCase{
 		v.SetGutterDecorations(decorations)
 		v.SetLineAnnotations(annotations)
 	}},
+}
+
+// arrangePaintFold shows the top of the document with its second line's fold of a thousand lines
+// closed.
+func arrangePaintFold(v *View) {
+	v.GoToLine(1)
+	v.SetFoldRanges([]FoldRange{{1, min(1025, v.text.LineCount()-2)}})
+	if !v.ToggleFold(1) {
+		panic("large-fold fixture is too short")
+	}
+}
+
+// arrangeScrollFold shows the top of the document with a fold of a thousand lines closed a few
+// lines below it, so that a scroll of three lines has lines on each side of the fold in view.
+func arrangeScrollFold(v *View) {
+	v.SetFoldRanges([]FoldRange{{8, min(1032, v.text.LineCount()-2)}})
+	if !v.ToggleFold(8) {
+		panic("large-fold fixture is too short")
+	}
+	v.scroll = 0
 }
 
 // benchColorDecorations is the most provider colors Core sends for a document
@@ -363,6 +377,19 @@ func BenchmarkEditorViewType(b *testing.B) {
 	}
 }
 
+// benchEmptyLine is the first empty line from the caret's on.
+func benchEmptyLine(b testing.TB, v *View) int {
+	b.Helper()
+	mid := v.text.LineOf(v.caret)
+	for line, last := mid, min(mid+10000, v.text.LineCount()); line < last; line++ {
+		if v.lineEnd(line) == v.text.LineStart(line) {
+			return line
+		}
+	}
+	b.Fatal("the Go document has no empty line within 10000 lines after its middle")
+	return 0
+}
+
 // BenchmarkEditorViewEnter is the Enter key and the frame that shows it, on an empty line, and then
 // Backspace to take the line break back. Unlike a typed character it adds a line, so the line index
 // of the rope, the highlighter's line states and the wrap layout all shift for every line below.
@@ -373,18 +400,7 @@ func BenchmarkEditorViewEnter(b *testing.B) {
 			canvas := new(gfx.Canvas)
 			v := benchView(b, canvas, editorperf.Go, size, true)
 			original := v.text.Len()
-			mid := v.text.LineOf(v.caret)
-			empty := -1
-			for line, last := mid, min(mid+10000, v.text.LineCount()); line < last; line++ {
-				if v.lineEnd(line) == v.text.LineStart(line) {
-					empty = line
-					break
-				}
-			}
-			if empty < 0 {
-				b.Fatal("the Go document has no empty line within 10000 lines after its middle")
-			}
-			placeCaret(v, v.text.LineStart(empty))
+			placeCaret(v, v.text.LineStart(benchEmptyLine(b, v)))
 			i := 0
 			for ; b.Loop(); i++ {
 				if i%2 == 0 {
@@ -483,13 +499,7 @@ func BenchmarkEditorViewScroll(b *testing.B) {
 		arrange func(v *View)
 	}{
 		{name: "go"},
-		{name: "large-fold", arrange: func(v *View) {
-			v.SetFoldRanges([]FoldRange{{8, min(1032, v.text.LineCount()-2)}})
-			if !v.ToggleFold(8) {
-				panic("large-fold fixture is too short")
-			}
-			v.scroll = 0
-		}},
+		{name: "large-fold", arrange: arrangeScrollFold},
 	}
 	for _, c := range cases {
 		for _, size := range editorperf.Sizes() {
@@ -510,18 +520,22 @@ func BenchmarkEditorViewScroll(b *testing.B) {
 
 // benchScroll scrolls v three lines down and up on alternate iterations, with a frame after each.
 func benchScroll(b *testing.B, v *View, canvas *gfx.Canvas) {
-	step := 3 * v.lineH
 	for i := 0; b.Loop(); i++ {
-		delta := step
-		if i%2 != 0 {
-			delta = -step
-		}
-		result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
-		if !ok || !result.Repaint {
-			b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
-		}
-		frame(v, canvas)
+		scrollStep(b, v, canvas, i)
 	}
+}
+
+// scrollStep scrolls v three lines, down when i is even and up when it is odd, and paints a frame.
+func scrollStep(b testing.TB, v *View, canvas *gfx.Canvas, i int) {
+	delta := 3 * v.lineH
+	if i%2 != 0 {
+		delta = -delta
+	}
+	result, ok := v.Scroll(gfx.ScrollEvent{Target: v.cfg.HitID, DeltaY: delta, Precise: true})
+	if !ok || !result.Repaint {
+		b.Fatalf("iteration %d did not scroll the view: handled %v, repaint %v", i, ok, result.Repaint)
+	}
+	frame(v, canvas)
 }
 
 // BenchmarkEditorViewPaste is a paste of 1 MiB of text at the end of the middle line, the frame that

@@ -430,7 +430,7 @@ test('the shipped workbench budget file is valid, unshadowed and covers every sc
     const first = budgets.budgets.findIndex((other) => new RegExp(other.pattern).test(sample));
     assert.equal(first, index, `${budget.pattern} is shadowed by ${patterns[first]}`);
   });
-  for (const scenario of ['Startup', 'OpenProject', 'TreeExpand', 'TreeSelect', 'TreeScroll', 'Search', 'OutputAppend', 'OutputScroll', 'AgentStream', 'Type']) {
+  for (const scenario of ['Startup', 'OpenProject', 'TreeExpand', 'TreeSelect', 'TreeScroll', 'Search', 'OutputAppend', 'OutputScroll', 'AgentStream', 'Type', 'TypeLayers']) {
     assert.ok(patterns.some((pattern) => pattern.startsWith(`^BenchmarkWorkbench${scenario}/`)), `${scenario} has no budget`);
   }
 });

@@ -80,6 +80,13 @@
       "nsMax": 1000000,
       "bytesMax": 131072,
       "scaleMax": 2
+    },
+    {
+      "pattern": "^BenchmarkWorkbenchTypeLayers/",
+      "why": "The same keystroke in the editor alone, in the workbench and beside a console, so each has the keystroke's budget: 1 ms with its frame, bounded allocation and independent of the document's size. A console on screen, still or printing, is no reason for a slower key.",
+      "nsMax": 1000000,
+      "bytesMax": 131072,
+      "scaleMax": 2
     }
   ]
 }
