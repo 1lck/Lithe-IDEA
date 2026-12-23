@@ -366,12 +366,6 @@ jobs:
         if: matrix.os == 'windows'
         uses: ./.github/actions/setup-desktop-windows-build-tools
 
-      - name: Ensure Linux package inspection tools
-        if: matrix.os == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm
-
       - name: Resolve pinned Core revision
         id: core-pin
         if: matrix.os != 'windows'
@@ -507,10 +501,6 @@ jobs:
           path: |
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz
             dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}.tar.gz.sha256
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe_${{ needs.prepare.outputs.version }}_${{ matrix.arch }}.deb
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/lithe_${{ needs.prepare.outputs.version }}_${{ matrix.arch }}.deb.sha256
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/*.rpm
-            dist/desktop/${{ matrix.os }}-${{ matrix.arch }}/*.rpm.sha256
           compression-level: 0
           if-no-files-found: error
 
@@ -581,7 +571,7 @@ jobs:
           fi
           gh release edit "$RELEASE_TAG" "${release_args[@]}"
           shopt -s nullglob
-          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.sha256)
+          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.sha256)
           if [[ ${#release_files[@]} -eq 0 ]]; then
             printf '%s\n' 'No desktop release artifacts were downloaded.' >&2
             exit 1
@@ -678,7 +668,7 @@ jobs:
           fi
 
           shopt -s nullglob
-          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.deb dist/*.rpm dist/*.sha256 "$CNB_FEED_DIR"/patches/*.patch)
+          release_files=(dist/*.zip dist/*.dmg dist/*.exe dist/*.tar.gz dist/*.sha256 "$CNB_FEED_DIR"/patches/*.patch)
           shopt -u nullglob
           if [[ ${#release_files[@]} -eq 0 ]]; then
             printf '%s\n' 'No desktop release files found for CNB mirror.' >&2

@@ -172,3 +172,25 @@ func TestBundledUpgradeResumesAfterInterruption(t *testing.T) {
 		}
 	}
 }
+
+// An unchanged lock ships the same archive in the next client, which then neither
+// opens it nor touches what is installed.
+func TestBundledUpgradeSkipsUnchangedArchive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	bundle := nativeArchive(t, newNativeFixture(t, true))
+	upgradeHost(t, ctx, root, bundle)
+	installed := filepath.Join(root, "dev.lithe.test.panel", "1.0.0")
+	before, err := os.Stat(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle.dir = t.TempDir() // Reading the archive would now fail.
+	s := upgradeHost(t, ctx, root, bundle)
+	after, err := os.Stat(installed)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("unchanged package replaced: %v", err)
+	}
+	checkBundledNative(t, ctx, s, "1.0.0", nil)
+}

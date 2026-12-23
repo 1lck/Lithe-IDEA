@@ -126,7 +126,7 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
   ```
 
-  The `.deb` and `.rpm` packages on [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) are owned by the package manager and do not update themselves. To install by hand instead, unpack the Linux `.tar.gz` and run `./install.sh`.
+  `.deb` and `.rpm` packages are no longer published after 0.8.38. If you installed one, run the command above: it tells you how to remove the old package first, and your settings stay. To install by hand, unpack the `.tar.gz` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) and run `./install.sh`.
 - **Build from source / Pre-releases:** Check the [Releases](https://github.com/1lck/Lithe-IDEA/releases) notes, or follow [Develop Lithe](#develop-lithe) below.
 
 <details>

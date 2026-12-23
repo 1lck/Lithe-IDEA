@@ -52,7 +52,6 @@ BUILT_AT="${BUILD_TIMESTAMP/T/ }"
 BUILT_AT="${BUILT_AT%Z} UTC"
 TITLE="Lithe Desktop AutoBuild — 构建自 $BUILT_AT"
 V="$DESKTOP_VERSION"
-NATIVE_VERSION="${V/-autobuild./~autobuild.}"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
@@ -78,8 +77,8 @@ cat > "$NOTES" <<EOF
 - macOS（Intel）：\`lithe-$V-darwin-amd64.dmg\`，或 \`lithe-$V-darwin-amd64.zip\`
 - macOS（Apple 芯片）：\`lithe-$V-darwin-arm64.dmg\`，或 \`lithe-$V-darwin-arm64.zip\`
 - Windows x64：安装程序 \`lithe-$V-windows-amd64-setup.exe\`，或免安装的 \`lithe-$V-windows-amd64.zip\`
-- Linux x64：[\`lithe_${NATIVE_VERSION}_amd64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_amd64.deb)、[\`lithe-$NATIVE_VERSION-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.x86_64.rpm)，或 [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
-- Linux ARM64：[\`lithe_${NATIVE_VERSION}_arm64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_arm64.deb)、[\`lithe-$NATIVE_VERSION-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.aarch64.rpm)，或 [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
+- Linux x64：[\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)，解压后运行其中的 \`./install.sh\`
+- Linux ARM64：[\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)，解压后运行其中的 \`./install.sh\`
 
 每个文件都有同名的 \`.sha256\` 校验文件。
 
@@ -105,8 +104,8 @@ This is the latest automatic build of Lithe Desktop. The links below follow the 
 - macOS (Intel): \`lithe-$V-darwin-amd64.dmg\`, or \`lithe-$V-darwin-amd64.zip\`
 - macOS (Apple silicon): \`lithe-$V-darwin-arm64.dmg\`, or \`lithe-$V-darwin-arm64.zip\`
 - Windows x64: the installer \`lithe-$V-windows-amd64-setup.exe\`, or the portable \`lithe-$V-windows-amd64.zip\`
-- Linux x64: [\`lithe_${NATIVE_VERSION}_amd64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_amd64.deb), [\`lithe-$NATIVE_VERSION-1.x86_64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.x86_64.rpm), or [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)
-- Linux ARM64: [\`lithe_${NATIVE_VERSION}_arm64.deb\`]($DOWNLOAD_URL/lithe_${NATIVE_VERSION}_arm64.deb), [\`lithe-$NATIVE_VERSION-1.aarch64.rpm\`]($DOWNLOAD_URL/lithe-$NATIVE_VERSION-1.aarch64.rpm), or [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)
+- Linux x64: [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz); unpack it and run \`./install.sh\`
+- Linux ARM64: [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz); unpack it and run \`./install.sh\`
 
 Every file has a \`.sha256\` checksum file of the same name.
 
