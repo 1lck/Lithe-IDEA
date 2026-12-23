@@ -311,14 +311,14 @@ func (s *Service) applyEdits(ctx context.Context, ref ContextRef, documentID str
 		return nil, refusal
 	}
 	if documentID == "" || expected < 0 {
-		return nil, failure(codeInvalidParams, "documentID and expectedVersion are required.")
+		return nil, failure(CodeInvalidParams, "documentID and expectedVersion are required.")
 	}
 	if len(edits) > maxEditsPerBatch {
 		return nil, failure(CodeLimitExceeded, "A batch holds at most 1000 edits.")
 	}
 	for _, edit := range edits {
 		if !validRange(edit.Range) || !utf8.ValidString(edit.Text) {
-			return nil, failure(codeInvalidParams, "An edit has an invalid range or text.")
+			return nil, failure(CodeInvalidParams, "An edit has an invalid range or text.")
 		}
 	}
 	result, err := s.workbench.Edit(ctx, workspace.Path, EditRequest{DocumentID: documentID, ExpectedVersion: expected, Edits: edits})
@@ -375,7 +375,7 @@ func (s *Service) handleEditorReplaceSelections(ctx context.Context, params json
 		return nil, invalidParams(err)
 	}
 	if len(request.Selections) == 0 || (len(request.Replacements) != 1 && len(request.Replacements) != len(request.Selections)) {
-		return nil, failure(codeInvalidParams, "Give one replacement for all selections or one for each.")
+		return nil, failure(CodeInvalidParams, "Give one replacement for all selections or one for each.")
 	}
 	edits := make([]RangeEdit, len(request.Selections))
 	for i, selection := range request.Selections {
@@ -420,12 +420,12 @@ func (s *Service) handleEditorOpen(ctx context.Context, params json.RawMessage) 
 	}
 	path, err := s.resolveResource(caller.PluginID, workspace, request.Resource)
 	if err != nil {
-		return nil, failure(codeInvalidParams, "The resource is not a path inside the workspace.")
+		return nil, failure(CodeInvalidParams, "The resource is not a path inside the workspace.")
 	}
 	open := OpenRequest{Path: path, Background: request.Activation == "background"}
 	if request.Range != nil {
 		if !validRange(*request.Range) {
-			return nil, failure(codeInvalidParams, "The range is invalid.")
+			return nil, failure(CodeInvalidParams, "The range is invalid.")
 		}
 		start := request.Range.Start
 		open.Caret = &start
@@ -451,11 +451,11 @@ func (s *Service) handleWindowMessage(ctx context.Context, params json.RawMessag
 		return nil, refusal
 	}
 	if n := utf8.RuneCountInString(request.Text); n == 0 || n > maxMessageText || len(request.Actions) > maxMessageCount {
-		return nil, failure(codeInvalidParams, "A message has 1 to 2000 characters and at most 3 actions.")
+		return nil, failure(CodeInvalidParams, "A message has 1 to 2000 characters and at most 3 actions.")
 	}
 	for _, action := range request.Actions {
 		if n := utf8.RuneCountInString(action); n == 0 || n > maxMessageAction {
-			return nil, failure(codeInvalidParams, "An action has 1 to 40 characters.")
+			return nil, failure(CodeInvalidParams, "An action has 1 to 40 characters.")
 		}
 	}
 	release, limited := s.messages.admit(caller.PluginID)

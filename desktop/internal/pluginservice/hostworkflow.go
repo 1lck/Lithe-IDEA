@@ -376,7 +376,7 @@ func managedRequest(ctx context.Context, p workflowParams, transport *http.Trans
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, p.Method, p.URL, strings.NewReader(p.Body))
 	if err != nil {
-		return nil, failure(codeInvalidParams, "The HTTP request could not be created.")
+		return nil, failure(CodeInvalidParams, "The HTTP request could not be created.")
 	}
 	for key, value := range p.Headers {
 		request.Header.Set(key, value)
@@ -727,7 +727,7 @@ func workflowFailure(err error) *pluginhost.Failure {
 	var coreErr *core.Error
 	if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
 		switch coreErr.Details {
-		case codeInvalidParams, CodeUnsupportedOption:
+		case CodeInvalidParams, CodeUnsupportedOption:
 			return failure(coreErr.Details, coreErr.Message)
 		}
 	}

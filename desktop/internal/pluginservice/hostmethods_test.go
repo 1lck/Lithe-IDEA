@@ -369,7 +369,7 @@ func TestCredentialsHandlersUseThePluginNamespace(t *testing.T) {
 	if result, refusal := respond(t, service, "b", "credentials/get", `{"key":"db.main"}`); refusal != nil || result != nil {
 		t.Fatalf("another plugin read the secret: %s %+v", result, refusal)
 	}
-	if _, refusal := respond(t, service, "a", "credentials/get", `{"key":"db.main","extra":1}`); refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if _, refusal := respond(t, service, "a", "credentials/get", `{"key":"db.main","extra":1}`); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("unknown param: %+v", refusal)
 	}
 	if _, refusal := respond(t, service, "a", "credentials/delete", `{"key":"db.main"}`); refusal != nil {

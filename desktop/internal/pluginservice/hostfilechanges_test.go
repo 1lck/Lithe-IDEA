@@ -127,7 +127,7 @@ func TestFileChangesRefuseAnotherRootAndPassTheWindowsCode(t *testing.T) {
 			method = "workspace/copy"
 		}
 		_, refusal := respond(t, service, "a", method, `{`+contextJSONOf(workspace)+`,`+params+`}`)
-		if refusal == nil || refusal.Code != codeInvalidParams {
+		if refusal == nil || refusal.Code != CodeInvalidParams {
 			t.Fatalf("%s in another root = %+v", method, refusal)
 		}
 	}
@@ -148,8 +148,8 @@ func TestChangeErrorMapsCoreCodes(t *testing.T) {
 	}{
 		{&core.Error{Code: core.CodeEntryExists, Message: "Entry exists"}, CodeAlreadyExists},
 		{&core.Error{Code: core.CodeEntryNotFound, Message: "Entry does not exist"}, CodeNotFound},
-		{&core.Error{Code: core.CodeInvalidRequest, Message: "The target cannot be inside the entry"}, codeInvalidParams},
-		{&core.Error{Code: core.CodePermissionDenied, Message: "Entry is outside the workspace"}, codeInvalidParams},
+		{&core.Error{Code: core.CodeInvalidRequest, Message: "The target cannot be inside the entry"}, CodeInvalidParams},
+		{&core.Error{Code: core.CodePermissionDenied, Message: "Entry is outside the workspace"}, CodeInvalidParams},
 		{&core.Error{Code: core.CodeUnknown, Message: "Could not create the entry"}, CodeFailed},
 		{errors.New("disk full"), CodeFailed},
 	} {

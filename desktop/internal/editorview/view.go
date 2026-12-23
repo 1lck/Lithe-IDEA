@@ -737,7 +737,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	line = min(max(line, 0), v.text.LineCount()-1)
 	v.expandDocBlockAtLine(line)
-	start, end := v.text.LineStart(line), v.text.LineEnd(line)
+	start, end := v.text.LineStart(line), v.lineContentEnd(line)
 	v.anchor, v.caret = start, start
 	if wholeLine {
 		v.caret = end

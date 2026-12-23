@@ -124,7 +124,7 @@ func (s *Service) handleRegisterSearchProvider(ctx context.Context, params json.
 	}
 	title := strings.TrimSpace(request.Title)
 	if title == "" {
-		return nil, failure("plugin.host.invalidParams", "A search provider title must be non-empty.")
+		return nil, failure(CodeInvalidParams, "A search provider title must be non-empty.")
 	}
 
 	binding := &searchProviderBinding{

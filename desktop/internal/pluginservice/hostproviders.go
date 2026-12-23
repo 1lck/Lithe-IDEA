@@ -221,7 +221,7 @@ func editorProviderDecodeFailure(err error) *pluginhost.Failure {
 		}
 		return &pluginhost.Failure{Code: CodeUnsupportedOption, Message: coreErr.Message, Details: details}
 	}
-	return failure(codeInvalidParams, err.Error())
+	return failure(CodeInvalidParams, err.Error())
 }
 
 // publishEditorProvider commits both owners and the resource together. Lock order is context,

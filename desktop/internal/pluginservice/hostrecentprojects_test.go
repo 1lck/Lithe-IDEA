@@ -85,7 +85,7 @@ func TestRecentProjectsRefuseUnknownFieldsAndPassTheWindowsFailure(t *testing.T)
 	}
 	_, refusal := respond(t, service, "a", "workspace/recentProjects.edit",
 		`{"operations":[{"op":"remove","paths":["/p/a"]}],"capacity":50}`)
-	if refusal == nil || refusal.Code != codeInvalidParams {
+	if refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("unknown option = %+v", refusal)
 	}
 	if len(host.recentEdits) != 0 {
