@@ -829,6 +829,7 @@ var payloadOnlyCommands = map[string]bool{
 	"terminal.parseLinkTarget":                true,
 	"text.decode":                             true,
 	"text.encode":                             true,
+	"toolchains.resolveConsumerPreferences":   true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,
 	"workspace.orderEntries":                  true,

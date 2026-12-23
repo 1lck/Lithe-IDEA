@@ -179,11 +179,12 @@ func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, kernel Kerne
 	if err != nil {
 		return nil, err
 	}
+	consumer := buildConsumerID(instance)
 	runtimes := make(map[string]buildExecution, len(invocation.RuntimeDependencies))
 	views := make([]buildRuntimeView, 0, len(invocation.RuntimeDependencies)+1)
 	resolve := func(name string, candidates []core.BuildExecutableCandidate, minimum string) (buildExecution, bool) {
 		view := buildRuntimeView{name: name}
-		resolved, err := a.resolveBuildCandidates(ctx, p, instance.Root, candidates, minimum, messages, runtimes)
+		resolved, err := a.resolveBuildCandidates(ctx, kernel, p, consumer, instance.Root, candidates, minimum, messages, runtimes, nil)
 		if err != nil {
 			view.failure = err.Error()
 		} else {
