@@ -23,14 +23,15 @@ func TestTerminalBehaviorSwitchesApplyWhenFlipped(t *testing.T) {
 	ctrlVOffered = true
 	t.Cleanup(func() { ctrlVOffered = ctrlV })
 	var changed []TerminalBehavior
-	w := newWindow(NewController(Options{
+	w := terminalTestWindow(Options{
 		TerminalShells: func() ([]localshell.Choice, string) {
 			return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}}, "/bin/zsh"
 		},
 		SetTerminalBehavior: func(behavior TerminalBehavior) { changed = append(changed, behavior) },
-	}), Values{TerminalBehavior: TerminalBehavior{DisableClickMove: true}})
+	}, Values{TerminalBehavior: TerminalBehavior{DisableClickMove: true}})
 	w.sess.page = pageTerminal
 	d := openWindow(t, w)
+	d.terminalSession()
 	language := w.marketLanguage()
 	word := func(key string) string { return i18n.Shared(language, "desktop.settings.terminal."+key) }
 
@@ -74,11 +75,12 @@ func TestCtrlVPasteIsOfferedOffTheMac(t *testing.T) {
 	ctrlV := ctrlVOffered
 	ctrlVOffered = false
 	t.Cleanup(func() { ctrlVOffered = ctrlV })
-	w := newWindow(NewController(Options{
+	w := terminalTestWindow(Options{
 		TerminalShells: func() ([]localshell.Choice, string) { return nil, "" },
-	}), Values{})
+	}, Values{})
 	w.sess.page = pageTerminal
 	d := openWindow(t, w)
+	d.terminalSession()
 	word := func(key string) string { return i18n.Shared(w.marketLanguage(), "desktop.settings.terminal."+key) }
 	if hit := d.hit(word("wordWrap")); hit.Role != gfx.RoleSwitch {
 		t.Fatalf("the word wrap switch is %+v", hit)
@@ -94,11 +96,12 @@ func TestOptionAsMetaIsOfferedOnlyOnTheMac(t *testing.T) {
 	offered := optionAsMetaOffered
 	optionAsMetaOffered = false
 	t.Cleanup(func() { optionAsMetaOffered = offered })
-	w := newWindow(NewController(Options{
+	w := terminalTestWindow(Options{
 		TerminalShells: func() ([]localshell.Choice, string) { return nil, "" },
-	}), Values{})
+	}, Values{})
 	w.sess.page = pageTerminal
 	d := openWindow(t, w)
+	d.terminalSession()
 	word := func(key string) string { return i18n.Shared(w.marketLanguage(), "desktop.settings.terminal."+key) }
 	if hit := d.hit(word("shellIntegration")); hit.Role != gfx.RoleSwitch {
 		t.Fatalf("the shell integration switch is %+v", hit)

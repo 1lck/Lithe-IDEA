@@ -30,6 +30,9 @@ struct Motty {
     LitheTerminalStreamV1 stream;
     int32_t (*wake)(uint64_t);
     int32_t (*emit)(uint64_t, const uint8_t *, uint32_t);
+    uint8_t is_settings;
+    uint32_t settings_help_key;
+    int32_t (*settings_update)(uint64_t, const uint8_t *, uint32_t);
     PaintLayer first, *extra;
 #ifdef VIVA_OP_PAINT_GRID
     VivaGridRun *grid_runs; // reusable scalar scratch, never holds Go pointers
@@ -48,6 +51,9 @@ static inline int32_t host_resize(Motty *m, uint32_t cols, uint32_t rows, uint32
 }
 static inline void host_wake(Motty *m) { (void)TO_HOST(m, m->wake(m->owner)); }
 static inline void host_emit(Motty *m, uint8_t *p, uint32_t len) { (void)TO_HOST(m, m->emit(m->owner, p, len)); }
+static inline int32_t host_settings_update(Motty *m, uint8_t *p, uint32_t len) {
+    return TO_HOST(m, m->settings_update(m->owner, p, len));
+}
 
 // The text span is borrowed synchronously. Build the nested pointers here,
 // rather than passing a Go object containing a pointer into the Go heap.
@@ -108,4 +114,66 @@ static inline VivaStatus paint_batch(Motty *m, VivaCtx ctx, const PaintOp *ops,
     }
     return VIVA_OK;
 }
+
+typedef struct {
+    uint32_t offset, len;
+} SettingsSpan;
+
+typedef struct {
+    SettingsSpan title, badge;
+    SettingsSpan shell_title, shell_help, shell_label;
+    SettingsSpan behavior_title;
+    SettingsSpan shell_integration, shell_integration_help;
+    SettingsSpan click_move, click_move_help;
+    SettingsSpan option_as_meta, option_as_meta_help;
+    SettingsSpan ctrl_v_paste, ctrl_v_paste_help;
+    SettingsSpan word_wrap, word_wrap_help;
+    SettingsSpan scrollback_title, scrollback_help, scrollback_lines;
+    SettingsSpan scrollback_less, scrollback_more, scrollback_default, scrollback_text;
+    SettingsSpan cursor_title, cursor_help;
+    SettingsSpan cursor_shape_label, cursor_shape_opts[3];
+    SettingsSpan cursor_thickness_label, cursor_thickness_opts[3];
+    VivaColor text_color, muted_color, card_color, line_color, accent_color, badge_color;
+    int32_t shell_index;
+    int32_t cursor_shape_index;
+    int32_t cursor_thickness_index;
+    uint8_t shells_loaded;
+    uint8_t shell_integration_on;
+    uint8_t click_move_on;
+    uint8_t option_as_meta_offered;
+    uint8_t option_as_meta_on;
+    uint8_t ctrl_v_offered;
+    uint8_t ctrl_v_on;
+    uint8_t word_wrap_on;
+    uint8_t scrollback_can_less;
+    uint8_t scrollback_can_more;
+    uint8_t scrollback_can_default;
+    uint8_t scrollback_sync_text;
+} SettingsModel;
+
+typedef struct {
+    uint8_t shell_changed;
+    int32_t shell_index;
+    uint8_t shell_integration_changed, shell_integration_on;
+    uint8_t click_move_changed, click_move_on;
+    uint8_t option_as_meta_changed, option_as_meta_on;
+    uint8_t ctrl_v_changed, ctrl_v_on;
+    uint8_t word_wrap_changed, word_wrap_on;
+    uint8_t scrollback_less_clicked;
+    uint8_t scrollback_more_clicked;
+    uint8_t scrollback_default_clicked;
+    uint8_t scrollback_text_changed;
+    uint8_t scrollback_text_submitted;
+    uint8_t scrollback_text_focused;
+    uint8_t cursor_shape_changed;
+    int32_t cursor_shape_index;
+    uint8_t cursor_thickness_changed;
+    int32_t cursor_thickness_index;
+} SettingsEvents;
+
+VivaStatus declare_settings(Motty *m, VivaCtx ctx, const SettingsModel *model,
+                            const char *strings, uint32_t strings_len,
+                            const SettingsSpan *shell_opts, uint32_t shell_count,
+                            SettingsEvents *events, char *text_out, uint32_t text_cap,
+                            uint32_t *text_len);
 #endif

@@ -20,6 +20,7 @@ var searchID = gfx.Item(1)
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view() {
 	w.checkRestoredPluginPage()
+	w.checkTerminalPageAvailability()
 	defer w.notePage()
 	// The language list and the help open over the page, on a layer of their own.
 	ui.PopupLayer(1)
@@ -41,6 +42,7 @@ func (w *window) view() {
 	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
+	w.endTerminalSettings()
 }
 
 // keys gives Escape its meaning of Cancel, or of emptying the search while the search has
@@ -431,7 +433,7 @@ func (w *window) content() {
 			w.trustedLocationsPage()
 		case w.sess.page == pageRemoteWorkspace && w.toolchains.prefs.available():
 			w.remoteWorkspacePage()
-		case w.sess.page == pageTerminal && w.ctrl.opts.TerminalShells != nil:
+		case w.sess.page == pageTerminal && w.ctrl.opts.OpenTerminalSettings != nil:
 			w.terminalPage()
 		case w.sess.page == pageSearch:
 			w.searchPage()
@@ -971,6 +973,9 @@ func (w *window) footer() {
 			w.setTerminalShell("", true)
 			w.setTerminalBehavior(TerminalBehavior{}, true)
 			w.resetWorkbenchPreferences()
+			// A reset also discards an uncommitted draft inside the native view,
+			// even if the stored value was already the default.
+			w.closeTerminalSettings()
 			w.fontEdit = fontEditState{}
 			w.setFonts(fontprefs.Default(), true)
 			w.setInterfaceWeight(fontprefs.WeightRegular, true)

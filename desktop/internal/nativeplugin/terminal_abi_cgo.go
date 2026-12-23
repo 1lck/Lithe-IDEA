@@ -15,8 +15,15 @@ typedef struct {
     uint32_t count;
 } TerminalOutputResult;
 
+typedef struct {
+    int32_t status;
+    LitheTerminalSettingsPluginV1 plugin;
+} TerminalSettingsBindResult;
+
 TerminalBindResult lithe_go_terminal_bind(uintptr_t fn, uintptr_t instance, uint64_t binding,
     const uint8_t *selection, uint32_t len, int stream, uint32_t allowed, uint32_t required);
+TerminalSettingsBindResult lithe_go_terminal_settings_bind(uintptr_t fn, uintptr_t instance, uint64_t binding);
+int32_t lithe_go_terminal_settings_configure(uintptr_t fn, uintptr_t instance, const uint8_t *data, uint32_t len);
 int32_t lithe_go_terminal_input(uintptr_t fn, uintptr_t instance, const uint8_t *data, uint32_t len);
 int32_t lithe_go_terminal_viewport(uintptr_t fn, uintptr_t instance, LitheViewportV1 view);
 int32_t lithe_go_terminal_pump(uintptr_t fn, uintptr_t instance, uint32_t events, uint32_t budget_us);
@@ -124,4 +131,29 @@ func goLitheTerminalWrite(owner C.uint64_t, data *C.uint8_t, size C.uint32_t, n 
 //export goLitheTerminalResize
 func goLitheTerminalResize(owner C.uint64_t, cols, rows, width, height C.uint32_t) C.int32_t {
 	return C.int32_t(terminalResize(uint64(owner), uint32(cols), uint32(rows), uint32(width), uint32(height)))
+}
+
+func (s *TerminalSettings) callTerminalSettingsBind(slot *capi.Instance) (terminalSettingsPlugin, error) {
+	result := C.lithe_go_terminal_settings_bind(C.uintptr_t(s.module.terminalSettingsBind),
+		C.uintptr_t(slot.InstancePointer()), C.uint64_t(slot.Owner()))
+	if err := terminalResult("settings_bind", TerminalStatus(result.status)); err != nil {
+		return terminalSettingsPlugin{}, err
+	}
+	p := result.plugin
+	return terminalSettingsPlugin{
+		size:      uint32(p.size),
+		abi:       uint32(p.abi),
+		configure: uintptr(unsafe.Pointer(p.configure)),
+	}, nil
+}
+
+func terminalSettingsConfigure(fn, instance uintptr, config []byte) error {
+	rc := C.lithe_go_terminal_settings_configure(C.uintptr_t(fn), C.uintptr_t(instance),
+		(*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(config))), C.uint32_t(len(config)))
+	return terminalResult("configure", TerminalStatus(rc))
+}
+
+//export goLitheTerminalSettingsUpdate
+func goLitheTerminalSettingsUpdate(owner C.uint64_t, data *C.uint8_t, size C.uint32_t) C.int32_t {
+	return C.int32_t(terminalSettingsUpdate(uint64(owner), (*byte)(unsafe.Pointer(data)), uint32(size)))
 }

@@ -60,3 +60,22 @@ TerminalOutputResult lithe_go_terminal_output(uintptr_t fn, uintptr_t instance, 
     result.status = TERMINAL_FN(LitheTerminalExtrasV1, copy)((void *)instance, dst, capacity, &result.count);
     return result;
 }
+
+static int32_t terminal_settings_update(uint64_t binding, const uint8_t *patch, uint32_t len) {
+    return goLitheTerminalSettingsUpdate(binding, (uint8_t *)patch, len);
+}
+
+TerminalSettingsBindResult lithe_go_terminal_settings_bind(uintptr_t fn, uintptr_t instance, uint64_t binding) {
+    const LitheTerminalSettingsHostV1 host = {
+        .size = sizeof host, .abi = LITHE_TERM_ABI, .binding = binding,
+        .update = terminal_settings_update,
+    };
+    TerminalSettingsBindResult result = {0};
+    __typeof__(&lithe_native_terminal_settings_bind_v1) bind = (__typeof__(bind))fn;
+    result.status = bind((void *)instance, &host, sizeof result.plugin, &result.plugin);
+    return result;
+}
+
+int32_t lithe_go_terminal_settings_configure(uintptr_t fn, uintptr_t instance, const uint8_t *data, uint32_t len) {
+    return TERMINAL_FN(LitheTerminalSettingsPluginV1, configure)((void *)instance, data, len);
+}

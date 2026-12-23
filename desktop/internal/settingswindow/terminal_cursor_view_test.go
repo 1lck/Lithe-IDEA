@@ -15,14 +15,15 @@ import (
 // page, and each choice reaches the settings owner at once with the other half kept.
 func TestTerminalCursorChoicesApplyWhenChosen(t *testing.T) {
 	var changed [][2]string
-	w := newWindow(NewController(Options{
+	w := terminalTestWindow(Options{
 		TerminalShells: func() ([]localshell.Choice, string) {
 			return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}}, "/bin/zsh"
 		},
 		SetTerminalCursor: func(shape, thickness string) { changed = append(changed, [2]string{shape, thickness}) },
-	}), Values{TerminalCursorShape: "beam", TerminalCursorThickness: CursorThicknessThin})
+	}, Values{TerminalCursorShape: "beam", TerminalCursorThickness: CursorThicknessThin})
 	w.sess.page = pageTerminal
 	d := openWindow(t, w)
+	d.terminalSession()
 	language := w.marketLanguage()
 	word := func(key string) string { return i18n.Shared(language, "desktop.settings.terminal."+key) }
 
