@@ -89,7 +89,7 @@ func runKeymapImport(ctx context.Context, work *keymapImportWork) (keymapImportR
 			return result, err
 		}
 	}
-	result.Preview, err = keymapimport.Parse(work.Format, result.Snapshot.Content(), keymapCatalog(work.Current, activeKeymapChanges(work.State, work.Current)))
+	result.Preview, err = keymapimport.Parse(ctx, work.Format, result.Snapshot.Content(), keymapCatalog(work.Current, activeKeymapChanges(work.State, work.Current)))
 	if err != nil || !work.Apply {
 		return result, err
 	}

@@ -216,6 +216,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"git.workspaceHistoryMerge",
 		"keymap.analyzeConflicts",
 		"keymap.modifierGestureStep",
+		"keymap.planImportBindings",
 		"keymap.schemes.reduce",
 		"keymap.workbenchActions",
 		"lsp.activationPolicy",

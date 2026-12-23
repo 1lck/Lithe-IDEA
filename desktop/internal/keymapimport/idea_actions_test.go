@@ -25,7 +25,7 @@ func TestIDEANavigationAndDebugActionsImport(t *testing.T) {
 				t.Fatalf("mapped action %s is absent from Keymap", target)
 			}
 			content := fmt.Sprintf(`<keymap><action id="%s"><keyboard-shortcut first-keystroke="ctrl alt J"/></action></keymap>`, source)
-			p, err := Parse("idea", content, []Action{{ID: target}})
+			p, err := Parse(t.Context(), "idea", content, []Action{{ID: target}})
 			if err != nil || !reflect.DeepEqual(p.Proposal[target], []string{"ctrl+alt+j"}) || len(p.Skipped) != 0 {
 				t.Fatalf("proposal=%+v error=%v", p, err)
 			}
@@ -38,7 +38,7 @@ func TestIDEASearchAliasesMergeDistinctKeys(t *testing.T) {
 		`<action id="GotoFile"><keyboard-shortcut first-keystroke="ctrl N"/></action><action id="SearchEverywhere"><keyboard-shortcut first-keystroke="ctrl alt G"/></action>`,
 		`<action id="GotoFile"/><action id="SearchEverywhere"><keyboard-shortcut first-keystroke="ctrl alt G"/></action>`,
 	} {
-		p, err := Parse("idea", "<keymap>"+actions+"</keymap>", []Action{{ID: "search.everywhere"}})
+		p, err := Parse(t.Context(), "idea", "<keymap>"+actions+"</keymap>", []Action{{ID: "search.everywhere"}})
 		want := 1
 		if strings.Contains(actions, "ctrl N") {
 			want = 2
@@ -51,7 +51,7 @@ func TestIDEASearchAliasesMergeDistinctKeys(t *testing.T) {
 
 func TestIDEAMixedMouseAndKeyboardBindings(t *testing.T) {
 	content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="meta alt button1"/><keyboard-shortcut first-keystroke="meta T"/></action></keymap>`
-	p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation}, {ID: "git.updateBranch", Keys: []string{"meta+t"}}})
+	p, err := Parse(t.Context(), "idea", content, []Action{{ID: shortcuts.Implementation}, {ID: "git.updateBranch", Keys: []string{"meta+t"}}})
 	if err != nil || !reflect.DeepEqual(p.Proposal[shortcuts.Implementation], []string{"meta+t"}) || len(p.Displaced) != 1 || p.Displaced[0].ID != "git.updateBranch" || len(p.Skipped) != 1 || p.Skipped[0].Reason != "binding_unsupported_key" {
 		t.Fatalf("proposal=%+v error=%v", p, err)
 	}
@@ -59,7 +59,7 @@ func TestIDEAMixedMouseAndKeyboardBindings(t *testing.T) {
 
 func TestIDEAMouseOnlyActionSkipsWholeAction(t *testing.T) {
 	content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="meta alt button1"/></action></keymap>`
-	p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation, Keys: []string{"alt+meta+b"}}})
+	p, err := Parse(t.Context(), "idea", content, []Action{{ID: shortcuts.Implementation, Keys: []string{"alt+meta+b"}}})
 	if err != nil || len(p.Imported) != 0 || len(p.Proposal) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Reason != "unsupported_key" {
 		t.Fatalf("proposal=%+v error=%v", p, err)
 	}
@@ -84,7 +84,7 @@ func TestIDEAMouseButtonsImportWithAModifier(t *testing.T) {
 		{"ctrl button6", ""},
 	} {
 		content := `<keymap><action id="GotoImplementation"><mouse-shortcut keystroke="` + test.keystroke + `"/></action></keymap>`
-		p, err := Parse("idea", content, []Action{{ID: shortcuts.Implementation}})
+		p, err := Parse(t.Context(), "idea", content, []Action{{ID: shortcuts.Implementation}})
 		if err != nil {
 			t.Fatalf("%q: %v", test.keystroke, err)
 		}

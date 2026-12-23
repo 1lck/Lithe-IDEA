@@ -41,7 +41,7 @@ func TestBuiltinKeymapImportShortcutsWorkAndSurviveReload(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			preview, err := keymapimport.Parse(source.format, snapshot.Content(), catalog)
+			preview, err := keymapimport.Parse(t.Context(), source.format, snapshot.Content(), catalog)
 			if err != nil || len(preview.Imported) != 1 || len(preview.Conflicts) != 0 {
 				t.Fatalf("preview=%+v error=%v", preview, err)
 			}
