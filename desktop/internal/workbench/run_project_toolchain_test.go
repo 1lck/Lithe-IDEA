@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -239,18 +240,31 @@ func TestBuildProjectToolchainRuntimeExecutables(t *testing.T) {
 		}
 	})
 
-	t.Run("oversized local toolchains json fails closed at 1 MiB limit", func(t *testing.T) {
+	t.Run("local toolchains json enforces 1 MiB limit with ErrTooLarge", func(t *testing.T) {
 		client := core.NewClient()
 		h, p := newProjectToolchainHarness(t, &testKernel{Client: client}, client, manifest)
-		oversized := make([]byte, maxLocalToolchainsDocumentBytes+1)
-		for i := range oversized {
-			oversized[i] = ' '
+		prefix := `{"version":1,"toolchains":{}}`
+		padded := func(size int) []byte {
+			buf := make([]byte, size)
+			copy(buf, prefix)
+			for i := len(prefix); i < size; i++ {
+				buf[i] = ' '
+			}
+			return buf
 		}
-		writeLocalToolchainsFile(t, p.root, oversized)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); err == nil {
-			t.Fatal("oversized .lithe/toolchains/local.json (> 1 MiB) must fail closed")
+
+		// Exact 1 MiB valid JSON is accepted.
+		writeLocalToolchainsFile(t, p.root, padded(maxLocalToolchainsDocumentBytes))
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); err != nil {
+			t.Fatalf("1 MiB valid .lithe/toolchains/local.json failed: %v", err)
+		}
+
+		// 1 MiB + 1 byte valid JSON fails closed with configfile.ErrTooLarge.
+		writeLocalToolchainsFile(t, p.root, padded(maxLocalToolchainsDocumentBytes+1))
+		if _, err := h.app.resolveBuildExecutableWithTools(ctx, h.app.kernel, p, instance, h.app.text.Build, nil); !errors.Is(err, configfile.ErrTooLarge) {
+			t.Fatalf("err = %v, want configfile.ErrTooLarge for %d-byte local toolchains json", err, maxLocalToolchainsDocumentBytes+1)
 		}
 	})
 }
@@ -269,6 +283,8 @@ func TestNormalizeProjectToolchainPath(t *testing.T) {
 		{"nested/child/", "nested/child"},
 		{"nested/child///", "nested/child"},
 		{"nested/child", "nested/child"},
+		{"/nested/", "/nested"},
+		{"nested/../other/", "nested/../other"},
 	}
 	for _, tc := range cases {
 		if got := normalizeProjectToolchainPath(tc.input); got != tc.want {
