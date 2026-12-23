@@ -505,8 +505,8 @@ jobs:
           if-no-files-found: error
 
   # Measures the exact Viva and Core this run ships against the previous release, on Linux only.
-  # Regressions are warnings with their source; the report is published with the release. Neither
-  # they nor a failure to measure stops the release.
+  # Regressions are warnings with their source; the job prints the report in its log and on the run's
+  # summary page before publish starts. Neither they nor a failure to measure stops the release.
   performance:
     name: Compare release performance
     if: ${{ !inputs.feed_only }}
@@ -694,27 +694,6 @@ jobs:
             exit 1
           fi
           gh release upload "$RELEASE_TAG" signed/official-plugins.lock.json "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-
-      - name: Download the performance report
-        continue-on-error: true
-        uses: actions/download-artifact@v8
-        with:
-          name: release-performance
-          path: performance
-
-      - name: Publish the performance report
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          if [[ ! -s performance/report.md ]]; then
-            echo '::warning::This release has no performance report; see the "Compare release performance" job.'
-            exit 0
-          fi
-          report="lithe-$DESKTOP_VERSION-performance.md"
-          mv performance/report.md "$report"
-          gh release upload "$RELEASE_TAG" "$report" --repo "$GITHUB_REPOSITORY" --clobber
 
   # The stable feed is signed apart from the packaging and the release: this job alone is given
   # the private key, and it runs once the release holds the packages the feed points to. With

@@ -340,8 +340,8 @@ therefore has to read the report before the release is announced. To read it
 before anything is published, run an authorized preflight with
 `publish=false`.
 
-1. Open the run summary, or `lithe-<version>-performance.md` on the release.
-   Record the number of warnings of each source in the release report to the
+1. Open the run summary page or the job log; the report is printed in both
+   and is not attached to the release. Record the number of warnings of each source in the release report to the
    user. Do not say performance is unchanged when the job failed or when
    scenarios are listed under "本版没有测到".
 2. Follow each warning by its source:

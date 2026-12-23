@@ -181,6 +181,7 @@ function run(options) {
   const names = { base: options['base-name'], head: options['head-name'] };
   const markdown = render({ names, base, head, updates, first, warnings, unconfirmed, repository: process.env.GITHUB_REPOSITORY });
   writeFileSync(join(out, 'report.md'), markdown);
+  console.log(`\n${markdown}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
   // GitHub shows ten annotations of a step; the report has them all.
   for (const item of warnings.slice(0, 9)) {

@@ -90,7 +90,7 @@ test('the report names every warning with its source, the updates and what was n
   assert.match(text, /compare\/a{40}\.\.\.b{40}/);
 });
 
-test('a release measures what it ships, publishes the report and is never stopped by it', () => {
+test('a release measures what it ships before publishing and is never stopped by it', () => {
   const yaml = readFileSync(join(root, '.github/workflows/desktop-release.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = Object.fromEntries(yaml.split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/).map(text => [text.trim().split(':')[0], text]));
   assert.match(jobs.performance, /runs-on: ubuntu-22\.04/);
@@ -99,6 +99,8 @@ test('a release measures what it ships, publishes the report and is never stoppe
   assert.match(jobs.performance, /release-bench\.mjs/);
   assert.match(jobs.publish, /needs:[\s\S]*- performance\n/);
   assert.doesNotMatch(jobs.publish.match(/\n    if: .*/)[0], /performance/);
+  // The report is printed by CI and stays out of the release users see.
+  assert.doesNotMatch(jobs.publish, /report\.md|release-performance/);
   // publish merges every desktop-* artifact into the verified package set.
   assert.doesNotMatch(jobs.performance, /name: desktop-/);
   const priority = readFileSync(join(root, 'scripts/ci/common/release-priority.mjs'), 'utf8');
