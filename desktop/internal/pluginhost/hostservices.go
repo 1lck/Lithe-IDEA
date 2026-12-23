@@ -11,7 +11,8 @@ import (
 )
 
 // MethodPrefix is the namespace every host service method lives in. Grants in a
-// start request use full method names rather than service names.
+// start request may be service-level names or full method names as declared by
+// Core's `plugins.hostApi.describe` catalog.
 const MethodPrefix = "lithe/host/"
 
 // RequestTimeout is the deadline a machine host request gets. User-choice

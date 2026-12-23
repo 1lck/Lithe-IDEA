@@ -119,6 +119,9 @@ type Service struct {
 	Contexts *WorkspaceContexts
 	// ContextIssue records a failed relay refresh or workspace notification.
 	ContextIssue func(context.Context, error)
+	// BackendIssue records a plugin backend event-loop failure other than a host-initiated stop.
+	// Production always wires the owning log boundary before starting any backend.
+	BackendIssue func(context.Context, error)
 	// contextsNotifyMu serializes relay refresh and didChangeContexts delivery
 	// with backend activation, and guards both revision trackers.
 	contextsNotifyMu        sync.Mutex

@@ -735,7 +735,10 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 			case EventExit:
 				return nil
 			case EventHostRequest:
-				id := hostRequestID(event)
+				id, err := hostRequestID(event)
+				if err != nil {
+					return err
+				}
 				if id == "" {
 					return errors.New("pluginbackend: a host request carries no identifier")
 				}
@@ -743,7 +746,14 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 					return r.answer(answerCtx, session, event)
 				})
 			case EventHostRequestCancelled:
-				answers.cancel(hostRequestID(event))
+				id, err := hostRequestID(event)
+				if err != nil {
+					return err
+				}
+				if id == "" {
+					return errors.New("pluginbackend: a host request cancellation carries no identifier")
+				}
+				answers.cancel(id)
 			default:
 				if observe != nil {
 					observe(event)
@@ -758,13 +768,19 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 const EventHostRequestCancelled = "hostRequestCancelled"
 
 // hostRequestID reads the identifier a hostRequest or hostRequestCancelled event
-// carries.
-func hostRequestID(event core.BackendEvent) string {
+// carries. It returns a fixed error on invalid JSON so malformed payloads are
+// never echoed into logs.
+func hostRequestID(event core.BackendEvent) (string, error) {
+	if len(event.Result) == 0 {
+		return "", nil
+	}
 	var payload struct {
 		HostRequestID string `json:"hostRequestID"`
 	}
-	_ = json.Unmarshal(event.Result, &payload)
-	return payload.HostRequestID
+	if err := json.Unmarshal(event.Result, &payload); err != nil {
+		return "", fmt.Errorf("pluginbackend: invalid %s payload", event.Type)
+	}
+	return payload.HostRequestID, nil
 }
 
 // answerGroup runs the answers of one Serve call.
@@ -870,7 +886,7 @@ func (r *Runner) answer(ctx context.Context, session Session, event core.Backend
 	switch {
 	case authErr != nil:
 		// log-exempt: 用户取消：会话结束或后端取消请求时中止宿主 API 授权核验。
-		if ctx.Err() != nil && errors.Is(authErr, context.Canceled) {
+		if errors.Is(ctx.Err(), context.Canceled) && errors.Is(authErr, context.Canceled) {
 			receiptErr = ctx.Err()
 			return ctx.Err()
 		}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -522,9 +523,9 @@ func TestServeRefusesUnauthorizedAndMismatchedServiceHostRequests(t *testing.T) 
 		got[a.requestID] = a
 	}
 	for id, wantCode := range map[string]string{
-		"req-spoof":        "plugin.host.unavailable",
+		"req-spoof":        pluginhost.CodeUnavailable,
 		"req-denied":       pluginhost.CodePermissionDenied,
-		"req-empty-method": "plugin.host.unavailable",
+		"req-empty-method": pluginhost.CodeUnavailable,
 	} {
 		ans, ok := got[id]
 		if !ok || ans.failure == nil || ans.failure.Code != wantCode {
@@ -717,6 +718,147 @@ func TestServeDeniesAndReportsWhenHostAPIAuthorizeFails(t *testing.T) {
 		}
 		if calls != 0 || reported != 0 || len(kernel.answered) != 0 {
 			t.Fatalf("cancel side effects: calls=%d reported=%d answered=%d", calls, reported, len(kernel.answered))
+		}
+	})
+
+	t.Run("deadline exceeded with canceled authorize error is logged and denied", func(t *testing.T) {
+		var calls int
+		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+		kernel := &fakeKernel{
+			authorizeFn: func(context.Context, string, string, []string) (core.PluginHostAPIAuthorization, error) {
+				return core.PluginHostAPIAuthorization{}, context.Canceled
+			},
+		}
+		runner := New(kernel, newServices(&calls))
+		var reported int
+		var gotErr error
+		runner.SetHostAPIFailed(func(_ context.Context, stage string, err error) {
+			if stage == HostAPIStageAuthorize {
+				reported++
+				gotErr = err
+			}
+		})
+		if err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, core.BackendEvent{
+			Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-deadline-cancel","service":"workspace","params":{}}`),
+		}); err != nil {
+			t.Fatalf("answer: %v", err)
+		}
+		if calls != 0 {
+			t.Fatalf("handler ran %d times on deadline+cancel", calls)
+		}
+		if reported != 1 || !errors.Is(gotErr, context.Canceled) {
+			t.Fatalf("reported = %d, err = %v; want 1 report of context.Canceled", reported, gotErr)
+		}
+		if len(kernel.answered) != 1 || kernel.answered[0].failure == nil || kernel.answered[0].failure.Code != pluginhost.CodePermissionDenied {
+			t.Fatalf("answered = %+v, want permissionDenied", kernel.answered)
+		}
+	})
+}
+
+type waitEventsKernel struct {
+	*fakeKernel
+	wait func(ctx context.Context, session string, timeoutMS int) ([]core.BackendEvent, error)
+}
+
+func (k *waitEventsKernel) WaitBackendEvents(ctx context.Context, session string, timeoutMS int) ([]core.BackendEvent, error) {
+	return k.wait(ctx, session, timeoutMS)
+}
+
+func TestServeRejectsMalformedHostRequestAndCancellation(t *testing.T) {
+	const secret = "sentinel-secret-payload-value"
+	for _, tc := range []struct {
+		name      string
+		event     core.BackendEvent
+		wantError string
+	}{
+		{
+			name:      "malformed hostRequest JSON",
+			event:     core.BackendEvent{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "workspace/stat", Result: json.RawMessage(`{"hostRequestID":"` + secret)},
+			wantError: "invalid hostRequest payload",
+		},
+		{
+			name:      "malformed hostRequestCancelled JSON",
+			event:     core.BackendEvent{Type: EventHostRequestCancelled, Result: json.RawMessage(`{"hostRequestID":"` + secret)},
+			wantError: "invalid hostRequestCancelled payload",
+		},
+		{
+			name:      "missing hostRequestCancelled identifier",
+			event:     core.BackendEvent{Type: EventHostRequestCancelled, Result: json.RawMessage(`{}`)},
+			wantError: "cancellation carries no identifier",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &fakeKernel{events: [][]core.BackendEvent{{tc.event}}}
+			err := New(kernel, pluginhost.NewServices()).Serve(t.Context(), Session{ID: "session-1"}, nil)
+			if err == nil {
+				t.Fatalf("Serve returned nil, want error containing %q", tc.wantError)
+			}
+			if !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Serve error = %q, want substring %q", err.Error(), tc.wantError)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("Serve error leaked payload secret: %q", err.Error())
+			}
+		})
+	}
+
+	t.Run("valid hostRequestCancelled cancels in-flight request", func(t *testing.T) {
+		const method = pluginhost.MethodPrefix + "workspace/stat"
+		started := make(chan struct{})
+		cancelled := make(chan struct{})
+		services := pluginhost.NewServices()
+		if err := services.Register(method, func(ctx context.Context, _ json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				close(cancelled)
+				return nil, &pluginhost.Failure{Code: pluginhost.CodeCancelled, Message: "cancelled"}
+			case <-time.After(3 * time.Second):
+				return json.RawMessage(`{}`), nil
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		step := 0
+		kernel := &waitEventsKernel{
+			fakeKernel: &fakeKernel{},
+			wait: func(context.Context, string, int) ([]core.BackendEvent, error) {
+				step++
+				switch step {
+				case 1:
+					return []core.BackendEvent{{
+						Type:   EventHostRequest,
+						Method: method,
+						Result: json.RawMessage(`{"hostRequestID":"req-cancel-me","service":"workspace","params":{}}`),
+					}}, nil
+				case 2:
+					select {
+					case <-started:
+					case <-time.After(3 * time.Second):
+						return nil, errors.New("handler did not start before deadline")
+					}
+					return []core.BackendEvent{{
+						Type:   EventHostRequestCancelled,
+						Result: json.RawMessage(`{"hostRequestID":"req-cancel-me"}`),
+					}}, nil
+				default:
+					select {
+					case <-cancelled:
+					case <-time.After(3 * time.Second):
+						return nil, errors.New("handler was not cancelled before deadline")
+					}
+					return []core.BackendEvent{{Type: EventExit}}, nil
+				}
+			},
+		}
+		if err := New(kernel, services).Serve(t.Context(), Session{ID: "session-1", Granted: []string{method}}, nil); err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+		select {
+		case <-cancelled:
+		default:
+			t.Fatal("in-flight host request was not cancelled")
 		}
 	})
 }
