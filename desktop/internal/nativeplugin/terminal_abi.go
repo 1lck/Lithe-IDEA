@@ -36,6 +36,10 @@ type terminalVivaPlugin struct {
 }
 
 func (m module) checkTerminalViva() error {
+	return m.checkTerminalVivaWith(m.terminalBind)
+}
+
+func (m module) checkTerminalVivaWith(bind uintptr) error {
 	addr, err := symbol(m.handle, terminalVivaSymbol)
 	if err != nil || addr == 0 || addr%unsafe.Alignof(terminalVivaPlugin{}) != 0 {
 		return ErrTerminalViva
@@ -46,7 +50,7 @@ func (m module) checkTerminalViva() error {
 	}
 	// Never borrow a descriptor or entry from a dependency or forwarded DLL.
 	end := addr + uintptr(sizes[1]) - 1
-	if end < addr || !m.ownsSymbols(addr, end, m.open, m.terminalBind) {
+	if end < addr || !m.ownsSymbols(addr, end, m.open, bind) {
 		return ErrTerminalViva
 	}
 	// The loader never unmaps this native address. Inspect the fixed header
@@ -91,7 +95,7 @@ type terminalExtras struct {
 type terminalView struct {
 	size, width, height, visible    uint32
 	abi, widthPX, heightPX, focused uint32
-	scale                           float32
+	scale, originX, originY         float32
 }
 
 var terminalOwners sync.Map // one capi.Owner per mount, never re-enabled
@@ -156,7 +160,8 @@ func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalEx
 
 func (p terminalPlugin) viewport(instance uintptr, v TerminalViewport) error {
 	view := terminalView{size: uint32(unsafe.Sizeof(terminalView{})), abi: terminalABI,
-		width: v.Width, height: v.Height, widthPX: v.WidthPX, heightPX: v.HeightPX, scale: v.Scale}
+		width: v.Width, height: v.Height, widthPX: v.WidthPX, heightPX: v.HeightPX,
+		scale: v.Scale, originX: v.OriginX, originY: v.OriginY}
 	if v.Visible {
 		view.visible = 1
 	}
@@ -296,4 +301,65 @@ func terminalResize(owner uint64, cols, rows, width, height uint32) uintptr {
 		return TerminalInvalid.word()
 	}
 	return cb.stream.Resize(cols, rows, width, height).word()
+}
+
+type terminalSettingsPlugin struct {
+	size, abi uint32
+	configure uintptr
+}
+
+var terminalSettingsOwners sync.Map // one capi.Owner per mount, never re-enabled
+
+type terminalSettingsCallbacks struct {
+	ctx      context.Context
+	slot     *capi.Instance
+	update   func(json.RawMessage) TerminalStatus
+	revoked  atomic.Bool
+	inFlight atomic.Int64
+}
+
+func (cb *terminalSettingsCallbacks) revoke() bool {
+	cb.revoked.Store(true)
+	return cb.inFlight.Load() == 0
+}
+
+func acquireTerminalSettings(owner uint64) *terminalSettingsCallbacks {
+	v, ok := terminalSettingsOwners.Load(owner)
+	if !ok {
+		return nil
+	}
+	cb := v.(*terminalSettingsCallbacks)
+	cb.inFlight.Add(1)
+	if cb.revoked.Load() || cb.ctx.Err() != nil || !cb.slot.Active() {
+		cb.inFlight.Add(-1)
+		return nil
+	}
+	return cb
+}
+
+func terminalSettingsUpdate(owner uint64, data *byte, size uint32) uintptr {
+	cb := acquireTerminalSettings(owner)
+	if cb == nil {
+		return TerminalGone.word()
+	}
+	defer cb.inFlight.Add(-1)
+	if data == nil || size == 0 || size > maxParams {
+		return TerminalInvalid.word()
+	}
+	patch := unsafe.Slice(data, size)
+	if !terminalObject(patch) {
+		return TerminalInvalid.word()
+	}
+	return cb.update(bytes.Clone(patch)).word()
+}
+
+func (s *TerminalSettings) bindTerminalSettings(slot *capi.Instance) (terminalSettingsPlugin, error) {
+	out, err := s.callTerminalSettingsBind(slot)
+	if err != nil {
+		return terminalSettingsPlugin{}, err
+	}
+	if out.size != uint32(unsafe.Sizeof(out)) || out.abi != terminalABI || out.configure == 0 {
+		return terminalSettingsPlugin{}, errors.New("nativeplugin: invalid terminal settings function table")
+	}
+	return out, nil
 }

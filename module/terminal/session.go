@@ -41,6 +41,7 @@ type stream interface {
 type viewport struct {
 	width, height, widthPX, heightPX int
 	visible, focused                 bool
+	originX, originY                 float32
 }
 
 // One instance per owner. All operations, including Motty's synchronous
@@ -56,6 +57,17 @@ type session struct {
 	pending                         []byte
 	blocked, reading, dirty         bool
 	buf, unread                     []byte
+
+	selection        terminalSelection
+	hoverLink        term.Link
+	hoverLinkValid   bool
+	mouseButton      term.MouseEventButton
+	mousePos         term.Position
+	mousePosValid    bool
+	mouseReport      []byte
+	wheelY, wheelX   float32
+	bar              scrollbarState
+	pointerOnSurface bool
 }
 
 func matchesSelection(data []byte) bool {
@@ -81,6 +93,8 @@ func (s *session) viewport(v viewport) int {
 		}
 		// Keep the last good grid during a hidden layout pass.
 		s.view.visible, s.view.focused = false, false
+		s.bar.dragging = false
+		s.pointerOnSurface = false
 		return ok
 	}
 	cols := min(1000, max(2, v.width/cellWidth))
@@ -157,6 +171,9 @@ func (s *session) clear() int {
 	// must not expose that line (or the alternate buffer) in a snapshot.
 	s.screen.Reset()
 	s.screen.ClearScrollback()
+	s.selection.clear()
+	s.hoverLinkValid, s.hoverLink = false, term.Link{}
+	s.bar.dragging = false
 	s.invalidate()
 	return ok
 }
@@ -214,8 +231,15 @@ func (s *session) input(data []byte) bool {
 	if !s.canInput() || len(data) > maxText-len(s.pending) {
 		return false
 	}
+	moved := s.selection.clear()
+	if s.screen.ScrollToBottom() {
+		moved = true
+	}
 	s.pending = append(s.pending, data...)
 	s.flush()
+	if moved && !s.broken {
+		s.invalidate()
+	}
 	return !s.broken
 }
 
@@ -311,6 +335,7 @@ func (s *session) pump(events, budgetUS uint32) int {
 		// into one synchronous Write. Never overwrite an unparsed suffix.
 		n := min(len(s.unread), parseSize)
 		s.screen.Write(s.unread[:n])
+		s.selection.trim(s.screen)
 		s.unread = s.unread[n:]
 		changed = true
 		s.flush()

@@ -2,19 +2,17 @@
   "id": "terminal-canvas-compositing",
   "area": "工作台",
   "group": "终端",
-  "capability": "终端背景随主题和背景图变化，并向程序回答或推送颜色信息",
+  "capability": "工作台向原生终端提供者传递视口并挂载其画布",
   "owner": "Terminal",
-  "verification": "打开终端并切换明暗主题及工作台背景图，检查默认背景与前景更新；使用能查询默认颜色及订阅背景变化的终端程序，核对颜色应答和明暗报告。",
-  "notes": "背景图下画布可透出图片，但颜色应答采用不透明编辑器底色；Windows 回落到系统伪终端时，颜色查询可能被系统消费。",
+  "verification": "调整终端面板大小和显示缩放，切换标签再返回，检查视口位置、尺寸、焦点及可见性，确认隐藏时不重复挂载。",
+  "notes": "宿主只声明提供者的原生控件并更新布局。网格绘制、背景合成和颜色协议应答由提供者负责。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/paint.go",
-      "desktop/internal/termview/palette.go",
-      "desktop/internal/term/terminal.go",
-      "desktop/internal/term/csi.go",
-      "desktop/internal/workbench/terminal.go"
+      "desktop/internal/termview/paint_test.go",
+      "desktop/internal/termview/session.go"
     ]
   },
   "windows": {
@@ -22,10 +20,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/paint.go",
-      "desktop/internal/termview/palette.go",
-      "desktop/internal/term/terminal.go",
-      "desktop/internal/workbench/terminal.go",
-      "desktop/internal/localshell/conpty_windows.go"
+      "desktop/internal/termview/paint_test.go",
+      "desktop/internal/termview/session.go"
     ]
   },
   "linux": {
@@ -33,10 +29,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/paint.go",
-      "desktop/internal/termview/palette.go",
-      "desktop/internal/term/terminal.go",
-      "desktop/internal/term/csi.go",
-      "desktop/internal/workbench/terminal.go"
+      "desktop/internal/termview/paint_test.go",
+      "desktop/internal/termview/session.go"
     ]
   },
   "legacy": {

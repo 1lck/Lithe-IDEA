@@ -53,7 +53,7 @@ type TerminalStream struct {
 
 type TerminalViewport struct {
 	Width, Height, WidthPX, HeightPX uint32
-	Scale                            float32
+	Scale, OriginX, OriginY          float32
 	Visible, Focused                 bool
 }
 
@@ -236,7 +236,10 @@ func (t *Terminal) Viewport(v TerminalViewport) error {
 	if t.closing {
 		return errTerminalState
 	}
-	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) || v.Focused && !v.Visible ||
+	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) ||
+		math.IsNaN(float64(v.OriginX)) || math.IsInf(float64(v.OriginX), 0) ||
+		math.IsNaN(float64(v.OriginY)) || math.IsInf(float64(v.OriginY), 0) ||
+		v.Focused && !v.Visible ||
 		v.Visible && (v.Width == 0 || v.Height == 0 || v.WidthPX == 0 || v.HeightPX == 0) {
 		return errors.New("nativeplugin: invalid terminal viewport")
 	}

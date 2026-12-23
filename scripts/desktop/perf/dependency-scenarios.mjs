@@ -63,9 +63,6 @@ export const scenarios = {
   modules: [
     'BenchmarkDocBlockPaint', 'BenchmarkDocBlockScroll',
     'BenchmarkTableScroll', 'BenchmarkTableKeyDown',
-    'BenchmarkWritePlainText', 'BenchmarkWriteColoredText', 'BenchmarkWriteCJKText',
-    'BenchmarkWriteScrollback', 'BenchmarkWriteScrollbackWide',
-    'BenchmarkWriteFullScreenRedraw', 'BenchmarkWriteFullScreenRedrawStamped', 'BenchmarkRow',
     ...cases('CoreToggleLineComment', ['100KiB', '1MiB', '8MiB']),
     ...cases('OutputEncodingBridge', ['ascii', 'utf8'], ['4096', '32768'], ['text', 'bytes']),
     ...cases('OutputEncodingBridge', ['mixed-1pct-gbk', 'gbk'], ['4096', '32768'], ['bytes']),
@@ -85,7 +82,6 @@ function requiredMetrics(name) {
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) units.push('p99-ns', 'worst-ns');
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
       name.startsWith('BenchmarkOutputEncodingBridge/')) units.push('MB/s');
-  if (name.startsWith('BenchmarkWrite')) units.push('cpu-MB/s', 'cpu-ns/op');
   if (name === 'BenchmarkTokenizeJava') units.push('ns/line');
   return units;
 }
