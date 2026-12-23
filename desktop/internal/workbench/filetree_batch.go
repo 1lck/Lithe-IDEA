@@ -302,12 +302,17 @@ func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 		}
 		stageable := len(stagingPaths(changes)) > 0
 		if stageable && sub.Item(i18n.Shared(lang, "git.diff.stage")).Disabled(p.commit.busy).Clicked() {
-			ui.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
+			ui.After(func() {
+				if a.project != p || p == nil {
+					return
+				}
+				a.stageChanges(p, changes, surfaceContextMenu)
+			})
 		}
 		staged := stagedPaths(changes)
 		if len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Disabled(p.commit.busy).Clicked() {
 			ui.After(func() {
-				if p.commit.busy {
+				if a.project != p || p == nil || p.commit.busy {
 					return
 				}
 				normalized, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
@@ -326,14 +331,24 @@ func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 			sub.Separator()
 		}
 		if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
-			ui.After(func() { a.openRollback(p, changes) })
+			ui.After(func() {
+				if a.project != p || p == nil {
+					return
+				}
+				a.openRollback(p, changes)
+			})
 		}
 		sub.Separator()
 		sub.Sub(i18n.Shared(lang, "native.moveToChangeList"), func(lists *ui.MenuItems) {
 			for _, list := range p.lists.state.Lists {
 				id := list.ID
 				if lists.Item(a.changeListName(list)).Clicked() {
-					ui.After(func() { a.moveToChangeList(p, changes, id) })
+					ui.After(func() {
+						if a.project != p || p == nil {
+							return
+						}
+						a.moveToChangeList(p, changes, id)
+					})
 				}
 			}
 		})

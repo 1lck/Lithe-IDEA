@@ -346,22 +346,23 @@ func (a *App) openRollback(p *project, changes []core.GitChange) {
 	if p == nil || p.review.rollback.busy {
 		return
 	}
-	a.openRollbackIn(p, p.git.repositoryRoot(p.root), changes)
-	if p.review.rollback.open {
+	if a.openRollbackIn(p, p.git.repositoryRoot(p.root), changes) {
 		p.review.rollback.console = true
 	}
 }
 
 // openRollbackIn asks for confirmation before changes of the checkout at root are rolled back.
-func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) {
+// It returns true only when it opens or replaces the rollback confirmation dialog.
+func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) bool {
 	if _, ok := a.reviewKernel(); !ok || p == nil || len(changes) == 0 || p.review.rollback.busy {
-		return
+		return false
 	}
 	normalized, ok := a.normalizeGitChanges(p, root, changes)
 	if !ok || len(normalized) == 0 {
-		return
+		return false
 	}
 	p.review.rollback = rollbackState{open: true, root: root, changes: normalized}
+	return true
 }
 
 // closeRollbackDialog dismisses the rollback confirmation when no rollback is running.
