@@ -722,6 +722,7 @@ func (a *App) finishProjectSearch(p *project, generation uint64, matches []core.
 	}
 	s.loading = false
 	if err != nil {
+		// log-exempt: 用户取消：当前项目搜索被取消或被新查询替代。
 		if errors.Is(err, context.Canceled) {
 			return
 		}

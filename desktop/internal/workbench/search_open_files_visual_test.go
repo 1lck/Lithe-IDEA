@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
@@ -88,6 +89,62 @@ func TestVisualOpenFilesSearch(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
+		}
+	}
+}
+
+func TestVisualSearchEmptyScope(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode string
+		key  string
+	}{
+		{mode: "openFiles", key: "desktop.search.noOpenFiles"},
+		{mode: "module", key: "desktop.search.noModules"},
+	} {
+		for _, language := range []string{"zh-Hans", "en"} {
+			for _, theme := range []string{"dark", "light"} {
+				t.Run(tc.mode+"-"+language+"-"+theme, func(t *testing.T) {
+					prefs := store.At(t.TempDir())
+					if err := prefs.Save(settingsFile, settings{Theme: themeChoice(theme), Language: language, DisableAutoSave: true}); err != nil {
+						t.Fatal(err)
+					}
+					root := t.TempDir()
+					var session *headless.Session
+					h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+						config.Width, config.Height = 1440, 900
+						var err error
+						session, err = headless.Open(config, nil, headless.Options{})
+						if err != nil {
+							return nil, nil, err
+						}
+						return session.Driver(), session.Close, nil
+					})
+					h.app.searchView.delay = 0
+					h.open(root)
+					p := h.app.project
+					h.app.openFindInFiles(p, false)
+					h.app.searchView.scopeMode = tc.mode
+					h.app.searchView.query.SetText("needle")
+					h.settleChain()
+					want := i18n.Shared(h.app.language(), tc.key)
+					h.await(tc.key+" shown", func() bool { return h.shows(want) })
+					if projectHint := i18n.Shared(h.app.language(), "native.searchAcrossTheProject"); h.shows(projectHint) {
+						t.Fatalf("empty scope %s must not show %q", tc.mode, projectHint)
+					}
+					h.app.invalidator.Invalidate()
+					h.settleChain()
+					if err := session.Screenshot(filepath.Join(out, "search-empty-"+tc.mode+"-"+language+"-"+theme+".png")); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
 		}
 	}
 }

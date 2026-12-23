@@ -75,6 +75,9 @@ func (a *App) openScratchList() {
 	})
 }
 func (a *App) openScratch(p *project, path string) {
+	if a.recovery == nil {
+		return
+	}
 	storage := a.recovery.store
 	a.background(p, kernelCallTimeout, func(context.Context) func(*App) {
 		entry, found, err := storage.Load("", path)

@@ -149,10 +149,47 @@ func TestOpenFilesSearchCoversUnsavedProjectScratchAndExternalFiles(t *testing.T
 	h.app.removeDocument(p, extDoc)
 	h.app.removeDocument(p, projDoc)
 	h.settleChain()
-	noOpen := i18n.Shared(h.app.language(), "desktop.search.noOpenFiles")
+	lang := h.app.language()
+	noOpen := i18n.Shared(lang, "desktop.search.noOpenFiles")
 	h.await("noOpenFiles notice shown", func() bool {
 		return h.shows(noOpen)
 	})
+	if projectHint := i18n.Shared(lang, "native.searchAcrossTheProject"); h.shows(projectHint) {
+		t.Fatalf("empty openFiles scope must not show %q alongside %q", projectHint, noOpen)
+	}
+}
+
+func TestSearchEmptyScopeOmitsProjectPlaceholder(t *testing.T) {
+	root := t.TempDir()
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.app.searchView.delay = 0
+	h.open(root)
+	p := h.app.project
+	lang := h.app.language()
+	projectHint := i18n.Shared(lang, "native.searchAcrossTheProject")
+
+	for _, tc := range []struct {
+		mode string
+		key  string
+	}{
+		{mode: "openFiles", key: "desktop.search.noOpenFiles"},
+		{mode: "module", key: "desktop.search.noModules"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			h.app.openFindInFiles(p, false)
+			h.app.searchView.scopeMode = tc.mode
+			h.app.searchView.query.SetText("needle")
+			h.settleChain()
+			want := i18n.Shared(lang, tc.key)
+			h.await(tc.key+" shown", func() bool { return h.shows(want) })
+			if h.shows(projectHint) {
+				t.Fatalf("scope %q must not show %q alongside %q", tc.mode, projectHint, want)
+			}
+			if len(p.search.matches) != 0 || p.search.loading {
+				t.Fatalf("scope %q should stay idle with no targets: loading=%v matches=%d", tc.mode, p.search.loading, len(p.search.matches))
+			}
+		})
+	}
 }
 
 func TestOpenFilesSearchSupportsOptionsAndDisablesUnsupportedControls(t *testing.T) {

@@ -57,13 +57,13 @@ func (a *App) searchPanel() {
 				ui.After(func() { a.refreshProjectSearch(p) })
 			}
 		})
-		scopeReady := a.searchScopeControls(p, language)
+		scopeEmpty := a.searchScopeControls(p, language)
 		if openFiles {
 			query.scope, query.scopePathsKey = "", ""
 		} else {
 			query.scope, query.scopePathsKey = v.activeScope()
 		}
-		if !scopeReady {
+		if scopeEmpty != "" {
 			query.text = ""
 		}
 		a.updateProjectSearch(p, query)
@@ -83,6 +83,8 @@ func (a *App) searchPanel() {
 		})
 		ui.Divider()
 		switch {
+		case scopeEmpty != "":
+			ui.Column().Fill().Center().Children(func() { ui.Text(scopeEmpty).Muted() })
 		case strings.TrimSpace(query.text) == "":
 			ui.Column().Fill().Center().Gap(9).Children(func() {
 				ui.Icon(icons.Search).Size(28, 28).Color(a.colors.Subtle)
