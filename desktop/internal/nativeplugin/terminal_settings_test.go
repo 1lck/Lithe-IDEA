@@ -132,7 +132,7 @@ func TestTerminalSettingsLifecycle(t *testing.T) {
 	if err := s.Configure(json.RawMessage(`{"reject":true}`)); !errors.As(err, &failure) || failure.Operation != "configure" || failure.Status != TerminalFailed {
 		t.Fatalf("expected configure failure, got %v", err)
 	}
-	owner := s.slot.Owner()
+	owner := s.(*TerminalSettings).slot.Owner()
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

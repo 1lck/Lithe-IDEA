@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-/* What the desktop and the process that runs one terminal's library say to each
- * other over a socket pair. That process is the desktop's own executable, which
+/* What the desktop and the process that runs one terminal's library, or its settings
+ * page, say to each other over a socket pair. That process is the desktop's own executable, which
  * terminal_process.c takes over before Go starts, so a crash of the library ends
  * that process and not the desktop. PROC_VERSION catches an executable that was
  * replaced by an update while the desktop kept running.
@@ -15,7 +15,7 @@
 #define PROC_ARGUMENT "--lithe-terminal-process"
 
 enum {
-    PROC_VERSION = 1,
+    PROC_VERSION = 2,
     PROC_SOCKET = 3,                 /* the descriptor the process inherits */
     PROC_READ_WINDOW = 1 << 20,      /* output sent and not yet taken by the library */
     PROC_WRITE_WINDOW = 256 << 10,   /* input accepted from the library and not yet passed on */
@@ -47,6 +47,8 @@ enum {
     PROC_BEGIN_CLOSE,  /* u32 reason */
     PROC_SYNC,
     PROC_REPLAY,       /* u32: 1 before messages an earlier process already got, 0 after them */
+    PROC_OPEN_SETTINGS, /* as PROC_OPEN; only this, PROC_CONFIGURE after a u32 number, and PROC_WIDGETS follow */
+    PROC_WIDGETS,      /* u32 number, u32 of the page they were seen on; ProcWidget... */
     /* From the process. */
     PROC_REPLY = 64,   /* status; the payload depends on the request */
     PROC_TAKEN,        /* u32: bytes of PROC_OUTPUT the library read */
@@ -57,7 +59,8 @@ enum {
     PROC_IMAGE,        /* u64 handle; an encoded picture */
     PROC_IMAGE_GONE,   /* u64 handle */
     PROC_MEASURE,      /* u32 face; f32 font size: answer with PROC_CELL */
-    PROC_FAILED        /* status; text: the library misbehaved but did not crash */
+    PROC_FAILED,       /* status; text: the library misbehaved but did not crash */
+    PROC_PAGE          /* u32 of the page, u32 of the last number it accounts for; ProcNode... unless the page is unchanged */
 };
 
 /* Why PROC_OPEN failed: the status of its reply. */
@@ -88,5 +91,23 @@ typedef struct ProcLine {
     float x, y, width, height;
     uint32_t text_len, run_count;
 } ProcLine;
+
+/* One Viva call of a settings page, followed by the argument struct without its
+ * pointers, the strings those pointed to (u32 length, PROC_NO_TEXT for NULL) and the
+ * calls of its children callback. size is all of that. */
+typedef struct ProcNode {
+    uint32_t op, size;
+    uint64_t id; /* the same for the same widget of the next page */
+} ProcNode;
+
+/* What Viva reported for one call: size bytes of the out struct without what the user
+ * just did, which is in edges, and the text its value pointed to. */
+typedef struct ProcWidget {
+    uint64_t id;
+    uint32_t size, text, edges, reserved;
+} ProcWidget;
+
+enum { PROC_NO_TEXT = 0xffffffff, PROC_MAX_ARGS = 128, PROC_MAX_OUT = 64, PROC_MAX_NODES = 4096, PROC_MAX_DEPTH = 32,
+       PROC_MAX_OPTIONS = 256, PROC_MAX_TEXT = 64 << 10, PROC_MAX_PAGE = 4 << 20 };
 
 #endif

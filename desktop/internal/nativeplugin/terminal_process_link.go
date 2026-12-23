@@ -34,28 +34,30 @@ import (
 
 // The protocol is terminal_process.h's: cgo reads the numbers from there.
 const (
-	procOpen       = C.PROC_OPEN
-	procConfigure  = C.PROC_CONFIGURE
-	procViewport   = C.PROC_VIEWPORT
-	procPrefill    = C.PROC_PREFILL
-	procStart      = C.PROC_START
-	procOutput     = C.PROC_OUTPUT
-	procOutputEnd  = C.PROC_OUTPUT_END
-	procPassedOn   = C.PROC_PASSED_ON
-	procShown      = C.PROC_SHOWN
-	procCell       = C.PROC_CELL
-	procLook       = C.PROC_LOOK
-	procKey        = C.PROC_KEY
-	procPointer    = C.PROC_POINTER
-	procScroll     = C.PROC_SCROLL
-	procText       = C.PROC_TEXT
-	procCopy       = C.PROC_COPY
-	procSnapshot   = C.PROC_SNAPSHOT
-	procFind       = C.PROC_FIND
-	procClear      = C.PROC_CLEAR
-	procBeginClose = C.PROC_BEGIN_CLOSE
-	procSync       = C.PROC_SYNC
-	procReplay     = C.PROC_REPLAY
+	procOpen         = C.PROC_OPEN
+	procConfigure    = C.PROC_CONFIGURE
+	procViewport     = C.PROC_VIEWPORT
+	procPrefill      = C.PROC_PREFILL
+	procStart        = C.PROC_START
+	procOutput       = C.PROC_OUTPUT
+	procOutputEnd    = C.PROC_OUTPUT_END
+	procPassedOn     = C.PROC_PASSED_ON
+	procShown        = C.PROC_SHOWN
+	procCell         = C.PROC_CELL
+	procLook         = C.PROC_LOOK
+	procKey          = C.PROC_KEY
+	procPointer      = C.PROC_POINTER
+	procScroll       = C.PROC_SCROLL
+	procText         = C.PROC_TEXT
+	procCopy         = C.PROC_COPY
+	procSnapshot     = C.PROC_SNAPSHOT
+	procFind         = C.PROC_FIND
+	procClear        = C.PROC_CLEAR
+	procBeginClose   = C.PROC_BEGIN_CLOSE
+	procSync         = C.PROC_SYNC
+	procReplay       = C.PROC_REPLAY
+	procOpenSettings = C.PROC_OPEN_SETTINGS
+	procWidgets      = C.PROC_WIDGETS
 
 	procReply     = C.PROC_REPLY
 	procTaken     = C.PROC_TAKEN
@@ -67,6 +69,7 @@ const (
 	procImageGone = C.PROC_IMAGE_GONE
 	procMeasure   = C.PROC_MEASURE
 	procFailed    = C.PROC_FAILED
+	procPage      = C.PROC_PAGE
 
 	procPaintRect   = C.PROC_PAINT_RECT
 	procPaintClip   = C.PROC_PAINT_CLIP
@@ -132,6 +135,7 @@ type terminalInbox struct {
 	taken  int
 	parted *terminalAnswer
 	failed error
+	page   *terminalPage
 }
 
 type terminalAnswer struct {
@@ -521,6 +525,19 @@ func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error
 	case procFailed:
 		failure := fmt.Errorf("nativeplugin: the terminal %.200q (%d)", body, status)
 		l.arrive(func(box *terminalInbox) bool { box.failed = failure; return true })
+	case procPage:
+		page, err := decodeTerminalPage(body)
+		if err != nil {
+			return err
+		}
+		l.arrive(func(box *terminalInbox) bool {
+			if box.page != nil && box.page.id == page.id {
+				page.nodes = box.page.nodes // this one only accounts for more
+			}
+			box.page = page
+			return true
+		})
+		return nil
 	default:
 		return errTerminalMessage
 	}
@@ -530,19 +547,25 @@ func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error
 	return nil
 }
 
-// open starts a process for the library and returns the features it declared. It
-// verifies the library again each time, so a replaced file never runs unapproved.
 func (o *TerminalOptions) startProcess(ctx context.Context, allowed TerminalFeatures, selection []byte) (*terminalLink, uint64, error) {
-	library, err := stageLibrary(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
+	return startTerminalProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Executable, o.Wake,
+		procOpen, allowed, o.RequiredFeatures, selection)
+}
+
+// startTerminalProcess starts a process for the library and returns the features it
+// declared. It verifies the library again each time, so a replaced file never runs
+// unapproved.
+func startTerminalProcess(ctx context.Context, o Options, executable string, wake func(), open uint32, allowed, required TerminalFeatures, selection []byte) (*terminalLink, uint64, error) {
+	library, err := stageLibrary(ctx, o)
 	if err != nil {
 		return nil, 0, err
 	}
-	l, err := startTerminalLink(o.Executable, o.Wake)
+	l, err := startTerminalLink(executable, wake)
 	if err != nil {
 		return nil, 0, errors.Join(err, unstageLibrary(library))
 	}
-	request := appendWords(nil, C.PROC_VERSION, uint32(allowed), uint32(o.RequiredFeatures), uint32(len(library)), uint32(len(terminalVivaSymbol)), uint32(len(selection)))
-	answer, ok := l.ask(2*terminalHangLimit, true, procOpen, request, []byte(library), []byte(terminalVivaSymbol), selection)
+	request := appendWords(nil, C.PROC_VERSION, uint32(allowed), uint32(required), uint32(len(library)), uint32(len(terminalVivaSymbol)), uint32(len(selection)))
+	answer, ok := l.ask(2*terminalHangLimit, true, open, request, []byte(library), []byte(terminalVivaSymbol), selection)
 	// The image outlives its file name, as in load.
 	err = unstageLibrary(library)
 	switch {

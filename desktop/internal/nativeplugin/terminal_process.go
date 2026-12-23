@@ -72,8 +72,7 @@ type terminalProcess struct {
 	typed  int // all input so far
 	events []json.RawMessage
 
-	crashes int
-	crashed time.Time
+	crashes terminalCrashes
 	notice  error
 	fault   error
 }
@@ -82,6 +81,32 @@ type terminalReplacement struct {
 	link     *terminalLink
 	features uint64
 	err      error
+}
+
+// dropReplacement ends a process that nobody waits for any more.
+func dropReplacement(replaced chan terminalReplacement) {
+	if replaced == nil {
+		return
+	}
+	go func() {
+		if r := <-replaced; r.link != nil {
+			r.link.close()
+		}
+	}()
+}
+
+type terminalCrashes struct {
+	count int
+	since time.Time
+}
+
+// another counts a crash and reports false once there were too many in a short time.
+func (c *terminalCrashes) another() bool {
+	if now := time.Now(); now.Sub(c.since) > terminalCrashSpan {
+		c.count, c.since = 0, now
+	}
+	c.count++
+	return c.count < terminalMaxCrashes
 }
 
 func openTerminalProcess(ctx context.Context, o TerminalOptions) (*terminalProcess, error) {
@@ -420,14 +445,11 @@ func (p *terminalProcess) lost(err error) error {
 		p.fault = err
 		return err
 	}
-	if now := time.Now(); now.Sub(p.crashed) > terminalCrashSpan {
-		p.crashes, p.crashed = 0, now
-	}
-	if p.crashes++; p.crashes >= terminalMaxCrashes {
+	if !p.crashes.another() {
 		p.fault = fmt.Errorf("nativeplugin: %s keeps ending: %w", p.options.PluginID, err)
 		return p.fault
 	}
-	if p.crashes > 1 {
+	if p.crashes.count > 1 {
 		p.log.forget()
 	}
 	p.notice = &TerminalRestartedError{err}
@@ -745,14 +767,8 @@ func (p *terminalProcess) Close() error {
 		p.link.close()
 		p.link = nil
 	}
-	if replaced := p.replaced; replaced != nil {
-		p.replaced = nil
-		go func() {
-			if r := <-replaced; r.link != nil {
-				r.link.close()
-			}
-		}()
-	}
+	dropReplacement(p.replaced)
+	p.replaced = nil
 	p.frame, p.input, p.buffer, p.pending, p.log, p.sleep.text = nil, nil, nil, nil, terminalLog{}, nil
 	return nil
 }

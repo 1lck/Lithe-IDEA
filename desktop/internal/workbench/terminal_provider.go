@@ -72,8 +72,9 @@ func (a *App) detachTerminalProvider(id string) func(context.Context) error {
 	}
 }
 
-// terminalOwnProcess is a trial and off by default: each terminal runs its plugin's
-// library in a process of its own, so that a crash there cannot end Lithe.
+// terminalOwnProcess is a trial and off by default: each terminal, and the settings page
+// of the plugin, runs the library in a process of its own, so that a crash there cannot
+// end Lithe.
 var terminalOwnProcess = os.Getenv("LITHE_TERMINAL_PROCESS") == "1"
 
 func (a *App) configureTerminal(p *project, t *terminal, cfg *termview.Config) {
