@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -62,6 +63,60 @@ type lineHistoryState struct {
 	doc, revision int
 	// anchorTop is where the last paint of the popover found its line.
 	anchorTop float32
+	// columns is about how many columns of code the popover is wide.
+	columns int
+}
+
+// previewColumns is about how many columns the change on a commit's row has.
+func (h *lineHistoryState) previewColumns() int { return h.columns * lineHistoryPreviewPercent / 100 }
+
+// contextColumns is about how many columns a line of an opened commit has beside its number.
+func (h *lineHistoryState) contextColumns() int { return max(h.columns-12, 0) }
+
+// lineHistoryLead is the least columns of a cut line that stay before its change.
+const lineHistoryLead = 12
+
+// lineHistoryCut is the byte of text to start showing it from in a row of columns, so that the
+// change from the byte change to the byte end is in sight: 0 when all of text fits or the change
+// is near its start. What comes before the change gets the room the change leaves, at most half of
+// the row and at least lineHistoryLead.
+func lineHistoryCut(text string, change, end, columns int) int {
+	width := 0
+	for _, r := range text {
+		if width += lineHistoryRuneColumns(r); width > columns {
+			break
+		}
+	}
+	if width <= columns {
+		return 0
+	}
+	lead := columns
+	for _, r := range text[change:end] {
+		if lead -= lineHistoryRuneColumns(r); lead <= lineHistoryLead {
+			break
+		}
+	}
+	lead = max(min(lead, columns/2), lineHistoryLead)
+	cut := change
+	for cut > 0 {
+		r, size := utf8.DecodeLastRuneInString(text[:cut])
+		if lead -= lineHistoryRuneColumns(r); lead < 0 {
+			break
+		}
+		cut -= size
+	}
+	return cut
+}
+
+// lineHistoryRuneColumns is about how many columns r takes: East Asian text and emoji take two.
+func lineHistoryRuneColumns(r rune) int {
+	switch {
+	case r == '\t':
+		return 4
+	case r >= 0x2E80:
+		return 2
+	}
+	return 1
 }
 
 // lineHistoryRange is the one-based inclusive line range an editor asks about: the selected

@@ -12,17 +12,26 @@ import (
 )
 
 const (
-	lineHistoryMinWidth = 320
-	lineHistoryMaxWidth = 680
+	// lineHistoryMinWidth is what a narrow editor, such as one beside its preview, still gets: the
+	// popover then reaches over what is next to it.
+	lineHistoryMinWidth = 680
+	// lineHistoryMaxWidth only holds on a very wide editor: the popover is as wide as the text, so
+	// that long lines and subjects show as much as they can.
+	lineHistoryMaxWidth = 1200
 	// lineHistoryMaxHeight is about ten one-line commits; more of them scroll.
 	lineHistoryMaxHeight = 260
 	lineHistoryRowHeight = 24
 	// lineHistoryPreviewRows is the most uncommitted lines the popover shows above the commits.
 	lineHistoryPreviewRows = 3
 	lineHistoryNumberWidth = 30
-	// lineHistoryTextLimit is the most bytes of a line the popover lays out: it shows the start of
-	// a line and cuts the rest at its edge.
+	lineHistorySignWidth   = 16
+	// lineHistoryTextLimit is the most bytes of a line the popover lays out: it shows a line from
+	// lineHistoryCut on and cuts the rest at its edge.
 	lineHistoryTextLimit = 400
+	// lineHistoryPreviewPercent is the most of a commit's row its change takes.
+	lineHistoryPreviewPercent = 50
+	// lineHistoryColumnEms is the width of a column of the code face, in its font size.
+	lineHistoryColumnEms = 0.6
 )
 
 // lineHistoryAnchorTop is the top of the last traced line in d, under which the popover stands.
@@ -57,6 +66,7 @@ func (a *App) lineHistoryOverlay(p *project) {
 	// The next line's top, so that every row of a wrapped line stays uncovered.
 	bottom := min(max(d.view.LineTop(h.end), h.anchorTop+d.view.LineHeight(), top+1), area.Bottom())
 	width := min(max(area.Right()-left-8, lineHistoryMinWidth), lineHistoryMaxWidth)
+	h.columns = int(width / (a.theme.Metrics.FontSizeS * lineHistoryColumnEms))
 	var anchor ui.Box
 	ui.Part("line-history-anchor")
 	ui.Stack().Fill().Children(func() {
@@ -126,7 +136,7 @@ func (a *App) drawLineHistoryHead(p *project, h *lineHistoryState) {
 						ui.Text("…").FontSize(small).Color(a.colors.Subtle)
 						break
 					}
-					a.drawLineHistoryChange(row)
+					a.drawLineHistoryChange(row, h.previewColumns())
 				}
 			})
 			if len(history.RewrittenLines) > 0 && len(history.Commits) > 0 {
@@ -191,8 +201,8 @@ func (a *App) drawLineHistoryCommit(p *project, h *lineHistoryState, commit core
 		row.Children(func() {
 			ui.Icon(chevron).Size(10, 10).Color(a.colors.Subtle).Shrink(0)
 			if rows := commit.Changes.Rows; len(rows) > 0 {
-				ui.Row().Items(ui.Center).Gap(4).MaxWidthPercent(50).Shrink(1).MinWidth(0).Clip().Children(func() {
-					a.drawLineHistoryChange(rows[min(max(commit.Changes.PrimaryRow, 0), len(rows)-1)])
+				ui.Row().Items(ui.Center).Gap(4).MaxWidthPercent(lineHistoryPreviewPercent).Shrink(1).MinWidth(0).Clip().Children(func() {
+					a.drawLineHistoryChange(rows[min(max(commit.Changes.PrimaryRow, 0), len(rows)-1)], h.previewColumns())
 					if len(rows) > 1 {
 						ui.Text("…").FontSize(small).Color(a.colors.Subtle).Shrink(0)
 					}
@@ -217,7 +227,7 @@ func (a *App) drawLineHistoryCommit(p *project, h *lineHistoryState, commit core
 		ui.Column().FillWidth().PadX(6).PadY(4).Gap(4).Children(func() {
 			ui.Column().FillWidth().Radius(4).Background(a.colors.Editor).Clip().Children(func() {
 				for _, row := range rows {
-					a.drawLineHistoryRow(row)
+					a.drawLineHistoryRow(row, h.contextColumns())
 				}
 			})
 			if truncated {
@@ -234,18 +244,28 @@ func (a *App) drawLineHistoryCommit(p *project, h *lineHistoryState, commit core
 	})
 }
 
-// drawLineHistoryChange declares a changed row on one line and without indentation: the old text
-// before the new one where they differ, the new text alone when they differ in several places.
-func (a *App) drawLineHistoryChange(row core.GitDiffRow) {
+// drawLineHistoryChange declares a changed row on one line of about columns and without
+// indentation: the old text before the new one where they differ, the new text alone when they
+// differ in several places. A line too long for it starts shortly before its first change.
+func (a *App) drawLineHistoryChange(row core.GitDiffRow, columns int) {
 	palette := a.diffPalette()
 	ui.Row().Items(ui.Center).Shrink(1).MinWidth(0).Clip().Children(func() {
 		if before, removed, added, after, ok := lineHistoryInline(row); ok {
-			a.lineHistoryCode(strings.TrimLeft(before, " \t"))
+			before = strings.TrimLeft(before, " \t")
+			arrow := ""
+			if removed != "" && added != "" {
+				arrow = " → "
+			}
+			if cut := lineHistoryCut(before+removed+arrow+added+after, len(before), len(before)+len(removed)+len(arrow)+len(added), columns); cut > 0 {
+				a.lineHistoryGap()
+				before = before[cut:]
+			}
+			a.lineHistoryCode(before)
 			if removed != "" {
 				a.lineHistoryWord(removed, palette.removed).Strike()
 			}
-			if removed != "" && added != "" {
-				a.lineHistoryCode(" → ")
+			if arrow != "" {
+				a.lineHistoryCode(arrow)
 			}
 			if added != "" {
 				a.lineHistoryWord(added, palette.added)
@@ -253,59 +273,91 @@ func (a *App) drawLineHistoryChange(row core.GitDiffRow) {
 			a.lineHistoryCode(after)
 			return
 		}
+		sign, text, changes, color := "+ ", row.Right, row.RightChanges, palette.added
 		if row.Kind == "removal" {
-			a.lineHistoryWord("- "+strings.TrimLeft(row.Left, " \t"), palette.removed)
-			return
+			sign, text, changes, color = "- ", row.Left, nil, palette.removed
 		}
-		a.lineHistoryWord("+ "+strings.TrimLeft(row.Right, " \t"), palette.added)
+		at := len(text) - len(strings.TrimLeft(text, " \t"))
+		if row.Kind == "changed" && len(changes) > 0 {
+			stretch := utf16ByteOffsets(text, changes[0][:])
+			at += lineHistoryCut(text[at:], max(stretch[0]-at, 0), max(stretch[1]-at, 0), columns)
+		}
+		if at > 0 && strings.TrimLeft(text[:at], " \t") != "" {
+			sign += "…"
+		}
+		a.lineHistoryWord(sign+text[at:], color)
 	})
 }
 
 // drawLineHistoryRow declares a row of a diff, a changed one as the old line over the new one.
-func (a *App) drawLineHistoryRow(row core.GitDiffRow) {
+func (a *App) drawLineHistoryRow(row core.GitDiffRow, columns int) {
 	palette := a.diffPalette()
 	switch row.Kind {
-	case "changed", "removal":
-		a.drawLineHistoryLine(row.OldLine, "-", row.Left, row.LeftChanges, &palette.removed)
-		if row.Kind == "changed" {
-			a.drawLineHistoryLine(row.NewLine, "+", row.Right, row.RightChanges, &palette.added)
+	case "changed":
+		// Both lines start at the same place, so that what they share stays aligned. They are equal
+		// up to the first change of either.
+		var first *[2]int
+		for _, changes := range [][][2]int{row.LeftChanges, row.RightChanges} {
+			if len(changes) > 0 && (first == nil || changes[0][0] < first[0]) {
+				first = &changes[0]
+			}
 		}
+		from := 0
+		if first != nil {
+			longer := row.Left
+			if len(row.Right) > len(longer) {
+				longer = row.Right
+			}
+			stretch := utf16ByteOffsets(longer, first[:])
+			from = lineHistoryCut(longer, stretch[0], stretch[1], columns)
+			if from > len(row.Left) || from > len(row.Right) || row.Left[:from] != row.Right[:from] {
+				from = 0
+			}
+		}
+		a.drawLineHistoryLine(row.OldLine, "-", row.Left, from, row.LeftChanges, &palette.removed)
+		a.drawLineHistoryLine(row.NewLine, "+", row.Right, from, row.RightChanges, &palette.added)
+	case "removal":
+		a.drawLineHistoryLine(row.OldLine, "-", row.Left, 0, nil, &palette.removed)
 	case "addition":
-		a.drawLineHistoryLine(row.NewLine, "+", row.Right, nil, &palette.added)
+		a.drawLineHistoryLine(row.NewLine, "+", row.Right, 0, nil, &palette.added)
 	case "context":
-		a.drawLineHistoryLine(row.NewLine, " ", row.Text(), nil, nil)
+		a.drawLineHistoryLine(row.NewLine, " ", row.Text(), 0, nil, nil)
 	}
 }
 
-// drawLineHistoryLine declares one line of code, tinted when it changed, with its changed
-// stretches tinted once more.
-func (a *App) drawLineHistoryLine(number *int, sign, text string, changes [][2]int, color *gfx.Color) {
+// drawLineHistoryLine declares one line of code from the byte from on, tinted when it changed,
+// with its changed stretches tinted once more.
+func (a *App) drawLineHistoryLine(number *int, sign, text string, from int, changes [][2]int, color *gfx.Color) {
 	line := ui.Row().FillWidth().Items(ui.Center).PadX(4).Clip()
 	if color != nil {
 		line.Background(color.WithAlpha(diffTint))
 	}
 	line.Children(func() {
 		ui.Text(lineNumber(number)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Width(lineHistoryNumberWidth).Shrink(0)
-		ui.Text(sign).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Width(16).Shrink(0)
-		if color == nil || len(changes) == 0 {
-			a.lineHistoryCode(text)
-			return
+		ui.Text(sign).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Width(lineHistorySignWidth).Shrink(0)
+		if from > 0 {
+			a.lineHistoryGap()
 		}
 		cuts := make([]int, 0, 2*len(changes))
 		for _, c := range changes {
 			cuts = append(cuts, c[0], c[1])
 		}
 		offsets := utf16ByteOffsets(text, cuts)
-		at := 0
-		for i := 0; i < len(offsets) && at < lineHistoryTextLimit; i += 2 {
+		at, limit := from, from+lineHistoryTextLimit
+		for i := 0; i < len(offsets) && at < limit; i += 2 {
 			a.lineHistoryCode(text[at:offsets[i]])
 			a.lineHistoryWord(text[offsets[i]:offsets[i+1]], *color)
 			at = offsets[i+1]
 		}
-		if at < lineHistoryTextLimit {
+		if at < limit {
 			a.lineHistoryCode(text[at:])
 		}
 	})
+}
+
+// lineHistoryGap declares the mark for the start of a line that is left out.
+func (a *App) lineHistoryGap() {
+	ui.Text("…").Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 }
 
 // lineHistoryCode declares a stretch of code. A row of a file with CRLF line ends keeps its CR.

@@ -269,6 +269,85 @@ func TestLineHistoryInlineShowsOneChangedStretch(t *testing.T) {
 	}
 }
 
+func TestLineHistoryCutKeepsTheChangeInSight(t *testing.T) {
+	long := strings.Repeat("a", 50) + "X" + strings.Repeat("b", 50)
+	wide := strings.Repeat("中", 50) + "X"
+	for _, c := range []struct {
+		name                       string
+		text                       string
+		change, end, columns, want int
+	}{
+		{"the whole line fits", long, 50, 51, 101, 0},
+		{"half a row stays before a short change", long, 50, 51, 40, 30},
+		{"a longer change leaves less", long, 50, 75, 40, 35},
+		{"a change longer than the row leaves the least", long, 50, 101, 40, 38},
+		{"the change is near the start", long, 10, 11, 40, 0},
+		{"a wide character takes two columns", wide, 150, 151, 40, 120},
+		{"an empty line", "", 0, 0, 40, 0},
+	} {
+		if got := lineHistoryCut(c.text, c.change, c.end, c.columns); got != c.want {
+			t.Errorf("%s: cut = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLineHistoryShowsTheChangeAtTheEndOfALongLine(t *testing.T) {
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	dir := newTestRepository(t)
+	file := filepath.Join(dir, "notes.txt")
+	start := strings.Repeat("word ", 60)
+	for _, value := range []string{"old", "new"} {
+		if err := os.WriteFile(file, []byte(start+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "notes.txt")
+		gitRun(t, dir, "commit", "-m", "Write "+value)
+	}
+	p := h.openCommit(dir)
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	h.app.focusDocument(d.id)
+	h.redraw()
+	traceLine(h, p, d, 1)
+	area := d.lastArea
+	seen := map[string]bool{}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Bounds.X < area.Right() {
+			seen[label.Value] = true
+		}
+	}
+	if !seen["…"] || !seen["old"] || !seen["new"] {
+		t.Fatal("the row of a commit does not start shortly before its change")
+	}
+	if got, want := p.lineHistory.columns, int((area.Right()-d.view.TextLeft())/(h.app.theme.Metrics.FontSizeS*lineHistoryColumnEms)); got < want-2 {
+		t.Fatalf("the popover is %d columns wide, want about the %d of the text", got, want)
+	}
+
+	// An editor narrower than the popover's least width: the popover moves to stay in the window.
+	const width = 860
+	if err := h.driver.Resize(width, 800); err != nil {
+		t.Fatal(err)
+	}
+	h.redraw()
+	traceLine(h, p, d, 1)
+	hash, found := shortHash(p.lineHistory.history.Commits[0].Hash), false
+	if room := d.lastArea.Right() - d.view.TextLeft(); room >= lineHistoryMinWidth {
+		t.Fatalf("the text is %v wide, want less than the popover's least width", room)
+	}
+	for _, label := range h.driver.Snapshot().Labels {
+		if label.Value == hash {
+			found = true
+			if label.Bounds.X < 0 || label.Bounds.Right() > width {
+				t.Fatalf("the hash of a commit is at %v, outside the window", label.Bounds)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no commit is shown in a narrow window")
+	}
+}
+
 func TestUnmappedLinesJoinsConsecutiveLines(t *testing.T) {
 	lines := []core.LineHistoryUnmapped{
 		{Line: 3, Kind: "new"}, {Line: 4, Kind: "new"}, {Line: 5, Kind: "new"},
