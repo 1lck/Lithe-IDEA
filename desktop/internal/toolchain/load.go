@@ -1,6 +1,7 @@
 package toolchain
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -374,6 +375,11 @@ func managedDependencyToolID(pluginID, depID string) string {
 func Resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumVersion string, fixed *Fixed, manifests []json.RawMessage, options Options) (Selection, error) {
 	selection, err := resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
 	if errors.Is(err, errProviderGenerationChanged) {
+		if !options.Global && options.VerifyConsumerPreferences != nil {
+			if verifyErr := options.VerifyConsumerPreferences(ctx); verifyErr != nil {
+				return Selection{}, verifyErr
+			}
+		}
 		return resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
 	}
 	return selection, err
@@ -431,7 +437,29 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 		// A runtime operation with an explicit pin or fixed choice does not query
 		// providers that cannot affect the choice.
 		options.skipPinnedProviders = true
-		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, fixed)
+		resolvedFixed := fixed
+		if !options.Global && (len(bytes.TrimSpace(options.ConsumerPreferences)) > 0 || (fixed != nil && options.Consumer != "")) {
+			doc := options.ConsumerPreferences
+			if len(bytes.TrimSpace(doc)) == 0 {
+				doc = json.RawMessage(`{"version":1}`)
+			}
+			dir := directory
+			if dir == "" {
+				dir = "."
+			}
+			prefs, prefErr := kernel.ResolveToolchainConsumerPreferences(ctx, core.ToolchainConsumerPreferenceRequest{
+				Document:  doc,
+				Directory: dir,
+				Consumer:  options.Consumer,
+				Tool:      planned.Tool,
+				Fixed:     fixed,
+			})
+			if prefErr != nil {
+				return Selection{}, prefErr
+			}
+			resolvedFixed = prefs.Fixed
+		}
+		prepared, _, _, err := prepareTool(ctx, kernel, workspace, registryRequest, captured.document, planned, definition, directory, plan.Limits.Ancestors, projectCodeAllowed, options, resolvedFixed)
 		if err != nil {
 			return Selection{}, err
 		}
@@ -442,6 +470,11 @@ func resolve(ctx context.Context, kernel Kernel, root, directory, tool, minimumV
 		}
 		if prepared.providerRound != nil {
 			if err := options.Providers.check(ctx, prepared.providerRound, options.ProviderScope); err != nil {
+				return Selection{}, err
+			}
+		}
+		if !options.Global && options.VerifyConsumerPreferences != nil {
+			if err := options.VerifyConsumerPreferences(ctx); err != nil {
 				return Selection{}, err
 			}
 		}
@@ -629,6 +662,17 @@ func prepareTool(ctx context.Context, kernel Kernel, workspace *workspace, regis
 	}
 	if pin != nil {
 		for _, home := range uniqueSorted(evidenceHomes) {
+			if executable := executablePath(home, definition.ExecutableLayouts, workspace.platform); executable != "" {
+				probeTargets = append(probeTargets, executable)
+			}
+		}
+	}
+	if prepared.fixed != nil && prepared.fixed.Home != "" {
+		fixedHomes := []string{prepared.fixed.Home}
+		if home, err := canonicalPath(prepared.fixed.Home); err == nil {
+			fixedHomes = append(fixedHomes, home)
+		}
+		for _, home := range uniqueSorted(fixedHomes) {
 			if executable := executablePath(home, definition.ExecutableLayouts, workspace.platform); executable != "" {
 				probeTargets = append(probeTargets, executable)
 			}

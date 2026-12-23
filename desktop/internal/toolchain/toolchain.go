@@ -22,6 +22,7 @@ type Kernel interface {
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
+	ResolveToolchainConsumerPreferences(ctx context.Context, request core.ToolchainConsumerPreferenceRequest) (core.ToolchainConsumerPreferences, error)
 	EditToolchainPins(ctx context.Context, document json.RawMessage, directory string, edits []core.ToolchainPinEdit) (json.RawMessage, error)
 	ToolchainPinStorage(ctx context.Context) (core.ToolchainPinStoragePlan, error)
 	DecodeToolchainPinDocument(ctx context.Context, document *string) (json.RawMessage, error)
@@ -31,6 +32,10 @@ type Kernel interface {
 // ErrPinConflict reports that the pin document changed after it was read. The
 // caller must keep its draft and show the conflict rather than overwrite it.
 var ErrPinConflict = errors.New("toolchain: the local toolchain document changed since it was read")
+
+// ErrConsumerPreferencesConflict reports that the local consumer preferences
+// source changed between capture and completion of toolchain discovery.
+var ErrConsumerPreferencesConflict = errors.New("toolchain: the local consumer preferences document changed since it was read")
 
 // ProbeFunc runs one bounded version probe. A non-zero exit code is a probe
 // result, not a Go error.
@@ -162,7 +167,16 @@ type Options struct {
 	// MinimumVersion is a consumer requirement for one operation; settings
 	// loads leave it empty.
 	MinimumVersion string
-	Downloads      map[string][]Download
+	// Consumer is the optional inert "pluginID/contributionID" identity passed
+	// to toolchains.resolveConsumerPreferences.
+	Consumer string
+	// ConsumerPreferences is the optional inert v1 consumer tool preferences
+	// document captured from .lithe/run/local.yaml (or legacy local.json).
+	ConsumerPreferences json.RawMessage
+	// VerifyConsumerPreferences rechecks the consumer preferences source bytes
+	// after discovery and probing so a concurrent edit fails closed.
+	VerifyConsumerPreferences func(context.Context) error
+	Downloads                 map[string][]Download
 	// ManagedFacts inspects only the packages Core identified as managed.
 	ManagedFacts func(context.Context, []json.RawMessage, []core.ToolchainIdentity, map[string][]Download) (map[string][]string, map[string]string, []ManagedDependency)
 	// ManagedHomes are ready managed-runtime home directories keyed by bound tool ID.

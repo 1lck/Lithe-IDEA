@@ -1719,28 +1719,46 @@ func (a *App) runCommandTask(ctx, prepare context.Context, p *project, op *build
 // The hint is optional in the contract: when nothing resolves, the request goes without it, the
 // provider reports what it misses, and the reason is logged here.
 func (a *App) addBuildToolHint(ctx context.Context, p *project, instance buildInstance, request *core.BuildPlanRequest) {
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
-	if err != nil {
+	if err := a.addBuildToolHintWithTools(ctx, a.kernel, p, instance, a.text.Build, request, nil); err != nil {
 		a.backgroundFailedIn(ctx, "build_run_tool", err)
-		return
+	}
+}
+
+func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, request *core.BuildPlanRequest, runTools map[string]core.ToolchainFixed) error {
+	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, runTools)
+	if err != nil {
+		if isTerminalBuildToolHintError(err) {
+			return err
+		}
+		a.backgroundFailedIn(ctx, "build_run_tool", err)
+		return nil
 	}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
+	return nil
 }
 
 // resolveBuildExecutable asks Core for the ordered candidates, checks them in
 // that order, and probes the declared minimum version. It never falls back to
 // a guessed tool name.
 func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance buildInstance, messages i18n.BuildMessages) (buildExecution, error) {
+	return a.resolveBuildExecutableWithTools(ctx, a.kernel, p, instance, messages, nil)
+}
+
+func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
+	if kernel == nil {
+		return buildExecution{}, errors.New("build executable kernel is unavailable")
+	}
 	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
 	if err != nil {
 		return buildExecution{}, err
 	}
-	invocation, err := a.kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
 	if err != nil {
 		return buildExecution{}, err
 	}
+	consumer := buildConsumerID(instance)
 	runtimes := make(map[string]buildExecution, len(invocation.RuntimeDependencies))
 	validateCandidate := func(requirementID, minimum string, versionSpec *core.BuildVersionProbe) func(buildExecution) error {
 		if minimum == "" || versionSpec == nil {
@@ -1751,7 +1769,7 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 			if probeErr != nil {
 				return probeErr
 			}
-			version, checkErr := a.kernel.CheckBuildToolVersion(ctx, instance.Manifest, instance.BuildSystemID, requirementID, output)
+			version, checkErr := kernel.CheckBuildToolVersion(ctx, instance.Manifest, instance.BuildSystemID, requirementID, output)
 			if checkErr != nil {
 				return checkErr
 			}
@@ -1764,8 +1782,8 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 	var runtimeEnvironment map[string]string
 	for _, requirement := range invocation.RuntimeDependencies {
 		resolved, err := a.resolveAndCheckBuildCandidates(
-			ctx, p, instance.Root, requirement.Executables, requirement.MinimumVersion,
-			messages, runtimes, runtimeEnvironment,
+			ctx, kernel, p, consumer, instance.Root, requirement.Executables, requirement.MinimumVersion,
+			messages, runtimes, runTools, runtimeEnvironment,
 			validateCandidate(requirement.ID, requirement.MinimumVersion, requirement.Version),
 		)
 		if err != nil {
@@ -1781,8 +1799,8 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 		runtimes[requirement.ID] = resolved
 	}
 	execution, err := a.resolveAndCheckBuildCandidates(
-		ctx, p, instance.Root, invocation.Executables, invocation.MinimumVersion,
-		messages, runtimes, runtimeEnvironment,
+		ctx, kernel, p, consumer, instance.Root, invocation.Executables, invocation.MinimumVersion,
+		messages, runtimes, runTools, runtimeEnvironment,
 		validateCandidate("", invocation.MinimumVersion, invocation.Version),
 	)
 	if err != nil {
@@ -1793,19 +1811,20 @@ func (a *App) resolveBuildExecutable(ctx context.Context, p *project, instance b
 
 // Native candidate lookup consumes Core's order and runtime bindings. Runtime
 // exports and version probes are applied before the build tool itself starts.
-func (a *App) resolveBuildCandidates(ctx context.Context, p *project, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution) (buildExecution, error) {
-	return a.resolveAndCheckBuildCandidates(ctx, p, directory, candidates, minimum, messages, runtimes, nil, nil)
+func (a *App) resolveBuildCandidates(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
+	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, nil, nil)
 }
 
 func (a *App) resolveAndCheckBuildCandidates(
-	ctx context.Context, p *project, directory string,
+	ctx context.Context, kernel Kernel, p *project, consumer, directory string,
 	candidates []core.BuildExecutableCandidate, minimum string,
 	messages i18n.BuildMessages, runtimes map[string]buildExecution,
+	runTools map[string]core.ToolchainFixed,
 	inheritedEnv map[string]string, validate func(buildExecution) error,
 ) (buildExecution, error) {
 	var lastErr error
 	for _, candidate := range candidates {
-		execution, terminal, resolved, err := a.resolveOneBuildCandidate(ctx, p, directory, candidate, minimum, runtimes)
+		execution, terminal, resolved, err := a.resolveOneBuildCandidate(ctx, kernel, p, consumer, directory, candidate, minimum, runtimes, runTools)
 		if err != nil {
 			return buildExecution{}, err
 		}
@@ -1834,7 +1853,7 @@ func (a *App) resolveAndCheckBuildCandidates(
 	return buildExecution{}, errors.New(messages.ExecutableMissing)
 }
 
-func (a *App) resolveOneBuildCandidate(ctx context.Context, p *project, directory string, candidate core.BuildExecutableCandidate, minimum string, runtimes map[string]buildExecution) (buildExecution, bool, bool, error) {
+func (a *App) resolveOneBuildCandidate(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidate core.BuildExecutableCandidate, minimum string, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, bool, bool, error) {
 	var execution buildExecution
 	terminal := false
 	resolved := false
@@ -1884,7 +1903,12 @@ func (a *App) resolveOneBuildCandidate(ctx context.Context, p *project, director
 			resolved = true
 		}
 	case "toolchain":
-		selection, selectErr := a.resolveToolchainSelection(ctx, p.root, directory, candidate.ToolchainID, minimum)
+		var fixed *core.ToolchainFixed
+		if choice, ok := runTools[candidate.ToolchainID]; ok {
+			copied := choice
+			fixed = &copied
+		}
+		selection, selectErr := a.resolveConsumerToolchainSelection(ctx, kernel, p.root, directory, consumer, candidate.ToolchainID, minimum, fixed)
 		if selectErr != nil {
 			var unavailable *toolchain.UnavailableError
 			if errors.As(selectErr, &unavailable) && !unavailable.Terminal {
@@ -2132,7 +2156,7 @@ func (a *App) beginBuildTarget(p *project, key, targetID string, run pluginservi
 		op.debug = debug
 		options.Debug = &debug.launch
 	}
-	a.runBuildTargetWith(p, op, instance, target.ProjectID, targetID, runID, options, nil)
+	a.runBuildTargetWith(p, op, instance, target.ProjectID, targetID, runID, options, nil, nil)
 }
 
 // debugBuildTarget debugs one target of the Build window's selected instance and project
@@ -2207,7 +2231,9 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			return
 		}
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-			a.addBuildToolHint(ctx, p, captured, &request)
+			if err := a.addBuildToolHintWithTools(ctx, kernel, p, captured, messages, &request, nil); err != nil {
+				return fail(err)
+			}
 			plan, err := kernel.PlanBuildDebug(ctx, captured.Manifest, captured.BuildSystemID, request)
 			if err != nil {
 				return fail(err)
@@ -2308,7 +2334,7 @@ func (a *App) startProviderDebug(p *project, pluginID string, preparation core.B
 // launch without any. A project or target the model no longer has ends op as failed. Command
 // run declarations do not come here: Core expands them into the model's Run entries, which
 // runBuildEntry runs.
-func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *buildInstance, projectID, targetID, runID string, options *core.RunLaunchOptions, overrides map[string]json.RawMessage) {
+func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *buildInstance, projectID, targetID, runID string, options *core.RunLaunchOptions, overrides map[string]json.RawMessage, runTools map[string]core.ToolchainFixed) {
 	project, ok := buildProjectByID(instance.Model, projectID)
 	if !ok {
 		a.notifyError(a.text.Build.ProjectMissing)
@@ -2346,7 +2372,9 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			OptionOverrides:    overrides,
 			ProjectCodeAllowed: p.trust.allowed(),
 		}
-		a.addBuildToolHint(prepare, p, captured, &request)
+		if err := a.addBuildToolHintWithTools(prepare, kernel, p, captured, messages, &request, runTools); err != nil {
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
 		plan, err := kernel.PlanBuildRun(prepare, captured.Manifest, captured.BuildSystemID, request)
 		if err != nil {
 			return func(a *App) { a.finishBuildError(p, op, err) }
@@ -2388,7 +2416,12 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			execution.Executable = executable
 			launch.Environment = environment
 		case "toolchain":
-			selection, selectErr := a.resolveToolchainSelection(prepare, p.root, captured.Root, launch.Executable.Value, "")
+			var fixed *core.ToolchainFixed
+			if choice, ok := runTools[launch.Executable.Value]; ok {
+				copied := choice
+				fixed = &copied
+			}
+			selection, selectErr := a.resolveConsumerToolchainSelection(prepare, kernel, p.root, captured.Root, buildConsumerID(captured), launch.Executable.Value, "", fixed)
 			if selectErr != nil {
 				return func(a *App) { a.finishBuildError(p, op, selectErr) }
 			}

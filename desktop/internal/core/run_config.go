@@ -271,6 +271,7 @@ type RunProviderLaunchInputs struct {
 	ProjectPath     string                     `json:"projectPath"`
 	LaunchOptions   RunLaunchOptions           `json:"launchOptions"`
 	OptionOverrides map[string]json.RawMessage `json:"optionOverrides"`
+	Tools           map[string]ToolchainFixed  `json:"tools,omitempty"`
 	Reference       RunProviderReference       `json:"reference"`
 }
 
