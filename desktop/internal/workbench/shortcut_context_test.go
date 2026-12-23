@@ -220,6 +220,14 @@ func TestShortcutContextFailsClosedOnCoreErrorWithoutSpamming(t *testing.T) {
 				}, nil
 			},
 		},
+		{
+			name: "invalid truth table",
+			parseFn: func(context.Context, string) (core.KeymapParseContextResponse, error) {
+				return core.KeymapParseContextResponse{
+					Parsed: &core.KeymapParsedContext{Keys: []string{"a"}, Values: []bool{true}},
+				}, nil
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -288,16 +296,13 @@ func TestShortcutContextSteadyEvaluationZeroAllocations(t *testing.T) {
 	}
 }
 
-func TestShortcutContextWorksWithDetachedRemoteWorkspace(t *testing.T) {
-	binding := core.NewRemoteWorkspace(t.TempDir(), "/srv/project", nil)
-	ctx := core.WithRemoteWorkspace(t.Context(), binding)
+func TestShortcutContextWorksWithRealCoreClient(t *testing.T) {
 	client := core.NewClient()
 	h := newHarness(t, client)
 	h.open(t.TempDir())
-	h.app.project.ctx = ctx
 	editorID, _ := focusIDsForShortcutContextTest(t, h)
 	h.app.shortcutContexts = shortcutContextCache{}
 	if !h.app.shortcutAppliesWith(shortcuts.InlineEdit, editorID, nil) {
-		t.Fatal("InlineEdit failed with detached remote workspace")
+		t.Fatal("InlineEdit failed with real Core client")
 	}
 }

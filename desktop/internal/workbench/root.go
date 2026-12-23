@@ -377,11 +377,6 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 	return pressed
 }
 
-// shortcutApplies reports whether the action's chord acts where the focus is now.
-func (a *App) shortcutApplies(id string) bool {
-	return a.shortcutAppliesWith(id, ui.Canvas().Focused(), a.debugShortcutActions(a.project))
-}
-
 // runShortcut runs the action a chord was pressed for. view is the editor that had the
 // focus, for the inline edit, and term the terminal that had it, whose tab Close Tab closes.
 func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {

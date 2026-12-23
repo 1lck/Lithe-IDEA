@@ -37,10 +37,11 @@ type shortcutContextPlans struct {
 }
 
 type shortcutContextCache struct {
-	kernel keymapContextKernel
-	loaded bool
-	failed bool
-	plans  shortcutContextPlans
+	kernel         keymapContextKernel
+	loaded         bool
+	failed         bool
+	fallbackFailed bool
+	plans          shortcutContextPlans
 }
 
 func compileShortcutContextPlans(kernel keymapContextKernel) (shortcutContextPlans, error) {
@@ -54,8 +55,8 @@ func compileShortcutContextPlans(kernel keymapContextKernel) (shortcutContextPla
 		if resp.Error != nil {
 			return core.KeymapParsedContext{}, fmt.Errorf("keymap.parseContext(%q): %s at byte %d", expression, resp.Error.Code, resp.Error.ByteOffset)
 		}
-		if resp.Parsed == nil {
-			return core.KeymapParsedContext{}, fmt.Errorf("keymap.parseContext(%q): empty result", expression)
+		if resp.Parsed == nil || !resp.Parsed.Valid() {
+			return core.KeymapParsedContext{}, fmt.Errorf("keymap.parseContext(%q): invalid truth table", expression)
 		}
 		return *resp.Parsed, nil
 	}
@@ -90,8 +91,8 @@ func (a *App) shortcutContextPlans() (shortcutContextPlans, bool) {
 	if !ok {
 		plans, err := defaultShortcutContextPlans()
 		if err != nil {
-			if !a.shortcutContexts.failed {
-				a.shortcutContexts.failed = true
+			if !a.shortcutContexts.fallbackFailed {
+				a.shortcutContexts.fallbackFailed = true
 				a.operationFailed("keymap_context", err)
 			}
 			return shortcutContextPlans{}, false
@@ -146,7 +147,7 @@ func (a *App) shortcutAppliesWith(id string, focused gfx.ID, enabledDebug []stri
 			return false
 		}
 		enabled := slices.Contains(enabledDebug, id)
-		terminalFocus := a.focusedTerminal(focused) != nil
+		terminalFocus := enabled && a.focusedTerminal(focused) != nil
 		matched, valid := plans.debugControl.Match(func(key string) bool {
 			switch key {
 			case "debugActionEnabled":

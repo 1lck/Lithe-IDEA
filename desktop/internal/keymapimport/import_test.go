@@ -534,7 +534,7 @@ func TestParseMouseAndKeyboardInteractionWithCorePlan(t *testing.T) {
 }
 
 func TestImportVSCodeWhenUsesCoreContext(t *testing.T) {
-	for _, when := range []string{"", "   ", "true", "(true)", "!false", "false == false", `'a' == 'a'`, "true || editorFocus"} {
+	for _, when := range []string{"", "   ", "true", "(true)", "!false", "false == false", `'a' == 'a'`} {
 		t.Run("unconditional/"+when, func(t *testing.T) {
 			spy := &spyBindingPlanner{delegate: core.NewClient()}
 			content := `[{"command":"workbench.action.gotoLine","key":"alt+g","when":"` + when + `"},{"command":"actions.find","key":"ctrl+j","when":"` + when + `"}]`
@@ -559,6 +559,12 @@ func TestImportVSCodeWhenUsesCoreContext(t *testing.T) {
 		{`'a' == 'b'`, 1},
 		{"editorTextFocus", 0},
 		{"editorFocus && !terminalFocus", 0},
+		{"true || editorFocus", 0},
+		{"editorLangId != 'markdown'", 0},
+		{"view != 'terminal'", 0},
+		{"activeViewlet != ''", 0},
+		{"!(editorLangId == 'go')", 0},
+		{"foo == true || foo == false", 0},
 		{"editorFocus && @", 0},
 		{`resourceExtname =~ /\\.go$/`, 0},
 	} {

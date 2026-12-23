@@ -26,7 +26,11 @@ func isUnconditionalWhen(ctx context.Context, planner BindingPlanner, cache map[
 		cache[when] = false
 		return false, nil
 	}
-	if len(resp.Parsed.Keys) == 0 || resp.Parsed.IsConstantTrue() {
+	// Core models context keys as strictly boolean, whereas VS Code keys may hold strings.
+	// Only key-free constant expressions may be evaluated unconditionally; any expression
+	// referencing a context key stays conditional so e.g. editorLangId != 'markdown' is
+	// never flattened into a global binding.
+	if len(resp.Parsed.Keys) == 0 {
 		matches, err := planner.EvaluateKeymapContext(ctx, *resp.Parsed, nil)
 		if err != nil {
 			return false, mapCoreImportError(ctx, err)

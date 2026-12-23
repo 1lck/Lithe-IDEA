@@ -60,11 +60,6 @@ func (p KeymapParsedContext) Match(lookup func(key string) bool) (matches bool, 
 	return p.Values[index], true
 }
 
-// IsConstantTrue reports whether p is valid and evaluates to true for every key assignment.
-func (p KeymapParsedContext) IsConstantTrue() bool {
-	return p.Valid() && !slices.Contains(p.Values, false)
-}
-
 // KeymapContextError is a syntax or budget diagnostic reported by keymap.parseContext.
 // ByteOffset is a zero-based UTF-8 byte offset in the original expression.
 type KeymapContextError struct {

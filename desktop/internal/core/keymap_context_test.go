@@ -121,27 +121,6 @@ func TestEvaluateKeymapContextRejectsMalformedTablesAndNilContext(t *testing.T) 
 		t.Fatalf("empty Match = (%v, %v), want (false, false)", matched, ok)
 	}
 
-	for _, tc := range []struct {
-		expr string
-		want bool
-	}{
-		{"", true},
-		{"true", true},
-		{"(true)", true},
-		{"!false", true},
-		{"true || editorFocus", true},
-		{"false", false},
-		{"editorFocus", false},
-	} {
-		resp, err := client.ParseKeymapContext(ctx, tc.expr)
-		if err != nil || resp.Parsed == nil {
-			t.Fatalf("ParseKeymapContext(%q) = %#v, %v", tc.expr, resp, err)
-		}
-		if got := resp.Parsed.IsConstantTrue(); got != tc.want {
-			t.Fatalf("IsConstantTrue(%q) = %v, want %v", tc.expr, got, tc.want)
-		}
-	}
-
 	thirteenKeys := make([]string, 13)
 	for i := range thirteenKeys {
 		thirteenKeys[i] = string(rune('a' + i))
