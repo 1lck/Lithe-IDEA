@@ -219,6 +219,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"keymap.schemes.reduce",
 		"keymap.workbenchActions",
 		"lsp.activationPolicy",
+		"lsp.builtinCompletions",
 		"plugins.hostApi.authorize",
 		"plugins.hostApi.describe",
 		"search.actions",

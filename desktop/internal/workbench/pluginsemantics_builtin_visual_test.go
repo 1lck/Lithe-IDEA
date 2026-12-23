@@ -1,0 +1,64 @@
+//go:build vivahead && lithevisual
+
+package workbench
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+)
+
+// TestVisualBuiltinCompletion captures the manual Ctrl+Space current-file completion
+// fallback popup in light and dark themes across English and Simplified Chinese.
+func TestVisualBuiltinCompletion(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				prefs := store.At(t.TempDir())
+				if err := prefs.Save(settingsFile, map[string]string{"theme": theme}); err != nil {
+					t.Fatal(err)
+				}
+				var session *headless.Session
+				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
+					config.Width, config.Height = 1000, 640
+					var err error
+					session, err = headless.Open(config, nil, headless.Options{})
+					if err != nil {
+						return nil, nil, err
+					}
+					return session.Driver(), session.Close, nil
+				})
+				h.open(t.TempDir())
+				const source = "struct RocketShip {}\nfunc RocketBoost() {}\nlet RocketFuel = 1\nlet next = Rock\n"
+				_, d := openSyncDocumentText(t, h, h.app.project.root, "main.swift", source)
+				d.languageID = "swift"
+				d.view.GoToNavigation(3, 15, false)
+				h.redraw()
+				if err := h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+					t.Fatalf("press Ctrl+Space: %v", err)
+				}
+				awaitStateWithin(t, h, 3*time.Second, "built-in completion popup", func() bool {
+					return h.app.semantics.completion.open && h.shows("RocketShip")
+				})
+				h.redraw()
+				if err := session.Screenshot(filepath.Join(out, "builtin-completion-"+theme+"-"+language+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}

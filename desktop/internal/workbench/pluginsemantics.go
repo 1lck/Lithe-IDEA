@@ -64,6 +64,10 @@ const (
 	// semanticStartTimeout bounds one asynchronous request submission. The
 	// request only enters Core's queue, so this is a failure bound, not a wait.
 	semanticStartTimeout = 10 * time.Second
+	// builtinCompletionTimeout bounds Core's in-memory current-file completion fallback.
+	builtinCompletionTimeout = 5 * time.Second
+	// maxBuiltinCompletionBytes caps document snapshot copies sent to lsp.builtinCompletions.
+	maxBuiltinCompletionBytes = 2 << 20
 	// semanticEditTimeout bounds snippet conversion and Core's edit validation
 	// when a completion is accepted.
 	semanticEditTimeout = 10 * time.Second
@@ -948,7 +952,10 @@ func (a *App) startPluginCompletion(p *project, d *document, line, column int) {
 // context. An automatic request (typing) is dropped instead of deferred when
 // the caret has moved on, so a slow synchronization never opens a stale list.
 func (a *App) requestPluginCompletion(p *project, d *document, line, column int, triggerContext json.RawMessage, automatic bool) {
-	if a.plugins == nil || p == nil || d == nil || a.project != p {
+	if p == nil || d == nil || a.project != p {
+		return
+	}
+	if automatic && a.plugins == nil {
 		return
 	}
 	if d.caretView().IsComposing() {
@@ -975,6 +982,8 @@ func (a *App) requestPluginCompletion(p *project, d *document, line, column int,
 		if a.startProviderCompletion(p, d, line, column, false, nil) {
 			return
 		}
+		a.startBuiltinCompletion(p, d, line, column)
+		return
 	}
 	generation := a.semantics.autoGeneration
 	revision := d.view.Revision()
@@ -1726,6 +1735,89 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 	if standalone != nil {
 		standalone.cancelProvider = cancel
 	}
+	return true
+}
+
+func builtinCompletionPath(d *document) string {
+	if d == nil || d.virtual || d.tabless {
+		return ""
+	}
+	if strings.TrimSpace(d.path) != "" {
+		return d.path
+	}
+	if strings.TrimSpace(d.name) != "" {
+		return d.name
+	}
+	return ""
+}
+
+// startBuiltinCompletion asks Core's lsp.builtinCompletions command for prefix-matching
+// identifiers from the current document snapshot when no language server or plugin
+// completion provider serves the file. It runs only on explicit manual invocation.
+func (a *App) startBuiltinCompletion(p *project, d *document, line, column int) bool {
+	if p == nil || d == nil || a.project != p || a.kernel == nil || p.docs.find(d.id) != d ||
+		d.virtual || d.tabless || d.large || d.view.ReadOnly() || d.caretView().IsComposing() {
+		return false
+	}
+	filePath := builtinCompletionPath(d)
+	if filePath == "" {
+		return false
+	}
+	snapshot := d.view.TextSnapshot()
+	if snapshot.Len() > maxBuiltinCompletionBytes {
+		return false
+	}
+	a.closeSemanticCompletion()
+	a.cancelSemanticKind(pluginSemanticCompletion)
+	a.performed("editor.semantics.completion", surfaceShortcut)
+	pending := a.newSemanticPending(pluginSemanticCompletion, p, d, nil, line, column, true, false)
+	a.semantics.pending = append(a.semantics.pending, pending)
+	revision := d.view.Revision()
+	kernel := a.kernel
+	cancel := a.background(p, builtinCompletionTimeout, func(ctx context.Context) func(*App) {
+		items, err := kernel.BuiltinCompletions(ctx, core.LspBuiltinCompletionRequest{
+			FilePath: filePath,
+			Text:     snapshot.String(),
+			Position: core.PluginDocumentPosition{Line: line, UTF16Column: column},
+		})
+		return func(a *App) {
+			if !a.removePending(pending) {
+				// log-exempt: 用户取消：请求已被新请求、光标移动或关闭流程移除，过期结果直接丢弃。
+				return
+			}
+			if err != nil {
+				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置补全。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("builtin_completion", err)
+				}
+				a.closeSemanticCompletion()
+				return
+			}
+			if a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || !completionPositionCurrent(d, revision, line, column) || d.view.ReadOnly() {
+				return
+			}
+			if len(items) > maxCompletionItems {
+				items = items[:maxCompletionItems]
+			}
+			localizedDetail := i18n.Shared(a.language(), "desktop.semantics.builtinCompletionDetail")
+			for i := range items {
+				items[i].ResolvePayload = nil
+				if items[i].Detail == core.BuiltinCompletionDefaultDetail {
+					items[i].Detail = localizedDetail
+				}
+			}
+			if len(items) == 0 {
+				a.closeSemanticCompletion()
+				return
+			}
+			a.semantics.completion = completionState{
+				open: true, automatic: false, items: items, documentID: d.id,
+				revision: revision, line: line, column: column,
+			}
+		}
+	})
+	pending.cancelProvider = cancel
 	return true
 }
 
