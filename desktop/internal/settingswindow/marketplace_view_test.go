@@ -126,6 +126,8 @@ func TestMarketplaceSearchUsesCoreAndOpensMatchingSelection(t *testing.T) {
 	w.pluginTab = pluginTabMarketplace
 	d := openWindow(t, w)
 	d.until("the index", func() bool { return w.market.status == marketReady })
+	d.click("Lua Support")
+	d.pump()
 	d.click(i18n.Shared(i18n.English, "native.searchPlugins"))
 	d.typeText("Lua")
 	d.until("the Lua search", func() bool {
@@ -133,6 +135,10 @@ func TestMarketplaceSearchUsesCoreAndOpensMatchingSelection(t *testing.T) {
 	})
 	if w.market.search.failed || w.market.selected != "dev.example.lua" || len(w.market.search.visible()) != 1 {
 		t.Fatalf("Lua search = %+v selection=%q", w.market.search.visible(), w.market.selected)
+	}
+	d.pump()
+	if row := w.market.list.Selected(); row != 0 {
+		t.Fatalf("the chosen plugin moved to row 0 and row %d is highlighted", row)
 	}
 	if _, err := d.driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)

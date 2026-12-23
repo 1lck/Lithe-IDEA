@@ -1038,6 +1038,24 @@ var FileText = gfx.Icon{
 	},
 }
 
+// filter is a compiled vector icon.
+var Filter = gfx.Icon{
+	ViewBox: 24.0,
+	Stroke:  2.0,
+	Cap:     gfx.CapRound,
+	Join:    gfx.JoinRound,
+	Commands: []gfx.PathCommand{
+		gfx.MoveTo(22.0, 3.0),
+		gfx.LineTo(2.0, 3.0),
+		gfx.LineTo(10.0, 12.46),
+		gfx.LineTo(10.0, 19.0),
+		gfx.LineTo(14.0, 21.0),
+		gfx.LineTo(14.0, 12.46),
+		gfx.LineTo(22.0, 3.0),
+		gfx.ClosePath(),
+	},
+}
+
 // fold-vertical is a compiled vector icon.
 var FoldVertical = gfx.Icon{
 	ViewBox: 24.0,

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,6 +61,11 @@ func TestRefreshPluginStateKeepsInstalledFactsAndReportsMetadataFailures(t *test
 	// Core validates the manifest, so the healthy row is the hello fixture under this test's ID.
 	healthyManifest := strings.ReplaceAll(strings.ReplaceAll(string(fixture), "dev.lithe.fixture.hello", "dev.lithe.test.healthy-facts"), `"Hello Lithe"`, `"Fixture"`)
 	healthy := install("dev.lithe.test.healthy-facts", healthyManifest)
+	viewManifest, err := os.ReadFile(contractfixture.Path("fixtures/ui/view-panel.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := install("dev.lithe.fixture.view-panel", string(viewManifest))
 	if err := os.WriteFile(filepath.Join(preferences.Dir(), "plugin-approvals.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,14 +77,17 @@ func TestRefreshPluginStateKeepsInstalledFactsAndReportsMetadataFailures(t *test
 	h.settle()
 
 	facts := h.app.pluginFacts.Load()
-	if facts == nil || len(*facts) != 2 {
-		t.Fatalf("installed facts = %v, want the degraded and healthy rows", facts)
+	if facts == nil || len(*facts) != 3 {
+		t.Fatalf("installed facts = %v, want the degraded row and the two healthy ones", facts)
 	}
 	if item := (*facts)[0]; item.ID != id || item.Version != version || item.Path != installed.Path || item.Name != "" || item.Source != "" {
 		t.Fatalf("installed row = %+v, want basic package facts", item)
 	}
 	if item := (*facts)[1]; item.ID != healthy.ID || item.Name != "Fixture" {
 		t.Fatalf("installed row = %+v, want the readable manifest despite the approval failure", item)
+	}
+	if item := (*facts)[2]; item.ID != drawn.ID || !slices.Equal(item.Interfaces, []string{settingswindow.PluginInterfaceView}) {
+		t.Fatalf("installed row = %+v, want how the plugin draws its interface", item)
 	}
 	var diagnostics []string
 	for _, event := range loggedEvents(logger, backgroundFailedEvent) {

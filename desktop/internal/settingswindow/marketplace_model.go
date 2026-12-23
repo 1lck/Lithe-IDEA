@@ -90,9 +90,30 @@ type marketplaceState struct {
 	err    error
 	search marketplaceSearch
 	// list is the plugin list's state; its rows are the search's visible plugins, and
-	// listFor the plugin the list last showed as chosen.
-	list    ui.ListState
-	listFor string
+	// shown the plugin the list last showed as chosen.
+	list  ui.ListState
+	shown shownChoice
+}
+
+// shownChoice is the item a list last showed as chosen and the row it was on.
+type shownChoice struct {
+	id  string
+	row int
+}
+
+// update chooses row, the one that shows item id, or none when it is negative. A list keeps its
+// choice by row number, so it is chosen again when the rows change under it, as a filter does.
+// It changes nothing while neither changed: the list may hold a row the user has just clicked.
+func (c *shownChoice) update(list *ui.ListState, id string, row int) {
+	next := shownChoice{id: id, row: row}
+	if *c == next {
+		return
+	}
+	*c = next
+	list.Select(row)
+	if row >= 0 {
+		list.ScrollIntoView(row)
+	}
 }
 
 func newMarketplaceState(fetch func(context.Context) (marketplace.Snapshot, error)) *marketplaceState {
@@ -360,7 +381,7 @@ const linkedSource = 0
 // is shown. The list scrolls to it once its index is shown, even when it was already selected.
 func (m *marketplaceState) showLinked(id string) {
 	m.chooseSource(linkedSource)
-	m.selected, m.linked, m.listFor = id, id, ""
+	m.selected, m.linked, m.shown = id, id, shownChoice{}
 }
 
 // linkedMissing reports whether the shown index lacks the plugin a link selected.

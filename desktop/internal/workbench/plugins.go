@@ -649,6 +649,7 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 			Version:     row.Entry.Installed.Version,
 			Permissions: summary.Permissions,
 			Settings:    summary.Settings,
+			Interfaces:  summary.Interfaces,
 			Path:        row.Entry.Installed.Path,
 		}
 		for _, capability := range summary.Capabilities {

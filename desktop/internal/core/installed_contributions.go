@@ -253,6 +253,9 @@ type PluginSummary struct {
 	Permissions  []string           `json:"permissions"`
 	Settings     int                `json:"settings"`
 	Capabilities []PluginCapability `json:"capabilities"`
+	// Interfaces are the ways the plugin draws its own interface, each once: "nativeView",
+	// "web" and "view", in the words the manifest uses for the bodies.
+	Interfaces []string `json:"interfaces"`
 }
 
 // PluginCapability is one thing a plugin contributes, as the Installed tab detail lists it.

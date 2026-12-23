@@ -125,9 +125,7 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	d.pump()
 
 	// The build filter keeps only the plugin that provides a build system.
-	d.click(words("native.filterResults"))
-	d.click(words("native.build"))
-	d.pump()
+	d.filterInstalled(installedByKind, installedBuild)
 	if len(w.installed.rows) != 2 || w.installed.rows[1].id != "dev.example.builder" {
 		t.Fatalf("build filter rows = %+v", w.installed.rows)
 	}
@@ -244,8 +242,8 @@ func TestInstalledTabSlashPicksAFilter(t *testing.T) {
 	d.pump()
 	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
 	d.pump()
-	if w.installed.filter != installedDisabled || w.installed.query != "" {
-		t.Fatalf("slash picked filter %d with query %q", w.installed.filter, w.installed.query)
+	if want := [installedGroupCount]int{installedByStatus: installedDisabled}; w.installed.filters != want || w.installed.query != "" {
+		t.Fatalf("slash picked filters %v with query %q", w.installed.filters, w.installed.query)
 	}
 	for _, row := range w.installed.rows {
 		if row.heading == "" && row.id != "dev.example.builder" {
