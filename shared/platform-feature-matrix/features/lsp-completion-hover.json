@@ -4,18 +4,22 @@
   "group": "语言服务",
   "capability": "显示自动或手动补全和悬停文档，并接受补全插入文本",
   "owner": "Language Tooling",
-  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；检查悬停、切换文档和迟到结果处理。接受延迟候选应解析原始载荷，同时应用主编辑与导入并调整光标；移动光标或取消后不生效，解析失败保留原候选。",
-  "notes": "手动补全可合并语言服务与插件提供者；自动补全在语言服务可用时使用该服务，不同时合并多个来源。",
+  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；无语言服务且无插件补全提供者时手动 Ctrl+Space 检查 Core 内置当前文件符号补全回退（本地化详情、接受替换、UTF-16 坐标、取消/过期丢弃与失败日志）；检查悬停、切换文档和迟到结果处理。接受延迟候选应解析原始载荷，同时应用主编辑与导入并调整光标；移动光标或取消后不生效，解析失败保留原候选。",
+  "notes": "手动补全可合并语言服务与插件提供者，并在无语言服务且无插件补全提供者时回退到 Core lsp.builtinCompletions 当前文件符号补全；自动补全在语言服务可用时使用该服务，不同时合并多个来源。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/lsp_builtin.go",
+      "desktop/internal/core/lsp_builtin_test.go",
       "desktop/internal/workbench/editor_requests.go",
       "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
   },
@@ -23,12 +27,16 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/lsp_builtin.go",
+      "desktop/internal/core/lsp_builtin_test.go",
       "desktop/internal/workbench/editor_requests.go",
       "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
   },
@@ -36,12 +44,16 @@
     "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/lsp_builtin.go",
+      "desktop/internal/core/lsp_builtin_test.go",
       "desktop/internal/workbench/editor_requests.go",
       "desktop/internal/workbench/editor_intentions_test.go",
       "desktop/internal/workbench/pluginsemantics.go",
       "desktop/internal/workbench/pluginsemantics_hover.go",
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
   },

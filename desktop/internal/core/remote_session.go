@@ -803,6 +803,7 @@ var payloadOnlyCommands = map[string]bool{
 	"keymap.workbenchActions":                 true,
 	"languages.matchFirstLine":                true,
 	"lsp.activationPolicy":                    true,
+	"lsp.builtinCompletions":                  true,
 	"markdown.outline":                        true,
 	"plugins.hostApi.authorize":               true,
 	"plugins.hostApi.describe":                true,

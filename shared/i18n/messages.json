@@ -16428,6 +16428,13 @@
       ]
     },
     {
+      "id": "desktop.semantics.builtinCompletionDetail",
+      "description": "Detail label shown beside identifier suggestions produced by Core's built-in current-file completion fallback.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.semantics.completion",
       "description": "Accessibility title of the explicit completion list.",
       "platforms": [

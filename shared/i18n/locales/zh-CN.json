@@ -1382,6 +1382,7 @@
     "desktop.search.fileMaskPlaceholder": "文件掩码，例如 *.java、*.kt",
     "desktop.search.first200": "显示前 200 条结果。请缩小搜索范围以查看更多。",
     "desktop.search.watchUnavailable": "无法监听项目变化。请刷新搜索结果以检查更新。",
+    "desktop.semantics.builtinCompletionDetail": "当前文件符号",
     "desktop.semantics.completion": "补全建议",
     "desktop.semantics.completionFailed": "无法应用补全。",
     "desktop.semantics.definitions": "定义",
