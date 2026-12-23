@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -112,7 +111,6 @@ func (h remoteTerminalHost) start(cols, rows int) (termview.Shell, error) {
 		done:    make(chan struct{}),
 	}
 	open := h.open
-	open.Env = maps.Clone(h.open.Env)
 	open.Columns, open.Rows = remoteCells(cols), remoteCells(rows)
 	go s.run(open)
 	select {
@@ -458,9 +456,9 @@ func (s *remoteShell) wait(d time.Duration) bool {
 }
 
 // remoteTerminalConfig makes config start terminal t of the remote workspace p on the host, in
-// dir, with env added to the server's environment. It returns what cancels the terminal's
+// dir, with config's environment added to the server's. It returns what cancels the terminal's
 // requests when its tab closes.
-func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, dir string, env []string) context.CancelFunc {
+func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, dir string) context.CancelFunc {
 	r := p.remote
 	ctx, cancel := context.WithCancel(p.ctx)
 	host := remoteTerminalHost{
@@ -469,7 +467,6 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 		ctx:     ctx,
 		open: core.RemoteTerminalOpen{
 			Cwd:   p.remoteTerminalDir(dir),
-			Env:   environmentMap(env),
 			Label: core.NewRemoteResourceLabel("terminal", a.terminalTitle(t)),
 		},
 		notify:       a.invalidator.Invalidate,
@@ -484,9 +481,10 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 		failed: func(operation string, err error) { a.backgroundFailedIn(ctx, operation, remoteLogError(err)) },
 	}
 	config.Context = ctx
-	config.OpenStream = func(generation context.Context, cols, rows int, ready func()) (termview.Stream, error) {
+	config.OpenStream = func(generation context.Context, cols, rows int, env []string, ready func()) (termview.Stream, error) {
 		current := host
 		current.ctx, current.notify = generation, ready
+		current.open.Env = environmentMap(env)
 		return current.start(cols, rows)
 	}
 	config.Shell, config.Args, config.Unset = "", nil, nil

@@ -14,11 +14,15 @@ var inheritedColorVariables = []string{"NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORC
 // terminalEnvironment is what every terminal adds to its environment before the caller's
 // own variables: who the terminal is (TERM_PROGRAM, TERM_PROGRAM_VERSION when the
 // version is known), the look as COLORFGBG (light 0;15, dark 15;0) so a TUI picks its
-// colors without asking, and CLICOLOR.
-func (a *App) terminalEnvironment() []string {
-	env := []string{"TERM_PROGRAM=Lithe", "CLICOLOR=1"}
-	if a.version != "" {
-		env = append(env, "TERM_PROGRAM_VERSION="+a.version)
+// colors without asking, and CLICOLOR. The terminal is the one its provider says it is,
+// since programs choose image and keyboard protocols by that name, and Lithe otherwise.
+func (a *App) terminalEnvironment(program termview.Program) []string {
+	if program.Name == "" {
+		program = termview.Program{Name: "Lithe", Version: a.version}
+	}
+	env := []string{"TERM_PROGRAM=" + program.Name, "CLICOLOR=1"}
+	if program.Version != "" {
+		env = append(env, "TERM_PROGRAM_VERSION="+program.Version)
 	}
 	if a.colors.Dark {
 		env = append(env, "COLORFGBG=15;0")

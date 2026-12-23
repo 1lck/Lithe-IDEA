@@ -21,7 +21,7 @@ func configuredPromptToken(t *testing.T, p *peer) string {
 func TestPromptTokenOnlyReachesTheMatchingProviderAtMount(t *testing.T) {
 	var started localshell.Config
 	shell := &fakeShell{done: make(chan struct{})}
-	view := newFakeView(shell, Config{Shell: "/bin/zsh", Dir: "/private-dir", Env: []string{"PRIVATE=hidden"}}, &started)
+	view := newFakeView(shell, Config{Shell: "/bin/zsh", Dir: "/private-dir", Env: func(Program) []string { return []string{"PRIVATE=hidden"} }}, &started)
 	t.Cleanup(func() { view.Close() })
 	p := newPeer(OpenOptions{})
 	view.open = openPeer(p)
@@ -60,7 +60,7 @@ func TestNoPromptTokenForUnintegratedStreams(t *testing.T) {
 		"login":  {Shell: "bash.exe"},
 		"raw":    {RawCommandLine: "echo test"},
 		"legacy": {Open: func(int, int) (Shell, error) { return &fakeShell{done: make(chan struct{})}, nil }},
-		"remote": {OpenStream: func(context.Context, int, int, func()) (Stream, error) {
+		"remote": {OpenStream: func(context.Context, int, int, []string, func()) (Stream, error) {
 			return &fakeShell{done: make(chan struct{})}, nil
 		}},
 	} {

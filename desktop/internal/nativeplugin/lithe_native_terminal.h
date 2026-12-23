@@ -107,7 +107,14 @@ typedef struct LitheTerminalSurfaceV1 {
  * Wake after publishing display changes not implied by stream read progress
  * or a successful display action, and when yielding with more work queued.
  * Wakes may coalesce: retain pending work across turns. An idle tick, draw
- * or unchanged viewport must not unconditionally wake. Emit is not a wake. */
+ * or unchanged viewport must not unconditionally wake. Emit is not a wake.
+ *
+ * Emit {"event":"ready"} before start returns. It may also say which terminal
+ * this is to programs that read only the environment, with "program" and
+ * "programVersion": TERM_PROGRAM and TERM_PROGRAM_VERSION of the process the
+ * host then starts on the stream. Each is 1..64 ASCII letters, digits, '.',
+ * '_', '+' or '-'; anything else counts as missing. Without a program the host
+ * gives its own name and version. */
 typedef struct LitheTerminalHostV1 {
     uint32_t size, abi;
     uint64_t binding;

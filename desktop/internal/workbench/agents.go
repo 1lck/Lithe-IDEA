@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/textview"
 )
@@ -921,7 +922,7 @@ func (a *App) startConversationIn(p *project, agent agents.CatalogAgent, resume 
 	}
 	a.performed("agents.start", surfaceButton)
 	kernel, service, root := a.agentKernel, a.plugins, p.root
-	base := append(loginenv.Environ(), a.terminalEnvironment()...)
+	base := append(loginenv.Environ(), a.terminalEnvironment(termview.Program{})...)
 	key := agentResumeKey(agent.PluginID, agent.AgentID, resume)
 	warm := resume != "" && v.warmPending && v.warmKey == key
 	v.beginStart(key, warm)
