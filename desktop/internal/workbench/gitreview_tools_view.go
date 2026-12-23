@@ -142,11 +142,13 @@ func (a *App) drawPushDialog(p *project) {
 			if s.busy {
 				ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 					ui.Text(i18n.Shared(a.language(), "git.pushing")).Shrink(0)
-					if words := a.syncProgressWords(&p.log.sync); words != "" {
-						ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
-					}
-					if sync := &p.log.sync; sync.hasProgress && sync.progress.Percent != nil {
-						ui.Progress(float32(*sync.progress.Percent) / 100).Width(syncProgressWidth)
+					if run := p.log.sync.last(s.root, "git_push"); run != nil {
+						if words := a.syncProgressWords(run); words != "" {
+							ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+						}
+						if run.hasProgress && run.progress.Percent != nil {
+							ui.Progress(float32(*run.progress.Percent) / 100).Width(syncProgressWidth)
+						}
 					}
 				})
 			}
@@ -154,7 +156,7 @@ func (a *App) drawPushDialog(p *project) {
 	}, func() {
 		if s.busy {
 			if ui.Button(a.text.Sync.Cancel).Outline().Clicked() {
-				ui.After(func() { a.cancelSync(p) })
+				ui.After(func() { a.cancelSync(p, p.log.sync.last(p.review.push.root, "git_push")) })
 			}
 			return
 		}

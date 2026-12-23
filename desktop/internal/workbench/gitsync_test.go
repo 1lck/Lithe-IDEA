@@ -64,13 +64,13 @@ func TestLogFetchAllRefreshesTheReferences(t *testing.T) {
 	h, p, dir, other := syncFixture(t)
 	publishCommit(t, other, "fetched.txt")
 	h.app.fetchAll(p, surfaceButton)
-	if !p.log.sync.busy {
+	if !p.log.sync.active() {
 		t.Fatal("no operation is shown while the fetch runs")
 	}
 	h.settle()
 	h.settle()
-	if p.log.sync.busy || h.app.notice != h.app.text.Sync.Fetched {
-		t.Fatalf("after the fetch: busy %v, notice %q", p.log.sync.busy, h.app.notice)
+	if p.log.sync.active() || h.app.notice != h.app.text.Sync.Fetched {
+		t.Fatalf("after the fetch: busy %v, notice %q", p.log.sync.active(), h.app.notice)
 	}
 	if got := gitRun(t, dir, "rev-list", "--count", "main..origin/main"); got != "1" {
 		t.Fatalf("commits fetched = %q, want 1", got)
@@ -88,8 +88,8 @@ func TestLogFetchOptionsFetchOneRemoteAndReportAFailure(t *testing.T) {
 	h.app.submitFetchOptions(p)
 	h.settle()
 	h.settle()
-	if s.dialog != syncDialogNone || s.busy {
-		t.Fatalf("dialog %v busy %v after submitting", s.dialog, s.busy)
+	if s.dialog != syncDialogNone || s.active() {
+		t.Fatalf("dialog %v busy %v after submitting", s.dialog, s.active())
 	}
 	if !strings.HasPrefix(h.app.notice, strings.SplitN(h.app.text.Sync.FetchFailed("\x00"), "\x00", 2)[0]) {
 		t.Fatalf("notice = %q, want a fetch failure", h.app.notice)
@@ -190,25 +190,30 @@ func TestLogFetchOptionsShowTheRepositoryConfigurationWithoutWritingIt(t *testin
 func TestSyncProgressKeepsOnlyTheLatestPhaseOfTheRunningOperation(t *testing.T) {
 	h, p, _, _ := syncFixture(t)
 	s := &p.log.sync
-	relay := &syncProgressRelay{}
-	s.busy, s.relay = true, relay
+	run := &syncRun{operation: "git_fetch", label: "Fetching", cancel: func() {}, relay: &syncProgressRelay{}}
+	other := &syncRun{operation: "git_push", label: "Pushing", cancel: func() {}, relay: &syncProgressRelay{}}
+	s.runs = []*syncRun{run, other}
 	percent := func(v int) *int { return &v }
-	h.app.postSyncProgress(p, relay, core.GitProgress{Stage: "counting", Percent: percent(10)})
-	h.app.postSyncProgress(p, relay, core.GitProgress{Stage: "receiving", Percent: percent(42)})
+	h.app.postSyncProgress(p, run, core.GitProgress{Stage: "counting", Percent: percent(10)})
+	h.app.postSyncProgress(p, run, core.GitProgress{Stage: "receiving", Percent: percent(42)})
 	h.settle()
-	if !s.hasProgress || s.progress.Stage != "receiving" || *s.progress.Percent != 42 {
-		t.Fatalf("progress = %+v, want the latest phase", s.progress)
+	if !run.hasProgress || run.progress.Stage != "receiving" || *run.progress.Percent != 42 {
+		t.Fatalf("progress = %+v, want the latest phase", run.progress)
 	}
-	if got, want := h.app.syncProgressWords(s), h.app.text.Sync.Progress("receiving", 42); got == "" || got != want {
+	if got, want := h.app.syncProgressWords(run), h.app.text.Sync.Progress("receiving", 42); got == "" || got != want {
 		t.Fatalf("status words = %q, want %q", got, want)
 	}
-	// A phase that arrives after the operation ended must not show on the next one.
-	s.busy, s.relay, s.hasProgress = false, nil, false
-	h.app.postSyncProgress(p, relay, core.GitProgress{Stage: "writing"})
-	h.settle()
-	if s.hasProgress {
-		t.Fatal("a late phase leaked into the idle state")
+	if other.hasProgress {
+		t.Fatal("the fetch's phase shows on the push")
 	}
+	// A phase that arrives after the operation ended is dropped.
+	s.finish(run)
+	h.app.postSyncProgress(p, run, core.GitProgress{Stage: "writing"})
+	h.settle()
+	if run.progress.Stage != "receiving" || other.hasProgress {
+		t.Fatal("a late phase was taken after its operation ended")
+	}
+	s.finish(other)
 }
 
 func TestLogUpdateSelectedBranchFastForwardsWithoutCheckingItOut(t *testing.T) {
@@ -354,10 +359,5 @@ func TestFetchReadyRejectsWhitespaceOnlyRemote(t *testing.T) {
 	s.settingsLoading = true
 	if s.fetchReady() {
 		t.Fatal("fetchReady accepted dialog while settings are still loading")
-	}
-	s.settingsLoading = false
-	s.busy = true
-	if s.fetchReady() {
-		t.Fatal("fetchReady accepted dialog while a sync operation is busy")
 	}
 }

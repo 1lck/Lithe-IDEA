@@ -67,7 +67,9 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 	l, v, t, g := &p.log, &a.logView, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := p.logRepositoryRoot()
-	busy := a.branch.busy || l.sync.busy || p.historyBusy()
+	// Each item waits only for its own kind of work in the window; Core queues the Git
+	// operations that change the same state and runs the others side by side.
+	busy, integrating := a.branch.busy, p.historyBusy()
 	if batch, skipped, several := a.logChosenBranches(p); several && v.refMarks[r.FullName] {
 		// A reference marked with others opens the menu of the marks, which deletes their branches.
 		label := i18n.SharedFormat(lang, "desktop.branch.deleteSelected", map[string]string{"count": strconv.Itoa(len(batch))})
@@ -124,23 +126,23 @@ func (a *App) drawLogRefMenuItems(menu *ui.MenuItems, p *project, r core.GitRefe
 			})
 		}
 		if r.Kind != "tag" {
-			a.logRefIntegrateItem(menu, p, r, refCheckoutAndRebase, i18n.Shared(lang, "native.checkoutAndRebaseOntoCurrentBranch"), busy || !onBranch)
-			a.logRefIntegrateItem(menu, p, r, refMerge, i18n.Shared(lang, "native.mergeIntoCurrentBranch"), busy || !onBranch)
-			a.logRefIntegrateItem(menu, p, r, refRebase, i18n.Shared(lang, "native.rebaseCurrentBranchOnto"), busy || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refCheckoutAndRebase, i18n.Shared(lang, "native.checkoutAndRebaseOntoCurrentBranch"), integrating || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refMerge, i18n.Shared(lang, "native.mergeIntoCurrentBranch"), integrating || !onBranch)
+			a.logRefIntegrateItem(menu, p, r, refRebase, i18n.Shared(lang, "native.rebaseCurrentBranchOnto"), integrating || !onBranch)
 		}
 	}
 	if r.Kind == "remote" {
 		menu.Separator()
-		a.logRefIntegrateItem(menu, p, r, refPullRebase, i18n.Shared(lang, "native.pullWithRebase"), busy || !onBranch)
-		a.logRefIntegrateItem(menu, p, r, refPullMerge, i18n.Shared(lang, "native.pullWithMerge"), busy || !onBranch)
+		a.logRefIntegrateItem(menu, p, r, refPullRebase, i18n.Shared(lang, "native.pullWithRebase"), !onBranch)
+		a.logRefIntegrateItem(menu, p, r, refPullMerge, i18n.Shared(lang, "native.pullWithMerge"), !onBranch)
 	}
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
-		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(a.syncUpdating(p, root, r.ShortName) || !current && r.UpstreamShortName == "").Clicked() {
 			ui.After(func() { a.updateBranchAt(p, root, r, surfaceContextMenu) })
 		}
-		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Clicked() {
 			ui.After(func() { a.openPushOf(p, root, r, surfaceContextMenu) })
 		}
 		if menu.Item(t.Rename).Disabled(busy).Clicked() {
@@ -277,7 +279,7 @@ func (a *App) setLogUpstream(p *project, branch core.GitReference, upstream *cor
 func (a *App) runRefIntegration(p *project) {
 	h := &p.gitHistory
 	in := h.integrate
-	if !in.open || p.historyBusy() || p.log.sync.busy || a.branch.busy {
+	if !in.open || integrationBusy(p, in.operation) {
 		return
 	}
 	h.integrate.open = false
@@ -355,7 +357,7 @@ func (a *App) runRefIntegration(p *project) {
 // rebase or a merge, and reads the operation Git holds active afterwards.
 func (a *App) runRefPull(p *project, in historyIntegrateState) {
 	pk, ok := a.kernel.(pullKernel)
-	if !ok || p.log.sync.busy {
+	if !ok || a.syncPulling(p, in.root, in.reference.ShortName) {
 		return
 	}
 	strategy := core.GitPullMerge
@@ -363,18 +365,31 @@ func (a *App) runRefPull(p *project, in historyIntegrateState) {
 		strategy = core.GitPullRebase
 	}
 	t := a.text.Sync
-	p.log.sync.done = func(a *App, _ error) {
-		if in.root != p.git.repositoryRoot(p.root) {
-			p.gitHistory.operationRoot = in.root
-		}
-		a.loadGitOperation(p)
-	}
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runSyncAt(p, in.root, "git_pull", t.Updating(in.reference.ShortName), t.UpdateFailed,
+	run := a.runSyncAt(p, in.root, "git_pull", t.Updating(in.reference.ShortName), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			remoteName := remoteNameForReference(ctx, pk, root, in.reference)
 			return a.executeExplicitPull(ctx, kernel, pk, root, remoteName, in.reference, strategy, snapshot)
 		})
+	if run != nil {
+		run.done = func(a *App, _ error) {
+			if in.root != p.git.repositoryRoot(p.root) {
+				p.gitHistory.operationRoot = in.root
+			}
+			a.loadGitOperation(p)
+		}
+	}
+}
+
+// integrationBusy reports whether the integration operation of the reference dialog must wait:
+// a merge or rebase waits for the history action or rebase running in the window, since they
+// share its state. A pull runs as the other sync operations do, refused only while the same
+// pull runs.
+func integrationBusy(p *project, operation string) bool {
+	if operation == refPullRebase || operation == refPullMerge {
+		return false
+	}
+	return p.historyBusy()
 }
 
 // drawRefIntegrateDialog declares the confirmation of an integration of a reference.
@@ -405,7 +420,7 @@ func (a *App) drawRefIntegrateDialog(p *project) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		if ui.Button(action).Primary().Disabled(p.historyBusy() || p.log.sync.busy || a.branch.busy).Clicked() {
+		if ui.Button(action).Primary().Disabled(integrationBusy(p, h.integrate.operation)).Clicked() {
 			ui.After(func() { a.runRefIntegration(p) })
 		}
 	})

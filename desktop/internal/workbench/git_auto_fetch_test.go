@@ -71,9 +71,9 @@ func TestAutoFetchFetchesEveryRepositoryQuietlyAndArmsTheNext(t *testing.T) {
 			t.Fatalf("%s was not fetched", filepath.Base(dir))
 		}
 	}
-	if p.log.sync.busy || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
+	if p.log.sync.active() || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
 		t.Fatalf("busy = %v, notice = %q, failures = %d, paused = %v, pausedRepoKey = %q",
-			p.log.sync.busy, h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
+			p.log.sync.active(), h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 	choices := h.app.autoFetchChoices
 	if choices.DefaultIntervalSeconds == 0 || len(choices.Choices) == 0 {

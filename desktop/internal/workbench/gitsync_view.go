@@ -19,39 +19,36 @@ const syncProgressWidth = 120
 // into syncSubmoduleChoices and syncTagChoices.
 var syncChoiceIndexes = []int{0, 1, 2, 3}
 
-// syncProgressWords names the Git phase the running operation is in, empty before Git has
-// printed one.
-func (a *App) syncProgressWords(s *syncState) string {
-	if !s.hasProgress {
+// syncProgressWords names the Git phase run is in, empty before Git has printed one.
+func (a *App) syncProgressWords(run *syncRun) string {
+	if !run.hasProgress {
 		return ""
 	}
 	percent := -1
-	if s.progress.Percent != nil {
-		percent = *s.progress.Percent
+	if run.progress.Percent != nil {
+		percent = *run.progress.Percent
 	}
-	return a.text.Sync.Progress(s.progress.Stage, percent)
+	return a.text.Sync.Progress(run.progress.Stage, percent)
 }
 
-// drawSyncStatus declares the line that says a fetch or update is running, with its Cancel
-// button. It declares nothing while no operation runs.
+// drawSyncStatus declares one line for each running fetch, update, pull or push, with its
+// Cancel button. It declares nothing while no operation runs.
 func (a *App) drawSyncStatus(p *project) {
-	s := &p.log.sync
-	if !s.busy {
-		return
+	for _, run := range p.log.sync.runs {
+		ui.Row().Height(syncStatusHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(8).Background(a.colors.Hover).Children(func() {
+			ui.Text(run.label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1)
+			ui.Spacer()
+			if words := a.syncProgressWords(run); words != "" {
+				ui.Text(words).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+			}
+			if run.hasProgress && run.progress.Percent != nil {
+				ui.Progress(float32(*run.progress.Percent) / 100).Width(syncProgressWidth)
+			}
+			if ui.Button(a.text.Sync.Cancel).Outline().Clicked() {
+				ui.After(func() { a.cancelSync(p, run) })
+			}
+		})
 	}
-	ui.Row().Height(syncStatusHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(8).Background(a.colors.Hover).Children(func() {
-		ui.Text(s.label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis().Shrink(1)
-		ui.Spacer()
-		if words := a.syncProgressWords(s); words != "" {
-			ui.Text(words).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1)
-		}
-		if s.hasProgress && s.progress.Percent != nil {
-			ui.Progress(float32(*s.progress.Percent) / 100).Width(syncProgressWidth)
-		}
-		if ui.Button(a.text.Sync.Cancel).Outline().Clicked() {
-			ui.After(func() { a.cancelSync(p) })
-		}
-	})
 }
 
 // drawSyncDialog declares the dialog of the log tab's sync operations that is open.
@@ -80,9 +77,9 @@ func (a *App) syncDialogOf(p *project, title, description string, body, footer f
 // drawFetchDialog declares the options of one fetch.
 func (a *App) drawFetchDialog(p *project) {
 	s, t := &p.log.sync, a.text.Sync
-	busy := s.busy
+	busy := p.fetching()
 	submitted := false
-	ready := s.fetchReady()
+	ready := s.fetchReady() && !busy
 	a.syncDialogOf(p, t.FetchTitle, t.FetchPrompt, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			if s.settingsLoading {
@@ -149,7 +146,7 @@ func (a *App) drawFetchDialog(p *project) {
 // drawDivergedDialog declares the choice between merging and rebasing a diverged branch.
 func (a *App) drawDivergedDialog(p *project) {
 	s, t := &p.log.sync, a.text.Sync
-	busy := s.busy
+	busy := a.syncPulling(p, s.root, s.branch)
 	pre := s.preflight
 	a.syncDialogOf(p, t.DivergeTitle, t.DivergePrompt(s.branch, pre.Upstream, pre.Ahead, pre.Behind), nil, func() {
 		if ui.Button(a.text.Branch.Cancel).Outline().Clicked() {

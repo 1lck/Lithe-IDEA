@@ -46,7 +46,7 @@ func TestPullRemoteSwitchRequiresExplicitBranch(t *testing.T) {
 		t.Fatalf("explicit source = %+v", source)
 	}
 	h.clickNamed(labels.Button)
-	h.await("pull from selected remote", func() bool { return p.log.sync.dialog == syncDialogNone && !p.log.sync.busy })
+	h.await("pull from selected remote", func() bool { return p.log.sync.dialog == syncDialogNone && !p.log.sync.active() })
 	if got, want := gitRun(t, dir, "rev-parse", "HEAD"), gitRun(t, other, "rev-parse", "HEAD"); got != want {
 		t.Fatalf("HEAD = %s, want upstream/main %s", got, want)
 	}
@@ -97,7 +97,7 @@ func TestLogSwitchUpstreamAcrossSameNamedRemoteBranches(t *testing.T) {
 		t.Fatalf("unexpected preview %+v, error %q", s.preview, s.err)
 	}
 	h.clickNamed(h.shared("git.push"))
-	h.await("push to upstream", func() bool { return !s.busy && !s.open && !p.log.sync.busy && !p.log.loading })
+	h.await("push to upstream", func() bool { return !s.busy && !s.open && !p.log.sync.active() && !p.log.loading })
 	if got := gitRun(t, fork, "rev-parse", "main"); got != tip {
 		t.Fatalf("upstream/main = %s, want %s", got, tip)
 	}
@@ -112,7 +112,7 @@ func TestLogSwitchUpstreamAcrossSameNamedRemoteBranches(t *testing.T) {
 		t.Fatalf("pull source = %+v", source)
 	}
 	h.clickNamed(h.app.text.Sync.Pull.Button)
-	h.await("pull from upstream", func() bool { return p.log.sync.dialog == syncDialogNone && !p.log.sync.busy })
+	h.await("pull from upstream", func() bool { return p.log.sync.dialog == syncDialogNone && !p.log.sync.active() })
 	if got, want := gitRun(t, dir, "rev-parse", "HEAD"), gitRun(t, fork, "rev-parse", "main"); got != want {
 		t.Fatalf("HEAD = %s, want upstream/main %s", got, want)
 	}
