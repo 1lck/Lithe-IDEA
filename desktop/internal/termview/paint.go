@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -40,7 +41,15 @@ func (v *View) Viewport(next nativeplugin.TerminalViewport) error {
 func (v *View) Hide() error {
 	next := v.viewport
 	next.Visible, next.Focused = false, false
-	return v.Viewport(next)
+	if err := v.Viewport(next); err != nil {
+		return err
+	}
+	// Notify only once the provider knows that it must not repaint. A hidden
+	// program can still ask about the background through its stream.
+	if v.running && v.sent.look != v.look {
+		v.configure()
+	}
+	return nil
 }
 
 // Layout may run in a container's measurement callback. Only View declares
@@ -53,6 +62,7 @@ func (v *View) Layout(area gfx.Rect, scale float32, focused bool) error {
 		scale = 1
 	}
 	dimension := func(n float32) uint32 { return uint32(max(1, math.Round(float64(n)))) }
+	v.configure()
 	origin := func(n float32) float32 {
 		if math.IsNaN(float64(n)) || math.IsInf(float64(n), 0) {
 			return 0
@@ -85,4 +95,28 @@ func (v *View) View() error {
 		return err
 	}
 	return nil
+}
+
+// PlaceComposition puts an input method's composition over the provider's cursor, in the font
+// and color of the terminal's text. The control the provider declares says none of it, and Viva
+// would lay the composition out at the terminal's top left in the size of the page's text.
+func (v *View) PlaceComposition(ctx app.TextInputContext, input *app.TextInput) {
+	if input == nil || ctx.ID.IsZero() || ctx.ID != v.control || !v.running {
+		return
+	}
+	caret, err := v.native.Caret()
+	if err != nil || !usable(caret.Width) || !usable(caret.Height) {
+		return
+	}
+	// The text sits centered in its row, whatever the line spacing adds to it.
+	height := caret.Height
+	if usable(v.cellH) {
+		height = min(height, v.cellH)
+	}
+	input.Bounds = gfx.Rect{
+		X: ctx.Bounds.X + caret.X, Y: ctx.Bounds.Y + caret.Y + (caret.Height-height)/2,
+		Width: caret.Width, Height: height,
+	}
+	input.FontSize, input.Weight, input.MonoFace = v.font.Size, v.font.Weight, v.font.Face
+	input.Color = v.look.Foreground
 }

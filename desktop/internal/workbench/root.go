@@ -126,6 +126,9 @@ func (a *App) sessionConfig() app.Config {
 		if conversation := a.agentComposerConversation(context.ID); conversation != nil {
 			return a.composerInput(conversation, input)
 		}
+		if view := a.focusedTerminal(context.ID); view != nil {
+			view.PlaceComposition(context, input)
+		}
 		return input
 	}
 	// An open pointer hover follows the pointer over the whole window, before the element under

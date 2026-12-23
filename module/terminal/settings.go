@@ -17,6 +17,17 @@ type settingsColors struct {
 }
 
 type settingsLabels struct {
+	FontTitle            string `json:"fontTitle"`
+	FontHelp             string `json:"fontHelp"`
+	FontFamily           string `json:"fontFamily"`
+	FontSize             string `json:"fontSize"`
+	FontWeight           string `json:"fontWeight"`
+	FontWeightHelp       string `json:"fontWeightHelp"`
+	FontSpacing          string `json:"fontSpacing"`
+	FontLigatures        string `json:"fontLigatures"`
+	FontLigaturesHelp    string `json:"fontLigaturesHelp"`
+	FontNext             string `json:"fontNext"`
+	FontPrevious         string `json:"fontPrevious"`
 	DefaultShellTitle    string `json:"defaultShellTitle"`
 	DefaultShellHelp     string `json:"defaultShellHelp"`
 	DefaultShellLabel    string `json:"defaultShellLabel"`
@@ -76,6 +87,7 @@ type settingsCursor struct {
 }
 
 type settingsConfig struct {
+	fontSettings
 	Title               string                `json:"title"`
 	Badge               string                `json:"badge"`
 	Dark                bool                  `json:"dark"`
@@ -94,6 +106,8 @@ type settingsConfig struct {
 }
 
 type settingsPatch struct {
+	Font       *settingsFont     `json:"font,omitempty"`
+	FontPage   *int              `json:"fontPage,omitempty"`
 	Shell      *string           `json:"shell,omitempty"`
 	Behavior   *settingsBehavior `json:"behavior,omitempty"`
 	Scrollback *int              `json:"scrollback,omitempty"`
@@ -101,6 +115,7 @@ type settingsPatch struct {
 }
 
 type settingsEventState struct {
+	fontEvents
 	shellChanged             bool
 	shellIndex               int
 	shellIntegrationChanged  bool
@@ -127,6 +142,7 @@ type settingsEventState struct {
 }
 
 type settingsSession struct {
+	weightField
 	cfg                settingsConfig
 	configured         bool
 	scrollbackText     string
@@ -239,9 +255,10 @@ func (s *settingsSession) configure(raw []byte) int {
 		return invalid
 	}
 	var cfg settingsConfig
-	if err := json.Unmarshal(trimmed, &cfg); err != nil {
+	if err := json.Unmarshal(trimmed, &cfg); err != nil || !cfg.fontSettings.valid() {
 		return invalid
 	}
+	s.weightField.configure(cfg.Font.Weight, s.cfg.Font.Weight)
 	prevVal := s.cfg.Scrollback.Value
 	s.cfg = cfg
 	s.configured = true
@@ -340,7 +357,8 @@ func cursorThicknessValue(index int) string {
 func (s *settingsSession) applyEvents(ev settingsEventState) []byte {
 	s.scrollbackSyncText = false
 	var patch settingsPatch
-	dirty := false
+	s.applyFontEvents(ev.fontEvents, &patch)
+	dirty := patch.Font != nil || patch.FontPage != nil
 
 	if ev.shellChanged {
 		values, _, _ := s.shellOptions()

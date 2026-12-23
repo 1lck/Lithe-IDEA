@@ -141,7 +141,7 @@ func (s *TerminalSettings) Configure(config json.RawMessage) error {
 	if !terminalObject(config) {
 		return errors.New("nativeplugin: invalid terminal settings configuration")
 	}
-	if err := terminalSettingsConfigure(s.plugin.configure, s.slot.InstancePointer(), config); err != nil {
+	if err := terminalConfigure(s.plugin.configure, s.slot.InstancePointer(), config); err != nil {
 		return err
 	}
 	s.slot.Invalidate()

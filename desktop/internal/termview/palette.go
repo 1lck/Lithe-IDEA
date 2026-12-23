@@ -29,8 +29,10 @@ func ansiTable(colors [16]uint32) [16][3]uint8 {
 	return table
 }
 
-// Look remains the workbench's palette source for output consoles. It
-// does not create or paint a terminal grid.
+// Look is the workbench's palette for the terminal and for output consoles.
+// Background may be clear, over a background image; Solid is then the opaque
+// color behind the text. Native and Resolved are compared by address, so the
+// caller keeps one table for as long as its colors are the same.
 type Look struct {
 	Dark                                             bool
 	Background, Solid, Foreground, Cursor, Selection gfx.Color

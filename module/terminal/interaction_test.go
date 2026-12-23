@@ -9,17 +9,20 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+// startVisibleSession places the grid's first cell at the origin, and the margins around it.
 func startVisibleSession(t *testing.T, width, height int, originX, originY float32) (*session, *fakeStream) {
 	t.Helper()
 	h := &fakeStream{credit: 64 << 10}
 	s := newSession(h)
 	t.Cleanup(s.stop)
+	configure(t, s, "")
 	if s.start([]byte("{}")) != ok {
 		t.Fatal("start failed")
 	}
+	width, height = width+2*padX, height+2*padY
 	if s.viewport(viewport{
 		width: width, height: height, widthPX: width, heightPX: height,
-		originX: originX, originY: originY, visible: true, focused: true,
+		originX: originX - padX, originY: originY - padY, visible: true, focused: true,
 	}) != ok {
 		t.Fatal("viewport failed")
 	}
@@ -58,13 +61,10 @@ func TestPointerOriginAndSelectionCopy(t *testing.T) {
 	}
 
 	// Selection paint produces a highlight rect before text.
-	var ops recording
-	if s.paint(&ops, 200, 110) != ok {
-		t.Fatal("paint failed")
-	}
+	ops := paint(t, s)
 	foundSel := false
 	for _, op := range ops {
-		if op.color == selectionColor && op.x == 6*cellWidth && op.y == 0 && op.w == 5*cellWidth && op.h == cellHeight {
+		if op.color == s.look.selection && op.x == 6*cellWidth && op.y == 0 && op.w == 5*cellWidth && op.h == cellHeight {
 			foundSel = true
 			break
 		}
@@ -205,35 +205,32 @@ func TestWheelScrollAndScrollbarDrag(t *testing.T) {
 	}
 
 	// Scrollbar paints when scrolled.
-	var ops recording
-	s.paint(&ops, 200, 4*cellHeight)
-	hasTrack, hasThumb := false, false
-	for _, op := range ops {
-		if op.color == scrollbarTrackColor {
-			hasTrack = true
-		}
-		if op.color == scrollbarThumbColor {
-			hasThumb = true
-		}
+	width, height := float32(s.view.width), float32(s.view.height)
+	thumbOp := func() paintOp {
+		ops := paint(t, s)
+		return ops[len(ops)-1]
 	}
-	if !hasTrack || !hasThumb {
-		t.Fatalf("missing scrollbar rects: track=%v thumb=%v", hasTrack, hasThumb)
+	if op := thumbOp(); op.color != withAlpha(s.look.foreground, 56) || op.x+padX+op.w >= width || op.w >= cellWidth {
+		t.Fatalf("scrollbar thumb: %+v", op)
 	}
 
 	// Drag thumb to the top of the track -> scrolls to top of scrollback.
-	_, thumb, ok := s.scrollbarGeometry(200, 4*cellHeight)
+	_, thumb, ok := s.scrollbarGeometry(width, height)
 	if !ok {
 		t.Fatal("expected scrollbar geometry")
 	}
-	thumbX := float32(50 + thumb.x + 1)
-	thumbY := float32(30 + thumb.y + 1)
+	thumbX := 50 - padX + thumb.x + 1
+	thumbY := 30 - padY + thumb.y + 1
 	if !s.pointer(pointerEvent{kind: pointerDown, button: pointerButtonPrimary, x: thumbX, y: thumbY}) {
 		t.Fatal("scrollbar thumb press not handled")
 	}
-	if !s.pointer(pointerEvent{kind: pointerMove, flags: pointerCaptured, x: thumbX, y: 30}) {
+	if !s.pointer(pointerEvent{kind: pointerMove, flags: pointerCaptured, x: thumbX, y: 30 - padY}) {
 		t.Fatal("scrollbar thumb drag not handled")
 	}
-	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: thumbX, y: 30})
+	if op := thumbOp(); op.color != withAlpha(s.look.foreground, 140) {
+		t.Fatalf("dragged scrollbar thumb: %+v", op)
+	}
+	s.pointer(pointerEvent{kind: pointerUp, button: pointerButtonPrimary, flags: pointerCaptured, x: thumbX, y: 30 - padY})
 	if s.screen.ViewOffset() != s.screen.Scrollback() {
 		t.Fatalf("after dragging to top ViewOffset = %d, want %d", s.screen.ViewOffset(), s.screen.Scrollback())
 	}
@@ -257,11 +254,10 @@ func TestLinkHoverAndClickEmission(t *testing.T) {
 	if s.cursorShape() != cursorHand {
 		t.Fatalf("cursor over OSC 8 link = %d, want hand (%d)", s.cursorShape(), cursorHand)
 	}
-	var ops recording
-	s.paint(&ops, 400, 110)
+	ops := paint(t, s)
 	hasUnderline := false
 	for _, op := range ops {
-		if op.color == linkUnderlineColor && op.h == 1 && op.w == 4*cellWidth {
+		if op.color == s.look.foreground && op.h == 1 && op.w == 4*cellWidth {
 			hasUnderline = true
 			break
 		}

@@ -22,6 +22,17 @@ type terminalSettingsColors struct {
 }
 
 type terminalSettingsLabels struct {
+	FontTitle            string `json:"fontTitle"`
+	FontHelp             string `json:"fontHelp"`
+	FontFamily           string `json:"fontFamily"`
+	FontSize             string `json:"fontSize"`
+	FontWeight           string `json:"fontWeight"`
+	FontWeightHelp       string `json:"fontWeightHelp"`
+	FontSpacing          string `json:"fontSpacing"`
+	FontLigatures        string `json:"fontLigatures"`
+	FontLigaturesHelp    string `json:"fontLigaturesHelp"`
+	FontNext             string `json:"fontNext"`
+	FontPrevious         string `json:"fontPrevious"`
 	DefaultShellTitle    string `json:"defaultShellTitle"`
 	DefaultShellHelp     string `json:"defaultShellHelp"`
 	DefaultShellLabel    string `json:"defaultShellLabel"`
@@ -73,6 +84,7 @@ type terminalSettingsCursor struct {
 }
 
 type terminalSettingsConfig struct {
+	terminalFontSettings
 	Title               string                        `json:"title"`
 	Badge               string                        `json:"badge"`
 	Dark                bool                          `json:"dark"`
@@ -91,6 +103,8 @@ type terminalSettingsConfig struct {
 }
 
 type terminalSettingsPatch struct {
+	Font       *terminalSettingsFont   `json:"font,omitempty"`
+	FontPage   *int                    `json:"fontPage,omitempty"`
 	Shell      *string                 `json:"shell,omitempty"`
 	Behavior   *TerminalBehavior       `json:"behavior,omitempty"`
 	Scrollback *int                    `json:"scrollback,omitempty"`
@@ -113,6 +127,7 @@ type terminalSettingsHost struct {
 	session                TerminalSettingsSession
 	mounted, failed, shown bool
 	lastConfig             *terminalConfigKey
+	fontPage               int
 
 	mu             sync.Mutex
 	retired, ready bool
@@ -126,6 +141,9 @@ func (h *terminalSettingsHost) enqueueUpdate(raw json.RawMessage, wake func()) e
 	if err := json.Unmarshal(raw, &patch); err != nil {
 		return err
 	}
+	if patch.Font != nil && !patch.Font.valid() {
+		return errors.New("invalid terminal font")
+	}
 	if patch == (terminalSettingsPatch{}) {
 		return errors.New("empty terminal settings patch")
 	}
@@ -133,6 +151,12 @@ func (h *terminalSettingsHost) enqueueUpdate(raw json.RawMessage, wake func()) e
 	if h.retired {
 		h.mu.Unlock()
 		return context.Canceled
+	}
+	if patch.Font != nil {
+		h.pending.Font = patch.Font
+	}
+	if patch.FontPage != nil {
+		h.pending.FontPage = patch.FontPage
 	}
 	if patch.Shell != nil {
 		h.pending.Shell = patch.Shell
@@ -216,6 +240,12 @@ func (w *window) drainTerminalSettingsUpdates(h *terminalSettingsHost) {
 		// log-exempt: 用户取消：插件事务撤销了尚未应用的修改。
 		return
 	}
+	if patch.FontPage != nil && *patch.FontPage >= 0 && *patch.FontPage <= max(0, len(w.fonts.families)-1)/terminalFontPageSize {
+		h.fontPage = *patch.FontPage
+	}
+	if patch.Font != nil {
+		w.setTerminalFont(*patch.Font)
+	}
 	if patch.Shell != nil {
 		stored := w.sess.values.TerminalShell
 		if *patch.Shell != stored && !(stored != "" && sameShell(*patch.Shell, stored)) {
@@ -249,6 +279,9 @@ func colorToRGBA8(c gfx.Color) [4]uint8 {
 // Shell facts are loaded once per window. Avoid localizing, resolving Core
 // preferences and marshaling the whole configuration on every repaint.
 type terminalConfigKey struct {
+	font                    terminalSettingsFont
+	fontsLoaded             bool
+	fontPage                int
 	text                    *i18n.Messages
 	language                i18n.Language
 	palette                 palette
@@ -298,9 +331,10 @@ func (w *window) terminalSettingsConfigJSON(provider TerminalProviderInfo) []byt
 		}
 	}
 	cfg := terminalSettingsConfig{
-		Title: settings.Terminal,
-		Badge: provider.Title,
-		Dark:  w.dark,
+		terminalFontSettings: w.terminalFontSettings(),
+		Title:                settings.Terminal,
+		Badge:                provider.Title,
+		Dark:                 w.dark,
 		Colors: terminalSettingsColors{
 			Text:   colorToRGBA8(w.pal.text),
 			Muted:  colorToRGBA8(w.pal.muted),
@@ -309,6 +343,17 @@ func (w *window) terminalSettingsConfigJSON(provider TerminalProviderInfo) []byt
 			Accent: colorToRGBA8(w.pal.accent),
 		},
 		Labels: terminalSettingsLabels{
+			FontTitle:            i18n.Shared(language, "desktop.settings.fonts"),
+			FontHelp:             i18n.Shared(language, "desktop.settings.terminal.fontHelp"),
+			FontFamily:           i18n.Shared(language, "settings.editor.fontFamily"),
+			FontSize:             i18n.Shared(language, "settings.editor.fontSize"),
+			FontWeight:           i18n.Shared(language, "desktop.settings.fontsWeight"),
+			FontWeightHelp:       i18n.Shared(language, "desktop.settings.fontsWeightHelp"),
+			FontSpacing:          i18n.Shared(language, "desktop.settings.fontsLineSpacing"),
+			FontLigatures:        i18n.Shared(language, "settings.editor.fontLigatures"),
+			FontLigaturesHelp:    i18n.Shared(language, "settings.editor.fontLigaturesDescription"),
+			FontNext:             i18n.Shared(language, "desktop.settings.terminal.fontNext"),
+			FontPrevious:         i18n.Shared(language, "desktop.settings.terminal.fontPrevious"),
 			DefaultShellTitle:    settings.TerminalShell,
 			DefaultShellHelp:     settings.TerminalShellHelp,
 			DefaultShellLabel:    settings.TerminalShell,
@@ -380,6 +425,7 @@ func (w *window) terminalPage() {
 		return
 	}
 	w.terminal.begin()
+	w.fonts.begin()
 	provider := w.selectTerminalProvider(providers)
 	if len(providers) > 1 {
 		keys := make([]string, len(providers))
@@ -454,6 +500,7 @@ func (w *window) terminalPage() {
 	w.drainTerminalSettingsUpdates(h)
 	values := &w.sess.values
 	config := terminalConfigKey{
+		font: terminalFontValue(values.Fonts), fontsLoaded: w.fonts.loaded, fontPage: h.fontPage,
 		text: w.text, language: w.marketLanguage(), palette: w.pal, dark: w.dark,
 		loaded: w.terminal.loaded, shell: values.TerminalShell, behavior: values.TerminalBehavior,
 		lines: values.TerminalScrollback, shape: values.TerminalCursorShape, thickness: values.TerminalCursorThickness,

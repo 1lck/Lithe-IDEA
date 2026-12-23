@@ -38,6 +38,9 @@ type stream interface {
 	emit(string)
 }
 
+// grid is the size the program was told, with its cells in device pixels.
+type grid struct{ cols, rows, cellW, cellH int }
+
 type viewport struct {
 	width, height, widthPX, heightPX int
 	visible, focused                 bool
@@ -50,8 +53,11 @@ type session struct {
 	host   stream
 	screen *term.Terminal
 	view   viewport
+	grid   grid
+	look   look // what the host configured, or the defaults
+	flow   flow
 	frame  paintFrame
-	grid   bool // selected once by the compiled Viva bridge
+	blink  cursorBlink
 
 	started, closing, ended, broken bool
 	pending                         []byte
@@ -68,6 +74,7 @@ type session struct {
 	wheelY, wheelX   float32
 	bar              scrollbarState
 	pointerOnSurface bool
+	composing        int // the cells of an input method's composition over the cursor
 }
 
 func matchesSelection(data []byte) bool {
@@ -78,9 +85,62 @@ func matchesSelection(data []byte) bool {
 }
 
 func newSession(host stream) *session {
-	s := &session{host: host, screen: term.New(80, 24, term.DefaultScrollback)}
-	s.screen.SetDefaultColors(foreground, background)
+	s := &session{host: host, look: defaultLook()}
+	s.screen = term.New(80, 24, s.look.scrollback)
+	s.applyLook()
 	return s
+}
+
+// configure takes the look the user chose in the desktop, before the first
+// viewport and whenever it changes. A new cell size reflows the grid here, as
+// the host does not repeat a viewport that did not change.
+func (s *session) configure(config []byte) int {
+	if s.closing {
+		return gone
+	}
+	next, valid := parseLook(config)
+	if !valid {
+		return invalid
+	}
+	s.look = next
+	s.applyLook()
+	s.frame, s.flow.valid = paintFrame{}, false
+	if s.view.width > 0 {
+		if rc := s.fit(s.view); rc != ok {
+			return rc
+		}
+	}
+	s.invalidate()
+	if s.dirty && len(s.pending) > 0 {
+		s.host.wake() // for the pump alone, as nothing is painted
+	}
+	return ok
+}
+
+func (s *session) applyLook() {
+	s.screen.SetScrollbackLimit(s.look.scrollback)
+	s.selection.trim(s.screen)
+	s.screen.SetDefaultCursor(s.look.shape)
+	// A program that asked to hear about the background gets its answer through
+	// the reply queue, so not until the next pump.
+	s.screen.SetDefaultColors(rgb(s.look.foreground[:3]), rgb(s.look.solid[:3]))
+}
+
+// fit gives the grid the cells that fit into the panel inside its margins.
+func (s *session) fit(v viewport) int {
+	cols := min(1000, max(2, int((float32(v.width)-2*padX)/s.look.cellW)))
+	rows := min(500, max(1, int((float32(v.height)-2*padY)/s.look.cellH)))
+	cellW := max(1, int(s.look.cellW*float32(v.widthPX)/float32(v.width)+0.5))
+	cellH := max(1, int(s.look.cellH*float32(v.heightPX)/float32(v.height)+0.5))
+	if next := (grid{cols, rows, cellW, cellH}); next != s.grid {
+		if rc := s.host.resize(cols, rows, cols*cellW, rows*cellH); rc != ok {
+			return rc
+		}
+		s.screen.Resize(cols, rows)
+		s.screen.SetCellPixels(cellW, cellH)
+		s.grid = next
+	}
+	return ok
 }
 
 func (s *session) viewport(v viewport) int {
@@ -97,15 +157,8 @@ func (s *session) viewport(v viewport) int {
 		s.pointerOnSurface = false
 		return ok
 	}
-	cols := min(1000, max(2, v.width/cellWidth))
-	rows := min(500, max(1, v.height/cellHeight))
-	c, r := s.screen.Size()
-	if cols != c || rows != r || v.widthPX != s.view.widthPX || v.heightPX != s.view.heightPX {
-		if rc := s.host.resize(cols, rows, v.widthPX, v.heightPX); rc != ok {
-			return rc
-		}
-		s.screen.Resize(cols, rows)
-		s.screen.SetCellPixels(v.widthPX/cols, v.heightPX/rows)
+	if rc := s.fit(v); rc != ok {
+		return rc
 	}
 	s.view = v
 	if v.visible && s.dirty {
@@ -161,6 +214,18 @@ func (s *session) snapshot(dst []byte) (int, int) {
 		}
 	}
 	return copy(dst, text), ok
+}
+
+// compose follows an input method, whose composition covers the cursor.
+func (s *session) compose(text string) {
+	cells := 0
+	for _, r := range text {
+		cells += term.Width(r)
+	}
+	if s.composing != cells {
+		s.composing = cells
+		s.invalidate()
+	}
 }
 
 func (s *session) clear() int {

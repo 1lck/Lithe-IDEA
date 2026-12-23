@@ -152,11 +152,14 @@ func TestResizeAndDrain(t *testing.T) {
 	h := &fakeStream{}
 	s := newSession(h)
 	defer s.stop()
-	v := viewport{width: 100, height: 44, widthPX: 200, heightPX: 88, visible: false, focused: false}
+	configure(t, s, "")
+	v := gridView(10, 2)
+	v.visible, v.widthPX, v.heightPX = false, 2*v.width, 2*v.height
+	// The program is told the size of its grid, without the margins.
 	if s.viewport(v) != ok || s.viewport(v) != ok || len(h.sizes) != 1 || h.sizes[0] != [4]int{10, 2, 200, 88} {
 		t.Fatalf("resize %v", h.sizes)
 	}
-	v.widthPX = 300
+	v.widthPX = 3 * v.width
 	if s.viewport(v) != ok || len(h.sizes) != 2 {
 		t.Fatal("pixel-only resize lost")
 	}

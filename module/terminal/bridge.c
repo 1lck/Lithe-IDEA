@@ -3,14 +3,19 @@
 #include "bridge.h"
 #include "_cgo_export.h"
 
-static VivaStatus paint_on_ui(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_t count,
-                       char *text, const MottyLine *lines, uint32_t rows,
-                       const MottySpan *spans, uint32_t runs, uint32_t before,
-                       float cell_width, float cell_height) {
-    if (!rows) return paint_batch(m, ctx, ops, count, text);
-#ifdef VIVA_OP_PAINT_GRID
-    if (rows > 500 || rows > VIVA_GRID_MAX_LINES || runs > VIVA_GRID_MAX_RUNS || before > count)
-        return VIVA_ERR_LIMIT;
+static VivaStatus paint_rects(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        VivaPaintRectArgs args = {.size=sizeof args, .x=ops[i].x, .y=ops[i].y,
+            .width=ops[i].w, .height=ops[i].h, .color=ops[i].color};
+        VivaStatus rc = viva_paint_rect(m->call, ctx, &args);
+        if (rc != VIVA_OK) return rc;
+    }
+    return VIVA_OK;
+}
+
+static VivaStatus paint_grid(Motty *m, VivaCtx ctx, char *text, const MottyLine *lines, uint32_t rows,
+                             const MottySpan *spans, uint32_t runs, MottyFont font) {
+    if (rows > 500 || rows > VIVA_GRID_MAX_LINES || runs > VIVA_GRID_MAX_RUNS) return VIVA_ERR_LIMIT;
     if (runs > m->grid_capacity) {
         uint32_t capacity = runs + runs/2;
         VivaGridRun *next = realloc(m->grid_runs, capacity * sizeof *next);
@@ -21,44 +26,49 @@ static VivaStatus paint_on_ui(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_
     for (uint32_t i = 0; i < runs; ++i) {
         const MottySpan *s = spans + i;
         m->grid_runs[i] = (VivaGridRun){.column=s->column, .bytes=s->bytes, .cells=s->cells,
-            .flags=s->flags, .color=s->color, .weight=s->bold ? 0.4f : 0};
+            .flags=s->flags, .color=s->color, .weight=s->bold ? font.bold : font.weight};
     }
-    // Keep the PTY's geometry fixed. Only the font's vertical inset depends
-    // on the canvas scale; don't change the 10px advance to the natural one.
-    VivaMonoCellMetricsArgs mono = {.size=sizeof mono, .font_size=15};
+    // The cell holds the line spacing, so center the font's own line in it.
+    VivaMonoCellMetricsArgs mono = {.size=sizeof mono, .font_size=font.size, .mono_face=font.face};
     VivaStatus rc = viva_mono_cell(m->call, ctx, &mono);
     if (rc != VIVA_OK) return rc;
-    float height = mono.height > 0 ? mono.height : cell_height;
+    float height = mono.height > 0 ? mono.height : font.cell_height;
     VivaGridLine batch[rows];
     uint32_t offset = 0;
     for (uint32_t i = 0; i < rows; ++i) {
         const MottyLine *line = lines + i;
         if (line->spans > runs-offset) return VIVA_ERR_INVALID_ARG;
-        batch[i] = (VivaGridLine){.item=line->item, .y=line->y + (cell_height-height)*0.5f,
+        batch[i] = (VivaGridLine){.item=line->item, .x=line->x,
+            .y=line->y + (font.cell_height-height)*0.5f,
             .width=line->width, .height=height, .text={text, line->bytes, 0},
             .runs=m->grid_runs+offset, .run_count=line->spans};
         text += line->bytes;
         offset += line->spans;
     }
     VivaPaintGridArgs args = {.size=sizeof args, .line_count=rows, .lines=batch,
-        .font_size=mono.font_size, .cell_width=cell_width};
-    // All ops in grid mode are rectangles: backdrop/fills, then the cursor.
-    rc = paint_batch(m, ctx, ops, before, NULL);
-    if (rc != VIVA_OK) return rc;
-    rc = viva_paint_grid(m->call, ctx, &args);
-    if (rc != VIVA_OK || before == count) return rc;
-    return paint_batch(m, ctx, ops+before, count-before, NULL);
-#else
-    return VIVA_ERR_INCOMPATIBLE;
-#endif
+        .font_size=font.size, .cell_width=font.cell_width, .mono_face=font.face};
+    return viva_paint_grid(m->call, ctx, &args);
+}
+
+static VivaStatus paint_on_ui(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_t count,
+                       char *text, const MottyLine *lines, uint32_t rows,
+                       const MottySpan *spans, uint32_t runs, uint32_t before,
+                       MottyFont font, int64_t next_ns) {
+    if (before > count) return VIVA_ERR_INVALID_ARG;
+    VivaStatus rc = paint_rects(m, ctx, ops, before);
+    if (rc == VIVA_OK && rows) rc = paint_grid(m, ctx, text, lines, rows, spans, runs, font);
+    if (rc == VIVA_OK) rc = paint_rects(m, ctx, ops+before, count-before);
+    if (rc != VIVA_OK || next_ns <= 0) return rc;
+    VivaRequestFrameArgs frame = {.size=sizeof frame, .delay_ns=next_ns};
+    return viva_request_frame_in(m->call, ctx, &frame);
 }
 
 VivaStatus paint_layer(Motty *m, VivaCtx ctx, const PaintOp *ops, uint32_t count,
                        char *text, const MottyLine *lines, uint32_t rows,
                        const MottySpan *spans, uint32_t runs, uint32_t before,
-                       float cell_width, float cell_height) {
+                       MottyFont font, int64_t next_ns) {
     return TO_HOST(m, paint_on_ui(m, ctx, ops, count, text, lines, rows, spans, runs,
-                                   before, cell_width, cell_height));
+                                   before, font, next_ns));
 }
 
 static int active(Motty *m, uint64_t owner, uint64_t generation) {
@@ -71,7 +81,8 @@ static VivaStatus VIVA_CALL paint(VivaCtx ctx, uint64_t owner, uint64_t generati
     Motty *m = layer->owner;
     if (!active(m, owner, generation) || !info || info->size != sizeof *info)
         return VIVA_ERR_INVALID_ARG;
-    return (int32_t)TO_PLUGIN(m, mottyPaint(m, ctx, info->width, info->height, layer->index));
+    return (int32_t)TO_PLUGIN(m, mottyPaint(m, ctx, info->width, info->height, layer->index,
+                                            info->flags, info->now_ns));
 }
 
 static int32_t VIVA_CALL key(uint64_t owner, uint64_t generation, const VivaKeyEvent *e, void *user) {
@@ -112,6 +123,7 @@ typedef struct {
     VivaLayoutArgs layout;
     uint32_t layers;
     uint32_t cursor;
+    uint8_t meta;
 } Canvas;
 
 static VivaStatus VIVA_CALL canvas_children(VivaCtx ctx, void *user) {
@@ -141,14 +153,16 @@ static VivaStatus VIVA_CALL canvas_children(VivaCtx ctx, void *user) {
 #ifdef VIVA_TEXT_EVENT_INSERT
     a.on_text = text;
     a.text_user = m;
-    a.text_flags = VIVA_CONTROL_TEXT_NAVIGATION_KEYS | VIVA_CONTROL_TEXT_ALT_SENDS_ESCAPE;
+    a.text_flags = VIVA_CONTROL_TEXT_NAVIGATION_KEYS;
+    if (canvas->meta) a.text_flags |= VIVA_CONTROL_TEXT_ALT_SENDS_ESCAPE;
 #endif
     uint32_t state = 0;
     return viva_control(m->call, ctx, &a, &state);
 }
 
-static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor) {
-    Canvas canvas = {.m=m, .layers=layers, .cursor=cursor, .layout={.size=sizeof(VivaLayoutArgs),
+static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers,
+                                uint32_t cursor, uint8_t meta) {
+    Canvas canvas = {.m=m, .layers=layers, .cursor=cursor, .meta=meta, .layout={.size=sizeof(VivaLayoutArgs),
         .width=width, .height=height, .clip=1,
         .mask=VIVA_LAYOUT_WIDTH | VIVA_LAYOUT_HEIGHT | VIVA_LAYOUT_CLIP}};
     if (layers == 1) return canvas_children(ctx, &canvas);
@@ -164,8 +178,9 @@ static VivaStatus declare_on_ui(Motty *m, VivaCtx ctx, float width, float height
     return viva_stack(m->call, ctx, 2, 0, 0, canvas_children, &canvas);
 }
 
-VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers, uint32_t cursor) {
-    return TO_HOST(m, declare_on_ui(m, ctx, width, height, layers, cursor));
+VivaStatus declare_canvas(Motty *m, VivaCtx ctx, float width, float height, uint32_t layers,
+                          uint32_t cursor, uint8_t meta) {
+    return TO_HOST(m, declare_on_ui(m, ctx, width, height, layers, cursor, meta));
 }
 
 static VivaStatus VIVA_CALL draw(VivaCtx ctx, void *p) {
@@ -193,9 +208,7 @@ static VivaStatus VIVA_CALL destroy(void *p) {
 #if MOTTY_RELAY
     if (p) relay_destroy(((Motty *)p)->relay);
 #endif
-#ifdef VIVA_OP_PAINT_GRID
     if (p) free(((Motty *)p)->grid_runs);
-#endif
     if (p) free(((Motty *)p)->extra);
     free(p);
     return VIVA_OK;
@@ -226,6 +239,18 @@ VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_plugin_open(VivaCall call, uint64_t
 
 static int32_t start(void *p, const uint8_t *plan, uint32_t len) {
     return (int32_t)TO_PLUGIN(p, mottyStart(p, (uint8_t *)plan, len));
+}
+static int32_t configure(void *p, const uint8_t *config, uint32_t len) {
+    Motty *m = p;
+    if (!m || !m->handle) return LITHE_TERM_GONE;
+    if (!config || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
+    return (int32_t)TO_PLUGIN(m, mottyConfigure(m, (uint8_t *)config, len));
+}
+static int32_t caret(void *p, LitheTerminalCaretV1 *out) {
+    Motty *m = p;
+    if (!m || !m->handle) return LITHE_TERM_GONE;
+    if (!out || out->size < sizeof *out || out->abi != LITHE_TERM_ABI) return LITHE_TERM_INVALID;
+    return (int32_t)TO_PLUGIN(m, mottyCaret(m, &out->x, &out->y, &out->width, &out->height));
 }
 static int32_t viewport(void *p, const LitheViewportV1 *v) {
     if (!v || v->size < sizeof *v || v->abi != LITHE_TERM_ABI) return LITHE_TERM_INVALID;
@@ -273,7 +298,7 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_terminal_bind_v1(void *p, const LitheTer
     m->wake = h->wake;
     m->emit = h->emit;
     *out = (LitheTerminalPluginV1){sizeof *out, LITHE_TERM_ABI, features,
-        start, viewport, pump, begin_close, &extras};
+        start, viewport, pump, begin_close, &extras, configure, caret};
     return LITHE_TERM_OK;
 }
 

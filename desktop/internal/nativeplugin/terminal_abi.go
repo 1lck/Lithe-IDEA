@@ -85,6 +85,12 @@ type terminalPlugin struct {
 	features                              uint64
 	startFn, viewportFn, pump, beginClose uintptr
 	extras                                *terminalExtras
+	configureFn, caretFn                  uintptr
+}
+
+type terminalCaret struct {
+	size, abi           uint32
+	x, y, width, height float32
 }
 
 type terminalExtras struct {
@@ -127,9 +133,12 @@ func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalEx
 	if err != nil {
 		return terminalPlugin{}, terminalExtras{}, err
 	}
-	capacity := unsafe.Sizeof(out)
-	// Never inspect the optional pointer of a prefix-only table.
-	if (out.size != uint32(unsafe.Offsetof(out.extras)) && out.size != uint32(capacity)) || out.abi != terminalABI ||
+	// Never inspect an optional slot of a table that ends before it.
+	size := uintptr(out.size)
+	if size != unsafe.Sizeof(out) {
+		out.configureFn, out.caretFn = 0, 0
+	}
+	if (size != unsafe.Offsetof(out.extras) && size != unsafe.Offsetof(out.configureFn) && size != unsafe.Sizeof(out)) || out.abi != terminalABI ||
 		out.startFn == 0 || out.viewportFn == 0 || out.pump == 0 || out.beginClose == 0 {
 		return terminalPlugin{}, terminalExtras{}, errors.New("nativeplugin: invalid terminal function table")
 	}
@@ -138,7 +147,7 @@ func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalEx
 		return terminalPlugin{}, terminalExtras{}, errors.New("nativeplugin: unsupported terminal feature requirements")
 	}
 	var extra terminalExtras
-	if out.size == uint32(capacity) && out.extras != nil {
+	if size > unsafe.Offsetof(out.extras) && out.extras != nil {
 		if out.extras.size != uint32(unsafe.Sizeof(extra)) || out.extras.abi != terminalABI {
 			return terminalPlugin{}, terminalExtras{}, errors.New("nativeplugin: invalid terminal extras table")
 		}

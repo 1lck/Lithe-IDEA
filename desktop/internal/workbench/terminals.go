@@ -310,8 +310,16 @@ func (a *App) beginTerminalFrame() {
 // tries afresh the next time, and the strips of groups that are gone are dropped.
 func (a *App) endTerminalFrame() {
 	if p := a.project; p != nil {
+		var look termview.Look
+		lookReady := false
 		for _, t := range p.terms.list {
 			if !t.declared {
+				// Background programs can still request the current terminal colors.
+				// Keep their last measured font and grid until they are visible again.
+				if !lookReady {
+					look, lookReady = a.terminalLook(), true
+				}
+				t.view.SetLook(look)
 				_ = t.view.Hide()
 			}
 		}
@@ -478,9 +486,9 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir, config.Env)
 	}
 	t.view = termview.New(config)
-	// A terminal can start before its first paint (Start below), and the switches decide how
-	// its shell starts.
-	t.view.SetOptions(a.terminalOptions())
+	// A terminal can start before its first paint (Start below). The switches decide how its
+	// shell starts, and a program may ask for the colors before the tab is on show.
+	a.styleTerminal(t.view)
 	set.list = append(set.list, t)
 	if options.plugin != nil || options.runImmediate {
 		// A plugin or debug adapter asked for this program; it runs even while the tab is not on show.

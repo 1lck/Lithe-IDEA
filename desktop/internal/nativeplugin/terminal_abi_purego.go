@@ -133,9 +133,18 @@ func (s *TerminalSettings) callTerminalSettingsBind(slot *capi.Instance) (termin
 	return out, nil
 }
 
-func terminalSettingsConfigure(fn, instance uintptr, config []byte) error {
+func terminalConfigure(fn, instance uintptr, config []byte) error {
 	var pins runtime.Pinner
 	defer pins.Unpin()
 	pins.Pin(&config[0])
 	return terminalCall("configure", fn, instance, uintptr(unsafe.Pointer(&config[0])), uintptr(len(config)))
+}
+
+func terminalReadCaret(fn, instance uintptr) (terminalCaret, error) {
+	out := terminalCaret{size: uint32(unsafe.Sizeof(terminalCaret{})), abi: terminalABI}
+	var pins runtime.Pinner
+	defer pins.Unpin()
+	pins.Pin(&out)
+	err := terminalCall("caret", fn, instance, uintptr(unsafe.Pointer(&out)))
+	return out, err
 }

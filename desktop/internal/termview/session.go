@@ -121,6 +121,9 @@ func (v *View) mount(required nativeplugin.TerminalFeatures) error {
 	if required&^v.native.Features() != 0 {
 		return nativeplugin.ErrTerminalFeature
 	}
+	// Ahead of the first viewport: the cell decides the grid the shell starts with.
+	v.configured = false
+	v.configure()
 	initial := v.viewport
 	initial.Visible, initial.Focused = false, false
 	if err := v.native.Viewport(initial); err != nil {

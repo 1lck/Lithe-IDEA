@@ -52,6 +52,9 @@ func usable(value float32) bool {
 	return value > 0 && !math.IsInf(float64(value), 0)
 }
 
-// SetFont stores the workbench preference. Cell measurements and PTY
-// dimensions belong to the provider, not this preference.
+// SetFont stores the workbench preference. The grid and the PTY dimensions
+// that follow from it belong to the provider (see SetCell and configure).
 func (v *View) SetFont(f Font) { v.font = f.normalized() }
+
+// Font is the font in use, with its defaults filled in.
+func (v *View) Font() Font { return v.font }
