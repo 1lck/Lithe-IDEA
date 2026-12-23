@@ -549,6 +549,11 @@ type PluginBackendDestroyReceipt struct {
 	Events    []BackendEvent `json:"events"`
 }
 
+// MaxStopWaitMilliseconds is the longest lsp.stopServer wait Core accepts; a larger
+// waitMilliseconds is clamped to it. The client clamps outgoing requests to the same bound
+// so no caller can put an unbounded wait on the wire.
+const MaxStopWaitMilliseconds = 60_000
+
 type stopPluginBackendRequest struct {
 	SessionID        string `json:"sessionId"`
 	WaitMilliseconds int    `json:"waitMilliseconds,omitempty"`
@@ -558,6 +563,9 @@ func newStopPluginBackendRequest(session string, waitMilliseconds int) stopPlugi
 	if waitMilliseconds < 0 {
 		waitMilliseconds = 0
 	}
+	if waitMilliseconds > MaxStopWaitMilliseconds {
+		waitMilliseconds = MaxStopWaitMilliseconds
+	}
 	return stopPluginBackendRequest{
 		SessionID:        session,
 		WaitMilliseconds: waitMilliseconds,
@@ -565,8 +573,9 @@ func newStopPluginBackendRequest(session string, waitMilliseconds int) stopPlugi
 }
 
 // StopPluginBackend requests shutdown and optionally waits up to waitMilliseconds
-// for the session to reach a disposable terminal state. Zero or negative values
-// initiate shutdown and return immediately without blocking.
+// for the session to reach a disposable terminal state, clamped to
+// MaxStopWaitMilliseconds. Zero or negative values initiate shutdown and return
+// immediately without blocking.
 func (c *Client) StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (PluginBackendStopReceipt, error) {
 	var response PluginBackendStopReceipt
 	err := c.Execute(ctx, "lsp.stopServer", newStopPluginBackendRequest(session, waitMilliseconds), &response)

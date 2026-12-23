@@ -35,9 +35,10 @@ const (
 	EventHostRequest = "hostRequest"
 	// eventWaitMilliseconds bounds one event wait. Core returns as soon as an
 	// event arrives, so this is an idle bound rather than a delay.
-	eventWaitMilliseconds   = 5000
-	defaultStopTimeout      = 30 * time.Second
-	maxStopWaitMilliseconds = 60_000
+	eventWaitMilliseconds = 5000
+	defaultStopTimeout    = 30 * time.Second
+	// maxStopWaitMilliseconds is the longest bounded wait Core accepts in one stop.
+	maxStopWaitMilliseconds = core.MaxStopWaitMilliseconds
 	destroyCleanupTimeout   = 5 * time.Second
 )
 
@@ -220,8 +221,13 @@ type Runner struct {
 	initializeTimeout time.Duration
 	// logFacts receives the catalog facts Core attaches to runtime events. Nil
 	// drops them.
-	logMu    sync.Mutex
 	logFacts LogFacts
+	// eventGates serializes each session's drain-and-forward step, so Serve and
+	// StopAndDispose never interleave their batches' catalog facts.
+	eventGates struct {
+		mu       sync.Mutex
+		sessions map[string]*eventGate
+	}
 	// hostAPIFailed receives Core host-API catalog or authorization failures.
 	hostAPIFailed atomic.Pointer[HostAPIFailed]
 	// trace is the detailed-diagnostics switch of the sessions this runner started.
@@ -293,11 +299,73 @@ func (r *Runner) forwardLogBatch(events []core.BackendEvent) {
 	if r.logFacts == nil || len(events) == 0 {
 		return
 	}
-	r.logMu.Lock()
-	defer r.logMu.Unlock()
 	for _, event := range events {
 		r.forwardLog(event)
 	}
+}
+
+// eventGate serializes one session's drain-and-forward steps. Serve and StopAndDispose
+// both drain the session's event queue; a batch must reach the sink before the next
+// batch is drained, or a later batch can overtake an earlier one.
+type eventGate struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// lockEventGate takes the session's drain gate and returns its release. The caller
+// holds it across the drain and the fact forwarding. Holding it across a Core event
+// wait is safe: a stop queues the lifecycle event that wakes the wait, and a destroyed
+// session fails the wait at once.
+func (r *Runner) lockEventGate(sessionID string) func() {
+	r.eventGates.mu.Lock()
+	if r.eventGates.sessions == nil {
+		r.eventGates.sessions = map[string]*eventGate{}
+	}
+	gate := r.eventGates.sessions[sessionID]
+	if gate == nil {
+		gate = &eventGate{}
+		r.eventGates.sessions[sessionID] = gate
+	}
+	gate.refs++
+	r.eventGates.mu.Unlock()
+	gate.mu.Lock()
+	return func() {
+		gate.mu.Unlock()
+		r.eventGates.mu.Lock()
+		gate.refs--
+		if gate.refs == 0 {
+			delete(r.eventGates.sessions, sessionID)
+		}
+		r.eventGates.mu.Unlock()
+	}
+}
+
+// waitAndForward drains the session's next event batch and forwards its catalog facts
+// under the session's drain gate, so facts reach the sink in Core's order.
+func (r *Runner) waitAndForward(ctx context.Context, sessionID string) ([]core.BackendEvent, error) {
+	release := r.lockEventGate(sessionID)
+	defer release()
+	events, err := r.kernel.WaitBackendEvents(ctx, sessionID, eventWaitMilliseconds)
+	if err != nil {
+		return nil, err
+	}
+	r.forwardLogBatch(events)
+	return events, nil
+}
+
+// destroyAndForward disposes the session and forwards the facts of the events Core
+// drained into the receipt, under the session's drain gate.
+func (r *Runner) destroyAndForward(
+	ctx context.Context,
+	sessionID string,
+) (core.PluginBackendDestroyReceipt, error) {
+	release := r.lockEventGate(sessionID)
+	defer release()
+	receipt, err := r.kernel.DestroyPluginBackend(ctx, sessionID)
+	if len(receipt.Events) > 0 {
+		r.forwardLogBatch(receipt.Events)
+	}
+	return receipt, err
 }
 
 // SetInitializeTimeout sets the startup-handshake deadline of every backend
@@ -707,11 +775,17 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 	}
 	destroyCtx, cancelDestroy := context.WithTimeout(context.WithoutCancel(ctx), destroyCleanupTimeout)
 	defer cancelDestroy()
-	destroyReceipt, destroyErr := r.kernel.DestroyPluginBackend(destroyCtx, session.ID)
-	if len(destroyReceipt.Events) > 0 {
-		r.forwardLogBatch(destroyReceipt.Events)
+	destroyReceipt, destroyErr := r.destroyAndForward(destroyCtx, session.ID)
+	disposed := destroyErr == nil && destroyReceipt.Destroyed
+	if destroyErr == nil && !disposed {
+		// A negative receipt without a transport failure still means Core kept the
+		// session: callers must keep ownership and its files until a later disposal.
+		destroyErr = fmt.Errorf(
+			"pluginbackend: lsp.destroyServer left the session undisposed (state %q)",
+			destroyReceipt.State,
+		)
 	}
-	return destroyErr == nil && destroyReceipt.Destroyed, errors.Join(stopErrs, destroyErr)
+	return disposed, errors.Join(stopErrs, destroyErr)
 }
 
 // EventDiagnostics is the runtime event carrying a language server's diagnostics
@@ -759,14 +833,13 @@ func (r *Runner) Serve(ctx context.Context, session Session, observe EventObserv
 		if err := answers.failure(); err != nil {
 			return err
 		}
-		events, err := r.kernel.WaitBackendEvents(ctx, session.ID, eventWaitMilliseconds)
+		events, err := r.waitAndForward(ctx, session.ID)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			return err
 		}
-		r.forwardLogBatch(events)
 		terminalState := ""
 		for _, event := range events {
 			switch event.Type {

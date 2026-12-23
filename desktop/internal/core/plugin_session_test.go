@@ -718,6 +718,7 @@ func TestPluginBackendStopDestroySharedFixture(t *testing.T) {
 		{name: "negative clamped to omitted", waitMs: -50, wantWire: `{"sessionId":"lsp-session-1"}`},
 		{name: "zero omitted", waitMs: 0, wantWire: `{"sessionId":"lsp-session-1"}`},
 		{name: "positive encoded", waitMs: 2500, wantWire: `{"sessionId":"lsp-session-1","waitMilliseconds":2500}`},
+		{name: "above bound clamps to the shared maximum", waitMs: 120000, wantWire: `{"sessionId":"lsp-session-1","waitMilliseconds":60000}`},
 	} {
 		encoded, err := json.Marshal(newStopPluginBackendRequest("lsp-session-1", tc.waitMs))
 		if err != nil {
@@ -729,11 +730,19 @@ func TestPluginBackendStopDestroySharedFixture(t *testing.T) {
 	}
 
 	client, ctx := NewClient(), testContext(t)
+	// A well-formed stop of a missing session is the baseline for "the session does not
+	// exist"; an invalid request must fail for its own reason, not that one.
+	var missingReceipt PluginBackendStopReceipt
+	missingErr := client.Execute(ctx, "lsp.stopServer", json.RawMessage(`{"sessionId":"lsp-session-missing"}`), &missingReceipt)
+	unknownSession := requireCode(t, missingErr, CodeInvalidRequest)
 	for _, tc := range fixture.StopRequestCases {
 		if !tc.Valid {
 			var receipt PluginBackendStopReceipt
 			err := client.Execute(ctx, "lsp.stopServer", tc.Input, &receipt)
-			requireCode(t, err, CodeInvalidRequest)
+			coreErr := requireCode(t, err, CodeInvalidRequest)
+			if coreErr.Message == unknownSession.Message {
+				t.Fatalf("case %q: rejected only because the session is missing (%s)", tc.Name, coreErr.Message)
+			}
 			continue
 		}
 		var parsed struct {
@@ -749,15 +758,12 @@ func TestPluginBackendStopDestroySharedFixture(t *testing.T) {
 		if !reflect.DeepEqual(parsed.WaitMilliseconds, tc.ExpectedWaitMilliseconds) {
 			t.Fatalf("case %q: waitMilliseconds = %v, want %v", tc.Name, parsed.WaitMilliseconds, tc.ExpectedWaitMilliseconds)
 		}
-		effective := 0
-		if parsed.WaitMilliseconds != nil && *parsed.WaitMilliseconds > 0 {
-			effective = *parsed.WaitMilliseconds
-			if effective > fixture.MaxStopWaitMilliseconds {
-				effective = fixture.MaxStopWaitMilliseconds
-			}
+		waitMs := 0
+		if parsed.WaitMilliseconds != nil {
+			waitMs = *parsed.WaitMilliseconds
 		}
-		if effective != tc.EffectiveWaitMilliseconds {
-			t.Fatalf("case %q: effective wait = %d, want %d", tc.Name, effective, tc.EffectiveWaitMilliseconds)
+		if got := newStopPluginBackendRequest(parsed.SessionID, waitMs).WaitMilliseconds; got != tc.EffectiveWaitMilliseconds {
+			t.Fatalf("case %q: effective wait = %d, want %d", tc.Name, got, tc.EffectiveWaitMilliseconds)
 		}
 	}
 

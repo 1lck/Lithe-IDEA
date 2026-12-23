@@ -700,7 +700,7 @@ type remoteWorkspaceKey struct{}
 
 // WithRemoteWorkspace returns a context whose requests run on the host of binding. Every
 // request of the context carries the binding except session-ID-addressed commands (remote.*
-// and runtime lsp.* session commands, which name their session themselves) and the
+// and the lsp.* lifecycle commands that name their session themselves) and the
 // payload-only commands (payloadOnlyCommands); Core refuses a command that has no remote
 // adapter with CodeNotSupported, so nothing of the context falls back to the local
 // placeholder. While the binding has no session a request fails at once with
@@ -831,31 +831,23 @@ func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWo
 	return &remoteWorkspace{SessionID: *session, LocalRoot: binding.localRoot, RemoteRoot: binding.remoteRoot}, binding, session, nil
 }
 
-var sessionAddressedLSPCommands = map[string]bool{
-	"lsp.stopServer":                   true,
-	"lsp.destroyServer":                true,
-	"lsp.waitEvents":                   true,
-	"lsp.pollEvents":                   true,
-	"lsp.cancelOperation":              true,
-	"lsp.hostResponse":                 true,
-	"lsp.applyEditResponse":            true,
-	"lsp.setDetailedDiagnostics":       true,
-	"lsp.hostNotify":                   true,
-	"lsp.functionRequest":              true,
-	"lsp.pluginServerRequest":          true,
-	"lsp.pluginServerNotify":           true,
-	"lsp.updateWorkspaceConfiguration": true,
-	"lsp.syncDocument":                 true,
-	"lsp.saveDocument":                 true,
-	"lsp.closeDocument":                true,
-	"lsp.request":                      true,
-	"lsp.buildRequest":                 true,
-	"lsp.toolchainRequest":             true,
-	"lsp.vcsRequest":                   true,
+// lspSessionLifecycleCommands are the runtime lsp.* commands that tear down or drain an
+// existing Core-owned session addressed by its sessionId. They stay usable after a remote
+// workspace binding detaches, so a lost connection cannot strand a running server. Active
+// session operations (document sync, requests, build/VCS/toolchain calls) still require the
+// binding and fail with CodeConnectionClosed after it detaches.
+var lspSessionLifecycleCommands = map[string]bool{
+	"lsp.stopServer":        true,
+	"lsp.destroyServer":     true,
+	"lsp.waitEvents":        true,
+	"lsp.pollEvents":        true,
+	"lsp.cancelOperation":   true,
+	"lsp.hostResponse":      true,
+	"lsp.applyEditResponse": true,
 }
 
 func isSessionAddressedCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.") || sessionAddressedLSPCommands[command]
+	return strings.HasPrefix(command, "remote.") || lspSessionLifecycleCommands[command]
 }
 
 // remoteWorkspaceAnswered detaches session from binding when the request failed because its

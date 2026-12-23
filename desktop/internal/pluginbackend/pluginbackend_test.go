@@ -475,6 +475,99 @@ func TestStopAndDisposeDestroysWithNonCancelledContextAfterDisposable(t *testing
 	}
 }
 
+func TestStopAndDisposeReportsAnUndisposedDestroyReceipt(t *testing.T) {
+	kernel := &fakeKernel{
+		stopReceipt:    &core.PluginBackendStopReceipt{State: "stopped", Disposable: true},
+		destroyReceipt: &core.PluginBackendDestroyReceipt{Destroyed: false, State: "stopping"},
+	}
+	disposed, err := New(kernel, nil).StopAndDispose(context.Background(), Session{ID: "session-1"})
+	if disposed {
+		t.Fatal("disposed = true, want false for a negative destroy receipt")
+	}
+	if err == nil {
+		t.Fatal("err = nil, want a non-nil error for a negative destroy receipt")
+	}
+	if kernel.destroyCalls != 1 {
+		t.Fatalf("destroyCalls = %d, want 1", kernel.destroyCalls)
+	}
+}
+
+func TestStopAndDisposeWaitsForTheServedBatchBeforeForwardingDestroyEvents(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	destroyStarted := make(chan struct{}, 1)
+	var mu sync.Mutex
+	var forwarded []string
+
+	kernel := &fakeKernel{
+		events: [][]core.BackendEvent{
+			{{Type: "log", Event: "lsp.stderr.received", Level: "DEBUG"}},
+			{{Type: "stateChanged", State: "stopped"}},
+		},
+	}
+	kernel.destroyHook = func(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+		select {
+		case destroyStarted <- struct{}{}:
+		default:
+		}
+		return core.PluginBackendDestroyReceipt{
+			Destroyed: true,
+			State:     "stopped",
+			Events: []core.BackendEvent{{
+				Type: "stateChanged", State: "stopped",
+				Event: "lsp.session.updated", Level: "INFO",
+			}},
+		}, nil
+	}
+
+	runner := New(kernel, nil)
+	runner.SetLogFacts(func(_ core.LogLevel, event string, _ map[string]any) {
+		mu.Lock()
+		forwarded = append(forwarded, event)
+		mu.Unlock()
+		if event == "lsp.stderr.received" {
+			close(entered)
+			<-release
+		}
+	})
+
+	serveCtx, cancelServe := context.WithCancel(context.Background())
+	defer cancelServe()
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- runner.Serve(serveCtx, Session{ID: "session-1"}, nil) }()
+
+	<-entered
+	disposed := make(chan bool, 1)
+	disposeErr := make(chan error, 1)
+	go func() {
+		ok, err := runner.StopAndDispose(context.Background(), Session{ID: "session-1"})
+		disposed <- ok
+		disposeErr <- err
+	}()
+	select {
+	case <-destroyStarted:
+		t.Fatal("destroy ran while the served batch was still being forwarded")
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(release)
+
+	if ok := <-disposed; !ok {
+		t.Fatal("disposed = false, want true")
+	}
+	if err := <-disposeErr; err != nil {
+		t.Fatalf("StopAndDispose: %v", err)
+	}
+	if err := <-serveDone; err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"lsp.stderr.received", "lsp.session.updated"}
+	if len(forwarded) != len(want) || forwarded[0] != want[0] || forwarded[1] != want[1] {
+		t.Fatalf("forwarded = %v, want %v", forwarded, want)
+	}
+}
+
 func TestStopRefusesEmptySession(t *testing.T) {
 	if err := New(&fakeKernel{}, nil).Stop(context.Background(), Session{}); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("err = %v", err)
