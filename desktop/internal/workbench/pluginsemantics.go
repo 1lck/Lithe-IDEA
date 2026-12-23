@@ -1890,17 +1890,20 @@ func (a *App) startBuiltinHover(p *project, d *document, line, column int, ancho
 				// log-exempt: 用户取消：请求已被新请求、光标移动、编辑或关闭流程移除，过期结果直接丢弃。
 				return
 			}
+			stale := a.project != p || p.docs.find(d.id) != d ||
+				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
+				!a.semanticPositionCurrent(pending, d) || d.caretView().IsComposing()
 			if err != nil {
 				// log-exempt: 用户取消：光标移动、切换标签、关闭项目或新请求取消了过期的内置悬停。
 				if !errors.Is(err, context.Canceled) {
 					a.backgroundFailed("builtin_hover", err)
 				}
-				a.closeSemanticHover()
+				if !stale {
+					a.closeSemanticHover()
+				}
 				return
 			}
-			if a.project != p || p.docs.find(d.id) != d ||
-				!d.view.TextSnapshot().Same(snapshot) || d.view.Revision() != revision ||
-				!a.semanticPositionCurrent(pending, d) || d.caretView().IsComposing() {
+			if stale {
 				return
 			}
 			if hover == nil || hover.Contents == "" {

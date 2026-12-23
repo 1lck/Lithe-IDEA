@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,7 +101,8 @@ func TestVisualBuiltinHover(t *testing.T) {
 					t.Fatalf("press F1: %v", err)
 				}
 				awaitStateWithin(t, h, 3*time.Second, "built-in hover popup", func() bool {
-					return h.app.semantics.hover.open && h.shows("RocketShip")
+					hover := h.app.semantics.hover
+					return hover.open && hover.page != nil && strings.Contains(hover.page.label, "RocketShip")
 				})
 				h.redraw()
 				if err := session.Screenshot(filepath.Join(out, "builtin-hover-"+theme+"-"+language+".png")); err != nil {

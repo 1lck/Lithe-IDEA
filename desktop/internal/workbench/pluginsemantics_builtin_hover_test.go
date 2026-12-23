@@ -154,8 +154,8 @@ func TestBuiltinHoverManualFallbackShowsIdentifierAndDismissesWithEscape(t *test
 			if hover.fromPointer {
 				t.Fatal("manual F1 hover should not be marked fromPointer")
 			}
-			if h.app.project != p || !h.shows("RocketShip") {
-				t.Fatalf("hover popup did not render RocketShip: %v", h.driver.Snapshot().Labels)
+			if h.app.project != p || hover.page == nil || !strings.Contains(hover.page.label, "RocketShip") || !h.shows("RocketShip") {
+				t.Fatalf("hover popup did not render RocketShip: page=%v labels=%v", hover.page, h.driver.Snapshot().Labels)
 			}
 			if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
 				t.Fatalf("press Escape: %v", err)
@@ -269,6 +269,9 @@ func TestBuiltinHoverDoesNotTriggerOnPointerDwell(t *testing.T) {
 		if err := h.driver.Move(rect.X+2, rect.Y+2); err != nil {
 			t.Fatal(err)
 		}
+		awaitStateWithin(t, h, 3*time.Second, "pointer hover candidate fired without plugin service", func() bool {
+			return h.app.semantics.candidate.active && h.app.semantics.candidate.cancel == nil
+		})
 		h.settle()
 		if kernel.callCount() != 0 || h.app.semantics.hover.open {
 			t.Fatalf("pointer dwell triggered built-in hover: calls=%d open=%v", kernel.callCount(), h.app.semantics.hover.open)
@@ -292,6 +295,9 @@ func TestBuiltinHoverDoesNotTriggerOnPointerDwell(t *testing.T) {
 		if err := f.h.driver.Move(rect.X+2, rect.Y+2); err != nil {
 			t.Fatal(err)
 		}
+		awaitStateWithin(t, f.h, 3*time.Second, "pointer hover candidate fired without hover provider", func() bool {
+			return f.h.app.semantics.candidate.active && f.h.app.semantics.candidate.cancel == nil
+		})
 		f.h.settle()
 		if kernel.callCount() != 0 || f.h.app.semantics.hover.open {
 			t.Fatalf("pointer dwell triggered built-in hover: calls=%d open=%v", kernel.callCount(), f.h.app.semantics.hover.open)
@@ -417,9 +423,17 @@ func TestBuiltinHoverDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 		if err := h.driver.Key(gfx.KeyF1, 0); err != nil {
 			t.Fatal(err)
 		}
+		released := false
+		release := func() {
+			if !released {
+				released = true
+				close(kernel.release)
+			}
+		}
+		defer release()
 		awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in hover started")
 		d.view.GoToNavigation(1, 0, false)
-		close(kernel.release)
+		release()
 		awaitStateWithin(t, h, 3*time.Second, "moved-caret hover settled", func() bool {
 			return len(h.app.semantics.pending) == 0
 		})
@@ -444,11 +458,19 @@ func TestBuiltinHoverDropsStaleResultsAndCancelsInFlight(t *testing.T) {
 		if err := h.driver.Key(gfx.KeyF1, 0); err != nil {
 			t.Fatal(err)
 		}
+		released := false
+		release := func() {
+			if !released {
+				released = true
+				close(kernel.release)
+			}
+		}
+		defer release()
 		awaitValueWithin(t, h, 3*time.Second, kernel.started, "built-in hover started")
 		if !d.view.ApplyTextChange(editorview.PrepareTextChange(d.view.TextSnapshot(), "struct RocketShipX {}\n", 10)) {
 			t.Fatal("failed to edit document while hover was pending")
 		}
-		close(kernel.release)
+		release()
 		awaitStateWithin(t, h, 3*time.Second, "edited hover settled", func() bool {
 			return len(h.app.semantics.pending) == 0
 		})
