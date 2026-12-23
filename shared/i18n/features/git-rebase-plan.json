@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.rebase.outputCommits",
+      "description": "Count of commits the rewritten interactive rebase range will contain",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "integer"
+      }
+    },
+    {
+      "id": "desktop.rebase.issue.missingPrecedingCommit",
+      "description": "Inline validation error when a squash or fixup step has no earlier kept commit",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.rebase.issue.emptyRewordMessage",
+      "description": "Inline validation error when a reword step specifies an empty replacement message",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.rebase.issue.emptySquashMessage",
+      "description": "Inline validation error when a squash step specifies an empty replacement message override",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.rebase.issue.invalidMessage",
+      "description": "Inline validation error when a step message is empty, too large, or contains NUL bytes",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "hash": "string"
+      }
+    },
+    {
+      "id": "desktop.rebase.issue.planTooLarge",
+      "description": "Inline validation error when the combined rebase plan messages exceed the supported size",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.rebase.issue.invalid",
+      "description": "Fallback inline validation error when an interactive rebase plan has an unrecognized issue code",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.rebase.outputCommits": "Resulting commits: {count}",
+      "desktop.rebase.issue.missingPrecedingCommit": "Commit {hash} cannot squash or fixup without an earlier kept commit.",
+      "desktop.rebase.issue.emptyRewordMessage": "Commit {hash} needs a non-empty message for reword.",
+      "desktop.rebase.issue.emptySquashMessage": "Commit {hash} needs a non-empty squash message, or leave it blank to use the combined message.",
+      "desktop.rebase.issue.invalidMessage": "Commit {hash} has a message that is empty, too large, or contains NUL bytes.",
+      "desktop.rebase.issue.planTooLarge": "The combined rebase plan messages exceed the supported size.",
+      "desktop.rebase.issue.invalid": "The interactive rebase plan has an issue that must be fixed before starting."
+    },
+    "zh-CN": {
+      "desktop.rebase.outputCommits": "结果提交数：{count}",
+      "desktop.rebase.issue.missingPrecedingCommit": "提交 {hash} 前面没有保留的提交，不能执行压缩或合并到前一个。",
+      "desktop.rebase.issue.emptyRewordMessage": "提交 {hash} 的修改提交说明不能为空。",
+      "desktop.rebase.issue.emptySquashMessage": "提交 {hash} 的压缩提交说明不能为空，或留空以使用默认合并说明。",
+      "desktop.rebase.issue.invalidMessage": "提交 {hash} 的说明为空、超出长度上限或包含 NUL 字节。",
+      "desktop.rebase.issue.planTooLarge": "变基计划的提交说明总大小超出支持上限。",
+      "desktop.rebase.issue.invalid": "交互式变基计划存在问题，请修正后再开始。"
+    }
+  }
+}

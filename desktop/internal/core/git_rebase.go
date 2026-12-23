@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 )
 
 // RebaseBlocker is a reason Core refuses an interactive rebase.
@@ -31,11 +32,40 @@ type RebasePreview struct {
 }
 
 // RebaseStep is one commit of the plan with its action: pick, reword, edit, squash, fixup or
-// drop. Message is the complete replacement message of a reword or squash.
+// drop. Message is the explicit replacement message of a reword or squash; nil keeps the
+// commit's original message for reword or Core's default combined message for squash.
 type RebaseStep struct {
+	Hash    string  `json:"hash"`
+	Action  string  `json:"action"`
+	Message *string `json:"message,omitempty"`
+}
+
+// RebasePlanIssue is the first user-fixable problem Core reports for an interactive rebase draft.
+// Hash is nil when the complete plan's combined messages exceed Core's size limit.
+type RebasePlanIssue struct {
+	Code string  `json:"code"`
+	Hash *string `json:"hash"`
+}
+
+// RebasePlanPreviewStep is one row of the validated draft with the message the editor displays.
+type RebasePlanPreviewStep struct {
 	Hash    string `json:"hash"`
 	Action  string `json:"action"`
-	Message string `json:"message,omitempty"`
+	Message string `json:"message"`
+}
+
+// RebasePlanPreview is Core's validation and derived-message preview for an interactive rebase
+// draft. StartSteps are passed verbatim to GitRebaseStart when Issue is nil.
+type RebasePlanPreview struct {
+	Issue             *RebasePlanIssue        `json:"issue"`
+	Steps             []RebasePlanPreviewStep `json:"steps"`
+	StartSteps        []RebaseStep            `json:"startSteps"`
+	OutputCommitCount int                     `json:"outputCommitCount"`
+}
+
+type rebasePlanCommitPayload struct {
+	Hash    string `json:"hash"`
+	Message string `json:"message"`
 }
 
 // RebaseSession is the durable state of a rebase Lithe started. Status is starting, conflict,
@@ -72,6 +102,35 @@ func (c *Client) GitRebasePreview(ctx context.Context, root, base string) (Rebas
 	preview.Blockers = nonNil(preview.Blockers)
 	preview.Commits = nonNil(preview.Commits)
 	return preview, nil
+}
+
+// GitRebasePlanPreview validates an interactive rebase draft and derives every row's message
+// and startSteps without touching a repository.
+func (c *Client) GitRebasePlanPreview(ctx context.Context, commits []RebaseCommit, steps []RebaseStep) (RebasePlanPreview, error) {
+	wireCommits := make([]rebasePlanCommitPayload, len(commits))
+	for i, commit := range commits {
+		wireCommits[i] = rebasePlanCommitPayload{Hash: commit.Hash, Message: commit.Message}
+	}
+	payload := struct {
+		Commits []rebasePlanCommitPayload `json:"commits"`
+		Steps   []RebaseStep              `json:"steps"`
+	}{wireCommits, nonNil(steps)}
+	var plan RebasePlanPreview
+	if err := c.Execute(ctx, "git.rebasePlanPreview", payload, &plan); err != nil {
+		return RebasePlanPreview{}, err
+	}
+	plan.Steps = nonNil(plan.Steps)
+	plan.StartSteps = nonNil(plan.StartSteps)
+	if len(plan.Steps) != len(steps) || len(plan.StartSteps) != len(steps) {
+		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned %d preview steps and %d start steps for %d inputs", len(plan.Steps), len(plan.StartSteps), len(steps))
+	}
+	if plan.OutputCommitCount < 0 {
+		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned negative outputCommitCount %d", plan.OutputCommitCount)
+	}
+	if plan.Issue != nil && plan.Issue.Code == "" {
+		return RebasePlanPreview{}, fmt.Errorf("git.rebasePlanPreview returned an issue with an empty code")
+	}
+	return plan, nil
 }
 
 type rebaseResponse struct {

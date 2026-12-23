@@ -50,6 +50,8 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"git console many temporary settings", "desktop.git.console.expandConfiguration", map[string]string{"count": "3"}, "Show temporary settings (3)"},
 		{"git rebase one conflict", "desktop.rebase.conflicts", map[string]string{"count": "1"}, "Conflicted files: 1"},
 		{"git rebase many conflicts", "desktop.rebase.conflicts", map[string]string{"count": "2"}, "Conflicted files: 2"},
+		{"git rebase one output commit", "desktop.rebase.outputCommits", map[string]string{"count": "1"}, "Resulting commits: 1"},
+		{"git rebase many output commits", "desktop.rebase.outputCommits", map[string]string{"count": "3"}, "Resulting commits: 3"},
 		{"git console fold one line", "git.console.fold.lines", map[string]string{"count": "1"}, "Expand lines (1)"},
 		{"git console fold many lines", "git.console.fold.lines", map[string]string{"count": "5"}, "Expand lines (5)"},
 		{"git console one match", "git.console.matches", map[string]string{"count": "1"}, "Matches: 1"},
@@ -542,6 +544,11 @@ func TestSingularBranchedCatalogHelpersKeepSingularForOne(t *testing.T) {
 	for count, want := range map[int]string{1: "1 个文件", 2: "2 个文件"} {
 		if got := zh.History.FilesCount(count); got != want {
 			t.Fatalf("Chinese History.FilesCount(%d) = %q, want %q", count, got, want)
+		}
+	}
+	for count, want := range map[string]string{"1": "结果提交数：1", "2": "结果提交数：2"} {
+		if got := SharedFormat(Chinese, "desktop.rebase.outputCommits", map[string]string{"count": count}); got != want {
+			t.Fatalf("Chinese desktop.rebase.outputCommits(%s) = %q, want %q", count, got, want)
 		}
 	}
 }
