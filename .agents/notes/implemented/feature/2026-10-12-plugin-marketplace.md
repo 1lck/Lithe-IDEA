@@ -20,6 +20,7 @@
 - **同批准范围的市场更新在后台静默进行。** 从市场列表、详情或已安装页触发更新时，如果来源、权限和完整程序声明与已安装版本的批准记录一致，就直接在后台下载、校验并安装，不弹出下载确认、审查或进度窗口，也不阻塞切换到其他设置页；新增权限或程序声明变化时才暂停并展示审查窗口等待授权，失败时显示原因并允许重试。
 - **市场图标使用索引声明的 SVG。** 列表与详情按原色显示，复用桌面端已有的 Viva SVG 编译器，不为市场增加第二套渲染器。无资源、加载中、下载或编译失败时使用原有缩写头像，失败在后台边界记录一次。只为可见条目读取，同一地址共用结果；“已安装”标签用同一份索引条目的 `icon` 画列表行和详情头部，与市场标签共用同一份内存缓存，索引没有该条目的本地包保留缩写头像。内存缓存离开插件页或关闭窗口时释放；SVG 原始字节另存在 `<os.UserCacheDir()>/Lithe/PluginIcons/`（以图标地址的 SHA-256 命名，24 小时内直接使用，下载失败才回退过期副本，最多 512 项和 16 MiB，原子写入，只保存通过大小与编译校验的字节），重启后不必重新下载，不写发行包。PNG 和编译器不支持的 SVG 当前仍降级。
 - **图标来源不改契约。** 已安装页只使用索引里该插件的图标声明，不新增清单字段，也不让 Core 读取包内图标；这样不需要新的能力版本，也不会让离线本地包凭空获得网络读取。包内声明图标（清单字段）需要 Core 契约变更，另行设计。
+- **随包插件的介绍随客户端内嵌。** 模块在登记清单的 `listing` 指向一份介绍文件（简介、Markdown 介绍、标签、许可证、主页及译文），打包时校验并写入随包索引，断网和未安装时也能显示。介绍不进插件包，改文案不用升版；也不进插件清单和市场索引契约。市场详情直接显示它，“已安装”的概览在当前索引没有该插件时使用它。不填来源仓库，因为更新日志会读取该仓库的 Release，随包插件在主仓库没有自己的 Release。
 - **资源上限。** 下载时边收边计数，超过 512 MiB 立即中止；索引超过 5 MiB 也会被拒绝。ZIP 解压前检查中央目录声明的展开大小与文件数，解压过程中也要实测，因为压缩包可以谎报大小。
 - **下载不限总时长，断开后续传。** 下载连续一分钟没有收到数据时以超时结束（`ErrArchiveStalled`，界面显示“操作超时”），整体不限时长，审查窗口可以随时取消；只有解包与检查（`Installer.Prepare`）保留 5 分钟上限。下载断开或被取消时，设置窗口的 `ArchiveSession` 保留已收到的字节，同一归档（下载地址和 SHA-256 都相同）的下次下载用 `Range` 只请求剩下的部分。服务器不支持或回答的范围不对时从头下载；续上的归档与索引摘要不符时拒绝并删掉保留的字节，下一次从头下载。会话在磁盘上最多留一份文件：上次校验通过的归档，或被切断的传输；下载别的归档或关闭设置窗口时删掉。
 - **安装记录保存来源与内容摘要。** 市场来源与磁盘来源分别记录，内容摘要绑定本次批准的字节，不证明发布者身份。同 ID 的本地插件不会因为市场出现同名条目而被市场接管。
@@ -31,6 +32,7 @@
 - **社区插件也由 Lithe 签名。** 未采用。需要审核流程与签名基础设施，成本过高；现阶段使用固定 SHA-256、安装确认和内容摘要复查。
 - **允许任意 HTTPS 下载地址。** 未采用。来源仓库无法与下载物对应。
 - **为市场再引入一套完整 SVG/位图渲染依赖。** 未采用。本次只接通现有 SVG 能力，保持安装包和运行时依赖不变；复杂 SVG 与 PNG 需要以后在 Viva 统一支持。
+- **随包插件运行时读取包内或线上 README。** 未采用。README 面向开发者；未安装时没有包可读，断网时线上内容也读不到。
 - **把索引校验写在界面层。** 未采用。不同平台需要同样的规则，应只在 Core 写一次。
 
 ## 后果
@@ -47,17 +49,20 @@
 - `scripts/desktop/desktop-go.sh test ./internal/workbench -run TestMarketplaceDownloadIsNotBoundedByThePreparationTime -count=1`：下载请求不带解包的时间上限。
 - `scripts/desktop/desktop-go.sh test ./internal/pluginicons ./internal/marketplace ./internal/settingswindow -run "Test(CompileSVG|FetchIcon|MarketplaceSVG)" -count=1`：覆盖 SVG 原色、降级、共享读取、失败缓存、限额与离页取消。带 `vivahead lithevisual` 标签的 `TestVisualMarketplaceSVG` 生成中英文和明暗主题的加载前后截图；它是离线合成条目，不代表真实市场或原生窗口验收。
 - `scripts/desktop/desktop-go.sh test -race ./internal/marketplace ./internal/settingswindow -run "Test(ReadIcon|IconCache|Installed)" -count=1`：覆盖已安装标签使用索引图标且行与头部共用一次读取、两个标签共用缓存、离开插件页释放，以及磁盘缓存的命中、过期刷新、离线回退、取消、拒绝不落盘、损坏丢弃、容量淘汰和遗留临时文件。带 `vivahead lithevisual` 标签的 `TestVisualInstalledPluginIcons` 生成已安装标签的中英文、明暗主题截图，同样是离线合成数据，不代表原生窗口验收。
+- `scripts/desktop/desktop-go.sh test -tags dev ./cmd/bundle-plugins ./internal/pluginservice ./internal/settingswindow -run "Test(BundlePluginsStage|BundledCatalog|MarketplaceDetailIntroduces|InstalledOverviewIntroduces)" -count=1`：覆盖介绍的打包校验、随包列表，以及两个标签页的中英文显示和切换。带 `vivahead lithevisual` 标签的 `TestVisualBundledListing` 生成截图，使用合成数据。
 - `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`：检查资源路径不写入发行目录。
 - 索引与来源的共享夹具（`TestMarketplaceIndexFixture`、`TestMarketplaceValidatesCommunityStore`）位于 `desktop/internal/core/marketplace_test.go`。
 
 ## 适用范围
 
+- `desktop/cmd/bundle-plugins/main.go`
 - `desktop/internal/core/marketplace.go`
 - `desktop/internal/marketplace/archive_session.go`
 - `desktop/internal/marketplace/download.go`
 - `desktop/internal/marketplace/service.go`
 - `desktop/internal/marketplace/icon.go`
 - `desktop/internal/marketplace/icon_cache.go`
+- `desktop/internal/pluginservice/bundled.go`
 - `desktop/internal/settingswindow/marketplace_icons.go`
 - `desktop/internal/settingswindow/marketplace_view.go`
 - `desktop/internal/settingswindow/installed_view.go`

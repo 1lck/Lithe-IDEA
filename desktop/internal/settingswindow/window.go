@@ -145,6 +145,8 @@ type window struct {
 	installed installedState
 	// changelog is the releases the Installed tab's changelog has read (installed_changelog.go).
 	changelog changelogState
+	// overview is the plugin introduction the detail showed last (marketplace_view.go).
+	overview overviewText
 	// pluginMenuOpen says the plugin page's gear menu is open, and repositoriesOpen the
 	// window that manages the plugin repositories.
 	pluginMenuOpen   bool

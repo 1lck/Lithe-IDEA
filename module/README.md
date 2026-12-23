@@ -8,6 +8,14 @@
    - `make run`（[run-with-plugins.sh](../scripts/desktop/run-with-plugins.sh)）、桌面打包（[package-desktop.sh](../scripts/desktop/package-desktop.sh)）和 6 平台 CI（[native-modules.yml](../.github/workflows/native-modules.yml)）都**不会**自动扫描 `module/` 目录，只读取 `module/official-plugins.json`。
    - 新模块必须登记全部 6 个目标平台：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`、`windows-amd64`、`windows-arm64`，并设置 `"defaultBundled": true` 与 `"localArchive": "<name>/dist/package"`。
    - 每条登记 `"icon": "<name>/assets/icon.svg"`（或 `.png`），作为插件市场和「已安装」页的列表图标。路径相对 `module/`，文件不进插件包，因此只改图标无需升版。图标不超过 8 KiB，并在明暗主题下都清晰。优先用纯填充 SVG（可用两色线性渐变），不用描边、`<text>`、`<style>` 或 `<image>`；SVG 无法还原的官方图稿用 PNG，边长至少 96 像素。`terminal-motty/assets/icon.png` 是 [Motty](https://github.com/t8y2/motty) 官方 `assets/icon-tile.png` 的原文件（Apache-2.0）。`bundle-plugins` 编译校验后写入客户端内嵌的随包索引，无法绘制时停止打包。
+   - 每条登记 `"listing": "<name>/assets/listing.json"`，作为插件市场详情和「已安装」概览里的介绍。与图标一样不进插件包，只改介绍无需升版。文件字段见下表，未知字段、空文本、单个文件超过 4 KiB 或非 https 主页都会让 `bundle-plugins` 停止打包。介绍面向使用者，写能做什么、怎么开始和限制，用词与插件界面一致，不写构建步骤和内部协议。
+
+     | 字段 | 内容 |
+     | --- | --- |
+     | `description` | 必填，一句英文简介 |
+     | `localizedDescriptions` | 按语言标签的译文，至少提供 `zh-Hans` |
+     | `overview`、`localizedOverviews` | Markdown 介绍的文件名，相对 `listing.json` 所在目录，按 `overview.md` 和 `overview.zh-Hans.md` 命名 |
+     | `tags`、`license`、`homepage` | 标签、SPDX 许可证标识、模块主页 |
 
 2. **清单模板 `plugin.json.in` 不得写死平台后缀**
    - 原生动态库与后端可执行文件路径必须使用 `@LIBRARY@`、`@BACKEND@` 与 `@SHA256@` 占位符，由打包脚本按目标平台替换：
@@ -24,7 +32,7 @@
 
 ## 使用 GitHub 工具窗口
 
-模块按 macOS、Linux、Windows 的 amd64 和 arm64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，确认 `gh` 已登录 github.com，在右侧工具窗口或命令面板打开 GitHub。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
+模块按 macOS、Linux、Windows 的 amd64 和 arm64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，在右侧工具窗口或命令面板打开 GitHub，从账号菜单登录，不需要 GitHub CLI。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
 
 ## 单独构建与验证
 

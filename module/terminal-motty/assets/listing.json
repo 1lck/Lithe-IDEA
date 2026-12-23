@@ -1,0 +1,17 @@
+{
+  "description": "A native terminal for local and remote sessions, built on the Motty engine.",
+  "localizedDescriptions": {
+    "zh-Hans": "基于 Motty 引擎的原生终端，支持本地和远程会话。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "terminal",
+    "shell",
+    "remote"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/terminal-motty"
+}
