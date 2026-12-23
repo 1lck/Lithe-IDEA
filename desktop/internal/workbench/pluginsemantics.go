@@ -1684,8 +1684,14 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 	}
 	var standalone *semanticPending
 	if join == nil {
+		if !automatic && d.view.ReadOnly() {
+			return false
+		}
 		a.closeSemanticCompletion()
 		a.cancelSemanticKind(pluginSemanticCompletion)
+		if !automatic {
+			a.performed("editor.semantics.completion", surfaceShortcut)
+		}
 		standalone = a.newSemanticPending(pluginSemanticCompletion, p, d, nil, line, column, true, false)
 		standalone.automatic = automatic
 		a.semantics.pending = append(a.semantics.pending, standalone)
@@ -1702,12 +1708,22 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 					return
 				}
 			}
+			if join != nil {
+				join.cancelProvider = nil
+				if join.closed {
+					// log-exempt: 用户取消：新请求、关闭弹窗、光标移动或关闭项目已关闭合并请求。
+					return
+				}
+			}
 			if p.docs.find(d.id) != d || d.view.Revision() != revision {
 				a.settleMergeSide(join, false, nil, false)
 				return
 			}
 			if err != nil {
-				a.backgroundFailed("plugin_provider", err)
+				// log-exempt: 用户取消：新请求、关闭弹窗或关闭项目取消了过期的插件补全。
+				if !errors.Is(err, context.Canceled) {
+					a.backgroundFailed("plugin_provider", err)
+				}
 				a.settleMergeSide(join, false, nil, false)
 				return
 			}
@@ -1717,6 +1733,9 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 			}
 			if join != nil {
 				a.settleMergeSide(join, false, items, false)
+				return
+			}
+			if !automatic && d.view.ReadOnly() {
 				return
 			}
 			if len(items) > maxCompletionItems {
@@ -1734,6 +1753,8 @@ func (a *App) startProviderCompletion(p *project, d *document, line, column int,
 	})
 	if standalone != nil {
 		standalone.cancelProvider = cancel
+	} else if join != nil {
+		join.cancelProvider = cancel
 	}
 	return true
 }
@@ -2428,7 +2449,7 @@ func (a *App) closeSemanticCompletion() {
 	a.semantics.completion = completionState{}
 	a.semantics.startingCompletion = nil
 	if a.semantics.merge != nil {
-		a.semantics.merge.closed = true
+		a.semantics.merge.close()
 		a.semantics.merge = nil
 	}
 }
@@ -2461,6 +2482,12 @@ func (a *App) cancelSemantic(pending *semanticPending) {
 	}
 	if pending.cancelProvider != nil {
 		pending.cancelProvider()
+	}
+	if pending.join != nil {
+		pending.join.close()
+		if a.semantics.merge == pending.join {
+			a.semantics.merge = nil
+		}
 	}
 	if pending.operation != "" {
 		a.cancelSemanticOperation(pending, pending.operation)

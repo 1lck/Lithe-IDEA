@@ -17,6 +17,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -40,6 +41,7 @@ type completionProviderKernel struct {
 	requests       chan providerFixtureCall
 	replies        chan core.BackendEvent
 	languageEvents chan core.BackendEvent
+	canceled       chan string
 }
 
 func (k *completionProviderKernel) StartPluginBackend(context.Context, core.PluginBackendStart) (core.PluginBackendStarted, error) {
@@ -89,7 +91,13 @@ func (k *completionProviderKernel) InvokePluginFunctionInContext(ctx context.Con
 
 func (*completionProviderKernel) StopPluginBackend(context.Context, string) error    { return nil }
 func (*completionProviderKernel) DestroyPluginBackend(context.Context, string) error { return nil }
-func (*completionProviderKernel) CancelPluginOperation(context.Context, string, string) error {
+func (k *completionProviderKernel) CancelPluginOperation(_ context.Context, session, operation string) error {
+	if k.canceled != nil && session == "completion-fixture" {
+		select {
+		case k.canceled <- operation:
+		default:
+		}
+	}
 	return nil
 }
 
@@ -560,5 +568,146 @@ func TestStandaloneDefinitionProviderOpensLocalFileTarget(t *testing.T) {
 		if entry.text == unavailable {
 			t.Fatalf("unexpected targetUnavailable notification: %q", entry.text)
 		}
+	}
+}
+
+func countPerformedAction(recorder *buildOptionLogRecorder, action string) int {
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	count := 0
+	for _, r := range recorder.records {
+		if r.event == "app.action.performed" && r.fields["action"] == action {
+			count++
+		}
+	}
+	return count
+}
+
+func newCompletionProviderFixtureWithLogs(t *testing.T) (*semanticFixture, *completionProviderKernel, *buildOptionLogRecorder) {
+	t.Helper()
+	recorder := newBuildOptionLogRecorder()
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, map[string]string{"theme": "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	f, kernel := newRegisteredProviderFixtureWithHarness(
+		t,
+		json.RawMessage(`{"completion":{"function":"fixture.complete"}}`),
+		func(semanticKernel *semanticTestKernel) *harness {
+			return newHarnessWithOptions(t, Options{Kernel: semanticKernel, Logs: recorder, Store: prefs})
+		},
+	)
+	return f, kernel, recorder
+}
+
+func TestManualStandaloneProviderCompletionSkipsReadOnlyAndLogsAction(t *testing.T) {
+	t.Run("readOnly skips provider and action", func(t *testing.T) {
+		f, kernel, recorder := newCompletionProviderFixtureWithLogs(t)
+		f.h.app.pluginServerMu.Lock()
+		delete(f.h.app.pluginServerLanguages, f.d.languageID)
+		f.h.app.pluginServerMu.Unlock()
+		f.h.app.setDisableAutoCompletion(true)
+		f.d.view.SetReadOnly(true)
+		if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+			t.Fatal(err)
+		}
+		f.h.settle()
+		if len(kernel.requests) != 0 || f.h.app.semantics.completion.open {
+			t.Fatalf("read-only manual provider completion ran: requests=%d open=%v", len(kernel.requests), f.h.app.semantics.completion.open)
+		}
+		if got := countPerformedAction(recorder, "editor.semantics.completion"); got != 0 {
+			t.Fatalf("performed count for read-only standalone completion = %d, want 0", got)
+		}
+	})
+
+	t.Run("writable logs action once and drops result if locked in flight", func(t *testing.T) {
+		f, kernel, recorder := newCompletionProviderFixtureWithLogs(t)
+		f.h.app.pluginServerMu.Lock()
+		delete(f.h.app.pluginServerLanguages, f.d.languageID)
+		f.h.app.pluginServerMu.Unlock()
+		f.h.app.setDisableAutoCompletion(true)
+		if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+			t.Fatal(err)
+		}
+		call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "standalone completion provider request")
+		if got := countPerformedAction(recorder, "editor.semantics.completion"); got != 1 {
+			t.Fatalf("performed count for standalone completion = %d, want 1", got)
+		}
+		f.d.view.SetReadOnly(true)
+		kernel.reply(call)
+		awaitStateWithin(t, f.h, 3*time.Second, "standalone provider completion settled", func() bool {
+			return len(f.h.app.semantics.pending) == 0
+		})
+		if f.h.app.semantics.completion.open {
+			t.Fatal("standalone completion popup opened after document became read-only")
+		}
+	})
+
+	t.Run("merged completion logs action once", func(t *testing.T) {
+		f, kernel, recorder := newCompletionProviderFixtureWithLogs(t)
+		f.h.app.setDisableAutoCompletion(true)
+		if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+			t.Fatal(err)
+		}
+		f.waitForRequests(t, 1)
+		call := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "merged completion provider request")
+		if got := countPerformedAction(recorder, "editor.semantics.completion"); got != 1 {
+			t.Fatalf("performed count for merged completion = %d, want 1", got)
+		}
+		kernel.reply(call)
+		f.deliver(t, "op-1", pluginMethodCompletion, completionResult(t, core.PluginSemanticCompletionItem{Label: "serverCandidate"}))
+		awaitStateWithin(t, f.h, 3*time.Second, "merged completion popup", func() bool {
+			return f.h.shows("serverCandidate") && f.h.shows("fixtureCandidate")
+		})
+	})
+}
+
+func TestMergedProviderCompletionCancelsOnReplaceOrClose(t *testing.T) {
+	for _, mode := range []string{"replace", "close", "cancelSemanticKind"} {
+		t.Run(mode, func(t *testing.T) {
+			f, kernel, recorder := newCompletionProviderFixtureWithLogs(t)
+			canceled := make(chan string, 4)
+			kernel.canceled = canceled
+
+			f.h.app.setDisableAutoCompletion(true)
+			if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+				t.Fatal(err)
+			}
+			f.waitForRequests(t, 1)
+			firstCall := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "first merged provider request")
+
+			switch mode {
+			case "replace":
+				if err := f.h.driver.Key(gfx.KeySpace, gfx.ModifierControl); err != nil {
+					t.Fatal(err)
+				}
+				f.waitForRequests(t, 2)
+			case "close":
+				f.h.app.closeSemanticCompletion()
+			case "cancelSemanticKind":
+				f.h.app.cancelSemanticKind(pluginSemanticCompletion)
+			}
+
+			gotOp := awaitValueWithin(t, f.h, 3*time.Second, canceled, "canceled merged provider operation")
+			if gotOp != firstCall.operation {
+				t.Fatalf("canceled operation = %q, want %q", gotOp, firstCall.operation)
+			}
+			if mode == "replace" {
+				secondCall := awaitValueWithin(t, f.h, 3*time.Second, kernel.requests, "second merged provider request")
+				kernel.replyValue(secondCall, json.RawMessage(`[{"label":"secondFixture"}]`))
+				f.deliver(t, "op-2", pluginMethodCompletion, completionResult(t, core.PluginSemanticCompletionItem{Label: "secondServer"}))
+				awaitStateWithin(t, f.h, 3*time.Second, "second merged completion popup", func() bool {
+					return f.h.shows("secondServer") && f.h.shows("secondFixture")
+				})
+			} else {
+				f.h.settle()
+				if f.h.app.semantics.completion.open {
+					t.Fatal("canceled merged completion left popup open")
+				}
+			}
+			if logs := recorder.matching("app.background.operation_failed", "plugin_provider"); len(logs) != 0 {
+				t.Fatalf("unexpected plugin_provider failure logs for canceled merged completion: %+v", logs)
+			}
+		})
 	}
 }

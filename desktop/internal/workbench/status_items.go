@@ -84,5 +84,6 @@ func (a *App) toggleReadOnly(d *document) {
 		return
 	}
 	d.view.SetReadOnly(!d.view.ReadOnly())
+	a.syncSourcePreviewReadOnly(d)
 	a.updateDocCommentReadOnly(d)
 }
