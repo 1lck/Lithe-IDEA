@@ -99,8 +99,6 @@ type window struct {
 	gitExecutable            gitExecutableDraft
 	gitIdentity              gitIdentityDraft
 	gitExecution             gitExecutionDraft
-	gitHubCopyError          string
-	gitHubCopyCode           string
 	fileTypeDraft            fileTypeMappingsDraft
 	dirMarksDraft            directoryMarksDraft
 	editorDelay              ui.Field

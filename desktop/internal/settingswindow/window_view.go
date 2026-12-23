@@ -444,8 +444,6 @@ func (w *window) content() {
 			w.versionControlPage()
 		case w.sess.page == pageGit:
 			w.gitPage()
-		case w.sess.page == pageGitHub:
-			w.gitHubPage()
 		case w.sess.page == pageNetwork && w.ctrl.opts.SetNetwork != nil:
 			w.networkPage()
 		case w.sess.page == pageKeymap:

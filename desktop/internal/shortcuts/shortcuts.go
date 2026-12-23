@@ -176,7 +176,6 @@ var Catalog = append([]Action{
 	{ID: "theme.light", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeLight }},
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},
 	{ID: "window.fullscreen", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Keymap.ToggleFullscreen }, Defaults: chords(fullscreenDefault())},
-	{ID: "tool.github", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Tools.GitHubToggle }, Defaults: chords(chord(keymap.Primary|gfx.ModifierAlt, "g"))},
 	{ID: "tool.project", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Project) }, Defaults: chords(toolWindowDefault("1"))},
 	{ID: "tool.commit", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Commit) }, Defaults: chords(toolWindowDefault("0"))},
 	{ID: "tool.structure", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Structure) }, Defaults: chords(toolWindowDefault("7"))},

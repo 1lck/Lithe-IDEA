@@ -622,8 +622,6 @@ func (a *App) focusSelected(p *project, group string) {
 		a.refreshStaleDocumentGit(p, d)
 	case p.selectedDiff(group) != nil:
 		a.focus = focusTarget{diff: p.selectedDiff(group).id}
-	case p.selectedPullRequestTab(group) != nil:
-		a.selectPullRequestEditorTab(p, p.selectedPullRequestTab(group).id)
 	case p.selectedPluginViewTab(group) != nil:
 		a.focus = focusTarget{}
 		p.docs.group = group

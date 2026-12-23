@@ -9,7 +9,7 @@ import (
 // One-shot text generation: a plugin backend asks for one answer to one prompt through
 // lithe/host/ai/generate (API-34). Core plans the request (ai.completion.plan) and decodes the
 // answer (ai.completion.decode), sharing provider validation, the endpoint rules and the fixed
-// output-token budget with commit and pull request generation; this package sends the planned
+// output-token budget with commit generation; this package sends the planned
 // request with the provider's credential, which never crosses the Core boundary.
 
 // CompletionOptions are the user preferences of one generated text. ReasoningEffort is one of

@@ -20,7 +20,6 @@ func settingsMessages(language Language) SettingsMessages {
 		Plugins:            Shared(language, "settings.tabs.plugins"),
 		VersionControl:     Shared(language, "settings.groups.versionControl"),
 		Git:                Shared(language, "settings.tabs.git"),
-		GitHub:             Shared(language, "desktop.github.pageTitle"),
 		Build:              Shared(language, "settings.groups.build"),
 		Toolchains:         Shared(language, "desktop.toolchains.title"),
 		Debuggers:          Shared(language, "desktop.buildSettings.debuggers"),

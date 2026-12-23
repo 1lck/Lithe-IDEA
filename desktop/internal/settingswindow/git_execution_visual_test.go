@@ -46,7 +46,7 @@ func (visualGitExecutionSource) Configure(context.Context, GitExecutionTarget, c
 	panic("visual capture must remain read-only")
 }
 
-func TestVisualGitExecutionAndGitHubSettings(t *testing.T) {
+func TestVisualGitExecutionSettings(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
 		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
@@ -64,41 +64,18 @@ func TestVisualGitExecutionAndGitHubSettings(t *testing.T) {
 		{"narrow-en", "light", i18n.English, 900, 668},
 	} {
 		for _, scene := range []struct {
-			name    string
-			page    pageID
-			account GitHubState
-			scroll  bool
+			name   string
+			page   pageID
+			scroll bool
 		}{
 			{name: "execution", page: pageGit},
 			{name: "execution-bottom", page: pageGit, scroll: true},
-			{name: "github-disconnected", page: pageGitHub, account: GitHubState{Available: true}},
-			{name: "github-connected", page: pageGitHub, account: GitHubState{Available: true, Connected: true, Login: "test-account"}},
-			{name: "github-device", page: pageGitHub, account: GitHubState{Available: true, Waiting: true, UserCode: "ABCD-EFGH", VerificationURI: "https://github.com/login/device"}},
-			{name: "github-working", page: pageGitHub, account: GitHubState{Available: true, Validating: true}},
-			{name: "github-error", page: pageGitHub, account: GitHubState{Available: true, Error: "upstream: authentication request failed"}},
 		} {
 			t.Run(scene.name+"-"+look.name, func(t *testing.T) {
 				language := look.language
 				w := newWindow(NewController(Options{
 					Text: func() *i18n.Messages { return i18n.For(language) }, Language: func() i18n.Language { return language }, SystemLanguage: language,
 					SystemDark: func() bool { return look.theme == "dark" }, GitExecution: visualGitExecutionSource{},
-					GitHub: &GitHubAccount{
-						Snapshot: func() GitHubState { return scene.account }, SignIn: func() {}, SignOut: func() {}, Cancel: func() {},
-						InboxColors: &GitHubInboxColors{
-							Snapshot: func() []GitHubStatusColor {
-								return []GitHubStatusColor{
-									{Status: "reviewRequested", DefaultHex: "#e5484d"},
-									{Status: "reReviewRequested", DefaultHex: "#e8710a"},
-									{Status: "waitingForAuthor", DefaultHex: "#c99a00"},
-									{Status: "updatedSinceReview", DefaultHex: "#8b5cf6"},
-									{Status: "reviewed", DefaultHex: "#3574f0"},
-									{Status: "draft", DefaultHex: "#7a7f8a"},
-									{Status: "open", DefaultHex: "#2e9e4f"},
-								}
-							},
-							Set: func(string, string) {}, Reset: func() {},
-						},
-					}, OpenURL: func(string) {},
 				}), Values{Language: language.Code(), Theme: look.theme})
 				w.sess.page, w.sess.open[pageVersionControl], w.sess.open[pageAppearance] = scene.page, true, false
 				config := w.config()

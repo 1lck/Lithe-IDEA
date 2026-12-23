@@ -105,8 +105,6 @@ func TestVisualSettings(t *testing.T) {
 						return UpdateStatus{Configured: true, Installed: buildinfo.ChannelStable, Channel: buildinfo.ChannelStable}
 					},
 					Toolchains: visualToolchainLoader(scenario.id),
-					// Every build can sign in to GitHub; no account is connected yet.
-					GitHub: &GitHubAccount{Snapshot: func() GitHubState { return GitHubState{Available: true} }},
 					// Two installed debuggers take stepping filters; one keeps the user's own.
 					SteppingAdapters: func(context.Context) ([]SteppingAdapter, error) {
 						return []SteppingAdapter{

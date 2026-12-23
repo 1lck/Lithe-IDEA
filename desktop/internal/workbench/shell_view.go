@@ -165,9 +165,6 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tool.id == itemProject && p != nil {
 				a.projectTreeActions(p)
 			}
-			if tool.id == itemGitHub && p != nil {
-				a.githubToolActions(p)
-			}
 			if tool.id == itemStructure && p != nil {
 				a.outlineActions(p)
 			}
@@ -249,8 +246,6 @@ func (a *App) toolBody(tool item, p *project) {
 	}
 	body.Clip().Children(func() {
 		switch tool.id {
-		case itemGitHub:
-			a.githubPanel(p)
 		case itemGit:
 			switch a.layout.gitTab {
 			case gitTabLog:

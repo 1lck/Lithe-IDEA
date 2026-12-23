@@ -154,7 +154,6 @@ const (
 	itemStructure  = "structure"
 	itemFind       = "find"
 	itemGit        = "git"
-	itemGitHub     = "github"
 	itemTerminal   = "terminal"
 	itemProblems   = "problems"
 	itemReferences = "references"
@@ -254,7 +253,6 @@ var catalog = []item{
 	{id: itemCommit, zone: zoneLeftTop, icon: &toolicons.Commit, label: func(m *i18n.Messages) string { return m.Tools.Commit }, shortcut: "tool.commit", panel: true},
 	{id: itemStructure, zone: zoneLeftTop, icon: &toolicons.Structure, label: func(m *i18n.Messages) string { return m.Tools.Structure }, shortcut: "tool.structure", panel: true},
 	{id: itemFind, zone: zoneLeftTop, icon: &toolicons.Find, label: func(m *i18n.Messages) string { return m.Tools.Find }, shortcut: "tool.find", panel: true},
-	{id: itemGitHub, zone: zoneLeftTop, icon: stripeLucide(icons.Github), label: func(m *i18n.Messages) string { return m.Tools.GitHub }, shortcut: "tool.github", panel: true, local: true},
 	// The "…" button follows the top group, where the earlier client and IDEA put it; it lists
 	// the hidden buttons rather than opening a tool window.
 	{id: itemToolWindows, zone: zoneLeftTop, icon: stripeLucide(icons.Ellipsis), label: func(m *i18n.Messages) string { return m.Tools.ToolWindows }},
@@ -677,7 +675,6 @@ func (a *App) loadChrome() {
 		return
 	}
 	a.applyChromeLayout(layout)
-	a.ensurePullRequests(a.project)
 }
 
 // reduceChrome sends one layout action to the kernel, shows the result and saves it
@@ -698,11 +695,6 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 	}
 	if a.project != nil && !a.chrome.isOpen(catalogIndex[itemFind]) {
 		a.cancelProjectSearch(a.project)
-	}
-	if !a.chrome.isOpen(catalogIndex[itemGitHub]) {
-		a.closePullRequests()
-	} else {
-		a.ensurePullRequests(a.project)
 	}
 	// The Problems list copies the diagnostics it submits to Core. Drop that copy
 	// when the tool window closes; opening it again asks Core for a fresh answer.

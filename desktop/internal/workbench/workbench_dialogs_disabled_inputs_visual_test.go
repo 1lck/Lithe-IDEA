@@ -12,7 +12,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -66,7 +65,7 @@ func captureDialogPair(t *testing.T, out, prefix, theme string, session *headles
 }
 
 // TestVisualWorkbenchDialogsDisabledInputs captures paired idle and busy states for the tag,
-// git remote, local history, and GitHub repository toolbar inputs in dark zh-Hans and light en.
+// git remote and local history inputs in dark zh-Hans and light en.
 func TestVisualWorkbenchDialogsDisabledInputs(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -190,55 +189,6 @@ func TestVisualWorkbenchDialogsDisabledInputs(t *testing.T) {
 				gate.Release()
 				h.await("history settled", func() bool { return !p.history.busy })
 				h.app.post(func(a *App) { a.closeLocalHistory(p) })
-			})
-		})
-
-		t.Run("github-repo-toolbar-"+look.theme, func(t *testing.T) {
-			dir := t.TempDir()
-			gate := newBlockingGate(t)
-			kernel := &blockingGitHubParseKernel{
-				testKernel: &testKernel{Client: core.NewClient()},
-				gate:       gate,
-				err:        errors.New("parse remote blocked"),
-			}
-			h, session := newVisualDialogHarness(t, kernel, look)
-			h.open(dir)
-			client := &pullRequestClientStub{}
-			h.app.github.mu.Lock()
-			h.app.github.client, h.app.github.token = client, "fixture-token"
-			h.app.github.mu.Unlock()
-			p := h.app.project
-			h.app.post(func(a *App) {
-				a.pullRequests = pullRequestState{
-					open: true, owner: p, root: dir,
-					repo: &core.GitHubRepo{Owner: "fixture", Name: "workspace"}, filter: "open",
-					loaded: true,
-				}
-				a.layout.bottom = 600
-				a.reduceChrome(core.SetChromeOpen(itemGitHub, true))
-				a.invalidator.Invalidate()
-			})
-			h.settleChain()
-
-			lang := h.app.language()
-			h.clickNamed(i18n.Shared(lang, "desktop.github.repository.add"))
-			h.sendClick(center(h.pageHit(i18n.Shared(lang, "desktop.github.repository.input")).Bounds))
-			if err := h.driver.Type("org/repo"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-
-			captureDialogPair(t, out, "github-repo-toolbar", look.theme, session, func() {
-				if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
-					t.Fatal(err)
-				}
-				gate.AwaitStarted(t, "GitHubParseRemote")
-				pumpBusyFrame(t, h)
-			}, func() {
-				gate.Release()
-				h.await("repo parse settled", func() bool {
-					return h.app.pullRequests.repositoryForm != nil && !h.app.pullRequests.repositoryForm.busy
-				})
 			})
 		})
 

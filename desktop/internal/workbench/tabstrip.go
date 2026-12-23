@@ -93,7 +93,6 @@ type shownTab struct {
 	lsp bool
 	// agent is the conversation an Agent tab shows (agents_tab.go).
 	agent *agentConversation
-	pr    *pullRequestTab
 	// pluginView is the plugin view a tab shows (plugin_view_tab.go).
 	pluginView *pluginViewTab
 }
@@ -111,8 +110,6 @@ func (s shownTab) member() string {
 		return lspLogMember
 	case s.agent != nil:
 		return agentMember(s.agent.tab)
-	case s.pr != nil:
-		return pullRequestMember(s.pr.id)
 	case s.pluginView != nil:
 		return pluginViewMember(s.pluginView.id)
 	}
@@ -216,10 +213,6 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			}
 		} else if member == lspLogMember {
 			shown = append(shown, shownTab{lsp: true})
-		} else if id, ok := memberPullRequest(member); ok {
-			if tab := p.pullRequestTabs.find(id); tab != nil {
-				shown = append(shown, shownTab{pr: tab})
-			}
 		} else if id, ok := memberAgent(member); ok {
 			if conversation := a.agentsView.tabConversation(id); conversation != nil {
 				shown = append(shown, shownTab{agent: conversation})
@@ -253,7 +246,7 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 	}
-	if s.agent != nil || s.pr != nil || s.pluginView != nil {
+	if s.agent != nil || s.pluginView != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
@@ -524,8 +517,6 @@ func (a *App) selectTab(t shownTab) {
 		a.selectLSPLog(a.project)
 	case t.agent != nil:
 		a.selectAgentTab(a.project, t.agent.tab)
-	case t.pr != nil:
-		a.selectPullRequestEditorTab(a.project, t.pr.id)
 	case t.pluginView != nil:
 		a.selectPluginViewTab(a.project, t.pluginView.id)
 	default:
@@ -546,8 +537,6 @@ func (a *App) closeTab(t shownTab) {
 		a.closeLSPLog(a.project)
 	case t.agent != nil:
 		a.closeAgentEditorTab(a.project, t.agent)
-	case t.pr != nil:
-		a.closePullRequestTab(a.project, t.pr)
 	case t.pluginView != nil:
 		a.closePluginViewTab(a.project, t.pluginView)
 	default:
@@ -667,8 +656,6 @@ func (a *App) tabLabel(t shownTab) string {
 		return i18n.Shared(a.language(), "logs.language.tabTitle")
 	case t.agent != nil:
 		return agentConversationTitle(t.agent)
-	case t.pr != nil:
-		return a.pullRequestEditorTitle(t.pr)
 	case t.pluginView != nil:
 		return t.pluginView.title
 	}
@@ -690,8 +677,6 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return icons.FileText
 	case t.agent != nil:
 		return a.agentIcon(t.agent.agent.Key())
-	case t.pr != nil:
-		return icons.Github
 	case t.pluginView != nil:
 		return a.pluginViewTabIcon(t.pluginView)
 	}

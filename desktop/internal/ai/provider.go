@@ -60,7 +60,7 @@ func (p Provider) Usable() bool {
 	return p.Issue == "" && !p.MissingKey && p.APIKey != "" && p.Endpoint != ""
 }
 
-// plan is the credential-free description Core plans a commit or pull request request for.
+// plan is the credential-free description Core plans a commit request for.
 // The endpoint comes from the user's own Codex or Claude configuration, so plain HTTP endpoints
 // (such as local or intranet gateways) are permitted while Core still rejects non-HTTP schemes
 // and embedded URL credentials.
