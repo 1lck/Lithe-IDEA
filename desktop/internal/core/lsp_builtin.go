@@ -27,3 +27,25 @@ func (c *Client) BuiltinCompletions(ctx context.Context, request LspBuiltinCompl
 	}
 	return nonNil(response.Items), nil
 }
+
+// LspBuiltinHoverRequest asks Core for lightweight current-symbol hover text
+// from a single in-memory document snapshot when no language server is available.
+type LspBuiltinHoverRequest struct {
+	FilePath string                 `json:"filePath"`
+	Text     string                 `json:"text"`
+	Position PluginDocumentPosition `json:"position"`
+}
+
+// BuiltinHover invokes Core's pure payload command lsp.builtinHover.
+// Core returns nil when the cursor is not on an identifier or rests on a
+// language keyword, and otherwise returns Markdown containing the identifier
+// together with its zero-based UTF-16 range.
+func (c *Client) BuiltinHover(ctx context.Context, request LspBuiltinHoverRequest) (*PluginSemanticHover, error) {
+	var response struct {
+		Hover *PluginSemanticHover `json:"hover"`
+	}
+	if err := c.Execute(ctx, "lsp.builtinHover", request, &response); err != nil {
+		return nil, err
+	}
+	return response.Hover, nil
+}

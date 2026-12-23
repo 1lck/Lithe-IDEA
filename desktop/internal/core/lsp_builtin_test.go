@@ -182,3 +182,163 @@ func TestBuiltinCompletionsIsPayloadOnlyOverRemoteWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinHoverReturnsIdentifierMarkdownAndRange(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	source := "struct RocketShip {}\nfunc launch(ship: RocketShip) {}\n"
+	wantRange := PluginDocumentRange{
+		Start: PluginDocumentPosition{Line: 1, UTF16Column: 18},
+		End:   PluginDocumentPosition{Line: 1, UTF16Column: 28},
+	}
+	for _, tc := range []struct {
+		name string
+		col  int
+	}{
+		{"start edge", 18},
+		{"middle", 22},
+		{"end edge", 28},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hover, err := client.BuiltinHover(ctx, LspBuiltinHoverRequest{
+				FilePath: "/workspace/main.swift",
+				Text:     source,
+				Position: PluginDocumentPosition{Line: 1, UTF16Column: tc.col},
+			})
+			if err != nil {
+				t.Fatalf("BuiltinHover() error = %v", err)
+			}
+			if hover == nil {
+				t.Fatal("BuiltinHover() = nil, want RocketShip hover")
+			}
+			if hover.Contents != "`RocketShip`" || !hover.IsMarkdown {
+				t.Fatalf("hover = %+v, want markdown `RocketShip`", hover)
+			}
+			if hover.Range == nil || *hover.Range != wantRange {
+				t.Fatalf("hover range = %+v, want %+v", hover.Range, wantRange)
+			}
+		})
+	}
+}
+
+func TestBuiltinHoverReturnsNilForWhitespacePunctuationAndKeywords(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	source := "struct RocketShip {  }\nfunc launch() {\n\tlet x = 1\n\treturn\n}\n"
+	for _, tc := range []struct {
+		name string
+		pos  PluginDocumentPosition
+	}{
+		{"whitespace", PluginDocumentPosition{Line: 0, UTF16Column: 20}},
+		{"open brace", PluginDocumentPosition{Line: 0, UTF16Column: 18}},
+		{"close paren", PluginDocumentPosition{Line: 1, UTF16Column: 12}},
+		{"keyword struct", PluginDocumentPosition{Line: 0, UTF16Column: 2}},
+		{"keyword func", PluginDocumentPosition{Line: 1, UTF16Column: 1}},
+		{"keyword let", PluginDocumentPosition{Line: 2, UTF16Column: 2}},
+		{"keyword return", PluginDocumentPosition{Line: 3, UTF16Column: 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hover, err := client.BuiltinHover(ctx, LspBuiltinHoverRequest{
+				FilePath: "/workspace/main.swift",
+				Text:     source,
+				Position: tc.pos,
+			})
+			if err != nil {
+				t.Fatalf("BuiltinHover() error = %v", err)
+			}
+			if hover != nil {
+				t.Fatalf("BuiltinHover() = %+v, want nil", hover)
+			}
+		})
+	}
+}
+
+func TestBuiltinHoverHandlesUTF16SurrogatesAndCRLF(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	// "// " is 3 UTF-16 units, "🚀" is 2 units, and " " is 1 unit (identifier at 6..16).
+	source := "struct RocketShip {}\r\n// 🚀 RocketShip\r\n"
+	hover, err := client.BuiltinHover(ctx, LspBuiltinHoverRequest{
+		FilePath: "emoji.swift",
+		Text:     source,
+		Position: PluginDocumentPosition{Line: 1, UTF16Column: 10},
+	})
+	if err != nil {
+		t.Fatalf("BuiltinHover() error = %v", err)
+	}
+	wantRange := PluginDocumentRange{
+		Start: PluginDocumentPosition{Line: 1, UTF16Column: 6},
+		End:   PluginDocumentPosition{Line: 1, UTF16Column: 16},
+	}
+	if hover == nil || hover.Contents != "`RocketShip`" || !hover.IsMarkdown || hover.Range == nil || *hover.Range != wantRange {
+		t.Fatalf("hover = %+v, want markdown `RocketShip` at %+v", hover, wantRange)
+	}
+}
+
+func TestBuiltinHoverRejectsInvalidRequests(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+	for _, tc := range []struct {
+		name string
+		req  LspBuiltinHoverRequest
+	}{
+		{"empty path", LspBuiltinHoverRequest{FilePath: "", Text: "a", Position: PluginDocumentPosition{}}},
+		{"whitespace path", LspBuiltinHoverRequest{FilePath: "   ", Text: "a", Position: PluginDocumentPosition{}}},
+		{"negative line", LspBuiltinHoverRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: -1, UTF16Column: 0}}},
+		{"negative column", LspBuiltinHoverRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: 0, UTF16Column: -1}}},
+		{"out of range line", LspBuiltinHoverRequest{FilePath: "a.txt", Text: "a", Position: PluginDocumentPosition{Line: 5, UTF16Column: 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := client.BuiltinHover(ctx, tc.req)
+			var coreErr *Error
+			if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
+				t.Fatalf("BuiltinHover() = %+v, %v; want %s", got, err, CodeInvalidRequest)
+			}
+		})
+	}
+	// LSP lenient position policy clamps columns past the line end to the end of the line.
+	clamped, err := client.BuiltinHover(ctx, LspBuiltinHoverRequest{
+		FilePath: "a.txt",
+		Text:     "struct Alpha",
+		Position: PluginDocumentPosition{Line: 0, UTF16Column: 50},
+	})
+	if err != nil {
+		t.Fatalf("clamped column BuiltinHover() error = %v", err)
+	}
+	wantClamped := PluginDocumentRange{
+		Start: PluginDocumentPosition{Line: 0, UTF16Column: 7},
+		End:   PluginDocumentPosition{Line: 0, UTF16Column: 12},
+	}
+	if clamped == nil || clamped.Contents != "`Alpha`" || !clamped.IsMarkdown || clamped.Range == nil || *clamped.Range != wantClamped {
+		t.Fatalf("clamped hover = %+v, want markdown `Alpha` at %+v", clamped, wantClamped)
+	}
+}
+
+func TestBuiltinHoverIsPayloadOnlyOverRemoteWorkspace(t *testing.T) {
+	if !payloadOnlyCommands["lsp.builtinHover"] {
+		t.Fatal("lsp.builtinHover must be in payloadOnlyCommands")
+	}
+	client := NewClient()
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	request := LspBuiltinHoverRequest{
+		FilePath: "/srv/repo/main.swift",
+		Text:     "struct RocketShip {}\n",
+		Position: PluginDocumentPosition{Line: 0, UTF16Column: 10},
+	}
+	for _, attached := range []bool{false, true} {
+		if attached {
+			binding.Attach("session-7")
+		}
+		ctx := WithRemoteWorkspace(context.Background(), binding)
+		if wire, _, _, err := remoteWorkspaceRequest(ctx, "lsp.builtinHover"); wire != nil || err != nil {
+			t.Fatalf("attached=%v remoteWorkspaceRequest = %+v, %v; want nil, nil", attached, wire, err)
+		}
+		hover, err := client.BuiltinHover(ctx, request)
+		if err != nil {
+			t.Fatalf("attached=%v BuiltinHover() error = %v", attached, err)
+		}
+		if hover == nil || hover.Contents != "`RocketShip`" {
+			t.Fatalf("attached=%v hover = %+v, want `RocketShip`", attached, hover)
+		}
+	}
+}

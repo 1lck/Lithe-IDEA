@@ -4,8 +4,8 @@
   "group": "语言服务",
   "capability": "显示自动或手动补全和悬停文档，并接受补全插入文本",
   "owner": "Language Tooling",
-  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；独立手动插件提供者补全检查只读文档跳过、在途加锁丢弃与单次记录 editor.semantics.completion；合并补全检查重复请求、关闭弹窗和取消同名语义请求会取消在途提供者请求且不误记 context.Canceled；无语言服务且无插件补全提供者时手动 Ctrl+Space 检查 Core 内置当前文件符号补全回退（本地化详情、接受替换、UTF-16 坐标、取消/过期丢弃与失败日志）；检查悬停、切换文档和迟到结果处理。接受延迟候选应解析原始载荷，同时应用主编辑与导入并调整光标；移动光标或取消后不生效，解析失败保留原候选。",
-  "notes": "手动补全可合并语言服务与插件提供者，并在无语言服务且无插件补全提供者时回退到 Core lsp.builtinCompletions 当前文件符号补全；独立手动插件提供者补全遵守只读守卫并仅记录一次动作事件，合并补全关闭或被替换时同步取消在途提供者请求。自动补全在语言服务可用时使用该服务，不同时合并多个来源。",
+  "verification": "用合成语言服务声明触发字符并返回不完整补全，继续输入应续查；手动补全检查与合成补全提供者合并、键盘接受及片段插入；独立手动插件提供者补全检查只读文档跳过、在途加锁丢弃与单次记录 editor.semantics.completion；合并补全检查重复请求、关闭弹窗和取消同名语义请求会取消在途提供者请求且不误记 context.Canceled；无语言服务且无插件补全提供者时手动 Ctrl+Space 检查 Core 内置当前文件符号补全回退（本地化详情、接受替换、UTF-16 坐标、取消/过期丢弃与失败日志）；无语言服务且无插件悬停提供者时显式 F1 检查 Core 内置当前文件符号悬停回退（Markdown 标识符与 UTF-16 范围、只读/草稿可用、指针悬停不触发、跳过虚拟/无标签/大文件/超限、让位于语言服务和插件提供者、取消/过期丢弃与失败日志）；检查悬停、切换文档和迟到结果处理。接受延迟候选应解析原始载荷，同时应用主编辑与导入并调整光标；移动光标或取消后不生效，解析失败保留原候选。",
+  "notes": "手动补全可合并语言服务与插件提供者，并在无语言服务且无插件补全提供者时回退到 Core lsp.builtinCompletions 当前文件符号补全；独立手动插件提供者补全遵守只读守卫并仅记录一次动作事件，合并补全关闭或被替换时同步取消在途提供者请求。显式 Quick Documentation（F1）在无语言服务且无插件悬停提供者时回退到 Core lsp.builtinHover 当前文件符号悬停，指针悬停不触发该回退。自动补全在语言服务可用时使用该服务，不同时合并多个来源。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -19,6 +19,7 @@
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_hover_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
@@ -36,6 +37,7 @@
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_hover_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
@@ -53,6 +55,7 @@
       "desktop/internal/workbench/completion_merge.go",
       "desktop/internal/workbench/pluginsemantics_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_test.go",
+      "desktop/internal/workbench/pluginsemantics_builtin_hover_test.go",
       "desktop/internal/workbench/pluginsemantics_builtin_visual_test.go",
       "desktop/internal/workbench/completion_provider_test.go"
     ]
