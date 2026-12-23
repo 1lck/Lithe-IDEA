@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -21,6 +23,7 @@ type spyPlanEditsKernel struct {
 	calls   atomic.Int32
 	started chan struct{}
 	release chan struct{}
+	wake    func()
 	err     error
 }
 
@@ -31,6 +34,9 @@ func (k *spyPlanEditsKernel) PlanEditorTextEdits(ctx context.Context, request co
 		case <-k.started:
 		default:
 			close(k.started)
+			if k.wake != nil {
+				k.wake()
+			}
 		}
 	}
 	if k.release != nil {
@@ -44,6 +50,42 @@ func (k *spyPlanEditsKernel) PlanEditorTextEdits(ctx context.Context, request co
 		return core.EditorTextEditPlan{}, k.err
 	}
 	return k.testKernel.Client.PlanEditorTextEdits(ctx, request)
+}
+
+func awaitEditSignal(t *testing.T, h *harness, what string, ch <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	for {
+		select {
+		case <-ch:
+			return
+		case <-h.driver.Wakes():
+			if err := h.driver.Pump(); err != nil {
+				t.Fatalf("pump while waiting for %s: %v", what, err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+func awaitEditError(t *testing.T, h *harness, what string, ch <-chan error) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	for {
+		select {
+		case err := <-ch:
+			return err
+		case <-h.driver.Wakes():
+			if err := h.driver.Pump(); err != nil {
+				t.Fatalf("pump while waiting for %s: %v", what, err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
 }
 
 func rangeEdit(startLine, startCol, endLine, endCol int, text string) pluginservice.RangeEdit {
@@ -111,6 +153,36 @@ func TestPluginWorkbenchEditNormalizesLineEndingsAndHandlesCR(t *testing.T) {
 				t.Fatalf("text = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPluginWorkbenchEditLoneCRForcesFullLSPSync(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root, d := openNote(t, h, "a\rb")
+	d.sync.pending = []core.PluginTextChange{{Text: "stale"}}
+	d.sync.full = false
+	service, err := pluginservice.Open(&testKernel{Client: core.NewClient()}, h.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	w := pluginWorkbench{app: h.app}
+
+	res, err := callOnWindow(h, "cr edit", func(ctx context.Context) (pluginservice.EditResult, error) {
+		return w.Edit(ctx, root, pluginservice.EditRequest{
+			DocumentID:      documentPublicID(d),
+			ExpectedVersion: d.view.Revision(),
+			Edits:           []pluginservice.RangeEdit{rangeEdit(2, 1, 2, 2, "B")},
+		})
+	})
+	if err != nil || !res.Applied {
+		t.Fatalf("Edit() = %+v, %v", res, err)
+	}
+	if got := d.view.TextSnapshot().String(); got != "a\rB" {
+		t.Fatalf("text = %q, want %q", got, "a\rB")
+	}
+	if !d.sync.full || len(d.sync.pending) != 0 {
+		t.Fatalf("sync state after lone-CR edit = full:%v pending:%d, want full:true pending:0", d.sync.full, len(d.sync.pending))
 	}
 }
 
@@ -187,18 +259,20 @@ func TestPluginWorkbenchEditUTF16AndOrdering(t *testing.T) {
 
 func TestPluginWorkbenchEditRejectsInvalidRangesWithoutMutating(t *testing.T) {
 	cases := []struct {
-		name    string
-		initial string
-		edits   []pluginservice.RangeEdit
+		name       string
+		initial    string
+		edits      []pluginservice.RangeEdit
+		wantReason string
 	}{
-		{name: "line zero", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(0, 1, 0, 1, "x")}},
-		{name: "column zero", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(1, 0, 1, 0, "x")}},
-		{name: "past line end", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(1, 4, 1, 4, "x")}},
-		{name: "between CR and LF", initial: "a\r\nb", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 3, "x")}},
-		{name: "reversed range", initial: "abc", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 1, "")}},
-		{name: "splits surrogate pair", initial: "a😀b", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 4, "")}},
-		{name: "overlapping ranges", initial: "abcdef", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 5, ""), rangeEdit(1, 1, 1, 4, "")}},
+		{name: "line zero", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(0, 1, 0, 1, "x")}, wantReason: "rangeOutOfBounds"},
+		{name: "column zero", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(1, 0, 1, 0, "x")}, wantReason: "rangeOutOfBounds"},
+		{name: "past line end", initial: "ab\ncd", edits: []pluginservice.RangeEdit{rangeEdit(1, 4, 1, 4, "x")}, wantReason: "rangeOutOfBounds"},
+		{name: "between CR and LF", initial: "a\r\nb", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 3, "x")}, wantReason: "rangeOutOfBounds"},
+		{name: "reversed range", initial: "abc", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 1, "")}, wantReason: "reversed"},
+		{name: "splits surrogate pair", initial: "a😀b", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 4, "")}, wantReason: "splitsSurrogatePair"},
+		{name: "overlapping ranges", initial: "abcdef", edits: []pluginservice.RangeEdit{rangeEdit(1, 3, 1, 5, ""), rangeEdit(1, 1, 1, 4, "")}, wantReason: "overlappingRanges"},
 		{name: "negative coordinate", initial: "abc", edits: []pluginservice.RangeEdit{rangeEdit(-1, 1, 1, 1, "x")}},
+		{name: "invalid utf8", initial: "abc", edits: []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 1, string([]byte{0xff}))}},
 	}
 
 	for _, tc := range cases {
@@ -214,8 +288,12 @@ func TestPluginWorkbenchEditRejectsInvalidRangesWithoutMutating(t *testing.T) {
 					Edits:           tc.edits,
 				})
 			})
-			if hostErrorCode(err) != "plugin.host.invalidParams" {
+			var hostErr *pluginservice.HostError
+			if !errors.As(err, &hostErr) || hostErr.Code != "plugin.host.invalidParams" {
 				t.Fatalf("err = %v, want plugin.host.invalidParams", err)
+			}
+			if tc.wantReason != "" && hostErr.Details["reason"] != tc.wantReason {
+				t.Fatalf("details = %+v, want reason %q", hostErr.Details, tc.wantReason)
 			}
 			if got := d.view.TextSnapshot().String(); got != tc.initial || d.view.Revision() != beforeRev {
 				t.Fatalf("rejected edit mutated document: text=%q rev=%d (want %q rev=%d)", got, d.view.Revision(), tc.initial, beforeRev)
@@ -247,6 +325,19 @@ func TestPluginWorkbenchEditEmptyBatchAndPreconditionsSkipPlanner(t *testing.T) 
 	})
 	if hostErrorCode(err) != pluginservice.CodeVersionConflict || spy.calls.Load() != 0 {
 		t.Fatalf("stale = %v, calls=%d", err, spy.calls.Load())
+	}
+
+	d.large = true
+	_, err = callOnWindow(h, "large edit", func(ctx context.Context) (pluginservice.EditResult, error) {
+		return w.Edit(ctx, root, pluginservice.EditRequest{
+			DocumentID:      documentPublicID(d),
+			ExpectedVersion: rev,
+			Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 2, "A")},
+		})
+	})
+	d.large = false
+	if hostErrorCode(err) != pluginservice.CodeLimitExceeded || spy.calls.Load() != 0 {
+		t.Fatalf("large = %v, calls=%d", err, spy.calls.Load())
 	}
 
 	d.view.SetReadOnly(true)
@@ -368,6 +459,7 @@ func TestPluginWorkbenchEditVersionConflictAfterPlanning(t *testing.T) {
 		release:    release,
 	}
 	h := newHarness(t, spy)
+	spy.wake = func() { h.app.post(func(*App) {}) }
 	root, d := openNote(t, h, "alpha")
 	initialRev := d.view.Revision()
 	w := pluginWorkbench{app: h.app}
@@ -382,6 +474,7 @@ func TestPluginWorkbenchEditVersionConflictAfterPlanning(t *testing.T) {
 			Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 6, "PLUGIN")},
 		})
 		done <- err
+		h.app.post(func(*App) {})
 	}()
 	consumed := false
 	releaseOnce := func() {
@@ -392,39 +485,23 @@ func TestPluginWorkbenchEditVersionConflictAfterPlanning(t *testing.T) {
 		}
 	}
 	defer func() {
+		cancel()
 		releaseOnce()
 		if !consumed {
 			<-done
 		}
 	}()
 
-	// Pump until PlanEditorTextEdits begins off the window thread.
-	h.await("planner started", func() bool {
-		select {
-		case <-started:
-			return true
-		default:
-			return false
-		}
-	})
+	awaitEditSignal(t, h, "planner started", started)
 
-	// Mutate the document on the window thread while planning is paused.
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: 5}, Text: "USER"}}); err != nil {
 		t.Fatal(err)
 	}
 	userRev := d.view.Revision()
 	releaseOnce()
 
-	var editErr error
-	h.await("edit returned", func() bool {
-		select {
-		case editErr = <-done:
-			consumed = true
-			return true
-		default:
-			return false
-		}
-	})
+	editErr := awaitEditError(t, h, "edit returned", done)
+	consumed = true
 
 	var hostErr *pluginservice.HostError
 	if !errors.As(editErr, &hostErr) || hostErr.Code != pluginservice.CodeVersionConflict {
@@ -438,6 +515,81 @@ func TestPluginWorkbenchEditVersionConflictAfterPlanning(t *testing.T) {
 	}
 }
 
+func TestPluginWorkbenchEditRejectsReopenedProjectDuringPlanning(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	spy := &spyPlanEditsKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		started:    started,
+		release:    release,
+	}
+	h := newHarness(t, spy)
+	spy.wake = func() { h.app.post(func(*App) {}) }
+	root, d := openNote(t, h, "alpha")
+	docID := documentPublicID(d)
+	initialRev := d.view.Revision()
+	w := pluginWorkbench{app: h.app}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.Edit(ctx, root, pluginservice.EditRequest{
+			DocumentID:      docID,
+			ExpectedVersion: initialRev,
+			Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 6, "STALE")},
+		})
+		done <- err
+		h.app.post(func(*App) {})
+	}()
+	consumed := false
+	releaseOnce := func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}
+	defer func() {
+		cancel()
+		releaseOnce()
+		if !consumed {
+			<-done
+		}
+	}()
+
+	awaitEditSignal(t, h, "planner started", started)
+
+	// Close and reopen the same folder as a fresh *project so the first opened
+	// file reuses document ID "d1" and revision 0.
+	other := filepath.Join(root, "other.txt")
+	if err := os.WriteFile(other, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.app.closeDocument(h.app.project, d.id)
+	h.settle()
+	h.app.closeProject()
+	h.settle()
+	h.open(root)
+	h.app.openFile(h.app.project, other)
+	h.await("reopened other.txt", func() bool { return h.app.project.docs.byPath(other) != nil })
+	reopened := h.app.project.docs.byPath(other)
+	if documentPublicID(reopened) != docID || reopened.view.Revision() != initialRev {
+		t.Fatalf("expected reopened doc to collide on id/rev (%s/%d), got %s/%d", docID, initialRev, documentPublicID(reopened), reopened.view.Revision())
+	}
+
+	releaseOnce()
+	editErr := awaitEditError(t, h, "edit rejected after reopen", done)
+	consumed = true
+
+	if hostErrorCode(editErr) != pluginservice.CodeContextExpired {
+		t.Fatalf("err = %v, want %s", editErr, pluginservice.CodeContextExpired)
+	}
+	if got := reopened.view.TextSnapshot().String(); got != "other" {
+		t.Fatalf("reopened document was mutated: %q, want %q", got, "other")
+	}
+}
+
 func TestPluginWorkbenchEditCancelAndKernelError(t *testing.T) {
 	t.Run("cancelled during planning", func(t *testing.T) {
 		started := make(chan struct{})
@@ -448,10 +600,11 @@ func TestPluginWorkbenchEditCancelAndKernelError(t *testing.T) {
 			release:    release,
 		}
 		h := newHarness(t, spy)
+		spy.wake = func() { h.app.post(func(*App) {}) }
 		root, d := openNote(t, h, "alpha")
 		w := pluginWorkbench{app: h.app}
 
-		ctx, cancel := context.WithCancel(t.Context())
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
@@ -461,6 +614,7 @@ func TestPluginWorkbenchEditCancelAndKernelError(t *testing.T) {
 				Edits:           []pluginservice.RangeEdit{rangeEdit(1, 1, 1, 6, "BETA")},
 			})
 			done <- err
+			h.app.post(func(*App) {})
 		}()
 		consumed := false
 		defer func() {
@@ -471,26 +625,11 @@ func TestPluginWorkbenchEditCancelAndKernelError(t *testing.T) {
 			}
 		}()
 
-		h.await("planner started", func() bool {
-			select {
-			case <-started:
-				return true
-			default:
-				return false
-			}
-		})
+		awaitEditSignal(t, h, "planner started", started)
 		cancel()
 
-		var editErr error
-		h.await("edit cancelled", func() bool {
-			select {
-			case editErr = <-done:
-				consumed = true
-				return true
-			default:
-				return false
-			}
-		})
+		editErr := awaitEditError(t, h, "edit cancelled", done)
+		consumed = true
 
 		if !errors.Is(editErr, context.Canceled) {
 			t.Fatalf("err = %v, want context.Canceled", editErr)

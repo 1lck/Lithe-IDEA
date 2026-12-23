@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
@@ -312,14 +313,18 @@ func (w pluginWorkbench) Selections(ctx context.Context, root, id string) (plugi
 }
 
 // Edit validates, orders, and normalizes line endings through Core's
-// editor.planTextEdits off the window thread, then rechecks document identity,
-// revision, read-only state, and IME composition on the window thread before
-// applying the batch as one undoable step.
+// editor.planTextEdits off the window thread, then rechecks project/document
+// object identity, snapshot identity, revision, read-only state, and IME
+// composition on the window thread before applying the batch as one undoable
+// step. Documents marked large are rejected before taking a full text copy.
 func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginservice.EditRequest) (pluginservice.EditResult, error) {
 	coreEdits := make([]core.EditorTextEdit, 0, len(request.Edits))
 	for _, edit := range request.Edits {
 		if edit.Range.Start.Line < 0 || edit.Range.Start.Column < 0 || edit.Range.End.Line < 0 || edit.Range.End.Column < 0 {
 			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit range is outside the document.")
+		}
+		if !utf8.ValidString(edit.Text) {
+			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "An edit contains invalid UTF-8.")
 		}
 		coreEdits = append(coreEdits, core.EditorTextEdit{
 			Range: core.EditorTextRange{
@@ -330,9 +335,11 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		})
 	}
 	type prepared struct {
+		project    *project
+		doc        *document
+		rope       rope.Rope
 		documentID string
 		version    int
-		text       string
 		kernel     Kernel
 		empty      bool
 	}
@@ -356,6 +363,9 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		if d.view.IsComposing() {
 			return prepared{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
+		if d.large {
+			return prepared{}, hostError(pluginservice.CodeLimitExceeded, "The document is too large to edit through the plugin API.")
+		}
 		if len(coreEdits) == 0 {
 			return prepared{documentID: documentPublicID(d), version: current, empty: true}, nil
 		}
@@ -363,9 +373,11 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 			return prepared{}, hostError(pluginservice.CodeUnavailable, "The editor edit planner is unavailable.")
 		}
 		return prepared{
+			project:    p,
+			doc:        d,
+			rope:       d.view.TextSnapshot(),
 			documentID: documentPublicID(d),
 			version:    current,
-			text:       d.view.TextSnapshot().String(),
 			kernel:     a.kernel,
 		}, nil
 	})
@@ -375,30 +387,42 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 	if snapshot.empty {
 		return pluginservice.EditResult{DocumentID: snapshot.documentID, Version: snapshot.version, Applied: true}, nil
 	}
+	text := snapshot.rope.String()
 	plan, err := snapshot.kernel.PlanEditorTextEdits(ctx, core.EditorTextEditPlanRequest{
-		Text:  snapshot.text,
+		Text:  text,
 		Edits: coreEdits,
 	})
 	if err != nil {
+		// log-exempt: 用户取消：请求上下文已取消，未修改文档。
+		if !errors.Is(err, context.Canceled) {
+			// Core's request_trace treats editor.* as hot and skips app.core.request.failed.
+			w.app.backgroundFailedIn(ctx, "plugin_editor_edit_plan", err)
+		}
 		return pluginservice.EditResult{}, err
 	}
 	if plan.Rejection != nil {
-		return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", editorEditRejectionMessage(plan.Rejection))
+		return pluginservice.EditResult{}, editorEditRejectionError(plan.Rejection)
 	}
-	byteEdits, err := plannedEditsToByteEdits(snapshot.text, plan.Edits)
+	byteEdits, err := plannedEditsToByteEdits(text, plan.Edits)
 	if err != nil {
+		w.app.backgroundFailedIn(ctx, "plugin_editor_edit_plan", err)
 		return pluginservice.EditResult{}, err
 	}
+	needsFullSync := plan.LineEnding == "cr" || plan.LineEnding == "mixed"
 	return onWindow(w.app, ctx, func(a *App) (pluginservice.EditResult, error) {
 		p, err := a.projectAt(root)
 		if err != nil {
 			return pluginservice.EditResult{}, err
 		}
+		if p != snapshot.project {
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeContextExpired, "The workspace is no longer open.")
+		}
 		d := p.publicDocument(request.DocumentID)
-		if d == nil {
+		if d == nil || d != snapshot.doc {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeNotFound, "The document is not open.")
 		}
-		if current := d.view.Revision(); current != request.ExpectedVersion {
+		current := d.view.Revision()
+		if current != request.ExpectedVersion || !d.view.TextSnapshot().Same(snapshot.rope) {
 			return pluginservice.EditResult{}, &pluginservice.HostError{Code: pluginservice.CodeVersionConflict,
 				Message: "The document changed since the plugin read it.", Details: map[string]any{"currentVersion": current}}
 		}
@@ -408,12 +432,21 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 		if d.view.IsComposing() {
 			return pluginservice.EditResult{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
 		}
+		if d.large {
+			return pluginservice.EditResult{}, hostError(pluginservice.CodeLimitExceeded, "The document is too large to edit through the plugin API.")
+		}
+		// Rope only indexes LF, so ApplyEdits emits LF-based line/column deltas
+		// that Core's lsp.syncDocument would misalign on lone CR or mixed text.
+		// Mark full sync before ApplyEdits so OnEdit queues a full document sync.
+		var wasFull bool
+		var wasPending []core.PluginTextChange
+		if needsFullSync {
+			wasFull, wasPending = d.sync.full, d.sync.pending
+			d.sync.full, d.sync.pending = true, nil
+		}
 		if err := d.view.ApplyEdits(byteEdits); err != nil {
-			switch {
-			case errors.Is(err, editorview.ErrReadOnly):
-				return pluginservice.EditResult{}, hostError(pluginservice.CodeReadOnly, "The document is read-only.")
-			case errors.Is(err, editorview.ErrComposing):
-				return pluginservice.EditResult{}, hostError(pluginservice.CodeBusy, "An input method composition is active.")
+			if needsFullSync {
+				d.sync.full, d.sync.pending = wasFull, wasPending
 			}
 			return pluginservice.EditResult{}, hostError("plugin.host.invalidParams", "The edits overlap or split a character.")
 		}
@@ -421,18 +454,34 @@ func (w pluginWorkbench) Edit(ctx context.Context, root string, request pluginse
 	})
 }
 
-func editorEditRejectionMessage(rejection *core.EditorTextEditRejection) string {
+func editorEditRejectionError(rejection *core.EditorTextEditRejection) error {
+	var message string
 	switch rejection.Reason {
 	case "rangeOutOfBounds":
-		return "An edit range is outside the document."
+		message = "An edit range is outside the document."
 	case "reversed":
-		return "An edit range is reversed."
+		message = "An edit range is reversed."
 	case "splitsSurrogatePair":
-		return "An edit splits a surrogate pair."
+		message = "An edit splits a surrogate pair."
 	case "overlappingRanges":
-		return "The edits overlap."
+		message = "The edits overlap."
 	default:
-		return "The edits are invalid."
+		message = "The edits are invalid."
+	}
+	details := map[string]any{"reason": rejection.Reason}
+	if rejection.EditIndex != nil {
+		details["editIndex"] = *rejection.EditIndex
+	}
+	if rejection.OtherEditIndex != nil {
+		details["otherEditIndex"] = *rejection.OtherEditIndex
+	}
+	if rejection.PositionIndex != nil {
+		details["positionIndex"] = *rejection.PositionIndex
+	}
+	return &pluginservice.HostError{
+		Code:    "plugin.host.invalidParams",
+		Message: message,
+		Details: details,
 	}
 }
 
