@@ -292,13 +292,26 @@ func lineRangeText(start, end int) string {
 }
 
 // lineHistoryInline splits a changed row into what its two sides share and the one stretch in
-// which they differ, so the change reads on a single line. ok is false for any other change.
+// which they differ, so the change reads on a single line; a stretch only one side has leaves the
+// other empty. ok is false for any other change.
 func lineHistoryInline(row core.GitDiffRow) (before, removed, added, after string, ok bool) {
-	if row.Kind != "changed" || len(row.LeftChanges) != 1 || len(row.RightChanges) != 1 {
+	if row.Kind != "changed" || len(row.LeftChanges) > 1 || len(row.RightChanges) > 1 || len(row.LeftChanges)+len(row.RightChanges) == 0 {
 		return "", "", "", "", false
 	}
-	left := utf16ByteOffsets(row.Left, row.LeftChanges[0][:])
-	right := utf16ByteOffsets(row.Right, row.RightChanges[0][:])
+	// A side without the stretch lacks it at the place where the other has it.
+	var l, r [2]int
+	if len(row.LeftChanges) == 1 {
+		l = row.LeftChanges[0]
+		r = [2]int{l[0], l[0]}
+	}
+	if len(row.RightChanges) == 1 {
+		r = row.RightChanges[0]
+		if len(row.LeftChanges) == 0 {
+			l = [2]int{r[0], r[0]}
+		}
+	}
+	left := utf16ByteOffsets(row.Left, l[:])
+	right := utf16ByteOffsets(row.Right, r[:])
 	if row.Left[:left[0]] != row.Right[:right[0]] || row.Left[left[1]:] != row.Right[right[1]:] {
 		return "", "", "", "", false
 	}

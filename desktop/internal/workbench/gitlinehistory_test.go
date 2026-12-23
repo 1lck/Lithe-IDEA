@@ -253,6 +253,16 @@ func TestLineHistoryInlineShowsOneChangedStretch(t *testing.T) {
 	if !ok || before != "名 = " || removed != "30" || added != "31" || after != ";" {
 		t.Fatalf("inline = %q %q %q %q %v", before, removed, added, after, ok)
 	}
+	grown := core.GitDiffRow{Kind: "changed", Left: "open(a);", Right: "open(a, b);", RightChanges: [][2]int{{6, 9}}}
+	before, removed, added, after, ok = lineHistoryInline(grown)
+	if !ok || before != "open(a" || removed != "" || added != ", b" || after != ");" {
+		t.Fatalf("grown inline = %q %q %q %q %v", before, removed, added, after, ok)
+	}
+	cut := core.GitDiffRow{Kind: "changed", Left: grown.Right, Right: grown.Left, LeftChanges: grown.RightChanges}
+	before, removed, added, after, ok = lineHistoryInline(cut)
+	if !ok || before != "open(a" || removed != ", b" || added != "" || after != ");" {
+		t.Fatalf("cut inline = %q %q %q %q %v", before, removed, added, after, ok)
+	}
 	row.Right = "号 = 31;"
 	if _, _, _, _, ok := lineHistoryInline(row); ok {
 		t.Fatal("two sides that differ outside the stretch read as one line")
@@ -269,5 +279,32 @@ func TestUnmappedLinesJoinsConsecutiveLines(t *testing.T) {
 	}
 	if got := unmappedLinesOf(lines, "unreliable", "ambiguous"); got != "6" {
 		t.Fatalf("ambiguous lines = %q", got)
+	}
+}
+
+func TestLineHistoryShowsTheTracedLineOfABlockRewrittenAtOnce(t *testing.T) {
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	dir := newTestRepository(t)
+	file := filepath.Join(dir, "limits.txt")
+	for _, value := range []string{"1", "2"} {
+		text := "alpha = " + value + "\r\nbravo = " + value + "\r\ncharlie = " + value + "\r\n"
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "-c", "core.autocrlf=false", "add", "limits.txt")
+		gitRun(t, dir, "commit", "-m", "Set limits to "+value)
+	}
+	p := h.openCommit(dir)
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	h.app.focusDocument(d.id)
+	h.redraw()
+	traceLine(h, p, d, 2)
+	if len(p.lineHistory.history.Commits) != 2 {
+		t.Fatalf("commits = %q, want two", lineHistorySubjects(p.lineHistory.history))
+	}
+	if h.shows("+ alpha = 1") || h.shows("+ alpha = 2") || !h.shows("+ bravo = 1") {
+		t.Error("a commit's line shows a neighbour of the traced line")
 	}
 }

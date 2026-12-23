@@ -3,6 +3,8 @@
 package workbench
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,4 +43,34 @@ func TestVisualLineHistoryPopover(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestVisualLineHistoryBlock captures a line of a block whose lines were rewritten by the same
+// commits: every row shows the traced line, and text that was only added shows without an arrow.
+func TestVisualLineHistoryBlock(t *testing.T) {
+	h, _, shot := ellipsisVisual(t, &gitKernel{Client: core.NewClient()}, "light", "zh-Hans", "line-history-block")
+	dir := newTestRepository(t)
+	file := filepath.Join(dir, "Limits.java")
+	write := func(text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block := func(value string) string {
+		return "open(alpha, " + value + ");\nopen(bravo, " + value + ");\nopen(charlie, " + value + ");\n"
+	}
+	for _, value := range []string{"1", "2"} {
+		write(block(value))
+		gitRun(t, dir, "add", "Limits.java")
+		gitRun(t, dir, "commit", "-m", "Set limits to "+value)
+	}
+	write(strings.Replace(block("2"), "open(bravo, 2)", "open(bravo, 2, retry)", 1))
+	p := h.openCommit(dir)
+	h.app.openFile(p, file)
+	h.settleChain()
+	d := p.docs.byPath(file)
+	h.app.focusDocument(d.id)
+	h.redraw()
+	traceLine(h, p, d, 2)
+	shot("traced")
 }

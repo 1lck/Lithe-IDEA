@@ -54,7 +54,8 @@ func (a *App) lineHistoryOverlay(p *project) {
 	area := d.lastArea
 	left := max(area.X, d.view.TextLeft()-9)
 	top = min(max(top, area.Y), area.Bottom()-1)
-	bottom := min(max(h.anchorTop+d.view.LineHeight(), top+1), area.Bottom())
+	// The next line's top, so that every row of a wrapped line stays uncovered.
+	bottom := min(max(d.view.LineTop(h.end), h.anchorTop+d.view.LineHeight(), top+1), area.Bottom())
 	width := min(max(area.Right()-left-8, lineHistoryMinWidth), lineHistoryMaxWidth)
 	var anchor ui.Box
 	ui.Part("line-history-anchor")
@@ -191,7 +192,7 @@ func (a *App) drawLineHistoryCommit(p *project, h *lineHistoryState, commit core
 			ui.Icon(chevron).Size(10, 10).Color(a.colors.Subtle).Shrink(0)
 			if rows := commit.Changes.Rows; len(rows) > 0 {
 				ui.Row().Items(ui.Center).Gap(4).MaxWidthPercent(50).Shrink(1).MinWidth(0).Clip().Children(func() {
-					a.drawLineHistoryChange(rows[0])
+					a.drawLineHistoryChange(rows[min(max(commit.Changes.PrimaryRow, 0), len(rows)-1)])
 					if len(rows) > 1 {
 						ui.Text("…").FontSize(small).Color(a.colors.Subtle).Shrink(0)
 					}
@@ -240,9 +241,15 @@ func (a *App) drawLineHistoryChange(row core.GitDiffRow) {
 	ui.Row().Items(ui.Center).Shrink(1).MinWidth(0).Clip().Children(func() {
 		if before, removed, added, after, ok := lineHistoryInline(row); ok {
 			a.lineHistoryCode(strings.TrimLeft(before, " \t"))
-			a.lineHistoryWord(removed, palette.removed).Strike()
-			a.lineHistoryCode(" → ")
-			a.lineHistoryWord(added, palette.added)
+			if removed != "" {
+				a.lineHistoryWord(removed, palette.removed).Strike()
+			}
+			if removed != "" && added != "" {
+				a.lineHistoryCode(" → ")
+			}
+			if added != "" {
+				a.lineHistoryWord(added, palette.added)
+			}
 			a.lineHistoryCode(after)
 			return
 		}
@@ -301,8 +308,9 @@ func (a *App) drawLineHistoryLine(number *int, sign, text string, changes [][2]i
 	})
 }
 
-// lineHistoryCode declares a stretch of code.
+// lineHistoryCode declares a stretch of code. A row of a file with CRLF line ends keeps its CR.
 func (a *App) lineHistoryCode(text string) ui.Box {
+	text = strings.TrimSuffix(text, "\r")
 	if len(text) > lineHistoryTextLimit {
 		text = strings.ToValidUTF8(text[:lineHistoryTextLimit], "")
 	}

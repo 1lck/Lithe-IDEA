@@ -62,6 +62,9 @@ type LineHistoryCommit struct {
 type LineHistoryChanges struct {
 	Rows      []GitDiffRow `json:"rows"`
 	Truncated bool         `json:"truncated"`
+	// PrimaryRow is the row that holds the traced line when a single one was traced; the others
+	// may be neighbours that were rewritten with it.
+	PrimaryRow int `json:"primaryRow"`
 }
 
 // LineHistoryUnmapped is a traced line Core could not map onto the base commit: Kind is
