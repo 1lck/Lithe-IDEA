@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -59,11 +60,12 @@ func (f *fakeTerminalSettingsSession) controls(cfg terminalSettingsConfig) error
 		ui.Row().FillWidth().Gap(14).Items(ui.Center).Children(func() {
 			ui.Text(l.ScrollbackTitle)
 			ui.Part("history")
-			box := ui.TextField(&f.field, l.ScrollbackTitle, "").Width(100)
+			history := gfx.Item(3)
+			box := ui.TextField(&f.field, l.ScrollbackTitle, "", ui.WithID(history)).Width(100)
 			if box.Changed() {
 				f.editing = true
 			}
-			if box.Submitted() {
+			if box.Submitted() || (f.editing && ui.Canvas().Focused() != history) {
 				if n, err := strconv.Atoi(f.field.Text()); err == nil {
 					patch.Scrollback = &n
 				}
