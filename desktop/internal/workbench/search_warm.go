@@ -123,10 +123,8 @@ func (a *App) maybeWarmSearchIndex(p *project) {
 	if p == nil || p.standalone || p.root == "" {
 		return
 	}
-	if a.searchView.scopeMode == "openFiles" && !a.everywhereView.open {
-		return
-	}
 	findEligible := a.chrome.isOpen(catalogIndex[itemFind]) &&
+		a.searchView.scopeMode != "openFiles" &&
 		p.search.watchAttached &&
 		p.search.watchReady &&
 		p.search.watchAvailable &&

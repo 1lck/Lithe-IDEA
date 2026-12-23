@@ -286,11 +286,19 @@ func (a *App) searchPanelGroupMenu(target ui.Box, p *project, relPath string, la
 }
 
 func (a *App) searchPanelMatchMenu(target ui.Box, p *project, matchIndex int, result core.WorkspaceSearchMatch, language i18n.Language) {
+	fallback := searchMatchLabel(result)
+	if name, _, scratch, ok := openFileGroupTitle(p, result.Path); ok && scratch {
+		if result.Line == nil {
+			fallback = name
+		} else {
+			fallback = name + searchLinePosition(result)
+		}
+	}
 	a.searchPanelRowMenu(target, p, searchPanelRowMenuSpec{
 		relPath:    result.Path,
 		matchIndex: matchIndex,
 		result:     result,
-		copyText:   firstNonEmptyText(strings.TrimSpace(result.Preview), searchMatchLabel(result)),
+		copyText:   firstNonEmptyText(strings.TrimSpace(result.Preview), fallback),
 		language:   language,
 	})
 }

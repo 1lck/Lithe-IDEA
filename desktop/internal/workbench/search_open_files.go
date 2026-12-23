@@ -245,10 +245,10 @@ func searchOpenFileSnapshots(ctx context.Context, kernel Kernel, query searchQue
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		text := snap.rope.String()
-		if uint64(len(text)) > limitBytes {
+		if uint64(snap.rope.Len()) > limitBytes {
 			continue
 		}
+		text := snap.rope.String()
 		if len(batch) >= core.SearchTextBatchMaxFiles || (len(batch) > 0 && batchBytes+len(text) > core.SearchTextBatchMaxTotalBytes) {
 			if err := flush(); err != nil {
 				return nil, nil, err
@@ -367,6 +367,7 @@ func (a *App) finishOpenFilesSearch(p *project, generation uint64, targets map[s
 	}
 	s.loading = false
 	if err != nil {
+		// log-exempt: 用户取消：当前打开文件搜索被取消或被新查询替代
 		if errors.Is(err, context.Canceled) {
 			return
 		}

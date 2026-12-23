@@ -420,9 +420,11 @@ func (a *App) updateProjectSearch(p *project, query searchQuery) {
 }
 
 func (a *App) refreshProjectSearch(p *project) {
-	a.invalidateSearchWarm(p)
 	query := p.search.want
-	p.search.fullResync = true
+	if !query.openFiles {
+		a.invalidateSearchWarm(p)
+		p.search.fullResync = true
+	}
 	p.search.want = searchQuery{}
 	a.updateProjectSearch(p, query)
 	if strings.TrimSpace(query.text) == "" {
