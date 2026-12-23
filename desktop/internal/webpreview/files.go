@@ -194,6 +194,16 @@ func (r *Remote) Get(ctx context.Context, address string) ([]byte, string, error
 
 func (r *Remote) fetch(fetchCtx context.Context, address string, call *remoteCall) {
 	defer call.cancel()
+	if fetchCtx.Err() != nil {
+		call.err = fetchCtx.Err()
+		r.mu.Lock()
+		if r.calls[address] == call {
+			delete(r.calls, address)
+		}
+		r.mu.Unlock()
+		close(call.done)
+		return
+	}
 	data, err := r.Fetch(fetchCtx, address)
 	mime := ""
 	if err == nil && fetchCtx.Err() != nil {

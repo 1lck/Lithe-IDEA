@@ -171,8 +171,10 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 			loadCancel()
 		}
 		bitmap, isRemote, err := loadMarkdownImage(loadCtx, kernel, path, root, destination, remote)
+		unlink()
+		loadCancel()
+		reqCancel()
 		return func(a *App) {
-			reqCancel()
 			// The file may have been renamed, closed, or toggled while the image loaded.
 			if d.markdown != s || s.imagesGen != gen || s.images[destination] != image {
 				return
@@ -183,7 +185,9 @@ func (a *App) markdownImageBitmap(p *project, d *document, s *markdownPreviewSta
 			if isRemote && !a.markdownRemoteImagesAllowed() {
 				image.failed = true
 				image.bitmap = gfx.Bitmap{}
-				s.laidRevision = -1
+				if err == nil {
+					s.laidRevision = -1
+				}
 				return
 			}
 			if err != nil {

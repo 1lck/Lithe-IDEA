@@ -34,12 +34,11 @@ func (w *window) markdownPreviewCard() {
 			ui.Part("markdown-remote-images")
 			if ui.Switch(&loadRemote, i18n.Shared(language, "settings.editor.markdownLoadRemoteImages")).Changed() {
 				disabled := !loadRemote
-				if w.sess.finished.Load() || w.sess.values.DisableMarkdownRemoteImages == disabled {
-					return
-				}
-				w.sess.values.DisableMarkdownRemoteImages = disabled
-				if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
-					w.ctrl.opts.SetDisableMarkdownRemoteImages(disabled)
+				if !w.sess.finished.Load() && w.sess.values.DisableMarkdownRemoteImages != disabled {
+					w.sess.values.DisableMarkdownRemoteImages = disabled
+					if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
+						w.ctrl.opts.SetDisableMarkdownRemoteImages(disabled)
+					}
 				}
 			}
 			ui.Part("markdown-remote-images-info")

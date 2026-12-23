@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -297,6 +298,8 @@ func TestMarkdownRemoteImagesToggleOffCancelsInFlightAndDiscardsStale(t *testing
 	entered := make(chan struct{}, 1)
 	reqCancelled := make(chan struct{}, 1)
 	release := make(chan struct{})
+	releaseAll := sync.OnceFunc(func() { close(release) })
+	defer releaseAll()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count := hits.Add(1)
 		if count == 1 {
@@ -347,7 +350,7 @@ func TestMarkdownRemoteImagesToggleOffCancelsInFlightAndDiscardsStale(t *testing
 	case <-time.After(10 * time.Second):
 		t.Fatal("toggling remote images off did not cancel in-flight HTTP request")
 	}
-	close(release)
+	releaseAll()
 	h.settle()
 	awaitStateWithin(t, h, 10*time.Second, "cancelled image to settle", func() bool {
 		img := s.images[remoteURL]

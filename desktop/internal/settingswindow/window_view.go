@@ -964,6 +964,10 @@ func (w *window) footer() {
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
+			w.sess.values.DisableMarkdownRemoteImages = false
+			if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
+				w.ctrl.opts.SetDisableMarkdownRemoteImages(false)
+			}
 			w.resetEditorPresentation()
 			w.setProcessTermination(ProcessTermination{}, true)
 			w.setConsoleEncoding("", true)

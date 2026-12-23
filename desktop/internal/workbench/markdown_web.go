@@ -135,12 +135,12 @@ func (a *App) markdownWebPage(p *project, d *document, s *markdownPreviewState) 
 		},
 		Remote: remote,
 		OnMessage: func(message webpreview.Message) {
-			if s.web == w {
+			if s.web == w && !w.entry.closed {
 				a.markdownWebMessage(p, d, s, w, message)
 			}
 		},
 		Follow: func(address string) {
-			if s.web == w {
+			if s.web == w && !w.entry.closed {
 				a.followMarkdownLink(p, d, s, address)
 			}
 		},

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -348,6 +349,8 @@ func TestRemoteSetEnabledBlocksCancelsAndReloads(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	cancelled := make(chan struct{}, 1)
 	release := make(chan struct{})
+	releaseAll := sync.OnceFunc(func() { close(release) })
+	defer releaseAll()
 	remote := &Remote{
 		Fetch: func(ctx context.Context, address string) ([]byte, error) {
 			count := fetches.Add(1)
@@ -414,7 +417,7 @@ func TestRemoteSetEnabledBlocksCancelsAndReloads(t *testing.T) {
 	case <-time.After(waitLimit):
 		t.Fatal("disabling remote did not cancel in-flight fetch context")
 	}
-	close(release)
+	releaseAll()
 	select {
 	case err := <-errCh:
 		if !errors.Is(err, ErrNotLoaded) {

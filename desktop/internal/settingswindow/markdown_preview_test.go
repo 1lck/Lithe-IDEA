@@ -92,4 +92,19 @@ func TestMarkdownPreviewSettingsTogglesRemoteImages(t *testing.T) {
 	if len(reopenedChanges) != 1 || reopenedChanges[0] {
 		t.Fatalf("expected callback [false], got %v", reopenedChanges)
 	}
+
+	// Restore Defaults resets DisableMarkdownRemoteImages back to false (network images on).
+	d2.click(remoteLabel)
+	d2.pump()
+	if !reopened.sess.values.DisableMarkdownRemoteImages {
+		t.Fatal("expected DisableMarkdownRemoteImages=true before Restore Defaults")
+	}
+	d2.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	d2.pump()
+	if !d2.hit(remoteLabel).Checked || reopened.sess.values.DisableMarkdownRemoteImages {
+		t.Fatalf("Restore Defaults did not re-enable remote images: checked=%v disabled=%v", d2.hit(remoteLabel).Checked, reopened.sess.values.DisableMarkdownRemoteImages)
+	}
+	if len(reopenedChanges) != 3 || reopenedChanges[2] {
+		t.Fatalf("expected Restore Defaults callback [false true false], got %v", reopenedChanges)
+	}
 }
