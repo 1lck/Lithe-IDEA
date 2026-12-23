@@ -21,9 +21,13 @@ const (
 type rgb = [3]uint8
 
 var (
-	foreground = rgb{222, 230, 240}
-	background = rgb{23, 29, 39}
-	palette    = [16]rgb{
+	foreground          = rgb{222, 230, 240}
+	background          = rgb{23, 29, 39}
+	selectionColor      = rgb{48, 86, 138}
+	linkUnderlineColor  = rgb{133, 188, 255}
+	scrollbarTrackColor = rgb{34, 42, 54}
+	scrollbarThumbColor = rgb{112, 126, 148}
+	palette             = [16]rgb{
 		{24, 28, 36}, {237, 103, 110}, {141, 203, 130}, {232, 190, 98},
 		{101, 159, 232}, {188, 139, 211}, {94, 198, 202}, {203, 211, 220},
 		{106, 116, 132}, {255, 132, 135}, {167, 228, 153}, {255, 218, 132},
@@ -202,15 +206,16 @@ type strip struct {
 }
 
 type paintFrame struct {
-	version uint64
-	cols    int
-	reverse bool
-	base    style
-	cache   map[uint64]*paintRow
-	rows    []*paintRow
-	free    []*paintRow
-	strips  []strip
-	layers  []int // first strip of each paint callback
+	version    uint64
+	cols       int
+	reverse    bool
+	base       style
+	cache      map[uint64]*paintRow
+	rows       []*paintRow
+	free       []*paintRow
+	strips     []strip
+	layers     []int // first strip of each paint callback
+	firstLabel int   // index in strips where text labels begin
 }
 
 // Prepare once at declaration. Cache by identity, not y: scrolling usually
@@ -299,6 +304,7 @@ func (f *paintFrame) plan(grid bool) {
 	for y, row := range f.rows {
 		add(y, row.fills, nil)
 	}
+	f.firstLabel = len(f.strips)
 	for y, row := range f.rows {
 		add(y, row.labels, row.data)
 	}
@@ -326,7 +332,19 @@ func (s *session) paintLayer(dst canvas, width, height, layer int) int {
 	if !last {
 		end = f.layers[layer+1]
 	}
-	for _, line := range f.strips[f.layers[layer]:end] {
+	start := f.layers[layer]
+	selectionDrawn := false
+	drawSelection := func() int {
+		selectionDrawn = true
+		return s.paintSelection(dst, width, height)
+	}
+	for i := start; i < end; i++ {
+		if i == f.firstLabel && !selectionDrawn {
+			if rc := drawSelection(); rc != 0 {
+				return rc
+			}
+		}
+		line := f.strips[i]
 		if line.y >= height {
 			continue
 		}
@@ -356,14 +374,32 @@ func (s *session) paintLayer(dst canvas, width, height, layer int) int {
 			}
 		}
 	}
-	cursor := s.screen.Cursor()
-	if last && cursor.Visible && s.view.focused && !s.ended {
-		x, y := cursor.X*cellWidth, cursor.Y*cellHeight
-		if cursor.Style == term.CursorBar {
-			return dst.rect(x, y, 2, cellHeight, f.base.fg)
+	if last && f.firstLabel == len(f.strips) && !selectionDrawn {
+		if rc := drawSelection(); rc != 0 {
+			return rc
 		}
-		// Use an underline for block too, so the glyph stays legible.
-		return dst.rect(x, y+cellHeight-2, cellWidth, 2, f.base.fg)
+	}
+	if last {
+		if rc := s.paintHoverLink(dst, width, height); rc != 0 {
+			return rc
+		}
+		cursor := s.screen.Cursor()
+		if cursor.Visible && s.view.focused && !s.ended {
+			x, y := cursor.X*cellWidth, cursor.Y*cellHeight
+			var rc int
+			if cursor.Style == term.CursorBar {
+				rc = dst.rect(x, y, 2, cellHeight, f.base.fg)
+			} else {
+				// Use an underline for block too, so the glyph stays legible.
+				rc = dst.rect(x, y+cellHeight-2, cellWidth, 2, f.base.fg)
+			}
+			if rc != 0 {
+				return rc
+			}
+		}
+		if rc := s.paintScrollbar(dst, width, height); rc != 0 {
+			return rc
+		}
 	}
 	return 0
 }

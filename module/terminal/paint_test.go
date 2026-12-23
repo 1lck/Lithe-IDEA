@@ -30,7 +30,7 @@ func (r *recording) text(x, y, w int, color rgb, bold bool, data []byte) int {
 func TestCanvasGrid(t *testing.T) {
 	s := newSession(&fakeStream{})
 	defer s.stop()
-	s.viewport(viewport{800, 528, 1600, 1056, true, true})
+	s.viewport(viewport{width: 800, height: 528, widthPX: 1600, heightPX: 1056, visible: true, focused: true})
 	s.screen.Write([]byte("\x1b[1;31;44m中\x1b[0;38;2;1;2;3me\u0301\x1b[8msecret\x1b[m"))
 	var ops recording
 	if s.paint(&ops, 800, 528) != 0 || len(ops) != 5 {
@@ -52,7 +52,7 @@ func TestCanvasGrid(t *testing.T) {
 func TestCanvasCacheAndGaps(t *testing.T) {
 	s := newSession(&fakeStream{})
 	defer s.stop()
-	s.viewport(viewport{800, 44, 800, 44, true, false})
+	s.viewport(viewport{width: 800, height: 44, widthPX: 800, heightPX: 44, visible: true, focused: false})
 	s.screen.Write([]byte("first\r\n\x1b[44m  ab\x1b[31m中文\x1b[8mxx\x1b[28mce\u0301  \x1b[m"))
 	var a, b recording
 	if s.paint(&a, 800, 44) != ok || len(a) != 6 || a[1].color != palette[4] || a[1].w != 140 ||
@@ -170,7 +170,7 @@ func TestCanvasWideTransitions(t *testing.T) {
 func TestCanvasBudget(t *testing.T) {
 	s := newSession(&fakeStream{})
 	defer s.stop()
-	s.viewport(viewport{5000, 2200, 5000, 2200, true, true})
+	s.viewport(viewport{width: 5000, height: 2200, widthPX: 5000, heightPX: 2200, visible: true, focused: true})
 	row := strings.Repeat("\x1b[31m红\x1b[44;32m绿\x1b[m", 125)
 	s.screen.Write([]byte(strings.Repeat(row, 100)))
 	f := s.prepare()

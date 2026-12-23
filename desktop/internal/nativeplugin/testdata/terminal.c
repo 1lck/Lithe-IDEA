@@ -92,6 +92,7 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
 static int32_t viewport(void *ptr, const LitheViewportV1 *v) {
     Term *t = ptr;
     if (t->closing || v->size != sizeof *v || v->abi != 1 || v->scale != 2 ||
+        v->origin_x != 12 || v->origin_y != 34 ||
         v->width != 640 || v->height != 240 || v->width_px != 1280 ||
         v->height_px != 480 || v->visible != v->focused) return LITHE_TERM_INVALID;
     t->visible = v->visible;

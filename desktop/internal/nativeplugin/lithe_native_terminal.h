@@ -123,7 +123,7 @@ typedef struct LitheTerminalHostV1 {
 typedef struct LitheViewportV1 {
     uint32_t size, width, height, visible; /* logical content size */
     uint32_t abi, width_px, height_px, focused;
-    float scale;
+    float scale, origin_x, origin_y;
 } LitheViewportV1;
 
 /* UI thread, no reentry. start accepts one plan, not a launch confirmation.

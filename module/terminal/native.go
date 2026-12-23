@@ -19,16 +19,30 @@ func main() {}
 
 // Compile-time equality checks for the Go pump's wire constants.
 var (
-	_ [ok]byte       = [C.LITHE_TERM_OK]byte{}
-	_ [later]byte    = [C.LITHE_TERM_LATER]byte{}
-	_ [eof]byte      = [C.LITHE_TERM_EOF]byte{}
-	_ [-invalid]byte = [-C.LITHE_TERM_INVALID]byte{}
-	_ [-gone]byte    = [-C.LITHE_TERM_GONE]byte{}
-	_ [-failed]byte  = [-C.LITHE_TERM_FAILED]byte{}
-	_ [readable]byte = [C.LITHE_TERM_READABLE]byte{}
-	_ [writable]byte = [C.LITHE_TERM_WRITABLE]byte{}
-	_ [tick]byte     = [C.LITHE_TERM_TICK]byte{}
-	_ [maxText]byte  = [C.LITHE_TERM_MAX_TEXT]byte{}
+	_ [ok]byte                     = [C.LITHE_TERM_OK]byte{}
+	_ [later]byte                  = [C.LITHE_TERM_LATER]byte{}
+	_ [eof]byte                    = [C.LITHE_TERM_EOF]byte{}
+	_ [-invalid]byte               = [-C.LITHE_TERM_INVALID]byte{}
+	_ [-gone]byte                  = [-C.LITHE_TERM_GONE]byte{}
+	_ [-failed]byte                = [-C.LITHE_TERM_FAILED]byte{}
+	_ [readable]byte               = [C.LITHE_TERM_READABLE]byte{}
+	_ [writable]byte               = [C.LITHE_TERM_WRITABLE]byte{}
+	_ [tick]byte                   = [C.LITHE_TERM_TICK]byte{}
+	_ [maxText]byte                = [C.LITHE_TERM_MAX_TEXT]byte{}
+	_ [pointerDown]byte            = [C.VIVA_POINTER_DOWN]byte{}
+	_ [pointerMove]byte            = [C.VIVA_POINTER_MOVE]byte{}
+	_ [pointerUp]byte              = [C.VIVA_POINTER_UP]byte{}
+	_ [pointerExit]byte            = [C.VIVA_POINTER_EXIT]byte{}
+	_ [pointerButtonNone]byte      = [C.VIVA_POINTER_BUTTON_NONE]byte{}
+	_ [pointerButtonPrimary]byte   = [C.VIVA_POINTER_BUTTON_PRIMARY]byte{}
+	_ [pointerButtonSecondary]byte = [C.VIVA_POINTER_BUTTON_SECONDARY]byte{}
+	_ [pointerButtonMiddle]byte    = [C.VIVA_POINTER_BUTTON_MIDDLE]byte{}
+	_ [pointerCaptured]byte        = [C.VIVA_POINTER_CAPTURED]byte{}
+	_ [pointerOnSurface]byte       = [C.VIVA_POINTER_ON_SURFACE]byte{}
+	_ [scrollPrecise]byte          = [C.VIVA_SCROLL_PRECISE]byte{}
+	_ [cursorDefault]byte          = [C.VIVA_CURSOR_DEFAULT]byte{}
+	_ [cursorText]byte             = [C.VIVA_CURSOR_TEXT]byte{}
+	_ [cursorHand]byte             = [C.VIVA_CURSOR_HAND]byte{}
 )
 
 func span(p *C.uint8_t, n C.uint32_t) []byte {
@@ -101,6 +115,7 @@ func mottyStart(m *C.Motty, plan *C.uint8_t, n C.uint32_t) C.int32_t {
 func mottyViewport(m *C.Motty, v *C.LitheViewportV1) C.int32_t {
 	return C.int32_t(instance(m).viewport(viewport{
 		width: int(v.width), height: int(v.height), widthPX: int(v.width_px), heightPX: int(v.height_px),
+		originX: float32(v.origin_x), originY: float32(v.origin_y),
 		visible: v.visible != 0, focused: v.focused != 0,
 	}))
 }
@@ -122,6 +137,18 @@ func mottyPrefill(m *C.Motty, data *C.uint8_t, n C.uint32_t) C.int32_t {
 		return invalid
 	}
 	return C.int32_t(instance(m).prefill(span(data, n)))
+}
+
+//export mottyCopy
+func mottyCopy(m *C.Motty, dst *C.uint8_t, capacity C.uint32_t, count *C.uint32_t) C.int32_t {
+	if dst == nil || count == nil || capacity == 0 || capacity > maxText {
+		return invalid
+	}
+	n, rc := instance(m).copySelection(span(dst, capacity))
+	if rc == ok {
+		*count = C.uint32_t(n)
+	}
+	return C.int32_t(rc)
 }
 
 //export mottySnapshot
@@ -162,6 +189,44 @@ func mottyKey(m *C.Motty, code, mods C.uint32_t, str C.VivaStr, repeat, release 
 	return 0
 }
 
+//export mottyPointer
+func mottyPointer(m *C.Motty, kind, button, mods, flags, clicks C.uint32_t, x, y C.float) C.int32_t {
+	if mods > 0xf {
+		return 0
+	}
+	if instance(m).pointer(pointerEvent{
+		kind:       uint32(kind),
+		button:     uint32(button),
+		modifiers:  gfx.Modifiers(mods),
+		flags:      uint32(flags),
+		clickCount: uint32(clicks),
+		x:          float32(x),
+		y:          float32(y),
+	}) {
+		return 1
+	}
+	return 0
+}
+
+//export mottyScroll
+func mottyScroll(m *C.Motty, mods, flags C.uint32_t, x, y, dx, dy, pages C.float) C.int32_t {
+	if mods > 0xf {
+		return 0
+	}
+	if instance(m).scroll(scrollEvent{
+		modifiers: gfx.Modifiers(mods),
+		flags:     uint32(flags),
+		x:         float32(x),
+		y:         float32(y),
+		deltaX:    float32(dx),
+		deltaY:    float32(dy),
+		pages:     float32(pages),
+	}) {
+		return 1
+	}
+	return 0
+}
+
 //export mottyDraw
 func mottyDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 	s := instance(m)
@@ -169,7 +234,7 @@ func mottyDraw(m *C.Motty, ctx C.VivaCtx) C.VivaStatus {
 		return C.VIVA_OK
 	}
 	layers := len(s.prepare().layers)
-	return C.declare_canvas(m, ctx, C.float(s.view.width), C.float(s.view.height), C.uint32_t(layers))
+	return C.declare_canvas(m, ctx, C.float(s.view.width), C.float(s.view.height), C.uint32_t(layers), C.uint32_t(s.cursorShape()))
 }
 
 type nativeCanvas struct {

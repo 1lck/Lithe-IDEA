@@ -22,7 +22,7 @@
         "session": "stream",
         "surface": "canvas",
         "authority": ["local", "remote"],
-        "features": ["interactive", "hiddenStart", "retainedText", "clear"]
+        "features": ["interactive", "hiddenStart", "retainedText", "clear", "copy"]
       }]
     }]
   }

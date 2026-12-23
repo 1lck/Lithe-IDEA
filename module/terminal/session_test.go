@@ -129,7 +129,7 @@ func TestMottyDSRAndKeyboardBackpressure(t *testing.T) {
 	if s.pump(writable, 100000) != ok || h.writes != 2 || h.input.String() != "\x1b[" {
 		t.Fatal("Later must preserve the complete suffix")
 	}
-	if s.viewport(viewport{800, 528, 1600, 1056, true, true}) != ok || !s.key(gfx.KeyEvent{Key: gfx.KeyEnter}) {
+	if s.viewport(viewport{width: 800, height: 528, widthPX: 1600, heightPX: 1056, visible: true, focused: true}) != ok || !s.key(gfx.KeyEvent{Key: gfx.KeyEnter}) {
 		t.Fatal("visible Enter not accepted")
 	}
 	h.ended = true
@@ -152,7 +152,7 @@ func TestResizeAndDrain(t *testing.T) {
 	h := &fakeStream{}
 	s := newSession(h)
 	defer s.stop()
-	v := viewport{100, 44, 200, 88, false, false}
+	v := viewport{width: 100, height: 44, widthPX: 200, heightPX: 88, visible: false, focused: false}
 	if s.viewport(v) != ok || s.viewport(v) != ok || len(h.sizes) != 1 || h.sizes[0] != [4]int{10, 2, 200, 88} {
 		t.Fatalf("resize %v", h.sizes)
 	}
@@ -191,7 +191,7 @@ func TestPumpWakeAndReadSize(t *testing.T) {
 	h := &fakeStream{}
 	s := newSession(h)
 	defer s.stop()
-	v := viewport{800, 528, 800, 528, true, true}
+	v := viewport{width: 800, height: 528, widthPX: 800, heightPX: 528, visible: true, focused: true}
 	if s.viewport(v) != ok || s.start([]byte("{}")) != ok {
 		t.Fatal("start")
 	}
@@ -228,7 +228,7 @@ func TestPumpContinuationWake(t *testing.T) {
 	h := &fakeStream{chunk: 1}
 	s := newSession(h)
 	defer s.stop()
-	s.viewport(viewport{800, 528, 800, 528, true, true})
+	s.viewport(viewport{width: 800, height: 528, widthPX: 800, heightPX: 528, visible: true, focused: true})
 	s.start([]byte("{}"))
 	h.output.WriteString(strings.Repeat("a", 64) + "b")
 	if s.pump(readable, 1000000) != ok || h.wakes != 1 || h.output.Len() != 1 {

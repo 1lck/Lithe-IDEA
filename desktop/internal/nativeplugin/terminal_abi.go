@@ -91,7 +91,7 @@ type terminalExtras struct {
 type terminalView struct {
 	size, width, height, visible    uint32
 	abi, widthPX, heightPX, focused uint32
-	scale                           float32
+	scale, originX, originY         float32
 }
 
 var terminalOwners sync.Map // one capi.Owner per mount, never re-enabled
@@ -156,7 +156,8 @@ func (t *Terminal) bindTerminal(slot *capi.Instance) (terminalPlugin, terminalEx
 
 func (p terminalPlugin) viewport(instance uintptr, v TerminalViewport) error {
 	view := terminalView{size: uint32(unsafe.Sizeof(terminalView{})), abi: terminalABI,
-		width: v.Width, height: v.Height, widthPX: v.WidthPX, heightPX: v.HeightPX, scale: v.Scale}
+		width: v.Width, height: v.Height, widthPX: v.WidthPX, heightPX: v.HeightPX,
+		scale: v.Scale, originX: v.OriginX, originY: v.OriginY}
 	if v.Visible {
 		view.visible = 1
 	}
