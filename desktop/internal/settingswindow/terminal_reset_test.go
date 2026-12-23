@@ -41,6 +41,20 @@ func assertTerminalDefaults(t *testing.T, w *window, d *windowDriver, scrollback
 	if !ok || cfg.Shell != "" || cfg.Behavior != (TerminalBehavior{}) || cfg.Scrollback.Value != defaults.TerminalScrollback.Default || cfg.Cursor.Shape != defaults.TerminalCursorShape.Default || cfg.Cursor.Thickness != defaults.TerminalCursorThickness.Default {
 		t.Fatalf("configured defaults = %+v", cfg)
 	}
+	labels := cfg.Labels
+	for label, want := range map[string]string{
+		labels.ScrollbackTitle:   strconv.Itoa(defaults.TerminalScrollback.Default),
+		labels.CursorShape:       labels.CursorShapeBlock,
+		labels.CursorThickness:   labels.CursorNormal,
+		labels.DefaultShellLabel: cfg.ShellAutoLabel,
+	} {
+		if got := d.hit(label).Value; got != want {
+			t.Fatalf("%s: got %q, want %q", label, got, want)
+		}
+	}
+	if !d.hit(labels.ShellIntegration).Checked || !d.hit(labels.ClickMove).Checked || !d.hit(labels.WordWrap).Checked {
+		t.Fatal("reset did not restore the visible behavior switches")
+	}
 }
 
 // The actual footer action must notify the settings owner even when an unknown stored
@@ -96,6 +110,14 @@ func TestTerminalUnchangedChoicesDoNotWrite(t *testing.T) {
 	w := terminalResetWindow(Values{TerminalScrollback: defaults.TerminalScrollback.Default}, i18n.English, false, &scrollbacks, &cursors)
 	d := openWindow(t, w, func(c *app.Config) { c.Height = 1000 })
 	fake := d.terminalSession()
+	cfg, _ := fake.lastConfig()
+	d.click(cfg.Labels.CursorShape)
+	d.click(cfg.Labels.CursorShapeBlock)
+	d.click(cfg.Labels.CursorThickness)
+	d.click(cfg.Labels.CursorNormal)
+	d.click(cfg.Labels.ScrollbackTitle)
+	d.key(gfx.KeyEnter)
+	// A provider can also explicitly submit the current value.
 	if err := fake.emit(`{"cursor":{"shape":"","thickness":""}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +156,26 @@ func TestTerminalScrollbackPatchUsesCoreBoundsAndDefault(t *testing.T) {
 		if cfg.Scrollback.Value != tc.want {
 			t.Fatalf("patch %s: synced scrollback=%d, want %d", tc.patch, cfg.Scrollback.Value, tc.want)
 		}
+	}
+}
+
+func TestTerminalHistoryCommitsOnFocusLoss(t *testing.T) {
+	var scrollbacks []int
+	var cursors [][2]string
+	w := terminalResetWindow(Values{TerminalScrollback: 50000}, i18n.English, false, &scrollbacks, &cursors)
+	d := openWindow(t, w)
+	fake := d.terminalSession()
+	cfg, _ := fake.lastConfig()
+	d.click(cfg.Labels.ScrollbackTitle)
+	fake.field.SetText("")
+	d.typeText("45000")
+	if len(scrollbacks) != 0 {
+		t.Fatalf("draft applied before focus loss: %v", scrollbacks)
+	}
+	d.click(w.text.Settings.Search)
+	d.until("history commit on focus loss", func() bool { return slices.Equal(scrollbacks, []int{45000}) })
+	if value := d.hit(cfg.Labels.ScrollbackTitle).Value; value != "45000" {
+		t.Fatalf("readback = %q", value)
 	}
 }
 
