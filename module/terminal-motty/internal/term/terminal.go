@@ -1114,10 +1114,10 @@ func (t *Terminal) rotate(top, bottom, n int, up, toHistory bool) {
 			copy(lines[top:bottom], lines[top+1:bottom+1])
 			lines[bottom] = t.recycle(l)
 		} else {
-			if t.images != nil {
-				t.images.dropLine(lines[top].id)
-			}
 			l := lines[bottom]
+			if t.images != nil {
+				t.images.dropLine(l.id)
+			}
 			copy(lines[top+1:bottom+1], lines[top:bottom])
 			lines[top] = t.recycle(l)
 		}
