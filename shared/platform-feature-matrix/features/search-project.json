@@ -5,7 +5,7 @@
   "capability": "在项目、模块、目录、自定义范围或已打开的文件中查找文本，支持正则、筛选、分页和源码跳转。",
   "owner": "Search",
   "verification": "准备多文件、未保存文档、草稿与项目外打开文件，按项目、已加载模块、目录、自定义路径、已打开的文件和文件模式查找；切换大小写、整词和正则，检查分组、完整计数、续页、取消过期查询及源码跳转。",
-  "notes": "默认排除规则仍生效，可临时包含忽略文件、生成目录和内部链接；外部链接边界不放开。大文件是否参与由搜索大小设置控制。打开 Find in Files 且监听就绪时按需调用 Core workspace.searchIndex.warm 预热默认 trigram 内容索引（跳过 includeGenerated/followSymlinks、独立文件与不完整的远程监听），关闭/切换/失效时取消并恢复 fullResync。分页请求保留待同步变更与 fullResync；空查询时刷新或保存搜索设置后立即重新预热索引。「已打开的文件」范围通过 Core 纯载荷命令 workspace.searchTextBatch 分批（≤32 文件、≤16 MiB、单文件 ≤min(2 MiB, 搜索上限)）搜索已打开编辑器标签的内存快照（含未保存编辑、草稿与项目外打开文件），不挂接磁盘监听，兼容本地与断连远程工作区。",
+  "notes": "默认排除规则仍生效，可临时包含忽略文件、生成目录和内部链接；外部链接边界不放开。大文件是否参与由搜索大小设置控制。打开 Find in Files 且监听就绪时按需调用 Core workspace.searchIndex.warm 预热默认 trigram 内容索引（跳过 includeGenerated/followSymlinks、独立文件与不完整的远程监听），关闭/切换/失效时取消并恢复 fullResync。分页请求保留待同步变更与 fullResync；空查询时刷新或保存搜索设置后立即重新预热索引。「已打开的文件」范围通过 Core 纯载荷命令 workspace.searchTextBatch 分批（≤32 文件、≤16 MiB、单文件 ≤min(2 MiB, 搜索上限)）搜索已打开编辑器标签的内存快照（含未保存编辑、草稿与项目外打开文件），不挂接磁盘监听，兼容本地与断连远程工作区。模块或已打开文件范围没有可搜索目标时，结果区居中显示对应空态提示，不再叠加通用的“搜索整个项目”占位文案。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

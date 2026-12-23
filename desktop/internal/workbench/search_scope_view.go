@@ -5,8 +5,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
-	ready := true
+func (a *App) searchScopeControls(p *project, language i18n.Language) string {
+	emptyMessage := ""
 	v := &a.searchView
 	if v.scopeMode == "" {
 		v.scopeMode = "project"
@@ -33,8 +33,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 		case "openFiles":
 			v.scope.SetText("")
 			if !hasSearchableOpenFiles(p) {
-				ui.Text(i18n.Shared(language, "desktop.search.noOpenFiles")).Muted()
-				ready = false
+				emptyMessage = i18n.Shared(language, "desktop.search.noOpenFiles")
 				return
 			}
 		case "module":
@@ -54,9 +53,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 				}
 			}
 			if len(paths) == 0 {
-				ui.Text(i18n.Shared(language, "desktop.search.noModules")).Muted()
-
-				ready = false
+				emptyMessage = i18n.Shared(language, "desktop.search.noModules")
 				return
 			}
 			if _, ok := titles[v.scopeModule]; !ok {
@@ -70,7 +67,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 			ui.TextField(&v.scope, i18n.Shared(language, "desktop.search.scope"), "").FillWidth().Tooltip(i18n.Shared(language, "desktop.search.scopeHelp"))
 		}
 	})
-	return ready
+	return emptyMessage
 }
 
 func (a *App) projectSearchRetry(p *project, language i18n.Language) {
