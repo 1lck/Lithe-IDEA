@@ -117,6 +117,10 @@ type MarketplacePlugin struct {
 	ReleaseTagPrefix *string `json:"releaseTagPrefix"`
 	// Bundled is native-only provenance, never a claim from a remote index.
 	Bundled bool `json:"-"`
+	// Overview is a bundled plugin's introduction in Markdown, and LocalizedOverviews its
+	// translations by language tag. No remote index carries one.
+	Overview           string            `json:"-"`
+	LocalizedOverviews map[string]string `json:"-"`
 	// MarketplaceIndexURL identifies the validated source of a fetched listing. It is
 	// native-only provenance and must never appear in the Core JSON contract.
 	MarketplaceIndexURL string `json:"-"`

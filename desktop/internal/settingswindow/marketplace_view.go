@@ -557,6 +557,7 @@ func (w *window) marketDetail(language i18n.Language) {
 				})
 			}
 			w.marketLinks(language, selected)
+			w.marketOverview(selected)
 			if m.source == 1 || selected.Bundled {
 				return
 			}
@@ -603,10 +604,10 @@ func (w *window) marketLinks(language i18n.Language, plugin core.MarketplacePlug
 		return
 	}
 	ui.Row().FillWidth().Gap(16).Items(ui.Center).Children(func() {
-		if webURL(plugin.Repository) && ui.Button(i18n.Shared(language, "native.sourceRepository")).Link().Tooltip(plugin.Repository).Clicked() {
+		if webURL(plugin.Repository) && w.installedLink(i18n.Shared(language, "native.sourceRepository")).Tooltip(plugin.Repository).Clicked() {
 			open(plugin.Repository)
 		}
-		if webURL(homepage) && homepage != plugin.Repository && ui.Button(i18n.Shared(language, "native.homepage")).Link().Tooltip(homepage).Clicked() {
+		if webURL(homepage) && homepage != plugin.Repository && w.installedLink(i18n.Shared(language, "native.homepage")).Tooltip(homepage).Clicked() {
 			open(homepage)
 		}
 	})
@@ -628,12 +629,44 @@ func repositoryName(repository string) string {
 // marketDescription is the listing's description in the window's language when the
 // listing has one, the description it gives otherwise.
 func (w *window) marketDescription(plugin core.MarketplacePlugin) string {
+	return w.listingText(plugin.Description, plugin.LocalizedDescriptions)
+}
+
+// listingText is a listing's text in the window's language, or text when it has no translation.
+func (w *window) listingText(text string, localized map[string]string) string {
 	if w.marketLanguage() == i18n.Chinese {
-		if value := plugin.LocalizedDescriptions["zh-Hans"]; value != "" {
+		if value := localized["zh-Hans"]; value != "" {
 			return value
 		}
 	}
-	return plugin.Description
+	return text
+}
+
+// overviewMaxWidth keeps an overview's lines readable in a wide window.
+const overviewMaxWidth = 760
+
+// overviewText is the overview shown last, parsed and laid out. One detail shows at a time, so
+// one is kept.
+type overviewText struct {
+	source string
+	text   *markdownText
+}
+
+// marketOverview is the listing's introduction in Markdown, under a line that sets it apart from
+// the facts above it. A listing without one takes no space.
+func (w *window) marketOverview(plugin core.MarketplacePlugin) {
+	source := w.listingText(plugin.Overview, plugin.LocalizedOverviews)
+	if source == "" {
+		return
+	}
+	if w.overview.text == nil || w.overview.source != source {
+		w.overview = overviewText{source: source, text: newMarkdownText(source, w.ctrl.opts.OpenURL)}
+	}
+	ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+	ui.Part("overview")
+	ui.Column().FillWidth().MaxWidth(overviewMaxWidth).Children(func() {
+		w.overview.text.declare(plugin.Name)
+	})
 }
 
 // pluginState is what the owner reports about an installed plugin.
@@ -689,7 +722,8 @@ func (w *window) marketPluginIcon(plugin core.MarketplacePlugin, size float32) {
 // market tab and the Installed tab both use it, so one URL is read once between them.
 func (w *window) pluginIcon(address *string, id, name string, size float32) {
 	if address == nil {
-		address = w.market.bundledIcon(id)
+		shipped, _ := w.market.bundledListing(id)
+		address = shipped.Icon
 	}
 	if address != nil {
 		if icon, ok := w.marketIcons.lookup(*address); ok {

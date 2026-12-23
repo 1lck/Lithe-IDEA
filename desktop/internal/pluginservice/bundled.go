@@ -48,10 +48,19 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 			address := bundledIconScheme + b.ID
 			icon = &address
 		}
-		plugins = append(plugins, core.MarketplacePlugin{
+		plugin := core.MarketplacePlugin{
 			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, Icon: icon, LatestVersion: b.Version,
 			Availability: core.MarketplaceAvailability{Status: "available", Version: b.Version},
-		})
+		}
+		if listing := b.Listing; listing != nil {
+			plugin.Description, plugin.LocalizedDescriptions = listing.Description, listing.LocalizedDescriptions
+			plugin.Overview, plugin.LocalizedOverviews = listing.Overview, listing.LocalizedOverviews
+			plugin.Tags, plugin.License = listing.Tags, listing.License
+			if listing.Homepage != "" {
+				plugin.Homepage = &listing.Homepage
+			}
+		}
+		plugins = append(plugins, plugin)
 	}
 	return plugins
 }

@@ -19,14 +19,30 @@ type Bundle struct {
 	DisplayName string `json:"displayName,omitempty"`
 	Vendor      string `json:"vendor,omitempty"`
 	// Icon is the listing's SVG or PNG file, checked by the packager.
-	Icon       []byte `json:"icon,omitempty"`
-	Version    string `json:"version"`
-	Archive    string `json:"archive"`
-	SHA256     string `json:"sha256,omitempty"`
-	KeyID      string `json:"keyID"`
-	PublicKey  string `json:"publicKey"`
-	TreeSHA256 string `json:"treeSHA256"`
-	UpdateOnly bool   `json:"updateOnly,omitempty"`
+	Icon []byte `json:"icon,omitempty"`
+	// Listing is what the marketplace says about the plugin, nil when its module gives none.
+	Listing    *Listing `json:"listing,omitempty"`
+	Version    string   `json:"version"`
+	Archive    string   `json:"archive"`
+	SHA256     string   `json:"sha256,omitempty"`
+	KeyID      string   `json:"keyID"`
+	PublicKey  string   `json:"publicKey"`
+	TreeSHA256 string   `json:"treeSHA256"`
+	UpdateOnly bool     `json:"updateOnly,omitempty"`
+}
+
+// Listing introduces a bundled plugin on the plugin page. Its package has no such text, and the
+// page must show it offline, so the packager embeds it beside the icon. The localized texts are
+// keyed by language tag, as in a marketplace index. Overviews are Markdown; a module's listing
+// file names the files that hold them.
+type Listing struct {
+	Description           string            `json:"description"`
+	LocalizedDescriptions map[string]string `json:"localizedDescriptions,omitempty"`
+	Overview              string            `json:"overview,omitempty"`
+	LocalizedOverviews    map[string]string `json:"localizedOverviews,omitempty"`
+	Tags                  []string          `json:"tags,omitempty"`
+	License               string            `json:"license,omitempty"`
+	Homepage              string            `json:"homepage,omitempty"`
 }
 
 // PrepareBundle copies b's archive out of archives into private staging, then

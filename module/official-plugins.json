@@ -7,6 +7,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "darwin-arm64"
     },
     {
@@ -15,6 +16,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "darwin-amd64"
     },
     {
@@ -23,6 +25,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "linux-amd64"
     },
     {
@@ -31,6 +34,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "linux-arm64"
     },
     {
@@ -39,6 +43,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "windows-amd64"
     },
     {
@@ -47,6 +52,7 @@
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
       "target": "windows-arm64"
     },
     {
@@ -55,6 +61,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "darwin-arm64"
     },
     {
@@ -63,6 +70,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "darwin-amd64"
     },
     {
@@ -71,6 +79,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "linux-amd64"
     },
     {
@@ -79,6 +88,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "linux-arm64"
     },
     {
@@ -87,6 +97,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "windows-amd64"
     },
     {
@@ -95,6 +106,7 @@
       "defaultBundled": true,
       "localArchive": "dependencies/dist/package",
       "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
       "target": "windows-arm64"
     },
     {
@@ -103,6 +115,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "darwin-arm64"
     },
     {
@@ -111,6 +124,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "darwin-amd64"
     },
     {
@@ -119,6 +133,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "linux-amd64"
     },
     {
@@ -127,6 +142,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "linux-arm64"
     },
     {
@@ -135,6 +151,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "windows-amd64"
     },
     {
@@ -143,6 +160,7 @@
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
       "target": "windows-arm64"
     }
   ]

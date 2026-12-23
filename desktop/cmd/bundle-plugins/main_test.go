@@ -106,6 +106,50 @@ func TestBundlePluginsStage(t *testing.T) {
 			t.Fatalf("staged unusable icon %s", name)
 		}
 	}
+	const described = `{"description":"Ships","localizedDescriptions":{"zh-Hans":"随包"},"overview":"overview.md","localizedOverviews":{"zh-Hans":"zh.md"},"homepage":"https://example.com/shipping"}`
+	for name, content := range map[string]string{
+		"assets/listing.json": described, "assets/overview.md": "## English", "assets/zh.md": "## 中文",
+		"assets/blank.md": " \n", "assets/long.md": strings.Repeat("a", maxListingBytes+1),
+		"assets/silent.json": `{"overview":"overview.md"}`, "assets/unknown.json": `{"description":"Ships","rating":5}`,
+		"assets/http.json":    strings.Replace(described, "https:", "http:", 1),
+		"assets/missing.json": strings.Replace(described, "zh.md", "none.md", 1),
+		"assets/empty.json":   strings.Replace(described, "zh.md", "blank.md", 1),
+		"assets/large.json":   strings.Replace(described, "zh.md", "long.md", 1),
+		"assets/outside.json": strings.Replace(described, "zh.md", "../../zh.md", 1),
+	} {
+		file := filepath.Join(icons, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withListing := func(name string) string {
+		return strings.Replace(selected, `"target"`, `"listing":"assets/`+name+`.json","target"`, 1)
+	}
+	write(withListing("listing"))
+	staged := filepath.Join(root, "with-listing")
+	if err := stage(ctx, manifest, "darwin-arm64", staged); err != nil {
+		t.Fatal(err)
+	}
+	if data, err = os.ReadFile(filepath.Join(staged, "index.json")); err != nil {
+		t.Fatal(err)
+	}
+	var introduced []plugininstall.Bundle
+	if err := json.Unmarshal(data, &introduced); err != nil || len(introduced) != 1 || introduced[0].Listing == nil {
+		t.Fatalf("the index lost the listing: %s, %v", data, err)
+	}
+	if listing := introduced[0].Listing; listing.Description != "Ships" || listing.LocalizedDescriptions["zh-Hans"] != "随包" ||
+		listing.Overview != "## English" || listing.LocalizedOverviews["zh-Hans"] != "## 中文" || listing.Homepage != "https://example.com/shipping" {
+		t.Fatalf("the index changed the listing: %+v", listing)
+	}
+	for _, name := range []string{"none", "silent", "unknown", "http", "missing", "empty", "large", "outside"} {
+		write(withListing(name))
+		if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(t.TempDir(), "bad")); err == nil {
+			t.Fatalf("staged unusable listing %s", name)
+		}
+	}
 	t.Setenv("LITHE_OFFICIAL_PLUGIN_ICON_ROOT", "")
 	write(strings.Replace(selected, "example/dist/package", "output/0.zip", 1))
 	if err := stage(ctx, manifest, "darwin-arm64", filepath.Join(root, "from-zip")); err != nil {

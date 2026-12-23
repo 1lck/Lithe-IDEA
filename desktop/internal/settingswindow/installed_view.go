@@ -815,6 +815,10 @@ func (w *window) installedValue(value string) {
 // where its settings are.
 func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	entry, listed := w.marketEntry(fact.ID)
+	if !listed {
+		// The index shown need not list a plugin this client ships, which describes itself.
+		entry, listed = w.market.bundledListing(fact.ID)
+	}
 	summary := installedName(fact)
 	if listed {
 		if description := w.marketDescription(entry); description != "" {
@@ -835,7 +839,12 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 		w.installedField(i18n.Shared(language, "native.pluginSource"), func() {
 			switch fact.Source {
 			case PluginSourceBundled:
-				w.installedValue(i18n.Shared(language, "desktop.marketplace.bundled"))
+				ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.text).Shrink(0)
+				if entry.Homepage != nil && webURL(*entry.Homepage) && w.ctrl.opts.OpenURL != nil {
+					if w.installedLink(i18n.Shared(language, "native.homepage")).Tooltip(*entry.Homepage).Clicked() {
+						w.ctrl.opts.OpenURL(*entry.Homepage)
+					}
+				}
 			case PluginSourceDisk:
 				ui.Text(i18n.Shared(language, "native.installedFromDisk")).FontSize(12).Color(w.pal.text).Shrink(0)
 				if fact.Path != "" {
@@ -865,6 +874,7 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 		})
 	})
 	w.configureInSettings(language, fact)
+	w.marketOverview(entry)
 }
 
 // configureInSettings lists the settings pages the plugin adds its settings to, each a
