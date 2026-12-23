@@ -38,9 +38,8 @@ func TestPackagedTerminal(t *testing.T) {
 	output := "from desktop"
 	o := TerminalOptions{
 		Package: root, PluginID: manifest.ID, Library: provider.NativeView.Library, SHA256: provider.NativeView.SHA256,
-		PinnedVivaVerified: true,
-		Selection:          TerminalSelection{Provider: provider.ID, Variant: row.ID, Session: row.Session, Surface: row.Surface},
-		SelectedFeatures:   features, RequiredFeatures: features, GrantedFeatures: features,
+		Selection:        TerminalSelection{Provider: provider.ID, Variant: row.ID, Session: row.Session, Surface: row.Surface},
+		SelectedFeatures: features, RequiredFeatures: features, GrantedFeatures: features,
 		Wake: func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
 		Stream: &TerminalStream{
 			Read: func(dst []byte) (int, TerminalStatus) {

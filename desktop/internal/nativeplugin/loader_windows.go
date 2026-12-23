@@ -66,6 +66,18 @@ func symbol(handle uintptr, name string) (uintptr, error) {
 	return windows.GetProcAddress(windows.Handle(handle), name)
 }
 
+// GetProcAddress can follow a forwarded export into a different DLL.
+func (m module) ownsSymbols(addresses ...uintptr) bool {
+	for _, addr := range addresses {
+		var info windows.MemoryBasicInformation
+		if err := windows.VirtualQuery(addr, &info, unsafe.Sizeof(info)); err != nil || info.AllocationBase != m.handle ||
+			info.State != windows.MEM_COMMIT || info.Protect&(windows.PAGE_NOACCESS|windows.PAGE_GUARD) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // Windows denies both normal and POSIX deletion of a file while it is mapped as
 // an image, and images are never unloaded. Such a snapshot has to outlive the
 // process; sweepSnapshots collects it later.

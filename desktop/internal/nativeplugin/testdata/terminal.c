@@ -185,16 +185,64 @@ static VivaStatus destroy(void *ptr) {
     return valid ? VIVA_OK : VIVA_ERR_INTERNAL;
 }
 
+/* Export the actual table, not a pointer or a function. The fixture builders
+ * derive the suffix from the viva.h they pass to the compiler. */
+#define VIVA_TABLE_NAME(sha) lithe_native_terminal_viva_v1_##sha
+#define VIVA_TABLE(sha) VIVA_TABLE_NAME(sha)
+#ifdef BAD_HEADER
+#undef TEST_VIVA_SHA256
+#define TEST_VIVA_SHA256 0000000000000000000000000000000000000000000000000000000000000000
+#endif
+#ifdef OLD_BUILD
+#undef VIVA_BUILD_ID
+#define VIVA_BUILD_ID 1u
+#endif
+#ifdef BAD_MAJOR
+#undef VIVA_ABI_MAJOR
+#define VIVA_ABI_MAJOR 2u
+#endif
+#ifdef BAD_MINOR
+#undef VIVA_ABI_MINOR
+#define VIVA_ABI_MINOR 0u
+#endif
+#ifndef TEST_VIVA_SIZE
+#define TEST_VIVA_SIZE sizeof(VivaPlugin)
+#endif
+#ifndef TEST_VIVA_FEATURES
+#define TEST_VIVA_FEATURES 0
+#endif
+#ifndef TEST_VIVA_DRAW
+#define TEST_VIVA_DRAW draw
+#endif
+#ifdef NO_DESCRIPTOR
+static
+#else
+VIVA_PLUGIN_EXPORT
+#endif
+const VivaPlugin VIVA_TABLE(TEST_VIVA_SHA256) = {
+    VIVA_ABI_MAJOR, VIVA_ABI_MINOR, TEST_VIVA_SIZE, VIVA_BUILD_ID,
+    TEST_VIVA_FEATURES, TEST_VIVA_DRAW, stop, destroy
+};
+
 VIVA_PLUGIN_EXPORT VivaStatus viva_plugin_open(VivaCall call, uint64_t abi, uint64_t owner,
     uint64_t generation, const VivaPlugin **table, void **instance) {
-    static const VivaPlugin plugin = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin), VIVA_BUILD_ID,
-                                      0, draw, stop, destroy};
+    if ((abi & 0xffff) != VIVA_ABI_MAJOR || ((abi >> 16) & 0xffff) != VIVA_ABI_MINOR ||
+        ((abi >> 32) & 0xffff) != VIVA_BUILD_ID) return VIVA_ERR_INCOMPATIBLE;
+#ifdef BAD_RETURNED_TABLE
+    /* No allocation: capi must not call even destroy on a mismatched table. */
+    static const VivaPlugin wrong = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin), 1,
+                                     0, draw, stop, destroy};
+    static Term unused;
+    *instance = &unused;
+    *table = &wrong;
+#else
     Term *t = calloc(1, sizeof *t);
     if (!t) return VIVA_ERR_INTERNAL;
     t->owner = owner;
     t->call = call;
     *instance = t;
-    *table = &plugin;
+    *table = &VIVA_TABLE(TEST_VIVA_SHA256);
+#endif
     return VIVA_OK;
 }
 

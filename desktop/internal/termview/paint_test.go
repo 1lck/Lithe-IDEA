@@ -1,71 +1,64 @@
 package termview
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
 )
 
-// rowIdentities is the text identity of every row label the last paint drew, top to bottom.
-func rowIdentities(view *View, canvas *gfx.Canvas) []gfx.TextIdentity {
-	var identities []gfx.TextIdentity
-	for _, text := range canvas.Texts() {
-		if text.Identity.Owner == view.owner && text.Identity.Item != 0 {
-			identities = append(identities, text.Identity)
+func TestHiddenMountPumpShowAndHide(t *testing.T) {
+	v, p, n := liveTestView(t, Config{Prefill: "restored"})
+	if !slices.Equal(n.calls, []string{"mount", "viewport", "prefill", "start"}) || n.views[0].Visible || len(p.input) != 0 {
+		t.Fatal(n.calls)
+	}
+	if err := v.View(); err != nil {
+		t.Fatal(err)
+	}
+	p.output = []byte("next")
+	v.Pump()
+	if !slices.Equal(n.calls, []string{"mount", "viewport", "prefill", "start", "pump"}) || string(n.input) != "restorednext" {
+		t.Fatal(n.calls)
+	}
+	for range 2 {
+		if err := v.Layout(gfx.Rect{Width: 640, Height: 240}, 2, true); err != nil {
+			t.Fatal(err)
 		}
 	}
-	return identities
-}
-
-// Each row is painted with its line's identity, so the rows a scroll keeps on the grid keep
-// theirs and a backend that retains rasterized text (the Windows one) redraws only the rows
-// that enter.
-func TestRowsKeepTheirTextIdentityAcrossScrolling(t *testing.T) {
-	rig := newFontRig(t)
-	var lines strings.Builder
-	for i := range 50 {
-		fmt.Fprintf(&lines, "line %d\r\n", i)
+	if err := v.View(); err != nil {
+		t.Fatal(err)
 	}
-	output(rig.view, &rig.shell.fakeShell, lines.String())
-	// Off the live screen every row holds a written line; the blank row under the cursor
-	// paints no label.
-	rig.view.screen.Scroll(2)
-	rig.paint()
-	before := rowIdentities(rig.view, rig.canvas)
-	_, rows := rig.view.screen.Size()
-	if len(before) != rows {
-		t.Fatalf("row labels with an identity = %d, want one per row (%d)", len(before), rows)
+	if err := v.Hide(); err != nil {
+		t.Fatal(err)
 	}
-	for row, identity := range before {
-		if want := (gfx.TextIdentity{Owner: rig.view.owner, Item: rig.view.screen.Row(row).ID}); identity != want {
-			t.Fatalf("row %d identity = %+v, want %+v", row, identity, want)
-		}
+	if len(n.views) != 3 || !n.views[1].Focused || n.views[1].HeightPX != 480 || n.views[1].WidthPX != 1280 || n.views[2].Visible || n.views[2].Focused || !v.live() {
+		t.Fatal(n.views)
 	}
-
-	// One line of scrolling moves every row down a place; the rows still on the grid keep
-	// the identities they had.
-	rig.view.screen.Scroll(1)
-	rig.paint()
-	after := rowIdentities(rig.view, rig.canvas)
-	if len(after) != len(before) {
-		t.Fatalf("row labels after scrolling = %d, want %d", len(after), len(before))
-	}
-	if !slices.Equal(after[1:], before[:len(before)-1]) {
-		t.Fatalf("identities after scrolling = %+v, want the earlier ones moved down a row: %+v", after, before)
+	if !slices.Equal(n.calls[5:], []string{"viewport", "view", "viewport"}) {
+		t.Fatal(n.calls)
 	}
 }
 
-// Line IDs are only unique within one screen, so every view paints under an owner of its
-// own: two terminals side by side never give two labels of a frame the same identity.
-func TestViewsPaintUnderOwnersOfTheirOwn(t *testing.T) {
-	first, second := newFontRig(t), newFontRig(t)
-	if first.view.owner == 0 || second.view.owner == 0 {
-		t.Fatalf("owners = %d and %d, want both nonzero: zero means no identity", first.view.owner, second.view.owner)
-	}
-	if first.view.owner == second.view.owner {
-		t.Fatalf("two views share owner %d", first.view.owner)
+func TestViewFaultRetiresProviderAndTransport(t *testing.T) {
+	for _, op := range []string{"viewport", "pump", "view"} {
+		t.Run(op, func(t *testing.T) {
+			exits := 0
+			v, p, n := liveTestView(t, Config{Exited: func(*int) { exits++ }})
+			n.fail = op
+			if err := v.Layout(gfx.Rect{Width: 640, Height: 240}, 2, true); err == nil {
+				if op == "view" {
+					if v.View() == nil {
+						t.Fatal("view failure swallowed")
+					}
+				} else {
+					p.output = []byte("output")
+					v.Pump()
+				}
+			}
+			within(t, v.Close(), "fault cleanup")
+			if exits != 1 || n.calls[len(n.calls)-1] != "close" {
+				t.Fatal(exits, n.calls)
+			}
+		})
 	}
 }

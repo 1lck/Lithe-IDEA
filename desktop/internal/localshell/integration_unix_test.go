@@ -15,29 +15,26 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 )
 
-// integrated is a shell and the terminal reading its output, paired the way the
-// terminal view pairs them. What the shell reported is read from its output as
+// integrated is a shell and its raw output. What the shell reported is read from its output as
 // it came: the OSC 133 markers that carry this start's token, ended with BEL as
 // the scripts end them.
 type integrated struct {
-	t      *testing.T
-	shell  *Shell
-	wakes  chan struct{}
-	screen *term.Terminal
-	token  string
-	output string
+	t         *testing.T
+	shell     *Shell
+	wakes     chan struct{}
+	marksSeen *promptMarks
+	reporting bool
+	token     string
+	output    string
 }
 
 func startIntegrated(t *testing.T, config Config, token string) *integrated {
 	t.Helper()
 	config.Cols, config.Rows = 120, 24
 	shell, wakes := start(t, config)
-	s := &integrated{t: t, shell: shell, wakes: wakes, screen: term.New(120, 24, 0), token: token}
-	s.screen.SetPromptToken(token)
+	s := &integrated{t: t, shell: shell, wakes: wakes, marksSeen: newPromptMarks(token), token: token}
 	return s
 }
 
@@ -81,7 +78,13 @@ func (s *integrated) awaitWithin(what string, timeout time.Duration, done func()
 	for {
 		data := s.shell.Drain(nil)
 		s.output += string(data)
-		_, _ = s.screen.Write(data)
+		if s.marksSeen != nil {
+			s.marksSeen.feed(data, func(kind byte) {
+				if kind == 'C' {
+					s.reporting = true
+				}
+			})
+		}
 		if done() {
 			return
 		}
@@ -195,7 +198,7 @@ func TestIntegratedShellReportsPromptsAndCommands(t *testing.T) {
 			emptyDirectory(t, runtimeDir)
 			// Every Bash and Zsh reports command starts: PS0 or preexec, or a
 			// DEBUG trap before Bash 4.4, announced once at start-up.
-			if s.starts() == 0 || !s.screen.CommandReporting() {
+			if s.starts() == 0 || !s.reporting {
 				t.Fatalf("the shell did not announce command-start reporting: %q", s.output)
 			}
 			busyWithin(t, s.shell, false)
@@ -905,7 +908,7 @@ func TestShellsTheIntegrationDoesNotCoverStartAsThemselves(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := startIntegrated(t, config, "plain-token")
 			s.run("echo plain-$((6*7))\n", 0, "plain-42")
-			if s.ready() != 0 || s.starts() != 0 || s.screen.CommandReporting() {
+			if s.ready() != 0 || s.starts() != 0 || s.reporting {
 				t.Fatalf("a shell outside the integration reported: ready=%d starts=%d: %q", s.ready(), s.starts(), s.output)
 			}
 		})

@@ -50,6 +50,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/app"
@@ -587,7 +588,8 @@ type settings struct {
 	RecentProjectCapacity *int `json:"recentProjectCapacity,omitempty"`
 	// TerminalShell is the executable a new terminal runs, as settingswindow.Values says;
 	// empty runs the user's default shell (localshell.DefaultShell).
-	TerminalShell string `json:"terminalShell,omitempty"`
+	TerminalShell    string                           `json:"terminalShell,omitempty"`
+	TerminalProvider *core.TerminalProviderPreference `json:"terminalProvider,omitempty"`
 	// TerminalScrollback is the history lines a new terminal keeps; zero selects Core's default.
 	TerminalScrollback int `json:"terminalScrollback,omitempty"`
 	// TerminalCursorShape and TerminalCursorThickness are the terminal cursor the
@@ -1198,13 +1200,17 @@ type App struct {
 	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
-	term terminalUI
+	term           terminalUI
+	terminalDrains []terminalDrain
 	// termZoom holds the debounced save timer for primary+wheel terminal font zoom
 	// (see terminal_zoom.go).
 	termZoom terminalZoomState
 	// listShells finds the installed shells for the new-terminal menu and the Terminal
 	// settings page. It runs off the window thread; tests replace it.
 	listShells func() []localshell.Choice
+	// openTerminal stands in for an installed terminal provider. Tests set it so
+	// terminals start without a plugin package; nil uses the installed providers.
+	openTerminal termview.OpenTerminal
 	// softWrap says the open files wrap their long lines at the width of their group instead
 	// of scrolling sideways. The switch at the end of each group's strip of tabs turns it on
 	// and off for every file at once; it lasts until the client quits.

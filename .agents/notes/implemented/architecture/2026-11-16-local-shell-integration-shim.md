@@ -78,7 +78,7 @@ cmd 读完一行就直接运行，没有可挂钩的时机（`PROMPT` 只在画�
 
 ### 点击移动光标
 
-`termview/input_click.go`：主键单击（不带修饰键，或只带 Option/Alt），松开时没有形成拖选，Shell 正在运行、已上报过命令开始、不在备用屏，才计算位移。计算前先 `Pump()` 一次，把还没解析的输出（例如上一次方向键的回显）算进去，再按程序要求的光标键编码（普通或应用光标键模式）重复发送左右方向键。位移由 `term.Terminal.InputMove` 计算，宽字符和软换行按显示位置处理。点在提示符上、输入行以外时不发送。与 Motty 的差异：没有设置开关，始终启用。
+原生终端提供者迁移后，宿主侧点击处理暂未恢复（Part of #3284）；迁移前的实现是：主键单击（不带修饰键，或只带 Option/Alt），松开时没有形成拖选，Shell 正在运行、已上报过命令开始、不在备用屏，才计算位移。计算前先 `Pump()` 一次，把还没解析的输出（例如上一次方向键的回显）算进去，再按程序要求的光标键编码（普通或应用光标键模式）重复发送左右方向键。位移由 `term.Terminal.InputMove` 计算，宽字符和软换行按显示位置处理。点在提示符上、输入行以外时不发送。与 Motty 的差异：没有设置开关，始终启用。
 
 ## 考虑过的备选方案
 
@@ -138,4 +138,4 @@ Motty 有开关。没有采用：只在命令行输入区、单击且未拖动�
 - `desktop/internal/term/parser.go`
 - `desktop/internal/term/resize.go`
 - `desktop/internal/termview/session.go`
-- `desktop/internal/termview/input_click.go`
+- `desktop/internal/termview/provider.go`

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -15,11 +14,11 @@ import (
 
 // drawFindBar opens a headless page holding only the bar over view, so a Draw of the bar
 // paints without the terminal's grid. closeFind runs when the bar asks the host to close it.
-func drawFindBar(t *testing.T, bar *FindBar, view *termview.View, closeFind func()) *app.Driver {
+func drawFindBar(t *testing.T, bar *FindBar, snapshot *string, closeFind func()) *app.Driver {
 	t.Helper()
 	words := &i18n.For(i18n.English).Terminal
 	page := ui.NewPage(ui.PageConfig{View: func() {
-		bar.Draw(1, view, words, FindStyle{FontSize: 12}, closeFind)
+		bar.Draw(1, *snapshot, words, FindStyle{FontSize: 12}, closeFind)
 	}})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 160}), nil)
 	if err != nil {
@@ -76,50 +75,47 @@ func TestReopeningTerminalFindSelectsItsQuery(t *testing.T) {
 // the view's matches, so a bar that kept the query would draw the old count over a grid
 // with no highlight, and stepping would find nothing.
 func TestReopeningTerminalFindSearchesTheQueryAgain(t *testing.T) {
-	view := termview.New(termview.Config{Prefill: "needle one\nneedle two"})
-	t.Cleanup(func() { view.Close() })
+	snapshot := "needle one\nneedle two"
 	var bar FindBar
-	driver := drawFindBar(t, &bar, view, func() {})
+	driver := drawFindBar(t, &bar, &snapshot, func() {})
 	bar.Show("needle")
 	repaint(t, driver)
-	if bar.count != 2 || bar.current != 1 || !view.HasSelection() {
-		t.Fatalf("first open searched %d/%d with selection=%v, want 2/1, true", bar.count, bar.current, view.HasSelection())
+	if bar.count != 2 || bar.current != 1 || bar.match() != "needle" {
+		t.Fatalf("first open searched %d/%d with selection=%v, want 2/1, true", bar.count, bar.current, bar.match() != "")
 	}
 
-	view.FindClear()
 	bar.Hide()
 	bar.Show("needle")
 	repaint(t, driver)
-	if bar.count != 2 || bar.current != 1 || !view.HasSelection() {
-		t.Fatalf("reopen searched %d/%d with selection=%v, want 2/1, true", bar.count, bar.current, view.HasSelection())
+	if bar.count != 2 || bar.current != 1 || bar.match() != "needle" {
+		t.Fatalf("reopen searched %d/%d with selection=%v, want 2/1, true", bar.count, bar.current, bar.match() != "")
 	}
-	if count, _ := view.FindStep(1); count != 2 {
+	bar.step(1)
+	if count := bar.count; count != 2 || bar.current != 0 {
 		t.Fatalf("stepping after reopen found %d matches, want 2", count)
 	}
 
 	// The text the bar remembered is gone while it is closed: reopening on a screen that
 	// no longer holds it shows no count rather than the one from before.
-	view.FindClear()
 	bar.Hide()
-	view.Clear()
+	snapshot = ""
 	bar.Show("needle")
 	repaint(t, driver)
-	if bar.count != 0 || bar.valid != true || view.HasSelection() {
+	if bar.count != 0 || bar.valid != true || bar.match() != "" {
 		t.Fatalf("reopen on a cleared screen searched %d (valid=%v) with selection=%v, want 0, true, false",
-			bar.count, bar.valid, view.HasSelection())
+			bar.count, bar.valid, bar.match() != "")
 	}
 }
 
 func TestTerminalFindStepsAndNotifiesHostOnClose(t *testing.T) {
-	view := termview.New(termview.Config{Prefill: "needle one\nneedle two"})
-	t.Cleanup(func() { view.Close() })
+	snapshot := "needle one\nneedle two"
 	var bar FindBar
 	bar.Show("needle")
 	words := &i18n.For(i18n.English).Terminal
 	closed := false
 	page := ui.NewPage(ui.PageConfig{View: func() {
 		if !closed {
-			bar.Draw(1, view, words, FindStyle{FontSize: 12}, func() { closed = true })
+			bar.Draw(1, snapshot, words, FindStyle{FontSize: 12}, func() { closed = true })
 		}
 	}})
 	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 160}), nil)
@@ -161,12 +157,11 @@ func TestTerminalFindStepsAndNotifiesHostOnClose(t *testing.T) {
 // again with that option while the keyboard stays in the field, so the next typed
 // letter edits the query and Escape still closes the bar.
 func TestTerminalFindOptionsKeepTheKeyboardInTheField(t *testing.T) {
-	view := termview.New(termview.Config{Prefill: "Needle one\nneedle two\nneedle"})
-	t.Cleanup(func() { view.Close() })
+	snapshot := "Needle one\nneedle two\nneedle"
 	var bar FindBar
 	bar.Show("needle")
 	closed := false
-	driver := drawFindBar(t, &bar, view, func() { closed = true })
+	driver := drawFindBar(t, &bar, &snapshot, func() { closed = true })
 	repaint(t, driver)
 	if bar.count != 3 {
 		t.Fatalf("opened on %d matches, want 3", bar.count)

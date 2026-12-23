@@ -95,7 +95,7 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 			if strings.Contains(s.output, WSLDirectoryVariable) {
 				t.Fatalf("the start folder variable reached the shell: %q", s.output)
 			}
-			if !s.screen.CommandReporting() || s.starts() == 0 || s.lastExit() != 0 {
+			if !s.reporting || s.starts() == 0 || s.lastExit() != 0 {
 				t.Fatalf("the shell did not report its commands: %q", s.output)
 			}
 
