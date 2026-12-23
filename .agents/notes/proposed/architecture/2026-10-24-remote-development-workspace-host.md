@@ -378,7 +378,7 @@ M2 接入“打开远程文件夹”时，SSH 连接的配置界面参考用户�
 - Core 仓库的远端协议与服务：[rust/crates/remote/](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/crates/remote)
 - [远程工作区协议 v1](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/remote-workspace-protocol-v1.md)
 - `desktop/internal/core/plugin_session.go`
-- `desktop/internal/term/`
+- `desktop/internal/termview/stream.go`
 - `desktop/internal/remoteserver/`（嵌入、安装和暂存读取）
 - `desktop/internal/remoteplaceholder/`（占位锚点）与 `desktop/internal/installedpackagetest/`（安装包不变测试）
 - 远端服务的构建与持续集成：`scripts/desktop/build-remote-server.sh`、`scripts/desktop/verify/verify-remote-server-artifacts.mjs`、`.github/workflows/desktop-remote-server.yml`，打包嵌入在 `scripts/desktop/package-desktop.sh`。
