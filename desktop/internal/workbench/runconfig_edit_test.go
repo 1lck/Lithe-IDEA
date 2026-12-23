@@ -271,13 +271,23 @@ func TestOpenRunConfigEditorLogsInvalidBuildRunJSON(t *testing.T) {
 
 	logger.mu.Lock()
 	var matched []core.LogEvent
+	var opFailed []core.LogEvent
 	for _, ev := range logger.events {
 		if ev.Event == backgroundFailedEvent && ev.Fields["operation"] == "run_configuration_edit" {
 			matched = append(matched, ev)
 		}
+		if ev.Event == operationFailedEvent && ev.Fields["operation"] == "run_configuration_edit" {
+			opFailed = append(opFailed, ev)
+		}
 	}
 	logger.mu.Unlock()
-	if len(matched) != 1 {
-		t.Fatalf("run_configuration_edit backgroundFailed events = %+v, want exactly 1", matched)
+	if len(matched) != 1 || len(opFailed) != 0 {
+		t.Fatalf("run_configuration_edit backgroundFailed=%+v operationFailed=%+v, want 1 and 0", matched, opFailed)
+	}
+	ev := matched[0]
+	errText, _ := ev.Fields["error"].(string)
+	if ev.Level != core.LevelWarn || errText == "" || strings.Contains(errText, "{invalid") ||
+		ev.Fields["error_code"] != "unknown" || ev.Fields["error_domain"] != "go" {
+		t.Fatalf("unexpected backgroundFailed event = %+v", ev)
 	}
 }

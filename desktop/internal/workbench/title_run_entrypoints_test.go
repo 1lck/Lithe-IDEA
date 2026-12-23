@@ -863,8 +863,43 @@ func TestCurrentFileActionQueuesPendingCurrentFileDuringDetectionAndModelLoad(t 
 			return !p.build.instances[0].modelLoading && p.build.instances[0].modelError != "" &&
 				p.runConfigs.pendingCurrentFile == titleActionNone && p.runConfigs.pending == titleActionNone
 		})
+		notRunnable := i18n.Shared(h.app.language(), "desktop.title.currentFileNotRunnable")
+		awaitStateWithin(t, h, 15*time.Second, "model load failure fallback notice", func() bool {
+			return !p.runConfigs.findingEntrypoint && slices.Contains(noticeTexts(h.app), notRunnable)
+		})
 		if spy.decides.Load() != 0 || p.build.active() || hasRunNamed(p, "other") {
 			t.Fatalf("decides=%d active=%v otherRan=%v", spy.decides.Load(), p.build.active(), hasRunNamed(p, "other"))
+		}
+	})
+
+	t.Run("safe mode during in-flight config refresh clears pendingCurrentFile without trust prompt", func(t *testing.T) {
+		h := entrypointHarness(t)
+		root := entrypointWorkspace(t)
+		h.open(root)
+		p := h.app.project
+		h.app.post(func(a *App) { a.loadTitleRunConfigs(p) })
+		awaitStateWithin(t, h, time.Minute, "the provider model", func() bool {
+			return len(p.build.instances) == 1 && p.build.instances[0].modelLoaded && p.runConfigsSettled()
+		})
+		openSource(t, h, p, filepath.Join(root, "src", "Main.java"))
+		pendingState := make(chan [2]titleAction, 1)
+		h.app.post(func(a *App) {
+			p.runConfigs.currentFile = false
+			p.runConfigs.loading = true
+			p.runConfigs.generation++
+			a.performCurrentFileAction(p, titleActionRun)
+			pendingState <- [2]titleAction{p.runConfigs.pendingCurrentFile, p.runConfigs.pending}
+			p.trust.codeAllowed.Store(false)
+			a.finishRunConfigurations(p, p.runConfigs.generation, core.RunConfigResolution{}, nil)
+		})
+		got := awaitValueWithin(t, h, 10*time.Second, pendingState, "queued current file action during config refresh")
+		if got[0] != titleActionRun || got[1] != titleActionNone {
+			t.Fatalf("expected pendingCurrentFile=run pending=none, got %v / %v", got[0], got[1])
+		}
+		h.settle()
+		if p.runConfigs.pendingCurrentFile != titleActionNone || p.runConfigs.pending != titleActionNone || p.trust.asking || len(h.app.prompts.queue) != 0 || p.build.active() {
+			t.Fatalf("pendingCurrentFile=%v pending=%v asking=%v prompts=%d active=%v",
+				p.runConfigs.pendingCurrentFile, p.runConfigs.pending, p.trust.asking, len(h.app.prompts.queue), p.build.active())
 		}
 	})
 
