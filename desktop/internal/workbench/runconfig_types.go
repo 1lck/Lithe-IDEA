@@ -231,19 +231,36 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 		a.finishBuildError(p, op, errors.New(a.text.Build.TargetMissing))
 		return
 	}
+	captures := make([]buildModelInputCapture, len(instances))
+	var slots []core.BuildModelInputSlot
+	for i, inst := range instances {
+		captures[i] = p.captureBuildModelInputs(inst)
+		for _, slot := range captures[i].slots {
+			if !slices.Contains(slots, slot) {
+				slots = append(slots, slot)
+			}
+		}
+	}
+	op.setModelInputs(slots)
 	root, kernel, messages, pluginRoot, logs := p.root, a.kernel, a.text.Build, a.plugins.Root, a.logSink
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 		defer cancel()
 		prepare, release := op.bind(bounded)
 		defer release()
-		spec, err := a.declaredRunSpec(prepare, p, kernel, root, pluginRoot, id, key, instances, messages)
+		spec, releaseLeases, err := a.declaredRunSpec(prepare, p, kernel, root, pluginRoot, id, key, instances, captures, messages)
 		if err == nil {
 			err = prepare.Err()
 		}
 		if err != nil {
+			releaseLeases()
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
+		if !op.beginLaunch() || prepare.Err() != nil {
+			releaseLeases()
+			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
+		}
+		releaseLeases()
 		span := startRunProcessSpan(ctx, logs, spec.Executable)
 		process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) {
 			a.streamBuildOutput(p, op, text)
@@ -264,8 +281,8 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 // chosen instance resolves, at the configuration's working directory under the project. The
 // plugin package is read-only, so the writable state directory the plan may name is the
 // plugin's per-workspace state, outside it.
-func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, instances []buildInstance, messages i18n.BuildMessages) (buildprocess.Spec, error) {
-	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages) (buildprocess.Spec, func(), error) {
+	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, captures, messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
 		return kernel.PlanRunConfiguration(ctx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
 			ConfigurationID: id, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
@@ -285,37 +302,71 @@ type declaredPlanSources struct {
 // declaredProcessSpec is the process of a plan of a declared kind or task: request asks Core
 // for the plan with the plugin's manifest and sources, and the process runs the build tool the
 // instance the plan picks resolves, at the plan's working directory under the project.
-func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project, root, pluginRoot string, instances []buildInstance, messages i18n.BuildMessages, request func(json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, error) {
+func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project, root, pluginRoot string, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages, request func(json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, func(), error) {
+	var releases []func()
+	releaseAll := func() {
+		for _, release := range releases {
+			release()
+		}
+	}
 	first := instances[0]
 	state := buildStateDirectory(pluginRoot, root, first)
 	if err := os.MkdirAll(state, 0o700); err != nil {
-		return buildprocess.Spec{}, err
+		return buildprocess.Spec{}, releaseAll, err
 	}
 	sources := declaredPlanSources{
 		pluginDirectory: first.PackageDirectory, stateDirectory: state,
 		instances: make([]core.RunTypeInstance, 0, len(instances)),
 	}
-	for _, instance := range instances {
-		sources.instances = append(sources.instances, core.RunTypeInstance{Root: instance.Root, Options: instance.Options})
+	for i, instance := range instances {
+		var capture buildModelInputCapture
+		if i < len(captures) {
+			capture = captures[i]
+		}
+		if capture.needed {
+			var err error
+			var releaseLease func()
+			ctx, _, releaseLease, err = bindBuildModelInputs(ctx, capture)
+			if err != nil {
+				releaseAll()
+				return buildprocess.Spec{}, func() {}, err
+			}
+			releases = append(releases, releaseLease)
+		}
+		modelInputs, err := resolveBuildModelInputs(ctx, kernel, capture)
+		if err != nil {
+			releaseAll()
+			return buildprocess.Spec{}, func() {}, err
+		}
+		sources.instances = append(sources.instances, core.RunTypeInstance{Root: instance.Root, Options: instance.Options, ModelInputs: modelInputs})
 	}
 	planned, err := request(first.Manifest, sources)
 	if err != nil {
-		return buildprocess.Spec{}, err
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, err
 	}
 	if planned.Provider != nil {
-		return buildprocess.Spec{}, errors.New("the declared plan names a provider request")
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, errors.New("the declared plan names a provider request")
 	}
 	index := slices.IndexFunc(instances, func(instance buildInstance) bool { return instance.Root == planned.Root })
 	if index < 0 {
-		return buildprocess.Spec{}, fmt.Errorf("the declared plan names no detected instance: %s", planned.Root)
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, fmt.Errorf("the declared plan names no detected instance: %s", planned.Root)
 	}
 	directory, err := projectRunDirectory(root, planned.WorkingDirectory)
 	if err != nil {
-		return buildprocess.Spec{}, err
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, err
 	}
 	execution, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instances[index], messages, nil)
 	if err != nil {
-		return buildprocess.Spec{}, err
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, err
+	}
+	if index < len(captures) && !captures[index].isCurrent() {
+		releaseAll()
+		return buildprocess.Spec{}, func() {}, errBuildModelInputsRevoked
 	}
 	return buildprocess.Spec{
 		Kind:             processledger.KindRun,
@@ -323,7 +374,7 @@ func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project
 		Arguments:        planned.Arguments,
 		WorkingDirectory: directory,
 		Environment:      applyToolchainSelection(planned.Environment, execution.selection()),
-	}, nil
+	}, releaseAll, nil
 }
 
 // kindTitle names kind k: the host's title of a built-in kind, the translated title the plugin

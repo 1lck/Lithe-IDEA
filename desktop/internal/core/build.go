@@ -158,6 +158,8 @@ type BuildPlanRequest struct {
 	LaunchOptions *RunLaunchOptions `json:"launchOptions,omitempty"`
 	// File is the workspace-relative source file build.runEntrypointsPlan asks about.
 	File string `json:"file,omitempty"`
+	// ModelInputs is the Core-resolved read-only snapshot from build.resolveModelInputs.
+	ModelInputs json.RawMessage `json:"modelInputs,omitempty"`
 	// ProjectCodeAllowed is the workspace's trust; without it Core refuses a plan that runs
 	// project code with BuildUntrustedWorkspace.
 	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
@@ -247,6 +249,7 @@ type BuildModel struct {
 	OptionDefaults        map[string][]string        `json:"optionDefaults,omitempty"`
 	OptionExcludePrefixes map[string]string          `json:"optionExcludePrefixes,omitempty"`
 	OptionSelection       *BuildModelOptionSelection `json:"optionSelection,omitempty"`
+	Truncated             bool                       `json:"truncated,omitempty"`
 	Run                   []BuildRunEntry            `json:"run"`
 }
 
@@ -535,8 +538,9 @@ func (c *Client) planBuild(ctx context.Context, command string, manifest json.Ra
 // RunTypeInstance is one detected instance of a build system as
 // `build.runConfigurationPlan` takes it: its workspace-relative root and stored options.
 type RunTypeInstance struct {
-	Root    string                     `json:"root"`
-	Options map[string]json.RawMessage `json:"options,omitempty"`
+	Root        string                     `json:"root"`
+	Options     map[string]json.RawMessage `json:"options,omitempty"`
+	ModelInputs json.RawMessage            `json:"modelInputs,omitempty"`
 }
 
 // RunConfigurationPlanRequest asks for the launch of saved configuration

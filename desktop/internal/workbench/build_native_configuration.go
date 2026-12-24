@@ -15,11 +15,12 @@ import (
 )
 
 type nativeConfigPublished struct {
-	project         *project
-	projectKey      string
-	trusted         bool
-	optionsRevision uint64
-	instances       map[string]buildInstance
+	project             *project
+	projectKey          string
+	trusted             bool
+	optionsRevision     uint64
+	modelInputRevisions map[string]uint64
+	instances           map[string]buildInstance
 }
 
 type buildNativeConfigHost struct {
@@ -39,6 +40,7 @@ func (a *App) workspaceBuildNativeConfigs(p *project) ([]settingswindow.Workspac
 	rev := p.build.optionsRevision
 	var out []settingswindow.WorkspaceBuildNativeConfig
 	var byID map[string]buildInstance
+	var inputRevs map[string]uint64
 	for i := range p.build.instances {
 		instance := p.build.instances[i]
 		if !instance.System.NativeConfiguration {
@@ -46,25 +48,30 @@ func (a *App) workspaceBuildNativeConfigs(p *project) ([]settingswindow.Workspac
 		}
 		if byID == nil {
 			byID = make(map[string]buildInstance)
+			inputRevs = make(map[string]uint64)
 		}
+		inputRev := p.buildModelInputRevision(instance)
 		byID[instance.ID] = instance
+		inputRevs[instance.ID] = inputRev
 		out = append(out, settingswindow.WorkspaceBuildNativeConfig{
-			InstanceID:      instance.ID,
-			PluginID:        instance.PluginID,
-			BuildSystemID:   instance.BuildSystemID,
-			Name:            buildSystemName(&instance),
-			Root:            buildRootDetail(&instance),
-			ProjectKey:      projectKey,
-			OptionsRevision: rev,
-			Trusted:         trusted,
+			InstanceID:         instance.ID,
+			PluginID:           instance.PluginID,
+			BuildSystemID:      instance.BuildSystemID,
+			Name:               buildSystemName(&instance),
+			Root:               buildRootDetail(&instance),
+			ProjectKey:         projectKey,
+			OptionsRevision:    rev,
+			ModelInputRevision: inputRev,
+			Trusted:            trusted,
 		})
 	}
 	return out, &nativeConfigPublished{
-		project:         p,
-		projectKey:      projectKey,
-		trusted:         trusted,
-		optionsRevision: rev,
-		instances:       byID,
+		project:             p,
+		projectKey:          projectKey,
+		trusted:             trusted,
+		optionsRevision:     rev,
+		modelInputRevisions: inputRevs,
+		instances:           byID,
 	}
 }
 
@@ -84,8 +91,10 @@ func (h buildNativeConfigHost) IsBuildNativeConfigurationStale(session settingsw
 	if pub.projectKey != session.Target.ProjectKey || pub.optionsRevision != session.Target.OptionsRevision || pub.trusted != session.Target.Trusted {
 		return true
 	}
-	_, ok := pub.instances[session.Target.InstanceID]
-	return !ok
+	if _, ok := pub.instances[session.Target.InstanceID]; !ok {
+		return true
+	}
+	return pub.modelInputRevisions[session.Target.InstanceID] != session.Target.ModelInputRevision
 }
 
 func (h buildNativeConfigHost) ReadBuildNativeConfiguration(ctx context.Context, instanceID string, allowProjectTool, userInitiated bool) (settingswindow.BuildNativeConfigSession, error) {
@@ -133,14 +142,16 @@ func (h buildNativeConfigHost) logCaptureWarnings(ctx context.Context, warnings 
 }
 
 type nativeConfigCallSnapshot struct {
-	project         *project
-	projectKey      string
-	instance        buildInstance
-	optionsRevision uint64
-	trusted         bool
-	kernel          Kernel
-	messages        i18n.BuildMessages
-	pluginsRoot     string
+	project            *project
+	projectKey         string
+	instance           buildInstance
+	optionsRevision    uint64
+	modelInputRevision uint64
+	modelInputCapture  buildModelInputCapture
+	trusted            bool
+	kernel             Kernel
+	messages           i18n.BuildMessages
+	pluginsRoot        string
 }
 
 func (h buildNativeConfigHost) snapshot(ctx context.Context, instanceID string) (nativeConfigCallSnapshot, error) {
@@ -156,22 +167,28 @@ func (h buildNativeConfigHost) snapshot(ctx context.Context, instanceID string) 
 			p.nativeConfigID = a.nativeConfigProjectSeq
 		}
 		var found buildInstance
+		var inputCapture buildModelInputCapture
+		var inputRev uint64
 		if inst := p.buildInstanceByID(instanceID); inst != nil {
 			found = *inst
+			inputCapture = p.captureBuildModelInputs(found)
+			inputRev = inputCapture.revision
 		}
 		pluginsRoot := ""
 		if a.plugins != nil {
 			pluginsRoot = a.plugins.Root
 		}
 		reply <- nativeConfigCallSnapshot{
-			project:         p,
-			projectKey:      fmt.Sprintf("project-%d", p.nativeConfigID),
-			instance:        found,
-			optionsRevision: p.build.optionsRevision,
-			trusted:         p.trust.allowed(),
-			kernel:          a.kernel,
-			messages:        a.text.Build,
-			pluginsRoot:     pluginsRoot,
+			project:            p,
+			projectKey:         fmt.Sprintf("project-%d", p.nativeConfigID),
+			instance:           found,
+			optionsRevision:    p.build.optionsRevision,
+			modelInputRevision: inputRev,
+			modelInputCapture:  inputCapture,
+			trusted:            p.trust.allowed(),
+			kernel:             a.kernel,
+			messages:           a.text.Build,
+			pluginsRoot:        pluginsRoot,
 		}
 	})
 	select {
@@ -211,20 +228,33 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
+	boundCtx, releaseInputs, _, err := bindBuildModelInputs(ctx, snap.modelInputCapture)
+	if err != nil {
+		return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
+	}
+	defer releaseInputs()
+	modelInputs, err := resolveBuildModelInputs(boundCtx, snap.kernel, snap.modelInputCapture)
+	if err != nil {
+		if errors.Is(err, errBuildModelInputsRevoked) {
+			return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
+		}
+		return settingswindow.BuildNativeConfigSession{}, err
+	}
 	if !snap.trusted {
 		// Let Core issue BuildUntrustedWorkspace before resolving or probing any build tool.
-		_, planErr := snap.kernel.PlanBuildConfiguration(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildPlanRequest{
+		_, planErr := snap.kernel.PlanBuildConfiguration(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildPlanRequest{
 			Root:               snap.instance.Root,
 			Options:            snap.instance.Options,
 			PluginDirectory:    snap.instance.PackageDirectory,
 			WorkspaceRoot:      snap.project.root,
+			ModelInputs:        modelInputs,
 			ProjectCodeAllowed: false,
 		})
 		if planErr != nil {
 			return settingswindow.BuildNativeConfigSession{}, planErr
 		}
 	}
-	execution, err := h.resolveTool(ctx, snap, allowProjectTool)
+	execution, err := h.resolveTool(boundCtx, snap, allowProjectTool)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
@@ -239,33 +269,37 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 		PluginDirectory:         snap.instance.PackageDirectory,
 		WorkspaceStateDirectory: canonicalStateDir,
 		WorkspaceRoot:           snap.project.root,
+		ModelInputs:             modelInputs,
 		ProjectCodeAllowed:      snap.trusted,
 	}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
-	plan, err := snap.kernel.PlanBuildConfiguration(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, request)
+	plan, err := snap.kernel.PlanBuildConfiguration(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, request)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	if plan.Provider == nil {
 		return settingswindow.BuildNativeConfigSession{}, errors.New("build system answered with a command plan")
 	}
-	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	client, err := h.app.buildProvider(ctx, snap.kernel, snap.project, snap.instance)
+	client, err := h.app.buildProvider(boundCtx, snap.kernel, snap.project, snap.instance)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	rawResult, err := runBuildProviderOperation(ctx, client, plan.Provider, buildRequestTimeout)
+	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	decoded, err := snap.kernel.DecodeBuildConfiguration(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, rawResult)
+	if !snap.modelInputCapture.isCurrent() {
+		return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
+	}
+	decoded, err := snap.kernel.DecodeBuildConfiguration(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, rawResult)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
@@ -273,47 +307,61 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	captured, err := buildconfig.CaptureSnapshot(ctx, decoded, protected)
+	captured, err := buildconfig.CaptureSnapshot(boundCtx, decoded, protected)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	h.logCaptureWarnings(ctx, captured.Warnings)
-	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+	h.logCaptureWarnings(boundCtx, captured.Warnings)
+	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	return settingswindow.BuildNativeConfigSession{
 		Target: settingswindow.WorkspaceBuildNativeConfig{
-			InstanceID:      snap.instance.ID,
-			PluginID:        snap.instance.PluginID,
-			BuildSystemID:   snap.instance.BuildSystemID,
-			Name:            buildSystemName(&snap.instance),
-			Root:            buildRootDetail(&snap.instance),
-			ProjectKey:      snap.projectKey,
-			OptionsRevision: snap.optionsRevision,
-			Trusted:         snap.trusted,
+			InstanceID:         snap.instance.ID,
+			PluginID:           snap.instance.PluginID,
+			BuildSystemID:      snap.instance.BuildSystemID,
+			Name:               buildSystemName(&snap.instance),
+			Root:               buildRootDetail(&snap.instance),
+			ProjectKey:         snap.projectKey,
+			OptionsRevision:    snap.optionsRevision,
+			ModelInputRevision: snap.modelInputRevision,
+			Trusted:            snap.trusted,
 		},
 		Captured: captured,
 	}, nil
 }
 
 func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.BuildNativeConfigSession, edits core.BuildConfigurationEdits) (settingswindow.BuildNativeConfigSession, error) {
-	if err := h.verifyCurrent(ctx, session.Target.ProjectKey, session.Target.InstanceID, session.Target.OptionsRevision, session.Target.Trusted); err != nil {
+	if err := h.verifyCurrent(ctx, session.Target.ProjectKey, session.Target.InstanceID, session.Target.OptionsRevision, session.Target.ModelInputRevision, session.Target.Trusted); err != nil {
 		return session, err
 	}
 	snap, err := h.snapshot(ctx, session.Target.InstanceID)
 	if err != nil {
 		return session, err
 	}
-	if snap.projectKey != session.Target.ProjectKey || snap.optionsRevision != session.Target.OptionsRevision || snap.trusted != session.Target.Trusted {
+	if snap.projectKey != session.Target.ProjectKey || snap.optionsRevision != session.Target.OptionsRevision || snap.modelInputRevision != session.Target.ModelInputRevision || snap.trusted != session.Target.Trusted {
 		return session, buildconfig.ErrStale
 	}
+	boundCtx, releaseInputs, _, err := bindBuildModelInputs(ctx, snap.modelInputCapture)
+	if err != nil {
+		return session, buildconfig.ErrStale
+	}
+	defer releaseInputs()
+	modelInputs, err := resolveBuildModelInputs(boundCtx, snap.kernel, snap.modelInputCapture)
+	if err != nil {
+		if errors.Is(err, errBuildModelInputsRevoked) {
+			return session, buildconfig.ErrStale
+		}
+		return session, err
+	}
 	if !snap.trusted {
-		_, planErr := snap.kernel.PlanBuildConfigurationEdit(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildConfigurationEditPlanRequest{
+		_, planErr := snap.kernel.PlanBuildConfigurationEdit(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildConfigurationEditPlanRequest{
 			BuildPlanRequest: core.BuildPlanRequest{
 				Root:               snap.instance.Root,
 				Options:            snap.instance.Options,
 				PluginDirectory:    snap.instance.PackageDirectory,
 				WorkspaceRoot:      snap.project.root,
+				ModelInputs:        modelInputs,
 				ProjectCodeAllowed: false,
 			},
 			Snapshot: session.Captured.Snapshot,
@@ -328,7 +376,7 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 		return session, err
 	}
 	stateDir := buildStateDirectory(snap.pluginsRoot, snap.project.root, snap.instance)
-	staging, err := buildconfig.Prepare(ctx, session.Captured, edits, stateDir, protected)
+	staging, err := buildconfig.Prepare(boundCtx, session.Captured, edits, stateDir, protected)
 	if err != nil {
 		return session, err
 	}
@@ -344,7 +392,7 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 		}
 	}()
 
-	execution, err := h.resolveTool(ctx, snap, true)
+	execution, err := h.resolveTool(boundCtx, snap, true)
 	if err != nil {
 		return session, err
 	}
@@ -356,6 +404,7 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 			WorkspaceStateDirectory: staging.CanonicalStateDir,
 			WorkspaceRoot:           snap.project.root,
 			OutputFile:              staging.OutputFile,
+			ModelInputs:             modelInputs,
 			ProjectCodeAllowed:      snap.trusted,
 		},
 		Snapshot: session.Captured.Snapshot,
@@ -364,28 +413,31 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
-	plan, err := snap.kernel.PlanBuildConfigurationEdit(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, request)
+	plan, err := snap.kernel.PlanBuildConfigurationEdit(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, request)
 	if err != nil {
 		return session, err
 	}
 	if plan.Provider == nil {
 		return session, errors.New("build system answered with a command plan")
 	}
-	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return session, err
 	}
-	client, err := h.app.buildProvider(ctx, snap.kernel, snap.project, snap.instance)
+	client, err := h.app.buildProvider(boundCtx, snap.kernel, snap.project, snap.instance)
 	if err != nil {
 		return session, err
 	}
-	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return session, err
 	}
-	rawResult, err := runBuildProviderOperation(ctx, client, plan.Provider, buildRequestTimeout)
+	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
 		return session, err
 	}
-	receipt, err := snap.kernel.DecodeBuildConfigurationEdit(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildConfigurationDecodeEditRequest{
+	if !snap.modelInputCapture.isCurrent() {
+		return session, buildconfig.ErrStale
+	}
+	receipt, err := snap.kernel.DecodeBuildConfigurationEdit(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildConfigurationDecodeEditRequest{
 		Snapshot: session.Captured.Snapshot,
 		Edits:    edits,
 		Result:   rawResult,
@@ -393,18 +445,18 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 	if err != nil {
 		return session, err
 	}
-	prepared, err := buildconfig.Complete(ctx, staging, receipt)
+	prepared, err := buildconfig.Complete(boundCtx, staging, receipt)
 	if err != nil {
 		return session, err
 	}
 	if prepared == nil {
 		return h.read(ctx, session.Target.InstanceID, true)
 	}
-	committed, commitErr := buildconfig.Commit(ctx, prepared, func() error {
+	committed, commitErr := buildconfig.Commit(boundCtx, prepared, func() error {
 		if h.IsBuildNativeConfigurationStale(session) {
 			return buildconfig.ErrStale
 		}
-		return ctx.Err()
+		return boundCtx.Err()
 	})
 	if commitErr != nil {
 		if committed {
@@ -433,7 +485,7 @@ func verifyReadBackRevision(captured buildconfig.CapturedSnapshot, sourceID, tar
 	return false
 }
 
-func (h buildNativeConfigHost) verifyCurrent(ctx context.Context, projectKey, instanceID string, optionsRevision uint64, trusted bool) error {
+func (h buildNativeConfigHost) verifyCurrent(ctx context.Context, projectKey, instanceID string, optionsRevision, modelInputRevision uint64, trusted bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -447,6 +499,9 @@ func (h buildNativeConfigHost) verifyCurrent(ctx context.Context, projectKey, in
 	if _, ok := pub.instances[instanceID]; !ok {
 		return buildconfig.ErrStale
 	}
+	if pub.modelInputRevisions[instanceID] != modelInputRevision {
+		return buildconfig.ErrStale
+	}
 	return nil
 }
 
@@ -455,15 +510,23 @@ func (h buildNativeConfigHost) invalidateInstanceAfterNativeConfigSave(p *projec
 		if a.project != p {
 			return
 		}
+		var slot core.BuildModelInputSlot
 		if inst := p.buildInstanceByID(instanceID); inst != nil {
 			inst.modelLoaded = false
 			inst.modelError = ""
 			inst.syncFingerprint = ""
 			inst.syncWatch = nil
 			inst.modelVersion++
+			if inst.System.ModelSharing {
+				inst.modelStale = true
+				slot = core.BuildModelInputSlot{PluginID: inst.PluginID, BuildSystemID: inst.BuildSystemID}
+			}
 		}
 		p.reloadBuildDependencies()
 		p.revokeBuildTests(instanceID)
+		if slot.PluginID != "" {
+			a.notifyModelInputProducerChanged(p, slot)
+		}
 	})
 }
 

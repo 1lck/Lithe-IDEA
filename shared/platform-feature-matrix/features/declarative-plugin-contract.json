@@ -5,7 +5,7 @@
   "capability": "安装声明式插件时核对宿主能力与权限，并按声明在独立进程中启动插件后端。",
   "owner": "Extensions",
   "verification": "用合成清单分别声明受支持和未支持的能力，核对安装准入；打开工作区触发后端，检查启停、版本切换、包内路径越界拒绝及关闭后的进程释放。",
-  "notes": "宿主只接入声明支持的能力和已注册的方法；keymapImportProviders（0）已接入受限临时快照（lithe/host/keymapImport/{listInputs,readChunk}）、lsp.startServer 协商、lsp.keymapImportRequest、keymap.planImportSources 与 keymap.decodeImport；只读构建模型输入、执行提供者及包信任能力仍未声明，不能将完整契约视为全部已实现。",
+  "notes": "宿主只接入声明支持的能力和已注册的方法；keymapImportProviders（0）已接入受限临时快照（lithe/host/keymapImport/{listInputs,readChunk}）、lsp.startServer 协商、lsp.keymapImportRequest、keymap.planImportSources 与 keymap.decodeImport；buildModelInputs（0）已接入 build.resolveModelInputs 与共享模型输入快照/撤销流程；执行提供者及包信任能力仍未声明，不能将完整契约视为全部已实现。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",

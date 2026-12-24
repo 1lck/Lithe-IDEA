@@ -26,15 +26,17 @@ import (
 
 // entrypointCandidate is one detected instance that may find an entrypoint in the file.
 type entrypointCandidate struct {
-	index    int
-	instance buildInstance
+	index        int
+	instance     buildInstance
+	inputCapture buildModelInputCapture
 }
 
 // entrypointFound is the entrypoint a candidate found, with the model project it starts in.
 type entrypointFound struct {
-	instance buildInstance
-	entry    core.BuildRunEntrypoint
-	project  core.BuildProject
+	instance     buildInstance
+	inputCapture buildModelInputCapture
+	entry        core.BuildRunEntrypoint
+	project      core.BuildProject
 }
 
 // performCurrentFileAction asks the build providers whose instance holds the open file for its
@@ -93,6 +95,9 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		a.runCurrentFileEditorAction(p, doc, action, nil)
 		return
 	}
+	for i := range candidates {
+		candidates[i].inputCapture = p.captureBuildModelInputs(candidates[i].instance)
+	}
 	if s.loading {
 		if s.currentFile {
 			s.pending = action
@@ -119,7 +124,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 	documentPath, revision := doc.path, doc.view.Revision()
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		found, err := a.findEntrypoint(ctx, p, kernel, candidates, file, action)
-		cancelled := errors.Is(ctx.Err(), context.Canceled)
+		cancelled := errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, errBuildModelInputsRevoked)
 		return func(a *App) {
 			s.findingEntrypoint = false
 			// log-exempt: 用户取消：项目关闭或请求取消后没有入口需要启动。
@@ -133,6 +138,10 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 				return
 			}
 			if found != nil {
+				if !found.inputCapture.isCurrent() {
+					// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期入口选择。
+					return
+				}
 				if s.loading {
 					if s.currentFile {
 						s.pending = action
@@ -249,10 +258,16 @@ func entrypointCandidates(instances []buildInstance, file string, action titleAc
 func (a *App) findEntrypoint(ctx context.Context, p *project, kernel Kernel, candidates []entrypointCandidate, file string, action titleAction) (*entrypointFound, error) {
 	var failures []error
 	for _, candidate := range candidates {
-		entries, err := a.runEntrypoints(ctx, p, kernel, candidate.instance, file)
+		entries, err := a.runEntrypoints(ctx, p, kernel, candidate.instance, file, candidate.inputCapture)
+		if errors.Is(err, errBuildModelInputsRevoked) {
+			return nil, err
+		}
 		if err != nil {
 			failures = append(failures, err)
 			continue
+		}
+		if !candidate.inputCapture.isCurrent() {
+			return nil, errBuildModelInputsRevoked
 		}
 		for _, entry := range entries {
 			if action == titleActionDebug {
@@ -262,7 +277,7 @@ func (a *App) findEntrypoint(ctx context.Context, p *project, kernel Kernel, can
 				}
 			}
 			if project, ok := buildProjectByPath(candidate.instance.Model, entry.Project.Path); ok {
-				return &entrypointFound{instance: candidate.instance, entry: entry, project: project}, nil
+				return &entrypointFound{instance: candidate.instance, inputCapture: candidate.inputCapture, entry: entry, project: project}, nil
 			}
 		}
 	}
@@ -270,30 +285,51 @@ func (a *App) findEntrypoint(ctx context.Context, p *project, kernel Kernel, can
 }
 
 // runEntrypoints plans, sends and decodes one instance's lithe/build/runEntrypoints request.
-func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, instance buildInstance, file string) ([]core.BuildRunEntrypoint, error) {
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, File: file, ProjectCodeAllowed: p.trust.allowed()}
-	plan, err := kernel.PlanBuildRunEntrypoints(ctx, instance.Manifest, instance.BuildSystemID, request)
+func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, instance buildInstance, file string, inputCapture buildModelInputCapture) ([]core.BuildRunEntrypoint, error) {
+	boundCtx, releaseInputs, _, err := bindBuildModelInputs(ctx, inputCapture)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseInputs()
+	modelInputs, err := resolveBuildModelInputs(boundCtx, kernel, inputCapture)
+	if err != nil {
+		return nil, err
+	}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, File: file, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
+	plan, err := kernel.PlanBuildRunEntrypoints(boundCtx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
 		return nil, err
 	}
 	if plan.Provider == nil {
 		return nil, errors.New("the build system answered with a command plan")
 	}
-	client, err := a.buildProvider(ctx, kernel, p, instance)
+	client, err := a.buildProvider(boundCtx, kernel, p, instance)
 	if err != nil {
 		return nil, err
 	}
-	operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
+	operation, err := client.Execute(boundCtx, plan.Provider.Method, plan.Provider.Params, int(buildRequestTimeout/time.Millisecond))
 	if err != nil {
 		return nil, err
 	}
-	result, err := operation.Wait(ctx)
+	stopCancel := attachBuildProviderCancel(boundCtx, client, operation)
+	defer stopCancel()
+	result, err := operation.Wait(boundCtx)
 	if err != nil {
 		return nil, err
 	}
-	return kernel.DecodeBuildRunEntrypoints(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeRunEntrypointsRequest{
-		Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, Result: result,
+	if !inputCapture.isCurrent() {
+		return nil, errBuildModelInputsRevoked
+	}
+	entries, err := kernel.DecodeBuildRunEntrypoints(boundCtx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeRunEntrypointsRequest{
+		Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, Result: result, ModelInputs: modelInputs,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if !inputCapture.isCurrent() {
+		return nil, errBuildModelInputsRevoked
+	}
+	return entries, nil
 }
 
 // entrypointContextSelectionRequest builds the Core context selection payload from the

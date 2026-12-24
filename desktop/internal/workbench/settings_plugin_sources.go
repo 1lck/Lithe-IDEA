@@ -160,6 +160,7 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 		messages  i18n.BuildMessages
 		project   *project
 		instances []buildInstance
+		captures  []buildModelInputCapture
 		loading   bool
 		failure   string
 	}
@@ -182,7 +183,12 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 			}
 			// Copy native handles on their owning thread. Their tool/options identities
 			// remain bound to this captured workspace generation.
-			reply <- captured{a.kernel, a.text.Build, p, append([]buildInstance(nil), p.build.instances...), p.build.loading, p.build.failed}
+			copied := append([]buildInstance(nil), p.build.instances...)
+			captures := make([]buildModelInputCapture, len(copied))
+			for i, inst := range copied {
+				captures[i] = p.captureBuildModelInputs(inst)
+			}
+			reply <- captured{a.kernel, a.text.Build, p, copied, captures, p.build.loading, p.build.failed}
 		})
 		select {
 		case current = <-reply:
@@ -212,17 +218,24 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 			return result, err
 		}
 	}
-	for _, instance := range current.instances {
+	for i, instance := range current.instances {
 		if instance.PluginID != plan.PluginID || instance.BuildSystemID != plan.BuildSystemID {
 			continue
+		}
+		var capture buildModelInputCapture
+		if i < len(current.captures) {
+			capture = current.captures[i]
 		}
 		execution, err := s.app.resolveBuildExecutableWithTools(ctx, current.kernel, current.project, instance, current.messages, nil)
 		if err != nil {
 			return result, err
 		}
-		model, err := s.app.buildModel(ctx, current.project, instance, current.kernel, nil, current.messages, refresh, execution)
+		model, err := s.app.buildModelWithInputs(ctx, current.project, instance, current.kernel, nil, current.messages, refresh, capture, execution)
 		if err != nil {
 			return result, err
+		}
+		if !capture.isCurrent() {
+			return result, errBuildModelInputsRevoked
 		}
 		result.Builds = append(result.Builds, sourceEditorBuild{instance.Root, instance.Options, core.BuildTool{Executable: execution.Executable}, sourceEditorProjectModel{Projects: model.Projects}})
 	}

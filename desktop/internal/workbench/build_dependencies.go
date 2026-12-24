@@ -42,6 +42,10 @@ type buildDependencies struct {
 	rowsDirty  bool
 	// generation rejects a load a reload replaced.
 	generation uint64
+	// instanceID, cancel, and slots bind an in-flight dependency load to its producer inputs.
+	instanceID string
+	cancel     context.CancelFunc
+	slots      []core.BuildModelInputSlot
 }
 
 // buildDependencyKey names the tree of project (empty for the whole build) of instance.
@@ -56,7 +60,7 @@ func (a *App) dependenciesOf(p *project, instance *buildInstance, projectID stri
 	key := buildDependencyKey(instance.ID, projectID)
 	deps := p.build.dependencies[key]
 	if deps == nil {
-		deps = &buildDependencies{open: map[string]bool{}, rowsDirty: true}
+		deps = &buildDependencies{open: map[string]bool{}, rowsDirty: true, instanceID: instance.ID}
 		p.build.dependencies[key] = deps
 		a.loadBuildDependencies(p, instance, projectID, deps, false)
 	}
@@ -67,6 +71,11 @@ func (a *App) dependenciesOf(p *project, instance *buildInstance, projectID stri
 func (p *project) reloadBuildDependencies() {
 	for _, deps := range p.build.dependencies {
 		deps.generation++
+		if deps.cancel != nil {
+			cancel := deps.cancel
+			deps.cancel = nil
+			cancel()
+		}
 	}
 	p.build.dependencies = nil
 }
@@ -91,14 +100,45 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 	deps.loading, deps.failed = true, ""
 	deps.generation++
 	generation := deps.generation
+	if deps.cancel != nil {
+		deps.cancel()
+		deps.cancel = nil
+	}
 	captured := *instance
+	inputCapture := p.captureBuildModelInputs(captured)
+	deps.instanceID = captured.ID
+	deps.slots = inputCapture.slots
+	lifetime, cancel := context.WithCancel(p.ctx)
+	deps.cancel = cancel
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-		tree, err := a.buildDependencyTree(ctx, p, captured, coreKernel, kernel, selection, messages, refresh)
+		defer cancel()
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		unregister := context.AfterFunc(lifetime, stop)
+		defer unregister()
+		boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+		if bindErr != nil {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期依赖加载。
+			return func(a *App) {
+				if deps.generation != generation {
+					return
+				}
+				deps.loading = false
+				deps.cancel = nil
+			}
+		}
+		defer releaseInputs()
+		tree, err := a.buildDependencyTreeWithInputs(boundCtx, p, captured, coreKernel, kernel, selection, messages, refresh, inputCapture)
 		return func(a *App) {
 			if deps.generation != generation {
 				return
 			}
 			deps.loading = false
+			deps.cancel = nil
+			if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
+				// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期依赖加载结果。
+				return
+			}
 			if err != nil {
 				a.operationFailed("build_dependencies", err)
 				deps.failed = a.launchFailureText(err)
@@ -115,6 +155,10 @@ func (a *App) loadBuildDependencies(p *project, instance *buildInstance, project
 // records it as the plugin's lithe/build/dependencies operation, at the stages
 // buildCommandStage describes; a provider request is the plugin's own to log.
 func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildDependencyKernel, selection *core.BuildSelection, messages i18n.BuildMessages, refresh bool) (core.BuildDependencyTree, error) {
+	return a.buildDependencyTreeWithInputs(ctx, p, instance, execKernel, kernel, selection, messages, refresh, buildModelInputCapture{})
+}
+
+func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildDependencyKernel, selection *core.BuildSelection, messages i18n.BuildMessages, refresh bool, inputCapture buildModelInputCapture) (core.BuildDependencyTree, error) {
 	attempt := core.StartPluginAttempt(instance.PluginID, core.OperationBuildDependencies, core.OriginOf(ctx).Operation)
 	defer attempt.Abandon()
 	fail := func(stage core.PluginStage, err error) (core.BuildDependencyTree, error) {
@@ -124,6 +168,13 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 	// The declaration's source decides: a system with a provider process may still read its
 	// tree with a command, which needs the host's output file and the host's operation record.
 	provider := instance.System.Dependencies != nil && instance.System.Dependencies.Source == "provider"
+	modelInputs, err := resolveBuildModelInputs(ctx, execKernel, inputCapture)
+	if err != nil {
+		if provider {
+			return core.BuildDependencyTree{}, err
+		}
+		return fail(core.StagePlan, err)
+	}
 	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		if provider {
@@ -132,7 +183,7 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 		return fail(core.StageResolve, err)
 	}
 	// The package directory expands ${pluginDir} in a dependency command.
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, Project: selection, ProjectCodeAllowed: p.trust.allowed()}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, PluginDirectory: instance.PackageDirectory, WorkspaceRoot: p.root, Project: selection, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
 	decode := core.BuildDecodeDependenciesRequest{WorkspaceRoot: p.root, Root: instance.Root}
 	if selection != nil {
 		decode.Project = selection.Path
@@ -157,12 +208,24 @@ func (a *App) buildDependencyTree(ctx context.Context, p *project, instance buil
 		if err != nil {
 			return core.BuildDependencyTree{}, err
 		}
+		stopCancel := attachBuildProviderCancel(ctx, client, operation)
+		defer stopCancel()
 		result, err := operation.Wait(ctx)
 		if err != nil {
 			return core.BuildDependencyTree{}, err
 		}
+		if !inputCapture.isCurrent() {
+			return core.BuildDependencyTree{}, errBuildModelInputsRevoked
+		}
 		decode.Result = result
-		return kernel.DecodeBuildDependencies(ctx, instance.Manifest, instance.BuildSystemID, decode)
+		tree, err := kernel.DecodeBuildDependencies(ctx, instance.Manifest, instance.BuildSystemID, decode)
+		if err != nil {
+			return core.BuildDependencyTree{}, err
+		}
+		if !inputCapture.isCurrent() {
+			return core.BuildDependencyTree{}, errBuildModelInputsRevoked
+		}
+		return tree, nil
 	}
 	// A command may write its tree to a file the host allocates in the plugin's state.
 	state := buildStateDirectory(a.plugins.Root, p.root, instance)
