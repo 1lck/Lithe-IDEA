@@ -379,3 +379,172 @@ func TestMarketplaceRefreshesStalePluginsInTheBackground(t *testing.T) {
 		t.Fatalf("failed refresh: %d fetches, status=%v shown=%s reported=%d", calls.Load(), w.market.status, shown(), reported.Load())
 	}
 }
+
+func TestMarketplaceAggregateFetchesConcurrentlyAndPreservesOrder(t *testing.T) {
+	started := make(chan string, 3)
+	release := make(chan struct{})
+	waitBarrier := func(ctx context.Context, name string) error {
+		started <- name
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	errOfficial := errors.New("official failed")
+	run := aggregateRun([]namedRun{
+		{name: "", run: func(ctx context.Context) (marketResult, error) {
+			if err := waitBarrier(ctx, "community"); err != nil {
+				return marketResult{}, err
+			}
+			return marketResult{snapshot: marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{
+				{ID: "dup", Name: "Community Dup"},
+				{ID: "unrev", Name: "Community Unreviewed", Unreviewed: true},
+				{ID: "comm", Name: "Community Only"},
+			}}}}, nil
+		}},
+		{name: "official", run: func(ctx context.Context) (marketResult, error) {
+			if err := waitBarrier(ctx, "official"); err != nil {
+				return marketResult{}, err
+			}
+			return marketResult{}, errOfficial
+		}},
+		{name: "https://example.test/index.json", run: func(ctx context.Context) (marketResult, error) {
+			if err := waitBarrier(ctx, "custom"); err != nil {
+				return marketResult{}, err
+			}
+			return marketResult{snapshot: marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{
+				{ID: "dup", Name: "Custom Dup"},
+				{ID: "unrev", Name: "Custom Reviewed"},
+				{ID: "custom", Name: "Custom Only"},
+			}}}}, nil
+		}},
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan struct {
+		result marketResult
+		err    error
+	}, 1)
+	go func() {
+		res, err := run(ctx)
+		done <- struct {
+			result marketResult
+			err    error
+		}{res, err}
+	}()
+
+	seen := map[string]bool{}
+	for range 3 {
+		select {
+		case name := <-started:
+			seen[name] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("sources did not start concurrently; started=%v", seen)
+		}
+	}
+	close(release)
+
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("aggregateRun error = %v", got.err)
+	}
+	var ids []string
+	for _, p := range got.result.snapshot.Index.Plugins {
+		ids = append(ids, p.ID)
+	}
+	wantIDs := []string{"dup", "comm", "unrev", "custom"}
+	if fmt.Sprint(ids) != fmt.Sprint(wantIDs) {
+		t.Fatalf("merged IDs = %v, want %v", ids, wantIDs)
+	}
+	if got.result.snapshot.Index.Plugins[0].Name != "Community Dup" {
+		t.Fatalf("duplicate winner = %q, want Community Dup", got.result.snapshot.Index.Plugins[0].Name)
+	}
+	if got.result.snapshot.Index.Plugins[2].Name != "Custom Reviewed" {
+		t.Fatalf("reviewed plugin must beat unreviewed: got %q", got.result.snapshot.Index.Plugins[2].Name)
+	}
+	if len(got.result.failures) != 1 || got.result.failures[0].name != "official" || !errors.Is(got.result.failures[0].err, errOfficial) {
+		t.Fatalf("failures = %+v, want official failure", got.result.failures)
+	}
+}
+
+func TestMarketplaceAggregateBundledOfficialFallsBackQuietlyAndLogs(t *testing.T) {
+	remoteErr := errors.New("official remote timeout")
+	var mu sync.Mutex
+	var logged []error
+	w := newWindow(NewController(Options{
+		MarketplaceBundled: []core.MarketplacePlugin{
+			{ID: "dev.lithe.test.bundled", Name: "Bundled Official", Bundled: true},
+		},
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return indexOf("community.one"), nil
+		},
+		MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, remoteErr
+		},
+		MarketplaceError: func(err error) {
+			mu.Lock()
+			logged = append(logged, err)
+			mu.Unlock()
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	w.market.chooseSource(w.market.aggregateSource())
+	d := openWindow(t, w)
+	d.until("aggregate index", func() bool { return w.market.status == marketReady })
+	if len(w.market.failures) != 0 {
+		t.Fatalf("expected no source-unavailable banner when bundled official is present, got %+v", w.market.failures)
+	}
+	if _, ok := w.market.index["community.one"]; !ok {
+		t.Fatal("community plugin missing from aggregate")
+	}
+	if _, ok := w.market.index["dev.lithe.test.bundled"]; !ok {
+		t.Fatal("bundled official plugin missing from aggregate")
+	}
+	mu.Lock()
+	gotLogged := append([]error(nil), logged...)
+	mu.Unlock()
+	if len(gotLogged) != 1 || !errors.Is(gotLogged[0], remoteErr) {
+		t.Fatalf("logged errors = %v, want [%v]", gotLogged, remoteErr)
+	}
+}
+
+func TestMarketplaceAggregatePartialFailureLogsError(t *testing.T) {
+	remoteErr := errors.New("official unreachable")
+	var mu sync.Mutex
+	var logged []error
+	w := newWindow(NewController(Options{
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return indexOf("community.one"), nil
+		},
+		MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, remoteErr
+		},
+		MarketplaceError: func(err error) {
+			mu.Lock()
+			logged = append(logged, err)
+			mu.Unlock()
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	w.market.chooseSource(w.market.aggregateSource())
+	d := openWindow(t, w)
+	d.until("aggregate index", func() bool { return w.market.status == marketReady })
+	if len(w.market.failures) != 1 || w.market.failures[0].name != "official" {
+		t.Fatalf("failures = %+v, want official failure", w.market.failures)
+	}
+	mu.Lock()
+	gotLogged := append([]error(nil), logged...)
+	mu.Unlock()
+	if len(gotLogged) != 1 || !errors.Is(gotLogged[0], remoteErr) {
+		t.Fatalf("logged errors = %v, want [%v]", gotLogged, remoteErr)
+	}
+	w.market.chooseSource(0)
+	if len(w.market.failures) != 0 {
+		t.Fatalf("switching source left stale failures: %+v", w.market.failures)
+	}
+}

@@ -33,9 +33,10 @@ const (
 )
 
 var (
-	ErrIndexTooLarge  = errors.New("marketplace index exceeds the size limit")
-	ErrInvalidJSON    = errors.New("marketplace index is not valid JSON")
-	ErrUnsafeRedirect = errors.New("marketplace redirect is not a safe HTTPS URL")
+	ErrIndexTooLarge       = errors.New("marketplace index exceeds the size limit")
+	ErrInvalidJSON         = errors.New("marketplace index is not valid JSON")
+	ErrUnsafeRedirect      = errors.New("marketplace redirect is not a safe HTTPS URL")
+	emptyOfficialIndexJSON = json.RawMessage(`{"schemaVersion":0,"plugins":[]}`)
 )
 
 // Evaluator is the shared Core marketplace contract, supplied by core.Client.
@@ -194,9 +195,11 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 		}
 		return files, nil
 	}
-	if input != CommunityRepositoryURL || !s.mirror.Enabled {
+	isMirrored := input == CommunityRepositoryURL || input == OfficialIndexURL
+	if !isMirrored || !s.mirror.Enabled {
 		return fetchGitHub(ctx)
 	}
+	cnbIndexURL := CNBCommunityIndexURL
 	fetchCNB := func(callCtx context.Context) (indexFiles, error) {
 		callCtx, cancel := context.WithCancel(callCtx)
 		defer cancel()
@@ -206,6 +209,22 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 			return indexFiles{}, err
 		}
 		return indexFiles{index: data, unreviewed: unreviewed(), deltasURL: CNBCommunityDeltasURL}, nil
+	}
+	if input == OfficialIndexURL {
+		cnbIndexURL = CNBOfficialIndexURL
+		fetchCNB = func(callCtx context.Context) (indexFiles, error) {
+			data, _, err := s.fetchJSON(callCtx, CNBOfficialIndexURL)
+			if err == httpStatusError(http.StatusNotFound) {
+				// The CNB mirror currently hosts release assets without mirroring the source tree.
+				// A reachable 404 means no remote official index is published there; bundled
+				// official plugins are merged separately by the settings page.
+				return indexFiles{index: emptyOfficialIndexJSON}, nil
+			}
+			if err != nil {
+				return indexFiles{}, err
+			}
+			return indexFiles{index: data}, nil
+		}
 	}
 
 	mode, _ := s.mirrorPolicy()
@@ -225,7 +244,7 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 		if ctx.Err() != nil {
 			return indexFiles{}, ctx.Err()
 		}
-		s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityIndexURL, err))
+		s.reportFallback(ctx, fmt.Errorf("read %s: %w", cnbIndexURL, err))
 		files, ghErr := fetchGitHub(ctx)
 		if ghErr != nil {
 			return indexFiles{}, errors.Join(err, ghErr)
@@ -277,8 +296,8 @@ func (s *Service) FetchRecommendationBundle(ctx context.Context, input string, k
 	if source.RecommendationsURL == "" {
 		return RecommendationBundle{}, false, nil
 	}
-	if input == CommunityRepositoryURL && s.mirror.Enabled {
-		return s.fetchCommunityRecommendationBundle(ctx, input, source, kind)
+	if (input == CommunityRepositoryURL || input == OfficialIndexURL) && s.mirror.Enabled {
+		return s.fetchMirroredRecommendationBundle(ctx, input, source, kind)
 	}
 	pinned := s.pin(ctx, input, source)
 	recBody, err := s.fetchPinned(ctx, source.RecommendationsURL, pinnedRecommendations(pinned))
@@ -306,7 +325,13 @@ type communityRecFetch struct {
 	recs  []byte
 }
 
-func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input string, source core.MarketplaceSource, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+func (s *Service) fetchMirroredRecommendationBundle(ctx context.Context, input string, source core.MarketplaceSource, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+	cnbRecURL, cnbIndexURL := CNBCommunityRecommendationsURL, CNBCommunityIndexURL
+	allowMissingCNBIndex := false
+	if input == OfficialIndexURL {
+		cnbRecURL, cnbIndexURL = CNBOfficialRecommendationsURL, CNBOfficialIndexURL
+		allowMissingCNBIndex = true
+	}
 	fetchGitHub := func(callCtx context.Context) (communityRecFetch, error) {
 		pinned := s.pin(callCtx, input, source)
 		recBody, err := s.fetchPinned(callCtx, source.RecommendationsURL, pinnedRecommendations(pinned))
@@ -323,14 +348,18 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 		return communityRecFetch{found: true, index: indexBody, recs: recBody}, nil
 	}
 	fetchCNB := func(callCtx context.Context) (communityRecFetch, error) {
-		recBody, _, err := s.fetchJSON(callCtx, CNBCommunityRecommendationsURL)
+		recBody, _, err := s.fetchJSON(callCtx, cnbRecURL)
 		if err != nil {
 			if err == httpStatusError(http.StatusNotFound) {
 				return communityRecFetch{found: false}, nil
 			}
 			return communityRecFetch{}, err
 		}
-		indexBody, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
+		indexBody, _, err := s.fetchJSON(callCtx, cnbIndexURL)
+		if allowMissingCNBIndex && err == httpStatusError(http.StatusNotFound) {
+			indexBody = emptyOfficialIndexJSON
+			err = nil
+		}
 		if err != nil {
 			return communityRecFetch{}, err
 		}
@@ -349,7 +378,7 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 		origin = buildinfo.DownloadSourceCNB
 		res, err = fetchCNB(ctx)
 		if err != nil && ctx.Err() == nil {
-			s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityRecommendationsURL, err))
+			s.reportFallback(ctx, fmt.Errorf("read %s: %w", cnbRecURL, err))
 			var ghErr error
 			res, ghErr = fetchGitHub(ctx)
 			if ghErr == nil {

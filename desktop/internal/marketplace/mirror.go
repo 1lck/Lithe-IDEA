@@ -25,6 +25,12 @@ const (
 	CNBCommunityRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-recommendations.json"
 	CNBCommunityUnreviewedURL      = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-unreviewed.json"
 	CNBCommunityReleaseBaseURL     = "https://cnb.cool/lithe-idea/Lithe-store/-/releases/download"
+	// CNBOfficialIndexURL and CNBOfficialRecommendationsURL mirror 1lck/Lithe-IDEA's
+	// official marketplace files on CNB. When the mirror repository only hosts release
+	// assets without these files yet, HTTP 404 is treated as an empty remote official
+	// index (bundled official plugins are merged separately by the settings page).
+	CNBOfficialIndexURL           = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/git/raw/main/Plugins/marketplace/index.json"
+	CNBOfficialRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/git/raw/main/Plugins/marketplace/recommendations.json"
 )
 
 // MirrorOptions controls built-in GitHub / CNB mirror selection for the community store.

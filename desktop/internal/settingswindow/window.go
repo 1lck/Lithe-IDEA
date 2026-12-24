@@ -700,6 +700,19 @@ func (w *window) reportMarket(ended bool, kept error) {
 	case w.market.status == marketFailed && w.ctrl.opts.MarketplaceError != nil:
 		w.ctrl.opts.MarketplaceError(w.market.err)
 	case w.market.status == marketReady:
+		if w.ctrl.opts.MarketplaceError != nil {
+			for _, failure := range w.market.failures {
+				if failure.err != nil {
+					w.ctrl.opts.MarketplaceError(failure.err)
+				}
+			}
+			for _, err := range w.market.backgroundErrors {
+				if err != nil {
+					w.ctrl.opts.MarketplaceError(err)
+				}
+			}
+			w.market.backgroundErrors = nil
+		}
 		if n := len(w.market.snapshot.Index.Rejected); n > 0 && w.ctrl.opts.MarketplaceRejected != nil {
 			w.ctrl.opts.MarketplaceRejected(n)
 		}
