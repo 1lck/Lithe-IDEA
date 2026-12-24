@@ -178,7 +178,7 @@ Viva 需要在自己的 fork 里补导出和导入一帧，以及把系统请求
 
 | 能力 | 状态 |
 | --- | --- |
-| 扩展点与依赖 | Core [#401](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/401) 与桌面端同一批 PR |
+| 扩展点与依赖 | Core [#401](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/401) 、桌面端 [#3472](https://github.com/1lck/Lithe-IDEA/pull/3472)，等待合入 |
 | 其余各项 | 未开始 |
 
 - 每个阶段做完就删掉宿主里对应的旧代码，不长期保留两套。
