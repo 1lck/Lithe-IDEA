@@ -23,6 +23,7 @@
       "desktop/internal/nativeplugin/terminal_process_sleep_test.go",
       "desktop/internal/nativeplugin/terminal_process_frame_test.go",
       "desktop/internal/nativeplugin/terminal_process_settings_test.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
       "desktop/internal/workbench/terminal_provider.go"
     ]
   },
@@ -44,6 +45,7 @@
       "desktop/internal/nativeplugin/terminal_process_sleep_test.go",
       "desktop/internal/nativeplugin/terminal_process_frame_test.go",
       "desktop/internal/nativeplugin/terminal_process_settings_test.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
       "desktop/internal/workbench/terminal_provider.go"
     ]
   },
@@ -65,6 +67,7 @@
       "desktop/internal/nativeplugin/terminal_process_sleep_test.go",
       "desktop/internal/nativeplugin/terminal_process_frame_test.go",
       "desktop/internal/nativeplugin/terminal_process_settings_test.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
       "desktop/internal/workbench/terminal_provider.go"
     ]
   }

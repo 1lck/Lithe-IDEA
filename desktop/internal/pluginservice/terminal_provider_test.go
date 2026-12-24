@@ -348,7 +348,7 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 		if err != nil || settings == nil {
 			t.Fatalf("OpenTerminalSettings: %v", err)
 		}
-		if _, inside := settings.(*nativeplugin.TerminalSettings); inside == (ownProcess && runtime.GOOS == "darwin") {
+		if _, inside := settings.(*nativeplugin.TerminalSettings); inside == ownProcess {
 			t.Fatalf("asked for an own process %v, got %T", ownProcess, settings)
 		}
 		if err := settings.Mount(); err != nil {
