@@ -63,6 +63,7 @@ type buildDetectionSnapshot struct {
 	pluginIgnoredPaths  []core.BuildPluginIgnoredPaths
 	backendTargets      []pluginservice.BuildBackendTarget
 	modelInputProducers map[string]buildModelInputProducer
+	executionProviders  []pluginservice.ExecutionProvider
 	diagErr             error
 	syncErr             error
 }
@@ -137,7 +138,11 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 		}
 		// log-exempt: 预期的缺失：工作区路径不存在时无法规范化，由后续构建检测错误上报。
 	}
-	plugins, pluginErr := a.plugins.BuildPlugins(ctx, entries)
+	installedSnapshot, readErr := a.plugins.ReadInstalled(ctx, entries)
+	plugins, buildErr := installedSnapshot.BuildPlugins()
+	executionProviders, execErr := installedSnapshot.ExecutionProviders()
+	pluginErr := errors.Join(readErr, buildErr, execErr)
+	snapshot.executionProviders = executionProviders
 	// The manifests carry their option text in the interface language from here on.
 	manifests := a.localizeBuildManifests(ctx, kernel, language, plugins)
 	byPlugin := make(map[string]pluginservice.BuildPlugin, len(plugins))

@@ -292,7 +292,7 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
-	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
+	rawResult, err := runBuildProviderOperation(boundCtx, h.app, snap.project, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
 		if !snap.modelInputCapture.isCurrent() {
 			return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
@@ -436,7 +436,7 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 	if err := h.verifyCurrent(boundCtx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.modelInputRevision, snap.trusted); err != nil {
 		return session, err
 	}
-	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
+	rawResult, err := runBuildProviderOperation(boundCtx, h.app, snap.project, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
 		if !snap.modelInputCapture.isCurrent() {
 			return session, buildconfig.ErrStale
@@ -542,17 +542,12 @@ func (h buildNativeConfigHost) invalidateInstanceAfterNativeConfigSave(p *projec
 	})
 }
 
-func runBuildProviderOperation(ctx context.Context, client *buildprovider.Client, req *core.BuildProviderRequest, timeout time.Duration) ([]byte, error) {
+func runBuildProviderOperation(ctx context.Context, a *App, p *project, client *buildprovider.Client, req *core.BuildProviderRequest, timeout time.Duration) ([]byte, error) {
 	operation, err := client.Execute(ctx, req.Method, req.Params, int(timeout/time.Millisecond))
 	if err != nil {
 		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() {
-		cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		// log-exempt: 取消尽力通知已结束或关闭的会话。
-		_ = client.Cancel(cancelCtx, operation)
-	})
+	stop := attachBuildProviderCancel(ctx, a, p, client, operation)
 	defer stop()
 	return operation.Wait(ctx)
 }

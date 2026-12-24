@@ -87,6 +87,13 @@ type testState struct {
 	last *testSelection
 	// generation rejects a result a newer run or selection replaced.
 	generation uint64
+
+	// Declarative executionProviders[].test discovery state (execution_providers.go).
+	declarativeItems   []declarativeTestItem
+	declarativeLoading bool
+	declarativeLoaded  bool
+	declarativeGen     uint64
+	declarativeCancel  context.CancelFunc
 }
 
 // testSelection is what one run asked for: the build instance and, narrowing
@@ -95,6 +102,7 @@ type testState struct {
 type testSelection struct {
 	runnerProject string
 	source        *pluginservice.NativeTestSource
+	declarative   *declarativeTestSelection
 	instanceID    string
 	project       *core.BuildSelection
 	target        *core.BuildSelection
@@ -123,6 +131,16 @@ func (s testSelection) scopeProject() string {
 
 // scope names the selection for the action log without carrying a path.
 func (s testSelection) scope() string {
+	if s.declarative != nil {
+		switch s.declarative.scope.Kind {
+		case "testCase":
+			return "case"
+		case "file":
+			return "suite"
+		default:
+			return "workspace"
+		}
+	}
 	switch {
 	case s.caseName != "":
 		return "case"
@@ -148,11 +166,15 @@ func buildModelProjectPaths(model core.BuildModel) []string {
 }
 
 func (s *testState) reset() {
+	if s.declarativeCancel != nil {
+		s.declarativeCancel()
+	}
 	*s = testState{
-		generation:    s.generation + 1,
-		selectedRow:   -1,
-		selectedGroup: -1,
-		selectedCase:  -1,
+		generation:     s.generation + 1,
+		declarativeGen: s.declarativeGen + 1,
+		selectedRow:    -1,
+		selectedGroup:  -1,
+		selectedCase:   -1,
 	}
 }
 
@@ -211,6 +233,10 @@ func (a *App) runTests(p *project) {
 	}
 	instance := p.testInstance()
 	if instance == nil {
+		if item, ok := p.firstDeclarativeWorkspaceTest(); ok {
+			a.startDeclarativeTest(p, item)
+			return
+		}
 		a.notifyInfo(a.text.Tests.NoSystems)
 		return
 	}
@@ -266,7 +292,19 @@ func (a *App) startTests(p *project, selection testSelection) {
 	var prevOutcomes []testOutcomeRecord
 	var outcomesRev uint64
 	independent := selection.source != nil && selection.source.Runner != ""
-	if !independent {
+	declarative := selection.declarative != nil
+	if declarative {
+		current, ok := p.declarativeTestProviderByID(selection.declarative.pluginID, selection.declarative.languageID)
+		if !ok {
+			a.notifyInfo(a.text.Tests.NoSystems)
+			return
+		}
+		refreshed := *selection.declarative
+		refreshed.languageID = current.LanguageID
+		refreshed.manifest = current.Manifest
+		refreshed.frameworkID = current.FrameworkID
+		selection.declarative = &refreshed
+	} else if !independent {
 		instance := p.buildInstanceByID(selection.instanceID)
 		if instance == nil || instance.System.Test == nil {
 			a.notifyInfo(a.text.Tests.NoSystems)
@@ -314,6 +352,8 @@ func (a *App) startTests(p *project, selection testSelection) {
 		var publish func(*App)
 		if independent {
 			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
+		} else if declarative {
+			publish = a.executeDeclarativeTestRun(ctx, kernel, p, selection, generation)
 		} else {
 			boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
 			if bindErr != nil {
@@ -664,8 +704,12 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 		return
 	}
 	a.completePluginTest(p, "error")
-	p.tests.failed = a.text.Tests.ResultsUnavailable(err.Error())
-	p.tests.status = a.text.Tests.ResultsUnavailable(err.Error())
+	display := err.Error()
+	if errors.Is(err, errDeclarativeOutsideWorkspace) {
+		display = i18n.Shared(a.language(), "desktop.build.outsideWorkspace")
+	}
+	p.tests.failed = a.text.Tests.ResultsUnavailable(display)
+	p.tests.status = a.text.Tests.ResultsUnavailable(display)
 	a.operationFailed("tests", err)
 }
 
@@ -701,6 +745,9 @@ func (a *App) stopTestsForProject(p *project) {
 	}
 	if p.tests.cancel != nil {
 		p.tests.cancel()
+	}
+	if p.tests.declarativeCancel != nil {
+		p.tests.declarativeCancel()
 	}
 	if p.tests.release != nil {
 		p.tests.release()
