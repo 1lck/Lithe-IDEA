@@ -190,6 +190,22 @@ func (c *Client) Close(ctx context.Context, session string) error {
 	return c.core.Execute(ctx, "agents.close", map[string]any{"session": session}, nil)
 }
 
+// IdleClose is Core's answer to CloseIdle. A session that goes on says why in Reason, and
+// RetryAfterMilliseconds is when to ask again, when Core knows.
+type IdleClose struct {
+	Closed                 bool   `json:"closed"`
+	Reason                 string `json:"reason"`
+	RetryAfterMilliseconds int64  `json:"retryAfterMilliseconds"`
+}
+
+// CloseIdle ends a session nobody has used for idle, when the agent can go on with it later and
+// nothing it does or started is cut short. Core decides that; the answer says whether it did.
+func (c *Client) CloseIdle(ctx context.Context, session string, idle time.Duration) (IdleClose, error) {
+	var answer IdleClose
+	err := c.core.Execute(ctx, "agents.close", map[string]any{"session": session, "idleMilliseconds": idle.Milliseconds()}, &answer)
+	return answer, err
+}
+
 // WaitEvents waits up to timeout for events after after. Replay is bounded by
 // count and bytes; current interaction snapshots and unacknowledged recoveries
 // remain available separately. Acknowledge only recoveries already restored.

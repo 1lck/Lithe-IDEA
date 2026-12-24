@@ -684,6 +684,10 @@ type settings struct {
 	// wait for permission approval or an answer (settings_agents.go, agents_attention.go).
 	// Absent defaults to status indicators on tabs and the Agent sidebar stripe button.
 	AgentAlertsMode string `json:"agentAlertsMode,omitempty"`
+	// AgentIdleMinutes is how long an Agent conversation stays unused before its CLI is closed
+	// until the user goes on with it, or "off" (settings_agents.go, agents_rest.go). Absent is
+	// Core's default.
+	AgentIdleMinutes string `json:"agentIdleMinutes,omitempty"`
 	// AgentVersionCheckOff turns off asking the agents' plugins for the newest version of each
 	// CLI when the AI management window's Agents page opens (settings_agents.go,
 	// ai_window_cli.go). The page then shows only what Core kept of an earlier check. Absent

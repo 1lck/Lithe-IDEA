@@ -111,14 +111,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 	if a.refuseAgent(p, "agents_start", func() { a.continueConversation(p, conversation, surface) }) {
 		return
 	}
-	var agent agents.CatalogAgent
-	found := false
-	for _, each := range a.agentsView.catalog {
-		if each.PluginID == pluginID && each.AgentID == agentID {
-			agent, found = each, true
-			break
-		}
-	}
+	agent, found := a.catalogAgent(pluginID, agentID)
 	if !found || !a.canStartSession(agent, sessionID) {
 		a.operationRejected("agents_start", "agent_unavailable")
 		return
@@ -128,12 +121,47 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 		return
 	}
 	a.performed("agents.history.continue", surface)
-	key := agentResumeKey(pluginID, agentID, sessionID)
-	a.agentsView.beginStart(key, true)
 	conversation.continuing = true
 	if conversation.history != nil {
 		conversation.history.continuing = true
 	}
+	a.resumeInPlace(p, conversation, agent, sessionID, func(a *App, err error) {
+		conversation.continuing = false
+		if conversation.history != nil {
+			conversation.history.continuing = false
+		}
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				a.agentStartFailed(agent, err)
+			}
+			return
+		}
+		// The session is read here from now on: its viewers that hold no draft close.
+		a.closeResumeViewers(agentResumeKey(pluginID, agentID, sessionID), text, attachments)
+		if conversation.canSendPrompt() {
+			a.sendPrompt(p, conversation, surface)
+		} else if strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0 {
+			conversation.sendWhenReady = true
+		}
+	})
+}
+
+// agentStartFailed says why agent did not start.
+func (a *App) agentStartFailed(agent agents.CatalogAgent, err error) {
+	a.operationFailed("agents_start", err)
+	if agentToolMissing(err) {
+		a.notifyAgentToolMissing(agent)
+		return
+	}
+	a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.startFailed", map[string]string{"agent": agent.DisplayName, "reason": a.agentFailure(err)}))
+}
+
+// resumeInPlace starts agent's CLI on sessionID and puts the conversation on it, keeping its rows,
+// its place and its draft. done runs on the window thread once the conversation is on the new CLI
+// or the start failed; it does not run when the user closed the conversation meanwhile.
+func (a *App) resumeInPlace(p *project, conversation *agentConversation, agent agents.CatalogAgent, sessionID string, done func(a *App, err error)) {
+	key := agentResumeKey(agent.PluginID, agent.AgentID, sessionID)
+	a.agentsView.beginStart(key, true)
 	kernel, service, root := a.agentKernel, a.plugins, p.root
 	base := append(loginenv.Environ(), a.terminalEnvironment(termview.Program{})...)
 	oldID, record := conversation.transcript.Session, conversation.history
@@ -168,20 +196,8 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 				return
 			}
 			a.agentsView.endStart(key)
-			conversation.continuing = false
-			if conversation.history != nil {
-				conversation.history.continuing = false
-			}
 			if err != nil {
-				if errors.Is(err, context.Canceled) {
-					return
-				}
-				a.operationFailed("agents_start", err)
-				if agentToolMissing(err) {
-					a.notifyAgentToolMissing(agent)
-					return
-				}
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.startFailed", map[string]string{"agent": agent.DisplayName, "reason": a.agentFailure(err)}))
+				done(a, err)
 				return
 			}
 			v := &a.agentsView
@@ -192,7 +208,13 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 				return
 			}
 			conversation.agent = agent
-			a.releaseConversationView(conversation)
+			if conversation.rest != nil {
+				// The user goes on typing in the same card while the CLI starts, so only the
+				// view that ended with the last one goes.
+				a.releaseAgentView(conversation.transcript.Session)
+			} else {
+				a.releaseConversationView(conversation)
+			}
 			next := agents.NewTranscript(session, agent.PluginID, agent.AgentID)
 			next.Install(update)
 			conversation.cliPath, conversation.cliUpdateNotice = path, 0
@@ -214,13 +236,7 @@ func (a *App) continueConversation(p *project, conversation *agentConversation, 
 				v.rewind, v.rewinding = probe, true
 			}
 			a.pumpAgentEvents(p)
-			// The session is read here from now on: its viewers that hold no draft close.
-			a.closeResumeViewers(key, text, attachments)
-			if conversation.canSendPrompt() {
-				a.sendPrompt(p, conversation, surface)
-			} else if strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0 {
-				conversation.sendWhenReady = true
-			}
+			done(a, nil)
 		}
 	})
 }
@@ -592,7 +608,8 @@ func (a *App) sendReadyPrompts() {
 			conversation.resumeAfterPage = ""
 			a.continueConversation(p, conversation, surface)
 		}
-		if conversation.sendWhenReady && conversation.canSendPrompt() {
+		a.advanceAgentRest(p, conversation)
+		if conversation.rest == nil && conversation.sendWhenReady && conversation.canSendPrompt() {
 			conversation.sendWhenReady = false
 			a.sendPrompt(p, conversation, surfaceButton)
 		}

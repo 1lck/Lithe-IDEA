@@ -20,6 +20,7 @@ type fakeAgentSessions struct {
 	alerts     []string
 	checks     []bool
 	keyStorage []string
+	idle       []string
 }
 
 func (f *fakeAgentSessions) State() AgentSessionsState {
@@ -57,6 +58,19 @@ func (f *fakeAgentSessions) SetAlertsMode(mode string) {
 	defer f.mu.Unlock()
 	f.alerts = append(f.alerts, mode)
 	f.state.AlertsMode = mode
+}
+
+func (f *fakeAgentSessions) SetIdleMinutes(minutes string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.idle = append(f.idle, minutes)
+	f.state.IdleMinutes = minutes
+}
+
+func (f *fakeAgentSessions) idleChoices() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.idle)
 }
 
 func (f *fakeAgentSessions) SetVersionCheck(on bool) {
@@ -204,6 +218,29 @@ func TestAgentsAlertsModeSelectorUpdatesChoice(t *testing.T) {
 	d.pump()
 	if got := loader.alertChoices(); len(got) != 4 || got[3] != defaultMode {
 		t.Fatalf("explicit Restore Defaults did not notify owner while state matched default: %v", got)
+	}
+}
+
+// The page shows Core's default as one, saves another choice, and Restore Defaults puts it back.
+func TestAgentsIdleMinutesSelectorUpdatesChoice(t *testing.T) {
+	loader := &fakeAgentSessions{state: AgentSessionsState{Loaded: true}}
+	w := newWindow(NewController(Options{Agents: loader}), Values{})
+	w.sess.page = pageAgents
+	d := openWindow(t, w)
+	lang := w.marketLanguage()
+	byDefault := defaultWorkbenchPreferences(t).AgentIdleMinutes.Default
+	shownDefault := i18n.SharedFormat(lang, "desktop.agents.settings.idleMinutesDefault", map[string]string{"minutes": byDefault})
+	never := i18n.Shared(lang, "desktop.agents.settings.idleNever")
+	if !slices.Contains(agentIdleChoices, byDefault) || !d.text(shownDefault) {
+		t.Fatalf("the default %q is not offered and shown", byDefault)
+	}
+	d.click(i18n.Shared(lang, "desktop.agents.settings.idleLabel"))
+	d.click(never)
+	d.until("the choice shown", func() bool { return d.text(never) && !d.text(shownDefault) })
+	d.click(w.text.Settings.RestoreDefaults)
+	d.until("the default shown", func() bool { return d.text(shownDefault) })
+	if got, want := loader.idleChoices(), []string{AgentIdleNever, byDefault}; !slices.Equal(got, want) {
+		t.Fatalf("choices = %v, want %v", got, want)
 	}
 }
 

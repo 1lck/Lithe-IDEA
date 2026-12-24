@@ -369,6 +369,10 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		// (library_batch.go, library_found_view.go).
 		"desktop.aiWindow.library.environment.confirmRemoveManyTitle": true,
 		"desktop.aiWindow.library.found.environment":                  true,
+
+		// Idle minutes: the choices start at 5 (settingswindow/agents_model.go, agentIdleChoices).
+		"desktop.agents.settings.idleMinutes":        true,
+		"desktop.agents.settings.idleMinutesDefault": true,
 	}
 
 	enUS := sharedCatalogs["en-US"]
