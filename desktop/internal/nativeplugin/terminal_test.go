@@ -20,7 +20,7 @@ func terminalFixture(t *testing.T, fixture string, flags ...string) TerminalOpti
 	t.Helper()
 	o := compileNative(t, t.TempDir(), fixture, flags...)
 	return TerminalOptions{
-		Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID,
+		Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID, Execution: o.Execution,
 		Selection: TerminalSelection{Provider: "test", Variant: "prefix", Session: "managed", Surface: "canvas"},
 		Wake:      func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
 	}
@@ -79,7 +79,7 @@ func TestTerminalAdmission(t *testing.T) {
 			t.Fatal("invalid selection reached loader")
 		}
 	}
-	plain := Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID, Surface: "terminal:test"}
+	plain := Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID, Surface: "terminal:test", Execution: o.Execution}
 	if _, err := Open(t.Context(), plain); err == nil || Stats() != before {
 		t.Fatal("ordinary Open allowed terminal or rejected admission loaded code")
 	}
@@ -114,7 +114,7 @@ func TestTerminalVivaPreflight(t *testing.T) {
 			// Loading the same image as an ordinary view must neither require
 			// the private terminal export nor confer terminal compatibility.
 			view, err := Open(t.Context(), Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256,
-				PluginID: o.PluginID, Surface: "toolWindow:test"})
+				PluginID: o.PluginID, Surface: "toolWindow:test", Execution: o.Execution})
 			checkTerminal(t, err)
 			checkTerminal(t, view.Close())
 			cached := Stats()

@@ -33,11 +33,9 @@ type TerminalOptions struct {
 	Stream                             *TerminalStream
 	Wake                               func()
 	Emit                               func(json.RawMessage) TerminalStatus
-	// Executable is the running desktop's own. With it a stream terminal's
-	// library runs in a process started from it, where a crash cannot take the
-	// desktop down. Only ResolveAndOpenTerminal looks at it, and only where the
-	// platform has such a process.
-	Executable string
+	// Execution decides which terminal ResolveAndOpenTerminal opens. Only a
+	// stream terminal can be Isolated.
+	Execution Execution
 }
 
 // OpenedTerminal is a terminal wherever its library runs. After opening, all
@@ -178,7 +176,7 @@ func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
 	if o.Stream != nil {
 		cb.stream = *o.Stream
 	}
-	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
+	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}

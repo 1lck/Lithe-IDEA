@@ -44,6 +44,8 @@ type Kernel interface {
 	PlanPluginSettingsAction(context.Context, core.PluginSettingsActionRequest) (core.PluginSettingsActionPlan, error)
 	pluginhost.ManifestValidator
 	pluginbackend.Kernel
+	ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error)
+	NativeExecutionOptions(ctx context.Context, manifest json.RawMessage, isolable, trial []string) (core.NativeExecutionOptions, error)
 	InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error)
 	pluginsettings.Kernel
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
@@ -190,6 +192,7 @@ type Service struct {
 	now func() time.Time
 	// kernel reads what only Core can validate, such as a plugin's grammar.
 	kernel      Kernel
+	nativeTrial []string
 	preferences *store.Store
 	// lsMu guards the running plugin-owned language servers backends reach.
 	lsMu          sync.Mutex
@@ -269,6 +272,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		HostServices:        hostServices,
 		Credentials:         credentials.Default(),
 		kernel:              kernel,
+		nativeTrial:         nativeTrial(),
 		preferences:         preferences,
 		resources:           newHostResources(),
 		ledger:              ledger,

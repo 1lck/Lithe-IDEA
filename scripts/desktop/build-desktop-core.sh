@@ -535,7 +535,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #401: plugin extension points and the dependencies they imply.
 # Core main #402, #403: channels between plugins and the event that keeps their backends running.
 # Core main #404, #405: programs a backend starts end with it; tools/resolve and the trust of a workspace context.
-PINNED_CORE_REVISION="9d1f0212be52734306c253eca7144a70f4635884"
+# Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
+PINNED_CORE_REVISION="a9608e35bf6f27ee1c278d09295bd1383b478ace"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

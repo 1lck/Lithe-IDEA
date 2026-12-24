@@ -521,7 +521,7 @@ func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error
 }
 
 func (o *TerminalOptions) startProcess(ctx context.Context, allowed TerminalFeatures, selection []byte) (*terminalLink, uint64, error) {
-	return startTerminalProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Executable, o.Wake,
+	return startTerminalProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake,
 		procOpen, allowed, o.RequiredFeatures, selection)
 }
 

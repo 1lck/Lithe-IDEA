@@ -20,8 +20,8 @@ func terminalSettingsFixture(t *testing.T, fixture string, flags ...string) Term
 		Package:  o.Package,
 		Library:  o.Library,
 		SHA256:   o.SHA256,
-		PluginID: o.PluginID,
-		Update:   func(json.RawMessage) TerminalStatus { return TerminalOK },
+		PluginID: o.PluginID, Execution: o.Execution,
+		Update: func(json.RawMessage) TerminalStatus { return TerminalOK },
 	}
 }
 

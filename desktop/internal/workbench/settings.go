@@ -182,6 +182,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		RevokeNativeTrust: func(id string) {
 			a.post(func(a *App) { a.revokeNativeTrust(id) })
 		},
+		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setNativeExecution(id, mode) })
+		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {
@@ -356,7 +359,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			if a.plugins == nil {
 				return nil, errors.New("plugin service unavailable")
 			}
-			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, terminalOwnProcess, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, func(patch json.RawMessage) nativeplugin.TerminalStatus {
 				if err := onUpdate(patch); errors.Is(err, context.Canceled) {
 					return nativeplugin.TerminalGone
 				} else if err != nil {

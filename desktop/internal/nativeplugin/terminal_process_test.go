@@ -84,7 +84,7 @@ func openProcessTerminal(t *testing.T, flags ...string) (*processTerminal, error
 	}
 	executable, err := os.Executable()
 	checkTerminal(t, err)
-	o.Executable = executable
+	o.Execution = Execution{Mode: Isolated, Executable: executable}
 	p, err := openTerminalProcess(t.Context(), o)
 	if err != nil {
 		return nil, err

@@ -46,7 +46,7 @@ func openSettingsPage(t *testing.T, own bool, flags ...string) *settingsPage {
 	if own {
 		executable, err := os.Executable()
 		checkTerminal(t, err)
-		o.Executable = executable
+		o.Execution = Execution{Mode: Isolated, Executable: executable}
 	}
 	o.Update = func(patch json.RawMessage) TerminalStatus {
 		p.patches = append(p.patches, string(patch))
@@ -280,7 +280,7 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	executable, err := os.Executable()
 	checkTerminal(t, err)
 	o := terminalSettingsFixture(t, "terminal_settings_process", "-DNO_SETTINGS")
-	o.Executable = executable
+	o.Execution = Execution{Mode: Isolated, Executable: executable}
 	if s, err := OpenTerminalSettings(t.Context(), o); s != nil || !errors.Is(err, ErrTerminalSettingsEntry) {
 		t.Fatal(err)
 	}
