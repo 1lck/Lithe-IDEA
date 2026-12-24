@@ -99,7 +99,7 @@ func TestDependencyModuleLifecycle(t *testing.T) {
 	bundleDir := os.Getenv("LITHE_TEST_MODULE_BUNDLE")
 	index, err := os.ReadFile(filepath.Join(bundleDir, "index.json"))
 	must(err)
-	dist, err := readDistribution(index, func() (string, error) { return bundleDir, nil })
+	dist, err := readDistribution(index, os.DirFS(bundleDir))
 	must(err)
 	root, project := t.TempDir(), t.TempDir()
 	must(os.WriteFile(filepath.Join(project, "go.mod"), []byte("module example.org/app\n\nrequire example.org/lib v1.3.5\nrequire golang.org/x/text v0.22.0\n"), 0600))

@@ -2,15 +2,16 @@
   "id": "plugin-detail-tabs",
   "area": "插件",
   "group": "插件管理",
-  "capability": "在插件详情查看概览、功能、设置、权限与程序、版本来源和更新日志，并从搜索框旁的漏斗面板按来源、状态、插件类型和 UI 类型（原生 UI、WebView、声明式 UI）筛选已安装插件。",
+  "capability": "在插件详情查看概览、功能、设置、权限与程序、版本来源和更新日志，看到只能在 Lithe 进程内运行的原生插件的标记，并从搜索框旁的漏斗面板按来源、状态、插件类型和 UI 类型（原生 UI、WebView、声明式 UI）筛选已安装插件。",
   "owner": "Plugin Platform",
-  "verification": "打开合成已安装插件，切换六个详情页，展开并复制程序声明；调整窗口宽度，点搜索框旁的漏斗打开筛选面板，核对每组选择后列表立即更新、多组条件同时生效、关闭面板后漏斗保持高亮、重置后恢复全部，用 / 命令也能选到各组的筛选；分别选择原生 UI、WebView 和声明式 UI，核对只在设置页或终端里绘制界面的插件也会列出、同时使用多种方式的插件在每一项都出现，并在概览里逐个显示 UI 类型标签；核对更新日志加载、无来源提示与失败重试。核对安装确认和权限与程序页中每项契约权限均有独立的中英文说明，搜索提供方应说明它可以接收全局搜索词并提供结果。分别查看 terminal.create 与 terminal.provide，确认后者说明可读取其终端会话的输入和输出，加载时仍需另行授权。",
+  "verification": "打开合成已安装插件，切换六个详情页，展开并复制程序声明；调整窗口宽度，点搜索框旁的漏斗打开筛选面板，核对每组选择后列表立即更新、多组条件同时生效、关闭面板后漏斗保持高亮、重置后恢复全部，用 / 命令也能选到各组的筛选；分别选择原生 UI、WebView 和声明式 UI，核对只在设置页或终端里绘制界面的插件也会列出、同时使用多种方式的插件在每一项都出现，并在概览里逐个显示 UI 类型标签；核对更新日志加载、无来源提示与失败重试。核对安装确认和权限与程序页中每项契约权限均有独立的中英文说明，搜索提供方应说明它可以接收全局搜索词并提供结果。分别查看 terminal.create 与 terminal.provide，确认后者说明可读取其终端会话的输入和输出，加载时仍需另行授权；window.show 说明为只能打开插件自己的窗口。",
   "notes": "更新日志依赖市场记录中的发布仓库；没有来源时显示原因，不能将本地包视为自带发布记录。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/installed_view.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
       "desktop/internal/settingswindow/installed_changelog.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/installed_view_test.go",
@@ -22,6 +23,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/installed_view.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
       "desktop/internal/settingswindow/installed_changelog.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/installed_view_test.go",
@@ -33,6 +35,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/settingswindow/installed_view.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
       "desktop/internal/settingswindow/installed_changelog.go",
       "desktop/internal/settingswindow/plugin_settings_view.go",
       "desktop/internal/settingswindow/installed_view_test.go",
