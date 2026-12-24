@@ -591,6 +591,9 @@ type eventFailure struct {
 	Details json.RawMessage
 }
 
+// Unwrap lets callers outside this package find the FunctionError, whose message is the plugin's own.
+func (e *eventFailure) Unwrap() error { return &e.FunctionError }
+
 func decodeEventError(raw json.RawMessage) *eventFailure {
 	var decoded struct {
 		Code       string          `json:"code"`

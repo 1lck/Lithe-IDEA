@@ -65,12 +65,15 @@ type workbenchPluginViewKernel struct {
 	cancels  []string
 	calls    []recordedViewCall
 	handler  func(call recordedViewCall, events chan core.BackendEvent)
+	// functions are the functions a started backend registers.
+	functions []string
 }
 
 func newWorkbenchPluginViewKernel() *workbenchPluginViewKernel {
 	return &workbenchPluginViewKernel{
 		testKernel: &testKernel{Client: core.NewClient()},
 		sessions:   make(map[string]chan core.BackendEvent),
+		functions:  []string{"explorer.draw"},
 	}
 }
 
@@ -80,7 +83,8 @@ func (k *workbenchPluginViewKernel) StartPluginBackend(_ context.Context, reques
 	k.starts++
 	sessionID := "session-" + request.PluginID + "-" + strconv.Itoa(k.starts)
 	events := make(chan core.BackendEvent, 32)
-	events <- core.BackendEvent{Type: "functionsChanged", Result: json.RawMessage(`{"functions":["explorer.draw"]}`)}
+	registered, _ := json.Marshal(map[string][]string{"functions": k.functions})
+	events <- core.BackendEvent{Type: "functionsChanged", Result: registered}
 	events <- core.BackendEvent{Type: "stateChanged", State: "ready"}
 	k.sessions[sessionID] = events
 	return core.PluginBackendStarted{SessionID: sessionID}, nil

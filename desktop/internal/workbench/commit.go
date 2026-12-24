@@ -64,6 +64,8 @@ type commitState struct {
 	pushAfter bool
 	// ai is the AI message generation of the commit area (aicommit.go).
 	ai aiCommitState
+	// action is the plugins' commit actions of the commit area (plugin_commit_actions.go).
+	action commitActionState
 	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
 	preCommitCheckState
 	// history is the commit message history of the commit area (commit_checks.go).
@@ -295,6 +297,8 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 		a.notify(a.text.Commit.EnterMessage)
 		return
 	}
+	// The message is settled: an action still writing one would put it into the next commit.
+	c.action.stop()
 	if a.checkCommit(p, t, request, push && !dialog) {
 		return
 	}

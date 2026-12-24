@@ -80,6 +80,7 @@ func (a *App) commitPageView() {
 			func() ui.Box { return a.drawCommitAreaWithFocus(p, &v.focus) })
 	})
 	a.drawGeneratedMessageConfirm(p)
+	a.drawCommitOfferConfirm(p)
 	a.drawChangeListDialog(p)
 }
 
@@ -476,6 +477,7 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			}
 			if area.lists {
 				a.drawGenerateCommitButton(p)
+				a.drawCommitActions(p)
 			}
 			ui.Spacer()
 			a.drawCommitOptions(p, cs, area.lists)
