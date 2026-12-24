@@ -428,8 +428,9 @@ type commitArea struct {
 	focus  *bool
 }
 
-// drawCommitAreaOf declares the commit area of area: amend, the staged count, the message, how
-// the last run ended, the buttons that commit, and commit and push, and the commit options.
+// drawCommitAreaOf declares the commit area of area: amend, the staged count, the plugins' message
+// actions and the message history, the message, how the last run ended, the buttons that commit, and
+// commit and push, and the commit options.
 func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 	cs, t := area.target.state, a.text.Commit
 	return ui.Column().FillWidth().Clip().Pad(8).Gap(6).Children(func() {
@@ -437,6 +438,9 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			ui.Checkbox(&cs.amend, t.Amend).Disabled(cs.busy)
 			ui.Spacer()
 			ui.Text(t.Staged(area.staged)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			if area.lists {
+				a.drawCommitActions(p)
+			}
 			a.drawCommitHistory(p, area.target)
 		})
 		if area.lists && p.otherStaged() {
@@ -477,7 +481,6 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			}
 			if area.lists {
 				a.drawGenerateCommitButton(p)
-				a.drawCommitActions(p)
 			}
 			ui.Spacer()
 			a.drawCommitOptions(p, cs, area.lists)

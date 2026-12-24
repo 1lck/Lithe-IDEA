@@ -8,12 +8,12 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// commitActionButtons is the most plugin actions with a button of their own beside the commit
-// buttons. With more, the last button opens a menu of the rest, so the row fits a narrow panel.
+// commitActionButtons is the most plugin actions with a button of their own over the commit
+// message. With more, the last button opens a menu of the rest, so the row fits a narrow panel.
 const commitActionButtons = 3
 
-// drawCommitActions declares the plugins' buttons beside the commit buttons. The one that runs
-// shows a spinner and cancels.
+// drawCommitActions declares the plugins' buttons over the commit message, before the message
+// history. The one that runs shows a spinner and cancels.
 func (a *App) drawCommitActions(p *project) {
 	actions, lang := a.commitActionsOf(p), a.language()
 	if len(actions) == 0 {
