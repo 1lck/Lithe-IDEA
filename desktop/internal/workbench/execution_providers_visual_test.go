@@ -32,7 +32,7 @@ func TestVisualExecutionProvidersTestsWindow(t *testing.T) {
 		{"light", "zh-Hans", "light-zh"},
 		{"dark", "zh-Hans", "dark-zh"},
 	}
-	scenes := []string{"discovered", "passed", "failed"}
+	scenes := []string{"discovered", "passed", "failed", "empty-results"}
 	for _, look := range looks {
 		for _, scene := range scenes {
 			t.Run(scene+"-"+look.suffix, func(t *testing.T) {
@@ -106,6 +106,12 @@ func TestVisualExecutionProvidersTestsWindow(t *testing.T) {
 							{text: "Running tests/beta_test.sc ... FAIL"},
 							{text: "AssertionError: expected 2, got 3"},
 						}})
+					case "empty-results":
+						s.last = &testSelection{declarative: &declarativeTestSelection{scope: core.DeclarativeTestScope{Kind: "workspace"}}}
+						s.hasResults = true
+						s.verdict = core.BuildTestVerdict{Outcome: "noTestsFound", Success: false}
+						s.status = a.testVerdictStatus(s.verdict, core.BuildTestSummary{})
+						s.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
 					}
 				})
 				h.settleChain()

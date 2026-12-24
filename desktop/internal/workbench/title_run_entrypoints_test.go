@@ -965,3 +965,66 @@ func TestRunCurrentFileLocalizesToolchainUnavailableError(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrentFileActionWorkspaceBoundary(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	workspaceParent := t.TempDir()
+	root := filepath.Join(workspaceParent, "ws")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dotdotFile := filepath.Join(root, "..notes.sc")
+	escapeFile := filepath.Join(workspaceParent, "escape.sc")
+	for _, file := range []string{dotdotFile, escapeFile} {
+		if err := os.WriteFile(file, []byte("ok\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.open(root)
+	h.settle()
+	p := h.app.project
+
+	t.Run("accepts file starting with double dots inside workspace root", func(t *testing.T) {
+		openSource(t, h, p, dotdotFile)
+		pending := make(chan titleAction, 1)
+		h.app.post(func(a *App) {
+			p.build.loaded = false
+			p.build.loading = true
+			p.runConfigs.currentFile = false
+			p.runConfigs.pendingCurrentFile = titleActionNone
+			a.performCurrentFileAction(p, titleActionRun)
+			pending <- p.runConfigs.pendingCurrentFile
+		})
+		if got := awaitValueWithin(t, h, 5*time.Second, pending, "pendingCurrentFile for ..notes.sc"); got != titleActionRun {
+			t.Fatalf("pendingCurrentFile = %v, want %v for ..notes.sc inside workspace root", got, titleActionRun)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"rejects sibling path outside workspace root", escapeFile},
+		{"rejects workspace root directory itself", root},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			openSource(t, h, p, dotdotFile)
+			pending := make(chan titleAction, 1)
+			h.app.post(func(a *App) {
+				doc := p.selectedDocument(p.docs.group)
+				prevPath := doc.path
+				doc.path = tc.path
+				defer func() { doc.path = prevPath }()
+				p.build.loaded = false
+				p.build.loading = true
+				p.runConfigs.currentFile = false
+				p.runConfigs.pendingCurrentFile = titleActionNone
+				a.performCurrentFileAction(p, titleActionRun)
+				pending <- p.runConfigs.pendingCurrentFile
+			})
+			if got := awaitValueWithin(t, h, 5*time.Second, pending, "pendingCurrentFile for "+tc.name); got != titleActionNone {
+				t.Fatalf("pendingCurrentFile = %v, want %v for %s", got, titleActionNone, tc.path)
+			}
+		})
+	}
+}
