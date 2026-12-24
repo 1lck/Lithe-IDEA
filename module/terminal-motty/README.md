@@ -21,7 +21,7 @@ bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 | --- | --- | --- | --- |
 | darwin | arm64 / amd64 | `lib/terminal.dylib` | macos |
 | linux | amd64 / arm64 | `lib/terminal.so` | linux |
-| windows | amd64 / arm64 | `lib/terminal.dll` | windows |
+| windows | amd64 | `lib/terminal.dll` | windows |
 
 `GOOS/GOARCH`、可选 `TARGET` 必须匹配 Go 原生主机。输出 `dist/package` 和 `dist/dev.lithe.terminal-0.1.0-<平台>-<架构>.zip`。Darwin 由正式发布脚本将 macos 归一为 darwin。ZIP 显式写入 Unix 普通文件权限，库 0755，其余 0644。macOS 先 ad hoc 签名再计算摘要。无后端、生成头、调试伴生文件或安装操作。**构建包未做 publisherPackage 签名；不能直接用于正式安装。**
 
@@ -44,7 +44,7 @@ Viva 的常规 C 插件假设不启动 Go runtime；本模块是例外。Darwin 
 
 ## 同仓接入
 
-主 `module/official-plugins.json` 中该 ID 为六行，均 `defaultBundled: true`、`localArchive: terminal-motty/dist/package`。不要覆盖其他条目或手改发行锁。主 `native-modules.yml`、预览和发布流程按登记表发现模块；应把 `desktop/go.mod`、`desktop/go.sum`、`desktop/internal/nativeplugin/**` 加入原生 CI 的 PR/push 路径过滤。现有六 runner、Go、Zig 足够，无需 Core SDK。桌面、GitHub 的 `tests/go.mod`/`go.sum` 与 `inputs.lock` 的 `viva_sha` 必须成套升级；Dependencies 从 `HEAD:desktop/go.mod`、`go.sum` 获取版本，须对已包含新锁的检出重建。两旧模块都要升版并跑各自的 `lithe_native_bind_v2` 探针，不能沿用 build 1 发行 ZIP。Core 和桌面需支持终端贡献、安装审查和每次加载的授权。
+主 `module/official-plugins.json` 中该 ID 为五行，均 `defaultBundled: true`、`localArchive: terminal-motty/dist/package`。不要覆盖其他条目或手改发行锁。主 `native-modules.yml`、预览和发布流程按登记表发现模块；应把 `desktop/go.mod`、`desktop/go.sum`、`desktop/internal/nativeplugin/**` 加入原生 CI 的 PR/push 路径过滤。现有五个 runner、Go、Zig 足够，无需 Core SDK。桌面、GitHub 的 `tests/go.mod`/`go.sum` 与 `inputs.lock` 的 `viva_sha` 必须成套升级；Dependencies 从 `HEAD:desktop/go.mod`、`go.sum` 获取版本，须对已包含新锁的检出重建。两旧模块都要升版并跑各自的 `lithe_native_bind_v2` 探针，不能沿用 build 1 发行 ZIP。Core 和桌面需支持终端贡献、安装审查和每次加载的授权。
 
 ## 来源
 

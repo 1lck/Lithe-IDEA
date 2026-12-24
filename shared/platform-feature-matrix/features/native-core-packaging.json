@@ -5,7 +5,7 @@
   "capability": "各平台桌面安装包包含并链接共享核心，安装后可直接使用核心驱动的功能。",
   "owner": "Desktop",
   "verification": "检查对应平台和架构的最终发行包，安装后打开项目并执行核心驱动的搜索或运行配置解析，确认没有缺失核心库错误。",
-  "notes": "macOS 提供两种架构的应用包、压缩包和磁盘映像；Windows 提供 x64 安装程序与压缩包；Linux 只提供 x64、ARM64 的 tar.gz，由安装脚本 scripts/install/linux.sh 安装，不再提供 deb 和 rpm。静态打包接线不代表已完成安装验收。",
+  "notes": "macOS 提供两种架构的应用包、压缩包和磁盘映像；Windows 只提供 x64 安装程序与压缩包，ARM 电脑由系统模拟运行；Linux 只提供 x64、ARM64 的 tar.gz，由安装脚本 scripts/install/linux.sh 安装，不再提供 deb 和 rpm。静态打包接线不代表已完成安装验收。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

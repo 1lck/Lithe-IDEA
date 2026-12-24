@@ -15,7 +15,7 @@ CATALOG = Path('module/official-plugins.json')
 LOCK = 'official-plugins.lock.json'
 RUNNERS = {'darwin-arm64': 'macos-15', 'darwin-amd64': 'macos-15-intel',
            'linux-amd64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm',
-           'windows-amd64': 'windows-2025', 'windows-arm64': 'windows-11-arm'}
+           'windows-amd64': 'windows-2025'}
 
 
 def gh(*args):

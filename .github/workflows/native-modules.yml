@@ -19,7 +19,6 @@ jobs:
           - { runner: ubuntu-24.04, target: linux-amd64, arch: x64 }
           - { runner: ubuntu-24.04-arm, target: linux-arm64, arch: arm64 }
           - { runner: windows-2025, target: windows-amd64, arch: x64 }
-          - { runner: windows-11-arm, target: windows-arm64, arch: arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
