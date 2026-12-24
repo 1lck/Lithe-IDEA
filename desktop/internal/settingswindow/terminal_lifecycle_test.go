@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 )
 
 func TestTerminalSettingsRejectQueuedAndLateUpdates(t *testing.T) {
@@ -168,5 +170,42 @@ func TestTerminalSettingsFailuresReleaseAndRetry(t *testing.T) {
 			}
 			d.until("successful retry", func() bool { return d.text(testTerminalProvider().Title) && !d.has(reload) })
 		})
+	}
+}
+
+type restartedTerminalSession struct {
+	fakeTerminalSettingsSession
+	restarted bool
+}
+
+func (s *restartedTerminalSession) View() error {
+	err := s.fakeTerminalSettingsSession.View()
+	if err == nil && !s.restarted {
+		s.restarted = true
+		return &nativeplugin.TerminalRestartedError{Err: errors.New("segmentation fault")}
+	}
+	return err
+}
+
+// A page whose process was replaced goes on, so its owner only has to hear of it.
+func TestTerminalSettingsRestartKeepsPage(t *testing.T) {
+	session := &restartedTerminalSession{}
+	var reports []string
+	w := newWindow(NewController(Options{
+		SettingsError: func(operation string, err error) { reports = append(reports, operation+": "+err.Error()) },
+		TerminalProviders: func(context.Context) ([]TerminalProviderInfo, error) {
+			return []TerminalProviderInfo{testTerminalProvider()}, nil
+		},
+		OpenTerminalSettings: func(context.Context, string, string, func(json.RawMessage) error, func()) (TerminalSettingsSession, error) {
+			return session, nil
+		},
+	}), Values{Window: WindowState{Page: "terminal"}})
+	d := openWindow(t, w)
+	d.until("page after the restart", func() bool { return session.restarted && d.text(testTerminalProvider().Title) })
+	if _, _, closed, _ := session.stats(); closed != 0 || d.has(i18n.Shared(w.marketLanguage(), "desktop.pluginSettings.reload")) {
+		t.Fatal("the page was closed")
+	}
+	if len(reports) != 1 || !strings.Contains(reports[0], "segmentation fault") {
+		t.Fatalf("reported %q", reports)
 	}
 }
