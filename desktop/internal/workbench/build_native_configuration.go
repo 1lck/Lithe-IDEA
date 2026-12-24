@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildconfig"
@@ -31,7 +30,11 @@ func (a *App) workspaceBuildNativeConfigs(p *project) ([]settingswindow.Workspac
 	if p == nil {
 		return nil, nil
 	}
-	projectKey := fmt.Sprintf("%p", p)
+	if p.nativeConfigID == 0 {
+		a.nativeConfigProjectSeq++
+		p.nativeConfigID = a.nativeConfigProjectSeq
+	}
+	projectKey := fmt.Sprintf("project-%d", p.nativeConfigID)
 	trusted := p.trust.allowed()
 	rev := p.build.optionsRevision
 	var out []settingswindow.WorkspaceBuildNativeConfig
@@ -85,39 +88,48 @@ func (h buildNativeConfigHost) IsBuildNativeConfigurationStale(session settingsw
 	return !ok
 }
 
-func (h buildNativeConfigHost) ReadBuildNativeConfiguration(ctx context.Context, instanceID string, allowProjectTool bool) (settingswindow.BuildNativeConfigSession, error) {
-	ctx = h.app.performedIn(ctx, "build.nativeConfiguration.read", surfaceButton)
-	session, err := h.read(ctx, instanceID, allowProjectTool)
-	if err != nil && shouldLogBuildNativeConfigError(err) {
-		if safeErr := buildLogError(err); safeErr != nil {
-			h.app.operationFailedIn(ctx, "build_native_configuration_read", safeErr)
-		}
-		// log-exempt: 用户取消：取消读取原生构建配置不记为操作失败。
+func (h buildNativeConfigHost) ReadBuildNativeConfiguration(ctx context.Context, instanceID string, allowProjectTool, userInitiated bool) (settingswindow.BuildNativeConfigSession, error) {
+	if userInitiated {
+		ctx = h.app.performedIn(ctx, "build.nativeConfiguration.read", surfaceButton)
 	}
+	session, err := h.read(ctx, instanceID, allowProjectTool)
+	h.recordError(ctx, "build_native_configuration_read", err)
 	return session, err
 }
 
 func (h buildNativeConfigHost) SaveBuildNativeConfiguration(ctx context.Context, session settingswindow.BuildNativeConfigSession, edits core.BuildConfigurationEdits) (settingswindow.BuildNativeConfigSession, error) {
 	ctx = h.app.performedIn(ctx, "build.nativeConfiguration.save", surfaceButton)
 	updated, err := h.save(ctx, session, edits)
-	if err != nil && shouldLogBuildNativeConfigError(err) {
-		if safeErr := buildLogError(err); safeErr != nil {
-			h.app.operationFailedIn(ctx, "build_native_configuration_save", safeErr)
-		}
-		// log-exempt: 用户取消：取消保存原生构建配置不记为操作失败。
-	}
+	h.recordError(ctx, "build_native_configuration_save", err)
 	return updated, err
 }
 
-func shouldLogBuildNativeConfigError(err error) bool {
-	if err == nil || errors.Is(err, buildconfig.ErrExplicitReadRequired) || errors.Is(err, buildconfig.ErrStale) {
-		return false
+func (h buildNativeConfigHost) recordError(ctx context.Context, operation string, err error) {
+	if err == nil || errors.Is(err, buildconfig.ErrExplicitReadRequired) {
+		return
+	}
+	if errors.Is(err, buildconfig.ErrStale) {
+		h.app.operationRejectedIn(ctx, operation, "stale_snapshot")
+		return
 	}
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) && rejection.Code == core.BuildUntrustedWorkspace {
-		return false
+		h.app.operationRejectedIn(ctx, operation, "untrusted_workspace")
+		return
 	}
-	return true
+	if safeErr := buildLogError(err); safeErr != nil {
+		h.app.operationFailedIn(ctx, operation, safeErr)
+	}
+	// log-exempt: 用户取消：取消读取或保存原生构建配置不记为操作失败。
+}
+
+func (h buildNativeConfigHost) logCaptureWarnings(ctx context.Context, warnings []error) {
+	for _, warning := range warnings {
+		if safeErr := buildLogError(warning); safeErr != nil {
+			h.app.backgroundFailedIn(ctx, "build_native_configuration_capture", safeErr)
+		}
+		// log-exempt: 用户取消：取消快照采集不记为后台故障。
+	}
 }
 
 type nativeConfigCallSnapshot struct {
@@ -139,6 +151,10 @@ func (h buildNativeConfigHost) snapshot(ctx context.Context, instanceID string) 
 			reply <- nativeConfigCallSnapshot{}
 			return
 		}
+		if p.nativeConfigID == 0 {
+			a.nativeConfigProjectSeq++
+			p.nativeConfigID = a.nativeConfigProjectSeq
+		}
 		var found buildInstance
 		if inst := p.buildInstanceByID(instanceID); inst != nil {
 			found = *inst
@@ -149,7 +165,7 @@ func (h buildNativeConfigHost) snapshot(ctx context.Context, instanceID string) 
 		}
 		reply <- nativeConfigCallSnapshot{
 			project:         p,
-			projectKey:      fmt.Sprintf("%p", p),
+			projectKey:      fmt.Sprintf("project-%d", p.nativeConfigID),
 			instance:        found,
 			optionsRevision: p.build.optionsRevision,
 			trusted:         p.trust.allowed(),
@@ -182,13 +198,21 @@ func (h buildNativeConfigHost) protectedRoots(pluginsRoot string) ([]string, err
 	return roots, nil
 }
 
+func (h buildNativeConfigHost) resolveTool(ctx context.Context, snap nativeConfigCallSnapshot, allowProjectTool bool) (buildExecution, error) {
+	if !snap.trusted {
+		untrusted := &core.MarketplaceRejection{Code: core.BuildUntrustedWorkspace, Message: "workspace is not trusted"}
+		return h.app.resolveBuildExecutableWithPolicy(ctx, snap.kernel, snap.project, snap.instance, snap.messages, nil, false, untrusted)
+	}
+	return h.app.resolveBuildExecutableWithPolicy(ctx, snap.kernel, snap.project, snap.instance, snap.messages, nil, allowProjectTool, buildconfig.ErrExplicitReadRequired)
+}
+
 func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allowProjectTool bool) (settingswindow.BuildNativeConfigSession, error) {
 	snap, err := h.snapshot(ctx, instanceID)
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	if !snap.trusted {
-		// Still let Core issue BuildUntrustedWorkspace before resolving/running any project tool.
+		// Let Core issue BuildUntrustedWorkspace before resolving or probing any build tool.
 		_, planErr := snap.kernel.PlanBuildConfiguration(ctx, snap.instance.Manifest, snap.instance.BuildSystemID, core.BuildPlanRequest{
 			Root:               snap.instance.Root,
 			Options:            snap.instance.Options,
@@ -200,18 +224,14 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 			return settingswindow.BuildNativeConfigSession{}, planErr
 		}
 	}
-	execution, err := h.app.resolveBuildExecutableWithTools(ctx, snap.kernel, snap.project, snap.instance, snap.messages, nil)
-	if !allowProjectTool {
-		if err != nil || execution.Source.Kind == "projectFile" {
-			return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrExplicitReadRequired
-		}
-	} else if err != nil {
+	execution, err := h.resolveTool(ctx, snap, allowProjectTool)
+	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	stateDir := buildStateDirectory(snap.pluginsRoot, snap.project.root, snap.instance)
 	canonicalStateDir, err := buildconfig.CanonicalPath(stateDir)
 	if err != nil {
-		canonicalStateDir = stateDir
+		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	request := core.BuildPlanRequest{
 		Root:                    snap.instance.Root,
@@ -231,8 +251,14 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	if plan.Provider == nil {
 		return settingswindow.BuildNativeConfigSession{}, errors.New("build system answered with a command plan")
 	}
+	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+		return settingswindow.BuildNativeConfigSession{}, err
+	}
 	client, err := h.app.buildProvider(ctx, snap.kernel, snap.project, snap.instance)
 	if err != nil {
+		return settingswindow.BuildNativeConfigSession{}, err
+	}
+	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	rawResult, err := runBuildProviderOperation(ctx, client, plan.Provider, buildRequestTimeout)
@@ -251,6 +277,7 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	if err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
+	h.logCaptureWarnings(ctx, captured.Warnings)
 	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
@@ -301,23 +328,23 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 		return session, err
 	}
 	stateDir := buildStateDirectory(snap.pluginsRoot, snap.project.root, snap.instance)
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return session, err
-	}
-	canonicalStateDir, err := buildconfig.CanonicalPath(stateDir)
-	if err != nil {
-		return session, err
-	}
-	staging, err := buildconfig.Prepare(ctx, session.Captured, edits, canonicalStateDir, protected)
+	staging, err := buildconfig.Prepare(ctx, session.Captured, edits, stateDir, protected)
 	if err != nil {
 		return session, err
 	}
 	if staging == nil {
 		return session, nil
 	}
-	defer buildconfig.Discard(staging)
+	defer func() {
+		if rmErr := buildconfig.Discard(staging); rmErr != nil {
+			if safeErr := buildLogError(rmErr); safeErr != nil {
+				h.app.backgroundFailedIn(ctx, "build_native_configuration_discard", safeErr)
+			}
+			// log-exempt: 用户取消：取消清理暂存文件不记为后台故障。
+		}
+	}()
 
-	execution, err := h.app.resolveBuildExecutableWithTools(ctx, snap.kernel, snap.project, snap.instance, snap.messages, nil)
+	execution, err := h.resolveTool(ctx, snap, true)
 	if err != nil {
 		return session, err
 	}
@@ -344,8 +371,14 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 	if plan.Provider == nil {
 		return session, errors.New("build system answered with a command plan")
 	}
+	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
+		return session, err
+	}
 	client, err := h.app.buildProvider(ctx, snap.kernel, snap.project, snap.instance)
 	if err != nil {
+		return session, err
+	}
+	if err := h.verifyCurrent(ctx, snap.projectKey, snap.instance.ID, snap.optionsRevision, snap.trusted); err != nil {
 		return session, err
 	}
 	rawResult, err := runBuildProviderOperation(ctx, client, plan.Provider, buildRequestTimeout)
@@ -395,7 +428,7 @@ func verifyReadBackRevision(captured buildconfig.CapturedSnapshot, sourceID, tar
 		if src.Source.ID != sourceID {
 			continue
 		}
-		return src.CanonicalPath == targetPath && src.Source.Revision == wantRevision
+		return buildconfig.SamePath(src.CanonicalPath, targetPath) && src.Source.Revision == wantRevision
 	}
 	return false
 }

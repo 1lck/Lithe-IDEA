@@ -399,3 +399,81 @@ func TestBuildNativeConfigurationLeavesInstalledPackageUnchanged(t *testing.T) {
 		t.Fatalf("Commit = %v, %v", committed, err)
 	}
 }
+
+func TestBrokenSymlinkAndOutputsSymlinkEscapeFailClosed(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	outside := t.TempDir()
+
+	// Broken file symlink must fail closed in CanonicalPath and downgrade to read-only in CaptureSnapshot.
+	brokenFile := filepath.Join(root, "broken.properties")
+	if err := os.Symlink(filepath.Join(outside, "nonexistent", "target.properties"), brokenFile); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if _, err := CanonicalPath(brokenFile); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("CanonicalPath(broken file symlink) = %v, want ErrUnreadable", err)
+	}
+	brokenDir := filepath.Join(root, "broken-dir")
+	if err := os.Symlink(filepath.Join(outside, "missing-dir"), brokenDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CanonicalPath(filepath.Join(brokenDir, "settings.properties")); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("CanonicalPath(child of broken dir symlink) = %v, want ErrUnreadable", err)
+	}
+	capturedBroken, err := CaptureSnapshot(ctx, core.BuildConfigurationSnapshot{
+		Format:  core.BuildConfigurationFormat,
+		Version: core.BuildConfigurationVersion,
+		Sources: []core.BuildConfigurationSource{{
+			ID:       "workspace",
+			Scope:    core.BuildConfigurationScopeWorkspace,
+			URI:      fileURI(brokenFile),
+			Revision: core.BuildConfigurationRevisionMissing,
+			Writable: true,
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capturedBroken.Sources[0].Editable || len(capturedBroken.Warnings) == 0 {
+		t.Fatalf("broken symlink source must be non-editable with warning: %+v", capturedBroken)
+	}
+
+	// stateDir/outputs symlink escaping stateDir must be refused by Prepare.
+	sourcePath := filepath.Join(root, "settings.properties")
+	original := []byte("offline=false\n")
+	if err := os.WriteFile(sourcePath, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := filepath.Join(root, "state")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(stateDir, "outputs")); err != nil {
+		t.Fatal(err)
+	}
+	captured, err := CaptureSnapshot(ctx, core.BuildConfigurationSnapshot{
+		Format:  core.BuildConfigurationFormat,
+		Version: core.BuildConfigurationVersion,
+		Sources: []core.BuildConfigurationSource{{
+			ID:       "workspace",
+			Scope:    core.BuildConfigurationScopeWorkspace,
+			URI:      fileURI(sourcePath),
+			Revision: sha256Revision(original),
+			Writable: true,
+			Fields: []core.BuildConfigurationField{{
+				ID: "offline", Kind: core.BuildConfigurationFieldBoolean,
+				Value: json.RawMessage("false"), EffectiveValue: json.RawMessage("false"), EffectiveSource: "workspace",
+			}},
+		}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(ctx, captured, core.BuildConfigurationEdits{
+		SourceID: "workspace",
+		Revision: sha256Revision(original),
+		Values:   map[string]json.RawMessage{"offline": json.RawMessage("true")},
+	}, stateDir, nil); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("Prepare with symlinked outputs dir = %v, want ErrReadOnly", err)
+	}
+}

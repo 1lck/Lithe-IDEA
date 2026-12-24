@@ -65,7 +65,7 @@ func readNativeConfigAsync(t *testing.T, h *harness, p *project, instanceID stri
 	var failure error
 	done := false
 	h.app.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
-		got, err := host.ReadBuildNativeConfiguration(ctx, instanceID, allowProjectTool)
+		got, err := host.ReadBuildNativeConfiguration(ctx, instanceID, allowProjectTool, allowProjectTool)
 		return func(*App) { session, failure, done = got, err, true }
 	})
 	awaitStateWithin(t, h, 30*time.Second, "ReadBuildNativeConfiguration", func() bool { return done })
@@ -200,6 +200,31 @@ func TestBuildNativeConfigurationWrapperConsentAndTrustGates(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(pu.root, "native-config-read.log")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("provider was invoked in untrusted workspace: %v", err)
+	}
+
+	// projectFile wrapper with a version probe must NOT be executed before explicit consent.
+	var probeManifest map[string]any
+	if err := json.Unmarshal([]byte(wrapperManifest), &probeManifest); err != nil {
+		t.Fatal(err)
+	}
+	sys := probeManifest["buildSystems"].([]any)[0].(map[string]any)
+	sys["invocation"].(map[string]any)["minimumVersion"] = "1.0.0"
+	sys["invocation"].(map[string]any)["version"] = map[string]any{
+		"arguments": []any{"--version"},
+		"pattern":   `fixture (\d+(?:\.\d+)*)`,
+	}
+	probeBytes, err := json.Marshal(probeManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hp, pp, instp := openNativeConfigProject(t, string(probeBytes), true, map[string]string{
+		"gradlew": "#!/bin/sh\necho probed > wrapper-probed.marker\necho 'fixture 1.0.0'\n",
+	})
+	if _, err := readNativeConfigAsync(t, hp, pp, instp.ID, false); !errors.Is(err, buildconfig.ErrExplicitReadRequired) {
+		t.Fatalf("automatic wrapper probe read = %v, want ErrExplicitReadRequired", err)
+	}
+	if _, err := os.Stat(filepath.Join(pp.root, "wrapper-probed.marker")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("wrapper script was probed before explicit read consent: %v", err)
 	}
 }
 

@@ -29,8 +29,6 @@ import (
 // MaxSourceBytes bounds reads of native build configuration sources and staged replacements.
 const MaxSourceBytes int64 = 2 << 20
 
-const maxSymlinkHops = 40
-
 var (
 	// ErrConflict reports that the native source or staged output changed or disagreed with its revision.
 	ErrConflict = errors.New("native build configuration source changed after it was read")
@@ -60,6 +58,8 @@ type CapturedSnapshot struct {
 	Snapshot   core.BuildConfigurationSnapshot
 	Sources    []CapturedSource
 	CapturedAt time.Time
+	// Warnings holds non-cancellation capture errors that downgraded a writable source to read-only.
+	Warnings []error
 }
 
 // Staging holds the private host-owned output file prepared for one provider edit call.
@@ -93,7 +93,7 @@ func FileURIPath(rawURI string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: invalid file URI", ErrUnreadable)
 	}
-	if !strings.EqualFold(parsed.Scheme, "file") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if !strings.EqualFold(parsed.Scheme, "file") || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
 		return "", fmt.Errorf("%w: unsupported URI", ErrUnreadable)
 	}
 	if parsed.Host != "" && !strings.EqualFold(parsed.Host, "localhost") {
@@ -122,15 +122,8 @@ func isASCIIAlpha(b byte) bool {
 }
 
 // CanonicalPath cleans an absolute path and resolves symlinks through the nearest existing
-// ancestor without creating any directories. Broken symlinks fail closed.
+// ancestor without creating any directories. Broken symlinks and symlink loops fail closed.
 func CanonicalPath(path string) (string, error) {
-	return canonicalPathDepth(path, 0)
-}
-
-func canonicalPathDepth(path string, depth int) (string, error) {
-	if depth > maxSymlinkHops {
-		return "", fmt.Errorf("%w: too many symlink hops", ErrUnreadable)
-	}
 	if path == "" || strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%w: path must be absolute", ErrUnreadable)
 	}
@@ -140,24 +133,13 @@ func canonicalPathDepth(path string, depth int) (string, error) {
 	for {
 		info, err := os.Lstat(current)
 		if err == nil {
-			if info.Mode()&os.ModeSymlink != 0 {
-				target, readErr := os.Readlink(current)
-				if readErr != nil {
-					return "", fmt.Errorf("%w: %w", ErrUnreadable, readErr)
-				}
-				if !filepath.IsAbs(target) {
-					target = filepath.Join(filepath.Dir(current), target)
-				}
-				rebuilt := target
-				for i := len(tail) - 1; i >= 0; i-- {
-					rebuilt = filepath.Join(rebuilt, tail[i])
-				}
-				return canonicalPathDepth(rebuilt, depth+1)
-			}
+			// filepath.EvalSymlinks fails closed on broken symlinks and symlink loops while
+			// still resolving valid symlinks on existing ancestors of not-yet-created files.
 			resolved, evalErr := filepath.EvalSymlinks(current)
 			if evalErr != nil {
 				return "", fmt.Errorf("%w: %w", ErrUnreadable, evalErr)
 			}
+			_ = info
 			for i := len(tail) - 1; i >= 0; i-- {
 				resolved = filepath.Join(resolved, tail[i])
 			}
@@ -177,6 +159,7 @@ func canonicalPathDepth(path string, depth int) (string, error) {
 }
 
 // AllowSourcePath resolves path canonically and rejects any target equal to or inside protectedRoots.
+// Unresolvable non-empty protected roots fail closed with ErrReadOnly.
 func AllowSourcePath(path string, protectedRoots []string) (string, error) {
 	canonical, err := CanonicalPath(path)
 	if err != nil {
@@ -188,17 +171,18 @@ func AllowSourcePath(path string, protectedRoots []string) (string, error) {
 		}
 		canonicalRoot, err := CanonicalPath(root)
 		if err != nil {
-			// If a configured protected root cannot be resolved cleanly, fail closed only if the raw cleaned path matches.
-			if isPathWithin(filepath.Clean(path), filepath.Clean(root)) {
-				return "", ErrReadOnly
-			}
-			continue
+			return "", fmt.Errorf("%w: %w", ErrReadOnly, err)
 		}
 		if isPathWithin(canonical, canonicalRoot) {
 			return "", ErrReadOnly
 		}
 	}
 	return canonical, nil
+}
+
+// SamePath compares two canonicalized host paths using the platform's path case semantics.
+func SamePath(left, right string) bool {
+	return pathKey(left) == pathKey(right)
 }
 
 func isPathWithin(target, root string) bool {
@@ -223,14 +207,15 @@ func Digest(snapshot configfile.Snapshot) string {
 }
 
 // CaptureSnapshot binds each Core-validated source to a host path and determines whether
-// it is safe to edit. Writable sources inside protected roots or aliased to another source
-// through symlinks fail closed to read-only.
+// it is safe to edit. Writable sources inside protected roots, broken symlinks, unreadable
+// files, or sources aliased through symlinks fail closed to read-only.
 func CaptureSnapshot(ctx context.Context, snapshot core.BuildConfigurationSnapshot, protectedRoots []string) (CapturedSnapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return CapturedSnapshot{}, err
 	}
 	copied := make([]CapturedSource, len(snapshot.Sources))
 	pathOwners := make(map[string][]int, len(snapshot.Sources))
+	var warnings []error
 	for i, source := range snapshot.Sources {
 		displayPath, err := FileURIPath(source.URI)
 		if err != nil {
@@ -245,6 +230,8 @@ func CaptureSnapshot(ctx context.Context, snapshot core.BuildConfigurationSnapsh
 			entry.CanonicalPath = canonical
 			key := pathKey(canonical)
 			pathOwners[key] = append(pathOwners[key], i)
+		} else if source.Writable && source.Scope != core.BuildConfigurationScopeInstallation {
+			warnings = append(warnings, canonErr)
 		}
 		copied[i] = entry
 	}
@@ -278,10 +265,10 @@ func CaptureSnapshot(ctx context.Context, snapshot core.BuildConfigurationSnapsh
 		}
 		baseline, captureErr := configfile.Capture(ctx, filepath.Dir(allowed), filepath.Base(allowed), MaxSourceBytes)
 		if captureErr != nil {
-			// log-exempt: 预期的降级：目标文件不可读或超限时保持只读展示，禁止写入。
 			if errors.Is(captureErr, context.Canceled) || errors.Is(captureErr, context.DeadlineExceeded) {
 				return CapturedSnapshot{}, captureErr
 			}
+			warnings = append(warnings, captureErr)
 			continue
 		}
 		if Digest(baseline) != entry.Source.Revision {
@@ -295,6 +282,7 @@ func CaptureSnapshot(ctx context.Context, snapshot core.BuildConfigurationSnapsh
 		Snapshot:   snapshot,
 		Sources:    copied,
 		CapturedAt: time.Now(),
+		Warnings:   warnings,
 	}, nil
 }
 
@@ -324,7 +312,7 @@ func ValuesEqual(left, right json.RawMessage) bool {
 }
 
 // Prepare re-checks editability and the on-disk revision before allocating a private empty
-// staging file inside stateDir/outputs. It returns (nil, nil) when no field actually changed.
+// staging file inside canonical stateDir/outputs. It returns (nil, nil) when no field changed.
 func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildConfigurationEdits, stateDir string, protectedRoots []string) (*Staging, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -373,7 +361,7 @@ func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildCon
 	if err != nil {
 		return nil, err
 	}
-	if target.CanonicalPath != "" && pathKey(targetPath) != pathKey(target.CanonicalPath) {
+	if target.CanonicalPath != "" && !SamePath(targetPath, target.CanonicalPath) {
 		return nil, ErrConflict
 	}
 	before, err := configfile.Capture(ctx, filepath.Dir(targetPath), filepath.Base(targetPath), MaxSourceBytes)
@@ -394,7 +382,7 @@ func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildCon
 		return nil, err
 	}
 	outputsDir := filepath.Join(canonicalStateDir, "outputs")
-	if err := os.MkdirAll(outputsDir, 0o700); err != nil {
+	if err := ensurePrivateOutputsDir(canonicalStateDir, outputsDir); err != nil {
 		return nil, err
 	}
 	var outputFile string
@@ -404,7 +392,7 @@ func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildCon
 			return nil, err
 		}
 		candidate := filepath.Join(outputsDir, "config-"+hex.EncodeToString(random[:])+".tmp")
-		if pathKey(candidate) == pathKey(targetPath) || !isPathWithin(candidate, canonicalStateDir) {
+		if SamePath(candidate, targetPath) || !isPathWithin(candidate, canonicalStateDir) {
 			return nil, ErrConflict
 		}
 		file, openErr := os.OpenFile(candidate, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -415,8 +403,10 @@ func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildCon
 			return nil, openErr
 		}
 		if closeErr := file.Close(); closeErr != nil {
-			// log-exempt: 预期的缺失：清理新建的暂存文件失败时仅保留原关闭错误。
-			_ = os.Remove(candidate)
+			// log-exempt: 预期的缺失：清理失败仅保留非缺失错误。
+			if rmErr := os.Remove(candidate); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				return nil, errors.Join(closeErr, rmErr)
+			}
 			return nil, closeErr
 		}
 		outputFile = candidate
@@ -437,24 +427,52 @@ func Prepare(ctx context.Context, captured CapturedSnapshot, edits core.BuildCon
 	}, nil
 }
 
-// Discard removes the host-owned staging file created by Prepare.
-func Discard(staging *Staging) {
+func ensurePrivateOutputsDir(canonicalStateDir, outputsDir string) error {
+	info, err := os.Lstat(outputsDir)
+	// log-exempt: 预期的缺失：首次保存前 outputs 暂存目录尚不存在。
+	if errors.Is(err, os.ErrNotExist) {
+		if mkErr := os.Mkdir(outputsDir, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			return mkErr
+		}
+		info, err = os.Lstat(outputsDir)
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return ErrReadOnly
+	}
+	canonicalOutputs, err := CanonicalPath(outputsDir)
+	if err != nil {
+		return err
+	}
+	if !isPathWithin(canonicalOutputs, canonicalStateDir) {
+		return ErrReadOnly
+	}
+	return nil
+}
+
+// Discard removes the host-owned staging file created by Prepare and returns any
+// unexpected removal error (os.ErrNotExist is treated as already cleaned).
+func Discard(staging *Staging) error {
 	if staging == nil || staging.OutputFile == "" {
-		return
+		return nil
 	}
+	err := os.Remove(staging.OutputFile)
 	// log-exempt: 预期的缺失：暂存文件已被移除或尚未创建。
-	if err := os.Remove(staging.OutputFile); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
+	return err
 }
 
 // Complete verifies the provider's receipt against the private staging file bytes.
 // It returns (nil, nil) when the provider reported no change or produced identical bytes.
 func Complete(ctx context.Context, staging *Staging, receipt core.BuildConfigurationEdit) (*PreparedWrite, error) {
-	if staging == nil {
-		return nil, ErrConflict
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	if receipt.SourceID != staging.SourceID {
+	if staging == nil || receipt.SourceID != staging.SourceID {
 		return nil, ErrConflict
 	}
 	if !receipt.Changed {
@@ -463,7 +481,11 @@ func Complete(ctx context.Context, staging *Staging, receipt core.BuildConfigura
 		}
 		return nil, nil
 	}
-	staged, err := configfile.Capture(ctx, filepath.Dir(staging.OutputFile), filepath.Base(staging.OutputFile), MaxSourceBytes)
+	canonicalOutput, err := CanonicalPath(staging.OutputFile)
+	if err != nil || !isPathWithin(canonicalOutput, staging.CanonicalStateDir) {
+		return nil, ErrConflict
+	}
+	staged, err := configfile.Capture(ctx, filepath.Dir(canonicalOutput), filepath.Base(canonicalOutput), MaxSourceBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +522,7 @@ func Commit(ctx context.Context, write *PreparedWrite, check func() error) (bool
 		if err != nil {
 			return err
 		}
-		if pathKey(targetPath) != pathKey(write.TargetPath) {
+		if !SamePath(targetPath, write.TargetPath) {
 			return ErrConflict
 		}
 		if check != nil {

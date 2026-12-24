@@ -708,6 +708,8 @@ const (
 // keeps the pointer it started for and its result is dropped once a.project is a
 // different one (see App.background).
 type project struct {
+	// nativeConfigID is a monotonic session identifier for build native config snapshots.
+	nativeConfigID uint64
 	// standalone owns documents and opt-in terminals; root is a location, never a workspace.
 	standalone bool
 	// root is the absolute, cleaned path of the project folder.
@@ -1155,8 +1157,9 @@ type App struct {
 	trustEveryWorkspace bool
 	// toolchainRoot is the open project's root, read by the settings window from
 	// its own thread. Nil means no project is open.
-	toolchainRoot         atomic.Pointer[string]
-	nativeConfigPublished atomic.Pointer[nativeConfigPublished]
+	toolchainRoot          atomic.Pointer[string]
+	nativeConfigProjectSeq uint64
+	nativeConfigPublished  atomic.Pointer[nativeConfigPublished]
 	// gitProject caches the open project's root, remote flag, and trust getter for lock-free
 	// reads from the settings window thread. Nil means no project is open.
 	gitProject atomic.Pointer[gitSettingsProject]

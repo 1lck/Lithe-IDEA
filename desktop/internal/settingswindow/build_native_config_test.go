@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildconfig"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -15,14 +16,19 @@ import (
 )
 
 type fakeBuildNativeConfigHost struct {
-	mu         sync.Mutex
-	requireAsk bool
-	readErr    error
-	saveErr    error
-	stale      bool
-	readCalls  []bool
-	savedEdits []core.BuildConfigurationEdits
-	session    BuildNativeConfigSession
+	mu          sync.Mutex
+	requireAsk  bool
+	readErr     error
+	readErrByID map[string]error
+	saveErr     error
+	stale       bool
+	readCalls   []bool
+	readUsers   []bool
+	savedEdits  []core.BuildConfigurationEdits
+	session     BuildNativeConfigSession
+	saveStarted chan struct{}
+	releaseSave chan struct{}
+	blockNext   bool
 }
 
 func newFakeBuildNativeConfigHost(target WorkspaceBuildNativeConfig) *fakeBuildNativeConfigHost {
@@ -93,12 +99,16 @@ func newFakeBuildNativeConfigHost(target WorkspaceBuildNativeConfig) *fakeBuildN
 	}
 }
 
-func (f *fakeBuildNativeConfigHost) ReadBuildNativeConfiguration(_ context.Context, _ string, allowProjectTool bool) (BuildNativeConfigSession, error) {
+func (f *fakeBuildNativeConfigHost) ReadBuildNativeConfiguration(_ context.Context, instanceID string, allowProjectTool, userInitiated bool) (BuildNativeConfigSession, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.readCalls = append(f.readCalls, allowProjectTool)
+	f.readUsers = append(f.readUsers, userInitiated)
 	if f.requireAsk && !allowProjectTool {
 		return BuildNativeConfigSession{}, buildconfig.ErrExplicitReadRequired
+	}
+	if err := f.readErrByID[instanceID]; err != nil {
+		return BuildNativeConfigSession{}, err
 	}
 	if f.readErr != nil {
 		return BuildNativeConfigSession{}, f.readErr
@@ -106,12 +116,27 @@ func (f *fakeBuildNativeConfigHost) ReadBuildNativeConfiguration(_ context.Conte
 	return f.session, nil
 }
 
-func (f *fakeBuildNativeConfigHost) SaveBuildNativeConfiguration(_ context.Context, session BuildNativeConfigSession, edits core.BuildConfigurationEdits) (BuildNativeConfigSession, error) {
+func (f *fakeBuildNativeConfigHost) SaveBuildNativeConfiguration(ctx context.Context, session BuildNativeConfigSession, edits core.BuildConfigurationEdits) (BuildNativeConfigSession, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	block := f.blockNext
+	started := f.saveStarted
+	release := f.releaseSave
+	f.blockNext = false
 	f.savedEdits = append(f.savedEdits, edits)
-	if f.saveErr != nil {
-		return session, f.saveErr
+	saveErr := f.saveErr
+	f.mu.Unlock()
+	if block {
+		if started != nil {
+			close(started)
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return session, ctx.Err()
+		}
+	}
+	if saveErr != nil {
+		return session, saveErr
 	}
 	return session, nil
 }
@@ -128,7 +153,7 @@ func TestBuildNativeConfigViewOnInstalledSettingsTab(t *testing.T) {
 		PluginID:      "dev.lithe.test.native",
 		BuildSystemID: "fixture",
 		Name:          "Fixture Build",
-		ProjectKey:    "proj-1",
+		ProjectKey:    "project-1",
 		Trusted:       true,
 	}
 	host := newFakeBuildNativeConfigHost(target)
@@ -161,23 +186,33 @@ func TestBuildNativeConfigViewOnInstalledSettingsTab(t *testing.T) {
 	t.Cleanup(session.Close)
 	d := &windowDriver{t: t, w: w, driver: session.Driver()}
 
-	// Automatic read hits explicit-read gate.
+	// Automatic read hits explicit-read gate and is NOT marked userInitiated.
 	d.until("explicit read gate", func() bool {
 		return w.buildNativeConfig != nil && w.buildNativeConfig.needsRead && !w.buildNativeConfig.busy()
 	})
+	host.mu.Lock()
+	autoInitiated := host.readUsers[0]
+	host.mu.Unlock()
+	if autoInitiated {
+		t.Fatal("automatic initial read must pass userInitiated=false")
+	}
+
 	d.click("Read using project tool")
 	d.until("snapshot loaded after explicit read", func() bool {
 		return w.buildNativeConfig.loaded && !w.buildNativeConfig.busy()
 	})
-
-	// Un-overridden localRepository stays null; editing offline only sends offline.
-	wsControls := w.buildNativeConfig.controls["workspace"]
-	wsControls["offline"].flag = true
-	w.inv.Invalidate()
-	d.pump()
-	if !w.buildNativeConfig.sourceDirty("workspace") {
-		t.Fatal("expected workspace source dirty after toggling offline")
+	host.mu.Lock()
+	explicitInitiated := host.readUsers[len(host.readUsers)-1]
+	host.mu.Unlock()
+	if !explicitInitiated {
+		t.Fatal("explicit read button must pass userInitiated=true")
 	}
+
+	// Toggle offline via the real switch control; un-overridden localRepository stays untouched.
+	d.click("offline")
+	d.until("workspace source dirty", func() bool {
+		return w.buildNativeConfig.sourceDirty("workspace")
+	})
 	d.click("Save")
 	d.until("save finished", func() bool {
 		host.mu.Lock()
@@ -209,6 +244,74 @@ func TestBuildNativeConfigViewOnInstalledSettingsTab(t *testing.T) {
 	host.mu.Unlock()
 	if !lastAllow {
 		t.Fatal("Reload after explicit consent lost allowProjectTool=true")
+	}
+}
+
+func TestBuildNativeConfigSwitchClearsFormAndDropsLateSave(t *testing.T) {
+	targetA := WorkspaceBuildNativeConfig{
+		InstanceID: "inst-a", PluginID: "dev.lithe.test.native", BuildSystemID: "fixture",
+		Name: "App A", ProjectKey: "project-1", Trusted: true,
+	}
+	targetB := WorkspaceBuildNativeConfig{
+		InstanceID: "inst-b", PluginID: "dev.lithe.test.native", BuildSystemID: "fixture",
+		Name: "App B", ProjectKey: "project-1", Trusted: true,
+	}
+	host := newFakeBuildNativeConfigHost(targetA)
+	host.readErrByID = map[string]error{"inst-b": errors.New("boom")}
+	host.saveStarted = make(chan struct{})
+	host.releaseSave = make(chan struct{})
+	host.blockNext = true
+
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: targetA.PluginID, Name: "Fixture Native", LatestVersion: "1.0.0"}}}}, nil
+	}
+	ctrl := NewController(Options{
+		Text:              func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language:          func() i18n.Language { return i18n.English },
+		SystemLanguage:    i18n.English,
+		BuildNativeConfig: host,
+		Marketplace:       fetch, MarketplaceInstalled: fetch,
+		PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+		InstalledPlugins: func() []PluginFacts {
+			return []PluginFacts{{ID: targetA.PluginID, Name: "Fixture Native", Version: "1.0.0", Settings: 0}}
+		},
+	})
+	ctrl.SetWorkspaceBuildNativeConfigs([]WorkspaceBuildNativeConfig{targetA, targetB})
+	w := newWindow(ctrl, Values{Theme: "light", Language: i18n.English.Code()})
+	w.sess.page = pagePlugins
+	w.installed.tab = installedSettings
+	w.installed.selected = targetA.PluginID
+	config := w.config()
+	config.Height = 1000
+	session, err := headless.Open(config, nil, headless.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(session.Close)
+	d := &windowDriver{t: t, w: w, driver: session.Driver()}
+
+	d.until("initial instance loaded", func() bool {
+		return w.buildNativeConfig != nil && w.buildNativeConfig.loaded && !w.buildNativeConfig.busy()
+	})
+	// Start a blocking Save on inst-a, then switch to inst-b (whose read fails).
+	d.click("offline")
+	d.until("dirty", func() bool { return w.buildNativeConfig.sourceDirty("workspace") })
+	d.click("Save")
+	select {
+	case <-host.saveStarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for Save to start")
+	}
+	// Simulate switching to another plugin/project while inst-a Save is in flight.
+	ctrl.SetWorkspaceBuildNativeConfigs([]WorkspaceBuildNativeConfig{targetB})
+	d.until("switched to inst-b and read failed", func() bool {
+		return w.buildNativeConfig.selectedID == "inst-b" && w.buildNativeConfig.failed != nil && !w.buildNativeConfig.busy()
+	})
+	close(host.releaseSave)
+	d.pump()
+	if w.buildNativeConfig.loaded || len(w.buildNativeConfig.controls) != 0 || w.buildNativeConfig.saved {
+		t.Fatalf("stale inst-a Save or previous form leaked into inst-b: loaded=%v controls=%d saved=%v",
+			w.buildNativeConfig.loaded, len(w.buildNativeConfig.controls), w.buildNativeConfig.saved)
 	}
 }
 

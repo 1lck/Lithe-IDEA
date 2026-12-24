@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -43,7 +44,7 @@ type BuildNativeConfigSession struct {
 // BuildNativeConfigHost is implemented by the workbench to read and conditionally save
 // build-provider native configuration off the settings window thread.
 type BuildNativeConfigHost interface {
-	ReadBuildNativeConfiguration(ctx context.Context, instanceID string, allowProjectTool bool) (BuildNativeConfigSession, error)
+	ReadBuildNativeConfiguration(ctx context.Context, instanceID string, allowProjectTool, userInitiated bool) (BuildNativeConfigSession, error)
 	SaveBuildNativeConfiguration(ctx context.Context, session BuildNativeConfigSession, edits core.BuildConfigurationEdits) (BuildNativeConfigSession, error)
 	IsBuildNativeConfigurationStale(session BuildNativeConfigSession) bool
 }
@@ -55,6 +56,8 @@ type nativeFieldControl struct {
 	text     string
 	flag     bool
 	items    []string
+	itemKeys []uint64
+	nextKey  uint64
 }
 
 func newNativeFieldControl(field core.BuildConfigurationField) *nativeFieldControl {
@@ -78,8 +81,14 @@ func (c *nativeFieldControl) loadJSON(raw json.RawMessage) {
 		var v []string
 		if err := json.Unmarshal(raw, &v); err == nil {
 			c.items = append([]string(nil), v...)
+			c.itemKeys = make([]uint64, len(c.items))
+			for i := range c.itemKeys {
+				c.nextKey++
+				c.itemKeys[i] = c.nextKey
+			}
 		} else {
 			c.items = nil
+			c.itemKeys = nil
 		}
 	default:
 		var v string
@@ -99,6 +108,7 @@ func (c *nativeFieldControl) seedFrom(effective json.RawMessage) {
 	c.text = ""
 	c.flag = false
 	c.items = nil
+	c.itemKeys = nil
 }
 
 func (c *nativeFieldControl) raw() json.RawMessage {
@@ -148,8 +158,10 @@ func isJSONNull(raw json.RawMessage) bool {
 }
 
 type buildNativeConfigJob struct {
+	projectKey       string
 	instanceID       string
 	allowProjectTool bool
+	userInitiated    bool
 	saving           bool
 	session          BuildNativeConfigSession
 	edits            core.BuildConfigurationEdits
@@ -172,10 +184,8 @@ type buildNativeConfigState struct {
 	controls         map[string]map[string]*nativeFieldControl
 	generation       uint64
 
-	effect     *ui.EffectState[BuildNativeConfigSession, int]
-	effectKey  int
-	pendingJob buildNativeConfigJob
-	activeJob  buildNativeConfigJob
+	effect    *ui.EffectState[BuildNativeConfigSession, *buildNativeConfigJob]
+	activeJob *buildNativeConfigJob
 }
 
 func newBuildNativeConfigState(host BuildNativeConfigHost) *buildNativeConfigState {
@@ -184,14 +194,13 @@ func newBuildNativeConfigState(host BuildNativeConfigHost) *buildNativeConfigSta
 		controls: make(map[string]map[string]*nativeFieldControl),
 	}
 	if host != nil {
-		s.effect = ui.NewEffect[BuildNativeConfigSession, int](func(parent context.Context) (BuildNativeConfigSession, error) {
+		s.effect = ui.NewEffectKeyed[BuildNativeConfigSession, *buildNativeConfigJob](func(parent context.Context, job *buildNativeConfigJob) (BuildNativeConfigSession, error) {
 			ctx, cancel := context.WithTimeout(parent, buildNativeConfigTimeout)
 			defer cancel()
-			job := s.pendingJob
 			if job.saving {
 				return host.SaveBuildNativeConfiguration(ctx, job.session, job.edits)
 			}
-			return host.ReadBuildNativeConfiguration(ctx, job.instanceID, job.allowProjectTool)
+			return host.ReadBuildNativeConfiguration(ctx, job.instanceID, job.allowProjectTool, job.userInitiated)
 		})
 	}
 	return s
@@ -233,6 +242,24 @@ func (s *buildNativeConfigState) sourceEditable(sourceID string) bool {
 	return false
 }
 
+func (s *buildNativeConfigState) clearViewState(instanceID, projectKey string) {
+	s.selectedID = instanceID
+	s.projectKey = projectKey
+	s.loaded = false
+	s.loading = false
+	s.saving = false
+	s.stale = false
+	s.saved = false
+	s.needsRead = false
+	s.allowProjectTool = false
+	s.failed = nil
+	s.failedOnSave = false
+	s.session = BuildNativeConfigSession{}
+	s.controls = make(map[string]map[string]*nativeFieldControl)
+	s.activeJob = nil
+	s.generation++
+}
+
 func (s *buildNativeConfigState) applySession(session BuildNativeConfigSession) {
 	s.session = session
 	s.loaded = true
@@ -264,16 +291,16 @@ func (s *buildNativeConfigState) resetSource(sourceID string) {
 	}
 }
 
-func (s *buildNativeConfigState) startRead(instanceID string, allowProjectTool bool) {
+func (s *buildNativeConfigState) startRead(instanceID, projectKey string, allowProjectTool, userInitiated bool) {
 	if s == nil || s.host == nil || s.busy() {
 		return
 	}
-	if s.selectedID != instanceID {
-		s.allowProjectTool = allowProjectTool
-	} else if allowProjectTool {
+	if s.selectedID != instanceID || s.projectKey != projectKey {
+		s.clearViewState(instanceID, projectKey)
+	}
+	if allowProjectTool {
 		s.allowProjectTool = true
 	}
-	s.selectedID = instanceID
 	s.loading = true
 	s.saving = false
 	s.saved = false
@@ -282,12 +309,12 @@ func (s *buildNativeConfigState) startRead(instanceID string, allowProjectTool b
 	s.needsRead = false
 	s.stale = false
 	s.generation++
-	s.pendingJob = buildNativeConfigJob{
+	s.activeJob = &buildNativeConfigJob{
+		projectKey:       projectKey,
 		instanceID:       instanceID,
 		allowProjectTool: allowProjectTool,
+		userInitiated:    userInitiated,
 	}
-	s.activeJob = s.pendingJob
-	s.effectKey++
 }
 
 func (s *buildNativeConfigState) startSave(source core.BuildConfigurationSource) {
@@ -310,8 +337,10 @@ func (s *buildNativeConfigState) startSave(source core.BuildConfigurationSource)
 	s.loading = false
 	s.saved = false
 	s.failed = nil
-	s.pendingJob = buildNativeConfigJob{
-		instanceID: source.ID,
+	s.failedOnSave = false
+	s.activeJob = &buildNativeConfigJob{
+		projectKey: s.projectKey,
+		instanceID: s.selectedID,
 		saving:     true,
 		session:    s.session,
 		edits: core.BuildConfigurationEdits{
@@ -320,8 +349,6 @@ func (s *buildNativeConfigState) startSave(source core.BuildConfigurationSource)
 			Values:   values,
 		},
 	}
-	s.activeJob = s.pendingJob
-	s.effectKey++
 }
 
 func (s *buildNativeConfigState) take() {
@@ -335,6 +362,9 @@ func (s *buildNativeConfigState) take() {
 	job := s.activeJob
 	s.loading = false
 	s.saving = false
+	if job == nil || job.instanceID != s.selectedID || job.projectKey != s.projectKey {
+		return
+	}
 	if job.saving {
 		if err != nil {
 			s.failed = err
@@ -349,10 +379,6 @@ func (s *buildNativeConfigState) take() {
 		s.failed = nil
 		s.failedOnSave = false
 		s.saved = true
-		return
-	}
-	// Ignore late read responses for a different selected instance.
-	if job.instanceID != s.selectedID {
 		return
 	}
 	if err != nil {
@@ -375,10 +401,10 @@ func (s *buildNativeConfigState) take() {
 }
 
 func (s *buildNativeConfigState) declare() {
-	if s == nil || s.effect == nil || s.effectKey == 0 {
+	if s == nil || s.effect == nil || s.activeJob == nil {
 		return
 	}
-	ui.Effect(s.effect, s.effectKey)
+	ui.Effect(s.effect, s.activeJob)
 }
 
 func (w *window) ensureBuildNativeConfig() *buildNativeConfigState {
@@ -404,41 +430,12 @@ func (w *window) buildNativeConfigSection(language i18n.Language, targets []Work
 			break
 		}
 	}
-	if !found {
-		target := targets[0]
-		s.selectedID = target.InstanceID
-		s.projectKey = target.ProjectKey
-		s.loaded = false
-		s.stale = false
-		s.saved = false
-		s.failed = nil
-		s.failedOnSave = false
-		s.needsRead = false
-		s.allowProjectTool = false
-		s.controls = make(map[string]map[string]*nativeFieldControl)
-		s.generation++
-		if !s.busy() {
-			s.startRead(target.InstanceID, false)
-		}
-	} else {
-		target := targets[selectedIdx]
-		if s.projectKey != target.ProjectKey {
-			s.projectKey = target.ProjectKey
-			s.loaded = false
-			s.stale = false
-			s.saved = false
-			s.failed = nil
-			s.failedOnSave = false
-			s.needsRead = false
-			s.allowProjectTool = false
-			s.controls = make(map[string]map[string]*nativeFieldControl)
-			s.generation++
-			if !s.busy() {
-				s.startRead(target.InstanceID, false)
-			}
-		} else if !s.loaded && !s.busy() && !s.needsRead && s.failed == nil && !s.stale {
-			s.startRead(target.InstanceID, false)
-		}
+	target := targets[selectedIdx]
+	if !found || s.projectKey != target.ProjectKey {
+		s.clearViewState(target.InstanceID, target.ProjectKey)
+		s.startRead(target.InstanceID, target.ProjectKey, false, false)
+	} else if !s.loaded && !s.busy() && !s.needsRead && s.failed == nil && !s.stale {
+		s.startRead(target.InstanceID, target.ProjectKey, false, false)
 	}
 	if s.loaded && !s.busy() && s.host.IsBuildNativeConfigurationStale(s.session) {
 		s.stale = true
@@ -456,8 +453,10 @@ func (w *window) buildNativeConfigSection(language i18n.Language, targets []Work
 		} else {
 			ids := make([]string, len(targets))
 			names := make(map[string]string, len(targets))
+			targetByID := make(map[string]WorkspaceBuildNativeConfig, len(targets))
 			for i, t := range targets {
 				ids[i] = t.InstanceID
+				targetByID[t.InstanceID] = t
 				names[t.InstanceID] = t.Name
 				if t.Root != "" {
 					names[t.InstanceID] = t.Name + " (" + t.Root + ")"
@@ -468,13 +467,14 @@ func (w *window) buildNativeConfigSection(language i18n.Language, targets []Work
 			if ui.Select(&chosen, ids, func(id string) string { return names[id] }).
 				Label(i18n.Shared(language, "desktop.buildNativeConfig.instanceLabel")).
 				Disabled(busy).Shrink(0).Changed() && chosen != s.selectedID {
-				s.startRead(chosen, false)
+				next := targetByID[chosen]
+				s.startRead(next.InstanceID, next.ProjectKey, false, true)
 			}
 		}
 		if s.needsRead {
 			ui.Part("read-explicit")
 			if w.button(buttonPrimary, i18n.Shared(language, "desktop.buildNativeConfig.readWithProjectTool"), busy) {
-				s.startRead(s.selectedID, true)
+				s.startRead(s.selectedID, s.projectKey, true, true)
 			}
 		} else {
 			reloadLabel := i18n.Shared(language, "desktop.buildNativeConfig.reload")
@@ -483,7 +483,7 @@ func (w *window) buildNativeConfigSection(language i18n.Language, targets []Work
 			}
 			ui.Part("reload")
 			if w.button(buttonSmall, reloadLabel, busy) {
-				s.startRead(s.selectedID, s.allowProjectTool)
+				s.startRead(s.selectedID, s.projectKey, s.allowProjectTool, true)
 			}
 		}
 	}, func() {
@@ -570,7 +570,7 @@ func (w *window) buildNativeConfigSourceCard(language i18n.Language, s *buildNat
 				var fieldKeys rowkey.Keys
 				for _, field := range source.Fields {
 					ui.Key(fieldKeys.Next(field.ID))
-					w.buildNativeConfigFieldRow(language, s, source.ID, field, disabled)
+					w.buildNativeConfigFieldRow(language, s, source.ID, field, busy, !editable || s.stale, disabled)
 				}
 			})
 		}
@@ -590,7 +590,7 @@ func (w *window) buildNativeConfigSourceCard(language i18n.Language, s *buildNat
 	})
 }
 
-func (w *window) buildNativeConfigFieldRow(language i18n.Language, s *buildNativeConfigState, sourceID string, field core.BuildConfigurationField, disabled bool) {
+func (w *window) buildNativeConfigFieldRow(language i18n.Language, s *buildNativeConfigState, sourceID string, field core.BuildConfigurationField, busy, readOnly, disabled bool) {
 	b := &w.bp
 	fields := s.controls[sourceID]
 	ctrl := fields[field.ID]
@@ -613,7 +613,7 @@ func (w *window) buildNativeConfigFieldRow(language i18n.Language, s *buildNativ
 			ui.Text(i18n.SharedFormat(language, "desktop.buildNativeConfig.inheritedValue", map[string]string{"value": effectiveText})).
 				FontSize(buildSmall).Color(b.sub).Ellipsis()
 		} else {
-			w.buildNativeConfigFieldInput(language, s, sourceID, field, ctrl, disabled)
+			w.buildNativeConfigFieldInput(language, s, sourceID, field, ctrl, busy, readOnly, disabled)
 		}
 		ui.Row().FillWidth().MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
 			ui.Text(i18n.SharedFormat(language, "desktop.buildNativeConfig.effectiveValue", map[string]string{"value": effectiveText})).
@@ -623,11 +623,13 @@ func (w *window) buildNativeConfigFieldRow(language i18n.Language, s *buildNativ
 	})
 }
 
-func (w *window) buildNativeConfigFieldInput(language i18n.Language, s *buildNativeConfigState, sourceID string, field core.BuildConfigurationField, ctrl *nativeFieldControl, disabled bool) {
+func (w *window) buildNativeConfigFieldInput(language i18n.Language, s *buildNativeConfigState, sourceID string, field core.BuildConfigurationField, ctrl *nativeFieldControl, busy, readOnly, disabled bool) {
 	switch field.Kind {
 	case core.BuildConfigurationFieldBoolean:
 		ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
-			ui.Switch(&ctrl.flag, "").Label(field.ID).Disabled(disabled).Changed()
+			if ui.Switch(&ctrl.flag, "").Label(field.ID).Disabled(disabled).Changed() {
+				w.inv.Invalidate()
+			}
 			stateLabel := i18n.Shared(language, "desktop.buildNativeConfig.boolFalse")
 			if ctrl.flag {
 				stateLabel = i18n.Shared(language, "desktop.buildNativeConfig.boolTrue")
@@ -635,13 +637,19 @@ func (w *window) buildNativeConfigFieldInput(language i18n.Language, s *buildNat
 			ui.Text(stateLabel).FontSize(buildSmall).Color(w.bp.text)
 		})
 	case core.BuildConfigurationFieldStringList:
+		ui.Part("items")
 		ui.Column().FillWidth().MinWidth(0).Gap(4).Children(func() {
 			removeIdx := -1
+			var keys rowkey.Keys
 			for idx := range ctrl.items {
-				ui.KeyInt(idx)
+				key := fmt.Sprintf("item-%d", idx)
+				if idx < len(ctrl.itemKeys) {
+					key = fmt.Sprintf("k-%d", ctrl.itemKeys[idx])
+				}
+				ui.Key(keys.Next(key))
 				ui.Row().FillWidth().MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
 					before := ctrl.items[idx]
-					ui.TextField(&ctrl.items[idx], field.ID, "").ReadOnly(disabled).Grow(1).MinWidth(0).Height(28)
+					ui.TextField(&ctrl.items[idx], field.ID, "").ReadOnly(readOnly).Disabled(busy).Grow(1).MinWidth(0).Height(28)
 					if ctrl.items[idx] != before {
 						w.inv.Invalidate()
 					}
@@ -652,11 +660,16 @@ func (w *window) buildNativeConfigFieldInput(language i18n.Language, s *buildNat
 			}
 			if removeIdx >= 0 && !disabled {
 				ctrl.items = append(ctrl.items[:removeIdx], ctrl.items[removeIdx+1:]...)
+				if removeIdx < len(ctrl.itemKeys) {
+					ctrl.itemKeys = append(ctrl.itemKeys[:removeIdx], ctrl.itemKeys[removeIdx+1:]...)
+				}
 				w.inv.Invalidate()
 			}
 			ui.Row().FillWidth().Items(ui.Center).Children(func() {
 				if w.button(buttonSmall, i18n.Shared(language, "desktop.buildNativeConfig.addItem"), disabled || len(ctrl.items) >= 64) {
 					ctrl.items = append(ctrl.items, "")
+					ctrl.nextKey++
+					ctrl.itemKeys = append(ctrl.itemKeys, ctrl.nextKey)
 					w.inv.Invalidate()
 				}
 			})
@@ -664,7 +677,7 @@ func (w *window) buildNativeConfigFieldInput(language i18n.Language, s *buildNat
 	default:
 		ui.Row().FillWidth().MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
 			before := ctrl.text
-			ui.TextField(&ctrl.text, field.ID, "").ReadOnly(disabled).Grow(1).MinWidth(0).Height(30)
+			ui.TextField(&ctrl.text, field.ID, "").ReadOnly(readOnly).Disabled(busy).Grow(1).MinWidth(0).Height(30)
 			if ctrl.text != before {
 				w.inv.Invalidate()
 			}
@@ -704,6 +717,10 @@ func (w *window) pickBuildNativeConfigPath(s *buildNativeConfigState, generation
 	}
 	if err != nil {
 		s.failed = err
+		s.failedOnSave = false
+		if w.ctrl.opts.MarketplaceError != nil {
+			w.ctrl.opts.MarketplaceError(err)
+		}
 		w.inv.Invalidate()
 		return
 	}

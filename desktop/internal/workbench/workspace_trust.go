@@ -279,7 +279,9 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 	p.trust.revision++
 	p.build.savedMarkerStamps = nil
 	p.build.watchMarkerStamps = nil
-	a.publishBuildNativeConfigs(p)
+	if a.project == p {
+		a.publishBuildNativeConfigs(p)
+	}
 	if !trusted {
 		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()
