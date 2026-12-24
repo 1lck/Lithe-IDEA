@@ -5,7 +5,7 @@
   "capability": "管理可信文件夹及按连接分组的远程工作区信任记录",
   "owner": "Workspace",
   "verification": "打开可信位置设置，添加和删除本机文件夹或撤销远程记录；取消不得写入，明确应用后重读并清除草稿标记。根目录应拒绝，其他窗口并发修改时提示冲突。删除远程记录后重新打开应再次询问信任。",
-  "notes": "此页只能新增本机可信位置，远程记录在打开远程文件夹时产生；撤销远程记录不改变已打开会话的信任状态。",
+  "notes": "此页只能新增本机可信位置，远程记录在打开远程文件夹时产生；撤销远程记录不改变已打开会话的信任状态。写入成功但回读失败（ErrPinCommitted）后，自动重载成功即清除待重载提示；重载失败或非 ErrPinCommitted 错误仍保留提示。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
