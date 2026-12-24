@@ -196,6 +196,29 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 // activation events and ui section.
 func installUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel, activation []string, ui map[string]any) (*harness, string) {
 	t.Helper()
+	options := uiPluginOptions(t, kernel, "dark", "en", activation, ui)
+	h := newHarnessWithOptions(t, options)
+	openUIPlugin(h)
+	return h, options.PluginRoot
+}
+
+// openUIPlugin opens an empty project and waits for the fixture plugin's contributions.
+func openUIPlugin(h *harness) {
+	h.t.Helper()
+	h.t.Cleanup(func() {
+		if h.app.plugins != nil {
+			h.app.plugins.DetachWorkspaces()()
+		}
+	})
+	h.open(h.t.TempDir())
+	h.app.reloadPluginLanguages()
+	h.settle()
+}
+
+// uiPluginOptions installs and enables the fixture plugin of installUIPlugin for a window with the
+// given theme and language.
+func uiPluginOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, language string, activation []string, ui map[string]any) Options {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	manifest, err := json.Marshal(map[string]any{
 		"schemaVersion":    0,
@@ -219,26 +242,17 @@ func installUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel, activation
 	writeFixture(t, dir, map[string]string{pluginpkg.ManifestFile: string(manifest), "bin/.keep": ""})
 	copyTestBinary(t, filepath.Join(dir, "bin", "backend"))
 
-	preferences := themedTestStore(t, "dark")
+	preferences := themedTestStore(t, theme)
 	if err := pluginstate.New(preferences).SetEnabled(declarativeUIPluginID, true); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       kernel,
 		PluginKernel: kernel,
 		PluginRoot:   pluginRoot,
 		Store:        preferences,
-		Languages:    []string{"en"},
-	})
-	t.Cleanup(func() {
-		if h.app.plugins != nil {
-			h.app.plugins.DetachWorkspaces()()
-		}
-	})
-	h.open(t.TempDir())
-	h.app.reloadPluginLanguages()
-	h.settle()
-	return h, pluginRoot
+		Languages:    []string{language},
+	}
 }
 
 func declarativeTestView(status, cursor string, expanded bool) json.RawMessage {

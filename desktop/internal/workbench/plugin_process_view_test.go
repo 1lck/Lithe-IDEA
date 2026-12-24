@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
 	"github.com/vivaui/viva/remote"
 )
 
@@ -21,7 +22,6 @@ const processManagerID = declarativeUIPluginID + ".manager"
 func processViewFixture(t *testing.T) (*harness, *workbenchPluginViewKernel, chan net.Conn) {
 	t.Helper()
 	kernel := newWorkbenchPluginViewKernel()
-	kernel.functions = []string{"explorer.open", "manager.open"}
 	drawn := make(chan net.Conn, 8)
 	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
 		endpoint, _ := call.params["endpoint"].(string)
@@ -34,15 +34,41 @@ func processViewFixture(t *testing.T) (*harness, *workbenchPluginViewKernel, cha
 		drawn <- conn
 		kernel.complete(events, call.operation, json.RawMessage(`null`))
 	}
+	h := newHarnessWithOptions(t, processViewOptions(t, kernel, "dark", "en", "Explorer"))
+	openUIPlugin(h)
+	return h, kernel, drawn
+}
+
+// processViewOptions installs the plugin of processViewFixture, whose tool window has the given
+// title.
+func processViewOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, language, title string) Options {
+	t.Helper()
+	kernel.functions = []string{"explorer.open", "manager.open"}
 	view := func(function string) map[string]any {
 		return map[string]any{"function": function, "protocol": remote.Protocol}
 	}
-	h, _ := installUIPlugin(t, kernel, []string{"onView:" + declarativeUIWindowID, "onView:" + processManagerID, "onCommand:" + processManagerID + ".show"}, map[string]any{
-		"toolWindows": []map[string]any{{"id": declarativeUIWindowID, "title": "Explorer", "placement": "right", "processView": view("explorer.open")}},
+	activation := []string{"onView:" + declarativeUIWindowID, "onView:" + processManagerID, "onCommand:" + processManagerID + ".show"}
+	return uiPluginOptions(t, kernel, theme, language, activation, map[string]any{
+		"toolWindows": []map[string]any{{"id": declarativeUIWindowID, "title": title, "placement": "right", "processView": view("explorer.open")}},
 		"windows":     []map[string]any{{"id": processManagerID, "title": "Manager", "processView": view("manager.open")}},
 		"commands":    []map[string]any{{"id": processManagerID + ".show", "title": "Show Manager", "windowID": processManagerID, "placements": []string{"commandPalette"}}},
 	})
-	return h, kernel, drawn
+}
+
+// drawnByAProcess has the kernel start a real plugin process for each window, which draws a
+// palette of rows colors. started receives what ends each process.
+func drawnByAProcess(t testing.TB, kernel *workbenchPluginViewKernel, rows int) (started chan func()) {
+	started = make(chan func(), 8)
+	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
+		endpoint, _ := call.params["endpoint"].(string)
+		if end, err := processguesttest.Start(t, endpoint, rows); err != nil {
+			t.Errorf("start the plugin's process: %v", err)
+		} else {
+			started <- end
+		}
+		kernel.complete(events, call.operation, json.RawMessage(`null`))
+	}
+	return started
 }
 
 func showProcessView(h *harness, open bool) {
@@ -204,4 +230,36 @@ func TestAPluginShowsItsWindows(t *testing.T) {
 	if len(opened) != 2 || opened[0] != opened[1] || opened[0].ID != processManagerID {
 		t.Fatalf("opened %+v", opened)
 	}
+}
+
+// The plugin's picture is on screen, what the user types there reaches its process, and a chord the
+// plugin has no use for is still the workbench's.
+func TestAPluginProcessDrawsAndTakesInput(t *testing.T) {
+	kernel := newWorkbenchPluginViewKernel()
+	drawnByAProcess(t, kernel, 24)
+	h := newHarnessWithOptions(t, processViewOptions(t, kernel, "dark", "en", "Palette"))
+	openUIPlugin(h)
+	showProcessView(h, true)
+	h.awaitWithin(20*time.Second, "the plugin's picture", func() bool { return h.shows("Amber 100") && h.shows("Teal 100") })
+	h.click(center(h.pageHit("Filter").Bounds))
+	h.typeText("teal")
+	h.awaitWithin(20*time.Second, "the filtered palette", func() bool { return h.shows("Teal 100") && !h.shows("Amber 100") })
+}
+
+// BenchmarkPluginProcessView measures a frame of the workbench with a tool window whose picture a
+// plugin's process drew. Drawing and scrolling the thousand rows is that process's work and is not
+// in the numbers.
+func BenchmarkPluginProcessView(b *testing.B) {
+	kernel := newWorkbenchPluginViewKernel()
+	drawnByAProcess(b, kernel, 1000)
+	h := newHarnessWithOptions(b, processViewOptions(b, kernel, "dark", "en-US", "Palette"))
+	openUIPlugin(h)
+	showProcessView(h, true)
+	h.awaitWithin(20*time.Second, "the plugin's picture", func() bool { return h.shows("Amber 100") })
+	b.Run("Paint/1000rows", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			perfPaint(b, h)
+		}
+	})
 }

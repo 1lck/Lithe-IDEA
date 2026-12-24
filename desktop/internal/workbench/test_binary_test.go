@@ -11,7 +11,7 @@ import (
 // fixture is never written, and linking keeps one file instead of writing the test binary's
 // full size for every fixture (the platform then validates one code identity, not a new one
 // per test). A filesystem without hard links falls back to a copy.
-func copyTestBinary(t *testing.T, dest string) {
+func copyTestBinary(t testing.TB, dest string) {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {

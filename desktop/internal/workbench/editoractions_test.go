@@ -60,7 +60,7 @@ func TestEditorActionBindingRefreshDropsEarlierCollectionAtSameTextVersion(t *te
 }
 
 // writeFixture writes files (relative path to content) below root.
-func writeFixture(t *testing.T, root string, files map[string]string) {
+func writeFixture(t testing.TB, root string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))

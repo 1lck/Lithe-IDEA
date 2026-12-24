@@ -215,8 +215,9 @@ func (v *Process) Draw(p Palette, window gfx.Size) {
 	if v.closed {
 		return
 	}
+	lang, title := v.opts.Language, v.opts.Title
 	if v.opts.Protocol != remote.Protocol {
-		v.message(p, "desktop.processView.version", nil, "")
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.version", map[string]string{"title": title}), "")
 		return
 	}
 	if v.load == nil && v.view == nil && v.err == nil {
@@ -230,13 +231,13 @@ func (v *Process) Draw(p Palette, window gfx.Size) {
 	case v.view != nil:
 		v.drawView(p, window)
 	case v.err == nil:
-		v.message(p, "desktop.processView.starting", nil, "")
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.starting", map[string]string{"title": title}), "")
 	case errors.As(v.err, &mismatch):
-		v.message(p, "desktop.processView.version", nil, "")
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.version", map[string]string{"title": title}), "")
 	case errors.Is(v.err, errProcessEnded):
-		v.message(p, "desktop.processView.stopped", nil, "desktop.processView.startAgain")
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.stopped", map[string]string{"title": title}), i18n.Shared(lang, "desktop.processView.startAgain"))
 	default:
-		v.message(p, "desktop.processView.failed", map[string]string{"reason": processReason(v.err)}, "desktop.processView.tryAgain")
+		v.message(p, i18n.SharedFormat(lang, "desktop.processView.failed", map[string]string{"title": title, "reason": processReason(v.err)}), i18n.Shared(lang, "desktop.processView.tryAgain"))
 	}
 }
 
@@ -247,7 +248,7 @@ func (v *Process) drawView(p Palette, window gfx.Size) {
 		if v.stalled(v.view) {
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(10).PadY(6).Background(p.Warning.WithAlpha(0.12)).Children(func() {
 				ui.Icon(icons.CircleAlert).Size(15, 15).Shrink(0).Color(p.Warning)
-				ui.Wrap(v.text("desktop.processView.stalled", nil)).Color(p.Text).Grow(1).Shrink(1).MinWidth(0)
+				ui.Wrap(i18n.SharedFormat(v.opts.Language, "desktop.processView.stalled", map[string]string{"title": v.opts.Title})).Color(p.Text).Grow(1).Shrink(1).MinWidth(0)
 				if ui.Button(i18n.Shared(v.opts.Language, "desktop.processView.restart")).Outline().Clicked() {
 					ui.After(func() { v.open(v.opts.Restart) })
 				}
@@ -258,26 +259,18 @@ func (v *Process) drawView(p Palette, window gfx.Size) {
 	})
 }
 
-// message declares the text drawn in place of the picture, with a button that opens the view
-// again unless action is empty.
-func (v *Process) message(p Palette, id string, values map[string]string, action string) {
+// message declares the text drawn in place of the picture, with a button labeled action that opens
+// the view again. There is no button when action is empty.
+func (v *Process) message(p Palette, text, action string) {
 	ui.Column().Fill().Center().Gap(10).Pad(24).Children(func() {
-		ui.Paragraph(v.text(id, values), 6).TextCenter().Color(p.TextSecondary)
-		if action != "" && ui.Button(i18n.Shared(v.opts.Language, action)).Outline().Clicked() {
+		ui.Paragraph(text, 6).TextCenter().Color(p.TextSecondary)
+		if action != "" && ui.Button(action).Outline().Clicked() {
 			ui.After(func() {
 				v.open(nil)
 				v.opts.Wake()
 			})
 		}
 	})
-}
-
-func (v *Process) text(id string, values map[string]string) string {
-	all := map[string]string{"title": v.opts.Title}
-	for name, value := range values {
-		all[name] = value
-	}
-	return i18n.SharedFormat(v.opts.Language, id, all)
 }
 
 // processReason is why a view could not open: the plugin's own words when its function gave any.
