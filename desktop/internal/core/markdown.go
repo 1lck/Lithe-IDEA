@@ -2,6 +2,29 @@ package core
 
 import "context"
 
+// MarkdownEditRequest identifies a source window and a selection in UTF-16 units.
+type MarkdownEditRequest struct {
+	Source          string `json:"source"`
+	Prefix          string `json:"prefix,omitempty"`
+	Action          string `json:"action"`
+	SelectionStart  int    `json:"selectionStart"`
+	SelectionLength int    `json:"selectionLength"`
+	CRLF            bool   `json:"crlf,omitempty"`
+}
+
+// MarkdownEdit describes one action returned by markdown.editPlan.
+type MarkdownEdit struct {
+	LineEditOutcome
+	Action     string `json:"action"`
+	SelectOnly bool   `json:"selectOnly,omitempty"`
+}
+
+func (c *Client) MarkdownEditPlan(ctx context.Context, in MarkdownEditRequest) ([]MarkdownEdit, error) {
+	var edits []MarkdownEdit
+	err := c.Execute(ctx, "markdown.editPlan", in, &edits)
+	return edits, err
+}
+
 // RenderMarkdown renders Markdown source to the sanitized HTML fragment of Core's shared
 // dialect (Comrak and Ammonia). Closed leading front matter is omitted. A host that draws
 // Markdown itself from the source does not need it; it is for the places that need HTML.

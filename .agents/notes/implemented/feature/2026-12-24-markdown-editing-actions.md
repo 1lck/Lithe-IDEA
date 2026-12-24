@@ -1,0 +1,40 @@
+# Agent 笔记：Markdown 格式栏和斜杠菜单共用源码编辑器
+
+状态：已实现
+
+## 先说结论
+
+两个格式栏分别开关，共用同一个选区和一组格式动作。斜杠菜单保留用户键入的文本。只有点击候选，或用方向键选中再确认，才替换查询词。
+
+## 问题
+
+空行开头的斜杠也可以是绝对路径的第一个字符。输入法上屏也会产生文本插入事件。后台返回结果时，光标可能已经移走，但文档修订号仍然相同。
+
+## 决策
+
+- 工作台在原输入处理器执行前记录组合态。组字期间让输入法处理按键。粘贴和撤销不会打开菜单。
+- Core 按源码片段和前文判断可用动作。编辑器的高亮器在远距离跳转后会推测状态。工作台优先复用同一修订的预览切点和围栏信息。超出读取预算时保留普通输入。
+- 按钮让焦点留在源码编辑器。浮栏只放在可见选区的上方或下方。分栏只在源码一侧显示工具栏。
+- 提交前核对文档、视图、修订号和选区两端。用一次行编辑完成替换和选区恢复。已有链接只移动选区。
+
+## 考虑过的备选方案
+
+拦截斜杠并在弹窗中维护查询文本，会改变路径输入、组字和撤销。直接向预览页面写入样式，会让保存内容依赖预览方式。
+
+## 后果
+
+关闭菜单和按 Esc 都会保留已输入的字符。确认插入后撤销一次，会恢复确认前的查询。多光标或无法确认前文时不提供自动编辑。
+
+## 验证
+
+用本地配套 Core 或已包含 `markdown.editPlan` 的修订运行以下命令。
+
+```bash
+./scripts/desktop/desktop-go.sh test -tags dev ./internal/core ./internal/settingswindow ./internal/workbench -run 'TestMarkdown(EditPlan|Bars|Formatting|Slash)' -count=1
+```
+
+## 适用范围
+
+- `desktop/internal/workbench/markdown_edit.go`、`desktop/internal/workbench/markdown_edit_view.go`
+- `desktop/internal/editorview/lineedit.go`、`desktop/internal/editorview/semantics.go`
+- `desktop/internal/settingswindow/markdown_preview_view.go`

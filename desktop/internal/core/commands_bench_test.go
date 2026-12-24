@@ -170,6 +170,10 @@ func BenchmarkCoreCommand(b *testing.B) {
 			rows, err := client.ProjectTreeRows(ctx, tree)
 			return want("rows", len(rows.Rows), 20000, err)
 		}},
+		{"MarkdownEditPlan", func(ctx context.Context) error {
+			items, err := client.MarkdownEditPlan(ctx, MarkdownEditRequest{Action: "slash", Source: "/table", SelectionStart: 6})
+			return want("templates", len(items), 1, err)
+		}},
 		{"MarkdownOutline/500", func(ctx context.Context) error {
 			symbols, err := client.MarkdownOutline(ctx, markdown.String())
 			return want("headings", len(symbols), 500, err)

@@ -723,6 +723,7 @@ func (w *window) generalPage() {
 			w.autoSaveCard()
 		case generalTabMarkdown:
 			w.markdownPreviewCard()
+			w.markdownEditingCard()
 		case generalTabLocalHistory:
 			if w.ctrl.opts.SetLocalHistory != nil {
 				w.localHistoryCard()
@@ -964,6 +965,10 @@ func (w *window) footer() {
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
+			w.sess.values.HideMarkdownFloatingBar, w.sess.values.MarkdownToolbar = false, false
+			if w.ctrl.opts.SetMarkdownBars != nil {
+				w.ctrl.opts.SetMarkdownBars(false, false)
+			}
 			w.sess.values.MarkdownNativePreview = false
 			if w.ctrl.opts.SetMarkdownNativePreview != nil {
 				w.ctrl.opts.SetMarkdownNativePreview(false)

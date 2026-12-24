@@ -1355,6 +1355,9 @@ func (a *App) closeDocument(p *project, id int) {
 // removeDocument takes a tab away without asking about its text. The caller has saved it or
 // decided that it is going away: deleting its file, for one.
 func (a *App) removeDocument(p *project, d *document) {
+	if s := a.markdownEditing; s != nil && s.doc == d {
+		a.markdownEditing = nil
+	}
 	if a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}

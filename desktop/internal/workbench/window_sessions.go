@@ -182,6 +182,7 @@ func (s *windowSessions) config() app.Config {
 			// Another window holds the keyboard: every list greys the row it keeps selected
 			// until this window is activated again.
 			a.windowInactive = true
+			a.markdownEditing = nil
 			a.applySelectionFocus()
 			if lost := s.of(a).OnFocusLost; lost != nil {
 				if answer := lost(); a == s.active {
@@ -320,6 +321,7 @@ func (s *windowSessions) activate(a *App) {
 	}
 	s.active = a
 	s.noteProjectUsed(a)
+	left.markdownEditing = nil
 	left.clearFileGitMenu()
 	left.clearFileVcsMenu()
 	// The old workbench no longer receives a declaration, but still drains

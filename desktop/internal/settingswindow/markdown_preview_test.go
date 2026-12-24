@@ -7,6 +7,30 @@ import (
 	"github.com/vivaui/viva/app"
 )
 
+func TestMarkdownBarsIndependent(t *testing.T) {
+	var got [2]bool
+	w := newWindow(NewController(Options{
+		Text:     func() *i18n.Messages { return i18n.For(i18n.English) },
+		Language: func() i18n.Language { return i18n.English }, SystemLanguage: i18n.English,
+		SetMarkdownBars: func(hide, top bool) { got = [2]bool{hide, top} },
+	}), Values{Language: "en"})
+	w.sess.page = pageGeneral
+	d := openWindow(t, w, func(c *app.Config) { c.Height = 900 })
+	d.selectTab(tabLabel("desktop.settings.tabs.markdown"))
+	floating := i18n.Shared(i18n.English, "settings.editor.markdownFloatingBar")
+	top := i18n.Shared(i18n.English, "settings.editor.markdownToolbar")
+	if !d.hit(floating).Checked || d.hit(top).Checked {
+		t.Fatal("incorrect defaults")
+	}
+	for i, label := range []string{top, floating, top, floating} {
+		d.click(label)
+		d.pump()
+		if got != [2]bool{i == 1 || i == 2, i < 2} || d.hit(floating).Checked == got[0] || d.hit(top).Checked != got[1] {
+			t.Fatalf("step %d: %v", i, got)
+		}
+	}
+}
+
 func TestMarkdownPreviewSettingsTogglesRemoteImages(t *testing.T) {
 	var changes []bool
 	w := newWindow(NewController(Options{

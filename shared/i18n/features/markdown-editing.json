@@ -1,0 +1,182 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "settings.editor.markdownEditing",
+      "description": "Markdown editor: Markdown editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownEditingHelp",
+      "description": "Markdown editor: Choose where formatting controls appear. Type / on a blank line to insert a block.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownFloatingBar",
+      "description": "Markdown editor: Show floating toolbar on selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownToolbar",
+      "description": "Markdown editor: Always show toolbar above source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.bold",
+      "description": "Markdown editor: Bold",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.italic",
+      "description": "Markdown editor: Italic",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.link",
+      "description": "Markdown editor: Link",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.format",
+      "description": "Markdown editor: Format selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.insert",
+      "description": "Markdown editor: Insert block",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.table",
+      "description": "Markdown editor: Table",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.code",
+      "description": "Markdown editor: Code block",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.quote",
+      "description": "Markdown editor: Block quote",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.editFailed",
+      "description": "Markdown editor: Could not format Markdown. Select the text and try again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h1",
+      "description": "Markdown editor: Heading 1",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h2",
+      "description": "Markdown editor: Heading 2",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h3",
+      "description": "Markdown editor: Heading 3",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h4",
+      "description": "Markdown editor: Heading 4",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h5",
+      "description": "Markdown editor: Heading 5",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h6",
+      "description": "Markdown editor: Heading 6",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "settings.editor.markdownEditing": "Markdown editing",
+      "settings.editor.markdownEditingHelp": "Choose where formatting controls appear. Type / on a blank line to insert a block.",
+      "settings.editor.markdownFloatingBar": "Show floating toolbar on selection",
+      "settings.editor.markdownToolbar": "Always show toolbar above source",
+      "desktop.markdown.bold": "Bold",
+      "desktop.markdown.italic": "Italic",
+      "desktop.markdown.link": "Link",
+      "desktop.markdown.format": "Format selection",
+      "desktop.markdown.insert": "Insert block",
+      "desktop.markdown.table": "Table",
+      "desktop.markdown.code": "Code block",
+      "desktop.markdown.quote": "Block quote",
+      "desktop.markdown.editFailed": "Could not format Markdown. Select the text and try again.",
+      "desktop.markdown.h1": "Heading 1",
+      "desktop.markdown.h2": "Heading 2",
+      "desktop.markdown.h3": "Heading 3",
+      "desktop.markdown.h4": "Heading 4",
+      "desktop.markdown.h5": "Heading 5",
+      "desktop.markdown.h6": "Heading 6"
+    },
+    "zh-CN": {
+      "settings.editor.markdownEditing": "Markdown 编辑",
+      "settings.editor.markdownEditingHelp": "分别设置格式栏的显示位置。在空行输入 / 可插入内容块。",
+      "settings.editor.markdownFloatingBar": "选中文字时显示浮动格式栏",
+      "settings.editor.markdownToolbar": "在源码上方常驻工具栏",
+      "desktop.markdown.bold": "加粗",
+      "desktop.markdown.italic": "斜体",
+      "desktop.markdown.link": "链接",
+      "desktop.markdown.format": "设置选区格式",
+      "desktop.markdown.insert": "插入内容块",
+      "desktop.markdown.table": "表格",
+      "desktop.markdown.code": "代码块",
+      "desktop.markdown.quote": "引用",
+      "desktop.markdown.editFailed": "Markdown 编辑失败，请重新选择后重试。",
+      "desktop.markdown.h1": "1 级标题",
+      "desktop.markdown.h2": "2 级标题",
+      "desktop.markdown.h3": "3 级标题",
+      "desktop.markdown.h4": "4 级标题",
+      "desktop.markdown.h5": "5 级标题",
+      "desktop.markdown.h6": "6 级标题"
+    }
+  }
+}

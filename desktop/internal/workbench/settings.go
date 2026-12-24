@@ -262,6 +262,18 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetVimMode: func(value bool) {
 			a.post(func(a *App) { a.setVimMode(value) })
 		},
+		SetMarkdownBars: func(hideFloating, top bool) {
+			a.post(func(a *App) {
+				if a.settings.HideMarkdownFloatingBar == hideFloating && a.settings.MarkdownToolbar == top {
+					return
+				}
+				a.performed("markdown.configureBars", surfaceButton)
+				a.settings.HideMarkdownFloatingBar, a.settings.MarkdownToolbar = hideFloating, top
+				a.markdownEditing = nil
+				a.saveSettings()
+				a.invalidator.Invalidate()
+			})
+		},
 		SetMarkdownNativePreview: func(value bool) {
 			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
 		},
@@ -741,6 +753,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			VimMode:                     a.settings.VimMode,
 			DisableAutoSave:             a.settings.DisableAutoSave,
 			MarkdownNativePreview:       a.settings.MarkdownNativePreview,
+			HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
+			MarkdownToolbar:             a.settings.MarkdownToolbar,
 			DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,
 			ProcessTermination:          a.settings.ProcessTermination,
 			ConsoleEncoding:             a.settings.ConsoleEncoding,

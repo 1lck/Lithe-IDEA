@@ -1,0 +1,48 @@
+{
+  "id": "markdown-slash-insert",
+  "area": "编辑器",
+  "group": "Markdown",
+  "capability": "在 Markdown 空行用斜杠菜单搜索和插入结构块",
+  "owner": "Editor",
+  "verification": "在空行键入 /，搜索标题、表格、代码块和引用。用方向键选中并确认，核对光标和撤销。按 Esc 保留输入。验证路径、网址、代码、组字与只读视图。",
+  "notes": "操作只写入当前源码编辑器。仅在单光标且能确认 Markdown 上下文时提供。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/editorview/lineedit.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/editorview/lineedit.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/workbench/editor_view.go",
+      "desktop/internal/editorview/lineedit.go"
+    ]
+  }
+}

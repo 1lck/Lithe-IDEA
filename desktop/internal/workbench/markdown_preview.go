@@ -324,7 +324,7 @@ func (a *App) pageModeSwitch(d *document) {
 func (a *App) markdownDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(group, d)
+		a.markdownSource(group, d)
 		return
 	case pageOnly:
 		d.group = group
@@ -334,7 +334,7 @@ func (a *App) markdownDocument(p *project, group string, d *document) {
 	ui.Row().Fill().Children(func() {
 		ui.Part("source")
 		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(group, d)
+			a.markdownSource(group, d)
 		})
 		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
 		ui.Part("page")
