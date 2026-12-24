@@ -157,6 +157,9 @@ type Capabilities map[string][]int
 //   - pluginExtensions: a plugin that extends a point of another plugin runs
 //     only while an enabled plugin offers it; the Installed tab and a notice
 //     name the plugin it depends on, and it resumes once that plugin is back.
+//     The backends at both sides talk over channels, which Core carries; the
+//     host starts the other backend when Core asks and does not stop one with
+//     an open channel for being idle.
 //   - outputLinkMatchers: Build, Run and Test console lines become links at the
 //     ranges Core finds; a matcher with resolve asks the backend on click.
 //   - ui: text, web (window.lithe bridge) and plugin view tool windows docked

@@ -32,7 +32,7 @@ const (
 	// backendFunctionTimeout is a call's deadline when the caller gives none.
 	backendFunctionTimeout = 60 * time.Second
 	// DefaultBackendIdleTimeout is how long an idle backend with no active calls,
-	// host resources, or live sessions stays alive before being stopped to return
+	// open channels, host resources, or live sessions stays alive before being stopped to return
 	// memory to the OS.
 	DefaultBackendIdleTimeout = 5 * time.Minute
 )
@@ -82,7 +82,7 @@ type BackendHost struct {
 	// starting makes concurrent EnsureBackend calls for one plugin share a start.
 	starting map[string]*backendStart
 	// idleTimeout, when positive, stops idle backends that have no active calls,
-	// host resources, or external holds reported by canIdleStop.
+	// open channels, host resources, or external holds reported by canIdleStop.
 	idleTimeout time.Duration
 	canIdleStop func(pluginID string) bool
 	nextOp      atomic.Uint64
@@ -129,6 +129,8 @@ type BackendSession struct {
 	progress map[string]func(json.RawMessage)
 	// changed is closed and replaced whenever ready, functions or ended change.
 	changed chan struct{}
+	// openChannels is how many channels to other plugins' backends Core last reported.
+	openChannels int
 	// lastActive and idleTimer track idle lifetime for optional idle reclamation.
 	lastActive time.Time
 	idleTimer  *time.Timer
@@ -772,7 +774,8 @@ func (b *BackendSession) checkIdle() {
 		b.mu.Unlock()
 		return
 	}
-	if len(b.waiters) > 0 {
+	// The end of a call or of the last channel starts the timer again.
+	if len(b.waiters) > 0 || b.openChannels > 0 {
 		b.mu.Unlock()
 		return
 	}
@@ -860,9 +863,19 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 		if report != nil {
 			report(event.Result)
 		}
+	case "pluginChannelsChanged":
+		var channels struct {
+			Open int `json:"open"`
+		}
+		if json.Unmarshal(event.Result, &channels) == nil {
+			b.mu.Lock()
+			b.openChannels = channels.Open
+			b.mu.Unlock()
+			b.touch()
+		}
 	case "functionProviderStartRequired":
-		// Core holds a cross-plugin call until the callee's backend registers the
-		// function; starting it is plain I/O the host owes.
+		// Core holds a cross-plugin call or a channel until the other plugin's
+		// backend is ready; starting it is plain I/O the host owes.
 		var request struct {
 			PluginID string `json:"pluginID"`
 		}
