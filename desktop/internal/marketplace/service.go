@@ -30,12 +30,18 @@ const (
 	// commitLookupTimeout bounds the newest-commit lookup, so an unreachable GitHub API costs
 	// a few seconds before the canonical index is read instead of the whole fetch budget.
 	commitLookupTimeout = 5 * time.Second
+	// officialFallbackGrace bounds how long Auto mode waits for GitHub after the CNB mirror
+	// answered HTTP 404 for the official source, so a reachable GitHub still wins without
+	// blocking All Repositories for the full fetch timeout when GitHub is unreachable.
+	officialFallbackGrace = 2 * time.Second
 )
 
 var (
-	ErrIndexTooLarge  = errors.New("marketplace index exceeds the size limit")
-	ErrInvalidJSON    = errors.New("marketplace index is not valid JSON")
-	ErrUnsafeRedirect = errors.New("marketplace redirect is not a safe HTTPS URL")
+	ErrIndexTooLarge         = errors.New("marketplace index exceeds the size limit")
+	ErrInvalidJSON           = errors.New("marketplace index is not valid JSON")
+	ErrUnsafeRedirect        = errors.New("marketplace redirect is not a safe HTTPS URL")
+	errOfficialMirrorMissing = errors.New("official marketplace mirror does not publish this file")
+	emptyOfficialIndexJSON   = json.RawMessage(`{"schemaVersion":0,"plugins":[]}`)
 )
 
 // Evaluator is the shared Core marketplace contract, supplied by core.Client.
@@ -194,6 +200,9 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 		}
 		return files, nil
 	}
+	if input == OfficialIndexURL {
+		return s.fetchOfficialIndexFiles(ctx, source, fetchGitHub)
+	}
 	if input != CommunityRepositoryURL || !s.mirror.Enabled {
 		return fetchGitHub(ctx)
 	}
@@ -242,6 +251,187 @@ func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core
 	}
 }
 
+func (s *Service) fetchOfficialIndexFiles(
+	ctx context.Context,
+	source core.MarketplaceSource,
+	fetchGitHub func(context.Context) (indexFiles, error),
+) (indexFiles, error) {
+	if !s.mirror.Enabled {
+		return fetchGitHub(ctx)
+	}
+	empty := indexFiles{index: emptyOfficialIndexJSON}
+	fetchCNB := func(callCtx context.Context) (indexFiles, error) {
+		data, _, err := s.fetchJSON(callCtx, CNBOfficialIndexURL)
+		if errors.Is(err, httpStatusError(http.StatusNotFound)) {
+			// A reachable 404 means CNB does not publish the official index yet; do not
+			// treat it as a resolved mirror origin or silently shadow a reachable GitHub.
+			return indexFiles{}, errOfficialMirrorMissing
+		}
+		if err != nil {
+			return indexFiles{}, err
+		}
+		return indexFiles{index: data}, nil
+	}
+	mode, _ := s.mirrorPolicy()
+	switch mode {
+	case buildinfo.DownloadSourceGitHub:
+		files, err := fetchGitHub(ctx)
+		if err == nil {
+			s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
+		}
+		return files, err
+	case buildinfo.DownloadSourceCNB:
+		files, err := fetchCNB(ctx)
+		if err == nil {
+			s.setResolvedOrigin(buildinfo.DownloadSourceCNB)
+			return files, nil
+		}
+		if errors.Is(err, errOfficialMirrorMissing) {
+			return empty, nil
+		}
+		if ctx.Err() != nil {
+			return indexFiles{}, ctx.Err()
+		}
+		s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBOfficialIndexURL, err))
+		files, ghErr := fetchGitHub(ctx)
+		if ghErr != nil {
+			return indexFiles{}, errors.Join(err, ghErr)
+		}
+		s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
+		return files, nil
+	default:
+		origin, files, missing, err := raceOfficialMirrorFetch(ctx, source.IndexURL, empty, fetchGitHub, fetchCNB, officialFallbackGrace, s.reportFallback)
+		if err != nil {
+			return indexFiles{}, err
+		}
+		if !missing {
+			s.setResolvedOrigin(origin)
+		}
+		return files, nil
+	}
+}
+
+// raceOfficialMirrorFetch races GitHub against CNB while keeping a CNB HTTP 404 from
+// cancelling a reachable GitHub response or contaminating resolvedOrigin. If CNB answers
+// 404 first, GitHub still gets a bounded grace period to return the real remote file before
+// falling back to emptyValue.
+func raceOfficialMirrorFetch[T any](
+	ctx context.Context,
+	label string,
+	emptyValue T,
+	githubFn func(context.Context) (T, error),
+	cnbFn func(context.Context) (T, error),
+	grace time.Duration,
+	reportFallback func(context.Context, error),
+) (origin string, value T, missing bool, err error) {
+	ghCtx, cancelGH := context.WithCancel(ctx)
+	cnbCtx, cancelCNB := context.WithCancel(ctx)
+	defer cancelGH()
+	defer cancelCNB()
+
+	ch := make(chan mirrorFetchResult[T], 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		v, e := githubFn(ghCtx)
+		ch <- mirrorFetchResult[T]{origin: buildinfo.DownloadSourceGitHub, value: v, err: e}
+	}()
+	go func() {
+		defer wg.Done()
+		v, e := cnbFn(cnbCtx)
+		ch <- mirrorFetchResult[T]{origin: buildinfo.DownloadSourceCNB, value: v, err: e}
+	}()
+
+	var first mirrorFetchResult[T]
+	select {
+	case first = <-ch:
+	case <-ctx.Done():
+		cancelGH()
+		cancelCNB()
+		wg.Wait()
+		var zero T
+		return "", zero, false, ctx.Err()
+	}
+
+	if first.err == nil {
+		if first.origin == buildinfo.DownloadSourceGitHub {
+			cancelCNB()
+		} else {
+			cancelGH()
+		}
+		wg.Wait()
+		return first.origin, first.value, false, nil
+	}
+
+	if first.origin == buildinfo.DownloadSourceCNB && errors.Is(first.err, errOfficialMirrorMissing) {
+		timer := time.NewTimer(grace)
+		defer timer.Stop()
+		select {
+		case second := <-ch:
+			wg.Wait()
+			if second.err == nil {
+				return second.origin, second.value, false, nil
+			}
+			if ctx.Err() != nil {
+				var zero T
+				return "", zero, false, ctx.Err()
+			}
+			if reportFallback != nil && !errors.Is(second.err, context.Canceled) {
+				reportFallback(ctx, fmt.Errorf("read %s after CNB 404: %w", label, second.err))
+			}
+			return "", emptyValue, true, nil
+		case <-timer.C:
+			cancelGH()
+			wg.Wait()
+			if ctx.Err() != nil {
+				var zero T
+				return "", zero, false, ctx.Err()
+			}
+			if reportFallback != nil {
+				reportFallback(ctx, fmt.Errorf("read %s after CNB 404: %w", label, context.DeadlineExceeded))
+			}
+			return "", emptyValue, true, nil
+		case <-ctx.Done():
+			cancelGH()
+			wg.Wait()
+			var zero T
+			return "", zero, false, ctx.Err()
+		}
+	}
+
+	var second mirrorFetchResult[T]
+	select {
+	case second = <-ch:
+	case <-ctx.Done():
+		cancelGH()
+		cancelCNB()
+		wg.Wait()
+		var zero T
+		return "", zero, false, ctx.Err()
+	}
+	wg.Wait()
+
+	if second.err == nil {
+		if reportFallback != nil && !errors.Is(first.err, context.Canceled) {
+			reportFallback(ctx, first.err)
+		}
+		return second.origin, second.value, false, nil
+	}
+	if second.origin == buildinfo.DownloadSourceCNB && errors.Is(second.err, errOfficialMirrorMissing) {
+		if ctx.Err() != nil {
+			var zero T
+			return "", zero, false, ctx.Err()
+		}
+		if reportFallback != nil && !errors.Is(first.err, context.Canceled) {
+			reportFallback(ctx, fmt.Errorf("read %s after CNB 404: %w", label, first.err))
+		}
+		return "", emptyValue, true, nil
+	}
+	var zero T
+	return "", zero, false, errors.Join(first.err, second.err)
+}
+
 // startUnreviewed reads the unreviewed list beside the index being read, so it adds no round
 // trip, and returns a function that waits for it. The list is an extra: without it the reviewed
 // plugins still show, so a failure is reported and yields nil.
@@ -277,8 +467,8 @@ func (s *Service) FetchRecommendationBundle(ctx context.Context, input string, k
 	if source.RecommendationsURL == "" {
 		return RecommendationBundle{}, false, nil
 	}
-	if input == CommunityRepositoryURL && s.mirror.Enabled {
-		return s.fetchCommunityRecommendationBundle(ctx, input, source, kind)
+	if (input == CommunityRepositoryURL || input == OfficialIndexURL) && s.mirror.Enabled {
+		return s.fetchMirroredRecommendationBundle(ctx, input, source, kind)
 	}
 	pinned := s.pin(ctx, input, source)
 	recBody, err := s.fetchPinned(ctx, source.RecommendationsURL, pinnedRecommendations(pinned))
@@ -306,12 +496,17 @@ type communityRecFetch struct {
 	recs  []byte
 }
 
-func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input string, source core.MarketplaceSource, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+func (s *Service) fetchMirroredRecommendationBundle(ctx context.Context, input string, source core.MarketplaceSource, kind core.MarketplaceSourceKind) (RecommendationBundle, bool, error) {
+	isOfficial := input == OfficialIndexURL
+	cnbRecURL, cnbIndexURL := CNBCommunityRecommendationsURL, CNBCommunityIndexURL
+	if isOfficial {
+		cnbRecURL, cnbIndexURL = CNBOfficialRecommendationsURL, CNBOfficialIndexURL
+	}
 	fetchGitHub := func(callCtx context.Context) (communityRecFetch, error) {
 		pinned := s.pin(callCtx, input, source)
 		recBody, err := s.fetchPinned(callCtx, source.RecommendationsURL, pinnedRecommendations(pinned))
 		if err != nil {
-			if err == httpStatusError(http.StatusNotFound) {
+			if errors.Is(err, httpStatusError(http.StatusNotFound)) {
 				return communityRecFetch{found: false}, nil
 			}
 			return communityRecFetch{}, err
@@ -323,14 +518,19 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 		return communityRecFetch{found: true, index: indexBody, recs: recBody}, nil
 	}
 	fetchCNB := func(callCtx context.Context) (communityRecFetch, error) {
-		recBody, _, err := s.fetchJSON(callCtx, CNBCommunityRecommendationsURL)
+		recBody, _, err := s.fetchJSON(callCtx, cnbRecURL)
 		if err != nil {
-			if err == httpStatusError(http.StatusNotFound) {
+			if errors.Is(err, httpStatusError(http.StatusNotFound)) {
+				if isOfficial {
+					// Keep a CNB 404 from cancelling a reachable GitHub recommendation bundle
+					// or marking CNB as the resolved origin.
+					return communityRecFetch{}, errOfficialMirrorMissing
+				}
 				return communityRecFetch{found: false}, nil
 			}
 			return communityRecFetch{}, err
 		}
-		indexBody, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
+		indexBody, _, err := s.fetchJSON(callCtx, cnbIndexURL)
 		if err != nil {
 			return communityRecFetch{}, err
 		}
@@ -339,6 +539,7 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 
 	var origin string
 	var res communityRecFetch
+	var missing bool
 	var err error
 	mode, _ := s.mirrorPolicy()
 	switch mode {
@@ -348,8 +549,11 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 	case buildinfo.DownloadSourceCNB:
 		origin = buildinfo.DownloadSourceCNB
 		res, err = fetchCNB(ctx)
+		if isOfficial && errors.Is(err, errOfficialMirrorMissing) {
+			return RecommendationBundle{}, false, nil
+		}
 		if err != nil && ctx.Err() == nil {
-			s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityRecommendationsURL, err))
+			s.reportFallback(ctx, fmt.Errorf("read %s: %w", cnbRecURL, err))
 			var ghErr error
 			res, ghErr = fetchGitHub(ctx)
 			if ghErr == nil {
@@ -360,12 +564,18 @@ func (s *Service) fetchCommunityRecommendationBundle(ctx context.Context, input 
 			}
 		}
 	default:
-		origin, res, err = raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
+		if isOfficial {
+			origin, res, missing, err = raceOfficialMirrorFetch(ctx, source.RecommendationsURL, communityRecFetch{found: false}, fetchGitHub, fetchCNB, officialFallbackGrace, s.reportFallback)
+		} else {
+			origin, res, err = raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
+		}
 	}
 	if err != nil {
 		return RecommendationBundle{}, false, err
 	}
-	s.setResolvedOrigin(origin)
+	if !missing {
+		s.setResolvedOrigin(origin)
+	}
 	if !res.found {
 		return RecommendationBundle{}, false, nil
 	}

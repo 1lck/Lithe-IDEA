@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -30,6 +31,8 @@ type marketResult struct {
 	snapshot marketplace.Snapshot
 	// failures are the sources an aggregate could not read; the others still show.
 	failures []marketFailure
+	// backgroundErrors are remote errors from sources that fell back to local data.
+	backgroundErrors []error
 }
 
 // marketFailure is one source the aggregate could not read, named by its index URL or label.
@@ -58,6 +61,8 @@ type marketplaceState struct {
 	customFetch func(context.Context, string) (marketplace.Snapshot, error)
 	// failures are the sources the last aggregate could not read.
 	failures []marketFailure
+	// backgroundErrors are fallback errors waiting to be reported once on the window thread.
+	backgroundErrors []error
 	// sort is the order the list shows the plugins in when no search ranks them: one of the
 	// marketSort constants. sorted is the visible rows in that order, kept for sortedFrom, the
 	// visible rows it was made from, so the order is worked out once per catalog or search.
@@ -220,26 +225,45 @@ func (m *marketplaceState) sourceRuns() []marketRun {
 	// The aggregate reads community first, so its plugins win a duplicate, then official, then the
 	// custom sources. An empty name stands for community, which the page labels itself.
 	named := []namedRun{{name: "", run: single(m.fetch)}}
-	if m.official != nil {
-		named = append(named, namedRun{name: "official", run: runs[1]})
-	}
 	if len(m.bundled) != 0 {
 		local := marketResult{snapshot: marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: m.bundled}}}
 		bundles := namedRun{name: "official", run: func(context.Context) (marketResult, error) { return local, nil }}
-		named = append(named, bundles)
-		remote := runs[1]
-		runs[1] = func(ctx context.Context) (marketResult, error) {
-			result, err := remote(ctx)
-			if err != nil {
+		if m.official != nil {
+			remote := runs[1]
+			runs[1] = func(ctx context.Context) (marketResult, error) {
+				result, err := remote(ctx)
+				if err != nil {
+					return result, err
+				}
+				// Keep the validated listing (including release history and download
+				// provenance) first. The detail offers the local ZIP separately.
+				listing := namedRun{run: func(context.Context) (marketResult, error) { return result, nil }}
+				merged, err := aggregateRun([]namedRun{listing, bundles})(ctx)
+				result.snapshot.Index.Plugins = merged.snapshot.Index.Plugins
 				return result, err
 			}
-			// Keep the validated listing (including release history and download
-			// provenance) first. The detail offers the local ZIP separately.
-			listing := namedRun{run: func(context.Context) (marketResult, error) { return result, nil }}
-			merged, err := aggregateRun([]namedRun{listing, bundles})(ctx)
-			result.snapshot.Index.Plugins = merged.snapshot.Index.Plugins
-			return result, err
+			named = append(named, namedRun{name: "official", run: func(ctx context.Context) (marketResult, error) {
+				result, err := remote(ctx)
+				if err != nil {
+					if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+						return marketResult{}, err
+					}
+					// Keep bundled official plugins visible without raising a source-unavailable
+					// banner, while still surfacing the remote failure for logging.
+					return marketResult{snapshot: local.snapshot, backgroundErrors: []error{err}}, nil
+				}
+				listing := namedRun{run: func(context.Context) (marketResult, error) { return result, nil }}
+				merged, mergeErr := aggregateRun([]namedRun{listing, bundles})(ctx)
+				if mergeErr != nil {
+					return marketResult{}, mergeErr
+				}
+				return merged, nil
+			}})
+		} else {
+			named = append(named, bundles)
 		}
+	} else if m.official != nil {
+		named = append(named, namedRun{name: "official", run: runs[1]})
 	}
 	for _, url := range m.custom {
 		run := single(nil)
@@ -260,23 +284,46 @@ type namedRun struct {
 	run  marketRun
 }
 
-// aggregateRun reads every source and merges their plugins by ID, the first source in the list
-// winning a duplicate. Unreviewed plugins come last and never win one. A source that fails is reported on its own and the others still show; the
-// aggregate fails only when none of them could be read.
+// aggregateRun reads every source concurrently and merges their plugins by ID, the first source
+// in the list winning a duplicate. Unreviewed plugins come last and never win one. A source that
+// fails is reported on its own and the others still show; the aggregate fails only when none of
+// them could be read.
 func aggregateRun(sources []namedRun) marketRun {
 	return func(ctx context.Context) (marketResult, error) {
+		type outcome struct {
+			result marketResult
+			err    error
+		}
+		outcomes := make([]outcome, len(sources))
+		if len(sources) == 1 {
+			outcomes[0].result, outcomes[0].err = sources[0].run(ctx)
+		} else if len(sources) > 1 {
+			var wg sync.WaitGroup
+			wg.Add(len(sources))
+			for i, source := range sources {
+				go func(index int, run marketRun) {
+					defer wg.Done()
+					outcomes[index].result, outcomes[index].err = run(ctx)
+				}(i, source.run)
+			}
+			wg.Wait()
+		}
+
 		seen := map[string]bool{}
 		var plugins, unreviewed []core.MarketplacePlugin
 		var failures []marketFailure
+		var backgroundErrors []error
 		read := 0
-		for _, source := range sources {
-			result, err := source.run(ctx)
-			if err != nil {
-				failures = append(failures, marketFailure{name: source.name, err: err})
+		for i, source := range sources {
+			out := outcomes[i]
+			if out.err != nil {
+				failures = append(failures, marketFailure{name: source.name, err: out.err})
 				continue
 			}
 			read++
-			for _, plugin := range result.snapshot.Index.Plugins {
+			failures = append(failures, out.result.failures...)
+			backgroundErrors = append(backgroundErrors, out.result.backgroundErrors...)
+			for _, plugin := range out.result.snapshot.Index.Plugins {
 				if plugin.Unreviewed {
 					unreviewed = append(unreviewed, plugin)
 				} else if !seen[plugin.ID] {
@@ -292,9 +339,13 @@ func aggregateRun(sources []namedRun) marketRun {
 			}
 		}
 		if read == 0 && len(failures) > 0 {
-			return marketResult{failures: failures}, failures[0].err
+			return marketResult{failures: failures, backgroundErrors: backgroundErrors}, failures[0].err
 		}
-		return marketResult{snapshot: marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}}, failures: failures}, nil
+		return marketResult{
+			snapshot:         marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}},
+			failures:         failures,
+			backgroundErrors: backgroundErrors,
+		}, nil
 	}
 }
 
@@ -324,7 +375,7 @@ func (m *marketplaceState) setCustom(urls []string) {
 	if m.source >= m.sourceCount() {
 		m.source = 0
 	}
-	m.selected, m.snapshot, m.index, m.err = "", marketplace.Snapshot{}, nil, nil
+	m.selected, m.snapshot, m.index, m.err, m.failures, m.backgroundErrors = "", marketplace.Snapshot{}, nil, nil, nil, nil
 }
 
 // marketFixedSources is the number of sources that are not user-added: community, official and installed.
@@ -384,7 +435,7 @@ func (m *marketplaceState) chooseSource(source int) {
 		return
 	}
 	m.close()
-	m.source, m.selected, m.snapshot, m.index, m.err = source, "", marketplace.Snapshot{}, nil, nil
+	m.source, m.selected, m.snapshot, m.index, m.err, m.failures, m.backgroundErrors = source, "", marketplace.Snapshot{}, nil, nil, nil, nil
 	m.start()
 }
 
@@ -412,6 +463,7 @@ func (m *marketplaceState) linkedMissing() bool {
 func (m *marketplaceState) close() {
 	m.active, m.quiet = false, false
 	m.status = marketIdle
+	m.failures, m.backgroundErrors = nil, nil
 	m.search.invalidate()
 }
 
@@ -436,6 +488,7 @@ func (m *marketplaceState) take() (ended bool, kept error) {
 		return true, err
 	}
 	m.failures = result.failures
+	m.backgroundErrors = result.backgroundErrors
 	m.apply(result.snapshot, err)
 	return true, nil
 }
