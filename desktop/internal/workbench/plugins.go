@@ -651,6 +651,7 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 			Settings:    summary.Settings,
 			Interfaces:  summary.Interfaces,
 			Path:        row.Entry.Installed.Path,
+			Unmet:       row.Entry.Unmet,
 		}
 		for _, capability := range summary.Capabilities {
 			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability(capability))

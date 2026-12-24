@@ -218,7 +218,7 @@ func terminalChoices(ctx context.Context, service *pluginservice.Service, o plug
 	entries, _ := service.CurrentInstalled(ctx)
 	var choices []core.TerminalProviderCandidate
 	for _, entry := range entries {
-		if !entry.Enabled {
+		if !entry.Runs() {
 			continue
 		}
 		decl, err := entry.Contributions()

@@ -47,6 +47,8 @@ type PluginContributions struct {
 	OutputLinkMatchers []OutputLinkMatcher           `json:"outputLinkMatchers"`
 	Functions          *ContributedFunctions         `json:"functions"`
 	TerminalProviders  []ContributedTerminalProvider `json:"terminalProviders"`
+	// PluginExtensions is the declared section, which SelectInstalledPluginVersions reads.
+	PluginExtensions json.RawMessage `json:"pluginExtensions"`
 }
 
 // PluginIdentity comes from the validated manifest, not its installation path.
