@@ -101,12 +101,15 @@ var lifecycleCoordinator = struct {
 	suppressed map[runtimePreparationKey]uint64
 	pending    map[runtimePreparationKey]lifecyclePending
 	native     map[runtimePreparationKey]map[string]nativeGrant
+	// blocked are the enabled plugins stopped because they lack a plugin they depend on.
+	blocked map[runtimePreparationKey]struct{}
 }{
 	lanes:      make(map[runtimePreparationKey]*lifecycleLane),
 	latest:     make(map[runtimePreparationKey]uint64),
 	suppressed: make(map[runtimePreparationKey]uint64),
 	pending:    make(map[runtimePreparationKey]lifecyclePending),
 	native:     make(map[runtimePreparationKey]map[string]nativeGrant),
+	blocked:    make(map[runtimePreparationKey]struct{}),
 }
 
 // LifecycleTicket reserves a FIFO turn and latest-generation token for one

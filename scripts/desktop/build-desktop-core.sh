@@ -532,7 +532,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #397: summaries[].interfaces names how a plugin draws its interface. The pin is main at #397.
 # Core main #399: a source's unreviewed companion list, merged by validateIndex.
 # Core main #400: agents.close idleMilliseconds and the agentIdleMinutes preference.
-PINNED_CORE_REVISION="fad29afc59a271d753bd0600d420b6181fa2618b"
+# Core PR #401 (branch, pending merge): plugin extension points and the dependencies they imply.
+PINNED_CORE_REVISION="34aad7abb95def38a9af70bd5c89651af0ed6982"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

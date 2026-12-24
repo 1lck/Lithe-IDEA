@@ -462,6 +462,7 @@ func (a *App) publishPluginLifecycleChange(id string, ticket *pluginservice.Life
 			target.applyPluginLifecycleChange(reload)
 		})
 	}
+	a.settlePluginDependencies()
 }
 
 // allowLocalPluginPrograms opens native launch admission across every tab of the

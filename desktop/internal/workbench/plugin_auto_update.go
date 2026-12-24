@@ -192,6 +192,7 @@ func (a *App) checkPluginAutoUpdates() {
 				for _, tab := range a.everyTab() {
 					tab.refreshPluginState()
 				}
+				a.settlePluginDependencies()
 				a.shownTab().notifySuccess(i18n.SharedFormat(a.language(), "desktop.marketplace.autoUpdated", map[string]string{
 					"count": strconv.Itoa(count),
 				}))

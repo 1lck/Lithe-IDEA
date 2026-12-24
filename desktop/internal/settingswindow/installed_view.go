@@ -576,7 +576,11 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 			w.installedPluginIcon(fact, 32)
 			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
-				ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
+				if len(fact.Unmet) > 0 {
+					ui.Text(PluginDependencyText(language, fact.Unmet[0])).FontSize(11).Color(w.pal.danger).Ellipsis()
+				} else {
+					ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
+				}
 			})
 			w.installedOriginBadge(language, fact)
 			if _, update := w.installedUpdate(fact); update {
@@ -638,6 +642,7 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 	s := &w.installed
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		w.installedHeader(language, fact)
+		w.installedDependencies(language, fact)
 		w.installedNotices(language, fact)
 		w.installedTabs(language, fact)
 		ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
@@ -709,10 +714,13 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 	})
 }
 
-// statusPill is whether the plugin's language server runs, or whether the plugin is on.
+// statusPill is whether the plugin's language server runs, whether the plugin is on, or that it
+// cannot run because it lacks a plugin it depends on.
 func (w *window) statusPill(language i18n.Language, fact PluginFacts) {
 	label, color := i18n.Shared(language, "native.disabled.variant2"), w.pal.muted
 	switch {
+	case len(fact.Unmet) > 0:
+		label, color = i18n.Shared(language, "desktop.plugins.dependency.status"), w.pal.danger
 	case w.serverRunning(fact.ID):
 		label, color = i18n.Shared(language, "native.running"), w.pal.success
 	case w.pluginState(fact.ID).Enabled:
@@ -800,6 +808,35 @@ func (w *window) installedOriginBadge(language i18n.Language, fact PluginFacts) 
 	default:
 		w.pluginSourceBadge(i18n.Shared(language, "native.unknownSource"), w.pal.muted)
 	}
+}
+
+// PluginDependencyText tells the user which plugin another one depends on and what to do.
+func PluginDependencyText(language i18n.Language, unmet core.UnmetDependency) string {
+	switch unmet.Code {
+	case core.PluginDependencyDisabled:
+		return i18n.SharedFormat(language, "desktop.plugins.dependency.disabled", map[string]string{"name": unmet.ProviderName})
+	case core.PluginDependencyVersion:
+		return i18n.SharedFormat(language, "desktop.plugins.dependency.version", map[string]string{"name": unmet.ProviderName})
+	case core.PluginDependencyBlocked:
+		return i18n.SharedFormat(language, "desktop.plugins.dependency.blocked", map[string]string{"name": unmet.ProviderName})
+	default:
+		return i18n.SharedFormat(language, "desktop.plugins.dependency.missing", map[string]string{"name": unmet.ProviderName})
+	}
+}
+
+// installedDependencies says which plugins the plugin needs before it runs.
+func (w *window) installedDependencies(language i18n.Language, fact PluginFacts) {
+	if len(fact.Unmet) == 0 {
+		return
+	}
+	ui.Column().FillWidth().Shrink(0).PadX(22).PadBottom(10).Gap(6).Children(func() {
+		for i, unmet := range fact.Unmet {
+			ui.KeyInt(i)
+			ui.Row().FillWidth().PadX(10).PadY(7).Radius(6).Background(w.pal.danger.WithAlpha(0.08)).Children(func() {
+				ui.Wrap(PluginDependencyText(language, unmet)).FontSize(12).Color(w.pal.danger).Grow(1).Shrink(1).MinWidth(0)
+			})
+		}
+	})
 }
 
 // installedNotices are the warnings about where a community plugin came from.

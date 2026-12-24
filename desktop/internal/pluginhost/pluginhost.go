@@ -148,6 +148,9 @@ type Capabilities map[string][]int
 //     TCP endpoint they listen on (tcpAnnounced) and adapters inside the
 //     plugin's language server over loopback TCP, launch and attach (a remote host after the user
 //     confirms it), argument and environment bindings, features and defaults.
+//   - pluginExtensions: a plugin that extends a point of another plugin runs
+//     only while an enabled plugin offers it; the Installed tab and a notice
+//     name the plugin it depends on, and it resumes once that plugin is back.
 //   - outputLinkMatchers: Build, Run and Test console lines become links at the
 //     ranges Core finds; a matcher with resolve asks the backend on click.
 //   - ui: text, web (window.lithe bridge) and plugin view tool windows docked
@@ -208,6 +211,7 @@ func Declared() Capabilities {
 		"managedRuntimes",
 		"nativeUI",
 		"outputLinkMatchers",
+		"pluginExtensions",
 		"pluginFunctions",
 		"projectGenerators",
 		"runConfigurationTypes",
