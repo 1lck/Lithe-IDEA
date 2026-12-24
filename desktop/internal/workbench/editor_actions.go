@@ -626,6 +626,9 @@ func (a *App) runCurrentFileEditorAction(p *project, d *document, mode titleActi
 			})
 			return
 		}
+		if a.startDeclarativeFileRun(p, d) {
+			return
+		}
 		a.operationRejected("title_run_current_file", "no_entrypoint")
 		a.notifyInfo(i18n.Shared(a.language(), "desktop.title.currentFileNotRunnable"))
 	}

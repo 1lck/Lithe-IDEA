@@ -768,6 +768,9 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
 // payload.
+// plugins.declarative.runPlan, plugins.declarative.discoverTests and plugins.declarative.testPlan
+// validate a manifest and expand run/test templates purely from their payloads without touching
+// the filesystem, workspace, or processes.
 // plugins.hostApi.describe and plugins.hostApi.authorize read only Core's static host-method
 // catalog and request payload without touching the filesystem, workspace, or processes.
 // plugins.languageServers.stateRetention selects expired per-workspace state directory names
@@ -837,6 +840,9 @@ var payloadOnlyCommands = map[string]bool{
 	"lsp.builtinHover":                        true,
 	"lsp.builtinNavigation":                   true,
 	"markdown.outline":                        true,
+	"plugins.declarative.discoverTests":       true,
+	"plugins.declarative.runPlan":             true,
+	"plugins.declarative.testPlan":            true,
 	"plugins.hostApi.authorize":               true,
 	"plugins.hostApi.describe":                true,
 	"plugins.languageServers.stateRetention":  true,

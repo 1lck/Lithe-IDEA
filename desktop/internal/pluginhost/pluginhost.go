@@ -173,6 +173,12 @@ type Capabilities map[string][]int
 //   - keymapImportProviders: shortcut import providers start on demand for an
 //     explicit folder import after Core's recognition probes match; declared
 //     inputs are exposed through scoped, revocable host snapshots.
+//   - executionProviders: Run on Current File expands a language's run template
+//     (plugins.declarative.runPlan) and the Tests window discovers and runs
+//     workspace and file scopes (plugins.declarative.discoverTests,
+//     plugins.declarative.testPlan) through bare commands or resolved toolchains
+//     in local workspaces only (testCase scope is bridged in Core but not yet
+//     exposed in the Tests window).
 //
 // Not presented yet (the plugin installs, the part has no surface):
 //
@@ -195,8 +201,8 @@ type Capabilities map[string][]int
 //     watching, authentication, history entry diffs, status in the project tree
 //     and the editor gutter.
 //
-// executionProviders and packageTrust
-// are not declared: nothing here serves them, so plugins requiring them are
+// packageTrust
+// is not declared: nothing here serves it, so plugins requiring it are
 // not offered for installation.
 func Declared() Capabilities {
 	baseline := []string{
@@ -208,6 +214,7 @@ func Declared() Capabilities {
 		"buildSystems",
 		"commandInstallers",
 		"debugAdapters",
+		"executionProviders",
 		"keymapImportProviders",
 		"languageServers",
 		"languages",
