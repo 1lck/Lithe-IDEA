@@ -1169,6 +1169,7 @@ const (
 	CapabilityProjectTemplate = "projectTemplate"
 	CapabilityToolWindow      = "toolWindow"
 	CapabilityCommand         = "command"
+	CapabilityCommitAction    = "commitAction"
 	CapabilityVersionControl  = "versionControl"
 	CapabilityTerminal        = "terminalProvider"
 	// CapabilityAgent is an agent of the API-45 agents section; its CLI is the missing command

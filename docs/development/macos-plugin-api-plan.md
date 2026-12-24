@@ -51,7 +51,7 @@
 | API-39 | 身份验证 |
 | API-40 | 工作区 authority |
 | API-41 | 激活事件与启动预算 |
-| API-42 | 内置 Git 只读快照 |
+| API-42 | 内置 Git 只读快照、提交信息旁边的按钮 |
 | API-43 | 保存前事件 |
 | API-44 | Agent 侧贡献 |
 | API-45 | Agent |

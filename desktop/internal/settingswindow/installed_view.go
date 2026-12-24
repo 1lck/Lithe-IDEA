@@ -357,7 +357,7 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 		return has(CapabilityDebugger)
 	case installedInterface:
 		// A plugin that only draws on a settings page or in a terminal has an interface too.
-		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityCommand)
+		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityCommand, CapabilityCommitAction)
 	case installedNativeUI:
 		return slices.Contains(fact.Interfaces, PluginInterfaceNative)
 	case installedWebView:
@@ -1137,6 +1137,8 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 		return i18n.Shared(language, "native.toolWindow")
 	case CapabilityCommand:
 		return i18n.Shared(language, "native.command")
+	case CapabilityCommitAction:
+		return i18n.Shared(language, "desktop.plugins.capabilityCommitAction")
 	case CapabilityVersionControl:
 		return i18n.Shared(language, "native.versionControl")
 	case CapabilityTerminal:
@@ -1353,6 +1355,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionKeymapsReadSelectedSources")
 	case "ai.generate":
 		return i18n.Shared(language, "desktop.marketplace.permissionAIGenerate")
+	case "git.staged.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionGitStagedRead")
 	}
 	return ""
 }

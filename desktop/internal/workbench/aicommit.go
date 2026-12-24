@@ -48,7 +48,7 @@ func (a *App) aiCommitOptions() ai.CommitOptions {
 // canGenerateCommit reports that the button may start a generation.
 func (a *App) canGenerateCommit(p *project) bool {
 	c := &p.commit
-	return a.aiKernelReady() && p.git.isRepository() && !c.busy && !c.ai.running && c.review == nil &&
+	return a.aiKernelReady() && p.git.isRepository() && !c.busy && !c.ai.running && c.action.run == nil && c.review == nil &&
 		p.listsReady() && p.activeStagedCount() > 0 && !p.otherStaged()
 }
 

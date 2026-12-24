@@ -103,7 +103,7 @@ Agent 的名称、图标、会话目录等信息写在插件清单里，模块�
 | **工作区信任状态**（API-05） | 上下文里没有这项信息 | 上下文带上是否受信任，变化时通知 | 任何会执行项目代码的插件 |
 | **进程一起结束** | Core 结束后端时只结束后端最初的进程组 | 后端启动的程序随后端一起结束，自成进程组的也一样。由 Core 直接保证，插件不用登记 | 任何要自己启动命令行工具的插件 |
 | **按界面激活** | 清单没有“打开本插件的窗口时启动”这种触发方式，原型借用了 `onWorkspaceOpen` | 打开插件声明的窗口、工具窗口或命令时才启动后端 | 任何不常用的插件界面 |
-| **提交面板扩展**（API-42） | 插件读不到暂存区，也不能写提交说明 | 只读的暂存区快照，提交说明的读写，工具栏按钮 | 按规范生成或检查提交说明 |
+| **提交面板扩展**（API-42） | 插件读不到暂存区，也不能写提交说明 | 后端可以读取下一次提交包含的内容；清单可以声明提交说明旁边的按钮，点击时调用后端函数，由宿主把函数返回的说明填进输入框。插件不能直接写输入框 | 按规范生成或检查提交说明 |
 
 通道只搬运有序的文本，不知道内容是什么。基本规则：
 
@@ -181,8 +181,10 @@ Viva 需要在自己的 fork 里补导出和导入一帧，以及把系统请求
 | 扩展点与依赖 | Core [#401](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/401) 已合入，桌面端 [#3472](https://github.com/1lck/Lithe-IDEA/pull/3472) 已合入 |
 | 插件间通道、列出扩展 | Core [#402](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/402)、[#403](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/403) 已合入，桌面端 [#3476](https://github.com/1lck/Lithe-IDEA/pull/3476) 已合入 |
 | 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) 已合入，桌面端刷新固定版本即生效 |
-| 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405) 已合入，桌面端 PR 接入中 |
-| 其余各项 | 未开始 |
+| 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405) 已合入，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) 已合入 |
+| 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406) 已合入；远程窗口在 Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148) 待合入，桌面端尚未接入 |
+| 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408) 已合入，桌面端 PR 接入中 |
+| 按界面激活 | 不单独做：打开窗口、执行命令和点击提交按钮本来就会启动后端 |
 
 - 每个阶段做完就删掉宿主里对应的旧代码，不长期保留两套。
 - 阶段 2 到 4 期间，Agent 插件同时支持旧的 API-45 和新协议；阶段 5 删掉旧的一半。

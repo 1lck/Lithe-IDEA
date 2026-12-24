@@ -128,6 +128,9 @@ type WorkflowHost interface {
 	ShowTextDiff(context.Context, string, DiffRequest) error
 	OpenPluginView(context.Context, string, PluginViewRequest) error
 	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
+	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
+	// workspace would commit; zero maximumCharacters is Core's default.
+	StagedChanges(ctx context.Context, root string, maximumCharacters int) (json.RawMessage, error)
 	UpdateOutput(context.Context, string, OutputUpdate) error
 	UpdateProgress(context.Context, string, ProgressUpdate) error
 	UpdateStatus(context.Context, string, StatusUpdate) error
@@ -175,7 +178,7 @@ type workflowResources struct {
 
 func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) error {
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
-	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -228,6 +231,7 @@ type workflowParams struct {
 	Body                 string                     `json:"body"`
 	TimeoutMilliseconds  int                        `json:"timeoutMilliseconds"`
 	MaximumResponseBytes int                        `json:"maximumResponseBytes"`
+	MaximumCharacters    int                        `json:"maximumCharacters"`
 	Types                []core.PluginDirectoryType `json:"types"`
 	Marks                []core.PluginDirectoryMark `json:"marks"`
 }
@@ -331,6 +335,12 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]string{"text": text})
+	case "git/stagedChanges":
+		snapshot, err := host.StagedChanges(ctx, root, p.MaximumCharacters)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return snapshot, nil
 	case "views/refresh":
 		if !s.refreshView(caller, workspace.ContextID, p.Instance) {
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")

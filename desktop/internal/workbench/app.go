@@ -992,6 +992,9 @@ type App struct {
 	// pluginCommands are the ui.commands of the enabled plugins, which the command palette offers
 	// (plugintools.go). Only the window thread reads or writes them.
 	pluginCommands []pluginservice.ToolCommand
+	// pluginCommitActions are the ui.commitActions of the enabled plugins, which the commit area
+	// offers (plugin_commit_actions.go). Only the window thread reads or writes them.
+	pluginCommitActions []pluginservice.CommitAction
 	// startupSweep is the start-up question about processes an earlier run left behind (startup_sweep.go).
 	startupSweep startupSweepState
 	// stopGraceRequest numbers the requests for Core's stop time, so only the latest is applied.

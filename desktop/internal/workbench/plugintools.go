@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolicons"
@@ -59,13 +60,26 @@ func pluginToolIcon(host string) *gfx.Icon {
 // with the containing control without reading files while painting.
 func (a *App) chromeItemIcon(i int) *gfx.Icon {
 	it := &a.chrome.catalog[i]
-	if tool := it.tool; tool != nil && tool.Icon.Path != "" {
-		if found, ok := a.pluginIcons.Lookup(tool.PluginID, tool.Icon); ok {
-			icon := found.For(a.colors.Dark)
-			return &icon
+	if tool := it.tool; tool != nil {
+		if icon := a.pluginPackageIcon(tool.PluginID, tool.Icon); icon != nil {
+			return icon
 		}
 	}
 	return it.icon
+}
+
+// pluginPackageIcon is the package icon a plugin's contribution declares, for the current theme;
+// nil when it declares none or the reload worker could not read it.
+func (a *App) pluginPackageIcon(pluginID string, declaration pluginicons.Declaration) *gfx.Icon {
+	if declaration.Path == "" {
+		return nil
+	}
+	found, ok := a.pluginIcons.Lookup(pluginID, declaration)
+	if !ok {
+		return nil
+	}
+	icon := found.For(a.colors.Dark)
+	return &icon
 }
 
 // pluginItems is the built-in catalog followed by an item for each plugin tool window, then

@@ -10,6 +10,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
@@ -586,16 +587,26 @@ func (a *App) reloadPluginLanguages() {
 			return nil
 		}
 		windows, windowsErr := snapshot.ToolWindows()
+		commitActions := snapshot.CommitActions()
+		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
+			if icon.Path == "" {
+				return
+			}
+			if err := a.pluginIcons.Read(pluginID, directory, icon); err != nil {
+				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", pluginID, err))
+			}
+		}
 		for _, window := range windows {
 			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
 				return nil
 			}
-			if window.Icon.Path == "" {
-				continue
+			readIcon(window.PluginID, window.Package, window.Icon)
+		}
+		for _, action := range commitActions {
+			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
+				return nil
 			}
-			if err := a.pluginIcons.Read(window.PluginID, window.Package, window.Icon); err != nil {
-				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", window.PluginID, err))
-			}
+			readIcon(action.PluginID, action.Package, action.Icon)
 		}
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
@@ -630,6 +641,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			a.pluginCommitActions = commitActions
 			if snapshotErr == nil || len(terminalPlugins) > 0 {
 				a.showTerminalPlugins(terminalTicket, terminalPlugins)
 			}
