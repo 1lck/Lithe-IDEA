@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -201,6 +202,13 @@ func (p *project) selectableCommitPaths() []string {
 // move takes, then the lists to move them to.
 func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui.MenuItems) {
 	lang := a.language()
+	if _, ok := a.reviewKernel(); ok {
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy || p.commit.stagingActive() || !canPrepareProjectCommitChanges(p, changes)).Clicked() {
+			selected := append([]core.GitChange(nil), changes...)
+			ui.After(func() { a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), selected, true, surfaceContextMenu) })
+		}
+		menu.Separator()
+	}
 	menu.Sub(i18n.SharedFormat(lang, "desktop.changelists.moveSelected", map[string]string{"count": strconv.Itoa(len(changes))}), func(sub *ui.MenuItems) {
 		for _, list := range p.lists.state.Lists {
 			id := list.ID

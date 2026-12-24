@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -532,6 +533,7 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 			target: target,
 			staged: countStaged(entry.changes),
 			ready:  func() bool { return p.canCommitWorktree(w.Path, target.state) },
+			focus:  &a.worktreeView.commitFocus,
 		})
 	})
 }
@@ -570,6 +572,15 @@ func (a *App) worktreeChangeMenuItems(p *project, root string, change core.GitCh
 			return
 		}
 		menu.Separator()
+		busy := p.commit.busy || p.commit.stagingActive()
+		if !p.projectCheckout(root) {
+			entry := p.worktrees.changes[root]
+			target := p.worktreeCommit(root)
+			busy = entry == nil || entry.busy || entry.loading || entry.err != nil || target.state == nil || target.state.busy || target.state.stagingActive()
+		}
+		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(busy || !canPrepareCommitChange(change)).Clicked() {
+			ui.After(func() { a.prepareWorktreeCommitSelection(p, root, []core.GitChange{change}, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(a.language(), "git.rollback")).Destructive().Clicked() {
 			ui.After(func() { a.openRollbackIn(p, root, []core.GitChange{change}) })
 		}

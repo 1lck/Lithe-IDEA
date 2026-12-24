@@ -231,6 +231,8 @@ type worktreeView struct {
 	hashFonts uint32
 	// commit is the splitter between the Changes tab's list and its commit area.
 	commit commitView
+	// commitFocus requests focus on the linked worktree commit message field after preparing files.
+	commitFocus bool
 }
 
 // reset empties the fields and the lists for a project that was just opened.
@@ -242,6 +244,7 @@ func (v *worktreeView) reset() {
 	v.commits = ui.ListState{}
 	v.tab = worktreeTabOverview
 	v.shown, v.graphed = nil, false
+	v.commitFocus = false
 }
 
 // worktreeName is how a prompt or a notice names a worktree: its branch, or the folder of its
@@ -439,6 +442,7 @@ func (a *App) selectWorktree(p *project, path string) {
 	w.selected = path
 	a.worktreeView.commitSearch.SetText("")
 	a.worktreeView.commits = ui.ListState{}
+	a.worktreeView.commitFocus = false
 	a.dropWorktreeHistory(p)
 }
 

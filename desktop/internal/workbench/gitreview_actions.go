@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
@@ -58,6 +59,11 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			ui.After(func() { a.openBlame(p, change.Path) })
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy || p.commit.stagingActive() || !canPrepareProjectCommitChanges(p, []core.GitChange{change})).Clicked() {
+			ui.After(func() {
+				a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), []core.GitChange{change}, true, surfaceContextMenu)
+			})
+		}
 		untracked := change.Untracked || change.Status == "??"
 		if menu.Item(a.changeStagingLabel(change)).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
 			ui.After(func() { a.stageChange(p, change) })

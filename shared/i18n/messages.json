@@ -103225,7 +103225,8 @@
       "id": "vcs.commitFiles.commitFiles",
       "description": "macOS Commit file context actions, confirmations and validation.",
       "platforms": [
-        "macos"
+        "macos",
+        "desktop"
       ],
       "macos": {
         "key": "Commit Files…",
@@ -103295,7 +103296,8 @@
       "description": "Commit selection or ChangeList scope changed before staging or committing.",
       "platforms": [
         "macos",
-        "windows"
+        "windows",
+        "desktop"
       ],
       "macos": {
         "key": "The staged files changed. Review the checked files before committing.",

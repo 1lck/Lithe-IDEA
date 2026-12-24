@@ -236,6 +236,7 @@ type Kernel interface {
 	InitializeGit(context.Context, string) error
 	GitUnstage(ctx context.Context, root string, paths []string) error
 	GitStageAll(ctx context.Context, root string) error
+	GitPrepareCommitSelection(ctx context.Context, repositories []core.GitCommitSelectionRepository) error
 	WorkspaceCommitPrepare(ctx context.Context, request core.WorkspaceCommitRequest) (core.WorkspaceCommitPreparation, error)
 	WorkspaceCommitStep(ctx context.Context, session core.WorkspaceCommitSession) (core.WorkspaceCommitSession, error)
 	GitCheckoutPreflight(ctx context.Context, root string, reference core.GitReference) ([]string, error)
