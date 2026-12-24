@@ -61,7 +61,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 		return
 	}
 	relative, err := filepath.Rel(p.root, doc.path)
-	if err != nil || relative == "." || strings.HasPrefix(relative, "..") {
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
 		a.runCurrentFileEditorAction(p, doc, action, nil)
 		return
 	}

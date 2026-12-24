@@ -294,3 +294,52 @@ func TestBuildPluginsReadsModelSharingAndSortedModelInputs(t *testing.T) {
 		t.Fatalf("unsorted consumer ModelInputs = %+v, want %+v", got, wantSorted)
 	}
 }
+
+func TestDeclaredNativeConfigurationReportsDecodeError(t *testing.T) {
+	if configs, err := declaredNativeConfiguration(nil); configs != nil || err != nil {
+		t.Fatalf("empty manifest = (%v, %v), want (nil, nil)", configs, err)
+	}
+	for _, tc := range []struct {
+		name     string
+		manifest json.RawMessage
+		wantErr  func(error) bool
+	}{
+		{
+			name:     "malformed JSON",
+			manifest: json.RawMessage(`{`),
+			wantErr: func(err error) bool {
+				var target *json.SyntaxError
+				return errors.As(err, &target)
+			},
+		},
+		{
+			name:     "invalid configuration field type",
+			manifest: json.RawMessage(`{"buildSystems":[{"id":"fixture","configuration":"bad"}]}`),
+			wantErr: func(err error) bool {
+				var target *json.UnmarshalTypeError
+				return errors.As(err, &target)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := InstalledSnapshot{
+				manifests: []installedManifest{{
+					entry:    pluginmanager.Entry{Installed: pluginpkg.Installed{ID: "dev.lithe.test.bad-config", Version: "1.0.0"}, Enabled: true},
+					manifest: tc.manifest,
+				}},
+				catalog: core.InstalledContributions{
+					Plugins: []core.PluginContributions{{
+						BuildSystems: []core.ContributedBuildSystem{{ID: "fixture", Provider: true}},
+					}},
+				},
+			}
+			plugins, err := snapshot.BuildPlugins()
+			if !tc.wantErr(err) {
+				t.Fatalf("BuildPlugins() error = %v, want matching JSON decode error", err)
+			}
+			if len(plugins) != 1 || plugins[0].Systems["fixture"].NativeConfiguration {
+				t.Fatalf("plugins = %+v, want fixture preserved with NativeConfiguration false", plugins)
+			}
+		})
+	}
+}
