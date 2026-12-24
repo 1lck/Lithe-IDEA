@@ -294,6 +294,13 @@ type ToolchainTrustLoader interface {
 	SetWorkspaceTrust(context.Context, toolchain.Snapshot, bool) (toolchain.Snapshot, error)
 }
 
+// ToolchainConsumerPreferencesLoader reads and updates per-build-system
+// toolchain overrides stored in .lithe/run/local.yaml (or legacy local.json).
+type ToolchainConsumerPreferencesLoader interface {
+	LoadConsumerPreferences(context.Context) (toolchain.ConsumerPreferencesSnapshot, error)
+	SaveConsumerPreferences(context.Context, toolchain.ConsumerPreferencesSnapshot, []toolchain.ConsumerPreferenceEdit) (toolchain.ConsumerPreferencesSnapshot, error)
+}
+
 // TrustedLocationsLoader reads and writes the folders whose every workspace this machine
 // trusts. Preview asks Core what draft changes lead to without writing; Save writes them
 // against the bytes the list was read from and re-reads it. All calls run off the window thread.

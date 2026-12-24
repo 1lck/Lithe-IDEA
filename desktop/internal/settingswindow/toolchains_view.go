@@ -101,6 +101,9 @@ func (w *window) toolchainsPage() {
 	}
 	language := w.marketLanguage()
 	t.ensureLoaded()
+	if t.scope == scopeProject && !t.noProject() {
+		t.consumerPrefs.ensureLoaded()
+	}
 	if t.filter == "changed" && t.drafts(t.scope) == 0 {
 		t.filter = "all"
 	}
@@ -249,7 +252,7 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 	}
 	busy := ""
 	switch {
-	case t.saving:
+	case t.saving || t.consumerPrefs.saving:
 		busy = i18n.Shared(language, "desktop.toolchains.saving")
 	case t.trusting:
 		busy = i18n.Shared(language, "desktop.toolchains.updatingTrust")
@@ -262,7 +265,7 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 	case t.inspecting:
 		busy = i18n.Shared(language, "desktop.toolchains.loading")
 	}
-	if !banner && !scope.snapshot.DiscoveryIncomplete && scope.failed == nil && t.failed == nil && t.view.failed == nil && busy == "" {
+	if !banner && !scope.snapshot.DiscoveryIncomplete && scope.failed == nil && t.failed == nil && t.view.failed == nil && t.consumerPrefs.readFailed == nil && t.consumerPrefs.failed == nil && busy == "" {
 		return
 	}
 	ui.Part("notices")
@@ -324,6 +327,32 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 			w.box(boxErr, func(words gfx.Color) {
 				boxIcon(icons.CircleX, words)
 				boxText(message, words)
+			})
+		}
+		if t.consumerPrefs.readFailed != nil {
+			message := consumerPrefsFailureMessage(language, t.consumerPrefs.readFailed)
+			ui.Part("consumer-load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("consumer-load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+					t.consumerPrefs.readFailed = nil
+					t.consumerPrefs.beginLoad()
+				}
+			})
+		}
+		if t.consumerPrefs.failed != nil {
+			message := consumerPrefsFailureMessage(language, t.consumerPrefs.failed)
+			ui.Part("consumer-save-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("consumer-save-reload")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+					t.consumerPrefs.failed = nil
+					t.consumerPrefs.beginLoad()
+				}
 			})
 		}
 		if busy != "" {
@@ -756,6 +785,9 @@ func (w *window) toolchainDetail(language i18n.Language, scope *toolchainScope) 
 		} else {
 			ui.Part("choices")
 			w.toolchainChoices(language, scope, tool, current)
+			if scope.name == scopeProject {
+				w.toolchainConsumerOverrides(language, scope, tool, current)
+			}
 		}
 		ui.Row().Height(12).Shrink(0)
 		ui.Row().FillWidth().PadSides(10, 12, 0, 12).Children(func() {
