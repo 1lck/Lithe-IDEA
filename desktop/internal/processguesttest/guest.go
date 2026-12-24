@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/remote"
@@ -41,6 +42,10 @@ func Run() bool {
 // connection, a palette of rows colors. The process ends with the connection, with the test, or
 // when end is called.
 func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
+	executable, err := installedpackage.Executable()
+	if err != nil {
+		return nil, err
+	}
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: endpoint, Net: "unix"})
 	if err != nil {
 		return nil, err
@@ -49,7 +54,7 @@ func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
 	if err = errors.Join(err, conn.Close()); err != nil {
 		return nil, err
 	}
-	command := exec.Command(os.Args[0])
+	command := exec.Command(executable)
 	command.Env = append(os.Environ(), rowsVariable+"="+strconv.Itoa(rows))
 	command.Stderr = os.Stderr
 	command.ExtraFiles = []*os.File{file}
