@@ -709,6 +709,10 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 		if !errors.Is(stripped, os.ErrPermission) || strings.Contains(stripped.Error(), "/secret/non-home") {
 			t.Fatalf("stripped err = %q (IsErrPermission=%v)", stripped.Error(), errors.Is(stripped, os.ErrPermission))
 		}
+		meta := keymapSnapshotMetadata(files)
+		if len(meta) != len(files) || meta[0].data != nil || meta[0].digest != files[0].digest || files[0].data == nil {
+			t.Fatalf("metadata copy unexpected: meta=%+v origDataLen=%d", meta, len(files[0].data))
+		}
 	})
 
 	t.Run("KeymapImportProviders returns planning failure without invoking RecordFailed", func(t *testing.T) {

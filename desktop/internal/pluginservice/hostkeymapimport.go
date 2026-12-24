@@ -62,7 +62,9 @@ type KeymapImportProvider struct {
 }
 
 // KeymapImportOutcome is the validated result of one plugin shortcut import.
-// Revalidate must pass before applying the returned bindings to user settings.
+// Snapshot bytes served to the plugin are immutable point-in-time captures, so
+// callers must invoke Revalidate before applying the returned bindings to user
+// settings in order to reject files changed, added, or removed after capture.
 type KeymapImportOutcome struct {
 	Path       string
 	Incoming   core.KeymapImportIncoming
@@ -449,10 +451,28 @@ func (s *Service) ImportKeymapFromProvider(ctx context.Context, pluginID, provid
 	if err != nil {
 		return KeymapImportOutcome{}, err
 	}
+	expected := keymapSnapshotMetadata(files)
 	revalidate := func(rctx context.Context) error {
-		return revalidateKeymapSnapshot(rctx, sourceDir, plan, files)
+		return revalidateKeymapSnapshot(rctx, sourceDir, plan, expected)
 	}
 	return KeymapImportOutcome{Path: sourceDir, Incoming: incoming, Revalidate: revalidate}, nil
+}
+
+// keymapSnapshotMetadata copies only the fields needed for revalidation so the
+// returned closure does not pin captured file bytes in memory while the user
+// reviews the import preview (and without mutating slices read concurrently).
+func keymapSnapshotMetadata(files []keymapSnapshotFile) []keymapSnapshotFile {
+	meta := make([]keymapSnapshotFile, len(files))
+	for i, f := range files {
+		meta[i] = keymapSnapshotFile{
+			id:        f.id,
+			path:      f.path,
+			byteCount: f.byteCount,
+			identity:  f.identity,
+			digest:    f.digest,
+		}
+	}
+	return meta
 }
 
 func (s *Service) handleKeymapImportListInputs(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -598,7 +618,7 @@ func lstatInRoot(rootHandle *os.Root, rel string) (os.FileInfo, bool, error) {
 	return info, true, nil
 }
 
-func matchKeymapRecognition(ctx context.Context, root string, probes []core.KeymapImportRecognitionProbe, limits core.KeymapImportSourceLimits) (bool, error) {
+func matchKeymapRecognition(ctx context.Context, root string, probes []core.KeymapImportRecognitionProbe, limits core.KeymapImportSourceLimits) (matched bool, err error) {
 	if _, err := validateSelectedKeymapRoot(root); err != nil {
 		return false, err
 	}
@@ -609,7 +629,11 @@ func matchKeymapRecognition(ctx context.Context, root string, probes []core.Keym
 	if err != nil {
 		return false, stripKeymapPathError("open root", err)
 	}
-	defer func() { _ = rootHandle.Close() }() // log-exempt: 关闭只读目录句柄不改变识别结果。
+	defer func() {
+		if closeErr := rootHandle.Close(); closeErr != nil && err == nil {
+			matched, err = false, stripKeymapPathError("close root", closeErr)
+		}
+	}()
 	for _, probe := range probes {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -689,7 +713,7 @@ func matchUserConfigRootProbe(selectedRoot string, components []string) (bool, e
 	return true, nil
 }
 
-func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImportSourcePlan) ([]keymapSnapshotFile, error) {
+func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImportSourcePlan) (files []keymapSnapshotFile, err error) {
 	if _, err := validateSelectedKeymapRoot(root); err != nil {
 		return nil, err
 	}
@@ -701,10 +725,13 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 	if err != nil {
 		return nil, stripKeymapPathError("open root", err)
 	}
-	defer func() { _ = rootHandle.Close() }() // log-exempt: 关闭只读目录句柄不改变快照结果。
+	defer func() {
+		if closeErr := rootHandle.Close(); closeErr != nil && err == nil {
+			files, err = nil, stripKeymapPathError("close root", closeErr)
+		}
+	}()
 	var totalBytes int64
 	seen := make(map[string]bool)
-	var files []keymapSnapshotFile
 	addFile := func(rel string) error {
 		if err := ctx.Err(); err != nil {
 			return err
