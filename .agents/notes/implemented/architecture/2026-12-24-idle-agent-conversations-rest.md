@@ -79,7 +79,7 @@
 
 ## 验证
 
-需要包含 `idleMilliseconds` 的 Core。合入 Core 并更新固定版本之前，用 `LITHE_CORE_RUST_DIR` 指向它的检出。
+需要包含 `idleMilliseconds` 的 Core（[Lithe-core-rust#400](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/400)），桌面端固定的版本已经包含它。
 
 ```bash
 ./scripts/desktop/desktop-go.sh test -tags dev ./internal/agents ./internal/workbench -run 'TestSettingsRestore|TestAgentRest' -count=1 -timeout=120s
