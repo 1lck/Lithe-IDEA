@@ -85,8 +85,8 @@ class Packaging(unittest.TestCase):
         catalog = json.loads((path / 'official-plugins.json').read_bytes())
         manifest = json.loads((ROOT / 'plugin.json.in').read_bytes())
         rows = [row for row in catalog['plugins'] if row['id'] == manifest['id']]
-        self.assertCountEqual([r['target'] for r in rows], [f'{s}-{a}' for s in ('darwin', 'linux', 'windows')
-                                                            for a in ('amd64', 'arm64')])
+        self.assertCountEqual([r['target'] for r in rows],
+                              ['darwin-arm64', 'darwin-amd64', 'linux-amd64', 'windows-amd64'])
         for row in rows:
             self.assertIs(row['defaultBundled'], True)
             self.assertEqual(row['localArchive'], 'terminal-motty/dist/package')

@@ -1,7 +1,7 @@
 name: Desktop AutoBuild
 
 # Builds the Viva desktop client (desktop/) from the main branch every day and publishes it to
-# the rolling prerelease desktop-AutoBuild: macOS arm64 and x64, Windows x64, and Linux x64 and arm64.
+# the rolling prerelease desktop-AutoBuild: macOS arm64 and x64, Windows x64, and Linux x64.
 # AutoBuild runs no application tests. It checks signatures and the complete download inventory;
 # Desktop Release adds platform-specific package inspection. Its tag is separate from the AutoBuild
 # tag that the SwiftUI and Tauri clients' updaters read, and the release is never marked latest.

@@ -56,7 +56,7 @@ function syntheticGlibcElf(version, machine = 62) {
   return buf;
 }
 
-async function linuxRelease(arch, stringsMode = 'normal') {
+async function linuxRelease(stringsMode = 'normal') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-release-package-'));
   try {
     for (const dir of ['scripts/ci/desktop-release', 'scripts/ci/common', 'scripts/desktop', 'desktop', 'bin']) {
@@ -67,7 +67,7 @@ async function linuxRelease(arch, stringsMode = 'normal') {
     await writeFile(path.join(root, 'desktop/viva.toml'), '[app]\nversion = "0.7.0"\n');
     const executables = {
       'bin/go': '#!/bin/bash\nif [[ "$1" == env ]]; then echo linux; else echo "build -tags=lithe_stable"; fi\n',
-      'bin/file': '#!/bin/bash\necho "ELF $FIXTURE_MACHINE"\n',
+      'bin/file': '#!/bin/bash\necho "ELF x86-64"\n',
       'bin/strings': '#!/bin/bash\necho \'version = "0.7.0"\'\n',
       'scripts/desktop/package-desktop.sh': `#!/bin/bash
 set -eu
@@ -78,9 +78,9 @@ while [[ $# -gt 0 ]]; do
     *) shift ;;
   esac
 done
-mkdir -p "$out" "$FIXTURE_ROOT/tar/lithe-0.7.0-linux-$FIXTURE_ARCH"
-printf program > "$FIXTURE_ROOT/tar/lithe-0.7.0-linux-$FIXTURE_ARCH/lithe"
-tar -czf "$out/lithe-0.7.0-linux-$FIXTURE_ARCH.tar.gz" -C "$FIXTURE_ROOT/tar" "lithe-0.7.0-linux-$FIXTURE_ARCH"
+mkdir -p "$out" "$FIXTURE_ROOT/tar/lithe-0.7.0-linux-amd64"
+printf program > "$FIXTURE_ROOT/tar/lithe-0.7.0-linux-amd64/lithe"
+tar -czf "$out/lithe-0.7.0-linux-amd64.tar.gz" -C "$FIXTURE_ROOT/tar" "lithe-0.7.0-linux-amd64"
 `,
     };
     if (stringsMode !== 'normal') {
@@ -97,9 +97,9 @@ process.stdout.write('x'.repeat(2 * 1024 * 1024) + '\\n', () => { process.exitCo
       await chmod(path.join(root, name), 0o755);
     }
     const env = { ...process.env, PATH: `${root}/bin${path.delimiter}${process.env.PATH}`,
-      FIXTURE_ROOT: root, FIXTURE_ARCH: arch, FIXTURE_MACHINE: arch === 'amd64' ? 'x86-64' : 'aarch64' };
+      FIXTURE_ROOT: root };
     delete env.GITHUB_REF_TYPE;
-    const result = await runProcess({ command: 'bash', args: ['scripts/ci/desktop-release/package-release.sh', arch, '0.7.0'],
+    const result = await runProcess({ command: 'bash', args: ['scripts/ci/desktop-release/package-release.sh', 'amd64', '0.7.0'],
       cwd: root, env, timeoutMs: 10000, maxCapturedBytes: 65536 });
     assert.equal(result.timedOut, false);
     assert.equal(result.terminationConfirmed, true);
@@ -115,12 +115,10 @@ process.stdout.write('x'.repeat(2 * 1024 * 1024) + '\\n', () => { process.exitCo
     await rm(root, { recursive: true, force: true });
   }
 }
-for (const arch of ['amd64', 'arm64']) {
-  test(`Linux ${arch} Release packages and checks the tarball`, { timeout: 20000 }, () => linuxRelease(arch));
-}
-test('Release consumes output after a valid embedded version', { timeout: 20000 }, () => linuxRelease('amd64', 'large'));
-test('Release refuses a missing embedded version', { timeout: 20000 }, () => linuxRelease('amd64', 'missing'));
-test('Release refuses a strings failure after matching the version', { timeout: 20000 }, () => linuxRelease('amd64', 'late-failure'));
+test('Linux Release packages and checks the tarball', { timeout: 20000 }, () => linuxRelease());
+test('Release consumes output after a valid embedded version', { timeout: 20000 }, () => linuxRelease('large'));
+test('Release refuses a missing embedded version', { timeout: 20000 }, () => linuxRelease('missing'));
+test('Release refuses a strings failure after matching the version', { timeout: 20000 }, () => linuxRelease('late-failure'));
 
 async function linuxReleaseWithGlibcGate(glibcVersion) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-release-glibc-'));

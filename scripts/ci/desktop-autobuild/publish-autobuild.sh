@@ -78,7 +78,6 @@ cat > "$NOTES" <<EOF
 - macOS（Apple 芯片）：\`lithe-$V-darwin-arm64.dmg\`，或 \`lithe-$V-darwin-arm64.zip\`
 - Windows x64：安装程序 \`lithe-$V-windows-amd64-setup.exe\`，或免安装的 \`lithe-$V-windows-amd64.zip\`
 - Linux x64：[\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz)，解压后运行其中的 \`./install.sh\`
-- Linux ARM64：[\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz)，解压后运行其中的 \`./install.sh\`
 
 每个文件都有同名的 \`.sha256\` 校验文件。
 
@@ -105,7 +104,6 @@ This is the latest automatic build of Lithe Desktop. The links below follow the 
 - macOS (Apple silicon): \`lithe-$V-darwin-arm64.dmg\`, or \`lithe-$V-darwin-arm64.zip\`
 - Windows x64: the installer \`lithe-$V-windows-amd64-setup.exe\`, or the portable \`lithe-$V-windows-amd64.zip\`
 - Linux x64: [\`lithe-$V-linux-amd64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-amd64.tar.gz); unpack it and run \`./install.sh\`
-- Linux ARM64: [\`lithe-$V-linux-arm64.tar.gz\`]($DOWNLOAD_URL/lithe-$V-linux-arm64.tar.gz); unpack it and run \`./install.sh\`
 
 Every file has a \`.sha256\` checksum file of the same name.
 

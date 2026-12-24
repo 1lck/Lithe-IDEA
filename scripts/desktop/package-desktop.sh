@@ -137,8 +137,8 @@ case "$ARCH" in
     arm64|amd64) ;;
     *) printf '%s\n' "--arch must be arm64 or amd64, not $ARCH." >&2; exit 2 ;;
 esac
-if [[ "$GOOS" == "windows" && "$ARCH" != "amd64" ]]; then
-    printf '%s\n' 'Windows packaging supports amd64 only.' >&2
+if [[ "$GOOS" != "darwin" && "$ARCH" != "amd64" ]]; then
+    printf '%s\n' 'Windows and Linux packaging supports amd64 only.' >&2
     exit 2
 fi
 

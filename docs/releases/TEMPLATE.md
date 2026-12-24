@@ -20,7 +20,6 @@
 - [macOS Intel](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-darwin-amd64.dmg)
 - [Windows x64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-windows-amd64-setup.exe)
 - [Linux x64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-linux-amd64.tar.gz)
-- [Linux ARM64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-linux-arm64.tar.gz)
 - [全部下载文件](https://github.com/1lck/Lithe-IDEA/releases/tag/desktop-v{version})
 
 ### 重点更新
@@ -77,7 +76,6 @@
 - [macOS Intel](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-darwin-amd64.dmg)
 - [Windows x64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-windows-amd64-setup.exe)
 - [Linux x64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-linux-amd64.tar.gz)
-- [Linux ARM64](https://github.com/1lck/Lithe-IDEA/releases/download/desktop-v{version}/lithe-{version}-linux-arm64.tar.gz)
 - [All downloads](https://github.com/1lck/Lithe-IDEA/releases/tag/desktop-v{version})
 
 ### Highlights

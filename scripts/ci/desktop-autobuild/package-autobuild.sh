@@ -94,13 +94,8 @@ if [[ "$GOOS" == linux && -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
         printf '%s\n' "The extracted Linux program from $TARBALL is empty." >&2
         exit 1
     fi
-    if [[ "$ARCH" == amd64 ]]; then
-        RUST_TARGET="x86_64-unknown-linux-gnu"
-    else
-        RUST_TARGET="aarch64-unknown-linux-gnu"
-    fi
     GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
-    STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
+    STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release/bin/lithe-mcp"
     if [[ -f "$STAGED_HELPER" ]]; then
         GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
     fi

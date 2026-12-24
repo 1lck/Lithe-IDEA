@@ -82,12 +82,12 @@ function asset(osName, arch, format, archive) {
   };
 }
 
-async function writeArchive(root, arch) {
-  const name = `lithe-${version}-linux-${arch}`;
-  const source = path.join(root, arch);
+async function writeArchive(root) {
+  const name = `lithe-${version}-linux-amd64`;
+  const source = path.join(root, 'source');
   await mkdir(path.join(source, name), { recursive: true });
   await writeFile(path.join(source, name, 'install.sh'), bundledInstaller, { mode: 0o755 });
-  await writeFile(path.join(source, name, 'lithe'), `lithe ${arch}\n`, { mode: 0o755 });
+  await writeFile(path.join(source, name, 'lithe'), 'lithe\n', { mode: 0o755 });
   const archive = path.join(root, `${name}.tar.gz`);
   const result = spawnSync('tar', ['-czf', archive, '-C', source, name],
     { env: { ...process.env, COPYFILE_DISABLE: '1' }, timeout: 10000 });
@@ -95,15 +95,15 @@ async function writeArchive(root, arch) {
   return readFile(archive);
 }
 
-// The two archives are the same in every case, so they are packed once for the file.
+// The archive is the same in every case, so it is packed once for the file.
 let archiveRoot;
-let archives;
-function packedArchives() {
-  archives ??= (async () => {
-    archiveRoot = await mkdtemp(path.join(os.tmpdir(), 'lithe-linux-archives-'));
-    return { amd64: await writeArchive(archiveRoot, 'amd64'), arm64: await writeArchive(archiveRoot, 'arm64') };
+let archive;
+function packedArchive() {
+  archive ??= (async () => {
+    archiveRoot = await mkdtemp(path.join(os.tmpdir(), 'lithe-linux-archive-'));
+    return writeArchive(archiveRoot);
   })();
-  return archives;
+  return archive;
 }
 after(() => archiveRoot && rm(archiveRoot, { recursive: true, force: true }));
 
@@ -111,8 +111,8 @@ function www(root, url) {
   return path.join(root, 'www', url.replace(/^https:\/\//, ''));
 }
 
-// fixture builds a feed that lists macOS, both Linux and Windows archives, each with a patch,
-// so picking the wrong entry or a patch's address shows up in the download log.
+// fixture builds a feed that lists macOS, Linux and Windows archives, each with a patch, so
+// picking the wrong entry or a patch's address shows up in the download log.
 async function fixture({ feed: edit = (feed) => feed, minified = false, libraries = allLibraries,
   osRelease = 'ID=ubuntu\nID_LIKE=debian\n', corrupt = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-linux-install-'));
@@ -126,18 +126,17 @@ async function fixture({ feed: edit = (feed) => feed, minified = false, librarie
     await mkdir(path.join(root, 'tmp'));
     await writeFile(path.join(root, 'ldconfig'), ldconfigListing(libraries));
     await writeFile(path.join(root, 'os-release'), osRelease);
-    const { amd64, arm64 } = await packedArchives();
+    const linux = await packedArchive();
     const feed = edit({
       schema: 1, app: 'app.lithe.viva', channel: 'stable',
       latest: {
         version, date: '2026-11-22T00:00:00Z', notes_url: releaseURL('notes'),
-        assets: [asset('darwin', 'arm64', 'zip', Buffer.from('mac')), asset('linux', 'amd64', 'tar.gz', amd64),
-          asset('linux', 'arm64', 'tar.gz', arm64), asset('windows', 'amd64', 'zip', Buffer.from('win'))],
+        assets: [asset('darwin', 'arm64', 'zip', Buffer.from('mac')), asset('linux', 'amd64', 'tar.gz', linux),
+          asset('windows', 'amd64', 'zip', Buffer.from('win'))],
       },
     });
     const files = new Map([[feedURL, JSON.stringify(feed, null, minified ? undefined : 2)],
-      [releaseURL(`lithe-${version}-linux-amd64.tar.gz`), corrupt ? Buffer.from('not the archive') : amd64],
-      [releaseURL(`lithe-${version}-linux-arm64.tar.gz`), arm64]]);
+      [releaseURL(`lithe-${version}-linux-amd64.tar.gz`), corrupt ? Buffer.from('not the archive') : linux]]);
     for (const [url, data] of files) {
       await mkdir(path.dirname(www(root, url)), { recursive: true });
       await writeFile(www(root, url), data);
@@ -190,11 +189,21 @@ test('installs the x86_64 tar.gz from the feed under ~/.local', { timeout: 30000
     assert.deepEqual(result.leftovers, []);
   }));
 
-test('picks the arm64 tar.gz on aarch64 and reads a minified feed', { timeout: 30000 }, () =>
-  withFixture({ minified: true }, async (root) => {
-    const result = await run(root, [], { FAKE_UNAME_M: 'aarch64' });
-    assert.equal(result.code, 0, result.stderr);
-    assert.deepEqual(result.downloads, [feedURL, releaseURL(`lithe-${version}-linux-arm64.tar.gz`)]);
+test('reads a minified feed', { timeout: 30000 }, () => withFixture({ minified: true }, async (root) => {
+  const result = await run(root);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.downloads, [feedURL, releaseURL(`lithe-${version}-linux-amd64.tar.gz`)]);
+}));
+
+test('on another architecture nothing is installed, and an installed copy can be removed', { timeout: 30000 }, () =>
+  withFixture({}, async (root) => {
+    const refused = await run(root, [], { FAKE_UNAME_M: 'aarch64' });
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.stderr, /there is no Lithe build for aarch64, only for x86_64/);
+    assert.deepEqual(refused.downloads, []);
+    const removed = await run(root, ['uninstall'], { FAKE_UNAME_M: 'aarch64' });
+    assert.equal(removed.code, 0, removed.stderr);
+    assert.deepEqual(removed.installArgs, ['uninstall', '--prefix', `${removed.home}/.local`]);
   }));
 
 test('runs from a pipe and warns when the prefix is outside the menu directories', { timeout: 30000 }, () =>
@@ -303,9 +312,8 @@ test('refuses a feed it cannot use', { timeout: 60000 }, async (t) => {
   const cases = [
     ['another app', (feed) => ({ ...feed, app: 'app.example.other' }), /not Lithe's/],
     ['another schema', (feed) => ({ ...feed, schema: 2 }), /format this installer does not know/],
-    ['no Linux amd64 archive', (feed) => ({ ...feed, latest: { ...feed.latest,
-      assets: feed.latest.assets.filter((entry) => entry.arch !== 'amd64' || entry.os !== 'linux') } }),
-    /no tar\.gz for Linux amd64/],
+    ['no Linux archive', (feed) => ({ ...feed, latest: { ...feed.latest,
+      assets: feed.latest.assets.filter((entry) => entry.os !== 'linux') } }), /no tar\.gz for Linux x86_64/],
   ];
   for (const [name, feed, message] of cases) {
     await t.test(name, () => withFixture({ feed }, async (root) => {

@@ -40,7 +40,7 @@ Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` �
 | --- | --- | --- |
 | macOS | arm64（Apple 芯片）、amd64（Intel） | `aarch64-apple-darwin`、`x86_64-apple-darwin` |
 | Windows | 仅 amd64 | `x86_64-pc-windows-gnu` |
-| Linux | amd64、arm64 | `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu` |
+| Linux | amd64；arm64 只能从源码运行，不能打包，也不发布 | `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu` |
 
 ## 二、三个平台共同需要的工具
 
