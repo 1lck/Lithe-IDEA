@@ -1,0 +1,37 @@
+{
+  "id": "native-terminal-process",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "让每个原生终端标签在单独的进程里运行插件：插件崩溃或卡死时 Lithe、Shell 和其他标签继续运行，出事的标签自动恢复画面和历史。隐藏且一分钟没有动静的标签结束进程以省内存，再显示或有新输出时恢复原样。试用功能，默认关闭。",
+  "owner": "Plugin Platform",
+  "verification": "用 LITHE_TERMINAL_PROCESS=1 启动 Lithe 并打开原生终端，对名为 lithe --lithe-terminal-process 的子进程依次发送 SEGV、ABRT、KILL 和 STOP，确认标签恢复、Shell 进程号不变、系统不提示 Lithe 意外退出；再强制结束 Lithe，确认没有残留进程。切到另一个标签等一分钟，确认前一个标签的子进程已结束，切回后画面、历史和输入都正常；在后台标签里运行延时输出，确认输出不丢。逐项检查输入法组字、粘贴、选择、链接、查找、清屏和图片。",
+  "notes": "用环境变量 LITHE_TERMINAL_PROCESS=1 打开。插件自绘的设置页和工具窗口仍在 Lithe 进程内运行，不受保护。Linux 与 Windows 尚未实现。",
+  "macos": {
+    "implementationStatus": "partial",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/nativeplugin/terminal_process.c",
+      "desktop/internal/nativeplugin/terminal_process.go",
+      "desktop/internal/nativeplugin/terminal_process_log.go",
+      "desktop/internal/nativeplugin/terminal_process_sleep.go",
+      "desktop/internal/nativeplugin/terminal_process_test.go",
+      "desktop/internal/nativeplugin/terminal_process_sleep_test.go",
+      "desktop/internal/nativeplugin/terminal_process_frame_test.go",
+      "desktop/internal/workbench/terminal_provider.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "missing",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/nativeplugin/terminal_process_other.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "missing",
+    "verificationStatus": "not-applicable",
+    "evidence": [
+      "desktop/internal/nativeplugin/terminal_process_other.go"
+    ]
+  }
+}

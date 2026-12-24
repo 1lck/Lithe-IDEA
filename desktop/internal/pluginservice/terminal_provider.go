@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 )
 
@@ -20,6 +21,8 @@ type TerminalProviderOptions struct {
 	Stream    *nativeplugin.TerminalStream
 	Wake      func()
 	Emit      func(json.RawMessage) nativeplugin.TerminalStatus
+	// OwnProcess runs the library in a process of its own where the platform can.
+	OwnProcess bool
 
 	// GrantedFeatures is host policy, never a copy of row.Features.
 	GrantedFeatures  nativeplugin.TerminalFeatures
@@ -295,10 +298,16 @@ func (s *Service) OpenTerminalProvider(ctx context.Context, o TerminalProviderOp
 		if err := load.check(); err != nil {
 			return denied, err
 		}
+		executable := ""
+		if o.OwnProcess {
+			if executable, err = installedpackage.Executable(); err != nil {
+				return denied, err
+			}
+		}
 		return nativeplugin.TerminalOptions{PluginID: source.PluginID, Package: source.Package,
 			Library: plan.NativeView.Library, SHA256: plan.NativeView.SHA256,
 			Selection:       nativeplugin.TerminalSelection{Provider: row.ProviderID, Variant: row.VariantID, Session: row.Session, Surface: row.Surface},
-			GrantedFeatures: o.GrantedFeatures, Stream: o.Stream, Wake: o.Wake, Emit: o.Emit}, nil
+			GrantedFeatures: o.GrantedFeatures, Stream: o.Stream, Wake: o.Wake, Emit: o.Emit, Executable: executable}, nil
 	}
 	result, terminal, err := nativeplugin.ResolveAndOpenTerminal(ctx, client, req, admit)
 	if err != nil {
@@ -330,7 +339,7 @@ type TerminalProviderLoad struct {
 	key       runtimePreparationKey
 	admission NativeAdmission
 	attempt   *core.PluginAttempt
-	terminal  *nativeplugin.Terminal
+	terminal  nativeplugin.OpenedTerminal
 	run       func(func())
 }
 
@@ -372,7 +381,7 @@ func (l *TerminalProviderLoad) Close() error {
 
 // Mount runs once on the UI thread. A library load is not a successful open
 // until Viva has bound this owner and the runtime feature tables agree.
-func (l *TerminalProviderLoad) Mount() (*nativeplugin.Terminal, error) {
+func (l *TerminalProviderLoad) Mount() (nativeplugin.OpenedTerminal, error) {
 	if l == nil || l.terminal == nil || l.attempt == nil {
 		return nil, ErrBackendSuperseded
 	}

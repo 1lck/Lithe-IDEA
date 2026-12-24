@@ -33,7 +33,41 @@ type TerminalOptions struct {
 	Stream                             *TerminalStream
 	Wake                               func()
 	Emit                               func(json.RawMessage) TerminalStatus
+	// Executable is the running desktop's own. With it a stream terminal's
+	// library runs in a process started from it, where a crash cannot take the
+	// desktop down. Only ResolveAndOpenTerminal looks at it, and only where the
+	// platform has such a process.
+	Executable string
 }
+
+// OpenedTerminal is a terminal wherever its library runs. After opening, all
+// methods belong to the UI thread, except Close before Mount.
+type OpenedTerminal interface {
+	Mount() error
+	Configure(json.RawMessage) error
+	Viewport(TerminalViewport) error
+	Start(json.RawMessage) error
+	Pump(events, budgetUS uint32) error
+	View() error
+	Caret() (gfx.Rect, error)
+	Features() TerminalFeatures
+	Prefill(string) error
+	Snapshot(limit int) (string, error)
+	Find() error
+	Copy(limit int) (string, error)
+	Clear() error
+	BeginClose(reason uint32) error
+	Close() error
+}
+
+// TerminalRestartedError reports a library that crashed or hung and runs again. The
+// session goes on: Pump returns it once, for the log.
+type TerminalRestartedError struct{ Err error }
+
+func (e *TerminalRestartedError) Error() string {
+	return "nativeplugin: restarted the terminal: " + e.Err.Error()
+}
+func (e *TerminalRestartedError) Unwrap() error { return e.Err }
 
 // No execution parameters or environment are part of negotiation.
 type TerminalSelection struct {
@@ -58,6 +92,12 @@ type TerminalViewport struct {
 	Visible, Focused                 bool
 }
 
+func (v TerminalViewport) valid() bool {
+	finite := func(n float32) bool { return !math.IsNaN(float64(n)) && !math.IsInf(float64(n), 0) }
+	return v.Scale > 0 && finite(v.Scale) && finite(v.OriginX) && finite(v.OriginY) && (v.Visible || !v.Focused) &&
+		(!v.Visible || v.Width != 0 && v.Height != 0 && v.WidthPX != 0 && v.HeightPX != 0)
+}
+
 const (
 	TerminalReadable uint32 = 1 << iota
 	TerminalWritable
@@ -69,6 +109,8 @@ var (
 	ErrTerminalViva  = errors.New("nativeplugin: missing or incompatible terminal Viva descriptor")
 	ErrTerminalBusy  = errors.New("nativeplugin: terminal call in progress; retry later")
 	errTerminalState = errors.New("nativeplugin: invalid terminal lifecycle state")
+
+	errTerminalViewport = errors.New("nativeplugin: invalid terminal viewport")
 )
 
 // Terminal owns one Viva instance. After OpenTerminal all operations are
@@ -88,41 +130,53 @@ type Terminal struct {
 	closed    bool
 }
 
-// OpenTerminal verifies and maps the approved library off the UI thread. It
-// does not mount, start, or grant the regular native backend bridge. Always Close.
-func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
+// negotiation checks the approved row before any of its code is loaded and
+// returns the features the library may use and what it is told about the row.
+func (o *TerminalOptions) negotiation() (TerminalFeatures, []byte, error) {
 	for _, id := range []string{o.PluginID, o.Selection.Provider, o.Selection.Variant} {
 		if len(id) > maxParams || !utf8.ValidString(id) || strings.TrimSpace(id) == "" || strings.ContainsRune(id, 0) {
-			return nil, errors.New("nativeplugin: invalid terminal identity")
+			return 0, nil, errors.New("nativeplugin: invalid terminal identity")
 		}
 	}
 	if o.Selection.Surface != "canvas" {
-		return nil, errors.New("nativeplugin: unsupported terminal surface")
+		return 0, nil, errors.New("nativeplugin: unsupported terminal surface")
 	}
 	allowed := o.SelectedFeatures & o.GrantedFeatures & terminalKnownFeatures
 	if o.RequiredFeatures&^allowed != 0 {
-		return nil, errors.New("nativeplugin: required terminal feature unknown, undeclared or denied")
+		return 0, nil, errors.New("nativeplugin: required terminal feature unknown, undeclared or denied")
 	}
 	if o.Wake == nil || o.Emit == nil {
-		return nil, errors.New("nativeplugin: missing terminal callbacks")
+		return 0, nil, errors.New("nativeplugin: missing terminal callbacks")
 	}
-	cb := &terminalCallbacks{ctx: ctx, wake: o.Wake, emit: o.Emit}
 	switch o.Selection.Session {
 	case "stream":
 		if o.Stream == nil || o.Stream.Read == nil || o.Stream.Write == nil || o.Stream.Resize == nil {
-			return nil, errors.New("nativeplugin: incomplete terminal stream")
+			return 0, nil, errors.New("nativeplugin: incomplete terminal stream")
 		}
-		cb.stream = *o.Stream
 	case "managed":
 		if o.Stream != nil {
-			return nil, errors.New("nativeplugin: managed terminal cannot receive a stream")
+			return 0, nil, errors.New("nativeplugin: managed terminal cannot receive a stream")
 		}
 	default:
-		return nil, errors.New("nativeplugin: unsupported terminal session")
+		return 0, nil, errors.New("nativeplugin: unsupported terminal session")
 	}
 	selection, err := json.Marshal(o.Selection)
 	if err != nil || len(selection) > maxParams {
-		return nil, errors.New("nativeplugin: invalid terminal selection")
+		return 0, nil, errors.New("nativeplugin: invalid terminal selection")
+	}
+	return allowed, selection, nil
+}
+
+// OpenTerminal verifies and maps the approved library off the UI thread. It
+// does not mount, start, or grant the regular native backend bridge. Always Close.
+func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
+	allowed, selection, err := o.negotiation()
+	if err != nil {
+		return nil, err
+	}
+	cb := &terminalCallbacks{ctx: ctx, wake: o.Wake, emit: o.Emit}
+	if o.Stream != nil {
+		cb.stream = *o.Stream
 	}
 	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
 	if err != nil {
@@ -287,12 +341,8 @@ func (t *Terminal) Viewport(v TerminalViewport) error {
 	if t.closing {
 		return errTerminalState
 	}
-	if !(v.Scale > 0 && v.Scale <= math.MaxFloat32) ||
-		math.IsNaN(float64(v.OriginX)) || math.IsInf(float64(v.OriginX), 0) ||
-		math.IsNaN(float64(v.OriginY)) || math.IsInf(float64(v.OriginY), 0) ||
-		v.Focused && !v.Visible ||
-		v.Visible && (v.Width == 0 || v.Height == 0 || v.WidthPX == 0 || v.HeightPX == 0) {
-		return errors.New("nativeplugin: invalid terminal viewport")
+	if !v.valid() {
+		return errTerminalViewport
 	}
 	if err := t.plugin.viewport(t.slot.InstancePointer(), v); err != nil {
 		return err

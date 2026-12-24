@@ -53,6 +53,9 @@ case "$1" in
         printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail' \\
             '[[ " $* " == *" --cgo "* ]] || { echo "packaging must retain the native core bridge" >&2; exit 1; }' \\
             'printf "%s\\n" "$@" > "$FIXTURE_ROOT/viva-args.txt"' \\
+            'for arg in "$@"; do if [[ "\${previous:-}" == -C ]]; then cd "$arg"; fi; previous=$arg; done' \\
+            'signed="$(sed -n "s/^entitlements = \\"\\(.*\\)\\"$/\\1/p" viva.toml)"' \\
+            '[[ -z "$signed" || -f "$signed" ]] || { echo "entitlements $signed is not a file" >&2; exit 1; }' \\
             'cp internal/idehelp/lithe-mcp.bin "$FIXTURE_ROOT/embedded-helper.txt"' \\
             'cp internal/buildinfo/package_info.go "$FIXTURE_ROOT/package-info.go"' \\
             'if [[ "$*" == *lithe_bundled_plugins* ]]; then cp internal/pluginservice/bundled/index.json "$FIXTURE_ROOT/plugin-target"; cp internal/pluginservice/bundled/0.zip "$FIXTURE_ROOT/embedded-plugin"; fi' \\
@@ -359,6 +362,21 @@ test('sandbox packaging refuses a version that is not MAJOR.MINOR.PATCH and opti
     for (const option of [['--stable'], ['--autobuild'], ['--no-sign'], ['--format', 'zip'], ['--out', 'elsewhere']]) {
       assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', '0.8.33', ...option]), /Sandbox packaging chooses its own/);
     }
+  });
+});
+
+test('a sandbox package stages every file its manifest names and leaves no generated input', { timeout: 60000 }, async () => {
+  await withFixture({ goos: 'darwin', goarch: 'arm64', rustHost: 'aarch64-apple-darwin' }, async ({ root, run }) => {
+    for (const dir of ['assets', 'cmd']) await mkdir(path.join(root, 'desktop', dir));
+    for (const name of ['go.mod', 'go.sum', 'main.go', 'entitlements.macos.plist']) await writeFile(path.join(root, 'desktop', name), '');
+    await writeFile(path.join(root, 'desktop/viva.toml'),
+      '[app]\nid = "app.lithe.fixture"\nversion = "0.0.1"\n\n[mac]\nentitlements = "entitlements.macos.plist"\n');
+    await writeFile(path.join(root, 'fake-bin/codesign'), '#!/usr/bin/env bash\n', { mode: 0o755 });
+    await run('bash', ['scripts/desktop/package-desktop.sh', '--sandbox-version', '0.8.33']);
+    const out = path.join(root, '.artifacts/desktop/sandbox/0.8.33/darwin-arm64');
+    assert.equal(JSON.parse(await readFile(path.join(out, 'sandbox.json'), 'utf8')).version, '0.8.33');
+    assert.deepEqual((await readdir(out)).filter(name => name.startsWith('source.')), []);
+    assert.deepEqual(await generatedFiles(root), []);
   });
 });
 

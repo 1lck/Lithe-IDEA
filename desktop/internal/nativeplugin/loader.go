@@ -84,23 +84,45 @@ const (
 	snapshotStaleAge = time.Hour
 )
 
-func load(ctx context.Context, o Options) (m module, err error) {
+func (o Options) checkLibrary() error {
 	name := o.Library
 	if !filepath.IsAbs(o.Package) || !fs.ValidPath(name) || len(name) > 256 ||
 		strings.ContainsAny(name, `\:`) || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
 		path.Ext(name) != libraryExt || path.Base(name) == libraryExt {
-		return m, errors.New("invalid package or native library path")
+		return errors.New("invalid package or native library path")
 	}
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.TrimSpace(part) != part {
-			return m, errors.New("invalid library path component")
+			return errors.New("invalid library path component")
 		}
 	}
 	if len(o.SHA256) != sha256.Size*2 || strings.ToLower(o.SHA256) != o.SHA256 {
-		return m, errors.New("invalid library SHA-256")
+		return errors.New("invalid library SHA-256")
 	}
 	if _, err := hex.DecodeString(o.SHA256); err != nil {
-		return m, fmt.Errorf("invalid library SHA-256: %w", err)
+		return fmt.Errorf("invalid library SHA-256: %w", err)
+	}
+	return nil
+}
+
+func (o Options) openLibrary() (*os.File, int64, error) {
+	src, err := openSource(filepath.Clean(o.Package), o.Library)
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := src.Stat()
+	if err == nil && (!info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxImageBytes) {
+		err = errors.New("expected a non-empty regular library within the size limit")
+	}
+	if err != nil {
+		return nil, 0, errors.Join(err, src.Close())
+	}
+	return src, info.Size(), nil
+}
+
+func load(ctx context.Context, o Options) (m module, err error) {
+	if err := o.checkLibrary(); err != nil {
+		return m, err
 	}
 	// Serialize the cache miss and staging work, including concurrent opens
 	// of the same digest. Do not let queued work outlive a closed project.
@@ -113,18 +135,11 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	if err := ctx.Err(); err != nil {
 		return m, err
 	}
-	src, err := openSource(filepath.Clean(o.Package), name)
+	src, size, err := o.openLibrary()
 	if err != nil {
 		return m, err
 	}
 	defer func() { err = errors.Join(err, src.Close()) }()
-	info, err := src.Stat()
-	if err != nil {
-		return m, err
-	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxImageBytes {
-		return m, errors.New("expected a non-empty regular library within the size limit")
-	}
 	cached, hit := images[o.SHA256]
 	hash := sha256.New()
 	var dst io.Writer = hash
@@ -134,7 +149,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		if totals.CleanupFailures != 0 {
 			return m, errors.New("native snapshot cleanup failed; restart required")
 		}
-		if !totals.admits(info.Size()) {
+		if !totals.admits(size) {
 			return m, errors.New("native library count or byte budget reached; restart required")
 		}
 		// Never reopen the package path after verification. Hash exactly the
@@ -179,7 +194,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 		dst = io.MultiWriter(snapshot, hash)
 	}
 	totals.Checks++
-	n, err := io.CopyBuffer(dst, io.LimitReader(sourceReader{ctx, src}, info.Size()+1), copyBuffer[:])
+	n, err := io.CopyBuffer(dst, io.LimitReader(sourceReader{ctx, src}, size+1), copyBuffer[:])
 	clear(copyBuffer[:])
 	if snapshot != nil {
 		err = errors.Join(err, snapshot.Close())
@@ -187,7 +202,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	if err != nil {
 		return m, err
 	}
-	if n != info.Size() || hex.EncodeToString(hash.Sum(nil)) != o.SHA256 {
+	if n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256 {
 		return m, errors.New("native library SHA-256 mismatch")
 	}
 	if err := ctx.Err(); err != nil {

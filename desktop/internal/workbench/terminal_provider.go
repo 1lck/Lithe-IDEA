@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,6 +72,10 @@ func (a *App) detachTerminalProvider(id string) func(context.Context) error {
 	}
 }
 
+// terminalOwnProcess is a trial and off by default: each terminal runs its plugin's
+// library in a process of its own, so that a crash there cannot end Lithe.
+var terminalOwnProcess = os.Getenv("LITHE_TERMINAL_PROCESS") == "1"
+
 func (a *App) configureTerminal(p *project, t *terminal, cfg *termview.Config) {
 	cfg.Context = p.ctx
 	cfg.Post = func(run func()) { a.post(func(*App) { run() }) }
@@ -112,7 +117,7 @@ func (a *App) configureTerminal(p *project, t *terminal, cfg *termview.Config) {
 			return generation{a.plugins, a.language(), pluginservice.TerminalProviderOptions{
 				Authority: authority, Context: p.pluginContext, Explicit: t.explicit, Workspace: t.using, User: a.settings.TerminalProvider,
 				Stream: open.Stream, Wake: open.Wake, Emit: open.Emit, RequiredFeatures: open.RequiredFeatures,
-				GrantedFeatures: terminalGrants, Go: func(work func()) {
+				GrantedFeatures: terminalGrants, OwnProcess: terminalOwnProcess, Go: func(work func()) {
 					a.tasks.running.Add(1)
 					go func() { defer a.tasks.running.Done(); work() }()
 				},

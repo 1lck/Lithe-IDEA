@@ -32,7 +32,7 @@ func compileNative(t testing.TB, root, fixture string, flags ...string) Options 
 		return strings.TrimSpace(string(out))
 	}
 	include := run("go", "list", "-f", "{{.Dir}}", "github.com/vivaui/viva/capi")
-	if fixture == "terminal" {
+	if strings.HasPrefix(fixture, "terminal") {
 		header, err := os.ReadFile(filepath.Join(include, "viva.h"))
 		if err != nil {
 			t.Fatal(err)

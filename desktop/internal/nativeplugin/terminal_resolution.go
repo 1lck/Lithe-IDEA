@@ -17,7 +17,7 @@ type TerminalAdmission func(context.Context, core.TerminalProviderCandidate, str
 // A non-selected resolution is not an error: the caller may present choices.
 // Never retry a denied or stale selection with another provider implicitly.
 // The caller owns the returned terminal and must Mount on the UI thread.
-func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.ResolveTerminalProviderRequest, admit TerminalAdmission) (core.TerminalProviderResolution, *Terminal, error) {
+func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.ResolveTerminalProviderRequest, admit TerminalAdmission) (core.TerminalProviderResolution, OpenedTerminal, error) {
 	var empty core.TerminalProviderResolution
 	if client == nil || admit == nil {
 		return empty, nil, errors.New("nativeplugin: missing terminal resolver or admission")
@@ -61,8 +61,18 @@ func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.R
 		return result, nil, errors.New("nativeplugin: terminal approval does not match selected variant")
 	}
 	o.SelectedFeatures, o.RequiredFeatures = selected, required
+	if o.Executable != "" && o.Stream != nil && terminalProcessSupported {
+		t, err := openTerminalProcess(ctx, o)
+		if err != nil {
+			return result, nil, err
+		}
+		return result, t, nil
+	}
 	t, err := OpenTerminal(ctx, o)
-	return result, t, err
+	if err != nil {
+		return result, nil, err
+	}
+	return result, t, nil
 }
 
 // Unknown optional names remain in Core's result but confer no access.

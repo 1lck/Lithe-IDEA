@@ -250,7 +250,7 @@ if [[ -n "$SANDBOX_VERSION" ]]; then
     # separate identity, claims no files or lithe:// links, and never shares generated inputs.
     DESKTOP="$(mktemp -d "$OUT_DIR/source.XXXXXXXX")"
     trap 'rm -rf -- "$DESKTOP"' EXIT
-    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,assets,cmd,internal} "$DESKTOP/"
+    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,entitlements.macos.plist,assets,cmd,internal} "$DESKTOP/"
     awk -v version="$VERSION" '
         /^\[app\]$/ { app = 1 }
         /^\[\[app.file_types\]\]$/ { types = 1; app = 0 }
