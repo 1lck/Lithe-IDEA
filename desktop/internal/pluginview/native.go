@@ -36,6 +36,24 @@ type NativeOptions struct {
 	Go        func(func())
 }
 
+// nativeInitializationError deliberately has no cause: the loader and the
+// plugin may include private data in their errors.
+type nativeInitializationError struct {
+	op, message string
+}
+
+func (e nativeInitializationError) Error() string { return e.message }
+
+// NativeFailureContext links a first-frame diagnostic to its nativeView/open
+// result without changing the origin of unrelated failures.
+func NativeFailureContext(ctx context.Context, err error) context.Context {
+	var failure nativeInitializationError
+	if errors.As(err, &failure) {
+		return core.WithOrigin(ctx, core.Origin{Operation: failure.op})
+	}
+	return ctx
+}
+
 type nativeSession interface {
 	View() error
 	Find() bool
@@ -226,6 +244,13 @@ func (v *Native) frame() {
 		})
 	}
 	if result, ok := load.attempt.Ended(load.ctx, stage, err); ok {
+		if result.Stage == core.StageInitialize && v.opts.Failed != nil {
+			surface := "native view"
+			if v.opts.EditorTitle != "" {
+				surface = "native editor"
+			}
+			v.opts.Failed(nativeInitializationError{op: result.OperationID, message: surface + ": " + nativeplugin.InitializationStep(err)})
+		}
 		v.opts.Go(func() { v.opts.Host.RecordOperation(context.WithoutCancel(load.ctx), result) })
 	}
 	if err != nil {
