@@ -20,6 +20,7 @@ type workflowWindow struct {
 	progress    ProgressUpdate
 	released    []string
 	views       []PluginViewRequest
+	shown       []string
 	generated   []AIGenerateRequest
 	answer      string
 	answerErr   error
@@ -40,6 +41,18 @@ func (w *workflowWindow) OpenPluginView(_ context.Context, _ string, request Plu
 	w.views = append(w.views, request)
 	w.mu.Unlock()
 	return nil
+}
+func (w *workflowWindow) ShowPluginToolWindow(_ context.Context, root, pluginID, windowID string) error {
+	return w.show(root, pluginID, windowID)
+}
+func (w *workflowWindow) ShowPluginWindow(_ context.Context, pluginID, windowID string) error {
+	return w.show("", pluginID, windowID)
+}
+func (w *workflowWindow) show(root, pluginID, windowID string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.shown = append(w.shown, root+"|"+pluginID+"|"+windowID)
+	return w.answerErr
 }
 func (w *workflowWindow) GenerateAI(_ context.Context, _ string, request AIGenerateRequest) (string, error) {
 	w.mu.Lock()
@@ -288,6 +301,46 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	window.mu.Unlock()
 	if _, refusal = respond(t, service, "a", "ai/generate", string(generate)); refusal == nil || refusal.Code != CodeFailed || strings.Contains(refusal.Message, "Summarize the selection.") {
 		t.Fatalf("failed generation = %+v", refusal)
+	}
+}
+
+// lithe/host/window/showView names a tool window with its workspace and a window of the application
+// without one. Core refuses every other combination before the window sees the request.
+func TestWorkflowShowViewDispatch(t *testing.T) {
+	window := &workflowWindow{}
+	service, workspace, _ := workflowService(t, window)
+	service.Host.Running("a").manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.palette","title":"Palette"}],"windows":[{"id":"dev.lithe.test.workflow.manager","title":"Manager"}]}}`)
+	if granted := pluginhost.GrantServices([]string{"lithe/host/window/showView"}, hostAPICatalog(t), service.HostServices); len(granted) != 1 {
+		t.Fatalf("granted = %v", granted)
+	}
+	show := func(params map[string]any) (string, *pluginhost.Failure) {
+		result, refusal := respond(t, service, "a", "window/showView", string(mustMarshal(params)))
+		return string(result), refusal
+	}
+	palette, manager := "dev.lithe.test.workflow.palette", "dev.lithe.test.workflow.manager"
+	for _, params := range []map[string]any{
+		{"context": workspace.ContextRef, "viewID": palette},
+		{"viewID": manager},
+	} {
+		if result, refusal := show(params); refusal != nil || result != `{"shown":true}` {
+			t.Fatalf("showView %v = %s %+v", params, result, refusal)
+		}
+	}
+	if want := workspace.Path + "|a|" + palette + ",|a|" + manager; strings.Join(window.shown, ",") != want {
+		t.Fatalf("shown = %v, want %s", window.shown, want)
+	}
+	for _, params := range []map[string]any{
+		{"viewID": palette},
+		{"context": workspace.ContextRef, "viewID": manager},
+		{"viewID": "dev.lithe.test.other.manager"},
+	} {
+		if _, refusal := show(params); refusal == nil || refusal.Code != CodeInvalidParams {
+			t.Fatalf("showView %v = %+v", params, refusal)
+		}
+	}
+	window.answerErr = &HostError{Code: CodeNotFound, Message: "The plugin does not declare that window."}
+	if _, refusal := show(map[string]any{"viewID": manager}); refusal == nil || refusal.Code != CodeNotFound {
+		t.Fatalf("a window the workbench cannot show = %+v", refusal)
 	}
 }
 

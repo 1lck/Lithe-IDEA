@@ -197,10 +197,17 @@ func (a *App) commands() []command {
 		})
 	}
 
-	// A plugin command toggles its plugin's tool window or runs a plugin action; only commands
-	// offered in the palette.
+	// A plugin command toggles its plugin's tool window, opens one of its windows of the
+	// application or runs a plugin action; only commands offered in the palette.
 	for _, command := range a.pluginCommands {
 		if !pluginCommandOffered(command) {
+			continue
+		}
+		if command.WindowID != "" {
+			if declared := a.pluginWindow(command.PluginID, command.WindowID); declared != nil {
+				window := *declared
+				add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.openPluginWindow(window) })
+			}
 			continue
 		}
 		if command.ToolWindowID == "" {

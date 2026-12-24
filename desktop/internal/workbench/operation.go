@@ -53,6 +53,7 @@ func (a *App) operating(config app.Config) app.Config {
 	config.OnModifierTap = operatingOn(a, config.OnModifierTap)
 	config.OnScroll = operatingOn(a, config.OnScroll)
 	config.OnFileDrop = operatingOn(a, config.OnFileDrop)
+	config.OnAccess = operatingOn(a, config.OnAccess)
 	if focusLost := config.OnFocusLost; focusLost != nil {
 		config.OnFocusLost = func() gfx.EventResult {
 			defer a.endOperation()

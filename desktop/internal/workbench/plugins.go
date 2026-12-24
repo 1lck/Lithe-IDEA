@@ -587,6 +587,7 @@ func (a *App) reloadPluginLanguages() {
 			return nil
 		}
 		windows, windowsErr := snapshot.ToolWindows()
+		applicationWindows := snapshot.ApplicationWindows()
 		commitActions := snapshot.CommitActions()
 		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
 			if icon.Path == "" {
@@ -659,6 +660,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_vcs_providers", vcsErr)
 			}
 			a.setPluginTools(windows, vcsWindows(vcsPlugins))
+			a.setPluginWindows(applicationWindows)
 			if !publishedEarly {
 				failed, _ := registry.SetPluginLanguages(languages)
 				failedCount = len(failed)

@@ -180,6 +180,22 @@ func (k *workbenchPluginViewKernel) hasCancel(sessionID, operation string) bool 
 
 func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel) (*harness, string) {
 	t.Helper()
+	return installUIPlugin(t, kernel, []string{"onView:" + declarativeUIWindowID}, map[string]any{
+		"toolWindows": []map[string]any{{
+			"id":        declarativeUIWindowID,
+			"title":     "Explorer",
+			"placement": "right",
+			"order":     300,
+			"view":      map[string]string{"function": "explorer.draw"},
+			"icon":      map[string]string{"host": "plugin"},
+		}},
+	})
+}
+
+// installUIPlugin opens a project with the fixture plugin enabled, whose manifest has the given
+// activation events and ui section.
+func installUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel, activation []string, ui map[string]any) (*harness, string) {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	manifest, err := json.Marshal(map[string]any{
 		"schemaVersion":    0,
@@ -190,17 +206,8 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 		"requires":         map[string]int{"backend": 0, "ui": 0},
 		"vendor":           map[string]string{"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
 		"permissions":      []string{"backend.launch", "ui.contribute", "workspace.metadata"},
-		"activationEvents": []string{"onView:" + declarativeUIWindowID},
-		"ui": map[string]any{
-			"toolWindows": []map[string]any{{
-				"id":        declarativeUIWindowID,
-				"title":     "Explorer",
-				"placement": "right",
-				"order":     300,
-				"view":      map[string]string{"function": "explorer.draw"},
-				"icon":      map[string]string{"host": "plugin"},
-			}},
-		},
+		"activationEvents": activation,
+		"ui":               ui,
 		"backend": map[string]any{
 			"launch": map[string]string{"kind": "packaged", "path": "bin/backend"},
 		},

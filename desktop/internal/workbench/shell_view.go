@@ -295,6 +295,8 @@ func (a *App) toolBody(tool item, p *project) {
 			switch {
 			case tool.tool != nil && (tool.tool.View != "" || tool.tool.NativeView != nil):
 				a.pluginViewBody(p, tool.tool)
+			case tool.tool != nil && tool.tool.ProcessView != nil:
+				a.processViewBody(p, tool.tool)
 			case tool.tool != nil && tool.tool.Web != "":
 				a.pluginWebBody(tool, p)
 			case tool.tool != nil:
