@@ -102,7 +102,9 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editor
 		v.native = pluginview.NewNative(pluginview.NativeOptions{
 			EditorTitle: editorTitle, Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
 			Wake: wake, Go: a.runPluginViewTask,
-			Failed:    func(err error) { a.backgroundFailedIn(ctx, "plugin_native_view", err) },
+			Failed: func(err error) {
+				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)
+			},
 			Persisted: func() { a.nativeTrustPersisted() },
 		})
 		return v

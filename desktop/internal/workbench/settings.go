@@ -24,6 +24,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
@@ -69,7 +70,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		GitExecution: appGitExecution{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.
 		SettingsError: func(operation string, err error) {
-			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
+			(settingsToolchains{app: a}).recordFailure(pluginview.NativeFailureContext(context.Background(), err), operation, err)
 		},
 		SettingsNavigation: navigation,
 		SettingsPages: func(ctx context.Context, language i18n.Language) ([]core.SettingsPage, error) {

@@ -56,6 +56,24 @@ func Open(ctx context.Context, o Options) (*Session, error) {
 	return &Session{module: m, bridge: newBridge(ctx, o, m.multi)}, nil
 }
 
+// Keep the local error chain for callers, but only expose host-owned steps
+// to diagnostics. Viva's LastError is process-wide, not per instance.
+type viewStep string
+
+func (s viewStep) Error() string { return "nativeplugin: " + string(s) }
+
+// InitializationStep never returns loader, plugin or cleanup error text.
+func InitializationStep(err error) string {
+	if errors.Is(err, ErrEntry) {
+		return "entry"
+	}
+	var step viewStep
+	if errors.As(err, &step) {
+		return string(step)
+	}
+	return "initialize"
+}
+
 // View mounts on the first frame. All calls into an instance, including
 // completion delivery, run on the UI thread, never on backend workers.
 func (s *Session) View() error {
@@ -71,26 +89,26 @@ func (s *Session) View() error {
 	if s.slot == nil {
 		slot, err := mount(s.module.open)
 		if err != nil {
-			return errors.Join(err, s.closeLocked())
+			return errors.Join(viewStep("mount"), err, s.closeLocked())
 		}
 		s.slot = slot
 		slot.Wake = b.wake
 		if s.module.bind != 0 {
 			bindings.Store(slot.Owner(), b)
 			if err := b.bind(s.module.bind, slot.InstancePointer(), slot.Owner()); err != nil {
-				return errors.Join(err, s.closeLocked())
+				return errors.Join(viewStep("bind"), err, s.closeLocked())
 			}
 		}
 		if title := b.opts.EditorTitle; title != "" && s.module.editorTitle != 0 {
 			var present func(uintptr, string) int32
 			purego.RegisterFunc(&present, s.module.editorTitle)
 			if status := present(slot.InstancePointer(), title); status != 0 {
-				return errors.Join(fmt.Errorf("nativeplugin: editor title rejected (%d)", status), s.closeLocked())
+				return errors.Join(fmt.Errorf("%w rejected (%d)", viewStep("editor title"), status), s.closeLocked())
 			}
 		}
 	}
 	if !s.slot.Active() {
-		return errors.Join(errors.New("nativeplugin: inactive instance"), s.closeLocked())
+		return errors.Join(viewStep("inactive instance"), s.closeLocked())
 	}
 	if reply := b.take(); reply != nil {
 		b.complete(s.slot.InstancePointer(), reply)
@@ -98,7 +116,7 @@ func (s *Session) View() error {
 	}
 	s.slot.View()
 	if !s.slot.Active() {
-		return errors.Join(errors.New("nativeplugin: draw failed"), s.closeLocked())
+		return errors.Join(viewStep("draw failed"), s.closeLocked())
 	}
 	b.wakePending()
 	return nil
