@@ -424,6 +424,8 @@ func TestMarketplaceAggregateFetchesConcurrentlyAndPreservesOrder(t *testing.T) 
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	var releaseOnce sync.Once
+	releaseAll := func() { releaseOnce.Do(func() { close(release) }) }
 	done := make(chan struct {
 		result marketResult
 		err    error
@@ -435,19 +437,28 @@ func TestMarketplaceAggregateFetchesConcurrentlyAndPreservesOrder(t *testing.T) 
 			err    error
 		}{res, err}
 	}()
+	finished := false
+	defer func() {
+		cancel()
+		releaseAll()
+		if !finished {
+			<-done
+		}
+	}()
 
 	seen := map[string]bool{}
 	for range 3 {
 		select {
 		case name := <-started:
 			seen[name] = true
-		case <-time.After(5 * time.Second):
+		case <-ctx.Done():
 			t.Fatalf("sources did not start concurrently; started=%v", seen)
 		}
 	}
-	close(release)
+	releaseAll()
 
 	got := <-done
+	finished = true
 	if got.err != nil {
 		t.Fatalf("aggregateRun error = %v", got.err)
 	}
@@ -546,5 +557,60 @@ func TestMarketplaceAggregatePartialFailureLogsError(t *testing.T) {
 	w.market.chooseSource(0)
 	if len(w.market.failures) != 0 {
 		t.Fatalf("switching source left stale failures: %+v", w.market.failures)
+	}
+}
+
+func TestMarketplaceAggregateAllSourcesFailLogsEveryError(t *testing.T) {
+	errCommunity := errors.New("community down")
+	errOfficial := errors.New("official down")
+	var mu sync.Mutex
+	var logged []error
+	w := newWindow(NewController(Options{
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, errCommunity
+		},
+		MarketplaceOfficial: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{}, errOfficial
+		},
+		MarketplaceError: func(err error) {
+			mu.Lock()
+			logged = append(logged, err)
+			mu.Unlock()
+		},
+	}), Values{})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	w.market.chooseSource(w.market.aggregateSource())
+	d := openWindow(t, w)
+	d.until("aggregate failure", func() bool { return w.market.status == marketFailed })
+	mu.Lock()
+	gotLogged := append([]error(nil), logged...)
+	mu.Unlock()
+	if len(gotLogged) != 2 || !errors.Is(gotLogged[0], errCommunity) || !errors.Is(gotLogged[1], errOfficial) {
+		t.Fatalf("logged errors = %v, want [%v %v]", gotLogged, errCommunity, errOfficial)
+	}
+}
+
+func TestMarketplaceAggregateBundledOfficialCancelsCleanly(t *testing.T) {
+	m := newMarketplaceState(func(context.Context) (marketplace.Snapshot, error) {
+		return indexOf("community.one"), nil
+	})
+	m.bundled = []core.MarketplacePlugin{{ID: "dev.lithe.test.bundled", Name: "Bundled", Bundled: true}}
+	m.official = func(ctx context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{}, context.Canceled
+	}
+	m.buildEffects()
+	run := m.runs[m.aggregateSource()]
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := run(ctx)
+	if err != nil {
+		t.Fatalf("aggregateRun error = %v, want nil (community succeeded)", err)
+	}
+	if len(res.backgroundErrors) != 0 {
+		t.Fatalf("cancellation must not record backgroundErrors, got %v", res.backgroundErrors)
+	}
+	if len(res.failures) != 1 || !errors.Is(res.failures[0].err, context.Canceled) {
+		t.Fatalf("expected official cancellation in failures, got %+v", res.failures)
 	}
 }

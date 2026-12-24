@@ -30,7 +30,7 @@ const (
 	// assets without these files yet, HTTP 404 is treated as an empty remote official
 	// index (bundled official plugins are merged separately by the settings page).
 	CNBOfficialIndexURL           = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/git/raw/main/Plugins/marketplace/index.json"
-	CNBOfficialRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/git/raw/main/Plugins/marketplace/recommendations.json"
+	CNBOfficialRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-IDEA/-/git/raw/main/Plugins/marketplace/lithe-plugin-recommendations.json"
 )
 
 // MirrorOptions controls built-in GitHub / CNB mirror selection for the community store.

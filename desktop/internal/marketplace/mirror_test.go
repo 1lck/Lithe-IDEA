@@ -278,22 +278,22 @@ func TestCommunityIconAndArchiveMirrorFallback(t *testing.T) {
 }
 
 func TestOfficialMirrorAutoUsesCNBWhenGitHubTimesOutOrFails(t *testing.T) {
+	ghErr := errors.New("github unreachable")
 	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
 		switch r.URL.String() {
 		case CNBOfficialIndexURL:
 			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		case OfficialIndexURL:
-			<-r.Context().Done()
-			return nil, r.Context().Err()
+			return nil, ghErr
 		default:
 			return nil, errors.New("unexpected request: " + r.URL.String())
 		}
 	})}
 
 	var resolved string
-	var fallbacks int
+	var fallbacks []error
 	svc := New(core.NewClient(), client).
-		PinToLatestCommit(nil, func(context.Context, error) { fallbacks++ }).
+		PinToLatestCommit(nil, func(_ context.Context, err error) { fallbacks = append(fallbacks, err) }).
 		WithMirror(MirrorOptions{
 			Enabled:    true,
 			Mode:       buildinfo.DownloadSourceAuto,
@@ -312,11 +312,95 @@ func TestOfficialMirrorAutoUsesCNBWhenGitHubTimesOutOrFails(t *testing.T) {
 	if snap.Source.IndexURL != OfficialIndexURL {
 		t.Fatalf("canonical IndexURL = %q, want %q", snap.Source.IndexURL, OfficialIndexURL)
 	}
-	if resolved != buildinfo.DownloadSourceCNB {
-		t.Fatalf("resolved = %q, want %q", resolved, buildinfo.DownloadSourceCNB)
+	if resolved != "" {
+		t.Fatalf("CNB 404 must not contaminate resolvedOrigin, got %q", resolved)
 	}
-	if fallbacks != 0 {
-		t.Fatalf("unexpected fallback reports on CNB 404 empty official index: %d", fallbacks)
+	if len(fallbacks) != 1 || !errors.Is(fallbacks[0], ghErr) {
+		t.Fatalf("fallback reports = %v, want GitHub error %v", fallbacks, ghErr)
+	}
+}
+
+func TestOfficialMirrorAutoCNB404PrefersGitHubWhenAvailable(t *testing.T) {
+	indexBody, err := os.ReadFile(contractfixture.Path("fixtures/marketplace/index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case CNBOfficialIndexURL:
+			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		case OfficialIndexURL:
+			// Respond after CNB 404 to prove the 404 does not cancel a reachable GitHub read.
+			select {
+			case <-time.After(30 * time.Millisecond):
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(indexBody))), Request: r}, nil
+		default:
+			return nil, errors.New("unexpected request: " + r.URL.String())
+		}
+	})}
+
+	var resolved string
+	svc := New(core.NewClient(), client).
+		WithMirror(MirrorOptions{
+			Enabled:    true,
+			Mode:       buildinfo.DownloadSourceAuto,
+			OnResolved: func(origin string) { resolved = origin },
+		})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	snap, err := svc.Fetch(ctx, OfficialIndexURL, core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
+	if err != nil {
+		t.Fatalf("Fetch failed: %v", err)
+	}
+	if resolved != buildinfo.DownloadSourceGitHub {
+		t.Fatalf("resolved = %q, want %q", resolved, buildinfo.DownloadSourceGitHub)
+	}
+	if len(snap.Index.Plugins) == 0 {
+		t.Fatal("CNB 404 shadowed reachable GitHub official index")
+	}
+}
+
+func TestOfficialMirrorCNB500FallsBackToGitHub(t *testing.T) {
+	indexBody, err := os.ReadFile(contractfixture.Path("fixtures/marketplace/index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fallbacks []error
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case CNBOfficialIndexURL:
+			return &http.Response{StatusCode: 500, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("error")), Request: r}, nil
+		case OfficialIndexURL:
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(indexBody))), Request: r}, nil
+		default:
+			return nil, errors.New("unexpected request: " + r.URL.String())
+		}
+	})}
+
+	var resolved string
+	svc := New(core.NewClient(), client).
+		PinToLatestCommit(nil, func(_ context.Context, err error) { fallbacks = append(fallbacks, err) }).
+		WithMirror(MirrorOptions{
+			Enabled:    true,
+			Mode:       buildinfo.DownloadSourceCNB,
+			OnResolved: func(origin string) { resolved = origin },
+		})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	snap, err := svc.Fetch(ctx, OfficialIndexURL, core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
+	if err != nil {
+		t.Fatalf("Fetch failed: %v", err)
+	}
+	if resolved != buildinfo.DownloadSourceGitHub {
+		t.Fatalf("resolved = %q, want %q", resolved, buildinfo.DownloadSourceGitHub)
+	}
+	if len(fallbacks) != 1 || len(snap.Index.Plugins) == 0 {
+		t.Fatalf("expected fallback to GitHub, fallbacks=%v plugins=%d", fallbacks, len(snap.Index.Plugins))
 	}
 }
 
@@ -418,9 +502,8 @@ func TestOfficialRecommendationBundleMirrorCNB404(t *testing.T) {
 		switch r.URL.String() {
 		case CNBOfficialRecommendationsURL:
 			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
-		case "https://raw.githubusercontent.com/1lck/Lithe-IDEA/HEAD/Plugins/marketplace/recommendations.json":
-			<-r.Context().Done()
-			return nil, r.Context().Err()
+		case "https://raw.githubusercontent.com/1lck/Lithe-IDEA/HEAD/Plugins/marketplace/lithe-plugin-recommendations.json":
+			return nil, errors.New("github unreachable")
 		default:
 			return nil, errors.New("unexpected request: " + r.URL.String())
 		}
@@ -440,7 +523,92 @@ func TestOfficialRecommendationBundleMirrorCNB404(t *testing.T) {
 	if err != nil || ok {
 		t.Fatalf("FetchRecommendationBundle = (ok=%v, err=%v), want (false, nil)", ok, err)
 	}
-	if resolved != buildinfo.DownloadSourceCNB {
-		t.Fatalf("resolved = %q, want %q", resolved, buildinfo.DownloadSourceCNB)
+	if resolved != "" {
+		t.Fatalf("CNB 404 must not contaminate resolvedOrigin, got %q", resolved)
+	}
+}
+
+func TestOfficialRecommendationBundleCNBPartial404FallsBackToGitHub(t *testing.T) {
+	const ghRecsURL = "https://raw.githubusercontent.com/1lck/Lithe-IDEA/HEAD/Plugins/marketplace/lithe-plugin-recommendations.json"
+	const ghRecs = `{"schemaVersion":0,"recommendations":[]}`
+	const ghIndex = `{"schemaVersion":0,"plugins":[{"id":"dev.lithe.demo"}]}`
+	var fallbacks []error
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.String() {
+		case CNBOfficialRecommendationsURL:
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"schemaVersion":0}`)), Request: r}, nil
+		case CNBOfficialIndexURL:
+			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		case ghRecsURL:
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(ghRecs)), Request: r}, nil
+		case OfficialIndexURL:
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(ghIndex)), Request: r}, nil
+		default:
+			return nil, errors.New("unexpected request: " + r.URL.String())
+		}
+	})}
+
+	var resolved string
+	svc := New(core.NewClient(), client).
+		PinToLatestCommit(nil, func(_ context.Context, err error) { fallbacks = append(fallbacks, err) }).
+		WithMirror(MirrorOptions{
+			Enabled:    true,
+			Mode:       buildinfo.DownloadSourceCNB,
+			OnResolved: func(origin string) { resolved = origin },
+		})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	bundle, ok, err := svc.FetchRecommendationBundle(ctx, OfficialIndexURL, core.MarketplaceOfficial)
+	if err != nil || !ok {
+		t.Fatalf("FetchRecommendationBundle = (ok=%v, err=%v), want (true, nil)", ok, err)
+	}
+	if resolved != buildinfo.DownloadSourceGitHub {
+		t.Fatalf("resolved = %q, want %q", resolved, buildinfo.DownloadSourceGitHub)
+	}
+	if string(bundle.Index) != ghIndex || string(bundle.Recommendations) != ghRecs {
+		t.Fatalf("unexpected bundle: index=%s recs=%s", bundle.Index, bundle.Recommendations)
+	}
+	if len(fallbacks) != 1 {
+		t.Fatalf("expected 1 fallback report, got %d", len(fallbacks))
+	}
+}
+
+func TestRaceOfficialMirrorFetchGraceTimeoutCancelsGitHubWithoutOrigin(t *testing.T) {
+	ghCancelled := make(chan struct{}, 1)
+	var fallbacks []error
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	origin, got, missing, err := raceOfficialMirrorFetch(
+		ctx,
+		OfficialIndexURL,
+		"empty",
+		func(callCtx context.Context) (string, error) {
+			<-callCtx.Done()
+			ghCancelled <- struct{}{}
+			return "", callCtx.Err()
+		},
+		func(context.Context) (string, error) {
+			return "", errOfficialMirrorMissing
+		},
+		20*time.Millisecond,
+		func(_ context.Context, err error) {
+			fallbacks = append(fallbacks, err)
+		},
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !missing || origin != "" || got != "empty" {
+		t.Fatalf("got (origin=%q, val=%q, missing=%v), want (\"\", \"empty\", true)", origin, got, missing)
+	}
+	select {
+	case <-ghCancelled:
+	default:
+		t.Fatal("expected GitHub branch to be cancelled after grace period")
+	}
+	if len(fallbacks) != 1 || !errors.Is(fallbacks[0], context.DeadlineExceeded) {
+		t.Fatalf("fallbacks = %v, want single DeadlineExceeded fallback", fallbacks)
 	}
 }
