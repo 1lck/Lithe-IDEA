@@ -33,7 +33,7 @@ func TestVisualMarkdownEditing(t *testing.T) {
 				}
 				var session *headless.Session
 				h := newHarnessWithDriver(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: prefs, Languages: []string{language}}, func(config app.Config) (*app.Driver, func(), error) {
-					config.Width, config.Height = 1180, 700
+					config.Width, config.Height = 1180, 688
 					var err error
 					session, err = headless.Open(config, nil, headless.Options{})
 					if err != nil {
@@ -84,6 +84,25 @@ func TestVisualMarkdownEditing(t *testing.T) {
 				h.key(gfx.KeyEnter)
 				if !strings.HasSuffix(d.view.TextSnapshot().String(), "```\n\n```") {
 					t.Fatal("confirmed block did not match the keyboard preview")
+				}
+				if !d.view.Undo() {
+					t.Fatal("could not undo the code block")
+				}
+				h.key(gfx.KeyBackspace)
+				h.typeText("/")
+				h.await("reopened menu", func() bool { return controlShown(h, h.app.markdownActionLabel("table")) })
+				for _, id := range []string{"taskList", "orderedList", "bulletList", "divider"} {
+					h.key(gfx.KeyUp)
+					h.await("scroll to "+id, func() bool {
+						s := h.app.markdownEditing
+						return s != nil && s.selected == id && controlShown(h, h.app.markdownActionLabel(id))
+					})
+					capture("slash-" + id)
+				}
+				h.key(gfx.KeyDown)
+				h.key(gfx.KeyEnter)
+				if !strings.HasSuffix(d.view.TextSnapshot().String(), "\n- ") {
+					t.Fatal("confirmed list did not match the keyboard preview")
 				}
 			})
 		}

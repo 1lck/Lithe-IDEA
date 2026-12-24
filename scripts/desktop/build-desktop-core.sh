@@ -538,7 +538,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
 # Core main #408, #410: what the next commit contains, for plugins; buttons beside the commit message.
 # Integration pin: Core #409 provides markdown.editPlan for #3338. Refresh after merge.
-PINNED_CORE_REVISION="56ca9d289bedc15653255d9f15d3148f87fb307b"
+PINNED_CORE_REVISION="5f9b90bfc8a5472bcc6fb359e4ceb27bbd3aa021"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

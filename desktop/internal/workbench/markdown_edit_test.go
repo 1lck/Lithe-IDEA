@@ -45,6 +45,18 @@ func TestMarkdownFormattingBars(t *testing.T) {
 			if a, b := v.SelectionOffsets(); a != len(source) || b != len("# Title\n\n") {
 				t.Fatal("lost backward selection")
 			}
+			for _, tc := range []struct{ id, mark string }{{"strikethrough", "~~"}, {"inlineCode", "`"}} {
+				for _, expected := range []string{"# Title\n\n" + tc.mark + "中文🙂" + tc.mark, source} {
+					h.await(tc.id+" enabled", func() bool {
+						s := h.app.markdownEditing
+						return s.current(d) && s.index(tc.id) >= 0
+					})
+					h.click(center(h.hitLabeled(h.app.markdownActionLabel(tc.id))))
+					h.await(tc.id+" toggle", func() bool {
+						return v.TextSnapshot().String() == expected && v.SelectedText() == "中文🙂"
+					})
+				}
+			}
 			h.typeText("next")
 			if !strings.HasSuffix(v.TextSnapshot().String(), "\nnext") {
 				t.Fatal("lost editor focus")
@@ -112,6 +124,20 @@ func TestMarkdownSlashTyping(t *testing.T) {
 	if controlShown(h, table) {
 		t.Fatal("undo reopened menu")
 	}
+	v.SetSelection(len("# Title\n\n"), v.TextSnapshot().Len())
+	h.key(gfx.KeyBackspace)
+	h.typeText("/")
+	h.typeText("列表")
+	h.await("three list choices", func() bool {
+		s := h.app.markdownEditing
+		return s != nil && len(s.items) == 3 && controlShown(h, h.app.markdownActionLabel("taskList"))
+	})
+	h.key(gfx.KeyUp)
+	h.key(gfx.KeyEnter)
+	if v.TextSnapshot().String() != "# Title\n\n- [ ] " || !v.Undo() || v.TextSnapshot().String() != "# Title\n\n/列表" {
+		t.Fatal("task list insertion or undo changed the original query")
+	}
+	h.settle()
 	v.SetSelection(len("# Title\n\n"), v.TextSnapshot().Len())
 	h.key(gfx.KeyBackspace)
 	h.typeText("/")

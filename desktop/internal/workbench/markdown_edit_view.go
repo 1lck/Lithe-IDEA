@@ -10,13 +10,15 @@ import (
 )
 
 const (
-	formatButtonWidth     = 60
+	formatButtonWidth     = 36
 	formatHeight          = 28
 	markdownGap           = 4
 	markdownInset         = semanticPopupPad + semanticPopupBorder
 	markdownPreviewWidth  = float32(226)
 	markdownPreviewHeight = float32(142)
 )
+
+var markdownFormatActions = [...]string{"bold", "italic", "strikethrough", "inlineCode", "link"}
 
 func (a *App) markdownActionLabel(id string) string {
 	lang := a.language()
@@ -25,6 +27,10 @@ func (a *App) markdownActionLabel(id string) string {
 		return i18n.Shared(lang, "desktop.markdown.bold")
 	case "italic":
 		return i18n.Shared(lang, "desktop.markdown.italic")
+	case "strikethrough":
+		return i18n.Shared(lang, "desktop.markdown.strikethrough")
+	case "inlineCode":
+		return i18n.Shared(lang, "desktop.markdown.inlineCode")
 	case "link":
 		return i18n.Shared(lang, "desktop.markdown.link")
 	case "table":
@@ -33,6 +39,14 @@ func (a *App) markdownActionLabel(id string) string {
 		return i18n.Shared(lang, "desktop.markdown.code")
 	case "quote":
 		return i18n.Shared(lang, "desktop.markdown.quote")
+	case "divider":
+		return i18n.Shared(lang, "desktop.markdown.divider")
+	case "bulletList":
+		return i18n.Shared(lang, "desktop.markdown.bulletList")
+	case "orderedList":
+		return i18n.Shared(lang, "desktop.markdown.orderedList")
+	case "taskList":
+		return i18n.Shared(lang, "desktop.markdown.taskList")
 	case "h1":
 		return i18n.Shared(lang, "desktop.markdown.h1")
 	case "h2":
@@ -64,11 +78,12 @@ func (a *App) markdownSource(group string, d *document) {
 func (a *App) markdownButtons(d *document) {
 	s := a.markdownEditing
 	ready := s.current(d) && !s.slash && !d.view.IsComposing() && !d.view.HasExtraCarets()
-	for _, id := range []string{"bold", "italic", "link"} {
+	lang := a.language()
+	for _, id := range markdownFormatActions {
 		enabled := ready && s.index(id) >= 0
 		label := a.markdownActionLabel(id)
 		ui.Part(id)
-		button := ui.Row().Size(formatButtonWidth, formatHeight).Center().Gap(4).Shrink(0).
+		button := ui.Row().Size(formatButtonWidth, formatHeight).Center().Shrink(0).
 			Radius(a.theme.Metrics.RadiusItem()).
 			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Disabled: !enabled, SkipFocus: true, Cursor: gfx.PointerCursorHand})
 		ink := a.colors.Subtle
@@ -79,12 +94,15 @@ func (a *App) markdownButtons(d *document) {
 		button.Tooltip(label).Children(func() {
 			switch id {
 			case "bold":
-				ui.Text(label).Bold().FontSize(13).Color(ink)
+				ui.Text(i18n.Shared(lang, "desktop.markdown.boldSymbol")).Bold().FontSize(16).Color(ink)
 			case "italic":
-				ui.Text(label).Italic().FontSize(13).Color(ink)
+				ui.Text(i18n.Shared(lang, "desktop.markdown.italicSymbol")).Italic().FontSize(16).Color(ink)
+			case "strikethrough":
+				ui.Text(i18n.Shared(lang, "desktop.markdown.strikeSymbol")).Strike().FontSize(16).Color(ink)
+			case "inlineCode":
+				ui.Text(i18n.Shared(lang, "desktop.markdown.codeSymbol")).Mono().FontSize(13).Color(ink)
 			case "link":
-				ui.Icon(icons.Link2).Size(14, 14).Color(ink)
-				ui.Text(label).FontSize(13).Color(ink)
+				ui.Icon(icons.Link2).Size(16, 16).Color(ink)
 			}
 		})
 		if enabled && button.Clicked() {
@@ -98,7 +116,7 @@ func (a *App) markdownButtons(d *document) {
 func (a *App) markdownFloatingBar(s *markdownEditing) {
 	bounds := s.doc.lastArea
 	anchor, ok := s.view.SelectionBounds()
-	const width, height = 3*formatButtonWidth + 2*markdownInset, formatHeight + 2*markdownInset
+	const width, height = float32(len(markdownFormatActions)*formatButtonWidth) + 2*markdownInset, formatHeight + 2*markdownInset
 	if !ok || bounds.Width < width {
 		return
 	}
@@ -113,6 +131,17 @@ func (a *App) markdownFloatingBar(s *markdownEditing) {
 	a.semanticPopup(x, y, width, height, i18n.Shared(a.language(), "desktop.markdown.format"), semanticPopupPad, func() {
 		ui.Row().Items(ui.Center).Children(func() { a.markdownButtons(s.doc) })
 	})
+}
+
+func (a *App) markdownChoiceGroup(id string) string {
+	switch id {
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		return i18n.Shared(a.language(), "desktop.markdown.headings")
+	case "bulletList", "orderedList", "taskList":
+		return i18n.Shared(a.language(), "desktop.markdown.lists")
+	default:
+		return i18n.Shared(a.language(), "desktop.markdown.blocks")
+	}
 }
 
 func (a *App) markdownChoices(s *markdownEditing) {
@@ -131,9 +160,13 @@ func (a *App) markdownChoices(s *markdownEditing) {
 	x := min(max(anchor.X, bounds.X), bounds.Right()-width)
 	below := bounds.Bottom() - anchor.Bottom() - markdownGap
 	above := anchor.Y - bounds.Y - markdownGap
-	content := float32(len(s.items))*choiceHeight + groupHeight
-	if strings.HasPrefix(s.items[0].Action, "h") && !strings.HasPrefix(s.items[len(s.items)-1].Action, "h") {
-		content += groupHeight
+	content := float32(len(s.items)) * choiceHeight
+	var previous string
+	for _, item := range s.items {
+		if group := a.markdownChoiceGroup(item.Action); group != previous {
+			content += groupHeight
+			previous = group
+		}
 	}
 	height := min(content+inset, max(above, below))
 	if height < groupHeight+choiceHeight+inset {
@@ -150,18 +183,15 @@ func (a *App) markdownChoices(s *markdownEditing) {
 	}
 	lang := a.language()
 	a.semanticPopup(x, y, width, height, i18n.Shared(lang, "desktop.markdown.insert"), choicePad, func() {
-		// At most nine fixed commands. Keep focus in the source even when scrolling.
+		// Keep focus in the source even when scrolling.
 		list := ui.Scroll().Scrollbars().FillWidth().Height(height - inset)
 		list.Children(func() {
 			top := float32(0)
+			var previous string
 			for i, item := range s.items {
 				id := item.Action
-				heading := strings.HasPrefix(id, "h")
-				if i == 0 || heading != strings.HasPrefix(s.items[i-1].Action, "h") {
-					title := i18n.Shared(lang, "desktop.markdown.blocks")
-					if heading {
-						title = i18n.Shared(lang, "desktop.markdown.headings")
-					}
+				if title := a.markdownChoiceGroup(id); title != previous {
+					previous = title
 					ui.Row().Height(groupHeight).Shrink(0).PadX(8).Items(ui.Center).Children(func() {
 						ui.Text(title).FontSize(12).Bold().Color(a.colors.Subtle)
 					})
@@ -224,6 +254,18 @@ func (a *App) markdownChoiceRow(row ui.Box, id string, active bool, width float3
 			case "quote":
 				syntax = ">"
 				ui.Icon(icons.MessageSquare).Size(15, 15).Color(ink)
+			case "divider":
+				syntax = "***"
+				ui.Icon(icons.Minus).Size(16, 16).Color(ink)
+			case "bulletList":
+				syntax = "-"
+				ui.Icon(icons.ListTree).Size(16, 16).Color(ink)
+			case "orderedList":
+				syntax = "1."
+				ui.Text(syntax).FontSize(13).Bold().Color(ink)
+			case "taskList":
+				syntax = "- [ ]"
+				ui.Icon(icons.ListChecks).Size(16, 16).Color(ink)
 			case "h1", "h2", "h3", "h4", "h5", "h6":
 				syntax = strings.Repeat("#", int(id[1]-'0'))
 				ui.Text(strings.ToUpper(id)).FontSize(12).Bold().Color(ink)
@@ -286,6 +328,24 @@ func (a *App) markdownInsertPreview(x, y float32, id string) {
 					ui.Column().Size(3, 38).Radius(2).Background(a.colors.Accent)
 					ui.Text(i18n.Shared(lang, "desktop.markdown.sampleQuote")).Italic().FontSize(13).Color(a.colors.Text)
 				})
+			case "divider":
+				ui.Row().FillWidth().Height(52).Items(ui.Center).Children(func() {
+					ui.Row().FillWidth().Height(2).Background(a.colors.Subtle.WithAlpha(0.5))
+				})
+			case "bulletList", "orderedList", "taskList":
+				for i, sample := range []string{i18n.Shared(lang, "desktop.markdown.sampleListFirst"), i18n.Shared(lang, "desktop.markdown.sampleListSecond")} {
+					ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
+						switch id {
+						case "taskList":
+							ui.Icon(icons.Square).Size(14, 14).Color(a.colors.Subtle)
+						case "orderedList":
+							ui.Text([...]string{"1.", "2."}[i]).FontSize(13).Color(a.colors.Text)
+						default:
+							ui.Column().Size(5, 5).Radius(3).Background(a.colors.Text)
+						}
+						ui.Text(sample).FontSize(13).Color(a.colors.Text)
+					})
+				}
 			case "h1", "h2", "h3", "h4", "h5", "h6":
 				size := [...]float32{24, 21, 18, 16, 14, 12}[id[1]-'1']
 				ui.Text(i18n.Shared(lang, "desktop.markdown.sampleHeading")).FontSize(size).Bold().Color(a.colors.Text)

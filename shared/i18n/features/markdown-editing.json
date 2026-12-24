@@ -196,6 +196,97 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.markdown.strikethrough",
+      "description": "Markdown editor: Strikethrough",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.inlineCode",
+      "description": "Markdown editor: Inline code",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.boldSymbol",
+      "description": "Markdown editor: boldSymbol B",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.italicSymbol",
+      "description": "Markdown editor: italicSymbol I",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.strikeSymbol",
+      "description": "Markdown editor: strikeSymbol S",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.codeSymbol",
+      "description": "Markdown editor: codeSymbol </>",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.divider",
+      "description": "Markdown editor: Divider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.lists",
+      "description": "Markdown editor: Lists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.bulletList",
+      "description": "Markdown editor: Bulleted list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.orderedList",
+      "description": "Markdown editor: Numbered list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.taskList",
+      "description": "Markdown editor: Task list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleListFirst",
+      "description": "Markdown editor: Take photos",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleListSecond",
+      "description": "Markdown editor: Write field notes",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -227,7 +318,20 @@
       "desktop.markdown.sampleQuote": "A line worth remembering.",
       "desktop.markdown.sampleName": "Name",
       "desktop.markdown.sampleCount": "Count",
-      "desktop.markdown.sampleTree": "Cherry tree"
+      "desktop.markdown.sampleTree": "Cherry tree",
+      "desktop.markdown.strikethrough": "Strikethrough",
+      "desktop.markdown.inlineCode": "Inline code",
+      "desktop.markdown.boldSymbol": "B",
+      "desktop.markdown.italicSymbol": "I",
+      "desktop.markdown.strikeSymbol": "S",
+      "desktop.markdown.codeSymbol": "</>",
+      "desktop.markdown.divider": "Divider",
+      "desktop.markdown.lists": "Lists",
+      "desktop.markdown.bulletList": "Bulleted list",
+      "desktop.markdown.orderedList": "Numbered list",
+      "desktop.markdown.taskList": "Task list",
+      "desktop.markdown.sampleListFirst": "Take photos",
+      "desktop.markdown.sampleListSecond": "Write field notes"
     },
     "zh-CN": {
       "settings.editor.markdownEditing": "Markdown 编辑",
@@ -257,7 +361,20 @@
       "desktop.markdown.sampleQuote": "值得记住的一句话。",
       "desktop.markdown.sampleName": "名称",
       "desktop.markdown.sampleCount": "数量",
-      "desktop.markdown.sampleTree": "樱花树"
+      "desktop.markdown.sampleTree": "樱花树",
+      "desktop.markdown.strikethrough": "删除线",
+      "desktop.markdown.inlineCode": "行内代码",
+      "desktop.markdown.boldSymbol": "B",
+      "desktop.markdown.italicSymbol": "I",
+      "desktop.markdown.strikeSymbol": "S",
+      "desktop.markdown.codeSymbol": "</>",
+      "desktop.markdown.divider": "分隔线",
+      "desktop.markdown.lists": "列表",
+      "desktop.markdown.bulletList": "无序列表",
+      "desktop.markdown.orderedList": "有序列表",
+      "desktop.markdown.taskList": "任务列表",
+      "desktop.markdown.sampleListFirst": "拍照",
+      "desktop.markdown.sampleListSecond": "记录观察结果"
     }
   }
 }
