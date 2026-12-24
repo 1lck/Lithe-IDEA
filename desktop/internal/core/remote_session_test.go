@@ -215,6 +215,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"debug.validateAdapterEndpoint",
 		"editor.planTextEdits",
 		"git.rebasePlanPreview",
+		"git.rollbackPlan",
 		"git.workspaceStatusMerge",
 		"git.workspaceRepositorySelection",
 		"git.workspaceHistoryMerge",
@@ -259,6 +260,12 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.prepareCommitSelection"); wire == nil || err != nil {
 		t.Fatalf("git.prepareCommitSelection = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.rollbackPrepare"] {
+		t.Fatal("git.rollbackPrepare executes Git on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.rollbackPrepare"); wire == nil || err != nil {
+		t.Fatalf("git.rollbackPrepare = %+v, %v, want the binding", wire, err)
 	}
 	if payloadOnlyCommands["git.historyLocate"] {
 		t.Fatal("git.historyLocate executes Git on the repository root and must not be payload-only")
