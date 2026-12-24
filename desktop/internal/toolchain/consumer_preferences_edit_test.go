@@ -147,6 +147,9 @@ func TestConsumerPreferencesPlanPreservesSiblingsAndDetectsConflicts(t *testing.
 			"preferences": map[string]any{
 				"version": 1,
 				"workspace": map[string]any{
+					"tools": map[string]any{
+						toolID: map[string]any{"home": "/fixture/ws-default"},
+					},
 					"consumers": map[string]any{
 						consumerB: map[string]any{
 							toolID: map[string]any{"home": "/fixture/sibling"},
@@ -171,6 +174,10 @@ func TestConsumerPreferencesPlanPreservesSiblingsAndDetectsConflicts(t *testing.
 	}
 	if len(snap.Entries) != 2 {
 		t.Fatalf("entries = %+v, want declared consumer plus dormant sibling", snap.Entries)
+	}
+	wsBaseline, ok := snap.WorkspaceTools[toolID]
+	if !ok || wsBaseline.Source.Kind != "workspace" || wsBaseline.Fixed == nil || wsBaseline.Fixed.Home != "/fixture/ws-default" {
+		t.Fatalf("WorkspaceTools[%s] = %+v (ok=%v), want workspace fixed /fixture/ws-default", toolID, wsBaseline, ok)
 	}
 
 	// Verify MatchesChangeBase rejects unexpected paths, mismatched SHA, and local.json when local.yaml exists.

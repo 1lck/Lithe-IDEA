@@ -66,7 +66,11 @@ func (s settingsToolchains) SaveConsumerPreferences(ctx context.Context, snapsho
 		return snapshot, err
 	}
 	if changed {
-		if err := snapshot.CheckWorkspace(ctx, snapshot.Root); err != nil {
+		current := s.app.toolchainRoot.Load()
+		if current == nil || *current == "" {
+			return snapshot, toolchain.ErrConsumerPreferencesConflict
+		}
+		if err := snapshot.CheckWorkspace(ctx, *current); err != nil {
 			return snapshot, err
 		}
 		if err := applyRunConfigChanges(ctx, snapshot.Root, changes); err != nil {

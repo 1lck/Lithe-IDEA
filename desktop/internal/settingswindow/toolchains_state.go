@@ -524,6 +524,7 @@ func (t *toolchainState) reload() {
 	t.failed = nil
 	t.beginLoad(t.current())
 	if t.scope == scopeProject && t.consumerPrefs.available() && !t.noProject() {
+		t.consumerPrefs.readFailed = nil
 		t.consumerPrefs.markStale()
 	}
 }

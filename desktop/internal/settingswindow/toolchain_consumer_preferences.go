@@ -162,7 +162,6 @@ func (s *consumerPrefsState) choose(consumerID, toolID string, choice consumerPr
 	if !s.available() || !s.loaded || s.busy() {
 		return
 	}
-	s.failed = nil
 	key := consumerPrefKey{consumerID: consumerID, toolID: toolID}
 	if choice == s.savedChoice(consumerID, toolID) {
 		delete(s.draft, key)
@@ -247,6 +246,9 @@ func (s *consumerPrefsState) take() (saveFailed error) {
 			s.readFailed = err
 		} else {
 			s.source, s.loaded, s.stale, s.readFailed = source, true, false, nil
+			if errors.Is(s.failed, toolchain.ErrPinCommitted) {
+				s.failed = nil
+			}
 			s.keepChanged()
 		}
 	}
@@ -326,17 +328,17 @@ func (w *window) toolchainConsumerOverrideRow(language i18n.Language, entry tool
 	changed := t.consumerPrefs.changed(entry.ConsumerID, toolID)
 
 	workspaceValue := projectValue
-	if entry.Effective.Source.Kind == "workspace" && entry.Effective.Fixed != nil {
-		if entry.Effective.Fixed.Home != "" {
-			workspaceValue = midTrim(entry.Effective.Fixed.Home, 28)
-		} else if entry.Effective.Fixed.Executable != "" {
-			workspaceValue = midTrim(entry.Effective.Fixed.Executable, 28)
+	if ws, ok := t.consumerPrefs.source.WorkspaceTools[toolID]; ok && ws.Source.Kind == "workspace" && ws.Fixed != nil {
+		if ws.Fixed.Home != "" {
+			workspaceValue = midTrim(ws.Fixed.Home, 28)
+		} else if ws.Fixed.Executable != "" {
+			workspaceValue = midTrim(ws.Fixed.Executable, 28)
 		}
 	}
 
 	keys := []string{"", "inherit:workspace"}
 	labels := map[string]string{
-		"":                  i18n.SharedFormat(language, "desktop.toolchains.consumerInheritProject", map[string]string{"value": projectValue}),
+		"":                  i18n.SharedFormat(language, "desktop.toolchains.consumerInheritProject", map[string]string{"value": workspaceValue}),
 		"inherit:workspace": i18n.SharedFormat(language, "desktop.toolchains.consumerFollowWorkspace", map[string]string{"value": workspaceValue}),
 	}
 	for _, option := range options {
@@ -359,9 +361,12 @@ func (w *window) toolchainConsumerOverrideRow(language i18n.Language, entry tool
 	if selectedKey != "" {
 		if _, exists := labels[selectedKey]; !exists {
 			keys = append(keys, selectedKey)
-			if choice.value != "" {
+			switch {
+			case selectedKey == "inherit:tool":
+				labels[selectedKey] = i18n.SharedFormat(language, "desktop.toolchains.consumerFollowTool", map[string]string{"value": workspaceValue})
+			case choice.value != "":
 				labels[selectedKey] = midTrim(choice.value, 36)
-			} else {
+			default:
 				labels[selectedKey] = selectedKey
 			}
 		}

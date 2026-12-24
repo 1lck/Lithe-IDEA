@@ -3,10 +3,10 @@ package workbench
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,14 +209,11 @@ func TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged(t *testing.
 		t.Fatalf("SaveConsumerPreferences failed: %v", err)
 	}
 	h.settle()
-	raw, err := json.Marshal(snap.StoredDocument())
+	written, err := os.ReadFile(filepath.Join(root, ".lithe", "run", "local.yaml"))
 	if err != nil {
-		t.Fatal(err)
-	}
-	if len(raw) == 0 {
-		t.Fatal("expected stored document bytes")
-	}
-	if _, err := os.Stat(filepath.Join(root, ".lithe", "run", "local.yaml")); err != nil {
 		t.Fatalf("expected workspace local.yaml to be written: %v", err)
+	}
+	if !strings.Contains(string(written), overrideHome) {
+		t.Fatalf("written local.yaml missing override home %q:\n%s", overrideHome, written)
 	}
 }

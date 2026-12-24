@@ -196,6 +196,14 @@ func TestToolchainConsumerOverridesDraftApplyAndReset(t *testing.T) {
 	if !w.toolchains.busy() {
 		t.Fatal("expected toolchains.busy() while consumer override save is running")
 	}
+	if !d.text(en("desktop.toolchains.saving")) {
+		t.Fatal("expected top busy saving notice while consumer override save is running")
+	}
+	for _, hit := range d.driver.Snapshot().Hits {
+		if (hit.Label == selectLabel || hit.Label == en("desktop.toolchains.consumerReset")) && !hit.Disabled {
+			t.Fatalf("expected control %q to be disabled while saving", hit.Label)
+		}
+	}
 	close(gate)
 	d.until("consumer override save completed", func() bool {
 		return !w.apply.active() && !w.toolchains.consumerPrefs.saving
@@ -340,4 +348,89 @@ func TestToolchainConsumerOverridesHelpButtonPresent(t *testing.T) {
 	if got := toolchainEffectiveSummary(i18n.English, toolchainCurrent(&w.toolchains.current().snapshot.Tools[0])); got != "1.2.3 · /fixture/compiler" {
 		t.Fatalf("effective summary = %q, want 1.2.3 · /fixture/compiler", got)
 	}
+}
+
+func TestToolchainConsumerOverridesWorkspaceToolsAndSymbolicLabels(t *testing.T) {
+	t.Run("workspace.tools drives both inherit and follow-workspace labels", func(t *testing.T) {
+		wsHome := "/fixture/ws-default"
+		loader := newFakeConsumerPrefsLoader("home", "/fixture/compiler-2")
+		loader.prefs.WorkspaceTools = map[string]core.ToolchainConsumerPreferences{
+			fixtureTool: {
+				Source: core.ToolchainConsumerPreferenceSource{Kind: "workspace"},
+				Fixed:  &core.ToolchainFixed{Home: wsHome},
+			},
+		}
+		loader.prefs.Entries[0].Effective = core.ToolchainConsumerPreferences{
+			Source: core.ToolchainConsumerPreferenceSource{Kind: "consumer"},
+			Fixed:  &core.ToolchainFixed{Home: "/fixture/compiler-2"},
+		}
+		_, d := openConsumerPrefsWindow(t, loader, i18n.English)
+		selectLabel := i18n.SharedFormat(i18n.English, "desktop.toolchains.consumerChoiceLabel", map[string]string{
+			"consumer": "Synthetic Engine",
+		})
+		d.click(selectLabel)
+		d.pump()
+		wantInherit := i18n.SharedFormat(i18n.English, "desktop.toolchains.consumerInheritProject", map[string]string{"value": wsHome})
+		wantFollow := i18n.SharedFormat(i18n.English, "desktop.toolchains.consumerFollowWorkspace", map[string]string{"value": wsHome})
+		if !d.text(wantInherit) {
+			t.Fatalf("missing workspace-backed inherit option %q", wantInherit)
+		}
+		if !d.text(wantFollow) {
+			t.Fatalf("missing workspace-backed follow option %q", wantFollow)
+		}
+	})
+
+	t.Run("pre-existing inherit:tool renders localized label", func(t *testing.T) {
+		loader := newFakeConsumerPrefsLoader("inherit:tool", "")
+		_, d := openConsumerPrefsWindow(t, loader, i18n.Chinese)
+		want := i18n.SharedFormat(i18n.Chinese, "desktop.toolchains.consumerFollowTool", map[string]string{
+			"value": "1.2.3 · /fixture/compiler",
+		})
+		if !d.text(want) {
+			t.Fatalf("missing localized inherit:tool label %q", want)
+		}
+		if d.text("inherit:tool") {
+			t.Fatal("raw wire token inherit:tool leaked into UI")
+		}
+	})
+
+	t.Run("ErrPinCommitted clears after automatic reload succeeds and conflict persists across draft edits", func(t *testing.T) {
+		loader := newFakeConsumerPrefsLoader("", "")
+		loader.saveErr = toolchain.ErrPinCommitted
+		w, d := openConsumerPrefsWindow(t, loader, i18n.English)
+		selectLabel := i18n.SharedFormat(i18n.English, "desktop.toolchains.consumerChoiceLabel", map[string]string{
+			"consumer": "Synthetic Engine",
+		})
+		d.click(selectLabel)
+		d.pump()
+		d.click("2.0.0 · /fixture/compiler-2")
+		d.pump()
+		beforeLoads := loader.loads.Load()
+		d.click(en("desktop.buildSettings.apply"))
+		d.until("automatic reload after ErrPinCommitted finished", func() bool {
+			return loader.loads.Load() > beforeLoads && !w.toolchains.consumerPrefs.loading && !w.apply.active()
+		})
+		d.pump()
+		if w.toolchains.consumerPrefs.failed != nil {
+			t.Fatalf("expected ErrPinCommitted banner to clear after successful auto-reload, got %v", w.toolchains.consumerPrefs.failed)
+		}
+
+		// Conflict notice remains visible when user changes the draft.
+		loader.mu.Lock()
+		loader.saveErr = toolchain.ErrConsumerPreferencesConflict
+		loader.mu.Unlock()
+		d.click(selectLabel)
+		d.pump()
+		d.click("2.0.0 · /fixture/compiler-2")
+		d.pump()
+		d.click(en("desktop.buildSettings.apply"))
+		d.until("conflict recorded", func() bool {
+			return !w.apply.active() && w.toolchains.consumerPrefs.failed != nil
+		})
+		d.click(en("desktop.toolchains.consumerReset"))
+		d.pump()
+		if w.toolchains.consumerPrefs.failed == nil {
+			t.Fatal("editing draft hid the conflict notice before reload")
+		}
+	})
 }

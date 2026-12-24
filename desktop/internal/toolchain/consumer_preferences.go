@@ -70,12 +70,13 @@ type ConsumerPreferenceEdit struct {
 }
 
 // ConsumerPreferencesSnapshot captures the read-only local Run source files,
-// workspace identity, and resolved consumer override entries for optimistic
-// concurrency when saving.
+// workspace identity, resolved workspace-level tool defaults, and consumer
+// override entries for optimistic concurrency when saving.
 type ConsumerPreferencesSnapshot struct {
-	Root      string
-	Consumers []ConsumerInfo
-	Entries   []ConsumerPreference
+	Root           string
+	Consumers      []ConsumerInfo
+	WorkspaceTools map[string]core.ToolchainConsumerPreferences
+	Entries        []ConsumerPreference
 
 	rootIdentity os.FileInfo
 	yamlFile     configfile.Snapshot
@@ -375,19 +376,36 @@ func LoadConsumerPreferences(ctx context.Context, reader ConsumerPreferencesRead
 			Consumers map[string]map[string]json.RawMessage `json:"consumers"`
 		} `json:"workspace"`
 	}
-	if json.Unmarshal(doc, &parsedDoc) == nil {
-		for consumerID, toolsMap := range parsedDoc.Workspace.Consumers {
-			if _, ok := consumerNames[consumerID]; !ok {
-				consumerNames[consumerID] = consumerID
-			}
-			for toolID := range toolsMap {
-				key := pair{consumerID: consumerID, toolID: toolID}
-				if !seen[key] {
-					seen[key] = true
-					pairs = append(pairs, key)
-				}
+	if err := json.Unmarshal(doc, &parsedDoc); err != nil {
+		return ConsumerPreferencesSnapshot{}, fmt.Errorf("toolchain: parse consumer preferences document: %w", err)
+	}
+	for consumerID, toolsMap := range parsedDoc.Workspace.Consumers {
+		if _, ok := consumerNames[consumerID]; !ok {
+			consumerNames[consumerID] = consumerID
+		}
+		for toolID := range toolsMap {
+			key := pair{consumerID: consumerID, toolID: toolID}
+			if !seen[key] {
+				seen[key] = true
+				pairs = append(pairs, key)
 			}
 		}
+	}
+
+	workspaceTools := make(map[string]core.ToolchainConsumerPreferences)
+	for _, item := range pairs {
+		if _, ok := workspaceTools[item.toolID]; ok {
+			continue
+		}
+		baseline, err := reader.ResolveToolchainConsumerPreferences(ctx, core.ToolchainConsumerPreferenceRequest{
+			Document:  doc,
+			Directory: ".",
+			Tool:      item.toolID,
+		})
+		if err != nil {
+			return ConsumerPreferencesSnapshot{}, err
+		}
+		workspaceTools[item.toolID] = baseline
 	}
 
 	entries := make([]ConsumerPreference, 0, len(pairs))
@@ -420,6 +438,7 @@ func LoadConsumerPreferences(ctx context.Context, reader ConsumerPreferencesRead
 		}
 		return cmp.Compare(a.ConsumerID, b.ConsumerID)
 	})
+	snap.WorkspaceTools = workspaceTools
 	snap.Entries = entries
 
 	if err := snap.CheckWorkspace(ctx, root); err != nil {

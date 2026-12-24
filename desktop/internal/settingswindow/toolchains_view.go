@@ -252,7 +252,7 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 	}
 	busy := ""
 	switch {
-	case t.saving:
+	case t.saving || t.consumerPrefs.saving:
 		busy = i18n.Shared(language, "desktop.toolchains.saving")
 	case t.trusting:
 		busy = i18n.Shared(language, "desktop.toolchains.updatingTrust")
