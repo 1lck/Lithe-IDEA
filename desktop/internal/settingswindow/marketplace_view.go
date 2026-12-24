@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -379,7 +380,12 @@ func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePl
 			w.marketPluginIcon(plugin, 32)
 			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(plugin.Name).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
-				ui.Text(plugin.Author + " · " + offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Ellipsis()
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					if plugin.Unreviewed {
+						w.unreviewedBadge(language)
+					}
+					ui.Text(plugin.Author + " · " + offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+				})
 			})
 			w.marketRowAction(language, plugin)
 		})
@@ -487,7 +493,11 @@ func (w *window) marketDetail(language i18n.Language) {
 				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 					ui.Text(selected.Name).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Ellipsis()
 					ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-						w.originBadge(language, m.source == 1 || selected.Bundled)
+						if selected.Unreviewed {
+							w.unreviewedBadge(language)
+						} else {
+							w.originBadge(language, m.source == 1 || selected.Bundled)
+						}
 						if selected.Bundled {
 							ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.muted)
 						}
@@ -502,6 +512,9 @@ func (w *window) marketDetail(language i18n.Language) {
 					w.marketDetailAction(language, selected)
 				})
 			})
+			if selected.Unreviewed {
+				pluginview.WarningNotice(w.regionPalette(), "", i18n.Shared(language, "desktop.marketplace.unreviewedListing"))
+			}
 			if len(selected.Tags) > 0 {
 				ui.Flow().FillWidth().Gap(6).Children(func() {
 					for _, tag := range selected.Tags {
@@ -549,7 +562,7 @@ func (w *window) marketDetail(language i18n.Language) {
 			}
 			w.marketLinks(language, selected)
 			w.marketOverview(selected)
-			if m.source == 1 || selected.Bundled {
+			if m.source == 1 || selected.Bundled || selected.Unreviewed {
 				return
 			}
 			ui.Row().FillWidth().Gap(8).Pad(10).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
@@ -676,6 +689,11 @@ func (w *window) originBadge(language i18n.Language, official bool) {
 		label, color = i18n.Shared(language, "native.official"), w.pal.accent
 	}
 	w.pluginSourceBadge(label, color)
+}
+
+// unreviewedBadge marks a plugin that was listed automatically, without anyone looking at it.
+func (w *window) unreviewedBadge(language i18n.Language) {
+	w.pluginSourceBadge(i18n.Shared(language, "desktop.marketplace.unreviewed"), w.pal.danger)
 }
 
 func (w *window) pluginSourceBadge(label string, color gfx.Color) {

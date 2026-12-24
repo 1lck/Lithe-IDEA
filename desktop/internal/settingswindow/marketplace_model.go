@@ -146,6 +146,13 @@ func (m *marketplaceState) rows() []int {
 	plugins := m.snapshot.Index.Plugins
 	// ISO dates compare as text; a plugin without a date goes last.
 	slices.SortStableFunc(sorted, func(a, b int) int {
+		if plugins[a].Unreviewed != plugins[b].Unreviewed {
+			// A new release must not lift an unreviewed plugin over the reviewed ones.
+			if plugins[b].Unreviewed {
+				return -1
+			}
+			return 1
+		}
 		return strings.Compare(plugins[b].LatestReleaseDate, plugins[a].LatestReleaseDate)
 	})
 	m.sorted, m.sortedFrom = sorted, visible
@@ -254,12 +261,12 @@ type namedRun struct {
 }
 
 // aggregateRun reads every source and merges their plugins by ID, the first source in the list
-// winning a duplicate. A source that fails is reported on its own and the others still show; the
+// winning a duplicate. Unreviewed plugins come last and never win one. A source that fails is reported on its own and the others still show; the
 // aggregate fails only when none of them could be read.
 func aggregateRun(sources []namedRun) marketRun {
 	return func(ctx context.Context) (marketResult, error) {
 		seen := map[string]bool{}
-		var plugins []core.MarketplacePlugin
+		var plugins, unreviewed []core.MarketplacePlugin
 		var failures []marketFailure
 		read := 0
 		for _, source := range sources {
@@ -270,10 +277,18 @@ func aggregateRun(sources []namedRun) marketRun {
 			}
 			read++
 			for _, plugin := range result.snapshot.Index.Plugins {
-				if !seen[plugin.ID] {
+				if plugin.Unreviewed {
+					unreviewed = append(unreviewed, plugin)
+				} else if !seen[plugin.ID] {
 					seen[plugin.ID] = true
 					plugins = append(plugins, plugin)
 				}
+			}
+		}
+		for _, plugin := range unreviewed {
+			if !seen[plugin.ID] {
+				seen[plugin.ID] = true
+				plugins = append(plugins, plugin)
 			}
 		}
 		if read == 0 && len(failures) > 0 {

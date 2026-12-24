@@ -215,13 +215,19 @@ func TestCommunityIconAndArchiveMirrorFallback(t *testing.T) {
 	cnbIcon := CNBPluginIconURL("io.example.demo-plugin")
 	cnbAsset, _ := CNBPluginAssetURL("io.example.demo-plugin", ghAsset)
 
+	// The index and its unreviewed companion are read at the same time.
+	var seenMu sync.Mutex
 	var seen []string
 	var fallbacks []error
 	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		seenMu.Lock()
 		seen = append(seen, r.URL.String())
+		seenMu.Unlock()
 		switch r.URL.String() {
 		case CNBCommunityIndexURL:
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(indexBody)), Request: r}, nil
+		case CNBCommunityUnreviewedURL:
+			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		case cnbIcon:
 			return &http.Response{StatusCode: 404, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 		case "https://raw.githubusercontent.com/example/demo-plugin/HEAD/icon.svg":

@@ -226,7 +226,8 @@ func marketplaceHostPlatform() string {
 }
 
 // autoUpdateCandidates uses only Core-validated availability and release order.
-// Its source must be exactly the index the user originally approved.
+// Its source must be exactly the index the user originally approved. An unreviewed plugin is only
+// updated by the user: nobody looked at its new version either.
 func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]plugintrust.Record, snapshot marketplace.Snapshot) []core.MarketplacePlugin {
 	installed := make(map[string]pluginmanager.Entry, len(entries))
 	for _, entry := range entries {
@@ -238,7 +239,7 @@ func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]pl
 	for _, plugin := range snapshot.Index.Plugins {
 		entry, ok := installed[plugin.ID]
 		approval, approved := approvals[plugin.ID]
-		if !ok || !approved || approval.Source != plugintrust.Marketplace ||
+		if plugin.Unreviewed || !ok || !approved || approval.Source != plugintrust.Marketplace ||
 			approval.MarketplaceIndexURL == "" ||
 			approval.MarketplaceIndexURL != snapshot.Source.IndexURL ||
 			!marketplace.NewerOffered(plugin, entry.Installed.Version) {

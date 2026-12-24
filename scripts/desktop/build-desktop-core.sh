@@ -530,7 +530,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #394: git.lineHistory traces uncommitted edits through the line they replaced (#3390).
 # Core main #395: changes.primaryRow names the traced line inside a block.
 # Core main #397: summaries[].interfaces names how a plugin draws its interface. The pin is main at #397.
-PINNED_CORE_REVISION="08db02982900a9c7f3bd892f49c453e33ec19e0d"
+# Core PR #399 (branch, pending merge): a source's unreviewed companion list, merged by validateIndex.
+PINNED_CORE_REVISION="9650ef3a315275788bfe2a58147200bb2cf9472e"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

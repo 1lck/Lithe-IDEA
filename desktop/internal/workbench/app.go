@@ -361,7 +361,7 @@ type Kernel interface {
 	ReferenceLines(ctx context.Context, request core.ReferenceLinesRequest) ([]core.ReferenceLine, error)
 	ResolveMarketplaceSource(context.Context, string) (core.MarketplaceSource, error)
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
-	ValidateMarketplaceIndex(context.Context, json.RawMessage, core.MarketplaceSourceKind, string, map[string][]int) (core.MarketplaceIndex, error)
+	ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (core.MarketplaceIndex, error)
 	RecommendMarketplacePlugins(ctx context.Context, platform string, workspaceFiles []string, catalogs []core.MarketplaceRecommendationCatalog, hostCapabilities map[string][]int, installedPluginIDs []string, dismissedPluginIDs []string) (core.MarketplaceRecommendationResult, error)
 	ResolveEngineLogSubject(ctx context.Context, request core.EngineLogSubjectRequest) (core.EngineLogSubject, error)
 	ParseLogFilter(ctx context.Context, expression string) (core.LogFilter, error)

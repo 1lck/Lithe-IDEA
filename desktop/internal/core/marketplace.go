@@ -45,11 +45,14 @@ func (o marketplaceOutcome) failure(command string) error {
 // MarketplaceSource is Core's canonical index location and its optional repository. IndexURL is
 // the source's identity; Pinned only says where the same files are at one commit.
 type MarketplaceSource struct {
-	IndexURL           string  `json:"indexURL"`
-	RecommendationsURL string  `json:"recommendationsURL"`
-	DeltasURL          string  `json:"deltasURL"`
-	Repository         *string `json:"repository"`
-	DisplayName        string  `json:"displayName"`
+	IndexURL           string `json:"indexURL"`
+	RecommendationsURL string `json:"recommendationsURL"`
+	DeltasURL          string `json:"deltasURL"`
+	// UnreviewedURL is the source's companion list of plugins nobody reviewed, empty when the
+	// source cannot have one. It is also the identity of what was installed from that list.
+	UnreviewedURL string  `json:"unreviewedURL"`
+	Repository    *string `json:"repository"`
+	DisplayName   string  `json:"displayName"`
 	// Revision is the GitHub repository and ref a GitHub-hosted index follows; nil for any
 	// other source and for an index URL already at a commit.
 	Revision *MarketplaceRevision `json:"revision"`
@@ -71,6 +74,7 @@ type MarketplacePinned struct {
 	IndexURL           string `json:"indexURL"`
 	RecommendationsURL string `json:"recommendationsURL"`
 	DeltasURL          string `json:"deltasURL"`
+	UnreviewedURL      string `json:"unreviewedURL"`
 }
 
 // MarketplaceAvailability is Core's platform and capability decision.
@@ -115,6 +119,9 @@ type MarketplacePlugin struct {
 	// 1.2.3. It is nil when the tags follow no single prefix, or from a Core that does not derive
 	// it. A repository publishing several plugins gives each its own prefix.
 	ReleaseTagPrefix *string `json:"releaseTagPrefix"`
+	// Unreviewed says the plugin comes from the source's companion list, which is collected
+	// automatically: nobody looked at it.
+	Unreviewed bool `json:"unreviewed"`
 	// Bundled is native-only provenance, never a claim from a remote index.
 	Bundled bool `json:"-"`
 	// Overview is a bundled plugin's introduction in Markdown, and LocalizedOverviews its
@@ -179,15 +186,18 @@ func (c *Client) resolveMarketplaceSource(ctx context.Context, url, commit strin
 }
 
 // ValidateMarketplaceIndex asks Core to reject untrusted entries and compute availability.
+// unreviewed is the source's companion list, nil when it has none; Core lists its plugins after
+// the index's own and never lets one take the index's place.
 // hostCapabilities must describe what this client actually supports, not what Core can parse.
-func (c *Client) ValidateMarketplaceIndex(ctx context.Context, index json.RawMessage, kind MarketplaceSourceKind, platform string, hostCapabilities map[string][]int) (MarketplaceIndex, error) {
+func (c *Client) ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind MarketplaceSourceKind, platform string, hostCapabilities map[string][]int) (MarketplaceIndex, error) {
 	const command = "plugins.marketplace.validateIndex"
 	request := struct {
 		Index            json.RawMessage       `json:"index"`
+		Unreviewed       json.RawMessage       `json:"unreviewed,omitempty"`
 		SourceKind       MarketplaceSourceKind `json:"sourceKind"`
 		Platform         string                `json:"platform"`
 		HostCapabilities map[string][]int      `json:"hostCapabilities,omitempty"`
-	}{index, kind, platform, hostCapabilities}
+	}{index, unreviewed, kind, platform, hostCapabilities}
 	var result marketplaceOutcome
 	if err := c.Execute(ctx, command, request, &result); err != nil {
 		return MarketplaceIndex{}, err

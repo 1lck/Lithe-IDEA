@@ -13,6 +13,9 @@ import (
 )
 
 const (
+	// CommunityUnreviewedURL is what Core resolves as the community store's unreviewed list, and
+	// so the source recorded for a plugin installed from it.
+	CommunityUnreviewedURL = "https://raw.githubusercontent.com/Lithe-IDEA/Lithe-store/HEAD/lithe-plugin-unreviewed.json"
 	// CommunityCanonicalIndexURL is the canonical GitHub raw URL that Core resolves
 	// CommunityRepositoryURL to; it stays the trust identity for installed plugins.
 	CommunityCanonicalIndexURL = "https://raw.githubusercontent.com/Lithe-IDEA/Lithe-store/HEAD/lithe-plugin-index.json"
@@ -20,6 +23,7 @@ const (
 	CNBCommunityIndexURL           = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-index.json"
 	CNBCommunityDeltasURL          = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-deltas.json"
 	CNBCommunityRecommendationsURL = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-recommendations.json"
+	CNBCommunityUnreviewedURL      = "https://cnb.cool/lithe-idea/Lithe-store/-/git/raw/main/lithe-plugin-unreviewed.json"
 	CNBCommunityReleaseBaseURL     = "https://cnb.cool/lithe-idea/Lithe-store/-/releases/download"
 )
 
@@ -99,7 +103,8 @@ func (s *Service) rememberIcons(plugins []core.MarketplacePlugin) {
 		s.iconMirrors = make(map[string]string, len(plugins))
 	}
 	for _, plugin := range plugins {
-		if plugin.Icon != nil && *plugin.Icon != "" && plugin.ID != "" {
+		// The mirror holds the files of reviewed plugins only.
+		if !plugin.Unreviewed && plugin.Icon != nil && *plugin.Icon != "" && plugin.ID != "" {
 			s.iconMirrors[*plugin.Icon] = CNBPluginIconURL(plugin.ID)
 		}
 	}
