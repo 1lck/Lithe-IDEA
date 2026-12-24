@@ -183,7 +183,7 @@ Viva 需要在自己的 fork 里补导出和导入一帧，以及把系统请求
 | 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) 已合入，桌面端刷新固定版本即生效 |
 | 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405) 已合入，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) 已合入 |
 | 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406) 已合入；远程窗口在 Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148) 待合入，桌面端尚未接入 |
-| 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408) 待合入，桌面端 PR 接入中 |
+| 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408) 已合入，桌面端 PR 接入中 |
 | 按界面激活 | 不单独做：打开窗口、执行命令和点击提交按钮本来就会启动后端 |
 
 - 每个阶段做完就删掉宿主里对应的旧代码，不长期保留两套。
