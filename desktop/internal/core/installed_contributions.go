@@ -17,13 +17,14 @@ type InstalledPluginManifest struct {
 // Plugins answers the request entries in request order; the other lists are already ordered by
 // Core and name their plugin by PluginIndex.
 type InstalledContributions struct {
-	Plugins      []PluginContributions   `json:"plugins"`
-	ToolWindows  []ContributedToolWindow `json:"toolWindows"`
-	Windows      []ContributedWindow     `json:"windows"`
-	ToolCommands []ContributedCommand    `json:"toolCommands"`
-	AgentPlugins []ContributedAgents     `json:"agentPlugins"`
-	Summaries    []PluginSummary         `json:"summaries"`
-	Rejected     []ManifestRejection     `json:"rejected"`
+	Plugins       []PluginContributions     `json:"plugins"`
+	ToolWindows   []ContributedToolWindow   `json:"toolWindows"`
+	Windows       []ContributedWindow       `json:"windows"`
+	ToolCommands  []ContributedCommand      `json:"toolCommands"`
+	CommitActions []ContributedCommitAction `json:"commitActions"`
+	AgentPlugins  []ContributedAgents       `json:"agentPlugins"`
+	Summaries     []PluginSummary           `json:"summaries"`
+	Rejected      []ManifestRejection       `json:"rejected"`
 }
 
 // PluginContributions is what one plugin's validated manifest contributes. Every section is empty
@@ -267,6 +268,22 @@ type ContributedCommand struct {
 	Placements []string `json:"placements"`
 }
 
+// ContributedCommitAction is one ui.commitActions entry (plan API-42): a button beside the commit
+// message, in the order Core sorted them. Core leaves the list out when no plugin declares one.
+type ContributedCommitAction struct {
+	PluginIndex int    `json:"pluginIndex"`
+	PluginID    string `json:"pluginID"`
+	PluginName  string `json:"pluginName"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	// Function is the backend function the button calls; it may answer with a message.
+	Function string           `json:"function"`
+	Order    int              `json:"order"`
+	Icon     *ContributedIcon `json:"icon"`
+	// NeedsStagedChanges disables the button while nothing is staged.
+	NeedsStagedChanges bool `json:"needsStagedChanges"`
+}
+
 // ContributedAgents is a plugin that takes part in API-45, ordered by plugin ID.
 type ContributedAgents struct {
 	PluginIndex  int                        `json:"pluginIndex"`
@@ -344,6 +361,11 @@ func (c *Client) InstalledContributionsOf(ctx context.Context, plugins []Install
 	for _, item := range result.ToolCommands {
 		if !valid(item.PluginIndex) {
 			return InstalledContributions{}, newParseError(command, "invalid command plugin index", "")
+		}
+	}
+	for _, action := range result.CommitActions {
+		if !valid(action.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid commit action plugin index", "")
 		}
 	}
 	for _, item := range result.AgentPlugins {
