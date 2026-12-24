@@ -1,12 +1,11 @@
 //go:build darwin && cgo
 
-/* One terminal's library, alone in a process. The constructor at the end takes this
- * process over before Go starts, so it costs neither a Go runtime nor a second
- * executable to sign and ship. Everything runs on the main thread, which is the UI
+/* One terminal's library, or its settings page, alone in a process. The constructor at
+ * the end takes this process over before Go starts, so it costs neither a Go runtime
+ * nor a second executable to sign and ship. Everything runs on the main thread, which is the UI
  * thread the library's contract asks for; the library may wake and emit from others. */
-#include "terminal_process.h"
+#include "terminal_process_local.h"
 #include "lithe_native_terminal.h"
-#include "terminal_process_viva.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -16,20 +15,14 @@
 #include <pthread/qos.h>
 #include <signal.h>
 #include <stdatomic.h>
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/event.h>
-#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
-enum { OWNER = 1, GENERATION = 1, DECLARE = 1, PAINT = 2, BUDGET_US = 2000, CELLS = 8, MAX_CLIPS = 64, MAX_LAYERS = 4096 };
-
-typedef struct { uint8_t *p; size_t n, cap; } Buf;
+enum { DECLARE = 1, PAINT = 2, BUDGET_US = 2000, CELLS = 8, MAX_CLIPS = 64, MAX_LAYERS = 4096 };
 
 static pthread_mutex_t sending = PTHREAD_MUTEX_INITIALIZER;
 static int wake_pipe[2] = {-1, -1};
@@ -37,6 +30,7 @@ static atomic_bool bound, woken;
 
 static const VPlugin *viva;
 static void *instance;
+static bool settings; /* a page and not a terminal */
 static LitheTerminalPluginV1 terminal;
 static LitheTerminalExtrasV1 extras;
 
@@ -58,43 +52,6 @@ static uint32_t cell_at;
 
 static int64_t clock_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
-/* A large buffer comes from the system and not from malloc, which would keep the
- * megabytes of every flood of output after it is freed. */
-enum { SMALL = 64 << 10 };
-
-static void release(Buf *b) {
-    if (b->cap > SMALL) munmap(b->p, b->cap);
-    else free(b->p);
-}
-
-static void reserve(Buf *b, size_t more) {
-    if (b->cap - b->n >= more) return;
-    Buf next = {.n = b->n, .cap = b->cap ? b->cap : 4096};
-    while (next.cap - next.n < more) next.cap *= 2;
-    if (next.cap > SMALL) next.p = mmap(NULL, next.cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    else next.p = malloc(next.cap);
-    if (!next.p || next.p == MAP_FAILED) _exit(70);
-    if (b->n) memcpy(next.p, b->p, b->n);
-    release(b);
-    *b = next;
-}
-
-static void put(Buf *b, const void *data, size_t n) {
-    if (!n) return;
-    reserve(b, n);
-    memcpy(b->p + b->n, data, n);
-    b->n += n;
-}
-
-static void put32(Buf *b, uint32_t v) { put(b, &v, sizeof v); }
-
-/* Keep what an ordinary turn needs and give the rest back. */
-static void trim(Buf *b) {
-    if (b->n || b->cap <= SMALL) return;
-    release(b);
-    *b = (Buf){0};
-}
-
 /* The desktop always reads, so a blocking send only waits for its reader to catch up.
  * Without a desktop there is nothing left to do. */
 static void send_all(struct iovec *part, int parts) {
@@ -112,13 +69,13 @@ static void send_all(struct iovec *part, int parts) {
     pthread_mutex_unlock(&sending);
 }
 
-static void message(uint32_t type, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
+void proc_message(uint32_t type, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
     ProcHeader h = {type, (uint32_t)(an + bn), 0, status};
     struct iovec part[] = {{&h, sizeof h}, {(void *)a, an}, {(void *)b, bn}};
     send_all(part, bn ? 3 : an ? 2 : 1);
 }
 
-static void reply(uint32_t id, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
+void proc_reply(uint32_t id, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
     if (!id) return;
     ProcHeader h = {PROC_REPLY, (uint32_t)(an + bn), id, status};
     put(&replies, &h, sizeof h);
@@ -126,8 +83,8 @@ static void reply(uint32_t id, int32_t status, const void *a, size_t an, const v
     put(&replies, b, bn);
 }
 
-static void fail(const char *what, int32_t status) {
-    if (!failed) message(PROC_FAILED, status, what, strlen(what), NULL, 0);
+void proc_fail(const char *what, int32_t status) {
+    if (!failed) proc_message(PROC_FAILED, status, what, strlen(what), NULL, 0);
     failed = true;
 }
 
@@ -142,7 +99,7 @@ static int32_t host_wake(uint64_t binding) {
 static int32_t host_emit(uint64_t binding, const uint8_t *event, uint32_t len) {
     if (binding != OWNER || !atomic_load(&bound)) return LITHE_TERM_GONE;
     if (!event || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
-    if (!replaying) message(PROC_EVENT, 0, event, len, NULL, 0);
+    if (!replaying) proc_message(PROC_EVENT, 0, event, len, NULL, 0);
     return LITHE_TERM_OK;
 }
 
@@ -181,7 +138,7 @@ static int32_t host_write(uint64_t binding, const uint8_t *src, uint32_t len, ui
     }
     if (len > room) len = room;
     room -= len;
-    message(PROC_INPUT, 0, src, len, NULL, 0);
+    proc_message(PROC_INPUT, 0, src, len, NULL, 0);
     *n = len;
     return LITHE_TERM_OK;
 }
@@ -192,7 +149,7 @@ static int32_t host_resize(uint64_t binding, uint32_t cols, uint32_t rows, uint3
     uint32_t size[] = {cols, rows, width, height};
     memcpy(grid, size, sizeof grid);
     resized = replaying; /* the shell went through these sizes already and needs the last one only */
-    if (!replaying) message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
+    if (!replaying) proc_message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
     return LITHE_TERM_OK;
 }
 
@@ -248,14 +205,14 @@ static int32_t declare(uint64_t ctx, uint32_t op, const void *args, void *out) {
         if (r->size < sizeof *r || r->kind != V_IMAGE_BYTES || !r->data || !r->data->data || !r->data->len || !out) return V_INVALID;
         if (r->data->len > 16 << 20) return V_LIMIT;
         uint64_t handle = ++next_image;
-        message(PROC_IMAGE, 0, &handle, sizeof handle, r->data->data, r->data->len);
+        proc_message(PROC_IMAGE, 0, &handle, sizeof handle, r->data->data, r->data->len);
         *(uint64_t *)out = handle;
         return V_OK;
     }
     case V_OP_IMAGE_RELEASE: {
         const VImageRelease *r = args;
         if (r->size < sizeof *r) return V_INVALID;
-        message(PROC_IMAGE_GONE, 0, &r->handle, sizeof r->handle, NULL, 0);
+        proc_message(PROC_IMAGE_GONE, 0, &r->handle, sizeof r->handle, NULL, 0);
         return V_OK;
     }
     }
@@ -313,7 +270,7 @@ static int32_t cell_size(const VCellArgs *a, VCell *out) {
     cells[cell_at].known = false;
     cell_at = (cell_at + 1) % CELLS;
     waiting_for_cell = true;
-    message(PROC_MEASURE, 0, &a->face, sizeof a->face, &a->font_size, sizeof a->font_size);
+    proc_message(PROC_MEASURE, 0, &a->face, sizeof a->face, &a->font_size, sizeof a->font_size);
     return V_OK;
 }
 
@@ -370,10 +327,19 @@ static int32_t paint(uint32_t op, const void *args, void *out) {
 }
 
 static int32_t host_call(uint64_t ctx, uint32_t op, const void *args, void *out) {
+    if (settings && op == V_OP_REDRAW && args) return host_wake(((const VRedraw *)args)->owner) == LITHE_TERM_OK ? V_OK : V_STALE;
     if (!pthread_main_np()) return V_WRONG_THREAD;
     if (!phase || ctx != phase) return V_STALE;
     if (!args) return V_INVALID;
+    if (settings) return settings_call(ctx, op, args, out);
     return phase == DECLARE ? declare(ctx, op, args, out) : paint(op, args, out);
+}
+
+int32_t proc_draw(void) {
+    phase = DECLARE;
+    int32_t rc = viva->draw(DECLARE, instance);
+    phase = 0;
+    return rc;
 }
 
 /* One frame at a time: the next one is drawn once the desktop took this one, so a
@@ -386,8 +352,7 @@ static void draw(void) {
     layers.n = frame.n = 0;
     ProcFrame head = {0};
     put(&frame, &head, sizeof head);
-    phase = DECLARE;
-    int32_t rc = viva->draw(DECLARE, instance);
+    int32_t rc = proc_draw();
     phase = PAINT;
     if (rc == V_OK && has_control) {
         head.role = control.role;
@@ -408,8 +373,8 @@ static void draw(void) {
         }
     }
     phase = 0;
-    if (unsupported) return fail("used a Viva operation that is not available to a terminal in its own process", (int32_t)unsupported);
-    if (rc != V_OK || !has_control) return fail("could not draw", rc);
+    if (unsupported) return proc_fail("used a Viva operation that is not available to a terminal in its own process", (int32_t)unsupported);
+    if (rc != V_OK || !has_control) return proc_fail("could not draw", rc);
     if (waiting_for_cell) return;
     LitheTerminalCaretV1 caret = {.size = sizeof caret, .abi = LITHE_TERM_ABI};
     head.caret_status = terminal.caret ? terminal.caret(instance, &caret) : LITHE_TERM_UNSUPPORTED;
@@ -422,7 +387,7 @@ static void draw(void) {
     head.ops = ops;
     memcpy(frame.p, &head, sizeof head);
     if (frame.n == last_frame.n && !memcmp(frame.p, last_frame.p, frame.n)) return;
-    message(PROC_FRAME, 0, frame.p, frame.n, NULL, 0);
+    proc_message(PROC_FRAME, 0, frame.p, frame.n, NULL, 0);
     unshown = true;
     Buf shown = last_frame;
     last_frame = frame;
@@ -459,7 +424,7 @@ static void pump(void) {
         int32_t rc = terminal.pump(instance, events, BUDGET_US);
         if (progressed) dirty = true;
         else if (events & LITHE_TERM_READABLE) stalled = true;
-        if (rc != LITHE_TERM_OK && rc != LITHE_TERM_LATER && !(rc == LITHE_TERM_EOF && end_seen)) fail("could not process output", rc);
+        if (rc != LITHE_TERM_OK && rc != LITHE_TERM_LATER && !(rc == LITHE_TERM_EOF && end_seen)) proc_fail("could not process output", rc);
     }
     /* While output keeps coming the library may never catch up entirely. */
     if (output_at && output_at >= output.n - output_at) {
@@ -468,7 +433,7 @@ static void pump(void) {
         trim(&output);
     }
     if (taken >= PROC_READ_WINDOW / 4) {
-        message(PROC_TAKEN, 0, &taken, sizeof taken, NULL, 0);
+        proc_message(PROC_TAKEN, 0, &taken, sizeof taken, NULL, 0);
         taken = 0;
     }
 }
@@ -520,7 +485,7 @@ static int32_t bind_terminal(int32_t (*bind)(void *, const LitheTerminalHostV1 *
     return 0;
 }
 
-static int32_t open_terminal(const uint8_t *p, uint32_t n) {
+static int32_t open_library(const uint8_t *p, uint32_t n) {
     uint32_t v[6]; /* version, allowed, required, path, symbol, selection */
     if (n < sizeof v) return PROC_UPDATED;
     memcpy(v, p, sizeof v);
@@ -531,16 +496,21 @@ static int32_t open_terminal(const uint8_t *p, uint32_t n) {
     if (!library) return PROC_NOT_LOADED;
     VOpen open = (VOpen)dlsym(library, "viva_plugin_open");
     const VPlugin *descriptor = dlsym(library, symbol);
-    int32_t (*bind)(void *, const LitheTerminalHostV1 *, uint32_t, LitheTerminalPluginV1 *) = dlsym(library, "lithe_native_terminal_bind_v1");
+    void *bind = dlsym(library, settings ? "lithe_native_terminal_settings_bind_v1" : "lithe_native_terminal_bind_v1");
     int32_t (*find)(void *) = dlsym(library, "lithe_native_find");
     if (!open || !bind) return PROC_NO_ENTRY;
     Dl_info info;
     if (!descriptor || (uintptr_t)descriptor % _Alignof(VPlugin) || !dladdr(descriptor, &info) || !owned(&info, (const char *)(descriptor + 1) - 1) ||
-        !owned(&info, (void *)open) || !owned(&info, (void *)bind) || !descriptor_valid(descriptor)) return PROC_OTHER_VIVA;
+        !owned(&info, (void *)open) || !owned(&info, bind) || !descriptor_valid(descriptor)) return PROC_OTHER_VIVA;
     free(path);
     free(symbol);
     uint64_t abi = V_MAJOR | (uint64_t)V_MINOR << 16 | (uint64_t)V_BUILD << 32;
     if (open(host_call, abi, OWNER, GENERATION, &viva, &instance) != V_OK || !instance || !descriptor_valid(viva)) return PROC_REFUSED;
+    if (settings) {
+        int32_t rc = settings_open(bind, instance);
+        if (!rc) atomic_store(&bound, true);
+        return rc;
+    }
     return bind_terminal(bind, find, (const char *)p + sizeof v + v[3] + v[4], v[5], v[1], v[2]);
 }
 
@@ -606,17 +576,17 @@ static void send_text(uint32_t id, const uint8_t *p, uint32_t n) {
         dirty = true;
     }
     uint32_t out[] = {text_state.flags, text_state.selection_start, text_state.selection_end, text_state.composition_start, text_state.composition_end};
-    reply(id, rc, out, sizeof out, text_value.p, text_value.n);
+    proc_reply(id, rc, out, sizeof out, text_value.p, text_value.n);
 }
 
 static void send_output(uint32_t id, int32_t (*get)(void *, uint8_t *, uint32_t, uint32_t *), uint32_t cap) {
-    if (!get || !cap || cap > LITHE_TERM_MAX_TEXT) return reply(id, get ? LITHE_TERM_INVALID : LITHE_TERM_UNSUPPORTED, NULL, 0, NULL, 0);
+    if (!get || !cap || cap > LITHE_TERM_MAX_TEXT) return proc_reply(id, get ? LITHE_TERM_INVALID : LITHE_TERM_UNSUPPORTED, NULL, 0, NULL, 0);
     uint8_t *text = malloc(cap);
     if (!text) _exit(70);
     uint32_t n = 0;
     int32_t rc = get(instance, text, cap, &n);
     if (rc == LITHE_TERM_OK && n > cap) rc = LITHE_TERM_INVALID;
-    reply(id, rc, text, rc == LITHE_TERM_OK ? n : 0, NULL, 0);
+    proc_reply(id, rc, text, rc == LITHE_TERM_OK ? n : 0, NULL, 0);
     free(text);
 }
 
@@ -647,11 +617,13 @@ static void set_cell(const uint8_t *p, uint32_t n) {
 static void handle(const ProcHeader *h, const uint8_t *p) {
     uint32_t n = h->size;
     int32_t rc = 0;
-    if (h->type == PROC_OPEN) {
-        rc = viva ? PROC_REFUSED : open_terminal(p, n);
-        return reply(h->id, rc, &terminal.features, sizeof terminal.features, NULL, 0);
+    if (h->type == PROC_OPEN || h->type == PROC_OPEN_SETTINGS) {
+        settings = h->type == PROC_OPEN_SETTINGS;
+        rc = viva ? PROC_REFUSED : open_library(p, n);
+        return proc_reply(h->id, rc, &terminal.features, sizeof terminal.features, NULL, 0);
     }
-    if (!atomic_load(&bound)) return reply(h->id, LITHE_TERM_GONE, NULL, 0, NULL, 0);
+    if (!atomic_load(&bound)) return proc_reply(h->id, LITHE_TERM_GONE, NULL, 0, NULL, 0);
+    if (settings) return settings_handle(h, p);
     /* What happened after some output must not overtake it now. The desktop does not
      * hold back what it plays again, so this also bounds the output that waits here. */
     if (replaying && (h->type != PROC_OUTPUT || output.n - output_at >= PROC_READ_WINDOW)) drain();
@@ -724,20 +696,20 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         break;
     case PROC_REPLAY:
         replaying = word(p, n, 0);
-        if (!replaying && resized) message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
+        if (!replaying && resized) proc_message(PROC_RESIZE, 0, grid, sizeof grid, NULL, 0);
         resized = stalled = false;
         dirty = true;
         return;
     default:
         _exit(64); /* the desktop does not speak this protocol */
     }
-    reply(h->id, rc, NULL, 0, NULL, 0);
+    proc_reply(h->id, rc, NULL, 0, NULL, 0);
 }
 
 static void quit(void) {
     alarm(1); /* a library that does not stop must not outlive its terminal */
     if (atomic_load(&bound)) {
-        if (!closing) (void)terminal.begin_close(instance, 0);
+        if (!settings && !closing) (void)terminal.begin_close(instance, 0);
         atomic_store(&bound, false);
     }
     if (viva && instance) {
@@ -778,6 +750,7 @@ static void receive(void) {
 }
 
 static void turn(void) {
+    if (settings) settings_turn(atomic_exchange(&woken, false));
     pump();
     if (next_frame && view.visible && clock_ns() >= next_frame) {
         next_frame = 0;
@@ -842,7 +815,9 @@ __attribute__((constructor)) static void lithe_terminal_process(int argc, char *
     for (;;) {
         /* Work left over from the last turn runs at once, but only after new input. */
         bool more = can_pump() || (dirty && started && view.visible && !replaying && !unshown && !failed && !closing);
-        if (poll(wait, 2, more ? 0 : until_next_frame()) < 0 && errno != EINTR) _exit(71);
+        /* A page that asks for another drawing in every drawing gets them at a frame's pace. */
+        int rest = settings && atomic_load(&woken) ? 16 : until_next_frame();
+        if (poll(wait, 2, more ? 0 : rest) < 0 && errno != EINTR) _exit(71);
         if (wait[1].revents) {
             char drop[16];
             (void)!read(wake_pipe[0], drop, sizeof drop);

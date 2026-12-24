@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -518,6 +519,10 @@ func (w *window) terminalPage() {
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		viewErr = h.session.View()
 	})
+	if restarted, ok := errors.AsType[*nativeplugin.TerminalRestartedError](viewErr); ok {
+		reportSettingsError(w.ctrl.opts, terminalSettingsOperation, restarted)
+		viewErr = nil
+	}
 	if viewErr != nil {
 		w.failTerminalSettings(h, viewErr)
 		return

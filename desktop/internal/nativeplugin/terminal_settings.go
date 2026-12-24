@@ -20,6 +20,21 @@ type TerminalSettingsOptions struct {
 	Check  func() error
 	Update func(json.RawMessage) TerminalStatus
 	Wake   func()
+	// Executable is the running desktop's own. With it the library runs in a process
+	// started from it where the platform has one, as TerminalOptions says. Wake then
+	// has to be worker-safe.
+	Executable string
+}
+
+// OpenedTerminalSettings is a settings page wherever its library runs. After opening,
+// all methods belong to the UI thread, except Close before Mount. View returns a
+// TerminalRestartedError once after its library crashed; the page goes on.
+type OpenedTerminalSettings interface {
+	Mount() error
+	Configure(json.RawMessage) error
+	View() error
+	Check() error
+	Close() error
 }
 
 var (
@@ -40,14 +55,18 @@ type TerminalSettings struct {
 	closed    bool
 }
 
-// OpenTerminalSettings verifies and maps the approved terminal provider library
-// off the UI thread. Call Close even if the settings view is discarded before Mount.
-func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (*TerminalSettings, error) {
+// OpenTerminalSettings verifies the approved terminal provider library and maps it, here
+// or in a process of its own, off the UI thread. Call Close even if the settings view
+// is discarded before Mount.
+func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (OpenedTerminalSettings, error) {
 	if len(o.PluginID) > maxParams || !utf8.ValidString(o.PluginID) || strings.TrimSpace(o.PluginID) == "" || strings.ContainsRune(o.PluginID, 0) {
 		return nil, errors.New("nativeplugin: invalid terminal settings plugin identity")
 	}
 	if o.Update == nil {
 		return nil, errors.New("nativeplugin: missing terminal settings update callback")
+	}
+	if o.Executable != "" && terminalProcessSupported {
+		return openTerminalSettingsProcess(ctx, o)
 	}
 	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
 	if err != nil {
