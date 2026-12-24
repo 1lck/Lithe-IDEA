@@ -6,7 +6,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#define wait_forever() Sleep(INFINITE)
+#define end_at_once() TerminateProcess(GetCurrentProcess(), 9)
+#else
 #include <unistd.h>
+#define wait_forever() pause()
+#define end_at_once() raise(SIGKILL)
+#endif
 
 typedef struct {
     VivaCall call;
@@ -28,8 +36,8 @@ static int overflow(volatile char *last) {
 static void misbehave(char c) {
     if (c == 1) *(volatile char *)1 = 0;
     if (c == 2) abort();
-    if (c == 3) for (;;) pause();
-    if (c == 4) raise(SIGKILL);
+    if (c == 3) for (;;) wait_forever();
+    if (c == 4) end_at_once();
     if (c == 5) overflow(&c);
 }
 

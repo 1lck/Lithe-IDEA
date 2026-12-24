@@ -7,7 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#define wait_forever() Sleep(INFINITE)
+#else
 #include <unistd.h>
+#define wait_forever() pause()
+#endif
 
 typedef struct {
     VivaCall call;
@@ -104,7 +110,7 @@ ROW(orders) {
     TRY(button(p, ctx, 1, "Crash", &crash));
     if (crash) *(volatile char *)1 = 0;
     TRY(button(p, ctx, 2, "Hang", &hang));
-    if (hang) for (;;) pause();
+    if (hang) for (;;) wait_forever();
 #ifdef UNSUPPORTED
     VivaMenuArgs menu = {.size = sizeof menu};
     uint32_t state = 0;
@@ -149,8 +155,9 @@ static int number(const char *config, const char *name, int otherwise) {
 
 static int32_t configure(void *instance, const uint8_t *json, uint32_t len) {
     Page *p = instance;
-    char *config = strndup((const char *)json, len);
+    char *config = calloc(1, (size_t)len + 1);
     if (!config) return LITHE_TERM_FAILED;
+    memcpy(config, json, len);
     int lines = number(config, "\"lines\":", 0);
     int32_t rc = strstr(config, "\"reject\"") ? LITHE_TERM_INVALID : LITHE_TERM_OK;
     p->shape = number(config, "\"shape\":", 0);

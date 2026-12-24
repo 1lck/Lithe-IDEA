@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 /* What the desktop and the process that runs one terminal's library, or its settings
- * page, say to each other over a socket pair. That process is the desktop's own executable, which
- * terminal_process.c takes over before Go starts, so a crash of the library ends
- * that process and not the desktop. PROC_VERSION catches an executable that was
+ * page, say to each other over a socket pair, or a named pipe on Windows. That process is
+ * the desktop's own executable, which terminal_process.c takes over before Go starts, so a
+ * crash of the library ends that process and not the desktop. PROC_VERSION catches an executable that was
  * replaced by an update while the desktop kept running.
  *
  * Every message is a ProcHeader and its payload, in the byte order of the machine.
@@ -16,11 +16,11 @@
 
 enum {
     PROC_VERSION = 2,
-    PROC_SOCKET = 3,                 /* the descriptor the process inherits */
+    PROC_SOCKET = 3,                 /* the descriptor the process inherits; on Windows its second argument is the handle */
     PROC_READ_WINDOW = 1 << 20,      /* output sent and not yet taken by the library */
     PROC_WRITE_WINDOW = 256 << 10,   /* input accepted from the library and not yet passed on */
     PROC_MAX_MESSAGE = 17 << 20,
-    PROC_CRASHED = 128               /* the exit code after a crash, plus the signal */
+    PROC_CRASHED = 128               /* the exit code after a crash, plus the signal; on Windows it is that of the exception */
 };
 
 enum {

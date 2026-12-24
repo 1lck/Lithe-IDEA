@@ -1,4 +1,4 @@
-//go:build darwin && vivahead && cgo
+//go:build vivahead && cgo
 
 package nativeplugin
 

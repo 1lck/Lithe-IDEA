@@ -1,31 +1,17 @@
-//go:build darwin && cgo
+//go:build cgo
 
-/* One terminal's library, or its settings page, alone in a process. The constructor at
- * the end takes this process over before Go starts, so it costs neither a Go runtime
- * nor a second executable to sign and ship. Everything runs on the main thread, which is the UI
+/* One terminal's library, or its settings page, alone in a process. A constructor takes
+ * this process over before Go starts, so it costs neither a Go runtime nor a second
+ * executable to sign and ship. Everything runs on the main thread, which is the UI
  * thread the library's contract asks for; the library may wake and emit from others. */
 #include "terminal_process_local.h"
 #include "lithe_native_terminal.h"
 
-#include <dlfcn.h>
-#include <errno.h>
 #include <math.h>
-#include <poll.h>
-#include <pthread.h>
-#include <pthread/qos.h>
-#include <signal.h>
 #include <stdatomic.h>
-#include <sys/event.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/uio.h>
-#include <time.h>
-#include <unistd.h>
 
 enum { DECLARE = 1, PAINT = 2, BUDGET_US = 2000, CELLS = 8, MAX_CLIPS = 64, MAX_LAYERS = 4096 };
 
-static pthread_mutex_t sending = PTHREAD_MUTEX_INITIALIZER;
-static int wake_pipe[2] = {-1, -1};
 static atomic_bool bound, woken;
 
 static const VPlugin *viva;
@@ -50,29 +36,10 @@ static VTextState text_state = {.size = sizeof text_state};
 static struct { uint32_t face; float size, width, height; bool known; } cells[CELLS];
 static uint32_t cell_at;
 
-static int64_t clock_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
-
-/* The desktop always reads, so a blocking send only waits for its reader to catch up.
- * Without a desktop there is nothing left to do. */
-static void send_all(struct iovec *part, int parts) {
-    pthread_mutex_lock(&sending);
-    while (parts) {
-        ssize_t n = writev(PROC_SOCKET, part, parts);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) _exit(0);
-        for (; parts && (size_t)n >= part->iov_len; part++, parts--) n -= (ssize_t)part->iov_len;
-        if (parts) {
-            part->iov_base = (char *)part->iov_base + n;
-            part->iov_len -= (size_t)n;
-        }
-    }
-    pthread_mutex_unlock(&sending);
-}
-
 void proc_message(uint32_t type, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
     ProcHeader h = {type, (uint32_t)(an + bn), 0, status};
-    struct iovec part[] = {{&h, sizeof h}, {(void *)a, an}, {(void *)b, bn}};
-    send_all(part, bn ? 3 : an ? 2 : 1);
+    const ProcPart parts[PROC_PARTS] = {{&h, sizeof h}, {a, an}, {b, bn}};
+    proc_send(parts, bn ? 3 : an ? 2 : 1);
 }
 
 void proc_reply(uint32_t id, int32_t status, const void *a, size_t an, const void *b, size_t bn) {
@@ -92,7 +59,7 @@ void proc_fail(const char *what, int32_t status) {
 
 static int32_t host_wake(uint64_t binding) {
     if (binding != OWNER || !atomic_load(&bound)) return LITHE_TERM_GONE;
-    if (!atomic_exchange(&woken, true) && !pthread_main_np()) (void)!write(wake_pipe[1], "", 1);
+    if (!atomic_exchange(&woken, true) && !proc_ui_thread()) proc_wake();
     return LITHE_TERM_OK;
 }
 
@@ -106,7 +73,7 @@ static int32_t host_emit(uint64_t binding, const uint8_t *event, uint32_t len) {
 static int32_t host_read(uint64_t binding, uint8_t *dst, uint32_t cap, uint32_t *n) {
     if (!n) return LITHE_TERM_INVALID;
     *n = 0;
-    if (binding != OWNER || !pthread_main_np() || !started) return LITHE_TERM_GONE;
+    if (binding != OWNER || !proc_ui_thread() || !started) return LITHE_TERM_GONE;
     if (!dst || !cap || cap > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
     size_t have = output.n - output_at;
     if (!have) {
@@ -126,7 +93,7 @@ static int32_t host_read(uint64_t binding, uint8_t *dst, uint32_t cap, uint32_t 
 static int32_t host_write(uint64_t binding, const uint8_t *src, uint32_t len, uint32_t *n) {
     if (!n) return LITHE_TERM_INVALID;
     *n = 0;
-    if (binding != OWNER || !pthread_main_np() || !started || closing) return LITHE_TERM_GONE;
+    if (binding != OWNER || !proc_ui_thread() || !started || closing) return LITHE_TERM_GONE;
     if (!src || !len || len > LITHE_TERM_MAX_TEXT) return LITHE_TERM_INVALID;
     if (replaying) { /* the program behind the shell got this answer long ago */
         *n = len;
@@ -144,7 +111,7 @@ static int32_t host_write(uint64_t binding, const uint8_t *src, uint32_t len, ui
 }
 
 static int32_t host_resize(uint64_t binding, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height) {
-    if (binding != OWNER || !pthread_main_np() || closing || !atomic_load(&bound)) return LITHE_TERM_GONE;
+    if (binding != OWNER || !proc_ui_thread() || closing || !atomic_load(&bound)) return LITHE_TERM_GONE;
     if (!cols || !rows || cols > 32767 || rows > 32767 || !width || !height) return LITHE_TERM_INVALID;
     uint32_t size[] = {cols, rows, width, height};
     memcpy(grid, size, sizeof grid);
@@ -317,7 +284,7 @@ static int32_t paint(uint32_t op, const void *args, void *out) {
     case V_OP_REQUEST_FRAME_IN: {
         const VFrameIn *f = args;
         if (f->size < sizeof *f || f->reserved || f->delay < 0 || f->delay > 86400LL * 1000000000) return V_INVALID;
-        int64_t at = clock_ns() + (f->delay ? f->delay : 8000000);
+        int64_t at = proc_clock() + (f->delay ? f->delay : 8000000);
         if (!next_frame || at < next_frame) next_frame = at;
         return V_OK;
     }
@@ -328,7 +295,7 @@ static int32_t paint(uint32_t op, const void *args, void *out) {
 
 static int32_t host_call(uint64_t ctx, uint32_t op, const void *args, void *out) {
     if (settings && op == V_OP_REDRAW && args) return host_wake(((const VRedraw *)args)->owner) == LITHE_TERM_OK ? V_OK : V_STALE;
-    if (!pthread_main_np()) return V_WRONG_THREAD;
+    if (!proc_ui_thread()) return V_WRONG_THREAD;
     if (!phase || ctx != phase) return V_STALE;
     if (!args) return V_INVALID;
     if (settings) return settings_call(ctx, op, args, out);
@@ -363,7 +330,7 @@ static void draw(void) {
             put(&frame, control.label->data, head.label_len);
             put(&frame, "\0\0\0", -head.label_len & 3);
         }
-        VPaintInfo info = {sizeof info, view.focused ? V_STATE_FOCUSED : 0, view.width, view.height, 1, look | V_PAINT_HAS_CLOCK, clock_ns()};
+        VPaintInfo info = {sizeof info, view.focused ? V_STATE_FOCUSED : 0, view.width, view.height, 1, look | V_PAINT_HAS_CLOCK, proc_clock()};
         for (size_t at = 0; at < layers.n; at += sizeof(VDraw)) {
             VDraw layer;
             memcpy(&layer, layers.p + at, sizeof layer);
@@ -446,11 +413,6 @@ static void drain(void) {
 
 /* Requests. */
 
-static bool owned(const Dl_info *want, const void *address) {
-    Dl_info info;
-    return address && dladdr(address, &info) && info.dli_fbase == want->dli_fbase;
-}
-
 static bool descriptor_valid(const VPlugin *p) {
     return p && p->major == V_MAJOR && p->minor == V_MINOR && p->size == sizeof *p && p->build == V_BUILD && !p->features &&
         p->draw && p->stop && p->destroy;
@@ -485,23 +447,29 @@ static int32_t bind_terminal(int32_t (*bind)(void *, const LitheTerminalHostV1 *
     return 0;
 }
 
+static char *string_of(const uint8_t *p, uint32_t n) {
+    char *t = malloc((size_t)n + 1);
+    if (!t) proc_exit(70);
+    memcpy(t, p, n);
+    t[n] = 0;
+    return t;
+}
+
 static int32_t open_library(const uint8_t *p, uint32_t n) {
     uint32_t v[6]; /* version, allowed, required, path, symbol, selection */
     if (n < sizeof v) return PROC_UPDATED;
     memcpy(v, p, sizeof v);
     if (v[0] != PROC_VERSION || (uint64_t)v[3] + v[4] + v[5] != n - sizeof v) return PROC_UPDATED;
-    char *path = strndup((const char *)p + sizeof v, v[3]), *symbol = strndup((const char *)p + sizeof v + v[3], v[4]);
-    if (!path || !symbol) _exit(70);
-    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL | RTLD_FIRST);
+    char *path = string_of(p + sizeof v, v[3]), *symbol = string_of(p + sizeof v + v[3], v[4]);
+    void *library = proc_load(path);
     if (!library) return PROC_NOT_LOADED;
-    VOpen open = (VOpen)dlsym(library, "viva_plugin_open");
-    const VPlugin *descriptor = dlsym(library, symbol);
-    void *bind = dlsym(library, settings ? "lithe_native_terminal_settings_bind_v1" : "lithe_native_terminal_bind_v1");
-    int32_t (*find)(void *) = dlsym(library, "lithe_native_find");
+    VOpen open = (VOpen)proc_symbol(library, "viva_plugin_open");
+    const VPlugin *descriptor = proc_symbol(library, symbol);
+    void *bind = proc_symbol(library, settings ? "lithe_native_terminal_settings_bind_v1" : "lithe_native_terminal_bind_v1");
+    int32_t (*find)(void *) = proc_symbol(library, "lithe_native_find");
     if (!open || !bind) return PROC_NO_ENTRY;
-    Dl_info info;
-    if (!descriptor || (uintptr_t)descriptor % _Alignof(VPlugin) || !dladdr(descriptor, &info) || !owned(&info, (const char *)(descriptor + 1) - 1) ||
-        !owned(&info, (void *)open) || !owned(&info, bind) || !descriptor_valid(descriptor)) return PROC_OTHER_VIVA;
+    if (!descriptor || (uintptr_t)descriptor % _Alignof(VPlugin) || !proc_same_image(descriptor, (const char *)(descriptor + 1) - 1) ||
+        !proc_same_image(descriptor, (void *)open) || !proc_same_image(descriptor, bind) || !descriptor_valid(descriptor)) return PROC_OTHER_VIVA;
     free(path);
     free(symbol);
     uint64_t abi = V_MAJOR | (uint64_t)V_MINOR << 16 | (uint64_t)V_BUILD << 32;
@@ -582,7 +550,7 @@ static void send_text(uint32_t id, const uint8_t *p, uint32_t n) {
 static void send_output(uint32_t id, int32_t (*get)(void *, uint8_t *, uint32_t, uint32_t *), uint32_t cap) {
     if (!get || !cap || cap > LITHE_TERM_MAX_TEXT) return proc_reply(id, get ? LITHE_TERM_INVALID : LITHE_TERM_UNSUPPORTED, NULL, 0, NULL, 0);
     uint8_t *text = malloc(cap);
-    if (!text) _exit(70);
+    if (!text) proc_exit(70);
     uint32_t n = 0;
     int32_t rc = get(instance, text, cap, &n);
     if (rc == LITHE_TERM_OK && n > cap) rc = LITHE_TERM_INVALID;
@@ -678,7 +646,7 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         return send_output(h->id, extras.copy, word(p, n, 0));
     case PROC_SNAPSHOT:
         /* The desktop asks last when a terminal closes; include what already arrived. */
-        for (int64_t until = clock_ns() + 250000000; can_pump() && clock_ns() < until;) pump();
+        for (int64_t until = proc_clock() + 250000000; can_pump() && proc_clock() < until;) pump();
         return send_output(h->id, extras.snapshot, word(p, n, 0));
     case PROC_FIND:
         rc = act(extras.find);
@@ -701,13 +669,13 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         dirty = true;
         return;
     default:
-        _exit(64); /* the desktop does not speak this protocol */
+        proc_exit(64); /* the desktop does not speak this protocol */
     }
     proc_reply(h->id, rc, NULL, 0, NULL, 0);
 }
 
 static void quit(void) {
-    alarm(1); /* a library that does not stop must not outlive its terminal */
+    proc_exit_soon(); /* a library that does not stop must not outlive its terminal */
     if (atomic_load(&bound)) {
         if (!settings && !closing) (void)terminal.begin_close(instance, 0);
         atomic_store(&bound, false);
@@ -716,7 +684,7 @@ static void quit(void) {
         (void)viva->stop(instance);
         (void)viva->destroy(instance);
     }
-    _exit(0);
+    proc_exit(0);
 }
 
 /* Handles everything that arrived, so that a key typed into a flood of output waits
@@ -724,19 +692,15 @@ static void quit(void) {
 static void receive(void) {
     for (;;) {
         reserve(&incoming, 16 << 10);
-        ssize_t n = recv(PROC_SOCKET, incoming.p + incoming.n, incoming.cap - incoming.n, MSG_DONTWAIT);
-        if (!n) quit();
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            if (errno != EAGAIN) quit();
-            break;
-        }
+        ptrdiff_t n = proc_receive(incoming.p + incoming.n, incoming.cap - incoming.n);
+        if (n < 0) quit();
+        if (!n) break;
         incoming.n += (size_t)n;
         size_t at = 0;
         ProcHeader h;
         while (incoming.n - at >= sizeof h) {
             memcpy(&h, incoming.p + at, sizeof h);
-            if (h.size > PROC_MAX_MESSAGE) _exit(64);
+            if (h.size > PROC_MAX_MESSAGE) proc_exit(64);
             if (incoming.n - at - sizeof h < h.size) {
                 reserve(&incoming, h.size);
                 break;
@@ -752,77 +716,32 @@ static void receive(void) {
 static void turn(void) {
     if (settings) settings_turn(atomic_exchange(&woken, false));
     pump();
-    if (next_frame && view.visible && clock_ns() >= next_frame) {
+    if (next_frame && view.visible && proc_clock() >= next_frame) {
         next_frame = 0;
         dirty = true;
     }
     draw();
     if (replies.n) {
-        struct iovec part = {replies.p, replies.n};
-        send_all(&part, 1);
+        const ProcPart part = {replies.p, replies.n};
+        proc_send(&part, 1);
         replies.n = 0;
         trim(&replies);
     }
 }
 
-static int until_next_frame(void) {
+static int64_t until_next_frame(void) {
     if (!next_frame || !view.visible || unshown) return -1;
-    int64_t left = next_frame - clock_ns();
-    return left <= 0 ? 0 : (int)((left + 999999) / 1000000);
+    int64_t left = next_frame - proc_clock();
+    return left < 0 ? 0 : left;
 }
 
-/* The socket ends when the desktop does, but a library stuck in a loop never looks. */
-static void *watch_desktop(void *desktop) {
-    int queue = kqueue();
-    struct kevent e;
-    EV_SET(&e, (uintptr_t)desktop, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
-    while (kevent(queue, &e, 1, &e, 1, NULL) < 0 && errno == EINTR) {}
-    _exit(0);
-}
-
-/* This is Lithe's executable. If it died from the signal itself, macOS would tell the
- * user that Lithe quit unexpectedly, while Lithe is about to start the terminal again. */
-static void crashed(int signal) { _exit(PROC_CRASHED + signal); }
-
-static void catch_crashes(void) {
-    static char stack[SIGSTKSZ]; /* the crash may be that the usual one is full */
-    const stack_t spare = {.ss_sp = stack, .ss_size = sizeof stack};
-    const struct sigaction action = {.sa_handler = crashed, .sa_flags = SA_ONSTACK};
-    const int fatal[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGABRT, SIGSYS};
-    sigaltstack(&spare, NULL);
-    for (size_t i = 0; i < sizeof fatal / sizeof *fatal; i++) sigaction(fatal[i], &action, NULL);
-}
-
-static bool valid_socket(void) {
-    struct stat s;
-    return !fstat(PROC_SOCKET, &s) && S_ISSOCK(s.st_mode);
-}
-
-__attribute__((constructor)) static void lithe_terminal_process(int argc, char **argv) {
-    if (argc != 2 || strcmp(argv[1], PROC_ARGUMENT)) return;
-    if (!valid_socket() || pipe(wake_pipe)) _exit(64);
-    catch_crashes();
-    int on = 1;
-    setsockopt(PROC_SOCKET, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-    pthread_t watcher;
-    pthread_attr_t small;
-    pthread_attr_init(&small);
-    pthread_attr_setstacksize(&small, 64 << 10);
-    pthread_attr_setdetachstate(&small, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&watcher, &small, watch_desktop, (void *)(intptr_t)getppid())) _exit(71);
-    struct pollfd wait[] = {{PROC_SOCKET, POLLIN, 0}, {wake_pipe[0], POLLIN, 0}};
+void proc_run(void) {
     for (;;) {
+        receive();
+        turn();
         /* Work left over from the last turn runs at once, but only after new input. */
         bool more = can_pump() || (dirty && started && view.visible && !replaying && !unshown && !failed && !closing);
         /* A page that asks for another drawing in every drawing gets them at a frame's pace. */
-        int rest = settings && atomic_load(&woken) ? 16 : until_next_frame();
-        if (poll(wait, 2, more ? 0 : rest) < 0 && errno != EINTR) _exit(71);
-        if (wait[1].revents) {
-            char drop[16];
-            (void)!read(wake_pipe[0], drop, sizeof drop);
-        }
-        receive();
-        turn();
+        proc_wait(more ? 0 : settings && atomic_load(&woken) ? 16000000 : until_next_frame());
     }
 }
