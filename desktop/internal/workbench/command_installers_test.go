@@ -22,6 +22,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 const commandInstallerPluginID = "dev.lithe.test.command-installers"
@@ -503,5 +504,50 @@ func TestCommandInstallerFallsBackToToolIDAndRecordsUnreadableCatalog(t *testing
 	}
 	if len(log.events) != 1 || log.events[0].Fields["operation"] != "command_installer_tool_discovery" {
 		t.Fatalf("expected one discovery diagnostic, got %+v", log.events)
+	}
+}
+
+func TestToolchainUnavailableFailuresAreLocalized(t *testing.T) {
+	cases := []struct {
+		code string
+		key  string
+	}{
+		{code: "definitionUnavailable", key: "desktop.toolchains.launchDefinitionUnavailable"},
+		{code: "notFound", key: "desktop.toolchains.launchNotFound"},
+		{code: "versionUnsatisfied", key: "desktop.toolchains.launchVersionUnsatisfied"},
+		{code: "projectCodeRequiresAction", key: "desktop.toolchains.launchProjectTrustRequired"},
+		{code: "conflict", key: "desktop.toolchains.launchConflict"},
+		{code: "probeFailed", key: "desktop.toolchains.launchUnavailable"},
+	}
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		prefs := store.At(t.TempDir())
+		if err := prefs.Save(settingsFile, settings{Theme: themeDark}); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithOptions(t, Options{
+			Kernel:    &testKernel{Client: core.NewClient()},
+			Store:     prefs,
+			Languages: []string{lang.Code()},
+		})
+		for _, tc := range cases {
+			err := fmt.Errorf("resolve runtime: %w", &toolchain.UnavailableError{Tool: "fixture-tool", Code: tc.code})
+			want := i18n.SharedFormat(lang, tc.key, map[string]string{"tool": "fixture-tool"})
+			got, ok := toolchainUnavailableMessage(lang, err)
+			if !ok || got != want {
+				t.Fatalf("toolchainUnavailableMessage(%s, %s) = (%q, %v), want (%q, true)", lang.Code(), tc.code, got, ok, want)
+			}
+			if strings.Contains(got, "definitionUnavailable") || strings.Contains(got, "is unavailable:") {
+				t.Fatalf("localized message leaked raw error text: %q", got)
+			}
+			if launch := h.app.launchFailureText(err); launch != want {
+				t.Fatalf("launchFailureText(%s, %s) = %q, want %q", lang.Code(), tc.code, launch, want)
+			}
+		}
+	}
+	if got, ok := toolchainUnavailableMessage(i18n.English, &toolchain.UnavailableError{Tool: "   ", Code: "definitionUnavailable"}); ok || got != "" {
+		t.Fatalf("empty tool = (%q, %v), want (\"\", false)", got, ok)
+	}
+	if got, ok := toolchainUnavailableMessage(i18n.English, errors.New("other")); ok || got != "" {
+		t.Fatalf("unrelated error = (%q, %v), want (\"\", false)", got, ok)
 	}
 }
