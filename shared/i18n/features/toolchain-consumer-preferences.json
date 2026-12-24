@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.buildSettings.targetConsumerPreferences",
+      "description": "Names the local run preferences file written by Apply when build-system toolchain overrides have drafts",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerOverridesTitle",
+      "description": "Section title for per-build-system overrides in the project Toolchains detail pane",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerOverridesHelp",
+      "description": "Info-button explanation for per-build-system tool overrides stored in .lithe/run/local.yaml",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerInheritProject",
+      "description": "Dropdown option when a build system inherits the project tool choice, showing the effective value in parentheses",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.consumerFollowWorkspace",
+      "description": "Dropdown option for symbolic workspace default inheritance, showing the effective value in parentheses",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.consumerChoiceLabel",
+      "description": "Accessible label for a build system's tool override dropdown",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "consumer": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.consumerOverridden",
+      "description": "Status tag shown on a build system row with an explicit fixed override",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerSymbolic",
+      "description": "Status tag shown on a build system row that uses symbolic workspace inheritance",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerChanged",
+      "description": "Status tag shown when a build system override has an unapplied draft change",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerReset",
+      "description": "Button label that resets a build system override back to inheriting the project tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerResetTip",
+      "description": "Tooltip explaining what resetting a build system override does",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerSourceChanged",
+      "description": "Error shown when .lithe/run/local.yaml changed externally before saving overrides",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.toolchains.consumerSourceInvalid",
+      "description": "Error shown when .lithe/run/local.yaml cannot be read because its format is invalid",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.buildSettings.targetConsumerPreferences": "Project build overrides (.lithe/run/local.yaml)",
+      "desktop.toolchains.consumerOverridesTitle": "Build & run overrides",
+      "desktop.toolchains.consumerOverridesHelp": "Override this tool for a specific build system without changing the project default. Choices are saved in .lithe/run/local.yaml when you click Apply. Precedence: Run configuration > Build override > Project pin > Automatic. Following the workspace default keeps inheritance dynamic when the project default changes.",
+      "desktop.toolchains.consumerInheritProject": "Inherit project ({value})",
+      "desktop.toolchains.consumerFollowWorkspace": "Follow workspace default ({value})",
+      "desktop.toolchains.consumerChoiceLabel": "{consumer} override",
+      "desktop.toolchains.consumerOverridden": "Overridden",
+      "desktop.toolchains.consumerSymbolic": "Symbolic",
+      "desktop.toolchains.consumerChanged": "Modified",
+      "desktop.toolchains.consumerReset": "Reset",
+      "desktop.toolchains.consumerResetTip": "Remove this build system override from .lithe/run/local.yaml so it inherits the project tool.",
+      "desktop.toolchains.consumerSourceChanged": "The local run preferences (.lithe/run/local.yaml) changed on disk. Reload before saving.",
+      "desktop.toolchains.consumerSourceInvalid": "Could not read .lithe/run/local.yaml because its format is invalid."
+    },
+    "zh-CN": {
+      "desktop.buildSettings.targetConsumerPreferences": "项目构建工具覆盖（.lithe/run/local.yaml）",
+      "desktop.toolchains.consumerOverridesTitle": "按构建系统覆盖",
+      "desktop.toolchains.consumerOverridesHelp": "可为单个构建系统覆盖此工具而不改动项目默认值。点击“应用”后写入 .lithe/run/local.yaml。优先级：运行配置 > 构建覆盖 > 项目固定 > 自动。选择“跟随工作区默认”会保留符号继承，项目默认变更时自动生效。",
+      "desktop.toolchains.consumerInheritProject": "跟随项目（{value}）",
+      "desktop.toolchains.consumerFollowWorkspace": "跟随工作区默认（{value}）",
+      "desktop.toolchains.consumerChoiceLabel": "{consumer} 工具覆盖",
+      "desktop.toolchains.consumerOverridden": "已覆盖",
+      "desktop.toolchains.consumerSymbolic": "符号继承",
+      "desktop.toolchains.consumerChanged": "已修改",
+      "desktop.toolchains.consumerReset": "重置",
+      "desktop.toolchains.consumerResetTip": "从 .lithe/run/local.yaml 移除此构建系统覆盖，恢复跟随项目工具。",
+      "desktop.toolchains.consumerSourceChanged": "本地运行偏好文件（.lithe/run/local.yaml）已被外部修改，请重新加载后再保存。",
+      "desktop.toolchains.consumerSourceInvalid": "无法读取 .lithe/run/local.yaml，文件格式无效。"
+    }
+  }
+}
