@@ -56,7 +56,7 @@ func (a *App) nestedChangeMenuItems(p *project, id string, change core.GitChange
 			}
 			menu.Separator()
 		}
-		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy || p.commit.stagingActive() || !canPrepareCommitChange(change)).Clicked() {
+		if _, review := a.reviewKernel(); review && menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareNestedCommitSelection(p, change)).Clicked() {
 			target := *repo
 			ui.After(func() { a.prepareCommitSelection(p, target.root, []core.GitChange{change}, true, surfaceContextMenu) })
 		}

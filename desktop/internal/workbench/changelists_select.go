@@ -203,7 +203,7 @@ func (p *project) selectableCommitPaths() []string {
 func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui.MenuItems) {
 	lang := a.language()
 	if _, ok := a.reviewKernel(); ok {
-		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy || p.commit.stagingActive() || !canPrepareProjectCommitChanges(p, changes)).Clicked() {
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareCommitSelection(p, changes)).Clicked() {
 			selected := append([]core.GitChange(nil), changes...)
 			ui.After(func() { a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), selected, true, surfaceContextMenu) })
 		}

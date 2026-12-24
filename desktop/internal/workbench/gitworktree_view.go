@@ -300,6 +300,7 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 		}
 		selected := s.rows[s.indices[0]]
 		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
+			prevTab := v.tab
 			ui.Tabs(&v.tab, worktreeTabs, func(tab worktreeTab) string {
 				switch tab {
 				case worktreeTabChanges:
@@ -309,6 +310,9 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 				}
 				return t.Overview
 			})
+			if v.tab != prevTab && v.tab != worktreeTabChanges {
+				v.commitFocus = false
+			}
 			ui.Spacer()
 			a.drawWorktreeActions(p, selected)
 		})
@@ -526,7 +530,7 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 	}
 	a.drawCommitBody(&a.worktreeView.commit, "git.worktrees.commit", list, func() ui.Box {
 		if p.projectCheckout(w.Path) {
-			return a.drawCommitArea(p)
+			return a.drawCommitAreaWithFocus(p, &a.worktreeView.commitFocus)
 		}
 		target := p.worktreeCommit(w.Path)
 		return a.drawCommitAreaOf(p, commitArea{
@@ -572,13 +576,7 @@ func (a *App) worktreeChangeMenuItems(p *project, root string, change core.GitCh
 			return
 		}
 		menu.Separator()
-		busy := p.commit.busy || p.commit.stagingActive()
-		if !p.projectCheckout(root) {
-			entry := p.worktrees.changes[root]
-			target := p.worktreeCommit(root)
-			busy = entry == nil || entry.busy || entry.loading || entry.err != nil || target.state == nil || target.state.busy || target.state.stagingActive()
-		}
-		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(busy || !canPrepareCommitChange(change)).Clicked() {
+		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareWorktreeCommitSelection(p, root, change)).Clicked() {
 			ui.After(func() { a.prepareWorktreeCommitSelection(p, root, []core.GitChange{change}, surfaceContextMenu) })
 		}
 		if menu.Item(i18n.Shared(a.language(), "git.rollback")).Destructive().Clicked() {

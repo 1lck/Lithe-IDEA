@@ -59,7 +59,7 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			ui.After(func() { a.openBlame(p, change.Path) })
 		}
 		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(p.commit.busy || p.commit.stagingActive() || !canPrepareProjectCommitChanges(p, []core.GitChange{change})).Clicked() {
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareCommitSelection(p, []core.GitChange{change})).Clicked() {
 			ui.After(func() {
 				a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), []core.GitChange{change}, true, surfaceContextMenu)
 			})
