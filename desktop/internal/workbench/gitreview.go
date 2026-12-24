@@ -86,9 +86,13 @@ func reviewReason(err error) string {
 }
 
 // reviewFailed words a failed review operation for the user and logs it.
-func (a *App) reviewFailed(operation string, err error) {
+func (a *App) reviewFailed(p *project, operation string, err error) {
+	logErr := err
+	if p != nil {
+		logErr = p.logError(err)
+	}
 	a.notifyError(i18n.SharedFormat(a.language(), "desktop.gitReview.operationFailed", map[string]string{"reason": reviewReason(err)}))
-	a.operationFailed(operation, err)
+	a.operationFailed(operation, logErr)
 }
 
 // --- Blame ---
@@ -315,7 +319,7 @@ func (a *App) stageUntracked(p *project, change core.GitChange) {
 			u.staging = false
 			a.reloadGit(p)
 			if err != nil {
-				a.reviewFailed("git_stage", err)
+				a.reviewFailed(p, "git_stage", err)
 				return
 			}
 			if u.open && u.gen == gen {
@@ -436,9 +440,12 @@ func (a *App) closeRollbackDialog(p *project) {
 // runRollback closes the confirmation dialog, has Core plan the rollback of the confirmed
 // changes, runs its steps in the background, and reports the result through notifications.
 func (a *App) runRollback(p *project) {
+	if p == nil {
+		return
+	}
 	r := &p.review.rollback
 	kernel, ok := a.reviewKernel()
-	if !ok || r.busy {
+	if !ok || !r.open || r.busy {
 		return
 	}
 	if r.planned {
@@ -482,7 +489,7 @@ func (a *App) runRollback(p *project) {
 				a.reloadDiffs(p, root)
 			}
 			if err != nil {
-				a.reviewFailed("git_rollback", err)
+				a.reviewFailed(p, "git_rollback", err)
 			} else {
 				a.notifySuccess(i18n.Shared(a.language(), "desktop.gitReview.rollbackDone"))
 			}

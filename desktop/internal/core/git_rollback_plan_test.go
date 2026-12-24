@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -211,13 +210,20 @@ func TestGitRunRollbackStepPreservesRenameSourcesGuard(t *testing.T) {
 	t.Run("empty RenameSources slice is omitted on wire", func(t *testing.T) {
 		repo := committedRepository(t)
 		writeFile(t, filepath.Join(repo, "base.txt"), "changed\n")
-		err := NewClient().GitRunRollbackStep(context.Background(), repo, GitRollbackStep{
+		err := NewClient().GitRunRollbackStep(testContext(t), repo, GitRollbackStep{
 			Operation:     "discardAll",
 			Paths:         []string{"base.txt"},
 			RenameSources: []string{},
 		})
 		if err != nil {
 			t.Fatalf("GitRunRollbackStep with empty RenameSources error: %v", err)
+		}
+		got, readErr := os.ReadFile(filepath.Join(repo, "base.txt"))
+		if readErr != nil {
+			t.Fatalf("read base.txt: %v", readErr)
+		}
+		if string(got) != "base\n" {
+			t.Fatalf("base.txt = %q, want %q", string(got), "base\n")
 		}
 	})
 }

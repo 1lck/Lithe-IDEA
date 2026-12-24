@@ -32,6 +32,9 @@ func TestVisualGitRollbackPlan(t *testing.T) {
 				lang := h.app.language()
 				h.sendClick(center(h.pageHit(i18n.Shared(lang, "git.rollback.deleteAdded")).Bounds))
 				pumpBusyFrame(t, h)
+				if !p.review.rollback.deleteAdded {
+					t.Fatal("deleteAdded did not turn true after click")
+				}
 				shot("untracked-enabled")
 			})
 		}

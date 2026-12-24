@@ -2,10 +2,12 @@ package workbench
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -307,4 +309,301 @@ func TestRollbackPlanStagedRenamePreservesRenameSourcesGuard(t *testing.T) {
 	if len(h.app.notifications.list) == 0 || !strings.Contains(h.app.notifications.list[0].text, "GIT_ROLLBACK_STALE_SELECTION") {
 		t.Fatalf("notifications = %+v, want leading GIT_ROLLBACK_STALE_SELECTION", h.app.notifications.list)
 	}
+}
+
+type rollbackPlanRecordingKernel struct {
+	gitKernel
+	mu              sync.Mutex
+	planCalls       []bool
+	prepareCalls    int
+	prepareErr      error
+	normalizeOrigin core.Origin
+	targetsOrigin   core.Origin
+}
+
+func (k *rollbackPlanRecordingKernel) GitRollbackPlan(ctx context.Context, changes []core.GitChange, deleteAdded bool) ([]core.GitRollbackStep, error) {
+	k.mu.Lock()
+	k.planCalls = append(k.planCalls, deleteAdded)
+	k.mu.Unlock()
+	return k.gitKernel.GitRollbackPlan(ctx, changes, deleteAdded)
+}
+
+func (k *rollbackPlanRecordingKernel) GitRollbackPrepare(ctx context.Context, root string, changes []core.GitChange, deleteAdded bool) ([]core.GitRollbackStep, error) {
+	k.mu.Lock()
+	k.prepareCalls++
+	err := k.prepareErr
+	k.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return k.gitKernel.GitRollbackPrepare(ctx, root, changes, deleteAdded)
+}
+
+func (k *rollbackPlanRecordingKernel) GitNormalizeChangeTargets(ctx context.Context, targets []core.GitChangeTarget) ([]int, error) {
+	k.mu.Lock()
+	k.normalizeOrigin = core.OriginOf(ctx)
+	k.mu.Unlock()
+	return k.gitKernel.GitNormalizeChangeTargets(ctx, targets)
+}
+
+func (k *rollbackPlanRecordingKernel) GitRollbackTargets(ctx context.Context, changes []core.GitChange, selection core.RowSelection) ([]core.GitChange, error) {
+	k.mu.Lock()
+	k.targetsOrigin = core.OriginOf(ctx)
+	k.mu.Unlock()
+	return k.gitKernel.GitRollbackTargets(ctx, changes, selection)
+}
+
+func (k *rollbackPlanRecordingKernel) recordedPlanCalls() []bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.planCalls)
+}
+
+func (k *rollbackPlanRecordingKernel) recordedPrepareCalls() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.prepareCalls
+}
+
+func TestRunRollbackIgnoresNilProjectAndClosedDialog(t *testing.T) {
+	t.Run("nil project", func(t *testing.T) {
+		h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+		h.app.runRollback(nil)
+	})
+
+	t.Run("closed dialog", func(t *testing.T) {
+		dir := newTestRepository(t)
+		kernel := &rollbackPlanRecordingKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		p := h.openCommit(dir)
+		rollbackDone := i18n.Shared(h.app.language(), "desktop.gitReview.rollbackDone")
+
+		p.review.rollback = rollbackState{}
+		h.app.runRollback(p)
+		busyStarted := p.review.rollback.busy
+		h.settleUntil("closed dialog rollback settles", func() bool { return !p.review.rollback.busy })
+		h.settle()
+		if busyStarted {
+			t.Fatal("runRollback started background work for closed dialog")
+		}
+		if got := kernel.recordedPrepareCalls(); got != 0 {
+			t.Fatalf("GitRollbackPrepare calls for closed dialog = %d, want 0", got)
+		}
+		for _, n := range h.app.notifications.list {
+			if n.text == rollbackDone {
+				t.Fatalf("unexpected rollbackDone notification for closed dialog: %+v", n)
+			}
+		}
+	})
+}
+
+func TestRollbackPlanMixedSelectionKeepsConfirmEnabled(t *testing.T) {
+	dir := newTestRepository(t)
+	untrackedPath := filepath.Join(dir, "loose.txt")
+	if err := os.WriteFile(untrackedPath, []byte("keep me\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithLanguages(t, &gitKernel{Client: core.NewClient()}, []string{"en-US"})
+	p := h.openCommit(dir)
+	lang := h.app.language()
+	confirmLabel := i18n.Shared(lang, "git.rollback.confirm")
+	hint := i18n.Shared(lang, "desktop.gitReview.rollbackNoSteps")
+
+	h.app.post(func(a *App) {
+		a.openRollback(p, []core.GitChange{
+			changeNamed(t, p, "loose.txt"),
+			changeNamed(t, p, "changed.txt"),
+		})
+	})
+	pumpBusyFrame(t, h)
+	if !p.review.rollback.open || !p.review.rollback.planned || len(p.review.rollback.plannedSteps) == 0 {
+		t.Fatalf("rollback state = %+v, want open planned non-empty steps", p.review.rollback)
+	}
+	if h.shows(hint) {
+		t.Fatalf("unexpected no-steps hint %q for mixed selection", hint)
+	}
+	if hit := h.pageHit(confirmLabel); hit.Disabled {
+		t.Fatalf("confirm button %q disabled for mixed selection, want enabled", confirmLabel)
+	}
+	h.sendClick(center(h.pageHit(confirmLabel).Bounds))
+	h.settleUntil("mixed rollback completes", func() bool { return !p.review.rollback.busy && !p.review.rollback.open })
+
+	status := gitRun(t, dir, "status", "--porcelain")
+	if strings.Contains(status, "changed.txt") {
+		t.Fatalf("changed.txt still dirty after mixed rollback: status=%q", status)
+	}
+	got, err := os.ReadFile(untrackedPath)
+	if err != nil || string(got) != "keep me\n" {
+		t.Fatalf("loose.txt = (%q, %v), want preserved content", string(got), err)
+	}
+}
+
+func TestRunRollbackRecomputesPlanWhenDeleteAddedDrifted(t *testing.T) {
+	t.Run("drift false to true deletes untracked file", func(t *testing.T) {
+		dir := newTestRepository(t)
+		untrackedPath := filepath.Join(dir, "loose.txt")
+		if err := os.WriteFile(untrackedPath, []byte("delete me\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		kernel := &rollbackPlanRecordingKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		p := h.openCommit(dir)
+
+		h.app.openRollback(p, []core.GitChange{changeNamed(t, p, "loose.txt")})
+		if !p.review.rollback.planned || p.review.rollback.plannedDeleteAdded || len(p.review.rollback.plannedSteps) != 0 {
+			t.Fatalf("initial rollback state = %+v, want planned false with 0 steps", p.review.rollback)
+		}
+		p.review.rollback.deleteAdded = true
+		h.app.runRollback(p)
+		h.settleUntil("drifted rollback completes", func() bool { return !p.review.rollback.busy && !p.review.rollback.open })
+
+		if calls := kernel.recordedPlanCalls(); !slices.Equal(calls, []bool{false, true}) {
+			t.Fatalf("GitRollbackPlan calls = %v, want [false true]", calls)
+		}
+		if _, err := os.Stat(untrackedPath); !os.IsNotExist(err) {
+			t.Fatalf("loose.txt still exists after drifted rollback: err=%v", err)
+		}
+	})
+
+	t.Run("drift true to false keeps dialog open and preserves untracked file", func(t *testing.T) {
+		dir := newTestRepository(t)
+		untrackedPath := filepath.Join(dir, "loose.txt")
+		if err := os.WriteFile(untrackedPath, []byte("keep me\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		kernel := &rollbackPlanRecordingKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+		p := h.openCommit(dir)
+		rollbackDone := i18n.Shared(h.app.language(), "desktop.gitReview.rollbackDone")
+
+		h.app.openRollback(p, []core.GitChange{changeNamed(t, p, "loose.txt")})
+		h.app.setRollbackDeleteAdded(p, true)
+		if !p.review.rollback.plannedDeleteAdded || len(p.review.rollback.plannedSteps) != 1 {
+			t.Fatalf("state after setRollbackDeleteAdded = %+v, want plannedDeleteAdded=true with 1 step", p.review.rollback)
+		}
+		p.review.rollback.deleteAdded = false
+		h.app.runRollback(p)
+		h.settle()
+
+		if calls := kernel.recordedPlanCalls(); !slices.Equal(calls, []bool{false, true, false}) {
+			t.Fatalf("GitRollbackPlan calls = %v, want [false true false]", calls)
+		}
+		if !p.review.rollback.open || p.review.rollback.plannedDeleteAdded || len(p.review.rollback.plannedSteps) != 0 {
+			t.Fatalf("rollback state after drifted false = %+v, want open with plannedDeleteAdded=false and 0 steps", p.review.rollback)
+		}
+		if got := kernel.recordedPrepareCalls(); got != 0 {
+			t.Fatalf("GitRollbackPrepare calls = %d, want 0", got)
+		}
+		for _, n := range h.app.notifications.list {
+			if n.text == rollbackDone {
+				t.Fatalf("unexpected rollbackDone notification: %+v", n)
+			}
+		}
+		got, err := os.ReadFile(untrackedPath)
+		if err != nil || string(got) != "keep me\n" {
+			t.Fatalf("loose.txt = (%q, %v), want preserved content", string(got), err)
+		}
+	})
+}
+
+func TestReviewFailedSanitizesRemoteWorkspaceError(t *testing.T) {
+	dir := newTestRepository(t)
+	logger := &treeRecordingLog{}
+	kernel := &rollbackPlanRecordingKernel{
+		gitKernel:  gitKernel{Client: core.NewClient()},
+		prepareErr: &core.Error{Command: "git.rollbackPrepare", Code: core.CodeProcessFailed, Message: "fatal: /srv/secret-repo/secret.txt failed"},
+	}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+	p := h.openCommit(dir)
+	p.remote = &remoteProject{binding: core.NewRemoteWorkspace(dir, "/srv/secret-repo", nil)}
+	p.review.rollback = rollbackState{
+		open:    true,
+		root:    dir,
+		changes: []core.GitChange{{Path: "changed.txt", Status: " M"}},
+	}
+
+	h.app.runRollback(p)
+	h.settleUntil("remote rollback failure settles", func() bool { return !p.review.rollback.busy && !p.review.rollback.open })
+
+	var found *core.LogEvent
+	for _, ev := range loggedEvents(logger, operationFailedEvent) {
+		if ev.Fields["operation"] == "git_rollback" {
+			evCopy := ev
+			found = &evCopy
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("missing operation_failed(git_rollback), events=%+v", loggedEvents(logger, operationFailedEvent))
+	}
+	loggedMsg := fmt.Sprint(found.Fields["error"])
+	if strings.Contains(loggedMsg, "/srv/secret-repo") || strings.Contains(loggedMsg, "secret.txt") {
+		t.Fatalf("logged remote error leaked host path: %q", loggedMsg)
+	}
+	if !strings.Contains(loggedMsg, "remote request failed") {
+		t.Fatalf("logged remote error = %q, want sanitized remote request failed", loggedMsg)
+	}
+	if found.Fields["error_code"] != string(core.CodeProcessFailed) {
+		t.Fatalf("logged error_code = %v, want %s", found.Fields["error_code"], core.CodeProcessFailed)
+	}
+
+	t.Run("nil project does not panic", func(t *testing.T) {
+		before := failedOpCount(logger, "git_stage")
+		h.app.reviewFailed(nil, "git_stage", &core.Error{Command: "git.stage", Code: core.CodeProcessFailed, Message: "stage failed"})
+		if got := failedOpCount(logger, "git_stage") - before; got != 1 {
+			t.Fatalf("operation_failed(git_stage) delta = %d, want 1", got)
+		}
+	})
+}
+
+func TestNormalizeGitChangesAndRollbackChangesContextAndClone(t *testing.T) {
+	dir := newTestRepository(t)
+	kernel := &rollbackPlanRecordingKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
+	p := h.openCommit(dir)
+
+	t.Run("single item returns cloned slice", func(t *testing.T) {
+		single := []core.GitChange{{Path: "changed.txt", Status: " M"}}
+		cloned, ok := h.app.normalizeGitChanges(p, dir, single)
+		if !ok || len(cloned) != 1 {
+			t.Fatalf("normalizeGitChanges(single) = (%+v, %v), want 1 item", cloned, ok)
+		}
+		cloned[0].Path = "mutated.txt"
+		if single[0].Path != "changed.txt" {
+			t.Fatalf("mutating normalized single slice drifted caller slice: %+v", single)
+		}
+	})
+
+	t.Run("normalizeGitChanges forwards operation context", func(t *testing.T) {
+		wantNorm := core.Origin{Operation: "op-norm", Trigger: "git.norm"}
+		var ok bool
+		h.app.within(operation{id: wantNorm.Operation, trigger: wantNorm.Trigger}, func(a *App) {
+			_, ok = a.normalizeGitChanges(p, dir, []core.GitChange{
+				{Path: "a.txt", Status: " M"},
+				{Path: "b.txt", Status: " M"},
+			})
+		})
+		if !ok {
+			t.Fatal("normalizeGitChanges(two) returned ok=false")
+		}
+		if kernel.normalizeOrigin != wantNorm {
+			t.Fatalf("normalizeGitChanges origin = %+v, want %+v", kernel.normalizeOrigin, wantNorm)
+		}
+	})
+
+	t.Run("rollbackChanges forwards operation context", func(t *testing.T) {
+		wantTargets := core.Origin{Operation: "op-targets", Trigger: "git.targets"}
+		var targetsErr error
+		h.app.within(operation{id: wantTargets.Operation, trigger: wantTargets.Trigger}, func(a *App) {
+			_, targetsErr = a.rollbackChanges(p)
+		})
+		if targetsErr != nil {
+			t.Fatalf("rollbackChanges error: %v", targetsErr)
+		}
+		if kernel.targetsOrigin != wantTargets {
+			t.Fatalf("rollbackChanges origin = %+v, want %+v", kernel.targetsOrigin, wantTargets)
+		}
+	})
 }
