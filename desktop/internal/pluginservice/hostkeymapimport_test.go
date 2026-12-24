@@ -385,7 +385,7 @@ func TestKeymapImportProviderEndToEndAndSnapshotRevocation(t *testing.T) {
 }
 
 func TestKeymapImportProviderRejectsTamperedChunkAndUnnegotiatedProvider(t *testing.T) {
-	t.Run("tampered file before readChunk fails closed", func(t *testing.T) {
+	t.Run("disk mutation after capture preserves snapshot bytes and fails revalidation", func(t *testing.T) {
 		sourceDir := t.TempDir()
 		bindingsPath := filepath.Join(sourceDir, "bindings.json")
 		if err := os.WriteFile(bindingsPath, []byte(`{"bindings":[{"commandID":"navigate.gotoLine","keys":[{"key":"g","modifiers":["meta"]}]}]}`), 0o600); err != nil {
@@ -394,8 +394,21 @@ func TestKeymapImportProviderRejectsTamperedChunkAndUnnegotiatedProvider(t *test
 		service, _ := installKeymapImportFixture(t, keymapImportFixtureConfig{ChunkSize: 16, ModifyFilePath: bindingsPath})
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
-		if _, err := service.ImportKeymapFromProvider(ctx, keymapImportFixturePlugin, "fixture", sourceDir, []string{"navigate.gotoLine"}); err == nil {
-			t.Fatal("expected error when file mutated before readChunk")
+		outcome, err := service.ImportKeymapFromProvider(ctx, keymapImportFixturePlugin, "fixture", sourceDir, []string{"navigate.gotoLine"})
+		if err != nil {
+			t.Fatalf("expected immutable captured snapshot to succeed, got %v", err)
+		}
+		wantIncoming := core.KeymapImportIncoming{
+			Bindings: []core.KeymapImportCommandBindings{{
+				CommandID: "navigate.gotoLine",
+				Keys:      []core.KeymapImportShortcut{{Key: "g", Modifiers: []string{"meta"}}},
+			}},
+		}
+		if !reflect.DeepEqual(outcome.Incoming, wantIncoming) {
+			t.Fatalf("incoming = %#v, want %#v", outcome.Incoming, wantIncoming)
+		}
+		if err := outcome.Revalidate(ctx); !errors.Is(err, ErrKeymapImportSourceChanged) {
+			t.Fatalf("Revalidate after disk mutation = %v, want ErrKeymapImportSourceChanged", err)
 		}
 	})
 
@@ -520,9 +533,36 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 		if _, err := captureKeymapSnapshot(ctx, dirRoot, plan); !errors.Is(err, ErrKeymapImportSourceChanged) {
 			t.Fatalf("symlink subdir err = %v, want ErrKeymapImportSourceChanged", err)
 		}
+
+		// Symlink inside intermediate directory to an entry under keymaps must be refused.
+		midRoot := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(midRoot, "keymaps"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secret, filepath.Join(midRoot, "keymaps", "evil.xml")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := captureKeymapSnapshot(ctx, midRoot, plan); !errors.Is(err, ErrKeymapImportSourceChanged) {
+			t.Fatalf("symlink matched file in subdir err = %v, want ErrKeymapImportSourceChanged", err)
+		}
+
+		// Symlink as intermediate directory for a file probe must be refused by os.OpenRoot.
+		interRoot := t.TempDir()
+		outside := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "f.json"), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(interRoot, "nested")); err != nil {
+			t.Fatal(err)
+		}
+		interPlan := plan
+		interPlan.Recognition = []core.KeymapImportRecognitionProbe{{Kind: "file", Path: "nested/f.json"}}
+		if _, err := matchKeymapRecognition(ctx, interRoot, interPlan.Recognition, interPlan.Limits); !errors.Is(err, ErrKeymapImportSourceChanged) {
+			t.Fatalf("intermediate symlink dir probe err = %v, want ErrKeymapImportSourceChanged", err)
+		}
 	})
 
-	t.Run("limits enforce fileBytes totalBytes chunkBytes and directoryMatches", func(t *testing.T) {
+	t.Run("limits enforce fileBytes totalBytes chunkBytes directoryEntries and directoryMatches", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, "bindings.json"), []byte("1234567890"), 0o600); err != nil {
 			t.Fatal(err)
@@ -549,6 +589,11 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		smallEntries := plan
+		smallEntries.Limits.DirectoryEntries = 2
+		if _, err := captureKeymapSnapshot(ctx, dirRoot, smallEntries); !errors.Is(err, ErrKeymapImportSourceChanged) {
+			t.Fatalf("directoryEntries limit err = %v, want ErrKeymapImportSourceChanged", err)
+		}
 		smallMatches := plan
 		smallMatches.Limits.DirectoryMatches = 2
 		if _, err := captureKeymapSnapshot(ctx, dirRoot, smallMatches); !errors.Is(err, ErrKeymapImportSourceChanged) {
@@ -556,7 +601,7 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 		}
 	})
 
-	t.Run("snapshot store scopes ownership and revokes prior snapshot", func(t *testing.T) {
+	t.Run("snapshot store scopes ownership, revokes prior/session/expired, and validates chunk args", func(t *testing.T) {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, "bindings.json"), []byte(`{"bindings":[]}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -566,6 +611,8 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 		service := openHostService(t)
+		now := time.Now()
+		service.keymapSnapshots.now = func() time.Time { return now }
 		first := &keymapSnapshot{pluginID: "dev.lithe.test.a", sessionID: "s1", providerID: "fixture", root: root, plan: plan, files: files}
 		if err := service.keymapSnapshots.register(first); err != nil {
 			t.Fatal(err)
@@ -586,18 +633,110 @@ func TestKeymapImportSnapshotSecurityProbesAndLimits(t *testing.T) {
 				t.Fatalf("lookup succeeded for wrong scope %+v", bad)
 			}
 		}
+		caller := pluginhost.Caller{PluginID: "dev.lithe.test.a", SessionID: "s1"}
 		smallChunkPlan := plan
 		smallChunkPlan.Limits.ChunkBytes = 4
 		second.plan = smallChunkPlan
-		badChunk, _ := json.Marshal(map[string]any{
-			"snapshotID": second.id, "providerID": "fixture", "fileID": files[0].id, "offset": 0, "maximumBytes": 5,
-		})
-		if _, refusal := service.HostServices.Respond(
-			pluginhost.WithCaller(ctx, pluginhost.Caller{PluginID: "dev.lithe.test.a", SessionID: "s1"}),
-			methodKeymapImportReadChunk,
-			badChunk,
-		); refusal == nil || refusal.Code != CodeInvalidParams {
-			t.Fatalf("oversized chunk refusal = %+v, want %s", refusal, CodeInvalidParams)
+		for _, badReq := range []struct {
+			name string
+			body map[string]any
+			code string
+		}{
+			{"oversized chunk", map[string]any{"snapshotID": second.id, "providerID": "fixture", "fileID": files[0].id, "offset": 0, "maximumBytes": 5}, CodeInvalidParams},
+			{"out of bounds offset", map[string]any{"snapshotID": second.id, "providerID": "fixture", "fileID": files[0].id, "offset": files[0].byteCount + 1, "maximumBytes": 4}, CodeInvalidParams},
+			{"unknown fileID", map[string]any{"snapshotID": second.id, "providerID": "fixture", "fileID": "file-999", "offset": 0, "maximumBytes": 4}, CodeNotFound},
+		} {
+			raw, _ := json.Marshal(badReq.body)
+			if _, refusal := service.HostServices.Respond(pluginhost.WithCaller(ctx, caller), methodKeymapImportReadChunk, raw); refusal == nil || refusal.Code != badReq.code {
+				t.Fatalf("%s refusal = %+v, want %s", badReq.name, refusal, badReq.code)
+			}
+		}
+		// Revoked session refuses subsequent listInputs and clears hasSession.
+		if !service.keymapSnapshots.hasSession("s1") {
+			t.Fatal("expected hasSession true for active snapshot")
+		}
+		service.keymapSnapshots.revokeSession("s1")
+		if service.keymapSnapshots.hasSession("s1") {
+			t.Fatal("expected hasSession false after revokeSession")
+		}
+		listBody, _ := json.Marshal(map[string]any{"snapshotID": second.id, "providerID": "fixture"})
+		if _, refusal := service.HostServices.Respond(pluginhost.WithCaller(ctx, caller), methodKeymapImportListInputs, listBody); refusal == nil || refusal.Code != pluginhost.CodePermissionDenied {
+			t.Fatalf("listInputs after revokeSession refusal = %+v, want %s", refusal, pluginhost.CodePermissionDenied)
+		}
+		// Expired snapshot is purged on lookup.
+		third := &keymapSnapshot{pluginID: "dev.lithe.test.a", sessionID: "s1", providerID: "fixture", root: root, plan: plan, files: files}
+		if err := service.keymapSnapshots.register(third); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(keymapSnapshotTTL + time.Second)
+		if _, ok := service.keymapSnapshots.lookup(third.id, "dev.lithe.test.a", "s1", "fixture"); ok {
+			t.Fatal("expired snapshot remained readable")
+		}
+		// Canceled context returns CodeCancelled during readChunk.
+		fourth := &keymapSnapshot{pluginID: "dev.lithe.test.a", sessionID: "s1", providerID: "fixture", root: root, plan: plan, files: files}
+		if err := service.keymapSnapshots.register(fourth); err != nil {
+			t.Fatal(err)
+		}
+		canceledCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		chunkBody, _ := json.Marshal(map[string]any{"snapshotID": fourth.id, "providerID": "fixture", "fileID": files[0].id, "offset": 0, "maximumBytes": 4})
+		if _, refusal := service.HostServices.Respond(pluginhost.WithCaller(canceledCtx, caller), methodKeymapImportReadChunk, chunkBody); refusal == nil || refusal.Code != pluginhost.CodeCancelled {
+			t.Fatalf("canceled readChunk refusal = %+v, want %s", refusal, pluginhost.CodeCancelled)
 		}
 	})
+
+	t.Run("revalidate preserves context cancellation and path errors strip absolute paths", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "bindings.json"), []byte(`{"bindings":[]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files, err := captureKeymapSnapshot(ctx, root, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canceledCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := revalidateKeymapSnapshot(canceledCtx, root, plan, files); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled revalidate err = %v, want context.Canceled", err)
+		}
+		expiredCtx, expire := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		defer expire()
+		if err := revalidateKeymapSnapshot(expiredCtx, root, plan, files); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("deadline revalidate err = %v, want context.DeadlineExceeded", err)
+		}
+		pathErr := &os.PathError{Op: "open", Path: "/secret/non-home/bindings.json", Err: os.ErrPermission}
+		stripped := stripKeymapPathError("open entry", pathErr)
+		if !errors.Is(stripped, os.ErrPermission) || strings.Contains(stripped.Error(), "/secret/non-home") {
+			t.Fatalf("stripped err = %q (IsErrPermission=%v)", stripped.Error(), errors.Is(stripped, os.ErrPermission))
+		}
+	})
+
+	t.Run("KeymapImportProviders returns planning failure without invoking RecordFailed", func(t *testing.T) {
+		service, _ := installKeymapImportFixture(t, keymapImportFixtureConfig{})
+		recordCalls := 0
+		service.RecordFailed = func(context.Context, error) { recordCalls++ }
+		service.keymapKernel = failingKeymapImportKernel{err: errors.New("plan rejected")}
+		if _, err := service.KeymapImportProviders(ctx); err == nil || !strings.Contains(err.Error(), "plan rejected") {
+			t.Fatalf("err = %v, want plan rejected", err)
+		}
+		if recordCalls != 0 {
+			t.Fatalf("RecordFailed called %d times, want 0", recordCalls)
+		}
+	})
+}
+
+type failingKeymapImportKernel struct {
+	err error
+}
+
+func (f failingKeymapImportKernel) PlanKeymapImportSources(context.Context, json.RawMessage, string) (core.KeymapImportSourcePlan, error) {
+	return core.KeymapImportSourcePlan{}, f.err
+}
+
+func (f failingKeymapImportKernel) DecodeKeymapImport(context.Context, []string, json.RawMessage) (core.KeymapImportIncoming, error) {
+	return core.KeymapImportIncoming{}, f.err
+}
+
+func (f failingKeymapImportKernel) RequestPluginKeymapImport(context.Context, core.PluginKeymapImportRequest) (string, error) {
+	return "", f.err
 }

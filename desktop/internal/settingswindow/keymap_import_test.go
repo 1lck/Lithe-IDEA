@@ -286,6 +286,7 @@ func TestPluginKeymapImportFlowRevalidationAndGuards(t *testing.T) {
 
 	var saved []core.KeymapSchemeResult
 	var logged []string
+	var sawGoToLine bool
 	revalErr := error(nil)
 	importErr := error(nil)
 	selectedDir := t.TempDir()
@@ -299,8 +300,8 @@ func TestPluginKeymapImportFlowRevalidationAndGuards(t *testing.T) {
 		SettingsError: func(op string, err error) {
 			logged = append(logged, op+":"+err.Error())
 		},
-		KeymapImportProviders: func(context.Context) ([]KeymapImportProvider, error) {
-			return []KeymapImportProvider{provider}, nil
+		KeymapImportProviders: func(context.Context) []KeymapImportProvider {
+			return []KeymapImportProvider{provider}
 		},
 		ImportKeymapFromProvider: func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (PluginKeymapImportResult, error) {
 			if importErr != nil {
@@ -308,6 +309,16 @@ func TestPluginKeymapImportFlowRevalidationAndGuards(t *testing.T) {
 			}
 			if pluginID != provider.PluginID || providerID != provider.ProviderID || sourceDir != selectedDir {
 				return PluginKeymapImportResult{}, errors.New("unexpected provider arguments")
+			}
+			sawGoToLine = false
+			for _, id := range commandIDs {
+				if id == shortcuts.GoToLine {
+					sawGoToLine = true
+					break
+				}
+			}
+			if !sawGoToLine {
+				return PluginKeymapImportResult{}, errors.New("commandIDs missing shortcuts.GoToLine")
 			}
 			return PluginKeymapImportResult{
 				Path: sourceDir,
@@ -333,80 +344,131 @@ func TestPluginKeymapImportFlowRevalidationAndGuards(t *testing.T) {
 		t.Fatalf("providers = %+v", w.keyImport.providers)
 	}
 
-	// Switch to the plugin provider and verify folder picker runs and previews bindings.
-	w.keyImport.format = pluginKeymapSource(provider.PluginID, provider.ProviderID)
-	d.pump()
+	// Switch to the plugin provider through the real ui.Select control.
+	sourceLabel := i18n.Shared(i18n.English, "desktop.keymapImport.source")
+	d.click(sourceLabel)
+	d.click(provider.DisplayName)
 	chooseLabel := i18n.Shared(i18n.English, "desktop.keymapImport.chooseFolder")
 	if d.hit(chooseLabel).Disabled {
 		t.Fatalf("folder button %q unexpectedly disabled", chooseLabel)
 	}
-	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) { return selectedDir, nil }
-	w.pickKeymapSource()
-	d.pump()
-	d.until("plugin preview finished", func() bool { return !w.keyImport.busy })
-	if !w.keyImport.ready || w.keyImport.failure != nil || w.keyImport.result.Path != selectedDir {
-		t.Fatalf("preview failed: ready=%v failure=%v path=%q", w.keyImport.ready, w.keyImport.failure, w.keyImport.result.Path)
+
+	// Canceling the folder picker logs nothing and starts no import.
+	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) { return "", app.ErrCanceled }
+	d.click(chooseLabel)
+	if w.keyImport.busy || w.keyImport.failure != nil || len(logged) != 0 {
+		t.Fatalf("cancel dirtied state: busy=%v failure=%v logged=%v", w.keyImport.busy, w.keyImport.failure, logged)
 	}
+
+	// Non-cancel picker error sets ErrSource and logs.
+	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) { return "", errors.New("picker broke") }
+	d.click(chooseLabel)
+	if !errors.Is(w.keyImport.failure, keymapimport.ErrSource) || len(logged) != 1 {
+		t.Fatalf("picker error unexpected: failure=%v logged=%v", w.keyImport.failure, logged)
+	}
+
+	// Valid folder selection runs preview via the real Choose folder button.
+	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) { return selectedDir, nil }
+	d.click(chooseLabel)
+	d.until("plugin preview finished", func() bool { return !w.keyImport.busy && w.keyImport.ready })
+	if w.keyImport.failure != nil || w.keyImport.result.Path != selectedDir || !sawGoToLine {
+		t.Fatalf("preview failed: failure=%v path=%q sawGoToLine=%v", w.keyImport.failure, w.keyImport.result.Path, sawGoToLine)
+	}
+
+	// Switching source through ui.Select clears the existing plugin preview.
+	d.click(sourceLabel)
+	d.click(i18n.Shared(i18n.English, "desktop.keymapImport.idea"))
+	if w.keyImport.ready || w.keyImport.result.Path != "" {
+		t.Fatalf("switching source did not clear plugin preview: ready=%v path=%q", w.keyImport.ready, w.keyImport.result.Path)
+	}
+	d.click(sourceLabel)
+	d.click(provider.DisplayName)
 
 	// Unrecognized error maps to the dedicated localized message.
 	importErr = ErrKeymapImportUnrecognized
-	w.keyImport.ready = false
-	w.pickKeymapSource()
-	d.pump()
-	d.until("unrecognized failure finished", func() bool { return !w.keyImport.busy })
+	d.click(chooseLabel)
+	d.until("unrecognized failure finished", func() bool { return !w.keyImport.busy && w.keyImport.failure != nil })
 	if got, want := w.keymapImportFailure(w.keyImport.failure), i18n.Shared(i18n.English, "desktop.keymapImport.unrecognized"); got != want {
 		t.Fatalf("unrecognized text = %q, want %q", got, want)
 	}
-	importErr = nil
-	w.pickKeymapSource()
-	d.pump()
-	d.until("plugin preview refreshed", func() bool { return !w.keyImport.busy })
 
-	// Late directory picker result after switching source is ignored.
+	// Refresh valid preview.
+	importErr = nil
+	d.click(chooseLabel)
+	d.until("plugin preview refreshed", func() bool { return !w.keyImport.busy && w.keyImport.ready })
+
+	// Late directory picker result after switching source or closing dialog is ignored.
 	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) {
 		w.keyImport.format = "idea"
 		return "/late/provider-dir", nil
 	}
-	w.keyImport.format = pluginKeymapSource(provider.PluginID, provider.ProviderID)
-	w.pickKeymapSource()
+	d.click(chooseLabel)
 	if w.keyImport.busy {
-		t.Fatal("late directory picker result started import")
+		t.Fatal("late directory picker result after format switch started import")
 	}
-
-	// Source change during Apply revalidation fails with ErrChanged without saving.
 	w.keyImport.format = pluginKeymapSource(provider.PluginID, provider.ProviderID)
-	w.keyImport.name.SetText("Plugin Keys")
-	revalErr = errors.New("changed on disk")
-	state, current := w.keymapImportInputs()
-	applyWork := &keymapImportWork{
-		Format:       w.keyImport.format,
-		PluginID:     provider.PluginID,
-		ProviderID:   provider.ProviderID,
-		Name:         "Plugin Keys",
-		PluginResult: w.keyImport.result.PluginResult,
-		State:        state,
-		Current:      current,
-		Apply:        true,
+	d.pump()
+	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) {
+		w.closeKeymapImport()
+		return "/late/closed-dir", nil
 	}
-	if _, err := runKeymapImport(t.Context(), applyWork); !errors.Is(err, keymapimport.ErrChanged) {
-		t.Fatalf("changed source err = %v, want keymapimport.ErrChanged", err)
-	}
-	if len(saved) != 0 {
-		t.Fatal("scheme saved despite failed revalidation")
+	d.click(chooseLabel)
+	if w.keyImport.open || w.keyImport.busy {
+		t.Fatal("late directory picker result after closing dialog started import")
 	}
 
-	// Passing revalidation publishes the new independent scheme.
-	revalErr = nil
-	result, err := runKeymapImport(t.Context(), applyWork)
-	if err != nil {
-		t.Fatalf("apply plugin import failed: %v", err)
+	// Reopen, preview, and test Apply revalidation through the real Apply button.
+	w.openKeymapImport()
+	d.until("plugin providers reloaded", func() bool { return w.keyImport.providersLoaded })
+	d.click(sourceLabel)
+	d.click(provider.DisplayName)
+	openKeymapImportDirectory = func(app.OpenDirectoryOptions) (string, error) { return selectedDir, nil }
+	d.click(chooseLabel)
+	d.until("plugin preview ready for apply", func() bool { return !w.keyImport.busy && w.keyImport.ready })
+	w.keyImport.name.SetText("Plugin Keys")
+	d.pump()
+
+	// Revalidation preserves context.Canceled and context.DeadlineExceeded.
+	for _, ctxErr := range []error{context.Canceled, context.DeadlineExceeded} {
+		revalErr = ctxErr
+		state, current := w.keymapImportInputs()
+		work := &keymapImportWork{
+			Format:       w.keyImport.format,
+			PluginID:     provider.PluginID,
+			ProviderID:   provider.ProviderID,
+			Name:         "Plugin Keys",
+			PluginResult: w.keyImport.result.PluginResult,
+			State:        state,
+			Current:      current,
+			Apply:        true,
+		}
+		if _, err := runKeymapImport(t.Context(), work); !errors.Is(err, ctxErr) {
+			t.Fatalf("revalidation err = %v, want %v", err, ctxErr)
+		}
 	}
-	w.keyImport.request = applyWork
-	w.finishKeymapImport(result, nil)
+
+	// Source change during Apply button click fails with ErrChanged, disables Apply, and saves nothing.
+	applyLabel := i18n.Shared(i18n.English, "desktop.keymapImport.apply")
+	revalErr = errors.New("changed on disk")
+	d.click(applyLabel)
+	d.until("apply failure finished", func() bool { return !w.keyImport.busy && w.keyImport.failure != nil })
+	if !errors.Is(w.keyImport.failure, keymapimport.ErrChanged) || len(saved) != 0 {
+		t.Fatalf("changed source apply unexpected: failure=%v saved=%d", w.keyImport.failure, len(saved))
+	}
+	if !d.hit(applyLabel).Disabled {
+		t.Fatal("apply button remained enabled after ErrChanged")
+	}
+
+	// Refresh preview after source change; passing revalidation publishes the new independent scheme.
+	revalErr = nil
+	d.click(chooseLabel)
+	d.until("plugin preview refreshed for apply", func() bool { return !w.keyImport.busy && w.keyImport.ready })
+	d.click(applyLabel)
+	d.until("apply completed", func() bool { return !w.keyImport.open })
 	if len(saved) != 1 || !reflect.DeepEqual(w.sess.values.Keymap[shortcuts.GoToLine], []string{"ctrl+alt+g"}) {
 		t.Fatalf("plugin import not saved: saved=%d keymap=%+v", len(saved), w.sess.values.Keymap)
 	}
-	if w.keyImport.open || len(logged) == 0 {
-		t.Fatalf("expected closed dialog and logged unrecognized error: open=%v logged=%v", w.keyImport.open, logged)
+	if len(logged) == 0 {
+		t.Fatalf("expected logged errors, got %v", logged)
 	}
 }

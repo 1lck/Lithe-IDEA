@@ -39,8 +39,8 @@ func TestVisualPluginKeymapImport(t *testing.T) {
 			opts := Options{
 				Language: func() i18n.Language { return look.language },
 				Text:     func() *i18n.Messages { return i18n.For(look.language) },
-				KeymapImportProviders: func(context.Context) ([]KeymapImportProvider, error) {
-					return []KeymapImportProvider{provider}, nil
+				KeymapImportProviders: func(context.Context) []KeymapImportProvider {
+					return []KeymapImportProvider{provider}
 				},
 				ImportKeymapFromProvider: func(context.Context, string, string, string, []string) (PluginKeymapImportResult, error) {
 					return PluginKeymapImportResult{

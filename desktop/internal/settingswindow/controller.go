@@ -10,7 +10,6 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"sync"
 	"time"
 
@@ -423,10 +422,10 @@ type PluginKeymapImportResult struct {
 var (
 	// ErrKeymapImportUnrecognized reports that the chosen folder did not match
 	// any recognition probe declared by the selected provider.
-	ErrKeymapImportUnrecognized = errors.New("selected folder is not recognized by this shortcut import provider")
+	ErrKeymapImportUnrecognized = pluginservice.ErrKeymapImportUnrecognized
 	// ErrKeymapImportProviderUnavailable reports that the plugin backend did not
 	// negotiate the requested shortcut import provider.
-	ErrKeymapImportProviderUnavailable = errors.New("plugin did not negotiate this shortcut import provider")
+	ErrKeymapImportProviderUnavailable = pluginservice.ErrKeymapImportProviderUnavailable
 )
 
 // TerminalSettingsSession is an opened native terminal settings view hosted by
@@ -575,8 +574,9 @@ type Options struct {
 	// are required to offer Tools > Terminal.
 	TerminalProviders func(context.Context) ([]TerminalProviderInfo, error)
 	// KeymapImportProviders lists enabled shortcut import providers validated by Core.
-	// It runs off the window thread when the shortcut import dialog opens.
-	KeymapImportProviders func(context.Context) ([]KeymapImportProvider, error)
+	// It runs off the window thread when the shortcut import dialog opens; the callback
+	// owns logging any background enumeration degradation.
+	KeymapImportProviders func(context.Context) []KeymapImportProvider
 	// ImportKeymapFromProvider imports shortcuts from sourceDir through the selected plugin
 	// provider and returns a revalidation callback required before applying.
 	ImportKeymapFromProvider func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (PluginKeymapImportResult, error)

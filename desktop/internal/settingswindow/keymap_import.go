@@ -123,6 +123,9 @@ func runKeymapImport(ctx context.Context, work *keymapImportWork) (keymapImportR
 				return result, keymapimport.ErrChanged
 			}
 			if err = work.PluginResult.Revalidate(ctx); err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return result, err
+				}
 				return result, keymapimport.ErrChanged
 			}
 			result.PluginResult = work.PluginResult
@@ -258,14 +261,11 @@ func (w *window) takeKeymapImportProviders() {
 	if s.providersEffect == nil {
 		return
 	}
-	providers, err, ok := s.providersEffect.Take()
+	providers, _, ok := s.providersEffect.Take()
 	if !ok || !s.open || w.sess.finished.Load() {
 		return
 	}
 	s.providersLoaded = true
-	if err != nil {
-		w.reportEssentialsFailure("keymap_import_providers", err)
-	}
 	if len(providers) > 0 {
 		s.providers = providers
 	}

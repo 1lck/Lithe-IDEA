@@ -34,7 +34,7 @@ func (w *window) openKeymapImport() {
 	s.providersGen++
 	if load := w.ctrl.opts.KeymapImportProviders; load != nil {
 		s.providersEffect = ui.NewEffectKeyed[[]KeymapImportProvider, int](func(ctx context.Context, _ int) ([]KeymapImportProvider, error) {
-			return load(ctx)
+			return load(ctx), nil
 		})
 	} else {
 		s.providersEffect = nil
@@ -193,7 +193,7 @@ func (w *window) keymapImportDialog() {
 					chooseText = i18n.Shared(language, "desktop.keymapImport.chooseFolder")
 				}
 				w.infoButton(helpText)
-				if ui.Button(chooseText).Outline().Disabled(s.busy).Clicked() && !s.busy {
+				if ui.Button(chooseText).Outline().Shrink(0).Disabled(s.busy).Clicked() && !s.busy {
 					ui.After(w.pickKeymapSource)
 				}
 			})

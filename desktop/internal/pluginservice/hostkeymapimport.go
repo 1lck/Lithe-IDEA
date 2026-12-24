@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,8 +108,34 @@ type keymapSnapshotFile struct {
 	id        string
 	path      string
 	byteCount int64
+	data      []byte
 	identity  os.FileInfo
 	digest    [32]byte
+}
+
+type keymapPathlessError struct {
+	op    string
+	cause error
+}
+
+func (e *keymapPathlessError) Error() string {
+	return fmt.Sprintf("shortcut import %s failed: %s", e.op, e.cause)
+}
+
+func (e *keymapPathlessError) Unwrap() error {
+	return e.cause
+}
+
+func stripKeymapPathError(op string, err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, ErrKeymapImportUnrecognized) || errors.Is(err, ErrKeymapImportSourceChanged) {
+		return err
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) && pathErr.Err != nil {
+		return &keymapPathlessError{op: op, cause: pathErr.Err}
+	}
+	return &keymapPathlessError{op: op, cause: err}
 }
 
 type keymapSnapshot struct {
@@ -263,9 +290,6 @@ func (s *Service) KeymapImportProviders(ctx context.Context) ([]KeymapImportProv
 				if ctx.Err() != nil {
 					return nil, errors.Join(append(errs, ctx.Err())...)
 				}
-				if s.RecordFailed != nil {
-					s.RecordFailed(ctx, err)
-				}
 				errs = append(errs, err)
 				continue
 			}
@@ -392,6 +416,8 @@ func (s *Service) ImportKeymapFromProvider(ctx context.Context, pluginID, provid
 	select {
 	case event = <-completed:
 	case <-callCtx.Done():
+		// Revoke snapshot access before waiting up to 5s for backend cancellation.
+		s.keymapSnapshots.revoke(captured.id)
 		cancelCtx, cancelDone := context.WithTimeout(context.WithoutCancel(callCtx), 5*time.Second)
 		defer cancelDone()
 		if err := s.kernel.CancelPluginOperation(cancelCtx, session.Session.ID, opID); err != nil && s.RecordFailed != nil {
@@ -493,14 +519,13 @@ func (s *Service) handleKeymapImportReadChunk(ctx context.Context, params json.R
 	if request.Offset < 0 || request.Offset > file.byteCount || request.MaximumBytes < 1 || request.MaximumBytes > int64(snap.plan.Limits.ChunkBytes) {
 		return nil, failure(CodeInvalidParams, "shortcut import chunk range is out of bounds")
 	}
-	content, opened, digest, err := readVerifiedKeymapFile(ctx, snap.root, file.path, int64(snap.plan.Limits.FileBytes))
-	if err != nil || !os.SameFile(file.identity, opened) || digest != file.digest {
-		return nil, failure(pluginhost.CodeHostFailure, ErrKeymapImportSourceChanged.Error())
+	if err := ctx.Err(); err != nil {
+		return nil, failure(pluginhost.CodeCancelled, err.Error())
 	}
-	end := min(int64(len(content)), request.Offset+request.MaximumBytes)
+	end := min(int64(len(file.data)), request.Offset+request.MaximumBytes)
 	encoded, err := json.Marshal(struct {
 		Data string `json:"data"`
-	}{Data: base64.StdEncoding.EncodeToString(content[request.Offset:end])})
+	}{Data: base64.StdEncoding.EncodeToString(file.data[request.Offset:end])})
 	if err != nil {
 		return nil, failure(pluginhost.CodeHostFailure, err.Error())
 	}
@@ -516,7 +541,7 @@ func validateSelectedKeymapRoot(root string) (os.FileInfo, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrKeymapImportUnrecognized
 		}
-		return nil, err
+		return nil, stripKeymapPathError("stat root", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return nil, ErrKeymapImportUnrecognized
@@ -537,31 +562,40 @@ func validKeymapRelPath(rel string) ([]string, bool) {
 	return parts, true
 }
 
-// resolveNoSymlink walks every segment under root with Lstat and refuses any
-// symlink along the path. It does not reject symlinks above root itself (such
-// as macOS /var -> /private/var).
-func resolveNoSymlink(root, rel string) (string, os.FileInfo, bool, error) {
+// lstatInRoot checks every relative segment under rootHandle using os.Root so
+// symlinks/reparse points in intermediate directories or at the leaf are rejected
+// cross-platform while symlinks above root (such as macOS /var -> /private/var)
+// remain allowed.
+func lstatInRoot(rootHandle *os.Root, rel string) (os.FileInfo, bool, error) {
 	parts, ok := validKeymapRelPath(rel)
 	if !ok {
-		return "", nil, false, ErrKeymapImportSourceChanged
+		return nil, false, ErrKeymapImportSourceChanged
 	}
-	current := root
+	current := ""
 	var info os.FileInfo
-	for _, part := range parts {
-		current = filepath.Join(current, part)
+	for i, part := range parts {
+		if i == 0 {
+			current = part
+		} else {
+			current += "/" + part
+		}
 		var err error
-		info, err = os.Lstat(current)
+		info, err = rootHandle.Lstat(current)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return "", nil, false, nil
+				return nil, false, nil
 			}
-			return "", nil, false, err
+			// os.Root returns an escape error if an intermediate component is a symlink/reparse point.
+			if strings.Contains(err.Error(), "escapes from parent") {
+				return nil, false, ErrKeymapImportSourceChanged
+			}
+			return nil, false, stripKeymapPathError("stat entry", err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return "", nil, false, ErrKeymapImportSourceChanged
+			return nil, false, ErrKeymapImportSourceChanged
 		}
 	}
-	return current, info, true, nil
+	return info, true, nil
 }
 
 func matchKeymapRecognition(ctx context.Context, root string, probes []core.KeymapImportRecognitionProbe, limits core.KeymapImportSourceLimits) (bool, error) {
@@ -571,13 +605,18 @@ func matchKeymapRecognition(ctx context.Context, root string, probes []core.Keym
 	if len(probes) > limits.Probes {
 		return false, ErrKeymapImportUnrecognized
 	}
+	rootHandle, err := os.OpenRoot(root)
+	if err != nil {
+		return false, stripKeymapPathError("open root", err)
+	}
+	defer func() { _ = rootHandle.Close() }() // log-exempt: 关闭只读目录句柄不改变识别结果。
 	for _, probe := range probes {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
 		switch probe.Kind {
 		case "file":
-			_, info, exists, err := resolveNoSymlink(root, probe.Path)
+			info, exists, err := lstatInRoot(rootHandle, probe.Path)
 			if err != nil {
 				return false, err
 			}
@@ -585,7 +624,7 @@ func matchKeymapRecognition(ctx context.Context, root string, probes []core.Keym
 				return true, nil
 			}
 		case "directory":
-			_, info, exists, err := resolveNoSymlink(root, probe.Path)
+			info, exists, err := lstatInRoot(rootHandle, probe.Path)
 			if err != nil {
 				return false, err
 			}
@@ -658,6 +697,11 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 	if len(plan.Inputs) > limits.Selectors {
 		return nil, ErrKeymapImportSourceChanged
 	}
+	rootHandle, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, stripKeymapPathError("open root", err)
+	}
+	defer func() { _ = rootHandle.Close() }() // log-exempt: 关闭只读目录句柄不改变快照结果。
 	var totalBytes int64
 	seen := make(map[string]bool)
 	var files []keymapSnapshotFile
@@ -671,7 +715,7 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 		if len(files) >= limits.Files {
 			return ErrKeymapImportSourceChanged
 		}
-		content, opened, digest, err := readVerifiedKeymapFile(ctx, root, rel, int64(limits.FileBytes))
+		content, opened, digest, err := readVerifiedKeymapFile(ctx, rootHandle, rel, int64(limits.FileBytes))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil
@@ -687,6 +731,7 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 		files = append(files, keymapSnapshotFile{
 			path:      rel,
 			byteCount: size,
+			data:      content,
 			identity:  opened,
 			digest:    digest,
 		})
@@ -702,7 +747,7 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 				return nil, err
 			}
 		case "directory":
-			dirPath, info, exists, err := resolveNoSymlink(root, sel.Path)
+			info, exists, err := lstatInRoot(rootHandle, sel.Path)
 			if err != nil {
 				return nil, err
 			}
@@ -712,20 +757,23 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 			if !info.IsDir() {
 				return nil, ErrKeymapImportSourceChanged
 			}
-			dir, err := os.Open(dirPath)
+			dir, err := rootHandle.Open(sel.Path)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
 				}
-				return nil, err
+				if strings.Contains(err.Error(), "escapes from parent") {
+					return nil, ErrKeymapImportSourceChanged
+				}
+				return nil, stripKeymapPathError("open directory", err)
 			}
 			entries, readErr := dir.ReadDir(limits.DirectoryEntries + 1)
 			closeErr := dir.Close()
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				return nil, readErr
+				return nil, stripKeymapPathError("read directory", readErr)
 			}
 			if closeErr != nil {
-				return nil, closeErr
+				return nil, stripKeymapPathError("close directory", closeErr)
 			}
 			if len(entries) > limits.DirectoryEntries {
 				return nil, ErrKeymapImportSourceChanged
@@ -765,11 +813,11 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 	return files, nil
 }
 
-func readVerifiedKeymapFile(ctx context.Context, root, rel string, maxBytes int64) (content []byte, opened os.FileInfo, digest [32]byte, err error) {
+func readVerifiedKeymapFile(ctx context.Context, rootHandle *os.Root, rel string, maxBytes int64) (content []byte, opened os.FileInfo, digest [32]byte, err error) {
 	if err = ctx.Err(); err != nil {
 		return nil, nil, digest, err
 	}
-	fullPath, before, exists, err := resolveNoSymlink(root, rel)
+	before, exists, err := lstatInRoot(rootHandle, rel)
 	if err != nil {
 		return nil, nil, digest, err
 	}
@@ -779,7 +827,7 @@ func readVerifiedKeymapFile(ctx context.Context, root, rel string, maxBytes int6
 	if !before.Mode().IsRegular() || before.Size() > maxBytes {
 		return nil, nil, digest, ErrKeymapImportSourceChanged
 	}
-	file, err := openKeymapImportFile(fullPath)
+	file, err := openKeymapImportFile(rootHandle, rel)
 	if err != nil {
 		return nil, nil, digest, ErrKeymapImportSourceChanged
 	}
@@ -808,11 +856,23 @@ func readVerifiedKeymapFile(ctx context.Context, root, rel string, maxBytes int6
 
 func revalidateKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImportSourcePlan, expected []keymapSnapshotFile) error {
 	matched, err := matchKeymapRecognition(ctx, root, plan.Recognition, plan.Limits)
-	if err != nil || !matched {
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return ErrKeymapImportSourceChanged
+	}
+	if !matched {
 		return ErrKeymapImportSourceChanged
 	}
 	current, err := captureKeymapSnapshot(ctx, root, plan)
-	if err != nil || len(current) != len(expected) {
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return ErrKeymapImportSourceChanged
+	}
+	if len(current) != len(expected) {
 		return ErrKeymapImportSourceChanged
 	}
 	for i := range expected {

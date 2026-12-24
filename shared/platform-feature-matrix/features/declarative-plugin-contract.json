@@ -15,6 +15,8 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_unix.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_windows.go",
       "desktop/internal/pluginservice/hostkeymapimport_test.go",
       "desktop/internal/workbench/startup.go"
     ]
@@ -28,6 +30,8 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_unix.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_windows.go",
       "desktop/internal/pluginservice/hostkeymapimport_test.go",
       "desktop/internal/workbench/startup.go"
     ]
@@ -41,6 +45,8 @@
       "desktop/internal/plugininstall/plugininstall.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_unix.go",
+      "desktop/internal/pluginservice/hostkeymapimport_open_windows.go",
       "desktop/internal/pluginservice/hostkeymapimport_test.go",
       "desktop/internal/workbench/startup.go"
     ]
