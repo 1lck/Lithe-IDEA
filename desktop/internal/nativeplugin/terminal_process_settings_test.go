@@ -1,4 +1,4 @@
-//go:build darwin && vivahead && cgo
+//go:build vivahead && cgo
 
 package nativeplugin
 
@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -173,10 +172,10 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 	p := openSettingsPage(t, true)
 	pid := p.process().link.command.Process.Pid
 	p.click("Lines")
-	checkTerminal(t, syscall.Kill(pid, syscall.SIGSTOP))
+	checkTerminal(t, pauseProcess(pid))
 	t.Cleanup(func() {
 		// log-exempt: 预期的缺失：the process may have ended with the test.
-		_ = syscall.Kill(pid, syscall.SIGCONT)
+		_ = continueProcess(pid)
 	})
 	field := func() string {
 		hit, err := p.h.Locate("Lines")
@@ -186,7 +185,7 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 	for i, key := range "123456" {
 		checkTerminal(t, p.h.Type(string(key)))
 		if i == 2 {
-			checkTerminal(t, syscall.Kill(pid, syscall.SIGCONT))
+			checkTerminal(t, continueProcess(pid))
 		}
 		checkTerminal(t, p.h.Frame())
 		if want := "50123456"[:3+i]; field() != want {
@@ -201,11 +200,11 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 
 	// The page is slow to get new settings, and hears of the focus on the old page after them.
 	p.click("Add")
-	checkTerminal(t, syscall.Kill(pid, syscall.SIGSTOP))
+	checkTerminal(t, pauseProcess(pid))
 	p.settings.Lines, p.changed = 42, true
 	checkTerminal(t, p.h.Frame())
 	p.click("Lines")
-	checkTerminal(t, syscall.Kill(pid, syscall.SIGCONT))
+	checkTerminal(t, continueProcess(pid))
 	p.until("new value and focus", func() bool { return field() == "42" && p.shows("Typed 42") && p.shows("Focus 1") })
 
 	p.click("Help")
@@ -219,7 +218,7 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 	}
 
 	p.click("Shape")
-	checkTerminal(t, syscall.Kill(pid, syscall.SIGSTOP))
+	checkTerminal(t, pauseProcess(pid))
 	p.click("Underline")
 	for range 10 {
 		checkTerminal(t, p.h.Frame())
@@ -227,7 +226,7 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 			t.Fatalf("the choice was taken back: %q", p.h.Texts())
 		}
 	}
-	checkTerminal(t, syscall.Kill(pid, syscall.SIGCONT))
+	checkTerminal(t, continueProcess(pid))
 	p.until("choice", func() bool {
 		if !p.shows("Underline") {
 			t.Fatalf("the choice was taken back: %q", p.h.Texts())
@@ -271,7 +270,7 @@ func TestTerminalSettingsProcessCrash(t *testing.T) {
 	p.process().crashes.count = terminalMaxCrashes - 1
 	p.click("Crash")
 	p.until("end", func() bool { return p.err != nil })
-	if p.restarts != 3 || !strings.Contains(p.err.Error(), "segmentation fault") || p.process().Mount() == nil {
+	if p.restarts != 3 || !strings.HasSuffix(p.err.Error(), segfaultEnd) || p.process().Mount() == nil {
 		t.Fatal(p.restarts, p.err)
 	}
 }

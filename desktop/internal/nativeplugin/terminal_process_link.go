@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo
 
 package nativeplugin
 
@@ -19,17 +19,14 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/vivaui/viva/capi"
 	"github.com/vivaui/viva/gfx"
-	"golang.org/x/sys/unix"
 )
 
 // The protocol is terminal_process.h's: cgo reads the numbers from there.
@@ -77,9 +74,9 @@ const (
 	procPaintImage  = C.PROC_PAINT_IMAGE
 	procPaintGrid   = C.PROC_PAINT_GRID
 
-	procReadWindow = C.PROC_READ_WINDOW
-	procHeaderSize = C.sizeof_ProcHeader
-	procSocketRoom = 512 << 10
+	procReadWindow  = C.PROC_READ_WINDOW
+	procHeaderSize  = C.sizeof_ProcHeader
+	procChannelRoom = 512 << 10
 
 	terminalStopLimit = 2 * time.Second
 	terminalMaxImages = 256
@@ -91,12 +88,12 @@ var terminalHangLimit = 5 * time.Second
 
 var errTerminalStuck = errors.New("nativeplugin: the terminal process stopped answering")
 
-// terminalLink is one process and the socket to it. The UI thread sends and asks;
+// terminalLink is one process and the channel to it. The UI thread sends and asks;
 // two goroutines do the actual reading and writing, so that a process that is
 // stuck or slow can never hold up the UI thread beyond the limit of a question.
 type terminalLink struct {
 	command *exec.Cmd
-	socket  net.Conn
+	channel io.ReadWriteCloser
 	wake    func()
 	exited  chan struct{} // closed once the process is gone
 	dead    chan struct{} // closed once nothing more will arrive; err says why
@@ -150,36 +147,11 @@ type terminalCell struct {
 }
 
 func startTerminalLink(executable string, wake func()) (*terminalLink, error) {
-	// As in os.Pipe: no process started meanwhile may inherit the descriptors.
-	syscall.ForkLock.RLock()
-	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
-	if err == nil {
-		unix.CloseOnExec(pair[0])
-		unix.CloseOnExec(pair[1])
-	}
-	syscall.ForkLock.RUnlock()
+	command, channel, err := startTerminalCommand(executable, C.PROC_ARGUMENT)
 	if err != nil {
 		return nil, err
 	}
-	ours, theirs := os.NewFile(uintptr(pair[0]), "terminal"), os.NewFile(uintptr(pair[1]), "terminal")
-	for _, fd := range pair {
-		for _, option := range []int{unix.SO_SNDBUF, unix.SO_RCVBUF} {
-			err = errors.Join(err, unix.SetsockoptInt(fd, unix.SOL_SOCKET, option, procSocketRoom))
-		}
-	}
-	socket, connErr := net.FileConn(ours)
-	if err = errors.Join(err, connErr, ours.Close()); err != nil {
-		if socket != nil {
-			err = errors.Join(err, socket.Close())
-		}
-		return nil, errors.Join(err, theirs.Close())
-	}
-	command := exec.Command(executable, C.PROC_ARGUMENT)
-	command.ExtraFiles = []*os.File{theirs} // becomes PROC_SOCKET
-	if err := errors.Join(command.Start(), theirs.Close()); err != nil {
-		return nil, errors.Join(err, socket.Close())
-	}
-	l := &terminalLink{command: command, socket: socket, wake: wake, exited: make(chan struct{}), dead: make(chan struct{}),
+	l := &terminalLink{command: command, channel: channel, wake: wake, exited: make(chan struct{}), dead: make(chan struct{}),
 		queued: make(chan struct{}, 1), answered: make(chan struct{}, 1), images: make(map[uint64]gfx.Bitmap)}
 	l.hang = time.AfterFunc(terminalHangLimit, l.endStuck)
 	l.hang.Stop()
@@ -187,6 +159,11 @@ func startTerminalLink(executable string, wake func()) (*terminalLink, error) {
 		// log-exempt: 同因收尾失败：退出状态由 finish 从 ProcessState 读取并随断开原因一起报告。
 		_ = command.Wait()
 		close(l.exited)
+		// Something the library started may have inherited the other end and keep it open.
+		time.AfterFunc(terminalStopLimit, func() {
+			// log-exempt: 预期的缺失：finish usually closed it long ago.
+			_ = l.channel.Close()
+		})
 	}()
 	go l.write()
 	go l.read()
@@ -210,8 +187,8 @@ func (l *terminalLink) kill() {
 
 // close lets the library stop and ends the process if it does not.
 func (l *terminalLink) close() {
-	// log-exempt: 预期的缺失：the socket may already be closed by finish.
-	_ = l.socket.Close()
+	// log-exempt: 预期的缺失：finish may have closed the channel already.
+	_ = l.channel.Close()
 	go func() {
 		limit := time.NewTimer(terminalStopLimit)
 		defer limit.Stop()
@@ -256,7 +233,7 @@ func (l *terminalLink) send(kind, id uint32, parts ...[]byte) {
 }
 
 // play sends what an earlier process got. Call it before anything else is sent. It is
-// written as it is read, because it can be far more than the socket takes at once.
+// written as it is read, because it can be far more than the channel takes at once.
 func (l *terminalLink) play(replay func(io.Writer) error) {
 	l.outMu.Lock()
 	l.replay = func(w io.Writer) error {
@@ -369,13 +346,13 @@ func (l *terminalLink) write() {
 		l.outMu.Unlock()
 		var err error
 		if replay != nil {
-			err = replay(l.socket)
+			err = replay(l.channel)
 		}
 		if err == nil {
-			_, err = l.socket.Write(data)
+			_, err = l.channel.Write(data)
 		}
 		if err != nil {
-			// log-exempt: 同因收尾失败：the reader sees the same end of the socket and reports it.
+			// log-exempt: 同因收尾失败：the reader sees the same end of the channel and reports it.
 			return
 		}
 		l.outMu.Lock()
@@ -387,7 +364,7 @@ func (l *terminalLink) write() {
 }
 
 func (l *terminalLink) read() {
-	r := bufio.NewReaderSize(l.socket, 16<<10)
+	r := bufio.NewReaderSize(l.channel, 16<<10)
 	var head [procHeaderSize]byte
 	var body []byte
 	for {
@@ -416,7 +393,7 @@ func (l *terminalLink) read() {
 	}
 }
 
-// finish turns the end of the socket into the reason the process ended.
+// finish turns the end of the channel into the reason the process ended.
 func (l *terminalLink) finish(err error) {
 	if errors.Is(err, errTerminalMessage) {
 		l.kill()
@@ -439,14 +416,10 @@ func (l *terminalLink) finish(err error) {
 	case errors.Is(err, errTerminalMessage):
 		l.err = err
 	default:
-		reason := l.command.ProcessState.String()
-		if code := l.command.ProcessState.ExitCode(); code > C.PROC_CRASHED {
-			reason = "signal: " + syscall.Signal(code-C.PROC_CRASHED).String()
-		}
-		l.err = fmt.Errorf("nativeplugin: the terminal process ended: %s", reason)
+		l.err = fmt.Errorf("nativeplugin: the terminal process ended: %s", terminalEnd(l.command.ProcessState))
 	}
-	// log-exempt: 预期的缺失：close may have closed the socket already.
-	_ = l.socket.Close()
+	// log-exempt: 预期的缺失：close may have closed the channel already.
+	_ = l.channel.Close()
 	close(l.dead)
 	l.wake()
 }
@@ -566,8 +539,15 @@ func startTerminalProcess(ctx context.Context, o Options, executable string, wak
 	}
 	request := appendWords(nil, C.PROC_VERSION, uint32(allowed), uint32(required), uint32(len(library)), uint32(len(terminalVivaSymbol)), uint32(len(selection)))
 	answer, ok := l.ask(2*terminalHangLimit, true, open, request, []byte(library), []byte(terminalVivaSymbol), selection)
-	// The image outlives its file name, as in load.
-	err = unstageLibrary(library)
+	if retainMappedSnapshot {
+		go func() {
+			<-l.exited
+			// log-exempt: 预期的缺失：a file that something still reads stays, and SweepSnapshots deletes it at a later start.
+			_ = unstageLibrary(library)
+		}()
+	} else {
+		err = unstageLibrary(library) // the image outlives its file name, as in load
+	}
 	switch {
 	case !ok:
 		l.close()
@@ -636,6 +616,9 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 	if err == nil && (n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256) {
 		err = errors.New("native library SHA-256 mismatch")
 	}
+	if err == nil && retainMappedSnapshot {
+		err = markSnapshot(dst.Name())
+	}
 	if err != nil {
 		return "", errors.Join(err, unstageLibrary(dst.Name()))
 	}
@@ -643,5 +626,9 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 }
 
 func unstageLibrary(name string) error {
-	return errors.Join(removeSnapshot(name), os.Remove(filepath.Dir(name)))
+	err := removeSnapshot(name)
+	if err == nil && retainMappedSnapshot {
+		err = removeSnapshot(name + snapshotMarker)
+	}
+	return errors.Join(err, os.Remove(filepath.Dir(name)))
 }

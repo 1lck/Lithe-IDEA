@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo
 
 /* The desktop's side of a settings page that is drawn in another process: a Viva
  * plugin whose draw makes the calls that process wrote down, so that Viva lays out,

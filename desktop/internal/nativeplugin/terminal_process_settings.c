@@ -1,12 +1,10 @@
-//go:build darwin && cgo
+//go:build cgo
 
 /* One settings page, drawn in the process. Its library declares controls here as it
  * would in the desktop, but the calls are only written down and answered from what the
  * desktop last reported. The desktop makes them for real in terminal_process_page.c. */
 #include "terminal_process_local.h"
 #include "lithe_native_terminal.h"
-
-#include <unistd.h>
 
 enum { MAX_PASSES = 6 };
 #define WAITING UINT32_MAX
@@ -278,7 +276,7 @@ static void take_widget(const ProcWidget *r, const uint8_t *out, uint32_t on_pag
 
 void settings_handle(const ProcHeader *h, const uint8_t *p) {
     uint32_t head[2], n = h->size, at = h->type == PROC_CONFIGURE ? 4 : 8;
-    if ((h->type != PROC_CONFIGURE && h->type != PROC_WIDGETS) || n < at) _exit(64);
+    if ((h->type != PROC_CONFIGURE && h->type != PROC_WIDGETS) || n < at) proc_exit(64);
     memcpy(head, p, at);
     if (dirty && !broken) run(); /* one thing after the other */
     int32_t rc = 0;
@@ -286,10 +284,10 @@ void settings_handle(const ProcHeader *h, const uint8_t *p) {
         rc = settings.configure(instance, p + at, n - at);
     } else while (at < n) {
         ProcWidget r;
-        if (n - at < sizeof r) _exit(64);
+        if (n - at < sizeof r) proc_exit(64);
         memcpy(&r, p + at, sizeof r);
         at += sizeof r;
-        if (r.size > n - at || r.text > n - at - r.size) _exit(64);
+        if (r.size > n - at || r.text > n - at - r.size) proc_exit(64);
         take_widget(&r, p + at, head[1]);
         at += r.size + r.text;
     }

@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build cgo
 
 package nativeplugin
 
@@ -12,13 +12,11 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/window"
-	"golang.org/x/sys/unix"
 )
 
 // What the fixture takes as an order to break, from the shell or the keyboard.
@@ -292,17 +290,17 @@ func TestTerminalProcessCrash(t *testing.T) {
 	}
 }
 
-// A process that dies from a signal makes macOS say that Lithe quit unexpectedly.
+// A process that dies the usual way makes the system say that Lithe quit unexpectedly.
 func TestTerminalProcessCrashIsNoAppCrash(t *testing.T) {
 	s := startProcessTerminal(t)
-	for _, tc := range []struct{ key, signal string }{{fixtureSegfault, "segmentation fault"}, {fixtureAbort, "abort trap"}, {fixtureOverflow, "segmentation fault"}} {
+	for _, tc := range []struct{ key, end string }{{fixtureSegfault, segfaultEnd}, {fixtureAbort, abortEnd}, {fixtureOverflow, overflowEnd}} {
 		s.crashes, s.err = terminalCrashes{}, nil
 		link, last := s.link, s.frame
 		s.keyEvent(gfx.KeyEvent{Text: tc.key})
 		s.until("the picture of a new process", func() bool { return s.frame != last })
 		waitClosed(t, "the process to end", link.dead)
-		if state := link.command.ProcessState; !state.Exited() || !strings.HasSuffix(link.err.Error(), "signal: "+tc.signal) {
-			t.Errorf("want %s: %s, %v", tc.signal, state, link.err)
+		if state := link.command.ProcessState; !state.Exited() || !strings.HasSuffix(link.err.Error(), tc.end) {
+			t.Errorf("want %s: %s, %v", tc.end, state, link.err)
 		}
 	}
 }
@@ -401,28 +399,15 @@ func TestTerminalProcessOutlivesNoDesktop(t *testing.T) {
 			t.Log(lines.Text())
 		}
 	}
-	queue, err := unix.Kqueue()
-	checkTerminal(t, err)
-	defer func() { checkTerminal(t, unix.Close(queue)) }()
-	var exit unix.Kevent_t
-	unix.SetKevent(&exit, pid, unix.EVFILT_PROC, unix.EV_ADD)
-	exit.Fflags = unix.NOTE_EXIT
-	if _, err = unix.Kevent(queue, []unix.Kevent_t{exit}, nil, nil); pid == 0 || err != nil {
-		t.Fatalf("terminal process %d: %v", pid, err)
+	if pid == 0 {
+		t.Fatal("no terminal process")
 	}
+	ended := watchExit(t, pid)
 	checkTerminal(t, desktop.Process.Kill())
 	if err := desktop.Wait(); err == nil {
 		t.Error("the desktop ended by itself")
 	}
-	limit := unix.NsecToTimespec(int64(20 * time.Second))
-	n, err := unix.Kevent(queue, nil, []unix.Kevent_t{exit}, &limit)
-	for errors.Is(err, unix.EINTR) {
-		n, err = unix.Kevent(queue, nil, []unix.Kevent_t{exit}, &limit)
-	}
-	if n != 1 || err != nil {
-		t.Errorf("the terminal process outlived the desktop: %v", err)
-		checkTerminal(t, syscall.Kill(pid, syscall.SIGKILL))
-	}
+	waitClosed(t, "the terminal process to end with the desktop", ended)
 }
 
 func testFrameMessage() []byte {
