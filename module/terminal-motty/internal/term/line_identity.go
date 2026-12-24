@@ -48,7 +48,7 @@ func (t *Terminal) LineIDAt(line uint64) (uint64, bool) {
 	if count == 0 || line < base || line >= base+count {
 		return 0, false
 	}
-	l := t.bufferLine(int(line - base))
+	l := t.bufferMeta(int(line - base))
 	if l == nil || l.id == 0 {
 		return 0, false
 	}
@@ -64,7 +64,7 @@ func (t *Terminal) LineOfID(id uint64) (uint64, bool) {
 	}
 	base, count := t.lineBase(), t.bufferLineCount()
 	for index := 0; index < count; index++ {
-		if l := t.bufferLine(index); l != nil && l.id == id {
+		if l := t.bufferMeta(index); l != nil && l.id == id {
 			return base + uint64(index), true
 		}
 	}
@@ -77,7 +77,7 @@ func (t *Terminal) RetainedLogical(index int) uint64 {
 	if index < 0 || index >= t.bufferLineCount() {
 		return 0
 	}
-	if l := t.bufferLine(index); l != nil {
+	if l := t.bufferMeta(index); l != nil {
 		return l.logical
 	}
 	return 0
@@ -90,7 +90,7 @@ func (t *Terminal) LogicalAt(line uint64) (uint64, bool) {
 	if count == 0 || line < base || line >= base+count {
 		return 0, false
 	}
-	l := t.bufferLine(int(line - base))
+	l := t.bufferMeta(int(line - base))
 	if l == nil || l.logical == 0 {
 		return 0, false
 	}
@@ -106,7 +106,7 @@ func (t *Terminal) FirstLineOfLogical(logical uint64) (uint64, bool) {
 	}
 	base, count := t.lineBase(), t.bufferLineCount()
 	for index := 0; index < count; index++ {
-		if l := t.bufferLine(index); l != nil && l.logical == logical {
+		if l := t.bufferMeta(index); l != nil && l.logical == logical {
 			return base + uint64(index), true
 		}
 	}
@@ -120,7 +120,7 @@ func (t *Terminal) FirstLineOfLogical(logical uint64) (uint64, bool) {
 func (t *Terminal) FirstLineAtOrAfterLogical(logical uint64) (uint64, bool) {
 	base, count := t.lineBase(), t.bufferLineCount()
 	for index := 0; index < count; index++ {
-		if l := t.bufferLine(index); l != nil && l.logical >= logical {
+		if l := t.bufferMeta(index); l != nil && l.logical >= logical {
 			return base + uint64(index), true
 		}
 	}

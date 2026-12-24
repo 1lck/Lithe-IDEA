@@ -104,7 +104,7 @@ func (t *Terminal) ImageRow(lineID uint64) (int, bool) {
 	}
 	top := t.histCount - t.view
 	for index := 0; index < t.histCount; index++ {
-		if t.histAt(index).id == lineID {
+		if t.histLine(index).id == lineID {
 			return index - top, true
 		}
 	}
@@ -128,7 +128,7 @@ func (t *Terminal) mainLineRow(lineID uint64) (int, bool) {
 		}
 	}
 	for index := 0; index < t.histCount; index++ {
-		if t.histAt(index).id == lineID {
+		if t.histLine(index).id == lineID {
 			return index - t.histCount, true
 		}
 	}
@@ -228,7 +228,7 @@ func (t *Terminal) screenRow(lineID uint64) (int, bool) {
 		}
 	}
 	for index := 0; index < t.histCount; index++ {
-		if t.histAt(index).id == lineID {
+		if t.histLine(index).id == lineID {
 			return index - t.histCount, true
 		}
 	}
@@ -248,7 +248,7 @@ func (t *Terminal) screenRowLineID(row int) (uint64, bool) {
 	}
 	index := row + t.histCount
 	if index >= 0 && index < t.histCount {
-		return t.histAt(index).id, true
+		return t.histLine(index).id, true
 	}
 	return 0, false
 }

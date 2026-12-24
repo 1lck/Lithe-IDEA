@@ -115,7 +115,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 22, 9, 51, 28]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 22, 9, 51, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);

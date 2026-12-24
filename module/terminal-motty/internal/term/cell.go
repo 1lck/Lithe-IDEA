@@ -81,6 +81,7 @@ type Mark struct {
 // line is one row of the grid or of the scrollback.
 type line struct {
 	cells      []Cell
+	packed     []byte // the cells of a line in the history; see packed.go
 	marks      []Mark
 	hyperlinks *[]uint32 // nil until this line receives OSC 8 text
 	id         uint64

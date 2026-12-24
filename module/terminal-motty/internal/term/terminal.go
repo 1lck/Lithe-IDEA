@@ -17,17 +17,16 @@ const (
 // DefaultScrollback is the number of lines kept above the screen.
 const DefaultScrollback = 5000
 
-// A scrollback line costs the same whatever its age: its cells, its combining
-// marks and its hyperlink slots. The byte budget keeps a hostile or
+// A scrollback line costs the same whatever its age: its packed cells, its
+// combining marks and its hyperlink slots. The byte budget keeps a hostile or
 // pathologically wide stream from turning the line limit into unbounded memory,
 // while scaling with the configured scrollback limit so wide desktop terminals
 // still retain the full line count the user asked for.
 const (
 	minHistoryBytes        = 16 << 20
-	historyBytesPerLine    = 10 << 10 // ~600 columns of cells + overhead (or ~500 with links)
+	historyBytesPerLine    = 10 << 10 // ~600 columns that all differ in style
 	maxDefaultHistoryBytes = 1 << 30  // holds the largest choice at ~600 columns
-	historyLineOverhead    = 112      // the line struct, its slice headers and allocator slack
-	historyCellBytes       = 16       // Cell
+	historyLineOverhead    = 128      // the line struct, its slice headers and allocator slack
 	historyMarkBytes       = 8        // Mark
 	historyLinkBytes       = 4        // one uint32 element of a line's hyperlink slice
 	historyLinkOverhead    = 24       // that slice's header and allocation
@@ -181,7 +180,10 @@ type Terminal struct {
 	histCount  int
 	histBytes  int
 	histMax    int
-	histBudget int    // an explicit byte budget; 0 follows the line limit, see historyBudget
+	histBudget int     // an explicit byte budget; 0 follows the line limit, see historyBudget
+	thawed     []*line // history lines that hold their cells, see packed.go
+	packing    []byte
+	spareCells []Cell
 	histSpare  *line  // an evicted line to reuse, so a budget-bound history does not allocate per line
 	view       int    // how many lines the view is scrolled back
 	scrolled   uint64 // lines ever pushed into history, kept or dropped
@@ -519,10 +521,10 @@ func (t *Terminal) SetScrollbackLimit(limit int) {
 	kept := make([]*line, limit)
 	start := t.histCount - count
 	for i := 0; i < count; i++ {
-		kept[i] = t.histAt(start + i)
+		kept[i] = t.histLine(start + i)
 	}
 	for i := 0; i < start; i++ {
-		l := t.histAt(i)
+		l := t.histLine(i)
 		if t.images != nil {
 			t.images.dropLine(l.id)
 		}
@@ -606,13 +608,16 @@ func (t *Terminal) lineAt(i int) *line {
 	return t.scr.lines[k-t.histCount]
 }
 
-func (t *Terminal) histAt(i int) *line { return t.hist[(t.histHead+i)%len(t.hist)] }
+// histLine is line i of the history, without its cells: they are packed.
+func (t *Terminal) histLine(i int) *line { return t.hist[(t.histHead+i)%len(t.hist)] }
 
-// lineHistoryBytes is what one line costs the history budget: its cell and mark
-// backing arrays, its hyperlink slots and the line struct itself. len, not cap,
+func (t *Terminal) histAt(i int) *line { return t.thaw(t.histLine(i)) }
+
+// lineHistoryBytes is what one line costs the history budget: its packed cells,
+// its marks, its hyperlink slots and the line struct itself. len, not cap,
 // would undercount the allocator's size class, so cap is what is counted.
 func lineHistoryBytes(l *line) int {
-	bytes := historyLineOverhead + cap(l.cells)*historyCellBytes + cap(l.marks)*historyMarkBytes
+	bytes := historyLineOverhead + cap(l.packed) + cap(l.marks)*historyMarkBytes
 	if l.hyperlinks != nil {
 		bytes += historyLinkOverhead + cap(*l.hyperlinks)*historyLinkBytes
 	}
@@ -623,7 +628,7 @@ func lineHistoryBytes(l *line) int {
 func (t *Terminal) historyBytes() int {
 	bytes := 0
 	for i := 0; i < t.histCount; i++ {
-		bytes += lineHistoryBytes(t.histAt(i))
+		bytes += lineHistoryBytes(t.histLine(i))
 	}
 	return bytes
 }
@@ -953,11 +958,11 @@ func (l *line) historyUsed(limit int) int {
 	return used
 }
 
-// historyCellCapExcess reports whether a slice of capacity have is too
-// oversized for need cells to be kept in history without inflating the byte
+// historyCapExcess reports whether a slice of capacity have is too oversized
+// for need elements to be kept in history without inflating the byte
 // budget. The slack accommodates Go's allocator size-class rounding and minor
 // line-length jitter so steady-width recycling still allocates nothing.
-func historyCellCapExcess(have, need int) bool {
+func historyCapExcess(have, need int) bool {
 	if need == 0 {
 		return have > 32
 	}
@@ -990,20 +995,7 @@ func (t *Terminal) pushHistory(l *line) {
 	} else {
 		dst = &line{}
 	}
-	if used == 0 {
-		if historyCellCapExcess(cap(dst.cells), 0) {
-			dst.cells = nil
-		} else {
-			dst.cells = dst.cells[:0]
-		}
-	} else {
-		if cap(dst.cells) < used || historyCellCapExcess(cap(dst.cells), used) {
-			dst.cells = make([]Cell, used)
-		}
-		dst.cells = dst.cells[:used]
-		copy(dst.cells, l.cells[:used])
-	}
-	dst.used = used
+	t.store(dst, l.cells[:used])
 	if len(l.marks) == 0 {
 		dst.marks = nil
 	} else {
@@ -1039,7 +1031,7 @@ func (t *Terminal) popHistory() *line {
 	if t.histCount == 0 {
 		t.histHead = 0
 	}
-	l := &line{cells: append([]Cell(nil), h.cells...), marks: append([]Mark(nil), h.marks...),
+	l := &line{cells: unpackCells(make([]Cell, 0, max(h.used, t.cols)), h.packed), marks: append([]Mark(nil), h.marks...),
 		wrapped: h.wrapped, id: h.id, logical: h.logical, version: h.version, at: h.at}
 	if h.hyperlinks != nil {
 		links := append([]uint32(nil), (*h.hyperlinks)...)
@@ -1054,13 +1046,13 @@ func (t *Terminal) popHistory() *line {
 func (t *Terminal) clearHistory() {
 	if t.images != nil {
 		for i := 0; i < t.histCount; i++ {
-			t.images.dropLine(t.histAt(i).id)
+			t.images.dropLine(t.histLine(i).id)
 		}
 	}
 	// The cleared lines leave from the oldest end in order, like dropOldest's
 	// do, so the logical line numbers keep counting past them the same way.
 	for i := 0; i < t.histCount; i++ {
-		t.noteDropped(t.histAt(i))
+		t.noteDropped(t.histLine(i))
 	}
 	t.logicalNumbers.valid = false
 	clear(t.hist)
@@ -1136,6 +1128,7 @@ func (t *Terminal) Resize(cols, rows int) {
 	if cols == t.cols && rows == t.rows {
 		return
 	}
+	t.release(0)
 	oldCols := t.cols
 	t.cols = cols
 	if cols != oldCols {
@@ -1458,8 +1451,9 @@ func (t *Terminal) Text() string {
 // breaks are preserved; trailing empty rows are omitted. Concealed cells are
 // exported as spaces rather than leaking their contents.
 func (t *Terminal) AppendRetainedText(dst []byte) []byte {
-	start := len(dst)
+	start, thawed := len(dst), len(t.thawed)
 	for index := 0; index < t.bufferLineCount(); index++ {
+		t.release(thawed)
 		line := t.bufferLine(index)
 		lineStart := len(dst)
 		mark := 0
@@ -1526,7 +1520,7 @@ func (t *Terminal) LineID(line uint64) (uint64, bool) {
 	if line < base || line-base >= uint64(t.bufferLineCount()) {
 		return 0, false
 	}
-	return t.bufferLine(int(line - base)).id, true
+	return t.bufferMeta(int(line - base)).id, true
 }
 
 // clockNow is the time stamped on lines written by the current Write. Asking

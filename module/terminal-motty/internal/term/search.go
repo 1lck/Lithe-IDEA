@@ -193,7 +193,9 @@ func (t *Terminal) search(query string, options SearchOptions, first, last int, 
 		matched = prefix[matched-1]
 	}
 
+	thawed := len(t.thawed)
 	for lineIndex := first; lineIndex < last; lineIndex++ {
+		t.release(thawed)
 		line := t.bufferLine(lineIndex)
 		used := retainedLineUsedCells(line)
 		mark := 0
@@ -275,7 +277,9 @@ func (t *Terminal) searchCompiled(query string, options SearchOptions, first, la
 		ends = append(ends, end)
 	}
 
+	thawed := len(t.thawed)
 	for lineIndex := first; lineIndex < last; lineIndex++ {
+		t.release(thawed)
 		line := t.bufferLine(lineIndex)
 		used := retainedLineUsedCells(line)
 		mark := 0
@@ -347,12 +351,15 @@ func (t *Terminal) bufferLineCount() int {
 	return t.histCount + len(t.main.lines)
 }
 
-func (t *Terminal) bufferLine(index int) *line {
+func (t *Terminal) bufferLine(index int) *line { return t.thaw(t.bufferMeta(index)) }
+
+// bufferMeta is bufferLine for a caller that does not look at the cells.
+func (t *Terminal) bufferMeta(index int) *line {
 	if t.onAlt {
 		return t.alt.lines[index]
 	}
 	if index < t.histCount {
-		return t.histAt(index)
+		return t.histLine(index)
 	}
 	return t.main.lines[index-t.histCount]
 }

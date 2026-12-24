@@ -183,7 +183,7 @@ func (t *Terminal) hasLine(id uint64) bool {
 		}
 	}
 	for index := 0; index < t.histCount; index++ {
-		if t.histAt(index).id == id {
+		if t.histLine(index).id == id {
 			return true
 		}
 	}

@@ -28,7 +28,7 @@ func (t *Terminal) Links(dst []Link, limit int) ([]Link, bool) {
 
 // linkGroupStart is the first line of the soft-wrapped group that holds line.
 func (t *Terminal) linkGroupStart(line int) int {
-	for line > 0 && t.bufferLine(line-1).wrapped {
+	for line > 0 && t.bufferMeta(line-1).wrapped {
 		line--
 	}
 	return line
@@ -37,7 +37,7 @@ func (t *Terminal) linkGroupStart(line int) int {
 // linkGroupEnd is one past the last line of the group that holds line.
 func (t *Terminal) linkGroupEnd(line int) int {
 	total := t.bufferLineCount()
-	for line < total && t.bufferLine(line).wrapped {
+	for line < total && t.bufferMeta(line).wrapped {
 		line++
 	}
 	return min(line+1, total)
