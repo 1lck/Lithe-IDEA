@@ -61,6 +61,10 @@ type agentSidebarHunk struct {
 // under the chat moves while the agent works.
 func agentSidebarDiffSettled(conversation *agentConversation) bool {
 	t := conversation.transcript
+	if conversation.rest != nil {
+		// The CLI comes and goes without the agent working (agents_rest.go).
+		return !conversation.continuing
+	}
 	if t.More {
 		return false
 	}

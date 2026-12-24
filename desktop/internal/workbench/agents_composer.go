@@ -145,13 +145,13 @@ func (a *App) agentComposerKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Key == gfx.KeyEnter && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl) != 0 {
 		a.dismissAgentComposer(conversation)
 		switch {
-		case conversation.transcript.Live() && conversation.canSendPrompt():
+		case (conversation.transcript.Live() || conversation.rest != nil) && conversation.canSendPrompt():
 			a.sendPrompt(a.project, conversation, surfaceShortcut)
 		case conversation.transcript.Live() && conversation.canInput("steer"):
 			a.sendAgentInput(a.project, conversation, "steer", surfaceShortcut)
 		case conversation.transcript.Live() && conversation.canInput("queue"):
 			a.sendAgentInput(a.project, conversation, "queue", surfaceShortcut)
-		case !conversation.transcript.Live():
+		case !conversation.transcript.Live() && conversation.rest == nil:
 			a.continueConversation(a.project, conversation, surfaceShortcut)
 		}
 		return gfx.EventResult{Handled: true, Repaint: true}
@@ -204,6 +204,9 @@ func (a *App) updateAgentComposer(p *project, conversation *agentConversation, f
 		return
 	}
 	textChanged := st.text != draft
+	if st.initialized && textChanged && focused {
+		a.wakeForInput(p, conversation)
+	}
 	st.initialized, st.text, st.cursor, st.session = true, draft, cursor, session
 	st.focused, st.composing = focused, composing
 	st.reported, st.attached = slices.Clone(reported), slices.Clone(conversation.attachments)

@@ -13,6 +13,7 @@ type StoredWorkbenchPreferences struct {
 	TerminalCursorShape     string `json:"terminalCursorShape"`
 	TerminalCursorThickness string `json:"terminalCursorThickness"`
 	AgentAlertsMode         string `json:"agentAlertsMode"`
+	AgentIdleMinutes        string `json:"agentIdleMinutes"`
 }
 
 // PreferenceLimit is an effective limit, its reset value and inclusive bounds.
@@ -37,6 +38,7 @@ type WorkbenchPreferences struct {
 	TerminalCursorShape     PreferenceChoice `json:"terminalCursorShape"`
 	TerminalCursorThickness PreferenceChoice `json:"terminalCursorThickness"`
 	AgentAlertsMode         PreferenceChoice `json:"agentAlertsMode"`
+	AgentIdleMinutes        PreferenceChoice `json:"agentIdleMinutes"`
 }
 
 // ResolveWorkbenchPreferences asks Core for effective settings and defaults.

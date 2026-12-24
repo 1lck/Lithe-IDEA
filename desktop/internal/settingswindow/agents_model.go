@@ -11,6 +11,13 @@ const (
 	AgentAlertsToast = "toast"
 )
 
+// AgentIdleNever keeps the agent CLI of an unused conversation running; the other choices Core
+// knows are how many minutes a conversation stays unused before its CLI is closed.
+const AgentIdleNever = "off"
+
+// agentIdleChoices are the choices in the order the page lists them.
+var agentIdleChoices = []string{"5", "15", "30", "60", AgentIdleNever}
+
 // AI provider API key storage modes configured under Settings › AI › Agents.
 const (
 	// ProviderKeyStorageFile keeps global AI provider API keys in an owner-only file in Lithe's
@@ -44,6 +51,9 @@ type AgentSessionsState struct {
 	// AlertsMode controls how background Agent sessions notify the user when waiting for
 	// permission approval or an answer (AgentAlertsPanelOnly, AgentAlertsIndicators, AgentAlertsToast).
 	AlertsMode string
+	// IdleMinutes is how long a conversation stays unused before its agent CLI is closed, or
+	// AgentIdleNever.
+	IdleMinutes string
 	// VersionCheck says the AI management window asks the agents' plugins for the newest
 	// version of each CLI when its Agents page opens. It is on until the user turns it off.
 	VersionCheck bool
@@ -81,6 +91,8 @@ type AgentSessionsLoader interface {
 	// SetAlertsMode saves how background Agent conversations notify the user when waiting
 	// for permission approval or an answer.
 	SetAlertsMode(mode string)
+	// SetIdleMinutes saves how long a conversation stays unused before its agent CLI is closed.
+	SetIdleMinutes(minutes string)
 	// SetVersionCheck saves whether the AI management window checks the newest CLI versions
 	// when its Agents page opens; the page then shows what Core kept of an earlier check.
 	SetVersionCheck(on bool)

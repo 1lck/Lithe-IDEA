@@ -262,6 +262,13 @@ type agentConversation struct {
 	resumed  bool
 	history  *agentRecord
 	resumeID string
+	// rest is set while the conversation's CLI rests or comes back from it, usedAt when the user or
+	// the agent last did something in it, restAfter when Core may be asked again after it kept the
+	// CLI running, and rested what the last CLI reported about its work, shown until the resumed one
+	// reports its own (agents_rest.go).
+	rest              *agentRest
+	usedAt, restAfter time.Time
+	rested            *agents.Header
 	// sendWhenReady sends the prompt field as soon as the conversation takes a prompt: the
 	// message typed under a recorded session, which resumed the session to be sent. It stays set
 	// until sendReadyPrompts sends it.
@@ -323,8 +330,13 @@ type agentShownRow struct {
 }
 
 // shownValue is the value the conversation shows for setting: the user's pick on its way,
-// else the value in force.
+// else the value in force, or the one a rest puts back.
 func (conversation *agentConversation) shownValue(setting *agents.ConfigOption) string {
+	if conversation.rest != nil {
+		if value, ok := conversation.rest.restore.Value(setting.ID); ok {
+			return value
+		}
+	}
 	if picked, ok := conversation.picks[setting.ID]; ok {
 		return picked
 	}
@@ -1039,7 +1051,7 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 		a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.startFailed", map[string]string{"agent": agent.DisplayName, "reason": a.agentFailure(err)}))
 		return
 	}
-	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed}
+	conversation := &agentConversation{agent: agent, transcript: agents.NewTranscript(session, agent.PluginID, agent.AgentID), seen: probe, resumed: resumed, usedAt: a.now()}
 	v.conversations = append(v.conversations, conversation)
 	a.trimConversations(p, conversation)
 	if !inEditor {
@@ -1063,11 +1075,12 @@ func (a *App) finishConversationStart(p *project, agent agents.CatalogAgent, ses
 // at most maxAgentConversations. It never takes out keep, a conversation that still runs, or one
 // that is being resumed: dropping those would leave a CLI process running with nothing showing
 // it, so the window holds more than the bound while they all run, and Core bounds how many run.
+// One that rests did not end for the user and stays too.
 func (a *App) trimConversations(p *project, keep *agentConversation) {
 	v := &a.agentsView
 	for len(v.conversations) > maxAgentConversations {
 		at := slices.IndexFunc(v.conversations, func(each *agentConversation) bool {
-			return each != keep && !each.transcript.Live() && !each.continuing
+			return each != keep && !each.transcript.Live() && !each.continuing && each.rest == nil
 		})
 		if at < 0 {
 			return
@@ -1278,6 +1291,7 @@ func (a *App) applyAgentEvents(p *project, batch agents.EventBatch, err error) {
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
+		a.tendAgentRests(p)
 		a.publishCLIRecoveries(p, batch.Projections)
 		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
@@ -1324,7 +1338,8 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		t := c.transcript
 		working, known := t.ActiveTurn != 0, t.AgentSessionID != ""
 		if t.Install(update) {
-
+			c.keepRestedHeader()
+			c.usedAt = now
 			if (working && t.ActiveTurn == 0) || (!known && t.AgentSessionID != "" && c.resumed) {
 				c.titleWanted = true
 			}
@@ -1367,6 +1382,9 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 		if event.Event.Kind == "configOptions" {
 			// The backend reports what is in force after it applied or refused a pick.
 			conversation.picks = nil
+			if conversation.rest != nil {
+				conversation.rest.reported = true
+			}
 		}
 	}
 	for session := range batch.Projections {
@@ -1419,10 +1437,14 @@ func (v *agentsState) conversation(session string) *agentConversation {
 
 // canSendPrompt reports whether the conversation takes a prompt now: it runs, no turn is in
 // progress, no request is on its way, no pasted picture is still being saved, and the prompt has
-// words or attachments.
+// words or attachments. One that rests takes it too, and sends it once its CLI is back.
 func (conversation *agentConversation) canSendPrompt() bool {
 	t := conversation.transcript
-	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0 &&
+	ready := t.CanPrompt
+	if conversation.rest != nil {
+		ready = !conversation.continuing
+	}
+	return ready && t.ReadyForPrompt() && !conversation.busy && conversation.pasting == 0 && len(conversation.composer.pendingFiles) == 0 &&
 		(strings.TrimSpace(conversation.prompt) != "" || len(conversation.attachments) > 0)
 }
 
@@ -1432,7 +1454,7 @@ func (conversation *agentConversation) canInput(mode string) bool {
 		return conversation.canSendPrompt()
 	}
 	t := conversation.transcript
-	if !t.Live() || t.Interaction == nil || conversation.busy || conversation.pasting != 0 || len(conversation.composer.pendingFiles) != 0 ||
+	if !t.Live() || conversation.rest != nil || t.Interaction == nil || conversation.busy || conversation.pasting != 0 || len(conversation.composer.pendingFiles) != 0 ||
 		(strings.TrimSpace(conversation.prompt) == "" && len(conversation.attachments) == 0) {
 		return false
 	}
@@ -1470,6 +1492,10 @@ func (a *App) sendPrompt(p *project, conversation *agentConversation, surface ac
 	if conversation == nil || !conversation.canSendPrompt() {
 		return
 	}
+	if conversation.rest != nil {
+		a.sendAfterRest(p, conversation, surface)
+		return
+	}
 	a.submitPrompt(p, conversation, "agents.prompt", surface, strings.TrimSpace(conversation.prompt), conversation.attachments, true)
 }
 
@@ -1487,13 +1513,18 @@ func (conversation *agentConversation) lastPrompt() int {
 
 // canRegenerate reports whether the prompt at index prompt can be sent again: the session runs,
 // no turn is in progress, no request is on its way, Core gave the prompt its turn, and the
-// transcript keeps the whole prompt, so the agent gets what the user sent.
+// transcript keeps the whole prompt, so the agent gets what the user sent. One that rests sends it
+// once its CLI is back.
 func (conversation *agentConversation) canRegenerate(prompt int) bool {
 	t := conversation.transcript
 	if prompt < 0 || prompt >= len(t.Entries) {
 		return false
 	}
-	return t.CanPrompt && t.ReadyForPrompt() && !conversation.busy && t.Entries[prompt].Retryable && t.Entries[prompt].Serial == t.Opening
+	ready := t.CanPrompt
+	if conversation.rest != nil {
+		ready = !conversation.continuing
+	}
+	return ready && t.ReadyForPrompt() && !conversation.busy && t.Entries[prompt].Retryable && t.Entries[prompt].Serial == t.Opening
 }
 
 // regenerate sends the last prompt again, with its attachments, for a new reply after the turn's.
@@ -1505,6 +1536,10 @@ func (a *App) regenerate(p *project, conversation *agentConversation, serial uin
 	}
 	prompt := conversation.lastPrompt()
 	if !conversation.canRegenerate(prompt) || conversation.transcript.Entries[prompt].Serial != serial {
+		return
+	}
+	if conversation.rest != nil {
+		a.regenerateAfterRest(p, conversation, serial)
 		return
 	}
 	entry := conversation.transcript.Entries[prompt]
@@ -1542,6 +1577,7 @@ func (a *App) submitInput(p *project, conversation *agentConversation, action st
 		a.dismissAgentComposer(conversation)
 	}
 	conversation.busy, conversation.sentAt = true, a.now()
+	conversation.usedAt = conversation.sentAt
 	if conversation.firstLine == "" {
 		conversation.firstLine = agentFirstLine(text)
 		if conversation.firstLine == "" && len(attachments) > 0 {
@@ -1663,7 +1699,7 @@ func (a *App) answerPermission(p *project, conversation *agentConversation, perm
 // the value in force.
 func (a *App) setAgentOption(p *project, conversation *agentConversation, setting, value string) {
 	t := conversation.transcript
-	if !t.Live() {
+	if !t.Live() && conversation.rest == nil {
 		return
 	}
 	at := slices.IndexFunc(t.ConfigOptions, func(option agents.ConfigOption) bool { return option.ID == setting })
@@ -1674,6 +1710,13 @@ func (a *App) setAgentOption(p *project, conversation *agentConversation, settin
 		return
 	}
 	a.performed("agents.setConfigOption", surfaceButton)
+	if rest := conversation.rest; rest != nil {
+		// The pick replaces the value the rest puts back.
+		rest.restore.Want(setting, t.ConfigOptions[at].Name, value)
+		rest.op = a.op
+		a.wakeForInput(p, conversation)
+		return
+	}
 	if conversation.picks == nil {
 		conversation.picks = map[string]string{}
 	}
@@ -1730,11 +1773,17 @@ func (a *App) closeConversation(p *project, conversation *agentConversation) {
 	}
 	a.forgetConversation(p, conversation)
 	a.performed("agents.close", surfaceButton)
-	if !conversation.transcript.Live() {
+	resting := conversation.rest != nil && conversation.rest.phase < agentResting
+	if !conversation.transcript.Live() || (resting && conversation.rest.phase == agentRestLeaving) {
 		return
 	}
 	a.agentCall(p, "agents_close", func(ctx context.Context, kernel *agents.Client, session string) error {
-		return kernel.Close(ctx, session)
+		err := kernel.Close(ctx, session)
+		if resting && err != nil && agentSessionGone(err) {
+			// Core ended the idle session before this request reached it.
+			return nil
+		}
+		return err
 	}, conversation)
 }
 
@@ -1771,7 +1820,7 @@ func (a *App) closeAgentSessions(p *project) {
 	var sessions []string
 	for _, conversation := range conversations {
 		a.dismissAgentComposer(conversation)
-		if conversation.transcript.Live() {
+		if conversation.transcript.Live() && (conversation.rest == nil || conversation.rest.phase != agentRestLeaving) {
 			sessions = append(sessions, conversation.transcript.Session)
 		}
 	}
@@ -1938,12 +1987,12 @@ func (v *agentsState) sessionReadingOffered() bool {
 	return slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions })
 }
 
-// resumedConversation is the running conversation that resumed the recorded session, nil when
-// none does.
+// resumedConversation is the running or resting conversation that resumed the recorded session,
+// nil when none does.
 func (a *App) resumedConversation(pluginID, agentID, sessionID string) *agentConversation {
 	for _, conversation := range a.agentsView.conversations {
 		if conversation.agent.PluginID == pluginID && conversation.agent.AgentID == agentID &&
-			conversation.transcript.Live() && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
+			(conversation.transcript.Live() || conversation.rest != nil) && (conversation.resumeID == sessionID || conversation.transcript.AgentSessionID == sessionID) {
 			return conversation
 		}
 	}

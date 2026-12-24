@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -16,6 +17,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
+
+// userOnlyAgentCommands are the commands Core refuses outside of a user action.
+var userOnlyAgentCommands = map[string]bool{
+	"agents.start": true, "agents.prompt": true, "agents.setConfigOption": true,
+	"agents.cancel": true, "agents.respondPermission": true,
+}
 
 // agentCore answers the agents commands with canned JSON, or refuses those failures names, and
 // records the commands it got with their arguments.
@@ -39,6 +46,9 @@ func (f *agentCore) Execute(ctx context.Context, command string, args, result an
 	f.mu.Unlock()
 	if failure != nil {
 		return failure
+	}
+	if userOnlyAgentCommands[command] && core.OriginOf(ctx) == (core.Origin{}) {
+		return errors.New("only the user can " + command)
 	}
 	if result == nil {
 		return nil

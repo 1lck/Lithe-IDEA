@@ -45,7 +45,7 @@ func (w *window) agentsPage() {
 			})
 		}
 		stored := w.storedWorkbenchPreferences()
-		stored.AgentAlertsMode = st.AlertsMode
+		stored.AgentAlertsMode, stored.AgentIdleMinutes = st.AlertsMode, st.IdleMinutes
 		if prefs, ok := w.resolveWorkbenchPreferences(stored); ok {
 			w.card(i18n.Shared(lang, "desktop.agents.settings.alertsTitle"), i18n.Shared(lang, "desktop.agents.settings.alertsHelp"), func() {
 				mode := prefs.AgentAlertsMode.Value
@@ -66,6 +66,27 @@ func (w *window) agentsPage() {
 					if ui.Select(&mode, modes, modeLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
 						// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
 						loader.SetAlertsMode(mode)
+					}
+				})
+			})
+			w.card(i18n.Shared(lang, "desktop.agents.settings.idleTitle"), i18n.Shared(lang, "desktop.agents.settings.idleHelp"), func() {
+				minutes := prefs.AgentIdleMinutes.Value
+				minutesLabel := func(choice string) string {
+					switch choice {
+					case AgentIdleNever:
+						return i18n.Shared(lang, "desktop.agents.settings.idleNever")
+					case prefs.AgentIdleMinutes.Default:
+						return i18n.SharedFormat(lang, "desktop.agents.settings.idleMinutesDefault", map[string]string{"minutes": choice})
+					default:
+						return i18n.SharedFormat(lang, "desktop.agents.settings.idleMinutes", map[string]string{"minutes": choice})
+					}
+				}
+				label := i18n.Shared(lang, "desktop.agents.settings.idleLabel")
+				w.settingsRow(label, "", func() {
+					ui.Part("idle-minutes")
+					if ui.Select(&minutes, agentIdleChoices, minutesLabel).Grow(1).MaxWidth(240).Label(label).Changed() {
+						// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+						loader.SetIdleMinutes(minutes)
 					}
 				})
 			})

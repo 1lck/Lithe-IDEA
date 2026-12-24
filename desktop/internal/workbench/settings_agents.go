@@ -34,9 +34,10 @@ func (a *App) publishAgentSettings() {
 	v := &a.agentsView
 	consent := agents.Consent(a.settings.AgentSessionConsent)
 	state := settingswindow.AgentSessionsState{
-		Loaded:     v.configured,
-		MCPSearch:  a.settings.AgentSessionsMCPSearch,
-		AlertsMode: a.agentAlertsMode(),
+		Loaded:      v.configured,
+		MCPSearch:   a.settings.AgentSessionsMCPSearch,
+		AlertsMode:  a.agentAlertsMode(),
+		IdleMinutes: a.workbenchPreferences().AgentIdleMinutes.Value,
 		// The check is on until the user turns it off, so it needs no setting to start.
 		VersionCheck:       !a.settings.AgentVersionCheckOff,
 		ProviderKeyStorage: settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage),
@@ -175,6 +176,11 @@ func (s agentSessionSettings) SetMCPSearch(allowed bool) {
 	s.a.post(func(a *App) { a.setAgentMCPSearch(allowed) })
 }
 
+// SetIdleMinutes hands the choice of when unused conversations rest to the window thread.
+func (s agentSessionSettings) SetIdleMinutes(minutes string) {
+	s.a.post(func(a *App) { a.setAgentIdleMinutes(minutes) })
+}
+
 // SetAlertsMode hands the background alert mode choice to the window thread.
 func (s agentSessionSettings) SetAlertsMode(mode string) {
 	s.a.post(func(a *App) { a.setAgentAlertsMode(mode) })
@@ -308,6 +314,27 @@ func (a *App) setAgentAlertsMode(mode string) {
 	}
 	a.performed("agents.alerts.mode", surfaceButton)
 	a.settings.AgentAlertsMode = next
+	a.saveSettings()
+	a.publishAgentSettings()
+}
+
+// setAgentIdleMinutes saves how long a conversation stays unused before its agent CLI is closed.
+func (a *App) setAgentIdleMinutes(minutes string) {
+	stored := a.storedWorkbenchPreferences()
+	stored.AgentIdleMinutes = minutes
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
+	}
+	next := resolved.AgentIdleMinutes
+	if a.settings.AgentIdleMinutes == next.Value || (a.settings.AgentIdleMinutes == "" && next.Value == next.Default) {
+		return
+	}
+	a.performed("agents.idle.minutes", surfaceButton)
+	// Every tab keeps its own copy of the settings it saves, and each closes its own CLIs.
+	for _, tab := range a.everyTab() {
+		tab.settings.AgentIdleMinutes = next.Value
+	}
 	a.saveSettings()
 	a.publishAgentSettings()
 }

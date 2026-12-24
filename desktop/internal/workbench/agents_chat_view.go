@@ -1459,7 +1459,7 @@ func (a *App) agentPromptCard(p *project, conversation *agentConversation, layou
 	t := conversation.transcript
 	lang := a.language()
 	tones := a.agentTones()
-	if !t.Live() {
+	if !t.Live() && !a.restsInPlace(conversation) {
 		ui.Column().FillWidth().Shrink(0).Children(func() {
 			exit := t.Exit
 			if diagnostic := strings.TrimSpace(exit.StderrTail); diagnostic != "" && (exit.Reason == "failed" || (exit.ExitCode != nil && *exit.ExitCode != 0)) {
@@ -1540,9 +1540,9 @@ func (a *App) agentPromptCard(p *project, conversation *agentConversation, layou
 				i18n.SharedFormat(lang, "desktop.agents.dock.promptPlaceholder", map[string]string{
 					"agent": conversation.agent.DisplayName, "send": shortcuts.Keycaps(agentSendChord),
 				})).
-				FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
+				ReadOnly(conversation.continuing).FillWidth().AutoGrow(7).MaxHeight(156).PadSides(9, 11, 6, 11).FontSize(13).Color(tokens.textPrimary).
 				Border(0, gfx.Color{}).Background(gfx.Color{}).Shadow(gfx.ShadowNone).
-				OnPaste(func(text string) bool { return a.pasteIntoPrompt(conversation, text) })
+				OnPaste(func(text string) bool { return !conversation.continuing && a.pasteIntoPrompt(conversation, text) })
 			// During a turn the prompt joins the queue, where its row can still send it into the
 			// turn; an agent that only takes steering gets it in the turn at once.
 			if field.Shortcut(ui.Primary, "enter") {
@@ -1554,6 +1554,9 @@ func (a *App) agentPromptCard(p *project, conversation *agentConversation, layou
 				case conversation.canInput("steer"):
 					ui.After(func() { a.sendAgentInput(p, conversation, "steer", surfaceShortcut) })
 				}
+			}
+			if conversation.continuing {
+				a.agentContinuingStatus()
 			}
 			state := t.Interaction
 			hasMidTurnStatus := state != nil && (state.Stopping || conversation.stopping || state.Steering != nil)
@@ -1646,12 +1649,7 @@ func (a *App) agentDormantPromptCard(p *project, conversation *agentConversation
 				ui.After(func() { a.continueConversation(p, conversation, surfaceShortcut) })
 			}
 			if resuming {
-				ui.Part("status")
-				ui.Row().FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
-					ui.Spinner().Size(10, 10)
-					ui.Text(i18n.Shared(lang, "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(tokens.textMuted).
-						Ellipsis().Shrink(1).MinWidth(0)
-				})
+				a.agentContinuingStatus()
 			}
 			ui.Row().FillWidth().PadSides(4, 8, 7, 8).Gap(6).Items(ui.Center).Children(func() {
 				ui.Row().Shrink(1).MinWidth(0).Gap(4).Items(ui.Center).Children(func() {
@@ -1696,6 +1694,16 @@ func (a *App) agentDormantPromptCard(p *project, conversation *agentConversation
 		a.agentInlinePrompt(field, conversation, tokens.textPrimary)
 		shell.StateFrom(field).Focused(ui.Look{}.Border(tokens.accent).Ring(2, tokens.accentSoft))
 		a.agentComposerPopover(p, conversation, shell, field, wide)
+	})
+}
+
+// agentContinuingStatus says that the message is sent once the session's CLI is back.
+func (a *App) agentContinuingStatus() {
+	ui.Part("status")
+	ui.Row().FillWidth().PadSides(0, 11, 4, 11).Gap(6).Items(ui.Center).Children(func() {
+		ui.Spinner().Size(10, 10)
+		ui.Text(i18n.Shared(a.language(), "desktop.agents.record.continuing")).FontSize(agentMetaFontSize).Color(a.agentTokens().textMuted).
+			Ellipsis().Shrink(1).MinWidth(0)
 	})
 }
 

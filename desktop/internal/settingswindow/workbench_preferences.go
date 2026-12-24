@@ -31,5 +31,6 @@ func (w *window) resetWorkbenchPreferences() {
 	w.setGitLogLimits(prefs.GitLogLimit.Default, prefs.GitLogMergedLimit.Default, true)
 	if loader := w.ctrl.opts.Agents; loader != nil {
 		loader.SetAlertsMode(prefs.AgentAlertsMode.Default)
+		loader.SetIdleMinutes(prefs.AgentIdleMinutes.Default)
 	}
 }
