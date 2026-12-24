@@ -56,6 +56,8 @@ func (s *Service) registerHostServices() error {
 		{methodDisposeSub, s.handleDisposeSubscription},
 		{methodLSNotify, s.handleLanguageServerNotify},
 		{methodLSSetStatus, s.handleLanguageServerSetStatus},
+		{methodKeymapImportListInputs, s.handleKeymapImportListInputs},
+		{methodKeymapImportReadChunk, s.handleKeymapImportReadChunk},
 	}
 	for _, entry := range machine {
 		if err := s.HostServices.Register(entry.method, entry.handler); err != nil {

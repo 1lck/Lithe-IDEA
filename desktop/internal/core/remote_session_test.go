@@ -596,3 +596,29 @@ func TestRemoteListContainersNamesTheSessionAndTheEngine(t *testing.T) {
 		t.Fatalf("listing with an unknown engine = %v, want invalid_request", err)
 	}
 }
+
+func TestKeymapImportSourceCommandsPayloadOnlyAndRequestExcluded(t *testing.T) {
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/keymap-import/keymap-import-provider.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	ctx := WithRemoteWorkspace(testContext(t), binding)
+	client := NewClient()
+
+	if _, err := client.PlanKeymapImportSources(ctx, manifest, "first"); err != nil {
+		t.Fatalf("PlanKeymapImportSources with unattached remote workspace failed: %v", err)
+	}
+	if _, err := client.DecodeKeymapImport(ctx, []string{"find-next"}, json.RawMessage(`{"bindings":[{"commandID":"find-next","keys":[]}]}`)); err != nil {
+		t.Fatalf("DecodeKeymapImport with unattached remote workspace failed: %v", err)
+	}
+	_, err = client.RequestPluginKeymapImport(ctx, PluginKeymapImportRequest{
+		SessionID:  "missing",
+		ProviderID: "first",
+		SnapshotID: "snap-1",
+	})
+	var coreErr *Error
+	if !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
+		t.Fatalf("RequestPluginKeymapImport with unattached remote workspace = %v, want %s", err, CodeConnectionClosed)
+	}
+}

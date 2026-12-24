@@ -5,7 +5,7 @@
   "capability": "查看、筛选和自定义快捷键，管理命名方案并导入其他编辑器键位文件",
   "owner": "Settings",
   "verification": "在快捷键设置按名称和按键筛选，录制组合键并检查冲突；切换 IDEA 和 VS Code，验证改键后重置回当前方案；使用 VS Code 方案按 F5 启动调试，等暂停行定位完成后，检查终端中的 F5 不继续运行，编辑器中的 F5 恢复运行且运行中不会重复启动。保存、切换、重命名和删除自建方案；选择键位文件预览，检查预览读取期间可取消，预览结束后再检查文件选择器返回的过期结果。确认导入后执行动作并重启检查保留；验证导入应用期间锁定对话框关闭与 Cancel、关闭已展开格式下拉、拦截重入并丢弃过期文件选择器结果与错误（macOS 无头已验，Windows/Linux 待对应平台实机或 CI 验证）。",
-  "notes": "快捷键录制与恢复默认时的冲突检测委托给 Rust Core keymap.analyzeConflicts；导入时的键盘快捷键冲突检测与默认键位让位规划委托给 Rust Core keymap.planImportBindings（非按键鼠标绑定仍留在宿主）。VS Code 导入的 \"when\" 条件编译与无键常量判定以及工作台快捷键分发守卫的真值表预编译委托给 Rust Core keymap.parseContext 与 keymap.evaluateContext（VS Code 键可能为字符串，因此仅无上下文键的常量表达式可判定为无条件，任何引用上下文键的表达式仍跳过为 conditional；热路径同步查表，零堆分配，编译失败时 fail-closed 并只记一次错误）。keymap.analyzeConflicts、keymap.evaluateContext、keymap.parseContext、keymap.planImportBindings、keymap.workbenchActions、keymap.modifierGestureStep 与 keymap.schemes.reduce 均为纯载荷命令，离线或远程工作区断开时仍可用；同步键盘分发仍使用宿主本地有效绑定表。Space 按键统一编码为 \"space\" 以兼容 Core 绑定语法，同时继续解码旧配置中的字面量 \" \"。导入支持可映射的显式 JSON 或 XML 键位（含 return→enter、pageup→page_up、pagedown→page_down 别名规范化）；VS Code 导入要求 command、key 及受检的 when 字段必须为 JSON 字符串，拒绝 null 等非字符串值（视为无效文档 ErrDocument）；引用上下文键或语法不被 Core 接受的 VS Code 条件绑定、恒假常量、连续组合键及不能映射的动作会跳过，存在冲突时不能应用。默认、IDEA 和 VS Code 方案不能重命名或删除。已知限制：Windows/Linux 上 IDEA 预设的 Shift+F10（Run）在聚焦带上下文菜单的控件时会被 Viva 的 base/menu.go 优先当作上下文菜单键拦截，需在 Lithe-viva 与上游 Viva 侧跟进修复。",
+  "notes": "快捷键录制与恢复默认时的冲突检测委托给 Rust Core keymap.analyzeConflicts；导入时的键盘快捷键冲突检测与默认键位让位规划委托给 Rust Core keymap.planImportBindings（非按键鼠标绑定仍留在宿主）。插件快捷键导入提供者（keymapImportProviders: 0）经 Core keymap.planImportSources 校验声明与读取预算，先执行识别探测再按需启动后端，通过绑定到插件/会话/提供者且可撤销的临时快照方法 lithe/host/keymapImport/{listInputs,readChunk} 提供声明内文件分块读取，经 lsp.keymapImportRequest 请求并由 keymap.decodeImport 校验返回值，应用前复核源目录识别与全部快照摘要。VS Code 导入的 \"when\" 条件编译与无键常量判定以及工作台快捷键分发守卫的真值表预编译委托给 Rust Core keymap.parseContext 与 keymap.evaluateContext（VS Code 键可能为字符串，因此仅无上下文键的常量表达式可判定为无条件，任何引用上下文键的表达式仍跳过为 conditional；热路径同步查表，零堆分配，编译失败时 fail-closed 并只记一次错误）。keymap.analyzeConflicts、keymap.decodeImport、keymap.evaluateContext、keymap.modifierGestureStep、keymap.parseContext、keymap.planImportBindings、keymap.planImportSources、keymap.workbenchActions 与 keymap.schemes.reduce 均为纯载荷命令，离线或远程工作区断开时仍可用；同步键盘分发仍使用宿主本地有效绑定表。Space 按键统一编码为 \"space\" 以兼容 Core 绑定语法，同时继续解码旧配置中的字面量 \" \"。导入支持可映射的显式 JSON 或 XML 键位（含 return→enter、pageup→page_up、pagedown→page_down 别名规范化）；VS Code 导入要求 command、key 及受检的 when 字段必须为 JSON 字符串，拒绝 null 等非字符串值（视为无效文档 ErrDocument）；引用上下文键或语法不被 Core 接受的 VS Code 条件绑定、恒假常量、连续组合键及不能映射的动作会跳过，存在冲突时不能应用。默认、IDEA 和 VS Code 方案不能重命名或删除。已知限制：Windows/Linux 上 IDEA 预设的 Shift+F10（Run）在聚焦带上下文菜单的控件时会被 Viva 的 base/menu.go 优先当作上下文菜单键拦截，需在 Lithe-viva 与上游 Viva 侧跟进修复。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -37,7 +37,11 @@
       "desktop/internal/workbench/shortcut_context.go",
       "desktop/internal/workbench/shortcut_context_test.go",
       "desktop/internal/settingswindow/settings_remaining_controls_test.go",
-      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go",
+      "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_test.go",
+      "desktop/internal/settingswindow/keymap_import_test.go",
+      "desktop/internal/settingswindow/keymap_import_provider_visual_test.go"
     ]
   },
   "windows": {
@@ -71,7 +75,11 @@
       "desktop/internal/workbench/shortcut_context.go",
       "desktop/internal/workbench/shortcut_context_test.go",
       "desktop/internal/settingswindow/settings_remaining_controls_test.go",
-      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go",
+      "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_test.go",
+      "desktop/internal/settingswindow/keymap_import_test.go",
+      "desktop/internal/settingswindow/keymap_import_provider_visual_test.go"
     ]
   },
   "linux": {
@@ -105,7 +113,11 @@
       "desktop/internal/workbench/shortcut_context.go",
       "desktop/internal/workbench/shortcut_context_test.go",
       "desktop/internal/settingswindow/settings_remaining_controls_test.go",
-      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go"
+      "desktop/internal/settingswindow/settings_remaining_controls_visual_test.go",
+      "desktop/internal/pluginservice/hostkeymapimport.go",
+      "desktop/internal/pluginservice/hostkeymapimport_test.go",
+      "desktop/internal/settingswindow/keymap_import_test.go",
+      "desktop/internal/settingswindow/keymap_import_provider_visual_test.go"
     ]
   },
   "legacy": {

@@ -169,19 +169,28 @@ type Capabilities map[string][]int
 //
 //   - a plugin's foldingRange provider, which is not routed (language-server
 //     foldingRange is served).
+//
 //   - tool discovery for system commands reads PATH and the plugin's installed
 //     command directories only; a plan that depends on a project toolchain or a
 //     user override must use a tool launch.
+//
 //   - build provider model inputs, inline test reports
 //     and runtime debug; build system instance options and task preparations.
+//
 //   - ui commands that belong to no tool window.
+//
 //   - agents in ACP mode: Core does not run an ACP client yet, so an agent
 //     without native mode cannot start (agents.noNativeMode).
+//
 //   - VCS provider annotation, file history, file operations, metadata
 //     watching, authentication, history entry diffs, status in the project tree
 //     and the editor gutter.
 //
-// buildModelInputs, executionProviders, keymapImportProviders and packageTrust
+//   - keymapImportProviders: shortcut import providers start on demand for an
+//     explicit folder import after Core's recognition probes match; declared
+//     inputs are exposed through scoped, revocable host snapshots.
+//
+// buildModelInputs, executionProviders and packageTrust
 // are not declared: nothing here serves them, so plugins requiring them are
 // not offered for installation.
 func Declared() Capabilities {
@@ -193,6 +202,7 @@ func Declared() Capabilities {
 		"buildSystems",
 		"commandInstallers",
 		"debugAdapters",
+		"keymapImportProviders",
 		"languageServers",
 		"languages",
 		"managedRuntimes",

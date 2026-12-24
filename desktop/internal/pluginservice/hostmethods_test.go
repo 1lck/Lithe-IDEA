@@ -58,6 +58,8 @@ func TestHostServicesGrantWhatIsServed(t *testing.T) {
 		pluginhost.MethodPrefix + "agents/usage",
 		methodLSRequest,
 		"lithe/host/run/start",
+		methodKeymapImportListInputs,
+		methodKeymapImportReadChunk,
 	}
 	granted := pluginhost.GrantServices(requested, catalog, service.HostServices)
 	if strings.Join(granted, ",") != strings.Join(requested, ",") {

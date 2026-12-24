@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 )
 
@@ -116,4 +117,110 @@ func (c *Client) PlanKeymapImportBindings(ctx context.Context, request KeymapImp
 		entry.Key.Modifiers = nonNil(entry.Key.Modifiers)
 	}
 	return plan, nil
+}
+
+// KeymapImportRecognitionProbe is one metadata-only probe returned by
+// keymap.planImportSources.
+type KeymapImportRecognitionProbe struct {
+	Kind       string   `json:"kind"`
+	Path       string   `json:"path,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	Components []string `json:"components,omitempty"`
+}
+
+// KeymapImportInputSelector is one relative file or directory selector returned
+// by keymap.planImportSources.
+type KeymapImportInputSelector struct {
+	Kind      string `json:"kind"`
+	Path      string `json:"path"`
+	Extension string `json:"extension,omitempty"`
+}
+
+// KeymapImportSourceLimits bounds the native I/O performed for a shortcut
+// import provider snapshot.
+type KeymapImportSourceLimits struct {
+	Selectors        int `json:"selectors"`
+	Probes           int `json:"probes"`
+	Files            int `json:"files"`
+	FileBytes        int `json:"fileBytes"`
+	TotalBytes       int `json:"totalBytes"`
+	ChunkBytes       int `json:"chunkBytes"`
+	DirectoryEntries int `json:"directoryEntries"`
+	DirectoryMatches int `json:"directoryMatches"`
+}
+
+// KeymapImportSourcePlan is the validated source plan returned by
+// keymap.planImportSources for one declared provider.
+type KeymapImportSourcePlan struct {
+	Inputs      []KeymapImportInputSelector    `json:"inputs"`
+	Recognition []KeymapImportRecognitionProbe `json:"recognition"`
+	Limits      KeymapImportSourceLimits       `json:"limits"`
+}
+
+// PlanKeymapImportSources validates manifest and returns the declared inputs,
+// recognition probes, and I/O limits for providerID via Core's pure payload
+// command keymap.planImportSources.
+func (c *Client) PlanKeymapImportSources(ctx context.Context, manifest json.RawMessage, providerID string) (KeymapImportSourcePlan, error) {
+	const command = "keymap.planImportSources"
+	rawManifest := manifest
+	if len(rawManifest) == 0 {
+		rawManifest = json.RawMessage("null")
+	}
+	var plan KeymapImportSourcePlan
+	if err := c.Execute(ctx, command, struct {
+		Manifest   json.RawMessage `json:"manifest"`
+		ProviderID string          `json:"providerID"`
+	}{Manifest: rawManifest, ProviderID: providerID}, &plan); err != nil {
+		return KeymapImportSourcePlan{}, err
+	}
+	plan.Inputs = nonNil(plan.Inputs)
+	plan.Recognition = nonNil(plan.Recognition)
+	if len(plan.Inputs) == 0 || len(plan.Recognition) == 0 {
+		return KeymapImportSourcePlan{}, newParseError(command, "keymap.planImportSources returned empty inputs or recognition probes", "")
+	}
+	for i := range plan.Recognition {
+		if plan.Recognition[i].Kind == "root" {
+			plan.Recognition[i].Components = nonNil(plan.Recognition[i].Components)
+		}
+	}
+	limits := plan.Limits
+	if limits.Selectors <= 0 || limits.Probes <= 0 || limits.Files <= 0 ||
+		limits.FileBytes <= 0 || limits.TotalBytes <= 0 || limits.ChunkBytes <= 0 ||
+		limits.DirectoryEntries <= 0 || limits.DirectoryMatches <= 0 {
+		return KeymapImportSourcePlan{}, newParseError(command, "keymap.planImportSources returned non-positive limits", "")
+	}
+	return plan, nil
+}
+
+// DecodeKeymapImport validates an untrusted shortcut import provider reply
+// against the host's catalog command IDs via Core's pure payload command
+// keymap.decodeImport.
+func (c *Client) DecodeKeymapImport(ctx context.Context, commandIDs []string, reply json.RawMessage) (KeymapImportIncoming, error) {
+	const command = "keymap.decodeImport"
+	rawReply := reply
+	if len(rawReply) == 0 {
+		rawReply = json.RawMessage("null")
+	}
+	var out KeymapImportIncoming
+	if err := c.Execute(ctx, command, struct {
+		CommandIDs []string        `json:"commandIDs"`
+		Reply      json.RawMessage `json:"reply"`
+	}{CommandIDs: nonNil(commandIDs), Reply: rawReply}, &out); err != nil {
+		return KeymapImportIncoming{}, err
+	}
+	out.Bindings = nonNil(out.Bindings)
+	for i := range out.Bindings {
+		entry := &out.Bindings[i]
+		if entry.CommandID == "" {
+			return KeymapImportIncoming{}, newParseError(command, fmt.Sprintf("keymap.decodeImport returned invalid binding entry %d", i), "")
+		}
+		entry.Keys = nonNil(entry.Keys)
+		for j := range entry.Keys {
+			if entry.Keys[j].Key == "" {
+				return KeymapImportIncoming{}, newParseError(command, fmt.Sprintf("keymap.decodeImport returned empty key for %q", entry.CommandID), "")
+			}
+			entry.Keys[j].Modifiers = nonNil(entry.Keys[j].Modifiers)
+		}
+	}
+	return out, nil
 }
