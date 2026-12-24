@@ -137,7 +137,7 @@ func TestTerminalProviderInstalledToBinding(t *testing.T) {
 				}
 				o.Explicit = &core.TerminalProviderPreference{PluginID: id, ProviderID: id + ".main", VariantID: "B"}
 				o.Consent = func(source NativeSource) NativeConsent {
-					if source.PluginID != id || source.View != f.source.View || source.Package != f.source.Package {
+					if source.PluginID != id || !source.View.SameView(f.source.View) || source.Package != f.source.Package {
 						t.Fatal("wrong consent target")
 					}
 					return NativeSession

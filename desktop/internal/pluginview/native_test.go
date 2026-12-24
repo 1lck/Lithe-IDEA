@@ -128,6 +128,8 @@ func TestNativeInitializeDiagnostic(t *testing.T) {
 				t.Fatalf("diagnostic op %q, want %q", op, p.result.OperationID)
 			}
 		})
+	}
+}
 
 func TestNativeForwardsDeclaredDependencies(t *testing.T) {
 	p := &nativeProbe{}

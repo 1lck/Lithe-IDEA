@@ -144,7 +144,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 				PluginID: o.Source.PluginID, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
 				Dependencies: nativeDependencies(o.Source.View),
-				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
+				Wake:         o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
 		load.mu.Lock()
