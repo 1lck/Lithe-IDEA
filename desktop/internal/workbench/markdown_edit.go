@@ -34,6 +34,8 @@ type markdownEditing struct {
 	slash                   bool
 	trigger                 int
 	selected                string
+	hovered                 string
+	revealChoice            bool
 	items                   []core.MarkdownEdit
 	request                 *markdownRequest
 	effect                  *ui.EffectState[[]core.MarkdownEdit, *markdownRequest]
@@ -122,6 +124,7 @@ func (a *App) startMarkdownEdit(d *document, action string, trigger int) {
 	s.slash, s.trigger = action == "slash", trigger
 	if s.slash && s.request.bareSlash {
 		s.selected = ""
+		s.hovered = ""
 	}
 }
 
@@ -160,6 +163,9 @@ func (a *App) markdownKey(d *document, e gfx.KeyEvent) bool {
 			return false
 		}
 		index := s.index(s.selected)
+		if index < 0 {
+			index = s.index(s.hovered)
+		}
 		if e.Key == gfx.KeyDown {
 			index = (index + 1) % len(s.items)
 		} else if index <= 0 {
@@ -168,6 +174,8 @@ func (a *App) markdownKey(d *document, e gfx.KeyEvent) bool {
 			index--
 		}
 		s.selected = s.items[index].Action
+		s.hovered = ""
+		s.revealChoice = true
 	case gfx.KeyEnter:
 		if i := s.index(s.selected); i >= 0 {
 			a.applyMarkdownEdit(s, s.items[i])
@@ -251,6 +259,8 @@ func (a *App) markdownPopup() {
 			return
 		}
 		s.items = edits
+		s.revealChoice = s.slash
+		s.hovered = ""
 		if s.index(s.selected) < 0 {
 			s.selected = ""
 		}

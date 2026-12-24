@@ -6,15 +6,18 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
 )
 
 func TestMarkdownFormattingBars(t *testing.T) {
 	for _, top := range []bool{false, true} {
 		t.Run(map[bool]string{true: "top", false: "floating"}[top], func(t *testing.T) {
-			h := newHarness(t, &testKernel{Client: core.NewClient()})
-			h.app.settings.MarkdownToolbar = top
-			h.app.settings.HideMarkdownFloatingBar = top
+			prefs := store.At(t.TempDir())
+			if err := prefs.Save(settingsFile, settings{Theme: "dark", MarkdownToolbar: top, HideMarkdownFloatingBar: top}); err != nil {
+				t.Fatal(err)
+			}
+			h := newHarnessWithOptions(t, Options{Store: prefs, Kernel: &testKernel{Client: core.NewClient()}})
 			const source = "# Title\n\n中文🙂"
 			d := openMarkdown(t, h, source)
 			h.click(center(editorRect(h, d)))

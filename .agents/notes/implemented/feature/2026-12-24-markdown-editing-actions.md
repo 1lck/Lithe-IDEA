@@ -15,6 +15,8 @@
 - 工作台在原输入处理器执行前记录组合态。组字期间让输入法处理按键。粘贴和撤销不会打开菜单。
 - Core 按源码片段和前文判断可用动作。编辑器的高亮器在远距离跳转后会推测状态。工作台优先复用同一修订的预览切点和围栏信息。超出读取预算时保留普通输入。
 - 按钮让焦点留在源码编辑器。浮栏只放在可见选区的上方或下方。分栏只在源码一侧显示工具栏。
+- 斜杠菜单按标题和内容块分组。右侧空间不足时，插入预览移到左侧。两侧都放不下时只显示菜单。高度不足时列表可以滚动，方向键会让当前行保持可见。
+- 首项和鼠标悬停项只用于预览。用 Viva 的 `HoverCrossed()` 区分指针移动和布局变化，避免弹窗展开或列表滚动时，静止的鼠标抢走键盘选项。示例不写入文档。
 - 提交前核对文档、视图、修订号和选区两端。用一次行编辑完成替换和选区恢复。已有链接只移动选区。
 
 ## 考虑过的备选方案
@@ -27,10 +29,11 @@
 
 ## 验证
 
-用本地配套 Core 或已包含 `markdown.editPlan` 的修订运行以下命令。
+用本地配套 Core 或已包含 `markdown.editPlan` 的修订运行以下命令。第二条命令检查中英文、浅色和深色界面，并验证从悬停切换到方向键后插入的内容。
 
 ```bash
 ./scripts/desktop/desktop-go.sh test -tags dev ./internal/core ./internal/settingswindow ./internal/workbench -run 'TestMarkdown(EditPlan|Bars|Formatting|Slash)' -count=1
+LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/markdown-editing" ./scripts/desktop/desktop-go.sh test -tags dev,vivahead,lithevisual ./internal/workbench -run '^TestVisualMarkdownEditing$' -count=1
 ```
 
 ## 适用范围

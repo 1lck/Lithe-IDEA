@@ -133,6 +133,69 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.markdown.headings",
+      "description": "Markdown slash menu: Headings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.blocks",
+      "description": "Markdown slash menu: Content blocks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.insertPreview",
+      "description": "Markdown slash menu: Insert preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleHeading",
+      "description": "Markdown slash menu: Sample heading",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleCode",
+      "description": "Markdown slash menu: example code shown in the fenced block preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleQuote",
+      "description": "Markdown slash menu: A line worth remembering.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleName",
+      "description": "Markdown slash menu: Name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleCount",
+      "description": "Markdown slash menu: Count",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleTree",
+      "description": "Markdown slash menu: Cherry tree",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -155,7 +218,16 @@
       "desktop.markdown.h3": "Heading 3",
       "desktop.markdown.h4": "Heading 4",
       "desktop.markdown.h5": "Heading 5",
-      "desktop.markdown.h6": "Heading 6"
+      "desktop.markdown.h6": "Heading 6",
+      "desktop.markdown.headings": "Headings",
+      "desktop.markdown.blocks": "Content blocks",
+      "desktop.markdown.insertPreview": "Insert preview",
+      "desktop.markdown.sampleHeading": "Sample heading",
+      "desktop.markdown.sampleCode": "def greet():\n    print(\"Hello!\")",
+      "desktop.markdown.sampleQuote": "A line worth remembering.",
+      "desktop.markdown.sampleName": "Name",
+      "desktop.markdown.sampleCount": "Count",
+      "desktop.markdown.sampleTree": "Cherry tree"
     },
     "zh-CN": {
       "settings.editor.markdownEditing": "Markdown 编辑",
@@ -171,12 +243,21 @@
       "desktop.markdown.code": "代码块",
       "desktop.markdown.quote": "引用",
       "desktop.markdown.editFailed": "Markdown 编辑失败，请重新选择后重试。",
-      "desktop.markdown.h1": "1 级标题",
-      "desktop.markdown.h2": "2 级标题",
-      "desktop.markdown.h3": "3 级标题",
-      "desktop.markdown.h4": "4 级标题",
-      "desktop.markdown.h5": "5 级标题",
-      "desktop.markdown.h6": "6 级标题"
+      "desktop.markdown.h1": "一级标题",
+      "desktop.markdown.h2": "二级标题",
+      "desktop.markdown.h3": "三级标题",
+      "desktop.markdown.h4": "四级标题",
+      "desktop.markdown.h5": "五级标题",
+      "desktop.markdown.h6": "六级标题",
+      "desktop.markdown.headings": "标题",
+      "desktop.markdown.blocks": "内容块",
+      "desktop.markdown.insertPreview": "插入预览",
+      "desktop.markdown.sampleHeading": "标题示例",
+      "desktop.markdown.sampleCode": "def greet():\n    print(\"你好！\")",
+      "desktop.markdown.sampleQuote": "值得记住的一句话。",
+      "desktop.markdown.sampleName": "名称",
+      "desktop.markdown.sampleCount": "数量",
+      "desktop.markdown.sampleTree": "樱花树"
     }
   }
 }

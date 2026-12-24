@@ -5,12 +5,14 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
 
@@ -57,7 +59,32 @@ func TestVisualMarkdownEditing(t *testing.T) {
 				d.view.SetSelection(end, end)
 				h.typeText("/")
 				h.await("slash choices", func() bool { return controlShown(h, i18n.Shared(h.app.language(), "desktop.markdown.table")) })
+				if s := h.app.markdownEditing; s == nil || s.hovered != "" || s.selected != "" {
+					t.Fatal("opening the menu picked an item without pointer movement")
+				}
 				capture("slash")
+				for _, id := range []string{"table", "code", "quote"} {
+					at := center(h.hitLabeled(h.app.markdownActionLabel(id)))
+					if err := h.driver.Move(at.X, at.Y); err != nil {
+						t.Fatal(err)
+					}
+					h.await("preview "+id, func() bool {
+						return h.app.markdownEditing != nil && h.app.markdownEditing.hovered == id &&
+							controlShown(h, i18n.Shared(h.app.language(), "desktop.markdown.insertPreview"))
+					})
+					capture("slash-" + id)
+				}
+				if d.view.TextSnapshot().Len() != end+1 {
+					t.Fatal("preview changed the source")
+				}
+				h.key(gfx.KeyUp)
+				if s := h.app.markdownEditing; s == nil || s.selected != "code" {
+					t.Fatal("arrow key did not move from the hovered quote to code")
+				}
+				h.key(gfx.KeyEnter)
+				if !strings.HasSuffix(d.view.TextSnapshot().String(), "```\n\n```") {
+					t.Fatal("confirmed block did not match the keyboard preview")
+				}
 			})
 		}
 	}
