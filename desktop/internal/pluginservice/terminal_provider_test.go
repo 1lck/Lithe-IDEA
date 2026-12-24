@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -336,40 +337,42 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	if err != nil || len(providers) != 1 || providers[0].PluginID != id || providers[0].ProviderID != id+".main" || providers[0].Version != "1.0.0" {
 		t.Fatalf("enabled providers = %+v, err = %v", providers, err)
 	}
-	var gotPatch string
-	settings, err := s.OpenTerminalSettings(ctx, id, id+".main", func(patch json.RawMessage) nativeplugin.TerminalStatus {
-		gotPatch = string(patch)
-		return nativeplugin.TerminalOK
-	}, nil)
-	if err != nil || settings == nil {
-		t.Fatalf("OpenTerminalSettings: %v", err)
-	}
 	runtime.LockOSThread()
-	if err := settings.Mount(); err != nil {
-		runtime.UnlockOSThread()
-		t.Fatalf("Mount: %v", err)
+	defer runtime.UnlockOSThread()
+	for _, ownProcess := range []bool{false, true} {
+		var gotPatch string
+		settings, err := s.OpenTerminalSettings(ctx, id, id+".main", ownProcess, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+			gotPatch = string(patch)
+			return nativeplugin.TerminalOK
+		}, nil)
+		if err != nil || settings == nil {
+			t.Fatalf("OpenTerminalSettings: %v", err)
+		}
+		if _, inside := settings.(*nativeplugin.TerminalSettings); inside == (ownProcess && runtime.GOOS == "darwin") {
+			t.Fatalf("asked for an own process %v, got %T", ownProcess, settings)
+		}
+		if err := settings.Mount(); err != nil {
+			t.Fatalf("Mount: %v", err)
+		}
+		for limit := time.Now().Add(10 * time.Second); gotPatch == "" && time.Now().Before(limit); { // a process may answer later
+			if err := settings.Configure(json.RawMessage(`{"trigger":true}`)); err != nil {
+				t.Fatalf("Configure: %v", err)
+			}
+		}
+		if err := settings.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if gotPatch != `{"scrollback":2000}` {
+			t.Fatalf("gotPatch = %q, want {\"scrollback\":2000}", gotPatch)
+		}
 	}
-	if err := settings.Configure(json.RawMessage(`{"trigger":true}`)); err != nil {
-		runtime.UnlockOSThread()
-		t.Fatalf("Configure: %v", err)
-	}
-	if err := settings.Close(); err != nil {
-		runtime.UnlockOSThread()
-		t.Fatalf("Close: %v", err)
-	}
-	runtime.UnlockOSThread()
-	if gotPatch != `{"scrollback":2000}` {
-		t.Fatalf("gotPatch = %q, want {\"scrollback\":2000}", gotPatch)
-	}
-	stale, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus {
+	stale, err := s.OpenTerminalSettings(ctx, id, id+".main", false, func(json.RawMessage) nativeplugin.TerminalStatus {
 		t.Error("stale update reached the settings owner")
 		return nativeplugin.TerminalOK
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	defer func() {
 		if err := stale.Close(); err != nil {
 			t.Error(err)
@@ -385,7 +388,7 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	if err != nil || len(providers) != 0 {
 		t.Fatalf("disabled plugin still listed: %+v, err = %v", providers, err)
 	}
-	if disabled, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil); disabled != nil || !errors.Is(err, ErrBackendSuperseded) {
+	if disabled, err := s.OpenTerminalSettings(ctx, id, id+".main", false, func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil); disabled != nil || !errors.Is(err, ErrBackendSuperseded) {
 		t.Fatalf("opened settings for disabled plugin: %v, %v", disabled, err)
 	}
 }

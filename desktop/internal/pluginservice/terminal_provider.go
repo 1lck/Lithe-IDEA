@@ -124,8 +124,9 @@ func (snapshot InstalledSnapshot) TerminalProviders() []TerminalProviderInfo {
 }
 
 // OpenTerminalSettings verifies admission for an enabled terminal provider
-// plugin and maps its native library for the Settings window off the UI thread.
-func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) nativeplugin.TerminalStatus, wake func()) (*nativeplugin.TerminalSettings, error) {
+// plugin and maps its native library for the Settings window off the UI thread,
+// with ownProcess in a process of its own where the platform can.
+func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID string, ownProcess bool, onUpdate func(json.RawMessage) nativeplugin.TerminalStatus, wake func()) (nativeplugin.OpenedTerminalSettings, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -158,6 +159,12 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 			if err != nil {
 				return nil, err
 			}
+			executable := ""
+			if ownProcess {
+				if executable, err = installedpackage.Executable(); err != nil {
+					return nil, err
+				}
+			}
 			key := s.preparationKey(pluginID)
 			generation := admission.generation
 			return nativeplugin.OpenTerminalSettings(ctx, nativeplugin.TerminalSettingsOptions{
@@ -168,6 +175,8 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 				Check:    func() error { return checkTerminalGeneration(key, generation) },
 				Update:   onUpdate,
 				Wake:     wake,
+
+				Executable: executable,
 			})
 		}
 	}

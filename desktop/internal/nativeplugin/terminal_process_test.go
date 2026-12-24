@@ -296,7 +296,7 @@ func TestTerminalProcessCrash(t *testing.T) {
 func TestTerminalProcessCrashIsNoAppCrash(t *testing.T) {
 	s := startProcessTerminal(t)
 	for _, tc := range []struct{ key, signal string }{{fixtureSegfault, "segmentation fault"}, {fixtureAbort, "abort trap"}, {fixtureOverflow, "segmentation fault"}} {
-		s.crashes, s.err = 0, nil
+		s.crashes, s.err = terminalCrashes{}, nil
 		link, last := s.link, s.frame
 		s.keyEvent(gfx.KeyEvent{Text: tc.key})
 		s.until("the picture of a new process", func() bool { return s.frame != last })

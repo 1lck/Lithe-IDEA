@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-/* The part of the pinned capi/viva.h that a terminal's canvas needs, because the
- * package cannot include a header of another module. testdata/terminal_process_layout.c
+/* The part of the pinned capi/viva.h that a terminal's canvas and settings page need,
+ * because the package cannot include a header of another module. testdata/terminal_process_layout.c
  * compares every type and number with the real header. */
 enum {
     V_OK = 0, V_INVALID = 1, V_STALE = 2, V_WRONG_THREAD = 3, V_LIMIT = 4, V_WRONG_PHASE = 9,
@@ -14,6 +14,14 @@ enum {
     V_OP_STACK = 41, V_OP_SLOT = 42, V_OP_CONTROL = 66, V_OP_DRAW = 192, V_OP_PAINT_RECT = 193,
     V_OP_PAINT_IMAGE = 197, V_OP_PAINT_CLIP = 281, V_OP_PAINT_UNCLIP = 282, V_OP_MONO_CELL_SIZE = 284,
     V_OP_REQUEST_FRAME_IN = 285, V_OP_PAINT_GRID = 301,
+
+    V_OP_TEXT = 3, V_OP_BUTTON = 4, V_OP_REDRAW = 5, V_OP_STYLE = 7, V_OP_PARAGRAPH = 32, V_OP_BUTTON_VARIANT = 34,
+    V_OP_SPACER = 38, V_OP_DIVIDER = 39, V_OP_FLOW = 40, V_OP_SCROLL = 96, V_OP_TEXT_FIELD = 128, V_OP_TEXT_AREA = 129,
+    V_OP_CHECKBOX = 130, V_OP_SWITCH = 131, V_OP_RADIO_GROUP = 132, V_OP_SELECT = 133, V_OP_COMBOBOX = 134,
+    V_OP_TOOLTIP = 160, V_OP_POPOVER = 164,
+
+    V_CHOICE_SET_VALUE = 4, V_CHOICE_CHANGED = 2, V_CHOICE_CHECKED = 4, V_INPUT_SET_SELECTION = 8, V_INPUT_CHANGED = 4,
+    V_INPUT_SUBMITTED = 8, V_OVERLAY_OPEN = 1, V_OVERLAY_DISMISSED = 2, V_SCROLL_SET_OFFSET = 8, V_SCROLL_SET_OFFSET_X = 16,
 
     V_STATE_FOCUSED = 4, V_PAINT_HAS_CLOCK = 2, V_CLIP_ROUNDED = 1, V_IMAGE_BYTES = 0,
     V_GRID_MAX_LINES = 4096, V_GRID_MAX_RUNS = 32768
@@ -91,5 +99,53 @@ typedef struct {
     int32_t (*on_paste)(uint64_t owner, uint64_t generation, const void *event, void *user);
     void *paste_user;
 } VControl;
+
+typedef int32_t (*VChildren)(uint64_t ctx, void *user);
+typedef struct { uint32_t size, key; const VStr *text; } VText; /* also VivaButtonArgs, and VivaTooltipArgs with its side as key */
+typedef struct { uint32_t size, reserved; } VLeaf;
+typedef struct { uint32_t size, reserved; uint64_t owner, generation; } VRedraw;
+typedef struct {
+    uint32_t size, mask;
+    float width, height, min_width, max_width, min_height, max_height, basis, grow, shrink, gap, pad_top, pad_right, pad_bottom, pad_left;
+    uint32_t items, justify, self, clip;
+} VLayout;
+typedef struct { uint32_t size, mask; VColor background, foreground, border_color; float border_width, radius; } VStyle;
+typedef struct { uint32_t size, mask, key; int32_t max_lines; const VStr *text; float font_size, weight; VColor color; } VParagraph;
+typedef struct { uint32_t size, key, variant, padding; const VStr *label; } VButton;
+typedef struct {
+    uint32_t size, key, flags, direction;
+    float grow, gap, offset, offset_x;
+    VChildren children;
+    void *user;
+} VScroll;
+typedef struct { uint32_t size, flags; float offset, offset_x, content, viewport, content_width, viewport_width; } VScrollState;
+typedef struct {
+    uint32_t size, key, anchor_key, flags, side, align, open;
+    float offset, align_offset, width, padding, margin, title_weight;
+    uint32_t reserved;
+    const VStr *title, *description;
+    VChildren body;
+    void *user;
+} VPopover;
+typedef struct {
+    uint32_t size, key, flags;
+    int32_t value;
+    const VStr *label, *placeholder, *options;
+    uint32_t count, reserved;
+    uint64_t owner, generation;
+} VChoice;
+typedef struct { uint32_t size, flags; int32_t value; uint32_t reserved; } VChoiceState;
+typedef struct {
+    uint32_t size, key, flags, reserved;
+    const VStr *label, *placeholder, *value;
+    uint32_t selection_start, selection_end;
+    void *on_submit, *submit_user, *on_cancel, *cancel_user;
+    uint64_t owner, generation;
+} VInput;
+typedef struct {
+    uint32_t size, flags;
+    VStr value;
+    uint32_t selection_start, selection_end, caret, composition_start, composition_end, reserved;
+} VInputState;
 
 #endif
