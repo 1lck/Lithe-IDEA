@@ -269,10 +269,10 @@ flowchart TB
 ./scripts/desktop/package-desktop.sh
 ```
 
-运行桌面客户端与仓库校验：
+本地按改动做[定向检查](./docs/development/desktop-getting-started.md#九提交前检查)（将示例中的 `./internal/i18n` 换成受影响的包），全量测试交给 [Desktop CI](./.github/workflows/desktop-ci.yml)。
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check

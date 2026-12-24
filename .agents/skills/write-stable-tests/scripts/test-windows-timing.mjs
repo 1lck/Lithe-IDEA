@@ -79,7 +79,7 @@ if (${JSON.stringify(mode)} === 'hang') {
     report: path.join(root, ".artifacts/test-stability/windows-desktop-go.json") };
 }
 
-async function invoke(f, parameters = {}) {
+async function invoke(f, parameters) {
   const entries = Object.entries(parameters).map(([key, value]) => {
     const literal = Array.isArray(value) ? `@(${value.map(quote).join(", ")})`
       : typeof value === "number" ? String(value) : quote(value);
@@ -103,11 +103,26 @@ exit $LASTEXITCODE
   return result;
 }
 
+for (const parameters of [{}, { GoTestPattern: "^TestRow$" }, { GoPackages: [] }, { GoPackages: [""] },
+  { GoPackages: ["-run"] }, { GoPackages: ["./internal/one", "  "] }]) {
+  test(`DesktopGo rejects invalid package selection: ${JSON.stringify(parameters)}`, { timeout: 15000 }, async (t) => {
+    const f = fixture(t);
+    const result = await invoke(f, parameters);
+    assert.ok(result.code > 0, result.stderr);
+    assert.match(result.stderr, /-GoPackages \.\/internal\//);
+    assert.equal(existsSync(f.gate), false);
+    assert.equal(existsSync(f.argumentsFile), false);
+    assert.equal(existsSync(path.dirname(f.report)), false);
+  });
+}
+
+const selection = { GoPackages: ["./internal/one"] };
+
 test("retired scopes fail before tools, the static gate, or reports run", { timeout: 30000 }, async (t) => {
   for (const Scope of ["All", "Frontend", "WindowsRust", "SharedRust", "SharedRustCore", "SharedRustHosts"]) {
     await t.test(Scope, { timeout: 15000 }, async (t) => {
       const f = fixture(t);
-      const result = await invoke(f, { Scope });
+      const result = await invoke(f, { ...selection, Scope });
       assert.notEqual(result.code, 0);
       assert.match(result.stderr, /DesktopGo/);
       assert.equal(existsSync(f.gate), false, "retired scopes must fail before running checks");
@@ -120,7 +135,7 @@ test("retired scopes fail before tools, the static gate, or reports run", { time
 test("removed client and Core options cannot silently succeed in DesktopGo", { timeout: 20000 }, async (t) => {
   for (const parameter of [{ FrontendTestPath: ["obsolete.test.ts"] }, { CoreShardIndex: 1 }, { CoreShardCount: 1 }]) {
     const f = fixture(t);
-    const result = await invoke(f, parameter);
+    const result = await invoke(f, { ...selection, ...parameter });
     assert.notEqual(result.code, 0);
     assert.equal(existsSync(f.gate), false);
     assert.equal(existsSync(f.argumentsFile), false);
@@ -150,7 +165,7 @@ test("default and explicit DesktopGo preserve arguments and timing reports", { t
 test("missing current desktop sources fail before the static gate", { timeout: 20000 }, async (t) => {
   for (const missing of ["desktop/go.mod", "scripts/desktop/desktop-go.sh"]) {
     const f = fixture(t, { missing });
-    const result = await invoke(f);
+    const result = await invoke(f, selection);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /DesktopGo test source is missing/);
     assert.equal(existsSync(f.gate), false);
@@ -160,12 +175,12 @@ test("missing current desktop sources fail before the static gate", { timeout: 2
 
 test("static gate and path conversion failures stop before Go", { timeout: 20000 }, async (t) => {
   const gateFixture = fixture(t, { gateExit: 13 });
-  const failedGate = await invoke(gateFixture);
+  const failedGate = await invoke(gateFixture, selection);
   assert.equal(failedGate.code, 13, failedGate.stderr);
   assert.equal(existsSync(gateFixture.argumentsFile), false);
   for (const conversion of ["fail", "empty"]) {
     const f = fixture(t, { conversion });
-    const result = await invoke(f);
+    const result = await invoke(f, selection);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /Could not convert/);
     assert.equal(existsSync(f.argumentsFile), false);
@@ -175,7 +190,7 @@ test("static gate and path conversion failures stop before Go", { timeout: 20000
 test("DesktopGo propagates zero matches and assertion failures", { timeout: 20000 }, async (t) => {
   for (const mode of ["empty", "fail"]) {
     const f = fixture(t, { mode });
-    const result = await invoke(f);
+    const result = await invoke(f, selection);
     assert.notEqual(result.code, 0);
     const report = JSON.parse(readFileSync(f.report, "utf8"));
     assert.ok(report.tests.some(({ status }) => status === (mode === "empty" ? "error" : "failed")));
@@ -185,7 +200,7 @@ test("DesktopGo propagates zero matches and assertion failures", { timeout: 2000
 
 test("DesktopGo deadline stops the test and its descendant and reports failure", { timeout: 15000 }, async (t) => {
   const f = fixture(t, { mode: "hang" });
-  const result = await invoke(f, { SuiteTimeoutSeconds: 3 });
+  const result = await invoke(f, { ...selection, SuiteTimeoutSeconds: 3 });
   assert.notEqual(result.code, 0);
   const report = JSON.parse(readFileSync(f.report, "utf8"));
   assert.equal(report.suiteTimeoutMs, 3000);

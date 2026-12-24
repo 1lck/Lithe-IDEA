@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -24,9 +24,7 @@ function fake(events, result = {}) {
   };
 }
 
-test("macOS timing forwards the dev tag, bounded run and selected tests to the wrapper", {
-  timeout: 15000, skip: process.platform !== "darwin",
-}, (t) => {
+function macFixture(t) {
   const { report } = fixture(t);
   const root = path.dirname(report);
   const scripts = path.join(root, ".agents/skills/write-stable-tests/scripts");
@@ -35,20 +33,45 @@ test("macOS timing forwards the dev tag, bounded run and selected tests to the w
   for (const file of ["test-stability-macos.sh", "run-go-tests-with-timing.mjs", "test-timing-lib.mjs", "generate-test-report.mjs"]) {
     copyFileSync(new URL(file, import.meta.url), path.join(scripts, file));
   }
-  writeFileSync(path.join(scripts, "verify-test-stability.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  writeFileSync(path.join(scripts, "verify-test-stability.sh"), "#!/bin/sh\ntouch gate-ran\n", { mode: 0o755 });
   const wrapper = path.join(root, "scripts/desktop/desktop-go.sh");
   writeFileSync(wrapper, `#!/usr/bin/env node
 require("node:fs").writeFileSync("args.json", JSON.stringify(process.argv.slice(2)));
 for (const Action of ["run", "pass"]) console.log(JSON.stringify({ Action, Package: "ui", Test: "TestRow", Elapsed: 0.002 }));
 `, { mode: 0o755 });
-  const result = spawnSync("zsh", [path.join(scripts, "test-stability-macos.sh"),
-    "--suite-timeout-seconds", "5", "--report", report, "--package", "./internal/workbench", "--filter", "^TestRow$"],
-  { cwd: root, encoding: "utf8", timeout: 10000 });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(root, "args.json"), "utf8")),
-    ["test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1", "-timeout=5s", "-run", "^TestRow$", "./internal/workbench"]);
-  assert.equal(JSON.parse(readFileSync(report, "utf8")).tests[0].name, "TestRow");
-});
+  return { root, report, entry: path.join(scripts, "test-stability-macos.sh") };
+}
+
+for (const args of [[], ["--filter", "^TestRow$"], ["--package"], ["--package", ""],
+  ["--package", "--filter"], ["--package", "./internal/one", "--package", "  "]]) {
+  test(`macOS timing rejects invalid package selection: ${JSON.stringify(args)}`, {
+    timeout: 15000, skip: process.platform !== "darwin",
+  }, async (t) => {
+    const { root, entry } = macFixture(t);
+    const result = await runProcess({ command: "zsh", args: [entry, ...args], cwd: root, timeoutMs: 10000 });
+    assert.equal(result.timedOut, false);
+    assert.equal(result.terminationConfirmed, true);
+    assert.equal(result.code, 2, result.stderr);
+    assert.match(result.stderr, /--package \.\/internal\//);
+    for (const file of ["gate-ran", "args.json", ".artifacts"]) assert.equal(existsSync(path.join(root, file)), false, file);
+  });
+}
+
+for (const packages of [["./internal/workbench"], ["./internal/one", "./internal/two"], ["./..."]]) {
+  test(`macOS timing forwards the dev tag, bounded run and selected tests: ${packages}`, {
+    timeout: 15000, skip: process.platform !== "darwin",
+  }, async (t) => {
+    const { root, report, entry } = macFixture(t);
+    const args = [entry, "--suite-timeout-seconds", "5", "--report", report,
+      ...packages.flatMap((pkg) => ["--package", pkg]), "--filter", "^TestRow$"];
+    const result = await runProcess({ command: "zsh", args, cwd: root, timeoutMs: 10000 });
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(existsSync(path.join(root, "gate-ran")), true);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(root, "args.json"), "utf8")),
+      ["test", "-json", "-tags=dev", "-count=1", "-p=1", "-parallel=1", "-timeout=5s", "-run", "^TestRow$", ...packages]);
+    assert.equal(JSON.parse(readFileSync(report, "utf8")).tests[0].name, "TestRow");
+  });
+}
 
 test("Go timing uses reported test duration and keeps package identities", { timeout: 5000 }, async (t) => {
   const options = fixture(t);

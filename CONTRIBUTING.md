@@ -16,7 +16,7 @@
 | release | 稳定版准备 | 按 [release-lithe](.agents/skills/release-lithe/SKILL.md) 在同一个 PR 更新 `desktop/viva.toml` 与对应版本说明，附版本解析结果、贡献者和产物核对依据。打标签或发布另需授权 |
 
 1. 从用户入口自审**全部差异**，包括删除、生成文件和细小变更。说明主要失败路径、如何恢复、实际测到哪一步。检查日志和截图已脱敏，无凭据、个人路径、临时产物或残留进程。
-2. 默认用 `gh pr create --draft --base main --title "…" --body-file <已填模板>`。早期反馈可以在 Draft 进行。完成本地验证、修正问题并更新正文后再 `gh pr ready <编号>`。Ready 后合并整理修改再推送，避免重复占用原生平台 runner。
+2. 默认用 `gh pr create --draft --base main --title "…" --body-file <已填模板>`。完成[本地定向验证](.agents/skills/develop-lithe/SKILL.md#十一验证与交付)、修正问题并更新正文后再 `gh pr ready <编号>`。全量测试由 Desktop CI 执行，不要求在本机重跑。普通 Draft 不跑 macOS 和 Windows，转 Ready 后核对同一轮 PR 检查。Ready 后合并整理修改再推送，避免重复占用原生平台 runner。
 3. 新提交说明修复了什么、哪些结论受影响、补了什么验证。不要沿用旧批准、旧 CI 或旧截图证明已变化的行为。自审、AI 总结和机器检查都不能代替独立评审。`review: high` 等标签记录 ghfind 作者评分，不能用作批准证据。
 
 ### 依赖变更的性能证据

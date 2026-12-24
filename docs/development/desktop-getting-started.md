@@ -341,10 +341,10 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 九、提交前检查
 
-以下是桌面改动常用的本地检查。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。
+本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
 
 ```bash
-make -C desktop check                                      # gofmt、vet 和测试
+./scripts/desktop/desktop-go.sh test -tags dev -race ./internal/settingswindow
 node scripts/i18n/verify-app-language-localization.mjs     # 界面文案都走 i18n
 node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果是最新的
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh

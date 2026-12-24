@@ -2,6 +2,11 @@
 
 在仓库中开始任何工作前，先读 [develop-lithe](.agents/skills/develop-lithe/SKILL.md)。编码、架构边界和验证以该 Skill 为准，第二节按任务指向领域规则与决策记录。接手已有 PR 时，从可信的目标分支读取这些规则，单独评审 PR 对规则本身的修改。
 
+## 测试分工：本地定向，全量交给 Desktop CI
+
+- 主 Agent 和子 Agent 都只在本地验证受影响的包、用例和必要专项。除非用户明确要求本地全量复现，不运行 `make check`、`make test`、`scripts/desktop/check.sh` 或等价的全包命令。提交、自审、转 Ready 不是例外。
+- 按 [验证与交付](.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择命令。分开报告本地结果与当前 PR 的 CI 状态；缺少全量结果时如实标明原因，不在本机补跑。
+
 ## 按任务追加加载
 
 | 任务 | 入口 |
