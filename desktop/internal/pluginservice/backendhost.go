@@ -131,6 +131,8 @@ type BackendSession struct {
 	changed chan struct{}
 	// openChannels is how many channels to other plugins' backends Core last reported.
 	openChannels int
+	// openViews is how many windows the backend draws itself are open (processview.go).
+	openViews int
 	// lastActive and idleTimer track idle lifetime for optional idle reclamation.
 	lastActive time.Time
 	idleTimer  *time.Timer
@@ -777,8 +779,8 @@ func (b *BackendSession) checkIdle() {
 		b.mu.Unlock()
 		return
 	}
-	// The end of a call or of the last channel starts the timer again.
-	if len(b.waiters) > 0 || b.openChannels > 0 {
+	// The end of a call, of the last channel or of the last view starts the timer again.
+	if len(b.waiters) > 0 || b.openChannels > 0 || b.openViews > 0 {
 		b.mu.Unlock()
 		return
 	}

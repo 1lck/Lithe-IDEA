@@ -23,7 +23,7 @@ case "$1" in
   list)
     shift
     if [[ "$1" == ./... ]]; then
-      printf '%s\\n' ./cmd/lithe ./internal/{buildinfo,core,aiwindow,logwindow,pluginview,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
+      printf '%s\\n' ./cmd/lithe ./internal/{buildinfo,core,aiwindow,logwindow,pluginview,pluginwindow,processguesttest,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
     else
       printf '%s\\n' "$@"
     fi ;;

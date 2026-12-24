@@ -126,6 +126,44 @@ func TestInstalledToolWindowKeepsPackageIconDeclaration(t *testing.T) {
 	}
 }
 
+// The windows a plugin draws itself reach the host as Core lists them, with the command that opens one.
+func TestInstalledWindowsDrawnByTheirPlugin(t *testing.T) {
+	const id = "dev.lithe.test.snapshot"
+	declaration := snapshotDeclaration(t, id, "Before")
+	contributed := declaration["ui"].(map[string]any)
+	delete(contributed["toolWindows"].([]any)[0].(map[string]any), "text")
+	contributed["toolWindows"].([]any)[0].(map[string]any)["processView"] = map[string]any{"function": "palette.open", "protocol": 3}
+	contributed["windows"] = []any{map[string]any{
+		"id": id + ".manager", "title": "Manager", "processView": map[string]any{"function": "manager.open", "protocol": 3},
+		"minimumSize": map[string]any{"width": 640, "height": 420},
+	}}
+	contributed["commands"] = append(contributed["commands"].([]any),
+		map[string]any{"id": id + ".manage", "title": "Manage", "windowID": id + ".manager", "order": 1, "placements": []any{"commandPalette"}})
+	declaration["activationEvents"] = append(declaration["activationEvents"].([]any), "onView:"+id+".manager", "onCommand:"+id+".manage")
+	entry := snapshotEntry(t, id, "1.0.0", encodeManifest(t, declaration))
+	service := &Service{kernel: &fakeKernel{}}
+	snapshot, err := service.ReadInstalled(context.Background(), []pluginmanager.Entry{entry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := snapshot.ToolWindows()
+	if err != nil || len(tools) != 1 || tools[0].ProcessView == nil || *tools[0].ProcessView != (core.PluginProcessView{Function: "palette.open", Protocol: 3}) {
+		t.Fatalf("tool windows = %+v, %v", tools, err)
+	}
+	windows := snapshot.ApplicationWindows()
+	want := ApplicationWindow{
+		PluginID: id, PluginName: tools[0].PluginName, Package: entry.Installed.Path, ID: id + ".manager", Title: "Manager",
+		ProcessView: core.PluginProcessView{Function: "manager.open", Protocol: 3}, MinimumSize: core.ContributedWindowSize{Width: 640, Height: 420},
+	}
+	if len(windows) != 1 || windows[0] != want {
+		t.Fatalf("windows = %+v, want %+v", windows, want)
+	}
+	commands, err := snapshot.ToolCommands()
+	if err != nil || len(commands) != 2 || commands[0].WindowID != "" || commands[1].WindowID != want.ID || commands[1].ToolWindowID != "" {
+		t.Fatalf("commands = %+v, %v", commands, err)
+	}
+}
+
 func TestInstalledSnapshotKeepsOneManifestAcrossConsumers(t *testing.T) {
 	ctx := context.Background()
 	kernel := &snapshotKernel{fakeKernel: &fakeKernel{}}

@@ -64,6 +64,7 @@ func (a *App) sessionConfig() app.Config {
 		OnFocusLost: a.onFocusLost,
 		// Files dropped on the welcome page open a folder; on a terminal they become paths.
 		OnFileDrop: a.fileDrop,
+		OnAccess:   a.onAccess,
 		// Plugin web tool windows show their pages in views of the system's web engine.
 		Web: &a.sessions.web,
 	}
@@ -114,6 +115,9 @@ func (a *App) sessionConfig() app.Config {
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
 		if result := a.agentComposerKey(event); result.Handled {
 			return result
+		}
+		if a.processViewShortcut(event) {
+			return gfx.EventResult{Handled: true}
 		}
 		return pageShortcut(event)
 	}
@@ -220,6 +224,7 @@ func (a *App) endPaint() {
 	a.endPluginPageFrame()
 	a.endPreviewFrame()
 	a.endPluginViews()
+	a.endProcessViews()
 	a.endAgentHistoryFrame()
 	a.endAgentRecordFrame()
 	a.endAgentChatFrame()

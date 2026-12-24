@@ -60,7 +60,7 @@ export const scenarios = {
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
     'BenchmarkProjectTreeResize1000', 'BenchmarkProjectTreeFirstExpand500', 'BenchmarkOpenProjectWithSyntheticBuildBackend',
     ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
-    ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']),
+    ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']), 'BenchmarkPluginProcessView/Paint/1000rows',
   ],
   encoding: cases('LargeDocumentEncoding', ['read', 'firstFrame', 'write'], ['gbk', 'utf-16le', 'utf-8-bom'], ['64MiB']),
   modules: [

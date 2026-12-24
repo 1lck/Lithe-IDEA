@@ -35,6 +35,8 @@ type ToolWindow struct {
 	// (pluginview); empty for the other kinds.
 	View       string
 	NativeView *core.PluginNativeView
+	// ProcessView is a body the plugin's backend draws in its own process (processview.go).
+	ProcessView *core.PluginProcessView
 	// IconHost names a host icon; Icon instead names read-only package resources.
 	IconHost string
 	Icon     pluginicons.Declaration
@@ -58,6 +60,7 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 			PluginID: window.PluginID, PluginVersion: installed.entry.Installed.Version, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
 			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement,
 			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View, NativeView: window.NativeView,
+			ProcessView: window.ProcessView,
 		}
 		if icon := window.Icon; icon != nil {
 			declared.IconHost = icon.Host
@@ -66,4 +69,37 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 		windows = append(windows, declared)
 	}
 	return windows, snapshot.catalogErr
+}
+
+// ApplicationWindow is one window a plugin declares under ui.windows: a window of the application
+// rather than of a workspace, which the plugin's backend draws (processview.go).
+type ApplicationWindow struct {
+	PluginID   string
+	PluginName string
+	// Package is the installed package directory: an updated plugin has another one.
+	Package     string
+	ID          string
+	Title       string
+	ProcessView core.PluginProcessView
+	// Size and MinimumSize are those of the body in points; zero when the plugin leaves them open.
+	Size, MinimumSize core.ContributedWindowSize
+}
+
+// ApplicationWindows lists the windows of the application in the order Core's catalog sorted them.
+func (snapshot InstalledSnapshot) ApplicationWindows() []ApplicationWindow {
+	var windows []ApplicationWindow
+	for _, window := range snapshot.catalog.Windows {
+		declared := ApplicationWindow{
+			PluginID: window.PluginID, PluginName: window.PluginName, Package: snapshot.manifests[window.PluginIndex].entry.Installed.Path,
+			ID: window.ID, Title: window.Title, ProcessView: window.ProcessView,
+		}
+		if window.Size != nil {
+			declared.Size = *window.Size
+		}
+		if window.MinimumSize != nil {
+			declared.MinimumSize = *window.MinimumSize
+		}
+		windows = append(windows, declared)
+	}
+	return windows
 }

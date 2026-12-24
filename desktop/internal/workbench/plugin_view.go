@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -178,8 +179,9 @@ func (a *App) pluginViewInfo(text string) {
 
 // pluginViewPalette maps the workbench's look onto the tokens a view names, so a view reads
 // as part of the window in the light and the dark theme.
-func (a *App) pluginViewPalette() pluginview.Palette {
-	t, k := a.theme, a.colors
+func (a *App) pluginViewPalette() pluginview.Palette { return viewPalette(a.theme, a.colors) }
+
+func viewPalette(t gfx.Theme, k palette) pluginview.Palette {
 	return pluginview.Palette{
 		Dark: k.Dark, Text: k.Text, TextSecondary: t.MutedForeground, TextMuted: k.Subtle,
 		Accent: k.Accent, Success: k.Success, Warning: k.Warning, Error: t.Danger,

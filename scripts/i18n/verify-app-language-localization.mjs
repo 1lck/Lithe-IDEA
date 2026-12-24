@@ -15,6 +15,7 @@ const UI_PACKAGES = new Set([
   "logwindow",
   "aiwindow",
   "pluginview",
+  "pluginwindow",
   "editorview",
   "termview",
   "treelist",

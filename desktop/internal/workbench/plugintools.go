@@ -133,11 +133,15 @@ func samePluginItem(a, b *item) bool {
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
 		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
-		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) &&
+		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) && sameProcessView(a.ProcessView, b.ProcessView) &&
 		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
 
 func sameNativeView(a, b *core.PluginNativeView) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
+}
+
+func sameProcessView(a, b *core.PluginProcessView) bool {
 	return a == b || (a != nil && b != nil && *a == *b)
 }
 
@@ -163,6 +167,7 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	a.chrome.setItems(items)
 	a.closeStalePluginPages()
 	a.closeStalePluginViewTabs()
+	a.closeStaleProcessViews()
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	layout, _, err := a.kernel.ReduceChromeLayout(ctx, a.chrome.coreItems, restated, core.NormalizeChrome())
