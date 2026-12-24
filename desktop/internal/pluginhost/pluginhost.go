@@ -108,6 +108,12 @@ type Capabilities map[string][]int
 //     lithe/build/configuration and lithe/build/editConfiguration with private
 //     staging and conflict-checked publication. Run sessions a backend starts
 //     are owned by the host.
+//   - buildModelInputs: enabled build systems declaring modelSharing expose
+//     Core-filtered public model facts and declared shared options to
+//     consumers declaring modelInputs; source changes advance the workspace
+//     activation revision, revoke affected consumer loads and preparations,
+//     and discard stale replies after RPC and decode while keeping launched
+//     applications under native ownership.
 //   - runConfigurationTypes: the Run/Debug Configurations dialog lists the
 //     kinds a build system declares after the built-in ones, edits them with the
 //     form Core describes in the plugin's translation, saves them and runs them
@@ -177,7 +183,7 @@ type Capabilities map[string][]int
 //     command directories only; a plan that depends on a project toolchain or a
 //     user override must use a tool launch.
 //
-//   - build provider model inputs, inline test reports
+//   - build provider inline test reports
 //     and runtime debug; build system instance options and task preparations.
 //
 //   - ui commands that belong to no tool window.
@@ -193,7 +199,7 @@ type Capabilities map[string][]int
 //     explicit folder import after Core's recognition probes match; declared
 //     inputs are exposed through scoped, revocable host snapshots.
 //
-// buildModelInputs, executionProviders and packageTrust
+// executionProviders and packageTrust
 // are not declared: nothing here serves them, so plugins requiring them are
 // not offered for installation.
 func Declared() Capabilities {
@@ -201,6 +207,7 @@ func Declared() Capabilities {
 		"agents",
 		"backend",
 		"beforeLaunchTasks",
+		"buildModelInputs",
 		"buildProviders",
 		"buildSystems",
 		"commandInstallers",

@@ -54,16 +54,17 @@ type buildMarkerReloadKey struct {
 }
 
 type buildDetectionSnapshot struct {
-	instances          []buildInstance
-	systems            []core.BuildSystemSummary
-	linkedRoots        map[string][]string
-	localLinkedRoots   map[string][]string
-	teamLinkedRoots    map[string][]string
-	canonicalRoot      string
-	pluginIgnoredPaths []core.BuildPluginIgnoredPaths
-	backendTargets     []pluginservice.BuildBackendTarget
-	diagErr            error
-	syncErr            error
+	instances           []buildInstance
+	systems             []core.BuildSystemSummary
+	linkedRoots         map[string][]string
+	localLinkedRoots    map[string][]string
+	teamLinkedRoots     map[string][]string
+	canonicalRoot       string
+	pluginIgnoredPaths  []core.BuildPluginIgnoredPaths
+	backendTargets      []pluginservice.BuildBackendTarget
+	modelInputProducers map[string]buildModelInputProducer
+	diagErr             error
+	syncErr             error
 }
 
 type buildMarkerProbeItem struct {
@@ -195,6 +196,7 @@ func (a *App) detectProjectBuildSystems(ctx context.Context, kernel Kernel, lang
 	snapshot.teamLinkedRoots = teamLinkedRoots
 	snapshot.pluginIgnoredPaths = detection.PluginIgnoredPaths
 	snapshot.backendTargets = resolveBuildBackendTargets(plugins, detection.BackendActivations)
+	snapshot.modelInputProducers = collectModelInputProducers(plugins, manifests)
 	snapshot.diagErr = errors.Join(diagErrs...)
 	return snapshot, errors.Join(pluginErr, detectErr)
 }
@@ -1193,7 +1195,12 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 	linkedSame := sameLinkedRoots(p.build.linkedRoots, snapshot.linkedRoots) &&
 		sameLinkedRoots(p.build.localLinkedRoots, snapshot.localLinkedRoots) &&
 		sameLinkedRoots(p.build.teamLinkedRoots, snapshot.teamLinkedRoots)
+	reportSnapshotErr := func(snapshotErr error) {
+		a.backgroundFailed("build_model_input_snapshot", snapshotErr)
+	}
+	oldProducers := snapshotProducerSlots(p.build.modelInputProducers, p.build.instances, reportSnapshotErr)
 	if instancesSame && targetsSame && linkedSame {
+		p.build.modelInputProducers = snapshot.modelInputProducers
 		for i := range p.build.instances {
 			if p.build.instances[i].ModelSource == "static" && p.build.instances[i].pendingOptions == nil {
 				p.build.instances[i].presentModuleRoots = snapshot.instances[i].presentModuleRoots
@@ -1206,6 +1213,10 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 			}
 		}
 		p.build.syncWatchPaths = buildSyncWatchPathSet(p.build.instances)
+		newProducers := snapshotProducerSlots(p.build.modelInputProducers, p.build.instances, reportSnapshotErr)
+		if changedSlots := diffProducerSlots(oldProducers, newProducers); len(changedSlots) > 0 {
+			a.notifyModelInputProducerChanged(p, changedSlots...)
+		}
 		a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
 		return
 	}
@@ -1227,8 +1238,13 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 	p.build.linkedRoots = snapshot.linkedRoots
 	p.build.localLinkedRoots = snapshot.localLinkedRoots
 	p.build.teamLinkedRoots = snapshot.teamLinkedRoots
+	p.build.modelInputProducers = snapshot.modelInputProducers
 	p.build.instances = merged
 	p.build.syncWatchPaths = buildSyncWatchPathSet(merged)
+	newProducers := snapshotProducerSlots(p.build.modelInputProducers, merged, reportSnapshotErr)
+	if changedSlots := diffProducerSlots(oldProducers, newProducers); len(changedSlots) > 0 {
+		a.notifyModelInputProducerChanged(p, changedSlots...)
+	}
 	a.pruneBuildDiagnostics(merged, revokedTestIDs...)
 	p.build.backendTargets = snapshot.backendTargets
 	p.tree.clearModuleRoots()
@@ -1353,6 +1369,13 @@ func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, chang
 		if instance.ModelSource == "" {
 			continue
 		}
+		if instance.System.ModelSharing && !(instance.ModelSource == "static" && instance.pendingOptions == nil) {
+			instance.modelStale = true
+			a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+				PluginID:      instance.PluginID,
+				BuildSystemID: instance.BuildSystemID,
+			})
+		}
 		reloaded := false
 		if instance.ModelSource == "static" {
 			// When pendingOptions == nil, Core's build.detect already decoded the
@@ -1420,6 +1443,12 @@ func (a *App) reloadStaticBuildModelWithAppliedOptions(p *project, index int) {
 	instance.modelLoading = true
 	instance.modelError, instance.modelStopped = "", false
 	captured := *instance
+	if captured.System.ModelSharing {
+		a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+			PluginID:      captured.PluginID,
+			BuildSystemID: captured.BuildSystemID,
+		})
+	}
 	generation := p.build.generation
 	kernel := a.kernel
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
@@ -1673,6 +1702,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 			next[i].modelLoading = old.modelLoading
 			next[i].modelLoadSeq = old.modelLoadSeq
 			next[i].modelReloadPending = old.modelReloadPending
+			next[i].modelCancel = old.modelCancel
+			next[i].modelStale = old.modelStale
 			next[i].modelError = old.modelError
 			next[i].modelStopped = old.modelStopped
 			next[i].modelUntrusted = old.modelUntrusted
@@ -1699,6 +1730,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 				next[i].modelLoading = old.modelLoading
 				next[i].modelLoadSeq = old.modelLoadSeq
 				next[i].modelReloadPending = old.modelReloadPending
+				next[i].modelCancel = old.modelCancel
+				next[i].modelStale = old.modelStale
 				next[i].modelError = old.modelError
 				next[i].modelStopped = old.modelStopped
 				next[i].modelUntrusted = old.modelUntrusted
@@ -1725,6 +1758,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 		next[i].modelLoading = old.modelLoading
 		next[i].modelLoadSeq = old.modelLoadSeq
 		next[i].modelReloadPending = old.modelReloadPending
+		next[i].modelCancel = old.modelCancel
+		next[i].modelStale = old.modelStale
 		next[i].modelError = old.modelError
 		next[i].modelStopped = old.modelStopped
 		next[i].modelUntrusted = old.modelUntrusted

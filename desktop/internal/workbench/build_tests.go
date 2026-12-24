@@ -267,6 +267,7 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 	tests.generation++
 	generation := tests.generation
 	captured := *instance
+	inputCapture := p.captureBuildModelInputs(captured)
 	lifetime, cancel := context.WithCancel(p.ctx)
 	tests.cancel = cancel
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
@@ -279,13 +280,29 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 			// log-exempt: 用户取消：发现请求在后台执行前已因实例失效撤销。
 			return nil
 		}
-		discovery, err := a.buildTestDiscovery(ctx, p, captured, coreKernel, kernel, messages, refresh)
+		boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+		if bindErr != nil {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试发现请求。
+			return func(a *App) {
+				if tests.generation != generation {
+					return
+				}
+				tests.loading = false
+				tests.cancel = nil
+			}
+		}
+		defer releaseInputs()
+		discovery, err := a.buildTestDiscoveryWithInputs(boundCtx, p, captured, coreKernel, kernel, messages, refresh, inputCapture)
 		return func(a *App) {
 			if tests.generation != generation {
 				return
 			}
 			tests.loading = false
 			tests.cancel = nil
+			if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
+				// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试发现结果。
+				return
+			}
 			if err != nil {
 				a.operationFailed("build_test_discovery", err)
 				tests.failed = err.Error()
@@ -299,14 +316,22 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 
 // buildTestDiscovery plans, executes and decodes a discovery request.
 func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, refresh bool) (core.BuildTestDiscovery, error) {
+	return a.buildTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, refresh, buildModelInputCapture{})
+}
+
+func (a *App) buildTestDiscoveryWithInputs(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, refresh bool, inputCapture buildModelInputCapture) (core.BuildTestDiscovery, error) {
+	modelInputs, err := resolveBuildModelInputs(ctx, execKernel, inputCapture)
+	if err != nil {
+		return core.BuildTestDiscovery{}, err
+	}
 	if instance.System.Test.DiscoveryCommand {
-		return a.commandTestDiscovery(ctx, p, instance, execKernel, kernel, messages)
+		return a.commandTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, modelInputs)
 	}
 	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root, Refresh: refresh, ProjectCodeAllowed: p.trust.allowed()}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root, Refresh: refresh, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
@@ -325,19 +350,36 @@ func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance build
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
+	stopCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
+	defer stopCancel()
 	result, err := operation.Wait(ctx)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
-	return kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
-		Root:    instance.Root,
-		Options: instance.Options,
-		Result:  result,
+	if !inputCapture.isCurrent() {
+		return core.BuildTestDiscovery{}, errBuildModelInputsRevoked
+	}
+	discovery, err := kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
+		Root:        instance.Root,
+		Options:     instance.Options,
+		Result:      result,
+		ModelInputs: modelInputs,
 	})
+	if err != nil {
+		return core.BuildTestDiscovery{}, err
+	}
+	if !inputCapture.isCurrent() {
+		return core.BuildTestDiscovery{}, errBuildModelInputsRevoked
+	}
+	return discovery, nil
 }
 
 // commandTestDiscovery runs the plan in the workspace and owns the report until Core decodes it.
 func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages) (core.BuildTestDiscovery, error) {
+	return a.commandTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, nil)
+}
+
+func (a *App) commandTestDiscoveryWithInputs(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, modelInputs json.RawMessage) (core.BuildTestDiscovery, error) {
 	ctx, finish, err := a.pluginDiscoveryLaunches.begin(ctx, instance.PluginID)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
@@ -367,7 +409,7 @@ func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance bui
 	plan, err := kernel.PlanBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildPlanRequest{
 		Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root,
 		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state, OutputFile: outputFile,
-		ProjectCodeAllowed: p.trust.allowed(),
+		ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed(),
 	})
 	if err != nil {
 		return fail(core.StagePlan, err)
@@ -389,7 +431,7 @@ func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance bui
 	}
 	result, err := kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
 		Root: instance.Root, Options: instance.Options, OutputFile: outputFile,
-		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state,
+		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state, ModelInputs: modelInputs,
 	})
 	a.plugins.EndAttempt(ctx, attempt, core.StageDecode, err)
 	return result, err

@@ -92,6 +92,8 @@ func (a *App) applyLivePluginSettings(p *project, id, version string) {
 // Running tasks retain their captured operation and provider. An in-flight read
 // is allowed to finish, then only the selected instance reads the latest source.
 func (a *App) reloadPluginBuildModels(p *project, id string) {
+	var changedSlots []core.BuildModelInputSlot
+	var reloadIndices []int
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		if instance.PluginID != id || instance.ModelSource == "" {
@@ -99,12 +101,24 @@ func (a *App) reloadPluginBuildModels(p *project, id string) {
 		}
 		p.unloadBuildModel(instance)
 		instance.modelError, instance.modelStopped = "", false
+		if instance.System.ModelSharing {
+			changedSlots = append(changedSlots, core.BuildModelInputSlot{
+				PluginID:      instance.PluginID,
+				BuildSystemID: instance.BuildSystemID,
+			})
+		}
 		if instance.modelLoading {
 			instance.modelReloadPending = true
 			continue
 		}
 		if index == p.build.selected {
-			a.loadBuildModel(p, index)
+			reloadIndices = append(reloadIndices, index)
 		}
+	}
+	if len(changedSlots) > 0 {
+		a.notifyModelInputProducerChanged(p, changedSlots...)
+	}
+	for _, index := range reloadIndices {
+		a.loadBuildModel(p, index)
 	}
 }

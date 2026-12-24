@@ -19,6 +19,8 @@ type BuildTestRequest struct {
 	Case          string                     `json:"case,omitempty"`
 	UserArguments []string                   `json:"userArguments,omitempty"`
 	Projects      []string                   `json:"projects,omitempty"`
+	// ModelInputs is the Core-resolved read-only snapshot from build.resolveModelInputs.
+	ModelInputs json.RawMessage `json:"modelInputs,omitempty"`
 	// ProjectCodeAllowed is the workspace's trust, as in BuildPlanRequest.
 	ProjectCodeAllowed bool `json:"projectCodeAllowed,omitempty"`
 }
@@ -181,6 +183,7 @@ type BuildDecodeTestDiscoveryRequest struct {
 	WorkspaceStateDirectory string                     `json:"workspaceStateDirectory,omitempty"`
 	OutputFile              string                     `json:"outputFile,omitempty"`
 	Result                  json.RawMessage            `json:"result,omitempty"`
+	ModelInputs             json.RawMessage            `json:"modelInputs,omitempty"`
 }
 
 // PlanBuildTestDiscovery plans how to list the instance's tests. Only a

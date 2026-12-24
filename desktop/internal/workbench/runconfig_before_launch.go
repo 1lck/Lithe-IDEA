@@ -147,6 +147,7 @@ type beforeLaunchRun struct {
 	language         i18n.Language
 	messages         i18n.BuildMessages
 	instances        [][]buildInstance
+	captures         [][]buildModelInputCapture
 	remote           *remoteRunHost
 	logs             core.LogEmitter
 	// automaticShells are the process steps whose shell interpreter is left automatic.
@@ -160,6 +161,7 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 	run := beforeLaunchRun{
 		root: p.root, kernel: a.kernel, language: a.language(), messages: a.text.Build,
 		instances:       make([][]buildInstance, len(steps)),
+		captures:        make([][]buildModelInputCapture, len(steps)),
 		logs:            a.logSink,
 		automaticShells: automaticShellRuns(p.runConfigs.list),
 	}
@@ -169,6 +171,11 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 	for index, step := range steps {
 		if step.Task != nil {
 			run.instances[index] = p.runTypeInstances(step.Task.RunTypeKey)
+			captures := make([]buildModelInputCapture, len(run.instances[index]))
+			for i, inst := range run.instances[index] {
+				captures[i] = p.captureBuildModelInputs(inst)
+			}
+			run.captures[index] = captures
 		}
 	}
 	if p.remote != nil {
@@ -184,7 +191,7 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 				"index": fmt.Sprint(index + 1), "count": fmt.Sprint(len(steps)), "name": step.Name,
 			})
 			a.streamBuildOutput(p, op, "\x1b[2m"+header+"\x1b[0m\n")
-			if err := a.runBeforeLaunchStep(ctx, p, op, run, run.instances[index], step); err != nil {
+			if err := a.runBeforeLaunchStep(ctx, p, op, run, run.instances[index], run.captures[index], step); err != nil {
 				return func(a *App) { a.failBeforeLaunch(p, op, step, err) }
 			}
 		}
@@ -201,14 +208,14 @@ func (a *App) runBeforeLaunchSteps(p *project, op *buildOperation, steps []core.
 // runBeforeLaunchStep starts one step's process with its output in op's console and waits
 // for it to exit. instances are the detected instances of the build system whose task the
 // step runs, nil for a process run.
-func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOperation, run beforeLaunchRun, instances []buildInstance, step core.RunBeforeLaunchItem) error {
+func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOperation, run beforeLaunchRun, instances []buildInstance, captures []buildModelInputCapture, step core.RunBeforeLaunchItem) error {
 	bounded, cancel := context.WithTimeout(ctx, runPreparationTimeout)
 	defer cancel()
 	prepare, release := op.bind(bounded)
 	defer release()
 	output := func(text string) { a.streamBuildOutput(p, op, text) }
 	if step.Task != nil {
-		return a.runBeforeLaunchTask(prepare, op, p, run, instances, step, output)
+		return a.runBeforeLaunchTask(prepare, op, p, run, instances, captures, step, output)
 	}
 	if run.remote != nil {
 		return run.remote.runStep(ctx, prepare, op, step)
@@ -228,13 +235,13 @@ func (a *App) runBeforeLaunchStep(ctx context.Context, p *project, op *buildOper
 // Core plans the build system's command with the saved values, at the step's working
 // directory, and the build tool of the instance the plan picks runs it. A build system with
 // no detected instance cannot run the task.
-func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *project, run beforeLaunchRun, instances []buildInstance, step core.RunBeforeLaunchItem, output func(string)) error {
+func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *project, run beforeLaunchRun, instances []buildInstance, captures []buildModelInputCapture, step core.RunBeforeLaunchItem, output func(string)) error {
 	if len(instances) == 0 || run.pluginRoot == "" {
 		return errors.New(run.messages.TargetMissing)
 	}
 	task := *step.Task
-	spec, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, run.messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
-		return run.kernel.PlanBeforeLaunchTask(ctx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
+	spec, releaseLeases, err := a.declaredProcessSpec(ctx, run.kernel, p, run.root, run.pluginRoot, instances, captures, run.messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+		return run.kernel.PlanBeforeLaunchTask(planCtx, manifest, task.BuildSystemID, run.root, core.BeforeLaunchTaskPlanRequest{
 			Task: task, WorkingDirectory: step.WorkingDirectory, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
 			ProjectCodeAllowed: p.trust.allowed(),
@@ -243,9 +250,16 @@ func (a *App) runBeforeLaunchTask(ctx context.Context, op *buildOperation, p *pr
 	if err == nil {
 		err = ctx.Err()
 	}
+	for _, capture := range captures {
+		if err == nil && !capture.isCurrent() {
+			err = errBuildModelInputsRevoked
+		}
+	}
 	if err != nil {
+		releaseLeases()
 		return err
 	}
+	releaseLeases()
 	span := startRunProcessSpan(ctx, run.logs, spec.Executable)
 	process, err := buildprocess.Start(ctx, spec, func(_ buildprocess.Stream, text string) { output(text) })
 	if err != nil {
