@@ -61,18 +61,21 @@ func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.R
 		return result, nil, errors.New("nativeplugin: terminal approval does not match selected variant")
 	}
 	o.SelectedFeatures, o.RequiredFeatures = selected, required
-	if o.Executable != "" && o.Stream != nil && terminalProcessSupported {
-		t, err := openTerminalProcess(ctx, o)
-		if err != nil {
-			return result, nil, err
-		}
-		return result, t, nil
+	t, err := openTerminal(ctx, o)
+	return result, t, err
+}
+
+// openTerminal opens the terminal the decision names or none.
+func openTerminal(ctx context.Context, o TerminalOptions) (OpenedTerminal, error) {
+	if o.Execution.Mode == Isolated && o.Stream != nil {
+		return openTerminalProcess(ctx, o)
 	}
+	// A managed terminal has no process of its own yet: its Isolated library is refused here.
 	t, err := OpenTerminal(ctx, o)
 	if err != nil {
-		return result, nil, err
+		return nil, err
 	}
-	return result, t, nil
+	return t, nil
 }
 
 // Unknown optional names remain in Core's result but confer no access.

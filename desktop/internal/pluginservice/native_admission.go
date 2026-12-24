@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -33,9 +34,10 @@ var ErrNativeConsent = errors.New("native view needs consent")
 // Remember runs on the UI thread and touches memory only; Persist does the file
 // write of an always-trust grant and must run on a worker.
 type NativeAdmission struct {
-	Invoke   NativeInvoke
-	Remember func()
-	Persist  func() error
+	Invoke    NativeInvoke
+	Execution nativeplugin.Execution
+	Remember  func()
+	Persist   func() error
 
 	// Terminal providers need the very same approval for the per-load Core check.
 	permissions []string
@@ -244,6 +246,10 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err == nil {
 		always, err = trust.Trusted(source.PluginID, grant.tree)
 	}
+	var unplaced error
+	if err == nil {
+		result.Execution, unplaced = s.nativeExecution(ctx, source)
+	}
 	persistent := always
 	if err == nil && pinned && !persistent {
 		persistent, err = s.hasProof(approval)
@@ -259,6 +265,11 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err != nil {
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, err
+	}
+	if unplaced != nil {
+		// The package is sound and keeps its grants. Do not ask for consent to a
+		// library that cannot run either way.
+		return NativeAdmission{}, unplaced
 	}
 	if source.isTerminal() {
 		result.permissions, result.generation, result.grant = approval.Permissions, generation, grant

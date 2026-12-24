@@ -1,0 +1,70 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// NativeExecutionMode is where a native library runs, or a user's wish for it.
+type NativeExecutionMode string
+
+const (
+	NativeExecutionAuto      NativeExecutionMode = "auto" // only a wish, never an answer
+	NativeExecutionInProcess NativeExecutionMode = "inProcess"
+	NativeExecutionIsolated  NativeExecutionMode = "isolated"
+)
+
+// NativeSurface names one surface of a manifest that a native library draws.
+type NativeSurface struct {
+	Kind string `json:"kind"` // toolWindow, terminalProvider or settingRegion
+	ID   string `json:"id"`
+}
+
+// NativeExecutionPreferences are the user's choices; empty means none was made.
+type NativeExecutionPreferences struct {
+	Plugin  NativeExecutionMode `json:"plugin,omitempty"`
+	Default NativeExecutionMode `json:"default,omitempty"`
+}
+
+// NativeExecutionRequest holds host facts. Nothing in it comes from the plugin but its manifest.
+type NativeExecutionRequest struct {
+	Manifest json.RawMessage `json:"manifest"`
+	Surface  NativeSurface   `json:"surface"`
+	// Isolable lists the kinds of surfaces this build can run in a process of their own.
+	Isolable []string `json:"isolable"`
+	// Trial lists the kinds whose libraries run isolated unless the user chose otherwise.
+	Trial       []string                   `json:"trial,omitempty"`
+	Preferences NativeExecutionPreferences `json:"preferences"`
+}
+
+// NativeExecution is the mode that applies and what decided it. It is not a grant.
+type NativeExecution struct {
+	Mode   NativeExecutionMode `json:"mode"`
+	Reason string              `json:"reason"`
+}
+
+// ResolveNativeExecution decides where the library behind a surface runs. The answer is the
+// same for every surface that loads the library. A mode that this build cannot honour is an
+// *MarketplaceRejection, never the other mode.
+func (c *Client) ResolveNativeExecution(ctx context.Context, request NativeExecutionRequest) (NativeExecution, error) {
+	const command = "plugins.nativeExecution.resolve"
+	if request.Isolable == nil {
+		request.Isolable = []string{}
+	}
+	var result struct {
+		Status    string                `json:"status"`
+		Execution *NativeExecution      `json:"execution"`
+		Error     *MarketplaceRejection `json:"error"`
+	}
+	if err := c.Execute(ctx, command, request, &result); err != nil {
+		return NativeExecution{}, err
+	}
+	if result.Status == "rejected" && result.Error != nil {
+		return NativeExecution{}, result.Error
+	}
+	if execution := result.Execution; result.Status == "ok" && execution != nil && result.Error == nil &&
+		(execution.Mode == NativeExecutionInProcess || execution.Mode == NativeExecutionIsolated) {
+		return *execution, nil
+	}
+	return NativeExecution{}, newParseError(command, "invalid native execution", "")
+}

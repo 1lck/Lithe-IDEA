@@ -495,6 +495,10 @@ func (k *fakeKernel) InvokePluginFunctionInContext(context.Context, string, stri
 	return "", errors.New("fixture kernel does not serve plugin functions")
 }
 
+func (k *fakeKernel) ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error) {
+	return core.NativeExecution{}, errors.New("fixture kernel does not decide where native libraries run")
+}
+
 func (k *fakeKernel) InvokeNativeViewFunction(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (string, error) {
 	return "", errors.New("fixture kernel does not serve native view functions")
 }

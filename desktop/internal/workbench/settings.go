@@ -356,7 +356,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			if a.plugins == nil {
 				return nil, errors.New("plugin service unavailable")
 			}
-			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, terminalOwnProcess, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, func(patch json.RawMessage) nativeplugin.TerminalStatus {
 				if err := onUpdate(patch); errors.Is(err, context.Canceled) {
 					return nativeplugin.TerminalGone
 				} else if err != nil {

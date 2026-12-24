@@ -24,6 +24,7 @@ type Options struct {
 	Wake                                                func()
 	Invoke                                              func(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	Failed                                              func(error)
+	Execution                                           Execution
 }
 
 // Session owns one Viva instance, not the process-lifetime library mapping.

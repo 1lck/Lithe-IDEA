@@ -21,7 +21,7 @@ func options(t testing.TB, root, name string) Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Options{Package: root, Library: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), PluginID: "dev.lithe.test.native", Surface: "toolWindow:test", Locale: "zh-CN"}
+	return Options{Execution: Execution{Mode: InProcess}, Package: root, Library: name, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), PluginID: "dev.lithe.test.native", Surface: "toolWindow:test", Locale: "zh-CN"}
 }
 
 func TestRejectInvalidSource(t *testing.T) {

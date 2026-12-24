@@ -64,6 +64,7 @@ type Native struct {
 	load                    *nativeLoad
 	session                 nativeSession
 	checked, failed, closed bool
+	isolated                bool // failed because the library may not run in this process
 	consentOpen, dismissed  bool
 	copied                  string
 	consentScrolls          [2]consentScroll
@@ -98,7 +99,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 	o := v.opts
 	ctx, cancel := context.WithCancel(o.Context)
 	load := &nativeLoad{ctx: ctx, cancel: cancel, attempt: core.StartPluginAttempt(o.Source.PluginID, core.OperationNativeViewOpen, "")}
-	v.load, v.failed = load, false
+	v.load, v.failed, v.isolated = load, false, false
 	v.consentOpen, v.dismissed, v.copied = false, false, ""
 	v.resetConsentScrolls()
 	o.Go(func() {
@@ -111,7 +112,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
-				Wake: o.Wake, Invoke: admission.Invoke, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
+				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
 		load.mu.Lock()
@@ -228,7 +229,7 @@ func (v *Native) frame() {
 		v.opts.Go(func() { v.opts.Host.RecordOperation(context.WithoutCancel(load.ctx), result) })
 	}
 	if err != nil {
-		v.failed = true
+		v.failed, v.isolated = true, errors.Is(err, nativeplugin.ErrIsolated)
 		reopen()
 		v.retire()
 		v.opts.Wake()
