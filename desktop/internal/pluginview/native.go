@@ -128,7 +128,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 		var session nativeSession
 		if err == nil && ctx.Err() == nil {
 			session, err = v.open(ctx, nativeplugin.Options{
-				PluginID: o.Source.PluginID, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
+				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
 				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})

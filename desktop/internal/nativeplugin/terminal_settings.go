@@ -16,6 +16,7 @@ import (
 // whose native Viva settings view will be hosted in the Settings window.
 type TerminalSettingsOptions struct {
 	Package, Library, SHA256, PluginID string
+	Version                            string // of the plugin, for Mapping
 	// Check revalidates admission in memory before UI calls and callback delivery.
 	Check  func() error
 	Update func(json.RawMessage) TerminalStatus
@@ -67,7 +68,7 @@ func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (Opene
 	if o.Execution.Mode == Isolated {
 		return openTerminalSettingsProcess(ctx, o)
 	}
-	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
+	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID, Version: o.Version, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}

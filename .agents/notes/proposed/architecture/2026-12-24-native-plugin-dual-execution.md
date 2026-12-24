@@ -41,7 +41,7 @@
 3. 用户对所有插件的默认选择。Core 已支持，还没有界面。
 4. 自动：打开了试用开关的种类用独立进程，其余进程内。
 
-插件清单不参与，所以插件不能要求降低隔离。第四阶段会在第 2 步之前加入“反复崩溃后的保护”，除非用户明确要求了独立进程。
+插件清单不参与，所以插件不能要求降低隔离。第四阶段还会在第 2 步之前加入“反复崩溃后的保护”，除非用户明确要求了独立进程。
 
 ### 按库决定，不按界面决定
 
@@ -66,6 +66,18 @@
 - 文件读不出来时拒绝加载原生插件，因为用户可能要求过独立进程。重新选一次即可恢复，坏文件会改名保留。
 - 插件更新后失去用户选过的方式时，开关仍然显示，用户可以改选。否则界面一直被拒绝，却没有地方改。
 
+### 进程内的插件崩溃时，指出是哪个插件
+
+进程内的插件崩溃会带走 Lithe。崩溃时 `crashorigin` 沿出事线程的调用栈从里往外找，**最先遇到的插件代码或 Lithe 代码**就是责任方；系统库不算责任方，继续往外找。责任方是插件，就在本会话的崩溃文件里写一行。下次启动时写日志、弹通知，通知写明插件名、库、版本和崩溃原因，按钮打开这个插件的设置页。责任方是 Lithe，或者查不出来，就按原来的方式记录，不怪任何插件。
+
+- 第一个进程内的插件库加载之前，什么都不安装。之后只在崩溃时运行，平时没有开销。
+- 处理完总是交还给原来的处理程序，所以系统崩溃报告、Go 的崩溃输出和退出码都不变；Go 能恢复的空指针错误照常恢复，不会留下记录。
+- 写文件时不分配内存、不加锁，因为崩溃时这些都不可靠。
+- 别的进程发来的信号（例如 `kill -ABRT`）不怪插件：被打断的线程可能正好停在插件里，但它什么都没做错。
+- Windows 上 Go 库和 C 的 `abort` 会绕过所有异常处理程序直接结束进程，所以加载后改写该库对这两个函数的导入。
+
+查不出来的情况：插件自己调用 `exit()`；插件线程没有备用栈时的栈溢出；Windows 上静态链接 C 运行库的 `__fastfail`；插件最外层函数用尾调用进入系统函数，栈上已经没有插件。这些会话仍记为普通的异常结束。
+
 ### 试用开关
 
 环境变量 `LITHE_TERMINAL_PROCESS=1` 在启动时读取，与编译无关，同一个安装包两种方式都能用。它只改变“自动”的含义：提供终端的库都用独立进程。用户在插件页的明确选择优先于它。
@@ -78,7 +90,8 @@
 | 2 | 从终端代码里抽出通用部分：启动、消息、退出、超时、资源回收 | 未开始 |
 | 3 | 工具窗口和设置区域支持独立进程 | 未开始 |
 | 4 | 设置界面：单个插件的选择、实际生效值、“仅进程内”标记 | 已实现 |
-| 4 | 设置界面：全局默认、崩溃记录、自动停用 | 未开始 |
+| 4 | 进程内的插件崩溃后，下次启动指出是哪个插件 | 已实现 |
+| 4 | 设置界面：全局默认；反复崩溃后自动停用 | 未开始 |
 | 5 | 三个平台的安装包验证后，决定“自动”的默认结果；进程内继续保留 | 未开始 |
 
 ### 正确做法
@@ -112,6 +125,14 @@
 
 最有吸引力：作者最清楚自己的库是否稳定。不采用：不稳定的插件恰好会要求进程内，也不会主动给自己打标记。能不能隔离取决于宿主支持哪些界面，清单也不需要新字段，现有插件不用改。
 
+### 崩溃后只看 Go 的报告或系统崩溃报告来判断
+
+最有吸引力：不用写原生代码。不采用：崩溃发生在插件自己创建的线程上时，Go 什么都不写；系统报告的位置和格式三个平台各不相同，Linux 往往没有，macOS 也要等系统写完。
+
+### 记录正在运行的插件，崩溃时怪它
+
+最有吸引力：只要在每次调用插件前后做标记。不采用：插件自己的后台线程不经过这些调用；插件回调 Lithe 时 Lithe 自己出错，也会错怪插件。
+
 ## 验收标准
 
 - 同一个动态库可以在两种方式下运行，画面和操作结果相同。
@@ -120,13 +141,15 @@
 - 不打开试用开关、也没有选择时，行为与改动前相同。
 - 两种方式都支持的插件可以在插件页切换，只能进程内运行的插件带标记。
 - Core 与宿主的规则和测试里没有任何具体插件的名字。
+- 进程内的插件使 Lithe 崩溃后，下次启动的日志和通知指出这个插件；Lithe 自己的崩溃不怪插件。
 
-以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns` 覆盖。
+以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart` 覆盖。
 
 ## 风险
 
 - **两个插件带着逐字节相同的库。** 决定只看一份清单，所以另一个插件仍可能把同样的字节加载进 Lithe。它崩溃时影响 Lithe，但不影响已隔离的那个插件。遇到真实例子再处理。
 - **从进程内切换后，库还留在 Lithe 里。** 库映射进 Lithe 后，到退出才释放。切换后新打开的终端在独立进程里运行，但旧库自己留下的后台线程如果崩溃，仍会影响 Lithe。重启后完全隔离。
+- **崩溃归因以库为单位。** 两个插件带着逐字节相同的库时，只映射一次，崩溃记在先加载它的插件名下。
 - **回退。** 选“进程内”，或选“自动”并关闭试用开关，就回到进程内。
 
 ## 适用范围
@@ -139,3 +162,6 @@
 - `desktop/internal/pluginstate/execution.go`
 - `desktop/internal/settingswindow/installed_execution_view.go`
 - `desktop/internal/pluginview/native.go`
+- `desktop/internal/crashorigin/`
+- `desktop/internal/logstore/crash.go`
+- `desktop/internal/workbench/plugin_crash.go`

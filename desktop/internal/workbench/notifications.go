@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -181,6 +182,12 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 	if kind == ui.ToastError && a.op.id != "" {
 		entry.op = a.op.id
 	}
+	a.showNotification(entry)
+}
+
+// showNotification puts entry at the top of the history and pops it up.
+func (a *App) showNotification(entry *notification) {
+	center := &a.notifications
 	center.list = append([]*notification{entry}, center.list...)
 	var forgotten *uint64
 	if len(center.list) > notificationHistoryLimit {
@@ -195,7 +202,7 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 	case a.viewsLogs(entry):
 		action = i18n.Shared(a.language(), "desktop.notifications.viewLogs")
 	}
-	entry.toast = a.overlay.toaster.ShowAction(a.notificationText(entry), entry.detail, kind, action)
+	entry.toast = a.overlay.toaster.ShowAction(a.notificationText(entry), entry.detail, entry.kind, action)
 	a.reduceNotificationReadState(core.NotificationArrived(entry.id, forgotten, a.notificationHistoryVisible()))
 	a.invalidator.Invalidate()
 }
@@ -257,6 +264,21 @@ func (a *App) clearNotifications() {
 	}
 	a.notifications.list = nil
 	a.markNotificationsRead()
+}
+
+// takeNotifications moves the notices of the tab from here. What the start reports concerns the
+// window, so the tab that it brings to the front shows it.
+func (a *App) takeNotifications(from *App) {
+	if a == from {
+		return
+	}
+	entries := from.notifications.list
+	from.clearNotifications()
+	for _, entry := range slices.Backward(entries) {
+		a.notifications.nextID++
+		entry.id = a.notifications.nextID
+		a.showNotification(entry)
+	}
 }
 
 func (a *App) notificationClearButton() {

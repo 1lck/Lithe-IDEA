@@ -15,10 +15,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/crashorigin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/workbench"
 	"github.com/vivaui/viva/app/singleinstance"
@@ -127,9 +129,7 @@ func main() {
 	} else {
 		// Core holds one waker for the process; this client's log is the one that drains it.
 		logs.ObserveCoreFacts()
-		// The runtime writes a fatal crash only to stderr, which a packaged app sends nowhere;
-		// the log keeps it for the next start, and tells how earlier sessions ended.
-		logs.CaptureCrashes()
+		captureCrashes(logs)
 		options.Logs = logs
 		if claimErr != nil {
 			fields := core.LogErrorFields(claimErr)
@@ -191,4 +191,14 @@ func launchGUI(path string, link *core.CLILink, newWindow bool) error {
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "lithe:", err)
 	os.Exit(1)
+}
+
+// captureCrashes has the log keep a fatal crash for the next start, and tell how earlier
+// sessions ended: the runtime writes a crash only to stderr, which a packaged app sends nowhere.
+// If a plugin library in this process causes it, the log keeps which.
+func captureCrashes(logs *logstore.Store) {
+	logs.CaptureCrashes()
+	nativeplugin.Mapping = func(o nativeplugin.Options) func(string) {
+		return crashorigin.Loading(crashorigin.Library{Plugin: o.PluginID, Version: o.Version, File: o.Library})
+	}
 }
