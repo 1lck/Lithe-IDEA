@@ -50,6 +50,7 @@ func packagedTerminal(t *testing.T) TerminalOptions {
 	output := "from desktop"
 	return TerminalOptions{
 		Package: root, PluginID: manifest.ID, Library: provider.NativeView.Library, SHA256: provider.NativeView.SHA256,
+		Execution:        Execution{Mode: InProcess},
 		Selection:        TerminalSelection{Provider: provider.ID, Variant: row.ID, Session: row.Session, Surface: row.Surface},
 		SelectedFeatures: features, RequiredFeatures: features, GrantedFeatures: features,
 		Wake: func() {}, Emit: func(json.RawMessage) TerminalStatus { return TerminalOK },
@@ -402,7 +403,8 @@ func testSettingsPage(t *testing.T, lang, mode string) {
 	var patches []string
 	settings, err := OpenTerminalSettings(t.Context(), TerminalSettingsOptions{
 		Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID,
-		Wake: inv.Invalidate, Update: func(raw json.RawMessage) TerminalStatus {
+		Execution: o.Execution,
+		Wake:      inv.Invalidate, Update: func(raw json.RawMessage) TerminalStatus {
 			patches = append(patches, string(raw))
 			return TerminalOK
 		},

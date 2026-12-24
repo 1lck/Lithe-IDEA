@@ -78,7 +78,7 @@ func openPanel(t *testing.T, locale string, dark bool) *panel {
 		t.Fatal("invalid native manifest")
 	}
 	p := &panel{calls: make(chan requestProbe, 8), wake: make(chan bool, 1)}
-	o := Options{Package: root, Library: w.NativeView.Library, SHA256: w.NativeView.SHA256, MaxPending: w.NativeView.MaxPending, PluginID: m.ID, Surface: "toolWindow:" + w.ID, Locale: locale}
+	o := Options{Package: root, Library: w.NativeView.Library, SHA256: w.NativeView.SHA256, MaxPending: w.NativeView.MaxPending, PluginID: m.ID, Surface: "toolWindow:" + w.ID, Locale: locale, Execution: Execution{Mode: InProcess}}
 	o.Wake = func() {
 		select {
 		case p.wake <- true:

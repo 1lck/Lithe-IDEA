@@ -41,6 +41,7 @@ func TestDependenciesNativeExports(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	s, err := Open(ctx, Options{
+		Execution:  Execution{Mode: InProcess},
 		Package:    root,
 		Library:    w.NativeView.Library,
 		SHA256:     w.NativeView.SHA256,
