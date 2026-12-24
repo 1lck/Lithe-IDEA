@@ -213,6 +213,7 @@ func TestDependencyModuleLifecycle(t *testing.T) {
 		native, err = nativeplugin.Open(ctx, nativeplugin.Options{
 			Package: source.Package, PluginID: id, Surface: source.Surface, Locale: "zh-CN",
 			Library: source.View.Library, SHA256: source.View.SHA256, MaxPending: source.View.MaxPending,
+			Execution: grant.Execution,
 			Wake: func() {
 				select {
 				case wake <- struct{}{}:
