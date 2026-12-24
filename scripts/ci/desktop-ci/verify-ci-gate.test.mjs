@@ -91,6 +91,15 @@ test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second wor
   assert.deepEqual(jobNeeds("macos"), ["prepare", "linux-test", "wait-for-release"]);
   assert.deepEqual(jobNeeds("windows"), ["prepare", "linux-test", "wait-for-release"]);
 
+  // Local checks are targeted. A platform job with only wrapper tests or screenshots
+  // must not count as full desktop coverage.
+  for (const lane of ["linux-test", "macos", "windows"]) {
+    const steps = jobBlock(lane).split(/^      - /m).slice(1);
+    const check = steps.find((step) => /^ +(?:run: )?(?:\/usr\/bin\/time -l )?\.\/scripts\/desktop\/check\.sh *$/m.test(step));
+    assert.ok(check, `${lane} must run the shared desktop check`);
+    assert.doesNotMatch(check, /^(?: {8})?(?:if|continue-on-error):/m, `${lane} must require the full check`);
+  }
+
   // Pure software-rendered workbench visual captures run once on Linux's pre-compiled visual binary
   // so macOS and Windows never pay for a second workbench compilation under vivahead.
   const linuxTest = jobBlock("linux-test");

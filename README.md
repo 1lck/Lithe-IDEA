@@ -269,10 +269,10 @@ Package the native installer (outputs to `dist/desktop/<os>-<arch>/` by default)
 ./scripts/desktop/package-desktop.sh
 ```
 
-Validate the desktop client and repository checks:
+Run [focused checks](./docs/development/desktop-getting-started.md#九提交前检查) locally (replace `./internal/i18n` with the affected package). [Desktop CI](./.github/workflows/desktop-ci.yml) runs the full suite.
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check

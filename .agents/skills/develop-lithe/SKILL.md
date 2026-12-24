@@ -21,11 +21,12 @@ description: 在 Lithe 仓库开始实现、重构、修复、评审、调试、
 
 路径除特别说明外均相对于仓库根目录；Markdown 链接相对于本文件。
 
-## 多 Agent 协作时如何安排本地验证
+## 本地定向验证与 Desktop CI
 
-- 派发前由主 Agent 明确每项验证的负责人。子 Agent 默认只修改或检查文件，返回建议的验证命令。需要分担验证时，明确分配互不重复的范围，避免多个任务各自触发整包编译。截图、计时和基准脚本也可能重新编译同一个包。
-- 主 Agent 汇总命令，把包、构建标签和测试选项相同的相关用例合并运行。根据用户偏好、当前负载和可用内存选择并发度。资源充足时可并行执行独立任务，资源紧张或负载未知时逐项执行重型任务。保留第十一节要求的验证范围，复用 CI 结果前核对提交、平台、构建选项和用例范围。
-- 超时、取消或断连后，先确认原任务和子进程是否退出，再决定是否重试。出现内存告警、交换空间快速增长或用户反馈卡顿时，暂停派发，停止本任务的重型进程，保留其他会话和用户进程。未完成的检查标为待验证。
+- **全量检查由 [Desktop CI](../../../.github/workflows/desktop-ci.yml) 执行。** 批量启动测试程序可能触发 macOS 验证窗口，打断前台输入。除非用户明确要求在本机跑全量，否则所有 Agent 都不得本地运行 `make check`、`make test`、`scripts/desktop/check.sh`、`desktop-go.sh test ./...`，也不得通过遍历包、拆批或并行任务变相跑全量。
+- **本地只验证改动。** 按第十一节选包和用例，保留必要的回归、`-race`、截图、性能与原生验收。CI 失败先读失败步骤和日志，再定向复现；CI 未触发、排队、取消或跳过都不是本地全跑的理由。
+- 主 Agent 统一安排验证。子 Agent 默认只修改或检查文件，返回建议命令；委派验证时明确互不重复的范围。合并包、构建标签和测试选项相同的用例，留意截图、计时和基准脚本也会编译。负载未知或资源紧张时串行执行必要的重型任务。
+- 超时、取消或断连后，先确认原任务和子进程是否退出，再决定是否重试。出现内存告警、交换空间快速增长、卡顿或输入焦点受扰时，暂停派发，停止本任务的重型进程，保留其他会话和用户进程。未完成的检查标为待验证。
 
 ## 一、核心要求
 
@@ -252,7 +253,7 @@ git diff --name-only --no-renames origin/main HEAD -- desktop/ shared/platform-f
 
 ### 按改动选择验证
 
-迭代先跑最小相关检查，交付前覆盖全部受影响范围。只改文档时不跑无关全量构建。提交前运行 `node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check`。代码审查和测试还要运行 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。以下按改动追加。
+迭代先跑最小相关检查，交付时分列本地定向验证和当前提交的 CI 证据。只改文档时不构建桌面端。提交前运行 `node scripts/i18n/verify-app-language-localization.mjs` 和 `node scripts/i18n/generate-i18n.mjs --check`。代码审查和测试还要运行 `./scripts/desktop/verify/verify-runtime-bundle-immutability.sh`。以下按改动追加。
 
 | 改动 | 最低验证 |
 | --- | --- |
@@ -268,13 +269,13 @@ git diff --name-only --no-renames origin/main HEAD -- desktop/ shared/platform-f
 | 日志事件/调用、界面警告或错误、丢弃错误 | 按[日志接入](references/logging.md)与 Core `rust/logging/README.md` 核对目录与用法；仓库无独立自动校验脚本时在 PR 如实标明未自动化校验边界 |
 | 测试代码或测试基础设施 | 按 [write-stable-tests](../write-stable-tests/SKILL.md) 检查未提交和已提交的差异。Go 和 Rust 使用对应的计时入口，脚本测试运行本身的有界测试集 |
 | 任何改动 | 第三节“插件归属与宿主零依赖”自查命令结果为空，并人工复核命令覆盖不到的写法 |
-| Viva 桌面代码 | `make check`（[分组与构建标签](../../../docs/ci-builds.md)）、受影响包 `-race` 测试及目标平台原生验证。局部 UI 测试带 `-tags dev` |
+| Viva 桌面代码 | 本地用 `./scripts/desktop/desktop-go.sh test -race` 指定受影响的包，UI 包加 `-tags dev`，调试时可用 `-run` 进一步筛选并核对命中用例。保留目标平台原生验证；全量格式、vet 与测试由 [Desktop CI 按标签分组执行](../../../docs/ci-builds.md#本地复现与产物) |
 | 共享应用行为 / JSON fixture / Core 桥接 | Core 仓库跑受影响 crate、注释检查与 `verify-platform-tests.mjs`；升级 `PINNED_CORE_REVISION`（或 `LITHE_CORE_RUST_DIR`）后用 `desktop-go.sh test` 跑桌面消费者测试；无独立跨仓自动门禁时如实标明未自动化边界 |
 | 运行时资源或发行目录只读边界 | 第七节要求的安装包不变性回归测试，覆盖 macOS 和 Windows 的生产解析路径 |
 | Core 公开 Rust 类型或签名 | 全仓检索 `desktop/` 调用方并检查 C ABI、契约及多平台桥接消费者 |
 | Windows 实现验证 | 在本机 Parallels Windows VM 跑受影响桌面测试与原生工作流（按 `debug-windows-on-parallels` 记架构/仿真/清理） |
 
-当前机器无法执行的平台检查必须如实报告，不得把未执行检查标为通过。
+全量结果按[合入流程](../../../CONTRIBUTING.md#维护者在合入前核对)核对当前 PR 的目标提交、head、同一次运行和实际覆盖范围。普通 Draft 不能代替 Ready 的三平台检查与 `Desktop CI gate`。未触发写“待 CI”，运行中、跳过、取消、失败和本地无法验证的项目分别注明，不以定向测试代替。不得为了取得 CI 结果擅自推送、转 Ready 或重跑工作流。
 
 ### 保持改动可审查与交付说明
 

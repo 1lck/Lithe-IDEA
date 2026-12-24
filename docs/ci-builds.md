@@ -69,6 +69,8 @@ Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比�
 
 ### 本地复现与产物
 
+全量测试由 Desktop CI 执行，本地按[提交前检查](development/desktop-getting-started.md#九提交前检查)验证受影响的包和用例。下面的全量命令供手动复现 CI 环境使用，不是提交前置条件。Agent 只有在用户明确要求本地全量复现时才运行。
+
 - 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
 - macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=3600MiB`，并对 `workbench` 测试构建关闭优化、内联与编译器后端并发（`-N -l -c=1`），将编译峰值 RSS 控制在约 4.9 GiB 以避开 7 GB 运行器的 macOS 内存压缩墙（发版打包保持原有无限制编译配置）。任务最长 120 分钟，包含 Core 构建、`dev` 单次 `workbench` 编译及各组测试；纯软渲染的 `workbench` 无头截图（`TestVisualDiagnosticUnderline` 与 `TestVisualUpdateDialog`）归口到 `linux-test` 复用预编译无头测试二进制，macOS 与 Windows 仅保留 `./internal/settingswindow` 的原生设置无头截图，避免再次全量编译 `workbench`。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录编译与测试的总耗时和峰值。
 - macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
@@ -77,7 +79,6 @@ Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比�
 - 发版和 AutoBuild 优先从 `main` 恢复五个目标的 staged Core（`build-desktop-core.sh` 输出的静态库、头文件和 `lithe-mcp`），未命中时按目标编译。`main` 换了 Core 固定版本后，Desktop CI 的 `linux-test`、`macos`、`windows` 三个任务分别编好 `x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu`，Desktop Core cache 编好另外两个，编完立即保存，不等测试结果。缓存 key 怎么命名、哪些运行只读不写，见上面链接的 Agent 笔记。
 - Desktop Release 的打包脚本是 `scripts/ci/desktop-release/package-release.sh`，AutoBuild 的打包和发布脚本位于 `scripts/ci/desktop-autobuild/`。
 - 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包在 `ubuntu-22.04` / `ubuntu-22.04-arm` 上通过 `scripts/ci/common/linux-glibc228-env.sh` 进入 `almalinux:8.10`（glibc 2.28）容器构建，并由 `scripts/desktop/verify/verify-linux-glibc.mjs` 检查 ELF 符号不超过 `GLIBC_2.28`，其运行时图形库依赖仍按 `desktop/viva.toml` 与 `scripts/install/linux.sh` 声明验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
-- 本地复现与 CI 相同的检查见 [`desktop-getting-started.md`](development/desktop-getting-started.md) 的“提交前检查”。
 
 ### 发布用的 Viva 版本
 
