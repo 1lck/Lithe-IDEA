@@ -773,6 +773,9 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // search.actions matches host-localized action catalog text purely from its payload.
 // terminal.parseLinkTarget interprets terminal link text purely from its payload without
 // touching the filesystem or workspace state.
+// build.configurationPlan, build.decodeConfiguration, build.configurationEditPlan and
+// build.decodeConfigurationEdit validate and plan native build configuration payloads purely from
+// their arguments without touching the host filesystem or spawning processes.
 // toolchains.editConsumerPreferences and toolchains.resolveConsumerPreferences edit or resolve
 // inert consumer-scoped tool preferences and symbolic workspace inheritance purely from their
 // payloads without filesystem I/O.
@@ -784,6 +787,10 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
+	"build.configurationEditPlan":             true,
+	"build.configurationPlan":                 true,
+	"build.decodeConfiguration":               true,
+	"build.decodeConfigurationEdit":           true,
 	"build.decodeInlineTestResults":           true,
 	"build.mergeTestOutcomes":                 true,
 	"build.projectOptions":                    true,

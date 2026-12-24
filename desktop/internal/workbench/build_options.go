@@ -414,7 +414,9 @@ func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, change
 				return
 			}
 			done(options, nil)
+			p.build.optionsRevision++
 			p.reloadBuildDependencies()
+			a.publishBuildNativeConfigs(p)
 			a.requestBuildReload(p)
 		}
 	})

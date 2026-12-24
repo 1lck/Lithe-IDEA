@@ -103,7 +103,11 @@ type Capabilities map[string][]int
 //     the program of a run that names the plugin's own adapter (debug.adapter)
 //     and starts that adapter on it. Run on Current File asks the
 //     providers of version 1 for the file's entrypoints and saves the first as a
-//     run configuration. Run sessions a backend starts are owned by the host.
+//     run configuration. For build systems declaring configuration.source =
+//     "provider", the Settings window reads and confirms edits through
+//     lithe/build/configuration and lithe/build/editConfiguration with private
+//     staging and conflict-checked publication. Run sessions a backend starts
+//     are owned by the host.
 //   - runConfigurationTypes: the Run/Debug Configurations dialog lists the
 //     kinds a build system declares after the built-in ones, edits them with the
 //     form Core describes in the plugin's translation, saves them and runs them
@@ -168,7 +172,7 @@ type Capabilities map[string][]int
 //   - tool discovery for system commands reads PATH and the plugin's installed
 //     command directories only; a plan that depends on a project toolchain or a
 //     user override must use a tool launch.
-//   - build provider model inputs, native configuration, inline test reports
+//   - build provider model inputs, inline test reports
 //     and runtime debug; build system instance options and task preparations.
 //   - ui commands that belong to no tool window.
 //   - agents in ACP mode: Core does not run an ACP client yet, so an agent

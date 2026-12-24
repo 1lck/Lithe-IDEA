@@ -2,9 +2,12 @@ package workbench
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -310,6 +313,19 @@ func TestProviderTestRunner(t *testing.T) {
 				"output":      "[ERROR] lib/App.java:[3,1] class, interface, enum, or record expected\n",
 			})
 			fail(request.ID, -32603, "The build failed.")
+		case "lithe/build/configuration":
+			if rec, recErr := os.OpenFile("native-config-read.log", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); recErr == nil {
+				_, _ = rec.WriteString("read\n")
+				_ = rec.Close()
+			}
+			reply(request.ID, syntheticNativeConfigSnapshot())
+		case "lithe/build/editConfiguration":
+			receipt, editErr := syntheticNativeConfigEdit(request.Params)
+			if editErr != nil {
+				fail(request.ID, -32603, editErr.Error())
+				continue
+			}
+			reply(request.ID, receipt)
 		case "shutdown":
 			reply(request.ID, nil)
 		case "exit":
@@ -318,6 +334,191 @@ func TestProviderTestRunner(t *testing.T) {
 			reply(request.ID, nil)
 		}
 	}
+}
+
+func syntheticNativeConfigFileURI(path string) string {
+	slash := filepath.ToSlash(path)
+	if runtime.GOOS == "windows" && len(slash) >= 2 && slash[1] == ':' {
+		slash = "/" + slash
+	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
+}
+
+func syntheticNativeConfigSnapshot() map[string]any {
+	cwd, err := os.Getwd()
+	if err != nil {
+		os.Exit(20)
+	}
+	cfgPath := filepath.Join(cwd, "native-config.properties")
+	instPath := filepath.Join(cwd, "installation.properties")
+	data, readErr := os.ReadFile(cfgPath)
+	rev := "missing"
+	values := map[string]string{}
+	if readErr == nil {
+		sum := sha256.Sum256(data)
+		rev = "sha256:" + hex.EncodeToString(sum[:])
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if k, v, ok := strings.Cut(line, "="); ok {
+				values[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
+	}
+	if _, err := os.Stat("native-config-corrupt-readback.marker"); err == nil {
+		if _, savedErr := os.Stat("native-config-saved.marker"); savedErr == nil {
+			rev = "sha256:" + strings.Repeat("0", 64)
+		}
+	}
+	var offlineVal any = nil
+	offlineEff := false
+	offlineSrc := "default"
+	if raw, ok := values["offline"]; ok {
+		b := raw == "true"
+		offlineVal, offlineEff, offlineSrc = b, b, "workspace"
+	}
+	var repoVal any = nil
+	repoEff := "/default/repo"
+	repoSrc := "installation"
+	if raw, ok := values["localRepository"]; ok {
+		repoVal, repoEff, repoSrc = raw, raw, "workspace"
+	}
+	return map[string]any{
+		"format":  "litheBuildConfiguration",
+		"version": 0,
+		"sources": []any{
+			map[string]any{
+				"id":       "installation",
+				"scope":    "installation",
+				"uri":      syntheticNativeConfigFileURI(instPath),
+				"revision": "missing",
+				"writable": false,
+				"fields": []any{
+					map[string]any{
+						"id":              "localRepository",
+						"kind":            "directory",
+						"value":           "/default/repo",
+						"effectiveValue":  "/default/repo",
+						"effectiveSource": "installation",
+					},
+				},
+			},
+			map[string]any{
+				"id":       "workspace",
+				"scope":    "workspace",
+				"uri":      syntheticNativeConfigFileURI(cfgPath),
+				"revision": rev,
+				"writable": true,
+				"fields": []any{
+					map[string]any{
+						"id":              "localRepository",
+						"kind":            "directory",
+						"value":           repoVal,
+						"effectiveValue":  repoEff,
+						"effectiveSource": repoSrc,
+					},
+					map[string]any{
+						"id":              "offline",
+						"kind":            "boolean",
+						"value":           offlineVal,
+						"effectiveValue":  offlineEff,
+						"effectiveSource": offlineSrc,
+					},
+				},
+			},
+		},
+	}
+}
+
+func syntheticNativeConfigEdit(rawParams json.RawMessage) (map[string]any, error) {
+	var params struct {
+		OutputFile string `json:"outputFile"`
+		Edits      struct {
+			SourceID string                     `json:"sourceID"`
+			Revision string                     `json:"revision"`
+			Values   map[string]json.RawMessage `json:"values"`
+		} `json:"edits"`
+	}
+	if err := json.Unmarshal(rawParams, &params); err != nil {
+		return nil, err
+	}
+	// Open without O_CREATE to verify host pre-allocated the staging file.
+	stageFile, err := os.OpenFile(params.OutputFile, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer stageFile.Close()
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	cfgPath := filepath.Join(cwd, "native-config.properties")
+	data, _ := os.ReadFile(cfgPath)
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(data) == 0 {
+		lines = nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if k, _, ok := strings.Cut(trimmed, "="); ok && !strings.HasPrefix(trimmed, "#") {
+			key := strings.TrimSpace(k)
+			if rawVal, edited := params.Edits.Values[key]; edited {
+				seen[key] = true
+				if strings.TrimSpace(string(rawVal)) == "null" {
+					continue
+				}
+				out = append(out, key+"="+syntheticFormatProp(rawVal))
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	for key, rawVal := range params.Edits.Values {
+		if seen[key] || strings.TrimSpace(string(rawVal)) == "null" {
+			continue
+		}
+		out = append(out, key+"="+syntheticFormatProp(rawVal))
+	}
+	nextBytes := []byte(strings.Join(out, "\n") + "\n")
+	if _, err := stageFile.Write(nextBytes); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat("native-config-mutate-before-commit.marker"); err == nil {
+		if err := os.WriteFile(cfgPath, []byte("secret=keep-me\noffline=external\n"), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.WriteFile("native-config-saved.marker", []byte("saved"), 0o600); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(nextBytes)
+	return map[string]any{
+		"format":   "litheConfigurationEdit",
+		"version":  0,
+		"sourceID": params.Edits.SourceID,
+		"revision": "sha256:" + hex.EncodeToString(sum[:]),
+		"changed":  true,
+	}, nil
+}
+
+func syntheticFormatProp(raw json.RawMessage) string {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var b bool
+	if err := json.Unmarshal(raw, &b); err == nil {
+		if b {
+			return "true"
+		}
+		return "false"
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 // providerTestsHarness installs the provider plugin package with the running

@@ -1,0 +1,341 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.buildNativeConfig.title",
+      "description": "Section title for build provider native configuration settings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.help",
+      "description": "Info-button explanation for build provider native configuration reading and writing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.instanceLabel",
+      "description": "Accessible label for choosing which build instance's native configuration to show",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.reload",
+      "description": "Button that reloads native configuration from the build provider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.discardReload",
+      "description": "Button that discards unsaved native configuration drafts and reloads",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.readWithProjectTool",
+      "description": "Button granting explicit consent to read native configuration using the project's build wrapper tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.explicitReadNotice",
+      "description": "Notice explaining that reading native configuration requires explicit consent before executing the workspace build tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.loading",
+      "description": "Status message while reading or saving native build configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.saving",
+      "description": "Status message while saving native build configuration changes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.saved",
+      "description": "Confirmation message shown after saving and re-reading native build configuration",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.emptySources",
+      "description": "Empty state when the provider returned no native configuration sources",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.emptyFields",
+      "description": "Empty state when a native configuration source exposes no editable fields",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.scopeInstallation",
+      "description": "Badge label for an installation-scope native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.scopeUser",
+      "description": "Badge label for a user-scope native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.scopeWorkspace",
+      "description": "Badge label for a workspace-scope native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.readOnly",
+      "description": "Badge label for a read-only native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.changesWrittenTo",
+      "description": "Label preceding the native file path that Save writes to",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.sourceFile",
+      "description": "Label preceding the native file path of a read-only source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.override",
+      "description": "Checkbox label that enables or clears a native configuration field override",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.inheritedValue",
+      "description": "Display text for an un-overridden native configuration field showing its effective inherited value",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.buildNativeConfig.notSet",
+      "description": "Placeholder text when a native configuration field has no value set",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.effectiveValue",
+      "description": "Summary text showing the build engine's effective value for a native configuration field",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "value": "string"
+      }
+    },
+    {
+      "id": "desktop.buildNativeConfig.save",
+      "description": "Primary button saving draft changes for one native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.cancel",
+      "description": "Button discarding draft changes for one native configuration source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.browse",
+      "description": "Button opening a native file or directory picker for a path field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.addItem",
+      "description": "Button appending an item to a string-list native configuration field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.removeItem",
+      "description": "Button removing an item from a string-list native configuration field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.untrusted",
+      "description": "Error banner when the project is untrusted and reading/editing native configuration is blocked",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.conflict",
+      "description": "Error banner when a native configuration file changed externally since it was read",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.stale",
+      "description": "Warning banner when project options, trust, or workspace state changed after reading the snapshot",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.committedRefreshFailed",
+      "description": "Notice when edits were written to disk, but reading back the updated snapshot failed or disagreed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.readFailed",
+      "description": "Generic error banner when reading native build configuration failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.saveFailed",
+      "description": "Generic error banner when saving native build configuration failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.boolTrue",
+      "description": "Display value for a boolean true native configuration field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.boolFalse",
+      "description": "Display value for a boolean false native configuration field",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.buildNativeConfig.listSeparator",
+      "description": "Separator joining items when formatting a string-list effective value",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.buildNativeConfig.title": "Native configuration",
+      "desktop.buildNativeConfig.help": "Reads allowlisted non-sensitive settings directly from the owning build tool. Opening this page never modifies files. Saving writes only the fields you override back to the shown native file while preserving unrelated content. Inherited values stay unset until you check Override.",
+      "desktop.buildNativeConfig.instanceLabel": "Build instance",
+      "desktop.buildNativeConfig.reload": "Reload",
+      "desktop.buildNativeConfig.discardReload": "Discard & Reload",
+      "desktop.buildNativeConfig.readWithProjectTool": "Read using project tool",
+      "desktop.buildNativeConfig.explicitReadNotice": "Reading native configuration needs to run the workspace build tool or wrapper. Confirm to read.",
+      "desktop.buildNativeConfig.loading": "Reading native configuration…",
+      "desktop.buildNativeConfig.saving": "Saving native configuration…",
+      "desktop.buildNativeConfig.saved": "Changes saved and verified.",
+      "desktop.buildNativeConfig.emptySources": "The build tool reported no native configuration sources.",
+      "desktop.buildNativeConfig.emptyFields": "No editable fields are exposed by this source.",
+      "desktop.buildNativeConfig.scopeInstallation": "Installation",
+      "desktop.buildNativeConfig.scopeUser": "User",
+      "desktop.buildNativeConfig.scopeWorkspace": "Workspace",
+      "desktop.buildNativeConfig.readOnly": "Read-only",
+      "desktop.buildNativeConfig.changesWrittenTo": "Changes are written to",
+      "desktop.buildNativeConfig.sourceFile": "Source file",
+      "desktop.buildNativeConfig.override": "Override",
+      "desktop.buildNativeConfig.inheritedValue": "Inherited ({value})",
+      "desktop.buildNativeConfig.notSet": "Not set",
+      "desktop.buildNativeConfig.effectiveValue": "Effective: {value}",
+      "desktop.buildNativeConfig.save": "Save",
+      "desktop.buildNativeConfig.cancel": "Cancel",
+      "desktop.buildNativeConfig.browse": "Choose…",
+      "desktop.buildNativeConfig.addItem": "Add item",
+      "desktop.buildNativeConfig.removeItem": "Remove",
+      "desktop.buildNativeConfig.untrusted": "Trust this workspace before reading or editing native build configuration.",
+      "desktop.buildNativeConfig.conflict": "The native configuration file changed outside Lithe. Reload before saving.",
+      "desktop.buildNativeConfig.stale": "Build options or workspace state changed after reading this snapshot. Reload before saving.",
+      "desktop.buildNativeConfig.committedRefreshFailed": "Changes were written to disk, but refreshing the native snapshot failed. Reload to inspect the latest file.",
+      "desktop.buildNativeConfig.readFailed": "Could not read native build configuration.",
+      "desktop.buildNativeConfig.saveFailed": "Could not save native build configuration.",
+      "desktop.buildNativeConfig.boolTrue": "On",
+      "desktop.buildNativeConfig.boolFalse": "Off",
+      "desktop.buildNativeConfig.listSeparator": ", "
+    },
+    "zh-CN": {
+      "desktop.buildNativeConfig.title": "原生配置",
+      "desktop.buildNativeConfig.help": "直接从所属构建工具读取允许展示的非敏感原生设置。打开此页不会修改任何文件。保存时仅将明确覆盖的字段写回所示原生文件，保留无关内容；继承值在勾选“覆盖”前不会写入。",
+      "desktop.buildNativeConfig.instanceLabel": "构建实例",
+      "desktop.buildNativeConfig.reload": "重新加载",
+      "desktop.buildNativeConfig.discardReload": "放弃修改并重新加载",
+      "desktop.buildNativeConfig.readWithProjectTool": "使用项目工具读取",
+      "desktop.buildNativeConfig.explicitReadNotice": "读取原生配置需要运行工作区构建工具或包装脚本，请确认后读取。",
+      "desktop.buildNativeConfig.loading": "正在读取原生配置…",
+      "desktop.buildNativeConfig.saving": "正在保存原生配置…",
+      "desktop.buildNativeConfig.saved": "更改已保存并回读核验。",
+      "desktop.buildNativeConfig.emptySources": "构建工具未返回原生配置来源。",
+      "desktop.buildNativeConfig.emptyFields": "此来源未提供可编辑字段。",
+      "desktop.buildNativeConfig.scopeInstallation": "安装级",
+      "desktop.buildNativeConfig.scopeUser": "用户级",
+      "desktop.buildNativeConfig.scopeWorkspace": "工作区级",
+      "desktop.buildNativeConfig.readOnly": "只读",
+      "desktop.buildNativeConfig.changesWrittenTo": "更改将写入",
+      "desktop.buildNativeConfig.sourceFile": "来源文件",
+      "desktop.buildNativeConfig.override": "覆盖",
+      "desktop.buildNativeConfig.inheritedValue": "继承（{value}）",
+      "desktop.buildNativeConfig.notSet": "未设置",
+      "desktop.buildNativeConfig.effectiveValue": "生效值：{value}",
+      "desktop.buildNativeConfig.save": "保存",
+      "desktop.buildNativeConfig.cancel": "取消",
+      "desktop.buildNativeConfig.browse": "选择…",
+      "desktop.buildNativeConfig.addItem": "添加项",
+      "desktop.buildNativeConfig.removeItem": "移除",
+      "desktop.buildNativeConfig.untrusted": "请先信任此工作区，再读取或编辑构建工具的原生配置。",
+      "desktop.buildNativeConfig.conflict": "原生配置文件已在 Lithe 外部修改，请重新加载后再保存。",
+      "desktop.buildNativeConfig.stale": "构建选项或工作区状态已变更，请重新加载后再保存。",
+      "desktop.buildNativeConfig.committedRefreshFailed": "更改已写入磁盘，但回读刷新快照失败，请重新加载查看最新内容。",
+      "desktop.buildNativeConfig.readFailed": "无法读取构建工具的原生配置。",
+      "desktop.buildNativeConfig.saveFailed": "无法保存构建工具的原生配置。",
+      "desktop.buildNativeConfig.boolTrue": "开",
+      "desktop.buildNativeConfig.boolFalse": "关",
+      "desktop.buildNativeConfig.listSeparator": "、"
+    }
+  }
+}

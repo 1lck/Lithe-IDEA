@@ -57,6 +57,8 @@ type buildState struct {
 	// options is the Build options dialog (build_options.go) and optionsSessions counts its openings.
 	options         buildOptionsEditor
 	optionsSessions int
+	// optionsRevision increments whenever stored build options change or a build state resets.
+	optionsRevision uint64
 	// reloadPending says a stored option changed while a detection was running, so the instances are
 	// detected again when that detection ends.
 	reloadPending bool
@@ -1739,6 +1741,12 @@ func (a *App) addBuildToolHintWithTools(ctx context.Context, kernel Kernel, p *p
 // that order, and probes the declared minimum version. It never falls back to
 // a guessed tool name.
 func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
+	return a.resolveBuildExecutableWithPolicy(ctx, kernel, p, instance, messages, runTools, true, nil)
+}
+
+// resolveBuildExecutableWithPolicy is resolveBuildExecutableWithTools with an optional
+// guard against probing or selecting project-supplied wrapper executables before consent.
+func (a *App) resolveBuildExecutableWithPolicy(ctx context.Context, kernel Kernel, p *project, instance buildInstance, messages i18n.BuildMessages, runTools map[string]core.ToolchainFixed, allowProjectFile bool, projectFileErr error) (buildExecution, error) {
 	if kernel == nil {
 		return buildExecution{}, errors.New("build executable kernel is unavailable")
 	}
@@ -1777,6 +1785,7 @@ func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel
 			ctx, kernel, p, consumer, instance.Root, requirement.Executables, requirement.MinimumVersion,
 			messages, runtimes, runTools, runtimeEnvironment,
 			validateCandidate(requirement.ID, requirement.MinimumVersion, requirement.Version),
+			allowProjectFile, projectFileErr,
 		)
 		if err != nil {
 			return buildExecution{}, err
@@ -1794,6 +1803,7 @@ func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel
 		ctx, kernel, p, consumer, instance.Root, invocation.Executables, invocation.MinimumVersion,
 		messages, runtimes, runTools, runtimeEnvironment,
 		validateCandidate("", invocation.MinimumVersion, invocation.Version),
+		allowProjectFile, projectFileErr,
 	)
 	if err != nil {
 		return buildExecution{}, err
@@ -1804,7 +1814,7 @@ func (a *App) resolveBuildExecutableWithTools(ctx context.Context, kernel Kernel
 // Native candidate lookup consumes Core's order and runtime bindings. Runtime
 // exports and version probes are applied before the build tool itself starts.
 func (a *App) resolveBuildCandidates(ctx context.Context, kernel Kernel, p *project, consumer, directory string, candidates []core.BuildExecutableCandidate, minimum string, messages i18n.BuildMessages, runtimes map[string]buildExecution, runTools map[string]core.ToolchainFixed) (buildExecution, error) {
-	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, nil, nil)
+	return a.resolveAndCheckBuildCandidates(ctx, kernel, p, consumer, directory, candidates, minimum, messages, runtimes, runTools, nil, nil, true, nil)
 }
 
 func (a *App) resolveAndCheckBuildCandidates(
@@ -1813,6 +1823,7 @@ func (a *App) resolveAndCheckBuildCandidates(
 	messages i18n.BuildMessages, runtimes map[string]buildExecution,
 	runTools map[string]core.ToolchainFixed,
 	inheritedEnv map[string]string, validate func(buildExecution) error,
+	allowProjectFile bool, projectFileErr error,
 ) (buildExecution, error) {
 	var lastErr error
 	for _, candidate := range candidates {
@@ -1826,6 +1837,9 @@ func (a *App) resolveAndCheckBuildCandidates(
 		// A runtime candidate keeps the source of the runtime it named.
 		if candidate.Kind != "runtime" {
 			execution.Source.Kind, execution.Source.Variable = candidate.Kind, candidate.Variable
+		}
+		if !allowProjectFile && execution.Source.Kind == "projectFile" {
+			return buildExecution{}, projectFileErr
 		}
 		execution.Environment = applyToolchainSelection(execution.Environment, core.ToolchainSelection{Environment: inheritedEnv})
 		if validate != nil {
@@ -2845,6 +2859,7 @@ func (a *App) invalidateBuild(p *project) {
 	probeSeq := p.build.markerProbeSeq + 1
 	modelLoadSeq := p.build.modelLoadSeq + 1
 	testOutcomesRev := p.build.testOutcomesRev + 1
+	optionsRevision := p.build.optionsRevision + 1
 	p.build = buildState{
 		runs:                 runs,
 		view:                 view,
@@ -2855,8 +2870,10 @@ func (a *App) invalidateBuild(p *project) {
 		markerProbeSeq:       probeSeq,
 		modelLoadSeq:         modelLoadSeq,
 		testOutcomesRev:      testOutcomesRev,
+		optionsRevision:      optionsRevision,
 	}
 	p.tree.clearModuleRoots()
+	a.publishBuildNativeConfigs(p)
 	if a.project == p {
 		a.clearAllBuildDiagnostics()
 	}
