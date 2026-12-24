@@ -81,8 +81,8 @@ type Capabilities map[string][]int
 //   - backend and pluginFunctions: a backend starts on demand (onWorkspaceOpen,
 //     a launch answer, or a call from another plugin) and is answered the host
 //     services workspace/getFolders, listContexts and getContext (with
-//     didChangeContexts), subscriptions/dispose, the languageServer methods, the
-//     cross-plugin functions relay, credentials/get|set|delete, documents/list
+//     didChangeContexts), subscriptions/dispose, tools/resolve, the languageServer
+//     methods, the cross-plugin functions relay, credentials/get|set|delete, documents/list
 //     and getSnapshot, editor/getActive, getSelections, open, reveal, insertText,
 //     replaceSelections and applyEdits, editor/registerActions and
 //     registerProviders (definition, hover, completion, codeLens, semanticTokens

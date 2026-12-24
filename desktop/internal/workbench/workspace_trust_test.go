@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -182,6 +183,44 @@ func TestSafeModeKeepsProjectCodeFromRunningUntilTrusted(t *testing.T) {
 	h.app.startRun(p, "app", func(*App, *project) { ran++ })
 	if ran != 1 {
 		t.Fatalf("a run in the trusted project ran %d times, want at once", ran)
+	}
+}
+
+// A plugin backend that starts programs itself reads the project's trust from its workspace
+// context: from the start, and again once the user trusts the project, in the same context.
+func TestPluginContextFollowsTheTrustOfTheProject(t *testing.T) {
+	h := trustHarness(t)
+	service, err := pluginservice.Open(&testKernel{Client: core.NewClient()}, h.app.store, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.plugins = service
+	dir := trustFolder(t, "demo")
+	openAsking(t, h, dir)
+	h.clickShared("desktop.trust.previewSafeMode")
+	p := awaitOpened(t, h, dir)
+	trusted := func() bool {
+		t.Helper()
+		workspace, err := service.Contexts.Lookup(p.pluginContext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return workspace.Trusted
+	}
+	if trusted() {
+		t.Fatal("a project in safe mode is trusted for plugins")
+	}
+	h.app.applyProjectTrust(p, true)
+	if !trusted() {
+		t.Fatal("trusting the project did not reach its plugin context")
+	}
+	h.app.applyProjectTrust(p, false)
+	if trusted() {
+		t.Fatal("withdrawing the trust did not reach the plugin context")
+	}
+	h.app.applyProjectTrust(p, true)
+	if p = reopen(t, h, dir); p.safeMode() != !trusted() {
+		t.Fatalf("a reopened project in safe mode %v is trusted for plugins %v", p.safeMode(), trusted())
 	}
 }
 

@@ -150,6 +150,9 @@ type Service struct {
 	testSequence atomic.Uint64
 	// Runs owns the processes backends start through run/start.
 	Runs *Runs
+	// Tools resolves a tool a plugin requires for tools/resolve; every request is
+	// plugin.host.toolUnresolved while it is nil.
+	Tools PluginToolResolver
 	// LanguageTool resolves an optional installation for a backend-resolved
 	// language server. A nil installation means the tool is unavailable.
 	LanguageTool func(context.Context, string, string) (*core.ToolchainSelection, error)

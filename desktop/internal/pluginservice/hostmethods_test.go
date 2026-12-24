@@ -53,6 +53,7 @@ func TestHostServicesGrantWhatIsServed(t *testing.T) {
 		"workspace",
 		"functions",
 		"credentials",
+		"tools",
 		pluginhost.MethodPrefix + "agents/write",
 		pluginhost.MethodPrefix + "agents/report",
 		pluginhost.MethodPrefix + "agents/usage",
@@ -169,6 +170,40 @@ func TestWorkspaceContextsAreScopedToTheCallingPlugin(t *testing.T) {
 	if _, refusal = respond(t, service, "a", "workspace/getFolders", reference); refusal == nil || refusal.Code != "plugin.host.contextExpired" {
 		t.Fatalf("a closed context was served: %+v", refusal)
 	}
+}
+
+// A change of trust reaches the backends as a change of the context, which stays the same one:
+// its reference is still good.
+func TestWorkspaceContextsCarryTheTrustOfTheWorkspace(t *testing.T) {
+	service := openHostService(t)
+	root := t.TempDir()
+	changes := 0
+	service.Contexts.SetObserver(func() { changes++ })
+	workspace := service.Contexts.OpenWithTrust(root, true)
+	reference := `{"context":{"contextID":"` + workspace.ContextID + `","generation":1}}`
+	expect := func(trusted bool, revision uint64, notified int) {
+		t.Helper()
+		result, refusal := respond(t, service, "a", "workspace/getContext", reference)
+		if refusal != nil {
+			t.Fatalf("getContext: %+v", refusal)
+		}
+		var context struct {
+			Trusted *bool `json:"trusted"`
+		}
+		if err := json.Unmarshal(result, &context); err != nil || context.Trusted == nil || *context.Trusted != trusted {
+			t.Fatalf("getContext = %s (%v), want trusted %v", result, err, trusted)
+		}
+		if got := service.Contexts.Revision(); got != revision || changes != notified {
+			t.Fatalf("revision %d after %d changes, want %d after %d", got, changes, revision, notified)
+		}
+	}
+	expect(true, 1, 1)
+	service.Contexts.SetTrusted(root, false)
+	expect(false, 2, 2)
+	service.Contexts.SetTrusted(root, false)
+	expect(false, 2, 2)
+	service.Contexts.SetTrusted(t.TempDir(), true)
+	expect(false, 2, 2)
 }
 
 func TestSubscriptionDisposeAcceptsAnyID(t *testing.T) {
