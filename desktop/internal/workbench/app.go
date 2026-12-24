@@ -2250,7 +2250,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
 		a.ideAPISetProject(p)
 		if a.plugins != nil && a.plugins.Contexts != nil {
-			p.pluginContext = a.plugins.Contexts.Open(root).ContextRef
+			p.pluginContext = a.plugins.Contexts.OpenWithTrust(root, p.trust.allowed()).ContextRef
 		}
 		rootCopy := root
 		a.toolchainRoot.Store(&rootCopy)

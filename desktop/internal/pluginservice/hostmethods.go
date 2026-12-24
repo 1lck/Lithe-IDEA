@@ -50,6 +50,7 @@ func (s *Service) registerHostServices() error {
 		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},
 		{methodGetFolders, s.handleGetFolders},
+		{methodToolsResolve, s.handleToolsResolve},
 		{methodRecentProjectsList, s.handleRecentProjectsList},
 		{methodRecentProjectsEdit, s.handleRecentProjectsEdit},
 		{methodRecentProjectsSetCapacity, s.handleRecentProjectsSetCapacity},
@@ -107,6 +108,7 @@ type contextJSON struct {
 	Name           string         `json:"name"`
 	Authority      map[string]any `json:"authority"`
 	Folders        []folderJSON   `json:"folders"`
+	Trusted        bool           `json:"trusted"`
 	StateDirectory string         `json:"stateDirectory,omitempty"`
 }
 
@@ -123,6 +125,7 @@ func (s *Service) contextJSON(pluginID string, workspace WorkspaceContext) conte
 		Name:       workspace.Name,
 		Authority:  map[string]any{"kind": "local"},
 		Folders:    []folderJSON{{RootID: s.Contexts.RootID(pluginID, workspace.Path), Name: workspace.Name, Path: workspace.Path}},
+		Trusted:    workspace.Trusted,
 	}
 }
 

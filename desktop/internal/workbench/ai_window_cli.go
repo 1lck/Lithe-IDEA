@@ -79,7 +79,7 @@ func (h aiWindowCLIs) Probe(ctx context.Context, list []aiwindow.Agent) map[stri
 // probe resolves one agent's CLI. It is false when the answer is not worth keeping because ctx
 // ended.
 func (h aiWindowCLIs) probe(ctx context.Context, agent aiwindow.Agent) (aiwindow.CLIProbe, bool) {
-	selection, err := h.app.resolveAgentSelection(ctx, "", agent.PluginID, agent.Tool)
+	selection, err := h.app.resolvePluginToolSelection(ctx, "", agent.PluginID, agent.Tool)
 	switch {
 	case ctx.Err() != nil:
 		return aiwindow.CLIProbe{}, false
@@ -99,7 +99,7 @@ func (h aiWindowCLIs) probe(ctx context.Context, agent aiwindow.Agent) (aiwindow
 // about to run, so an update never runs a CLI that was removed since the page looked.
 func (h aiWindowCLIs) Update(ctx context.Context, run aiwindow.UpdateRun, output func(line string)) error {
 	root := run.Recovery.Workspace
-	selection, err := h.app.resolveAgentSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
+	selection, err := h.app.resolvePluginToolSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
 	if err != nil {
 		if agentToolMissing(err) {
 			return &aiwindow.UpdateError{ExitCode: -1, Missing: true}
@@ -137,7 +137,7 @@ func (h aiWindowCLIs) Update(ctx context.Context, run aiwindow.UpdateRun, output
 		return &aiwindow.UpdateError{ExitCode: -1, TimedOut: true}
 	case waitErr == nil:
 		if run.Recovery.Agent != "" {
-			checked, err := h.app.resolveAgentSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
+			checked, err := h.app.resolvePluginToolSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
 			if err != nil || checked.Version == "" || checked.Version == run.Recovery.Version {
 				return &aiwindow.UpdateError{ExitCode: -1, Check: aiwindow.CLIVersionUnchanged, Err: err}
 			}

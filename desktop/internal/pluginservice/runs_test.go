@@ -403,6 +403,9 @@ func TestRunStartRefusals(t *testing.T) {
 	if refusal == nil || refusal.Code != "plugin.host.toolUnresolved" {
 		t.Fatalf("an unresolved tool = %+v", refusal)
 	}
+	if got := string(refusal.Details); got != `{"reason":"notFound","tool":"interpreter"}` {
+		t.Fatalf("details of an unresolved tool = %s", got)
+	}
 	if active := h.service.Runs.Active(); len(active) != 0 {
 		t.Fatalf("a refused start left runs behind: %v", active)
 	}

@@ -511,15 +511,11 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 		return path, environment, nil
 	case "toolchain":
 		if r.Tools == nil {
-			return "", nil, failure("plugin.host.toolUnresolved", "This host resolves no tools.")
+			return "", nil, toolUnresolved(start.Executable.Value, errNoToolResolver)
 		}
 		resolved, err := r.Tools(ctx, workspaceRoot, start.Executable.Value)
 		if err != nil || resolved.Path == "" {
-			message := "The tool resolves to no executable."
-			if err != nil {
-				message = err.Error()
-			}
-			return "", nil, failure("plugin.host.toolUnresolved", message)
+			return "", nil, toolUnresolved(start.Executable.Value, err)
 		}
 		for key, value := range resolved.Environment {
 			environment[key] = value
