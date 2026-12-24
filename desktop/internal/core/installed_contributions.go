@@ -19,6 +19,7 @@ type InstalledPluginManifest struct {
 type InstalledContributions struct {
 	Plugins      []PluginContributions   `json:"plugins"`
 	ToolWindows  []ContributedToolWindow `json:"toolWindows"`
+	Windows      []ContributedWindow     `json:"windows"`
 	ToolCommands []ContributedCommand    `json:"toolCommands"`
 	AgentPlugins []ContributedAgents     `json:"agentPlugins"`
 	Summaries    []PluginSummary         `json:"summaries"`
@@ -210,29 +211,60 @@ type ContributedIcon struct {
 
 // ContributedToolWindow is one tool window, in the order Core sorted them.
 type ContributedToolWindow struct {
-	NativeView  *PluginNativeView `json:"nativeView,omitempty"`
+	NativeView  *PluginNativeView  `json:"nativeView,omitempty"`
+	ProcessView *PluginProcessView `json:"processView,omitempty"`
+	PluginIndex int                `json:"pluginIndex"`
+	PluginID    string             `json:"pluginID"`
+	PluginName  string             `json:"pluginName"`
+	ID          string             `json:"id"`
+	Title       string             `json:"title"`
+	Placement   string             `json:"placement"`
+	Order       int                `json:"order"`
+	Text        string             `json:"text"`
+	Web         string             `json:"web"`
+	View        string             `json:"view"`
+	Icon        *ContributedIcon   `json:"icon"`
+}
+
+// PluginProcessView is a window body the plugin's own backend draws (plan API-13): the function
+// the host calls with the address of a local socket when the window opens, and the version of
+// the picture protocol the backend speaks on it.
+type PluginProcessView struct {
+	Function string `json:"function"`
+	Protocol uint32 `json:"protocol"`
+}
+
+// ContributedWindow is one ui.windows entry: a window of the application rather than of a
+// workspace, in the order Core sorted them. Core leaves the list out when no plugin declares one.
+type ContributedWindow struct {
 	PluginIndex int               `json:"pluginIndex"`
 	PluginID    string            `json:"pluginID"`
 	PluginName  string            `json:"pluginName"`
 	ID          string            `json:"id"`
 	Title       string            `json:"title"`
-	Placement   string            `json:"placement"`
-	Order       int               `json:"order"`
-	Text        string            `json:"text"`
-	Web         string            `json:"web"`
-	View        string            `json:"view"`
-	Icon        *ContributedIcon  `json:"icon"`
+	ProcessView PluginProcessView `json:"processView"`
+	// Size and MinimumSize measure the body in points, nil when the plugin leaves them open.
+	Size        *ContributedWindowSize `json:"size"`
+	MinimumSize *ContributedWindowSize `json:"minimumSize"`
+}
+
+// ContributedWindowSize is the size of a window body in points.
+type ContributedWindowSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // ContributedCommand is one ui.commands entry, in the order Core sorted them.
 type ContributedCommand struct {
-	PluginIndex  int      `json:"pluginIndex"`
-	PluginID     string   `json:"pluginID"`
-	ID           string   `json:"id"`
-	Title        string   `json:"title"`
-	ToolWindowID string   `json:"toolWindowID"`
-	Order        int      `json:"order"`
-	Placements   []string `json:"placements"`
+	PluginIndex  int    `json:"pluginIndex"`
+	PluginID     string `json:"pluginID"`
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	ToolWindowID string `json:"toolWindowID"`
+	// WindowID is the ui.windows entry the command opens, instead of a tool window.
+	WindowID   string   `json:"windowID"`
+	Order      int      `json:"order"`
+	Placements []string `json:"placements"`
 }
 
 // ContributedAgents is a plugin that takes part in API-45, ordered by plugin ID.
@@ -256,7 +288,7 @@ type PluginSummary struct {
 	Settings     int                `json:"settings"`
 	Capabilities []PluginCapability `json:"capabilities"`
 	// Interfaces are the ways the plugin draws its own interface, each once: "nativeView",
-	// "web" and "view", in the words the manifest uses for the bodies.
+	// "processView", "web" and "view", in the words the manifest uses for the bodies.
 	Interfaces []string `json:"interfaces"`
 }
 
@@ -302,6 +334,11 @@ func (c *Client) InstalledContributionsOf(ctx context.Context, plugins []Install
 	for _, window := range result.ToolWindows {
 		if !valid(window.PluginIndex) {
 			return InstalledContributions{}, newParseError(command, "invalid tool window plugin index", "")
+		}
+	}
+	for _, window := range result.Windows {
+		if !valid(window.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid window plugin index", "")
 		}
 	}
 	for _, item := range result.ToolCommands {
