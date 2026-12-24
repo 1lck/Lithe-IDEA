@@ -138,12 +138,20 @@ function collect(side, dir) {
   writeFileSync(manifest, JSON.stringify({ ...side.meta, files: hashes }, null, 2));
 }
 
-function run(options) {
+async function run(options) {
   const out = resolve(options.out);
   mkdirSync(out, { recursive: false }); // Never mix with a previous attempt.
   try {
     const base = revision(resolve(options.base), options['base-sha']);
     const head = revision(resolve(options.head), options['head-sha']);
+    // A PR may introduce a command and its benchmark together. The clean base
+    // checkout defines what must have run there, independently of the samples.
+    const { scenarios: baseScenarios } = await import(pathToFileURL(join(base.root, 'scripts/desktop/perf/dependency-scenarios.mjs')));
+    for (const [suite, names] of Object.entries(baseScenarios)) {
+      for (const name of names) {
+        if (!scenarios[suite]?.includes(name)) throw new Error(`removed benchmark: ${name}`);
+      }
+    }
     for (const side of [base, head]) side.meta.machine = options.machine;
     for (const suite of suites) {
       const name = `${suite}-budgets.json`;
@@ -162,7 +170,7 @@ function run(options) {
       execute(head, out, { name: `${suite}-compare`, cmd: `scripts/desktop/perf/${suite}-bench.sh`,
         args: ['compare', join(out, 'base', `${suite}.txt`), join(out, 'head', `${suite}.txt`)], stdout: `${suite}-compare.md` });
     }
-    const result = report(out, { base: base.meta, head: head.meta }, options);
+    const result = report(out, { base: base.meta, head: head.meta, baseScenarios }, options);
     writeFileSync(join(out, 'report.md'), result.markdown);
     console.log(`Deterministic regressions: ${result.failures.length}; review: ${result.reviews.length}`);
     if (result.reviews.length) console.log('::warning::Repeat flagged scenarios on an idle reference machine and document the review before merging.');
@@ -195,7 +203,7 @@ export function main([command, ...args]) {
   if (command !== 'run' || !values.base || !values.head || !values.out || !values.machine) {
     throw new Error('run requires --base DIR --head DIR --machine LABEL --out NEW_DIR');
   }
-  run(values);
+  return run(values);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

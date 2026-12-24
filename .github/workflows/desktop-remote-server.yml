@@ -11,6 +11,10 @@ name: Desktop remote server
 on:
   workflow_call:
     inputs:
+      core-revision:
+        description: "Core commit to test when a desktop PR changes its pin"
+        type: string
+        required: false
       ref:
         description: "Commit to build; the caller's commit when empty"
         required: false
@@ -51,6 +55,8 @@ jobs:
       - name: Resolve pinned Core revision
         id: core-pin
         uses: ./.github/actions/resolve-desktop-core-pin
+        env:
+          LITHE_CORE_REVISION: ${{ inputs.core-revision }}
 
       - name: Restore the core build
         uses: actions/cache@v6
