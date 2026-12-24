@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -299,6 +300,7 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 		}
 		selected := s.rows[s.indices[0]]
 		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
+			prevTab := v.tab
 			ui.Tabs(&v.tab, worktreeTabs, func(tab worktreeTab) string {
 				switch tab {
 				case worktreeTabChanges:
@@ -308,6 +310,9 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 				}
 				return t.Overview
 			})
+			if v.tab != prevTab && v.tab != worktreeTabChanges {
+				v.commitFocus = false
+			}
 			ui.Spacer()
 			a.drawWorktreeActions(p, selected)
 		})
@@ -525,13 +530,14 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 	}
 	a.drawCommitBody(&a.worktreeView.commit, "git.worktrees.commit", list, func() ui.Box {
 		if p.projectCheckout(w.Path) {
-			return a.drawCommitArea(p)
+			return a.drawCommitAreaWithFocus(p, &a.worktreeView.commitFocus)
 		}
 		target := p.worktreeCommit(w.Path)
 		return a.drawCommitAreaOf(p, commitArea{
 			target: target,
 			staged: countStaged(entry.changes),
 			ready:  func() bool { return p.canCommitWorktree(w.Path, target.state) },
+			focus:  &a.worktreeView.commitFocus,
 		})
 	})
 }
@@ -570,6 +576,9 @@ func (a *App) worktreeChangeMenuItems(p *project, root string, change core.GitCh
 			return
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareWorktreeCommitSelection(p, root, change)).Clicked() {
+			ui.After(func() { a.prepareWorktreeCommitSelection(p, root, []core.GitChange{change}, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(a.language(), "git.rollback")).Destructive().Clicked() {
 			ui.After(func() { a.openRollbackIn(p, root, []core.GitChange{change}) })
 		}
