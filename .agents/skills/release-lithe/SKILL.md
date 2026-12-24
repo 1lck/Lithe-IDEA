@@ -404,7 +404,7 @@ The method and thresholds are in
   `releases/latest` and the README download links lead to it. Never pass
   `--latest=false` for the release of the highest desktop version.
 - For a desktop release, confirm before creating the tag that main already
-  caches the staged release Core of all four targets for the
+  caches the staged release Core of all five targets for the
   `PINNED_CORE_REVISION` of the target commit:
   `gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged- --limit 50`
   lists one key per target ending in that revision. Desktop CI and Desktop Core

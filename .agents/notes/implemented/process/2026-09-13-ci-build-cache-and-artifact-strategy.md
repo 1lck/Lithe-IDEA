@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-缓存只保存受版本和依赖约束的中间构建结果，最终程序和安装包始终从当前源码构建。主线预热四个发布目标的 Core，未命中时由使用它的作业补编。普通 Draft 延后 macOS 和 Windows 检查，减少原生 runner 的占用。合入时如何核对实际执行范围见[评审与合入证据](2026-12-12-pr-review-and-merge-evidence.md)。
+缓存只保存受版本和依赖约束的中间构建结果，最终程序和安装包始终从当前源码构建。主线预热五个发布目标的 Core，未命中时由使用它的作业补编。普通 Draft 延后 macOS 和 Windows 检查，减少原生 runner 的占用。合入时如何核对实际执行范围见[评审与合入证据](2026-12-12-pr-review-and-merge-evidence.md)。
 
 ## 问题
 
@@ -20,10 +20,10 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 - `check.sh` 将 `./cmd/lithe` 与所有 UI 包归入 `DEV_TESTED`，按同一分区执行 `go vet` 和 `go test`（`buildinfo` 在无标签和 `-tags dev` 下各跑一次，Linux CI 另在 glibc 2.28 容器内无标签编译 `./cmd/lithe`），避免无标签阶段重复编译 `workbench`。`workbench` 通过 `go test -c -tags dev` 一次性编译链接测试二进制，再经 `desktop-go.sh --exec` 分 A–C、D–G、H–P 和其余四组执行（每组显式 `-test.timeout=10m`，退出时清理临时目录），消除每平台四次重复 cgo 链接并让 macOS 硬链接测试替身复用同一代码签名身份。用 `node --test --test-timeout=60000 scripts/desktop/check.test.mjs` 检查分区、单次链接、分组、退出码与清理。
 - macOS 的 Desktop CI 测试任务设置 `GOMEMLIMIT=3600MiB`，并对 `workbench` 测试包设置 `-dwarf=false -N -l -c=1`（关闭测试编译优化、内联与编译器后端并发）。标准 `macos-26` 运行器仅有 7 GB 物理内存（系统常驻约 1.6 GB），随着 `workbench` 规模增长，旧配置 `GOMEMLIMIT=5600MiB` + `-l` 的编译峰值已升至约 5.65 GiB（6.06 GB），触发 macOS 内核压缩内存膨胀至 2.66 GB 与 71% 内核 `sys` CPU 抖动，单次编译耗去约 39 分钟（见 2026-12-18 运行 `50354298493`）；以 `GOMAXPROCS=3` 本地对照实测，改为 `GOMEMLIMIT=3600MiB` + `-N -l -c=1` 后峰值 RSS 降至约 4.90 GiB（5.26 GB，下降约 800 MB），落回物理内存安全区。发布构建保持原有无限制优化配置。
 - `linux-test` 将 `Vet and test` 前置到字体安装（`cjk-fonts`）、无头测试二进制预编译（`visual-bins`）及全部 10 组无头截图之前；PR 中即便 `Vet and test` 存在无关单测失败仍继续采集视觉证据，而 `main` 推送或手动运行在 `Vet and test` 失败时跳过无头视觉编译与截图以缩短失败反馈（字体安装失败时同样跳过后续视觉编译与截图）。纯软渲染的 `workbench` 截图测试（`TestVisualDiagnosticUnderline`、`TestVisualUpdateDialog`）统一归口到 `linux-test` 复用预编译无头二进制（避免 9 次重复链接）；`macos` 与 `windows` 仅保留轻量包 `./internal/settingswindow` 的原生设置无头截图，使原生 runner 上 `workbench` 只编译一次，同时保留 120 分钟上限给冷 Core 与调试观测（`top` 与 `/usr/bin/time -l`）。
-- 发版和测试都尽量不编译 Core。暂存 Core（staged Core，`build-desktop-core.sh` 编好、可以直接拿去链接的 Core 静态库、头文件、`lithe-mcp` 和记录构建身份的 `identity.txt`，每个目标约 13 MB）按构建目标分开缓存。缓存键由“构建目标 + Linux 的 glibc 版本 + Rust 工具链身份 + release + 固定的 Core 修订”组成，Desktop CI、Desktop Core cache、AutoBuild 和 Desktop Release 对同一目标用同一个键。例如 Release 打 Linux 包时恢复 `desktop-core-staged-x86_64-unknown-linux-gnu-glibc2.28-<工具链>-release-<修订>`，这份由 main 上的 Desktop CI 保存；恢复后 `build-desktop-core.sh` 核对 `identity.txt`（含 `linux-glibc=2.28`）一致就直接返回，不跑 git 和 cargo。
-- main 负责把四个目标都编好。Desktop CI 在 main 推送时编 aarch64-apple-darwin、x86_64-unknown-linux-gnu 和 x86_64-pc-windows-gnu；`desktop-core-cache.yml` 在 main 改动固定修订或工具链时，编 CI 不测的 x86_64-apple-darwin；AutoBuild 缺哪个就编哪个，存在 main 的作用域。发布标签的运行能读 main 的缓存，所以正常发版一个 Core 都不编。
+- 发版和测试都尽量不编译 Core。暂存 Core（staged Core，`build-desktop-core.sh` 编好、可以直接拿去链接的 Core 静态库、头文件、`lithe-mcp` 和记录构建身份的 `identity.txt`，每个目标约 13 MB）按构建目标分开缓存。缓存键由“构建目标 + Linux 的 glibc 版本 + Rust 工具链身份 + release + 固定的 Core 修订”组成，Desktop CI、Desktop Core cache、AutoBuild 和 Desktop Release 对同一目标用同一个键。例如 Release 打 Linux arm64 包时恢复 `desktop-core-staged-aarch64-unknown-linux-gnu-glibc2.28-<工具链>-release-<修订>`，这份由 main 上的 Desktop Core cache 保存；恢复后 `build-desktop-core.sh` 核对 `identity.txt`（含 `linux-glibc=2.28`）一致就直接返回，不跑 git 和 cargo。
+- main 负责把五个目标都编好。Desktop CI 在 main 推送时编 aarch64-apple-darwin、x86_64-unknown-linux-gnu 和 x86_64-pc-windows-gnu；`desktop-core-cache.yml` 在 main 改动固定修订或工具链时，编 CI 不测的 x86_64-apple-darwin 和 aarch64-unknown-linux-gnu；AutoBuild 缺哪个就编哪个，存在 main 的作用域。发布标签的运行能读 main 的缓存，所以正常发版一个 Core 都不编。
 - 编完 Core 立刻保存暂存 Core，不等测试或打包成功。不要用 `actions/cache` 在任务结束时统一保存：它只在任务成功时保存，测试失败一次，下一次运行又要冷编。v0.8.20 发版耗时 49 分钟，就是因为 Core 缓存这样丢失了。
-- 缓存里的 Core 必须和打包时自己编出来的一样。Linux 上用新 glibc 编出的 Core 在旧 glibc 上不能运行（例如 Ubuntu 22.04 的 glibc 2.35 产物在 UOS 1070、Debian 10 等 glibc 2.28 发行版会报 `GLIBC_2.29..2.34 not found`）。因此Linux Core 编译（`x86_64-unknown-linux-gnu`）与 Linux 桌面包构建（`package-release.sh`、`package-autobuild.sh`）都在宿主机 runner（`ubuntu-22.04`）上通过 `scripts/ci/common/linux-glibc228-env.sh` 统一进入 `almalinux:8.10`（glibc 2.28）容器执行：Core、内嵌 `lithe-mcp` 与 Go cgo 链接全部面对同一套 glibc 2.28 系统头文件与基础库，同时把 Go/Cargo/Rust 工具链缓存路径从宿主机挂载进容器，且严格不把宿主机 `/usr/bin` 前置进容器 `PATH`，确保 `gcc`/`ld` 始终使用容器内置版本。Desktop CI、AutoBuild 和 Release 对 Linux 目标统一向 `resolve-desktop-core-pin` 传入 `linux-glibc: '2.28'`，并在保存暂存 Core 与发布包前用 `scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28` 校验 ELF `DT_VERNEED`/`SHT_GNU_verneed`，拒绝任何高于 `2.28` 或 `GLIBC_PRIVATE` 的依赖（交叉编译 Windows Core 的 `windows-core` 作业仍直接使用宿主机 `ubuntu-latest`）。Windows 的暂存 Core 无论在 Windows runner 上原生编，还是在 Linux 上交叉编，得到的都是同样的 Windows 静态库、`lithe-mcp.exe` 和 `identity.txt`，链接都由 Windows runner 的 MinGW 完成，所以用 `enableCrossOsArchive` 共用一个键。
+- 缓存里的 Core 必须和打包时自己编出来的一样。Linux 上用新 glibc 编出的 Core 在旧 glibc 上不能运行（例如 Ubuntu 22.04 的 glibc 2.35 产物在 UOS 1070、Debian 10 等 glibc 2.28 发行版会报 `GLIBC_2.29..2.34 not found`）。因此所有 Linux Core 编译（`x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`）与 Linux 桌面包构建（`package-release.sh`、`package-autobuild.sh`）都在宿主机 runner（`ubuntu-22.04` / `ubuntu-22.04-arm`）上通过 `scripts/ci/common/linux-glibc228-env.sh` 统一进入 `almalinux:8.10`（glibc 2.28）容器执行：Core、内嵌 `lithe-mcp` 与 Go cgo 链接全部面对同一套 glibc 2.28 系统头文件与基础库，同时把 Go/Cargo/Rust 工具链缓存路径从宿主机挂载进容器，且严格不把宿主机 `/usr/bin` 前置进容器 `PATH`，确保 `gcc`/`ld` 始终使用容器内置版本。Desktop CI、Desktop Core cache、AutoBuild 和 Release 对 Linux 目标统一向 `resolve-desktop-core-pin` 传入 `linux-glibc: '2.28'`，并在保存暂存 Core 与发布包前用 `scripts/desktop/verify/verify-linux-glibc.mjs --max 2.28` 校验 ELF `DT_VERNEED`/`SHT_GNU_verneed`，拒绝任何高于 `2.28` 或 `GLIBC_PRIVATE` 的依赖（交叉编译 Windows Core 的 `windows-core` 作业仍直接使用宿主机 `ubuntu-latest`）。Windows 的暂存 Core 无论在 Windows runner 上原生编，还是在 Linux 上交叉编，得到的都是同样的 Windows 静态库、`lithe-mcp.exe` 和 `identity.txt`，链接都由 Windows runner 的 MinGW 完成，所以用 `enableCrossOsArchive` 共用一个键。
 - Cargo 构建目录（依赖、编译中间产物和构建脚本输出，约 300 MB；固定修订变化时只重编改动的部分）只由 main 保存。PR 只恢复、不保存：同一个 PR 的后续运行已经能恢复暂存 Core，而每个 PR 存一份构建目录会挤掉 main 和发版要读的缓存（仓库缓存上限 10 GB，已经用满）。发布标签的运行也只读 main 的 Cargo 缓存，只保存体积小的暂存 Core，让重跑同一标签的失败任务时不必再编；标签作用域里的缓存只有这个标签自己能读到。
 - macOS 两种芯片（`darwin/arm64` 与 `darwin/amd64`）在 Desktop Release 与 AutoBuild 中拆成两个独立矩阵任务并行打包，不再在同一台 macOS runner 上串行循环；每个任务只编单个目标，Cargo 构建目录缓存键直接用单目标 `matrix.rust-target`（`aarch64-apple-darwin` 或 `x86_64-apple-darwin`），与 Desktop CI 和 Desktop Core cache 的键保持一致。
 - 读取固定修订和 glibc 版本的逻辑只在 `.github/actions/resolve-desktop-core-pin` 一处，所有工作流都调用它，不要在工作流里再复制一份 sed。桌面 Core 的键不含构建脚本的哈希，判断旧缓存能否使用靠 `identity.txt` 记录的修订、rustc、目标、配置、`linux-glibc` 与 macOS 部署版本。如果修改构建脚本会改变 Core 的字节，却不改变这些字段（例如新增 Cargo 特性或链接参数），就必须同时把新参数写进 `identity.txt`，否则会继续恢复旧 Core。远程服务器的缓存键另含 `build-remote-server.sh` 的哈希。
@@ -56,7 +56,7 @@ Viva 桌面端要在 macOS、Windows 和 Linux 上构建，Rust Core 和 Go 桌�
 
 ### 发版前先用一个共用任务编好全部 Core
 
-可以用一个可复用工作流或计划任务统一编四个目标，再让各打包任务下载。但这样每次发版都会多一层任务依赖和产物传递，而且新的任务结构只能在真实发版时验证，出错就会挡住发版。改为由 main 提前编好、发版只恢复缓存，发版流程本身的结构保持不变。
+可以用一个可复用工作流或计划任务统一编五个目标，再让各打包任务下载。但这样每次发版都会多一层任务依赖和产物传递，而且新的任务结构只能在真实发版时验证，出错就会挡住发版。改为由 main 提前编好、发版只恢复缓存，发版流程本身的结构保持不变。
 
 ### PR 也保存 Cargo 构建目录
 
@@ -97,13 +97,13 @@ Release 编译和打包会把反馈推迟到最慢的任务结束。Draft PR 和
 - `node --test scripts/desktop/verify/verify-linux-glibc.test.mjs scripts/ci/common/linux-glibc228-env.test.mjs`：离线验证纯 Node ELF64 `GLIBC_*`/`GLIBC_PRIVATE` 校验器与 glibc 2.28 容器辅助脚本的挂载、`PATH` 隔离与环境变量透传。
 - `node --test scripts/ci/desktop-release/resolve-release-version.test.mjs`：纯版本与 desktop-v 标签都读取规范文件；缺失、无效说明及 manifest 不符均拒绝。
 
-- `node --test scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs`：验证两条流程共用四个目标、7 个下载包，缺包、多包或校验错误时拒绝发布，并用离线夹具验证 Linux 正式打包。
+- `node --test scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs`：验证两条流程共用五个目标、12 个下载包，缺 Intel/RPM 或校验错误时拒绝发布，并用离线夹具验证 Linux 两种架构的正式打包与 RPM 元数据拒绝。
 
-- `node --test scripts/ci/desktop-autobuild/package-autobuild.test.mjs`：离线验证 Linux 的 tar.gz 收集及校验和、macOS 临时签名选择和无效签名拒绝发布。
+- `node --test scripts/ci/desktop-autobuild/package-autobuild.test.mjs`：离线验证 Linux 双架构 RPM 收集及校验和、macOS 临时签名选择和无效签名拒绝发布。
 
 - `node --test --test-timeout=60000 scripts/ci/desktop-ci/verify-ci-gate.test.mjs scripts/ci/desktop-ci/detect-release-only.test.mjs` 验证汇总规则、纯发版分类、失败、取消、缺失结果及命令入口。
 - `actionlint` 核对工作流事件、依赖和表达式。另查 GitHub 上 `main` 的实际必需检查与权限范围。
-- Core 缓存共用的验收要在 GitHub 上看：main 上的 Desktop CI 和 Desktop Core cache 跑完后，`gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged-` 能列出四个目标当前修订的键；之后的 AutoBuild 或 Desktop Release 日志里，四个 “Restore staged … Core” 步骤都显示命中，“Restore the core build” 步骤被跳过。
+- Core 缓存共用的验收要在 GitHub 上看：main 上的 Desktop CI 和 Desktop Core cache 跑完后，`gh cache list --repo 1lck/Lithe-IDEA --ref refs/heads/main --key desktop-core-staged-` 能列出五个目标当前修订的键；之后的 AutoBuild 或 Desktop Release 日志里，五个 “Restore staged … Core” 步骤都显示命中，“Restore the core build” 步骤被跳过。
 - `make -C desktop check`：当前 macOS 本机的格式、vet 和 Go 测试；它不证明 GitHub Actions 或 Windows 已通过。
 - `scripts/desktop/desktop-go.sh test ./internal/core -run '^TestDesktopGoFindsWindowsCargoImportLibraries$'`：受控 Cargo 输出夹具验证导入库发现、带空格路径和冲突拒绝；Windows 实机仍须编译与链接实际 Core。
 - `scripts/desktop/desktop-go.sh test ./internal/core -run '^TestBuildDesktopCoreChecksOutFreshPinnedRevision$'`：使用本地 Git 仓库和编译器替身验证空工作树检出，并确认不会恢复已有工作树中主动删除的文件。

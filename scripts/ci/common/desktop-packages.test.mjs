@@ -7,22 +7,22 @@ import test from 'node:test';
 import { packageMatrix, packageNames, packageTargets, verifyPackages } from './desktop-packages.mjs';
 
 const version = '0.7.0';
-test('both channels cover all four targets and seven downloadable packages', () => {
+test('both channels cover all five targets and eight downloadable packages', () => {
   assert.deepEqual(packageTargets.map(({ os, arch }) => `${os}/${arch}`),
-    ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64']);
+    ['darwin/arm64', 'darwin/amd64', 'windows/amd64', 'linux/amd64', 'linux/arm64']);
   assert.deepEqual(packageMatrix().map(({ os, arches, runner }) => `${os}:${arches}@${runner}`),
-    ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04']);
+    ['darwin:arm64@macos-26', 'darwin:amd64@macos-26', 'windows:amd64@windows-2022', 'linux:amd64@ubuntu-22.04', 'linux:arm64@ubuntu-22.04-arm']);
   const names = packageNames(version);
-  assert.equal(names.length, 7);
+  assert.equal(names.length, 8);
   for (const arch of ['arm64', 'amd64']) {
     for (const format of ['dmg', 'zip']) assert.ok(names.includes(`lithe-${version}-darwin-${arch}.${format}`));
+    assert.deepEqual(packageNames(version, 'linux', arch), [`lithe-${version}-linux-${arch}.tar.gz`]);
   }
-  assert.deepEqual(packageNames(version, 'linux', 'amd64'), [`lithe-${version}-linux-amd64.tar.gz`]);
-  for (const os of ['windows', 'linux']) assert.throws(() => packageNames(version, os, 'arm64'), /Unsupported/);
+  assert.throws(() => packageNames(version, 'windows', 'arm64'), /Unsupported/);
   assert.throws(() => packageNames('../bad'), /version/);
 });
 
-test('publication refuses missing Intel, missing Linux, corrupt or unexpected artifacts', { timeout: 15000 }, async () => {
+test('publication refuses missing Intel, missing Linux ARM64, corrupt or unexpected artifacts', { timeout: 15000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lithe-artifact-inventory-'));
   try {
     const names = packageNames(version);
@@ -32,7 +32,7 @@ test('publication refuses missing Intel, missing Linux, corrupt or unexpected ar
       await writeFile(path.join(root, `${name}.sha256`), `${createHash('sha256').update(bytes).digest('hex')}  ${name}\n`);
     }
     await verifyPackages(version, root);
-    for (const name of [`lithe-${version}-darwin-amd64.dmg`, `lithe-${version}-linux-amd64.tar.gz`]) {
+    for (const name of [`lithe-${version}-darwin-amd64.dmg`, `lithe-${version}-linux-arm64.tar.gz`]) {
       const bytes = await readFile(path.join(root, name));
       await rm(path.join(root, name));
       await assert.rejects(verifyPackages(version, root), /missing|ENOENT/i);

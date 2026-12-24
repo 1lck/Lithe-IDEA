@@ -111,7 +111,9 @@ fi
   }
 }
 
-test('Linux publishes the tarball and its checksum', { timeout: 20000 }, () => packageFixture('linux', 'amd64'));
+for (const arch of ['amd64', 'arm64']) {
+  test(`Linux ${arch} publishes the tarball and its checksum`, { timeout: 20000 }, () => packageFixture('linux', arch));
+}
 test('macOS without a certificate seals and verifies the app bundle', { timeout: 20000 }, () => packageFixture('darwin', 'arm64'));
 test('macOS refuses to publish an invalid app signature', { timeout: 20000 }, () => packageFixture('darwin', 'arm64', true));
 

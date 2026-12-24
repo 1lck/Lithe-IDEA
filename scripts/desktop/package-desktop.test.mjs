@@ -280,11 +280,10 @@ test('skipping the file associations check avoids a second host-arch release Cor
 });
 
 test('Linux packaging retains cgo and embeds its native core helper', { timeout: 90000 }, async () => {
-  await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, run, refused, coreBuilds }) => {
+  await withFixture({ goos: 'linux', goarch: 'arm64', rustHost: 'aarch64-unknown-linux-gnu' }, async ({ root, run, coreBuilds }) => {
     await run('bash', ['scripts/desktop/package-desktop.sh', '--no-sign']);
-    assert.deepEqual(new Set(await coreBuilds()), new Set(['x86_64-unknown-linux-gnu --release']));
-    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for x86_64-unknown-linux-gnu\n');
-    assert.match(await refused('bash', ['scripts/desktop/package-desktop.sh', '--arch', 'arm64', '--format', 'tar.gz']), /amd64 only/);
+    assert.deepEqual(new Set(await coreBuilds()), new Set(['aarch64-unknown-linux-gnu --release']));
+    assert.equal(await readFile(path.join(root, 'embedded-helper.txt'), 'utf8'), 'lithe-mcp for aarch64-unknown-linux-gnu\n');
   });
 });
 

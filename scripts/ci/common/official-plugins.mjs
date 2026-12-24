@@ -29,7 +29,7 @@ const maxBytes = 512 * 1024 * 1024;
 
 // Use the checkout's catalog and lock, never a mutable latest-version index.
 export function plan(catalog, lock, target) {
-  if (catalog.schemaVersion !== 1 || !/^(darwin-(amd64|arm64)|(linux|windows)-amd64)$/.test(target)) throw Error('Invalid catalog or target');
+  if (catalog.schemaVersion !== 1 || !/^((darwin|linux)-(amd64|arm64)|windows-amd64)$/.test(target)) throw Error('Invalid catalog or target');
   const files = new Set();
   const result = [];
   for (const item of catalog.plugins) {

@@ -89,18 +89,16 @@ async function writePackage(dir, name, content = name) {
 }
 
 // The archives the previous release (0.8.2 unless a test names another) holds: no Intel macOS
-// zip, one of a platform this release no longer has, and the rest with their .sha256.
+// zip, and the rest with their .sha256.
 const previousArchives = (previous = '0.8.2') => [`lithe-${previous}-darwin-arm64.zip`,
   `lithe-${previous}-windows-amd64.zip`, `lithe-${previous}-linux-amd64.tar.gz`, `lithe-${previous}-linux-arm64.tar.gz`];
 
 // A stable feed offering version; for the previous release it lists that release's archives'
-// digests, right for all but the platform named mismatched, and for another version patches
-// from 0.8.2.
-function stableFeed(version, { app = 'app.lithe.viva', mismatched,
-  previous = version === '0.9.0' || version === '1.0.0' ? '0.8.2' : version } = {}) {
+// digests, all right but the Linux arm64 one, and for another version patches from 0.8.2.
+function stableFeed(version, app = 'app.lithe.viva', previous = version === '0.9.0' || version === '1.0.0' ? '0.8.2' : version) {
   const assets = previousArchives(previous).map((name) => {
     const [, os, arch] = /-(darwin|windows|linux)-(amd64|arm64)\./.exec(name);
-    const digest = `${os}/${arch}` === mismatched ? '0'.repeat(64) : sha256(name);
+    const digest = name.includes('linux-arm64') ? '0'.repeat(64) : sha256(name);
     return version === previous
       ? { os, arch, url: `https://github.com/${REPO}/releases/download/desktop-v${previous}/${name}`, sha256: digest }
       : { os, arch, url: `https://github.com/${REPO}/releases/download/desktop-v${version}/${name.replace(previous, version)}`,
@@ -199,10 +197,10 @@ test('a feed offering the previous version makes delta updates from its verified
     for (const platform of ['darwin/arm64', 'windows/amd64', 'linux/amd64']) {
       assert.match(args, new RegExp(`^${platform}=0\\.8\\.2=.*lithe-0\\.8\\.2-${platform.replace('/', '-')}\\.(zip|tar\\.gz)$`, 'm'));
     }
-    // Intel macOS has no previous archive, and the platform that was dropped needs no patch.
-    assert.doesNotMatch(args, /darwin\/amd64=|linux\/arm64/);
+    // Intel macOS has no previous archive and the Linux arm64 one differs from the feed.
+    assert.doesNotMatch(args, /darwin\/amd64=|linux\/arm64=/);
     assert.match(run.stdout, /::warning::No delta update for darwin\/amd64: .* could not be downloaded/);
-    assert.doesNotMatch(run.stdout + await run.read('viva-archives'), /linux.arm64/);
+    assert.match(run.stdout, /::warning::No delta update for linux\/arm64: .* does not match/);
     // The patches are up before the feed that lists them, and the feed release is reused.
     assert.equal(await run.read('uploads'), [
       'desktop-v0.9.0 lithe-0.9.0-darwin-arm64.zip.0.8.2.patch',
@@ -211,15 +209,6 @@ test('a feed offering the previous version makes delta updates from its verified
       'desktop-update-feed stable.notes.md', 'desktop-update-feed stable.json', 'desktop-update-feed stable.json.sig', ''].join('\n'));
     assert.doesNotMatch(await run.read('gh-log'), /release create/);
     await assertKeyReachesVivaAlone(run);
-  }));
-
-test('a previous archive that differs from the feed makes no delta update', { timeout: 30000 },
-  () => check({ feed: stableFeed('0.8.2', { mismatched: 'linux/amd64' }) }, async (run) => {
-    assert.equal(run.code, 0, run.stderr);
-    const args = await run.read('viva-args');
-    assert.match(args, /^darwin\/arm64=0\.8\.2=/m);
-    assert.doesNotMatch(args, /linux\/amd64=/);
-    assert.match(run.stdout, /::warning::No delta update for linux\/amd64: .* does not match/);
   }));
 
 // Lithe 0.8.0 and 0.8.1 delete a rebuilt Windows application before the updater's helper copies
@@ -245,7 +234,7 @@ test('publishing the offered version again patches from the same version', { tim
   () => check({ feed: stableFeed('0.9.0') }, async (run) => {
     assert.equal(run.code, 0, run.stderr);
     const args = await run.read('viva-args');
-    for (const platform of ['darwin/arm64', 'windows/amd64', 'linux/amd64']) {
+    for (const platform of ['darwin/arm64', 'windows/amd64', 'linux/amd64', 'linux/arm64']) {
       assert.match(args, new RegExp(`^${platform}=0\\.8\\.2=`, 'm'));
     }
     assert.match(run.stdout, /Delta updates from 0\.8\.2/);
@@ -260,7 +249,7 @@ test('a feed offering a later version is left as it is', { timeout: 30000 }, () 
 
 for (const [name, options] of [
   ['a feed release that cannot be read', { viewError: 'HTTP 502: Bad Gateway' }],
-  ['a published feed for another application', { feed: stableFeed('0.8.2', { app: 'app.other' }) }],
+  ['a published feed for another application', { feed: stableFeed('0.8.2', 'app.other') }],
 ]) {
   test(`${name} fails the run before anything is published`, { timeout: 30000 }, () => check(options, async (run) => {
     assert.notEqual(run.code, 0);

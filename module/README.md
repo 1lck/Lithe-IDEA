@@ -5,8 +5,8 @@
 凡是放在 `module/<name>/` 下、需要随 `make run` 注入、随桌面包分发或由 [native-modules.yml](../.github/workflows/native-modules.yml) 构建的同仓模块，都**必须**按以下统一跨平台模板组织（以 [github](github/) 和 [dependencies](dependencies/) 为标准示例）：
 
 1. **全平台登记清单（[official-plugins.json](official-plugins.json)）**
-   - `make run`（[run-with-plugins.sh](../scripts/desktop/run-with-plugins.sh)）、桌面打包（[package-desktop.sh](../scripts/desktop/package-desktop.sh)）和 4 平台 CI（[native-modules.yml](../.github/workflows/native-modules.yml)）都**不会**自动扫描 `module/` 目录，只读取 `module/official-plugins.json`。
-   - 新模块必须登记全部 4 个目标平台：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`windows-amd64`，并设置 `"defaultBundled": true` 与 `"localArchive": "<name>/dist/package"`。
+   - `make run`（[run-with-plugins.sh](../scripts/desktop/run-with-plugins.sh)）、桌面打包（[package-desktop.sh](../scripts/desktop/package-desktop.sh)）和 5 平台 CI（[native-modules.yml](../.github/workflows/native-modules.yml)）都**不会**自动扫描 `module/` 目录，只读取 `module/official-plugins.json`。
+   - 新模块必须登记全部 5 个目标平台：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`、`windows-amd64`，并设置 `"defaultBundled": true` 与 `"localArchive": "<name>/dist/package"`。
    - 每条登记 `"icon": "<name>/assets/icon.svg"`（或 `.png`），作为插件市场和「已安装」页的列表图标。路径相对 `module/`，文件不进插件包，因此只改图标无需升版。图标不超过 8 KiB，并在明暗主题下都清晰。优先用纯填充 SVG（可用两色线性渐变），不用描边、`<text>`、`<style>` 或 `<image>`；SVG 无法还原的官方图稿用 PNG，边长至少 96 像素。`terminal-motty/assets/icon.png` 是 [Motty](https://github.com/t8y2/motty) 官方 `assets/icon-tile.png` 的原文件（Apache-2.0）。`bundle-plugins` 编译校验后写入客户端内嵌的随包索引，无法绘制时停止打包。
    - 每条登记 `"listing": "<name>/assets/listing.json"`，作为插件市场详情和「已安装」概览里的介绍。与图标一样不进插件包，只改介绍无需升版。文件字段见下表，未知字段、空文本、单个文件超过 4 KiB 或非 https 主页都会让 `bundle-plugins` 停止打包。介绍面向使用者，写能做什么、怎么开始和限制，用词与插件界面一致，不写构建步骤和内部协议。
 
@@ -27,12 +27,12 @@
    - `Makefile`：薄封装，统一转发到 `bash scripts/build/plugin.sh $@`，至少支持 `package`、`frontend`、`test`、`check`。
    - `scripts/build/plugin.sh`：按本机 `go env GOHOSTOS / GOHOSTARCH` 构建原生动态库（macOS 经 `xcrun clang -dynamiclib` 临时签名，Linux / Windows 经 `zig build-lib -dynamic` 输出）与后端二进制，渲染 `plugin.json`，运行跨平台原生导出探针测试（加载验证 `lithe_native_bind_v2` 握手），最终产出 `dist/package/` 和 `dist/<id>-<version>-<platform>-<arch>.zip`。
    - `scripts/build/package.py`：渲染清单与打 ZIP；打包时必须显式写入 Unix 文件权限位（`create_system = 3`，库与后端 `0100755`，清单 `0100644`），避免 Windows 构建出的 ZIP 在 Unix 解压后丢失可执行权限。
-   - `scripts/build/ci.sh`：供 `native-modules.yml` 在 4 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
+   - `scripts/build/ci.sh`：供 `native-modules.yml` 在 5 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
    - `.gitignore`：至少忽略 `dist/`、`.zig-cache/`、`.artifacts/`，避免构建产物污染工作区。
 
 ## 使用 GitHub 工具窗口
 
-模块按 macOS（arm64、amd64）、Linux amd64 和 Windows amd64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，在右侧工具窗口或命令面板打开 GitHub，从账号菜单登录，不需要 GitHub CLI。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
+模块按 macOS 和 Linux 的 amd64、arm64，以及 Windows amd64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，在右侧工具窗口或命令面板打开 GitHub，从账号菜单登录，不需要 GitHub CLI。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。
 
 ## 单独构建与验证
 

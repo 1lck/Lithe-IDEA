@@ -23,8 +23,8 @@ test('two builds of the same base have ordered identities and distinct package n
   assert.equal(compareBuilds(later, version), 1);
   assert.equal(compareBuilds(version, version), 0);
   assert.throws(() => compareBuilds('0.8.27', version));
-  assert.deepEqual(packageNames(version, 'linux', 'amd64'), [
-    'lithe-0.8.27-autobuild.20261206090000-linux-amd64.tar.gz',
+  assert.deepEqual(packageNames(version, 'linux', 'arm64'), [
+    'lithe-0.8.27-autobuild.20261206090000-linux-arm64.tar.gz',
   ]);
 });
 

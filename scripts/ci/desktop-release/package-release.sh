@@ -249,6 +249,13 @@ case "$GOOS" in
         write_checksum "$STEM.zip"
         ;;
     linux)
+        if [[ "$ARCH" == "amd64" ]]; then
+            EXPECTED_MACHINE="x86-64"
+            RUST_TARGET="x86_64-unknown-linux-gnu"
+        else
+            EXPECTED_MACHINE="aarch64"
+            RUST_TARGET="aarch64-unknown-linux-gnu"
+        fi
         STEM="lithe-$VERSION-linux-$ARCH"
         if [[ -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
             "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
@@ -275,8 +282,8 @@ case "$GOOS" in
         fi
         PROGRAM_FILE="$(file "$EXTRACTED_PROGRAM")"
         printf '%s\n' "$PROGRAM_FILE"
-        if [[ "$PROGRAM_FILE" != *ELF* || "$PROGRAM_FILE" != *x86-64* ]]; then
-            printf '%s\n' 'The Linux program is not an x86-64 ELF.' >&2
+        if [[ "$PROGRAM_FILE" != *ELF* || "$PROGRAM_FILE" != *"$EXPECTED_MACHINE"* ]]; then
+            printf '%s\n' "The Linux program is not an ELF for $EXPECTED_MACHINE." >&2
             exit 1
         fi
         if ! contains_version_line "$EXTRACTED_PROGRAM"; then
@@ -289,7 +296,7 @@ case "$GOOS" in
         fi
         if [[ -n "${LITHE_LINUX_MAX_GLIBC:-}" ]]; then
             GLIBC_CHECK_TARGETS=("$EXTRACTED_PROGRAM")
-            STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release/bin/lithe-mcp"
+            STAGED_HELPER="$ROOT_DIR/.artifacts/desktop/lithe-core/$RUST_TARGET/release/bin/lithe-mcp"
             if [[ -f "$STAGED_HELPER" ]]; then
                 GLIBC_CHECK_TARGETS+=("$STAGED_HELPER")
             fi

@@ -4,8 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
 #
-# It reads the stable update feed, the one the installed program checks, downloads the x86_64
-# tar.gz, compares its SHA-256 with the feed and runs the archive's own install.sh.
+# It reads the stable update feed, the one the installed program checks, downloads the tar.gz
+# for this machine, compares its SHA-256 with the feed and runs the archive's own install.sh.
 # That script puts the program in <prefix>/bin, the menu entry in <prefix>/share/applications
 # and the icon under <prefix>/share/icons, refreshes the desktop caches, and leaves every file
 # owned by the user, so Lithe can later replace itself with a delta patch. Releases up to
@@ -298,12 +298,9 @@ main() {
 	[ "$(uname -s)" = Linux ] || fail "this installer is for Linux; other systems are listed at $downloads_url"
 	machine=$(uname -m)
 	case $machine in
-	x86_64 | amd64) ;;
-	*)
-		# Uninstalling only runs the archive's install.sh, a shell script, so a copy of
-		# another architecture can still be removed.
-		[ "$action" = uninstall ] || fail "there is no Lithe build for $machine, only for x86_64"
-		;;
+	x86_64 | amd64) arch=amd64 ;;
+	aarch64 | arm64) arch=arm64 ;;
+	*) fail "there is no Lithe build for $machine, only for x86_64 and aarch64" ;;
 	esac
 	if [ "$(id -u)" = 0 ]; then
 		fail "run this as your own user, without sudo. Lithe goes under your home directory so it can update itself; a copy owned by root cannot."
@@ -343,7 +340,7 @@ main() {
 	[ "$(value app)" = "$app_id" ] || fail "the update feed is not Lithe's; download the tar.gz from $downloads_url"
 	version=$(value latest.version)
 	[ -n "$version" ] || fail "the update feed names no version"
-	asset=$(awk -F '\t' '
+	asset=$(awk -F '\t' -v arch="$arch" '
 		$1 ~ /^latest\.assets\.[0-9]+\.(os|arch|format)$/ {
 			split($1, part, ".")
 			field[part[3], part[4]] = $2
@@ -351,29 +348,29 @@ main() {
 		}
 		END {
 			for (n = 0; n <= last; n++)
-				if (field[n, "os"] == "linux" && field[n, "arch"] == "amd64" && field[n, "format"] == "tar.gz") { print n; exit }
+				if (field[n, "os"] == "linux" && field[n, "arch"] == arch && field[n, "format"] == "tar.gz") { print n; exit }
 		}' "$work/feed.tsv")
-	[ -n "$asset" ] || fail "Lithe $version has no tar.gz for Linux x86_64 in the update feed"
+	[ -n "$asset" ] || fail "Lithe $version has no tar.gz for Linux $arch in the update feed"
 	url=$(value "latest.assets.$asset.url")
 	sha256=$(value "latest.assets.$asset.sha256")
 	case $url in
 	https://*) ;;
-	*) fail "the update feed gives no https address for the Linux tar.gz" ;;
+	*) fail "the update feed gives no https address for the Linux $arch tar.gz" ;;
 	esac
 	case $sha256 in
-	*[!0-9a-f]* | "") fail "the update feed gives no SHA-256 for the Linux tar.gz" ;;
+	*[!0-9a-f]* | "") fail "the update feed gives no SHA-256 for the Linux $arch tar.gz" ;;
 	esac
-	[ ${#sha256} -eq 64 ] || fail "the update feed gives no SHA-256 for the Linux tar.gz"
+	[ ${#sha256} -eq 64 ] || fail "the update feed gives no SHA-256 for the Linux $arch tar.gz"
 
-	say "Downloading Lithe $version"
+	say "Downloading Lithe $version for Linux $arch"
 	fetch "$url" "$work/lithe.tar.gz" progress || fail "could not download $url"
 	actual=$(sha256_of "$work/lithe.tar.gz")
 	[ "$actual" = "$sha256" ] || fail "the download's SHA-256 is $actual, but the update feed says $sha256; nothing was installed"
 
 	mkdir "$work/unpacked"
 	tar -xzf "$work/lithe.tar.gz" -C "$work/unpacked" || fail "could not unpack $url"
-	installer=$work/unpacked/$app-$version-linux-amd64/install.sh
-	[ -f "$installer" ] || fail "the archive has no $app-$version-linux-amd64/install.sh"
+	installer=$work/unpacked/$app-$version-linux-$arch/install.sh
+	[ -f "$installer" ] || fail "the archive has no $app-$version-linux-$arch/install.sh"
 	sh "$installer" "$action" --prefix "$prefix"
 
 	options=

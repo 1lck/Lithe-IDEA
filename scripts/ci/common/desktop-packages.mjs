@@ -10,6 +10,7 @@ export const packageTargets = [
   { os: 'darwin', arch: 'amd64', runner: 'macos-26', 'rust-target': 'x86_64-apple-darwin' },
   { os: 'windows', arch: 'amd64', runner: 'windows-2022', 'rust-target': 'x86_64-pc-windows-gnu' },
   { os: 'linux', arch: 'amd64', runner: 'ubuntu-22.04', 'rust-target': 'x86_64-unknown-linux-gnu' },
+  { os: 'linux', arch: 'arm64', runner: 'ubuntu-22.04-arm', 'rust-target': 'aarch64-unknown-linux-gnu' },
 ];
 
 // Each target runs as its own workflow matrix job so macOS arm64 and amd64 package in parallel.
@@ -49,7 +50,7 @@ export function packageNames(version, os, arch) {
 }
 
 // Validate the flat download directory before any publication side effects. Hash streams keep
-// memory bounded even when all four targets' large packages are present on the publisher.
+// memory bounded even when all five targets' large packages are present on the publisher.
 export async function verifyPackages(version, directory) {
   const names = packageNames(version);
   const expected = new Set(names.flatMap((name) => [name, `${name}.sha256`]));
@@ -77,7 +78,7 @@ async function main([command, ...args]) {
     case 'matrix': console.log(JSON.stringify({ include: packageMatrix() })); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
-    case 'verify': await verifyPackages(...args); console.log('Verified all 7 desktop packages and 7 checksums.'); break;
+    case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
     default: throw new Error('Usage: desktop-packages.mjs matrix | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }

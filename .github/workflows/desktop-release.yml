@@ -375,7 +375,7 @@ jobs:
 
       # Each target's compact staged release Core (~13 MiB) has one key that Desktop CI, Desktop Core
       # cache, AutoBuild and Desktop Release share, and build-desktop-core.sh takes its fast path when
-      # it is restored. main keeps all four (see docs/ci-builds.md), so a release normally compiles
+      # it is restored. main keeps all five (see docs/ci-builds.md), so a release normally compiles
       # no Core. A missing one is built and saved below, before packaging, so rerunning a failed job
       # of this tag restores it.
       - name: Restore staged release Core
