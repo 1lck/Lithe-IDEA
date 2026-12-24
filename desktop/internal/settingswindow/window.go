@@ -173,8 +173,9 @@ type window struct {
 	marketRecheck bool
 	marketShown   bool
 	// toolchains is the Build settings page's draft and loaded snapshot.
-	toolchains *toolchainState
-	stepping   *steppingState
+	toolchains        *toolchainState
+	stepping          *steppingState
+	buildNativeConfig *buildNativeConfigState
 	// apply is the footer's write of the Build pages' drafts.
 	apply buildApply
 	// kinds is the list of each kind of plugin pages under Build, by the kind's place in
@@ -733,6 +734,7 @@ func (w *window) declareWork() {
 	}
 	w.toolchains.declare()
 	w.stepping.declare()
+	w.buildNativeConfig.declare()
 	w.terminal.declare()
 	w.fonts.declare()
 	w.changelog.declare()

@@ -37,8 +37,12 @@ type BuildSystemDeclaration struct {
 	// forming separate instances.
 	Outermost bool
 	Provider  bool
-	Tasks     []BuildTaskDeclaration
-	Runs      []BuildRunDeclaration
+	// NativeConfiguration is true when a provider build system declares
+	// configuration.source == "provider". Core build.configurationPlan remains
+	// authoritative on execution.
+	NativeConfiguration bool
+	Tasks               []BuildTaskDeclaration
+	Runs                []BuildRunDeclaration
 	// EntrypointRuns are the runs declared with entrypoints (buildProviders 1): the provider
 	// names the entrypoints a source file holds, and each starts in its project without a
 	// target. They never appear among Runs, which apply to targets.
@@ -154,9 +158,12 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 		if len(declared) == 0 {
 			continue
 		}
+		nativeConfigs := declaredNativeConfiguration(installed.manifest)
 		systems := make(map[string]BuildSystemDeclaration, len(declared))
 		for _, system := range declared {
-			systems[system.ID] = buildSystemDeclaration(system)
+			decl := buildSystemDeclaration(system)
+			decl.NativeConfiguration = system.Provider && nativeConfigs[system.ID]
+			systems[system.ID] = decl
 		}
 		entry := installed.entry
 		plugins = append(plugins, BuildPlugin{
@@ -245,4 +252,31 @@ func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
 		declarations = append(declarations, BuildRunDeclaration(run))
 	}
 	return declarations
+}
+
+func declaredNativeConfiguration(manifest json.RawMessage) map[string]bool {
+	if len(manifest) == 0 {
+		return nil
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			ID            string `json:"id"`
+			Configuration *struct {
+				Source string `json:"source"`
+			} `json:"configuration"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(manifest, &decoded); err != nil {
+		return nil
+	}
+	var result map[string]bool
+	for _, system := range decoded.BuildSystems {
+		if system.ID != "" && system.Configuration != nil && system.Configuration.Source == "provider" {
+			if result == nil {
+				result = make(map[string]bool)
+			}
+			result[system.ID] = true
+		}
+	}
+	return result
 }

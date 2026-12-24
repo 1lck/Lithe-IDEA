@@ -57,6 +57,8 @@ type buildState struct {
 	// options is the Build options dialog (build_options.go) and optionsSessions counts its openings.
 	options         buildOptionsEditor
 	optionsSessions int
+	// optionsRevision increments whenever stored build options change or a build state resets.
+	optionsRevision uint64
 	// reloadPending says a stored option changed while a detection was running, so the instances are
 	// detected again when that detection ends.
 	reloadPending bool
@@ -2845,6 +2847,7 @@ func (a *App) invalidateBuild(p *project) {
 	probeSeq := p.build.markerProbeSeq + 1
 	modelLoadSeq := p.build.modelLoadSeq + 1
 	testOutcomesRev := p.build.testOutcomesRev + 1
+	optionsRevision := p.build.optionsRevision + 1
 	p.build = buildState{
 		runs:                 runs,
 		view:                 view,
@@ -2855,6 +2858,7 @@ func (a *App) invalidateBuild(p *project) {
 		markerProbeSeq:       probeSeq,
 		modelLoadSeq:         modelLoadSeq,
 		testOutcomesRev:      testOutcomesRev,
+		optionsRevision:      optionsRevision,
 	}
 	p.tree.clearModuleRoots()
 	if a.project == p {

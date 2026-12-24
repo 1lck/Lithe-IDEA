@@ -441,8 +441,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		OpenAIProviders: func() {
 			a.post(func(a *App) { a.openAIWindow(aiwindow.PageProviders) })
 		},
-		IDEAPI: a.ideAPISettingsLoader(),
-		Agents: a.agentSessionsLoader(),
+		IDEAPI:            a.ideAPISettingsLoader(),
+		Agents:            a.agentSessionsLoader(),
+		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }
 
@@ -590,6 +591,7 @@ func (a *App) openInstalledPluginSettings(surface actionSurface, pluginID string
 
 // publishWorkspaceBuildOptions refreshes settings links after detection or a project change.
 func (a *App) publishWorkspaceBuildOptions(p *project) {
+	a.publishBuildNativeConfigs(p)
 	if a.settingsWindow == nil {
 		return
 	}

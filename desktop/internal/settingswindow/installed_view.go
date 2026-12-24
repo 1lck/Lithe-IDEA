@@ -648,10 +648,16 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 				case installedFeatures:
 					w.installedFeatures(language, fact)
 				case installedSettings:
-					if fact.Settings == 0 {
+					nativeConfigs := w.ctrl.buildNativeConfigsForPlugin(fact.ID)
+					if fact.Settings == 0 && len(nativeConfigs) == 0 {
 						ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 					} else {
-						w.pluginSettingsPanel(fact.ID, true)
+						if fact.Settings > 0 {
+							w.pluginSettingsPanel(fact.ID, true)
+						}
+						if len(nativeConfigs) > 0 {
+							w.buildNativeConfigSection(language, nativeConfigs)
+						}
 					}
 				case installedPermissions:
 					w.installedPermissions(language, fact)

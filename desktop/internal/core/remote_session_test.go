@@ -208,6 +208,10 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		}
 	}
 	for _, command := range []string{
+		"build.configurationEditPlan",
+		"build.configurationPlan",
+		"build.decodeConfiguration",
+		"build.decodeConfigurationEdit",
 		"build.decodeInlineTestResults",
 		"build.mergeTestOutcomes",
 		"build.projectOptions",

@@ -731,16 +731,18 @@ type Options struct {
 	// IDEAPI is the IDE Connection page's loader. Nil leaves the page unavailable.
 	IDEAPI IDEAPILoader
 	// Agents is the Agents page's loader. Nil leaves the page unavailable.
-	Agents        AgentSessionsLoader
-	PluginRuntime func(string) PluginRuntimeState
-	RestartPlugin func(id, version, scope, workspace string)
+	Agents            AgentSessionsLoader
+	BuildNativeConfig BuildNativeConfigHost
+	PluginRuntime     func(string) PluginRuntimeState
+	RestartPlugin     func(id, version, scope, workspace string)
 }
 
 // Controller opens the settings window and keeps at most one open: opening it again brings
 // the open one to the front and keeps its current page and values.
 type Controller struct {
-	opts             Options
-	workspaceOptions map[string][]WorkspaceBuildOptions // immutable after publication, guarded by mu
+	opts                  Options
+	workspaceOptions      map[string][]WorkspaceBuildOptions // immutable after publication, guarded by mu
+	workspaceNativeConfig []WorkspaceBuildNativeConfig       // immutable after publication, guarded by mu
 
 	// mu guards current: Open runs on the window thread of the window that asks, and
 	// OnClosed on the settings window's.
@@ -774,6 +776,39 @@ func (c *Controller) buildOptionsFor(system string) []WorkspaceBuildOptions {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.workspaceOptions[system]
+}
+
+// SetWorkspaceBuildNativeConfigs publishes the detected build instances whose
+// build systems expose provider-owned native configuration.
+func (c *Controller) SetWorkspaceBuildNativeConfigs(configs []WorkspaceBuildNativeConfig) {
+	c.mu.Lock()
+	c.workspaceNativeConfig = append([]WorkspaceBuildNativeConfig(nil), configs...)
+	c.mu.Unlock()
+	c.Invalidate()
+}
+
+func (c *Controller) buildNativeConfigsForSystem(buildSystemID, pluginID string) []WorkspaceBuildNativeConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []WorkspaceBuildNativeConfig
+	for _, cfg := range c.workspaceNativeConfig {
+		if cfg.BuildSystemID == buildSystemID && cfg.PluginID == pluginID {
+			out = append(out, cfg)
+		}
+	}
+	return out
+}
+
+func (c *Controller) buildNativeConfigsForPlugin(pluginID string) []WorkspaceBuildNativeConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []WorkspaceBuildNativeConfig
+	for _, cfg := range c.workspaceNativeConfig {
+		if cfg.PluginID == pluginID {
+			out = append(out, cfg)
+		}
+	}
+	return out
 }
 
 // NewController returns a controller with no window open.

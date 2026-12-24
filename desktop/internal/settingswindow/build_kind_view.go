@@ -205,6 +205,11 @@ func (w *window) kindDetail(language i18n.Language, page *core.SettingsPage) {
 		}
 	}
 	w.pluginSettingsPanel(w.contributorID, true)
+	if page.Kind == "buildSystem" {
+		if configs := w.ctrl.buildNativeConfigsForSystem(page.ID, w.contributorID); len(configs) > 0 {
+			w.buildNativeConfigSection(language, configs)
+		}
+	}
 }
 
 // kindRowKey is a row's identity in a kind's list, its page's key hashed to the list's

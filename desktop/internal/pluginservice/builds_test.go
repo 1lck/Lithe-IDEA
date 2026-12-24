@@ -102,6 +102,35 @@ func TestBuildPluginsReadsProviderTasksAndRuns(t *testing.T) {
 	if len(system.Runs) != 1 || system.Runs[0].ID != "application" || len(system.Runs[0].Tags) != 1 || system.Runs[0].Tags[0] != "application" {
 		t.Fatalf("runs = %+v", system.Runs)
 	}
+	if system.NativeConfiguration {
+		t.Fatal("build system without configuration declaration must have NativeConfiguration false")
+	}
+}
+
+func TestBuildPluginsReadsNativeConfigurationFlag(t *testing.T) {
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/build-providers/build-provider-configuration.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	directory := filepath.Join(root, "dev.lithe.fixture.build-provider-configuration", "0.1.0")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{kernel: &fakeKernel{}}
+	plugins, err := service.BuildPlugins(context.Background(), []pluginmanager.Entry{{
+		Installed: pluginpkg.Installed{ID: "dev.lithe.fixture.build-provider-configuration", Version: "0.1.0", Path: directory},
+		Enabled:   true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plugins) != 1 || !plugins[0].Systems["gradle"].NativeConfiguration {
+		t.Fatalf("plugins = %+v, want NativeConfiguration true", plugins)
+	}
 }
 
 func TestBuildPluginsSkipsDisabledPlugins(t *testing.T) {
