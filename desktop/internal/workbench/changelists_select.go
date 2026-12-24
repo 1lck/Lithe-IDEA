@@ -57,7 +57,7 @@ func (p *project) selectedChanges() []core.GitChange {
 // picks them from the staged changes and the row selection (git.rollbackTargets). The answer is
 // empty only when the active list is, so the toolbar asks once per click, never per paint.
 func (a *App) rollbackChanges(p *project) ([]core.GitChange, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	return a.kernel.GitRollbackTargets(ctx, p.activeChanges(), p.lists.rowSelection())
 }

@@ -312,7 +312,7 @@ func (a *App) markGitConflictResolved(p *project) {
 				r.resolving = false
 			}
 			if err != nil {
-				a.reviewFailed("git_stage", err)
+				a.reviewFailed(p, "git_stage", err)
 			}
 			a.afterHistoryWrite(p, root)
 		}
