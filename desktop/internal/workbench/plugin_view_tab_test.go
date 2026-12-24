@@ -87,13 +87,7 @@ func TestPluginOpenViewTabDrawsTheDeclaredViewAndReusesItsTab(t *testing.T) {
 	}
 
 	// Closing the tab ends the showing and tells the plugin the instance closed.
-	if _, err := callOnWindow(h, "closeViewTab", func(context.Context) (struct{}, error) {
-		a := h.app
-		a.closeTab(shownTab{pluginView: a.project.pluginViewTabs.list[0]})
-		return struct{}{}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.app.closeTab(shownTab{pluginView: h.app.project.pluginViewTabs.list[0]})
 	h.settle()
 	if len(h.app.project.pluginViewTabs.list) != 0 {
 		t.Fatalf("tabs after closing = %+v", h.app.project.pluginViewTabs.list)
@@ -131,20 +125,15 @@ func TestPluginOpenViewTabClosesWithItsPluginWindow(t *testing.T) {
 	if tabs := h.app.project.pluginViewTabs.list; len(tabs) != 1 || tabs[0].title != "Explorer" {
 		t.Fatalf("tabs = %+v", tabs)
 	}
-	if _, err := callOnWindow(h, "pluginUpdated", func(context.Context) (struct{}, error) {
-		a := h.app
-		index, known := a.chrome.index[pluginItemPrefix+declarativeUIWindowID]
-		if !known || a.chrome.catalog[index].tool == nil {
-			t.Fatal("the plugin's tool window is not in the catalog")
-		}
-		updated := *a.chrome.catalog[index].tool
-		updated.Manifest = append(slices.Clone(updated.Manifest), ' ')
-		a.chrome.catalog[index].tool = &updated
-		a.closeStalePluginViewTabs()
-		return struct{}{}, nil
-	}); err != nil {
-		t.Fatal(err)
+	a := h.app
+	index, known := a.chrome.index[pluginItemPrefix+declarativeUIWindowID]
+	if !known || a.chrome.catalog[index].tool == nil {
+		t.Fatal("the plugin's tool window is not in the catalog")
 	}
+	updated := *a.chrome.catalog[index].tool
+	updated.Manifest = append(slices.Clone(updated.Manifest), ' ')
+	a.chrome.catalog[index].tool = &updated
+	a.closeStalePluginViewTabs()
 	h.settle()
 	if len(h.app.project.pluginViewTabs.list) != 0 {
 		t.Fatalf("tabs after the plugin changed = %+v", h.app.project.pluginViewTabs.list)
