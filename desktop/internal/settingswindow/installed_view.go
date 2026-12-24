@@ -396,14 +396,11 @@ func (w *window) marketEntry(id string) (core.MarketplacePlugin, bool) {
 	return m.snapshot.Index.Plugins[index], true
 }
 
-// installedPluginIcon draws an installed plugin's icon: the SVG its index listing names, once
-// read, then the icon this client ships for a bundled plugin, and otherwise the initials avatar.
-// The package carries no icon of its own (the manifest has no such field), so any other plugin
-// the index does not list, or lists without an icon, and every one while the index is unread or
-// failed, keeps the avatar.
+// Only the artwork can be shown before the index returns. Updates, descriptions
+// and actions still require the current listing.
 func (w *window) installedPluginIcon(fact PluginFacts, size float32) {
 	entry, _ := w.marketEntry(fact.ID)
-	w.pluginIcon(entry.Icon, fact.ID, installedName(fact), size)
+	w.pluginIcon(entry.Icon, fact.ID, installedName(fact), size, &fact)
 }
 
 // installedUpdate is the listing that updates an installed plugin, and whether there is one.

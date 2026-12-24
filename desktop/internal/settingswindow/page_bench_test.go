@@ -3,12 +3,45 @@ package settingswindow
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/vivaui/viva/gfx"
 )
+
+// BenchmarkSettingsInstalledIconReopen measures returning to Installed after the first icon load.
+func BenchmarkSettingsInstalledIconReopen(b *testing.B) {
+	var reads atomic.Int64
+	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) {
+		reads.Add(1)
+		return compileTestIcon(address)
+	})
+	d := openWindow(b, w)
+	ready := func() bool { return d.text("PP") && !d.text("BI") }
+	waitForMarketIconFrame(d, "the initial installed icon", ready)
+	if reads.Load() == 0 {
+		b.Fatal("the installed icon was never read")
+	}
+	reads.Store(0)
+	b.ReportAllocs()
+	for b.Loop() {
+		w.sess.page = pageGeneral
+		if err := d.driver.Paint(); err != nil {
+			b.Fatal(err)
+		}
+		w.sess.page = pagePlugins
+		if err := d.driver.Paint(); err != nil {
+			b.Fatal(err)
+		}
+		if !ready() {
+			waitForMarketIconFrame(d, "the installed icon after reopening", ready)
+		}
+	}
+	b.ReportMetric(float64(reads.Load())/float64(b.N), "icon-reads/op")
+}
 
 // BenchmarkSettingsPagePaint measures a full frame of the settings window's larger pages. The
 // Plugins page lists 200 plugins, in the marketplace and installed.

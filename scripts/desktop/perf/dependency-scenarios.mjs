@@ -75,6 +75,7 @@ export const scenarios = {
       'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
       'MarkdownOutline/500', 'HoverDoc', 'MergeCompletions/4000']),
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
+    'BenchmarkSettingsInstalledIconReopen',
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
@@ -102,6 +103,7 @@ function requiredMetrics(name) {
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) units.push('p99-ns', 'worst-ns');
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
       name.startsWith('BenchmarkOutputEncodingBridge/')) units.push('MB/s');
+  if (name === 'BenchmarkSettingsInstalledIconReopen') units.push('icon-reads/op');
   if (name === 'BenchmarkTokenizeJava') units.push('ns/line');
   return units;
 }

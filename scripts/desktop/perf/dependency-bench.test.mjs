@@ -23,6 +23,7 @@ function sample(name, ns = 100, allocs = 0) {
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) extra += ' 150 p99-ns 220 worst-ns';
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
       name.startsWith('BenchmarkOutputEncodingBridge/')) extra += ' 320 MB/s';
+  if (name === 'BenchmarkSettingsInstalledIconReopen') extra += ' 0 icon-reads/op';
   if (name === 'BenchmarkTokenizeJava') extra += ' 12000 ns/line';
   return `${name}-8 1 ${ns} ns/op${extra} ${allocs * 8} B/op ${allocs} allocs/op\n`;
 }
@@ -115,7 +116,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 22, 9, 51, 30]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 22, 9, 52, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -131,6 +132,7 @@ test('requires the whole matrix, every metric and exactly six rows including whe
   assert.throws(() => readSuite('special', raw('special').replace(' 80 publish-ns/op', '')), /publish-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 220 worst-ns', '')), /worst-ns/);
   assert.throws(() => readSuite('modules', raw('modules').replace(' 320 MB/s', '')), /MB\/s/);
+  assert.throws(() => readSuite('modules', raw('modules').replace(' 0 icon-reads/op', '')), /icon-reads/);
   assert.throws(() => readSuite('modules', raw('modules').replace(' 12000 ns/line', '')), /ns\/line/);
   assert.throws(() => readSuite('encoding', raw('encoding').replaceAll('64MiB', '10MiB')), /missing scenarios/);
   assert.throws(() => readSuite('encoding', raw('encoding').replace('-8 1 ', '-8 2 ')), /iteration/);

@@ -4,7 +4,7 @@
   "group": "插件与主题",
   "capability": "浏览和搜索插件市场、管理仓库来源，审查权限后安装或批量更新，并查看下载进度和结果。",
   "owner": "Extensions",
-  "verification": "在已安装页组合来源（官方、社区、本地、未知来源）、状态、插件类型和 UI 类型筛选，核对筛选面板的键盘切换、卸载后离线恢复及摘要识别。使用本地市场索引搜索并切换来源，下载合成包并审查权限后安装；核对断点续传、校验失败、取消、重试和批量更新结果，某一来源失败时其他来源仍可浏览。从市场列表、详情或已安装页点击更新后，与已安装批准来源、权限和程序声明一致的新版在后台静默下载、校验并安装，不弹出下载确认、审查或进度窗口，切换其他设置页不取消更新；新增权限或程序声明变化时暂停并展示审查窗口等待授权，失败时显示错误并可重试。单独安装与批量更新进入不可取消提交阶段后关闭按钮隐藏且 Escape 不关闭弹窗或取消当前安装上下文，完成或失败后恢复可关闭。2026-12-19 为 PR #3241 旁路修复（Part of #1821）：补齐市场详情已安装插件卸载按钮的 `Disabled(w.install != nil)` 及市场列表/详情安装、更新、卸载与齿轮菜单本地包安装的 `w.install == nil` 过渡帧守卫，通过 `TestMarketplaceActionsDisabledAndGuardedWhileInstalling` 与 `TestVisualMarketplaceBusyUninstall`（macOS 无头已验，Windows/Linux 待补验）。随包官方插件在市场“官方”来源的列表、详情和已安装页显示自带图标，断网时同样显示；未登记图标的插件仍显示首字母头像。随包官方插件的市场详情显示简介、标签、许可证、主页和 Markdown 介绍，已安装页概览显示同一份介绍，切换界面语言后显示对应译文，断网时同样显示；没有介绍的插件不留空白分隔线。打开市场，核对自动收录的插件在列表、详情和已安装页标“未审核”并排在审核过的插件后面，下载和审查两步都有提醒，且不会自动更新；未审核列表读取失败时，审核过的插件照常显示。官方源启用 CNB 镜像竞速与回退（镜像返回 404 时在宽限期内优先等待可达的 GitHub，不遮蔽远程索引也不污染下载源偏好），“全部仓库”并发读取各源并按固定顺序合并；存在随包官方插件且远程官方源失败时保留随包列表、不显示“来源不可用：官方”提示并记录失败日志；无随包官方插件且部分或全部来源失败时记录每个失败源的日志，切换来源后清空旧失败提示。",
+  "verification": "在已安装页组合来源（官方、社区、本地、未知来源）、状态、插件类型和 UI 类型筛选，核对筛选面板的键盘切换、卸载后离线恢复及摘要识别。使用本地市场索引搜索并切换来源，下载合成包并审查权限后安装；核对断点续传、校验失败、取消、重试和批量更新结果，某一来源失败时其他来源仍可浏览。从市场列表、详情或已安装页点击更新后，与已安装批准来源、权限和程序声明一致的新版在后台静默下载、校验并安装，不弹出下载确认、审查或进度窗口，切换其他设置页不取消更新；新增权限或程序声明变化时暂停并展示审查窗口等待授权，失败时显示错误并可重试。单独安装与批量更新进入不可取消提交阶段后关闭按钮隐藏且 Escape 不关闭弹窗或取消当前安装上下文，完成或失败后恢复可关闭。2026-12-19 为 PR #3241 旁路修复（Part of #1821）：补齐市场详情已安装插件卸载按钮的 `Disabled(w.install != nil)` 及市场列表/详情安装、更新、卸载与齿轮菜单本地包安装的 `w.install == nil` 过渡帧守卫，通过 `TestMarketplaceActionsDisabledAndGuardedWhileInstalling` 与 `TestVisualMarketplaceBusyUninstall`（macOS 无头已验，Windows/Linux 待补验）。随包官方插件在市场“官方”来源的列表、详情和已安装页显示自带图标，断网时同样显示；未登记图标的插件仍显示首字母头像。图标加载后切到其他设置页再返回，或关闭设置后重开并延迟社区索引响应，核对已缓存的图标在列表与详情首帧直接显示；索引改换或撤下图标后以新声明为准。随包官方插件的市场详情显示简介、标签、许可证、主页和 Markdown 介绍，已安装页概览显示同一份介绍，切换界面语言后显示对应译文，断网时同样显示；没有介绍的插件不留空白分隔线。打开市场，核对自动收录的插件在列表、详情和已安装页标“未审核”并排在审核过的插件后面，下载和审查两步都有提醒，且不会自动更新；未审核列表读取失败时，审核过的插件照常显示。官方源启用 CNB 镜像竞速与回退（镜像返回 404 时在宽限期内优先等待可达的 GitHub，不遮蔽远程索引也不污染下载源偏好），“全部仓库”并发读取各源并按固定顺序合并；存在随包官方插件且远程官方源失败时保留随包列表、不显示“来源不可用：官方”提示并记录失败日志；无随包官方插件且部分或全部来源失败时记录每个失败源的日志，切换来源后清空旧失败提示。",
   "notes": "市场索引与包均需通过宿主校验，来源和权限变化可能需要重新批准；本地包始终审查确认。网络读取失败可保留已加载列表，图标缓存放在用户缓存目录。同市场来源且权限与完整程序声明未变化的更新在后台静默安装，不阻塞其他设置页；新增权限或程序声明变化时仍须用户授权。列表与详情分隔条直接复用 Viva Page 键盘路由并约束最大宽度（#1821 第 5 项）。未审核插件来自社区源的 lithe-plugin-unreviewed.json，由 Lithe Store 按 GitHub 主题 lithe-idea 自动收录，合并规则由 Core 负责。官方源与社区源均在启用镜像时支持 GitHub/CNB 自动竞速与回退，减少直连 GitHub 超时对“全部仓库”的影响；各平台真机验证前 verificationStatus 保持 pending。",
   "macos": {
     "implementationStatus": "implemented",
@@ -12,6 +12,9 @@
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
       "desktop/internal/settingswindow/marketplace_view_test.go",
+      "desktop/internal/settingswindow/marketplace_icons.go",
+      "desktop/internal/settingswindow/installed_icons_test.go",
+      "desktop/internal/settingswindow/installed_icons_visual_test.go",
       "desktop/internal/settingswindow/marketplace_model.go",
       "desktop/internal/settingswindow/marketplace_model_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
@@ -38,6 +41,9 @@
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
       "desktop/internal/settingswindow/marketplace_view_test.go",
+      "desktop/internal/settingswindow/marketplace_icons.go",
+      "desktop/internal/settingswindow/installed_icons_test.go",
+      "desktop/internal/settingswindow/installed_icons_visual_test.go",
       "desktop/internal/settingswindow/marketplace_model.go",
       "desktop/internal/settingswindow/marketplace_model_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",
@@ -64,6 +70,9 @@
     "evidence": [
       "desktop/internal/settingswindow/marketplace_view.go",
       "desktop/internal/settingswindow/marketplace_view_test.go",
+      "desktop/internal/settingswindow/marketplace_icons.go",
+      "desktop/internal/settingswindow/installed_icons_test.go",
+      "desktop/internal/settingswindow/installed_icons_visual_test.go",
       "desktop/internal/settingswindow/marketplace_model.go",
       "desktop/internal/settingswindow/marketplace_model_test.go",
       "desktop/internal/settingswindow/marketplace_sources.go",

@@ -3,10 +3,12 @@ package settingswindow
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -120,10 +122,13 @@ func TestInstalledAndMarketTabsShareTheIconStore(t *testing.T) {
 	}
 }
 
-// Leaving the plugin page still releases the store, as before: the disk cache, not memory, is
-// what survives it.
+// The page owns its effects, even if a finished icon can be painted again on return.
 func TestInstalledIconsAreReleasedWhenTheWindowLeavesThePluginPage(t *testing.T) {
-	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) { return compileTestIcon(address) })
+	var calls atomic.Int32
+	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) {
+		calls.Add(1)
+		return compileTestIcon(address)
+	})
 	d := openWindow(t, w)
 	waitForMarketIconFrame(d, "the installed SVG", func() bool { return !d.text("BI") })
 	if len(w.marketIcons.entries) == 0 {
@@ -134,7 +139,106 @@ func TestInstalledIconsAreReleasedWhenTheWindowLeavesThePluginPage(t *testing.T)
 		t.Fatal(err)
 	}
 	if len(w.marketIcons.entries) != 0 {
-		t.Fatalf("%d icons stayed in memory after leaving the plugin page", len(w.marketIcons.entries))
+		t.Fatalf("%d page entries stayed after leaving the plugin page", len(w.marketIcons.entries))
+	}
+	w.sess.page = pagePlugins
+	if err := d.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if !d.text("Brand Icon") || d.text("BI") || calls.Load() != 1 {
+		t.Fatalf("first frame back: initials=%v reads=%d, want the original SVG", d.text("BI"), calls.Load())
+	}
+}
+
+// A new settings window starts without a catalog. Hold its fetch so that even an
+// instant disk read or a fast machine cannot hide a frame of initials.
+func TestInstalledIconsReopenBeforeIndexAndFollowRefresh(t *testing.T) {
+	var calls atomic.Int32
+	w := installedIconWindow(func(_ context.Context, address string) (gfx.Icon, error) {
+		calls.Add(1)
+		return compileTestIcon(address)
+	})
+	d := openWindow(t, w)
+	waitForMarketIconFrame(d, "the installed SVG", func() bool { return !d.text("BI") })
+	d.driver.Close()
+
+	first := w.market.snapshot
+	release := make(chan struct{})
+	w.ctrl.opts.Marketplace = func(ctx context.Context) (marketplace.Snapshot, error) {
+		ctx, cancel := context.WithTimeout(ctx, marketIconTimeout)
+		defer cancel()
+		select {
+		case <-release:
+			return first, nil
+		case <-ctx.Done():
+			return marketplace.Snapshot{}, ctx.Err()
+		}
+	}
+	next := newWindow(w.ctrl, Values{})
+	next.sess.page = pagePlugins
+	d = openWindow(t, next)
+	if !d.text("Brand Icon") || d.text("BI") || !d.text("PP") || !d.text("LP") {
+		t.Fatal("a reopened window must paint the last SVG, and only use initials for plugins without one")
+	}
+	close(release)
+	waitForMarketIconFrame(d, "the new index", func() bool { return next.market.status == marketReady })
+	if d.text("BI") || calls.Load() != 1 {
+		t.Fatalf("same URL: initials=%v reads=%d, want no flash or second read", d.text("BI"), calls.Load())
+	}
+
+	changed := "https://raw.githubusercontent.com/example/icons/main/updated.svg"
+	next.market.apply(marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{
+		{ID: installedIconBrand, Icon: &changed},
+	}}}, nil)
+	if err := d.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	waitForMarketIconFrame(d, "the replacement SVG", func() bool { return calls.Load() == 2 && !d.text("BI") })
+	next.market.apply(marketplace.Snapshot{}, nil)
+	if err := d.driver.Paint(); err != nil {
+		t.Fatal(err)
+	}
+	if !d.text("BI") {
+		t.Fatal("the new index withdrew the icon but the old SVG is still shown")
+	}
+}
+
+func TestInstalledIconPreviewsBoundAgeAndScope(t *testing.T) {
+	w := installedIconWindow(nil)
+	now := time.Unix(0, 0)
+	w.market.now = func() time.Time { return now }
+	icon, err := compileTestIcon(installedIconBrandA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fact := func(n int) *PluginFacts {
+		return &PluginFacts{ID: fmt.Sprintf("dev.lithe.test.preview-%d", n), Version: "1.0", Source: PluginSourceDisk}
+	}
+	for i := range installedIconPreviewLimit {
+		w.rememberInstalledIcon(fact(i), installedIconBrandA, icon)
+		now = now.Add(time.Second)
+	}
+	if w.installedPreview(fact(0), installedIconBrandA) == nil {
+		t.Fatal("the first preview was evicted before reaching capacity")
+	}
+	w.rememberInstalledIcon(fact(installedIconPreviewLimit), installedIconBrandA, icon)
+	if w.installedPreview(fact(0), installedIconBrandA) == nil || w.installedPreview(fact(1), installedIconBrandA) != nil {
+		t.Fatal("inserting a preview should evict the least recently shown one")
+	}
+	w.market.status = marketLoading
+	w.market.source = marketFixedSources
+	if w.installedPreview(fact(0), "") != nil {
+		t.Fatal("an unrelated source must not inherit a community icon by plugin ID")
+	}
+	w.market.source = linkedSource
+	updated := fact(2)
+	updated.Version = "2.0"
+	if w.installedPreview(updated, "") != nil {
+		t.Fatal("a different installed version must wait for its own listing")
+	}
+	now = time.Unix(0, 0).Add(installedIconPreviewTTL)
+	if w.installedPreview(fact(0), "") != nil {
+		t.Fatal("reusing a preview must not extend its lifetime")
 	}
 }
 

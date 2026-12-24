@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 )
@@ -61,6 +62,29 @@ func TestVisualInstalledPluginIcons(t *testing.T) {
 				}
 				if err := session.Screenshot(filepath.Join(out, name+"-loaded.png")); err != nil {
 					t.Fatal(err)
+				}
+				session.Close()
+
+				// Capture the very first view of the next window, before its index returns.
+				w.ctrl.opts.Marketplace = func(ctx context.Context) (marketplace.Snapshot, error) {
+					ctx, cancel := context.WithTimeout(ctx, marketIconTimeout)
+					defer cancel()
+					<-ctx.Done()
+					return marketplace.Snapshot{}, ctx.Err()
+				}
+				next := newWindow(w.ctrl, Values{Theme: theme})
+				next.sess.page = pagePlugins
+				reopened, err := headless.Open(next.config(), nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(reopened.Close)
+				if err := reopened.Screenshot(filepath.Join(out, name+"-reopened.png")); err != nil {
+					t.Fatal(err)
+				}
+				first := &windowDriver{t: t, w: next, driver: reopened.Driver()}
+				if !first.text("Brand Icon") || first.text("BI") || !first.text("PP") || !first.text("LP") {
+					t.Fatal("reopening before the index arrives should keep the loaded icon and both fallbacks")
 				}
 			})
 		}
