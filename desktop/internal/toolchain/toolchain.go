@@ -190,6 +190,18 @@ type Options struct {
 	ManagedTools map[string]string
 	// ManagedDependencies lists declared managedRuntimes dependencies that do not bind a tool.
 	ManagedDependencies []ManagedDependency
+	// BackgroundFailed reports a Core failure the load degraded from instead of failing the whole
+	// snapshot: the fact Core could not classify is kept as "no matching installation root".
+	// Production always wires the owning log boundary; a nil callback drops the error.
+	BackgroundFailed func(ctx context.Context, operation string, err error)
+}
+
+// recordBackgroundFailure reports a discarded Core failure through the host's log boundary.
+func (o Options) recordBackgroundFailure(ctx context.Context, operation string, err error) {
+	if err == nil || o.BackgroundFailed == nil {
+		return
+	}
+	o.BackgroundFailed(ctx, operation, err)
 }
 
 // Download is a Core-reviewed choice with the host's current cache observation.

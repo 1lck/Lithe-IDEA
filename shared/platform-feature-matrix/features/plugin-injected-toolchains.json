@@ -4,8 +4,8 @@
   "group": "插件与主题",
   "capability": "根据插件工具声明发现和选择本机安装，显示实际生效值，并为构建、运行与测试共用。",
   "owner": "Plugin Platform",
-  "verification": "用合成工具声明打开全局和项目工具链页，核对自动值、来源、手动目录、项目覆盖和取消；逐版本确认下载，浏览下载目标目录时核对成功回填、取消不报错且非取消错误记录失败并上报统一日志，选择打开的项目或客户端安装包内的目录（含链接）时确认下载前拒绝且不写入，改选外部空目录后确认安装成功；核对校验失败不发布、安装后显式选择并应用；授权项目环境后重读，启动构建、运行与测试确认使用同一选择。工具链探测或保存忙碌时禁用下载弹窗的版本、供应商、路径输入、位置菜单、浏览、下载与手动目录添加行控件。2026-12-22 修复 Windows（!caseSensitive）下工具链环境变量查找区分大小写导致与 os.Getenv 不一致的问题（覆盖 declaredEnvironment 与 discovery environment 根），并在保存工具链/信任设置后自动刷新已打开构建工作区选项的运行时列表（desktop/internal/toolchain/env_case_test.go、desktop/internal/workbench/build_options_runtime_test.go，macOS -tags dev -race 验证；Windows/Linux 原生验证待补）。",
-  "notes": "项目环境和包装程序需信任后探测；设置保存需核对来源快照。提供方发现已接入，单独记录在工具链提供方条目。Linux 与 macOS 使用相同的本机路径解析，Windows 使用独立文件身份适配。PATH 上找到的命令与设置页手动输入的可执行文件路径，由 Core 统一判定它属于哪个安装根目录（toolchains.executableLayoutHome），按被观察平台的路径语法与大小写规则而不是宿主的判定；宿主只负责原生 PATH 查找、文件事实观察与大小写语义采集。",
+  "verification": "用合成工具声明打开全局和项目工具链页，核对自动值、来源、手动目录、项目覆盖和取消；逐版本确认下载，浏览下载目标目录时核对成功回填、取消不报错且非取消错误记录失败并上报统一日志，选择打开的项目或客户端安装包内的目录（含链接）时确认下载前拒绝且不写入，改选外部空目录后确认安装成功；核对校验失败不发布、安装后显式选择并应用；授权项目环境后重读，启动构建、运行与测试确认使用同一选择。工具链探测或保存忙碌时禁用下载弹窗的版本、供应商、路径输入、位置菜单、浏览、下载与手动目录添加行控件。2026-12-24 验证 Core 读取安装根失败时降级而不失败整份快照（TestExecutableLayoutHomeFailureRecordsAndDegrades、TestLoadKeepsSnapshotWhenCoreCannotNameInstallationRoot），并固定 UNC 共享根与含 .. 路径两类边界输入的期望（TestExecutableLayoutHomeEdgeInputs）。2026-12-22 修复 Windows（!caseSensitive）下工具链环境变量查找区分大小写导致与 os.Getenv 不一致的问题（覆盖 declaredEnvironment 与 discovery environment 根），并在保存工具链/信任设置后自动刷新已打开构建工作区选项的运行时列表（desktop/internal/toolchain/env_case_test.go、desktop/internal/workbench/build_options_runtime_test.go，macOS -tags dev -race 验证；Windows/Linux 原生验证待补）。",
+  "notes": "项目环境和包装程序需信任后探测；设置保存需核对来源快照。提供方发现已接入，单独记录在工具链提供方条目。Linux 与 macOS 使用相同的本机路径解析，Windows 使用独立文件身份适配。PATH 上找到的命令与设置页手动输入的可执行文件路径，由 Core 统一判定它属于哪个安装根目录（toolchains.executableLayoutHome），按被观察平台的路径语法与大小写规则而不是宿主的判定；宿主只负责原生 PATH 查找、文件事实观察与大小写语义采集。Core 该次读取失败时按“没有匹配的安装根”降级，保留其余全部事实继续完成快照，并把失败经 BackgroundFailed 记入统一日志，不让整份工具链快照失败。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

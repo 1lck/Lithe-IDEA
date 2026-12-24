@@ -806,17 +806,42 @@ func TestExecutableLayoutHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "sdk")
 	exe := filepath.Join(home, "bin", "tool")
 	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
-	got, ok, err := executableLayoutHome(t.Context(), core.NewClient(), exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
-	if err != nil || !ok || got != home {
+	got, ok := executableLayoutHome(t.Context(), core.NewClient(), exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux", nil)
+	if !ok || got != home {
 		t.Fatalf("executableLayoutHome(%q) = %q, %v; want %q, true", exe, got, ok, home)
 	}
-	if _, ok, _ := executableLayoutHome(t.Context(), core.NewClient(), filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
+	if _, ok := executableLayoutHome(t.Context(), core.NewClient(), filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true, nil); ok {
 		t.Fatal("unexpected layout match for non-matching path")
 	}
 	if runtime.GOOS != "windows" {
-		if _, ok, _ := executableLayoutHome(t.Context(), core.NewClient(), "/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
+		if _, ok := executableLayoutHome(t.Context(), core.NewClient(), "/bin/tool", layouts, PlatformName(runtime.GOOS), true, nil); ok {
 			t.Fatal("unexpected layout match with empty home prefix")
 		}
+	}
+}
+
+// failingLayoutKernel is a Core client whose installation-root reading always fails, as an older
+// pinned Core that has no toolchains.executableLayoutHome command does.
+type failingLayoutKernel struct {
+	*core.Client
+	err error
+}
+
+func (k failingLayoutKernel) ToolchainExecutableLayoutHome(context.Context, string, []core.ToolchainExecutableLayout, string, bool) (string, bool, error) {
+	return "", false, k.err
+}
+
+func TestExecutableLayoutHomeFailureRecordsAndDegrades(t *testing.T) {
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
+	var reported []error
+	home, ok := executableLayoutHome(t.Context(), failingLayoutKernel{core.NewClient(), errors.New("unsupported core command")},
+		filepath.Join(t.TempDir(), "sdk", "bin", "tool"), layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux",
+		func(err error) { reported = append(reported, err) })
+	if ok || home != "" {
+		t.Fatalf("failed reading = %q, %v; want no installation root", home, ok)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("reported failures = %d, want 1", len(reported))
 	}
 }
 

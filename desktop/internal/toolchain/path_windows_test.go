@@ -5,10 +5,12 @@ package toolchain
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,6 +177,62 @@ func TestWindowsBatchScriptCommandHomesAndProbe(t *testing.T) {
 	}
 }
 
+// TestLoadKeepsSnapshotWhenCoreCannotNameInstallationRoot is the regression for a Core that
+// refuses or fails the installation-root reading: the load degrades to "no matching installation
+// root" for that executable, keeps every other fact, and reports the failure once per executable
+// instead of failing the whole snapshot.
+func TestLoadKeepsSnapshotWhenCoreCannotNameInstallationRoot(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(t.TempDir(), "Program Files", "Fictional Node")
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmdPath := filepath.Join(home, "fictional-npm.CMD")
+	if err := os.WriteFile(cmdPath, []byte("@echo off\r\nif \"%~1\"==\"--version\" (\r\n  echo 11.12.1\r\n  exit /b 0\r\n)\r\nexit /b 1\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	manifest := json.RawMessage(`{
+  "schemaVersion":0,"id":"dev.lithe.test.batch-tool","displayName":"Batch Tool",
+  "version":"1.0.0","pluginAPIVersion":0,"requires":{"toolDefinitions":0},
+  "vendor":{"id":"dev.lithe.test","displayName":"Test","signatureRequirement":"publisherPackage"},
+  "permissions":[],"toolDefinitions":[{
+    "id":"fictional-npm","displayName":"Fictional npm",
+    "executableLayouts":[{"path":"fictional-npm.cmd","platforms":["windows"]}],
+    "executables":[
+      {"id":"shell","kind":"command","command":"fictional-npm"},
+      {"id":"detected","kind":"toolchain","scope":"installed"}
+    ],
+    "version":{"arguments":["--version"],"pattern":"(\\d+(?:\\.\\d+)*)"},
+    "commands":["fictional-npm"],
+    "launch":["${executable}","${arguments}"]
+  }]
+}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var reported []string
+	snapshot, err := Load(ctx, failingLayoutKernel{core.NewClient(), errors.New("unsupported core command")}, root, ".", []json.RawMessage{manifest}, Options{
+		GlobalRoot: filepath.Join(t.TempDir(), "Lithe data"),
+		BackgroundFailed: func(_ context.Context, operation string, err error) {
+			reported = append(reported, operation+": "+err.Error())
+		},
+	})
+	if err != nil {
+		t.Fatalf("load failed instead of degrading: %v", err)
+	}
+	if len(snapshot.Tools) != 1 {
+		t.Fatalf("tools = %+v, want the declared tool to stay in the snapshot", snapshot.Tools)
+	}
+	if len(reported) == 0 {
+		t.Fatal("the discarded Core failure was not reported")
+	}
+	for _, entry := range reported {
+		if !strings.HasPrefix(entry, layoutHomeOperation+": ") {
+			t.Fatalf("reported %q, want the %s operation", entry, layoutHomeOperation)
+		}
+	}
+}
+
 func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -187,11 +245,25 @@ func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			home, ok, err := executableLayoutHome(t.Context(), core.NewClient(), test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false)
-			if err != nil || !ok || home != test.home {
+			home, ok := executableLayoutHome(t.Context(), core.NewClient(), test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false, nil)
+			if !ok || home != test.home {
 				t.Fatalf("home = %q, %v; want %q", home, ok, test.home)
 			}
 		})
+	}
+}
+
+// TestExecutableLayoutHomeEdgeInputs pins what Core answers for the two inputs a review asked to
+// state explicitly: a UNC share root as the installation root, and a typed path that walks
+// through "..".
+func TestExecutableLayoutHomeEdgeInputs(t *testing.T) {
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool.exe", Platforms: []string{"windows"}}}
+	home, ok := executableLayoutHome(t.Context(), core.NewClient(), `\\server\share\bin\tool.exe`, layouts, "windows", false, nil)
+	if !ok || home != `\\server\share\` {
+		t.Fatalf("UNC root = %q, %v; want %q, true", home, ok, `\\server\share\`)
+	}
+	if _, ok := executableLayoutHome(t.Context(), core.NewClient(), `C:\sdk\..\sdk\bin\tool.exe`, layouts, "windows", false, nil); ok {
+		t.Fatal("a path that walks through .. must not name an installation root")
 	}
 }
 

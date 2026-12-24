@@ -2,6 +2,7 @@ package pluginservice
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -47,6 +48,19 @@ func (s *Service) recordRunCleanupFailed(ctx context.Context, err error) {
 		ctx = context.Background()
 	}
 	s.RunCleanupFailed(ctx, err)
+}
+
+// toolchainBackgroundFailed reports a Core failure that a toolchain resolution degraded from:
+// the resolution keeps every other fact, so the failure has to reach the host's log boundary
+// under the operation that lost it.
+func (s *Service) toolchainBackgroundFailed(ctx context.Context, operation string, err error) {
+	if s == nil || err == nil || s.RecordFailed == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.RecordFailed(ctx, fmt.Errorf("%s: %w", operation, err))
 }
 
 // SettleStartupLeftovers applies a decision about some of the pending leftovers: they are

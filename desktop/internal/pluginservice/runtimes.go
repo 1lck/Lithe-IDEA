@@ -275,6 +275,7 @@ func (s *Service) runtimeTools(ctx context.Context, manifest json.RawMessage, pl
 		}
 		selected, err := toolchain.Resolve(ctx, kernel, "", ".", dependency.Tool, "", nil, []json.RawMessage{manifest}, toolchain.Options{
 			Global: true, GlobalRoot: s.Settings.PreferenceDirectory(), WorkspaceRoots: workspaceRoots,
+			BackgroundFailed: s.toolchainBackgroundFailed,
 		})
 		var unavailable *toolchain.UnavailableError
 		if errors.As(err, &unavailable) && !unavailable.Terminal {
@@ -307,6 +308,7 @@ func (s *Service) validateRuntimeTool(ctx context.Context, manifest json.RawMess
 	}
 	selected, err := toolchain.Resolve(ctx, kernel, "", ".", dependency.Tool, "", &toolchain.Fixed{Home: installation.Home}, []json.RawMessage{manifest}, toolchain.Options{
 		Global: true, GlobalRoot: s.Settings.PreferenceDirectory(), WorkspaceRoots: workspaceRoots,
+		BackgroundFailed: s.toolchainBackgroundFailed,
 	})
 	if err != nil {
 		return toolchain.Selection{}, err
