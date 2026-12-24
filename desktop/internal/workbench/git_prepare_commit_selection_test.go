@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -444,12 +445,26 @@ func TestCommitPrepareSelectionMultiRepoFailureRefreshesNestedRepos(t *testing.T
 	fileMenuDiffRepository(t, b, "same.txt", "b.txt")
 	gitRun(t, a, "add", "same.txt")
 
+	var (
+		beforeMu  sync.Mutex
+		beforeErr error
+		beforeOut string
+	)
 	kernel := &gatedPrepareCommitKernel{
 		gitKernel: gitKernel{Client: core.NewClient()},
 		err:       &core.Error{Command: "git.prepareCommitSelection", Code: core.CodeProcessFailed, Message: "partial failure"},
 		beforeCall: func() {
 			// Simulate an earlier repository write that completed before the batch failed.
-			gitRun(t, a, "reset", "HEAD", "--", "same.txt")
+			// Avoid gitRun here because beforeCall executes on a background goroutine.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "git", "reset", "HEAD", "--", "same.txt")
+			cmd.Dir = a
+			out, err := cmd.CombinedOutput()
+			beforeMu.Lock()
+			beforeErr = err
+			beforeOut = string(out)
+			beforeMu.Unlock()
 		},
 	}
 	h := newHarness(t, kernel)
@@ -493,6 +508,12 @@ func TestCommitPrepareSelectionMultiRepoFailureRefreshesNestedRepos(t *testing.T
 		}
 		return false
 	})
+	beforeMu.Lock()
+	err, out := beforeErr, beforeOut
+	beforeMu.Unlock()
+	if err != nil {
+		t.Fatalf("git reset HEAD -- same.txt in beforeCall: %v\n%s", err, out)
+	}
 }
 
 func TestCommitPrepareSelectionStaleFailureBusyAndCancel(t *testing.T) {

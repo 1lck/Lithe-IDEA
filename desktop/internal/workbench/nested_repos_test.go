@@ -85,17 +85,19 @@ func nestedDiscoveryIdle(p *project) bool {
 	return p.nested.discoveredOnce &&
 		!p.nested.discovering &&
 		!p.nested.discoveryPending &&
+		!p.nested.statusRefreshPending &&
 		!p.nested.dirCheckRunning &&
 		len(p.nested.dirCheckPending) == 0
 }
 
 func nestedDiscoveryState(p *project) string {
 	return fmt.Sprintf(
-		"discoveredOnce=%v grouped=%v discovering=%v discoveryPending=%v dirCheckRunning=%v dirCheckPending=%d repos=%v",
+		"discoveredOnce=%v grouped=%v discovering=%v discoveryPending=%v statusRefreshPending=%v dirCheckRunning=%v dirCheckPending=%d repos=%v",
 		p.nested.discoveredOnce,
 		p.nested.grouped,
 		p.nested.discovering,
 		p.nested.discoveryPending,
+		p.nested.statusRefreshPending,
 		p.nested.dirCheckRunning,
 		len(p.nested.dirCheckPending),
 		nestedRepoIDs(p),
@@ -1442,4 +1444,260 @@ func TestNestedRepoStatusRefreshDroppedInSafeMode(t *testing.T) {
 	if alphaAfter, ok := p.nested.repo("alpha"); !ok || len(alphaAfter.changes) != 1 {
 		t.Fatalf("safe mode published in-flight nested status changes: ok=%v repo=%+v", ok, alphaAfter)
 	}
+}
+
+func TestNestedRepoGitStatusPublishedWhileDiscoveringQueuesStatusRefresh(t *testing.T) {
+	requireTestGit(t)
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	initNestedTestRepo(t, sub, "sub.txt", "initial sub")
+
+	var discoverCalls, subStatusCalls, mergeCalls atomic.Int64
+	mergeEntered := make(chan struct{})
+	releaseMerge := make(chan struct{})
+	var mergeEnterOnce, releaseMergeOnce sync.Once
+	unlockMerge := func() { releaseMergeOnce.Do(func() { close(releaseMerge) }) }
+	t.Cleanup(unlockMerge)
+
+	kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	h.app.delays = logDelays{}
+	h.open(root)
+	p := h.app.project
+	awaitNestedDiscoveryStage(t, h, p, "initial nested repo settled", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"sub"})
+	})
+	silenceWorkspaceFolderWatches(t, h, p)
+	h.settle()
+
+	canonicalSub, err := filepath.EvalSymlinks(sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isSubPath := func(path string) bool {
+		resolved, rerr := filepath.EvalSymlinks(path)
+		return rerr == nil && filepath.Clean(resolved) == filepath.Clean(canonicalSub)
+	}
+
+	kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+		discoverCalls.Add(1)
+		return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
+	})
+	kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+		if isSubPath(path) {
+			subStatusCalls.Add(1)
+		}
+		return kernel.gitKernel.GitStatus(ctx, path)
+	})
+	kernel.setMergeFn(func(ctx context.Context, roots, prev []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+		if mergeCalls.Add(1) == 1 {
+			mergeEnterOnce.Do(func() { close(mergeEntered) })
+			select {
+			case <-releaseMerge:
+			case <-ctx.Done():
+				return core.WorkspaceStatusMergePlan{}, ctx.Err()
+			}
+		}
+		return kernel.gitKernel.MergeWorkspaceStatuses(ctx, roots, prev, outcomes)
+	})
+
+	// Event order: discovery reads 1-change sub status -> blocks before publish ->
+	// sub gains extra.txt and gitStatusPublished fires -> discovery releases ->
+	// queued status-only refresh runs without re-running discovery.
+	h.app.loadNestedRepos(p)
+	awaitNestedChannelOrWake(t, h, p, "discovery merge blocked after reading initial status", mergeEntered)
+
+	if err := os.WriteFile(filepath.Join(sub, "extra.txt"), []byte("dirty while discovering\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	revBefore := p.nested.statusRevision
+	h.app.gitStatusPublished(p)
+	unlockMerge()
+
+	awaitNestedDiscoveryStage(t, h, p, "queued status refresh picked up extra.txt", func() bool {
+		return nestedDiscoverySettled(p) && p.nested.statusRevision >= revBefore+2 && len(p.changesOf("sub")) == 2
+	})
+	if got := discoverCalls.Load(); got != 1 {
+		t.Fatalf("workspace.repositories calls = %d, want 1 (must not re-discover for status refresh)", got)
+	}
+	if got := subStatusCalls.Load(); got != 2 {
+		t.Fatalf("sub GitStatus calls = %d, want 2 (discovery + queued refresh)", got)
+	}
+	if got := len(p.changesOf("sub")); got != 2 {
+		t.Fatalf("sub change count = %d, want 2 (queued refresh must pick up extra.txt)", got)
+	}
+}
+
+func TestNestedRepoLoadDoesNotOverwriteNewerStatusRefresh(t *testing.T) {
+	t.Run("surviving repo keeps fresher refresh snapshot", func(t *testing.T) {
+		requireTestGit(t)
+		root := t.TempDir()
+		sub := filepath.Join(root, "sub")
+		initNestedTestRepo(t, sub, "sub.txt", "initial sub")
+
+		var discoverCalls, subStatusCalls, mergeCalls atomic.Int64
+		loadMergeEntered := make(chan struct{})
+		releaseLoadMerge := make(chan struct{})
+		followUpEntered := make(chan struct{})
+		releaseFollowUp := make(chan struct{})
+		var loadMergeOnce, releaseLoadOnce, followUpOnce, releaseFollowUpOnce sync.Once
+		unlockLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoadMerge) }) }
+		unlockFollowUp := func() { releaseFollowUpOnce.Do(func() { close(releaseFollowUp) }) }
+		t.Cleanup(func() {
+			unlockLoad()
+			unlockFollowUp()
+		})
+
+		kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarness(t, kernel)
+		h.app.delays = logDelays{}
+		h.open(root)
+		p := h.app.project
+		awaitNestedDiscoveryStage(t, h, p, "initial nested repo settled", func() bool {
+			return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"sub"}) && len(p.changesOf("sub")) == 1
+		})
+		silenceWorkspaceFolderWatches(t, h, p)
+		h.settle()
+
+		canonicalSub, err := filepath.EvalSymlinks(sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		isSubPath := func(path string) bool {
+			resolved, rerr := filepath.EvalSymlinks(path)
+			return rerr == nil && filepath.Clean(resolved) == filepath.Clean(canonicalSub)
+		}
+
+		kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+			discoverCalls.Add(1)
+			return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
+		})
+		kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+			if isSubPath(path) && subStatusCalls.Add(1) == 3 {
+				followUpOnce.Do(func() { close(followUpEntered) })
+				select {
+				case <-releaseFollowUp:
+				case <-ctx.Done():
+					return core.GitStatus{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.GitStatus(ctx, path)
+		})
+		kernel.setMergeFn(func(ctx context.Context, roots, prev []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+			if mergeCalls.Add(1) == 1 {
+				loadMergeOnce.Do(func() { close(loadMergeEntered) })
+				select {
+				case <-releaseLoadMerge:
+				case <-ctx.Done():
+					return core.WorkspaceStatusMergePlan{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.MergeWorkspaceStatuses(ctx, roots, prev, outcomes)
+		})
+
+		// Event order: loadNestedRepos reads 1-change sub and blocks -> refreshNestedRepoStatuses
+		// reads 2-change sub and commits -> loadNestedRepos completes -> must preserve 2-change sub
+		// before follow-up refresh runs.
+		h.app.loadNestedRepos(p)
+		awaitNestedChannelOrWake(t, h, p, "loadNestedRepos blocked after reading initial status", loadMergeEntered)
+
+		if err := os.WriteFile(filepath.Join(sub, "extra.txt"), []byte("dirty from refresh\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.refreshNestedRepoStatuses(p)
+		awaitNestedDiscoveryStage(t, h, p, "newer refreshNestedRepoStatuses committed 2 changes", func() bool {
+			return p.nested.discovering && len(p.changesOf("sub")) == 2
+		})
+
+		unlockLoad()
+		awaitNestedDiscoveryStage(t, h, p, "loadNestedRepos completed", func() bool {
+			return !p.nested.discovering
+		})
+		// While follow-up refresh is still blocked, loadNestedRepos must not have clobbered the
+		// fresher 2-change snapshot with its stale 1-change read.
+		if repo, ok := p.nested.repo("sub"); !ok || len(repo.changes) != 2 {
+			t.Fatalf("loadNestedRepos overwrote fresher refresh snapshot: ok=%v repo=%+v", ok, repo)
+		}
+		revAfterLoad := p.nested.statusRevision
+		awaitNestedChannelOrWake(t, h, p, "follow-up status refresh started", followUpEntered)
+		unlockFollowUp()
+		awaitNestedDiscoveryStage(t, h, p, "follow-up status refresh settled", func() bool {
+			return nestedDiscoverySettled(p) && p.nested.statusRevision > revAfterLoad && len(p.changesOf("sub")) == 2
+		})
+		if got := discoverCalls.Load(); got != 1 {
+			t.Fatalf("workspace.repositories calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("removed repo is dropped when superseded discovery finishes", func(t *testing.T) {
+		requireTestGit(t)
+		root := t.TempDir()
+		alpha := filepath.Join(root, "alpha")
+		beta := filepath.Join(root, "beta")
+		initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
+		initNestedTestRepo(t, beta, "beta.txt", "initial beta")
+
+		var mergeCalls atomic.Int64
+		loadMergeEntered := make(chan struct{})
+		releaseLoadMerge := make(chan struct{})
+		var loadMergeOnce, releaseLoadOnce sync.Once
+		unlockLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoadMerge) }) }
+		t.Cleanup(unlockLoad)
+
+		kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarness(t, kernel)
+		h.app.delays = logDelays{}
+		h.open(root)
+		p := h.app.project
+		awaitNestedDiscoveryStage(t, h, p, "initial alpha and beta settled", func() bool {
+			return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"alpha", "beta"}) && len(p.changesOf("beta")) == 1
+		})
+		silenceWorkspaceFolderWatches(t, h, p)
+		h.settle()
+
+		kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+			res, derr := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
+			res.Repositories = slices.DeleteFunc(slices.Clone(res.Repositories), func(repo core.WorkspaceRepository) bool {
+				return repo.ID == "alpha"
+			})
+			return res, derr
+		})
+		kernel.setMergeFn(func(ctx context.Context, roots, prev []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+			if mergeCalls.Add(1) == 1 {
+				loadMergeOnce.Do(func() { close(loadMergeEntered) })
+				select {
+				case <-releaseLoadMerge:
+				case <-ctx.Done():
+					return core.WorkspaceStatusMergePlan{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.MergeWorkspaceStatuses(ctx, roots, prev, outcomes)
+		})
+
+		h.app.loadNestedRepos(p)
+		awaitNestedChannelOrWake(t, h, p, "removal discovery blocked in merge", loadMergeEntered)
+
+		if err := os.WriteFile(filepath.Join(beta, "beta-extra.txt"), []byte("dirty beta\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.refreshNestedRepoStatuses(p)
+		awaitNestedDiscoveryStage(t, h, p, "overlapping refresh committed 2 beta changes", func() bool {
+			return p.nested.discovering && len(p.changesOf("beta")) == 2
+		})
+
+		revBefore := p.nested.statusRevision
+		unlockLoad()
+		awaitNestedDiscoveryStage(t, h, p, "superseded discovery completed", func() bool {
+			return !p.nested.discovering
+		})
+		if got := nestedRepoIDs(p); !slices.Equal(got, []string{"beta"}) {
+			t.Fatalf("nestedRepoIDs after superseded removal discovery = %v, want [beta]", got)
+		}
+		if got := len(p.changesOf("beta")); got != 2 {
+			t.Fatalf("beta change count after superseded removal discovery = %d, want 2", got)
+		}
+		awaitNestedDiscoveryStage(t, h, p, "superseded discovery settled", func() bool {
+			return nestedDiscoverySettled(p) && p.nested.statusRevision >= revBefore+2 && slices.Equal(nestedRepoIDs(p), []string{"beta"}) && len(p.changesOf("beta")) == 2
+		})
+	})
 }
