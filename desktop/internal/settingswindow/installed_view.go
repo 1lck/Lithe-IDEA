@@ -579,6 +579,7 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 					ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
 				}
 			})
+			w.inProcessOnlyMark(language, fact, false)
 			w.installedOriginBadge(language, fact)
 			if _, update := w.installedUpdate(fact); update {
 				ui.Part("update")
@@ -651,7 +652,11 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 					w.installedFeatures(language, fact)
 				case installedSettings:
 					nativeConfigs := w.ctrl.buildNativeConfigsForPlugin(fact.ID)
-					if fact.Settings == 0 && len(nativeConfigs) == 0 {
+					offersExecution := w.offersExecution(fact)
+					if offersExecution {
+						w.installedExecution(language, fact)
+					}
+					if fact.Settings == 0 && len(nativeConfigs) == 0 && !offersExecution {
 						ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 					} else {
 						if fact.Settings > 0 {
@@ -684,6 +689,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				w.installedOriginBadge(language, fact)
+				w.inProcessOnlyMark(language, fact, true)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				byline := fact.Version

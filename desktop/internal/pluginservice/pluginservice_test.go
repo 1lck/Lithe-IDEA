@@ -499,6 +499,10 @@ func (k *fakeKernel) ResolveNativeExecution(context.Context, core.NativeExecutio
 	return core.NativeExecution{}, errors.New("fixture kernel does not decide where native libraries run")
 }
 
+func (k *fakeKernel) NativeExecutionOptions(context.Context, json.RawMessage, []string, []string) (core.NativeExecutionOptions, error) {
+	return core.NativeExecutionOptions{}, errors.New("fixture kernel does not decide where native libraries run")
+}
+
 func (k *fakeKernel) InvokeNativeViewFunction(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (string, error) {
 	return "", errors.New("fixture kernel does not serve native view functions")
 }

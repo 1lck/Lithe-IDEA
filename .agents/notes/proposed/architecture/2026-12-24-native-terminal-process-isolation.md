@@ -10,7 +10,7 @@
 
 代价是内存，所以藏起来的标签一分钟没有动静就**睡眠**：进程结束，只留压缩后的输出，再显示时恢复原样。
 
-macOS、Linux 和 Windows 都已有试用版，用环境变量 `LITHE_TERMINAL_PROCESS=1` 打开，默认仍在进程内加载。两种方式都会长期保留，由谁决定、怎么决定见[双模式 Note](2026-12-24-native-plugin-dual-execution.md)。终端插件自己的设置页也随开关移到独立进程，见[单独的 Note](2026-12-24-native-terminal-settings-process.md)。其他插件的工具窗口和设置区域仍在进程内。
+macOS、Linux 和 Windows 都已有试用版，在插件页把“运行方式”改为“独立进程”，或用环境变量 `LITHE_TERMINAL_PROCESS=1` 打开，默认仍在进程内加载。两种方式都会长期保留，由谁决定、怎么决定见[双模式 Note](2026-12-24-native-plugin-dual-execution.md)。终端插件自己的设置页也随开关移到独立进程，见[单独的 Note](2026-12-24-native-terminal-settings-process.md)。其他插件的工具窗口和设置区域仍在进程内。
 
 ## 问题
 

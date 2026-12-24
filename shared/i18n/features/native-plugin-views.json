@@ -22,7 +22,15 @@
     {"id": "desktop.nativeView.trustSection", "description": "Heading of the native-code trust entry on the plugin Permissions tab", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.trustedState", "description": "Line stating the user granted this plugin package an always-trust grant", "platforms": ["desktop"]},
     {"id": "desktop.nativeView.revoke", "description": "Button that revokes the always-trust grant for a plugin's native views", "platforms": ["desktop"]},
-    {"id": "desktop.nativeView.revokeHelp", "description": "Tooltip explaining what revoking the native-code trust does", "platforms": ["desktop"]}
+    {"id": "desktop.nativeView.revokeHelp", "description": "Tooltip explaining what revoking the native-code trust does", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.title", "description": "Setting on a plugin's Settings tab: where its native code runs. Shown only for a plugin that can run both ways", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.help", "description": "Information tip of the run mode setting: what each mode costs and protects, what automatic means, and when a change applies", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.automatic", "description": "Automatic run mode with the mode it currently means in parentheses", "platforms": ["desktop"], "parameters": {"mode": "string"}},
+    {"id": "desktop.nativeExecution.automaticMixed", "description": "Automatic run mode of a plugin whose native libraries currently run in different modes", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.inProcess", "description": "Run mode: native code is loaded into Lithe's own process", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.isolated", "description": "Run mode: native code runs in a helper process", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.inProcessOnly", "description": "Short mark on an installed plugin whose native code cannot run in a separate process", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.inProcessOnlyHelp", "description": "Tooltip of the in-process only mark", "platforms": ["desktop"]}
   ],
   "locales": {
     "en-US": {
@@ -47,7 +55,15 @@
       "desktop.nativeView.trustSection": "Native code",
       "desktop.nativeView.trustedState": "You set this package to always allow its native views.",
       "desktop.nativeView.revoke": "Revoke",
-      "desktop.nativeView.revokeHelp": "The next time this plugin shows a native view, Lithe asks again."
+      "desktop.nativeView.revokeHelp": "The next time this plugin shows a native view, Lithe asks again.",
+      "desktop.nativeExecution.title": "Run mode",
+      "desktop.nativeExecution.help": "• In-process: uses no extra memory, but if the plugin crashes, Lithe quits with it.\n• Separate process: Lithe keeps running if the plugin crashes or hangs. Each terminal or page uses some extra memory.\n• Automatic: Lithe decides. The mode it uses now is in parentheses.\n\nA change applies to terminals and pages you open from now on. Close and reopen the ones that are already open.",
+      "desktop.nativeExecution.automatic": "Automatic ({mode})",
+      "desktop.nativeExecution.automaticMixed": "Automatic (differs by library)",
+      "desktop.nativeExecution.inProcess": "In-process",
+      "desktop.nativeExecution.isolated": "Separate process",
+      "desktop.nativeExecution.inProcessOnly": "In-process only",
+      "desktop.nativeExecution.inProcessOnlyHelp": "This plugin has native code that can only run inside Lithe’s own process. If that code crashes, Lithe quits with it."
     },
     "zh-CN": {
       "desktop.nativeView.title": "允许运行原生代码？",
@@ -71,7 +87,15 @@
       "desktop.nativeView.trustSection": "原生代码",
       "desktop.nativeView.trustedState": "你已将此插件包设为始终允许运行原生视图。",
       "desktop.nativeView.revoke": "撤销",
-      "desktop.nativeView.revokeHelp": "撤销后，此插件下次显示原生视图时会重新询问。"
+      "desktop.nativeView.revokeHelp": "撤销后，此插件下次显示原生视图时会重新询问。",
+      "desktop.nativeExecution.title": "运行方式",
+      "desktop.nativeExecution.help": "• 进程内：不多占内存，但插件崩溃时 Lithe 会一起退出。\n• 独立进程：插件崩溃或卡死时，Lithe 继续运行。每个终端或页面会多占一些内存。\n• 自动：由 Lithe 决定，括号里是当前实际使用的方式。\n\n更改对之后打开的终端和页面生效，已经打开的需要关闭后重新打开。",
+      "desktop.nativeExecution.automatic": "自动（{mode}）",
+      "desktop.nativeExecution.automaticMixed": "自动（各个库不同）",
+      "desktop.nativeExecution.inProcess": "进程内",
+      "desktop.nativeExecution.isolated": "独立进程",
+      "desktop.nativeExecution.inProcessOnly": "仅进程内",
+      "desktop.nativeExecution.inProcessOnlyHelp": "此插件有原生代码只能在 Lithe 自己的进程里运行。这些代码崩溃时，Lithe 会一起退出。"
     }
   }
 }

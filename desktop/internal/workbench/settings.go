@@ -182,6 +182,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		RevokeNativeTrust: func(id string) {
 			a.post(func(a *App) { a.revokeNativeTrust(id) })
 		},
+		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setNativeExecution(id, mode) })
+		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {

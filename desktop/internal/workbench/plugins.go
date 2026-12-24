@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -39,8 +40,12 @@ func (a *App) refreshPluginState() {
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
+		executions, executionErr := a.plugins.NativeExecutions(ctx, entries)
+		for i := range facts {
+			facts[i].Execution = executions[facts[i].ID]
+		}
 		trusted, trustErr := a.plugins.NativeTrustedPlugins()
-		err = errors.Join(err, factsErr, trustErr)
+		err = errors.Join(err, factsErr, executionErr, trustErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
 			a.storeNativeTrust(trusted)
@@ -138,6 +143,35 @@ func (a *App) revokeNativeTrust(id string) {
 				}
 			}
 			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
+			}
+		}
+	})
+}
+
+// setNativeExecution records where the user wants a plugin's native code to run and repaints
+// the plugin page, which shows the old choice again when the new one could not be written.
+func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.SetNativeExecution(id, mode)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_execution", err)
+				return
+			}
+			if current := a.pluginFacts.Load(); current != nil {
+				facts := slices.Clone(*current)
+				for i := range facts {
+					if facts[i].ID == id {
+						facts[i].Execution.Choice = mode
+					}
+				}
+				a.pluginFacts.Store(&facts)
+			}
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()
 			}

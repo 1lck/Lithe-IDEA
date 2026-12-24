@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
@@ -375,6 +376,71 @@ func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
 		} else if err != nil || admission.Execution.Mode != nativeplugin.InProcess || nativeplugin.Stats().Mappings != before.Mappings+1 {
 			t.Errorf("in process: %+v, %v, %+v", admission.Execution, err, nativeplugin.Stats())
 		}
+	}
+}
+
+// The user's choice for a plugin wins over what automatic means, in both directions, and lasts
+// until the plugin is uninstalled. While it cannot be read, nothing runs: the user may have
+// isolated the plugin.
+func TestUserChoosesWhereATerminalLibraryRuns(t *testing.T) {
+	const id = "org.example.chosen"
+	s := openBundleService(t, t.TempDir())
+	installTerminal(t, s, id, terminalImage(t, id), true)
+	trial := []string{"terminalProvider"}
+	for _, tc := range []struct {
+		choice             core.NativeExecutionMode
+		trial              []string
+		automatic, applies core.NativeExecutionMode
+	}{
+		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated},
+		{core.NativeExecutionInProcess, trial, core.NativeExecutionIsolated, core.NativeExecutionInProcess},
+		{core.NativeExecutionAuto, trial, core.NativeExecutionIsolated, core.NativeExecutionIsolated},
+		{core.NativeExecutionAuto, nil, core.NativeExecutionInProcess, core.NativeExecutionInProcess},
+		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated}, // uninstalled with it
+	} {
+		s.nativeTrial = tc.trial
+		if err := s.SetNativeExecution(id, tc.choice); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := s.CurrentInstalled(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, err := s.NativeExecutions(t.Context(), entries)
+		if got := shown[id]; err != nil || got.Choice != tc.choice || got.Automatic != tc.automatic || len(got.Modes) != 2 {
+			t.Errorf("%+v: the page shows %+v, %v", tc, got, err)
+		}
+		_, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions())
+		if err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if _, inside := load.terminal.(*nativeplugin.Terminal); inside != (tc.applies == core.NativeExecutionInProcess) {
+			t.Errorf("%+v: got %T", tc, load.terminal)
+		}
+		if err := load.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+
+	path := s.preferences.Path(pluginstate.ExecutionFileName)
+	recorded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions()); err == nil || load != nil {
+		t.Errorf("a terminal opened while the choice could not be read: %v", err)
+	}
+	if err := os.WriteFile(path, recorded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Uninstall(t.Context(), id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := pluginstate.Executions(s.preferences); err != nil || len(left) != 0 {
+		t.Errorf("after the uninstall: %v, %v", left, err)
 	}
 }
 

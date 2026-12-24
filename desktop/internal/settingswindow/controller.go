@@ -530,6 +530,9 @@ type Options struct {
 	// RevokeNativeTrust forgets that grant, so the plugin's next native view asks again.
 	// It runs on the window's thread and hands the work to its owner.
 	RevokeNativeTrust func(id string)
+	// SetNativeExecution records where the user wants the plugin's native code to run. It runs
+	// on the window's thread and hands the work to its owner. Nil hides the choice.
+	SetNativeExecution func(id string, mode core.NativeExecutionMode)
 	// PluginReleases lists the published releases source names, newest first, for the
 	// Installed tab's changelog. supported is false, with no error, when the repository is not
 	// one it can read releases from. It runs on a worker and must return when ctx is done; nil
@@ -1084,6 +1087,8 @@ type PluginFacts struct {
 	// Unmet are the plugins it depends on that are missing; an enabled plugin does not run until
 	// there are none.
 	Unmet []core.UnmetDependency
+	// Execution is where its native code can run, which is nowhere when it has none.
+	Execution pluginservice.NativeExecution
 }
 
 // PluginReleaseSource names the releases a plugin's changelog lists: those of Repository, and,

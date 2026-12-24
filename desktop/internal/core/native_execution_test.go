@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -15,18 +16,36 @@ func TestNativeExecutionFollowsTheSharedCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Manifest json.RawMessage
-		Cases    []struct {
+		Manifest         json.RawMessage
+		TerminalManifest json.RawMessage
+		PlainManifest    json.RawMessage
+		Options          []struct {
+			Name, Manifest string
+			Request        struct{ Isolable, Trial []string }
+			Response       struct{ Options NativeExecutionOptions }
+		}
+		Cases []struct {
 			Name     string
 			Request  NativeExecutionRequest
 			Response struct{ Execution NativeExecution }
 			Rejected *struct{ Code, Field string }
 		}
 	}
-	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Cases) == 0 {
-		t.Fatalf("%d cases: %v", len(fixture.Cases), err)
+	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Cases) == 0 || len(fixture.Options) == 0 {
+		t.Fatalf("%d cases, %d options: %v", len(fixture.Cases), len(fixture.Options), err)
 	}
 	client := NewClient()
+	manifests := map[string]json.RawMessage{
+		"manifest": fixture.Manifest, "terminalManifest": fixture.TerminalManifest, "plainManifest": fixture.PlainManifest,
+	}
+	for _, tc := range fixture.Options {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := client.NativeExecutionOptions(t.Context(), manifests[tc.Manifest], tc.Request.Isolable, tc.Request.Trial)
+			if err != nil || !reflect.DeepEqual(got, tc.Response.Options) {
+				t.Fatalf("got %+v, %v; want %+v", got, err, tc.Response.Options)
+			}
+		})
+	}
 	for _, tc := range fixture.Cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			tc.Request.Manifest = fixture.Manifest

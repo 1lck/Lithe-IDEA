@@ -43,6 +43,42 @@ type NativeExecution struct {
 	Reason string              `json:"reason"`
 }
 
+// NativeExecutionOptions are the modes a user can choose for a whole plugin.
+type NativeExecutionOptions struct {
+	// Modes is empty for a plugin without native code. A single mode leaves nothing to choose.
+	Modes []NativeExecutionMode `json:"modes"`
+	// Automatic is what auto gives; empty when the plugin's libraries differ.
+	Automatic NativeExecutionMode `json:"automatic,omitempty"`
+}
+
+// NativeExecutionOptions lists the modes that work for every native surface of the manifest.
+// isolable and trial mean the same as in a NativeExecutionRequest.
+func (c *Client) NativeExecutionOptions(ctx context.Context, manifest json.RawMessage, isolable, trial []string) (NativeExecutionOptions, error) {
+	const command = "plugins.nativeExecution.options"
+	if isolable == nil {
+		isolable = []string{}
+	}
+	var result struct {
+		Status  string                  `json:"status"`
+		Options *NativeExecutionOptions `json:"options"`
+		Error   *MarketplaceRejection   `json:"error"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Manifest json.RawMessage `json:"manifest"`
+		Isolable []string        `json:"isolable"`
+		Trial    []string        `json:"trial,omitempty"`
+	}{manifest, isolable, trial}, &result); err != nil {
+		return NativeExecutionOptions{}, err
+	}
+	if result.Status == "rejected" && result.Error != nil {
+		return NativeExecutionOptions{}, result.Error
+	}
+	if result.Status == "ok" && result.Options != nil && result.Error == nil {
+		return *result.Options, nil
+	}
+	return NativeExecutionOptions{}, newParseError(command, "invalid native execution options", "")
+}
+
 // ResolveNativeExecution decides where the library behind a surface runs. The answer is the
 // same for every surface that loads the library. A mode that this build cannot honour is an
 // *MarketplaceRejection, never the other mode.

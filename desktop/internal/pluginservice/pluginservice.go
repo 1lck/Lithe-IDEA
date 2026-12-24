@@ -45,6 +45,7 @@ type Kernel interface {
 	pluginhost.ManifestValidator
 	pluginbackend.Kernel
 	ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error)
+	NativeExecutionOptions(ctx context.Context, manifest json.RawMessage, isolable, trial []string) (core.NativeExecutionOptions, error)
 	InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error)
 	pluginsettings.Kernel
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
