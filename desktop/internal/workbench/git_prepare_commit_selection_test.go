@@ -456,7 +456,7 @@ func TestCommitPrepareSelectionMultiRepoFailureRefreshesNestedRepos(t *testing.T
 		beforeCall: func() {
 			// Simulate an earlier repository write that completed before the batch failed.
 			// Avoid gitRun here because beforeCall executes on a background goroutine.
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "git", "reset", "HEAD", "--", "same.txt")
 			cmd.Dir = a
@@ -494,6 +494,12 @@ func TestCommitPrepareSelectionMultiRepoFailureRefreshesNestedRepos(t *testing.T
 	}
 	h.app.prepareCommitSelection(p, b, targetB, false, surfaceContextMenu)
 	h.await("nested repo A refreshed after batch failure", func() bool {
+		beforeMu.Lock()
+		failed := beforeErr != nil
+		beforeMu.Unlock()
+		if failed {
+			return true
+		}
 		if p.commit.busy {
 			return false
 		}

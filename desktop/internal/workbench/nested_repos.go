@@ -389,24 +389,31 @@ func (a *App) loadNestedRepos(p *project) {
 				n.repos = repos
 				n.statusRevision++
 			} else {
-				// A refreshNestedRepoStatuses call started while discovery was in flight; keep
-				// its fresher snapshots for surviving repositories and drop removed ones before
-				// followUp re-reads statuses against the newly discovered topology.
-				kept := make([]nestedRepo, 0, len(repos))
+				// A refreshNestedRepoStatuses call started while discovery was in flight; preserve
+				// its fresher snapshots for surviving repositories, adopt newly discovered entries
+				// in Core's order, and drop removed ones before followUp re-reads statuses against
+				// the newly discovered topology.
+				prevByID := make(map[string]nestedRepo, len(n.repos))
 				for _, repo := range n.repos {
-					if slices.ContainsFunc(repos, func(entry nestedRepo) bool { return entry.id == repo.id }) {
-						kept = append(kept, repo)
+					prevByID[repo.id] = repo
+				}
+				merged := make([]nestedRepo, 0, len(repos))
+				changed := len(repos) != len(n.repos)
+				for i, entry := range repos {
+					if prev, ok := prevByID[entry.id]; ok {
+						prev.name, prev.root = entry.name, entry.root
+						merged = append(merged, prev)
+					} else {
+						merged = append(merged, entry)
+					}
+					if !changed && n.repos[i].id != entry.id {
+						changed = true
 					}
 				}
-				if len(kept) == 0 {
-					n.repos = repos
+				if changed {
 					n.statusRevision++
-				} else {
-					if len(kept) != len(n.repos) {
-						n.statusRevision++
-					}
-					n.repos = kept
 				}
+				n.repos = merged
 			}
 			n.truncated, n.maxDirectories, n.maxDepth = discovery.Truncated, discovery.MaxDirectories, discovery.MaxDepth
 			if discovery.Truncated {

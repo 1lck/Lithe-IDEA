@@ -1637,12 +1637,18 @@ func TestNestedRepoLoadDoesNotOverwriteNewerStatusRefresh(t *testing.T) {
 		initNestedTestRepo(t, alpha, "alpha.txt", "initial alpha")
 		initNestedTestRepo(t, beta, "beta.txt", "initial beta")
 
-		var mergeCalls atomic.Int64
+		var discoverCalls, betaStatusCalls, mergeCalls atomic.Int64
 		loadMergeEntered := make(chan struct{})
 		releaseLoadMerge := make(chan struct{})
-		var loadMergeOnce, releaseLoadOnce sync.Once
+		followUpEntered := make(chan struct{})
+		releaseFollowUp := make(chan struct{})
+		var loadMergeOnce, releaseLoadOnce, followUpOnce, releaseFollowUpOnce sync.Once
 		unlockLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoadMerge) }) }
-		t.Cleanup(unlockLoad)
+		unlockFollowUp := func() { releaseFollowUpOnce.Do(func() { close(releaseFollowUp) }) }
+		t.Cleanup(func() {
+			unlockLoad()
+			unlockFollowUp()
+		})
 
 		kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
 		h := newHarness(t, kernel)
@@ -1655,12 +1661,33 @@ func TestNestedRepoLoadDoesNotOverwriteNewerStatusRefresh(t *testing.T) {
 		silenceWorkspaceFolderWatches(t, h, p)
 		h.settle()
 
+		canonicalBeta, err := filepath.EvalSymlinks(beta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		isBetaPath := func(path string) bool {
+			resolved, rerr := filepath.EvalSymlinks(path)
+			return rerr == nil && filepath.Clean(resolved) == filepath.Clean(canonicalBeta)
+		}
+
 		kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+			discoverCalls.Add(1)
 			res, derr := kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
 			res.Repositories = slices.DeleteFunc(slices.Clone(res.Repositories), func(repo core.WorkspaceRepository) bool {
 				return repo.ID == "alpha"
 			})
 			return res, derr
+		})
+		kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+			if isBetaPath(path) && betaStatusCalls.Add(1) == 3 {
+				followUpOnce.Do(func() { close(followUpEntered) })
+				select {
+				case <-releaseFollowUp:
+				case <-ctx.Done():
+					return core.GitStatus{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.GitStatus(ctx, path)
 		})
 		kernel.setMergeFn(func(ctx context.Context, roots, prev []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
 			if mergeCalls.Add(1) == 1 {
@@ -1696,8 +1723,145 @@ func TestNestedRepoLoadDoesNotOverwriteNewerStatusRefresh(t *testing.T) {
 		if got := len(p.changesOf("beta")); got != 2 {
 			t.Fatalf("beta change count after superseded removal discovery = %d, want 2", got)
 		}
-		awaitNestedDiscoveryStage(t, h, p, "superseded discovery settled", func() bool {
-			return nestedDiscoverySettled(p) && p.nested.statusRevision >= revBefore+2 && slices.Equal(nestedRepoIDs(p), []string{"beta"}) && len(p.changesOf("beta")) == 2
+		if p.nested.statusRevision != revBefore+1 {
+			t.Fatalf("statusRevision after superseded removal discovery = %d, want %d", p.nested.statusRevision, revBefore+1)
+		}
+		revAfterLoad := p.nested.statusRevision
+		awaitNestedChannelOrWake(t, h, p, "follow-up status refresh started after removal", followUpEntered)
+		unlockFollowUp()
+		awaitNestedDiscoveryStage(t, h, p, "superseded removal discovery settled", func() bool {
+			return nestedDiscoverySettled(p) && p.nested.statusRevision > revAfterLoad && slices.Equal(nestedRepoIDs(p), []string{"beta"}) && len(p.changesOf("beta")) == 2
 		})
+		if got := discoverCalls.Load(); got != 1 {
+			t.Fatalf("workspace.repositories calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("added repo is adopted alongside fresher refresh snapshot", func(t *testing.T) {
+		requireTestGit(t)
+		root := t.TempDir()
+		beta := filepath.Join(root, "beta")
+		initNestedTestRepo(t, beta, "beta.txt", "initial beta")
+
+		var discoverCalls, betaStatusCalls, mergeCalls atomic.Int64
+		loadMergeEntered := make(chan struct{})
+		releaseLoadMerge := make(chan struct{})
+		followUpEntered := make(chan struct{})
+		releaseFollowUp := make(chan struct{})
+		var loadMergeOnce, releaseLoadOnce, followUpOnce, releaseFollowUpOnce sync.Once
+		unlockLoad := func() { releaseLoadOnce.Do(func() { close(releaseLoadMerge) }) }
+		unlockFollowUp := func() { releaseFollowUpOnce.Do(func() { close(releaseFollowUp) }) }
+		t.Cleanup(func() {
+			unlockLoad()
+			unlockFollowUp()
+		})
+
+		kernel := &nestedStatusKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+		h := newHarness(t, kernel)
+		h.app.delays = logDelays{}
+		h.open(root)
+		p := h.app.project
+		awaitNestedDiscoveryStage(t, h, p, "initial beta settled", func() bool {
+			return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"beta"}) && len(p.changesOf("beta")) == 1
+		})
+		silenceWorkspaceFolderWatches(t, h, p)
+		h.settle()
+
+		// Add gamma after initial discovery so the overlapping loadNestedRepos discovers [beta, gamma]
+		// while refreshNestedRepoStatuses only knows about [beta].
+		gamma := filepath.Join(root, "gamma")
+		initNestedTestRepo(t, gamma, "gamma.txt", "initial gamma")
+		if err := os.WriteFile(filepath.Join(gamma, "gamma-extra.txt"), []byte("dirty gamma\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		canonicalBeta, err := filepath.EvalSymlinks(beta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		isBetaPath := func(path string) bool {
+			resolved, rerr := filepath.EvalSymlinks(path)
+			return rerr == nil && filepath.Clean(resolved) == filepath.Clean(canonicalBeta)
+		}
+
+		kernel.setDiscoverFn(func(ctx context.Context, dir string) (core.WorkspaceRepositoriesResult, error) {
+			discoverCalls.Add(1)
+			return kernel.gitKernel.DiscoverWorkspaceRepositories(ctx, dir)
+		})
+		kernel.setStatusFn(func(ctx context.Context, path string) (core.GitStatus, error) {
+			if isBetaPath(path) && betaStatusCalls.Add(1) == 3 {
+				followUpOnce.Do(func() { close(followUpEntered) })
+				select {
+				case <-releaseFollowUp:
+				case <-ctx.Done():
+					return core.GitStatus{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.GitStatus(ctx, path)
+		})
+		kernel.setMergeFn(func(ctx context.Context, roots, prev []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+			if mergeCalls.Add(1) == 1 {
+				loadMergeOnce.Do(func() { close(loadMergeEntered) })
+				select {
+				case <-releaseLoadMerge:
+				case <-ctx.Done():
+					return core.WorkspaceStatusMergePlan{}, ctx.Err()
+				}
+			}
+			return kernel.gitKernel.MergeWorkspaceStatuses(ctx, roots, prev, outcomes)
+		})
+
+		h.app.loadNestedRepos(p)
+		awaitNestedChannelOrWake(t, h, p, "addition discovery blocked in merge", loadMergeEntered)
+
+		if err := os.WriteFile(filepath.Join(beta, "beta-extra.txt"), []byte("dirty beta\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.app.refreshNestedRepoStatuses(p)
+		awaitNestedDiscoveryStage(t, h, p, "overlapping refresh committed 2 beta changes", func() bool {
+			return p.nested.discovering && len(p.changesOf("beta")) == 2
+		})
+
+		revBefore := p.nested.statusRevision
+		unlockLoad()
+		awaitNestedDiscoveryStage(t, h, p, "superseded addition discovery completed", func() bool {
+			return !p.nested.discovering
+		})
+		// While follow-up refresh is still blocked, beta must keep its fresher 2-change snapshot,
+		// gamma must already be adopted in Core order, statusRevision must advance, and the
+		// auto-fetch snapshot must include gamma.
+		if got := nestedRepoIDs(p); !slices.Equal(got, []string{"beta", "gamma"}) {
+			t.Fatalf("nestedRepoIDs after superseded addition discovery = %v, want [beta gamma]", got)
+		}
+		if got := len(p.changesOf("beta")); got != 2 {
+			t.Fatalf("beta change count after superseded addition discovery = %d, want 2", got)
+		}
+		if got := len(p.changesOf("gamma")); got != 2 {
+			t.Fatalf("gamma change count after superseded addition discovery = %d, want 2", got)
+		}
+		if p.nested.statusRevision != revBefore+1 {
+			t.Fatalf("statusRevision after superseded addition discovery = %d, want %d", p.nested.statusRevision, revBefore+1)
+		}
+		var sawGammaAutoFetch bool
+		for _, repo := range h.app.autoFetchReposSnapshot() {
+			if repo.Name == "gamma" {
+				sawGammaAutoFetch = true
+				break
+			}
+		}
+		if !sawGammaAutoFetch {
+			t.Fatalf("autoFetchReposSnapshot missing newly discovered gamma: %+v", h.app.autoFetchReposSnapshot())
+		}
+		revAfterLoad := p.nested.statusRevision
+		awaitNestedChannelOrWake(t, h, p, "follow-up status refresh started after addition", followUpEntered)
+		unlockFollowUp()
+		awaitNestedDiscoveryStage(t, h, p, "superseded addition discovery settled", func() bool {
+			return nestedDiscoverySettled(p) && p.nested.statusRevision > revAfterLoad &&
+				slices.Equal(nestedRepoIDs(p), []string{"beta", "gamma"}) &&
+				len(p.changesOf("beta")) == 2 && len(p.changesOf("gamma")) == 2
+		})
+		if got := discoverCalls.Load(); got != 1 {
+			t.Fatalf("workspace.repositories calls = %d, want 1", got)
+		}
 	})
 }
