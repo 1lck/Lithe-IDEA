@@ -164,7 +164,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 								return
 							}
 							a.operationFailed("title_run_current_file", err)
-							a.notifyError(err.Error())
+							a.notifyError(a.launchFailureText(err))
 							return
 						}
 						if reused {
@@ -206,7 +206,7 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 			}
 			if err != nil && action != titleActionDebug {
 				a.operationFailed("title_run_current_file", err)
-				a.notifyError(err.Error())
+				a.notifyError(a.launchFailureText(err))
 				return
 			}
 			if err != nil {

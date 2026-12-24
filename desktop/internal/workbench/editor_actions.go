@@ -615,7 +615,7 @@ func (a *App) editorActionMenuItems(p *project, d *document, menu *ui.MenuItems)
 func (a *App) runCurrentFileEditorAction(p *project, d *document, mode titleAction, discoveryErr error) {
 	fallback := func(a *App) {
 		if discoveryErr != nil {
-			a.notifyError(discoveryErr.Error())
+			a.notifyError(a.launchFailureText(discoveryErr))
 			return
 		}
 		if mode == titleActionDebug {

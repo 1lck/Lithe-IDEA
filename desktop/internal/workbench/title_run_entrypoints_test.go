@@ -20,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // fixtureEntrypointVariable tells the copied test binary it is the entrypoint a provider run
@@ -928,4 +929,39 @@ func TestCurrentFileActionQueuesPendingCurrentFileDuringDetectionAndModelLoad(t 
 				p.trust.asking, len(h.app.prompts.queue), spy.decides.Load(), p.build.active(), hasRunNamed(p, "other"))
 		}
 	})
+}
+
+func TestRunCurrentFileLocalizesToolchainUnavailableError(t *testing.T) {
+	prefs := store.At(t.TempDir())
+	if err := prefs.Save(settingsFile, settings{Theme: themeDark}); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     prefs,
+		Languages: []string{"zh-Hans"},
+	})
+	root := t.TempDir()
+	file := filepath.Join(root, "Main.txt")
+	writeFixture(t, root, map[string]string{"Main.txt": "entry\n"})
+	h.open(root)
+	p := h.app.project
+	openSource(t, h, p, file)
+	d := p.selectedDocument(p.docs.group)
+
+	err := fmt.Errorf("start provider: %w", &toolchain.UnavailableError{Tool: "fixture-tool", Code: "definitionUnavailable"})
+	want := i18n.SharedFormat(h.app.language(), "desktop.toolchains.launchDefinitionUnavailable", map[string]string{"tool": "fixture-tool"})
+	h.app.post(func(a *App) {
+		a.runCurrentFileEditorAction(p, d, titleActionDebug, err)
+	})
+	h.settle()
+	notices := noticeTexts(h.app)
+	if !slices.Contains(notices, want) {
+		t.Fatalf("notices = %v, want %q", notices, want)
+	}
+	for _, notice := range notices {
+		if strings.Contains(notice, "definitionUnavailable") || strings.Contains(notice, "is unavailable:") {
+			t.Fatalf("notification leaked raw toolchain error: %q", notice)
+		}
+	}
 }

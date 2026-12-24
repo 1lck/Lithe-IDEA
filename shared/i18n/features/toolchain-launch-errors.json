@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.toolchains.launchDefinitionUnavailable",
+      "description": "Error shown when a launch requires a toolchain ID that no enabled plugin defines.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.launchNotFound",
+      "description": "Error shown when a launch cannot find any usable installation of a required toolchain.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.launchVersionUnsatisfied",
+      "description": "Error shown when no discovered installation of a required toolchain meets the minimum version.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.launchProjectTrustRequired",
+      "description": "Error shown when launching requires trusting the project's local tool environments.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.launchConflict",
+      "description": "Error shown when multiple plugins define the same toolchain ID differently.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    },
+    {
+      "id": "desktop.toolchains.launchUnavailable",
+      "description": "Fallback error shown when a required toolchain is unavailable for another reason.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "tool": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.toolchains.launchDefinitionUnavailable": "The required toolchain \"{tool}\" is not defined. Install or enable the plugin that provides it, then try again.",
+      "desktop.toolchains.launchNotFound": "No usable installation of \"{tool}\" was found. Install it or choose its directory in Settings → Toolchains.",
+      "desktop.toolchains.launchVersionUnsatisfied": "No installation of \"{tool}\" meets the required version. Install a compatible version or choose one in Settings → Toolchains.",
+      "desktop.toolchains.launchProjectTrustRequired": "Using the project's \"{tool}\" requires trusting this project's tool environments in Settings → Toolchains.",
+      "desktop.toolchains.launchConflict": "Multiple plugins define \"{tool}\" differently. Resolve the conflict in Settings → Toolchains.",
+      "desktop.toolchains.launchUnavailable": "The toolchain \"{tool}\" is currently unavailable. Check its configuration in Settings → Toolchains."
+    },
+    "zh-CN": {
+      "desktop.toolchains.launchDefinitionUnavailable": "所需工具链“{tool}”尚未定义。请安装或启用提供该工具链的插件后重试。",
+      "desktop.toolchains.launchNotFound": "未找到可用的“{tool}”安装。请安装该工具，或在“设置 → 工具链”中指定安装目录。",
+      "desktop.toolchains.launchVersionUnsatisfied": "没有满足最低版本要求的“{tool}”安装。请安装兼容版本，或在“设置 → 工具链”中选择其他安装。",
+      "desktop.toolchains.launchProjectTrustRequired": "使用当前项目的“{tool}”需要在“设置 → 工具链”中先信任本项目的工具环境。",
+      "desktop.toolchains.launchConflict": "多个插件对“{tool}”的定义冲突。请在“设置 → 工具链”中检查并处理冲突。",
+      "desktop.toolchains.launchUnavailable": "工具链“{tool}”当前不可用。请在“设置 → 工具链”中检查配置。"
+    }
+  }
+}

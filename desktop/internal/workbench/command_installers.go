@@ -28,6 +28,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // commandProbeTimeout bounds one directory probe of a toolDefault installation. A probe only
@@ -731,12 +732,43 @@ func commandMissingMessage(language i18n.Language, err error) (string, bool) {
 	return i18n.SharedFormat(language, "desktop.plugins.commandMissingHelp", map[string]string{"commands": strings.Join(missing.Commands, " | ")}), true
 }
 
+// toolchainUnavailableMessage tells the user, in language, why Core refused to resolve a
+// required toolchain; ok is false for any other error or when the tool ID is empty.
+func toolchainUnavailableMessage(language i18n.Language, err error) (string, bool) {
+	var unavailable *toolchain.UnavailableError
+	if !errors.As(err, &unavailable) {
+		return "", false
+	}
+	tool := strings.TrimSpace(unavailable.Tool)
+	if tool == "" {
+		return "", false
+	}
+	switch unavailable.Code {
+	case "definitionUnavailable":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchDefinitionUnavailable", map[string]string{"tool": tool}), true
+	case "notFound":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchNotFound", map[string]string{"tool": tool}), true
+	case "versionUnsatisfied":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchVersionUnsatisfied", map[string]string{"tool": tool}), true
+	case "projectCodeRequiresAction":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchProjectTrustRequired", map[string]string{"tool": tool}), true
+	case "conflict":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchConflict", map[string]string{"tool": tool}), true
+	default:
+		return i18n.SharedFormat(language, "desktop.toolchains.launchUnavailable", map[string]string{"tool": tool}), true
+	}
+}
+
 // launchFailureText is the message of a plugin launch or provider request that failed: the
-// missing commands when it found none, why safe mode holds the process back when Core refused
-// it for want of trust, the provider's own message when the provider answered with an error,
-// the error itself otherwise.
+// missing commands when it found none, the localized toolchain refusal when Core could not
+// select a required tool, why safe mode holds the process back when Core refused it for want
+// of trust, the provider's own message when the provider answered with an error, the error
+// itself otherwise.
 func (a *App) launchFailureText(err error) string {
 	if message, ok := commandMissingMessage(a.language(), err); ok {
+		return message
+	}
+	if message, ok := toolchainUnavailableMessage(a.language(), err); ok {
 		return message
 	}
 	if core.IsLaunchUntrustedWorkspace(err) {
