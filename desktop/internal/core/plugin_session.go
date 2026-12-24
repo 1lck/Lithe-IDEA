@@ -645,15 +645,17 @@ type RelayContext struct {
 	Authority  string `json:"authority"`
 }
 
-// RelayPlugin is one enabled plugin's pluginFunctions declaration.
+// RelayPlugin is what one enabled plugin declares about other plugins: its pluginFunctions, and
+// its pluginExtensions, whose points connect the channels between plugins.
 type RelayPlugin struct {
-	PluginID string            `json:"pluginID"`
-	Exports  []json.RawMessage `json:"exports"`
-	Calls    []json.RawMessage `json:"calls"`
+	PluginID         string            `json:"pluginID"`
+	Exports          []json.RawMessage `json:"exports"`
+	Calls            []json.RawMessage `json:"calls"`
+	PluginExtensions json.RawMessage   `json:"pluginExtensions,omitempty"`
 }
 
 // ConfigureFunctionRelay replaces Core's view of the enabled plugins and live
-// workspace contexts that cross-plugin calls are checked against.
+// workspace contexts that cross-plugin calls and channels are checked against.
 func (c *Client) ConfigureFunctionRelay(ctx context.Context, plugins []RelayPlugin, contexts []RelayContext) error {
 	if plugins == nil {
 		plugins = []RelayPlugin{}

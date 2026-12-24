@@ -2,10 +2,10 @@
   "id": "plugin-cross-plugin-function-calls",
   "area": "扩展",
   "group": "插件与主题",
-  "capability": "插件发现并调用其他插件显式导出的函数，支持权限校验、取消和调用链隔离。",
+  "capability": "插件发现并调用其他插件显式导出的函数，支持权限校验、取消和调用链隔离；同一扩展点两侧的插件可以保持双向文本通道。",
   "owner": "Extensions",
-  "verification": "用两个合成插件声明函数导出和调用，核对发现、按需启动、结果及进度；验证未声明调用、版本不匹配、循环、取消与停用后拒绝。",
-  "notes": "调用中转与调用链规则由共享核心执行；调用方声明不会替代被调方的独立程序授权。",
+  "verification": "用两个合成插件声明函数导出和调用，核对发现、按需启动、结果及进度；验证未声明调用、版本不匹配、循环、取消与停用后拒绝。通道用两个装在插件目录里的合成插件核对：对方后端由宿主按 Core 请求启动，文本往返，通道开着时不因闲置停止、关闭后才停止，停用对方后打开被拒绝。",
+  "notes": "调用中转与调用链规则由共享核心执行；调用方声明不会替代被调方的独立程序授权。开着通道的后端由 Core 的 pluginChannelsChanged 事件告知宿主。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -13,7 +13,8 @@
       "desktop/internal/pluginservice/activation.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/core/plugin_session.go",
-      "desktop/internal/pluginservice/activation_test.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/pluginservice/channels_test.go"
     ]
   },
   "windows": {
@@ -23,7 +24,8 @@
       "desktop/internal/pluginservice/activation.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/core/plugin_session.go",
-      "desktop/internal/pluginservice/activation_test.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/pluginservice/channels_test.go"
     ]
   },
   "linux": {
@@ -33,7 +35,8 @@
       "desktop/internal/pluginservice/activation.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/core/plugin_session.go",
-      "desktop/internal/pluginservice/activation_test.go"
+      "desktop/internal/pluginservice/activation_test.go",
+      "desktop/internal/pluginservice/channels_test.go"
     ]
   },
   "legacy": {

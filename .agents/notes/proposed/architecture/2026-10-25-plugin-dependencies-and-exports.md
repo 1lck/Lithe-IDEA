@@ -80,6 +80,12 @@
 - 缺依赖的插件保持启用，不启动任何进程，也不贡献内容。它依赖的插件恢复后自动恢复，不用重启 Lithe。
 - 停用或卸载被依赖的插件时，依赖它的插件会被停掉并提示原因。第 1 节说的“默认拒绝并先征得同意”没有做。
 
+同一个扩展点两侧的插件，后端之间还可以打开通道，互相发送文本。契约见 Core 仓库的 [Plugin channels](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#plugin-channels)。宿主负责三件事：
+
+- 把已启用插件的 `pluginExtensions` 原样交给 Core，插件停用或缺依赖时随即拿掉。Core 据此判断谁能和谁通信。
+- Core 请求时启动对方的后端。
+- **后端开着通道时，不因闲置停掉它。** 宿主平时会停掉 5 分钟没有调用的后端，而通道里的往来不算宿主的调用，所以要看 Core 的 `pluginChannelsChanged` 事件。
+
 ### 正确做法与反例
 
 正确做法：两个插件依赖同一个运行时，安装器先求兼容版本并展示共同资源的来源与权限，宿主只对获准导出执行调用。
