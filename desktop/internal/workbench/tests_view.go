@@ -140,9 +140,7 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 		if len(s.groups) == 0 {
 			if !s.output.empty() {
 				a.testLiveOutput(p)
-				return
 			}
-			a.panelMessage(s.status, a.colors.Subtle)
 			return
 		}
 		a.testPanes(p, s)

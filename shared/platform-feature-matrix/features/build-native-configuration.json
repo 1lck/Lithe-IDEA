@@ -5,7 +5,7 @@
   "capability": "通过构建提供者读取原生配置并确认写回实际来源。",
   "owner": "Plugin Platform / Build",
   "verification": "无头端到端已通过合成构建提供者覆盖来源回显、继承与覆盖区分、项目包装器显式读取门禁、工作区信任拦截、私密暂存原子写回、冲突拒绝、选项过期拦截、保存后回读核验与安装包只读；仍待原生窗口交互及 Windows/Linux 实机验收。",
-  "notes": "宿主已接入 Core 的 build.configurationPlan / build.decodeConfiguration / build.configurationEditPlan / build.decodeConfigurationEdit，在设置窗口的构建系统页和插件 Installed -> Settings 标签页展示原生配置分区，并通过 desktop/internal/buildconfig 管理受保护目录拒绝、符号链接别名降级、私密暂存文件与条件原子发布。三平台 verificationStatus 保持 pending，待原生窗口及 Windows/Linux 实机验收。",
+  "notes": "宿主已接入 Core 的 build.configurationPlan / build.decodeConfiguration / build.configurationEditPlan / build.decodeConfigurationEdit，在设置窗口的构建系统页和插件 Installed -> Settings 标签页展示原生配置分区，并通过 desktop/internal/buildconfig 管理受保护目录拒绝、符号链接别名降级、私密暂存文件与条件原子发布。declaredNativeConfiguration 解码清单失败时显式返回错误并由 BuildPlugins 汇总上报，不再静默吞错。三平台 verificationStatus 保持 pending，待原生窗口及 Windows/Linux 实机验收。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

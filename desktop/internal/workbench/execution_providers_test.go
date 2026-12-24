@@ -601,3 +601,41 @@ func TestDeclarativeStaleProviderRefusalAndCancelledDiscovery(t *testing.T) {
 			p.tests.declarativeLoading, p.tests.declarativeLoaded, len(p.tests.declarativeItems))
 	}
 }
+
+func TestTestsBodyDoesNotDuplicateVerdictWhenEmpty(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	root := t.TempDir()
+	h.open(root)
+	h.settle()
+	p := h.app.project
+
+	for _, outcome := range []string{"noTestsFound", "noTestsMatched", "passed", "exitedWithError"} {
+		t.Run(outcome, func(t *testing.T) {
+			var want string
+			h.app.post(func(a *App) {
+				a.openToolWindow(itemTests)
+				s := &p.tests
+				s.last = &testSelection{declarative: &declarativeTestSelection{scope: core.DeclarativeTestScope{Kind: "workspace"}}}
+				s.running = false
+				s.failed = ""
+				s.hasResults = true
+				s.groups = nil
+				s.results = core.BuildTestResults{}
+				s.verdict = core.BuildTestVerdict{Outcome: outcome, Success: outcome == "passed"}
+				s.status = a.testVerdictStatus(s.verdict, core.BuildTestSummary{})
+				s.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
+				want = s.status
+			})
+			h.settle()
+			count := 0
+			for _, label := range h.driver.Snapshot().Labels {
+				if label.Value == want {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("verdict label %q rendered %d times, want 1", want, count)
+			}
+		})
+	}
+}

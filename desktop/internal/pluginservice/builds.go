@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -161,12 +162,16 @@ func (s *Service) BuildPlugins(ctx context.Context, entries []pluginmanager.Entr
 // BuildPlugins lists the plugins whose build systems Core's contribution catalog holds.
 func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	var plugins []BuildPlugin
+	errs := []error{snapshot.catalogErr}
 	for index, installed := range snapshot.manifests {
 		declared := snapshot.contributions(index).BuildSystems
 		if len(declared) == 0 {
 			continue
 		}
-		nativeConfigs := declaredNativeConfiguration(installed.manifest)
+		nativeConfigs, err := declaredNativeConfiguration(installed.manifest)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("plugin %s: decode build configuration: %w", installed.entry.Installed.ID, err))
+		}
 		modelSharing, modelInputs := declaredModelInputs(installed.manifest)
 		systems := make(map[string]BuildSystemDeclaration, len(declared))
 		for _, system := range declared {
@@ -185,7 +190,7 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 			Systems:   systems,
 		})
 	}
-	return plugins, snapshot.catalogErr
+	return plugins, errors.Join(errs...)
 }
 
 // LocalizeBuildPresentation updates only this detection's copy of the option
@@ -265,9 +270,9 @@ func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
 	return declarations
 }
 
-func declaredNativeConfiguration(manifest json.RawMessage) map[string]bool {
+func declaredNativeConfiguration(manifest json.RawMessage) (map[string]bool, error) {
 	if len(manifest) == 0 {
-		return nil
+		return nil, nil
 	}
 	var decoded struct {
 		BuildSystems []struct {
@@ -278,7 +283,7 @@ func declaredNativeConfiguration(manifest json.RawMessage) map[string]bool {
 		} `json:"buildSystems"`
 	}
 	if err := json.Unmarshal(manifest, &decoded); err != nil {
-		return nil
+		return nil, err
 	}
 	var result map[string]bool
 	for _, system := range decoded.BuildSystems {
@@ -289,7 +294,7 @@ func declaredNativeConfiguration(manifest json.RawMessage) map[string]bool {
 			result[system.ID] = true
 		}
 	}
-	return result
+	return result, nil
 }
 
 func declaredModelInputs(manifest json.RawMessage) (map[string]bool, map[string][]core.BuildModelInputSlot) {
