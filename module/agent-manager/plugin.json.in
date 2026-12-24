@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 0,
+  "id": "io.github.lithe-idea.agent-manager",
+  "displayName": "Lithe Agent Manager",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": { "backend": 0, "pluginExtensions": 0, "settings": 0, "ui": 0 },
+  "vendor": {
+    "id": "io.github.lithe-idea",
+    "displayName": "Lithe",
+    "signatureRequirement": "none"
+  },
+  "permissions": ["backend.launch", "ui.contribute"],
+  "activationEvents": [
+    "onCommand:io.github.lithe-idea.agent-manager.open",
+    "onView:io.github.lithe-idea.agent-manager.window"
+  ],
+  "pluginExtensions": {
+    "points": [{ "id": "lithe.agentAdapter", "version": 1 }]
+  },
+  "ui": {
+    "windows": [{
+      "id": "io.github.lithe-idea.agent-manager.window",
+      "title": "AI Management",
+      "processView": { "function": "window.open", "protocol": 1 },
+      "size": { "width": 1180, "height": 760 },
+      "minimumSize": { "width": 900, "height": 560 }
+    }],
+    "commands": [{
+      "id": "io.github.lithe-idea.agent-manager.open",
+      "title": "AI Management (Lithe Agent Manager)",
+      "windowID": "io.github.lithe-idea.agent-manager.window",
+      "placements": ["commandPalette", "menu"]
+    }]
+  },
+  "settings": [{
+    "id": "readSessions",
+    "type": "boolean",
+    "title": "Let agent plugins read their recorded sessions",
+    "description": "Session history and usage come from the files your agents keep on this computer. Nothing is read while this is off.",
+    "default": false
+  }],
+  "backend": {
+    "launch": { "kind": "packaged", "path": "@BACKEND@" },
+    "arguments": ["-state", "${stateDir}", "-read-sessions=${setting:readSessions}"]
+  }
+}

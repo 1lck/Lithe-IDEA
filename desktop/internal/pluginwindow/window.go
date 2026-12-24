@@ -312,8 +312,9 @@ func (w *window) config() app.Config {
 			return windowcontrols.Style(w.look.Palette.Text, i18n.For(w.language))
 		},
 		Invalidator: &w.inv, OnWake: w.drain,
-		OnFrameChange: w.place.Framed,
-		OnMaximize:    func(maximized bool) { w.place.Maximized = maximized },
+		OnFrameChange:  w.place.Framed,
+		OnMaximize:     func(maximized bool) { w.place.Maximized = maximized },
+		OnCloseRequest: w.askClose,
 		OnClosed: func() {
 			w.end()
 			w.ctrl.closed(w)
@@ -351,9 +352,17 @@ func (w *window) config() app.Config {
 	return config
 }
 
+// askClose has the plugin close the window, which can ask about unsaved changes first, or closes it
+// when the plugin does not answer.
+func (w *window) askClose(closeNow func()) {
+	if !w.body.RequestClose() {
+		closeNow()
+	}
+}
+
 func (w *window) view() {
 	if ui.Shortcut(ui.Primary, "w") {
-		w.win.Close()
+		w.askClose(w.win.Close)
 	}
 	title := w.body.Title()
 	if title == "" {
