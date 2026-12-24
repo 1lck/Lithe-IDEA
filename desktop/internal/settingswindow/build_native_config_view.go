@@ -24,14 +24,15 @@ const buildNativeConfigTimeout = 120 * time.Second
 // WorkspaceBuildNativeConfig describes one detected build instance whose build system
 // exposes provider-owned native configuration.
 type WorkspaceBuildNativeConfig struct {
-	InstanceID      string
-	PluginID        string
-	BuildSystemID   string
-	Name            string
-	Root            string
-	ProjectKey      string
-	OptionsRevision uint64
-	Trusted         bool
+	InstanceID         string
+	PluginID           string
+	BuildSystemID      string
+	Name               string
+	Root               string
+	ProjectKey         string
+	OptionsRevision    uint64
+	ModelInputRevision uint64
+	Trusted            bool
 }
 
 // BuildNativeConfigSession pairs a target metadata snapshot with its host-captured

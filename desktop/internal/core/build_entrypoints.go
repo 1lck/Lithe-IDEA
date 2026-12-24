@@ -28,6 +28,7 @@ type BuildDecodeRunEntrypointsRequest struct {
 	PluginDirectory         string                     `json:"pluginDirectory,omitempty"`
 	WorkspaceStateDirectory string                     `json:"workspaceStateDirectory,omitempty"`
 	Result                  json.RawMessage            `json:"result"`
+	ModelInputs             json.RawMessage            `json:"modelInputs,omitempty"`
 }
 
 // PlanBuildRunEntrypoints plans the provider request that names the entrypoints of

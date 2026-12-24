@@ -43,12 +43,14 @@ const (
 // background goroutine but its own methods are synchronized.
 type testState struct {
 	// feedback holds the previous run's immutable snapshot until its backend finishes consuming it.
-	feedback bool
-	runID    string
-	cancel   context.CancelFunc
-	release  func()
-	running  bool
-	stopping bool
+	feedback        bool
+	runID           string
+	instanceID      string
+	modelInputSlots []core.BuildModelInputSlot
+	cancel          context.CancelFunc
+	release         func()
+	running         bool
+	stopping        bool
 	// failed is a run or decode failure shown in place of the summary.
 	failed string
 	// status is the last progress line under the toolbar.
@@ -260,6 +262,7 @@ func (a *App) startTests(p *project, selection testSelection) {
 		return
 	}
 	var captured buildInstance
+	var inputCapture buildModelInputCapture
 	var prevOutcomes []testOutcomeRecord
 	var outcomesRev uint64
 	independent := selection.source != nil && selection.source.Runner != ""
@@ -270,12 +273,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 			return
 		}
 		captured = *instance
+		inputCapture = p.captureBuildModelInputs(captured)
 		prevOutcomes, outcomesRev = p.snapshotBuildTestOutcomes(selection.instanceID)
 	}
 	p.tests.generation++
 	generation := p.tests.generation
 	p.tests.running = true
 	p.tests.stopping = false
+	p.tests.instanceID = selection.instanceID
+	p.tests.modelInputSlots = inputCapture.slots
 	p.tests.failed = ""
 	p.tests.clearResults()
 	p.tests.verdict = core.BuildTestVerdict{}
@@ -309,7 +315,13 @@ func (a *App) startTests(p *project, selection testSelection) {
 		if independent {
 			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
 		} else {
-			publish = a.executeTestRun(ctx, kernel, p, captured, selection, messages, generation, startedMillis, prevOutcomes, outcomesRev)
+			boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+			if bindErr != nil {
+				// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试运行。
+				return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+			}
+			defer releaseInputs()
+			publish = a.executeTestRun(boundCtx, kernel, p, captured, selection, messages, generation, startedMillis, prevOutcomes, outcomesRev, inputCapture)
 		}
 		if ctx.Err() != nil {
 			reason := testContextTermination(ctx)
@@ -321,7 +333,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 
 // executeTestRun runs on a background goroutine. It posts progress and returns
 // the publication callback; Core calls happen here, never on the window thread.
-func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64, inputCapture buildModelInputCapture) func(*App) {
+	modelInputs, err := resolveBuildModelInputs(ctx, kernel, inputCapture)
+	if err != nil {
+		if errors.Is(err, errBuildModelInputsRevoked) {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试运行。
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
+		return func(a *App) { a.finishTestError(p, generation, err) }
+	}
 	request := core.BuildTestRequest{
 		Root:               instance.Root,
 		Options:            instance.Options,
@@ -331,16 +351,20 @@ func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, ins
 		Suite:              selection.suite,
 		Case:               selection.caseName,
 		Projects:           selection.projects,
+		ModelInputs:        modelInputs,
 		ProjectCodeAllowed: p.trust.allowed(),
 	}
 	plan, err := kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	if plan.Provider == nil {
 		return a.executeTestCommand(ctx, kernel, p, instance, selection, messages, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 	}
-	return a.executeTestProvider(ctx, kernel, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev)
+	return a.executeTestProvider(ctx, kernel, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev, inputCapture)
 }
 
 // executeTestCommand resolves the executable through Core's candidate order,
@@ -391,13 +415,19 @@ func (a *App) executeTestCommand(ctx context.Context, kernel Kernel, p *project,
 
 // executeTestProvider runs the provider's lithe/build/test request. The reply's
 // canonical report, when negotiated, is passed back to Core without parsing.
-func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64, inputCapture buildModelInputCapture) func(*App) {
 	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(testRequestTimeout/time.Millisecond))
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	testOp := &testOperation{}
@@ -447,6 +477,10 @@ func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project
 	}
 completed:
 	raw, waitErr := operation.Wait(ctx)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试结果。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
 	termination, interrupted := testTermination(ctx, testOp, waitErr)
 	if interrupted {
 		return func(a *App) { a.finishTestInterrupted(p, generation, selection, termination) }
@@ -472,12 +506,26 @@ completed:
 	providerResult = execution.TestResults
 	request := testResultsRequest(p, instance, selection, output.text(), providerResult, startedMillis)
 	result, decodeErr := a.decodeTestResults(ctx, p, instance, request)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试解码结果。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
 	if decodeErr != nil {
 		return func(a *App) { a.finishTestError(p, generation, decodeErr) }
 	}
 	merged, mergeErr := a.mergeBuildTestOutcomes(ctx, instance.PluginID, prevOutcomes, result)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试结果合并。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
 	update := &buildTestOutcomeUpdate{instanceID: instance.ID, rev: outcomesRev, outcomes: merged, err: mergeErr}
-	return func(a *App) { a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update) }
+	return func(a *App) {
+		if !inputCapture.isCurrent() {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃发布过期测试结果。
+			return
+		}
+		a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update)
+	}
 }
 
 // testResultsRequest builds the decode request. notBeforeMillis is the host's

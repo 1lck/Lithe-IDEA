@@ -415,6 +415,12 @@ func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, change
 			}
 			done(options, nil)
 			p.build.optionsRevision++
+			if instance != nil && target.System.ModelSharing {
+				a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+					PluginID:      target.PluginID,
+					BuildSystemID: target.BuildSystemID,
+				})
+			}
 			p.reloadBuildDependencies()
 			a.publishBuildNativeConfigs(p)
 			a.requestBuildReload(p)

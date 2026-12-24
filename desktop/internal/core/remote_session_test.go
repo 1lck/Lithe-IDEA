@@ -215,6 +215,7 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 		"build.decodeInlineTestResults",
 		"build.mergeTestOutcomes",
 		"build.projectOptions",
+		"build.resolveModelInputs",
 		"build.resolveTestRunOutcome",
 		"debug.validateAdapterEndpoint",
 		"editor.planTextEdits",
