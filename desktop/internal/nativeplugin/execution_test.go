@@ -39,6 +39,12 @@ func TestLibraryLoadsOnlyWhereItWasDecided(t *testing.T) {
 	if s, err := OpenTerminalSettings(t.Context(), settings); s != nil || !errors.Is(err, errUndecided) {
 		t.Errorf("undecided settings: %v", err)
 	}
+	incomplete := o
+	incomplete.Selection.Session, incomplete.Stream = "stream", &TerminalStream{}
+	incomplete.Execution = Execution{Isolated, executable}
+	if s, err := openTerminal(t.Context(), incomplete); s != nil || err == nil {
+		t.Errorf("incomplete isolated terminal: %v, %v", s, err)
+	}
 	o.Selection.Session, o.Stream = "stream", &TerminalStream{
 		Read:   func([]byte) (int, TerminalStatus) { return 0, TerminalLater },
 		Write:  func(b []byte) (int, TerminalStatus) { return len(b), TerminalOK },

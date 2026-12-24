@@ -68,7 +68,11 @@ func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.R
 // openTerminal opens the terminal the decision names or none.
 func openTerminal(ctx context.Context, o TerminalOptions) (OpenedTerminal, error) {
 	if o.Execution.Mode == Isolated && o.Stream != nil {
-		return openTerminalProcess(ctx, o)
+		t, err := openTerminalProcess(ctx, o)
+		if err != nil {
+			return nil, err // not a nil *terminalProcess, which is a non-nil OpenedTerminal
+		}
+		return t, nil
 	}
 	// A managed terminal has no process of its own yet: its Isolated library is refused here.
 	t, err := OpenTerminal(ctx, o)
