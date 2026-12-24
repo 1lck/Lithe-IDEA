@@ -779,6 +779,8 @@ type Controller struct {
 	// OnClosed on the settings window's.
 	mu      sync.Mutex
 	current *window
+	// Only immutable artwork survives a settings window, never its effects or catalog.
+	installedIcons map[string]*installedIconPreview // guarded by mu
 }
 
 // GitAutoFetchRepo describes one repository of the open project in the Background Fetch card.

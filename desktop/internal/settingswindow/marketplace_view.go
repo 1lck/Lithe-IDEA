@@ -722,25 +722,41 @@ func (w *window) marketMetadata(label, value string) {
 // marketPluginIcon keeps the index SVG's fill colors and transparent background.
 // The same URL in a row and the detail shares a read and compiled icon.
 func (w *window) marketPluginIcon(plugin core.MarketplacePlugin, size float32) {
-	w.pluginIcon(plugin.Icon, plugin.ID, plugin.Name, size)
+	w.pluginIcon(plugin.Icon, plugin.ID, plugin.Name, size, nil)
 }
 
 // pluginIcon draws the SVG at address when it has been read and compiled, and the initials
 // avatar of id and name until then, and when there is no address or the SVG is unusable.
 // Without an address, a plugin this client ships uses the icon it was packaged with. The
 // market tab and the Installed tab both use it, so one URL is read once between them.
-func (w *window) pluginIcon(address *string, id, name string, size float32) {
+func (w *window) pluginIcon(address *string, id, name string, size float32, installed *PluginFacts) {
 	if address == nil {
 		shipped, _ := w.market.bundledListing(id)
 		address = shipped.Icon
 	}
+	var url string
 	if address != nil {
-		if icon, ok := w.marketIcons.lookup(*address); ok {
-			ui.Icon(icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
+		url = *address
+	}
+	var preview *installedIconPreview
+	if installed != nil {
+		preview = w.installedPreview(installed, url)
+	}
+	var icon gfx.Icon
+	if preview != nil && w.market.status != marketReady {
+		icon = preview.icon
+	} else {
+		var ok bool
+		icon, ok = w.marketIcons.lookup(url, preview)
+		if !ok {
+			w.marketAvatar(id, name, size)
 			return
 		}
+		if installed != nil && preview == nil {
+			w.rememberInstalledIcon(installed, url, icon)
+		}
 	}
-	w.marketAvatar(id, name, size)
+	ui.Icon(icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
 }
 
 // marketAvatar is the fallback while an SVG is loading, absent or unreadable.
