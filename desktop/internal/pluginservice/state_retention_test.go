@@ -500,8 +500,6 @@ func TestLanguageServerStateRetentionLeavesInstalledPackageUnchanged(t *testing.
 	if !installedpackagetest.Run(t) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	root, err := pluginpkg.DefaultRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -531,6 +529,8 @@ func TestLanguageServerStateRetentionLeavesInstalledPackageUnchanged(t *testing.
 	staleWS := t.TempDir()
 	staleDir := makeWorkspaceStateDir(t, root, pluginID, languageID, staleWS, now.Add(-45*24*time.Hour))
 	wsCtx := service.Contexts.Open(currentWS)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	session, err := service.StartLanguageServer(ctx, []pluginmanager.Entry{entry}, languageID, BackendRequest{
 		RootURI:            core.NativeDocumentPath{Path: currentWS, Platform: "auto"},
 		WorkingDirectory:   currentWS,

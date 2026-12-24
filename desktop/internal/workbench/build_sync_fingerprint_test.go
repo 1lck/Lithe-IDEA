@@ -555,6 +555,9 @@ func TestBuildSyncFingerprintFailureLogsAndFailsSafe(t *testing.T) {
 			for len(planned) > 0 {
 				<-planned
 			}
+			// Deliver a new stamp. A duplicate event for the unchanged marker can
+			// be coalesced with startup even when fingerprinting failed.
+			writeFixture(t, root, map[string]string{"Cargo.toml": "[package]\nname = \"updated\"\n"})
 			deliverWatchNames(h, p, "Cargo.toml")
 			awaitStateWithin(t, h, 8*time.Second, "marker event reloads despite fingerprint error", func() bool {
 				select {
