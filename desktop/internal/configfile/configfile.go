@@ -210,6 +210,17 @@ func (s Snapshot) Remove(ctx context.Context, check func() error) (committed boo
 	return s.publish(ctx, nil, true, check)
 }
 
+func rejectSymlinkRoot(path string) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return ErrConflict
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func (s Snapshot) publish(ctx context.Context, content []byte, remove bool, check func() error) (committed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -231,9 +242,7 @@ func (s Snapshot) publish(ctx context.Context, content []byte, remove bool, chec
 	}
 	if s.rootInfo == nil {
 		// A previously absent preference root must not become a new alias.
-		if info, err := os.Lstat(s.root); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return false, ErrConflict
-		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := rejectSymlinkRoot(s.root); err != nil {
 			return false, err
 		}
 	}
@@ -249,6 +258,10 @@ func (s Snapshot) publish(ctx context.Context, content []byte, remove bool, chec
 			if err := check(); err != nil {
 				return false, err
 			}
+		}
+		// Re-check before MkdirAll so a symlink created during check cannot redirect creation or OpenRoot.
+		if err := rejectSymlinkRoot(s.root); err != nil {
+			return false, err
 		}
 		if err := os.MkdirAll(s.root, 0o700); err != nil {
 			return false, err
