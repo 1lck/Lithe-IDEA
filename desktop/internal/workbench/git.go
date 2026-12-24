@@ -336,8 +336,12 @@ func (a *App) gitStatusPublished(p *project) {
 		if !p.nested.discovering || p.nested.discoveringSession != session {
 			a.loadNestedRepos(p)
 		}
-	case len(p.nested.repos) > 0 && !p.nested.discovering:
-		a.refreshNestedRepoStatuses(p)
+	case len(p.nested.repos) > 0:
+		if p.nested.discovering && p.nested.discoveringSession == session {
+			p.nested.statusRefreshPending = true
+		} else {
+			a.refreshNestedRepoStatuses(p)
+		}
 	}
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)

@@ -225,22 +225,23 @@ type nestedState struct {
 	statusGen int
 	// discovered is Core's list as it answered, the repository that contains the folder first;
 	// requests hand it back to Core unchanged. repos are its nested entries with their status.
-	discovered         []core.WorkspaceRepository
-	discoveredSession  string
-	discoveredOnce     bool
-	discovering        bool
-	discoveringSession string
-	discoveryPending   bool
-	lastDiscoveryAt    time.Time
-	truncated          bool
-	maxDirectories     int
-	maxDepth           int
-	truncatedWarned    bool
-	dirCheckPending    []string
-	dirCheckRunning    bool
-	dirCheckGen        int
-	repos              []nestedRepo
-	statusRevision     uint64
+	discovered           []core.WorkspaceRepository
+	discoveredSession    string
+	discoveredOnce       bool
+	discovering          bool
+	discoveringSession   string
+	discoveryPending     bool
+	statusRefreshPending bool
+	lastDiscoveryAt      time.Time
+	truncated            bool
+	maxDirectories       int
+	maxDepth             int
+	truncatedWarned      bool
+	dirCheckPending      []string
+	dirCheckRunning      bool
+	dirCheckGen          int
+	repos                []nestedRepo
+	statusRevision       uint64
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -302,10 +303,11 @@ func (a *App) loadNestedRepos(p *project) {
 	}
 	n.gen++
 	n.statusGen++
-	gen := n.gen
+	gen, statusGen := n.gen, n.statusGen
 	n.discovering = true
 	n.discoveringSession = session
 	n.discoveryPending = false
+	n.statusRefreshPending = false
 	n.lastDiscoveryAt = a.now()
 	previousRoots, prevSnapshots := n.confirmedNestedRoots(session)
 	kernel, root := a.kernel, p.root
@@ -339,16 +341,24 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			n := &p.nested
 			n.discovering = false
+			statusSuperseded := n.statusGen != statusGen
+			statusPending := n.statusRefreshPending || statusSuperseded
+			n.statusRefreshPending = false
 			if p.safeMode() || (p.remote != nil && (session == "" || session != p.remote.session)) {
 				n.discoveryPending = false
 				return
 			}
-			if err != nil {
-				a.backgroundFailed("workspace_repositories", err)
+			followUp := func() {
 				if n.discoveryPending {
 					n.discoveryPending = false
 					a.loadNestedRepos(p)
+				} else if statusPending {
+					a.refreshNestedRepoStatuses(p)
 				}
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_repositories", err)
+				followUp()
 				return
 			}
 			a.logNestedRepoReadFailures(reads)
@@ -357,10 +367,7 @@ func (a *App) loadNestedRepos(p *project) {
 				if !errors.Is(mergeErr, context.Canceled) {
 					a.backgroundFailed("workspace_git_status_merge", mergeErr)
 				}
-				if n.discoveryPending {
-					n.discoveryPending = false
-					a.loadNestedRepos(p)
-				}
+				followUp()
 				return
 			}
 			var currentRepos []nestedRepo
@@ -370,17 +377,44 @@ func (a *App) loadNestedRepos(p *project) {
 			repos, ok := applyWorkspaceStatusMerge(reads, mergePlan, currentRepos, prevSnapshots)
 			if !ok {
 				a.backgroundFailed("workspace_git_status_merge", errors.New("workspace status merge plan did not match repository reads"))
-				if n.discoveryPending {
-					n.discoveryPending = false
-					a.loadNestedRepos(p)
-				}
+				followUp()
 				return
 			}
 			wasWorkspace := p.workspaceMode()
 			if n.discoveredSession != session {
 				n.references = nil
 			}
-			n.discovered, n.discoveredSession, n.discoveredOnce, n.repos = found, session, true, repos
+			n.discovered, n.discoveredSession, n.discoveredOnce = found, session, true
+			if !statusSuperseded || len(repos) == 0 {
+				n.repos = repos
+				n.statusRevision++
+			} else {
+				// A refreshNestedRepoStatuses call started while discovery was in flight; preserve
+				// its fresher snapshots for surviving repositories, adopt newly discovered entries
+				// in Core's order, and drop removed ones before followUp re-reads statuses against
+				// the newly discovered topology.
+				prevByID := make(map[string]nestedRepo, len(n.repos))
+				for _, repo := range n.repos {
+					prevByID[repo.id] = repo
+				}
+				merged := make([]nestedRepo, 0, len(repos))
+				changed := len(repos) != len(n.repos)
+				for i, entry := range repos {
+					if prev, ok := prevByID[entry.id]; ok {
+						prev.name, prev.root = entry.name, entry.root
+						merged = append(merged, prev)
+					} else {
+						merged = append(merged, entry)
+					}
+					if !changed && n.repos[i].id != entry.id {
+						changed = true
+					}
+				}
+				if changed {
+					n.statusRevision++
+				}
+				n.repos = merged
+			}
 			n.truncated, n.maxDirectories, n.maxDepth = discovery.Truncated, discovery.MaxDirectories, discovery.MaxDepth
 			if discovery.Truncated {
 				if !n.truncatedWarned {
@@ -393,7 +427,6 @@ func (a *App) loadNestedRepos(p *project) {
 			} else {
 				n.truncatedWarned = false
 			}
-			n.statusRevision++
 			n.slots, n.showColors = slots, showColors
 			a.logView.invalidateRefRows()
 			if _, ok := n.repo(n.focus); !ok {
@@ -406,10 +439,7 @@ func (a *App) loadNestedRepos(p *project) {
 				p.commit.files.invalidate()
 			}
 			a.onAutoFetchReposUpdated(p)
-			if n.discoveryPending {
-				n.discoveryPending = false
-				a.loadNestedRepos(p)
-			}
+			followUp()
 		}
 	})
 }
