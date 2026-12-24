@@ -157,6 +157,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		return
 	}
 	name := filepath.Base(relative)
+	var changedSlots []core.BuildModelInputSlot
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		root := strings.Trim(filepath.ToSlash(filepath.Clean(filepath.FromSlash(instance.Root))), "/")
@@ -179,6 +180,12 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		}
 		if instance.modelLoading {
 			instance.modelReloadPending = true
+			if instance.ModelSource != "" && instance.System.ModelSharing {
+				changedSlots = append(changedSlots, core.BuildModelInputSlot{
+					PluginID:      instance.PluginID,
+					BuildSystemID: instance.BuildSystemID,
+				})
+			}
 			if hasStamp && !p.safeMode() && instance.ModelSource != "" {
 				recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
 			}
@@ -188,5 +195,8 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		if hasStamp && !p.safeMode() && instance.ModelSource != "" {
 			recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
 		}
+	}
+	if len(changedSlots) > 0 {
+		a.notifyModelInputProducerChanged(p, changedSlots...)
 	}
 }

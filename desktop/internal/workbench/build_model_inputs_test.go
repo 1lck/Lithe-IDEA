@@ -1296,6 +1296,74 @@ func TestModelInputsRevokeRunningTestAndPendingTitleAction(t *testing.T) {
 	}
 }
 
+func TestModelInputsSavedFileWhileProducerLoadingNotifiesSharingSlot(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := openEmptyProjectForModelInputTest(t, h)
+	slot := core.BuildModelInputSlot{PluginID: miProducerID, BuildSystemID: "source"}
+	var boundCtx context.Context
+	var release func()
+	var beforeRev, afterRev uint64
+	var consumerCanceled bool
+	var bindErr error
+	runOnApp(t, h, func(a *App) {
+		p.build.instances = []buildInstance{
+			{
+				BuildInstance: core.BuildInstance{
+					ID:            "prod",
+					PluginID:      miProducerID,
+					BuildSystemID: "source",
+					Root:          ".",
+					ModelSource:   "provider",
+					Markers:       []string{"producer.marker"},
+				},
+				PluginID:     miProducerID,
+				System:       pluginservice.BuildSystemDeclaration{ModelSharing: true},
+				modelLoading: true,
+			},
+			{
+				BuildInstance: core.BuildInstance{
+					ID:            "cons",
+					PluginID:      miConsumerID,
+					BuildSystemID: "consumer",
+					Root:          ".",
+					ModelSource:   "provider",
+				},
+				PluginID:     miConsumerID,
+				System:       pluginservice.BuildSystemDeclaration{ModelInputs: []core.BuildModelInputSlot{slot}},
+				modelLoading: true,
+				modelCancel:  func() { consumerCanceled = true },
+			},
+		}
+		capture := p.captureBuildModelInputs(p.build.instances[1])
+		boundCtx, release, _, bindErr = bindBuildModelInputs(context.Background(), capture)
+		if bindErr != nil {
+			return
+		}
+		beforeRev = p.buildModelInputRevision(p.build.instances[1])
+		a.reloadBuildForSavedFile(p, filepath.Join(p.root, "producer.marker"))
+		afterRev = p.buildModelInputRevision(p.build.instances[1])
+	})
+	if release != nil {
+		defer release()
+	}
+	if bindErr != nil {
+		t.Fatalf("bindBuildModelInputs: %v", bindErr)
+	}
+	if !p.build.instances[0].modelReloadPending {
+		t.Fatal("expected producer modelReloadPending=true after marker save while loading")
+	}
+	if boundCtx == nil || boundCtx.Err() == nil {
+		t.Fatal("expected reloadBuildForSavedFile to cancel consumer lease bound to loading sharing producer")
+	}
+	if afterRev <= beforeRev {
+		t.Fatalf("expected reloadBuildForSavedFile to advance consumer input revision: before=%d after=%d", beforeRev, afterRev)
+	}
+	if !consumerCanceled || p.build.instances[1].modelLoading || !p.build.instances[1].modelStale {
+		t.Fatalf("expected consumer load revoked: canceled=%v loading=%v stale=%v",
+			consumerCanceled, p.build.instances[1].modelLoading, p.build.instances[1].modelStale)
+	}
+}
+
 type miCommandModelSpyKernel struct {
 	*testKernel
 	gotModelInputs json.RawMessage
