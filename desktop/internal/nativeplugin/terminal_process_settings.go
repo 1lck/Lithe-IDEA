@@ -91,7 +91,7 @@ func openTerminalSettingsProcess(ctx context.Context, o TerminalSettingsOptions)
 
 func (p *terminalSettingsProcess) start() (*terminalLink, error) {
 	o := &p.options
-	link, _, err := startTerminalProcess(p.ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Executable, o.Wake, procOpenSettings, 0, 0, nil)
+	link, _, err := startTerminalProcess(p.ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake, procOpenSettings, 0, 0, nil)
 	if errors.Is(err, ErrTerminalEntry) {
 		err = ErrTerminalSettingsEntry
 	}

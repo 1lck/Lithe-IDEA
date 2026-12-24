@@ -43,6 +43,7 @@ func TestTerminalSettingsNativeViewEditsAndCloses(t *testing.T) {
 			}
 			s, err := nativeplugin.OpenTerminalSettings(ctx, nativeplugin.TerminalSettingsOptions{
 				PluginID: id, Package: root, Library: name, SHA256: digest, Wake: wake,
+				Execution: nativeplugin.Execution{Mode: nativeplugin.InProcess},
 				Update: func(patch json.RawMessage) nativeplugin.TerminalStatus {
 					if err := update(patch); err != nil {
 						return nativeplugin.TerminalInvalid

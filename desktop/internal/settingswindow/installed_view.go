@@ -81,6 +81,7 @@ const (
 	installedDebug
 	installedInterface
 	installedNativeUI
+	installedProcessUI
 	installedWebView
 	installedDeclarativeUI
 	installedUpdates
@@ -107,7 +108,7 @@ var installedGroupFilters = [installedGroupCount][]int{
 	installedBySource:    {installedAll, installedOfficial, installedCommunity, installedLocal, installedUnknown},
 	installedByStatus:    {installedAll, installedUpdates, installedEnabled, installedDisabled},
 	installedByKind:      {installedAll, installedLanguageServers, installedBuild, installedDebug, installedInterface},
-	installedByInterface: {installedAll, installedNativeUI, installedWebView, installedDeclarativeUI},
+	installedByInterface: {installedAll, installedNativeUI, installedProcessUI, installedWebView, installedDeclarativeUI},
 }
 
 // installedGroupTitle is the words over a group's choices, and those of the choice that keeps
@@ -139,7 +140,7 @@ func (s *installedState) filtered() bool { return s.filters != [installedGroupCo
 
 // installedFilterTokens are what the user types after "/" to pick a filter.
 // i18n-exempt: identifier: slash filter command tokens
-var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "native", "webview", "declarative", "update", "official", "community", "local", "unknown", "enabled", "disabled"}
+var installedFilterTokens = [installedFilterCount]string{"all", "lsp", "build", "debug", "ui", "native", "process", "webview", "declarative", "update", "official", "community", "local", "unknown", "enabled", "disabled"}
 
 // installedFilterTitle is a filter's words.
 func installedFilterTitle(language i18n.Language, filter int) string {
@@ -154,6 +155,8 @@ func installedFilterTitle(language i18n.Language, filter int) string {
 		return i18n.Shared(language, "native.interface")
 	case installedNativeUI:
 		return i18n.Shared(language, "desktop.plugins.interfaceNative")
+	case installedProcessUI:
+		return i18n.Shared(language, "desktop.plugins.interfaceProcess")
 	case installedWebView:
 		return i18n.Shared(language, "desktop.plugins.interfaceWeb")
 	case installedDeclarativeUI:
@@ -357,9 +360,11 @@ func (w *window) installedMatches(filter int, fact PluginFacts) bool {
 		return has(CapabilityDebugger)
 	case installedInterface:
 		// A plugin that only draws on a settings page or in a terminal has an interface too.
-		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityCommand)
+		return len(fact.Interfaces) > 0 || has(CapabilityToolWindow, CapabilityWindow, CapabilityCommand, CapabilityCommitAction)
 	case installedNativeUI:
 		return slices.Contains(fact.Interfaces, PluginInterfaceNative)
+	case installedProcessUI:
+		return slices.Contains(fact.Interfaces, PluginInterfaceProcess)
 	case installedWebView:
 		return slices.Contains(fact.Interfaces, PluginInterfaceWeb)
 	case installedDeclarativeUI:
@@ -579,6 +584,7 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 					ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
 				}
 			})
+			w.inProcessOnlyMark(language, fact, false)
 			w.installedOriginBadge(language, fact)
 			if _, update := w.installedUpdate(fact); update {
 				ui.Part("update")
@@ -651,7 +657,11 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 					w.installedFeatures(language, fact)
 				case installedSettings:
 					nativeConfigs := w.ctrl.buildNativeConfigsForPlugin(fact.ID)
-					if fact.Settings == 0 && len(nativeConfigs) == 0 {
+					offersExecution := w.offersExecution(fact)
+					if offersExecution {
+						w.installedExecution(language, fact)
+					}
+					if fact.Settings == 0 && len(nativeConfigs) == 0 && !offersExecution {
 						ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 					} else {
 						if fact.Settings > 0 {
@@ -684,6 +694,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
 				w.installedOriginBadge(language, fact)
+				w.inProcessOnlyMark(language, fact, true)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				byline := fact.Version
@@ -1091,7 +1102,7 @@ func interfaceTitles(language i18n.Language, fact PluginFacts) []string {
 	for _, item := range []struct {
 		kind   string
 		filter int
-	}{{PluginInterfaceNative, installedNativeUI}, {PluginInterfaceWeb, installedWebView}, {PluginInterfaceView, installedDeclarativeUI}} {
+	}{{PluginInterfaceNative, installedNativeUI}, {PluginInterfaceProcess, installedProcessUI}, {PluginInterfaceWeb, installedWebView}, {PluginInterfaceView, installedDeclarativeUI}} {
 		if slices.Contains(fact.Interfaces, item.kind) {
 			titles = append(titles, installedFilterTitle(language, item.filter))
 		}
@@ -1129,8 +1140,12 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 		return i18n.Shared(language, "native.projectTemplate")
 	case CapabilityToolWindow:
 		return i18n.Shared(language, "native.toolWindow")
+	case CapabilityWindow:
+		return i18n.Shared(language, "desktop.plugins.capabilityWindow")
 	case CapabilityCommand:
 		return i18n.Shared(language, "native.command")
+	case CapabilityCommitAction:
+		return i18n.Shared(language, "desktop.plugins.capabilityCommitAction")
 	case CapabilityVersionControl:
 		return i18n.Shared(language, "native.versionControl")
 	case CapabilityTerminal:
@@ -1279,10 +1294,10 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWindowMessages")
 	case "browser.open":
 		return i18n.Shared(language, "desktop.marketplace.permissionBrowserOpen")
-	case "window.input":
-		return i18n.Shared(language, "desktop.marketplace.permissionWindowInput")
 	case "window.show":
 		return i18n.Shared(language, "desktop.marketplace.permissionWindowShow")
+	case "window.input":
+		return i18n.Shared(language, "desktop.marketplace.permissionWindowInput")
 	case "views.refresh":
 		return i18n.Shared(language, "desktop.marketplace.permissionViewsRefresh")
 	case "output.write":
@@ -1347,6 +1362,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionKeymapsReadSelectedSources")
 	case "ai.generate":
 		return i18n.Shared(language, "desktop.marketplace.permissionAIGenerate")
+	case "git.staged.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionGitStagedRead")
 	}
 	return ""
 }

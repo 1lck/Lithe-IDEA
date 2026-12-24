@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
@@ -39,8 +41,12 @@ func (a *App) refreshPluginState() {
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
+		executions, executionErr := a.plugins.NativeExecutions(ctx, entries)
+		for i := range facts {
+			facts[i].Execution = executions[facts[i].ID]
+		}
 		trusted, trustErr := a.plugins.NativeTrustedPlugins()
-		err = errors.Join(err, factsErr, trustErr)
+		err = errors.Join(err, factsErr, executionErr, trustErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
 			a.storeNativeTrust(trusted)
@@ -138,6 +144,35 @@ func (a *App) revokeNativeTrust(id string) {
 				}
 			}
 			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
+			}
+		}
+	})
+}
+
+// setNativeExecution records where the user wants a plugin's native code to run and repaints
+// the plugin page, which shows the old choice again when the new one could not be written.
+func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.SetNativeExecution(id, mode)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_execution", err)
+				return
+			}
+			if current := a.pluginFacts.Load(); current != nil {
+				facts := slices.Clone(*current)
+				for i := range facts {
+					if facts[i].ID == id {
+						facts[i].Execution.Choice = mode
+					}
+				}
+				a.pluginFacts.Store(&facts)
+			}
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()
 			}
@@ -552,16 +587,27 @@ func (a *App) reloadPluginLanguages() {
 			return nil
 		}
 		windows, windowsErr := snapshot.ToolWindows()
+		applicationWindows := snapshot.ApplicationWindows()
+		commitActions := snapshot.CommitActions()
+		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
+			if icon.Path == "" {
+				return
+			}
+			if err := a.pluginIcons.Read(pluginID, directory, icon); err != nil {
+				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", pluginID, err))
+			}
+		}
 		for _, window := range windows {
 			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
 				return nil
 			}
-			if window.Icon.Path == "" {
-				continue
+			readIcon(window.PluginID, window.Package, window.Icon)
+		}
+		for _, action := range commitActions {
+			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
+				return nil
 			}
-			if err := a.pluginIcons.Read(window.PluginID, window.Package, window.Icon); err != nil {
-				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", window.PluginID, err))
-			}
+			readIcon(action.PluginID, action.Package, action.Icon)
 		}
 		commands, commandsErr := snapshot.ToolCommands()
 		terminalPlugins := snapshot.TerminalProviders()
@@ -596,6 +642,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			a.pluginCommitActions = commitActions
 			if snapshotErr == nil || len(terminalPlugins) > 0 {
 				a.showTerminalPlugins(terminalTicket, terminalPlugins)
 			}
@@ -613,6 +660,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_vcs_providers", vcsErr)
 			}
 			a.setPluginTools(windows, vcsWindows(vcsPlugins))
+			a.setPluginWindows(applicationWindows)
 			if !publishedEarly {
 				failed, _ := registry.SetPluginLanguages(languages)
 				failedCount = len(failed)

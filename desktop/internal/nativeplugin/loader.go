@@ -121,7 +121,7 @@ func (o Options) openLibrary() (*os.File, int64, error) {
 }
 
 func load(ctx context.Context, o Options) (m module, err error) {
-	if err := o.checkLibrary(); err != nil {
+	if err := errors.Join(o.Execution.checkLoad(), o.checkLibrary()); err != nil {
 		return m, err
 	}
 	// Serialize the cache miss and staging work, including concurrent opens

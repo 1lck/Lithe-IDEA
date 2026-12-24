@@ -2,6 +2,7 @@ package pluginview
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,6 +68,65 @@ func TestNativeConsentRenderAndClose(t *testing.T) {
 	d.repaint()
 	if p.closes != 1 || p.frames != frames {
 		t.Fatalf("unexpected retired session: %+v", p)
+	}
+}
+
+type failedNativeProbe struct {
+	nativeProbe
+	viewErr error
+	result  core.PluginOperation
+}
+
+func (p *failedNativeProbe) View() error { return p.viewErr }
+func (p *failedNativeProbe) RecordOperation(_ context.Context, result core.PluginOperation) {
+	p.records++
+	p.result = result
+}
+
+func TestNativeInitializeDiagnostic(t *testing.T) {
+	private := errors.New("private/path: sensitive title and backend data")
+	for _, tc := range []struct {
+		name             string
+		openErr, viewErr error
+		want             string
+	}{
+		{"entry", errors.Join(nativeplugin.ErrEntry, private), nil, "native editor: entry"},
+		{"unknown", nil, private, "native editor: initialize"},
+		{"cancel", nil, context.Canceled, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &failedNativeProbe{viewErr: tc.viewErr}
+			var reports []error
+			v := NewNative(NativeOptions{
+				Host: p, EditorTitle: "sensitive title", Go: func(work func()) { work() }, Wake: func() {},
+				Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Package: "private/path"},
+				Failed: func(err error) { reports = append(reports, err) },
+			})
+			defer v.Close()
+			v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+				if tc.openErr != nil {
+					return nil, tc.openErr
+				}
+				return p, nil
+			}
+			v.authorize(pluginservice.NativeOnce)
+			v.frame()
+			if tc.want == "" {
+				if p.records != 0 || len(reports) != 0 {
+					t.Fatal("cancelled attempt was logged")
+				}
+				return
+			}
+			if p.records != 1 || p.result.Stage != core.StageInitialize || p.result.Outcome != "failed" || p.result.OperationID == "" {
+				t.Fatalf("wrong attempt result: %+v", p.result)
+			}
+			if len(reports) != 1 || reports[0].Error() != tc.want || errors.Is(reports[0], private) {
+				t.Fatalf("expected one redacted %q diagnostic, got %v", tc.want, reports)
+			}
+			if op := core.OriginOf(NativeFailureContext(t.Context(), reports[0])).Operation; op != p.result.OperationID {
+				t.Fatalf("diagnostic op %q, want %q", op, p.result.OperationID)
+			}
+		})
 	}
 }
 

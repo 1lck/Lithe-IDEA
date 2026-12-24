@@ -220,13 +220,14 @@ func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui
 }
 
 // discardListResults drops what was read for the active list: the selection, the running message
-// generation, a generated message waiting for the user's word, and a diff still being read. A
+// generation or plugin action, a message waiting for the user's word, and a diff still being read. A
 // diff tab that was loading reads again, so its answer comes from the state the new list shows
 // and the answer for the old one is never applied (loadDiff drops it by its generation).
 func (a *App) discardListResults(p *project) {
 	p.lists.clearSelection()
 	a.cancelCommitGeneration(p)
 	p.commit.ai.pending, p.commit.ai.hasPending = "", false
+	p.commit.action.stop()
 	for _, t := range p.diffs.list {
 		if t.loading {
 			a.loadDiff(p, t)

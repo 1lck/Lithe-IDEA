@@ -1,0 +1,54 @@
+{
+  "id": "plugin-commit-actions",
+  "area": "扩展",
+  "group": "插件与主题",
+  "capability": "插件在提交信息旁边提供按钮，按已暂存的更改写提交信息。",
+  "owner": "Extensions",
+  "verification": "用合成插件核对：没有暂存更改时按钮禁用并说明原因；空输入框直接填入，已有文字先询问；暂存更改变化后拒绝旧信息并提示重试；运行中可以取消，失败显示插件的说明；多变更列表只读取当前列表；多于三个按钮时其余进入菜单。",
+  "notes": "按钮来自清单 ui.commitActions，点击时启动后端并调用声明的函数，返回值由 Core plugins.commitActions.decode 检查。lithe/host/git/stagedChanges 由 Core git.stagedChanges 回答，差异有上限，文件名像密钥的文件不带内容；返回的 token 在填写前核对，对不上就不使用。提交开始或切换变更列表时停止正在运行的动作。只在项目自己的提交区域显示，关联工作树的提交区域、远程工作区和安全模式没有这些按钮。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_commit_actions.go",
+      "desktop/internal/core/plugin_commit_actions_test.go",
+      "desktop/internal/pluginservice/commitactions.go",
+      "desktop/internal/pluginservice/hostworkflow.go",
+      "desktop/internal/pluginservice/hostworkflow_test.go",
+      "desktop/internal/workbench/plugin_commit_actions.go",
+      "desktop/internal/workbench/plugin_commit_actions_view.go",
+      "desktop/internal/workbench/plugin_commit_actions_test.go",
+      "desktop/internal/workbench/plugin_commit_actions_visual_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_commit_actions.go",
+      "desktop/internal/core/plugin_commit_actions_test.go",
+      "desktop/internal/pluginservice/commitactions.go",
+      "desktop/internal/pluginservice/hostworkflow.go",
+      "desktop/internal/pluginservice/hostworkflow_test.go",
+      "desktop/internal/workbench/plugin_commit_actions.go",
+      "desktop/internal/workbench/plugin_commit_actions_view.go",
+      "desktop/internal/workbench/plugin_commit_actions_test.go",
+      "desktop/internal/workbench/plugin_commit_actions_visual_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/core/plugin_commit_actions.go",
+      "desktop/internal/core/plugin_commit_actions_test.go",
+      "desktop/internal/pluginservice/commitactions.go",
+      "desktop/internal/pluginservice/hostworkflow.go",
+      "desktop/internal/pluginservice/hostworkflow_test.go",
+      "desktop/internal/workbench/plugin_commit_actions.go",
+      "desktop/internal/workbench/plugin_commit_actions_view.go",
+      "desktop/internal/workbench/plugin_commit_actions_test.go",
+      "desktop/internal/workbench/plugin_commit_actions_visual_test.go"
+    ]
+  }
+}

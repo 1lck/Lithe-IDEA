@@ -24,6 +24,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
@@ -69,7 +70,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		GitExecution: appGitExecution{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.
 		SettingsError: func(operation string, err error) {
-			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
+			(settingsToolchains{app: a}).recordFailure(pluginview.NativeFailureContext(context.Background(), err), operation, err)
 		},
 		SettingsNavigation: navigation,
 		SettingsPages: func(ctx context.Context, language i18n.Language) ([]core.SettingsPage, error) {
@@ -181,6 +182,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		NativeTrusted: a.nativeTrusted,
 		RevokeNativeTrust: func(id string) {
 			a.post(func(a *App) { a.revokeNativeTrust(id) })
+		},
+		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setNativeExecution(id, mode) })
 		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
@@ -368,7 +372,7 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			if a.plugins == nil {
 				return nil, errors.New("plugin service unavailable")
 			}
-			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, terminalOwnProcess, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, func(patch json.RawMessage) nativeplugin.TerminalStatus {
 				if err := onUpdate(patch); errors.Is(err, context.Canceled) {
 					return nativeplugin.TerminalGone
 				} else if err != nil {

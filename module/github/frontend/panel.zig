@@ -2355,7 +2355,9 @@ fn body(ctx: c.VivaCtx, raw: ?*anyopaque) callconv(.c) Status {
     }
     const sub_list = m.kind == .files or m.kind == .checks;
     const repo_list = m.view == .repository and m.selected == null and m.parent == 0 and !sub_list;
-    const list_controls = m.selected == null and !sub_list;
+    // Before account restoration an editor has no selection yet. Only the
+    // sidebar owns list search: Viva rejects a second page-wide shortcut.
+    const list_controls = m.editor_number == 0 and m.selected == null and !sub_list;
     if (list_controls and u.shortcut(30, "f")) {
         u.s.search_open = true;
         u.s.focus_search = true;

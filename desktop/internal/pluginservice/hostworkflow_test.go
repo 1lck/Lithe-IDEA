@@ -20,9 +20,11 @@ type workflowWindow struct {
 	progress    ProgressUpdate
 	released    []string
 	views       []PluginViewRequest
+	shown       []string
 	generated   []AIGenerateRequest
 	answer      string
 	answerErr   error
+	staged      []int
 	blockOutput bool
 	entered     chan struct{}
 }
@@ -40,12 +42,33 @@ func (w *workflowWindow) OpenPluginView(_ context.Context, _ string, request Plu
 	w.mu.Unlock()
 	return nil
 }
+func (w *workflowWindow) ShowPluginToolWindow(_ context.Context, root, pluginID, windowID string) error {
+	return w.show(root, pluginID, windowID)
+}
+func (w *workflowWindow) ShowPluginWindow(_ context.Context, pluginID, windowID string) error {
+	return w.show("", pluginID, windowID)
+}
+func (w *workflowWindow) show(root, pluginID, windowID string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.shown = append(w.shown, root+"|"+pluginID+"|"+windowID)
+	return w.answerErr
+}
 func (w *workflowWindow) GenerateAI(_ context.Context, _ string, request AIGenerateRequest) (string, error) {
 	w.mu.Lock()
 	w.generated = append(w.generated, request)
 	answer, err := w.answer, w.answerErr
 	w.mu.Unlock()
 	return answer, err
+}
+func (w *workflowWindow) StagedChanges(_ context.Context, _ string, maximumCharacters int) (json.RawMessage, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.staged = append(w.staged, maximumCharacters)
+	if w.answerErr != nil {
+		return nil, w.answerErr
+	}
+	return json.RawMessage(`{"repositories":[],"token":"t"}`), nil
 }
 func (w *workflowWindow) UpdateOutput(ctx context.Context, _ string, _ OutputUpdate) error {
 	if w.blockOutput {
@@ -278,5 +301,72 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	window.mu.Unlock()
 	if _, refusal = respond(t, service, "a", "ai/generate", string(generate)); refusal == nil || refusal.Code != CodeFailed || strings.Contains(refusal.Message, "Summarize the selection.") {
 		t.Fatalf("failed generation = %+v", refusal)
+	}
+}
+
+// lithe/host/window/showView names a tool window with its workspace and a window of the application
+// without one. Core refuses every other combination before the window sees the request.
+func TestWorkflowShowViewDispatch(t *testing.T) {
+	window := &workflowWindow{}
+	service, workspace, _ := workflowService(t, window)
+	service.Host.Running("a").manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.palette","title":"Palette"}],"windows":[{"id":"dev.lithe.test.workflow.manager","title":"Manager"}]}}`)
+	if granted := pluginhost.GrantServices([]string{"lithe/host/window/showView"}, hostAPICatalog(t), service.HostServices); len(granted) != 1 {
+		t.Fatalf("granted = %v", granted)
+	}
+	show := func(params map[string]any) (string, *pluginhost.Failure) {
+		result, refusal := respond(t, service, "a", "window/showView", string(mustMarshal(params)))
+		return string(result), refusal
+	}
+	palette, manager := "dev.lithe.test.workflow.palette", "dev.lithe.test.workflow.manager"
+	for _, params := range []map[string]any{
+		{"context": workspace.ContextRef, "viewID": palette},
+		{"viewID": manager},
+	} {
+		if result, refusal := show(params); refusal != nil || result != `{"shown":true}` {
+			t.Fatalf("showView %v = %s %+v", params, result, refusal)
+		}
+	}
+	if want := workspace.Path + "|a|" + palette + ",|a|" + manager; strings.Join(window.shown, ",") != want {
+		t.Fatalf("shown = %v, want %s", window.shown, want)
+	}
+	for _, params := range []map[string]any{
+		{"viewID": palette},
+		{"context": workspace.ContextRef, "viewID": manager},
+		{"viewID": "dev.lithe.test.other.manager"},
+	} {
+		if _, refusal := show(params); refusal == nil || refusal.Code != CodeInvalidParams {
+			t.Fatalf("showView %v = %+v", params, refusal)
+		}
+	}
+	window.answerErr = &HostError{Code: CodeNotFound, Message: "The plugin does not declare that window."}
+	if _, refusal := show(map[string]any{"viewID": manager}); refusal == nil || refusal.Code != CodeNotFound {
+		t.Fatalf("a window the workbench cannot show = %+v", refusal)
+	}
+}
+
+// lithe/host/git/stagedChanges passes the caller's bound to the window and its answer back as it
+// is; a bound outside the contract's range never reaches it.
+func TestWorkflowStagedChangesDispatch(t *testing.T) {
+	window := &workflowWindow{}
+	service, workspace, _ := workflowService(t, window)
+	granted := pluginhost.GrantServices([]string{"lithe/host/git/stagedChanges"}, hostAPICatalog(t), service.HostServices)
+	if strings.Join(granted, ",") != "lithe/host/git/stagedChanges" {
+		t.Fatalf("granted = %v", granted)
+	}
+	for _, extra := range []string{``, `,"maximumCharacters":5000`} {
+		result, refusal := respond(t, service, "a", "git/stagedChanges", `{`+contextJSONOf(workspace)+extra+`}`)
+		if refusal != nil || string(result) != `{"repositories":[],"token":"t"}` {
+			t.Fatalf("staged changes%s = %s %+v", extra, result, refusal)
+		}
+	}
+	if len(window.staged) != 2 || window.staged[1] != 5000 {
+		t.Fatalf("bounds = %v", window.staged)
+	}
+	if _, refusal := respond(t, service, "a", "git/stagedChanges", `{`+contextJSONOf(workspace)+`,"maximumCharacters":1}`); refusal == nil || refusal.Code != CodeInvalidParams || len(window.staged) != 2 {
+		t.Fatalf("a bound out of range = %+v, bounds %v", refusal, window.staged)
+	}
+	window.answerErr = &HostError{Code: codeAuthorityUnsupported, Message: "The workspace is not on this computer."}
+	if _, refusal := respond(t, service, "a", "git/stagedChanges", `{`+contextJSONOf(workspace)+`}`); refusal == nil || refusal.Code != codeAuthorityUnsupported {
+		t.Fatalf("remote workspace = %+v", refusal)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
@@ -341,7 +342,7 @@ func TestMain(m *testing.M) {
 	if prompt, helper := core.GitAskPassRequest(os.Args); helper {
 		os.Exit(core.GitAskPass(prompt))
 	}
-	if maybeRunBuildProbeHelper() {
+	if maybeRunBuildProbeHelper() || processguesttest.Run() {
 		return
 	}
 	if marker := os.Getenv(syntheticWorkbenchInterpMarkerEnv); marker != "" && len(os.Args) == 2 && os.Args[1] == "--version" {

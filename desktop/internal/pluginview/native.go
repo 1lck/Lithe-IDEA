@@ -36,6 +36,24 @@ type NativeOptions struct {
 	Go        func(func())
 }
 
+// nativeInitializationError deliberately has no cause: the loader and the
+// plugin may include private data in their errors.
+type nativeInitializationError struct {
+	op, message string
+}
+
+func (e nativeInitializationError) Error() string { return e.message }
+
+// NativeFailureContext links a first-frame diagnostic to its nativeView/open
+// result without changing the origin of unrelated failures.
+func NativeFailureContext(ctx context.Context, err error) context.Context {
+	var failure nativeInitializationError
+	if errors.As(err, &failure) {
+		return core.WithOrigin(ctx, core.Origin{Operation: failure.op})
+	}
+	return ctx
+}
+
 type nativeSession interface {
 	View() error
 	Find() bool
@@ -64,6 +82,7 @@ type Native struct {
 	load                    *nativeLoad
 	session                 nativeSession
 	checked, failed, closed bool
+	isolated                bool // failed because the library may not run in this process
 	consentOpen, dismissed  bool
 	copied                  string
 	consentScrolls          [2]consentScroll
@@ -98,7 +117,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 	o := v.opts
 	ctx, cancel := context.WithCancel(o.Context)
 	load := &nativeLoad{ctx: ctx, cancel: cancel, attempt: core.StartPluginAttempt(o.Source.PluginID, core.OperationNativeViewOpen, "")}
-	v.load, v.failed = load, false
+	v.load, v.failed, v.isolated = load, false, false
 	v.consentOpen, v.dismissed, v.copied = false, false, ""
 	v.resetConsentScrolls()
 	o.Go(func() {
@@ -111,7 +130,7 @@ func (v *Native) authorize(mode pluginservice.NativeConsent) {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
-				Wake: o.Wake, Invoke: admission.Invoke, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
+				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
 		load.mu.Lock()
@@ -225,10 +244,17 @@ func (v *Native) frame() {
 		})
 	}
 	if result, ok := load.attempt.Ended(load.ctx, stage, err); ok {
+		if result.Stage == core.StageInitialize && v.opts.Failed != nil {
+			surface := "native view"
+			if v.opts.EditorTitle != "" {
+				surface = "native editor"
+			}
+			v.opts.Failed(nativeInitializationError{op: result.OperationID, message: surface + ": " + nativeplugin.InitializationStep(err)})
+		}
 		v.opts.Go(func() { v.opts.Host.RecordOperation(context.WithoutCancel(load.ctx), result) })
 	}
 	if err != nil {
-		v.failed = true
+		v.failed, v.isolated = true, errors.Is(err, nativeplugin.ErrIsolated)
 		reopen()
 		v.retire()
 		v.opts.Wake()

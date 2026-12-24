@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolicons"
@@ -59,13 +60,26 @@ func pluginToolIcon(host string) *gfx.Icon {
 // with the containing control without reading files while painting.
 func (a *App) chromeItemIcon(i int) *gfx.Icon {
 	it := &a.chrome.catalog[i]
-	if tool := it.tool; tool != nil && tool.Icon.Path != "" {
-		if found, ok := a.pluginIcons.Lookup(tool.PluginID, tool.Icon); ok {
-			icon := found.For(a.colors.Dark)
-			return &icon
+	if tool := it.tool; tool != nil {
+		if icon := a.pluginPackageIcon(tool.PluginID, tool.Icon); icon != nil {
+			return icon
 		}
 	}
 	return it.icon
+}
+
+// pluginPackageIcon is the package icon a plugin's contribution declares, for the current theme;
+// nil when it declares none or the reload worker could not read it.
+func (a *App) pluginPackageIcon(pluginID string, declaration pluginicons.Declaration) *gfx.Icon {
+	if declaration.Path == "" {
+		return nil
+	}
+	found, ok := a.pluginIcons.Lookup(pluginID, declaration)
+	if !ok {
+		return nil
+	}
+	icon := found.For(a.colors.Dark)
+	return &icon
 }
 
 // pluginItems is the built-in catalog followed by an item for each plugin tool window, then
@@ -119,11 +133,15 @@ func samePluginItem(a, b *item) bool {
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
 		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
-		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) &&
+		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) && sameProcessView(a.ProcessView, b.ProcessView) &&
 		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
 
 func sameNativeView(a, b *core.PluginNativeView) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
+}
+
+func sameProcessView(a, b *core.PluginProcessView) bool {
 	return a == b || (a != nil && b != nil && *a == *b)
 }
 
@@ -149,6 +167,7 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	a.chrome.setItems(items)
 	a.closeStalePluginPages()
 	a.closeStalePluginViewTabs()
+	a.closeStaleProcessViews()
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	layout, _, err := a.kernel.ReduceChromeLayout(ctx, a.chrome.coreItems, restated, core.NormalizeChrome())

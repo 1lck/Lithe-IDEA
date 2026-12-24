@@ -4,12 +4,12 @@ package nativeplugin
 
 import (
 	"context"
-	"errors"
+	"fmt"
 )
 
 const terminalProcessSupported = false
 
-var errTerminalProcess = errors.New("nativeplugin: a terminal cannot run in its own process in a build without cgo")
+var errTerminalProcess = fmt.Errorf("%w, which a build without cgo does not have", ErrIsolated)
 
 func openTerminalProcess(context.Context, TerminalOptions) (OpenedTerminal, error) {
 	return nil, errTerminalProcess

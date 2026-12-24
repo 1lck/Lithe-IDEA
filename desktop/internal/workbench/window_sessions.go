@@ -166,6 +166,9 @@ func (s *windowSessions) config() app.Config {
 	window.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
 		return timedEvent(meter, shown().OnFileDrop, event)
 	}
+	window.OnAccess = func(request app.AccessRequest) gfx.EventResult {
+		return timedEvent(meter, shown().OnAccess, request)
+	}
 	window.OnWake = func() {
 		meter.begin(false)
 		defer meter.end()
@@ -264,6 +267,7 @@ func (s *windowSessions) config() app.Config {
 		if ai := s.list[0].aiWindow; ai != nil {
 			ai.Close()
 		}
+		s.list[0].pluginWindows.Close()
 	}
 	return window
 }
@@ -334,6 +338,7 @@ func (s *windowSessions) activate(a *App) {
 			}
 		}
 	}
+	left.endProcessViews()
 	if lost := s.of(left).OnFocusLost; lost != nil {
 		lost()
 	}

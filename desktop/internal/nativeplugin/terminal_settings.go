@@ -20,10 +20,9 @@ type TerminalSettingsOptions struct {
 	Check  func() error
 	Update func(json.RawMessage) TerminalStatus
 	Wake   func()
-	// Executable is the running desktop's own. With it the library runs in a process
-	// started from it where the platform has one, as TerminalOptions says. Wake then
-	// has to be worker-safe.
-	Executable string
+	// Execution decides which page OpenTerminalSettings opens. Wake has to be
+	// worker-safe for an Isolated one.
+	Execution Execution
 }
 
 // OpenedTerminalSettings is a settings page wherever its library runs. After opening,
@@ -65,10 +64,10 @@ func OpenTerminalSettings(ctx context.Context, o TerminalSettingsOptions) (Opene
 	if o.Update == nil {
 		return nil, errors.New("nativeplugin: missing terminal settings update callback")
 	}
-	if o.Executable != "" && terminalProcessSupported {
+	if o.Execution.Mode == Isolated {
 		return openTerminalSettingsProcess(ctx, o)
 	}
-	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256})
+	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}

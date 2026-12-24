@@ -22,6 +22,9 @@ func interfaceFacts() []PluginFacts {
 		{ID: "dev.lithe.test.mixed", Name: "Mixed Panels", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk,
 			Interfaces:   []string{PluginInterfaceNative, PluginInterfaceWeb, PluginInterfaceView},
 			Capabilities: []PluginCapability{{Kind: CapabilityToolWindow, ID: "mixed", Title: "Mixed"}}},
+		{ID: "dev.lithe.test.own", Name: "Own Process", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk,
+			Interfaces:   []string{PluginInterfaceProcess},
+			Capabilities: []PluginCapability{{Kind: CapabilityWindow, ID: "manager", Title: "Manager"}}},
 		{ID: "dev.lithe.test.page", Name: "Page Panel", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk,
 			Interfaces:   []string{PluginInterfaceWeb},
 			Capabilities: []PluginCapability{{Kind: CapabilityToolWindow, ID: "page", Title: "Page"}}},
@@ -56,8 +59,9 @@ var interfaceFilters = []struct {
 	token         string
 	want          []string
 }{
-	{installedByKind, installedInterface, "ui", []string{"Library Panel", "Mixed Panels", "Page Panel", "Settings Page", "Terminal Provider", "Text Notes"}},
+	{installedByKind, installedInterface, "ui", []string{"Library Panel", "Mixed Panels", "Own Process", "Page Panel", "Settings Page", "Terminal Provider", "Text Notes"}},
 	{installedByInterface, installedNativeUI, "native", []string{"Library Panel", "Mixed Panels", "Terminal Provider"}},
+	{installedByInterface, installedProcessUI, "process", []string{"Own Process"}},
 	{installedByInterface, installedWebView, "webview", []string{"Mixed Panels", "Page Panel"}},
 	{installedByInterface, installedDeclarativeUI, "declarative", []string{"Mixed Panels", "Settings Page"}},
 }

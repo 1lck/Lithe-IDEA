@@ -127,7 +127,15 @@ type WorkflowHost interface {
 	OpenPreview(context.Context, string, PreviewRequest) (PreviewResult, error)
 	ShowTextDiff(context.Context, string, DiffRequest) error
 	OpenPluginView(context.Context, string, PluginViewRequest) error
+	// ShowPluginToolWindow opens a tool window the plugin declares in the window of root, or
+	// raises it; ShowPluginWindow does so with a window of the application. Core has checked
+	// that the plugin's manifest declares it.
+	ShowPluginToolWindow(ctx context.Context, root, pluginID, windowID string) error
+	ShowPluginWindow(ctx context.Context, pluginID, windowID string) error
 	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
+	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
+	// workspace would commit; zero maximumCharacters is Core's default.
+	StagedChanges(ctx context.Context, root string, maximumCharacters int) (json.RawMessage, error)
 	UpdateOutput(context.Context, string, OutputUpdate) error
 	UpdateProgress(context.Context, string, ProgressUpdate) error
 	UpdateStatus(context.Context, string, StatusUpdate) error
@@ -175,14 +183,15 @@ type workflowResources struct {
 
 func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) error {
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
-	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWorkflow(ctx, host, kernel, name, params)
 		}
 		register := s.HostServices.Register
-		if strings.HasPrefix(method, "window/") {
+		// The other window methods wait for the user's answer.
+		if method == "window/showQuickPick" || method == "window/showInputBox" {
 			register = s.HostServices.RegisterUserChoice
 		}
 		if err := register(pluginhost.MethodPrefix+method, handler); err != nil {
@@ -228,12 +237,13 @@ type workflowParams struct {
 	Body                 string                     `json:"body"`
 	TimeoutMilliseconds  int                        `json:"timeoutMilliseconds"`
 	MaximumResponseBytes int                        `json:"maximumResponseBytes"`
+	MaximumCharacters    int                        `json:"maximumCharacters"`
 	Types                []core.PluginDirectoryType `json:"types"`
 	Marks                []core.PluginDirectoryMark `json:"marks"`
 }
 
 func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel workflowKernel, method string, raw json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
-	_, session, refusal := s.buildCaller(ctx)
+	caller, session, refusal := s.buildCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -249,7 +259,14 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		return nil, workflowFailure(err)
 	}
 	p := prepared.Params
-	caller, workspace, refusal := s.workspaceRequest(ctx, p.Context)
+	if method == "window/showView" && p.Context == (ContextRef{}) {
+		// Core let the request through without a context, so it names a window of the application.
+		if err := host.ShowPluginWindow(ctx, caller.PluginID, p.ViewID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"shown": true})
+	}
+	_, workspace, refusal := s.workspaceRequest(ctx, p.Context)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -301,6 +318,11 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return marshalResult(map[string]any{"selectedIDs": result.IDs})
 		}
 		return marshalResult(map[string]any{"value": result.Value})
+	case "window/showView":
+		if err := host.ShowPluginToolWindow(ctx, root, caller.PluginID, p.ViewID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"shown": true})
 	case "preview/openMarkdown", "preview/openHTML":
 		request := PreviewRequest{PluginID: caller.PluginID, Owner: caller.SessionID + ":" + workspace.ContextID, ID: p.ID, Title: p.Title, Text: p.Text, Kind: strings.TrimPrefix(method, "preview/open"), Presentation: p.Presentation, Range: p.Range}
 		if p.Resource != nil {
@@ -331,6 +353,12 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]string{"text": text})
+	case "git/stagedChanges":
+		snapshot, err := host.StagedChanges(ctx, root, p.MaximumCharacters)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return snapshot, nil
 	case "views/refresh":
 		if !s.refreshView(caller, workspace.ContextID, p.Instance) {
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")

@@ -9,6 +9,9 @@ import (
 // fileDrop routes files dropped on the window. The start screen opens a dropped folder as a
 // project; with a project open, files dropped on a terminal are typed into it.
 func (a *App) fileDrop(event gfx.FileDropEvent) gfx.EventResult {
+	if a.processViewDrop(event) {
+		return gfx.EventResult{Handled: true}
+	}
 	if a.documentOnly {
 		if result, handled := a.terminalFileDrop(event); handled {
 			return result

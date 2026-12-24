@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
@@ -39,7 +40,7 @@ func terminalTestExt() string {
 	return map[string]string{"darwin": ".dylib", "linux": ".so", "windows": ".dll"}[runtime.GOOS]
 }
 
-func installTerminal(t *testing.T, s *Service, id string, image []byte, bundled bool) nativeFixture {
+func installTerminal(t *testing.T, s *Service, id string, image []byte, bundled bool, changes ...func(map[string]any, core.PluginNativeView)) nativeFixture {
 	t.Helper()
 	ctx := t.Context()
 	declaration := fixtureDeclaration(t, "ui/native-terminal.plugin.json", id)
@@ -48,6 +49,9 @@ func installTerminal(t *testing.T, s *Service, id string, image []byte, bundled 
 	provider["nativeView"] = view
 	if !bundled {
 		declaration["vendor"].(map[string]any)["signatureRequirement"] = "none"
+	}
+	for _, change := range changes {
+		change(declaration, view)
 	}
 	f := nativeFixture{service: s, approvals: plugintrust.New(s.preferences), source: NativeSource{
 		PluginID: id, Version: "1.0.0", Package: t.TempDir(), Surface: "terminalProvider:" + id + ".main",
@@ -323,6 +327,123 @@ func TestTerminalProviderBindingFailureAndCancellation(t *testing.T) {
 	}
 }
 
+// A terminal's tabs, its settings page and a tool window that uses the same library get one
+// answer: with the trial on none of them maps it into this process, and the tool window, which
+// cannot run elsewhere yet, is refused instead.
+func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
+	const id = "org.example.shared"
+	image := terminalImage(t, id)
+	s := openBundleService(t, t.TempDir())
+	f := installTerminal(t, s, id, image, true, func(manifest map[string]any, view core.PluginNativeView) {
+		manifest["activationEvents"] = append(manifest["activationEvents"].([]any), "onView:"+id+".panel")
+		manifest["ui"].(map[string]any)["toolWindows"] = []any{
+			map[string]any{"id": id + ".panel", "title": "Panel", "placement": "right", "nativeView": view},
+		}
+	})
+	panel := f.source
+	panel.Surface = "toolWindow:" + id + ".panel"
+	for _, isolated := range []bool{true, false} { // isolated first, while nothing has mapped the library
+		s.nativeTrial = nil
+		if isolated {
+			s.nativeTrial = []string{"terminalProvider"}
+		}
+		before := nativeplugin.Stats()
+		_, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions())
+		if err != nil || load == nil {
+			t.Fatalf("isolated %v: open terminal: %v", isolated, err)
+		}
+		if _, inside := load.terminal.(*nativeplugin.Terminal); inside == isolated {
+			t.Errorf("isolated %v: got %T", isolated, load.terminal)
+		}
+		settings, err := s.OpenTerminalSettings(t.Context(), id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil)
+		if err != nil {
+			t.Fatalf("isolated %v: open settings: %v", isolated, err)
+		}
+		if _, inside := settings.(*nativeplugin.TerminalSettings); inside == isolated {
+			t.Errorf("isolated %v: got %T", isolated, settings)
+		}
+		if err := errors.Join(settings.Close(), load.Close()); err != nil {
+			t.Error(err)
+		}
+		admission, err := s.ResolveNative(t.Context(), panel, NativeCheck)
+		if isolated {
+			if !errors.Is(err, nativeplugin.ErrIsolated) || admission.Execution != (nativeplugin.Execution{}) {
+				t.Errorf("a tool window got the terminal's library: %+v, %v", admission.Execution, err)
+			}
+			if after := nativeplugin.Stats(); after != before {
+				t.Errorf("the library reached this process: %+v, was %+v", after, before)
+			}
+		} else if err != nil || admission.Execution.Mode != nativeplugin.InProcess || nativeplugin.Stats().Mappings != before.Mappings+1 {
+			t.Errorf("in process: %+v, %v, %+v", admission.Execution, err, nativeplugin.Stats())
+		}
+	}
+}
+
+// The user's choice for a plugin wins over what automatic means, in both directions, and lasts
+// until the plugin is uninstalled. While it cannot be read, nothing runs: the user may have
+// isolated the plugin.
+func TestUserChoosesWhereATerminalLibraryRuns(t *testing.T) {
+	const id = "org.example.chosen"
+	s := openBundleService(t, t.TempDir())
+	installTerminal(t, s, id, terminalImage(t, id), true)
+	trial := []string{"terminalProvider"}
+	for _, tc := range []struct {
+		choice             core.NativeExecutionMode
+		trial              []string
+		automatic, applies core.NativeExecutionMode
+	}{
+		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated},
+		{core.NativeExecutionInProcess, trial, core.NativeExecutionIsolated, core.NativeExecutionInProcess},
+		{core.NativeExecutionAuto, trial, core.NativeExecutionIsolated, core.NativeExecutionIsolated},
+		{core.NativeExecutionAuto, nil, core.NativeExecutionInProcess, core.NativeExecutionInProcess},
+		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated}, // uninstalled with it
+	} {
+		s.nativeTrial = tc.trial
+		if err := s.SetNativeExecution(id, tc.choice); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := s.CurrentInstalled(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, err := s.NativeExecutions(t.Context(), entries)
+		if got := shown[id]; err != nil || got.Choice != tc.choice || got.Automatic != tc.automatic || len(got.Modes) != 2 {
+			t.Errorf("%+v: the page shows %+v, %v", tc, got, err)
+		}
+		_, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions())
+		if err != nil {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		if _, inside := load.terminal.(*nativeplugin.Terminal); inside != (tc.applies == core.NativeExecutionInProcess) {
+			t.Errorf("%+v: got %T", tc, load.terminal)
+		}
+		if err := load.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+
+	path := s.preferences.Path(pluginstate.ExecutionFileName)
+	recorded, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions()); err == nil || load != nil {
+		t.Errorf("a terminal opened while the choice could not be read: %v", err)
+	}
+	if err := os.WriteFile(path, recorded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Uninstall(t.Context(), id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := pluginstate.Executions(s.preferences); err != nil || len(left) != 0 {
+		t.Errorf("after the uninstall: %v, %v", left, err)
+	}
+}
+
 func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	ctx := t.Context()
 	const id = "org.example.settings"
@@ -339,17 +460,15 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	for _, ownProcess := range []bool{false, true} {
+	for _, trial := range [][]string{nil, {"terminalProvider"}} {
+		s.nativeTrial = trial
 		var gotPatch string
-		settings, err := s.OpenTerminalSettings(ctx, id, id+".main", ownProcess, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+		settings, err := s.OpenTerminalSettings(ctx, id, id+".main", func(patch json.RawMessage) nativeplugin.TerminalStatus {
 			gotPatch = string(patch)
 			return nativeplugin.TerminalOK
 		}, nil)
 		if err != nil || settings == nil {
 			t.Fatalf("OpenTerminalSettings: %v", err)
-		}
-		if _, inside := settings.(*nativeplugin.TerminalSettings); inside == ownProcess {
-			t.Fatalf("asked for an own process %v, got %T", ownProcess, settings)
 		}
 		if err := settings.Mount(); err != nil {
 			t.Fatalf("Mount: %v", err)
@@ -366,7 +485,7 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 			t.Fatalf("gotPatch = %q, want {\"scrollback\":2000}", gotPatch)
 		}
 	}
-	stale, err := s.OpenTerminalSettings(ctx, id, id+".main", false, func(json.RawMessage) nativeplugin.TerminalStatus {
+	stale, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus {
 		t.Error("stale update reached the settings owner")
 		return nativeplugin.TerminalOK
 	}, nil)
@@ -388,7 +507,7 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	if err != nil || len(providers) != 0 {
 		t.Fatalf("disabled plugin still listed: %+v, err = %v", providers, err)
 	}
-	if disabled, err := s.OpenTerminalSettings(ctx, id, id+".main", false, func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil); disabled != nil || !errors.Is(err, ErrBackendSuperseded) {
+	if disabled, err := s.OpenTerminalSettings(ctx, id, id+".main", func(json.RawMessage) nativeplugin.TerminalStatus { return nativeplugin.TerminalOK }, nil); disabled != nil || !errors.Is(err, ErrBackendSuperseded) {
 		t.Fatalf("opened settings for disabled plugin: %v, %v", disabled, err)
 	}
 }

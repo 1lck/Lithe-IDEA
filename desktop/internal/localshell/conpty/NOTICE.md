@@ -19,7 +19,6 @@ client of Lithe shipped the same binaries.
 | File | Package path | SHA-256 |
 | --- | --- | --- |
 | `win-x64/conpty.dll` | `runtimes/win-x64/native/conpty.dll` | `feeef341d891643c62d30b6b07800bc70f0bc148f44cb8c3bee84aa557ae805a` |
-| `win-arm64/conpty.dll` | `runtimes/win-arm64/native/conpty.dll` | `151a02355227710c20c9f8f1eaf68ac4668aa09cdc921adc7ec661804d8eb1bf` |
 | `x64/OpenConsole.exe` | `build/native/runtimes/x64/OpenConsole.exe` | `3d66b23d0a71bb8eed2b77edc8b9df9bf54ce6c8fb74c863a30e760997f80586` |
 | `arm64/OpenConsole.exe` | `build/native/runtimes/arm64/OpenConsole.exe` | `4313825a3ba634d113cc6ed3bc8ce735e3c19d360cecd985794787479469f91f` |
 
@@ -29,15 +28,15 @@ The `.nupkg` downloaded from nuget.org is SHA-256
 `conpty.dll` matches the program's architecture. `OpenConsole.exe` matches the Windows
 kernel's architecture, and `conpty.dll` looks for `x64\OpenConsole.exe`,
 `arm64\OpenConsole.exe` or `x86\OpenConsole.exe` beside itself (the layout of the
-package's MSBuild targets). An x64 client therefore also carries the arm64 console host,
-for x64 Lithe on Windows on ARM.
+package's MSBuild targets). Lithe for Windows is x64 only, and it also carries the arm64
+console host, for x64 Lithe on Windows on ARM.
 
 ## How the client uses them
 
 The files are compiled into the Windows executable (`go:embed` in this package, for
-windows/amd64 and windows/arm64), so the installation directory holds no ConPTY files and
-stays byte-identical to the release. On the first terminal start of a process, the
-client writes its architecture's set, with `LICENSE.txt`, to
+windows/amd64), so the installation directory holds no ConPTY files and stays
+byte-identical to the release. On the first terminal start of a process, the client writes
+the set, with `LICENSE.txt`, to
 `<user cache>\Lithe\conpty\<digest>\` (`%LocalAppData%\Lithe\conpty\...`), named by the
 digest of the set, and loads `conpty.dll` from there. A folder that already holds the same
 bytes is reused; a missing or different file is replaced atomically. If the folder cannot

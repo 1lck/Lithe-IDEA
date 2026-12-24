@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 )
 
@@ -21,8 +20,6 @@ type TerminalProviderOptions struct {
 	Stream    *nativeplugin.TerminalStream
 	Wake      func()
 	Emit      func(json.RawMessage) nativeplugin.TerminalStatus
-	// OwnProcess runs the library in a process of its own where the platform can.
-	OwnProcess bool
 
 	// GrantedFeatures is host policy, never a copy of row.Features.
 	GrantedFeatures  nativeplugin.TerminalFeatures
@@ -124,9 +121,9 @@ func (snapshot InstalledSnapshot) TerminalProviders() []TerminalProviderInfo {
 }
 
 // OpenTerminalSettings verifies admission for an enabled terminal provider
-// plugin and maps its native library for the Settings window off the UI thread,
-// with ownProcess in a process of its own where the platform can.
-func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID string, ownProcess bool, onUpdate func(json.RawMessage) nativeplugin.TerminalStatus, wake func()) (nativeplugin.OpenedTerminalSettings, error) {
+// plugin and loads its native library for the Settings window off the UI thread,
+// where its admission says.
+func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) nativeplugin.TerminalStatus, wake func()) (nativeplugin.OpenedTerminalSettings, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -159,12 +156,6 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 			if err != nil {
 				return nil, err
 			}
-			executable := ""
-			if ownProcess {
-				if executable, err = installedpackage.Executable(); err != nil {
-					return nil, err
-				}
-			}
 			key := s.preparationKey(pluginID)
 			generation := admission.generation
 			return nativeplugin.OpenTerminalSettings(ctx, nativeplugin.TerminalSettingsOptions{
@@ -176,7 +167,7 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 				Update:   onUpdate,
 				Wake:     wake,
 
-				Executable: executable,
+				Execution: admission.Execution,
 			})
 		}
 	}
@@ -307,16 +298,10 @@ func (s *Service) OpenTerminalProvider(ctx context.Context, o TerminalProviderOp
 		if err := load.check(); err != nil {
 			return denied, err
 		}
-		executable := ""
-		if o.OwnProcess {
-			if executable, err = installedpackage.Executable(); err != nil {
-				return denied, err
-			}
-		}
 		return nativeplugin.TerminalOptions{PluginID: source.PluginID, Package: source.Package,
 			Library: plan.NativeView.Library, SHA256: plan.NativeView.SHA256,
 			Selection:       nativeplugin.TerminalSelection{Provider: row.ProviderID, Variant: row.VariantID, Session: row.Session, Surface: row.Surface},
-			GrantedFeatures: o.GrantedFeatures, Stream: o.Stream, Wake: o.Wake, Emit: o.Emit, Executable: executable}, nil
+			GrantedFeatures: o.GrantedFeatures, Stream: o.Stream, Wake: o.Wake, Emit: o.Emit, Execution: current.Execution}, nil
 	}
 	result, terminal, err := nativeplugin.ResolveAndOpenTerminal(ctx, client, req, admit)
 	if err != nil {

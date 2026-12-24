@@ -79,7 +79,7 @@ func (p *panel) editor(t *testing.T, label string) *panel {
 	return openSurface(t, p.locale, p.dark, fmt.Sprintf("%s #%v · %s", kind, args["number"], strings.ToLower(args["repo"].(string))))
 }
 
-func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
+func newSurface(t *testing.T, locale string, dark bool, title string) *panel {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
@@ -126,6 +126,13 @@ func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
 			t.Error(err)
 		}
 	})
+	return p
+}
+
+func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
+	t.Helper()
+	p := newSurface(t, locale, dark, title)
+	var err error
 	theme := gfx.LightTheme()
 	if dark {
 		theme = gfx.DarkTheme()
@@ -592,6 +599,53 @@ func TestToolbarIconButtons(t *testing.T) {
 		} else if center < row-1 || center > row+1 {
 			t.Fatalf("toolbar icon button %q sits on another row: %.1f vs %.1f", label, center, row)
 		}
+	}
+}
+
+// A separate page per panel misses page-wide shortcut conflicts. Mount the
+// editor only after the sidebar has painted and retained its list shortcut.
+func TestEditorFirstFrameBesideSidebar(t *testing.T) {
+	for _, tc := range []struct{ label, kind string }{{"Issue", "issues"}, {"PR", "pulls"}} {
+		t.Run(tc.label, func(t *testing.T) {
+			side := newSurface(t, "en-US", false, "")
+			var editor *panel
+			page := ui.NewPage(ui.PageConfig{View: func() {
+				ui.Row().Fill().Children(func() {
+					ui.Column().Grow(1).Children(func() {
+						if editor != nil {
+							if err := editor.native.View(); err != nil {
+								t.Errorf("editor: %v (Viva: %v)", err, capi.LastError())
+							}
+						}
+					})
+					ui.Column().Width(360).FillHeight().Children(func() {
+						if err := side.native.View(); err != nil {
+							t.Errorf("sidebar: %v (Viva: %v)", err, capi.LastError())
+						}
+					})
+				})
+			}})
+			h, err := headless.Open(desktop.Configure(page, app.Config{Width: 1120, Height: 640}), nil, headless.Options{Strict: true})
+			check(t, err)
+			t.Cleanup(h.Close)
+			side.Session = h
+			side.answer(t, receive(t, side.requests), `{"login":"dev"}`, "")
+			side.answer(t, side.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+			editor = newSurface(t, "en-US", false, tc.label+" #73 · demo/repo")
+			editor.Session = h
+			check(t, h.Frame())
+			check(t, capi.LastError())
+			editor.answer(t, receive(t, editor.requests), `{"login":"dev"}`, "")
+			r := receive(t, editor.requests)
+			args := decode(t, r)
+			if r.name != "github.detail" || args["kind"] != tc.kind || args["number"] != float64(73) || args["repo"] != "demo/repo" {
+				t.Fatalf("unexpected editor request: %s %s", r.name, r.args)
+			}
+			editor.answer(t, r, detail, "Navigate the list with arrow keys.")
+			check(t, h.Keys("cmd+f"))
+			check(t, h.Frame())
+			side.expect(t, "Search issues and pull requests")
+		})
 	}
 }
 

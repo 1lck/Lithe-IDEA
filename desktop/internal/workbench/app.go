@@ -46,6 +46,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
@@ -776,7 +777,9 @@ type project struct {
 	layout savedProjectLayout
 	// pluginViews are the plugin views the project's tool windows show, by window (plugin_view.go).
 	pluginViews map[string]*pluginViewState
-	workflow    pluginWorkflowUI
+	// processViews are those a plugin draws in its own process (plugin_process_view.go).
+	processViews map[string]*processViewState
+	workflow     pluginWorkflowUI
 	// build is the Run tool window's provider-backed instances and output.
 	build buildState
 	// lspWatch tracks the project's shared watch subscription for active language servers.
@@ -995,6 +998,9 @@ type App struct {
 	// pluginCommands are the ui.commands of the enabled plugins, which the command palette offers
 	// (plugintools.go). Only the window thread reads or writes them.
 	pluginCommands []pluginservice.ToolCommand
+	// pluginCommitActions are the ui.commitActions of the enabled plugins, which the commit area
+	// offers (plugin_commit_actions.go). Only the window thread reads or writes them.
+	pluginCommitActions []pluginservice.CommitAction
 	// startupSweep is the start-up question about processes an earlier run left behind (startup_sweep.go).
 	startupSweep startupSweepState
 	// stopGraceRequest numbers the requests for Core's stop time, so only the latest is applied.
@@ -1272,6 +1278,12 @@ type App struct {
 	aiWindow     *aiwindow.Controller
 	aiAgents     *aiWindowAgents
 	aiWindowOpen func(page aiwindow.Page) error
+	// pluginWindows opens the windows plugins draw themselves (plugin_application_window.go), the first
+	// workbench's in every tab, and pluginWindowList are those the enabled plugins declare.
+	// pluginWindowOpen replaces how one opens, for tests.
+	pluginWindows    *pluginwindow.Controller
+	pluginWindowList []pluginservice.ApplicationWindow
+	pluginWindowOpen func(pluginservice.ApplicationWindow) error
 	// pendingResume is a session the AI management window asked to resume in this tab's
 	// project once it has opened.
 	pendingResume pendingAgentResume
@@ -1412,6 +1424,7 @@ func New(options Options) *App {
 		a.application, a.window, a.fullscreen = first.application, first.window, first.fullscreen
 		a.logSink, a.logs = first.logSink, first.logs
 		a.aiWindow, a.aiAgents = first.aiWindow, first.aiAgents
+		a.pluginWindows = first.pluginWindows
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
@@ -1424,6 +1437,7 @@ func New(options Options) *App {
 		a.invalidator = windowWake{invalidator: new(app.Invalidator)}
 		a.aiAgents = new(aiWindowAgents)
 		a.aiWindow = a.newAIWindow()
+		a.pluginWindows = a.newPluginWindows()
 	}
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
@@ -1705,6 +1719,7 @@ func (a *App) Run() error {
 	if a.aiWindow != nil {
 		a.aiWindow.Wait()
 	}
+	a.pluginWindows.Wait()
 	return err
 }
 
@@ -1813,6 +1828,7 @@ func (a *App) systemAppearanceChanged() {
 		if a.aiWindow != nil {
 			a.aiWindow.Invalidate()
 		}
+		a.pluginWindows.Invalidate()
 	})
 }
 
@@ -2039,6 +2055,7 @@ func (a *App) setLanguage(code string) {
 	if a.aiWindow != nil {
 		a.aiWindow.Invalidate()
 	}
+	a.pluginWindows.Invalidate()
 	a.saveSettings()
 }
 
@@ -2061,6 +2078,7 @@ func (a *App) setTheme(choice themeChoice) {
 	if a.aiWindow != nil {
 		a.aiWindow.Invalidate()
 	}
+	a.pluginWindows.Invalidate()
 	a.saveSettings()
 }
 
@@ -2371,6 +2389,7 @@ func (a *App) disposeProject(p *project) {
 	a.saveProjectLayout(p)
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
+	p.closeProcessViews(nil)
 	a.closePluginViewTabs(p)
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)
@@ -2456,4 +2475,5 @@ func (a *App) disposeProject(p *project) {
 	a.branchOrg = nil
 	a.branchOrgGen = nil
 	a.branchOrgProjectGen = nil
+	a.movePluginWindows()
 }

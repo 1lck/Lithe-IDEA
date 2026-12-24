@@ -61,18 +61,25 @@ func ResolveAndOpenTerminal(ctx context.Context, client *core.Client, req core.R
 		return result, nil, errors.New("nativeplugin: terminal approval does not match selected variant")
 	}
 	o.SelectedFeatures, o.RequiredFeatures = selected, required
-	if o.Executable != "" && o.Stream != nil && terminalProcessSupported {
+	t, err := openTerminal(ctx, o)
+	return result, t, err
+}
+
+// openTerminal opens the terminal the decision names or none.
+func openTerminal(ctx context.Context, o TerminalOptions) (OpenedTerminal, error) {
+	if o.Execution.Mode == Isolated && o.Stream != nil {
 		t, err := openTerminalProcess(ctx, o)
 		if err != nil {
-			return result, nil, err
+			return nil, err // not a nil *terminalProcess, which is a non-nil OpenedTerminal
 		}
-		return result, t, nil
+		return t, nil
 	}
+	// A managed terminal has no process of its own yet: its Isolated library is refused here.
 	t, err := OpenTerminal(ctx, o)
 	if err != nil {
-		return result, nil, err
+		return nil, err
 	}
-	return result, t, nil
+	return t, nil
 }
 
 // Unknown optional names remain in Core's result but confer no access.
@@ -98,4 +105,13 @@ func terminalFeatureMask(names []string) (TerminalFeatures, bool) {
 		}
 	}
 	return mask, known
+}
+
+// IsolableSurfaces lists the kinds of surfaces whose library this build can run in a process
+// of its own. A terminal provider's settings page goes with its terminals.
+func IsolableSurfaces() []string {
+	if terminalProcessSupported {
+		return []string{"terminalProvider"}
+	}
+	return nil
 }
