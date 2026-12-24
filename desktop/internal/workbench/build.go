@@ -1216,7 +1216,7 @@ func (a *App) buildModelWithInputs(ctx context.Context, p *project, instance bui
 			WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options,
 		})
 	case "command":
-		return a.commandModel(ctx, p, instance, kernel, feed, messages, resolved...)
+		return a.commandModelWithInputs(ctx, p, instance, kernel, feed, messages, inputCapture, resolved...)
 	default:
 		return a.providerModelWithInputs(ctx, p, instance, kernel, feed, messages, refresh, inputCapture, resolved...)
 	}
@@ -1229,10 +1229,18 @@ func (a *App) buildModelWithInputs(ctx context.Context, p *project, instance bui
 // buildCommandStage describes. feed, when set, is the load's Run window session, which shows the
 // command's log as it prints it.
 func (a *App) commandModel(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, resolved ...buildExecution) (core.BuildModel, error) {
+	return a.commandModelWithInputs(ctx, p, instance, kernel, feed, messages, buildModelInputCapture{}, resolved...)
+}
+
+func (a *App) commandModelWithInputs(ctx context.Context, p *project, instance buildInstance, kernel Kernel, feed *buildSyncFeed, messages i18n.BuildMessages, inputCapture buildModelInputCapture, resolved ...buildExecution) (core.BuildModel, error) {
 	attempt := core.StartPluginAttempt(instance.PluginID, core.OperationBuildModel, core.OriginOf(ctx).Operation)
 	fail := func(stage core.PluginStage, err error) (core.BuildModel, error) {
 		a.plugins.EndAttempt(ctx, attempt, stage, err)
 		return core.BuildModel{}, err
+	}
+	modelInputs, err := resolveBuildModelInputs(ctx, kernel, inputCapture)
+	if err != nil {
+		return fail(core.StagePlan, err)
 	}
 	state := buildStateDirectory(a.plugins.Root, p.root, instance)
 	if err := os.MkdirAll(state, 0o700); err != nil {
@@ -1256,9 +1264,13 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 		WorkspaceStateDirectory: state,
 		WorkspaceRoot:           p.root,
 		OutputFile:              outputFile,
+		ModelInputs:             modelInputs,
 		ProjectCodeAllowed:      p.trust.allowed(),
 	})
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return fail(core.StagePlan, errBuildModelInputsRevoked)
+		}
 		return fail(core.StagePlan, err)
 	}
 	if plan.Provider != nil {
@@ -1271,11 +1283,17 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 		execution, err = a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	}
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return fail(core.StageResolve, errBuildModelInputsRevoked)
+		}
 		return fail(core.StageResolve, err)
 	}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	toFile := plan.Output == "outputFile"
 	output, runErr := captureBuildProcess(ctx, execution.Executable, plan.Arguments, workingDirectory, applyToolchainSelection(plan.Environment, execution.selection()), !toFile, feed.logger())
+	if !inputCapture.isCurrent() {
+		return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
+	}
 	runErr = withBuildOutput(runErr, output.combined)
 	request := core.BuildDecodeModelRequest{WorkspaceRoot: p.root, Root: instance.Root, Options: instance.Options}
 	if toFile {
@@ -1285,7 +1303,13 @@ func (a *App) commandModel(ctx context.Context, p *project, instance buildInstan
 	}
 	model, decodeErr := kernel.DecodeBuildModel(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if decodeErr != nil {
+		if !inputCapture.isCurrent() {
+			return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
+		}
 		return fail(buildCommandStage(runErr), errors.Join(runErr, decodeErr))
+	}
+	if !inputCapture.isCurrent() {
+		return fail(buildCommandStage(runErr), errBuildModelInputsRevoked)
 	}
 	a.plugins.EndAttempt(ctx, attempt, buildCommandStage(runErr), runErr)
 	return model, runErr
@@ -1435,7 +1459,7 @@ func (a *App) providerModelWithInputs(ctx context.Context, p *project, instance 
 		}
 		return core.BuildModel{}, err
 	}
-	detachCancel := attachBuildProviderCancel(ctx, client, operation)
+	detachCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
 	defer detachCancel()
 	// The progress channel closes when the provider answered; Wait then returns at once.
 	for done := false; !done; {
@@ -1454,8 +1478,7 @@ func (a *App) providerModelWithInputs(ctx context.Context, p *project, instance 
 	if feed.stopRequested() || ctx.Err() != nil {
 		// The load was stopped or revoked, so the provider is asked to stop its work too.
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildStopTimeout)
-		// log-exempt: 取消尽力通知已结束或关闭的会话。
-		_ = client.Cancel(stop, operation)
+		a.cancelBuildProviderRequest(stop, p, client, operation)
 		cancel()
 	}
 	result, err := operation.Wait(ctx)
@@ -1521,6 +1544,10 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 			instance.modelLoading = false
 			instance.modelReloadPending = false
 			instance.modelStale = true
+			if !instance.modelLoaded {
+				p.runConfigs.pending = titleActionNone
+				p.runConfigs.pendingCurrentFile = titleActionNone
+			}
 			// log-exempt: 用户取消：共享构建模型输入已变化，静默丢弃过期模型结果。
 			return
 		}
@@ -2429,7 +2456,7 @@ func (a *App) debugProviderTarget(p *project, index int, projectID, targetID, ru
 			if err != nil {
 				return fail(err)
 			}
-			detachCancel := attachBuildProviderCancel(inputCtx, client, operation)
+			detachCancel := attachBuildProviderCancel(inputCtx, a, p, client, operation)
 			defer detachCancel()
 			result, err := operation.Wait(inputCtx)
 			if err != nil {
@@ -2607,7 +2634,7 @@ func (a *App) runBuildTargetWith(p *project, op *buildOperation, instance *build
 			}
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		detachCancel := attachBuildProviderCancel(inputCtx, client, operation)
+		detachCancel := attachBuildProviderCancel(inputCtx, a, p, client, operation)
 		a.post(func(a *App) { a.attachRequest(p, op, client, operation, false) })
 		// The provider builds before it answers; what it prints meanwhile, such as a compile
 		// error, is the run's console output, which the user reads when the preparation fails.
@@ -2810,7 +2837,7 @@ func (a *App) runProviderOperationWithInputs(ctx, prepare context.Context, p *pr
 		a.post(func(a *App) { a.finishBuildError(p, op, err) })
 		return
 	}
-	detachCancel := attachBuildProviderCancel(prepare, client, operation)
+	detachCancel := attachBuildProviderCancel(prepare, a, p, client, operation)
 	a.post(func(a *App) { a.attachRequest(p, op, client, operation, true) })
 	var diagOut buildDiagnosticOutput
 	result, sawProgress, err := a.awaitProviderOperation(prepare, p, op, operation, func(text string) {

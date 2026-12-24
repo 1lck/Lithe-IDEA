@@ -226,12 +226,24 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 		if i < len(current.captures) {
 			capture = current.captures[i]
 		}
-		execution, err := s.app.resolveBuildExecutableWithTools(ctx, current.kernel, current.project, instance, current.messages, nil)
+		boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, capture)
+		if bindErr != nil {
+			return result, bindErr
+		}
+		execution, err := s.app.resolveBuildExecutableWithTools(boundCtx, current.kernel, current.project, instance, current.messages, nil)
 		if err != nil {
+			releaseInputs()
+			if !capture.isCurrent() {
+				return result, errBuildModelInputsRevoked
+			}
 			return result, err
 		}
-		model, err := s.app.buildModelWithInputs(ctx, current.project, instance, current.kernel, nil, current.messages, refresh, capture, execution)
+		model, err := s.app.buildModelWithInputs(boundCtx, current.project, instance, current.kernel, nil, current.messages, refresh, capture, execution)
+		releaseInputs()
 		if err != nil {
+			if !capture.isCurrent() {
+				return result, errBuildModelInputsRevoked
+			}
 			return result, err
 		}
 		if !capture.isCurrent() {

@@ -441,15 +441,14 @@ func resolveBuildModelInputs(ctx context.Context, kernel Kernel, capture buildMo
 
 // attachBuildProviderCancel cancels an in-flight provider RPC whenever ctx is cancelled
 // (user stop, project close, or shared model input revocation).
-func attachBuildProviderCancel(ctx context.Context, client *buildprovider.Client, operation *buildprovider.Operation) func() {
+func attachBuildProviderCancel(ctx context.Context, a *App, p *project, client *buildprovider.Client, operation *buildprovider.Operation) func() {
 	if client == nil || operation == nil {
 		return func() {}
 	}
 	stop := context.AfterFunc(ctx, func() {
 		cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), buildStopTimeout)
 		defer cancel()
-		// log-exempt: 取消尽力通知已结束或关闭的会话。
-		_ = client.Cancel(cancelCtx, operation)
+		a.cancelBuildProviderRequest(cancelCtx, p, client, operation)
 	})
 	return func() { stop() }
 }
@@ -501,6 +500,7 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 		return
 	}
 	var unloadedAny bool
+	var canceledConsumerLoad bool
 	revokedIDs := make(map[string]bool)
 	for index := range p.build.instances {
 		inst := &p.build.instances[index]
@@ -508,8 +508,8 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 			continue
 		}
 		revokedIDs[inst.ID] = true
-		if inst.ModelSource == "" || inst.ModelSource == "static" || inst.ModelSource == "command" {
-			// Static and command models do not receive modelInputs during model loading;
+		if inst.ModelSource == "" || inst.ModelSource == "static" {
+			// Static models do not receive modelInputs during model loading;
 			// their provider deps, tests, operations, and native configs are still revoked below.
 			continue
 		}
@@ -523,6 +523,7 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 			inst.modelLoading = false
 			inst.modelReloadPending = false
 			inst.modelStale = true
+			canceledConsumerLoad = true
 		}
 		if inst.modelLoaded {
 			p.unloadBuildModel(inst)
@@ -548,13 +549,23 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 	}
 	if p.tests.running && (revokedIDs[p.tests.instanceID] || modelInputSlotsOverlap(p.tests.modelInputSlots, changedSlots)) {
 		p.tests.generation++
+		if op := p.tests.operation; op != nil {
+			op.stopped.Store(true)
+			op.stop()
+		}
 		if p.tests.cancel != nil {
 			cancel := p.tests.cancel
 			p.tests.cancel = nil
 			cancel()
 		}
+		p.tests.output.seal()
+		p.tests.operation = nil
 		p.tests.running = false
 		p.tests.stopping = false
+		p.tests.verdict = core.BuildTestVerdict{Outcome: "cancelled"}
+		p.tests.clearResults()
+		p.tests.status = a.text.Tests.Cancelled
+		a.completePluginTest(p, "cancelled")
 	}
 	if op := p.build.operation; op != nil && modelInputSlotsOverlap(op.modelInputSlots, changedSlots) {
 		a.stopOperation(p, op)
@@ -569,6 +580,9 @@ func (a *App) revokeModelInputConsumers(p *project, changedSlots []core.BuildMod
 	if unloadedAny {
 		a.refreshRunConfigurations(p)
 		a.settleTitleAction(p)
+	} else if canceledConsumerLoad {
+		p.runConfigs.pending = titleActionNone
+		p.runConfigs.pendingCurrentFile = titleActionNone
 	}
 }
 

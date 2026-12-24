@@ -130,9 +130,13 @@ func MarshalBuildModelForInput(model BuildModel) (json.RawMessage, error) {
 	for i, root := range model.ContentRoots {
 		contentRoots[i] = slices.Clone(root)
 	}
-	optionValues := model.OptionValues
-	if optionValues == nil {
-		optionValues = map[string][]string{}
+	optionValues := make(map[string][]string, len(model.OptionValues))
+	for key, values := range model.OptionValues {
+		if values == nil {
+			optionValues[key] = []string{}
+		} else {
+			optionValues[key] = slices.Clone(values)
+		}
 	}
 	wire := struct {
 		Projects              []BuildProject      `json:"projects"`

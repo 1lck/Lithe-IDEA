@@ -1,6 +1,7 @@
 package pluginservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -311,7 +312,7 @@ func declaredModelInputs(manifest json.RawMessage) (map[string]bool, map[string]
 		if system.ID == "" {
 			continue
 		}
-		if len(system.ModelSharing) > 0 && string(system.ModelSharing) != "null" {
+		if trimmed := bytes.TrimSpace(system.ModelSharing); len(trimmed) > 0 && string(trimmed) != "null" {
 			if sharing == nil {
 				sharing = make(map[string]bool)
 			}

@@ -159,11 +159,15 @@ func (a *App) performCurrentFileAction(p *project, action titleAction) {
 				s.findingEntrypoint = true
 				a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 					id, reused, err := a.selectOrSaveEntrypointConfiguration(ctx, p, kernel, *found, selectionReq)
-					cancelled := errors.Is(ctx.Err(), context.Canceled)
+					cancelled := errors.Is(ctx.Err(), context.Canceled) || !found.inputCapture.isCurrent()
 					return func(a *App) {
 						s.findingEntrypoint = false
-						// log-exempt: 用户取消：项目关闭或请求取消后没有入口需要启动。
+						// log-exempt: 用户取消：项目关闭、请求取消或共享输入变化后没有入口需要启动。
 						if cancelled {
+							return
+						}
+						if !found.inputCapture.isCurrent() {
+							// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期入口启动。
 							return
 						}
 						docChanged := p.selectedDocument(p.docs.group) != doc || doc.path != documentPath || doc.view.Revision() != revision
@@ -311,7 +315,7 @@ func (a *App) runEntrypoints(ctx context.Context, p *project, kernel Kernel, ins
 	if err != nil {
 		return nil, err
 	}
-	stopCancel := attachBuildProviderCancel(boundCtx, client, operation)
+	stopCancel := attachBuildProviderCancel(boundCtx, a, p, client, operation)
 	defer stopCancel()
 	result, err := operation.Wait(boundCtx)
 	if err != nil {

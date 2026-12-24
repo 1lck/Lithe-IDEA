@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
@@ -1113,5 +1114,282 @@ func TestModelInputsUnnegotiatedLitheBuildRejected(t *testing.T) {
 	inst := p.build.instances[consumerIdx]
 	if inst.modelLoaded || inst.modelError == "" {
 		t.Fatalf("expected unnegotiated litheBuild session to fail, got loaded=%v err=%q", inst.modelLoaded, inst.modelError)
+	}
+}
+
+func openEmptyProjectForModelInputTest(t *testing.T, h *harness) *project {
+	t.Helper()
+	workspace := t.TempDir()
+	runOnApp(t, h, func(a *App) {
+		a.openProjectWithTrust(workspace, false)
+	})
+	p := h.app.project
+	if p == nil {
+		t.Fatal("openProjectWithTrust opened no project")
+	}
+	awaitStateWithin(t, h, 30*time.Second, "empty project build loaded", func() bool {
+		return p.build.loaded
+	})
+	return p
+}
+
+func TestModelInputsStaticProducerWatchRefreshStaysReady(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := openEmptyProjectForModelInputTest(t, h)
+	runOnApp(t, h, func(a *App) {
+		p.build.instances = []buildInstance{{
+			BuildInstance: core.BuildInstance{
+				ID:            "static-producer",
+				PluginID:      miProducerID,
+				BuildSystemID: "source",
+				Root:          ".",
+				ModelSource:   "static",
+				Markers:       []string{"producer.marker"},
+			},
+			PluginID:    miProducerID,
+			System:      pluginservice.BuildSystemDeclaration{ModelSharing: true},
+			modelLoaded: true,
+		}}
+		p.build.syncWatchPaths = map[string]struct{}{"producer.marker": {}}
+		a.reloadAffectedBuildModels(p, []string{"producer.marker"}, nil, nil, nil, false)
+	})
+	inst := p.build.instances[0]
+	if inst.modelStale {
+		t.Fatal("static modelSharing producer became stale after watch refresh with pendingOptions == nil")
+	}
+	if got := producerInstanceInputState(inst); got != core.BuildModelInputStateReady {
+		t.Fatalf("producerInstanceInputState = %q, want %q", got, core.BuildModelInputStateReady)
+	}
+}
+
+func TestModelInputsReconcilePreservesModelCancelAndStale(t *testing.T) {
+	cancelFn := func() {}
+	baseOld := func(id, source, fp string, pending bool) buildInstance {
+		inst := buildInstance{
+			BuildInstance: core.BuildInstance{
+				ID:                id,
+				PluginID:          miConsumerID,
+				BuildSystemID:     "consumer",
+				Root:              ".",
+				ModelSource:       source,
+				OptionFingerprint: fp,
+			},
+			PluginID:     miConsumerID,
+			modelLoaded:  true,
+			modelLoading: true,
+			modelCancel:  cancelFn,
+			modelStale:   true,
+		}
+		if pending {
+			inst.pendingOptions = &core.BuildInstanceOptionState{OptionFingerprint: "pending"}
+		}
+		return inst
+	}
+	prev := []buildInstance{
+		baseOld("pending", "provider", "fp1", true),
+		baseOld("static", "static", "fp1", false),
+		baseOld("provider", "provider", "fp1", false),
+	}
+	next := []buildInstance{
+		{BuildInstance: core.BuildInstance{ID: "pending", PluginID: miConsumerID, BuildSystemID: "consumer", Root: ".", ModelSource: "provider", OptionFingerprint: "fp2"}, PluginID: miConsumerID},
+		{BuildInstance: core.BuildInstance{ID: "static", PluginID: miConsumerID, BuildSystemID: "consumer", Root: ".", ModelSource: "static", OptionFingerprint: "fp1"}, PluginID: miConsumerID},
+		{BuildInstance: core.BuildInstance{ID: "provider", PluginID: miConsumerID, BuildSystemID: "consumer", Root: ".", ModelSource: "provider", OptionFingerprint: "fp1"}, PluginID: miConsumerID},
+	}
+	merged, _, _ := reconcileBuildMarkerInstances(prev, next)
+	for _, inst := range merged {
+		if inst.modelCancel == nil {
+			t.Fatalf("reconcileBuildMarkerInstances dropped modelCancel for %s", inst.ID)
+		}
+		if !inst.modelStale {
+			t.Fatalf("reconcileBuildMarkerInstances dropped modelStale for %s", inst.ID)
+		}
+	}
+}
+
+func TestModelInputsReloadPluginBuildModelsNotifiesSharingSlot(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := openEmptyProjectForModelInputTest(t, h)
+	slot := core.BuildModelInputSlot{PluginID: miProducerID, BuildSystemID: "source"}
+	var boundCtx context.Context
+	var release func()
+	var beforeRev, afterRev uint64
+	runOnApp(t, h, func(a *App) {
+		p.build.selected = 1
+		p.build.instances = []buildInstance{
+			{
+				BuildInstance: core.BuildInstance{ID: "prod", PluginID: miProducerID, BuildSystemID: "source", Root: ".", ModelSource: "provider"},
+				PluginID:      miProducerID,
+				System:        pluginservice.BuildSystemDeclaration{ModelSharing: true},
+				modelLoaded:   true,
+			},
+			{
+				BuildInstance: core.BuildInstance{ID: "cons", PluginID: miConsumerID, BuildSystemID: "consumer", Root: ".", ModelSource: "provider"},
+				PluginID:      miConsumerID,
+				System:        pluginservice.BuildSystemDeclaration{ModelInputs: []core.BuildModelInputSlot{slot}},
+				modelLoading:  true,
+			},
+		}
+		capture := p.captureBuildModelInputs(p.build.instances[1])
+		var err error
+		boundCtx, release, _, err = bindBuildModelInputs(context.Background(), capture)
+		if err != nil {
+			t.Errorf("bindBuildModelInputs: %v", err)
+			return
+		}
+		beforeRev = p.buildModelInputRevision(p.build.instances[1])
+		a.reloadPluginBuildModels(p, miProducerID)
+		afterRev = p.buildModelInputRevision(p.build.instances[1])
+	})
+	if release != nil {
+		defer release()
+	}
+	if boundCtx == nil || boundCtx.Err() == nil {
+		t.Fatal("reloadPluginBuildModels did not cancel consumer lease bound to sharing producer")
+	}
+	if afterRev <= beforeRev {
+		t.Fatalf("reloadPluginBuildModels did not advance revision: before=%d after=%d", beforeRev, afterRev)
+	}
+	if p.build.instances[0].modelLoaded {
+		t.Fatal("expected producer model to be unloaded")
+	}
+}
+
+func TestModelInputsRevokeRunningTestAndPendingTitleAction(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	p := openEmptyProjectForModelInputTest(t, h)
+	slot := core.BuildModelInputSlot{PluginID: miProducerID, BuildSystemID: "source"}
+	var cancelCalled, releaseCalled bool
+	runOnApp(t, h, func(a *App) {
+		p.build.instances = []buildInstance{{
+			BuildInstance: core.BuildInstance{ID: "cons", PluginID: miConsumerID, BuildSystemID: "consumer", Root: ".", ModelSource: "provider"},
+			PluginID:      miConsumerID,
+			System:        pluginservice.BuildSystemDeclaration{ModelInputs: []core.BuildModelInputSlot{slot}},
+			modelLoading:  true,
+		}}
+		p.tests.running = true
+		p.tests.stopping = true
+		p.tests.instanceID = "cons"
+		p.tests.modelInputSlots = []core.BuildModelInputSlot{slot}
+		p.tests.operation = &testOperation{}
+		p.tests.cancel = func() { cancelCalled = true }
+		p.tests.release = func() { releaseCalled = true }
+		p.tests.output = newOutputBuffer(10, 1024)
+		p.tests.output.open = styledLine{text: "partial"}
+		p.runConfigs.pending = titleActionRun
+		p.runConfigs.pendingCurrentFile = titleActionDebug
+		a.notifyModelInputProducerChanged(p, slot)
+	})
+	if !cancelCalled || !releaseCalled {
+		t.Fatalf("expected cancel=%v and release=%v to both be called", cancelCalled, releaseCalled)
+	}
+	if p.tests.running || p.tests.stopping || p.tests.operation != nil {
+		t.Fatalf("test state not cleared: running=%v stopping=%v op=%v", p.tests.running, p.tests.stopping, p.tests.operation)
+	}
+	if len(p.tests.output.lines) != 1 || p.tests.output.lines[0].text != "partial" {
+		t.Fatalf("expected open test output line to be flushed by seal on revocation, got %+v", p.tests.output.lines)
+	}
+	if p.tests.verdict.Outcome != "cancelled" || p.tests.status != h.app.text.Tests.Cancelled {
+		t.Fatalf("unexpected test verdict/status: verdict=%+v status=%q", p.tests.verdict, p.tests.status)
+	}
+	if p.runConfigs.pending != titleActionNone || p.runConfigs.pendingCurrentFile != titleActionNone {
+		t.Fatalf("pending title actions not cleared: pending=%v pendingCurrentFile=%v", p.runConfigs.pending, p.runConfigs.pendingCurrentFile)
+	}
+}
+
+type miCommandModelSpyKernel struct {
+	*testKernel
+	gotModelInputs json.RawMessage
+	planErr        error
+	stopAfterPlan  error
+}
+
+func (k *miCommandModelSpyKernel) PlanBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, req core.BuildPlanRequest) (core.BuildPlan, error) {
+	k.gotModelInputs = slices.Clone(req.ModelInputs)
+	plan, err := k.testKernel.PlanBuildModel(ctx, manifest, buildSystemID, req)
+	k.planErr = err
+	if err != nil {
+		return core.BuildPlan{}, err
+	}
+	if k.stopAfterPlan != nil {
+		return core.BuildPlan{}, k.stopAfterPlan
+	}
+	return plan, nil
+}
+
+func TestModelInputsCommandModelForwardsSnapshot(t *testing.T) {
+	cmdManifest := `{
+		"schemaVersion": 0,
+		"id": "dev.lithe.test.command-consumer",
+		"displayName": "Command Consumer",
+		"version": "1.0.0",
+		"pluginAPIVersion": 0,
+		"requires": {"buildProviders": 0, "buildSystems": 0, "buildModelInputs": 0},
+		"vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+		"permissions": ["languageServer.launch", "process.build"],
+		"activationEvents": ["onBuildSystem:cmdcons"],
+		"languages": [],
+		"buildSystems": [{
+			"id": "cmdcons",
+			"displayName": "Command Consumer",
+			"detection": {"markers": ["cmdcons.marker"]},
+			"invocation": {"executables": [{"kind": "command", "command": "fixture-tool"}]},
+			"provider": {"launch": {"kind": "packaged", "path": "provider"}, "arguments": [], "executesProjectCode": false, "mayUseNetwork": false},
+			"model": {"source": "command", "arguments": [], "output": "stdout", "decoder": "litheBuildModel", "executesProjectCode": false, "mayUseNetwork": false},
+			"tasks": [{"id": "build", "displayName": "Build", "group": "build", "scopes": ["workspace"], "source": "provider", "arguments": []}],
+			"modelInputs": [{"pluginID": "dev.lithe.test.model-producer", "buildSystemID": "source"}]
+		}]
+	}`
+	installStubFixtureTool(t)
+	cmdExe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopErr := fmt.Errorf("stop after core plan accepted")
+	spy := &miCommandModelSpyKernel{testKernel: &testKernel{Client: core.NewClient()}, stopAfterPlan: stopErr}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       spy,
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Languages:    []string{"en-US"},
+	})
+	workspace := t.TempDir()
+	p := &project{root: workspace, ctx: context.Background()}
+	p.trust.codeAllowed.Store(true)
+	p.build.modelInputProducers = map[string]buildModelInputProducer{
+		miProducerID: {
+			pluginID:       miProducerID,
+			version:        "1.0.0",
+			manifest:       json.RawMessage(miProducerManifest),
+			sharingSystems: map[string]bool{"source": true},
+		},
+	}
+	consumerInst := buildInstance{
+		BuildInstance:    core.BuildInstance{ID: "cmdcons", PluginID: "dev.lithe.test.command-consumer", BuildSystemID: "cmdcons", Root: ".", ModelSource: "command"},
+		PluginID:         "dev.lithe.test.command-consumer",
+		Version:          "1.0.0",
+		Manifest:         json.RawMessage(cmdManifest),
+		PackageDirectory: t.TempDir(),
+		System: pluginservice.BuildSystemDeclaration{
+			ModelInputs: []core.BuildModelInputSlot{{PluginID: miProducerID, BuildSystemID: "source"}},
+		},
+	}
+	p.build.instances = []buildInstance{consumerInst}
+	capture := p.captureBuildModelInputs(consumerInst)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err = h.app.commandModelWithInputs(ctx, p, consumerInst, spy, nil, h.app.text.Build, capture, buildExecution{Executable: cmdExe})
+	if len(spy.gotModelInputs) == 0 {
+		t.Fatalf("commandModelWithInputs did not forward modelInputs to PlanBuildModel (err=%v)", err)
+	}
+	if spy.planErr != nil {
+		t.Fatalf("Core rejected PlanBuildModel for command model with modelInputs: %v", spy.planErr)
+	}
+	if _, decErr := core.DecodeBuildModelInputsSnapshot(spy.gotModelInputs); decErr != nil {
+		t.Fatalf("invalid forwarded modelInputs snapshot: %v", decErr)
 	}
 }

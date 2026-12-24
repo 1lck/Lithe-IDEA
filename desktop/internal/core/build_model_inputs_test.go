@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,6 +23,9 @@ func TestMarshalBuildModelForInputNormalizesNilFieldsAndPreservesMetadata(t *tes
 	raw, err := MarshalBuildModelForInput(BuildModel{
 		Projects: []BuildProject{{ID: "p1", Path: ".", Name: "root"}},
 		Targets:  []BuildTarget{{ID: "t1", ProjectID: "p1", Path: ".", Name: "app"}},
+		OptionValues: map[string][]string{
+			"empty": nil,
+		},
 		OptionExcludePrefixes: map[string]string{
 			"offline": "offline:",
 		},
@@ -39,8 +41,8 @@ func TestMarshalBuildModelForInputNormalizesNilFieldsAndPreservesMetadata(t *tes
 	if string(decoded["contentRoots"]) != "[]" {
 		t.Fatalf("contentRoots = %s, want []", decoded["contentRoots"])
 	}
-	if string(decoded["optionValues"]) != "{}" {
-		t.Fatalf("optionValues = %s, want {}", decoded["optionValues"])
+	if string(decoded["optionValues"]) != `{"empty":[]}` {
+		t.Fatalf(`optionValues = %s, want {"empty":[]}`, decoded["optionValues"])
 	}
 	if string(decoded["truncated"]) != "true" {
 		t.Fatalf("truncated = %s, want true", decoded["truncated"])
@@ -441,24 +443,20 @@ func TestBuildModelInputsForwardedAndTamperedRejected(t *testing.T) {
 		t.Fatal("expected DecodeBuildRunEntrypoints without modelInputs to fail")
 	}
 
-	// Missing, extra-slot, and tampered snapshots are rejected.
-	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root}); err == nil {
+	// Missing, extra-slot, unknown-field, and tampered-state snapshots are rejected.
+	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ProjectCodeAllowed: true}); err == nil {
 		t.Fatal("expected PlanBuildModel without modelInputs to fail")
 	}
-	tampered := bytes.Replace(snapshot, []byte(`"revision":9`), []byte(`"revision":10`), 1)
-	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ModelInputs: tampered}); err != nil {
-		// Changing revision alone stays schema-valid if shape is intact; verify invalid extra slot fails.
-		var rejection *MarketplaceRejection
-		if !errors.As(err, &rejection) {
-			t.Fatalf("unexpected error for revision tweak: %v", err)
-		}
+	extraField := bytes.Replace(snapshot, []byte(`"revision":9`), []byte(`"revision":9,"unexpected":true`), 1)
+	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ProjectCodeAllowed: true, ModelInputs: extraField}); err == nil {
+		t.Fatal("expected PlanBuildModel with unexpected snapshot field to fail")
 	}
 	extraSlot := bytes.Replace(snapshot, []byte(`"inputs":[`), []byte(`"inputs":[{"pluginID":"dev.lithe.test.extra","buildSystemID":"extra","state":"unavailable","instances":[]},`), 1)
-	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ModelInputs: extraSlot}); err == nil {
+	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ProjectCodeAllowed: true, ModelInputs: extraSlot}); err == nil {
 		t.Fatal("expected PlanBuildModel with extra modelInputs slot to fail")
 	}
 	badState := bytes.Replace(snapshot, []byte(`"state":"available"`), []byte(`"state":"bogus"`), 1)
-	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ModelInputs: badState}); err == nil {
+	if _, err := client.PlanBuildModel(ctx, consumer, "consumer", BuildPlanRequest{Root: ".", WorkspaceRoot: root, ProjectCodeAllowed: true, ModelInputs: badState}); err == nil {
 		t.Fatal("expected PlanBuildModel with tampered state to fail")
 	}
 }

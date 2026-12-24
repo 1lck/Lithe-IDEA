@@ -294,6 +294,9 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	}
 	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
+		if !snap.modelInputCapture.isCurrent() {
+			return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
+		}
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	if !snap.modelInputCapture.isCurrent() {
@@ -301,6 +304,9 @@ func (h buildNativeConfigHost) read(ctx context.Context, instanceID string, allo
 	}
 	decoded, err := snap.kernel.DecodeBuildConfiguration(boundCtx, snap.instance.Manifest, snap.instance.BuildSystemID, rawResult)
 	if err != nil {
+		if !snap.modelInputCapture.isCurrent() {
+			return settingswindow.BuildNativeConfigSession{}, buildconfig.ErrStale
+		}
 		return settingswindow.BuildNativeConfigSession{}, err
 	}
 	protected, err := h.protectedRoots(snap.pluginsRoot)
@@ -432,6 +438,9 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 	}
 	rawResult, err := runBuildProviderOperation(boundCtx, client, plan.Provider, buildRequestTimeout)
 	if err != nil {
+		if !snap.modelInputCapture.isCurrent() {
+			return session, buildconfig.ErrStale
+		}
 		return session, err
 	}
 	if !snap.modelInputCapture.isCurrent() {
@@ -443,6 +452,9 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 		Result:   rawResult,
 	})
 	if err != nil {
+		if !snap.modelInputCapture.isCurrent() {
+			return session, buildconfig.ErrStale
+		}
 		return session, err
 	}
 	prepared, err := buildconfig.Complete(boundCtx, staging, receipt)
@@ -453,7 +465,7 @@ func (h buildNativeConfigHost) save(ctx context.Context, session settingswindow.
 		return h.read(ctx, session.Target.InstanceID, true)
 	}
 	committed, commitErr := buildconfig.Commit(boundCtx, prepared, func() error {
-		if h.IsBuildNativeConfigurationStale(session) {
+		if h.IsBuildNativeConfigurationStale(session) || !snap.modelInputCapture.isCurrent() {
 			return buildconfig.ErrStale
 		}
 		return boundCtx.Err()

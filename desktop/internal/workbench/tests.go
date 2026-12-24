@@ -356,6 +356,9 @@ func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, ins
 	}
 	plan, err := kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	if plan.Provider == nil {
@@ -415,10 +418,16 @@ func (a *App) executeTestCommand(ctx context.Context, kernel Kernel, p *project,
 func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64, inputCapture buildModelInputCapture) func(*App) {
 	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(testRequestTimeout/time.Millisecond))
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	testOp := &testOperation{}

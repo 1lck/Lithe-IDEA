@@ -350,7 +350,7 @@ func (a *App) buildTestDiscoveryWithInputs(ctx context.Context, p *project, inst
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
-	stopCancel := attachBuildProviderCancel(ctx, client, operation)
+	stopCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
 	defer stopCancel()
 	result, err := operation.Wait(ctx)
 	if err != nil {

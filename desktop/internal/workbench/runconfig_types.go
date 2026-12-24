@@ -256,7 +256,11 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 			releaseLeases()
 			return func(a *App) { a.finishBuildError(p, op, err) }
 		}
-		if !op.beginLaunch() || prepare.Err() != nil {
+		if err := prepare.Err(); err != nil {
+			releaseLeases()
+			return func(a *App) { a.finishBuildError(p, op, err) }
+		}
+		if !op.beginLaunch() {
 			releaseLeases()
 			return func(a *App) { a.finishBuildError(p, op, errBuildModelInputsRevoked) }
 		}
@@ -282,8 +286,8 @@ func (a *App) launchDeclaredRun(p *project, op *buildOperation, id string, key c
 // plugin package is read-only, so the writable state directory the plan may name is the
 // plugin's per-workspace state, outside it.
 func (a *App) declaredRunSpec(ctx context.Context, p *project, kernel Kernel, root, pluginRoot, id string, key core.RunTypeKey, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages) (buildprocess.Spec, func(), error) {
-	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, captures, messages, func(manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
-		return kernel.PlanRunConfiguration(ctx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
+	return a.declaredProcessSpec(ctx, kernel, p, root, pluginRoot, instances, captures, messages, func(planCtx context.Context, manifest json.RawMessage, sources declaredPlanSources) (core.BuildPlan, error) {
+		return kernel.PlanRunConfiguration(planCtx, manifest, key.BuildSystemID, root, core.RunConfigurationPlanRequest{
 			ConfigurationID: id, Instances: sources.instances,
 			PluginDirectory: sources.pluginDirectory, WorkspaceStateDirectory: sources.stateDirectory,
 			ProjectCodeAllowed: p.trust.allowed(),
@@ -302,7 +306,7 @@ type declaredPlanSources struct {
 // declaredProcessSpec is the process of a plan of a declared kind or task: request asks Core
 // for the plan with the plugin's manifest and sources, and the process runs the build tool the
 // instance the plan picks resolves, at the plan's working directory under the project.
-func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project, root, pluginRoot string, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages, request func(json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, func(), error) {
+func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project, root, pluginRoot string, instances []buildInstance, captures []buildModelInputCapture, messages i18n.BuildMessages, request func(context.Context, json.RawMessage, declaredPlanSources) (core.BuildPlan, error)) (buildprocess.Spec, func(), error) {
 	var releases []func()
 	releaseAll := func() {
 		for _, release := range releases {
@@ -340,7 +344,7 @@ func (a *App) declaredProcessSpec(ctx context.Context, kernel Kernel, p *project
 		}
 		sources.instances = append(sources.instances, core.RunTypeInstance{Root: instance.Root, Options: instance.Options, ModelInputs: modelInputs})
 	}
-	planned, err := request(first.Manifest, sources)
+	planned, err := request(ctx, first.Manifest, sources)
 	if err != nil {
 		releaseAll()
 		return buildprocess.Spec{}, func() {}, err

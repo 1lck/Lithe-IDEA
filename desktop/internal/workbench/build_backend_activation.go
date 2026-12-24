@@ -1369,7 +1369,7 @@ func (a *App) reloadAffectedBuildModels(p *project, changedPaths []string, chang
 		if instance.ModelSource == "" {
 			continue
 		}
-		if instance.System.ModelSharing {
+		if instance.System.ModelSharing && !(instance.ModelSource == "static" && instance.pendingOptions == nil) {
 			instance.modelStale = true
 			a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
 				PluginID:      instance.PluginID,
@@ -1702,6 +1702,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 			next[i].modelLoading = old.modelLoading
 			next[i].modelLoadSeq = old.modelLoadSeq
 			next[i].modelReloadPending = old.modelReloadPending
+			next[i].modelCancel = old.modelCancel
+			next[i].modelStale = old.modelStale
 			next[i].modelError = old.modelError
 			next[i].modelStopped = old.modelStopped
 			next[i].modelUntrusted = old.modelUntrusted
@@ -1728,6 +1730,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 				next[i].modelLoading = old.modelLoading
 				next[i].modelLoadSeq = old.modelLoadSeq
 				next[i].modelReloadPending = old.modelReloadPending
+				next[i].modelCancel = old.modelCancel
+				next[i].modelStale = old.modelStale
 				next[i].modelError = old.modelError
 				next[i].modelStopped = old.modelStopped
 				next[i].modelUntrusted = old.modelUntrusted
@@ -1754,6 +1758,8 @@ func reconcileBuildMarkerInstances(prev, next []buildInstance) ([]buildInstance,
 		next[i].modelLoading = old.modelLoading
 		next[i].modelLoadSeq = old.modelLoadSeq
 		next[i].modelReloadPending = old.modelReloadPending
+		next[i].modelCancel = old.modelCancel
+		next[i].modelStale = old.modelStale
 		next[i].modelError = old.modelError
 		next[i].modelStopped = old.modelStopped
 		next[i].modelUntrusted = old.modelUntrusted

@@ -208,7 +208,7 @@ func (a *App) buildDependencyTreeWithInputs(ctx context.Context, p *project, ins
 		if err != nil {
 			return core.BuildDependencyTree{}, err
 		}
-		stopCancel := attachBuildProviderCancel(ctx, client, operation)
+		stopCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
 		defer stopCancel()
 		result, err := operation.Wait(ctx)
 		if err != nil {
