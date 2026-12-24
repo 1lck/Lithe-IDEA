@@ -32,10 +32,11 @@ type runPanels struct {
 	// failed before reporting results. testSide is the Tests window's divider between the
 	// result list and the detail beside it, and testStack the one between them when a narrow
 	// window stacks the detail under the list.
-	testResults ui.ListState
-	testOutput  textview.View
-	testSide    ui.SplitterState
-	testStack   ui.SplitterState
+	testResults      ui.ListState
+	declarativeTests ui.ListState
+	testOutput       textview.View
+	testSide         ui.SplitterState
+	testStack        ui.SplitterState
 	// breakpoints and frames are the Debug tool window's lists and debugSplit the divider
 	// between its call stack and its variables.
 	breakpoints, frames ui.ListState

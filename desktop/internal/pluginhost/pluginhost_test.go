@@ -63,7 +63,7 @@ func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	declared := Declared()
 	want := []string{
 		"agents", "backend", "beforeLaunchTasks", "buildModelInputs", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
-		"keymapImportProviders", "languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginFunctions",
+		"executionProviders", "keymapImportProviders", "languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginFunctions",
 		"projectGenerators", "runConfigurationTypes", "settings", "sourceSettings", "toolDefinitions", "toolchainProviders", "ui",
 		"vcsProviders",
 	}
@@ -114,7 +114,7 @@ func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	// Capabilities nothing here serves stay absent so their plugins are not
 	// offered for installation.
 	for _, name := range []string{
-		"executionProviders", "packageTrust",
+		"packageTrust",
 	} {
 		if _, ok := declared[name]; ok {
 			t.Fatalf("%s was declared", name)

@@ -139,6 +139,9 @@ type buildState struct {
 	// (test_outcomes.go), keyed by instance ID and merged via Core build.mergeTestOutcomes.
 	testOutcomes    map[string]*buildTestOutcomes
 	testOutcomesRev uint64
+	// executionProviders are the enabled plugins' declarative per-language run/test
+	// providers captured from the latest installed-plugin snapshot.
+	executionProviders []pluginservice.ExecutionProvider
 }
 
 type buildInstance struct {
@@ -910,6 +913,7 @@ func (a *App) loadBuildSystems(p *project) {
 		if docsErr != nil {
 			return func(a *App) {
 				if a.project == p && p.build.generation == generation {
+					p.build.executionProviders = nil
 					if safeErr := buildLogError(docsErr); safeErr != nil {
 						a.backgroundFailed("build_detection", safeErr)
 					}
@@ -921,6 +925,7 @@ func (a *App) loadBuildSystems(p *project) {
 		snapshot, err := a.detectProjectBuildSystems(ctx, kernel, language, workspaceRoot, canonicalRoot, docs)
 		return func(a *App) {
 			if a.project == p && p.build.generation == generation {
+				p.build.executionProviders = snapshot.executionProviders
 				// log-exempt: 用户取消：仅包含 context.Canceled 的辅助探测错误不记为后台故障。
 				if safeErr := buildLogError(snapshot.diagErr); safeErr != nil {
 					a.backgroundFailed("build_marker_refresh", safeErr)
@@ -996,6 +1001,7 @@ func (a *App) finishBuildDetectionWithProducers(p *project, generation uint64, i
 	}
 	a.publishWorkspaceBuildOptions(p)
 	p.revokeAllBuildTests()
+	p.resetDeclarativeTests()
 	if p.build.pendingSelectID != "" {
 		if idx := slices.IndexFunc(instances, func(inst buildInstance) bool { return inst.ID == p.build.pendingSelectID }); idx >= 0 {
 			p.build.selected = idx
