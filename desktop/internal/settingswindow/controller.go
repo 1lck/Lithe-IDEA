@@ -404,6 +404,30 @@ type SearchPreferencesSource interface {
 // native settings view can be hosted under Tools > Terminal.
 type TerminalProviderInfo = pluginservice.TerminalProviderInfo
 
+// KeymapImportProvider identifies an enabled shortcut import provider validated by Core.
+type KeymapImportProvider struct {
+	PluginID    string
+	ProviderID  string
+	DisplayName string
+}
+
+// PluginKeymapImportResult holds decoded bindings from a plugin shortcut import
+// and the revalidation callback required before writing user settings.
+type PluginKeymapImportResult struct {
+	Path       string
+	Incoming   core.KeymapImportIncoming
+	Revalidate func(context.Context) error
+}
+
+var (
+	// ErrKeymapImportUnrecognized reports that the chosen folder did not match
+	// any recognition probe declared by the selected provider.
+	ErrKeymapImportUnrecognized = pluginservice.ErrKeymapImportUnrecognized
+	// ErrKeymapImportProviderUnavailable reports that the plugin backend did not
+	// negotiate the requested shortcut import provider.
+	ErrKeymapImportProviderUnavailable = pluginservice.ErrKeymapImportProviderUnavailable
+)
+
 // TerminalSettingsSession is an opened native terminal settings view hosted by
 // the Settings window. After OpenTerminalSettings returns it off the UI thread,
 // Mount, Configure, View and Close run on the UI thread (closing an unmounted
@@ -549,6 +573,13 @@ type Options struct {
 	// view the Terminal page can host. It runs off the window thread. Both callbacks and an enabled provider
 	// are required to offer Tools > Terminal.
 	TerminalProviders func(context.Context) ([]TerminalProviderInfo, error)
+	// KeymapImportProviders lists enabled shortcut import providers validated by Core.
+	// It runs off the window thread when the shortcut import dialog opens; the callback
+	// owns logging any background enumeration degradation.
+	KeymapImportProviders func(context.Context) []KeymapImportProvider
+	// ImportKeymapFromProvider imports shortcuts from sourceDir through the selected plugin
+	// provider and returns a revalidation callback required before applying.
+	ImportKeymapFromProvider func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (PluginKeymapImportResult, error)
 	// OpenTerminalSettings verifies admission and maps the native settings library for an
 	// enabled terminal provider off the window thread.
 	OpenTerminalSettings func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (TerminalSettingsSession, error)

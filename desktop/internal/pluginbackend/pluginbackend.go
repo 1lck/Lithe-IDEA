@@ -127,6 +127,8 @@ type StartRequest struct {
 	VcsProviderID string
 	// ToolchainProviders are the provider IDs from the approved backend manifest.
 	ToolchainProviders []string
+	// KeymapImportProviders are the shortcut import provider IDs from the approved backend manifest.
+	KeymapImportProviders []string
 	// Role is the Core session role. Empty keeps the historical backend role;
 	// a build provider names "build" and a VCS provider "vcs".
 	Role string
@@ -523,6 +525,7 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		WorkingDirectory:       request.WorkingDirectory,
 		HostServices:           granted,
 		ToolchainProviders:     request.ToolchainProviders,
+		KeymapImportProviders:  request.KeymapImportProviders,
 		HostOptions:            hostOptions(granted),
 		InitializationOptions:  plan.InitializationOptions,
 		WorkspaceConfiguration: plan.WorkspaceConfiguration,

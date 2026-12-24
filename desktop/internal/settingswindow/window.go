@@ -663,6 +663,7 @@ func (w *window) collect() {
 	w.fonts.take()
 	w.changelog.take()
 	w.takeKeymapImport()
+	w.takeKeymapImportProviders()
 	w.takeSearchPreferences()
 	w.takeGitExecutable()
 	w.takeGitIdentity()
@@ -740,6 +741,9 @@ func (w *window) declareWork() {
 	w.changelog.declare()
 	if s := &w.keyImport; s.open && s.effect != nil && s.request != nil {
 		ui.Effect(s.effect, s.request)
+	}
+	if s := &w.keyImport; s.open && s.providersEffect != nil && !s.providersLoaded {
+		ui.Effect(s.providersEffect, s.providersGen)
 	}
 	w.commands.declare()
 	w.dynamic.declare()

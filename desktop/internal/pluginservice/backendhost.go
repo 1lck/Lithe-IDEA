@@ -118,12 +118,13 @@ type BackendSession struct {
 	stopErr  error
 	disposed bool
 
-	mu        sync.Mutex
-	ready     bool
-	ended     bool
-	detached  bool
-	functions map[string]bool
-	waiters   map[string]chan core.BackendEvent
+	mu                    sync.Mutex
+	ready                 bool
+	ended                 bool
+	detached              bool
+	functions             map[string]bool
+	keymapImportProviders map[string]bool
+	waiters               map[string]chan core.BackendEvent
 	// progress receives the requestProgress results of calls that asked for them.
 	progress map[string]func(json.RawMessage)
 	// changed is closed and replaced whenever ready, functions or ended change.
@@ -329,16 +330,17 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 	startCtx, cancelStart := context.WithTimeout(ctx, backendStartTimeout)
 	defer cancelStart()
 	started, err := s.Backend.Start(startCtx, pluginbackend.StartRequest{
-		Manifest:           manifest,
-		PackageDirectory:   entry.Installed.Path,
-		PluginID:           entry.Installed.ID,
-		ProviderID:         entry.Installed.ID + "/backend",
-		ToolchainProviders: declared.ToolchainProviderIDs,
-		StateDirectory:     directories.state,
-		LogDirectory:       directories.log,
-		Architecture:       core.PluginArchitecture(),
-		Settings:           settings.State.Settings,
-		ProjectSettings:    settings.State.ProjectSettings,
+		Manifest:              manifest,
+		PackageDirectory:      entry.Installed.Path,
+		PluginID:              entry.Installed.ID,
+		ProviderID:            entry.Installed.ID + "/backend",
+		ToolchainProviders:    declared.ToolchainProviderIDs,
+		KeymapImportProviders: manifestKeymapImportProviderIDs(manifest),
+		StateDirectory:        directories.state,
+		LogDirectory:          directories.log,
+		Architecture:          core.PluginArchitecture(),
+		Settings:              settings.State.Settings,
+		ProjectSettings:       settings.State.ProjectSettings,
 		// A backend belongs to no workspace: it starts with its plugin-wide state
 		// directory as root and working directory.
 		RootURI:          fileURI(directories.state),
@@ -694,6 +696,7 @@ func (b *BackendSession) serve(ctx context.Context) {
 	}
 	// Everything the session created in the host goes with it.
 	b.host.service.resources.releaseSession(b.Session.ID)
+	b.host.service.keymapSnapshots.revokeSession(b.Session.ID)
 	// Keep the session registered until its process is disposed so the next
 	// start can wait for it, even if the event loop has already ended.
 	stopCtx, cancel := context.WithTimeout(context.Background(), backendStopTimeout)
@@ -784,6 +787,7 @@ func (b *BackendSession) checkIdle() {
 	b.mu.Unlock()
 
 	busy := b.host.service.resources.hasSession(b.Session.ID) ||
+		b.host.service.keymapSnapshots.hasSession(b.Session.ID) ||
 		(b.host.service.Runs != nil && len(b.host.service.Runs.Active()) > 0) ||
 		(canStop != nil && !canStop(b.PluginID))
 	if busy {
@@ -825,6 +829,19 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 			if len(change.Removed) > 0 {
 				b.host.service.withdrawEditorProviderFunctions(b.PluginID, b.Session.ID, change.Removed)
 			}
+		}
+	case "keymapImportProviders":
+		var negotiated struct {
+			Providers []string `json:"providers"`
+		}
+		if json.Unmarshal(event.Result, &negotiated) == nil {
+			b.mu.Lock()
+			b.keymapImportProviders = make(map[string]bool, len(negotiated.Providers))
+			for _, id := range negotiated.Providers {
+				b.keymapImportProviders[id] = true
+			}
+			b.signal()
+			b.mu.Unlock()
 		}
 	case "requestCompleted":
 		b.mu.Lock()

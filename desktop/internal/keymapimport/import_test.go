@@ -628,3 +628,104 @@ func TestImportVSCodeWhenUsesCoreContext(t *testing.T) {
 		}
 	})
 }
+
+func TestPlanDecodedImportsDisplacesConflictsAndRejectsInvalid(t *testing.T) {
+	ctx := t.Context()
+	planner := core.NewClient()
+
+	t.Run("imports and displaces default key", func(t *testing.T) {
+		incoming := core.KeymapImportIncoming{
+			Bindings: []core.KeymapImportCommandBindings{
+				{
+					CommandID: "navigate.gotoLine",
+					Keys:      []core.KeymapImportShortcut{{Key: "f", Modifiers: []string{"meta"}}},
+				},
+			},
+		}
+		p, err := PlanDecoded(ctx, planner, incoming, importCatalog())
+		if err != nil {
+			t.Fatalf("PlanDecoded error = %v", err)
+		}
+		if len(p.Conflicts) != 0 || len(p.Imported) != 1 || len(p.Displaced) != 1 {
+			t.Fatalf("unexpected preview: %+v", p)
+		}
+		if p.Displaced[0].ID != "editor.find" || !reflect.DeepEqual(p.Proposal["editor.find"], []string{}) {
+			t.Fatalf("default owner not displaced: %+v", p)
+		}
+		if !reflect.DeepEqual(p.Proposal["navigate.gotoLine"], []string{"meta+f"}) {
+			t.Fatalf("imported binding missing: %+v", p.Proposal)
+		}
+	})
+
+	t.Run("customized owner conflict clears proposal and displaced", func(t *testing.T) {
+		catalog := importCatalog()
+		catalog[0].Customized = true
+		incoming := core.KeymapImportIncoming{
+			Bindings: []core.KeymapImportCommandBindings{
+				{
+					CommandID: "navigate.gotoLine",
+					Keys:      []core.KeymapImportShortcut{{Key: "f", Modifiers: []string{"meta"}}},
+				},
+			},
+		}
+		p, err := PlanDecoded(ctx, planner, incoming, catalog)
+		if err != nil {
+			t.Fatalf("PlanDecoded error = %v", err)
+		}
+		if p.Proposal != nil || len(p.Displaced) != 0 || len(p.Conflicts) != 1 || p.Conflicts[0].Owner != "editor.find" {
+			t.Fatalf("expected conflict clearing proposal: %+v", p)
+		}
+	})
+
+	t.Run("explicit empty unbind and unknown command skipped", func(t *testing.T) {
+		catalog := importCatalog()
+		catalog[0].Customized = true
+		incoming := core.KeymapImportIncoming{
+			Bindings: []core.KeymapImportCommandBindings{
+				{CommandID: "editor.find", Keys: []core.KeymapImportShortcut{}},
+				{CommandID: "unknown.action", Keys: []core.KeymapImportShortcut{{Key: "f5", Modifiers: []string{}}}},
+			},
+		}
+		p, err := PlanDecoded(ctx, planner, incoming, catalog)
+		if err != nil {
+			t.Fatalf("PlanDecoded error = %v", err)
+		}
+		if keys, ok := p.Proposal["editor.find"]; !ok || len(keys) != 0 {
+			t.Fatalf("explicit unbind lost: %+v", p.Proposal)
+		}
+		if len(p.Skipped) != 1 || p.Skipped[0].Command != "unknown.action" || p.Skipped[0].Reason != "unavailable" {
+			t.Fatalf("unexpected skipped: %+v", p.Skipped)
+		}
+	})
+
+	t.Run("preserves host mouse binding on untouched action", func(t *testing.T) {
+		catalog := append(importCatalog(), Action{ID: "tabs.close", Keys: []string{"meta+mouse_middle"}, Customized: true})
+		incoming := core.KeymapImportIncoming{
+			Bindings: []core.KeymapImportCommandBindings{
+				{CommandID: "navigate.gotoLine", Keys: []core.KeymapImportShortcut{{Key: "return", Modifiers: []string{"meta"}}}},
+			},
+		}
+		p, err := PlanDecoded(ctx, planner, incoming, catalog)
+		if err != nil {
+			t.Fatalf("PlanDecoded error = %v", err)
+		}
+		if !reflect.DeepEqual(p.Proposal["tabs.close"], []string{"meta+mouse_middle"}) {
+			t.Fatalf("mouse binding lost: %+v", p.Proposal)
+		}
+		if !reflect.DeepEqual(p.Proposal["navigate.gotoLine"], []string{"meta+enter"}) {
+			t.Fatalf("return alias not normalized: %+v", p.Proposal)
+		}
+	})
+
+	t.Run("rejects duplicate command ID and unbindable key", func(t *testing.T) {
+		for _, tc := range []core.KeymapImportIncoming{
+			{Bindings: []core.KeymapImportCommandBindings{{CommandID: "editor.find"}, {CommandID: "editor.find"}}},
+			{Bindings: []core.KeymapImportCommandBindings{{CommandID: "editor.find", Keys: []core.KeymapImportShortcut{{Key: "a"}}}}},
+			{Bindings: []core.KeymapImportCommandBindings{{CommandID: "", Keys: []core.KeymapImportShortcut{}}}},
+		} {
+			if _, err := PlanDecoded(ctx, planner, tc, importCatalog()); !errors.Is(err, ErrDocument) {
+				t.Fatalf("PlanDecoded(%+v) err = %v, want ErrDocument", tc, err)
+			}
+		}
+	})
+}

@@ -105604,6 +105604,13 @@
       ]
     },
     {
+      "id": "desktop.keymapImport.chooseFolder",
+      "description": "Plugin shortcut import: choose source folder button and picker title",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.keymapImport.conflictWith",
       "description": "Built-in shortcut import: conflictWith",
       "platforms": [
@@ -105688,6 +105695,20 @@
       ]
     },
     {
+      "id": "desktop.keymapImport.providerHelp",
+      "description": "Plugin shortcut import: help tooltip explaining scoped folder snapshot import",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.keymapImport.providerUnavailable",
+      "description": "Plugin shortcut import: error shown when the selected provider was not negotiated by the plugin",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.keymapImport.skipArguments",
       "description": "Built-in shortcut import: skipArguments",
       "platforms": [
@@ -105758,6 +105779,13 @@
     {
       "id": "desktop.keymapImport.unbound",
       "description": "Built-in shortcut import: unbound",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.keymapImport.unrecognized",
+      "description": "Plugin shortcut import: error shown when the chosen folder did not match any recognition probe",
       "platforms": [
         "desktop"
       ]

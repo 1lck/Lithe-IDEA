@@ -18,10 +18,12 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileassociations"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
@@ -301,6 +303,55 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		// The Terminal page hosts the enabled terminal provider plugin's native settings
 		// view and lists the shells the new-terminal menu offers, found the same way.
 		TerminalProviders: a.plugins.EnabledTerminalProviders,
+		KeymapImportProviders: func(ctx context.Context) []settingswindow.KeymapImportProvider {
+			if a.plugins == nil {
+				return nil
+			}
+			providers, err := a.plugins.KeymapImportProviders(ctx)
+			// log-exempt: 用户取消：关闭导入对话框会取消提供者枚举。
+			if err != nil && !errors.Is(err, context.Canceled) {
+				a.backgroundFailedIn(ctx, "keymap_import_providers", err)
+			}
+			out := make([]settingswindow.KeymapImportProvider, len(providers))
+			for i, p := range providers {
+				out[i] = settingswindow.KeymapImportProvider{
+					PluginID:    p.PluginID,
+					ProviderID:  p.ProviderID,
+					DisplayName: p.DisplayName,
+				}
+			}
+			return out
+		},
+		ImportKeymapFromProvider: func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (settingswindow.PluginKeymapImportResult, error) {
+			if a.plugins == nil {
+				return settingswindow.PluginKeymapImportResult{}, settingswindow.ErrKeymapImportProviderUnavailable
+			}
+			outcome, err := a.plugins.ImportKeymapFromProvider(ctx, pluginID, providerID, sourceDir, commandIDs)
+			if err != nil {
+				if errors.Is(err, pluginservice.ErrKeymapImportSourceChanged) {
+					return settingswindow.PluginKeymapImportResult{}, keymapimport.ErrChanged
+				}
+				return settingswindow.PluginKeymapImportResult{}, err
+			}
+			revalidate := outcome.Revalidate
+			if revalidate != nil {
+				wrapped := revalidate
+				revalidate = func(rctx context.Context) error {
+					if rerr := wrapped(rctx); rerr != nil {
+						if errors.Is(rerr, pluginservice.ErrKeymapImportSourceChanged) {
+							return keymapimport.ErrChanged
+						}
+						return rerr
+					}
+					return nil
+				}
+			}
+			return settingswindow.PluginKeymapImportResult{
+				Path:       outcome.Path,
+				Incoming:   outcome.Incoming,
+				Revalidate: revalidate,
+			}, nil
+		},
 		OpenTerminalSettings: func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (settingswindow.TerminalSettingsSession, error) {
 			if a.plugins == nil {
 				return nil, errors.New("plugin service unavailable")

@@ -175,3 +175,159 @@ func TestPlanKeymapImportBindingsWorksWithUnattachedRemoteWorkspace(t *testing.T
 		t.Fatalf("got %#v, want %#v", got, want)
 	}
 }
+
+func TestPlanKeymapImportSourcesMatchesSharedFixture(t *testing.T) {
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/keymap-import/keymap-import-provider.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(contractfixture.CoreFixture("keymap/source-plans-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Limits KeymapImportSourceLimits `json:"limits"`
+		Cases  []struct {
+			ProviderID string `json:"providerID"`
+			Expected   *struct {
+				Recognition []KeymapImportRecognitionProbe `json:"recognition"`
+				Inputs      []KeymapImportInputSelector    `json:"inputs"`
+			} `json:"expected"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("source-plans-v1.json has no cases")
+	}
+	client := NewClient()
+	ctx := testContext(t)
+	for _, tc := range fixture.Cases {
+		t.Run(tc.ProviderID, func(t *testing.T) {
+			got, err := client.PlanKeymapImportSources(ctx, manifest, tc.ProviderID)
+			if tc.Expected == nil {
+				var coreErr *Error
+				if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
+					t.Fatalf("error = %v, want %s", err, CodeInvalidRequest)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("PlanKeymapImportSources error = %v", err)
+			}
+			want := KeymapImportSourcePlan{
+				Inputs:      tc.Expected.Inputs,
+				Recognition: tc.Expected.Recognition,
+				Limits:      fixture.Limits,
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+func TestDecodeKeymapImportMatchesSharedFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("keymap/import-provider-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name    string `json:"name"`
+			Request struct {
+				CommandIDs []string        `json:"commandIDs"`
+				Reply      json.RawMessage `json:"reply"`
+			} `json:"request"`
+			Expected *KeymapImportIncoming `json:"expected"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("import-provider-v1.json has no cases")
+	}
+	client := NewClient()
+	ctx := testContext(t)
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := client.DecodeKeymapImport(ctx, tc.Request.CommandIDs, tc.Request.Reply)
+			if tc.Expected == nil {
+				var coreErr *Error
+				if !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
+					t.Fatalf("error = %v, want %s", err, CodeInvalidRequest)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("DecodeKeymapImport error = %v", err)
+			}
+			if !reflect.DeepEqual(got, *tc.Expected) {
+				t.Fatalf("got %#v, want %#v", got, *tc.Expected)
+			}
+		})
+	}
+}
+
+func TestKeymapImportSourceCommandsInvalidInputsAndRequestUnknownSession(t *testing.T) {
+	client := NewClient()
+	ctx := testContext(t)
+
+	for _, tc := range []struct {
+		name string
+		call func() error
+	}{
+		{
+			name: "empty manifest",
+			call: func() error {
+				_, err := client.PlanKeymapImportSources(ctx, nil, "first")
+				return err
+			},
+		},
+		{
+			name: "invalid manifest",
+			call: func() error {
+				_, err := client.PlanKeymapImportSources(ctx, json.RawMessage(`{}`), "first")
+				return err
+			},
+		},
+		{
+			name: "empty decode reply",
+			call: func() error {
+				_, err := client.DecodeKeymapImport(ctx, []string{"one"}, nil)
+				return err
+			},
+		},
+		{
+			name: "null decode reply",
+			call: func() error {
+				_, err := client.DecodeKeymapImport(ctx, []string{"one"}, json.RawMessage(`null`))
+				return err
+			},
+		},
+		{
+			name: "unknown session request",
+			call: func() error {
+				_, err := client.RequestPluginKeymapImport(ctx, PluginKeymapImportRequest{
+					SessionID:  "missing-session",
+					ProviderID: "first",
+					SnapshotID: "snap-1",
+				})
+				return err
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.call()
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			var coreErr *Error
+			if !errors.As(err, &coreErr) {
+				t.Fatalf("expected *core.Error, got %T: %v", err, err)
+			}
+		})
+	}
+}

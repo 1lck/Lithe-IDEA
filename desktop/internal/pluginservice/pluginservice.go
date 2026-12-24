@@ -71,6 +71,8 @@ type Kernel interface {
 type Service struct {
 	toolchainProviders *toolchain.ProviderClient
 	toolchainKernel    toolchainProviderKernel
+	keymapKernel       keymapImportKernel
+	keymapSnapshots    *keymapSnapshotStore
 	// ToolchainIssue records discovery failures that left declared fallback sources usable.
 	ToolchainIssue func(context.Context, error)
 	// BuildConfigurationIssue records native failures opening or rebinding configuration watches.
@@ -268,7 +270,11 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		resources:           newHostResources(),
 		ledger:              ledger,
 		messages:            newMessageLimiter(),
+		keymapSnapshots:     newKeymapSnapshotStore(),
 		RuntimeDownloader:   marketplace.NewArchiveDownloader(nil),
+	}
+	if kmKernel, ok := kernel.(keymapImportKernel); ok {
+		service.keymapKernel = kmKernel
 	}
 	service.Backend.SetCommandStore(service.Commands)
 	service.Host = newBackendHost(service)

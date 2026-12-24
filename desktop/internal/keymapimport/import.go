@@ -108,6 +108,45 @@ func ParseWithPlanner(ctx context.Context, planner BindingPlanner, format, conte
 	if err != nil {
 		return Preview{}, err
 	}
+	return planBindings(ctx, planner, p, catalog)
+}
+
+// PlanDecoded plans conflicts and default-key displacements for bindings already
+// validated by Core's keymap.decodeImport command.
+func PlanDecoded(ctx context.Context, planner BindingPlanner, incoming core.KeymapImportIncoming, catalog []Action) (Preview, error) {
+	if err := ctx.Err(); err != nil {
+		return Preview{}, err
+	}
+	if planner == nil {
+		return Preview{}, errors.New("keymapimport: nil binding planner")
+	}
+	if len(catalog) > maxActions || len(incoming.Bindings) > maxActions {
+		return Preview{}, ErrDocument
+	}
+	bindings := make(shortcuts.Overrides, len(incoming.Bindings))
+	for _, entry := range incoming.Bindings {
+		if !validID(entry.CommandID) || len(entry.Keys) > 8 {
+			return Preview{}, ErrDocument
+		}
+		if _, dup := bindings[entry.CommandID]; dup {
+			return Preview{}, ErrDocument
+		}
+		keys := make([]string, 0, len(entry.Keys))
+		seen := make(map[string]bool, len(entry.Keys))
+		for _, wire := range entry.Keys {
+			key, ok := coreToCanonical(wire)
+			if !ok || seen[key] {
+				return Preview{}, ErrDocument
+			}
+			seen[key] = true
+			keys = append(keys, key)
+		}
+		bindings[entry.CommandID] = keys
+	}
+	return planBindings(ctx, planner, parsed{bindings: bindings}, catalog)
+}
+
+func planBindings(ctx context.Context, planner BindingPlanner, p parsed, catalog []Action) (Preview, error) {
 	known := make(map[string]Action, len(catalog))
 	mouseOwners := make(map[string][]Action)
 	currentRequest := make([]core.KeymapImportCurrentBindings, 0, len(catalog))

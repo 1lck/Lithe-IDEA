@@ -757,11 +757,12 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
 // over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
-// keymap.analyzeConflicts, keymap.evaluateContext, keymap.modifierGestureStep,
-// keymap.parseContext, keymap.schemes.reduce and keymap.workbenchActions compute purely from
-// their request payloads (static catalogs, context compilation/evaluation, gesture state
-// transitions, scheme reduction and conflict analysis) without touching the filesystem,
-// workspace, network, or processes.
+// keymap.analyzeConflicts, keymap.decodeImport, keymap.evaluateContext, keymap.modifierGestureStep,
+// keymap.parseContext, keymap.planImportBindings, keymap.planImportSources, keymap.schemes.reduce
+// and keymap.workbenchActions compute purely from their request payloads (static catalogs, context
+// compilation/evaluation, gesture state transitions, scheme reduction, import source planning,
+// reply decoding and conflict analysis) without touching the filesystem, workspace, network, or
+// processes.
 // workbench.notifications.reduceReadState reduces per-window notification read metadata purely
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
@@ -820,10 +821,12 @@ var payloadOnlyCommands = map[string]bool{
 	"git.workspaceStatusMerge":                true,
 	"github.parseRemote":                      true,
 	"keymap.analyzeConflicts":                 true,
+	"keymap.decodeImport":                     true,
 	"keymap.evaluateContext":                  true,
 	"keymap.modifierGestureStep":              true,
 	"keymap.parseContext":                     true,
 	"keymap.planImportBindings":               true,
+	"keymap.planImportSources":                true,
 	"keymap.schemes.reduce":                   true,
 	"keymap.workbenchActions":                 true,
 	"languages.matchFirstLine":                true,

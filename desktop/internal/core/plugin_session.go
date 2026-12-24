@@ -10,16 +10,17 @@ import (
 // PluginBackendStart is the host-resolved process and workspace. The host must
 // only supply programs and grants from an approved, verified plugin package.
 type PluginBackendStart struct {
-	ProviderID         string            `json:"providerId"`
-	PluginID           string            `json:"pluginId"`
-	Role               string            `json:"role,omitempty"`
-	ExecutablePath     string            `json:"executablePath"`
-	Arguments          []string          `json:"arguments,omitempty"`
-	Environment        map[string]string `json:"environment,omitempty"`
-	RootURI            any               `json:"rootUri"`
-	WorkingDirectory   string            `json:"workingDirectory"`
-	HostServices       []string          `json:"hostServices,omitempty"`
-	ToolchainProviders []string          `json:"toolchainProviders,omitempty"`
+	ProviderID            string            `json:"providerId"`
+	PluginID              string            `json:"pluginId"`
+	Role                  string            `json:"role,omitempty"`
+	ExecutablePath        string            `json:"executablePath"`
+	Arguments             []string          `json:"arguments,omitempty"`
+	Environment           map[string]string `json:"environment,omitempty"`
+	RootURI               any               `json:"rootUri"`
+	WorkingDirectory      string            `json:"workingDirectory"`
+	HostServices          []string          `json:"hostServices,omitempty"`
+	ToolchainProviders    []string          `json:"toolchainProviders,omitempty"`
+	KeymapImportProviders []string          `json:"keymapImportProviders,omitempty"`
 	// FunctionRelayEnabled isolates preparation sessions from both incoming and
 	// outgoing cross-plugin calls. Omitted preserves ordinary backend behavior.
 	FunctionRelayEnabled *bool `json:"functionRelayEnabled,omitempty"`
@@ -747,4 +748,26 @@ type PluginDebugAdapterPlan struct {
 		PathMappings    bool `json:"pathMappings"`
 		MaxPathMappings int  `json:"maxPathMappings"`
 	} `json:"remoteAttach"`
+}
+
+// PluginKeymapImportRequest sends one shortcut import operation to a negotiated
+// plugin provider session via lsp.keymapImportRequest.
+type PluginKeymapImportRequest struct {
+	SessionID           string `json:"sessionId"`
+	OperationID         string `json:"operationId,omitempty"`
+	ProviderID          string `json:"providerID"`
+	SnapshotID          string `json:"snapshotID"`
+	TimeoutMilliseconds int    `json:"timeoutMilliseconds,omitempty"`
+}
+
+// RequestPluginKeymapImport dispatches lithe/keymap/import over an active plugin
+// session that negotiated request.ProviderID and returns Core's operation ID.
+func (c *Client) RequestPluginKeymapImport(ctx context.Context, request PluginKeymapImportRequest) (string, error) {
+	var response struct {
+		OperationID string `json:"operationId"`
+	}
+	if err := c.Execute(ctx, "lsp.keymapImportRequest", request, &response); err != nil {
+		return "", err
+	}
+	return response.OperationID, nil
 }
