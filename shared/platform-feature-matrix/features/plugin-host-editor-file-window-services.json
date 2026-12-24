@@ -24,6 +24,7 @@
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
       "desktop/internal/workbench/optional_part_identity_test.go",
       "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
       "desktop/internal/ai/completion.go"
     ]
@@ -46,6 +47,7 @@
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
       "desktop/internal/workbench/optional_part_identity_test.go",
       "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
       "desktop/internal/ai/completion.go"
     ]
@@ -68,6 +70,7 @@
       "desktop/internal/pluginservice/hostregistration_decoders_test.go",
       "desktop/internal/workbench/optional_part_identity_test.go",
       "desktop/internal/workbench/plugin_view_tab.go",
+      "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
       "desktop/internal/ai/completion.go"
     ]
