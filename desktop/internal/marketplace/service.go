@@ -42,7 +42,7 @@ var (
 type Evaluator interface {
 	ResolveMarketplaceSource(context.Context, string) (core.MarketplaceSource, error)
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
-	ValidateMarketplaceIndex(context.Context, json.RawMessage, core.MarketplaceSourceKind, string, map[string][]int) (core.MarketplaceIndex, error)
+	ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (core.MarketplaceIndex, error)
 }
 
 // CommitLookup returns the newest commit of ref in repository as a full SHA.
@@ -139,11 +139,11 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 	if err != nil {
 		return Snapshot{}, err
 	}
-	data, deltasURL, err := s.fetchIndexData(ctx, input, source)
+	files, err := s.fetchIndexFiles(ctx, input, source)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	index, err := s.core.ValidateMarketplaceIndex(ctx, json.RawMessage(data), kind, platform, capabilities)
+	index, err := s.core.ValidateMarketplaceIndex(ctx, files.index, files.unreviewed, kind, platform, capabilities)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -151,86 +151,117 @@ func (s *Service) Fetch(ctx context.Context, input string, kind core.Marketplace
 		s.rememberIcons(index.Plugins)
 	}
 	for i := range index.Plugins {
+		if index.Plugins[i].Unreviewed {
+			// The list a plugin was approved from is its own source, so nothing installed from it
+			// counts as installed from the reviewed index. It publishes no deltas.
+			index.Plugins[i].MarketplaceIndexURL = source.UnreviewedURL
+			continue
+		}
 		index.Plugins[i].MarketplaceIndexURL = source.IndexURL
-		index.Plugins[i].MarketplaceDeltasURL = deltasURL
+		index.Plugins[i].MarketplaceDeltasURL = files.deltasURL
 	}
 	return Snapshot{Source: source, Index: index}, nil
 }
 
-func (s *Service) fetchIndexData(ctx context.Context, input string, source core.MarketplaceSource) ([]byte, string, error) {
-	if input == CommunityRepositoryURL && s.mirror.Enabled {
-		return s.fetchCommunityIndexData(ctx, input, source)
-	}
-	pinned := s.pin(ctx, input, source)
-	data, atCommit, err := s.fetchPinnedVersion(ctx, source.IndexURL, pinnedIndex(pinned))
-	if err != nil {
-		return nil, "", err
-	}
-	deltasURL := source.DeltasURL
-	if atCommit {
-		deltasURL = pinned.DeltasURL
-	}
-	return data, deltasURL, nil
-}
-
-type communityIndexFetch struct {
-	data      []byte
+// indexFiles is a source's index with the companions read or found beside it.
+type indexFiles struct {
+	index json.RawMessage
+	// unreviewed is nil when the source has no such list or it could not be read.
+	unreviewed json.RawMessage
+	// deltasURL is beside the revision the index was read from.
 	deltasURL string
 }
 
-func (s *Service) fetchCommunityIndexData(ctx context.Context, input string, source core.MarketplaceSource) ([]byte, string, error) {
-	fetchGitHub := func(callCtx context.Context) (communityIndexFetch, error) {
+func (s *Service) fetchIndexFiles(ctx context.Context, input string, source core.MarketplaceSource) (indexFiles, error) {
+	fetchGitHub := func(callCtx context.Context) (indexFiles, error) {
+		// An index that cannot be read ends the read of its companion too.
+		callCtx, cancel := context.WithCancel(callCtx)
+		defer cancel()
 		pinned := s.pin(callCtx, input, source)
+		// Only the community store collects unreviewed plugins; asking every source a user adds
+		// would cost each a request that finds nothing.
+		unreviewed := func() json.RawMessage { return nil }
+		if input == CommunityRepositoryURL {
+			unreviewed = s.startUnreviewed(callCtx, source.UnreviewedURL, pinnedUnreviewed(pinned))
+		}
 		data, atCommit, err := s.fetchPinnedVersion(callCtx, source.IndexURL, pinnedIndex(pinned))
 		if err != nil {
-			return communityIndexFetch{}, err
+			return indexFiles{}, err
 		}
-		deltasURL := source.DeltasURL
+		files := indexFiles{index: data, unreviewed: unreviewed(), deltasURL: source.DeltasURL}
 		if atCommit {
-			deltasURL = pinned.DeltasURL
+			files.deltasURL = pinned.DeltasURL
 		}
-		return communityIndexFetch{data: data, deltasURL: deltasURL}, nil
+		return files, nil
 	}
-	fetchCNB := func(callCtx context.Context) (communityIndexFetch, error) {
+	if input != CommunityRepositoryURL || !s.mirror.Enabled {
+		return fetchGitHub(ctx)
+	}
+	fetchCNB := func(callCtx context.Context) (indexFiles, error) {
+		callCtx, cancel := context.WithCancel(callCtx)
+		defer cancel()
+		unreviewed := s.startUnreviewed(callCtx, CNBCommunityUnreviewedURL, "")
 		data, _, err := s.fetchJSON(callCtx, CNBCommunityIndexURL)
 		if err != nil {
-			return communityIndexFetch{}, err
+			return indexFiles{}, err
 		}
-		return communityIndexFetch{data: data, deltasURL: CNBCommunityDeltasURL}, nil
+		return indexFiles{index: data, unreviewed: unreviewed(), deltasURL: CNBCommunityDeltasURL}, nil
 	}
 
 	mode, _ := s.mirrorPolicy()
 	switch mode {
 	case buildinfo.DownloadSourceGitHub:
-		res, err := fetchGitHub(ctx)
+		files, err := fetchGitHub(ctx)
 		if err == nil {
 			s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
 		}
-		return res.data, res.deltasURL, err
+		return files, err
 	case buildinfo.DownloadSourceCNB:
-		res, err := fetchCNB(ctx)
+		files, err := fetchCNB(ctx)
 		if err == nil {
 			s.setResolvedOrigin(buildinfo.DownloadSourceCNB)
-			return res.data, res.deltasURL, nil
+			return files, nil
 		}
 		if ctx.Err() != nil {
-			return nil, "", ctx.Err()
+			return indexFiles{}, ctx.Err()
 		}
 		s.reportFallback(ctx, fmt.Errorf("read %s: %w", CNBCommunityIndexURL, err))
-		res, ghErr := fetchGitHub(ctx)
+		files, ghErr := fetchGitHub(ctx)
 		if ghErr != nil {
-			return nil, "", errors.Join(err, ghErr)
+			return indexFiles{}, errors.Join(err, ghErr)
 		}
 		s.setResolvedOrigin(buildinfo.DownloadSourceGitHub)
-		return res.data, res.deltasURL, nil
+		return files, nil
 	default:
-		origin, res, err := raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
+		origin, files, err := raceMirrorFetch(ctx, fetchGitHub, fetchCNB, s.reportFallback)
 		if err != nil {
-			return nil, "", err
+			return indexFiles{}, err
 		}
 		s.setResolvedOrigin(origin)
-		return res.data, res.deltasURL, nil
+		return files, nil
 	}
+}
+
+// startUnreviewed reads the unreviewed list beside the index being read, so it adds no round
+// trip, and returns a function that waits for it. The list is an extra: without it the reviewed
+// plugins still show, so a failure is reported and yields nil.
+func (s *Service) startUnreviewed(ctx context.Context, canonical, pinnedURL string) func() json.RawMessage {
+	if canonical == "" {
+		return func() json.RawMessage { return nil }
+	}
+	done := make(chan json.RawMessage, 1)
+	go func() {
+		data, err := s.fetchPinned(ctx, canonical, pinnedURL)
+		// A store that has not published the list answers 404.
+		if err != nil && err != httpStatusError(http.StatusNotFound) && ctx.Err() == nil {
+			s.reportFallback(ctx, fmt.Errorf("read %s: %w", canonical, err))
+		}
+		if err != nil {
+			data = nil
+		}
+		done <- data
+	}()
+	return func() json.RawMessage { return <-done }
 }
 
 // FetchRecommendationBundle downloads the companion recommendations file first and returns
@@ -408,6 +439,13 @@ func pinnedIndex(pinned *core.MarketplacePinned) string {
 		return ""
 	}
 	return pinned.IndexURL
+}
+
+func pinnedUnreviewed(pinned *core.MarketplacePinned) string {
+	if pinned == nil {
+		return ""
+	}
+	return pinned.UnreviewedURL
 }
 
 func pinnedRecommendations(pinned *core.MarketplacePinned) string {

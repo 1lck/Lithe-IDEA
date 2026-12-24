@@ -666,6 +666,7 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 				if record.Source == plugintrust.Disk && service.MatchesBundledArchive(item.ID, item.Version, record.ArchiveSHA256) {
 					item.Source = settingswindow.PluginSourceBundled
 				}
+				item.Unreviewed = record.Source == plugintrust.Marketplace && record.MarketplaceIndexURL == marketplace.CommunityUnreviewedURL
 				item.ArchiveSHA256 = record.ArchiveSHA256
 				item.ContentDigest = record.ContentDigest
 				for _, program := range record.ApprovedPrograms {

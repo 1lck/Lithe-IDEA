@@ -578,7 +578,7 @@ func (w *window) installedList(language i18n.Language, facts []PluginFacts) {
 				ui.Text(installedName(fact)).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
 				ui.Text(installedSubtitle(fact)).FontSize(11).Color(w.pal.muted).Ellipsis()
 			})
-			w.installedOriginBadge(language, fact.Source)
+			w.installedOriginBadge(language, fact)
 			if _, update := w.installedUpdate(fact); update {
 				ui.Part("update")
 				available := i18n.Shared(language, "native.updateAvailable.variant2")
@@ -675,7 +675,7 @@ func (w *window) installedHeader(language i18n.Language, fact PluginFacts) {
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(installedName(fact)).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
-				w.installedOriginBadge(language, fact.Source)
+				w.installedOriginBadge(language, fact)
 			})
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				byline := fact.Version
@@ -781,8 +781,12 @@ func (w *window) uninstallModal(language i18n.Language) {
 	})
 }
 
-func (w *window) installedOriginBadge(language i18n.Language, source string) {
-	switch source {
+func (w *window) installedOriginBadge(language i18n.Language, fact PluginFacts) {
+	if fact.Unreviewed {
+		w.unreviewedBadge(language)
+		return
+	}
+	switch source := fact.Source; source {
 	case PluginSourceBundled, PluginSourceMarketplace:
 		w.originBadge(language, source == PluginSourceBundled)
 	case PluginSourceDisk:
@@ -797,6 +801,10 @@ func (w *window) installedNotices(language i18n.Language, fact PluginFacts) {
 	var notice string
 	switch fact.Source {
 	case PluginSourceMarketplace:
+		if fact.Unreviewed {
+			notice = i18n.Shared(language, "desktop.marketplace.unreviewedInstalled")
+			break
+		}
 		notice = i18n.Shared(language, "native.communityPluginMaintainedByAThirdPartyReportPluginProblemsInItsOwnRepository")
 	case PluginSourceDisk:
 		notice = i18n.Shared(language, "native.communityPluginInstalledFromDiskItsPublisherAndRepositoryHaveNotBeenVerified")

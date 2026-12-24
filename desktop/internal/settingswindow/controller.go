@@ -1005,6 +1005,8 @@ type PluginFacts struct {
 	// Source is where the package came from, one of the PluginSource constants, and
 	// empty when no approval is recorded for this version.
 	Source string
+	// Unreviewed says the package was approved from the community store's unreviewed list.
+	Unreviewed bool
 	// ArchiveSHA256 and ContentDigest are the digests the approval recorded.
 	ArchiveSHA256, ContentDigest string
 	// Programs are the program declarations the user approved, each compacted onto one line.

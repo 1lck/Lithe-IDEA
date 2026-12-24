@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,6 +32,7 @@ func TestMarketplaceSourceFixture(t *testing.T) {
 			Expected struct {
 				IndexURL           string               `json:"indexURL"`
 				RecommendationsURL string               `json:"recommendationsURL"`
+				UnreviewedURL      string               `json:"unreviewedURL"`
 				DisplayName        string               `json:"displayName"`
 				Revision           *MarketplaceRevision `json:"revision"`
 				Pinned             *MarketplacePinned   `json:"pinned"`
@@ -59,6 +61,7 @@ func TestMarketplaceSourceFixture(t *testing.T) {
 			if err != nil ||
 				source.IndexURL != item.Expected.IndexURL ||
 				source.RecommendationsURL != item.Expected.RecommendationsURL ||
+				source.UnreviewedURL != item.Expected.UnreviewedURL ||
 				source.DisplayName != item.Expected.DisplayName ||
 				!reflect.DeepEqual(source.Revision, item.Expected.Revision) ||
 				!reflect.DeepEqual(source.Pinned, item.Expected.Pinned) {
@@ -98,7 +101,7 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 	client := NewClient()
 	for _, item := range fixture.Cases {
 		t.Run(item.Name, func(t *testing.T) {
-			result, err := client.ValidateMarketplaceIndex(testContext(t), index, item.SourceKind, item.Platform, item.HostCapabilities)
+			result, err := client.ValidateMarketplaceIndex(testContext(t), index, nil, item.SourceKind, item.Platform, item.HostCapabilities)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,6 +133,87 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 	}
 }
 
+// The unreviewed list's plugins follow the index's own and are the only ones marked, and a
+// refused list leaves the index as it was.
+func TestMarketplaceUnreviewedFixture(t *testing.T) {
+	var index json.RawMessage
+	readMarketFixture(t, "marketplace/index.json", &index)
+	var entries struct {
+		Plugins []map[string]any `json:"plugins"`
+	}
+	if err := json.Unmarshal(index, &entries); err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]any
+	for _, plugin := range entries.Plugins {
+		if plugin["id"] == "io.example.zig-support" {
+			template = plugin
+			break
+		}
+	}
+	if template == nil {
+		t.Fatal("the fixture's template entry is gone")
+	}
+	var fixture struct {
+		Cases []struct {
+			Name       string           `json:"name"`
+			Entries    []map[string]any `json:"entries"`
+			Unreviewed json.RawMessage  `json:"unreviewed"`
+			Accepted   []string         `json:"accepted"`
+			Rejected   []struct {
+				Code string `json:"code"`
+			} `json:"rejected"`
+		} `json:"cases"`
+	}
+	readMarketFixture(t, "marketplace/unreviewed-cases.json", &fixture)
+	if len(fixture.Cases) == 0 {
+		t.Fatal("the fixture has no cases")
+	}
+	client := NewClient()
+	validate := func(t *testing.T, unreviewed json.RawMessage) MarketplaceIndex {
+		t.Helper()
+		result, err := client.ValidateMarketplaceIndex(testContext(t), index, unreviewed, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	alone := validate(t, nil)
+	for _, item := range fixture.Cases {
+		t.Run(item.Name, func(t *testing.T) {
+			list := item.Unreviewed
+			if list == nil {
+				plugins := make([]map[string]any, len(item.Entries))
+				for i, changes := range item.Entries {
+					plugins[i] = maps.Clone(template)
+					maps.Copy(plugins[i], changes)
+				}
+				data, err := json.Marshal(map[string]any{"schemaVersion": 0, "plugins": plugins})
+				if err != nil {
+					t.Fatal(err)
+				}
+				list = data
+			}
+			result := validate(t, list)
+			own := len(alone.Plugins)
+			if len(result.Plugins) != own+len(item.Accepted) || len(result.Rejected) != len(alone.Rejected)+len(item.Rejected) {
+				t.Fatalf("index = %#v", result)
+			}
+			for i, plugin := range result.Plugins {
+				want := i >= own
+				if plugin.Unreviewed != want || want && plugin.ID != item.Accepted[i-own] || !want && plugin.ID != alone.Plugins[i].ID {
+					t.Errorf("plugin[%d] = %s, unreviewed %v", i, plugin.ID, plugin.Unreviewed)
+				}
+			}
+			for i, expected := range item.Rejected {
+				if got := result.Rejected[len(alone.Rejected)+i]; got.Error.Code != expected.Code {
+					t.Errorf("rejection[%d] = %#v, want %s", i, got, expected.Code)
+				}
+			}
+		})
+	}
+}
+
 // An empty host capability table must not be omitted: Core's default means its own
 // capabilities, which the new desktop host has not implemented yet.
 func TestMarketplaceReviewRejectsMissingHostCapabilities(t *testing.T) {
@@ -150,7 +234,7 @@ func TestMarketplaceValidatesCommunityStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := NewClient().ValidateMarketplaceIndex(testContext(t), index, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
+	result, err := NewClient().ValidateMarketplaceIndex(testContext(t), index, nil, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
 	if err != nil {
 		t.Fatal(err)
 	}
