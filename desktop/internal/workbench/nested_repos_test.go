@@ -22,8 +22,14 @@ type countingDiscoveryKernel struct {
 	gitKernel
 	discoverCalls atomic.Int64
 	refreshCalls  atomic.Int64
+	classifyCalls atomic.Int64
 	overrideMu    sync.RWMutex
 	override      func(context.Context, string) (core.WorkspaceRepositoriesResult, error)
+}
+
+func (k *countingDiscoveryKernel) GitClassifyWorkspacePaths(ctx context.Context, platform string, paths, repositories []string) ([]core.GitWorkspacePath, error) {
+	k.classifyCalls.Add(1)
+	return k.gitKernel.GitClassifyWorkspacePaths(ctx, platform, paths, repositories)
 }
 
 func (k *countingDiscoveryKernel) RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error) {
@@ -322,6 +328,62 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
 		t.Fatalf(".git/index write called workspace.repositories %d times, want 0", got)
+	}
+}
+
+// A batch of ordinary edits larger than one reading is classified in pages, not turned into a
+// full re-discovery (#3002 review P2).
+func TestNestedRepoDiscoveryLargeOrdinaryBatchIsClassifiedNotRescanned(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	kernel.discoverCalls.Store(0)
+	kernel.classifyCalls.Store(0)
+	names := make([]string, 0, 1500)
+	for i := 0; i < 1500; i++ {
+		names = append(names, fmt.Sprintf("bulk/file%04d.txt", i))
+	}
+	reportWorktreeChanges(h, p, names...)
+	awaitNestedDiscoveryStage(t, h, p, "large ordinary batch classified", func() bool {
+		return nestedDiscoverySettled(p) && !p.nested.structureRunning && len(p.nested.structurePending) == 0
+	})
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 0 {
+		t.Fatalf("large ordinary batch called workspace.repositories %d times, want 0", got)
+	}
+	if got := kernel.classifyCalls.Load(); got == 0 {
+		t.Fatal("large ordinary batch never asked Core to classify the paths")
+	}
+	if !slices.Equal(nestedRepoIDs(p), []string{"sub"}) {
+		t.Fatalf("nestedRepoIDs = %v, want [sub]", nestedRepoIDs(p))
+	}
+}
+
+// A workspace with more repositories than one Core reading carries discovers again without
+// asking a call Core must refuse (#3002 review P3).
+func TestNestedRepoDiscoveryBeyondRepositoryLimitRescansWithoutCoreCall(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	beyond := make([]core.WorkspaceRepository, 0, core.MaxWatchRepositories+1)
+	for i := 0; i <= core.MaxWatchRepositories; i++ {
+		beyond = append(beyond, core.WorkspaceRepository{
+			Path: filepath.Join(p.root, fmt.Sprintf("fake%04d", i)),
+			ID:   fmt.Sprintf("fake%04d", i),
+			Name: fmt.Sprintf("fake%04d", i),
+		})
+	}
+	p.nested.discovered = beyond
+	kernel.discoverCalls.Store(0)
+	kernel.classifyCalls.Store(0)
+	reportWorktreeChanges(h, p, "parent.txt")
+	awaitNestedDiscoveryStage(t, h, p, "workspace beyond the repository limit rediscovered", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"sub"}) &&
+			kernel.discoverCalls.Load() >= 1
+	})
+	h.settle()
+	if got := kernel.classifyCalls.Load(); got != 0 {
+		t.Fatalf("workspace beyond the repository limit asked Core to classify %d times, want 0", got)
 	}
 }
 

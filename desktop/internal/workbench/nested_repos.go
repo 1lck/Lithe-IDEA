@@ -583,13 +583,6 @@ func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, re
 		return
 	}
 	n := &p.nested
-	if len(n.structurePending)+len(relPaths) > gitObserveMaxPaths {
-		// More paths than one reading carries: discover again instead of asking.
-		n.structureGen++
-		n.structurePending = nil
-		a.loadNestedRepos(p)
-		return
-	}
 	n.structurePending = append(n.structurePending, relPaths...)
 	a.drainWorkspaceStructureClassification(p)
 }
@@ -610,15 +603,22 @@ func (a *App) drainWorkspaceStructureClassification(p *project) {
 		return
 	}
 	paths := n.structurePending
+	repositories := make([]string, 0, len(n.discovered))
+	for _, repo := range n.discovered {
+		repositories = append(repositories, repo.ID)
+	}
+	if len(repositories) > core.MaxWatchRepositories {
+		// Core reads at most MaxWatchRepositories repositories per call; a larger
+		// workspace discovers again instead of asking a call that must fail.
+		n.structurePending = nil
+		a.loadNestedRepos(p)
+		return
+	}
 	n.structurePending = nil
 	n.structureRunning = true
 	n.structureGen++
 	gen := n.structureGen
 	platform := workspacePathPlatform(p.remote == nil)
-	repositories := make([]string, 0, len(n.discovered))
-	for _, repo := range n.discovered {
-		repositories = append(repositories, repo.ID)
-	}
 	metadata := core.GitMetadataEffectsContext{}
 	if p.observe.metadata != nil {
 		metadata.GitDirectory = p.observe.metadata.GitDirectory
@@ -815,12 +815,6 @@ func (a *App) applyWorkspaceStructureChanges(p *project, classified []core.GitWo
 		return
 	}
 	n := &p.nested
-	if len(n.dirCheckPending)+len(candidates) > gitObserveMaxPaths {
-		n.dirCheckGen++
-		n.dirCheckPending = nil
-		a.loadNestedRepos(p)
-		return
-	}
 	n.dirCheckPending = append(n.dirCheckPending, candidates...)
 	a.drainNestedRepoDirChecks(p)
 }

@@ -1,6 +1,9 @@
 package core
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
 
 // GitMetadataEffectsContext tells Core which Git administrative directories a checkout's metadata
 // watches observe.
@@ -57,6 +60,10 @@ const (
 // call takes.
 const maxWatchPaths = 1024
 
+// MaxWatchRepositories is the most repositories one git.classifyWorkspacePaths call takes.
+// A caller with more repositories must not ask a call Core must refuse.
+const MaxWatchRepositories = 1024
+
 // GitClassifyMetadataEffects reports what each observed Git metadata path can change, in order.
 // platform is the path syntax of the workspace that was observed ("posix" or "windows"). It reads no
 // file; a failure means the caller must conservatively rescan.
@@ -85,6 +92,9 @@ func (c *Client) GitClassifyMetadataEffects(ctx context.Context, metadata GitMet
 // the workspace that was observed ("posix" or "windows"). It reads no file; a failure means the
 // caller must conservatively rescan.
 func (c *Client) GitClassifyWorkspacePaths(ctx context.Context, platform string, paths, repositories []string) ([]GitWorkspacePath, error) {
+	if len(repositories) > MaxWatchRepositories {
+		return nil, fmt.Errorf("git.classifyWorkspacePaths takes at most %d repositories, got %d", MaxWatchRepositories, len(repositories))
+	}
 	classified := make([]GitWorkspacePath, 0, len(paths))
 	for start := 0; start < len(paths); start += maxWatchPaths {
 		end := min(start+maxWatchPaths, len(paths))

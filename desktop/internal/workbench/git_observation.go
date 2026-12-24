@@ -29,8 +29,9 @@ import (
 const (
 	// gitObserveDebounce coalesces the burst of writes one Git command makes.
 	gitObserveDebounce = 150 * time.Millisecond
-	// gitObserveMaxPaths is the most changed paths kept for one classification. Beyond it the
-	// change is handled as a full rescan.
+	// gitObserveMaxPaths is the most changed metadata paths kept for one classification. Beyond
+	// it the change is handled as a full rescan. Workspace path classification and directory
+	// checks read in pages and keep every path.
 	gitObserveMaxPaths = 512
 	// gitWorktreeQuiet is how long the working tree stays unchanged before its change is read: a
 	// save, or the burst of files one tool writes, is read once and at once.
