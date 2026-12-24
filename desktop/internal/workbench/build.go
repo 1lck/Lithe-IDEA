@@ -141,21 +141,6 @@ type buildState struct {
 	testOutcomesRev uint64
 }
 
-func (s *buildState) reset() {
-	var cancels []context.CancelFunc
-	if s.modelInputsTracker != nil {
-		cancels = append(cancels, s.modelInputsTracker.revokeAll()...)
-	}
-	for i := range s.instances {
-		if s.instances[i].modelCancel != nil {
-			cancels = append(cancels, s.instances[i].modelCancel)
-			s.instances[i].modelCancel = nil
-		}
-	}
-	invokeCancels(cancels)
-	*s = buildState{}
-}
-
 type buildInstance struct {
 	core.BuildInstance
 	PluginID         string
