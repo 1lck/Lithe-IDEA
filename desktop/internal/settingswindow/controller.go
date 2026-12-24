@@ -1131,6 +1131,8 @@ const (
 const (
 	// PluginInterfaceNative is a native library the host loads from the package.
 	PluginInterfaceNative = "nativeView"
+	// PluginInterfaceProcess is drawn by the plugin's own backend process.
+	PluginInterfaceProcess = "processView"
 	// PluginInterfaceWeb is a page shown in a web view.
 	PluginInterfaceWeb = "web"
 	// PluginInterfaceView is a tree of JSON nodes the backend returns and the host draws.
@@ -1168,6 +1170,7 @@ const (
 	CapabilityBuildSystem     = "buildSystem"
 	CapabilityProjectTemplate = "projectTemplate"
 	CapabilityToolWindow      = "toolWindow"
+	CapabilityWindow          = "window"
 	CapabilityCommand         = "command"
 	CapabilityCommitAction    = "commitAction"
 	CapabilityVersionControl  = "versionControl"
