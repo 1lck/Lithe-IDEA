@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 
@@ -120,7 +119,7 @@ func TestOpenPluginsWiresHostAPIFailureLoggingAndFailsClosed(t *testing.T) {
 		PluginID:         pluginID,
 		ProviderID:       pluginID + "/backend",
 		StateDirectory:   t.TempDir(),
-		Architecture:     runtime.GOARCH,
+		Architecture:     core.PluginArchitecture(),
 	})
 	if err != nil {
 		t.Fatalf("Start failed instead of failing closed: %v", err)
