@@ -42,6 +42,7 @@ type gitReviewKernel interface {
 	GitBlame(ctx context.Context, root, path string) ([]core.GitBlameLine, error)
 	GitUntrackedDirectory(ctx context.Context, root, directory string) ([]core.GitChange, error)
 	GitStage(ctx context.Context, root string, paths []string) error
+	GitRollbackPlan(ctx context.Context, changes []core.GitChange, deleteAdded bool) ([]core.GitRollbackStep, error)
 	GitRollbackPrepare(ctx context.Context, root string, changes []core.GitChange, deleteAdded bool) ([]core.GitRollbackStep, error)
 	GitRunRollbackStep(ctx context.Context, root string, step core.GitRollbackStep) error
 	GitStashes(ctx context.Context, root string) ([]core.GitStash, error)
@@ -332,12 +333,37 @@ type rollbackState struct {
 	busy bool
 	// root is the checkout the changes are in: the project's repository or another of its
 	// worktrees.
-	root        string
-	changes     []core.GitChange
-	deleteAdded bool
+	root               string
+	changes            []core.GitChange
+	deleteAdded        bool
+	planned            bool
+	plannedDeleteAdded bool
+	plannedSteps       []core.GitRollbackStep
 	// console says the rollback shows the Console tab of the Git tool window: it was asked
 	// for outside the Git tool window, in the Commit tool window or a Diff tab.
 	console bool
+}
+
+// planGitRollback runs Core's pure git.rollbackPlan check before opening or updating the
+// confirmation dialog. On failure it logs and notifies once and leaves dialog state untouched.
+func (a *App) planGitRollback(p *project, changes []core.GitChange, deleteAdded bool) ([]core.GitRollbackStep, bool) {
+	kernel, ok := a.reviewKernel()
+	if !ok {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	steps, err := kernel.GitRollbackPlan(ctx, changes, deleteAdded)
+	if err != nil {
+		logErr := err
+		if p != nil {
+			logErr = p.logError(err)
+		}
+		a.operationFailed("git_rollback_plan", logErr)
+		a.notifyError(i18n.SharedFormat(a.language(), "desktop.gitReview.operationFailed", map[string]string{"reason": reviewReason(err)}))
+		return nil, false
+	}
+	return steps, true
 }
 
 // openRollback asks for confirmation before changes of the project's repository are rolled
@@ -361,8 +387,42 @@ func (a *App) openRollbackIn(p *project, root string, changes []core.GitChange) 
 	if !ok || len(normalized) == 0 {
 		return false
 	}
-	p.review.rollback = rollbackState{open: true, root: root, changes: normalized}
+	steps, ok := a.planGitRollback(p, normalized, false)
+	if !ok {
+		return false
+	}
+	p.review.rollback = rollbackState{
+		open:               true,
+		root:               root,
+		changes:            normalized,
+		planned:            true,
+		plannedDeleteAdded: false,
+		plannedSteps:       steps,
+	}
 	return true
+}
+
+// setRollbackDeleteAdded updates the rollback dialog's deleteAdded choice and refreshes its
+// Core rollback plan. On planning failure it keeps the previous flag and plan unchanged.
+func (a *App) setRollbackDeleteAdded(p *project, deleteAdded bool) {
+	if p == nil {
+		return
+	}
+	r := &p.review.rollback
+	if !r.open || r.busy {
+		return
+	}
+	if r.deleteAdded == deleteAdded && r.planned && r.plannedDeleteAdded == deleteAdded {
+		return
+	}
+	steps, ok := a.planGitRollback(p, r.changes, deleteAdded)
+	if !ok {
+		return
+	}
+	r.deleteAdded = deleteAdded
+	r.planned = true
+	r.plannedDeleteAdded = deleteAdded
+	r.plannedSteps = steps
 }
 
 // closeRollbackDialog dismisses the rollback confirmation when no rollback is running.
@@ -380,6 +440,19 @@ func (a *App) runRollback(p *project) {
 	kernel, ok := a.reviewKernel()
 	if !ok || r.busy {
 		return
+	}
+	if r.planned {
+		if r.plannedDeleteAdded != r.deleteAdded {
+			steps, ok := a.planGitRollback(p, r.changes, r.deleteAdded)
+			if !ok {
+				return
+			}
+			r.plannedDeleteAdded = r.deleteAdded
+			r.plannedSteps = steps
+		}
+		if len(r.plannedSteps) == 0 {
+			return
+		}
 	}
 	r.busy = true
 	r.open = false

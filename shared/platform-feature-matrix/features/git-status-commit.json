@@ -5,7 +5,7 @@
   "capability": "查看仓库状态、暂存修改并提交，支持作者、签署、修订、提交前检查、信息模板和历史",
   "owner": "Git",
   "verification": "在提交窗口刷新状态、逐项和全部暂存或取消暂存，切换目录和平铺视图；检查工具栏刷新、回滚和首项差异入口，状态读取较慢时点击刷新应立即重新读取并显示最新状态；工具栏回滚依次取已暂存文件、行选择、当前列表全部，选择失效时回退到全部。输入说明与作者、签署及修订选项后提交，检查空说明禁用、复核和结果。启用含忽略路径的状态读取时，确认提交复核能加载仓库。确认提交期间不能关闭弹窗或切换推送目标，重试期间不能清除上次提交结果。在项目及关联工作树验证空输入框预填模板、Ctrl+M 选择历史和保留草稿，检查过长标题、暂存新增 TODO 与按项警告/阻断开关（阻断开启或阻断检查器失败时禁用“仍然提交”并拒绝绕过），验证取消、定位和仍然提交。在项目仓库验证提交前语言服务诊断分析、面向已打开完整暂存非部分暂存非冲突非删除文件的自动化链（优化导入、清理代码、格式化，含懒解析、自动保存与 Git 重暂存且跳过部分暂存文件，以及部分保存失败时仅对已成功保存文件重新暂存、对失败文件报告失效保存项）以及前置运行配置执行（通过直接提交、失败弹窗可跳转运行视图、取消中止在途运行）。等启动时的 Git 状态读取和索引刷新结束后，再发现两个嵌套仓库。让其中一个首次读取状态失败，确认只记录一次失败且不显示该仓库的分支。重新发现时移除另一个仓库，确认旧快照不会使它重新出现。在嵌套仓库中删除一个已暂存的新增文件，确认删除完成后只有该文件移出暂存区。再删除仓库目录，确认不会对已删除的仓库重复执行暂存区清理。触发自动与手动状态读取失败，核对前者记为后台失败、后者记为用户操作失败；Windows 上检查外部进程继承输出管道时，已退出的 Git 不应被误判为清理超时。",
-  "notes": "暂存写入串行合并，状态读取按请求代次发布，同一项目同时只运行一次读取：自动刷新在读取期间合并为结束后一次补读，工具栏刷新停止正在运行的读取并重新读取；提交前检查已抽离为宿主通用框架（commit_checks.go、commit_checks_automation.go），支持按项配置警告/阻断、项目与关联工作树的提交信息及暂存 TODO 检查与阻断，并在项目提交时依次执行优化导入、代码清理、格式化与选定运行配置（macOS 与 Windows/Linux 共用同一套桌面 Go 流水线，其中非删除完整暂存文件自动保存并经 GitStage 重暂存以不拉入部分暂存未暂存块，部分保存失败时仅对已成功保存文件执行 GitStage 重暂存并保留未保存文件的脏状态与弹窗提示；Windows/Linux 原生实机未在本机运行）；回滚确认弹窗在 busy 期间禁用取消按钮与 Modal 关闭（NoClose）并守卫重复打开/重置；提交检查选项弹窗（drawCommitCheckOptions）在 busy 期间切分复选框与运行配置下拉框身份并实时守卫警告/阻断切换回调，由 workbench_switches_and_guards_test.go 与 workbench_switches_and_guards_visual_test.go 覆盖；多仓库提交与失败重试分别记录；项目树、提交面板、混合 VCS 磁盘删除与远程工作区删除均已接入 Core git.reconcileDeletedSelection，在删除完成后于仓库写租约下仅取消已消失的所选暂存新增或复制目标，保留未删除项、普通跟踪删除、复制源及未选条目，安全模式跳过，失败与超时记 WARN app.background.operation_failed（operation=git_reconcile_deleted_selection）且取消不记失败。混合 VCS 删除按完整路径缓存采集结果（含空结果）以避免重复扫描；非 Git 符号链接工作区回归测试在 Windows 目录符号链接不可用时跳过。Commit 工具窗口（单文件、多选、嵌套仓库）与 linked worktree 改动行右键菜单已接入 Core git.prepareCommitSelection（「提交文件…」/ Commit Files…），保留所选文件的部分暂存块并取消跨仓无关已暂存项，支持切换目标变更列表并在返回后复核仓库根集合与变更列表归属，失败/取消/过期均刷新状态并按结果记 WARN operation_rejected 或 ERROR operation_failed（不清空草稿、不自动提交）。",
+  "notes": "暂存写入串行合并，状态读取按请求代次发布，同一项目同时只运行一次读取：自动刷新在读取期间合并为结束后一次补读，工具栏刷新停止正在运行的读取并重新读取；提交前检查已抽离为宿主通用框架（commit_checks.go、commit_checks_automation.go），支持按项配置警告/阻断、项目与关联工作树的提交信息及暂存 TODO 检查与阻断，并在项目提交时依次执行优化导入、代码清理、格式化与选定运行配置（macOS 与 Windows/Linux 共用同一套桌面 Go 流水线，其中非删除完整暂存文件自动保存并经 GitStage 重暂存以不拉入部分暂存未暂存块，部分保存失败时仅对已成功保存文件执行 GitStage 重暂存并保留未保存文件的脏状态与弹窗提示；Windows/Linux 原生实机未在本机运行）；回滚确认弹窗在 busy 期间禁用取消按钮与 Modal 关闭（NoClose）并守卫重复打开/重置；回滚打开与切换“删除新增文件的本地副本”时经 Core 纯载荷命令 git.rollbackPlan 校验选择合法性并同步重算步骤，非法或重叠选择拒绝打开且不覆盖既有弹窗，步骤为空（如仅选未跟踪文件且未勾选删除副本）时禁用确认按钮并显示提示且 runRollback 保持弹窗不误报成功；GitRollbackStep 与 git.write 透传非空 RenameSources 以保留暂存重命名回滚在写租约下的原路径占用复核；提交检查选项弹窗（drawCommitCheckOptions）在 busy 期间切分复选框与运行配置下拉框身份并实时守卫警告/阻断切换回调，由 workbench_switches_and_guards_test.go 与 workbench_switches_and_guards_visual_test.go 覆盖；多仓库提交与失败重试分别记录；项目树、提交面板、混合 VCS 磁盘删除与远程工作区删除均已接入 Core git.reconcileDeletedSelection，在删除完成后于仓库写租约下仅取消已消失的所选暂存新增或复制目标，保留未删除项、普通跟踪删除、复制源及未选条目，安全模式跳过，失败与超时记 WARN app.background.operation_failed（operation=git_reconcile_deleted_selection）且取消不记失败。混合 VCS 删除按完整路径缓存采集结果（含空结果）以避免重复扫描；非 Git 符号链接工作区回归测试在 Windows 目录符号链接不可用时跳过。Commit 工具窗口（单文件、多选、嵌套仓库）与 linked worktree 改动行右键菜单已接入 Core git.prepareCommitSelection（「提交文件…」/ Commit Files…），保留所选文件的部分暂存块并取消跨仓无关已暂存项，支持切换目标变更列表并在返回后复核仓库根集合与变更列表归属，失败/取消/过期均刷新状态并按结果记 WARN operation_rejected 或 ERROR operation_failed（不清空草稿、不自动提交）。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -46,7 +46,11 @@
       "desktop/internal/core/git_prepare_commit_selection_test.go",
       "desktop/internal/workbench/git_prepare_commit_selection.go",
       "desktop/internal/workbench/git_prepare_commit_selection_test.go",
-      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go"
+      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go",
+      "desktop/internal/core/git_untracked.go",
+      "desktop/internal/core/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_visual_test.go"
     ]
   },
   "windows": {
@@ -89,7 +93,11 @@
       "desktop/internal/core/git_prepare_commit_selection_test.go",
       "desktop/internal/workbench/git_prepare_commit_selection.go",
       "desktop/internal/workbench/git_prepare_commit_selection_test.go",
-      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go"
+      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go",
+      "desktop/internal/core/git_untracked.go",
+      "desktop/internal/core/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_visual_test.go"
     ]
   },
   "linux": {
@@ -132,7 +140,11 @@
       "desktop/internal/core/git_prepare_commit_selection_test.go",
       "desktop/internal/workbench/git_prepare_commit_selection.go",
       "desktop/internal/workbench/git_prepare_commit_selection_test.go",
-      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go"
+      "desktop/internal/workbench/git_prepare_commit_selection_visual_test.go",
+      "desktop/internal/core/git_untracked.go",
+      "desktop/internal/core/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_test.go",
+      "desktop/internal/workbench/git_rollback_plan_visual_test.go"
     ]
   },
   "legacy": {

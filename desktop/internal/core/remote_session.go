@@ -805,6 +805,7 @@ var payloadOnlyCommands = map[string]bool{
 	"git.localExcludePlan":                    true,
 	"git.normalizeChangeTargets":              true,
 	"git.rebasePlanPreview":                   true,
+	"git.rollbackPlan":                        true,
 	"git.rollbackTargets":                     true,
 	"git.workspaceHistoryMerge":               true,
 	"git.workspaceRepositorySelection":        true,
