@@ -140,6 +140,11 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 	if filepath.Clean(tool.Path) != filepath.Clean(canonical) {
 		t.Fatalf("resolved %q, want the installed %q", tool.Path, canonical)
 	}
+	// A backend that starts the tool itself is told the same installation.
+	resolved, err := a.resolvePluginTool(ctx, agentInstallerPluginID, "", agentInstallerPluginID+":cli")
+	if err != nil || filepath.Clean(resolved.Executable) != filepath.Clean(canonical) || resolved.Version != "3.12.4" {
+		t.Fatalf("tools/resolve = %+v, %v; want %q version 3.12.4", resolved, err, canonical)
+	}
 	missing, err = installs.Missing(ctx, agentInstallerPluginID)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +154,7 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 	}
 }
 
-func TestAgentCommandLookupTriesPathFirstAndCanonicalizesInstalledHits(t *testing.T) {
+func TestPluginCommandLookupTriesPathFirstAndCanonicalizesInstalledHits(t *testing.T) {
 	store := &pluginhost.CommandStore{State: t.TempDir()}
 	directory := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -169,13 +174,13 @@ func TestAgentCommandLookupTriesPathFirstAndCanonicalizesInstalledHits(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path, err := agentCommandLookup(store, agentInstallerPluginID)(agentInstallerCommand); err != nil || path != want {
+	if path, err := pluginCommandLookup(store, agentInstallerPluginID)(agentInstallerCommand); err != nil || path != want {
 		t.Fatalf("installed command = %q, %v; want %q", path, err, want)
 	}
-	if _, err := agentCommandLookup(store, "dev.lithe.test.other")(agentInstallerCommand); err == nil {
+	if _, err := pluginCommandLookup(store, "dev.lithe.test.other")(agentInstallerCommand); err == nil {
 		t.Fatal("another plugin's installed command was found")
 	}
-	if _, err := agentCommandLookup(nil, agentInstallerPluginID)(agentInstallerCommand); err == nil {
+	if _, err := pluginCommandLookup(nil, agentInstallerPluginID)(agentInstallerCommand); err == nil {
 		t.Fatal("a lookup without a command store found an installed command")
 	}
 }

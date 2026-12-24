@@ -29,6 +29,8 @@ type WorkspaceContext struct {
 	Name string
 	// Path is the local root folder.
 	Path string
+	// Trusted is whether the user trusts the workspace, so its code may run.
+	Trusted bool
 }
 
 // WorkspaceContexts keeps the contexts plugin backends see.
@@ -147,9 +149,40 @@ func (c *WorkspaceContexts) SetClosedObserver(onClosed func(contextID string)) {
 	c.mu.Unlock()
 }
 
-// Open returns the context of a workspace root, creating it when the workspace
-// is not open yet.
+// Open returns the context of a workspace root, creating it without trust when
+// the workspace is not open yet.
 func (c *WorkspaceContexts) Open(path string) WorkspaceContext {
+	return c.open(path, false)
+}
+
+// OpenWithTrust is Open for a workspace whose trust the caller knows, so no
+// backend sees the new context without it.
+func (c *WorkspaceContexts) OpenWithTrust(path string, trusted bool) WorkspaceContext {
+	opened := c.open(path, trusted)
+	c.SetTrusted(path, trusted)
+	opened.Trusted = trusted
+	return opened
+}
+
+// SetTrusted records the user's decision about an open workspace. The context
+// stays the same one, so its generation does not change.
+func (c *WorkspaceContexts) SetTrusted(path string, trusted bool) {
+	c.mu.Lock()
+	existing, ok := c.byPath[filepath.Clean(path)]
+	if !ok || existing.Trusted == trusted {
+		c.mu.Unlock()
+		return
+	}
+	existing.Trusted = trusted
+	c.revision++
+	observer := c.onChange
+	c.mu.Unlock()
+	if observer != nil {
+		observer()
+	}
+}
+
+func (c *WorkspaceContexts) open(path string, trusted bool) WorkspaceContext {
 	path = filepath.Clean(path)
 	c.mu.Lock()
 	if existing, ok := c.byPath[path]; ok {
@@ -163,6 +196,7 @@ func (c *WorkspaceContexts) Open(path string) WorkspaceContext {
 		ContextRef: ContextRef{ContextID: "w-" + hex.EncodeToString(id), Generation: 1},
 		Name:       filepath.Base(path),
 		Path:       path,
+		Trusted:    trusted,
 	}
 	c.byPath[path] = created
 	c.retainRoot(path)

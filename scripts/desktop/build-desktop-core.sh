@@ -534,7 +534,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #400: agents.close idleMilliseconds and the agentIdleMinutes preference.
 # Core main #401: plugin extension points and the dependencies they imply.
 # Core main #402, #403: channels between plugins and the event that keeps their backends running.
-PINNED_CORE_REVISION="5871f36f463c4a45eac7383c98418af739e2aaf3"
+# Core main #404, #405: programs a backend starts end with it; tools/resolve and the trust of a workspace context.
+PINNED_CORE_REVISION="9d1f0212be52734306c253eca7144a70f4635884"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

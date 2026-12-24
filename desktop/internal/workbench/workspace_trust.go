@@ -277,6 +277,9 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.trust.revision++
+	if a.project == p && a.plugins != nil && a.plugins.Contexts != nil {
+		a.plugins.Contexts.SetTrusted(p.root, trusted)
+	}
 	p.build.savedMarkerStamps = nil
 	p.build.watchMarkerStamps = nil
 	if a.project == p {
