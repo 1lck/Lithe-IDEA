@@ -159,7 +159,9 @@ type Values struct {
 	DisableAutoSave bool
 	// MarkdownNativePreview draws Markdown files natively rather than in the web page; the
 	// web page is the default.
-	MarkdownNativePreview bool
+	MarkdownNativePreview   bool
+	HideMarkdownFloatingBar bool
+	MarkdownToolbar         bool
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images; network images load by default.
 	DisableMarkdownRemoteImages bool
@@ -743,6 +745,7 @@ type Options struct {
 	SetDisableAutoSave func(bool)
 	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
 	SetMarkdownNativePreview func(bool)
+	SetMarkdownBars          func(hideFloating, top bool)
 	// SetDisableMarkdownRemoteImages hands a change of Values.DisableMarkdownRemoteImages to the
 	// settings owner.
 	SetDisableMarkdownRemoteImages func(bool)

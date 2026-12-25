@@ -55,6 +55,7 @@ export const scenarios = {
     ...cases('WorkbenchTypeLayers', ['window', 'workbench', 'console', 'output'], sizes),
   ],
   special: [
+    ...cases('MarkdownEditing', ['selection/5actions', 'slashInput/6headings', 'slashPaint/13items']),
     ...cases('GitLogSteady', ['Rows10k/query=', 'Rows10k/query=topic09', 'Selection10k', 'Paint10kRefs50kCommits']),
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
@@ -73,7 +74,7 @@ export const scenarios = {
     ...['EverywhereSearchIndex', 'WorkspaceSearchIndex'].flatMap(op => cases(op, ['warm', 'rebuild'])),
     ...cases('CoreCommand', ['GitStatus/2000files', 'GitDiff/2000lines', 'GitHistoryPage/100', 'GitCommitFiles', 'GitReferences/100',
       'GitBlame/2000lines', 'GitGraph/5000', 'ListDirectories/2000files', 'ReadFile/2000lines', 'ProjectTreeRows/20000',
-      'MarkdownOutline/500', 'HoverDoc', 'MergeCompletions/4000']),
+      'MarkdownOutline/500', 'MarkdownEditPlan', 'HoverDoc', 'MergeCompletions/4000']),
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
     'BenchmarkSettingsInstalledIconReopen',
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),

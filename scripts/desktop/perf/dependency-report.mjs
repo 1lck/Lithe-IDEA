@@ -11,7 +11,7 @@ export const digest = text => createHash('sha256').update(text).digest('hex');
 export const files = [...Object.keys(scenarios).map(key => `${key}.txt`), 'checks.jsonl',
   ...Array.from({ length: rounds }, (_, index) => `history-${index + 1}.txt`)];
 
-export function loadSide(dir, expected) {
+export function loadSide(dir, expected, required = scenarios) {
   const meta = JSON.parse(read(join(dir, 'revision.json')));
   if (!/^[a-f0-9]{40}$/.test(meta.sha) || !/^[a-f0-9]{40}$/.test(meta.core) || !meta.viva || !meta.terminalViva || !meta.go ||
       !meta.rust || !meta.machine || meta.profile !== 'release') throw new Error(`${dir}: incomplete revision`);
@@ -26,7 +26,7 @@ export function loadSide(dir, expected) {
   validateChecks(raw['checks.jsonl']);
   const suites = {};
   for (const key of Object.keys(scenarios)) {
-    suites[key] = readSuite(key, raw[`${key}.txt`]);
+    suites[key] = readSuite(key, raw[`${key}.txt`], required[key]);
     if (!isDeepStrictEqual(suites[key].machine, suites.editor.machine)) throw new Error(`${dir}: machine differs in ${key}`);
   }
   const rss = files.filter(file => file.startsWith('history-')).map(file => historyRSS(raw[file], suites.editor.machine.goos));
@@ -141,6 +141,14 @@ export function comparison(label, base, head, budgets) {
       '|---|---|---|---|---|---|---|---|---|---|');
     for (const row of rows) {
       const prev = before.get(row.name);
+      if (!prev) {
+        const b = row.result;
+        const metrics = Object.entries(b.metrics).map(([key, value]) => `${key}: ${number(value)}`).join('; ');
+        lines.push(`|${row.name}|— → ${b.samples}|${number(b.nsPerOp)}|${number(b.bytesPerOp)}|${number(b.allocsPerOp)}|` +
+          `${b.maxAllocs}|${metrics}|${limits(row)}|${[row.status, ...row.findings].join('; ')}|新增场景，无基线|`);
+        if (row.status === 'over') reviews.push(`${label}: ${row.name} 新增场景超预算`);
+        continue;
+      }
       const a = prev.result, b = row.result;
       const result = verdict(prev, row);
       if (result.failure) failures.push(`${label}: ${row.name}`);
@@ -158,7 +166,7 @@ export function comparison(label, base, head, budgets) {
 
 export function report(dir, expected, references = {}) {
   const head = loadSide(join(dir, 'head'), expected.head);
-  const base = loadSide(join(dir, 'base'), expected.base);
+  const base = loadSide(join(dir, 'base'), expected.base, expected.baseScenarios);
   const budgets = {};
   for (const suite of ['editor', 'workbench']) {
     const text = read(join(dir, `${suite}-budgets.json`));

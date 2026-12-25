@@ -31,7 +31,7 @@ function raw(key, ns, omit) {
   return header + scenarios[key].filter(name => name !== omit).map(name => sample(name, ns).repeat(6)).join('') + 'PASS\n';
 }
 
-function fixture(t) {
+function fixture(t, omit = {}) {
   const dir = mkdtempSync(join(root, '.dependency-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const budgets = {};
@@ -50,7 +50,7 @@ function fixture(t) {
       profile: 'release', machine: 'fixture', go: 'go1', rust: 'rust1', ...budgets };
     const hashes = {};
     for (const file of files) {
-      const text = file === 'checks.jsonl' ? pass : file.startsWith('history-') ? history : raw(file.split('.')[0], ns);
+      const text = file === 'checks.jsonl' ? pass : file.startsWith('history-') ? history : raw(file.split('.')[0], ns, omit[label]);
       writeFileSync(join(path, file), text);
       hashes[file] = digest(text);
     }
@@ -116,7 +116,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 23, 9, 52, 30]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 26, 9, 53, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -136,6 +136,17 @@ test('requires the whole matrix, every metric and exactly six rows including whe
   assert.throws(() => readSuite('modules', raw('modules').replace(' 12000 ns/line', '')), /ns\/line/);
   assert.throws(() => readSuite('encoding', raw('encoding').replaceAll('64MiB', '10MiB')), /missing scenarios/);
   assert.throws(() => readSuite('encoding', raw('encoding').replace('-8 1 ', '-8 2 ')), /iteration/);
+});
+
+test('a new benchmark needs six head samples and no invented base result', t => {
+  const added = 'BenchmarkCoreCommand/MarkdownEditPlan';
+  const { dir, expected } = fixture(t, { base: added });
+  assert.throws(() => report(dir, expected), /missing scenarios/);
+  const baseScenarios = { ...scenarios, modules: scenarios.modules.filter(name => name !== added) };
+  const { markdown } = report(dir, { ...expected, baseScenarios });
+  assert.match(markdown, /MarkdownEditPlan\|— → 6\|.*新增场景/);
+  const missing = fixture(t, { base: added, head: added });
+  assert.throws(() => report(missing.dir, { ...missing.expected, baseScenarios }), /missing scenarios/);
 });
 
 test('reports current revisions and long-term drift under budget; stale evidence and missing raw files fail closed', t => {

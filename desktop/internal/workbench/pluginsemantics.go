@@ -592,6 +592,7 @@ func (a *App) pluginSemanticsShortcut(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	line, column := d.caretView().CaretUTF16()
+	a.markdownEditing = nil
 	a.startPluginCompletion(p, d, line, column)
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
@@ -1121,6 +1122,9 @@ func (a *App) applyServerFeatures(server *pluginServer, event core.BackendEvent)
 // edit cancels the previous wait, and the request is placed only if the caret
 // is still where typing left it.
 func (a *App) scheduleAutoCompletion(p *project, d *document, edit editorview.Edit) {
+	if s := a.markdownEditing; s != nil && s.doc == d && s.slash && len(s.items) > 0 {
+		return
+	}
 	if a.settings.DisableAutoCompletion {
 		return
 	}

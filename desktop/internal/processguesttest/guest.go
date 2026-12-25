@@ -6,6 +6,7 @@ package processguesttest
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackage"
 	"github.com/vivaui/viva/app"
@@ -24,6 +26,7 @@ import (
 
 // rowsVariable makes the test binary the plugin: it holds how many colors the palette has.
 const rowsVariable = "LITHE_TEST_PROCESS_GUEST_ROWS"
+const endpointVariable = "LITHE_TEST_PROCESS_GUEST_ENDPOINT"
 
 // Run is the plugin's process. A TestMain calls it first and returns when it reports true.
 func Run() bool {
@@ -38,28 +41,22 @@ func Run() bool {
 	return true
 }
 
-// Start connects to the endpoint Lithe gave the plugin and starts the process that draws on the
-// connection, a palette of rows colors. The process ends with the connection, with the test, or
-// when end is called.
+// Start waits for the guest to connect before the plugin's open call returns.
+// Pass the endpoint instead of an inherited file descriptor: Windows does not
+// support exec.Cmd.ExtraFiles. The test or end stops the guest.
 func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
 	executable, err := installedpackage.Executable()
 	if err != nil {
 		return nil, err
 	}
-	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: endpoint, Net: "unix"})
+	command := exec.Command(executable)
+	command.Env = append(os.Environ(), rowsVariable+"="+strconv.Itoa(rows), endpointVariable+"="+endpoint)
+	command.Stderr = os.Stderr
+	ready, err := command.StdoutPipe()
 	if err != nil {
 		return nil, err
 	}
-	file, err := conn.File()
-	if err = errors.Join(err, conn.Close()); err != nil {
-		return nil, err
-	}
-	command := exec.Command(executable)
-	command.Env = append(os.Environ(), rowsVariable+"="+strconv.Itoa(rows))
-	command.Stderr = os.Stderr
-	command.ExtraFiles = []*os.File{file}
-	err = command.Start()
-	if err = errors.Join(err, file.Close()); err != nil {
+	if err := command.Start(); err != nil {
 		return nil, err
 	}
 	end = sync.OnceFunc(func() {
@@ -67,15 +64,32 @@ func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 	})
-	t.Cleanup(end)
-	return end, nil
+	connected := make(chan error, 1)
+	go func() {
+		var signal [1]byte
+		_, err := io.ReadFull(ready, signal[:])
+		connected <- err
+	}()
+	select {
+	case err = <-connected:
+		if err == nil {
+			t.Cleanup(end)
+			return end, nil
+		}
+	case <-time.After(10 * time.Second):
+		err = errors.New("timed out waiting for the plugin process to connect")
+	}
+	end()
+	return nil, err
 }
 
 func show(rows int) error {
-	// The connection is the first file after the standard ones.
-	conn, err := net.FileConn(os.NewFile(3, "window"))
+	conn, err := net.DialTimeout("unix", os.Getenv(endpointVariable), 10*time.Second)
 	if err != nil {
 		return err
+	}
+	if _, err := os.Stdout.Write([]byte{1}); err != nil {
+		return errors.Join(err, conn.Close())
 	}
 	guest := remote.NewGuest()
 	guest.Show(conn, func(application *app.Application, window *remote.Window) error {

@@ -1,0 +1,380 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "settings.editor.markdownEditing",
+      "description": "Markdown editor: Markdown editing",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownEditingHelp",
+      "description": "Markdown editor: Choose where formatting controls appear. Type / on a blank line to insert a block.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownFloatingBar",
+      "description": "Markdown editor: Show floating toolbar on selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "settings.editor.markdownToolbar",
+      "description": "Markdown editor: Always show toolbar above source",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.bold",
+      "description": "Markdown editor: Bold",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.italic",
+      "description": "Markdown editor: Italic",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.link",
+      "description": "Markdown editor: Link",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.format",
+      "description": "Markdown editor: Format selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.insert",
+      "description": "Markdown editor: Insert block",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.table",
+      "description": "Markdown editor: Table",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.code",
+      "description": "Markdown editor: Code block",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.quote",
+      "description": "Markdown editor: Block quote",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.editFailed",
+      "description": "Markdown editor: Could not format Markdown. Select the text and try again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h1",
+      "description": "Markdown editor: Heading 1",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h2",
+      "description": "Markdown editor: Heading 2",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h3",
+      "description": "Markdown editor: Heading 3",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h4",
+      "description": "Markdown editor: Heading 4",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h5",
+      "description": "Markdown editor: Heading 5",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.h6",
+      "description": "Markdown editor: Heading 6",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.headings",
+      "description": "Markdown slash menu: Headings",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.blocks",
+      "description": "Markdown slash menu: Content blocks",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.insertPreview",
+      "description": "Markdown slash menu: Insert preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleHeading",
+      "description": "Markdown slash menu: Sample heading",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleCode",
+      "description": "Markdown slash menu: example code shown in the fenced block preview",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleQuote",
+      "description": "Markdown slash menu: A line worth remembering.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleName",
+      "description": "Markdown slash menu: Name",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleCount",
+      "description": "Markdown slash menu: Count",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleTree",
+      "description": "Markdown slash menu: Cherry tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.strikethrough",
+      "description": "Markdown editor: Strikethrough",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.inlineCode",
+      "description": "Markdown editor: Inline code",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.boldSymbol",
+      "description": "Markdown editor: boldSymbol B",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.italicSymbol",
+      "description": "Markdown editor: italicSymbol I",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.strikeSymbol",
+      "description": "Markdown editor: strikeSymbol S",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.codeSymbol",
+      "description": "Markdown editor: codeSymbol </>",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.divider",
+      "description": "Markdown editor: Divider",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.lists",
+      "description": "Markdown editor: Lists",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.bulletList",
+      "description": "Markdown editor: Bulleted list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.orderedList",
+      "description": "Markdown editor: Numbered list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.taskList",
+      "description": "Markdown editor: Task list",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleListFirst",
+      "description": "Markdown editor: Take photos",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.markdown.sampleListSecond",
+      "description": "Markdown editor: Write field notes",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "settings.editor.markdownEditing": "Markdown editing",
+      "settings.editor.markdownEditingHelp": "Choose where formatting controls appear. Type / on a blank line to insert a block.",
+      "settings.editor.markdownFloatingBar": "Show floating toolbar on selection",
+      "settings.editor.markdownToolbar": "Always show toolbar above source",
+      "desktop.markdown.bold": "Bold",
+      "desktop.markdown.italic": "Italic",
+      "desktop.markdown.link": "Link",
+      "desktop.markdown.format": "Format selection",
+      "desktop.markdown.insert": "Insert block",
+      "desktop.markdown.table": "Table",
+      "desktop.markdown.code": "Code block",
+      "desktop.markdown.quote": "Block quote",
+      "desktop.markdown.editFailed": "Could not format Markdown. Select the text and try again.",
+      "desktop.markdown.h1": "Heading 1",
+      "desktop.markdown.h2": "Heading 2",
+      "desktop.markdown.h3": "Heading 3",
+      "desktop.markdown.h4": "Heading 4",
+      "desktop.markdown.h5": "Heading 5",
+      "desktop.markdown.h6": "Heading 6",
+      "desktop.markdown.headings": "Headings",
+      "desktop.markdown.blocks": "Content blocks",
+      "desktop.markdown.insertPreview": "Insert preview",
+      "desktop.markdown.sampleHeading": "Sample heading",
+      "desktop.markdown.sampleCode": "def greet():\n    print(\"Hello!\")",
+      "desktop.markdown.sampleQuote": "A line worth remembering.",
+      "desktop.markdown.sampleName": "Name",
+      "desktop.markdown.sampleCount": "Count",
+      "desktop.markdown.sampleTree": "Cherry tree",
+      "desktop.markdown.strikethrough": "Strikethrough",
+      "desktop.markdown.inlineCode": "Inline code",
+      "desktop.markdown.boldSymbol": "B",
+      "desktop.markdown.italicSymbol": "I",
+      "desktop.markdown.strikeSymbol": "S",
+      "desktop.markdown.codeSymbol": "</>",
+      "desktop.markdown.divider": "Divider",
+      "desktop.markdown.lists": "Lists",
+      "desktop.markdown.bulletList": "Bulleted list",
+      "desktop.markdown.orderedList": "Numbered list",
+      "desktop.markdown.taskList": "Task list",
+      "desktop.markdown.sampleListFirst": "Take photos",
+      "desktop.markdown.sampleListSecond": "Write field notes"
+    },
+    "zh-CN": {
+      "settings.editor.markdownEditing": "Markdown 编辑",
+      "settings.editor.markdownEditingHelp": "分别设置格式栏的显示位置。在空行输入 / 可插入内容块。",
+      "settings.editor.markdownFloatingBar": "选中文字时显示浮动格式栏",
+      "settings.editor.markdownToolbar": "在源码上方常驻工具栏",
+      "desktop.markdown.bold": "加粗",
+      "desktop.markdown.italic": "斜体",
+      "desktop.markdown.link": "链接",
+      "desktop.markdown.format": "设置选区格式",
+      "desktop.markdown.insert": "插入内容块",
+      "desktop.markdown.table": "表格",
+      "desktop.markdown.code": "代码块",
+      "desktop.markdown.quote": "引用",
+      "desktop.markdown.editFailed": "Markdown 编辑失败，请重新选择后重试。",
+      "desktop.markdown.h1": "一级标题",
+      "desktop.markdown.h2": "二级标题",
+      "desktop.markdown.h3": "三级标题",
+      "desktop.markdown.h4": "四级标题",
+      "desktop.markdown.h5": "五级标题",
+      "desktop.markdown.h6": "六级标题",
+      "desktop.markdown.headings": "标题",
+      "desktop.markdown.blocks": "内容块",
+      "desktop.markdown.insertPreview": "插入预览",
+      "desktop.markdown.sampleHeading": "标题示例",
+      "desktop.markdown.sampleCode": "def greet():\n    print(\"你好！\")",
+      "desktop.markdown.sampleQuote": "值得记住的一句话。",
+      "desktop.markdown.sampleName": "名称",
+      "desktop.markdown.sampleCount": "数量",
+      "desktop.markdown.sampleTree": "樱花树",
+      "desktop.markdown.strikethrough": "删除线",
+      "desktop.markdown.inlineCode": "行内代码",
+      "desktop.markdown.boldSymbol": "B",
+      "desktop.markdown.italicSymbol": "I",
+      "desktop.markdown.strikeSymbol": "S",
+      "desktop.markdown.codeSymbol": "</>",
+      "desktop.markdown.divider": "分隔线",
+      "desktop.markdown.lists": "列表",
+      "desktop.markdown.bulletList": "无序列表",
+      "desktop.markdown.orderedList": "有序列表",
+      "desktop.markdown.taskList": "任务列表",
+      "desktop.markdown.sampleListFirst": "拍照",
+      "desktop.markdown.sampleListSecond": "记录观察结果"
+    }
+  }
+}

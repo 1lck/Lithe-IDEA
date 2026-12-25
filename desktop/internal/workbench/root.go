@@ -443,6 +443,7 @@ func (a *App) overlays() {
 		a.everywherePopup()
 		a.remoteHostFilesPopup()
 		a.navigationPopup()
+		a.markdownPopup()
 		a.semanticPopups()
 		a.gitGutterPeekOverlay(a.project)
 		a.lineHistoryOverlay(a.project)

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
@@ -82,7 +83,9 @@ func main() {
 func runtimeFixtureBinary(t testing.TB) []byte {
 	t.Helper()
 	runtimeProbeOnce.Do(func() {
-		if runtimeProbeGoPath == "" {
+		// An installed copy has a fresh home. Reuse its native image instead of
+		// compiling the Go standard library inside the workflow's deadline.
+		if runtimeProbeGoPath == "" || installedpackagetest.InCopy() {
 			executable, err := os.Executable()
 			if err != nil {
 				runtimeProbeErr = err

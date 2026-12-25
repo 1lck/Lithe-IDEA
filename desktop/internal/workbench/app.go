@@ -597,7 +597,9 @@ type settings struct {
 	DisableAutoSave bool `json:"disableAutoSave,omitempty"`
 	// MarkdownNativePreview draws Markdown files with the native renderer instead of the web
 	// page of Core's HTML (markdown_web.go); the web page is the default.
-	MarkdownNativePreview bool `json:"markdownNativePreview,omitempty"`
+	MarkdownNativePreview   bool `json:"markdownNativePreview,omitempty"`
+	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
+	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
 	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
 	// images (markdown_images.go); network images load by default.
 	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
@@ -874,7 +876,8 @@ type App struct {
 	treeApps treeApps
 	// editorFocus is the document whose editor had the keyboard last frame; the file is
 	// saved when the keyboard leaves it (document_autosave.go).
-	editorFocus int
+	editorFocus     int
+	markdownEditing *markdownEditing
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).

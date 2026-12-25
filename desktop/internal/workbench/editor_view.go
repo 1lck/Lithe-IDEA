@@ -254,7 +254,15 @@ func (a *App) documentInput(p *project, d *document) {
 	var textInput app.TextInput
 	var applyTextEvent func(app.TextEvent) (app.TextState, error)
 	onTextEvent := func(event app.TextEvent) (app.TextState, error) {
+		trigger := event.Kind == app.TextInsert && event.Text == "/" && isMarkdownDocument(d)
+		watching := trigger || (a.markdownEditing != nil && a.markdownEditing.doc == d)
+		composing := d.view.IsComposing()
+		anchor, caret := d.view.SelectionOffsets()
+		revision := d.view.Revision()
 		state, err := applyTextEvent(event)
+		if watching && err == nil {
+			a.markdownText(d, event, composing, anchor, caret, revision)
+		}
 		a.syncSymbolHighlights(p, d)
 		return state, err
 	}
@@ -365,6 +373,16 @@ func (a *App) documentViewKey(p *project, d *document, view *editorview.View, ev
 	defer a.pluginSemanticsCaretSync()
 	if view == d.view {
 		defer a.syncSymbolHighlights(p, d)
+		if a.markdownKey(d, event) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if s := a.markdownEditing; s.current(d) && s.slash && !event.Release && event.Key == gfx.KeyBackspace && !view.IsComposing() {
+			defer func() {
+				if _, caret := view.SelectionOffsets(); caret > s.trigger && caret < s.caret {
+					a.startMarkdownEdit(d, "slash", s.trigger)
+				}
+			}()
+		}
 	}
 	if result := a.pluginSemanticsKey(event); result.Handled {
 		return result
@@ -398,6 +416,7 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	// A press puts the caret in the document's own editor; a move over it leaves the language
 	// features where the user works, so a list opened in the preview stays open.
 	if event.Kind == gfx.PointerDown {
+		a.markdownEditing = nil
 		d.lens = nil
 	}
 	if event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp {

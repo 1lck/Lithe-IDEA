@@ -208,6 +208,7 @@ func TestBuildOptionsRefreshRuntimesAfterToolchainSave(t *testing.T) {
 	})
 
 	t.Run("global-catalog-save-refreshes-open-dialog", func(t *testing.T) {
+		home := t.TempDir()
 		h, p, current := openDialogWithRuntime(t, core.ToolchainSelection{
 			Executable: "/opt/fixture-runtime-21/bin/run",
 			Version:    "21.0.2",
@@ -220,14 +221,14 @@ func TestBuildOptionsRefreshRuntimesAfterToolchainSave(t *testing.T) {
 			t.Fatalf("LoadScope(global): %v", err)
 		}
 		updated := core.ToolchainSelection{
-			Executable: "/opt/fixture-runtime-8/bin/run",
+			Executable: filepath.Join(home, "bin", "run"),
 			Version:    "8.0.412",
 			Layer:      "global",
 		}
 		current.Store(&updated)
 		if _, err := (settingsToolchains{app: h.app}).Save(ctx, snap, []toolchain.Edit{{
 			Tool: "fixture-runtime",
-			Pin:  &core.ToolchainPin{Home: "/opt/fixture-runtime-8", Version: "8.0.412", Provider: "host:default"},
+			Pin:  &core.ToolchainPin{Home: home, Version: "8.0.412", Provider: "host:default"},
 		}}); err != nil {
 			t.Fatalf("Save global catalog: %v", err)
 		}

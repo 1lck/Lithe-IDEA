@@ -85,7 +85,7 @@ func TestResolveConsumerPreferencesFollowsConsumerAndInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Executable != consumerExe || sel.Version != "8.0" || sel.Layer != "pinned" {
+	if filepath.FromSlash(sel.Executable) != consumerExe || sel.Version != "8.0" || sel.Layer != "pinned" {
 		t.Fatalf("directory consumer = %+v, want %q v8.0 pinned", sel, consumerExe)
 	}
 
@@ -94,7 +94,7 @@ func TestResolveConsumerPreferencesFollowsConsumerAndInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Executable != workspaceExe || sel.Version != "9.0" || sel.Layer != "pinned" {
+	if filepath.FromSlash(sel.Executable) != workspaceExe || sel.Version != "9.0" || sel.Layer != "pinned" {
 		t.Fatalf("inherit workspace = %+v, want %q v9.0 pinned", sel, workspaceExe)
 	}
 
@@ -106,7 +106,7 @@ func TestResolveConsumerPreferencesFollowsConsumerAndInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Executable != canonical(t, filepath.Join(vmDir, "jre", "bin", "vm")) || sel.Version != "10.0" {
+	if filepath.FromSlash(sel.Executable) != dirExe || sel.Version != "10.0" {
 		t.Fatalf("inherit tool = %+v, want dir sdk v10.0", sel)
 	}
 
@@ -115,7 +115,7 @@ func TestResolveConsumerPreferencesFollowsConsumerAndInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sel.Executable != runExe || sel.Version != "11.0" || sel.Layer != "pinned" {
+	if filepath.FromSlash(sel.Executable) != runExe || sel.Version != "11.0" || sel.Layer != "pinned" {
 		t.Fatalf("run fixed = %+v, want %q v11.0 pinned", sel, runExe)
 	}
 }
@@ -179,7 +179,7 @@ func TestResolveConsumerPreferencesIgnoredInGlobalMode(t *testing.T) {
 	if verified {
 		t.Fatal("VerifyConsumerPreferences must not run in global mode")
 	}
-	if sel.Executable != defaultExe {
+	if filepath.FromSlash(sel.Executable) != defaultExe {
 		t.Fatalf("global executable = %q, want %q", sel.Executable, defaultExe)
 	}
 }
