@@ -369,7 +369,7 @@ func (a *Chat) agentsEditorSessionsOverview(p *Project, sessions []*Conversation
 				ui.Wrap(i18n.Shared(lang, "desktop.agents.editorList.heading")).FillWidth().FontSize(13).
 					Weight(gfx.WeightSemibold).Color(tokens.textPrimary).LineHeight(19.5)
 				ui.Wrap(i18n.Shared(lang, "desktop.agents.editorList.hint")).FillWidth().FontSize(12).
-					Color(tokens.textSecondary).LineHeight(18).Width(320).MaxLines(2)
+					MaxWidth(320).Color(tokens.textSecondary).LineHeight(18)
 			})
 			for i, each := range sessions {
 				ui.KeyInt(i)

@@ -125,6 +125,46 @@ func TestAgentSidebarKeepsSwitcherAndEditorSessionsOverviewWhenAllInTabs(t *test
 	}
 }
 
+// The hint over the editor conversations wraps within the tool window, whole, in every language.
+func TestAgentEditorSessionsHintFitsTheToolWindow(t *testing.T) {
+	for _, lang := range []i18n.Language{i18n.English, i18n.Chinese} {
+		conversation := sampleAgentConversation()
+		h, _ := showAgentConversationWith(t, conversation)
+		h.window.lang = lang
+		h.app.openAgentTab(h.app.project(), conversation)
+		h.redraw()
+
+		card := h.pageHit(conversation.Title()).Bounds
+		hint := i18n.Shared(lang, "desktop.agents.editorList.hint")
+		if !h.shows(hint) {
+			t.Fatalf("%v: the hint is not shown whole", lang)
+		}
+		for _, text := range h.driver.Snapshot().Texts {
+			if line := strings.TrimSpace(text.Value); line != "" && strings.Contains(hint, line) &&
+				text.Bounds.X+text.Bounds.Width > card.X+card.Width+1 {
+				t.Errorf("%v: %q ends at %v, past the card's edge at %v", lang, line, text.Bounds.X+text.Bounds.Width, card.X+card.Width)
+			}
+		}
+	}
+}
+
+// A step of the plan beside a conversation shows its whole line, done or not.
+func TestAgentInspectorPlanStepsShowWhole(t *testing.T) {
+	conversation := sampleAgentConversation()
+	conversation.transcript.Plan = []agents.PlanEntry{
+		{Content: "Read the cart", Status: "completed"}, {Content: "Sum integer cents", Status: "pending"},
+	}
+	h, _ := showAgentConversationWith(t, conversation)
+	h.app.agentInspectorOf(conversation).open = true
+	h.redraw()
+
+	for _, step := range conversation.transcript.Plan {
+		if height := h.shownText(step.Content).Height; height < 12 {
+			t.Errorf("%q is %v points high, less than its letters", step.Content, height)
+		}
+	}
+}
+
 // Editor tab inspector widths stay within their supported bounds.
 func TestAgentTabInspectorWidthClamps(t *testing.T) {
 	conversation := sampleAgentConversation()

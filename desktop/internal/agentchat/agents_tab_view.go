@@ -586,7 +586,7 @@ func (a *Chat) agentInspectorPlan(conversation *Conversation) {
 						if entry.Status == "completed" {
 							color = a.colors.Subtle
 						}
-						line := ui.Paragraph(entry.Content, 3).FontSize(12).LineHeight(1.4).Color(color).Grow(1).Shrink(1).MinWidth(0)
+						line := ui.Paragraph(entry.Content, 3).FontSize(12).LineHeight(12 * 1.4).Color(color).Grow(1).Shrink(1).MinWidth(0)
 						if entry.Status == "completed" {
 							line.Strike()
 						}
