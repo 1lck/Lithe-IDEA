@@ -10,15 +10,26 @@
     "displayName": "Lithe",
     "signatureRequirement": "none"
   },
-  "permissions": ["backend.launch", "ui.contribute"],
+  "permissions": [
+    "backend.launch", "documents.read", "editor.edit", "editor.open", "terminal.create", "ui.contribute",
+    "window.messages", "window.show", "workspace.metadata"
+  ],
   "activationEvents": [
+    "onCommand:io.github.lithe-idea.agent-manager.chat",
     "onCommand:io.github.lithe-idea.agent-manager.open",
+    "onView:io.github.lithe-idea.agent-manager.conversations",
     "onView:io.github.lithe-idea.agent-manager.window"
   ],
   "pluginExtensions": {
     "points": [{ "id": "lithe.agentAdapter", "version": 1 }]
   },
   "ui": {
+    "toolWindows": [{
+      "id": "io.github.lithe-idea.agent-manager.conversations",
+      "title": "Agents (Lithe Agent Manager)",
+      "placement": "right",
+      "processView": { "function": "conversations.open", "protocol": 1 }
+    }],
     "windows": [{
       "id": "io.github.lithe-idea.agent-manager.window",
       "title": "AI Management",
@@ -27,6 +38,11 @@
       "minimumSize": { "width": 900, "height": 560 }
     }],
     "commands": [{
+      "id": "io.github.lithe-idea.agent-manager.chat",
+      "title": "Agents (Lithe Agent Manager)",
+      "toolWindowID": "io.github.lithe-idea.agent-manager.conversations",
+      "placements": ["commandPalette"]
+    }, {
       "id": "io.github.lithe-idea.agent-manager.open",
       "title": "AI Management (Lithe Agent Manager)",
       "windowID": "io.github.lithe-idea.agent-manager.window",

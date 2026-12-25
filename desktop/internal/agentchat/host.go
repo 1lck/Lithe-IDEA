@@ -149,6 +149,20 @@ type Host interface {
 	MoveToTrash(ctx context.Context, path string) error
 }
 
+// AIWindow is what the conversations need of the AI management window, which shows the same
+// recorded sessions and gets a CLI that no longer runs to run again.
+type AIWindow interface {
+	// IsOpen reports whether the window shows.
+	IsOpen() bool
+	// RecordsSynced tells it that the session files were read: changed says one had changed, and
+	// requested that the user asked for it there.
+	RecordsSynced(requested, changed bool, failure error)
+	// ReportCLIRecovery keeps how to get an agent's CLI to run again, and CLIRecovery is what was
+	// kept for the agent key names.
+	ReportCLIRecovery(recovery agents.CLIRecovery)
+	CLIRecovery(key string) (agents.CLIRecovery, bool)
+}
+
 // InspectorSize is the key the width of the plan and changes beside a conversation is kept
 // under (Host.ChosenSize).
 const InspectorSize = "agents.inspector"

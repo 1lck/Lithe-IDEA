@@ -126,7 +126,6 @@ const (
 	windowEditorMin    = 240
 	windowHeaderHeight = 41
 	windowStripHeight  = 32
-	windowToolButton   = 24
 	windowRadius       = 10
 )
 
@@ -150,36 +149,8 @@ func newChat() *Chat {
 
 // setDark gives the window the look of Lithe's dark or light theme.
 func (w *window) setDark(dark bool) {
-	p := Palette{
-		Panel: gfx.RGB24(0xFFFFFF), Editor: gfx.RGB24(0xFFFFFF), Line: gfx.RGB24(0xEBECF0),
-		Hover: gfx.RGB24(0xEBECF0), Active: gfx.RGB24(0xDFE1E5), Selection: gfx.RGB24(0xD5E1FF),
-		Text: gfx.RGB24(0x1E1F22), Subtle: gfx.RGB24(0x6C707E), Accent: gfx.RGB24(0x3574F0),
-		Success: gfx.RGB24(0x208A3C), Warning: gfx.RGB24(0xC27D04),
-	}
-	theme := gfx.LightTheme()
-	border, input := gfx.RGB24(0xDFE1E5), gfx.RGB24(0xC9CCD6)
-	if dark {
-		p = Palette{
-			Dark: true, Panel: gfx.RGB24(0x191A1C), Editor: gfx.RGB24(0x191A1C), Line: gfx.RGB24(0x2E3036),
-			Hover: gfx.RGB24(0x393B40), Active: gfx.RGB24(0x43454A), Selection: gfx.RGB24(0x2E436E),
-			Text: gfx.RGB24(0xDFE1E5), Subtle: gfx.RGB24(0x868A91), Accent: gfx.RGB24(0x548AF7),
-			Success: gfx.RGB24(0x5FB865), Warning: gfx.RGB24(0xE0A33B),
-		}
-		theme = gfx.DarkTheme()
-		theme.Popover = gfx.RGB24(0x28292C)
-		border, input = gfx.RGB24(0x393B40), gfx.RGB24(0x4E5157)
-	}
-	theme.Background, theme.Foreground = p.Editor, p.Text
-	theme.Card, theme.CardForeground, theme.PopoverForeground = p.Panel, p.Text, p.Text
-	theme.MutedForeground, theme.Border, theme.Hover, theme.Input = p.Subtle, border, p.Hover, input
-	theme.Primary, theme.PrimaryForeground = gfx.RGB24(0x3574F0), gfx.RGB24(0xFFFFFF)
-	theme.Selection, theme.Accent, theme.Ring, theme.Success = p.Selection, p.Selection, p.Accent, p.Success
-	theme.Metrics = theme.Metrics.WithDensity(gfx.DensityCompact)
-	theme.Metrics.FontSizeS = 12
-	theme.Transition.Duration = 0
-	theme.Tooltip = uistyle.Tooltip(dark)
-	w.theme = theme
-	w.look = Look{Theme: theme, Colors: p, ToolButton: windowToolButton}
+	w.look = OwnLook(dark)
+	w.theme = w.look.Theme
 }
 
 // open shows the folder root as the project, in place of the one before.
@@ -211,55 +182,7 @@ func (w *window) config() app.Config {
 	config := desktop.Configure(w.root, app.Config{
 		Title: "Agents", Width: 1280, Height: 800, Tree: &tree, Invalidator: w.wakes, OnWake: w.drain,
 	})
-	key, shortcut, text, paint := config.OnKey, config.OnShortcut, config.TextInput, config.Paint
-	pointer, scroll, drop := config.OnPointer, config.OnScroll, config.OnFileDrop
-	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
-		defer w.endOperation()
-		if result := w.chat.ComposerKey(event); result.Handled {
-			return result
-		}
-		split, adopt, tracked := w.chat.InspectorSplitter(event.Target)
-		var before float32
-		if tracked {
-			before = split.Pos
-		}
-		result := key(event)
-		if tracked && split.Pos != before {
-			w.sizes[InspectorSize] = *adopt()
-		}
-		return result
-	}
-	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
-		defer w.endOperation()
-		if result := w.chat.ComposerKey(event); result.Handled {
-			return result
-		}
-		return shortcut(event)
-	}
-	config.TextInput = func(context app.TextInputContext) *app.TextInput {
-		return w.chat.ComposerInput(context.ID, text(context))
-	}
-	config.OnPointer = func(event gfx.PointerEvent) gfx.EventResult {
-		defer w.endOperation()
-		return pointer(event)
-	}
-	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
-		defer w.endOperation()
-		return scroll(event)
-	}
-	if drop != nil {
-		config.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
-			defer w.endOperation()
-			return drop(event)
-		}
-	}
-	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
-		defer w.endOperation()
-		w.chat.SetLook(w.look)
-		paint(canvas, size)
-		w.chat.EndFrame()
-	}
-	return config
+	return w.chat.Attach(config, func() Look { return w.look }, w.endOperation)
 }
 
 // view declares the window.
@@ -346,7 +269,7 @@ func (w *window) toolWindow() {
 			w.chat.Actions(p)
 		}
 		hide := i18n.For(w.lang).Panel.Hide
-		if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(windowToolButton, windowToolButton).Shrink(0).Tooltip(hide).Clicked() {
+		if ui.Button(hide).Icon(icons.Minus).IconOnly().Ghost().Size(ownToolButton, ownToolButton).Shrink(0).Tooltip(hide).Clicked() {
 			ui.After(func() { w.setToolOpen(false) })
 		}
 	})

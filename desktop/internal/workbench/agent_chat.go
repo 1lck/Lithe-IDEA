@@ -15,6 +15,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/trash"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -29,7 +30,11 @@ var _ agentchat.Host = chatHost{}
 
 // newAgentChat makes the conversations of the workbench.
 func (a *App) newAgentChat() *agentchat.Chat {
-	return agentchat.New(agentchat.Options{Host: chatHost{a}, Kernel: a.agentKernel, AIWindow: a.aiWindow, Now: a.now})
+	options := agentchat.Options{Host: chatHost{a}, Kernel: a.agentKernel, Now: a.now}
+	if a.aiWindow != nil {
+		options.AIWindow = a.aiWindow
+	}
+	return agentchat.New(options)
 }
 
 func (h chatHost) Backends() agentchat.Backends {
@@ -481,5 +486,5 @@ func (h chatHost) Worktrees(ctx context.Context, root string) ([]string, error) 
 }
 
 func (h chatHost) MoveToTrash(ctx context.Context, path string) error {
-	return moveToTrashContext(ctx, path)
+	return trash.Move(ctx, path)
 }

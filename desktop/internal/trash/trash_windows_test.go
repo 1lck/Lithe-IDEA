@@ -1,6 +1,6 @@
 //go:build windows
 
-package workbench
+package trash
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 // deletion opened a terminal window. HideWindow stays off so the error dialog the helper shows for
 // a file in use is not hidden from the user.
 func TestTrashCommandStartsWithoutAConsoleAndKeepsItsDialogsVisible(t *testing.T) {
-	cmd := trashCommand(context.Background(), `C:\Users\Test User\sample project\notes.txt`)
+	cmd := command(context.Background(), `C:\Users\Test User\sample project\notes.txt`)
 	attr := cmd.SysProcAttr
 	if attr == nil || attr.CreationFlags&windows.CREATE_NO_WINDOW == 0 {
 		t.Fatalf("trash command process attributes = %+v; want CREATE_NO_WINDOW", attr)

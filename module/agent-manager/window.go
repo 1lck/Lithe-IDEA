@@ -18,27 +18,51 @@ import (
 	"github.com/vivaui/viva/remote"
 )
 
-// openFunction is the function of the manifest's window.
-const openFunction = "window.open"
+// openFunction is the function of the manifest's window managementWindow.
+const (
+	openFunction     = "window.open"
+	managementWindow = "io.github.lithe-idea.agent-manager.window"
+)
+
+// opening is Lithe asking for the contents of a window it shows.
+type opening struct {
+	language i18n.Language
+	endpoint string
+}
+
+// readOpening reads what a window's function is called with, nil for an event this version does
+// not know.
+func readOpening(params json.RawMessage) (*opening, error) {
+	var request struct{ Event, Language, Endpoint string }
+	if err := json.Unmarshal(params, &request); err != nil || request.Event != "open" {
+		return nil, err
+	}
+	language, _ := i18n.Parse(request.Language)
+	return &opening{language: language, endpoint: request.Endpoint}, nil
+}
+
+// dial connects to the window.
+func (o *opening) dial() (*net.UnixConn, error) {
+	return net.DialUnix("unix", nil, &net.UnixAddr{Name: o.endpoint, Net: "unix"})
+}
 
 // openWindow connects the AI management window to the one Lithe made for it.
 func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, error) {
-	var request struct{ Event, Language, Endpoint string }
-	if err := json.Unmarshal(params, &request); err != nil || request.Event != "open" {
+	opened, err := readOpening(params)
+	if opened == nil || err != nil {
 		return nil, err
 	}
 	if err := m.configure(false); err != nil {
 		return nil, err
 	}
-	language, _ := i18n.Parse(request.Language)
-	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: request.Endpoint, Net: "unix"})
+	conn, err := opened.dial()
 	if err != nil {
 		return nil, err
 	}
 	// Lithe opens the window again to change its language, and may do so before it has closed
 	// the one there was: each has a controller of its own.
 	var shown *remote.Window
-	controller := m.newController(language, func() gfx.Rect { return shown.Region() })
+	controller := m.newController(opened.language, func() gfx.Rect { return shown.Region() })
 	m.guest.Show(conn, func(application *app.Application, window *remote.Window) error {
 		shown = window
 		if err := controller.Open(application, aiwindow.PageLast); err != nil {
@@ -66,21 +90,20 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect) *
 		// A server that is checked finds the programs an agent started by Lithe finds.
 		ServerEnvironment: func() map[string]string { return map[string]string{"PATH": os.Getenv("PATH")} },
 		Failed:            m.failedWith,
-		OnClosed: func() {
-			if !m.showing() {
-				releaseChannels()
-			}
-		},
+		OnClosed:          m.settle,
 	})
 }
 
 // shownAgent is an agent as the window shows it.
-func shownAgent(agent agents.CatalogAgent, icon agentIcon) aiwindow.Agent {
+func shownAgent(agent agents.CatalogAgent, icon *agentIcon) aiwindow.Agent {
 	shown := aiwindow.Agent{
 		Key: agent.Key(), PluginID: agent.PluginID, AgentID: agent.AgentID, Name: agent.DisplayName,
-		Icon: icon.light, DarkIcon: icon.dark, Tool: agent.Tool, Forms: agent.Forms,
+		Tool: agent.Tool, Forms: agent.Forms,
 		MayRun: agent.MayRun, MayReadSessions: agent.MayReadSessions, ReadsSessions: agent.ReadsSessions,
 		ChecksLatestVersion: agent.ChecksLatestVersion,
+	}
+	if icon != nil {
+		shown.Icon, shown.DarkIcon = icon.light, icon.dark
 	}
 	if agent.Usage != nil {
 		shown.Usage = *agent.Usage

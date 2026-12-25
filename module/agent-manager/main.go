@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -41,9 +42,13 @@ func run(state string, readSessions bool) error {
 	if err != nil {
 		return err
 	}
-	if err := backend.Function(openFunction, m.openWindow); err != nil {
+	if err := errors.Join(
+		backend.Function(openFunction, m.openWindow),
+		backend.Function(conversationsFunction, m.openConversations),
+	); err != nil {
 		return err
 	}
+	backend.OnContextsChanged(m.contextsChanged)
 	backend.OnChannelPeersChanged(m.peersChanged)
 	go m.work()
 	if refresh != nil {

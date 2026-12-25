@@ -3,14 +3,18 @@ package main
 /*
 #include <stdlib.h>
 #include "lithe_agent_manager.h"
+#include "lithe_core.h"
 
 int32_t install_channels(void);
 */
 import "C"
 
 import (
+	"encoding/json"
+	"errors"
 	"runtime"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -36,6 +40,42 @@ func carryChannels(host *lithe.Host) bool {
 
 // releaseChannels closes every channel, so Lithe may stop the agent plugins nobody uses.
 func releaseChannels() { C.lithe_agent_manager_release() }
+
+// pluginFailure is why an agent plugin did not do what it was asked.
+type pluginFailure struct{ Code, Message string }
+
+func (f *pluginFailure) Error() string { return f.Message }
+
+// callPlugin calls a function an agent plugin serves on its channel, opening one when there is
+// none, and reads its answer into result.
+func callPlugin(plugin, function string, params, result any, timeout time.Duration) error {
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	texts := [...]*C.char{C.CString(plugin), C.CString(function), C.CString(string(encoded))}
+	defer func() {
+		for _, text := range texts {
+			C.free(unsafe.Pointer(text))
+		}
+	}()
+	answered := C.lithe_agent_manager_call(texts[0], texts[1], texts[2], C.uint64_t(timeout.Milliseconds()))
+	if answered == nil {
+		return errors.New("the library refused the call of an agent plugin")
+	}
+	defer C.lithe_core_free_string(answered)
+	var answer struct {
+		Value json.RawMessage
+		Error *pluginFailure
+	}
+	if err := json.Unmarshal([]byte(C.GoString(answered)), &answer); err != nil {
+		return err
+	}
+	if answer.Error != nil {
+		return answer.Error
+	}
+	return json.Unmarshal(answer.Value, result)
+}
 
 //export channelOpen
 func channelOpen(id C.uint64_t, plugin *C.char) C.int32_t {

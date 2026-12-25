@@ -24,10 +24,10 @@ type adapter struct {
 // agentIcon is an agent's icon on the light and the dark palette.
 type agentIcon struct{ light, dark gfx.Icon }
 
-// agentPlugin is a plugin that agents.configure can take, with its agents' icons by agent key.
+// agentPlugin is a plugin that agents.configure can take, with the icons its agents have by agent key.
 type agentPlugin struct {
 	configured agents.ConfiguredPlugin
-	icons      map[string]agentIcon
+	icons      map[string]*agentIcon
 }
 
 // readAdapter turns the declaration of a plugin into the manifest the agent code reads. A picture
@@ -37,7 +37,7 @@ func readAdapter(peer lithe.ChannelPeer, readSessions bool) (agentPlugin, error)
 	if err := json.Unmarshal(peer.Data, &declared); err != nil {
 		return agentPlugin{}, fmt.Errorf("the declaration of %s: %w", peer.PluginID, err)
 	}
-	plugin := agentPlugin{icons: map[string]agentIcon{}}
+	plugin := agentPlugin{icons: map[string]*agentIcon{}}
 	var failure error
 	var tools, events []string
 	for _, agent := range declared.Agents {
@@ -49,7 +49,9 @@ func readAdapter(peer lithe.ChannelPeer, readSessions bool) (agentPlugin, error)
 		events = append(events, "onAgent:"+id)
 		icon, err := readIcon(peer.PluginID+"/"+id, agent["icon"])
 		failure = errors.Join(failure, err)
-		plugin.icons[peer.PluginID+"/"+id] = icon
+		if icon != nil {
+			plugin.icons[peer.PluginID+"/"+id] = icon
+		}
 		delete(agent, "icon")
 	}
 	slices.Sort(events)
@@ -69,24 +71,24 @@ func readAdapter(peer lithe.ChannelPeer, readSessions bool) (agentPlugin, error)
 	return plugin, errors.Join(failure, err)
 }
 
-// readIcon compiles the pictures of an agent, {"svg", "darkSvg"?}; an agent may have none.
-func readIcon(name string, value any) (agentIcon, error) {
+// readIcon compiles the pictures of an agent, {"svg", "darkSvg"?}, nil for an agent without.
+func readIcon(name string, value any) (*agentIcon, error) {
 	declared, _ := value.(map[string]any)
 	light, _ := declared["svg"].(string)
 	if light == "" {
-		return agentIcon{}, nil
+		return nil, nil
 	}
 	icon, err := pluginicons.CompileSVG(name, []byte(light))
 	if err != nil {
-		return agentIcon{}, fmt.Errorf("the icon of %s: %w", name, err)
+		return nil, fmt.Errorf("the icon of %s: %w", name, err)
 	}
 	dark, _ := declared["darkSvg"].(string)
 	if dark == "" {
-		return agentIcon{light: icon, dark: icon}, nil
+		return &agentIcon{light: icon, dark: icon}, nil
 	}
 	darkIcon, err := pluginicons.CompileSVG(name+"/dark", []byte(dark))
 	if err != nil {
-		return agentIcon{}, fmt.Errorf("the dark icon of %s: %w", name, err)
+		return nil, fmt.Errorf("the dark icon of %s: %w", name, err)
 	}
-	return agentIcon{light: icon, dark: darkIcon}, nil
+	return &agentIcon{light: icon, dark: darkIcon}, nil
 }

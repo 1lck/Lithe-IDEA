@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/remote"
@@ -24,7 +25,7 @@ const (
 	syncTimeout      = 2 * time.Minute
 )
 
-// module is the running plugin: the agent code, and the window over it.
+// module is the running plugin: the agent code, and the windows over it.
 type module struct {
 	backend *lithe.Backend
 	guest   *remote.Guest
@@ -39,16 +40,29 @@ type module struct {
 	configured  bool
 	// plugins are the agents as last configured, never nil.
 	plugins atomic.Pointer[pluginSet]
-	// window is the window opened last, nil before the first.
+	// window is the AI management window opened last, nil before the first.
 	window atomic.Pointer[aiwindow.Controller]
 	// syncs wakes work, once for any number of requests.
 	syncs chan struct{}
+	// placing guards withPlaces.
+	placing sync.Mutex
+	// grammars color code; the first use parses them.
+	grammars func() *syntax.Registry
+
+	// workspaces are the workspaces whose conversations were shown, by Lithe's ID of each, working
+	// counts what goes on for them in the background, and sizes are the sizes the user dragged.
+	// They belong to the windows' thread.
+	workspaces map[string]*workspace
+	working    int
+	sizes      map[string]float32
 }
 
 // pluginSet is what one configuration found.
 type pluginSet struct {
 	catalog []agents.CatalogAgent
 	shown   []aiwindow.Agent
+	// icons are the agents' own, by agent key.
+	icons map[string]*agentIcon
 }
 
 func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSessions bool) (*module, error) {
@@ -60,6 +74,7 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSe
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
 		state: state, home: home, readSessions: readSessions, syncs: make(chan struct{}, 1),
+		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 	}
 	m.plugins.Store(&pluginSet{})
 	return m, nil
@@ -107,6 +122,7 @@ func (m *module) peersChanged(point string) error {
 	if window := m.window.Load(); window != nil {
 		window.Invalidate()
 	}
+	m.catalogChanged()
 	m.sync()
 	return nil
 }
@@ -126,7 +142,7 @@ func (m *module) configure(again bool) error {
 		return err
 	}
 	var plugins []agents.ConfiguredPlugin
-	icons := map[string]agentIcon{}
+	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
 		plugin, err := readAdapter(peer, m.readSessions)
 		m.failed("agent_plugin", err)
@@ -145,7 +161,7 @@ func (m *module) configure(again bool) error {
 	for _, rejected := range configured.Rejected {
 		m.failedWith("agent_plugin", rejected.Code)
 	}
-	set := &pluginSet{catalog: configured.Agents}
+	set := &pluginSet{catalog: configured.Agents, icons: icons}
 	for _, agent := range configured.Agents {
 		set.shown = append(set.shown, shownAgent(agent, icons[agent.Key()]))
 	}
@@ -226,12 +242,10 @@ func (m *module) work() {
 	for range m.syncs {
 		changed, err := m.syncRecords()
 		m.failed("records_sync", err)
-		if window := m.window.Load(); window != nil {
-			window.RecordsSynced(true, changed, err)
-		}
-		if !m.showing() {
-			releaseChannels() // the reading may have opened some again
-		}
+		m.guest.Post(func() {
+			management{m: m}.RecordsSynced(true, changed, err)
+			m.settle() // the window may have closed meanwhile
+		})
 	}
 }
 
@@ -249,7 +263,7 @@ func (m *module) syncRecords() (changed bool, failure error) {
 	return changed, failure
 }
 
-// showing says whether the window is open.
+// showing says whether the AI management window is open.
 func (m *module) showing() bool {
 	window := m.window.Load()
 	return window != nil && window.IsOpen()

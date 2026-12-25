@@ -26,7 +26,7 @@ type Chat struct {
 	// agentKernel runs the sessions and keeps their records, nil in a window without agents.
 	agentKernel *agents.Client
 	// aiWindow is the AI management window, nil in a window without one.
-	aiWindow *aiwindow.Controller
+	aiWindow AIWindow
 	now      func() time.Time
 
 	theme  gfx.Theme
@@ -47,7 +47,7 @@ type Chat struct {
 type Options struct {
 	Host     Host
 	Kernel   *agents.Client
-	AIWindow *aiwindow.Controller
+	AIWindow AIWindow
 	// Now is the window's clock, time.Now when nil.
 	Now func() time.Time
 }
@@ -149,6 +149,19 @@ func (a *Chat) ShowHistory(p *Project) {
 func (a *Chat) Resume(p *Project, resume aiwindow.Resume) {
 	a.queueResumePrompt(resume)
 	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
+}
+
+// InUse reports whether a conversation is open or starting, so its agent's plugin has to run and
+// the user would miss the Chat.
+func (a *Chat) InUse() bool {
+	return len(a.agentsView.conversations) > 0 || len(a.agentsView.starts) > 0
+}
+
+// RecordsChanged shows the recorded sessions again after something else read their files.
+func (a *Chat) RecordsChanged() {
+	if p := a.project(); p != nil {
+		a.reloadAgentHistoryViews(p)
+	}
 }
 
 // SyncRecords reads the session records that changed, unless that was done just before, and
