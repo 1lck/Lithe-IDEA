@@ -146,8 +146,15 @@ func (a *App) openPrompt() (core.Session, *paneState, bool) {
 	return sess, a.pane(sess.ID), true
 }
 
-// handleGlobalKey answers the dialog with a key that no field took.
+// handleGlobalKey answers the completion popup or dialog with a key that no field took.
 func (a *App) handleGlobalKey(ev gfx.KeyEvent) gfx.EventResult {
+	if a.viewMode == ViewChat {
+		if sess, ok := a.activeSession(); ok {
+			if res := a.handleCompletionKey(sess, a.pane(sess.ID), ev); res.Handled {
+				return res
+			}
+		}
+	}
 	if sess, ps, ok := a.openPrompt(); ok {
 		return a.handlePromptKey(sess, ps, ev)
 	}

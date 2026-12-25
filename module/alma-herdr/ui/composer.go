@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -137,7 +135,7 @@ func (a *App) renderSuggestionChip(p theme.Palette, sess core.Session, ps *paneS
 
 // renderComposer draws the quiet 14px-radius unified composer box:
 //   - Multiline TextArea
-//   - Bottom toolbar: Attach, Model · effort chip, Permission mode chip,
+//   - Bottom toolbar: Attach, Model, Effort, Permission mode,
 //     Context meter (e.g. "48k"), and 22.75px circular Send button.
 func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) {
 	label := "Message " + sess.Agent.DisplayName()
@@ -149,10 +147,12 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 		placeholder = label + " to resume this conversation"
 	}
 
-	ui.Column().FillWidth().Gap(4).Children(func() {
-		// Unified 14px card
-		ui.Column().
-			FillWidth().
+	ui.Column().FillWidth().MinWidth(0).Gap(4).Children(func() {
+		a.renderCompletionPopup(p, sess, ps)
+
+		// Use the card’s content width, not the host window, for toolbar breakpoints.
+		ui.Container().
+			FillWidth().MinWidth(0).
 			Radius(theme.RadiusComposer).
 			Background(p.ComposerBg).
 			Border(1, p.Border).
@@ -166,7 +166,8 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 						for i, path := range ps.attachedFiles {
 							idx, name := i, filepath.Base(path)
 							ui.Key(fmt.Sprintf("att-%d-%s", i, path))
-							pill := ui.Row().
+							ui.Row().
+								MaxWidthPercent(100).
 								Items(ui.Center).
 								Gap(5).
 								PadSides(3, 6, 3, 8).
@@ -174,7 +175,7 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 								Background(p.Muted).
 								Children(func() {
 									ui.Icon(iconFileText).Size(11, 11).Color(p.MutedForeground)
-									ui.Text(name).FontSize(theme.FontMeta).Color(p.Foreground)
+									ui.Text(name).FontSize(theme.FontMeta).Color(p.Foreground).Ellipsis().Shrink(1).MinWidth(0)
 									rm := ui.ButtonBase("Remove "+name).
 										Size(16, 16).
 										Radius(theme.RadiusPill).
@@ -187,7 +188,6 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 										ps.attachedFiles = append(ps.attachedFiles[:idx], ps.attachedFiles[idx+1:]...)
 									}
 								})
-							_ = pill
 						}
 					})
 				}
@@ -195,7 +195,7 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 				// Multiline TextArea inside the unified box
 				ui.Key("composer-ta-" + sess.ID)
 				field := ui.TextArea(&ps.draft, label, placeholder).
-					FillWidth().
+					FillWidth().MinWidth(0).
 					Height(44).
 					FontSize(theme.FontBody).
 					Background(gfx.Color{}).
@@ -211,6 +211,7 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 					Children(func() {
 						// Attach button
 						attachBtn := ui.ButtonBase("Attach file").
+							Shrink(0).
 							Size(theme.SendButtonSize, theme.SendButtonSize).
 							Radius(theme.RadiusPill).
 							Center().
@@ -222,8 +223,44 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 							a.attachFiles(ps)
 						}
 
-						// Model · effort chip
-						a.renderModelEffortChip(p, sess)
+						// Quick @ mention button
+						atBtn := ui.ButtonBase("Mention file").
+							Tooltip("Mention file (@)").
+							Shrink(0).
+							Size(theme.SendButtonSize, theme.SendButtonSize).
+							Radius(theme.RadiusPill).
+							Center().
+							Hover(ui.Look{}.Background(p.Hover)).
+							Children(func() {
+								ui.Icon(iconAtSign).Size(12.5, 12.5).Color(p.ControlForeground)
+							})
+						if atBtn.Clicked() {
+							ps.compDismissed = ""
+							if ps.draft != "" && !strings.HasSuffix(ps.draft, " ") && !strings.HasSuffix(ps.draft, "\n") {
+								ps.draft += " "
+							}
+							ps.draft += "@"
+						}
+
+						// Quick / slash command button
+						slashBtn := ui.ButtonBase("Slash command").
+							Tooltip("Slash command (/)").
+							Shrink(0).
+							Size(theme.SendButtonSize, theme.SendButtonSize).
+							Radius(theme.RadiusPill).
+							Center().
+							Hover(ui.Look{}.Background(p.Hover)).
+							Children(func() {
+								ui.Icon(iconSlash).Size(12.5, 12.5).Color(p.ControlForeground)
+							})
+						if slashBtn.Clicked() {
+							ps.compDismissed = ""
+							if !strings.HasPrefix(strings.TrimLeft(ps.draft, " \t"), "/") {
+								ps.draft = "/" + strings.TrimLeft(ps.draft, " \t")
+							}
+						}
+
+						a.renderModelControls(p, sess)
 
 						// Permission mode chip
 						a.renderPermissionChip(p, sess)
@@ -231,7 +268,7 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 						ui.Spacer()
 
 						// Context meter (e.g. "48k")
-						if sess.Settings.ContextTokens > 0 {
+						if sess.Settings.ContextTokens > 0 && ui.AtLeast(ui.Width(440)) {
 							ui.Row().
 								Items(ui.Center).
 								Gap(4).
@@ -272,94 +309,9 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 					})
 			})
 
-		// Subtle footer telemetry strip under the composer (matching desk-herdr-light.webp)
-		ui.Row().
-			FillWidth().
-			PadSides(2, 6, 0, 6).
-			Gap(10).
-			Items(ui.Center).
-			Children(func() {
-				if cwd := core.ShortCwd(sess.Cwd); cwd != "" {
-					ui.Text(cwd).FontSize(theme.FontMeta).Mono().Color(p.MutedForeground.WithAlpha(0.82)).Ellipsis().Shrink(1).MinWidth(0)
-				}
-				if branch := sess.EffectiveGitBranch(); branch != "" && !a.narrow() {
-					ui.Row().Items(ui.Center).Gap(3).Children(func() {
-						ui.Icon(iconGitBranch).Size(10, 10).Color(p.MutedForeground.WithAlpha(0.75))
-						ui.Text(branch).FontSize(theme.FontMeta).Color(p.MutedForeground.WithAlpha(0.82))
-					})
-				}
-				ui.Spacer()
-				if a.toastText != "" && time.Since(a.toastAt) < toastFor {
-					ui.Text(a.toastText).FontSize(theme.FontMeta).Color(p.ControlForeground).Ellipsis().Shrink(1)
-				}
-			})
-	})
-}
-
-func (a *App) renderModelEffortChip(p theme.Palette, sess core.Session) {
-	modelName := core.ModelDisplayName(sess.Settings.Model)
-	if modelName == "" {
-		modelName = "Model"
-	}
-	effortLabel := effortDisplay(sess.Settings.Effort)
-	chipLabel := modelName
-	if effortLabel != "" {
-		chipLabel += " · " + effortLabel
-	}
-	if a.narrow() {
-		effortLabel = ""
-	}
-
-	anchor := ui.ButtonBase("Model: " + chipLabel).
-		Height(theme.SendButtonSize).
-		PadX(7).
-		Radius(theme.RadiusControl).
-		Items(ui.Center).
-		Gap(4).
-		Hover(ui.Look{}.Background(p.Hover)).
-		Children(func() {
-			ui.Text(modelName).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.ControlForeground).Ellipsis().Shrink(1).MinWidth(0)
-			if effortLabel != "" {
-				ui.Text("· " + effortLabel).FontSize(theme.FontMeta).Color(p.MutedForeground)
-			}
-		})
-	if anchor.Clicked() {
-		a.modelMenuOpen = !a.modelMenuOpen
-		a.permMenuOpen = false
-	}
-
-	models := a.knownModels(sess)
-	ui.Popover(anchor, &a.modelMenuOpen, ui.PopoverSpec{
-		Side:   style.PopoverTop,
-		Align:  ui.Start,
-		Offset: 6,
-	}, func() {
-		ui.Column().
-			Width(240).
-			Pad(5).
-			Gap(2).
-			Background(p.Popover).
-			Border(1, p.Border).
-			Radius(theme.RadiusPopup).
-			Shadow(gfx.ShadowMD).
-			Children(func() {
-				a.renderMenuTitle(p, "Model")
-				for _, m := range models {
-					if a.renderMenuRow(p, "Model ", m, core.ModelDisplayName(m), sess.Settings.Model == m) {
-						a.report(a.backend.SetModel(context.Background(), sess.ID, m, ""))
-						a.modelMenuOpen = false
-					}
-				}
-				if efforts := sess.Agent.Efforts(); len(efforts) > 0 {
-					a.renderMenuTitle(p, "Effort")
-					for _, e := range efforts {
-						if a.renderMenuRow(p, "Effort ", e, e, strings.EqualFold(sess.Settings.Effort, e)) {
-							a.report(a.backend.SetModel(context.Background(), sess.ID, "", e))
-							a.modelMenuOpen = false
-						}
-					}
-				}
-			})
+		if a.toastText != "" && time.Since(a.toastAt) < toastFor {
+			ui.Text(a.toastText).FontSize(theme.FontMeta).Color(p.ControlForeground).Ellipsis().FillWidth().MinWidth(0)
+		}
 	})
 }
 
@@ -391,35 +343,6 @@ func (a *App) renderMenuRow(p theme.Palette, kind, value, label string, selected
 		Clicked()
 }
 
-// maxKnownModels keeps the model menu short.
-const maxKnownModels = 6
-
-// knownModels lists models to offer for the session: those the user's own
-// sessions of the same CLI ran with, latest first. No list is built in, because
-// a built-in one goes stale; Claude's aliases always name the current models.
-func (a *App) knownModels(sess core.Session) []string {
-	sessions := a.backend.Sessions()
-	sort.SliceStable(sessions, func(i, j int) bool { return sessions[i].LastActive.After(sessions[j].LastActive) })
-	var out []string
-	add := func(m string) {
-		if m != "" && !slices.Contains(out, m) {
-			out = append(out, m)
-		}
-	}
-	add(sess.Settings.Model)
-	for _, s := range sessions {
-		if s.Agent == sess.Agent && len(out) < maxKnownModels {
-			add(s.Settings.Model)
-		}
-	}
-	if sess.Agent == core.AgentClaude {
-		add("opus")
-		add("sonnet")
-		add("haiku")
-	}
-	return out
-}
-
 func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 	modes := sess.Agent.PermissionModes()
 	if len(modes) == 0 {
@@ -435,6 +358,8 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 	}
 
 	anchor := ui.ButtonBase("Permission: " + label).
+		Tooltip("Permission: " + label).
+		Shrink(0).
 		Height(theme.SendButtonSize).
 		PadX(7).
 		Radius(theme.RadiusControl).
@@ -443,35 +368,25 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 		Hover(ui.Look{}.Background(p.Hover)).
 		Children(func() {
 			ui.Icon(iconShield).Size(11, 11).Color(iconCol).Shrink(0)
-			ui.Text(label).FontSize(theme.FontMeta).Color(p.ControlForeground)
+			if ui.AtLeast(ui.Width(360)) {
+				ui.Text(label).FontSize(theme.FontMeta).Color(p.ControlForeground)
+			}
 		})
 	if anchor.Clicked() {
 		a.permMenuOpen = !a.permMenuOpen
 		a.modelMenuOpen = false
 	}
 
-	ui.Popover(anchor, &a.permMenuOpen, ui.PopoverSpec{
-		Side:   style.PopoverTop,
-		Align:  ui.Start,
-		Offset: 6,
-	}, func() {
-		ui.Column().
-			Width(176).
-			Pad(5).
-			Gap(2).
-			Background(p.Popover).
-			Border(1, p.Border).
-			Radius(theme.RadiusPopup).
-			Shadow(gfx.ShadowMD).
-			Children(func() {
-				a.renderMenuTitle(p, "Permission mode")
-				for _, m := range modes {
-					if a.renderMenuRow(p, "Mode ", m, permDisplay(m), mode == m) {
-						a.report(a.backend.SetPermissionMode(context.Background(), sess.ID, m))
-						a.permMenuOpen = false
-					}
+	ui.Popover(anchor, &a.permMenuOpen, composerMenu(176), func() {
+		ui.Column().FillWidth().Gap(2).Children(func() {
+			a.renderMenuTitle(p, "Permission mode")
+			for _, m := range modes {
+				if a.renderMenuRow(p, "Mode ", m, permDisplay(m), mode == m) {
+					a.report(a.backend.SetPermissionMode(context.Background(), sess.ID, m))
+					a.permMenuOpen = false
 				}
-			})
+			}
+		})
 	})
 }
 
@@ -518,22 +433,10 @@ func (a *App) sendComposerText(sessionID string, ps *paneState, text string) {
 	ps.scrollToEnd = true
 }
 
-func effortDisplay(effort string) string {
-	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "low":
-		return "low effort"
-	case "medium":
-		return "medium effort"
-	case "high":
-		return "high effort"
-	case "max":
-		return "max effort"
-	case "auto":
-		return "auto effort"
-	case "":
-		return ""
-	default:
-		return effort
+func composerMenu(width float32) ui.PopoverSpec {
+	return ui.PopoverSpec{
+		Side: style.PopoverTop, Align: ui.Start, Offset: 6,
+		Width: width, Padding: 5, Radius: theme.RadiusPopup,
 	}
 }
 

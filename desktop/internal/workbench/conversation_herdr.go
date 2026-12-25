@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"alma-herdr/assets"
 	"alma-herdr/hc"
 	"alma-herdr/runtime"
 	"alma-herdr/theme"
@@ -14,15 +15,23 @@ import (
 	herdr "alma-herdr/ui"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
+func herdrIcon() *gfx.Icon {
+	icon, err := pluginicons.CompilePNG("icon.png", assets.Icon)
+	if err != nil {
+		panic(err) // Invalid embedded resource, not user input.
+	}
+	return &icon
+}
+
 var conversationItems = []item{
-	{id: historySlot, zone: zoneLeftTop, panel: true, local: true, icon: stripeLucide(icons.AgentHistory), label: func(*i18n.Messages) string { return "Alma · History" }},
-	{id: conversationSlot, zone: zoneRightTop, panel: true, local: true, icon: stripeLucide(icons.BotMessageSquare), label: func(*i18n.Messages) string { return "Alma" }},
+	{id: historySlot, zone: zoneLeftTop, panel: true, local: true, icon: herdrIcon(), label: func(*i18n.Messages) string { return "Alma · History" }},
+	{id: conversationSlot, zone: zoneRightTop, panel: true, local: true, label: func(*i18n.Messages) string { return "Alma" }},
 }
 
 func init() { newConversation = startHerdr }
@@ -125,7 +134,11 @@ func (c *herdrPage) move(place herdr.Place) {
 		}
 		a.selectPluginViewTab(p, tab.id)
 	}
+	if c.view.Place() != place {
+		c.width = 0
+	}
 	c.view.ChatAt(place)
+	a.invalidator.Invalidate()
 }
 
 func (c *herdrPage) beginFrame() { c.visible = false }
@@ -134,6 +147,12 @@ func (c *herdrPage) owns(id gfx.ID) bool {
 }
 func (c *herdrPage) input(page app.TextInputProvider) app.TextInputProvider {
 	return c.view.ComposerInput(page)
+}
+func (c *herdrPage) key(ev gfx.KeyEvent) gfx.EventResult {
+	if c.visible {
+		return c.view.Key(ev)
+	}
+	return gfx.EventResult{}
 }
 func (c *herdrPage) scroll(ev gfx.ScrollEvent) gfx.EventResult {
 	if c.visible {
@@ -186,13 +205,13 @@ func (c *herdrPage) draw(slot string) {
 	}
 	ui.Key(conversationSlot)
 	box := ui.Column().Fill().MinWidth(0).MinHeight(0).Clip()
-	box.Children(func() { c.view.ConversationBody(c.width) })
-	ui.After(func() {
-		if width := box.Rect().Width; width > 0 && c.width != width {
+	// Measure the actual pane on every paint, including resize and non-click frames.
+	box.Draw(func(d *ui.DrawContext) {
+		if width := d.Rect.Width; width > 0 && c.width != width {
 			c.width = width
-			c.a.invalidator.invalidator.Invalidate()
+			d.Canvas.RequestFrame()
 		}
-	})
+	}).Children(func() { c.view.ConversationBody(c.width) })
 }
 
 func herdrPalette(p palette) theme.Palette {

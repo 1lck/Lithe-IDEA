@@ -2,6 +2,9 @@ package ui
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +72,12 @@ type paneState struct {
 	prompt          promptUIState
 	draft           string
 	attachedFiles   []string
+	compIndex       int
+	compQuery       string
+	compDismissed   string
+	rowID           gfx.ID
+	archID          gfx.ID
+	delID           gfx.ID
 	termHandlers    ui.Handlers
 	termBound       bool
 	termSessionID   string
@@ -119,9 +128,14 @@ type App struct {
 	viewMode          ViewMode
 
 	// Collapsible sidebar section flags
-	needsFolded   bool
-	workingFolded bool
-	settledFolded bool
+	needsFolded    bool
+	workingFolded  bool
+	settledFolded  bool
+	archivedFolded bool
+
+	// Sidebar session management & launch error state
+	confirmDeleteID string
+	launchErr       *launchFailure
 
 	// Popover/menu open flags
 	launcherOpen  bool
@@ -161,11 +175,12 @@ func New(opts Options) *App {
 	}
 
 	a := &App{
-		backend: opts.Backend,
-		opts:    opts,
-		mode:    opts.Mode,
-		panes:   make(map[string]*paneState),
-		host:    opts.Host,
+		backend:        opts.Backend,
+		opts:           opts,
+		mode:           opts.Mode,
+		panes:          make(map[string]*paneState),
+		host:           opts.Host,
+		archivedFolded: true,
 	}
 	if a.host == nil {
 		a.shell = &shell{app: a, historyOpen: true, chatOpen: true}
@@ -354,6 +369,99 @@ func (a *App) renderEmptyMain(p theme.Palette) {
 	})
 }
 
+type historyStore interface {
+	ArchivedSessions() []core.Session
+	SetArchived(id string, archive bool) error
+	DeleteSession(id string) error
+}
+
+type launchFailure struct {
+	agent  core.AgentKind
+	title  string
+	detail string
+}
+
+func formatLaunchFailure(agent core.AgentKind, err error) *launchFailure {
+	raw := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(raw)
+	if errors.Is(err, os.ErrNotExist) ||
+		strings.Contains(lower, "no such file or directory") ||
+		strings.Contains(lower, "executable file not found") ||
+		strings.Contains(lower, "enoent") ||
+		strings.Contains(lower, "not found") {
+		return &launchFailure{
+			agent:  agent,
+			title:  fmt.Sprintf("%s CLI not found", agent.DisplayName()),
+			detail: fmt.Sprintf("Command %q is not installed or not in PATH. Install it and retry, or choose another CLI.", agent.Command()),
+		}
+	}
+	return &launchFailure{
+		agent:  agent,
+		title:  fmt.Sprintf("Could not start %s", agent.DisplayName()),
+		detail: raw,
+	}
+}
+
+func (a *App) archivedSessions() []core.Session {
+	store, ok := a.backend.(historyStore)
+	if !ok {
+		return nil
+	}
+	all := store.ArchivedSessions()
+	if a.selectedWorkspace == "" {
+		return all
+	}
+	out := make([]core.Session, 0, len(all))
+	for _, s := range all {
+		if s.WorkspaceID == a.selectedWorkspace {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (a *App) archiveSession(id string, archive bool) {
+	store, ok := a.backend.(historyStore)
+	if !ok {
+		return
+	}
+	if err := store.SetArchived(id, archive); err != nil {
+		a.report(err)
+		return
+	}
+	if a.confirmDeleteID == id {
+		a.confirmDeleteID = ""
+	}
+	if archive && a.activeSessionID == id {
+		a.activeSessionID = ""
+		if sessions := a.listedSessions(); len(sessions) > 0 {
+			a.activeSessionID = sessions[0].ID
+		}
+	} else if !archive {
+		a.activeSessionID = id
+	}
+	a.wake()
+}
+
+func (a *App) deleteSession(id string) {
+	store, ok := a.backend.(historyStore)
+	if !ok {
+		return
+	}
+	if err := store.DeleteSession(id); err != nil {
+		a.report(err)
+		return
+	}
+	a.confirmDeleteID = ""
+	if a.activeSessionID == id {
+		a.activeSessionID = ""
+		if sessions := a.listedSessions(); len(sessions) > 0 {
+			a.activeSessionID = sessions[0].ID
+		}
+	}
+	a.wake()
+}
+
 func (a *App) launchSession(agent core.AgentKind) {
 	wsID := a.selectedWorkspace
 	if wsID == "" {
@@ -370,9 +478,11 @@ func (a *App) launchSession(agent core.AgentKind) {
 	})
 	a.launcherOpen = false
 	if err != nil {
-		a.showNotice("Could not start " + agent.DisplayName() + ": " + err.Error())
+		a.launchErr = formatLaunchFailure(agent, err)
+		a.wake()
 		return
 	}
+	a.launchErr = nil
 	a.viewMode = ViewChat
 	a.openSession(sess.ID)
 }

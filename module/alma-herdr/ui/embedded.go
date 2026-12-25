@@ -28,3 +28,34 @@ func (a *App) ComposerInput(page app.TextInputProvider) app.TextInputProvider {
 }
 
 func (a *App) Scroll(ev gfx.ScrollEvent) gfx.EventResult { return a.handleGlobalScroll(ev) }
+
+// Key handles keyboard navigation for the active @ / completion popup or
+// pending prompt without stealing keys from other IDE panes.
+func (a *App) Key(ev gfx.KeyEvent) gfx.EventResult {
+	if ev.Release || a.viewMode != ViewChat {
+		return gfx.EventResult{}
+	}
+	sess, ok := a.activeSession()
+	if !ok {
+		return gfx.EventResult{}
+	}
+	ps := a.pane(sess.ID)
+	inComposer := a.OwnsComposer(ev.Target)
+	if inComposer {
+		if res := a.handleCompletionKey(sess, ps, ev); res.Handled {
+			return res
+		}
+		if ps.draft != "" {
+			return gfx.EventResult{}
+		}
+		if ev.Key == gfx.KeyEnter && sess.PendingPrompt != nil &&
+			!(ps.prompt.promptSig == promptSignature(sess.PendingPrompt) && (ps.prompt.moved || folderChoice(sess.PendingPrompt))) {
+			return gfx.EventResult{}
+		}
+		return a.handlePromptKey(sess, ps, ev)
+	}
+	if ev.Target.IsZero() && sess.PendingPrompt != nil {
+		return a.handlePromptKey(sess, ps, ev)
+	}
+	return gfx.EventResult{}
+}

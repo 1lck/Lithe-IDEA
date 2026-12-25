@@ -108,7 +108,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 			PadSides(18, pad, 18, pad).
 			Children(func() {
 				ui.Column().
-					Width(contentW).
+					FillWidth().MaxWidth(780).MinWidth(0).
 					Gap(14).
 					Children(func() {
 						if page.HasOlder {
@@ -177,7 +177,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 			Background(p.Canvas).
 			Shrink(0).
 			Children(func() {
-				ui.Column().Width(contentW).Gap(8).Children(func() {
+				ui.Column().FillWidth().MaxWidth(780).MinWidth(0).Gap(8).Children(func() {
 					if sess.PendingPrompt != nil {
 						a.renderPromptBanner(p, sess, ps, sess.PendingPrompt)
 					} else if sess.Status == core.StatusWorking && !sess.External {

@@ -167,6 +167,32 @@ var (
 	iconActivity = strokeIcon(1.9,
 		gfx.MoveTo(3, 12), gfx.LineTo(7, 12), gfx.LineTo(10, 5), gfx.LineTo(14, 19), gfx.LineTo(17, 12), gfx.LineTo(21, 12),
 	)
+	iconArchive = strokeIcon(1.9,
+		gfx.MoveTo(3, 4), gfx.LineTo(21, 4), gfx.LineTo(21, 8), gfx.LineTo(3, 8), gfx.ClosePath(),
+		gfx.MoveTo(5, 8), gfx.LineTo(5, 19), gfx.LineTo(19, 19), gfx.LineTo(19, 8),
+		gfx.MoveTo(10, 12), gfx.LineTo(14, 12),
+	)
+	iconRotateCcw = strokeIcon(1.9,
+		gfx.MoveTo(3, 12), gfx.QuadTo(3, 5, 12, 5), gfx.QuadTo(20, 5, 20, 12), gfx.QuadTo(20, 19, 12, 19), gfx.QuadTo(7, 19, 5, 16),
+		gfx.MoveTo(3, 7), gfx.LineTo(3, 12), gfx.LineTo(8, 12),
+	)
+	iconTrash = strokeIcon(1.9,
+		gfx.MoveTo(4, 6), gfx.LineTo(20, 6),
+		gfx.MoveTo(9, 6), gfx.LineTo(9, 4), gfx.LineTo(15, 4), gfx.LineTo(15, 6),
+		gfx.MoveTo(6, 6), gfx.LineTo(7, 20), gfx.LineTo(17, 20), gfx.LineTo(18, 6),
+		gfx.MoveTo(10, 10), gfx.LineTo(10, 16),
+		gfx.MoveTo(14, 10), gfx.LineTo(14, 16),
+	)
+	iconFolder = strokeIcon(1.9,
+		gfx.MoveTo(3, 6), gfx.LineTo(9, 6), gfx.LineTo(11, 8), gfx.LineTo(21, 8), gfx.LineTo(21, 19), gfx.LineTo(3, 19), gfx.ClosePath(),
+	)
+	iconSlash = strokeIcon(2,
+		gfx.MoveTo(15, 4), gfx.LineTo(9, 20),
+	)
+	iconAtSign = strokeIcon(1.8,
+		gfx.MoveTo(15, 12), gfx.QuadTo(15, 9, 12, 9), gfx.QuadTo(9, 9, 9, 12), gfx.QuadTo(9, 15, 12, 15), gfx.QuadTo(15, 15, 15, 12),
+		gfx.MoveTo(15, 9), gfx.LineTo(15, 14), gfx.QuadTo(15, 16, 17, 16), gfx.QuadTo(20, 16, 20, 12), gfx.QuadTo(20, 4, 12, 4), gfx.QuadTo(4, 4, 4, 12), gfx.QuadTo(4, 20, 12, 20), gfx.LineTo(16, 20),
+	)
 )
 
 // Distinct, understated vector marks for all 5 coding CLI agents.

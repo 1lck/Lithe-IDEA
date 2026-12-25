@@ -511,7 +511,8 @@ func (c *chromeState) apply(layout core.ChromeLayout) {
 			continue
 		}
 		c.zones[index] = z
-		if !c.present(index) {
+		// This is a destination for a moved editor, not a second launcher.
+		if placement.ID == conversationSlot || !c.present(index) {
 			continue
 		}
 		if c.hiddenMark[index] {

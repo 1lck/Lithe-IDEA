@@ -1,6 +1,6 @@
 # alma-herdr
 
-用 [viva](https://github.com/vivaui/viva) 写的多 Agent 桌面界面：一个窗口里和 Claude Code、Codex、Antigravity（agy）、pi、omp 对话。做法与 Alma 的 Herdr 相同，**界面和终端各管一半**：
+基于 **Alma 的 Herdr** 改装，使用 [Viva](https://github.com/vivaui/viva) 实现的多 Agent 桌面界面：一个窗口里和 Claude Code、Codex、Antigravity（agy）、pi、omp 对话。做法与 Alma 的 Herdr 相同，**界面和终端各管一半**：
 
 - **Chat**：读各家 CLI 写在本机的会话日志，排成消息、步骤、diff。
 - **Terminal**：每个会话背后是一个真实终端里的原版 CLI。审批弹窗、工作状态从它的屏幕上读出来，你的消息和按键也打进这个终端。
@@ -70,5 +70,7 @@ go vet ./... && go test -race ./...
 `runtime/fakecli_test.go` 让测试程序在真实终端里假扮 Claude 和 Codex，走完「新建、信任弹窗、对话、关闭、重开、续聊」，不需要登录，也不花 token。
 
 ## 来源
+
+模块资源 `assets/icon.png` 来自 Alma 应用图标，工作台左侧入口直接嵌入同一份资源。右栏只用于接收移动过来的对话，不另设入口。
 
 交互方式和弹窗识别规则参考了 Alma（MIT License，Copyright (c) 2025-2026 yetone）。

@@ -107,8 +107,11 @@ func (s *shell) renderThemeButton(p theme.Palette) {
 	if anchor.Clicked() {
 		a.themeMenuOpen = !a.themeMenuOpen
 	}
-	ui.Popover(anchor, &a.themeMenuOpen, ui.PopoverSpec{Side: style.PopoverRight, Align: ui.End, Offset: 6}, func() {
-		ui.Column().Width(148).Pad(5).Gap(2).Background(p.Popover).Border(1, p.Border).Radius(theme.RadiusPopup).Shadow(gfx.ShadowMD).Children(func() {
+	ui.Popover(anchor, &a.themeMenuOpen, ui.PopoverSpec{
+		Side: style.PopoverRight, Align: ui.End, Offset: 6,
+		Width: 148, Padding: 5, Radius: theme.RadiusPopup,
+	}, func() {
+		ui.Column().FillWidth().Gap(2).Children(func() {
 			for _, m := range theme.AllModes() {
 				if a.renderMenuRow(p, "Theme ", string(m), m.Label(), a.mode == m) {
 					a.SetMode(m)

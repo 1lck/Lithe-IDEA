@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -49,15 +48,6 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 		}
 	}
 
-	cols := snap.Cols
-	if cols <= 0 {
-		cols = 88
-	}
-	rows := snap.Rows
-	if rows <= 0 {
-		rows = max(len(snap.Lines), 22)
-	}
-
 	pad := float32(16)
 	if a.narrow() {
 		pad = 8
@@ -66,7 +56,6 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 		Grow(1).
 		FillWidth().
 		Pad(pad).
-		Gap(8).
 		Background(p.Canvas).
 		Children(func() {
 			// Terminal viewport frame
@@ -89,41 +78,6 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 							ps.termPan = grid.clampPan(ps.termPan, snap.Cols)
 							grid.paint(d.Canvas, snap, ps.termPan)
 						})
-				})
-
-			// Compact terminal footer bar with dimensions and quick PTY keys
-			ui.Row().
-				FillWidth().
-				Height(28).
-				Items(ui.Center).
-				Gap(6).
-				Shrink(0).
-				Children(func() {
-					ui.Icon(iconTerminal).Size(12, 12).Color(p.MutedForeground).Shrink(0)
-					ui.Text(fmt.Sprintf("%s PTY · %dx%d", sess.Agent.DisplayName(), cols, rows)).
-						FontSize(theme.FontMeta).
-						Mono().
-						Color(p.MutedForeground)
-					ui.Spacer()
-					quickKey := func(label, key string) {
-						ui.Key("tkey-" + key)
-						b := ui.ButtonBase("Send "+label).
-							Height(22).
-							PadX(8).
-							Radius(theme.RadiusControl).
-							Border(1, p.Border).
-							Background(p.Canvas).
-							Hover(ui.Look{}.Background(p.Hover)).
-							Children(func() {
-								ui.Text(label).FontSize(theme.FontMeta).Mono().Color(p.ControlForeground)
-							})
-						if b.Clicked() {
-							_ = a.backend.SendTerminalKeys(sess.ID, key)
-						}
-					}
-					quickKey("Ctrl+C", "ctrl+c")
-					quickKey("Esc", "esc")
-					quickKey("Enter", "enter")
 				})
 		})
 }

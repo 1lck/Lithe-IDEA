@@ -42,6 +42,7 @@ func (a *App) historyView() {
 	}
 
 	filtered := a.listedSessions()
+	archived := a.archivedSessions()
 
 	// Partition into attention buckets: Needs you / Working / Settled.
 	var needsYou, working, settled []core.Session
@@ -63,6 +64,7 @@ func (a *App) historyView() {
 	sortByRecent(needsYou)
 	sortByRecent(working)
 	sortByRecent(settled)
+	sortByRecent(archived)
 
 	ui.Column().
 		FillWidth().
@@ -94,7 +96,7 @@ func (a *App) historyView() {
 						if !a.needsFolded {
 							ui.Column().FillWidth().Gap(2).PadTop(2).Children(func() {
 								for _, s := range needsYou {
-									a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, now)
+									a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, false, now)
 								}
 							})
 						}
@@ -106,7 +108,7 @@ func (a *App) historyView() {
 						if !a.workingFolded {
 							ui.Column().FillWidth().Gap(2).PadTop(2).Children(func() {
 								for _, s := range working {
-									a.renderSessionRow(p, s, hasActive && s.ID == active.ID, true, now)
+									a.renderSessionRow(p, s, hasActive && s.ID == active.ID, true, false, now)
 								}
 							})
 						}
@@ -120,7 +122,19 @@ func (a *App) historyView() {
 						}
 					}
 
-					if len(filtered) == 0 {
+					// 4. Archived (collapsible, collapsed by default)
+					if len(archived) > 0 {
+						a.renderSidebarSectionHeader(p, "archived", "Archived", len(archived), false, &a.archivedFolded)
+						if !a.archivedFolded {
+							ui.Column().FillWidth().Gap(2).PadTop(2).Children(func() {
+								for _, s := range archived {
+									a.renderSessionRow(p, s, hasActive && s.ID == active.ID, true, true, now)
+								}
+							})
+						}
+					}
+
+					if len(filtered) == 0 && len(archived) == 0 {
 						ui.Column().FillWidth().PadSides(24, 12, 12, 12).Center().Gap(4).Children(func() {
 							ui.Text("No sessions in this workspace").
 								FontSize(theme.FontControl).
@@ -129,6 +143,10 @@ func (a *App) historyView() {
 					}
 				})
 			})
+
+			if a.launchErr != nil {
+				a.renderLaunchErrorBanner(p, a.launchErr)
+			}
 
 			// Footer hairline + "+ New session" 5-CLI launcher
 			ui.Container().FillWidth().Height(1).Background(p.LineSoft).Shrink(0)
@@ -235,7 +253,7 @@ func (a *App) renderSettledByWorkspace(p theme.Palette, workspaces []core.Worksp
 	if a.selectedWorkspace != "" {
 		ui.Column().FillWidth().Gap(2).PadTop(2).Children(func() {
 			for _, s := range settled {
-				a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, now)
+				a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, false, now)
 			}
 		})
 		return
@@ -258,92 +276,262 @@ func (a *App) renderSettledByWorkspace(p theme.Palette, workspaces []core.Worksp
 					Color(p.MutedForeground.WithAlpha(0.78)).
 					PadSides(4, 8, 2, 8)
 				for _, s := range list {
-					a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, now)
+					a.renderSessionRow(p, s, hasActive && s.ID == active.ID, false, false, now)
 				}
 			})
 		}
 	})
 }
 
-func (a *App) renderSessionRow(p theme.Palette, s core.Session, active bool, dimmed bool, now time.Time) {
+func (a *App) renderSessionRow(p theme.Palette, s core.Session, active bool, dimmed bool, isArchived bool, now time.Time) {
+	_, canManage := a.backend.(historyStore)
+	ps := a.pane(s.ID)
+	hov := ui.Canvas().Hovered()
+	rowHovered := !hov.IsZero() && (hov == ps.rowID || hov == ps.archID || hov == ps.delID)
+	showActions := canManage && (active || isArchived || a.confirmDeleteID == s.ID || rowHovered)
+
 	ui.Key("sess-" + s.ID)
-	row := ui.ButtonBase(s.DisplayTitle()).
-		FillWidth().
-		Height(theme.RowHeight).
-		PadSides(0, 8, 0, 8).
-		Radius(theme.RadiusRow).
-		Items(ui.Center).
-		Gap(8)
+	ui.Column().FillWidth().Gap(2).Children(func() {
+		wrap := ui.Row().
+			FillWidth().
+			Height(theme.RowHeight).
+			PadSides(0, 4, 0, 0).
+			Radius(theme.RadiusRow).
+			Items(ui.Center).
+			Gap(2)
+		if active {
+			wrap = wrap.Background(p.Selected)
+		} else if rowHovered {
+			wrap = wrap.Background(p.Hover.WithAlpha(0.7))
+		}
 
-	if active {
-		row = row.Background(p.Selected)
-	} else {
-		row = row.Hover(ui.Look{}.Background(p.Hover.WithAlpha(0.7))).
-			Pressed(ui.Look{}.Background(p.Selected))
-	}
-
-	titleColor := p.ControlForeground
-	titleWeight := gfx.WeightRegular
-	switch {
-	case active:
-		titleColor = p.Foreground
-		titleWeight = gfx.WeightMedium
-	case s.Unread:
-		titleColor = p.Foreground
-		titleWeight = gfx.WeightSemibold
-	case dimmed:
-		titleColor = p.MutedForeground.WithAlpha(0.72)
-	}
-
-	row.Children(func() {
-		renderAgentMark(p, s.Agent, active || s.NeedsAttention())
-
-		ui.Text(s.DisplayTitle()).
-			FontSize(theme.FontBody).
-			Weight(titleWeight).
-			Color(titleColor).
-			Ellipsis().
-			Grow(1).
-			Shrink(1)
-
-		// Trailing attention accessory: Needs input / Spinner / Done dot / Tabular time
+		titleColor := p.ControlForeground
+		titleWeight := gfx.WeightRegular
 		switch {
-		case s.NeedsAttention():
-			ui.Row().Items(ui.Center).Gap(5).Shrink(0).Children(func() {
-				renderStatusDot(p.StatusBlocked, 6)
-				lbl := "Needs input"
-				if s.BlockedKind == core.BlockedUsageLimit {
-					lbl = "Usage limit"
-				} else if s.BlockedKind == core.BlockedDisconnected {
-					lbl = "Disconnected"
+		case active:
+			titleColor = p.Foreground
+			titleWeight = gfx.WeightMedium
+		case s.Unread:
+			titleColor = p.Foreground
+			titleWeight = gfx.WeightSemibold
+		case dimmed:
+			titleColor = p.MutedForeground.WithAlpha(0.72)
+		}
+
+		wrap.Children(func() {
+			row := ui.ButtonBase(s.DisplayTitle()).
+				Grow(1).
+				MinWidth(0).
+				Height(theme.RowHeight).
+				PadSides(0, 4, 0, 8).
+				Radius(theme.RadiusRow).
+				Items(ui.Center).
+				Gap(8)
+			ps.rowID = row.N().ID
+
+			row.Children(func() {
+				renderAgentMark(p, s.Agent, active || s.NeedsAttention())
+
+				ui.Text(s.DisplayTitle()).
+					FontSize(theme.FontBody).
+					Weight(titleWeight).
+					Color(titleColor).
+					Ellipsis().
+					Grow(1).
+					Shrink(1).
+					MinWidth(0)
+
+				// Trailing attention accessory: Needs input / Spinner / Done dot / Tabular time
+				switch {
+				case s.NeedsAttention():
+					ui.Row().Items(ui.Center).Gap(5).Shrink(0).Children(func() {
+						renderStatusDot(p.StatusBlocked, 6)
+						if !showActions {
+							lbl := "Needs input"
+							if s.BlockedKind == core.BlockedUsageLimit {
+								lbl = "Usage limit"
+							} else if s.BlockedKind == core.BlockedDisconnected {
+								lbl = "Disconnected"
+							}
+							ui.Text(lbl).
+								FontSize(theme.FontMeta).
+								Color(p.ControlForeground)
+						}
+					})
+				case s.Status == core.StatusWorking:
+					ui.Spinner().Size(12, 12).Shrink(0)
+				case s.Status == core.StatusDone && s.Unread:
+					ui.Row().Items(ui.Center).Gap(6).Shrink(0).Children(func() {
+						renderStatusDot(p.StatusDone, 6)
+						if !showActions {
+							if ts := formatShortTime(s.LastActive, now); ts != "" {
+								ui.Text(ts).FontSize(theme.FontMeta).Mono().Color(p.MutedForeground)
+							}
+						}
+					})
+				default:
+					if !showActions {
+						if ts := formatShortTime(s.LastActive, now); ts != "" {
+							ui.Text(ts).
+								FontSize(theme.FontMeta).
+								Mono().
+								Color(p.MutedForeground.WithAlpha(0.82)).
+								Shrink(0)
+						}
+					}
 				}
-				ui.Text(lbl).
-					FontSize(theme.FontMeta).
-					Color(p.ControlForeground)
 			})
-		case s.Status == core.StatusWorking:
-			ui.Spinner().Size(12, 12).Shrink(0)
-		case s.Status == core.StatusDone && s.Unread:
-			ui.Row().Items(ui.Center).Gap(6).Shrink(0).Children(func() {
-				renderStatusDot(p.StatusDone, 6)
-				if ts := formatShortTime(s.LastActive, now); ts != "" {
-					ui.Text(ts).FontSize(theme.FontMeta).Mono().Color(p.MutedForeground)
-				}
-			})
-		default:
-			if ts := formatShortTime(s.LastActive, now); ts != "" {
-				ui.Text(ts).
-					FontSize(theme.FontMeta).
-					Mono().
-					Color(p.MutedForeground.WithAlpha(0.82)).
-					Shrink(0)
+
+			if row.Clicked() {
+				a.confirmDeleteID = ""
+				a.openSession(s.ID)
 			}
+
+			if showActions {
+				archIcon := iconArchive
+				archLabel := "Archive " + s.DisplayTitle()
+				archTip := "Archive conversation"
+				if isArchived {
+					archIcon = iconRotateCcw
+					archLabel = "Restore " + s.DisplayTitle()
+					archTip = "Restore conversation"
+				}
+				ui.Key("arch-" + s.ID)
+				archBtn := ui.ButtonBase(archLabel).
+					Tooltip(archTip).
+					Size(22, 22).
+					Radius(theme.RadiusControl).
+					Center().
+					Shrink(0).
+					Hover(ui.Look{}.Background(p.Hover)).
+					Children(func() {
+						ui.Icon(archIcon).Size(12, 12).Color(p.MutedForeground)
+					})
+				ps.archID = archBtn.N().ID
+				if archBtn.Clicked() {
+					a.archiveSession(s.ID, !isArchived)
+				}
+
+				ui.Key("del-" + s.ID)
+				delBtn := ui.ButtonBase("Delete "+s.DisplayTitle()).
+					Tooltip("Remove from Alma").
+					Size(22, 22).
+					Radius(theme.RadiusControl).
+					Center().
+					Shrink(0).
+					Hover(ui.Look{}.Background(p.Destructive.WithAlpha(0.12))).
+					Children(func() {
+						ui.Icon(iconTrash).Size(12, 12).Color(p.MutedForeground)
+					})
+				ps.delID = delBtn.N().ID
+				if delBtn.Clicked() {
+					if a.confirmDeleteID == s.ID {
+						a.confirmDeleteID = ""
+					} else {
+						a.confirmDeleteID = s.ID
+					}
+				}
+			}
+		})
+
+		if a.confirmDeleteID == s.ID {
+			ui.Row().
+				FillWidth().
+				PadSides(6, 8, 6, 8).
+				Gap(6).
+				Items(ui.Center).
+				Radius(theme.RadiusControl).
+				Background(p.Destructive.WithAlpha(0.08)).
+				Border(1, p.Destructive.WithAlpha(0.28)).
+				Children(func() {
+					ui.Wrap("Remove from Alma? CLI logs stay intact.").
+						FontSize(theme.FontMeta).
+						Color(p.Foreground).
+						Grow(1).
+						MinWidth(0)
+					cancelBtn := ui.ButtonBase("Cancel delete").
+						Height(22).
+						PadX(7).
+						Radius(theme.RadiusControl).
+						Border(1, p.Border).
+						Background(p.Canvas).
+						Hover(ui.Look{}.Background(p.Hover)).
+						Shrink(0).
+						Children(func() {
+							ui.Text("Cancel").FontSize(theme.FontMeta).Color(p.ControlForeground)
+						})
+					if cancelBtn.Clicked() {
+						a.confirmDeleteID = ""
+					}
+					confirmBtn := ui.ButtonBase("Confirm delete").
+						Height(22).
+						PadX(8).
+						Radius(theme.RadiusControl).
+						Background(p.Destructive).
+						Hover(ui.Look{}.Background(p.Destructive.WithAlpha(0.86))).
+						Shrink(0).
+						Children(func() {
+							ui.Text("Remove").FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.PrimaryForeground)
+						})
+					if confirmBtn.Clicked() {
+						a.deleteSession(s.ID)
+					}
+				})
 		}
 	})
+}
 
-	if row.Clicked() {
-		a.openSession(s.ID)
-	}
+func (a *App) renderLaunchErrorBanner(p theme.Palette, fail *launchFailure) {
+	ui.Column().
+		FillWidth().
+		PadSides(8, 10, 8, 10).
+		Gap(6).
+		Background(p.Destructive.WithAlpha(0.08)).
+		Border(1, p.Destructive.WithAlpha(0.28)).
+		Shrink(0).
+		Children(func() {
+			ui.Row().FillWidth().Gap(6).Items(ui.Start).Children(func() {
+				ui.Icon(iconAlertCircle).Size(13, 13).Color(p.Destructive).Shrink(0)
+				ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(fail.title).
+						FontSize(theme.FontMeta).
+						Weight(gfx.WeightSemibold).
+						Color(p.Destructive)
+					ui.Wrap(fail.detail).
+						FontSize(theme.FontMeta).
+						LineHeight(16).
+						Color(p.Foreground)
+				})
+			})
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.Spacer()
+				dismissBtn := ui.ButtonBase("Dismiss launch error").
+					Height(22).
+					PadX(8).
+					Radius(theme.RadiusControl).
+					Border(1, p.Border).
+					Background(p.Canvas).
+					Hover(ui.Look{}.Background(p.Hover)).
+					Children(func() {
+						ui.Text("Dismiss").FontSize(theme.FontMeta).Color(p.ControlForeground)
+					})
+				if dismissBtn.Clicked() {
+					a.launchErr = nil
+				}
+				retryBtn := ui.ButtonBase("Retry launch").
+					Height(22).
+					PadX(8).
+					Radius(theme.RadiusControl).
+					Background(p.Primary).
+					Hover(ui.Look{}.Background(p.Primary.WithAlpha(0.86))).
+					Children(func() {
+						ui.Text("Retry").FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.PrimaryForeground)
+					})
+				if retryBtn.Clicked() {
+					a.launchSession(fail.agent)
+				}
+			})
+		})
 }
 
 func (a *App) renderNewSessionFooter(p theme.Palette) {
@@ -379,18 +567,14 @@ func (a *App) renderNewSessionFooter(p theme.Palette) {
 			}
 
 			ui.Popover(anchor, &a.launcherOpen, ui.PopoverSpec{
-				Side:   style.PopoverTop,
-				Align:  ui.Start,
-				Offset: 6,
+				Side:    style.PopoverTop,
+				Align:   ui.Start,
+				Offset:  6,
+				Width:   228,
+				Padding: 6,
+				Radius:  theme.RadiusPopup,
 			}, func() {
-				ui.Column().
-					Width(228).
-					Pad(6).
-					Gap(2).
-					Background(p.Popover).
-					Border(1, p.Border).
-					Radius(theme.RadiusPopup).
-					Shadow(gfx.ShadowMD).
+				ui.Column().FillWidth().Gap(2).
 					Children(func() {
 						ui.Text("Launch coding CLI").
 							FontSize(theme.FontMeta).

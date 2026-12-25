@@ -335,11 +335,14 @@ func TestTerminalViewToggleAndNewSessionLauncherAll5CLIs(t *testing.T) {
 	if app.ViewMode() != ViewTerminal {
 		t.Fatalf("viewMode = %v, want ViewTerminal", app.ViewMode())
 	}
-	if !sess.HasText("PTY") {
-		t.Fatal("expected terminal footer PTY telemetry")
+	if sess.HasText("PTY ·") {
+		t.Fatal("terminal dimensions still visible")
 	}
-	if err := sess.ClickLabel("Send Esc"); err != nil {
-		t.Fatalf("click Send Esc: %v", err)
+	for _, hit := range sess.Snapshot().Hits {
+		switch hit.Label {
+		case "Send Ctrl+C", "Send Esc", "Send Enter":
+			t.Errorf("unexpected terminal footer button %q", hit.Label)
+		}
 	}
 
 	// Switch back to Chat view.
