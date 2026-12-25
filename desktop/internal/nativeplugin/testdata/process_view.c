@@ -25,7 +25,7 @@ typedef struct Panel {
     LitheNativeCancel cancel;
     int selected, dialog, focus, jump, clear, spin, submitted, chords, narrow, watch, late, follow;
     int64_t next;
-    uint32_t color, answers;
+    uint32_t color, answers, notices;
     char title[128], answer[160], filter[64], link[64];
     Target rows[ROWS];
 } Panel;
@@ -377,5 +377,19 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *instance) {
     p->focus = 1;
     redraw(p);
     return LITHE_NATIVE_OK;
+}
+#endif
+
+#ifndef NO_NOTIFY
+VIVA_PLUGIN_EXPORT void lithe_native_notify(void *instance, const char *topic, uint32_t topic_len,
+                                            const uint8_t *payload, uint32_t payload_len) {
+    Panel *p = instance;
+    p->notices++;
+    snprintf(p->answer, sizeof p->answer, "notify %u %.*s: %.*s", (unsigned)p->notices,
+             (int)topic_len, topic ? topic : "", (int)payload_len, payload ? (const char *)payload : "");
+    if (topic_len == 7 && !memcmp(topic, "refresh", 7)) {
+        call(p, 200 + p->notices, "follow", "[]");
+    }
+    redraw(p);
 }
 #endif

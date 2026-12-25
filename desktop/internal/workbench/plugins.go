@@ -45,10 +45,14 @@ func (a *App) refreshPluginState() {
 		for i := range facts {
 			facts[i].Execution = executions[facts[i].ID]
 		}
+		defaultExecution, defaultExecutionErr := a.plugins.DefaultNativeExecution()
 		trusted, trustErr := a.plugins.NativeTrustedPlugins()
-		err = errors.Join(err, factsErr, executionErr, trustErr)
+		err = errors.Join(err, factsErr, executionErr, defaultExecutionErr, trustErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
+			if defaultExecutionErr == nil {
+				a.pluginDefaultExecution.Store(&defaultExecution)
+			}
 			a.storeNativeTrust(trusted)
 			if err != nil {
 				a.backgroundFailed("plugin_list", err)
@@ -148,6 +152,41 @@ func (a *App) revokeNativeTrust(id string) {
 				}
 			}
 			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
+			}
+		}
+	})
+}
+
+// defaultNativeExecution reports from memory the global default run mode for native plugins.
+// It is read while the settings window paints.
+func (a *App) defaultNativeExecution() core.NativeExecutionMode {
+	if mode := a.pluginDefaultExecution.Load(); mode != nil && *mode != "" {
+		return *mode
+	}
+	return core.NativeExecutionAuto
+}
+
+// setDefaultNativeExecution records the global default run mode for native plugins without a
+// per-plugin choice and refreshes plugin facts so each plugin's effective automatic mode updates.
+func (a *App) setDefaultNativeExecution(mode core.NativeExecutionMode) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.SetDefaultNativeExecution(mode)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_execution", err)
+				return
+			}
+			stored := mode
+			if stored == "" {
+				stored = core.NativeExecutionAuto
+			}
+			a.pluginDefaultExecution.Store(&stored)
+			a.refreshPluginState()
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()
 			}

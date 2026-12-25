@@ -22,7 +22,12 @@
     "onView:io.github.lithe-idea.agent-manager.window"
   ],
   "pluginFunctions": {
-    "exports": [{ "id": "ai.generate", "version": 1, "context": "workspace" }]
+    "exports": [
+      { "id": "ai.generate", "version": 1, "context": "workspace" },
+      { "id": "ai.generate.cancel", "version": 1, "context": "workspace" },
+      { "id": "ai.generate.next", "version": 1, "context": "workspace" },
+      { "id": "ai.generate.start", "version": 1, "context": "workspace" }
+    ]
   },
   "pluginExtensions": {
     "points": [{ "id": "lithe.agentAdapter", "version": 1 }]

@@ -24,6 +24,7 @@ static atomic_flag lock = ATOMIC_FLAG_INIT;
 
 static void *view;
 static int32_t (*find_hook)(void *);
+static void (*notify_hook)(void *, const char *, uint32_t, const uint8_t *, uint32_t);
 
 static void acquire(void) { while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {} }
 static void unlock(void) { atomic_flag_clear_explicit(&lock, memory_order_release); }
@@ -131,6 +132,25 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         proc_reply(h->id, find_hook ? find_hook(view) : LITHE_NATIVE_UNAVAILABLE, NULL, 0, NULL, 0);
         proc_page_again(0);
         return;
+    case PROC_NOTIFY: {
+        uint32_t topic_len;
+        if (h->size < sizeof topic_len) proc_exit(64);
+        memcpy(&topic_len, p, sizeof topic_len);
+        if (topic_len == 0 || topic_len > 128 || h->size - sizeof topic_len < topic_len) proc_exit(64);
+        uint32_t payload_len = h->size - (uint32_t)sizeof topic_len - topic_len;
+        if (payload_len > 4096) proc_exit(64);
+        if (notify_hook) {
+            char topic[129];
+            memcpy(topic, p + sizeof topic_len, topic_len);
+            topic[topic_len] = '\0';
+            const uint8_t *payload = payload_len ? p + sizeof topic_len + topic_len : NULL;
+            proc_page_settle();
+            notify_hook(view, topic, topic_len, payload, payload_len);
+            proc_page_again(0);
+        }
+        if (h->id) proc_reply(h->id, LITHE_NATIVE_OK, NULL, 0, NULL, 0);
+        return;
+    }
     }
     proc_exit(64);
 }
@@ -157,6 +177,7 @@ static int32_t open_view(void *library, void *entry, void *instance, const uint8
     *(void **)&bind_v1 = proc_symbol(library, "lithe_native_bind_v1");
     *(void **)&title_hook = proc_symbol(library, "lithe_native_editor_title");
     *(void **)&find_hook = proc_symbol(library, "lithe_native_find");
+    *(void **)&notify_hook = proc_symbol(library, "lithe_native_notify");
     view = instance;
     uint32_t most = v[0] && v[0] <= MAX_CALLS ? v[0] : DEFAULT_CALLS;
     many = bind_v2;
@@ -170,7 +191,7 @@ static int32_t open_view(void *library, void *entry, void *instance, const uint8
     free(surface);
     free(locale);
     free(title);
-    *features = find_hook ? PROC_CAN_FIND : 0;
+    *features = (find_hook ? PROC_CAN_FIND : 0) | (notify_hook ? PROC_CAN_NOTIFY : 0);
     proc_page_again(0); /* it draws at once, and not only when the desktop does */
     return 0;
 }

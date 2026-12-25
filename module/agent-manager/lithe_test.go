@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -32,11 +33,16 @@ const (
 
 // running is a Lithe with the module and the sample agent installed.
 type running struct {
-	t       *testing.T
-	ctx     context.Context
-	service *pluginservice.Service
-	module  map[string]any
-	window  workbench
+	t          *testing.T
+	ctx        context.Context
+	pluginRoot string
+	service    *pluginservice.Service
+	module     map[string]any
+	window     workbench
+}
+
+func (r *running) stateDir() string {
+	return pluginpkg.DataRoot(r.pluginRoot, r.module["id"].(string))
 }
 
 // workbench is Lithe's window with nothing open in its editor.
@@ -77,7 +83,8 @@ func startLithe(t *testing.T) *running {
 	t.Setenv(loginenv.SkipVariable, "1")
 	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
 	t.Cleanup(cancel)
-	service, err := pluginservice.Open(core.NewClient(), store.At(t.TempDir()), t.TempDir())
+	pluginRoot := t.TempDir()
+	service, err := pluginservice.Open(core.NewClient(), store.At(t.TempDir()), pluginRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +110,7 @@ func startLithe(t *testing.T) *running {
 	if err := service.SyncFunctionRelay(ctx, entries); err != nil {
 		t.Fatal(err)
 	}
-	return &running{t: t, ctx: ctx, service: service, module: module, window: window}
+	return &running{t: t, ctx: ctx, pluginRoot: pluginRoot, service: service, module: module, window: window}
 }
 
 // view is a window of Lithe that shows one the module draws.
