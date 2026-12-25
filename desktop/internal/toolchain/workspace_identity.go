@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 )
 
 // directoryIdentity eagerly reads the native file ID. Windows os.Stat can defer
@@ -12,7 +14,7 @@ func directoryIdentity(ctx context.Context, path string) (info os.FileInfo, err 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(path)
+	root, err := nativeroot.Open(path)
 	if err != nil {
 		return nil, err
 	}

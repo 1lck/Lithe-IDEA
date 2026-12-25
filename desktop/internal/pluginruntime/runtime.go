@@ -20,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
@@ -305,7 +306,7 @@ func (m *Manager) createRoot(key string) (_ string, err error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", ErrArtifact
 	}
-	root, err := os.OpenRoot(m.Root)
+	root, err := nativeroot.Open(m.Root)
 	if err != nil {
 		return "", err
 	}
@@ -328,7 +329,7 @@ func installation(directory string, artifact Artifact) (result Installation, err
 	if artifact.Executable != "" {
 		result.Executable = filepath.Join(result.Home, filepath.FromSlash(artifact.Executable))
 	}
-	root, err := os.OpenRoot(directory)
+	root, err := nativeroot.Open(directory)
 	if err != nil {
 		return Installation{}, fmt.Errorf("%w: %w", ErrCorrupt, err)
 	}

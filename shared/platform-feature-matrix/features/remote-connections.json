@@ -37,6 +37,8 @@
       "desktop/internal/workbench/remote_detail_view.go",
       "desktop/internal/workbench/remote_answers_test.go",
       "desktop/internal/credentials/backend_other.go",
+      "desktop/internal/nativeroot/root_windows.go",
+      "desktop/internal/nativeroot/root_windows_test.go",
       "desktop/internal/workbench/optional_part_identity_test.go"
     ]
   },

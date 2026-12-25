@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"unicode/utf8"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 )
 
 var (
@@ -37,7 +39,7 @@ type Snapshot struct {
 	content  []byte
 }
 
-// Path is a display-only source path. I/O always uses os.Root-relative methods.
+// Path is a display-only source path. I/O always uses nativeroot-confined methods.
 func (s Snapshot) Path() string  { return filepath.Join(s.root, s.name) }
 func (s Snapshot) Exists() bool  { return s.fileInfo != nil }
 func (s Snapshot) Bytes() []byte { return append([]byte(nil), s.content...) }
@@ -82,7 +84,7 @@ func Capture(ctx context.Context, rootDirectory, relativeName string, maximumByt
 		return snapshot, ErrTarget
 	}
 	snapshot = Snapshot{root: rootDirectory, name: filepath.FromSlash(relativeName), maximum: maximumBytes}
-	root, err := os.OpenRoot(rootDirectory)
+	root, err := nativeroot.Open(rootDirectory)
 	// log-exempt: 预期的缺失：首次保存前应用偏好目录可以不存在，读取不得创建它。
 	if errors.Is(err, os.ErrNotExist) {
 		return snapshot, nil
@@ -99,7 +101,7 @@ func Capture(ctx context.Context, rootDirectory, relativeName string, maximumByt
 	return snapshot, err
 }
 
-func read(ctx context.Context, root *os.Root, name string, maximum int64) (data []byte, info os.FileInfo, err error) {
+func read(ctx context.Context, root *nativeroot.Root, name string, maximum int64) (data []byte, info os.FileInfo, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -146,7 +148,7 @@ func read(ctx context.Context, root *os.Root, name string, maximum int64) (data 
 	return data, info, nil
 }
 
-func (s Snapshot) check(ctx context.Context, root *os.Root) error {
+func (s Snapshot) check(ctx context.Context, root *nativeroot.Root) error {
 	data, info, err := read(ctx, root, s.name, s.maximum)
 	if errors.Is(err, ErrTooLarge) {
 		return ErrConflict
@@ -180,7 +182,7 @@ func (s Snapshot) Verify(ctx context.Context) (err error) {
 			return ErrConflict
 		}
 	}
-	root, err := os.OpenRoot(s.root)
+	root, err := nativeroot.Open(s.root)
 	if errors.Is(err, os.ErrNotExist) {
 		return ErrConflict
 	}
@@ -246,7 +248,7 @@ func (s Snapshot) publish(ctx context.Context, content []byte, remove bool, chec
 			return false, err
 		}
 	}
-	root, err := os.OpenRoot(s.root)
+	root, err := nativeroot.Open(s.root)
 	if errors.Is(err, os.ErrNotExist) {
 		if s.rootInfo != nil {
 			return false, ErrConflict
@@ -266,7 +268,7 @@ func (s Snapshot) publish(ctx context.Context, content []byte, remove bool, chec
 		if err := os.MkdirAll(s.root, 0o700); err != nil {
 			return false, err
 		}
-		root, err = os.OpenRoot(s.root)
+		root, err = nativeroot.Open(s.root)
 	}
 	if err != nil {
 		return false, err

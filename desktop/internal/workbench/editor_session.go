@@ -11,6 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/ui"
 )
@@ -553,7 +554,7 @@ func filterProjectSessionFiles(ctx context.Context, projectRoot string, session 
 	if projectRoot == "" || len(session.Groups) == 0 {
 		return savedEditorSession{}, false
 	}
-	root, err := os.OpenRoot(projectRoot)
+	root, err := nativeroot.Open(projectRoot)
 	if err != nil {
 		return savedEditorSession{}, false
 	}
@@ -591,7 +592,7 @@ func filterProjectSessionFiles(ctx context.Context, projectRoot string, session 
 	return cloned, true
 }
 
-func isOpenedRootRegularFile(root *os.Root, projectRoot, slashRel string) bool {
+func isOpenedRootRegularFile(root *nativeroot.Root, projectRoot, slashRel string) bool {
 	if root == nil || projectRoot == "" || slashRel == "" {
 		return false
 	}
@@ -614,7 +615,7 @@ func isProjectRegularFile(projectRoot, fullPath string) bool {
 	if !inside {
 		return false
 	}
-	root, err := os.OpenRoot(projectRoot)
+	root, err := nativeroot.Open(projectRoot)
 	if err != nil {
 		return false
 	}
