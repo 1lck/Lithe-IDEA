@@ -186,6 +186,11 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
 			a.post(func(a *App) { a.setNativeExecution(id, mode) })
 		},
+		DefaultNativeExecution: a.defaultNativeExecution,
+		SetDefaultNativeExecution: func(mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setDefaultNativeExecution(mode) })
+		},
+		NativeExecutionIsolable: len(nativeplugin.IsolableSurfaces()) > 0,
 		ResumeNative: func(id string) {
 			a.post(func(a *App) { a.resumeNative(id) })
 		},

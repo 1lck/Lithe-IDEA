@@ -79,6 +79,17 @@ int32_t lithe_native_editor_title(void *instance, const char *title);
  * the request and will reveal its field on a later draw. */
 int32_t lithe_native_find(void *instance);
 
+/* Optional hook for notifications sent by this plugin's backend through
+ * lithe/host/views/notify. Called on the UI thread before a draw. topic is
+ * 1..128 UTF-8 bytes and NUL-terminated (length topic_len); payload is either
+ * NULL with payload_len 0 or one compact UTF-8 JSON value up to 4096 bytes.
+ * Both buffers are read-only and borrowed only until this call returns. When
+ * a view is not drawn, the host coalesces notifications by topic (keeping the
+ * latest payload for up to 32 pending topics) and delivers them before the
+ * next draw. */
+void lithe_native_notify(void *instance, const char *topic, uint32_t topic_len,
+                         const uint8_t *payload, uint32_t payload_len);
+
 #ifdef __cplusplus
 }
 #endif
