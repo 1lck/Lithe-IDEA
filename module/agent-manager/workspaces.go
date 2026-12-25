@@ -105,7 +105,10 @@ func (m *module) contextsChanged(json.RawMessage) error {
 		m.guest.Post(func() {
 			for id, w := range m.workspaces {
 				if place, open := places[id]; open {
-					w.place.Store(place)
+					previous := w.place.Swap(place)
+					if previous.trusted && (!place.trusted || previous.reference != place.reference || previous.root != place.root || previous.remote != place.remote) {
+						w.chat.CloseProject()
+					}
 					w.Invalidate()
 				} else {
 					delete(m.workspaces, id)
