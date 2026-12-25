@@ -28,12 +28,25 @@ func (a *App) composerInput(page app.TextInputProvider) app.TextInputProvider {
 		ps, editor, chat := a.pane(sess.ID), in.Editor, *in
 		chat.Editor = nil
 		chat.State = app.TextStateOf(editor)
-		chat.NavigationKeys = sess.PendingPrompt != nil && editor.String() == ""
+		_, compItems := a.completionItems(sess, ps)
+		chat.NavigationKeys = len(compItems) > 0 || (sess.PendingPrompt != nil && editor.String() == "")
 		chat.Paste = func(text string) bool { return a.pasteFiles(ps, text) }
 		chat.OnEvent = func(ev app.TextEvent) (app.TextState, error) {
 			// While an input method composes, Enter picks its candidate.
 			if ev.Kind == app.TextCommandEvent && ev.Command == app.TextInsertNewline && !editor.CompositionActive() {
 				text := editor.String()
+				ps.draft = text
+				if trig, items := a.completionItems(sess, ps); len(items) > 0 {
+					next := applyCompletion(text, trig, items[ps.compIndex])
+					ps.draft = next
+					ps.compDismissed = ""
+					ps.compIndex = 0
+					app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}.Apply(editor)
+					app.TextEvent{Kind: app.TextInsert, Text: next}.Apply(editor)
+					state := app.TextStateOf(editor)
+					state.Redraw = true
+					return state, nil
+				}
 				a.composerEnter(sess.ID, ps, text)
 				if text != "" && ps.draft == "" {
 					app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}.Apply(editor)
@@ -45,6 +58,7 @@ func (a *App) composerInput(page app.TextInputProvider) app.TextInputProvider {
 				return state, nil
 			}
 			ev.Apply(editor)
+			ps.draft = editor.String()
 			return app.TextStateOf(editor), nil
 		}
 		return &chat
@@ -52,15 +66,15 @@ func (a *App) composerInput(page app.TextInputProvider) app.TextInputProvider {
 }
 
 // composerEnter sends the draft. With nothing to send it answers the dialog
-// above, but only after the arrow keys picked an option there: an Enter too many
-// must not approve a command that came up just then.
+// only after explicit navigation, except for the visible Codex folder picker.
 func (a *App) composerEnter(sessionID string, ps *paneState, text string) {
 	if strings.TrimSpace(text) != "" || len(ps.attachedFiles) > 0 {
 		ps.draft = text
 		a.sendComposerText(sessionID, ps, text)
 		return
 	}
-	if sess, ok := a.backend.Session(sessionID); ok && sess.PendingPrompt != nil && ps.prompt.moved {
+	if sess, ok := a.backend.Session(sessionID); ok && sess.PendingPrompt != nil &&
+		ps.prompt.promptSig == promptSignature(sess.PendingPrompt) && (ps.prompt.moved || folderChoice(sess.PendingPrompt)) {
 		a.handlePromptKey(sess, ps, gfx.KeyEvent{Key: gfx.KeyEnter})
 	}
 }

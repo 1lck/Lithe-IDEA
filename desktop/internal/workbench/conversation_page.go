@@ -17,6 +17,7 @@ type conversationPage interface {
 	draw(string)
 	owns(gfx.ID) bool
 	input(app.TextInputProvider) app.TextInputProvider
+	key(gfx.KeyEvent) gfx.EventResult
 	scroll(gfx.ScrollEvent) gfx.EventResult
 	close()
 }

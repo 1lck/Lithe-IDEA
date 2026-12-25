@@ -95,6 +95,11 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if c := a.activeConversation(); c != nil {
+			if result := c.key(event); result.Handled {
+				return result
+			}
+		}
 		if result := a.chat.ComposerKey(event); result.Handled {
 			return result
 		}

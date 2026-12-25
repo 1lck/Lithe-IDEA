@@ -46,7 +46,8 @@ type sessionState struct {
 	lastSugg     string
 	lastTermCopy core.TerminalSnapshot
 
-	live liveState
+	history historyEntry
+	live    liveState
 }
 
 // LiveBackend implements core.Backend by combining 5-agent transcript discovery
@@ -168,6 +169,13 @@ func (b *LiveBackend) DiscoverNow() error {
 				return err
 			}
 			b.restoreHeld(context.Background(), records)
+			b.mu.Lock()
+			for _, r := range records {
+				if st := b.sessions["hc:"+r.Address]; st != nil {
+					_ = b.syncHistory(st, terminalIdentity(r))
+				}
+			}
+			b.mu.Unlock()
 		}
 	}
 	opts := b.cfg.DiscoverOptions
@@ -204,6 +212,11 @@ func (b *LiveBackend) DiscoverNow() error {
 		}
 		switch b.claimTranscript(ds) {
 		case claimBound:
+			b.mu.Lock()
+			if st := b.sessions[b.byPath[ds.Path]]; st != nil {
+				_ = b.syncHistory(st, "")
+			}
+			b.mu.Unlock()
 			changed = true
 			continue
 		case claimWait:
@@ -285,6 +298,7 @@ func (b *LiveBackend) loadDiscovered(ds transcript.DiscoveredSession) (string, e
 		id = fmt.Sprintf("%s-%d", id, b.nextSessID.Add(1))
 		st.session.ID = id
 	}
+	_ = b.syncHistory(st, "")
 	b.sessions[id] = st
 	b.byPath[ds.Path] = id
 	return id, nil
@@ -405,6 +419,7 @@ func (b *LiveBackend) AttachSession(sess core.Session, driver pty.Driver, transc
 	st.loaded = true
 
 	b.mu.Lock()
+	_ = b.syncHistory(st, "")
 	b.sessions[sess.ID] = st
 	if transcriptPath != "" {
 		b.byPath[transcriptPath] = sess.ID
@@ -476,6 +491,9 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		if path == "" || !b.bindTranscript(id, sessionID, path) {
 			return nil
 		}
+		b.mu.Lock()
+		_ = b.syncHistory(st, "")
+		b.mu.Unlock()
 		b.load(id)
 		return []core.SnapshotEvent{{SessionID: id, Kind: "chat"}, {SessionID: id, Kind: "sessions"}}
 	}
@@ -701,13 +719,22 @@ func (b *LiveBackend) Workspaces() []core.Workspace {
 	return out
 }
 
-// Sessions returns all sessions ordered by attention priority (blocked -> done
+// AddWorkspace keeps an empty editor project scoped to its own folder.
+func (b *LiveBackend) AddWorkspace(folder string) string {
+	return b.ensureWorkspace(folder, "")
+}
+
+// Sessions returns visible sessions ordered by attention priority (blocked -> done
 // -> working -> idle -> disconnected) and newest activity first.
-func (b *LiveBackend) Sessions() []core.Session {
+func (b *LiveBackend) Sessions() []core.Session { return b.historySessions("") }
+
+func (b *LiveBackend) ArchivedSessions() []core.Session { return b.historySessions(archived) }
+
+func (b *LiveBackend) historySessions(state string) []core.Session {
 	b.mu.RLock()
 	out := make([]core.Session, 0, len(b.sessions))
 	for _, st := range b.sessions {
-		if !st.empty() {
+		if st.history.state == state && !st.empty() {
 			out = append(out, cloneSession(st.session))
 		}
 	}
@@ -736,7 +763,7 @@ func (b *LiveBackend) Session(id string) (core.Session, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	st, ok := b.sessions[id]
-	if !ok {
+	if !ok || st.history.state == removed {
 		return core.Session{}, false
 	}
 	return cloneSession(st.session), true

@@ -18,6 +18,8 @@ type DemoStore struct {
 	mu          sync.RWMutex
 	workspaces  []core.Workspace
 	sessions    []core.Session
+	archived    map[string]bool
+	removed     map[string]bool
 	chats       map[string][]core.ChatItem
 	terminals   map[string]core.TerminalSnapshot
 	subscribers map[int]func(core.SnapshotEvent)
@@ -30,6 +32,8 @@ type DemoStore struct {
 func NewDemoStore() *DemoStore {
 	base := time.Date(2026, 4, 15, 22, 42, 0, 0, time.Local)
 	d := &DemoStore{
+		archived:    make(map[string]bool),
+		removed:     make(map[string]bool),
 		chats:       make(map[string][]core.ChatItem),
 		terminals:   make(map[string]core.TerminalSnapshot),
 		subscribers: make(map[int]func(core.SnapshotEvent)),
@@ -783,14 +787,62 @@ func (d *DemoStore) Workspaces() []core.Workspace {
 func (d *DemoStore) Sessions() []core.Session {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	out := make([]core.Session, len(d.sessions))
-	copy(out, d.sessions)
+	out := make([]core.Session, 0, len(d.sessions))
+	for _, s := range d.sessions {
+		if !d.archived[s.ID] && !d.removed[s.ID] {
+			out = append(out, s)
+		}
+	}
 	return out
+}
+
+func (d *DemoStore) ArchivedSessions() []core.Session {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make([]core.Session, 0)
+	for _, s := range d.sessions {
+		if d.archived[s.ID] && !d.removed[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (d *DemoStore) SetArchived(id string, archive bool) error {
+	d.mu.Lock()
+	if d.findSessionLocked(id) < 0 || d.removed[id] {
+		d.mu.Unlock()
+		return fmt.Errorf("session %q not found", id)
+	}
+	if archive {
+		d.archived[id] = true
+	} else {
+		delete(d.archived, id)
+	}
+	d.mu.Unlock()
+	d.notify(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
+	return nil
+}
+
+func (d *DemoStore) DeleteSession(id string) error {
+	d.mu.Lock()
+	if d.findSessionLocked(id) < 0 || d.removed[id] {
+		d.mu.Unlock()
+		return fmt.Errorf("session %q not found", id)
+	}
+	d.removed[id] = true
+	delete(d.archived, id)
+	d.mu.Unlock()
+	d.notify(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
+	return nil
 }
 
 func (d *DemoStore) Session(id string) (core.Session, bool) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
+	if d.removed[id] {
+		return core.Session{}, false
+	}
 	for _, s := range d.sessions {
 		if s.ID == id {
 			return s, true

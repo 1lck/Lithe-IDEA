@@ -16,6 +16,13 @@ import (
 
 const promptCommandFoldLines = 12
 
+// Only the startup directory choice, never a tool approval or arbitrary menu.
+func folderChoice(pr *core.PendingPrompt) bool {
+	return pr.Agent == core.AgentCodex && len(pr.Options) == 2 && !pr.HasCheckboxes() &&
+		strings.EqualFold(strings.TrimSpace(pr.Options[0].Label), "Trust and continue") &&
+		strings.EqualFold(strings.TrimSpace(pr.Options[1].Label), "Back to Agent Command Center")
+}
+
 func promptSignature(pr *core.PendingPrompt) string {
 	if pr == nil {
 		return ""
@@ -36,6 +43,13 @@ func promptSignature(pr *core.PendingPrompt) string {
 	}
 	b.WriteByte('|')
 	b.WriteString(strconv.Itoa(len(pr.Options)))
+	for _, o := range pr.Options {
+		b.WriteByte('|')
+		b.WriteString(o.Label)
+	}
+	if pr.Context != nil && pr.Context.Raw != nil {
+		b.WriteString(*pr.Context.Raw)
+	}
 	return b.String()
 }
 
@@ -466,6 +480,9 @@ func (a *App) renderPromptOptionRow(p theme.Palette, sess core.Session, ps *pane
 		})
 	})
 
+	if active && folderChoice(pr) && ui.Canvas().Focused().IsZero() && ps.draft == "" {
+		row.AutoFocus()
+	}
 	if row.Clicked() {
 		ps.prompt.kbIndex = index
 		ps.prompt.kbSet = true
