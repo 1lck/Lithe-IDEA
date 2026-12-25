@@ -35,11 +35,12 @@ type completionItem struct {
 	kind   completionKind
 	insert string // full token to substitute (e.g. "/compact " or "@ui/chat.go ")
 	label  string // display title (e.g. "/compact" or "chat.go")
-	detail string // right-side muted description or relative directory
+	args   string // optional argument hint (e.g. "<[model]>")
+	detail string // second-line description or relative directory
 	isDir  bool
 }
 
-const maxCompletionItems = 8
+const maxCompletionItems = 24
 
 // detectCompletion checks whether the end of draft is an active '/' command
 // (at the start of the message) or '@' file/folder mention token.
@@ -169,78 +170,101 @@ func (a *App) renderCompletionPopup(p theme.Palette, sess core.Session, ps *pane
 		return
 	}
 
-	header := "Slash commands"
+	header := "Commands"
 	if trig.kind == completeMention {
-		header = "Mention file"
+		header = "Files"
+	}
+	cmdAccent := gfx.RGB(29, 99, 184)
+	if p.Dark {
+		cmdAccent = gfx.RGB(106, 169, 248)
 	}
 
 	ui.Column().
-		FillWidth().
-		MinWidth(0).
+		Self(ui.Start).
+		Width(328).
+		MaxWidthPercent(100).
 		Radius(theme.RadiusPopup).
 		Background(p.Popover).
 		Border(1, p.Border).
 		Shadow(gfx.ShadowMD).
-		Pad(5).
+		PadSides(6, 6, 6, 6).
 		Gap(2).
 		Children(func() {
-			ui.Row().FillWidth().PadSides(2, 8, 4, 8).Items(ui.Center).Children(func() {
-				ui.Text(header).
-					FontSize(theme.FontMeta).
-					Weight(gfx.WeightMedium).
-					Color(p.MutedForeground)
-				ui.Spacer()
-				ui.Text("↑/↓ · Enter/Tab · Esc").
-					FontSize(theme.FontMeta).
-					Color(p.MutedForeground.WithAlpha(0.75))
-			})
-			for i, item := range items {
-				idx, it := i, item
-				active := idx == ps.compIndex
-				ui.Key("comp-" + it.insert)
-				row := ui.ButtonBase("Insert "+it.label).
-					FillWidth().
-					Height(28).
-					PadSides(0, 8, 0, 8).
-					Radius(theme.RadiusControl).
-					Items(ui.Center).
-					Gap(8)
-				if active {
-					row = row.Background(p.Selected)
-				} else {
-					row = row.Hover(ui.Look{}.Background(p.Hover))
-				}
-				row.Children(func() {
-					ic := iconSlash
-					if it.kind == completeMention {
-						ic = iconFileText
-						if it.isDir {
-							ic = iconFolder
+			ui.Text(header).
+				FontSize(theme.FontMeta).
+				Weight(gfx.WeightMedium).
+				Color(p.MutedForeground).
+				PadSides(2, 8, 4, 8)
+
+			ui.Scroll().FillWidth().MaxHeight(268).Children(func() {
+				ui.Column().FillWidth().Gap(2).Children(func() {
+					for i, item := range items {
+						idx, it := i, item
+						active := idx == ps.compIndex
+						ui.Key("comp-" + it.insert)
+						row := ui.ButtonBase("Insert "+it.label).
+							FillWidth().
+							PadSides(7, 10, 7, 10).
+							Radius(theme.RadiusRow).
+							Items(ui.Center).
+							Gap(10)
+						if active {
+							row = row.Background(p.Selected)
+						} else {
+							row = row.Hover(ui.Look{}.Background(p.Hover))
+						}
+						row.Children(func() {
+							ic := iconTerminal
+							if it.kind == completeMention {
+								ic = iconFileText
+								if it.isDir {
+									ic = iconFolder
+								}
+							}
+							ui.Icon(ic).Size(13, 13).Color(p.MutedForeground.WithAlpha(0.85)).Shrink(0)
+							ui.Column().Grow(1).MinWidth(0).Gap(2).Children(func() {
+								ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
+									lblCol := cmdAccent
+									if it.kind == completeMention {
+										lblCol = p.Foreground
+									}
+									ui.Text(it.label).
+										FontSize(theme.FontControl).
+										Weight(gfx.WeightMedium).
+										Mono().
+										Color(lblCol).
+										Ellipsis().
+										Shrink(1).
+										MinWidth(0)
+									if it.args != "" {
+										ui.Text(it.args).
+											FontSize(theme.FontMeta).
+											Mono().
+											Color(p.MutedForeground).
+											Ellipsis().
+											Shrink(1).
+											MinWidth(0)
+									}
+								})
+								if it.detail != "" {
+									ui.Text(it.detail).
+										FontSize(theme.FontMeta).
+										Mono().
+										Color(p.ControlForeground).
+										Ellipsis().
+										FillWidth().
+										MinWidth(0)
+								}
+							})
+						})
+						if row.Clicked() {
+							ps.draft = applyCompletion(ps.draft, trig, it)
+							ps.compDismissed = ""
+							ps.compIndex = 0
 						}
 					}
-					ui.Icon(ic).Size(12, 12).Color(p.MutedForeground).Shrink(0)
-					ui.Text(it.label).
-						FontSize(theme.FontControl).
-						Weight(gfx.WeightMedium).
-						Mono().
-						Color(p.Foreground).
-						Shrink(0)
-					if it.detail != "" {
-						ui.Text(it.detail).
-							FontSize(theme.FontMeta).
-							Color(p.MutedForeground).
-							Ellipsis().
-							Grow(1).
-							Shrink(1).
-							MinWidth(0)
-					}
 				})
-				if row.Clicked() {
-					ps.draft = applyCompletion(ps.draft, trig, it)
-					ps.compDismissed = ""
-					ps.compIndex = 0
-				}
-			}
+			})
 		})
 }
 
@@ -248,6 +272,7 @@ func (a *App) renderCompletionPopup(p theme.Palette, sess core.Session, ps *pane
 
 type slashCmd struct {
 	name   string
+	args   string
 	detail string
 }
 
@@ -255,47 +280,55 @@ func builtinSlashCommands(agent core.AgentKind) []slashCmd {
 	switch agent {
 	case core.AgentClaude:
 		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"clear", "Clear conversation history"},
-			{"model", "Switch Claude model"},
-			{"status", "Show session status"},
-			{"context", "Inspect context usage"},
-			{"cost", "Show token usage & cost"},
-			{"review", "Review code changes"},
-			{"plan", "Toggle plan mode"},
-			{"init", "Initialize CLAUDE.md"},
-			{"memory", "Edit memory files"},
-			{"mcp", "Manage MCP servers"},
-			{"agents", "Manage subagents"},
-			{"doctor", "Check CLI installation"},
-			{"resume", "Resume another session"},
-			{"help", "Show available commands"},
+			{"model", "", "Switch model for this session"},
+			{"switch", "<[model]>", "Switch model for this session only"},
+			{"new", "", "Start a new session"},
+			{"clear", "", "Clear the conversation context in place"},
+			{"compact", "<[instructions]>", "Manually compact the session context"},
+			{"handoff", "<[focus instructions]>", "Hand off context to a fresh session"},
+			{"status", "", "Show session status"},
+			{"context", "", "Inspect context usage"},
+			{"cost", "", "Show token usage & cost"},
+			{"review", "<[target]>", "Review code changes"},
+			{"plan", "", "Toggle plan mode"},
+			{"init", "", "Initialize CLAUDE.md"},
+			{"memory", "", "Edit memory files"},
+			{"mcp", "", "Manage MCP servers"},
+			{"agents", "", "Manage subagents"},
+			{"doctor", "", "Check CLI installation"},
+			{"resume", "", "Resume another session"},
+			{"help", "", "Show available commands"},
 		}
 	case core.AgentCodex:
 		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"new", "Start a new session"},
-			{"model", "Switch model & reasoning effort"},
-			{"status", "Show session status"},
-			{"diff", "Show git diff"},
-			{"review", "Review current changes"},
-			{"approvals", "Change approval mode"},
-			{"init", "Create AGENTS.md"},
-			{"mcp", "Inspect MCP tools"},
-			{"mention", "Attach a workspace file"},
-			{"help", "Show available commands"},
+			{"model", "", "Switch model & reasoning effort"},
+			{"switch", "<[model]>", "Switch model for this session only"},
+			{"new", "", "Start a new session"},
+			{"clear", "", "Clear the conversation context in place"},
+			{"compact", "", "Manually compact the session context"},
+			{"handoff", "<[focus instructions]>", "Hand off context to a fresh session"},
+			{"status", "", "Show session status"},
+			{"diff", "", "Show git diff"},
+			{"review", "<[target]>", "Review current changes"},
+			{"approvals", "", "Change approval mode"},
+			{"init", "", "Create AGENTS.md"},
+			{"mcp", "", "Inspect MCP tools"},
+			{"mention", "<[path]>", "Attach a workspace file"},
+			{"help", "", "Show available commands"},
 		}
 	default:
 		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"clear", "Clear conversation history"},
-			{"new", "Start a new session"},
-			{"model", "Switch model"},
-			{"status", "Show session status"},
-			{"plan", "Plan mode"},
-			{"diff", "Show changes"},
-			{"review", "Review changes"},
-			{"help", "Show available commands"},
+			{"model", "", "Switch model for this session"},
+			{"switch", "<[model]>", "Switch model for this session only"},
+			{"new", "", "Start a new session"},
+			{"clear", "", "Clear the conversation context in place"},
+			{"compact", "", "Manually compact the session context"},
+			{"handoff", "<[focus instructions]>", "Hand off context to a fresh session"},
+			{"status", "", "Show session status"},
+			{"plan", "", "Plan mode"},
+			{"diff", "", "Show changes"},
+			{"review", "", "Review changes"},
+			{"help", "", "Show available commands"},
 		}
 	}
 }
@@ -413,6 +446,7 @@ func filterSlashCommands(agent core.AgentKind, cwd, query string) []completionIt
 				kind:   completeSlash,
 				insert: "/" + c.name + " ",
 				label:  "/" + c.name,
+				args:   c.args,
 				detail: c.detail,
 			},
 			score: score,

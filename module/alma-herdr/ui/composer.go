@@ -223,43 +223,6 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 							a.attachFiles(ps)
 						}
 
-						// Quick @ mention button
-						atBtn := ui.ButtonBase("Mention file").
-							Tooltip("Mention file (@)").
-							Shrink(0).
-							Size(theme.SendButtonSize, theme.SendButtonSize).
-							Radius(theme.RadiusPill).
-							Center().
-							Hover(ui.Look{}.Background(p.Hover)).
-							Children(func() {
-								ui.Icon(iconAtSign).Size(12.5, 12.5).Color(p.ControlForeground)
-							})
-						if atBtn.Clicked() {
-							ps.compDismissed = ""
-							if ps.draft != "" && !strings.HasSuffix(ps.draft, " ") && !strings.HasSuffix(ps.draft, "\n") {
-								ps.draft += " "
-							}
-							ps.draft += "@"
-						}
-
-						// Quick / slash command button
-						slashBtn := ui.ButtonBase("Slash command").
-							Tooltip("Slash command (/)").
-							Shrink(0).
-							Size(theme.SendButtonSize, theme.SendButtonSize).
-							Radius(theme.RadiusPill).
-							Center().
-							Hover(ui.Look{}.Background(p.Hover)).
-							Children(func() {
-								ui.Icon(iconSlash).Size(12.5, 12.5).Color(p.ControlForeground)
-							})
-						if slashBtn.Clicked() {
-							ps.compDismissed = ""
-							if !strings.HasPrefix(strings.TrimLeft(ps.draft, " \t"), "/") {
-								ps.draft = "/" + strings.TrimLeft(ps.draft, " \t")
-							}
-						}
-
 						a.renderModelControls(p, sess)
 
 						// Permission mode chip
@@ -350,9 +313,17 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 	}
 	mode := sess.EffectivePermissionMode()
 	label := permDisplay(mode)
+	permIcon := iconShield
 	iconCol := p.MutedForeground
+	textCol := p.ControlForeground
 	if mode == core.PermissionBypass {
-		iconCol = p.StatusBlocked
+		permIcon = iconShieldOff
+		if p.Dark {
+			iconCol = gfx.RGB(212, 154, 87)
+		} else {
+			iconCol = gfx.RGB(154, 99, 36)
+		}
+		textCol = iconCol
 	} else if mode == core.PermissionAuto {
 		iconCol = p.StatusDone
 	}
@@ -367,9 +338,9 @@ func (a *App) renderPermissionChip(p theme.Palette, sess core.Session) {
 		Gap(4).
 		Hover(ui.Look{}.Background(p.Hover)).
 		Children(func() {
-			ui.Icon(iconShield).Size(11, 11).Color(iconCol).Shrink(0)
+			ui.Icon(permIcon).Size(11.5, 11.5).Color(iconCol).Shrink(0)
 			if ui.AtLeast(ui.Width(360)) {
-				ui.Text(label).FontSize(theme.FontMeta).Color(p.ControlForeground)
+				ui.Text(label).FontSize(theme.FontMeta).Color(textCol)
 			}
 		})
 	if anchor.Clicked() {
