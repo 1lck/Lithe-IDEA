@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -28,10 +30,12 @@ const (
 
 // module is the running plugin: the agent code, and the windows over it.
 type module struct {
-	backend *lithe.Backend
-	guest   *remote.Guest
-	client  *core.Client
-	kernel  *agents.Client
+	backend      *lithe.Backend
+	guest        *remote.Guest
+	client       *core.Client
+	kernel       *agents.Client
+	aiClient     ai.Kernel
+	providerKeys *credentials.ProviderKeyStore
 	// state is the plugin's own directory, home the user's.
 	state, home string
 
@@ -81,7 +85,9 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSe
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
-		state: state, home: home, readSessions: readSessions, settingsWatched: map[string]settingsWatchState{}, syncs: make(chan struct{}, 1),
+		aiClient:     ai.NewClient(client),
+		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, "provider-keys.json"), nil, ""),
+		state:        state, home: home, readSessions: readSessions, settingsWatched: map[string]settingsWatchState{}, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}

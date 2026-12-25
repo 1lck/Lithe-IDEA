@@ -4,13 +4,11 @@ import (
 	"encoding/json"
 	"net"
 	"os"
-	"path/filepath"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -99,7 +97,7 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 func (m *module) newController(language i18n.Language, region func() gfx.Rect, around *surroundings) *aiwindow.Controller {
 	return aiwindow.NewController(aiwindow.WindowOptions{
 		Source: m.kernel, GlobalProviders: m.kernel, ProbeKernel: ai.NewClient(m.client),
-		ProviderKeys: credentials.NewProviderKeyStore(filepath.Join(m.state, "provider-keys.json"), nil, ""),
+		ProviderKeys: m.providerKeys,
 		Store:        store.At(m.state),
 		Region:       region,
 		Language:     func() i18n.Language { return language },
