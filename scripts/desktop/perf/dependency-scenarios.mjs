@@ -78,6 +78,7 @@ export const scenarios = {
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
     'BenchmarkSettingsInstalledIconReopen',
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
+    ...cases('PluginNativeView', ['Open', 'Paint', 'Scroll', 'Key'], ['inside', 'process'], ['2000rows']),
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
