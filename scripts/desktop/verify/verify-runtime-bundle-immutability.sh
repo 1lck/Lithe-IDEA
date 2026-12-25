@@ -70,6 +70,8 @@ fi
 #   session record cache under the cache directory (agentRecordsConfig).
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
+# - VCS ChangeLists (#3068): per-working-copy plugin VCS ChangeLists persist
+#   under the user store (vcs-changelists-*.json), outside the installed package.
 # Fail closed if a listed test is missing or stops running through the copy.
 # - Desktop themes: explicit create, override and delete publish only in
 #   native preferences. No packaged theme or signed plugin resource is mutable.
@@ -104,6 +106,7 @@ installed_package_workflows=(
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
     desktop/internal/workbench/settings_consumer_preferences_test.go:TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged
     desktop/internal/buildconfig/store_test.go:TestBuildNativeConfigurationLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/vcs_changelists_test.go:TestVcsChangeListsLeaveInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}
