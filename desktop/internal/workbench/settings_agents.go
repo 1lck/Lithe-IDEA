@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 
@@ -88,6 +89,7 @@ func (a *App) setAgentSessionConsent(pluginID string, allowed bool) {
 	if pluginID == "" || agents.Consent(a.settings.AgentSessionConsent).Plugin(pluginID) == allowed {
 		return
 	}
+	previous := maps.Clone(a.settings.AgentSessionConsent)
 	if allowed {
 		a.performed("agents.sessions.allow", surfaceButton)
 		if a.settings.AgentSessionConsent == nil {
@@ -101,23 +103,21 @@ func (a *App) setAgentSessionConsent(pluginID string, allowed bool) {
 	a.saveSettings()
 	a.recordAgentSettingsFailure(nil)
 	a.refreshIDEAPISessionTools()
-	var forget []string
-	if !allowed {
-		for _, plugin := range a.agentPlugins {
-			if plugin.PluginID == pluginID {
-				forget = plugin.Agents
-			}
-		}
-	}
-	a.reconfigureAgentsForgetting(pluginID, forget)
+	a.reconfigureAgentsForgetting(previous)
 	a.publishAgentSettings()
 }
 
-// reconfigureAgentsForgetting configures the agents again and then drops the cached records
-// of the named agents of pluginID.
-func (a *App) reconfigureAgentsForgetting(pluginID string, forget []string) {
+// A coalesced publication may revoke several plugins at once. Preserve their
+// identities across the asynchronous catalog refresh and drop every cached record.
+func (a *App) reconfigureAgentsForgetting(previous map[string]bool) {
 	if a.plugins == nil || a.plugins.Manager == nil || a.agentKernel == nil {
 		return
+	}
+	forget := make(map[string][]string)
+	for _, plugin := range a.agentPlugins {
+		if previous[plugin.PluginID] && !a.settings.AgentSessionConsent[plugin.PluginID] && len(plugin.Agents) > 0 {
+			forget[plugin.PluginID] = slices.Clone(plugin.Agents)
+		}
 	}
 	ticket := a.agentConfigureTicket()
 	kernel := a.agentKernel
@@ -130,9 +130,11 @@ func (a *App) reconfigureAgentsForgetting(pluginID string, forget []string) {
 		result := a.configureAgents(ctx, snapshot, ticket)
 		result.err = errors.Join(snapshotErr, result.err)
 		var failures []error
-		for _, agentID := range forget {
-			if _, err := kernel.Forget(ctx, pluginID, agentID); err != nil {
-				failures = append(failures, err)
+		for pluginID, ids := range forget {
+			for _, agentID := range ids {
+				if _, err := kernel.Forget(ctx, pluginID, agentID); err != nil {
+					failures = append(failures, err)
+				}
 			}
 		}
 		forgetErr := errors.Join(failures...)
@@ -202,45 +204,53 @@ func (s agentSessionSettings) SetProviderKeyStorage(mode string) {
 // store the saved mode still points at.
 func (a *App) setProviderKeyStorage(mode string) {
 	normalized := settingswindow.NormalizeProviderKeyStorage(mode)
-	previous := settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage)
-	if previous == normalized {
+	state := a.settingsSaveState()
+	busy := &state.providerKeySwitch
+	if !busy.CompareAndSwap(false, true) {
 		return
 	}
-	busy := &a.settingsSaveState().providerKeySwitch
-	if !busy.CompareAndSwap(false, true) {
+	state.Lock()
+	previous := settingswindow.NormalizeProviderKeyStorage(state.appLatest.values.ProviderKeyStorage)
+	state.Unlock()
+	if previous == normalized {
+		busy.Store(false)
 		return
 	}
 	a.performed("agents.providerKeys.setStorage", surfaceButton)
 	a.recordAgentSettingsFailure(nil)
-	store := a.providerKeys
-	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
-		var stageErr error
+	store, dir := a.providerKeys, a.store.Dir()
+	request := a.settingsRequest(normalized)
+	// The directory owns the migration. The initiating tab may close before
+	// staging completes, so only the final UI notification may depend on it.
+	a.background(nil, 0, func(ctx context.Context) func(*App) {
+		defer busy.Store(false)
 		if store != nil {
-			stageErr = store.Stage(ctx, normalized)
+			stage, cancel := context.WithTimeout(ctx, pluginStateTimeout)
+			err := store.Stage(stage, normalized)
+			cancel()
+			if err != nil {
+				return func(a *App) { a.failProviderKeyStorage(err) }
+			}
+		}
+		saved, start := state.enqueueSave(request)
+		if start {
+			state.writeSettings(dir)
+		}
+		mode, err := saved.finishKeySwitch(ctx, store, previous, normalized)
+		// A successful write owns the new mode even when cleaning up the
+		// old store fails. Publish before notifying any window.
+		if mode != previous {
+			state.Lock()
+			state.appLatest.values.ProviderKeyStorage = mode
+			state.appLatest.generation++
+			state.Unlock()
+			state.invalidate()
 		}
 		return func(a *App) {
-			if stageErr != nil {
-				busy.Store(false)
-				a.failProviderKeyStorage(previous, stageErr)
-				return
+			a.drainAppSettings()
+			if err != nil {
+				a.failProviderKeyStorage(err)
 			}
-			a.settings.WorkbenchBackground = a.savedBackgroundState()
-			a.updates.store(&a.settings)
-			saved := a.enqueueSettingsWithKeyMode(false, nil, normalized)
-			a.background(nil, 0, func(ctx context.Context) func(*App) {
-				mode, err := saved.finishKeySwitch(ctx, store, previous, normalized)
-				return func(a *App) {
-					busy.Store(false)
-					if err != nil {
-						a.failProviderKeyStorage(mode, err)
-						return
-					}
-					for _, tab := range a.everyTab() {
-						tab.settings.ProviderKeyStorage = mode
-					}
-					a.publishAgentSettings()
-				}
-			})
 		}
 	})
 }
@@ -263,12 +273,8 @@ func (b *settingsSaveBatch) finishKeySwitch(ctx context.Context, keys *credentia
 	return target, keys.Complete(cleanup, target)
 }
 
-// failProviderKeyStorage shows why the switch failed and leaves every tab's settings on the mode
-// the settings file holds.
-func (a *App) failProviderKeyStorage(mode string, err error) {
-	for _, tab := range a.everyTab() {
-		tab.settings.ProviderKeyStorage = mode
-	}
+// failProviderKeyStorage reports the failure without changing the committed mode.
+func (a *App) failProviderKeyStorage(err error) {
 	a.operationFailed("provider_key_storage_migrate", err)
 	a.recordAgentSettingsFailure(err)
 	a.publishAgentSettings()
@@ -286,11 +292,7 @@ func (a *App) setAgentVersionCheck(on bool) {
 		action = "agents.versionCheck.enable"
 	}
 	a.performed(action, surfaceButton)
-	// Each tab saves the whole of its own settings, so the choice goes to every tab: a later
-	// save from another tab would otherwise write the old value back.
-	for _, tab := range a.everyTab() {
-		tab.settings.AgentVersionCheckOff = !on
-	}
+	a.settings.AgentVersionCheckOff = !on
 	if a.agentVersionCheckOff != nil {
 		a.agentVersionCheckOff.Store(!on)
 	}
@@ -330,10 +332,7 @@ func (a *App) setAgentIdleMinutes(minutes string) {
 		return
 	}
 	a.performed("agents.idle.minutes", surfaceButton)
-	// Every tab keeps its own copy of the settings it saves, and each closes its own CLIs.
-	for _, tab := range a.everyTab() {
-		tab.settings.AgentIdleMinutes = next.Value
-	}
+	a.settings.AgentIdleMinutes = next.Value
 	a.saveSettings()
 	a.publishAgentSettings()
 }

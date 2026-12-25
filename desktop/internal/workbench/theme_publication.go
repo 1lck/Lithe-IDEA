@@ -28,7 +28,6 @@ type themeState struct {
 	rendered      *appearance.Snapshot
 	base          gfx.Theme
 	palette       palette
-	pendingMode   bool
 	previewSerial uint64
 }
 
@@ -74,15 +73,30 @@ func (a *App) drainThemes(state *editorPreferencesPublication) {
 	if next.Failure != nil {
 		a.backgroundFailed("theme_reload", next.Failure)
 	}
+	// Only this runtime validates the selected slots and mode. Do not let
+	// an older disk read erase a local mode still waiting for a successful save.
 	state.Lock()
-	staged := state.pendingSave != nil && state.pendingSave.request.themeMode != nil || state.activeSave != nil && state.activeSave.request.themeMode != nil
-	state.Unlock()
-	if !staged && next.Failure == nil {
-		a.settings.ThemeConfig = next.Saved
-		if mode := themeChoice(next.Catalog.Mode); a.settings.Theme != mode {
-			a.settings.Theme = mode
-			app.SetNativeAppearance(nativeAppearance(mode))
+	changed := false
+	if next.Failure == nil && next == state.themes.Load() {
+		latest := &state.appLatest
+		mode := themeChoice(next.Catalog.Mode)
+		if next.Revision > state.themeModeRevision && state.appDirty["Theme"] == 0 && latest.values.Theme != mode {
+			latest.values.Theme = mode
+			changed = true
 		}
+		// A mode save preserves the slots. Accept the newest validated
+		// selection even when an identical reload produces no new revision.
+		if latest.values.ThemeConfig != next.Saved {
+			latest.values.ThemeConfig = next.Saved
+			changed = true
+		}
+		if changed {
+			latest.generation++
+		}
+	}
+	state.Unlock()
+	if changed {
+		state.invalidate()
 	}
 	a.applyLook(a.settings.Theme)
 	a.shared.dark.Store(a.colors.Dark)
@@ -186,7 +200,7 @@ func (a *App) editTheme(edit appearance.Edit, receipt string) {
 	if sub == nil {
 		return
 	}
-	manager := sub.editorPreferences.themes
+	manager := sub.themes
 	a.themes.previewSerial++
 	serial := a.themes.previewSerial
 	if edit.Command.Operation == "cancel" {

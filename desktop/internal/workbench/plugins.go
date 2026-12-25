@@ -660,7 +660,7 @@ func (a *App) reloadPluginLanguages() {
 				return
 			}
 			if sub := a.settingsSubscription; sub != nil {
-				sub.editorPreferences.themes.SetPlugins(snapshot.Themes())
+				sub.themes.SetPlugins(snapshot.Themes())
 			}
 			a.applyHiddenDirectories(hidden)
 			a.applyAgentCatalog(agentCatalog)

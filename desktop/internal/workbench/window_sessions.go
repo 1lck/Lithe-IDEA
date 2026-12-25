@@ -346,6 +346,7 @@ func (s *windowSessions) activate(a *App) {
 	}
 	// The window takes the title of the project it shows at the next paint.
 	a.shownTitle = ""
+	a.drainSettings()
 	a.invalidator.Invalidate()
 	if !s.closing {
 		s.saveWorkspaceSession()

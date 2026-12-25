@@ -448,7 +448,13 @@ func TestMarkdownWebRemoteImagesSettingGatesAndReopensAtScrollLine(t *testing.T)
 
 	// Register a sibling tab sharing windowSessions so openTabs() covers multi-tab sync.
 	origSessions := h.app.sessions
-	sibling := &App{invalidator: h.app.invalidator}
+	sibling := &App{
+		invalidator:           h.app.invalidator,
+		settingsPublication:   h.app.settingsPublication,
+		settingsAppGeneration: h.app.settingsAppGeneration,
+		settings:              h.app.settings.clone(),
+		settingsBase:          h.app.settingsBase.clone(),
+	}
 	h.app.sessions = &windowSessions{
 		webReady: true,
 		active:   h.app,

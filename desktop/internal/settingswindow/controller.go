@@ -71,7 +71,8 @@ type Values struct {
 	// Theme is "light" or "dark"; empty follows the system's look.
 	Theme string
 	// MarketplaceWidth is a layout preference, applied on completed resize, not a draft setting.
-	MarketplaceWidth float32
+	MarketplaceWidth   float32
+	MarketplaceSources []string
 	// Window is how the user left the last window (Options.WindowLeft), which a new one opens
 	// with: its size, its place, and the page Open shows; the zero value opens it at its
 	// default size where the system puts it, on its first page. Like MarketplaceWidth it is a
@@ -186,6 +187,9 @@ type Values struct {
 	// LocalHistory is the user's local history settings: what is not recorded and how much
 	// one project's history may keep.
 	LocalHistory LocalHistorySettings
+	// AIGeneration is the provider and output choice of commit message generation and inline
+	// edits.
+	AIGeneration AIGenerationSettings
 }
 
 // SteppingAdapter is an installed debug adapter that takes stepping filters: its ID, the
@@ -756,9 +760,7 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
-	// AIGeneration reads the commit and inline-edit generation choices and SetAIGeneration
-	// saves them; they are Lithe's own preferences (ai_generation.go).
-	AIGeneration    func() AIGenerationSettings
+	// SetAIGeneration saves the choices published in Values.AIGeneration.
 	SetAIGeneration func(AIGenerationSettings)
 	// AIProviders reads the Codex and Claude providers generation would use, off the window
 	// thread; nil leaves the source lines out.

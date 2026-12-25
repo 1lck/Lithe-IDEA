@@ -172,49 +172,6 @@ func autoFetchIntervalText(language i18n.Language, seconds int) string {
 	return i18n.SharedFormat(language, "desktop.git.settings.autoFetchSeconds", map[string]string{"count": strconv.Itoa(seconds)})
 }
 
-type gitAutoFetchStateUpdate struct {
-	on       bool
-	interval int
-	disabled []string
-}
-
-// SetGitAutoFetchState publishes the latest background auto-fetch preferences to an open
-// settings window so changes made in another tab take effect on its UI thread without
-// overwriting unrelated settings.
-func (c *Controller) SetGitAutoFetchState(on bool, interval int, disabled []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.current == nil {
-		return
-	}
-	var cloned []string
-	if len(disabled) > 0 {
-		cloned = slices.Clone(disabled)
-	}
-	c.current.gitAutoFetchChanged.Store(&gitAutoFetchStateUpdate{
-		on:       on,
-		interval: interval,
-		disabled: cloned,
-	})
-	c.current.inv.Invalidate()
-}
-
-func (w *window) takeGitAutoFetchState() {
-	next := w.gitAutoFetchChanged.Swap(nil)
-	if next == nil {
-		return
-	}
-	values := &w.sess.values
-	if values.GitAutoFetch == next.on &&
-		values.GitAutoFetchInterval == next.interval &&
-		slices.Equal(values.GitAutoFetchDisabledRepos, next.disabled) {
-		return
-	}
-	values.GitAutoFetch = next.on
-	values.GitAutoFetchInterval = next.interval
-	values.GitAutoFetchDisabledRepos = next.disabled
-}
-
 // setGitAutoFetch stores the background fetch switch and interval and hands them to the settings
 // owner at once, like setHideGitGutter.
 func (w *window) setGitAutoFetch(on bool, interval int) {

@@ -17,6 +17,7 @@
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_open_link_test.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
       "desktop/internal/settingswindow/window_state.go",
       "desktop/internal/settingswindow/version_control_view_test.go",
@@ -24,7 +25,8 @@
       "desktop/internal/settingswindow/workbench_preferences.go",
       "desktop/internal/settingswindow/agents_view_test.go",
       "desktop/internal/workbench/workbench_preferences_test.go",
-      "desktop/internal/core/workbench_preferences_test.go"
+      "desktop/internal/core/workbench_preferences_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "windows": {
@@ -37,6 +39,7 @@
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_open_link_test.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
       "desktop/internal/settingswindow/window_state.go",
       "desktop/internal/settingswindow/version_control_view_test.go",
@@ -44,7 +47,8 @@
       "desktop/internal/settingswindow/workbench_preferences.go",
       "desktop/internal/settingswindow/agents_view_test.go",
       "desktop/internal/workbench/workbench_preferences_test.go",
-      "desktop/internal/core/workbench_preferences_test.go"
+      "desktop/internal/core/workbench_preferences_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "linux": {
@@ -57,6 +61,7 @@
       "desktop/internal/workbench/settings.go",
       "desktop/internal/workbench/settings_open_link_test.go",
       "desktop/internal/workbench/settings_save.go",
+      "desktop/internal/workbench/app_settings_publication.go",
       "desktop/internal/store/keep.go",
       "desktop/internal/settingswindow/window_state.go",
       "desktop/internal/settingswindow/version_control_view_test.go",
@@ -64,7 +69,8 @@
       "desktop/internal/settingswindow/workbench_preferences.go",
       "desktop/internal/settingswindow/agents_view_test.go",
       "desktop/internal/workbench/workbench_preferences_test.go",
-      "desktop/internal/core/workbench_preferences_test.go"
+      "desktop/internal/core/workbench_preferences_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication.go"
     ]
   },
   "legacy": {

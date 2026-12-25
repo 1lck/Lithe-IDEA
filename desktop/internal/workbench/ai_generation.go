@@ -26,9 +26,6 @@ func (a *App) setAIGenerationSettings(value settingswindow.AIGenerationSettings)
 		return
 	}
 	a.settings.AIGeneration = value
-	if a.settingsWindow != nil {
-		a.settingsWindow.Invalidate()
-	}
 	a.saveSettings()
 }
 
@@ -51,8 +48,7 @@ func (a *App) instructionsDraft() *string {
 }
 
 // storeInstructionsDraft stores the instructions typed in the commit options, as the settings
-// window stores a choice; the text is kept as typed, and a generation trims it. The settings
-// window paints on the same event-loop thread, so it reads the value only between paints.
+// window stores a choice. The owner publishes the text as typed, and generation trims it.
 func (a *App) storeInstructionsDraft() {
 	value := a.settings.AIGeneration
 	value.CustomInstructions = a.instructions.text

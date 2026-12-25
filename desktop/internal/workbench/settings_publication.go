@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"time"
+	"weak"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -15,8 +16,12 @@ import (
 // retained history; each queue is bounded and closing releases blocked writers.
 var settingsWindows = struct {
 	sync.Mutex
-	live map[*App]*settingsSubscription
-}{live: make(map[*App]*settingsSubscription)}
+	live    map[*App]*settingsSubscription
+	opening map[weak.Pointer[App]]chan struct{}
+}{
+	live:    make(map[*App]*settingsSubscription),
+	opening: make(map[weak.Pointer[App]]chan struct{}),
+}
 
 type settingsNotice struct {
 	owner    core.PluginSettingsOwner
@@ -27,12 +32,49 @@ type settingsNotice struct {
 type settingsSubscription struct {
 	notices chan settingsNotice
 	done    chan struct{}
-	once    sync.Once
 	// Shared by live native windows and project tabs using the same directory.
 	editorPreferences *editorPreferencesPublication
+	themes            *appearance.Runtime
 	themeSource       func(context.Context) []core.ThemePlugin
 	editorGeneration  uint64
 	recentRevision    uint64
+}
+
+// Reserve the directory before New starts workers that capture the key store
+// and proxy queue. Config can run much later, or never run for a window that
+// was only constructed. The opening registry must not keep such windows alive.
+func (a *App) beginSettings(first *App) func() {
+	settingsWindows.Lock()
+	if first == nil {
+		for other := range settingsWindows.live {
+			if samePreferencesDirectory(a, other) {
+				first = other
+				break
+			}
+		}
+	}
+	var wait <-chan struct{}
+	for ref, ready := range settingsWindows.opening {
+		other := ref.Value()
+		if other == nil {
+			delete(settingsWindows.opening, ref)
+		} else if first == nil && samePreferencesDirectory(a, other) {
+			first, wait = other, ready
+		}
+	}
+	ready := make(chan struct{})
+	settingsWindows.opening[weak.Make(a)] = ready
+	settingsWindows.Unlock()
+
+	// Only another constructor for this directory waits for the initial
+	// snapshot. No registry lock spans disk or Core access.
+	if wait != nil {
+		<-wait
+	}
+	if first != nil {
+		a.settingsPublication, a.providerKeys = first.settingsPublication, first.providerKeys
+	}
+	return func() { close(ready) }
 }
 
 func (a *App) subscribeSettings() {
@@ -44,27 +86,35 @@ func (a *App) subscribeSettings() {
 	sub := &settingsSubscription{notices: make(chan settingsNotice, 8), done: make(chan struct{})}
 	sub.editorPreferences = a.settingsSaveState()
 	sub.themeSource = a.singleFileThemeSource()
-	startWatch := true
-	for target, existing := range settingsWindows.live {
-		if samePreferencesDirectory(a, target) {
-			sub.editorPreferences = existing.editorPreferences
-			startWatch = false
-			break
-		}
-	}
+	delete(settingsWindows.opening, weak.Make(a))
+	pub := sub.editorPreferences
+	pub.Lock()
+	startWatch := pub.themes == nil
 	if startWatch {
-		state := sub.editorPreferences
-		state.themes = appearance.Start(a.store.Dir(), state.invalidate, sub.themeSource)
+		pub.themes = appearance.Start(a.store.Dir(), pub.invalidate, sub.themeSource)
 	} else if sub.themeSource != nil {
 		// A system document may join a project after the last file event.
-		sub.editorPreferences.themes.ReloadPlugins(sub.themeSource)
+		pub.themes.ReloadPlugins(sub.themeSource)
 	}
+	// Late callbacks from a closed window must not target a successor runtime.
+	sub.themes = pub.themes
+	latestEditorGen := pub.latest.generation
+	latestAppGen := pub.appLatest.generation
+	pub.Unlock()
+	if a.settingsEditorGeneration > 0 {
+		sub.editorGeneration = a.settingsEditorGeneration
+	} else {
+		sub.editorGeneration = 1
+	}
+	needsDrain := latestEditorGen != sub.editorGeneration || (latestAppGen > 0 && latestAppGen != a.settingsAppGeneration)
 	a.settingsSubscription = sub
-	a.settingsPublication = sub.editorPreferences
 	settingsWindows.live[a] = sub
 	settingsWindows.Unlock()
 	if startWatch {
 		a.startEditorPreferencesWatch(sub.editorPreferences)
+	}
+	if needsDrain {
+		a.invalidator.Invalidate()
 	}
 }
 
@@ -83,26 +133,31 @@ func (state *editorPreferencesPublication) reloadSingleFileThemes() {
 
 func (a *App) unsubscribeSettings() {
 	settingsWindows.Lock()
+	delete(settingsWindows.opening, weak.Make(a))
+	sub := settingsWindows.live[a]
+	if sub == nil {
+		settingsWindows.Unlock()
+		return
+	}
 	delete(settingsWindows.live, a)
-	sub := a.settingsSubscription
-	last := sub != nil
+	close(sub.done)
+	state := sub.editorPreferences
 	for _, other := range settingsWindows.live {
-		if sub != nil && sub.editorPreferences == other.editorPreferences {
-			last = false
-			break
+		if other.editorPreferences == state {
+			settingsWindows.Unlock()
+			return
 		}
 	}
+	// A window between New and Config may still own the snapshot. Detach
+	// the last subscriber's resources before its successor starts new ones.
+	state.Lock()
+	watch, themes := state.watch, state.themes
+	state.watch, state.themes = &documentWatch{}, nil
+	state.watchReady, state.themeModeRevision = false, 0
+	state.Unlock()
 	settingsWindows.Unlock()
-	if sub != nil {
-		sub.once.Do(func() { close(sub.done) })
-		if last {
-			sub.editorPreferences.Lock()
-			watch := sub.editorPreferences.watch
-			sub.editorPreferences.Unlock()
-			watch.close()
-			sub.editorPreferences.themes.Close()
-		}
-	}
+	watch.close()
+	themes.Close()
 }
 
 // Publication has already committed. A page cancellation must not undo delivery;
@@ -165,6 +220,7 @@ func (a *App) drainSettings() {
 	a.drainEditorPreferencesWatch()
 	a.drainEditorPreferences()
 	a.drainThemes(sub.editorPreferences)
+	a.drainAppSettings()
 	a.drainRecentChange(sub)
 	// Capture this frame's bounded batch; concurrent publishers request another wake.
 	count := len(sub.notices)

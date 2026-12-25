@@ -108,7 +108,6 @@ const generationTimeout = 30 * time.Second
 // thread and writes under mu, then wakes the window; a paint reads under mu, so the window
 // thread never waits on Core.
 type aiGeneration struct {
-	get       func() AIGenerationSettings
 	set       func(AIGenerationSettings)
 	providers func(context.Context) []AIProviderStatus
 	global    func(context.Context) ([]AIGlobalProvider, error)
@@ -141,7 +140,7 @@ func (s *aiGeneration) syncSource(storedProvider string) string {
 
 func newAIGeneration(o Options, wake func()) *aiGeneration {
 	return &aiGeneration{
-		get: o.AIGeneration, set: o.SetAIGeneration, providers: o.AIProviders,
+		set: o.SetAIGeneration, providers: o.AIProviders,
 		global: o.AIGlobalProviders, manage: o.OpenAIProviders, wake: wake,
 	}
 }
@@ -202,14 +201,6 @@ func (g *generationInstructions) sync(stored string) {
 // here: trimming on every keystroke would fight the typing, so whoever uses the text trims it.
 func (g *generationInstructions) send() {
 	g.sent, g.waiting = g.text, true
-}
-
-// generation returns the stored choices; an unset callback means the defaults.
-func (s *aiGeneration) generation() AIGenerationSettings {
-	if s.get == nil {
-		return AIGenerationSettings{}
-	}
-	return s.get()
 }
 
 // saveGeneration hands a changed choice to the settings owner, which stores it.

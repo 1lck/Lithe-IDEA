@@ -16,7 +16,7 @@ func (w *window) generationPage() {
 func (w *window) generationCard() {
 	s := w.generation
 	s.beginProviders(false)
-	current := s.generation()
+	current := w.sess.values.AIGeneration
 	// The instructions text is brought up to date before the text area is declared, because
 	// declaring it is what shows the text; opening the page only reads, so nothing is saved.
 	draft := &s.draft
@@ -162,8 +162,12 @@ func (w *window) generationCard() {
 			// before an earlier keystroke, and skipping the save would leave it there.
 			if instructionsChanged {
 				draft.send()
-				s.saveGeneration(next)
-			} else if next != current {
+			}
+			if instructionsChanged || next != current {
+				w.sess.values.AIGeneration = next
+				// Only an owner publication acknowledges text. A repaint can
+				// precede that publication while an older edit is in flight.
+				w.sess.values.AIGeneration.CustomInstructions = current.CustomInstructions
 				s.saveGeneration(next)
 			}
 		})

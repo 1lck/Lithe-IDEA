@@ -45,13 +45,12 @@ func TestVisualGenerationGlobalProviders(t *testing.T) {
 					Language:          func() i18n.Language { return look.lang },
 					Text:              func() *i18n.Messages { return i18n.For(look.lang) },
 					SystemLanguage:    look.lang,
-					AIGeneration:      func() AIGenerationSettings { return stored },
 					SetAIGeneration:   func(AIGenerationSettings) {},
 					AIProviders:       func(context.Context) []AIProviderStatus { return nil },
 					AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) { return global, nil },
 					OpenAIProviders:   func() {},
 				}
-				w := newWindow(NewController(o), Values{Language: look.lang.Code(), Theme: look.theme})
+				w := newWindow(NewController(o), Values{Language: look.lang.Code(), Theme: look.theme, AIGeneration: stored})
 				w.sess.page = pageAIGeneration
 				w.sess.open[pageAI] = true
 				cfg := w.config()

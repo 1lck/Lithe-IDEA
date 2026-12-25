@@ -51,6 +51,7 @@ func (a *App) wakeForEarlyResults() {
 func (a *App) drain() {
 	// The window drains every workbench directly, not through the callback operating wraps.
 	defer a.endOperation()
+	a.drainSettings()
 	a.tasks.mu.Lock()
 	pending := a.tasks.pending
 	a.tasks.pending = nil
@@ -62,7 +63,6 @@ func (a *App) drain() {
 	if len(pending) > 0 {
 		a.within(operation{}, func(a *App) { a.chat.SendReady() })
 	}
-	a.drainSettings()
 	a.pumpTerminal()
 }
 

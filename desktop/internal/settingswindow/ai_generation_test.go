@@ -92,14 +92,14 @@ func TestGenerationInstructionsSync(t *testing.T) {
 	}
 }
 
-// generationInstructionsWindow opens Settings > AI with the generation choices read and
-// written through the callbacks, tall enough that the whole generation card is on screen.
-func generationInstructionsWindow(t *testing.T, read func() AIGenerationSettings, write func(AIGenerationSettings)) *windowDriver {
+// generationInstructionsWindow opens Settings > AI with the published choices,
+// tall enough that the whole generation card is on screen.
+func generationInstructionsWindow(t *testing.T, initial AIGenerationSettings, write func(AIGenerationSettings)) *windowDriver {
 	t.Helper()
 	w := newWindow(NewController(Options{
-		AIGeneration:    read,
 		SetAIGeneration: write,
-	}), Values{})
+	}), Values{AIGeneration: initial})
+	w.ctrl.current = w
 	w.sess.page = pageAIGeneration
 	return openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
 }
@@ -128,9 +128,8 @@ func repaint(d *windowDriver) {
 func TestGenerationInstructionsFieldSavesWhatIsTyped(t *testing.T) {
 	stored := AIGenerationSettings{Provider: "claude", Language: "english", IncludeBody: true, CustomInstructions: "keep it short"}
 	var saves []AIGenerationSettings
-	d := generationInstructionsWindow(t, func() AIGenerationSettings { return stored }, func(value AIGenerationSettings) {
+	d := generationInstructionsWindow(t, stored, func(value AIGenerationSettings) {
 		saves = append(saves, value)
-		stored = value
 	})
 	label := i18n.Shared(i18n.English, "desktop.commit.instructions")
 	d.until("the stored instructions in the field", func() bool { return d.has(label) && d.hit(label).Value == "keep it short" })
@@ -165,7 +164,7 @@ func TestGenerationInstructionsFieldSavesWhatIsTyped(t *testing.T) {
 func TestGenerationInstructionsSurviveTheStoreLagging(t *testing.T) {
 	stored := AIGenerationSettings{CustomInstructions: "keep it short"}
 	var saves []AIGenerationSettings
-	d := generationInstructionsWindow(t, func() AIGenerationSettings { return stored }, func(value AIGenerationSettings) {
+	d := generationInstructionsWindow(t, stored, func(value AIGenerationSettings) {
 		saves = append(saves, value)
 	})
 	label := i18n.Shared(i18n.English, "desktop.commit.instructions")
@@ -186,15 +185,19 @@ func TestGenerationInstructionsSurviveTheStoreLagging(t *testing.T) {
 	if saves[1].CustomInstructions != typed+"!" {
 		t.Fatalf("second save = %+v", saves[1])
 	}
-	stored = saves[0]
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[0]})
 	repaint(d)
-	stored = saves[1]
+	if got := d.hit(label).Value; got != typed+"!" {
+		t.Fatalf("an older publication replaced the typing with %q", got)
+	}
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[1]})
 	repaint(d)
 	if got := d.hit(label).Value; got != typed+"!" {
 		t.Fatalf("the store catching up changed the field to %q", got)
 	}
 
 	stored.CustomInstructions = "from the commit panel"
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: stored})
 	d.until("the change made elsewhere in the field", func() bool { return d.hit(label).Value == "from the commit panel" })
 	if len(saves) != 2 {
 		t.Fatalf("taking in a change made elsewhere saved %+v", saves[2:])
@@ -214,14 +217,14 @@ func TestGenerationOffersAIManagementProviders(t *testing.T) {
 		{ID: "gemini", Name: "Gemini Only"},
 	}
 	w := newWindow(NewController(Options{
-		AIGeneration:    func() AIGenerationSettings { return stored },
 		SetAIGeneration: func(value AIGenerationSettings) { saves = append(saves, value); stored = value },
 		AIProviders:     func(context.Context) []AIProviderStatus { return nil },
 		AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) {
 			return global, nil
 		},
 		OpenAIProviders: func() { opened++ },
-	}), Values{})
+	}), Values{AIGeneration: stored})
+	w.ctrl.current = w
 	w.sess.page = pageAIGeneration
 	d := openWindow(t, w, func(config *app.Config) { config.Height = 1100 })
 	provider, model := en("desktop.settings.aiGeneration.provider"), en("desktop.settings.aiGeneration.model")
@@ -246,6 +249,7 @@ func TestGenerationOffersAIManagementProviders(t *testing.T) {
 		t.Fatalf("switching to AI Management saved %+v", saves)
 	}
 	stored.Model = "smart"
+	w.ctrl.ValuesChanged(Values{AIGeneration: stored})
 	d.until("the chosen model", func() bool { return d.hit(model).Value == "Smart (smart)" })
 
 	d.click(en("desktop.settings.aiGeneration.manageProviders"))
