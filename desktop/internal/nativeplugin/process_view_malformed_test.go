@@ -22,7 +22,7 @@ func TestViewProcessMalformedPage(t *testing.T) {
 		&processSurface[pageInbox]{entry: "viva_plugin_open", refused: viewRefused, receiver: pageReceiver}, append(appendWords(nil, 64, uint32(len(surface)), 0, 0), surface...))
 	checkTerminal(t, err)
 	t.Cleanup(link.close)
-	link.ask(processTextWait, true, procSeen, appendWords(nil, 9, 0, theme, 0, 0), appendWords(nil, theme), make([]byte, theme-4))
+	link.ask(processTextWait, true, procSeen, appendWords(nil, 9, 0, 8, theme, 0, 0), make([]byte, 8), appendWords(nil, theme), make([]byte, theme-4))
 	link.ask(processTextWait, true, procFindView)
 	var box pageInbox
 	checkTerminal(t, link.collect(func(inbox *pageInbox) { box = *inbox }))

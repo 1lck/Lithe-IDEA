@@ -99,15 +99,12 @@ static void answer(uint64_t id, uint32_t status, const uint8_t *result, uint32_t
     unlock();
 }
 
-/* One answer, then a drawing, then the next one, as in the desktop. */
+/* One answer, then a drawing on the screen, then the next one, as in the desktop. */
 static int64_t turn(void) {
     acquire();
-    bool more = answered > 0;
     Call call = {0};
-    if (more) {
-        call = take(0);
-        more = answered > 0;
-    }
+    if (answered && proc_page_taken()) call = take(0);
+    bool more = answered > 0;
     unlock();
     if (call.complete) {
         proc_page_settle();
@@ -116,7 +113,7 @@ static int64_t turn(void) {
         proc_page_again(0);
     }
     int64_t idle = proc_page_turn();
-    return more ? 0 : idle;
+    return more && proc_page_taken() ? 0 : idle;
 }
 
 static void handle(const ProcHeader *h, const uint8_t *p) {
@@ -132,6 +129,7 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
     case PROC_FIND_VIEW:
         proc_page_settle();
         proc_reply(h->id, find_hook ? find_hook(view) : LITHE_NATIVE_UNAVAILABLE, NULL, 0, NULL, 0);
+        proc_page_again(0);
         return;
     }
     proc_exit(64);

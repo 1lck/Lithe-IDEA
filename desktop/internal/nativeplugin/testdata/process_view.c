@@ -23,7 +23,8 @@ typedef struct Panel {
     uint64_t owner, generation, request;
     LitheNativeInvoke invoke;
     LitheNativeCancel cancel;
-    int selected, dialog, focus, jump, clear, spin, submitted, chords;
+    int selected, dialog, focus, jump, clear, spin, submitted, chords, narrow, watch, late, follow;
+    int64_t next;
     uint32_t color, answers;
     char title[128], answer[160], filter[64], link[64];
     Target rows[ROWS];
@@ -77,7 +78,8 @@ static VivaStatus paint_row(VivaCtx ctx, uint64_t owner, uint64_t generation, co
     return viva_paint_text(p->call, ctx, &b);
 }
 
-/* Mixes a color of the theme by itself, and moves for five frames after a click. */
+/* Mixes a color of the theme by itself, and moves for five frames after a click. Looks
+ * for something new every ten seconds. */
 static VivaStatus paint_bar(VivaCtx ctx, uint64_t owner, uint64_t generation, const VivaPaintInfo *info, void *user) {
     Panel *p = user;
     VivaThemeArgs args = {.size = sizeof args};
@@ -88,6 +90,12 @@ static VivaStatus paint_bar(VivaCtx ctx, uint64_t owner, uint64_t generation, co
     if (p->spin > 0 && p->spin < 6) {
         p->spin++;
         VivaRequestFrameArgs next = {.size = sizeof next, .delay_ns = 20000000};
+        TRY(viva_request_frame_in(p->call, ctx, &next));
+    }
+    if (p->watch) {
+        if (!p->next) p->next = info->now_ns + 10000000000;
+        if (info->now_ns >= p->next) p->late = 1, p->next = info->now_ns + 10000000000, redraw(p);
+        VivaRequestFrameArgs next = {.size = sizeof next, .delay_ns = p->next - info->now_ns};
         TRY(viva_request_frame_in(p->call, ctx, &next));
     }
     VivaPaintClipArgs clip = {.size = sizeof clip, .flags = VIVA_CLIP_ROUNDED, .width = info->width, .height = info->height, .radius = 4};
@@ -143,6 +151,7 @@ PART(tools) {
     TRY(button(p, ctx, 4, "Jump", &jump));
     TRY(button(p, ctx, 5, "Spin", &spin));
     TRY(button(p, ctx, 6, "Focus", &find));
+    TRY(button(p, ctx, 7, "Follow", &p->follow));
     if (find) p->focus = 1, redraw(p);
     if (jump) p->jump = 1, redraw(p);
     if (spin) p->spin = 1, redraw(p);
@@ -174,6 +183,9 @@ PART(orders) {
     if (crash) *(volatile char *)1 = 0;
     TRY(button(p, ctx, 6, "Hang", &hang));
     if (hang) for (;;) wait_forever();
+    TRY(button(p, ctx, 7, "Watch", &p->watch));
+    if (p->late) p->late = 0, call(p, 102, "tick", "[]");
+    if (p->follow && p->request != 103) call(p, 103, "follow", "[]");
 #ifdef UNSUPPORTED
     if (p->answers) {
         VivaMenuArgs menu = {.size = sizeof menu};
@@ -244,6 +256,7 @@ PART(panes) {
     Panel *p = user;
     VivaListArgs list = {.size = sizeof list, .key = 1, .row_count = ROWS, .grow = 1, .row_height = 24, .row_callback = row, .user = p};
     TRY(viva_list(p->call, ctx, &list));
+    if (p->narrow) return say(p, ctx, "narrow");
     VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_WIDTH, .width = 170};
     TRY(viva_layout(p->call, ctx, &layout));
     VivaScrollArgs a = {.size = sizeof a, .key = 2, .flags = VIVA_SCROLL_FLAG_SCROLLBARS | (p->jump ? VIVA_SCROLL_FLAG_SET_OFFSET : 0),
@@ -290,8 +303,17 @@ PART(all) {
     return VIVA_OK;
 }
 
+/* Finds out how wide the whole panel is, to lay it out accordingly. */
+static VivaStatus measure(VivaCtx ctx, uint64_t owner, uint64_t generation, const VivaPaintInfo *info, void *user) {
+    Panel *p = user;
+    int narrow = info->width < 440;
+    if (narrow != p->narrow) p->narrow = narrow, redraw(p);
+    return VIVA_OK;
+}
+
 static VivaStatus draw(VivaCtx ctx, void *instance) {
     Panel *p = instance;
+    TRY(painted(p, ctx, measure, p));
     VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_GROW | VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_LEFT, .grow = 1, .pad_top = 6, .pad_left = 6};
     TRY(viva_layout(p->call, ctx, &layout));
     return viva_column(p->call, ctx, 1, 1, 6, all, p);

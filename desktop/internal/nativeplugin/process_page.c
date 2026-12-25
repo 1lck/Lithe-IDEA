@@ -66,7 +66,8 @@ typedef struct Page {
     Buf painted; /* ProcDrawing: what the process was not told in the drawings; size is 1 once it was */
     Buf events, news;
     VTheme theme;
-    int64_t frame; /* the clock of the last paint */
+    int64_t frame; /* the clock of the last paint, */
+    int64_t clock; /* and what to add to this computer's to get it */
     bool drawn, other_theme, other;
 } Page;
 
@@ -162,7 +163,7 @@ static void on_edit(uint64_t owner, uint64_t generation, const VEditEvent *event
 static int32_t declare(uint64_t ctx, void *user);
 
 static void saw(Page *page, uint64_t id, const VPaintInfo *info, const ProcDrawing *known) {
-    const ProcDrawing d = {id, info->width, info->height, info->opacity, info->state, info->flags, 0};
+    const ProcDrawing d = {id, info->width, info->height, info->opacity, info->state, info->flags, 0, 0};
     if (known && !memcmp(&known->width, &d.width, offsetof(ProcDrawing, size) - offsetof(ProcDrawing, width))) return;
     ProcDrawing *all = (ProcDrawing *)page->painted.p;
     size_t n = page->painted.n / sizeof d, i = 0;
@@ -170,6 +171,19 @@ static void saw(Page *page, uint64_t id, const VPaintInfo *info, const ProcDrawi
     if (i == n) put(&page->painted, &d, sizeof d);
     else if (!memcmp(&all[i], &d, offsetof(ProcDrawing, size))) return;
     else all[i] = d;
+    other(page);
+}
+
+/* Tells the process that it is time to paint again, once, or asks for the frame at which it is. */
+static void again(Page *page, uint64_t ctx, int64_t now, const ProcDrawing *d, uint8_t *at) {
+    const int64_t never = PROC_NEVER;
+    if (d->due == never) return;
+    if (d->due > now) {
+        const VFrameIn in = {sizeof in, 0, now < 0 ? d->due : d->due - now};
+        (void)page->call(ctx, V_OP_REQUEST_FRAME_IN, &in, NULL);
+        return;
+    }
+    memcpy(at + offsetof(ProcDrawing, due), &never, sizeof never);
     other(page);
 }
 
@@ -182,6 +196,7 @@ static int32_t on_paint(uint64_t ctx, uint64_t owner, uint64_t generation, const
         const VLeaf args = {sizeof args, 0};
         VTheme theme = {.size = sizeof theme};
         page->frame = info->now;
+        page->clock = info->now - proc_clock();
         if (page->call(ctx, V_OP_THEME, &args, &theme) == V_OK && memcmp(&theme, &page->theme, sizeof theme)) {
             page->theme = theme;
             page->other_theme = true;
@@ -195,6 +210,7 @@ static int32_t on_paint(uint64_t ctx, uint64_t owner, uint64_t generation, const
         if (d.id == id) {
             all.n = d.size;
             saw(page, id, info, &d);
+            again(page, ctx, info->now, &d, (uint8_t *)all.p - sizeof d);
             return declare(ctx, &all);
         }
         all.p += d.size;
@@ -473,19 +489,21 @@ const uint8_t *proc_page_widgets(uintptr_t instance, size_t *n) {
     return page->widgets.n ? page->widgets.p : (const uint8_t *)"";
 }
 
-const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[3], size_t *n) {
+const uint8_t *proc_page_news(uintptr_t instance, uint32_t sizes[4], size_t *n) {
     Page *page = (Page *)instance;
     if (!page->other) return NULL;
     page->news.n = 0;
-    if (page->other_theme) put(&page->news, &page->theme, sizeof page->theme);
+    put(&page->news, &page->clock, sizeof page->clock);
     sizes[0] = (uint32_t)page->news.n;
+    if (page->other_theme) put(&page->news, &page->theme, sizeof page->theme);
+    sizes[1] = (uint32_t)page->news.n - sizes[0];
     ProcDrawing *all = (ProcDrawing *)page->painted.p;
     for (size_t i = 0; i < page->painted.n / sizeof *all; i++) {
         if (!all[i].size) put(&page->news, &all[i], sizeof *all);
         all[i].size = 1;
     }
-    sizes[1] = (uint32_t)page->news.n - sizes[0];
-    sizes[2] = (uint32_t)page->events.n;
+    sizes[2] = (uint32_t)page->news.n - sizes[0] - sizes[1];
+    sizes[3] = (uint32_t)page->events.n;
     put(&page->news, page->events.p, page->events.n);
     page->events.n = 0;
     page->other = page->other_theme = false;

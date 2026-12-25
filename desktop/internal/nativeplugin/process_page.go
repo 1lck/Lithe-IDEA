@@ -153,9 +153,9 @@ func (p *processPage) draw(settle func() error) error {
 
 // tell passes on what happened on the page. The library gets a moment to show the effect
 // in the same frame, but only after the user or the window did something.
-func (p *processPage) tell(limit time.Duration, page uint32, sizes [3]uint32, news, widgets []byte) {
+func (p *processPage) tell(limit time.Duration, page uint32, sizes [4]uint32, news, widgets []byte) {
 	p.number++
-	p.link.ask(limit, false, procSeen, appendWords(nil, p.number, page, sizes[0], sizes[1], sizes[2]), news, widgets)
+	p.link.ask(limit, false, procSeen, appendWords(nil, p.number, page, sizes[0], sizes[1], sizes[2], sizes[3]), news, widgets)
 }
 
 // news passes on what the last frame painted and what was typed, if any of it is new.
@@ -163,7 +163,7 @@ func (p *processPage) news() bool {
 	if p.link == nil {
 		return false
 	}
-	var sizes [3]uint32
+	var sizes [4]uint32
 	var size C.size_t
 	news := C.proc_page_news(p.instance(), (*C.uint32_t)(&sizes[0]), &size)
 	if news == nil {
@@ -204,7 +204,7 @@ func (p *processPage) report() bool {
 		p.hold()
 		limit = processInputWait
 	}
-	p.tell(limit, p.page, [3]uint32{}, nil, acted)
+	p.tell(limit, p.page, [4]uint32{}, nil, acted)
 	return true
 }
 
@@ -213,7 +213,7 @@ func (p *processPage) renew() { C.proc_page_renew(p.instance()) }
 
 // recall tells a new process what the controls show, but not the click that the last one
 // may have ended with.
-func (p *processPage) recall() { p.tell(0, 0, [3]uint32{}, nil, p.widgets) }
+func (p *processPage) recall() { p.tell(0, 0, [4]uint32{}, nil, p.widgets) }
 
 func (p *processPage) hold() {
 	ids := slices.Collect(maps.Keys(p.held))
@@ -222,6 +222,9 @@ func (p *processPage) hold() {
 
 // show makes the next declaration use what arrived and what it accounts for.
 func (p *processPage) show(box pageInbox) {
+	if box.page != 0 && p.link != nil {
+		p.link.send(procSeen, 0, make([]byte, C.sizeof_ProcSeen)) // it may go on by itself
+	}
 	held := len(p.held)
 	maps.DeleteFunc(p.held, func(_ uint64, number uint32) bool { return number <= box.seen })
 	released := len(p.held) != held

@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,9 @@ type viewPage struct {
 	failed   chan error // the backend's
 	release  chan struct{}
 	stopped  chan struct{}
+	hidden   bool
+	ticks    atomic.Int32
+	followed atomic.Int32
 }
 
 func isolated(t testing.TB) Execution {
@@ -64,6 +68,10 @@ func openViewPage(t *testing.T, o Options) *viewPage {
 			}
 		case "fail":
 			return nil, errors.New("backend failed")
+		case "tick":
+			p.ticks.Add(1)
+		case "follow":
+			p.followed.Add(1)
 		}
 		return json.RawMessage(`{"function":"` + function + `","params":` + string(params) + `}`), nil
 	}
@@ -79,7 +87,7 @@ func openViewPage(t *testing.T, o Options) *viewPage {
 }
 
 func (p *viewPage) view() {
-	if p.err != nil {
+	if p.err != nil || p.hidden {
 		return
 	}
 	err := p.View()
@@ -199,7 +207,7 @@ func TestViewProcessMatches(t *testing.T) {
 		{"dismissed", key(gfx.KeyEscape, 0), ""},
 		{"moved", click("Spin"), ""},
 		{"dark", func(p *viewPage) { p.h.SetSystemAppearance(app.AppearanceDark) }, ""},
-		{"narrow", func(p *viewPage) { checkTerminal(t, p.h.Resize(400, 300)) }, ""},
+		{"narrow", func(p *viewPage) { checkTerminal(t, p.h.Resize(400, 300)) }, "narrow"},
 	} {
 		step.do(inside)
 		step.do(own)
@@ -306,6 +314,42 @@ func TestViewProcessCalls(t *testing.T) {
 	p.untilText("refused 100: 2")
 	if p.Find() {
 		t.Fatal("found without a hook")
+	}
+}
+
+// A view that is not on the screen gets no frames, and no answers either: a library must
+// not go on asking its backend for something nobody sees.
+func TestViewHidden(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t)
+	for _, execution := range []Execution{{Mode: InProcess}, isolated(t)} {
+		o.Execution = execution
+		p := openViewPage(t, o)
+		p.click("Watch")
+		p.click("Follow")
+		p.until("calls", func() bool { return p.followed.Load() > 3 })
+		if p.ticks.Load() != 0 {
+			t.Fatal("too early")
+		}
+		later := func() { checkTerminal(t, p.h.Advance(10*time.Second)) }
+		later()
+		p.until("the first tick", func() bool { return p.ticks.Load() == 1 })
+		later()
+		p.until("the second tick", func() bool { return p.ticks.Load() == 2 })
+
+		p.hidden = true
+		checkTerminal(t, p.h.Frame())
+		followed := p.followed.Load()
+		for range 5 {
+			later()
+			time.Sleep(20 * time.Millisecond) // test-stability: allow(go-real-sleep) reason: the process gets the time to do what it must not do.
+			checkTerminal(t, p.h.Frame())
+		}
+		if ticks, more := p.ticks.Load(), p.followed.Load()-followed; ticks != 2 || more > 1 { // one may have been under way
+			t.Fatalf("%v: went on while it was hidden: %d ticks, %d calls", execution.Mode, ticks-2, more)
+		}
+		p.hidden = false
+		p.until("the next tick", func() bool { return p.ticks.Load() == 3 && p.followed.Load() > followed+3 })
 	}
 }
 

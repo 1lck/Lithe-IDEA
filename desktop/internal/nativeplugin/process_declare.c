@@ -7,7 +7,6 @@
 
 enum { MAX_PASSES = 6, FRAME = 16000000 /* nanoseconds */ };
 #define WAITING UINT32_MAX
-#define NEVER INT64_MAX
 
 /* What Viva would remember about a control. */
 typedef struct {
@@ -40,8 +39,8 @@ typedef struct {
 static Scope scope;
 static struct { uint64_t key; bool focus; VDraw draw; size_t at; float width, height; } next; /* what is for the next element */
 static VTheme theme;
-static int64_t due = NEVER; /* when the library wants to paint again */
-static bool dirty, broken;
+static int64_t clock_ahead, now, due; /* the page's clock; when what is painted wants to be painted again */
+static bool dirty, broken, taken, clocked;
 
 static uint64_t mix(uint64_t h, uint64_t v) {
     h = (h ^ v) * 0x9e3779b97f4a7c15u;
@@ -392,8 +391,7 @@ static int32_t paint(uint32_t op, const void *args, void *out) {
     }
     const VFrameIn *in = args;
     if (in->size < sizeof *in || in->reserved || in->delay < 0) return V_INVALID;
-    int64_t at = proc_clock() + (in->delay > FRAME ? in->delay : FRAME);
-    if (at < due) due = at;
+    if (in->delay < due - now) due = now + in->delay;
     return V_OK;
 }
 
@@ -424,7 +422,8 @@ static bool same(const Buf *a, const Buf *b) { return a->n == b->n && (!a->n || 
 /* Lets the library paint every element whose size is known. The calls go where those of
  * a declaration do, so page is drawings meanwhile. */
 static void paint_all(void) {
-    due = NEVER;
+    int64_t at_clock = proc_clock() + clock_ahead;
+    if (clocked && at_clock > now) now = at_clock; /* it was told a little later than it was */
     calls = 0;
     swap(&page, &drawings);
     page.n = 0;
@@ -432,15 +431,17 @@ static void paint_all(void) {
         const Canvas c = ((Canvas *)canvases.p)[i];
         if (!c.declared || (!c.known && (c.info.width <= 0 || c.info.height <= 0))) continue;
         VPaintInfo info = c.info;
-        info.flags |= V_PAINT_HAS_CLOCK;
-        info.now = proc_clock();
-        ProcDrawing d = {c.id, info.width, info.height, info.opacity, c.info.state, c.info.flags, 0};
+        info.now = now;
+        if (clocked) info.flags |= V_PAINT_HAS_CLOCK;
+        ProcDrawing d = {c.id, info.width, info.height, info.opacity, c.info.state, c.info.flags, 0, 0};
+        due = PROC_NEVER;
         size_t at = page.n;
         put(&page, &d, sizeof d);
         proc_phase = PROC_PAINT;
         (void)c.draw.paint(PROC_PAINT, OWNER, GENERATION, &info, c.draw.user); /* Viva ignores this too */
         proc_phase = 0;
         d.size = (uint32_t)(page.n - at - sizeof d);
+        d.due = due;
         memcpy(page.p + at, &d, sizeof d);
     }
     swap(&page, &drawings);
@@ -481,6 +482,7 @@ static void run(void) {
         page.n = 0;
         calls = unsupported = 0;
         memset(&next, 0, sizeof next);
+        scope = (Scope){0};
         atomic_store(&proc_woken, false);
         int32_t rc = proc_draw();
         if (!unsupported && rc == V_OK) paint_all();
@@ -493,7 +495,7 @@ static void run(void) {
 }
 
 static void show(void) {
-    if ((!atomic_load(&proc_woken) && !dirty && proc_clock() < due) || broken) return;
+    if ((!dirty && !(taken && atomic_load(&proc_woken))) || broken) return;
     run();
     if (broken) return;
     bool same_page = page_id && same(&page, &sent), same_picture = picture_id && same(&drawings, &shown);
@@ -515,19 +517,19 @@ static void show(void) {
     put(&orders, page.p, head.calls);
     if (!same_picture) put(&orders, drawings.p, drawings.n);
     proc_message(PROC_PAGE, 0, &head, sizeof head, orders.p, orders.n);
+    taken = false;
     orders.n = 0;
     trim(&orders);
 }
 
 int64_t proc_page_turn(void) {
     show();
-    if (broken) return -1;
-    /* A page that asks for another drawing in every drawing gets them at a frame's pace. */
-    if (atomic_load(&proc_woken)) return FRAME;
-    if (due == NEVER) return -1;
-    int64_t left = due - proc_clock();
-    return left > 0 ? left : 0;
+    /* A page that asks for another drawing in every drawing and looks the same gets them
+     * at a frame's pace. */
+    return !broken && taken && atomic_load(&proc_woken) ? FRAME : -1;
 }
+
+bool proc_page_taken(void) { return taken; }
 
 void proc_page_settle(void) {
     if (dirty && !broken) run();
@@ -589,9 +591,15 @@ void proc_page_seen(const ProcHeader *h, const uint8_t *p) {
     uint32_t at = sizeof head, n = h->size;
     if (n < at) proc_exit(64);
     memcpy(&head, p, at);
-    if ((head.theme && head.theme != sizeof theme) || head.drawings % sizeof(ProcDrawing) ||
-        (uint64_t)head.theme + head.drawings + head.events > n - at) proc_exit(64);
+    if ((head.clock && head.clock != sizeof clock_ahead) || (head.theme && head.theme != sizeof theme) || head.drawings % sizeof(ProcDrawing) ||
+        (uint64_t)head.clock + head.theme + head.drawings + head.events > n - at) proc_exit(64);
+    if (!head.number) {
+        taken = true;
+        return;
+    }
     proc_page_settle(); /* one thing after the other */
+    if (head.clock) memcpy(&clock_ahead, p + at, sizeof clock_ahead), clocked = true;
+    at += head.clock;
     if (head.theme) memcpy(&theme, p + at, sizeof theme);
     at += head.theme;
     for (uint32_t end = at + head.drawings; at < end; at += sizeof(ProcDrawing)) {

@@ -9,18 +9,21 @@
 #include "process_local.h"
 
 enum {
-    /* To the process: ProcSeen; the VTheme if it is new, ProcDrawing... without their calls,
-     * events; ProcWidget... to the end. */
+    /* To the process: ProcSeen; the clock, the VTheme if it is new, ProcDrawing... without
+     * their calls, events; ProcWidget... to the end. */
     PROC_SEEN = 96,
     /* From the process: ProcPage; orders; the calls; ProcDrawing... to the end. */
     PROC_PAGE,
     PROC_UNSUPPORTED /* u32: the Viva operation the library used and cannot use here */
 };
 
-/* What the desktop saw and the user did. */
+/* What the desktop saw and the user did. Without a number it only says that the desktop
+ * took the last page, and there is no answer. A page that is not on the screen is not
+ * taken, and as in the desktop, the library then gets no further by itself: it draws
+ * again only for what the user does. */
 typedef struct ProcSeen {
     uint32_t number, page; /* of this message; of the page it is about */
-    uint32_t theme, drawings, events; /* bytes */
+    uint32_t clock, theme, drawings, events; /* bytes */
 } ProcSeen;
 
 /* The calls are only there if they are other calls than those of the last page, which is
@@ -56,12 +59,15 @@ typedef struct ProcWidget {
     int32_t status;
 } ProcWidget;
 
-/* What a paint callback drew, as calls, and what it was told then. */
+/* What a paint callback drew, as calls, and what it was told then. The desktop asks Viva
+ * for the frame at which it wants to paint again, so there is none while it is hidden. */
 typedef struct ProcDrawing {
     uint64_t id;
     float width, height, opacity;
     uint32_t state, flags, size;
+    int64_t due; /* by the clock of the page, PROC_NEVER for no such frame */
 } ProcDrawing;
+#define PROC_NEVER INT64_MAX
 
 /* The widget of a list: the rows Viva asked for, last excluded. */
 typedef struct ProcRows { uint32_t first, last; } ProcRows;
@@ -98,6 +104,7 @@ int32_t proc_page_call(uint64_t ctx, uint32_t op, const void *args, void *out);
 void proc_page_seen(const ProcHeader *h, const uint8_t *p);
 void proc_page_settle(void);          /* before anything else happens to the library */
 void proc_page_again(uint32_t number); /* something did; 0 if it had no number */
+bool proc_page_taken(void);           /* the library may go on by itself */
 int64_t proc_page_turn(void);
 
 /* The desktop: a Viva plugin that declares the page it was given. Only the UI thread
@@ -114,6 +121,6 @@ void proc_page_renew(uintptr_t page);
 const uint8_t *proc_page_widgets(uintptr_t page, size_t *n);
 /* What was painted and typed since the last call and the process does not know: the sizes
  * of ProcSeen and what they are of. NULL if there is nothing. */
-const uint8_t *proc_page_news(uintptr_t page, uint32_t sizes[3], size_t *n);
+const uint8_t *proc_page_news(uintptr_t page, uint32_t sizes[4], size_t *n);
 
 #endif
