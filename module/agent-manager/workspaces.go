@@ -23,8 +23,12 @@ type workspace struct {
 	chat    *agentchat.Chat
 	// place is the workspace as Lithe last described it. Any goroutine may read it.
 	place atomic.Pointer[place]
-	// window is the tool window that shows the conversations, nil while none does.
+	// window is the tool window that shows the conversations, nil while none does. tabs are the
+	// editor tabs with one conversation each, by the conversation's tab number, and acting is the
+	// window the user acted in last, nil before that and once it closed.
 	window   *chatWindow
+	tabs     map[int]*chatTab
+	acting   *chatWindow
 	language i18n.Language
 	op       agentchat.Operation
 	git      core.GitStatus
@@ -121,7 +125,7 @@ func (m *module) keep(place *place) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &workspace{m: m, close: cancel}
+	w := &workspace{m: m, close: cancel, tabs: map[int]*chatTab{}}
 	w.place.Store(place)
 	w.project = &agentchat.Project{Root: place.root, Context: ctx, Remote: place.remote, Workspace: w}
 	w.chat = agentchat.New(agentchat.Options{Host: w, Kernel: m.kernel, AIWindow: management{m, w}})
@@ -146,7 +150,7 @@ func (m *module) settle() {
 		return
 	}
 	for _, w := range m.workspaces {
-		if w.window != nil || w.chat.InUse() {
+		if w.window != nil || len(w.tabs) > 0 || w.chat.InUse() {
 			return
 		}
 	}
