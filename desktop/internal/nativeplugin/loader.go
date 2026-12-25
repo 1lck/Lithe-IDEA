@@ -57,12 +57,12 @@ func (s LoaderStats) admits(size int64) bool {
 type module struct {
 	// Keep the original handle for terminal-only symbol checks, including
 	// when a tool window populated the cache before terminal admission.
-	handle                        uintptr
-	snapshot                      string
-	open, bind, editorTitle, find uintptr
-	terminalBind                  uintptr
-	terminalSettingsBind          uintptr
-	multi                         bool
+	handle                                uintptr
+	snapshot                              string
+	open, bind, editorTitle, find, notify uintptr
+	terminalBind                          uintptr
+	terminalSettingsBind                  uintptr
+	multi                                 bool
 }
 
 type image struct {
@@ -430,6 +430,8 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	m.editorTitle, _ = symbol(handle, "lithe_native_editor_title")
 	// log-exempt: 预期的缺失：find presentation is optional for native views.
 	m.find, _ = symbol(handle, "lithe_native_find")
+	// log-exempt: 预期的缺失：backend notifications are optional for native views.
+	m.notify, _ = symbol(handle, "lithe_native_notify")
 	if !m.multi {
 		// log-exempt: 预期的缺失：a plain Viva plugin needs no backend bridge.
 		m.bind, _ = symbol(handle, "lithe_native_bind_v1")

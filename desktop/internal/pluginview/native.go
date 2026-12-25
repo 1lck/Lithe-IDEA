@@ -82,6 +82,7 @@ type nativeLoad struct {
 	ready    bool
 	remember func()
 	persist  func() error
+	watch    func(func(topic string, payload []byte) bool) func()
 	session  nativeplugin.OpenedView
 	err      error
 }
@@ -93,6 +94,7 @@ type Native struct {
 	key                    string
 	load                   *nativeLoad
 	session                nativeplugin.OpenedView
+	unwatch                func()
 	checked, closed        bool
 	failed                 string // why it is not shown: the ID of the text that says so
 	paused                 bool   // not opened because the plugin crashed Lithe repeatedly
@@ -167,7 +169,7 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 		}
 		load.ready, load.err = true, err
 		if err == nil {
-			load.session, load.remember, load.persist = session, admission.Remember, admission.Persist
+			load.session, load.remember, load.persist, load.watch = session, admission.Remember, admission.Persist, admission.Watch
 		}
 		load.mu.Unlock()
 		o.Wake()
@@ -183,6 +185,10 @@ func (v *Native) dispose(session nativeplugin.OpenedView) {
 }
 
 func (v *Native) retire() {
+	if v.unwatch != nil {
+		v.unwatch()
+		v.unwatch = nil
+	}
 	if load := v.load; load != nil {
 		load.mu.Lock()
 		load.cancel()
@@ -252,6 +258,9 @@ func (v *Native) frame() {
 	}
 	if err == nil && load.remember != nil {
 		load.remember()
+	}
+	if err == nil && load.watch != nil && v.session != nil {
+		v.unwatch = load.watch(v.session.Notify)
 	}
 	if persist := load.persist; err == nil && persist != nil {
 		v.opts.Go(func() {

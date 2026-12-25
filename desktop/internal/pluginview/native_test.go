@@ -27,6 +27,7 @@ func (p *nativeProbe) ResolveNative(context.Context, pluginservice.NativeSource,
 func (p *nativeProbe) RecordOperation(context.Context, core.PluginOperation) { p.records++ }
 func (p *nativeProbe) View() error                                           { p.frames++; return nil }
 func (p *nativeProbe) Find() bool                                            { return false }
+func (p *nativeProbe) Notify(string, []byte) bool                            { return false }
 func (p *nativeProbe) Close() error                                          { p.closes++; return nil }
 
 func TestNativeConsentRenderAndClose(t *testing.T) {
@@ -197,5 +198,52 @@ func TestNativeLateOpenAfterRevocation(t *testing.T) {
 	v.Close()
 	if *p != (nativeProbe{resolves: 1, opens: 1, closes: 1}) {
 		t.Fatalf("late result was mounted or leaked: %+v", p)
+	}
+}
+
+type watchingProbe struct {
+	nativeProbe
+	registered func(string, []byte) bool
+	unwatched  int
+	gotTopic   string
+	gotPayload string
+}
+
+func (p *watchingProbe) ResolveNative(context.Context, pluginservice.NativeSource, pluginservice.NativeConsent) (pluginservice.NativeAdmission, error) {
+	p.resolves++
+	return pluginservice.NativeAdmission{
+		Watch: func(notify func(string, []byte) bool) func() {
+			p.registered = notify
+			return func() { p.unwatched++ }
+		},
+	}, nil
+}
+
+func (p *watchingProbe) Notify(topic string, payload []byte) bool {
+	p.gotTopic, p.gotPayload = topic, string(payload)
+	return true
+}
+
+func TestNativeViewWatchRegistersAndUnwatches(t *testing.T) {
+	p := &watchingProbe{}
+	inv := &app.Invalidator{}
+	source := pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}}
+	v := NewNative(NativeOptions{Host: p, Source: source, Language: i18n.English, Go: func(f func()) { f() }, Wake: inv.Invalidate, Failed: func(err error) { t.Error(err) }})
+	v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) { return p, nil }
+	v.authorize(pluginservice.NativeOnce)
+
+	v.frame()
+	if p.registered == nil {
+		t.Fatal("expected mounted native view to register notification watch")
+	}
+	if !p.registered("account.changed", []byte(`{"rev":3}`)) {
+		t.Fatal("registered notify callback returned false")
+	}
+	if p.gotTopic != "account.changed" || p.gotPayload != `{"rev":3}` {
+		t.Fatalf("forwarded (%q, %q)", p.gotTopic, p.gotPayload)
+	}
+	v.Close()
+	if p.unwatched != 1 {
+		t.Fatalf("unwatched = %d, want 1", p.unwatched)
 	}
 }

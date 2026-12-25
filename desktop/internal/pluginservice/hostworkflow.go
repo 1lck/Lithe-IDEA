@@ -192,7 +192,7 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
 	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
 		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
-		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -243,6 +243,8 @@ type workflowParams struct {
 	OriginalTitle        string                     `json:"originalTitle"`
 	ModifiedTitle        string                     `json:"modifiedTitle"`
 	Instance             string                     `json:"instance"`
+	Topic                string                     `json:"topic"`
+	Payload              json.RawMessage            `json:"payload"`
 	Name                 string                     `json:"name"`
 	ChannelID            string                     `json:"channelID"`
 	ProgressID           string                     `json:"progressID"`
@@ -286,6 +288,13 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"shown": true})
+	}
+	if method == "views/notify" && p.Context == (ContextRef{}) {
+		if session.isEnded() {
+			return nil, failure(pluginhost.CodeCancelled, "The requesting backend session ended.")
+		}
+		notified := s.notifyNativeViews(caller.PluginID, "", p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
 	}
 	_, workspace, refusal := s.workspaceRequest(ctx, p.Context)
 	if refusal != nil {
@@ -418,6 +427,9 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")
 		}
 		return marshalResult(map[string]bool{"refreshed": true})
+	case "views/notify":
+		notified := s.notifyNativeViews(caller.PluginID, root, p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
 	case "clipboard/readText":
 		text, err := host.ReadClipboard(ctx)
 		if err != nil {
