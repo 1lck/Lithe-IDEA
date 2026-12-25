@@ -1,4 +1,4 @@
-//go:build vivahead && cgo && !dev
+//go:build cgo && !dev
 
 package nativeplugin
 

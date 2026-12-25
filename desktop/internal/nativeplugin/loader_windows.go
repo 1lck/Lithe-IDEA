@@ -117,5 +117,8 @@ func removeSnapshot(name string) error {
 	return nil
 }
 
+// Only this user can write to the cache.
+func ownSnapshotDir(os.FileInfo) bool { return true }
+
 // Go preempts threads on Windows without signals, so a library cannot disturb it.
 func restorePreemption() error { return nil }

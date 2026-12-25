@@ -551,19 +551,18 @@ func TestSnapshotsLeaveInstalledPackageUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	installedpackagetest.Outside(t, dir)
-	if !retainMappedSnapshot {
-		if err := os.Remove(dir); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	if filepath.Dir(dir) != filepath.Join(cache, "Lithe", "native-snapshots") {
-		t.Fatalf("unexpected native cache %s", dir)
-	}
 	old := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	// In a temp directory that others can use, a name alone proves nothing.
 	legacy := filepath.Join(temp, "lithe-native-42")
 	if err := os.Mkdir(legacy, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	if !retainMappedSnapshot {
+		if err := os.Chmod(legacy, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	} else if filepath.Dir(dir) != filepath.Join(cache, "Lithe", "native-snapshots") {
+		t.Fatalf("unexpected native cache %s", dir)
 	}
 	for _, path := range []string{dir, legacy} {
 		name := filepath.Join(path, strings.Repeat("ab", 32)+"-1"+libraryExt)

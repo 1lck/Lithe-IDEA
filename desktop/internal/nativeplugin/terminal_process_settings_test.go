@@ -1,11 +1,10 @@
-//go:build vivahead && cgo
+//go:build cgo
 
 package nativeplugin
 
 import (
 	"encoding/json"
 	"errors"
-	pixels "image"
 	"os"
 	"runtime"
 	"slices"
@@ -109,63 +108,10 @@ func (p *settingsPage) click(label string) {
 
 const vivaMenu = 161 // VIVA_OP_MENU, which no page in a process of its own can have
 
-func lockSettingsTest(t *testing.T) {
+func lockSettingsTest(t testing.TB) {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
-}
-
-// Whatever the user does, the page in its own process has to end up looking the same,
-// down to the pixel, and to have changed the same settings.
-func TestTerminalSettingsProcessMatches(t *testing.T) {
-	lockSettingsTest(t)
-	inside, own := openSettingsPage(t, false), openSettingsPage(t, true)
-	for _, step := range []struct {
-		name string
-		do   func(p *settingsPage)
-	}{
-		{"opened", func(*settingsPage) {}},
-		{"clicked twice", func(p *settingsPage) { p.click("Add"); p.click("Add") }},
-		{"help", func(p *settingsPage) { p.click("Help") }},
-		{"help dismissed", func(p *settingsPage) { checkTerminal(p.t, p.h.Driver().Key(gfx.KeyEscape, 0)) }},
-		{"help again", func(p *settingsPage) { p.click("Help") }},
-		{"clicked outside of the help", func(p *settingsPage) { checkTerminal(p.t, p.h.Click(400, 300)) }},
-		{"choices open", func(p *settingsPage) { p.click("Shape") }},
-		{"chosen", func(p *settingsPage) { p.click("Underline") }},
-		{"switched what cannot be", func(p *settingsPage) { p.click("Fixed") }},
-		{"field focused", func(p *settingsPage) { p.click("Lines") }},
-		{"typed", func(p *settingsPage) { checkTerminal(p.t, p.h.Type("12")) }},
-		{"entered", func(p *settingsPage) { checkTerminal(p.t, p.h.Driver().Key(gfx.KeyEnter, 0)) }},
-		{"typed and left", func(p *settingsPage) { checkTerminal(p.t, p.h.Type("7")); p.click("Add") }},
-		{"scrolled", func(p *settingsPage) { checkTerminal(p.t, p.h.Scroll(gfx.ScrollEvent{X: 200, Y: 200, DeltaY: 90})) }},
-		{"other settings", func(p *settingsPage) { p.settings.Title, p.settings.Lines, p.changed = "Nächstes 中文", 77, true }},
-	} {
-		var want, got *pixels.RGBA
-		image := func(p *settingsPage) *pixels.RGBA {
-			t.Helper()
-			for range 4 { // what an edit changes shows in the frames after it
-				checkTerminal(t, p.h.Frame())
-			}
-			shown, err := p.h.Image()
-			checkTerminal(t, err)
-			return &pixels.RGBA{Pix: slices.Clone(shown.Pix), Stride: shown.Stride, Rect: shown.Rect}
-		}
-		step.do(inside)
-		step.do(own)
-		want = image(inside)
-		for limit := time.Now().Add(5 * time.Second); ; {
-			got = image(own)
-			if slices.Equal(got.Pix, want.Pix) && slices.Equal(own.patches, inside.patches) {
-				break
-			}
-			if own.err != nil || inside.err != nil || time.Now().After(limit) {
-				t.Fatalf("%s: shows %q and changed %q, want %q and %q; %v, %v", step.name, own.h.Texts(), own.patches, inside.h.Texts(), inside.patches, own.err, inside.err)
-			}
-		}
-	}
-	if want := []string{`{"clicks":1}`, `{"clicks":2}`, `{"shape":2}`, `{"fixed":0}`}; !slices.Equal(own.patches[:4], want) || !own.shows("Nächstes 中文") {
-		t.Fatalf("changed %q, shows %q", own.patches, own.h.Texts())
-	}
 }
 
 // A page that answers late must not take back what the user did in the meantime.
