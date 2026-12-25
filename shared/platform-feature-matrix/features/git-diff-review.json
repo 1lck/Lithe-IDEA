@@ -4,8 +4,8 @@
   "group": "Git",
   "capability": "查看并排或统一差异，查找内容、跳转工作文件源码与符号定义/实现，并按修改块暂存、取消暂存或回退",
   "owner": "Git",
-  "verification": "从变更列表打开差异，切换并排和统一视图，查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。 #2796：macOS 无头单元测试覆盖 Diff 查找栏空选区直接键入（TestDiffTabFindTypingInFindBar）、折叠/并排/提交差异跳转到工作区文件精确行列与右键/命令面板/F4（TestDiffTabJumpToSourceOpensWorkingFileAtCursorPosition）、Ctrl/Cmd+Hover 下划线、Ctrl/Cmd+Click 跳转到定义（含按需无标签页文档加载）、跳转到定义/实现快捷键与 Ctrl/Cmd+Alt+Click（TestDiffTabCtrlClickAndShortcutsSemanticNavigation），以及 Pane 坐标映射（TestDiffPanesMapLineCoordinates）；macOS/Windows/Linux 原生窗口及 Windows 实机尚未执行，verificationStatus 保持 pending。 Refs #2549：TestDiffTabComparisonDeletedFileJumpToSource 覆盖对比工作区（target == nil）与对比引用（target != nil）中删除文件（Status 含 D）禁用 canJumpToSource/canJumpToSide/右键“跳转到源”/diff.jumpToSource/F4 并与 git.openFile 禁用状态一致，修改文件仍允许跳转到源且保持只读语义导航关闭。 #3297：TestDiffTabAsyncGrammarPreservesEditorStateAndJumpToSource 覆盖统一提交差异与并排差异在异步语法到达后复用现有编辑器并保留光标、选区方向、焦点、滚动位置与 F4 跳转目标（含删除行映射），以及可编辑工作副本右侧保持文档语法、文件类型映射刷新同步到复用视图、切换文件与关闭标签时丢弃过期语法回调；macOS 无头与 -race 通过，原生窗口与 Windows/Linux 未执行，verificationStatus 保持 pending。 Refs #3297/#3302：TestDiffTabStepFileClearsLinkHover、TestDiffTabSamePathGrammarRefreshKeepsCurrentGrammar 与 TestDiffTabReusedEditorUpdatesSideLabel 覆盖切换文件清理悬停链接视图、同路径刷新语法期间保留当前语法防止闪白、以及复用 Diff 编辑器时同步侧边标签（如切换空白模式后 HEAD↔暂存区版本）（macOS 无头 + -race 通过，原生窗口与 Windows/Linux 未执行，verificationStatus 保持 pending）。",
-  "notes": "有修改块计划时工作副本侧只读；无块计划且关联可编辑文档时才可编辑。 #2793：Diff 查找栏有查询时，在可编辑的工作副本侧键入只刷新标记与计数，不再自动选中第一个匹配（以前会移动光标，下一次键入覆盖匹配）；只有查询或被搜索的侧编辑器变化时才定位匹配，编辑后按 Next 落在聚焦侧光标后的第一个匹配。光标在该侧最后一个匹配之后时，Next/Previous 按两侧合并顺序回绕，不在单侧内回绕。 #2796：diffPane 记录每行旧/新 1-based 行号映射；Diff 视图支持按光标精确行列跳转到工作文件（shortcuts.OpenSelected / 右键菜单 git.jumpToSource / 命令 diff.jumpToSource，保留 git.openFile 返回已有文档光标行为），并在工作区 Diff 编辑器中复用工作台 LSP 语义导航管道实现 Ctrl/Cmd+Hover 悬停下划线、Ctrl/Cmd+Click 跳转到定义、Ctrl/Cmd+Alt+Click 与快捷键跳转到定义/实现（无打开标签页时按需加载 tabless 文档并在关闭 Diff 标签页后释放）。 Refs #2549：`(*diffTab).canJumpToSource` 对所有非独立保存对比的 `Status` 含 `D` 差异统一禁止跳转到源（消除对比工作区时因 `t.commit != \"\"` 放行不存在工作区文件的缺口，并与 `difftab_view.go` 中 `git.openFile` 按钮禁用规则一致）。 #3297：`loadDiffGrammar` 在异步语法到达后通过 `syncDiffSyntax` 原地调用 `editorview.View.SetSyntax` 并以 `grammarGen` 保护标签生命周期与文件切换；`diffSideEditor` 复用已有编辑器并在 `ShowContent` 后按需切换语法（工作副本右侧继续使用真实文档语法），`refreshOpenDocumentLanguages` 同步更新关联 Diff 视图；从并排切回统一视图时清理指向已关闭左侧编辑器的 `lastFocused`。 Refs #3297/#3302：`showDiff`/`stepFile` 在切换路径关闭旧编辑器前复用 `clearDiffLinkHover` 清理悬停引用；`loadDiffGrammar` 在同路径刷新期间保留既有 `t.grammar`；`diffSideEditor` 复用视图时同步更新 `e.label` 与 `e.view.SetLabel`；`diffEditor.grammar` 注释已更新为当前应用的语法。 Refs #2651：`stepFile` 在 `fileMenu` 当前不可用（如子仓库 `repo.err != nil`）时提前返回并保留既有 `t.files`，避免临时失败清空后续文件导航；当前状态确认且文件已移出变更时仍更新 `t.files` 并拒绝跳转。",
+  "verification": "从变更列表打开差异，切换并排和统一视图，查找、展开折叠行、跳转差异并忽略空白；逐块暂存及回退，检查确认期间目标变化会拒绝执行，覆盖不同换行格式。 #2793：TestDiffTabFindKeepsTheSelectionWhileTheSideIsEdited 覆盖工作副本侧键入后光标不动及编辑后 Next/Previous 的落点（Linux 无头 + -race + 稳定性计时通过）；原生窗口未执行，verificationStatus 保持 pending。同一测试覆盖在工作副本侧末尾键入后 Next 回绕到左侧首个匹配、Previous 落在右侧最后一个匹配。 #2796：macOS 无头单元测试覆盖 Diff 查找栏空选区直接键入（TestDiffTabFindTypingInFindBar）、折叠/并排/提交差异跳转到工作区文件精确行列与右键/命令面板/F4（TestDiffTabJumpToSourceOpensWorkingFileAtCursorPosition）、Ctrl/Cmd+Hover 下划线、Ctrl/Cmd+Click 跳转到定义（含按需无标签页文档加载）、跳转到定义/实现快捷键与 Ctrl/Cmd+Alt+Click（TestDiffTabCtrlClickAndShortcutsSemanticNavigation），以及 Pane 坐标映射（TestDiffPanesMapLineCoordinates）；macOS/Windows/Linux 原生窗口及 Windows 实机尚未执行，verificationStatus 保持 pending。 Refs #2549：TestDiffTabComparisonDeletedFileJumpToSource 覆盖对比工作区（target == nil）与对比引用（target != nil）中删除文件（Status 含 D）禁用 canJumpToSource/canJumpToSide/右键“跳转到源”/diff.jumpToSource/F4 并与 git.openFile 禁用状态一致，修改文件仍允许跳转到源且保持只读语义导航关闭。 #3297：TestDiffTabAsyncGrammarPreservesEditorStateAndJumpToSource 覆盖统一提交差异与并排差异在异步语法到达后复用现有编辑器并保留光标、选区方向、焦点、滚动位置与 F4 跳转目标（含删除行映射），以及可编辑工作副本右侧保持文档语法、文件类型映射刷新同步到复用视图、切换文件与关闭标签时丢弃过期语法回调；macOS 无头与 -race 通过，原生窗口与 Windows/Linux 未执行，verificationStatus 保持 pending。 Refs #3297/#3302：TestDiffTabStepFileClearsLinkHover、TestDiffTabSamePathGrammarRefreshKeepsCurrentGrammar 与 TestDiffTabReusedEditorUpdatesSideLabel 覆盖切换文件清理悬停链接视图、同路径刷新语法期间保留当前语法防止闪白、以及复用 Diff 编辑器时同步侧边标签（如切换空白模式后 HEAD↔暂存区版本）（macOS 无头 + -race 通过，原生窗口与 Windows/Linux 未执行，verificationStatus 保持 pending）。 #3371：TestDiffOpenFileLandsAtCurrentDifference 覆盖 stepping 到某差异后工具栏“打开文件”在工作文件该差异处落地（已打开编辑器保留既有光标约定不变）；TestDiffFocusHighlight 覆盖当前差异块加深底色，TestDiffFocusReusesPaneDecorations 检查切换焦点零分配，TestDiffTabAliasNonFileMenuAndNestedRepository 覆盖异步符号链接解析后保留光标；TestDiffTabVisualCurrentDifferenceFocus 生成明暗主题、中英文、并排与统一视图截图证据。macOS 无头定向测试、竞态检测及四种截图已核对。原生窗口交互未执行，verificationStatus 保持 pending。",
+  "notes": "有修改块计划时工作副本侧只读；无块计划且关联可编辑文档时才可编辑。 #2793：Diff 查找栏有查询时，在可编辑的工作副本侧键入只刷新标记与计数，不再自动选中第一个匹配（以前会移动光标，下一次键入覆盖匹配）；只有查询或被搜索的侧编辑器变化时才定位匹配，编辑后按 Next 落在聚焦侧光标后的第一个匹配。光标在该侧最后一个匹配之后时，Next/Previous 按两侧合并顺序回绕，不在单侧内回绕。 #2796：diffPane 记录每行旧/新 1-based 行号映射；Diff 视图支持按光标精确行列跳转到工作文件（shortcuts.OpenSelected / 右键菜单 git.jumpToSource / 命令 diff.jumpToSource，保留 git.openFile 返回已有文档光标行为），并在工作区 Diff 编辑器中复用工作台 LSP 语义导航管道实现 Ctrl/Cmd+Hover 悬停下划线、Ctrl/Cmd+Click 跳转到定义、Ctrl/Cmd+Alt+Click 与快捷键跳转到定义/实现（无打开标签页时按需加载 tabless 文档并在关闭 Diff 标签页后释放）。 Refs #2549：`(*diffTab).canJumpToSource` 对所有非独立保存对比的 `Status` 含 `D` 差异统一禁止跳转到源（消除对比工作区时因 `t.commit != \"\"` 放行不存在工作区文件的缺口，并与 `difftab_view.go` 中 `git.openFile` 按钮禁用规则一致）。 #3297：`loadDiffGrammar` 在异步语法到达后通过 `syncDiffSyntax` 原地调用 `editorview.View.SetSyntax` 并以 `grammarGen` 保护标签生命周期与文件切换；`diffSideEditor` 复用已有编辑器并在 `ShowContent` 后按需切换语法（工作副本右侧继续使用真实文档语法），`refreshOpenDocumentLanguages` 同步更新关联 Diff 视图；从并排切回统一视图时清理指向已关闭左侧编辑器的 `lastFocused`。 Refs #3297/#3302：`showDiff`/`stepFile` 在切换路径关闭旧编辑器前复用 `clearDiffLinkHover` 清理悬停引用；`loadDiffGrammar` 在同路径刷新期间保留既有 `t.grammar`；`diffSideEditor` 复用视图时同步更新 `e.label` 与 `e.view.SetLabel`；`diffEditor.grammar` 注释已更新为当前应用的语法。 Refs #2651：`stepFile` 在 `fileMenu` 当前不可用（如子仓库 `repo.err != nil`）时提前返回并保留既有 `t.files`，避免临时失败清空后续文件导航；当前状态确认且文件已移出变更时仍更新 `t.files` 并拒绝跳转。 #3371：当前差异块（step 到达的差异）在并排与统一视图使用更深的底色与 ruler 强调色，焦点底色单独更新，换块时复用行号、注解及字词高亮；切换文件时重置 current 并裁剪越界值；“打开文件”按当前差异定位工作文件，已打开编辑器保留原光标，合并视图行为不变。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -21,7 +21,9 @@
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
       "desktop/internal/workbench/difftab_test.go",
-      "desktop/internal/workbench/difftab_nav_test.go"
+      "desktop/internal/workbench/difftab_nav_test.go",
+      "desktop/internal/workbench/difftab_focus_test.go",
+      "desktop/internal/workbench/difftab_focus_visual_test.go"
     ]
   },
   "windows": {
@@ -39,7 +41,9 @@
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
       "desktop/internal/workbench/difftab_test.go",
-      "desktop/internal/workbench/difftab_nav_test.go"
+      "desktop/internal/workbench/difftab_nav_test.go",
+      "desktop/internal/workbench/difftab_focus_test.go",
+      "desktop/internal/workbench/difftab_focus_visual_test.go"
     ]
   },
   "linux": {
@@ -57,7 +61,9 @@
       "desktop/internal/workbench/diff_find.go",
       "desktop/internal/workbench/gitreview_actions.go",
       "desktop/internal/workbench/difftab_test.go",
-      "desktop/internal/workbench/difftab_nav_test.go"
+      "desktop/internal/workbench/difftab_nav_test.go",
+      "desktop/internal/workbench/difftab_focus_test.go",
+      "desktop/internal/workbench/difftab_focus_visual_test.go"
     ]
   },
   "legacy": {

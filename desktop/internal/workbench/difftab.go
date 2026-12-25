@@ -1399,30 +1399,39 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
-	a.openDiffWorkingFile(p, t, 0, 0, false)
+	e, before := t.activeSide()
+	line, column := a.diffCursorSourceLocation(t, e, before)
+	a.openDiffWorkingFile(p, t, line, column, false)
 }
 
-func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor bool) {
+func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, explicitJump bool) {
 	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	openAt := func(path string) {
-		if jumpToCursor {
-			a.openFileAtPosition(p, path, line, column)
-			return
-		}
-		a.openFile(p, path)
-	}
 	if t.saved != nil && t.saved.title != "" {
+		// Explicit jumps in saved comparisons use their own targets and offsets.
 		_, before := t.activeSide()
 		if path := t.saved.jumpTarget(before); path != "" {
-			openAt(path)
+			a.openFile(p, path)
 		}
 		return
 	}
+	// Open File preserves an existing editor's caret, including an editor found by the
+	// asynchronous alias lookup. Jump to Source always goes to the requested position.
+	openExisting := func(path string) bool {
+		doc := p.docs.byPath(path)
+		if doc == nil || doc.tabless && !doc.dirty() {
+			return false
+		}
+		if explicitJump {
+			a.openFileAtPosition(p, path, line, column)
+		} else {
+			a.openFile(p, path)
+		}
+		return true
+	}
 	path := t.documentPath(p)
-	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
-		openAt(path)
+	if openExisting(path) {
 		return
 	}
 	candidates := t.aliasDocumentCandidates(p)
@@ -1430,7 +1439,7 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 	resolver, hasResolver := a.kernel.(diffAliasResolver)
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	if !trusted || !hasResolver || len(candidates) == 0 || logRemoteSession(owner) != session {
-		openAt(path)
+		a.openFileAtPosition(p, path, line, column)
 		return
 	}
 	t.openFileGen++
@@ -1452,7 +1461,9 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 					a.presentDiff(t)
 				}
 			}
-			openAt(t.documentPath(p))
+			if resolved := t.documentPath(p); !openExisting(resolved) {
+				a.openFileAtPosition(p, resolved, line, column)
+			}
 		}
 	})
 }

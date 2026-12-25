@@ -30,6 +30,9 @@ const (
 	diffRulerWidth = 8
 	// diffTint is the opacity of the background of a changed line.
 	diffTint = 0.16
+	// diffFocusTint is the extra opacity laid over the lines of the difference the user last
+	// stepped to, so the current difference reads darker than the rest (#3371).
+	diffFocusTint = 0.22
 	// diffWordTint is the opacity of the background of the words of a changed line that differ
 	// from the other side, over the line's own tint.
 	diffWordTint = 0.28
@@ -389,6 +392,10 @@ func (a *App) drawDiffEditor(dc *ui.DrawContext, t *diffTab, e *diffEditor, befo
 // side shows no numbers: the gap shows them.
 func (a *App) decorateDiffEditor(t *diffTab, e *diffEditor, before bool) {
 	l, palette := t.layout, a.diffPalette()
+	// Stepping changes one overlay. Rebuilding labels and converting every inline span
+	// to cells on the UI thread would make a step proportional to the whole file.
+	focus, _ := diffFocusHighlight(l, t.current, before, palette)
+	e.view.SetFocusedLineHighlight(focus)
 	if l == nil || (e.decorated == l && e.palette == palette) {
 		return
 	}
@@ -425,6 +432,25 @@ func (a *App) decorateDiffEditor(t *diffTab, e *diffEditor, before bool) {
 		}
 	}
 	v.SetInlineHighlights(words)
+}
+
+// diffFocusHighlight is the deeper tint laid over the lines of the current difference on one
+// side, so the difference the user stepped to reads darker than the rest. It is absent when no
+// difference is current or the side has no line of it.
+func diffFocusHighlight(l *diffLayout, current int, before bool, palette diffPalette) (editorview.LineHighlight, bool) {
+	if l == nil || current < 0 || current >= len(l.fragments) {
+		return editorview.LineHighlight{}, false
+	}
+	f := l.fragments[current]
+	span := f.after
+	if before {
+		span = f.before
+	}
+	color, ok := palette.color(f.kind)
+	if !ok || span.empty() {
+		return editorview.LineHighlight{}, false
+	}
+	return editorview.LineHighlight{StartLine: span.start, EndLine: span.end - 1, Color: color.WithAlpha(diffFocusTint)}, true
 }
 
 // drawDiffGap paints the gap of tab t and declares the controls of the blocks in it. Side by
@@ -485,12 +511,17 @@ func (a *App) drawDiffGap(d *ui.DrawContext, p *project, t *diffTab) {
 		if !ok {
 			continue
 		}
+		focus := i == t.current
+		tint := float32(diffTint)
+		if focus {
+			tint = diffTint + diffFocusTint
+		}
 		if f.before.empty() {
 			canvas.Fill(gfx.Rect{X: r.X, Y: bt, Width: numbers, Height: 1}, color)
 		} else {
-			canvas.Fill(gfx.Rect{X: r.X, Y: bt, Width: numbers, Height: bb - bt}, color.WithAlpha(diffTint))
+			canvas.Fill(gfx.Rect{X: r.X, Y: bt, Width: numbers, Height: bb - bt}, color.WithAlpha(tint))
 		}
-		a.drawDiffBand(canvas, r, x0, x1, bt, bb, at, ab, color)
+		a.drawDiffBand(canvas, r, x0, x1, bt, bb, at, ab, color, focus)
 		a.drawDiffBlockControls(canvas, t, i, f, x0, x1, bt, at, before.LineHeight())
 	}
 	// The numbers of the before side's lines in view, on the cell grid with their right edge on
@@ -519,7 +550,7 @@ func (a *App) drawDiffGap(d *ui.DrawContext, p *project, t *diffTab) {
 // drawDiffBand fills the band that joins a difference across the gap, from the before side's
 // lines from bt to bb at x0 to the after side's from at to ab at x1, and draws its two edges.
 // A side without lines of the difference has its edges meet at the rule where they would be.
-func (a *App) drawDiffBand(canvas *gfx.Canvas, r gfx.Rect, x0, x1, bt, bb, at, ab float32, color gfx.Color) {
+func (a *App) drawDiffBand(canvas *gfx.Canvas, r gfx.Rect, x0, x1, bt, bb, at, ab float32, color gfx.Color, focus bool) {
 	// The path is laid out in the gap's own box, so DrawPath maps it onto the gap one to one.
 	x0, x1 = x0-r.X, x1-r.X
 	bt, bb, at, ab = bt-r.Y, bb-r.Y, at-r.Y, ab-r.Y
@@ -530,12 +561,16 @@ func (a *App) drawDiffBand(canvas *gfx.Canvas, r gfx.Rect, x0, x1, bt, bb, at, a
 	path.LineTo(x1, ab)
 	path.CubicTo(mid, ab, mid, bb, x0, bb)
 	path.Close()
-	canvas.DrawPath(path.Path(r.Width, r.Height), r, gfx.PathStyle{Fill: color.WithAlpha(diffTint)})
+	tint, edgeWidth := float32(diffTint), float32(1)
+	if focus {
+		tint, edgeWidth = diffTint+diffFocusTint, 2
+	}
+	canvas.DrawPath(path.Path(r.Width, r.Height), r, gfx.PathStyle{Fill: color.WithAlpha(tint)})
 	for _, edge := range [2][2]float32{{bt, at}, {bb, ab}} {
 		path = canvas.PathBuilder()
 		path.MoveTo(x0, edge[0])
 		path.CubicTo(mid, edge[0], mid, edge[1], x1, edge[1])
-		canvas.DrawPath(path.Path(r.Width, r.Height), r, gfx.PathStyle{Stroke: color, StrokeWidth: 1})
+		canvas.DrawPath(path.Path(r.Width, r.Height), r, gfx.PathStyle{Stroke: color, StrokeWidth: edgeWidth})
 	}
 }
 
@@ -637,7 +672,7 @@ func (a *App) diffGapClicked(p *project, t *diffTab, part int) {
 // view. A difference that only removed lines is a thin mark where they were.
 func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
 	r, l := d.Rect, t.layout
-	if l == nil || r.Height <= 0 {
+	if l == nil || l.after.lineCount() == 0 || r.Height <= 0 {
 		return
 	}
 	total := float32(l.after.lineCount())
@@ -664,9 +699,17 @@ func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
 				mark(m.span, m.kind)
 			}
 		}
-		return
+	} else {
+		for _, f := range l.fragments {
+			mark(f.after, f.kind)
+		}
 	}
-	for _, f := range l.fragments {
-		mark(f.after, f.kind)
+	// Modified lines already use the accent. Give the current mark the full width of
+	// the ruler so it stays distinct even among changes of the same kind.
+	if t.current >= 0 && t.current < len(l.fragments) {
+		span := l.fragments[t.current].after
+		height := min(r.Height, max(float32(span.end-span.start)*scale, 4))
+		top := min(float32(span.start)*scale, r.Height-height)
+		d.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y + top, Width: r.Width, Height: height}, d.Fade(a.colors.Accent))
 	}
 }
