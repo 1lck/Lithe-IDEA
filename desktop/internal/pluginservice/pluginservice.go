@@ -22,6 +22,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
@@ -142,9 +143,10 @@ type Service struct {
 	virtualHost VirtualDocumentHost
 	providers   *contentProviders
 	// resources are the subscriptions, providers and terminals backends hold.
-	resources   *hostResources
-	workflow    *workflowResources
-	viewRefresh viewRefreshRegistry
+	resources       *hostResources
+	settingsWatches *settingsWatchRegistry
+	workflow        *workflowResources
+	viewRefresh     viewRefreshRegistry
 	// Test result pages live only while the originating backend handles completion.
 	testPages    sync.Map
 	testSequence atomic.Uint64
@@ -193,7 +195,9 @@ type Service struct {
 	// kernel reads what only Core can validate, such as a plugin's grammar.
 	kernel      Kernel
 	nativeTrial []string
-	preferences *store.Store
+	// nativeIsolable is nativeplugin.IsolableSurfaces unless a test needs a host that can do less.
+	nativeIsolable []string
+	preferences    *store.Store
 	// lsMu guards the running plugin-owned language servers backends reach.
 	lsMu          sync.Mutex
 	lsSessions    map[languageKey]*LanguageSession
@@ -273,8 +277,10 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		Credentials:         credentials.Default(),
 		kernel:              kernel,
 		nativeTrial:         nativeTrial(),
+		nativeIsolable:      nativeplugin.IsolableSurfaces(),
 		preferences:         preferences,
 		resources:           newHostResources(),
+		settingsWatches:     newSettingsWatchRegistry(),
 		ledger:              ledger,
 		messages:            newMessageLimiter(),
 		keymapSnapshots:     newKeymapSnapshotStore(),

@@ -832,6 +832,12 @@ func (w *window) content() {
 	if w.model.page == PageLibrary {
 		bottom = 80
 	}
+	if w.model.page == PageProviders && w.model.globalProviders.headShown(w.model) {
+		ui.Part("providersHead")
+		ui.Row().FillWidth().Shrink(0).Justify(ui.Center).PadSides(4, 22, 8, 22).Children(func() {
+			ui.Column().FillWidth().MaxWidth(contentMaxWidth).Children(w.globalProvidersToolbar)
+		})
+	}
 	ui.KeyInt(key)
 	ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Row().FillWidth().Justify(ui.Center).PadSides(4, 22, bottom, 22).Children(func() {

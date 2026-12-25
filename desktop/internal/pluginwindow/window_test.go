@@ -175,6 +175,36 @@ func TestAPluginWindowOutlivesTheTabItWasOpenedFrom(t *testing.T) {
 	f.opened(second)
 }
 
+// A window's plugin is told the look around it, as a tool window's is.
+func TestAPluginWindowIsToldItsLook(t *testing.T) {
+	backend := newTab()
+	f := newFixture(t, nil, backend)
+	look := *f.look
+	look.Plugin.Colors = &core.ThemeSlot{Name: "Dusk"}
+	f.look = &look
+	f.ctrl.Invalidate()
+	_, plugin := f.opened(backend)
+	told := make(chan string, 1)
+	go func() {
+		for {
+			kind, data, _, err := remote.ReadMessage(plugin, nil)
+			if err != nil || kind == remote.KindApplication {
+				told <- string(data)
+				return
+			}
+		}
+	}()
+	f.await("connection", func() bool { return !f.shows("Starting Manager") })
+	select {
+	case message := <-told:
+		if !strings.Contains(message, `"name":"Dusk"`) {
+			t.Fatalf("the plugin was told %q", message)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the plugin was told nothing")
+	}
+}
+
 // A plugin's process that ends leaves its window open and says so.
 func TestAPluginWindowStaysWhenItsProcessEnds(t *testing.T) {
 	backend := newTab()

@@ -554,6 +554,7 @@ func TestSessionsDetailsShowModelsFileAndOpenTheConversation(t *testing.T) {
 		i18n.Shared(i18n.English, "desktop.aiWindow.sessions.detailFile"),
 		"~/.records/alpha/a-1.jsonl",
 		byteSize(session.ReadBytes),
+		i18n.Shared(i18n.English, "desktop.aiWindow.usage.toolUses"),
 	} {
 		if !paints(driver, want) {
 			t.Errorf("the details do not show %q", want)

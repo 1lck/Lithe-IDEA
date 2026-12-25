@@ -95,6 +95,11 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
+		if c := a.activeConversation(); c != nil {
+			if result := c.key(event); result.Handled {
+				return result
+			}
+		}
 		if result := a.chat.ComposerKey(event); result.Handled {
 			return result
 		}
@@ -122,6 +127,9 @@ func (a *App) sessionConfig() app.Config {
 		return pageShortcut(event)
 	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
+		if c := a.activeConversation(); c != nil && c.owns(context.ID) {
+			return c.input(pageText)(context)
+		}
 		input := a.chat.ComposerInput(context.ID, pageText(context))
 		if view := a.focusedTerminal(context.ID); view != nil {
 			view.PlaceComposition(context, input)
@@ -229,6 +237,9 @@ func (a *App) endPaint() {
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
 func (a *App) page() {
+	if c := a.activeConversation(); c != nil {
+		c.beginFrame()
+	}
 	a.prepareShortcutUI()
 	a.shortcutUI.declaring = true
 	defer func() { a.shortcutUI.declaring = false }()

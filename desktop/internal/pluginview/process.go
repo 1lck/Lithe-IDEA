@@ -2,11 +2,13 @@ package pluginview
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
 	"sync"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -38,6 +40,9 @@ type ProcessOptions struct {
 	Go   func(func())
 	// Dark says whether the window paints with a dark palette.
 	Dark func() bool
+	// Theme is what the plugin is told of the look around its picture; asked with each paint.
+	// Without it, or while it has no colors, the plugin only learns whether the look is dark.
+	Theme func() ProcessTheme
 	// Failed records why a view could not open or ended, on any goroutine.
 	Failed func(error)
 	// Closed runs on the window's thread after the plugin closed the window itself. The owner then
@@ -46,6 +51,42 @@ type ProcessOptions struct {
 	// Autofocus gives the plugin the keyboard when it first shows.
 	Autofocus bool
 }
+
+// ProcessFont is a fixed-pitch font as a plugin's process is told of it. An empty family is the
+// system's: a font Lithe brings along is no use to another process.
+type ProcessFont struct {
+	Family string  `json:"family,omitempty"`
+	Size   float32 `json:"size"`
+}
+
+// ProcessTheme is the look a plugin's process is told of. Two of them are the same look when they
+// are equal, so what Colors points to does not change.
+type ProcessTheme struct {
+	Colors     *core.ThemeSlot
+	EditorFont ProcessFont
+}
+
+// The messages a window sends its plugin beside the picture protocol, as the plugin contract has
+// them ("Process views").
+type (
+	processThemeMessage struct {
+		Type       string             `json:"type"`
+		Theme      processThemeColors `json:"theme"`
+		EditorFont ProcessFont        `json:"editorFont"`
+	}
+	processThemeColors struct {
+		Name     string                     `json:"name"`
+		Dark     bool                       `json:"dark"`
+		Colors   map[string]string          `json:"colors"`
+		Origins  map[string]string          `json:"origins"`
+		Tokens   map[string]core.ThemeStyle `json:"tokens"`
+		Semantic map[string]core.ThemeStyle `json:"semantic"`
+	}
+	processVisibilityMessage struct {
+		Type    string `json:"type"`
+		Visible bool   `json:"visible"`
+	}
+)
 
 // Process is one showing of a window body that the plugin draws in its own process. Only the
 // window's thread uses it. It opens with the first Draw and shows, in place of the plugin's
@@ -57,8 +98,19 @@ type Process struct {
 	view   *remoteview.View
 	err    error
 	closed bool
+	// told is what the plugin's window was told last.
+	told processTold
+	// tell is tellLook, made once for every paint.
+	tell func(*ui.DrawContext)
 	// stalled says a view leaves input unanswered; a test answers for it.
 	stalled func(*remoteview.View) bool
+}
+
+// processTold is what the plugin was told on the open connection.
+type processTold struct {
+	// configured says the window has its size, which has to be the first thing it is told.
+	configured, hidden bool
+	theme              ProcessTheme
 }
 
 // processLoad is one opening. The worker leaves its result here, or drops it when the opening was
@@ -87,7 +139,9 @@ func NewProcess(opts ProcessOptions) *Process {
 	if opts.Failed == nil {
 		opts.Failed = func(error) {}
 	}
-	return &Process{opts: opts, stalled: (*remoteview.View).Stalled}
+	v := &Process{opts: opts, stalled: (*remoteview.View).Stalled}
+	v.tell = v.tellLook
+	return v
 }
 
 // Close ends the showing, which closes the plugin's window.
@@ -170,6 +224,7 @@ func (v *Process) take() {
 		return
 	}
 	opts := v.opts
+	v.told = processTold{}
 	v.view = remoteview.New(conn, opts.Title, remoteview.Options{
 		Invalidate: opts.Wake, Post: opts.Post, Autofocus: opts.Autofocus,
 		Appearance: func() app.Appearance {
@@ -255,8 +310,58 @@ func (v *Process) drawView(p Palette, window gfx.Size) {
 			})
 		}
 		ui.Key("process-view")
-		v.view.Box().FillWidth().Grow(1).MinHeight(0)
+		// The view tells the plugin its size as it draws; the look follows on that.
+		v.view.Box().FillWidth().Grow(1).MinHeight(0).DrawOver(v.tell)
 	})
+}
+
+// tellLook tells the plugin what it does not know yet of the look the window paints with.
+func (v *Process) tellLook(*ui.DrawContext) {
+	if v.view == nil {
+		return
+	}
+	v.told.configured = true
+	if v.opts.Theme == nil {
+		return
+	}
+	theme := v.opts.Theme()
+	if theme.Colors == nil || theme == v.told.theme {
+		return
+	}
+	v.told.theme = theme
+	v.send(processThemeMessage{
+		Type: "theme", EditorFont: theme.EditorFont,
+		Theme: processThemeColors{
+			Name: theme.Colors.Name, Dark: theme.Colors.Dark, Colors: theme.Colors.Colors,
+			Origins: theme.Colors.Origins, Tokens: theme.Colors.Tokens, Semantic: theme.Colors.Semantic,
+		},
+	})
+}
+
+// SetVisible tells the plugin when its window goes out of sight and when it comes back. A window
+// is in sight as it opens.
+func (v *Process) SetVisible(visible bool) {
+	if v.view == nil || !v.told.configured || v.told.hidden != visible {
+		return
+	}
+	v.told.hidden = !visible
+	v.send(processVisibilityMessage{Type: "visibility", Visible: visible})
+}
+
+func (v *Process) send(message any) {
+	data, err := json.Marshal(message)
+	if err != nil {
+		v.opts.Failed(err)
+		return
+	}
+	v.view.Send(data)
+}
+
+// Focus gives the plugin the keyboard with the next paint.
+func (v *Process) Focus() {
+	if v.view != nil {
+		v.view.Focus()
+	}
 }
 
 // message declares the text drawn in place of the picture, with a button labeled action that opens

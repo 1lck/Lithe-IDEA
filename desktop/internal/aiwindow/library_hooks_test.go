@@ -344,3 +344,40 @@ func TestBringingInAHookOfAPortableEventKeepsTheEvent(t *testing.T) {
 		t.Fatalf("brought in = %+v", hooks)
 	}
 }
+
+// The hooks stand under the event they run on, in the order a session meets the events and a CLI's
+// own events after them; a row under its heading does not say the event again.
+func TestHooksAreGroupedByTheEventTheyRunOn(t *testing.T) {
+	var l libraryModel
+	for _, hook := range []struct{ id, event string }{
+		{"stop", "Stop"}, {"end-1", "turn-end"}, {"start", "session-start"}, {"after", "after-tool"},
+		{"end-2", "turn-end"}, {"before", "before-tool"}, {"notice", "Notification"}, {"prompt", "prompt-submit"},
+	} {
+		l.view.Library.Hooks = append(l.view.Library.Hooks, agents.LibraryHook{ID: hook.id, Event: hook.event})
+	}
+	if got, want := l.shownKeys(libraryHooks), []string{"start", "prompt", "before", "after", "end-1", "end-2", "notice", "stop"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("hooks in the order %v, want %v", got, want)
+	}
+	if first := l.view.Library.Hooks[0].ID; first != "stop" {
+		t.Fatalf("showing the hooks moved %q to the start of the library", first)
+	}
+	if groups := hookGroups(l.shownHooks()); len(groups) != 7 || len(groups[4].hooks) != 2 {
+		t.Fatalf("groups = %+v", groups)
+	}
+
+	w, driver, source, _ := libraryWindow(t, libraryHooks)
+	addPortableHook(source)
+	w.model.refresh()
+	settle(t, w.model)
+	paint(t, driver)
+	end := i18n.Shared(i18n.English, "desktop.aiWindow.library.hooks.portable.turnEnd")
+	if n := paintedTexts(driver)[end]; n != 1 {
+		t.Fatalf("%q is on the page %d times, want its heading alone", end, n)
+	}
+	// Hooks of one event are one list: no heading, and the named hook says its event.
+	w.model.library.view.Library.Hooks = w.model.library.view.Library.Hooks[len(w.model.library.view.Library.Hooks)-1:]
+	paint(t, driver)
+	if n := paintedTexts(driver)[end]; n != 1 {
+		t.Fatalf("%q is on the page %d times, want the row's tag alone", end, n)
+	}
+}

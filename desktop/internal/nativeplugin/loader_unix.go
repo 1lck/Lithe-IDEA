@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
@@ -94,3 +95,10 @@ func (m module) ownsSymbols(addresses ...uintptr) bool {
 const retainMappedSnapshot = false
 
 func removeSnapshot(name string) error { return os.Remove(name) }
+
+// ownSnapshotDir reports whether only this user can have put something into a directory.
+// The temp directory may belong to everyone.
+func ownSnapshotDir(dir os.FileInfo) bool {
+	info, ok := dir.Sys().(*syscall.Stat_t)
+	return ok && int(info.Uid) == os.Getuid() && dir.Mode().Perm() == 0o700
+}

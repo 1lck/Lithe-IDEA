@@ -90,7 +90,7 @@ func (p *processInstance[S]) restart(usable bool) error {
 	case !usable:
 		p.fault = err
 	case !p.crashes.another():
-		p.fault = fmt.Errorf("nativeplugin: %s keeps ending: %w", p.plugin, err)
+		p.fault = fmt.Errorf("nativeplugin: %s: %w: %w", p.plugin, ErrCrashing, err)
 	default:
 		p.notice = &RestartedError{err}
 		p.replace()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestNativeConsentRenderAndClose(t *testing.T) {
 	source := pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}}
 	v := NewNative(NativeOptions{Host: p, Source: source, Language: i18n.English, Go: func(f func()) { f() }, Wake: inv.Invalidate, Failed: func(err error) { t.Error(err) }})
 	defer v.Close()
-	v.open = func(_ context.Context, opts nativeplugin.Options) (nativeSession, error) {
+	v.open = func(_ context.Context, opts nativeplugin.Options) (nativeplugin.OpenedView, error) {
 		p.opens++
 		if opts.PluginID != source.PluginID || opts.Library != source.View.Library || opts.SHA256 != source.View.SHA256 {
 			t.Fatal("opened a different library than the one displayed")
@@ -103,7 +104,7 @@ func TestNativeInitializeDiagnostic(t *testing.T) {
 				Failed: func(err error) { reports = append(reports, err) },
 			})
 			defer v.Close()
-			v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+			v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) {
 				if tc.openErr != nil {
 					return nil, tc.openErr
 				}
@@ -130,10 +131,36 @@ func TestNativeInitializeDiagnostic(t *testing.T) {
 	}
 }
 
+// A library that starts again in its own process keeps the view: only the log hears of it. What
+// ends the view is logged as far as it is about the process.
+func TestNativeRestartIsNoFailure(t *testing.T) {
+	restarted := &nativeplugin.RestartedError{Err: errors.New("signal")}
+	p := &failedNativeProbe{viewErr: restarted}
+	var reports []error
+	v := NewNative(NativeOptions{
+		Host: p, Go: func(work func()) { work() }, Wake: func() {}, Failed: func(err error) { reports = append(reports, err) },
+		Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel"},
+	})
+	defer v.Close()
+	v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) { return p, nil }
+	v.authorize(pluginservice.NativeOnce)
+	v.frame()
+	v.frame()
+	if p.records != 1 || p.result.Outcome != "finished" || v.failed != "" || v.session == nil || !slices.Equal(reports, []error{restarted, restarted}) {
+		t.Fatalf("restarted: %+v, %q, %v", p.result, v.failed, reports)
+	}
+	unsupported := &nativeplugin.UnsupportedError{Operation: 161}
+	p.viewErr = errors.Join(unsupported, errors.New("private/path"))
+	v.frame()
+	if v.failed != "desktop.nativeView.unsupported" || v.session != nil || !errors.Is(reports[2], unsupported) || strings.Contains(reports[2].Error(), "private") {
+		t.Fatalf("unsupported: %q, %v", v.failed, reports[2])
+	}
+}
+
 func TestNativeLateOpenAfterRevocation(t *testing.T) {
 	p := &nativeProbe{}
 	v := NewNative(NativeOptions{Host: p, Go: func(f func()) { f() }, Wake: func() { t.Fatal("late wake") }})
-	v.open = func(ctx context.Context, _ nativeplugin.Options) (nativeSession, error) {
+	v.open = func(ctx context.Context, _ nativeplugin.Options) (nativeplugin.OpenedView, error) {
 		p.opens++
 		v.Close()
 		if ctx.Err() == nil {

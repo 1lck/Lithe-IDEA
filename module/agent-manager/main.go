@@ -20,15 +20,14 @@ func main() {
 	// The windows' thread is the first one, which the system's text and image services want.
 	runtime.LockOSThread()
 	state := flag.String("state", "", "directory for everything the plugin keeps")
-	readSessions := flag.Bool("read-sessions", false, "let the agent plugins read their recorded sessions")
 	flag.Parse()
-	if err := run(*state, *readSessions); err != nil {
+	if err := run(*state); err != nil {
 		fmt.Fprintln(os.Stderr, "agent-manager:", err)
 		os.Exit(1)
 	}
 }
 
-func run(state string, readSessions bool) error {
+func run(state string) error {
 	if state == "" {
 		return fmt.Errorf("-state is required")
 	}
@@ -38,13 +37,15 @@ func run(state string, readSessions bool) error {
 	if !carryChannels(backend.Handle().Host()) {
 		return fmt.Errorf("the library was in use before its channels were installed")
 	}
-	m, err := newModule(backend, guest, state, readSessions)
+	m, err := newModule(backend, guest, state)
 	if err != nil {
 		return err
 	}
 	if err := errors.Join(
 		backend.Function(openFunction, m.openWindow),
 		backend.Function(conversationsFunction, m.openConversations),
+		backend.Function(generateFunction, m.generateText),
+		backend.Function(commitGenerateFunction, m.generateCommitMessage),
 	); err != nil {
 		return err
 	}

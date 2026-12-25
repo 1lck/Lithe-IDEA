@@ -312,14 +312,12 @@ func markSnapshot(name string) error {
 	return nil
 }
 
-// SweepSnapshots deletes the snapshots finished processes had to leave behind on
-// systems that keep a mapped file. Call it once at startup, off the UI thread.
-// An error names what stayed, for example because another client still maps it;
-// the next start tries again, and loading does not depend on it.
+// SweepSnapshots deletes the snapshots that earlier runs left behind: those their plugin
+// processes loaded, and on Windows also those Lithe itself mapped. Call it once at startup,
+// off the UI thread. An error names what stayed, for example because another client still
+// maps it; the next start tries again, and loading does not depend on it. A client that is
+// still running makes a new copy when it needs one.
 func SweepSnapshots() error {
-	if !retainMappedSnapshot {
-		return nil
-	}
 	roots, err := snapshotRoots()
 	if err != nil {
 		return err
@@ -357,7 +355,7 @@ func sweepSnapshots(roots []string, before time.Time) error {
 
 func sweepSnapshot(dir string, before time.Time) error {
 	info, err := os.Lstat(dir)
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && (!info.IsDir() || !info.ModTime().Before(before))) {
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && (!info.IsDir() || !info.ModTime().Before(before) || !ownSnapshotDir(info))) {
 		return nil
 	}
 	if err != nil {

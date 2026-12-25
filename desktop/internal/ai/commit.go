@@ -176,6 +176,23 @@ func (c *Client) DecodeCommitMessage(ctx context.Context, protocol string, respo
 // ErrStale reports that the staged changes moved while the message was generated.
 var ErrStale = errors.New("staged changes changed")
 
+// DraftCommitMessage plans, sends and decodes one commit message for pre-captured evidence
+// files using provider. Answers over 2 MiB are refused before decoding.
+func DraftCommitMessage(ctx context.Context, k Kernel, provider Provider, options CommitOptions, files []EvidenceFile) (string, error) {
+	plan, err := k.PlanCommit(ctx, provider.plan(), options, files)
+	if err != nil {
+		return "", err
+	}
+	answer, err := post(ctx, provider, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
+	if err != nil {
+		return "", err
+	}
+	if !json.Valid(answer) {
+		return "", errors.New("AI_COMMIT_INVALID_RESPONSE")
+	}
+	return k.DecodeCommitMessage(ctx, provider.Protocol, answer, options.IncludeBody)
+}
+
 // GenerateCommitMessage generates a message for the staged files of repositories with the
 // provider selection names: it captures the evidence, plans and sends the request,
 // decodes the answer and checks that the staged changes did not move meanwhile. It returns the
@@ -190,18 +207,7 @@ func GenerateCommitMessage(ctx context.Context, k Kernel, repositories []Context
 	if err != nil {
 		return "", "", err
 	}
-	plan, err := k.PlanCommit(ctx, provider.plan(), options, evidence.Files)
-	if err != nil {
-		return "", "", err
-	}
-	answer, err := post(ctx, provider, plan.URL, headers(provider.Protocol, provider.Authentication, provider.APIKey), plan.Body)
-	if err != nil {
-		return "", "", err
-	}
-	if !json.Valid(answer) {
-		return "", "", errors.New("AI_COMMIT_INVALID_RESPONSE")
-	}
-	message, err = k.DecodeCommitMessage(ctx, provider.Protocol, answer, options.IncludeBody)
+	message, err = DraftCommitMessage(ctx, k, provider, options, evidence.Files)
 	if err != nil {
 		return "", "", err
 	}

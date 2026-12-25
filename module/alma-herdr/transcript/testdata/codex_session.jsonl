@@ -1,0 +1,15 @@
+{"type":"session_meta","timestamp":"2026-12-20T11:00:00.000Z","payload":{"id":"codex-sess-01","cwd":"/work/codex-app","git":{"branch":"main"}}}
+{"type":"turn_context","timestamp":"2026-12-20T11:00:01.000Z","payload":{"model":"gpt-5.3-codex","effort":"high","cwd":"/work/codex-app"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:02.000Z","payload":{"id":"m-sys-1","type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for /work/codex-app\nFollow conventions."}]}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:02.500Z","payload":{"id":"m-ctx-1","type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>\n<cwd>/work/codex-app</cwd>\n</environment_context>"}]}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:03.000Z","payload":{"id":"m-u1","type":"message","role":"user","content":[{"type":"input_text","text":"Add retry backoff to the HTTP client."}]}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:05.000Z","payload":{"id":"r-1","type":"reasoning","summary":[{"text":"Inspecting client.go before editing the retry loop."}]}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:06.000Z","payload":{"id":"fc-1","type":"function_call","call_id":"call-cmd-1","name":"exec_command","arguments":"{\"cmd\":\"rg -n retry client.go\",\"workdir\":\"/work/codex-app\"}"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:07.000Z","payload":{"type":"function_call_output","call_id":"call-cmd-1","output":"{\"output\":\"client.go:42:func retry() error\",\"metadata\":{\"exit_code\":0}}"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:09.000Z","payload":{"id":"cc-1","type":"custom_tool_call","call_id":"call-patch-1","name":"apply_patch","input":"*** Begin Patch\n*** Update File: client.go\n@@\n func retry() error {\n-\treturn nil\n+\treturn backoff(3)\n }\n*** End Patch"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:10.000Z","payload":{"type":"custom_tool_call_output","call_id":"call-patch-1","output":"Success. Updated the following files:\nM client.go"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:12.000Z","payload":{"id":"m-guard","type":"message","role":"assistant","content":[{"type":"output_text","text":"```json\n{\"risk_level\":\"low\",\"outcome\":\"allow\",\"rationale\":\"safe edit\"}\n```"}]}}
+{"type":"compacted","timestamp":"2026-12-20T11:00:13.000Z","payload":{"id":"cmp-1"}}
+{"type":"response_item","timestamp":"2026-12-20T11:00:14.000Z","payload":{"id":"m-a1","type":"message","role":"assistant","content":[{"type":"output_text","text":"Added exponential backoff in `client.go`.<oai-mem-citation>mem:1</oai-mem-citation>"}]}}
+{"type":"event_msg","timestamp":"2026-12-20T11:00:15.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":61400}}}}
+{"type":"event_msg","timestamp":"2026-12-20T11:00:16.000Z","payload":{"type":"turn_aborted"}}

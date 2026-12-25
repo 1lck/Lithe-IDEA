@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
@@ -30,6 +31,7 @@ type processFixture struct {
 	opens    int
 	restarts int
 	closes   int
+	theme    ProcessTheme
 	// drawn says the page declares the view: the window paints once before the test is ready.
 	drawn bool
 	open  func(ctx context.Context) (io.ReadWriteCloser, error)
@@ -49,6 +51,7 @@ func newProcessFixture(t *testing.T, protocol uint32, open func(context.Context)
 		Post:    func(fn func()) { f.posted <- fn },
 		Go:      func(work func()) { work() },
 		Dark:    func() bool { return false },
+		Theme:   func() ProcessTheme { return f.theme },
 		Failed:  func(err error) { f.failures <- err },
 		Closed:  func() { f.closes++ },
 	})
@@ -92,22 +95,33 @@ func (f *processFixture) mustShow(text string) {
 	}
 }
 
-// guest is the plugin's end of one connection. It reads whatever the host says.
+// guest is the plugin's end of one connection. It reads whatever the host says and keeps, in
+// heard, the sizes and the messages it is sent.
 type guest struct {
-	t    *testing.T
-	conn net.Conn
-	gone chan struct{}
-	once sync.Once
+	t     *testing.T
+	conn  net.Conn
+	gone  chan struct{}
+	heard chan heard
+	once  sync.Once
+}
+
+type heard struct {
+	kind remote.Kind
+	data string
 }
 
 func newGuest(t *testing.T) (*guest, net.Conn) {
 	host, conn := net.Pipe()
-	g := &guest{t: t, conn: conn, gone: make(chan struct{})}
+	g := &guest{t: t, conn: conn, gone: make(chan struct{}), heard: make(chan heard, 64)}
 	go func() {
 		defer close(g.gone)
 		for {
-			if _, _, _, err := remote.ReadMessage(conn, nil); err != nil {
+			kind, data, _, err := remote.ReadMessage(conn, nil)
+			if err != nil {
 				return
+			}
+			if kind == remote.KindConfigure || kind == remote.KindApplication {
+				g.heard <- heard{kind, string(data)}
 			}
 		}
 	}()
@@ -125,6 +139,19 @@ func (g *guest) say(kind remote.Kind, value any) {
 	}
 	if err != nil {
 		g.t.Fatal(err)
+	}
+}
+
+// hears waits for the next of what heard keeps, which has to be a message the host application sent.
+func (g *guest) hears(message string) {
+	g.t.Helper()
+	select {
+	case next := <-g.heard:
+		if next.kind != remote.KindApplication || next.data != message {
+			g.t.Fatalf("heard %d %s, not %s", next.kind, next.data, message)
+		}
+	case <-time.After(10 * time.Second):
+		g.t.Fatalf("heard nothing, not %s", message)
 	}
 }
 
@@ -171,6 +198,68 @@ func TestAProcessViewThatDiesWaitsForTheUser(t *testing.T) {
 	}
 	f.view.Close()
 	guests[1].left()
+}
+
+// A plugin is told the look of the window right after its size, again when the look changed, and
+// when its window goes out of sight and comes back.
+func TestAProcessViewTellsThePluginItsSurroundings(t *testing.T) {
+	var guests []*guest
+	f := newProcessFixture(t, remote.Protocol, nil)
+	f.open = func(context.Context) (io.ReadWriteCloser, error) {
+		g, host := newGuest(t)
+		guests = append(guests, g)
+		return host, nil
+	}
+	theme := func(name string, size float32) ProcessTheme {
+		return ProcessTheme{
+			Colors: &core.ThemeSlot{
+				ID: "custom:" + name, Name: name, Dark: true,
+				Colors: map[string]string{"ui.text": "#112233"}, Origins: map[string]string{"ui.text": "default"},
+				Tokens: map[string]core.ThemeStyle{"comment": {Foreground: "#445566"}}, Semantic: map[string]core.ThemeStyle{},
+			},
+			EditorFont: ProcessFont{Family: "Menlo", Size: size},
+		}
+	}
+	message := func(name, size string) string {
+		return `{"type":"theme","theme":{"name":"` + name + `","dark":true,"colors":{"ui.text":"#112233"},"origins":{"ui.text":"default"},` +
+			`"tokens":{"comment":{"foreground":"#445566","fontStyle":"","setsFontStyle":false}},"semantic":{}},"editorFont":{"family":"Menlo","size":` + size + `}}`
+	}
+	f.view.SetVisible(false) // nobody to tell yet
+	f.theme = theme("Night", 13)
+	f.repaint()
+	f.repaint()
+	g := guests[0]
+	if first := <-g.heard; first.kind != remote.KindConfigure {
+		t.Fatalf("the plugin was first told %s", first.data)
+	}
+	g.hears(message("Night", "13"))
+
+	f.repaint()
+	f.theme.EditorFont.Size = 15
+	f.repaint()
+	g.hears(message("Night", "15"))
+	f.theme = theme("Dusk", 15)
+	f.repaint()
+	g.hears(message("Dusk", "15"))
+
+	f.view.SetVisible(true)
+	f.view.SetVisible(false)
+	f.view.SetVisible(false)
+	g.hears(`{"type":"visibility","visible":false}`)
+	f.view.SetVisible(true)
+	g.hears(`{"type":"visibility","visible":true}`)
+
+	// Another process knows nothing of what the first was told, and is in sight.
+	f.view.SetVisible(false)
+	f.view.open(nil)
+	f.repaint()
+	f.repaint()
+	if first := <-guests[1].heard; first.kind != remote.KindConfigure {
+		t.Fatalf("the second plugin was first told %s", first.data)
+	}
+	guests[1].hears(message("Dusk", "15"))
+	f.view.SetVisible(false)
+	guests[1].hears(`{"type":"visibility","visible":false}`)
 }
 
 // A view that could not open says why in the plugin's words, and tries again when asked.

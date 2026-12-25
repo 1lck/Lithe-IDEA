@@ -213,7 +213,7 @@ func TestToolchainProviderQueriesThroughSharedBackendAndReobservesSources(t *tes
 
 	manifest := json.RawMessage(toolchainProviderFixtureManifest)
 	installed := filepath.Join(plugins, toolchainFixturePlugin, "1.0.0")
-	state := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, "1.0.0")
+	state := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 	home := t.TempDir()
 	for _, directory := range []string{installed, state, filepath.Join(home, "bin")} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -337,7 +337,7 @@ func TestToolchainProviderQueriesTheInstalledVersionAfterUpgrade(t *testing.T) {
 	install := func(version string) string {
 		t.Helper()
 		packageDir := filepath.Join(plugins, toolchainFixturePlugin, version)
-		stateDir := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, version)
+		stateDir := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 		home := t.TempDir()
 		for _, path := range []string{packageDir, stateDir, filepath.Join(home, "bin")} {
 			if err := os.MkdirAll(path, 0o700); err != nil {
@@ -532,7 +532,7 @@ func TestToolchainProviderVersion1AdmissionNegotiationAndErrorCodes(t *testing.T
 		manifest := json.RawMessage(manifestText)
 
 		installed := filepath.Join(plugins, toolchainFixturePlugin, "1.0.0")
-		state := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, "1.0.0")
+		state := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 		home := t.TempDir()
 		for _, directory := range []string{installed, state, filepath.Join(home, "bin")} {
 			if err := os.MkdirAll(directory, 0o700); err != nil {

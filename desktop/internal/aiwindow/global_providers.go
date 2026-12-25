@@ -174,6 +174,8 @@ type globalProviderDialog struct {
 	testingModels  bool
 	modelResults   map[string]ai.ProbeOutcome
 	modelsSummary  string
+	// fetched is how the last fetch changed the list of models, nil until one is made.
+	fetched *modelsFetched
 
 	// Secondary collapsible `>` sections.
 	advancedOpen      bool
@@ -1192,7 +1194,7 @@ func (m *Model) fetchGlobalProviderModels() {
 	}
 	d.probeSeq++
 	seq := d.probeSeq
-	d.fetchingModels, d.problem = true, ""
+	d.fetchingModels, d.problem, d.fetched = true, "", nil
 	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchModels")
@@ -1232,10 +1234,42 @@ func (m *Model) fetchGlobalProviderModels() {
 					Selected:      selectedBefore[item.ID],
 				})
 			}
+			cur.fetched = compareModels(cur.models, next)
 			cur.models = next
 			m.refreshGlobalDialogFamilies()
 		})
 	})
+}
+
+// modelsFetched is what a fetch of a provider's models changed: how many it lists, whether there was
+// a list before it, and how many models are new to that list or gone from it.
+type modelsFetched struct {
+	total, added, gone int
+	first              bool
+}
+
+// compareModels says how next, the models a provider lists now, differs from the list before it.
+func compareModels(before, next []agents.GlobalModel) *modelsFetched {
+	ids := func(models []agents.GlobalModel) map[string]bool {
+		set := make(map[string]bool, len(models))
+		for _, model := range models {
+			set[model.ID] = true
+		}
+		return set
+	}
+	old, now := ids(before), ids(next)
+	f := &modelsFetched{total: len(now), first: len(before) == 0}
+	for id := range now {
+		if !old[id] {
+			f.added++
+		}
+	}
+	for id := range old {
+		if !now[id] {
+			f.gone++
+		}
+	}
+	return f
 }
 
 // globalModelEndpoint is the endpoint a model of modelProtocol is probed against: its own

@@ -572,7 +572,7 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 	if client != nil && !client.Closed() {
 		return client, nil
 	}
-	state := filepath.Join(pluginpkg.VersionStateRoot(pluginRoot, window.PluginID, window.Version), "vcs", workspaceDigest(root))
+	state := filepath.Join(pluginpkg.StateRoot(pluginRoot, window.PluginID), "vcs", workspaceDigest(root))
 	workspaceState := filepath.Join(state, "workspace")
 	temporaryDirectory := filepath.Join(state, "tmp")
 	for _, directory := range []string{state, workspaceState, temporaryDirectory} {

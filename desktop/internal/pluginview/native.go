@@ -3,6 +3,7 @@ package pluginview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -57,12 +58,6 @@ func NativeFailureContext(ctx context.Context, err error) context.Context {
 	return ctx
 }
 
-type nativeSession interface {
-	View() error
-	Find() bool
-	Close() error
-}
-
 // One mailbox per consent. Retirement and publication are serialized even
 // when the window disappears and will never paint to collect a late result.
 type nativeLoad struct {
@@ -73,25 +68,25 @@ type nativeLoad struct {
 	ready    bool
 	remember func()
 	persist  func() error
-	session  nativeSession
+	session  nativeplugin.OpenedView
 	err      error
 }
 
 // Native is a single showing of one surface. Only the UI thread owns mounted
 // sessions. Background workers see the immutable options and their mailbox.
 type Native struct {
-	opts                    NativeOptions
-	key                     string
-	load                    *nativeLoad
-	session                 nativeSession
-	checked, failed, closed bool
-	isolated                bool // failed because the library may not run in this process
-	paused                  bool // not opened because the plugin crashed Lithe repeatedly
-	consentOpen, dismissed  bool
-	copied                  string
-	consentScrolls          [2]consentScroll
-	consentScrollHandlers   [2]ui.Handlers
-	open                    func(context.Context, nativeplugin.Options) (nativeSession, error)
+	opts                   NativeOptions
+	key                    string
+	load                   *nativeLoad
+	session                nativeplugin.OpenedView
+	checked, closed        bool
+	failed                 string // why it is not shown: the ID of the text that says so
+	paused                 bool   // not opened because the plugin crashed Lithe repeatedly
+	consentOpen, dismissed bool
+	copied                 string
+	consentScrolls         [2]consentScroll
+	consentScrollHandlers  [2]ui.Handlers
+	open                   func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error)
 }
 
 var nativeSequence atomic.Uint64
@@ -103,9 +98,7 @@ func NewNative(opts NativeOptions) *Native {
 	if opts.Go == nil {
 		opts.Go = func(work func()) { go work() }
 	}
-	v := &Native{opts: opts, key: "native-consent:" + strconv.FormatUint(nativeSequence.Add(1), 10), consentOpen: true, open: func(ctx context.Context, o nativeplugin.Options) (nativeSession, error) {
-		return nativeplugin.Open(ctx, o)
-	}}
+	v := &Native{opts: opts, key: "native-consent:" + strconv.FormatUint(nativeSequence.Add(1), 10), consentOpen: true, open: nativeplugin.OpenView}
 	for i := range v.consentScrollHandlers {
 		i := i
 		v.consentScrollHandlers[i].Pointer = func(event gfx.PointerEvent) gfx.EventResult { return v.consentScrollPointer(i, event) }
@@ -124,7 +117,7 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 	o := v.opts
 	ctx, cancel := context.WithCancel(o.Context)
 	load := &nativeLoad{ctx: ctx, cancel: cancel, attempt: core.StartPluginAttempt(o.Source.PluginID, core.OperationNativeViewOpen, "")}
-	v.load, v.failed, v.isolated, v.paused = load, false, false, false
+	v.load, v.failed, v.paused = load, "", false
 	v.consentOpen, v.dismissed, v.copied = false, false, ""
 	v.resetConsentScrolls()
 	o.Go(func() {
@@ -139,7 +132,7 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 		if err == nil {
 			admission, err = o.Host.ResolveNative(ctx, o.Source, mode)
 		}
-		var session nativeSession
+		var session nativeplugin.OpenedView
 		if err == nil && ctx.Err() == nil {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
@@ -165,7 +158,7 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 	})
 }
 
-func (v *Native) dispose(session nativeSession) {
+func (v *Native) dispose(session nativeplugin.OpenedView) {
 	if session != nil {
 		if err := session.Close(); err != nil {
 			v.opts.Failed(errors.New("native view close failed"))
@@ -203,9 +196,9 @@ func (v *Native) frame() {
 		return
 	}
 	if v.session != nil {
-		if err := v.session.View(); err != nil {
-			v.opts.Failed(errors.New("native view draw failed"))
-			v.failed = true
+		if err := v.view(); err != nil {
+			v.opts.Failed(drawFailure(err))
+			v.failed = failureText(err)
 			v.retire()
 			v.consentOpen, v.dismissed, v.copied = true, false, ""
 		}
@@ -235,10 +228,10 @@ func (v *Native) frame() {
 	stage := core.StageResolve
 	switch {
 	case err == nil:
-		stage, err = core.StageInitialize, v.session.View()
+		stage, err = core.StageInitialize, v.view()
 	case errors.Is(err, nativeplugin.ErrLaunch):
 		stage = core.StageLaunch
-	case errors.Is(err, nativeplugin.ErrEntry):
+	case nativeplugin.IsInitialization(err): // in a process of its own that is over before the first frame
 		stage = core.StageInitialize
 	}
 	if err == nil && load.remember != nil {
@@ -275,11 +268,48 @@ func (v *Native) frame() {
 		return
 	}
 	if err != nil {
-		v.failed, v.isolated = true, errors.Is(err, nativeplugin.ErrIsolated)
+		v.failed = failureText(err)
 		reopen()
 		v.retire()
 		v.opts.Wake()
 	}
+}
+
+// view draws the session. Whether its library had to start again is for the log only.
+func (v *Native) view() error {
+	err := v.session.View()
+	if restarted, ok := errors.AsType[*nativeplugin.RestartedError](err); ok {
+		if v.opts.Failed != nil {
+			v.opts.Failed(restarted)
+		}
+		return nil
+	}
+	return err
+}
+
+// drawFailure is what the log may have of a view that ended: what is known about its process,
+// if it had one, and nothing that the plugin wrote.
+func drawFailure(err error) error {
+	if process, ok := errors.AsType[*nativeplugin.ProcessError](err); ok {
+		return fmt.Errorf("native view draw failed: %w", process)
+	}
+	if unsupported, ok := errors.AsType[*nativeplugin.UnsupportedError](err); ok {
+		return fmt.Errorf("native view draw failed: %w", unsupported)
+	}
+	return errors.New("native view draw failed")
+}
+
+func failureText(err error) string {
+	unsupported := (*nativeplugin.UnsupportedError)(nil)
+	switch {
+	case errors.Is(err, nativeplugin.ErrIsolated):
+		return "desktop.nativeView.isolated"
+	case errors.As(err, &unsupported):
+		return "desktop.nativeView.unsupported"
+	case errors.Is(err, nativeplugin.ErrCrashing):
+		return "desktop.nativeView.crashing"
+	}
+	return "desktop.nativeView.failed"
 }
 
 // Find asks the showing view to reveal its own find field, if it has one.

@@ -116,14 +116,14 @@ Agent 的名称、图标、会话目录等信息写在扩展声明的 `data` 里
 
 #### 还缺的通用能力
 
-搬对话窗口时发现下面这些事插件还做不到。现在模块里对应的按钮没有反应，只记一条日志；切换前必须补齐。
+模块已接入编辑器标签、主题和可见性。每个标签只持有对话的显示窗口，不拥有会话，避免关标签时结束 CLI。`TestConversationsInEditorTabs` 用两个对话验证输入隔离与关闭后回到侧栏。下表其余能力在切换前仍要补齐。
 
 | 能力 | 现在的情况 | AI 以外的用途 |
 | --- | --- | --- |
-| **编辑器标签里的进程界面**（API-13） | 插件进程只能画工具窗口和独立窗口。对话要能在标签里打开，而且同时开几个 | 接口调试、数据库表各占一个标签 |
-| **主题颜色和等宽字体**（API-13） | 插件只知道明暗，用户换了主题后颜色对不上 | 任何自己画界面的插件 |
+| **编辑器标签里的进程界面**（API-13） | 模块已接入。一个视图可以开多个标签，用 `key` 区分 | 接口调试、数据库表各占一个标签 |
+| **主题颜色和等宽字体**（API-13） | 模块已接入。窗口打开后和主题变化时，Lithe 把颜色和编辑器字体发给插件 | 任何自己画界面的插件 |
 | **工具窗口头部**（API-13） | Lithe 画一行标题，插件又画一行按钮，占两行 | 任何按钮多的工具窗口 |
-| **工具窗口的提醒圆点**（API-13） | 插件不能提示“有内容要看” | 测试失败、任务完成 |
+| **提醒圆点**（API-13） | 插件不能在工具窗口按钮和编辑器标签上提示“有内容要看” | 测试失败、任务完成 |
 | **打开设置、插件设置和插件市场** | 没有接口 | 提示用户补一项配置 |
 | **请求信任工作区**（API-05） | 能读到是否信任，不能请用户确认 | 任何要执行项目代码的插件 |
 | **打开另一个文件夹** | 没有接口 | 项目模板、克隆工具 |
@@ -176,15 +176,16 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 - **模块按整个窗口的坐标绘制**，再按宿主给的区域留出边距。这样菜单可以伸到工具窗口外面。页面忽略这个区域时，内容会被裁掉。
 - **剪贴板和文件面板经宿主处理。** 有些系统只允许当前窗口所在的进程使用剪贴板。
 - **随包字体要在两个进程里都注册**，否则模块量出的文字宽度和宿主画出的不一致。
-- **每个窗口一条连接，一个进程可以有多个窗口。** 正式的模块同时有工具窗口和管理窗口。各用各的连接，关掉一个或其中一个出错都不影响其他窗口。编辑器标签还不能由插件进程绘制，模块需要时再补。
+- **每个窗口一条连接，一个进程可以有多个窗口。** 正式的模块同时有工具窗口和管理窗口。各用各的连接，关掉一个或其中一个出错都不影响其他窗口。编辑器标签也是这样，每个标签一条连接。
 
 ### 6. 安全底线由谁保证
 
-现在有几条底线由 Core 强制执行：只运行用户自己安装和登录的官方 CLI，不读凭据，不改请求去向，不冒充别的客户端，读会话记录前先征得同意。**搬走以后，Core 不能再替用户保证这些。**
+现在有几条底线由 Core 强制执行：只运行用户自己安装和登录的官方 CLI，不读凭据，不改请求去向，不冒充别的客户端。**搬走以后，Core 不能再替用户保证这些。**
 
 - Lithe Agent Manager 自己继续执行全部底线，相关测试一起搬过去。
 - Agent 插件要遵守的部分写进接入协议，并放进一致性测试。
 - 第三方 AI 模块由它的作者负责。安装确认里要写明：这个插件能启动程序，并能与哪些插件通信。
+- 安装 AI 模块与对应 Agent 插件后，默认直接允许读取本地会话记录与用量，不再在设置里额外加一层 `readSessions` 授权开关（2026-12-25 维护者确认）。
 
 安装确认只能提醒用户，挡不住恶意插件。插件后端本来就是以用户身份运行的程序，这一点和现在相同。
 
@@ -192,11 +193,11 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 
 | 功能 | 搬迁后 |
 | --- | --- |
-| 生成提交说明 | 模块通过提交面板扩展添加按钮 |
-| 行内编辑 | 模块注册编辑器动作，用自己的界面展示差异，确认后调用 `editor/applyEdits` |
-| 其他插件调用的 `ai/generate`（API-34） | 改成模块导出的函数，走现有的插件间调用 |
-| “IDE 连接”里的会话搜索 | “IDE 连接”支持插件提供工具，由模块提供这一项 |
-| Git 过滤敏感文件的规则 | 与 AI 无关，从 `ai` crate 移到 `git` crate |
+| 生成提交说明 | 模块通过提交面板扩展（API-42 `commit.generate`）添加按钮（已合入 [#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)） |
+| 行内编辑 | 保留在编辑器侧，通过弱依赖接口（配置/声明式的通用能力探测，按需调用插件导出的 `ai.generate` v1）触发；未安装提供者插件时不显示入口，宿主对具体插件零依赖（2026-12-25 维护者确认） |
+| 其他插件调用的 `ai/generate`（API-34） | 改成模块导出的函数 `ai.generate`（v1），走现有的插件间调用（已合入 [#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)） |
+| 会话搜索（MCP） | 由 AI 模块自带 MCP 入口提供，宿主“IDE 连接”不新增插件 MCP 协议；切换时直接从 Core `ide-host` 和桌面端删除 `lithe_sessions_search` / `lithe_sessions_read`（2026-12-25 维护者确认） |
+| Git 过滤敏感文件与差异预算规则 | 与 AI 无关，均已迁入 `lithe-core-rules`，`lithe-git` 对 `lithe-ai` 零依赖（已合入 Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)） |
 
 ### 8. 分步骤，一次切换
 
@@ -208,7 +209,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 通用能力 | 第 4 节的各项，四种语言的 SDK 同步支持 | 全部合入 |
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
-| 搬完其余功能 | 对话窗口、提交说明、行内编辑、文本生成、会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。模块已能在工具窗口里提供对话，用真实的模块进程、示例 Agent 插件和模拟的 CLI 测过流式回复、权限确认、停止和重新打开。下一步补第 4 节还缺的通用能力 |
+| 搬完其余功能 | 对话窗口、编辑器标签、提交说明、`ai.generate` 导出、模块自带 MCP 会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口、编辑器标签、提交说明生成与 `ai.generate` 导出均已合入（[#3507](https://github.com/1lck/Lithe-IDEA/pull/3507)、[#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)）；`${stateDir}` 跨更新保留与 `tool` 安装器已合入（Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)、桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516)）；`lithe-git` 已彻底断开 `lithe-ai`（Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)）。剩余：Agent 接入协议收尾（CLI 自管与 `cli/status`/`cli/update`）、模块自带 MCP 入口、行内编辑弱依赖接口与五个 Agent 插件适配 |
 | 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 未开始 |
 
 通用能力分别在这些 PR 里：
@@ -220,7 +221,9 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) |
 | 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405)，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) |
 | 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406)，Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148)，桌面端 [#3490](https://github.com/1lck/Lithe-IDEA/pull/3490) |
+| 编辑器标签里的进程界面、主题颜色和等宽字体 | Core [#416](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/416)，桌面端 [#3507](https://github.com/1lck/Lithe-IDEA/pull/3507) |
 | 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408)，桌面端 [#3487](https://github.com/1lck/Lithe-IDEA/pull/3487) |
+| `${stateDir}` 跨更新保留与 `tool` 命令安装器 | Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)，桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516) |
 
 做正式模块时又发现两处通用能力要补，都在切换前完成：
 

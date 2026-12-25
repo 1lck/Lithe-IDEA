@@ -40,7 +40,6 @@ const (
 	procBeginClose = C.PROC_BEGIN_CLOSE
 	procSync       = C.PROC_SYNC
 	procReplay     = C.PROC_REPLAY
-	procWidgets    = C.PROC_WIDGETS
 
 	procTaken     = C.PROC_TAKEN
 	procInput     = C.PROC_INPUT
@@ -50,7 +49,6 @@ const (
 	procImage     = C.PROC_IMAGE
 	procImageGone = C.PROC_IMAGE_GONE
 	procMeasure   = C.PROC_MEASURE
-	procPage      = C.PROC_PAGE
 
 	procPaintRect   = C.PROC_PAINT_RECT
 	procPaintClip   = C.PROC_PAINT_CLIP

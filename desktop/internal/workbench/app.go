@@ -44,6 +44,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
@@ -720,6 +721,7 @@ const (
 // keeps the pointer it started for and its result is dropped once a.project is a
 // different one (see App.background).
 type project struct {
+	conversation conversationPage
 	// nativeConfigID is a monotonic session identifier for build native config snapshots.
 	nativeConfigID uint64
 	// standalone owns documents and opt-in terminals; root is a location, never a workspace.
@@ -818,6 +820,8 @@ type project struct {
 	tasks backgroundTasksState
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
 	pluginViewTabs pluginViewTabSet
+	// Tool buttons outlive their bodies, including while the panel is hidden.
+	toolBadges map[*pluginservice.ToolWindow]*pluginservice.ViewBadge
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).
@@ -1300,12 +1304,14 @@ type App struct {
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log and AI management windows read from their own threads: the
+	// shared is what the log, AI management and plugin windows read from their own threads: the
 	// language and the look of the frame last painted.
 	shared struct {
 		text     atomic.Pointer[i18n.Messages]
 		language atomic.Uint32
 		dark     atomic.Bool
+		// editorFont is the code editor's font as the plugins' processes are told of it (applyFonts).
+		editorFont atomic.Pointer[pluginview.ProcessFont]
 	}
 }
 
@@ -2399,7 +2405,15 @@ func (a *App) disposeProject(p *project) {
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
 	p.closeProcessViews(nil)
+	if p.conversation != nil {
+		p.conversation.close()
+		p.conversation = nil
+	}
 	a.closePluginViewTabs(p)
+	for _, badge := range p.toolBadges {
+		badge.Forget()
+	}
+	p.toolBadges = nil
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)
 	a.recentFiles.open = false

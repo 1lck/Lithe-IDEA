@@ -219,7 +219,7 @@ func TestNativeConsentDialogFailedStateKeepsActions(t *testing.T) {
 	source := pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}}
 	v := NewNative(NativeOptions{Host: p, Source: source, Language: i18n.English, Go: func(f func()) { f() }})
 	defer v.Close()
-	v.checked, v.failed = true, true
+	v.checked, v.failed = true, "desktop.nativeView.failed"
 	d := consentPageDriver(t, v, 900, 620)
 	d.repaint()
 	labels := d.driver.Snapshot().Labels
@@ -294,7 +294,7 @@ func (h *failingConsentHost) ResolveNative(context.Context, pluginservice.Native
 func (h *failingConsentHost) RecordOperation(context.Context, core.PluginOperation) {}
 
 func TestNativeConsentDialogReopensOnFailure(t *testing.T) {
-	const failed, isolated = "The native view could not run", "This library has to run in a process of its own"
+	const failed, isolated = "The native view could not run", "This library has to run in a separate process"
 	for _, tc := range []struct {
 		name          string
 		err           error
@@ -302,6 +302,8 @@ func TestNativeConsentDialogReopensOnFailure(t *testing.T) {
 	}{
 		{"failed", errors.New("resolver unavailable"), failed, isolated},
 		{"isolated", errors.Join(nativeplugin.ErrIsolated, errors.New("refused")), isolated, failed},
+		{"unsupported", errors.Join(&nativeplugin.UnsupportedError{Operation: 161}), "set the plugin’s run mode to “In-process”", failed},
+		{"crashing", errors.Join(nativeplugin.ErrCrashing, errors.New("signal")), "crashed or hung several times", failed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := &failingConsentHost{err: tc.err}

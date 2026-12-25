@@ -23,12 +23,18 @@ type workspace struct {
 	chat    *agentchat.Chat
 	// place is the workspace as Lithe last described it. Any goroutine may read it.
 	place atomic.Pointer[place]
-	// window is the tool window that shows the conversations, nil while none does.
+	// window is the tool window that shows the conversations, nil while none does. tabs are the
+	// editor tabs with one conversation each, by the conversation's tab number, and acting is the
+	// window the user acted in last, nil before that and once it closed.
 	window   *chatWindow
+	tabs     map[int]*chatTab
+	acting   *chatWindow
 	language i18n.Language
 	op       agentchat.Operation
 	git      core.GitStatus
 	editor   editor
+	// The window thread coalesces changes while one batch is on the wire.
+	stripeBadge, sendingBadges bool
 }
 
 // place is how Lithe describes an open workspace.
@@ -121,7 +127,7 @@ func (m *module) keep(place *place) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &workspace{m: m, close: cancel}
+	w := &workspace{m: m, close: cancel, tabs: map[int]*chatTab{}}
 	w.place.Store(place)
 	w.project = &agentchat.Project{Root: place.root, Context: ctx, Remote: place.remote, Workspace: w}
 	w.chat = agentchat.New(agentchat.Options{Host: w, Kernel: m.kernel, AIWindow: management{m, w}})
@@ -142,11 +148,16 @@ func (m *module) catalogChanged() {
 // settle closes the channels to the agent plugins when nothing needs them, so Lithe may stop
 // their backends and this one. It runs on the windows' thread after whatever may end their use.
 func (m *module) settle() {
+	// Background replies can change attention while every surface is hidden and no
+	// repaint will run. Publish those transitions before checking channel idleness.
+	for _, w := range m.workspaces {
+		w.syncBadges()
+	}
 	if m.working > 0 || m.showing() {
 		return
 	}
 	for _, w := range m.workspaces {
-		if w.window != nil || w.chat.InUse() {
+		if w.window != nil || len(w.tabs) > 0 || w.chat.InUse() {
 			return
 		}
 	}

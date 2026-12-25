@@ -134,10 +134,15 @@ func (a *App) chromeGlyph(i int, layout glyphLayout, rest, hover gfx.Color, open
 	box.Children(func() {
 		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
-		if a.chrome.catalog[i].id == itemAgents {
-			if dot, ok := a.chat.StripeDot(open); ok {
-				ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
-			}
+		item := a.chrome.catalog[i]
+		dot, visible := a.colors.Accent, false
+		if item.id == itemAgents {
+			dot, visible = a.chat.StripeDot(open)
+		} else if item.tool != nil && a.project != nil {
+			visible = a.project.toolBadges[item.tool] != nil
+		}
+		if visible {
+			ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Shrink(0).Radius(3).Background(dot)
 		}
 	})
 	return box, box.Clicked()

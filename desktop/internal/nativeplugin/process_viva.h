@@ -7,8 +7,8 @@
  * because the package cannot include a header of another module. testdata/terminal_process_layout.c
  * compares every type and number with the real header. */
 enum {
-    V_OK = 0, V_INVALID = 1, V_STALE = 2, V_WRONG_THREAD = 3, V_LIMIT = 4, V_WRONG_PHASE = 9,
-    V_MAJOR = 1, V_MINOR = 1, V_BUILD = 2,
+    V_OK = 0, V_INVALID = 1, V_STALE = 2, V_WRONG_THREAD = 3, V_LIMIT = 4, V_NOT_ACTIVE = 7, V_WRONG_PHASE = 9,
+    V_MAJOR = 1, V_MINOR = 1, V_BUILD = 2, V_FEATURE_REDRAW = 1,
 
     V_OP_COLUMN = 1, V_OP_ROW = 2, V_OP_LAYOUT = 6, V_OP_IMAGE_REGISTER = 35, V_OP_IMAGE_RELEASE = 37,
     V_OP_STACK = 41, V_OP_SLOT = 42, V_OP_CONTROL = 66, V_OP_DRAW = 192, V_OP_PAINT_RECT = 193,
@@ -20,8 +20,14 @@ enum {
     V_OP_CHECKBOX = 130, V_OP_SWITCH = 131, V_OP_RADIO_GROUP = 132, V_OP_SELECT = 133, V_OP_COMBOBOX = 134,
     V_OP_TOOLTIP = 160, V_OP_POPOVER = 164,
 
+    V_OP_ICON = 33, V_OP_KEY = 64, V_OP_FOCUS = 65, V_OP_LIST = 99, V_OP_CLIPBOARD_SET = 135, V_OP_DIALOG = 165, V_OP_SHORTCUT = 166,
+    V_OP_PAINT_ROUNDED = 194, V_OP_PAINT_PATH = 195, V_OP_PAINT_TEXT = 196, V_OP_MARKDOWN = 280, V_OP_THEME = 286,
+
     V_CHOICE_SET_VALUE = 4, V_CHOICE_CHANGED = 2, V_CHOICE_CHECKED = 4, V_INPUT_SET_SELECTION = 8, V_INPUT_CHANGED = 4,
     V_INPUT_SUBMITTED = 8, V_OVERLAY_OPEN = 1, V_OVERLAY_DISMISSED = 2, V_SCROLL_SET_OFFSET = 8, V_SCROLL_SET_OFFSET_X = 16,
+    V_LAYOUT_WIDTH = 1, V_LAYOUT_HEIGHT = 2, V_FOCUS_REQUEST = 1, V_FOCUS_AUTO = 2, V_SHORTCUT_TRIGGERED = 1,
+    V_MARKDOWN_LINK_CLICKED = 1, V_MARKDOWN_MAX_SOURCE = 256 << 10, V_PATH_MAX_COMMANDS = 512, V_EDIT_SUBMIT = 1, V_EDIT_CANCEL = 2,
+    V_COLORS = 24,
 
     V_STATE_FOCUSED = 4, V_PAINT_HAS_CLOCK = 2, V_CLIP_ROUNDED = 1, V_IMAGE_BYTES = 0,
     V_GRID_MAX_LINES = 4096, V_GRID_MAX_RUNS = 32768
@@ -139,7 +145,7 @@ typedef struct {
     uint32_t size, key, flags, reserved;
     const VStr *label, *placeholder, *value;
     uint32_t selection_start, selection_end;
-    void *on_submit, *submit_user, *on_cancel, *cancel_user;
+    void *on_submit, *submit_user, *on_cancel, *cancel_user; /* VOnEdit */
     uint64_t owner, generation;
 } VInput;
 typedef struct {
@@ -147,5 +153,46 @@ typedef struct {
     VStr value;
     uint32_t selection_start, selection_end, caret, composition_start, composition_end, reserved;
 } VInputState;
+typedef struct { uint32_t size, key, action, reserved; VStr value; } VEditEvent;
+typedef void (*VOnEdit)(uint64_t owner, uint64_t generation, const VEditEvent *event, void *user);
+
+typedef struct { uint32_t kind; float x, y, c1x, c1y, c2x, c2y; } VPathCommand;
+typedef struct {
+    uint32_t size, key;
+    float view_box, view_height, stroke;
+    uint32_t cap, join, count;
+    const VPathCommand *commands;
+} VIcon;
+typedef struct { uint32_t size, reserved; const VStr *text; } VKey; /* also VivaClipboardArgs */
+typedef struct { uint32_t size, mask, reserved, reserved2; void *on_focus, *user; uint64_t owner, generation; } VFocus;
+typedef int32_t (*VRow)(uint64_t ctx, void *user, uint32_t row, uint32_t key);
+typedef struct { uint32_t size, key, flags, count; float grow, row_height; uint32_t reserved; VRow row; void *user; } VList;
+typedef struct {
+    uint32_t size, key, flags, reserved;
+    float width, height;
+    uint32_t open, reserved2;
+    const VStr *title, *description;
+    VChildren body;
+    void *body_user;
+    VChildren footer;
+    void *footer_user;
+} VDialog;
+typedef struct { uint32_t size, key, modifiers, flags; uint64_t owner, generation; const VStr *chord; } VShortcut;
+typedef struct { uint32_t size, flags, key; float font_size, line_height; uint32_t reserved; const VStr *source, *label; } VMarkdown;
+typedef struct { uint32_t size, flags; VStr clicked_link; } VMarkdownState;
+typedef struct { uint32_t size, flags; VColor colors[V_COLORS]; } VTheme;
+typedef struct { uint32_t size, reserved; float x, y, width, height, radius; VColor color; } VRounded;
+typedef struct {
+    uint32_t size, count, flags, fill_rule, cap, join;
+    float x, y, width, height, view_box, view_height, stroke_width;
+    VColor fill, stroke;
+    const VPathCommand *commands;
+} VPath;
+typedef struct {
+    uint32_t size, align;
+    float x, y, width, height, font_size, weight;
+    const VStr *text;
+    VColor color;
+} VPaintText;
 
 #endif

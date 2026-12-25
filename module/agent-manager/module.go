@@ -5,13 +5,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -27,13 +30,14 @@ const (
 
 // module is the running plugin: the agent code, and the windows over it.
 type module struct {
-	backend *lithe.Backend
-	guest   *remote.Guest
-	client  *core.Client
-	kernel  *agents.Client
+	backend      *lithe.Backend
+	guest        *remote.Guest
+	client       *core.Client
+	kernel       *agents.Client
+	aiClient     ai.Kernel
+	providerKeys *credentials.ProviderKeyStore
 	// state is the plugin's own directory, home the user's.
-	state, home  string
-	readSessions bool
+	state, home string
 
 	// configuring is held while the agents are configured; configured says they were.
 	configuring sync.Mutex
@@ -51,10 +55,13 @@ type module struct {
 
 	// workspaces are the workspaces whose conversations were shown, by Lithe's ID of each, working
 	// counts what goes on for them in the background, and sizes are the sizes the user dragged.
-	// They belong to the windows' thread.
+	// theme is the one Lithe told last. They belong to the windows' thread.
 	workspaces map[string]*workspace
 	working    int
 	sizes      map[string]float32
+	theme      theme
+	// run tells the editor tabs of this process apart from those of an earlier one.
+	run string
 }
 
 // pluginSet is what one configuration found.
@@ -65,7 +72,7 @@ type pluginSet struct {
 	icons map[string]*agentIcon
 }
 
-func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSessions bool) (*module, error) {
+func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*module, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -73,8 +80,11 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSe
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
-		state: state, home: home, readSessions: readSessions, syncs: make(chan struct{}, 1),
+		aiClient:     ai.NewClient(client),
+		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, "provider-keys.json"), nil, ""),
+		state:        state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
+		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
 	m.plugins.Store(&pluginSet{})
 	return m, nil
@@ -144,7 +154,7 @@ func (m *module) configure(again bool) error {
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer, m.readSessions)
+		plugin, err := readAdapter(peer)
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue

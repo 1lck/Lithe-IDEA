@@ -2,19 +2,12 @@
 
 package nativeplugin
 
-import (
-	"context"
-	"fmt"
-)
-
-const terminalProcessSupported = false
-
-var errTerminalProcess = fmt.Errorf("%w, which a build without cgo does not have", ErrIsolated)
+import "context"
 
 func openTerminalProcess(context.Context, TerminalOptions) (OpenedTerminal, error) {
-	return nil, errTerminalProcess
+	return nil, errNoProcess
 }
 
 func openTerminalSettingsProcess(context.Context, TerminalSettingsOptions) (OpenedTerminalSettings, error) {
-	return nil, errTerminalProcess
+	return nil, errNoProcess
 }

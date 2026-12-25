@@ -555,7 +555,7 @@ func (a *App) beginDebug(p *project, start debugStart) {
 	if start.parent != nil {
 		parentSessionID = start.parent.id
 	}
-	stateRoot := pluginpkg.VersionStateRoot(pluginRoot, adapter.PluginID, adapter.Version)
+	stateRoot := filepath.Join(pluginpkg.StateRoot(pluginRoot, adapter.PluginID), "debug")
 	// Only a stdio adapter is written through its standard input; the other
 	// transports are written through their TCP stream.
 	var stdinReader *os.File

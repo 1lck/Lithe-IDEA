@@ -37,6 +37,8 @@ type ToolWindow struct {
 	NativeView *core.PluginNativeView
 	// ProcessView is a body the plugin's backend draws in its own process (processview.go).
 	ProcessView *core.PluginProcessView
+	// Header is "plugin" when the process draws the docked title row.
+	Header string
 	// IconHost names a host icon; Icon instead names read-only package resources.
 	IconHost string
 	Icon     pluginicons.Declaration
@@ -60,7 +62,7 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 			PluginID: window.PluginID, PluginVersion: installed.entry.Installed.Version, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
 			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement,
 			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View, NativeView: window.NativeView,
-			ProcessView: window.ProcessView,
+			ProcessView: window.ProcessView, Header: window.Header,
 		}
 		if icon := window.Icon; icon != nil {
 			declared.IconHost = icon.Host

@@ -32,10 +32,12 @@ func StateRoot(root, pluginID string) string {
 	return filepath.Join(root, StateDirectory, pluginID)
 }
 
-// VersionStateRoot returns the writable state directory of one plugin version.
-// The caller must supply validated plugin and version identities.
-func VersionStateRoot(root, pluginID, version string) string {
-	return filepath.Join(StateRoot(root, pluginID), version)
+// DataRoot returns the plugin-wide writable ${stateDir} of one installed
+// plugin. It survives disabling and version updates, stays isolated from
+// host-managed subdirectories under StateRoot, and is removed by RemoveState
+// when the plugin is uninstalled. The caller must supply a validated plugin ID.
+func DataRoot(root, pluginID string) string {
+	return filepath.Join(StateRoot(root, pluginID), "data")
 }
 
 // Installed is one plugin package version present in the root.

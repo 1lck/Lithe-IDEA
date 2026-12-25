@@ -132,7 +132,7 @@ func samePluginItem(a, b *item) bool {
 // package, so a page open for one can stay open for the other.
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
-		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
+		a.ID == b.ID && a.Title == b.Title && a.Header == b.Header && a.Placement == b.Placement && a.Order == b.Order &&
 		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) && sameProcessView(a.ProcessView, b.ProcessView) &&
 		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
@@ -165,6 +165,7 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	a.dnd.tool.Cancel()
 	a.drag = dragState{}
 	a.chrome.setItems(items)
+	a.reconcileToolBadges()
 	a.closeStalePluginPages()
 	a.closeStalePluginViewTabs()
 	a.closeStaleProcessViews()

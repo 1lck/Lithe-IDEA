@@ -697,7 +697,7 @@ func workspaceDigest(root string) string {
 }
 
 func buildStateDirectory(pluginRoot, workspace string, instance buildInstance) string {
-	return filepath.Join(pluginpkg.VersionStateRoot(pluginRoot, instance.PluginID, instance.Version), "build", workspaceDigest(workspace))
+	return filepath.Join(pluginpkg.StateRoot(pluginRoot, instance.PluginID), "build", workspaceDigest(workspace))
 }
 
 // buildProvider starts a provider process, or attaches to the language server

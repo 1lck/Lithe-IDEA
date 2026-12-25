@@ -4,15 +4,16 @@
   "displayName": "Lithe Agent Manager",
   "version": "0.1.0",
   "pluginAPIVersion": 0,
-  "requires": { "backend": 0, "pluginExtensions": 0, "settings": 0, "ui": 0 },
+  "requires": { "backend": 0, "pluginExtensions": 0, "pluginFunctions": 0, "ui": 0 },
   "vendor": {
     "id": "io.github.lithe-idea",
     "displayName": "Lithe",
     "signatureRequirement": "none"
   },
   "permissions": [
-    "backend.launch", "documents.read", "editor.edit", "editor.open", "terminal.create", "ui.contribute",
-    "window.messages", "window.show", "workspace.metadata"
+    "backend.launch", "documents.read", "editor.edit", "editor.open", "git.staged.read", "terminal.create", "ui.contribute",
+    "window.messages", "window.openSettings", "window.show", "workspace.metadata",
+    "workspace.openFolder", "workspace.requestTrust"
   ],
   "activationEvents": [
     "onCommand:io.github.lithe-idea.agent-manager.chat",
@@ -20,6 +21,9 @@
     "onView:io.github.lithe-idea.agent-manager.conversations",
     "onView:io.github.lithe-idea.agent-manager.window"
   ],
+  "pluginFunctions": {
+    "exports": [{ "id": "ai.generate", "version": 1, "context": "workspace" }]
+  },
   "pluginExtensions": {
     "points": [{ "id": "lithe.agentAdapter", "version": 1 }]
   },
@@ -47,17 +51,17 @@
       "title": "AI Management (Lithe Agent Manager)",
       "windowID": "io.github.lithe-idea.agent-manager.window",
       "placements": ["commandPalette", "menu"]
+    }],
+    "commitActions": [{
+      "id": "io.github.lithe-idea.agent-manager.commit",
+      "title": "Generate Commit Message (Lithe Agent Manager)",
+      "function": "commit.generate",
+      "order": 10,
+      "needsStagedChanges": true
     }]
   },
-  "settings": [{
-    "id": "readSessions",
-    "type": "boolean",
-    "title": "Let agent plugins read their recorded sessions",
-    "description": "Session history and usage come from the files your agents keep on this computer. Nothing is read while this is off.",
-    "default": false
-  }],
   "backend": {
     "launch": { "kind": "packaged", "path": "@BACKEND@" },
-    "arguments": ["-state", "${stateDir}", "-read-sessions=${setting:readSessions}"]
+    "arguments": ["-state", "${stateDir}"]
   }
 }

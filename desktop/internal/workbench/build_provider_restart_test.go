@@ -162,7 +162,7 @@ func saveProviderHeap(t *testing.T, h *harness, instance buildInstance, heap int
 		t.Fatalf("save the plugin settings: committed=%v err=%v", result.Committed, err)
 	}
 	h.app.post(func(a *App) {
-		a.applyPluginSettingsEffects(core.PluginSettingsOwner{PluginID: instance.PluginID, Version: instance.Version}, result.Effects)
+		a.applyPluginSettingsEffects(core.PluginSettingsOwner{PluginID: instance.PluginID, Version: instance.Version}, core.SettingsDelivery{Effects: result.Effects})
 	})
 	h.settle()
 }

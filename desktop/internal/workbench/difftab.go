@@ -625,6 +625,7 @@ func (a *App) focusSelected(p *project, group string) {
 	case p.selectedPluginViewTab(group) != nil:
 		a.focus = focusTarget{}
 		p.docs.group = group
+		p.selectedPluginViewTab(group).takeKeyboard()
 	case p.terms.selected(group) != nil:
 		a.focusTerminal(p.terms.selected(group).id)
 	}

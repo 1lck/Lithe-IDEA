@@ -101,6 +101,18 @@
       "platforms": ["desktop"]
     },
     {
+      "id": "desktop.aiWindow.globalProviders.editNamed",
+      "description": "Name of a provider's row, a click on which opens its editor",
+      "platforms": ["desktop"],
+      "parameters": { "name": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.usedBy",
+      "description": "Tooltip of the icon of an agent that uses the provider now",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
+    },
+    {
       "id": "desktop.aiWindow.globalProviders.addAction",
       "description": "Primary confirm button label when adding a new custom global provider",
       "platforms": ["desktop"]
@@ -415,6 +427,24 @@
       "id": "desktop.aiWindow.globalProviders.refetchModels",
       "description": "Button to re-fetch the model list from the provider",
       "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModels",
+      "description": "How many models the first fetch of a provider found",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModelsSame",
+      "description": "A fetch of a provider's models found the list it had",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModelsChanged",
+      "description": "A fetch of a provider's models found a different list",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer", "added": "integer", "gone": "integer" }
     },
     {
       "id": "desktop.aiWindow.globalProviders.testModels",
@@ -796,6 +826,8 @@
       "desktop.aiWindow.globalProviders.subscriptionSubtitle": "Signed in as {account} · {agent}",
       "desktop.aiWindow.globalProviders.disabledFold": "Disabled providers ({count})",
       "desktop.aiWindow.globalProviders.editProvider": "Edit provider",
+      "desktop.aiWindow.globalProviders.editNamed": "Edit {name}",
+      "desktop.aiWindow.globalProviders.usedBy": "In use by {agent}",
       "desktop.aiWindow.globalProviders.addAction": "Add",
       "desktop.aiWindow.globalProviders.addTitle": "Custom provider",
       "desktop.aiWindow.globalProviders.editTitle": "Edit provider",
@@ -859,6 +891,9 @@
       "desktop.aiWindow.globalProviders.addModel": "Add model",
       "desktop.aiWindow.globalProviders.fetchModels": "Fetch models",
       "desktop.aiWindow.globalProviders.refetchModels": "Refetch models",
+      "desktop.aiWindow.globalProviders.fetchedModels": "Models listed: {count}",
+      "desktop.aiWindow.globalProviders.fetchedModelsSame": "Models listed: {count} · Same as before",
+      "desktop.aiWindow.globalProviders.fetchedModelsChanged": "Models listed: {count} · New: {added} · Gone: {gone}",
       "desktop.aiWindow.globalProviders.testModels": "Test models",
       "desktop.aiWindow.globalProviders.clearModels": "Clear",
       "desktop.aiWindow.globalProviders.showRemaining": "Show remaining ({count})",
@@ -950,6 +985,8 @@
       "desktop.aiWindow.globalProviders.subscriptionSubtitle": "已登录 {account} · {agent}",
       "desktop.aiWindow.globalProviders.disabledFold": "已关闭的供应商（{count}）",
       "desktop.aiWindow.globalProviders.editProvider": "编辑供应商",
+      "desktop.aiWindow.globalProviders.editNamed": "编辑 {name}",
+      "desktop.aiWindow.globalProviders.usedBy": "{agent} 正在使用此供应商",
       "desktop.aiWindow.globalProviders.addAction": "添加",
       "desktop.aiWindow.globalProviders.addTitle": "自定义供应商",
       "desktop.aiWindow.globalProviders.editTitle": "编辑供应商",
@@ -1013,6 +1050,9 @@
       "desktop.aiWindow.globalProviders.addModel": "添加模型",
       "desktop.aiWindow.globalProviders.fetchModels": "获取模型",
       "desktop.aiWindow.globalProviders.refetchModels": "重新获取模型",
+      "desktop.aiWindow.globalProviders.fetchedModels": "供应商列出 {count} 个模型",
+      "desktop.aiWindow.globalProviders.fetchedModelsSame": "供应商列出 {count} 个模型 · 与上次相同",
+      "desktop.aiWindow.globalProviders.fetchedModelsChanged": "供应商列出 {count} 个模型 · 新增 {added} 个 · 减少 {gone} 个",
       "desktop.aiWindow.globalProviders.testModels": "测试模型",
       "desktop.aiWindow.globalProviders.clearModels": "清除",
       "desktop.aiWindow.globalProviders.showRemaining": "显示其余 {count} 个",

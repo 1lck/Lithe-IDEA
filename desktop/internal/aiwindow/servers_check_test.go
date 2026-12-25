@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -145,6 +146,208 @@ func TestClosingTheCheckDropsItsAnswer(t *testing.T) {
 	if c := &m.library.check; c.open || c.result != nil {
 		t.Fatalf("open %v, result %v", c.open, c.result)
 	}
+}
+
+// checkingAllModel is a model over four library servers whose checks the test lets go one by one
+// with next, which applies the answer of the one that ran.
+func checkingAllModel(t *testing.T) (m *Model, source *fakeSource, log *hostLog, next func()) {
+	t.Helper()
+	source = newFakeSource()
+	m, log = startedModel(t, source, PageLibrary)
+	withServersToCheck(m)
+	settle(t, m)
+	gate := make(chan struct{})
+	source.mu.Lock()
+	source.hold["CheckServer"] = gate
+	source.mu.Unlock()
+	return m, source, log, func() {
+		t.Helper()
+		select {
+		case gate <- struct{}{}:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no check runs")
+		}
+		m.running.Wait()
+		m.drain()
+	}
+}
+
+// running are the servers whose check runs now.
+func running(m *Model) []string {
+	var names []string
+	for name := range m.library.checks {
+		if m.library.checking(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// Check All checks the library's servers in its order and starts each only once the one before it
+// ended, whatever that one found; asking again meanwhile does nothing.
+func TestCheckAllChecksOneServerAfterAnother(t *testing.T) {
+	m, source, log, next := checkingAllModel(t)
+	m.checkAllServers()
+	order := []string{"docs-search", "issue-tracker", "notes", "files"}
+	for _, name := range order {
+		m.checkAllServers()
+		if got := running(m); !slices.Equal(got, []string{name}) || !m.library.checkingAll {
+			t.Fatalf("checking %v, want only %s; checking all %v", got, name, m.library.checkingAll)
+		}
+		next()
+	}
+	if got := running(m); len(got) != 0 || m.library.checkingAll {
+		t.Fatalf("checking %v after the last one, checking all %v", got, m.library.checkingAll)
+	}
+	serversOf(source, func(s *serversFake) {
+		var asked []string
+		for _, call := range s.checks {
+			asked = append(asked, call.name)
+			if call.stderr {
+				t.Errorf("the check of %s asked for the server's standard error, which no row shows", call.name)
+			}
+		}
+		if !slices.Equal(asked, order) {
+			t.Errorf("checked %v, want %v", asked, order)
+		}
+	})
+	if m.library.check.open || len(log.failures) != 0 {
+		t.Fatalf("dialog open %v, failures %v", m.library.check.open, log.failures)
+	}
+	wantActionsInclude(t, log, "aiWindow.library.mcpServers.checkAll")
+}
+
+// A check Core could not make does not keep the next server from being checked.
+func TestCheckAllGoesOnAfterAFailure(t *testing.T) {
+	m, source, log, next := checkingAllModel(t)
+	source.mu.Lock()
+	source.fail["CheckServer"] = refusal("agentLibrary.invalidServerEnvironment")
+	source.mu.Unlock()
+	m.checkAllServers()
+	next()
+	source.mu.Lock()
+	delete(source.fail, "CheckServer")
+	source.mu.Unlock()
+	next()
+	next()
+	next()
+	if first := m.library.checks["docs-search"]; first.err != "agentLibrary.invalidServerEnvironment" || first.result != nil {
+		t.Fatalf("docs-search %+v", first)
+	}
+	if last := m.library.checks["files"]; last.err != "" || last.result == nil || m.library.checkingAll {
+		t.Fatalf("files %+v, checking all %v", last, m.library.checkingAll)
+	}
+	if len(log.failures) != 1 {
+		t.Fatalf("failures %v", log.failures)
+	}
+}
+
+// Check All passes over a server the user removed since it began, one that misses a value, which
+// Core would refuse, and one already being checked.
+func TestCheckAllPassesOverServersItCannotCheck(t *testing.T) {
+	m, source, _, _ := checkingAllModel(t)
+	source.mu.Lock()
+	servers := slices.Clone(source.library.Library.MCPServers)
+	servers[1].Headers = []agents.ServerVariable{{Name: "Authorization"}}
+	source.library.Library.MCPServers = servers
+	source.mu.Unlock()
+	m.loadLibrary()
+	settle(t, m)
+	m.checkServer("docs-search")
+	m.closeServerCheck()
+	m.checkAllServers()
+	// A read of the library that no longer holds files, while notes is checked.
+	m.library.view.Library.MCPServers = slices.Delete(slices.Clone(servers), 3, 4)
+	close(source.hold["CheckServer"])
+	settle(t, m)
+	serversOf(source, func(s *serversFake) {
+		var asked []string
+		for _, call := range s.checks {
+			asked = append(asked, call.name)
+		}
+		slices.Sort(asked)
+		if want := []string{"docs-search", "notes"}; !slices.Equal(asked, want) {
+			t.Fatalf("checked %v, want %v once each", asked, want)
+		}
+	})
+	if m.library.checkingAll {
+		t.Fatal("still checking")
+	}
+}
+
+// What a check found holds for the settings it ran with: a server changed since, here or
+// elsewhere, shows nothing of it, and turning tools off keeps it.
+func TestAChangedServerForgetsItsCheck(t *testing.T) {
+	m, source, _ := checkedModel(t)
+	m.closeServerCheck()
+	shown := func() *rowCheck {
+		server, ok := m.library.libraryServer("docs-search")
+		if !ok {
+			t.Fatal("docs-search is not in the library")
+		}
+		return m.library.checkOf(server)
+	}
+	withDisabledTools(m, "docs-search", "search")
+	settle(t, m)
+	if check := shown(); check == nil || check.result == nil || check.result.ToolCount != 4 {
+		t.Fatalf("check %+v after turning a tool off, want the one that found 4 tools", check)
+	}
+	source.mu.Lock()
+	servers := slices.Clone(source.library.Library.MCPServers)
+	servers[0].Args = append(slices.Clone(servers[0].Args), "--verbose")
+	source.library.Library.MCPServers = servers
+	source.mu.Unlock()
+	m.loadLibrary()
+	settle(t, m)
+	if check := shown(); check != nil {
+		t.Fatalf("a server started with other arguments still shows %+v", check)
+	}
+
+	m.checkServer("docs-search")
+	settle(t, m)
+	m.closeServerCheck()
+	m.openServer("docs-search")
+	m.saveServer()
+	if check := shown(); check != nil {
+		t.Fatalf("a server saved in its dialog, perhaps with a new value, still shows %+v", check)
+	}
+}
+
+// The tab offers Check All, which cannot be clicked while it runs, and each row says in a word what
+// its check found; a server Core did not contact is said not checked.
+func TestCheckAllShowsWhatItFoundOnEachRow(t *testing.T) {
+	w, driver, source, _ := libraryWindow(t, libraryServers)
+	withServersToCheck(w.model)
+	settle(t, w.model)
+	paint(t, driver)
+	gate := make(chan struct{})
+	source.mu.Lock()
+	source.hold["CheckServer"] = gate
+	source.mu.Unlock()
+	clickNamed(t, driver, "Check All")
+	if !paintsLine(driver, "Checking…") || paintsLine(driver, "Check All") {
+		t.Error("the tab does not say that it checks")
+	}
+	clickNamed(t, driver, "Checking…")
+	close(gate)
+	settle(t, w.model)
+	paint(t, driver)
+	for _, word := range []string{"4 tools", "Not checked", "Couldn’t start", "1 tool", "Check All"} {
+		if !paintsLine(driver, word) {
+			t.Errorf("the tab does not show %q", word)
+		}
+	}
+	for _, tip := range []string{"Agents can reach this server. It lists 4 tools.", "The server exited with code 1 before it answered."} {
+		if !hasHit(driver, tip) {
+			t.Errorf("no row says in full %q", tip)
+		}
+	}
+	held := len(w.model.library.view.Library.MCPServers)
+	serversOf(source, func(s *serversFake) {
+		if len(s.checks) != held {
+			t.Errorf("%d checks, want one for each of the %d servers", len(s.checks), held)
+		}
+	})
 }
 
 // A check that failed says how and shows what the server wrote, and lists no tools.
