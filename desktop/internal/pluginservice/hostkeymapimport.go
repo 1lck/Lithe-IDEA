@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 )
 
@@ -587,7 +586,7 @@ func validKeymapRelPath(rel string) ([]string, bool) {
 // symlinks/reparse points in intermediate directories or at the leaf are rejected
 // cross-platform while symlinks above root (such as macOS /var -> /private/var)
 // remain allowed.
-func lstatInRoot(rootHandle *nativeroot.Root, rel string) (os.FileInfo, bool, error) {
+func lstatInRoot(rootHandle *os.Root, rel string) (os.FileInfo, bool, error) {
 	parts, ok := validKeymapRelPath(rel)
 	if !ok {
 		return nil, false, ErrKeymapImportSourceChanged
@@ -626,7 +625,7 @@ func matchKeymapRecognition(ctx context.Context, root string, probes []core.Keym
 	if len(probes) > limits.Probes {
 		return false, ErrKeymapImportUnrecognized
 	}
-	rootHandle, err := nativeroot.Open(root)
+	rootHandle, err := os.OpenRoot(root)
 	if err != nil {
 		return false, stripKeymapPathError("open root", err)
 	}
@@ -722,7 +721,7 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 	if len(plan.Inputs) > limits.Selectors {
 		return nil, ErrKeymapImportSourceChanged
 	}
-	rootHandle, err := nativeroot.Open(root)
+	rootHandle, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, stripKeymapPathError("open root", err)
 	}
@@ -841,7 +840,7 @@ func captureKeymapSnapshot(ctx context.Context, root string, plan core.KeymapImp
 	return files, nil
 }
 
-func readVerifiedKeymapFile(ctx context.Context, rootHandle *nativeroot.Root, rel string, maxBytes int64) (content []byte, opened os.FileInfo, digest [32]byte, err error) {
+func readVerifiedKeymapFile(ctx context.Context, rootHandle *os.Root, rel string, maxBytes int64) (content []byte, opened os.FileInfo, digest [32]byte, err error) {
 	if err = ctx.Err(); err != nil {
 		return nil, nil, digest, err
 	}

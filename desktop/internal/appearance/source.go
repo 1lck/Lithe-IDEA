@@ -12,7 +12,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -114,7 +113,7 @@ func Read(ctx context.Context, dir string, plugins []core.ThemePlugin, native []
 
 func directoryEntries(dir string, plan core.ThemeReadPlan) (names []string, err error) {
 	// log-exempt: 预期的缺失：首次使用时配置目录或主题子目录可能尚未创建。
-	root, err := nativeroot.Open(dir)
+	root, err := os.OpenRoot(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 )
 
 var (
@@ -45,7 +43,7 @@ func acquire(ctx context.Context, name string, exclusive, wait bool) (unlock fun
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root, err := nativeroot.Open(filepath.Dir(name))
+	root, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
 		return nil, err
 	}

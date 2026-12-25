@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
@@ -106,7 +105,7 @@ func languageServerWorkspaceStatesRel(pluginID, languageID string) (string, erro
 // checkStateSubpathNoLinks verifies that no existing path segment below
 // rootDir down to rel is a symlink or irregular entry. A missing segment is
 // returned as fs.ErrNotExist so callers can treat absent state as empty.
-func checkStateSubpathNoLinks(root *nativeroot.Root, rel string) error {
+func checkStateSubpathNoLinks(root *os.Root, rel string) error {
 	clean := filepath.Clean(rel)
 	parts := strings.Split(clean, string(filepath.Separator))
 	current := ""
@@ -268,7 +267,7 @@ func (s *Service) PruneLanguageServerState(ctx context.Context, pluginID, langua
 	unlock := lockStateRetentionParent(parent)
 	defer unlock()
 
-	root, err := nativeroot.Open(s.Root)
+	root, err := os.OpenRoot(s.Root)
 	if err != nil {
 		// log-exempt: 预期的缺失：插件根目录尚未创建时不存在语言服务器状态目录。
 		if errors.Is(err, fs.ErrNotExist) {
@@ -418,7 +417,7 @@ func (s *Service) ResetLanguageServerState(pluginID, languageID, workspacePath s
 	unlock := lockStateRetentionParent(parent)
 	defer unlock()
 
-	root, err := nativeroot.Open(s.Root)
+	root, err := os.OpenRoot(s.Root)
 	if err != nil {
 		// log-exempt: 预期的缺失：插件根目录尚未创建时不存在语言服务器状态目录。
 		if errors.Is(err, fs.ErrNotExist) {

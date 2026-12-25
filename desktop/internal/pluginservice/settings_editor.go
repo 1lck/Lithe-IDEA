@@ -8,7 +8,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
@@ -192,7 +191,7 @@ func settingsPackageDirectoryInfo(ctx context.Context, path string) (info os.Fil
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root, err := nativeroot.Open(path)
+	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeroot"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -55,7 +54,7 @@ func (s *Service) clearProof(id string) (err error) {
 	if err := pluginpkg.CheckIdentity("plugin ID", id); err != nil {
 		return err
 	}
-	root, err := nativeroot.Open(s.Root)
+	root, err := os.OpenRoot(s.Root)
 	if err != nil {
 		return err
 	}
@@ -82,7 +81,7 @@ func (s *Service) bindProof(ctx context.Context, id, version string, directory o
 	if err != nil {
 		return err
 	}
-	root, err := nativeroot.Open(s.Root)
+	root, err := os.OpenRoot(s.Root)
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@
   "group": "远程开发",
   "capability": "保存、分组、搜索和导入远程连接，测试连接并按选择记住认证答案",
   "owner": "Remote",
-  "verification": "创建带颜色和分组的连接，搜索、编辑、导入连接配置并检查实际生效设置；测试连接时回答认证询问，仅勾选后记住密码或口令，失败答案不继续复用。清除密码或删除连接后检查凭据移除。",
+  "verification": "创建带颜色和分组的连接，搜索、编辑、导入连接配置并检查实际生效设置；测试连接时回答认证询问，仅勾选后记住密码或口令，失败答案不继续复用。清除密码或删除连接后检查凭据移除。Windows 另在 aTrust 工作空间内确认远程连接页可编辑，首次保存、覆盖、重开、删除和再次保存均成功。",
   "notes": "Linux 记住答案依赖系统秘密服务；连接配置不保存密码，私钥只传路径给系统客户端。远程会话不提供从概览直接交接到新窗口的入口。",
   "macos": {
     "implementationStatus": "implemented",
@@ -37,6 +37,7 @@
       "desktop/internal/workbench/remote_detail_view.go",
       "desktop/internal/workbench/remote_answers_test.go",
       "desktop/internal/credentials/backend_other.go",
+      "desktop/internal/configfile/minifilter_test.go",
       "desktop/internal/nativeroot/root_windows.go",
       "desktop/internal/nativeroot/root_windows_test.go",
       "desktop/internal/workbench/optional_part_identity_test.go"
