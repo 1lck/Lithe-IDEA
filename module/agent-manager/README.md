@@ -7,24 +7,30 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 ## 现在能做什么
 
 - 从命令面板或菜单的 “AI Management (Lithe Agent Manager)” 打开 AI 管理窗口。
+- 从右侧工具窗口条或命令面板的 “Agents (Lithe Agent Manager)” 打开对话窗口，新建对话、发消息、回答权限请求、停止和续接。关掉工具窗口后对话继续，关闭工作区时对话和 CLI 一起结束。
 - 读取 Agent 插件提供的会话、用量和配置。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
 - 设置里的“允许 Agent 插件读取会话记录”默认关闭，关闭时不读取任何记录。
 
-还没有：对话窗口、提交说明、行内编辑、文本生成、会话搜索，以及 CLI 的安装、更新和恢复会话。
+还没有：提交说明、行内编辑、文本生成、会话搜索，以及 CLI 的安装、更新和故障恢复。
+
+对话窗口里还有几处要等 Lithe 补上通用能力，见[还缺的通用能力](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md#还缺的通用能力)。
 
 ## 结构
 
 | 位置 | 内容 |
 | --- | --- |
-| `main.go`、`module.go`、`window.go` | 进程入口、模块状态、窗口 |
+| `main.go`、`module.go` | 进程入口、模块状态 |
+| `window.go`、`chatwindow.go` | AI 管理窗口、对话窗口 |
+| `workspaces.go` | 每个打开的工作区一份对话状态 |
+| `host.go` | 用插件 API 实现对话需要的编辑器能力，例如打开文件、开终端、显示通知 |
 | `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
 | `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
 | `library/` | Rust 库：在通道上实现接入协议，其余 Agent 逻辑引用 Core 的 crate |
 | `protocol/` | Agent 接入协议 |
 
-- `go.work` 加入了 `desktop/`，所以窗口用的就是 Lithe 现在的 `desktop/internal/aiwindow`，切换前不会出现两份界面代码。
+- `go.work` 加入了 `desktop/`，所以两个窗口用的就是 Lithe 现在的 `desktop/internal/aiwindow` 和 `desktop/internal/agentchat`，切换前不会出现两份界面代码。
 - Rust 库的产物也叫 `liblithe_core.a`，它包含 Core，桌面端的 cgo 代码不用改就能链接。
-- 窗口关闭后模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
+- 窗口都关了、也没有正在使用的对话时，模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
 
 ## 构建和测试
 
@@ -54,4 +60,5 @@ scripts/try.sh <Agent 插件的包目录>... -- <项目目录>
 
 ## 已知问题
 
+- **改设置会打断对话。** Lithe 用新的启动参数重启模块，正在运行的 CLI 随之结束。
 - **更新模块后数据会“消失”。** 契约规定 `${stateDir}` 在更新后保留，桌面端却按插件版本分目录。切换前必须先在桌面端修好。

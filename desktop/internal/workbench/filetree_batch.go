@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/trash"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -35,7 +36,7 @@ type treeRemoval struct {
 
 // treeMoveToTrash moves a file or folder to the system trash; tests replace it, since the trash
 // of the machine running them is not theirs to fill.
-var treeMoveToTrash = moveToTrash
+var treeMoveToTrash = func(full string) error { return trash.Move(context.Background(), full) }
 
 // treePathWithin reports whether at is the ancestor path itself or inside it. The empty path is
 // the project root.

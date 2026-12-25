@@ -77,6 +77,29 @@ impl Link {
         }
     }
 
+    /// Calls a function of `plugin` for the program around the library, over the
+    /// channel the agent runtime uses too.
+    pub fn ask(
+        &self,
+        plugin: &str,
+        function: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, AgentCallFailure> {
+        let unavailable = |message: &str| AgentCallFailure {
+            code: codes::UNAVAILABLE.to_string(),
+            message: message.to_string(),
+            plugin_error_code: None,
+        };
+        let session = self
+            .session(plugin)
+            .ok_or_else(|| unavailable("The agent plugin cannot be reached."))?;
+        if !session.serves(function) {
+            return Err(unavailable("The agent plugin has no such function."));
+        }
+        session.call(function, params, timeout, invocation_outcome)
+    }
+
     /// The open channel to `plugin`, opened now if there is none.
     fn session(&self, plugin: &str) -> Option<Arc<Session>> {
         let place = lock(&self.plugins)

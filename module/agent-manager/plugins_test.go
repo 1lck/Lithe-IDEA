@@ -24,7 +24,7 @@ func TestADeclarationConfiguresItsAgents(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if icon := plugin.icons[agentPluginID+"/sample"]; reflect.ValueOf(icon.light).IsZero() || reflect.ValueOf(icon.dark).IsZero() {
+		if icon := plugin.icons[agentPluginID+"/sample"]; icon == nil || reflect.ValueOf(icon.light).IsZero() || reflect.ValueOf(icon.dark).IsZero() {
 			t.Fatal("the agent has no icon")
 		}
 		configured, err := kernel.Configure(t.Context(), []agents.ConfiguredPlugin{plugin.configured})

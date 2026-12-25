@@ -10,6 +10,7 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 
 ```json
 "requires": { "backend": 0, "pluginExtensions": 0 },
+"requiresTools": ["com.example.agent:example"],
 "pluginExtensions": {
   "extensions": [{
     "point": "lithe.agentAdapter",
@@ -38,6 +39,7 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 | `agents[].icon` | `svg` 是图标本身，`darkSvg` 可选，用于深色主题。模块读不到插件包里的文件，所以要写在这里。只能用填充，不能用描边、文字和图片。画不出来的图标换成通用图标，不影响 Agent |
 
 - `data` 最多 16 KiB。
+- 顶层的 `requiresTools` 列出各 Agent 的 `tool`。Lithe 只回答插件自己列出的工具在哪里。
 - 清单顶层不再写 `agents`，也不再写 `agents.*` 权限和 `onAgent:` 事件。
 - 没装提供这个扩展点的模块时，Lithe 不运行插件，并说明缺少哪个模块。`provider` 就是提示里的名字。
 
@@ -68,6 +70,18 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 - 模块忽略其他通知和无法解析的消息。
 - 通道结束后，它上面的请求全部失败，会话也随之结束。模块下次需要时会重新打开。
 - 模块可能同时用几条通道连接同一个插件，每条通道的状态互相独立。
+
+## 查询 CLI 的位置
+
+用户可能在 Lithe 里选定了 CLI 的路径，而 Lithe 只把它告诉 Agent 插件自己。`native.function` 用 `{"kind": "tool"}` 指定程序时，模块就要问插件，所以插件在通道上注册函数 `agentAdapter.resolveTool`：
+
+| | 内容 |
+| --- | --- |
+| 参数 | `{ tool, context? }`。`context` 是对话所在的工作区，格式是 `{ contextID, generation }`；和工作区无关时没有这一项 |
+| 结果 | 与契约的 [`lithe/host/tools/resolve`](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#resolving-a-tool) 相同 |
+| 失败 | 用插件错误回答，说明照抄 Lithe 给的。Lithe 的 `details.reason` 是 `notFound` 时，错误码用 `tool.notFound`，对话窗口会引导用户安装；其他情况用 Lithe 的错误码，对话窗口直接显示说明 |
+
+插件把参数原样交给 `lithe/host/tools/resolve`，再把回答原样返回，不用解释其中的内容。没有注册这个函数时，用 `{"kind": "tool"}` 的 Agent 不能开始对话。
 
 ## 适配已有的 Agent 插件
 

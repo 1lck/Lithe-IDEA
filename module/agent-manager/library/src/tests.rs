@@ -210,6 +210,18 @@ fn a_plugin_of_the_sdk_answers_calls() {
     assert_eq!(failure.code, codes::FAILED);
     assert_eq!(failure.plugin_error_code.as_deref(), Some("sample.noName"));
 
+    let ask = |plugin: &str, function: &str| {
+        link.ask(plugin, function, json!({ "name": "Bo" }), WAIT)
+            .map_err(|failure| failure.code)
+    };
+    let unavailable = Err(codes::UNAVAILABLE.to_string());
+    assert_eq!(
+        ask(PLUGIN, "sample.greet"),
+        Ok(json!({ "text": "Hello Bo" }))
+    );
+    assert_eq!(ask(PLUGIN, "sample.other"), unavailable);
+    assert_eq!(ask("dev.lithe.test.gone", "sample.greet"), unavailable);
+
     assert_eq!(link.session_for(PLUGIN, "sample.other", None), None);
     assert_eq!(
         link.session_for("dev.lithe.test.gone", "sample.greet", None),

@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+)
+
+func text(key string) string { return i18n.Shared(i18n.English, key) }
+
+// conversations opens the module's tool window in the workspace root.
+func (r *running) conversations(root string) *view {
+	r.t.Helper()
+	return r.open(conversationsFunction, pluginservice.ProcessViewSurface{ToolWindowID: conversationsWindow}, root, 420, 760)
+}
+
+// prompt types value into the prompt and sends it.
+func (v *view) prompt(value string) {
+	v.t.Helper()
+	v.click(text("desktop.agents.promptLabel"))
+	// The prompt has the keyboard once the module's next frame says so.
+	var err error
+	v.until("the prompt to take text", func() bool {
+		err = v.driver.Type(value)
+		return !errors.Is(err, app.ErrNoTextInput)
+	})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	v.until("the typed prompt", func() bool { return v.shows(value) })
+	if err := v.driver.Key(gfx.KeyEnter, ui.Primary); err != nil {
+		v.t.Fatal(err)
+	}
+}
+
+// A conversation runs from the first prompt to the end of the workspace: Lithe finds the CLI, the
+// module starts it, and the agent's plugin translates it, each in a process of its own.
+func TestAConversationInTheToolWindow(t *testing.T) {
+	lithe, root := startLithe(t, false), t.TempDir()
+	// The CLI holds a connection until it ends.
+	directory, err := os.MkdirTemp("/tmp", "lithe-cli-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(directory) })
+	socket := filepath.Join(directory, "held")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	lithe.service.Tools = func(_ context.Context, plugin, workspace, tool string) (pluginservice.ToolInstallation, error) {
+		program, err := os.Executable()
+		if plugin != agentPluginID || workspace != root || tool != agentTool {
+			err = errors.New("asked for another tool")
+		}
+		return pluginservice.ToolInstallation{Executable: program, Environment: map[string]string{cliHeld: socket}}, err
+	}
+	lithe.service.Contexts.OpenWithTrust(root, true)
+
+	window := lithe.conversations(root)
+	window.click("New Sample Agent conversation")
+	window.prompt("does it work")
+	window.click("✓ Allow")
+	window.until("the whole answer", func() bool { return window.shows("You asked: does it work. The tests pass.") })
+	window.prompt("wait")
+	window.until("the second answer", func() bool { return window.shows("You asked: wait") })
+	window.click(text("desktop.agents.stop"))
+	window.until("the turn to stop", func() bool { _, running := window.control(text("desktop.agents.stop")); return !running })
+
+	// The tool window goes and comes back; the conversation is where it was.
+	window.body.Close()
+	window = lithe.conversations(root)
+	window.until("the conversation", func() bool { return window.shows("The tests pass.") })
+
+	held, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	lithe.service.Contexts.Close(root)
+	deadline, _ := lithe.ctx.Deadline()
+	if err := held.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("the CLI did not end with its workspace: %v", err)
+	}
+}
+
+// An agent's CLI may not be installed, or be a copy the user chose that is gone. Only the first is
+// answered with how to install it.
+func TestAConversationWithoutItsCLI(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		reason error
+		shown  string
+	}{
+		{"not installed", &toolchain.UnavailableError{Tool: agentTool}, i18n.SharedFormat(i18n.English, "desktop.agents.cliMissing", map[string]string{"agent": "Sample Agent"})},
+		{"the chosen one is gone", &toolchain.UnavailableError{Tool: agentTool, Terminal: true, Code: "the chosen copy is gone"}, "the chosen copy is gone"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lithe, root := startLithe(t, false), t.TempDir()
+			lithe.service.Tools = func(context.Context, string, string, string) (pluginservice.ToolInstallation, error) {
+				return pluginservice.ToolInstallation{}, test.reason
+			}
+			lithe.service.Contexts.OpenWithTrust(root, true)
+			lithe.conversations(root).click("New Sample Agent conversation")
+			select {
+			case shown := <-lithe.window.messages:
+				if !strings.Contains(shown, test.shown) {
+					t.Errorf("Lithe shows %q, want %q in it", shown, test.shown)
+				}
+			case <-lithe.ctx.Done():
+				t.Fatal("timed out waiting for Lithe to show why the conversation did not start")
+			}
+		})
+	}
+}

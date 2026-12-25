@@ -1,6 +1,6 @@
 //go:build !windows
 
-package workbench
+package trash
 
 import "os/exec"
 

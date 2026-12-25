@@ -15,9 +15,12 @@ mod session;
 mod tests;
 
 use link::{Carrier, Link};
-use std::ffi::CString;
+use serde_json::{json, Value};
+use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+use std::ptr;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 // Keeps the C functions of lithe_core.h in the static library.
 extern crate lithe_core;
@@ -82,6 +85,40 @@ pub extern "C" fn lithe_agent_manager_ended(channel: u64) {
     if let Some(link) = LINK.get() {
         link.ended(channel);
     }
+}
+
+/// Calls a function of a plugin; the header has the texts.
+///
+/// # Safety
+/// The arguments are C strings that stay as they are for this call.
+#[no_mangle]
+pub unsafe extern "C" fn lithe_agent_manager_call(
+    plugin: *const c_char,
+    function: *const c_char,
+    params: *const c_char,
+    timeout_ms: u64,
+) -> *mut c_char {
+    let text = |value: *const c_char| {
+        let value = (!value.is_null()).then(|| CStr::from_ptr(value));
+        value.and_then(|value| value.to_str().ok())
+    };
+    let (Some(link), Some(plugin), Some(function), Some(params)) =
+        (LINK.get(), text(plugin), text(function), text(params))
+    else {
+        return ptr::null_mut();
+    };
+    let Ok(params) = serde_json::from_str::<Value>(params) else {
+        return ptr::null_mut();
+    };
+    let timeout = Duration::from_millis(timeout_ms);
+    let answer = match link.ask(plugin, function, params, timeout) {
+        Ok(value) => json!({ "value": value }),
+        Err(failure) => json!({ "error": {
+            "code": failure.plugin_error_code.unwrap_or(failure.code),
+            "message": failure.message,
+        } }),
+    };
+    CString::new(answer.to_string()).map_or(ptr::null_mut(), CString::into_raw)
 }
 
 /// Closes every channel.
