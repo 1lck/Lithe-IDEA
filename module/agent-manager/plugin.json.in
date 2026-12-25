@@ -11,8 +11,9 @@
     "signatureRequirement": "none"
   },
   "permissions": [
-    "backend.launch", "documents.read", "editor.edit", "editor.open", "terminal.create", "ui.contribute",
-    "window.messages", "window.show", "workspace.metadata"
+    "backend.launch", "documents.read", "editor.edit", "editor.open", "settings.watch", "terminal.create", "ui.contribute",
+    "window.messages", "window.openSettings", "window.show", "workspace.metadata",
+    "workspace.openFolder", "workspace.requestTrust"
   ],
   "activationEvents": [
     "onCommand:io.github.lithe-idea.agent-manager.chat",

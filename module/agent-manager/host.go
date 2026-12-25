@@ -81,9 +81,6 @@ func (w *workspace) ask(operation string, request func(host *lithe.Host, workspa
 	})
 }
 
-// missing records that the conversations asked for something Lithe cannot do for a plugin yet.
-func (w *workspace) missing(operation string) { w.m.failedWith(operation, "unsupported") }
-
 // Backends are none: a channel to an agent's plugin starts its backend.
 func (w *workspace) Backends() agentchat.Backends { return nil }
 
@@ -225,9 +222,13 @@ func (w *workspace) RefuseRemote(p *agentchat.Project, operation string) bool {
 	return p.Remote
 }
 
-// AskToTrust can only tell the user: Lithe lets no plugin ask for the trust itself yet.
-func (w *workspace) AskToTrust(*agentchat.Project, func()) {
-	w.Notify(i18n.Shared(w.language, "desktop.trust.actionText"))
+// AskToTrust only resumes the blocked operation after Lithe confirms the decision
+// and publishes the trusted workspace. The module never grants trust itself.
+func (w *workspace) AskToTrust(p *agentchat.Project, proceed func()) {
+	if p != w.project || p.Remote || proceed == nil {
+		return
+	}
+	w.requestTrust(proceed)
 }
 
 func (w *workspace) ToolWindowOpen() bool { return w.window != nil && !w.window.around.hidden }
@@ -424,6 +425,17 @@ func (w *workspace) OpenWorkingDiff(*agentchat.Project, string, core.GitChange, 
 	return false
 }
 
+// ShowWorkspaceChanges is independent of the saved comparison for an individual file.
+func (w *workspace) ShowWorkspaceChanges() {
+	w.ask("chat_workspace_changes", func(host *lithe.Host, workspace lithe.WorkspaceContext) error {
+		if err := requireAction(host, "editor/showWorkspaceChanges"); err != nil {
+			return err
+		}
+		_, err := host.Editor().ShowWorkspaceChanges(workspace)
+		return err
+	})
+}
+
 // ShowDiff shows the file the diff opens at; a plugin's diff is of one file.
 func (w *workspace) ShowDiff(_ *agentchat.Project, diff agentchat.Diff) bool {
 	file := diff.Files[diff.Target]
@@ -446,9 +458,15 @@ func (w *workspace) ShowDiff(_ *agentchat.Project, diff agentchat.Diff) bool {
 	return true
 }
 
-func (w *workspace) OpenSettings(agentchat.SettingsPage) { w.missing("chat_open_settings") }
+func (w *workspace) OpenSettings(page agentchat.SettingsPage) {
+	target := "settings"
+	if page == agentchat.SettingsMarketplace {
+		target = "marketplace"
+	}
+	w.openSettings(target, "")
+}
 
-func (w *workspace) OpenPluginSettings(string) { w.missing("chat_open_plugin_settings") }
+func (w *workspace) OpenPluginSettings(id string) { w.openSettings("plugin", id) }
 
 func (w *workspace) OpenAIWindow(*agents.CLIRecovery) {
 	w.ask("chat_management", func(host *lithe.Host, _ lithe.WorkspaceContext) error {
@@ -456,17 +474,20 @@ func (w *workspace) OpenAIWindow(*agents.CLIRecovery) {
 	})
 }
 
-// ResumeElsewhere goes on in the workspace of the session's folder when Lithe has it open; it
-// opens no folder for a plugin yet.
+// ResumeElsewhere never launches a recorded session in the source project's directory.
 func (w *workspace) ResumeElsewhere(resume aiwindow.Resume) {
+	if resume.Cwd == "" {
+		if !w.resumeInPlace(resume, w.place.Load()) {
+			w.chat.ReleaseViewer(resume.PluginID, resume.AgentID, resume.SessionID)
+		}
+		return
+	}
 	for _, other := range w.m.workspaces {
-		if !other.project.Remote && filepath.Clean(resume.Cwd) == filepath.Clean(other.project.Root) {
-			other.chat.Resume(other.project, resume)
-			other.OpenToolWindow()
+		if other.resumeInPlace(resume, other.place.Load()) {
 			return
 		}
 	}
-	w.missing("chat_open_folder")
+	w.openForResume(resume)
 }
 
 func (w *workspace) Alerts() agentchat.Alerts { return agentchat.AlertsIndicators }

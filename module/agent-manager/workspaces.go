@@ -33,6 +33,8 @@ type workspace struct {
 	op       agentchat.Operation
 	git      core.GitStatus
 	editor   editor
+	// The window thread coalesces changes while one batch is on the wire.
+	stripeBadge, sendingBadges bool
 }
 
 // place is how Lithe describes an open workspace.
@@ -100,6 +102,7 @@ func decode(value any) func(json.RawMessage, error) error {
 // of those that closed.
 func (m *module) contextsChanged(json.RawMessage) error {
 	return m.withPlaces(func(places map[string]*place) error {
+		m.syncSettingsWatches(places)
 		m.guest.Post(func() {
 			for id, w := range m.workspaces {
 				if place, open := places[id]; open {
@@ -146,6 +149,11 @@ func (m *module) catalogChanged() {
 // settle closes the channels to the agent plugins when nothing needs them, so Lithe may stop
 // their backends and this one. It runs on the windows' thread after whatever may end their use.
 func (m *module) settle() {
+	// Background replies can change attention while every surface is hidden and no
+	// repaint will run. Publish those transitions before checking channel idleness.
+	for _, w := range m.workspaces {
+		w.syncBadges()
+	}
 	if m.working > 0 || m.showing() {
 		return
 	}

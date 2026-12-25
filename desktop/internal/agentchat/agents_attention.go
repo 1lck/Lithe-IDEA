@@ -85,6 +85,19 @@ func (a *Chat) TabDot(conversation *Conversation) (gfx.Color, bool) {
 	}
 }
 
+// TabDots visits the indicators of the conversations in editor tabs, including those
+// whose indicators should be cleared, without looking each tab up in the list again.
+func (a *Chat) TabDots(yield func(id int, visible bool) bool) {
+	for _, conversation := range a.agentsView.conversations {
+		if conversation.tab != 0 {
+			_, visible := a.TabDot(conversation)
+			if !yield(conversation.tab, visible) {
+				return
+			}
+		}
+	}
+}
+
 // StripeDot returns the status dot color for the right stripe's Agents button when
 // workbench indicators are enabled. A non-visible conversation waiting for user input always
 // raises a warning dot; while the Agents sidebar is closed, any active turn shows an accent dot.

@@ -376,6 +376,70 @@ func (w pluginWorkbench) OpenPluginView(ctx context.Context, root string, reques
 	return err
 }
 
+// OpenSettings navigates only. Resolve installed IDs off the window thread, including
+// disabled plugins; opening their page must never enable or install anything.
+func (w pluginWorkbench) OpenSettings(ctx context.Context, root, target, pluginID string) error {
+	if target == "plugin" {
+		if w.app.plugins == nil {
+			return hostError(pluginservice.CodeUnavailable, "Plugin settings are unavailable.")
+		}
+		entries, err := w.app.plugins.CurrentInstalled(ctx)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Installed.ID == pluginID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return hostError(pluginservice.CodeNotFound, "The plugin is not installed.")
+		}
+	}
+	_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+		if _, err := a.projectAt(root); err != nil {
+			return struct{}{}, err
+		}
+		if a.application == nil || a.settingsWindow == nil {
+			return struct{}{}, hostError(pluginservice.CodeUnavailable, "Settings are unavailable.")
+		}
+		switch target {
+		case "settings":
+			a.openSettings(surfaceButton)
+		case "plugin":
+			a.openInstalledPluginSettings(surfaceButton, pluginID)
+		case "marketplace":
+			a.openSettingsPage(surfaceButton, settingsMarketplace)
+		default:
+			return struct{}{}, hostError(pluginservice.CodeUnsupportedOption, "Unknown settings page.")
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// ShowWorkspaceChanges opens the Changes tab, not a diff of a single repository or file.
+func (w pluginWorkbench) ShowWorkspaceChanges(ctx context.Context, root string) error {
+	_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+		if _, err := a.projectAt(root); err != nil {
+			return struct{}{}, err
+		}
+		a.raiseWorkflowWindow()
+		a.showChanges()
+		return struct{}{}, nil
+	})
+	return err
+}
+
+func (a *App) raiseWorkflowWindow() {
+	if a.sessions != nil {
+		a.sessions.activate(a)
+	}
+	a.showMainWindow()
+}
+
 // GenerateAI answers one prompt with the AI provider the user configured: the provider,
 // credential, endpoint and limits commit messages use
 // (ai_generation.go, aicommit.go). The prompt and the system instruction are the plugin's own

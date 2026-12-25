@@ -33,8 +33,12 @@ type module struct {
 	client  *core.Client
 	kernel  *agents.Client
 	// state is the plugin's own directory, home the user's.
-	state, home  string
-	readSessions bool
+	state, home string
+
+	// settingsMu guards readSessions and settingsWatched.
+	settingsMu      sync.Mutex
+	readSessions    bool
+	settingsWatched map[string]settingsWatchState
 
 	// configuring is held while the agents are configured; configured says they were.
 	configuring sync.Mutex
@@ -77,7 +81,7 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSe
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
-		state: state, home: home, readSessions: readSessions, syncs: make(chan struct{}, 1),
+		state: state, home: home, readSessions: readSessions, settingsWatched: map[string]settingsWatchState{}, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
@@ -146,10 +150,11 @@ func (m *module) configure(again bool) error {
 	if err != nil {
 		return err
 	}
+	readSessions := m.mayReadSessions()
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer, m.readSessions)
+		plugin, err := readAdapter(peer, readSessions)
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue

@@ -65,6 +65,12 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 	if err := m.configure(false); err != nil {
 		return nil, err
 	}
+	if err := m.withPlaces(func(places map[string]*place) error {
+		m.syncSettingsWatches(places)
+		return nil
+	}); err != nil {
+		m.failed("settings_watch", err)
+	}
 	conn, err := opened.dial()
 	if err != nil {
 		return nil, err
@@ -101,8 +107,17 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect, a
 		Appearance:   func() *appearance.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
-		OpenURL:      app.OpenURL,
-		Home:         m.home,
+		OpenSessionSettings: func() {
+			m.managementAction(language, "session_settings", "", func(w *workspace) { w.OpenPluginSettings("") })
+		},
+		OpenMarketplace: func() {
+			m.managementAction(language, "marketplace", "", func(w *workspace) { w.openSettings("marketplace", "") })
+		},
+		Resume: func(resume aiwindow.Resume) {
+			m.managementAction(language, "resume", resume.Cwd, func(w *workspace) { w.ResumeElsewhere(resume) })
+		},
+		OpenURL: app.OpenURL,
+		Home:    m.home,
 		// A server that is checked finds the programs an agent started by Lithe finds.
 		ServerEnvironment: func() map[string]string { return map[string]string{"PATH": os.Getenv("PATH")} },
 		Failed:            m.failedWith,

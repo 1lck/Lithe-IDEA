@@ -66,12 +66,14 @@ type SettingsDeliveryRequest struct {
 	SameWorkspace   bool     `json:"sameWorkspace"`
 	SameVersion     bool     `json:"sameVersion"`
 	Enabled         bool     `json:"enabled"`
+	BackendWatching bool     `json:"backendWatching,omitempty"`
 	Effects         []string `json:"effects"`
 }
 
 type SettingsDelivery struct {
-	Refresh bool     `json:"refresh"`
-	Effects []string `json:"effects"`
+	Refresh       bool     `json:"refresh"`
+	Effects       []string `json:"effects"`
+	NotifyBackend bool     `json:"notifyBackend,omitempty"`
 }
 
 func settingsSurfaceResult[T any](ctx context.Context, c *Client, command, field string, input any) (T, error) {
