@@ -94,6 +94,12 @@ type viewStep string
 
 func (s viewStep) Error() string { return "nativeplugin: " + string(s) }
 
+// IsInitialization reports whether a library was loaded but did not become a view.
+func IsInitialization(err error) bool {
+	var step viewStep
+	return errors.Is(err, ErrEntry) || errors.As(err, &step)
+}
+
 // InitializationStep never returns loader, plugin or cleanup error text.
 func InitializationStep(err error) string {
 	if errors.Is(err, ErrEntry) {

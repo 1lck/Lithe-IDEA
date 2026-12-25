@@ -58,7 +58,7 @@ func TestVisualNativeConsent(t *testing.T) {
 					t.Cleanup(v.Close)
 					switch state {
 					case "failed":
-						v.failed = true
+						v.failed = "desktop.nativeView.failed"
 					case "isolated":
 						v.isolated = true
 					case "dismissed":

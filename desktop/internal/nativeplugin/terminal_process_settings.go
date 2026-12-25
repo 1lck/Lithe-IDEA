@@ -121,9 +121,9 @@ func (p *terminalSettingsProcess) Configure(config json.RawMessage) error {
 	if p.link == nil {
 		return nil
 	}
-	limit := terminalInputWait
+	limit := processInputWait
 	if !p.shown {
-		limit = terminalTextWait // rather than an empty page
+		limit = processTextWait // rather than an empty page
 	}
 	answer, ok := p.configure(limit)
 	if err := p.settle(); err != nil {

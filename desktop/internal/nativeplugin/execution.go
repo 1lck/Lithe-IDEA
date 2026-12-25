@@ -23,6 +23,15 @@ type Execution struct {
 	Executable string
 }
 
+// IsolableSurfaces lists the kinds of surfaces whose library this build can run in a process
+// of its own. A terminal provider's settings page goes with its terminals.
+func IsolableSurfaces() []string {
+	if processSupported {
+		return []string{"terminalProvider", "toolWindow", "settingRegion"}
+	}
+	return nil
+}
+
 // ErrIsolated reports a library that may only run in a process of its own, but was to be
 // loaded by something that has none. It was not loaded.
 var ErrIsolated = errors.New("nativeplugin: the library may only run in a process of its own")
@@ -35,6 +44,19 @@ func (e *RestartedError) Error() string {
 	return "nativeplugin: restarted the plugin: " + e.Err.Error()
 }
 func (e *RestartedError) Unwrap() error { return e.Err }
+
+// ErrCrashing reports a library whose process ended so often that it is not started again.
+var ErrCrashing = errors.New("its process keeps ending")
+
+// ProcessError is how the process of a library ended. It has nothing that the library wrote.
+type ProcessError struct{ reason string }
+
+func (e *ProcessError) Error() string { return "nativeplugin: the plugin's process " + e.reason }
+
+var (
+	errProcessStuck   = &ProcessError{"stopped answering"}
+	errProcessMessage = &ProcessError{"sent an invalid message"}
+)
 
 // UnsupportedError reports a library that used a part of Viva which cannot be offered to it
 // in a process of its own. It works in the desktop's.

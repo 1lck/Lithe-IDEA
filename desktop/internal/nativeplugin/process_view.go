@@ -201,7 +201,7 @@ func (v *viewProcess) Find() bool {
 	if v.closed || v.slot == nil || v.link == nil || v.link.features&C.PROC_CAN_FIND == 0 {
 		return false
 	}
-	answer, ok := v.link.ask(terminalInputWait, false, procFindView)
+	answer, ok := v.link.ask(processInputWait, false, procFindView)
 	// log-exempt: 同因收尾失败：the error stays with the view, and the next View reports it.
 	_ = v.settle()
 	return !ok || answer.status == 0 // it is asked, however long it takes

@@ -169,7 +169,7 @@ func (p *processPage) news() bool {
 	if news == nil {
 		return false
 	}
-	p.tell(terminalInputWait, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
+	p.tell(processInputWait, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
 	return true
 }
 
@@ -202,7 +202,7 @@ func (p *processPage) report() bool {
 	limit := time.Duration(0)
 	if changed {
 		p.hold()
-		limit = terminalInputWait
+		limit = processInputWait
 	}
 	p.tell(limit, p.page, [3]uint32{}, nil, acted)
 	return true

@@ -4,13 +4,10 @@ package nativeplugin
 
 import (
 	"encoding/binary"
-	"errors"
 	"math"
 
 	"github.com/vivaui/viva/gfx"
 )
-
-var errProcessMessage = errors.New("nativeplugin: the plugin's process sent an invalid message")
 
 // wireReader reads the numbers of a message. Reading past the end yields zeros and
 // marks the message bad, so callers check once.

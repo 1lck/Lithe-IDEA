@@ -26,15 +26,20 @@ const (
 
 	procHeaderSize = C.sizeof_ProcHeader
 
+	processSupported   = true
 	processChannelRoom = 512 << 10
 	processStopLimit   = 2 * time.Second
+
+	// How long the UI thread waits for the process after the user did something. The usual
+	// answer takes well under a millisecond; past the limit what is shown stays and the
+	// rest follows.
+	processInputWait = 20 * time.Millisecond
+	processTextWait  = 500 * time.Millisecond // for something that cannot follow
 )
 
 // A process that has work to do and answers nothing for this long is stuck. It is
 // ended and replaced like one that crashed. Tests shorten the limit.
 var processHangLimit = 5 * time.Second
-
-var errProcessStuck = errors.New("nativeplugin: the plugin's process stopped answering")
 
 // processSurface is what the desktop opens a library as in a process of its own. The
 // other side of it is a ProcSurface.
@@ -380,7 +385,7 @@ func (l *processLink[S]) finish(err error) {
 	case errors.Is(err, errProcessMessage):
 		l.err = err
 	default:
-		l.err = fmt.Errorf("nativeplugin: the plugin's process ended: %s", processEnd(l.command.ProcessState))
+		l.err = &ProcessError{"ended: " + processEnd(l.command.ProcessState)}
 	}
 	// log-exempt: 预期的缺失：close may have closed the channel already.
 	_ = l.channel.Close()

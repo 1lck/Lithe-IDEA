@@ -16,15 +16,9 @@ import (
 	"github.com/vivaui/viva/window"
 )
 
-const terminalProcessSupported = true
-
-// How long the UI thread waits for the process. The usual answer takes well under a
-// millisecond; past the limit the old picture stays and the new one follows.
 const (
-	terminalInputWait  = 20 * time.Millisecond
 	terminalLayoutWait = 8 * time.Millisecond
 	terminalEchoWait   = 2 * time.Millisecond // what a pump may take in the desktop's process
-	terminalTextWait   = 500 * time.Millisecond
 	terminalStartWait  = 2 * time.Second
 
 	terminalEchoBytes = 16 << 10
@@ -456,7 +450,7 @@ func (p *terminalProcess) View() error {
 	}
 	if p.link != nil && p.measure() {
 		// The first frame waits for these numbers, so show it in this paint.
-		p.link.ask(terminalInputWait, false, procSync)
+		p.link.ask(processInputWait, false, procSync)
 		if err := p.settle(); err != nil {
 			return err
 		}
@@ -518,7 +512,7 @@ func (p *terminalProcess) event(moves bool, kind uint32, parts ...[]byte) gfx.Ev
 		return gfx.EventResult{}
 	}
 	version, typed := p.version, p.typed
-	answer, ok := p.link.ask(terminalInputWait, false, kind, parts...)
+	answer, ok := p.link.ask(processInputWait, false, kind, parts...)
 	if p.settle() != nil {
 		p.wake() // the next pump reports it
 	}
@@ -566,7 +560,7 @@ func (p *terminalProcess) textEvent(e window.TextEvent) (window.TextState, error
 	if p.postpone(procText, body) {
 		return p.text, nil
 	}
-	answer, ok := p.link.ask(terminalInputWait, false, procText, body)
+	answer, ok := p.link.ask(processInputWait, false, procText, body)
 	if ok {
 		m := wireReader{data: answer.body}
 		flags := m.u32()
@@ -633,14 +627,14 @@ func (p *terminalProcess) Find() error {
 		return err
 	}
 	p.sleep.held = true
-	return p.tell(terminalTextWait, "find", procFind, nil)
+	return p.tell(processTextWait, "find", procFind, nil)
 }
 
 func (p *terminalProcess) Clear() error {
 	if err := p.usable(TerminalClear, false); err != nil {
 		return err
 	}
-	return p.tell(terminalTextWait, "clear", procClear, nil)
+	return p.tell(processTextWait, "clear", procClear, nil)
 }
 
 func (p *terminalProcess) Copy(limit int) (string, error) {
@@ -667,7 +661,7 @@ func (p *terminalProcess) fetch(operation string, kind uint32, limit int) (strin
 	if p.link == nil {
 		return "", &TerminalCallError{Operation: operation, Status: TerminalLater}
 	}
-	answer, ok := p.link.ask(terminalTextWait, true, kind, appendWords(nil, uint32(limit)))
+	answer, ok := p.link.ask(processTextWait, true, kind, appendWords(nil, uint32(limit)))
 	if !ok {
 		return "", &TerminalCallError{Operation: operation, Status: TerminalLater}
 	}
