@@ -10,12 +10,13 @@ import (
 
 	"alma-herdr/core"
 	herdr "alma-herdr/ui"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
 type folderDemo struct {
 	*herdr.DemoStore
-	answers []int
+	answers chan int
 }
 
 func (d *folderDemo) Session(id string) (core.Session, bool) {
@@ -31,7 +32,7 @@ func (d *folderDemo) Session(id string) (core.Session, bool) {
 }
 
 func (d *folderDemo) AnswerPrompt(_ context.Context, _ string, answer core.PromptAnswer) error {
-	d.answers = append(d.answers, answer.OptionIndex)
+	d.answers <- answer.OptionIndex
 	return nil
 }
 
@@ -39,10 +40,15 @@ func TestHerdrWorkbench(t *testing.T) {
 	h, _ := installDeclarativeUIPlugin(t, newWorkbenchPluginViewKernel())
 	a, p := h.app, h.app.project
 	c := &herdrPage{a: a, p: p, cancel: func() {}}
-	demo := &folderDemo{DemoStore: herdr.NewDemoStore()}
-	view := herdr.New(herdr.Options{Backend: demo, Host: c})
+	demo := &folderDemo{DemoStore: herdr.NewDemoStore(), answers: make(chan int, 8)}
+	view := herdr.New(herdr.Options{Backend: demo, Host: c, PromptGuard: -1})
 	if icon := catalog[catalogIndex[historySlot]].icon; icon == nil || icon.Bitmap == nil {
 		t.Fatal("missing Alma resource")
+	}
+	for language, want := range map[i18n.Language]string{i18n.English: "Alma · History", i18n.Chinese: "Alma · 对话", a.language(): herdr.HistoryTitle()} {
+		if got := catalog[catalogIndex[historySlot]].label(i18n.For(language)); got != want {
+			t.Errorf("before the page opens, the history is called %q, want %q", got, want)
+		}
 	}
 	defer view.Close()
 	view.Embed(a.root, a.invalidator.invalidator)
@@ -94,9 +100,9 @@ func TestHerdrWorkbench(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatal(err)
 	}
-	h.settle()
-	if !slices.Equal(demo.answers, []int{0}) {
-		t.Fatalf("folder Enter: %v", demo.answers)
+	h.settleUntil("Enter to answer the folder dialog", func() bool { return len(demo.answers) > 0 })
+	if answer := <-demo.answers; answer != 0 {
+		t.Fatalf("folder Enter answered %d", answer)
 	}
 	a.colors.Text = gfx.RGB(42, 105, 188)
 	h.clickNamed("Move chat to the editor")

@@ -5,18 +5,68 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vivaui/viva/headless"
 
+	"alma-herdr/core"
+	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
+
+// showEverything gives a conversation one of each thing a chat can hold.
+func (d *DemoStore) showEverything(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	question := call("ask", 262, "AskUserQuestion", "", map[string]any{"questions": []any{map[string]any{
+		"question": "重试间隔用哪种策略？", "header": "策略",
+		"options": []any{map[string]any{"label": "指数退避"}, map[string]any{"label": "固定间隔"}},
+	}}})
+	question.Tool.Result = `User has answered your questions: "重试间隔用哪种策略？"="指数退避".`
+	agent := call("sub", 243, "Task", "", map[string]any{"description": "复查重试逻辑", "prompt": "Review the retry loop.", "subagent_type": "reviewer"})
+	agent.Tool.Result = "没有发现问题。退避上限是 30 秒，抖动在 ±20% 以内。"
+	failed := call("t6", 16, "Bash", "", map[string]any{"command": "go test ./relay"})
+	failed.Tool.IsError, failed.Tool.Summary, failed.Tool.Result = true, "go test ./relay", "--- FAIL: TestBackoff (0.02s)\n    relay_test.go:41: waited 0s, want 1s\nFAIL"
+	mate := at("mate", core.ItemTeammate, 270, "接口已经改好，可以合并。\n\n- 新增 `Delay`\n- 删除 `Wait`")
+	mate.From, mate.Summary = "backend", "接口已经改好，可以合并"
+	input := at("cmd", core.ItemNotice, 280, "/status")
+	input.Command = "input"
+	output := at("out", core.ItemNotice, 281, "Version 2.1.0\nModel sonnet\nAccount signed in")
+	output.Command = "output"
+	d.chats[id] = []core.ChatItem{
+		at("u1", core.ItemUser, 0, "重连时不要立刻重试，加上退避。"),
+		at("th1", core.ItemThinking, 9, "先看 `client.go` 里现在的重试循环，再决定退避放在哪一层。"),
+		call("t1", 10, "Read", "relay/client.go", map[string]any{"file_path": "relay/client.go"}),
+		call("t3", 12, "Grep", "", map[string]any{"pattern": "time.Sleep"}),
+		call("t4", 14, "Edit", "relay/client.go", map[string]any{"file_path": "relay/client.go",
+			"old_string": "for {\n\tif err := c.dial(); err == nil {\n\t\treturn\n\t}\n}",
+			"new_string": "for n := 0; ; n++ {\n\tif err := c.dial(); err == nil {\n\t\treturn\n\t}\n\ttime.Sleep(backoff(n))\n}"}),
+		failed,
+		at("a1", core.ItemAssistant, 242, "重试循环已经改成**指数退避**，上限 30 秒：\n\n```go\nfunc backoff(n int) time.Duration {\n\treturn min(time.Second<<n, 30*time.Second)\n}\n```\n\n再让另一个代理复查一遍。"),
+		agent,
+		question,
+		mate,
+		at("n1", core.ItemNotice, 272, `Background command "go test ./..." completed (exit code 0)`),
+		at("n2", core.ItemNotice, 274, `Background command "make lint" failed with exit code 2`),
+		input,
+		output,
+		at("n3", core.ItemNotice, 285, "Context compacted"),
+		at("r1", core.ItemRecap, 286, "给重连加上了退避，并让另一个代理复查过。"),
+		at("a2", core.ItemAssistant, 290, "两处都改好了，测试通过。"),
+	}
+	for i := range d.sessions {
+		if d.sessions[i].ID == id {
+			d.sessions[i].Queued = []core.QueuedMessage{{ID: "q1", Text: "顺便把日志级别也降下来"}}
+		}
+	}
+}
 
 // TestCaptureHerdrScreenshots renders Retina (2x) full-window PNG snapshots of
 // the Herdr Viva UI in Light, Dark, SoftDark, Expanded Diff, and Terminal views
 // when HERDR_SCREENSHOT_DIR is set (run with `go test -tags vivahead -run TestCaptureHerdrScreenshots`).
 func TestCaptureHerdrScreenshots(t *testing.T) {
-	dir := os.Getenv("HERDR_SCREENSHOT_DIR")
+	dir, only := os.Getenv("HERDR_SCREENSHOT_DIR"), os.Getenv("HERDR_SCREENSHOT_ONLY")
 	if dir == "" {
 		t.Skip("set HERDR_SCREENSHOT_DIR to capture Retina PNG screenshots")
 	}
@@ -26,6 +76,9 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 
 	capture := func(name string, mode theme.Mode, setup func(*App, *headless.Session)) {
 		t.Helper()
+		if !strings.Contains(name, only) {
+			return
+		}
 		app := New(Options{
 			Mode:   mode,
 			Width:  1240,
@@ -77,4 +130,80 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 		app.SelectSession("s-codex-settings")
 		app.SetViewMode(ViewTerminal)
 	})
+
+	// In Chinese: the list with one at work open, the permission panel of a row,
+	// and the past conversations with one of them open.
+	i18n.Use(i18n.Chinese)
+	defer i18n.Use(i18n.English)
+	for name, mode := range map[string]theme.Mode{"light": theme.ModeLight, "dark": theme.ModeDark} {
+		for part, setup := range map[string]func(*App){
+			"top": func(app *App) {
+				ps := app.pane("s-pi-diff")
+				ps.scrollToEnd, ps.scroller.Offset = false, 0
+				ps.folds["steps:th1"], ps.folds["tool:t4"], ps.folds["think:th1"] = true, true, true
+			},
+			"middle": func(app *App) {
+				ps := app.pane("s-pi-diff")
+				ps.scrollToEnd, ps.scroller.Offset = false, 330
+				ps.folds["agent:sub"], ps.folds["mate:mate"] = true, true
+			},
+			"end": func(*App) {},
+			"done": func(app *App) {
+				store := app.Backend().(*DemoStore)
+				for i := range store.sessions {
+					if s := &store.sessions[i]; s.ID == "s-pi-diff" {
+						s.Status, s.Queued = core.StatusDone, nil
+					}
+				}
+				app.pane("s-pi-diff").folds["changes:a2"] = true
+			},
+		} {
+			capture("zh-chat-"+part+"-"+name+".png", mode, func(app *App, _ *headless.Session) {
+				app.Backend().(*DemoStore).showEverything("s-pi-diff")
+				app.SelectSession("s-pi-diff")
+				setup(app)
+			})
+		}
+		capture("zh-list-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-codex-settings")
+			app.prefs.fold("earlier", false)
+		})
+		capture("zh-workspaces-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-codex-settings")
+			store := app.backend.(*DemoStore)
+			for _, folder := range []string{"billing-api", "blog", "design-tokens", "dotfiles", "home-server", "infra", "playground", "release-notes", "website"} {
+				store.workspaces = append(store.workspaces, core.Workspace{ID: folder, Label: folder, Folder: "/Users/me/code/" + folder})
+			}
+			app.workspaces = workspacePicker{open: true, focus: true}
+		})
+		capture("zh-permission-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-omp-hosts")
+			app.rowPermOpen, app.rowPermID = true, "s-omp-hosts"
+		})
+		capture("zh-past-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.openPast()
+			app.SelectSession("s-codex-crash")
+		})
+		capture("zh-slash-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-omp-hosts")
+			app.pane("s-omp-hosts").draft = "/re"
+		})
+		capture("zh-model-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-omp-hosts")
+			app.picker = modelPicker{modelOpen: true, at: -1, reveal: true, focus: true}
+		})
+		capture("zh-effort-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-claude-docs")
+			app.archiveSession("s-claude-docs", false)
+			app.picker = modelPicker{effortOpen: true}
+		})
+		capture("zh-draft-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			app.SelectSession("s-omp-hosts")
+			ps := app.pane("s-omp-hosts")
+			ps.draft = "把这两处改成一样的写法：\n1. 列表里的权限图标\n2. 输入框下面的权限按钮"
+			ps.attachedFiles = []string{"../assets/icon.png", "/Users/me/code/alma/docs/hosts-notes.md"}
+			ps.fail("herdr did not answer in time")
+			app.showNotice("模型：Sonnet 4.5")
+		})
+	}
 }

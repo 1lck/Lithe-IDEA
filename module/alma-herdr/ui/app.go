@@ -3,19 +3,23 @@ package ui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	uimarkdown "github.com/vivaui/viva/ui/markdown"
 	"github.com/vivaui/viva/ui/messagescroller"
 
+	"alma-herdr/catalog"
 	"alma-herdr/core"
+	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
 
@@ -40,19 +44,26 @@ type Options struct {
 	Host Host
 	// Workspace is the folder whose conversations are listed first.
 	Workspace string
+	// DataDir keeps drafts, pins and such across restarts; "" forgets them.
+	DataDir string
+	// PromptGuard is how long a dialog is up before keys answer it: what was typed
+	// for the message box as it came up is no answer. Defaults to 1.5 s; negative
+	// for none.
+	PromptGuard time.Duration
 }
 
-// promptUIState tracks interactive PromptBanner state for one session.
+// promptUIState is what the user did with the dialog on screen.
 type promptUIState struct {
-	promptSig       string
-	kbIndex         int
-	kbSet           bool
-	moved           bool // the arrow keys were used on this dialog
+	promptSig       string // the dialog it is about
+	shownAt         time.Time
+	kbIndex         int  // the row the keyboard is on
+	moved           bool // by the arrow keys
 	checks          map[int]bool
-	editingIndex    int // -1 when not editing a free-text option
+	editingIndex    int // the row being written in; -1 for none
 	freeText        string
 	commandExpanded bool
-	showTerminal    bool
+	chosen          int  // the answer given; -1 for none
+	answering       bool // the CLI is being given one
 }
 
 // paneState holds per-session view state (scroll position, expanded groups/tools,
@@ -64,20 +75,29 @@ type paneState struct {
 	revealY         float32 // offset that puts a just unfolded row at the top; 0 for none
 	anchorHeight    float32 // content height before older messages were put above it
 	chatLimit       int
-	expandedSteps   map[string]bool
-	expandedTools   map[string]bool
-	expandedThinks  map[string]bool
-	expandedMates   map[string]bool
-	markdownCache   map[string]*uimarkdown.State
+	folds           map[string]bool // what the user unfolded, or folded
+	markdown        map[string]*uimarkdown.State
+	blocks          []chatBlock
+	blocksOf        uint64 // the items they are made of
+	hoverTurn       int    // the turn the pointer is on
+	copied          string // the message that was just copied
+	copiedAt        time.Time
+	queuedAt        time.Time // when the CLI was asked to take queuedIDs now
+	queuedIDs       string
 	prompt          promptUIState
 	draft           string
 	attachedFiles   []string
-	compIndex       int
-	compQuery       string
-	compDismissed   string
-	rowID           gfx.ID
-	archID          gfx.ID
-	delID           gfx.ID
+	focus           bool // the message box has to take the keyboard
+	editor          *text.Editor
+	rows            components.TextareaLayout
+	cardWidth       float32 // of the composer, as last painted
+	cardHeight      float32
+	comp            completionState
+	nav             historyNav
+	sent            []string  // messages of a conversation without an ID yet
+	failure         string    // why the draft was not sent
+	failedOn        string    // the dialog that is in its way
+	stopAt          time.Time // when the running turn was asked to stop
 	termHandlers    ui.Handlers
 	termBound       bool
 	termSessionID   string
@@ -90,15 +110,12 @@ type paneState struct {
 
 func newPaneState(sessionID string) *paneState {
 	ps := &paneState{
-		chatLimit:      80,
-		scrollToEnd:    true,
-		expandedSteps:  make(map[string]bool),
-		expandedTools:  make(map[string]bool),
-		expandedThinks: make(map[string]bool),
-		expandedMates:  make(map[string]bool),
-		markdownCache:  make(map[string]*uimarkdown.State),
-		prompt:         promptUIState{editingIndex: -1, checks: make(map[int]bool)},
-		termSessionID:  sessionID,
+		chatLimit:     80,
+		scrollToEnd:   true,
+		folds:         make(map[string]bool),
+		markdown:      make(map[string]*uimarkdown.State),
+		prompt:        promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
+		termSessionID: sessionID,
 	}
 	ps.scroller.OnScroll = func(offset float32) {
 		ps.scroller.Offset = offset
@@ -127,25 +144,35 @@ type App struct {
 	activeSessionID   string
 	viewMode          ViewMode
 
-	// Collapsible sidebar section flags
-	needsFolded    bool
-	workingFolded  bool
-	settledFolded  bool
-	archivedFolded bool
+	prefs *prefs
 
-	// Sidebar session management & launch error state
+	// The list of conversations.
+	held            heldSection
+	past            pastPage
+	workspaces      workspacePicker
+	unreadOnly      bool
+	hoveredRow      string
+	rowPermID       string // the row whose permission panel is open, or was last
+	rowPermOpen     bool
+	listMenuOpen    bool
 	confirmDeleteID string
 	launchErr       *launchFailure
 
 	// Popover/menu open flags
 	launcherOpen  bool
 	permMenuOpen  bool
-	modelMenuOpen bool
 	themeMenuOpen bool
+	picker        modelPicker
+
+	catalog   agentCatalog
+	files     fileIndex
+	switching map[string]bool        // conversations whose model is being changed
+	pictures  map[string]*gfx.Bitmap // read so far; nil for what is not one
 
 	// Lightweight transient status feedback
-	toastText string
-	toastAt   time.Time
+	toastText  string
+	toastAt    time.Time
+	toastError bool
 
 	panes    map[string]*paneState
 	fieldID  gfx.ID
@@ -153,11 +180,15 @@ type App struct {
 
 	mu    sync.Mutex
 	wakes []*app.Invalidator // one for each window the views are in
+	queue []func()           // for the painting thread, see later
 	unsub func()
 }
 
 // New constructs an App wired to opts.Backend (or NewDemoStore() if nil).
 func New(opts Options) *App {
+	if opts.PromptGuard == 0 {
+		opts.PromptGuard = 1500 * time.Millisecond
+	}
 	if opts.Backend == nil {
 		opts.Backend = NewDemoStore()
 	}
@@ -175,12 +206,20 @@ func New(opts Options) *App {
 	}
 
 	a := &App{
-		backend:        opts.Backend,
-		opts:           opts,
-		mode:           opts.Mode,
-		panes:          make(map[string]*paneState),
-		host:           opts.Host,
-		archivedFolded: true,
+		backend: opts.Backend,
+		opts:    opts,
+		mode:    opts.Mode,
+		panes:   make(map[string]*paneState),
+		host:    opts.Host,
+		prefs:   openPrefs(opts.DataDir),
+
+		switching: make(map[string]bool),
+		pictures:  make(map[string]*gfx.Bitmap),
+	}
+	if src, ok := opts.Backend.(interface{ Catalog() agentCatalog }); ok {
+		a.catalog = src.Catalog()
+	} else {
+		a.catalog = &catalog.Catalog{DataDir: opts.DataDir, Changed: a.wake}
 	}
 	if a.host == nil {
 		a.shell = &shell{app: a, historyOpen: true, chatOpen: true}
@@ -214,8 +253,9 @@ func (a *App) wake() {
 	}
 }
 
-// Close detaches backend subscriptions.
+// Close detaches backend subscriptions and writes down what is to be remembered.
 func (a *App) Close() {
+	_ = a.prefs.save()
 	if a.unsub != nil {
 		a.unsub()
 		a.unsub = nil
@@ -255,7 +295,7 @@ func (a *App) SelectSession(id string) {
 	}
 	a.activeSessionID = id
 	a.permMenuOpen = false
-	a.modelMenuOpen = false
+	a.picker = modelPicker{}
 	a.wake()
 }
 
@@ -275,34 +315,47 @@ func (a *App) SetSelectedWorkspace(workspaceID string) {
 	a.selectedWorkspace = workspaceID
 }
 
-// ExpandStepGroup programmatically expands or collapses a StepsGroup by first item ID.
+// ExpandStepGroup unfolds or folds the run of steps that begins with an item.
 func (a *App) ExpandStepGroup(sessionID, firstItemID string, open bool) {
-	ps := a.pane(sessionID)
-	ps.expandedSteps[firstItemID] = open
+	a.pane(sessionID).folds["steps:"+firstItemID] = open
 }
 
-// ExpandToolCall programmatically expands or collapses a tool row by tool ID.
+// ExpandToolCall unfolds or folds the detail of a tool call.
 func (a *App) ExpandToolCall(sessionID, toolID string, open bool) {
-	ps := a.pane(sessionID)
-	ps.expandedTools[toolID] = open
+	a.pane(sessionID).folds["tool:"+toolID] = open
+}
+
+// hasDraft reports whether something was typed for s and not sent.
+func (a *App) hasDraft(s core.Session) bool {
+	if ps := a.panes[s.ID]; ps != nil {
+		return strings.TrimSpace(ps.draft) != ""
+	}
+	return a.prefs.draft(prefsKey(s)) != ""
 }
 
 func (a *App) pane(sessionID string) *paneState {
 	ps := a.panes[sessionID]
 	if ps == nil {
 		ps = newPaneState(sessionID)
+		if s, ok := a.backend.Session(sessionID); ok {
+			ps.draft = a.prefs.draft(prefsKey(s))
+		}
 		a.panes[sessionID] = ps
 	}
 	return ps
 }
 
-// toastFor is how long a notice stays beside the composer.
+// toastFor is how long a notice stays over the composer.
 const toastFor = 7 * time.Second
 
 func (a *App) showNotice(msg string) {
-	a.toastText = msg
-	a.toastAt = time.Now()
+	a.toastText, a.toastAt, a.toastError = msg, time.Now(), false
 	time.AfterFunc(toastFor+50*time.Millisecond, a.wake)
+}
+
+func (a *App) showError(msg string) {
+	a.showNotice(msg)
+	a.toastError = true
 }
 
 // report shows err, if there is one, and tells whether there was none.
@@ -311,8 +364,27 @@ func (a *App) report(err error) bool {
 		return true
 	}
 	msg := err.Error()
-	a.showNotice(strings.ToUpper(msg[:1]) + msg[1:])
+	first, n := utf8.DecodeRuneInString(msg)
+	a.showError(strings.ToUpper(string(first)) + msg[n:])
 	return false
+}
+
+// renderNotice draws the notice as a pill in the middle of the bottom of its
+// parent.
+func (a *App) renderNotice(p theme.Palette, above float32) {
+	if a.toastText == "" || time.Since(a.toastAt) >= toastFor {
+		return
+	}
+	ink := p.Foreground
+	if a.toastError {
+		ink = p.Destructive
+	}
+	ui.Key("notice")
+	ui.Row().Absolute().Left(12).Right(12).Bottom(8 + above).Justify(ui.Center).Children(func() {
+		ui.Row().MaxWidth(520).MinWidth(0).PadSides(6.5, 13, 6.5, 13).Radius(theme.RadiusCard).Background(p.Popover).Border(1, p.Border).Shadow(gfx.ShadowMD).Children(func() {
+			ui.Wrap(a.toastText).FontSize(12).LineHeight(16.8).MaxLines(4).Color(ink)
+		})
+	})
 }
 
 func (a *App) activeSession() (core.Session, bool) {
@@ -356,16 +428,14 @@ func (a *App) handleGlobalScroll(ev gfx.ScrollEvent) gfx.EventResult {
 
 func (a *App) renderEmptyMain(p theme.Palette) {
 	ui.Column().Fill().Center().Gap(10).Pad(32).Children(func() {
-		ui.Text("No active agent sessions").
+		ui.Text(i18n.T("herdr.sidebar.nothingHere", "No conversations here yet")).
 			FontSize(theme.FontProse).
 			Weight(gfx.WeightMedium).
 			Color(p.Foreground)
-		ui.Text("Launch Claude, Codex, Antigravity, pi, or omp from the sidebar.").
+		ui.Text(i18n.T("lithe.empty.hint", "Start one with Claude, Codex, Antigravity, pi or omp from the list.")).
 			FontSize(theme.FontBody).
 			Color(p.MutedForeground)
-		if a.toastText != "" && time.Since(a.toastAt) < toastFor {
-			ui.Text(a.toastText).FontSize(theme.FontMeta).Color(p.Destructive)
-		}
+		a.renderNotice(p, 0)
 	})
 }
 
@@ -391,13 +461,13 @@ func formatLaunchFailure(agent core.AgentKind, err error) *launchFailure {
 		strings.Contains(lower, "not found") {
 		return &launchFailure{
 			agent:  agent,
-			title:  fmt.Sprintf("%s CLI not found", agent.DisplayName()),
-			detail: fmt.Sprintf("Command %q is not installed or not in PATH. Install it and retry, or choose another CLI.", agent.Command()),
+			title:  i18n.T("lithe.launch.missing", "{{name}} CLI not found", "name", agent.DisplayName()),
+			detail: i18n.T("lithe.launch.missingDetail", "The command {{command}} is not installed or not in PATH. Install it and try again, or pick another CLI.", "command", agent.Command()),
 		}
 	}
 	return &launchFailure{
 		agent:  agent,
-		title:  fmt.Sprintf("Could not start %s", agent.DisplayName()),
+		title:  i18n.T("lithe.launch.failed", "Could not start {{name}}", "name", agent.DisplayName()),
 		detail: raw,
 	}
 }
@@ -408,12 +478,9 @@ func (a *App) archivedSessions() []core.Session {
 		return nil
 	}
 	all := store.ArchivedSessions()
-	if a.selectedWorkspace == "" {
-		return all
-	}
-	out := make([]core.Session, 0, len(all))
+	out := make([]core.Session, 0, len(all)) // the caller's to sort
 	for _, s := range all {
-		if s.WorkspaceID == a.selectedWorkspace {
+		if a.selectedWorkspace == "" || s.WorkspaceID == a.selectedWorkspace {
 			out = append(out, s)
 		}
 	}
@@ -485,25 +552,6 @@ func (a *App) launchSession(agent core.AgentKind) {
 	a.launchErr = nil
 	a.viewMode = ViewChat
 	a.openSession(sess.ID)
-}
-
-// formatShortTime renders a calm tabular sidebar timestamp ("10:33 PM", "Yesterday", "Apr 12").
-func formatShortTime(t time.Time, now time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	tl := t.Local()
-	nl := now.Local()
-	y1, m1, d1 := tl.Date()
-	y2, m2, d2 := nl.Date()
-	if y1 == y2 && m1 == m2 && d1 == d2 {
-		return tl.Format("3:04 PM")
-	}
-	yest := nl.AddDate(0, 0, -1)
-	if yy, ym, yd := yest.Date(); y1 == yy && m1 == ym && d1 == yd {
-		return "Yesterday"
-	}
-	return tl.Format("Jan 2")
 }
 
 // cleanSingleLine collapses newlines and excess spaces for compact single-line previews.

@@ -249,6 +249,11 @@ func (a *App) processViewTabBody(p *project, tab *pluginViewTab) {
 // pluginViewTabIcon is the icon of a plugin view tab: the package icon the window declares, or
 // the tool window's own host icon, as the tool window's stripe button shows it.
 func (a *App) pluginViewTabIcon(tab *pluginViewTab) gfx.Icon {
+	if tab.pluginID == "" && tab.viewID == conversationSlot {
+		if icon := catalog[catalogIndex[historySlot]].icon; icon != nil {
+			return *icon
+		}
+	}
 	if tab.window.Icon.Path != "" {
 		if found, ok := a.pluginIcons.Lookup(tab.window.PluginID, tab.window.Icon); ok {
 			return found.For(a.colors.Dark)

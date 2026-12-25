@@ -41,8 +41,8 @@ func checkHeld(t *testing.T, dial hc.Dialer) {
 	}
 	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
 	open := func(folder string) *LiveBackend {
-		b := New(Config{Core: dial, PollInterval: 30 * time.Millisecond,
-			DiscoverOptions: transcript.DiscoverOptions{HomeDir: home, Cwd: folder}})
+		b := New(Config{Core: dial, Project: folder, PollInterval: 30 * time.Millisecond,
+			DiscoverOptions: transcript.DiscoverOptions{HomeDir: home}})
 		t.Cleanup(func() { _ = b.Close() })
 		if err := b.Start(ctx); err != nil {
 			t.Fatal(err)
@@ -77,8 +77,10 @@ func checkHeld(t *testing.T, dial hc.Dialer) {
 		t.Fatal(err)
 	}
 	other := open(t.TempDir())
-	if len(other.Sessions()) != 0 {
-		t.Fatal("terminal leaked across projects")
+	for _, s := range other.Sessions() {
+		if s.Attached {
+			t.Fatal("terminal leaked across projects")
+		}
 	}
 	b = open(home)
 	got := b.Sessions()

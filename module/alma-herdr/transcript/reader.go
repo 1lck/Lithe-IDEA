@@ -12,6 +12,7 @@ const (
 	mb           = 1 << 20
 	queueTail    = 512 * 1024
 	settingsTail = 2 * mb
+	briefTail    = 256 * 1024
 	headLineMax  = 256 * 1024
 	readHeadMax  = 4 * mb
 )
@@ -341,7 +342,29 @@ func (r *Reader) ReadHead(want int) ([]core.ChatItem, error) {
 // Settings extracts the latest model, effort, cwd, git branch, permission mode,
 // and context token count from the transcript.
 func (r *Reader) Settings() (core.AgentSettings, error) {
-	tailBuf, err := readTail(r.path, settingsTail)
+	return r.settings(settingsTail)
+}
+
+// Brief returns the settings a list of conversations needs. It reads a short
+// end of the file, and as much as Settings only when that does not say which
+// model the conversation uses. agy and omp write the model and the title once,
+// when they change, which can be far from the end.
+func (r *Reader) Brief() (core.AgentSettings, error) {
+	if agent := r.Agent(); agent == core.AgentAgy || agent == core.AgentOmp {
+		return r.Settings()
+	}
+	settings, err := r.settings(briefTail)
+	if err != nil || settings.Model != "" {
+		return settings, err
+	}
+	if st, err := os.Stat(r.path); err != nil || st.Size() <= briefTail {
+		return settings, err
+	}
+	return r.settings(settingsTail)
+}
+
+func (r *Reader) settings(tail int64) (core.AgentSettings, error) {
+	tailBuf, err := readTail(r.path, tail)
 	if err != nil {
 		return core.AgentSettings{}, err
 	}

@@ -118,6 +118,11 @@ func (a *App) sessionConfig() app.Config {
 		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
+		if c := a.activeConversation(); c != nil {
+			if result := c.key(event); result.Handled {
+				return result
+			}
+		}
 		if result := a.chat.ComposerKey(event); result.Handled {
 			return result
 		}

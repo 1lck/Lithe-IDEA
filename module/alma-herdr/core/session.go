@@ -130,6 +130,12 @@ type Session struct {
 	// External reports that another process is running this session right now.
 	// Two processes must not write one transcript, so it is read-only here.
 	External bool `json:"external,omitempty"`
+	// Archived reports that the user put this conversation away.
+	Archived bool `json:"archived,omitempty"`
+
+	// Landed and PullRequest are what became of the work; nil when not known.
+	Landed      *Landed      `json:"landed,omitempty"`
+	PullRequest *PullRequest `json:"pull_request,omitempty"`
 }
 
 // DisplayTitle returns the best human-readable headline for a session.

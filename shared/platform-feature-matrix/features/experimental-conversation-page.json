@@ -2,10 +2,10 @@
   "id": "experimental-conversation-page",
   "area": "AI",
   "group": "Agent",
-  "capability": "显式注入的开发版可在编辑器标签与工具窗口之间移动同一项目对话，独立切换历史栏。",
+  "capability": "显式注入的开发版可列出本机全部目录的对话，按工作区切换并查看归档，在编辑器标签与工具窗口之间移动同一段对话。",
   "owner": "AI / 工作台",
-  "verification": "运行 make run plugin=alma-herdr，打开可信本地项目，选择对话、切换主题、双向移动，检查输入框唯一且草稿与终端保留。定向无头测试 TestHerdrWorkbench。",
-  "notes": "仅供开发试用，不随正式包分发。macOS 已做无头验证，三平台原生交互待验，Windows 无本地 Unix PTY。",
+  "verification": "运行 make run plugin=alma-herdr，打开可信本地项目，确认列表停在当前项目，切换工作区、打开“以往的对话”；选择对话、切换主题、双向移动，检查输入框唯一且草稿与终端保留。安全模式下只显示信任提示。定向无头测试 TestHerdrWorkbench。",
+  "notes": "仅供开发试用，不随正式包分发。macOS 已做无头验证，并在真窗口核对列表、工作区切换和打开对话；输入法与发送、Windows 和 Linux 原生交互待验，Windows 无本地 Unix PTY。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

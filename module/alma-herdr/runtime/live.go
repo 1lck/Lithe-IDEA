@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"alma-herdr/catalog"
 	"alma-herdr/core"
 	"alma-herdr/prompt"
 	"alma-herdr/pty"
@@ -41,8 +42,7 @@ var (
 	// ErrRunningElsewhere is returned for a session another process is running.
 	// Two CLIs writing one transcript would tear the conversation apart.
 	ErrRunningElsewhere = errors.New("this session is running in another terminal; continue it there or close it first")
-	// ErrTurnRunning is returned when a setting that restarts the CLI is changed
-	// while it works.
+	// ErrTurnRunning is returned when a setting is changed while the CLI works.
 	ErrTurnRunning = errors.New("wait for the current turn to finish first")
 )
 
@@ -54,7 +54,7 @@ type outMessage struct {
 }
 
 // launchChoice holds the settings the user picked here. They are passed as
-// flags when the CLI is started; an empty one keeps the CLI's own setting.
+// flags whenever the CLI is started; an empty one keeps the CLI's own setting.
 type launchChoice struct {
 	model, effort, permission string
 	at                        time.Time
@@ -264,15 +264,45 @@ func (b *LiveBackend) scanLoop(ctx context.Context) {
 }
 
 func (b *LiveBackend) loadUntitled(ctx context.Context) {
-	for _, s := range b.Sessions() {
+	for _, s := range b.visible() {
 		if ctx.Err() != nil {
 			return
 		}
-		if s.Title == "" && s.TurnTitle == "" && s.TranscriptPath != "" {
-			b.load(s.ID)
+		if s.Title == "" && s.TurnTitle == "" && s.TranscriptPath != "" && b.nameUntitled(s) {
 			b.emit(core.SnapshotEvent{SessionID: s.ID, Kind: "sessions"})
 		}
 	}
+}
+
+// nameUntitled gives a session the title of its latest message, and finds out
+// whether there is anything in it at all. The messages are not kept: there can
+// be hundreds of sessions, and few of them are ever looked at.
+func (b *LiveBackend) nameUntitled(s core.Session) bool {
+	b.mu.RLock()
+	st := b.sessions[s.ID]
+	done := st == nil || st.loaded || st.named.Equal(s.LastActive)
+	b.mu.RUnlock()
+	if done {
+		return false
+	}
+	reader, err := b.cfg.Registry.Open(s.Agent, s.TranscriptPath)
+	if err != nil {
+		return false
+	}
+	page, err := reader.ReadInitial(b.cfg.InitialPageLimit)
+	if err != nil {
+		return false
+	}
+	title := titleOf(reader, page)
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st.named = s.LastActive
+	st.blank = len(page.Items) == 0 && !page.HasMore
+	if !st.loaded && st.session.TurnTitle == "" {
+		st.session.TurnTitle = title
+	}
+	return true
 }
 
 // refreshExternal marks the Claude sessions other processes are running.
@@ -482,6 +512,7 @@ func (b *LiveBackend) CreateSession(ctx context.Context, spec core.LaunchSpec) (
 		},
 		LastActive: time.Now(),
 	}, nil, nil)
+	st.startedAt = time.Now()
 	st.live.choice = launchChoice{model: spec.Model, effort: spec.Effort, permission: spec.PermissionMode, at: time.Now()}
 	b.mu.Lock()
 	b.sessions[id] = st
@@ -797,58 +828,169 @@ func (b *LiveBackend) SetPermissionMode(ctx context.Context, sessionID string, m
 }
 
 // SetModel picks the model and effort the CLI runs with; an empty one is kept.
+// A CLI that is up takes them as its own command (/model, /effort) and keeps
+// running, as in Alma; one that is not gets them as flags when it starts.
 func (b *LiveBackend) SetModel(ctx context.Context, sessionID string, model, effort string) error {
-	return b.choose(ctx, sessionID, func(_ core.AgentKind, c *launchChoice) error {
-		if model = strings.TrimSpace(model); model != "" {
-			c.model = model
+	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
+	for _, v := range []string{model, effort} {
+		if v != "" && !catalog.ValidLaunchModel(v) {
+			return fmt.Errorf("%q cannot be used as a model or an effort", v)
 		}
-		if effort = strings.TrimSpace(effort); effort != "" {
+	}
+	var before launchChoice
+	st, driver, err := b.record(ctx, sessionID, func(agent core.AgentKind, c *launchChoice) error {
+		before = *c
+		if model != "" {
+			c.model = model
+			if effort == "" && agent == core.AgentCodex {
+				c.effort = "" // codex goes back to the model's own default
+			}
+		}
+		if effort != "" {
 			c.effort = effort
 		}
 		return nil
 	})
+	if err != nil || driver == nil {
+		return err
+	}
+	spec, ok := catalog.AgentModelSwitch(string(st.session.Agent))
+	if !ok {
+		return b.restart(ctx, sessionID, driver)
+	}
+	var commands []string
+	switch {
+	case spec.CombinedEffort && model != "":
+		commands = []string{catalog.CodexModelCommand(model, effort)}
+	default:
+		if model != "" {
+			commands = append(commands, spec.ModelCommand(model))
+		}
+		if effort != "" {
+			commands = append(commands, spec.EffortCommand(effort))
+		}
+	}
+	if err := b.typeSetting(ctx, st, driver, spec, commands); err != nil {
+		b.mu.Lock()
+		before.at = time.Now()
+		st.live.choice = before
+		st.showChoice()
+		b.mu.Unlock()
+		b.emit(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
+		return err
+	}
+	return nil
 }
 
-// choose changes a launch setting. These are flags of the CLIs, so a CLI that is
-// already up here is started again with them and resumes its conversation.
+// settingWait is how long a CLI may take to be ready for a settings command,
+// and confirmWait how long to say that it took one.
+const (
+	settingWait = 3 * time.Second
+	confirmWait = 2400 * time.Millisecond
+)
+
+// typeSetting types commands into a CLI that is up, one after the other. No
+// message goes in between, and none of them counts as a turn.
+func (b *LiveBackend) typeSetting(ctx context.Context, st *sessionState, driver pty.Driver, spec catalog.ModelSwitchSpec, commands []string) error {
+	b.mu.Lock()
+	if st.live.delivering {
+		b.mu.Unlock()
+		return ErrTurnRunning
+	}
+	st.live.delivering = true
+	agent := st.session.Agent
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		st.live.delivering = false
+		b.mu.Unlock()
+	}()
+
+	for _, text := range commands {
+		if !waitUntil(ctx, settingWait, func() bool { return prompt.ComposerReady(agent, driver.PlainText()) }) {
+			return fmt.Errorf("%s is not taking commands now; its terminal shows why", agent.DisplayName())
+		}
+		before := driver.PlainText()
+		if sent, _ := b.typeMessage(driver, agent, outMessage{text: text}); !sent {
+			return fmt.Errorf("%s did not take %s; its terminal shows why", agent.DisplayName(), text)
+		}
+		if spec.NeedsScreenConfirm &&
+			!waitUntil(ctx, confirmWait, func() bool { return catalog.CodexModelSwitched(before, driver.PlainText()) }) {
+			return fmt.Errorf("%s did not confirm %s; its terminal shows why", agent.DisplayName(), text)
+		}
+	}
+	return nil
+}
+
+// waitUntil asks ok until it is true, limit has passed or ctx ends.
+func waitUntil(ctx context.Context, limit time.Duration, ok func() bool) bool {
+	for end := time.Now().Add(limit); ; {
+		if ok() {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// choose changes a setting only the CLI's flags can: one that is already up here
+// is started again with it and resumes its conversation.
 func (b *LiveBackend) choose(ctx context.Context, sessionID string, set func(core.AgentKind, *launchChoice) error) error {
-	if err := ctx.Err(); err != nil {
+	_, driver, err := b.record(ctx, sessionID, set)
+	if err != nil || driver == nil {
 		return err
+	}
+	return b.restart(ctx, sessionID, driver)
+}
+
+func (b *LiveBackend) restart(ctx context.Context, sessionID string, driver pty.Driver) error {
+	if err := driver.Close(); err != nil {
+		return err
+	}
+	return b.Connect(ctx, sessionID)
+}
+
+// record keeps a setting the user picked, shows it, and returns the CLI that is
+// still to be told, if one is up here.
+func (b *LiveBackend) record(ctx context.Context, sessionID string, set func(core.AgentKind, *launchChoice) error) (*sessionState, pty.Driver, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 	b.mu.Lock()
 	st, ok := b.sessions[sessionID]
 	if !ok {
 		b.mu.Unlock()
-		return ErrSessionNotFound
+		return nil, nil, ErrSessionNotFound
 	}
 	if st.session.External {
 		b.mu.Unlock()
-		return ErrRunningElsewhere
+		return nil, nil, ErrRunningElsewhere
 	}
-	alive := st.driver != nil && st.driver.Alive()
-	if st.session.Connecting || alive && (st.session.Status == core.StatusWorking || st.session.Status == core.StatusBlocked) {
+	driver := st.driver
+	if driver != nil && !driver.Alive() {
+		driver = nil
+	}
+	if st.session.Connecting || driver != nil && (st.session.Status == core.StatusWorking || st.session.Status == core.StatusBlocked) {
 		b.mu.Unlock()
-		return ErrTurnRunning
+		return nil, nil, ErrTurnRunning
 	}
 	choice := st.live.choice
 	if err := set(st.session.Agent, &choice); err != nil {
 		b.mu.Unlock()
-		return err
+		return nil, nil, err
 	}
 	choice.at = time.Now()
 	st.live.choice = choice
 	st.showChoice()
-	driver := st.driver
 	b.mu.Unlock()
-
-	if alive {
-		if err := driver.Close(); err != nil {
-			return err
-		}
-		return b.Connect(ctx, sessionID)
-	}
 	b.emit(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
-	return nil
+	return st, driver, nil
 }
 
 // MarkRead clears the unread mark of a session the user is looking at.

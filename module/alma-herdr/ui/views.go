@@ -3,7 +3,6 @@ package ui
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -113,7 +112,7 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 		a.wakes = slices.DeleteFunc(a.wakes, func(w *app.Invalidator) bool { return w == wakes })
 	}
 	if chat {
-		base.OnKey, base.OnScroll = a.handleGlobalKey, a.handleGlobalScroll
+		base.OnScroll = a.handleGlobalScroll
 	}
 	page := ui.NewPage(ui.PageConfig{View: view, Theme: &a.vivaTheme, Invalidator: wakes})
 	cfg := desktop.Configure(page, base)
@@ -122,47 +121,23 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 	}
 	a.chatPage = page
 	cfg.TextInput = a.composerInput(cfg.TextInput)
-	pageOnKey := cfg.OnKey
-	cfg.OnKey = func(ev gfx.KeyEvent) gfx.EventResult {
-		if sess, ps, ok := a.openPrompt(); ok && ps.prompt.editingIndex < 0 && strings.TrimSpace(ps.draft) == "" {
-			if res := a.handlePromptKey(sess, ps, ev); res.Handled {
-				return res
-			}
-		}
-		if pageOnKey != nil {
-			return pageOnKey(ev)
-		}
-		return gfx.EventResult{}
-	}
+	cfg.OnKey, cfg.OnShortcut = a.first(cfg.OnKey), a.first(cfg.OnShortcut)
 	return cfg
 }
 
-// openPrompt is the dialog the chat shows, if it does.
-func (a *App) openPrompt() (core.Session, *paneState, bool) {
-	sess, ok := a.activeSession()
-	if !ok || sess.PendingPrompt == nil || a.viewMode != ViewChat {
-		return core.Session{}, nil, false
-	}
-	return sess, a.pane(sess.ID), true
-}
-
-// handleGlobalKey answers the completion popup or dialog with a key that no field took.
-func (a *App) handleGlobalKey(ev gfx.KeyEvent) gfx.EventResult {
-	if a.viewMode == ViewChat {
-		if sess, ok := a.activeSession(); ok {
-			if res := a.handleCompletionKey(sess, a.pane(sess.ID), ev); res.Handled {
-				return res
-			}
+// first gives Key an event before next.
+func (a *App) first(next func(gfx.KeyEvent) gfx.EventResult) func(gfx.KeyEvent) gfx.EventResult {
+	return func(ev gfx.KeyEvent) gfx.EventResult {
+		if res := a.Key(ev); res.Handled || next == nil {
+			return res
 		}
+		return next(ev)
 	}
-	if sess, ps, ok := a.openPrompt(); ok {
-		return a.handlePromptKey(sess, ps, ev)
-	}
-	return gfx.EventResult{}
 }
 
 // chatView declares the chat: its header, and the messages or the terminal.
 func (a *App) chatView(width float32) {
+	a.settle()
 	p := a.palette
 	a.chatWidth = width
 	sess, ok := a.activeSession()
@@ -178,7 +153,7 @@ func (a *App) chatView(width float32) {
 		switch {
 		case !ok:
 			a.renderEmptyMain(p)
-		case a.viewMode == ViewTerminal:
+		case a.viewMode == ViewTerminal && !sess.Archived:
 			a.renderTerminalView(p, sess)
 		default:
 			a.renderChatPane(p, sess)

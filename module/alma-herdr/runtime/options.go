@@ -33,6 +33,12 @@ type Config struct {
 	// DiscoverOptions controls where transcript discovery scans for sessions.
 	DiscoverOptions transcript.DiscoverOptions
 
+	// Project is the folder of the editor project this backend works for. The
+	// terminals it starts are marked with it, and it takes over only those when it
+	// starts again: another window has the terminals of its own project. Empty
+	// takes over every terminal.
+	Project string
+
 	// PollInterval sets how frequently Start() polls active PTY screens and
 	// tails transcripts in the background. When <= 0, automatic background
 	// polling is disabled, callers drive updates via PollOnce(), and work that
@@ -50,7 +56,7 @@ type Config struct {
 	InitialPageLimit int
 
 	// DiscoveryLimit caps how many discovered sessions are opened on disk.
-	// Defaults to 64 (0 means default).
+	// Defaults to 1000 (0 means default).
 	DiscoveryLimit int
 
 	// SettleDelay is how long a CLI this backend started must keep showing its
@@ -71,7 +77,7 @@ func (c Config) withDefaults() Config {
 		c.InitialPageLimit = 80
 	}
 	if c.DiscoveryLimit <= 0 {
-		c.DiscoveryLimit = 64
+		c.DiscoveryLimit = 1000
 	}
 	if c.KeyGroupPause < 0 {
 		c.KeyGroupPause = pty.DefaultKeyGroupPause
