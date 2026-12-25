@@ -44,7 +44,7 @@ func run(state string) error {
 	if err := errors.Join(
 		backend.Function(openFunction, m.openWindow),
 		backend.Function(conversationsFunction, m.openConversations),
-		backend.Function(generateFunction, m.generateText),
+		m.registerGeneration(),
 		backend.Function(commitGenerateFunction, m.generateCommitMessage),
 	); err != nil {
 		return err

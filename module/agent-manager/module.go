@@ -36,6 +36,8 @@ type module struct {
 	kernel       *agents.Client
 	aiClient     ai.Kernel
 	providerKeys *credentials.ProviderKeyStore
+	streams      generationStreams
+	libraryReady bool // guarded by configuring
 	// state is the plugin's own directory, home the user's.
 	state, home string
 
