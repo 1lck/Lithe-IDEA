@@ -235,24 +235,41 @@ func TestProcessesShareTheLibrary(t *testing.T) {
 	lockSettingsTest(t)
 	o := viewOptions(t, "-DTEST_NAME=shared")
 	o.Execution = isolated(t)
-	loaded := func() string {
+	loaded := func() (*viewPage, string) {
 		t.Helper()
 		p := openViewPage(t, o)
 		p.untilText("Package 0")
-		return stagedLibraries.names[o.SHA256]
+		stagedLibraries.Lock()
+		name := stagedLibraries.names[o.SHA256]
+		stagedLibraries.Unlock()
+		return p, name
 	}
-	first := loaded()
-	if again := loaded(); first == "" || again != first {
+	p1, first := loaded()
+	p2, again := loaded()
+	if first == "" || again != first {
 		t.Fatalf("loaded %q and then %q", first, again)
 	}
+	// Windows denies deleting a mapped DLL while a process still holds it.
+	l1, l2 := p1.process().link, p2.process().link
+	checkTerminal(t, p1.Close())
+	checkTerminal(t, p2.Close())
+	waitClosed(t, "first process to end", l1.dead)
+	waitClosed(t, "second process to end", l2.dead)
 	checkTerminal(t, os.Remove(first))
-	second := loaded()
+	p3, second := loaded()
 	if second == first {
 		t.Fatal("loaded a file that is gone")
 	}
-	checkTerminal(t, os.Rename(second, second+".last")) // a process still has it
+	l3 := p3.process().link
+	renamed := second + ".last"
+	checkTerminal(t, os.Rename(second, renamed)) // a process still has it
+	t.Cleanup(func() {
+		checkTerminal(t, p3.Close())
+		waitClosed(t, "renamed library process to end", l3.dead)
+		checkTerminal(t, removeSnapshot(renamed))
+	})
 	checkTerminal(t, os.WriteFile(second, []byte("changed"), 0o600))
-	if third := loaded(); third == second {
+	if _, third := loaded(); third == second {
 		t.Fatal("loaded a changed file")
 	}
 	checkTerminal(t, os.WriteFile(filepath.Join(o.Package, o.Library), []byte("changed"), 0o600))
@@ -271,7 +288,11 @@ func TestViewProcessErrors(t *testing.T) {
 		{name: "title", title: "refused", step: "editor title"},
 		{name: "kind", surface: "terminalProvider:test", step: "initialize", cause: "invalid plugin or surface"},
 	} {
-		o := viewOptions(t, "-DTEST_NAME="+tc.name, tc.flag)
+		flags := []string{"-DTEST_NAME=" + tc.name}
+		if tc.flag != "" {
+			flags = append(flags, tc.flag)
+		}
+		o := viewOptions(t, flags...)
 		o.Execution = isolated(t)
 		if tc.surface != "" {
 			o.Surface = tc.surface
