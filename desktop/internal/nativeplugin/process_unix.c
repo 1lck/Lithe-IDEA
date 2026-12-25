@@ -1,11 +1,11 @@
 //go:build cgo && (darwin || linux)
 
-/* What terminal_process.c needs from macOS and Linux. The channel to the desktop is
+/* What process.c needs from macOS and Linux. The channel to the desktop is
  * one end of a socket pair. */
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
-#include "terminal_process_local.h"
+#include "process_local.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -109,13 +109,13 @@ static void *watch_desktop(void *desktop) {
 #else
     struct pollfd end = {PROC_SOCKET, 0, 0};
     while (poll(&end, 1, -1) < 0 && errno == EINTR) {}
-    sleep(2); /* the desktop may only have closed the terminal, which the library may take a while for */
+    sleep(2); /* the desktop may only have closed the surface, which the library may take a while for */
 #endif
     proc_exit(0);
 }
 
 /* This is Lithe's executable. If it died from the signal itself, the system would tell the
- * user that Lithe quit unexpectedly, while Lithe is about to start the terminal again. */
+ * user that Lithe quit unexpectedly, while Lithe is about to start the library again. */
 static void crashed(int signal) { _exit(PROC_CRASHED + signal); }
 
 static void catch_crashes(void) {
@@ -132,8 +132,7 @@ static bool valid_socket(void) {
     return !fstat(PROC_SOCKET, &s) && S_ISSOCK(s.st_mode);
 }
 
-/* macOS and glibc hand the arguments to constructors. */
-__attribute__((constructor)) static void lithe_terminal_process(int argc, char **argv) {
+void proc_main(int argc, char **argv, const ProcSurface *const *surfaces) {
     if (argc != 2 || strcmp(argv[1], PROC_ARGUMENT)) return;
     if (!valid_socket() || pipe(wake_pipe)) proc_exit(64);
     ui_thread = pthread_self();
@@ -149,5 +148,5 @@ __attribute__((constructor)) static void lithe_terminal_process(int argc, char *
     pthread_attr_setstacksize(&small, 64 << 10);
     pthread_attr_setdetachstate(&small, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&watcher, &small, watch_desktop, (void *)(intptr_t)getppid())) proc_exit(71);
-    proc_run();
+    proc_run(surfaces);
 }

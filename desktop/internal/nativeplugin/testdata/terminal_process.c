@@ -136,6 +136,8 @@ static int32_t pump(void *p, uint32_t events, uint32_t budget) {
                 for (int k = 0; k < 100; k++) t->host.emit(t->owner, (const uint8_t *)event, (uint32_t)snprintf(event, sizeof event, "{\"n\":%d}", k));
             } else if (data[i] == '#') { /* show the width, which decides what a program printed */
                 t->len += (uint32_t)snprintf(t->line + t->len, sizeof t->line - t->len, "%u;", t->view.width);
+            } else if (data[i] == '*') { /* ask Viva for another drawing, as any library may */
+                t->len += (uint32_t)snprintf(t->line + t->len, sizeof t->line - t->len, "%d;", (int)viva_request_redraw(t->call, t->owner, t->generation));
             } else if (data[i] == '\n') {
                 t->len = 0;
             } else if (t->len < sizeof t->line) {

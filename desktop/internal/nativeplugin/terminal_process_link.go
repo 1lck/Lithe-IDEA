@@ -8,55 +8,40 @@ package nativeplugin
 import "C"
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"math"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"sync"
-	"time"
 
 	"github.com/vivaui/viva/capi"
 	"github.com/vivaui/viva/gfx"
 )
 
-// The protocol is terminal_process.h's: cgo reads the numbers from there.
+// The messages are terminal_process.h's: cgo reads the numbers from there.
 const (
-	procOpen         = C.PROC_OPEN
-	procConfigure    = C.PROC_CONFIGURE
-	procViewport     = C.PROC_VIEWPORT
-	procPrefill      = C.PROC_PREFILL
-	procStart        = C.PROC_START
-	procOutput       = C.PROC_OUTPUT
-	procOutputEnd    = C.PROC_OUTPUT_END
-	procPassedOn     = C.PROC_PASSED_ON
-	procShown        = C.PROC_SHOWN
-	procCell         = C.PROC_CELL
-	procLook         = C.PROC_LOOK
-	procKey          = C.PROC_KEY
-	procPointer      = C.PROC_POINTER
-	procScroll       = C.PROC_SCROLL
-	procText         = C.PROC_TEXT
-	procCopy         = C.PROC_COPY
-	procSnapshot     = C.PROC_SNAPSHOT
-	procFind         = C.PROC_FIND
-	procClear        = C.PROC_CLEAR
-	procBeginClose   = C.PROC_BEGIN_CLOSE
-	procSync         = C.PROC_SYNC
-	procReplay       = C.PROC_REPLAY
-	procOpenSettings = C.PROC_OPEN_SETTINGS
-	procWidgets      = C.PROC_WIDGETS
+	procConfigure  = C.PROC_CONFIGURE
+	procViewport   = C.PROC_VIEWPORT
+	procPrefill    = C.PROC_PREFILL
+	procStart      = C.PROC_START
+	procOutput     = C.PROC_OUTPUT
+	procOutputEnd  = C.PROC_OUTPUT_END
+	procPassedOn   = C.PROC_PASSED_ON
+	procShown      = C.PROC_SHOWN
+	procCell       = C.PROC_CELL
+	procLook       = C.PROC_LOOK
+	procKey        = C.PROC_KEY
+	procPointer    = C.PROC_POINTER
+	procScroll     = C.PROC_SCROLL
+	procText       = C.PROC_TEXT
+	procCopy       = C.PROC_COPY
+	procSnapshot   = C.PROC_SNAPSHOT
+	procFind       = C.PROC_FIND
+	procClear      = C.PROC_CLEAR
+	procBeginClose = C.PROC_BEGIN_CLOSE
+	procSync       = C.PROC_SYNC
+	procReplay     = C.PROC_REPLAY
+	procWidgets    = C.PROC_WIDGETS
 
-	procReply     = C.PROC_REPLY
 	procTaken     = C.PROC_TAKEN
 	procInput     = C.PROC_INPUT
 	procResize    = C.PROC_RESIZE
@@ -65,7 +50,6 @@ const (
 	procImage     = C.PROC_IMAGE
 	procImageGone = C.PROC_IMAGE_GONE
 	procMeasure   = C.PROC_MEASURE
-	procFailed    = C.PROC_FAILED
 	procPage      = C.PROC_PAGE
 
 	procPaintRect   = C.PROC_PAINT_RECT
@@ -74,53 +58,12 @@ const (
 	procPaintImage  = C.PROC_PAINT_IMAGE
 	procPaintGrid   = C.PROC_PAINT_GRID
 
-	procReadWindow  = C.PROC_READ_WINDOW
-	procHeaderSize  = C.sizeof_ProcHeader
-	procChannelRoom = 512 << 10
+	procReadWindow = C.PROC_READ_WINDOW
 
-	terminalStopLimit = 2 * time.Second
 	terminalMaxImages = 256
 )
 
-// A process that has work to do and answers nothing for this long is stuck. It is
-// ended and replaced like one that crashed. Tests shorten the limit.
-var terminalHangLimit = 5 * time.Second
-
-var errTerminalStuck = errors.New("nativeplugin: the terminal process stopped answering")
-
-// terminalLink is one process and the channel to it. The UI thread sends and asks;
-// two goroutines do the actual reading and writing, so that a process that is
-// stuck or slow can never hold up the UI thread beyond the limit of a question.
-type terminalLink struct {
-	command *exec.Cmd
-	channel io.ReadWriteCloser
-	wake    func()
-	exited  chan struct{} // closed once the process is gone
-	dead    chan struct{} // closed once nothing more will arrive; err says why
-	err     error
-
-	outMu  sync.Mutex
-	replay func(io.Writer) error // goes out before out
-	out    []byte
-	queued chan struct{}
-
-	lastID uint32 // UI thread only
-
-	mu       sync.Mutex
-	inbox    terminalInbox
-	notified bool
-	starved  bool // the UI waits for room to send more output
-	asked    int  // questions without an answer yet
-	late     bool // the last question ran into its limit
-	stuck    bool
-	hang     *time.Timer
-	waiting  uint32
-	parting  uint32 // the question whose answer goes to the inbox
-	answer   *terminalAnswer
-	answered chan struct{}
-
-	images map[uint64]gfx.Bitmap // reader only
-}
+type terminalLink = processLink[terminalInbox]
 
 // terminalInbox is what arrived since the UI thread last looked.
 type terminalInbox struct {
@@ -130,14 +73,9 @@ type terminalInbox struct {
 	cells  []terminalCell
 	events []json.RawMessage
 	taken  int
-	parted *terminalAnswer
-	failed error
-	page   *terminalPage
-}
+	parted *processAnswer // to the question that doze asked
 
-type terminalAnswer struct {
-	status int32
-	body   []byte
+	starved bool // the UI thread waits for room to send more output
 }
 
 type terminalCell struct {
@@ -146,322 +84,41 @@ type terminalCell struct {
 	width, height float32
 }
 
-func startTerminalLink(executable string, wake func()) (*terminalLink, error) {
-	command, channel, err := startTerminalCommand(executable, C.PROC_ARGUMENT)
-	if err != nil {
-		return nil, err
-	}
-	l := &terminalLink{command: command, channel: channel, wake: wake, exited: make(chan struct{}), dead: make(chan struct{}),
-		queued: make(chan struct{}, 1), answered: make(chan struct{}, 1), images: make(map[uint64]gfx.Bitmap)}
-	l.hang = time.AfterFunc(terminalHangLimit, l.endStuck)
-	l.hang.Stop()
-	go func() {
-		// log-exempt: 同因收尾失败：退出状态由 finish 从 ProcessState 读取并随断开原因一起报告。
-		_ = command.Wait()
-		close(l.exited)
-		// Something the library started may have inherited the other end and keep it open.
-		time.AfterFunc(terminalStopLimit, func() {
-			// log-exempt: 预期的缺失：finish usually closed it long ago.
-			_ = l.channel.Close()
-		})
-	}()
-	go l.write()
-	go l.read()
-	return l, nil
+var terminalSurface = processSurface[terminalInbox]{
+	descriptor: terminalVivaSymbol,
+	entry:      "lithe_native_terminal_bind_v1",
+	refused:    terminalRefused(ErrTerminalEntry),
+	receiver: func() func(*terminalLink, uint32, []byte) error {
+		images := make(map[uint64]gfx.Bitmap)
+		return func(l *terminalLink, kind uint32, body []byte) error { return receiveTerminal(l, images, kind, body) }
+	},
 }
 
-func (l *terminalLink) endStuck() {
-	l.mu.Lock()
-	stuck := l.asked > 0
-	l.stuck = l.stuck || stuck
-	l.mu.Unlock()
-	if stuck {
-		l.kill()
-	}
+func (o *TerminalOptions) startProcess(ctx context.Context, allowed TerminalFeatures, selection []byte) (*terminalLink, error) {
+	return startProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake,
+		&terminalSurface, append(appendWords(nil, uint32(allowed), uint32(o.RequiredFeatures)), selection...))
 }
 
-func (l *terminalLink) kill() {
-	// log-exempt: 预期的缺失：the only failure is that the process already ended.
-	_ = l.command.Process.Kill()
-}
-
-// close lets the library stop and ends the process if it does not.
-func (l *terminalLink) close() {
-	// log-exempt: 预期的缺失：finish may have closed the channel already.
-	_ = l.channel.Close()
-	go func() {
-		limit := time.NewTimer(terminalStopLimit)
-		defer limit.Stop()
-		select {
-		case <-l.exited:
-		case <-limit.C:
-			l.kill()
+func terminalRefused(noEntry error) func(int32) error {
+	return func(status int32) error {
+		switch status {
+		case C.PROC_NO_ENTRY:
+			return noEntry
+		case C.PROC_OTHER_VIVA:
+			return ErrTerminalViva
+		case C.PROC_BAD_TABLE:
+			return errors.New("nativeplugin: invalid terminal function table")
 		}
-	}()
-}
-
-func appendWords(b []byte, words ...uint32) []byte {
-	for _, w := range words {
-		b = binary.NativeEndian.AppendUint32(b, w)
-	}
-	return b
-}
-
-func appendFloats(b []byte, floats ...float32) []byte {
-	for _, f := range floats {
-		b = binary.NativeEndian.AppendUint32(b, math.Float32bits(f))
-	}
-	return b
-}
-
-// send only queues; it never waits for the process.
-func (l *terminalLink) send(kind, id uint32, parts ...[]byte) {
-	size := 0
-	for _, part := range parts {
-		size += len(part)
-	}
-	l.outMu.Lock()
-	l.out = appendWords(l.out, kind, uint32(size), id, 0)
-	for _, part := range parts {
-		l.out = append(l.out, part...)
-	}
-	l.outMu.Unlock()
-	select {
-	case l.queued <- struct{}{}:
-	default:
+		return &TerminalCallError{Operation: "bind", Status: TerminalFailed}
 	}
 }
 
-// play sends what an earlier process got. Call it before anything else is sent. It is
-// written as it is read, because it can be far more than the channel takes at once.
-func (l *terminalLink) play(replay func(io.Writer) error) {
-	l.outMu.Lock()
-	l.replay = func(w io.Writer) error {
-		if _, err := w.Write(appendMessage(nil, procReplay, appendWords(nil, 1))); err != nil {
-			return err
-		}
-		return replay(w)
-	}
-	l.outMu.Unlock()
-	l.send(procReplay, 0, appendWords(nil, 0))
-}
-
-// part asks the last question before the process may go. The answer arrives in the inbox.
-func (l *terminalLink) part(kind uint32, parts ...[]byte) {
-	if l.lastID == math.MaxUint32 {
-		l.lastID = 0
-	}
-	l.mu.Lock()
-	l.parting = l.lastID + 1
-	l.mu.Unlock()
-	l.ask(0, false, kind, parts...)
-}
-
-// ask sends a question and waits up to limit for the answer. The frame that shows
-// its effect arrives before the answer. While an earlier question is overdue the
-// process gets no second chance to hold up the UI thread, unless the caller insists.
-// Without a limit nobody waits, but the process still has to answer to count as alive.
-func (l *terminalLink) ask(limit time.Duration, insist bool, kind uint32, parts ...[]byte) (terminalAnswer, bool) {
-	if l.lastID++; l.lastID == 0 {
-		l.lastID = 1
-	}
-	id := l.lastID
-	l.mu.Lock()
-	wait := limit > 0 && (insist || !l.late || l.asked == 0)
-	if wait {
-		l.waiting, l.answer = id, nil
-		select {
-		case <-l.answered:
-		default:
-		}
-	}
-	if l.asked++; l.asked == 1 {
-		l.hang.Reset(terminalHangLimit)
-	}
-	l.mu.Unlock()
-	l.send(kind, id, parts...)
-	if !wait {
-		return terminalAnswer{}, false
-	}
-	timer := time.NewTimer(limit)
-	defer timer.Stop()
-	select {
-	case <-l.answered:
-	case <-l.dead:
-	case <-timer.C:
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.waiting = 0
-	l.late = l.answer == nil
-	if l.late {
-		return terminalAnswer{}, false
-	}
-	return *l.answer, true
-}
-
-// collect empties the inbox and lets the next message wake the UI again.
-func (l *terminalLink) collect() terminalInbox {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	box := l.inbox
-	l.inbox = terminalInbox{}
-	l.notified = false
-	return box
-}
-
-// wantRoom asks to be woken once the library took output that was already sent.
-func (l *terminalLink) wantRoom(want bool) {
-	l.mu.Lock()
-	l.starved = want
-	now := want && l.inbox.taken > 0
-	l.mu.Unlock()
-	if now {
-		l.wake()
-	}
-}
-
-// arrive files a message. The UI thread needs no wake while it waits for an answer:
-// it looks at the inbox right after.
-func (l *terminalLink) arrive(file func(*terminalInbox) (wake bool)) {
-	l.mu.Lock()
-	wake := file(&l.inbox) && l.waiting == 0 && !l.notified
-	l.notified = l.notified || wake
-	l.mu.Unlock()
-	if wake {
-		l.wake()
-	}
-}
-
-func (l *terminalLink) write() {
-	for {
-		select {
-		case <-l.queued:
-		case <-l.dead:
-			return
-		}
-		l.outMu.Lock()
-		data, replay := l.out, l.replay
-		l.out, l.replay = nil, nil
-		l.outMu.Unlock()
-		var err error
-		if replay != nil {
-			err = replay(l.channel)
-		}
-		if err == nil {
-			_, err = l.channel.Write(data)
-		}
-		if err != nil {
-			// log-exempt: 同因收尾失败：the reader sees the same end of the channel and reports it.
-			return
-		}
-		l.outMu.Lock()
-		if l.out == nil && cap(data) <= 64<<10 {
-			l.out = data[:0]
-		}
-		l.outMu.Unlock()
-	}
-}
-
-func (l *terminalLink) read() {
-	r := bufio.NewReaderSize(l.channel, 16<<10)
-	var head [procHeaderSize]byte
-	var body []byte
-	for {
-		if _, err := io.ReadFull(r, head[:]); err != nil {
-			l.finish(err)
-			return
-		}
-		m := wireReader{data: head[:]}
-		kind, size, id, status := m.u32(), m.u32(), m.u32(), int32(m.u32())
-		if size > C.PROC_MAX_MESSAGE {
-			l.finish(errTerminalMessage)
-			return
-		}
-		if cap(body) < int(size) || cap(body) > 256<<10 && size < 64<<10 {
-			body = make([]byte, size)
-		}
-		body = body[:size]
-		if _, err := io.ReadFull(r, body); err != nil {
-			l.finish(err)
-			return
-		}
-		if err := l.receive(kind, id, status, body); err != nil {
-			l.finish(err)
-			return
-		}
-	}
-}
-
-// finish turns the end of the channel into the reason the process ended.
-func (l *terminalLink) finish(err error) {
-	if errors.Is(err, errTerminalMessage) {
-		l.kill()
-	}
-	limit := time.NewTimer(terminalStopLimit)
-	defer limit.Stop()
-	select {
-	case <-l.exited:
-	case <-limit.C:
-		l.kill()
-		<-l.exited
-	}
-	l.mu.Lock()
-	l.hang.Stop()
-	stuck := l.stuck
-	l.mu.Unlock()
-	switch {
-	case stuck:
-		l.err = errTerminalStuck
-	case errors.Is(err, errTerminalMessage):
-		l.err = err
-	default:
-		l.err = fmt.Errorf("nativeplugin: the terminal process ended: %s", terminalEnd(l.command.ProcessState))
-	}
-	// log-exempt: 预期的缺失：close may have closed the channel already.
-	_ = l.channel.Close()
-	close(l.dead)
-	l.wake()
-}
-
-// answers ends the wait for a question. It reports false when nothing was asked.
-func (l *terminalLink) answers(id uint32, status int32, body []byte) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.asked--; l.asked > 0 {
-		l.hang.Reset(terminalHangLimit)
-	} else {
-		l.hang.Stop()
-	}
-	if l.asked < 0 {
-		return false
-	}
-	if id != 0 && id == l.waiting {
-		l.answer = &terminalAnswer{status, bytes.Clone(body)}
-		l.answered <- struct{}{}
-	}
-	return true
-}
-
-// receive runs on the reader. Decoding happens here and not on the UI thread, and
-// nothing that arrives is trusted: a malformed message ends the process.
-func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error {
+func receiveTerminal(l *terminalLink, images map[uint64]gfx.Bitmap, kind uint32, body []byte) error {
 	m := wireReader{data: body}
 	switch kind {
-	case procReply:
-		if !l.answers(id, status, body) {
-			return errTerminalMessage
-		}
-		l.arrive(func(box *terminalInbox) bool {
-			if id == 0 || id != l.parting {
-				return false
-			}
-			box.parted = &terminalAnswer{status, bytes.Clone(body)}
-			return true
-		})
 	case procTaken:
 		n := m.u32()
-		l.arrive(func(box *terminalInbox) bool { box.taken += int(n); return l.starved })
+		l.arrive(func(box *terminalInbox) bool { box.taken += int(n); return box.starved })
 	case procInput:
 		l.arrive(func(box *terminalInbox) bool { box.input = append(box.input, body...); return true })
 	case procResize:
@@ -473,162 +130,33 @@ func (l *terminalLink) receive(kind, id uint32, status int32, body []byte) error
 			l.arrive(func(box *terminalInbox) bool { box.events = append(box.events, event); return true })
 		}
 	case procFrame:
-		frame, err := decodeTerminalFrame(body, l.images)
+		frame, err := decodeTerminalFrame(body, images)
 		if err != nil {
 			return err
 		}
 		l.arrive(func(box *terminalInbox) bool { box.frame = frame; return true })
 	case procImage:
 		handle := m.u64()
-		if m.bad || len(l.images) >= terminalMaxImages {
-			return errTerminalMessage
+		if m.bad || len(images) >= terminalMaxImages {
+			return errProcessMessage
 		}
 		// log-exempt: 预期的缺失：a picture that cannot be decoded stays blank, as in the desktop's own process.
 		if picture, err := capi.NewImage(m.rest()); err == nil {
-			l.images[handle] = terminalBitmap(picture.Bitmap())
+			images[handle] = terminalBitmap(picture.Bitmap())
 		}
 	case procImageGone:
-		delete(l.images, m.u64())
+		delete(images, m.u64())
 	case procMeasure:
 		cell := terminalCell{face: m.u32(), size: m.f32()}
 		if !validMonoFace(cell.face) || !(cell.size > 0 && cell.size <= 512) {
-			return errTerminalMessage
+			return errProcessMessage
 		}
 		l.arrive(func(box *terminalInbox) bool { box.cells = append(box.cells, cell); return true })
-	case procFailed:
-		failure := fmt.Errorf("nativeplugin: the terminal %.200q (%d)", body, status)
-		l.arrive(func(box *terminalInbox) bool { box.failed = failure; return true })
-	case procPage:
-		page, err := decodeTerminalPage(body)
-		if err != nil {
-			return err
-		}
-		l.arrive(func(box *terminalInbox) bool {
-			if box.page != nil && box.page.id == page.id {
-				page.nodes = box.page.nodes // this one only accounts for more
-			}
-			box.page = page
-			return true
-		})
-		return nil
 	default:
-		return errTerminalMessage
+		return errProcessMessage
 	}
 	if m.bad {
-		return errTerminalMessage
+		return errProcessMessage
 	}
 	return nil
-}
-
-func (o *TerminalOptions) startProcess(ctx context.Context, allowed TerminalFeatures, selection []byte) (*terminalLink, uint64, error) {
-	return startTerminalProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake,
-		procOpen, allowed, o.RequiredFeatures, selection)
-}
-
-// startTerminalProcess starts a process for the library and returns the features it
-// declared. It verifies the library again each time, so a replaced file never runs
-// unapproved.
-func startTerminalProcess(ctx context.Context, o Options, executable string, wake func(), open uint32, allowed, required TerminalFeatures, selection []byte) (*terminalLink, uint64, error) {
-	library, err := stageLibrary(ctx, o)
-	if err != nil {
-		return nil, 0, err
-	}
-	l, err := startTerminalLink(executable, wake)
-	if err != nil {
-		return nil, 0, errors.Join(err, unstageLibrary(library))
-	}
-	request := appendWords(nil, C.PROC_VERSION, uint32(allowed), uint32(required), uint32(len(library)), uint32(len(terminalVivaSymbol)), uint32(len(selection)))
-	answer, ok := l.ask(2*terminalHangLimit, true, open, request, []byte(library), []byte(terminalVivaSymbol), selection)
-	if retainMappedSnapshot {
-		go func() {
-			<-l.exited
-			// log-exempt: 预期的缺失：a file that something still reads stays, and SweepSnapshots deletes it at a later start.
-			_ = unstageLibrary(library)
-		}()
-	} else {
-		err = unstageLibrary(library) // the image outlives its file name, as in load
-	}
-	switch {
-	case !ok:
-		l.close()
-		<-l.dead
-		err = errors.Join(ErrLaunch, l.err, err)
-	case answer.status != 0:
-		err = errors.Join(terminalOpenError(answer.status), err)
-	}
-	if err == nil {
-		err = ctx.Err()
-	}
-	m := wireReader{data: answer.body}
-	features := m.u64()
-	if err == nil && m.bad {
-		err = errTerminalMessage
-	}
-	if err != nil {
-		l.close()
-		return nil, 0, err
-	}
-	return l, features, nil
-}
-
-func terminalOpenError(status int32) error {
-	switch status {
-	case C.PROC_NOT_LOADED:
-		return ErrLaunch
-	case C.PROC_NO_ENTRY:
-		return ErrTerminalEntry
-	case C.PROC_OTHER_VIVA:
-		return ErrTerminalViva
-	case C.PROC_UPDATED:
-		return errors.New("nativeplugin: Lithe was updated; restart it to open a terminal")
-	case C.PROC_BAD_TABLE:
-		return errors.New("nativeplugin: invalid terminal function table")
-	}
-	return &TerminalCallError{Operation: "bind", Status: TerminalFailed}
-}
-
-// stageLibrary copies the approved library to a private file and verifies the copy,
-// which is what the process loads. The package path is never opened again.
-func stageLibrary(ctx context.Context, o Options) (name string, err error) {
-	if err := o.checkLibrary(); err != nil {
-		return "", err
-	}
-	src, size, err := o.openLibrary()
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, src.Close()) }()
-	roots, err := snapshotRoots()
-	if err != nil {
-		return "", err
-	}
-	dir, err := snapshotDir(roots, snapshotExecutable)
-	if err != nil {
-		return "", err
-	}
-	dst, err := os.CreateTemp(dir, o.SHA256+"-*"+libraryExt)
-	if err != nil {
-		return "", errors.Join(err, os.Remove(dir))
-	}
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(dst, hash), io.LimitReader(sourceReader{ctx, src}, size+1))
-	err = errors.Join(err, dst.Close())
-	if err == nil && (n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256) {
-		err = errors.New("native library SHA-256 mismatch")
-	}
-	if err == nil && retainMappedSnapshot {
-		err = markSnapshot(dst.Name())
-	}
-	if err != nil {
-		return "", errors.Join(err, unstageLibrary(dst.Name()))
-	}
-	return dst.Name(), nil
-}
-
-func unstageLibrary(name string) error {
-	err := removeSnapshot(name)
-	if err == nil && retainMappedSnapshot {
-		err = removeSnapshot(name + snapshotMarker)
-	}
-	return errors.Join(err, os.Remove(filepath.Dir(name)))
 }

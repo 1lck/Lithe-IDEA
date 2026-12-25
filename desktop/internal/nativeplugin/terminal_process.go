@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
@@ -26,11 +27,9 @@ const (
 	terminalTextWait   = 500 * time.Millisecond
 	terminalStartWait  = 2 * time.Second
 
-	terminalEchoBytes  = 16 << 10
-	terminalCrashSpan  = 30 * time.Second
-	terminalMaxCrashes = 3
-	terminalMaxEvents  = 1024 // not yet accepted; the latest ones count
-	terminalMaxTyped   = 1024 // keys and texts that wait for a process
+	terminalEchoBytes = 16 << 10
+	terminalMaxEvents = 1024 // not yet accepted; the latest ones count
+	terminalMaxTyped  = 1024 // keys and texts that wait for a process
 )
 
 // terminalProcess is a stream terminal whose library runs in a process of its own.
@@ -38,15 +37,14 @@ const (
 // this side checks and paints. The shell stays with the desktop, so it survives a
 // crash of the library: a new process gets the log of the old one and goes on.
 type terminalProcess struct {
-	options   TerminalOptions
-	ctx       context.Context
-	allowed   TerminalFeatures
-	selection []byte
-	key       string
-	owner     uint32
+	processInstance[terminalInbox] // without a process while the terminal sleeps
 
-	link     *terminalLink // nil while the terminal sleeps or its process is being replaced
-	replaced chan terminalReplacement
+	options TerminalOptions
+	ctx     context.Context
+	allowed TerminalFeatures
+	key     string
+	owner   uint32
+
 	features uint64
 	log      terminalLog
 	pending  []terminalMessage // for the next process
@@ -71,42 +69,6 @@ type terminalProcess struct {
 	input  []byte
 	typed  int // all input so far
 	events []json.RawMessage
-
-	crashes terminalCrashes
-	notice  error
-	fault   error
-}
-
-type terminalReplacement struct {
-	link     *terminalLink
-	features uint64
-	err      error
-}
-
-// dropReplacement ends a process that nobody waits for any more.
-func dropReplacement(replaced chan terminalReplacement) {
-	if replaced == nil {
-		return
-	}
-	go func() {
-		if r := <-replaced; r.link != nil {
-			r.link.close()
-		}
-	}()
-}
-
-type terminalCrashes struct {
-	count int
-	since time.Time
-}
-
-// another counts a crash and reports false once there were too many in a short time.
-func (c *terminalCrashes) another() bool {
-	if now := time.Now(); now.Sub(c.since) > terminalCrashSpan {
-		c.count, c.since = 0, now
-	}
-	c.count++
-	return c.count < terminalMaxCrashes
 }
 
 func openTerminalProcess(ctx context.Context, o TerminalOptions) (*terminalProcess, error) {
@@ -114,13 +76,14 @@ func openTerminalProcess(ctx context.Context, o TerminalOptions) (*terminalProce
 	if err != nil {
 		return nil, err
 	}
-	link, features, err := o.startProcess(ctx, allowed, selection)
+	start := func() (*terminalLink, error) { return o.startProcess(ctx, allowed, selection) }
+	link, err := start()
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}
 	owner := nextTerminalOwner()
-	return &terminalProcess{options: o, ctx: ctx, allowed: allowed, selection: selection, key: fmt.Sprintf("terminal-process-%d", owner),
-		owner: owner, link: link, features: features}, nil
+	return &terminalProcess{processInstance: processInstance[terminalInbox]{plugin: o.PluginID, start: start, wake: o.Wake, link: link},
+		options: o, ctx: ctx, allowed: allowed, key: fmt.Sprintf("terminal-process-%d", owner), owner: owner, features: link.features}, nil
 }
 
 func (p *terminalProcess) Mount() error {
@@ -183,7 +146,7 @@ func (p *terminalProcess) tell(limit time.Duration, operation string, kind uint3
 		return &TerminalCallError{Operation: operation, Status: TerminalStatus(answer.status)}
 	}
 	if p.version != version {
-		p.options.Wake()
+		p.wake()
 	}
 	return nil
 }
@@ -301,9 +264,7 @@ func (p *terminalProcess) Pump(events, budgetUS uint32) error {
 			}
 		}
 	}
-	notice := p.notice
-	p.notice = nil
-	return notice
+	return p.told()
 }
 
 func (p *terminalProcess) feed() (int, error) {
@@ -328,8 +289,14 @@ func (p *terminalProcess) feed() (int, error) {
 		p.unread += n
 		sent += n
 	}
-	if p.link != nil {
-		p.link.wantRoom(p.unread >= procReadWindow)
+	if l := p.link; l != nil { // be woken once the library took some of what was sent
+		l.mu.Lock()
+		l.inbox.starved = p.unread >= procReadWindow
+		now := l.inbox.starved && l.inbox.taken > 0
+		l.mu.Unlock()
+		if now {
+			p.wake()
+		}
 	}
 	return sent, nil
 }
@@ -343,35 +310,26 @@ func (p *terminalProcess) pass(kind uint32, body []byte) {
 
 // settle takes everything the process sent since the last time.
 func (p *terminalProcess) settle() error {
-	if p.fault != nil {
-		return p.fault
-	}
-	if p.replaced != nil {
-		select {
-		case r := <-p.replaced:
-			p.replaced = nil
-			if r.err != nil {
-				p.fault = r.err
-				return r.err
-			}
-			p.resume(r)
-		default:
-		}
+	if resumed, err := p.resumed(); err != nil {
+		return err
+	} else if resumed {
+		p.resume()
 	}
 	l := p.link
 	if l == nil {
 		return nil
 	}
-	box := l.collect()
-	if box.failed != nil {
-		p.fault = box.failed
+	var box terminalInbox
+	if p.fault = l.collect(func(arrived *terminalInbox) {
+		box, *arrived = *arrived, terminalInbox{starved: arrived.starved}
+	}); p.fault != nil {
 		return p.fault
 	}
 	if box.taken > 0 {
 		full := p.unread >= procReadWindow
 		p.unread = max(0, p.unread-box.taken)
 		if full {
-			p.options.Wake() // this may not be a pump
+			p.wake() // this may not be a pump
 		}
 	}
 	p.input = append(p.input, box.input...)
@@ -392,10 +350,8 @@ func (p *terminalProcess) settle() error {
 		p.resized = false
 		p.options.Stream.Resize(p.size[0], p.size[1], p.size[2], p.size[3])
 	}
-	select {
-	case <-l.dead:
-		return p.lost(l.err)
-	default:
+	if p.gone() {
+		return p.lost()
 	}
 	p.doze(box.parted)
 	return nil
@@ -427,7 +383,7 @@ func (p *terminalProcess) passEvents(arrived []json.RawMessage) {
 	p.events = p.events[max(0, len(p.events)-terminalMaxEvents):]
 	for len(p.events) > 0 {
 		if p.options.Emit(p.events[0]) == TerminalLater {
-			p.options.Wake() // the desktop takes events after it pumped
+			p.wake() // the desktop takes events after it pumped
 			return
 		}
 		p.events = p.events[1:]
@@ -438,47 +394,35 @@ func (p *terminalProcess) passEvents(arrived []json.RawMessage) {
 // lost replaces a process that ended. The picture stays until the new one has its
 // first frame. A library that keeps crashing on the same output gets one start
 // without it, and then the terminal ends as it does for any other failure.
-func (p *terminalProcess) lost(err error) error {
-	p.link.close()
-	p.link = nil
-	if p.closing || !p.started {
-		p.fault = err
+func (p *terminalProcess) lost() error {
+	if err := p.restart(p.started && !p.closing); err != nil {
 		return err
-	}
-	if !p.crashes.another() {
-		p.fault = fmt.Errorf("nativeplugin: %s keeps ending: %w", p.options.PluginID, err)
-		return p.fault
 	}
 	if p.crashes.count > 1 {
 		p.log.forget()
 	}
-	p.notice = &TerminalRestartedError{err}
-	p.replace()
-	p.options.Wake() // for the notice
+	p.forget()
 	return nil
 }
 
-// replace starts a new process on a worker. The next pump after that resumes.
-func (p *terminalProcess) replace() {
-	p.input = nil
-	p.unread = 0
-	p.text = window.TextState{}
-	replaced := make(chan terminalReplacement, 1)
-	p.replaced = replaced
-	options, ctx, allowed, selection := p.options, p.ctx, p.allowed, p.selection
-	go func() {
-		link, features, err := options.startProcess(ctx, allowed, selection)
-		replaced <- terminalReplacement{link, features, err}
-		options.Wake()
-	}()
+// forget drops what only the last process could go on with.
+func (p *terminalProcess) forget() {
+	p.input, p.unread, p.text = nil, 0, window.TextState{}
 }
 
 // resume brings a new process to where the last one was, without waiting for it.
-func (p *terminalProcess) resume(r terminalReplacement) {
-	p.link, p.features = r.link, r.features
+func (p *terminalProcess) resume() {
+	p.features = p.link.features
 	p.sleep.text = nil
 	p.cells, p.scale = nil, 0
-	p.link.play(p.log.play())
+	play := p.log.play()
+	p.link.begin(func(w io.Writer) error {
+		if _, err := w.Write(appendMessage(nil, procReplay, appendWords(nil, 1))); err != nil {
+			return err
+		}
+		return play(w)
+	})
+	p.link.send(procReplay, 0, appendWords(nil, 0))
 	p.link.send(procLook, 0, appendWords(nil, p.look))
 	if p.log.cut && p.size[1] > 1 {
 		// Whatever is not in the log is lost, but a full-screen program draws itself
@@ -576,7 +520,7 @@ func (p *terminalProcess) event(moves bool, kind uint32, parts ...[]byte) gfx.Ev
 	version, typed := p.version, p.typed
 	answer, ok := p.link.ask(terminalInputWait, false, kind, parts...)
 	if p.settle() != nil {
-		p.options.Wake() // the next pump reports it
+		p.wake() // the next pump reports it
 	}
 	handled := !ok || answer.status != 0
 	p.touched(moves && handled, p.typed != typed)
@@ -601,16 +545,6 @@ func (p *terminalProcess) pointerEvent(e gfx.PointerEvent) gfx.EventResult {
 func (p *terminalProcess) scrollEvent(e gfx.ScrollEvent) gfx.EventResult {
 	return p.event(true, procScroll, appendFloats(appendWords(nil, uint32(e.Phase), uint32(e.Modifiers), wireBits(e.Precise)),
 		e.X, e.Y, e.DeltaX, e.DeltaY, e.Pages, e.Viewport.Width, e.Viewport.Height))
-}
-
-func wireBits(flags ...bool) uint32 {
-	var bits uint32
-	for i, on := range flags {
-		if on {
-			bits |= 1 << i
-		}
-	}
-	return bits
 }
 
 func (p *terminalProcess) textInput(window.TextInputContext) *window.TextInput {
@@ -648,7 +582,7 @@ func (p *terminalProcess) textEvent(e window.TextEvent) (window.TextState, error
 	}
 	version, typed := p.version, p.typed
 	if p.settle() != nil || p.version != version {
-		p.options.Wake()
+		p.wake()
 	}
 	p.touched(false, p.typed != typed)
 	return p.text, nil
@@ -763,12 +697,7 @@ func (p *terminalProcess) BeginClose(reason uint32) error {
 func (p *terminalProcess) Close() error {
 	p.closed = true
 	p.stir()
-	if p.link != nil {
-		p.link.close()
-		p.link = nil
-	}
-	dropReplacement(p.replaced)
-	p.replaced = nil
+	p.end()
 	p.frame, p.input, p.buffer, p.pending, p.log, p.sleep.text = nil, nil, nil, nil, terminalLog{}, nil
 	return nil
 }

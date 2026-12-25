@@ -1,7 +1,7 @@
-/* Compiled by TestTerminalProcessLayout: the subset the terminal process carries must
+/* Compiled by TestTerminalProcessLayout: the subset a plugin's process carries must
  * be the pinned viva.h, field by field. */
 #include "viva.h"
-#include "../terminal_process_viva.h"
+#include "../process_viva.h"
 #include <stddef.h>
 
 #define SAME(a, b) _Static_assert((a) == (b), #a)

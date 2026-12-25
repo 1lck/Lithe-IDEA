@@ -182,7 +182,7 @@ func (s *restartedTerminalSession) View() error {
 	err := s.fakeTerminalSettingsSession.View()
 	if err == nil && !s.restarted {
 		s.restarted = true
-		return &nativeplugin.TerminalRestartedError{Err: errors.New("segmentation fault")}
+		return &nativeplugin.RestartedError{Err: errors.New("segmentation fault")}
 	}
 	return err
 }
