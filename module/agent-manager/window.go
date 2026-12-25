@@ -9,6 +9,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -28,17 +29,26 @@ const (
 type opening struct {
 	language i18n.Language
 	endpoint string
+	// tab is the key of the editor tab the window is in, nil for a window in its own place.
+	tab *string
 }
 
 // readOpening reads what a window's function is called with, nil for an event this version does
 // not know.
 func readOpening(params json.RawMessage) (*opening, error) {
-	var request struct{ Event, Language, Endpoint string }
+	var request struct {
+		Event, Language, Endpoint string
+		Surface                   struct{ EditorTab *struct{ Key string } }
+	}
 	if err := json.Unmarshal(params, &request); err != nil || request.Event != "open" {
 		return nil, err
 	}
 	language, _ := i18n.Parse(request.Language)
-	return &opening{language: language, endpoint: request.Endpoint}, nil
+	opened := &opening{language: language, endpoint: request.Endpoint}
+	if tab := request.Surface.EditorTab; tab != nil {
+		opened.tab = &tab.Key
+	}
+	return opened, nil
 }
 
 // dial connects to the window.
@@ -62,9 +72,14 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 	// Lithe opens the window again to change its language, and may do so before it has closed
 	// the one there was: each has a controller of its own.
 	var shown *remote.Window
-	controller := m.newController(opened.language, func() gfx.Rect { return shown.Region() })
+	around := new(surroundings)
+	controller := m.newController(opened.language, func() gfx.Rect { return shown.Region() }, around)
 	m.guest.Show(conn, func(application *app.Application, window *remote.Window) error {
 		shown = window
+		window.OnMessage(func(data []byte) {
+			m.hear(data, around)
+			controller.Invalidate()
+		})
 		if err := controller.Open(application, aiwindow.PageLast); err != nil {
 			return err
 		}
@@ -75,14 +90,15 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 	return nil, nil
 }
 
-func (m *module) newController(language i18n.Language, region func() gfx.Rect) *aiwindow.Controller {
+func (m *module) newController(language i18n.Language, region func() gfx.Rect, around *surroundings) *aiwindow.Controller {
 	return aiwindow.NewController(aiwindow.WindowOptions{
 		Source: m.kernel, GlobalProviders: m.kernel, ProbeKernel: ai.NewClient(m.client),
 		ProviderKeys: credentials.NewProviderKeyStore(filepath.Join(m.state, "provider-keys.json"), nil, ""),
 		Store:        store.At(m.state),
 		Region:       region,
 		Language:     func() i18n.Language { return language },
-		Dark:         func() bool { return app.SystemAppearance() == app.AppearanceDark },
+		Dark:         around.dark,
+		Appearance:   func() *appearance.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
 		OpenURL:      app.OpenURL,

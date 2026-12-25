@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,10 +52,13 @@ type module struct {
 
 	// workspaces are the workspaces whose conversations were shown, by Lithe's ID of each, working
 	// counts what goes on for them in the background, and sizes are the sizes the user dragged.
-	// They belong to the windows' thread.
+	// theme is the one Lithe told last. They belong to the windows' thread.
 	workspaces map[string]*workspace
 	working    int
 	sizes      map[string]float32
+	theme      theme
+	// run tells the editor tabs of this process apart from those of an earlier one.
+	run string
 }
 
 // pluginSet is what one configuration found.
@@ -75,6 +79,7 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string, readSe
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
 		state: state, home: home, readSessions: readSessions, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
+		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
 	m.plugins.Store(&pluginSet{})
 	return m, nil

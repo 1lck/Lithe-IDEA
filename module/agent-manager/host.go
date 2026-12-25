@@ -89,17 +89,34 @@ func (w *workspace) Backends() agentchat.Backends { return nil }
 
 func (w *workspace) Language() i18n.Language { return w.language }
 
+// windows are the tool window and the editor tabs of the workspace that are open.
+func (w *workspace) windows(yield func(*chatWindow) bool) {
+	if w.window != nil && !yield(w.window) {
+		return
+	}
+	for _, tab := range w.tabs {
+		if tab.window != nil && !yield(tab.window) {
+			return
+		}
+	}
+}
+
+// Invalidate leaves out what is out of sight, which repaints when it comes back.
 func (w *workspace) Invalidate() {
-	if w.window != nil {
-		w.window.wakes.Invalidate()
+	for window := range w.windows {
+		if !window.around.hidden {
+			window.wakes.Invalidate()
+		}
 	}
 }
 
 func (w *workspace) TextInput(id gfx.ID) *app.TextInput {
-	if w.window == nil {
-		return nil
+	for window := range w.windows {
+		if input := window.page.TextInput(app.TextInputContext{ID: id}); input != nil {
+			return input
+		}
 	}
-	return w.window.page.TextInput(app.TextInputContext{ID: id})
+	return nil
 }
 
 func (w *workspace) ChosenSize(key string, v *float32, dragging bool) {
@@ -213,10 +230,10 @@ func (w *workspace) AskToTrust(*agentchat.Project, func()) {
 	w.Notify(i18n.Shared(w.language, "desktop.trust.actionText"))
 }
 
-func (w *workspace) ToolWindowOpen() bool { return w.window != nil }
+func (w *workspace) ToolWindowOpen() bool { return w.window != nil && !w.window.around.hidden }
 
 func (w *workspace) OpenToolWindow() {
-	if w.window != nil {
+	if w.ToolWindowOpen() {
 		return
 	}
 	w.ask("chat_show", func(host *lithe.Host, workspace lithe.WorkspaceContext) error {
@@ -231,19 +248,58 @@ func (w *workspace) ToolWindowWidth() float32 {
 	return w.window.shown.Region().Width
 }
 
-// Lithe shows what another process draws in tool windows and windows, not in editor tabs yet, so
-// every conversation stays in the tool window.
-
-func (w *workspace) OpenTab(*agentchat.Project, int) bool {
-	w.missing("chat_open_tab")
-	return false
+// OpenTab only makes room for the tab: SelectTab, which always follows, has Lithe open it.
+func (w *workspace) OpenTab(_ *agentchat.Project, id int) bool {
+	w.tabs[id] = &chatTab{}
+	return true
 }
 
-func (w *workspace) SelectTab(*agentchat.Project, int)        {}
-func (w *workspace) CloseTab(*agentchat.Project, int) bool    { return true }
-func (w *workspace) HasTab(*agentchat.Project, int) bool      { return false }
-func (w *workspace) TabSelected(*agentchat.Project, int) bool { return false }
-func (w *workspace) SelectedTab(*agentchat.Project) int       { return 0 }
+func (w *workspace) SelectTab(_ *agentchat.Project, id int) {
+	tab, conversation := w.tabs[id], w.chat.TabConversation(id)
+	if tab == nil || conversation == nil {
+		return
+	}
+	request := map[string]any{"viewID": conversationsWindow, "key": w.tabKey(id), "title": tabTitle(conversation.Title())}
+	w.Background(w.project.Context, 0, func(ctx context.Context) func() {
+		if _, err := w.host().Editor().OpenView(w.place.Load().reference, request); err != nil {
+			w.BackgroundFailedIn(ctx, "chat_open_tab", err)
+			return func() { w.leaveTab(id, tab) }
+		}
+		return nil
+	})
+}
+
+// CloseTab ends the window in the tab, and Lithe closes a tab whose window has ended.
+func (w *workspace) CloseTab(_ *agentchat.Project, id int) bool {
+	tab := w.tabs[id]
+	delete(w.tabs, id)
+	if tab != nil && tab.window != nil {
+		tab.window.shown.Close()
+	}
+	return true
+}
+
+func (w *workspace) HasTab(_ *agentchat.Project, id int) bool { return w.tabs[id] != nil }
+
+func (w *workspace) TabSelected(_ *agentchat.Project, id int) bool {
+	tab := w.tabs[id]
+	return tab != nil && tab.window != nil && !tab.window.around.hidden
+}
+
+// SelectedTab is the tab in sight, and among several, in groups side by side, the one the user
+// acted in last.
+func (w *workspace) SelectedTab(p *agentchat.Project) int {
+	if w.acting != nil && w.TabSelected(p, w.acting.tab) {
+		return w.acting.tab
+	}
+	selected := 0
+	for id := range w.tabs {
+		if w.TabSelected(p, id) {
+			selected = max(selected, id)
+		}
+	}
+	return selected
+}
 
 func (w *workspace) Chats() []*agentchat.Chat {
 	chats := make([]*agentchat.Chat, 0, len(w.m.workspaces))
