@@ -498,6 +498,16 @@ func (w *window) serversTab() {
 					ui.After(w.model.openServerProcesses)
 				}
 			}
+			if len(servers) > 1 {
+				label := i18n.Shared(w.lang, "desktop.aiWindow.library.check.all")
+				if l.checkingAll {
+					label = i18n.Shared(w.lang, "desktop.aiWindow.library.check.checking")
+				}
+				ui.Part("checkAll")
+				if w.textButton(label, icons.Zap, buttonGhost, l.checkingAll || !l.canCheckAll()) {
+					ui.After(w.model.checkAllServers)
+				}
+			}
 			add()
 		}
 		w.itemsHead(libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
@@ -556,6 +566,9 @@ func (w *window) serverRow(server agents.LibraryServer) {
 					ui.Part("missing")
 					w.tipTag(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
 						i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingInLibrary"), tagWarn)
+				} else if check := l.checkOf(server); check != nil {
+					ui.Part("checked")
+					w.checkTag(check)
 				}
 			}, sub, mono)
 		})
@@ -574,7 +587,7 @@ func (w *window) serverRow(server agents.LibraryServer) {
 		reveal(row).Children(func() {
 			checkLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.button", map[string]string{"name": name})
 			ui.Part("check")
-			check = w.rowButton(icons.Zap, checkLabel, l.busy(item))
+			check = w.rowButton(icons.Zap, checkLabel, l.busy(item) || l.checking(name))
 			ui.Part("edit")
 			edit = w.rowButton(icons.Pencil, label, false)
 			ui.Part("remove")

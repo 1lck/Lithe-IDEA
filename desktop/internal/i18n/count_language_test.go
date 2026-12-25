@@ -357,6 +357,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		// Server checks and processes: a singular key for one tool, one process ended and one
 		// process started (servers_check.go, servers_check_view.go).
 		"desktop.aiWindow.library.check.ok":              true,
+		"desktop.aiWindow.library.check.row.tools":       true,
 		"desktop.aiWindow.library.processes.ended":       true,
 		"desktop.aiWindow.library.processes.endTextTree": true,
 

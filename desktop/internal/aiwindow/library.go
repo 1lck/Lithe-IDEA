@@ -108,6 +108,10 @@ type libraryModel struct {
 	newSkill  skillDialog
 	skillEdit skillEditor
 	sources   skillSources
+	// checks are the last checks of the library's servers by name, which their rows show, and
+	// checkingAll says Check All runs.
+	checks      map[string]*rowCheck
+	checkingAll bool
 	// check is the dialog of the check of a library server, and processes the one of the processes
 	// that run the library's stdio servers.
 	check     serverCheck
@@ -1255,6 +1259,8 @@ func (m *Model) saveServer() {
 	renamed := old != "" && old != server.Name
 	revision := l.view.Revision
 	d.open = false
+	// A new value of a variable shows nowhere in the library, so any edit ends what a check found.
+	delete(l.checks, old)
 	var blocked []string
 	m.change("agentLibrary.save", []string{"server:" + old, "server:" + server.Name}, func(ctx context.Context, source Source) error {
 		if _, err := source.SaveLibrary(ctx, revision, library); err != nil {
