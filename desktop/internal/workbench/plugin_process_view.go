@@ -5,6 +5,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -18,7 +19,8 @@ import (
 // backend process. The connection to that process is the window, so what the user has there, such
 // as a scroll position or half a sentence, is gone once it closes. Hiding the tool window or
 // showing another project tab therefore keeps it open for a while; a window nobody looked at for
-// that long closes and lets the backend stop.
+// that long closes and lets the backend stop. An editor tab showing such a view (plugin_view_tab.go)
+// keeps the connection until the tab closes.
 
 // processViewOperation is the operation the failures of a view the plugin draws are logged under.
 const processViewOperation = "plugin_process_view"
@@ -26,7 +28,7 @@ const processViewOperation = "plugin_process_view"
 // processViewKept is how long a view out of sight stays connected.
 const processViewKept = 5 * time.Minute
 
-// processViewState is one tool window's body in the open project.
+// processViewState is the body of one tool window, or of one editor tab, in the open project.
 type processViewState struct {
 	window pluginservice.ToolWindow
 	// key tells the body apart from that of another window in the same dock.
@@ -36,8 +38,15 @@ type processViewState struct {
 	body     *pluginview.Process
 	// shown says this paint declared the body, and visible that the last finished one did.
 	shown, visible bool
-	// expiry closes the view once it was out of sight for processViewKept; nil while it is visible.
+	// expiry closes a tool window's view once it was out of sight for processViewKept; nil while it
+	// is visible.
 	expiry *time.Timer
+}
+
+// settle takes over what the last paint declared.
+func (v *processViewState) settle() {
+	v.visible, v.shown = v.shown, false
+	v.body.SetVisible(v.visible)
 }
 
 func (v *processViewState) close() {
@@ -56,12 +65,21 @@ func (a *App) processViewBody(p *project, window *pluginservice.ToolWindow) {
 		v = nil
 	}
 	if v == nil {
-		v = a.newProcessView(p, key, *window)
+		v = a.newProcessView(p, processViewOpening{
+			window: *window, key: "plugin-process-view:" + window.ID, title: window.Title,
+			surface: pluginservice.ProcessViewSurface{ToolWindowID: window.ID},
+			closed:  func(v *processViewState) { a.putProcessViewAway(p, key, v) },
+		})
 		if p.processViews == nil {
 			p.processViews = map[string]*processViewState{}
 		}
 		p.processViews[key] = v
 	}
+	a.drawProcessView(v)
+}
+
+// drawProcessView declares the body in the space it is given.
+func (a *App) drawProcessView(v *processViewState) {
 	v.shown = true
 	bounds := ui.PageBounds()
 	ui.Key(v.key)
@@ -70,15 +88,27 @@ func (a *App) processViewBody(p *project, window *pluginservice.ToolWindow) {
 	})
 }
 
-func (a *App) newProcessView(p *project, key string, window pluginservice.ToolWindow) *processViewState {
-	plugins, root, language, ctx := a.plugins, p.root, a.language(), p.ctx
-	v := &processViewState{window: window, key: "plugin-process-view:" + window.ID, language: language}
+// processViewOpening is where a view shows and what becomes of that place.
+type processViewOpening struct {
+	window pluginservice.ToolWindow
+	// key is processViewState.key, and title the name of the view in the texts drawn in its place.
+	key, title string
+	surface    pluginservice.ProcessViewSurface
+	// closed runs on the window's thread after the plugin closed the view itself.
+	closed func(*processViewState)
+	// autofocus gives the view the keyboard when it first shows.
+	autofocus bool
+}
+
+func (a *App) newProcessView(p *project, opening processViewOpening) *processViewState {
+	plugins, root, language, ctx, window := a.plugins, p.root, a.language(), p.ctx, opening.window
+	v := &processViewState{window: window, key: opening.key, language: language}
 	v.body = pluginview.NewProcess(pluginview.ProcessOptions{
-		Title: window.Title, Protocol: window.ProcessView.Protocol, Language: language, Context: ctx,
+		Title: opening.title, Protocol: window.ProcessView.Protocol, Language: language, Context: ctx,
 		Open: func(ctx context.Context) (io.ReadWriteCloser, error) {
 			return plugins.OpenProcessView(ctx, pluginservice.ProcessViewRequest{
 				PluginID: window.PluginID, Function: window.ProcessView.Function, Workspace: root,
-				Surface: pluginservice.ProcessViewSurface{ToolWindowID: window.ID}, Language: language.Code(),
+				Surface: opening.surface, Language: language.Code(),
 			})
 		},
 		Restart: func() {
@@ -88,10 +118,24 @@ func (a *App) newProcessView(p *project, key string, window pluginservice.ToolWi
 		Wake: a.invalidator.Invalidate, Go: a.runPluginViewTask,
 		Post:   func(fn func()) { a.post(func(*App) { fn() }) },
 		Dark:   func() bool { return a.colors.Dark },
+		Theme:  func() pluginview.ProcessTheme { return a.processTheme(a.themes.rendered) },
 		Failed: func(err error) { a.viewCallFailed(ctx, processViewOperation, err) },
-		Closed: func() { a.putProcessViewAway(p, key, v) },
+		Closed: func() { opening.closed(v) }, Autofocus: opening.autofocus,
 	})
 	return v
+}
+
+// processTheme is what the plugins' own processes are told of the look snapshot paints. It is safe
+// from the threads of the plugins' windows.
+func (a *App) processTheme(snapshot *appearance.Snapshot) pluginview.ProcessTheme {
+	var theme pluginview.ProcessTheme
+	if snapshot != nil {
+		theme.Colors = &snapshot.Slot
+	}
+	if font := a.shared.editorFont.Load(); font != nil {
+		theme.EditorFont = *font
+	}
+	return theme
 }
 
 // putProcessViewAway closes the tool window whose plugin closed the view itself.
@@ -108,14 +152,19 @@ func (a *App) putProcessViewAway(p *project, key string, v *processViewState) {
 }
 
 // endProcessViews runs at the end of each paint, and when another project tab takes the window: a
-// view the last paint did not declare is out of sight, and closes if it stays so.
+// view the last paint did not declare is out of sight, and a tool window's closes if it stays so.
 func (a *App) endProcessViews() {
 	p := a.project
 	if p == nil {
 		return
 	}
+	for _, tab := range p.pluginViewTabs.list {
+		if tab.process != nil {
+			tab.process.settle()
+		}
+	}
 	for key, v := range p.processViews {
-		v.visible, v.shown = v.shown, false
+		v.settle()
 		switch {
 		case v.visible && v.expiry != nil:
 			v.expiry.Stop()
@@ -165,6 +214,11 @@ func (a *App) offerProcessViews(take func(*pluginview.Process) bool) bool {
 	}
 	for _, v := range a.project.processViews {
 		if v.visible && take(v.body) {
+			return true
+		}
+	}
+	for _, tab := range a.project.pluginViewTabs.list {
+		if v := tab.process; v != nil && v.visible && take(v.body) {
 			return true
 		}
 	}

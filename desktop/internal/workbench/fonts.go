@@ -7,6 +7,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -116,6 +117,9 @@ func (a *App) applyFonts() {
 	if fontprefs.For(fonts, fontprefs.Terminal).Family == "" {
 		go preferredTerminalFamily()
 	}
+	// The family the user chose, not the bundled one that stands in for none.
+	chosen := fontprefs.For(fonts, fontprefs.Editor)
+	a.shared.editorFont.Store(&pluginview.ProcessFont{Family: chosen.Family, Size: chosen.Size})
 }
 
 // setFonts stores the fonts the settings window chose and applies them at once. The
@@ -131,6 +135,7 @@ func (a *App) setFonts(fonts []fontprefs.Font) {
 	a.settings.Fonts = fonts
 	a.saveSettings()
 	a.applyFonts()
+	a.pluginWindows.Invalidate()
 }
 
 // setInterfaceWeight stores the interface font's weight and applies it at once. The weight

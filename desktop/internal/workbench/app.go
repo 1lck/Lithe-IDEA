@@ -44,6 +44,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
@@ -1300,12 +1301,14 @@ type App struct {
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log and AI management windows read from their own threads: the
+	// shared is what the log, AI management and plugin windows read from their own threads: the
 	// language and the look of the frame last painted.
 	shared struct {
 		text     atomic.Pointer[i18n.Messages]
 		language atomic.Uint32
 		dark     atomic.Bool
+		// editorFont is the code editor's font as the plugins' processes are told of it (applyFonts).
+		editorFont atomic.Pointer[pluginview.ProcessFont]
 	}
 }
 

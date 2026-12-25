@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/remote"
@@ -148,6 +150,175 @@ func TestAPluginDrawnToolWindowKeepsItsConnectionWhileHidden(t *testing.T) {
 	disconnected(t, chinese)
 }
 
+// closeWindow has the plugin close the window it draws on conn.
+func closeWindow(t *testing.T, conn net.Conn) {
+	t.Helper()
+	for _, message := range []struct {
+		kind  remote.Kind
+		value any
+	}{{remote.KindHello, remote.Hello{Protocol: remote.Protocol}}, {remote.KindClosed, remote.Closed{}}} {
+		data, err := json.Marshal(message.value)
+		if err == nil {
+			_, err = remote.WriteMessage(conn, nil, message.kind, data)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// hears waits for the next message of the given type that the workbench sends the plugin.
+func hears(t *testing.T, conn net.Conn, kind string) map[string]any {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		sent, data, _, err := remote.ReadMessage(conn, nil)
+		if err != nil {
+			t.Fatalf("no %s message: %v", kind, err)
+		}
+		if sent != remote.KindApplication {
+			continue
+		}
+		var message map[string]any
+		if err := json.Unmarshal(data, &message); err != nil {
+			t.Fatal(err)
+		}
+		if message["type"] == kind {
+			return message
+		}
+	}
+}
+
+func openView(h *harness, request pluginservice.PluginViewRequest) error {
+	w, root := pluginWorkbench{app: h.app}, h.app.project.root
+	return callOnWindowErr(h, "openView", func(ctx context.Context) error { return w.OpenPluginView(ctx, root, request) })
+}
+
+// A view the plugin draws has an editor tab for each key. A tab keeps its connection behind another
+// one, the plugin knows which tab it draws and whether it is in sight, and either side closes it.
+func TestAPluginDrawsInEditorTabs(t *testing.T) {
+	h, kernel, drawn := processViewFixture(t)
+	h.await("a theme", func() bool { return h.app.themes.rendered != nil })
+	p := h.app.project
+	open := func(key, title string) {
+		t.Helper()
+		if err := openView(h, pluginservice.PluginViewRequest{PluginID: declarativeUIPluginID, ViewID: declarativeUIWindowID, Key: key, Title: title}); err != nil {
+			t.Fatal(err)
+		}
+		h.awaitWithin(10*time.Second, "the tab "+key, func() bool {
+			tab := p.selectedPluginViewTab(p.docs.group)
+			return tab != nil && tab.key == key && tab.process != nil && tab.process.visible
+		})
+	}
+	connection := func(title string) net.Conn {
+		t.Helper()
+		h.awaitWithin(10*time.Second, "the plugin to draw "+title, func() bool { return len(drawn) > 0 && !h.shows("Starting "+title+"…") })
+		return <-drawn
+	}
+	surfaceOf := func(at int) (tool any, tab map[string]any) {
+		surface, _ := kernel.eventsOf("open")[at].params["surface"].(map[string]any)
+		tab, _ = surface["editorTab"].(map[string]any)
+		return surface["toolWindowID"], tab
+	}
+
+	open("chat:1", "First")
+	first := connection("First")
+	if tool, tab := surfaceOf(0); tool != declarativeUIWindowID || tab["key"] != "chat:1" {
+		t.Fatalf("the plugin was asked for %v, %v", tool, tab)
+	}
+	hears(t, first, "theme")
+	open("chat:2", "")
+	second := connection("Explorer")
+	if tabs := p.pluginViewTabs.list; len(tabs) != 2 || tabs[0].label() != "First" || tabs[1].label() != "Explorer" {
+		t.Fatalf("tabs = %+v", tabs)
+	}
+	if message := hears(t, first, "visibility"); message["visible"] != false {
+		t.Fatalf("the tab behind another one was told %v", message)
+	}
+
+	// The same key finds its tab, which keeps its connection and its title unless it is given one.
+	open("chat:1", "")
+	open("chat:2", "Second")
+	open("chat:1", "")
+	if tabs := p.pluginViewTabs.list; len(kernel.eventsOf("open")) != 2 || len(tabs) != 2 || tabs[0].label() != "First" || tabs[1].label() != "Second" {
+		t.Fatalf("tabs = %+v", tabs)
+	}
+	if message := hears(t, first, "visibility"); message["visible"] != true {
+		t.Fatalf("the tab in sight again was told %v", message)
+	}
+
+	// Without a key the view has a tab of its own, which the plugin can tell from the tool window.
+	open("", "")
+	plain := connection("Explorer")
+	if _, tab := surfaceOf(2); tab == nil || tab["key"] != nil || len(p.pluginViewTabs.list) != 3 {
+		t.Fatalf("a tab without a key was asked with %v", tab)
+	}
+
+	request := pluginservice.PluginViewRequest{PluginID: declarativeUIPluginID, ViewID: declarativeUIWindowID}
+	if err := h.app.openPluginViewTab(&project{remote: &remoteProject{}}, request); hostErrorCode(err) != pluginservice.CodeUnavailable {
+		t.Fatalf("a tab in a remote workspace = %v", err)
+	}
+
+	go func() { _, _ = io.Copy(io.Discard, plain) }()
+	closeWindow(t, plain)
+	h.awaitWithin(10*time.Second, "the tab its plugin closed to go", func() bool { return len(p.pluginViewTabs.list) == 2 })
+	h.app.closeTab(shownTab{pluginView: p.pluginViewTabs.list[1]})
+	disconnected(t, second)
+	h.app.setPluginEnabled(declarativeUIPluginID, false)
+	h.awaitWithin(10*time.Second, "the disabled plugin's tab to close", func() bool { return len(p.pluginViewTabs.list) == 0 })
+	disconnected(t, first)
+}
+
+// A tab whose text the interface language changed is drawn anew, and its project takes it along.
+func TestAPluginDrawnTabFollowsTheLanguageAndClosesWithItsProject(t *testing.T) {
+	h, kernel, drawn := processViewFixture(t)
+	if err := openView(h, pluginservice.PluginViewRequest{PluginID: declarativeUIPluginID, ViewID: declarativeUIWindowID, Key: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	h.awaitWithin(10*time.Second, "the tab", func() bool { return len(drawn) == 1 })
+	english := <-drawn
+	h.app.setLanguage("zh-Hans")
+	h.app.invalidator.Invalidate()
+	h.awaitWithin(10*time.Second, "the Chinese tab", func() bool { return len(drawn) == 1 })
+	disconnected(t, english)
+	if opens := kernel.eventsOf("open"); opens[1].params["language"] != h.app.language().Code() {
+		t.Fatalf("reopened in %v", opens[1].params["language"])
+	}
+	h.app.closeProject()
+	disconnected(t, <-drawn)
+}
+
+// The plugins' processes are told the family the user chose for the editor, not the one Lithe
+// brings along, and windows of the application follow a change as tool windows do.
+func TestAPluginIsToldTheEditorFont(t *testing.T) {
+	h, _, drawn := processViewFixture(t)
+	h.await("a theme", func() bool { return h.app.themes.rendered != nil })
+	look := h.app.pluginWindowLook()
+	showProcessView(h, true)
+	conn := connected(h, drawn)
+	message := hears(t, conn, "theme")
+	theme, _ := message["theme"].(map[string]any)
+	colors, _ := theme["colors"].(map[string]any)
+	font, _ := message["editorFont"].(map[string]any)
+	if theme["dark"] != true || colors["ui.text"] == nil || colors["syntax.keyword"] == nil || font["family"] != nil || font["size"] != float64(fontprefs.For(nil, fontprefs.Editor).Size) {
+		t.Fatalf("the plugin was told %v, %v, %v", theme["dark"], colors["ui.text"], font)
+	}
+	before := look()
+	if before != look() || before.Plugin.Colors == nil {
+		t.Fatal("a window of the application has no look to tell its plugin")
+	}
+	h.app.setFonts([]fontprefs.Font{{Family: "Menlo", Size: 17, Scopes: []fontprefs.Scope{fontprefs.Editor}}})
+	h.app.invalidator.Invalidate()
+	h.settle()
+	font, _ = hears(t, conn, "theme")["editorFont"].(map[string]any)
+	want := pluginview.ProcessFont{Family: "Menlo", Size: 17}
+	if font["family"] != want.Family || font["size"] != float64(want.Size) || look().Plugin.EditorFont != want {
+		t.Fatalf("after the user chose a font: %v, %+v", font, look().Plugin.EditorFont)
+	}
+}
+
 func TestAPluginDrawnToolWindowClosesWithItsProject(t *testing.T) {
 	h, _, drawn := processViewFixture(t)
 	showProcessView(h, true)
@@ -162,18 +333,7 @@ func TestAPluginPutsItsOwnToolWindowAway(t *testing.T) {
 	showProcessView(h, true)
 	conn := connected(h, drawn)
 	go func() { _, _ = io.Copy(io.Discard, conn) }()
-	for _, message := range []struct {
-		kind  remote.Kind
-		value any
-	}{{remote.KindHello, remote.Hello{Protocol: remote.Protocol}}, {remote.KindClosed, remote.Closed{}}} {
-		data, err := json.Marshal(message.value)
-		if err == nil {
-			_, err = remote.WriteMessage(conn, nil, message.kind, data)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	closeWindow(t, conn)
 	index := h.app.chrome.index[declarativeUIItemID]
 	h.awaitWithin(10*time.Second, "the tool window to close", func() bool { return !h.app.chrome.isOpen(index) })
 	if len(h.app.project.processViews) != 0 || len(kernel.eventsOf("open")) != 1 {
@@ -235,24 +395,43 @@ func TestAPluginShowsItsWindows(t *testing.T) {
 }
 
 // The plugin's picture is on screen, what the user types there reaches its process, and a chord the
-// plugin has no use for is still the workbench's.
+// plugin has no use for is still the workbench's. An editor tab has the title the plugin's window has.
 func TestAPluginProcessDrawsAndTakesInput(t *testing.T) {
-	kernel := newWorkbenchPluginViewKernel()
-	drawnByAProcess(t, kernel, 24)
-	h := newHarnessWithOptions(t, processViewOptions(t, kernel, "dark", "en", "Palette"))
-	openUIPlugin(h)
-	showProcessView(h, true)
-	h.awaitWithin(20*time.Second, "the plugin's picture", func() bool { return h.shows("Amber 100") && h.shows("Teal 100") })
-	h.click(center(h.pageHit("Filter").Bounds))
-	// The field has the keyboard once the plugin's process got the click and has answered.
-	h.awaitWithin(20*time.Second, "the field to take the keyboard", func() bool {
-		err := h.driver.Type("teal")
-		if err != nil && !errors.Is(err, app.ErrNoTextInput) {
-			t.Fatal(err)
-		}
-		return err == nil
-	})
-	h.awaitWithin(20*time.Second, "the filtered palette", func() bool { return h.shows("Teal 100") && !h.shows("Amber 100") })
+	for _, place := range []struct {
+		name string
+		open func(h *harness) error
+	}{
+		{"tool window", func(h *harness) error { showProcessView(h, true); return nil }},
+		{"editor tab", func(h *harness) error {
+			return openView(h, pluginservice.PluginViewRequest{PluginID: declarativeUIPluginID, ViewID: declarativeUIWindowID, Key: "colors", Title: "Colors"})
+		}},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			kernel := newWorkbenchPluginViewKernel()
+			drawnByAProcess(t, kernel, 24)
+			h := newHarnessWithOptions(t, processViewOptions(t, kernel, "dark", "en", "Explorer"))
+			openUIPlugin(h)
+			if err := place.open(h); err != nil {
+				t.Fatal(err)
+			}
+			h.awaitWithin(20*time.Second, "the plugin's picture", func() bool { return h.shows("Amber 100") && h.shows("Teal 100") })
+			for _, tab := range h.app.project.pluginViewTabs.list {
+				if tab.label() != "Palette" {
+					t.Fatalf("the tab is called %q", tab.label())
+				}
+			}
+			h.click(center(h.pageHit("Filter").Bounds))
+			// The field has the keyboard once the plugin's process got the click and has answered.
+			h.awaitWithin(20*time.Second, "the field to take the keyboard", func() bool {
+				err := h.driver.Type("teal")
+				if err != nil && !errors.Is(err, app.ErrNoTextInput) {
+					t.Fatal(err)
+				}
+				return err == nil
+			})
+			h.awaitWithin(20*time.Second, "the filtered palette", func() bool { return h.shows("Teal 100") && !h.shows("Amber 100") })
+		})
+	}
 }
 
 // BenchmarkPluginProcessView measures a frame of the workbench with a tool window whose picture a

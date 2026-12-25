@@ -61,6 +61,9 @@ type DiffRequest struct {
 // through the plugin's tool window.
 type PluginViewRequest struct {
 	PluginID, ViewID, Title string
+	// Key is the plugin's own name for what the tab shows, which has a tab of its own. Core lets
+	// only a view the plugin draws in its own process have one.
+	Key string
 }
 
 // AIGenerateRequest is one prompt for the AI provider the user configured. The prompt
@@ -207,6 +210,7 @@ type workflowParams struct {
 	Prompt               string                     `json:"prompt"`
 	System               string                     `json:"system"`
 	ViewID               string                     `json:"viewID"`
+	Key                  string                     `json:"key"`
 	Placeholder          string                     `json:"placeholder"`
 	Value                string                     `json:"value"`
 	Password             bool                       `json:"password"`
@@ -343,7 +347,7 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		}
 		return marshalResult(map[string]bool{"opened": true})
 	case "editor/openView":
-		if err := host.OpenPluginView(ctx, root, PluginViewRequest{PluginID: caller.PluginID, ViewID: p.ViewID, Title: p.Title}); err != nil {
+		if err := host.OpenPluginView(ctx, root, PluginViewRequest{PluginID: caller.PluginID, ViewID: p.ViewID, Title: p.Title, Key: p.Key}); err != nil {
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"opened": true})

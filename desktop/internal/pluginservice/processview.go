@@ -37,10 +37,18 @@ const (
 // ErrProcessViewNotConnected is a process view whose function returned without connecting.
 var ErrProcessViewNotConnected = errors.New("the plugin did not open its window")
 
-// ProcessViewSurface names the declaration a process view shows: exactly one of the two.
+// ProcessViewSurface names the declaration a process view shows: exactly one of the two IDs.
 type ProcessViewSurface struct {
 	ToolWindowID string `json:"toolWindowID,omitempty"`
 	WindowID     string `json:"windowID,omitempty"`
+	// EditorTab says that an editor tab shows the tool window's view; nil in its own place.
+	EditorTab *ProcessViewTab `json:"editorTab,omitempty"`
+}
+
+// ProcessViewTab is the editor tab a process view is in.
+type ProcessViewTab struct {
+	// Key is the plugin's name for what the tab shows, empty when it gave none.
+	Key string `json:"key,omitempty"`
 }
 
 // ProcessViewRequest is one showing of a process view.

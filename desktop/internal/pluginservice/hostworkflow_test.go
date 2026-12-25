@@ -268,7 +268,7 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	window := &workflowWindow{answer: "The selection sorts the list."}
 	service, workspace, _ := workflowService(t, window)
 	session := service.Host.Running("a")
-	session.manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.explorer","title":"Explorer"}]}}`)
+	session.manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.explorer","title":"Explorer"},{"id":"dev.lithe.test.workflow.notes","title":"Notes","processView":{"function":"notes.open","protocol":1}}]}}`)
 	granted := pluginhost.GrantServices([]string{"lithe/host/editor/openView", "lithe/host/ai/generate"}, hostAPICatalog(t), service.HostServices)
 	if strings.Join(granted, ",") != "lithe/host/editor/openView,lithe/host/ai/generate" {
 		t.Fatalf("granted = %v", granted)
@@ -282,6 +282,18 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 	if len(window.views) != 1 || window.views[0] != (PluginViewRequest{PluginID: "a", ViewID: "dev.lithe.test.workflow.explorer", Title: "Notes"}) {
 		t.Fatalf("views = %+v", window.views)
 	}
+	// Only a view the plugin draws in its own process has a tab for each key.
+	keyed := func(view string) *pluginhost.Failure {
+		_, refusal := respond(t, service, "a", "editor/openView", string(mustMarshal(map[string]any{"context": workspace.ContextRef, "viewID": view, "key": "today"})))
+		return refusal
+	}
+	if refusal := keyed("dev.lithe.test.workflow.explorer"); refusal == nil || refusal.Code != CodeUnsupportedOption || len(window.views) != 1 {
+		t.Fatalf("a key for a view the window draws = %+v, views=%d", refusal, len(window.views))
+	}
+	if refusal := keyed("dev.lithe.test.workflow.notes"); refusal != nil || len(window.views) != 2 || window.views[1] != (PluginViewRequest{PluginID: "a", ViewID: "dev.lithe.test.workflow.notes", Key: "today"}) {
+		t.Fatalf("a key for a view of the plugin's process = %+v, views=%+v", refusal, window.views)
+	}
+	window.views = window.views[:1]
 	// A view of another plugin, or a window the plugin never declared, is Core's refusal.
 	foreign := mustMarshal(map[string]any{"context": workspace.ContextRef, "viewID": "dev.lithe.test.other.explorer"})
 	if _, refusal := respond(t, service, "a", "editor/openView", string(foreign)); refusal == nil || refusal.Code != CodeInvalidParams || len(window.views) != 1 {
