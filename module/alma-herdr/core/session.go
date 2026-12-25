@@ -133,6 +133,11 @@ type Session struct {
 	// Archived reports that the user put this conversation away.
 	Archived bool `json:"archived,omitempty"`
 
+	// UsageLimit is the limit the conversation stands at, and Resume the message
+	// that goes on with it by itself once that is lifted.
+	UsageLimit *UsageLimit      `json:"usage_limit,omitempty"`
+	Resume     *ScheduledResume `json:"resume,omitempty"`
+
 	// Landed and PullRequest are what became of the work; nil when not known.
 	Landed      *Landed      `json:"landed,omitempty"`
 	PullRequest *PullRequest `json:"pull_request,omitempty"`
@@ -152,10 +157,14 @@ func (s Session) DisplayTitle() string {
 	return s.ID
 }
 
-// NeedsAttention reports whether the session should surface in "Needs you".
+// NeedsAttention reports whether the session should surface in "Needs you". One
+// that goes on by itself does not.
 func (s Session) NeedsAttention() bool {
-	return s.Status == StatusBlocked || s.PendingPrompt != nil
+	return s.PendingPrompt != nil || s.Status == StatusBlocked && !s.Snoozed()
 }
+
+// Snoozed reports whether the session waits for a usage limit to be lifted.
+func (s Session) Snoozed() bool { return s.Resume != nil && s.PendingPrompt == nil }
 
 // NormalizePermissionMode maps the mode names the CLIs write to their
 // transcripts onto the permission tiers. A name it does not know comes back

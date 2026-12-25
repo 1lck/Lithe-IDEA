@@ -69,6 +69,7 @@ type liveState struct {
 	launchedAt time.Time // zero for a terminal attached from outside
 	delivered  bool      // a message reached the CLI since launchedAt
 	delivering bool
+	limitMenu  bool      // the menu of a usage limit is in front of the input box
 	readySince time.Time // the input box has been free since
 	actedAt    time.Time // last message or answer sent; zero once the CLI showed it works
 	settledAt  time.Time // the CLI stopped working at; zero while it works
@@ -750,7 +751,22 @@ func (b *LiveBackend) SendMessage(ctx context.Context, sessionID string, text st
 func (b *LiveBackend) deliver(id string) {
 	b.mu.Lock()
 	st, ok := b.sessions[id]
-	if !ok || st.driver == nil || !st.driver.Alive() || st.live.delivering || len(st.live.outbox) == 0 || st.live.readySince.IsZero() {
+	if !ok || st.driver == nil || !st.driver.Alive() || st.live.delivering || len(st.live.outbox) == 0 {
+		b.mu.Unlock()
+		return
+	}
+	if driver := st.driver; st.live.limitMenu {
+		st.live.delivering = true
+		b.mu.Unlock()
+		b.background(func() {
+			closeLimitMenu(driver)
+			b.mu.Lock()
+			st.live.delivering = false
+			b.mu.Unlock()
+		})
+		return
+	}
+	if st.live.readySince.IsZero() {
 		b.mu.Unlock()
 		return
 	}
@@ -906,6 +922,7 @@ func (b *LiveBackend) typeSetting(ctx context.Context, st *sessionState, driver 
 		b.mu.Unlock()
 	}()
 
+	closeLimitMenu(driver)
 	for _, text := range commands {
 		if !waitUntil(ctx, settingWait, func() bool { return prompt.ComposerReady(agent, driver.PlainText()) }) {
 			return fmt.Errorf("%s is not taking commands now; its terminal shows why", agent.DisplayName())
@@ -976,7 +993,9 @@ func (b *LiveBackend) record(ctx context.Context, sessionID string, set func(cor
 	if driver != nil && !driver.Alive() {
 		driver = nil
 	}
-	if st.session.Connecting || driver != nil && (st.session.Status == core.StatusWorking || st.session.Status == core.StatusBlocked) {
+	// Another model is a way past the limit of this one.
+	busy := st.session.Status == core.StatusWorking || st.session.Status == core.StatusBlocked && st.session.BlockedKind != core.BlockedUsageLimit
+	if st.session.Connecting || driver != nil && busy {
 		b.mu.Unlock()
 		return nil, nil, ErrTurnRunning
 	}

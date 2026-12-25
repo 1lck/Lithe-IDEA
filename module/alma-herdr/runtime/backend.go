@@ -15,6 +15,7 @@ import (
 
 	"alma-herdr/core"
 	"alma-herdr/hc"
+	"alma-herdr/limit"
 	"alma-herdr/prompt"
 	"alma-herdr/pty"
 	"alma-herdr/repo"
@@ -49,6 +50,8 @@ type sessionState struct {
 	lastSugg     string
 	lastTermCopy core.TerminalSnapshot
 
+	said      *core.UsageLimit // the limit the transcript ends at
+	resume    resumeState
 	history   historyEntry
 	live      liveState
 	startedAt time.Time // when the conversation began; zero when not known
@@ -76,6 +79,11 @@ type LiveBackend struct {
 	loopCancel context.CancelFunc
 	loopWG     sync.WaitGroup
 	closed     bool
+
+	now          func() time.Time
+	madeAt       time.Time
+	resumesAt    time.Time // the change of the folder refreshResumes saw last; guarded by scanMu
+	manualResume bool      // conversations do not go on by themselves
 
 	repos    *repo.Repos
 	listedAt atomic.Int64  // when the list was last asked for, in Unix nanoseconds
@@ -144,6 +152,8 @@ func New(cfg Config) *LiveBackend {
 		sessions:   make(map[string]*sessionState),
 		byPath:     make(map[string]string),
 		subs:       make(map[uint64]func(core.SnapshotEvent)),
+		now:        time.Now,
+		madeAt:     time.Now(),
 		repos:      repo.New(),
 		listed:     make(chan struct{}, 1),
 	}
@@ -286,6 +296,9 @@ func (b *LiveBackend) DiscoverNow() error {
 		b.syncHeld(context.Background(), records)
 	}
 	if b.refreshExternal() {
+		changed = true
+	}
+	if b.refreshResumes() {
 		changed = true
 	}
 	if changed {
@@ -437,10 +450,12 @@ func (b *LiveBackend) load(id string) {
 	}
 	settings, sErr := reader.Settings()
 	turnTitle := titleOf(reader, page)
+	said := reader.UsageLimit()
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st.loaded = true
+	st.setSaid(said, b.now())
 	st.setItems(page.Items, page.HasMore)
 	if sErr == nil {
 		mergeSettings(&st.session, settings)
@@ -519,6 +534,9 @@ func (b *LiveBackend) AttachSession(sess core.Session, driver pty.Driver, transc
 	st := newSessionState(sess, reader, driver)
 	st.setItems(initItems, hasOlder)
 	st.loaded = true
+	if reader != nil {
+		st.setSaid(reader.UsageLimit(), b.now())
+	}
 
 	b.mu.Lock()
 	_ = b.syncHistory(st, "")
@@ -569,6 +587,7 @@ func (b *LiveBackend) pollSession(id string) {
 	for _, ev := range events {
 		b.emit(ev)
 	}
+	b.resumeDue(id)
 	b.deliver(id)
 }
 
@@ -581,7 +600,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		b.mu.RUnlock()
 		return nil
 	}
-	reader, readMu, loaded := st.reader, st.readMu, st.loaded
+	reader, readMu, loaded, attached := st.reader, st.readMu, st.loaded, st.driver != nil
 	agent, sessionID, cwd := st.session.Agent, st.session.SessionID, st.session.Cwd
 	b.mu.RUnlock()
 
@@ -600,6 +619,9 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		return []core.SnapshotEvent{{SessionID: id, Kind: "chat"}, {SessionID: id, Kind: "sessions"}}
 	}
 	if !loaded {
+		if attached {
+			b.load(id) // its state is not all on the screen
+		}
 		return nil
 	}
 
@@ -612,6 +634,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 	}
 	settings, sErr := reader.Settings()
 	queued, qErr := reader.PendingQueue()
+	said := reader.UsageLimit()
 	readMu.Unlock()
 
 	b.mu.Lock()
@@ -620,6 +643,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		mergeSettings(&st.session, settings)
 		st.showChoice()
 	}
+	st.setSaid(said, b.now())
 	if qErr == nil {
 		st.session.Queued = queued
 		st.dropQueuedEchoes(queued)
@@ -676,6 +700,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	next := sess.Status
 	nextBlockedKind := ""
 	chatChanged, modeChanged := false, false
+	hit, planChanged := st.session.UsageLimit, false
 
 	if !alive {
 		next = core.StatusDisconnected
@@ -688,7 +713,11 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 		}
 	} else {
 		pendingCalls := prompt.PendingCalls(st.items)
-		nextPrompt = readPrompt(sess.Agent, plain, st.lastPrompt, pendingCalls)
+		menu := limit.MenuOpen(plain)
+		if st.live.limitMenu = menu; !menu {
+			nextPrompt = readPrompt(sess.Agent, plain, st.lastPrompt, pendingCalls)
+		}
+		hit = st.limited(plain, menu, b.now())
 		if stLine := prompt.ParseStatusLine(plain); stLine != nil {
 			nextStatusLine = *stLine
 		}
@@ -737,6 +766,14 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 			// A message or an answer just went in; the CLI has not drawn its
 			// status line yet.
 			next = core.StatusWorking
+		case hit != nil:
+			planChanged = b.await(st, *hit)
+			if next = core.StatusBlocked; sess.Status != next && sess.Resume == nil {
+				sess.Unread = true
+			}
+			nextBlockedKind = core.BlockedUsageLimit
+			sess.Activity = ""
+			sess.TurnStartedAt = time.Time{}
 		case sess.Status == core.StatusWorking || sess.Status == core.StatusBlocked:
 			next = core.StatusIdle
 			if st.live.launchedAt.IsZero() || st.live.delivered {
@@ -748,6 +785,11 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 		}
 	}
 
+	if alive && (nextStatusLine.Working || st.turnOpen()) {
+		planChanged = sess.Resume != nil
+		b.worked(st)
+		hit = nil
+	}
 	if st.checkAnswered(alive && (next == core.StatusDone || next == core.StatusIdle), now) {
 		chatChanged = true
 	}
@@ -756,7 +798,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	metaChanged := next != sess.Status ||
 		nextBlockedKind != sess.BlockedKind ||
 		nextStatusLine != st.lastStatus ||
-		modeChanged ||
+		modeChanged || planChanged || (hit == nil) != (sess.UsageLimit == nil) ||
 		nextSugg != st.lastSugg
 
 	st.lastPrompt = nextPrompt
@@ -767,6 +809,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	sess.Suggestion = nextSugg
 	sess.Status = next
 	sess.BlockedKind = nextBlockedKind
+	sess.UsageLimit = hit
 	if promptChanged || metaChanged {
 		sess.LastActive = now
 	}
