@@ -721,6 +721,7 @@ const (
 // keeps the pointer it started for and its result is dropped once a.project is a
 // different one (see App.background).
 type project struct {
+	conversation conversationPage
 	// nativeConfigID is a monotonic session identifier for build native config snapshots.
 	nativeConfigID uint64
 	// standalone owns documents and opt-in terminals; root is a location, never a workspace.
@@ -2402,6 +2403,10 @@ func (a *App) disposeProject(p *project) {
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
 	p.closeProcessViews(nil)
+	if p.conversation != nil {
+		p.conversation.close()
+		p.conversation = nil
+	}
 	a.closePluginViewTabs(p)
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)

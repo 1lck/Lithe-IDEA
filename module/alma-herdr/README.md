@@ -5,9 +5,17 @@
 - **Chat**：读各家 CLI 写在本机的会话日志，排成消息、步骤、diff。
 - **Terminal**：每个会话背后是一个真实终端里的原版 CLI。审批弹窗、工作状态从它的屏幕上读出来，你的消息和按键也打进这个终端。
 
-不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。这是独立试验用的 Go 模块，不依赖 `desktop/` 或 `module/agent-manager`，未在宿主登记，不随桌面端构建或打包。
+不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。这是独立试验用的 Go 模块，不依赖 `desktop/` 或 `module/agent-manager`，只在显式选择时编入开发版，不登记进正式发行清单。
 
-## 运行
+## 在 IDE 中试用
+
+从仓库根目录运行 `make run plugin=alma-herdr`，或用 `make build-plugin plugin=alma-herdr` 只构建开发版。此入口选择单个源码模块，不同时注入其他模块。单独执行 `make` 仍显示仓库帮助。
+
+打开受信任的本地项目，点击左侧 Alma · History 展开或收起历史。选中会话或新建后，在普通编辑器标签中对话。用标题栏的移动按钮切换到侧栏或返回编辑器。同一项目复用会话、输入草稿和终端；颜色跟随 IDE。关闭项目会释放界面，已由 herdr-core 持有的进程继续运行。
+
+本地 CI：`LITHE_CORE_PIN=1 ./module/alma-herdr/scripts/build/ci.sh`，覆盖模块竞态检查、工作台无头交互及带标签构建。安装 herdr-core 后可加 `ALMA_HERDR_TEST_HC=1` 验证隔离核心。
+
+## 独立运行
 
 需要 Go 1.27.4 以上，以及至少一个已登录的 CLI。
 

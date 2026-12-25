@@ -30,6 +30,31 @@ TARGET="$GOOS-$GOARCH"
 GOEXE="$(go env GOEXE)"
 BIN_DIR="$ROOT_DIR/.artifacts/desktop/bin"
 BIN="$BIN_DIR/lithe$GOEXE"
+# Alma Herdr is linked from source only on explicit request, never bundled.
+if [[ "$FILTER_PLUGIN" == alma-herdr ]]; then
+    mkdir -p "$BIN_DIR"
+    (
+        cd "$DESKTOP_DIR"
+        export GOWORK=off
+        stage="$(mktemp -d ../.artifacts/alma-herdr.XXXXXXXX)"
+        trap 'rm -rf -- "$stage"' EXIT
+        # Keep the host's dependency versions and Viva fork. Go resolves local
+        # replacements relative to desktop/, not the alternate modfile.
+        cp go.mod "$stage/dev.mod"
+        cp go.sum "$stage/dev.sum"
+        go mod edit -modfile="$stage/dev.mod" -require=alma-herdr@v0.0.0 \
+            -replace=alma-herdr=../module/alma-herdr
+        if [[ "${ALMA_HERDR_TEST:-0}" == 1 ]]; then
+            "$ROOT_DIR/scripts/desktop/desktop-go.sh" test -tags dev,alma_herdr \
+                -modfile="$stage/dev.mod" -mod=mod -run '^TestHerdrWorkbench$' -count=1 ./internal/workbench
+        fi
+        "$ROOT_DIR/scripts/desktop/desktop-go.sh" build -tags dev,alma_herdr \
+            -modfile="$stage/dev.mod" -mod=mod -o "$BIN" ./cmd/lithe
+    )
+    [[ "$BUILD_ONLY" -eq 1 ]] && exit 0
+    exec "$BIN"
+fi
+
 PLUGIN_INPUTS="$DESKTOP_DIR/internal/pluginservice/bundled"
 
 if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then

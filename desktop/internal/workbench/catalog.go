@@ -298,6 +298,7 @@ var catalog = []item{
 var catalogIndex map[string]int
 
 func init() {
+	catalog = append(catalog, conversationItems...)
 	catalogIndex = make(map[string]int, len(catalog))
 	for i, it := range catalog {
 		catalogIndex[it.id] = i

@@ -25,14 +25,19 @@ func (a *App) renderHeader(p theme.Palette, sess core.Session, open bool) {
 		Background(p.Canvas).
 		Shrink(0).
 		Children(func() {
-			if open {
+			if a.shell == nil || narrow {
+				a.renderMoveButton(p)
+			}
+			if open && a.chatWidth >= 365 {
 				a.renderBreadcrumb(p, sess, narrow)
 			}
 			ui.Spacer()
 			if open {
 				a.renderViewSegmented(p)
 			}
-			a.renderMoveButton(p)
+			if a.shell != nil && !narrow {
+				a.renderMoveButton(p)
+			}
 		})
 }
 
