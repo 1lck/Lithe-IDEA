@@ -15,6 +15,12 @@ Agent Manager 通过 `pluginFunctions` 导出下列工作区函数。调用方�
 
 用 `lithe/host/functions/providers` 发现提供者，再用 `lithe/host/functions/invoke` 传 `pluginID`、`functionID`、`context: {contextID, generation}` 和 `params`。以下结果指中转响应的 `value`。不要在 `params` 中传身份、端点、请求头或密钥。
 
+## 编辑器行内编辑
+
+在桌面用户配置的 `aiGeneration` 对象中设置 `inlineEditPluginID`，值为用户选定的插件 ID（不是模型或供应商 ID）。插件必须已启用并声明工作区级 `ai.generate` v1；不符合时隐藏入口，不改用别的插件。迁移期间留空沿用内置生成。
+
+桌面仅在用户提交指令时直接调用一次性函数，传入 `system` 和 `prompt`，后者包含指令、选区及预算内的邻近代码。工作区上下文必需；宿主没有 `caller.pluginID`，不能创建或读取流。编辑器负责展示差异、检查文档版本并等待用户确认。
+
 ## 调用
 
 - `ai.generate`：`{"prompt":"介绍这个函数","system":"用中文回答","reasoningEffort":"default","providerId":"local","model":"example"}` → `{"text":"…"}`。只有 `prompt` 必填。

@@ -83,8 +83,10 @@ func (m *module) generateText(params json.RawMessage, call *lithe.Context) (any,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := generationOwner(call); err != nil {
-		return nil, err
+	// A direct host invocation has a workspace but no relayed plugin identity.
+	// Only streams retain state across calls and require a generationOwner.
+	if call == nil || call.WorkspaceContext() == nil {
+		return nil, lithe.NewPluginError("ai.invalidRequest", "A workspace is required.")
 	}
 	ctx, cancel := context.WithTimeout(call.Cancellation().Context(), ai.RequestTimeout)
 	defer cancel()

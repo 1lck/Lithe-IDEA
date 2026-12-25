@@ -16,6 +16,9 @@ import (
 
 // AIGenerationSettings are the choices of commit message generation and inline edits.
 type AIGenerationSettings struct {
+	// InlineEditPluginID pins inline edits to one workspace ai.generate v1 export.
+	// Only an empty ID permits the built-in generation path.
+	InlineEditPluginID string `json:"inlineEditPluginID,omitempty"`
 	// Provider is "" for the first usable provider (Codex, then Claude), "codex" or "claude",
 	// or GlobalProviderPrefix and the id of a provider of AI management's global list.
 	Provider string `json:"provider,omitempty"`
