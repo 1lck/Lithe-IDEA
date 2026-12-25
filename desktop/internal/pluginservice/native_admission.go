@@ -38,6 +38,9 @@ type NativeAdmission struct {
 	Execution nativeplugin.Execution
 	Remember  func()
 	Persist   func() error
+	// Watch subscribes one mounted native view to backend lithe/host/views/notify
+	// broadcasts for its plugin and workspace, returning an unwatch function.
+	Watch func(func(topic string, payload []byte) bool) func()
 
 	// Terminal providers need the very same approval for the per-load Core check.
 	permissions []string
@@ -299,6 +302,11 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 				lifecycleCoordinator.native[key] = make(map[string]nativeGrant)
 			}
 			lifecycleCoordinator.native[key][source.Surface] = grant
+		}
+	}
+	if !source.isTerminal() {
+		result.Watch = func(notify func(topic string, payload []byte) bool) func() {
+			return s.WatchNativeView(source.PluginID, source.workspace, notify)
 		}
 	}
 	return result, nil

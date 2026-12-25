@@ -79,5 +79,40 @@ func TestVisualInstalledExecution(t *testing.T) {
 				}
 			})
 		}
+		for _, modalState := range []struct {
+			name string
+			show func(d *windowDriver)
+		}{
+			{"default-choice", func(d *windowDriver) { d.click(words("title")) }},
+			{"default-help", func(d *windowDriver) { d.hoverLabel(i18n.Shared(look.language, "native.moreInformation")) }},
+		} {
+			t.Run(look.theme+"-"+modalState.name, func(t *testing.T) {
+				w, _, _ := detailFixture(look.language, func(o *Options) {
+					o.NativeExecutionIsolable = true
+					o.DefaultNativeExecution = func() core.NativeExecutionMode { return core.NativeExecutionAuto }
+					o.SetDefaultNativeExecution = func(core.NativeExecutionMode) {}
+				})
+				w.sess.values.Theme = look.theme
+				w.nativeExecutionOpen = true
+				config := w.config()
+				config.Width, config.Height = 1100, 560
+				session, err := headless.Open(config, nil, headless.Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(session.Close)
+				d := &windowDriver{t: t, w: w, driver: session.Driver()}
+				d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+				d.pump()
+				modalState.show(d)
+				d.pump()
+				if err := session.Advance(2 * time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Screenshot(filepath.Join(out, "plugin-run-mode-"+modalState.name+"-"+look.language.Code()+"-"+look.theme+".png")); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }

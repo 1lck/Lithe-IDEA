@@ -535,6 +535,16 @@ type Options struct {
 	// SetNativeExecution records where the user wants the plugin's native code to run. It runs
 	// on the window's thread and hands the work to its owner. Nil hides the choice.
 	SetNativeExecution func(id string, mode core.NativeExecutionMode)
+	// DefaultNativeExecution reports from memory the global default run mode for native plugins.
+	// Nil defaults to core.NativeExecutionAuto.
+	DefaultNativeExecution func() core.NativeExecutionMode
+	// SetDefaultNativeExecution records the global default run mode for native plugins without a
+	// per-plugin choice. It runs on the window's thread and hands the work to its owner. Nil
+	// hides the global default choice.
+	SetDefaultNativeExecution func(mode core.NativeExecutionMode)
+	// NativeExecutionIsolable reports whether this build can run native plugins in helper
+	// processes, which determines whether the global default dialog is offered.
+	NativeExecutionIsolable bool
 	// ResumeNative lets a plugin's native code run again that was paused because it crashed
 	// Lithe repeatedly. It runs on the window's thread and hands the work to its owner. Nil
 	// hides the button.

@@ -54,6 +54,10 @@ func TestPluginThatCrashedLitheIsNamedAtTheStart(t *testing.T) {
 	logs := &crashedLog{crashes: []crashorigin.Crash{crashOf(removed, ""), crashOf(installed, "1.0.0"), crashOf(installed, "1.0.0")}}
 	h = newSessionHarness(t, prefs, func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), t.TempDir() })
 	installTerminalPlugin(t, h.app, installed, "Crashed")
+	// Terminals isolate by default, so a crash in Lithe's process happens when the user ran it in-process.
+	if err := h.app.plugins.SetNativeExecution(installed, core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
 	h.app.logSink = logs
 	h.app.startPluginInventory()
 	h.await("both projects", func() bool {
@@ -143,5 +147,34 @@ func TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt(t *testing.T) {
 		h.await("the page to know of the crashes", protected)
 		undo()
 		h.await("the page to know that they no longer count", func() bool { return !protected() })
+	}
+}
+
+func TestSetDefaultNativeExecutionRefreshesPluginFacts(t *testing.T) {
+	if !slices.Contains(nativeplugin.IsolableSurfaces(), "terminalProvider") {
+		t.Skip("this build cannot isolate terminal plugins")
+	}
+	const id = "org.example.defaultexec"
+	h := newSessionHarness(t, t.TempDir(), func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), t.TempDir() })
+	installTerminalPlugin(t, h.app, id, "Terminal")
+	h.app.refreshPluginState()
+	hasAuto := func(want core.NativeExecutionMode) func() bool {
+		return func() bool {
+			facts := h.app.pluginFacts.Load()
+			return facts != nil && len(*facts) == 1 && (*facts)[0].Execution.Automatic == want
+		}
+	}
+	h.await("terminal plugin automatic isolated by default", hasAuto(core.NativeExecutionIsolated))
+
+	h.app.setDefaultNativeExecution(core.NativeExecutionInProcess)
+	h.await("global in-process default updates plugin automatic mode", hasAuto(core.NativeExecutionInProcess))
+	if got := h.app.defaultNativeExecution(); got != core.NativeExecutionInProcess {
+		t.Fatalf("defaultNativeExecution = %q, want inProcess", got)
+	}
+
+	h.app.setDefaultNativeExecution(core.NativeExecutionAuto)
+	h.await("global automatic restores terminal automatic isolated", hasAuto(core.NativeExecutionIsolated))
+	if got := h.app.defaultNativeExecution(); got != core.NativeExecutionAuto {
+		t.Fatalf("defaultNativeExecution = %q, want auto", got)
 	}
 }
