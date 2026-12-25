@@ -1,8 +1,0 @@
-{
-  "settings": {
-    "readSessions": {
-      "title": "允许 Agent 插件读取会话记录",
-      "description": "会话历史和用量来自各 Agent 保存在本机的文件。关闭时不读取任何记录。"
-    }
-  }
-}

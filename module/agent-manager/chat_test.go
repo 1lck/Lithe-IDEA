@@ -49,7 +49,7 @@ func (v *view) prompt(value string) {
 // module starts it, and the agent's plugin translates it, each in a process of its own.
 func startChat(t *testing.T) (*running, string, net.Listener) {
 	t.Helper()
-	lithe, root := startLithe(t, false), t.TempDir()
+	lithe, root := startLithe(t), t.TempDir()
 	// The CLI holds a connection until it ends.
 	directory, err := os.MkdirTemp("/tmp", "lithe-cli-")
 	if err != nil {
@@ -121,7 +121,7 @@ func TestAConversationWithoutItsCLI(t *testing.T) {
 		{"the chosen one is gone", &toolchain.UnavailableError{Tool: agentTool, Terminal: true, Code: "the chosen copy is gone"}, "the chosen copy is gone"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			lithe, root := startLithe(t, false), t.TempDir()
+			lithe, root := startLithe(t), t.TempDir()
 			lithe.service.Tools = func(context.Context, string, string, string) (pluginservice.ToolInstallation, error) {
 				return pluginservice.ToolInstallation{}, test.reason
 			}

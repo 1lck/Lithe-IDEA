@@ -9,10 +9,10 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 - 从命令面板或菜单的 “AI Management (Lithe Agent Manager)” 打开 AI 管理窗口。
 - 从右侧工具窗口条或命令面板的 “Agents (Lithe Agent Manager)” 打开对话窗口，新建对话、发消息、回答权限请求、停止和续接。关掉工具窗口后对话继续，关闭工作区时对话和 CLI 一起结束。
 - 点击对话窗口的“在编辑器中打开”可把不同对话放进多个标签，关闭标签会把对话送回侧栏，不会结束会话。对话跟随 Lithe 的主题和编辑器等宽字体。
-- 读取 Agent 插件提供的会话、用量和配置。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
-- 设置里的“允许 Agent 插件读取会话记录”默认关闭，关闭时不读取任何记录。
+- 读取 Agent 插件提供的会话、用量和配置，安装后默认直接允许读取本地会话记录，无需额外开启授权开关。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
+- 导出通用文本生成函数 `ai.generate`（v1），并通过提交面板扩展提供提交说明生成（`commit.generate`）。
 
-还没有：提交说明、行内编辑、文本生成、会话搜索，以及 CLI 的安装、更新和故障恢复。
+还没有：模块自带的 MCP 会话搜索入口，以及 CLI 的安装、更新和故障恢复。
 
 对话窗口里还有几处要等 Lithe 补上通用能力，见[还缺的通用能力](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md#还缺的通用能力)。
 
@@ -61,5 +61,4 @@ scripts/try.sh <Agent 插件的包目录>... -- <项目目录>
 
 ## 已知问题
 
-- **改设置会打断对话。** Lithe 用新的启动参数重启模块，正在运行的 CLI 随之结束。
-- **更新模块后数据会“消失”。** 契约规定 `${stateDir}` 在更新后保留，桌面端却按插件版本分目录。切换前必须先在桌面端修好。
+- 待收尾 Agent 接入协议（CLI 改由 Agent 插件自管并补齐 `cli/status` / `cli/update`）及模块自带的 MCP 会话搜索入口。

@@ -102,7 +102,6 @@ func decode(value any) func(json.RawMessage, error) error {
 // of those that closed.
 func (m *module) contextsChanged(json.RawMessage) error {
 	return m.withPlaces(func(places map[string]*place) error {
-		m.syncSettingsWatches(places)
 		m.guest.Post(func() {
 			for id, w := range m.workspaces {
 				if place, open := places[id]; open {
