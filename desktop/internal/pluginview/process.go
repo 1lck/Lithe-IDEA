@@ -290,6 +290,17 @@ func (v *Process) Title() string {
 	return v.view.Title()
 }
 
+// RequestClose asks the plugin to close its window, which may have it ask the user first, and
+// reports whether it did. Nobody can be asked while no view is open or the plugin leaves input
+// unanswered.
+func (v *Process) RequestClose() bool {
+	if v.view == nil || v.view.Ended() || v.stalled(v.view) {
+		return false
+	}
+	v.view.RequestClose()
+	return true
+}
+
 // Shortcut offers a chord to the plugin while it has the keyboard, and reports whether it took it.
 // The window's own shortcuts come after it.
 func (v *Process) Shortcut(event gfx.KeyEvent) bool { return v.view != nil && v.view.Shortcut(event) }

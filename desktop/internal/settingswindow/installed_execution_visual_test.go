@@ -15,8 +15,8 @@ import (
 )
 
 // TestVisualInstalledExecution renders the Settings tab of a plugin whose native code can run
-// both ways, with the list of modes open, and of one that can only run inside Lithe, with the
-// tip of its mark. Opt in with -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
+// both ways, with the list of modes open, of one that can only run inside Lithe, with the tip of
+// its mark, and of either after it crashed Lithe repeatedly. Opt in with -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
 func TestVisualInstalledExecution(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -32,23 +32,30 @@ func TestVisualInstalledExecution(t *testing.T) {
 	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
 		words := func(key string) string { return i18n.Shared(look.language, "desktop.nativeExecution."+key) }
 		for _, state := range []struct {
-			name  string
-			modes []core.NativeExecutionMode
-			show  func(d *windowDriver)
+			name    string
+			modes   []core.NativeExecutionMode
+			crashes bool // repeatedly
+			show    func(d *windowDriver)
 		}{
-			{"choice", both, func(d *windowDriver) { d.click(words("title")) }},
-			{"choice-help", both, func(d *windowDriver) { d.hoverLabel(i18n.Shared(look.language, "native.moreInformation")) }},
-			{"in-process-only", both[:1], func(d *windowDriver) { d.hoverLabel(words("inProcessOnly")) }},
+			{"choice", both, false, func(d *windowDriver) { d.click(words("title")) }},
+			{"choice-help", both, false, func(d *windowDriver) { d.hoverLabel(i18n.Shared(look.language, "native.moreInformation")) }},
+			{"in-process-only", both[:1], false, func(d *windowDriver) { d.hoverLabel(words("inProcessOnly")) }},
+			{"moved", both, true, func(*windowDriver) {}},
+			{"paused", both[:1], true, func(*windowDriver) {}},
 		} {
 			t.Run(look.theme+"-"+state.name, func(t *testing.T) {
 				w, _, _ := detailFixture(look.language, func(o *Options) {
 					facts := o.InstalledPlugins()
 					facts[0].Execution = pluginservice.NativeExecution{
-						NativeExecutionOptions: core.NativeExecutionOptions{Modes: state.modes, Automatic: core.NativeExecutionInProcess},
+						NativeExecutionOptions: core.NativeExecutionOptions{Modes: state.modes, Automatic: core.NativeExecutionInProcess, CrashesRepeatedly: state.crashes},
 						Choice:                 core.NativeExecutionAuto,
+					}
+					if state.crashes {
+						facts[0].Execution.Automatic = core.NativeExecutionIsolated
 					}
 					o.InstalledPlugins = func() []PluginFacts { return facts }
 					o.SetNativeExecution = func(string, core.NativeExecutionMode) {}
+					o.ResumeNative = func(string) {}
 				})
 				w.sess.values.Theme = look.theme
 				w.installed.tab = installedSettings

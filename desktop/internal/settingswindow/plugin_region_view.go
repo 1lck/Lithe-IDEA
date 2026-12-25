@@ -40,6 +40,7 @@ type regionKey struct {
 	native                                       core.PluginNativeView
 	workspace                                    string
 	language                                     i18n.Language
+	paused                                       bool // opens anew when the plugin's native code may run again
 }
 
 // regionView is the region the window shows.
@@ -106,6 +107,9 @@ func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	}
 	if region.NativeView != nil {
 		key.native, key.workspace = *region.NativeView, p.editor.Snapshot.Workspace()
+		for _, fact := range w.installedFacts() {
+			key.paused = key.paused || fact.ID == p.id && fact.Execution.Paused()
+		}
 	}
 	if w.region != nil && w.region.key != key {
 		w.closeRegion()

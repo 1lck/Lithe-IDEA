@@ -499,7 +499,7 @@ func (k *fakeKernel) ResolveNativeExecution(context.Context, core.NativeExecutio
 	return core.NativeExecution{}, errors.New("fixture kernel does not decide where native libraries run")
 }
 
-func (k *fakeKernel) NativeExecutionOptions(context.Context, json.RawMessage, []string, []string) (core.NativeExecutionOptions, error) {
+func (k *fakeKernel) NativeExecutionOptions(context.Context, core.NativeExecutionOptionsRequest) (core.NativeExecutionOptions, error) {
 	return core.NativeExecutionOptions{}, errors.New("fixture kernel does not decide where native libraries run")
 }
 

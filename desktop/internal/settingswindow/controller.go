@@ -535,6 +535,10 @@ type Options struct {
 	// SetNativeExecution records where the user wants the plugin's native code to run. It runs
 	// on the window's thread and hands the work to its owner. Nil hides the choice.
 	SetNativeExecution func(id string, mode core.NativeExecutionMode)
+	// ResumeNative lets a plugin's native code run again that was paused because it crashed
+	// Lithe repeatedly. It runs on the window's thread and hands the work to its owner. Nil
+	// hides the button.
+	ResumeNative func(id string)
 	// PluginReleases lists the published releases source names, newest first, for the
 	// Installed tab's changelog. supported is false, with no error, when the repository is not
 	// one it can read releases from. It runs on a worker and must return when ctx is done; nil

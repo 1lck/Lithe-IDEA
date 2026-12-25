@@ -51,6 +51,33 @@ func testViewport(visible bool) TerminalViewport {
 	return TerminalViewport{Width: 640, Height: 240, WidthPX: 1280, HeightPX: 480, Scale: 2, OriginX: 12, OriginY: 34, Visible: visible, Focused: visible}
 }
 
+// Whoever explains a crash later has to know every library in this process and whose it is.
+func TestMappingHearsWhoseLibraryIsMapped(t *testing.T) {
+	o := terminalFixture(t, "terminal")
+	o.Version = "1.2.0"
+	var asked, mapped []string
+	previous := Mapping
+	Mapping = func(o Options) func(string) {
+		asked = append(asked, o.PluginID+" "+o.Version+" "+o.Library)
+		return func(file string) { mapped = append(mapped, file) }
+	}
+	t.Cleanup(func() { Mapping = previous })
+	before := Stats()
+	var last string
+	for range 2 {
+		last = openTestTerminal(t, o).module.snapshot
+	}
+	// The image stays mapped, so only its first load in this process is one.
+	if n := int(Stats().Mappings - before.Mappings); len(asked) != n || len(mapped) != n {
+		t.Fatalf("%d mappings, asked %q, mapped %q", n, asked, mapped)
+	}
+	for i := range asked {
+		if asked[i] != o.PluginID+" 1.2.0 "+o.Library || mapped[i] == "" || mapped[i] != last {
+			t.Errorf("asked %q, mapped %q, want %q", asked[i], mapped[i], last)
+		}
+	}
+}
+
 func TestTerminalAdmission(t *testing.T) {
 	o := terminalFixture(t, "panel", "-DPLAIN")
 	before := Stats()

@@ -233,24 +233,46 @@ func (v *Native) resetConsentScrolls() {
 // authorizing: nothing runs, and the dialog can be reopened for the same view.
 func (v *Native) dismissedView(p Palette, fill bool) {
 	language := v.opts.Language
-	text := i18n.Shared(language, "desktop.nativeView.dismissed")
-	action := i18n.Shared(language, "desktop.nativeView.authorize")
-	reopen := func() {
-		if ui.Button(action).Outline().Clicked() {
+	placeholder(p, fill, icons.Shield, i18n.Shared(language, "desktop.nativeView.dismissed"), func() {
+		if ui.Button(i18n.Shared(language, "desktop.nativeView.authorize")).Outline().Clicked() {
 			v.dismissed, v.consentOpen, v.copied = false, true, ""
 		}
-	}
+	})
+}
+
+// pausedView is what the surface shows of a plugin that crashed Lithe repeatedly and can run
+// nowhere else than in Lithe's process: nothing runs until the user lifts that.
+func (v *Native) pausedView(p Palette, fill bool) {
+	language := v.opts.Language
+	placeholder(p, fill, icons.CircleAlert, i18n.Shared(language, "desktop.nativeCrash.paused"), func() {
+		resume := v.opts.Resume
+		if resume == nil {
+			return
+		}
+		if ui.Button(i18n.Shared(language, "desktop.nativeCrash.resume")).Outline().Clicked() {
+			v.start(pluginservice.NativeCheck, func() error {
+				if err := resume(); err != nil {
+					return errors.Join(pluginservice.ErrNativePaused, err)
+				}
+				return nil
+			})
+		}
+	})
+}
+
+// placeholder stands in for a view that does not run: why, and what can be done about it.
+func placeholder(p Palette, fill bool, icon gfx.Icon, text string, action func()) {
 	if fill {
 		ui.Column().Fill().Center().Gap(10).Pad(24).Children(func() {
-			ui.Icon(icons.Shield).Size(26, 26).Color(p.TextMuted)
-			ui.Wrap(text).FontSize(12.5).Color(p.TextSecondary)
-			reopen()
+			ui.Icon(icon).Size(26, 26).Color(p.TextMuted)
+			ui.Wrap(text).FontSize(12.5).Color(p.TextSecondary).MaxWidth(420).TextCenter()
+			action()
 		})
 		return
 	}
 	ui.Row().FillWidth().Items(ui.Center).Gap(10).Pad(12).Children(func() {
-		ui.Icon(icons.Shield).Size(16, 16).Shrink(0).Color(p.TextMuted)
+		ui.Icon(icon).Size(16, 16).Shrink(0).Color(p.TextMuted)
 		ui.Wrap(text).FontSize(12.5).Color(p.TextSecondary).Grow(1).Shrink(1)
-		reopen()
+		action()
 	})
 }

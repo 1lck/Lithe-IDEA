@@ -271,6 +271,7 @@ func (s *windowSessions) restoreProjects(projects []string, active string) {
 	}
 	s.restoreActive = tabs[activeIdx]
 	s.activate(tabs[activeIdx])
+	tabs[activeIdx].takeNotifications(tabs[0])
 	for i, path := range projects {
 		tabs[i].openProjectHere(path)
 	}

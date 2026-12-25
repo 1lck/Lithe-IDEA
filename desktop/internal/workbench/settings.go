@@ -186,6 +186,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
 			a.post(func(a *App) { a.setNativeExecution(id, mode) })
 		},
+		ResumeNative: func(id string) {
+			a.post(func(a *App) { a.resumeNative(id) })
+		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {

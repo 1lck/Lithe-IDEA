@@ -43,6 +43,7 @@ func (a *App) downloadMarketplacePlugin(ctx context.Context, downloader *marketp
 func (a *App) startPluginInventory() {
 	service := a.plugins
 	if service == nil {
+		a.notifyPluginCrashes(a.pluginCrashes(context.Background(), nil))
 		a.openStartupDocuments()
 		return
 	}
@@ -50,6 +51,7 @@ func (a *App) startPluginInventory() {
 		err := service.ActivatePendingUpdates(ctx)
 		bundleErr := service.InstallBundled(ctx)
 		sweepErr := nativeplugin.SweepSnapshots()
+		crashes := a.pluginCrashes(ctx, service)
 		return func(a *App) {
 			a.pluginStartupCancel = nil
 			if bundleErr != nil && !errors.Is(bundleErr, context.Canceled) {
@@ -61,6 +63,7 @@ func (a *App) startPluginInventory() {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				a.backgroundFailed("plugin_activate_pending", err)
 			}
+			a.notifyPluginCrashes(crashes)
 			a.reloadPluginLanguages()
 			a.startPluginAutoUpdates()
 			a.openStartupDocuments()

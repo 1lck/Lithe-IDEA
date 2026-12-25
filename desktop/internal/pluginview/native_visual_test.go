@@ -45,7 +45,7 @@ func TestVisualNativeConsent(t *testing.T) {
 	}
 	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
 		for _, dark := range []bool{true, false} {
-			for _, state := range []string{"consent", "failed", "isolated", "dismissed"} {
+			for _, state := range []string{"consent", "failed", "isolated", "dismissed", "paused"} {
 				name := "native-consent-" + state + "-" + map[bool]string{true: "dark", false: "light"}[dark] + "-" + language.Code()
 				t.Run(name, func(t *testing.T) {
 					theme := ui.LightTheme()
@@ -54,7 +54,7 @@ func TestVisualNativeConsent(t *testing.T) {
 					}
 					background := theme.Background
 					inv := &app.Invalidator{}
-					v := NewNative(NativeOptions{Host: visualConsentHost{}, Source: source, Language: language, Wake: inv.Invalidate, Failed: func(error) {}})
+					v := NewNative(NativeOptions{Host: visualConsentHost{}, Source: source, Language: language, Wake: inv.Invalidate, Failed: func(error) {}, Resume: func() error { return nil }})
 					t.Cleanup(v.Close)
 					switch state {
 					case "failed":
@@ -63,6 +63,8 @@ func TestVisualNativeConsent(t *testing.T) {
 						v.isolated = true
 					case "dismissed":
 						v.dismissed, v.consentOpen = true, false
+					case "paused":
+						v.paused = true
 					}
 					page := ui.NewPage(ui.PageConfig{
 						View: func() {

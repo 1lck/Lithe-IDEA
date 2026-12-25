@@ -163,6 +163,7 @@ func (s *Service) OpenTerminalSettings(ctx context.Context, pluginID, providerID
 				Library:  source.View.Library,
 				SHA256:   source.View.SHA256,
 				PluginID: source.PluginID,
+				Version:  source.Version,
 				Check:    func() error { return checkTerminalGeneration(key, generation) },
 				Update:   onUpdate,
 				Wake:     wake,
@@ -298,7 +299,7 @@ func (s *Service) OpenTerminalProvider(ctx context.Context, o TerminalProviderOp
 		if err := load.check(); err != nil {
 			return denied, err
 		}
-		return nativeplugin.TerminalOptions{PluginID: source.PluginID, Package: source.Package,
+		return nativeplugin.TerminalOptions{PluginID: source.PluginID, Version: source.Version, Package: source.Package,
 			Library: plan.NativeView.Library, SHA256: plan.NativeView.SHA256,
 			Selection:       nativeplugin.TerminalSelection{Provider: row.ProviderID, Variant: row.VariantID, Session: row.Session, Surface: row.Surface},
 			GrantedFeatures: o.GrantedFeatures, Stream: o.Stream, Wake: o.Wake, Emit: o.Emit, Execution: current.Execution}, nil

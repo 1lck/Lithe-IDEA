@@ -41,6 +41,9 @@ type WindowOptions struct {
 	ProviderKeys *credentials.ProviderKeyStore
 	// ChooseImageFile opens a native file picker for custom provider icons; nil defaults to app.OpenFiles.
 	ChooseImageFile func(title string) (string, error)
+	// Region is the part of the window the pages fill when another process shows it, below the
+	// title bar with the name and the window buttons; nil is the whole window, which draws both.
+	Region func() gfx.Rect
 	// Language is the interface language the window paints; nil is English.
 	Language func() i18n.Language
 	// Dark says whether the window uses the dark palette; nil is light.
@@ -532,7 +535,12 @@ func (w *window) view() {
 	if w.side.split.Pos == 0 {
 		w.side.split.Pos = sidebarWidth
 	}
-	ui.Row().Fill().Children(func() {
+	root := ui.Row().Fill()
+	if region := w.ctrl.opts.Region; region != nil {
+		page, region := ui.PageBounds(), region()
+		root.PadSides(region.Y, page.Width-region.X-region.Width, page.Height-region.Y-region.Height, region.X)
+	}
+	root.Children(func() {
 		if !w.side.hidden {
 			w.sidebar()
 			w.sidebarDivider()
@@ -554,6 +562,14 @@ func (w *window) view() {
 
 // sidebarPages are the pages in the sidebar's order, which the shortcuts follow.
 var sidebarPages = [...]Page{PageAgents, PageSessions, PageLibrary, PageProviders, PageUsage}
+
+// titlebarInsets is the room the window buttons take at the ends of the bars over the pages.
+func (w *window) titlebarInsets() (leading, trailing float32) {
+	if w.ctrl.opts.Region != nil {
+		return 0, 0
+	}
+	return ui.TitlebarInsets()
+}
 
 // pageGroup is the sidebar's group a page sits in, as the header's path names it.
 func (w *window) pageGroup(page Page) string {
@@ -586,7 +602,7 @@ func (w *window) pageName(page Page) string {
 // under it. It is the pane the divider beside it measures.
 func (w *window) sidebar() {
 	p := &w.pal
-	leading, _ := ui.TitlebarInsets()
+	leading, _ := w.titlebarInsets()
 	ui.Column().Width(w.side.split.Pos).FillHeight().Shrink(0).Background(p.bg).Clip().Children(func() {
 		w.sidebarTop(max(14, leading+6))
 		ui.Part("pages")
@@ -608,7 +624,8 @@ func (w *window) sidebar() {
 }
 
 // sidebarTop is the bar over the pages, level with the header: the button that folds the sidebar
-// away, then the window's name, which is left out when the sidebar is too narrow for all of it.
+// away, then the window's name, which is left out when the sidebar is too narrow for all of it and
+// when a title bar above shows it.
 // The button is in the same place whether the sidebar shows or not (header puts it there when
 // the sidebar is folded away).
 func (w *window) sidebarTop(left float32) {
@@ -618,7 +635,7 @@ func (w *window) sidebarTop(left float32) {
 	room := w.side.split.Pos - left - toggleSize - gap - right
 	ui.Row().FillWidth().Height(barHeight).Shrink(0).PadSides(0, right, 0, left).Gap(gap).Items(ui.Center).MovesWindow().Children(func() {
 		w.sidebarToggle()
-		if ui.Canvas().TextWidthWeight(name, size, gfx.WeightSemibold) <= room {
+		if w.ctrl.opts.Region == nil && ui.Canvas().TextWidthWeight(name, size, gfx.WeightSemibold) <= room {
 			ui.Text(name).FontSize(size).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
 		}
 	})
@@ -765,7 +782,7 @@ func (w *window) crumbs() []string {
 // held it.
 func (w *window) header() {
 	p := &w.pal
-	leading, trailing := ui.TitlebarInsets()
+	leading, trailing := w.titlebarInsets()
 	left := float32(headerInset)
 	if w.side.hidden {
 		left = max(14, leading+6)

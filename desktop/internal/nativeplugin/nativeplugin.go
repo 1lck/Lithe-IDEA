@@ -20,6 +20,7 @@ import (
 type Options struct {
 	EditorTitle                                         string // Visible document title, empty outside an editor tab.
 	Package, Library, SHA256, PluginID, Surface, Locale string
+	Version                                             string // of the plugin, for Mapping
 	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
 	Wake                                                func()
 	Invoke                                              func(context.Context, string, json.RawMessage) (json.RawMessage, error)

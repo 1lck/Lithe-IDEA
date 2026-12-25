@@ -1,0 +1,35 @@
+# scripts/library.sh writes this file, with @CORE@ and @LIBRARY@ filled in, beside a copy of
+# Core's Cargo.lock, so the module builds the versions of the Core checkout Lithe is built from.
+[package]
+name = "lithe-agent-manager"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "The Rust library of Lithe Agent Manager: Lithe's agent code over channels to the agent plugins"
+publish = false
+
+[workspace]
+
+[lib]
+path = "@LIBRARY@/src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+lithe-agent-runtime = { path = "@CORE@/rust/crates/agent-runtime" }
+lithe-core = { path = "@CORE@/rust/crates/core" }
+lithe-lsp-transport = { path = "@CORE@/rust/crates/lsp-transport" }
+lithe-plugin-rpc = { path = "@CORE@/rust/crates/plugin-rpc" }
+lithe-protocol = { path = "@CORE@/rust/crates/protocol" }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+
+[dev-dependencies]
+lithe-plugin-sdk = { path = "@CORE@/shared/plugins/sdk/rust/plugin-sdk" }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+opt-level = "s"
+
+[profile.dev.package.sha2]
+opt-level = 3

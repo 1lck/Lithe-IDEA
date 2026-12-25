@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/remote"
 )
 
@@ -242,7 +244,14 @@ func TestAPluginProcessDrawsAndTakesInput(t *testing.T) {
 	showProcessView(h, true)
 	h.awaitWithin(20*time.Second, "the plugin's picture", func() bool { return h.shows("Amber 100") && h.shows("Teal 100") })
 	h.click(center(h.pageHit("Filter").Bounds))
-	h.typeText("teal")
+	// The field has the keyboard once the plugin's process got the click and has answered.
+	h.awaitWithin(20*time.Second, "the field to take the keyboard", func() bool {
+		err := h.driver.Type("teal")
+		if err != nil && !errors.Is(err, app.ErrNoTextInput) {
+			t.Fatal(err)
+		}
+		return err == nil
+	})
 	h.awaitWithin(20*time.Second, "the filtered palette", func() bool { return h.shows("Teal 100") && !h.shows("Amber 100") })
 }
 

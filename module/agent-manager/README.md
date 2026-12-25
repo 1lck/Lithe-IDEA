@@ -1,0 +1,57 @@
+# Lithe Agent Manager · io.github.lithe-idea.agent-manager
+
+Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、插件间通道和设置，不知道 Agent 是什么；和 Agent 有关的界面与逻辑都在这里。整体方案见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)。
+
+**现在还是开发中的版本，不随 Lithe 安装**，所以没有登记进 `module/official-plugins.json`。Lithe 内置的 AI 功能照常使用，两边的数据互不影响。
+
+## 现在能做什么
+
+- 从命令面板或菜单的 “AI Management (Lithe Agent Manager)” 打开 AI 管理窗口。
+- 读取 Agent 插件提供的会话、用量和配置。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
+- 设置里的“允许 Agent 插件读取会话记录”默认关闭，关闭时不读取任何记录。
+
+还没有：对话窗口、提交说明、行内编辑、文本生成、会话搜索，以及 CLI 的安装、更新和恢复会话。
+
+## 结构
+
+| 位置 | 内容 |
+| --- | --- |
+| `main.go`、`module.go`、`window.go` | 进程入口、模块状态、窗口 |
+| `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
+| `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
+| `library/` | Rust 库：在通道上实现接入协议，其余 Agent 逻辑引用 Core 的 crate |
+| `protocol/` | Agent 接入协议 |
+
+- `go.work` 加入了 `desktop/`，所以窗口用的就是 Lithe 现在的 `desktop/internal/aiwindow`，切换前不会出现两份界面代码。
+- Rust 库的产物也叫 `liblithe_core.a`，它包含 Core，桌面端的 cgo 代码不用改就能链接。
+- 窗口关闭后模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
+
+## 构建和测试
+
+需要 Go、Rust 和 Python 3。打包目前只支持 macOS。
+
+```sh
+make package   # 生成 dist/package 和 ZIP
+make test      # Rust 库和 Go 测试
+make check     # 再加格式和静态检查
+```
+
+- 默认使用桌面端固定的 Core 版本；`LITHE_CORE_RUST_DIR` 可以指定另一个 Core 检出。
+- 单独运行 Go 命令用 `scripts/go.sh`，例如 `scripts/go.sh test -run TestTheWindow ./...`。
+
+## 试用
+
+```sh
+make package
+scripts/try.sh <Agent 插件的包目录>... -- <项目目录>
+```
+
+`try.sh` 编译并启动这个检出里的 Lithe，装上模块和列出的插件包。它使用单独的主目录 `.artifacts/try/home`，不读也不改你正在用的 Lithe 和各 Agent 的真实文件。删掉这个目录就能重新开始。
+
+## 数据
+
+供应商、密钥、资源库和会话索引都在 `${stateDir}`，卸载插件时会一起删除。`provider-keys.json` 保存密钥，权限只允许当前用户读写。
+
+## 已知问题
+
+- **更新模块后数据会“消失”。** 契约规定 `${stateDir}` 在更新后保留，桌面端却按插件版本分目录。切换前必须先在桌面端修好。

@@ -24,6 +24,7 @@ import (
 // before the next visible frame. Discard queued work for retired owners.
 type TerminalOptions struct {
 	Package, Library, SHA256, PluginID string
+	Version                            string // of the plugin, for Mapping
 	Selection                          TerminalSelection
 	// ResolveAndOpenTerminal supplies the first two masks from Core's row
 	// and the request. Admission must grant features explicitly; a grant
@@ -176,7 +177,7 @@ func OpenTerminal(ctx context.Context, o TerminalOptions) (*Terminal, error) {
 	if o.Stream != nil {
 		cb.stream = *o.Stream
 	}
-	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, Execution: o.Execution})
+	m, err := load(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256, PluginID: o.PluginID, Version: o.Version, Execution: o.Execution})
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}

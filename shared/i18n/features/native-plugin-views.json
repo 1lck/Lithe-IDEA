@@ -29,8 +29,18 @@
     {"id": "desktop.nativeExecution.automaticMixed", "description": "Automatic run mode of a plugin whose native libraries currently run in different modes", "platforms": ["desktop"]},
     {"id": "desktop.nativeExecution.inProcess", "description": "Run mode: native code is loaded into Lithe's own process", "platforms": ["desktop"]},
     {"id": "desktop.nativeExecution.isolated", "description": "Run mode: native code runs in a helper process", "platforms": ["desktop"]},
+    {"id": "desktop.nativeExecution.paused", "description": "Short mark on an installed plugin whose native code Lithe does not run any more because it crashed Lithe repeatedly; also shown as its run mode", "platforms": ["desktop"]},
     {"id": "desktop.nativeExecution.inProcessOnly", "description": "Short mark on an installed plugin whose native code cannot run in a separate process", "platforms": ["desktop"]},
-    {"id": "desktop.nativeExecution.inProcessOnlyHelp", "description": "Tooltip of the in-process only mark", "platforms": ["desktop"]}
+    {"id": "desktop.nativeExecution.inProcessOnlyHelp", "description": "Tooltip of the in-process only mark", "platforms": ["desktop"]},
+    {"id": "desktop.nativeCrash.title", "description": "Notification at the start after a plugin's native code crashed Lithe, naming the plugin", "platforms": ["desktop"], "parameters": {"plugin": "string"}},
+    {"id": "desktop.nativeCrash.detail", "description": "Where the crash happened (library file with the plugin version, signal or exception code) and what the user can do about it", "platforms": ["desktop"], "parameters": {"library": "string", "cause": "string"}},
+    {"id": "desktop.nativeCrash.detailIsolable", "description": "The same for a plugin that can run in a separate process, which keeps Lithe running when it crashes. The setting's name and value match desktop.nativeExecution.title and .isolated", "platforms": ["desktop"], "parameters": {"library": "string", "cause": "string"}},
+    {"id": "desktop.nativeCrash.detailMoved", "description": "The same for a plugin that crashed Lithe repeatedly and was therefore moved to a separate process", "platforms": ["desktop"], "parameters": {"library": "string", "cause": "string"}},
+    {"id": "desktop.nativeCrash.detailPaused", "description": "The same for a plugin that crashed Lithe repeatedly, cannot run in a separate process and was therefore paused. The button's name matches desktop.nativeCrash.resume", "platforms": ["desktop"], "parameters": {"library": "string", "cause": "string"}},
+    {"id": "desktop.nativeCrash.moved", "description": "Notice on the page of a plugin that crashed Lithe repeatedly and was therefore moved to a separate process. The setting's name and value match desktop.nativeExecution.title and .inProcess", "platforms": ["desktop"]},
+    {"id": "desktop.nativeCrash.paused", "description": "Notice on the page of a plugin whose native code was paused, and what its tool window or settings region shows instead, beside the button desktop.nativeCrash.resume", "platforms": ["desktop"]},
+    {"id": "desktop.nativeCrash.resume", "description": "Button that lets paused native code of a plugin run again", "platforms": ["desktop"]},
+    {"id": "desktop.nativeCrash.openPlugin", "description": "Button of that notification: opens the plugin's page in the settings", "platforms": ["desktop"]}
   ],
   "locales": {
     "en-US": {
@@ -62,8 +72,18 @@
       "desktop.nativeExecution.automaticMixed": "Automatic (differs by library)",
       "desktop.nativeExecution.inProcess": "In-process",
       "desktop.nativeExecution.isolated": "Separate process",
+      "desktop.nativeExecution.paused": "Paused",
       "desktop.nativeExecution.inProcessOnly": "In-process only",
-      "desktop.nativeExecution.inProcessOnlyHelp": "This plugin has native code that can only run inside Lithe’s own process. If that code crashes, Lithe quits with it."
+      "desktop.nativeExecution.inProcessOnlyHelp": "This plugin has native code that can only run inside Lithe’s own process. If that code crashes, Lithe quits with it.",
+      "desktop.nativeCrash.title": "The plugin “{plugin}” crashed Lithe last time",
+      "desktop.nativeCrash.detail": "The crash was in the plugin’s own code ({library}, {cause}), not in Lithe. If it happens again, update or disable the plugin and send its author the log.",
+      "desktop.nativeCrash.detailIsolable": "The crash was in the plugin’s own code ({library}, {cause}), not in Lithe. Set its run mode to “Separate process” and Lithe keeps running if it crashes again.",
+      "desktop.nativeCrash.detailMoved": "The crash was in the plugin’s own code ({library}, {cause}), not in Lithe. The plugin has crashed repeatedly, so Lithe now runs it in a separate process and keeps running if it crashes again.",
+      "desktop.nativeCrash.detailPaused": "The crash was in the plugin’s own code ({library}, {cause}), not in Lithe. The plugin has crashed repeatedly and can only run inside Lithe’s own process, so Lithe has paused its native code. Update the plugin, or choose “Resume” on its page to try again.",
+      "desktop.nativeCrash.moved": "This version of the plugin crashed Lithe repeatedly, so it now runs in a separate process, and Lithe keeps running if it crashes again. To change that, set “Run mode” to “In-process” under Settings.",
+      "desktop.nativeCrash.paused": "This version of the plugin crashed Lithe repeatedly. Its native code can only run inside Lithe’s own process, so it’s paused. The plugin’s other features still work. Update the plugin, or resume it to try again.",
+      "desktop.nativeCrash.resume": "Resume",
+      "desktop.nativeCrash.openPlugin": "View Plugin"
     },
     "zh-CN": {
       "desktop.nativeView.title": "允许运行原生代码？",
@@ -94,8 +114,18 @@
       "desktop.nativeExecution.automaticMixed": "自动（各个库不同）",
       "desktop.nativeExecution.inProcess": "进程内",
       "desktop.nativeExecution.isolated": "独立进程",
+      "desktop.nativeExecution.paused": "已暂停",
       "desktop.nativeExecution.inProcessOnly": "仅进程内",
-      "desktop.nativeExecution.inProcessOnlyHelp": "此插件有原生代码只能在 Lithe 自己的进程里运行。这些代码崩溃时，Lithe 会一起退出。"
+      "desktop.nativeExecution.inProcessOnlyHelp": "此插件有原生代码只能在 Lithe 自己的进程里运行。这些代码崩溃时，Lithe 会一起退出。",
+      "desktop.nativeCrash.title": "插件“{plugin}”导致 Lithe 上次崩溃退出",
+      "desktop.nativeCrash.detail": "崩溃发生在插件自己的代码里（{library}，{cause}），不在 Lithe 的代码里。如果再次发生，请更新或停用这个插件，并把日志发给插件作者。",
+      "desktop.nativeCrash.detailIsolable": "崩溃发生在插件自己的代码里（{library}，{cause}），不在 Lithe 的代码里。把它的“运行方式”改为“独立进程”后，它再崩溃时 Lithe 会继续运行。",
+      "desktop.nativeCrash.detailMoved": "崩溃发生在插件自己的代码里（{library}，{cause}），不在 Lithe 的代码里。这个插件反复崩溃，Lithe 已把它改到独立进程里运行，它再崩溃时 Lithe 会继续运行。",
+      "desktop.nativeCrash.detailPaused": "崩溃发生在插件自己的代码里（{library}，{cause}），不在 Lithe 的代码里。这个插件反复崩溃，又只能在 Lithe 自己的进程里运行，所以 Lithe 已暂停它的原生代码。请更新插件，或在插件页点“恢复运行”再试。",
+      "desktop.nativeCrash.moved": "这个版本的插件反复使 Lithe 崩溃，已改到独立进程里运行，它再崩溃时 Lithe 会继续运行。要改回去，请在“设置”里把“运行方式”选为“进程内”。",
+      "desktop.nativeCrash.paused": "这个版本的插件反复使 Lithe 崩溃。它的原生代码只能在 Lithe 自己的进程里运行，所以已暂停，插件的其他功能不受影响。请更新插件，或恢复运行后再试。",
+      "desktop.nativeCrash.resume": "恢复运行",
+      "desktop.nativeCrash.openPlugin": "查看插件"
     }
   }
 }
