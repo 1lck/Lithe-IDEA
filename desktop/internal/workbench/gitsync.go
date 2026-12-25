@@ -516,32 +516,39 @@ type branchUpdateQuestion struct {
 
 // fetchUpdateUpstream uses Core's tracking relationship, including when the tracked
 // remote is excluded from Fetch All. A local upstream needs no network transfer.
-func fetchUpdateUpstream(ctx context.Context, kernel Kernel, root, branch string) error {
+func fetchUpdateUpstream(ctx context.Context, kernel Kernel, root, branch string) (core.GitTrackedBranch, error) {
 	tracking, err := kernel.GitTrackingOverview(ctx, root)
 	if err != nil {
-		return err
+		return core.GitTrackedBranch{}, err
 	}
 	for _, b := range tracking.Branches {
-		if !b.Current || b.Name != branch || b.UpstreamBranch == "" || !slices.Contains(tracking.Remotes, b.UpstreamRemote) {
+		if !b.Current || b.Name != branch || b.UpstreamBranch == "" {
 			continue
+		}
+		if b.State == "local" {
+			return b, nil
+		}
+		if !slices.Contains(tracking.Remotes, b.UpstreamRemote) {
+			break
 		}
 		settings, err := kernel.GitFetchSettingsOf(ctx, root)
 		if err != nil {
-			return err
+			return b, err
 		}
 		if settings.Invalid {
-			return errors.New(settings.Problem)
+			return b, errors.New(settings.Problem)
 		}
 		settings.Options.Remote = &b.UpstreamRemote
-		return kernel.GitFetch(ctx, root, &settings.Options)
+		return b, kernel.GitFetch(ctx, root, &settings.Options)
 	}
-	return nil
+	return core.GitTrackedBranch{}, nil
 }
 
 // Match the selected branch even if another checkout completed before
 // preflight. An older Core cannot bind a write to the reviewed commits.
 func matchesUpdateBranch(branch string, target core.GitUpdateTarget) bool {
-	return target.Branch == "refs/heads/"+branch && target.Head != "" && target.Upstream != "" && target.UpstreamHead != ""
+	return target.Branch == "refs/heads/"+branch && target.Head != "" && target.Upstream != "" && target.UpstreamHead != "" &&
+		target.UpstreamRemote != "" && target.UpstreamSourceRef != ""
 }
 
 func askUpdateStrategy(p *project, root, branch string, pre core.GitPullPreflight) func(*App) {
@@ -576,12 +583,21 @@ func (a *App) prepareCurrentBranchUpdate(p *project, update branchUpdateQuestion
 	}
 	snapshot := a.prepareHistorySnapshot(p)
 	return operation, func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
-		if err := fetchUpdateUpstream(ctx, kernel, root, branch); err != nil {
+		fetched, err := fetchUpdateUpstream(ctx, kernel, root, branch)
+		if err != nil {
 			return nil, err
 		}
 		pre, err := kernel.GitPullPreflight(ctx, root)
 		if err != nil {
 			return nil, err
+		}
+		stale := func(a *App) { a.reportUpdatePlanBlocked(operation, branch, core.GitUpdatePlanBlockerStateChanged) }
+		// Tracking can change during a fetch. Even distinct remotes can
+		// write the same tracking ref. Never use a different source's
+		// cached tip. A pruned upstream still follows Core's no-upstream path.
+		if pre.Upstream != "" && (pre.UpdateTarget.UpstreamRemote != fetched.UpstreamRemote ||
+			pre.UpdateTarget.UpstreamSourceRef != fetched.UpstreamSourceRef) {
+			return stale, nil
 		}
 		request.Preflight = pre
 		plan, err := kernel.GitUpdatePlanInspect(ctx, request)
@@ -606,7 +622,6 @@ func (a *App) prepareCurrentBranchUpdate(p *project, update branchUpdateQuestion
 		if request.Confirmation != nil {
 			target = request.Confirmation.Preflight.UpdateTarget
 		}
-		stale := func(a *App) { a.reportUpdatePlanBlocked(operation, branch, core.GitUpdatePlanBlockerStateChanged) }
 		if !matchesUpdateBranch(branch, target) {
 			return stale, nil
 		}

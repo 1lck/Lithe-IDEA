@@ -661,6 +661,69 @@ func TestLogUpdateBranchRejectsMalformedPlan(t *testing.T) {
 	}
 }
 
+// The selected branch need not change when a user redirects its upstream.
+// Do not integrate another remote's cached commit after fetching the first.
+func TestLogUpdateBranchRejectsRedirectedFetch(t *testing.T) {
+	for _, mode := range []string{"another remote", "same tracking ref", "same display name", "local source", "new upstream"} {
+		t.Run(mode, func(t *testing.T) {
+			dir, other := syncRepositories(t)
+			before := gitRun(t, dir, "rev-parse", "HEAD")
+			gitRun(t, dir, "remote", "add", "mirror", other)
+			if mode == "same display name" {
+				// A branch and a tag can feed the same tracking ref and
+				// display the same name, even at exactly the same commit.
+				publishCommit(t, other, "original.txt")
+				origin := gitRun(t, dir, "remote", "get-url", "origin")
+				gitRun(t, origin, "update-ref", "refs/heads/refs/tags/release", "HEAD")
+				gitRun(t, origin, "update-ref", "refs/tags/release", "HEAD")
+				gitRun(t, dir, "config", "remote.origin.fetch", "+refs/heads/refs/tags/release:refs/remotes/origin/main")
+				gitRun(t, dir, "config", "branch.main.merge", "refs/heads/refs/tags/release")
+			} else if mode == "same tracking ref" {
+				publishCommit(t, other, "original.txt")
+				gitRun(t, dir, "config", "remote.mirror.fetch", "+refs/heads/*:refs/remotes/origin/*")
+			} else {
+				commitFile(t, other, "cached.txt", "not fetched by this update")
+				gitRun(t, dir, "fetch", "mirror")
+			}
+			commitFile(t, other, "unfetched.txt", "latest")
+			switch mode {
+			case "local source":
+				gitRun(t, dir, "branch", "source")
+				gitRun(t, dir, "branch", "-u", "source")
+			case "new upstream":
+				gitRun(t, dir, "branch", "--unset-upstream")
+			}
+			k := &currentUpdateKernel{gitKernel: gitKernel{core.NewClient()}, beforePreflight: newBlockingGate(t)}
+			h, p, log := openGitLogHarnessWithKernel(t, k, dir)
+			h.app.updateCurrentBranch(p, surfaceButton)
+			k.beforePreflight.AwaitStarted(t, "preflight after fetch")
+			if mode == "same display name" {
+				gitRun(t, dir, "config", "remote.origin.fetch", "+refs/tags/release:refs/remotes/origin/main")
+				gitRun(t, dir, "config", "branch.main.merge", "refs/tags/release")
+			} else {
+				gitRun(t, dir, "config", "branch.main.remote", "mirror")
+				gitRun(t, dir, "config", "branch.main.merge", "refs/heads/main")
+			}
+			k.beforePreflight.Release()
+			h.await("redirected upstream detected", func() bool { return !p.log.sync.active() })
+			if got := gitRun(t, dir, "rev-parse", "HEAD"); got != before || len(k.pulls) != 0 || !log.hasRejected("git_update_branch", "state_changed") {
+				t.Fatalf("integrated an unreviewed upstream: got %s, want %s, pulls %v, notice %q", got, before, k.pulls, h.app.notice)
+			}
+		})
+	}
+}
+
+func TestLogUpdateBranchFetchesMissingTrackingRef(t *testing.T) {
+	dir, other := syncRepositories(t)
+	gitRun(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+	publishCommit(t, other, "available.txt")
+	h, p := openGitLogFixture(t, dir)
+	h.updateLogBranch(p)
+	if got, want := gitRun(t, dir, "rev-parse", "HEAD"), gitRun(t, other, "rev-parse", "HEAD"); got != want {
+		t.Fatalf("missing tracking ref not restored: got %s, want %s, notice %q", got, want, h.app.notice)
+	}
+}
+
 func TestLogUpdateBranchRejectsExternalCheckout(t *testing.T) {
 	dir, other := syncRepositories(t)
 	publishCommit(t, other, "remote.txt")

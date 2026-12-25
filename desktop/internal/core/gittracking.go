@@ -11,6 +11,8 @@ type GitTrackedBranch struct {
 	// UpstreamRemote and UpstreamBranch are the configured branch.<name>.remote and merge.
 	UpstreamRemote string `json:"upstreamRemote"`
 	UpstreamBranch string `json:"upstreamBranch"`
+	// Preserve the exact source ref that Git resolved. Short names can collide.
+	UpstreamSourceRef string `json:"upstreamSourceRef"`
 	// Upstream is the display name, such as origin/main.
 	Upstream string `json:"upstream"`
 	Ahead    int    `json:"ahead"`

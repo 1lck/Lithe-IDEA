@@ -72,6 +72,7 @@ func TestGitPullReviewedBindsPreflight(t *testing.T) {
 	}
 	want := GitUpdateTarget{
 		Branch: "refs/heads/main", Head: runGit(t, mine, "rev-parse", "HEAD"),
+		UpstreamRemote: "origin", UpstreamSourceRef: "refs/heads/main",
 		Upstream: "refs/remotes/origin/main", UpstreamHead: runGit(t, other, "rev-parse", "HEAD"),
 	}
 	if pre.UpdateTarget != want {
