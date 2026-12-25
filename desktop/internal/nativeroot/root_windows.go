@@ -108,10 +108,29 @@ func (r *Root) Mkdir(name string, perm os.FileMode) error {
 
 func (r *Root) MkdirAll(name string, perm os.FileMode) error {
 	err := r.ops.MkdirAll(name, perm)
-	if err == nil || !isMinifilterReparseLoop(err) {
-		return err
+	if err == nil {
+		return nil
 	}
-	return r.mkdirAllFallback(name, perm, err)
+	if isMinifilterReparseLoop(err) {
+		return r.mkdirAllFallback(name, perm, err)
+	}
+	if errors.Is(err, os.ErrExist) {
+		// Go's os.Root.MkdirAll verifies an existing leaf via lstatat after mkdirat
+		// returns EEXIST. When a Windows minifilter intercepts that lstatat with
+		// STATUS_REPARSE under OBJ_DONT_REPARSE, lstatat fails with ELOOP and
+		// rootMkdirAll discards it, returning the original EEXIST. Only fall back
+		// after confirming the underlying Lstat actually hits ELOOP.
+		if _, segments, _, resolveErr := resolvePath(r.dir, name); resolveErr == nil {
+			probe := "."
+			if len(segments) > 0 {
+				probe = filepath.Join(segments...)
+			}
+			if _, statErr := r.ops.Lstat(probe); isMinifilterReparseLoop(statErr) {
+				return r.mkdirAllFallback(name, perm, err)
+			}
+		}
+	}
+	return err
 }
 
 func (r *Root) Remove(name string) error {
@@ -293,7 +312,7 @@ func (r *Root) mkdirAllFallback(name string, perm os.FileMode, origErr error) er
 		return nil
 	}
 	cur := r.dir
-	for _, seg := range segments {
+	for i, seg := range segments {
 		cur = filepath.Join(cur, seg)
 		attrs, attrErr := fileAttributes(cur)
 		if attrErr == nil {
@@ -301,6 +320,9 @@ func (r *Root) mkdirAllFallback(name string, perm os.FileMode, origErr error) er
 				return origErr
 			}
 			if attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+				if i == len(segments)-1 && errors.Is(origErr, os.ErrExist) {
+					return origErr
+				}
 				return &os.PathError{Op: "mkdir", Path: name, Err: syscall.ENOTDIR}
 			}
 			continue
@@ -319,6 +341,9 @@ func (r *Root) mkdirAllFallback(name string, perm os.FileMode, origErr error) er
 			return origErr
 		}
 		if attrs&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+			if i == len(segments)-1 && errors.Is(origErr, os.ErrExist) {
+				return origErr
+			}
 			return &os.PathError{Op: "mkdir", Path: name, Err: syscall.ENOTDIR}
 		}
 	}

@@ -28,7 +28,7 @@ Issue [#3503](https://github.com/1lck/Lithe-IDEA/issues/3503) 报告：Windows 1
 引入 `desktop/internal/nativeroot` 封装运行时受限根目录操作，由各桌面内部包通过 `nativeroot.Open` 替代直接调用 `os.OpenRoot`：
 
 1. **普通路径零行为变更**：Unix（`root_unix.go`）直接委托给 `*os.Root`；Windows（`root_windows.go`）每次操作仍先调用 `*os.Root`，普通 Windows 环境继续完全享受内核 `OBJ_DONT_REPARSE` 防护。
-2. **严格按条件触发 Windows 回退**：仅当 `*os.Root` 返回 `errors.Is(err, syscall.ELOOP)` 时进入回退。任何其他错误（包括真实符号链接/联接点越界时 Go 返回的 `escapes from parent`、`os.ErrClosed` 等）直接返回，不进入回退。
+2. **严格按条件触发 Windows 回退**：仅当 `*os.Root` 返回 `errors.Is(err, syscall.ELOOP)` 时进入回退；对 `MkdirAll` 额外处理 Go 1.27.5 `rootMkdirAll` 的 `EEXIST` 吞 `ELOOP` 分支（`mkdirat` 对已有目录先返回 `EEXIST`，随后 `lstatat` 命中 `ELOOP` 被丢弃并保留 `EEXIST`）：遇到 `os.ErrExist` 时先做词法校验并探测底层 `os.Root.Lstat`，**仅在底层 `Lstat` 明确返回 `syscall.ELOOP` 时**才复用 `mkdirAllFallback` 校验根目录身份、逐段非重解析点与目标确为目录，普通 `EEXIST`、同名普通文件和真实重解析点均不放行。任何其他错误（包括真实符号链接/联接点越界时 Go 返回的 `escapes from parent`、`os.ErrClosed` 等）直接返回，不进入回退。
 3. **回退绝不放宽目录约束**：
    - 先做词法约束校验：拒绝空路径、`..`、绝对路径、盘符、NTFS 备用数据流（`:`）、`?`、空字节和 Windows 保留设备名（`filepath.IsLocal`）。
    - 校验已打开根目录自身身份：在 `nativeroot.Open` 时通过句柄立即捕获根目录 `FileInfo`，回退前再次通过句柄校验 `os.SameFile`，防止根目录路径被掉包。
@@ -85,6 +85,7 @@ Windows 计时稳定性入口：
 - `TestWindowsMinifilterStatDotCapturesEagerIdentity`：验证 `Stat(".")` 回退捕获实时句柄文件 ID，根目录被替换后 `os.SameFile` 能检出冲突。
 - `TestWindowsMinifilterFallbackRejectsJunctionsAndEscapes` 与 `TestWindowsMinifilterRemoveAllDoesNotTraverseNestedJunction`：用真实 NTFS 目录联接点（`mklink /J`）验证回退路径依然拒绝联接点逃逸、不修改外部文件且不穿透删除外部目录。
 - `TestWindowsMinifilterRenameReplacesExistingAndRejectsSwappedRoot`：验证原子覆盖已有文件、回退与 `os.Root.Stat(".")` 的 `SameFile` 一致性，以及根目录被掉包时拒绝回退。
+- `TestWindowsMinifilterMkdirAllEExistWithLstatELOOP`：验证 Go 1.27.5 `rootMkdirAll` 返回 `EEXIST` 且底层 `Lstat` 命中 `ELOOP` 时，已有普通目录可正常通过，而同名普通文件、非 `ELOOP` 的 `EEXIST`、真实联接点、越界路径和掉包根目录仍全部拒绝。
 
 局限：本地环境未安装深信服安全工作空间（aTrust / `SfUemDesktop.exe`），真实沙箱端到端验收仍需在深信服工作空间真机环境中复测（如由 Devin 或用户验证）。
 

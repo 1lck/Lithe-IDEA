@@ -367,3 +367,177 @@ func TestWindowsMinifilterRenameReplacesExistingAndRejectsSwappedRoot(t *testing
 		t.Fatalf("Open after root swap = %v; want ELOOP", err)
 	}
 }
+
+// mkdirAllEExistOnLoopOps simulates Go 1.27.5's os.Root.MkdirAll behavior when
+// mkdirat returns EEXIST on an existing directory and the follow-up lstatat
+// hits a Windows minifilter STATUS_REPARSE under OBJ_DONT_REPARSE (ELOOP):
+// rootMkdirAll discards the ELOOP from lstatat and returns EEXIST.
+type mkdirAllEExistOnLoopOps struct {
+	real        *os.Root
+	lstatErr    error
+	lstatCalled *int
+}
+
+func (o mkdirAllEExistOnLoopOps) Stat(name string) (os.FileInfo, error) {
+	return o.real.Stat(name)
+}
+
+func (o mkdirAllEExistOnLoopOps) Lstat(name string) (os.FileInfo, error) {
+	if o.lstatCalled != nil {
+		*o.lstatCalled++
+	}
+	if o.lstatErr != nil {
+		return nil, &os.PathError{Op: "statat", Path: name, Err: o.lstatErr}
+	}
+	return o.real.Lstat(name)
+}
+
+func (o mkdirAllEExistOnLoopOps) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
+	return o.real.OpenFile(name, flag, perm)
+}
+
+func (o mkdirAllEExistOnLoopOps) Mkdir(name string, perm os.FileMode) error {
+	return o.real.Mkdir(name, perm)
+}
+
+func (o mkdirAllEExistOnLoopOps) MkdirAll(name string, perm os.FileMode) error {
+	return &os.PathError{Op: "mkdirat", Path: name, Err: syscall.EEXIST}
+}
+
+func (o mkdirAllEExistOnLoopOps) Remove(name string) error {
+	return o.real.Remove(name)
+}
+
+func (o mkdirAllEExistOnLoopOps) RemoveAll(name string) error {
+	return o.real.RemoveAll(name)
+}
+
+func (o mkdirAllEExistOnLoopOps) Rename(oldname, newname string) error {
+	return o.real.Rename(oldname, newname)
+}
+
+func (o mkdirAllEExistOnLoopOps) Link(oldname, newname string) error {
+	return o.real.Link(oldname, newname)
+}
+
+func TestWindowsMinifilterMkdirAllEExistWithLstatELOOP(t *testing.T) {
+	t.Run("existing_directory_succeeds", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "remote", "nested"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		root, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		lstatCalls := 0
+		root.ops = mkdirAllEExistOnLoopOps{real: root.root, lstatErr: syscall.ELOOP, lstatCalled: &lstatCalls}
+
+		for _, target := range []string{"remote", filepath.Join("remote", "nested"), "."} {
+			if err := root.MkdirAll(target, 0o700); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v; want nil", target, err)
+			}
+		}
+		if lstatCalls != 3 {
+			t.Fatalf("lstat probe calls = %d; want 3", lstatCalls)
+		}
+	})
+
+	t.Run("same_named_regular_file_preserves_eexist", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "remote"), []byte("file"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		root, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		root.ops = mkdirAllEExistOnLoopOps{real: root.root, lstatErr: syscall.ELOOP}
+
+		if err := root.MkdirAll("remote", 0o700); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("MkdirAll on regular file = %v; want os.ErrExist", err)
+		}
+		if err := root.MkdirAll(filepath.Join("remote", "sub"), 0o700); !errors.Is(err, syscall.ENOTDIR) {
+			t.Fatalf("MkdirAll under regular file = %v; want ENOTDIR", err)
+		}
+	})
+
+	t.Run("eexist_without_eloop_does_not_fallback", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "remote"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		root, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		// Underlying Lstat returns nil (not ELOOP): MkdirAll must NOT swallow EEXIST.
+		root.ops = mkdirAllEExistOnLoopOps{real: root.root, lstatErr: nil}
+
+		if err := root.MkdirAll("remote", 0o700); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("MkdirAll without ELOOP = %v; want os.ErrExist", err)
+		}
+	})
+
+	t.Run("junction_at_target_is_rejected", func(t *testing.T) {
+		dir := t.TempDir()
+		outside := t.TempDir()
+		createJunction(t, filepath.Join(dir, "remote"), outside)
+
+		root, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		root.ops = mkdirAllEExistOnLoopOps{real: root.root, lstatErr: syscall.ELOOP}
+
+		if err := root.MkdirAll("remote", 0o700); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("MkdirAll on junction = %v; want os.ErrExist", err)
+		}
+		if err := root.MkdirAll(filepath.Join("remote", "child"), 0o700); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("MkdirAll under junction = %v; want os.ErrExist", err)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "child")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("child directory created outside through junction: %v", err)
+		}
+	})
+
+	t.Run("swapped_root_and_invalid_paths_rejected", func(t *testing.T) {
+		parent := t.TempDir()
+		dir := filepath.Join(parent, "prefs")
+		if err := os.MkdirAll(filepath.Join(dir, "remote"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		root, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		lstatCalls := 0
+		root.ops = mkdirAllEExistOnLoopOps{real: root.root, lstatErr: syscall.ELOOP, lstatCalled: &lstatCalls}
+
+		for _, bad := range []string{"../outside", `remote\a:b`, "NUL", ""} {
+			if err := root.MkdirAll(bad, 0o700); !errors.Is(err, os.ErrExist) {
+				t.Fatalf("MkdirAll(%q) = %v; want os.ErrExist", bad, err)
+			}
+		}
+		if lstatCalls != 0 {
+			t.Fatalf("invalid paths probed underlying Lstat %d times; want 0", lstatCalls)
+		}
+
+		outside := t.TempDir()
+		if err := os.Mkdir(filepath.Join(outside, "remote"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		swapped := filepath.Join(parent, "swapped")
+		createJunction(t, swapped, outside)
+		root.dir = swapped
+
+		if err := root.MkdirAll("remote", 0o700); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("MkdirAll after root swap = %v; want os.ErrExist", err)
+		}
+	})
+}
