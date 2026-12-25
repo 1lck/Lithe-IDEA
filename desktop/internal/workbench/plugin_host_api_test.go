@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
@@ -180,12 +181,12 @@ func TestCanIdleStopPluginBackendLogsNonCancelFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(logs.Close)
-			fake := &agentCore{}
+			fake := &agentstest.Core{}
 			if tc.failure != nil {
-				fake.failures = map[string]error{"agents.sessions": tc.failure}
+				fake.Failures = map[string]error{"agents.sessions": tc.failure}
 			}
 			if tc.answer != "" {
-				fake.answers = map[string]string{"agents.sessions": tc.answer}
+				fake.Answers = map[string]string{"agents.sessions": tc.answer}
 			}
 			a := &App{
 				agentKernel: agents.NewClient(fake),

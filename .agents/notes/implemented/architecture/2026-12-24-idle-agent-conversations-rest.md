@@ -30,7 +30,7 @@
 
 ### 桌面端决定什么时候关、怎么接回
 
-全部放在 `desktop/internal/workbench/agents_rest.go`，对话用 `rest` 字段记录休息的阶段。
+全部放在 `desktop/internal/agentchat/agents_rest.go`，对话用 `rest` 字段记录休息的阶段。
 
 - **不加定时器。** 检查跟着已有的事件读取进行，只要还有 CLI 在运行，它每隔几秒就会返回一次。全部对话都休息后，事件读取自己停止。
 - **休息时看起来和运行时一样。** 设置、用量、计划沿用 CLI 最后一次报告的值，直到新的 CLI 报告自己的值。
@@ -93,7 +93,7 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-rest" \
 
 ## 适用范围
 
-- `desktop/internal/workbench/agents_rest.go` 与 `desktop/internal/workbench/agents_resume.go`。
+- `desktop/internal/agentchat/agents_rest.go` 与 `desktop/internal/agentchat/agents_resume.go`。
 - `desktop/internal/agents/settings_restore.go` 与 `desktop/internal/agents/client.go`。
 - 设置页 `desktop/internal/settingswindow/agents_view.go`，文案 `shared/i18n/features/agent-idle-rest.json`。
 - Core 的 `agent-runtime` 组件（`idle.rs`、`live.rs`）和工作台偏好规则。

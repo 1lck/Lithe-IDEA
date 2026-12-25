@@ -100,7 +100,7 @@ installed_package_workflows=(
     desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
     desktop/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
     desktop/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/agents_history_actions_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/agent_catalog_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
     desktop/internal/workbench/settings_consumer_preferences_test.go:TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged
     desktop/internal/buildconfig/store_test.go:TestBuildNativeConfigurationLeavesInstalledPackageUnchanged

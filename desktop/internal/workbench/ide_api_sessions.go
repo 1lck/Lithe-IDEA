@@ -65,7 +65,7 @@ func ideAPIServesSessions(exposure []core.IDEToolExposure) bool {
 func (a *App) ideAPIReadableAgents() []agents.CatalogAgent {
 	consent := agents.Consent(a.settings.AgentSessionConsent)
 	var readable []agents.CatalogAgent
-	for _, agent := range a.agentsView.catalog {
+	for _, agent := range a.chat.Catalog() {
 		if agent.ReadsSessions && agent.MayReadSessions && consent.Plugin(agent.PluginID) {
 			readable = append(readable, agent)
 		}

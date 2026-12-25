@@ -154,7 +154,7 @@ func (a *App) groupBody(id string, doc *document) {
 		return
 	}
 	if conversation := a.selectedAgentTab(id); conversation != nil {
-		a.agentChatBody(a.project, conversation, true)
+		a.chat.Body(a.project.chatProject(), conversation, true)
 		return
 	}
 	if tab := a.project.selectedPluginViewTab(id); tab != nil {

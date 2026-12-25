@@ -141,5 +141,5 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/composer-triggers-screenshots" \
 
 - [Core 会话交互状态机](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/agent-runtime/src/interaction.rs)。
 - [Core 插件契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md)和[应用边界](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/application-boundary.md)。
-- 桌面桥接 `desktop/internal/agents/`，交互动作和界面 `desktop/internal/workbench/agents_interaction.go`。
-- 桌面事件消费 `desktop/internal/workbench/agents.go`。会话记录的迁移范围见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。
+- 桌面桥接 `desktop/internal/agents/`，交互动作和界面 `desktop/internal/agentchat/agents_interaction.go`。
+- 桌面事件消费 `desktop/internal/agentchat/agents.go`。会话记录的迁移范围见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。

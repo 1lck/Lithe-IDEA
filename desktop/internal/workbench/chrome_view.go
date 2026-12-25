@@ -135,7 +135,7 @@ func (a *App) chromeGlyph(i int, layout glyphLayout, rest, hover gfx.Color, open
 		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
 		if a.chrome.catalog[i].id == itemAgents {
-			if dot, ok := a.agentStripeDotColor(open); ok {
+			if dot, ok := a.chat.StripeDot(open); ok {
 				ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
 			}
 		}

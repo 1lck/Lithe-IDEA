@@ -31,6 +31,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/bgra"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
@@ -504,39 +505,7 @@ func decodeBackgroundData(data []byte) (pix []byte, width, height int, err error
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	return scaleToBGRA(source, backgroundMaxEdge)
-}
-
-// scaleToBGRA turns source into premultiplied BGRA pixels, averaging boxes of source pixels so
-// that its longer side is at most edge. An image already that small keeps its size.
-func scaleToBGRA(source image.Image, edge int) (pix []byte, width, height int, err error) {
-	bounds := source.Bounds()
-	sw, sh := bounds.Dx(), bounds.Dy()
-	if sw <= 0 || sh <= 0 {
-		return nil, 0, 0, image.ErrFormat
-	}
-	width, height = sw, sh
-	if long := max(sw, sh); long > edge {
-		width, height = max(sw*edge/long, 1), max(sh*edge/long, 1)
-	}
-	pix = make([]byte, width*height*4)
-	for y := 0; y < height; y++ {
-		y0, y1 := y*sh/height, max((y+1)*sh/height, y*sh/height+1)
-		for x := 0; x < width; x++ {
-			x0, x1 := x*sw/width, max((x+1)*sw/width, x*sw/width+1)
-			var r, g, b, a, count uint64
-			for sy := y0; sy < y1; sy++ {
-				for sx := x0; sx < x1; sx++ {
-					// RGBA is premultiplied, which the backdrop takes.
-					pr, pg, pb, pa := source.At(bounds.Min.X+sx, bounds.Min.Y+sy).RGBA()
-					r, g, b, a, count = r+uint64(pr), g+uint64(pg), b+uint64(pb), a+uint64(pa), count+1
-				}
-			}
-			offset := (y*width + x) * 4
-			pix[offset], pix[offset+1], pix[offset+2], pix[offset+3] = byte(b/count>>8), byte(g/count>>8), byte(r/count>>8), byte(a/count>>8)
-		}
-	}
-	return pix, width, height, nil
+	return bgra.Scale(source, backgroundMaxEdge)
 }
 
 // backgroundSnapshot is the background as the settings window shows it, in language. It is

@@ -1,6 +1,6 @@
 # 工作台性能基线
 
-修改工作台窗口（`desktop/internal/workbench/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
+修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`desktop/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
 
 ## 测什么
 

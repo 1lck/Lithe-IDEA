@@ -95,7 +95,7 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
+		if result := a.chat.ComposerKey(event); result.Handled {
 			return result
 		}
 		watch, tracked := a.splitterBeforeKey(event)
@@ -113,7 +113,7 @@ func (a *App) sessionConfig() app.Config {
 		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
+		if result := a.chat.ComposerKey(event); result.Handled {
 			return result
 		}
 		if a.processViewShortcut(event) {
@@ -122,10 +122,7 @@ func (a *App) sessionConfig() app.Config {
 		return pageShortcut(event)
 	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
-		input := pageText(context)
-		if conversation := a.agentComposerConversation(context.ID); conversation != nil {
-			return a.composerInput(conversation, input)
-		}
+		input := a.chat.ComposerInput(context.ID, pageText(context))
 		if view := a.focusedTerminal(context.ID); view != nil {
 			view.PlaceComposition(context, input)
 		}
@@ -186,6 +183,7 @@ func (a *App) sessionConfig() app.Config {
 func (a *App) preparePaint() {
 	a.wakeForEarlyResults()
 	a.applyLook(a.settings.Theme)
+	a.paintAgentChat()
 	a.rememberWindowBackground(a.colors.Ground)
 	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
@@ -225,9 +223,7 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endProcessViews()
-	a.endAgentHistoryFrame()
-	a.endAgentRecordFrame()
-	a.endAgentChatFrame()
+	a.chat.EndFrame()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
@@ -467,7 +463,7 @@ func (a *App) overlays() {
 		a.drawProjectReplace(p)
 		a.drawLocalHistory(p)
 		a.drawLocalHistoryCreate(p)
-		a.agentHistoryRemovalDialog(p)
+		a.chat.RemovalDialog(p.chatProject())
 		a.drawCommitReviews(p)
 		a.inlineEditView(p)
 		a.reviewOverlays(p)

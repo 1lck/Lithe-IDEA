@@ -70,6 +70,7 @@ func TestLogProjectionAppendAcrossWindow(t *testing.T) {
 	k := &logWindowKernel{logAppendKernel: logAppendKernel{gitKernel{core.NewClient()}, all[3:5]}}
 	p := &project{ctx: t.Context(), root: "/repo"}
 	a := &App{project: p, kernel: k}
+	a.chat = a.newAgentChat()
 	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 	l := &p.log
 	l.commits, l.byHash, l.current = all[:3:3], indexCommits(all[:3]), "main"
@@ -109,6 +110,7 @@ func TestLogProjectionIndependentWindow(t *testing.T) {
 			k := &logWindowKernel{logAppendKernel: logAppendKernel{gitKernel{core.NewClient()}, test.window}}
 			p := &project{ctx: t.Context(), root: "/repo"}
 			a := &App{project: p, kernel: k}
+			a.chat = a.newAgentChat()
 			t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 			l := &p.log
 			l.commits = []core.GitCommit{side, main, root}

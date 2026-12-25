@@ -7,12 +7,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 	"unicode"
 
-	"github.com/vivaui/viva/app"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pastedimage"
+	"github.com/vivaui/viva/app"
 )
 
 // This file pastes a picture into a terminal (matrix id terminal-interaction). A paste that finds
@@ -24,16 +23,9 @@ import (
 // The files live in the user's cache directory (Library/Caches on macOS, %LocalAppData% on
 // Windows), in a folder only the user can read, and never in the application bundle or the
 // installation directory, so code signing and update deltas do not see them. The window owns
-// them: each paste writes one, and removes the ones older than terminalPasteKeep, which gives the
+// them: each paste writes one, and removes the ones older than pastedimage.Keep, which gives the
 // program that was handed a path a week to read it. Ported from motty fe2570d9 and ed6db385, for
 // local terminals.
-
-const (
-	// terminalPasteKeep is how long a pasted picture stays; the next paste removes older ones.
-	terminalPasteKeep = 7 * 24 * time.Hour
-	// terminalPasteTimeout bounds saving one picture.
-	terminalPasteTimeout = 30 * time.Second
-)
 
 // terminalPasteDirectory is where pasted pictures are saved: the user's cache directory.
 func terminalPasteDirectory() (string, error) {
@@ -77,8 +69,8 @@ func (a *App) pasteTerminalImage(p *project, t *terminal) bool {
 	}
 	distro, _ := localshell.WSLDistro(t.shell)
 	now := a.now()
-	a.background(p, terminalPasteTimeout, func(context.Context) func(*App) {
-		path, err := savePastedImage(directory, data, now)
+	a.background(p, pastedimage.SaveTimeout, func(context.Context) func(*App) {
+		path, err := pastedimage.Save(directory, data, now)
 		return func(a *App) { a.finishTerminalImage(p, t, path, distro, err) }
 	})
 	return true
@@ -100,57 +92,6 @@ func (a *App) finishTerminalImage(p *project, t *terminal, path, distro string, 
 	// A space follows, as it does when a file is dropped on a terminal, so the next word typed
 	// is not part of the path.
 	t.view.Paste(quotePastedPath(path, distro, runtime.GOOS) + " ")
-}
-
-// savePastedImage writes png to a new file of its own in the folder directory names and
-// returns the file's path. The folder and the file are private to the user, and the other
-// pasted pictures there older than terminalPasteKeep are removed.
-func savePastedImage(directory func() (string, error), png []byte, now time.Time) (string, error) {
-	folder, err := directory()
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return "", err
-	}
-	// A folder made before, by hand or by an older build, is made private too.
-	if err := os.Chmod(folder, 0o700); err != nil {
-		return "", err
-	}
-	file, err := os.CreateTemp(folder, "paste-"+now.Format("20060102-150405")+"-*.png")
-	if err != nil {
-		return "", err
-	}
-	name := file.Name()
-	_, err = file.Write(png)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(name)
-		return "", err
-	}
-	prunePastedImages(folder, filepath.Base(name), now)
-	return name, nil
-}
-
-// prunePastedImages removes the pasted pictures in folder older than terminalPasteKeep, all but
-// keep, the one just written. Tidying is a courtesy: the paste has worked whether or not it does.
-func prunePastedImages(folder, keep string, now time.Time) {
-	entries, err := os.ReadDir(folder)
-	if err != nil {
-		return
-	}
-	cutoff := now.Add(-terminalPasteKeep)
-	for _, entry := range entries {
-		name := entry.Name()
-		if name == keep || !entry.Type().IsRegular() || !strings.HasPrefix(name, "paste-") || !strings.HasSuffix(name, ".png") {
-			continue
-		}
-		if info, err := entry.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.Remove(filepath.Join(folder, name))
-		}
-	}
 }
 
 // quotePastedPath writes path so the terminal's shell takes it as one word. In a WSL terminal

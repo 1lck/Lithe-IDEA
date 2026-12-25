@@ -21,7 +21,7 @@ func (a *App) agentFromAIWindow(key, operation string) (*App, agents.CatalogAgen
 		tab.notify(i18n.Shared(tab.language(), "desktop.agents.noProject"))
 		return tab, agents.CatalogAgent{}, false
 	}
-	for _, agent := range tab.agentsView.catalog {
+	for _, agent := range tab.chat.Catalog() {
 		if agent.Key() == key {
 			return tab, agent, true
 		}
@@ -38,5 +38,5 @@ func (a *App) openAgentTerminalFromAIWindow(key string) {
 		return
 	}
 	tab.showMainWindow()
-	tab.openAgentTerminal(tab.project, agent)
+	tab.chat.OpenTerminal(tab.project.chatProject(), agent)
 }

@@ -217,7 +217,7 @@ func (s *windowSessions) config() app.Config {
 			s.active.resumeUpdateCheck()
 			s.active.resumePluginAutoUpdates()
 			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
-			s.active.resumeAgentRecordSync()
+			s.active.chat.ResumeRecordSync()
 			// A file change no watch reported reaches the Changes of the Commit tool window.
 			s.active.resumeGitObservation()
 		}
