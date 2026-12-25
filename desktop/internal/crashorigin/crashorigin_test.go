@@ -28,12 +28,14 @@ type crashCase struct {
 	lithe    bool   // no plugin's mistake
 	report   string // in what the runtime reports
 	before   func()
+	after    func() // the function returned
 }
 
 var crashCases = []crashCase{
 	{name: "bad write", function: "bad_write"},
 	{name: "abort", function: "aborts"},
 	{name: "missing function", function: "missing_function"},
+	{name: "broken function pointer", function: "broken_function"},
 	{name: "bad write in a system library", function: "bad_write_in_system"},
 	{name: "stack overflow", function: "too_deep"},
 	{name: "bad write on its own thread", function: "thread_bad_write"},
@@ -186,6 +188,9 @@ func crashChild(c crashCase) {
 		misuseSystem()
 	default:
 		call(handle, c.function)
+		if c.after != nil {
+			c.after()
+		}
 	}
 }
 

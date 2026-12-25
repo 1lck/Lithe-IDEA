@@ -34,9 +34,9 @@ void origin_walk(struct origin_crash *crash, const void *context) {
         if (function) {
             void *handler;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, at.Rip, function, &at, &handler, &establisher, NULL);
-        } else { /* a function that keeps nothing on the stack, or none at all */
+        } else { /* a function that keeps nothing on the stack, or none at all: only the last one called */
             SIZE_T got;
-            if (!ReadProcessMemory(GetCurrentProcess(), (void *)at.Rsp, &at.Rip, sizeof at.Rip, &got)) return;
+            if (i || !ReadProcessMemory(GetCurrentProcess(), (void *)at.Rsp, &at.Rip, sizeof at.Rip, &got)) return;
             at.Rsp += sizeof at.Rip;
         }
         if (!at.Rip) return;

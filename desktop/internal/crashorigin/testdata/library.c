@@ -19,16 +19,20 @@ EXPORT void crashes_without_stack(void) {
 #include <unistd.h>
 #define EXPORT
 void waits(void) { sleep(30); }
+static int down(int levels) { volatile int here = levels; return levels ? down(levels - 1) + here : getpid(); }
+int leaves_traces(void) { return down(300); }
 static void *run(void *what) { ((void (*)(void))what)(); return NULL; }
 static void on_own_thread(void (*what)(void)) { pthread_t t; pthread_create(&t, NULL, run, (void *)what); pthread_join(t, NULL); }
 #endif
 
 static volatile int *volatile nowhere = (volatile int *)8;
 static void (*volatile missing)(void);
+static void (*volatile broken)(void) = (void (*)(void))0x123456789000;
 
 EXPORT void bad_write(void) { *nowhere = 1; }
 EXPORT void aborts(void) { abort(); }
 EXPORT void missing_function(void) { missing(); }
+EXPORT void broken_function(void) { broken(); }
 EXPORT void bad_write_in_system(void) { memset((void *)nowhere, 1, 4096); }
 __attribute__((noinline)) static int deeper(volatile char *above) {
     volatile char here[4096];

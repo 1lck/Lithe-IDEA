@@ -90,56 +90,6 @@ bool origin_range(const char *file, struct origin_range *range) {
 }
 #endif
 
-#if defined(__linux__) && defined(__x86_64__)
-/* Code here has no frame pointers, so its unwind tables tell who called whom. */
-struct unwinding {
-    struct origin_crash *crash;
-    uintptr_t pc, stack;
-    bool reached, decided;
-};
-
-static _Unwind_Reason_Code visit_caller(struct _Unwind_Context *frame, void *argument) {
-    struct unwinding *u = argument;
-    uintptr_t address = _Unwind_GetIP(frame);
-    if (address == u->pc) u->reached = true; /* before that come this handler's own */
-    if (!u->reached) return _URC_NO_REASON;
-    u->stack = _Unwind_GetCFA(frame);
-    u->decided = !origin_visit(u->crash, address);
-    return u->decided ? _URC_NORMAL_STOP : _URC_NO_REASON;
-}
-
-static bool behind_call(uintptr_t address) {
-    uint8_t code[7];
-    if (!read_memory(address - sizeof code, code, sizeof code)) return false;
-    if (code[2] == 0xe8) return true; /* call rel32 */
-    for (int at = 0; at < 6; at++) {
-        if (code[at] == 0xff && (code[at + 1] >> 3 & 7) == 2) return true; /* call r/m64 */
-    }
-    return false;
-}
-
-/* The tables end at code of Go, which has none. That is where a Go library passes its signals
- * on to this handler. From there the nearest word that points behind a call has to do. */
-static void visit_callers(struct origin_crash *crash, uintptr_t pc, uintptr_t stack) {
-    struct unwinding u = {.crash = crash, .pc = pc, .stack = stack};
-    _Unwind_Backtrace(visit_caller, &u);
-    for (int i = 0; !u.decided && i < 1024; i++) {
-        uintptr_t word;
-        if (!read_memory(u.stack + i * sizeof word, &word, sizeof word)) return;
-        u.decided = word > 4096 && behind_call(word) && !origin_visit(crash, word);
-    }
-}
-#else
-static void visit_callers(struct origin_crash *crash, uintptr_t frame) {
-    for (int i = 0; i < ORIGIN_FRAMES; i++) {
-        uintptr_t record[2]; /* the caller's frame and the address in the caller */
-        if (frame % sizeof *record || !read_memory(frame, record, sizeof record) || !origin_visit(crash, record[1])) return;
-        if (record[0] <= frame) return; /* the stack grows down, so callers are above */
-        frame = record[0];
-    }
-}
-#endif
-
 /* The registers of the crashed thread. */
 struct registers { uintptr_t pc, caller, frame, stack; };
 
@@ -158,17 +108,91 @@ static struct registers registers(const void *context) {
 #endif
 }
 
+#if defined(__linux__) && defined(__x86_64__)
+/* Code here has no frame pointers, so its unwind tables tell who called whom. This looks to the
+ * unwinder like a signal frame that interrupted the code with the registers from saved, and so
+ * it follows the calls of the crash and not those of the signal, which a Go library, whose code
+ * has no tables, may have handled first. The .cfi_escape lines say where saved has each of
+ * them: rbx, rbp, r12 to r15 and the pc by the address, the stack pointer by the value. */
+void origin_unwind(const uintptr_t saved[8], _Unwind_Trace_Fn visit, void *argument);
+__asm__(".pushsection .text\n"
+        ".hidden origin_unwind\n"
+        ".globl origin_unwind\n"
+        ".type origin_unwind, @function\n"
+        "origin_unwind:\n"
+        ".cfi_startproc\n"
+        ".cfi_signal_frame\n"
+        "push %rbx\n"
+        "mov %rdi, %rbx\n"
+        ".cfi_escape 0x0f, 3, 0x73, 56, 0x06\n" /* CFA = *(rbx + 56) */
+        ".cfi_escape 0x10, 3, 2, 0x73, 0\n"
+        ".cfi_escape 0x10, 6, 2, 0x73, 8\n"
+        ".cfi_escape 0x10, 12, 2, 0x73, 16\n"
+        ".cfi_escape 0x10, 13, 2, 0x73, 24\n"
+        ".cfi_escape 0x10, 14, 2, 0x73, 32\n"
+        ".cfi_escape 0x10, 15, 2, 0x73, 40\n"
+        ".cfi_escape 0x10, 16, 2, 0x73, 48\n"
+        "mov %rsi, %rdi\n"
+        "mov %rdx, %rsi\n"
+        "call _Unwind_Backtrace@PLT\n"
+        "pop %rbx\n"
+        "ret\n"
+        ".cfi_endproc\n"
+        ".size origin_unwind, . - origin_unwind\n"
+        ".popsection\n");
+
+struct unwinding {
+    struct origin_crash *crash;
+    bool started;
+};
+
+static _Unwind_Reason_Code visit_caller(struct _Unwind_Context *frame, void *argument) {
+    struct unwinding *u = argument;
+    if (!u->started) { /* origin_unwind itself */
+        u->started = true;
+        return _URC_NO_REASON;
+    }
+    return origin_visit(u->crash, _Unwind_GetIP(frame)) ? _URC_NO_REASON : _URC_NORMAL_STOP;
+}
+
+static void visit_callers(struct origin_crash *crash, struct registers at, const void *context) {
+    const greg_t *all = ((const ucontext_t *)context)->uc_mcontext.gregs;
+    /* After a call of an address without code, the crash is where that call returns to. */
+    uintptr_t pc = at.caller ? at.caller : at.pc, stack = at.caller ? at.stack + sizeof pc : at.stack;
+    const uintptr_t saved[] = {all[REG_RBX], all[REG_RBP], all[REG_R12], all[REG_R13], all[REG_R14], all[REG_R15], pc, stack};
+    origin_unwind(saved, visit_caller, &(struct unwinding){.crash = crash});
+}
+#else
+static void visit_callers(struct origin_crash *crash, struct registers at, const void *context) {
+    uintptr_t frame = at.frame;
+    for (int i = 0; i < ORIGIN_FRAMES; i++) {
+        uintptr_t record[2]; /* the caller's frame and the address in the caller */
+        if (frame % sizeof *record || !read_memory(frame, record, sizeof record) || !origin_visit(crash, record[1])) return;
+        if (record[0] <= frame) return; /* the stack grows down, so callers are above */
+        frame = record[0];
+    }
+}
+#endif
+
+#if defined(__x86_64__)
+/* Whether the thread went to an address that has no code: what it could not read is that. */
+static bool lost(const void *context) {
+    const ucontext_t *thread = context;
+#ifdef __APPLE__
+    return thread->uc_mcontext->__es.__trapno == 14 && thread->uc_mcontext->__es.__faultvaddr == thread->uc_mcontext->__ss.__rip;
+#else
+    const greg_t *all = thread->uc_mcontext.gregs;
+    return all[REG_TRAPNO] == 14 && all[REG_CR2] == all[REG_RIP];
+#endif
+}
+#endif
+
 void origin_walk(struct origin_crash *crash, const void *context) {
     struct registers at = registers(context);
 #if defined(__x86_64__)
-    if (at.pc < 4096 && !read_memory(at.stack, &at.caller, sizeof at.caller)) at.caller = 0; /* a call of a missing function */
+    if (lost(context) && !read_memory(at.stack, &at.caller, sizeof at.caller)) at.caller = 0;
 #endif
-    if (!origin_visit(crash, at.pc) || !origin_visit(crash, at.caller)) return;
-#if defined(__linux__) && defined(__x86_64__)
-    visit_callers(crash, at.pc, at.stack);
-#else
-    visit_callers(crash, at.frame);
-#endif
+    if (origin_visit(crash, at.pc) && origin_visit(crash, at.caller)) visit_callers(crash, at, context);
 }
 
 static struct sigaction before[NSIG];

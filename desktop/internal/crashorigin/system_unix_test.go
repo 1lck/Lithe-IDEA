@@ -37,6 +37,14 @@ var systemCases = []crashCase{
 			panic(err)
 		}
 	}},
+	// realpath makes room for paths first, where the plugin's calls have left their addresses.
+	{name: "Lithe misuses a system library where a plugin ran before", function: "leaves_traces", lithe: true, after: func() {
+		realpath, err := purego.Dlsym(purego.RTLD_DEFAULT, "realpath")
+		if err != nil {
+			panic(err)
+		}
+		purego.SyscallN(realpath, 8, 0)
+	}},
 }
 
 func misuseSystem() {
