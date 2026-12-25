@@ -10,7 +10,10 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 func TestWorkbenchSwitchesUseNativeSwitchBase(t *testing.T) {
@@ -47,6 +50,11 @@ func TestWorkbenchSwitchesUseNativeSwitchBase(t *testing.T) {
 		if hit.Checked || h.app.softWrap || d.view.Wrap() {
 			t.Fatalf("initial soft wrap state = hit.Checked:%v app:%v view:%v, want all false",
 				hit.Checked, h.app.softWrap, d.view.Wrap())
+		}
+
+		// Icon-only switch exposes its label as a hover tooltip.
+		if tip, _ := h.restForTip(hit.Bounds); tip != h.app.text.Editor.SoftWrap {
+			t.Fatalf("soft wrap switch tooltip = %q, want %q", tip, h.app.text.Editor.SoftWrap)
 		}
 
 		// Click turns soft wrap on in the same paint.
@@ -123,7 +131,12 @@ func TestWorkbenchSwitchesUseNativeSwitchBase(t *testing.T) {
 			t.Fatalf("after Space: interactive=%v checked=%v, want false/false", d.svg.interactive, switchHit(toggleLabel).Checked)
 		}
 
-		// When SitePage has failed, the switch is disabled and rejects clicks.
+		idleAlpha, idleFound := maxPrimitiveAlphaIn(h.driver.Snapshot(), hit.Bounds)
+		if !idleFound {
+			t.Fatalf("no painted primitives found inside idle SVG switch bounds %+v", hit.Bounds)
+		}
+
+		// When SitePage has failed, the switch is disabled, visibly dimmed, and rejects clicks.
 		h.app.post(func(a *App) {
 			a.previews.siteFailed = true
 		})
@@ -131,6 +144,13 @@ func TestWorkbenchSwitchesUseNativeSwitchBase(t *testing.T) {
 		disabledHit := switchHit(unavailableLabel)
 		if !disabledHit.Disabled || disabledHit.Checked {
 			t.Fatalf("unavailable SVG switch = disabled:%v checked:%v, want true/false", disabledHit.Disabled, disabledHit.Checked)
+		}
+		disabledAlpha, disabledFound := maxPrimitiveAlphaIn(h.driver.Snapshot(), disabledHit.Bounds)
+		if !disabledFound {
+			t.Fatalf("no painted primitives found inside unavailable SVG switch bounds %+v", disabledHit.Bounds)
+		}
+		if disabledAlpha >= idleAlpha {
+			t.Fatalf("unavailable SVG switch alpha = %.3f, want dimmed below idle %.3f", disabledAlpha, idleAlpha)
 		}
 		h.sendClick(center(disabledHit.Bounds))
 		h.settle()
@@ -427,4 +447,148 @@ func TestCommitCheckOptionsBusyClosesOpenRunConfigSelectAndGuardsSettings(t *tes
 		h.app.post(func(a *App) { view.busy = "" })
 		h.settle()
 	})
+}
+
+func maxPrimitiveAlphaIn(snap app.Snapshot, bounds gfx.Rect) (float32, bool) {
+	var maxAlpha float32
+	found := false
+	inside := func(x, y float32) bool {
+		return x >= bounds.X && x <= bounds.Right() && y >= bounds.Y && y <= bounds.Bottom()
+	}
+	for _, primitive := range snap.Primitives {
+		if primitive.Kind == app.TrianglePrimitive {
+			if !inside(primitive.Points[0].X, primitive.Points[0].Y) ||
+				!inside(primitive.Points[1].X, primitive.Points[1].Y) ||
+				!inside(primitive.Points[2].X, primitive.Points[2].Y) {
+				continue
+			}
+		} else {
+			b := primitive.Bounds
+			if b.Width <= 0 || b.Height <= 0 || !inside(b.X, b.Y) || !inside(b.Right(), b.Bottom()) {
+				continue
+			}
+		}
+		if !found || primitive.Color.Alpha > maxAlpha {
+			maxAlpha = primitive.Color.Alpha
+			found = true
+		}
+	}
+	return maxAlpha, found
+}
+
+func TestWorktreeConfirmGuardsOwnerAcrossSameFrameSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mutate    func(a *App, owner *project)
+		cancel    bool
+		wantCalls int
+	}{
+		{
+			name:      "projectSwitched",
+			mutate:    func(a *App, _ *project) { a.project = &project{} },
+			wantCalls: 0,
+		},
+		{
+			name:   "cancelAfterProjectSwitch",
+			cancel: true,
+			mutate: func(a *App, _ *project) {
+				a.project = &project{}
+				a.project.worktrees.dialog = worktreeDialogPrune
+			},
+		},
+		{
+			name:   "cancelCurrent",
+			cancel: true,
+		},
+		{
+			name:   "differentTarget",
+			mutate: func(_ *App, owner *project) { owner.worktrees.target.Path = "other" },
+		},
+		{
+			name:   "dialogReplaced",
+			mutate: func(_ *App, owner *project) { owner.worktrees.dialog = worktreeDialogPrune },
+		},
+		{
+			name:      "ownerBusy",
+			mutate:    func(_ *App, owner *project) { owner.worktrees.busy = true },
+			wantCalls: 0,
+		},
+		{
+			name:      "currentIdleOwner",
+			mutate:    nil,
+			wantCalls: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme, colors := lightLook()
+			owner := &project{}
+			owner.worktrees.dialog = worktreeDialogRemove
+			a := &App{
+				theme:          theme,
+				colors:         colors,
+				project:        owner,
+				sessions:       &windowSessions{},
+				systemLanguage: i18n.English,
+				text:           i18n.For(i18n.English),
+			}
+			arm := false
+			ran := 0
+			confirmLabel := "Remove"
+			page := ui.NewPage(ui.PageConfig{Theme: &a.theme, View: func() {
+				if _, ok := ui.Canvas().ClickTarget(); ok && arm && tc.mutate != nil {
+					ui.After(func() {
+						arm = false
+						tc.mutate(a, owner)
+					})
+				}
+				a.worktreeConfirm("Confirm", "Proceed?", "", "", confirmLabel, func() {
+					ran++
+				})
+			}})
+			var invalidator app.Invalidator
+			driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 640, Height: 480, Invalidator: &invalidator}), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(driver.Close)
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+
+			buttonLabel := confirmLabel
+			if tc.cancel {
+				buttonLabel = a.text.Worktrees.Cancel
+			}
+			var buttonHit *gfx.Hit
+			hits := driver.Snapshot().Hits
+			for i := range hits {
+				if hits[i].Role == gfx.RoleButton && hits[i].Label == buttonLabel && !hits[i].IsLabel {
+					buttonHit = &hits[i]
+				}
+			}
+			if buttonHit == nil {
+				t.Fatalf("button %q not found", buttonLabel)
+			}
+			arm = true
+			at := center(buttonHit.Bounds)
+			if err := driver.Click(at.X, at.Y); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Pump(); err != nil {
+				t.Fatal(err)
+			}
+			if tc.cancel {
+				want := worktreeDialogNone
+				if a.project != owner {
+					want = worktreeDialogPrune
+				}
+				if got := a.project.worktrees.dialog; got != want {
+					t.Fatalf("dialog after Cancel = %v, want %v", got, want)
+				}
+			}
+			if ran != tc.wantCalls {
+				t.Fatalf("confirm callback calls = %d, want %d", ran, tc.wantCalls)
+			}
+		})
+	}
 }

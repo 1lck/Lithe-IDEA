@@ -5,7 +5,7 @@
   "capability": "预览图片、网页、矢量图和文档，并以十六进制查看二进制文件",
   "owner": "Editor",
   "verification": "打开图片检查适配、缩放和失败提示，打开二进制文件检查只读十六进制；macOS 和 Windows 检查网页、矢量图源码与预览切换、页面刷新及文档翻页，Linux 检查源码或外部打开回退。",
-  "notes": "音频和视频交给外部应用。当前 Linux 发行构建未启用网页引擎：图片仅解码常见位图格式，网页和矢量图只显示源码，文档查看器提示外部打开；其他平台的图片和文档格式支持取决于系统引擎。SVG 交互模式开关（svgInteractiveSwitch）已迁移至 Viva 原生 ui.SwitchBase（清除默认 HitOutset 并补齐焦点环与 siteFailed 过渡帧守卫），由 workbench_switches_and_guards_test.go 与 workbench_switches_and_guards_visual_test.go 覆盖。",
+  "notes": "音频和视频交给外部应用。当前 Linux 发行构建未启用网页引擎：图片仅解码常见位图格式，网页和矢量图只显示源码，文档查看器提示外部打开；其他平台的图片和文档格式支持取决于系统引擎。SVG 交互模式开关（svgInteractiveSwitch）已迁移至 Viva 原生 ui.SwitchBase（清除默认 HitOutset 并补齐焦点环、siteFailed 过渡帧守卫与禁用态 0.45 透明度区分），由 workbench_switches_and_guards_test.go 与 workbench_switches_and_guards_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
