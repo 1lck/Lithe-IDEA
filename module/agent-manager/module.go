@@ -38,6 +38,7 @@ type module struct {
 	providerKeys *credentials.ProviderKeyStore
 	// state is the plugin's own directory, home the user's.
 	state, home string
+	mcp         *mcpSessionServer
 
 	// configuring is held while the agents are configured; configured says they were.
 	configuring sync.Mutex
