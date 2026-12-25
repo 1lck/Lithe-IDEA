@@ -332,7 +332,7 @@ func (a *App) renderStepsGroup(p theme.Palette, ps *paneState, group core.StepGr
 
 		hdr.Children(func() {
 			if group.Running {
-				ui.Spinner().Size(10.5, 10.5).Color(p.MutedForeground).Shrink(0)
+				ui.Spinner().Size(10.5, 10.5).Shrink(0)
 			} else {
 				ui.Icon(iconActivity).Size(11.5, 11.5).Color(p.MutedForeground.WithAlpha(0.85)).Shrink(0)
 			}
@@ -469,7 +469,7 @@ func (a *App) renderToolRow(p theme.Palette, ps *paneState, tc *core.ToolCall) {
 			// Status glyph
 			switch {
 			case !tc.Done:
-				ui.Spinner().Size(11, 11).Color(p.MutedForeground).Shrink(0)
+				ui.Spinner().Size(11, 11).Shrink(0)
 			case tc.IsError:
 				ui.Icon(iconAlertCircle).Size(12, 12).Color(p.Destructive).Shrink(0)
 			default:

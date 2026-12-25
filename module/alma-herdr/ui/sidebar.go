@@ -79,7 +79,7 @@ func (a *App) historyView() {
 			ui.Scroll().Grow(1).FillWidth().Children(func() {
 				ui.Column().FillWidth().PadSides(4, 8, 12, 8).Gap(2).Children(func() {
 					// Workspaces filter chips
-					if len(workspaces) > 0 {
+					if a.opts.Workspace == "" && len(workspaces) > 0 {
 						ui.Text("Workspaces").
 							FontSize(theme.FontMeta).
 							Weight(gfx.WeightMedium).
@@ -322,7 +322,7 @@ func (a *App) renderSessionRow(p theme.Palette, s core.Session, active bool, dim
 					Color(p.ControlForeground)
 			})
 		case s.Status == core.StatusWorking:
-			ui.Spinner().Size(12, 12).Color(p.MutedForeground).Shrink(0)
+			ui.Spinner().Size(12, 12).Shrink(0)
 		case s.Status == core.StatusDone && s.Unread:
 			ui.Row().Items(ui.Center).Gap(6).Shrink(0).Children(func() {
 				renderStatusDot(p.StatusDone, 6)

@@ -58,7 +58,7 @@ func (a *App) renderWorkingCapsule(p theme.Palette, sess core.Session) {
 		Border(1, p.Border).
 		Shadow(gfx.ShadowXS).
 		Children(func() {
-			ui.Spinner().Size(13, 13).Color(p.ControlForeground).Shrink(0)
+			ui.Spinner().Size(13, 13).Shrink(0)
 			ui.Text(statusText).
 				FontSize(theme.FontBody).
 				Color(p.Foreground).
@@ -194,12 +194,13 @@ func (a *App) renderComposer(p theme.Palette, sess core.Session, ps *paneState) 
 
 				// Multiline TextArea inside the unified box
 				ui.Key("composer-ta-" + sess.ID)
-				ui.TextArea(&ps.draft, label, placeholder).
+				field := ui.TextArea(&ps.draft, label, placeholder).
 					FillWidth().
 					Height(44).
 					FontSize(theme.FontBody).
 					Background(gfx.Color{}).
 					Border(0, gfx.Color{})
+				a.fieldID = field.N().ID
 
 				// Bottom toolbar row
 				ui.Row().

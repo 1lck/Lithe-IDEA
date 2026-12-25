@@ -134,6 +134,7 @@ type App struct {
 	toastAt   time.Time
 
 	panes    map[string]*paneState
+	fieldID  gfx.ID
 	chatPage *ui.Page // of the window the chat is in
 
 	mu    sync.Mutex
@@ -365,6 +366,7 @@ func (a *App) launchSession(agent core.AgentKind) {
 	sess, err := a.backend.CreateSession(context.Background(), core.LaunchSpec{
 		Agent:       agent,
 		WorkspaceID: wsID,
+		Cwd:         a.opts.Workspace,
 	})
 	a.launcherOpen = false
 	if err != nil {

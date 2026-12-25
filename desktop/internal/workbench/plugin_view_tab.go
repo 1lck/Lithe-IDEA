@@ -202,6 +202,10 @@ func (tab *pluginViewTab) end() {
 // tab's own showing the first time the tab paints and made anew when the interface language
 // changed under it.
 func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
+	if tab.viewID == conversationSlot && tab.pluginID == "" {
+		a.drawConversation(p, "")
+		return
+	}
 	if tab.window.ProcessView != nil {
 		a.processViewTabBody(p, tab)
 		return
@@ -259,6 +263,9 @@ func (a *App) closeStalePluginViewTabs() {
 		return
 	}
 	for _, tab := range slices.Clone(p.pluginViewTabs.list) {
+		if tab.pluginID == "" && tab.viewID == conversationSlot {
+			continue
+		}
 		window := a.pluginToolWindow(tab.pluginID, tab.viewID)
 		if window == nil || !sameToolWindow(window, &tab.window) {
 			a.closePluginViewTab(p, tab)
