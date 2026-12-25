@@ -157,7 +157,7 @@ func overlayAppSettingsFields(dst *settings, src settings, fields []appSettingsF
 	return detached.IsValid()
 }
 
-// Some controls edit a single plugin, adapter, channel or repository. When
+// Some controls edit a single entry or part of a setting. When
 // another window changed a different entry first, applying a stale collection
 // wholesale could even restore a permission that the user just revoked.
 func mergeSettingEntries[V any](latest, base, local map[string]V) map[string]V {
@@ -204,6 +204,8 @@ func mergeSettingSelection(latest, base, local []string) []string {
 func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []appSettingsFieldSpec) {
 	for _, field := range fields {
 		switch field.name {
+		case "AIGeneration":
+			merged.AIGeneration = merged.AIGeneration.ChangesFrom(base.AIGeneration).Apply(latest.AIGeneration)
 		case "AgentSessionConsent":
 			merged.AgentSessionConsent = mergeSettingEntries(latest.AgentSessionConsent, base.AgentSessionConsent, merged.AgentSessionConsent)
 		case "DebugSteppingFilters":

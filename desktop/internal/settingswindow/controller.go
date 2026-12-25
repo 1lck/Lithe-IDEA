@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
@@ -190,6 +191,8 @@ type Values struct {
 	// AIGeneration is the provider and output choice of commit message generation and inline
 	// edits.
 	AIGeneration AIGenerationSettings
+	// AIGenerationRevision acknowledges the last edit applied by this owner.
+	AIGenerationRevision uint64
 }
 
 // SteppingAdapter is an installed debug adapter that takes stepping filters: its ID, the
@@ -539,6 +542,16 @@ type Options struct {
 	// SetNativeExecution records where the user wants the plugin's native code to run. It runs
 	// on the window's thread and hands the work to its owner. Nil hides the choice.
 	SetNativeExecution func(id string, mode core.NativeExecutionMode)
+	// DefaultNativeExecution reports from memory the global default run mode for native plugins.
+	// Nil defaults to core.NativeExecutionAuto.
+	DefaultNativeExecution func() core.NativeExecutionMode
+	// SetDefaultNativeExecution records the global default run mode for native plugins without a
+	// per-plugin choice. It runs on the window's thread and hands the work to its owner. Nil
+	// hides the global default choice.
+	SetDefaultNativeExecution func(mode core.NativeExecutionMode)
+	// NativeExecutionIsolable reports whether this build can run native plugins in helper
+	// processes, which determines whether the global default dialog is offered.
+	NativeExecutionIsolable bool
 	// ResumeNative lets a plugin's native code run again that was paused because it crashed
 	// Lithe repeatedly. It runs on the window's thread and hands the work to its owner. Nil
 	// hides the button.
@@ -760,8 +773,8 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
-	// SetAIGeneration saves the choices published in Values.AIGeneration.
-	SetAIGeneration func(AIGenerationSettings)
+	// SetAIGeneration queues only the controls edited in a paint.
+	SetAIGeneration func(AIGenerationEdit)
 	// AIProviders reads the Codex and Claude providers generation would use, off the window
 	// thread; nil leaves the source lines out.
 	AIProviders func(context.Context) []AIProviderStatus
@@ -783,6 +796,7 @@ type Options struct {
 // Controller opens the settings window and keeps at most one open: opening it again brings
 // the open one to the front and keeps its current page and values.
 type Controller struct {
+	generationEdits       atomic.Uint64 // Keep revisions unique when a window reopens.
 	opts                  Options
 	workspaceOptions      map[string][]WorkspaceBuildOptions // immutable after publication, guarded by mu
 	workspaceNativeConfig []WorkspaceBuildNativeConfig       // immutable after publication, guarded by mu

@@ -543,7 +543,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #416: a window a plugin draws itself opens in editor tabs, one for each key.
 # Core main #418: plugin workspace actions, view badges, plugin-drawn tool window headers, and live settings watch.
 # Core main #419, #420: commandInstallers for required tool definitions; decouple lithe-git from lithe-ai via core-rules diff_budget.
-PINNED_CORE_REVISION="d9853fb2d02ee3df7f311c24f5b5cbeaad143cd8"
+# Core main #421, #422: default terminal isolation, global native execution choices and views/notify.
+PINNED_CORE_REVISION="4938dd35fc926ebc2534c4b6292bcc0f7af05913"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

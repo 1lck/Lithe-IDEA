@@ -186,6 +186,11 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
 			a.post(func(a *App) { a.setNativeExecution(id, mode) })
 		},
+		DefaultNativeExecution: a.defaultNativeExecution,
+		SetDefaultNativeExecution: func(mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setDefaultNativeExecution(mode) })
+		},
+		NativeExecutionIsolable: len(nativeplugin.IsolableSurfaces()) > 0,
 		ResumeNative: func(id string) {
 			a.post(func(a *App) { a.resumeNative(id) })
 		},
@@ -502,8 +507,17 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		},
 		Toolchains:     settingsToolchains{app: a},
 		PluginSettings: pluginSettingsSources{app: a},
-		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
-			a.post(func(a *App) { a.setAIGenerationSettings(value) })
+		SetAIGeneration: func(edit settingswindow.AIGenerationEdit) {
+			a.post(func(a *App) {
+				a.generationRevision = edit.Revision
+				next := edit.Apply(a.settings.AIGeneration)
+				if next == a.settings.AIGeneration {
+					// Acknowledge an undo even if another writer got there first.
+					a.notifySettingsWindow()
+					return
+				}
+				a.setAIGenerationSettings(next)
+			})
 		},
 		AIProviders:       a.aiProviderStatuses,
 		AIGlobalProviders: a.aiGlobalGenerationOffers(),
@@ -719,10 +733,11 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 	}
 	return settingswindow.Values{
 		Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-		Window:             a.settings.settingsWindowState(),
-		MarketplaceSources: marketplaceSources,
-		AIGeneration:       a.settings.AIGeneration,
-		EditorTabRows:      a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
+		Window:               a.settings.settingsWindowState(),
+		MarketplaceSources:   marketplaceSources,
+		AIGeneration:         a.settings.AIGeneration,
+		AIGenerationRevision: a.generationRevision,
+		EditorTabRows:        a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
 		EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
 		TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
 		TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,

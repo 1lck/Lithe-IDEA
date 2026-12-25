@@ -45,7 +45,7 @@ func TestVisualGenerationGlobalProviders(t *testing.T) {
 					Language:          func() i18n.Language { return look.lang },
 					Text:              func() *i18n.Messages { return i18n.For(look.lang) },
 					SystemLanguage:    look.lang,
-					SetAIGeneration:   func(AIGenerationSettings) {},
+					SetAIGeneration:   func(AIGenerationEdit) {},
 					AIProviders:       func(context.Context) []AIProviderStatus { return nil },
 					AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) { return global, nil },
 					OpenAIProviders:   func() {},

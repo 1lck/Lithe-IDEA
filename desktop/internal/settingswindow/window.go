@@ -147,10 +147,11 @@ type window struct {
 	changelog changelogState
 	// overview is the plugin introduction the detail showed last (marketplace_view.go).
 	overview overviewText
-	// pluginMenuOpen says the plugin page's gear menu is open, and repositoriesOpen the
-	// window that manages the plugin repositories.
-	pluginMenuOpen   bool
-	repositoriesOpen bool
+	// pluginMenuOpen says the plugin page's gear menu is open, repositoriesOpen the window that
+	// manages plugin repositories, and nativeExecutionOpen the global native run mode dialog.
+	pluginMenuOpen      bool
+	repositoriesOpen    bool
+	nativeExecutionOpen bool
 	// marketSplit is the plugin list's divider. marketPreferred is the width the user chose,
 	// which a narrow window clamps only for as long as it is narrow, marketApplied the width
 	// the last paint gave the divider (a different Pos means the user moved it since) and

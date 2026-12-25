@@ -222,6 +222,11 @@ func (a *App) drainSettings() {
 	a.drainThemes(sub.editorPreferences)
 	a.drainAppSettings()
 	a.drainRecentChange(sub)
+	// Leave unopened plugin lists lazy. A listing in flight also needs a
+	// refresh when another window changes an execution preference.
+	if a.pluginFactsRequest != 0 && a.pluginExecutionRevision != sub.editorPreferences.pluginExecutionRevision.Load() {
+		a.refreshPluginState()
+	}
 	// Capture this frame's bounded batch; concurrent publishers request another wake.
 	count := len(sub.notices)
 	for i := 0; i < count; i++ {

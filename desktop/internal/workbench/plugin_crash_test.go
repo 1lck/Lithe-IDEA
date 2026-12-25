@@ -3,11 +3,14 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -54,6 +57,10 @@ func TestPluginThatCrashedLitheIsNamedAtTheStart(t *testing.T) {
 	logs := &crashedLog{crashes: []crashorigin.Crash{crashOf(removed, ""), crashOf(installed, "1.0.0"), crashOf(installed, "1.0.0")}}
 	h = newSessionHarness(t, prefs, func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), t.TempDir() })
 	installTerminalPlugin(t, h.app, installed, "Crashed")
+	// Terminals isolate by default, so a crash in Lithe's process happens when the user ran it in-process.
+	if err := h.app.plugins.SetNativeExecution(installed, core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
 	h.app.logSink = logs
 	h.app.startPluginInventory()
 	h.await("both projects", func() bool {
@@ -143,5 +150,106 @@ func TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt(t *testing.T) {
 		h.await("the page to know of the crashes", protected)
 		undo()
 		h.await("the page to know that they no longer count", func() bool { return !protected() })
+	}
+}
+
+func TestSetDefaultNativeExecutionRefreshesPluginFacts(t *testing.T) {
+	if !slices.Contains(nativeplugin.IsolableSurfaces(), "terminalProvider") {
+		t.Skip("this build cannot isolate terminal plugins")
+	}
+	const id = "org.example.defaultexec"
+	h := newSessionHarness(t, t.TempDir(), func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), t.TempDir() })
+	installTerminalPlugin(t, h.app, id, "Terminal")
+	h.app.refreshPluginState()
+	hasAuto := func(want core.NativeExecutionMode) func() bool {
+		return func() bool {
+			facts := h.app.pluginFacts.Load()
+			return facts != nil && len(*facts) == 1 && (*facts)[0].Execution.Automatic == want
+		}
+	}
+	h.await("terminal plugin automatic isolated by default", hasAuto(core.NativeExecutionIsolated))
+
+	h.app.setDefaultNativeExecution(core.NativeExecutionInProcess)
+	h.await("global in-process default updates plugin automatic mode", hasAuto(core.NativeExecutionInProcess))
+	if got := h.app.defaultNativeExecution(); got != core.NativeExecutionInProcess {
+		t.Fatalf("defaultNativeExecution = %q, want inProcess", got)
+	}
+
+	h.app.setDefaultNativeExecution(core.NativeExecutionAuto)
+	h.await("global automatic restores terminal automatic isolated", hasAuto(core.NativeExecutionIsolated))
+	if got := h.app.defaultNativeExecution(); got != core.NativeExecutionAuto {
+		t.Fatalf("defaultNativeExecution = %q, want auto", got)
+	}
+}
+
+type pausedExecutionOptions struct {
+	*core.Client
+	pause           atomic.Bool
+	started, resume chan struct{}
+}
+
+func (k *pausedExecutionOptions) NativeExecutionOptions(ctx context.Context, request core.NativeExecutionOptionsRequest) (core.NativeExecutionOptions, error) {
+	if k.pause.Swap(false) {
+		close(k.started)
+		select {
+		case <-k.resume:
+		case <-ctx.Done():
+			return core.NativeExecutionOptions{}, ctx.Err()
+		}
+	}
+	return k.Client.NativeExecutionOptions(ctx, request)
+}
+
+func TestAppSettingsPublicationSharesNativeExecutionChoices(t *testing.T) {
+	if !slices.Contains(nativeplugin.IsolableSurfaces(), "terminalProvider") {
+		t.Skip("this build cannot isolate terminal plugins")
+	}
+	const id = "org.example.execution"
+	dir, root := t.TempDir(), t.TempDir()
+	first := newSessionHarness(t, dir, func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), root })
+	installTerminalPlugin(t, first.app, id, "Terminal")
+	kernel := &pausedExecutionOptions{Client: core.NewClient(), started: make(chan struct{}), resume: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(kernel.resume) })
+	second := newSessionHarness(t, dir, func(o *Options) { o.PluginKernel, o.PluginRoot = kernel, root })
+	defer release()
+
+	shows := func(h *harness, global, choice, automatic core.NativeExecutionMode) bool {
+		facts := h.app.pluginFacts.Load()
+		if facts == nil || len(*facts) != 1 || h.app.defaultNativeExecution() != global {
+			return false
+		}
+		execution := (*facts)[0].Execution
+		return execution.Choice == choice && execution.Automatic == automatic
+	}
+	const auto, isolated, inProcess = core.NativeExecutionAuto, core.NativeExecutionIsolated, core.NativeExecutionInProcess
+	windows := []*harness{first, second}
+	for _, h := range windows {
+		h.app.refreshPluginState()
+		h.await("initial terminal execution", func() bool { return shows(h, auto, auto, isolated) })
+	}
+
+	// Hold a reply based on the old default while another window changes it.
+	kernel.pause.Store(true)
+	second.app.refreshPluginState()
+	awaitChannel(t, kernel.started, "old native execution query")
+	first.app.setDefaultNativeExecution(inProcess)
+	for _, h := range windows {
+		h.await("shared in-process default", func() bool { return shows(h, inProcess, auto, inProcess) })
+	}
+	release()
+	second.settle()
+	if !shows(second, inProcess, auto, inProcess) {
+		t.Fatal("late plugin listing replaced the new default")
+	}
+
+	second.app.setNativeExecution(id, isolated)
+	for _, h := range windows {
+		h.await("shared plugin override", func() bool { return shows(h, inProcess, isolated, inProcess) })
+	}
+	if err := pluginstate.SetDefaultExecution(first.app.store, auto); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range windows {
+		h.await("external default change leaves plugin override intact", func() bool { return shows(h, auto, isolated, isolated) })
 	}
 }

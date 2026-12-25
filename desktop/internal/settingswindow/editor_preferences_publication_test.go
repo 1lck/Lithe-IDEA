@@ -341,8 +341,8 @@ func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing
 	if got := w.sess.values.AIGeneration; got.Provider != "claude" || got.CustomInstructions != "keep concise" {
 		t.Fatalf("published generation settings = %+v, want claude / keep concise", got)
 	}
-	if w.generation.draft.text != "keep concise" {
-		t.Fatalf("generation instructions draft = %q, want keep concise", w.generation.draft.text)
+	if got := d.hit(i18n.Shared(i18n.English, "desktop.commit.instructions")).Value; got != "keep concise" {
+		t.Fatalf("generation instructions draft = %q, want keep concise", got)
 	}
 
 	// Dedicated OK-click regression check: browsing Debuggers without editing, receiving a remote

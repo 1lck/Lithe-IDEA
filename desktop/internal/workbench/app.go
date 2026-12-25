@@ -996,7 +996,8 @@ type App struct {
 	overlay overlayHost
 	// instructions is the commit options' draft of the generation instructions
 	// (ai_generation.go).
-	instructions aiInstructionsDraft
+	instructions       aiInstructionsDraft
+	generationRevision uint64 // Last settings-window edit applied on this App thread.
 	// settingsWindow opens the settings window and keeps at most one open.
 	settingsWindow *settingswindow.Controller
 	// terminalPlugins are the enabled terminal providers (terminal_plugins.go).
@@ -1062,6 +1063,12 @@ type App struct {
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]
+	// The window thread orders background listings, which can finish out of order.
+	pluginFactsRequest      uint64
+	pluginExecutionRevision uint64
+	// pluginDefaultExecution is the global default native run mode read from disk off the window
+	// thread; nil means automatic.
+	pluginDefaultExecution atomic.Pointer[core.NativeExecutionMode]
 	// pluginNativeTrust is the set of plugins the user granted an always-trust grant for
 	// native views, read from disk off the window thread so the plugin page can show a
 	// revoke entry while painting.

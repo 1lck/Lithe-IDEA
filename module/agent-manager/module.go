@@ -36,8 +36,11 @@ type module struct {
 	kernel       *agents.Client
 	aiClient     ai.Kernel
 	providerKeys *credentials.ProviderKeyStore
+	streams      generationStreams
+	libraryReady bool // guarded by configuring
 	// state is the plugin's own directory, home the user's.
 	state, home string
+	mcp         *mcpSessionServer
 
 	// configuring is held while the agents are configured; configured says they were.
 	configuring sync.Mutex

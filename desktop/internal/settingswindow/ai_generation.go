@@ -30,6 +30,42 @@ type AIGenerationSettings struct {
 	CustomInstructions string `json:"customInstructions,omitempty"`
 }
 
+// AIGenerationEdit identifies the controls changed in one paint. Model names
+// belong to a provider, so choosing either always commits the pair.
+type AIGenerationEdit struct {
+	Value                                               AIGenerationSettings
+	Provider, Language, IncludeBody, CustomInstructions bool
+	Revision                                            uint64
+}
+
+// ChangesFrom reports the choices edited since a window's last publication.
+func (value AIGenerationSettings) ChangesFrom(base AIGenerationSettings) AIGenerationEdit {
+	return AIGenerationEdit{
+		Value:              value,
+		Provider:           value.Provider != base.Provider || value.Model != base.Model,
+		Language:           value.Language != base.Language,
+		IncludeBody:        value.IncludeBody != base.IncludeBody,
+		CustomInstructions: value.CustomInstructions != base.CustomInstructions,
+	}
+}
+
+// Apply preserves choices changed elsewhere while this edit was queued.
+func (e AIGenerationEdit) Apply(current AIGenerationSettings) AIGenerationSettings {
+	if e.Provider {
+		current.Provider, current.Model = e.Value.Provider, e.Value.Model
+	}
+	if e.Language {
+		current.Language = e.Value.Language
+	}
+	if e.IncludeBody {
+		current.IncludeBody = e.Value.IncludeBody
+	}
+	if e.CustomInstructions {
+		current.CustomInstructions = e.Value.CustomInstructions
+	}
+	return current
+}
+
 // AIProviderStatus is what the platform read for one AI CLI source. Usable says the source
 // holds a provider that generation can call; the key itself is never part of it.
 type AIProviderStatus struct {
@@ -108,17 +144,15 @@ const generationTimeout = 30 * time.Second
 // thread and writes under mu, then wakes the window; a paint reads under mu, so the window
 // thread never waits on Core.
 type aiGeneration struct {
-	set       func(AIGenerationSettings)
+	set       func(AIGenerationEdit)
 	providers func(context.Context) []AIProviderStatus
 	global    func(context.Context) ([]AIGlobalProvider, error)
 	manage    func()
 	wake      func()
 
-	mu   sync.Mutex
-	read generationState
-	// draft is the text of the instructions field. Only the settings window thread touches
-	// it, in a paint, so mu does not guard it.
-	draft generationInstructions
+	mu    sync.Mutex
+	read  generationState
+	draft generationDraft
 	// source is the active provider source tab ("cli" or "global"). Only the settings window
 	// thread touches it, in a paint, so mu does not guard it.
 	source       string
@@ -155,59 +189,38 @@ type generationState struct {
 	globalErr error
 }
 
-// generationInstructions is the text of the instructions field of the generation card. A text
-// area edits one string in place and keeps its editor state under that string's address, so
-// the text lives here, for the life of the window, instead of being copied from the store into
-// a fresh variable each paint. It is read and written only by the settings window thread, in a
-// paint, so it needs no lock.
-type generationInstructions struct {
-	// text is the string the text area is bound to.
-	text string
-	// seen is the stored value as of the last paint. It tells a change of the store from no
-	// change, so a value the store keeps showing is not taken for a new edit by someone else.
-	seen string
-	// sent is the last text this field handed to a save, and waiting says the store has not
-	// shown it yet. The owner stores a save when its own window next drains its queue, so for
-	// a paint or two after a keystroke the store still shows the text from before it.
-	sent    string
-	waiting bool
-	// started says the first paint has taken in the stored value.
-	started bool
+// generationDraft tracks the last edit sent for each control. ValuesChanged
+// can coalesce replies, and a user may type back to the original text before
+// the first save is acknowledged. A matching string alone cannot acknowledge it.
+type generationDraft struct {
+	provider, language, body, instructions uint64
 }
 
-// sync takes in the stored value a paint read, before the text area is declared. The first
-// paint shows the stored value. After that the text is replaced only when the store changes
-// to something this field did not send, such as the options of the Commit panel editing the
-// same instructions. While a save is unanswered the store may still show an older text,
-// which is ignored: replacing the text with it would erase what the user just typed. A
-// store that never shows the sent text (it refused or rewrote it) leaves the user's text in
-// place until the window is opened again.
-func (g *generationInstructions) sync(stored string) {
-	switch {
-	case !g.started:
-		g.text, g.seen, g.started = stored, stored, true
-	case g.waiting && stored == g.sent:
-		g.seen, g.waiting = stored, false
-	case stored == g.seen:
-	default:
-		g.seen = stored
-		if !g.waiting {
-			g.text = stored
-		}
+func (d *generationDraft) sent(e AIGenerationEdit) {
+	if e.Provider {
+		d.provider = e.Revision
+	}
+	if e.Language {
+		d.language = e.Revision
+	}
+	if e.IncludeBody {
+		d.body = e.Revision
+	}
+	if e.CustomInstructions {
+		d.instructions = e.Revision
 	}
 }
 
-// send records that the text, exactly as typed, is being handed to a save. It is not trimmed
-// here: trimming on every keystroke would fight the typing, so whoever uses the text trims it.
-func (g *generationInstructions) send() {
-	g.sent, g.waiting = g.text, true
-}
-
-// saveGeneration hands a changed choice to the settings owner, which stores it.
-func (s *aiGeneration) saveGeneration(value AIGenerationSettings) {
-	if s.set != nil {
-		s.set(value)
+func (d generationDraft) merge(local AIGenerationSettings, published *Values) AIGenerationSettings {
+	ack := published.AIGenerationRevision
+	pending := AIGenerationEdit{
+		Value:              local,
+		Provider:           d.provider > ack,
+		Language:           d.language > ack,
+		IncludeBody:        d.body > ack,
+		CustomInstructions: d.instructions > ack,
 	}
+	return pending.Apply(published.AIGeneration)
 }
 
 // beginProviders reads the provider lines once, off the window thread, bounded in time, and

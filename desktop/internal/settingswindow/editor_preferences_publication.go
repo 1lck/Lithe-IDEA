@@ -68,6 +68,7 @@ func (w *window) takePublishedValues() {
 	}
 	prev := w.sess.values
 	// Preserve preferences owned by takeEditorPreferences, open-window layout, and transient target selections.
+	next.AIGeneration = w.generation.draft.merge(prev.AIGeneration, next)
 	next.EditorPreferences = prev.EditorPreferences
 	next.EditorStoredPreferences = prev.EditorStoredPreferences
 	next.MarketplaceQuery = prev.MarketplaceQuery

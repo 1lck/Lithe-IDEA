@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
@@ -17,6 +18,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/netproxy"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -1066,4 +1069,110 @@ func TestAppSettingsPublicationKeepsThemeSlotsAtModeCommit(t *testing.T) {
 	if got := snapshot.values; got.ThemeConfig != next.ThemeConfig || got.Theme != next.Theme {
 		t.Fatalf("new windows and recovery lost the external selection: %q %+v", got.Theme, got.ThemeConfig)
 	}
+}
+
+func TestAppSettingsPublicationMergesGenerationEdits(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newSessionHarness(t, dir, nil), newSessionHarness(t, dir, nil)
+	first.settle()
+	second.settle()
+
+	// Neither window has drained the other's change.
+	want := settingswindow.AIGenerationSettings{Provider: "global:one", Model: "large", CustomInstructions: "use a verb"}
+	first.app.setAIGenerationSettings(want)
+	second.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Language: "english", IncludeBody: true})
+	want.Language, want.IncludeBody = "english", true
+	first.app.drainSettings()
+	if got := first.app.aiGenerationSettings(); got != want {
+		t.Errorf("saving the output options discarded another window's choices: %+v", got)
+	}
+
+	// Editing a model also selects its provider. The model belongs to the
+	// provider the user saw, even if only the other window changed providers.
+	local := second.app.aiGenerationSettings()
+	remote := first.app.aiGenerationSettings()
+	remote.Provider, remote.Model, remote.CustomInstructions = "global:two", "fast", "include tests"
+	first.app.setAIGenerationSettings(remote)
+	local.Model = "small"
+	second.app.setAIGenerationSettings(local)
+	want.Model, want.CustomInstructions = "small", "include tests"
+	first.app.drainSettings()
+	if got := first.app.aiGenerationSettings(); got != want {
+		t.Errorf("provider/model pair or independent instructions lost: %+v", got)
+	}
+	first.settle()
+	second.settle()
+	var saved settings
+	if found, err := first.store.Load(settingsFile, &saved); !found || err != nil || saved.AIGeneration != want {
+		t.Fatalf("saved generation choices = %+v, want %+v (found=%t, err=%v)", saved.AIGeneration, want, found, err)
+	}
+}
+
+func TestAppSettingsPublicationAppliesQueuedGenerationControls(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newSessionHarness(t, dir, nil), newSessionHarness(t, dir, nil)
+	first.settle()
+	second.settle()
+	// The settings window queued its edit before its App learned of the other
+	// window's publication. The App drains the publication before its queue.
+	send := second.app.settingsWindowOptions().SetAIGeneration
+	send(settingswindow.AIGenerationEdit{Revision: 1, IncludeBody: true, Value: settingswindow.AIGenerationSettings{IncludeBody: true}})
+	want := settingswindow.AIGenerationSettings{Provider: "global:one", Model: "small", Language: "english", CustomInstructions: "use a verb"}
+	first.app.setAIGenerationSettings(want)
+	second.app.drain()
+	want.IncludeBody = true
+	if got := second.app.aiGenerationSettings(); got != want {
+		t.Fatalf("queued switch overwrote newer choices: %+v, want %+v", got, want)
+	}
+
+	// A later edit that already matches the owner's state still needs an
+	// acknowledgement, but it must not start another disk write.
+	state := second.app.settingsPublication
+	state.Lock()
+	serial := state.saveSerial
+	state.Unlock()
+	send(settingswindow.AIGenerationEdit{Revision: 2, CustomInstructions: true, Value: want})
+	second.app.drain()
+	values := second.app.settingsWindowValues()
+	state.Lock()
+	after := state.saveSerial
+	state.Unlock()
+	if values.AIGenerationRevision != 2 || values.AIGeneration != want || after != serial {
+		t.Fatalf("unchanged edit acknowledged as %d, settings saves %d -> %d", values.AIGenerationRevision, serial, after)
+	}
+}
+
+// Delay earlier choices before they enter the plugin service's file lock. The
+// lock alone cannot preserve the order in which a user made those choices.
+func TestAppSettingsPublicationSerializesNativeExecutionWrites(t *testing.T) {
+	const id = "org.example.order"
+	preferences := store.At(t.TempDir())
+	service, err := pluginservice.OpenAnother(core.NewClient(), preferences, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		state := &editorPreferencesPublication{}
+		first := &App{plugins: service, settingsPublication: state}
+		second := &App{plugins: service, settingsPublication: state}
+		release := make(chan struct{})
+		first.saveNativeExecution(func() error {
+			<-release
+			return service.SetDefaultNativeExecution(core.NativeExecutionIsolated)
+		})
+		first.saveNativeExecution(func() error {
+			<-release
+			return service.SetNativeExecution(id, core.NativeExecutionIsolated)
+		})
+		synctest.Wait()
+		second.setDefaultNativeExecution(core.NativeExecutionInProcess)
+		second.setNativeExecution(id, core.NativeExecutionInProcess)
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		mode, choices, err := pluginstate.ExecutionChoices(preferences)
+		if err != nil || mode != core.NativeExecutionInProcess || choices[id] != core.NativeExecutionInProcess {
+			t.Fatalf("older writes won over the newer choices: default=%q plugin=%q err=%v", mode, choices[id], err)
+		}
+	})
 }

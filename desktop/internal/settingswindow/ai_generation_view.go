@@ -17,10 +17,6 @@ func (w *window) generationCard() {
 	s := w.generation
 	s.beginProviders(false)
 	current := w.sess.values.AIGeneration
-	// The instructions text is brought up to date before the text area is declared, because
-	// declaring it is what shows the text; opening the page only reads, so nothing is saved.
-	draft := &s.draft
-	draft.sync(current.CustomInstructions)
 	s.mu.Lock()
 	st := s.read
 	s.mu.Unlock()
@@ -138,47 +134,33 @@ func (w *window) generationCard() {
 			body := current.IncludeBody
 			ui.Key("genBody")
 			bodyChanged := ui.Switch(&body, i18n.Shared(lang, "desktop.settings.aiGeneration.includeBody")).Changed()
-			// The text area is declared in every paint, before anything decides to save, so
-			// it is drawn whether or not a choice changed.
-			instructionsChanged := w.generationInstructionsField(draft)
+			// The session keeps the text area's address stable across paints.
+			// Send the actual controls edited, even when undo restores an old value.
+			instructions := &w.sess.values.AIGeneration.CustomInstructions
+			instructionsChanged := w.generationInstructionsField(instructions)
 			if !providerChanged && !modelChanged && !languageChanged && !bodyChanged && !instructionsChanged {
 				return
 			}
-			// One value carries every choice, the instructions as typed included, so a
-			// choice and an edit delivered in the same paint do not undo each other.
-			next := current
-			if providerChanged {
-				next.Provider = provider
-				next.Model = model
-			} else if modelChanged {
-				next.Model = model
+			edit := AIGenerationEdit{
+				Value: AIGenerationSettings{
+					Provider: provider, Model: model, Language: generationLanguageChoices[language],
+					IncludeBody: body, CustomInstructions: *instructions,
+				},
+				Provider: providerChanged || modelChanged,
+				Language: languageChanged, IncludeBody: bodyChanged,
+				CustomInstructions: instructionsChanged,
+				Revision:           w.ctrl.generationEdits.Add(1),
 			}
-			next.Language = generationLanguageChoices[language]
-			next.IncludeBody = body
-			next.CustomInstructions = draft.text
-			// The save is handed over in this paint: typing delivers no click, and After runs
-			// only after a paint that does. An edit is always saved, even when the text equals
-			// the stored value this paint read: the store may be about to show the text from
-			// before an earlier keystroke, and skipping the save would leave it there.
-			if instructionsChanged {
-				draft.send()
-			}
-			if instructionsChanged || next != current {
-				w.sess.values.AIGeneration = next
-				// Only an owner publication acknowledges text. A repaint can
-				// precede that publication while an older edit is in flight.
-				w.sess.values.AIGeneration.CustomInstructions = current.CustomInstructions
-				s.saveGeneration(next)
+			w.sess.values.AIGeneration = edit.Apply(current)
+			if s.set != nil {
+				s.draft.sent(edit)
+				s.set(edit)
 			}
 		})
 	})
 }
 
-// generationInstructionsField is the multi-line field for the instructions a commit message
-// generation is given, under its title and information glyph. It edits the draft in place and
-// reports whether this paint finds the text edited; the text is then in draft.text exactly as
-// typed.
-func (w *window) generationInstructionsField(draft *generationInstructions) bool {
+func (w *window) generationInstructionsField(instructions *string) bool {
 	language := w.marketLanguage()
 	label := i18n.Shared(language, "desktop.commit.instructions")
 	ui.Key("genInstructionsTitle")
@@ -187,7 +169,7 @@ func (w *window) generationInstructionsField(draft *generationInstructions) bool
 		w.infoButton(i18n.Shared(language, "desktop.commit.instructionsHelp"))
 	})
 	ui.Key("genInstructions")
-	return ui.TextArea(&draft.text, label, i18n.Shared(language, "desktop.commit.instructionsPlaceholder")).
+	return ui.TextArea(instructions, label, i18n.Shared(language, "desktop.commit.instructionsPlaceholder")).
 		FillWidth().Height(76).Changed()
 }
 

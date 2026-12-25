@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -16,16 +15,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 )
 
-// nativeTrial reads the switch that changes what the automatic choice is: it isolates every
-// library that provides a terminal, with all its other surfaces. Off by default. A mode the
-// user chose for a plugin wins over it.
-func nativeTrial() []string {
-	if os.Getenv("LITHE_TERMINAL_PROCESS") == "1" {
-		return []string{"terminalProvider"}
-	}
-	return nil
-}
-
 // ErrNativePaused reports a native library that was not loaded because this version of its
 // plugin crashed Lithe repeatedly and cannot run anywhere else than in Lithe's own process.
 // ResumeNative ends that.
@@ -35,7 +24,7 @@ var ErrNativePaused = errors.New("native code is paused after it crashed Lithe r
 // native library gets the answer from its admission, so no surface can decide for itself. A
 // library that has to be isolated where this build cannot is nativeplugin.ErrIsolated.
 func (s *Service) nativeExecution(ctx context.Context, source NativeSource) (nativeplugin.Execution, error) {
-	chosen, err := pluginstate.Executions(s.preferences)
+	defaultMode, chosen, err := pluginstate.ExecutionChoices(s.preferences)
 	if err != nil {
 		return nativeplugin.Execution{}, err
 	}
@@ -44,8 +33,8 @@ func (s *Service) nativeExecution(ctx context.Context, source NativeSource) (nat
 	kind, id, _ := strings.Cut(source.Surface, ":")
 	decided, err := s.kernel.ResolveNativeExecution(ctx, core.NativeExecutionRequest{
 		Manifest: source.manifest, Surface: core.NativeSurface{Kind: kind, ID: id},
-		Isolable: s.nativeIsolable, Trial: s.nativeTrial,
-		Preferences: core.NativeExecutionPreferences{Plugin: chosen[source.PluginID]},
+		Isolable:    s.nativeIsolable,
+		Preferences: core.NativeExecutionPreferences{Plugin: chosen[source.PluginID], Default: defaultMode},
 		Crashes:     crashes[source.PluginID],
 	})
 	if rejection := (*core.MarketplaceRejection)(nil); errors.As(err, &rejection) && rejection.Code == "plugin.host.unavailable" {
@@ -87,13 +76,35 @@ func (e NativeExecution) Paused() bool {
 	return e.CrashesRepeatedly && e.Choice != core.NativeExecutionIsolated && !slices.Contains(e.Modes, core.NativeExecutionIsolated)
 }
 
+// DefaultNativeExecution reads the global default mode for native plugins without a per-plugin
+// choice; auto when none was set.
+func (s *Service) DefaultNativeExecution() (core.NativeExecutionMode, error) {
+	if s == nil {
+		return "", ErrAssembly
+	}
+	mode, err := pluginstate.DefaultExecution(s.preferences)
+	if err != nil {
+		return "", err
+	}
+	return cmp.Or(mode, core.NativeExecutionAuto), nil
+}
+
+// SetDefaultNativeExecution records the global default mode for plugins without a per-plugin
+// choice. It applies to terminals and pages opened from now on.
+func (s *Service) SetDefaultNativeExecution(mode core.NativeExecutionMode) error {
+	if s == nil {
+		return ErrAssembly
+	}
+	return pluginstate.SetDefaultExecution(s.preferences, mode)
+}
+
 // NativeExecutions reports it for each installed plugin that has native code, by plugin ID. A
 // manifest that cannot be read is left out: InstalledSummaries reports that one.
 func (s *Service) NativeExecutions(ctx context.Context, entries []pluginmanager.Entry) (map[string]NativeExecution, error) {
 	if s == nil || s.kernel == nil {
 		return nil, ErrAssembly
 	}
-	chosen, failure := pluginstate.Executions(s.preferences)
+	defaultMode, chosen, failure := pluginstate.ExecutionChoices(s.preferences)
 	crashes, err := pluginstate.Crashes(s.preferences)
 	failure = errors.Join(failure, err)
 	executions := make(map[string]NativeExecution)
@@ -104,7 +115,7 @@ func (s *Service) NativeExecutions(ctx context.Context, entries []pluginmanager.
 			continue
 		}
 		options, err := s.kernel.NativeExecutionOptions(ctx, core.NativeExecutionOptionsRequest{
-			Manifest: manifest, Isolable: s.nativeIsolable, Trial: s.nativeTrial, Crashes: crashes[id],
+			Manifest: manifest, Isolable: s.nativeIsolable, Default: defaultMode, Crashes: crashes[id],
 		})
 		if err != nil {
 			failure = errors.Join(failure, fmt.Errorf("native code of %s: %w", id, err))

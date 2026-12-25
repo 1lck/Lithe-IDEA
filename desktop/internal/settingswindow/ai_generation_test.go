@@ -8,6 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 func TestGenerationChoicesRoundTrip(t *testing.T) {
@@ -51,50 +52,38 @@ func containsSecretMarker(s string) bool {
 // cases the store can show it in: the first paint, a change by someone else, the keystrokes
 // whose saves the store has not shown yet, and the store catching up with them.
 func TestGenerationInstructionsSync(t *testing.T) {
-	var g generationInstructions
-	g.sync("a")
-	if g.text != "a" || g.waiting {
-		t.Fatalf("the first paint must show the stored value, got %+v", g)
+	var draft generationDraft
+	var current AIGenerationSettings
+	edit := func(revision uint64, text string) {
+		current.CustomInstructions = text
+		draft.sent(AIGenerationEdit{Revision: revision, CustomInstructions: true})
 	}
-	g.sync("b")
-	if g.text != "b" {
-		t.Fatalf("a change by someone else must replace the text, got %q", g.text)
+	publish := func(ack uint64, text, want string) {
+		t.Helper()
+		current = draft.merge(current, &Values{AIGeneration: AIGenerationSettings{CustomInstructions: text}, AIGenerationRevision: ack})
+		if current.CustomInstructions != want {
+			t.Fatalf("publication %q acknowledging %d displayed %q, want %q", text, ack, current.CustomInstructions, want)
+		}
 	}
-	g.text = "bc"
-	g.send()
-	g.sync("b")
-	if g.text != "bc" || !g.waiting {
-		t.Fatalf("a store that has not shown the save yet must not erase the typing, got %+v", g)
-	}
-	g.text = "bcd"
-	g.send()
-	g.sync("bc")
-	if g.text != "bcd" || !g.waiting {
-		t.Fatalf("the echo of an earlier keystroke must not erase the typing, got %+v", g)
-	}
-	g.sync("bcd")
-	if g.text != "bcd" || g.waiting {
-		t.Fatalf("the store showing the last save must end the wait, got %+v", g)
-	}
-	g.sync("x")
-	if g.text != "x" {
-		t.Fatalf("a change by someone else after the wait must replace the text, got %q", g.text)
-	}
-	// Typing the text away and back again leaves the store where it was, which must still
-	// end the wait.
-	g.text = "xy"
-	g.send()
-	g.text = "x"
-	g.send()
-	g.sync("x")
-	if g.waiting || g.text != "x" {
-		t.Fatalf("a save that matches the store must end the wait, got %+v", g)
-	}
+	publish(0, "a", "a")
+	publish(0, "b", "b")
+	edit(1, "bc")
+	publish(0, "b", "bc")
+	edit(2, "bcd")
+	publish(1, "bc", "bcd")
+	publish(2, "bcd", "bcd")
+	publish(2, "x", "x")
+	edit(3, "xy")
+	edit(4, "x")
+	publish(2, "x", "x")
+	publish(3, "xy", "x")
+	publish(4, "x", "x")
+	publish(4, "z", "z")
 }
 
 // generationInstructionsWindow opens Settings > AI with the published choices,
 // tall enough that the whole generation card is on screen.
-func generationInstructionsWindow(t *testing.T, initial AIGenerationSettings, write func(AIGenerationSettings)) *windowDriver {
+func generationInstructionsWindow(t *testing.T, initial AIGenerationSettings, write func(AIGenerationEdit)) *windowDriver {
 	t.Helper()
 	w := newWindow(NewController(Options{
 		SetAIGeneration: write,
@@ -128,8 +117,8 @@ func repaint(d *windowDriver) {
 func TestGenerationInstructionsFieldSavesWhatIsTyped(t *testing.T) {
 	stored := AIGenerationSettings{Provider: "claude", Language: "english", IncludeBody: true, CustomInstructions: "keep it short"}
 	var saves []AIGenerationSettings
-	d := generationInstructionsWindow(t, stored, func(value AIGenerationSettings) {
-		saves = append(saves, value)
+	d := generationInstructionsWindow(t, stored, func(edit AIGenerationEdit) {
+		saves = append(saves, edit.Apply(stored))
 	})
 	label := i18n.Shared(i18n.English, "desktop.commit.instructions")
 	d.until("the stored instructions in the field", func() bool { return d.has(label) && d.hit(label).Value == "keep it short" })
@@ -164,8 +153,8 @@ func TestGenerationInstructionsFieldSavesWhatIsTyped(t *testing.T) {
 func TestGenerationInstructionsSurviveTheStoreLagging(t *testing.T) {
 	stored := AIGenerationSettings{CustomInstructions: "keep it short"}
 	var saves []AIGenerationSettings
-	d := generationInstructionsWindow(t, stored, func(value AIGenerationSettings) {
-		saves = append(saves, value)
+	d := generationInstructionsWindow(t, stored, func(edit AIGenerationEdit) {
+		saves = append(saves, edit.Apply(stored))
 	})
 	label := i18n.Shared(i18n.English, "desktop.commit.instructions")
 	d.until("the stored instructions in the field", func() bool { return d.has(label) && d.hit(label).Value == "keep it short" })
@@ -185,19 +174,19 @@ func TestGenerationInstructionsSurviveTheStoreLagging(t *testing.T) {
 	if saves[1].CustomInstructions != typed+"!" {
 		t.Fatalf("second save = %+v", saves[1])
 	}
-	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[0]})
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[0], AIGenerationRevision: 1})
 	repaint(d)
 	if got := d.hit(label).Value; got != typed+"!" {
 		t.Fatalf("an older publication replaced the typing with %q", got)
 	}
-	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[1]})
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[1], AIGenerationRevision: 2})
 	repaint(d)
 	if got := d.hit(label).Value; got != typed+"!" {
 		t.Fatalf("the store catching up changed the field to %q", got)
 	}
 
 	stored.CustomInstructions = "from the commit panel"
-	d.w.ctrl.ValuesChanged(Values{AIGeneration: stored})
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: stored, AIGenerationRevision: 2})
 	d.until("the change made elsewhere in the field", func() bool { return d.hit(label).Value == "from the commit panel" })
 	if len(saves) != 2 {
 		t.Fatalf("taking in a change made elsewhere saved %+v", saves[2:])
@@ -217,7 +206,7 @@ func TestGenerationOffersAIManagementProviders(t *testing.T) {
 		{ID: "gemini", Name: "Gemini Only"},
 	}
 	w := newWindow(NewController(Options{
-		SetAIGeneration: func(value AIGenerationSettings) { saves = append(saves, value); stored = value },
+		SetAIGeneration: func(edit AIGenerationEdit) { stored = edit.Apply(stored); saves = append(saves, stored) },
 		AIProviders:     func(context.Context) []AIProviderStatus { return nil },
 		AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) {
 			return global, nil
@@ -249,7 +238,7 @@ func TestGenerationOffersAIManagementProviders(t *testing.T) {
 		t.Fatalf("switching to AI Management saved %+v", saves)
 	}
 	stored.Model = "smart"
-	w.ctrl.ValuesChanged(Values{AIGeneration: stored})
+	w.ctrl.ValuesChanged(Values{AIGeneration: stored, AIGenerationRevision: 1})
 	d.until("the chosen model", func() bool { return d.hit(model).Value == "Smart (smart)" })
 
 	d.click(en("desktop.settings.aiGeneration.manageProviders"))
@@ -279,7 +268,7 @@ func TestGenerationOffersAIManagementProviders(t *testing.T) {
 func TestGenerationGlobalNotes(t *testing.T) {
 	var saves []AIGenerationSettings
 	w := newWindow(NewController(Options{
-		SetAIGeneration:   func(value AIGenerationSettings) { saves = append(saves, value) },
+		SetAIGeneration:   func(edit AIGenerationEdit) { saves = append(saves, edit.Value) },
 		AIProviders:       func(context.Context) []AIProviderStatus { return nil },
 		AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) { return nil, nil },
 	}), Values{})
@@ -308,5 +297,40 @@ func TestGenerationKeepsAnUnavailableStoredProvider(t *testing.T) {
 	}
 	if _, ok := generationGlobalProvider("global:relay", global); ok {
 		t.Fatal("an unusable provider offers a model picker")
+	}
+}
+
+func TestGenerationInstructionsUndoBeforeAcknowledgement(t *testing.T) {
+	initial := AIGenerationSettings{CustomInstructions: "x"}
+	var saves []AIGenerationEdit
+	d := generationInstructionsWindow(t, initial, func(value AIGenerationEdit) {
+		saves = append(saves, value)
+	})
+	label := i18n.Shared(i18n.English, "desktop.commit.instructions")
+	d.until("the initial instructions", func() bool { return d.has(label) && d.hit(label).Value == "x" })
+	appendToInstructions(t, d, label, "x", "y")
+	d.until("the first edit", func() bool { return len(saves) == 1 })
+	d.key(gfx.KeyBackspace)
+	d.until("the undo", func() bool { return len(saves) == 2 })
+	if !saves[1].CustomInstructions || saves[1].Apply(saves[0].Value).CustomInstructions != "x" {
+		t.Fatalf("undo did not send the original text: %+v", saves[1])
+	}
+	repaint(d)
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: saves[0].Value, AIGenerationRevision: saves[0].Revision})
+	repaint(d)
+	if got := d.hit(label).Value; got != "x" {
+		t.Fatalf("older acknowledgement undid the user's reversion: %q", got)
+	}
+	d.click(en("desktop.settings.aiGeneration.includeBody"))
+	d.until("the body edit", func() bool { return len(saves) == 3 })
+	fresh := AIGenerationSettings{Provider: "claude", Language: "english", CustomInstructions: "external"}
+	if got := saves[2].Apply(fresh); got != (AIGenerationSettings{Provider: "claude", Language: "english", CustomInstructions: "external", IncludeBody: true}) {
+		t.Fatalf("body edit re-sent stale fields: %+v", got)
+	}
+	d.w.ctrl.ValuesChanged(Values{AIGeneration: fresh, AIGenerationRevision: saves[1].Revision})
+	repaint(d)
+	fresh.IncludeBody = true
+	if got := d.w.sess.values.AIGeneration; got != fresh {
+		t.Fatalf("publication lost a pending change: %+v, want %+v", got, fresh)
 	}
 }

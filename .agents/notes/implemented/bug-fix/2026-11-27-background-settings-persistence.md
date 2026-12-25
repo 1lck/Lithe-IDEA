@@ -21,6 +21,8 @@
 - 每个窗口保留上次接收的快照。保存时对比这份快照，把本次修改合入目录共享的 `appLatest`，并在 `appDirty` 记录每个字段最新的修改代次。写入者只合并这些字段，成功后只清除本次已写入的代次。文件丢失或损坏时，从最新的应用偏好和独立的编辑器偏好快照恢复。
 - 窗口在创建阶段就绑定目录下的设置快照、密钥存储和代理队列，首帧订阅时再开始监听。最后一个订阅者关闭时释放目录监听和主题运行时。若还有未订阅的窗口，它首次订阅时会重新创建监听并重置主题修订号。
 - 同一窗口的标签页共用界面线程，在下一次操作前同步设置。其他窗口收到唤醒后在各自线程更新。新增的可变字段必须在 `settings.clone` 和适用的设置页快照中复制，避免后台写入者或已打开的设置页持有可变引用。
+- AI 生成页只提交本次操作的控件，提供者与模型一同更新。工作台通过原有设置快照确认已处理的编辑序号。即使用户连按撤销回到原文，较早的回执也不会改写正在编辑的内容。
+- 原生插件运行方式和崩溃记录由插件服务单独保存。同目录的执行选项按提交顺序在后台写入。写入完成或目录监听发现变化时，已请求插件列表的窗口重新查询 Core，并忽略迟到的旧列表。
 - 外部修改由目录监控读取，跳过尚未保存的本地字段。主题选择由外观模块验证，后台任务在密钥迁移提交后才发布存储模式。发起迁移的标签页关闭后，任务仍能结束并释放同目录的迁移锁。跨窗口下载期间，当前下载继续使用原来的源，新选择由下一次下载使用。
 
 ## 考虑过的备选方案
@@ -42,6 +44,8 @@
 `TestAppSettingsPublicationCloseRetriesDirtyFields` 在写入失败后从仍持有旧设置的独立窗口保存尺寸，验证失败的字段一并写入。`TestAppSettingsPublicationKeyMigrationOutlivesOwner` 验证发起迁移的窗口关闭后，另一个窗口仍能正常使用新存储。
 
 `TestAppSettingsPublicationPropagatesAcrossTabsAndWindows`、`TestAppSettingsWatchReloadsExternalChangesAndPreservesThemOnSave` 和 `TestAppSettingsPublicationMergesIndependentPluginAndRepoChoices` 分别验证窗口间同步、外部写入和旧窗口的独立条目修改。`TestAppSettingsRecoveryKeepsEditorPreferences` 覆盖完整保存和仅保存尺寸时的配置恢复。`TestSettingsWindowValuesChangedUpdatesOpenWindow` 验证已打开的设置页接收更新时保留正在编辑的草稿。
+
+`TestAppSettingsPublicationMergesGenerationEdits` 和 `TestAppSettingsPublicationAppliesQueuedGenerationControls` 覆盖并发修改和延迟回调。`TestGenerationInstructionsUndoBeforeAcknowledgement` 在旧回执到达前撤销输入。`TestAppSettingsPublicationSharesNativeExecutionChoices` 覆盖双窗口和外部修改插件运行方式。`TestAppSettingsPublicationSerializesNativeExecutionWrites` 验证先提交的任务即使延迟执行，也不能覆盖后续选择。
 
 ## 适用范围
 

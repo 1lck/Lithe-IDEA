@@ -23,6 +23,8 @@ type editorPreferencesPublication struct {
 	watchDirty              atomic.Bool
 	watchReady              bool
 	recentRevision          atomic.Uint64
+	pluginExecutionRevision atomic.Uint64
+	pluginExecutionTail     <-chan struct{}
 	reading                 bool
 	readAgain               bool
 	providerKeySwitch       atomic.Bool

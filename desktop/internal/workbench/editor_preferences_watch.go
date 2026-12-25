@@ -65,6 +65,9 @@ func (a *App) drainEditorPreferencesWatch() {
 	changes := watch.Changes(nil)
 	initial := !state.watchReady
 	state.watchReady = !changes.Resync
+	if initial || changes.Resync || slices.Contains(changes.Names, pluginstate.ExecutionFileName) || slices.Contains(changes.Names, pluginstate.CrashesFileName) {
+		defer state.publishPluginExecutionChange()
+	}
 	if initial || changes.Resync || slices.Contains(changes.Names, pluginstate.FileName) {
 		// Look up live subscribers after releasing the publication lock.
 		defer state.reloadSingleFileThemes()
