@@ -80,6 +80,7 @@ type paneState struct {
 	chatLimit       int
 	folds           map[string]bool // what the user unfolded, or folded
 	markdown        map[string]*uimarkdown.State
+	monos           map[string]*monoText
 	blocks          []chatBlock
 	shown           []shownPicture // the pictures of the last paint, in order
 	blocksOf        uint64         // the items they are made of
@@ -118,6 +119,7 @@ func newPaneState(sessionID string) *paneState {
 		scrollToEnd:   true,
 		folds:         make(map[string]bool),
 		markdown:      make(map[string]*uimarkdown.State),
+		monos:         make(map[string]*monoText),
 		prompt:        promptUIState{editingIndex: -1, chosen: -1, checks: make(map[int]bool)},
 		termSessionID: sessionID,
 	}

@@ -359,35 +359,8 @@ func (a *App) renderCommand(p theme.Palette, sess core.Session, it core.ChatItem
 
 func (a *App) renderCommandOutput(p theme.Palette, ps *paneState, it core.ChatItem) {
 	ui.Column().MinWidth(0).MaxWidthPercent(100).Items(ui.Start).Gap(3.25).Children(func() {
-		a.renderOutput(p, ps, "out:"+it.ID, it.Text, p.MutedForeground)
+		a.renderPrinted(p, ps, "out:"+it.ID, it.Text)
 	})
-}
-
-// renderOutput draws what a program printed, the first lines of it when it is
-// long.
-func (a *App) renderOutput(p theme.Palette, ps *paneState, key, text string, ink gfx.Color) {
-	const shown = 12
-	text = untab(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n "))
-	long := strings.Count(text, "\n") >= shown || len(text) > 1500
-	open := ps.unfolded(key, false)
-	if long && !open {
-		lines := strings.SplitN(text, "\n", shown+1)
-		text = strings.Join(lines[:min(len(lines), shown)], "\n")
-		if r := []rune(text); len(r) > 1500 {
-			text = string(r[:1500])
-		}
-		text += "\n…"
-	}
-	ui.Column().MaxWidthPercent(100).MinWidth(0).Radius(8).Border(1, p.Border.WithAlpha(.6)).Background(p.Muted.WithAlpha(.4)).PadSides(6.5, 9.75, 6.5, 9.75).Children(func() {
-		ui.Wrap(text).FontSize(11.5).LineHeight(17.25).Mono().Color(ink)
-	})
-	if long {
-		more := i18n.T("herdr.chat.outputMore", "Show all")
-		if open {
-			more = i18n.T("herdr.chat.outputLess", "Show less")
-		}
-		renderMore(p, ps, key, more, open)
-	}
 }
 
 // renderMore is the link that unfolds the rest of key.

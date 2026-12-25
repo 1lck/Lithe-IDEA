@@ -191,6 +191,7 @@
   "lithe.terminal.external": "正在另一个终端里运行",
   "lithe.terminal.externalDetail": "在那边退出 {{name}}，就能在这里继续这段对话。",
   "lithe.terminal.starting": "正在启动 {{name}}…",
+  "lithe.tool.output": "输出",
   "phone.drawer.previous7Days": "过去 7 天",
   "sidebar.contextMenu.markAllRead": "全部标为已读"
 }

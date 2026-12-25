@@ -80,6 +80,29 @@ func (d *DemoStore) showEverything(id string) {
 	}
 }
 
+// showCommands gives a conversation commands with a long line, several lines and
+// more output than fits.
+func (d *DemoStore) showCommands(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	run := func(id string, second int, summary, command, result string) core.ChatItem {
+		it := call(id, second, "Bash", "", map[string]any{"command": command})
+		it.Tool.Summary, it.Tool.Result = summary, result
+		return it
+	}
+	d.chats[id] = []core.ChatItem{
+		at("u1", core.ItemUser, 0, "跑一下相关的测试，再把本地服务起起来。"),
+		run("b1", 10, "Read the relay client and find the retry loop",
+			`cd /Users/me/code/relay; sed -n 1,400p internal/client/reconnect_backoff.go; grep -n "time.Sleep" -r internal --include='*.go' | head -20`,
+			"package client\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"time\"\n)\n\n// backoff is how long to wait before try n.\nfunc backoff(n int) time.Duration {\n\treturn min(time.Second<<n, 30*time.Second)\n}\n\nfunc (c *Client) reconnect(ctx context.Context) error {\n\tfor n := 0; ; n++ {\n\t\tif err := c.dial(ctx); err == nil {\n\t\t\treturn nil\n\t\t}\n\t}\n}\ninternal/client/reconnect_backoff.go:19:\ttime.Sleep(backoff(n))"),
+		run("b2", 30, "Build old and new benchmark binaries in parallel",
+			"T=$(mktemp -d); echo \"$T\" > /tmp/bench-dir\ngit worktree add -q --detach \"$T/base\" origin/main\n(go test -c -o \"$T/new.test\" ./client && echo new built) &\n(cd \"$T/base\" && go test -c -o \"$T/old.test\" ./client && echo old built) &\nwait # for both\nif [ -f \"$T/new.test\" ]; then \"$T/new.test\" -test.count=1 2>&1 | tail -5; fi",
+			"new built\nold built\nok  \tgithub.com/me/relay/client\t0.523s"),
+		run("b3", 50, "Start the dev server", "pnpm dev --port 5173", "  VITE v7.1  ready in 412 ms\n\n  Local:   http://localhost:5173/\n  Network: http://10.0.0.111:5173/"),
+		at("a1", core.ItemAssistant, 60, "测试都过了，本地服务在 5173 端口。"),
+	}
+}
+
 // TestCaptureHerdrScreenshots renders Retina (2x) full-window PNG snapshots of
 // the Herdr Viva UI in Light, Dark, SoftDark, Expanded Diff, and Terminal views
 // when HERDR_SCREENSHOT_DIR is set (run with `go test -tags vivahead -run TestCaptureHerdrScreenshots`).
@@ -185,6 +208,15 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 				setup(app)
 			})
 		}
+		capture("zh-commands-"+name+".png", mode, func(app *App, _ *headless.Session) {
+			const id = "s-omp-hosts"
+			app.Backend().(*DemoStore).showCommands(id)
+			app.SelectSession(id)
+			ps := app.pane(id)
+			for _, key := range []string{"steps:b1", "tool:b1", "tool:b2", "tool:b3"} {
+				ps.folds[key] = true
+			}
+		})
 		for part, open := range map[string]string{"": "", "-large": "打开alma-herdr-dark.png"} {
 			capture("zh-pictures"+part+"-"+name+".png", mode, func(app *App, sess *headless.Session) {
 				const id = "s-omp-hosts"

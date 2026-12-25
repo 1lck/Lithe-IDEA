@@ -105,7 +105,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 					})
 					continue
 				}
-				a.renderTool(p, ps, it.Tool, width-railInset)
+				a.renderTool(p, ps, it.Tool)
 			}
 		})
 	})
@@ -141,7 +141,7 @@ func (a *App) renderThinking(p theme.Palette, ps *paneState, it core.ChatItem, t
 
 // renderTool draws a call as a line: what it is, the gist of it and how it went.
 // Its detail unfolds under the name.
-func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall, width float32) {
+func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall) {
 	key := "tool:" + t.ID
 	open := ps.unfolded(key, false)
 	gist := cleanSingleLine(transcript.ToolGist(t))
@@ -167,7 +167,7 @@ func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall, width
 		}
 		if open {
 			ui.Column().FillWidth().MinWidth(0).PadSides(3, toolPadX, 6, toolIndent).Gap(8.125).Children(func() {
-				a.renderToolDetail(p, ps, t, width-toolIndent-toolPadX)
+				a.renderToolDetail(p, ps, t)
 			})
 		}
 		a.renderStrip(p, ps, []*core.ToolCall{t}, 3, toolPadX, 6, toolIndent)
@@ -186,7 +186,7 @@ func renderToolStatus(p theme.Palette, t *core.ToolCall) {
 }
 
 // renderToolDetail draws what a call was given and what it gave back.
-func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall, width float32) {
+func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall) {
 	d := transcript.ExtractToolDetail(t)
 	if d.Code == "" && len(t.Input) == 0 {
 		d.Code, d.Language, d.Fields = t.Command, "bash", t.Fields
@@ -198,7 +198,7 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall,
 			a.renderDiff(p, ps, t.ID+"/"+strconv.Itoa(i), diff)
 		}
 	case strings.TrimSpace(d.Code) != "":
-		a.renderCode(p, ps, t.ID, d.Code, d.Language, width)
+		a.renderCode(p, ps, t.ID, d.Code, d.Language)
 	case len(d.Todos) > 0:
 		renderTodos(p, d.Todos)
 	case len(d.Fields) > 0:
@@ -212,19 +212,8 @@ func (a *App) renderToolDetail(p theme.Palette, ps *paneState, t *core.ToolCall,
 		if t.IsError {
 			ink = p.Destructive
 		}
-		ui.Column().FillWidth().MinWidth(0).Items(ui.Start).Gap(3.25).Children(func() {
-			a.renderOutput(p, ps, "result:"+t.ID, t.Result, ink)
-		})
+		a.renderResult(p, ps, "result:"+t.ID, t.Result, ink)
 	}
-}
-
-// renderCode draws code as the block of a reply does.
-func (a *App) renderCode(p theme.Palette, ps *paneState, key, code, language string, width float32) {
-	fence := "```"
-	for strings.Contains(code, fence) {
-		fence += "`"
-	}
-	a.renderMarkdown(p, ps, "code:"+key, fence+language+"\n"+strings.TrimRight(code, "\n")+"\n"+fence, width, true)
 }
 
 func renderTodos(p theme.Palette, todos []core.TodoItem) {
