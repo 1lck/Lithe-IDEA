@@ -74,6 +74,7 @@ type promptUIState struct {
 type paneState struct {
 	scroller        messagescroller.State
 	scrollToEnd     bool    // keep the newest message in view; off once the reader scrolls away
+	followed        bool    // the same when the chat was last drawn
 	settleFrames    int     // paints left until the layout of new content is known
 	revealY         float32 // offset that puts a just unfolded row at the top; 0 for none
 	anchorHeight    float32 // content height before older messages were put above it
@@ -91,6 +92,7 @@ type paneState struct {
 	queuedIDs       string
 	prompt          promptUIState
 	dismissedLimit  string // the usage limit whose card was put away
+	rail            railState
 	draft           string
 	attachedFiles   []string
 	focus           bool // the message box has to take the keyboard
@@ -125,6 +127,12 @@ func newPaneState(sessionID string) *paneState {
 		termSessionID: sessionID,
 	}
 	ps.scroller.OnScroll = func(offset float32) {
+		// The end that was asked for is reported as well, once it is known where
+		// that is; no one scrolled then.
+		if ps.followed && offset >= ps.scroller.ContentHeight()-ps.scroller.ViewportHeight()-1 {
+			return
+		}
+		ps.rail.letGo()
 		ps.scroller.Offset = offset
 		ps.scrollToEnd = offset >= ps.scroller.ContentHeight()-ps.scroller.ViewportHeight()-4
 	}
@@ -440,6 +448,9 @@ func (a *App) handleGlobalScroll(ev gfx.ScrollEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	ps := a.pane(sess.ID)
+	if ps.rail.wheel(ev) {
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if ps.scroller.Contains(ev.X, ev.Y) {
 		return ps.scroller.Wheel(ev)
 	}

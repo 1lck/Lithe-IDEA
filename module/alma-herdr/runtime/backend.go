@@ -50,6 +50,7 @@ type sessionState struct {
 	lastSugg     string
 	lastTermCopy core.TerminalSnapshot
 
+	turns     transcript.Turns
 	said      *core.UsageLimit // the limit the transcript ends at
 	resume    resumeState
 	history   historyEntry
@@ -1018,6 +1019,21 @@ func (b *LiveBackend) LoadOlder(sessionID string, beforeIndex int, limit int) co
 		Total:    total,
 		HasOlder: start > 0 || st.hasOlder,
 	}
+}
+
+// Turns lists every turn of a conversation, also those that are not loaded. The
+// first time takes as long as reading its transcript.
+func (b *LiveBackend) Turns(sessionID string) []core.ChatTurn {
+	b.mu.RLock()
+	st, ok := b.sessions[sessionID]
+	if !ok || st.reader == nil {
+		b.mu.RUnlock()
+		return nil
+	}
+	reader := st.reader
+	b.mu.RUnlock()
+	turns, _ := st.turns.Read(reader) // without a transcript there are none
+	return turns
 }
 
 // Terminal returns the latest VT100 terminal snapshot for sessionID.

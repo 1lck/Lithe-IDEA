@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,6 +101,28 @@ func (d *DemoStore) showCommands(id string) {
 			"new built\nold built\nok  \tgithub.com/me/relay/client\t0.523s"),
 		run("b3", 50, "Start the dev server", "pnpm dev --port 5173", "  VITE v7.1  ready in 412 ms\n\n  Local:   http://localhost:5173/\n  Network: http://10.0.0.111:5173/"),
 		at("a1", core.ItemAssistant, 60, "测试都过了，本地服务在 5173 端口。"),
+	}
+}
+
+// showTurns gives a conversation enough turns for the rail beside it.
+func (d *DemoStore) showTurns(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.chats[id] = nil
+	for i, turn := range [][2]string{
+		{"主机列表现在是一个 600 行的组件，帮我看看怎么拆。", "可以拆成三层：\n\n1. `HostsList` 只管分组和滚动\n2. `HostRow` 画一行\n3. `useHosts` 取数据、排序"},
+		{"先拆 HostRow。", "`HostRow` 已经单独成文件，状态点、名称和延迟都在里面，列表只传一个 `host`。"},
+		{"空状态也要有。", "没有主机时显示一句说明和「添加主机」按钮；搜索没有结果时只显示说明。"},
+		{"延迟超过 200ms 的标成黄色，断开的标成灰色。", "**加好了**：颜色放在 `hostTone()` 里，行和详情页共用。\n\n| 状态 | 颜色 |\n| --- | --- |\n| 200ms 以内 | 绿 |\n| 超过 200ms | 黄 |\n| 断开 | 灰 |"},
+		{"排序呢？", "在线的在前，其次按最近使用的时间。"},
+		{"键盘能不能上下选？", "可以了：上下键移动，回车连接，`Esc` 回到搜索框。"},
+		{"跑一下测试。", "42 个用例全部通过，新加的 6 个覆盖排序和空状态。"},
+		{"再看一眼深色主题。", "灰色的点在深色底上太暗，改用了 `muted-foreground`。"},
+		{"列表很长的时候滚动会卡。", "一次画了全部 800 行。现在只画看得见的，滚动时一帧 2 毫秒左右。"},
+		{"好，提交吧。", "已提交到 `hosts-list` 分支，分成三个提交：拆组件、空状态、长列表。"},
+		{"顺便更新一下文档。", "`docs/hosts.md` 补上了键盘操作和颜色的含义。"},
+	} {
+		d.chats[id] = append(d.chats[id], at(fmt.Sprint("u", i), core.ItemUser, i*100, turn[0]), at(fmt.Sprint("a", i), core.ItemAssistant, i*100+60, turn[1]))
 	}
 }
 
@@ -216,6 +239,22 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 			for _, key := range []string{"steps:b1", "tool:b1", "tool:b2", "tool:b3"} {
 				ps.folds[key] = true
 			}
+		})
+		capture("zh-rail-"+name+".png", mode, func(app *App, sess *headless.Session) {
+			const id = "s-omp-hosts"
+			app.Backend().(*DemoStore).showTurns(id)
+			app.SelectSession(id)
+			settle(t, sess)
+			if err := sess.ClickLabel("键盘能不能上下选？"); err != nil {
+				t.Fatal(err)
+			}
+			settle(t, sess)
+			for _, hit := range sess.Snapshot().Hits {
+				if strings.HasPrefix(hit.Label, "延迟超过") {
+					rest(t, sess, hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2)
+				}
+			}
+			settle(t, sess)
 		})
 		capture("zh-limit-"+name+".png", mode, func(app *App, sess *headless.Session) {
 			store := app.Backend().(*DemoStore)

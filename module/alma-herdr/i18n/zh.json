@@ -177,6 +177,7 @@
   "herdr.subagent.title": "子 Agent",
   "lithe.chat.empty": "和 {{name}} 开始一段对话",
   "lithe.chat.notLogged": "对话记录里没有这条。如果有回答，会在终端里",
+  "lithe.chat.turn": "消息",
   "lithe.chat.waiting": "等待发送",
   "lithe.complete.files": "文件",
   "lithe.composer.external": "正在另一个程序里运行，这里只能查看",

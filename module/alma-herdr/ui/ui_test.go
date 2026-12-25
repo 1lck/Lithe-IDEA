@@ -167,9 +167,7 @@ func TestStepsGroupExpandAndFramelessDiffNoRawJSON(t *testing.T) {
 	ps.scrollToEnd = false
 	app.ExpandStepGroup("s-claude-relay", "c1-th1", true)
 	app.ExpandToolCall("s-claude-relay", "tc-c1-read", true)
-	if err := sess.Frame(); err != nil {
-		t.Fatalf("Frame: %v", err)
-	}
+	settle(t, sess)
 	if !sess.HasText("file_path") || !sess.HasText("1–184") {
 		t.Fatal("expanded Read tool should render human-readable key-value fields")
 	}

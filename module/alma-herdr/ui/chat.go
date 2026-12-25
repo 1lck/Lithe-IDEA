@@ -55,12 +55,20 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	if newest != ps.lastMessageSeen {
 		ps.lastMessageSeen = newest
 		ps.settleFrames = 3
+		if ps.scrollToEnd {
+			ps.rail.pin = ""
+		}
 	}
 
 	// A readable measure, centered where there is more room.
 	pad := float32(24)
 	if a.narrow() {
 		pad = 12
+	}
+	rail := a.railShown(page)
+	if rail {
+		a.buildRail(ps, sess, page)
+		pad = 34 // so that no message is under the marks
 	}
 	contentW := min(max(a.chatWidth-2*pad, 200), 780)
 
@@ -76,6 +84,8 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 		}
 	} else if ps.scrollToEnd {
 		ps.scroller.Offset = pastEnd
+	} else {
+		ps.rail.glide(ps, end)
 	}
 	if ps.settleFrames > 0 {
 		ps.settleFrames--
@@ -83,7 +93,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	}
 
 	ps.scroller.Content = func() {
-		ps.hoverTurn, ps.shown = -1, ps.shown[:0]
+		ps.hoverTurn, ps.shown, ps.rail.marks = -1, ps.shown[:0], ps.rail.marks[:0]
 		ui.Column().FillWidth().Items(ui.Center).PadSides(19.5, pad, 1.5, pad).Children(func() {
 			ui.Column().FillWidth().MaxWidth(780).MinWidth(0).Children(func() {
 				if page.HasOlder {
@@ -111,10 +121,17 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	ui.Column().Basis(0).Grow(1).FillWidth().Clip().Children(func() {
 		ui.Column().FillWidth().Basis(0).Grow(1).MinHeight(0).Children(func() {
 			messagescroller.View("Conversation", &ps.scroller).FillWidth().Basis(0).Grow(1).Clip()
+			if ps.followed && !ps.scrollToEnd {
+				ui.Canvas().RequestFrame() // the view leaves the end one frame later
+			}
+			ps.followed = ps.scrollToEnd
 			above := float32(0)
 			if !ps.scrollToEnd && ps.scroller.CanLater() {
 				a.renderToBottom(p, ps, working)
 				above = 34
+			}
+			if rail {
+				a.renderRail(p, ps, sess, max(4, min(13, (a.chatWidth-contentW)/2-railTrack-4)))
 			}
 			a.renderNotice(p, above)
 		})

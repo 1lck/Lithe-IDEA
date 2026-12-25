@@ -86,6 +86,16 @@ type ChatPage struct {
 	HasOlder bool       `json:"has_older,omitempty"`
 }
 
+// ChatTurn is a message of the user with what the agent replied to it, both cut
+// where they are long.
+type ChatTurn struct {
+	ID    string // of the message, or of the first reply when the message is not known
+	Title string // the message; empty when it is not known
+	Body  string
+	// Length is that of the whole turn, in bytes.
+	Length int
+}
+
 // QueuedMessage is a user prompt queued behind an in-flight turn.
 type QueuedMessage struct {
 	ID   string `json:"id"`

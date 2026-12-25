@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"alma-herdr/core"
+	"alma-herdr/transcript"
 )
 
 // DemoStore is a rich, live-interactive in-memory core.Backend pre-populated
@@ -926,6 +927,13 @@ func (d *DemoStore) LoadOlder(sessionID string, beforeIndex int, limit int) core
 		Total:    len(all),
 		HasOlder: start > 0,
 	}
+}
+
+// Turns lists every turn of a conversation.
+func (d *DemoStore) Turns(sessionID string) []core.ChatTurn {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return transcript.AddTurns(nil, d.chats[sessionID])
 }
 
 func (d *DemoStore) Terminal(sessionID string) core.TerminalSnapshot {

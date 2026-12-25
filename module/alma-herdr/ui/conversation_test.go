@@ -45,7 +45,10 @@ func (b *scriptedBackend) Session(id string) (core.Session, bool) {
 
 func (b *scriptedBackend) ChatPage(_ string, limit int) core.ChatPage {
 	have := b.items[b.loaded:]
-	start := max(0, len(have)-limit)
+	start := 0
+	if limit > 0 {
+		start = max(0, len(have)-limit)
+	}
 	return core.ChatPage{Items: have[start:], Start: start, End: len(have), Total: len(have), HasOlder: start > 0 || b.loaded > 0}
 }
 
