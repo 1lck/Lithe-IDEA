@@ -275,7 +275,7 @@ func installKeymapImportFixture(t *testing.T, cfg keymapImportFixtureConfig) (*S
 	t.Cleanup(func() { service.DetachWorkspaces()() })
 
 	installed := filepath.Join(plugins, keymapImportFixturePlugin, "1.0.0")
-	state := pluginpkg.VersionStateRoot(plugins, keymapImportFixturePlugin, "1.0.0")
+	state := pluginpkg.DataRoot(plugins, keymapImportFixturePlugin)
 	for _, dir := range []string{installed, state} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
