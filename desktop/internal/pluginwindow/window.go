@@ -31,6 +31,8 @@ type Look struct {
 	Palette pluginview.Palette
 	// Background is the ground of the body and TitleBar that of the strip above it.
 	Background, TitleBar gfx.Color
+	// Plugin is what the plugins' processes are told of the look.
+	Plugin pluginview.ProcessTheme
 }
 
 // Backend reaches the plugins' backends of one project tab. Values are compared with ==.
@@ -264,6 +266,7 @@ func (w *window) connect() {
 		Wake:    w.inv.Invalidate, Post: w.post,
 		Go:        func(work func()) { w.ctrl.work.Go(work) },
 		Dark:      func() bool { return w.look.Palette.Dark },
+		Theme:     func() pluginview.ProcessTheme { return w.look.Plugin },
 		Failed:    func(err error) { w.ctrl.opts.ViewFailed(w.ctx, err) },
 		Closed:    func() { w.win.Close() },
 		Autofocus: true,

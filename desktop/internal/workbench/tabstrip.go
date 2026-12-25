@@ -662,7 +662,7 @@ func (a *App) tabLabel(t shownTab) string {
 	case t.agent != nil:
 		return t.agent.Title()
 	case t.pluginView != nil:
-		return t.pluginView.title
+		return t.pluginView.label()
 	}
 	return a.terminalTabTitle(t.term)
 }

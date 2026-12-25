@@ -1,9 +1,10 @@
 // Package processguesttest is a plugin for tests that draws a window in a process of its own, as
 // ui.toolWindows and ui.windows with a processView do: the test binary started once more. What it
-// draws is made up, a palette of named colors.
+// draws is made up, a palette of named colors, in the colors Lithe tells it.
 package processguesttest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,15 +95,32 @@ func show(rows int) error {
 	guest := remote.NewGuest()
 	guest.Show(conn, func(application *app.Application, window *remote.Window) error {
 		p := palette{window: window, colors: colors(rows)}
-		page := ui.NewPage(ui.PageConfig{View: p.view, Theme: &p.theme, Background: &p.theme.Background})
+		wakes := new(app.Invalidator)
+		page := ui.NewPage(ui.PageConfig{View: p.view, Theme: &p.theme, Background: &p.theme.Background, Invalidator: wakes})
+		window.OnMessage(func(data []byte) {
+			var message struct {
+				Type  string
+				Theme struct{ Colors map[string]string }
+			}
+			if err := json.Unmarshal(data, &message); err != nil {
+				fmt.Fprintln(os.Stderr, "process guest:", err)
+			} else if message.Type == "theme" {
+				p.host = message.Theme.Colors
+				wakes.Invalidate()
+			}
+		})
 		// i18n-exempt: example: the title of the made-up plugin
-		config := desktop.Configure(page, app.Config{Title: "Palette", OnClosed: application.Quit})
+		config := desktop.Configure(page, app.Config{Title: "Palette", Invalidator: wakes, OnClosed: application.Quit})
 		paint := config.Paint
 		config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 			p.theme = ui.LightTheme()
 			if app.SystemAppearance() == app.AppearanceDark {
 				p.theme = ui.DarkTheme()
 			}
+			p.follow("ui.editor", &p.theme.Background)
+			p.follow("ui.text", &p.theme.Foreground)
+			p.follow("ui.subtle", &p.theme.MutedForeground)
+			p.follow("ui.border", &p.theme.Border)
 			p.theme.Metrics = p.theme.Metrics.WithDensity(gfx.DensityCompact)
 			// A test reads a menu as soon as it is there.
 			p.theme.Transition.Duration = 0
@@ -136,6 +154,17 @@ type palette struct {
 	query  string
 	menu   bool
 	sorted int
+	// host are the colors Lithe draws with, by their IDs.
+	host map[string]string
+}
+
+// follow takes the opaque color id of Lithe, if it told one.
+func (p *palette) follow(id string, color *gfx.Color) {
+	if hex, ok := strings.CutPrefix(p.host[id], "#"); ok && len(hex) == 6 {
+		if value, err := strconv.ParseUint(hex, 16, 32); err == nil {
+			*color = gfx.RGB24(uint32(value))
+		}
+	}
 }
 
 func (p *palette) view() {
