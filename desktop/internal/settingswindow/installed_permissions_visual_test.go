@@ -70,6 +70,10 @@ func TestVisualTerminalPermissions(t *testing.T) {
 	capturePermissionReview(t, "terminal", []string{"ui.contribute", "terminal.create", "terminal.provide"})
 }
 
+func TestVisualWorkspacePermissions(t *testing.T) {
+	capturePermissionReview(t, "workspace", []string{"window.openSettings", "workspace.openFolder", "workspace.requestTrust", "settings.watch"})
+}
+
 func capturePermissionReview(t *testing.T, group string, permissions []string) {
 	t.Helper()
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
