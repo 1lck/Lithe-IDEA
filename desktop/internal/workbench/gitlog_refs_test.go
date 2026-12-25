@@ -166,6 +166,7 @@ func TestLogRefRowsNestedPublication(t *testing.T) {
 	p.nested.logRepo = "a"
 	p.nested.showColors, p.nested.slots = true, map[string]int{"b": 1}
 	a := &App{project: p, kernel: k, text: i18n.For(i18n.English), now: time.Now}
+	a.chat = a.newAgentChat()
 	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 	// Keep preferences unchanged while the result lands, so the only reason
 	// for a rebuild is the nested reference publication, not a preference read.

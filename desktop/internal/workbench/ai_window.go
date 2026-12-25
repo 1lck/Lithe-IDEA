@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
@@ -69,7 +70,7 @@ func (s aiWindowSource) RefreshExchangeRates(ctx context.Context, pluginID, agen
 
 func (s aiWindowSource) Export(ctx context.Context, query agents.ExportQuery) (agents.Exported, error) {
 	exported, err := s.Source.Export(ctx, query)
-	if err == nil || s.ensure == nil || !isAgentBackendUnavailable(err) {
+	if err == nil || s.ensure == nil || !agentchat.BackendUnavailable(err) {
 		return exported, err
 	}
 	pluginID, agentID, ok := strings.Cut(query.Agent, "/")
@@ -134,12 +135,11 @@ func (a *App) newAIWindow() *aiwindow.Controller {
 		},
 		SyncRecords: func() {
 			a.post(func(a *App) {
-				a.agentsView.recordSync.requested = true
-				a.syncAgentRecords(true)
+				a.chat.RefreshRecords()
 			})
 		},
 		OnActivate: func() {
-			a.post(func(a *App) { a.resumeAgentRecordSync() })
+			a.post(func(a *App) { a.chat.ResumeRecordSync() })
 		},
 		Resume: func(resume aiwindow.Resume) {
 			a.post(func(a *App) { a.resumeFromAIWindow(resume) })
@@ -202,7 +202,7 @@ func (a *App) openAIWindowNow(page aiwindow.Page) error {
 		if err := a.aiWindowOpen(page); err != nil {
 			return err
 		}
-		a.syncAgentRecords(false)
+		a.chat.SyncRecords()
 		return nil
 	}
 	if a.application == nil {
@@ -211,7 +211,7 @@ func (a *App) openAIWindowNow(page aiwindow.Page) error {
 	if err := a.aiWindow.Open(a.application, page); err != nil {
 		return err
 	}
-	a.syncAgentRecords(false)
+	a.chat.SyncRecords()
 	return nil
 }
 
@@ -221,10 +221,10 @@ func (a *App) publishAIWindowAgents() {
 	if a.aiAgents == nil {
 		return
 	}
-	catalog := a.agentsView.catalog
+	catalog := a.chat.Catalog()
 	list := make([]aiwindow.Agent, 0, len(catalog))
 	for _, agent := range catalog {
-		light, dark := a.agentIcons(agent.Key())
+		light, dark := a.agentIcons(agent)
 		entry := aiwindow.Agent{
 			Key:       agent.Key(),
 			PluginID:  agent.PluginID,
@@ -279,15 +279,13 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 			return
 		}
 		shown.showMainWindow()
-		shown.queueResumePrompt(resume)
-		shown.resumeRecorded(shown.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
+		shown.chat.Resume(shown.project.chatProject(), resume)
 		return
 	}
 	if open := s.showing(resume.Cwd); open != nil {
 		s.activate(open)
 		open.showMainWindow()
-		open.queueResumePrompt(resume)
-		open.resumeRecorded(open.project, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
+		open.chat.Resume(open.project.chatProject(), resume)
 		return
 	}
 	shown.showMainWindow()
@@ -295,7 +293,7 @@ func (a *App) resumeFromAIWindow(resume aiwindow.Resume) {
 		// A folder that is gone opens no tab; the viewer the message was typed under keeps it.
 		shown.operationRejected("agents_resume", "folder_missing")
 		shown.notifyError(shown.text.Errors.FolderMissing(resume.Cwd))
-		shown.releaseResumeViewer(resume.PluginID, resume.AgentID, resume.SessionID)
+		shown.chat.ReleaseViewer(resume.PluginID, resume.AgentID, resume.SessionID)
 		return
 	}
 	if shown.project == nil || s == nil {
@@ -326,10 +324,10 @@ func (a *App) viewFromAIWindow(view aiwindow.View) {
 	}
 	tab.showMainWindow()
 	if view.Hit != nil {
-		tab.openHistoryHitInEditor(tab.project, *view.Hit)
+		tab.chat.OpenHit(tab.project.chatProject(), *view.Hit)
 		return
 	}
-	tab.openHistoryInEditor(tab.project, view.Session)
+	tab.chat.OpenRecord(tab.project.chatProject(), view.Session)
 }
 
 // openSessionSettingsFromAIWindow opens the settings page where the user allows an agent's plugin
@@ -350,13 +348,12 @@ func (a *App) resumePendingAgent(p *project) {
 		a.pendingResume = pendingAgentResume{}
 		return
 	}
-	if !a.agentsView.configured {
+	if !a.chat.Configured() {
 		// applyAgentCatalog tries again.
 		return
 	}
 	a.pendingResume = pendingAgentResume{}
-	a.queueResumePrompt(resume)
-	a.resumeRecorded(p, resume.PluginID, resume.AgentID, resume.SessionID, resume.InEditor)
+	a.chat.Resume(p.chatProject(), resume)
 }
 
 // publishSharedText hands the log and AI management windows the catalog and the language this

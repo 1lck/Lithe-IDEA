@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -221,8 +222,8 @@ func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, dec
 		if !ok {
 			return true
 		}
-		_, err = s.app.resolveAgentTool(ctx, "", pluginID, tool)
-		return !agentToolMissing(err)
+		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, tool)
+		return !agentchat.ToolMissing(err)
 	case "debugAdapter":
 		lookup := s.app.installedCommands().Lookup(pluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
 		_, err = pluginhost.ResolveCommand(commands, lookup)

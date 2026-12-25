@@ -16,9 +16,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
@@ -47,13 +45,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -735,6 +736,9 @@ type project struct {
 	// remote is set when the project's folder is on an SSH host (remote_workspace.go); root is
 	// then the workspace's local placeholder, which the local file system cannot open.
 	remote *remoteProject
+	// chat is the project as the Agent conversations know it, made when they first ask for it
+	// (agent_chat.go).
+	chat *agentchat.Project
 	// ctx ends when the project closes, which stops its kernel calls.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -1064,10 +1068,14 @@ type App struct {
 	pluginServerMu sync.Mutex
 	// aiKernel runs AI generation (ai_generation.go), nil when the window was built without one.
 	aiKernel ai.Kernel
-	// agentKernel runs agent sessions and records (agents.go), nil when the window was built
-	// without one; agentsView is the Agent tool window's state.
+	// agentKernel runs agent sessions and records, nil when the window was built without one;
+	// chat is the conversations with them (agent_chat.go).
 	agentKernel *agents.Client
-	agentsView  agentsState
+	chat        *agentchat.Chat
+	// agentPlugins are the plugins the last configuration found agents in, and agentsRejected
+	// the ones Core refused (agent_catalog.go).
+	agentPlugins   []pluginservice.AgentPlugin
+	agentsRejected []agents.Rejected
 	// agentSettingsState is what the Agents settings page reads from its own thread
 	// (settings_agents.go).
 	agentSettingsState agentSettingsBridge
@@ -1436,6 +1444,7 @@ func New(options Options) *App {
 		a.aiWindow = a.newAIWindow()
 		a.pluginWindows = a.newPluginWindows()
 	}
+	a.chat = a.newAgentChat()
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
 	if options.Logs != nil && options.first == nil {
@@ -2404,7 +2413,7 @@ func (a *App) disposeProject(p *project) {
 	}
 	a.cancelPrompts()
 	a.ideAPIDisable(p)
-	a.closeAgentSessions(p)
+	a.chat.CloseProject()
 	if p.remote == nil {
 		finishLog := a.prepareLogClose(p, gitTimeout)
 		if finishLog != nil {

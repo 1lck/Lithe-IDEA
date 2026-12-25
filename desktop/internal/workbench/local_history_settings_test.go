@@ -21,6 +21,7 @@ func TestLocalHistoryClearKeepsOnlyWritesRequestedAfterIt(t *testing.T) {
 		p := &project{root: t.TempDir(), ctx: t.Context()}
 		k := &testKernel{Client: core.NewClient()}
 		a := &App{project: p, kernel: k, store: store.At(t.TempDir())}
+		a.chat = a.newAgentChat()
 		a.toolchainRoot.Store(&p.root)
 		release := make(chan struct{})
 		a.localHistoryJob(p, func(ctx context.Context, kernel localHistoryKernel, root, storage string, policy core.HistoryPolicy) error {
@@ -74,6 +75,7 @@ func TestLocalHistoryRenameAndDeleteShareWriteOrder(t *testing.T) {
 		p := &project{root: t.TempDir(), ctx: t.Context()}
 		k := &testKernel{Client: core.NewClient()}
 		a := &App{project: p, kernel: k, store: store.At(t.TempDir())}
+		a.chat = a.newAgentChat()
 		storage, _ := a.localHistoryDirectory(p.root)
 		entry, err := k.RecordHistory(t.Context(), p.root, storage, "note.txt", "saved", "first", historyByUser, core.HistoryPolicy{})
 		if err != nil {

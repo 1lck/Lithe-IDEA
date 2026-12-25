@@ -170,7 +170,7 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 		return a.tabLabel(tab), a.tabIcon(tab), true
 	}
 	if id, ok := memberAgent(member); ok {
-		if conversation := a.agentsView.tabConversation(id); conversation != nil {
+		if conversation := a.chat.TabConversation(id); conversation != nil {
 			tab := shownTab{agent: conversation}
 			return a.tabLabel(tab), a.tabIcon(tab), true
 		}

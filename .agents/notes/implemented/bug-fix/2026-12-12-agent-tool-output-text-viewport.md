@@ -12,7 +12,7 @@ Agent 工具卡是用来读日志的，不是用来选择列表选项的。工�
 
 ## 决策
 
-`desktop/internal/workbench/agents_chat_view.go` 用 `ui/textview` 显示输出，让它负责绘制可见文本、滚动和字符级选择。默认跟随末尾；用户向前阅读时由滚动容器解除跟随，不在每次收到输出时强制跳回末尾。对话的外层列表不变。
+`desktop/internal/agentchat/agents_chat_view.go` 用 `ui/textview` 显示输出，让它负责绘制可见文本、滚动和字符级选择。默认跟随末尾；用户向前阅读时由滚动容器解除跟随，不在每次收到输出时强制跳回末尾。对话的外层列表不变。
 
 权限卡的命令也使用只读文本视图，但用户需要先看命令开头，不能像日志一样跟随末尾。按请求区分滚动位置，只让命令本身滚动。窄侧栏中标题和按钮都会换行，固定 120 点的预览会把拒绝按钮挤出短窗口；改为按页面高度限制完整行数，代价是短窗口一次能读的行数更少。
 
@@ -33,4 +33,4 @@ Agent 工具卡是用来读日志的，不是用来选择列表选项的。工�
 
 ## 适用范围
 
-`desktop/internal/workbench/agents.go`、`desktop/internal/workbench/agents_chat_view.go`、`desktop/internal/workbench/agents_view.go`、`desktop/internal/workbench/agents_diff_test.go` 与 `desktop/internal/workbench/agents_permission_long_command_test.go`。
+`desktop/internal/agentchat/agents.go`、`desktop/internal/agentchat/agents_chat_view.go`、`desktop/internal/agentchat/agents_view.go`、`desktop/internal/agentchat/agents_diff_test.go` 与 `desktop/internal/agentchat/agents_permission_long_command_test.go`。

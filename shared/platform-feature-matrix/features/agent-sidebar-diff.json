@@ -10,24 +10,24 @@
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/agents_sidebar_diff_view.go",
-      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+      "desktop/internal/agentchat/agents_sidebar_diff_view.go",
+      "desktop/internal/agentchat/agents_sidebar_diff_test.go"
     ]
   },
   "windows": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/agents_sidebar_diff_view.go",
-      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+      "desktop/internal/agentchat/agents_sidebar_diff_view.go",
+      "desktop/internal/agentchat/agents_sidebar_diff_test.go"
     ]
   },
   "linux": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
-      "desktop/internal/workbench/agents_sidebar_diff_view.go",
-      "desktop/internal/workbench/agents_sidebar_diff_test.go"
+      "desktop/internal/agentchat/agents_sidebar_diff_view.go",
+      "desktop/internal/agentchat/agents_sidebar_diff_test.go"
     ]
   }
 }

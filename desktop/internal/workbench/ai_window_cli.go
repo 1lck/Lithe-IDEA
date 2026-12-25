@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/commandinstall"
@@ -85,7 +86,7 @@ func (h aiWindowCLIs) probe(ctx context.Context, agent aiwindow.Agent) (aiwindow
 		return aiwindow.CLIProbe{}, false
 	case err == nil:
 		return aiwindow.CLIProbe{Path: selection.Executable, Version: selection.Version}, true
-	case agentToolMissing(err):
+	case agentchat.ToolMissing(err):
 		return aiwindow.CLIProbe{Missing: true}, true
 	}
 	// A CLI the user pinned that is gone, or a manifest that cannot be read: the page says the
@@ -101,7 +102,7 @@ func (h aiWindowCLIs) Update(ctx context.Context, run aiwindow.UpdateRun, output
 	root := run.Recovery.Workspace
 	selection, err := h.app.resolvePluginToolSelection(ctx, root, run.Agent.PluginID, run.Agent.Tool)
 	if err != nil {
-		if agentToolMissing(err) {
+		if agentchat.ToolMissing(err) {
 			return &aiwindow.UpdateError{ExitCode: -1, Missing: true}
 		}
 		return &aiwindow.UpdateError{ExitCode: -1, Err: err}

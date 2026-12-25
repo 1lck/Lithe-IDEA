@@ -85,7 +85,7 @@ func TestThemeDefaultPreservesWorkbenchAndSameModeRecolorsAllConsumers(t *testin
 	h.app.setTheme(themeDark)
 	h.await("dark palette", func() bool { return h.app.themes.rendered != nil && h.app.colors.Dark })
 	before := h.app.editorLook()
-	previousHover := h.app.hoverPalette().theme
+	previousHover := h.app.hoverPalette().Theme
 	const initial = `{"syntax.keyword":"#aaff33","terminal.ansi1":"#12dd33","terminal.cursor":"#ff11bb","ui.primary":"#6cf"}`
 	if err := h.store.WriteFile("theme.overrides.json", []byte(initial)); err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestThemeDefaultPreservesWorkbenchAndSameModeRecolorsAllConsumers(t *testin
 	if before.Foreground != after.Foreground || before.Syntax == after.Syntax || before.Caret != after.Caret {
 		t.Fatalf("unexpected editor theme propagation")
 	}
-	if h.app.hoverPalette().theme == previousHover || h.app.hoverPalette().theme.Match("keyword").Foreground != 0xaaff33 {
+	if h.app.hoverPalette().Theme == previousHover || h.app.hoverPalette().Theme.Match("keyword").Foreground != 0xaaff33 {
 		t.Fatal("stale hover colors")
 	}
 	if h.app.terminalLook().Cursor != gfx.RGB24(0xff11bb) || h.app.outputInk().ansi[1] != [3]uint8{0x12, 0xdd, 0x33} {
