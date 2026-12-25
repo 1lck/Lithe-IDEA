@@ -298,11 +298,15 @@ func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerD
 				return res, true
 			default:
 			}
-			// Every tab of the peer window has closed; ensure every plugin service
-			// associated with that window stops any residual backend or language server
-			// before package files are removed.
-			for _, svc := range collectPeerPluginServices(peer) {
-				*failures = append(*failures, svc.StopDisplaced(ctx, id, nil))
+			// No UI loop can detach this window now. Services may be
+			// shared, but each tab owns its own retired providers.
+			seen := make(map[*pluginservice.Service]bool)
+			for _, tab := range peer.closedTabs() {
+				*failures = append(*failures, tab.closePluginProviders(ctx, id))
+				if svc := tab.plugins; svc != nil && !seen[svc] {
+					seen[svc] = true
+					*failures = append(*failures, svc.StopDisplaced(ctx, id, nil))
+				}
 			}
 			return peerDetachResult{}, false
 		case <-ctx.Done():
@@ -312,15 +316,14 @@ func awaitPeerDetach(ctx context.Context, peer peerPluginWindow, ch <-chan peerD
 	}
 }
 
-func collectPeerPluginServices(peer peerPluginWindow) []*pluginservice.Service {
-	seen := make(map[*pluginservice.Service]bool)
-	var services []*pluginservice.Service
-	add := func(app *App) {
-		if app == nil || app.plugins == nil || seen[app.plugins] {
-			return
+func (peer peerPluginWindow) closedTabs() []*App {
+	var tabs []*App
+	seen := make(map[*App]bool)
+	add := func(tab *App) {
+		if tab != nil && !seen[tab] {
+			seen[tab] = true
+			tabs = append(tabs, tab)
 		}
-		seen[app.plugins] = true
-		services = append(services, app.plugins)
 	}
 	add(peer.app)
 	for _, entry := range peer.subs {
@@ -331,7 +334,47 @@ func collectPeerPluginServices(peer peerPluginWindow) []*pluginservice.Service {
 			add(tab)
 		}
 	}
-	return services
+	return tabs
+}
+
+// retainWindowProviders runs on the UI thread before publishing that a
+// peer has closed. Project disposal can run later, after the event loop
+// returns. A concurrent uninstall must not read the project from a worker.
+func (a *App) retainWindowProviders() {
+	p := a.project
+	if p == nil {
+		return
+	}
+	remember := func(clients map[string]*buildprovider.Client) {
+		for _, client := range clients {
+			a.closingBuildProviders.add(p.ctx, client)
+		}
+	}
+	// Seal each table while taking its snapshot. A launch already in
+	// progress must dispose its own handle instead of publishing it after
+	// the window has lost its UI queue. Project shutdown still drains both.
+	p.buildSessions.mu.Lock()
+	p.buildSessions.closed = true
+	remember(p.buildSessions.providers)
+	remember(p.buildSessions.shared)
+	p.buildSessions.mu.Unlock()
+	if sessions := p.vcs.sessions; sessions != nil {
+		sessions.mu.Lock()
+		sessions.closed = true
+		remember(sessions.clients)
+		sessions.mu.Unlock()
+	}
+}
+
+func (a *App) closePluginProviders(ctx context.Context, id string) error {
+	clients := a.closingBuildProviders.snapshot(func(client *buildprovider.Client, _ context.Context) bool {
+		return client.Session().PluginID == id
+	})
+	var failures []error
+	for _, client := range clients {
+		failures = append(failures, a.closingBuildProviders.close(ctx, client))
+	}
+	return errors.Join(failures...)
 }
 
 // suppressPluginLaunches marks id suppressed and cancels in-flight preparation
@@ -410,14 +453,7 @@ func (a *App) detachLocalPluginPrograms(id string) (*pluginservice.LanguageSessi
 		// A provider can still own native files after retirement or project close.
 		// Take these after the active starts and sessions above have stopped.
 		stops = append(stops, func(ctx context.Context) error {
-			clients := tab.closingBuildProviders.snapshot(func(client *buildprovider.Client, _ context.Context) bool {
-				return client.Session().PluginID == id
-			})
-			var failures []error
-			for _, client := range clients {
-				failures = append(failures, tab.closingBuildProviders.close(ctx, client))
-			}
-			return errors.Join(failures...)
+			return tab.closePluginProviders(ctx, id)
 		})
 		if tab == a {
 			currentServer = server

@@ -22,12 +22,13 @@ type LanguageStatus struct {
 // languageSessionState is the part of a language session plugin backends reach:
 // the requests they forward and the status they report.
 type languageSessionState struct {
-	mu       sync.Mutex
-	waiters  map[string]chan core.BackendEvent
-	status   LanguageStatus
-	state    string
-	ended    bool
-	disposal sessionDisposal
+	mu          sync.Mutex
+	waiters     map[string]chan core.BackendEvent
+	status      LanguageStatus
+	state       string
+	ended       bool
+	cancelServe context.CancelFunc
+	disposal    sessionDisposal
 }
 
 // sessionDisposal serializes teardown by identity. A failed attempt retains
@@ -135,10 +136,13 @@ func (l *LanguageSession) deliver(event core.BackendEvent) bool {
 	return true
 }
 
-// end fails every request still waiting, the way a stopped server does.
+// end wakes the event reader and fails requests still waiting. A peer
+// window may have closed without its event loop detaching this session.
 func (l *LanguageSession) end() {
 	l.mu.Lock()
 	l.ended = true
+	cancel := l.cancelServe
+	l.cancelServe = nil
 	for _, waiter := range l.waiters {
 		select {
 		case waiter <- core.BackendEvent{}:
@@ -146,6 +150,9 @@ func (l *LanguageSession) end() {
 		}
 	}
 	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // reference is the context the session was started for.
@@ -233,6 +240,10 @@ func (s *Service) observeLanguage(session *LanguageSession, event core.BackendEv
 			return
 		}
 		session.mu.Lock()
+		if session.ended && state != "stopped" {
+			session.mu.Unlock()
+			return
+		}
 		changed := session.state != state
 		session.state = state
 		session.mu.Unlock()

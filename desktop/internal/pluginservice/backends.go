@@ -270,16 +270,37 @@ func (s *Service) ServeLanguageSession(ctx context.Context, session *LanguageSes
 	if session == nil {
 		return nil
 	}
+	// Register cancellation before the reader can acquire the drain gate.
+	// Teardown either cancels this wait or prevents it from starting.
+	session.mu.Lock()
+	if session.ended {
+		session.mu.Unlock()
+		return nil
+	}
+	if session.cancelServe != nil {
+		session.mu.Unlock()
+		return errors.New("language session already has an event reader")
+	}
+	reader, cancel := context.WithCancel(ctx)
+	session.cancelServe = cancel
+	session.mu.Unlock()
 	// The service sees the events plugin backends depend on (completions of the
 	// requests they forward, lifecycle changes, forwarded notifications) before
 	// the window's observer, which keeps owning diagnostics and semantic answers.
 	defer session.end()
-	return s.Backend.Serve(ctx, session.Session, func(event core.BackendEvent) {
+	err := s.Backend.Serve(reader, session.Session, func(event core.BackendEvent) {
+		if reader.Err() != nil {
+			return
+		}
 		s.observeLanguage(session, event)
 		if observe != nil {
 			observe(event)
 		}
 	})
+	if errors.Is(err, context.Canceled) && reader.Err() != nil && ctx.Err() == nil {
+		return nil
+	}
+	return err
 }
 
 // RequestLanguageSession submits one semantic request to the session and returns

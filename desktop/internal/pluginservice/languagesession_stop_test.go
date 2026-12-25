@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -238,4 +239,63 @@ func TestStopLanguageServerRetainsSupersededOwner(t *testing.T) {
 	if keys := service.activeLanguageServerWorkspaceKeys(id, "fixture"); len(keys) != 0 {
 		t.Fatal("disposed sessions still tracked")
 	}
+}
+
+type idleLanguageKernel struct {
+	*gatedStopKernel
+	waiting chan struct{}
+	calls   atomic.Int32
+}
+
+func (k *idleLanguageKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	if k.calls.Add(1) != 1 {
+		return nil, errors.New("wait resumed after teardown")
+	}
+	close(k.waiting)
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// Closing all tabs of a peer leaves the service as the last owner. There
+// is no window left to cancel an idle event wait before requesting disposal.
+func TestStopLanguageServerCancelsIdleWaitAfterPeerClosure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		kernel := &idleLanguageKernel{
+			gatedStopKernel: &gatedStopKernel{fakeKernel: &fakeKernel{}, stopStarted: make(chan struct{}), releaseStop: make(chan struct{})},
+			waiting:         make(chan struct{}),
+		}
+		close(kernel.releaseStop)
+		service := &Service{Backend: pluginbackend.New(kernel, nil)}
+		session := &LanguageSession{PluginID: "org.example.lsp", LanguageID: "fixture", Session: pluginbackend.Session{ID: "idle-peer"}}
+		service.registerLanguageSession(session)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		finished := make(chan error, 1)
+		go func() { finished <- service.ServeLanguageSession(ctx, session, nil) }()
+		<-kernel.waiting
+		if err := service.StopLanguageServer(ctx, session); err != nil {
+			t.Fatalf("idle event wait blocked disposal: %v", err)
+		}
+		synctest.Wait()
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Errorf("intentional stop failed: %v", err)
+			}
+		default:
+			t.Fatal("event reader is still running after disposal")
+		}
+		if err := service.ServeLanguageSession(ctx, session, nil); err != nil {
+			t.Fatalf("late serve: %v", err)
+		}
+		// A callback may have passed the reader's cancellation check
+		// just before the last owner stopped the session.
+		service.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "ready"})
+		if session.state != "stopped" {
+			t.Fatalf("late event changed final state to %q", session.state)
+		}
+		if kernel.calls.Load() != 1 || kernel.destroyCalls.Load() != 1 {
+			t.Fatalf("waits=%d destroys=%d", kernel.calls.Load(), kernel.destroyCalls.Load())
+		}
+	})
 }

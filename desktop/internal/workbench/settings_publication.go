@@ -94,7 +94,10 @@ func (a *App) unsubscribeSettings() {
 	}
 	settingsWindows.Unlock()
 	if sub != nil {
-		sub.once.Do(func() { close(sub.done) })
+		sub.once.Do(func() {
+			a.retainWindowProviders()
+			close(sub.done)
+		})
 		if last {
 			sub.editorPreferences.Lock()
 			watch := sub.editorPreferences.watch

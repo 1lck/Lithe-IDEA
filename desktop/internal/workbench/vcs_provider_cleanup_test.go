@@ -13,10 +13,20 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
+// Model a change after session selection but before dispatch. Producing the
+// arguments is the last part of preparing a VCS request.
+type vcsArgumentChange func()
+
+func (change vcsArgumentChange) MarshalJSON() ([]byte, error) {
+	change()
+	return []byte("{}"), nil
+}
+
 type vcsDisposalKernel struct {
 	*buildBackendTestKernel
 	mode     string
 	attempts atomic.Int32
+	requests atomic.Int32
 }
 
 func (k *vcsDisposalKernel) WaitBackendEvents(ctx context.Context, id string, wait int) ([]core.BackendEvent, error) {
@@ -30,17 +40,26 @@ func (k *vcsDisposalKernel) WaitBackendEvents(ctx context.Context, id string, wa
 	return append([]core.BackendEvent{{Type: "vcsProvider", Result: json.RawMessage(`{"vcs":"fakevcs"}`)}}, events...), nil
 }
 
+func (k *vcsDisposalKernel) RequestPluginVcs(context.Context, core.PluginVcsRequest) (string, error) {
+	k.requests.Add(1)
+	return "", errors.New("fixture received the request")
+}
+
 func (k *vcsDisposalKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
-	if k.attempts.Add(1) == 1 {
+	first := k.attempts.Add(1) == 1
+	if first && (k.mode == "startup" || k.mode == "negotiation" || k.mode == "refresh" || k.mode == "replacement") {
 		return core.PluginBackendDestroyReceipt{}, errors.New("first disposal failed")
 	}
 	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
-	for _, mode := range []string{"startup", "negotiation", "refresh", "replacement", "reopen"} {
+	for _, mode := range []string{"startup", "negotiation", "refresh", "replacement", "reopen", "live", "revoked", "reload", "closed-peer", "live-peer", "closing-peer"} {
 		t.Run(mode, func(t *testing.T) {
 			kernel := &vcsDisposalKernel{buildBackendTestKernel: &buildBackendTestKernel{testKernel: &testKernel{Client: core.NewClient()}}, mode: mode}
+			if mode == "closed-peer" {
+				kernel.mode = "startup"
+			}
 			if mode == "replacement" {
 				kernel.onStartBackend = func(_ context.Context, id string) error {
 					if kernel.startCount(id) > 1 {
@@ -89,7 +108,52 @@ func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
 				}
 				return
 			}
+			if mode == "closing-peer" {
+				// A peer may discover this window just before its native loop ends,
+				// then suppress launches after the last UI callback has returned.
+				kernel.mu.Lock()
+				kernel.onStartBackend = func(context.Context, string) error {
+					h.app.unsubscribeSettings()
+					return nil
+				}
+				kernel.mu.Unlock()
+			}
 			client, err := start()
+			if mode == "closing-peer" {
+				if client != nil {
+					_ = client.Close(ctx)
+					t.Fatal("late startup published a provider after peer closure")
+				}
+				if !errors.Is(err, buildprovider.ErrClosed) || kernel.attempts.Load() != 1 {
+					t.Fatalf("late provider cleanup: %v, attempts=%d", err, kernel.attempts.Load())
+				}
+				return
+			}
+			if mode == "closed-peer" || mode == "live-peer" {
+				want := int32(0)
+				if mode == "closed-peer" {
+					want = 1
+					if client != nil || err == nil {
+						t.Fatal("failed startup published a client")
+					}
+				} else if client == nil || err != nil {
+					t.Fatalf("start live provider: %v", err)
+				}
+				if got := kernel.attempts.Load(); got != want {
+					t.Fatalf("before peer closure: %d attempts, want %d", got, want)
+				}
+				otherKernel := &testKernel{Client: core.NewClient()}
+				other := newHarnessWithOptions(t, Options{Kernel: otherKernel, PluginKernel: otherKernel, PluginRoot: h.app.plugins.Root, Store: h.store, Languages: []string{"zh-Hans"}})
+				_, stop := other.app.detachPluginPrograms(id)
+				h.app.unsubscribeSettings()
+				if err := stop(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if got := kernel.attempts.Load(); got != want+1 {
+					t.Fatalf("peer closure left a VCS owner: %d attempts, want %d", got, want+1)
+				}
+				return
+			}
 			if mode == "startup" || mode == "negotiation" {
 				if err == nil || client != nil {
 					t.Fatalf("invalid provider published: %v", err)
@@ -103,6 +167,37 @@ func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
 						t.Errorf("cleanup: %v", err)
 					}
 				}()
+				if mode == "revoked" || mode == "reload" {
+					expected := buildprovider.ErrClosed
+					change := vcsArgumentChange(func() { sessions.detach(true) })
+					if mode == "revoked" {
+						expected = errVcsSafeMode
+						change = func() { p.trust.codeAllowed.Store(false) }
+					}
+					call := vcsCall{window: window, operation: "status", root: root, arguments: change, timeout: time.Second}
+					_, _, err := h.app.runVcs(ctx, h.app.kernel, p, sessions, call)
+					if !errors.Is(err, expected) || kernel.requests.Load() != 0 {
+						t.Fatalf("obsolete VCS call reached the provider: %v, calls=%d", err, kernel.requests.Load())
+					}
+					return
+				}
+				if mode == "live" {
+					call := vcsCall{window: window, operation: "status", root: root, arguments: struct{}{}, timeout: time.Second}
+					if _, _, err := h.app.runVcs(ctx, h.app.kernel, p, sessions, call); err == nil || kernel.requests.Load() != 1 {
+						t.Fatalf("fixture did not receive the first request: %v", err)
+					}
+					_, stop := h.app.detachLocalPluginPrograms(id)
+					// Client.Close runs later on a worker. A queued call can
+					// still see the healthy session during that interval.
+					_, _, err := h.app.runVcs(ctx, h.app.kernel, p, sessions, call)
+					if stopErr := stop(ctx); stopErr != nil {
+						t.Fatal(stopErr)
+					}
+					if !errors.Is(err, buildprovider.ErrClosed) || kernel.requests.Load() != 1 {
+						t.Fatalf("a detached provider accepted a new request: %v, calls=%d", err, kernel.requests.Load())
+					}
+					return
+				}
 				if mode == "refresh" {
 					h.app.invalidateVcs(p)
 					h.settle()

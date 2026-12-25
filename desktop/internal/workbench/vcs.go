@@ -541,6 +541,9 @@ var errVcsSafeMode = errors.New("the project is in safe mode")
 func (r *vcsRuntime) live(key string) *buildprovider.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
 	if client := r.clients[key]; client != nil && !client.Closed() {
 		return client
 	}
@@ -973,10 +976,24 @@ func (a *App) runVcs(ctx context.Context, coreKernel Kernel, p *project, session
 	if err != nil {
 		return nil, capabilities, err
 	}
-	operation, err := client.ExecuteVcs(ctx, core.PluginVcsRequest{
+	// A live client can outlast detachment until its background close runs.
+	// Gate the submission even when no new session had to start. The
+	// client's own shutdown wakes any operation already waiting for a reply.
+	if !p.trust.allowed() {
+		return nil, capabilities, errVcsSafeMode
+	}
+	if sessions.live(key) != client {
+		return nil, capabilities, buildprovider.ErrClosed
+	}
+	submit, finish, err := a.buildProviderLaunches.begin(ctx, call.window.PluginID)
+	if err != nil {
+		return nil, capabilities, err
+	}
+	operation, err := client.ExecuteVcs(submit, core.PluginVcsRequest{
 		Vcs: call.window.Vcs, Operation: call.operation, Root: call.root, Tool: tool, Arguments: arguments,
 		TimeoutMilliseconds: int(call.timeout / time.Millisecond),
 	})
+	finish(nil)
 	if err != nil {
 		return nil, capabilities, err
 	}
