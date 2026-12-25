@@ -92,7 +92,8 @@ func (a *App) renderMoreWorkspaces(p theme.Palette, all, hidden []core.Workspace
 	n := strconv.Itoa(len(hidden))
 	label := i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", n)
 	ui.Key("ws-chip-more")
-	b := ui.ButtonBase(label).Tooltip(label).Height(26).PadX(8).Gap(4).Radius(theme.RadiusRow).Items(ui.Center).Shrink(0)
+	b := ui.ButtonBase(label).Height(26).PadX(8).Gap(4).Radius(theme.RadiusRow).Items(ui.Center).Shrink(0)
+	a.tipOn(b, label)
 	ink := p.MutedForeground
 	if pick.open {
 		ink = p.Foreground

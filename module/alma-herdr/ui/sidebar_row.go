@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/vivaui/viva/app"
@@ -47,14 +46,15 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 	hovered := a.hoveredRow == s.ID
 	ui.Key("row-" + s.ID)
 	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().Height(theme.RowHeight).PadX(8).Gap(9).Radius(theme.RadiusRow).
-		Items(ui.Center).Tooltip(a.rowTip(s))
+		Items(ui.Center)
+	a.tipOn(row, a.rowTip(s))
 	if active {
 		row.Background(p.Foreground.WithAlpha(rowOn))
 	}
 	if working && !active && !hovered {
 		row.Opacity(rowAtWork)
 	}
-	taken := false // a click on a button in the row does not open it
+	opened, taken := false, false // a click on a button in the row does not open it
 	row.Children(func() {
 		renderAgentMark(p, s.Agent, rowMark, !active)
 		ink, weight := p.ControlForeground, gfx.WeightRegular
@@ -64,13 +64,14 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 		case active || hovered:
 			ink = p.Foreground
 		}
-		ui.Text(s.DisplayTitle()).FontSize(theme.FontControl).Weight(weight).Color(ink).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		a.renderRowTitle(s, ink, weight, hovered).Grow(1).Shrink(1).MinWidth(0)
 
 		if l := s.Landed; l != nil && (s.PullRequest == nil || l.State == core.LandedDirty) {
-			renderLandedMark(p, *l) // beside a pull request, only what that does not say
+			// Beside a pull request, only what that does not say.
+			opened = a.rowPart(s, "landed", landedTip(*l), func() { renderLandedMark(p, *l) }) || opened
 		}
-		if pr := s.PullRequest; pr != nil {
-			ui.Text("#" + strconv.Itoa(pr.Number)).FontSize(theme.FontMeta).Color(prInk(p, *pr).WithAlpha(.85)).Shrink(0)
+		if s.PullRequest != nil {
+			opened = a.renderPullRequest(p, s) || opened
 		}
 		if !active && a.hasDraft(s) {
 			ui.Icon(iconPencil).Size(12, 12).Color(p.MutedForeground.WithAlpha(.7)).Shrink(0)
@@ -90,7 +91,7 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 		}
 		ui.Canvas().RequestFrame()
 	}
-	if row.Clicked() && !taken {
+	if (opened || row.Clicked()) && !taken {
 		a.confirmDeleteID = ""
 		a.openSession(s.ID)
 	}
@@ -132,7 +133,8 @@ func (a *App) canPutAway() bool {
 
 func (a *App) renderRowActions(p theme.Palette, s core.Session) (clicked bool) {
 	action := func(label string, icon gfx.Icon, size float32, over gfx.Color) bool {
-		b := ui.ButtonBase(label+" "+s.DisplayTitle()).Tooltip(label).Size(18, 22).Radius(theme.RadiusControl).Center().Shrink(0)
+		b := ui.ButtonBase(label+" "+s.DisplayTitle()).Size(18, 22).Radius(theme.RadiusControl).Center().Shrink(0)
+		a.tipOn(b, label)
 		return b.Children(func() {
 			ui.Icon(icon).Size(size, size).Color(p.MutedForeground.WithAlpha(.55)).StateFrom(b).Hover(ui.Look{}.Color(over))
 		}).Clicked()
@@ -163,8 +165,9 @@ func (a *App) renderRowPermission(p theme.Palette, s core.Session) bool {
 	mode := s.EffectivePermissionMode()
 	open := a.rowPermOpen && a.rowPermID == s.ID
 	ui.Key("perm-row-" + s.ID)
-	b := ui.ButtonBase(s.DisplayTitle()+": "+permLabel(mode)).Tooltip(permTip(mode)).Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
+	b := ui.ButtonBase(s.DisplayTitle()+": "+permLabel(mode)).Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
 		Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.06)))
+	a.tipOn(b, permTip(mode))
 	if open {
 		b.Background(p.Foreground.WithAlpha(.06))
 	}
@@ -194,6 +197,27 @@ func landedTip(l core.Landed) string {
 			"Not merged into {{base}}: {{count}} commits ahead", "base", l.Base)
 	}
 	return i18n.T("herdr.landed.landed", "Merged into {{base}}", "base", l.Base)
+}
+
+// rowPart is a part of the row of s with a tip of its own. It is no control: a
+// click on it, which it reports, is one on the row, and so is a right click.
+func (a *App) rowPart(s core.Session, name, tip string, draw func()) (clicked bool) {
+	ui.Key(name + "-" + s.ID)
+	part := ui.Row().Shrink(0).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
+	a.tipOn(part, tip)
+	part.Children(draw)
+	if !s.Archived {
+		ui.ContextMenu(part, func(m *ui.MenuItems) { a.rowMenu(m, s) })
+	}
+	return part.Clicked()
+}
+
+func (a *App) renderPullRequest(p theme.Palette, s core.Session) (clicked bool) {
+	pr := *s.PullRequest
+	number := "#" + strconv.Itoa(pr.Number)
+	return a.rowPart(s, "pull-request", tipLine(number+" "+pr.Title), func() {
+		ui.Text(number).FontSize(theme.FontMeta).Color(prInk(p, pr).WithAlpha(.85)).Shrink(0)
+	})
 }
 
 // renderLandedMark is a warm branch while work is out of the default branch, and
@@ -229,32 +253,40 @@ func prInk(p theme.Palette, pr core.PullRequest) gfx.Color {
 	return p.StatusDone
 }
 
-// rowTip says what a row has no room for.
+// rowTip says what a row has no room for: its title when that is cut, what it is
+// at now, and its folder. The marks of a row have tips of their own.
 func (a *App) rowTip(s core.Session) string {
-	var tip []string
-	add := func(text string) {
-		if text != "" && text != s.DisplayTitle() {
-			tip = append(tip, text)
-		}
+	title, turn := "", s.TurnTitle
+	if a.cutRow == s.ID {
+		title = s.DisplayTitle()
+	}
+	if cleanSingleLine(turn) == cleanSingleLine(s.DisplayTitle()) {
+		turn = ""
 	}
 	if s.External {
-		add(i18n.T("lithe.row.external", "Running in another program"))
+		return tipLine(i18n.T("lithe.row.external", "Running in another program"), title, turn, core.ShortCwd(s.Cwd))
 	}
-	add(cleanSingleLine(s.TurnTitle))
-	if len(a.backend.Workspaces()) > 1 {
-		add(a.workspaceLabel(s.WorkspaceID))
+	return tipLine(title, turn, core.ShortCwd(s.Cwd))
+}
+
+// renderRowTitle draws the title of a row, and notes of the one the pointer is on
+// whether it is cut.
+func (a *App) renderRowTitle(s core.Session, ink gfx.Color, weight float32, hovered bool) ui.Box {
+	title := s.DisplayTitle()
+	text := ui.Text(title).FontSize(theme.FontControl).Weight(weight).Color(ink).Ellipsis()
+	if hovered {
+		text.Draw(func(d *ui.DrawContext) {
+			cut := ""
+			if d.Canvas.TextWidthWeight(title, theme.FontControl, weight) > d.Rect.Width+.5 {
+				cut = s.ID
+			}
+			if a.cutRow != cut {
+				a.cutRow = cut
+				d.Canvas.RequestFrame()
+			}
+		})
 	}
-	add(core.ShortCwd(s.Cwd))
-	if l := s.Landed; l != nil && l.State != core.LandedIn {
-		add(landedTip(*l))
-	}
-	if pr := s.PullRequest; pr != nil {
-		add("#" + strconv.Itoa(pr.Number) + " " + pr.Title)
-	}
-	if len(tip) == 0 {
-		return s.DisplayTitle()
-	}
-	return strings.Join(tip, " · ")
+	return text
 }
 
 // rowMenu is what a right click on a row offers.

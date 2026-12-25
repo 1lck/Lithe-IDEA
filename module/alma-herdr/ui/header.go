@@ -98,7 +98,7 @@ func (a *App) renderMoveButton(p theme.Palette) {
 		label, icon = i18n.T("lithe.move.editor", "Move chat to the editor"), iconPanelTop
 	}
 	ui.Key("move-chat")
-	if iconButton(p, label, icon, theme.IconButtonSize, 14).Clicked() {
+	if iconButton(p, label, icon, theme.IconButtonSize, 14).Tooltip(label).Clicked() {
 		a.moveChat()
 	}
 }

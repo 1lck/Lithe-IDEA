@@ -5,15 +5,33 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
 
 	"alma-herdr/core"
 	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
+
+// showPictures gives a conversation a run of tools that gave back pictures, and a
+// reply that mentions the last of them.
+func (d *DemoStore) showPictures(id string, paths []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	light, dark := call("p1", 20, "Screenshot", "", nil), call("p2", 40, "Screenshot", "", nil)
+	light.Tool.Summary, light.Tool.ResultImages = "浅色主题", []core.ChatImage{{URL: paths[0]}}
+	dark.Tool.Summary, dark.Tool.ResultImages = "深色主题", []core.ChatImage{{URL: paths[1]}}
+	d.chats[id] = []core.ChatItem{
+		at("u1", core.ItemUser, 0, "把主窗口的浅色和深色各截一张给我看看。"),
+		light, dark,
+		at("a1", core.ItemAssistant, 60, "两张都截好了。深色主题的图在 `"+paths[1]+"`，列表和消息区的对比度都正常。"),
+	}
+}
 
 // showEverything gives a conversation one of each thing a chat can hold.
 func (d *DemoStore) showEverything(id string) {
@@ -131,6 +149,9 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 		app.SetViewMode(ViewTerminal)
 	})
 
+	// The pictures of a chat, which are the two windows above.
+	pictures := []string{filepath.Join(dir, "alma-herdr-light.png"), filepath.Join(dir, "alma-herdr-dark.png")}
+
 	// In Chinese: the list with one at work open, the permission panel of a row,
 	// and the past conversations with one of them open.
 	i18n.Use(i18n.Chinese)
@@ -164,6 +185,41 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 				setup(app)
 			})
 		}
+		for part, open := range map[string]string{"": "", "-large": "打开alma-herdr-dark.png"} {
+			capture("zh-pictures"+part+"-"+name+".png", mode, func(app *App, sess *headless.Session) {
+				const id = "s-omp-hosts"
+				app.Backend().(*DemoStore).showPictures(id, pictures)
+				app.SelectSession(id)
+				ready := func(vapp.Snapshot) bool {
+					ps := app.pane(id)
+					return len(ps.shown) == 3 && !slices.ContainsFunc(ps.shown, func(pic shownPicture) bool { return app.pictures[pic.key].reading })
+				}
+				if err := sess.WaitFor(ready, 20*time.Second); err != nil {
+					t.Fatal(err)
+				}
+				if open != "" {
+					if err := sess.ClickLabel(open); err != nil {
+						t.Fatal(err)
+					}
+					if err := sess.WaitFor(func(vapp.Snapshot) bool {
+						return app.pictures["full:"+app.viewer.pictures[app.viewer.at].key].bitmap != nil
+					}, 20*time.Second); err != nil {
+						t.Fatal(err)
+					}
+				}
+			})
+		}
+		capture("zh-tip-"+name+".png", mode, func(app *App, sess *headless.Session) {
+			store := app.Backend().(*DemoStore)
+			for i := range store.sessions {
+				if s := &store.sessions[i]; s.ID == "s-omp-hosts" {
+					s.Title, s.TurnTitle = "把主机列表拆成可以复用的组件，并补上空状态", ""
+				}
+			}
+			row := rowBounds(t, sess, "Hosts list refactor")
+			rest(t, sess, row.X+60, row.Y+row.Height/2)
+			rest(t, sess, row.X+61, row.Y+row.Height/2)
+		})
 		capture("zh-list-"+name+".png", mode, func(app *App, _ *headless.Session) {
 			app.SelectSession("s-codex-settings")
 			app.prefs.fold("earlier", false)

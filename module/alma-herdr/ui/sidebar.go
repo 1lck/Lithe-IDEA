@@ -165,7 +165,7 @@ type heldSection struct {
 func (a *App) historyView() {
 	a.settle()
 	p := a.palette
-	ui.Column().FillWidth().Grow(1).MinHeight(0).Background(p.Sidebar).Clip().Children(func() {
+	ui.Column().FillWidth().Grow(1).MinHeight(0).Background(p.Sidebar).Clip().EllipsisTooltip(false).Children(func() {
 		if a.past.open {
 			a.renderPast(p)
 			return
@@ -183,6 +183,7 @@ func (a *App) historyView() {
 		// The times change with the minute.
 		ui.Canvas().RequestFrameIn(time.Minute - time.Duration(time.Now().UnixNano())%time.Minute)
 	})
+	a.renderTip(p)
 }
 
 func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
@@ -257,7 +258,7 @@ func (a *App) renderListHeader(p theme.Palette, l listing) {
 			a.renderUnreadButton(p, l.unread)
 		}
 		ui.Key("list-more")
-		more := iconButton(p, i18n.T("herdr.sidebar.more", "More"), iconMore, 26, 15)
+		more := a.listButton(p, i18n.T("herdr.sidebar.more", "More"), iconMore, 26, 15)
 		if more.Clicked() {
 			a.listMenuOpen = !a.listMenuOpen
 		}
@@ -290,8 +291,9 @@ func (a *App) renderUnreadButton(p theme.Palette, unread int) {
 		tip, ink = i18n.T("herdr.sidebar.showAll", "Show all"), p.Foreground
 	}
 	ui.Key("list-unread")
-	b := ui.ButtonBase(i18n.T("herdr.sidebar.unread", "Unread")).Tooltip(tip).Height(22).PadX(6).Gap(4).Radius(theme.RadiusControl).
+	b := ui.ButtonBase(i18n.T("herdr.sidebar.unread", "Unread")).Height(22).PadX(6).Gap(4).Radius(theme.RadiusControl).
 		Items(ui.Center).Shrink(0).Hover(ui.Look{}.Background(p.Hover))
+	a.tipOn(b, tip)
 	if a.unreadOnly {
 		b.Background(p.Hover)
 	}
@@ -307,11 +309,18 @@ func (a *App) renderUnreadButton(p theme.Palette, unread int) {
 
 // iconButton is a quiet square button with an icon of size.
 func iconButton(p theme.Palette, label string, icon gfx.Icon, box, size float32) ui.Box {
-	b := ui.ButtonBase(label).Tooltip(label).Size(box, box).Radius(theme.RadiusRow).Center().Shrink(0).
+	b := ui.ButtonBase(label).Size(box, box).Radius(theme.RadiusRow).Center().Shrink(0).
 		Hover(ui.Look{}.Background(p.Hover))
 	return b.Children(func() {
 		ui.Icon(icon).Size(size, size).Color(p.MutedForeground).StateFrom(b).Hover(ui.Look{}.Color(p.Foreground))
 	})
+}
+
+// listButton is iconButton with a tip of the list.
+func (a *App) listButton(p theme.Palette, label string, icon gfx.Icon, box, size float32) ui.Box {
+	b := iconButton(p, label, icon, box, size)
+	a.tipOn(b, label)
+	return b
 }
 
 func (a *App) renderWorkspaceChip(p theme.Palette, id, label, folder string, waiting bool) {
@@ -319,7 +328,7 @@ func (a *App) renderWorkspaceChip(p theme.Palette, id, label, folder string, wai
 	ui.Key("ws-chip-" + id)
 	chip := ui.ButtonBase(label).Height(26).PadX(9).Gap(5).Radius(theme.RadiusRow).Items(ui.Center).MaxWidth(theme.SidebarWidth - 24)
 	if folder != "" {
-		chip.Tooltip(folder)
+		a.tipOn(chip, folder)
 	}
 	ink := p.ControlForeground
 	if on {

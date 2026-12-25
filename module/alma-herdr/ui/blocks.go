@@ -20,6 +20,8 @@ type chatBlock struct {
 	span     time.Duration   // how long a run took; 0 likewise
 	turn     int             // the turn it is part of
 	end      *turnEnd        // of the turn, at its last reply
+	pictures []string        // paths of the pictures that a message mentions
+	text     string          // of a message from the user, without those attached to it
 }
 
 func (b chatBlock) key() string { return b.items[0].ID }
@@ -69,7 +71,14 @@ func chatBlocks(items []core.ChatItem, working bool) []chatBlock {
 		}
 		if !inRun(it) {
 			if !stale[it.ID] {
-				blocks = append(blocks, chatBlock{items: items[i : i+1], turn: turn})
+				b := chatBlock{items: items[i : i+1], turn: turn}
+				switch it.Kind {
+				case core.ItemUser:
+					b.pictures, b.text = sentPictures(it)
+				case core.ItemAssistant:
+					b.pictures = transcript.ImagePathsIn(it.Text)
+				}
+				blocks = append(blocks, b)
 			}
 			i++
 			continue

@@ -71,7 +71,7 @@ func (a *App) renderPast(p theme.Palette) {
 	title := i18n.T("herdr.archive.title", "Past chats")
 	ui.Row().FillWidth().Height(theme.HeaderHeight).PadSides(0, 12, 0, 8).Gap(4).Items(ui.Center).Shrink(0).Children(func() {
 		ui.Key("past-back")
-		if iconButton(p, i18n.T("lithe.past.back", "Back to conversations"), iconChevronLeft, 26, 14).Clicked() {
+		if a.listButton(p, i18n.T("lithe.past.back", "Back to conversations"), iconChevronLeft, 26, 14).Clicked() {
 			a.closePast()
 		}
 		ui.Text(title).FontSize(theme.FontControl).Weight(gfx.WeightMedium).Color(p.Foreground).Grow(1).Ellipsis()
@@ -109,7 +109,7 @@ func (a *App) renderPastSearch(p theme.Palette) {
 				a.past.focus = false
 				field.RequestFocus()
 			}
-			if a.past.query != "" && iconButton(p, i18n.T("lithe.search.clear", "Clear"), iconX, 20, 11).Clicked() {
+			if a.past.query != "" && a.listButton(p, i18n.T("lithe.search.clear", "Clear"), iconX, 20, 11).Clicked() {
 				a.past.query = ""
 			}
 		})
@@ -160,11 +160,12 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 	active, hovered := s.ID == a.activeSessionID, a.hoveredRow == s.ID
 	ui.Key("past-" + s.ID)
 	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().PadSides(6, 6, 6, 8).Gap(9).Radius(theme.RadiusRow).Items(ui.Center).
-		Tooltip(i18n.T("herdr.archive.previewTip", "Preview read-only history")).Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.035)))
+		Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.035)))
+	a.tipOn(row, a.rowTip(s))
 	if active {
 		row.Background(p.Foreground.WithAlpha(rowOn))
 	}
-	taken := false
+	opened, taken := false, false
 	row.Children(func() {
 		renderAgentMark(p, s.Agent, rowMark, !active)
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(1.5).Children(func() {
@@ -172,11 +173,11 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 			if active || hovered {
 				ink = p.Foreground
 			}
-			ui.Text(s.DisplayTitle()).FontSize(theme.FontControl).Color(ink).Ellipsis().FillWidth()
+			a.renderRowTitle(s, ink, gfx.WeightRegular, hovered).FillWidth()
 			ui.Row().FillWidth().Gap(5).Items(ui.Center).Children(func() {
 				ui.Text(rowTime(s.LastActive, now)).FontSize(theme.FontMeta).Color(p.MutedForeground).Shrink(0)
-				if pr := s.PullRequest; pr != nil {
-					ui.Text("#" + strconv.Itoa(pr.Number)).FontSize(theme.FontMeta).Color(prInk(p, *pr).WithAlpha(.85)).Shrink(0)
+				if s.PullRequest != nil {
+					opened = a.renderPullRequest(p, s) || opened
 				}
 				if branch := s.EffectiveGitBranch(); branch != "" {
 					ui.Text(branch).FontSize(theme.FontMeta).Color(p.MutedForeground.WithAlpha(.75)).Ellipsis().Shrink(1).MinWidth(0)
@@ -186,12 +187,12 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 		if hovered || active {
 			reopen := i18n.T("herdr.archive.reopen", "Reopen")
 			ui.Key("reopen-" + s.ID)
-			if iconButtonFor(p, reopen, s, iconArchiveRestore, 13).Clicked() {
+			if a.iconButtonFor(p, reopen, s, iconArchiveRestore, 13).Clicked() {
 				taken = true
 				a.reopen(s.ID)
 			}
 			ui.Key("forget-" + s.ID)
-			if iconButtonFor(p, i18n.T("herdr.archive.forget", "Remove from list"), s, iconX, 13).Clicked() {
+			if a.iconButtonFor(p, i18n.T("herdr.archive.forget", "Remove from list"), s, iconX, 13).Clicked() {
 				taken = true
 				a.askDelete(s.ID)
 			}
@@ -204,7 +205,7 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 		}
 		ui.Canvas().RequestFrame()
 	}
-	if row.Clicked() && !taken {
+	if (opened || row.Clicked()) && !taken {
 		a.openSession(s.ID)
 	}
 	if a.confirmDeleteID == s.ID {
@@ -212,9 +213,10 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 	}
 }
 
-func iconButtonFor(p theme.Palette, label string, s core.Session, icon gfx.Icon, size float32) ui.Box {
-	b := ui.ButtonBase(label+" "+s.DisplayTitle()).Tooltip(label).Size(22, 22).Radius(theme.RadiusControl).Center().Shrink(0).
+func (a *App) iconButtonFor(p theme.Palette, label string, s core.Session, icon gfx.Icon, size float32) ui.Box {
+	b := ui.ButtonBase(label+" "+s.DisplayTitle()).Size(22, 22).Radius(theme.RadiusControl).Center().Shrink(0).
 		Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.06)))
+	a.tipOn(b, label)
 	return b.Children(func() {
 		ui.Icon(icon).Size(size, size).Color(p.MutedForeground).StateFrom(b).Hover(ui.Look{}.Color(p.Foreground))
 	})

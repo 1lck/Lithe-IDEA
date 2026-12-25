@@ -171,11 +171,20 @@ func (c *herdrPage) key(ev gfx.KeyEvent) gfx.EventResult {
 	}
 	return gfx.EventResult{}
 }
+func (c *herdrPage) covers() bool { return c.visible && c.view.Viewing() }
 func (c *herdrPage) scroll(ev gfx.ScrollEvent) gfx.EventResult {
 	if c.visible {
 		return c.view.Scroll(ev)
 	}
 	return gfx.EventResult{}
+}
+
+// window is what a picture opened large covers: all but the title bar, which
+// keeps the buttons of the window.
+func (c *herdrPage) window() gfx.Rect {
+	bounds, top := ui.PageBounds(), c.a.chromeMetrics().titleHeight
+	bounds.Y, bounds.Height = bounds.Y+top, max(0, bounds.Height-top)
+	return bounds
 }
 
 func (c *herdrPage) draw(slot string) {
@@ -197,7 +206,7 @@ func (c *herdrPage) draw(slot string) {
 		return
 	}
 	if c.view == nil {
-		c.view = herdr.New(herdr.Options{Host: c, Workspace: c.p.root, Backend: c.backend, Title: "Alma", DataDir: almacatalog.DefaultDataDir()})
+		c.view = herdr.New(herdr.Options{Host: c, Workspace: c.p.root, Backend: c.backend, Title: "Alma", DataDir: almacatalog.DefaultDataDir(), Window: c.window})
 		c.view.Embed(c.a.root, c.a.invalidator.invalidator)
 	}
 	if c.colors != c.a.colors {

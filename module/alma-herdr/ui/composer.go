@@ -230,7 +230,7 @@ func (a *App) renderAttachments(p theme.Palette, ps *paneState) {
 			name := filepath.Base(path)
 			ui.Key("file-" + strconv.Itoa(i) + path)
 			tile := ui.ButtonBase(name).Tooltip(path).Size(84, 45.5).Radius(theme.RadiusCard)
-			picture := a.picture("tile:"+path, path, 96, true)
+			picture := a.picture("tile:"+path, path, 96, 96, true).bitmap
 			if picture != nil {
 				tile.Size(45.5, 45.5).Border(1, p.Border.WithAlpha(.6))
 			} else {

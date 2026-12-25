@@ -83,7 +83,7 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	}
 
 	ps.scroller.Content = func() {
-		ps.hoverTurn = -1
+		ps.hoverTurn, ps.shown = -1, ps.shown[:0]
 		ui.Column().FillWidth().Items(ui.Center).PadSides(19.5, pad, 1.5, pad).Children(func() {
 			ui.Column().FillWidth().MaxWidth(780).MinWidth(0).Children(func() {
 				if page.HasOlder {

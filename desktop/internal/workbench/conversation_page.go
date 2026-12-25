@@ -20,6 +20,9 @@ type conversationPage interface {
 	input(app.TextInputProvider) app.TextInputProvider
 	key(gfx.KeyEvent) gfx.EventResult
 	scroll(gfx.ScrollEvent) gfx.EventResult
+	// covers says that the page shows something over the whole window, which has
+	// the wheel before any scroll area under it.
+	covers() bool
 	close()
 }
 

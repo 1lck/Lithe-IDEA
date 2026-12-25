@@ -131,6 +131,13 @@ func (a *App) sessionConfig() app.Config {
 		}
 		return pageShortcut(event)
 	}
+	pageScroll := config.OnScroll
+	config.OnScroll = func(event gfx.ScrollEvent) gfx.EventResult {
+		if c := a.activeConversation(); c != nil && c.covers() {
+			return c.scroll(event)
+		}
+		return pageScroll(event)
+	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		if c := a.activeConversation(); c != nil && c.owns(context.ID) {
 			return c.input(pageText)(context)

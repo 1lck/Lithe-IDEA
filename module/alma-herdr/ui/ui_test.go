@@ -86,7 +86,9 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if err := sess.ClickLabel(tc.title); err != nil {
+		// At its title: the middle of a row can be a mark with a tip of its own.
+		row := rowBounds(t, sess, tc.title)
+		if err := sess.Click(row.X+40, row.Y+row.Height/2); err != nil {
 			t.Fatalf("select %s (%s): %v", tc.agent, tc.title, err)
 		}
 		got, ok := app.Backend().Session(app.ActiveSessionID())

@@ -38,6 +38,9 @@ func (a *App) Scroll(ev gfx.ScrollEvent) gfx.EventResult { return a.handleGlobal
 // dialog. The other parts of the window keep theirs. The window asks it before
 // its page, and for its shortcuts too: that is how Command+Enter arrives.
 func (a *App) Key(ev gfx.KeyEvent) gfx.EventResult {
+	if a.viewer != nil && !ev.Release {
+		return a.viewerKey(ev)
+	}
 	if ev.Release || a.viewMode != ViewChat {
 		return gfx.EventResult{}
 	}

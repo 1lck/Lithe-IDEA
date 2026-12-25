@@ -88,6 +88,7 @@ func (a *App) renderSteps(p theme.Palette, ps *paneState, b chatBlock, live bool
 	from := 0
 	if !open {
 		if !live {
+			a.renderStrip(p, ps, tools, 6.5, 0, 0, 0)
 			return
 		}
 		from = max(0, len(b.items)-liveTail)
@@ -169,13 +170,7 @@ func (a *App) renderTool(p theme.Palette, ps *paneState, t *core.ToolCall, width
 				a.renderToolDetail(p, ps, t, width-toolIndent-toolPadX)
 			})
 		}
-		if len(t.ResultImages) > 0 {
-			ui.Flow().FillWidth().Gap(6.5).LineGap(6.5).PadSides(3, toolPadX, 6, toolIndent).Children(func() {
-				for i, im := range t.ResultImages {
-					a.renderPicture(p, t.ID+"/"+strconv.Itoa(i), im.URL, 200)
-				}
-			})
-		}
+		a.renderStrip(p, ps, []*core.ToolCall{t}, 3, toolPadX, 6, toolIndent)
 	})
 }
 
@@ -370,6 +365,7 @@ func (a *App) renderSubagent(p theme.Palette, ps *paneState, it core.ChatItem, w
 			if report := strings.TrimSpace(t.Result); report != "" {
 				a.renderMarkdown(p, ps, "report:"+t.ID, report, width-26, true)
 			}
+			a.renderStrip(p, ps, []*core.ToolCall{t}, 0, 0, 0, 0)
 		})
 	})
 }

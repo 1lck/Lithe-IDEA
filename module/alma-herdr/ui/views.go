@@ -122,6 +122,13 @@ func (a *App) window(base app.Config, chat bool, view func()) app.Config {
 	a.chatPage = page
 	cfg.TextInput = a.composerInput(cfg.TextInput)
 	cfg.OnKey, cfg.OnShortcut = a.first(cfg.OnKey), a.first(cfg.OnShortcut)
+	scroll := cfg.OnScroll
+	cfg.OnScroll = func(ev gfx.ScrollEvent) gfx.EventResult {
+		if a.Viewing() {
+			return a.handleGlobalScroll(ev)
+		}
+		return scroll(ev)
+	}
 	return cfg
 }
 
@@ -159,6 +166,7 @@ func (a *App) chatView(width float32) {
 			a.renderChatPane(p, sess)
 		}
 	})
+	a.renderViewer(p)
 }
 
 // workspaceAdder is a backend that can list a folder before it has conversations.

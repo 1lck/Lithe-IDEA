@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,9 +44,12 @@ func (a *App) renderBlock(p theme.Palette, ps *paneState, sess core.Session, b c
 		case it.Kind == core.ItemTool && it.Tool != nil:
 			a.renderSubagent(p, ps, it, width)
 		case it.Kind == core.ItemUser:
-			a.renderUser(p, ps, sess, it, zone)
+			a.renderUser(p, ps, sess, b, zone, width)
 		case it.Kind == core.ItemAssistant:
 			a.renderProse(p, ps, it.ID, it.Text, width)
+			if len(b.pictures) > 0 {
+				a.renderMentioned(p, ps, b, width)
+			}
 		case it.Kind == core.ItemRecap:
 			a.renderRecap(p, ps, it, width)
 		case it.Kind == core.ItemTeammate:
@@ -106,16 +110,26 @@ func renderMessageTime(p theme.Palette, at time.Time, show bool) {
 
 var leadingImage = regexp.MustCompile(`(?i)^\s*(?:"([^"\n]+\.(?:png|jpe?g|gif|webp|heic))"|(\S+\.(?:png|jpe?g|gif|webp|heic)))(?:\s+|$)`)
 
-// splitImages takes the pictures the composer put before a message out of its
-// text.
-func splitImages(text string) (paths []string, rest string) {
+// sentPictures are the pictures that go with a message from the user, and its
+// text without the paths of those the message box put in it.
+func sentPictures(it core.ChatItem) (paths []string, text string) {
+	paths, text = transcript.UploadImagesIn(sentText(it.Text))
 	for {
 		m := leadingImage.FindStringSubmatch(text)
 		if m == nil || !filepath.IsAbs(m[1]+m[2]) {
-			return paths, text
+			break
 		}
 		paths, text = append(paths, m[1]+m[2]), text[len(m[0]):]
 	}
+	if len(it.Images) > 0 {
+		return nil, text // they are the same ones
+	}
+	for _, path := range transcript.ImagePathsIn(text) {
+		if !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	return paths, text
 }
 
 var pastedTag = regexp.MustCompile(`</?pasted_content[^>]*>`)
@@ -133,7 +147,9 @@ func sentText(text string) string {
 // A message sent from here is dimmed until the CLI has written it to its
 // transcript. Some never get there (/status and other local commands), so after
 // a while the bubble says where to look.
-func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, it core.ChatItem, zone ui.Box) {
+func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, b chatBlock, zone ui.Box, width float32) {
+	it := b.items[0]
+	width -= theme.UserBubbleLeftInset
 	fg, caption := p.ChatUserFg, ""
 	switch {
 	case it.OnTerminal && it.Queued:
@@ -146,17 +162,16 @@ func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, it c
 	case it.Queued:
 		caption = i18n.T("herdr.chat.sentWhileWorking", "Sent while working")
 	}
-	paths, text := splitImages(sentText(it.Text))
 	ui.Column().FillWidth().Items(ui.End).PadLeft(theme.UserBubbleLeftInset).Gap(4.875).Children(func() {
 		for i, im := range it.Images {
-			a.renderPicture(p, it.ID+"/"+strconv.Itoa(i), im.URL, 220)
+			a.renderPicture(p, ps, it.ID+"/"+strconv.Itoa(i), im.URL, 220, width)
 		}
-		if len(it.Images) == 0 { // or they are the same ones
-			for i, path := range paths {
-				a.renderPicture(p, it.ID+"/path"+strconv.Itoa(i), path, 220)
+		for i, path := range b.pictures {
+			if a.renderPicture(p, ps, it.ID+"/path"+strconv.Itoa(i), path, 220, width).missing() {
+				renderFileName(p, path)
 			}
 		}
-		if text = strings.TrimSpace(text); text != "" {
+		if text := strings.TrimSpace(b.text); text != "" {
 			ui.Column().MaxWidthPercent(100).Shrink(1).Radius(theme.RadiusBubble).Background(p.ChatUserBg).PadSides(8.125, 11.375, 8.125, 11.375).Children(func() {
 				ui.Wrap(text).FontSize(theme.FontBody).LineHeight(20.5).Color(fg)
 			})
@@ -176,25 +191,22 @@ func (a *App) renderUser(p theme.Palette, ps *paneState, sess core.Session, it c
 	})
 }
 
-// renderPicture draws the picture at src, a path or a data URL, at most height
-// high. One that cannot be shown goes by its name.
-func (a *App) renderPicture(p theme.Palette, key, src string, height float32) {
-	picture := a.picture(key, src, int(height)*2, false)
-	if picture == nil {
-		name := "image"
-		if !strings.HasPrefix(src, "data:") {
-			name = filepath.Base(src)
+// renderFileName stands for a picture that cannot be shown.
+func renderFileName(p theme.Palette, path string) {
+	ui.Row().Items(ui.Center).Gap(5).PadSides(5, 9, 5, 9).Radius(theme.RadiusRow).Background(p.Muted).Shrink(0).Children(func() {
+		ui.Icon(iconFileText).Size(11.375, 11.375).Color(p.MutedForeground)
+		ui.Text(filepath.Base(path)).FontSize(12).Color(p.Foreground)
+	})
+}
+
+// renderMentioned draws the pictures whose paths are in a reply below it.
+func (a *App) renderMentioned(p theme.Palette, ps *paneState, b chatBlock, width float32) {
+	ui.Column().FillWidth().Items(ui.Start).Gap(6.5).Children(func() {
+		for i, path := range b.pictures {
+			ui.Container().PadTop(6.5).Children(func() {
+				a.renderPicture(p, ps, b.key()+"/path"+strconv.Itoa(i), path, 260, width)
+			})
 		}
-		ui.Row().Items(ui.Center).Gap(5).PadSides(5, 9, 5, 9).Radius(theme.RadiusRow).Background(p.Muted).Shrink(0).Children(func() {
-			ui.Icon(iconFileText).Size(11.375, 11.375).Color(p.MutedForeground)
-			ui.Text(name).FontSize(12).Color(p.Foreground)
-		})
-		return
-	}
-	w, h := float32(picture.Width)/2, float32(picture.Height)/2
-	scale := min(1, height/h, 420/w)
-	ui.Container().Radius(theme.RadiusCard).Border(1, p.Border.WithAlpha(.6)).Clip().Shrink(0).Children(func() {
-		ui.Image(*picture).Size(w*scale, h*scale)
 	})
 }
 

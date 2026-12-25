@@ -3,10 +3,16 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"alma-herdr/core"
 	herdr "alma-herdr/ui"
@@ -17,6 +23,15 @@ import (
 type folderDemo struct {
 	*herdr.DemoStore
 	answers chan int
+	picture string // the path of one that the last reply mentions
+}
+
+func (d *folderDemo) ChatPage(id string, limit int) core.ChatPage {
+	page := d.DemoStore.ChatPage(id, limit)
+	if d.picture != "" {
+		page.Items = append(slices.Clone(page.Items), core.ChatItem{ID: "with-picture", Kind: core.ItemAssistant, Text: "See " + d.picture})
+	}
+	return page
 }
 
 func (d *folderDemo) Session(id string) (core.Session, bool) {
@@ -41,7 +56,7 @@ func TestHerdrWorkbench(t *testing.T) {
 	a, p := h.app, h.app.project
 	c := &herdrPage{a: a, p: p, cancel: func() {}}
 	demo := &folderDemo{DemoStore: herdr.NewDemoStore(), answers: make(chan int, 8)}
-	view := herdr.New(herdr.Options{Backend: demo, Host: c, PromptGuard: -1})
+	view := herdr.New(herdr.Options{Backend: demo, Host: c, PromptGuard: -1, Window: c.window})
 	if icon := catalog[catalogIndex[historySlot]].icon; icon == nil || icon.Bitmap == nil {
 		t.Fatal("missing Alma resource")
 	}
@@ -109,5 +124,66 @@ func TestHerdrWorkbench(t *testing.T) {
 	check(herdr.PlaceEditor, 1)
 	if view.Palette().Foreground != a.colors.Text || view.Palette().Terminal.Foreground != a.colors.Text {
 		t.Fatal("project palette did not reach both chat and terminal")
+	}
+
+	// The tip of a row is one line close under it, not the large one that the
+	// workbench gives text that is cut.
+	row := h.pageHit("Hero images").Bounds
+	if err := h.driver.Move(row.X+40, row.Y+row.Height/2); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		if err := h.driver.Advance(300 * time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tips := 0
+	for _, text := range h.driver.Snapshot().Texts {
+		if strings.HasSuffix(text.Value, "~/code/website") && text.Bounds.X < row.X+20 {
+			tips++
+			if gap := text.Bounds.Y - row.Y - row.Height; gap < 0 || gap > 6 {
+				t.Fatalf("the tip %v is not close under its row %v", text.Bounds, row)
+			}
+		}
+	}
+	if tips != 1 {
+		t.Fatalf("%d tips under the row", tips)
+	}
+
+	// A picture of the chat opens over the window, but not over its title bar, and
+	// has the keys and the wheel wherever the pointer is.
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 64, 48))); err != nil {
+		t.Fatal(err)
+	}
+	picture := filepath.Join(t.TempDir(), "window.png")
+	if err := os.WriteFile(picture, data.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	demo.picture = picture
+	a.invalidator.Invalidate()
+	shown := func(label string) bool {
+		return slices.ContainsFunc(h.driver.Snapshot().Hits, func(hit gfx.Hit) bool { return hit.Label == label })
+	}
+	h.settleUntil("the picture of the reply", func() bool { return shown("Open window.png") })
+	h.clickNamed("Open window.png")
+	h.settleUntil("the picture over the window", func() bool { return shown("Close (Esc)") })
+	if top := h.pageHit("Close (Esc)").Bounds.Y; !c.covers() || top < a.chromeMetrics().titleHeight {
+		t.Fatalf("covers = %v, close button at %g", c.covers(), top)
+	}
+	before := h.pageHit("window.png").Bounds
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: 20, Y: before.Y, DeltaY: -30}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if after := h.pageHit("window.png").Bounds; after.Width <= before.Width {
+		t.Fatalf("the wheel did not reach the picture: %v, then %v", before, after)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if c.covers() || shown("Close (Esc)") {
+		t.Fatal("Escape did not close the picture")
 	}
 }

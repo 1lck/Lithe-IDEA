@@ -42,6 +42,9 @@ type Options struct {
 	// Host is the editor the views are part of. Without one, Config is a window of
 	// the app's own that has the parts of an editor the views need.
 	Host Host
+	// Window is the part of the page that a picture opened large covers; nil for
+	// all of it.
+	Window Area
 	// Workspace is the folder whose conversations are listed first.
 	Workspace string
 	// DataDir keeps drafts, pins and such across restarts; "" forgets them.
@@ -78,9 +81,10 @@ type paneState struct {
 	folds           map[string]bool // what the user unfolded, or folded
 	markdown        map[string]*uimarkdown.State
 	blocks          []chatBlock
-	blocksOf        uint64 // the items they are made of
-	hoverTurn       int    // the turn the pointer is on
-	copied          string // the message that was just copied
+	shown           []shownPicture // the pictures of the last paint, in order
+	blocksOf        uint64         // the items they are made of
+	hoverTurn       int            // the turn the pointer is on
+	copied          string         // the message that was just copied
 	copiedAt        time.Time
 	queuedAt        time.Time // when the CLI was asked to take queuedIDs now
 	queuedIDs       string
@@ -152,6 +156,8 @@ type App struct {
 	workspaces      workspacePicker
 	unreadOnly      bool
 	hoveredRow      string
+	cutRow          string // the row under the pointer, when its title does not fit
+	tip, tipNext    titleTip
 	rowPermID       string // the row whose permission panel is open, or was last
 	rowPermOpen     bool
 	listMenuOpen    bool
@@ -166,13 +172,15 @@ type App struct {
 
 	catalog   agentCatalog
 	files     fileIndex
-	switching map[string]bool        // conversations whose model is being changed
-	pictures  map[string]*gfx.Bitmap // read so far; nil for what is not one
+	switching map[string]bool // conversations whose model is being changed
+	pictures  map[string]*picture
 
 	// Lightweight transient status feedback
 	toastText  string
 	toastAt    time.Time
 	toastError bool
+
+	viewer *viewer // the picture over the window; nil for none
 
 	panes    map[string]*paneState
 	fieldID  gfx.ID
@@ -214,7 +222,7 @@ func New(opts Options) *App {
 		prefs:   openPrefs(opts.DataDir),
 
 		switching: make(map[string]bool),
-		pictures:  make(map[string]*gfx.Bitmap),
+		pictures:  make(map[string]*picture),
 	}
 	if src, ok := opts.Backend.(interface{ Catalog() agentCatalog }); ok {
 		a.catalog = src.Catalog()
@@ -294,6 +302,7 @@ func (a *App) SelectSession(id string) {
 		return
 	}
 	a.activeSessionID = id
+	a.closeViewer()
 	a.permMenuOpen = false
 	a.picker = modelPicker{}
 	a.wake()
@@ -412,6 +421,10 @@ func (a *App) workspaceLabel(wsID string) string {
 
 // handleGlobalScroll routes wheel events inside the chat stream to messagescroller.State.
 func (a *App) handleGlobalScroll(ev gfx.ScrollEvent) gfx.EventResult {
+	if a.viewer != nil {
+		a.viewer.scroll(ev)
+		return gfx.EventResult{Handled: true, Repaint: true}
+	}
 	if a.viewMode != ViewChat {
 		return gfx.EventResult{}
 	}
