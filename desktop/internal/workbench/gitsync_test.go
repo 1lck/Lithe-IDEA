@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,11 +9,19 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
 // syncFixture opens a repository that tracks a local bare origin on the log tab, and
 // returns a second clone that publishes commits to that origin.
 func syncFixture(t *testing.T) (h *harness, p *project, dir, other string) {
+	t.Helper()
+	dir, other = syncRepositories(t)
+	h, p = openGitLogFixture(t, dir)
+	return h, p, dir, other
+}
+
+func syncRepositories(t *testing.T) (dir, other string) {
 	t.Helper()
 	dir = newTestRepository(t)
 	gitRun(t, dir, "commit", "-am", "second")
@@ -23,8 +32,7 @@ func syncFixture(t *testing.T) (h *harness, p *project, dir, other string) {
 	gitRun(t, dir, "branch", "-u", "origin/main", "main")
 	other = filepath.Join(t.TempDir(), "other")
 	gitRun(t, dir, "clone", bare, other)
-	h, p = openGitLogFixture(t, dir)
-	return h, p, dir, other
+	return dir, other
 }
 
 func openGitLogFixture(t *testing.T, dir string) (*harness, *project) {
@@ -360,4 +368,253 @@ func TestFetchReadyRejectsWhitespaceOnlyRemote(t *testing.T) {
 	if s.fetchReady() {
 		t.Fatal("fetchReady accepted dialog while settings are still loading")
 	}
+}
+
+func (h *harness) updateLogBranch(p *project) {
+	h.t.Helper()
+	h.app.updateCurrentBranch(p, surfaceButton)
+	h.await("current branch update", func() bool { return !p.log.sync.active() })
+}
+
+func TestLogUpdateBranchBlockers(t *testing.T) {
+	t.Run("no upstream", func(t *testing.T) {
+		dir := newTestRepository(t)
+		// A remote alone does not identify an upstream branch. Trying to
+		// fetch it would hide Core's missing-upstream explanation.
+		gitRun(t, dir, "remote", "add", "configured", t.TempDir())
+		gitRun(t, dir, "config", "branch.main.remote", "configured")
+		h, p, log := openGitLogHarnessWithKernel(t, gitKernel{core.NewClient()}, dir)
+		h.updateLogBranch(p)
+		if h.app.notice != h.app.text.Sync.NoUpstream("main") || !log.hasRejected("git_update_branch", "no_upstream") {
+			t.Fatalf("missing upstream was not reported and logged, notice %q", h.app.notice)
+		}
+	})
+	t.Run("unrelated tracked changes", func(t *testing.T) {
+		dir, other := syncRepositories(t)
+		publishCommit(t, other, "remote.txt")
+		if err := os.WriteFile(filepath.Join(dir, "changed.txt"), []byte("dirty\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, p, log := openGitLogHarnessWithKernel(t, gitKernel{core.NewClient()}, dir)
+		h.updateLogBranch(p)
+		if got := gitRun(t, dir, "rev-list", "--count", "HEAD..origin/main"); got != "1" {
+			t.Fatalf("behind = %q, want 1 after fetch without integration", got)
+		}
+		want := i18n.SharedFormat(h.app.language(), "desktop.sync.localChanges", map[string]string{"name": "main"})
+		if h.app.notice != want || !log.hasRejected("git_update_branch", "local_changes") {
+			t.Fatalf("local changes were not reported and logged, notice %q, want %q", h.app.notice, want)
+		}
+	})
+}
+
+func TestLogUpdateBranchRechecksConfirmedUpstream(t *testing.T) {
+	for _, change := range []string{"advance", "replace with same counts", "amend locally", "advance on excluded remote"} {
+		t.Run(change, func(t *testing.T) {
+			dir, other := syncRepositories(t)
+			upstream := "origin/main"
+			if change == "advance on excluded remote" {
+				// Pull tracks a differently named branch on a remote excluded from
+				// Fetch All. The default and push remote cannot be fetched.
+				upstream = "source/release"
+				gitRun(t, other, "checkout", "-b", "release")
+				gitRun(t, other, "push", "origin", "HEAD")
+				gitRun(t, dir, "remote", "rename", "origin", "source")
+				gitRun(t, dir, "fetch", "source")
+				gitRun(t, dir, "branch", "-u", upstream, "main")
+				gitRun(t, dir, "config", "pull.ff", "only")
+				gitRun(t, dir, "config", "remote.source.skipFetchAll", "true")
+				gitRun(t, dir, "remote", "add", "origin", t.TempDir())
+				gitRun(t, dir, "config", "branch.main.pushRemote", "origin")
+			}
+			publishCommit(t, other, "remote.txt")
+			commitFile(t, dir, "mine.txt", "mine")
+			before := gitRun(t, dir, "rev-parse", "HEAD")
+			h, p, log := openGitLogHarnessWithKernel(t, gitKernel{core.NewClient()}, dir)
+			h.updateLogBranch(p)
+			if s := &p.log.sync; s.dialog != syncDialogDiverged || s.preflight.Upstream != upstream {
+				t.Fatalf("expected a question about %s, got dialog %v, preflight %+v, notice %q", upstream, s.dialog, s.preflight, h.app.notice)
+			}
+			switch change {
+			case "amend locally":
+				gitRun(t, dir, "commit", "--amend", "-m", "new local tip")
+				before = gitRun(t, dir, "rev-parse", "HEAD")
+			case "replace with same counts":
+				gitRun(t, other, "commit", "--amend", "-m", "replacement")
+				gitRun(t, other, "push", "--force-with-lease", "origin", "main")
+			default:
+				publishCommit(t, other, "next.txt")
+			}
+			h.app.resolveDiverged(p, core.GitPullRebase)
+			h.await("confirmation rechecked", func() bool { return !p.log.sync.active() })
+			if got, want := gitRun(t, dir, "rev-parse", upstream), gitRun(t, other, "rev-parse", "HEAD"); got != want {
+				t.Fatalf("confirmation fetched %s, want %s at %s", got, upstream, want)
+			}
+			if got := gitRun(t, dir, "rev-parse", "HEAD"); got != before || !log.hasRejected("git_pull", "state_changed") {
+				t.Fatalf("changed history was not rejected, HEAD %s, want %s, notice %q", got, before, h.app.notice)
+			}
+		})
+	}
+}
+
+type currentUpdateKernel struct {
+	gitKernel
+	afterPreflight *blockingGate
+	plan           core.GitUpdatePlan
+	requests       []core.GitUpdatePlanInspectRequest
+	pulls          []core.GitPullStrategy
+}
+
+func (k *currentUpdateKernel) GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error) {
+	pre, err := k.gitKernel.GitPullPreflight(ctx, root)
+	if err == nil {
+		err = k.afterPreflight.SignalAndWait(ctx)
+	}
+	return pre, err
+}
+
+func (k *currentUpdateKernel) GitUpdatePlanInspect(ctx context.Context, req core.GitUpdatePlanInspectRequest) (core.GitUpdatePlan, error) {
+	k.requests = append(k.requests, req)
+	if k.plan.Step != "" {
+		return k.plan, nil
+	}
+	return k.gitKernel.GitUpdatePlanInspect(ctx, req)
+}
+
+func (k *currentUpdateKernel) GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error {
+	k.pulls = append(k.pulls, strategy)
+	return k.gitKernel.GitPull(ctx, root, strategy)
+}
+
+func TestLogUpdateBranchFollowsCorePlan(t *testing.T) {
+	dir, other := syncRepositories(t)
+	k := &currentUpdateKernel{gitKernel: gitKernel{core.NewClient()}}
+	h, p, log := openGitLogHarnessWithKernel(t, k, dir)
+	publishCommit(t, other, "linear.txt")
+	k.plan = core.GitUpdatePlan{Step: core.GitUpdatePlanStepBlocked, Blocker: core.GitUpdatePlanBlockerNotFastForward}
+	h.updateLogBranch(p)
+	if len(k.pulls) != 0 || !log.hasRejected("git_update_branch", "not_fast_forward") {
+		t.Fatalf("ignored Core blocker on a linear branch, pulls %v", k.pulls)
+	}
+	k.plan = core.GitUpdatePlan{Step: core.GitUpdatePlanStepPull, Strategy: core.GitPullMerge}
+	h.updateLogBranch(p)
+	if len(k.requests) != 2 || !k.requests[1].Interactive || k.requests[1].ExplicitSource || k.requests[1].Strategy != "" || k.requests[1].Confirmation != nil || !slices.Equal(k.pulls, []core.GitPullStrategy{core.GitPullMerge}) {
+		t.Fatalf("did not follow Core's strategy, requests %+v, pulls %v", k.requests, k.pulls)
+	}
+
+	k.plan = core.GitUpdatePlan{}
+	publishCommit(t, other, "diverged.txt")
+	commitFile(t, dir, "mine.txt", "mine")
+	h.updateLogBranch(p)
+	s := &p.log.sync
+	if s.dialog != syncDialogDiverged {
+		t.Fatalf("dialog %v, want strategy choice", s.dialog)
+	}
+	reviewed := s.preflight
+	// Closing this dialog opens the next question synchronously.
+	s.ask(func() {
+		s.dialog, s.preflight, s.branch, s.root = syncDialogDiverged, core.GitPullPreflight{Upstream: "other/main"}, "side", other
+	})
+	k.plan = core.GitUpdatePlan{Step: core.GitUpdatePlanStepPull, Strategy: core.GitPullMerge}
+	h.app.resolveDiverged(p, core.GitPullRebase)
+	h.await("confirmed branch update", func() bool { return !s.active() })
+	if len(k.requests) != 4 || !k.requests[3].Interactive || k.requests[3].Confirmation == nil || *k.requests[3].Confirmation != (core.GitUpdatePlanConfirmation{Preflight: reviewed, Strategy: core.GitPullRebase}) {
+		t.Fatalf("missing original preflight and choice, requests %+v", k.requests)
+	}
+	if !slices.Equal(k.pulls, []core.GitPullStrategy{core.GitPullMerge, core.GitPullMerge}) || h.app.notice != h.app.text.Sync.Merged("main") || s.branch != "side" {
+		t.Fatalf("confirmation used the wrong plan or dialog, pulls %v, notice %q, next branch %q", k.pulls, h.app.notice, s.branch)
+	}
+}
+
+func TestLogUpdateBranchRejectsMalformedPlan(t *testing.T) {
+	for _, tc := range []struct {
+		plan   core.GitUpdatePlan
+		detail string
+	}{
+		{core.GitUpdatePlan{Step: "unknownStep"}, "unknownStep"},
+		{core.GitUpdatePlan{Step: core.GitUpdatePlanStepPull}, "strategy"},
+	} {
+		t.Run(tc.detail, func(t *testing.T) {
+			k := &currentUpdateKernel{gitKernel: gitKernel{core.NewClient()}, plan: tc.plan}
+			h, p, log := openGitLogHarnessWithKernel(t, k, newTestRepository(t))
+			h.updateLogBranch(p)
+			if len(k.pulls) != 0 {
+				t.Fatalf("malformed plan started pull %v", k.pulls)
+			}
+			log.mu.Lock()
+			defer log.mu.Unlock()
+			for _, e := range log.events {
+				detail, _ := e.fields["error"].(string)
+				if e.event == operationFailedEvent && e.fields["operation"] == "git_update_branch" && strings.Contains(detail, tc.detail) {
+					return
+				}
+			}
+			t.Fatalf("expected update failure log with %q", tc.detail)
+		})
+	}
+}
+
+func TestLogUpdateBranchRejectsExternalCheckout(t *testing.T) {
+	dir, other := syncRepositories(t)
+	publishCommit(t, other, "remote.txt")
+	before := gitRun(t, dir, "rev-parse", "HEAD")
+	k := &currentUpdateKernel{gitKernel: gitKernel{core.NewClient()}, afterPreflight: newBlockingGate(t)}
+	h, p, log := openGitLogHarnessWithKernel(t, k, dir)
+	h.app.updateCurrentBranch(p, surfaceButton)
+	k.afterPreflight.AwaitStarted(t, "pull preflight")
+	gitRun(t, dir, "checkout", "-b", "external")
+	gitRun(t, dir, "branch", "-u", "origin/main", "external")
+	k.afterPreflight.Release()
+	h.await("external checkout detected", func() bool { return !p.log.sync.active() })
+	if got := gitRun(t, dir, "rev-parse", "external"); got != before || len(k.pulls) != 0 || !log.hasRejected("git_update_branch", "state_changed") {
+		t.Fatalf("external branch was not protected, tip %s, want %s, pulls %v, notice %q", got, before, k.pulls, h.app.notice)
+	}
+}
+
+func TestLogUpdateBranchPreservesPullSemantics(t *testing.T) {
+	t.Run("rebase drops rewritten upstream commits", func(t *testing.T) {
+		dir, other := syncRepositories(t)
+		commitFile(t, dir, "mine.txt", "mine")
+		gitRun(t, dir, "config", "pull.rebase", "true")
+		gitRun(t, other, "checkout", "-b", "replacement", "HEAD^")
+		commitFile(t, other, "replacement.txt", "new upstream")
+		gitRun(t, other, "push", "--force-with-lease", "origin", "HEAD:main")
+		h, p := openGitLogFixture(t, dir)
+		h.updateLogBranch(p)
+		if got := gitRun(t, dir, "rev-list", "--count", "origin/main..HEAD"); got != "1" || gitRun(t, dir, "show", "HEAD:changed.txt") != "first" || gitRun(t, dir, "rev-parse", "HEAD^") != gitRun(t, other, "rev-parse", "HEAD") {
+			t.Fatalf("only the local commit should follow the replacement upstream, log %q, notice %q", gitRun(t, dir, "log", "--format=%s"), h.app.notice)
+		}
+	})
+	t.Run("pull.ff false creates a merge commit", func(t *testing.T) {
+		h, p, dir, other := syncFixture(t)
+		before := gitRun(t, dir, "rev-parse", "HEAD")
+		gitRun(t, dir, "config", "pull.ff", "false")
+		publishCommit(t, other, "linear.txt")
+		h.updateLogBranch(p)
+		if got, want := gitRun(t, dir, "show", "-s", "--format=%P", "HEAD"), before+" "+gitRun(t, other, "rev-parse", "HEAD"); got != want {
+			t.Fatalf("merge parents %q, want %q, notice %q", got, want, h.app.notice)
+		}
+	})
+	t.Run("recursive pull checks out populated submodules", func(t *testing.T) {
+		dir, other := syncRepositories(t)
+		module := t.TempDir()
+		gitRun(t, module, "init")
+		commitFile(t, module, "source.txt", "first")
+		gitRun(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", module, "dep")
+		gitRun(t, dir, "commit", "-m", "add submodule")
+		gitRun(t, dir, "push", "origin", "HEAD")
+		gitRun(t, other, "pull", "--ff-only")
+		commitFile(t, module, "source.txt", "second")
+		want := gitRun(t, module, "rev-parse", "HEAD")
+		gitRun(t, other, "update-index", "--cacheinfo", "160000,"+want+",dep")
+		gitRun(t, other, "commit", "-m", "advance submodule")
+		gitRun(t, other, "push", "origin", "HEAD")
+		gitRun(t, dir, "config", "submodule.recurse", "true")
+		dep := filepath.Join(dir, "dep")
+		gitRun(t, dep, "config", "protocol.file.allow", "always")
+		h, p := openGitLogFixture(t, dir)
+		h.updateLogBranch(p)
+		if got, link := gitRun(t, dep, "rev-parse", "HEAD"), gitRun(t, dir, "rev-parse", "HEAD:dep"); got != want || link != want {
+			t.Fatalf("submodule checkout %s, gitlink %s, want %s, notice %q", got, link, want, h.app.notice)
+		}
+	})
 }
