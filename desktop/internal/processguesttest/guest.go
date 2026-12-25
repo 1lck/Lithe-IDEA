@@ -37,10 +37,11 @@ func Run() bool {
 	return true
 }
 
-// Start connects to the endpoint Lithe gave the plugin and starts the process that draws on the
-// connection, a palette of rows colors. The process ends with the connection, with the test, or
-// when end is called.
-func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
+// Start connects to the endpoint Lithe gave the plugin and starts executable, the test binary
+// started once more, to draw on the connection a palette of rows colors. The caller names the
+// executable because only a test may locate its own binary. The process ends with the connection,
+// with the test, or when end is called.
+func Start(t testing.TB, executable, endpoint string, rows int) (end func(), err error) {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: endpoint, Net: "unix"})
 	if err != nil {
 		return nil, err
@@ -49,7 +50,7 @@ func Start(t testing.TB, endpoint string, rows int) (end func(), err error) {
 	if err = errors.Join(err, conn.Close()); err != nil {
 		return nil, err
 	}
-	command := exec.Command(os.Args[0])
+	command := exec.Command(executable)
 	command.Env = append(os.Environ(), rowsVariable+"="+strconv.Itoa(rows))
 	command.Stderr = os.Stderr
 	command.ExtraFiles = []*os.File{file}

@@ -42,7 +42,7 @@ func (p process) OpenProcessView(context.Context, pluginservice.ProcessViewReque
 		return nil, err
 	}
 	defer func() { _ = listener.Close() }()
-	if _, err := processguesttest.Start(p.t, listener.Addr().String(), 200); err != nil {
+	if _, err := processguesttest.Start(p.t, os.Args[0], listener.Addr().String(), 200); err != nil {
 		return nil, err
 	}
 	return listener.Accept()

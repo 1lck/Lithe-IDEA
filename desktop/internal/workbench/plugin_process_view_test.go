@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func drawnByAProcess(t testing.TB, kernel *workbenchPluginViewKernel, rows int) 
 	started = make(chan func(), 8)
 	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
 		endpoint, _ := call.params["endpoint"].(string)
-		if end, err := processguesttest.Start(t, endpoint, rows); err != nil {
+		if end, err := processguesttest.Start(t, os.Args[0], endpoint, rows); err != nil {
 			t.Errorf("start the plugin's process: %v", err)
 		} else {
 			started <- end
