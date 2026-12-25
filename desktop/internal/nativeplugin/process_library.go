@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 var errProcessUpdated = errors.New("nativeplugin: Lithe was updated; restart it to use this plugin")
@@ -29,30 +30,21 @@ func startProcess[S any](ctx context.Context, o Options, executable string, wake
 	}
 	l, err := startProcessLink(executable, wake, surface.receiver())
 	if err != nil {
-		return nil, errors.Join(err, unstageLibrary(library))
+		return nil, err
 	}
 	lengths := appendWords(nil, C.PROC_VERSION, uint32(len(library)), uint32(len(surface.descriptor)), uint32(len(surface.entry)))
 	answer, ok := l.ask(2*processHangLimit, true, procOpen, lengths, []byte(library), []byte(surface.descriptor), []byte(surface.entry), request)
-	if retainMappedSnapshot {
-		go func() {
-			<-l.exited
-			// log-exempt: 预期的缺失：a file that something still reads stays, and SweepSnapshots deletes it at a later start.
-			_ = unstageLibrary(library)
-		}()
-	} else {
-		err = unstageLibrary(library) // the image outlives its file name, as in load
-	}
 	switch {
 	case !ok:
 		l.close()
 		<-l.dead
-		err = errors.Join(ErrLaunch, l.err, err)
+		err = errors.Join(ErrLaunch, l.err)
 	case answer.status == C.PROC_NOT_LOADED:
-		err = errors.Join(ErrLaunch, err)
+		err = ErrLaunch
 	case answer.status == C.PROC_UPDATED:
-		err = errors.Join(errProcessUpdated, err)
+		err = errProcessUpdated
 	case answer.status != 0:
-		err = errors.Join(surface.refused(answer.status), err)
+		err = surface.refused(answer.status)
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -69,8 +61,17 @@ func startProcess[S any](ctx context.Context, o Options, executable string, wake
 	return l, nil
 }
 
-// stageLibrary copies the approved library to a private file and verifies the copy,
-// which is what the process loads. The package path is never opened again.
+// stagedLibraries are the private copies that processes load, by digest. Every process
+// of a library maps the same file, because macOS examines one it has not seen before for
+// a tenth of a second and more, and because its pages are in memory only once then.
+// SweepSnapshots deletes them at a later start.
+var stagedLibraries struct {
+	sync.Mutex
+	names map[string]string
+}
+
+// stageLibrary verifies the approved library and a private copy of it, which is what the
+// process loads. Plugins could have changed either since the last time.
 func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 	if err := o.checkLibrary(); err != nil {
 		return "", err
@@ -80,6 +81,23 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, src.Close()) }()
+	stagedLibraries.Lock()
+	defer stagedLibraries.Unlock()
+	if name := stagedLibraries.names[o.SHA256]; name != "" {
+		if err := o.verify(io.Discard, sourceReader{ctx, src}, size); err != nil {
+			return "", err
+		}
+		// log-exempt: 预期的缺失：a copy that is gone or was changed is replaced below.
+		if copied, err := openSource(filepath.Dir(name), filepath.Base(name)); err == nil {
+			err = errors.Join(o.verify(io.Discard, sourceReader{ctx, copied}, size), copied.Close())
+			if err == nil {
+				return name, nil
+			}
+		}
+		if _, err := src.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+	}
 	roots, err := snapshotRoots()
 	if err != nil {
 		return "", err
@@ -92,25 +110,26 @@ func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 	if err != nil {
 		return "", errors.Join(err, os.Remove(dir))
 	}
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(dst, hash), io.LimitReader(sourceReader{ctx, src}, size+1))
-	err = errors.Join(err, dst.Close())
-	if err == nil && (n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256) {
-		err = errors.New("native library SHA-256 mismatch")
-	}
-	if err == nil && retainMappedSnapshot {
+	err = errors.Join(o.verify(dst, sourceReader{ctx, src}, size), dst.Close())
+	if err == nil {
 		err = markSnapshot(dst.Name())
 	}
 	if err != nil {
-		return "", errors.Join(err, unstageLibrary(dst.Name()))
+		return "", errors.Join(err, removeSnapshot(dst.Name()), os.Remove(dir))
 	}
+	if stagedLibraries.names == nil {
+		stagedLibraries.names = make(map[string]string)
+	}
+	stagedLibraries.names[o.SHA256] = dst.Name()
 	return dst.Name(), nil
 }
 
-func unstageLibrary(name string) error {
-	err := removeSnapshot(name)
-	if err == nil && retainMappedSnapshot {
-		err = removeSnapshot(name + snapshotMarker)
+// verify copies a library and reports whether it is the approved one.
+func (o Options) verify(to io.Writer, from io.Reader, size int64) error {
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(to, hash), io.LimitReader(from, size+1))
+	if err == nil && (n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256) {
+		err = errors.New("native library SHA-256 mismatch")
 	}
-	return errors.Join(err, os.Remove(filepath.Dir(name)))
+	return err
 }

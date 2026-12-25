@@ -87,7 +87,7 @@ export function commands(out, platform = process.platform, only = null) {
     bench('special', 'workbench'),
     bench('encoding', 'workbench', '--large-bytes', '64MiB', '--benchtime', '1x'),
     packages('modules', [], './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate',
-      './internal/editor/syntax', './internal/settingswindow', './internal/aiwindow'),
+      './internal/editor/syntax', './internal/settingswindow', './internal/aiwindow', './internal/nativeplugin'),
     packages('terminal', ['-C', `../${terminal}`], './internal/term'),
   ].filter(({ name }) => names(name).length > 0);
   // -exec times the test process, not the compiler, linker or Core build.

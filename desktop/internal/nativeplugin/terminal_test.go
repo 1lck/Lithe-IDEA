@@ -40,7 +40,7 @@ func openTestTerminal(t *testing.T, o TerminalOptions) *Terminal {
 	return s
 }
 
-func checkTerminal(t *testing.T, err error) {
+func checkTerminal(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)

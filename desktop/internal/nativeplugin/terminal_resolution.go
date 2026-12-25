@@ -106,12 +106,3 @@ func terminalFeatureMask(names []string) (TerminalFeatures, bool) {
 	}
 	return mask, known
 }
-
-// IsolableSurfaces lists the kinds of surfaces whose library this build can run in a process
-// of its own. A terminal provider's settings page goes with its terminals.
-func IsolableSurfaces() []string {
-	if terminalProcessSupported {
-		return []string{"terminalProvider"}
-	}
-	return nil
-}

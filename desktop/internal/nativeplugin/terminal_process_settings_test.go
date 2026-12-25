@@ -1,11 +1,10 @@
-//go:build vivahead && cgo
+//go:build cgo
 
 package nativeplugin
 
 import (
 	"encoding/json"
 	"errors"
-	pixels "image"
 	"os"
 	"runtime"
 	"slices"
@@ -107,63 +106,12 @@ func (p *settingsPage) click(label string) {
 	checkTerminal(p.t, p.h.ClickLabel(label))
 }
 
-func lockSettingsTest(t *testing.T) {
+const vivaMenu = 161 // VIVA_OP_MENU, which no page in a process of its own can have
+
+func lockSettingsTest(t testing.TB) {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
-}
-
-// Whatever the user does, the page in its own process has to end up looking the same,
-// down to the pixel, and to have changed the same settings.
-func TestTerminalSettingsProcessMatches(t *testing.T) {
-	lockSettingsTest(t)
-	inside, own := openSettingsPage(t, false), openSettingsPage(t, true)
-	for _, step := range []struct {
-		name string
-		do   func(p *settingsPage)
-	}{
-		{"opened", func(*settingsPage) {}},
-		{"clicked twice", func(p *settingsPage) { p.click("Add"); p.click("Add") }},
-		{"help", func(p *settingsPage) { p.click("Help") }},
-		{"help dismissed", func(p *settingsPage) { checkTerminal(p.t, p.h.Driver().Key(gfx.KeyEscape, 0)) }},
-		{"help again", func(p *settingsPage) { p.click("Help") }},
-		{"clicked outside of the help", func(p *settingsPage) { checkTerminal(p.t, p.h.Click(400, 300)) }},
-		{"choices open", func(p *settingsPage) { p.click("Shape") }},
-		{"chosen", func(p *settingsPage) { p.click("Underline") }},
-		{"switched what cannot be", func(p *settingsPage) { p.click("Fixed") }},
-		{"field focused", func(p *settingsPage) { p.click("Lines") }},
-		{"typed", func(p *settingsPage) { checkTerminal(p.t, p.h.Type("12")) }},
-		{"entered", func(p *settingsPage) { checkTerminal(p.t, p.h.Driver().Key(gfx.KeyEnter, 0)) }},
-		{"typed and left", func(p *settingsPage) { checkTerminal(p.t, p.h.Type("7")); p.click("Add") }},
-		{"scrolled", func(p *settingsPage) { checkTerminal(p.t, p.h.Scroll(gfx.ScrollEvent{X: 200, Y: 200, DeltaY: 90})) }},
-		{"other settings", func(p *settingsPage) { p.settings.Title, p.settings.Lines, p.changed = "Nächstes 中文", 77, true }},
-	} {
-		var want, got *pixels.RGBA
-		image := func(p *settingsPage) *pixels.RGBA {
-			t.Helper()
-			for range 4 { // what an edit changes shows in the frames after it
-				checkTerminal(t, p.h.Frame())
-			}
-			shown, err := p.h.Image()
-			checkTerminal(t, err)
-			return &pixels.RGBA{Pix: slices.Clone(shown.Pix), Stride: shown.Stride, Rect: shown.Rect}
-		}
-		step.do(inside)
-		step.do(own)
-		want = image(inside)
-		for limit := time.Now().Add(5 * time.Second); ; {
-			got = image(own)
-			if slices.Equal(got.Pix, want.Pix) && slices.Equal(own.patches, inside.patches) {
-				break
-			}
-			if own.err != nil || inside.err != nil || time.Now().After(limit) {
-				t.Fatalf("%s: shows %q and changed %q, want %q and %q; %v, %v", step.name, own.h.Texts(), own.patches, inside.h.Texts(), inside.patches, own.err, inside.err)
-			}
-		}
-	}
-	if want := []string{`{"clicks":1}`, `{"clicks":2}`, `{"shape":2}`, `{"fixed":0}`}; !slices.Equal(own.patches[:4], want) || !own.shows("Nächstes 中文") {
-		t.Fatalf("changed %q, shows %q", own.patches, own.h.Texts())
-	}
 }
 
 // A page that answers late must not take back what the user did in the meantime.
@@ -284,8 +232,8 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	if s, err := OpenTerminalSettings(t.Context(), o); s != nil || !errors.Is(err, ErrTerminalSettingsEntry) {
 		t.Fatal(err)
 	}
-	if p := openSettingsPage(t, true, "-DUNSUPPORTED"); p.err == nil || !strings.Contains(p.err.Error(), "not available to a settings page") {
-		t.Fatal(p.err)
+	if unsupported, ok := errors.AsType[*UnsupportedError](openSettingsPage(t, true, "-DUNSUPPORTED").err); !ok || unsupported.Operation != vivaMenu {
+		t.Fatal(unsupported)
 	}
 	p := openSettingsPage(t, true)
 	var refused *TerminalCallError
@@ -300,33 +248,5 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	waitClosed(t, "the process to end", link.dead)
 	if p.View() == nil || !link.command.ProcessState.Success() {
 		t.Fatal("still open, or the library could not stop: ", link.command.ProcessState)
-	}
-}
-
-// Anything can arrive from a process in which a library went wrong.
-func TestTerminalSettingsProcessMalformedPage(t *testing.T) {
-	lockSettingsTest(t)
-	p := openSettingsPage(t, true)
-	link := p.process().link
-	link.ask(terminalTextWait, true, procConfigure, appendWords(nil, 9), []byte(`{"title":"Other"}`))
-	var page *terminalPage
-	checkTerminal(t, link.collect(func(box *terminalSettingsInbox) { page = box.page }))
-	if page == nil || page.seen != 9 || len(page.nodes) < 1000 {
-		t.Fatalf("no page: %+v", page)
-	}
-	body := append(appendWords(nil, page.id, page.seen), page.nodes...)
-	if _, err := decodeTerminalPage(body); err != nil {
-		t.Fatal(err)
-	}
-	first := wireReader{data: page.nodes, at: 4}
-	whole := []int{8, 8 + procNodeSize + int(first.u32())} // an empty page, and one with only the first call
-	for n := range body {
-		if _, err := decodeTerminalPage(body[:n]); err == nil && !slices.Contains(whole, n) {
-			t.Fatalf("accepted the first %d of %d bytes", n, len(body))
-		}
-		broken := slices.Clone(body)
-		broken[n] ^= 0xff
-		// log-exempt: 预期的缺失：most of these are still pages; only reading outside of them would be wrong.
-		_, _ = decodeTerminalPage(broken)
 	}
 }

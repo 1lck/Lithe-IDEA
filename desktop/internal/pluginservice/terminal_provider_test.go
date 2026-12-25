@@ -368,9 +368,14 @@ func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
 		}
 		admission, err := s.ResolveNative(t.Context(), panel, NativeCheck)
 		if isolated {
-			if !errors.Is(err, nativeplugin.ErrIsolated) || admission.Execution != (nativeplugin.Execution{}) {
+			if err != nil || admission.Execution.Mode != nativeplugin.Isolated || admission.Execution.Executable == "" {
+				t.Errorf("the tool window with the terminal's library: %+v, %v", admission.Execution, err)
+			}
+			s.nativeIsolable = []string{"terminalProvider"} // on a host that can do less, it is refused
+			if admission, err := s.ResolveNative(t.Context(), panel, NativeCheck); !errors.Is(err, nativeplugin.ErrIsolated) || admission.Execution != (nativeplugin.Execution{}) {
 				t.Errorf("a tool window got the terminal's library: %+v, %v", admission.Execution, err)
 			}
+			s.nativeIsolable = nativeplugin.IsolableSurfaces()
 			if after := nativeplugin.Stats(); after != before {
 				t.Errorf("the library reached this process: %+v, was %+v", after, before)
 			}
@@ -454,6 +459,7 @@ func TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess(t *testing.T) {
 	}
 	const id = "org.example.crashing"
 	s := openBundleService(t, t.TempDir())
+	s.nativeIsolable = []string{"terminalProvider"}
 	f := installTerminal(t, s, id, terminalImage(t, id), true, func(manifest map[string]any, view core.PluginNativeView) {
 		manifest["activationEvents"] = append(manifest["activationEvents"].([]any), "onView:"+id+".panel")
 		manifest["ui"].(map[string]any)["toolWindows"] = []any{
@@ -492,7 +498,7 @@ func TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The tool window cannot be isolated, so the page offers no mode and marks the plugin.
+		// The tool window cannot be isolated here, so the page offers no mode and marks the plugin.
 		if shown, err := s.NativeExecutions(t.Context(), entries); err != nil || shown[id].Paused() != out || shown[id].Moved() {
 			t.Errorf("%s: the page shows %+v, %v", when, shown[id], err)
 		}

@@ -14,13 +14,13 @@
  * A nonzero id asks for one PROC_REPLY with that id. It is sent at the end of the
  * turn, after everything that shows the effect of the request.
  *
- * What a library is opened as is its surface: a terminal, or a settings page. A surface
+ * What a library is opened as is its surface: a view, a terminal, or its settings. A surface
  * has its own messages, which start at PROC_OWN. Nothing here or in process* depends on
  * what they are. */
 #define PROC_ARGUMENT "--lithe-plugin-process"
 
 enum {
-    PROC_VERSION = 3,
+    PROC_VERSION = 4,
     PROC_SOCKET = 3,                 /* the descriptor the process inherits; on Windows its second argument is the handle */
     PROC_MAX_MESSAGE = 17 << 20,
     PROC_CRASHED = 128               /* the exit code after a crash, plus the signal; on Windows it is that of the exception */
@@ -28,8 +28,9 @@ enum {
 
 enum {
     /* To the process, once: u32 version and the lengths of three strings, the path of the
-     * library, the symbol of its descriptor and that of the surface's entry point; the
-     * strings; what the surface needs. The reply has a u64, what the library can do. */
+     * library, the symbol of its descriptor, which may be empty, and that of the surface's
+     * entry point; the strings; what the surface needs. The reply has a u64, what the
+     * library can do. */
     PROC_OPEN = 1,
     /* From the process. */
     PROC_REPLY,        /* status; the payload depends on the request */

@@ -44,7 +44,7 @@ func (s *Service) nativeExecution(ctx context.Context, source NativeSource) (nat
 	kind, id, _ := strings.Cut(source.Surface, ":")
 	decided, err := s.kernel.ResolveNativeExecution(ctx, core.NativeExecutionRequest{
 		Manifest: source.manifest, Surface: core.NativeSurface{Kind: kind, ID: id},
-		Isolable: nativeplugin.IsolableSurfaces(), Trial: s.nativeTrial,
+		Isolable: s.nativeIsolable, Trial: s.nativeTrial,
 		Preferences: core.NativeExecutionPreferences{Plugin: chosen[source.PluginID]},
 		Crashes:     crashes[source.PluginID],
 	})
@@ -104,7 +104,7 @@ func (s *Service) NativeExecutions(ctx context.Context, entries []pluginmanager.
 			continue
 		}
 		options, err := s.kernel.NativeExecutionOptions(ctx, core.NativeExecutionOptionsRequest{
-			Manifest: manifest, Isolable: nativeplugin.IsolableSurfaces(), Trial: s.nativeTrial, Crashes: crashes[id],
+			Manifest: manifest, Isolable: s.nativeIsolable, Trial: s.nativeTrial, Crashes: crashes[id],
 		})
 		if err != nil {
 			failure = errors.Join(failure, fmt.Errorf("native code of %s: %w", id, err))
