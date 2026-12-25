@@ -748,10 +748,14 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 					d.latestIDs = nil
 					d.modelResults = nil
 					d.modelsSummary = ""
+					d.fetched = nil
 				})
 			}
 		})
 
+		if d.fetched != nil {
+			ui.Text(w.modelsFetchedText(*d.fetched)).FontSize(11.5).Color(w.pal.muted).Ellipsis()
+		}
 		if d.modelsSummary != "" {
 			w.globalProviderModelsSummaryPill(d.modelsSummary)
 		}
@@ -804,6 +808,20 @@ func (w *window) globalProviderModelChip(d *globalProviderDialog, idx int) {
 			}
 		})
 	}
+}
+
+// modelsFetchedText says how many models a fetch found and how they differ from the list before it.
+func (w *window) modelsFetchedText(f modelsFetched) string {
+	total := strconv.Itoa(f.total)
+	switch {
+	case f.first:
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModels", map[string]string{"count": total})
+	case f.added == 0 && f.gone == 0:
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModelsSame", map[string]string{"count": total})
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModelsChanged", map[string]string{
+		"count": total, "added": strconv.Itoa(f.added), "gone": strconv.Itoa(f.gone),
+	})
 }
 
 func (w *window) globalProviderModelsSummaryPill(summary string) {

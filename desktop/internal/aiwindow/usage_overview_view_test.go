@@ -111,11 +111,11 @@ func TestUsageCacheHitRateIsCoresAndNeverTheShareOfAllPromptTokens(t *testing.T)
 
 	// The list gives a group the rate Core read for it, and a row folding groups none.
 	row := agents.Summary{CacheHitRate: &rate, Tokens: agents.Tokens{Input: 810, CacheRead: 90}}
-	if notes := w.breakdownNotes(row); len(notes) != 1 || notes[0] != "90% hit" {
+	if notes := w.breakdownNotes(row, splitModel); len(notes) != 1 || notes[0] != "90% hit" {
 		t.Fatalf("notes = %q", notes)
 	}
 	merged := agents.Summary{Tokens: agents.Tokens{Input: 810, CacheRead: 90}}
-	if notes := w.breakdownNotes(merged); len(notes) != 0 {
+	if notes := w.breakdownNotes(merged, splitModel); len(notes) != 0 {
 		t.Fatalf("a folded row shows %q", notes)
 	}
 }
@@ -308,7 +308,7 @@ func TestUsageBreakdownNotesIncludeSamplesAndFirstToken(t *testing.T) {
 		Speed:        &agents.SpeedSummary{Calls: 7, MedianTokensPerSecond: 42},
 		FirstToken:   &agents.FirstTokenSummary{Calls: 3, AverageMs: 800},
 		CacheHitRate: &rate,
-	})
+	}, splitModel)
 	want := []string{"42 tok/s · 7 samples", "First token 800 ms", "90% hit"}
 	if !equalNames(notes, want) {
 		t.Fatalf("notes = %q, want %q", notes, want)
@@ -329,5 +329,35 @@ func TestUsageChartValuesSkipZeroRowsForTheTooltip(t *testing.T) {
 				t.Fatalf("series %d slot %d is zero; want a gap", i, j)
 			}
 		}
+	}
+}
+
+// A model or a provider whose cache serves under half of its prompts is marked; a group of few
+// requests, one without a rate, and a group that mixes providers are not.
+func TestLowHitRateIsMarkedForModelsAndProviders(t *testing.T) {
+	rate := func(v float64) *float64 { return &v }
+	for _, test := range []struct {
+		name  string
+		s     agents.Summary
+		split usageSplit
+		want  bool
+	}{
+		{"a model under half", agents.Summary{Calls: 5, CacheHitRate: rate(0.49)}, splitModel, true},
+		{"a provider under half", agents.Summary{Calls: 80, CacheHitRate: rate(0)}, splitProvider, true},
+		{"a model of a provider under half", agents.Summary{Calls: 5, CacheHitRate: rate(0.2)}, splitModelProvider, true},
+		{"half", agents.Summary{Calls: 5, CacheHitRate: rate(0.5)}, splitModel, false},
+		{"four requests", agents.Summary{Calls: 4, CacheHitRate: rate(0.1)}, splitModel, false},
+		{"no rate", agents.Summary{Calls: 50}, splitModel, false},
+		{"an agent", agents.Summary{Calls: 50, CacheHitRate: rate(0.1)}, splitAgent, false},
+		{"a purpose", agents.Summary{Calls: 50, CacheHitRate: rate(0.1)}, splitPurpose, false},
+	} {
+		if got := lowHit(test.s, test.split); got != test.want {
+			t.Errorf("%s: marked %v, want %v", test.name, got, test.want)
+		}
+	}
+	// The row says a low rate once, on its red line.
+	w := &window{lang: i18n.English}
+	if notes := w.breakdownNotes(agents.Summary{Calls: 9, CacheHitRate: rate(0.1)}, splitModel); len(notes) != 0 {
+		t.Fatalf("the grey line says %q as well", notes)
 	}
 }

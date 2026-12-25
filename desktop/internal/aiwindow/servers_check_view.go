@@ -57,7 +57,7 @@ func (w *window) serverCheckDialog() {
 			ui.After(m.closeServerCheck)
 		}
 		ui.Part("again")
-		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.again"), icons.RefreshCw, buttonAction, d.running || d.saving) {
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.check.again"), icons.RefreshCw, buttonAction, d.running || d.saving || m.library.checking(d.name)) {
 			ui.After(m.runServerCheck)
 		}
 		if d.result != nil && d.changed() {
@@ -188,6 +188,45 @@ func (w *window) checkOutcome(result *agents.ServerCheck) string {
 		return i18n.Shared(w.lang, "desktop.aiWindow.library.check.remoteAddress")
 	}
 	return i18n.Shared(w.lang, "desktop.aiWindow.library.check.failed")
+}
+
+// checkTag is the tag on a library server's row that says in a word what its last check found; its
+// tooltip says it in full. A server Core did not contact is no failure.
+func (w *window) checkTag(check *rowCheck) {
+	switch {
+	case check.running:
+		w.rowTag(i18n.Shared(w.lang, "desktop.aiWindow.library.check.checking"), tagFaint)
+		return
+	case slices.Contains(serverCheckCodes, check.err):
+		w.tipTag(i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.notChecked"), w.failureText(check.err), tagFaint)
+		return
+	case check.result == nil:
+		w.tipTag(i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.failed"), w.failureText(check.err), tagRed)
+		return
+	}
+	result := check.result
+	word, tone := i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.failed"), tagRed
+	switch result.Result {
+	case agents.ServerCheckOK:
+		word, tone = plural(result.ToolCount, i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.toolsOne"),
+			i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.row.tools", map[string]string{"count": strconv.Itoa(result.ToolCount)})), tagGreen
+	case agents.ServerCheckStartFailed, agents.ServerCheckExited:
+		word = i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.notStarted")
+	case agents.ServerCheckUnreachable, agents.ServerCheckHandshakeFailed, agents.ServerCheckProtocolError:
+		word = i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.notConnected")
+	case agents.ServerCheckTimedOut:
+		word = i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.timedOut")
+	case agents.ServerCheckUnsupported:
+		word, tone = i18n.Shared(w.lang, "desktop.aiWindow.library.check.row.notChecked"), tagFaint
+	}
+	tip := w.checkOutcome(result)
+	if result.CleanupFailed {
+		tip += " " + i18n.Shared(w.lang, "desktop.aiWindow.library.check.cleanupFailed")
+		if tone == tagGreen {
+			tone = tagWarn
+		}
+	}
+	w.tipTag(word, tip, tone)
 }
 
 // checkStep names where a failed check stopped.

@@ -39,6 +39,20 @@ func librarySceneTests() []librarySceneTest {
 				t.Fatal(err)
 			}
 		}},
+		// Check All once every server was checked, and while one of the last two is.
+		{id: "servers-checked-all", tab: libraryServers, setUp: func(m *Model) {
+			withServersToCheck(m)
+			m.wait()
+			m.checkAllServers()
+		}},
+		{id: "servers-checking-all", tab: libraryServers, setUp: func(m *Model) {
+			withServersToCheck(m)
+			m.wait()
+			m.checkAllServers()
+			m.wait()
+			m.library.checkingAll, m.library.checks["notes"].running = true, true
+			delete(m.library.checks, "files")
+		}},
 		{id: "server-dialog", tab: libraryServers, setUp: func(m *Model) {
 			m.openServer("")
 			d := &m.library.server

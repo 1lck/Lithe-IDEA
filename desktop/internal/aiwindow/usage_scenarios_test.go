@@ -141,6 +141,18 @@ func pricedUsage(m *Model) {
 func usageScenarios() []pageScenario {
 	return []pageScenario{
 		{id: "usage-overview-cards", page: PageUsage, captured: true, setUp: richUsage},
+		// The cache of one model serves almost none of its prompts, which its row says in red.
+		{id: "usage-overview-low-hit", page: PageUsage, captured: true, setUp: func(m *Model) {
+			source := m.opts.Source.(*fakeSource)
+			source.mu.Lock()
+			for i := range source.calls {
+				if call := &source.calls[i].Call; call.Model == "test-model-large" {
+					call.Tokens.CacheRead = tokens(600)
+				}
+			}
+			source.mu.Unlock()
+			richUsage(m)
+		}},
 		{id: "usage-overview-no-cache", page: PageUsage, captured: true, setUp: func(m *Model) {
 			richUsage(m)
 			m.setExcludeCache(true)

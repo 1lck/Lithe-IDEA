@@ -691,6 +691,9 @@ func (w *window) sessionDetailLines(session agents.RecordedSession, usage sessio
 		}
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), tokens)
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(total.Calls, total.FailedCalls, ""))
+		if total.ToolUses > 0 {
+			line(i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), count(total.ToolUses))
+		}
 		if cost, ok := sessionCost(total, known, w.model.pricing.money()); ok {
 			lineIn(i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), cost, p.green)
 		}

@@ -233,8 +233,8 @@ const (
 	statCardMinWidth float32 = 160
 	// statCardGap is the gap between totals cards.
 	statCardGap float32 = 8
-	// statCardMinHeight keeps every totals card the same height across wrapped rows.
-	statCardMinHeight float32 = 164
+	// statCardMinHeight is the least height of a totals card. The cards of a row grow to its tallest.
+	statCardMinHeight float32 = 96
 )
 
 // statCardColumnsFor is how many cards of the totals sit in a row on a page room wide: up to five
@@ -904,9 +904,33 @@ func (w *window) breakdownMore(o *overviewModel) {
 	})
 }
 
+// A cache that works reads most of an agent's prompt back, so a group whose rate is under
+// lowHitRate is likely paying for prompts in full. Groups of fewer than lowHitCalls requests are the
+// first turns of a conversation, which only write the cache.
+const (
+	lowHitRate         = 0.5
+	lowHitCalls uint64 = 5
+)
+
+// lowHit says the cache of a group served too little of its prompts to be working. It judges models
+// and providers alone: an agent's or a purpose's requests mix providers.
+func lowHit(s agents.Summary, split usageSplit) bool {
+	switch split {
+	case splitModel, splitModelProvider, splitProvider:
+		return s.CacheHitRate != nil && *s.CacheHitRate < lowHitRate && s.Calls >= lowHitCalls
+	}
+	return false
+}
+
+// hitRateText says how much of the prompt the cache served.
+func (w *window) hitRateText(rate float64) string {
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(rate)})
+}
+
 // breakdownNotes are the speed and the cache hits a row of the list adds to its line of requests.
-// A row that folds several groups has no cache rate: Core's rate does not add up.
-func (w *window) breakdownNotes(s agents.Summary) []string {
+// A row that folds several groups has no cache rate: Core's rate does not add up. A low rate is left
+// out: the row says it in red on a line of its own.
+func (w *window) breakdownNotes(s agents.Summary, split usageSplit) []string {
 	var notes []string
 	if s.Speed != nil && s.Speed.Calls > 0 {
 		notes = append(notes, w.speed(s.Speed.MedianTokensPerSecond, s.Speed.LowerBound)+" · "+w.samples(s.Speed.Calls))
@@ -916,8 +940,8 @@ func (w *window) breakdownNotes(s agents.Summary) []string {
 			"time": w.duration(uint64(max(s.FirstToken.AverageMs, 0))),
 		}))
 	}
-	if s.CacheHitRate != nil {
-		notes = append(notes, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.hitRateInline", map[string]string{"rate": percent(*s.CacheHitRate)}))
+	if s.CacheHitRate != nil && !lowHit(s, split) {
+		notes = append(notes, w.hitRateText(*s.CacheHitRate))
 	}
 	return notes
 }
@@ -935,7 +959,7 @@ func (w *window) breakdownListRow(r ui.ListRow, row listRow, split usageSplit, g
 	if grand > 0 {
 		share = float64(used) / float64(grand)
 	}
-	notes := w.breakdownNotes(s)
+	notes := w.breakdownNotes(s, split)
 	r.Element.FillWidth().Shrink(0)
 	if row.single {
 		r.Element = r.Element.Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
@@ -972,6 +996,9 @@ func (w *window) breakdownListRow(r ui.ListRow, row listRow, split usageSplit, g
 					ui.Text(percent(share)).Width(34).Shrink(0).FontSize(11.5).Color(p.muted).TextEnd()
 				})
 				ui.Wrap(w.callsLine(s.Calls, s.FailedCalls, strings.Join(notes, " · "))).FontSize(10.5).Color(p.muted).LineHeight(15).FillWidth()
+				if lowHit(s, split) {
+					ui.Text(w.hitRateText(*s.CacheHitRate)).FontSize(10.5).Color(p.red).Ellipsis()
+				}
 			})
 		})
 	})
