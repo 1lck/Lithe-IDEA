@@ -22,8 +22,26 @@ type pluginCrashSink interface {
 // pluginCrash is a crash with what the user knows its plugin by.
 type pluginCrash struct {
 	crashorigin.Crash
-	name     string // "" when the plugin is not installed any more
-	isolable bool   // runs in Lithe's process and could run in one of its own
+	name      string // "" when the plugin is not installed any more
+	execution pluginservice.NativeExecution
+}
+
+// detail says where it crashed, and what Lithe did about it or the user can do.
+func (c pluginCrash) detail(language i18n.Language) string {
+	library, cause := strings.TrimSpace(path.Base(c.File)+" "+c.Version), c.CauseName()
+	mode := c.execution.Choice
+	if mode == core.NativeExecutionAuto {
+		mode = c.execution.Automatic
+	}
+	switch {
+	case c.execution.Moved():
+		return i18n.SharedFormat(language, "desktop.nativeCrash.detailMoved", map[string]string{"library": library, "cause": cause})
+	case c.execution.Paused():
+		return i18n.SharedFormat(language, "desktop.nativeCrash.detailPaused", map[string]string{"library": library, "cause": cause})
+	case mode != core.NativeExecutionIsolated && slices.Contains(c.execution.Modes, core.NativeExecutionIsolated):
+		return i18n.SharedFormat(language, "desktop.nativeCrash.detailIsolable", map[string]string{"library": library, "cause": cause})
+	}
+	return i18n.SharedFormat(language, "desktop.nativeCrash.detail", map[string]string{"library": library, "cause": cause})
 }
 
 // pluginCrashes looks up the plugins that crashed earlier sessions. It reads files, so it runs
@@ -62,12 +80,7 @@ func (a *App) pluginCrashes(ctx context.Context, service *pluginservice.Service)
 				}
 			}
 		}
-		execution := executions[crash.Plugin]
-		mode := execution.Choice
-		if mode == core.NativeExecutionAuto {
-			mode = execution.Automatic
-		}
-		crash.isolable = mode != core.NativeExecutionIsolated && slices.Contains(execution.Modes, core.NativeExecutionIsolated)
+		crash.execution = executions[crash.Plugin]
 	}
 	return crashes
 }
@@ -83,12 +96,7 @@ func (a *App) notifyPluginCrashes(crashes []pluginCrash) {
 	}
 	logsLabel := i18n.Shared(language, "desktop.notifications.viewLogs")
 	for _, crash := range crashes {
-		library, cause := strings.TrimSpace(path.Base(crash.File)+" "+crash.Version), crash.CauseName()
-		text := i18n.SharedFormat(language, "desktop.nativeCrash.detail", map[string]string{"library": library, "cause": cause})
-		if crash.isolable {
-			text = i18n.SharedFormat(language, "desktop.nativeCrash.detailIsolable", map[string]string{"library": library, "cause": cause})
-		}
-		id := crash.Plugin
+		id, text := crash.Plugin, crash.detail(language)
 		if crash.name == "" {
 			a.notifyActions(i18n.SharedFormat(language, "desktop.nativeCrash.title", map[string]string{"plugin": id}), text, ui.ToastError, logsLabel, viewLogs, "", nil)
 			continue

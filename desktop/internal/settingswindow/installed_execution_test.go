@@ -12,6 +12,71 @@ import (
 	"github.com/vivaui/viva/app"
 )
 
+// What Lithe did about a plugin that crashed it repeatedly is said on every tab of its page. One
+// that moved to a process of its own goes back with the run mode, also when in-process was the
+// choice before; a paused one has a button.
+func TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes(t *testing.T) {
+	const inside, isolated, auto = core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionAuto
+	words := func(key string) string { return i18n.Shared(i18n.English, "desktop."+key) }
+	both := []core.NativeExecutionMode{inside, isolated}
+	for _, tc := range []struct {
+		name          string
+		execution     pluginservice.NativeExecution
+		moved, paused bool
+	}{
+		{"moved", pluginservice.NativeExecution{NativeExecutionOptions: core.NativeExecutionOptions{Modes: both, Automatic: isolated, CrashesRepeatedly: true}, Choice: auto}, true, false},
+		{"moved against an older choice", pluginservice.NativeExecution{NativeExecutionOptions: core.NativeExecutionOptions{Modes: both, Automatic: isolated, CrashesRepeatedly: true}, Choice: inside}, true, false},
+		{"isolated by the user", pluginservice.NativeExecution{NativeExecutionOptions: core.NativeExecutionOptions{Modes: both, Automatic: isolated, CrashesRepeatedly: true}, Choice: isolated}, false, false},
+		{"paused", pluginservice.NativeExecution{NativeExecutionOptions: core.NativeExecutionOptions{Modes: both[:1], Automatic: core.NativeExecutionPaused, CrashesRepeatedly: true}, Choice: auto}, false, true},
+		{"no crashes", pluginservice.NativeExecution{NativeExecutionOptions: core.NativeExecutionOptions{Modes: both[:1], Automatic: inside}, Choice: auto}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var chosen []core.NativeExecutionMode
+			var resumed []string
+			w, _, _ := detailFixture(i18n.English, func(o *Options) {
+				facts := o.InstalledPlugins()
+				facts[0].Execution = tc.execution
+				o.InstalledPlugins = func() []PluginFacts { return facts }
+				o.SetNativeExecution = func(_ string, mode core.NativeExecutionMode) { chosen = append(chosen, mode) }
+				o.ResumeNative = func(id string) { resumed = append(resumed, id) }
+			})
+			if tc.moved {
+				w.installed.tab = installedSettings
+			}
+			d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+			d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+			d.pump()
+			if d.wrapped(words("nativeCrash.moved")) != tc.moved || d.wrapped(words("nativeCrash.paused")) != tc.paused {
+				t.Fatalf("the page does not say it: moved %v, paused %v", !tc.moved, !tc.paused)
+			}
+			if d.has(words("nativeCrash.resume")) != tc.paused || d.text(words("nativeExecution.paused")) != tc.paused {
+				t.Errorf("the mark and the button of a paused plugin: %v", !tc.paused)
+			}
+			if tc.paused {
+				d.click(words("nativeCrash.resume"))
+				d.pump()
+				if want := w.ctrl.opts.InstalledPlugins()[0].ID; !slices.Equal(resumed, []string{want}) {
+					t.Errorf("resumed %v, want %s", resumed, want)
+				}
+			}
+			if !tc.moved {
+				return
+			}
+			automatic := i18n.SharedFormat(i18n.English, "desktop.nativeExecution.automatic", map[string]string{"mode": words("nativeExecution.isolated")})
+			if !d.text(automatic) {
+				t.Fatalf("the run mode does not show %q", automatic)
+			}
+			d.click(words("nativeExecution.title"))
+			d.pump()
+			d.click(words("nativeExecution.inProcess"))
+			d.pump()
+			if !slices.Equal(chosen, []core.NativeExecutionMode{inside}) {
+				t.Errorf("choosing in-process recorded %v", chosen)
+			}
+		})
+	}
+}
+
 // A plugin that can run both ways offers the choice on its Settings tab, one that can only run
 // inside Lithe is marked instead, and one without native code shows neither.
 func TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns(t *testing.T) {

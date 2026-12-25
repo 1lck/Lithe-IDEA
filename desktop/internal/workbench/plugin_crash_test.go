@@ -12,7 +12,10 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/crashorigin"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
 )
 
 // crashedLog is the client's log after a start that found sessions a plugin had crashed.
@@ -92,8 +95,53 @@ func TestPluginThatCrashedLitheIsNamedAtTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, crash := range h.app.pluginCrashes(t.Context(), h.app.plugins) {
-		if crash.isolable {
+		if strings.Contains(crash.detail(i18n.Chinese), "独立进程") {
 			t.Errorf("%s is told to run in the process it runs in", crash.Plugin)
 		}
+	}
+}
+
+// nativeExecution is what a plugin page knows of a plugin that can run in these modes, for which
+// the user chose none.
+func nativeExecution(crashesRepeatedly bool, modes ...core.NativeExecutionMode) pluginservice.NativeExecution {
+	return pluginservice.NativeExecution{
+		NativeExecutionOptions: core.NativeExecutionOptions{Modes: modes, Automatic: modes[0], CrashesRepeatedly: crashesRepeatedly},
+		Choice:                 core.NativeExecutionAuto,
+	}
+}
+
+// After repeated crashes the notice says what Lithe did about them, and choosing in-process or
+// resuming the plugin on its page undoes that there without another visit.
+func TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt(t *testing.T) {
+	const id = "org.example.crashed"
+	h := newSessionHarness(t, t.TempDir(), func(o *Options) { o.PluginKernel, o.PluginRoot = core.NewClient(), t.TempDir() })
+	installTerminalPlugin(t, h.app, id, "Crashed")
+	h.app.logSink = &crashedLog{crashes: []crashorigin.Crash{crashOf(id, "1.0.0")}}
+	isolable := slices.Contains(nativeplugin.IsolableSurfaces(), "terminalProvider")
+	protected := func() bool {
+		facts := h.app.pluginFacts.Load()
+		return facts != nil && len(*facts) == 1 && (*facts)[0].Execution.CrashesRepeatedly
+	}
+	for _, undo := range []func(){
+		func() { h.app.setNativeExecution(id, core.NativeExecutionInProcess) },
+		func() { h.app.resumeNative(id) },
+	} {
+		for day := range int64(2) {
+			if err := pluginstate.RecordCrash(h.app.store, id, core.NativeCrash{Version: "1.0.0", AtMS: day * 24 * 60 * 60 * 1000}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		crashes := h.app.pluginCrashes(t.Context(), h.app.plugins)
+		if len(crashes) != 1 {
+			t.Fatalf("crashes = %+v", crashes)
+		}
+		detail := crashes[0].detail(i18n.Chinese)
+		if strings.Contains(detail, "已把它改到独立进程里运行") != isolable || strings.Contains(detail, "已暂停它的原生代码") == isolable {
+			t.Errorf("isolable %v: detail = %q", isolable, detail)
+		}
+		h.app.refreshPluginState()
+		h.await("the page to know of the crashes", protected)
+		undo()
+		h.await("the page to know that they no longer count", func() bool { return !protected() })
 	}
 }

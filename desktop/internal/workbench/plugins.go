@@ -76,8 +76,12 @@ func (a *App) refreshPluginState() {
 				a.invalidateDebugAdapters(a.project)
 			}
 			a.pluginState.Store(&states)
-			if changed && a.settingsWindow != nil {
-				a.settingsWindow.PluginRegistryChanged()
+			if a.settingsWindow != nil {
+				if changed {
+					a.settingsWindow.PluginRegistryChanged()
+				} else {
+					a.settingsWindow.Invalidate() // the facts may have changed
+				}
 			}
 		}
 	})
@@ -167,8 +171,13 @@ func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
 			if current := a.pluginFacts.Load(); current != nil {
 				facts := slices.Clone(*current)
 				for i := range facts {
-					if facts[i].ID == id {
-						facts[i].Execution.Choice = mode
+					if execution := &facts[i].Execution; facts[i].ID == id {
+						execution.Choice = mode
+						if execution.CrashesRepeatedly && mode == core.NativeExecutionInProcess {
+							// The choice also dropped the crashes, which changes what automatic means.
+							execution.CrashesRepeatedly = false
+							a.refreshPluginState()
+						}
 					}
 				}
 				a.pluginFacts.Store(&facts)
@@ -178,6 +187,29 @@ func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
 			}
 		}
 	})
+}
+
+// resumeNative lets a plugin's native code run again that was paused because it crashed Lithe
+// repeatedly.
+func (a *App) resumeNative(id string) {
+	if a.plugins == nil {
+		return
+	}
+	a.performed(actionResumeNative, surfaceButton)
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.ResumeNative(id)
+		return func(a *App) { a.nativeResumed(err) }
+	})
+}
+
+const actionResumeNative = "plugin.native.resume"
+
+func (a *App) nativeResumed(err error) {
+	if err != nil {
+		a.operationFailed("plugin_native_resume", err)
+		return
+	}
+	a.refreshPluginState()
 }
 
 // installPlugin queues download, preparation and review for the settings window.

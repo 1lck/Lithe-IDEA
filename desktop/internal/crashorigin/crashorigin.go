@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"runtime"
+	"time"
 	"unsafe"
 )
 
@@ -35,6 +36,8 @@ type Crash struct {
 	Library
 	Cause  uint32 `json:"cause"`  // the signal; on Windows the exception code
 	Offset uint64 `json:"offset"` // where in the library, from its start; 0 when it had not finished loading
+
+	At time.Time `json:"-"` // when, which the reader of the crash file knows from the file
 }
 
 // Record has crashes written to file, the crash file of this session, from now on. It is

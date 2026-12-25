@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/crashorigin"
@@ -147,6 +148,10 @@ func (s *Store) claimCrashes(dir, own string) {
 		if name == own || !entry.Type().IsRegular() || (!stale && !sessionNamePattern.MatchString(name)) {
 			continue
 		}
+		ended := time.Now()
+		if info, err := entry.Info(); err == nil {
+			ended = info.ModTime() // written once, by the crash
+		}
 		report, ok, err := claimCrashFile(filepath.Join(dir, name))
 		if err != nil {
 			s.crashCaptureFailed("claim", err)
@@ -157,7 +162,7 @@ func (s *Store) claimCrashes(dir, own string) {
 			continue
 		}
 		claimed++
-		s.previousSessionEnded("sessions/"+name, report)
+		s.previousSessionEnded("sessions/"+name, report, ended)
 	}
 }
 
@@ -178,8 +183,9 @@ func (s *Store) pluginCrashedSession(session string, crash crashorigin.Crash, ru
 
 // previousSessionEnded logs how the session whose crash file held report ended. It is called
 // with crashMu held.
-func (s *Store) previousSessionEnded(session string, report []byte) {
+func (s *Store) previousSessionEnded(session string, report []byte, ended time.Time) {
 	if crash, ok, runtimeReport := crashorigin.Read(report); ok {
+		crash.At = ended
 		s.pluginCrashedSession(session, crash, runtimeReport)
 		return
 	}

@@ -19,10 +19,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
 // The whole way, set up as the application does it: a plugin's library is loaded into this
-// process and crashes it, and the next start knows which plugin that was.
+// process and crashes it, and the next start knows which plugin that was and records it, so that
+// a plugin that does it again can be kept out of this process.
 func TestNextStartNamesThePluginThatCrashedLithe(t *testing.T) {
 	const plugin, childDir = "org.example.crashing", "LITHE_TEST_CRASHING_PLUGIN_DIR"
 	library := "terminal" + map[string]string{"darwin": ".dylib", "linux": ".so", "windows": ".dll"}[runtime.GOOS]
@@ -31,7 +34,7 @@ func TestNextStartNamesThePluginThatCrashedLithe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		captureCrashes(logs)
+		captureCrashes(logs, store.At(filepath.Join(dir, "preferences")))
 		return logs
 	}
 	if dir := os.Getenv(childDir); dir != "" {
@@ -74,6 +77,13 @@ func TestNextStartNamesThePluginThatCrashedLithe(t *testing.T) {
 	crashes := logs.PluginCrashes()
 	if len(crashes) != 1 || crashes[0].Plugin != plugin || crashes[0].Version != "1.2.3" || crashes[0].File != library {
 		t.Fatalf("crashes = %+v, child:\n%s", crashes, out)
+	}
+	recorded, err := pluginstate.Crashes(store.At(filepath.Join(dir, "preferences")))
+	if err != nil || len(recorded) != 1 || len(recorded[plugin]) != 1 || recorded[plugin][0].Version != "1.2.3" {
+		t.Fatalf("recorded = %+v, %v", recorded, err)
+	}
+	if age := time.Since(time.UnixMilli(recorded[plugin][0].AtMS)); age < -time.Minute || age > 5*time.Minute {
+		t.Errorf("recorded as %v old", age)
 	}
 	want := "SIGSEGV"
 	if runtime.GOOS == "windows" {
