@@ -134,10 +134,12 @@ Linux 和 Windows 由同一套自动测试覆盖，包括与进程内逐像素�
 - **设置页打开期间 Lithe 被升级替换。** 与终端标签相同，消息格式变了就无法恢复，重新启动 Lithe 即可。
 - **回退。** 关闭开关就回到进程内加载。两种方式都长期保留，见[双模式 Note](2026-12-24-native-plugin-dual-execution.md)。
 
+终端设置页与工具窗口共用控件清单的声明、传输和回放。修改通用页面时要同时验证两种入口，不能只测终端。
+
 ## 适用范围
 
 - `desktop/internal/nativeplugin/terminal_process_settings.go`
 - `desktop/internal/nativeplugin/terminal_process_settings.c`
-- `desktop/internal/nativeplugin/terminal_process_page.c`
+- `desktop/internal/nativeplugin/process_page.c`
 - `desktop/internal/nativeplugin/terminal_settings.go`
 - `desktop/internal/settingswindow/terminal_provider_settings_view.go`

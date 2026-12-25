@@ -47,8 +47,8 @@
   "locales": {
     "en-US": {
       "desktop.nativeView.title": "Allow native code to run?",
-      "desktop.nativeView.riskTitle": "Loading this library runs unsandboxed code inside Lithe.",
-      "desktop.nativeView.risk": "It can read or change your files and crash the app. Even a reinstalled official plugin needs your consent.",
+      "desktop.nativeView.riskTitle": "Loading this library runs unsandboxed code, even in a separate process.",
+      "desktop.nativeView.risk": "It can read or change your files. In-process, it can also crash Lithe. Even a reinstalled official plugin needs your consent.",
       "desktop.nativeView.sessionNote": "Session trust covers only this view and ends when you quit Lithe.",
       "desktop.nativeView.install": "Native code runs with all of Lithe’s privileges. Verified preinstalled plugins keep native access through restarts, disabling and verified updates. Removing a plugin revokes access. Reinstalling requires consent again.",
       "desktop.nativeView.plugin": "Plugin ID and version",
@@ -91,8 +91,8 @@
     },
     "zh-CN": {
       "desktop.nativeView.title": "允许运行原生代码？",
-      "desktop.nativeView.riskTitle": "加载此库会在 Lithe 进程内执行不受沙箱限制的代码。",
-      "desktop.nativeView.risk": "它可以读取或修改文件，也可能导致应用崩溃。即使是官方插件，重装后也需重新授权。",
+      "desktop.nativeView.riskTitle": "即使在独立进程中，此库的代码也不受沙箱限制。",
+      "desktop.nativeView.risk": "它可以读取或修改文件。在进程内运行时，它还可能导致 Lithe 崩溃。即使是官方插件，重装后也需重新授权。",
       "desktop.nativeView.sessionNote": "会话信任仅适用于此视图，退出 Lithe 后失效。",
       "desktop.nativeView.install": "原生代码以 Lithe 的完整权限运行。经验证的官方预装插件自动获得原生权限，重启、禁用和经验证的更新不会撤销权限。卸载或删除后，重装需重新授权。",
       "desktop.nativeView.plugin": "插件 ID 和版本",
