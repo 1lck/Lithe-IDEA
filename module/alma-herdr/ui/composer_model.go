@@ -86,7 +86,21 @@ func (a *App) knownModels(sess core.Session) []string {
 
 func (a *App) renderModelControls(p theme.Palette, sess core.Session) {
 	model, effort := a.modelLabels(sess)
+	catalog, loading := a.discoverModels(sess)
+
+	// Prefer the active model's own supported reasoning levels when known.
 	efforts := sess.Agent.Efforts()
+	curID := strings.TrimSpace(sess.Settings.Model)
+	if curID == "" {
+		curID = strings.TrimSpace(sess.Settings.DefaultModel)
+	}
+	for _, cm := range catalog {
+		if cm.HasEfforts && (strings.EqualFold(cm.ID, curID) || strings.EqualFold(cm.displayLabel(), model)) {
+			efforts = cm.Efforts
+			break
+		}
+	}
+
 	// Share dismissal and session-switch handling, but anchor each menu to
 	// its own button. The effort control stays visible in narrow panes.
 	showEffort := ui.State[bool]("show-effort")
@@ -141,33 +155,82 @@ func (a *App) renderModelControls(p theme.Palette, sess core.Session) {
 		})
 		return
 	}
-	ui.Popover(modelBtn, &a.modelMenuOpen, composerMenu(240), func() {
+	ui.Popover(modelBtn, &a.modelMenuOpen, composerMenu(284), func() {
 		ui.Column().FillWidth().Gap(2).Children(func() {
 			a.renderMenuTitle(p, "Model")
-			if a.renderMenuRow(p, "Model ", "current", model, true) {
-				a.modelMenuOpen = false
-			}
 			pick := func(id string) {
 				a.report(a.backend.SetModel(context.Background(), sess.ID, id, ""))
 				a.modelMenuOpen = false
 			}
-			for _, id := range a.knownModels(sess) {
-				name := core.ModelDisplayName(id)
-				if name != model && a.renderMenuRow(p, "Model ", id, name, false) {
-					pick(id)
+
+			// Merge live CLI catalog with recent session models, deduplicated.
+			seen := map[string]bool{}
+			entries := make([]catalogModel, 0, len(catalog)+4)
+			for _, cm := range catalog {
+				k := strings.ToLower(cm.ID)
+				if !seen[k] {
+					seen[k] = true
+					entries = append(entries, cm)
 				}
 			}
-			// A fresh CLI may not have any history yet. Let the user supply
-			// an actual model ID instead of filling the list with guesses.
-			custom := ui.State[string]("model-id-" + sess.ID)
-			ui.Row().FillWidth().Gap(4).Pad(4).Items(ui.Center).Children(func() {
-				field := ui.TextField(custom, "Model ID", "Model ID").Basis(0).Grow(1).MinWidth(0).Height(28)
-				id := strings.TrimSpace(*custom)
-				apply := ui.Button("Apply").Height(28).Shrink(0).Disabled(id == "")
-				if id != "" && (field.Submitted() || apply.Clicked()) {
-					pick(id)
+			for _, id := range a.knownModels(sess) {
+				k := strings.ToLower(id)
+				if !seen[k] {
+					seen[k] = true
+					entries = append(entries, catalogModel{ID: id})
 				}
+			}
+
+			currentMatched := false
+			for _, cm := range entries {
+				if strings.EqualFold(cm.ID, curID) || strings.EqualFold(cm.displayLabel(), model) {
+					currentMatched = true
+					break
+				}
+			}
+
+			ui.Scroll().FillWidth().MaxHeight(280).Children(func() {
+				ui.Column().FillWidth().Gap(2).Children(func() {
+					if !currentMatched && model != "" {
+						if a.renderMenuRow(p, "Model ", "current", model, true) {
+							a.modelMenuOpen = false
+						}
+					}
+					for _, cm := range entries {
+						name := cm.displayLabel()
+						if cm.Group != "" && !strings.Contains(name, "·") {
+							name = name + " · " + cm.Group
+						}
+						sel := strings.EqualFold(cm.ID, curID) || strings.EqualFold(cm.displayLabel(), model)
+						if a.renderMenuRow(p, "Model ", cm.ID, name, sel) {
+							if !sel {
+								pick(cm.ID)
+							} else {
+								a.modelMenuOpen = false
+							}
+						}
+					}
+					if loading && len(entries) == 0 {
+						ui.Row().FillWidth().PadSides(6, 8, 6, 8).Gap(6).Items(ui.Center).Children(func() {
+							ui.Spinner().Size(11, 11).Shrink(0)
+							ui.Text("Loading models…").FontSize(theme.FontMeta).Color(p.MutedForeground)
+						})
+					}
+				})
 			})
+
+			if len(entries) == 0 && !loading {
+				// Only show manual fallback when the CLI returned no catalog at all.
+				custom := ui.State[string]("model-id-" + sess.ID)
+				ui.Row().FillWidth().Gap(4).Pad(4).Items(ui.Center).Children(func() {
+					field := ui.TextField(custom, "Model ID", "Model ID").Basis(0).Grow(1).MinWidth(0).Height(28)
+					id := strings.TrimSpace(*custom)
+					apply := ui.Button("Apply").Height(28).Shrink(0).Disabled(id == "")
+					if id != "" && (field.Submitted() || apply.Clicked()) {
+						pick(id)
+					}
+				})
+			}
 		})
 	})
 }

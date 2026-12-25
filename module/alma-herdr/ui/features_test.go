@@ -281,3 +281,35 @@ func TestAlmaParityDiscoveryPluginsSkillsAndMentions(t *testing.T) {
 		t.Fatalf("expected ancestor Codex skill, got %+v", codexSkills)
 	}
 }
+
+func TestModelCatalogParsersMatchAlma(t *testing.T) {
+	codexJSON := `{"models":[
+		{"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"list","default_reasoning_level":"high","supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]},
+		{"slug":"hidden-model","display_name":"Hidden","visibility":"hide"}
+	]}`
+	codex := parseCodexModelsCache(codexJSON)
+	if len(codex) != 1 || codex[0].ID != "gpt-5.4" || codex[0].Label != "GPT-5.4" || len(codex[0].Efforts) != 4 {
+		t.Fatalf("codex parse = %+v", codex)
+	}
+
+	ompJSON := `{"models":[
+		{"kind":"chat","selector":"route/deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash","provider":"route","thinking":["low","medium","high"]},
+		{"kind":"embedding","selector":"embed-1"}
+	]}`
+	omp := parseOmpModelsJSON(ompJSON)
+	if len(omp) != 1 || omp[0].ID != "route/deepseek-v4.1-flash" || omp[0].Group != "route" || len(omp[0].Efforts) != 3 {
+		t.Fatalf("omp parse = %+v", omp)
+	}
+
+	piOut := "provider model context thinking\nanthropic claude-sonnet-4-6 200k yes\nopenai gpt-4o 128k no\n"
+	pi := parsePiListModels(piOut)
+	if len(pi) != 2 || pi[0].ID != "anthropic/claude-sonnet-4-6" || pi[1].ID != "openai/gpt-4o" || !pi[1].HasEfforts || len(pi[1].Efforts) != 0 {
+		t.Fatalf("pi parse = %+v", pi)
+	}
+
+	agyOut := "gemini-3-pro\tGemini 3 Pro\ngemini-3-flash\tGemini 3 Flash\n"
+	agy := parseAgyModels(agyOut)
+	if len(agy) != 2 || agy[0].ID != "gemini-3-pro" || agy[0].Label != "Gemini 3 Pro" {
+		t.Fatalf("agy parse = %+v", agy)
+	}
+}
