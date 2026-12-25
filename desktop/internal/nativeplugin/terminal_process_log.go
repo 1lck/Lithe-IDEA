@@ -189,10 +189,6 @@ type terminalMessage struct {
 	body []byte
 }
 
-func appendMessage(b []byte, kind uint32, body []byte) []byte {
-	return append(appendWords(b, kind, uint32(len(body)), 0, 0), body...)
-}
-
 func terminalMessages(data []byte) func(func(terminalMessage) bool) {
 	return func(yield func(terminalMessage) bool) {
 		for m := (wireReader{data: data}); m.at < len(data); {

@@ -29,14 +29,13 @@ import (
 // with Viva here and reports what the user does with them. What the user changed stays
 // as it is until the library has seen the change, however slow it is.
 type terminalSettingsProcess struct {
+	processInstance[terminalSettingsInbox]
+
 	mu      sync.Mutex
 	options TerminalSettingsOptions
 	ctx     context.Context
 	slot    *capi.Instance
 	closed  bool
-
-	link     *terminalLink // nil while the process is being replaced
-	replaced chan terminalReplacement
 
 	config  []byte
 	widgets []byte // what was reported last
@@ -49,10 +48,46 @@ type terminalSettingsProcess struct {
 	// page after that has it.
 	held      map[uint64]uint32
 	returning bool
+}
 
-	crashes terminalCrashes
-	notice  error
-	fault   error
+// terminalSettingsInbox is what arrived since the UI thread last looked.
+type terminalSettingsInbox struct {
+	patches []json.RawMessage
+	page    *terminalPage
+}
+
+var terminalSettingsSurface = processSurface[terminalSettingsInbox]{
+	descriptor: terminalVivaSymbol,
+	entry:      "lithe_native_terminal_settings_bind_v1",
+	refused:    terminalRefused(ErrTerminalSettingsEntry),
+	receiver: func() func(*processLink[terminalSettingsInbox], uint32, []byte) error {
+		return receiveTerminalSettings
+	},
+}
+
+func receiveTerminalSettings(l *processLink[terminalSettingsInbox], kind uint32, body []byte) error {
+	switch kind {
+	case procEvent:
+		if terminalObject(body) {
+			patch := bytes.Clone(body)
+			l.arrive(func(box *terminalSettingsInbox) bool { box.patches = append(box.patches, patch); return true })
+		}
+		return nil
+	case procPage:
+		page, err := decodeTerminalPage(body)
+		if err != nil {
+			return err
+		}
+		l.arrive(func(box *terminalSettingsInbox) bool {
+			if box.page != nil && box.page.id == page.id {
+				page.nodes = box.page.nodes // this one only accounts for more
+			}
+			box.page = page
+			return true
+		})
+		return nil
+	}
+	return errProcessMessage
 }
 
 const (
@@ -70,7 +105,7 @@ func decodeTerminalPage(body []byte) (*terminalPage, error) {
 	m := wireReader{data: body}
 	page := &terminalPage{id: m.u32(), seen: m.u32(), nodes: m.rest()}
 	if m.bad || !bool(C.proc_page_valid((*C.uint8_t)(unsafe.SliceData(page.nodes)), C.size_t(len(page.nodes)))) {
-		return nil, errTerminalMessage
+		return nil, errProcessMessage
 	}
 	page.nodes = bytes.Clone(page.nodes)
 	return page, nil
@@ -80,22 +115,15 @@ func openTerminalSettingsProcess(ctx context.Context, o TerminalSettingsOptions)
 	if o.Wake == nil {
 		o.Wake = func() {}
 	}
-	p := &terminalSettingsProcess{options: o, ctx: ctx, held: make(map[uint64]uint32)}
-	link, err := p.start()
+	start := func() (*processLink[terminalSettingsInbox], error) {
+		return startProcess(ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake, &terminalSettingsSurface, nil)
+	}
+	link, err := start()
 	if err != nil {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}
-	p.link = link
-	return p, nil
-}
-
-func (p *terminalSettingsProcess) start() (*terminalLink, error) {
-	o := &p.options
-	link, _, err := startTerminalProcess(p.ctx, Options{Package: o.Package, Library: o.Library, SHA256: o.SHA256}, o.Execution.Executable, o.Wake, procOpenSettings, 0, 0, nil)
-	if errors.Is(err, ErrTerminalEntry) {
-		err = ErrTerminalSettingsEntry
-	}
-	return link, err
+	return &terminalSettingsProcess{processInstance: processInstance[terminalSettingsInbox]{plugin: o.PluginID, start: start, wake: o.Wake, link: link},
+		options: o, ctx: ctx, held: make(map[uint64]uint32)}, nil
 }
 
 func (p *terminalSettingsProcess) Check() error {
@@ -168,7 +196,7 @@ func (p *terminalSettingsProcess) Configure(config json.RawMessage) error {
 	return nil
 }
 
-func (p *terminalSettingsProcess) configure(limit time.Duration) (terminalAnswer, bool) {
+func (p *terminalSettingsProcess) configure(limit time.Duration) (processAnswer, bool) {
 	p.number++
 	p.release(p.number)
 	return p.link.ask(limit, !p.shown, procConfigure, appendWords(nil, p.number), p.config)
@@ -207,8 +235,7 @@ func (p *terminalSettingsProcess) View() error {
 	if err != nil {
 		return errors.Join(err, p.closeLocked())
 	}
-	err, p.notice = p.notice, nil
-	return err
+	return p.told()
 }
 
 // report passes on what Viva said about the controls if any of it is new.
@@ -269,30 +296,19 @@ func (p *terminalSettingsProcess) show(page *terminalPage) {
 
 // settle takes everything the process sent since the last time.
 func (p *terminalSettingsProcess) settle() error {
-	if p.fault != nil {
-		return p.fault
-	}
-	if p.replaced != nil {
-		select {
-		case r := <-p.replaced:
-			p.replaced = nil
-			if r.err != nil {
-				p.fault = r.err
-				return r.err
-			}
-			p.resume(r.link)
-		default:
-		}
+	if resumed, err := p.resumed(); err != nil {
+		return err
+	} else if resumed {
+		p.resume()
 	}
 	if p.link == nil {
 		return nil
 	}
-	box := p.link.collect()
-	if box.failed != nil {
-		p.fault = box.failed
+	var box terminalSettingsInbox
+	if p.fault = p.link.collect(func(arrived *terminalSettingsInbox) { box, *arrived = *arrived, terminalSettingsInbox{} }); p.fault != nil {
 		return p.fault
 	}
-	for _, patch := range box.events {
+	for _, patch := range box.patches {
 		if p.options.Update(patch) == TerminalOK {
 			p.returning = true
 			for id := range p.held {
@@ -303,39 +319,18 @@ func (p *terminalSettingsProcess) settle() error {
 	if box.page != nil {
 		p.show(box.page)
 	}
-	select {
-	case <-p.link.dead:
-		return p.lost(p.link.err)
-	default:
+	if p.gone() {
+		// The page stays and can be used meanwhile, but what the user does until the
+		// next process is there has no effect.
+		p.page = 0
+		return p.restart(p.shown)
 	}
-	return nil
-}
-
-// lost replaces a process that ended. The page stays and can be used meanwhile, but
-// what the user does until the new one is there has no effect.
-func (p *terminalSettingsProcess) lost(err error) error {
-	p.link.close()
-	p.link, p.page = nil, 0
-	if !p.shown || !p.crashes.another() {
-		p.fault = err
-		return err
-	}
-	p.notice = &TerminalRestartedError{err}
-	replaced := make(chan terminalReplacement, 1)
-	p.replaced = replaced
-	go func() {
-		link, err := p.start()
-		replaced <- terminalReplacement{link: link, err: err}
-		p.options.Wake()
-	}()
-	p.options.Wake() // for the notice
 	return nil
 }
 
 // resume gives a new process the settings and what the controls show, but not the
 // click that the last one may have ended with.
-func (p *terminalSettingsProcess) resume(link *terminalLink) {
-	p.link = link
+func (p *terminalSettingsProcess) resume() {
 	for id := range p.held {
 		p.held[id] = terminalSettingsReturn
 	}
@@ -354,12 +349,7 @@ func (p *terminalSettingsProcess) Close() error {
 
 func (p *terminalSettingsProcess) closeLocked() error {
 	p.closed = true
-	if p.link != nil {
-		p.link.close()
-		p.link = nil
-	}
-	dropReplacement(p.replaced)
-	p.replaced = nil
+	p.end()
 	if p.slot == nil {
 		return nil
 	}

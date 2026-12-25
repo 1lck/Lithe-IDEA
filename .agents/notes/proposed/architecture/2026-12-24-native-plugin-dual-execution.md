@@ -94,6 +94,23 @@
 - 记录读不出来时当作没有崩溃过，并写日志。它只是保护，不是用户的选择；一份坏文件不应挡住所有原生插件。
 - 必须让用户看见：启动通知、插件页顶部的说明、列表里的标记，以及原本显示界面的位置，都写明 Lithe 做了什么、怎么改回去。
 
+### 通用的独立进程
+
+终端先做出了独立进程，其中与终端无关的部分已抽成 `nativeplugin/process*`，以后每种界面都建在它上面。一种能在独立进程里运行的界面，代码里叫 surface。
+
+| 通用部分负责 | 每种界面自己负责 |
+| --- | --- |
+| 用 Lithe 主程序启动辅助进程、建立通道 | 库的哪个导出函数是它的入口 |
+| 核对摘要、暂存、加载动态库，用完清理 | 打开时要告诉库什么，拒绝时怎么说明 |
+| 排队发送、提问和等待上限、按编号收回答 | 自己的消息，编号从 `PROC_OWN` 起 |
+| 5 秒没有回答算卡死、关闭后 2 秒强制结束 | 界面线程对每种操作最多等多久 |
+| 崩溃后在后台换新进程，30 秒内第三次就停止 | 怎样让新进程回到原来的状态 |
+| 接住崩溃信号，Lithe 退出时一起退出 | 绘制，以及要不要睡眠 |
+
+- **一个打开的界面同一时间最多一个进程。** 由 `processInstance` 管理，没有进程池，也不预先启动。
+- **通用部分不知道有哪些界面。** 两边只在 `surfaces.c` 的登记表里碰面。dependencies 模块的 macOS 构建会去掉所有终端文件再编译一次，通用部分引用了终端的东西就会失败。
+- 这是 Lithe 与自己的辅助进程之间的约定，不是插件接口。插件和清单都不用改。
+
 ### 试用开关
 
 环境变量 `LITHE_TERMINAL_PROCESS=1` 在启动时读取，与编译无关，同一个安装包两种方式都能用。它只改变“自动”的含义：提供终端的库都用独立进程。用户在插件页的明确选择优先于它。
@@ -103,7 +120,7 @@
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 统一运行策略，终端和它的设置页接入，默认行为不变 | 已实现 |
-| 2 | 从终端代码里抽出通用部分：启动、消息、退出、超时、资源回收 | 未开始 |
+| 2 | 从终端代码里抽出通用部分：启动、消息、退出、超时、资源回收 | 已实现 |
 | 3 | 工具窗口和设置区域支持独立进程 | 未开始 |
 | 4 | 设置界面：单个插件的选择、实际生效值、“仅进程内”标记 | 已实现 |
 | 4 | 进程内的插件崩溃后，下次启动指出是哪个插件 | 已实现 |
@@ -114,6 +131,8 @@
 ### 正确做法
 
 - 新增一种原生界面时，让它经过 `resolveNative`，把得到的 `Execution` 原样传给 `nativeplugin`。能放进独立进程后，再把它的种类加进 `IsolableSurfaces()`。
+- 让一种界面支持独立进程时，两侧各写一个 surface：Go 的 `processSurface` 和 C 的 `ProcSurface`，再登记到 `surfaces.c`。不要另写启动、超时或换进程的代码。
+- 改了通用消息或任何界面的消息，都要递增 `PROC_VERSION`。`PROC_ARGUMENT` 发布后不能再改：Lithe 运行时如果被更新替换，新的主程序认不出旧参数，就会打开一个 Lithe 窗口。
 - 改决定的规则时，先改 Core 和共享用例 `rust/fixtures/plugins/native-execution.json`，宿主只提供事实。
 - 每种界面都用合成插件写成对测试：同一个库、同样的操作，两种方式结果相同；独立进程时 `nativeplugin.Stats()` 不变，证明 Lithe 没有加载过它。
 
@@ -169,7 +188,7 @@
 - 进程内的插件使 Lithe 崩溃后，下次启动的日志和通知指出这个插件；Lithe 自己的崩溃不怪插件。
 - 同一个版本反复使 Lithe 崩溃后，它的库不再映射进 Lithe；只有用户重新允许、换版本或卸载才解除。
 
-以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart`、`TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess`、`TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes`、`TestPausedNativeViewOffersToResume`、`TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt` 覆盖。
+以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart`、`TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess`、`TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes`、`TestPausedNativeViewOffersToResume`、`TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt` 覆盖。通用的独立进程由 `TestProcess*`、`TestTerminalProcess*` 和 `TestTerminalSettingsProcess*` 覆盖。最后一组带构建标签 `vivahead`，CI 不跑，改动后要在本机跑。
 
 ## 风险
 
@@ -181,6 +200,8 @@
 ## 适用范围
 
 - `desktop/internal/nativeplugin/execution.go`
+- `desktop/internal/nativeplugin/process*`
+- `desktop/internal/nativeplugin/surfaces.c`
 - `desktop/internal/nativeplugin/loader.go`
 - `desktop/internal/nativeplugin/terminal_resolution.go`
 - `desktop/internal/pluginservice/native_execution.go`

@@ -1,9 +1,9 @@
-#ifndef LITHE_TERMINAL_PROCESS_VIVA_H
-#define LITHE_TERMINAL_PROCESS_VIVA_H
+#ifndef LITHE_PROCESS_VIVA_H
+#define LITHE_PROCESS_VIVA_H
 
 #include <stdint.h>
 
-/* The part of the pinned capi/viva.h that a terminal's canvas and settings page need,
+/* The part of the pinned capi/viva.h that the surfaces in a process of their own need,
  * because the package cannot include a header of another module. testdata/terminal_process_layout.c
  * compares every type and number with the real header. */
 enum {

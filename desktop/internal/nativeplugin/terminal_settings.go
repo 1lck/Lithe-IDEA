@@ -28,7 +28,7 @@ type TerminalSettingsOptions struct {
 
 // OpenedTerminalSettings is a settings page wherever its library runs. After opening,
 // all methods belong to the UI thread, except Close before Mount. View returns a
-// TerminalRestartedError once after its library crashed; the page goes on.
+// RestartedError once after its library crashed; the page goes on.
 type OpenedTerminalSettings interface {
 	Mount() error
 	Configure(json.RawMessage) error

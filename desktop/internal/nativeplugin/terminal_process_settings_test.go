@@ -78,7 +78,7 @@ func (p *settingsPage) view() {
 		}
 	}
 	err := p.View()
-	if _, ok := errors.AsType[*TerminalRestartedError](err); ok {
+	if _, ok := errors.AsType[*RestartedError](err); ok {
 		p.restarts++
 	} else {
 		p.err = err
@@ -243,8 +243,8 @@ func TestTerminalSettingsProcessSlow(t *testing.T) {
 
 func TestTerminalSettingsProcessCrash(t *testing.T) {
 	lockSettingsTest(t)
-	t.Cleanup(func(limit time.Duration) func() { return func() { terminalHangLimit = limit } }(terminalHangLimit))
-	terminalHangLimit = 2 * time.Second
+	t.Cleanup(func(limit time.Duration) func() { return func() { processHangLimit = limit } }(processHangLimit))
+	processHangLimit = 2 * time.Second
 	p := openSettingsPage(t, true)
 	p.click("Add")
 	p.until("click", func() bool { return p.shows("Clicks 1") })
@@ -263,11 +263,11 @@ func TestTerminalSettingsProcessCrash(t *testing.T) {
 	}
 	p.click("Lines")
 	p.until("focus", func() bool { return p.shows("Focus 1") })
-	p.process().crashes = terminalCrashes{}
+	p.process().crashes = processCrashes{}
 	checkTerminal(t, p.process().link.command.Process.Kill())
 	p.until("focus in the new process", func() bool { return p.restarts == 3 && p.process().page != 0 && p.shows("Focus 1") })
 
-	p.process().crashes.count = terminalMaxCrashes - 1
+	p.process().crashes.count = processMaxCrashes - 1
 	p.click("Crash")
 	p.until("end", func() bool { return p.err != nil })
 	if p.restarts != 3 || !strings.HasSuffix(p.err.Error(), segfaultEnd) || p.process().Mount() == nil {
@@ -309,7 +309,8 @@ func TestTerminalSettingsProcessMalformedPage(t *testing.T) {
 	p := openSettingsPage(t, true)
 	link := p.process().link
 	link.ask(terminalTextWait, true, procConfigure, appendWords(nil, 9), []byte(`{"title":"Other"}`))
-	page := link.collect().page
+	var page *terminalPage
+	checkTerminal(t, link.collect(func(box *terminalSettingsInbox) { page = box.page }))
 	if page == nil || page.seen != 9 || len(page.nodes) < 1000 {
 		t.Fatalf("no page: %+v", page)
 	}

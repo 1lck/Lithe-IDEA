@@ -1,12 +1,12 @@
 //go:build cgo
 
-/* What terminal_process.c needs from Windows. The channel to the desktop is one end of
+/* What process.c needs from Windows. The channel to the desktop is one end of
  * a named pipe, which this process inherits as the second argument says. The desktop
  * puts it into a job that ends with the desktop, whatever the library does. */
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
-#include "terminal_process_local.h"
+#include "process_local.h"
 
 #include <windows.h>
 
@@ -113,7 +113,7 @@ static DWORD WINAPI exit_soon(void *none) {
 void proc_exit_soon(void) { CreateThread(NULL, STACK_GUARD, exit_soon, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL); }
 
 /* Without this Windows collects a report of the crash first, and may show the user that
- * Lithe stopped working, while Lithe is about to start the terminal again. */
+ * Lithe stopped working, while Lithe is about to start the library again. */
 static LONG WINAPI crashed(EXCEPTION_POINTERS *e) {
     TerminateProcess(GetCurrentProcess(), e->ExceptionRecord->ExceptionCode);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -132,9 +132,9 @@ static void run_at_full_speed(void) {
     SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof state);
 }
 
-__attribute__((constructor)) static void lithe_terminal_process(void) {
-    if (__argc != 3 || strcmp(__argv[1], PROC_ARGUMENT)) return;
-    channel = (HANDLE)(uintptr_t)strtoull(__argv[2], NULL, 10);
+void proc_main(int argc, char **argv, const ProcSurface *const *surfaces) {
+    if (argc != 3 || strcmp(argv[1], PROC_ARGUMENT)) return;
+    channel = (HANDLE)(uintptr_t)strtoull(argv[2], NULL, 10);
     timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!timer) timer = CreateWaitableTimerW(NULL, FALSE, NULL); /* before Windows 10 1803 */
     woken = CreateEventW(NULL, FALSE, FALSE, NULL);
@@ -144,5 +144,5 @@ __attribute__((constructor)) static void lithe_terminal_process(void) {
     ui_thread = GetCurrentThreadId();
     catch_crashes();
     run_at_full_speed();
-    proc_run();
+    proc_run(surfaces);
 }

@@ -134,7 +134,7 @@ static int32_t refuse(uint32_t op) {
     return V_INVALID;
 }
 
-int32_t settings_call(uint64_t ctx, uint32_t op, const void *args, void *out) {
+static int32_t call(uint64_t ctx, uint32_t op, const void *args, void *out) {
     const ProcOp *o = proc_op(op);
     if (!o) return refuse(op);
     if (*(const uint32_t *)args < o->args) return V_INVALID;
@@ -234,8 +234,8 @@ static void run(void) {
     }
 }
 
-void settings_turn(bool woken) {
-    if ((!dirty && !woken) || broken) return;
+static void show(void) {
+    if ((!atomic_exchange(&proc_woken, false) && !dirty) || broken) return;
     run();
     if (broken) return;
     bool unchanged = page_id && same(&page, &sent);
@@ -250,6 +250,12 @@ void settings_turn(bool woken) {
         if (w[i].given == WAITING) w[i].given = page_id;
     uint32_t head[] = {page_id, sent_seen = seen};
     proc_message(PROC_PAGE, 0, head, sizeof head, page.p, unchanged ? 0 : page.n);
+}
+
+static int64_t turn(void) {
+    show();
+    /* A page that asks for another drawing in every drawing gets them at a frame's pace. */
+    return atomic_load(&proc_woken) ? 16000000 : -1;
 }
 
 static void take_widget(const ProcWidget *r, const uint8_t *out, uint32_t on_page) {
@@ -274,7 +280,7 @@ static void take_widget(const ProcWidget *r, const uint8_t *out, uint32_t on_pag
     if (is_choice(w->op)) w->state.choice.flags &= ~V_CHOICE_CHECKED;
 }
 
-void settings_handle(const ProcHeader *h, const uint8_t *p) {
+static void handle(const ProcHeader *h, const uint8_t *p) {
     uint32_t head[2], n = h->size, at = h->type == PROC_CONFIGURE ? 4 : 8;
     if ((h->type != PROC_CONFIGURE && h->type != PROC_WIDGETS) || n < at) proc_exit(64);
     memcpy(head, p, at);
@@ -306,13 +312,15 @@ static int32_t host_update(uint64_t binding, const uint8_t *patch, uint32_t len)
     return LITHE_TERM_OK;
 }
 
-int32_t settings_open(void *bind, void *plugin) {
+static int32_t open_settings(void *library, void *entry, void *plugin, const uint8_t *p, uint32_t n, uint64_t *features) {
     const LitheTerminalSettingsHostV1 host = {sizeof host, LITHE_TERM_ABI, OWNER, host_update};
-    int32_t (*bind_settings)(void *, const LitheTerminalSettingsHostV1 *, uint32_t, LitheTerminalSettingsPluginV1 *) = bind;
+    int32_t (*bind)(void *, const LitheTerminalSettingsHostV1 *, uint32_t, LitheTerminalSettingsPluginV1 *) = entry;
     LitheTerminalSettingsPluginV1 table = {0};
-    if (bind_settings(plugin, &host, sizeof table, &table) != LITHE_TERM_OK) return PROC_REFUSED;
+    if (bind(plugin, &host, sizeof table, &table) != LITHE_TERM_OK) return PROC_REFUSED;
     if (table.size != sizeof table || table.abi != LITHE_TERM_ABI || !table.configure) return PROC_BAD_TABLE;
     settings = table;
     instance = plugin;
     return 0;
 }
+
+const ProcSurface proc_terminal_settings = {"lithe_native_terminal_settings_bind_v1", open_settings, call, handle, turn, NULL};

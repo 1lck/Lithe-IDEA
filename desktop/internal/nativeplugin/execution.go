@@ -24,6 +24,15 @@ type Execution struct {
 // loaded by something that has none. It was not loaded.
 var ErrIsolated = errors.New("nativeplugin: the library may only run in a process of its own")
 
+// RestartedError reports a library that crashed or hung in its own process and runs again.
+// What it shows goes on: a surface returns this once, for the log.
+type RestartedError struct{ Err error }
+
+func (e *RestartedError) Error() string {
+	return "nativeplugin: restarted the plugin: " + e.Err.Error()
+}
+func (e *RestartedError) Unwrap() error { return e.Err }
+
 var errUndecided = errors.New("nativeplugin: undecided where the library runs")
 
 // checkLoad is the last check before a library is mapped into this process.

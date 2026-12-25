@@ -59,15 +59,6 @@ type OpenedTerminal interface {
 	Close() error
 }
 
-// TerminalRestartedError reports a library that crashed or hung and runs again. The
-// session goes on: Pump returns it once, for the log.
-type TerminalRestartedError struct{ Err error }
-
-func (e *TerminalRestartedError) Error() string {
-	return "nativeplugin: restarted the terminal: " + e.Err.Error()
-}
-func (e *TerminalRestartedError) Unwrap() error { return e.Err }
-
 // No execution parameters or environment are part of negotiation.
 type TerminalSelection struct {
 	Provider string `json:"provider"`
