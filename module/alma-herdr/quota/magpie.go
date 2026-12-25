@@ -54,7 +54,7 @@ type magpieWindow struct {
 // magpieSource reads the accounts of the Magpie gateway on this computer, where
 // one runs.
 func magpieSource(address string) source {
-	return source{name: "magpie", every: magpieEvery, read: func(ctx context.Context, refresh bool) ([]account, bool) {
+	return source{name: "magpie", every: magpieEvery, asks: core.QuotaRefresh, read: func(ctx context.Context, refresh bool) ([]account, bool) {
 		cards, err := magpieCards(ctx, address, refresh)
 		if err != nil {
 			return nil, false

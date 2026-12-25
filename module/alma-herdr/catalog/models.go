@@ -433,13 +433,20 @@ func withEnvVar(env []string, key, value string) []string {
 func AgyUsage() (string, error) { return runListCommand("agy", "usage") }
 
 func runListCommand(name string, args ...string) (string, error) {
+	stdin := ""
+	if name == "claude" {
+		stdin = claudeListRequest
+	}
+	return runCommand(name, stdin, args...)
+}
+
+func runCommand(name, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	pathKey, pathVal := augmentedPath(home)
 	bin := resolveOnPath(name, pathVal)
 	env := withEnvVar(os.Environ(), pathKey, pathVal)
-	stdin := ""
 	switch name {
 	case "agy":
 		bin = resolveAgy(home, pathVal)
@@ -447,7 +454,6 @@ func runListCommand(name string, args ...string) (string, error) {
 		env = withEnvVar(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
 	case "claude":
 		env = withEnvVar(env, "DISABLE_AUTOUPDATER", "1")
-		stdin = claudeListRequest
 	}
 	if bin == "" {
 		return "", exec.ErrNotFound

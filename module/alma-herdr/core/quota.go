@@ -2,6 +2,16 @@ package core
 
 import "time"
 
+// QuotaRead is how far a read of the quotas may go. Nobody is asked behind the
+// user's back: that takes a look at the panel.
+type QuotaRead int
+
+const (
+	QuotaKept    QuotaRead = iota // what is noted on this computer
+	QuotaLook                     // the CLIs ask their vendors
+	QuotaRefresh                  // and so does the gateway
+)
+
 // QuotaAccount is what is left on one account that agents run on.
 type QuotaAccount struct {
 	ID       string // names it in the preferences, without the address in it

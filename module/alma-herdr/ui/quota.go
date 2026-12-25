@@ -22,9 +22,8 @@ import (
 // and a figure for each vendor, and every account with its windows in the panel
 // that a click opens. As in Alma's quota_glance.go.
 const (
-	quotaEvery   = time.Minute     // the backend answers from what it has kept
-	quotaAgain   = 3 * time.Second // while some are still being read
-	quotaFresh   = 15 * time.Second
+	quotaEvery   = time.Minute // the backend answers from what it has kept
+	quotaAgain   = time.Second // while some are still being read
 	quotaMarkMax = 4
 	quotaLow     = 10 // percent left, from which a figure stands out
 	quotaScarce  = 30
@@ -44,35 +43,48 @@ const (
 
 // quoter is a backend that knows what is left on the accounts.
 type quoter interface {
-	Quotas(ctx context.Context, refresh bool) (accounts []core.QuotaAccount, pending bool)
+	Quotas(ctx context.Context, how core.QuotaRead) (accounts []core.QuotaAccount, pending bool)
 }
 
 type quotaGlance struct {
 	open     bool
 	busy     bool
-	spin     bool // the user asked for new figures
+	want     core.QuotaRead // asked for while busy
+	spin     bool           // the vendors are being asked
 	pending  bool
+	answered bool
 	at       time.Time // of the last answer or question
 	accounts []core.QuotaAccount
 	width    float32 // of the foot, as last painted
 	height   float32 // zero without one
 }
 
-func (a *App) readQuotas(refresh bool) {
+func (a *App) readQuotas(how core.QuotaRead) {
 	g := &a.quota
 	src, ok := a.backend.(quoter)
-	if !ok || g.busy {
+	if !ok {
 		return
 	}
-	g.busy, g.spin, g.at = true, refresh, time.Now()
+	g.spin = g.spin || how > core.QuotaKept
+	if g.busy {
+		g.want = max(g.want, how)
+		return
+	}
+	g.busy, g.at = true, time.Now()
 	var accounts []core.QuotaAccount
 	var pending bool
 	a.background(func(ctx context.Context) error {
-		accounts, pending = src.Quotas(ctx, refresh)
+		accounts, pending = src.Quotas(ctx, how)
 		return nil
 	}, func(error) {
-		g.busy, g.spin, g.pending, g.at = false, false, pending, time.Now()
+		want := g.want
+		g.busy, g.want, g.pending, g.answered, g.at = false, core.QuotaKept, pending, true, time.Now()
 		g.accounts = quotaOrder(accounts)
+		if want > core.QuotaKept {
+			a.readQuotas(want)
+			return
+		}
+		g.spin = g.spin && pending
 	})
 }
 
@@ -240,16 +252,15 @@ func (a *App) renderQuota(p theme.Palette, now time.Time) {
 			wait = quotaAgain
 		}
 		if left := wait - time.Since(g.at); left <= 0 {
-			a.readQuotas(false)
+			a.readQuotas(core.QuotaKept)
 		} else {
 			ui.Canvas().RequestFrameIn(left)
 		}
 	}
-	chosen := quotaChosen(g.accounts, a.prefs.quotaPinned)
-	if len(chosen) == 0 && !g.open || len(g.accounts) == 0 {
-		g.open = false
+	if !g.answered {
 		return
 	}
+	chosen := quotaChosen(g.accounts, a.prefs.quotaPinned)
 	g.height = quotaFoot
 	ui.Key("quota-foot")
 	foot := ui.Row().FillWidth().Height(quotaFoot).PadX(quotaSide).Items(ui.Center).Shrink(0)
@@ -263,6 +274,9 @@ func (a *App) renderQuota(p theme.Palette, now time.Time) {
 		ui.Key("quota-marks")
 		marks := ui.Row().Height(24).Radius(theme.RadiusRow).Items(ui.Center).HitWith(ui.ID(), "", gfx.HitOptions{Presentational: true})
 		marks.Children(func() {
+			if len(chosen) == 0 && a.renderQuotaWord(p) {
+				a.toggleQuota()
+			}
 			room := g.width - 2*quotaSide
 			for i, q := range chosen {
 				text, low := quotaFigure(q)
@@ -271,10 +285,7 @@ func (a *App) renderQuota(p theme.Palette, now time.Time) {
 					break // whole ones only
 				}
 				if a.renderQuotaMark(p, q, text, low, now) {
-					g.open = !g.open
-					if g.open && time.Since(g.at) > quotaFresh {
-						a.readQuotas(false)
-					}
+					a.toggleQuota()
 				}
 			}
 		})
@@ -283,6 +294,22 @@ func (a *App) renderQuota(p theme.Palette, now time.Time) {
 		}
 		a.renderQuotaPanel(p, marks, now)
 	})
+}
+
+// toggleQuota opens the panel, for which the CLIs are asked, or puts it away.
+func (a *App) toggleQuota() {
+	if a.quota.open = !a.quota.open; a.quota.open {
+		a.readQuotas(core.QuotaLook)
+	}
+}
+
+// renderQuotaWord is the way to the panel while there is no figure to show.
+func (a *App) renderQuotaWord(p theme.Palette) bool {
+	title := i18n.T("sidebar.quota.title", "Quota left")
+	ui.Key("quota-none")
+	return ui.ButtonBase(title).Height(24).PadX(quotaPad).Items(ui.Center).Shrink(0).Children(func() {
+		ui.Text(title).FontSize(theme.FontMeta).Color(p.MutedForeground)
+	}).Clicked()
 }
 
 func (a *App) renderQuotaMark(p theme.Palette, q core.QuotaAccount, text string, low bool, now time.Time) bool {
@@ -349,9 +376,17 @@ func (a *App) renderQuotaPanel(p theme.Palette, anchor ui.Box, now time.Time) {
 			}
 			ui.Key("quota-refresh")
 			if iconButton(p, i18n.T("common.refresh", "Refresh"), iconRotateCw, 24, 11.375).Clicked() {
-				a.readQuotas(true)
+				a.readQuotas(core.QuotaRefresh)
 			}
 		})
+		if len(g.accounts) == 0 {
+			say := i18n.T("lithe.quota.none", "No quota to show")
+			if g.spin {
+				say = i18n.T("lithe.quota.asking", "Checking…")
+			}
+			ui.Text(say).FontSize(theme.FontMeta).LineHeight(quotaRow).Color(p.MutedForeground).PadSides(0, 6.5, 6.5, 6.5)
+			return
+		}
 		// The names have one width, so that every bar begins at the same line.
 		names, tall := float32(40), float32(0)
 		for i, q := range g.accounts {

@@ -203,6 +203,8 @@
   "lithe.picture.next": "下一张图片",
   "lithe.picture.open": "打开{{name}}",
   "lithe.picture.previous": "上一张图片",
+  "lithe.quota.asking": "正在查询…",
+  "lithe.quota.none": "没有可显示的额度",
   "lithe.row.external": "正在另一个程序里运行",
   "lithe.search.clear": "清除",
   "lithe.shell.close": "关闭页面",

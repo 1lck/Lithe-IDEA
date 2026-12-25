@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -59,7 +60,7 @@ func read(t *testing.T, src source) []account {
 // serve has the accounts of the sources as they are at now.
 func serve(now time.Time, sources ...source) []core.QuotaAccount {
 	s := &Service{now: func() time.Time { return now }, sources: sources}
-	got, _ := s.Accounts(context.Background(), false)
+	got, _ := s.Accounts(context.Background(), core.QuotaKept)
 	return got
 }
 
@@ -123,7 +124,7 @@ func TestCodexHomesWithOneLogin(t *testing.T) {
 
 func TestClaudeNotes(t *testing.T) {
 	path, now := filepath.Join(t.TempDir(), ".claude.json"), time.Now()
-	src := claudeSource(path)
+	src := claudeSource(path, nil)
 	if got := read(t, src); got != nil {
 		t.Fatalf("without Claude Code: %+v", got)
 	}
@@ -132,13 +133,13 @@ func TestClaudeNotes(t *testing.T) {
 		t.Fatalf("signed out: %+v", got)
 	}
 	note := func(at time.Time) string {
-		return fmt.Sprintf(`{"oauthAccount":{"emailAddress":"me@example.com"},"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":{
+		return fmt.Sprintf(`{"oauthAccount":{"accountUuid":"a","emailAddress":"me@example.com","organizationType":"claude_pro"},"cachedUsageUtilization":{"accountUuid":"a","fetchedAtMs":%d,"utilization":{
 			"five_hour":{"utilization":44,"resets_at":%q},"seven_day":{"utilization":61,"resets_at":%q},"seven_day_opus":null,"limits":[1]}}}`,
 			at.UnixMilli(), at.Add(2*time.Hour).Format(time.RFC3339Nano), at.Add(100*time.Hour).Format(time.RFC3339Nano))
 	}
 	write(t, path, note(now), now)
 	got := serve(now, src)
-	if len(got) != 1 || len(got[0].Windows) != 2 || got[0].Windows[0].Used != 44 || got[0].Account != "me@example.com" || !got[0].AsOf.IsZero() {
+	if len(got) != 1 || len(got[0].Windows) != 2 || got[0].Windows[0].Used != 44 || got[0].Account != "me@example.com" || got[0].Plan != "Pro" || !got[0].AsOf.IsZero() {
 		t.Fatalf("a fresh note: %+v", got)
 	}
 	// Claude Code does not note what it is used for afterwards: the five hours that
@@ -150,6 +151,10 @@ func TestClaudeNotes(t *testing.T) {
 	if got = serve(now.Add(200*time.Hour), src); got != nil {
 		t.Fatalf("a note that says nothing any more: %+v", got)
 	}
+	write(t, path, strings.Replace(note(now), `"a"`, `"b"`, 1), now)
+	if got = serve(now, src); got != nil {
+		t.Fatalf("a note of the login before: %+v", got)
+	}
 	write(t, path, `{"oauthAccount":{`, now)
 	if _, ok := src.read(context.Background(), false); ok {
 		t.Error("a file half written counts as an answer")
@@ -157,6 +162,52 @@ func TestClaudeNotes(t *testing.T) {
 	if src.due(now.Add(time.Minute)) || !src.due(now.Add(-time.Minute)) {
 		t.Error("the file is not read when it changed")
 	}
+}
+
+// Claude Code is asked only for a look, and only where it is signed in; when it has
+// no answer the note stands.
+func TestClaudeIsAsked(t *testing.T) {
+	path, now, asked := filepath.Join(t.TempDir(), ".claude.json"), time.Now(), 0
+	note := func(at time.Time, used int) {
+		write(t, path, fmt.Sprintf(`{"oauthAccount":{},"cachedUsageUtilization":{"fetchedAtMs":%d,"utilization":{"seven_day":{"utilization":%d,"resets_at":%q}}}}`,
+			at.UnixMilli(), used, now.Add(100*time.Hour).Format(time.RFC3339Nano)), at)
+	}
+	var fail error
+	s := &Service{now: func() time.Time { return now }, sources: []source{claudeSource(path, func() error {
+		if asked++; fail == nil {
+			note(now, 50+asked)
+		}
+		return fail
+	})}}
+	look := func(how core.QuotaRead) string {
+		t.Helper()
+		got, pending := s.Accounts(context.Background(), how)
+		if len(got) == 0 && !pending {
+			return fmt.Sprint("none, asked ", asked)
+		}
+		return fmt.Sprintf("%v, dated %v, asked %d", got[0].Windows[0].Used, !got[0].AsOf.IsZero(), asked)
+	}
+	expect := func(how core.QuotaRead, want string) {
+		t.Helper()
+		if got := look(how); got != want {
+			t.Fatalf("%s; want %s", got, want)
+		}
+	}
+	write(t, path, `{"numStartups":3}`, now.Add(-time.Hour))
+	expect(core.QuotaLook, "none, asked 0") // signed out
+	now = now.Add(time.Hour)
+	note(now.Add(-30*time.Minute), 40)
+	for range 3 {
+		expect(core.QuotaKept, "40, dated true, asked 0")
+		now = now.Add(10 * time.Minute)
+	}
+	expect(core.QuotaLook, "51, dated false, asked 1")
+	expect(core.QuotaLook, "51, dated false, asked 1") // just now
+	now = now.Add(30 * time.Second)
+	expect(core.QuotaLook, "51, dated false, asked 1")
+	expect(core.QuotaRefresh, "52, dated false, asked 2")
+	fail, now = errors.New("offline"), now.Add(time.Hour)
+	expect(core.QuotaLook, "52, dated true, asked 3")
 }
 
 func TestAgy(t *testing.T) {
@@ -178,6 +229,14 @@ func TestAgy(t *testing.T) {
 	}
 	if w := got[0].Windows[1]; w.Name != "5 hours" || w.Used != 6.5 {
 		t.Errorf("%+v", w)
+	}
+	s := &Service{now: time.Now, sources: []source{src}}
+	before := ran
+	if got, _ := s.Accounts(context.Background(), core.QuotaKept); got != nil || ran != before {
+		t.Errorf("without a look: %+v, asked %d", got, ran-before)
+	}
+	if got, _ := s.Accounts(context.Background(), core.QuotaLook); len(got) != 1 || ran != before+1 {
+		t.Errorf("a look: %+v, asked %d", got, ran-before)
 	}
 	said = "not signed in"
 	if _, ok := src.read(context.Background(), false); ok {
@@ -245,15 +304,63 @@ func TestOneLoginIsToldOnce(t *testing.T) {
 		fixed("gateway",
 			told(own("claude", "me@example.com", 4, time.Time{}), time.Time{}),
 			told(own("codex", "work", 5, reset.Add(20*time.Second)), time.Time{}),
-			// The same login, but as it was yesterday, and another one.
+			// The same login, but as it was yesterday, another one, and one that has
+			// been used since.
 			told(own("agy-tui", "me@example.com", 6, reset), now.Add(-24*time.Hour)),
-			told(own("agy-tui", "else@example.com", 7, reset.Add(time.Hour)), time.Time{})))
+			told(own("agy-tui", "else@example.com", 7, reset.Add(time.Hour)), time.Time{}),
+			told(own("kimi", "me@example.com", 8, reset), time.Time{})),
+		fixed("more", own("kimi", "me@example.com", 9, reset)))
 	var names []string
 	for _, a := range got {
 		names = append(names, fmt.Sprint(a.Name, " ", a.Windows[0].Used))
 	}
-	if want := "own agy 3, told claude 4, told codex 5, told agy-tui 7"; strings.Join(names, ", ") != want {
+	if want := "told claude 4, told codex 5, told agy-tui 3, told agy-tui 7, told kimi 9"; strings.Join(names, ", ") != want {
 		t.Fatalf("%q\nwant %q", strings.Join(names, ", "), want)
+	}
+}
+
+func TestFurther(t *testing.T) {
+	now := time.Now()
+	q := func(name string, used float64, reset time.Time) account {
+		return account{QuotaAccount: core.QuotaAccount{Windows: []core.QuotaWindow{{Name: name, Used: used, ResetsAt: reset}}}}
+	}
+	base := q("5 hours", 40, now)
+	for _, c := range []struct {
+		name string
+		a    account
+		want bool
+	}{
+		{"used more", q("5 hours", 41, now.Add(time.Second)), true}, {"the same", q("5 hours", 40, now), false},
+		{"used less", q("5 hours", 39, now), false}, {"the window after", q("5 hours", 1, now.Add(5*time.Hour)), true},
+		{"the window before", q("5 hours", 99, now.Add(-5*time.Hour)), false}, {"another window", q("7 days", 99, now), false},
+	} {
+		if got := further(c.a, base); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A look that comes while the notes are being read is not lost.
+func TestALookDuringARead(t *testing.T) {
+	hold, asked := make(chan struct{}), make(chan bool, 2)
+	s := &Service{now: time.Now, sources: []source{{name: "claude", every: time.Minute, asks: core.QuotaLook, read: func(_ context.Context, ask bool) ([]account, bool) {
+		<-hold
+		asked <- ask
+		return nil, true
+	}}}}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, how := range []core.QuotaRead{core.QuotaKept, core.QuotaLook, core.QuotaLook} {
+		if _, pending := s.Accounts(gone, how); !pending {
+			t.Fatal("nothing is under way")
+		}
+	}
+	close(hold)
+	if first, second := <-asked, <-asked; first || !second {
+		t.Fatalf("asked %v, then %v", first, second)
+	}
+	if _, pending := s.Accounts(context.Background(), core.QuotaKept); pending || len(asked) > 0 {
+		t.Fatalf("pending %v, read %d times more", pending, len(asked))
 	}
 }
 
@@ -268,13 +375,13 @@ func TestReadsBehindTheAnswer(t *testing.T) {
 	}}}}
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got, pending := s.Accounts(gone, false); len(got) != 0 || !pending {
+	if got, pending := s.Accounts(gone, core.QuotaKept); len(got) != 0 || !pending {
 		t.Fatalf("a slow read holds the answer: %+v %v", got, pending)
 	}
 	close(hold)
 	used := func() float64 {
 		t.Helper()
-		got, pending := s.Accounts(context.Background(), false)
+		got, pending := s.Accounts(context.Background(), core.QuotaKept)
 		if len(got) != 1 || pending {
 			t.Fatalf("%+v, pending %v", got, pending)
 		}
@@ -294,7 +401,7 @@ func TestReadsBehindTheAnswer(t *testing.T) {
 	// Past its reset a window is whole again, whatever was read last.
 	fail = true
 	now = now.Add(20 * time.Minute)
-	got, _ := s.Accounts(context.Background(), false)
+	got, _ := s.Accounts(context.Background(), core.QuotaKept)
 	if w := got[0].Windows[0]; w.Used != 0 || !w.ResetsAt.IsZero() {
 		t.Errorf("after the reset: %+v", w)
 	}
@@ -312,7 +419,7 @@ func TestAnotherHome(t *testing.T) {
 			t.Errorf("%s is asked", src.name)
 		}
 	}
-	if got, pending := s.Accounts(context.Background(), false); got != nil || pending {
+	if got, pending := s.Accounts(context.Background(), core.QuotaLook); got != nil || pending {
 		t.Errorf("%+v %v", got, pending)
 	}
 }

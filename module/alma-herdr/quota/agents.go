@@ -194,16 +194,21 @@ func windowName(minutes float64, primary bool) string {
 const claudeEvery = 2 * time.Minute
 
 // claudeSource reads what Claude Code notes in its .claude.json of its last look at
-// the limits. That is only when the user looks at them, so the figures are mostly
-// dated; a gateway has newer ones.
-func claudeSource(path string) source {
+// the limits. usage has it take one, where it is signed in; without, the note is
+// from whenever the user looked at them in it.
+func claudeSource(path string, usage func() error) source {
 	return source{
-		name: "claude", every: claudeEvery,
+		name: "claude", every: claudeEvery, asks: core.QuotaLook,
 		due: func(last time.Time) bool { return modTime(path).After(last) },
-		read: func(context.Context, bool) ([]account, bool) {
+		read: func(_ context.Context, ask bool) ([]account, bool) {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return nil, os.IsNotExist(err)
+			}
+			if ask && usage != nil && bytes.Contains(data, []byte(`"oauthAccount"`)) && usage() == nil {
+				if data, err = os.ReadFile(path); err != nil {
+					return nil, false
+				}
 			}
 			type window struct {
 				Used     *float64 `json:"utilization"`
@@ -211,9 +216,12 @@ func claudeSource(path string) source {
 			}
 			var conf struct {
 				Login *struct {
+					ID    string `json:"accountUuid"`
 					Email string `json:"emailAddress"`
+					Plan  string `json:"organizationType"` // claude_pro
 				} `json:"oauthAccount"`
 				Noted struct {
+					ID          string                     `json:"accountUuid"`
 					At          int64                      `json:"fetchedAtMs"`
 					Utilization map[string]json.RawMessage `json:"utilization"`
 				} `json:"cachedUsageUtilization"`
@@ -221,11 +229,11 @@ func claudeSource(path string) source {
 			if json.Unmarshal(data, &conf) != nil {
 				return nil, false // it is being written
 			}
-			if conf.Login == nil || conf.Noted.At <= 0 {
-				return nil, true
+			if conf.Login == nil || conf.Noted.At <= 0 || conf.Noted.ID != "" && conf.Noted.ID != conf.Login.ID {
+				return nil, true // signed out, or a note of another login
 			}
 			a := account{own: true, unsure: true, seen: time.UnixMilli(conf.Noted.At), logins: said(conf.Login.Email),
-				QuotaAccount: core.QuotaAccount{Provider: "claude", Name: "Claude Code", Account: conf.Login.Email}}
+				QuotaAccount: core.QuotaAccount{Provider: "claude", Name: "Claude Code", Account: conf.Login.Email, Plan: claudePlan(conf.Login.Plan)}}
 			for _, k := range [][2]string{{"five_hour", "5 hours"}, {"seven_day", "7 days"}, {"seven_day_opus", "7 days · Opus"}, {"seven_day_sonnet", "7 days · Sonnet"}} {
 				var w window
 				if json.Unmarshal(conf.Noted.Utilization[k[0]], &w) == nil && w.Used != nil {
@@ -237,6 +245,15 @@ func claudeSource(path string) source {
 	}
 }
 
+// claudePlan is the plan in an organizationType: "Pro" of claude_pro.
+func claudePlan(kind string) string {
+	plan, ok := strings.CutPrefix(kind, "claude_")
+	if !ok || plan == "" {
+		return ""
+	}
+	return strings.ToUpper(plan[:1]) + plan[1:]
+}
+
 // said are the words in list that say something.
 func said(list ...string) []string {
 	return slices.DeleteFunc(list, func(s string) bool { return s == "" })
@@ -244,29 +261,13 @@ func said(list ...string) []string {
 
 // ---- Antigravity ----
 
-const agyEvery = 15 * time.Minute
-
-// newest is when a file of dir last changed.
-func newest(dir string) (at time.Time) {
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if fi, err := e.Info(); err == nil && fi.ModTime().After(at) {
-			at = fi.ModTime()
-		}
-	}
-	return at
-}
-
-// agySource reads `agy usage`, where agy is in use and one of its conversations
-// went on since the last read: the command asks the vendor. Signed out, it only
-// says so.
+// agySource reads `agy usage`, where agy is in use: the command asks the vendor, and
+// agy keeps no note of the answer. Signed out, it only says so.
 func agySource(dir string, usage func() (string, error)) source {
-	used := func() time.Time { return newest(filepath.Join(dir, "conversations")) }
 	return source{
-		name: "agy", every: agyEvery,
-		due: func(last time.Time) bool { return used().After(last) },
+		name: "agy", asks: core.QuotaLook,
 		read: func(context.Context, bool) ([]account, bool) {
-			if used().IsZero() {
+			if used, _ := os.ReadDir(filepath.Join(dir, "conversations")); len(used) == 0 {
 				return nil, true
 			}
 			text, _ := usage()
@@ -274,7 +275,7 @@ func agySource(dir string, usage func() (string, error)) source {
 			if len(windows) == 0 {
 				return nil, false
 			}
-			return []account{{own: true, QuotaAccount: core.QuotaAccount{Provider: "agy", Name: "Antigravity", Windows: windows}}}, true
+			return []account{{own: true, unsure: true, seen: time.Now(), QuotaAccount: core.QuotaAccount{Provider: "agy", Name: "Antigravity", Windows: windows}}}, true
 		},
 	}
 }

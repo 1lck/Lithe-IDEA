@@ -930,7 +930,7 @@ func (d *DemoStore) LoadOlder(sessionID string, beforeIndex int, limit int) core
 }
 
 // Quotas makes up what is left on a few accounts.
-func (d *DemoStore) Quotas(context.Context, bool) ([]core.QuotaAccount, bool) {
+func (d *DemoStore) Quotas(context.Context, core.QuotaRead) ([]core.QuotaAccount, bool) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	in := func(h time.Duration) time.Time { return d.now.Add(h * time.Hour) }

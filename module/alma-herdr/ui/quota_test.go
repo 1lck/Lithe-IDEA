@@ -122,16 +122,16 @@ func TestQuotaTimes(t *testing.T) {
 // quotaStore counts what it is asked.
 type quotaStore struct {
 	*DemoStore
-	asked, refreshed atomic.Int32
+	kept, looks, refreshed atomic.Int32
+	none                   bool
 }
 
-func (s *quotaStore) Quotas(ctx context.Context, refresh bool) ([]core.QuotaAccount, bool) {
-	if refresh {
-		s.refreshed.Add(1)
-	} else {
-		s.asked.Add(1)
+func (s *quotaStore) Quotas(ctx context.Context, how core.QuotaRead) ([]core.QuotaAccount, bool) {
+	[]*atomic.Int32{&s.kept, &s.looks, &s.refreshed}[how].Add(1)
+	if s.none && s.looks.Load() == 0 {
+		return nil, false
 	}
-	return s.DemoStore.Quotas(ctx, refresh)
+	return s.DemoStore.Quotas(ctx, how)
 }
 
 // figures are the marks in the foot, from the left.
@@ -179,7 +179,11 @@ func TestQuotaAtTheFootOfTheList(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if store.looks.Load() != 0 {
+		t.Fatal("the vendors are asked before anybody looks")
+	}
 	press()
+	await(t, sess, "a look", func() bool { return store.looks.Load() == 1 && !a.quota.busy })
 	for _, text := range []string{other, "7-day · Opus", "¥42.10", "Gemini · 7-day"} {
 		if !sess.HasText(text) {
 			t.Errorf("the panel lacks %q: %q", text, sess.Texts())
@@ -222,6 +226,23 @@ func TestQuotaAtTheFootOfTheList(t *testing.T) {
 	}
 }
 
+// With nothing noted there is still a way to ask.
+func TestQuotaBeforeTheFirstLook(t *testing.T) {
+	store := &quotaStore{DemoStore: NewDemoStore(), none: true}
+	a, sess := openTestSession(t, Options{Backend: store})
+	await(t, sess, "an answer", func() bool { return a.quota.answered })
+	settle(t, sess)
+	if got, _ := figures(sess); len(got) > 0 || store.looks.Load() > 0 {
+		t.Fatalf("figures of %q, %d looks", got, store.looks.Load())
+	}
+	click(t, sess, "Quota left")
+	await(t, sess, "the figures", func() bool { return len(a.quota.accounts) > 0 && !a.quota.spin })
+	settle(t, sess)
+	if got, _ := figures(sess); len(got) != 3 || !sess.HasText("work@example.com · Plus") {
+		t.Fatalf("figures of %q; %q", got, sess.Texts())
+	}
+}
+
 // Turned off there is no foot, and nothing is asked.
 func TestQuotaCanBeTurnedOff(t *testing.T) {
 	store, dir := &quotaStore{DemoStore: NewDemoStore()}, t.TempDir()
@@ -236,10 +257,10 @@ func TestQuotaCanBeTurnedOff(t *testing.T) {
 	if err := a.prefs.save(); err != nil {
 		t.Fatal(err)
 	}
-	before := store.asked.Load()
+	before := store.kept.Load()
 	a, sess = openTestSession(t, Options{Backend: store, DataDir: dir})
 	settle(t, sess)
-	if a.quota.busy || store.asked.Load() != before {
+	if a.quota.busy || store.kept.Load() != before {
 		t.Fatal("quotas are read though they are turned off")
 	}
 }
@@ -273,8 +294,8 @@ func BenchmarkQuotaFoot(b *testing.B) {
 			a := New(Options{Backend: NewDemoStore()})
 			b.Cleanup(a.Close)
 			a.prefs.hideQuota(state == "off")
-			accounts, _ := NewDemoStore().Quotas(context.Background(), false)
-			a.quota.accounts, a.quota.at, a.quota.open = quotaOrder(accounts), time.Now(), state == "panel"
+			accounts, _ := NewDemoStore().Quotas(context.Background(), core.QuotaKept)
+			a.quota.accounts, a.quota.answered, a.quota.at, a.quota.open = quotaOrder(accounts), true, time.Now(), state == "panel"
 			cfg := a.HistoryConfig(func() gfx.Rect { return gfx.Rect{Width: 256, Height: 700} })
 			cfg.Width, cfg.Height = 600, 700
 			sess, err := headless.Open(cfg, nil, headless.Options{Scale: 1})

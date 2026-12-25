@@ -1,8 +1,9 @@
 // Package quota tells what is left on the accounts the agents of this computer
 // run on. It is Alma's (server-go/internal/quotas, see catalog/LICENSE.alma), but
-// for one thing: it does not take a CLI's login to ask the vendor itself. The
-// figures are those that the CLIs write down or print, and those of a Magpie
-// gateway.
+// for two things. It does not take a CLI's login to ask the vendor itself: the CLIs
+// do that, with the login they have at the time, and the figures are those they
+// write down or print, and those of a Magpie gateway. And they do it only while the
+// user looks, not every now and then.
 //
 // It answers with what it has and reads again behind the answer, so that views can
 // ask often.
@@ -24,12 +25,12 @@ import (
 )
 
 const (
-	answerWait  = 1500 * time.Millisecond // how long an answer waits for reads
-	refreshWait = 20 * time.Second        // the same when the user asks for new figures
-	refreshGap  = 20 * time.Second        // between two of those
-	readLimit   = 90 * time.Second
-	staleAfter  = 15 * time.Minute // from when on figures are dated
-	sameReset   = 2 * time.Minute  // how far apart two reads of one reset may be
+	answerWait = 1500 * time.Millisecond // how long an answer waits for reads
+	lookGap    = time.Minute             // between two times that the vendors are asked
+	refreshGap = 20 * time.Second        // the same when the user wants new figures
+	readLimit  = 90 * time.Second
+	staleAfter = 15 * time.Minute // from when on figures are dated
+	sameReset  = 2 * time.Minute  // how far apart two reads of one reset may be
 )
 
 // account is one login, as a source tells of it.
@@ -45,17 +46,22 @@ type account struct {
 
 // source is one place accounts are read from.
 type source struct {
-	name  string
-	every time.Duration // how long an answer stands
+	name string
+	// every is how long a read stands; zero where there is nothing to read without
+	// asking the vendor.
+	every time.Duration
 	// due says, once every is over, whether a read can tell anything new since the
 	// last one; nil is always.
 	due func(last time.Time) bool
+	// asks is what it takes for a read to ask the vendor; zero where none does.
+	asks core.QuotaRead
 	// read reads the accounts; ok=false keeps the ones known.
-	read func(ctx context.Context, refresh bool) (accounts []account, ok bool)
+	read func(ctx context.Context, ask bool) (accounts []account, ok bool)
 }
 
 type kept struct {
 	at       time.Time // of the last read
+	asked    time.Time // when the vendor was asked last
 	told     time.Time // of the last one that answered
 	accounts []account
 	reading  chan struct{} // closed when the read under way ends
@@ -92,7 +98,7 @@ func Of(home string) *Service {
 func newService(home string) *Service {
 	if home != "" {
 		return &Service{now: time.Now, sources: []source{
-			claudeSource(filepath.Join(home, ".claude.json")),
+			claudeSource(filepath.Join(home, ".claude.json"), nil),
 			codexSource([]string{filepath.Join(home, ".codex")}),
 		}}
 	}
@@ -105,7 +111,7 @@ func newService(home string) *Service {
 		codex = append(codex, dir)
 	}
 	return &Service{now: time.Now, sources: []source{
-		claudeSource(claude),
+		claudeSource(claude, catalog.ClaudeUsage),
 		codexSource(codex),
 		agySource(filepath.Join(home, ".gemini", "antigravity-cli"), catalog.AgyUsage),
 		magpieSource(magpieAddress),
@@ -113,7 +119,7 @@ func newService(home string) *Service {
 }
 
 // start begins a read of src when one is due, and gives the one under way.
-func (s *Service) start(src source, refresh bool) chan struct{} {
+func (s *Service) start(src source, how core.QuotaRead) chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.kept == nil {
@@ -124,31 +130,35 @@ func (s *Service) start(src source, refresh bool) chan struct{} {
 		k = &kept{}
 		s.kept[src.name] = k
 	}
-	if k.reading != nil {
-		return k.reading
+	now, before, gap := s.now(), k.reading, lookGap
+	if how == core.QuotaRefresh {
+		gap = refreshGap
 	}
-	now := s.now()
-	if !k.at.IsZero() {
-		age := now.Sub(k.at)
-		switch {
-		case refresh:
-			if age < refreshGap {
-				return nil
-			}
-		case age < src.every, src.due != nil && !src.due(k.at):
-			return nil
-		}
+	ask := src.asks > 0 && how >= src.asks && now.Sub(k.asked) >= gap
+	switch {
+	case ask:
+		k.asked = now
+	case before != nil:
+		return before
+	case src.every == 0, !k.at.IsZero() && (now.Sub(k.at) < src.every || src.due != nil && !src.due(k.at)):
+		return nil
 	}
 	done := make(chan struct{})
 	k.reading = done
 	go func() {
+		if before != nil {
+			<-before // it only read what is noted
+		}
 		// Not the context of the answer that began it, which may be long gone.
 		ctx, cancel := context.WithTimeout(context.Background(), readLimit)
 		defer cancel()
-		accounts, ok := src.read(ctx, refresh)
+		accounts, ok := src.read(ctx, ask)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		k.at, k.reading = now, nil
+		k.at = now
+		if k.reading == done {
+			k.reading = nil
+		}
 		if ok {
 			k.accounts, k.told = accounts, now
 		}
@@ -158,17 +168,13 @@ func (s *Service) start(src source, refresh bool) chan struct{} {
 }
 
 // Accounts are the accounts with something to tell; pending says that a read is
-// still under way. refresh asks for new figures now.
-func (s *Service) Accounts(ctx context.Context, refresh bool) (out []core.QuotaAccount, pending bool) {
-	wait := answerWait
-	if refresh {
-		wait = refreshWait
-	}
-	ctx, cancel := context.WithTimeout(ctx, wait)
+// still under way.
+func (s *Service) Accounts(ctx context.Context, how core.QuotaRead) (out []core.QuotaAccount, pending bool) {
+	ctx, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
 	var reads []chan struct{}
 	for _, src := range s.sources {
-		if ch := s.start(src, refresh); ch != nil {
+		if ch := s.start(src, how); ch != nil {
 			reads = append(reads, ch)
 		}
 	}
@@ -237,8 +243,7 @@ func (a account) at(now time.Time) account {
 }
 
 // once leaves out the logins that are told of twice, here and by a gateway: the
-// gateway's stays, which has the plan and the address, unless only its figures
-// are of an earlier time.
+// gateway's stays, which has the plan and the address, with the newer figures.
 func once(all []account) (out []account) {
 	drop := make([]bool, len(all))
 	for i, own := range all {
@@ -246,10 +251,9 @@ func once(all []account) (out []account) {
 			if !own.own || told.own || vendor(own.Provider) != vendor(told.Provider) || !sameLogin(own, told) {
 				continue
 			}
-			if own.AsOf.IsZero() && !told.AsOf.IsZero() {
-				drop[j] = true
-			} else {
-				drop[i] = true
+			drop[i] = true
+			if own.AsOf.IsZero() && (!told.AsOf.IsZero() || further(own, told)) {
+				all[j].Windows, all[j].AsOf = own.Windows, time.Time{}
 			}
 		}
 	}
@@ -259,6 +263,22 @@ func once(all []account) (out []account) {
 		}
 	}
 	return out
+}
+
+// further reports that a has figures from after those of b: a window is only ever
+// used more, until it resets.
+func further(a, b account) bool {
+	for _, x := range a.Windows {
+		for _, y := range b.Windows {
+			if x.Name != y.Name || x.Group != y.Group || x.Text != "" || y.Text != "" {
+				continue
+			}
+			if later := x.ResetsAt.Sub(y.ResetsAt); later > sameReset || later >= -sameReset && x.Used > y.Used {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // vendor is the maker behind a provider; the agy login goes by several names.
