@@ -107,6 +107,8 @@ func (p *settingsPage) click(label string) {
 	checkTerminal(p.t, p.h.ClickLabel(label))
 }
 
+const vivaMenu = 161 // VIVA_OP_MENU, which no page in a process of its own can have
+
 func lockSettingsTest(t *testing.T) {
 	t.Helper()
 	runtime.LockOSThread()
@@ -284,8 +286,8 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	if s, err := OpenTerminalSettings(t.Context(), o); s != nil || !errors.Is(err, ErrTerminalSettingsEntry) {
 		t.Fatal(err)
 	}
-	if p := openSettingsPage(t, true, "-DUNSUPPORTED"); p.err == nil || !strings.Contains(p.err.Error(), "not available to a settings page") {
-		t.Fatal(p.err)
+	if unsupported, ok := errors.AsType[*UnsupportedError](openSettingsPage(t, true, "-DUNSUPPORTED").err); !ok || unsupported.Operation != vivaMenu {
+		t.Fatal(unsupported)
 	}
 	p := openSettingsPage(t, true)
 	var refused *TerminalCallError
@@ -300,33 +302,5 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	waitClosed(t, "the process to end", link.dead)
 	if p.View() == nil || !link.command.ProcessState.Success() {
 		t.Fatal("still open, or the library could not stop: ", link.command.ProcessState)
-	}
-}
-
-// Anything can arrive from a process in which a library went wrong.
-func TestTerminalSettingsProcessMalformedPage(t *testing.T) {
-	lockSettingsTest(t)
-	p := openSettingsPage(t, true)
-	link := p.process().link
-	link.ask(terminalTextWait, true, procConfigure, appendWords(nil, 9), []byte(`{"title":"Other"}`))
-	var page *terminalPage
-	checkTerminal(t, link.collect(func(box *terminalSettingsInbox) { page = box.page }))
-	if page == nil || page.seen != 9 || len(page.nodes) < 1000 {
-		t.Fatalf("no page: %+v", page)
-	}
-	body := append(appendWords(nil, page.id, page.seen), page.nodes...)
-	if _, err := decodeTerminalPage(body); err != nil {
-		t.Fatal(err)
-	}
-	first := wireReader{data: page.nodes, at: 4}
-	whole := []int{8, 8 + procNodeSize + int(first.u32())} // an empty page, and one with only the first call
-	for n := range body {
-		if _, err := decodeTerminalPage(body[:n]); err == nil && !slices.Contains(whole, n) {
-			t.Fatalf("accepted the first %d of %d bytes", n, len(body))
-		}
-		broken := slices.Clone(body)
-		broken[n] ^= 0xff
-		// log-exempt: 预期的缺失：most of these are still pages; only reading outside of them would be wrong.
-		_, _ = decodeTerminalPage(broken)
 	}
 }

@@ -37,15 +37,44 @@ type Session struct {
 	closed bool
 }
 
+// OpenedView is one view of a plugin, wherever its library runs. After the first View only
+// the UI thread uses it.
+type OpenedView interface {
+	// View shows the view. A RestartedError is a notice, after which it goes on; any other
+	// error is the end of the view.
+	View() error
+	Find() bool
+	Close() error
+}
+
+// OpenView is Open for a library that may run in a process of its own.
+func OpenView(ctx context.Context, o Options) (OpenedView, error) {
+	if o.Execution.Mode == Isolated {
+		return openViewProcess(ctx, o)
+	}
+	s, err := Open(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (o *Options) checkView() error {
+	kind, id, _ := strings.Cut(o.Surface, ":")
+	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale+o.EditorTitle, "\x00") {
+		return errors.New("nativeplugin: invalid plugin or surface")
+	}
+	if o.MaxPending > maxPendingLimit {
+		return fmt.Errorf("nativeplugin: maxPending exceeds %d", maxPendingLimit)
+	}
+	return nil
+}
+
 // Open verifies and loads the approved library off the UI thread. The caller
 // must Close even if the surface disappears before the first frame.
 func Open(ctx context.Context, o Options) (*Session, error) {
-	kind, id, _ := strings.Cut(o.Surface, ":")
-	if (kind != "toolWindow" && kind != "settingRegion") || strings.TrimSpace(id) == "" || strings.TrimSpace(o.PluginID) == "" || strings.ContainsAny(o.Surface+o.Locale+o.EditorTitle, "\x00") {
-		return nil, errors.New("nativeplugin: invalid plugin or surface")
-	}
-	if o.MaxPending > maxPendingLimit {
-		return nil, fmt.Errorf("nativeplugin: maxPending exceeds %d", maxPendingLimit)
+	if err := o.checkView(); err != nil {
+		return nil, err
 	}
 	m, err := load(ctx, o)
 	if err != nil {
@@ -56,6 +85,8 @@ func Open(ctx context.Context, o Options) (*Session, error) {
 	}
 	return &Session{module: m, bridge: newBridge(ctx, o, m.multi)}, nil
 }
+
+var errSessionClosed = errors.New("nativeplugin: session closed")
 
 // Keep the local error chain for callers, but only expose host-owned steps
 // to diagnostics. Viva's LastError is process-wide, not per instance.
@@ -81,7 +112,7 @@ func (s *Session) View() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return errors.New("nativeplugin: session closed")
+		return errSessionClosed
 	}
 	b := s.bridge
 	if err := b.ctx.Err(); err != nil {

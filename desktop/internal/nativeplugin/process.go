@@ -247,6 +247,16 @@ func (l *processLink[S]) arrive(file func(*S) (wake bool)) {
 	}
 }
 
+// fail reports what the library did wrong. The first such thing counts.
+func (l *processLink[S]) fail(failure error) {
+	l.arrive(func(*S) bool {
+		if l.failure == nil {
+			l.failure = failure
+		}
+		return true
+	})
+}
+
 func (l *processLink[S]) write() {
 	for {
 		select {
@@ -314,8 +324,7 @@ func (l *processLink[S]) dispatch(kind, id uint32, status int32, body []byte) er
 			return errProcessMessage
 		}
 	case procFailed:
-		failure := fmt.Errorf("nativeplugin: the plugin %.200q (%d)", body, status)
-		l.arrive(func(*S) bool { l.failure = failure; return true })
+		l.fail(fmt.Errorf("nativeplugin: the plugin %.200q (%d)", body, status))
 	default:
 		return l.receive(l, kind, body)
 	}

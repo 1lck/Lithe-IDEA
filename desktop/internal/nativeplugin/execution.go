@@ -1,6 +1,9 @@
 package nativeplugin
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Mode is where a library runs. The caller decides it once for a library and all its
 // surfaces; there is no default, and nothing here replaces one mode by the other.
@@ -32,6 +35,14 @@ func (e *RestartedError) Error() string {
 	return "nativeplugin: restarted the plugin: " + e.Err.Error()
 }
 func (e *RestartedError) Unwrap() error { return e.Err }
+
+// UnsupportedError reports a library that used a part of Viva which cannot be offered to it
+// in a process of its own. It works in the desktop's.
+type UnsupportedError struct{ Operation uint32 } // of capi/viva.h
+
+func (e *UnsupportedError) Error() string {
+	return fmt.Sprintf("nativeplugin: Viva operation %d is not available in a process of its own", e.Operation)
+}
 
 var errUndecided = errors.New("nativeplugin: undecided where the library runs")
 

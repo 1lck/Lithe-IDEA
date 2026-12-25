@@ -18,3 +18,5 @@ func openTerminalProcess(context.Context, TerminalOptions) (OpenedTerminal, erro
 func openTerminalSettingsProcess(context.Context, TerminalSettingsOptions) (OpenedTerminalSettings, error) {
 	return nil, errTerminalProcess
 }
+
+func openViewProcess(context.Context, Options) (OpenedView, error) { return nil, errTerminalProcess }

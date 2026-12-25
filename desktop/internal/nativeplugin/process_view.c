@@ -1,0 +1,186 @@
+//go:build cgo
+
+/* A view's calls to its backend, for which the desktop answers. A library may make them
+ * from any of its threads, and how many it may have at a time is decided here, because
+ * it learns that at once. A slow backend says nothing about the library, so a call is no
+ * question that the desktop waits for. */
+#include "process_view.h"
+#include "lithe_native.h"
+
+enum { MAX_CALLS = 256, DEFAULT_CALLS = 64, MAX_FUNCTION = 256, MAX_PARAMS = 256 << 10 };
+
+typedef struct Call {
+    uint64_t id;
+    LitheNativeComplete complete;
+    bool cancelled, answered; /* a cancelled call keeps its place until the backend returned */
+    uint32_t status;
+    Buf result;
+} Call;
+
+static Call pending[MAX_CALLS]; /* oldest answer first, then those without one */
+static uint32_t count, limit, answered;
+static bool open, many; /* many: it was bound as v2 */
+static atomic_flag lock = ATOMIC_FLAG_INIT;
+
+static void *view;
+static int32_t (*find_hook)(void *);
+
+static void acquire(void) { while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {} }
+static void unlock(void) { atomic_flag_clear_explicit(&lock, memory_order_release); }
+
+static uint32_t find(uint64_t id) {
+    uint32_t i = 0;
+    while (i < count && pending[i].id != id) i++;
+    return i;
+}
+
+static Call take(uint32_t i) {
+    Call call = pending[i];
+    if (call.answered) answered--;
+    memmove(&pending[i], &pending[i + 1], (--count - i) * sizeof *pending);
+    return call;
+}
+
+static uint32_t invoke(uint64_t owner, uint64_t id, const char *function, uint32_t n, const uint8_t *params, uint32_t size, LitheNativeComplete complete) {
+    if (owner != OWNER) return LITHE_NATIVE_UNAVAILABLE;
+    if (!function || !n || n > MAX_FUNCTION || !params || !size || size > MAX_PARAMS || !complete) return LITHE_NATIVE_INVALID;
+    uint32_t rc = LITHE_NATIVE_OK;
+    acquire();
+    if (!open) rc = LITHE_NATIVE_UNAVAILABLE;
+    else if (many && find(id) < count) rc = LITHE_NATIVE_DUPLICATE;
+    else if (count >= limit) rc = LITHE_NATIVE_BUSY;
+    else pending[count++] = (Call){.id = id, .complete = complete};
+    unlock();
+    if (rc != LITHE_NATIVE_OK) return rc;
+    uint8_t head[12 + MAX_FUNCTION];
+    memcpy(head, &id, 8);
+    memcpy(head + 8, &n, 4);
+    memcpy(head + 12, function, n);
+    proc_message(PROC_INVOKE, 0, head, 12 + n, params, size);
+    return LITHE_NATIVE_OK;
+}
+
+static uint32_t cancel(uint64_t owner, uint64_t id) {
+    if (owner != OWNER) return LITHE_NATIVE_UNAVAILABLE;
+    Buf result = {0};
+    bool running = false;
+    acquire();
+    uint32_t i = find(id);
+    if (!open || i == count || pending[i].cancelled) {
+        unlock();
+        return LITHE_NATIVE_UNAVAILABLE;
+    }
+    if (pending[i].answered) {
+        result = take(i).result;
+    } else {
+        running = pending[i].cancelled = true;
+    }
+    unlock();
+    release(&result);
+    if (running) proc_message(PROC_CANCEL, 0, &id, sizeof id, NULL, 0);
+    return LITHE_NATIVE_OK;
+}
+
+static void answer(uint64_t id, uint32_t status, const uint8_t *result, uint32_t n) {
+    acquire();
+    uint32_t i = find(id);
+    if (i == count || pending[i].answered) {
+        unlock();
+        return;
+    }
+    Call call = take(i);
+    if (!call.cancelled) {
+        call.answered = true;
+        call.status = status;
+        if (status == LITHE_NATIVE_OK) put(&call.result, result, n);
+        memmove(&pending[answered + 1], &pending[answered], (count++ - answered) * sizeof *pending);
+        pending[answered++] = call;
+    }
+    unlock();
+}
+
+/* One answer, then a drawing, then the next one, as in the desktop. */
+static int64_t turn(void) {
+    acquire();
+    bool more = answered > 0;
+    Call call = {0};
+    if (more) {
+        call = take(0);
+        more = answered > 0;
+    }
+    unlock();
+    if (call.complete) {
+        proc_page_settle();
+        call.complete(view, call.id, call.status, call.result.n ? call.result.p : NULL, (uint32_t)call.result.n);
+        release(&call.result);
+        proc_page_again(0);
+    }
+    int64_t idle = proc_page_turn();
+    return more ? 0 : idle;
+}
+
+static void handle(const ProcHeader *h, const uint8_t *p) {
+    uint64_t id;
+    uint32_t status, head = sizeof id + sizeof status;
+    switch (h->type) {
+    case PROC_SEEN: return proc_page_seen(h, p);
+    case PROC_COMPLETE:
+        if (h->size < head) proc_exit(64);
+        memcpy(&id, p, sizeof id);
+        memcpy(&status, p + sizeof id, sizeof status);
+        return answer(id, status, p + head, h->size - head);
+    case PROC_FIND_VIEW:
+        proc_page_settle();
+        proc_reply(h->id, find_hook ? find_hook(view) : LITHE_NATIVE_UNAVAILABLE, NULL, 0, NULL, 0);
+        return;
+    }
+    proc_exit(64);
+}
+
+static char *string(const uint8_t **p, uint32_t n) {
+    char *s = calloc(1, (size_t)n + 1);
+    if (!s) proc_exit(70);
+    memcpy(s, *p, n);
+    *p += n;
+    return s;
+}
+
+static int32_t open_view(void *library, void *entry, void *instance, const uint8_t *p, uint32_t n, uint64_t *features) {
+    uint32_t v[4];
+    if (n < sizeof v) return PROC_UPDATED;
+    memcpy(v, p, sizeof v);
+    if ((uint64_t)v[1] + v[2] + v[3] != n - sizeof v) return PROC_UPDATED;
+    p += sizeof v;
+    char *surface = string(&p, v[1]), *locale = string(&p, v[2]), *title = string(&p, v[3]);
+    int32_t (*bind_v2)(void *, uint64_t, const char *, const char *, LitheNativeInvoke, LitheNativeCancel, uint32_t);
+    int32_t (*bind_v1)(void *, uint64_t, const char *, const char *, LitheNativeInvoke);
+    int32_t (*title_hook)(void *, const char *);
+    *(void **)&bind_v2 = proc_symbol(library, "lithe_native_bind_v2");
+    *(void **)&bind_v1 = proc_symbol(library, "lithe_native_bind_v1");
+    *(void **)&title_hook = proc_symbol(library, "lithe_native_editor_title");
+    *(void **)&find_hook = proc_symbol(library, "lithe_native_find");
+    view = instance;
+    uint32_t most = v[0] && v[0] <= MAX_CALLS ? v[0] : DEFAULT_CALLS;
+    many = bind_v2;
+    limit = many ? most : 1;
+    open = v[0];
+    int32_t rc = 0;
+    if (bind_v2) rc = bind_v2(instance, OWNER, surface, locale, invoke, cancel, most);
+    else if (bind_v1) rc = bind_v1(instance, OWNER, surface, locale, invoke);
+    if (rc) return PROC_NOT_BOUND;
+    if (*title && title_hook && title_hook(instance, title)) return PROC_NO_TITLE;
+    free(surface);
+    free(locale);
+    free(title);
+    *features = find_hook ? PROC_CAN_FIND : 0;
+    proc_page_again(0); /* it draws at once, and not only when the desktop does */
+    return 0;
+}
+
+static void stop(void) {
+    acquire();
+    open = false;
+    unlock();
+}
+
+const ProcSurface proc_view = {"viva_plugin_open", open_view, proc_page_call, handle, turn, stop};

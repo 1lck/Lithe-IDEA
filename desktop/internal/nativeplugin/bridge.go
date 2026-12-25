@@ -153,7 +153,7 @@ func request(owner, id uint64, function *byte, n uint32, params *byte, size uint
 	}
 	name := string(unsafe.Slice(function, n))
 	data := bytes.Clone(unsafe.Slice(params, size))
-	if !utf8.ValidString(name) || strings.TrimSpace(name) == "" || strings.ContainsRune(name, 0) || !utf8.Valid(data) || !json.Valid(data) {
+	if !validCall(name, data) {
 		b.mu.Lock()
 		delete(b.pending, id)
 		b.mu.Unlock()
@@ -164,12 +164,19 @@ func request(owner, id uint64, function *byte, n uint32, params *byte, size uint
 	return ok
 }
 
+func validCall(name string, data []byte) bool {
+	return utf8.ValidString(name) && strings.TrimSpace(name) != "" && !strings.ContainsRune(name, 0) && utf8.Valid(data) && json.Valid(data)
+}
+
 func cancelRequest(owner, id uint64) uintptr {
 	v, found := bindings.Load(owner)
 	if !found {
 		return unavailable
 	}
-	b := v.(*bridge)
+	return v.(*bridge).cancelCall(id)
+}
+
+func (b *bridge) cancelCall(id uint64) uintptr {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	c := b.pending[id]
@@ -186,7 +193,24 @@ func cancelRequest(owner, id uint64) uintptr {
 	return ok
 }
 
+// run calls the backend on a worker and files its answer for the UI thread.
 func (b *bridge) run(c *call, name string, data json.RawMessage) {
+	b.perform(c, name, data)
+	b.mu.Lock()
+	if c.ctx.Err() != nil {
+		delete(b.pending, c.id)
+		b.mu.Unlock()
+		return
+	}
+	first := len(b.ready) == 0
+	b.ready = append(b.ready, c)
+	b.mu.Unlock()
+	if first {
+		b.wake()
+	}
+}
+
+func (b *bridge) perform(c *call, name string, data json.RawMessage) {
 	var result json.RawMessage
 	err := c.ctx.Err()
 	if err == nil {
@@ -202,18 +226,6 @@ func (b *bridge) run(c *call, name string, data json.RawMessage) {
 		}
 	} else if c.ctx.Err() == nil {
 		c.data = bytes.Clone(result)
-	}
-	b.mu.Lock()
-	if c.ctx.Err() != nil {
-		delete(b.pending, c.id)
-		b.mu.Unlock()
-		return
-	}
-	first := len(b.ready) == 0
-	b.ready = append(b.ready, c)
-	b.mu.Unlock()
-	if first {
-		b.wake()
 	}
 }
 

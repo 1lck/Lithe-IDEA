@@ -55,9 +55,16 @@ static int32_t host_call(uint64_t ctx, uint32_t op, const void *args, void *out)
     return args ? surface->call(ctx, op, args, out) : V_INVALID;
 }
 
-static bool descriptor_valid(const VPlugin *p) {
-    return p && p->major == V_MAJOR && p->minor == V_MINOR && p->size == sizeof *p && p->build == V_BUILD && !p->features &&
+static bool descriptor_valid(const VPlugin *p, uint64_t features) {
+    return p && p->major == V_MAJOR && p->minor == V_MINOR && p->size == sizeof *p && p->build == V_BUILD && !(p->features & ~features) &&
         p->draw && p->stop && p->destroy;
+}
+
+/* A surface with a contract of its own names a descriptor, which says before any of its
+ * code runs that the library was built for this Viva. */
+static bool library_valid(const VPlugin *descriptor, VOpen open, void *bind) {
+    return descriptor && !((uintptr_t)descriptor % _Alignof(VPlugin)) && proc_same_image(descriptor, (const char *)(descriptor + 1) - 1) &&
+        proc_same_image(descriptor, (void *)open) && proc_same_image(descriptor, bind) && descriptor_valid(descriptor, 0);
 }
 
 static const ProcSurface *surface_of(const char *entry) {
@@ -87,16 +94,15 @@ static int32_t open_library(const uint8_t *p, uint32_t n, uint64_t *features) {
     void *library = proc_load(path);
     if (!library) return PROC_NOT_LOADED;
     VOpen open = (VOpen)proc_symbol(library, "viva_plugin_open");
-    const VPlugin *descriptor = proc_symbol(library, symbol);
     void *bind = proc_symbol(library, entry);
     if (!open || !bind) return PROC_NO_ENTRY;
-    if (!descriptor || (uintptr_t)descriptor % _Alignof(VPlugin) || !proc_same_image(descriptor, (const char *)(descriptor + 1) - 1) ||
-        !proc_same_image(descriptor, (void *)open) || !proc_same_image(descriptor, bind) || !descriptor_valid(descriptor)) return PROC_OTHER_VIVA;
+    if (*symbol && !library_valid(proc_symbol(library, symbol), open, bind)) return PROC_OTHER_VIVA;
+    uint64_t allowed = *symbol ? 0 : V_FEATURE_REDRAW;
     free(path);
     free(symbol);
     free(entry);
-    uint64_t abi = V_MAJOR | (uint64_t)V_MINOR << 16 | (uint64_t)V_BUILD << 32;
-    if (open(host_call, abi, OWNER, GENERATION, &viva, &instance) != V_OK || !instance || !descriptor_valid(viva)) return PROC_REFUSED;
+    uint64_t abi = V_MAJOR | (uint64_t)V_MINOR << 16 | (uint64_t)V_BUILD << 32 | (uint64_t)V_FEATURE_REDRAW << 48;
+    if (open(host_call, abi, OWNER, GENERATION, &viva, &instance) != V_OK || !instance || !descriptor_valid(viva, allowed)) return PROC_REFUSED;
     int32_t rc = surface->open(library, bind, instance, p + used, n - (uint32_t)sizeof v - used, features);
     if (!rc) atomic_store(&proc_bound, true);
     return rc;
