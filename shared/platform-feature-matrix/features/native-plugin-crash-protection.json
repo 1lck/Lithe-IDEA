@@ -1,0 +1,69 @@
+{
+  "id": "native-plugin-crash-protection",
+  "area": "插件",
+  "group": "插件界面",
+  "capability": "同一个版本的原生插件在 7 天内两次使 Lithe 崩溃后，Lithe 不再把它加载进自己的进程：支持独立进程的插件改用独立进程，只能在进程内运行的暂停原生界面；用户可以在插件页或原来的界面位置恢复。",
+  "owner": "Plugin Platform",
+  "verification": "安装一个会崩溃的原生终端插件，运行方式保持“自动”，让它两次使 Lithe 崩溃。第二次重新启动后，确认通知说明已改到独立进程；插件页顶部有说明，“运行方式”显示“自动（独立进程）”；再打开终端，让它崩溃，Lithe 继续运行。把“运行方式”改为“进程内”，说明消失，新终端回到进程内。再安装一个带原生工具窗口、会崩溃的插件，让它两次使 Lithe 崩溃，确认列表和标题显示“已暂停”，工具窗口的位置显示原因和“恢复运行”，插件的后端功能照常。分别在插件页和工具窗口点“恢复运行”，确认界面重新加载，插件页同步更新。只崩溃一次、两次相隔超过 7 天，或更新到新版本后，都不触发保护；明确选了“独立进程”的插件不显示说明。卸载后重装同一版本，重新计数。",
+  "notes": "保护不会随时间自动解除。插件的后端和语言服务不在 Lithe 的进程里，不受影响。崩溃记录在偏好目录的 plugin-native-crashes.json。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/cmd/lithe/crash_test.go",
+      "desktop/internal/core/native_execution.go",
+      "desktop/internal/core/native_execution_test.go",
+      "desktop/internal/pluginstate/crashes.go",
+      "desktop/internal/pluginstate/crashes_test.go",
+      "desktop/internal/pluginservice/native_execution.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/pluginview/native_dialog.go",
+      "desktop/internal/pluginview/native_dialog_test.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
+      "desktop/internal/settingswindow/installed_execution_test.go",
+      "desktop/internal/workbench/plugin_crash.go",
+      "desktop/internal/workbench/plugin_crash_test.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/cmd/lithe/crash_test.go",
+      "desktop/internal/core/native_execution.go",
+      "desktop/internal/core/native_execution_test.go",
+      "desktop/internal/pluginstate/crashes.go",
+      "desktop/internal/pluginstate/crashes_test.go",
+      "desktop/internal/pluginservice/native_execution.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/pluginview/native_dialog.go",
+      "desktop/internal/pluginview/native_dialog_test.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
+      "desktop/internal/settingswindow/installed_execution_test.go",
+      "desktop/internal/workbench/plugin_crash.go",
+      "desktop/internal/workbench/plugin_crash_test.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/cmd/lithe/main.go",
+      "desktop/cmd/lithe/crash_test.go",
+      "desktop/internal/core/native_execution.go",
+      "desktop/internal/core/native_execution_test.go",
+      "desktop/internal/pluginstate/crashes.go",
+      "desktop/internal/pluginstate/crashes_test.go",
+      "desktop/internal/pluginservice/native_execution.go",
+      "desktop/internal/pluginservice/terminal_provider_test.go",
+      "desktop/internal/pluginview/native_dialog.go",
+      "desktop/internal/pluginview/native_dialog_test.go",
+      "desktop/internal/settingswindow/installed_execution_view.go",
+      "desktop/internal/settingswindow/installed_execution_test.go",
+      "desktop/internal/workbench/plugin_crash.go",
+      "desktop/internal/workbench/plugin_crash_test.go"
+    ]
+  }
+}

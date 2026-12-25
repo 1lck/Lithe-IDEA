@@ -42,6 +42,9 @@ func (w *window) installedExecution(language i18n.Language, fact PluginFacts) {
 	w.settingsRow(title, i18n.Shared(language, "desktop.nativeExecution.help"), func() {
 		ui.Part("native-execution")
 		mode := e.Choice
+		if e.Moved() {
+			mode = core.NativeExecutionAuto // Lithe decided it, not a choice made before the crashes
+		}
 		if ui.Select(&mode, choices, label).Grow(1).MaxWidth(240).Label(title).Changed() {
 			// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
 			w.ctrl.opts.SetNativeExecution(fact.ID, mode)
@@ -50,31 +53,59 @@ func (w *window) installedExecution(language i18n.Language, fact PluginFacts) {
 }
 
 func executionName(language i18n.Language, mode core.NativeExecutionMode) string {
-	if mode == core.NativeExecutionIsolated {
+	switch mode {
+	case core.NativeExecutionIsolated:
 		return i18n.Shared(language, "desktop.nativeExecution.isolated")
+	case core.NativeExecutionPaused:
+		return i18n.Shared(language, "desktop.nativeExecution.paused")
 	}
 	return i18n.Shared(language, "desktop.nativeExecution.inProcess")
 }
 
+// crashProtection says what Lithe did about a plugin that crashed it repeatedly. A plugin that
+// runs in a process of its own now has its way back in the run mode; a paused one has it here.
+func (w *window) crashProtection(language i18n.Language, fact PluginFacts) {
+	text, color := i18n.Shared(language, "desktop.nativeCrash.moved"), w.pal.warning
+	switch {
+	case fact.Execution.Paused():
+		text, color = i18n.Shared(language, "desktop.nativeCrash.paused"), w.pal.danger
+	case !fact.Execution.Moved():
+		return
+	}
+	ui.Part("crash-protection")
+	ui.Column().FillWidth().Shrink(0).PadX(22).PadBottom(10).Children(func() {
+		ui.Row().FillWidth().PadX(10).PadY(7).Gap(10).Items(ui.Center).Radius(6).Background(color.WithAlpha(0.08)).Children(func() {
+			ui.Wrap(text).FontSize(12).Color(color).Grow(1).Shrink(1).MinWidth(0)
+			if resume := w.ctrl.opts.ResumeNative; resume != nil && fact.Execution.Paused() &&
+				ui.Button(i18n.Shared(language, "desktop.nativeCrash.resume")).Outline().XSmall().Shrink(0).Clicked() {
+				resume(fact.ID)
+			}
+		})
+	})
+}
+
 // inProcessOnlyMark marks a plugin whose native code has no other place to run than Lithe's own
-// process, so that a crash it causes is not taken for one of Lithe's. Its tip says so. The list
-// has room for the sign alone; the detail adds the words.
+// process, so that a crash it causes is not taken for one of Lithe's, and says when that code is
+// paused. Its tip says more. The list has room for the sign alone; the detail adds the words.
 func (w *window) inProcessOnlyMark(language i18n.Language, fact PluginFacts, words bool) {
 	if !fact.Execution.Only(core.NativeExecutionInProcess) {
 		return
 	}
 	ui.Part("in-process-only")
-	label, help := i18n.Shared(language, "desktop.nativeExecution.inProcessOnly"), i18n.Shared(language, "desktop.nativeExecution.inProcessOnlyHelp")
+	label, help, color := i18n.Shared(language, "desktop.nativeExecution.inProcessOnly"), i18n.Shared(language, "desktop.nativeExecution.inProcessOnlyHelp"), w.pal.warning
+	if fact.Execution.Paused() {
+		label, help, color = i18n.Shared(language, "desktop.nativeExecution.paused"), i18n.Shared(language, "desktop.nativeCrash.paused"), w.pal.danger
+	}
 	mark := ui.Row().Shrink(0).Items(ui.Center).Gap(3).HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleStatus}).Tooltip(help)
 	if words {
-		mark.PadX(6).PadY(2).Radius(4).Stroke(1, w.pal.warning)
+		mark.PadX(6).PadY(2).Radius(4).Stroke(1, color)
 	}
 	mark.Children(func() {
 		if !words {
-			ui.Icon(icons.CircleAlert).Size(14, 14).Color(w.pal.warning)
+			ui.Icon(icons.CircleAlert).Size(14, 14).Color(color)
 			return
 		}
-		ui.Icon(icons.CircleAlert).Size(10, 10).Color(w.pal.warning)
-		ui.Text(label).FontSize(10).Weight(gfx.WeightSemibold).Color(w.pal.warning)
+		ui.Icon(icons.CircleAlert).Size(10, 10).Color(color)
+		ui.Text(label).FontSize(10).Weight(gfx.WeightSemibold).Color(color)
 	})
 }

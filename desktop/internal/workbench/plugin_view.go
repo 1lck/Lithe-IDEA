@@ -107,6 +107,12 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editor
 				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)
 			},
 			Persisted: func() { a.nativeTrustPersisted() },
+			Resume: func() error {
+				a.performedIn(ctx, actionResumeNative, surfaceButton)
+				err := plugins.ResumeNative(current.PluginID)
+				a.post(func(a *App) { a.nativeResumed(err) })
+				return err
+			},
 		})
 		return v
 	}

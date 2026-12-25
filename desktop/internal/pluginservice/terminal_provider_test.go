@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -440,6 +441,99 @@ func TestUserChoosesWhereATerminalLibraryRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if left, err := pluginstate.Executions(s.preferences); err != nil || len(left) != 0 {
+		t.Errorf("after the uninstall: %v, %v", left, err)
+	}
+}
+
+// A version that crashed Lithe repeatedly does not get into Lithe's process again: what can run
+// in a process of its own does, the rest does not run at all. Neither ends by itself, only when
+// the user allows the plugin again.
+func TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess(t *testing.T) {
+	if !slices.Contains(nativeplugin.IsolableSurfaces(), "terminalProvider") {
+		t.Skip("this build cannot run a terminal in a process of its own")
+	}
+	const id = "org.example.crashing"
+	s := openBundleService(t, t.TempDir())
+	f := installTerminal(t, s, id, terminalImage(t, id), true, func(manifest map[string]any, view core.PluginNativeView) {
+		manifest["activationEvents"] = append(manifest["activationEvents"].([]any), "onView:"+id+".panel")
+		manifest["ui"].(map[string]any)["toolWindows"] = []any{
+			map[string]any{"id": id + ".panel", "title": "Panel", "placement": "right", "nativeView": view},
+		}
+	})
+	panel := f.source
+	panel.Surface = "toolWindow:" + id + ".panel"
+	crash := func(version string, day int64) {
+		t.Helper()
+		if err := pluginstate.RecordCrash(s.preferences, id, core.NativeCrash{Version: version, AtMS: day * 24 * 60 * 60 * 1000}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, out bool) {
+		t.Helper()
+		before := nativeplugin.Stats()
+		_, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions())
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if _, inside := load.terminal.(*nativeplugin.Terminal); inside == out {
+			t.Errorf("%s: got %T", when, load.terminal)
+		}
+		if err := load.Close(); err != nil {
+			t.Error(err)
+		}
+		admission, err := s.ResolveNative(t.Context(), panel, NativeCheck)
+		if out != errors.Is(err, ErrNativePaused) || out == (admission.Execution.Mode == nativeplugin.InProcess) {
+			t.Errorf("%s: the tool window got %+v, %v", when, admission.Execution, err)
+		}
+		if out && nativeplugin.Stats() != before {
+			t.Errorf("%s: the library reached this process", when)
+		}
+		entries, err := s.CurrentInstalled(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The tool window cannot be isolated, so the page offers no mode and marks the plugin.
+		if shown, err := s.NativeExecutions(t.Context(), entries); err != nil || shown[id].Paused() != out || shown[id].Moved() {
+			t.Errorf("%s: the page shows %+v, %v", when, shown[id], err)
+		}
+	}
+	// Out first, while nothing has mapped the library.
+	if err := s.SetNativeExecution(id, core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
+	crash("1.0.0", 1)
+	crash("1.0.0", 2)
+	check("after two crashes, against an older choice", true)
+	if err := s.SetNativeExecution(id, core.NativeExecutionAuto); err != nil {
+		t.Fatal(err)
+	}
+	check("the automatic choice does not lift it", true)
+	if err := s.ResumeNative(id); err != nil {
+		t.Fatal(err)
+	}
+	check("resumed", false)
+	crash("1.0.0", 3)
+	crash("0.9.0", 3)
+	check("after one more crash and one of another version", false)
+	crash("1.0.0", 4)
+	check("after the second one since", true)
+	if err := s.SetNativeExecution(id, core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
+	check("the user chose this process again", false)
+
+	path := s.preferences.Path(pluginstate.CrashesFileName)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResolveNative(t.Context(), panel, NativeCheck); err != nil {
+		t.Errorf("a damaged record keeps the plugin from running: %v", err)
+	}
+	crash("1.0.0", 5)
+	if err := s.Uninstall(t.Context(), id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := pluginstate.Crashes(s.preferences); err != nil || len(left) != 0 {
 		t.Errorf("after the uninstall: %v, %v", left, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/headless"
@@ -23,10 +24,15 @@ func TestVisualPluginCrashNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct {
-		theme, language string
-		isolable        bool
-	}{{"dark", "zh-Hans", true}, {"light", "en", false}} {
-		name := look.theme + "-" + look.language
+		theme, language, name string
+		execution             pluginservice.NativeExecution
+	}{
+		{"dark", "zh-Hans", "isolable", nativeExecution(false, core.NativeExecutionInProcess, core.NativeExecutionIsolated)},
+		{"light", "en", "in-process-only", nativeExecution(false, core.NativeExecutionInProcess)},
+		{"dark", "zh-Hans", "moved", nativeExecution(true, core.NativeExecutionInProcess, core.NativeExecutionIsolated)},
+		{"light", "en", "paused", nativeExecution(true, core.NativeExecutionInProcess)},
+	} {
+		name := look.name + "-" + look.theme + "-" + look.language
 		t.Run(name, func(t *testing.T) {
 			prefs := store.At(t.TempDir())
 			if err := prefs.Save(settingsFile, map[string]string{"theme": look.theme}); err != nil {
@@ -48,7 +54,7 @@ func TestVisualPluginCrashNotice(t *testing.T) {
 			})
 			h.open(root)
 			h.app.now = func() time.Time { return time.Date(2026, 1, 1, 10, 15, 0, 0, time.UTC) }
-			h.app.notifyPluginCrashes([]pluginCrash{{Crash: crashOf("org.example.terminal", "1.4.0"), name: "Example Terminal", isolable: look.isolable}})
+			h.app.notifyPluginCrashes([]pluginCrash{{Crash: crashOf("org.example.terminal", "1.4.0"), name: "Example Terminal", execution: look.execution}})
 			h.settle()
 			notice := h.app.notifications.list[0]
 			if !h.shows(notice.text) || !h.showsControl(notice.actLabel) {

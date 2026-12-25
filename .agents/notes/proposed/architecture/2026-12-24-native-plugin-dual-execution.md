@@ -37,11 +37,13 @@
 ### 决定的顺序
 
 1. 平台和安全的硬性限制：做不到的方式直接拒绝。
-2. 用户对这个插件的选择，在插件页设置。
-3. 用户对所有插件的默认选择。Core 已支持，还没有界面。
-4. 自动：打开了试用开关的种类用独立进程，其余进程内。
+2. 用户明确要求独立进程，不论是对这个插件还是对所有插件。
+3. 反复崩溃后的保护：这个版本反复使 Lithe 崩溃，就不再进 Lithe 的进程。
+4. 用户对这个插件的选择，在插件页设置。
+5. 用户对所有插件的默认选择。Core 已支持，还没有界面。
+6. 自动：打开了试用开关的种类用独立进程，其余进程内。
 
-插件清单不参与，所以插件不能要求降低隔离。第四阶段还会在第 2 步之前加入“反复崩溃后的保护”，除非用户明确要求了独立进程。
+插件清单不参与，所以插件不能要求降低隔离。
 
 ### 按库决定，不按界面决定
 
@@ -80,6 +82,18 @@
 
 查不出来的情况：插件自己调用 `exit()`；插件线程没有备用栈时的栈溢出；Windows 上静态链接 C 运行库的 `__fastfail`；插件最外层函数用尾调用进入系统函数，栈上已经没有插件。这些会话仍记为普通的异常结束。
 
+### 反复崩溃后，不再让它进 Lithe 的进程
+
+**同一个插件版本在 7 天内两次使 Lithe 崩溃，就算反复崩溃。** 能隔离的界面改用独立进程；不能隔离的界面暂停，什么都不加载。插件的后端、语言服务等本来就在别的进程里，不受影响。
+
+- 只等两次，因为每一次都会让用户丢掉整个编辑器。如果插件随启动恢复的终端一起加载，等得越久，Lithe 越可能一直打不开。
+- 它排在“用户选了进程内”之前，因为那个选择是在崩溃之前做的。用户在崩溃之后再选一次“进程内”，或者点“恢复运行”，就是知道了还要用，此时删掉崩溃记录，重新计数。
+- **它不会过一段时间自动解除。** 库没有加载，当然不会再崩溃，这不能说明它好了。换了版本后只看新版本的崩溃；卸载会删掉记录。
+- 是否反复由 Core 判断，宿主只提供每次崩溃的版本和时间，保存在偏好目录的 `plugin-native-crashes.json`，每个插件最多 8 条。
+- 记录在启动时写入，早于任何窗口打开，否则恢复的终端会抢先加载这个插件。
+- 记录读不出来时当作没有崩溃过，并写日志。它只是保护，不是用户的选择；一份坏文件不应挡住所有原生插件。
+- 必须让用户看见：启动通知、插件页顶部的说明、列表里的标记，以及原本显示界面的位置，都写明 Lithe 做了什么、怎么改回去。
+
 ### 试用开关
 
 环境变量 `LITHE_TERMINAL_PROCESS=1` 在启动时读取，与编译无关，同一个安装包两种方式都能用。它只改变“自动”的含义：提供终端的库都用独立进程。用户在插件页的明确选择优先于它。
@@ -93,7 +107,8 @@
 | 3 | 工具窗口和设置区域支持独立进程 | 未开始 |
 | 4 | 设置界面：单个插件的选择、实际生效值、“仅进程内”标记 | 已实现 |
 | 4 | 进程内的插件崩溃后，下次启动指出是哪个插件 | 已实现 |
-| 4 | 设置界面：全局默认；反复崩溃后自动停用 | 未开始 |
+| 4 | 反复崩溃后改用独立进程，不能隔离的暂停 | 已实现 |
+| 4 | 设置界面：全局默认 | 未开始 |
 | 5 | 三个平台的安装包验证后，决定“自动”的默认结果；进程内继续保留 | 未开始 |
 
 ### 正确做法
@@ -135,6 +150,14 @@
 
 最有吸引力：只要在每次调用插件前后做标记。不采用：插件自己的后台线程不经过这些调用；插件回调 Lithe 时 Lithe 自己出错，也会错怪插件。
 
+### 反复崩溃后停用整个插件
+
+最有吸引力：做法简单，用户也容易理解。不采用：插件的其他功能在别的进程里，没有出错；能隔离的插件换个进程就能继续用。
+
+### 第一次崩溃就保护
+
+最有吸引力：少崩溃一次。不采用：一次崩溃可能是偶然，例如内存不足。只能进程内运行的插件会因此马上不能用。第一次崩溃只弹通知，说明可以怎么做。
+
 ## 验收标准
 
 - 同一个动态库可以在两种方式下运行，画面和操作结果相同。
@@ -144,8 +167,9 @@
 - 两种方式都支持的插件可以在插件页切换，只能进程内运行的插件带标记。
 - Core 与宿主的规则和测试里没有任何具体插件的名字。
 - 进程内的插件使 Lithe 崩溃后，下次启动的日志和通知指出这个插件；Lithe 自己的崩溃不怪插件。
+- 同一个版本反复使 Lithe 崩溃后，它的库不再映射进 Lithe；只有用户重新允许、换版本或卸载才解除。
 
-以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart` 覆盖。
+以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart`、`TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess`、`TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes`、`TestPausedNativeViewOffersToResume`、`TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt` 覆盖。
 
 ## 风险
 
@@ -162,6 +186,7 @@
 - `desktop/internal/pluginservice/native_execution.go`
 - `desktop/internal/pluginservice/native_admission.go`
 - `desktop/internal/pluginstate/execution.go`
+- `desktop/internal/pluginstate/crashes.go`
 - `desktop/internal/settingswindow/installed_execution_view.go`
 - `desktop/internal/pluginview/native.go`
 - `desktop/internal/crashorigin/`

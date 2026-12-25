@@ -85,7 +85,7 @@ func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTick
 		func() error { return s.stopWithNativePrograms(ctx, id, server, stopNative) },
 		func() error {
 			return errors.Join(s.Installer.DiscardPending(s.Root, id), s.clearProof(id), plugintrust.NewNativeTrust(s.preferences).Revoke(id),
-				s.SetNativeExecution(id, core.NativeExecutionAuto))
+				s.SetNativeExecution(id, core.NativeExecutionAuto), s.ResumeNative(id))
 		},
 	)
 	duplicate := errors.Is(err, pluginmanager.ErrUnknownPlugin)

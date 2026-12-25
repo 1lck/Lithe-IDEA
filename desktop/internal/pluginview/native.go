@@ -33,7 +33,10 @@ type NativeOptions struct {
 	// Persisted runs on the worker after an always-trust grant was written, so the
 	// host can refresh what it shows about the plugin's trust.
 	Persisted func()
-	Go        func(func())
+	// Resume runs on the worker and lifts the pause of a plugin that crashed Lithe repeatedly
+	// (pluginservice.ErrNativePaused). It reports its own failures. Nil offers no button.
+	Resume func() error
+	Go     func(func())
 }
 
 // nativeInitializationError deliberately has no cause: the loader and the
@@ -83,6 +86,7 @@ type Native struct {
 	session                 nativeSession
 	checked, failed, closed bool
 	isolated                bool // failed because the library may not run in this process
+	paused                  bool // not opened because the plugin crashed Lithe repeatedly
 	consentOpen, dismissed  bool
 	copied                  string
 	consentScrolls          [2]consentScroll
@@ -110,21 +114,31 @@ func NewNative(opts NativeOptions) *Native {
 	return v
 }
 
-func (v *Native) authorize(mode pluginservice.NativeConsent) {
+func (v *Native) authorize(mode pluginservice.NativeConsent) { v.start(mode, nil) }
+
+// start opens the view on a worker, after first when there is one.
+func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 	if v.closed || v.load != nil || v.opts.Context.Err() != nil {
 		return
 	}
 	o := v.opts
 	ctx, cancel := context.WithCancel(o.Context)
 	load := &nativeLoad{ctx: ctx, cancel: cancel, attempt: core.StartPluginAttempt(o.Source.PluginID, core.OperationNativeViewOpen, "")}
-	v.load, v.failed, v.isolated = load, false, false
+	v.load, v.failed, v.isolated, v.paused = load, false, false, false
 	v.consentOpen, v.dismissed, v.copied = false, false, ""
 	v.resetConsentScrolls()
 	o.Go(func() {
 		if ctx.Err() != nil {
 			return
 		}
-		admission, err := o.Host.ResolveNative(ctx, o.Source, mode)
+		var admission pluginservice.NativeAdmission
+		var err error
+		if first != nil {
+			err = first()
+		}
+		if err == nil {
+			admission, err = o.Host.ResolveNative(ctx, o.Source, mode)
+		}
 		var session nativeSession
 		if err == nil && ctx.Err() == nil {
 			session, err = v.open(ctx, nativeplugin.Options{
@@ -253,6 +267,13 @@ func (v *Native) frame() {
 		}
 		v.opts.Go(func() { v.opts.Host.RecordOperation(context.WithoutCancel(load.ctx), result) })
 	}
+	if errors.Is(err, pluginservice.ErrNativePaused) {
+		// Consent would not change it, so there is nothing to ask.
+		v.paused = true
+		v.retire()
+		v.opts.Wake()
+		return
+	}
 	if err != nil {
 		v.failed, v.isolated = true, errors.Is(err, nativeplugin.ErrIsolated)
 		reopen()
@@ -284,6 +305,10 @@ func (v *Native) Draw(p Palette, fill bool) {
 	}
 	if v.load != nil {
 		v.frame()
+		return
+	}
+	if v.paused {
+		v.pausedView(p, fill)
 		return
 	}
 	if v.consentOpen {

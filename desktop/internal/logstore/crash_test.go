@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
@@ -170,11 +171,22 @@ func TestAPluginThatCrashedTheSessionIsNamed(t *testing.T) {
 		"runtime.cgocall(0x102da3b20, 0x6c52896d6000)\n\t/go/src/runtime/cgocall.go:167 +0x44 fp=0x6c52896c5a10 sp=0x6c52896c59d0 pc=0x102d60e04\n"+
 		"main.main()\n\t/src/cmd/lithe/main.go:9 +0x1c\n")
 	writeFile(t, filepath.Join(crashes, killedSession), line)
+	crashedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, session := range []string{crashedSession, killedSession} {
+		if err := os.Chtimes(filepath.Join(crashes, session), crashedAt, crashedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	s, _, _ := openStore(t, func(o *Options) { o.Dir = dir })
 	s.CaptureCrashes()
 	flush(t, s)
 
+	for _, crash := range s.PluginCrashes() {
+		if !crash.At.Equal(crashedAt) {
+			t.Errorf("crashed at %v, want %v", crash.At, crashedAt)
+		}
+	}
 	named := recordsOf(t, s, "app.session.plugin_interrupted")
 	if len(named) != 2 || len(s.PluginCrashes()) != 2 || s.PluginCrashes()[0].Plugin != "dev.lithe.test.crash" {
 		t.Fatalf("plugin_interrupted = %+v, crashes = %+v", named, s.PluginCrashes())

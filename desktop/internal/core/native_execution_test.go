@@ -21,7 +21,7 @@ func TestNativeExecutionFollowsTheSharedCases(t *testing.T) {
 		PlainManifest    json.RawMessage
 		Options          []struct {
 			Name, Manifest string
-			Request        struct{ Isolable, Trial []string }
+			Request        NativeExecutionOptionsRequest
 			Response       struct{ Options NativeExecutionOptions }
 		}
 		Cases []struct {
@@ -40,7 +40,8 @@ func TestNativeExecutionFollowsTheSharedCases(t *testing.T) {
 	}
 	for _, tc := range fixture.Options {
 		t.Run(tc.Name, func(t *testing.T) {
-			got, err := client.NativeExecutionOptions(t.Context(), manifests[tc.Manifest], tc.Request.Isolable, tc.Request.Trial)
+			tc.Request.Manifest = manifests[tc.Manifest]
+			got, err := client.NativeExecutionOptions(t.Context(), tc.Request)
 			if err != nil || !reflect.DeepEqual(got, tc.Response.Options) {
 				t.Fatalf("got %+v, %v; want %+v", got, err, tc.Response.Options)
 			}

@@ -646,6 +646,7 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		w.installedHeader(language, fact)
 		w.installedDependencies(language, fact)
+		w.crashProtection(language, fact)
 		w.installedNotices(language, fact)
 		w.installedTabs(language, fact)
 		ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)

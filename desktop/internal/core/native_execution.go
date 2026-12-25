@@ -12,6 +12,7 @@ const (
 	NativeExecutionAuto      NativeExecutionMode = "auto" // only a wish, never an answer
 	NativeExecutionInProcess NativeExecutionMode = "inProcess"
 	NativeExecutionIsolated  NativeExecutionMode = "isolated"
+	NativeExecutionPaused    NativeExecutionMode = "paused" // only an answer: it runs nowhere
 )
 
 // NativeSurface names one surface of a manifest that a native library draws.
@@ -26,6 +27,12 @@ type NativeExecutionPreferences struct {
 	Default NativeExecutionMode `json:"default,omitempty"`
 }
 
+// NativeCrash is a crash of the client in the native code of a plugin.
+type NativeCrash struct {
+	Version string `json:"version"` // of the plugin
+	AtMS    int64  `json:"atMs"`    // Unix time in milliseconds
+}
+
 // NativeExecutionRequest holds host facts. Nothing in it comes from the plugin but its manifest.
 type NativeExecutionRequest struct {
 	Manifest json.RawMessage `json:"manifest"`
@@ -35,6 +42,8 @@ type NativeExecutionRequest struct {
 	// Trial lists the kinds whose libraries run isolated unless the user chose otherwise.
 	Trial       []string                   `json:"trial,omitempty"`
 	Preferences NativeExecutionPreferences `json:"preferences"`
+	// Crashes are the plugin's, in any order. Core decides whether they are too many.
+	Crashes []NativeCrash `json:"crashes,omitempty"`
 }
 
 // NativeExecution is the mode that applies and what decided it. It is not a grant.
@@ -49,25 +58,31 @@ type NativeExecutionOptions struct {
 	Modes []NativeExecutionMode `json:"modes"`
 	// Automatic is what auto gives; empty when the plugin's libraries differ.
 	Automatic NativeExecutionMode `json:"automatic,omitempty"`
+	// CrashesRepeatedly keeps this version of the plugin out of the client's process.
+	CrashesRepeatedly bool `json:"crashesRepeatedly,omitempty"`
+}
+
+// NativeExecutionOptionsRequest holds host facts, which mean the same as in a
+// NativeExecutionRequest.
+type NativeExecutionOptionsRequest struct {
+	Manifest json.RawMessage `json:"manifest"`
+	Isolable []string        `json:"isolable"`
+	Trial    []string        `json:"trial,omitempty"`
+	Crashes  []NativeCrash   `json:"crashes,omitempty"`
 }
 
 // NativeExecutionOptions lists the modes that work for every native surface of the manifest.
-// isolable and trial mean the same as in a NativeExecutionRequest.
-func (c *Client) NativeExecutionOptions(ctx context.Context, manifest json.RawMessage, isolable, trial []string) (NativeExecutionOptions, error) {
+func (c *Client) NativeExecutionOptions(ctx context.Context, request NativeExecutionOptionsRequest) (NativeExecutionOptions, error) {
 	const command = "plugins.nativeExecution.options"
-	if isolable == nil {
-		isolable = []string{}
+	if request.Isolable == nil {
+		request.Isolable = []string{}
 	}
 	var result struct {
 		Status  string                  `json:"status"`
 		Options *NativeExecutionOptions `json:"options"`
 		Error   *MarketplaceRejection   `json:"error"`
 	}
-	if err := c.Execute(ctx, command, struct {
-		Manifest json.RawMessage `json:"manifest"`
-		Isolable []string        `json:"isolable"`
-		Trial    []string        `json:"trial,omitempty"`
-	}{manifest, isolable, trial}, &result); err != nil {
+	if err := c.Execute(ctx, command, request, &result); err != nil {
 		return NativeExecutionOptions{}, err
 	}
 	if result.Status == "rejected" && result.Error != nil {
@@ -98,9 +113,11 @@ func (c *Client) ResolveNativeExecution(ctx context.Context, request NativeExecu
 	if result.Status == "rejected" && result.Error != nil {
 		return NativeExecution{}, result.Error
 	}
-	if execution := result.Execution; result.Status == "ok" && execution != nil && result.Error == nil &&
-		(execution.Mode == NativeExecutionInProcess || execution.Mode == NativeExecutionIsolated) {
-		return *execution, nil
+	if execution := result.Execution; result.Status == "ok" && execution != nil && result.Error == nil {
+		switch execution.Mode {
+		case NativeExecutionInProcess, NativeExecutionIsolated, NativeExecutionPaused:
+			return *execution, nil
+		}
 	}
 	return NativeExecution{}, newParseError(command, "invalid native execution", "")
 }

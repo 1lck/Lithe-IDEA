@@ -5,7 +5,7 @@
   "capability": "在 Lithe 进程内运行的原生插件使 Lithe 崩溃后，下次启动用通知和日志指出是哪个插件、哪个库和什么原因，并可直接打开它的设置页；Lithe 自己的崩溃不怪插件。",
   "owner": "Plugin Platform",
   "verification": "安装一个会崩溃的原生插件，让它分别在界面线程、自己创建的线程和库加载过程中崩溃（空指针、abort、Go panic），重新启动 Lithe，确认弹出错误通知，写明插件名、库文件、版本和信号或异常码；通知在当前显示的项目标签里，恢复多个项目时也一样。点“查看插件”打开它的设置页，在通知历史里点“查看日志”能找到 app.session.plugin_interrupted。支持独立进程的插件，通知建议改“运行方式”；已经是独立进程或只能在进程内运行的，建议更新或停用。卸载插件后再启动，通知用插件 ID 指名，只有“查看日志”。同一次崩溃不再提示第二次。强制结束 Lithe，或在 macOS、Linux 上对它执行 kill -ABRT，下次启动不怪任何插件。先正常使用一个插件，再让另一个插件或 Lithe 自己崩溃，确认没有怪到前一个插件。确认系统仍生成自己的崩溃报告。",
-  "notes": "查不出来的情况按普通异常结束记录，不怪插件：插件自己调用 exit()、插件线程没有备用栈时的栈溢出、Windows 上静态链接 C 运行库的 __fastfail。独立进程里的插件崩溃不影响 Lithe，由终端标签自己提示和恢复。反复崩溃后自动停用还没有实现。",
+  "notes": "查不出来的情况按普通异常结束记录，不怪插件：插件自己调用 exit()、插件线程没有备用栈时的栈溢出、Windows 上静态链接 C 运行库的 __fastfail。独立进程里的插件崩溃不影响 Lithe，由终端标签自己提示和恢复。反复崩溃后的保护见 native-plugin-crash-protection。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
