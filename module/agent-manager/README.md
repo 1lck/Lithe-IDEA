@@ -36,7 +36,7 @@ make test      # Rust 库和 Go 测试
 make check     # 再加格式和静态检查
 ```
 
-- 默认使用桌面端固定的 Core 版本；`LITHE_CORE_RUST_DIR` 可以指定另一个 Core 检出。模块需要 Core 含有 [Lithe-core-rust#414](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/414)。
+- 默认使用桌面端固定的 Core 版本；`LITHE_CORE_RUST_DIR` 可以指定另一个 Core 检出。
 - 单独运行 Go 命令用 `scripts/go.sh`，例如 `scripts/go.sh test -run TestTheWindow ./...`。
 
 ## 试用
