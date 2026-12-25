@@ -208,6 +208,10 @@ func TestBuildNativeConfigurationWrapperConsentAndTrustGates(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys := probeManifest["buildSystems"].([]any)[0].(map[string]any)
+	// Syncing a trusted project runs its wrapper by design and would leave the same marker, so
+	// this build system has nothing to sync and only the read below could run it.
+	delete(sys, "model")
+	delete(sys, "test")
 	sys["invocation"].(map[string]any)["minimumVersion"] = "1.0.0"
 	sys["invocation"].(map[string]any)["version"] = map[string]any{
 		"arguments": []any{"--version"},
