@@ -929,6 +929,24 @@ func (d *DemoStore) LoadOlder(sessionID string, beforeIndex int, limit int) core
 	}
 }
 
+// Quotas makes up what is left on a few accounts.
+func (d *DemoStore) Quotas(context.Context, bool) ([]core.QuotaAccount, bool) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	in := func(h time.Duration) time.Time { return d.now.Add(h * time.Hour) }
+	return []core.QuotaAccount{
+		{ID: "codex:1", Provider: "codex", Name: "Codex", Account: "me@example.com", Plan: "Pro", Windows: []core.QuotaWindow{
+			{Name: "5 hours", Used: 12, ResetsAt: in(2)}, {Name: "7 days", Used: 38, ResetsAt: in(90)}}},
+		{ID: "codex:2", Provider: "codex", Name: "Codex", Account: "work@example.com", Plan: "Plus", AsOf: in(-26), Windows: []core.QuotaWindow{
+			{Name: "7 days", Used: 94, ResetsAt: in(50)}}},
+		{ID: "claude:1", Provider: "claude", Name: "Claude Code", Account: "me@example.com", Plan: "Max", Windows: []core.QuotaWindow{
+			{Name: "5 hours", Used: 76, ResetsAt: in(1)}, {Name: "7 days", Used: 41, ResetsAt: in(70)}, {Name: "7 days · Opus", Used: 100, ResetsAt: in(70)}}},
+		{ID: "agy:1", Provider: "agy", Name: "Antigravity", Windows: []core.QuotaWindow{
+			{Name: "7 days", Group: "Gemini", Used: 4, ResetsAt: in(100)}, {Name: "7 days", Group: "Claude & GPT", Used: 80, ResetsAt: in(100)}}},
+		{ID: "deepseek:1", Provider: "deepseek", Icon: "deepseek-color", Name: "DeepSeek", Balance: "¥42.10"},
+	}, false
+}
+
 // Turns lists every turn of a conversation.
 func (d *DemoStore) Turns(sessionID string) []core.ChatTurn {
 	d.mu.RLock()

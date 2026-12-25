@@ -47,6 +47,7 @@ go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰�
 - 点开步骤里的命令，上面是完整命令，下面是输出，都按语言上色，可以选中复制。
 - 对话超过 5 条消息时，右侧出现一列短横线，每一轮一条，正在看的那一轮更深。指针停上去看这一轮的问题和回复，点击跳过去；还没读入的轮次会先往回读。窗口较窄时不显示。
 - 会话因额度用完停下时，移到“已暂缓”并倒计时，恢复后 30 秒自动发送 `Continue`。可以立即继续、取消或换个模型继续。识别不出恢复时间时最多试三次：5 小时额度隔 5、15、45 分钟，按天、周、月计的额度间隔更长。在列表的“更多”菜单里关闭“触发限流后自动延后并恢复”后，只提示、不自动发送。
+- 列表底部显示各家剩余额度，每家一个图标加百分比，取限制最紧的那一项；剩 10% 以下变红，数字较旧时变淡。点开看每个账户的全部额度和重置时间，点图钉可固定要显示的账户。在“更多”菜单里可以关掉。
 - 右键会话选“暂缓”，把它收进“稍后”，到选定的时间再回到列表；这只影响列表，不会停下 CLI。
 - 正在别的终端里运行的会话只能看，不能写：两个进程写同一份日志会把对话弄坏。
 
@@ -56,6 +57,7 @@ go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰�
 - 未安装 herdr-core 或显式使用 `-local` 时使用本地 PTY，关窗会中断任务。已安装但首次连接失败时会报错，不会偷偷启动第二份 CLI。
 - 嵌入宿主时通过 `runtime.Config.Core` 传入 `hc.Command(path, nil)`；不依赖宿主的 agent-manager。可用 `ALMA_HERDR_TEST_HC=1 go test -race ./...` 启用隔离的真实核心测试，CLI 仍由测试程序模拟。
 - 额度恢复后的自动继续要靠本界面开着才会发出。关着时错过的，12 小时内重新打开会补发，超过就不再发送。
+- 剩余额度只读 CLI 自己写下或打印的数字：Codex 读会话日志，Claude Code 读它在 `.claude.json` 里记下的最近一次结果，Antigravity 运行 `agy usage`。本机开着 Magpie 时，再加上它管理的账户。Alma 会用 Claude 的登录令牌直接向 Anthropic 查询，本模块不读取登录令牌，所以没有 Magpie 时，Claude 的数字可能是旧的，会标明截至什么时间。
 - 弹窗和状态靠识别屏幕文字，CLI 大改界面后可能认不出来。这时切到 Terminal 照常操作，并把新屏幕补进 `prompt/*_test.go`。
 - agy 只列它的 `history.jsonl` 里有记录的对话。其他程序用 `agy -p` 留下的日志没有目录信息，无法恢复，所以不显示。
 - agy 没有 Ask 权限档，pi 没有权限档。
@@ -71,6 +73,7 @@ go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰�
 | `pty` | 启动参数、真实终端、VT 屏幕、按键编码 |
 | `prompt` | 从屏幕识别弹窗、状态行、输入框是否就绪，以及回答弹窗的按键 |
 | `runtime` | 把以上几项合成 `Backend`：新建、恢复、排队发送、状态，以及额度恢复后的自动继续 |
+| `quota` | 各账户的剩余额度，从 CLI 的本机记录和 Magpie 读取 |
 | `catalog` | 各 CLI 的模型、推理强度、命令、技能和子代理名单 |
 | `repo` | 会话所在分支与 PR 的状态，用 `git` 和 `gh` 读取 |
 | `i18n` | 中英文词条，键名与 Alma 相同，自有词条以 `lithe.` 开头 |
@@ -88,4 +91,4 @@ go vet ./... && go test -race ./...
 
 模块资源 `assets/icon.png` 来自 Alma 应用图标，工作台左侧入口直接嵌入同一份资源。右栏只用于接收移动过来的对话，不另设入口。
 
-界面、交互、弹窗识别规则和 `catalog` 移植自 [Alma](https://github.com/yetone/alma) 的 Herdr（MIT License，Copyright (c) 2025-2026 yetone，许可全文见 `catalog/LICENSE.alma`），对照版本为 `53b37ab5`（0.4.3066，2026-12-26）的 `desktop-native/internal/app`。各 CLI 的标志同样取自 Alma；线条图标来自 Lucide（ISC License）。
+界面、交互、弹窗识别规则和 `catalog` 移植自 [Alma](https://github.com/yetone/alma) 的 Herdr（MIT License，Copyright (c) 2025-2026 yetone，许可全文见 `catalog/LICENSE.alma`），对照版本为 `53b37ab5`（0.4.3066，2026-12-26）的 `desktop-native/internal/app`；剩余额度对照 `117a3341`（2026-12-26），另含 `server-go/internal/quotas`。各 CLI 的标志同样取自 Alma；额度里其他厂商的标志来自 LobeHub Icons（MIT License）；线条图标来自 Lucide（ISC License）。

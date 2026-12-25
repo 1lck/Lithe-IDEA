@@ -191,6 +191,7 @@ func (a *App) historyView() {
 		if a.launchErr != nil {
 			a.renderLaunchError(p, a.launchErr)
 		}
+		a.renderQuota(p, now)
 		a.renderUndo(p)
 		// The times change with the minute.
 		ui.Canvas().RequestFrameIn(time.Minute - time.Duration(time.Now().UnixNano())%time.Minute)
@@ -299,6 +300,12 @@ func (a *App) renderListHeader(p theme.Palette, l listing) {
 				if m.Item(i18n.T("settings.general.autoResumeUsageLimit", "Resume after usage limits")).Checked(!manual).Clicked() {
 					a.prefs.setManualResume(!manual)
 					r.SetAutoResume(manual)
+				}
+			}
+			if _, ok := a.backend.(quoter); ok {
+				hidden := a.prefs.quotaHidden()
+				if m.Item(i18n.T("sidebar.quota.title", "Quota left")).Checked(!hidden).Clicked() {
+					a.prefs.hideQuota(!hidden)
 				}
 			}
 			m.Separator()

@@ -429,6 +429,9 @@ func withEnvVar(env []string, key, value string) []string {
 	return out
 }
 
+// AgyUsage is what `agy usage` prints: what is left of the allowances of its login.
+func AgyUsage() (string, error) { return runListCommand("agy", "usage") }
+
 func runListCommand(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

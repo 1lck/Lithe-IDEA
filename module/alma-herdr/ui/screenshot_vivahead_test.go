@@ -256,6 +256,17 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 			}
 			settle(t, sess)
 		})
+		capture("zh-quota-"+name+".png", mode, func(app *App, sess *headless.Session) {
+			app.SelectSession("s-codex-settings")
+			ready := func(vapp.Snapshot) bool { return len(app.quota.accounts) > 0 }
+			if err := sess.WaitFor(ready, 5*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if name == "light" {
+				app.quota.open = true
+			}
+			settle(t, sess)
+		})
 		capture("zh-limit-"+name+".png", mode, func(app *App, sess *headless.Session) {
 			store := app.Backend().(*DemoStore)
 			store.limit("s-codex-deploy", 2*time.Hour+15*time.Minute, true)
