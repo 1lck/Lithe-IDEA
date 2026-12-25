@@ -5,6 +5,7 @@ import (
 	"github.com/vivaui/viva/style"
 	"github.com/vivaui/viva/ui"
 
+	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
 
@@ -113,7 +114,7 @@ func (s *shell) renderThemeButton(p theme.Palette) {
 	}, func() {
 		ui.Column().FillWidth().Gap(2).Children(func() {
 			for _, m := range theme.AllModes() {
-				if a.renderMenuRow(p, "Theme ", string(m), m.Label(), a.mode == m) {
+				if renderMenuRow(p, "Theme ", string(m), m.Label(), a.mode == m) {
 					a.SetMode(m)
 					a.themeMenuOpen = false
 				}
@@ -122,23 +123,35 @@ func (s *shell) renderThemeButton(p theme.Palette) {
 	})
 }
 
+// renderMenuRow draws one choice of a menu and reports a click on it.
+func renderMenuRow(p theme.Palette, kind, value, label string, selected bool) bool {
+	ui.Key("menu-" + kind + value)
+	return ui.ButtonBase(kind + label).FillWidth().Height(26).PadX(8).Gap(6).Radius(theme.RadiusControl).Items(ui.Center).
+		Hover(ui.Look{}.Background(p.Hover)).Children(func() {
+		ui.Text(label).FontSize(theme.FontControl).Color(p.Foreground).Ellipsis().Grow(1).Shrink(1)
+		if selected {
+			ui.Icon(iconCheck).Size(11.5, 11.5).Color(p.Foreground).Shrink(0)
+		}
+	}).Clicked()
+}
+
 // renderEditor draws the pages. The chat is the only one there is.
 func (s *shell) renderEditor(p theme.Palette, width float32) {
 	a := s.app
 	if !s.chatOpen || a.place != PlaceEditor {
 		ui.Column().Fill().Center().Gap(6).Pad(24).Children(func() {
-			ui.Text("No page open").FontSize(theme.FontProse).Weight(gfx.WeightMedium).Color(p.MutedForeground)
-			ui.Text("Pick a conversation on the left to open it.").FontSize(theme.FontBody).Color(p.MutedForeground).TextCenter()
+			ui.Text(i18n.T("lithe.shell.empty", "No page open")).FontSize(theme.FontProse).Weight(gfx.WeightMedium).Color(p.MutedForeground)
+			ui.Text(i18n.T("lithe.shell.emptyHint", "Pick a conversation on the left to open it.")).FontSize(theme.FontBody).Color(p.MutedForeground).TextCenter()
 		})
 		return
 	}
 	ui.Row().FillWidth().Height(tabStripHeight).Background(p.Sidebar).Shrink(0).Children(func() {
 		ui.Row().FillHeight().MaxWidth(260).PadSides(0, 6, 0, 12).Gap(7).Items(ui.Center).Background(p.Canvas).Children(func() {
 			if sess, ok := a.activeSession(); ok {
-				renderAgentMark(p, sess.Agent, true)
+				renderAgentMark(p, sess.Agent, 13, false)
 			}
 			ui.Text(a.ChatTitle()).FontSize(theme.FontControl).Color(p.Foreground).Ellipsis().Shrink(1).MinWidth(0)
-			closing := ui.ButtonBase("Close page").Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
+			closing := ui.ButtonBase(i18n.T("lithe.shell.close", "Close page")).Size(18, 18).Radius(theme.RadiusCode).Center().Shrink(0).
 				Hover(ui.Look{}.Background(p.Hover)).
 				Children(func() { ui.Icon(iconX).Size(10, 10).Color(p.MutedForeground) })
 			if closing.Clicked() {

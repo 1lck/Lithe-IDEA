@@ -15,8 +15,10 @@ import (
 
 	"alma-herdr/core"
 	"alma-herdr/hc"
+	"alma-herdr/limit"
 	"alma-herdr/prompt"
 	"alma-herdr/pty"
+	"alma-herdr/repo"
 	"alma-herdr/transcript"
 )
 
@@ -35,6 +37,8 @@ type sessionState struct {
 	reader       *transcript.Reader
 	readMu       *sync.Mutex // serializes reader, which is not safe for concurrent use
 	loaded       bool        // items were read from reader at least once
+	named        time.Time   // LastActive when nameUntitled read the transcript
+	blank        bool        // and found nothing in it
 	items        []core.ChatItem
 	itemIndex    map[string]int // ChatItem.ID -> index in items
 	hasOlder     bool
@@ -46,8 +50,12 @@ type sessionState struct {
 	lastSugg     string
 	lastTermCopy core.TerminalSnapshot
 
-	history historyEntry
-	live    liveState
+	turns     transcript.Turns
+	said      *core.UsageLimit // the limit the transcript ends at
+	resume    resumeState
+	history   historyEntry
+	live      liveState
+	startedAt time.Time // when the conversation began; zero when not known
 }
 
 // LiveBackend implements core.Backend by combining 5-agent transcript discovery
@@ -58,7 +66,7 @@ type LiveBackend struct {
 	ptyMgr *pty.Manager
 	held   *hc.Client
 
-	mu         sync.RWMutex
+	mu         stateLock
 	workspaces map[string]core.Workspace
 	colors     core.TerminalColors
 	sessions   map[string]*sessionState
@@ -73,8 +81,59 @@ type LiveBackend struct {
 	loopWG     sync.WaitGroup
 	closed     bool
 
+	now          func() time.Time
+	madeAt       time.Time
+	resumesAt    time.Time // the change of the folder refreshResumes saw last; guarded by scanMu
+	manualResume bool      // conversations do not go on by themselves
+
+	repos    *repo.Repos
+	listedAt atomic.Int64  // when the list was last asked for, in Unix nanoseconds
+	listed   chan struct{} // it was, after a while
+
 	scanMu   sync.Mutex // one disk scan at a time
 	lastScan time.Time
+
+	lists listCache
+}
+
+// stateLock counts the times the state may have changed, so that a list made
+// from it can be used again until then.
+type stateLock struct {
+	sync.RWMutex
+	changes uint64 // guarded by the lock itself
+}
+
+func (l *stateLock) Unlock() {
+	l.changes++
+	l.RWMutex.Unlock()
+}
+
+// listCache holds the sorted lists. The interface asks for them several times
+// a frame, and there can be hundreds of sessions.
+type listCache struct {
+	mu         sync.Mutex
+	sessions   madeList[core.Session]
+	archived   madeList[core.Session]
+	workspaces madeList[core.Workspace]
+}
+
+// madeList is a list and the change count it was made at.
+type madeList[T any] struct {
+	items   []T
+	changes uint64
+	made    bool
+}
+
+// get returns the list, making it again when the state changed since.
+func (l *madeList[T]) get(b *LiveBackend, make func() []T) []T {
+	b.lists.mu.Lock()
+	defer b.lists.mu.Unlock()
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if !l.made || l.changes != b.mu.changes {
+		l.items, l.changes, l.made = make(), b.mu.changes, true
+	}
+	return l.items
 }
 
 var _ core.Backend = (*LiveBackend)(nil)
@@ -94,6 +153,10 @@ func New(cfg Config) *LiveBackend {
 		sessions:   make(map[string]*sessionState),
 		byPath:     make(map[string]string),
 		subs:       make(map[uint64]func(core.SnapshotEvent)),
+		now:        time.Now,
+		madeAt:     time.Now(),
+		repos:      repo.New(),
+		listed:     make(chan struct{}, 1),
 	}
 }
 
@@ -113,9 +176,10 @@ func (b *LiveBackend) Start(ctx context.Context) error {
 	}
 	loopCtx, cancel := context.WithCancel(ctx)
 	b.loopCancel = cancel
-	b.loopWG.Add(2)
+	b.loopWG.Add(3)
 	go b.pollLoop(loopCtx)
 	go b.scanLoop(loopCtx)
+	go b.markLoop(loopCtx)
 	return nil
 }
 
@@ -194,7 +258,8 @@ func (b *LiveBackend) DiscoverNow() error {
 	}
 
 	changed := false
-	for _, ds := range found {
+	opened := b.openDiscovered(found)
+	for i, ds := range found {
 		if ds.Path == "" {
 			continue
 		}
@@ -222,9 +287,10 @@ func (b *LiveBackend) DiscoverNow() error {
 		case claimWait:
 			continue
 		}
-		if _, err := b.loadDiscovered(ds); err != nil {
+		if opened[i].err != nil {
 			continue
 		}
+		b.addDiscovered(ds, opened[i])
 		changed = true
 	}
 	if len(records) > 0 {
@@ -233,23 +299,67 @@ func (b *LiveBackend) DiscoverNow() error {
 	if b.refreshExternal() {
 		changed = true
 	}
+	if b.refreshResumes() {
+		changed = true
+	}
 	if changed {
 		b.emit(core.SnapshotEvent{Kind: "sessions"})
 	}
 	return nil
 }
 
-func (b *LiveBackend) loadDiscovered(ds transcript.DiscoveredSession) (string, error) {
-	reader, err := b.cfg.Registry.Open(ds.Agent, ds.Path)
-	if err != nil {
-		return "", err
-	}
-	settings, err := reader.Settings()
-	if err != nil {
-		return "", err
-	}
-	queued, _ := reader.PendingQueue()
+// openWorkers is how many transcripts are opened at once. Opening is mostly
+// reading, and a first scan has hundreds of them to do.
+const openWorkers = 4
 
+// openedTranscript is what the start and the end of a transcript say about it.
+type openedTranscript struct {
+	reader   *transcript.Reader
+	settings core.AgentSettings
+	queued   []core.QueuedMessage
+	err      error
+}
+
+// openDiscovered opens the transcripts that are not known yet. The result is in
+// the order of found.
+func (b *LiveBackend) openDiscovered(found []transcript.DiscoveredSession) []openedTranscript {
+	out := make([]openedTranscript, len(found))
+	next := make(chan int)
+	var workers sync.WaitGroup
+	for range min(openWorkers, len(found)) {
+		workers.Go(func() {
+			for i := range next {
+				out[i] = b.openTranscript(found[i])
+			}
+		})
+	}
+	for i, ds := range found {
+		b.mu.RLock()
+		_, known := b.byPath[ds.Path]
+		b.mu.RUnlock()
+		if !known && ds.Path != "" {
+			next <- i
+		}
+	}
+	close(next)
+	workers.Wait()
+	return out
+}
+
+func (b *LiveBackend) openTranscript(ds transcript.DiscoveredSession) (o openedTranscript) {
+	if o.reader, o.err = b.cfg.Registry.Open(ds.Agent, ds.Path); o.err != nil {
+		return o
+	}
+	if o.settings, o.err = o.reader.Brief(); o.err != nil {
+		return o
+	}
+	o.queued, _ = o.reader.PendingQueue()
+	return o
+}
+
+// addDiscovered lists a transcript as a session.
+func (b *LiveBackend) addDiscovered(ds transcript.DiscoveredSession, o openedTranscript) {
+	settings := o.settings
 	cwd := ds.Cwd
 	if cwd == "" {
 		cwd = settings.Cwd
@@ -286,13 +396,14 @@ func (b *LiveBackend) loadDiscovered(ds transcript.DiscoveredSession) (string, e
 		PermissionMode: settings.PermissionMode,
 		Settings:       settings,
 		LastActive:     lastActive,
-		Queued:         queued,
-	}, reader, nil)
+		Queued:         o.queued,
+	}, o.reader, nil)
+	st.startedAt = ds.StartedAt
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if existingID, dup := b.byPath[ds.Path]; dup {
-		return existingID, nil
+	if _, dup := b.byPath[ds.Path]; dup {
+		return
 	}
 	if _, clash := b.sessions[id]; clash {
 		id = fmt.Sprintf("%s-%d", id, b.nextSessID.Add(1))
@@ -301,7 +412,18 @@ func (b *LiveBackend) loadDiscovered(ds transcript.DiscoveredSession) (string, e
 	_ = b.syncHistory(st, "")
 	b.sessions[id] = st
 	b.byPath[ds.Path] = id
-	return id, nil
+}
+
+// titleOf names a conversation by its latest message, or, when a long turn fills
+// the whole page, by how it all began.
+func titleOf(reader *transcript.Reader, page *transcript.Page) string {
+	title := latestUserTitle(page.Items)
+	if title == "" && page.HasMore {
+		if head, err := reader.ReadHead(20); err == nil {
+			title = latestUserTitle(head)
+		}
+	}
+	return title
 }
 
 // load reads the end of the session's transcript, once.
@@ -328,17 +450,13 @@ func (b *LiveBackend) load(id string) {
 		return
 	}
 	settings, sErr := reader.Settings()
-	turnTitle := latestUserTitle(page.Items)
-	if turnTitle == "" && page.HasMore {
-		// A long turn fills the whole page: name it by how it all began.
-		if head, err := reader.ReadHead(20); err == nil {
-			turnTitle = latestUserTitle(head)
-		}
-	}
+	turnTitle := titleOf(reader, page)
+	said := reader.UsageLimit()
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st.loaded = true
+	st.setSaid(said, b.now())
 	st.setItems(page.Items, page.HasMore)
 	if sErr == nil {
 		mergeSettings(&st.session, settings)
@@ -417,6 +535,9 @@ func (b *LiveBackend) AttachSession(sess core.Session, driver pty.Driver, transc
 	st := newSessionState(sess, reader, driver)
 	st.setItems(initItems, hasOlder)
 	st.loaded = true
+	if reader != nil {
+		st.setSaid(reader.UsageLimit(), b.now())
+	}
 
 	b.mu.Lock()
 	_ = b.syncHistory(st, "")
@@ -467,6 +588,7 @@ func (b *LiveBackend) pollSession(id string) {
 	for _, ev := range events {
 		b.emit(ev)
 	}
+	b.resumeDue(id)
 	b.deliver(id)
 }
 
@@ -479,7 +601,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		b.mu.RUnlock()
 		return nil
 	}
-	reader, readMu, loaded := st.reader, st.readMu, st.loaded
+	reader, readMu, loaded, attached := st.reader, st.readMu, st.loaded, st.driver != nil
 	agent, sessionID, cwd := st.session.Agent, st.session.SessionID, st.session.Cwd
 	b.mu.RUnlock()
 
@@ -498,6 +620,9 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		return []core.SnapshotEvent{{SessionID: id, Kind: "chat"}, {SessionID: id, Kind: "sessions"}}
 	}
 	if !loaded {
+		if attached {
+			b.load(id) // its state is not all on the screen
+		}
 		return nil
 	}
 
@@ -510,6 +635,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 	}
 	settings, sErr := reader.Settings()
 	queued, qErr := reader.PendingQueue()
+	said := reader.UsageLimit()
 	readMu.Unlock()
 
 	b.mu.Lock()
@@ -518,6 +644,7 @@ func (b *LiveBackend) pollTranscript(id string) []core.SnapshotEvent {
 		mergeSettings(&st.session, settings)
 		st.showChoice()
 	}
+	st.setSaid(said, b.now())
 	if qErr == nil {
 		st.session.Queued = queued
 		st.dropQueuedEchoes(queued)
@@ -574,6 +701,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	next := sess.Status
 	nextBlockedKind := ""
 	chatChanged, modeChanged := false, false
+	hit, planChanged := st.session.UsageLimit, false
 
 	if !alive {
 		next = core.StatusDisconnected
@@ -586,7 +714,11 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 		}
 	} else {
 		pendingCalls := prompt.PendingCalls(st.items)
-		nextPrompt = readPrompt(sess.Agent, plain, st.lastPrompt, pendingCalls)
+		menu := limit.MenuOpen(plain)
+		if st.live.limitMenu = menu; !menu {
+			nextPrompt = readPrompt(sess.Agent, plain, st.lastPrompt, pendingCalls)
+		}
+		hit = st.limited(plain, menu, b.now())
 		if stLine := prompt.ParseStatusLine(plain); stLine != nil {
 			nextStatusLine = *stLine
 		}
@@ -635,6 +767,14 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 			// A message or an answer just went in; the CLI has not drawn its
 			// status line yet.
 			next = core.StatusWorking
+		case hit != nil:
+			planChanged = b.await(st, *hit)
+			if next = core.StatusBlocked; sess.Status != next && sess.Resume == nil {
+				sess.Unread = true
+			}
+			nextBlockedKind = core.BlockedUsageLimit
+			sess.Activity = ""
+			sess.TurnStartedAt = time.Time{}
 		case sess.Status == core.StatusWorking || sess.Status == core.StatusBlocked:
 			next = core.StatusIdle
 			if st.live.launchedAt.IsZero() || st.live.delivered {
@@ -646,6 +786,11 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 		}
 	}
 
+	if alive && (nextStatusLine.Working || st.turnOpen()) {
+		planChanged = sess.Resume != nil
+		b.worked(st)
+		hit = nil
+	}
 	if st.checkAnswered(alive && (next == core.StatusDone || next == core.StatusIdle), now) {
 		chatChanged = true
 	}
@@ -654,7 +799,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	metaChanged := next != sess.Status ||
 		nextBlockedKind != sess.BlockedKind ||
 		nextStatusLine != st.lastStatus ||
-		modeChanged ||
+		modeChanged || planChanged || (hit == nil) != (sess.UsageLimit == nil) ||
 		nextSugg != st.lastSugg
 
 	st.lastPrompt = nextPrompt
@@ -665,6 +810,7 @@ func (b *LiveBackend) pollScreen(id string) []core.SnapshotEvent {
 	sess.Suggestion = nextSugg
 	sess.Status = next
 	sess.BlockedKind = nextBlockedKind
+	sess.UsageLimit = hit
 	if promptChanged || metaChanged {
 		sess.LastActive = now
 	}
@@ -702,17 +848,21 @@ func readPrompt(agent core.AgentKind, plain string, seen *core.PendingPrompt, ca
 }
 
 // Workspaces returns all known workspaces ordered by label.
+//
+// The caller must not change the list.
 func (b *LiveBackend) Workspaces() []core.Workspace {
-	b.mu.RLock()
+	return b.lists.workspaces.get(b, b.sortedWorkspaces)
+}
+
+func (b *LiveBackend) sortedWorkspaces() []core.Workspace {
 	out := make([]core.Workspace, 0, len(b.workspaces))
 	for _, ws := range b.workspaces {
 		out = append(out, ws)
 	}
-	b.mu.RUnlock()
 
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Label != out[j].Label {
-			return out[i].Label < out[j].Label
+		if a, b := strings.ToLower(out[i].Label), strings.ToLower(out[j].Label); a != b {
+			return a < b
 		}
 		return out[i].ID < out[j].ID
 	})
@@ -725,20 +875,32 @@ func (b *LiveBackend) AddWorkspace(folder string) string {
 }
 
 // Sessions returns visible sessions ordered by attention priority (blocked -> done
-// -> working -> idle -> disconnected) and newest activity first.
-func (b *LiveBackend) Sessions() []core.Session { return b.historySessions("") }
+// -> working -> idle -> disconnected) and newest activity first. The caller must
+// not change the list.
+func (b *LiveBackend) Sessions() []core.Session {
+	b.looked()
+	return b.visible()
+}
 
-func (b *LiveBackend) ArchivedSessions() []core.Session { return b.historySessions(archived) }
+func (b *LiveBackend) visible() []core.Session {
+	return b.lists.sessions.get(b, func() []core.Session { return b.historySessions("") })
+}
 
+// ArchivedSessions returns the archived sessions, like Sessions.
+func (b *LiveBackend) ArchivedSessions() []core.Session {
+	return b.lists.archived.get(b, func() []core.Session { return b.historySessions(archived) })
+}
+
+// historySessions lists the sessions in a history state. b.mu is held.
 func (b *LiveBackend) historySessions(state string) []core.Session {
-	b.mu.RLock()
 	out := make([]core.Session, 0, len(b.sessions))
 	for _, st := range b.sessions {
 		if st.history.state == state && !st.empty() {
-			out = append(out, cloneSession(st.session))
+			s := cloneSession(st.session)
+			s.Archived = state == archived
+			out = append(out, s)
 		}
 	}
-	b.mu.RUnlock()
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if cmp := core.CompareStatus(out[i].Status, out[j].Status); cmp != 0 {
@@ -755,6 +917,9 @@ func (b *LiveBackend) historySessions(state string) []core.Session {
 // empty reports a transcript in which nothing was said: the CLI was opened and
 // closed again.
 func (st *sessionState) empty() bool {
+	if !st.loaded && st.blank {
+		return true
+	}
 	return st.loaded && st.reader != nil && st.driver == nil && len(st.items) == 0 && len(st.live.echoes) == 0 && !st.hasOlder
 }
 
@@ -766,7 +931,9 @@ func (b *LiveBackend) Session(id string) (core.Session, bool) {
 	if !ok || st.history.state == removed {
 		return core.Session{}, false
 	}
-	return cloneSession(st.session), true
+	s := cloneSession(st.session)
+	s.Archived = st.history.state == archived
+	return s, true
 }
 
 // ChatPage returns the latest `limit` chat items for sessionID, followed by the
@@ -852,6 +1019,21 @@ func (b *LiveBackend) LoadOlder(sessionID string, beforeIndex int, limit int) co
 		Total:    total,
 		HasOlder: start > 0 || st.hasOlder,
 	}
+}
+
+// Turns lists every turn of a conversation, also those that are not loaded. The
+// first time takes as long as reading its transcript.
+func (b *LiveBackend) Turns(sessionID string) []core.ChatTurn {
+	b.mu.RLock()
+	st, ok := b.sessions[sessionID]
+	if !ok || st.reader == nil {
+		b.mu.RUnlock()
+		return nil
+	}
+	reader := st.reader
+	b.mu.RUnlock()
+	turns, _ := st.turns.Read(reader) // without a transcript there are none
+	return turns
 }
 
 // Terminal returns the latest VT100 terminal snapshot for sessionID.

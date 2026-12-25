@@ -125,3 +125,23 @@ func mustWrite(t *testing.T, p, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestCodexThreadsStartedByCodexAreNotListed(t *testing.T) {
+	home := t.TempDir()
+	day := filepath.Join(home, ".codex", "sessions", "2026", "12", "20")
+	for id, source := range map[string]string{
+		"mine":     `"cli"`,
+		"review":   `{"subagent":{"other":"guardian"}}`,
+		"subagent": `{"subagent":{"thread_spawn":{"parent_thread_id":"mine"}}}`,
+	} {
+		mustWrite(t, filepath.Join(day, "rollout-2026-12-20T11-00-00-"+id+".jsonl"),
+			`{"type":"session_meta","payload":{"id":"`+id+`","cwd":"/work","source":`+source+`}}`+"\n")
+	}
+	got, err := DefaultRegistry().Discover(core.AgentCodex, DiscoverOptions{HomeDir: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].SessionID != "mine" {
+		t.Fatalf("listed %+v, want only the conversation started by hand", got)
+	}
+}

@@ -72,6 +72,7 @@ func FromHost(h Host) Palette {
 	set(id("ui.deleted", "ui.danger"), &p.DiffDelFg, &p.Code.Removed)
 	set(id("editor.foreground", "ui.text"), &p.Code.Text)
 	set(id("syntax.keyword"), &p.Code.Keyword)
+	set(id("syntax.functionDeclaration", "syntax.keyword"), &p.Code.Function)
 	set(id("syntax.string"), &p.Code.String)
 	set(id("syntax.number"), &p.Code.Number)
 	set(id("syntax.comment"), &p.Code.Comment)

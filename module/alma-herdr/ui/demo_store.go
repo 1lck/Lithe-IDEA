@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"alma-herdr/core"
+	"alma-herdr/transcript"
 )
 
 // DemoStore is a rich, live-interactive in-memory core.Backend pre-populated
@@ -41,6 +42,9 @@ func NewDemoStore() *DemoStore {
 		now:         base,
 	}
 	d.seed(base)
+	for i := range d.sessions {
+		d.sessions[i].SessionID = d.sessions[i].ID
+	}
 	return d
 }
 
@@ -67,6 +71,7 @@ func (d *DemoStore) seed(now time.Time) {
 		GitBranch:      "relay-backoff",
 		PermissionMode: core.PermissionAsk,
 		LastActive:     now.Add(-2 * time.Minute),
+		Landed:         &core.Landed{State: core.LandedDirty, Branch: "relay-backoff", Base: "main", Changes: 2},
 		TurnStartedAt:  now.Add(-4 * time.Minute),
 		Settings: core.AgentSettings{
 			Model:          "claude-opus-4-5",
@@ -371,6 +376,7 @@ func (d *DemoStore) seed(now time.Time) {
 		GitBranch:      "feat/settings-go",
 		PermissionMode: core.PermissionAuto,
 		LastActive:     now.Add(-15 * time.Second),
+		Landed:         &core.Landed{State: core.LandedDirty, Branch: "feat/settings-go", Base: "main", Changes: 5},
 		TurnStartedAt:  now.Add(-1*time.Minute - 24*time.Second),
 		Activity:       "Running go test -race ./internal/settings/...",
 		StatusLine: core.StatusLine{
@@ -550,6 +556,7 @@ func (d *DemoStore) seed(now time.Time) {
 		GitBranch:      "refactor/hosts",
 		PermissionMode: core.PermissionBypass,
 		LastActive:     now.Add(-9 * time.Minute),
+		PullRequest:    &core.PullRequest{Number: 212, URL: "https://github.com/example/alma/pull/212", Title: "Refactor the hosts list", State: core.PROpen, Checks: core.ChecksFailed},
 		Suggestion:     "Run the full integration suite and open a draft PR",
 		Settings: core.AgentSettings{
 			Model:          "claude-sonnet-4-5",
@@ -644,6 +651,8 @@ func (d *DemoStore) seed(now time.Time) {
 		GitBranch:      "release/0.6",
 		PermissionMode: core.PermissionAsk,
 		LastActive:     now.Add(-79 * time.Minute),
+		Landed:         &core.Landed{State: core.LandedAhead, Branch: "release/0.6", Base: "main", Ahead: 1},
+		PullRequest:    &core.PullRequest{Number: 5, URL: "https://github.com/example/herdr/pull/5", Title: "Release notes for 0.6", State: core.PRMerged},
 		Settings: core.AgentSettings{
 			Model:         "claude-opus-4-5",
 			Effort:        "low",
@@ -710,6 +719,31 @@ func (d *DemoStore) seed(now time.Time) {
 		[]string{"codex · fix/deploy-health · idle", "$ "},
 		1, 2,
 	)
+
+	// 8. Older conversations, and two that were put away.
+	for _, old := range []struct {
+		id, workspace, title, branch, ask, answer string
+		agent                                     core.AgentKind
+		mode                                      string
+		days                                      int
+		archived                                  bool
+	}{
+		{"s-pi-icons", "ws-alma", "Icon export script", "icons", "Export the tray icons at 1x and 2x.", "`scripts/icons.sh` now writes both sizes into `build/`.", core.AgentPi, core.PermissionAsk, 4, false},
+		{"s-claude-search", "ws-alma", "Search ranking", "search", "Rank exact title matches first.", "Exact titles now come before prefixes, and both before the text of a message.", core.AgentClaude, core.PermissionBypass, 31, false},
+		{"s-codex-crash", "ws-herdr", "Crash on empty workspace", "fix/empty-workspace", "herdr crashes when a workspace has no panes.", "The layout divided by the number of panes. It returns early for an empty workspace now, with a test.", core.AgentCodex, core.PermissionAuto, 9, true},
+		{"s-claude-docs", "ws-website", "Docs landing page", "docs", "Write a short landing page for the docs.", "The page has three parts: **install**, **first session** and **shortcuts**.", core.AgentClaude, core.PermissionAsk, 52, true},
+	} {
+		at := now.AddDate(0, 0, -old.days)
+		d.sessions = append(d.sessions, core.Session{
+			ID: old.id, SessionID: old.id, WorkspaceID: old.workspace, Title: old.title, Agent: old.agent, Status: core.StatusIdle,
+			GitBranch: old.branch, PermissionMode: old.mode, LastActive: at,
+		})
+		d.chats[old.id] = []core.ChatItem{
+			{ID: old.id + "-u", Kind: core.ItemUser, Text: old.ask, Time: at.Add(-time.Minute)},
+			{ID: old.id + "-a", Kind: core.ItemAssistant, Text: old.answer, Time: at},
+		}
+		d.archived[old.id] = old.archived
+	}
 }
 
 func makeDemoTerminal(agent core.AgentKind, header string, lines []string, cursorRow, cursorCol int) core.TerminalSnapshot {
@@ -802,6 +836,7 @@ func (d *DemoStore) ArchivedSessions() []core.Session {
 	out := make([]core.Session, 0)
 	for _, s := range d.sessions {
 		if d.archived[s.ID] && !d.removed[s.ID] {
+			s.Archived = true
 			out = append(out, s)
 		}
 	}
@@ -845,6 +880,7 @@ func (d *DemoStore) Session(id string) (core.Session, bool) {
 	}
 	for _, s := range d.sessions {
 		if s.ID == id {
+			s.Archived = d.archived[id]
 			return s, true
 		}
 	}
@@ -891,6 +927,13 @@ func (d *DemoStore) LoadOlder(sessionID string, beforeIndex int, limit int) core
 		Total:    len(all),
 		HasOlder: start > 0,
 	}
+}
+
+// Turns lists every turn of a conversation.
+func (d *DemoStore) Turns(sessionID string) []core.ChatTurn {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return transcript.AddTurns(nil, d.chats[sessionID])
 }
 
 func (d *DemoStore) Terminal(sessionID string) core.TerminalSnapshot {
@@ -943,8 +986,8 @@ func (d *DemoStore) SendMessage(_ context.Context, sessionID string, text string
 			Time: now.Add(2 * time.Second),
 		},
 	)
-	s.Status = core.StatusDone
-	s.PendingPrompt = nil
+	s.Status, s.BlockedKind = core.StatusDone, ""
+	s.PendingPrompt, s.UsageLimit, s.Resume = nil, nil, nil
 	s.Suggestion = ""
 	s.LastActive = now
 	s.Settings.ContextTokens += len(trimmed)*4 + 320
@@ -1174,6 +1217,36 @@ func (d *DemoStore) SetPermissionMode(_ context.Context, sessionID string, mode 
 	d.mu.Unlock()
 	d.notify(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
 	return nil
+}
+
+func (d *DemoStore) setResume(sessionID string, plan *core.ScheduledResume) error {
+	d.mu.Lock()
+	if idx := d.findSessionLocked(sessionID); idx >= 0 {
+		d.sessions[idx].Resume = plan
+	}
+	d.mu.Unlock()
+	d.notify(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
+	return nil
+}
+
+func (d *DemoStore) ScheduleResume(sessionID string, at time.Time) error {
+	return d.setResume(sessionID, &core.ScheduledResume{At: at, Text: core.ContinueText})
+}
+
+func (d *DemoStore) CancelResume(sessionID string) error { return d.setResume(sessionID, nil) }
+
+func (d *DemoStore) ResumeNow(ctx context.Context, sessionID string) error {
+	return d.SendMessage(ctx, sessionID, core.ContinueText)
+}
+
+func (d *DemoStore) SetAutoResume(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.sessions {
+		if r := d.sessions[i].Resume; !on && r != nil && r.Auto {
+			d.sessions[i].Resume = nil
+		}
+	}
 }
 
 func (d *DemoStore) SetModel(_ context.Context, sessionID string, model, effort string) error {
