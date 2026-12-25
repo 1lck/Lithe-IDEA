@@ -1692,11 +1692,14 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.instructions.removeSet",
-      "description": "Button that removes the open instruction set",
+      "id": "desktop.aiWindow.library.instructions.removeNamedSet",
+      "description": "Button at the end of an instruction set's row that removes it",
       "platforms": [
         "desktop"
-      ]
+      ],
+      "parameters": {
+        "name": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.library.instructions.removeSetAsk",
@@ -8650,7 +8653,7 @@
       "desktop.aiWindow.library.instructions.ownLines": "Your lines: {count}",
       "desktop.aiWindow.library.instructions.ownLines.note": "The file also holds text of your own outside Lithe's block. Merge it into the library to keep a single copy; the file then holds only Lithe's block.",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "Added after the shared instructions",
-      "desktop.aiWindow.library.instructions.removeSet": "Remove Set",
+      "desktop.aiWindow.library.instructions.removeNamedSet": "Remove “{name}”",
       "desktop.aiWindow.library.instructions.removeSetAsk": "Remove this set?",
       "desktop.aiWindow.library.instructions.replace": "Overwrite",
       "desktop.aiWindow.library.instructions.scope": "Applies to",
@@ -9750,7 +9753,7 @@
       "desktop.aiWindow.library.instructions.ownLines": "自有内容 {count} 行",
       "desktop.aiWindow.library.instructions.ownLines.note": "文件里在 Lithe 的块之外还有你自己写的内容。并入资源库后只保留一份，文件里只剩 Lithe 的块。",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "附加在共用指令之后",
-      "desktop.aiWindow.library.instructions.removeSet": "删除指令集",
+      "desktop.aiWindow.library.instructions.removeNamedSet": "删除“{name}”",
       "desktop.aiWindow.library.instructions.removeSetAsk": "删除这组指令？",
       "desktop.aiWindow.library.instructions.replace": "覆盖",
       "desktop.aiWindow.library.instructions.scope": "作用的 Agent",

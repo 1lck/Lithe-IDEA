@@ -225,7 +225,7 @@ func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, 
 			ui.Text(row.name).FontSize(12.5).Weight(gfx.WeightMedium).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
 		})
 		for _, column := range columns {
-			w.groupCellSized(column, w.breakdownColumnWidth(column), false, false, func() { w.groupFigure(column, row.summary, row.color, grand) })
+			w.groupCellSized(column, w.breakdownColumnWidth(column), false, false, func() { w.groupFigure(column, row.summary, o.split, row.color, grand) })
 		}
 	}
 	if !row.single {
@@ -245,7 +245,7 @@ func (w *window) groupRow(row listRow, o *overviewModel, columns []groupColumn, 
 }
 
 // groupFigure is what a group has in a column. A figure that the group has no value for is a dash.
-func (w *window) groupFigure(column groupColumn, s agents.Summary, color gfx.Color, grand uint64) {
+func (w *window) groupFigure(column groupColumn, s agents.Summary, split usageSplit, color gfx.Color, grand uint64) {
 	p := &w.pal
 	u := &w.model.usage
 	t := sums(s.Tokens)
@@ -285,6 +285,10 @@ func (w *window) groupFigure(column groupColumn, s agents.Summary, color gfx.Col
 	case groupHitRate:
 		if s.CacheHitRate == nil {
 			dash()
+			return
+		}
+		if lowHit(s, split) {
+			ui.Text(percent(*s.CacheHitRate)).FontSize(12).Color(p.red).Shrink(0)
 			return
 		}
 		plain(percent(*s.CacheHitRate))

@@ -33,6 +33,11 @@ func TestVisualGlobalProviders(t *testing.T) {
 			id: "global-providers-list",
 			setup: func(m *Model) {
 				m.globalProviders.disabledOpen = true
+				for i := range m.providers.view.Agents {
+					if owner := &m.providers.view.Agents[i]; owner.Agent == alphaKey {
+						owner.Provider = &agents.CurrentProvider{ID: "lithe-relay"}
+					}
+				}
 			},
 		},
 		{
@@ -56,6 +61,7 @@ func TestVisualGlobalProviders(t *testing.T) {
 					"gpt-4.1": {Category: "ok", DurationMs: 510},
 				}
 				m.globalProviders.edit.modelsSummary = "all:2"
+				m.globalProviders.edit.fetched = &modelsFetched{total: 3, added: 1, gone: 2}
 			},
 		},
 	}

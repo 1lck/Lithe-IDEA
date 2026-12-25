@@ -83,6 +83,10 @@ func instructionScenes() []pageScenario {
 			lagging(m)
 			m.library.openSet = "set-2"
 		}},
+		{id: "instructions-set-removing", page: PageLibrary, setUp: func(m *Model) {
+			lagging(m)
+			m.library.removingSet = "set-2"
+		}},
 		{id: "instructions-agent-open", page: PageLibrary, setUp: func(m *Model) {
 			lagging(m)
 			m.library.openAgent = betaKey
