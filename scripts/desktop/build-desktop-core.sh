@@ -537,7 +537,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #404, #405: programs a backend starts end with it; tools/resolve and the trust of a workspace context.
 # Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
 # Core main #408, #410: what the next commit contains, for plugins; buttons beside the commit message.
-PINNED_CORE_REVISION="fe56e7eae5f9b0bf61803c469b1fc65150e10360"
+# Core main #412: the log event that names the plugin which crashed the previous session.
+PINNED_CORE_REVISION="81f0896e619ae5f70851df927349cc92f5cf2c74"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

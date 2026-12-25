@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/crashorigin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
@@ -238,9 +239,11 @@ type Store struct {
 	// panics holds recovered panics until the next drain; it takes no lock (see RecordPanic).
 	panics panicQueue
 	// crash is the file the Go runtime writes a fatal crash report to; nil without one (see
-	// CaptureCrashes). crashMu guards it, and is held across the file operations.
-	crashMu sync.Mutex
-	crash   *crashFile
+	// CaptureCrashes). crashMu guards it and pluginCrashes, and is held across the file
+	// operations.
+	crashMu       sync.Mutex
+	crash         *crashFile
+	pluginCrashes []crashorigin.Crash // see PluginCrashes
 
 	wake      chan struct{} // work was queued; arm the coalescing timer
 	full      chan struct{} // a whole batch is waiting; drain now

@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/crashorigin"
 )
 
 // Crash capture.
@@ -19,10 +21,13 @@ import (
 // (see DefaultDir), never the application bundle or installation directory, so the file affects
 // neither the code signature nor the base of an update patch.
 //
+// A native plugin library in this process crashes it too, and package crashorigin then writes
+// which plugin it was in front of the runtime's report, if the runtime makes one.
+//
 // The file is empty while the session runs, and Close removes it. A file an earlier process left
-// behind is therefore either the crash report the runtime wrote, or empty because the process
-// was killed, force quit or crashed outside the Go runtime; the next CaptureCrashes logs which,
-// then removes the file. Only the process that created a file holds its lock, so the file of a
+// behind is therefore either such a report, or empty because the process was killed, force quit
+// or crashed in native code of neither a plugin nor Go; the next CaptureCrashes logs which, then
+// removes the file. Only the process that created a file holds its lock, so the file of a
 // session that is still running is never claimed. The directory is hidden, so log inventory,
 // retention and Clear Logs leave it alone.
 const (
@@ -49,8 +54,8 @@ func (c *crashFile) release() error {
 // CaptureCrashes logs how earlier sessions that did not close their log ended, then has the Go
 // runtime write a fatal crash of this process to this session's crash file. The runtime keeps a
 // single crash output per process, so only the application's one store may capture; it must be
-// called once, after Open. Failures are logged as app.session.crash_capture_failed; the
-// application runs on without the capture.
+// called once, after Open and before a plugin library is loaded. Failures are logged as
+// app.session.crash_capture_failed; the application runs on without the capture.
 func (s *Store) CaptureCrashes() {
 	s.crashMu.Lock()
 	defer s.crashMu.Unlock()
@@ -80,7 +85,15 @@ func (s *Store) CaptureCrashes() {
 		s.crashCaptureFailed("create", errors.Join(err, own.release()))
 		return
 	}
+	crashorigin.Record(own.file.Fd())
 	s.crash = own
+}
+
+// PluginCrashes lists the earlier sessions that a plugin crashed, as this start found them.
+func (s *Store) PluginCrashes() []crashorigin.Crash {
+	s.crashMu.Lock()
+	defer s.crashMu.Unlock()
+	return slices.Clone(s.pluginCrashes)
 }
 
 // releaseCrashFile stops the crash capture and removes this session's file. Close calls it
@@ -93,6 +106,7 @@ func (s *Store) releaseCrashFile() {
 	if own == nil {
 		return
 	}
+	crashorigin.Stop()
 	err := debug.SetCrashOutput(nil, debug.CrashOptions{})
 	if err = errors.Join(err, own.release()); err != nil {
 		s.crashCaptureFailed("release", err)
@@ -147,8 +161,28 @@ func (s *Store) claimCrashes(dir, own string) {
 	}
 }
 
-// previousSessionEnded logs how the session whose crash file held report ended.
+// pluginCrashedSession logs a session that a plugin crashed, and keeps it for PluginCrashes. It
+// is called with crashMu held. The runtime's report is empty when the crash was on a thread that
+// Go does not know.
+func (s *Store) pluginCrashedSession(session string, crash crashorigin.Crash, runtimeReport []byte) {
+	s.pluginCrashes = append(s.pluginCrashes, crash)
+	fields := map[string]any{"session": session, "plugin": crash.Plugin, "library": crash.File, "cause": crash.CauseName(), "offset": crash.Offset}
+	if crash.Version != "" {
+		fields["version"] = crash.Version
+	}
+	if frames := core.LogPanicStack(runtimeReport); frames != "" {
+		fields["stack"] = frames
+	}
+	s.Emit(core.LevelError, "app.session.plugin_interrupted", "", fields)
+}
+
+// previousSessionEnded logs how the session whose crash file held report ended. It is called
+// with crashMu held.
 func (s *Store) previousSessionEnded(session string, report []byte) {
+	if crash, ok, runtimeReport := crashorigin.Read(report); ok {
+		s.pluginCrashedSession(session, crash, runtimeReport)
+		return
+	}
 	headline := core.LogFirstLine(string(report))
 	if headline == "" {
 		s.Emit(core.LevelWarn, "app.session.close_missing", "", map[string]any{"session": session})

@@ -95,9 +95,16 @@ func TestFailedImageNotRestaged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var mapped []string
+	previous := Mapping
+	Mapping = func(Options) func(string) { return func(file string) { mapped = append(mapped, file) } }
+	t.Cleanup(func() { Mapping = previous })
 	before := Stats()
 	if _, err := Open(t.Context(), o); !errors.Is(err, ErrLaunch) {
 		t.Fatalf("first attempt: %v", err)
+	}
+	if n := Stats().LoadAttempts - before.LoadAttempts; uint64(len(mapped)) != uint64(n) || strings.Join(mapped, "") != "" {
+		t.Fatalf("%d attempts ended with the mapped files %q", n, mapped)
 	}
 	if files, err := os.ReadDir(staging); err != nil || len(files) != 0 {
 		t.Fatalf("snapshot left on disk: %v, %v", files, err)

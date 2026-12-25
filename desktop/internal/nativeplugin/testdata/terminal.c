@@ -275,6 +275,9 @@ const VivaPlugin VIVA_TABLE(TEST_VIVA_SHA256) = {
 
 VIVA_PLUGIN_EXPORT VivaStatus viva_plugin_open(VivaCall call, uint64_t abi, uint64_t owner,
     uint64_t generation, const VivaPlugin **table, void **instance) {
+#ifdef CRASH_ON_OPEN
+    *(volatile char *)1 = 0;
+#endif
     if ((abi & 0xffff) != VIVA_ABI_MAJOR || ((abi >> 16) & 0xffff) != VIVA_ABI_MINOR ||
         ((abi >> 32) & 0xffff) != VIVA_BUILD_ID) return VIVA_ERR_INCOMPATIBLE;
 #ifdef BAD_RETURNED_TABLE

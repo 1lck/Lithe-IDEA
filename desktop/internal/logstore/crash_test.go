@@ -158,3 +158,39 @@ func TestAFailedCrashCaptureIsLogged(t *testing.T) {
 		t.Fatalf("crash_capture_failed = %+v", failed)
 	}
 }
+
+func TestAPluginThatCrashedTheSessionIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	crashes := crashDir(t, dir)
+	line := `{"plugin":"dev.lithe.test.crash","version":"1.2.0","library":"lib/panel.so","cause":11,"offset":4096}` + "\n"
+	// The runtime reports a crash in a call of the application, and nothing about one on a
+	// thread of the plugin's own.
+	writeFile(t, filepath.Join(crashes, crashedSession), line+"SIGSEGV: segmentation violation\nPC=0x1032443c4 m=0 sigcode=2 addr=0x8\n"+
+		"signal arrived during cgo execution\n\ngoroutine 1 gp=0x6c52895c61e0 m=0 mp=0x102ea0740 [syscall, locked to thread]:\n"+
+		"runtime.cgocall(0x102da3b20, 0x6c52896d6000)\n\t/go/src/runtime/cgocall.go:167 +0x44 fp=0x6c52896c5a10 sp=0x6c52896c59d0 pc=0x102d60e04\n"+
+		"main.main()\n\t/src/cmd/lithe/main.go:9 +0x1c\n")
+	writeFile(t, filepath.Join(crashes, killedSession), line)
+
+	s, _, _ := openStore(t, func(o *Options) { o.Dir = dir })
+	s.CaptureCrashes()
+	flush(t, s)
+
+	named := recordsOf(t, s, "app.session.plugin_interrupted")
+	if len(named) != 2 || len(s.PluginCrashes()) != 2 || s.PluginCrashes()[0].Plugin != "dev.lithe.test.crash" {
+		t.Fatalf("plugin_interrupted = %+v, crashes = %+v", named, s.PluginCrashes())
+	}
+	stacks := map[string]string{}
+	for _, record := range named {
+		if record.Fields["plugin"] != "dev.lithe.test.crash" || record.Fields["version"] != "1.2.0" || record.Fields["library"] != "lib/panel.so" ||
+			record.Fields["cause"] != s.PluginCrashes()[0].CauseName() || record.Fields["offset"] != "4096" {
+			t.Errorf("fields = %+v", record.Fields)
+		}
+		stacks[record.Fields["session"]] = record.Fields["stack"]
+	}
+	if stacks["sessions/"+crashedSession] != "main.main main.go:9" || stacks["sessions/"+killedSession] != "" {
+		t.Errorf("stacks = %+v", stacks)
+	}
+	if other := eventCounts(window(t, s, Query{Session: "current"}).Records); other["app.session.previous_interrupted"] != 0 || other["app.session.close_missing"] != 0 {
+		t.Errorf("one crash was logged twice: %v", other)
+	}
+}

@@ -68,9 +68,13 @@ var (
 	// ErrLaunch and ErrEntry classify failures without exposing loader diagnostics.
 	ErrLaunch = errors.New("native library load failed")
 	ErrEntry  = errors.New("missing viva_plugin_open")
-	loadGate  = make(chan struct{}, 1)
-	images    = make(map[string]image)
-	totals    LoaderStats
+	// Mapping is told which library is about to be mapped into this process, and what it
+	// returns gets the unique name of the mapped file, or "" when that failed. Both are called
+	// in one goroutine, for one library at a time. The host sets it before it opens the first.
+	Mapping  = func(Options) (mapped func(file string)) { return func(string) {} }
+	loadGate = make(chan struct{}, 1)
+	images   = make(map[string]image)
+	totals   LoaderStats
 	// Serialized by loadGate. Do not allocate another copy buffer on each hit.
 	copyBuffer [32 << 10]byte
 )
@@ -223,8 +227,10 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	// Only memoize OS loader outcomes after verifying the entire snapshot.
 	// Cancellation, changed sources and transient staging errors are not hits.
 	totals.LoadAttempts++
+	loaded := Mapping(o)
 	handle, err := openLibrary(snapshot.Name())
 	if err != nil {
+		loaded("")
 		images[o.SHA256] = image{err: ErrLaunch}
 		return m, fmt.Errorf("%w: %w", ErrLaunch, err)
 	}
@@ -232,6 +238,7 @@ func load(ctx context.Context, o Options) (m module, err error) {
 	totals.Mappings++
 	totals.MappedFileBytes += n
 	m.handle, m.snapshot = handle, filepath.Base(snapshot.Name())
+	loaded(m.snapshot)
 	m.open, err = symbol(handle, "viva_plugin_open")
 	if err != nil || m.open == 0 {
 		images[o.SHA256] = image{err: ErrEntry}

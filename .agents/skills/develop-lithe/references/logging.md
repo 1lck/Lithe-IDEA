@@ -142,6 +142,7 @@ if errors.Is(err, app.ErrCanceled) {
 | 链接进 Core 的辅助 crate | 本 crate 的 `failure_log` 模块，sink 由 Core 的 `runtime::helper_failures::install()` 注入；规则见 Core README |
 | 被恢复的 panic：Viva 回调、Core 调进 Go 的回调（唤醒、请求的事件观察者） | `Store.RecordPanic` 记 `app.runtime.panic_interrupted`，边界写成 `viva:<位置>` 或 `core:<回调>`。它不加锁，可在任何线程、关闭途中调用：Viva 经工作台安装的 `app.SetFaultHandler`，Core 回调经 `WatchCoreEvents` 的 `recovered` |
 | 没有被恢复的致命崩溃、被强制退出的会话 | `CaptureCrashes` 让 Go runtime 把崩溃报告写进本会话的崩溃文件；下次启动记 `app.session.previous_interrupted` 或 `app.session.close_missing` |
+| 进程内的原生插件库造成的崩溃 | `crashorigin` 在崩溃时把插件 ID、版本、库、信号或异常码、库内偏移写进同一个崩溃文件；下次启动只记 `app.session.plugin_interrupted`，不再记上一行的事件，并弹通知点名插件。插件库必须经 `nativeplugin` 加载，它的 `Mapping` 钩子负责登记，绕过它的库崩溃时查不出归属 |
 
 规则：
 
