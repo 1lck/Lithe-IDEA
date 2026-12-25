@@ -33,6 +33,7 @@ type markdownEditing struct {
 	view                    *editorview.View
 	revision, anchor, caret int
 	slash                   bool
+	slashPending            bool
 	menuVisible             bool
 	trigger                 int
 	selected                string
@@ -124,6 +125,7 @@ func (a *App) startMarkdownEdit(d *document, action string, trigger int) {
 	s.revision, s.anchor, s.caret = d.view.Revision(), anchor, caret
 	s.request, s.items, s.menuVisible = req, nil, false
 	s.slash, s.trigger = action == "slash", trigger
+	s.slashPending = s.slash
 	if s.slash && s.request.bareSlash {
 		s.selected = ""
 		s.hovered = ""
@@ -151,10 +153,12 @@ func (a *App) markdownText(d *document, event app.TextEvent, composing bool, anc
 
 func (a *App) markdownKey(d *document, e gfx.KeyEvent) bool {
 	s := a.markdownEditing
-	if !s.current(d) || !s.menuVisible || e.Release || d.view.IsComposing() || !editableMarkdown(d) {
+	if !s.current(d) || e.Release || e.Modifiers != 0 || d.view.IsComposing() || !editableMarkdown(d) {
 		return false
 	}
-	if e.Modifiers != 0 {
+	// Escape can cancel a query before its first frame, including the bare
+	// slash delay. Completed hidden or empty results own no keys.
+	if !s.menuVisible && !(s.slashPending && e.Key == gfx.KeyEscape) {
 		return false
 	}
 	switch e.Key {
@@ -258,6 +262,7 @@ func (a *App) markdownPopup() {
 	}
 	ui.Effect(s.effect, s.request)
 	if edits, err, ready := s.effect.Take(); ready {
+		s.slashPending = false
 		if err != nil {
 			a.markdownEditFailed(err)
 			return

@@ -128,6 +128,26 @@ func TestMarkdownSlashVisibility(t *testing.T) {
 	}
 }
 
+func TestMarkdownSlashEscapeBeforeResults(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	d := openMarkdown(t, h, "/\n")
+	h.click(center(editorRect(h, d)))
+	d.view.SetSelection(1, 1)
+	// Dispatch before the next frame starts the effect, without racing its timer.
+	h.app.startMarkdownEdit(d, "slash", 0)
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown, gfx.KeyEnter} {
+		if h.app.markdownKey(d, gfx.KeyEvent{Key: key}) {
+			t.Fatalf("pending query consumed %v", key)
+		}
+	}
+	if !h.app.markdownKey(d, gfx.KeyEvent{Key: gfx.KeyEscape}) || h.app.markdownEditing != nil {
+		t.Fatal("Escape did not cancel the pending query")
+	}
+	if d.view.TextSnapshot().String() != "/\n" || h.app.markdownKey(d, gfx.KeyEvent{Key: gfx.KeyEscape}) {
+		t.Fatal("dismissed query changed the source or consumed another Escape")
+	}
+}
+
 func TestMarkdownSlashNoMatchPassesEscape(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	d := openMarkdown(t, h, "\n")
