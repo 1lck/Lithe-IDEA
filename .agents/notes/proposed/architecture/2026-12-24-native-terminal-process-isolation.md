@@ -32,13 +32,13 @@ Lithe 进程                                    辅助进程（每个标签一�
 ```
 
 - **接入点是 `termview.Terminal`。** 工作台只认这个接口，不知道插件在哪个进程。画网格、接按键和输入法都用 Viva 现有的 Go 公开接口，不改 Viva。
-- **辅助进程就是 Lithe 主程序自身。** Lithe 带着一个专用参数再启动自己，`terminal_process.c` 里的 C 构造函数在 Go 运行时启动之前接管进程，不再返回。所以不多带一个程序，签名、公证和 entitlement 都不变，也不会遇到两个 Go 运行时的信号冲突。123 MB 的主程序这样启动只占 1.9 MB，耗时 5 毫秒。
+- **辅助进程就是 Lithe 主程序自身。** Lithe 带着一个专用参数再启动自己，`surfaces.c` 里的 C 构造函数在 Go 运行时启动之前接管进程，不再返回。所以不多带一个程序，签名、公证和 entitlement 都不变，也不会遇到两个 Go 运行时的信号冲突。123 MB 的主程序这样启动只占 1.9 MB，耗时 5 毫秒。
 - **安装校验和授权不变。** 每次启动都由 Lithe 重新核对摘要，把核对过的库复制成私有文件交给辅助进程，加载后立即删除。Windows 不允许删除加载中的库，所以等辅助进程结束后再删；Lithe 先退出时这份文件会留下，以后启动时清理超过一小时的。
 - **没有辅助进程池，也不预先启动。** 打开标签时启动，关闭标签时结束，动态库随之真正卸载。
 
 ### 三个平台的差别
 
-协议、绘制、恢复和睡眠只有一份代码。系统差别集中在 `terminal_process_unix.*` 和 `terminal_process_windows.*`：
+协议、绘制、恢复和睡眠只有一份代码。启动、收发消息、超时和崩溃后换进程是[所有原生界面共用的](2026-12-24-native-plugin-dual-execution.md)，在 `process*` 文件里。系统差别集中在 `process_unix.*` 和 `process_windows.*`：
 
 | | macOS | Linux | Windows |
 | --- | --- | --- | --- |
@@ -118,9 +118,9 @@ Lithe 按发送顺序记下决定插件状态的消息：外观、尺寸、开�
 ### 正确做法
 
 - 新增终端能力时，先决定它走帧、输入还是控制消息，再给出超时和上限。改消息格式时递增 `PROC_VERSION`，它能发现运行期间被更新替换的主程序。
-- 升级 Viva 后由 `TestTerminalProcessLayout` 核对 `terminal_process_viva.h` 与真实头文件是否一致。
+- 升级 Viva 后由 `TestTerminalProcessLayout` 核对 `process_viva.h` 与真实头文件是否一致。
 - 测试用合成插件制造崩溃、死循环和损坏的帧，不依赖具体的终端插件。
-- 新的系统调用只放进上面两组平台文件，通过 `terminal_process_local.h` 里的 `proc_*` 函数使用。
+- 新的系统调用只放进上面两组平台文件，通过 `process_local.h` 里的 `proc_*` 函数使用。
 
 ### 不要这样做
 

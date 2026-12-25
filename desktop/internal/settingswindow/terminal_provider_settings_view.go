@@ -519,7 +519,7 @@ func (w *window) terminalPage() {
 	ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		viewErr = h.session.View()
 	})
-	if restarted, ok := errors.AsType[*nativeplugin.TerminalRestartedError](viewErr); ok {
+	if restarted, ok := errors.AsType[*nativeplugin.RestartedError](viewErr); ok {
 		reportSettingsError(w.ctrl.opts, terminalSettingsOperation, restarted)
 		viewErr = nil
 	}

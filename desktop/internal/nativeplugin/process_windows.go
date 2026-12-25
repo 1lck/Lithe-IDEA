@@ -17,24 +17,24 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// startTerminalCommand starts the process with one end of a named pipe and returns the
+// startProcessCommand starts the process with one end of a named pipe and returns the
 // other. An anonymous pipe has one direction and cannot be waited for with a limit.
-func startTerminalCommand(executable, argument string) (command *exec.Cmd, channel io.ReadWriteCloser, err error) {
-	job, err := terminalJob()
+func startProcessCommand(executable, argument string) (command *exec.Cmd, channel io.ReadWriteCloser, err error) {
+	job, err := processJob()
 	if err != nil {
 		return nil, nil, err
 	}
-	name, err := windows.UTF16PtrFromString(`\\.\pipe\lithe-terminal-` + rand.Text())
+	name, err := windows.UTF16PtrFromString(`\\.\pipe\lithe-plugin-` + rand.Text())
 	if err != nil {
 		return nil, nil, err
 	}
 	// The one instance is taken below, so nobody else can connect to it.
 	ours, err := windows.CreateNamedPipe(name, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED|windows.FILE_FLAG_FIRST_PIPE_INSTANCE,
-		windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, procChannelRoom, procChannelRoom, 0, nil)
+		windows.PIPE_TYPE_BYTE|windows.PIPE_REJECT_REMOTE_CLIENTS, 1, processChannelRoom, processChannelRoom, 0, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	pipe := os.NewFile(uintptr(ours), "terminal")
+	pipe := os.NewFile(uintptr(ours), "plugin")
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, pipe.Close())
@@ -59,7 +59,7 @@ func startTerminalCommand(executable, argument string) (command *exec.Cmd, chann
 	if err := errors.Join(command.Process.WithHandle(func(process uintptr) {
 		assigned = windows.AssignProcessToJobObject(job, windows.Handle(process))
 	}), assigned); err != nil {
-		err = fmt.Errorf("nativeplugin: the terminal process has no job: %w", err)
+		err = fmt.Errorf("nativeplugin: the plugin's process has no job: %w", err)
 		return nil, nil, errors.Join(err, command.Process.Kill(), waitKilled(command))
 	}
 	return command, pipe, nil
@@ -70,12 +70,12 @@ func waitKilled(command *exec.Cmd) error {
 	if _, ok := errors.AsType[*exec.ExitError](command.Wait()); ok {
 		return nil
 	}
-	return errors.New("nativeplugin: a killed terminal process ended by itself")
+	return errors.New("nativeplugin: a killed plugin process ended by itself")
 }
 
-// terminalJob ends every terminal process with the desktop, even one whose library is
+// processJob ends every plugin process with the desktop, even one whose library is
 // stuck: the system closes the only handle of the job then.
-var terminalJob = sync.OnceValues(func() (windows.Handle, error) {
+var processJob = sync.OnceValues(func() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
@@ -88,5 +88,5 @@ var terminalJob = sync.OnceValues(func() (windows.Handle, error) {
 	return job, nil
 })
 
-// terminalEnd names the exception that ended the process, which is its exit code.
-func terminalEnd(state *os.ProcessState) string { return state.String() }
+// processEnd names the exception that ended the process, which is its exit code.
+func processEnd(state *os.ProcessState) string { return state.String() }

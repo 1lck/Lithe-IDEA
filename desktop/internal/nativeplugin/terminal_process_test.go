@@ -126,7 +126,7 @@ func (s *processTerminal) until(what string, done func() bool) {
 	defer limit.Stop()
 	for {
 		err := s.Pump(TerminalReadable, 1000)
-		if restarted, ok := errors.AsType[*TerminalRestartedError](err); ok {
+		if restarted, ok := errors.AsType[*RestartedError](err); ok {
 			s.t.Log(restarted)
 			s.restarts++
 		} else if err != nil {
@@ -187,6 +187,7 @@ func TestTerminalProcess(t *testing.T) {
 		t.Fatal("wrong features")
 	}
 
+	s.show("\n*", "0;") // Viva's own way to ask for a drawing works too
 	s.output = []byte("?")
 	s.until("the answer to the program", func() bool { return s.typed == "answer" })
 	if !s.keyEvent(gfx.KeyEvent{Text: "k"}).Handled || s.keyEvent(gfx.KeyEvent{}).Handled {
@@ -294,7 +295,7 @@ func TestTerminalProcessCrash(t *testing.T) {
 func TestTerminalProcessCrashIsNoAppCrash(t *testing.T) {
 	s := startProcessTerminal(t)
 	for _, tc := range []struct{ key, end string }{{fixtureSegfault, segfaultEnd}, {fixtureAbort, abortEnd}, {fixtureOverflow, overflowEnd}} {
-		s.crashes, s.err = terminalCrashes{}, nil
+		s.crashes, s.err = processCrashes{}, nil
 		link, last := s.link, s.frame
 		s.keyEvent(gfx.KeyEvent{Text: tc.key})
 		s.until("the picture of a new process", func() bool { return s.frame != last })
@@ -307,22 +308,22 @@ func TestTerminalProcessCrashIsNoAppCrash(t *testing.T) {
 
 func TestTerminalProcessKeepsCrashing(t *testing.T) {
 	s := startProcessTerminal(t)
-	for range terminalMaxCrashes - 1 {
+	for range processMaxCrashes - 1 {
 		last := s.frame
 		s.keyEvent(gfx.KeyEvent{Text: fixtureKill})
 		s.until("the picture of a new process", func() bool { return s.frame != last })
 	}
 	s.keyEvent(gfx.KeyEvent{Text: fixtureKill})
 	s.until("the end of the terminal", func() bool { return s.err != nil })
-	if !strings.Contains(s.err.Error(), "keeps ending") || s.restarts != terminalMaxCrashes-1 {
+	if !strings.Contains(s.err.Error(), "keeps ending") || s.restarts != processMaxCrashes-1 {
 		t.Fatalf("%v after %d restarts", s.err, s.restarts)
 	}
 	checkTerminal(t, s.Close())
 }
 
 func TestTerminalProcessHang(t *testing.T) {
-	defer func(limit time.Duration) { terminalHangLimit = limit }(terminalHangLimit)
-	terminalHangLimit = 2 * time.Second
+	defer func(limit time.Duration) { processHangLimit = limit }(processHangLimit)
+	processHangLimit = 2 * time.Second
 	s := startProcessTerminal(t)
 	s.show("before", "before")
 	stuck := s.link
@@ -330,11 +331,11 @@ func TestTerminalProcessHang(t *testing.T) {
 	s.keyEvent(gfx.KeyEvent{Text: fixtureHang})
 	s.keyEvent(gfx.KeyEvent{Text: "lost"})
 	checkTerminal(t, s.Configure(json.RawMessage(`{}`)))
-	if took := time.Since(begin); took > terminalHangLimit/2 {
+	if took := time.Since(begin); took > processHangLimit/2 {
 		t.Fatalf("a stuck library held up the UI thread for %v", took)
 	}
 	s.until("a new process", func() bool { return s.restarts == 1 && s.link != nil })
-	if waitClosed(t, "the stuck process to end", stuck.dead); !errors.Is(stuck.err, errTerminalStuck) {
+	if waitClosed(t, "the stuck process to end", stuck.dead); !errors.Is(stuck.err, errProcessStuck) {
 		t.Fatal(stuck.err)
 	}
 	s.show("more", "beforemore")
@@ -441,15 +442,15 @@ func TestTerminalProcessFrameMessage(t *testing.T) {
 			broken := slices.Clone(message)
 			broken[at] = b
 			_, err := decodeTerminalFrame(broken, nil)
-			if err != nil && !errors.Is(err, errTerminalMessage) {
+			if err != nil && !errors.Is(err, errProcessMessage) {
 				t.Fatal(err)
 			}
 		}
 	}
-	link := &terminalLink{wake: func() {}, images: map[uint64]gfx.Bitmap{}, hang: time.AfterFunc(time.Hour, func() {})}
+	link := &terminalLink{wake: func() {}, receive: terminalSurface.receiver(), hang: time.AfterFunc(time.Hour, func() {})}
 	defer link.hang.Stop()
 	for kind := range uint32(256) {
-		if err := link.receive(kind, 0, 0, []byte{1}); err == nil && kind != procInput && kind != procEvent && kind != procFailed {
+		if err := link.dispatch(kind, 0, 0, []byte{1}); err == nil && kind != procInput && kind != procEvent && kind != procFailed {
 			t.Errorf("message %d with one byte was accepted", kind)
 		}
 	}

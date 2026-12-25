@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/vivaui/viva/window"
 )
 
 // How long nothing has to happen in a hidden terminal before it sleeps. Tests
@@ -43,7 +41,7 @@ func (p *terminalProcess) stir() {
 		return
 	}
 	if s.timer == nil {
-		wake := p.options.Wake
+		wake := p.wake
 		s.timer = time.AfterFunc(terminalSleepAfter, func() {
 			s.due.Store(true)
 			wake()
@@ -61,7 +59,7 @@ func (p *terminalProcess) touched(moved, typed bool) {
 
 // doze first asks for the text of the terminal, which may be wanted while it sleeps,
 // and lets the process go once the answer is there and still nothing happened.
-func (p *terminalProcess) doze(answer *terminalAnswer) {
+func (p *terminalProcess) doze(answer *processAnswer) {
 	s := &p.sleep
 	if s.held || p.log.cut || len(p.input) > 0 || len(p.events) > 0 {
 		s.parting = false
@@ -70,10 +68,11 @@ func (p *terminalProcess) doze(answer *terminalAnswer) {
 	retains := p.Features()&TerminalRetainedText != 0
 	if s.due.Swap(false) {
 		s.parting = true
+		parted := func(box *terminalInbox, answer processAnswer) { box.parted = &answer }
 		if retains {
-			p.link.part(procSnapshot, appendWords(nil, TerminalMaxTextBytes))
+			p.link.expect(parted, procSnapshot, appendWords(nil, TerminalMaxTextBytes))
 		} else {
-			p.link.part(procSync)
+			p.link.expect(parted, procSync)
 		}
 		return
 	}
@@ -87,16 +86,15 @@ func (p *terminalProcess) doze(answer *terminalAnswer) {
 		}
 		s.text = packTerminalBytes(answer.body)
 	}
-	p.link.close()
-	p.link = nil
+	p.drop()
 	p.cells = nil
-	p.text = window.TextState{}
 	s.asleep = true
 }
 
 func (p *terminalProcess) rouse() {
 	if p.sleep.asleep {
 		p.sleep.asleep = false
+		p.forget()
 		p.replace()
 	}
 }

@@ -3,75 +3,12 @@
 package nativeplugin
 
 import (
-	"encoding/binary"
-	"errors"
-	"math"
 	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
-
-var errTerminalMessage = errors.New("nativeplugin: the terminal process sent an invalid message")
-
-// wireReader reads the numbers of a message. Reading past the end yields zeros and
-// marks the message bad, so callers check once.
-type wireReader struct {
-	data []byte
-	at   int
-	bad  bool
-}
-
-func (r *wireReader) take(n int) []byte {
-	if n < 0 || n > len(r.data)-r.at {
-		r.bad, r.at = true, len(r.data)
-		return nil
-	}
-	r.at += n
-	return r.data[r.at-n : r.at]
-}
-
-func (r *wireReader) u32() uint32 {
-	if b := r.take(4); b != nil {
-		return binary.NativeEndian.Uint32(b)
-	}
-	return 0
-}
-
-func (r *wireReader) u64() uint64 {
-	if b := r.take(8); b != nil {
-		return binary.NativeEndian.Uint64(b)
-	}
-	return 0
-}
-
-func (r *wireReader) f32() float32 {
-	f := math.Float32frombits(r.u32())
-	if math.IsNaN(float64(f)) || math.IsInf(float64(f), 0) {
-		r.bad = true
-		return 0
-	}
-	return f
-}
-
-func (r *wireReader) rest() []byte { return r.take(len(r.data) - r.at) }
-
-func (r *wireReader) rect() gfx.Rect {
-	rect := gfx.Rect{X: r.f32(), Y: r.f32(), Width: r.f32(), Height: r.f32()}
-	if !(rect.Width >= 0 && rect.Width <= 1e6 && rect.Height >= 0 && rect.Height <= 1e6) {
-		r.bad = true
-	}
-	return rect
-}
-
-func (r *wireReader) color() gfx.Color {
-	b := r.take(4)
-	if b == nil {
-		return gfx.Color{}
-	}
-	return gfx.RGBA(b[0], b[1], b[2], float32(b[3])/255)
-}
 
 // terminalFrame is one finished picture of a terminal. It stays on screen until the
 // next one, also while the process is slow, stuck or being replaced.
@@ -132,7 +69,7 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 	f.role, f.cursor = gfx.Role(role), gfx.PointerCursor(cursor)
 	f.label = str(label)
 	if r.bad || f.role != gfx.RoleTerminal || cursor > terminalMaxCursor || int(count) > len(data)/4 {
-		return nil, errTerminalMessage
+		return nil, errProcessMessage
 	}
 	f.paint = make([]terminalPaint, 0, count)
 	depth := 0
@@ -153,7 +90,7 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 			size, cell, face := r.f32(), r.f32(), r.u32()
 			lines, runs := r.u32(), r.u32()
 			if r.bad || !(size > 0 && size <= 512) || !(cell > 0 && cell <= 1e6) || !validMonoFace(face) || lines > 4096 || runs > 32768 {
-				return nil, errTerminalMessage
+				return nil, errProcessMessage
 			}
 			p.style, p.cell = gfx.TextStyle{Size: size, Mono: true, MonoFace: gfx.MonoFace(face)}, cell
 			p.lines = make([]terminalLine, lines)
@@ -164,7 +101,7 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 				length, n := r.u32(), r.u32()
 				line.text = str(length)
 				if r.bad || int(n) > len(all) {
-					return nil, errTerminalMessage
+					return nil, errProcessMessage
 				}
 				if items[line.item] {
 					line.item = 0 // an identity names one line of a frame
@@ -172,22 +109,22 @@ func decodeTerminalFrame(data []byte, images map[uint64]gfx.Bitmap) (*terminalFr
 				items[line.item] = true
 				line.runs, all = all[:n:n], all[n:]
 				if !r.runs(line, cell) {
-					return nil, errTerminalMessage
+					return nil, errProcessMessage
 				}
 			}
 			if len(all) != 0 {
-				return nil, errTerminalMessage
+				return nil, errProcessMessage
 			}
 		default:
-			return nil, errTerminalMessage
+			return nil, errProcessMessage
 		}
 		if r.bad || depth < 0 {
-			return nil, errTerminalMessage
+			return nil, errProcessMessage
 		}
 		f.paint = append(f.paint, p)
 	}
 	if depth != 0 || r.at != len(data) {
-		return nil, errTerminalMessage
+		return nil, errProcessMessage
 	}
 	return f, nil
 }

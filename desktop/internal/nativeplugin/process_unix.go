@@ -2,7 +2,7 @@
 
 package nativeplugin
 
-// #include "terminal_process.h"
+// #include "process.h"
 import "C"
 
 import (
@@ -17,8 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// startTerminalCommand starts the process with one end of a socket pair and returns the other.
-func startTerminalCommand(executable, argument string) (*exec.Cmd, io.ReadWriteCloser, error) {
+// startProcessCommand starts the process with one end of a socket pair and returns the other.
+func startProcessCommand(executable, argument string) (*exec.Cmd, io.ReadWriteCloser, error) {
 	// As in os.Pipe: no process started meanwhile may inherit the descriptors.
 	syscall.ForkLock.RLock()
 	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
@@ -30,10 +30,10 @@ func startTerminalCommand(executable, argument string) (*exec.Cmd, io.ReadWriteC
 	if err != nil {
 		return nil, nil, err
 	}
-	ours, theirs := os.NewFile(uintptr(pair[0]), "terminal"), os.NewFile(uintptr(pair[1]), "terminal")
+	ours, theirs := os.NewFile(uintptr(pair[0]), "plugin"), os.NewFile(uintptr(pair[1]), "plugin")
 	for _, fd := range pair {
 		for _, option := range []int{unix.SO_SNDBUF, unix.SO_RCVBUF} {
-			err = errors.Join(err, unix.SetsockoptInt(fd, unix.SOL_SOCKET, option, procChannelRoom))
+			err = errors.Join(err, unix.SetsockoptInt(fd, unix.SOL_SOCKET, option, processChannelRoom))
 		}
 	}
 	socket, connErr := net.FileConn(ours)
@@ -54,7 +54,7 @@ func startTerminalCommand(executable, argument string) (*exec.Cmd, io.ReadWriteC
 	return command, socket, nil
 }
 
-func terminalEnd(state *os.ProcessState) string {
+func processEnd(state *os.ProcessState) string {
 	if code := state.ExitCode(); code > C.PROC_CRASHED {
 		return "signal: " + syscall.Signal(code-C.PROC_CRASHED).String()
 	}
