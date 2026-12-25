@@ -688,6 +688,9 @@ func readPiFamilySettings(tail, head []byte) core.AgentSettings {
 		}
 		return out.Title == ""
 	})
+	// The folder is in the file's first lines only. Taking it from there lets the
+	// pass over the end stop as soon as it knows the rest.
+	out.Cwd = piFamilyCwd(head)
 	effortKnown := false
 	contextKnown := false
 
@@ -795,6 +798,20 @@ func readPiFamilySettings(tail, head []byte) core.AgentSettings {
 		out.Model = headModel
 	}
 	return out
+}
+
+func piFamilyCwd(head []byte) string {
+	for range 8 {
+		line, rest, _ := bytes.Cut(head, []byte{'\n'})
+		if bytes.Contains(line, []byte(`"session"`)) {
+			var e map[string]any
+			if json.Unmarshal(line, &e) == nil && strField(e, "type") == "session" {
+				return strField(e, "cwd")
+			}
+		}
+		head = rest
+	}
+	return ""
 }
 
 func findPiFamilyTranscript(sessionID, cwd string, roots []string) string {
