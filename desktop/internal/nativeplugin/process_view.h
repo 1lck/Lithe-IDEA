@@ -10,6 +10,7 @@ enum {
      * lengths of surface, locale and editor title; the strings. */
     PROC_COMPLETE = PROC_OWN, /* u64 request, u32 status, the result. One for every PROC_INVOKE, also a cancelled one */
     PROC_FIND_VIEW,           /* with an id: the reply has the hook's status */
+    PROC_NOTIFY,              /* u32 topic length, topic bytes, payload bytes */
     /* From the process. */
     PROC_INVOKE = 64,         /* u64 request, u32 length of the function, the function, the parameters */
     PROC_CANCEL               /* u64 request */
@@ -17,7 +18,7 @@ enum {
 
 /* Why PROC_OPEN failed, after those every surface has; and what its reply offers. */
 enum { PROC_NOT_BOUND = 64, PROC_NO_TITLE };
-enum { PROC_CAN_FIND = 1 };
+enum { PROC_CAN_FIND = 1, PROC_CAN_NOTIFY = 2 };
 
 extern const ProcSurface proc_view;
 
