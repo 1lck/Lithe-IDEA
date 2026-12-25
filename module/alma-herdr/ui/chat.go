@@ -65,9 +65,8 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 	if a.narrow() {
 		pad = 12
 	}
-	rail := a.railShown(page)
+	rail := a.buildRail(ps, sess, page)
 	if rail {
-		a.buildRail(ps, sess, page)
 		pad = 34 // so that no message is under the marks
 	}
 	contentW := min(max(a.chatWidth-2*pad, 200), 780)
@@ -202,9 +201,23 @@ func (a *App) renderToBottom(p theme.Palette, ps *paneState, working bool) {
 			}
 		})
 		if b.Clicked() {
-			ps.scrollToEnd, ps.settleFrames = true, 3
+			ps.toEnd()
 		}
 	})
+}
+
+// A chat shows its last recentItems items, and more once the reader goes back.
+// Up to keptItems of them stay when they return to the end; drawing all of a long
+// conversation over and over takes too much.
+const recentItems, keptItems = 80, 1000
+
+// toEnd shows the newest message, and those that follow.
+func (ps *paneState) toEnd() {
+	ps.rail.letGo()
+	ps.scrollToEnd, ps.settleFrames = true, 3
+	if ps.chatLimit > keptItems {
+		ps.chatLimit = recentItems
+	}
 }
 
 // unfolded reports whether the user unfolded key; def is for one they did not

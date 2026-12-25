@@ -211,7 +211,7 @@ func (a *App) submit(sess core.Session, ps *paneState, interrupt bool) {
 	}, func(err error) {
 		ps.stopAt = time.Time{}
 		if err == nil {
-			ps.scrollToEnd = true
+			ps.toEnd()
 			return
 		}
 		// Back into the box, before what was typed since.
@@ -233,7 +233,7 @@ func (a *App) send(sess core.Session, ps *paneState, msg string) bool {
 		return false
 	}
 	ps.failure = ""
-	ps.scrollToEnd, ps.settleFrames = true, 3
+	ps.toEnd()
 	return true
 }
 

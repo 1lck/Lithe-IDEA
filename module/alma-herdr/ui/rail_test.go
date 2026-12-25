@@ -15,9 +15,15 @@ import (
 )
 
 // pagedBackend reads a conversation back ten items at a time.
-type pagedBackend struct{ *scriptedBackend }
+type pagedBackend struct {
+	*scriptedBackend
+	gate chan struct{} // reading back waits for it, where there is one
+}
 
 func (b pagedBackend) LoadOlder(string, int, int) core.ChatPage {
+	if b.gate != nil {
+		<-b.gate
+	}
 	b.loaded = max(0, b.loaded-10)
 	return core.ChatPage{}
 }
@@ -26,7 +32,7 @@ func (b pagedBackend) Turns(string) []core.ChatTurn { return transcript.AddTurns
 
 func openPaged(t testing.TB, messages, loaded int) (*App, pagedBackend, *headless.Session) {
 	t.Helper()
-	b := pagedBackend{&scriptedBackend{DemoStore: NewDemoStore(), loaded: messages - loaded,
+	b := pagedBackend{scriptedBackend: &scriptedBackend{DemoStore: NewDemoStore(), loaded: messages - loaded,
 		session: core.Session{ID: "s1", WorkspaceID: "ws", Title: "A conversation", Agent: core.AgentClaude, Status: core.StatusIdle, Attached: true}}}
 	for i := range messages {
 		it := message(i)
@@ -85,6 +91,7 @@ func TestJoinTurns(t *testing.T) {
 		{"amid a turn", turns("a", "b", "c", "d"), turns("reply", "c", "d"), true, "a b c d", 2, true},
 		{"a turn longer than what is shown", turns("a", "b"), turns("reply"), true, "a b", 2, false},
 		{"what came before any message", turns("reply", "b"), turns("reply", "b"), true, "reply b", 0, true},
+		{"only the steps of a turn", turns("a", "b"), nil, false, "a b", 2, true},
 		{"another conversation", turns("x", "y"), turns("c", "d"), false, "c d", 0, false},
 	} {
 		got, read, known := joinTurns(c.all, c.shown, c.lead)
@@ -141,7 +148,16 @@ func TestTheRailGoesToTurns(t *testing.T) {
 		t.Fatalf("%d marks, read from turn %d", n, ps.rail.read)
 	}
 
+	// The way back to the end leaves the turn, and what was read for it.
+	ps.chatLimit = 5000
+	click(t, sess, "Scroll to bottom")
+	settle(t, sess)
+	if got := ps.rail.current(ps); got != 29 || ps.chatLimit != recentItems || !ps.scrollToEnd {
+		t.Fatalf("back at the end, turn %d is in view of %d items, and following: %v", got, ps.chatLimit, ps.scrollToEnd)
+	}
+
 	// Scrolling takes over from there.
+	click(t, sess, "message-044")
 	if err := sess.Scroll(gfx.ScrollEvent{X: 700, Y: 300, DeltaY: -1e6, Precise: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +175,46 @@ func labelY(sess *headless.Session, text string) float32 {
 		}
 	}
 	return -1
+}
+
+// TestATurnFromTheEnd reads back while the chat still follows its end, and where
+// the newest items are nothing but the steps of a turn.
+func TestATurnFromTheEnd(t *testing.T) {
+	for _, steps := range []int{0, 100} {
+		b := pagedBackend{gate: make(chan struct{}), scriptedBackend: &scriptedBackend{DemoStore: NewDemoStore(),
+			session: core.Session{ID: "s1", WorkspaceID: "ws", Title: "A conversation", Agent: core.AgentCodex, Status: core.StatusIdle, Attached: true}}}
+		for i := range 40 {
+			b.items = append(b.items, message(i))
+		}
+		for i := range steps {
+			b.items = append(b.items, core.ChatItem{ID: fmt.Sprint("step", i), Kind: core.ItemTool, Tool: &core.ToolCall{Name: "Read"}})
+		}
+		b.loaded = len(b.items) - 20
+		a := New(Options{Backend: b, Mode: theme.ModeLight})
+		sess, err := headless.Open(a.Config(), nil, headless.Options{Scale: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, sess)
+		await(t, sess, "all the turns", func() bool { return len(railMarks(sess)) == 20 })
+		if err := sess.ClickLabel("message-006"); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 { // the chat is drawn while it reads
+			if err := sess.Frame(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		close(b.gate)
+		ps := a.pane("s1")
+		await(t, sess, "the message", func() bool { return ps.rail.going == "" && !ps.rail.glides && labelY(sess, "message-006") > 0 })
+		settle(t, sess)
+		if at := labelY(sess, "message-006"); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
+			t.Errorf("%d steps: message-006 is at %v, not at the top", steps, at)
+		}
+		sess.Close()
+		a.Close()
+	}
 }
 
 func TestTheRailShowsWhatATurnIsAbout(t *testing.T) {

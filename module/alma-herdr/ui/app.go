@@ -118,7 +118,7 @@ type paneState struct {
 
 func newPaneState(sessionID string) *paneState {
 	ps := &paneState{
-		chatLimit:     80,
+		chatLimit:     recentItems,
 		scrollToEnd:   true,
 		folds:         make(map[string]bool),
 		markdown:      make(map[string]*uimarkdown.State),
@@ -130,6 +130,7 @@ func newPaneState(sessionID string) *paneState {
 		// The end that was asked for is reported as well, once it is known where
 		// that is; no one scrolled then.
 		if ps.followed && offset >= ps.scroller.ContentHeight()-ps.scroller.ViewportHeight()-1 {
+			ps.scroller.Offset = min(ps.scroller.Offset, offset)
 			return
 		}
 		ps.rail.letGo()

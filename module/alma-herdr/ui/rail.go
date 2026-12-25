@@ -31,7 +31,7 @@ const (
 	railGlide   = 240 * time.Millisecond
 	railCard    = 260
 	railPages   = 40 // how far back a click reads for its turn
-	railAfter   = 5  // messages, before there is a rail
+	railAfter   = 5  // messages, before there is a rail; a turn counts for two
 	railAbove   = 13 // left over a message that was gone to
 )
 
@@ -39,6 +39,8 @@ const (
 type railState struct {
 	older []core.ChatTurn // the whole conversation's, once asked for
 	asked string          // what was shown when they were
+	built bool            // turns is made, and shown decided
+	shown bool
 	turns []railTurn
 	of    uint64 // the items the turns are made of, see paneState.blocksOf
 	from  int    // how many of older they are made of
@@ -87,7 +89,7 @@ func (r *railState) index(id string) int {
 // begins amid a turn.
 func joinTurns(all, shown []core.ChatTurn, lead bool) (turns []core.ChatTurn, read int, known bool) {
 	if len(shown) == 0 {
-		return nil, 0, true
+		return all, len(all), len(all) > 0 // all that is shown are the steps of a turn
 	}
 	find := func(id string) int { return slices.IndexFunc(all, func(t core.ChatTurn) bool { return t.ID == id }) }
 	if at := find(shown[0].ID); at >= 0 {
@@ -104,20 +106,29 @@ func joinTurns(all, shown []core.ChatTurn, lead bool) (turns []core.ChatTurn, re
 	return shown, 0, false
 }
 
-// buildRail brings the turns up to date with the items shown.
-func (a *App) buildRail(ps *paneState, sess core.Session, page core.ChatPage) {
+// buildRail brings the turns up to date with the items shown, and reports whether
+// there is a rail: where there is room, and enough to go through.
+func (a *App) buildRail(ps *paneState, sess core.Session, page core.ChatPage) bool {
 	r := &ps.rail
-	if r.turns != nil && r.of == ps.blocksOf && r.from == len(r.older) {
-		return
+	if a.narrow() {
+		return false
 	}
-	r.of, r.from = ps.blocksOf, len(r.older)
+	if r.built && r.of == ps.blocksOf && r.from == len(r.older) {
+		return r.shown
+	}
+	r.built, r.of, r.from = true, ps.blocksOf, len(r.older)
 	shown := transcript.AddTurns(nil, page.Items)
-	first := slices.IndexFunc(page.Items, func(it core.ChatItem) bool {
-		return !it.Queued && (it.Kind == core.ItemUser || it.Kind == core.ItemAssistant)
-	})
-	r.lead = first >= 0 && page.Items[first].Kind == core.ItemAssistant
+	messages := 0
+	r.lead = false
+	for _, it := range page.Items {
+		if !it.Queued && (it.Kind == core.ItemUser || it.Kind == core.ItemAssistant) {
+			r.lead = r.lead || messages == 0 && it.Kind == core.ItemAssistant
+			messages++
+		}
+	}
 	turns, read, known := joinTurns(r.older, shown, r.lead)
 	r.read = read
+	r.shown = len(turns) > 1 && messages+2*read > railAfter
 	r.turns = make([]railTurn, len(turns))
 	shortest, longest := 0, 1
 	for i, t := range turns {
@@ -137,32 +148,20 @@ func (a *App) buildRail(ps *paneState, sess core.Session, page core.ChatPage) {
 	lister, ok := a.backend.(interface {
 		Turns(sessionID string) []core.ChatTurn
 	})
-	if !ok || known || !page.HasOlder || r.asked == shown[0].ID {
-		return
+	asked := "steps"
+	if len(shown) > 0 {
+		asked = shown[0].ID
 	}
-	r.asked = shown[0].ID
-	var all []core.ChatTurn
-	a.background(func(context.Context) error { all = lister.Turns(sess.ID); return nil }, func(error) {
-		if len(all) > 0 {
-			r.older, r.of = all, 0
-		}
-	})
-}
-
-// railShown reports whether a chat has room for a rail, and use.
-func (a *App) railShown(page core.ChatPage) bool {
-	if a.narrow() {
-		return false
-	}
-	n := 0
-	for _, it := range page.Items {
-		if !it.Queued && (it.Kind == core.ItemUser || it.Kind == core.ItemAssistant) {
-			if n++; n > railAfter {
-				return true
+	if ok && !known && page.HasOlder && r.asked != asked {
+		r.asked = asked
+		var all []core.ChatTurn
+		a.background(func(context.Context) error { all = lister.Turns(sess.ID); return nil }, func(error) {
+			if len(all) > 0 {
+				r.older, r.built = all, false
 			}
-		}
+		})
 	}
-	return false
+	return r.shown
 }
 
 // goToTurn scrolls to the message of turn i, and reads back to it first when it
