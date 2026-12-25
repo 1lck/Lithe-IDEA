@@ -48,9 +48,9 @@ func (k *blockingSyncDialogsKernel) GitFetch(ctx context.Context, root string, o
 	return k.gitKernel.GitFetch(ctx, root, options)
 }
 
-func (k *blockingSyncDialogsKernel) GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error {
+func (k *blockingSyncDialogsKernel) GitPullReviewed(ctx context.Context, root string, strategy core.GitPullStrategy, target core.GitUpdateTarget) error {
 	k.pullCalls.Add(1)
-	return k.gitKernel.GitPull(ctx, root, strategy)
+	return k.gitKernel.GitPullReviewed(ctx, root, strategy, target)
 }
 
 func (k *blockingSyncDialogsKernel) GitPullFrom(ctx context.Context, root string, source core.GitReference, strategy core.GitPullStrategy) error {
@@ -388,7 +388,7 @@ func TestGitSyncDialogsDisabledInputsWhileBusy(t *testing.T) {
 			t.Errorf("diverged dialog closed while busy (dialog=%v)", s.dialog)
 		}
 		if got := kernel.pullCalls.Load(); got != 0 {
-			t.Errorf("GitPull called %d times while busy, want 0", got)
+			t.Errorf("GitPullReviewed called %d times while busy, want 0", got)
 		}
 
 		releaseBlockedSync(t, h, p, kernel, gate)

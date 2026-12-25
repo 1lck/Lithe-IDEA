@@ -263,6 +263,7 @@ type Kernel interface {
 	GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error)
 	GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error)
 	GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error
+	GitPullReviewed(ctx context.Context, root string, strategy core.GitPullStrategy, target core.GitUpdateTarget) error
 	GitPullBranch(ctx context.Context, root string, strategy core.GitPullStrategy, expectedBranch string) error
 	GitUpdatePlanRoute(ctx context.Context, branch core.GitReference, worktrees []core.GitWorktree) (core.GitUpdatePlan, error)
 	GitUpdatePlanInspect(ctx context.Context, request core.GitUpdatePlanInspectRequest) (core.GitUpdatePlan, error)
