@@ -538,7 +538,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
 # Core main #408, #410: what the next commit contains, for plugins; buttons beside the commit message.
 # Core main #412: the log event that names the plugin which crashed the previous session.
-# Core main #414, #415: agent connection options and crash recovery for native plugins.
+# Core main #415: a plugin version that crashed the host repeatedly stays out of its process.
 # Integration pin: Core #409 provides markdown.editPlan for #3338. Refresh after merge.
 PINNED_CORE_REVISION="9a431580bcdd53c435cee037236aaa2f01d5d51b"
 PROFILE="debug"
