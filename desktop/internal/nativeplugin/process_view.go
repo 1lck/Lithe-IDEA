@@ -19,6 +19,7 @@ import (
 const (
 	procComplete = C.PROC_COMPLETE
 	procFindView = C.PROC_FIND_VIEW
+	procNotify   = C.PROC_NOTIFY
 	procInvoke   = C.PROC_INVOKE
 	procCancel   = C.PROC_CANCEL
 )
@@ -27,11 +28,13 @@ const (
 type viewProcess struct {
 	processPage
 
-	mu      sync.Mutex
-	ctx     context.Context
-	cancel  context.CancelFunc // ends what the backend still does for the view
-	closed  bool
-	renewed bool // the page that is shown is that of the last process
+	mu        sync.Mutex
+	ctx       context.Context
+	cancel    context.CancelFunc // ends what the backend still does for the view
+	canNotify bool
+	notices   notifyQueue
+	closed    bool
+	renewed   bool // the page that is shown is that of the last process
 }
 
 func openViewProcess(parent context.Context, o Options) (OpenedView, error) {
@@ -75,7 +78,7 @@ func openViewProcess(parent context.Context, o Options) (OpenedView, error) {
 		return nil, fmt.Errorf("nativeplugin: %s: %w", o.PluginID, err)
 	}
 	return &viewProcess{processPage: processPage{processInstance: processInstance[pageInbox]{plugin: o.PluginID, start: start, wake: wake, link: link}},
-		ctx: ctx, cancel: cancel}, nil
+		ctx: ctx, cancel: cancel, canNotify: link.features&C.PROC_CAN_NOTIFY != 0}, nil
 }
 
 func viewRefused(status int32) error {
@@ -173,6 +176,11 @@ func (v *viewProcess) settle() error {
 	if v.link == nil {
 		return nil
 	}
+	if v.canNotify {
+		for _, n := range v.notices.drain() {
+			v.link.ask(processInputWait, false, procNotify, appendWords(nil, uint32(len(n.topic))), []byte(n.topic), n.payload)
+		}
+	}
 	box, err := v.arrived()
 	if err != nil {
 		return err
@@ -207,6 +215,17 @@ func (v *viewProcess) Find() bool {
 	return !ok || answer.status == 0 // it is asked, however long it takes
 }
 
+func (v *viewProcess) Notify(topic string, payload []byte) bool {
+	if !v.canNotify {
+		return false
+	}
+	accepted, wake := v.notices.push(topic, payload)
+	if wake && v.wake != nil {
+		v.wake()
+	}
+	return accepted
+}
+
 func (v *viewProcess) Close() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -215,6 +234,7 @@ func (v *viewProcess) Close() error {
 
 func (v *viewProcess) closeLocked() error {
 	v.closed = true
+	v.notices.close()
 	v.cancel()
 	v.end()
 	return v.unmount()

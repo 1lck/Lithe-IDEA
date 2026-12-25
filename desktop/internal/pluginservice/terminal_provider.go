@@ -307,9 +307,13 @@ func (s *Service) OpenTerminalProvider(ctx context.Context, o TerminalProviderOp
 	result, terminal, err := nativeplugin.ResolveAndOpenTerminal(ctx, client, req, admit)
 	if err != nil {
 		stage := core.StageResolve
+		var call *nativeplugin.TerminalCallError
 		switch {
 		case errors.Is(err, nativeplugin.ErrLaunch):
 			stage = core.StageLaunch
+		case errors.As(err, &call) && call.Operation == "bind":
+			// The helper binds during open, before the UI mounts the terminal.
+			stage = core.StageInitialize
 		case errors.Is(err, nativeplugin.ErrEntry), errors.Is(err, nativeplugin.ErrTerminalEntry), errors.Is(err, nativeplugin.ErrTerminalViva):
 			stage = core.StageInitialize
 		}

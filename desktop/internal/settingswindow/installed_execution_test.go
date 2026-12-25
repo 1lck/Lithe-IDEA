@@ -146,3 +146,64 @@ func TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultNativeExecutionModal(t *testing.T) {
+	const inside, isolated, auto = core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionAuto
+	words := func(key string) string { return i18n.Shared(i18n.English, "desktop.nativeExecution."+key) }
+	var chosen []core.NativeExecutionMode
+	current := auto
+	w, _, _ := detailFixture(i18n.English, func(o *Options) {
+		o.NativeExecutionIsolable = true
+		o.DefaultNativeExecution = func() core.NativeExecutionMode { return current }
+		o.SetDefaultNativeExecution = func(mode core.NativeExecutionMode) {
+			chosen = append(chosen, mode)
+			current = mode
+		}
+	})
+	d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+	d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+	d.pump()
+
+	// Open the gear menu and launch the global default run mode modal.
+	d.click(i18n.Shared(i18n.English, "desktop.pluginSettings.title"))
+	d.pump()
+	d.click(words("defaultMenu"))
+	d.pump()
+	d.pump()
+	if !w.nativeExecutionOpen || !d.text(words("defaultTitle")) || !d.text(words("defaultAutomatic")) {
+		t.Fatalf("modal not opened with automatic effective value: open=%v title=%v auto=%v",
+			w.nativeExecutionOpen, d.text(words("defaultTitle")), d.text(words("defaultAutomatic")))
+	}
+
+	// Switch to In-process, then Separate process.
+	d.click(words("title"))
+	d.pump()
+	d.click(words("inProcess"))
+	d.pump()
+	d.click(words("title"))
+	d.pump()
+	d.click(words("isolated"))
+	d.pump()
+	if !slices.Equal(chosen, []core.NativeExecutionMode{inside, isolated}) {
+		t.Fatalf("default choices recorded %v, want [%s %s]", chosen, inside, isolated)
+	}
+	d.click(i18n.Shared(i18n.English, "ui.done"))
+	d.pump()
+	if w.nativeExecutionOpen {
+		t.Fatal("modal stayed open after Done")
+	}
+
+	// When the build cannot isolate native plugins, the gear menu hides the global choice.
+	w2, _, _ := detailFixture(i18n.English, func(o *Options) {
+		o.NativeExecutionIsolable = false
+		o.SetDefaultNativeExecution = func(core.NativeExecutionMode) {}
+	})
+	d2 := openWindow(t, w2, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+	d2.until("the marketplace index", func() bool { return w2.market.status == marketReady })
+	d2.pump()
+	d2.click(i18n.Shared(i18n.English, "desktop.pluginSettings.title"))
+	d2.pump()
+	if d2.has(words("defaultMenu")) {
+		t.Fatal("non-isolable build still showed the global default menu item")
+	}
+}
