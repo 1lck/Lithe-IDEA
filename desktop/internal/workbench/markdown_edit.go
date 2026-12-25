@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type markdownEditing struct {
 	view                    *editorview.View
 	revision, anchor, caret int
 	slash                   bool
+	menuVisible             bool
 	trigger                 int
 	selected                string
 	hovered                 string
@@ -120,7 +122,7 @@ func (a *App) startMarkdownEdit(d *document, action string, trigger int) {
 		a.markdownEditing = s
 	}
 	s.revision, s.anchor, s.caret = d.view.Revision(), anchor, caret
-	s.request, s.items = req, nil
+	s.request, s.items, s.menuVisible = req, nil, false
 	s.slash, s.trigger = action == "slash", trigger
 	if s.slash && s.request.bareSlash {
 		s.selected = ""
@@ -149,7 +151,7 @@ func (a *App) markdownText(d *document, event app.TextEvent, composing bool, anc
 
 func (a *App) markdownKey(d *document, e gfx.KeyEvent) bool {
 	s := a.markdownEditing
-	if !s.current(d) || !s.slash || e.Release || d.view.IsComposing() || !editableMarkdown(d) {
+	if !s.current(d) || !s.menuVisible || e.Release || d.view.IsComposing() || !editableMarkdown(d) {
 		return false
 	}
 	if e.Modifiers != 0 {
@@ -159,9 +161,6 @@ func (a *App) markdownKey(d *document, e gfx.KeyEvent) bool {
 	case gfx.KeyEscape:
 		a.markdownEditing = nil
 	case gfx.KeyDown, gfx.KeyUp:
-		if len(s.items) == 0 {
-			return false
-		}
 		index := s.index(s.selected)
 		if index < 0 {
 			index = s.index(s.hovered)
@@ -204,18 +203,30 @@ func (a *App) applyMarkdownEdit(s *markdownEditing, edit core.MarkdownEdit) {
 		a.project == nil || a.project.selectedDocument(a.project.docs.group) != d || a.windowInactive {
 		return
 	}
+	a.markdownEditing = nil
+	in := s.request.input
+	var applied bool
+	if edit.SelectOnly {
+		applied = d.view.SelectLineRange(in, edit.SelectionStart, edit.SelectionLength)
+	} else {
+		applied = d.view.ApplyLineEdit(in, edit.ReplacedStart, edit.ReplacedLength, edit.Text, edit.SelectionStart, edit.SelectionLength)
+	}
+	// The window thread already checked the view, revision and selection above.
+	// A rejected range here is an invalid plan, not a stale response.
+	if !applied {
+		a.markdownEditFailed(errors.New("invalid Markdown edit range"))
+		return
+	}
 	if s.slash {
 		a.performed("markdown.insert."+edit.Action, surfaceMenu)
 	}
-	a.markdownEditing = nil
-	in := s.request.input
-	if edit.SelectOnly {
-		d.view.SelectLineRange(in, edit.SelectionStart, edit.SelectionLength)
-	} else {
-		d.view.ApplyLineEdit(in, edit.ReplacedStart, edit.ReplacedLength, edit.Text, edit.SelectionStart, edit.SelectionLength)
-	}
 	a.focusDocument(d.id)
 	a.invalidator.Invalidate()
+}
+
+func (a *App) markdownEditFailed(err error) {
+	a.operationFailed("markdown_edit", err)
+	a.notifyError(i18n.Shared(a.language(), "desktop.markdown.editFailed"))
 }
 
 // The page owns and cancels the effect on focus loss, tab changes and window close.
@@ -248,8 +259,7 @@ func (a *App) markdownPopup() {
 	ui.Effect(s.effect, s.request)
 	if edits, err, ready := s.effect.Take(); ready {
 		if err != nil {
-			a.operationFailed("markdown_edit", err)
-			a.notifyError(i18n.Shared(a.language(), "desktop.markdown.editFailed"))
+			a.markdownEditFailed(err)
 			return
 		}
 		if s.request.action != "format" && !s.slash {
@@ -264,18 +274,20 @@ func (a *App) markdownPopup() {
 		if s.index(s.selected) < 0 {
 			s.selected = ""
 		}
-		if s.slash && len(edits) > 0 {
-			a.stopAutoCompletion()
-			a.closeSemanticCompletion()
-		}
 		a.invalidator.Invalidate()
 	}
-	if len(s.items) == 0 || d.view.IsComposing() {
-		return
-	}
 	if s.slash {
-		a.markdownChoices(s)
-	} else if !a.settings.HideMarkdownFloatingBar {
+		// Only the rendered menu owns keys. A resize can hide it without
+		// changing the revision, selection or the list of matches.
+		wasVisible := s.menuVisible
+		s.menuVisible = len(s.items) > 0 && !d.view.IsComposing() && a.markdownChoices(s)
+		if s.menuVisible && !wasVisible {
+			a.stopAutoCompletion()
+			a.closeSemanticCompletion()
+		} else if !s.menuVisible && wasVisible {
+			s.selected, s.hovered, s.revealChoice = "", "", true
+		}
+	} else if len(s.items) > 0 && !a.settings.HideMarkdownFloatingBar {
 		a.markdownFloatingBar(s)
 	}
 }

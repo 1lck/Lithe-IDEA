@@ -83,18 +83,79 @@ func TestMarkdownSlashGuards(t *testing.T) {
 	h.await("template", func() bool { return controlShown(h, i18n.Shared(h.app.language(), "desktop.markdown.table")) })
 	s := h.app.markdownEditing
 	candidate := s.items[0]
+	notices := h.app.notifications.nextID
 	d.view.SetSelection(0, 0)
 	h.app.applyMarkdownEdit(s, candidate)
 	d.view.SetSelection(6, 6)
 	d.view.SetReadOnly(true)
 	h.app.applyMarkdownEdit(s, candidate)
-	if got := d.view.TextSnapshot().String(); got != "/table\n" {
+	if got := d.view.TextSnapshot().String(); got != "/table\n" || h.app.notifications.nextID != notices {
 		t.Fatalf("stale edit: %q", got)
 	}
 	d.view.SetReadOnly(false)
 	h.key(gfx.KeyEnter)
 	if got := d.view.TextSnapshot().String(); got != "/table\n\n" {
 		t.Fatalf("unselected Enter changed the path: %q", got)
+	}
+}
+
+func TestMarkdownSlashVisibility(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	d := openMarkdown(t, h, "\n")
+	h.click(center(editorRect(h, d)))
+	d.view.SetSelection(0, 0)
+	h.typeText("/")
+	h.typeText("table")
+	table := h.app.markdownActionLabel("table")
+	h.await("visible slash menu", func() bool { return controlShown(h, table) })
+	h.key(gfx.KeyDown)
+	if err := h.driver.Resize(800, 110); err != nil {
+		t.Fatal(err)
+	}
+	h.await("menu hidden after resize", func() bool { return !controlShown(h, table) })
+	for _, key := range []gfx.Key{gfx.KeyUp, gfx.KeyDown, gfx.KeyEnter, gfx.KeyEscape} {
+		if h.app.markdownKey(d, gfx.KeyEvent{Key: key}) {
+			t.Fatalf("hidden menu consumed %v", key)
+		}
+	}
+	if err := h.driver.Resize(1180, 700); err != nil {
+		t.Fatal(err)
+	}
+	h.await("menu after restoring window", func() bool { return controlShown(h, table) })
+	h.key(gfx.KeyEnter)
+	if got := d.view.TextSnapshot().String(); got != "/table\n\n" {
+		t.Fatalf("restoring the menu rearmed a hidden choice: %q", got)
+	}
+}
+
+func TestMarkdownSlashNoMatchPassesEscape(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	d := openMarkdown(t, h, "\n")
+	h.click(center(editorRect(h, d)))
+	d.view.SetSelection(0, 0)
+	h.typeText("/")
+	h.typeText("zzzz")
+	h.await("empty result", func() bool {
+		s := h.app.markdownEditing
+		return s != nil && s.items != nil && len(s.items) == 0
+	})
+	if h.app.markdownKey(d, gfx.KeyEvent{Key: gfx.KeyEscape}) {
+		t.Fatal("empty slash menu consumed Escape")
+	}
+}
+
+func TestMarkdownInvalidPlan(t *testing.T) {
+	for _, selectOnly := range []bool{true, false} {
+		h := newHarness(t, &testKernel{Client: core.NewClient()})
+		d := openMarkdown(t, h, "word")
+		h.click(center(editorRect(h, d)))
+		d.view.SetSelection(0, 4)
+		h.await("format actions", func() bool { return controlShown(h, h.app.markdownActionLabel("bold")) })
+		before := h.app.notifications.nextID
+		h.app.applyMarkdownEdit(h.app.markdownEditing, core.MarkdownEdit{SelectOnly: selectOnly, SelectionStart: 99, Text: "bad"})
+		if h.app.notifications.nextID == before || d.view.TextSnapshot().String() != "word" || d.view.SelectedText() != "word" {
+			t.Errorf("invalid plan should report failure without editing (selectOnly=%v)", selectOnly)
+		}
 	}
 }
 

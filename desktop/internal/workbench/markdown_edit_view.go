@@ -144,7 +144,7 @@ func (a *App) markdownChoiceGroup(id string) string {
 	}
 }
 
-func (a *App) markdownChoices(s *markdownEditing) {
+func (a *App) markdownChoices(s *markdownEditing) bool {
 	const (
 		choiceHeight = float32(34)
 		groupHeight  = float32(25)
@@ -154,7 +154,7 @@ func (a *App) markdownChoices(s *markdownEditing) {
 	anchor, ok := s.view.CaretRect()
 	bounds := s.doc.lastArea
 	if !ok || anchor.Y < bounds.Y || anchor.Bottom() > bounds.Bottom() || bounds.Width < 100 {
-		return
+		return false
 	}
 	width := min(float32(248), bounds.Width)
 	x := min(max(anchor.X, bounds.X), bounds.Right()-width)
@@ -170,7 +170,7 @@ func (a *App) markdownChoices(s *markdownEditing) {
 	}
 	height := min(content+inset, max(above, below))
 	if height < groupHeight+choiceHeight+inset {
-		return
+		return false
 	}
 	y := anchor.Bottom() + markdownGap
 	if height > below {
@@ -233,6 +233,7 @@ func (a *App) markdownChoices(s *markdownEditing) {
 		py := min(y, bounds.Bottom()-markdownPreviewHeight)
 		a.markdownInsertPreview(px, py, s.items[active].Action)
 	}
+	return true
 }
 
 func (a *App) markdownChoiceRow(row ui.Box, id string, active bool, width float32) {

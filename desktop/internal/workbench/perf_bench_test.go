@@ -58,6 +58,72 @@ func perfPaint(t testing.TB, h *harness) {
 	}
 }
 
+// BenchmarkMarkdownEditing includes the frame that presents each result. Warm
+// up the initial slash outside the loop so its intentional delay is not timed.
+func BenchmarkMarkdownEditing(b *testing.B) {
+	for _, scenario := range []string{"selection/5actions", "slashInput/6headings", "slashPaint/13items"} {
+		b.Run(scenario, func(b *testing.B) {
+			h := perfHarness(b)
+			d := openMarkdown(b, h, "Notes\n\n")
+			h.click(center(editorRect(h, d)))
+			if scenario == "selection/5actions" {
+				d.view.SetSelection(0, 2)
+				perfPaint(b, h)
+				h.await("selection toolbar", func() bool { return controlShown(h, h.app.markdownActionLabel("bold")) })
+				b.ReportAllocs()
+				key := gfx.KeyRight
+				for b.Loop() {
+					if err := h.driver.Key(key, gfx.ModifierShift); err != nil {
+						b.Fatal(err)
+					}
+					h.await("updated selection actions", func() bool {
+						s := h.app.markdownEditing
+						return s.current(d) && len(s.items) == 5
+					})
+					if key == gfx.KeyRight {
+						key = gfx.KeyLeft
+					} else {
+						key = gfx.KeyRight
+					}
+				}
+				return
+			}
+			end := d.view.TextSnapshot().Len()
+			d.view.SetSelection(end, end)
+			h.typeText("/")
+			h.await("slash menu", func() bool { return controlShown(h, h.app.markdownActionLabel("table")) })
+			if scenario == "slashPaint/13items" {
+				if len(h.app.markdownEditing.items) != 13 {
+					b.Fatal("expected the full slash menu")
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					perfPaint(b, h)
+				}
+				return
+			}
+			h.typeText("heading")
+			waitFor := func(count int) {
+				h.await("filtered menu", func() bool {
+					s := h.app.markdownEditing
+					return s.current(d) && s.menuVisible && len(s.items) == count
+				})
+			}
+			waitFor(6)
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				if i%2 == 0 {
+					h.typeText("1")
+					waitFor(1)
+				} else {
+					h.key(gfx.KeyBackspace)
+					waitFor(6)
+				}
+			}
+		})
+	}
+}
+
 // perfSourceProject writes a project of files Go files, fifty to a folder under src. Every
 // hundredth file has a line with alphaNeedle and the one after it a line with betaNeedle, so a
 // search for either finds one file in a hundred whatever the size of the project.

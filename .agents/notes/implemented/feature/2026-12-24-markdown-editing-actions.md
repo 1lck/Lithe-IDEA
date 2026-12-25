@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-两个格式栏分别开关，共用同一个选区和一组格式动作。斜杠菜单保留用户键入的文本。只有点击候选，或用方向键选中再确认，才替换查询词。
+两个格式栏分别开关，共用同一个选区和一组格式动作。斜杠菜单只在实际显示时接管按键。只有点击候选，或用方向键选中再确认，才替换查询词。
 
 ## 问题
 
@@ -18,7 +18,8 @@
 - 两个格式栏都提供加粗、斜体、删除线、行内代码和链接。只有选中整段行内代码或其完整内容时，才可取消行内代码格式。
 - 斜杠菜单按标题、内容块和列表分组。分隔线使用 `***`，避免把上一段变成标题。右侧空间不足时，插入预览移到左侧。两侧都放不下时只显示菜单。高度不足时列表可以滚动，方向键会让当前行保持可见。
 - 首项和鼠标悬停项只用于预览。用 Viva 的 `HoverCrossed()` 区分指针移动和布局变化，避免弹窗展开或列表滚动时，静止的鼠标抢走键盘选项。示例不写入文档。
-- 提交前核对文档、视图、修订号和选区两端。用一次行编辑完成替换和选区恢复。已有链接只移动选区。
+- 窗口缩小或光标移出可见区时，文档和候选项可能都没变。用菜单的绘制结果决定是否接管键盘。菜单隐藏时清除选中项，恢复窗口后要重新选择。没有匹配项时，Esc 留给编辑器。
+- 提交前核对文档、视图、修订号和选区两端。过期结果直接丢弃。用一次行编辑完成替换和选区恢复。已有链接只移动选区。当前文档拒绝编辑范围时记录失败并提示用户，日志不含源码。
 
 ## 考虑过的备选方案
 
@@ -30,11 +31,12 @@
 
 ## 验证
 
-用本地配套 Core 或已包含 `markdown.editPlan` 的修订运行以下命令。第二条命令检查中英文、浅色和深色界面，并验证从悬停切换到方向键后插入的内容。
+用本地配套 Core 或已包含 `markdown.editPlan` 的修订运行以下命令。第一条覆盖窗口缩放、无匹配项和无效范围。第二条检查中英文、浅色和深色界面。第三条测量选区变化、菜单筛选和整帧绘制。
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/core ./internal/settingswindow ./internal/workbench -run 'TestMarkdown(EditPlan|Bars|Formatting|Slash)' -count=1
+./scripts/desktop/desktop-go.sh test -tags dev ./internal/core ./internal/settingswindow ./internal/workbench -run 'TestMarkdown(EditPlan|Bars|Formatting|Slash|InvalidPlan)' -count=1
 LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/markdown-editing" ./scripts/desktop/desktop-go.sh test -tags dev,vivahead,lithevisual ./internal/workbench -run '^TestVisualMarkdownEditing$' -count=1
+LITHE_DESKTOP_CORE_PROFILE=release ./scripts/desktop/desktop-go.sh test -run '^$' -bench '^BenchmarkMarkdownEditing$' -benchmem -count 6 -benchtime 200ms ./internal/workbench
 ```
 
 ## 适用范围
