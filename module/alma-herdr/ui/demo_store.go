@@ -41,6 +41,9 @@ func NewDemoStore() *DemoStore {
 		now:         base,
 	}
 	d.seed(base)
+	for i := range d.sessions {
+		d.sessions[i].SessionID = d.sessions[i].ID
+	}
 	return d
 }
 
@@ -975,8 +978,8 @@ func (d *DemoStore) SendMessage(_ context.Context, sessionID string, text string
 			Time: now.Add(2 * time.Second),
 		},
 	)
-	s.Status = core.StatusDone
-	s.PendingPrompt = nil
+	s.Status, s.BlockedKind = core.StatusDone, ""
+	s.PendingPrompt, s.UsageLimit, s.Resume = nil, nil, nil
 	s.Suggestion = ""
 	s.LastActive = now
 	s.Settings.ContextTokens += len(trimmed)*4 + 320
@@ -1206,6 +1209,36 @@ func (d *DemoStore) SetPermissionMode(_ context.Context, sessionID string, mode 
 	d.mu.Unlock()
 	d.notify(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
 	return nil
+}
+
+func (d *DemoStore) setResume(sessionID string, plan *core.ScheduledResume) error {
+	d.mu.Lock()
+	if idx := d.findSessionLocked(sessionID); idx >= 0 {
+		d.sessions[idx].Resume = plan
+	}
+	d.mu.Unlock()
+	d.notify(core.SnapshotEvent{SessionID: sessionID, Kind: "sessions"})
+	return nil
+}
+
+func (d *DemoStore) ScheduleResume(sessionID string, at time.Time) error {
+	return d.setResume(sessionID, &core.ScheduledResume{At: at, Text: core.ContinueText})
+}
+
+func (d *DemoStore) CancelResume(sessionID string) error { return d.setResume(sessionID, nil) }
+
+func (d *DemoStore) ResumeNow(ctx context.Context, sessionID string) error {
+	return d.SendMessage(ctx, sessionID, core.ContinueText)
+}
+
+func (d *DemoStore) SetAutoResume(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.sessions {
+		if r := d.sessions[i].Resume; !on && r != nil && r.Auto {
+			d.sessions[i].Resume = nil
+		}
+	}
 }
 
 func (d *DemoStore) SetModel(_ context.Context, sessionID string, model, effort string) error {

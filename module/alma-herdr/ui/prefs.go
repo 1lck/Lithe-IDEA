@@ -17,8 +17,8 @@ import (
 )
 
 // prefs is what the views remember across restarts. By conversation: the text not
-// sent yet, the messages sent and whether it is pinned; by agent, the models picked
-// last; and which sections of the list are folded.
+// sent yet, the messages sent, whether it is pinned and until when it is put off; by
+// agent, the models picked last; and which sections of the list are folded.
 type prefs struct {
 	path string // "" keeps it in memory
 
@@ -34,6 +34,9 @@ type prefsData struct {
 	Recent  map[string][]string   `json:"recentModels,omitempty"`
 	Pinned  map[string]bool       `json:"pinned,omitempty"` // conversations kept at the top
 	Folds   map[string]bool       `json:"folds,omitempty"`  // sections of the list, folded or not
+	Later   map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
+
+	ManualResume bool `json:"manualResume,omitempty"` // do not go on by itself after a usage limit
 }
 
 type historyBox struct {
@@ -83,6 +86,9 @@ func (d *prefsData) fill() {
 	}
 	if d.Folds == nil {
 		d.Folds = map[string]bool{}
+	}
+	if d.Later == nil {
+		d.Later = map[string]int64{}
 	}
 }
 
@@ -227,8 +233,14 @@ func (p *prefs) save() error {
 			}
 		case "fold":
 			d.Folds[key] = p.data.Folds[key]
+		case "later":
+			d.Later[key] = p.data.Later[key] // zero for one back in the list
+		case "manual-resume":
+			d.ManualResume = p.data.ManualResume
 		}
 	}
+	now := time.Now().UnixMilli()
+	maps.DeleteFunc(d.Later, func(_ string, until int64) bool { return until <= now })
 	if len(d.History) > historyBoxes {
 		keys := slices.SortedFunc(maps.Keys(d.History), func(a, b string) int { return d.History[b].At.Compare(d.History[a].At) })
 		for _, key := range keys[historyBoxes:] {

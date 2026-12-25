@@ -132,6 +132,8 @@ func (a *App) renderChatPane(p theme.Palette, sess core.Session) {
 				ui.Column().FillWidth().MaxWidth(780).MinWidth(0).Gap(8).Children(func() {
 					if sess.PendingPrompt != nil {
 						a.renderPromptBanner(p, sess, ps, sess.PendingPrompt)
+					} else if a.renderHealth(p, sess, ps) {
+						// it says what the conversation waits for
 					} else if working && !sess.External {
 						a.renderWorking(p, sess, ps)
 					} else if sess.Suggestion != "" && !sess.External && strings.TrimSpace(ps.draft) == "" && len(ps.attachedFiles) == 0 {

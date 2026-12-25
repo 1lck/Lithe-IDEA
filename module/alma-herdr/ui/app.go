@@ -90,6 +90,7 @@ type paneState struct {
 	queuedAt        time.Time // when the CLI was asked to take queuedIDs now
 	queuedIDs       string
 	prompt          promptUIState
+	dismissedLimit  string // the usage limit whose card was put away
 	draft           string
 	attachedFiles   []string
 	focus           bool // the message box has to take the keyboard
@@ -163,6 +164,7 @@ type App struct {
 	rowPermID       string // the row whose permission panel is open, or was last
 	rowPermOpen     bool
 	listMenuOpen    bool
+	undone          undoneNotice
 	confirmDeleteID string
 	launchErr       *launchFailure
 
@@ -174,7 +176,7 @@ type App struct {
 
 	catalog   agentCatalog
 	files     fileIndex
-	switching map[string]bool // conversations whose model is being changed
+	switching map[string]bool // conversations whose model is being changed, or that go on now
 	pictures  map[string]*picture
 
 	// Lightweight transient status feedback
@@ -234,6 +236,9 @@ func New(opts Options) *App {
 	if a.host == nil {
 		a.shell = &shell{app: a, historyOpen: true, chatOpen: true}
 		a.host = a.shell
+	}
+	if r, ok := opts.Backend.(resumer); ok && a.prefs.manualResume() {
+		r.SetAutoResume(false)
 	}
 	a.selectWorkspaceFolder(opts.Workspace)
 	a.SetPalette(theme.ForMode(opts.Mode))
@@ -513,6 +518,9 @@ func (a *App) archiveSession(id string, archive bool) {
 	}
 	if a.confirmDeleteID == id {
 		a.confirmDeleteID = ""
+	}
+	if s, ok := a.backend.Session(id); ok && archive {
+		a.prefs.putOff(prefsKey(s), time.Time{})
 	}
 	if archive && a.activeSessionID == id {
 		a.activeSessionID = ""

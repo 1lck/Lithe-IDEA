@@ -217,6 +217,25 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 				ps.folds[key] = true
 			}
 		})
+		capture("zh-limit-"+name+".png", mode, func(app *App, sess *headless.Session) {
+			store := app.Backend().(*DemoStore)
+			store.limit("s-codex-deploy", 2*time.Hour+15*time.Minute, true)
+			store.limit("s-omp-hosts", 26*time.Hour, true)
+			release, _ := store.Session("s-claude-notes")
+			app.prefs.putOff(prefsKey(release), store.now.Add(11*time.Hour))
+			app.SelectSession("s-codex-deploy")
+			if name == "dark" {
+				if err := sess.RightClickLabel("Hero images"); err != nil {
+					t.Fatal(err)
+				}
+				if err := sess.Rest(); err != nil {
+					t.Fatal(err)
+				}
+				if err := sess.ClickLabel("暂缓"); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 		for part, open := range map[string]string{"": "", "-large": "打开alma-herdr-dark.png"} {
 			capture("zh-pictures"+part+"-"+name+".png", mode, func(app *App, sess *headless.Session) {
 				const id = "s-omp-hosts"

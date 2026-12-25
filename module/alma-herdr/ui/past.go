@@ -161,7 +161,7 @@ func (a *App) renderPastItem(p theme.Palette, s core.Session, now time.Time) {
 	ui.Key("past-" + s.ID)
 	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().PadSides(6, 6, 6, 8).Gap(9).Radius(theme.RadiusRow).Items(ui.Center).
 		Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.035)))
-	a.tipOn(row, a.rowTip(s))
+	a.tipOn(row, a.rowTip(s, now))
 	if active {
 		row.Background(p.Foreground.WithAlpha(rowOn))
 	}

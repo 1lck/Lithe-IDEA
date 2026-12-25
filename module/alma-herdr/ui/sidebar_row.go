@@ -17,16 +17,21 @@ import (
 
 const (
 	rowOn      = 0.065 // of the ink, under the open row
-	rowAtWork  = 0.55  // the opacity of a row at work, where nothing is to be done yet
+	rowQuiet   = 0.55  // the opacity of a row in a quiet section
 	rowMark    = 11
+	rowClock   = 10.5
 	rowTimeInk = theme.FontMeta
 )
 
-func (a *App) renderRows(p theme.Palette, list []core.Session, working bool, now time.Time) {
+// renderRows draws a section. A quiet one holds what there is nothing to be done
+// about yet.
+func (a *App) renderRows(p theme.Palette, list []core.Session, quiet bool, now time.Time) {
 	// The marks before it line up when the last column is as wide in every row.
 	trailing := float32(0)
 	for _, s := range list {
-		switch {
+		switch back := a.prefs.putOffUntil(prefsKey(s), now); {
+		case !back.IsZero():
+			trailing = max(trailing, rowClock+3.5+ui.Canvas().TextWidth(laterTime(back, now), rowTimeInk)+1)
 		case s.NeedsAttention():
 		case s.Status == core.StatusWorking, s.Status == core.StatusDone && s.Unread:
 			trailing = max(trailing, 12)
@@ -35,24 +40,24 @@ func (a *App) renderRows(p theme.Palette, list []core.Session, working bool, now
 		}
 	}
 	for _, s := range list {
-		a.renderRow(p, s, working, trailing, now)
+		a.renderRow(p, s, quiet, trailing, now)
 	}
 }
 
 // renderRow draws one conversation: its CLI and title, what became of its work,
 // how much it may do, and at the end what it is up to or when it last moved.
-func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing float32, now time.Time) {
+func (a *App) renderRow(p theme.Palette, s core.Session, quiet bool, trailing float32, now time.Time) {
 	active := s.ID == a.activeSessionID
 	hovered := a.hoveredRow == s.ID
 	ui.Key("row-" + s.ID)
 	row := ui.ButtonBase(s.DisplayTitle()).FillWidth().Height(theme.RowHeight).PadX(8).Gap(9).Radius(theme.RadiusRow).
 		Items(ui.Center)
-	a.tipOn(row, a.rowTip(s))
+	a.tipOn(row, a.rowTip(s, now))
 	if active {
 		row.Background(p.Foreground.WithAlpha(rowOn))
 	}
-	if working && !active && !hovered {
-		row.Opacity(rowAtWork)
+	if quiet && !active && !hovered {
+		row.Opacity(rowQuiet)
 	}
 	opened, taken := false, false // a click on a button in the row does not open it
 	row.Children(func() {
@@ -83,6 +88,12 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 			taken = a.renderRowEnd(p, s, hovered, now) || taken
 		})
 	})
+	a.finishRow(p, row, s, hovered, (opened || row.Clicked()) && !taken)
+}
+
+// finishRow does what every row of the list does: it notes that the pointer is on
+// it, opens its conversation for a click and its menu for a right click.
+func (a *App) finishRow(p theme.Palette, row ui.Box, s core.Session, hovered, clicked bool) {
 	if over := row.StateWithin().Hovered; over != hovered {
 		if over {
 			a.hoveredRow = s.ID
@@ -91,7 +102,7 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 		}
 		ui.Canvas().RequestFrame()
 	}
-	if (opened || row.Clicked()) && !taken {
+	if clicked {
 		a.confirmDeleteID = ""
 		a.openSession(s.ID)
 	}
@@ -103,7 +114,14 @@ func (a *App) renderRow(p theme.Palette, s core.Session, working bool, trailing 
 
 // renderRowEnd draws the end of a row and reports a click in it.
 func (a *App) renderRowEnd(p theme.Palette, s core.Session, hovered bool, now time.Time) (clicked bool) {
-	switch {
+	switch back := a.prefs.putOffUntil(prefsKey(s), now); {
+	case !back.IsZero() && hovered:
+		if clicked = a.rowAction(p, s, i18n.T("herdr.later.backToList", "Back to list"), iconUndo); clicked {
+			a.putOff(s, time.Time{})
+		}
+		return clicked
+	case !back.IsZero():
+		renderRowClock(p, laterTime(back, now))
 	case s.NeedsAttention():
 		label := i18n.T("herdr.sidebar.needsInput", "Needs input")
 		switch s.BlockedKind {
@@ -255,8 +273,11 @@ func prInk(p theme.Palette, pr core.PullRequest) gfx.Color {
 
 // rowTip says what a row has no room for: its title when that is cut, what it is
 // at now, and its folder. The marks of a row have tips of their own.
-func (a *App) rowTip(s core.Session) string {
+func (a *App) rowTip(s core.Session, now time.Time) string {
 	title, turn := "", s.TurnTitle
+	if back := a.prefs.putOffUntil(prefsKey(s), now); !back.IsZero() {
+		return tipLine(i18n.T("herdr.sidebar.later", "Later"), laterTime(back, now), s.DisplayTitle(), core.ShortCwd(s.Cwd))
+	}
 	if a.cutRow == s.ID {
 		title = s.DisplayTitle()
 	}
@@ -311,6 +332,7 @@ func (a *App) rowMenu(m *ui.MenuItems, s core.Session) {
 			}
 		}).Icon(permIcon(mode))
 	}
+	a.snoozeMenu(m, s)
 	if pr := s.PullRequest; pr != nil {
 		m.Separator()
 		if m.Item(i18n.T("herdr.pr.open", "Open PR #{{number}}", "number", strconv.Itoa(pr.Number))).Icon(iconPullRequest).Clicked() {

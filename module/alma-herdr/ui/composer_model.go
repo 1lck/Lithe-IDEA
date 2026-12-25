@@ -25,6 +25,7 @@ type modelPicker struct {
 	at     int  // the highlighted row; -1 as the panel opens
 	reveal bool // that row has to come into view
 	focus  bool // the search field has to take the keyboard
+	goOn   bool // the model picked goes on with the turn a limit broke off
 }
 
 // running is what the CLI of sess is on, and what it can be switched to.
@@ -62,7 +63,8 @@ func (a *App) codexFooter(sessionID string) (model, effort string) {
 
 // atWork reports whether the CLI of sess cannot take a command now.
 func atWork(sess core.Session) bool {
-	return sess.Connecting || sess.Attached && (sess.Status == core.StatusWorking || sess.NeedsAttention())
+	blocked := sess.PendingPrompt != nil || sess.Status == core.StatusBlocked && sess.BlockedKind != core.BlockedUsageLimit
+	return sess.Connecting || sess.Attached && (sess.Status == core.StatusWorking || blocked)
 }
 
 // quickCommand is the CLI's own command by name, if it has it and can take it.
@@ -224,7 +226,7 @@ func (a *App) renderModelList(p theme.Palette, sess core.Session, run catalog.Ru
 		pick.modelOpen = false
 		if r.ID != run.Checked {
 			a.prefs.pushRecent(string(sess.Agent), r.ID)
-			a.setModel(sess.ID, r.ID, "", i18n.T("herdr.info.model", "Model: {{model}}", "model", run.Launch.ModelName(r.ID)))
+			a.switchModel(sess, r.ID, run.Launch.ModelName(r.ID))
 		}
 	}
 
@@ -403,20 +405,46 @@ func (a *App) renderEffortList(p theme.Palette, sess core.Session, run catalog.R
 					if sess.Agent == core.AgentCodex {
 						model = run.Model // /model takes both
 					}
-					a.setModel(sess.ID, model, level, i18n.T("herdr.info.effortSwitched", "Thinking: {{level}}", "level", name))
+					a.setModel(sess.ID, model, level, i18n.T("herdr.info.effortSwitched", "Thinking: {{level}}", "level", name), nil)
 				}
 			}
 		}
 	})
 }
 
-// setModel switches the CLI, which can take it some seconds, and says done.
-func (a *App) setModel(sessionID, model, effort, done string) {
+// switchModel puts the CLI of sess on another model. The usage limit of the one it
+// was on is then of no matter.
+func (a *App) switchModel(sess core.Session, model, name string) {
+	goOn, done := a.picker.goOn, i18n.T("herdr.info.model", "Model: {{model}}", "model", name)
+	l, r := limitOf(sess, a.clock()), a.resumer(sess)
+	if l == nil || r == nil {
+		a.setModel(sess.ID, model, "", done, nil)
+		return
+	}
+	if goOn {
+		done = i18n.T("herdr.health.switchedAndContinuing", "Switched to {{model}} — continuing…", "model", name)
+	}
+	a.setModel(sess.ID, model, "", done, func() {
+		a.pane(sess.ID).dismissedLimit = l.Incident()
+		if goOn {
+			a.resumeNow(sess)
+		} else if sess.Resume != nil {
+			a.report(r.CancelResume(sess.ID))
+		}
+	})
+}
+
+// setModel switches the CLI, which can take it some seconds, and says done. What is
+// to follow then is in then.
+func (a *App) setModel(sessionID, model, effort, done string, then func()) {
 	a.switching[sessionID] = true
 	a.background(func(ctx context.Context) error { return a.backend.SetModel(ctx, sessionID, model, effort) }, func(err error) {
 		delete(a.switching, sessionID)
 		if a.report(err) {
 			a.showNotice(done)
+			if then != nil {
+				then()
+			}
 		}
 	})
 }

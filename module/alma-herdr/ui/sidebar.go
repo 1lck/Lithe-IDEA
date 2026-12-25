@@ -15,8 +15,8 @@ import (
 )
 
 // The list of conversations, as in Alma's sidebar: what waits for the user, what
-// is at work, then the rest by the day it last moved, and a way to the ones put
-// away. Its title is the tool window's, so it begins with what can be done.
+// is at work, what goes on by itself, then the rest by the day it last moved, the
+// ones put off, and a way to the ones put away. Its title is the tool window's, so it begins with what can be done.
 
 // daySection is when a conversation last moved.
 type daySection int
@@ -95,6 +95,7 @@ func rowTime(at, now time.Time) string {
 // listing is the conversations of the chosen workspace, sorted into sections.
 type listing struct {
 	pinned, needs, working []core.Session
+	snoozed, later         []core.Session // the first to come back first
 	days                   [daySections][]core.Session
 	total, unread          int
 }
@@ -119,6 +120,14 @@ func (a *App) listing(now time.Time) listing {
 	}
 	l.total = len(sessions)
 	for _, s := range sessions {
+		if s.Snoozed() {
+			l.snoozed = append(l.snoozed, s)
+			continue
+		}
+		if !a.prefs.putOffUntil(prefsKey(s), now).IsZero() {
+			l.later = append(l.later, s)
+			continue
+		}
 		if s.Unread {
 			l.unread++
 		} else if a.unreadOnly && s.ID != open && !s.NeedsAttention() {
@@ -152,6 +161,8 @@ func (a *App) listing(now time.Time) listing {
 			l.days[day] = append(l.days[day], s)
 		}
 	}
+	soonest(l.snoozed, func(s core.Session) time.Time { return s.Resume.At })
+	soonest(l.later, func(s core.Session) time.Time { return a.prefs.putOffUntil(prefsKey(s), now) })
 	return l
 }
 
@@ -180,6 +191,7 @@ func (a *App) historyView() {
 		if a.launchErr != nil {
 			a.renderLaunchError(p, a.launchErr)
 		}
+		a.renderUndo(p)
 		// The times change with the minute.
 		ui.Canvas().RequestFrameIn(time.Minute - time.Duration(time.Now().UnixNano())%time.Minute)
 	})
@@ -202,8 +214,8 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 		a.renderWorkspaceChips(p, workspaces)
 	}
 
-	rows := func(list []core.Session, working bool) func() {
-		return func() { a.renderRows(p, list, working, now) }
+	rows := func(list []core.Session, quiet bool) func() {
+		return func() { a.renderRows(p, list, quiet, now) }
 	}
 	if len(l.pinned) > 0 {
 		a.renderSection(p, "pinned", i18n.T("herdr.sidebar.pinned", "Pinned"), len(l.pinned), false, false, rows(l.pinned, false))
@@ -214,7 +226,10 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 	if len(l.working) > 0 {
 		a.renderSection(p, "working", i18n.T("herdr.sidebar.workingSection", "Working"), len(l.working), false, false, rows(l.working, true))
 	}
-	shown := len(l.pinned) + len(l.needs) + len(l.working)
+	if len(l.snoozed) > 0 {
+		a.renderSnoozed(p, l.snoozed, now)
+	}
+	shown := len(l.pinned) + len(l.needs) + len(l.working) + len(l.snoozed)
 	for day, list := range l.days {
 		if len(list) == 0 {
 			continue
@@ -224,7 +239,10 @@ func (a *App) renderList(p theme.Palette, l listing, now time.Time) {
 		a.renderSection(p, daySection(day).key(), daySection(day).title(), len(list), false, folded, rows(list, false))
 		shown += len(list)
 	}
-	if shown == 0 {
+	if len(l.later) > 0 {
+		a.renderLater(p, l.later, now)
+	}
+	if shown+len(l.later) == 0 {
 		a.renderEmptyList(p, l)
 	}
 	a.renderPastRow(p)
@@ -274,6 +292,13 @@ func (a *App) renderListHeader(p theme.Palette, l listing) {
 							marker.MarkRead(s.ID)
 						}
 					}
+				}
+			}
+			if r, ok := a.backend.(resumer); ok {
+				manual := a.prefs.manualResume()
+				if m.Item(i18n.T("settings.general.autoResumeUsageLimit", "Resume after usage limits")).Checked(!manual).Clicked() {
+					a.prefs.setManualResume(!manual)
+					r.SetAutoResume(manual)
 				}
 			}
 			m.Separator()
