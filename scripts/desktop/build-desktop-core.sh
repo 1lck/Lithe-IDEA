@@ -540,7 +540,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #412: the log event that names the plugin which crashed the previous session.
 # Core main #415: a plugin version that crashed the host repeatedly stays out of its process.
 # Integration pin: Core #409 provides markdown.editPlan for #3338. Refresh after merge.
-PINNED_CORE_REVISION="9a431580bcdd53c435cee037236aaa2f01d5d51b"
+PINNED_CORE_REVISION="e8bb0f332c5c94dfbe0534612098fbdfa320a2f0"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

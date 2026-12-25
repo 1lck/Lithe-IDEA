@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -449,16 +450,30 @@ func TestModelInputProviderRunner(t *testing.T) {
 	}
 }
 
-// TestModelInputHoldProcess stays alive until stdin closes, letting run-survival tests
-// observe that producer changes do not terminate an already-launched app.
+// Application runs have no stdin pipe. Signal readiness to the existing fixture
+// server and wait for Stop or server teardown instead of exiting on stdin EOF.
 func TestModelInputHoldProcess(t *testing.T) {
 	if _, err := os.Stat("mi-hold.marker"); err != nil {
 		t.Skip("not the model-input hold process")
 	}
-	if _, err := fmt.Fprintln(os.Stdout, "process-ready"); err != nil {
-		os.Exit(41)
+	addr, err := os.ReadFile(miCtrlAddrFile)
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, os.Stdin)
+	conn, err := net.DialTimeout("tcp", string(addr), 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewEncoder(conn).Encode(miCtrlEvent{Role: "run", Method: "process-ready"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func setupModelInputsHarness(t *testing.T, enableProducer, enableOther bool, markers ...string) (*harness, *project, *miControlServer) {
@@ -983,6 +998,9 @@ func TestModelInputsAlreadyLaunchedRunSurvivesProducerChange(t *testing.T) {
 	h, p, ctrl := setupModelInputsHarness(t, true, false, "producer.marker", "consumer.marker", "mi-hold.marker")
 	cmdDir := t.TempDir()
 	cmdName := "mi-hold-cmd"
+	if runtime.GOOS == "windows" {
+		cmdName += ".exe"
+	}
 	copyTestBinary(t, filepath.Join(cmdDir, cmdName))
 	t.Setenv("PATH", cmdDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var (
@@ -1041,6 +1059,10 @@ func TestModelInputsAlreadyLaunchedRunSurvivesProducerChange(t *testing.T) {
 	awaitStateWithin(t, h, 30*time.Second, "run process launched", func() bool {
 		return op != nil && op.process != nil && op.launchState.Load() == 1
 	})
+	// Leave the call unanswered so only the test's explicit stop ends the run.
+	if call := ctrl.nextCall(30 * time.Second); call.event.Method != "process-ready" {
+		t.Fatalf("expected the application to signal readiness, got %q", call.event.Method)
+	}
 	mu.Lock()
 	if !prepareOK || prepareErr != nil {
 		mu.Unlock()
