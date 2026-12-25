@@ -12,15 +12,34 @@ type viewRefreshBinding struct {
 	wake                           func()
 }
 
-type nativeViewBinding struct {
-	pluginID, workspace string
-	notify              func(topic string, payload []byte) bool
+type nativeViewScope struct {
+	root, pluginID string
+	local          *Service // unassembled services have no shared installation
 }
 
+func (s *Service) nativeScope(pluginID string) nativeViewScope {
+	key := nativeViewScope{root: s.normalizedRoot, pluginID: pluginID}
+	if key.root == "" {
+		key.local = s
+	}
+	return key
+}
+
+type nativeViewBinding struct {
+	workspace string
+	notify    func(topic string, payload []byte) bool
+}
+
+// Each project has its own Service, but native notifications follow the installation.
+// Only mounted views are retained. Ordinary refresh callbacks stay session-local.
+var nativeViews = struct {
+	sync.Mutex
+	byScope map[nativeViewScope]map[*nativeViewBinding]struct{}
+}{byScope: make(map[nativeViewScope]map[*nativeViewBinding]struct{})}
+
 type viewRefreshRegistry struct {
-	mu          sync.Mutex
-	byInstance  map[string]*viewRefreshBinding
-	nativeViews map[*nativeViewBinding]struct{}
+	mu         sync.Mutex
+	byInstance map[string]*viewRefreshBinding
 }
 
 // WatchView registers a thread-safe invalidation callback for one visible view.
@@ -48,17 +67,21 @@ func (s *Service) WatchNativeView(pluginID, workspace string, notify func(topic 
 	if workspace != "" {
 		workspace = filepath.Clean(workspace)
 	}
-	binding := &nativeViewBinding{pluginID: pluginID, workspace: workspace, notify: notify}
-	s.viewRefresh.mu.Lock()
-	if s.viewRefresh.nativeViews == nil {
-		s.viewRefresh.nativeViews = map[*nativeViewBinding]struct{}{}
+	key := s.nativeScope(pluginID)
+	binding := &nativeViewBinding{workspace: workspace, notify: notify}
+	nativeViews.Lock()
+	if nativeViews.byScope[key] == nil {
+		nativeViews.byScope[key] = make(map[*nativeViewBinding]struct{})
 	}
-	s.viewRefresh.nativeViews[binding] = struct{}{}
-	s.viewRefresh.mu.Unlock()
+	nativeViews.byScope[key][binding] = struct{}{}
+	nativeViews.Unlock()
 	return func() {
-		s.viewRefresh.mu.Lock()
-		delete(s.viewRefresh.nativeViews, binding)
-		s.viewRefresh.mu.Unlock()
+		nativeViews.Lock()
+		delete(nativeViews.byScope[key], binding)
+		if len(nativeViews.byScope[key]) == 0 {
+			delete(nativeViews.byScope, key)
+		}
+		nativeViews.Unlock()
 	}
 }
 
@@ -66,12 +89,10 @@ func (s *Service) notifyNativeViews(pluginID, workspacePath, topic string, paylo
 	if workspacePath != "" {
 		workspacePath = filepath.Clean(workspacePath)
 	}
-	s.viewRefresh.mu.Lock()
-	targets := make([]func(string, []byte) bool, 0, len(s.viewRefresh.nativeViews))
-	for binding := range s.viewRefresh.nativeViews {
-		if binding.pluginID != pluginID {
-			continue
-		}
+	nativeViews.Lock()
+	bindings := nativeViews.byScope[s.nativeScope(pluginID)]
+	targets := make([]func(string, []byte) bool, 0, len(bindings))
+	for binding := range bindings {
 		if workspacePath != "" && binding.workspace != workspacePath {
 			continue
 		}
@@ -79,7 +100,7 @@ func (s *Service) notifyNativeViews(pluginID, workspacePath, topic string, paylo
 			targets = append(targets, binding.notify)
 		}
 	}
-	s.viewRefresh.mu.Unlock()
+	nativeViews.Unlock()
 	notified := 0
 	for _, notify := range targets {
 		if notify(topic, payload) {
