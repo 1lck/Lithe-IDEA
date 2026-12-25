@@ -25,6 +25,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
@@ -142,6 +143,10 @@ type StartRequest struct {
 	WorkspaceStateDirectory string
 	LogDirectory            string
 	TemporaryDirectory      string
+	// ServerTemporaryDirectory is a private, host-created launch directory
+	// for one language server. Only an orphan cleanup takes ownership.
+	// TemporaryDirectory can be shared and must never be removed here.
+	ServerTemporaryDirectory string
 	// Architecture is the platform Core plans for.
 	Architecture string
 	// Settings are the plugin's own settings, opaque to this package.
@@ -187,6 +192,7 @@ type StartRequest struct {
 
 // Session is one running plugin backend.
 type Session struct {
+	owner *sessionOwner
 	// ID is Core's session identifier.
 	ID string
 	// PluginID and ProviderID identify what is running; Channel is the v2 log
@@ -206,6 +212,7 @@ type Session struct {
 
 // Runner plans, starts, serves and stops plugin backends.
 type Runner struct {
+	sessions *RetiredSessions
 	kernel   Kernel
 	services *pluginhost.Services
 	// lookup resolves a bare command name for a system-command launch. It is
@@ -457,7 +464,9 @@ func New(kernel Kernel, services *pluginhost.Services) *Runner {
 		// backend asked the host for anything.
 		services = pluginhost.NewServices()
 	}
-	return &Runner{kernel: kernel, services: services, lookup: exec.LookPath}
+	r := &Runner{kernel: kernel, services: services, lookup: exec.LookPath}
+	r.sessions = &RetiredSessions{runner: weak.Make(r), kernel: kernel}
+	return r
 }
 
 // Start resolves Core's launch plan, verifies every path it names against the
@@ -644,6 +653,10 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		enabled := false
 		start.FunctionRelayEnabled = &enabled
 	}
+	owner, err := r.sessions.begin(request.PluginID)
+	if err != nil {
+		return Session{}, err
+	}
 	var started core.PluginBackendStarted
 	if request.LanguageID != "" {
 		// From here Core owns the attempt: it records the launch, the early exit, the
@@ -654,9 +667,15 @@ func (r *Runner) Start(ctx context.Context, request StartRequest) (Session, erro
 		started, err = r.kernel.StartPluginBackend(ctx, start)
 	}
 	if err != nil {
+		close(owner.ready)
+		r.sessions.forget(owner)
 		return Session{}, err
 	}
+	owner.id = started.SessionID
+	owner.temporary = request.ServerTemporaryDirectory
+	close(owner.ready)
 	session := Session{
+		owner:      owner,
 		ID:         started.SessionID,
 		PluginID:   request.PluginID,
 		ProviderID: request.ProviderID,
@@ -748,18 +767,38 @@ func (r *Runner) RequestStop(ctx context.Context, session Session) error {
 // shutdown can fail while disposal succeeds; file owners must not retry an
 // already-destroyed session or mistake that diagnostic for a live process.
 func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, error) {
+	return r.stopAndDispose(ctx, session, false)
+}
+
+func (r *Runner) stopAndDispose(ctx context.Context, session Session, orphan bool) (bool, error) {
 	if r == nil || r.kernel == nil {
 		return false, errors.New("pluginbackend: no kernel")
 	}
 	if session.ID == "" {
 		return false, ErrNoSession
 	}
-	r.untrackTrace(session.ID)
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, defaultStopTimeout)
 		defer cancel()
 	}
+	if owner := session.owner; owner != nil {
+		// The last workbench reference can disappear during a background stop.
+		// An orphan retry and its original owner must share the same receipt.
+		select {
+		case owner.gate <- struct{}{}:
+			defer func() { <-owner.gate }()
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+		if owner.disposed {
+			if owner.temporary != "" {
+				return true, r.sessions.cleanup(owner)
+			}
+			return true, nil
+		}
+	}
+	r.untrackTrace(session.ID)
 	deadline, _ := ctx.Deadline()
 	var stopErrs error
 	for {
@@ -802,6 +841,14 @@ func (r *Runner) StopAndDispose(ctx context.Context, session Session) (bool, err
 			"pluginbackend: lsp.destroyServer left the session undisposed (state %q)",
 			destroyReceipt.State,
 		)
+	}
+	if disposed && session.owner != nil {
+		session.owner.disposed = true
+		if !orphan {
+			// The service owns its normal temporary cleanup and diagnostics.
+			session.owner.temporary = ""
+		}
+		destroyErr = errors.Join(destroyErr, r.sessions.cleanup(session.owner))
 	}
 	return disposed, errors.Join(stopErrs, destroyErr)
 }

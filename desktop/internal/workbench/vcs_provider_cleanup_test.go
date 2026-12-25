@@ -54,10 +54,10 @@ func (k *vcsDisposalKernel) DestroyPluginBackend(context.Context, string) (core.
 }
 
 func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
-	for _, mode := range []string{"startup", "negotiation", "refresh", "replacement", "reopen", "live", "revoked", "reload", "closed-peer", "live-peer", "closing-peer"} {
+	for _, mode := range []string{"startup", "negotiation", "refresh", "replacement", "reopen", "live", "revoked", "reload", "closed-peer", "live-peer", "closing-peer", "closed-first", "live-first"} {
 		t.Run(mode, func(t *testing.T) {
 			kernel := &vcsDisposalKernel{buildBackendTestKernel: &buildBackendTestKernel{testKernel: &testKernel{Client: core.NewClient()}}, mode: mode}
-			if mode == "closed-peer" {
+			if mode == "closed-peer" || mode == "closed-first" {
 				kernel.mode = "startup"
 			}
 			if mode == "replacement" {
@@ -124,14 +124,18 @@ func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
 					_ = client.Close(ctx)
 					t.Fatal("late startup published a provider after peer closure")
 				}
-				if !errors.Is(err, buildprovider.ErrClosed) || kernel.attempts.Load() != 1 {
+				// Sealing cancels an active handshake. A ready handshake
+				// can race that cancellation and reach the closed table.
+				rejected := errors.Is(err, buildprovider.ErrClosed) || errors.Is(err, context.Canceled)
+				if !rejected || kernel.attempts.Load() != 1 {
 					t.Fatalf("late provider cleanup: %v, attempts=%d", err, kernel.attempts.Load())
 				}
 				return
 			}
-			if mode == "closed-peer" || mode == "live-peer" {
+			closedFirst := mode == "closed-first" || mode == "live-first"
+			if mode == "closed-peer" || mode == "live-peer" || closedFirst {
 				want := int32(0)
-				if mode == "closed-peer" {
+				if mode == "closed-peer" || mode == "closed-first" {
 					want = 1
 					if client != nil || err == nil {
 						t.Fatal("failed startup published a client")
@@ -144,8 +148,13 @@ func TestVcsDisposalRetriedBeforeRemovingPlugin(t *testing.T) {
 				}
 				otherKernel := &testKernel{Client: core.NewClient()}
 				other := newHarnessWithOptions(t, Options{Kernel: otherKernel, PluginKernel: otherKernel, PluginRoot: h.app.plugins.Root, Store: h.store, Languages: []string{"zh-Hans"}})
+				if closedFirst {
+					h.app.unsubscribeSettings()
+				}
 				_, stop := other.app.detachPluginPrograms(id)
-				h.app.unsubscribeSettings()
+				if !closedFirst {
+					h.app.unsubscribeSettings()
+				}
 				if err := stop(ctx); err != nil {
 					t.Fatal(err)
 				}

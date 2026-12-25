@@ -186,6 +186,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.Plan = resolved.plan
 		start.WorkspaceStateDirectory = resolved.directories.workspaceState
 		temporary = resolved.directories.temporary
+		start.ServerTemporaryDirectory = temporary
 		launch = resolved.configuration
 	} else if hasRetention && workspaceContext.Path != "" {
 		workspaceState, dirErr := languageServerWorkspaceStateDir(s.Root, entry.Installed.ID, languageID, workspaceContext.Path)

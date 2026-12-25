@@ -14,21 +14,23 @@ import (
 // cleaning it up. stop closes admission before cancelling starts; its waiter must
 // finish before the plugin's executable or state can be removed.
 type pluginLaunches struct {
+	sealed  bool
 	mu      sync.Mutex
 	blocked map[string]bool
 	active  map[*pluginLaunch]string
 }
 
 type pluginLaunch struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	err    error
+	retired *retiredPluginWindow
+	cancel  context.CancelFunc
+	done    chan struct{}
+	err     error
 }
 
 func (r *pluginLaunches) begin(ctx context.Context, id string) (context.Context, func(error), error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.blocked[id] {
+	if r.sealed || r.blocked[id] {
 		return nil, nil, buildprovider.ErrClosed
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -45,11 +47,16 @@ func (r *pluginLaunches) begin(ctx context.Context, id string) (context.Context,
 		if err != context.Canceled && err != context.DeadlineExceeded && err != buildprovider.ErrClosed {
 			launch.err = err
 		}
-		if launch.err == nil || !r.blocked[id] {
-			delete(r.active, launch)
-		}
+		// Stop already holds each launch it must wait for. A later retry
+		// checks the surviving process owners, not an old launch error.
+		delete(r.active, launch)
 		close(launch.done)
+		retired := launch.retired
+		launch.retired = nil
 		r.mu.Unlock()
+		if retired != nil {
+			retired.release()
+		}
 	}, nil
 }
 
@@ -143,6 +150,7 @@ func (r *vcsRuntime) detachPlugin(id string) func(context.Context) error {
 func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, func(context.Context) error) {
 	currentServer, stopLocal := a.detachLocalPluginPrograms(id)
 	peers, peerApps := a.peerPluginWindows()
+	retired := a.retiredPluginPeers(peerApps)
 	var peerWaits []func(context.Context) error
 	for _, peer := range peerApps {
 		peerWaits = append(peerWaits, peer.suppressPluginLaunches(id)...)
@@ -152,6 +160,9 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 		failures = append(failures, stopLocal(ctx))
 		for _, wait := range peerWaits {
 			failures = append(failures, wait(ctx))
+		}
+		for _, w := range retired {
+			failures = append(failures, w.stop(ctx, id))
 		}
 		type peerDetach struct {
 			peer   peerPluginWindow
