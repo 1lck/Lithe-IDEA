@@ -198,6 +198,43 @@ func TestAPluginWindowStaysWhenItsProcessEnds(t *testing.T) {
 	}
 }
 
+// The close button leaves the decision to the plugin while there is one, which may have unsaved
+// changes, and closes the window when there is none.
+func TestAPluginDecidesAboutTheCloseButton(t *testing.T) {
+	backend := newTab()
+	f := newFixture(t, nil, backend)
+	closed := func() (closed bool) {
+		f.config.OnCloseRequest(func() { closed = true })
+		return closed
+	}
+	if !closed() {
+		t.Fatal("a window whose plugin has not answered yet does not close")
+	}
+	_, plugin := f.opened(backend)
+	f.await("connection", func() bool { return !f.shows("Starting Manager") })
+	asked := make(chan error, 1)
+	go func() {
+		for {
+			kind, _, _, err := remote.ReadMessage(plugin, nil)
+			if err != nil || kind == remote.KindClose {
+				asked <- err
+				return
+			}
+		}
+	}()
+	if closed() {
+		t.Fatal("the window closed without the plugin")
+	}
+	select {
+	case err := <-asked:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the plugin was not asked")
+	}
+}
+
 // The next window opens where the user left the last one, and nothing else is kept for it.
 func TestAPluginWindowReopensWhereItWasLeft(t *testing.T) {
 	places := store.At(t.TempDir())

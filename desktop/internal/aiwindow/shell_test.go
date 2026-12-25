@@ -216,6 +216,37 @@ func TestFoldedSidebarGivesThePageTheWindow(t *testing.T) {
 	}
 }
 
+// In a window whose title bar another process draws, the pages stay in the part below it, with no
+// room for the window buttons and without the name that bar already shows.
+func TestPagesStayInTheRegionTheyAreGiven(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageSessions)
+	// Wide enough for the name beside the window buttons.
+	w.side.split.Pos = 300
+	paint(t, driver)
+	paint(t, driver)
+	name := i18n.Shared(i18n.English, "desktop.aiWindow.title")
+	button := mustHit(t, driver, hideLabel())
+	if !paints(driver, name) {
+		t.Fatal("a window of its own does not show its name")
+	}
+	const top = 28
+	bounds := gfx.Rect{Y: top, Width: windowWidth, Height: windowHeight - top}
+	w.ctrl.opts.Region = func() gfx.Rect { return bounds }
+	paint(t, driver)
+	paint(t, driver)
+	if paints(driver, name) {
+		t.Fatal("the pages repeat the name of the title bar")
+	}
+	if moved := mustHit(t, driver, hideLabel()).Bounds; moved.Y != button.Bounds.Y+top || moved.X > button.Bounds.X {
+		t.Fatalf("the sidebar's button is at %v, want %v lower than %v and no further in", moved, top, button.Bounds)
+	}
+	for _, label := range driver.Snapshot().Labels {
+		if label.Bounds.Y < top {
+			t.Fatalf("%q is at %v, above the region", label.Value, label.Bounds)
+		}
+	}
+}
+
 // A window opened over a layout that held the sidebar's width opens it that wide, and one folded
 // away opens folded; a window nobody saved a width for opens the default one.
 func TestSidebarWidthAndFoldReopenAsTheyWereLeft(t *testing.T) {

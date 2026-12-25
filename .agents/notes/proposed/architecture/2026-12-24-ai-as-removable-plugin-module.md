@@ -12,7 +12,9 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 2026-12-24 维护者看过原型后决定彻底拆：Core 里不留任何 AI 代码，也不留兼容接口。别的模块或插件如果依赖 AI 模块，没装就直接报错“依赖于 XXX 模块”，不做降级。
 
-阶段 1 的通用能力已经开工，进度见“分阶段”。真实屏幕上的输入法、延迟和一次真实 Codex 对话还没有验证，这三项通过后才搬界面。
+2026-12-25 维护者决定**一次切换**：模块先在旁边做完整，用户在这期间一直用现有的 AI 功能；全部搬好以后，一次换成模块并删掉旧代码。
+
+通用能力已经全部合入，正在做正式模块，进度见“分步骤”。真实屏幕上的输入法、滚动和按键延迟还没有验证，这三项通过后才搬对话窗口。
 
 ## 问题
 
@@ -60,13 +62,19 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 AI 模块是一个普通的插件后端进程。它的界面用 Go 和 Viva 编写，逻辑是从 Core 搬来的 Rust 代码，编成静态库链接进去。
 
-这样选是因为现有的分工就是如此：`desktop/internal/agents` 只通过一个 `Execute(命令, 参数, 结果)` 接口调用 Core。搬过去以后，只需把这个接口换成模块自己的 Rust 库，两边的代码都不用重写。
+这样选是因为现有的分工就是如此：`desktop/internal/agents` 只通过一个 `Execute(命令, 参数, 结果)` 接口调用 Core。模块链接自己的 Rust 库，用同一个接口，两边的代码都不用重写。
 
-`agent-sessions` 和 `ai` 两个 crate 几乎不依赖 Core 的其他部分，可以直接搬。`agent-runtime` 用到了 Core 的语言服务器引擎，要先去掉这层依赖。
+代码全部在 `module/agent-manager/`：
+
+- **Go 程序用 `go.work` 加入桌面端模块**，直接引用本仓库的 `aiwindow`、`agents` 等包，Viva 版本也跟着桌面端。切换前，宿主和模块用的是同一份 AI 管理窗口代码，不会各改各的。切换时这些包搬进模块目录。
+- **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
+- **Rust 库在 `library/`**，现在引用 Core 检出里的 AI crate，切换时把这些 crate 搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
+
+`agent-runtime` 原来就通过一个内部接口（`BackendLink`）访问插件后端，Lithe 用语言服务器引擎实现它。模块自己实现一份，走插件间通道，所以 Core 的通用部分不需要为它增加任何接口。
 
 ### 3. Agent 接入协议
 
-协议归 AI 模块所有，名字暂定 `lithe.agent-adapter`，从版本 1 开始。
+协议归 AI 模块所有，扩展点叫 `lithe.agentAdapter`，从版本 1 开始。说明在 `module/agent-manager/protocol/`。
 
 它沿用 API-45 已经验证过的事件模型，只改一处：**CLI 由 Agent 插件自己启动和回收，不再由 Core 代管。** 现在 CLI 的每行输出要先到 Core、再到插件、再回 Core；改完以后插件直接读。这也符合契约里“提供方拥有自己的资源和进程”的规则。
 
@@ -82,9 +90,9 @@ AI 模块是一个普通的插件后端进程。它的界面用 Go 和 Viva 编�
 
 读会话文件和写配置文件仍由 AI 模块统一执行，插件只负责解析和计算。2026-11-28 退役的 Agent Hub 插件正是在这里出过问题：写回前的冲突检查在三个插件里各写了一遍。现在只在模块里有一份。
 
-原型证明第一版不必另写一套消息格式。插件在通道上把现有的后端再提供一次，模块扮演原来 Core 的角色，双方沿用 API-45 的消息结构。Codex 插件只改了入口的几行和一项权限，翻译代码没有动。上表是协议要覆盖的内容，正式的消息名在阶段 1 确定。
+第一版不另写一套消息格式。插件在通道上把现有的后端再提供一次，模块扮演原来 Core 的角色，双方沿用 API-45 的消息结构。Codex 插件只改了入口的几行和清单，翻译代码没有动。上表是协议要覆盖的内容。CLI 改由插件启动、`cli/status` 这两项还没有做，在切换前补上。
 
-Agent 的名称、图标、会话目录等信息写在插件清单里，模块不启动插件就能列出全部 Agent。
+Agent 的名称、图标、会话目录等信息写在扩展声明的 `data` 里，模块不启动插件就能列出全部 Agent。`data` 最多 16 KiB，Codex 用了约 5 KB，其中一半是图标。
 
 协议的说明、格式定义、示例数据和一致性测试都随协议发布。别人写 AI 模块或 Agent 插件时，用它们就能自测，不需要读 Lithe 的源码。
 
@@ -164,33 +172,41 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | “IDE 连接”里的会话搜索 | “IDE 连接”支持插件提供工具，由模块提供这一项 |
 | Git 过滤敏感文件的规则 | 与 AI 无关，从 `ai` crate 移到 `git` crate |
 
-### 8. 分阶段
+### 8. 分步骤，一次切换
 
-| 阶段 | 内容 | 完成标志 |
+用户在切换之前一直用现有的 AI 功能，不会遇到一半在宿主、一半在模块的版本。代价是切换前两边的代码同时存在，所以共用的包只保留一份，见第 2 节。
+
+| 步骤 | 内容 | 状态 |
 | --- | --- | --- |
-| 0 | 原型：在模块自己的窗口里跑通一次 Codex 流式对话，再显示一页用量 | 通过下方“原型验收” |
-| 1 | 补第 4 节的通用能力，四种语言的 SDK 同步支持 | 用两个与 AI 无关的合成插件验证 |
-| 2 | 搬用量和会话记录 | 宿主对应页面和 Core 的 `agent-sessions` 删除 |
-| 3 | 搬供应商和资源库 | AI 管理窗口从宿主删除 |
-| 4 | 搬对话窗口 | 宿主的 Agent 工具窗口删除 |
-| 5 | 搬提交说明、行内编辑、文本生成和会话搜索；删除 Core 剩余的 AI 代码、API-45 和 `ai/generate` | 下方“最终验收” |
+| 原型 | 在模块自己的窗口里跑通一次 Codex 流式对话，再显示一页用量 | 完成 |
+| 通用能力 | 第 4 节的各项，四种语言的 SDK 同步支持 | 全部合入 |
+| 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 进行中 |
+| 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 未开始 |
+| 搬完其余功能 | 对话窗口、提交说明、行内编辑、文本生成、会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 未开始 |
+| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 未开始 |
 
-阶段 1 的进度：
+通用能力分别在这些 PR 里：
 
-| 能力 | 状态 |
+| 能力 | PR |
 | --- | --- |
-| 扩展点与依赖 | Core [#401](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/401) 已合入，桌面端 [#3472](https://github.com/1lck/Lithe-IDEA/pull/3472) 已合入 |
-| 插件间通道、列出扩展 | Core [#402](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/402)、[#403](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/403) 已合入，桌面端 [#3476](https://github.com/1lck/Lithe-IDEA/pull/3476) 已合入 |
-| 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) 已合入，桌面端刷新固定版本即生效 |
-| 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405) 已合入，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) 已合入 |
-| 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406) 已合入；远程窗口在 Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148) 已合入，桌面端 PR 接入中 |
-| 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408) 已合入，桌面端 [#3487](https://github.com/1lck/Lithe-IDEA/pull/3487) 已合入 |
+| 扩展点与依赖 | Core [#401](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/401)，桌面端 [#3472](https://github.com/1lck/Lithe-IDEA/pull/3472) |
+| 插件间通道、列出扩展 | Core [#402](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/402)、[#403](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/403)，桌面端 [#3476](https://github.com/1lck/Lithe-IDEA/pull/3476) |
+| 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) |
+| 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405)，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) |
+| 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406)，Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148)，桌面端 [#3490](https://github.com/1lck/Lithe-IDEA/pull/3490) |
+| 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408)，桌面端 [#3487](https://github.com/1lck/Lithe-IDEA/pull/3487) |
 
-- 每个阶段做完就删掉宿主里对应的旧代码，不长期保留两套。
-- 阶段 2 到 4 期间，Agent 插件同时支持旧的 API-45 和新协议；阶段 5 删掉旧的一半。
-- 从阶段 1 开始，API-45 只修缺陷，不加新功能，避免刚加上又要搬。
+做正式模块时又发现两处通用能力要补，都在切换前完成：
+
+- **插件更新后要保留状态目录。** 契约写明 `${stateDir}` 在更新后保留，桌面端却按插件版本分目录（`pluginpkg.VersionStateRoot`）。模块把供应商、密钥和资源库放在这里，不修好的话，用户更新一次就看不到它们了。
+- **安装命令要能服务于插件自己的工具。** 清单去掉 `agents` 以后，Core 会拒绝 `commandInstallers`，因为没有启动项或 Agent 用到那个工具。Agent 插件要靠它安装 CLI。
+
+切换前后按这几条做：
+
+- **Agent 插件的适配在切换前留在分支上。** 插件一旦声明扩展 `lithe.agentAdapter`，没装模块就不运行，提前发布会让现有用户用不了。
+- 切换前 API-45 只修缺陷，不加新功能，避免刚加上又要搬。
 - 用户已有的供应商、密钥、读取许可和会话设置由宿主一次性交给模块。迁移代码写明适用版本、删除条件和跟踪 Issue。
-- Lithe Agent Manager 随桌面包默认安装，可以卸载，做法和现有的 GitHub 模块相同。
+- 切换后 Lithe Agent Manager 随桌面包默认安装，可以卸载，做法和现有的 GitHub 模块相同。
 
 ### 正确做法
 
@@ -200,7 +216,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 ### 不要这样做
 
 - 不要给“AI 模块没装”写降级分支、占位界面或兼容接口，声明依赖就够了。
-- 不要在 Core 或桌面端判断插件 ID 是不是 AI 模块，也不要出现 `lithe.agent-adapter` 这个名字。一旦出现，别人的模块就不能平等地替换它。
+- 不要在 Core 或桌面端判断插件 ID 是不是 AI 模块，也不要出现 `lithe.agentAdapter` 这个名字。一旦出现，别人的模块就不能平等地替换它。
 - 不要为了省事让 AI 模块调用只对它开放的内部命令。
 - 不要让 Agent 插件引用 AI 模块的内部代码，只能依赖公开的协议。
 
@@ -299,16 +315,16 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 
 ## 风险
 
-- **界面方案不成立。** 弹出菜单已经验证，读屏软件的动作只在模拟环境里验证过，真实输入法还没有。所以在原型验收完成前不搬界面，先做不涉及界面的通用能力。
+- **界面方案不成立。** 弹出菜单已经验证，读屏软件的动作只在模拟环境里验证过，真实输入法还没有。所以先只搬 AI 管理窗口，真机验证通过后才搬对话窗口。
 - **内存增加。** AI 界面变成单独的进程，打开时多占约 17 MB。用到时才启动，窗口都关闭且没有会话在运行时退出，所以不使用 AI 的用户反而更省。控制办法见“内存”。
-- **进程残留。** CLI 改由 Agent 插件启动后，插件被强制结束时 CLI 可能留下来。原型里已经出现：插件被强制结束时，CLI 的子进程会留下来。阶段 1 已由 Core #404 解决，并用合成程序验证。
-- **搬迁期间功能停滞。** 进行中的 [Agent 会话交接 #3012](https://github.com/1lck/Lithe-IDEA/pull/3012)、Core 的配套改动 [#329](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/329) 和 [Lithe Teams #2980](https://github.com/1lck/Lithe-IDEA/issues/2980) 都建立在 API-45 上。开始阶段 1 之前，要和作者商量是先合入再搬，还是直接按新协议做。
+- **进程残留。** CLI 改由 Agent 插件启动后，插件被强制结束时 CLI 可能留下来。原型里已经出现：插件被强制结束时，CLI 的子进程会留下来。已由 Core #404 解决，并用合成程序验证。
+- **搬迁期间功能停滞。** 进行中的 [Agent 会话交接 #3012](https://github.com/1lck/Lithe-IDEA/pull/3012)、Core 的配套改动 [#329](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/329) 和 [Lithe Teams #2980](https://github.com/1lck/Lithe-IDEA/issues/2980) 都建立在 API-45 上。维护者 2026-12-24 决定不等它们，由作者自己适配新的协议。
 - **和现有规则冲突。** `develop-lithe` 规定可共享的逻辑必须放进 Rust Core。实施时要补一条例外：可以整体拆下的功能，它的逻辑归自己的模块。
-- **回退。** 阶段 1 只增加通用能力，可以单独保留。阶段 2 到 4 各自独立提交，某一步出问题时只回退那一步。
+- **回退。** 切换之前，现有功能不受影响，任何一步都可以停下。切换以后出问题，就整体回退切换的那次提交；导入数据只复制、不删除原来的文件，回退后还能用。
 
 ## 落地后要更新的决策
 
-- [AI 管理窗口由宿主原生绘制](../../implemented/feature/2026-11-28-ai-management-window.md)：阶段 3 完成后归档。
+- [AI 管理窗口由宿主原生绘制](../../implemented/feature/2026-11-28-ai-management-window.md)：切换后归档。
 - [Agent 原生调用官方 CLI](2026-11-25-agent-native-cli-and-local-session-records.md)：“逻辑放在 Core”的部分由本文取代，防封号底线继续有效。
 - [全局供应商清单](2026-12-14-ai-provider-library.md)：规则不变，归属改为 AI 模块。
 - [插件依赖、导出与跨包授权](2026-10-25-plugin-dependencies-and-exports.md)：补充插件间通道。

@@ -198,7 +198,7 @@ type Capabilities map[string][]int
 //   - build provider inline test reports
 //     and runtime debug; build system instance options and task preparations.
 //
-//   - ui commands that belong to no tool window.
+//   - ui commands with no window whose only placements are toolbar and menu.
 //
 //   - agents in ACP mode: Core does not run an ACP client yet, so an agent
 //     without native mode cannot start (agents.noNativeMode).
