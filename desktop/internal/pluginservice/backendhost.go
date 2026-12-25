@@ -939,9 +939,9 @@ func (d pluginDirectories) create() error {
 // version directory that changed would no longer match the digest the user
 // approved. The plugin root is the platform's plugin storage, not the app bundle.
 // The log directory is the log session's, which the log store has already created.
-func (s *Service) backendDirectories(ctx context.Context, pluginID, version string) pluginDirectories {
+func (s *Service) backendDirectories(ctx context.Context, pluginID, _ string) pluginDirectories {
 	return pluginDirectories{
-		state: pluginpkg.VersionStateRoot(s.Root, pluginID, version),
+		state: pluginpkg.DataRoot(s.Root, pluginID),
 		log:   s.logDirectory(ctx, pluginID),
 	}
 }

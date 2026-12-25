@@ -224,6 +224,12 @@ func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, dec
 		}
 		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, tool)
 		return !agentchat.ToolMissing(err)
+	case "tool":
+		if consumer.ID == nil {
+			return true
+		}
+		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, *consumer.ID)
+		return !agentchat.ToolMissing(err)
 	case "debugAdapter":
 		lookup := s.app.installedCommands().Lookup(pluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
 		_, err = pluginhost.ResolveCommand(commands, lookup)

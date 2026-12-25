@@ -148,8 +148,9 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 	defer cancelStart()
 	// State lives beside the installed versions, never inside one: an installed
 	// package is read-only for the host, and a version directory that changed
-	// would no longer match the digest the user approved.
-	stateDirectory := pluginpkg.VersionStateRoot(s.Root, entry.Installed.ID, entry.Installed.Version)
+	// would no longer match the digest the user approved. Plugin-wide state
+	// survives version updates and is removed on uninstall.
+	stateDirectory := pluginpkg.DataRoot(s.Root, entry.Installed.ID)
 	if stateErr := os.MkdirAll(stateDirectory, 0o700); stateErr != nil {
 		return fail(stateErr)
 	}
