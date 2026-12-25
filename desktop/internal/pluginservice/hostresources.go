@@ -18,6 +18,8 @@ type hostResource struct {
 	sessionID string
 	contextID string
 	limited   bool
+	// Passive UI decorations are cleared on teardown but must not keep a backend alive.
+	passive bool
 	// dispose releases the resource. It runs once, without the registry lock.
 	dispose func()
 }
@@ -45,6 +47,10 @@ func (r *hostResources) add(caller pluginhost.Caller, contextID string, dispose 
 // addLimited caps limited resources held by one backend session for callers that
 // allocate a native registration. A zero limit preserves uncapped callers.
 func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, dispose func(), limit int) string {
+	return r.register(caller, contextID, dispose, limit, false)
+}
+
+func (r *hostResources) register(caller pluginhost.Caller, contextID string, dispose func(), limit int, passive bool) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if limit > 0 {
@@ -60,7 +66,7 @@ func (r *hostResources) addLimited(caller pluginhost.Caller, contextID string, d
 	}
 	r.next++
 	id := "s-" + strconv.FormatUint(r.next, 10)
-	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, limited: limit > 0, dispose: dispose}
+	r.byID[id] = &hostResource{id: id, pluginID: caller.PluginID, sessionID: caller.SessionID, contextID: contextID, limited: limit > 0, passive: passive, dispose: dispose}
 	return id
 }
 
@@ -106,7 +112,7 @@ func (r *hostResources) releaseWhere(match func(*hostResource) bool) {
 	}
 }
 
-// hasSession reports whether the backend session currently owns any registered host resources.
+// hasSession reports whether the backend owns resources that keep it alive.
 func (r *hostResources) hasSession(sessionID string) bool {
 	if r == nil || sessionID == "" {
 		return false
@@ -114,7 +120,7 @@ func (r *hostResources) hasSession(sessionID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, resource := range r.byID {
-		if resource.sessionID == sessionID {
+		if resource.sessionID == sessionID && !resource.passive {
 			return true
 		}
 	}

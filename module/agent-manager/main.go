@@ -45,6 +45,7 @@ func run(state string, readSessions bool) error {
 	if err := errors.Join(
 		backend.Function(openFunction, m.openWindow),
 		backend.Function(conversationsFunction, m.openConversations),
+		backend.OnSettingsChanged(m.settingsChanged),
 	); err != nil {
 		return err
 	}

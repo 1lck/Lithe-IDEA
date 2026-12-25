@@ -48,6 +48,8 @@ type windowSessions struct {
 	list []*App
 	// active is the workbench the window shows.
 	active *App
+	// A plugin opening a new project waits for the tab to open or be dismissed.
+	pluginOpens map[*App]*pluginFolderOpen
 	// The pointer stays with the window when the active project tab changes.
 	graphPointer logGraphPointer
 	// retired are the workbenches whose tab closed. Run still waits for their work when the
@@ -417,6 +419,7 @@ func (s *windowSessions) leave(a *App) {
 	if s == nil {
 		return
 	}
+	s.finishPluginOpen(a, false)
 	s.mu.Lock()
 	if len(s.list) < 2 {
 		s.mu.Unlock()
@@ -463,6 +466,7 @@ func (s *windowSessions) noteProjectOpened(a *App) {
 	if s == nil || a == nil || a.project == nil {
 		return
 	}
+	s.finishPluginOpen(a, true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active == a {

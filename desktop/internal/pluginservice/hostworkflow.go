@@ -135,6 +135,10 @@ type WorkflowHost interface {
 	// that the plugin's manifest declares it.
 	ShowPluginToolWindow(ctx context.Context, root, pluginID, windowID string) error
 	ShowPluginWindow(ctx context.Context, pluginID, windowID string) error
+	OpenSettings(ctx context.Context, root, target, pluginID string) error
+	RequestTrust(ctx context.Context, root, caller string) (bool, error)
+	OpenFolder(ctx context.Context, root, caller, path string) (bool, error)
+	ShowWorkspaceChanges(ctx context.Context, root string) error
 	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
 	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
 	// workspace would commit; zero maximumCharacters is Core's default.
@@ -186,15 +190,16 @@ type workflowResources struct {
 
 func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) error {
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
-	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
+		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWorkflow(ctx, host, kernel, name, params)
 		}
 		register := s.HostServices.Register
-		// The other window methods wait for the user's answer.
-		if method == "window/showQuickPick" || method == "window/showInputBox" {
+		if workflowUserChoice(method) {
 			register = s.HostServices.RegisterUserChoice
 		}
 		if err := register(pluginhost.MethodPrefix+method, handler); err != nil {
@@ -204,7 +209,19 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	return nil
 }
 
+func workflowUserChoice(method string) bool {
+	switch method {
+	case "window/showQuickPick", "window/showInputBox", "workspace/requestTrust", "workspace/openFolder":
+		return true
+	}
+	return false
+}
+
 type workflowParams struct {
+	Target               string                     `json:"target"`
+	PluginID             string                     `json:"pluginID"`
+	Path                 string                     `json:"path"`
+	Visible              bool                       `json:"visible"`
 	Context              ContextRef                 `json:"context"`
 	Title                string                     `json:"title"`
 	Prompt               string                     `json:"prompt"`
@@ -289,13 +306,46 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		return nil, hostFailureOf(err)
 	}
 	root := workspace.Path
-	switch method {
-	case "window/showQuickPick", "window/showInputBox":
+	if workflowUserChoice(method) {
 		release, refusal := s.messages.admit(caller.PluginID)
 		if refusal != nil {
 			return nil, refusal
 		}
 		defer release()
+	}
+	switch method {
+	case "window/setViewBadge":
+		result, err := s.setViewBadge(ctx, root, caller.PluginID, p.ViewID, p.Target, p.Key, p.Visible)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return result, nil
+	case "window/openSettings":
+		if p.Target == "plugin" && p.PluginID == "" {
+			p.PluginID = caller.PluginID
+		}
+		if err := host.OpenSettings(ctx, root, p.Target, p.PluginID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": true})
+	case "workspace/requestTrust":
+		trusted, err := host.RequestTrust(ctx, root, caller.PluginID)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"trusted": trusted})
+	case "workspace/openFolder":
+		opened, err := host.OpenFolder(ctx, root, caller.PluginID, p.Path)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": opened})
+	case "editor/showWorkspaceChanges":
+		if err := host.ShowWorkspaceChanges(ctx, root); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": true})
+	case "window/showQuickPick", "window/showInputBox":
 		input := QuickInput{PluginID: caller.PluginID, Title: p.Title, Prompt: p.Prompt, Placeholder: p.Placeholder, Value: p.Value, Password: p.Password, CanPickMany: p.CanPickMany, Items: p.Items, Pick: strings.HasSuffix(method, "showQuickPick")}
 		input.Filter = func(ctx context.Context, query string) ([]int, error) {
 			var result struct {

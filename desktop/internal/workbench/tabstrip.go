@@ -249,6 +249,9 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	}
 	if s.agent != nil || s.pluginView != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
+		if s.pluginView != nil && s.pluginView.badge != nil {
+			width += terminalChipGap + documentDirty
+		}
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
 	limit := float32(terminalChipMaxWidth)
@@ -480,7 +483,7 @@ func (a *App) stripTab(place *groupPlace, t shownTab, current string, i int, tab
 		} else {
 			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
-		if t.doc != nil && t.doc.dirty() {
+		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
 		} else if t.agent != nil {
 			if dot, ok := a.chat.TabDot(t.agent); ok {
@@ -620,7 +623,7 @@ func (a *App) hiddenTabRow(t shownTab, selected bool) hiddenClick {
 	row.Children(func() {
 		ui.Icon(a.tabIcon(t)).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
-		if t.doc != nil && t.doc.dirty() {
+		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
 		} else if t.agent != nil {
 			if dot, ok := a.chat.TabDot(t.agent); ok {

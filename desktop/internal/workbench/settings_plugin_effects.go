@@ -11,13 +11,16 @@ import (
 // applyPluginSettingsEffects runs on the workbench window after publication.
 // Effects come from Core; this adapter only dispatches native session/model I/O.
 // It never starts a process merely because a preference was saved.
-func (a *App) applyPluginSettingsEffects(owner core.PluginSettingsOwner, effects []string) {
+func (a *App) applyPluginSettingsEffects(owner core.PluginSettingsOwner, delivery core.SettingsDelivery) {
 	p := a.project
 	if p == nil || a.plugins == nil {
 		return
 	}
+	if delivery.NotifyBackend {
+		a.notifyPluginBackendSettings(p, owner)
+	}
 	id := owner.PluginID
-	for _, effect := range effects {
+	for _, effect := range delivery.Effects {
 		switch effect {
 		case "restart":
 			a.pluginServerMu.Lock()
@@ -45,6 +48,23 @@ func (a *App) applyPluginSettingsEffects(owner core.PluginSettingsOwner, effects
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
 	}
+}
+
+func (a *App) notifyPluginBackendSettings(p *project, owner core.PluginSettingsOwner) {
+	if p == nil || a.plugins == nil {
+		return
+	}
+	root := p.root
+	a.background(p, 15*time.Second, func(ctx context.Context) func(*App) {
+		_, err := a.plugins.NotifyBackendSettings(ctx, owner, root)
+		// log-exempt: 用户取消：工作区关闭或会话结束，不再发送这次设置快照。
+		if err == nil || errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return func(a *App) {
+			a.backgroundFailed("plugin_settings_watch", err)
+		}
+	})
 }
 
 func (a *App) applyLivePluginSettings(p *project, id, version string) {

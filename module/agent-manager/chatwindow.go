@@ -26,7 +26,11 @@ const (
 )
 
 // headerHeight is the height of the row with the conversations and their buttons.
-const headerHeight = 40
+const (
+	headerHeight = 40
+	// Leave the host's hide button (24pt), its right inset and a gap clear.
+	headerTrailing = 24 + 8 + 8
+)
 
 // chatWindow shows conversations of a workspace for as long as one connection to Lithe lasts: in
 // the tool window, or one conversation in an editor tab.
@@ -49,6 +53,8 @@ type chatTab struct {
 	// window shows the conversation, nil until Lithe connects it and while it changes the
 	// language, for which it connects anew.
 	window *chatWindow
+	// badge is the last visibility requested for this tab, not for its temporary connection.
+	badge bool
 	// left ends the wait for a window to come back.
 	left *time.Timer
 }
@@ -113,6 +119,7 @@ func (m *module) openConversations(params json.RawMessage, call *lithe.Context) 
 		if place == nil {
 			return closed
 		}
+		m.watchSettings(place.reference)
 		m.guest.Post(func() { m.keep(place) })
 		return nil
 	}); err != nil {
@@ -159,6 +166,7 @@ func (w *workspace) show(application *app.Application, shown *remote.Window, id 
 		w.window = c
 		w.chat.ToolWindowOpened()
 	}
+	w.syncBadges()
 	w.readGit()
 	return nil
 }
@@ -196,6 +204,9 @@ func (c *chatWindow) hear(data []byte) {
 		}
 		c.of.readGit()
 	}
+	if hidden != c.around.hidden {
+		c.of.syncBadges()
+	}
 	c.wakes.Invalidate()
 }
 
@@ -219,10 +230,14 @@ func (c *chatWindow) config() app.Config {
 		if event.Kind == gfx.PointerDown {
 			w.acting = c
 		}
+		if event.Kind == gfx.PointerUp {
+			defer w.syncBadges()
+		}
 		return pointer(event)
 	}
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
 		w.acting = c
+		defer w.syncBadges()
 		return key(event)
 	}
 	return w.chat.Attach(config, c.dress, func() { w.op = agentchat.Operation{} })
@@ -271,21 +286,23 @@ func (c *chatWindow) tabView() {
 func (c *chatWindow) toolView() {
 	chat, p := c.of.chat, c.of.project
 	c.inRegion(func() {
-		if chat.HeaderShown(p) {
-			height := float32(headerHeight)
-			if chat.WideHeader() {
-				height = agentchat.TabHeaderHeight
-			}
-			ui.Part("header")
-			ui.Row().FillWidth().Height(height).Shrink(0).Items(ui.Center).Gap(8).PadSides(0, 8, 0, 12).Children(func() {
-				if chat.SwitcherShown(p) {
-					ui.Part("switcher")
-					chat.Switcher(p, chat.SidebarConversation())
-				}
-				ui.Spacer()
-				chat.Actions(p)
-			})
+		height := float32(headerHeight)
+		if chat.WideHeader() {
+			height = agentchat.TabHeaderHeight
 		}
+		ui.Part("header")
+		ui.Row().FillWidth().Height(height).Shrink(0).Items(ui.Center).Gap(8).PadSides(0, headerTrailing, 0, 12).Children(func() {
+			if chat.SwitcherShown(p) {
+				ui.Part("switcher")
+				chat.Switcher(p, chat.SidebarConversation())
+			} else {
+				ui.Text(c.title).Color(c.look.Colors.Text).Weight(gfx.WeightBold).Ellipsis()
+			}
+			ui.Spacer()
+			if chat.HeaderShown(p) {
+				chat.Actions(p)
+			}
+		})
 		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().EllipsisTooltipOn(ui.TooltipLeft).Children(func() { chat.Panel(p) })
 	})
 }

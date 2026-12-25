@@ -820,6 +820,8 @@ type project struct {
 	tasks backgroundTasksState
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
 	pluginViewTabs pluginViewTabSet
+	// Tool buttons outlive their bodies, including while the panel is hidden.
+	toolBadges map[*pluginservice.ToolWindow]*pluginservice.ViewBadge
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).
@@ -2408,6 +2410,10 @@ func (a *App) disposeProject(p *project) {
 		p.conversation = nil
 	}
 	a.closePluginViewTabs(p)
+	for _, badge := range p.toolBadges {
+		badge.Forget()
+	}
+	p.toolBadges = nil
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)
 	a.recentFiles.open = false

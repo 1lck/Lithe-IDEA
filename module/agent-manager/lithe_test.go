@@ -46,6 +46,7 @@ type workbench struct {
 	// messages takes what plugins show the user.
 	messages chan string
 	tabs     chan pluginservice.PluginViewRequest
+	badges   chan *pluginservice.ViewBadge
 }
 
 func (w workbench) OpenPluginView(ctx context.Context, _ string, request pluginservice.PluginViewRequest) error {
@@ -82,7 +83,7 @@ func startLithe(t *testing.T, readSessions bool) *running {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { service.DetachWorkspaces()() })
-	window := workbench{messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4)}
+	window := workbench{messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32)}
 	if err := service.AttachWorkbench(window); err != nil {
 		t.Fatal(err)
 	}

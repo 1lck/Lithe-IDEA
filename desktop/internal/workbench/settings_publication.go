@@ -176,6 +176,6 @@ func (a *App) drainSettings() {
 		if notice.root != a.toolchainRoot.Load() {
 			continue
 		}
-		a.applyPluginSettingsEffects(notice.owner, notice.delivery.Effects)
+		a.applyPluginSettingsEffects(notice.owner, notice.delivery)
 	}
 }

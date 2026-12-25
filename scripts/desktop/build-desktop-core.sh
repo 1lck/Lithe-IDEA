@@ -541,7 +541,8 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #415: a plugin version that crashed the host repeatedly stays out of its process.
 # Core main #409: markdown.editPlan (#3338).
 # Core main #416: a window a plugin draws itself opens in editor tabs, one for each key.
-PINNED_CORE_REVISION="089c151bcec079ea9de8ff838ef8839a65965602"
+# Core main #418: plugin workspace actions, view badges, plugin-drawn tool window headers, and live settings watch.
+PINNED_CORE_REVISION="5ce1dd67742d0bd93e950d06ea623b0af3bd493a"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

@@ -143,9 +143,10 @@ type Service struct {
 	virtualHost VirtualDocumentHost
 	providers   *contentProviders
 	// resources are the subscriptions, providers and terminals backends hold.
-	resources   *hostResources
-	workflow    *workflowResources
-	viewRefresh viewRefreshRegistry
+	resources       *hostResources
+	settingsWatches *settingsWatchRegistry
+	workflow        *workflowResources
+	viewRefresh     viewRefreshRegistry
 	// Test result pages live only while the originating backend handles completion.
 	testPages    sync.Map
 	testSequence atomic.Uint64
@@ -279,6 +280,7 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		nativeIsolable:      nativeplugin.IsolableSurfaces(),
 		preferences:         preferences,
 		resources:           newHostResources(),
+		settingsWatches:     newSettingsWatchRegistry(),
 		ledger:              ledger,
 		messages:            newMessageLimiter(),
 		keymapSnapshots:     newKeymapSnapshotStore(),

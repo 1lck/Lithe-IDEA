@@ -46,6 +46,7 @@ func (s *Service) registerHostServices() error {
 		handler pluginhost.Handler
 	}{
 		{methodListContexts, s.handleListContexts},
+		{methodSettingsWatch, s.handleSettingsWatch},
 		{methodBuildGetOptions, s.handleBuildGetOptions},
 		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},

@@ -52,6 +52,13 @@ func (a *Chat) agentSidebarDiff(p *Project, conversation *Conversation) {
 		ui.Row().FillWidth().Height(agentSidebarDiffRowHeight).Shrink(0).PadX(12).Items(ui.Center).
 			Background(tokens.surface).Children(func() {
 			ui.Text(label).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tokens.textSecondary).Ellipsis().Shrink(1).MinWidth(0)
+			if changes, ok := a.host.(interface{ ShowWorkspaceChanges() }); ok && p != nil && !p.Remote {
+				ui.Spacer()
+				ui.Part("workspace-changes")
+				if a.agentActionButton(i18n.Shared(lang, "desktop.git.showChanges"), icons.GitCompare, false, "", false) {
+					ui.After(changes.ShowWorkspaceChanges)
+				}
+			}
 		})
 		if t.Missed || t.Dropped > 0 {
 			ui.Part("partial")

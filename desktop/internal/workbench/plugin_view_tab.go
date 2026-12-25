@@ -40,6 +40,7 @@ type pluginViewTab struct {
 	window pluginservice.ToolWindow
 	// title is the name of the tab: the title the plugin asked for, or the window's own.
 	title string
+	badge *pluginservice.ViewBadge
 	// view is the tab's showing of the window's body; nil until the tab is first painted. process is
 	// the showing of a view the plugin draws in its own process.
 	view    *pluginViewState
@@ -182,6 +183,8 @@ func (a *App) closePluginViewTab(p *project, tab *pluginViewTab) {
 		}
 		a.focusSelected(p, group)
 	}
+	tab.badge.Forget()
+	tab.badge = nil
 	tab.end()
 	p.pluginViewTabs.remove(tab)
 }
@@ -276,6 +279,8 @@ func (a *App) closeStalePluginViewTabs() {
 // closePluginViewTabs ends the showing of every plugin view tab of p, as the project closes.
 func (a *App) closePluginViewTabs(p *project) {
 	for _, tab := range p.pluginViewTabs.list {
+		tab.badge.Forget()
+		tab.badge = nil
 		tab.end()
 	}
 	p.pluginViewTabs = pluginViewTabSet{}

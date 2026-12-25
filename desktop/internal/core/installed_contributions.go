@@ -214,6 +214,7 @@ type ContributedIcon struct {
 type ContributedToolWindow struct {
 	NativeView  *PluginNativeView  `json:"nativeView,omitempty"`
 	ProcessView *PluginProcessView `json:"processView,omitempty"`
+	Header      string             `json:"header,omitempty"`
 	PluginIndex int                `json:"pluginIndex"`
 	PluginID    string             `json:"pluginID"`
 	PluginName  string             `json:"pluginName"`
