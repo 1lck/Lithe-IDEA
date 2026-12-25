@@ -22,11 +22,52 @@ type LanguageStatus struct {
 // languageSessionState is the part of a language session plugin backends reach:
 // the requests they forward and the status they report.
 type languageSessionState struct {
-	mu      sync.Mutex
-	waiters map[string]chan core.BackendEvent
-	status  LanguageStatus
-	state   string
-	ended   bool
+	mu       sync.Mutex
+	waiters  map[string]chan core.BackendEvent
+	status   LanguageStatus
+	state    string
+	ended    bool
+	disposal sessionDisposal
+}
+
+// sessionDisposal serializes teardown by identity. A failed attempt retains
+// ownership and can be retried. A confirmed destruction is never repeated.
+type sessionDisposal struct {
+	mu       sync.Mutex
+	running  chan struct{}
+	disposed bool
+}
+
+func (d *sessionDisposal) run(ctx context.Context, teardown func() (bool, error)) error {
+	for {
+		d.mu.Lock()
+		if d.disposed {
+			d.mu.Unlock()
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			d.mu.Unlock()
+			return err
+		}
+		if done := d.running; done != nil {
+			d.mu.Unlock()
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		d.running = make(chan struct{})
+		d.mu.Unlock()
+		disposed, err := teardown()
+		d.mu.Lock()
+		d.disposed = disposed
+		close(d.running)
+		d.running = nil
+		d.mu.Unlock()
+		return err
+	}
 }
 
 var nextLanguageOperation atomic.Uint64
@@ -129,18 +170,21 @@ func (s *Service) registerLanguageSession(session *LanguageSession) {
 	defer s.lsMu.Unlock()
 	if s.lsSessions == nil {
 		s.lsSessions = make(map[languageKey]*LanguageSession)
+		s.lsOwned = make(map[*LanguageSession]struct{})
 		s.lsGenerations = make(map[languageKey]uint64)
 	}
 	key := languageKey{session.PluginID, session.LanguageID, session.ContextID}
 	s.lsGenerations[key]++
 	session.Generation = s.lsGenerations[key]
 	s.lsSessions[key] = session
+	s.lsOwned[session] = struct{}{}
 }
 
 func (s *Service) unregisterLanguageSession(session *LanguageSession) {
 	s.lsMu.Lock()
 	defer s.lsMu.Unlock()
 	key := languageKey{session.PluginID, session.LanguageID, session.ContextID}
+	delete(s.lsOwned, session)
 	if s.lsSessions[key] == session {
 		delete(s.lsSessions, key)
 	}

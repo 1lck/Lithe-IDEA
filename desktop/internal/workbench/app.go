@@ -1066,7 +1066,8 @@ type App struct {
 	// Discovery remains registered until its report is cleaned up, even after
 	// this workbench closes its project or leaves the tab strip.
 	pluginDiscoveryLaunches pluginLaunches
-	// Provider launches can still be cleaning up after their project closes.
+	// Build and VCS provider launches share admission across project switches.
+	// Both may still own a process after their original project closes.
 	buildProviderLaunches pluginLaunches
 	// Providers remain owned here until native disposal succeeds.
 	closingBuildProviders closingBuildProviders

@@ -231,21 +231,21 @@ func (k *viewHostTestKernel) CancelPluginOperation(_ context.Context, sessionID,
 	return nil
 }
 
-func (k *viewHostTestKernel) StopPluginBackend(_ context.Context, sessionID string) error {
+func (k *viewHostTestKernel) StopPluginBackend(_ context.Context, sessionID string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.mu.Lock()
 	events := k.sessions[sessionID]
 	k.mu.Unlock()
 	if events != nil {
 		select {
-		case events <- core.BackendEvent{Type: "exit"}:
+		case events <- core.BackendEvent{Type: "stateChanged", State: "stopped"}:
 		default:
 		}
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *viewHostTestKernel) DestroyPluginBackend(_ context.Context, _ string) error {
-	return nil
+func (k *viewHostTestKernel) DestroyPluginBackend(_ context.Context, _ string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func installViewHostPlugin(t *testing.T, pluginRoot, id, version string, manifest []byte) {

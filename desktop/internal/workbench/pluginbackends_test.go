@@ -46,19 +46,23 @@ func TestPluginServerBuildReadinessIsRealAndAttachable(t *testing.T) {
 }
 
 func TestPluginServerAttachAfterExitIsClosed(t *testing.T) {
-	server := &pluginServer{}
-	server.forwardBuild(core.BackendEvent{Type: "exit"})
-	client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to an ended session returned %v, want ErrClosed", err)
-	}
+	for _, terminalState := range []string{"stopped", "failed"} {
+		t.Run(terminalState, func(t *testing.T) {
+			server := &pluginServer{}
+			server.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to an ended (%s) session returned %v, want ErrClosed", terminalState, err)
+			}
 
-	readyThenExited := &pluginServer{}
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "exit"})
-	client = readyThenExited.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to a ready-then-exited session returned %v, want ErrClosed", err)
+			readyThenEnded := &pluginServer{}
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client = readyThenEnded.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to a ready-then-%s session returned %v, want ErrClosed", terminalState, err)
+			}
+		})
 	}
 }
 

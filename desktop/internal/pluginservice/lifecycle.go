@@ -277,13 +277,13 @@ func (s *Service) StopDisplacedWithTicket(ctx context.Context, ticket *Lifecycle
 // sessions it could have published before allowing package or state removal.
 func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSession) error {
 	preparationErr := s.stopRuntimePreparations(ctx, id)
-	stopBackend := s.DetachBackend(id)
+	stopObserving := s.toolchainProviders.Invalidate()
 	sessions := make(map[*LanguageSession]struct{})
 	if server != nil {
 		sessions[server] = struct{}{}
 	}
 	s.lsMu.Lock()
-	for _, session := range s.lsSessions {
+	for session := range s.lsOwned {
 		if session.PluginID == id {
 			sessions[session] = struct{}{}
 		}
@@ -293,6 +293,9 @@ func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSes
 	for session := range sessions {
 		failures = append(failures, s.StopLanguageServer(ctx, session))
 	}
-	stopBackend()
+	stopObserving()
+	if s.Host != nil {
+		failures = append(failures, s.Host.stopOwned(ctx, id))
+	}
 	return errors.Join(failures...)
 }

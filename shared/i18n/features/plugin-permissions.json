@@ -226,6 +226,34 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionWindowOpenSettings",
+      "description": "Explains what the window.openSettings permission allows in the plugin permission list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionWorkspaceRequestTrust",
+      "description": "Explains what the workspace.requestTrust permission allows in the plugin permission list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionWorkspaceOpenFolder",
+      "description": "Explains what the workspace.openFolder permission allows in the plugin permission list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionSettingsWatch",
+      "description": "Explains what the settings.watch permission allows in the plugin permission list.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.marketplace.permissionViewsRefresh",
       "description": "Plugin permission list: what views.refresh allows",
       "platforms": [
@@ -379,6 +407,10 @@
       "desktop.marketplace.permissionDocumentsContentProvider": "Show read-only files it supplies, such as library sources",
       "desktop.marketplace.permissionWindowShow": "Open its own windows and bring them to the front",
       "desktop.marketplace.permissionWindowInput": "Ask you to select items or enter text, including masked passwords",
+      "desktop.marketplace.permissionWindowOpenSettings": "Open settings, plugin settings or the marketplace without reading settings",
+      "desktop.marketplace.permissionWorkspaceRequestTrust": "Ask you to decide whether to trust the workspace",
+      "desktop.marketplace.permissionWorkspaceOpenFolder": "Ask you to open a folder without carrying over trust",
+      "desktop.marketplace.permissionSettingsWatch": "Read this plugin’s active workspace settings and receive changes",
       "desktop.marketplace.permissionViewsRefresh": "Refresh its currently open views",
       "desktop.marketplace.permissionOutputWrite": "Create and manage its own output channels",
       "desktop.marketplace.permissionWindowProgress": "Show progress and receive your cancellation requests",
@@ -430,6 +462,10 @@
       "desktop.marketplace.permissionDocumentsContentProvider": "显示插件提供的只读文件，例如库的源码",
       "desktop.marketplace.permissionWindowShow": "打开它自己的窗口，或把窗口切到最前面",
       "desktop.marketplace.permissionWindowInput": "请求选择条目或输入文本，包括掩码密码",
+      "desktop.marketplace.permissionWindowOpenSettings": "打开设置、插件设置或插件市场，不读取设置内容",
+      "desktop.marketplace.permissionWorkspaceRequestTrust": "请你确认是否信任工作区",
+      "desktop.marketplace.permissionWorkspaceOpenFolder": "经你确认后打开文件夹，不沿用原工作区的信任状态",
+      "desktop.marketplace.permissionSettingsWatch": "读取此插件在当前工作区生效的设置并接收变更通知",
       "desktop.marketplace.permissionViewsRefresh": "刷新插件当前打开的视图",
       "desktop.marketplace.permissionOutputWrite": "创建和管理插件自己的输出通道",
       "desktop.marketplace.permissionWindowProgress": "显示进度并接收你的取消请求",

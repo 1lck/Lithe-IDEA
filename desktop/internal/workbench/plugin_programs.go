@@ -129,11 +129,10 @@ func (r *buildRuntime) detachPlugin(id string) func(context.Context) error {
 }
 
 func (r *vcsRuntime) detachPlugin(id string) func(context.Context) error {
-	wait := r.launches.stop(id)
 	r.mu.Lock()
 	clients := takePluginClients(r.clients, id)
 	r.mu.Unlock()
-	return func(ctx context.Context) error { return errors.Join(stopPluginClients(ctx, &r.mu, clients), wait(ctx)) }
+	return func(ctx context.Context) error { return stopPluginClients(ctx, &r.mu, clients) }
 }
 
 // detachPluginPrograms takes native handles across the current window and any
@@ -485,10 +484,5 @@ func (a *App) allowLocalPluginPrograms(id string) {
 		tab.pluginServerMu.Unlock()
 		tab.pluginDiscoveryLaunches.allow(id)
 		tab.buildProviderLaunches.allow(id)
-		if p := tab.project; p != nil {
-			if p.vcs.launches != nil {
-				p.vcs.launches.allow(id)
-			}
-		}
 	}
 }

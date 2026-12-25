@@ -40,7 +40,7 @@ func runningBackend(service *Service, id string, stopped func()) *BackendSession
 	session := &BackendSession{
 		host: service.Host, PluginID: id, Session: pluginbackend.Session{ID: "session-" + id},
 		functions: map[string]bool{}, waiters: map[string]chan core.BackendEvent{},
-		done: done, changed: make(chan struct{}), ready: true,
+		done: done, changed: make(chan struct{}), ready: true, disposed: true,
 		cancel: func() { stopped(); close(done) },
 	}
 	service.Host.mu.Lock()

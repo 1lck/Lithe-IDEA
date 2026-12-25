@@ -202,6 +202,9 @@ type Service struct {
 	lsMu          sync.Mutex
 	lsSessions    map[languageKey]*LanguageSession
 	lsGenerations map[languageKey]uint64
+	// A replacement owns the route. Its predecessor still owns its files
+	// until Core confirms destruction, even if a previous stop failed.
+	lsOwned map[*LanguageSession]struct{}
 }
 
 // ActivatePendingUpdates moves fully approved packages into the installed inventory at startup.
