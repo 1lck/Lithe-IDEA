@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -58,6 +59,19 @@ func NativeFailureContext(ctx context.Context, err error) context.Context {
 	return ctx
 }
 
+// nativeDependencies projects the manifest declaration the host verified into
+// the loader's own list, so the loader never has to reach back into Core types.
+func nativeDependencies(view core.PluginNativeView) []nativeplugin.Dependency {
+	if len(view.Dependencies) == 0 {
+		return nil
+	}
+	dependencies := make([]nativeplugin.Dependency, 0, len(view.Dependencies))
+	for _, dependency := range view.Dependencies {
+		dependencies = append(dependencies, nativeplugin.Dependency{Library: dependency.Library, SHA256: dependency.SHA256})
+	}
+	return dependencies
+}
+
 // One mailbox per consent. Retirement and publication are serialized even
 // when the window disappears and will never paint to collect a late result.
 type nativeLoad struct {
@@ -98,6 +112,7 @@ func NewNative(opts NativeOptions) *Native {
 	if opts.Go == nil {
 		opts.Go = func(work func()) { go work() }
 	}
+	opts.Source.View.Dependencies = slices.Clone(opts.Source.View.Dependencies)
 	v := &Native{opts: opts, key: "native-consent:" + strconv.FormatUint(nativeSequence.Add(1), 10), consentOpen: true, open: nativeplugin.OpenView}
 	for i := range v.consentScrollHandlers {
 		i := i
@@ -137,7 +152,8 @@ func (v *Native) start(mode pluginservice.NativeConsent, first func() error) {
 			session, err = v.open(ctx, nativeplugin.Options{
 				PluginID: o.Source.PluginID, Version: o.Source.Version, Package: o.Source.Package, Surface: o.Source.Surface, EditorTitle: o.EditorTitle,
 				Library: o.Source.View.Library, SHA256: o.Source.View.SHA256, MaxPending: o.Source.View.MaxPending, Locale: o.Language.Code(),
-				Wake: o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
+				Dependencies: nativeDependencies(o.Source.View),
+				Wake:         o.Wake, Invoke: admission.Invoke, Execution: admission.Execution, Failed: func(error) { o.Failed(errors.New("native view backend call failed")) },
 			})
 		}
 		load.mu.Lock()

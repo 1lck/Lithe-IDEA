@@ -326,6 +326,10 @@ static const VivaPlugin plugin = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlu
 #ifndef NO_ENTRY
 VIVA_PLUGIN_EXPORT VivaStatus viva_plugin_open(VivaCall call, uint64_t abi, uint64_t owner, uint64_t generation, const VivaPlugin **table, void **instance) {
     if (!(abi >> 48 & VIVA_FEATURE_REDRAW)) return VIVA_ERR_INTERNAL;
+#ifdef TEST_DECLARED_DEPENDENCY
+    extern int lithe_process_dependency(void);
+    if (lithe_process_dependency() != 42) return VIVA_ERR_INTERNAL;
+#endif
 #ifdef CRASH_OPEN
     *(volatile char *)1 = 0;
 #endif

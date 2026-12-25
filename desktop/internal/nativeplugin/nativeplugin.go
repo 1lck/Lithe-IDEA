@@ -13,6 +13,16 @@ import (
 	"github.com/vivaui/viva/capi"
 )
 
+// Dependency is one package library the entry library imports, pinned by the
+// digest the manifest declared for it. Only declared dependencies are ever
+// staged. Windows can still resolve imports from System32 and already
+// mapped modules. On Unix the system loader
+// still resolves an undeclared import from its own search path, by SONAME or
+// by an absolute install name.
+type Dependency struct {
+	Library, SHA256 string
+}
+
 // Options identifies one explicitly approved library and one surface. Invoke
 // must already be scoped to PluginID, honor cancellation and support concurrent
 // calls for v2. Wake and Failed must be worker-safe;
@@ -22,6 +32,7 @@ type Options struct {
 	Package, Library, SHA256, PluginID, Surface, Locale string
 	Version                                             string // of the plugin, for Mapping
 	MaxPending                                          uint32 // v2: 1..256; zero means unspecified. v1 always permits one.
+	Dependencies                                        []Dependency
 	Wake                                                func()
 	Invoke                                              func(context.Context, string, json.RawMessage) (json.RawMessage, error)
 	Failed                                              func(error)
