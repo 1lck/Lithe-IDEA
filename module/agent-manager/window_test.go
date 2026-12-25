@@ -19,7 +19,7 @@ func TestTheWindowShowsWhatAnAgentPluginReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(agentHome, home)
-	window := startLithe(t, true).open(openFunction, pluginservice.ProcessViewSurface{WindowID: managementWindow}, "", 1180, 760)
+	window := startLithe(t).open(openFunction, pluginservice.ProcessViewSurface{WindowID: managementWindow}, "", 1180, 760)
 	window.until("the session's title", func() bool { return window.shows(sessionTitle) })
 	for _, label := range window.driver.Snapshot().Labels {
 		if label.Bounds.Y < titleBar {

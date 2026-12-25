@@ -63,12 +63,6 @@ func (m *module) openWindow(params json.RawMessage, _ *lithe.Context) (any, erro
 	if err := m.configure(false); err != nil {
 		return nil, err
 	}
-	if err := m.withPlaces(func(places map[string]*place) error {
-		m.syncSettingsWatches(places)
-		return nil
-	}); err != nil {
-		m.failed("settings_watch", err)
-	}
 	conn, err := opened.dial()
 	if err != nil {
 		return nil, err

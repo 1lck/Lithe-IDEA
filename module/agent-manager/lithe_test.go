@@ -71,9 +71,8 @@ func (w workbench) Prompt(_ context.Context, request pluginservice.PromptRequest
 	return nil, nil
 }
 
-// startLithe installs the module, which may read recorded sessions when readSessions says so, and
-// the sample agent.
-func startLithe(t *testing.T, readSessions bool) *running {
+// startLithe installs the module and the sample agent.
+func startLithe(t *testing.T) *running {
 	t.Helper()
 	t.Setenv(loginenv.SkipVariable, "1")
 	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
@@ -95,7 +94,6 @@ func startLithe(t *testing.T, readSessions bool) *running {
 	if err := json.Unmarshal(bytes.ReplaceAll(manifest, []byte("@BACKEND@"), []byte("backend.exe")), &module); err != nil {
 		t.Fatal(err)
 	}
-	module["settings"].([]any)[0].(map[string]any)["default"] = readSessions
 	install(t, service, module)
 	install(t, service, sampleAgentManifest())
 	entries, err := service.Manager.Installed()

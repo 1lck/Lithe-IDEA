@@ -119,7 +119,6 @@ func (m *module) openConversations(params json.RawMessage, call *lithe.Context) 
 		if place == nil {
 			return closed
 		}
-		m.watchSettings(place.reference)
 		m.guest.Post(func() { m.keep(place) })
 		return nil
 	}); err != nil {
