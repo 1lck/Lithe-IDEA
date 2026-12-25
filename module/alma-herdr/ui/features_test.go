@@ -169,8 +169,8 @@ func TestComposerSlashAndMentionCompletion(t *testing.T) {
 	if err := sess.Frame(); err != nil {
 		t.Fatalf("Frame after typing slash: %v", err)
 	}
-	if !sess.HasText("/compact") || !sess.HasText("/switch") {
-		t.Fatalf("expected /compact and /switch in slash completion popup; texts=%v", sess.Texts())
+	if !sess.HasText("/compact") || !sess.HasText("/clear") {
+		t.Fatalf("expected /compact and /clear in slash completion popup; texts=%v", sess.Texts())
 	}
 	if err := sess.ClickLabel("Insert /compact"); err != nil {
 		t.Fatalf("click Insert /compact: %v", err)
