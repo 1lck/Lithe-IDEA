@@ -164,15 +164,13 @@ func TestComposerSlashAndMentionCompletion(t *testing.T) {
 	app, sess := openTestSession(t, Options{Backend: store, Mode: theme.ModeLight, Workspace: dir})
 	ps := app.pane(app.ActiveSessionID())
 
-	// 1. Trigger '/' via toolbar button and pick a command.
-	if err := sess.ClickLabel("Slash command"); err != nil {
-		t.Fatalf("click Slash command: %v", err)
+	// 1. Trigger '/' by typing in composer and pick a command.
+	ps.draft = "/"
+	if err := sess.Frame(); err != nil {
+		t.Fatalf("Frame after typing slash: %v", err)
 	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after slash click: %v", err)
-	}
-	if !sess.HasText("/compact") {
-		t.Fatalf("expected /compact in slash completion popup; texts=%v", sess.Texts())
+	if !sess.HasText("/compact") || !sess.HasText("/switch") {
+		t.Fatalf("expected /compact and /switch in slash completion popup; texts=%v", sess.Texts())
 	}
 	if err := sess.ClickLabel("Insert /compact"); err != nil {
 		t.Fatalf("click Insert /compact: %v", err)

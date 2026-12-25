@@ -98,7 +98,7 @@ func (a *App) renderModelControls(p theme.Palette, sess core.Session) {
 			Radius(theme.RadiusControl).Hover(ui.Look{}.Background(p.Hover)).
 			Shrink(1).MinWidth(0).Children(func() {
 			if reasoning {
-				ui.Icon(iconSparkles).Size(11, 11).Color(p.ControlForeground).Shrink(0)
+				ui.Icon(iconSignal).Size(11.5, 11.5).Color(p.MutedForeground).Shrink(0)
 			}
 			text := value
 			if value == cliDefault && ui.AtLeast(ui.Width(420)) {

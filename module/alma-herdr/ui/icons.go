@@ -193,6 +193,17 @@ var (
 		gfx.MoveTo(15, 12), gfx.QuadTo(15, 9, 12, 9), gfx.QuadTo(9, 9, 9, 12), gfx.QuadTo(9, 15, 12, 15), gfx.QuadTo(15, 15, 15, 12),
 		gfx.MoveTo(15, 9), gfx.LineTo(15, 14), gfx.QuadTo(15, 16, 17, 16), gfx.QuadTo(20, 16, 20, 12), gfx.QuadTo(20, 4, 12, 4), gfx.QuadTo(4, 4, 4, 12), gfx.QuadTo(4, 20, 12, 20), gfx.LineTo(16, 20),
 	)
+	iconSignal = strokeIcon(2.1,
+		gfx.MoveTo(4, 19), gfx.LineTo(4, 16),
+		gfx.MoveTo(9.5, 19), gfx.LineTo(9.5, 13),
+		gfx.MoveTo(15, 19), gfx.LineTo(15, 9),
+		gfx.MoveTo(20.5, 19), gfx.LineTo(20.5, 5),
+	)
+	iconShieldOff = strokeIcon(1.9,
+		gfx.MoveTo(4, 4), gfx.LineTo(20, 20),
+		gfx.MoveTo(12, 3), gfx.LineTo(19, 6), gfx.LineTo(19, 12), gfx.QuadTo(19, 14, 18, 15.5),
+		gfx.MoveTo(5, 8.5), gfx.LineTo(5, 12), gfx.QuadTo(5, 17.5, 12, 21), gfx.QuadTo(14.5, 19.7, 16.2, 18),
+	)
 )
 
 // Distinct, understated vector marks for all 5 coding CLI agents.
