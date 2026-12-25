@@ -57,7 +57,7 @@ func Read(ctx context.Context, kernel Kernel, root string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	file, err := configfile.Capture(ctx, root, plan.Storage.RelativePath, plan.Storage.MaximumBytes)
+	file, err := configfile.CaptureWithMinifilterFallback(ctx, root, plan.Storage.RelativePath, plan.Storage.MaximumBytes)
 	source := Source{root: root, file: file}
 	if errors.Is(err, configfile.ErrTooLarge) || errors.Is(err, configfile.ErrEncoding) {
 		return source, errors.Join(ErrDamaged, err)
