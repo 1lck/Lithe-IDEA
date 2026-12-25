@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -115,8 +116,8 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	}
 	if tool.id == itemAgents {
 		header = min(header, 40)
-		if a.agentShellLayout() >= agentLayoutTab {
-			header = m.headerHeight + (agentTabHeaderHeight - toolTitleHeight)
+		if a.chat.WideHeader() {
+			header = m.headerHeight + (agentchat.TabHeaderHeight - toolTitleHeight)
 		}
 	}
 	ui.KeyInt(int(s))
@@ -135,7 +136,7 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			// while one is shown.
 			if tool.id == itemCommit && p != nil {
 				a.commitTabs()
-			} else if tool.id != itemAgents || !a.agentsSwitcherShown(p) {
+			} else if tool.id != itemAgents || !a.chat.SwitcherShown(p.chatProject()) {
 				ui.Text(tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
 			}
 			if tabbed {
@@ -155,9 +156,9 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				// The Problems window's File and Project tabs come before the spacer.
 				a.problemsScopeTabs()
 				ui.Spacer()
-			case tool.id == itemAgents && a.agentsSwitcherShown(p):
+			case tool.id == itemAgents && a.chat.SwitcherShown(p.chatProject()):
 				ui.Part("switcher")
-				a.agentSwitcher(p, a.sidebarConversation())
+				a.chat.Switcher(p.chatProject(), a.chat.SidebarConversation())
 				ui.Spacer()
 			default:
 				ui.Spacer()
@@ -171,8 +172,8 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tool.id == itemBuild && p != nil {
 				a.buildToolActions(p)
 			}
-			if tool.id == itemAgents && a.agentsHeaderShown(p) {
-				a.agentsToolActions(p)
+			if tool.id == itemAgents && a.chat.HeaderShown(p.chatProject()) {
+				a.chat.Actions(p.chatProject())
 			}
 			if tool.id == itemNotifications {
 				a.notificationClearButton()
@@ -279,7 +280,7 @@ func (a *App) toolBody(tool item, p *project) {
 		case itemBuild:
 			a.buildToolView(p)
 		case itemAgents:
-			a.agentsPanel(p)
+			a.chat.Panel(p.chatProject())
 		case itemRun:
 			a.runView(p)
 		case itemTests:

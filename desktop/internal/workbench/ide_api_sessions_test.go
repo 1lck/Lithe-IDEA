@@ -12,15 +12,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
 
 // sessionToolsCore answers the records commands the session tools make: search and list from
 // the given hits and sessions, narrowed to the agents the call names the way Core narrows
-// them, and read like recordCore.
+// them, and read like agentstest.RecordCore.
 type sessionToolsCore struct {
-	recordCore
+	agentstest.RecordCore
 	hits     []agents.SearchHit
 	searches []agents.SearchQuery
 	lists    []agents.ListQuery
@@ -31,9 +32,9 @@ func (f *sessionToolsCore) Execute(ctx context.Context, command string, params, 
 	switch command {
 	case "agentSessions.search":
 		query := params.(agents.SearchQuery)
-		f.mu.Lock()
+		f.Mu.Lock()
 		f.searches = append(f.searches, query)
-		f.mu.Unlock()
+		f.Mu.Unlock()
 		hits := []agents.SearchHit{}
 		for _, hit := range f.hits {
 			if slices.Contains(query.Agents, hit.Agent) && len(hits) < query.Limit {
@@ -43,18 +44,18 @@ func (f *sessionToolsCore) Execute(ctx context.Context, command string, params, 
 		answer = map[string]any{"hits": hits}
 	case "agentSessions.list":
 		query := params.(agents.ListQuery)
-		f.mu.Lock()
+		f.Mu.Lock()
 		f.lists = append(f.lists, query)
-		f.mu.Unlock()
+		f.Mu.Unlock()
 		sessions := []agents.RecordedSession{}
-		for _, session := range f.sessions {
+		for _, session := range f.Sessions {
 			if slices.Contains(query.Agents, session.Agent) && session.SessionID == query.SessionID && len(sessions) < query.Limit {
 				sessions = append(sessions, session)
 			}
 		}
 		answer = map[string]any{"sessions": sessions}
 	default:
-		return f.recordCore.Execute(ctx, command, params, result)
+		return f.RecordCore.Execute(ctx, command, params, result)
 	}
 	data, err := json.Marshal(answer)
 	if err != nil {
@@ -84,10 +85,10 @@ func sessionToolsHarness(t *testing.T, fake *sessionToolsCore) (*harness, *ideAP
 	})
 	h.open(t.TempDir())
 	h.settle()
-	h.app.agentsView.catalog = []agents.CatalogAgent{
+	h.app.chat.SetCatalog([]agents.CatalogAgent{
 		{PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample", ReadsSessions: true, MayReadSessions: true},
 		{PluginID: "dev.lithe.test.other", AgentID: "sample", DisplayName: "Other", ReadsSessions: true, MayReadSessions: true},
-	}
+	}, true)
 	log := &faultLog{}
 	h.app.logSink = log
 	conn := &ideAPIConnection{workspaceKey: h.app.project.root}
@@ -100,10 +101,10 @@ func sessionToolsHarness(t *testing.T, fake *sessionToolsCore) (*harness, *ideAP
 func sessionToolsFake() *sessionToolsCore {
 	fake := &sessionToolsCore{}
 	for range 10 {
-		fake.lines = append(fake.lines, 30<<10)
+		fake.Lines = append(fake.Lines, 30<<10)
 	}
-	fake.sessions = []agents.RecordedSession{{
-		Agent: sessionToolsAgent, SessionID: "s-1", Path: sessionToolsPath, ReadBytes: fake.size(),
+	fake.Sessions = []agents.RecordedSession{{
+		Agent: sessionToolsAgent, SessionID: "s-1", Path: sessionToolsPath, ReadBytes: fake.Size(),
 		Cwd: "/fixture/home/project", PluginID: "dev.lithe.test.agent", AgentID: "sample", Title: "Retry policy",
 	}}
 	fake.hits = []agents.SearchHit{
@@ -282,30 +283,30 @@ func TestIDEAPIExcerptStartsNearTheQuery(t *testing.T) {
 // A page keeps each message within its bound, stops once it holds half its text, and a read made
 // larger for a long line answers what fits and counts the rest.
 func TestReadSessionPageBoundsItsMessages(t *testing.T) {
-	long := &recordCore{lines: []uint64{10 << 10}, text: func(int) string { return strings.Repeat("长", 4000) }}
-	page := readSessionPage(context.Background(), agents.NewClient(long), sessionToolsAgent, sessionToolsPath, 0, long.size())
+	long := &agentstest.RecordCore{Lines: []uint64{10 << 10}, Text: func(int) string { return strings.Repeat("长", 4000) }}
+	page := readSessionPage(context.Background(), agents.NewClient(long), sessionToolsAgent, sessionToolsPath, 0, long.Size())
 	if len(page.messages) != 1 || page.messages[0]["truncated"] != true || len(page.messages[0]["text"].(string)) > ideAPIMessageBytes ||
-		!utf8.ValidString(page.messages[0]["text"].(string)) || page.next != long.size() {
+		!utf8.ValidString(page.messages[0]["text"].(string)) || page.next != long.Size() {
 		t.Fatalf("page = %d messages, next %d; want one message cut to its bound", len(page.messages), page.next)
 	}
 
-	full := &recordCore{text: func(int) string { return strings.Repeat("x", 5<<10) }}
+	full := &agentstest.RecordCore{Text: func(int) string { return strings.Repeat("x", 5<<10) }}
 	for range 20 {
-		full.lines = append(full.lines, 6<<10)
+		full.Lines = append(full.Lines, 6<<10)
 	}
-	page = readSessionPage(context.Background(), agents.NewClient(full), sessionToolsAgent, sessionToolsPath, 0, full.size())
+	page = readSessionPage(context.Background(), agents.NewClient(full), sessionToolsAgent, sessionToolsPath, 0, full.Size())
 	if len(page.messages) != 10 || page.next != 60<<10 || page.omitted != 0 {
 		t.Fatalf("page = %d messages, next %d, omitted %d; want two reads of five lines", len(page.messages), page.next, page.omitted)
 	}
 
 	// A 100 KiB line makes the read four times larger, and that read also holds 2,800 short
 	// lines, more than a page has room for.
-	crowded := &recordCore{lines: []uint64{100 << 10}}
+	crowded := &agentstest.RecordCore{Lines: []uint64{100 << 10}}
 	for range 2800 {
-		crowded.lines = append(crowded.lines, 10)
+		crowded.Lines = append(crowded.Lines, 10)
 	}
-	page = readSessionPage(context.Background(), agents.NewClient(crowded), sessionToolsAgent, sessionToolsPath, 0, crowded.size())
-	if len(page.messages) != ideAPIPageMessages || page.omitted != 2801-ideAPIPageMessages || page.next != crowded.size() {
+	page = readSessionPage(context.Background(), agents.NewClient(crowded), sessionToolsAgent, sessionToolsPath, 0, crowded.Size())
+	if len(page.messages) != ideAPIPageMessages || page.omitted != 2801-ideAPIPageMessages || page.next != crowded.Size() {
 		t.Fatalf("page = %d messages, omitted %d, next %d; want the page bound and the rest counted", len(page.messages), page.omitted, page.next)
 	}
 }
@@ -313,8 +314,9 @@ func TestReadSessionPageBoundsItsMessages(t *testing.T) {
 // Declaring the session tools follows the switch, a consent and the catalog, and a connection
 // opened afterwards declares what the window offers.
 func TestIDEAPISessionToolsAreOfferedOnlyWhenAllowed(t *testing.T) {
-	a := &App{agentKernel: agents.NewClient(&agentCore{})}
-	a.agentsView.catalog = []agents.CatalogAgent{{PluginID: "dev.lithe.test.agent", AgentID: "sample", ReadsSessions: true, MayReadSessions: true}}
+	a := &App{agentKernel: agents.NewClient(&agentstest.Core{}), chrome: newChromeState()}
+	a.chat = a.newAgentChat()
+	a.chat.SetCatalog([]agents.CatalogAgent{{PluginID: "dev.lithe.test.agent", AgentID: "sample", ReadsSessions: true, MayReadSessions: true}}, true)
 	for _, test := range []struct {
 		name    string
 		on      bool
@@ -332,7 +334,7 @@ func TestIDEAPISessionToolsAreOfferedOnlyWhenAllowed(t *testing.T) {
 			t.Fatalf("%s: declared %v, want %v", test.name, got, test.want)
 		}
 	}
-	a.agentsView.catalog[0].MayReadSessions = false
+	a.chat.SetCatalog([]agents.CatalogAgent{{PluginID: "dev.lithe.test.agent", AgentID: "sample", ReadsSessions: true}}, true)
 	a.refreshIDEAPISessionTools()
 	if a.ideAPISessionsDeclared.Load() {
 		t.Fatal("the tools are declared for an agent whose plugin may not read sessions")

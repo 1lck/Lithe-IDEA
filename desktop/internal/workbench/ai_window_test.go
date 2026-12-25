@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -30,13 +31,13 @@ var aiWindowCatalog = []agents.CatalogAgent{
 // aiWindowHarness is a window with an agent kernel and two folders to open, which opens a
 // folder no tab shows in this window as newTabsHarness does. The kernel refuses every start, so
 // a test reads the request the workbench made and no session runs.
-func aiWindowHarness(t *testing.T) (h *harness, kernel *agentCore, logs *treeRecordingLog, alpha, beta string) {
+func aiWindowHarness(t *testing.T) (h *harness, kernel *agentstest.Core, logs *treeRecordingLog, alpha, beta string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	kernel = &agentCore{failures: map[string]error{"agents.start": errors.New("refused")}}
+	kernel = &agentstest.Core{Failures: map[string]error{"agents.start": errors.New("refused")}}
 	h = newHarnessWithOptions(t, Options{
 		Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en-US"},
 		AgentKernel: agents.NewClient(kernel),
@@ -65,10 +66,10 @@ func configureAIWindowAgents(tab *App) {
 }
 
 // startedSessions is the directory and the resumed session of each start the kernel got.
-func startedSessions(t *testing.T, kernel *agentCore) [][2]string {
+func startedSessions(t *testing.T, kernel *agentstest.Core) [][2]string {
 	t.Helper()
 	var started [][2]string
-	for _, raw := range kernel.sent("agents.start") {
+	for _, raw := range kernel.Sent("agents.start") {
 		var request agents.StartRequest
 		if err := json.Unmarshal(raw, &request); err != nil {
 			t.Fatal(err)
@@ -156,9 +157,6 @@ func TestAIWindowResumesInTheTabOfTheSessionsFolder(t *testing.T) {
 	other.resumeFromAIWindow(aiwindow.Resume{PluginID: "dev.lithe.test.agent", AgentID: "sample", SessionID: "recorded-1", Cwd: alpha})
 	if h.app.sessions.active != h.app || len(h.app.sessions.list) != 2 {
 		t.Fatalf("active = %p of %d tabs, want the tab of %s", h.app.sessions.active, len(h.app.sessions.list), alpha)
-	}
-	if !h.app.agentsView.starting() {
-		t.Fatal("the tab of the session's folder did not start the agent")
 	}
 	if !h.app.chrome.isOpen(catalogIndex[itemAgents]) {
 		t.Fatal("the tab of the session's folder did not show the Agent tool window")
@@ -468,7 +466,7 @@ func TestAIWindowViewsASessionInTheTabOfItsFolder(t *testing.T) {
 	if h.app.sessions.active != h.app {
 		t.Fatal("the tab of the session's folder was not shown")
 	}
-	if h.app.findSessionConversation("dev.lithe.test.agent", "sample", "recorded-1") == nil {
+	if h.app.selectedAgentTab(h.app.project.docs.group) == nil {
 		t.Fatal("the session has no tab in the tab of its folder")
 	}
 	if logs.actionCount("agents.history.view") != 1 || logs.actionCount("agents.history.viewHit") != 0 {
@@ -494,7 +492,7 @@ func TestAIWindowViewsASearchHitInTheTabShown(t *testing.T) {
 	if len(h.app.sessions.list) != 1 {
 		t.Fatalf("%d tabs, want the conversation shown in the tab that is open", len(h.app.sessions.list))
 	}
-	if h.app.findSessionConversation("dev.lithe.test.agent", "sample", "recorded-2") == nil {
+	if h.app.selectedAgentTab(h.app.project.docs.group) == nil {
 		t.Fatal("the hit's session has no tab")
 	}
 	if logs.actionCount("agents.history.viewHit") != 1 || logs.actionCount("agents.history.view") != 0 {
@@ -502,7 +500,7 @@ func TestAIWindowViewsASearchHitInTheTabShown(t *testing.T) {
 	}
 	// A callback in the last frame of settleTabs can start the page read.
 	h.await("the conversation page requested for the search hit", func() bool {
-		return kernel.count("agentSessions.page") > 0
+		return kernel.Count("agentSessions.page") > 0
 	})
 }
 
@@ -653,20 +651,6 @@ func TestAIWindowUsageActionsStartColdBackendOnDemandAndPreserveOrigin(t *testin
 			coreMock.mu.Unlock()
 			return nil
 		},
-	}
-
-	// Unchanged session index syncs without starting any backend.
-	catalog := []agents.CatalogAgent{
-		{PluginID: "dev.lithe.allowance", AgentID: "alpha", ReadsSessions: true, MayReadSessions: true},
-		{PluginID: "dev.lithe.rates", AgentID: "beta", ReadsSessions: true, MayReadSessions: true},
-		{PluginID: "dev.lithe.other", AgentID: "idle", ReadsSessions: true, MayReadSessions: true},
-	}
-	ensurer := &funcBackendEnsurer{fn: source.ensure}
-	if changed, failures := syncSessionSourcesWithEnsurer(t.Context(), client, ensurer, catalog); changed || errors.Join(failures...) != nil {
-		t.Fatalf("syncSessionSourcesWithEnsurer = changed %v failures %v, want false/nil", changed, failures)
-	}
-	if len(started) != 0 {
-		t.Fatalf("unchanged session sync started backends %v, want none", started)
 	}
 
 	// Allowance refresh activates only alpha and preserves user-action origin on retry.

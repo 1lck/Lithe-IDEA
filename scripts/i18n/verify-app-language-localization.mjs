@@ -11,6 +11,7 @@ import { analyzeGoLocalization } from "./go-localization-ast.mjs";
 
 const UI_PACKAGES = new Set([
   "workbench",
+  "agentchat",
   "settingswindow",
   "logwindow",
   "aiwindow",

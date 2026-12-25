@@ -3,14 +3,10 @@ package pluginservice
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 )
-
-// ErrAgentNotActivating reports an agent of a stopped backend whose manifest does not list
-// onAgent:<agentID>, so using the agent must not start the backend.
-var ErrAgentNotActivating = errors.New("the plugin's backend is stopped and does not activate on this agent")
 
 // AgentPlugin is an enabled plugin that takes part in API-45: it declares agents or reads their
 // usage.
@@ -75,7 +71,7 @@ func (s *Service) EnsureAgentBackend(ctx context.Context, pluginID, agentID stri
 			return err
 		}
 		if !activates(declared, "onAgent:"+agentID) {
-			return ErrAgentNotActivating
+			return agents.ErrNotActivating
 		}
 	}
 	_, err := s.Host.Functions(ctx, pluginID)

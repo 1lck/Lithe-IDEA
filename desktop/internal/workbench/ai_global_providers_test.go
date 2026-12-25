@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
@@ -44,7 +45,7 @@ func (k *cliFixtureKernel) ParseConfiguration(ctx context.Context, req ai.Config
 
 // globalListCore answers aiProviders.list with the providers it holds.
 type globalListCore struct {
-	agentCore
+	agentstest.Core
 	providers []agents.GlobalProvider
 }
 
@@ -56,7 +57,7 @@ func (f *globalListCore) Execute(ctx context.Context, command string, args, resu
 		}
 		return json.Unmarshal(encoded, result)
 	}
-	return f.agentCore.Execute(ctx, command, args, result)
+	return f.Core.Execute(ctx, command, args, result)
 }
 
 func TestGenerateButtonUsesAIManagementProvider(t *testing.T) {

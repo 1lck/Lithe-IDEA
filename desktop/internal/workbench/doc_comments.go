@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowncode"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/markdown"
@@ -59,7 +60,7 @@ type documentDocComments struct {
 	scanCancel      context.CancelFunc
 	parseCtx        context.Context
 	parseCancel     context.CancelFunc
-	codeTokens      map[hoverCodeKey][]syntax.Token
+	codeTokens      markdowncode.Tokens
 	menuClick       *docCommentMenuClick
 }
 
@@ -289,10 +290,10 @@ func (a *App) requestDocCommentParse(p *project, d *document, docGen uint64, rev
 			return nil
 		}
 
-		codeBlocks := markdownCodeBlocks(&doc, fallbackLang)
-		var tokens map[hoverCodeKey][]syntax.Token
+		codeBlocks := markdowncode.Blocks(&doc, fallbackLang)
+		var tokens markdowncode.Tokens
 		if len(codeBlocks) > 0 && registry != nil {
-			tokens = hoverCodeTokens(parseCtx, registry, codeBlocks)
+			tokens = markdowncode.Highlight(parseCtx, registry, codeBlocks)
 		}
 
 		anchors := make([]editorview.DocBlockAnchor, len(ir.Anchors))
@@ -310,7 +311,7 @@ func (a *App) requestDocCommentParse(p *project, d *document, docGen uint64, rev
 			}
 			if len(tokens) > 0 {
 				if d.docComments.codeTokens == nil || len(d.docComments.codeTokens)+len(tokens) > docCommentsMaxCodeTokens {
-					d.docComments.codeTokens = make(map[hoverCodeKey][]syntax.Token, min(len(tokens), docCommentsMaxCodeTokens))
+					d.docComments.codeTokens = make(markdowncode.Tokens, min(len(tokens), docCommentsMaxCodeTokens))
 				}
 				for k, v := range tokens {
 					if len(d.docComments.codeTokens) >= docCommentsMaxCodeTokens {
@@ -362,7 +363,7 @@ func (a *App) docCommentCodeRuns(d *document, info, line string, dst []component
 	if d == nil || len(d.docComments.codeTokens) == 0 {
 		return dst
 	}
-	tokens := d.docComments.codeTokens[hoverCodeKey{language: hoverCodeLanguage(info, d.languageID), line: line}]
+	tokens := d.docComments.codeTokens[markdowncode.Key{Language: markdowncode.Language(info, d.languageID), Line: line}]
 	if len(tokens) == 0 {
 		return dst
 	}

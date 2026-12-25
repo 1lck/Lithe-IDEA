@@ -31,10 +31,9 @@ func (a *App) agentSessionsLoader() settingswindow.AgentSessionsLoader {
 // publishAgentSettings hands the Agents page the plugins that ask to read their agents'
 // sessions, with the user's choice, and repaints it. It runs on the window thread.
 func (a *App) publishAgentSettings() {
-	v := &a.agentsView
 	consent := agents.Consent(a.settings.AgentSessionConsent)
 	state := settingswindow.AgentSessionsState{
-		Loaded:      v.configured,
+		Loaded:      a.chat.Configured(),
 		MCPSearch:   a.settings.AgentSessionsMCPSearch,
 		AlertsMode:  a.agentAlertsMode(),
 		IdleMinutes: a.workbenchPreferences().AgentIdleMinutes.Value,
@@ -42,7 +41,7 @@ func (a *App) publishAgentSettings() {
 		VersionCheck:       !a.settings.AgentVersionCheckOff,
 		ProviderKeyStorage: settingswindow.NormalizeProviderKeyStorage(a.settings.ProviderKeyStorage),
 	}
-	for _, plugin := range v.plugins {
+	for _, plugin := range a.agentPlugins {
 		if !slices.Contains(plugin.Permissions, agents.PermissionReadSessions) {
 			continue
 		}
@@ -54,7 +53,7 @@ func (a *App) publishAgentSettings() {
 			PluginID: plugin.PluginID, Name: name, Roots: slices.Clone(plugin.SessionRoots),
 			Allowed: consent.Plugin(plugin.PluginID),
 		}
-		for _, agent := range v.catalog {
+		for _, agent := range a.chat.Catalog() {
 			if agent.PluginID == plugin.PluginID {
 				entry.Agents = append(entry.Agents, agent.DisplayName)
 			}
@@ -104,7 +103,7 @@ func (a *App) setAgentSessionConsent(pluginID string, allowed bool) {
 	a.refreshIDEAPISessionTools()
 	var forget []string
 	if !allowed {
-		for _, plugin := range a.agentsView.plugins {
+		for _, plugin := range a.agentPlugins {
 			if plugin.PluginID == pluginID {
 				forget = plugin.Agents
 			}

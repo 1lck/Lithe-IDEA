@@ -34,7 +34,7 @@
 
 ## 适用范围
 
-- `desktop/internal/workbench/agents_history.go`
-- `desktop/internal/workbench/agents_history_view.go`
-- `desktop/internal/workbench/agents_history_actions.go`
-- `desktop/internal/workbench/agents_tab_view.go`
+- `desktop/internal/agentchat/agents_history.go`
+- `desktop/internal/agentchat/agents_history_view.go`
+- `desktop/internal/agentchat/agents_history_actions.go`
+- `desktop/internal/agentchat/agents_tab_view.go`

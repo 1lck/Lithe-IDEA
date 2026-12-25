@@ -145,6 +145,12 @@ Agent 的名称、图标、会话目录等信息写在扩展声明的 `data` 里
 
 用普通的本地连接（Unix socket）传整帧，已经足够快，不需要共享内存。绘制时不等对方，输入等待有上限，崩溃后由宿主显示说明。[原生终端插件的独立进程](https://github.com/1lck/Lithe-IDEA/pull/3435)最后也用了本地连接。两边传的内容不同，帧格式各用各的，不合并代码。
 
+对话窗口原来写在 `workbench` 里，直接使用工作台的内部状态，模块没法引用。所以先把它搬成独立的包 `desktop/internal/agentchat`，界面和行为都不变：
+
+- 对话需要工作台做的事，例如打开文件、开终端、显示通知，都写在 `agentchat.Host` 这个接口里。`agentchat` 不引用 `workbench`。
+- 工作台用 `chatHost` 实现 `Host`。模块以后用插件 API 实现同一个接口，对话的代码不用改。
+- 模块做不到的 `Host` 方法，就是还缺的通用能力，按第 4 节补。
+
 Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。原型得出四条要求：
 
 - **模块按整个窗口的坐标绘制**，再按宿主给的区域留出边距。这样菜单可以伸到工具窗口外面。页面忽略这个区域时，内容会被裁掉。
@@ -182,7 +188,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 通用能力 | 第 4 节的各项，四种语言的 SDK 同步支持 | 全部合入 |
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
-| 搬完其余功能 | 对话窗口、提交说明、行内编辑、文本生成、会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 未开始 |
+| 搬完其余功能 | 对话窗口、提交说明、行内编辑、文本生成、会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口已搬成独立的包 `agentchat`，下一步是由模块提供 |
 | 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 未开始 |
 
 通用能力分别在这些 PR 里：
@@ -351,6 +357,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 ## 适用范围
 
 - `desktop/internal/aiwindow/`
+- `desktop/internal/agentchat/`
 - `desktop/internal/agents/`
 - `desktop/internal/ai/`
 - `desktop/internal/workbench/`

@@ -11,6 +11,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -18,6 +19,10 @@ import (
 type Executor interface {
 	Execute(ctx context.Context, command string, payload, result any) error
 }
+
+// ErrNotActivating reports an agent of a stopped backend whose manifest does not list
+// onAgent:<agentID>, so using the agent must not start the backend.
+var ErrNotActivating = errors.New("the plugin's backend is stopped and does not activate on this agent")
 
 // Client sends the agents commands over a Core client.
 type Client struct{ core Executor }

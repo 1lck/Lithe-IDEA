@@ -11,7 +11,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
+      "desktop/internal/agentchat/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",
@@ -25,7 +25,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
+      "desktop/internal/agentchat/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",
@@ -39,7 +39,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
+      "desktop/internal/agentchat/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",
