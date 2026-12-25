@@ -220,7 +220,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 进程一起结束 | Core [#404](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/404) |
 | 查询自己的工具路径、工作区信任状态 | Core [#405](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/405)，桌面端 [#3477](https://github.com/1lck/Lithe-IDEA/pull/3477) |
 | 插件进程画的界面、独立窗口 | Core [#406](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/406)，Viva [#148](https://github.com/Lithe-IDEA/Lithe-viva/pull/148)，桌面端 [#3490](https://github.com/1lck/Lithe-IDEA/pull/3490) |
-| 编辑器标签里的进程界面、主题颜色和等宽字体 | Core [#416](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/416)，桌面端 [#PRNUM](https://github.com/1lck/Lithe-IDEA/pull/PRNUM) |
+| 编辑器标签里的进程界面、主题颜色和等宽字体 | Core [#416](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/416)，桌面端 [#3507](https://github.com/1lck/Lithe-IDEA/pull/3507) |
 | 提交面板扩展 | Core [#408](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/408)，桌面端 [#3487](https://github.com/1lck/Lithe-IDEA/pull/3487) |
 
 做正式模块时又发现两处通用能力要补，都在切换前完成：
