@@ -209,3 +209,75 @@ func TestComposerSlashAndMentionCompletion(t *testing.T) {
 		t.Fatalf("draft = %q, want suffix %q", ps.draft, "@ui/chat_panel.go ")
 	}
 }
+
+func TestAlmaParityDiscoveryPluginsSkillsAndMentions(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(t.TempDir(), "repo", "sub")
+	if err := os.MkdirAll(proj, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Claude plugin with commands, skills, and agents
+	plugDir := filepath.Join(home, "plugs", "myplug")
+	for _, p := range []string{
+		filepath.Join(plugDir, ".claude-plugin"),
+		filepath.Join(plugDir, "commands", "ops"),
+		filepath.Join(plugDir, "skills", "deploy-helper"),
+		filepath.Join(plugDir, "agents"),
+		filepath.Join(home, ".claude", "plugins"),
+		filepath.Join(filepath.Dir(proj), ".codex", "skills", "repo-skill"),
+	} {
+		if err := os.MkdirAll(p, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = os.WriteFile(filepath.Join(plugDir, ".claude-plugin", "plugin.json"), []byte(`{"name":"myplug"}`), 0644)
+	_ = os.WriteFile(filepath.Join(plugDir, "commands", "ops", "ship.md"), []byte("---\ndescription: Ship release\nargument-hint: <[env]>\n---\nBody"), 0644)
+	_ = os.WriteFile(filepath.Join(plugDir, "skills", "deploy-helper", "SKILL.md"), []byte("---\nname: deploy\ndescription: Deploy service\n---\n"), 0644)
+	_ = os.WriteFile(filepath.Join(plugDir, "agents", "auditor.md"), []byte("---\nname: auditor\ndescription: Security auditor\n---\n"), 0644)
+	_ = os.WriteFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"),
+		[]byte(`{"plugins":{"myplug@mkt":[{"installPath":"`+filepath.ToSlash(plugDir)+`"}]}}`), 0644)
+	_ = os.WriteFile(filepath.Join(filepath.Dir(proj), ".codex", "skills", "repo-skill", "SKILL.md"),
+		[]byte("---\nname: repo-skill\ndescription: Ancestor codex skill\n---\n"), 0644)
+
+	env := discoveryEnv{home: home, cwd: proj}
+
+	claudeCmds := discoverSlashCommands(core.AgentClaude, env)
+	var foundCmd, foundSkill bool
+	for _, c := range claudeCmds {
+		if c.name == "myplug:ops:ship" && c.args == "<[env]>" && c.detail == "Ship release" {
+			foundCmd = true
+		}
+		if c.name == "myplug:deploy" && c.detail == "Deploy service" {
+			foundSkill = true
+		}
+	}
+	if !foundCmd || !foundSkill {
+		t.Fatalf("expected plugin command and skill, got %+v", claudeCmds)
+	}
+
+	claudeAgents := discoverClaudeAgents(env)
+	var foundAgent, foundBuiltin bool
+	for _, ag := range claudeAgents {
+		if ag.name == "myplug:auditor" && ag.detail == "Security auditor" {
+			foundAgent = true
+		}
+		if ag.name == "Explore" {
+			foundBuiltin = true
+		}
+	}
+	if !foundAgent || !foundBuiltin {
+		t.Fatalf("expected plugin + builtin Claude agents, got %+v", claudeAgents)
+	}
+
+	codexSkills := discoverCodexSkills(env)
+	var foundAncestor bool
+	for _, s := range codexSkills {
+		if s.name == "repo-skill" && s.detail == "Ancestor codex skill" {
+			foundAncestor = true
+		}
+	}
+	if !foundAncestor {
+		t.Fatalf("expected ancestor Codex skill, got %+v", codexSkills)
+	}
+}
