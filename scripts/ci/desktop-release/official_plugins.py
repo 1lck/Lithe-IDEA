@@ -156,7 +156,8 @@ def build(changed):
         if entry['target'] != os.environ['TARGET']:
             continue
         directory = Path('module', entry['module'])
-        subprocess.run([bash, 'scripts/build/ci.sh'], cwd=directory, check=True, timeout=1800)
+        # Intel Mac runners need just over 30 minutes to build Core twice; the job itself stops at 60.
+        subprocess.run([bash, 'scripts/build/ci.sh'], cwd=directory, check=True, timeout=2700)
         # Native package scripts may spell Darwin as macos. Normalize only the asset name.
         archive, = (directory / 'dist').glob('*.zip')
         shutil.copyfile(archive, out / name)
