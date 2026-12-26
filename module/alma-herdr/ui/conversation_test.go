@@ -26,7 +26,7 @@ import (
 // scriptedBackend is one session whose state and answers a test sets itself.
 type scriptedBackend struct {
 	*DemoStore
-	mu        sync.Mutex // protects loaded, sent and answers across the UI and its workers
+	mu        sync.Mutex // of sent and answers: the views send off their own thread
 	session   core.Session
 	items     []core.ChatItem // all of them; the ones before loaded are "on disk"
 	loaded    int
@@ -44,8 +44,6 @@ func (b *scriptedBackend) Session(id string) (core.Session, bool) {
 }
 
 func (b *scriptedBackend) ChatPage(_ string, limit int) core.ChatPage {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	have := b.items[b.loaded:]
 	start := 0
 	if limit > 0 {
@@ -55,8 +53,6 @@ func (b *scriptedBackend) ChatPage(_ string, limit int) core.ChatPage {
 }
 
 func (b *scriptedBackend) LoadOlder(string, int, int) core.ChatPage {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.loaded = 0
 	return core.ChatPage{}
 }
@@ -205,7 +201,7 @@ func TestLoadEarlierFromDiskKeepsPlace(t *testing.T) {
 		t.Fatal(err)
 	}
 	settle(t, sess)
-	if b.ChatPage("s1", 0).HasOlder {
+	if b.loaded != 0 {
 		t.Fatal("older messages were not read")
 	}
 	if !inView(sess, first) || !inView(sess, "message-055") {

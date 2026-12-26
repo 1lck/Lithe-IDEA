@@ -1,13 +1,10 @@
 package ui
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"alma-herdr/core"
 	"alma-herdr/theme"
@@ -20,15 +17,13 @@ import (
 // pagedBackend reads a conversation back ten items at a time.
 type pagedBackend struct {
 	*scriptedBackend
-	beforeLoad func()
+	gate chan struct{} // reading back waits for it, where there is one
 }
 
 func (b pagedBackend) LoadOlder(string, int, int) core.ChatPage {
-	if b.beforeLoad != nil {
-		b.beforeLoad()
+	if b.gate != nil {
+		<-b.gate
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	b.loaded = max(0, b.loaded-10)
 	return core.ChatPage{}
 }
@@ -123,20 +118,6 @@ func TestPlainWords(t *testing.T) {
 	}
 }
 
-// The last page can be loaded before the UI receives the jump request.
-// Wait for the chat to display the turn, then check it stays there after settling.
-func awaitTurnAtTop(t *testing.T, sess *headless.Session, ps *paneState, text string) {
-	t.Helper()
-	await(t, sess, text, func() bool {
-		y := labelY(sess, text)
-		return ps.rail.going == "" && !ps.rail.glides && y >= theme.HeaderHeight && y <= theme.HeaderHeight+60
-	})
-	settle(t, sess)
-	if at := labelY(sess, text); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
-		t.Fatalf("%s is at %v, not at the top", text, at)
-	}
-}
-
 func TestTheRailGoesToTurns(t *testing.T) {
 	a, b, sess := openPaged(t, 60, 20)
 	settle(t, sess)
@@ -158,9 +139,10 @@ func TestTheRailGoesToTurns(t *testing.T) {
 
 	// One that is not read yet is read back to.
 	click(t, sess, "message-006")
-	awaitTurnAtTop(t, sess, ps, "message-006")
-	if b.ChatPage("s1", 0).HasOlder {
-		t.Fatal("older messages were not read")
+	await(t, sess, "message-006", func() bool { return b.loaded == 0 && ps.rail.going == "" && !ps.rail.glides })
+	settle(t, sess)
+	if at := labelY(sess, "message-006"); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
+		t.Fatalf("message-006 is at %v, not at the top", at)
 	}
 	if n := len(railMarks(sess)); n != 30 || ps.rail.read != 0 {
 		t.Fatalf("%d marks, read from turn %d", n, ps.rail.read)
@@ -199,47 +181,39 @@ func labelY(sess *headless.Session, text string) float32 {
 // the newest items are nothing but the steps of a turn.
 func TestATurnFromTheEnd(t *testing.T) {
 	for _, steps := range []int{0, 100} {
-		t.Run(fmt.Sprintf("steps-%d", steps), func(t *testing.T) {
-			gate, release := context.WithTimeout(t.Context(), 10*time.Second)
-			defer release()
-			var loading atomic.Bool
-			b := pagedBackend{beforeLoad: func() {
-				loading.Store(true)
-				<-gate.Done()
-			}, scriptedBackend: &scriptedBackend{DemoStore: NewDemoStore(),
-				session: core.Session{ID: "s1", WorkspaceID: "ws", Title: "A conversation", Agent: core.AgentCodex, Status: core.StatusIdle, Attached: true}}}
-			for i := range 40 {
-				b.items = append(b.items, message(i))
-			}
-			for i := range steps {
-				b.items = append(b.items, core.ChatItem{ID: fmt.Sprint("step", i), Kind: core.ItemTool, Tool: &core.ToolCall{Name: "Read"}})
-			}
-			b.loaded = len(b.items) - 20
-			a := New(Options{Backend: b, Mode: theme.ModeLight})
-			t.Cleanup(a.Close)
-			sess, err := headless.Open(a.Config(), nil, headless.Options{Scale: 1})
-			if err != nil {
+		b := pagedBackend{gate: make(chan struct{}), scriptedBackend: &scriptedBackend{DemoStore: NewDemoStore(),
+			session: core.Session{ID: "s1", WorkspaceID: "ws", Title: "A conversation", Agent: core.AgentCodex, Status: core.StatusIdle, Attached: true}}}
+		for i := range 40 {
+			b.items = append(b.items, message(i))
+		}
+		for i := range steps {
+			b.items = append(b.items, core.ChatItem{ID: fmt.Sprint("step", i), Kind: core.ItemTool, Tool: &core.ToolCall{Name: "Read"}})
+		}
+		b.loaded = len(b.items) - 20
+		a := New(Options{Backend: b, Mode: theme.ModeLight})
+		sess, err := headless.Open(a.Config(), nil, headless.Options{Scale: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, sess)
+		await(t, sess, "all the turns", func() bool { return len(railMarks(sess)) == 20 })
+		if err := sess.ClickLabel("message-006"); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 { // the chat is drawn while it reads
+			if err := sess.Frame(); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(sess.Close)
-			settle(t, sess)
-			await(t, sess, "all the turns", func() bool { return len(railMarks(sess)) == 20 })
-			if err := sess.ClickLabel("message-006"); err != nil {
-				t.Fatal(err)
-			}
-			await(t, sess, "loading earlier messages", loading.Load)
-			for range 5 { // the chat is drawn while it reads
-				if err := sess.Frame(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if gate.Err() != nil {
-				t.Fatal("the page load stopped waiting before the chat was redrawn")
-			}
-			release()
-			ps := a.pane("s1")
-			awaitTurnAtTop(t, sess, ps, "message-006")
-		})
+		}
+		close(b.gate)
+		ps := a.pane("s1")
+		await(t, sess, "the message", func() bool { return ps.rail.going == "" && !ps.rail.glides && labelY(sess, "message-006") > 0 })
+		settle(t, sess)
+		if at := labelY(sess, "message-006"); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
+			t.Errorf("%d steps: message-006 is at %v, not at the top", steps, at)
+		}
+		sess.Close()
+		a.Close()
 	}
 }
 

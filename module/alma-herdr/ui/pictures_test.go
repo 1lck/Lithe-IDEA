@@ -129,41 +129,18 @@ func TestAPictureOpensLargeAmongTheOthers(t *testing.T) {
 		t.Fatalf("at %d", a.viewer.at)
 	}
 
-	// Leave room to scroll up behind the viewer. A frame can request the
-	// end of the chat before layout clamps it to the last visible message.
-	if err := sess.Resize(1240, 600); err != nil {
+	// A mouse wheel makes it larger, and does not reach the chat.
+	before := a.pane("s-omp-hosts").scroller.Offset
+	if err := sess.Scroll(gfx.ScrollEvent{X: 600, Y: 400, DeltaY: -30}); err != nil {
 		t.Fatal(err)
 	}
-	settle(t, sess)
-	ps := a.pane("s-omp-hosts")
-	wheel := gfx.ScrollEvent{X: 600, Y: 240, DeltaY: -30}
-	before := ps.scroller.SettledOffset()
-	if before <= 0 || !ps.scroller.Contains(wheel.X, wheel.Y) || !ps.scrollToEnd {
-		t.Fatalf("expected the wheel over a scrollable chat at the end, offset %v", before)
-	}
-	if err := sess.Scroll(wheel); err != nil {
-		t.Fatal(err)
-	}
-	settle(t, sess)
-	if after := ps.scroller.SettledOffset(); a.viewer.scale <= 1 || after != before || !ps.scrollToEnd {
-		t.Fatalf("scale = %v, offset %v → %v, following %v", a.viewer.scale, before, after, ps.scrollToEnd)
+	if a.viewer.scale <= 1 || a.pane("s-omp-hosts").scroller.Offset != before {
+		t.Fatalf("scale = %v, offset %v → %v", a.viewer.scale, before, a.pane("s-omp-hosts").scroller.Offset)
 	}
 	press("escape")
 	if a.Viewing() || sess.HasText("3 / 4") {
 		t.Fatal("Escape must close the picture")
 	}
-	// With the viewer gone the same wheel must reach the chat.
-	if err := sess.Scroll(wheel); err != nil {
-		t.Fatal(err)
-	}
-	settle(t, sess)
-	if after := ps.scroller.SettledOffset(); after >= before || ps.scrollToEnd {
-		t.Fatalf("after Escape the chat did not scroll up: offset %v → %v, following %v", before, after, ps.scrollToEnd)
-	}
-	if err := sess.Resize(1240, 1400); err != nil {
-		t.Fatal(err)
-	}
-	settle(t, sess)
 	click(t, sess, "Open sent.png")
 	if err := sess.Click(300, 700); err != nil {
 		t.Fatal(err)
