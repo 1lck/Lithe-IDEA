@@ -124,6 +124,9 @@ func (s backgroundStrength) label(language i18n.Language) string {
 type savedBackground struct {
 	Name     string `json:"name,omitempty"`
 	Strength string `json:"strength,omitempty"`
+	// CopyID identifies a replacement with the same name across live windows.
+	// A fresh process always decodes the copy on disk.
+	CopyID uint64 `json:"-"`
 }
 
 // workbenchBackground is the window's background image, shared by its project tabs. mu guards
@@ -140,6 +143,7 @@ type workbenchBackground struct {
 	width    int
 	height   int
 	id       uint64
+	copyID   uint64
 	// failure is why the last image chosen or restored cannot be shown, until the next choice.
 	failure error
 	// serial numbers the choices, removals and restores, so a decode or a write of the copy that
@@ -201,6 +205,7 @@ func (a *App) restoreBackground() {
 	b.serial++
 	serial := b.serial
 	b.set, b.name, b.strength, b.pix, b.width, b.height, b.failure = false, "", bgMedium, nil, 0, 0, nil
+	b.copyID = saved.CopyID
 	if saved.Name != "" && a.store != nil {
 		b.set, b.name, b.strength = true, saved.Name, backgroundStrengthFromString(saved.Strength)
 	}
@@ -386,6 +391,7 @@ func (a *App) backgroundCopied(serial uint64, chosen chosenBackground, err error
 	}
 	b.set, b.name, b.pix, b.width, b.height, b.failure = true, chosen.name, chosen.pix, chosen.width, chosen.height, nil
 	b.id = 1<<62 | backgroundImages.Add(1)
+	b.copyID = b.id
 	b.mu.Unlock()
 	a.saveSettings()
 	a.invalidateBackdrop()
@@ -456,7 +462,7 @@ func (a *App) savedBackgroundState() savedBackground {
 	if !b.set {
 		return savedBackground{}
 	}
-	return savedBackground{Name: b.name, Strength: b.strength.saved()}
+	return savedBackground{Name: b.name, Strength: b.strength.saved(), CopyID: b.copyID}
 }
 
 // syncPublishedBackground applies a published background preference change for windows whose
@@ -476,7 +482,7 @@ func (a *App) syncPublishedBackground(saved savedBackground) {
 		return
 	}
 	b.mu.Lock()
-	sameDecoded := b.set && b.name == saved.Name && b.pix != nil
+	sameDecoded := b.set && b.name == saved.Name && b.copyID == saved.CopyID && b.pix != nil
 	if sameDecoded {
 		b.strength = backgroundStrengthFromString(saved.Strength)
 	}

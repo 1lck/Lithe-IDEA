@@ -1110,3 +1110,99 @@ func TestAppSettingsPublicationSerializesNativeExecutionWrites(t *testing.T) {
 		}
 	})
 }
+
+func TestAppSettingsPublicationNewTabKeepsOtherWindowsChromeBeforeDrain(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	second := newHarnessWithOptions(t, Options{
+		Kernel:    &testKernel{Client: core.NewClient()},
+		Store:     store.At(h.store.Dir()),
+		Languages: []string{"en"},
+	})
+	second.settle()
+	second.app.setCompactMode(true)
+	second.app.setHideToolStripes(true)
+	second.app.setAutoCheckUpdates(false)
+	second.app.setPluginAutoUpdates(true)
+	path, _ := writeBackgroundPNG(t, t.TempDir(), "new.png", 32, 24)
+	second.chooseBackground(path)
+
+	// This window has yet to drain the other window's changes. A new tab
+	// must start at the published values even when its sibling is stale.
+	h.app.openProject(beta)
+	tab := h.app.sessions.active
+	if tab == h.app {
+		t.Fatal("expected a second project tab")
+	}
+	if !tab.settings.CompactMode || !tab.settings.HideToolStripes {
+		t.Errorf("new tab compact=%v hide stripes=%v, want both true", tab.settings.CompactMode, tab.settings.HideToolStripes)
+	}
+
+	if !tab.pluginAuto.enabled {
+		t.Error("new tab did not apply the latest plugin auto-update choice")
+	}
+	if tab.autoCheckUpdates() || tab.savedBackgroundState().Name != "new.png" {
+		t.Errorf("new tab auto update=%v background=%q, want false/new.png", tab.autoCheckUpdates(), tab.savedBackgroundState().Name)
+	}
+
+	// An unrelated save must preserve the newly published settings.
+	tab.setTerminalScrollback(4000)
+	ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+	defer cancel()
+	if err := tab.queueSettingsSave().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var saved settings
+	if found, err := h.store.Load(settingsFile, &saved); err != nil || !found {
+		t.Fatalf("load saved settings: found=%v err=%v", found, err)
+	}
+	if !saved.CompactMode || !saved.HideToolStripes || saved.TerminalScrollback != 4000 {
+		t.Errorf("saved compact=%v hide stripes=%v scrollback=%d, want true/true/4000", saved.CompactMode, saved.HideToolStripes, saved.TerminalScrollback)
+	}
+	if !saved.UpdatesManual || !saved.AutoUpdatePlugins || saved.WorkbenchBackground.Name != "new.png" {
+		t.Errorf("saved manual updates=%v plugin auto-update=%v background=%q, want true/true/new.png", saved.UpdatesManual, saved.AutoUpdatePlugins, saved.WorkbenchBackground.Name)
+	}
+	h.settleTabs()
+	second.settle()
+}
+
+func TestAppSettingsPublicationRefreshesReplacedBackgroundWithSameName(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newBackgroundHarness(t, dir), newBackgroundHarness(t, dir)
+	old, _ := writeBackgroundPNG(t, t.TempDir(), "wall.png", 16, 8)
+	replacement, _ := writeBackgroundPNG(t, t.TempDir(), "wall.png", 24, 32)
+	snapshot := func() settingswindow.WorkbenchBackground {
+		return second.app.backgroundSnapshot(second.app.language())
+	}
+	first.chooseBackground(old)
+	second.await("initial background in the other window", func() bool {
+		got := snapshot()
+		return got.Width == 16 && got.Height == 8
+	})
+
+	first.chooseBackground(replacement)
+	second.await("same-name replacement in the other window", func() bool {
+		got := snapshot()
+		return got.Width == 24 && got.Height == 32
+	})
+	imageID := snapshot().Image.ID
+	first.app.setBackgroundStrength(bgStrong)
+	second.await("strength change for the replacement", func() bool {
+		return snapshot().Strength == "strong"
+	})
+	if got := snapshot(); got.Loading || got.Image.ID != imageID {
+		t.Fatal("changing the strength reloaded the replacement image")
+	}
+
+	if idle := first.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "replacement background")
+	}
+	saved := first.savedBackgroundSetting()
+	if saved != (savedBackground{Name: "wall.png", Strength: "strong"}) {
+		t.Fatalf("unexpected background on disk: %+v", saved)
+	}
+	live := settings{WorkbenchBackground: second.app.savedBackgroundState()}
+	if overlayExternalAppSettings(&live, settings{WorkbenchBackground: saved}, nil, true) {
+		t.Fatal("rereading the saved settings changed the current background")
+	}
+}

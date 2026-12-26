@@ -1337,6 +1337,11 @@ func New(options Options) *App {
 	a.everywhereView.delay = -1
 	a.version = options.Version
 	if options.first != nil {
+		// This tab and the window's shared controls must start at the same
+		// revision, even if another window just published a change.
+		options.first.shownTab().syncWindowAppSettings(appSettingsSnapshot{
+			values: a.settingsBase, generation: a.settingsAppGeneration,
+		}, false)
 		a.backdrop = options.first.backdrop
 	} else {
 		a.backdrop = &workbenchBackground{}

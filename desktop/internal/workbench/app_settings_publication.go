@@ -223,6 +223,11 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 
 func overlayExternalAppSettings(dst *settings, disk settings, dirty map[string]uint64, schemesValid bool) bool {
 	cloned := disk.clone()
+	// A settings file read has no in-memory image identity. Keep it when
+	// a watcher observes our own write or a strength-only change.
+	if cloned.WorkbenchBackground.Name == dst.WorkbenchBackground.Name {
+		cloned.WorkbenchBackground.CopyID = dst.WorkbenchBackground.CopyID
+	}
 	vdst := reflect.ValueOf(dst).Elem()
 	vsrc := reflect.ValueOf(cloned)
 	changed := false
