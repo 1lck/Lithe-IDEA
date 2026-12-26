@@ -99,7 +99,7 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect, a
 		Appearance:   func() *appearance.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
-		CheckLatest:  func() bool { return m.settings == nil || !m.settings.VersionCheckOff },
+		CheckLatest:  func() bool { return !m.settings.get().VersionCheckOff },
 		OpenMarketplace: func() {
 			m.managementAction(language, "marketplace", "", func(w *workspace) { w.openSettings("marketplace", "") })
 		},
