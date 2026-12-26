@@ -508,6 +508,43 @@ func TestProbeBuildToolPoolSeparatesDistinctDimensionsAndRespectsCaseMode(t *tes
 		})
 	})
 
+	t.Run("case-insensitive env duplicate keys match last sorted key wins", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: true,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			// Sorted order: "PATH" < "Path", so mergeEnvironmentEntries resolves Path="C:\B".
+			go func() {
+				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`, "Path": `C:\B`})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"Path": `C:\B`})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 2 {
+				t.Errorf("duplicate-key env probes started %d times, want 2", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+
 	t.Run("case-sensitive keeps differing case separate", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

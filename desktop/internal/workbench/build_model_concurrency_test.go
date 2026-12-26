@@ -220,11 +220,12 @@ func TestBuildModelLoadBoundsSiblingConcurrencyAndPrioritizesSelected(t *testing
 	})
 
 	// Wait until the first wave fills the concurrency cap.
-	deadline := time.After(5 * time.Second)
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for range buildModelLoadsAtOnce {
 		select {
 		case <-entered:
-		case <-deadline:
+		case <-timer.C:
 			t.Fatalf("timed out waiting for first wave (entered=%d)", len(entered))
 		}
 	}
@@ -312,11 +313,12 @@ func TestBuildModelLoadQueuedStopSkipsBuildToolAndStaticBypassesLimiter(t *testi
 		return p.build.loaded && len(p.build.instances) == totalInstances
 	})
 
-	deadline := time.After(5 * time.Second)
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
 	for range buildModelLoadsAtOnce {
 		select {
 		case <-entered:
-		case <-deadline:
+		case <-timer.C:
 			t.Fatal("timed out waiting for active model loads to occupy limiter")
 		}
 	}
@@ -347,7 +349,27 @@ func TestBuildModelLoadQueuedStopSkipsBuildToolAndStaticBypassesLimiter(t *testi
 	if canceledPlanned != 0 {
 		t.Fatalf("queued canceled root %q executed %d times, want 0", instances[queuedIdx].Root, canceledPlanned)
 	}
-	if p.build.modelLoadLimiter.active != 0 || len(p.build.modelLoadLimiter.waiters) != 0 {
-		t.Fatalf("limiter not drained: active=%d waiters=%d", p.build.modelLoadLimiter.active, len(p.build.modelLoadLimiter.waiters))
+	p.build.modelLoadLimiter.mu.Lock()
+	active, waiters := p.build.modelLoadLimiter.active, len(p.build.modelLoadLimiter.waiters)
+	p.build.modelLoadLimiter.mu.Unlock()
+	if active != 0 || waiters != 0 {
+		t.Fatalf("limiter not drained: active=%d waiters=%d", active, waiters)
+	}
+}
+
+func TestInvalidateBuildPreservesModelLoadLimiter(t *testing.T) {
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       &testKernel{Client: core.NewClient()},
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   t.TempDir(),
+		Store:        newBuildReloadStore(t),
+	})
+	h.open(t.TempDir())
+	p := h.app.project
+	original := newBuildModelLoadLimiter(buildModelLoadsAtOnce)
+	p.build.modelLoadLimiter = original
+	h.app.invalidateBuild(p)
+	if p.build.modelLoadLimiter != original {
+		t.Fatal("invalidateBuild replaced modelLoadLimiter; canceled prior-generation loads must remain bounded with the next generation")
 	}
 }

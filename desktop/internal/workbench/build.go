@@ -39,11 +39,6 @@ const (
 	buildOutputBytes    = 4 << 20
 )
 
-// buildModelLoadConcurrency is the effective per-project concurrency cap for
-// non-static model loads, sharing buildModelLoadsAtOnce as the single limit.
-// Tests may override it with cleanup restoration.
-var buildModelLoadConcurrency = buildModelLoadsAtOnce
-
 // buildToolProbeTimeout bounds one version probe of a build tool or runtime candidate so a
 // stalled wrapper or SDK cannot block model loading or candidate fallback. Tests shorten it.
 var buildToolProbeTimeout = 10 * time.Second
@@ -1108,7 +1103,7 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 	var modelTicket *buildModelLoadTicket
 	if captured.ModelSource != "" && captured.ModelSource != "static" {
 		if p.build.modelLoadLimiter == nil {
-			p.build.modelLoadLimiter = newBuildModelLoadLimiter(buildModelLoadConcurrency)
+			p.build.modelLoadLimiter = newBuildModelLoadLimiter(buildModelLoadsAtOnce)
 		}
 		modelTicket = p.build.modelLoadLimiter.enqueue()
 	}
@@ -3271,6 +3266,7 @@ func (a *App) invalidateBuild(p *project) {
 	invokeCancels(revokeCancels)
 	modelInputSeq++
 	runs, view, sessions := p.build.runs, p.build.view, p.build.sessions
+	modelLoadLimiter := p.build.modelLoadLimiter
 	generation := p.build.generation + 1
 	activationSeq := p.build.backendActivationSeq + 1
 	refreshSeq := p.build.markerRefreshSeq + 1
@@ -3289,6 +3285,7 @@ func (a *App) invalidateBuild(p *project) {
 		markerRefreshSeq:     refreshSeq,
 		markerProbeSeq:       probeSeq,
 		modelLoadSeq:         modelLoadSeq,
+		modelLoadLimiter:     modelLoadLimiter,
 		testOutcomesRev:      testOutcomesRev,
 		optionsRevision:      optionsRevision,
 	}

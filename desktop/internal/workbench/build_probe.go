@@ -76,20 +76,19 @@ func canonicalBuildProbeEnv(environment map[string]string, caseInsensitive bool)
 		}
 		return entries, cloned
 	}
+	// Match buildprocess.mergeEnvironmentEntries: uppercase key folding and
+	// last sorted key wins when an input map carries case-duplicate keys.
 	folded := make(map[string]string, len(rawKeys))
 	for _, k := range rawKeys {
-		lower := strings.ToLower(k)
-		if _, exists := folded[lower]; !exists {
-			folded[lower] = environment[k]
-		}
+		folded[strings.ToUpper(k)] = environment[k]
 	}
-	lowerKeys := make([]string, 0, len(folded))
+	upperKeys := make([]string, 0, len(folded))
 	for k := range folded {
-		lowerKeys = append(lowerKeys, k)
+		upperKeys = append(upperKeys, k)
 	}
-	slices.Sort(lowerKeys)
-	entries := make([]buildProbeEnvEntry, len(lowerKeys))
-	for i, k := range lowerKeys {
+	slices.Sort(upperKeys)
+	entries := make([]buildProbeEnvEntry, len(upperKeys))
+	for i, k := range upperKeys {
 		entries[i] = buildProbeEnvEntry{key: k, value: folded[k]}
 	}
 	return entries, cloned
