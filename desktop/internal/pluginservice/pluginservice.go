@@ -178,6 +178,8 @@ type Service struct {
 	// contribution the host ran. A nil RecordFailed drops the error: the result is diagnostics,
 	// and the attempt it describes already went its own way.
 	RecordFailed func(ctx context.Context, err error)
+	// ToolchainBackgroundFailed reports a failed toolchain lookup when discovery can continue.
+	ToolchainBackgroundFailed func(ctx context.Context, operation string, err error)
 	// LedgerFailed reports a failure reading, recording or forgetting process-ledger entries.
 	// Production always wires the owning log boundary before starting runs.
 	LedgerFailed func(ctx context.Context, err error)

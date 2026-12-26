@@ -788,6 +788,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // without touching disk or workspace state.
 // workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
 // without touching disk or workspace state.
+// toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
+// tool definition declares; it reads no file, so the host's own Core answers it.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -852,6 +854,7 @@ var payloadOnlyCommands = map[string]bool{
 	"text.decode":                             true,
 	"text.encode":                             true,
 	"toolchains.editConsumerPreferences":      true,
+	"toolchains.executableLayoutHome":         true,
 	"toolchains.resolveConsumerPreferences":   true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,
