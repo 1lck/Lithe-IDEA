@@ -974,13 +974,12 @@ func TestVcsMetadataWatchEndToEndRefreshesLiveProviderStatus(t *testing.T) {
 	}
 
 	awaitStateWithin(t, h, 15*time.Second, "refreshed provider status r9 after metadata write", func() bool {
-		return state.status != nil && state.status.Head.Revision != nil && state.status.Head.Revision.ID == "9" && state.change("src/updated.txt") != nil
+		// The change-list projection is published asynchronously after status.
+		return state.status != nil && state.status.Head.Revision != nil && state.status.Head.Revision.ID == "9" &&
+			state.change("src/updated.txt") != nil && h.shows("r9") && h.shows(i18n.Shared(h.app.language(), "native.added"))
 	})
 	if got := readStatusCount(t, fakeDir); got == "" || got == "1" {
 		t.Fatalf("expected status count to advance past 1 after metadata write, got %q", got)
-	}
-	if !h.shows("r9") || !h.shows(i18n.Shared(h.app.language(), "native.added")) {
-		t.Fatalf("expected refreshed r9 and Added row in UI, got revision=%v change=%+v", state.status.Head.Revision, state.change("src/updated.txt"))
 	}
 }
 
