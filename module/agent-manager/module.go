@@ -36,6 +36,7 @@ type module struct {
 	kernel       *agents.Client
 	aiClient     ai.Kernel
 	providerKeys *credentials.ProviderKeyStore
+	settings     *agentSettings // nil for an install without a desktop profile
 	streams      generationStreams
 	libraryReady bool // guarded by configuring
 	// state is the plugin's own directory, home the user's.
@@ -81,11 +82,20 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	if err != nil {
 		return nil, err
 	}
+	settings, err := desktopSettings(state)
+	if err != nil {
+		return nil, err
+	}
+	var keyStorage string
+	if settings != nil {
+		keyStorage = settings.KeyStorage
+	}
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
 		aiClient:     ai.NewClient(client),
-		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, "provider-keys.json"), nil, ""),
+		settings:     settings,
+		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, managerKeys), nil, keyStorage),
 		state:        state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
@@ -159,7 +169,7 @@ func (m *module) configure(again bool) error {
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer)
+		plugin, err := readAdapter(peer, m.settings)
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue

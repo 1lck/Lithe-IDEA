@@ -766,23 +766,12 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
-	// AIGeneration reads the commit and inline-edit generation choices and SetAIGeneration
-	// saves them; they are Lithe's own preferences (ai_generation.go).
-	AIGeneration    func() AIGenerationSettings
-	SetAIGeneration func(AIGenerationSettings)
-	// AIProviders reads the Codex and Claude providers generation would use, off the window
-	// thread; nil leaves the source lines out.
-	AIProviders func(context.Context) []AIProviderStatus
-	// AIGlobalProviders reads the providers of AI management's global list generation can be
-	// pointed at, off the window thread; nil offers none. It never returns a key.
-	AIGlobalProviders func(context.Context) ([]AIGlobalProvider, error)
-	// OpenAIProviders opens the providers page of the AI management window, where the global
-	// providers are added and their keys stored.
-	OpenAIProviders func()
+	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
+	InlineGenerators func() []string
+	AIGeneration     func() AIGenerationSettings
+	SetAIGeneration  func(AIGenerationSettings)
 	// IDEAPI is the IDE Connection page's loader. Nil leaves the page unavailable.
-	IDEAPI IDEAPILoader
-	// Agents is the Agents page's loader. Nil leaves the page unavailable.
-	Agents            AgentSessionsLoader
+	IDEAPI            IDEAPILoader
 	BuildNativeConfig BuildNativeConfigHost
 	PluginRuntime     func(string) PluginRuntimeState
 	RestartPlugin     func(id, version, scope, workspace string)
@@ -913,8 +902,7 @@ func (c *Controller) OpenPluginsWithQuery(application *app.Application, current 
 }
 
 // OpenInstalledPlugin shows the plugin page's Installed tab on the Features of the plugin
-// pluginID, which is where the Agent tool window leads when an agent's command-line tool is
-// missing; an open window switches to it too.
+// pluginID, switching an already open window too.
 func (c *Controller) OpenInstalledPlugin(application *app.Application, current Values, pluginID string) error {
 	current.InstalledPlugin = &pluginID
 	return c.open(application, current, pagePlugins)
@@ -949,17 +937,6 @@ func (c *Controller) OpenGit(application *app.Application, current Values) error
 // where a build's options dialog leads to choose the project's runtime.
 func (c *Controller) OpenToolchains(application *app.Application, current Values) error {
 	return c.open(application, current, pageToolchains)
-}
-
-// OpenAI shows the window on the Generation page, where the commit area's settings button leads.
-func (c *Controller) OpenAI(application *app.Application, current Values) error {
-	return c.open(application, current, pageAIGeneration)
-}
-
-// OpenAgents shows the window on the Agents page under AI, where the Agent tool window's
-// History tab leads when no plugin may read its sessions.
-func (c *Controller) OpenAgents(application *app.Application, current Values) error {
-	return c.open(application, current, pageAgents)
 }
 
 // OpenDirectoryMarks shows the window on the Directory Marks & Colors page under Appearance & Behavior.
@@ -1192,9 +1169,6 @@ const (
 	CapabilityCommitAction    = "commitAction"
 	CapabilityVersionControl  = "versionControl"
 	CapabilityTerminal        = "terminalProvider"
-	// CapabilityAgent is an agent of the API-45 agents section; its CLI is the missing command
-	// the card offers to install.
-	CapabilityAgent = "agent"
 )
 
 // The values of Values.ProjectOpenDestination besides asking.

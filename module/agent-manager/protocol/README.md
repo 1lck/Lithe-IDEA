@@ -15,7 +15,7 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
   "extensions": [{
     "point": "lithe.agentAdapter",
     "version": 1,
-    "provider": { "id": "io.github.lithe-idea.agent-manager", "name": "Lithe Agent Manager" },
+    "provider": { "id": "dev.lithe.agent-manager", "name": "Lithe Agent Manager" },
     "data": {
       "version": "0.1.0",
       "permissions": ["agents.run", "agents.native", "backend.launch"],

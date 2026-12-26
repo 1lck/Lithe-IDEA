@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/gfx"
@@ -114,12 +113,6 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	if tool.id == itemFind && p != nil {
 		header = min(header, 39)
 	}
-	if tool.id == itemAgents {
-		header = min(header, 40)
-		if a.chat.WideHeader() {
-			header = m.headerHeight + (agentchat.TabHeaderHeight - toolTitleHeight)
-		}
-	}
 	ui.KeyInt(int(s))
 	return ui.Column().Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
 		EllipsisTooltipOn(s.tooltipSide()).Children(func() {
@@ -145,11 +138,9 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			}
 			// The Commit tool window's first tab carries its name, so a project's Commit tool
 			// window shows its tabs without the title, which would only repeat it.
-			// The Agent tool window shows the switcher of its conversations in place of its name
-			// while one is shown.
 			if tool.id == itemCommit && p != nil {
 				a.commitTabs()
-			} else if tool.id != itemAgents || !a.chat.SwitcherShown(p.chatProject()) {
+			} else {
 				ui.Text(tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
 			}
 			if tabbed {
@@ -169,10 +160,6 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				// The Problems window's File and Project tabs come before the spacer.
 				a.problemsScopeTabs()
 				ui.Spacer()
-			case tool.id == itemAgents && a.chat.SwitcherShown(p.chatProject()):
-				ui.Part("switcher")
-				a.chat.Switcher(p.chatProject(), a.chat.SidebarConversation())
-				ui.Spacer()
 			default:
 				ui.Spacer()
 			}
@@ -184,9 +171,6 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			}
 			if tool.id == itemBuild && p != nil {
 				a.buildToolActions(p)
-			}
-			if tool.id == itemAgents && a.chat.HeaderShown(p.chatProject()) {
-				a.chat.Actions(p.chatProject())
 			}
 			if tool.id == itemNotifications {
 				a.notificationClearButton()
@@ -298,8 +282,6 @@ func (a *App) toolBody(tool item, p *project) {
 			a.problemsPanel(p)
 		case itemBuild:
 			a.buildToolView(p)
-		case itemAgents:
-			a.chat.Panel(p.chatProject())
 		case itemRun:
 			a.runView(p)
 		case itemTests:

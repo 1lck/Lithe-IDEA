@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -135,14 +134,8 @@ func (a *App) chromeGlyph(i int, layout glyphLayout, rest, hover gfx.Color, open
 		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
 		item := a.chrome.catalog[i]
-		dot, visible := a.colors.Accent, false
-		if item.id == itemAgents {
-			dot, visible = a.chat.StripeDot(open)
-		} else if item.tool != nil && a.project != nil {
-			visible = a.project.toolBadges[item.tool] != nil
-		}
-		if visible {
-			ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Shrink(0).Radius(3).Background(dot)
+		if item.tool != nil && a.project != nil && a.project.toolBadges[item.tool] != nil {
+			ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Shrink(0).Radius(3).Background(a.colors.Accent)
 		}
 	})
 	return box, box.Clicked()
@@ -920,12 +913,6 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 		}
 		if menu.Item(a.text.Title.LogsAndDiagnostics).Keys(ui.Primary|ui.Shift, "l").Clicked() {
 			ui.After(a.openLogs)
-		}
-		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
-			ui.After(func() {
-				a.performed("agents.manage", surfaceMenu)
-				a.openAIWindow(aiwindow.PageLast)
-			})
 		}
 		menu.Separator()
 		if menu.Item(a.text.Title.ThemeMenu).Clicked() {

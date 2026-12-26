@@ -65,9 +65,9 @@ func SetDefaultExecution(preferences *store.Store, mode core.NativeExecutionMode
 	defer executionWrites.Unlock()
 	var contents executionFile
 	if _, err := preferences.Load(ExecutionFileName, &contents); err != nil {
+		// Save must still run for Automatic: it moves the damaged file aside.
 		contents = executionFile{}
-	}
-	if contents.Default == mode {
+	} else if contents.Default == mode {
 		return nil
 	}
 	contents.Default = mode
@@ -86,14 +86,14 @@ func SetExecution(preferences *store.Store, id string, mode core.NativeExecution
 	}
 	executionWrites.Lock()
 	defer executionWrites.Unlock()
-	var contents executionFile
-	if _, err := preferences.Load(ExecutionFileName, &contents); err != nil {
-		contents = executionFile{}
-	}
 	if mode == core.NativeExecutionAuto {
 		mode = ""
 	}
-	if contents.Plugins[id] == mode {
+	var contents executionFile
+	if _, err := preferences.Load(ExecutionFileName, &contents); err != nil {
+		// Save must still run for Automatic: it moves the damaged file aside.
+		contents = executionFile{}
+	} else if contents.Plugins[id] == mode {
 		return nil
 	}
 	if contents.Plugins == nil {

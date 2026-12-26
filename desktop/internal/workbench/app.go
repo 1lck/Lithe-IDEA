@@ -24,10 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -418,14 +414,6 @@ type Options struct {
 	// PluginRoot is the directory installed plugin packages live in. Empty asks
 	// pluginpkg.DefaultRoot, which is the platform's own data directory.
 	PluginRoot string
-	// AIKernel runs AI generation (the ai package): commit messages and inline edits,
-	// with the providers of the user's Codex and Claude
-	// configuration. nil leaves AI generation unavailable instead of refusing to start.
-	AIKernel ai.Kernel
-	// AgentKernel runs the agents of agent plugins (API-45, the agents package): the Agent tool
-	// window's sessions, the local session records and their usage. nil leaves the Agent tool
-	// window empty instead of refusing to start.
-	AgentKernel *agents.Client
 	// PluginInitializeTimeout bounds every plugin backend's startup handshake.
 	// Zero keeps Core's default. Host tests whose fixture is a copy of the large
 	// instrumented test binary raise it so scheduler load cannot masquerade as
@@ -640,9 +628,7 @@ type settings struct {
 	// DebugSteppingFilters are the user's stepping policies by debug adapter ID, as Core
 	// normalized them; an adapter without one uses its plugin's declared defaults.
 	DebugSteppingFilters map[string]core.DebugSteppingFilters `json:"debugSteppingFilters,omitempty"`
-	// AIGeneration is the provider and output choice of commit message generation and inline
-	// edits (ai_generation.go). It is Lithe's own preference, not the Codex or Claude configuration.
-	AIGeneration settingswindow.AIGenerationSettings `json:"aiGeneration,omitempty"`
+	AIGeneration         settingswindow.AIGenerationSettings  `json:"aiGeneration,omitempty"`
 	// Fonts are the fonts of the editor, the terminal and the run output (fonts.go); none
 	// is fontprefs.Default.
 	Fonts []fontprefs.Font `json:"fonts,omitempty"`
@@ -686,30 +672,6 @@ type settings struct {
 	// UnknownSettingsNoticed names the set of settings this version could not read that the
 	// first window last told about, so the same set is told once (settings_kept.go).
 	UnknownSettingsNoticed string `json:"unknownSettingsNoticed,omitempty"`
-	// AgentSessionConsent names, by plugin ID, the agent plugins whose local session files the
-	// user lets Lithe read (agents.go). Absent is no: installing a plugin never grants it.
-	AgentSessionConsent map[string]bool `json:"agentSessionConsent,omitempty"`
-	// AgentSessionsMCPSearch is the user's choice to let the MCP clients of an IDE connection
-	// search and read the sessions of the agents in AgentSessionConsent (ide_api_sessions.go).
-	// Absent is no.
-	AgentSessionsMCPSearch bool `json:"agentSessionsMcpSearch,omitempty"`
-	// AgentAlertsMode chooses how background Agent conversations notify the user when they
-	// wait for permission approval or an answer (settings_agents.go, agents_attention.go).
-	// Absent defaults to status indicators on tabs and the Agent sidebar stripe button.
-	AgentAlertsMode string `json:"agentAlertsMode,omitempty"`
-	// AgentIdleMinutes is how long an Agent conversation stays unused before its CLI is closed
-	// until the user goes on with it, or "off" (settings_agents.go, agents_rest.go). Absent is
-	// Core's default.
-	AgentIdleMinutes string `json:"agentIdleMinutes,omitempty"`
-	// AgentVersionCheckOff turns off asking the agents' plugins for the newest version of each
-	// CLI when the AI management window's Agents page opens (settings_agents.go,
-	// ai_window_cli.go). The page then shows only what Core kept of an earlier check. Absent
-	// means the check is on, so installing a plugin that knows its CLI's newest version needs
-	// no setting.
-	AgentVersionCheckOff bool `json:"agentVersionCheckOff,omitempty"`
-	// ProviderKeyStorage selects where Lithe keeps global AI provider API keys: "file" (default,
-	// owner-only file in application data) or "keychain" (system keychain).
-	ProviderKeyStorage string `json:"providerKeyStorage,omitempty"`
 }
 
 const (
@@ -739,9 +701,6 @@ type project struct {
 	// remote is set when the project's folder is on an SSH host (remote_workspace.go); root is
 	// then the workspace's local placeholder, which the local file system cannot open.
 	remote *remoteProject
-	// chat is the project as the Agent conversations know it, made when they first ask for it
-	// (agent_chat.go).
-	chat *agentchat.Project
 	// ctx ends when the project closes, which stops its kernel calls.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -866,7 +825,7 @@ type App struct {
 	searchPreferences     core.SearchPreferences
 	// clipboardImage and pasteDirectory replace, in tests, reading the clipboard's picture
 	// and the cache folder a picture pasted into a terminal or a prompt is saved in
-	// (terminal_paste_image.go, agents_attachments.go); nil is the system's.
+	// (terminal_paste_image.go); nil is the system's.
 	clipboardImage func() ([]byte, error)
 	pasteDirectory func() (string, error)
 	// debugAttach are the host and port fields of the Debug panel's attach form.
@@ -993,9 +952,6 @@ type App struct {
 	notifications notificationCenter
 	// overlay hosts the dialogs and the notice painted over the workbench.
 	overlay overlayHost
-	// instructions is the commit options' draft of the generation instructions
-	// (ai_generation.go).
-	instructions aiInstructionsDraft
 	// settingsWindow opens the settings window and keeps at most one open.
 	settingsWindow *settingswindow.Controller
 	// terminalPlugins are the enabled terminal providers (terminal_plugins.go).
@@ -1018,13 +974,6 @@ type App struct {
 	// Console policies are read by process goroutines; the catalog by the settings window.
 	consoleEncoding  atomic.Pointer[string]
 	consoleEncodings atomic.Pointer[settingswindow.ConsoleEncodings]
-	// agentVersionCheckOff mirrors settings.AgentVersionCheckOff for the AI management window's
-	// own thread, which asks on opening the Agents page. Every tab shares the first workbench's,
-	// since they share the window, so a choice made in any tab reaches it.
-	agentVersionCheckOff *atomic.Bool
-	// providerKeys stores global AI provider API keys in either Lithe's owner-only local file or
-	// the platform keychain; every tab shares the first workbench's store with the AI window.
-	providerKeys *credentials.ProviderKeyStore
 
 	settingsSubscription *settingsSubscription
 	settingsPublication  *editorPreferencesPublication
@@ -1055,7 +1004,8 @@ type App struct {
 	// pluginState is what the settings window reads from its own thread about
 	// installed plugins; it is replaced whole, never mutated in place.
 	pluginState      atomic.Pointer[map[string]settingswindow.PluginState]
-	inlineGenerators map[string]bool // enabled workspace ai.generate v1 exports, UI thread
+	inlineGenerators map[string]bool                   // enabled workspace ai.generate v1 exports, UI thread
+	inlineChoices    atomic.Pointer[inlineEditChoices] // immutable snapshot for Settings
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]
@@ -1076,36 +1026,10 @@ type App struct {
 	// pluginServerMu guards the language-server maps because a build provider
 	// may attach to a shared session from a background model load.
 	pluginServerMu sync.Mutex
-	// aiKernel runs AI generation (ai_generation.go), nil when the window was built without one.
-	aiKernel ai.Kernel
-	// agentKernel runs agent sessions and records, nil when the window was built without one;
-	// chat is the conversations with them (agent_chat.go).
-	agentKernel *agents.Client
-	chat        *agentchat.Chat
-	// agentPlugins are the plugins the last configuration found agents in, and agentsRejected
-	// the ones Core refused (agent_catalog.go).
-	agentPlugins   []pluginservice.AgentPlugin
-	agentsRejected []agents.Rejected
-	// agentSettingsState is what the Agents settings page reads from its own thread
-	// (settings_agents.go).
-	agentSettingsState agentSettingsBridge
-	// agentConfigureIssued numbers the agent configurations the window thread starts;
-	// agentConfigureDone, guarded by agentConfigureMu, is the newest one handed to Core, so a
-	// configuration started earlier never replaces a later one's catalog and consent.
-	agentConfigureIssued uint64
-	agentConfigureMu     sync.Mutex
-	agentConfigureDone   uint64
-	// agentPricesMu guards agentPricesAttempted so background models.dev price table refreshes
-	// happen at most once per refresh interval even when agent configuration runs repeatedly.
-	agentPricesMu        sync.Mutex
-	agentPricesAttempted time.Time
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
 	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).
 	ideAPIBridgeState ideAPIBridge
-	// ideAPISessionsDeclared is whether a connection opened now declares the session tools; the
-	// window thread sets it (refreshIDEAPISessionTools) and any goroutine opening one reads it.
-	ideAPISessionsDeclared atomic.Bool
 	// pluginServers are the language servers this window started, keyed by plugin.
 	pluginServers map[string]*pluginServer
 	// Native restart tokens prevent a late stop completion from restarting a
@@ -1287,27 +1211,18 @@ type App struct {
 	unwatchDiagnostics func()
 	// logWindowOpen replaces how the log window opens, for tests, which have no application.
 	logWindowOpen func(op string) error
-	// aiWindow is the controller of the AI management window (ai_window.go), the first
-	// workbench's in every tab, nil without an agent kernel; aiAgents is the catalog it paints,
-	// shared the same way. aiWindowOpen replaces how it opens, for tests.
-	aiWindow     *aiwindow.Controller
-	aiAgents     *aiWindowAgents
-	aiWindowOpen func(page aiwindow.Page) error
 	// pluginWindows opens the windows plugins draw themselves (plugin_application_window.go), the first
 	// workbench's in every tab, and pluginWindowList are those the enabled plugins declare.
 	// pluginWindowOpen replaces how one opens, for tests.
 	pluginWindows    *pluginwindow.Controller
 	pluginWindowList []pluginservice.ApplicationWindow
 	pluginWindowOpen func(pluginservice.ApplicationWindow) error
-	// pendingResume is a session the AI management window asked to resume in this tab's
-	// project once it has opened.
-	pendingResume pendingAgentResume
 	// op is the user action the window thread is running (operation.go); only the window
 	// thread reads or sets it.
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log, AI management and plugin windows read from their own threads: the
+	// shared is what the log and plugin windows read from their own threads: the
 	// language and the look of the frame last painted.
 	shared struct {
 		text     atomic.Pointer[i18n.Messages]
@@ -1352,13 +1267,9 @@ func New(options Options) *App {
 		commitView:           newCommitView(),
 		delays:               defaultLogDelays,
 		worktreePace:         defaultWorktreePace,
-		aiKernel:             options.AIKernel,
-		agentKernel:          options.AgentKernel,
 		listShells:           localshell.InstalledShells,
 	}
 	if a.documentOnly {
-		a.aiKernel = nil
-		a.agentKernel = nil
 		policy, err := a.kernel.CLIOpenTarget(context.Background(), "file")
 		a.documentCommands = make(map[string]bool, len(policy.Commands))
 		for _, id := range policy.Commands {
@@ -1392,26 +1303,13 @@ func New(options Options) *App {
 		a.settings = settings{}
 	}
 	queuedGeometry.apply(&a.settings)
+	a.publishInlineChoices()
 	consoleEncoding := a.settings.ConsoleEncoding
 	a.consoleEncoding.Store(&consoleEncoding)
 	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
 	a.gitExecutable.Store(&gitExecutable)
 	a.settings.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(a.settings.GitAutoFetchDisabledRepos)
 	a.syncAutoFetchDisabledSnapshot()
-	if options.first != nil {
-		a.agentVersionCheckOff = options.first.agentVersionCheckOff
-		a.providerKeys = options.first.providerKeys
-	} else {
-		a.agentVersionCheckOff = new(atomic.Bool)
-		a.agentVersionCheckOff.Store(a.settings.AgentVersionCheckOff)
-		if dir, err := a.agentDataDirectory("agent-library"); err == nil {
-			a.providerKeys = credentials.NewProviderKeyStore(
-				filepath.Join(dir, "ai-provider-keys.json"),
-				nil,
-				a.settings.ProviderKeyStorage,
-			)
-		}
-	}
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
 	settingsUnread := a.store.Unread(settingsFile)
@@ -1440,7 +1338,6 @@ func New(options Options) *App {
 		a.invalidator = first.invalidator
 		a.application, a.window, a.fullscreen = first.application, first.window, first.fullscreen
 		a.logSink, a.logs = first.logSink, first.logs
-		a.aiWindow, a.aiAgents = first.aiWindow, first.aiAgents
 		a.pluginWindows = first.pluginWindows
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
@@ -1452,11 +1349,8 @@ func New(options Options) *App {
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()
 		a.invalidator = windowWake{invalidator: new(app.Invalidator)}
-		a.aiAgents = new(aiWindowAgents)
-		a.aiWindow = a.newAIWindow()
 		a.pluginWindows = a.newPluginWindows()
 	}
-	a.chat = a.newAgentChat()
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
 	if options.Logs != nil && options.first == nil {
@@ -1523,16 +1417,6 @@ func New(options Options) *App {
 		} else {
 			a.noticeUnreadableSettings()
 		}
-	}
-	if a.providerKeys != nil {
-		// The saved mode is known now: finish a key storage switch an interruption left behind.
-		store := a.providerKeys
-		a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
-			if err := store.Resume(ctx); err != nil {
-				return func(a *App) { a.backgroundFailed("provider_key_storage_resume", err) }
-			}
-			return nil
-		})
 	}
 	return a
 }
@@ -1626,37 +1510,12 @@ func (a *App) openPlugins(options Options) {
 	service.OnSearchProvidersChanged = a.everywhereRefreshPluginTabs
 	service.SetRuntimeLanguage(a.language().Code())
 	if service.Host != nil {
-		service.Host.SetIdlePolicy(pluginservice.DefaultBackendIdleTimeout, a.canIdleStopPluginBackend)
+		service.Host.SetIdlePolicy(pluginservice.DefaultBackendIdleTimeout, nil)
 	}
 	if err := service.AttachWorkbench(pluginWorkbench{app: a}); err != nil {
 		a.operationFailed("plugin_host_services", err)
 	}
 	a.wirePluginRuns()
-}
-
-// canIdleStopPluginBackend reports whether pluginID has no live agent sessions preventing its
-// idle backend process from being stopped and restarted on demand later.
-func (a *App) canIdleStopPluginBackend(pluginID string) bool {
-	if a.agentKernel == nil {
-		return true
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	sessions, err := a.agentKernel.Sessions(ctx)
-	if err != nil {
-		// log-exempt: 用户取消：退出或调用方取消会话列表探测时不记录后台失败。
-		if errors.Is(err, context.Canceled) {
-			return false
-		}
-		a.backgroundFailedIn(ctx, "plugin_backend_idle_probe", err)
-		return false
-	}
-	for _, session := range sessions {
-		if session.PluginID == pluginID {
-			return false
-		}
-	}
-	return true
 }
 
 // Run shows the window and returns when it is closed.
@@ -1733,9 +1592,6 @@ func (a *App) Run() error {
 	}
 	if a.logs != nil {
 		a.logs.Wait()
-	}
-	if a.aiWindow != nil {
-		a.aiWindow.Wait()
 	}
 	a.pluginWindows.Wait()
 	return err
@@ -1842,9 +1698,6 @@ func (a *App) systemAppearanceChanged() {
 		}
 		if a.logs != nil {
 			a.logs.Invalidate()
-		}
-		if a.aiWindow != nil {
-			a.aiWindow.Invalidate()
 		}
 		a.pluginWindows.Invalidate()
 	})
@@ -2070,9 +1923,6 @@ func (a *App) setLanguage(code string) {
 	if a.logs != nil {
 		a.logs.Invalidate()
 	}
-	if a.aiWindow != nil {
-		a.aiWindow.Invalidate()
-	}
 	a.pluginWindows.Invalidate()
 	a.saveSettings()
 }
@@ -2092,9 +1942,6 @@ func (a *App) setTheme(choice themeChoice) {
 	}
 	if a.logs != nil {
 		a.logs.Invalidate()
-	}
-	if a.aiWindow != nil {
-		a.aiWindow.Invalidate()
 	}
 	a.pluginWindows.Invalidate()
 	a.saveSettings()
@@ -2318,7 +2165,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreEditorSession(p)
 		a.restoreCheckpoints(p)
 		a.openPendingFiles(p)
-		a.resumePendingAgent(p)
 		if a.sessions != nil && !a.sessions.closing {
 			a.sessions.saveWorkspaceSession()
 			a.sessions.settleRestoredFocus()
@@ -2429,7 +2275,6 @@ func (a *App) disposeProject(p *project) {
 	}
 	a.cancelPrompts()
 	a.ideAPIDisable(p)
-	a.chat.CloseProject()
 	if p.remote == nil {
 		finishLog := a.prepareLogClose(p, gitTimeout)
 		if finishLog != nil {
@@ -2498,4 +2343,15 @@ func (a *App) disposeProject(p *project) {
 	a.branchOrgGen = nil
 	a.branchOrgProjectGen = nil
 	a.movePluginWindows()
+}
+
+func (a *App) publishSharedText() {
+	a.shared.text.Store(a.text)
+	a.shared.language.Store(uint32(a.language()))
+}
+
+func (a *App) showMainWindow() {
+	if a.window != nil {
+		a.window.Show()
+	}
 }

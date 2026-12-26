@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/filelock"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/gfx"
@@ -592,7 +591,6 @@ const (
 	splitterKeyShell splitterKeyKind = iota
 	splitterKeyCommit
 	splitterKeyLogDetail
-	splitterKeyAgentInspector
 	splitterKeyMemory
 )
 
@@ -600,7 +598,6 @@ type splitterKeyWatch struct {
 	kind       splitterKeyKind
 	shellSplit shellSplit
 	commit     *commitView
-	adopt      func() *float32
 	memoryKey  string
 	state      *ui.SplitterState
 	pos        float32
@@ -647,9 +644,6 @@ func (a *App) splitterBeforeKey(event gfx.KeyEvent) (splitterKeyWatch, bool) {
 		s := &a.logView.detailSplit
 		return splitterKeyWatch{kind: splitterKeyLogDetail, state: s, pos: s.Pos}, true
 	}
-	if split, adopt, ok := a.chat.InspectorSplitter(event.Target); ok {
-		return splitterKeyWatch{kind: splitterKeyAgentInspector, adopt: adopt, state: split, pos: split.Pos}, true
-	}
 	for key, memo := range a.layoutMemory.splits {
 		if memo.state != nil && memo.state.ID == event.Target {
 			return splitterKeyWatch{kind: splitterKeyMemory, memoryKey: key, state: memo.state, pos: memo.state.Pos}, true
@@ -675,8 +669,6 @@ func (a *App) splitterAfterKey(w splitterKeyWatch) {
 	case splitterKeyLogDetail:
 		a.logView.adoptDetails()
 		a.rememberChosen(layoutGitLogDetails, &a.logView.detailWidth)
-	case splitterKeyAgentInspector:
-		a.rememberChosen(agentchat.InspectorSize, w.adopt())
 	case splitterKeyMemory:
 		v := w.state.Pos
 		if w.state.Ratio > 0 {

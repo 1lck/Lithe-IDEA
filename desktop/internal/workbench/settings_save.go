@@ -15,15 +15,14 @@ import (
 const settingsFlushTimeout = 5 * time.Second
 
 type settingsSaveRequest struct {
-	target          *App
-	ctx             context.Context
-	next            settings
-	geometry        settingsGeometry
-	themeMode       *themeChoice
-	providerKeyMode string // Only a staged switch may replace the persisted mode.
-	geometryOnly    bool
-	serial          uint64
-	writer          func(*store.Store, settings) (string, error)
+	target       *App
+	ctx          context.Context
+	next         settings
+	geometry     settingsGeometry
+	themeMode    *themeChoice
+	geometryOnly bool
+	serial       uint64
+	writer       func(*store.Store, settings) (string, error)
 }
 
 // Geometry can change when a stale tab closes. Keep its changes separate from
@@ -118,10 +117,6 @@ func (a *App) queueSettingsSave() *settingsSaveBatch {
 }
 
 func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswindow.WindowState) *settingsSaveBatch {
-	return a.enqueueSettingsWithKeyMode(geometryOnly, settingsWindow, "")
-}
-
-func (a *App) enqueueSettingsWithKeyMode(geometryOnly bool, settingsWindow *settingswindow.WindowState, mode string) *settingsSaveBatch {
 	geometry := settingsGeometry{settingsWindow: settingsWindow}
 	if geo, applied := a.sessions.applyWindowGeometry(&a.settings); applied {
 		geometry.owner, geometry.workbench = a.sessions, geo
@@ -149,11 +144,7 @@ func (a *App) enqueueSettingsWithKeyMode(geometryOnly bool, settingsWindow *sett
 		if request.themeMode == nil {
 			request.themeMode = previous.themeMode
 		}
-		if mode == "" {
-			mode = previous.providerKeyMode
-		}
 	}
-	request.providerKeyMode = mode
 	batch := state.pendingSave
 	state.saveSerial++
 	request.serial = state.saveSerial
@@ -256,12 +247,6 @@ func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferenc
 	if r.themeMode != nil {
 		next.Theme = *r.themeMode
 	}
-	if r.providerKeyMode != "" {
-		next.ProviderKeyStorage = r.providerKeyMode
-	} else if found && loadErr == nil {
-		// Unrelated snapshots may have queued on either side of a switch.
-		next.ProviderKeyStorage = current.ProviderKeyStorage
-	}
 	if pendingEditor {
 		next.EditorPreferences = editor
 		// Explicit role colors have a separate checked writer. A pending
@@ -350,7 +335,6 @@ func (s settings) clone() settings {
 	s.Network.PasswordIdentity = cloneSetting(s.Network.PasswordIdentity)
 	s.LocalHistory.IgnorePatterns = slices.Clone(s.LocalHistory.IgnorePatterns)
 	s.LocalHistory.IgnoreRegexes = slices.Clone(s.LocalHistory.IgnoreRegexes)
-	s.AgentSessionConsent = maps.Clone(s.AgentSessionConsent)
 	return s
 }
 
