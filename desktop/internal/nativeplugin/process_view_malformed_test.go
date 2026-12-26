@@ -66,14 +66,14 @@ func malformedPage(t *testing.T, o Options, name string) {
 	h, err := headless.Open(desktop.Configure(root, app.Config{Title: "Native", Width: 480, Height: 360}), nil, headless.Options{})
 	checkTerminal(t, err)
 	t.Cleanup(h.Close)
-	whole := len(body) - len(*box.drawings)
+	whole, step := len(body)-len(*box.drawings), 1+len(body)/2000
 	for n := range body {
 		if _, err := receive(body[:n]); err == nil && n < whole {
 			t.Fatalf("accepted the first %d of %d bytes", n, len(body))
 		}
 		broken := slices.Clone(body)
 		broken[n] ^= 0xff
-		if box, err := receive(broken); err == nil && n%11 == 0 {
+		if box, err := receive(broken); err == nil && n%step == 0 {
 			page.show(box)
 			checkTerminal(t, h.Frame())
 			shown++
