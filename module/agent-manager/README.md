@@ -48,6 +48,8 @@ make check     # 再加格式和静态检查
 
 ## 试用
 
+在仓库根目录执行 `make run` 会连同其他模块一起打包注入，只要这一个时用 `make run plugin=agent-manager`。这样启动用的是你平时的 Lithe 数据，首次启动会按下文“数据”一节导入旧配置。想用独立数据试用：
+
 ```sh
 make package
 scripts/try.sh <Agent 插件的包目录>... -- <项目目录>

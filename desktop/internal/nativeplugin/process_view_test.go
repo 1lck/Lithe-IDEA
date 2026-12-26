@@ -311,7 +311,7 @@ func TestViewProcessErrors(t *testing.T) {
 	p := openViewPage(t, o)
 	p.click("Reload")
 	p.untilError()
-	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaMenu {
+	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaCustomLayout {
 		t.Fatal(p.err)
 	}
 

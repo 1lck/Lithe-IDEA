@@ -3,7 +3,8 @@
 /* One plugin library alone in a process. proc_main takes the process over before Go
  * starts, so it costs neither a Go runtime nor a second executable to sign and ship.
  * Everything runs on the main thread, which is the UI thread the library's contract
- * asks for; only proc_again and proc_message may be called from others. */
+ * asks for; only proc_again and proc_message may be called from others, and by the library
+ * a redraw and V_OP_AFTER. */
 #include "process_local.h"
 
 atomic_bool proc_bound, proc_woken;
@@ -40,16 +41,79 @@ bool proc_again(void) {
     return true;
 }
 
+/* What the library asked to be called back for after a drawing, from any thread. */
+enum { MAX_DEFERRED = 4096 };
+typedef struct { uint64_t token; VOnAfter call; void *user; } Deferred;
+static Buf deferred; /* by token */
+static uint64_t last_token;
+static bool over;
+static atomic_flag lock = ATOMIC_FLAG_INIT;
+
+static void acquire(void) { while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire)) {} }
+static void unlock(void) { atomic_flag_clear_explicit(&lock, memory_order_release); }
+
+static void forget(size_t i) {
+    Deferred *all = (Deferred *)deferred.p;
+    deferred.n -= sizeof *all;
+    memmove(&all[i], &all[i + 1], deferred.n - i * sizeof *all);
+}
+
+static int32_t after(const VAfter *a, uint64_t *token) {
+    if (!a || a->size < sizeof *a || a->reserved || !a->callback || !token) return V_INVALID;
+    if (a->owner != OWNER || a->generation != GENERATION) return V_STALE;
+    Deferred d = {.user = a->user};
+    memcpy(&d.call, &a->callback, sizeof d.call);
+    int32_t rc = V_OK;
+    acquire();
+    if (over) rc = V_STALE;
+    else if (deferred.n >= MAX_DEFERRED * sizeof d) rc = V_LIMIT;
+    else *token = d.token = ++last_token, put(&deferred, &d, sizeof d);
+    unlock();
+    if (rc == V_OK) (void)proc_again();
+    return rc;
+}
+
+static int32_t cancel_after(const VCancelAfter *a) {
+    if (!a || a->size < sizeof *a || a->reserved) return V_INVALID;
+    if (a->owner != OWNER || a->generation != GENERATION) return V_STALE;
+    acquire();
+    const Deferred *all = (const Deferred *)deferred.p;
+    for (size_t i = 0; i < deferred.n / sizeof *all; i++)
+        if (all[i].token == a->token) {
+            forget(i);
+            break;
+        }
+    unlock();
+    return V_OK;
+}
+
+/* Those that are added meanwhile wait for the next drawing. */
+static void run_deferred(void) {
+    acquire();
+    uint64_t last = last_token;
+    while (deferred.n && ((const Deferred *)deferred.p)->token <= last) {
+        const Deferred d = *(const Deferred *)deferred.p;
+        forget(0);
+        unlock();
+        d.call(OWNER, GENERATION, d.token, d.user);
+        acquire();
+    }
+    unlock();
+}
+
 int32_t proc_draw(void) {
     proc_phase = PROC_DECLARE;
     int32_t rc = viva->draw(PROC_DECLARE, instance);
     proc_phase = 0;
+    if (rc == V_OK) run_deferred();
     return rc;
 }
 
 /* The VivaCall the library gets. */
 static int32_t host_call(uint64_t ctx, uint32_t op, const void *args, void *out) {
     if (op == V_OP_REDRAW && args) return ((const VRedraw *)args)->owner == OWNER && proc_again() ? V_OK : V_STALE;
+    if (op == V_OP_AFTER) return after(args, out);
+    if (op == V_OP_CANCEL_AFTER) return cancel_after(args);
     if (!proc_ui_thread()) return V_WRONG_THREAD;
     if (!proc_phase || ctx != proc_phase) return V_STALE;
     return args ? surface->call(ctx, op, args, out) : V_INVALID;
@@ -121,6 +185,9 @@ static void quit(void) {
         if (surface->stop) surface->stop();
         atomic_store(&proc_bound, false);
     }
+    acquire();
+    over = true;
+    unlock();
     if (viva && instance) {
         (void)viva->stop(instance);
         (void)viva->destroy(instance);
