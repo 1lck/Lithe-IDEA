@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-test('dev rebuild refreshes bundled copies but preserves uninstall markers and manual installs', t => {
+test('dev rebuild injects every registered module, refreshes bundled copies and preserves uninstall markers and manual installs', t => {
   const scripts = fileURLToPath(new URL('.', import.meta.url));
   const root = mkdtempSync(join(scripts, '.dev-injection-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -23,25 +23,32 @@ test('dev rebuild refreshes bundled copies but preserves uninstall markers and m
   esac`);
   script('scripts/desktop/desktop-go.sh', `if [[ $1 == run ]]; then
     [[ "$LITHE_OFFICIAL_PLUGIN_ICON_ROOT" == */module ]]
+    cp "$3" selected.json
     mkdir -p "$5"
     touch "$5/index.json" "$5/0.zip"
   fi`);
   const home = 'Library/Application Support/Lithe Desktop/plugins';
-  const plugins = ['removed', 'active', 'manual', 'fresh'].map(name => {
+  const plugins = ['removed', 'active', 'manual', 'fresh', 'unreleased', 'update'].map(name => {
     const id = `dev.lithe.test.${name}`;
     const localArchive = `${name}/dist/package`;
     dir(`module/${localArchive}`);
     dir(`module/${name}/scripts/build`);
     script(`module/${name}/scripts/build/plugin.sh`, ':');
-    if (name !== 'fresh') dir(`${home}/.bundled/${id}`);
+    if (['removed', 'active', 'manual'].includes(name)) dir(`${home}/.bundled/${id}`);
     if (name === 'active') dir(`${home}/.bundled/${id}/native`);
     if (name === 'active' || name === 'manual') dir(`${home}/${id}/1.0.0`);
-    return { id, localArchive, defaultBundled: true, target: 'darwin-arm64', version: '1.0.0' };
+    const release = name === 'update' ? { updateOnly: true } : { defaultBundled: name !== 'unreleased' };
+    return { id, localArchive, ...release, target: 'darwin-arm64', version: '1.0.0' };
   });
-  writeFileSync(join(root, 'module/official-plugins.json'), JSON.stringify({ schemaVersion: 1, plugins }));
+  const catalog = JSON.stringify({ schemaVersion: 1, plugins });
+  writeFileSync(join(root, 'module/official-plugins.json'), catalog);
   execFileSync('bash', ['scripts/desktop/run-with-plugins.sh', '--build-only'], {
     cwd: root, timeout: 10000, env: { HOME: root, PATH: `${root}/bin:${process.env.PATH}` },
   });
+  const selected = JSON.parse(readFileSync(join(root, 'selected.json'), 'utf8')).plugins;
+  assert.deepEqual(selected.map(p => p.id.split('.').at(-1)), ['removed', 'active', 'manual', 'fresh', 'unreleased']);
+  assert.ok(selected.every(p => p.defaultBundled), 'bundle-plugins skips entries that are not default');
+  assert.equal(readFileSync(join(root, 'module/official-plugins.json'), 'utf8'), catalog);
   const exists = path => existsSync(join(root, home, path));
   assert.ok(exists('.bundled/dev.lithe.test.removed'), 'rebuild lost the uninstall marker');
   assert.ok(!exists('dev.lithe.test.active') && !exists('.bundled/dev.lithe.test.active'));
