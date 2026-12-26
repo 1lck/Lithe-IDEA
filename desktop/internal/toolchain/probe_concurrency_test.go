@@ -1,0 +1,140 @@
+package toolchain
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+)
+
+func TestSiblingLoadsShareOnlyOverlappingVersionProbes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		release := make(chan struct{})
+		var starts atomic.Int32
+		start := func(ctx context.Context, executable string, arguments []string) (string, int, error) {
+			starts.Add(1)
+			select {
+			case <-release:
+				return executable + arguments[0], 0, nil
+			case <-ctx.Done():
+				return "", -1, ctx.Err()
+			}
+		}
+		probe := (&probePool{start: start}).run
+		// Each sibling build root resolves its own workspace snapshot.
+		load := func() []core.ToolchainProbe {
+			w := workspace{probe: probe, caseSensitive: true}
+			def := core.ToolchainToolDefinition{Version: core.ToolchainVersionRule{Arguments: []string{"--version"}}}
+			return w.probeAll(ctx, def, []string{"compiler"}, true)
+		}
+		const roots = 15
+		results := make([][]core.ToolchainProbe, roots)
+		for i := range results {
+			go func() { results[i] = load() }()
+		}
+		synctest.Wait()
+		if n := starts.Load(); n != 1 {
+			t.Errorf("%d concurrent loads started %d identical probes, want 1", roots, n)
+		}
+		close(release)
+		synctest.Wait()
+		for i, result := range results {
+			if len(result) != 1 || result[0].Output != "compiler--version" || result[0].ExitCode != 0 {
+				t.Fatalf("load %d got %+v", i, result)
+			}
+		}
+		load()
+		if n := starts.Load(); n != 2 {
+			t.Fatalf("got %d starts, want a fresh probe after completion", n)
+		}
+	})
+}
+
+func TestVersionProbeOwnerAndWaiterCancelIndependently(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		var starts atomic.Int32
+		pool := probePool{start: func(ctx context.Context, _ string, _ []string) (string, int, error) {
+			if starts.Add(1) == 1 {
+				<-ctx.Done()
+				return "", -1, ctx.Err()
+			}
+			return "retry", 0, nil
+		}}
+		owner, stopOwner := context.WithCancel(ctx)
+		defer stopOwner()
+		waiter, stopWaiter := context.WithCancel(ctx)
+		defer stopWaiter()
+		var ownerErr, waiterErr, survivorErr error
+		var output string
+		go func() { _, _, ownerErr = pool.run(owner, "compiler", nil) }()
+		synctest.Wait()
+		go func() { _, _, waiterErr = pool.run(waiter, "compiler", nil) }()
+		go func() { output, _, survivorErr = pool.run(ctx, "compiler", nil) }()
+		synctest.Wait()
+		stopWaiter()
+		synctest.Wait()
+		if waiterErr != context.Canceled || ownerErr != nil || starts.Load() != 1 {
+			t.Errorf("waiter cancellation: waiter=%v owner=%v starts=%d", waiterErr, ownerErr, starts.Load())
+		}
+		stopOwner()
+		synctest.Wait()
+		if ownerErr != context.Canceled || survivorErr != nil || output != "retry" || starts.Load() != 2 {
+			t.Errorf("owner cancellation: owner=%v survivor=(%q, %v) starts=%d", ownerErr, output, survivorErr, starts.Load())
+		}
+	})
+}
+
+func TestVersionProbeBudgetAcrossDistinctCommands(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		release := make(chan struct{})
+		var starts atomic.Int32
+		pool := probePool{start: func(ctx context.Context, executable string, args []string) (string, int, error) {
+			starts.Add(1)
+			select {
+			case <-release:
+				return executable + args[0], 7, nil
+			case <-ctx.Done():
+				return "", -1, ctx.Err()
+			}
+		}}
+		commands := [][2]string{{"a", "1"}, {"a", "2"}, {"b", "1"}, {"c", "1"}, {"d", "1"}}
+		outputs := make([]string, len(commands))
+		codes := make([]int, len(commands))
+		errs := make([]error, len(commands))
+		for i, cmd := range commands {
+			go func() {
+				outputs[i], codes[i], errs[i] = pool.run(ctx, cmd[0], []string{cmd[1]})
+			}()
+		}
+		synctest.Wait()
+		if n := starts.Load(); n != maxConcurrentProbes {
+			t.Errorf("started %d probes, budget %d", n, maxConcurrentProbes)
+		}
+		queued, stop := context.WithCancel(ctx)
+		defer stop()
+		var queuedErr error
+		go func() { _, _, queuedErr = pool.run(queued, "canceled", []string{"1"}) }()
+		synctest.Wait()
+		stop()
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		if queuedErr != context.Canceled || int(starts.Load()) != len(commands) {
+			t.Errorf("canceled probe: err=%v total starts=%d", queuedErr, starts.Load())
+		}
+		for i, cmd := range commands {
+			if outputs[i] != cmd[0]+cmd[1] || codes[i] != 7 || errs[i] != nil {
+				t.Errorf("command %v: got %q, %d, %v", cmd, outputs[i], codes[i], errs[i])
+			}
+		}
+	})
+}

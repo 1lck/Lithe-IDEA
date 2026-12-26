@@ -527,10 +527,7 @@ func (w *workspace) probeAll(ctx context.Context, definition core.ToolchainToolD
 		return nil
 	}
 	probes := make([]core.ToolchainProbe, len(executables))
-	workers := 4
-	if len(executables) < workers {
-		workers = len(executables)
-	}
+	workers := min(maxConcurrentProbes, len(executables))
 	jobs := make(chan int)
 	done := make(chan struct{})
 	for i := 0; i < workers; i++ {
