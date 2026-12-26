@@ -95,6 +95,10 @@ func focusIDsForShortcutContextTest(t *testing.T, h *harness) (editorID, termID 
 	h.settle()
 	h.await("editor focused", func() bool { return d.view.Owns(h.driver.Snapshot().Focused) })
 	editorID = h.driver.Snapshot().Focused
+	if h.app.shortcutAppliesWith(shortcuts.InlineEdit, editorID, nil) {
+		t.Fatal("unconfigured inline edit consumed its shortcut")
+	}
+	blockInlineExport(t, h)
 	return editorID, termID
 }
 

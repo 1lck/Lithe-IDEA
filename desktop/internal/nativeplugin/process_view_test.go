@@ -395,7 +395,7 @@ func TestViewNotifyInProcessAndIsolated(t *testing.T) {
 			// Show the view again: coalesced "account" (rev:5) and "refresh" (seq:9)
 			// arrive as 2 deliveries (notices 3 and 4) and trigger exactly one follow call.
 			p.hidden = false
-			p.untilText(`notify 4 refresh: {"seq":9}`)
+			p.untilText(`notify 4 refresh: {"seq":9} after draw 2`)
 			p.until("single follow after unhide", func() bool { return p.followed.Load() == followedBefore+1 })
 
 			if tc.exec.Mode == Isolated && Stats() != loadedBefore {

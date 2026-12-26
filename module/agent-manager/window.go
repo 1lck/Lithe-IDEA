@@ -20,7 +20,7 @@ import (
 // openFunction is the function of the manifest's window managementWindow.
 const (
 	openFunction     = "window.open"
-	managementWindow = "io.github.lithe-idea.agent-manager.window"
+	managementWindow = "dev.lithe.agent-manager.window"
 )
 
 // opening is Lithe asking for the contents of a window it shows.
@@ -99,6 +99,7 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect, a
 		Appearance:   func() *appearance.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
+		CheckLatest:  func() bool { return m.settings == nil || !m.settings.VersionCheckOff },
 		OpenSessionSettings: func() {
 			m.managementAction(language, "session_settings", "", func(w *workspace) { w.OpenPluginSettings("") })
 		},

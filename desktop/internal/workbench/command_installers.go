@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -84,10 +83,7 @@ func (s settingsCommandInstalls) plugin(ctx context.Context, pluginID string) (p
 	return pluginservice.ToolchainPlugin{}, fmt.Errorf("plugin %s is not enabled", pluginID)
 }
 
-// Missing asks Core for the plugin's systemCommand launches and agents and looks each one's
-// commands up as its launch does: the debug adapter's lookup for a debug adapter, the agent's
-// tool resolution for an agent, the plugin runner's for everything else, all of which add the
-// directories recorded for the plugin to PATH.
+// Missing checks the system commands and tools Core associates with plugin launches.
 func (s settingsCommandInstalls) Missing(ctx context.Context, pluginID string) (_ []settingswindow.MissingCommand, err error) {
 	// A failed check leaves the cards without install buttons, which the window falls back to.
 	defer func() {
@@ -112,6 +108,9 @@ func (s settingsCommandInstalls) Missing(ctx context.Context, pluginID string) (
 	var missing []settingswindow.MissingCommand
 	tools := sync.OnceValue(func() map[string]string { return s.toolNames(ctx) })
 	for _, consumer := range requirements.Consumers {
+		if consumer.Kind == "agent" {
+			continue
+		}
 		commands := make([]string, 0, len(consumer.Commands))
 		installerID := ""
 		for _, required := range consumer.Commands {
@@ -200,7 +199,7 @@ func (a *App) buildCommandPath(pluginID string, commands []core.RequiredCommand)
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// found reports whether the launch or agent consumer finds one of commands. Only a launch that
+// found reports whether the launch consumer finds one of commands. Only a launch that
 // would fail for want of a command counts as missing; any other failure is not one an installer
 // fixes.
 func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, declared core.PluginContributions, consumer core.CommandConsumer, commands []string) bool {
@@ -214,22 +213,13 @@ func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, dec
 			return err == nil || s.app.buildCommandPath(pluginID, consumer.Commands) != ""
 		}
 		_, err = s.app.plugins.Backend.ResolveCommand(pluginID, commands)
-	case "agent":
-		if consumer.ID == nil {
-			return true
-		}
-		tool, ok := declared.AgentTools[*consumer.ID]
-		if !ok {
-			return true
-		}
-		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, tool)
-		return !agentchat.ToolMissing(err)
 	case "tool":
 		if consumer.ID == nil {
 			return true
 		}
 		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, *consumer.ID)
-		return !agentchat.ToolMissing(err)
+		var unavailable *toolchain.UnavailableError
+		return !errors.As(err, &unavailable) || unavailable.Terminal
 	case "debugAdapter":
 		lookup := s.app.installedCommands().Lookup(pluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
 		_, err = pluginhost.ResolveCommand(commands, lookup)
@@ -252,8 +242,6 @@ func commandConsumerCapability(kind string) string {
 		return settingswindow.CapabilityVersionControl
 	case "debugAdapter":
 		return settingswindow.CapabilityDebugger
-	case "agent":
-		return settingswindow.CapabilityAgent
 	}
 	return ""
 }

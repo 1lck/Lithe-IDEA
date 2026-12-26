@@ -54,9 +54,6 @@ func TestHostServicesGrantWhatIsServed(t *testing.T) {
 		"functions",
 		"credentials",
 		"tools",
-		pluginhost.MethodPrefix + "agents/write",
-		pluginhost.MethodPrefix + "agents/report",
-		pluginhost.MethodPrefix + "agents/usage",
 		methodLSRequest,
 		"lithe/host/run/start",
 		methodKeymapImportListInputs,
@@ -83,7 +80,7 @@ func TestHostServicesGrantWhatIsServed(t *testing.T) {
 		}
 	}
 	got := pluginhost.GrantServices([]string{"workspace", "credentials", "functions", pluginhost.MethodPrefix + "agents/write"}, catalog, partial)
-	want := "functions," + pluginhost.MethodPrefix + "agents/write"
+	want := "functions"
 	if strings.Join(got, ",") != want {
 		t.Fatalf("partial aggregate granted = %v, want %s", got, want)
 	}

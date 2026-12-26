@@ -30,6 +30,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
+# Until the module is released on every target, only the explicit Dev build may
+# disable the built-in implementation. Never ship a client with neither one.
+if [[ "${LITHE_DESKTOP_NO_BUILTIN_AI:-0}" != 0 ]]; then
+    echo 'LITHE_DESKTOP_NO_BUILTIN_AI is development-only; use make build-removable-ai.' >&2
+    exit 2
+fi
+
 GOOS="$(go env GOOS)"
 GOHOSTOS="$(go env GOHOSTOS)"
 if [[ "$GOOS" != "$GOHOSTOS" ]]; then
@@ -112,6 +119,20 @@ if [[ -n "$SANDBOX_VERSION" ]]; then
     esac
     unset LITHE_UPDATE_PUBLIC_KEYS
     SKIP_FILE_ASSOCIATIONS_CHECK=0
+fi
+
+# Core defaults alone cannot provide the UI once the host entry points are gone.
+# Lift this transition guard only with the merged Core pin and signed default
+# bundles for all release targets, not by falling back to a plain client.
+if [[ -n "$CHANNEL" && ( ! -s "$ROOT_DIR/desktop/internal/workbench/ai_window.go" ||
+                         ! -s "$ROOT_DIR/desktop/internal/workbench/agent_chat.go" ) ]]; then
+    echo "Cannot package $CHANNEL: built-in AI UI removed before removable AI is release-ready. Use make build-removable-ai for local acceptance." >&2
+    exit 2
+fi
+
+if [[ -n "$CHANNEL" && -z "${LITHE_OFFICIAL_PLUGIN_ROOT:-}${LITHE_OFFICIAL_PLUGINS:-}" ]]; then
+    echo "Missing signed plugin inputs for $CHANNEL; refusing to ship a plain client." >&2
+    exit 2
 fi
 
 BUILD_TIME="${LITHE_BUILD_TIME:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}"
@@ -303,7 +324,12 @@ if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
         "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$CATALOG" "$GOOS-$ARCH" "$PLUGIN_STAGE/bundled"
     # The program embeds the pins and the archives (internal/pluginservice/bundled_embed.go), so
     # every format and every update carries them. An update-only release has pins and no archive.
-    if [[ "$(cat "$PLUGIN_STAGE/bundled/index.json")" != '[]' ]]; then
+    PLUGIN_INDEX="$(cat "$PLUGIN_STAGE/bundled/index.json")"
+    if [[ -n "$CHANNEL" && ( -z "$PLUGIN_INDEX" || "$PLUGIN_INDEX" == '[]' ) ]]; then
+        echo "No reviewed plugin inputs for $GOOS-$ARCH on $CHANNEL." >&2
+        exit 1
+    fi
+    if [[ "$PLUGIN_INDEX" != '[]' ]]; then
         PLUGIN_TAG=,lithe_bundled_plugins
         mv "$PLUGIN_STAGE/bundled" "$PLUGIN_INPUTS"
     fi
