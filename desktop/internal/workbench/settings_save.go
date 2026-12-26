@@ -15,13 +15,14 @@ import (
 const settingsFlushTimeout = 5 * time.Second
 
 type settingsSaveRequest struct {
-	target          *App
-	ctx             context.Context
-	geometry        settingsGeometry
-	providerKeyMode string // Only a staged switch may replace the persisted mode.
-	geometryOnly    bool
-	serial          uint64
-	writer          func(*store.Store, settings) (string, error)
+	target       *App
+	ctx          context.Context
+	next         settings
+	geometry     settingsGeometry
+	themeMode    *themeChoice
+	geometryOnly bool
+	serial       uint64
+	writer       func(*store.Store, settings) (string, error)
 }
 
 // Geometry can change when a stale tab closes. Keep its changes separate from
@@ -132,52 +133,25 @@ func (a *App) queueSettingsSave() *settingsSaveBatch {
 }
 
 func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswindow.WindowState) *settingsSaveBatch {
-	return a.enqueueSettingsWithKeyMode(geometryOnly, settingsWindow, "")
-}
-
-func (a *App) enqueueSettingsWithKeyMode(geometryOnly bool, settingsWindow *settingswindow.WindowState, mode string) *settingsSaveBatch {
 	geometry := settingsGeometry{settingsWindow: settingsWindow}
 	if geo, applied := a.sessions.applyWindowGeometry(&a.settings); applied {
 		geometry.owner, geometry.workbench = a.sessions, geo
 	}
-	request := a.settingsRequest(mode)
-	request.geometry, request.geometryOnly = geometry, geometryOnly
-	state := a.settingsSaveState()
-	batch, start := state.enqueueSave(request)
-	if start {
-		dir := a.store.Dir()
-		a.background(nil, 0, func(context.Context) func(*App) {
-			state.writeSettings(dir)
-			return nil
-		})
-	}
-	return batch
-}
-
-func (a *App) settingsRequest(mode string) settingsSaveRequest {
-	return settingsSaveRequest{
+	request := settingsSaveRequest{
 		target: a, ctx: a.operationContext(context.Background()),
-		providerKeyMode: mode, writer: a.settingsDiskWriter,
+		geometry: geometry, geometryOnly: geometryOnly, writer: a.settingsDiskWriter,
 	}
-}
-
-// enqueueSave can run on the owning window or on a migration worker after
-// staging. The caller that starts a queue must run its writer.
-func (state *editorPreferencesPublication) enqueueSave(request settingsSaveRequest) (*settingsSaveBatch, bool) {
+	state := a.settingsSaveState()
 	state.Lock()
 	if state.pendingSave == nil {
 		state.pendingSave = &settingsSaveBatch{done: make(chan struct{})}
 	} else {
 		previous := state.pendingSave.request
-		geometry := previous.geometry.with(request.geometry)
 		if request.geometryOnly {
 			// Keep a full save and its operation context when a close only adds sizes.
 			request = previous
 		}
-		request.geometry = geometry
-		if request.providerKeyMode == "" {
-			request.providerKeyMode = previous.providerKeyMode
-		}
+		request.geometry = previous.geometry.with(geometry)
 	}
 	batch := state.pendingSave
 	state.saveSerial++
@@ -188,7 +162,14 @@ func (state *editorPreferencesPublication) enqueueSave(request settingsSaveReque
 		state.saveIdle = make(chan struct{})
 	}
 	state.Unlock()
-	return batch, start
+	if start {
+		dir := a.store.Dir()
+		a.background(nil, 0, func(context.Context) func(*App) {
+			state.writeSettings(dir)
+			return nil
+		})
+	}
+	return batch
 }
 
 // writeSettings owns the only active write for this preferences directory. Its
@@ -288,12 +269,6 @@ func (r settingsSaveRequest) write(dir string, appSnap settings, appDirty map[st
 	if found && loadErr == nil {
 		next.ThemeConfig = current.ThemeConfig
 	}
-	if r.providerKeyMode != "" {
-		next.ProviderKeyStorage = r.providerKeyMode
-	} else if found && loadErr == nil {
-		// Unrelated snapshots may have queued on either side of a switch.
-		next.ProviderKeyStorage = current.ProviderKeyStorage
-	}
 	if r.writer != nil {
 		return r.writer(disk, next)
 	}
@@ -376,7 +351,6 @@ func (s settings) clone() settings {
 	s.Network.PasswordIdentity = cloneSetting(s.Network.PasswordIdentity)
 	s.LocalHistory.IgnorePatterns = slices.Clone(s.LocalHistory.IgnorePatterns)
 	s.LocalHistory.IgnoreRegexes = slices.Clone(s.LocalHistory.IgnoreRegexes)
-	s.AgentSessionConsent = maps.Clone(s.AgentSessionConsent)
 	return s
 }
 

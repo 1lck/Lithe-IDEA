@@ -52,7 +52,6 @@ func TestLogPagingWaitsForTheCurrentProjection(t *testing.T) {
 	projectCtx, cancelProject := context.WithCancel(context.Background())
 	p := &project{ctx: projectCtx}
 	a := &App{kernel: k, project: p}
-	a.chat = a.newAgentChat()
 	wait := func() {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -604,7 +603,6 @@ func TestLogClosesCursorAfterInitialProjectionFailure(t *testing.T) {
 	p := &project{ctx: t.Context(), root: "/repo"}
 	p.git.loaded, p.git.status.RepositoryRoot = true, p.root
 	a := &App{kernel: k, project: p}
-	a.chat = a.newAgentChat()
 	a.loadLog(p)
 	waitForLogCursorLifecycle(t, a)
 	a.drain()
@@ -630,7 +628,6 @@ func TestLogReloadCancelsCursorReplay(t *testing.T) {
 			p := &project{ctx: owner, root: "/repo"}
 			p.git.loaded, p.git.status.RepositoryRoot = true, p.root
 			a := &App{kernel: k, project: p}
-			a.chat = a.newAgentChat()
 			t.Cleanup(func() {
 				cancel()
 				waitForLogCursorLifecycle(t, a)

@@ -50,6 +50,7 @@ type workbench struct {
 	pluginservice.Workbench
 	pluginservice.WorkflowHost
 	// messages takes what plugins show the user.
+	choices  chan int
 	messages chan string
 	tabs     chan pluginservice.PluginViewRequest
 	badges   chan *pluginservice.ViewBadge
@@ -73,12 +74,24 @@ func (workbench) Active(context.Context, string) (*pluginservice.DocumentSummary
 }
 
 func (w workbench) Prompt(_ context.Context, request pluginservice.PromptRequest) (*int, error) {
+	var choice *int
+	if len(request.Actions) != 0 {
+		select {
+		case i := <-w.choices:
+			choice = &i
+		default:
+		}
+	}
 	w.messages <- request.Text
-	return nil, nil
+	return choice, nil
 }
 
 // startLithe installs the module and the sample agent.
 func startLithe(t *testing.T) *running {
+	return startWithAgent(t, sampleAgentManifest())
+}
+
+func startWithAgent(t *testing.T, agent map[string]any) *running {
 	t.Helper()
 	t.Setenv(loginenv.SkipVariable, "1")
 	ctx, cancel := context.WithTimeout(t.Context(), testTimeout)
@@ -89,7 +102,7 @@ func startLithe(t *testing.T) *running {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { service.DetachWorkspaces()() })
-	window := workbench{messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32)}
+	window := workbench{choices: make(chan int, 1), messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32)}
 	if err := service.AttachWorkbench(window); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +115,7 @@ func startLithe(t *testing.T) *running {
 		t.Fatal(err)
 	}
 	install(t, service, module)
-	install(t, service, sampleAgentManifest())
+	install(t, service, agent)
 	entries, err := service.Manager.Installed()
 	if err != nil {
 		t.Fatal(err)

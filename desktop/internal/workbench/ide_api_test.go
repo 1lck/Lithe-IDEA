@@ -213,7 +213,6 @@ func TestIDEAPIRequestDeadline(t *testing.T) {
 func TestIDEAPICancelledWindowAction(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		app := &App{project: &project{root: "project"}}
-		app.chat = app.newAgentChat()
 		ctx, cancel := context.WithTimeout(t.Context(), ideAPICallTimeout)
 		defer cancel()
 		// Hold the window queue until the dispatch deadline passes in virtual time.

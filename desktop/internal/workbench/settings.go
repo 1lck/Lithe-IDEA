@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
@@ -505,27 +504,14 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
-		Toolchains:     settingsToolchains{app: a},
-		PluginSettings: pluginSettingsSources{app: a},
-		SetAIGeneration: func(edit settingswindow.AIGenerationEdit) {
-			a.post(func(a *App) {
-				a.generationRevision = edit.Revision
-				next := edit.Apply(a.settings.AIGeneration)
-				if next == a.settings.AIGeneration {
-					// Acknowledge an undo even if another writer got there first.
-					a.notifySettingsWindow()
-					return
-				}
-				a.setAIGenerationSettings(next)
-			})
-		},
-		AIProviders:       a.aiProviderStatuses,
-		AIGlobalProviders: a.aiGlobalGenerationOffers(),
-		OpenAIProviders: func() {
-			a.post(func(a *App) { a.openAIWindow(aiwindow.PageProviders) })
+		Toolchains:       settingsToolchains{app: a},
+		PluginSettings:   pluginSettingsSources{app: a},
+		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
+		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },
+		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
+			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
 		IDEAPI:            a.ideAPISettingsLoader(),
-		Agents:            a.agentSessionsLoader(),
 		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }
@@ -638,9 +624,6 @@ const (
 	settingsPlugins
 	settingsMarketplace
 	settingsTerminal
-	// settingsAI is the AI page, where the providers a commit message is generated with are
-	// configured.
-	settingsAI
 	// settingsKeymap is the Keymap page, which the gear menu's Keymap item opens.
 	settingsKeymap
 	// settingsGit is the Git page under Version Control, which the settings buttons of the Git
@@ -651,11 +634,8 @@ const (
 	settingsToolchainsPage
 	// settingsDirectoryMarks is the Directory Marks & Colors page under Appearance & Behavior.
 	settingsDirectoryMarks
-	// settingsAgents is the Agents page under AI, where the user lets Lithe read the sessions
-	// of a plugin's agents; the Agent tool window's History tab leads there.
-	settingsAgents
 	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
-	// the query; a missing agent CLI leads there, where the plugin's command installer is offered.
+	// the query.
 	settingsInstalledPlugin
 	// settingsMarketplacePlugin is the Marketplace tab on one plugin of the community store, whose
 	// ID is the query; a lithe://plugins/ link leads there.
@@ -733,11 +713,9 @@ func (a *App) settingsWindowValues() settingswindow.Values {
 	}
 	return settingswindow.Values{
 		Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-		Window:               a.settings.settingsWindowState(),
-		MarketplaceSources:   marketplaceSources,
-		AIGeneration:         a.settings.AIGeneration,
-		AIGenerationRevision: a.generationRevision,
-		EditorTabRows:        a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
+		Window:             a.settings.settingsWindowState(),
+		MarketplaceSources: marketplaceSources,
+		EditorTabRows:      a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
 		EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
 		TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
 		TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
@@ -807,16 +785,12 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenTerminal(a.application, current)
 		case settingsKeymap:
 			err = a.settingsWindow.OpenKeymap(a.application, current)
-		case settingsAI:
-			err = a.settingsWindow.OpenAI(a.application, current)
 		case settingsGit:
 			err = a.settingsWindow.OpenGit(a.application, current)
 		case settingsToolchainsPage:
 			err = a.settingsWindow.OpenToolchains(a.application, current)
 		case settingsDirectoryMarks:
 			err = a.settingsWindow.OpenDirectoryMarks(a.application, current)
-		case settingsAgents:
-			err = a.settingsWindow.OpenAgents(a.application, current)
 		case settingsInstalledPlugin:
 			err = a.settingsWindow.OpenInstalledPlugin(a.application, current, query)
 		case settingsMarketplacePlugin:

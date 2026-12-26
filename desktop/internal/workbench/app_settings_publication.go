@@ -159,7 +159,7 @@ func overlayAppSettingsFields(dst *settings, src settings, fields []appSettingsF
 
 // Some controls edit a single entry or part of a setting. When
 // another window changed a different entry first, applying a stale collection
-// wholesale could even restore a permission that the user just revoked.
+// wholesale could restore an entry the user just removed.
 func mergeSettingEntries[V any](latest, base, local map[string]V) map[string]V {
 	out := maps.Clone(latest)
 	for key := range base {
@@ -204,10 +204,6 @@ func mergeSettingSelection(latest, base, local []string) []string {
 func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []appSettingsFieldSpec) {
 	for _, field := range fields {
 		switch field.name {
-		case "AIGeneration":
-			merged.AIGeneration = merged.AIGeneration.ChangesFrom(base.AIGeneration).Apply(latest.AIGeneration)
-		case "AgentSessionConsent":
-			merged.AgentSessionConsent = mergeSettingEntries(latest.AgentSessionConsent, base.AgentSessionConsent, merged.AgentSessionConsent)
 		case "DebugSteppingFilters":
 			merged.DebugSteppingFilters = mergeSettingEntries(latest.DebugSteppingFilters, base.DebugSteppingFilters, merged.DebugSteppingFilters)
 		case "UpdateSources":
@@ -235,8 +231,8 @@ func overlayExternalAppSettings(dst *settings, disk settings, dirty map[string]u
 			continue
 		}
 		switch spec.name {
-		case "Theme", "ThemeConfig", "ProviderKeyStorage":
-			// Only publish validated appearance selections and completed key migrations.
+		case "Theme", "ThemeConfig":
+			// Only publish validated appearance selections.
 			continue
 		case "Keymap", "KeymapSchemes":
 			if !schemesValid {
@@ -402,7 +398,11 @@ func (a *App) applyAppSettings(next settings) bool {
 	if !settingsValueEqual(reflect.ValueOf(prev.Network), reflect.ValueOf(a.settings.Network)) {
 		a.applyNetwork()
 	}
-	a.applyPublishedAgentSettings(prev)
+	if a.settings.AIGeneration != prev.AIGeneration {
+		// The selection is shared. Rebuild the choices from this workspace's exports.
+		a.closeInlineEdit()
+		a.publishInlineChoices()
+	}
 	a.invalidator.Invalidate()
 	return true
 }
@@ -462,26 +462,5 @@ func (a *App) applyPublishedUpdatesAndBackground(prev settings) {
 	}
 	if a.settings.WorkbenchBackground != prev.WorkbenchBackground && a.backdrop != nil {
 		a.syncPublishedBackground(a.settings.WorkbenchBackground)
-	}
-}
-
-func (a *App) applyPublishedAgentSettings(prev settings) {
-	if a.settings.AgentVersionCheckOff != prev.AgentVersionCheckOff && a.agentVersionCheckOff != nil {
-		a.agentVersionCheckOff.Store(a.settings.AgentVersionCheckOff)
-	}
-	consentChanged := !maps.Equal(a.settings.AgentSessionConsent, prev.AgentSessionConsent)
-	mcpChanged := a.settings.AgentSessionsMCPSearch != prev.AgentSessionsMCPSearch
-	if consentChanged || mcpChanged {
-		a.refreshIDEAPISessionTools()
-	}
-	if consentChanged {
-		a.reconfigureAgentsForgetting(prev.AgentSessionConsent)
-	}
-	if consentChanged || mcpChanged ||
-		a.settings.AgentIdleMinutes != prev.AgentIdleMinutes ||
-		a.settings.ProviderKeyStorage != prev.ProviderKeyStorage ||
-		a.settings.AgentAlertsMode != prev.AgentAlertsMode ||
-		a.settings.AgentVersionCheckOff != prev.AgentVersionCheckOff {
-		a.publishAgentSettings()
 	}
 }

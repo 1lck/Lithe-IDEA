@@ -218,8 +218,6 @@ func (s *windowSessions) config() app.Config {
 			s.active.refreshRecent()
 			s.active.resumeUpdateCheck()
 			s.active.resumePluginAutoUpdates()
-			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
-			s.active.chat.ResumeRecordSync()
 			// A file change no watch reported reaches the Changes of the Commit tool window.
 			s.active.resumeGitObservation()
 		}
@@ -265,9 +263,6 @@ func (s *windowSessions) config() app.Config {
 		}
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
-		}
-		if ai := s.list[0].aiWindow; ai != nil {
-			ai.Close()
 		}
 		s.list[0].pluginWindows.Close()
 	}

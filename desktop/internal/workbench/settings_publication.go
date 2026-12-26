@@ -40,9 +40,9 @@ type settingsSubscription struct {
 	recentRevision    uint64
 }
 
-// Reserve the directory before New starts workers that capture the key store
-// and proxy queue. Config can run much later, or never run for a window that
-// was only constructed. The opening registry must not keep such windows alive.
+// Reserve the directory before New starts workers that capture the proxy queue.
+// Config can run much later, or never run for a window that was only constructed.
+// The opening registry must not keep such windows alive.
 func (a *App) beginSettings(first *App) func() {
 	settingsWindows.Lock()
 	if first == nil {
@@ -72,7 +72,7 @@ func (a *App) beginSettings(first *App) func() {
 		<-wait
 	}
 	if first != nil {
-		a.settingsPublication, a.providerKeys = first.settingsPublication, first.providerKeys
+		a.settingsPublication = first.settingsPublication
 	}
 	return func() { close(ready) }
 }

@@ -3,7 +3,6 @@
 package settingswindow
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,10 +11,7 @@ import (
 	"github.com/vivaui/viva/headless"
 )
 
-// TestVisualGenerationGlobalProviders captures Settings › AI › Generation choosing a provider of
-// AI management: the CLI default with the providers offered, a provider with its model picker,
-// and the note shown when AI management has none.
-func TestVisualGenerationGlobalProviders(t *testing.T) {
+func TestVisualGenerationWorkspaceExports(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
 		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
@@ -23,34 +19,28 @@ func TestVisualGenerationGlobalProviders(t *testing.T) {
 	if err := os.MkdirAll(out, 0755); err != nil {
 		t.Fatal(err)
 	}
-	offered := []AIGlobalProvider{
-		{ID: "relay", Name: "Relay", Usable: true, DefaultModel: "gpt-5.2", Models: []AIGlobalModel{{ID: "gpt-5.2"}, {ID: "claude-sonnet-4-5", Name: "Claude Sonnet 4.5"}}},
-		{ID: "team", Name: "Team Anthropic", Usable: true, DefaultModel: "claude-opus-4-1", Models: []AIGlobalModel{{ID: "claude-opus-4-1"}}},
-	}
+	offered := []string{"dev.lithe.test.first", "dev.lithe.test.second"}
 	for _, look := range []struct {
 		theme string
 		lang  i18n.Language
 	}{{"dark", i18n.Chinese}, {"light", i18n.English}} {
-		for _, mode := range []string{"cli", "global", "none"} {
+		for _, mode := range []string{"selected", "missing", "none"} {
 			t.Run(look.theme+"-"+mode, func(t *testing.T) {
 				stored := AIGenerationSettings{}
-				global := offered
-				switch mode {
-				case "global":
-					stored = AIGenerationSettings{Provider: GlobalProviderPrefix + "relay"}
-				case "none":
-					global = nil
+				if mode == "selected" {
+					stored.InlineEditPluginID = offered[0]
+				} else if mode == "missing" {
+					stored.InlineEditPluginID = "dev.lithe.test.removed"
 				}
 				o := Options{
-					Language:          func() i18n.Language { return look.lang },
-					Text:              func() *i18n.Messages { return i18n.For(look.lang) },
-					SystemLanguage:    look.lang,
-					SetAIGeneration:   func(AIGenerationEdit) {},
-					AIProviders:       func(context.Context) []AIProviderStatus { return nil },
-					AIGlobalProviders: func(context.Context) ([]AIGlobalProvider, error) { return global, nil },
-					OpenAIProviders:   func() {},
+					Language:         func() i18n.Language { return look.lang },
+					Text:             func() *i18n.Messages { return i18n.For(look.lang) },
+					SystemLanguage:   look.lang,
+					AIGeneration:     func() AIGenerationSettings { return stored },
+					SetAIGeneration:  func(AIGenerationSettings) {},
+					InlineGenerators: func() []string { return offered },
 				}
-				w := newWindow(NewController(o), Values{Language: look.lang.Code(), Theme: look.theme, AIGeneration: stored})
+				w := newWindow(NewController(o), Values{Language: look.lang.Code(), Theme: look.theme})
 				w.sess.page = pageAIGeneration
 				w.sess.open[pageAI] = true
 				cfg := w.config()
@@ -61,29 +51,7 @@ func TestVisualGenerationGlobalProviders(t *testing.T) {
 				}
 				t.Cleanup(session.Close)
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
-				switch mode {
-				case "cli":
-					d.until("the CLI providers read", func() bool {
-						w.generation.mu.Lock()
-						loaded := w.generation.read.loaded
-						w.generation.mu.Unlock()
-						return loaded && d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceCLI"))
-					})
-				case "global":
-					d.until("the global provider and model picker", func() bool {
-						return d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.model")) &&
-							d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.manageProviders"))
-					})
-				case "none":
-					d.until("the source switcher", func() bool {
-						return d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceGlobal"))
-					})
-					d.click(i18n.Shared(look.lang, "desktop.settings.aiGeneration.sourceGlobal"))
-					d.until("the empty AI Management note", func() bool {
-						return d.wrapped(i18n.Shared(look.lang, "desktop.settings.aiGeneration.globalNone")) &&
-							d.has(i18n.Shared(look.lang, "desktop.settings.aiGeneration.manageProviders"))
-					})
-				}
+				d.until("inline edit plugin selection", func() bool { return d.has(w.text.Keymap.InlineEdit) })
 				if err := session.Screenshot(filepath.Join(out, look.theme+"-"+mode+".png")); err != nil {
 					t.Fatal(err)
 				}

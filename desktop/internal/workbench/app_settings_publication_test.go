@@ -283,6 +283,9 @@ func TestAppSettingsPublicationSeedsNewTabAndWindowDuringInFlightWrite(t *testin
 	h.app.setFonts(wantFonts)
 	h.app.setVimMode(true)
 	awaitSettingsSave(t, started, "in-flight settings write")
+	selection := settingswindow.AIGenerationSettings{InlineEditPluginID: "dev.lithe.test.pending"}
+	h.app.inlineGenerators = map[string]bool{selection.InlineEditPluginID: true}
+	h.app.setAIGenerationSettings(selection)
 
 	// Open a new project tab and a new independent window while the write is blocked.
 	h.app.openProject(beta)
@@ -302,6 +305,9 @@ func TestAppSettingsPublicationSeedsNewTabAndWindowDuringInFlightWrite(t *testin
 	} {
 		if !instance.settings.VimMode {
 			t.Fatalf("%s did not seed pending VimMode", label)
+		}
+		if got := instance.settingsWindowOptions().AIGeneration(); got != selection {
+			t.Fatalf("%s settings page selection = %+v, want pending %+v", label, got, selection)
 		}
 		if !fontprefs.Equal(instance.settings.Fonts, wantFonts) || instance.editorFont().Size != 17 {
 			t.Fatalf("%s did not seed pending Fonts: %+v (editor=%.1f)", label, instance.settings.Fonts, instance.editorFont().Size)
@@ -378,7 +384,6 @@ func TestSettingsCloneAndDiff(t *testing.T) {
 			IgnorePatterns: []string{"*.tmp"},
 			IgnoreRegexes:  []string{"^build/"},
 		},
-		AgentSessionConsent: map[string]bool{"agent.a": true},
 	}
 
 	cloned := original.clone()
@@ -412,7 +417,6 @@ func TestSettingsCloneAndDiff(t *testing.T) {
 	cloned.Network.PasswordIdentity.Port = 9090
 	cloned.LocalHistory.IgnorePatterns[0] = "*.bak"
 	cloned.LocalHistory.IgnoreRegexes[0] = "^dist/"
-	cloned.AgentSessionConsent["agent.a"] = false
 
 	if !*original.EditorPreferences.LineNumbers || original.EditorPreferences.RainbowLightColors[0] != "#111111" {
 		t.Fatalf("clone mutated original EditorPreferences: %+v", original.EditorPreferences)
@@ -441,8 +445,8 @@ func TestSettingsCloneAndDiff(t *testing.T) {
 	if original.Network.Exclusions[0] != "localhost" || original.Network.PasswordIdentity.Port != 8080 {
 		t.Fatalf("clone mutated original Network: %+v", original.Network)
 	}
-	if original.LocalHistory.IgnorePatterns[0] != "*.tmp" || original.LocalHistory.IgnoreRegexes[0] != "^build/" || !original.AgentSessionConsent["agent.a"] {
-		t.Fatalf("clone mutated original LocalHistory/AgentSessionConsent: %+v %+v", original.LocalHistory, original.AgentSessionConsent)
+	if original.LocalHistory.IgnorePatterns[0] != "*.tmp" || original.LocalHistory.IgnoreRegexes[0] != "^build/" {
+		t.Fatalf("clone mutated original LocalHistory: %+v", original.LocalHistory)
 	}
 
 	// diffAppSettings ignores excluded geometry/EditorPreferences fields and treats equivalent empty/time values as equal.
@@ -610,25 +614,45 @@ func TestSettingsPublishedSnapshotMergesActiveGeometryWithPendingPrefs(t *testin
 	}
 }
 
-func TestAppSettingsPublicationSharesAIGeneration(t *testing.T) {
-	h := newHarness(t, &testKernel{Client: core.NewClient()})
-	h.settle()
-	second := newHarnessWithOptions(t, Options{
-		Kernel:    &testKernel{Client: core.NewClient()},
-		Store:     store.At(h.store.Dir()),
-		Languages: []string{"en"},
-	})
-
-	h.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Provider: "codex", CustomInstructions: "first"})
-	second.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Provider: "claude", CustomInstructions: "second"})
-	h.settle()
+func TestAppSettingsPublicationSharesInlineEditSelection(t *testing.T) {
+	const local, other = "dev.lithe.test.local", "dev.lithe.test.other"
+	dir := t.TempDir()
+	first, second := newSessionHarness(t, dir, nil), newSessionHarness(t, dir, nil)
+	first.settle()
 	second.settle()
-
-	if h.app.settings.AIGeneration.Provider != "claude" || h.app.settings.AIGeneration.CustomInstructions != "second" {
-		t.Fatalf("AIGeneration did not converge: %+v", h.app.settings.AIGeneration)
+	first.app.inlineGenerators = map[string]bool{local: true}
+	first.app.publishInlineChoices()
+	second.app.inlineGenerators = map[string]bool{other: true}
+	second.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{InlineEditPluginID: other})
+	first.app.drainSettings()
+	secondPage := second.app.settingsWindowOptions()
+	if got := secondPage.AIGeneration().InlineEditPluginID; got != other {
+		t.Fatalf("initial selection = %q, want %q", got, other)
 	}
-	if vals := h.app.settingsWindowValues(); vals.AIGeneration.Provider != "claude" || vals.AIGeneration.CustomInstructions != "second" {
-		t.Fatalf("settingsWindowValues AIGeneration = %+v, want claude / second", vals.AIGeneration)
+
+	// Switching in the first workspace must cancel the second's in-flight edit.
+	// A stale save from the second window must retain the unavailable selection.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	second.app.inline = inlineEditState{open: true, running: true, request: ctx, cancel: cancel}
+	want := settingswindow.AIGenerationSettings{InlineEditPluginID: local}
+	first.app.setAIGenerationSettings(want)
+	second.app.setVimMode(true)
+	if ctx.Err() == nil || second.app.inline.open {
+		t.Fatal("the other window kept an edit from the previous plugin")
+	}
+	if got := secondPage.AIGeneration(); got != want {
+		t.Fatalf("settings page selection = %+v, want %+v", got, want)
+	}
+	if got := secondPage.InlineGenerators(); !slices.Equal(got, []string{other}) {
+		t.Fatalf("workspace exports = %v, want only %q", got, other)
+	}
+	if idle := first.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "inline edit selection and Vim mode saved")
+	}
+	var saved settings
+	if found, err := first.store.Load(settingsFile, &saved); !found || err != nil || saved.AIGeneration != want || !saved.VimMode {
+		t.Fatalf("saved selection = %+v, Vim = %t (found=%t, err=%v)", saved.AIGeneration, saved.VimMode, found, err)
 	}
 }
 
@@ -768,36 +792,6 @@ func TestAppSettingsPublicationEditsBeforeDeferredUpdateFeedDrains(t *testing.T)
 	}
 }
 
-func TestAppSettingsPublicationSharesCommittedKeyStorage(t *testing.T) {
-	const file, vault = settingswindow.ProviderKeyStorageFile, settingswindow.ProviderKeyStorageKeychain
-	dir := providerKeyStorageDir(t, file)
-	h, keys := providerKeyStorageWindow(t, dir, &memoryCredentialBackend{items: map[string]string{}}, filepath.Join(dir, "keys.json"))
-	other := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en"}})
-	other.settle()
-	if other.app.providerKeys != keys {
-		t.Fatal("a second window created a separate key migration owner")
-	}
-	state := h.app.settingsSaveState()
-	state.Lock()
-	editorGen, serial := state.latest.generation, state.savedSerial
-	state.Unlock()
-	// The directory watcher can see a newly written mode before the key
-	// migration commits. A file read alone must never redirect key access.
-	state.completeSettingsRead(true, settings{Theme: themeDark, ProviderKeyStorage: vault}, core.EditorPreferences{}, editorGen, serial, true, nil)
-	other.app.drainSettings()
-	if mode := other.app.settings.ProviderKeyStorage; mode != file {
-		t.Fatalf("an unstaged mode reached the second window: %q", mode)
-	}
-	h.app.setProviderKeyStorage(vault)
-	h.await("key migration completed", func() bool {
-		return !state.providerKeySwitch.Load() && h.app.settings.ProviderKeyStorage == vault
-	})
-	other.app.drainSettings()
-	if got := (agentSessionSettings{a: other.app}).State().ProviderKeyStorage; got != vault || other.app.providerKeys.Mode() != vault {
-		t.Fatalf("settings and key store disagree after migration: page %q active %q", got, other.app.providerKeys.Mode())
-	}
-}
-
 func TestAppSettingsPublicationRetriesFailedThemeChange(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.settle()
@@ -861,7 +855,7 @@ func TestAppSettingsPublicationMergesIndependentPluginAndRepoChoices(t *testing.
 	dir := t.TempDir()
 	initial := settings{
 		Theme:                     themeDark,
-		AgentSessionConsent:       map[string]bool{"first": true},
+		DebugSteppingFilters:      map[string]core.DebugSteppingFilters{"first": {SkipSynthetics: true}},
 		GitAutoFetchDisabledRepos: []string{"first"},
 	}
 	if err := store.At(dir).Save(settingsFile, initial); err != nil {
@@ -874,9 +868,10 @@ func TestAppSettingsPublicationMergesIndependentPluginAndRepoChoices(t *testing.
 	}
 	first, second := open(), open()
 	// Keep the second window's UI thread idle between two independent edits
-	// of the same collections. It must not restore the revoked grant.
-	first.app.setAgentSessionConsent("first", false)
-	second.app.setAgentSessionConsent("second", true)
+	// of the same collections. It must not restore a removed entry.
+	first.app.setSteppingFilters("first", nil)
+	filters := core.DebugSteppingFilters{SkipConstructors: true}
+	second.app.setSteppingFilters("second", &filters)
 	first.app.setGitAutoFetchRepoEnabled("first", true)
 	second.app.setGitAutoFetchRepoEnabled("second", false)
 	first.app.dismissPluginRecommendations("", []string{"second"}, "", "")
@@ -892,8 +887,8 @@ func TestAppSettingsPublicationMergesIndependentPluginAndRepoChoices(t *testing.
 		t.Fatal(err)
 	}
 	for owner, got := range map[string]settings{"first": first.app.settings, "second": second.app.settings, "disk": disk} {
-		if !reflect.DeepEqual(got.AgentSessionConsent, map[string]bool{"second": true}) {
-			t.Errorf("%s window restored an old permission: %v", owner, got.AgentSessionConsent)
+		if !reflect.DeepEqual(got.DebugSteppingFilters, map[string]core.DebugSteppingFilters{"second": filters}) {
+			t.Errorf("%s restored old stepping filters: %v", owner, got.DebugSteppingFilters)
 		}
 		if !slices.Equal(got.DismissedPluginRecommendations, []string{"first", "second"}) {
 			t.Errorf("%s window forgot a dismissed plugin: %v", owner, got.DismissedPluginRecommendations)
@@ -901,31 +896,6 @@ func TestAppSettingsPublicationMergesIndependentPluginAndRepoChoices(t *testing.
 		if !slices.Equal(got.GitAutoFetchDisabledRepos, []string{"second"}) {
 			t.Errorf("%s window restored an old exclusion: %v", owner, got.GitAutoFetchDisabledRepos)
 		}
-	}
-}
-
-func TestAppSettingsPublicationKeyMigrationOutlivesOwner(t *testing.T) {
-	const file, vault = settingswindow.ProviderKeyStorageFile, settingswindow.ProviderKeyStorageKeychain
-	dir := providerKeyStorageDir(t, file)
-	owner, keys := providerKeyStorageWindow(t, dir, &memoryCredentialBackend{items: map[string]string{}}, filepath.Join(dir, "keys.json"))
-	other := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir), Languages: []string{"en"}})
-	other.settle()
-
-	owner.app.setProviderKeyStorage(vault)
-	owner.app.unsubscribeSettings()
-	// Closing the initiating window ends its UI loop. No further callback on
-	// that loop can be required to commit the staged switch or release it.
-	ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
-	defer cancel()
-	if err := owner.app.tasks.running.WaitContext(ctx); err != nil {
-		t.Fatal(err)
-	}
-	other.app.drainSettings()
-	if other.app.settingsSaveState().providerKeySwitch.Load() {
-		t.Fatal("the closed window left the directory's key migration locked")
-	}
-	if got := other.app.settings.ProviderKeyStorage; got != vault || keys.Mode() != vault {
-		t.Fatalf("key migration did not finish after closing its owner: settings=%q active=%q", got, keys.Mode())
 	}
 }
 
@@ -987,9 +957,8 @@ func TestAppSettingsPublicationOwnsWindowsBeforeTheirFirstFrame(t *testing.T) {
 	if first.settingsAppGeneration == second.settingsAppGeneration && first.settings.HideMinimap != second.settings.HideMinimap {
 		t.Error("two windows assigned different settings to one generation")
 	}
-	// Capture the handles a background migration or proxy resolution would
-	// have received at construction. Subscribing later cannot replace them.
-	keys, network := first.providerKeys, first.network.networkQueue
+	// Subscribing later cannot replace the queue workers captured at construction.
+	network := first.network.networkQueue
 	first.settings.VimMode = true
 	first.publishAppSettings()
 	second.subscribeSettings()
@@ -998,7 +967,7 @@ func TestAppSettingsPublicationOwnsWindowsBeforeTheirFirstFrame(t *testing.T) {
 	if !second.settings.VimMode {
 		t.Error("subscribing in reverse order lost the first window's preference")
 	}
-	if first.settingsPublication != second.settingsPublication || first.providerKeys != keys || second.providerKeys != keys ||
+	if first.settingsPublication != second.settingsPublication ||
 		first.network.networkQueue != network || second.network.networkQueue != network {
 		t.Error("native windows constructed before subscription acquired separate directory owners")
 	}
@@ -1071,74 +1040,39 @@ func TestAppSettingsPublicationKeepsThemeSlotsAtModeCommit(t *testing.T) {
 	}
 }
 
-func TestAppSettingsPublicationMergesGenerationEdits(t *testing.T) {
+func TestAppSettingsPublicationAppliesQueuedInlineEditSelection(t *testing.T) {
 	dir := t.TempDir()
 	first, second := newSessionHarness(t, dir, nil), newSessionHarness(t, dir, nil)
 	first.settle()
 	second.settle()
-
-	// Neither window has drained the other's change.
-	want := settingswindow.AIGenerationSettings{Provider: "global:one", Model: "large", CustomInstructions: "use a verb"}
+	// Both windows select the same plugin before the second window drains.
+	// Apply the publication before the queued edit to avoid a duplicate save.
+	want := settingswindow.AIGenerationSettings{InlineEditPluginID: "dev.lithe.test.shared"}
+	for _, a := range []*App{first.app, second.app} {
+		a.inlineGenerators = map[string]bool{want.InlineEditPluginID: true}
+		a.publishInlineChoices()
+	}
+	page := second.app.settingsWindowOptions()
+	page.SetAIGeneration(want)
 	first.app.setAIGenerationSettings(want)
-	second.app.setAIGenerationSettings(settingswindow.AIGenerationSettings{Language: "english", IncludeBody: true})
-	want.Language, want.IncludeBody = "english", true
-	first.app.drainSettings()
-	if got := first.app.aiGenerationSettings(); got != want {
-		t.Errorf("saving the output options discarded another window's choices: %+v", got)
-	}
-
-	// Editing a model also selects its provider. The model belongs to the
-	// provider the user saw, even if only the other window changed providers.
-	local := second.app.aiGenerationSettings()
-	remote := first.app.aiGenerationSettings()
-	remote.Provider, remote.Model, remote.CustomInstructions = "global:two", "fast", "include tests"
-	first.app.setAIGenerationSettings(remote)
-	local.Model = "small"
-	second.app.setAIGenerationSettings(local)
-	want.Model, want.CustomInstructions = "small", "include tests"
-	first.app.drainSettings()
-	if got := first.app.aiGenerationSettings(); got != want {
-		t.Errorf("provider/model pair or independent instructions lost: %+v", got)
-	}
-	first.settle()
-	second.settle()
-	var saved settings
-	if found, err := first.store.Load(settingsFile, &saved); !found || err != nil || saved.AIGeneration != want {
-		t.Fatalf("saved generation choices = %+v, want %+v (found=%t, err=%v)", saved.AIGeneration, want, found, err)
-	}
-}
-
-func TestAppSettingsPublicationAppliesQueuedGenerationControls(t *testing.T) {
-	dir := t.TempDir()
-	first, second := newSessionHarness(t, dir, nil), newSessionHarness(t, dir, nil)
-	first.settle()
-	second.settle()
-	// The settings window queued its edit before its App learned of the other
-	// window's publication. The App drains the publication before its queue.
-	send := second.app.settingsWindowOptions().SetAIGeneration
-	send(settingswindow.AIGenerationEdit{Revision: 1, IncludeBody: true, Value: settingswindow.AIGenerationSettings{IncludeBody: true}})
-	want := settingswindow.AIGenerationSettings{Provider: "global:one", Model: "small", Language: "english", CustomInstructions: "use a verb"}
-	first.app.setAIGenerationSettings(want)
-	second.app.drain()
-	want.IncludeBody = true
-	if got := second.app.aiGenerationSettings(); got != want {
-		t.Fatalf("queued switch overwrote newer choices: %+v, want %+v", got, want)
-	}
-
-	// A later edit that already matches the owner's state still needs an
-	// acknowledgement, but it must not start another disk write.
 	state := second.app.settingsPublication
 	state.Lock()
 	serial := state.saveSerial
 	state.Unlock()
-	send(settingswindow.AIGenerationEdit{Revision: 2, CustomInstructions: true, Value: want})
 	second.app.drain()
-	values := second.app.settingsWindowValues()
 	state.Lock()
 	after := state.saveSerial
 	state.Unlock()
-	if values.AIGenerationRevision != 2 || values.AIGeneration != want || after != serial {
-		t.Fatalf("unchanged edit acknowledged as %d, settings saves %d -> %d", values.AIGenerationRevision, serial, after)
+	if got := page.AIGeneration(); got != want || after != serial {
+		t.Fatalf("queued selection = %+v, saves %d -> %d", got, serial, after)
+	}
+
+	// A subsequent explicit clear must reach the first window, too.
+	page.SetAIGeneration(settingswindow.AIGenerationSettings{})
+	second.app.drain()
+	first.app.drainSettings()
+	if got := first.app.settingsWindowOptions().AIGeneration().InlineEditPluginID; got != "" {
+		t.Fatalf("clearing the selection left %q in the first window", got)
 	}
 }
 

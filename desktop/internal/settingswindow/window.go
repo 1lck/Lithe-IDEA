@@ -204,8 +204,6 @@ type window struct {
 	// places checked on it and the unsaved look being set up for them (fonts_view.go).
 	fonts    fontListState
 	fontEdit fontEditState
-	// generation is the Generation page's state (ai_generation.go).
-	generation *aiGeneration
 	// stopTimeField is the Process Termination page's stop time field; stopTimeEditing says
 	// the user typed in it since the stored time was last shown.
 	stopTimeField   ui.Field
@@ -357,7 +355,6 @@ func newWindow(c *Controller, current Values) *window {
 	w.terminal = newTerminalShellState(c.opts.TerminalShells)
 	w.fonts = newFontListState(c.opts.MonospaceFamilies, c.opts.AutomaticTerminalFamily)
 	w.changelog = newChangelogState(c.opts.PluginReleases, func(err error) { reportSettingsError(c.opts, "plugin_releases", err) })
-	w.generation = newAIGeneration(c.opts, func() { w.inv.Invalidate() })
 	w.nav.Node, w.nav.Key, w.nav.RowHeight, w.nav.Indent = w.navNode, w.navKey, rowHeight, levelIndent
 	w.restoreState(current.Window)
 	return w

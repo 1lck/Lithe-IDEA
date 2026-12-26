@@ -49,8 +49,11 @@ func (v *view) prompt(value string) {
 // module starts it, and the agent's plugin translates it, each in a process of its own.
 func startChat(t *testing.T) (*running, string, net.Listener) {
 	t.Helper()
-	lithe, root := startLithe(t), t.TempDir()
-	// The CLI holds a connection until it ends.
+	return startAgentChat(t, sampleAgentManifest())
+}
+
+func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, net.Listener) {
+	lithe, root := startWithAgent(t, manifest), t.TempDir()
 	directory, err := os.MkdirTemp("/tmp", "lithe-cli-")
 	if err != nil {
 		t.Fatal(err)
@@ -74,8 +77,17 @@ func startChat(t *testing.T) (*running, string, net.Listener) {
 	return lithe, root, listener
 }
 
+func TestManagedCLIConversation(t *testing.T) {
+	lithe, root, listener := startAgentChat(t, managedManifest())
+	testConversation(t, lithe, root, listener)
+}
+
 func TestAConversationInTheToolWindow(t *testing.T) {
 	lithe, root, listener := startChat(t)
+	testConversation(t, lithe, root, listener)
+}
+
+func testConversation(t *testing.T, lithe *running, root string, listener net.Listener) {
 	window := lithe.conversations(root)
 	window.click("New Sample Agent conversation")
 	window.prompt("does it work")

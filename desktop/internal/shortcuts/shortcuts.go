@@ -186,7 +186,6 @@ var Catalog = append([]Action{
 	{ID: "tool.run", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Run) }, Defaults: chords(toolWindowDefault("4"))},
 	{ID: "tool.debug", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Debug) }, Defaults: chords(toolWindowDefault("5"))},
 	{ID: "tool.build", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Build) }},
-	{ID: "tool.agents", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Agents) }},
 	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
 	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
 	{ID: "tool.notifications", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Notifications) }},

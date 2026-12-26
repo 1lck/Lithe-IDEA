@@ -16,7 +16,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 lithe-agent-runtime = { path = "@CORE@/rust/crates/agent-runtime" }
-lithe-core = { path = "@CORE@/rust/crates/core" }
+lithe-core = { path = "@CORE@/rust/crates/core", default-features = false, features = ["builtin-ai"] }
 lithe-lsp-transport = { path = "@CORE@/rust/crates/lsp-transport" }
 lithe-plugin-rpc = { path = "@CORE@/rust/crates/plugin-rpc" }
 lithe-protocol = { path = "@CORE@/rust/crates/protocol" }

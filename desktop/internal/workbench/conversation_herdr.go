@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"alma-herdr/assets"
+	almacatalog "alma-herdr/catalog"
 	"alma-herdr/hc"
+	almai18n "alma-herdr/i18n"
 	"alma-herdr/runtime"
 	"alma-herdr/theme"
-	"alma-herdr/transcript"
 	herdr "alma-herdr/ui"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -30,11 +31,22 @@ func herdrIcon() *gfx.Icon {
 }
 
 var conversationItems = []item{
-	{id: historySlot, zone: zoneLeftTop, panel: true, local: true, icon: herdrIcon(), label: func(*i18n.Messages) string { return "Alma · History" }},
+	{id: historySlot, zone: zoneLeftTop, panel: true, local: true, icon: herdrIcon(), label: historyTitle},
 	{id: conversationSlot, zone: zoneRightTop, panel: true, local: true, label: func(*i18n.Messages) string { return "Alma" }},
 }
 
 func init() { newConversation = startHerdr }
+
+// historyTitle is shown on the stripe before any conversation page sets the
+// module's language.
+func historyTitle(text *i18n.Messages) string {
+	language := i18n.English
+	if text == i18n.For(i18n.Chinese) {
+		language = i18n.Chinese
+	}
+	almai18n.Use(almai18n.Parse(language.Code()))
+	return herdr.HistoryTitle()
+}
 
 type herdrPage struct {
 	a       *App
@@ -50,9 +62,10 @@ type herdrPage struct {
 }
 
 func startHerdr(a *App, p *project) conversationPage {
+	almai18n.Use(almai18n.Parse(a.language().Code()))
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &herdrPage{a: a, p: p, cancel: cancel, ready: make(chan error, 1)}
-	cfg := runtime.Config{DiscoverOptions: transcript.DiscoverOptions{Cwd: p.root}, PollInterval: 350 * time.Millisecond, KeyGroupPause: -1, SettleDelay: -1}
+	cfg := runtime.Config{Project: p.root, PollInterval: 350 * time.Millisecond, KeyGroupPause: -1, SettleDelay: -1}
 	if path := hc.Find(); path != "" {
 		cfg.Core = hc.Command(path, nil)
 	}
@@ -141,7 +154,11 @@ func (c *herdrPage) move(place herdr.Place) {
 	a.invalidator.Invalidate()
 }
 
-func (c *herdrPage) beginFrame() { c.visible = false }
+func (c *herdrPage) beginFrame() {
+	c.visible = false
+	almai18n.Use(almai18n.Parse(c.a.language().Code()))
+}
+
 func (c *herdrPage) owns(id gfx.ID) bool {
 	return c.visible && c.view.OwnsComposer(id)
 }
@@ -154,11 +171,20 @@ func (c *herdrPage) key(ev gfx.KeyEvent) gfx.EventResult {
 	}
 	return gfx.EventResult{}
 }
+func (c *herdrPage) covers() bool { return c.visible && c.view.Viewing() }
 func (c *herdrPage) scroll(ev gfx.ScrollEvent) gfx.EventResult {
 	if c.visible {
 		return c.view.Scroll(ev)
 	}
 	return gfx.EventResult{}
+}
+
+// window is what a picture opened large covers: all but the title bar, which
+// keeps the buttons of the window.
+func (c *herdrPage) window() gfx.Rect {
+	bounds, top := ui.PageBounds(), c.a.chromeMetrics().titleHeight
+	bounds.Y, bounds.Height = bounds.Y+top, max(0, bounds.Height-top)
+	return bounds
 }
 
 func (c *herdrPage) draw(slot string) {
@@ -180,7 +206,7 @@ func (c *herdrPage) draw(slot string) {
 		return
 	}
 	if c.view == nil {
-		c.view = herdr.New(herdr.Options{Host: c, Workspace: c.p.root, Backend: c.backend, Title: "Alma"})
+		c.view = herdr.New(herdr.Options{Host: c, Workspace: c.p.root, Backend: c.backend, Title: "Alma", DataDir: almacatalog.DefaultDataDir(), Window: c.window})
 		c.view.Embed(c.a.root, c.a.invalidator.invalidator)
 	}
 	if c.colors != c.a.colors {

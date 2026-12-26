@@ -150,6 +150,31 @@ func TestSettingsWindowValuesChangedUpdatesOpenWindow(t *testing.T) {
 	}
 }
 
+func TestSettingsWindowValuesChangedRefreshesInlineEditSelection(t *testing.T) {
+	const local, other = "dev.lithe.test.local", "dev.lithe.test.other"
+	selection := AIGenerationSettings{InlineEditPluginID: local}
+	ctrl := NewController(Options{
+		AIGeneration:     func() AIGenerationSettings { return selection },
+		InlineGenerators: func() []string { return []string{local} },
+		SetAIGeneration:  func(AIGenerationSettings) { t.Error("publication wrote back a selection") },
+	})
+	values := Values{Language: "en"}
+	w := newWindow(ctrl, values)
+	ctrl.current = w
+	w.sess.page = pageAIGeneration
+	d := openWindow(t, w)
+	if !d.text(local) {
+		t.Fatal("initial inline edit plugin missing")
+	}
+	selection.InlineEditPluginID = other
+	ctrl.ValuesChanged(values)
+	d.pump()
+	missing := i18n.SharedFormat(w.marketLanguage(), "desktop.settings.aiGeneration.providerUnavailable", map[string]string{"name": other})
+	if !d.text(missing) {
+		t.Fatal("an open settings page lost the selection from another workspace")
+	}
+}
+
 func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing.T) {
 	var steppingSaves []steppingChange
 	var networkSaves []NetworkSettings
@@ -193,7 +218,6 @@ func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing
 			IgnorePatterns: []string{"*.bak"},
 			LimitMegabytes: 50,
 		},
-		AIGeneration: AIGenerationSettings{Provider: "codex", CustomInstructions: "initial"},
 	}
 	w := newWindow(ctrl, baseValues)
 	ctrl.current = w
@@ -329,20 +353,6 @@ func TestSettingsWindowValuesChangedSyncsCachedPagesAndPreservesEdits(t *testing
 	d.pump()
 	if w.localHistory.limit.Text() != "256" {
 		t.Fatalf("ValuesChanged overwrote edited LocalHistory limit draft: %q", w.localHistory.limit.Text())
-	}
-
-	// The AI generation page reads the owner's publication on its own window thread.
-	w.requestPage(pageAIGeneration)
-	d.pump()
-	updatedAI := updatedHist2
-	updatedAI.AIGeneration = AIGenerationSettings{Provider: "claude", CustomInstructions: "keep concise"}
-	ctrl.ValuesChanged(updatedAI)
-	d.pump()
-	if got := w.sess.values.AIGeneration; got.Provider != "claude" || got.CustomInstructions != "keep concise" {
-		t.Fatalf("published generation settings = %+v, want claude / keep concise", got)
-	}
-	if got := d.hit(i18n.Shared(i18n.English, "desktop.commit.instructions")).Value; got != "keep concise" {
-		t.Fatalf("generation instructions draft = %q, want keep concise", got)
 	}
 
 	// Dedicated OK-click regression check: browsing Debuggers without editing, receiving a remote

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
@@ -367,30 +366,17 @@ func TestCommitPanelDisabledInputsRejectInputWhileBusy(t *testing.T) {
 	}
 }
 
-type blockingAIKernel struct {
-	*ai.Client
-	gate atomic.Pointer[blockingGate]
-}
-
-func (k *blockingAIKernel) ConfigurationSources(ctx context.Context, _, _ string, _ map[string]string) ([]ai.ConfigurationFile, error) {
-	if err := k.gate.Load().SignalAndWait(ctx); err != nil {
-		return nil, err
-	}
-	return nil, nil
-}
-
 func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
 	client := core.NewClient()
-	aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
+
 	h := newHarnessWithOptions(t, Options{
-		Kernel:    &testKernel{Client: client},
-		AIKernel:  aiKernel,
+		Kernel: &testKernel{Client: client},
+
 		Store:     newTestDarkStore(t),
 		Languages: []string{"en-US"},
 	})
 	h.open(t.TempDir())
-	gate := newBlockingGate(t)
-	aiKernel.gate.Store(gate)
+	gate := blockInlineExport(t, h)
 	p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
 	d.view.GoToNavigation(0, 1, false)
 	h.app.requestInlineEdit(p, d.view)
@@ -422,7 +408,7 @@ func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
 	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 		t.Fatalf("submitting inline edit: %v", err)
 	}
-	gate.AwaitStarted(t, "AI ConfigurationSources")
+	gate.AwaitStarted(t, "workspace ai.generate")
 	pumpBusyFrame(t, h)
 	if !h.app.inline.running {
 		t.Fatal("inline edit did not enter running state")
@@ -435,7 +421,7 @@ func TestInlineEditDisabledInstructionRejectsInputWhileRunning(t *testing.T) {
 	}
 	h.sendClick(center(runHit.Bounds))
 	if got := gate.calls.Load(); got != 1 {
-		t.Fatalf("AI discovery calls while running = %d, want 1", got)
+		t.Fatalf("plugin calls while running = %d, want 1", got)
 	}
 
 	gate.Release()

@@ -361,7 +361,7 @@ func TestLiveBackend_CreateSessionSendAndSafePromptRejection(t *testing.T) {
 		t.Fatalf("resized snapshot = %dx%d", snap.Cols, snap.Rows)
 	}
 
-	// Settings are launch flags: not while it works, and then with a restart.
+	// The permission mode is a launch flag: not while it works, and then with a restart.
 	if err := b.SetPermissionMode(ctx, sess.ID, core.PermissionBypass); !errors.Is(err, ErrTurnRunning) {
 		t.Fatalf("SetPermissionMode while working = %v, want ErrTurnRunning", err)
 	}
@@ -379,13 +379,31 @@ func TestLiveBackend_CreateSessionSendAndSafePromptRejection(t *testing.T) {
 	if before.Alive() || createdMock == before || lastSpec.PermissionMode != core.PermissionBypass || lastSpec.Model != "claude-opus-4-6" {
 		t.Fatalf("not restarted with the new mode: spec %+v", lastSpec)
 	}
+	// The model and the effort are commands of the CLI: it goes on running.
+	createdMock.SetScreen(idleScreen)
+	b.PollOnce()
+	before = createdMock
+	before.ClearSent()
 	if err := b.SetModel(ctx, sess.ID, "sonnet", "high"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := b.Session(sess.ID)
-	if lastSpec.Model != "sonnet" || lastSpec.Effort != "high" || lastSpec.PermissionMode != core.PermissionBypass ||
-		got.PermissionMode != core.PermissionBypass || got.Settings.Model != "sonnet" || got.Settings.Effort != "high" {
-		t.Fatalf("spec %+v, session settings %+v", lastSpec, got)
+	if createdMock != before || !before.Alive() || got.PermissionMode != core.PermissionBypass ||
+		got.Settings.Model != "sonnet" || got.Settings.Effort != "high" || got.Status == core.StatusWorking {
+		t.Fatalf("session settings %+v, restarted %v", got, createdMock != before)
+	}
+	var typed []string
+	for _, s := range before.Sent() {
+		typed = append(typed, s.Text+strings.Join(s.Keys, "+"))
+	}
+	if want := []string{"/model sonnet", "enter", "/effort high", "enter"}; !slices.Equal(typed, want) {
+		t.Fatalf("typed %q, want %q", typed, want)
+	}
+	if page := b.ChatPage(sess.ID, 0); len(page.Items) != 1 {
+		t.Fatalf("a setting is shown as a message: %+v", page.Items)
+	}
+	if err := b.SetModel(ctx, sess.ID, "two words", ""); err == nil {
+		t.Fatal("a model that is not one word was typed")
 	}
 
 	// Screen shows command A; poll surfaces it, then screen silently flips to command B

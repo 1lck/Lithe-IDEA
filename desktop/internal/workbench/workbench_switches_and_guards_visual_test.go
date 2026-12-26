@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
@@ -67,7 +66,7 @@ func TestVisualWorkbenchSwitchesAndGuards(t *testing.T) {
 
 		t.Run("inline-edit-provider-"+look.theme, func(t *testing.T) {
 			client := core.NewClient()
-			aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
+
 			prefs := store.At(t.TempDir())
 			if err := prefs.Save(settingsFile, settings{
 				Theme:           themeChoice(look.theme),
@@ -78,8 +77,8 @@ func TestVisualWorkbenchSwitchesAndGuards(t *testing.T) {
 			}
 			var session *headless.Session
 			h := newHarnessWithDriver(t, Options{
-				Kernel:    &testKernel{Client: client},
-				AIKernel:  aiKernel,
+				Kernel: &testKernel{Client: client},
+
 				Store:     prefs,
 				Languages: []string{look.language},
 			}, func(config app.Config) (*app.Driver, func(), error) {
@@ -92,20 +91,18 @@ func TestVisualWorkbenchSwitchesAndGuards(t *testing.T) {
 				return session.Driver(), session.Close, nil
 			})
 			h.open(t.TempDir())
+			gate := blockInlineExport(t, h)
 			p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
 			d.view.GoToNavigation(0, 1, false)
 			h.app.requestInlineEdit(p, d.view)
 			h.app.invalidator.Invalidate()
 			h.settle()
-			gate := newBlockingGate(t)
 			captureDialogPair(t, out, "inline-edit-provider", look.theme, session, func() {
-				aiKernel.gate.Store(gate)
 				h.app.post(func(a *App) { a.runInlineEdit(p) })
 				pumpBusyFrame(t, h)
-				gate.AwaitStarted(t, "AI ConfigurationSources")
+				gate.AwaitStarted(t, "workspace ai.generate")
 				pumpBusyFrame(t, h)
 			}, func() {
-				aiKernel.gate.Store(nil)
 				gate.Release()
 				h.await("inline edit settled", func() bool { return !h.app.inline.running })
 			})

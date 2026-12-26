@@ -25,7 +25,7 @@ typedef struct Panel {
     LitheNativeCancel cancel;
     int selected, dialog, focus, jump, clear, spin, submitted, chords, narrow, watch, late, follow;
     int64_t next;
-    uint32_t color, answers, notices;
+    uint32_t color, answers, notices, drawn_notices;
     char title[128], answer[160], filter[64], link[64];
     Target rows[ROWS];
 } Panel;
@@ -313,6 +313,7 @@ static VivaStatus measure(VivaCtx ctx, uint64_t owner, uint64_t generation, cons
 
 static VivaStatus draw(VivaCtx ctx, void *instance) {
     Panel *p = instance;
+    p->drawn_notices = p->notices;
     TRY(painted(p, ctx, measure, p));
     VivaLayoutArgs layout = {.size = sizeof layout, .mask = VIVA_LAYOUT_GROW | VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_LEFT, .grow = 1, .pad_top = 6, .pad_left = 6};
     TRY(viva_layout(p->call, ctx, &layout));
@@ -388,6 +389,8 @@ VIVA_PLUGIN_EXPORT void lithe_native_notify(void *instance, const char *topic, u
     snprintf(p->answer, sizeof p->answer, "notify %u %.*s: %.*s", (unsigned)p->notices,
              (int)topic_len, topic ? topic : "", (int)payload_len, payload ? (const char *)payload : "");
     if (topic_len == 7 && !memcmp(topic, "refresh", 7)) {
+        size_t used = strlen(p->answer);
+        snprintf(p->answer + used, sizeof p->answer - used, " after draw %u", (unsigned)p->drawn_notices);
         call(p, 200 + p->notices, "follow", "[]");
     }
     redraw(p);
