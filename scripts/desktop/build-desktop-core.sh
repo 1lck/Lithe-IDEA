@@ -547,7 +547,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #419, #420: commandInstallers for required tool definitions; decouple lithe-git from lithe-ai via core-rules diff_budget.
 # Core main #421, #422: default terminal isolation, global native execution choices and views/notify.
 # Core main #423: bind branch updates to the reviewed Git commits.
-PINNED_CORE_REVISION="b6a5e8db51852527ad93b22020958f15415f59f7"
+PINNED_CORE_REVISION="bef186fad4d6ee708b3f5fefad7ef7a9c78f0bd4"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
