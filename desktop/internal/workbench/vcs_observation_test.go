@@ -106,7 +106,7 @@ func openVcsWindowAndAwaitInitialStatus(t *testing.T, h *harness, p *project) {
 	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
 	awaitStateWithin(t, h, 30*time.Second, "initial status loaded", func() bool {
 		view := p.vcs.views[vcsFixtureID]
-		return view != nil && view.roots[""] != nil && !view.roots[""].loading && view.roots[""].status != nil
+		return view != nil && h.app.vcsListsReady(view.roots[""]) && view.roots[""].status != nil
 	})
 }
 
@@ -156,6 +156,16 @@ func readStatusCount(t *testing.T, fakeDir string) string {
 }
 
 func TestVcsWatchMatcherAndMarkerCandidates(t *testing.T) {
+	for _, rel := range []string{"", ".", "..", "../db", "dir/../../db", "/db"} {
+		if isValidVcsMetadataRelPath(rel) {
+			t.Errorf("accepted invalid metadata path %q", rel)
+		}
+	}
+	if !vcsPathSetContains(map[string]bool{"Sub": true}, "sub", true) ||
+		!vcsKnownKeyContains(map[vcsRootKey]bool{{vcs: "fakevcs", rootID: "Sub"}: true}, "fakevcs", "sub", true) ||
+		!vcsLocalDirOrAncestor(map[string]bool{"Sub/nested": true}, "sub", true) {
+		t.Fatal("case-insensitive marker lookup lost known working copy")
+	}
 	if got := vcsWatchTopSegment("./db"); got != "db" {
 		t.Fatalf("vcsWatchTopSegment(./db) = %q, want db", got)
 	}
@@ -229,6 +239,163 @@ func TestVcsWatchMatcherAndMarkerCandidates(t *testing.T) {
 	}
 }
 
+func TestVcsMetadataWatchRetriesOpenWithBackoff(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	dir := t.TempDir()
+	h.open(dir)
+	h.settleChain()
+	p := h.app.project
+	o := &p.vcs.observe
+	var opens atomic.Int32
+	o.openWatch = func(dir string, wake func()) (documentDirectoryWatch, error) {
+		if opens.Add(1) <= 2 {
+			return nil, fs.ErrPermission
+		}
+		return &stubGitDirWatch{wake: wake}, nil
+	}
+	var waits []time.Duration
+	o.debounceWait = func(ctx context.Context, delay time.Duration) bool {
+		waits = append(waits, delay)
+		return ctx.Err() == nil
+	}
+	h.app.startVcsWatch(p, dir, nil)
+	h.settleChain()
+	if opens.Load() != 3 || len(waits) != 2 || waits[0] <= 0 || waits[1] <= waits[0] {
+		t.Fatalf("watch opens = %d, waits = %v, want two increasing delays then recovery", opens.Load(), waits)
+	}
+	if entry := o.watches[dir]; entry == nil || !entry.slot.active() {
+		t.Fatal("watch did not recover after transient open errors")
+	}
+
+	// Removing the target during backoff cancels even a persistent failure.
+	gate := newBlockingGate(t)
+	o.openWatch = func(string, func()) (documentDirectoryWatch, error) {
+		opens.Add(1)
+		return nil, fs.ErrPermission
+	}
+	o.debounceWait = func(ctx context.Context, delay time.Duration) bool {
+		return gate.SignalAndWait(ctx) == nil
+	}
+	h.app.startVcsWatch(p, filepath.Join(dir, "second"), nil)
+	h.settle()
+	gate.AwaitStarted(t, "watch retry")
+	h.app.applyVcsWatchTargets(p, nil)
+	h.settleChain()
+	if opens.Load() != 4 || len(o.watches) != 0 {
+		t.Fatalf("removed watch retried: opens=%d, watches=%d", opens.Load(), len(o.watches))
+	}
+}
+
+type observedHistoryKernel struct {
+	*testKernel
+	gate   atomic.Pointer[blockingGate]
+	calls  atomic.Int32
+	insert atomic.Bool
+}
+
+func (k *observedHistoryKernel) VcsDecodeReply(ctx context.Context, operation string, capabilities map[string]int, request, reply json.RawMessage) (json.RawMessage, error) {
+	if operation != core.VcsHistory {
+		return k.testKernel.VcsDecodeReply(ctx, operation, capabilities, request, reply)
+	}
+	k.calls.Add(1)
+	if err := k.gate.Load().SignalAndWait(ctx); err != nil {
+		return nil, err
+	}
+	decoded, err := k.testKernel.VcsDecodeReply(ctx, operation, capabilities, request, reply)
+	if err != nil || !k.insert.Load() {
+		return decoded, err
+	}
+	var page core.VcsHistoryReply
+	if err := json.Unmarshal(decoded, &page); err != nil {
+		return nil, err
+	}
+	if page.NextCursor != nil && len(page.Entries) > 0 {
+		head := page.Entries[0]
+		head.Revision.ID = "8"
+		page.Entries = append([]core.VcsHistoryEntry{head}, page.Entries...)
+	}
+	return json.Marshal(page)
+}
+
+func TestVcsMetadataWatchPreservesPagedHistoryAndSelection(t *testing.T) {
+	dir := t.TempDir()
+	fakeDir := filepath.Join(dir, ".fakevcs")
+	if err := os.MkdirAll(fakeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"db": "1", "history_mode.txt": "paged", "count_status.txt": "1"} {
+		if err := os.WriteFile(filepath.Join(fakeDir, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kernel := &observedHistoryKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	h := newVcsDisabledHarness(t, kernel, nil, nil)
+	p := openObservedVcsProject(t, h, dir)
+	zero := time.Duration(0)
+	_, watchForDir := installVcsStubWatches(t, h, p, nil, &zero, &zero)
+	h.app.syncVcsObservation(p)
+	awaitVcsWatchesInstalled(t, h, p, 1)
+	openVcsWindowAndAwaitInitialStatus(t, h, p)
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
+	if !ok {
+		t.Fatal("missing vcs target")
+	}
+	state, view := target.state, target.view
+	h.app.openVcsHistoryTarget(p, target, "", "")
+	h.settleChain()
+	if len(state.history) != 1 || state.cursor == nil {
+		t.Fatalf("expected first history page, got %+v, failure %s", state.history, state.historyFailure)
+	}
+	gate := newBlockingGate(t)
+	kernel.gate.Store(gate)
+	h.app.loadVcsHistory(p, target, true)
+	gate.AwaitStarted(t, "second history page")
+	// Flush synchronously while the manual page is still in flight.
+	h.app.markVcsRootDirty(p, vcsRootKey{vcs: target.window.Vcs, rootID: target.root.ID})
+	h.app.flushVcsObservation(p, p.vcs.observe.flushGen)
+	kernel.gate.Store(nil)
+	gate.Release()
+	h.settleChain()
+	if got := kernel.calls.Load(); got != 4 || len(state.history) != 2 {
+		t.Errorf("history reads = %d, entries = %d, want two pages and one deferred refresh of both pages", got, len(state.history))
+	}
+	state.revision = 1
+	view.revisions.Select(1)
+	kernel.insert.Store(true)
+	notify := func() {
+		watchForDir(fakeDir).push(app.DirectoryChanges{Names: []string{"db"}})
+		h.settleChain()
+	}
+	notify()
+	if len(state.history) != 3 || state.cursor != nil || state.revision != 2 || state.history[2].Revision.ID != "6" || view.revisions.Selected() != 2 {
+		t.Errorf("automatic refresh lost history or selection: entries=%+v, cursor=%v, selection=%d/%d", state.history, state.cursor, state.revision, view.revisions.Selected())
+	}
+
+	reads := kernel.calls.Load()
+	view.tab = vcsTabChanges
+	notify()
+	if got := kernel.calls.Load(); got != reads {
+		t.Errorf("hidden history was read %d times", got-reads)
+	}
+	h.chromeAction(core.SetChromeOpen(vcsFixtureID, false))
+	h.settleChain()
+	before := readStatusCount(t, fakeDir)
+	notify()
+	if got := readStatusCount(t, fakeDir); got != before || kernel.calls.Load() != reads {
+		t.Errorf("closed window refreshed: status %s -> %s, history %d -> %d", before, got, reads, kernel.calls.Load())
+	}
+	h.chromeAction(core.SetChromeOpen(vcsFixtureID, true))
+	h.settleChain()
+	if got := readStatusCount(t, fakeDir); got == before {
+		t.Errorf("reopened window still shows stale status after %s reads", got)
+	}
+	h.app.post(func(*App) { view.tab = vcsTabHistory })
+	h.settleChain()
+	if got := kernel.calls.Load(); got != reads+2 {
+		t.Errorf("reopening history consumed %d reads, want one refresh of both pages", got-reads)
+	}
+}
+
 func TestVcsMetadataWatchRefreshesOnlyMatchingActiveRoot(t *testing.T) {
 	multiPathManifest := strings.Replace(vcsFixtureManifest,
 		`"metadataPaths": [".fakevcs/db"]`,
@@ -295,6 +462,11 @@ func TestVcsMetadataWatchRefreshesOnlyMatchingActiveRoot(t *testing.T) {
 	// Unrelated sibling inside .fakevcs does not trigger refresh; inactive "sub" also does not start.
 	rootWatch.push(app.DirectoryChanges{Names: []string{"unrelated.tmp"}})
 	subWatch.push(app.DirectoryChanges{Names: []string{"db"}})
+	h.await("unrelated notification drained", func() bool {
+		rootWatch.mu.Lock()
+		defer rootWatch.mu.Unlock()
+		return len(rootWatch.pending.Names) == 0
+	})
 	h.settleChain()
 	if got := readStatusCount(t, rootFake); got != "1" {
 		t.Fatalf("unrelated file triggered refresh: count=%q", got)
@@ -413,17 +585,24 @@ func TestVcsMetadataWatchSuppressesHostWriteSelfTriggerAndCooldown(t *testing.T)
 		return view.busy == "" && view.roots[""] != nil && !view.roots[""].loading && readStatusCount(t, fakeDir) == "2"
 	})
 
-	// Metadata event within cooldown window must still be suppressed.
+	// Coalesce notifications during cooldown and deliver them without a second event.
+	wait := newBlockingGate(t)
+	p.vcs.observe.debounceWait = func(ctx context.Context, delay time.Duration) bool {
+		if delay <= 0 {
+			return ctx.Err() == nil
+		}
+		return wait.SignalAndWait(ctx) == nil
+	}
 	advance(200 * time.Millisecond)
 	w.push(app.DirectoryChanges{Names: []string{"db"}})
-	h.settleChain()
+	h.await("queued refresh waiting for cooldown", func() bool { return p.vcs.observe.running })
+	wait.AwaitStarted(t, "cooldown timer")
 	if got := readStatusCount(t, fakeDir); got != "2" {
 		t.Fatalf("cooldown violation triggered extra status refresh: count=%q", got)
 	}
 
-	// Past cooldown window, external metadata update refreshes normally.
 	advance(400 * time.Millisecond)
-	w.push(app.DirectoryChanges{Names: []string{"db"}})
+	wait.Release()
 	h.await("refresh after cooldown expired", func() bool {
 		return readStatusCount(t, fakeDir) == "3" && !view.roots[""].loading
 	})
@@ -652,6 +831,45 @@ func TestVcsMetadataWatchHandlesResyncAndMissingIntermediateDir(t *testing.T) {
 	}
 }
 
+func TestVcsWorkspaceMarkerWatchInitialDetectionAndTrustGap(t *testing.T) {
+	dir := t.TempDir()
+	h := newVcsDisabledHarness(t, &testKernel{Client: core.NewClient()}, nil, nil)
+	p := openObservedVcsProject(t, h, dir)
+	h.app.invalidateVcs(p)
+	h.app.detectVcsRoots(p)
+	first := p.vcs.generation
+	// Do not pump the window between launching detection and notifying it:
+	// the previous snapshot is guaranteed not to have been applied.
+	h.app.observeVcsWorkspaceChanges(p, nil, false)
+	if p.vcs.redetectPending {
+		t.Fatal("empty batch scheduled another detection")
+	}
+	for range 3 {
+		h.app.observeVcsWorkspaceChanges(p, []string{"sub/.fakevcs"}, false)
+	}
+	if !p.vcs.redetectPending {
+		t.Fatal("first detection discarded marker notifications")
+	}
+	h.settleChain()
+	if !p.vcs.detected || p.vcs.detecting || p.vcs.generation != first+1 {
+		t.Fatalf("initial notifications triggered %d follow-up detections, want 1", p.vcs.generation-first)
+	}
+
+	h.app.applyProjectTrust(p, false)
+	if err := os.MkdirAll(filepath.Join(dir, "sub", ".fakevcs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.app.applyProjectTrust(p, true)
+	h.await("re-trust discovers a marker created in safe mode", func() bool {
+		roots := p.vcs.roots("fakevcs")
+		return !p.vcs.detecting && len(roots) == 1 && roots[0].ID == "sub"
+	})
+	awaitVcsWatchesInstalled(t, h, p, 1)
+	if p.vcs.sessions != nil {
+		t.Fatal("restoring root observation started a provider session")
+	}
+}
+
 func TestVcsWorkspaceMarkerWatchDetectsNewAndRemovedWorkingCopy(t *testing.T) {
 	dir := t.TempDir()
 	h := newVcsDisabledHarness(t, &testKernel{Client: core.NewClient()}, nil, nil)
@@ -745,18 +963,8 @@ func TestVcsMetadataWatchEndToEndRefreshesLiveProviderStatus(t *testing.T) {
 		return state != nil && !state.loading && state.status != nil && state.status.Head.Revision != nil && state.status.Head.Revision.ID == "7"
 	})
 
-	// Writing an unrelated file inside .fakevcs does not change revision or trigger reload.
-	if err := os.WriteFile(filepath.Join(fakeDir, "unrelated.tmp"), []byte("noise"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	h.settleChain()
-	if state.status.Head.Revision.ID != "7" {
-		t.Fatalf("unrelated file refreshed status to %q", state.status.Head.Revision.ID)
-	}
-	if got := readStatusCount(t, fakeDir); got != "1" {
-		t.Fatalf("unrelated file incremented status count to %q, want 1", got)
-	}
-
+	// Unrelated entries are checked with an acknowledged stub notification in
+	// TestVcsMetadataWatchRefreshesOnlyMatchingActiveRoot. Native delivery is asynchronous.
 	// Update live status and touch the watched metadata file (.fakevcs/db).
 	writeFakeVcsLiveStatus(t, fakeDir, "9", []map[string]any{
 		{"path": "src/updated.txt", "oldPath": nil, "status": "added", "flags": []string{}},
@@ -1189,6 +1397,20 @@ func TestVcsWorkspaceMarkerWatchDetectsParentRemovalAndSecondMarker(t *testing.T
 		return !p.vcs.detecting && p.vcs.detected && len(p.vcs.roots("fakevcs")) == 2
 	})
 
+	// A cached root and a pending read may outlive the marker notification.
+	view := p.vcs.view(vcsFixtureID)
+	view.selectRoot("parent/a")
+	first, second := view.rootView("parent/a"), view.rootView("parent/b")
+	first.status = &core.VcsStatusReply{}
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsFixtureWindowByID(vcsFixtureID))
+	if !ok || target.state != first {
+		t.Fatal("missing first root")
+	}
+	view.busy = core.VcsFileOperation
+	lost := vcsRootKey{vcs: "fakevcs", rootID: "parent/a"}
+	retained := vcsRootKey{vcs: "fakevcs", rootID: "parent/b"}
+	p.vcs.observe.pendingRefresh = map[vcsRootKey]bool{lost: true, retained: true}
+
 	// Adding a second plugin VCS marker inside parent/a turns it ambiguous; writes inside
 	// .othervcs while ambiguous do not redetect.
 	secondMarker := filepath.Join(dir, "parent", "a", ".othervcs")
@@ -1199,6 +1421,13 @@ func TestVcsWorkspaceMarkerWatchDetectsParentRemovalAndSecondMarker(t *testing.T
 	h.await("second marker turned parent/a ambiguous", func() bool {
 		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 1 && len(p.vcs.detection.Ambiguous) == 1 && p.vcs.detection.Ambiguous[0].ID == "parent/a"
 	})
+	if view.roots["parent/a"] != nil || p.vcs.observe.pendingRefresh[lost] || view.roots["parent/b"] != second || !p.vcs.observe.pendingRefresh[retained] {
+		t.Fatal("detection retained stale root state or discarded the unaffected root's pending read")
+	}
+	h.app.finishVcsDelete(p, target, nil, nil, nil, nil, nil, false)
+	if view.isBusy() || p.vcs.sessions != nil {
+		t.Fatal("file operation left the window busy or read status from a removed root")
+	}
 	ambigGen := p.vcs.generation
 	h.app.observeVcsWorkspaceChanges(p, []string{"parent/a/.othervcs/db"}, false)
 	h.settleChain()
@@ -1231,6 +1460,9 @@ func TestVcsWorkspaceMarkerWatchDetectsParentRemovalAndSecondMarker(t *testing.T
 	h.await("removing second marker restored parent/a", func() bool {
 		return !p.vcs.detecting && len(p.vcs.roots("fakevcs")) == 1 && len(p.vcs.detection.Ambiguous) == 1
 	})
+	if restored := view.rootView("parent/a"); restored == first || restored.status != nil {
+		t.Fatal("restoring the same working-copy ID resurrected stale status")
+	}
 	if err := os.RemoveAll(gitDir); err != nil {
 		t.Fatal(err)
 	}

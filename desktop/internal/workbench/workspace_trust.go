@@ -319,6 +319,11 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		p.comparePicker.close()
 		a.closeGitObservation(p)
 		a.closeVcsObservation(p)
+		// The working copies may change while watches are suspended. Invalidate
+		// unfinished detection and reads before another trusted session starts.
+		p.vcs.generation++
+		p.vcs.detected, p.vcs.detecting, p.vcs.redetectPending = false, false, false
+		p.vcs.replaceDetection(a.vcsWindowsShown(), core.VcsDetection{})
 		p.nested.invalidateDiscovery()
 		a.loadGit(p)
 		return
@@ -333,12 +338,7 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		// run yet, so trusting it starts nothing else.
 		return
 	}
-	p.vcs.clearFailures()
-	if !p.vcs.detected && !p.vcs.detecting && hasDetectableVcsWindows(a.vcsWindowsShown()) {
-		a.detectVcsRoots(p)
-	} else if p.vcs.detected {
-		a.syncVcsObservation(p)
-	}
+	a.scheduleVcsRedetect(p)
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		if instance.modelUntrusted {

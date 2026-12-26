@@ -192,9 +192,7 @@ type Capabilities map[string][]int
 //
 //   - ui commands with no window whose only placement is toolbar.
 //
-//   - VCS provider annotation, file history, file operations,
-//     authentication, history entry diffs, status in the project tree
-//     and the editor gutter.
+//   - VCS provider authentication prompts and history entry diffs.
 //
 // packageTrust
 // is not declared: nothing here serves it, so plugins requiring it are

@@ -20,18 +20,19 @@ import (
 // (core.VcsProviderDescriptor.MetadataPaths) and workspace changes that add or remove plugin
 // VCS root markers. Native directory watches only report changed entry names inside each watched
 // metadata directory; matching changes debounce and refresh only active consumers (an open
-// provider tool window, already-loaded root state, open diff tab, conflict dialog, or active
-// annotation gutter) so lazy on-demand provider startup is preserved. Host-initiated write
-// operations suppress self-triggered metadata events while running and for a short cooldown.
+// provider tool window, open diff tab, conflict dialog, or active editor gutter). Host writes
+// refresh directly, and changes during the following cooldown coalesce into one later read.
 
 const (
 	// vcsObserveDebounce coalesces bursts of metadata writes from external VCS commands.
 	vcsObserveDebounce = 150 * time.Millisecond
-	// vcsSelfTriggerQuiet suppresses metadata watch refreshes shortly after a host-initiated
-	// VCS write completes so the host does not double-refresh the write it just performed.
+	// vcsSelfTriggerQuiet delays reads after a host-initiated VCS write.
 	vcsSelfTriggerQuiet = 500 * time.Millisecond
 	// vcsObserveMaxMissingChecks caps per-batch Lstat checks for potentially removed markers.
 	vcsObserveMaxMissingChecks = 64
+	vcsObserveMaxNames         = 512
+	// Prefer an extra read on a case-sensitive macOS volume over missing a change on APFS.
+	vcsObserveFoldCase = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 )
 
 type vcsRootKey struct {
@@ -47,9 +48,18 @@ type vcsWatchMatcher struct {
 }
 
 type vcsWatchSlot struct {
-	dir      string
-	slot     *documentWatch
-	matchers []vcsWatchMatcher
+	dir         string
+	slot        *documentWatch
+	matchers    []vcsWatchMatcher
+	retryDelay  time.Duration
+	cancelRetry context.CancelFunc
+}
+
+func (entry *vcsWatchSlot) close() {
+	if entry.cancelRetry != nil {
+		entry.cancelRetry()
+	}
+	entry.slot.close()
 }
 
 type vcsObservation struct {
@@ -60,6 +70,9 @@ type vcsObservation struct {
 	dirty          map[vcsRootKey]bool
 	pendingRefresh map[vcsRootKey]bool
 	resyncPending  bool
+	redetect       bool
+	cancelFlush    context.CancelFunc
+	flushDue       time.Time
 	redetectGen    uint64
 	writeInFlight  map[vcsRootKey]int
 	suppressUntil  map[vcsRootKey]time.Time
@@ -80,11 +93,11 @@ func (o *vcsObservation) currentTime() time.Time {
 	return time.Now()
 }
 
-func (o *vcsObservation) debounceDuration() time.Duration {
+func (o *vcsObservation) readDelay(defaultDelay time.Duration) time.Duration {
 	if o.debounce != nil {
 		return *o.debounce
 	}
-	return vcsObserveDebounce
+	return defaultDelay
 }
 
 func (o *vcsObservation) cooldownDuration() time.Duration {
@@ -150,22 +163,17 @@ func (m vcsWatchMatcher) match(rawName string, ignoreCase bool) (dirty, resync b
 	return false, false
 }
 
-func vcsRootSuppressed(o *vcsObservation, key vcsRootKey) bool {
-	if o == nil {
-		return false
+func (o *vcsObservation) deferReads(key vcsRootKey, delay time.Duration) {
+	if delay <= 0 {
+		return
 	}
-	if o.writeInFlight[key] > 0 {
-		return true
+	if o.suppressUntil == nil {
+		o.suppressUntil = make(map[vcsRootKey]time.Time)
 	}
-	until, ok := o.suppressUntil[key]
-	if !ok {
-		return false
+	until := o.currentTime().Add(delay)
+	if until.After(o.suppressUntil[key]) {
+		o.suppressUntil[key] = until
 	}
-	if o.currentTime().Before(until) {
-		return true
-	}
-	delete(o.suppressUntil, key)
-	return false
 }
 
 func (a *App) beginVcsWriteSuppression(p *project, key vcsRootKey) {
@@ -191,19 +199,11 @@ func (a *App) endVcsWriteSuppression(p *project, key vcsRootKey) {
 	} else {
 		o.writeInFlight[key] = count - 1
 	}
-	cooldown := o.cooldownDuration()
-	if cooldown > 0 {
-		if o.suppressUntil == nil {
-			o.suppressUntil = make(map[vcsRootKey]time.Time)
-		}
-		o.suppressUntil[key] = o.currentTime().Add(cooldown)
-	} else {
-		delete(o.suppressUntil, key)
-	}
+	o.deferReads(key, o.cooldownDuration())
 }
 
 func (a *App) markVcsRootDirty(p *project, key vcsRootKey) {
-	if p == nil || vcsRootSuppressed(&p.vcs.observe, key) {
+	if p == nil || p.vcs.observe.writeInFlight[key] > 0 {
 		return
 	}
 	if p.vcs.observe.dirty == nil {
@@ -213,10 +213,7 @@ func (a *App) markVcsRootDirty(p *project, key vcsRootKey) {
 }
 
 func isValidVcsMetadataRelPath(rel string) bool {
-	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "../") {
-		return false
-	}
-	return filepath.VolumeName(rel) == ""
+	return rel != "." && path.Clean(rel) == rel && filepath.IsLocal(filepath.FromSlash(rel))
 }
 
 func mergeSortedUnique(dst, src []string) []string {
@@ -371,7 +368,7 @@ func (a *App) applyVcsWatchTargets(p *project, desired map[string][]vcsWatchMatc
 	o := &p.vcs.observe
 	for dir, entry := range o.watches {
 		if _, keep := desired[dir]; !keep {
-			entry.slot.close()
+			entry.close()
 			delete(o.watches, dir)
 		}
 	}
@@ -419,6 +416,41 @@ func (a *App) startVcsWatch(p *project, dir string, matchers []vcsWatchMatcher) 
 	}()
 }
 
+func waitVcsObservation(ctx context.Context, delay time.Duration, wait func(context.Context, time.Duration) bool) bool {
+	if wait != nil {
+		return wait(ctx, delay)
+	}
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// Keep the target during backoff so a concurrent sync can update its matchers or cancel it.
+func (a *App) retryVcsWatch(p *project, entry *vcsWatchSlot) {
+	delay := min(30*time.Second, max(time.Second, 2*entry.retryDelay))
+	wait := p.vcs.observe.debounceWait
+	entry.cancelRetry = a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
+		if !waitVcsObservation(ctx, delay, wait) {
+			return nil
+		}
+		return func(a *App) {
+			if p.vcs.observe.watches[entry.dir] != entry || p.safeMode() || p.remote != nil {
+				return
+			}
+			a.startVcsWatch(p, entry.dir, entry.matchers)
+			p.vcs.observe.watches[entry.dir].retryDelay = delay
+		}
+	})
+}
+
 func (a *App) drainVcsWatch(p *project, dir string, slot *documentWatch) {
 	if a.project != p || p.safeMode() || p.remote != nil {
 		return
@@ -430,24 +462,28 @@ func (a *App) drainVcsWatch(p *project, dir string, slot *documentWatch) {
 	}
 	watch, ready, err := slot.state()
 	if ready && err != nil {
+		slot.close()
 		if errors.Is(err, fs.ErrNotExist) {
 			// log-exempt: 预期的缺失：元数据目录在监听就绪时已不存在，触发工作副本重新检测。
-			slot.close()
 			delete(o.watches, dir)
 			if o.redetectGen != p.vcs.generation {
 				o.redetectGen = p.vcs.generation
-				a.scheduleVcsRedetect(p)
+				a.queueVcsRedetect(p)
 			}
 			return
 		}
 		a.backgroundFailed("vcs_metadata_watch", documentLogError(err))
+		a.retryVcsWatch(p, entry)
+		return
 	}
 	if watch != nil {
 		changes := watch.Changes(nil)
-		if changes.Resync {
-			slot.close()
-			delete(o.watches, dir)
-			a.startVcsWatch(p, dir, entry.matchers)
+		if changes.Resync || len(changes.Names) > vcsObserveMaxNames || ready && entry.retryDelay > 0 {
+			// A recovered watch may have missed changes during the gap.
+			if changes.Resync {
+				entry.close()
+				a.startVcsWatch(p, dir, entry.matchers)
+			}
 			for _, matcher := range entry.matchers {
 				if len(matcher.resyncEntries) > 0 {
 					o.resyncPending = true
@@ -455,7 +491,7 @@ func (a *App) drainVcsWatch(p *project, dir string, slot *documentWatch) {
 				a.markVcsRootDirty(p, matcher.key)
 			}
 		} else if len(changes.Names) > 0 {
-			ignoreCase := runtime.GOOS == "windows"
+			ignoreCase := vcsObserveFoldCase
 			for _, name := range changes.Names {
 				for _, matcher := range entry.matchers {
 					dirty, resync := matcher.match(name, ignoreCase)
@@ -477,30 +513,34 @@ func (a *App) scheduleVcsObservation(p *project) {
 		return
 	}
 	o := &p.vcs.observe
-	if o.running || (!o.resyncPending && len(o.dirty) == 0) {
+	if !o.redetect && !o.resyncPending && len(o.dirty) == 0 {
 		return
 	}
+	now := o.currentTime()
+	delay := o.readDelay(vcsObserveDebounce)
+	if !o.redetect && !o.resyncPending {
+		// Schedule the earliest eligible root. A different root need not wait for a
+		// noisy provider's cooldown, and more events never postpone a scheduled read.
+		until := time.Duration(1<<63 - 1)
+		for key := range o.dirty {
+			until = min(until, o.suppressUntil[key].Sub(now))
+		}
+		delay = max(delay, until)
+	}
+	due := now.Add(delay)
+	if o.running {
+		if !due.Before(o.flushDue) {
+			return
+		}
+		o.cancelFlush()
+	}
 	o.running = true
+	o.flushDue = due
 	o.flushGen++
 	flushGen := o.flushGen
-	delay := o.debounceDuration()
 	wait := o.debounceWait
-	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		var ok bool
-		if wait != nil {
-			ok = wait(ctx, delay)
-		} else if delay > 0 {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-			case <-timer.C:
-				ok = true
-			}
-		} else {
-			ok = ctx.Err() == nil
-		}
-		if !ok {
+	o.cancelFlush = a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
+		if !waitVcsObservation(ctx, delay, wait) {
 			return func(a *App) {
 				if a.project == p && p.vcs.observe.flushGen == flushGen {
 					p.vcs.observe.running = false
@@ -519,6 +559,9 @@ func (a *App) flushVcsObservation(p *project, flushGen uint64) {
 	}
 	o := &p.vcs.observe
 	o.running = false
+	o.cancelFlush = nil
+	redetect := o.redetect
+	o.redetect = false
 	if p.safeMode() || p.remote != nil {
 		o.dirty = nil
 		o.resyncPending = false
@@ -537,16 +580,33 @@ func (a *App) flushVcsObservation(p *project, flushGen uint64) {
 		}
 		return strings.Compare(x.rootID, y.rootID)
 	})
-	if resync {
+	if redetect {
+		a.scheduleVcsRedetect(p)
+	} else if resync {
 		a.syncVcsObservation(p)
 	}
 	windows := a.vcsWindowsShown()
 	for _, key := range keys {
-		if vcsRootSuppressed(o, key) {
+		if o.currentTime().Before(o.suppressUntil[key]) {
+			a.markVcsRootDirty(p, key)
 			continue
 		}
+		delete(o.suppressUntil, key)
 		id, window, root, ok := p.vcs.windowForVcs(windows, key.vcs, key.rootID)
-		if !ok || !a.vcsRootActiveForRefresh(p, id, window, root) {
+		if !ok {
+			continue
+		}
+		active := a.vcsRootActiveForRefresh(p, id, window, root)
+		if view := p.vcs.views[id]; view != nil {
+			if state := view.roots[root.ID]; state != nil {
+				state.statusDirty = !active
+				state.invalidateHistory()
+				if active && state.historyPending {
+					a.invalidator.Invalidate()
+				}
+			}
+		}
+		if !active {
 			continue
 		}
 		t := p.vcsTargetOfRoot(id, window, root)
@@ -558,11 +618,8 @@ func (a *App) flushVcsObservation(p *project, flushGen uint64) {
 			continue
 		}
 		a.refreshVcsStatusAuto(p, t)
-		if t.state.historyLoaded && !t.state.historyLoading {
-			a.loadVcsHistoryAuto(p, t)
-		}
 	}
-	if o.resyncPending || len(o.dirty) > 0 {
+	if len(o.dirty) > 0 {
 		a.scheduleVcsObservation(p)
 	}
 }
@@ -581,10 +638,10 @@ func (a *App) vcsRootActiveForRefresh(p *project, id string, window *vcsWindow, 
 		} else if roots := p.vcs.roots(window.Vcs); len(roots) > 0 && roots[0].ID == root.ID {
 			return true
 		}
-	}
-	if view := p.vcs.views[id]; view != nil {
-		if state := view.roots[root.ID]; state != nil && (state.loading || state.status != nil || state.historyLoaded || state.failure != "") {
-			return true
+		if view := p.vcs.views[id]; view != nil {
+			if state := view.roots[root.ID]; state != nil && (state.loading || state.status != nil || state.historyLoaded || state.failure != "") {
+				return true
+			}
 		}
 	}
 	diffKey := vcsDiffKey(window)
@@ -600,6 +657,9 @@ func (a *App) vcsRootActiveForRefresh(p *project, id string, window *vcsWindow, 
 		return true
 	}
 	for _, d := range p.docs.list {
+		if owner := d.gutter.provider; owner != nil && owner.vcs == root.Vcs && owner.rootID == root.ID && p.isDocumentVisible(d) && a.gitGutterEnabled() {
+			return true
+		}
 		if d.annotate.active && d.annotate.providerVcs == root.Vcs && d.annotate.providerRootID == root.ID {
 			return true
 		}
@@ -615,8 +675,13 @@ func (a *App) closeVcsObservation(p *project) {
 	}
 	o := &p.vcs.observe
 	for _, entry := range o.watches {
-		entry.slot.close()
+		entry.close()
 	}
+	if o.cancelFlush != nil {
+		o.cancelFlush()
+		o.cancelFlush = nil
+	}
+	o.redetect = false
 	o.gen++
 	o.flushGen++
 	o.sessionGen++
@@ -627,6 +692,11 @@ func (a *App) closeVcsObservation(p *project) {
 	o.writeInFlight = nil
 	o.suppressUntil = nil
 	o.running = false
+}
+
+func (a *App) queueVcsRedetect(p *project) {
+	p.vcs.observe.redetect = true
+	a.scheduleVcsObservation(p)
 }
 
 func (a *App) scheduleVcsRedetect(p *project) {
@@ -703,17 +773,21 @@ func vcsLocalDirOrAncestor(knownLocalDirs map[string]bool, cleaned string, ignor
 // entire workspace-local working copy folders) from workspace watch notifications without
 // firing redundant root re-detection on writes inside an already-known marker directory.
 func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync bool) {
-	if p == nil || a.project != p || p.safeMode() || p.remote != nil || p.standalone || !p.vcs.detected {
+	if p == nil || a.project != p || p.safeMode() || p.remote != nil || p.standalone || !resync && len(relPaths) == 0 {
 		return
 	}
 	if !hasDetectableVcsWindows(a.vcsWindowsShown()) {
 		return
 	}
-	if resync {
-		a.scheduleVcsRedetect(p)
+	if !p.vcs.detected {
+		// The initial snapshot has no marker catalog to filter against yet.
+		if p.vcs.detecting {
+			p.vcs.redetectPending = true
+		}
 		return
 	}
-	if len(relPaths) == 0 {
+	if resync || len(relPaths) > vcsObserveMaxNames {
+		a.queueVcsRedetect(p)
 		return
 	}
 	var pluginMarkers []string
@@ -770,7 +844,7 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 			knownLocalDirs[dir.ID] = true
 		}
 	}
-	ignoreCase := runtime.GOOS == "windows"
+	ignoreCase := vcsObserveFoldCase
 	checkMissing := make(map[string]bool)
 	for _, raw := range relPaths {
 		cleaned := path.Clean(filepath.ToSlash(raw))
@@ -785,7 +859,7 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 					checkMissing[marker] = true
 				}
 			} else if hasBuiltInGit && vcsPathSetContains(knownPluginDirs, id, ignoreCase) && !vcsPathSetContains(mappedDirs, id, ignoreCase) {
-				a.scheduleVcsRedetect(p)
+				a.queueVcsRedetect(p)
 				return
 			}
 			continue
@@ -794,7 +868,7 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 			if !vcsPathSetContains(mappedDirs, rootID, ignoreCase) {
 				for _, owner := range markerVcs[markerName] {
 					if !vcsKnownKeyContains(knownKeys, owner, rootID, ignoreCase) {
-						a.scheduleVcsRedetect(p)
+						a.queueVcsRedetect(p)
 						return
 					}
 				}
@@ -812,7 +886,7 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 		return
 	}
 	if len(checkMissing) > vcsObserveMaxMissingChecks {
-		a.scheduleVcsRedetect(p)
+		a.queueVcsRedetect(p)
 		return
 	}
 	paths := make([]string, 0, len(checkMissing))
@@ -849,7 +923,7 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 				a.backgroundFailed("vcs_metadata_watch", documentLogError(statErr))
 			}
 			if removed {
-				a.scheduleVcsRedetect(p)
+				a.queueVcsRedetect(p)
 			}
 		}
 	})
