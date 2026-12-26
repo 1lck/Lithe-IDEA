@@ -88,6 +88,9 @@ type Service struct {
 	actions *editorActionBindings
 	// searchProviders holds custom Search Everywhere provider registrations (hostsearch.go).
 	searchProviders *searchProviderBindings
+	// runtimeLang is the latest UI language tag supplied by the workbench for UI contribution
+	// localization and backend startup.
+	runtimeLang atomic.Pointer[string]
 	// OnSearchProvidersChanged notifies the workbench when providers are added or removed for root.
 	OnSearchProvidersChanged func(root string)
 	// ledger records the run processes this app started, so the next start can end leftovers.
