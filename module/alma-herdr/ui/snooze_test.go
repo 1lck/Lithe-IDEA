@@ -164,7 +164,7 @@ func TestAConversationIsPutOff(t *testing.T) {
 		return slices.ContainsFunc(sess.Texts(), func(text string) bool { return strings.HasPrefix(text, prefix) })
 	}
 	put("In 3 hours")
-	if !slices.Equal(later(), []string{id}) || a.undone.text != prefix+when || !noticeVisible() || !sess.HasText(when) {
+	if !slices.Equal(later(), []string{id}) || a.undone.text != prefix+when || !noticeVisible() || !slices.Contains(sess.Texts(), when) {
 		t.Fatalf("put off: %q; notice=%q; texts=%q", later(), a.undone.text, sess.Texts())
 	}
 	click(t, sess, "Undo")
