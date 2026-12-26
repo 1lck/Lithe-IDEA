@@ -186,9 +186,10 @@ func (w *previewWindow) initHandlers() {
 			dest := w.view.Link(index)
 			if strings.HasPrefix(dest, "#") {
 				w.jumpAnchor(dest[1:])
-				return gfx.EventResult{Handled: true, Repaint: true}
+			} else if err := app.OpenURL(dest); err != nil {
+				return gfx.EventResult{}
 			}
-			return gfx.EventResult{}
+			return gfx.EventResult{Handled: true, Repaint: true}
 		},
 	}
 }
