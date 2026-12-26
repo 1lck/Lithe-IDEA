@@ -92,7 +92,7 @@ func TestPublishedOfficialIndexExistsInRepository(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	validated, err := core.NewClient().ValidateMarketplaceIndex(ctx, json.RawMessage(data), core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
+	validated, err := core.NewClient().ValidateMarketplaceIndex(ctx, json.RawMessage(data), nil, core.MarketplaceOfficial, "darwin-arm64", map[string][]int{})
 	if err != nil {
 		t.Fatalf("repository official marketplace index failed Core validation: %v", err)
 	}

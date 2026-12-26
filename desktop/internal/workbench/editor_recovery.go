@@ -27,11 +27,41 @@ type checkpoint struct {
 // A single native worker drains coalesced immutable snapshots. Its queue and storage share
 // Core's document limit. The UI lock never spans filesystem work or source flattening.
 type recoveryWriter struct {
-	mu      sync.Mutex
-	pending map[string]checkpoint
-	running bool
-	store   *draftstore.Store
-	limit   int
+	mu       sync.Mutex
+	pending  map[string]checkpoint
+	removing string
+	running  bool
+	store    *draftstore.Store
+	limit    int
+}
+
+func checkpointKey(root, path string) string {
+	return root + "\x00" + path
+}
+
+// The single writer takes its next job only after the previous I/O finished.
+// Keep an active removal visible until then, including the gap between taking
+// it off the queue and acquiring the draft store's file lock.
+func (writer *recoveryWriter) nextCheckpoint() (checkpoint, bool) {
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	writer.removing = ""
+	for key, job := range writer.pending {
+		delete(writer.pending, key)
+		if job.remove {
+			writer.removing = key
+		}
+		return job, true
+	}
+	writer.running = false
+	return checkpoint{}, false
+}
+
+func (writer *recoveryWriter) removalPending(root, path string) bool {
+	key := checkpointKey(root, path)
+	writer.mu.Lock()
+	defer writer.mu.Unlock()
+	return writer.removing == key || writer.pending[key].remove
 }
 
 func (a *App) initRecovery() {
@@ -83,7 +113,7 @@ func (a *App) enqueueCheckpoint(job checkpoint) {
 	if writer == nil {
 		return
 	}
-	key := job.entry.Root + "\x00" + job.entry.Path
+	key := checkpointKey(job.entry.Root, job.entry.Path)
 	writer.mu.Lock()
 	if _, exists := writer.pending[key]; !exists && len(writer.pending) >= writer.limit {
 		writer.mu.Unlock()
@@ -102,20 +132,10 @@ func (a *App) enqueueCheckpoint(job checkpoint) {
 	writer.mu.Unlock()
 	a.background(nil, 0, func(ctx context.Context) func(*App) {
 		for {
-			writer.mu.Lock()
-			var next checkpoint
-			var key string
-			for k, v := range writer.pending {
-				key, next = k, v
-				break
-			}
-			if key == "" {
-				writer.running = false
-				writer.mu.Unlock()
+			next, ok := writer.nextCheckpoint()
+			if !ok {
 				return nil
 			}
-			delete(writer.pending, key)
-			writer.mu.Unlock()
 			var err error
 			if next.remove {
 				err = writer.store.Remove(next.entry.Root, next.entry.Path)
@@ -158,7 +178,9 @@ type recoveredDocument struct {
 
 func (a *App) prepareRecoveredDocument(ctx context.Context, p *project, path string, data []byte, readErr error) recoveredDocument {
 	var result recoveredDocument
-	if a.recovery == nil {
+	// A save or discard has already retired this draft. Reopening the file
+	// can overtake the background removal and otherwise restore stale text.
+	if a.recovery == nil || a.recovery.removalPending(p.root, path) {
 		return result
 	}
 	entry, found, err := a.recovery.store.Load(p.root, path)

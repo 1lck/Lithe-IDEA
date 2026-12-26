@@ -155,8 +155,8 @@ func TestEditorRegistrationRulesDelegatedToCore(t *testing.T) {
 			before := kernel.actionDecodeCalls
 			body := `{` + contextJSONOf(workspace) + `,"id":"actions","function":"actions.collect","selector":` + tc.selector + `}`
 			_, refusal := respond(t, service, pluginID, "editor/registerActions", body)
-			if refusal == nil || refusal.Code != codeInvalidParams {
-				t.Fatalf("%s: refusal = %+v, want %s", tc.name, refusal, codeInvalidParams)
+			if refusal == nil || refusal.Code != CodeInvalidParams {
+				t.Fatalf("%s: refusal = %+v, want %s", tc.name, refusal, CodeInvalidParams)
 			}
 			if kernel.actionDecodeCalls != before+1 {
 				t.Fatalf("%s: expected Core DecodeEditorActions to be called (calls %d -> %d)", tc.name, before, kernel.actionDecodeCalls)
@@ -229,8 +229,8 @@ func TestEditorRegistrationRulesDelegatedToCore(t *testing.T) {
 		} {
 			before := kernel.providerDecodeCalls
 			_, refusal := respond(t, service, pluginID, "editor/registerProviders", tc.body)
-			if refusal == nil || refusal.Code != codeInvalidParams {
-				t.Fatalf("%s: refusal = %+v, want %s", tc.name, refusal, codeInvalidParams)
+			if refusal == nil || refusal.Code != CodeInvalidParams {
+				t.Fatalf("%s: refusal = %+v, want %s", tc.name, refusal, CodeInvalidParams)
 			}
 			if kernel.providerDecodeCalls != before+1 {
 				t.Fatalf("%s: expected Core DecodeEditorProviders call (calls %d -> %d)", tc.name, before, kernel.providerDecodeCalls)

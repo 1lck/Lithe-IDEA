@@ -154,7 +154,9 @@ func (a *App) projectTreeMenu(p *project, row gfx.ID, n *treeNode, target ui.Box
 		if n.dir {
 			a.treeFolderGitMenu(p, menu, full)
 		} else {
-			a.fileGitMenu(p, menu, full, nil)
+			if !a.fileVcsMenu(p, menu, full, nil) {
+				a.fileGitMenu(p, menu, full, nil)
+			}
 			a.treeFileCompareMenuItems(p, menu, full)
 		}
 		if menu.Item(i18n.Shared(language, "native.reloadFromDisk")).Icon(a.actionIcon(actionicons.Refresh)).Clicked() {
@@ -504,6 +506,7 @@ func (a *App) createTreeItem(p *project) {
 					a.openFile(p, entry.FullPath)
 				}
 				a.loadGit(p)
+				a.refreshActiveVcsStatuses(p)
 			}
 		}
 	})
@@ -563,6 +566,10 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 		a.notifyError(i18n.Shared(a.language(), "desktop.files.crossBoundaryMove"))
 		return
 	}
+	if a.shouldRouteTreeFileOps(p) {
+		a.commitVcsAwareTreeMove(p, from, to, rename, op)
+		return
+	}
 	p.tree.beginWrite()
 	a.saveDocumentsThenOrAbort(p, a.documentsUnder(p, source), func() {
 		if a.rejectTreeWrite(p, op, true, from, to) {
@@ -570,43 +577,42 @@ func (a *App) commitTreeMove(p *project, from, to string) {
 			return
 		}
 		a.background(p, 0, func(ctx context.Context) func(*App) {
-			var before []byte
-			var entry core.WorkspaceEntry
-			err := errors.ErrUnsupported
-			if kernel != nil {
-				if rename {
-					before = readForLocalHistory(source)
-				}
-				entry, err = kernel.RenameWorkspaceEntry(ctx, root, from, to)
-			}
+			before, entry, err := executeDiskTreeMove(ctx, kernel, root, from, to, source, rename)
 			return func(a *App) {
 				defer p.tree.endWrite()
-				var refusal *core.Error
-				switch {
-				case errors.As(err, &refusal) && refusal.Code == core.CodeEntryExists:
-					a.operationRejected(op, "entry_exists")
-					a.notify(i18n.Shared(a.language(), "desktop.files.nameExists"))
-				case err != nil:
-					a.operationFailed(op, documentLogError(err))
-					if rename {
-						a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.renameFailed", map[string]string{"reason": treeErrorReason(err)}))
-					} else {
-						a.notifyError(i18n.SharedFormat(a.language(), "desktop.files.moveFailed", map[string]string{"reason": treeErrorReason(err)}))
-					}
-				default:
-					a.renamedLocalHistory(p, source, entry.FullPath, before, historyByUser)
-					a.moveOpenDocuments(p, source, entry.FullPath)
-					a.relocateDirectoryRules(p, from, entry.Path)
-					a.relocateBuildLinkedRoots(p, from, entry.Path)
-					a.listTree(p, treeDir(p, source))
-					if !rename {
-						a.listTree(p, treeDir(p, entry.FullPath))
-					}
-					a.loadGit(p)
+				if err != nil {
+					a.treeFileMoveFailed(op, rename, err)
+					return
 				}
+				a.applyCompletedTreeMove(p, from, source, entry, before, rename)
 			}
 		})
 	}, p.tree.endWrite)
+}
+
+func executeDiskTreeMove(ctx context.Context, kernel Kernel, root, from, to, source string, rename bool) ([]byte, core.WorkspaceEntry, error) {
+	if kernel == nil {
+		return nil, core.WorkspaceEntry{}, errors.ErrUnsupported
+	}
+	var before []byte
+	if rename {
+		before = readForLocalHistory(source)
+	}
+	entry, err := kernel.RenameWorkspaceEntry(ctx, root, from, to)
+	return before, entry, err
+}
+
+func (a *App) applyCompletedTreeMove(p *project, from, source string, entry core.WorkspaceEntry, before []byte, rename bool) {
+	a.renamedLocalHistory(p, source, entry.FullPath, before, historyByUser)
+	a.moveOpenDocuments(p, source, entry.FullPath)
+	a.relocateDirectoryRules(p, from, entry.Path)
+	a.relocateBuildLinkedRoots(p, from, entry.Path)
+	a.listTree(p, treeDir(p, source))
+	if !rename {
+		a.listTree(p, treeDir(p, entry.FullPath))
+	}
+	a.loadGit(p)
+	a.refreshActiveVcsStatuses(p)
 }
 
 // documentsUnder is the open files at target and, when target is a folder, below it.
@@ -689,8 +695,10 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		a.scheduleColorDecorations(p, d, 0)
 		a.refreshGitGutter(p, d)
 		a.refreshInlineBlame(p, d)
+		a.moveVcsDocumentAnnotate(p, d)
 	}
 	a.refreshMovedDocumentLanguages(p, moved)
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // refreshMovedDocumentLanguages re-resolves syntax grammars and language IDs for documents whose

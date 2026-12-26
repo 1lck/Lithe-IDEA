@@ -43,7 +43,7 @@ func (a *App) debugView(p *project) {
 			a.debugSessionRow(p)
 		}
 		if d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
-			a.debugAttachForm()
+			a.debugAttachForm(p)
 		}
 		a.debugRemotePrompt(p)
 		// The breakpoint editor is declared after the breakpoints dialog it opens from, so it
@@ -75,12 +75,12 @@ func (a *App) debugToolbar(p *project) {
 	session := d.activeSession()
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(2).PadX(6).Children(func() {
 		ui.Part("rerun")
-		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing); clicked {
+		if _, clicked := a.toolIconButton(i18n.Shared(lang, "native.rerun"), icons.RotateCcw, false, d.rerun == nil || d.preparing || d.remote != nil); clicked {
 			ui.After(func() { a.rerunDebug(p) })
 		}
 		if session == nil {
 			ui.Part("start")
-			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing); clicked {
+			if _, clicked := a.toolIconButtonWithShortcut(t.Start, "debug.start", icons.Bug, false, len(d.adapters) == 0 || d.preparing || d.remote != nil); clicked {
 				ui.After(func() {
 					a.performed("debug.start", surfaceButton)
 					a.startDebug(p)
@@ -231,10 +231,17 @@ func (a *App) debugAdapterPicker(p *project) {
 	for index := range indexes {
 		indexes[index] = index
 	}
+	busy := d.preparing || d.remote != nil
+	selected := d.selectedAdapter
 	ui.Part("adapter")
-	ui.Select(&d.selectedAdapter, indexes, func(index int) string {
+	if ui.Select(&selected, indexes, func(index int) string {
 		return d.adapters[index].Declaration.DisplayName
-	}).Label(i18n.Shared(a.language(), "desktop.debug.adapter")).Width(debugAdapterPickerWidth).Height(24).Shrink(1)
+	}).Label(i18n.Shared(a.language(), "desktop.debug.adapter")).Width(debugAdapterPickerWidth).Height(24).Shrink(1).Disabled(busy).Changed() && !busy {
+		d.selectedAdapter = selected
+		if canvas := ui.Canvas(); canvas != nil {
+			canvas.RequestFrame()
+		}
+	}
 }
 
 // debugAttachOnly is true for an adapter that has no launch: the target is a
@@ -245,11 +252,12 @@ func debugAttachOnly(adapter debugAdapter) bool {
 
 // debugAttachForm declares the host and port of the debuggee to attach to. An
 // empty host means this machine.
-func (a *App) debugAttachForm() {
-	t := a.text.Debug
+func (a *App) debugAttachForm(p *project) {
+	t, d := a.text.Debug, &p.debug
+	busy := d.preparing || d.remote != nil
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		ui.TextField(&a.debugAttach.host, t.AttachHost, t.AttachHost).Grow(2)
-		ui.TextField(&a.debugAttach.port, t.AttachPort, t.AttachPort).Grow(1)
+		ui.TextField(&a.debugAttach.host, t.AttachHost, t.AttachHost).Grow(2).Disabled(busy)
+		ui.TextField(&a.debugAttach.port, t.AttachPort, t.AttachPort).Grow(1).Disabled(busy)
 	})
 }
 
@@ -456,16 +464,21 @@ func (a *App) debugFrames(p *project) {
 			// The selected frame decides which scopes and variables are shown.
 			ui.After(func() { a.selectDebugFrame(p, index) })
 		}
-		if frame.SourcePath == "" {
+		if !debugFrameHasSource(frame) {
 			return
 		}
 		element.Tooltip(t.OpenFrame)
 		if element.Clicked() {
-			line := int(frame.Line)
-			if line > 0 {
-				line--
-			}
-			ui.After(func() { a.openFileAtPosition(p, frame.SourcePath, line, 0) })
+			ui.After(func() {
+				// An explicit click can still open a file whose source line is unknown.
+				clicked := frame
+				if clicked.Line < 1 {
+					clicked.Line, clicked.Column = 1, 1
+				}
+				if path, line, col, ok := debugFrameLocation(p, clicked); ok {
+					a.openFileAtPosition(p, path, line, col)
+				}
+			})
 		}
 	}).Scrollbars().Label(t.Frames).Fill()
 }
@@ -508,13 +521,25 @@ func (a *App) debugConsole(p *project) {
 			a.outputListWithScroll(p, &c.view, outputScopeRun, label, &c.output, 0, a.runWrap, &c.scrollToEnd, &c.find, menu).Grow(1)
 		})
 		ui.Divider()
-		a.runConsoleActions(c.output.empty(), &c.find, &c.view, func() {
+		a.runConsoleActions(p, c.output.empty(), &c.find, &c.view, func() {
+			if c.output.empty() {
+				return
+			}
 			c.view.ScrollToEnd()
 			c.scrollToEnd = true
-		}, c.clear)
+		}, func() {
+			if c.output.empty() {
+				return
+			}
+			c.clear()
+		})
 	})
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()
-		ui.After(func() { a.openOutputFind(&c.find, &c.view, focused, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.openOutputFind(&c.find, &c.view, focused, surfaceShortcut)
+			}
+		})
 	}
 }

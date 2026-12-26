@@ -20,6 +20,8 @@ import (
 // nestedReferences are the references of one repository as the pane last read them, in the
 // sections of its node.
 type nestedReferences struct {
+	refs     core.GitReferences
+	tags     map[string]core.GitTag
 	sections [3]logSection
 	err      error
 }
@@ -44,26 +46,61 @@ func (a *App) loadNestedReferences(p *project) {
 	n := &p.nested
 	n.refGen++
 	gen := n.refGen
-	type read struct{ id, root string }
+	type read struct {
+		id, root string
+		orgPlan  branchOrgReadPlan
+	}
 	var reads []read
 	active := p.logRepoID()
 	for _, repo := range p.workspaceRepositories() {
 		if repo.id != active {
-			reads = append(reads, read{id: repo.id, root: repo.root})
+			reads = append(reads, read{id: repo.id, root: repo.root, orgPlan: a.prepareBranchOrgRead(p, repo.root)})
 		}
 	}
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		// The references are read again whenever a repository changes, so the console records
 		// these reads only when it shows background branch reads.
 		ctx = core.WithQueryCategory(ctx, core.GitQueryReferences)
-		out := make(map[string]nestedReferences, len(reads))
+		type readOutcome struct {
+			root    string
+			refs    nestedReferences
+			tagErr  error
+			org     branchOrgPrefs
+			orgErr  error
+			orgPlan branchOrgReadPlan
+		}
+		out := make(map[string]readOutcome, len(reads))
 		for _, r := range reads {
-			_, sections, _, err := readReferences(ctx, kernel, r.root)
-			out[r.id] = nestedReferences{sections: sections, err: err}
+			org, orgErr := r.orgPlan.loadFavorites()
+			refs, sections, _, err := readReferencesWithFavorites(ctx, kernel, r.root, org.favorites)
+			var tags map[string]core.GitTag
+			var tagErr error
+			if err == nil {
+				tags, tagErr = readGitTags(ctx, kernel, r.root, refs)
+			}
+			out[r.id] = readOutcome{
+				root:    r.root,
+				refs:    nestedReferences{refs: refs, tags: tags, sections: sections, err: err},
+				tagErr:  tagErr,
+				org:     org,
+				orgErr:  orgErr,
+				orgPlan: r.orgPlan,
+			}
 		}
 		return func(a *App) {
 			if p.nested.refGen == gen {
-				p.nested.references = out
+				loaded := make(map[string]nestedReferences, len(out))
+				for id, item := range out {
+					loaded[id] = item.refs
+				}
+				p.nested.references = loaded
+				a.logView.invalidateRefRows()
+				for _, item := range out {
+					if item.refs.err == nil {
+						a.logTagReadFailure(item.tagErr)
+					}
+					a.applyLoadedBranchOrganization(p, item.root, item.org, item.orgErr, item.orgPlan)
+				}
 			}
 		}
 	})
@@ -168,7 +205,7 @@ func (a *App) appendRepositoryLogRows(rows []logRefRow, p *project, query string
 			sections, foreign = &refs.sections, repo.id
 		}
 		key := logRepoRefKey(repo.id)
-		open := query != "" || !p.log.collapsed[key]
+		open := query != "" || p.log.favoritesOnly || !p.log.collapsed[key]
 		node := len(rows)
 		rows = append(rows, logRefRow{
 			kind: logRefRepository, label: repo.name, short: repo.id, repo: repo.id, key: key, open: open,
@@ -176,11 +213,11 @@ func (a *App) appendRepositoryLogRows(rows []logRefRow, p *project, query string
 		})
 		var count int
 		if open {
-			rows, count = a.appendLogSections(rows, p, key+"/", foreign, sections, 1, query)
+			rows, count = a.appendLogSections(rows, p, key+"/", foreign, repo.root, sections, 1, query)
 		} else {
 			count = sectionRefCount(sections)
 		}
-		if query != "" && count == 0 {
+		if (query != "" || p.log.favoritesOnly) && count == 0 {
 			rows = rows[:node]
 			continue
 		}

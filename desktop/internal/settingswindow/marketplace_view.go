@@ -3,6 +3,7 @@ package settingswindow
 import (
 	"errors"
 	"hash/fnv"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -10,10 +11,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
+
+var openPluginPackageFiles = app.OpenFiles
 
 // The plugin page is laid out as the macOS client's is, which follows IntelliJ IDEA's
 // plugin manager: a header with the Marketplace and Installed tabs and a gear menu for
@@ -98,6 +102,7 @@ func (w *window) marketplacePage() {
 		}
 	})
 	w.repositoriesModal(language)
+	w.nativeExecutionModal(language)
 	w.uninstallModal(language)
 }
 
@@ -186,10 +191,20 @@ func (w *window) pluginMenu(language i18n.Language) {
 				})
 			}
 		}
+		if w.ctrl.opts.SetDefaultNativeExecution != nil && w.ctrl.opts.NativeExecutionIsolable {
+			menu.Separator()
+			if menu.Item(i18n.Shared(language, "desktop.nativeExecution.defaultMenu")).Clicked() {
+				ui.After(func() { w.nativeExecutionOpen = true })
+			}
+		}
 		if w.ctrl.opts.InstallPluginFromFile != nil {
 			menu.Separator()
-			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Clicked() {
-				ui.After(w.pickPluginPackage)
+			if menu.Item(i18n.Shared(language, "native.installPluginFromDisk.variant2")).Disabled(w.install != nil).Clicked() && w.install == nil {
+				ui.After(func() {
+					if w.install == nil {
+						w.pickPluginPackage()
+					}
+				})
 			}
 		}
 	})
@@ -204,7 +219,7 @@ func (w *window) refreshMarket() {
 // pickPluginPackage asks for a plugin package on disk and hands it to the owner, which
 // reviews it. Cancelling the native dialog changes nothing.
 func (w *window) pickPluginPackage() {
-	paths, err := app.OpenFiles(app.OpenFileOptions{
+	paths, err := openPluginPackageFiles(app.OpenFileOptions{
 		Title:   i18n.Shared(w.marketLanguage(), "desktop.marketplace.installFromFile"),
 		Filters: []app.FileFilter{{Name: i18n.Shared(w.marketLanguage(), "desktop.marketplace.packageFilter"), Pattern: "*.zip"}},
 	})
@@ -218,6 +233,9 @@ func (w *window) pickPluginPackage() {
 		}
 		return
 	}
+	if w.install != nil {
+		return
+	}
 	w.startLocalPluginInstall(paths[0])
 }
 
@@ -227,14 +245,7 @@ func (w *window) pluginColumns(language i18n.Language, list, detail func()) {
 	w.syncMarketSplit()
 	ui.Row().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Column().Width(w.marketApplied).FillHeight().Shrink(0).Children(list)
-		split := ui.Splitter(&w.marketSplit).Mins(marketMinWidth, marketMinDetail).Label(i18n.Shared(language, "settings.resizePlugins"))
-		// The Page does not route a splitter's keys: the divider's own shortcuts move it
-		// while it has the focus, by a step or to either end.
-		for _, move := range marketSplitKeys {
-			if split.Shortcut(0, move.key) {
-				w.marketSplit.Pos = w.marketSplitMove(move.step, move.edge)
-			}
-		}
+		ui.Splitter(&w.marketSplit).Mins(marketMinWidth, marketMinDetail).Maxs(marketMaxWidth, 0).Label(i18n.Shared(language, "settings.resizePlugins"))
 		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(detail)
 	})
 }
@@ -260,26 +271,6 @@ func (w *window) syncMarketSplit() {
 	if !w.marketMoved || !w.marketSplit.Dragging() {
 		w.marketSplit.Pos = w.marketApplied
 	}
-}
-
-// marketSplitKeys are the keys that move the focused divider: a step in pixels, or an edge
-// (-1 the narrowest list, 1 the widest) for Home and End.
-var marketSplitKeys = [...]struct {
-	key  string
-	step float32
-	edge int
-}{{"left", -16, 0}, {"up", -16, 0}, {"right", 16, 0}, {"down", 16, 0}, {"home", 0, -1}, {"end", 0, 1}}
-
-// marketSplitMove is the divider's position after a key: step from where it is, or an edge.
-func (w *window) marketSplitMove(step float32, edge int) float32 {
-	hi := min(marketMaxWidth, w.extent-marketSplitterWidth-marketMinDetail)
-	switch edge {
-	case -1:
-		return min(marketMinWidth, hi)
-	case 1:
-		return hi
-	}
-	return min(max(w.marketApplied+step, min(marketMinWidth, hi)), hi)
 }
 
 // marketNotice is a sentence in the middle of a list's column.
@@ -385,17 +376,7 @@ func (w *window) repositoryChoices() []int {
 // pointer or by the arrows, selects its plugin; a row's own button installs or updates it.
 func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePlugin, rows []int) {
 	m := w.market
-	if m.listFor != m.selected {
-		m.listFor = m.selected
-		m.list.Select(-1)
-		for row, index := range rows {
-			if plugins[index].ID == m.selected {
-				m.list.Select(row)
-				m.list.ScrollIntoView(row)
-				break
-			}
-		}
-	}
+	m.shown.update(&m.list, m.selected, slices.IndexFunc(rows, func(index int) bool { return plugins[index].ID == m.selected }))
 	ui.List(&m.list, len(rows), func(row ui.ListRow) {
 		plugin := plugins[rows[row.Index]]
 		row.Element.FillWidth().Height(marketRowHeight).PadX(14).Gap(10).Items(ui.Center).Hover(ui.Look{}.Background(w.pal.hover))
@@ -406,7 +387,12 @@ func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePl
 			w.marketPluginIcon(plugin, 32)
 			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(plugin.Name).FontSize(13).Weight(gfx.WeightSemibold).Color(w.pal.text).Ellipsis()
-				ui.Text(plugin.Author + " · " + offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Ellipsis()
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					if plugin.Unreviewed {
+						w.unreviewedBadge(language)
+					}
+					ui.Text(plugin.Author + " · " + offeredVersion(plugin)).FontSize(11).Color(w.pal.muted).Shrink(1).MinWidth(0).Ellipsis()
+				})
 			})
 			w.marketRowAction(language, plugin)
 		})
@@ -414,7 +400,7 @@ func (w *window) marketList(language i18n.Language, plugins []core.MarketplacePl
 	if m.list.Changed() {
 		if row := m.list.Selected(); row >= 0 && row < len(rows) {
 			m.selected = plugins[rows[row]].ID
-			m.listFor = m.selected
+			m.shown = shownChoice{id: m.selected, row: row}
 		}
 	}
 }
@@ -466,17 +452,24 @@ func newerOffered(plugin core.MarketplacePlugin, installed string) bool {
 	return marketplace.NewerOffered(plugin, installed)
 }
 
+func marketInstallHelp(language i18n.Language, plugin core.MarketplacePlugin) string {
+	if plugin.Bundled {
+		return i18n.Shared(language, "desktop.marketplace.bundledInstallHelp")
+	}
+	return i18n.Shared(language, "desktop.marketplace.installHelp")
+}
+
 // marketRowAction is the right end of a marketplace row: Install, Update, or what the
 // plugin's state is.
 func (w *window) marketRowAction(language i18n.Language, plugin core.MarketplacePlugin) {
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Outline().XSmall().Clicked() {
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Tooltip(marketInstallHelp(language, plugin)).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
-		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Clicked() {
-			w.startMarketplaceInstall(plugin)
+		if w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "native.update")).Outline().XSmall().Disabled(w.install != nil).Clicked() && w.install == nil {
+			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
 		ui.Text(i18n.Shared(language, "native.installed")).FontSize(11).Color(w.pal.muted).Shrink(0)
@@ -507,7 +500,14 @@ func (w *window) marketDetail(language i18n.Language) {
 				ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 					ui.Text(selected.Name).FontSize(20).Weight(gfx.WeightBold).Color(w.pal.text).Ellipsis()
 					ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-						w.originBadge(language, m.source == 1)
+						if selected.Unreviewed {
+							w.unreviewedBadge(language)
+						} else {
+							w.originBadge(language, m.source == 1 || selected.Bundled)
+						}
+						if selected.Bundled {
+							ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).FontSize(12).Color(w.pal.muted)
+						}
 						byline := selected.Author
 						if repository := repositoryName(selected.Repository); repository != "" {
 							byline += " · " + repository
@@ -519,6 +519,9 @@ func (w *window) marketDetail(language i18n.Language) {
 					w.marketDetailAction(language, selected)
 				})
 			})
+			if selected.Unreviewed {
+				pluginview.WarningNotice(w.regionPalette(), "", i18n.Shared(language, "desktop.marketplace.unreviewedListing"))
+			}
 			if len(selected.Tags) > 0 {
 				ui.Flow().FillWidth().Gap(6).Children(func() {
 					for _, tag := range selected.Tags {
@@ -554,7 +557,21 @@ func (w *window) marketDetail(language i18n.Language) {
 					ui.Wrap(selected.Availability.Message).FontSize(12).Color(w.pal.warning)
 				}
 			})
+			if i, ok := m.bundledIndex[selected.ID]; m.source == 1 && ok && !selected.Bundled {
+				local := m.bundled[i]
+				ui.Row().FillWidth().Gap(12).Items(ui.Center).Children(func() {
+					ui.Text(i18n.Shared(language, "desktop.marketplace.bundled")).Width(96).FontSize(12).Color(w.pal.muted)
+					ui.Text(offeredVersion(local)).FontSize(12).Color(w.pal.text)
+					if !w.pluginState(local.ID).Installed && w.ctrl.opts.InstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.installBundled")).Small().Outline().Tooltip(marketInstallHelp(language, local)).Disabled(w.install != nil).Clicked() && w.install == nil {
+						w.startMarketplaceInstall(local)
+					}
+				})
+			}
 			w.marketLinks(language, selected)
+			w.marketOverview(selected)
+			if m.source == 1 || selected.Bundled || selected.Unreviewed {
+				return
+			}
 			ui.Row().FillWidth().Gap(8).Pad(10).Radius(6).Background(w.pal.card).Stroke(1, w.pal.line).Children(func() {
 				ui.Icon(icons.Info).Size(14, 14).Color(w.pal.muted).Shrink(0)
 				ui.Wrap(i18n.Shared(language, "native.thisPluginIsMaintainedByACommunityDeveloperNotByLitheLitheVerifiedThatTheDownl1989920b43")).
@@ -569,17 +586,17 @@ func (w *window) marketDetailAction(language i18n.Language, plugin core.Marketpl
 	install := w.ctrl.opts.InstallPlugin
 	switch w.marketOfferFor(plugin) {
 	case offerInstall:
-		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(i18n.Shared(language, "desktop.marketplace.installHelp")).Small().Disabled(install == nil).Clicked() && install != nil {
+		if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Primary().Tooltip(marketInstallHelp(language, plugin)).Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
 			w.startMarketplaceInstall(plugin)
 		}
 	case offerUpdate:
 		label := i18n.SharedFormat(language, "native.updateTo.variant2", map[string]string{"arg1": offeredVersion(plugin)})
-		if ui.Button(label).Primary().Small().Disabled(install == nil).Clicked() && install != nil {
-			w.startMarketplaceInstall(plugin)
+		if ui.Button(label).Primary().Small().Disabled(install == nil || w.install != nil).Clicked() && install != nil && w.install == nil {
+			w.startMarketplaceUpdate(plugin)
 		}
 	case offerInstalled:
 		ui.Button(i18n.Shared(language, "native.installed")).Small().Secondary().Disabled(true)
-		if w.ctrl.opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Clicked() {
+		if w.ctrl.opts.UninstallPlugin != nil && ui.Button(i18n.Shared(language, "desktop.marketplace.uninstall")).Small().Outline().Disabled(w.install != nil).Clicked() && w.install == nil {
 			w.askUninstall(plugin.ID, plugin.Name)
 		}
 	case offerUnsupported:
@@ -598,10 +615,10 @@ func (w *window) marketLinks(language i18n.Language, plugin core.MarketplacePlug
 		return
 	}
 	ui.Row().FillWidth().Gap(16).Items(ui.Center).Children(func() {
-		if webURL(plugin.Repository) && ui.Button(i18n.Shared(language, "native.sourceRepository")).Link().Tooltip(plugin.Repository).Clicked() {
+		if webURL(plugin.Repository) && w.installedLink(i18n.Shared(language, "native.sourceRepository")).Tooltip(plugin.Repository).Clicked() {
 			open(plugin.Repository)
 		}
-		if webURL(homepage) && homepage != plugin.Repository && ui.Button(i18n.Shared(language, "native.homepage")).Link().Tooltip(homepage).Clicked() {
+		if webURL(homepage) && homepage != plugin.Repository && w.installedLink(i18n.Shared(language, "native.homepage")).Tooltip(homepage).Clicked() {
 			open(homepage)
 		}
 	})
@@ -623,12 +640,44 @@ func repositoryName(repository string) string {
 // marketDescription is the listing's description in the window's language when the
 // listing has one, the description it gives otherwise.
 func (w *window) marketDescription(plugin core.MarketplacePlugin) string {
+	return w.listingText(plugin.Description, plugin.LocalizedDescriptions)
+}
+
+// listingText is a listing's text in the window's language, or text when it has no translation.
+func (w *window) listingText(text string, localized map[string]string) string {
 	if w.marketLanguage() == i18n.Chinese {
-		if value := plugin.LocalizedDescriptions["zh-Hans"]; value != "" {
+		if value := localized["zh-Hans"]; value != "" {
 			return value
 		}
 	}
-	return plugin.Description
+	return text
+}
+
+// overviewMaxWidth keeps an overview's lines readable in a wide window.
+const overviewMaxWidth = 760
+
+// overviewText is the overview shown last, parsed and laid out. One detail shows at a time, so
+// one is kept.
+type overviewText struct {
+	source string
+	text   *markdownText
+}
+
+// marketOverview is the listing's introduction in Markdown, under a line that sets it apart from
+// the facts above it. A listing without one takes no space.
+func (w *window) marketOverview(plugin core.MarketplacePlugin) {
+	source := w.listingText(plugin.Overview, plugin.LocalizedOverviews)
+	if source == "" {
+		return
+	}
+	if w.overview.text == nil || w.overview.source != source {
+		w.overview = overviewText{source: source, text: newMarkdownText(source, w.ctrl.opts.OpenURL)}
+	}
+	ui.Row().FillWidth().Height(1).Shrink(0).Background(w.pal.line)
+	ui.Part("overview")
+	ui.Column().FillWidth().MaxWidth(overviewMaxWidth).Children(func() {
+		w.overview.text.declare(plugin.Name)
+	})
 }
 
 // pluginState is what the owner reports about an installed plugin.
@@ -646,6 +695,15 @@ func (w *window) originBadge(language i18n.Language, official bool) {
 	if official {
 		label, color = i18n.Shared(language, "native.official"), w.pal.accent
 	}
+	w.pluginSourceBadge(label, color)
+}
+
+// unreviewedBadge marks a plugin that was listed automatically, without anyone looking at it.
+func (w *window) unreviewedBadge(language i18n.Language) {
+	w.pluginSourceBadge(i18n.Shared(language, "desktop.marketplace.unreviewed"), w.pal.danger)
+}
+
+func (w *window) pluginSourceBadge(label string, color gfx.Color) {
 	ui.Row().Shrink(0).PadX(6).PadY(2).Radius(4).Stroke(1, color).Children(func() {
 		ui.Text(label).FontSize(10).Weight(gfx.WeightSemibold).Color(color)
 	})
@@ -671,20 +729,41 @@ func (w *window) marketMetadata(label, value string) {
 // marketPluginIcon keeps the index SVG's fill colors and transparent background.
 // The same URL in a row and the detail shares a read and compiled icon.
 func (w *window) marketPluginIcon(plugin core.MarketplacePlugin, size float32) {
-	w.pluginIcon(plugin.Icon, plugin.ID, plugin.Name, size)
+	w.pluginIcon(plugin.Icon, plugin.ID, plugin.Name, size, nil)
 }
 
 // pluginIcon draws the SVG at address when it has been read and compiled, and the initials
-// avatar of id and name until then, and when there is no address or the SVG is unusable. The
+// avatar of id and name until then, and when there is no address or the SVG is unusable.
+// Without an address, a plugin this client ships uses the icon it was packaged with. The
 // market tab and the Installed tab both use it, so one URL is read once between them.
-func (w *window) pluginIcon(address *string, id, name string, size float32) {
+func (w *window) pluginIcon(address *string, id, name string, size float32, installed *PluginFacts) {
+	if address == nil {
+		shipped, _ := w.market.bundledListing(id)
+		address = shipped.Icon
+	}
+	var url string
 	if address != nil {
-		if icon, ok := w.marketIcons.lookup(*address); ok {
-			ui.Icon(icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
+		url = *address
+	}
+	var preview *installedIconPreview
+	if installed != nil {
+		preview = w.installedPreview(installed, url)
+	}
+	var icon gfx.Icon
+	if preview != nil && w.market.status != marketReady {
+		icon = preview.icon
+	} else {
+		var ok bool
+		icon, ok = w.marketIcons.lookup(url, preview)
+		if !ok {
+			w.marketAvatar(id, name, size)
 			return
 		}
+		if installed != nil && preview == nil {
+			w.rememberInstalledIcon(installed, url, icon)
+		}
 	}
-	w.marketAvatar(id, name, size)
+	ui.Icon(icon).Size(size, size).Shrink(0).Color(gfx.RGB24(0))
 }
 
 // marketAvatar is the fallback while an SVG is loading, absent or unreadable.

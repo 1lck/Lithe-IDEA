@@ -172,6 +172,17 @@ func (p *project) referencesAt(root string) core.GitReferences {
 	return out
 }
 
+// tagsAt is the tag metadata of the repository at root as the reference pane last read it,
+// mirroring referencesAt for a branch dialog acting in a repository other than the log's own.
+func (p *project) tagsAt(root string) map[string]core.GitTag {
+	for _, repo := range p.workspaceRepositories() {
+		if repo.root == root {
+			return p.nested.references[repo.id].tags
+		}
+	}
+	return nil
+}
+
 // logBranchRepoAt is what the branch dialogs act on for a commit of root: the nested repository's
 // root, or empty for the project's own repository.
 func (p *project) logBranchRepoAt(root string) string {
@@ -183,16 +194,25 @@ func (p *project) logBranchRepoAt(root string) string {
 
 // loadLogRepos reads the first page of each repository the log walks, has Core merge them and lay
 // the merged list out, and reads the references of the first one for the reference pane.
-func (a *App) loadLogRepos(p *project, gen int) {
+func (a *App) loadLogRepos(p *project, gen int, prevSelected string) {
 	l := &p.log
 	merger, ok := a.kernel.(historyMerger)
 	if !ok {
 		l.loading, l.err = false, errNoHistoryMerge
+		l.refreshMultiSelected = ""
+		l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 		return
 	}
 	kernel, active, expanded, limit := a.kernel, p.logRoot(), l.expanded, a.gitLogMergedLimit()
-	walks := make([]logWalk, 0, len(p.nested.chosen))
-	for _, id := range p.nested.chosen {
+	planner, _ := kernel.(historyWindowPlanner)
+	orgRoot := p.logRepositoryRoot()
+	if orgRoot == "" {
+		orgRoot = active
+	}
+	orgPlan := a.prepareBranchOrgRead(p, orgRoot)
+	chosenSnapshot := slices.Clone(p.nested.chosen)
+	walks := make([]logWalk, 0, len(chosenSnapshot))
+	for _, id := range chosenSnapshot {
 		if root := p.rootOf(id); root != "" {
 			walks = append(walks, logWalk{id: id, root: root, own: p.isOwnID(id)})
 		}
@@ -200,7 +220,13 @@ func (a *App) loadLogRepos(p *project, gen int) {
 	owner := p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		closeCursor := a.logCursorCloser(ctx, kernel)
-		refs, sections, current, err := readReferences(ctx, kernel, active)
+		org, orgErr := orgPlan.loadFavorites()
+		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, active, org.favorites)
+		var tags map[string]core.GitTag
+		var tagErr error
+		if err == nil {
+			tags, tagErr = readGitTags(ctx, kernel, active, refs)
+		}
 		for i := range walks {
 			if err != nil {
 				break
@@ -215,21 +241,42 @@ func (a *App) loadLogRepos(p *project, gen int) {
 				w.remotes = remoteRefNames(theirs.References)
 			}
 		}
-		var commits []core.GitCommit
-		var origins []logOrigin
-		var pending []int
-		var graph core.Graph
+		var (
+			commits            []core.GitCommit
+			origins            []logOrigin
+			pending            []int
+			graph              core.Graph
+			reconciledSelected string
+			windowFailures     []windowPlanFailure
+		)
 		if err == nil {
 			commits, origins, pending, err = mergeLogWalks(ctx, merger, walks)
+		}
+		if err == nil && prevSelected != "" {
+			var recErr error
+			reconciledSelected, recErr = reconcileHistorySelection(ctx, planner, originKeysBounded(origins, core.GitHistoryWindowMaxCommits), prevSelected)
+			if errors.Is(recErr, context.Canceled) {
+				err = recErr
+			} else if recErr != nil {
+				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_reconcile", err: recErr})
+			}
 		}
 		if err == nil {
 			input := graphInput(commits, origins)
 			// Each repository's own current branch gets the background, as IDEA reads the branch of
 			// each commit's root.
 			graph, err = kernel.GitGraph(ctx, core.GraphRequest{
-				Commits: input, RemoteNames: walkRemotes(walks), RepositoryCommits: input, Expanded: expanded,
+				Commits: input, RemoteNames: walkRemotes(walks), Expanded: expanded,
 				CheckedOutHeads: true,
 			})
+		}
+		var index *logRefIndex
+		var merged *logMergedPage
+		var currentRows map[string]bool
+		if err == nil {
+			index = indexLogReferences(refs, &sections)
+			merged = newLogMergedPage(commits, origins)
+			currentRows = indexCurrentRows(graph)
 		}
 		return logReadResult{logWalkCursors(walks), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
@@ -237,17 +284,35 @@ func (a *App) loadLogRepos(p *project, gen int) {
 			}
 			l.stopGitLogRead()
 			l.loading = false
+			l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
+			a.logWindowFailures(windowFailures)
 			if err != nil {
 				l.err = err
-				l.refs, l.sections, l.current = core.GitReferences{}, [3]logSection{}, ""
+				l.clearPendingLocate()
+				l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
+				l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
+				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current = refs, sections, current
+			l.refs, l.tags, l.sections, l.current, l.refIndex = refs, tags, sections, current, index
+			a.logTagReadFailure(tagErr)
+			l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", chosenSnapshot
+			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			l.walks = walks
-			l.setMerged(commits, origins, pending)
-			l.setGraph(graph)
-			if l.filtered() {
-				a.reproject(p, 0)
+			l.publishMerged(merged)
+			l.setMergedPaging(pending)
+			l.publishGraph(graph, currentRows, nil)
+			if l.pendingSelectHash != "" {
+				target := l.pendingSelectHash
+				l.pendingSelectHash = ""
+				a.finishShowCommitInGitLog(p, target)
+			} else {
+				if l.filtered() {
+					a.reproject(p, 0)
+				}
+				if reconciledSelected != "" {
+					a.selectCommit(p, reconciledSelected)
+				}
 			}
 			return true
 		}}
@@ -297,27 +362,43 @@ func (a *App) loadMoreLogRepos(p *project) {
 			l.loadingMore = false
 			l.walks = walks
 			if errors.Is(err, errLogHistoryChanged) {
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
 				a.loadLog(p)
+				if queued != "" && l.loading {
+					l.pendingSelectHash = queued
+				}
 				return true
 			}
 			if err != nil {
 				l.pending = pending
 				l.moreFailed = true
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
+				// log-exempt: 用户取消：取消或替换多仓库 Git 历史分页读取后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					return true
+				}
+				a.backgroundFailed("git_log_load_more", err)
+				if queued != "" {
+					a.finishShowCommitInGitLog(p, queued)
+				}
 				return true
 			}
 			l.setMergedPaging(nextPending)
 			l.stagedMerge = merged
+			if queued := l.pendingLocateHash; queued != "" {
+				l.pendingLocateHash = ""
+				a.finishShowCommitInGitLog(p, queued)
+				if !l.loading && l.stagedMerge != nil && l.projStop == nil {
+					a.reproject(p, 0)
+				}
+				return true
+			}
 			a.reproject(p, 0)
 			return true
 		}}
 	})
-}
-
-// setMerged keeps the merged list of the walks and what it waits on, and whether a walk ended at
-// the log's limit.
-func (l *gitLogState) setMerged(commits []core.GitCommit, origins []logOrigin, pending []int) {
-	l.publishMerged(newLogMergedPage(commits, origins))
-	l.setMergedPaging(pending)
 }
 
 // A later page can cause Core to disambiguate a previously published hash with
@@ -342,16 +423,22 @@ func (l *gitLogState) publishMerged(page *logMergedPage) {
 }
 
 // selectedMergedKey follows the selected repository and commit when Core
-// qualifies its key. The merge keeps previously placed commits in order.
+// qualifies its key, even if newly merged commits shift row indices.
 func (l *gitLogState) selectedMergedKey(page *logMergedPage) string {
 	if _, ok := page.byHash[l.selected]; ok {
 		return l.selected
 	}
 	i, ok := l.byHash[l.selected]
-	if !ok || i >= len(page.origins) || l.origins[i].walk != page.origins[i].walk || l.commits[i].Hash != page.commits[i].Hash {
+	if !ok || i < 0 || i >= len(l.origins) || i >= len(l.commits) {
 		return ""
 	}
-	return page.origins[i].key
+	wantWalk, wantHash := l.origins[i].walk, l.commits[i].Hash
+	for j := range min(len(page.origins), len(page.commits)) {
+		if page.origins[j].walk == wantWalk && page.commits[j].Hash == wantHash {
+			return page.origins[j].key
+		}
+	}
+	return ""
 }
 
 func (l *gitLogState) setMergedPaging(pending []int) {
@@ -390,56 +477,24 @@ func mergeLogWalks(ctx context.Context, merger historyMerger, walks []logWalk) (
 // graphInput is what the graph is laid out from: the commits, under their merged keys when
 // origins are given.
 func graphInput(commits []core.GitCommit, origins []logOrigin) []core.GraphCommit {
-	out := graphCommits(commits)
 	if origins == nil {
-		return out
+		return graphCommits(commits)
 	}
+	out := make([]core.GraphCommit, len(commits))
 	for i := range out {
-		out[i].Hash, out[i].ParentHashes = origins[i].key, origins[i].parents
+		out[i] = core.GraphCommit{Hash: origins[i].key, ParentHashes: origins[i].parents, Decorations: commits[i].Decorations}
 	}
 	return out
-}
-
-// logKeys are the keys of the merged list's rows, nil while the log walks one repository.
-func logKeys(origins []logOrigin) []string {
-	if origins == nil {
-		return nil
-	}
-	keys := make([]string, len(origins))
-	for i, origin := range origins {
-		keys[i] = origin.key
-	}
-	return keys
-}
-
-// logRoots are the repository roots of the merged list's rows, nil while the log walks one
-// repository.
-func logRoots(walks []logWalk, origins []logOrigin) []string {
-	if origins == nil {
-		return nil
-	}
-	roots := make([]string, len(origins))
-	for i, origin := range origins {
-		roots[i] = walks[origin.walk].root
-	}
-	return roots
-}
-
-// logRemoteNames are the remote branch names the graph tells from local ones: those of every
-// repository the log walks.
-func (l *gitLogState) logRemoteNames() []string {
-	if l.walks != nil {
-		return walkRemotes(l.walks)
-	}
-	return remoteNames(l.sections)
 }
 
 // walkRemotes are the remote branch names of walks, each once.
 func walkRemotes(walks []logWalk) []string {
 	var names []string
+	seen := make(map[string]bool)
 	for _, w := range walks {
 		for _, name := range w.remotes {
-			if !slices.Contains(names, name) {
+			if !seen[name] {
+				seen[name] = true
 				names = append(names, name)
 			}
 		}

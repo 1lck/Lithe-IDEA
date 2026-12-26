@@ -1,9 +1,12 @@
 package core
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 // remoteWithClones is a bare origin, a clone that tracks it and a second clone that publishes
@@ -53,6 +56,86 @@ func TestGitFetchAndPull(t *testing.T) {
 	if got := runGit(t, mine, "rev-list", "--count", "main..origin/main"); got != "0" {
 		t.Fatalf("commits behind after the pull = %q, want 0", got)
 	}
+}
+
+func TestGitTrackingOverviewMatchesCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("git/tracking-overview-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Fetch   string
+			Missing GitTrackedBranch
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("empty tracking overview fixture")
+	}
+	for _, tc := range fixture.Cases {
+		want := tc.Missing
+		t.Run(want.UpstreamRef, func(t *testing.T) {
+			_, mine, _ := remoteWithClones(t)
+			runGit(t, mine, "update-ref", "-d", "refs/remotes/origin/main")
+			runGit(t, mine, "config", "remote.origin.fetch", tc.Fetch)
+			client, ctx := NewClient(), testContext(t)
+			tracking, err := client.GitTrackingOverview(ctx, mine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tracking.Branches) != 1 || !tracking.Branches[0].Current {
+				t.Fatalf("expected one current branch, got %+v", tracking.Branches)
+			}
+			got := tracking.Branches[0]
+			if got.State != want.State || got.Upstream != want.Upstream || got.UpstreamRef == "" || got.UpstreamRef != want.UpstreamRef ||
+				got.UpstreamRemote != want.UpstreamRemote || got.UpstreamSourceRef != want.UpstreamSourceRef {
+				t.Fatalf("missing tracking ref: got %+v, want %+v", got, want)
+			}
+			if err := client.GitFetch(ctx, mine, nil); err != nil {
+				t.Fatal(err)
+			}
+			pre, err := client.GitPullPreflight(ctx, mine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pre.UpdateTarget.Upstream != got.UpstreamRef {
+				t.Fatalf("restored %q, want %q", pre.UpdateTarget.Upstream, got.UpstreamRef)
+			}
+		})
+	}
+}
+
+func TestGitPullReviewedBindsPreflight(t *testing.T) {
+	_, mine, other := remoteWithClones(t)
+	client := NewClient()
+	ctx := testContext(t)
+	publish(t, other, "reviewed.txt")
+	if err := client.GitFetch(ctx, mine, nil); err != nil {
+		t.Fatal(err)
+	}
+	pre, err := client.GitPullPreflight(ctx, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := GitUpdateTarget{
+		Branch: "refs/heads/main", Head: runGit(t, mine, "rev-parse", "HEAD"),
+		UpstreamRemote: "origin", UpstreamSourceRef: "refs/heads/main",
+		Upstream: "refs/remotes/origin/main", UpstreamHead: runGit(t, other, "rev-parse", "HEAD"),
+	}
+	if pre.UpdateTarget != want {
+		t.Fatalf("update target %+v, want %+v", pre.UpdateTarget, want)
+	}
+	publish(t, other, "unreviewed.txt")
+	if err := client.GitPullReviewed(ctx, mine, GitPullFastForward, pre.UpdateTarget); err != nil {
+		t.Fatal(err)
+	}
+	if got := runGit(t, mine, "rev-parse", "HEAD"); got != want.UpstreamHead {
+		t.Fatalf("updated to %s, want reviewed tip %s", got, want.UpstreamHead)
+	}
+	requireCode(t, client.GitPullReviewed(ctx, mine, GitPullFastForward, pre.UpdateTarget), CodeGitCheckoutChanged)
 }
 
 func TestGitFetchOptionsAndDivergedPull(t *testing.T) {
@@ -211,4 +294,147 @@ func TestGitDeleteRemoteBranch(t *testing.T) {
 	if got := runGit(t, mine, "branch", "-r", "--list", "origin/feature"); got != "" {
 		t.Fatalf("the remote-tracking branch is still there: %q", got)
 	}
+}
+
+func TestGitUpdatePlanMatchesCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("git/update-plan-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name    string          `json:"name"`
+			Request json.RawMessage `json:"request"`
+			Plan    GitUpdatePlan   `json:"plan"`
+		} `json:"cases"`
+		Invalid []struct {
+			Name    string          `json:"name"`
+			Request json.RawMessage `json:"request"`
+		} `json:"invalid"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	client := NewClient()
+	ctx := testContext(t)
+	runCase := func(raw json.RawMessage) (GitUpdatePlan, bool, error) {
+		var head struct {
+			Stage string `json:"stage"`
+		}
+		if err := json.Unmarshal(raw, &head); err != nil {
+			t.Fatal(err)
+		}
+		switch head.Stage {
+		case "route":
+			var req struct {
+				Branch struct {
+					FullName  string  `json:"fullName"`
+					Upstream  *string `json:"upstream"`
+					IsCurrent bool    `json:"isCurrent"`
+				} `json:"branch"`
+				Worktrees []struct {
+					Path      string  `json:"path"`
+					Branch    *string `json:"branch"`
+					IsCurrent bool    `json:"isCurrent"`
+				} `json:"worktrees"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				t.Fatal(err)
+			}
+			ref := GitReference{FullName: req.Branch.FullName, IsCurrent: req.Branch.IsCurrent}
+			if req.Branch.Upstream != nil {
+				ref.UpstreamShortName = *req.Branch.Upstream
+			}
+			worktrees := make([]GitWorktree, 0, len(req.Worktrees))
+			for _, w := range req.Worktrees {
+				wt := GitWorktree{Path: w.Path, IsCurrent: w.IsCurrent}
+				if w.Branch != nil {
+					wt.Branch = *w.Branch
+				}
+				worktrees = append(worktrees, wt)
+			}
+			got, err := client.GitUpdatePlanRoute(ctx, ref, worktrees)
+			return got, true, err
+		case "inspect":
+			var req struct {
+				Preflight      GitPullPreflight `json:"preflight"`
+				Interactive    bool             `json:"interactive"`
+				ExplicitSource bool             `json:"explicitSource"`
+				Strategy       GitPullStrategy  `json:"strategy"`
+				Confirmation   *struct {
+					Strategy  GitPullStrategy  `json:"strategy"`
+					Preflight GitPullPreflight `json:"preflight"`
+				} `json:"confirmation"`
+			}
+			if err := json.Unmarshal(raw, &req); err != nil {
+				t.Fatal(err)
+			}
+			inspectReq := GitUpdatePlanInspectRequest{
+				Preflight:      req.Preflight,
+				Interactive:    req.Interactive,
+				ExplicitSource: req.ExplicitSource,
+				Strategy:       req.Strategy,
+			}
+			if req.Confirmation != nil {
+				inspectReq.Confirmation = &GitUpdatePlanConfirmation{
+					Strategy:  req.Confirmation.Strategy,
+					Preflight: req.Confirmation.Preflight,
+				}
+			}
+			got, err := client.GitUpdatePlanInspect(ctx, inspectReq)
+			return got, true, err
+		default:
+			return GitUpdatePlan{}, false, nil
+		}
+	}
+
+	testedCases := 0
+	for _, tc := range fixture.Cases {
+		got, handled, err := runCase(tc.Request)
+		if !handled {
+			continue
+		}
+		testedCases++
+		if err != nil {
+			t.Fatalf("%s: unexpected error %v", tc.Name, err)
+		}
+		if got != tc.Plan {
+			t.Fatalf("%s: got %+v, want %+v", tc.Name, got, tc.Plan)
+		}
+	}
+	if testedCases == 0 {
+		t.Fatal("tested zero route/inspect cases from fixture")
+	}
+
+	for _, tc := range fixture.Invalid {
+		_, handled, err := runCase(tc.Request)
+		if !handled {
+			continue
+		}
+		requireCode(t, err, CodeInvalidRequest)
+	}
+}
+
+func TestGitPullBranchGuardedByExpectedBranch(t *testing.T) {
+	_, mine, other := remoteWithClones(t)
+	client := NewClient()
+	ctx := testContext(t)
+	publish(t, other, "guarded.txt")
+	if err := client.GitFetch(ctx, mine, nil); err != nil {
+		t.Fatalf("GitFetch() error: %v", err)
+	}
+	if err := client.GitPullBranch(ctx, mine, GitPullFastForward, "refs/heads/main"); err != nil {
+		t.Fatalf("GitPullBranch(refs/heads/main) error: %v", err)
+	}
+	if got := runGit(t, mine, "rev-list", "--count", "main..origin/main"); got != "0" {
+		t.Fatalf("commits behind after GitPullBranch = %q, want 0", got)
+	}
+
+	publish(t, other, "moved.txt")
+	if err := client.GitFetch(ctx, mine, nil); err != nil {
+		t.Fatalf("GitFetch() error: %v", err)
+	}
+	runGit(t, mine, "checkout", "-b", "other")
+	requireCode(t, client.GitPullBranch(ctx, mine, GitPullFastForward, "refs/heads/main"), CodeInvalidRequest)
 }

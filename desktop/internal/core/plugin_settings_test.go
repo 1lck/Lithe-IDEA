@@ -132,7 +132,7 @@ func TestPluginWorkspaceConfigurationUpdatesTheSameRealSession(t *testing.T) {
 				if fields.Diagnostic == "configuration:"+wanted {
 					return
 				}
-				if event.Type == "exit" || (event.Type == "stateChanged" && event.State == "failed") {
+				if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
 					t.Fatalf("configuration peer ended before reply: %+v", event)
 				}
 			}

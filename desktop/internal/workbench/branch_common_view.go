@@ -58,7 +58,7 @@ func (a *App) drawCommonBranches(p *project, t i18n.BranchMessages, query string
 			}
 		default:
 			s := &cb.sections[i]
-			a.drawBranchNodes(p, s, key, s.nodes, 1, current)
+			a.drawBranchNodes(p, s, key, s.nodes, 1, current, nil, false)
 		}
 	}
 }
@@ -68,8 +68,8 @@ func (a *App) drawCommonBranches(p *project, t i18n.BranchMessages, query string
 // repository is on is not checked out again.
 func (a *App) drawCommonBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitReference, current bool) {
 	b, t := &a.branch, a.text.Branch
-	busy := b.busy || p.log.sync.busy
-	if menu.Item(t.NewBranchFrom(r.ShortName)).Clicked() {
+	busy := b.busy
+	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
 		ui.After(func() { a.beginCreateCommon(p, r) })
 	}
 	if !current {
@@ -100,7 +100,7 @@ func (a *App) drawBranchRollbackDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.branch.keepButton")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.branch.keepButton")).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.branch.rollbackButton")).Primary().Disabled(b.busy || !undoable).Clicked() {

@@ -99,8 +99,8 @@ func TestCommitRoundTripThroughCore(t *testing.T) {
 }
 
 // A provider configured with an http:// endpoint in the user's own Codex or Claude files
-// must work through discovery, planning, and HTTP delivery for commit messages, pull request
-// descriptions, and inline edits, while non-HTTP schemes remain rejected by Core.
+// must work through discovery, planning, and HTTP delivery for commit messages
+// and inline edits, while non-HTTP schemes remain rejected by Core.
 func TestDiscoveredHTTPProviderWorksForGeneration(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,8 +116,6 @@ func TestDiscoveredHTTPProviderWorksForGeneration(t *testing.T) {
 		switch requests {
 		case 1:
 			_, _ = io.WriteString(w, `{"output_text":"feat: allow http provider"}`)
-		case 2:
-			_, _ = io.WriteString(w, `{"output_text":"{\"title\":\"Allow HTTP provider\",\"description\":\"Summary\"}"}`)
 		default:
 			_, _ = io.WriteString(w, `{"output_text":"x := 2"}`)
 		}
@@ -159,17 +157,6 @@ func TestDiscoveredHTTPProviderWorksForGeneration(t *testing.T) {
 	message, err := client.DecodeCommitMessage(ctx, provider.Protocol, json.RawMessage(answer), false)
 	if err != nil || message != "feat: allow http provider" {
 		t.Fatalf("DecodeCommitMessage = %q, %v", message, err)
-	}
-
-	title, description, err := DraftPullRequest(ctx, client, provider, PullRequestOptionsFor(NewCommitOptions("english", false, "")), PullRequestComparison{
-		Repository:     "owner/repo",
-		Base:           "main",
-		Head:           "feat/http",
-		CommitMessages: []string{"feat: allow http provider"},
-		Files:          []PullRequestFile{{Path: "a.go", ChangeKind: "added", Diff: "+x"}},
-	})
-	if err != nil || title != "Allow HTTP provider" || description != "Summary" {
-		t.Fatalf("DraftPullRequest = %q, %q, %v", title, description, err)
 	}
 
 	inlinePlan, err := client.PlanInlineEdit(ctx, provider.inlineEdit(), InlineEditModel{ID: provider.Model, Listing: "unlisted"}, InlineEdit{

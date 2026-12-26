@@ -233,13 +233,14 @@ func windowHasReset(window agents.RateWindow, now time.Time) bool {
 	return window.ResetsAtMs > 0 && window.ResetsAtMs <= now.UnixMilli()
 }
 
-// limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
-// alerts set on it.
-func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
+// windowShare is how much of its allowance a window has used, 0 to 100, the color that share is
+// shown in, and whether the window has reset since the agent reported it: a reset window has none
+// used and is shown muted.
+func (w *window) windowShare(window agents.RateWindow, now time.Time) (used float64, tone gfx.Color, reset bool) {
 	p := &w.pal
-	reset := windowHasReset(window, now)
-	used := min(max(window.UsedPercent, 0), 100)
-	tone := p.green
+	reset = windowHasReset(window, now)
+	used = min(max(window.UsedPercent, 0), 100)
+	tone = p.green
 	switch {
 	case reset:
 		used, tone = 0, p.muted
@@ -248,6 +249,14 @@ func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
 	case used >= 70:
 		tone = p.amber
 	}
+	return used, tone, reset
+}
+
+// limitWindow is one window of an allowance: its name, the share used as a bar, the reset and the
+// alerts set on it.
+func (w *window) limitWindow(window agents.RateWindow, now time.Time) {
+	p := &w.pal
+	used, tone, reset := w.windowShare(window, now)
 	value := i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.used", map[string]string{"percent": percent(used / 100)})
 	if reset {
 		value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
@@ -518,9 +527,9 @@ const (
 	colServed
 	colEffort
 	colInput
-	colOutput
 	colCacheWrite
 	colCacheRead
+	colOutput
 	colHitRate
 	colCost
 	colFirstToken
@@ -539,28 +548,28 @@ type columnSpec struct {
 }
 
 // maxDrop is the highest drop of columnSpecs.
-const maxDrop = 6
+const maxDrop = 7
 
-// The prompt goes after the speed and before the cost: at the width a window opens with, a request
-// says what it was about and what it cost.
+// Billing columns (uncached input, cache write, cache read, output, cost) stay visible together
+// at default window widths; optional timing and secondary metadata drop first when space narrows.
 var columnSpecs = [...]columnSpec{
-	colTime:       {width: 106},
-	colAgent:      {width: 118},
-	colPrompt:     {width: 160, drop: 2},
-	colRequested:  {width: 128, drop: 5},
-	colProvider:   {width: 88, drop: 6},
-	colServed:     {width: 136},
-	colEffort:     {width: 64, drop: 5},
-	colInput:      {width: 64, end: true},
-	colOutput:     {width: 64, end: true},
-	colCacheWrite: {width: 104, end: true, drop: 4},
-	colCacheRead:  {width: 104, end: true, drop: 4},
-	colHitRate:    {width: 74, end: true, drop: 5},
-	colCost:       {width: 66, end: true, drop: 1},
-	colFirstToken: {width: 90, end: true, drop: 6},
-	colDuration:   {width: 80, end: true},
-	colSpeed:      {width: 96, end: true, drop: 3},
-	colStatus:     {width: 104},
+	colTime:       {width: 78},
+	colAgent:      {width: 86},
+	colPrompt:     {width: 144, drop: 3},
+	colRequested:  {width: 116, drop: 6},
+	colProvider:   {width: 84, drop: 7},
+	colServed:     {width: 96},
+	colEffort:     {width: 60, drop: 6},
+	colInput:      {width: 96, end: true},
+	colCacheWrite: {width: 98, end: true, drop: 1},
+	colCacheRead:  {width: 100, end: true, drop: 1},
+	colOutput:     {width: 68, end: true},
+	colHitRate:    {width: 68, end: true, drop: 5},
+	colCost:       {width: 58, end: true, drop: 1},
+	colFirstToken: {width: 84, end: true, drop: 7},
+	colDuration:   {width: 72, end: true, drop: 4},
+	colSpeed:      {width: 88, end: true, drop: 4},
+	colStatus:     {width: 70},
 }
 
 // requestColumns are the columns the table shows for the width the page has now: the window less
@@ -585,11 +594,12 @@ func requestColumnsFor(rows []agents.CallRow, room float32) []requestColumn {
 		has[colHitRate] = has[colHitRate] || row.CacheHitRate != nil
 		has[colCost] = has[colCost] || row.Cost != nil
 		has[colFirstToken] = has[colFirstToken] || call.FirstTokenMs != nil
+		has[colDuration] = has[colDuration] || call.DurationMs != nil
 		has[colSpeed] = has[colSpeed] || row.Speed != nil
 	}
 	optional := map[requestColumn]bool{
 		colPrompt: true, colRequested: true, colProvider: true, colEffort: true, colCacheWrite: true, colCacheRead: true,
-		colHitRate: true, colCost: true, colFirstToken: true, colSpeed: true,
+		colHitRate: true, colCost: true, colFirstToken: true, colDuration: true, colSpeed: true,
 	}
 	var columns []requestColumn
 	var width float32
@@ -632,7 +642,7 @@ func (w *window) columnName(column requestColumn) string {
 	case colEffort:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnEffort")
 	case colInput:
-		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnInput")
+		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnUncachedInput")
 	case colOutput:
 		return i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput")
 	case colCacheWrite:
@@ -656,14 +666,28 @@ func (w *window) columnName(column requestColumn) string {
 // requestsTable is the table of a page of requests; a click on a row opens its details.
 func (w *window) requestsTable(rows []agents.CallRow) {
 	p := &w.pal
-	columns := w.requestColumns(rows)
+	room := w.pageWidth() - 2
+	columns := requestColumnsFor(rows, room)
 	grows := growingColumn(columns)
-	w.card().Children(func() {
-		ui.Row().FillWidth().Shrink(0).PadSides(7, 0, 6, 0).Items(ui.Center).Children(func() {
+	var totalWidth float32
+	for _, column := range columns {
+		totalWidth += w.requestColumnWidth(column)
+	}
+	growsFixed := totalWidth > room ||
+		w.model.usage.requestColWidths[requestColumnKeys[grows]] > 0 ||
+		(w.colDrag.active && w.colDrag.kind == usageTableRequests && w.colDrag.key == requestColumnKeys[grows])
+
+	tableContent := func() {
+		ui.Part("header")
+		ui.Row().FillWidth().Shrink(0).Height(28).Items(ui.Center).Children(func() {
 			for _, column := range columns {
-				w.cell(column, column == grows, func() {
-					ui.Text(strings.ToUpper(w.columnName(column))).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).
+				ui.KeyInt(int(column))
+				width := w.requestColumnWidth(column)
+				title := w.columnName(column)
+				w.cellSized(column, width, column == grows && !growsFixed, func() {
+					ui.Text(strings.ToUpper(title)).FontSize(10.5).Weight(gfx.WeightSemibold).Color(p.muted).
 						Ellipsis().Shrink(1).MinWidth(0)
+					w.columnResizeHandle(usageTableRequests, requestColumnKeys[column], title, width, columnSpecs[column].width)
 				})
 			}
 		})
@@ -675,7 +699,8 @@ func (w *window) requestsTable(rows []agents.CallRow) {
 				Hover(ui.Look{}.Background(p.card2)).Pressed(ui.Look{}.Background(p.pill)).Focus(w.focusRing())
 			button.Children(func() {
 				for _, column := range columns {
-					w.cell(column, column == grows, func() { w.requestCell(column, row) })
+					width := w.requestColumnWidth(column)
+					w.cellSized(column, width, column == grows && !growsFixed, func() { w.requestCell(column, row) })
 				}
 			})
 			if button.Clicked() {
@@ -683,6 +708,19 @@ func (w *window) requestsTable(rows []agents.CallRow) {
 				ui.After(func() { w.model.usage.requests.detail = &picked })
 			}
 		}
+	}
+
+	tableHeight := float32(28) + float32(len(rows))*31
+	if totalWidth > room {
+		tableHeight += 10
+	}
+	w.card().Children(func() {
+		// Always keep the scroll container mounted with explicit height so it never collapses to
+		// zero and dragging a column past room never remounts the header or drops pointer capture.
+		ui.Part("scroll")
+		ui.Scroll().FillWidth().Height(tableHeight).Scrollbars().Children(func() {
+			ui.Column().Width(max(totalWidth, room)).Shrink(0).Children(tableContent)
+		})
 	})
 }
 
@@ -695,15 +733,16 @@ func growingColumn(columns []requestColumn) requestColumn {
 	return colStatus
 }
 
-// cell is a cell of the requests table in column: its width, padding and alignment around what
-// content declares. The growing column takes the room that is left.
-func (w *window) cell(column requestColumn, grows bool, content func()) {
+// cellSized is a cell of the requests table in column with explicit width: its padding and
+// alignment around what content declares. The growing column takes the room that is left unless
+// resized or horizontally scrolled.
+func (w *window) cellSized(column requestColumn, width float32, grows bool, content func()) {
 	spec := columnSpecs[column]
-	box := ui.Row().PadX(9).Gap(6).Items(ui.Center).MinWidth(0)
+	box := ui.Row().PadX(9).Gap(6).Items(ui.Center).MinWidth(0).FillHeight()
 	if grows {
-		box = box.Grow(1).Shrink(1).Basis(spec.width)
+		box = box.Grow(1).Shrink(1).Basis(width)
 	} else {
-		box = box.Width(spec.width).Shrink(0)
+		box = box.Width(width).Shrink(0)
 	}
 	if spec.end {
 		box = box.Justify(ui.End)
@@ -911,12 +950,15 @@ func (w *window) requestDetail(row agents.CallRow) {
 		if row.Context != nil {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.detailContext"), w.contextText(*row.Context))
 		}
-		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnInput"), call.Tokens.Input)
-		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput"), call.Tokens.Output)
-		if writes, ok := call.Tokens.CacheWrite(); ok {
+		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnUncachedInput"), call.Tokens.Input)
+		if call.Tokens.CacheWrite1h != nil && *call.Tokens.CacheWrite1h > 0 {
+			tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnCacheWrite5m"), call.Tokens.CacheWrite5m)
+			tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnCacheWrite1h"), call.Tokens.CacheWrite1h)
+		} else if writes, ok := call.Tokens.CacheWrite(); ok {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnCacheWrite"), count(writes))
 		}
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.cacheRead"), call.Tokens.CacheRead)
+		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnOutput"), call.Tokens.Output)
 		tokens(i18n.Shared(w.lang, "desktop.aiWindow.usage.reasoning"), call.Tokens.Reasoning)
 		if row.CacheHitRate != nil {
 			item(i18n.Shared(w.lang, "desktop.aiWindow.usage.columnHitRate"), percent(*row.CacheHitRate))
@@ -1056,11 +1098,11 @@ func (w *window) usageSessionsTab() {
 			}
 		}
 	})
-	if shown < len(s.rows) {
+	if shown < len(s.rows) || len(s.rows) < s.total {
 		ui.Row().FillWidth().Justify(ui.Center).Children(func() {
 			ui.Part("more")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, false) {
-				ui.After(func() { s.shown += usageSessionsShown })
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.showMore"), gfx.Icon{}, buttonAction, s.loading) {
+				ui.After(w.model.loadMoreUsageSessions)
 			}
 		})
 	}

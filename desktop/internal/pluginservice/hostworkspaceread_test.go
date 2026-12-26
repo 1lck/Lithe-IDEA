@@ -101,14 +101,14 @@ func TestWorkspaceReadsUseCoreAndPreservePublicResourceEnvelopes(t *testing.T) {
 	}
 	for _, test := range []struct{ method, path, extra, code string }{
 		{"readFile", "missing", "", CodeNotFound},
-		{"readFile", "../outside", "", codeInvalidParams},
-		{"readFile", "a.txt", `"maximumBytes":131073`, codeInvalidParams},
+		{"readFile", "../outside", "", CodeInvalidParams},
+		{"readFile", "a.txt", `"maximumBytes":131073`, CodeInvalidParams},
 	} {
 		if _, refusal := call("a", test.method, test.path, test.extra); refusal == nil || refusal.Code != test.code {
 			t.Fatalf("%+v = %+v", test, refusal)
 		}
 	}
-	if _, refusal := call("b", "readFile", "a.txt", ""); refusal == nil || refusal.Code != codeInvalidParams {
+	if _, refusal := call("b", "readFile", "a.txt", ""); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("another plugin's root = %+v", refusal)
 	}
 	service.Contexts.Close(workspace.Path)
@@ -120,13 +120,14 @@ func TestWorkspaceReadsUseCoreAndPreservePublicResourceEnvelopes(t *testing.T) {
 func TestWorkspaceReadsAreAdvertisedOnlyWithAnAttachedReadHost(t *testing.T) {
 	service := openHostService(t)
 	methods := []string{methodWorkspaceReadDirectory, methodWorkspaceStat, methodWorkspaceReadFile, methodWorkspaceFindFiles, methodWorkspaceFindText, methodWorkspaceWatch}
-	if grants := pluginhost.GrantServices(methods, service.HostServices); len(grants) != 0 {
+	catalog := hostAPICatalog(t)
+	if grants := pluginhost.GrantServices(methods, catalog, service.HostServices); len(grants) != 0 {
 		t.Fatalf("windowless grants = %v", grants)
 	}
 	if err := service.AttachWorkbench(diskReadWorkbench{&fakeWorkbench{}, core.NewClient()}); err != nil {
 		t.Fatal(err)
 	}
-	if grants := pluginhost.GrantServices(methods, service.HostServices); len(grants) != len(methods) {
+	if grants := pluginhost.GrantServices(methods, catalog, service.HostServices); len(grants) != len(methods) {
 		t.Fatalf("attached grants = %v", grants)
 	}
 }

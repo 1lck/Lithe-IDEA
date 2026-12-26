@@ -587,3 +587,30 @@ func TestRestoreThatLeavesTheFollowingAloneSaysOnlyThatItRestored(t *testing.T) 
 		t.Fatal("the toast of a restore that left the following alone is wrong")
 	}
 }
+
+// The bin at the end of a set's row removes the set without opening its editor, once the user
+// confirms in its place.
+func TestAnInstructionSetIsRemovedFromItsRow(t *testing.T) {
+	w, driver, source, _ := libraryWindow(t, libraryInstructions)
+	l := &w.model.library
+	bin := i18n.SharedFormat(i18n.English, "desktop.aiWindow.library.instructions.removeNamedSet", map[string]string{"name": "Reviews"})
+	remove := i18n.Shared(i18n.English, "desktop.aiWindow.library.remove")
+	sets := len(l.draft.sets)
+
+	clickNamed(t, driver, bin)
+	if len(l.draft.sets) != sets || l.openSet != "" {
+		t.Fatalf("the bin removed the set or opened it: %d sets, open %q", len(l.draft.sets), l.openSet)
+	}
+	clickNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.cancel"))
+	if hasHit(driver, remove) || len(l.draft.sets) != sets {
+		t.Fatal("Cancel did not take the question away")
+	}
+	clickNamed(t, driver, bin)
+	clickNamed(t, driver, remove)
+	if len(l.draft.sets) != sets-1 || hasHit(driver, bin) {
+		t.Fatalf("%d sets after removing one of %d", len(l.draft.sets), sets)
+	}
+	if len(source.saves) != 0 || !l.dirty() {
+		t.Fatal("removing a set wrote it before the user saved the page")
+	}
+}

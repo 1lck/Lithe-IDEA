@@ -319,6 +319,17 @@ func TestVisualUsage(t *testing.T) {
 				settle(t, w.model)
 				shoot(t, session, out, "after-usage-currency-menu"+suffix)
 			})
+			t.Run("usage-gateway-menu"+suffix, func(t *testing.T) {
+				w, session, _ := openUsageSession(t, language, theme == "dark")
+				richUsage(w.model)
+				w.model.pricing.settings.Gateways = []string{"openrouter"}
+				settle(t, w.model)
+				// The providers' menu is open, with its gateways under the providers.
+				w.controls.menu = menuProviders
+				w.model.loadOptions()
+				settle(t, w.model)
+				shoot(t, session, out, "after-usage-gateway-menu"+suffix)
+			})
 		}
 	}
 }

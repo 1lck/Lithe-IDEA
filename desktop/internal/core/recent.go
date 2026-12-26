@@ -40,17 +40,16 @@ type RecentRemoteProject struct {
 type recentKind string
 
 const (
-	recentRecord        recentKind = "record"
-	recentRemove        recentKind = "remove"
-	recentTogglePinned  recentKind = "togglePinned"
-	recentSetPinned     recentKind = "setPinned"
-	recentImport        recentKind = "import"
-	recentNormalize     recentKind = "normalize"
-	recentRecordRemote  recentKind = "recordRemote"
-	recentSetTags       recentKind = "setTags"
-	recentFilter        recentKind = "filter"
-	recentImportEntries recentKind = "importEntries"
-	recentEdit          recentKind = "edit"
+	recentRecord       recentKind = "record"
+	recentRemove       recentKind = "remove"
+	recentTogglePinned recentKind = "togglePinned"
+	recentSetPinned    recentKind = "setPinned"
+	recentImport       recentKind = "import"
+	recentNormalize    recentKind = "normalize"
+	recentRecordRemote recentKind = "recordRemote"
+	recentSetTags      recentKind = "setTags"
+	recentFilter       recentKind = "filter"
+	recentEdit         recentKind = "edit"
 )
 
 // EditRecentProjects applies a batch of plugin operations (upsert, remove,
@@ -83,11 +82,6 @@ func FilterRecent(query, tag string) RecentAction {
 	return RecentAction{kind: recentFilter, query: query, tag: tag}
 }
 
-// ImportRecentEntries merges dated entries from an older Lithe client.
-func ImportRecentEntries(entries []RecentProject) RecentAction {
-	return RecentAction{kind: recentImportEntries, imported: slices.Clone(entries)}
-}
-
 // RecentAction is a history mutation or a filter request. Use a constructor to build it.
 type RecentAction struct {
 	kind           recentKind
@@ -99,7 +93,6 @@ type RecentAction struct {
 	expectedTags   *[]string
 	query          string
 	tag            string
-	imported       []RecentProject
 	pinned         bool
 	editOperations json.RawMessage
 }
@@ -203,11 +196,6 @@ func (a RecentAction) MarshalJSON() ([]byte, error) {
 			Query string     `json:"query"`
 			Tag   string     `json:"tag"`
 		}{a.kind, a.query, a.tag})
-	case recentImportEntries:
-		return json.Marshal(struct {
-			Kind    recentKind      `json:"kind"`
-			Entries []RecentProject `json:"entries"`
-		}{a.kind, nonNil(a.imported)})
 	case recentEdit:
 		return json.Marshal(struct {
 			Kind       recentKind      `json:"kind"`

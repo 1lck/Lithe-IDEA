@@ -4,7 +4,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -61,5 +63,51 @@ func TestUnregisteringPluginReleasesNewDefault(t *testing.T) {
 	SetPluginActions(nil)
 	if got := o.WorkbenchAction(f12); got != Declaration {
 		t.Fatalf("F12 after unregistering the plugin = %s", got)
+	}
+}
+
+func TestBuiltinKeymapsUseBindableCatalogKeys(t *testing.T) {
+	for _, platform := range []string{"macos", "windows", "linux"} {
+		for _, id := range []string{"builtin:idea", "builtin:vscode"} {
+			t.Run(platform+"/"+id, func(t *testing.T) {
+				result, err := core.NewClient().ReduceKeymapSchemes(t.Context(), core.KeymapSchemeRequest{Platform: platform, Operation: "select", ID: id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				keys := Overrides(result.Bindings)
+				for action, bindings := range keys {
+					if _, ok := Find(action); !ok {
+						t.Errorf("unknown action %s", action)
+					}
+					for _, raw := range bindings {
+						if _, ok := Decode(raw); !ok {
+							t.Errorf("%s cannot bind %q", action, raw)
+						}
+					}
+				}
+				if platform != core.KeymapPlatform() {
+					return
+				}
+				seen := map[keymap.Chord]string{}
+				for _, action := range Catalog {
+					for _, key := range keys.Effective(action) {
+						if other, ok := seen[key]; ok {
+							t.Errorf("%s and %s share %s", action.ID, other, Encode(key))
+						}
+						seen[key] = action.ID
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestClaimedByActiveActionMatchesCanonicalAndLegacySpace(t *testing.T) {
+	space := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+	for _, encoded := range []string{"ctrl+alt+space", "ctrl+alt+ "} {
+		o := Overrides{"settings.open": {encoded}}
+		if !o.claimedByActiveAction(space) {
+			t.Fatalf("claimedByActiveAction missed %q", encoded)
+		}
 	}
 }

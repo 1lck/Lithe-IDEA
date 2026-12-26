@@ -19,7 +19,7 @@ func (a *App) debugExceptionInfo(p *project) {
 		return
 	}
 	ui.Row().FillWidth().Height(panelHeaderHeight).Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
-		if ui.Button(i18n.Shared(a.language(), "desktop.debug.exceptionInfo")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(a.language(), "desktop.debug.exceptionInfo")).Outline().Disabled(d.exceptionLoading).Clicked() && !d.exceptionLoading {
 			ui.After(func() { a.requestExceptionInfo(p) })
 		}
 	})
@@ -48,18 +48,23 @@ func (a *App) debugExceptionInfo(p *project) {
 
 // requestExceptionInfo asks the adapter for the exception the paused thread stopped on.
 func (a *App) requestExceptionInfo(p *project) {
-	if p == nil || p.debug.activeSession() == nil || p.debug.pausedThread == nil {
+	if p == nil || p.debug.activeSession() == nil || p.debug.pausedThread == nil || p.debug.exceptionLoading {
 		return
 	}
 	thread := *p.debug.pausedThread
+	p.debug.exceptionLoading = true
 	a.debugOperation(p, "exceptionInfo", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {
 		return a.kernel.InspectDebug(ctx, core.DebugInspectRequest{
 			SessionID: session.id, OperationID: operationID, Kind: "exceptionInfo", ThreadID: &thread,
 		})
 	}, debugOperationHandlers{done: func(a *App, result core.DebugOperationResult) {
+		p.debug.exceptionLoading = false
 		if result.Kind != "exceptionInfo" || result.ExceptionInfo == nil {
 			return
 		}
 		p.debug.exception = result.ExceptionInfo
+	}, failed: func(_ *App, message string, _ bool) {
+		p.debug.exceptionLoading = false
+		p.debug.vars.failure = message
 	}})
 }

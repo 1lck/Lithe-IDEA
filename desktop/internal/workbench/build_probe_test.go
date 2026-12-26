@@ -63,14 +63,40 @@ func maybeRunBuildProbeHelper() bool {
 	return true
 }
 
+// unixProbeTool is the helper of maybeRunBuildProbeHelper as a script.
+const unixProbeTool = `#!/bin/sh
+IFS= read -r mode < "$0.probe" || exit 3
+if [ "$1" = "--require-env" ]; then
+	key=${2%%=*}
+	want=${2#*=}
+	eval "got=\${$key}"
+	if [ "$got" != "$want" ]; then
+		echo "missing env $key=$want (got $got)" >&2
+		exit 4
+	fi
+fi
+case "$mode" in
+ok:*) echo "${mode#ok:}" ;;
+fail:*) echo "${mode#fail:}" >&2; exit 2 ;;
+hang:*) echo started > "${mode#hang:}"; exec sleep 30 ;;
+*) echo "unknown probe mode $mode" >&2; exit 3 ;;
+esac
+`
+
+// writeProbeTool installs a build tool whose version probe behaves as mode says. Unix tools are
+// scripts, because these tests shorten the probe's timeout: macOS validates the whole test binary
+// again on the first launch after any hard link to it is removed, as an earlier test's cleanup
+// does, and that takes seconds for hundreds of megabytes. Windows has no such script an
+// executable lookup accepts under the .exe name, and starts the test binary itself.
 func writeProbeTool(t *testing.T, dir, name, mode string) string {
 	t.Helper()
-	exeName := name
+	dest := filepath.Join(dir, name)
 	if runtime.GOOS == "windows" {
-		exeName += ".exe"
+		dest += ".exe"
+		copyTestBinary(t, dest)
+	} else if err := os.WriteFile(dest, []byte(unixProbeTool), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	dest := filepath.Join(dir, exeName)
-	copyTestBinary(t, dest)
 	if err := os.WriteFile(probeSidecarPath(dest), []byte(mode+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +199,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -248,7 +274,7 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 				return core.ToolchainSelection{}, fmt.Errorf("unexpected tool %q", tool)
 			}
 		}
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -262,7 +288,8 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 
 	t.Run("hanging projectFile falls back to command", func(t *testing.T) {
 		workspace := t.TempDir()
-		writeProbeTool(t, workspace, "wrapperw", "hang:"+filepath.Join(workspace, "hung"))
+		hung := filepath.Join(workspace, "hung")
+		writeProbeTool(t, workspace, "wrapperw", "hang:"+hung)
 		bin := t.TempDir()
 		good := writeProbeTool(t, bin, "tool-good", "ok:Version 2.0.0")
 		t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
@@ -284,12 +311,15 @@ func TestResolveBuildExecutableFallsBackAcrossAutomaticCandidates(t *testing.T) 
 		}}
 		h := newHarness(t, kernel)
 		h.open(workspace)
-		exec, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build)
+		exec, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if filepath.Clean(exec.Executable) != filepath.Clean(good) {
 			t.Fatalf("executable = %q, want %q", exec.Executable, good)
+		}
+		if _, err := os.Stat(hung); err != nil {
+			t.Fatalf("the hanging wrapper was never started: %v", err)
 		}
 	})
 }
@@ -319,7 +349,7 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		}}
 		h := newHarness(t, kernel)
 		h.open(t.TempDir())
-		if _, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build); err == nil {
+		if _, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, h.app.text.Build, nil); err == nil {
 			t.Fatal("explicit setting fell back to command after probe failure")
 		}
 	})
@@ -346,10 +376,10 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		h.app.toolchainResolve = func(context.Context, string, string, string, string) (core.ToolchainSelection, error) {
 			return core.ToolchainSelection{Executable: pinned, Layer: "pinned", Version: "1.0.0"}, nil
 		}
-		_, err := h.app.resolveBuildExecutable(t.Context(), h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
+		_, err := h.app.resolveBuildExecutableWithTools(t.Context(), h.app.kernel, h.app.project, buildInstance{BuildInstance: core.BuildInstance{Root: "."}}, i18n.BuildMessages{
 			ExecutableMissing: "missing",
 			VersionTooOld:     func(want, got string) string { return "too old: " + got + " < " + want },
-		})
+		}, nil)
 		if err == nil || !strings.Contains(err.Error(), "too old") {
 			t.Fatalf("err = %v, want too-old error without fallback", err)
 		}

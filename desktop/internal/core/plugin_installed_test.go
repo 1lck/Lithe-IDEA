@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ func TestInstalledPluginVersionSelectionMatchesSharedCoreFixture(t *testing.T) {
 			IncludeDisabled bool                       `json:"includeDisabled"`
 			Selected        []int                      `json:"selected"`
 			Rejected        []InstalledPluginRejection `json:"rejected"`
+			Unmet           []UnmetDependencyRecord    `json:"unmetDependencies"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(data, &fixture); err != nil {
@@ -39,6 +41,9 @@ func TestInstalledPluginVersionSelectionMatchesSharedCoreFixture(t *testing.T) {
 			}
 			if !reflect.DeepEqual(result.Selected, test.Selected) || !reflect.DeepEqual(result.Rejected, test.Rejected) || result.MaximumEntries <= 0 {
 				t.Fatalf("installed selection differs from Core fixture: %+v", result)
+			}
+			if !slices.Equal(result.Unmet, test.Unmet) {
+				t.Fatalf("unmet dependencies = %+v, want %+v", result.Unmet, test.Unmet)
 			}
 		})
 	}

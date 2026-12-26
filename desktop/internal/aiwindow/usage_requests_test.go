@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -229,24 +230,40 @@ func TestUsageCostCardSaysWhenNothingIsUnpriced(t *testing.T) {
 	}
 }
 
-// The reasoning card is only there when Core reports reasoning tokens, and says their share of the
-// output.
-func TestUsageReasoningCardIsThereOnlyWithData(t *testing.T) {
+// The reasoning line of the requests card is only there when Core reports reasoning tokens, and
+// says their share of the output.
+func TestUsageReasoningLineIsThereOnlyWithData(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageUsage)
 	w := &window{model: m, lang: i18n.English}
-	if _, ok := w.reasoningCard(&m.usage.overview); ok {
-		t.Fatal("a reasoning card without reasoning tokens")
+	label := i18n.Shared(w.lang, "desktop.aiWindow.usage.reasoning")
+	hasReasoning := func(card statCard) string {
+		for _, line := range card.lines {
+			if strings.HasPrefix(line.text, label+" ") {
+				return line.text
+			}
+		}
+		return ""
+	}
+	if line := hasReasoning(w.requestsStatCard(&m.usage.overview)); line != "" {
+		t.Fatalf("a reasoning line without reasoning tokens: %q", line)
 	}
 	withoutPrice(source)
 	m.refresh()
 	settle(t, m)
-	card, ok := w.reasoningCard(&m.usage.overview)
-	if !ok || card.value == "" {
-		t.Fatalf("reasoning card = %+v, %v", card, ok)
+	card := w.requestsStatCard(&m.usage.overview)
+	o := &m.usage.overview
+	if o.totals.reasoning == 0 {
+		t.Fatal("no reasoning tokens in the fixture")
 	}
-	if o := m.usage.overview; o.totals.reasoning == 0 || card.value != compact(o.totals.reasoning) {
-		t.Fatalf("reasoning %d shown as %q", o.totals.reasoning, card.value)
+	line := hasReasoning(card)
+	if !strings.HasPrefix(line, label+" "+compact(o.totals.reasoning)) {
+		t.Fatalf("reasoning line = %q, want %s %s", line, label, compact(o.totals.reasoning))
+	}
+	if !strings.Contains(line, i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.cardReasoningSub", map[string]string{
+		"rate": percent(min(float64(o.totals.reasoning)/float64(o.totals.output), 1)),
+	})) {
+		t.Fatalf("reasoning line = %q, want its share of the output", line)
 	}
 }
 

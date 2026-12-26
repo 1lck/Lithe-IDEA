@@ -4,18 +4,23 @@
   "group": "诊断与日志",
   "capability": "按会话、级别、时间和表达式筛选日志，并导出脱敏的诊断快照压缩包。",
   "owner": "Diagnostics",
-  "verification": "在日志窗口筛选多会话记录，打开诊断导出并选择会话范围、当前筛选和环境摘要；预览后追加日志，检查导出仍是该快照，取消或完成后暂存目录被清理，压缩包包含清单与采集状态。",
+  "verification": "在日志窗口筛选多会话记录，打开诊断导出并选择会话范围、当前筛选和环境摘要；预览后追加日志，检查导出仍是该快照，取消或完成后暂存目录被清理，压缩包包含清单与采集状态；选择保存位置、打包导出或日志目录忙碌时，导出弹窗控件保持原生禁用语义且不可关闭；2026-12-19 补齐 confirmExport / exportTo 的 exportBusy() 忙碌守卫（覆盖 m.busy 与 e.choosing 及保存对话框返回期间变为忙碌的场景），通过 logwindow -race / -tags dev 回归测试与稳定性检查，Windows 与 Linux 原生桌面实机待补验。",
   "notes": "导出范围受文件数和保留预算限制，遗漏或采集失败写入采集状态；快照预览超过五分钟会重新采集。暂存目录位于用户缓存。详细诊断开启十五分钟后自动关闭。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/logwindow/export.go",
+      "desktop/internal/logwindow/exportsheet.go",
+      "desktop/internal/logwindow/toolbar.go",
+      "desktop/internal/logwindow/window.go",
       "desktop/internal/logwindow/model.go",
       "desktop/internal/logstore/collect.go",
       "desktop/internal/logstore/store.go",
       "desktop/internal/core/log_waker.go",
       "desktop/internal/logwindow/export_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_visual_test.go",
       "desktop/internal/logstore/dir_darwin.go"
     ]
   },
@@ -24,11 +29,16 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/logwindow/export.go",
+      "desktop/internal/logwindow/exportsheet.go",
+      "desktop/internal/logwindow/toolbar.go",
+      "desktop/internal/logwindow/window.go",
       "desktop/internal/logwindow/model.go",
       "desktop/internal/logstore/collect.go",
       "desktop/internal/logstore/store.go",
       "desktop/internal/core/log_waker.go",
       "desktop/internal/logwindow/export_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_visual_test.go",
       "desktop/internal/logstore/dir_windows.go"
     ]
   },
@@ -37,11 +47,16 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/logwindow/export.go",
+      "desktop/internal/logwindow/exportsheet.go",
+      "desktop/internal/logwindow/toolbar.go",
+      "desktop/internal/logwindow/window.go",
       "desktop/internal/logwindow/model.go",
       "desktop/internal/logstore/collect.go",
       "desktop/internal/logstore/store.go",
       "desktop/internal/core/log_waker.go",
       "desktop/internal/logwindow/export_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_test.go",
+      "desktop/internal/logwindow/export_disabled_inputs_visual_test.go",
       "desktop/internal/logstore/dir_other.go"
     ]
   },

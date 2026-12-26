@@ -58,6 +58,7 @@ func TestEditorGutterTogglesBreakpointsAndShowsThePausedLine(t *testing.T) {
 	h.app.post(func(a *App) {
 		p.debug.state = "paused"
 		p.debug.frames = []core.DebugStackFrame{{Name: "main", SourcePath: source, Line: 4}}
+		p.cacheDebugExecutionPath()
 	})
 	h.settle()
 	if d.debugGutter.execution != 3 {

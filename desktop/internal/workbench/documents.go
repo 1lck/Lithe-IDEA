@@ -209,6 +209,9 @@ type documentLocation struct {
 	line      int
 	column    int
 	columnSet bool
+	scrollX   float32
+	scrollY   float32
+	scrollSet bool
 	// group is the editor group the file opens in when it is still there; "" opens it
 	// where files open (placeEditorMember). A restored session sets it (editor_session.go).
 	group string
@@ -231,6 +234,10 @@ type documentSet struct {
 	// openingTreeFocus marks previews that must not move keyboard focus when their read
 	// completes. An explicit open replaces this intent even while the read is in flight.
 	openingTreeFocus map[string]gfx.ID
+	// openingOptions holds per-path overrides for an automatic background open (such as quiet
+	// missing-file handling and stale-open cancellation when stepping in the debugger). An
+	// explicit open clears the entry so user clicks always complete.
+	openingOptions map[string]documentOpenOptions
 	// openWaiters are the callers that wait for a file being read to become a tab, or to fail.
 	openWaiters map[string][]func(*document, error)
 	// locations hold the latest requested position while a document opens.
@@ -309,9 +316,24 @@ func (a *App) openFile(p *project, path string) {
 	a.openFileWithTreeFocus(p, path, gfx.ID{})
 }
 
+// documentOpenOptions customizes an internal background file open. The zero value is a normal
+// user-initiated open.
+type documentOpenOptions struct {
+	quietMissing bool
+	stale        func() bool
+}
+
 // A single tree click previews a file while the row keeps Copy/Delete and arrow
 // keys. Enter, double-click and other open actions still give the editor focus.
 func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
+	// Explicit navigation wins over any pending debugger follow, even before this read finishes.
+	if path != "" {
+		p.debug.revealSeq++
+	}
+	a.openFileWithOptions(p, path, treeFocus, documentOpenOptions{})
+}
+
+func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opts documentOpenOptions) {
 	if path == "" {
 		return
 	}
@@ -363,7 +385,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		}
 		p.docs.openingTreeFocus[path] = treeFocus
 	}
+	hasOpts := opts.quietMissing || opts.stale != nil
 	if p.docs.opening[path] {
+		if !hasOpts {
+			// An explicit user open upgrades any in-flight automatic open of the same file.
+			delete(p.docs.openingOptions, path)
+		} else if _, automated := p.docs.openingOptions[path]; automated {
+			p.docs.openingOptions[path] = opts
+		}
 		if p.docs.openingWantsTab == nil {
 			p.docs.openingWantsTab = map[string]bool{}
 		}
@@ -374,6 +403,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 		p.docs.opening = map[string]bool{}
 	}
 	p.docs.opening[path] = true
+	if hasOpts {
+		if p.docs.openingOptions == nil {
+			p.docs.openingOptions = make(map[string]documentOpenOptions)
+		}
+		p.docs.openingOptions[path] = opts
+	} else {
+		delete(p.docs.openingOptions, path)
+	}
 	registry := a.syntaxRegistry()
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
@@ -426,8 +463,14 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 			delete(p.docs.openingWantsTab, path)
 			preview := !p.docs.openingTreeFocus[path].IsZero()
 			delete(p.docs.openingTreeFocus, path)
+			opts := p.docs.openingOptions[path]
+			delete(p.docs.openingOptions, path)
 			location := p.docs.locations[path]
 			delete(p.docs.locations, path)
+			if opts.stale != nil && opts.stale() {
+				a.openFinished(p, path, context.Canceled)
+				return
+			}
 			defer a.openFinished(p, path, err)
 			if errors.Is(err, errNotText) && !p.standalone && !remote {
 				// A binary file opens in the hex viewer rather than not at all. The viewer reads
@@ -436,6 +479,10 @@ func (a *App) openFileWithTreeFocus(p *project, path string, treeFocus gfx.ID) {
 				return
 			}
 			if err != nil {
+				// log-exempt: 预期的缺失：调试器自动跟随的栈帧源文件在本地不存在（如标准库、内置模块或外部构建路径）。
+				if opts.quietMissing && errors.Is(err, fs.ErrNotExist) {
+					return
+				}
 				a.emit(documentFailedLevel, documentEventOpenFailed, documentOpenFields(err))
 				a.notifyError(a.text.Editor.OpenFailed(name, a.documentReason(err)))
 				return
@@ -478,6 +525,9 @@ func (a *App) applyDocumentLocation(d *document, location documentLocation) {
 		d.view.GoToNavigation(location.line-1, location.column, false)
 	} else if location.line > 0 {
 		d.view.GoToLine(location.line)
+	}
+	if location.scrollSet {
+		d.view.SetScrollOffset(location.scrollX, location.scrollY)
 	}
 }
 
@@ -535,8 +585,7 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 	path = filepath.Clean(path)
 	a.recordNavigationJump(p, path, line, column)
 	if d := p.docs.byPath(path); d != nil {
-		a.selectDocument(p, d.id)
-		d.view.GoToNavigation(line, column, false)
+		a.selectDocumentAtPosition(p, d, path, line, column)
 		return
 	}
 	if p.docs.locations == nil {
@@ -544,6 +593,16 @@ func (a *App) openFileAtPosition(p *project, path string, line, column int) {
 	}
 	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
 	a.openFile(p, path)
+}
+
+// selectDocumentAtPosition remembers the spelling already matched by byPath (including
+// Windows 8.3 names), so the debugger need not repeat that lookup on each paint.
+func (a *App) selectDocumentAtPosition(p *project, d *document, path string, line, column int) {
+	if path != d.path && (path == p.debug.executionPath || path == p.debug.executionAlias) {
+		p.debug.executionAlias = d.path
+	}
+	a.selectDocument(p, d.id)
+	d.view.GoToNavigation(line, column, false)
 }
 
 // openFileAtPositionInRightSplit opens path at a zero-based LSP line and UTF-16 column in
@@ -593,39 +652,15 @@ func classifiedDocument(data []byte, err error) ([]byte, error) {
 	return data, nil
 }
 
+// documentLogError is err without the file paths its wrappers name, before it enters a log.
+func documentLogError(err error) error { return core.PathlessError(err) }
+
 // documentOpenFields are the fields of editor.document.open_failed: the error, and the
 // catalog's token for why the file was not opened.
 func documentOpenFields(err error) map[string]any {
 	fields := core.LogErrorFields(documentLogError(err))
 	fields["reason"] = documentOpenReason(err)
 	return fields
-}
-
-// documentLogError removes filesystem path wrappers before an error enters a log.
-// Joined failures retain their underlying errors, including any cleanup failure.
-func documentLogError(err error) error {
-	switch e := err.(type) {
-	case *os.PathError:
-		return documentLogError(e.Err)
-	case *os.LinkError:
-		return documentLogError(e.Err)
-	case interface{ Unwrap() []error }:
-		parts := e.Unwrap()
-		clean := make([]error, 0, len(parts))
-		for _, part := range parts {
-			if part != nil {
-				clean = append(clean, documentLogError(part))
-			}
-		}
-		if len(clean) > 0 {
-			return errors.Join(clean...)
-		}
-	case interface{ Unwrap() error }:
-		if cause := e.Unwrap(); cause != nil {
-			return documentLogError(cause)
-		}
-	}
-	return err
 }
 
 // documentOpenReason is the token for why a file could not be opened.
@@ -765,6 +800,7 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 	if !virtual {
 		a.noteRecentFile(p, d, "opened")
 	}
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // placeEditorMember opens member, a file's, a Diff tab's, a viewer tab's or the LSP Logs tab's,
@@ -895,6 +931,7 @@ func (a *App) selectDocument(p *project, id int) {
 	if g.Selected != member && !a.reduceTerminals(p, p.terms.bench, core.ActivateEditor(g.ID, member)) {
 		return
 	}
+	p.debug.revealSeq++
 	p.docs.group = g.ID
 	a.focusDocument(id)
 	p.touchDocument(id)
@@ -1294,6 +1331,9 @@ func (a *App) closeDocument(p *project, id int) {
 // removeDocument takes a tab away without asking about its text. The caller has saved it or
 // decided that it is going away: deleting its file, for one.
 func (a *App) removeDocument(p *project, d *document) {
+	if s := a.markdownEditing; s != nil && s.doc == d {
+		a.markdownEditing = nil
+	}
 	if a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}
@@ -1307,7 +1347,13 @@ func (a *App) removeDocument(p *project, d *document) {
 	if g == nil {
 		// A document without a tab is released with nothing to close, once it is saved.
 		if d.tabless && !d.dirty() {
+			d.gutter.cancelPending()
+			d.cancelEditorActions()
+			a.invalidateEditorActions(d)
 			d.folds.release(a)
+			if d.markdown != nil {
+				d.markdown.cancelImages()
+			}
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1324,7 +1370,13 @@ func (a *App) removeDocument(p *project, d *document) {
 	if !a.reduceTerminals(p, p.terms.bench, core.CloseEditor(group, member, emptyPolicy(group), core.SelectAdjacent)) {
 		return
 	}
+	d.gutter.cancelPending()
+	d.cancelEditorActions()
+	a.invalidateEditorActions(d)
 	d.folds.release(a)
+	if d.markdown != nil {
+		d.markdown.cancelImages()
+	}
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)
@@ -1336,6 +1388,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	a.releaseFileMenuDiffDocument(p, d.id)
 	a.focusSelected(p, group)
 	d.abortPendingChecks()
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // Once the document is removed, a queued or in-flight disk check can no
@@ -1431,6 +1484,15 @@ func (a *App) closeDocuments(p *project) {
 		watch.close()
 	}
 	for _, d := range p.docs.list {
+		a.closePreviewsOfDocument(d)
+		if d.markdown != nil {
+			d.markdown.cancelImages()
+		}
+		d.gutter.cancelPending()
+		d.cancelEditorActions()
+		a.invalidateEditorActions(d)
+		d.folds.release(a)
+		a.semanticTokensDropped(d)
 		a.flushCheckpoint(p, d, false)
 		d.find.dispose()
 		d.cancelAutoSave()
@@ -1438,6 +1500,7 @@ func (a *App) closeDocuments(p *project) {
 		a.clearDocumentInlayHints(d)
 		a.clearDocumentDocComments(d)
 		d.closeEditorView()
+		d.abortPendingChecks()
 	}
 	p.docs = documentSet{}
 }
@@ -1446,12 +1509,12 @@ func (a *App) closeDocuments(p *project) {
 // with the terminal's caret and selection colors. The minimap's button is a quiet button on
 // the panel's ground.
 func (a *App) editorLook() editorview.Look {
-	terminal := a.terminalLook()
+	terminal := bootstrapTerminalLook(a.colors)
 	line := a.colors.Hover
 	line.Alpha *= 0.6
 	bar := a.colors.Subtle
 	bar.Alpha *= 0.45
-	return editorview.Look{
+	look := editorview.Look{
 		Dark:         a.colors.Dark,
 		Background:   a.colors.Editor,
 		Foreground:   a.colors.Text,
@@ -1473,6 +1536,21 @@ func (a *App) editorLook() editorview.Look {
 		Breakpoint: a.theme.Danger,
 		LogPoint:   a.colors.Warning,
 	}
+	if s := a.themes.rendered; s != nil {
+		look.Syntax = s.Syntax
+		// Only implicit surfaces let the wallpaper through. An inherited
+		// background or a saved picker value is as explicit as the leaf's.
+		origin := s.Slot.Origins["editor.background"]
+		if !a.backdropShown() || origin == "theme" || origin == "inherited" || origin == "global" || origin == "scoped" {
+			look.Background = s.Color("editor.background", look.Background)
+		}
+		look.Foreground = s.Color("editor.foreground", look.Foreground)
+		look.CurrentLine = s.Color("editor.currentLine", look.CurrentLine)
+		look.Scrollbar = s.Color("editor.scrollbar", look.Scrollbar)
+		look.Caret = s.Color("editor.cursor", look.Caret)
+		look.Selection = s.Color("editor.selection", look.Selection)
+	}
+	return look
 }
 
 // editorMessages is the words the editors give assistive technology for their parts.

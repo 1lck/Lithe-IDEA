@@ -82,7 +82,7 @@ func (a *App) documentEdited(p *project, d *document, edit editorview.Edit) {
 	a.checkpointDocument(p, d)
 	a.markRecentlyEdited(p, d)
 	if a.project == p && !d.virtual {
-		if p.search.watchAttached && strings.TrimSpace(p.search.want.text) != "" {
+		if (p.search.watchAttached || p.search.want.openFiles) && strings.TrimSpace(p.search.want.text) != "" {
 			query := p.search.want
 			p.search.want = searchQuery{}
 			a.updateProjectSearch(p, query)
@@ -163,8 +163,9 @@ func (a *App) startDocumentSync(p *project, d *document) {
 					uri = identity
 				}
 			}
+			ctxErr := ctx.Err()
 			return func(a *App) {
-				a.finishDocumentOpen(p, d, server, pluginID, generation, revision, uri, err, ctx.Err())
+				a.finishDocumentOpen(p, d, server, pluginID, generation, revision, uri, err, ctxErr)
 			}
 		})
 		return
@@ -183,8 +184,9 @@ func (a *App) startDocumentSync(p *project, d *document) {
 	s.running = true
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Change(ctx, uri, changes)
+		ctxErr := ctx.Err()
 		return func(a *App) {
-			a.finishDocumentChange(p, d, generation, revision, err, ctx.Err())
+			a.finishDocumentChange(p, d, generation, revision, err, ctxErr)
 		}
 	})
 }
@@ -206,6 +208,8 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 	if err != nil {
 		a.reportDocumentSyncFailure("plugin_document_open", ctxErr, err)
 		s.reset()
+		a.failRefactorMenuSync(d)
+		a.failPreCommitSync(d)
 		return
 	}
 	s.opened, s.uri, s.pluginID = true, uri, pluginID
@@ -217,6 +221,9 @@ func (a *App) finishDocumentOpen(p *project, d *document, server *pluginServer, 
 		a.startDocumentSync(p, d)
 	}
 	a.resumeDeferredSemantics()
+	if a.semanticDocumentReady(d) {
+		a.resumePreCommitSync(d)
+	}
 }
 
 // closeLateDocument closes a document whose Open finished after the editor or
@@ -228,9 +235,10 @@ func (a *App) closeLateDocument(server *pluginServer, uri string) {
 	}
 	a.background(nil, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Close(ctx, uri)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_close_late", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_close_late", ctxErr, err)
 			}
 		}
 	})
@@ -250,12 +258,17 @@ func (a *App) finishDocumentChange(p *project, d *document, generation uint64, r
 	if err != nil {
 		a.reportDocumentSyncFailure("plugin_document_change", ctxErr, err)
 		s.reset()
+		a.failRefactorMenuSync(d)
+		a.failPreCommitSync(d)
 		return
 	}
 	if d.view.Revision() != revision || s.full || len(s.pending) > 0 {
 		a.startDocumentSync(p, d)
 	}
 	a.resumeDeferredSemantics()
+	if a.semanticDocumentReady(d) {
+		a.resumePreCommitSync(d)
+	}
 }
 
 // reportDocumentSyncFailure logs a failed synchronization, unless the project
@@ -293,9 +306,10 @@ func (a *App) syncDocumentSaved(p *project, d *document, text []byte) {
 	uri, saved := s.uri, string(text)
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		_, err := server.session.Documents.Save(ctx, uri, saved)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_save", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_save", ctxErr, err)
 			}
 		}
 	})
@@ -317,9 +331,10 @@ func (a *App) closeDocumentInSession(p *project, d *document) {
 	a.clearPluginFileDiagnostics(pluginID, d.path)
 	a.background(p, documentSyncTimeout, func(ctx context.Context) func(*App) {
 		err := server.session.Documents.Close(ctx, uri)
+		ctxErr := ctx.Err()
 		return func(a *App) {
 			if err != nil {
-				a.reportDocumentSyncFailure("plugin_document_close", ctx.Err(), err)
+				a.reportDocumentSyncFailure("plugin_document_close", ctxErr, err)
 			}
 		}
 	})
@@ -332,6 +347,7 @@ func (a *App) releasePluginDocuments(pluginID string) {
 		return
 	}
 	a.releaseSymbolHighlights(pluginID)
+	a.preCommitServerReleased(pluginID)
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased(pluginID)
 	for _, d := range a.project.docs.list {
@@ -349,6 +365,7 @@ func (a *App) releaseAllPluginDocuments() {
 		return
 	}
 	a.clearSymbolHighlights()
+	a.preCommitServerReleased("")
 	a.pluginSemanticsReset()
 	a.semanticTokensReleased("")
 	for _, d := range a.project.docs.list {

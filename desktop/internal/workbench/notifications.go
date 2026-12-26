@@ -1,9 +1,12 @@
 package workbench
 
 import (
+	"context"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/vivaui/viva/components"
@@ -24,15 +27,13 @@ const (
 // notification is one notice of the history. Notices with the same text and kind are one
 // entry that counts how often it came.
 type notification struct {
-	id     int
+	id     uint64
 	text   string
 	detail string
 	kind   ui.ToastKind
 	count  int
 	// at is when it came last.
 	at time.Time
-	// unread says it came after the history was last looked at.
-	unread bool
 	// merge allows a later identical notice to replace this notice's action.
 	merge bool
 	// toast is the toast that shows it, which may have gone by itself already.
@@ -51,28 +52,52 @@ type notification struct {
 
 // notificationCenter owns the history shared by the tool window and the status popover.
 type notificationCenter struct {
-	list     []*notification
-	open     bool // status-bar popover
-	toolList ui.ListState
+	list        []*notification
+	nextID      uint64
+	readState   core.NotificationReadState
+	unreadCount int
+	open        bool // status-bar popover
+	toolList    ui.ListState
 }
 
-// Unread entries form a prefix: arrivals move to the front, and the open history
-// marks all its entries read.
+// unread returns the last unread count projected by Core without invoking Core during paint.
 func (n *notificationCenter) unread() int {
-	for i, entry := range n.list {
-		if !entry.unread {
-			return i
-		}
-	}
-	return len(n.list)
+	return n.unreadCount
 }
 
-func (n *notificationCenter) markRead() {
-	for _, entry := range n.list {
-		if !entry.unread {
-			return
-		}
-		entry.unread = false
+func (a *App) notificationsToolVisible() bool {
+	if a.project == nil || a.project.standalone {
+		return false
+	}
+	index, ok := a.chrome.index[itemNotifications]
+	return ok && a.chrome.isOpen(index)
+}
+
+func (a *App) notificationHistoryVisible() bool {
+	return a.notifications.open || a.notificationsToolVisible()
+}
+
+func (a *App) reduceNotificationReadState(action core.NotificationReadAction) {
+	if a.kernel == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	reduction, err := a.kernel.ReduceNotificationReadState(ctx, a.notifications.readState, action)
+	if err != nil {
+		// Preserve the last valid projection and record the failure without notification content.
+		a.backgroundFailed("notification_read_state", err)
+		return
+	}
+	a.notifications.readState = reduction.State
+	a.notifications.unreadCount = reduction.UnreadCount
+}
+
+func (a *App) markNotificationsRead() {
+	before := a.notifications.unreadCount
+	a.reduceNotificationReadState(core.MarkAllNotificationsRead())
+	if a.notifications.unreadCount != before {
+		a.invalidator.Invalidate()
 	}
 }
 
@@ -147,18 +172,27 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 		}
 	}
 	if entry == nil {
-		entry = &notification{text: title, detail: detail, kind: kind, merge: merge}
+		center.nextID++
+		entry = &notification{id: center.nextID, text: title, detail: detail, kind: kind, merge: merge}
 	}
 	entry.count++
 	entry.at = a.now()
 	entry.act, entry.actLabel = act, label
 	entry.secondaryAct, entry.secondaryActLabel = secondaryAct, secondaryLabel
-	entry.unread = !center.open
 	if kind == ui.ToastError && a.op.id != "" {
 		entry.op = a.op.id
 	}
+	a.showNotification(entry)
+}
+
+// showNotification puts entry at the top of the history and pops it up.
+func (a *App) showNotification(entry *notification) {
+	center := &a.notifications
 	center.list = append([]*notification{entry}, center.list...)
+	var forgotten *uint64
 	if len(center.list) > notificationHistoryLimit {
+		evicted := center.list[notificationHistoryLimit].id
+		forgotten = &evicted
 		center.list = center.list[:notificationHistoryLimit]
 	}
 	action := ""
@@ -168,11 +202,8 @@ func (a *App) recordNotification(title, detail string, kind ui.ToastKind, label 
 	case a.viewsLogs(entry):
 		action = i18n.Shared(a.language(), "desktop.notifications.viewLogs")
 	}
-	entry.toast = a.overlay.toaster.ShowAction(a.notificationText(entry), entry.detail, kind, action)
-	if entry.id == 0 {
-		// Keep the first toast's identity when a repeat replaces the current toast.
-		entry.id = int(entry.toast)
-	}
+	entry.toast = a.overlay.toaster.ShowAction(a.notificationText(entry), entry.detail, entry.kind, action)
+	a.reduceNotificationReadState(core.NotificationArrived(entry.id, forgotten, a.notificationHistoryVisible()))
 	a.invalidator.Invalidate()
 }
 
@@ -232,6 +263,22 @@ func (a *App) clearNotifications() {
 		a.overlay.toaster.Close(entry.toast)
 	}
 	a.notifications.list = nil
+	a.markNotificationsRead()
+}
+
+// takeNotifications moves the notices of the tab from here. What the start reports concerns the
+// window, so the tab that it brings to the front shows it.
+func (a *App) takeNotifications(from *App) {
+	if a == from {
+		return
+	}
+	entries := from.notifications.list
+	from.clearNotifications()
+	for _, entry := range slices.Backward(entries) {
+		a.notifications.nextID++
+		entry.id = a.notifications.nextID
+		a.showNotification(entry)
+	}
 }
 
 func (a *App) notificationClearButton() {
@@ -248,14 +295,13 @@ func (a *App) notificationClearButton() {
 // notificationsToolBody declares the docked history in the available panel space.
 func (a *App) notificationsToolBody() {
 	center := &a.notifications
-	center.markRead()
 	if len(center.list) == 0 {
 		a.panelMessage(i18n.Shared(a.language(), "desktop.notifications.empty"), a.colors.Subtle)
 		return
 	}
 	list := &center.toolList
 	if list.Key == nil {
-		list.Key = func(i int) int { return center.list[i].id }
+		list.Key = func(i int) int { return int(center.list[i].id) }
 		list.Label = func(i int) string {
 			entry := center.list[i]
 			if entry.detail != "" {
@@ -297,9 +343,9 @@ func (a *App) notificationBell() {
 	})
 	if bell.Clicked() {
 		center.open = !center.open
-	}
-	if center.open {
-		center.markRead()
+		if center.open {
+			ui.After(a.markNotificationsRead)
+		}
 	}
 	a.notificationPanel(bell)
 }

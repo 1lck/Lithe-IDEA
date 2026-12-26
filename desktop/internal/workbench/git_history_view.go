@@ -33,9 +33,10 @@ func historyRewriteMenuText(lang i18n.Language, operation string) string {
 
 // logCommitMenu declares the commit menu of log row, in the repository of the row's commit
 // (logMenuTarget): a Copy submenu with the hashes of the commits it acts on and the message of
-// one; checking out one commit, a branch or a tag at it; a cherry-pick, a revert or a reset at
-// it; and the Edit History submenu of the reviewed rewrites and Rebase from Here. Core's hints
-// only grey out what cannot fit the selection; the dialogs decide.
+// one; comparing one commit with the local working tree or exporting it as a patch; checking out
+// one commit, a branch or a tag at it; a cherry-pick, a revert or a reset at it; and the Edit
+// History submenu of the reviewed rewrites and Rebase from Here. Core's hints only grey out what
+// cannot fit the selection; the dialogs decide.
 func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 	return func(menu *ui.MenuItems) {
 		root, keys, revisions := a.logMenuTarget(p, row)
@@ -45,8 +46,11 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		lang := a.language()
 		single, revision := len(revisions) == 1, revisions[0]
 		commit, _ := p.log.commit(keys[0])
+		// Each item waits only for its own kind of work in the window: the history actions for
+		// one another, the branch dialogs for theirs. Core queues the Git writes that change the
+		// same state.
 		busy := p.historyBusy()
-		branchBusy := busy || a.branch.busy
+		branchBusy := a.branch.busy
 		hints, ready := a.historyHints(p, root, revisions)
 		menu.WidthRange(220, 300)
 		menu.Sub(i18n.Shared(lang, "menu.copy"), func(sub *ui.MenuItems) {
@@ -64,7 +68,11 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			}
 		}).Icon(a.actionIcon(actionicons.Copy))
 		menu.Separator()
-		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+		_, canCompare := a.reviewKernel()
+		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithLocal")).Icon(a.actionIcon(actionicons.Diff)).Disabled(!single || !canCompare || !p.hasRepository() || p.log.comparing).Clicked() {
+			ui.After(func() { a.compareCommitWithLocal(p, root, revision) })
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchExportable(p)).Clicked() {
 			a.exportCommitGitPatch(p, root, commit)
 		}
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Disabled(!single || branchBusy).Clicked() {
@@ -80,6 +88,9 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		// Until the hints arrive a cherry-pick stays offered, as its preflight still decides.
 		if menu.Item(i18n.Shared(lang, "native.cherryPickCommit")).Disabled(!single || busy || ready && !hints.CanCherryPick).Clicked() {
 			a.beginCherryPick(p, gitOperationCherryPick, root, revision, commit.Subject)
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.gitHistory.partialCherryPickMenu")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+			ui.After(func() { a.beginPartialCherryPick(p, root, commit, nil, surfaceContextMenu) })
 		}
 		if menu.Item(i18n.Shared(lang, "native.revertCommit")).Icon(a.actionIcon(actionicons.Revert)).Disabled(!single || busy).Clicked() {
 			a.beginCherryPick(p, gitOperationRevert, root, revision, commit.Subject)
@@ -103,7 +114,7 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "desktop.rebase.fromHere")).Disabled(!single || busy).Clicked() {
 				// The rebase works in the repository of the commit, nested or the project's own.
-				a.beginRebaseFromHere(p, root, revision, "")
+				a.beginRebaseFromHere(p, root, revision)
 			}
 		}).Icon(a.actionIcon(actionicons.Edit))
 		if rootNamesOffered(p) {
@@ -188,6 +199,9 @@ func (a *App) drawHistoryDialogs(p *project) {
 	}
 	if h.confirm.open {
 		a.drawHistoryConfirmDialog(p)
+	}
+	if h.partialCherryPick.open {
+		a.drawPartialCherryPickDialog(p)
 	}
 	if h.reset.open {
 		a.drawHistoryResetDialog(p)
@@ -327,17 +341,22 @@ func (a *App) drawHistoryConfirmDialog(p *project) {
 func (a *App) drawHistoryResetDialog(p *project) {
 	h := &p.gitHistory
 	lang := a.language()
+	busy := p.historyBusy()
 	open := true
 	description := i18n.SharedFormat(lang, "git.resetToCommitPrompt", map[string]string{"hash": shortHash(h.reset.revision)})
 	closed := ui.Modal(&open, i18n.Shared(lang, "git.resetToCommit"), ui.ModalSpec{Description: description, Width: 460}, func() {
 		ui.Column().FillWidth().Gap(4).Children(func() {
 			for _, mode := range historyResetModes {
-				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth()
+				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth().Disabled(busy)
 				if h.reset.mode != mode {
 					button = button.Ghost()
 				}
 				if button.Clicked() {
-					ui.After(func() { h.reset.mode = mode })
+					ui.After(func() {
+						if !p.historyBusy() {
+							h.reset.mode = mode
+						}
+					})
 				}
 			}
 		})
@@ -345,7 +364,7 @@ func (a *App) drawHistoryResetDialog(p *project) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(p.historyBusy())
+		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(busy)
 		if h.reset.mode == core.GitResetHard {
 			reset = reset.Danger()
 		}
@@ -410,19 +429,21 @@ func (a *App) drawGitOperationBanner(p *project) {
 				}
 			})
 		}
-		ui.Row().FillWidth().Gap(6).Children(func() {
-			if ui.Button(resume).Primary().Disabled(busy || conflicts > 0).Clicked() {
-				ui.After(func() { a.controlGitOperation(p, core.GitOperationContinue) })
-			}
-			if op.Kind == gitOperationRebase {
-				if ui.Button(i18n.Shared(lang, "git.skipCommit")).Outline().Disabled(busy).Clicked() {
-					ui.After(func() { a.controlGitOperation(p, core.GitOperationSkip) })
+		if op.Kind != "" {
+			ui.Row().FillWidth().Gap(6).Children(func() {
+				if ui.Button(resume).Primary().Disabled(busy || conflicts > 0).Clicked() {
+					ui.After(func() { a.controlGitOperation(p, core.GitOperationContinue) })
 				}
-			}
-			if ui.Button(i18n.Shared(lang, "git.abort")).Danger().Outline().Disabled(busy).Clicked() {
-				ui.After(func() { a.controlGitOperation(p, core.GitOperationAbort) })
-			}
-		})
+				if op.Kind == gitOperationRebase {
+					if ui.Button(i18n.Shared(lang, "git.skipCommit")).Outline().Disabled(busy).Clicked() {
+						ui.After(func() { a.controlGitOperation(p, core.GitOperationSkip) })
+					}
+				}
+				if ui.Button(i18n.Shared(lang, "git.abort")).Danger().Outline().Disabled(busy).Clicked() {
+					ui.After(func() { a.controlGitOperation(p, core.GitOperationAbort) })
+				}
+			})
+		}
 	})
 	ui.Divider()
 }
@@ -430,6 +451,8 @@ func (a *App) drawGitOperationBanner(p *project) {
 // historyOperationTexts are the banner title and the continue button of the active operation kind.
 func historyOperationTexts(lang i18n.Language, kind string) (title, resume string) {
 	switch kind {
+	case "":
+		return i18n.Shared(lang, "desktop.gitConflicts.unresolvedTitle"), ""
 	case gitOperationMerge:
 		return i18n.Shared(lang, "git.mergeInProgress"), i18n.Shared(lang, "git.continueMerge")
 	case gitOperationCherryPick:

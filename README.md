@@ -42,7 +42,7 @@ Join the Lithe community to share feedback, discuss performance and plugins, and
   </tr>
   <tr>
     <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="QR code for the Lithe QQ group"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="QR code for the Lithe WeChat group"></a></td>
   </tr>
 </table>
 </div>
@@ -126,7 +126,7 @@ Starting from `0.8.1`, releases ship the unified Viva + Rust Core client as `Lit
   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
   ```
 
-  The `.deb` and `.rpm` packages on [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) are owned by the package manager and do not update themselves. To install by hand instead, unpack the Linux `.tar.gz` and run `./install.sh`.
+  `.deb` and `.rpm` packages are no longer published after 0.8.38. If you installed one, run the command above: it tells you how to remove the old package first, and your settings stay. To install by hand, unpack the `.tar.gz` from [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) and run `./install.sh`.
 - **Build from source / Pre-releases:** Check the [Releases](https://github.com/1lck/Lithe-IDEA/releases) notes, or follow [Develop Lithe](#develop-lithe) below.
 
 <details>
@@ -269,10 +269,10 @@ Package the native installer (outputs to `dist/desktop/<os>-<arch>/` by default)
 ./scripts/desktop/package-desktop.sh
 ```
 
-Validate the desktop client and repository checks:
+Run [focused checks](./docs/development/desktop-getting-started.md#九提交前检查) locally (replace `./internal/i18n` with the affected package). [Desktop CI](./.github/workflows/desktop-ci.yml) runs the full suite.
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check
@@ -342,16 +342,6 @@ node scripts/i18n/generate-i18n.mjs --check
     </td>
     <td>
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus</strong></a> provides GPT, Claude, Grok, and GPT Image relay access at rates as low as 0.08×, with invoicing, corporate payment support, and free Fast mode enabled across all GPT models!
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://dash.clidex.dev">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
-      </a>
-    </td>
-    <td>
-      <a href="https://dash.clidex.dev"><strong>Clidex</strong></a> provides AI infrastructure and API access for native AI command-line tools at just 0.8% of official pricing. Thank you to Clidex for supporting Lithe!
     </td>
   </tr>
   <tr>

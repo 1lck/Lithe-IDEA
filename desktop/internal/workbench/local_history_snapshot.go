@@ -48,21 +48,78 @@ func (a *App) prepareHistorySnapshot(p *project) historySnapshot {
 		return nil
 	}
 	return func(ctx context.Context, reason string, paths []string, vcs *core.HistorySnapshotVcs) {
-		if len(paths) == 0 && vcs == nil {
-			return
-		}
-		run := reserveLocalHistoryWrite(storage)
-		err := run(ctx, func() error {
-			snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
-			defer cancel()
-			_, err := kernel.SnapshotHistoryBatch(snapshotCtx, root, storage, reason, paths, vcs, historyByUser, policy)
-			return err
-		})
-		// log-exempt: 用户取消：项目关闭或删除操作已取消，不记为后台失败。
-		if err != nil && !errors.Is(err, context.Canceled) {
-			a.backgroundFailedIn(ctx, "local_history_snapshot", err)
-		}
+		a.takeCheckoutHistoryBatch(ctx, kernel, root, storage, reason, paths, vcs, policy)
 	}
+}
+
+// checkoutHistorySnapshot snapshots files before a branch update that may target either the
+// opened project/nested repo or an external linked worktree checkout.
+type checkoutHistorySnapshot func(ctx context.Context, checkoutRoot, reason string, vcs *core.HistorySnapshotVcs)
+
+// take runs s when it is set.
+func (s checkoutHistorySnapshot) take(ctx context.Context, checkoutRoot, reason string, vcs *core.HistorySnapshotVcs) {
+	if s != nil {
+		s(ctx, checkoutRoot, reason, vcs)
+	}
+}
+
+// prepareCheckoutHistorySnapshot prepares a pre-update snapshot callback that routes linked
+// worktree checkouts to their own workspace root and local history store while keeping
+// project and nested-repository updates under p.root.
+func (a *App) prepareCheckoutHistorySnapshot(p *project, repoRoot string) checkoutHistorySnapshot {
+	kernel, ok := a.kernel.(localHistoryKernel)
+	if !ok || p == nil || p.standalone || p.remote != nil || a.store == nil {
+		return nil
+	}
+	projectRoot, storeDir, policy := p.root, a.store.Dir(), a.settings.LocalHistory.Policy()
+	return func(ctx context.Context, checkoutRoot, reason string, vcs *core.HistorySnapshotVcs) {
+		workspaceRoot := projectRoot
+		if checkoutRoot != "" && !sameCanonicalPath(projectRoot, checkoutRoot) {
+			inProjectRepo := repoRoot != "" && sameCanonicalPath(repoRoot, checkoutRoot)
+			if inProjectRepo {
+				_, repoInsideProject := workspaceRelativeFile(projectRoot, repoRoot)
+				_, projectInsideRepo := workspaceRelativeFile(repoRoot, projectRoot)
+				if !repoInsideProject && !projectInsideRepo {
+					inProjectRepo = false
+				}
+			}
+			if !inProjectRepo {
+				workspaceRoot = checkoutRoot
+			}
+		}
+		storage := localHistoryDirectoryAt(storeDir, workspaceRoot)
+		a.takeCheckoutHistoryBatch(ctx, kernel, workspaceRoot, storage, reason, nil, vcs, policy)
+	}
+}
+
+func (a *App) takeCheckoutHistoryBatch(ctx context.Context, kernel localHistoryKernel, workspaceRoot, storage, reason string, paths []string, vcs *core.HistorySnapshotVcs, policy core.HistoryPolicy) {
+	if len(paths) == 0 && vcs == nil {
+		return
+	}
+	run := reserveLocalHistoryWrite(storage)
+	err := run(ctx, func() error {
+		snapshotCtx, cancel := context.WithTimeout(ctx, localHistorySnapshotTimeout)
+		defer cancel()
+		_, err := kernel.SnapshotHistoryBatch(snapshotCtx, workspaceRoot, storage, reason, paths, vcs, historyByUser, policy)
+		return err
+	})
+	// log-exempt: 用户取消：项目关闭或删除操作已取消，不记为后台失败。
+	if err != nil && !errors.Is(err, context.Canceled) {
+		a.backgroundFailedIn(ctx, "local_history_snapshot", err)
+	}
+}
+
+func sameCanonicalPath(a, b string) bool {
+	if sameProjectRoot(a, b) {
+		return true
+	}
+	realA, errA := filepath.EvalSymlinks(a)
+	realB, errB := filepath.EvalSymlinks(b)
+	// log-exempt: 预期的缺失：未创建或已移除的目录无法解析符号链接，回退为不匹配并由目标根目录承载快照。
+	if errA != nil || errB != nil {
+		return false
+	}
+	return sameProjectRoot(realA, realB)
 }
 
 // historyPaths is paths, absolute, as project-relative paths, leaving out those outside the

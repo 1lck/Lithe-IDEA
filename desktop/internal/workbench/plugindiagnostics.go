@@ -33,20 +33,32 @@ func (a *App) pluginDiagnosticSet(pluginID string) *plugindiag.Set {
 // pluginDiagnosticSets returns the stores to read, without allocating when there
 // are none.
 func (a *App) pluginDiagnosticSets() []*plugindiag.Set {
-	if len(a.pluginDiagnostics) == 0 {
+	if len(a.pluginDiagnostics) == 0 && len(a.buildDiagnostics) == 0 {
 		return nil
 	}
-	owners := make([]string, 0, len(a.pluginDiagnostics))
-	for owner := range a.pluginDiagnostics {
-		owners = append(owners, owner)
-	}
+	sets := make([]*plugindiag.Set, 0, len(a.pluginDiagnostics)+len(a.buildDiagnostics))
 	// The union is what Core sees, and Core keeps submission order for ties. A Go
 	// map's order is random, so the owners are sorted to make equal diagnostics
-	// from two plugins reach the list in the same order on every query.
-	sort.Strings(owners)
-	sets := make([]*plugindiag.Set, 0, len(owners))
-	for _, owner := range owners {
-		sets = append(sets, a.pluginDiagnostics[owner])
+	// from two plugins or build instances reach the list in the same order on every query.
+	if len(a.pluginDiagnostics) > 0 {
+		owners := make([]string, 0, len(a.pluginDiagnostics))
+		for owner := range a.pluginDiagnostics {
+			owners = append(owners, owner)
+		}
+		sort.Strings(owners)
+		for _, owner := range owners {
+			sets = append(sets, a.pluginDiagnostics[owner])
+		}
+	}
+	if len(a.buildDiagnostics) > 0 {
+		instances := make([]string, 0, len(a.buildDiagnostics))
+		for id := range a.buildDiagnostics {
+			instances = append(instances, id)
+		}
+		sort.Strings(instances)
+		for _, id := range instances {
+			sets = append(sets, a.buildDiagnostics[id])
+		}
 	}
 	return sets
 }
@@ -99,7 +111,7 @@ func (a *App) refreshDocumentMarkers(path string) {
 // row at a time, and an underline that crossed rows would need the range of every
 // row it covers.
 func (a *App) documentMarkers(path string) []editorview.Marker {
-	if len(a.pluginDiagnostics) == 0 {
+	if len(a.pluginDiagnostics) == 0 && len(a.buildDiagnostics) == 0 {
 		return nil
 	}
 	var markers []editorview.Marker
@@ -169,14 +181,15 @@ func (a *App) clearPluginFileDiagnostics(pluginID, fileKey string) {
 	a.markProblemsChanged()
 }
 
-// clearAllPluginDiagnostics drops every server's diagnostics, for a project
-// switch or close.
+// clearAllPluginDiagnostics drops every server's and build instance's
+// diagnostics, for a project switch or close.
 func (a *App) clearAllPluginDiagnostics() {
 	a.clearAllRawPluginDiagnostics()
-	if a.pluginDiagnostics == nil {
+	if a.pluginDiagnostics == nil && a.buildDiagnostics == nil {
 		return
 	}
 	a.pluginDiagnostics = nil
+	a.buildDiagnostics = nil
 	a.refreshOpenDocumentMarkers()
 	a.markProblemsChanged()
 }
@@ -238,7 +251,7 @@ func (a *App) pluginDocumentResolver() pluginservice.Resolver {
 // pluginDiagnosticCounts reports how many problems every plugin published for the
 // open project has, summed by severity.
 func (a *App) pluginDiagnosticCounts() map[plugindiag.Severity]int {
-	if len(a.pluginDiagnostics) == 0 {
+	if len(a.pluginDiagnostics) == 0 && len(a.buildDiagnostics) == 0 {
 		return nil
 	}
 	counts := make(map[plugindiag.Severity]int, 4)

@@ -44,7 +44,7 @@ ICONS=(
     list-filter bot panels-top-left arrow-up-right shield terminal
     arrow-right panel-left zap list-checks gauge chart-no-axes-column book-open message-square
     webhook folder-input user layers bot-message-square square-slash scroll-text
-    grip-vertical corner-down-right
+    grip-vertical corner-down-right filter
 )
 
 RAW_URL="https://raw.githubusercontent.com/lucide-icons/lucide/$LUCIDE_VERSION"

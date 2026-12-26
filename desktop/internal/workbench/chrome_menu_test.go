@@ -116,27 +116,24 @@ func TestToolWindowMoveSubmenuUsesCoreLayout(t *testing.T) {
 	}
 }
 
-// Secondary tool windows start with their stripe button hidden: References and Security are
-// listed under the "…" button from the start, not left out. Finding usages opens the
-// References window while its button stays there; Unhide puts the button back for good, until
-// the layout is reset.
+// Finding usages opens References without moving its button out of the “…” list.
+// Unhide restores the button until the layout is reset.
 func TestSecondaryToolWindowsStartUnderTheEllipsis(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
 	c := h.app.chrome
-	references, security := catalogIndex[itemReferences], catalogIndex[itemSecurity]
+	references := catalogIndex[itemReferences]
 	stripe := []string{itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug}
 	if got := h.zoneItems(zoneBottomLeft); !slices.Equal(got, stripe) {
 		t.Fatalf("bottom stripe = %v, want %v", got, stripe)
 	}
-	if !slices.Equal(c.hidden, []int{references, security}) {
-		t.Fatalf("hidden = %v, want References %d and Security %d", c.hidden, references, security)
+	if !slices.Equal(c.hidden, []int{references}) {
+		t.Fatalf("hidden = %v, want References %d", c.hidden, references)
 	}
 	more := h.shared("native.toolWindows")
 	referencesLabel := c.catalog[references].label(h.app.text)
 	h.clickNamed(more)
 	h.popupHit(referencesLabel)
-	h.popupHit(c.catalog[security].label(h.app.text))
 	h.app.post(func(a *App) { a.hiddenListOpen = false })
 	h.settle()
 
@@ -156,8 +153,8 @@ func TestSecondaryToolWindowsStartUnderTheEllipsis(t *testing.T) {
 		t.Fatalf("after Unhide the bottom stripe = %v, References open %v; want %v and open", got, c.isOpen(references), want)
 	}
 	var saved core.ChromeLayout
-	if _, err := h.store.Load(layoutFile, &saved); err != nil || !slices.Equal(saved.Shown, []string{itemReferences}) || !slices.Equal(saved.Hidden, []string{itemSecurity}) {
-		t.Fatalf("saved shown %q and hidden %q, %v; want [references] and [security]", saved.Shown, saved.Hidden, err)
+	if _, err := h.store.Load(layoutFile, &saved); err != nil || !slices.Equal(saved.Shown, []string{itemReferences}) || len(saved.Hidden) != 0 {
+		t.Fatalf("saved shown %q and hidden %q, %v; want [references] and []", saved.Shown, saved.Hidden, err)
 	}
 
 	// The saved choice outlives a reload; a reset hides the button again.
@@ -173,8 +170,7 @@ func TestSecondaryToolWindowsStartUnderTheEllipsis(t *testing.T) {
 	}
 }
 
-// A layout saved before References and Security were hidden by default, which shows every
-// button, still opens with both under the "…" button.
+// Older layouts without an explicit choice for References keep it under the "…" button.
 func TestALayoutSavedBeforeSecondaryWindowsWereHiddenHidesThem(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
@@ -187,8 +183,8 @@ func TestALayoutSavedBeforeSecondaryWindowsWereHiddenHidesThem(t *testing.T) {
 	h := newHarnessWithOptions(t, Options{Kernel: &testKernel{Client: core.NewClient()}, Store: store.At(dir)})
 	h.open(t.TempDir())
 	c := h.app.chrome
-	if want := []int{catalogIndex[itemCommit], catalogIndex[itemReferences], catalogIndex[itemSecurity]}; !slices.Equal(c.hidden, want) {
-		t.Fatalf("hidden = %v, want Commit, References and Security %v", c.hidden, want)
+	if want := []int{catalogIndex[itemCommit], catalogIndex[itemReferences]}; !slices.Equal(c.hidden, want) {
+		t.Fatalf("hidden = %v, want Commit and References %v", c.hidden, want)
 	}
 	h.pageHit(h.shared("native.toolWindows"))
 }
@@ -448,7 +444,7 @@ func TestTheEllipsisButtonMenuMovesItButCannotHideIt(t *testing.T) {
 	h.clickNamed(h.shared("desktop.tools.moveTo"))
 	h.clickNamed(stripeZoneMoveText(h.app.language(), zoneRightTop))
 	h.settleChain()
-	if got := h.zoneItems(zoneRightTop); !slices.Equal(got, []string{itemBuild, itemAgents, itemNotifications, itemToolWindows}) {
+	if got := h.zoneItems(zoneRightTop); !slices.Equal(got, []string{itemBuild, itemNotifications, itemToolWindows}) {
 		t.Fatalf("after Move To the top right zone holds %v, want the hidden tool windows button last", got)
 	}
 	h.app.post(func(a *App) { a.hideEntry(catalogIndex[itemToolWindows]) })
@@ -516,7 +512,7 @@ func TestALayoutSavedBeforeTheEllipsisMovedPutsItAfterTheTopGroup(t *testing.T) 
 	if got := h.zoneItems(zoneBottomRight); !slices.Equal(got, []string{itemBackground}) {
 		t.Fatalf("bottom right zone = %v, want only the background button", got)
 	}
-	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemGitHub, itemToolWindows}) {
+	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemToolWindows}) {
 		t.Fatalf("top left zone = %v, want the hidden tool windows button after the top group", got)
 	}
 	h.pageHit(h.shared("native.toolWindows"))

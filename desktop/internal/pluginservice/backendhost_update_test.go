@@ -25,10 +25,10 @@ func TestRefreshBackendsUsesCurrentVersionAndPreservesReplacementOnStaleRefresh(
 	if err != nil {
 		t.Fatal(err)
 	}
+	stateDir := pluginpkg.DataRoot(service.Root, toolchainFixturePlugin)
 	install := func(version string) {
 		t.Helper()
 		packageDir := filepath.Join(service.Root, toolchainFixturePlugin, version)
-		stateDir := pluginpkg.VersionStateRoot(service.Root, toolchainFixturePlugin, version)
 		for _, path := range []string{packageDir, stateDir} {
 			if err := os.MkdirAll(path, 0o700); err != nil {
 				t.Fatal(err)
@@ -84,6 +84,10 @@ func TestRefreshBackendsUsesCurrentVersionAndPreservesReplacementOnStaleRefresh(
 		t.Fatal(err)
 	}
 	old := service.Host.Running(toolchainFixturePlugin)
+	marker := filepath.Join(stateDir, "persisted-across-update.txt")
+	if err := os.WriteFile(marker, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	install("1.1.0")
 	currentSnapshot := snapshot()
 	if err := service.RefreshBackends(ctx, currentSnapshot); err != nil {
@@ -92,6 +96,9 @@ func TestRefreshBackendsUsesCurrentVersionAndPreservesReplacementOnStaleRefresh(
 	current := service.Host.Running(toolchainFixturePlugin)
 	if current == nil || current == old || current.Version != "1.1.0" {
 		t.Fatal("refresh retained the old backend instead of starting the installed version")
+	}
+	if data, err := os.ReadFile(marker); err != nil || string(data) != "keep" {
+		t.Fatalf("plugin state did not survive version update: data=%q err=%v", data, err)
 	}
 	select {
 	case <-old.done:

@@ -41,14 +41,14 @@ func TestToolStripeButtonsHaveTheToolWindowBarSizes(t *testing.T) {
 	h.open(t.TempDir())
 
 	snapshot := h.driver.Snapshot()
-	stripes := dragStripeRects(gfx.Rect{Width: float32(snapshot.Width), Height: float32(snapshot.Height)})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: float32(snapshot.Width), Height: float32(snapshot.Height)})
 	for _, tc := range []struct {
 		name string
 		side stripeSide
 		ids  []string
 	}{
 		{name: "left", side: stripeLeft, ids: []string{itemProject, itemCommit, itemStructure, itemFind}},
-		{name: "right", side: stripeRight, ids: []string{itemBuild, itemAgents, itemNotifications}},
+		{name: "right", side: stripeRight, ids: []string{itemBuild, itemNotifications}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stripe := stripes[tc.side]
@@ -86,12 +86,15 @@ func TestIconButtonsNameThemselvesInATipBesideThem(t *testing.T) {
 		t.Fatal("Search Everywhere has no default keys")
 	}
 	search := i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{"name": h.app.text.Title.Search, "keys": keys})
+	project := i18n.SharedFormat(h.app.language(), "desktop.tools.withShortcut", map[string]string{
+		"name": h.app.text.Tools.Project, "keys": h.app.settings.Keymap.Label(h.app.text, "tool.project"),
+	})
 	for _, tc := range []struct {
 		id, tip string
 		// beside reports whether the tip stands on the button's inner side.
 		beside func(tip, button gfx.Rect) bool
 	}{
-		{id: itemProject, tip: h.app.text.Tools.Project, beside: func(tip, button gfx.Rect) bool { return tip.X >= button.Right() }},
+		{id: itemProject, tip: project, beside: func(tip, button gfx.Rect) bool { return tip.X >= button.Right() }},
 		{id: itemBuild, tip: h.app.text.Tools.Build, beside: func(tip, button gfx.Rect) bool { return tip.Right() <= button.X }},
 		{id: itemTitleSearch, tip: search, beside: func(tip, button gfx.Rect) bool { return tip.Y >= button.Bottom() }},
 	} {

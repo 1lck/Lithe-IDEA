@@ -16,7 +16,7 @@ func BundledFileTypes() []BundledFileType {
 	result := make([]BundledFileType, len(bundledLanguages))
 	for i, language := range bundledLanguages {
 		result[i] = BundledFileType{
-			ID: language.ID, Highlighted: hasBundledGrammar(language.Scope),
+			ID: language.ID, Highlighted: language.hasGrammar(),
 			Extensions: slices.Clone(language.Extensions),
 		}
 	}

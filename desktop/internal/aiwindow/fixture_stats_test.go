@@ -187,7 +187,8 @@ func (f *fakeSource) sessionFigures(query agents.StatsQuery) *agents.SessionFigu
 	var order []sessionRef
 	sessions := map[sessionRef]*tally{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
+		if (len(query.SessionIDs) > 0 && !contains(query.SessionIDs, row.Call.SessionID)) ||
+			!matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
 			!inPurposes(row, query.Purposes) {
 			continue
 		}
@@ -249,7 +250,8 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 	groups := map[groupID]*statsGroup{}
 	speedsOf := map[string]*speedSamples{}
 	for _, row := range f.kept(query.SinceMs, query.UntilMs, query.Agents, query.SessionID) {
-		if !matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
+		if (len(query.SessionIDs) > 0 && !contains(query.SessionIDs, row.Call.SessionID)) ||
+			!matches(row, query.Models, query.Providers, query.Failed, query.Search) || !inCwds(row, query.Cwds) ||
 			!inPurposes(row, query.Purposes) {
 			continue
 		}
@@ -340,6 +342,31 @@ func (f *fakeSource) statsProjection(query agents.StatsQuery) agents.Stats {
 			}
 		}
 		stats.Summaries = append(stats.Summaries, summary)
+	}
+	if query.Overview == nil && (query.OrderBy != "" || query.Offset > 0 || query.Limit > 0) {
+		stats.TotalSummaries = len(stats.Summaries)
+		switch query.OrderBy {
+		case "tokens":
+			stats.Summaries = rankProjects(stats.Summaries, false)
+		case "uncachedTokens":
+			stats.Summaries = rankProjects(stats.Summaries, true)
+		case "cost":
+			stats.Summaries = rankSessions(stats.Summaries, false)
+		case "costUncached":
+			stats.Summaries = rankSessions(stats.Summaries, true)
+		case "lastStartedAt":
+			sort.SliceStable(stats.Summaries, func(i, j int) bool {
+				return stats.Summaries[i].LastStartedAt > stats.Summaries[j].LastStartedAt
+			})
+		}
+		if query.Offset > 0 || query.Limit > 0 {
+			start := min(query.Offset, len(stats.Summaries))
+			end := len(stats.Summaries)
+			if query.Limit > 0 {
+				end = min(start+query.Limit, len(stats.Summaries))
+			}
+			stats.Summaries = stats.Summaries[start:end]
+		}
 	}
 	stats.Speeds = rankSpeeds(speedsOf)
 	// Core reads the allowance with every stats answer.

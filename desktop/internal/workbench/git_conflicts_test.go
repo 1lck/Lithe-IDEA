@@ -50,6 +50,9 @@ func TestGitConflictEditorNavigationAndUnsavedResolution(t *testing.T) {
 		t.Fatal("Git markers became an external disk-change conflict")
 	}
 	h.settleChain()
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
 	d.view.GoToLine(1)
 	h.clickNamed(h.shared("desktop.gitConflicts.next"))
 	if line, _ := d.view.Caret(); line != 1 {
@@ -66,6 +69,15 @@ func TestGitConflictEditorNavigationAndUnsavedResolution(t *testing.T) {
 	h.clickNamed(h.shared("desktop.gitConflicts.previous"))
 	if line, _ := d.view.Caret(); line != 7 {
 		t.Fatalf("wrapped previous conflict = %d", line)
+	}
+	wantActions := [][2]string{
+		{"git.conflict.navigate", string(surfaceButton)},
+		{"git.conflict.navigate", string(surfaceButton)},
+		{"git.conflict.navigate", string(surfaceButton)},
+		{"git.conflict.navigate", string(surfaceButton)},
+	}
+	if got := recordedPerformedActions(logger); !slices.Equal(got, wantActions) {
+		t.Fatalf("Git conflict navigation performed actions = %v, want %v", got, wantActions)
 	}
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: d.view.TextSnapshot().Len()}, Text: "Heading\n=======\nresolved\n"}}); err != nil {
 		t.Fatal(err)

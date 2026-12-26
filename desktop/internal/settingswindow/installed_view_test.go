@@ -17,6 +17,31 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
+func TestInstalledOfficialSource(t *testing.T) {
+	w := new(window)
+	for _, source := range []string{"bundled", PluginSourceDisk, PluginSourceMarketplace, ""} {
+		fact := PluginFacts{ID: "dev.lithe.test.fixture", Vendor: "Lithe", Source: source}
+		if w.installedMatches(installedCommunity, fact) != (source == PluginSourceMarketplace) {
+			t.Fatalf("wrong community filter for %q", source)
+		}
+		found := false
+		for filter, token := range installedFilterTokens {
+			if token == "local" && w.installedMatches(filter, fact) != (source == PluginSourceDisk) {
+				t.Fatalf("wrong local filter for %q", source)
+			}
+			if token == "official" {
+				found = true
+				if w.installedMatches(filter, fact) != (source == "bundled") {
+					t.Fatalf("wrong official filter for %q", source)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing official filter")
+		}
+	}
+}
+
 // installedFixture is an Installed tab over two plugins: Go, on and with an update in the
 // marketplace, and Builder, off. It records what the tab asks the owner to do.
 type installedFixture struct {
@@ -89,8 +114,7 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	// The marketplace offers 2.0.0 over the installed 1.0.0, so the header offers the update.
 	update := i18n.SharedFormat(i18n.English, "native.updateTo.variant2", map[string]string{"arg1": "2.0.0"})
 	d.click(update)
-	d.click(words("native.download"))
-	d.click(words("ui.done"))
+	d.pump()
 	if len(f.installs) != 1 || f.installs[0] != "dev.example.go" {
 		t.Fatalf("update installed %v", f.installs)
 	}
@@ -100,9 +124,8 @@ func TestInstalledTabGroupsPluginsAndActsOnTheChosenOne(t *testing.T) {
 	}
 	d.pump()
 
-	// The build chip keeps only the plugin that provides a build system.
-	d.click(words("native.build"))
-	d.pump()
+	// The build filter keeps only the plugin that provides a build system.
+	d.filterInstalled(installedByKind, installedBuild)
 	if len(w.installed.rows) != 2 || w.installed.rows[1].id != "dev.example.builder" {
 		t.Fatalf("build filter rows = %+v", w.installed.rows)
 	}
@@ -219,8 +242,8 @@ func TestInstalledTabSlashPicksAFilter(t *testing.T) {
 	d.pump()
 	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
 	d.pump()
-	if w.installed.filter != installedDisabled || w.installed.query != "" {
-		t.Fatalf("slash picked filter %d with query %q", w.installed.filter, w.installed.query)
+	if want := [installedGroupCount]int{installedByStatus: installedDisabled}; w.installed.filters != want || w.installed.query != "" {
+		t.Fatalf("slash picked filters %v with query %q", w.installed.filters, w.installed.query)
 	}
 	for _, row := range w.installed.rows {
 		if row.heading == "" && row.id != "dev.example.builder" {
@@ -534,6 +557,55 @@ func TestInstalledPermissionsKeepsEachEntryToOneLine(t *testing.T) {
 	if want := programDeclaration(fact.Programs[1]); len(copied) != 1 || copied[0] != want {
 		t.Fatalf("copied %q, want %q", copied, want)
 	}
+}
+
+// TestInstalledPermissionsShowsAndRevokesNativeTrust covers the native-code trust entry on
+// the Permissions & Programs tab: a plugin the user granted an always-trust grant for its
+// native views states the grant and offers to revoke it, revoking removes the entry, and a
+// plugin with no grant shows nothing.
+func TestInstalledPermissionsShowsAndRevokesNativeTrust(t *testing.T) {
+	const id = "dev.lithe.test.versions"
+	words := func(key string) string { return i18n.Shared(i18n.English, key) }
+	open := func(t *testing.T, trusted *bool, revoked *[]string) *windowDriver {
+		w, _, _ := detailFixture(i18n.English, func(o *Options) {
+			o.NativeTrusted = func(plugin string) bool { return plugin == id && *trusted }
+			o.RevokeNativeTrust = func(plugin string) {
+				*revoked = append(*revoked, plugin)
+				*trusted = false
+			}
+		})
+		w.installed.tab = installedPermissions
+		d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1400, 800 })
+		d.until("the marketplace index", func() bool { return w.market.status == marketReady })
+		d.pump()
+		return d
+	}
+
+	t.Run("without a grant", func(t *testing.T) {
+		untrusted := false
+		var revoked []string
+		d := open(t, &untrusted, &revoked)
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("a plugin without a native trust grant shows a revoke entry")
+		}
+	})
+
+	t.Run("with a grant", func(t *testing.T) {
+		trusted := true
+		var revoked []string
+		d := open(t, &trusted, &revoked)
+		if !d.text(words("desktop.nativeView.trustSection")) || !d.wrapped(words("desktop.nativeView.trustedState")) {
+			t.Fatal("a plugin with a native trust grant does not state it")
+		}
+		d.click(words("desktop.nativeView.revoke"))
+		d.pump()
+		if len(revoked) != 1 || revoked[0] != id {
+			t.Fatalf("revoke calls = %v", revoked)
+		}
+		if d.text(words("desktop.nativeView.trustSection")) || d.has(words("desktop.nativeView.revoke")) {
+			t.Fatal("the revoke entry stayed after revoking")
+		}
+	})
 }
 
 func TestProgramSummaryNamesTheDeclaration(t *testing.T) {

@@ -2,6 +2,9 @@ package workbench
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"path/filepath"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -9,6 +12,71 @@ import (
 
 // gitTimeout bounds one Git status read of the open project.
 const gitTimeout = 30 * time.Second
+
+type gitPathAliases struct {
+	projectRoot      string
+	canonicalProject string
+	repoRoot         string
+	canonicalRepo    string
+}
+
+// resolveSymlinkAlias resolves symlinks in path on a background goroutine, ignoring missing
+// directories while returning real filesystem errors.
+func resolveSymlinkAlias(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved, nil
+	}
+	// log-exempt: 预期的缺失：目录在磁盘上不存在时无法解析符号链接别名，回退到词法路径比较。
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return "", err
+}
+
+// resolveGitPathAliases resolves the canonical paths of projectRoot and repositoryRoot off the
+// UI thread so paint frames and path mappings never call EvalSymlinks.
+func resolveGitPathAliases(projectRoot, repositoryRoot string) (gitPathAliases, error) {
+	aliases := gitPathAliases{
+		projectRoot: projectRoot,
+		repoRoot:    repositoryRoot,
+	}
+	canonicalProject, err := resolveSymlinkAlias(projectRoot)
+	if err != nil {
+		return aliases, err
+	}
+	aliases.canonicalProject = canonicalProject
+	switch {
+	case repositoryRoot == "":
+	case repositoryRoot == ".":
+		aliases.canonicalRepo = canonicalProject
+	case filepath.IsAbs(repositoryRoot):
+		canonicalRepo, err := resolveSymlinkAlias(repositoryRoot)
+		if err != nil {
+			return aliases, err
+		}
+		aliases.canonicalRepo = canonicalRepo
+	}
+	return aliases, nil
+}
+
+func (a *App) newGitState(ctx context.Context, projectRoot string, remote bool, status core.GitStatus, err error) gitState {
+	g := gitState{loaded: true, status: status, err: err}
+	if !remote && err == nil {
+		aliases, aliasErr := resolveGitPathAliases(projectRoot, status.RepositoryRoot)
+		if aliasErr != nil {
+			// log-exempt: 用户取消：取消或替换 Git 状态读取后不再记录路径别名解析失败。
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				a.backgroundFailedIn(ctx, "git_path_aliases", documentLogError(aliasErr))
+			}
+		}
+		g.aliases = aliases
+	}
+	return g
+}
 
 // gitState is what the window knows about the open project's Git repository. The shell
 // only shows the branch in the title bar and the number of changes in the status bar, so
@@ -26,6 +94,7 @@ type gitState struct {
 	remoteAbove bool
 	status      core.GitStatus
 	err         error
+	aliases     gitPathAliases
 	// tree is the same answer indexed for the project tree, which colors the rows of the
 	// changed paths. It is rebuilt whenever the status is replaced.
 	tree treeStatus
@@ -150,6 +219,13 @@ func (a *App) finishGitStatusRead(p *project, read *gitStatusRead, status *core.
 	notify(next)
 }
 
+// gitIgnoredStatusKernel extends the kernel with Git status that also reports ignored paths.
+// Kernels that do not implement it keep the ordinary status; the tree then colors ignored
+// directories from indexing and leaves individual ignored files uncolored.
+type gitIgnoredStatusKernel interface {
+	GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error)
+}
+
 func (a *App) reloadGitWithStatus(p *project, done gitStatusCompletion) {
 	a.readGit(p, true, func(ctx context.Context) context.Context {
 		return core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload)
@@ -179,15 +255,22 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 		return
 	}
 	kernel, root := a.kernel, p.root
+	remote := p.remote != nil
 	p.gitRead.generation = read.generation
 	p.gitRead.cancel = a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
-		status, err := kernel.GitStatus(policy(ctx), root)
+		var status core.GitStatus
+		var err error
+		if ignored, ok := kernel.(gitIgnoredStatusKernel); ok {
+			status, err = ignored.GitStatusWithIgnored(policy(ctx), root)
+		} else {
+			status, err = kernel.GitStatus(policy(ctx), root)
+		}
+		g := a.newGitState(ctx, root, remote, status, err)
 		return func(a *App) {
 			// Deferred first, so it runs last: the read that follows starts after this answer is
 			// published, and cannot drop it.
 			defer a.gitReadFinished(p, read.generation)
 			wasRepo := p.git.isRepository()
-			g := gitState{loaded: true, status: status, err: err}
 			switch {
 			case core.IsGitUntrustedWorkspace(err):
 				// The trust was withdrawn while the read was on its way: Core ran no Git, and the
@@ -205,8 +288,6 @@ func (a *App) readGit(p *project, userAsked bool, policy func(context.Context) c
 			if !accepted {
 				return
 			}
-			// Git status establishes the actual root for a restored GitHub sidebar.
-			a.ensurePullRequests(p)
 			if g.safeMode {
 				a.backgroundFailed("git_status_safe_mode", err)
 				return
@@ -255,11 +336,18 @@ func (a *App) gitStatusPublished(p *project) {
 		if !p.nested.discovering || p.nested.discoveringSession != session {
 			a.loadNestedRepos(p)
 		}
-	case len(p.nested.repos) > 0 && !p.nested.discovering:
-		a.refreshNestedRepoStatuses(p)
+	case len(p.nested.repos) > 0:
+		if p.nested.discovering && p.nested.discoveringSession == session {
+			p.nested.statusRefreshPending = true
+		} else {
+			a.refreshNestedRepoStatuses(p)
+		}
 	}
 	a.loadRebaseSession(p)
 	a.loadGitOperation(p)
+	if p.vcs.detected && p.vcs.hasNonGitScope() {
+		a.refreshGitTreeOwnership(p)
+	}
 }
 
 // isRepository reports that the kernel answered and found a repository around the project.

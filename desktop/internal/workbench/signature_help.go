@@ -142,7 +142,8 @@ func (a *App) requestPluginSignatureHelp(p *project, d *document, line, column i
 	}
 	a.background(pending.project, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, pending.server.session, request)
-		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+		ctxErr := ctx.Err()
+		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 	})
 }
 

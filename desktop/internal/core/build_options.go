@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 )
 
 // BuildDetectOptions are the stored option inputs of build.detect: values by build system and option ID,
@@ -173,6 +175,35 @@ type BuildResolvedChoice struct {
 	FromModel     bool   `json:"fromModel"`
 	Custom        bool   `json:"custom"`
 	DefaultActive bool   `json:"defaultActive"`
+}
+
+// ValidateBuildProjectOptions validates and normalizes a persisted v1 team Build options
+// document through Core's pure payload command build.projectOptions without reading or writing
+// any file. Values belonging to inactive plugins are preserved; syntactically invalid JSON
+// bytes fail during request encoding, while schema-invalid valid JSON documents (and empty or
+// nil input, sent as JSON null) fail with plugin.build.invalidOptionsDocument.
+func (c *Client) ValidateBuildProjectOptions(ctx context.Context, document json.RawMessage) (json.RawMessage, error) {
+	const command = "build.projectOptions"
+	if len(bytes.TrimSpace(document)) == 0 {
+		document = json.RawMessage("null")
+	}
+	var result struct {
+		buildOutcome
+		Document json.RawMessage `json:"document"`
+	}
+	if err := c.Execute(ctx, command, struct {
+		Document json.RawMessage `json:"document"`
+	}{Document: document}, &result); err != nil {
+		return nil, err
+	}
+	if err := result.failure(command); err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(result.Document)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return nil, newParseError(command, "build.projectOptions returned no document", "")
+	}
+	return slices.Clone(trimmed), nil
 }
 
 // ResolveStoredBuildOptions checks the team document and the local document against each other. It reads

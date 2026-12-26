@@ -31,30 +31,40 @@ func (a *App) drawGitRemotesDialog(p *project) {
 		return
 	}
 	lang := a.language()
+	busy := s.loading || s.running
 	open := true
 	spec := ui.ModalSpec{Description: i18n.Shared(lang, "desktop.gitRemotes.description"), Width: gitRemotesDialogWidth}
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitRemotes.title"), spec, func() {
 		ui.Column().FillWidth().Gap(6).Children(func() {
 			if len(s.repos) > 1 {
-				previous := s.repo
-				ui.Select(&s.repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth()
-				if s.repo != previous {
-					s.cancelTests()
-					s.gen++
-					s.root = s.repos[s.repo].root
-					s.remotes, s.selected, s.loadErr, s.list = nil, 0, "", ui.ListState{}
-					a.loadGitRemotes(p, "")
+				labelOf := func(i int) string { return s.repos[i].name }
+				if busy {
+					// Use a separate identity bound to a local copy so an open repository popup
+					// closes immediately when loading or writing starts.
+					shown := s.repo
+					ui.Part("repo-disabled")
+					ui.Select(&shown, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(true)
+				} else {
+					repo := s.repo
+					ui.Part("repo")
+					ui.Select(&repo, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth()
+					if repo != s.repo {
+						// Keyboard confirmation arrives on a normal repaint frame where ui.After is dropped.
+						a.selectGitRemotesRepository(p, repo)
+						// Refresh busy so Add and Branch Tracking reflect the synchronous load on this same frame.
+						busy = s.loading || s.running
+					}
 				}
 			}
 			_, picked := s.selectedRemote()
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.add"), icons.Plus, false, s.loading) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.add"), icons.Plus, false, busy) && !busy {
 					ui.After(func() { a.openGitRemoteForm(p, gitRemoteAddForm) })
 				}
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.edit"), icons.Pencil, false, s.loading || !picked) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.edit"), icons.Pencil, false, busy || !picked) && !busy {
 					ui.After(func() { a.openGitRemoteForm(p, gitRemoteEditForm) })
 				}
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.remove"), icons.Minus, false, s.loading || !picked) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.remove"), icons.Minus, false, busy || !picked) && !busy {
 					ui.After(func() { a.openGitRemoteForm(p, gitRemoteRemoveForm) })
 				}
 			})
@@ -66,9 +76,12 @@ func (a *App) drawGitRemotesDialog(p *project) {
 		})
 	}, func() {
 		if a.canManageGitTracking(p) {
-			if ui.Button(i18n.Shared(lang, "desktop.git.branchTracking")).Outline().Disabled(s.loading).Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.git.branchTracking")).Outline().Disabled(busy).Clicked() && !busy {
 				repoRoot := s.root
 				ui.After(func() {
+					if s.loading || s.running {
+						return
+					}
 					a.closeGitRemotes(p)
 					a.openGitTrackingAt(p, repoRoot, surfaceButton, "")
 				})
@@ -99,6 +112,7 @@ func (a *App) drawGitRemotesList(p *project) {
 		})
 		return
 	}
+	busy := s.loading || s.running
 	frame.Children(func() {
 		ui.List(&s.list, len(s.remotes), func(row ui.ListRow) {
 			remote := s.remotes[row.Index]
@@ -112,13 +126,20 @@ func (a *App) drawGitRemotesList(p *project) {
 				ui.Text(remote.URL).Color(a.colors.Subtle).Ellipsis().Grow(1).Shrink(1)
 			})
 			index := row.Index
-			if item.DoubleClicked() {
+			if item.DoubleClicked() && !busy {
 				ui.After(func() {
+					if s.loading || s.running {
+						return
+					}
 					s.selected = index
 					a.openGitRemoteForm(p, gitRemoteEditForm)
 				})
-			} else if item.Clicked() {
-				ui.After(func() { s.selected = index })
+			} else if item.Clicked() && !busy {
+				ui.After(func() {
+					if !s.loading && !s.running {
+						s.selected = index
+					}
+				})
 			}
 		}).Scrollbars().Pad(4).Fill().Label(i18n.Shared(lang, "desktop.gitRemotes.title"))
 	})
@@ -199,7 +220,7 @@ func (a *App) drawGitRemoteForm(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(cancel).Outline().Disabled(s.running).Clicked() {
+		if ui.Button(cancel).Outline().Disabled(s.running).Clicked() && !s.running {
 			ui.After(func() { a.closeGitRemoteForm(p) })
 		}
 		// The button is declared here, in the footer, so it is laid out there.
@@ -209,14 +230,14 @@ func (a *App) drawGitRemoteForm(p *project) {
 		} else {
 			confirm = confirm.Primary()
 		}
-		if confirm.Disabled(!ready).Clicked() {
+		if confirm.Disabled(!ready).Clicked() && ready {
 			ui.After(func() { a.submitGitRemoteForm(p) })
 		}
 	})
 	if submitted && ready {
 		ui.After(func() { a.submitGitRemoteForm(p) })
 	}
-	if closed {
+	if closed && !s.running {
 		ui.After(func() { a.closeGitRemoteForm(p) })
 	}
 }
@@ -245,20 +266,24 @@ func (a *App) drawGitRemoteURLs(p *project, push bool) (submitted bool) {
 					submitted = true
 				}
 				empty := strings.TrimSpace(row.field.Text()) == ""
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.test"), icons.Zap, false, empty || row.testing) {
+				testDisabled := empty || row.testing || s.running
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.test"), icons.Zap, false, testDisabled) && !testDisabled {
 					ui.After(func() { a.testGitRemoteURL(p, row) })
 				}
 				if !editing {
 					return
 				}
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveUp"), icons.ArrowUp, false, locked || index == 0) {
+				upDisabled := locked || index == 0
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveUp"), icons.ArrowUp, false, upDisabled) && !upDisabled {
 					ui.After(func() { s.moveGitRemoteURL(push, index, -1) })
 				}
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveDown"), icons.ArrowDown, false, locked || index == len(rows)-1) {
+				downDisabled := locked || index == len(rows)-1
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.moveDown"), icons.ArrowDown, false, downDisabled) && !downDisabled {
 					ui.After(func() { s.moveGitRemoteURL(push, index, 1) })
 				}
 				// A remote keeps at least one fetch URL; its push URLs can all go.
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.removeUrl"), icons.Minus, false, locked || (!push && len(rows) == 1)) {
+				removeDisabled := locked || (!push && len(rows) == 1)
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitRemotes.removeUrl"), icons.Minus, false, removeDisabled) && !removeDisabled {
 					ui.After(func() { s.moveGitRemoteURL(push, index, 0) })
 				}
 			})
@@ -270,7 +295,8 @@ func (a *App) drawGitRemoteURLs(p *project, push bool) (submitted bool) {
 		if push {
 			label = i18n.Shared(lang, "desktop.gitRemotes.addPushUrl")
 		}
-		if ui.Button(label).Icon(icons.Plus).Ghost().Small().Disabled(locked || len(rows) >= gitRemoteMaxURLs).Clicked() {
+		addDisabled := locked || len(rows) >= gitRemoteMaxURLs
+		if ui.Button(label).Icon(icons.Plus).Ghost().Small().Disabled(addDisabled).Clicked() && !addDisabled {
 			ui.After(func() { s.addGitRemoteURL(push) })
 		}
 	}

@@ -81,8 +81,8 @@ type Capabilities map[string][]int
 //   - backend and pluginFunctions: a backend starts on demand (onWorkspaceOpen,
 //     a launch answer, or a call from another plugin) and is answered the host
 //     services workspace/getFolders, listContexts and getContext (with
-//     didChangeContexts), subscriptions/dispose, the languageServer methods, the
-//     cross-plugin functions relay, credentials/get|set|delete, documents/list
+//     didChangeContexts), subscriptions/dispose, tools/resolve, the languageServer
+//     methods, the cross-plugin functions relay, credentials/get|set|delete, documents/list
 //     and getSnapshot, editor/getActive, getSelections, open, reveal, insertText,
 //     replaceSelections and applyEdits, editor/registerActions and
 //     registerProviders (definition, hover, completion, codeLens, semanticTokens
@@ -103,7 +103,17 @@ type Capabilities map[string][]int
 //     the program of a run that names the plugin's own adapter (debug.adapter)
 //     and starts that adapter on it. Run on Current File asks the
 //     providers of version 1 for the file's entrypoints and saves the first as a
-//     run configuration. Run sessions a backend starts are owned by the host.
+//     run configuration. For build systems declaring configuration.source =
+//     "provider", the Settings window reads and confirms edits through
+//     lithe/build/configuration and lithe/build/editConfiguration with private
+//     staging and conflict-checked publication. Run sessions a backend starts
+//     are owned by the host.
+//   - buildModelInputs: enabled build systems declaring modelSharing expose
+//     Core-filtered public model facts and declared shared options to
+//     consumers declaring modelInputs; source changes advance the workspace
+//     activation revision, revoke affected consumer loads and preparations,
+//     and discard stale replies after RPC and decode while keeping launched
+//     applications under native ownership.
 //   - runConfigurationTypes: the Run/Debug Configurations dialog lists the
 //     kinds a build system declares after the built-in ones, edits them with the
 //     form Core describes in the plugin's translation, saves them and runs them
@@ -144,6 +154,12 @@ type Capabilities map[string][]int
 //     TCP endpoint they listen on (tcpAnnounced) and adapters inside the
 //     plugin's language server over loopback TCP, launch and attach (a remote host after the user
 //     confirms it), argument and environment bindings, features and defaults.
+//   - pluginExtensions: a plugin that extends a point of another plugin runs
+//     only while an enabled plugin offers it; the Installed tab and a notice
+//     name the plugin it depends on, and it resumes once that plugin is back.
+//     The backends at both sides talk over channels, which Core carries; the
+//     host starts the other backend when Core asks and does not stop one with
+//     an open channel for being idle.
 //   - outputLinkMatchers: Build, Run and Test console lines become links at the
 //     ranges Core finds; a matcher with resolve asks the backend on click.
 //   - ui: text, web (window.lithe bridge) and plugin view tool windows docked
@@ -152,47 +168,54 @@ type Capabilities map[string][]int
 //   - vcsProviders: each provider's roots get a version control tool window
 //     with status, check-in, rollback, Diff and whatever else the provider
 //     negotiated; its session starts when the window first needs it.
-//   - agents: the Agent tool window starts native sessions of the agents a
-//     plugin declares, in trusted local workspaces only, shows their messages,
-//     tool calls, plans, usage and permission requests, sends prompts and
-//     answers; a terminal-form agent opens in the Terminal tool window, and
-//     an agent's CLI updates there after the user confirms. Its History tab
-//     lists, searches and resumes the recorded sessions. The Agents settings
-//     page grants agents.sessions.read per plugin. Core answers the agents/*
-//     backend methods itself, agents/usage included.
+//   - keymapImportProviders: shortcut import providers start on demand for an
+//     explicit folder import after Core's recognition probes match; declared
+//     inputs are exposed through scoped, revocable host snapshots.
+//   - executionProviders: Run on Current File expands a language's run template
+//     (plugins.declarative.runPlan) and the Tests window discovers and runs
+//     workspace and file scopes (plugins.declarative.discoverTests,
+//     plugins.declarative.testPlan) through bare commands or resolved toolchains
+//     in local workspaces only (testCase scope is bridged in Core but not yet
+//     exposed in the Tests window).
 //
 // Not presented yet (the plugin installs, the part has no surface):
 //
 //   - a plugin's foldingRange provider, which is not routed (language-server
 //     foldingRange is served).
+//
 //   - tool discovery for system commands reads PATH and the plugin's installed
 //     command directories only; a plan that depends on a project toolchain or a
 //     user override must use a tool launch.
-//   - build provider model inputs, native configuration, inline test reports
+//
+//   - build provider inline test reports
 //     and runtime debug; build system instance options and task preparations.
-//   - ui commands that belong to no tool window.
-//   - agents in ACP mode: Core does not run an ACP client yet, so an agent
-//     without native mode cannot start (agents.noNativeMode).
+//
+//   - ui commands with no window whose only placement is toolbar.
+//
 //   - VCS provider annotation, file history, file operations, metadata
 //     watching, authentication, history entry diffs, status in the project tree
-//     and the editor gutter, and lithe/vcs/execution console output.
+//     and the editor gutter.
 //
-// buildModelInputs, executionProviders, keymapImportProviders and packageTrust
-// are not declared: nothing here serves them, so plugins requiring them are
+// packageTrust
+// is not declared: nothing here serves it, so plugins requiring it are
 // not offered for installation.
 func Declared() Capabilities {
 	baseline := []string{
-		"agents",
 		"backend",
 		"beforeLaunchTasks",
+		"buildModelInputs",
 		"buildProviders",
 		"buildSystems",
 		"commandInstallers",
 		"debugAdapters",
+		"executionProviders",
+		"keymapImportProviders",
 		"languageServers",
 		"languages",
 		"managedRuntimes",
+		"nativeUI",
 		"outputLinkMatchers",
+		"pluginExtensions",
 		"pluginFunctions",
 		"projectGenerators",
 		"runConfigurationTypes",

@@ -112,6 +112,7 @@ func (w *window) startNextUpdateAll() {
 	feedback := PluginInstallFeedback{
 		Context:                ctx,
 		ReuseInstalledApproval: true,
+		Batch:                  true,
 		Progress: func(progress marketplace.ArchiveProgress) {
 			step.progress.Store(&pluginInstallProgress{ArchiveProgress: progress})
 			w.inv.Invalidate()
@@ -133,11 +134,7 @@ func (w *window) startNextUpdateAll() {
 				w.inv.Invalidate()
 				return true
 			}
-			programs := make([]string, len(review.Programs))
-			for index, program := range review.Programs {
-				programs[index] = plugintrust.CompactProgram(program)
-			}
-			step.review.Store(&pluginInstallReview{version, review.Permissions, programs})
+			step.review.Store(newPluginInstallReview(version, review))
 			w.inv.Invalidate()
 			select {
 			case approved := <-step.decision:
@@ -276,7 +273,7 @@ func (w *window) pluginUpdateAllConfirmModal(language i18n.Language, batch *plug
 
 func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *pluginUpdateAllDialog) {
 	step := batch.step
-	if step == nil || batch.index >= len(batch.items) {
+	if step == nil || batch.index >= len(batch.items) || !batch.open {
 		return
 	}
 	item := batch.items[batch.index]
@@ -284,6 +281,7 @@ func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *plug
 	review := step.review.Load()
 	committing := step.committing.Load()
 	preparingRuntime := progress != nil && progress.runtime != nil
+	locked := committing && !preparingRuntime
 
 	version := offeredVersion(item.plugin)
 	if review != nil && review.version != "" {
@@ -305,17 +303,19 @@ func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *plug
 
 	confirmed, skipped, cancelledAll := false, false, false
 	ui.Part("update-all-running")
-	closed := ui.Modal(&batch.open, title,
-		ui.ModalSpec{Width: 620, Description: description}, func() {
+	open := true
+	closed := ui.Modal(&open, title,
+		ui.ModalSpec{Width: 620, Description: description, NoClose: locked}, func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
 				if review != nil && !committing {
-					renderPluginInstallReviewConsent(language, &step.expanded, &step.details, review)
+					unreviewedInstallNotice(language, w.regionPalette(), item.plugin.Unreviewed)
+					renderPluginInstallReviewConsent(language, w.regionPalette(), &step.expanded, &step.details, review)
 				} else {
 					renderPluginInstallProgress(language, progress, committing, true)
 				}
 			})
 		}, func() {
-			if committing && !preparingRuntime {
+			if locked {
 				return
 			}
 			cancelledAll = ui.Button(i18n.Shared(language, "desktop.marketplace.updateAllCancelAll")).Outline().Clicked()
@@ -344,7 +344,7 @@ func (w *window) pluginUpdateAllRunningModal(language i18n.Language, batch *plug
 				}
 			}
 		})
-	case closed || cancelledAll:
+	case (closed || cancelledAll) && !locked:
 		ui.After(w.dismissUpdateAll)
 	}
 }

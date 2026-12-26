@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runProcess } from '../../.agents/skills/write-stable-tests/scripts/test-timing-lib.mjs';
 import { writePrivateState } from './sandbox-state.mjs';
-import { marketplaceOutcome, mentions, openDirectory, openedAt, problems, sameProject } from './sandbox.mjs';
+import { Sandbox, marketplaceOutcome, mentions, openDirectory, openedAt, problems, sameProject } from './sandbox.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(scripts, '../../desktop');
@@ -67,7 +67,7 @@ test('a marketplace load is decided by the program, not by a finished tunnel', (
     const log = 'start app=0.8.33\ninfo something else\n';
     const entries = [entry('ok', now())];
     assert.equal(marketplaceOutcome({ log, entries }), null);
-    const ready = log + 'INFO event=plugin.marketplace.ready\n';
+    const ready = log + 'INFO event=plugins.marketplace.load.finished\n';
     const fallback = [entry('refused', now()), ...entries];
     assert.deepEqual(marketplaceOutcome({ log: ready, entries: fallback }), { loaded: fallback });
     assert.deepEqual(marketplaceOutcome({ log: ready, entries: [] }), { loaded: [] });
@@ -168,4 +168,23 @@ test('only real warnings count as problems', () => {
     assert.ok(found[0].includes('event=app.session.close_missing'));
     assert.ok(found[1].includes('operation=plugin_marketplace'));
     assert.equal(found.some((line) => line.includes('log.dropped')), false);
+});
+
+test('marketplaceLogs combines app.log failures and plugins.log load completion', async (t) => {
+    const home = await mkdtemp(path.join(os.tmpdir(), 'lithe-sandbox-plugins-log-'));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const sandbox = new Sandbox({ dir: home, info: {}, home, proxy: { url: 'http://127.0.0.1:1' }, logFile: '', trust: true });
+    const sessionDir = path.join(sandbox.sessionsDir(), '2026-12-16T00-00-00_00000001');
+    await mkdir(sessionDir, { recursive: true });
+    await writeFile(path.join(sessionDir, 'app.log'), '2026-12-16T00:00:00.000Z INFO event=app.session.started\n');
+    await writeFile(path.join(sessionDir, 'plugins.log'), '2026-12-16T00:00:01.000Z INFO event=plugins.marketplace.load.finished\n');
+    const entries = [entry('ok', now())];
+    assert.deepEqual(marketplaceOutcome({ log: sandbox.marketplaceLogs(), entries }), { loaded: entries });
+
+    await writeFile(
+        path.join(sessionDir, 'app.log'),
+        '2026-12-16T00:00:02.000Z ERROR event=app.notification.operation_failed operation=plugin_marketplace error=offline\n',
+    );
+    const outcome = marketplaceOutcome({ log: sandbox.marketplaceLogs(), entries });
+    assert.ok(outcome && outcome.failed && outcome.failed.includes('operation=plugin_marketplace'));
 });

@@ -18,6 +18,7 @@ type treeCostKernel struct {
 	// layouts counts the times the rows were laid out, and presentations keeps the paths of
 	// every directory presentation asked for.
 	layouts       int
+	layoutRoots   []string
 	presentations [][]string
 	// hold, when set, keeps every directory presentation unanswered until it is closed.
 	hold chan struct{}
@@ -26,6 +27,7 @@ type treeCostKernel struct {
 func (k *treeCostKernel) ProjectTreeRows(ctx context.Context, query core.ProjectTreeQuery) (core.ProjectTreeRows, error) {
 	k.mu.Lock()
 	k.layouts++
+	k.layoutRoots = append(k.layoutRoots, query.Nodes[0].Path)
 	k.mu.Unlock()
 	return k.testKernel.ProjectTreeRows(ctx, query)
 }
@@ -95,6 +97,70 @@ func treeRowPaths(p *project) []string {
 		paths = append(paths, n.path)
 	}
 	return paths
+}
+
+func TestTreeLayoutOnlyProjectsTheChangedFolder(t *testing.T) {
+	const wide = "a/b/pkg/this-is-the-widest-file-in-the-whole-tree-by-a-long-way.txt"
+	h, k, p := treeCostFixture(t, wide, "a/b/other.txt", "tail.txt")
+	tree := &p.tree
+	toggle := func(path, head string) {
+		t.Helper()
+		before, _ := k.counts()
+		h.app.toggleFolder(p, tree.find(path))
+		h.treeAtRest(p)
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		roots := k.layoutRoots[before:]
+		if len(roots) == 0 || !slices.Equal(slices.Compact(slices.Clone(roots)), []string{head}) {
+			t.Errorf("toggling %q projected roots %q, want only %q", path, roots, head)
+		}
+	}
+	toggle("a", "a")
+	width := tree.view.RowWidth
+	tree.selected = tree.find("tail.txt")
+	tree.anchor = "tail.txt"
+	tree.marked = map[string]bool{"tail.txt": true}
+	toggle("a/b/pkg", "a/b/pkg")
+	if got := tree.find(wide); got == nil || got.rowDepth() != 3 || tree.view.RowWidth <= width {
+		t.Fatalf("nested row = %+v, widths %v -> %v", got, width, tree.view.RowWidth)
+	}
+	if tree.selected != tree.find("tail.txt") || tree.anchor != "tail.txt" || !slices.Equal(tree.targets, []string{"tail.txt"}) {
+		t.Fatal("opening a sibling lost the outside selection")
+	}
+	if got := tree.rowsRead(core.ExtendRow(wide), tree.selection()); !slices.Equal(got, []string{wide, "a/b/other.txt", "tail.txt"}) {
+		t.Fatalf("range across inserted rows = %q", got)
+	}
+	tree.selected, tree.anchor, tree.marked[wide] = tree.find(wide), wide, true
+	toggle("a/b/pkg", "a/b/pkg")
+	if tree.selected != tree.find("a/b/pkg") || !tree.marked[wide] || tree.anchor != wide || tree.view.RowWidth != width {
+		t.Fatalf("after collapse: selection %+v, width %v, want %v", tree.selection(), tree.view.RowWidth, width)
+	}
+	toggle("a/b/pkg", "a/b/pkg")
+	toggle("a/b", "a")
+	toggle("a/b", "a")
+	if got := treeRowPaths(p); !slices.Equal(got, []string{"", "a/b", "a/b/pkg", wide, "a/b/other.txt", "tail.txt"}) {
+		t.Fatalf("rows after reopening chain = %q", got)
+	}
+}
+
+func TestTreeLayoutFallsBackForPendingSiblingChanges(t *testing.T) {
+	h, k, p := treeCostFixture(t, "a/x", "b/y")
+	for _, path := range []string{"a", "b"} {
+		h.app.toggleFolder(p, p.tree.find(path))
+		h.treeAtRest(p)
+	}
+	before, _ := k.counts()
+	h.app.toggleFolder(p, p.tree.find("a"))
+	h.app.toggleFolder(p, p.tree.find("b"))
+	h.treeAtRest(p)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if got := k.layoutRoots[before:]; !slices.Equal(got, []string{""}) {
+		t.Fatalf("two collapsed siblings projected %q, want one full layout", got)
+	}
+	if got := treeRowPaths(p); !slices.Equal(got, []string{"", "a", "b"}) {
+		t.Fatalf("rows after collapse = %q", got)
+	}
 }
 
 // Opening a folder the tree listed before lists it again, and a listing that says what the tree

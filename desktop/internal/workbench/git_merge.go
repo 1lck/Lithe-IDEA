@@ -24,10 +24,16 @@ import (
 // replaces a block in one undoable edit of the centre buffer; Save applies the clean result back
 // to the working document and writes it to disk.
 
-// gitMergeKernel is what the merge view asks Core for.
-type gitMergeKernel interface {
-	GitConflictVersions(ctx context.Context, root, path string) (core.GitConflictVersions, error)
+// mergeLayoutKernel is what the merge view asks Core for to compute line/word alignments and
+// conflict blocks. Both Git and plugin VCS providers use it.
+type mergeLayoutKernel interface {
 	MergeLayout(ctx context.Context, request core.MergeLayoutRequest) (core.MergeLayout, error)
+}
+
+// gitMergeKernel is what the Git merge view asks Core for.
+type gitMergeKernel interface {
+	mergeLayoutKernel
+	GitConflictVersions(ctx context.Context, root, path string) (core.GitConflictVersions, error)
 }
 
 // gitMergeChoice is what an acceptance puts in place of a conflict block.
@@ -501,14 +507,17 @@ func (a *App) requestGitMergeVersions(p *project, root string, s *gitConflictSel
 		return
 	}
 	m.requested = true
+	m.generation++
+	gen := m.generation
 	relative := s.path
-	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+	m.cancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		versions, err := kernel.GitConflictVersions(ctx, root, relative)
 		return func(a *App) {
 			r := &p.gitHistory.conflicts
-			if a.project != p || !r.open || r.selection != s || r.root != root {
+			if a.project != p || !r.active(p) || r.selection != s || r.root != root || m.generation != gen {
 				return
 			}
+			m.cancel = nil
 			if err != nil {
 				m.failed = true
 				// log-exempt: 用户取消：对话框关闭或选择了别的文件。
@@ -529,7 +538,7 @@ func (a *App) requestGitMergeVersions(p *project, root string, s *gitConflictSel
 // tab), it still parses the working document's conflict markers so accept actions remain usable.
 func (a *App) scheduleGitMergeLayout(p *project, d *document, s *gitConflictSelection) {
 	m := &s.merge
-	kernel, ok := a.kernel.(gitMergeKernel)
+	kernel, ok := a.kernel.(mergeLayoutKernel)
 	if !ok || (!m.loaded && !m.failed) || m.pending {
 		return
 	}
@@ -599,13 +608,10 @@ func deref(s *string) string {
 // canAcceptGitMerge says the selected file's merge buffer may take an acceptance now.
 func (a *App) canAcceptGitMerge(p *project, d *document, selection *gitConflictSelection) bool {
 	r := &p.gitHistory.conflicts
-	if a.project != p || !r.open || r.selection != selection || selection.document != d.id || p.docs.find(d.id) != d || r.resolving || r.root != p.historyOperationRoot() || filepath.Join(r.root, filepath.FromSlash(selection.path)) != d.path {
+	if a.project != p || !r.active(p) || r.selection != selection || selection.document != d.id || p.docs.find(d.id) != d || r.isBusy() || filepath.Join(r.root, filepath.FromSlash(selection.path)) != d.path {
 		return false
 	}
-	paths := p.gitHistory.operation.ConflictedPaths
-	if r.staged {
-		paths = p.gitHistory.markerPaths
-	}
+	paths := r.conflictPaths(p)
 	target := d.view
 	if selection.merge.cleanActive() {
 		target = selection.merge.clean.view
@@ -695,7 +701,11 @@ func (a *App) acceptGitMerge(p *project, d *document, selection *gitConflictSele
 	v := m.clean.view
 	before, saved, wrap := v.TextSnapshot(), v.SavedSnapshot(), v.WrapColumns()
 	selection.applying = true
-	a.performed("git.conflict.accept", surfaceButton)
+	if p.gitHistory.conflicts.isGit() {
+		a.performed("git.conflict.accept", surfaceButton)
+	} else {
+		a.performed("vcs.conflict.accept", surfaceButton)
+	}
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		var prepared editorview.PreparedEdit
 		var err error
@@ -787,7 +797,11 @@ func (a *App) acceptGitMergeRaw(p *project, d *document, selection *gitConflictS
 	}
 	before, saved, wrap := d.view.TextSnapshot(), d.view.SavedSnapshot(), d.view.WrapColumns()
 	selection.applying = true
-	a.performed("git.conflict.accept", surfaceButton)
+	if p.gitHistory.conflicts.isGit() {
+		a.performed("git.conflict.accept", surfaceButton)
+	} else {
+		a.performed("vcs.conflict.accept", surfaceButton)
+	}
 	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
 		text := before.String()
 		var edits []editorview.TextEdit
@@ -855,10 +869,17 @@ func (a *App) applyGitMergeToDocument(d *document, s *gitConflictSelection) bool
 // applyAndSaveGitMerge writes the clean marker-free centre buffer into the working document d
 // as one undoable edit and saves d to disk.
 func (a *App) applyAndSaveGitMerge(p *project, d *document, s *gitConflictSelection) {
+	if p == nil || d == nil || s == nil || p.gitHistory.conflicts.dialogBusy(p) {
+		return
+	}
 	if !a.applyGitMergeToDocument(d, s) {
 		return
 	}
-	a.performed("git.conflict.save", surfaceButton)
+	if p.gitHistory.conflicts.isGit() {
+		a.performed("git.conflict.save", surfaceButton)
+	} else {
+		a.performed("vcs.conflict.save", surfaceButton)
+	}
 	a.saveDocument(p, d.id)
 }
 
@@ -912,7 +933,11 @@ func (a *App) stepGitMergeConflict(s *gitConflictSelection, backwards bool) {
 		}
 		index %= len(lines)
 	}
-	a.performed("git.conflict.navigate", surfaceButton)
+	if a.project != nil && !a.project.gitHistory.conflicts.isGit() {
+		a.performed("vcs.conflict.navigate", surfaceButton)
+	} else {
+		a.performed("git.conflict.navigate", surfaceButton)
+	}
 	v.GoToNavigation(lines[index], 0, false)
 	a.invalidator.Invalidate()
 }

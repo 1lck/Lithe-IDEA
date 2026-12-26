@@ -54,6 +54,76 @@ func writeEncodedLarge(t *testing.T, name string, data []byte) (root, path strin
 	return root, path
 }
 
+// Only the first segment starts a file. A U+FEFF at a later boundary is text, not a BOM.
+func TestLargeDocumentPreservesInteriorBOM(t *testing.T) {
+	for _, encoding := range []string{"utf-8-bom", "utf-16le-bom", "utf-16be-bom"} {
+		t.Run(encoding, func(t *testing.T) {
+			// End the first line exactly at the first stream boundary, including the BOM.
+			units := largeSegmentBytes - 3
+			if isUTF16(encoding) {
+				units = largeSegmentBytes/2 - 1
+			}
+			text := strings.Repeat("a", units-2) + "\r\n\ufeff中😀\nend"
+			disk := encodeWhole(t, text, encoding, true)
+			_, path := writeEncodedLarge(t, "marked.txt", disk)
+			kernel := core.NewClient()
+			read, err := openLargeDocument(t.Context(), kernel, path, largeDocumentMaxBytes)
+			if err != nil || read.encoding != encoding || !read.hasBOM || read.lossy {
+				t.Fatalf("encoding %q, BOM %t, lossy %t, error %v", read.encoding, read.hasBOM, read.lossy, err)
+			}
+			snapshot := read.content.Snapshot()
+			if !snapshot.EqualBytes([]byte(text)) {
+				t.Fatalf("decoded %d bytes, want %d including interior U+FEFF", snapshot.Len(), len(text))
+			}
+			out := &encodedRope{ctx: t.Context(), kernel: kernel, text: snapshot, encoding: read.encoding, bom: read.hasBOM}
+			var saved bytes.Buffer
+			if _, err := out.WriteTo(&saved); err != nil || !bytes.Equal(saved.Bytes(), disk) {
+				t.Fatalf("saved %d bytes, want %d, error %v", saved.Len(), len(disk), err)
+			}
+		})
+	}
+}
+
+// Exercise more segments than the parallel window, including a long line, a
+// non-aligned suffix carried to each new buffer, and a final line without LF.
+func TestLargeDocumentReusesCodecBuffersInOrder(t *testing.T) {
+	var text strings.Builder
+	for i := 0; i < largeCodecWorkers+4; i++ {
+		line := string(rune('a'+i)) + strings.Repeat("x", 120) + "中文\r\n"
+		text.WriteString(strings.Repeat(line, largeSegmentBytes/127))
+	}
+	text.WriteString(strings.Repeat("x", largeBufferBytes+1) + "长行\n尾")
+	disk := encodeWhole(t, text.String(), "gbk", false)
+	_, path := writeEncodedLarge(t, "log.txt", disk)
+	kernel := core.NewClient()
+	read, err := decodeLargeDocument(t.Context(), kernel, path, largeDocumentMaxBytes, "gbk")
+	if err != nil || read.lossy || !read.content.Snapshot().EqualBytes([]byte(text.String())) {
+		t.Fatalf("decoded %d bytes, want %d, lossy %t, error %v", read.content.Snapshot().Len(), text.Len(), read.lossy, err)
+	}
+	out := &encodedRope{ctx: t.Context(), kernel: kernel, text: read.content.Snapshot(), encoding: read.encoding}
+	var saved bytes.Buffer
+	if _, err := out.WriteTo(&saved); err != nil || !bytes.Equal(saved.Bytes(), disk) {
+		t.Fatalf("saved %d bytes, want %d, error %v", saved.Len(), len(disk), err)
+	}
+	if identity := largeIdentityOf(read.disk); identity == nil || *identity != *out.written {
+		t.Fatal("streamed save changed the disk identity")
+	}
+}
+
+func TestLargeDocumentLossyContinuation(t *testing.T) {
+	prefix := strings.Repeat("a", largeSegmentBytes-4) + "\n"
+	disk := []byte("\ufeff" + prefix + "\xff\r\n")
+	_, path := writeEncodedLarge(t, "bad.txt", disk)
+	kernel := core.NewClient()
+	if _, err := openLargeDocument(t.Context(), kernel, path, largeDocumentMaxBytes); !errors.Is(err, errUnsupportedEncoding) {
+		t.Fatalf("auto-detected invalid continuation: %v", err)
+	}
+	read, err := decodeLargeDocument(t.Context(), kernel, path, largeDocumentMaxBytes, "utf-8-bom")
+	if err != nil || !read.lossy || !read.content.Snapshot().EqualBytes([]byte(prefix+"\ufffd\r\n")) {
+		t.Fatalf("explicit decoding: lossy %t, error %v", read.lossy, err)
+	}
+}
+
 // A large file in another encoding opens in the encoding Core detects for the whole file, with
 // the text Core decodes from the whole file, and saves as Core encodes the whole text: reading
 // and writing it a segment at a time changes nothing of that.

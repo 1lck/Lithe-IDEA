@@ -565,11 +565,12 @@ func (a *App) stepOutputFind(f *outputFind, view *textview.View, by int) {
 	a.invalidator.Invalidate()
 }
 
-// closeOutputFindOnEscape closes the active Run console or plugin output find bar when Escape
-// is pressed on one of its non-text controls (or its console when no text is selected).
+// closeOutputFindOnEscape closes the active Run, workflow output, Debug, or plugin VCS console
+// find bar when Escape is pressed on one of its non-text controls (or its console when no text is
+// selected).
 func (a *App) closeOutputFindOnEscape(target gfx.ID) bool {
 	p := a.project
-	if p == nil || target.IsZero() || !a.chrome.isOpen(catalogIndex[itemRun]) {
+	if p == nil || target.IsZero() {
 		return false
 	}
 	tryClose := func(f *outputFind, view *textview.View) bool {
@@ -582,16 +583,34 @@ func (a *App) closeOutputFindOnEscape(target gfx.ID) bool {
 		}
 		return false
 	}
-	if p.runShowsOutput() {
-		for _, output := range p.workflow.outputs {
-			if output.id == p.workflow.selected {
-				return tryClose(&output.find, &output.view)
+	if a.chrome.isOpen(catalogIndex[itemRun]) {
+		if p.runShowsOutput() {
+			for _, output := range p.workflow.outputs {
+				if output.id == p.workflow.selected && tryClose(&output.find, &output.view) {
+					return true
+				}
+			}
+		} else if _, run, ok := p.activeRunTab(); ok && run != nil {
+			if tryClose(&run.find, &run.console) {
+				return true
 			}
 		}
-		return false
 	}
-	if _, run, ok := p.activeRunTab(); ok && run != nil {
-		return tryClose(&run.find, &run.console)
+	if a.chrome.isOpen(catalogIndex[itemDebug]) && (len(p.debug.adapters) > 0 || p.debug.loading) && p.debug.section == debugSectionConsole && p.debug.console != nil {
+		if tryClose(&p.debug.console.find, &p.debug.console.view) {
+			return true
+		}
+	}
+	for id, view := range p.vcs.views {
+		if view == nil || view.tab != vcsTabConsole || !view.console.find.open {
+			continue
+		}
+		if index, ok := a.chrome.index[id]; ok && !a.chrome.isOpen(index) {
+			continue
+		}
+		if tryClose(&view.console.find, &view.console.text) {
+			return true
+		}
 	}
 	return false
 }

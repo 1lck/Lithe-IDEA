@@ -98,7 +98,9 @@ func openLocalHistoryCard(t *testing.T, source *fakeLocalHistory, stored LocalHi
 	}
 	w := newWindow(NewController(Options{SetLocalHistory: applied, LocalHistory: source}), Values{LocalHistory: stored})
 	w.sess.page = pageGeneral
-	return w, openWindow(t, w, func(config *app.Config) { config.Height = 2400 })
+	d := openWindow(t, w, func(config *app.Config) { config.Height = 2400 })
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.localHistory"))
+	return w, d
 }
 
 // TestLocalHistoryCardChecksTheRulesAsTheyAreTyped: the card shows the project's history size

@@ -55,6 +55,9 @@ type stashState struct {
 	untracked bool
 	// dropping is the stash waiting for the user to confirm dropping it, nil for none.
 	dropping *core.GitStash
+	// pendingSelectOID asks loadStashes to select the matching stash entry once the next
+	// refresh completes (used by Smart Checkout recovery to jump straight to its kept stash).
+	pendingSelectOID string
 
 	stashes ui.ListState
 	split   ui.SplitterState
@@ -79,6 +82,10 @@ func (s *stashState) clearSelection() {
 // showStashes shows the Commit tool window on its Stash tab and reads the stashes again.
 func (a *App) showStashes() {
 	a.performed("git.stashes.show", surfaceMenu)
+	a.showStashesView()
+}
+
+func (a *App) showStashesView() {
 	a.layout.commitTab = commitTabStash
 	if !a.chrome.isOpen(catalogIndex[itemCommit]) {
 		a.reduceChrome(core.SetChromeOpen(itemCommit, true))
@@ -112,6 +119,14 @@ func (a *App) loadStashes(p *project) {
 				return
 			}
 			s.err, s.list = "", list
+			if s.pendingSelectOID != "" {
+				oid := s.pendingSelectOID
+				s.pendingSelectOID = ""
+				if slices.ContainsFunc(s.list, func(stash core.GitStash) bool { return stash.OID == oid }) {
+					a.selectStash(p, oid)
+					return
+				}
+			}
 			if _, ok := s.selectedStash(); !ok && s.selected != "" {
 				s.clearSelection()
 			}
@@ -214,6 +229,9 @@ func (a *App) stashWrite(p *project, operation string, write func(ctx context.Co
 // openStashPush opens the dialog that stashes the local changes.
 func (a *App) openStashPush(p *project) {
 	s := &p.stash
+	if s.busy {
+		return
+	}
 	s.pushOpen, s.writeErr = true, ""
 	s.message.SetText("")
 }
@@ -222,6 +240,9 @@ func (a *App) openStashPush(p *project) {
 // the dialog asks for them, and closes the dialog.
 func (a *App) pushStash(p *project) {
 	s := &p.stash
+	if s.busy {
+		return
+	}
 	message, untracked := strings.TrimSpace(s.message.Text()), s.untracked
 	s.pushOpen = false
 	a.stashWrite(p, "git_stash_push", func(ctx context.Context, k gitReviewKernel, root string) error {
@@ -246,13 +267,16 @@ func (a *App) applyStash(p *project, stash core.GitStash, pop bool) {
 
 // confirmDropStash asks the user to confirm dropping stash.
 func (s *stashState) confirmDropStash(stash core.GitStash) {
+	if s.busy {
+		return
+	}
 	s.dropping = &stash
 }
 
 // dropStash drops the stash the user confirmed dropping.
 func (a *App) dropStash(p *project) {
 	s := &p.stash
-	if s.dropping == nil {
+	if s.busy || s.dropping == nil {
 		return
 	}
 	stash := *s.dropping

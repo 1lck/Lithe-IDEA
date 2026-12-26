@@ -12,8 +12,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// Git authentication: a Git operation the user started (a fetch, pull, push, clone, or the
-// checkout of a pull request) may ask for a user name, a password, token or passphrase, or,
+// Git authentication: a Git operation the user started (a fetch, pull, push or clone)
+// may ask for a user name, a password, token or passphrase, or,
 // after its transfer failed to authenticate, whether to retry it once with credentials typed
 // here instead of the credential helper (core.WithGitAuthentication). The questions queue in
 // the order Git asked them. One dialog, over everything else, answers the first, and the next

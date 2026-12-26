@@ -37,6 +37,10 @@ func (k *moveSyncRecordKernel) ClosePluginDocument(_ context.Context, _, uri str
 	return nil
 }
 
+func (k *moveSyncRecordKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
+
 func TestRenameOpenDocumentRefreshesLanguageAndSyntax(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "cv")

@@ -3,9 +3,11 @@ package syntax
 import (
 	"bytes"
 	"context"
+	"unsafe"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
+	"github.com/ekesti/limn"
 )
 
 const (
@@ -32,14 +34,14 @@ type DocCommentRange struct {
 }
 
 // ExtractDocComments runs a completed lexical pass from line 0 through the end
-// of text using syn's TextMate grammar (never guessed checkpoints) and returns
+// of text using syn's active syntax engine (never guessed checkpoints) and returns
 // standalone full-line documentation comment ranges with explicit shell
 // boundaries. It returns (nil, true) without reading rope bytes when
 // text.Len() > maxBytes, (nil, false) when syn declares no documentation
 // comment dialects, and sets truncated when the scan stops at the block cap or
 // context cancellation.
 func ExtractDocComments(ctx context.Context, syn *Syntax, text rope.Rope, maxBytes int) ([]DocCommentRange, bool) {
-	if syn == nil || syn.grammar == nil {
+	if syn == nil || (syn.limn == nil && syn.grammar == nil) {
 		return nil, false
 	}
 	dialects := syn.DocComments()
@@ -51,6 +53,9 @@ func ExtractDocComments(ctx context.Context, syn *Syntax, text rope.Rope, maxByt
 	}
 	if ctx != nil && ctx.Err() != nil {
 		return nil, true
+	}
+	if syn.limn != nil {
+		return extractDocCommentsLimn(ctx, syn, dialects, text)
 	}
 
 	isRust := syn.language != nil && syn.language.ID == "rust"
@@ -265,6 +270,161 @@ func ExtractDocComments(ctx context.Context, syn *Syntax, text rope.Rope, maxByt
 		return ranges, true
 	}
 	return ranges, false
+}
+
+func extractDocCommentsLimn(ctx context.Context, syn *Syntax, dialects DocCommentDialects, text rope.Rope) ([]DocCommentRange, bool) {
+	isRust := syn.language != nil && syn.language.ID == "rust"
+	lineCount := text.LineCount()
+	scanEnd := text.Len()
+	truncated := false
+	for line := 0; line < lineCount; line++ {
+		start := text.LineStart(line)
+		if text.LineEnd(line)-start > maxLineBytes {
+			scanEnd = start
+			truncated = true
+			break
+		}
+	}
+	buf := text.AppendRange(nil, 0, scanEnd)
+	src := unsafe.String(unsafe.SliceData(buf), len(buf))
+
+	var ranges []DocCommentRange
+	appendRange := func(r DocCommentRange) bool {
+		if len(ranges) >= maxDocCommentBlocks {
+			return false
+		}
+		r.ContentHash = hashRopeRange(text, r.StartByte, r.EndByte)
+		ranges = append(ranges, r)
+		return true
+	}
+
+	var (
+		inLine        bool
+		linePrefix    string
+		lineStartLine int
+		lineEndLine   int
+		lineStartByte int
+		lineEndByte   int
+		lineHasBody   bool
+		stop          bool
+	)
+	flushLine := func() bool {
+		if !inLine {
+			return true
+		}
+		inLine = false
+		if !lineHasBody {
+			return true
+		}
+		return appendRange(DocCommentRange{
+			StartLine: lineStartLine,
+			EndLine:   lineEndLine,
+			StartByte: lineStartByte,
+			EndByte:   lineEndByte,
+			ShellKind: DocShellLineSlash,
+			Dialect:   dialects.Line,
+		})
+	}
+	onlySpaces := func(from, to int) bool {
+		for i := from; i < to; i++ {
+			b := buf[i]
+			if b != ' ' && b != '\t' && b != '\r' {
+				return false
+			}
+		}
+		return true
+	}
+
+	limn.ScanFrom(src, 0, limn.Checkpoint{}, syn.limn.grammar, limnRegistry(),
+		func(tok limn.Token) {
+			if stop || tok.Kind != limn.Comment {
+				return
+			}
+			start, end := int(tok.Start), int(tok.End)
+			for end > start && (buf[end-1] == ' ' || buf[end-1] == '\t' || buf[end-1] == '\r' || buf[end-1] == '\n') {
+				end--
+			}
+			for start < end && (buf[start] == ' ' || buf[start] == '\t') {
+				start++
+			}
+			if start >= end {
+				return
+			}
+			startLine := text.LineOf(start)
+			endLine := text.LineOf(end - 1)
+			lineStart := text.LineStart(startLine)
+			endLineEnd := min(text.LineEnd(endLine), len(buf))
+			if !onlySpaces(lineStart, start) || !onlySpaces(end, endLineEnd) {
+				if !flushLine() {
+					truncated, stop = true, true
+				}
+				return
+			}
+			trimmed := buf[start:end]
+			if startLine == endLine && dialects.Line != "" {
+				var prefix string
+				switch {
+				case bytes.HasPrefix(trimmed, []byte("///")) && !(len(trimmed) > 3 && trimmed[3] == '/'):
+					prefix = "///"
+				case isRust && bytes.HasPrefix(trimmed, []byte("//!")):
+					prefix = "//!"
+				}
+				if prefix != "" {
+					if inLine && (linePrefix != prefix || startLine != lineEndLine+1) {
+						if !flushLine() {
+							truncated, stop = true, true
+							return
+						}
+					}
+					if !inLine {
+						inLine = true
+						linePrefix = prefix
+						lineStartLine = startLine
+						lineStartByte = start
+						lineHasBody = false
+					}
+					lineEndLine = startLine
+					lineEndByte = end
+					if !lineHasBody && hasNonWhitespace(trimmed[len(prefix):]) {
+						lineHasBody = true
+					}
+					return
+				}
+			}
+			if !flushLine() {
+				truncated, stop = true, true
+				return
+			}
+			if dialects.Block == "" {
+				return
+			}
+			if validBlockCommentShell(text, start, end, isRust) {
+				if !appendRange(DocCommentRange{
+					StartLine: startLine,
+					EndLine:   endLine,
+					StartByte: start,
+					EndByte:   end,
+					ShellKind: DocShellBlockStar,
+					Dialect:   dialects.Block,
+				}) {
+					truncated, stop = true, true
+				}
+			}
+		},
+		func(_ int, _ limn.Checkpoint) bool {
+			if stop {
+				return false
+			}
+			if ctx != nil && ctx.Err() != nil {
+				truncated, stop = true, true
+				return false
+			}
+			return true
+		})
+	if !stop && !flushLine() {
+		truncated = true
+	}
+	return ranges, truncated
 }
 
 func trimLineSpan(line []byte) (start, end int) {

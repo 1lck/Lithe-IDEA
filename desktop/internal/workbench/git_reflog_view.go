@@ -29,23 +29,40 @@ func (a *App) drawGitReflogDialog(p *project) {
 	open := true
 	spec := ui.ModalSpec{Description: i18n.Shared(lang, "desktop.gitReflog.description"), Width: gitReflogDialogWidth}
 	entry, picked := s.selectedEntry()
-	busy := s.loading || a.branch.busy || p.historyBusy()
+	busy := a.gitReflogBusy(p)
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitReflog.title"), spec, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			if len(s.repos) > 1 {
-				repo := s.repo
-				ui.Select(&repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).Label(a.text.Sync.Pull.Repository).FillWidth()
-				if repo != s.repo {
-					a.selectGitReflogRepository(p, repo)
+				labelOf := func(i int) string { return s.repos[i].name }
+				if busy {
+					// Use a separate identity bound to a local copy so an open repository popup
+					// closes immediately when loading or an overlapping Git write starts.
+					shown := s.repo
+					ui.Part("repo-disabled")
+					ui.Select(&shown, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(true)
+				} else {
+					repo := s.repo
+					ui.Part("repo")
+					ui.Select(&repo, pullChoices(len(s.repos)), labelOf).Label(a.text.Sync.Pull.Repository).FillWidth()
+					if repo != s.repo {
+						a.selectGitReflogRepository(p, repo)
+					}
 				}
 			}
 			ui.Row().FillWidth().Items(ui.Center).Gap(8).Children(func() {
 				label := i18n.SharedFormat(lang, "desktop.gitReflog.lostOnly", map[string]string{"count": strconv.Itoa(s.lostCount())})
-				ui.Checkbox(&s.lostOnly, label).Disabled(s.loading)
+				if s.loading {
+					shown := s.lostOnly
+					ui.Part("lost-only-disabled")
+					ui.Checkbox(&shown, label).Disabled(true)
+				} else {
+					ui.Part("lost-only")
+					ui.Checkbox(&s.lostOnly, label)
+				}
 				ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 					Tooltip(i18n.Shared(lang, "desktop.gitReflog.lostHelp")).TooltipOn(ui.TooltipRight)
 				ui.Spacer()
-				if a.gitIconButton(i18n.Shared(lang, "desktop.gitReflog.refresh"), icons.RefreshCw, false, s.loading) {
+				if a.gitIconButton(i18n.Shared(lang, "desktop.gitReflog.refresh"), icons.RefreshCw, false, s.loading) && !s.loading {
 					ui.After(func() { a.loadGitReflog(p) })
 				}
 				if a.gitIconButton(i18n.Shared(lang, "git.log.copyCommitHash"), icons.Copy, false, !picked) {
@@ -64,13 +81,13 @@ func (a *App) drawGitReflogDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Outline().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "native.resetCurrentBranchToHere")).Outline().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogReset) })
 		}
-		if ui.Button(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Outline().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Outline().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogCheckout) })
 		}
-		if ui.Button(i18n.Shared(lang, "native.newBranch.variant2")).Primary().Disabled(!picked || busy).Clicked() {
+		if ui.Button(i18n.Shared(lang, "native.newBranch.variant2")).Primary().Disabled(!picked || busy).Clicked() && picked && !busy {
 			ui.After(func() { a.runGitReflogAction(p, entry, gitReflogNewBranch) })
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.gitReflog.close")).Outline().Clicked() {
@@ -88,6 +105,7 @@ func (a *App) drawGitReflogDialog(p *project) {
 // it, the way to recover a lost commit.
 func (a *App) drawGitReflogList(p *project) {
 	s, lang := &p.reflog, a.language()
+	busy := a.gitReflogBusy(p)
 	shown := s.visible()
 	frame := ui.Column().FillWidth().Height(gitReflogListHeight).Radius(6).Background(a.colors.Panel).Stroke(1, a.colors.Line)
 	if len(shown) == 0 {
@@ -128,13 +146,20 @@ func (a *App) drawGitReflogList(p *project) {
 				}
 				ui.Text(formatBlameDateTime(entry.Time)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 			})
-			if item.DoubleClicked() {
+			if item.DoubleClicked() && !busy {
 				ui.After(func() {
+					if a.gitReflogBusy(p) {
+						return
+					}
 					s.selected = index
 					a.runGitReflogAction(p, entry, gitReflogNewBranch)
 				})
-			} else if item.Clicked() {
-				ui.After(func() { s.selected = index })
+			} else if item.Clicked() && !busy {
+				ui.After(func() {
+					if !a.gitReflogBusy(p) {
+						s.selected = index
+					}
+				})
 			}
 		}).Scrollbars().Pad(4).Fill().Label(i18n.Shared(lang, "desktop.gitReflog.title"))
 	})

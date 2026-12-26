@@ -203,6 +203,13 @@
       ]
     },
     {
+      "id": "desktop.contextMenu.showChangeMarkers",
+      "description": "Editor gutter context menu: toggle whether version control change markers are shown in plugin VCS working copies",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.contextMenu.findInSelectedScope",
       "description": "Project tree batch context menu: open Find in Files scoped to the selected files and directories",
       "platforms": [
@@ -380,6 +387,34 @@
       }
     },
     {
+      "id": "desktop.contextMenu.refactor",
+      "description": "Editor context menu: submenu of refactoring code actions at the caret or selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.refactorFetching",
+      "description": "Editor context menu, Refactor submenu: disabled placeholder shown while refactoring actions are being fetched from the language server",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.refactorEmpty",
+      "description": "Editor context menu, Refactor submenu: disabled placeholder shown when no refactoring actions are available at the caret or selection",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.contextMenu.compareWithLocal",
+      "description": "Git log commit context menu: compare the selected commit with the local working tree",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.contextMenu.showSelectionHistory",
       "description": "Editor Local History submenu item and command palette title: show local history filtered to the selected lines",
       "platforms": [
@@ -477,6 +512,7 @@
       "desktop.contextMenu.checkoutRevision": "Checkout Revision",
       "desktop.contextMenu.editHistory": "Edit History",
       "desktop.contextMenu.showLineNumbers": "Show Line Numbers",
+      "desktop.contextMenu.showChangeMarkers": "Show Change Markers",
       "desktop.contextMenu.findInSelectedScope": "Find in Selected Scope…",
       "desktop.contextMenu.commitFile": "Commit 1 File…",
       "desktop.contextMenu.commitFiles": "Commit {count} Files…",
@@ -499,6 +535,10 @@
       "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
       "desktop.contextMenu.compareFailed": "Could not compare: {reason}",
       "desktop.contextMenu.compareReadFailed": "Could not read {name} for comparison: {reason}",
+      "desktop.contextMenu.refactor": "Refactor",
+      "desktop.contextMenu.refactorFetching": "Fetching…",
+      "desktop.contextMenu.refactorEmpty": "No refactorings available",
+      "desktop.contextMenu.compareWithLocal": "Compare with Local",
       "desktop.contextMenu.showSelectionHistory": "Show History for Selection",
       "desktop.history.titleForSelection": "Local History (Selection): {file}",
       "desktop.history.selectionLine": "{file} · Line {line}",
@@ -536,6 +576,7 @@
       "desktop.contextMenu.checkoutRevision": "检出修订",
       "desktop.contextMenu.editHistory": "编辑历史",
       "desktop.contextMenu.showLineNumbers": "显示行号",
+      "desktop.contextMenu.showChangeMarkers": "显示变更标记",
       "desktop.contextMenu.findInSelectedScope": "在所选范围中查找…",
       "desktop.contextMenu.commitFile": "提交 1 个文件…",
       "desktop.contextMenu.commitFiles": "提交 {count} 个文件…",
@@ -558,6 +599,10 @@
       "desktop.contextMenu.compareFilesTitle": "{left} ↔ {right}",
       "desktop.contextMenu.compareFailed": "无法比较：{reason}",
       "desktop.contextMenu.compareReadFailed": "无法读取用于比较的 {name}：{reason}",
+      "desktop.contextMenu.refactor": "重构",
+      "desktop.contextMenu.refactorFetching": "正在获取…",
+      "desktop.contextMenu.refactorEmpty": "暂无可用重构",
+      "desktop.contextMenu.compareWithLocal": "与本地比较",
       "desktop.contextMenu.showSelectionHistory": "显示选区历史",
       "desktop.history.titleForSelection": "选区本地历史：{file}",
       "desktop.history.selectionLine": "{file} · 第 {line} 行",

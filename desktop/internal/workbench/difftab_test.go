@@ -16,7 +16,7 @@ import (
 
 // openDiffTab opens the Diff tab of path, a change of the project's repository, and waits for
 // what it reads.
-func openDiffTab(t *testing.T, h *harness, p *project, path string) *diffTab {
+func openDiffTab(t testing.TB, h *harness, p *project, path string) *diffTab {
 	t.Helper()
 	d := h.app.openDiff(p, changeOf(t, p, path), surfaceButton)
 	if d == nil {

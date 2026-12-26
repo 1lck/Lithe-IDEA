@@ -82,6 +82,9 @@ type remoteWatch struct {
 	// session is the session the watch runs over; cancel stops it.
 	session string
 	cancel  context.CancelFunc
+	// excludes are the folder names passed to the host watch; when non-empty, the host omits
+	// matching directories from change events by design.
+	excludes []string
 	// watching is set once the host watches the folder, and partial once the host ran out of
 	// watches, so some of its folders go unwatched; lostReported and excessReported once this
 	// run's lost changes and too many changes were logged. They are the window thread's.
@@ -122,9 +125,10 @@ func (a *App) startRemoteWatch(p *project) {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	w := &remoteWatch{session: r.session, cancel: cancel}
+	excludes := slices.Clone(remoteWatchExcludeNames())
+	w := &remoteWatch{session: r.session, cancel: cancel, excludes: excludes}
 	r.watch = w
-	kernel, root, excludes := a.kernel, r.binding.RemoteRoot(), remoteWatchExcludeNames()
+	kernel, root := a.kernel, r.binding.RemoteRoot()
 	events := core.RemoteWatchEvents{
 		Started: func() { w.record(a, p, func(w *remoteWatch) { w.started = true }) },
 		Changed: func(changes []core.RemoteWatchChange, overflow bool) {

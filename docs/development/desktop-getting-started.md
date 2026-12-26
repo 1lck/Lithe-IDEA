@@ -47,27 +47,29 @@ Go 通过 cgo 静态链接 Rust 内核，所以**不能直接运行 `go build` �
 | 工具 | 版本要求 | 用途 |
 | --- | --- | --- |
 | Git | 任意较新版本 | 克隆本仓库和 Lithe-core-rust |
-| Go | **1.27.4**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
+| Go | **1.27.5**（`desktop/go.mod` 的 `toolchain` 行） | 编译桌面客户端 |
 | Rust | **1.100.0**（仓库根目录 `rust-toolchain.toml` 固定），通过 rustup 安装 | 编译 Rust 内核 |
 | C 编译器 | 见各平台章节 | cgo 编译和链接 |
 | GNU make 和 Bash | — | 运行 `desktop/Makefile` 和 `scripts/desktop/*.sh` |
-| Node.js | 20.11 或更新，推荐当前 LTS | 只用于 i18n 和脚本检查，构建和运行客户端不需要 |
+| Node.js | 22.11 或更新，CI 使用 24 LTS | 只用于 i18n 和脚本检查，构建和运行客户端不需要 |
 
-关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.4 检查格式。请安装 **Go 1.27.4**，并确认 `go` 和 `gofmt` 来自同一个安装：
+关于 Go 版本：不同 Go 版本的 `gofmt` 输出不同（1.27 对齐长 map 键的方式与 1.26 不一样），CI 用 `go.mod` 里的 1.27.5 检查格式。请安装 **Go 1.27.5**，并确认 `go` 和 `gofmt` 来自同一个安装：
 
 ```bash
 cd desktop
-go version          # 应输出 go1.27.4
+go version          # 应输出 go1.27.5
 command -v go gofmt # 两者应在同一个目录
 ```
 
-本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.4，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
+本机装的是更旧的 Go 时，`go` 命令会按 `toolchain` 行自动下载 1.27.5，但 `make fmt` 直接调用的 `gofmt` 仍是旧版本；装的是更新的 Go 时，`go` 不会降级。这两种情况都会导致本地格式化结果和 CI 不一致。
 
 关于 Rust 版本：仓库根目录的 `rust-toolchain.toml` 固定 Rust 版本，与 CI 和 Lithe-core-rust 一致。
 
 - 只需要用 rustup 装好 Rust，不需要 `rustup default` 切换版本：在仓库目录里第一次运行 `cargo` 或 `make` 时，rustup 会自动下载固定的版本。Homebrew 或发行版包管理器安装的 Rust 不读这个文件，请改用 rustup。
 - 额外的编译目标（Windows 的 `x86_64-pc-windows-gnu`、在 Apple 芯片上打 Intel 包用的 `x86_64-apple-darwin`）要在仓库目录里运行 `rustup target add`，才会装到固定的版本上。
 - 固定的版本升级后，rustup 会自动下载新版本，但额外的编译目标要重新添加一次；第一次构建会完整重新编译 Rust 内核。
+
+关于 Node.js 版本：脚本在 Node.js 22.11 及以上运行，CI 固定使用 24 LTS。Node.js 24 的 Linux 官方包要求 glibc 2.28，与本仓 Linux 产物的兼容底线相同；Node.js 25 起还要求系统提供 `libatomic`，升级到这些版本前须确认构建容器和 CI 机器已安装。
 
 ## 三、macOS
 
@@ -79,7 +81,7 @@ command -v go gofmt # 两者应在同一个目录
 # Xcode 命令行工具：提供 clang、make、git，以及 Rust 内核构建时 bindgen 需要的 libclang
 xcode-select --install
 
-# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.4 安装包）
+# Go 和 Node.js（以 Homebrew 为例；也可以从 https://go.dev/dl/ 下载 go1.27.5 安装包）
 brew install go node
 
 # Rust（官方安装脚本）
@@ -121,8 +123,8 @@ Rust 内核在 Windows 上必须编成 `x86_64-pc-windows-gnu` 目标，因为 c
 # Git for Windows（提供 Git Bash）
 winget install --id Git.Git -e
 
-# Go：从 https://go.dev/dl/ 下载 go1.27.4.windows-amd64.msi 安装。
-# winget 安装的是最新版，可能高于 1.27.4，见第二节“关于 Go 版本”。
+# Go：从 https://go.dev/dl/ 下载 go1.27.5.windows-amd64.msi 安装。
+# winget 安装的是最新版，可能高于 1.27.5，见第二节“关于 Go 版本”。
 
 # rustup；首次运行 rustup-init 时按提示安装 Visual Studio 生成工具
 winget install --id Rustlang.Rustup -e
@@ -143,7 +145,7 @@ choco install mingw -y
 打开一个新的 Git Bash 检查：
 
 ```bash
-go version                       # go1.27.4 windows/amd64
+go version                       # go1.27.5 windows/amd64
 rustc -vV | grep host            # host: x86_64-pc-windows-msvc
 gcc --version
 mingw32-make --version
@@ -220,11 +222,11 @@ Ubuntu 24.04 及更新版本中 `libglib2.0-0` 已改名为 `libglib2.0-0t64`，
 
 ### 2. 安装 Go、Rust 和 Node.js
 
-发行版仓库里的 Go 通常不是 1.27.4，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
+发行版仓库里的 Go 通常不是 1.27.5，建议使用官方压缩包（arm64 机器把 `amd64` 换成 `arm64`）：
 
 ```bash
-curl -LO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
+curl -LO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
 echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
@@ -251,7 +253,7 @@ make run
 
 | 命令 | 作用 |
 | --- | --- |
-| `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
+| `make run` / `make dev` | 打包并测试同仓插件，编译注入了这些插件的开发版（`dev` 标签）并启动；`NO_TESTS=1` 跳过插件测试，`NO_PLUGINS=1` 不带插件，见[本地运行时注入](../../module/README.md#本地运行时注入) |
 | `make sandbox version=0.8.33` | 打包一份指定版本号的预览版，用独立的用户数据和可控网络启动，见[预览沙盒](#预览沙盒) |
 | `make sandbox-net mode=offline` | 查看或切换正在运行的预览沙盒的网络 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
@@ -311,7 +313,7 @@ make sandbox version=0.8.33 scenario=marketplace net=timeout
 - 网络：[sandbox.mjs](../../scripts/desktop/sandbox.mjs) 把沙盒程序的 `HTTP(S)_PROXY` 指向本机的[故障代理](../../scripts/desktop/sandbox-network.mjs)。`net=` 和 `make sandbox-net mode=` 可选 `normal`、`offline`（拒绝连接，切换时切断已有连接）、`slow`（先延迟再限速）、`timeout`（连接挂住不应答）、`flaky`（随机拒绝约三成）。本机原本配置了 `http://` 代理时，`normal` 经它出网。每个请求的去向和结果都记在 `network.log`。只有遵守代理环境变量的流量受控：Lithe 自己的 HTTP 请求、插件后端和 Git 等子进程通常遵守；直接建 TCP 连接或忽略代理变量的程序不受控。代理每次启动生成一个令牌，只有拿到它（`HTTP(S)_PROXY` 的地址里就有）的进程能建立连接，本机其他用户的进程用不了开发者的上游代理凭据；切换网络的地址另带一个令牌，只写进仅本人可读的 `.artifacts/desktop/sandbox/running.json`，所以本机别的进程即使找到端口也改不了沙盒的网络。Windows 下凭据和控制文件在创建时使用仅当前用户可访问的受保护 DACL，写入前核验所有者和权限，无法确认就拒绝写入。
 - 场景：`scenario=` 只通过命令行、二次启动转交和 `lithe://` 链接驱动程序，从程序写的文件、会话日志和 `network.log` 判断结果，不抢键盘鼠标，也不需要辅助功能权限。每步打印 PASS 或 FAIL，报告写到 `scenario-<名字>.json`，失败时以非零码退出。
   - `new-user`：清空数据，打开一个测试项目，确认项目成为最近项目和恢复项目，强制退出后不带参数重启，确认项目仍在且本次启动重新打开了它（`recent-projects-v2.json` 里该项目的打开时间晚于这次启动，光有旧文件不算）、日志报告上次会话未正常结束、正式数据目录没有被写入。新用户打开项目时 Lithe 会问是否信任，这一步需要在窗口里点“信任”，脚本等 3 分钟；加 `trust=1` 则按“以前信任过此项目”的用户启动，无人值守也能跑完。
-  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。加载与否以程序自己为准：代理只说明网络做了什么，一条连上的隧道并不等于目录已加载——以设置窗口接受目录后记录的 `plugin.marketplace.ready` 或市场加载失败事件为准，单个镜像被拒不影响成功回退。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
+  - `marketplace`：用 `net=` 的网络（默认 `offline`）打开一个虚构插件的市场链接，确认 Lithe 加载成功或报告失败且不退出；网络不是 `normal` 时再切回 `normal`，重启后确认市场能加载。加载与否以程序自己为准：代理只说明网络做了什么，一条连上的隧道并不等于目录已加载——以设置窗口接受目录后记录的 `plugins.marketplace.load.finished` 或市场加载失败事件为准，单个镜像被拒不影响成功回退。已打开的市场显示失败后，再点链接只会把窗口提到前面，要点刷新才会重试，所以恢复步骤用重启验证。
 - 窗口里的点击和输入不自动化。Viva 自绘界面，没有可用的辅助功能树；需要时由人在窗口里操作，场景在日志里等待结果。
 
 退出开发版后，确认没有残留进程：
@@ -339,10 +341,10 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 九、提交前检查
 
-以下是桌面改动常用的本地检查。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。
+本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
 
 ```bash
-make -C desktop check                                      # gofmt、vet 和测试
+./scripts/desktop/desktop-go.sh test -tags dev -race ./internal/settingswindow
 node scripts/i18n/verify-app-language-localization.mjs     # 界面文案都走 i18n
 node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果是最新的
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
@@ -369,7 +371,7 @@ node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果�
 
 **`make fmt-check` 在本地通过、CI 失败，或反过来**
 
-本地 `gofmt` 不是 1.27.4，见第二节“关于 Go 版本”。
+本地 `gofmt` 不是 1.27.5，见第二节“关于 Go 版本”。
 
 **首次构建长时间停在 `git clone` / `git fetch`，或下载依赖很慢**
 

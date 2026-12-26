@@ -103,6 +103,7 @@ func (a *App) wirePluginRuns() {
 	runs := a.plugins.Runs
 	runs.Logs = a.logSink
 	runs.Tools = a.resolveRunTool
+	a.plugins.Tools = a.resolvePluginTool
 	runs.Debug = a.attachDebugForRun
 	runs.LaunchDebug = a.launchDebugForRun
 	runs.StartDebugSession = a.startDebugForBackend
@@ -759,7 +760,7 @@ func (a *App) stopRun(p *project, entry *runEntry) {
 // a plugin's run by asking the plugin, which answers with a new run/start that arrives as
 // a new session in the old one's tab.
 func (a *App) rerunRun(p *project, entry *runEntry) {
-	if entry == nil || entry.running {
+	if p == nil || a.project != p || entry == nil || entry.running || !p.runRerunnable(entry) {
 		return
 	}
 	if entry.restart != nil {

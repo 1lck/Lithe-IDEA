@@ -226,7 +226,7 @@ func (w *window) curatorNav(r ui.ListRow, d *modelsDialog, c *curatorCatalog, bu
 		}
 		checked := g.total > 0 && g.shown == g.total
 		ui.Part("toggle")
-		box := ui.CheckboxBase(&checked, label).Size(22, 26).Radius(5).Center().Shrink(0).Disabled(busy || g.total == 0).Focus(w.focusRing())
+		box := ui.CheckboxBase(&checked, label).Size(22, 26).Radius(5).Center().Shrink(0).HitOutset(0, 0, 0, 0).Disabled(busy || g.total == 0).Focus(w.focusRing())
 		box.Children(func() {
 			mark := ui.Row().Size(16, 16).Radius(4).Center()
 			if g.shown == 0 {
@@ -301,7 +301,7 @@ func (w *window) curatorModel(r ui.ListRow, d *modelsDialog, row modelRow, busy 
 	label := i18n.SharedFormat(w.lang, "desktop.aiWindow.models.toggle", map[string]string{"name": name})
 	r.Element.Height(39).Items(ui.Center).Children(func() {
 		ui.Part("model")
-		box := ui.CheckboxBase(&on, label).FillWidth().Height(38).Radius(7).PadSides(0, 9, 0, 28).Gap(10).Items(ui.Center).Disabled(busy || pr.busy(item)).Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).Tooltip(source + " · " + id)
+		box := ui.CheckboxBase(&on, label).FillWidth().Height(38).Radius(7).PadSides(0, 9, 0, 28).Gap(10).Items(ui.Center).HitOutset(0, 0, 0, 0).Disabled(busy || pr.busy(item)).Hover(ui.Look{}.Background(p.pill)).Focus(w.focusRing()).Tooltip(source + " · " + id)
 		box.Children(func() {
 			ink := p.ctlFg
 			if on {

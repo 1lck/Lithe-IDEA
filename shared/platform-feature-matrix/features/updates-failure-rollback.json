@@ -4,8 +4,8 @@
   "group": "应用更新",
   "capability": "更新失败可重试，增量失败改下完整包，并可从自动构建返回正式版及恢复设置快照。",
   "owner": "Release",
-  "verification": "用签名测试更新源制造检查、下载和安装失败，检查提示及重试；损坏补丁后确认完整下载；从自动构建选择返回正式版并恢复上次设置，在相应平台核对替换失败时原程序保留。",
-  "notes": "同一渠道不能任意选择历史版本。Linux 替换时保留旧可执行文件，只在新程序启动后短时间内以非零状态退出时自动还原，不保证覆盖所有启动后故障；系统软件包交由包管理器处理。跨渠道使用完整包。",
+  "verification": "用签名测试更新源制造检查、下载和安装失败，检查提示及重试；损坏补丁后确认完整下载；从自动构建选择返回正式版并恢复上次设置（忙碌期间禁用恢复设置复选框与切换按钮），在相应平台核对替换失败时原程序保留。",
+  "notes": "同一渠道不能任意选择历史版本。Linux 替换时保留旧可执行文件，只在新程序启动后短时间内以非零状态退出时自动还原，不保证覆盖所有启动后故障；旧版 deb/rpm 安装交由包管理器处理。跨渠道使用完整包。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -15,7 +15,9 @@
       "desktop/internal/workbench/update_snapshots.go",
       "desktop/internal/workbench/update_dialog.go",
       "desktop/internal/settingswindow/updates_view.go",
-      "desktop/internal/workbench/update_channels_test.go"
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/workbench/update_snapshots.go",
       "desktop/internal/workbench/update_dialog.go",
       "desktop/internal/settingswindow/updates_view.go",
-      "desktop/internal/workbench/update_channels_test.go"
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/workbench/update_snapshots.go",
       "desktop/internal/workbench/update_dialog.go",
       "desktop/internal/settingswindow/updates_view.go",
-      "desktop/internal/workbench/update_channels_test.go"
+      "desktop/internal/workbench/update_channels_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_test.go",
+      "desktop/internal/settingswindow/settingswindow_modals_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

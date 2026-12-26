@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -26,6 +27,7 @@ type pluginViewState struct {
 	// language is the interface language the view was opened in: the plugin returns its
 	// text in it, so a language change opens the view anew.
 	language i18n.Language
+	native   *pluginview.Native
 	session  *pluginview.Session
 	images   *pluginview.Images
 	host     pluginview.Host
@@ -55,8 +57,17 @@ func pluginViewKey(window *pluginservice.ToolWindow) string {
 
 // close ends the showing and drops the images it read.
 func (v *pluginViewState) close() {
+	v.native.Close()
 	v.session.Close()
 	v.images.Close()
+}
+
+// sameView reports whether v still shows window: the plugin's installed manifest, package or
+// view function, its native view, and the interface language the view was opened in are the
+// ones the window has now.
+func sameView(v *pluginViewState, window *pluginservice.ToolWindow, language i18n.Language) bool {
+	return sameNativeView(v.window.NativeView, window.NativeView) && v.window.View == window.View &&
+		v.window.Package == window.Package && bytes.Equal(v.window.Manifest, window.Manifest) && v.language == language
 }
 
 // pluginView is the view of window in p, made the first time the window shows and made anew
@@ -65,18 +76,46 @@ func (v *pluginViewState) close() {
 func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginViewState {
 	key := pluginViewKey(window)
 	if v := p.pluginViews[key]; v != nil {
-		if v.window.View == window.View && v.window.Package == window.Package && bytes.Equal(v.window.Manifest, window.Manifest) && v.language == a.language() {
+		if sameView(v, window, a.language()) {
 			return v
 		}
 		v.close()
 	}
+	v := a.newPluginView(p, window, "")
 	if p.pluginViews == nil {
 		p.pluginViews = map[string]*pluginViewState{}
 	}
+	p.pluginViews[key] = v
+	return v
+}
+
+// newPluginView makes one showing of window in p, without keeping it among the project's tool
+// window views: an editor tab shows its own (plugin_view_tab.go) and owns its lifetime.
+func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editorTitle string) *pluginViewState {
 	// The wake is taken now: the window's invalidator is installed before the first paint and
 	// is safe to call from the call's goroutine.
 	wake := a.invalidator.Invalidate
 	plugins, root, current, language, ctx := a.plugins, p.root, *window, a.language(), p.ctx
+	if current.NativeView != nil {
+		declaration := *current.NativeView
+		current.NativeView = &declaration
+		v := &pluginViewState{window: current, language: language}
+		v.native = pluginview.NewNative(pluginview.NativeOptions{
+			EditorTitle: editorTitle, Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
+			Wake: wake, Go: a.runPluginViewTask,
+			Failed: func(err error) {
+				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)
+			},
+			Persisted: func() { a.nativeTrustPersisted() },
+			Resume: func() error {
+				a.performedIn(ctx, actionResumeNative, surfaceButton)
+				err := plugins.ResumeNative(current.PluginID)
+				a.post(func(a *App) { a.nativeResumed(err) })
+				return err
+			},
+		})
+		return v
+	}
 	imageFailed := func(err error) { a.backgroundFailedIn(ctx, "plugin_view_image", err) }
 	v := &pluginViewState{window: current, language: language, images: pluginview.NewImages(current.Package, wake, imageFailed)}
 	v.session = pluginview.NewSession(pluginview.Options{
@@ -93,27 +132,43 @@ func (a *App) pluginView(p *project, window *pluginservice.ToolWindow) *pluginVi
 		Watch: func(instance string, refresh func()) func() {
 			return plugins.WatchView(current.PluginID, instance, refresh)
 		},
-		Go: func(work func()) {
-			a.tasks.running.Add(1)
-			go func() {
-				defer a.tasks.running.Done()
-				work()
-			}()
-		},
+		Go: a.runPluginViewTask,
 	})
 	v.host = pluginview.Host{
 		Icon:   pluginview.HostIcon,
 		Images: v.images,
 		Info:   a.pluginViewInfo,
 	}
-	p.pluginViews[key] = v
 	return v
+}
+
+func (a *App) runPluginViewTask(work func()) {
+	a.tasks.running.Add(1)
+	go func() {
+		defer a.tasks.running.Done()
+		work()
+	}()
 }
 
 // pluginViewBody declares a plugin tool window's body: its view, opened the first time.
 func (a *App) pluginViewBody(p *project, window *pluginservice.ToolWindow) {
 	v := a.pluginView(p, window)
 	v.shown = true
+	a.pluginViewStateBody(v)
+}
+
+// pluginViewStateBody declares the body of one showing of a view: the plugin's native surface,
+// or the view the backend answers. A tool window and an editor tab showing the same window draw
+// their own showings here.
+func (a *App) pluginViewStateBody(v *pluginViewState) {
+	if v.native != nil {
+		ui.Key("plugin-native-view")
+		box := ui.Column().Fill().Background(a.colors.Editor).Children(func() { v.native.Draw(a.pluginViewPalette(), true) })
+		if a.elementShortcut(box, "editor.find") {
+			ui.After(func() { v.native.Find() })
+		}
+		return
+	}
 	v.session.Open()
 	v.host.Palette, v.host.Language = a.pluginViewPalette(), a.language()
 	ui.Key("plugin-view")
@@ -130,8 +185,9 @@ func (a *App) pluginViewInfo(text string) {
 
 // pluginViewPalette maps the workbench's look onto the tokens a view names, so a view reads
 // as part of the window in the light and the dark theme.
-func (a *App) pluginViewPalette() pluginview.Palette {
-	t, k := a.theme, a.colors
+func (a *App) pluginViewPalette() pluginview.Palette { return viewPalette(a.theme, a.colors) }
+
+func viewPalette(t gfx.Theme, k palette) pluginview.Palette {
 	return pluginview.Palette{
 		Dark: k.Dark, Text: k.Text, TextSecondary: t.MutedForeground, TextMuted: k.Subtle,
 		Accent: k.Accent, Success: k.Success, Warning: k.Warning, Error: t.Danger,

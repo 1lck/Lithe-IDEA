@@ -21,12 +21,14 @@ func TestTreeNameDurationSetting(t *testing.T) {
 	one := 1
 	w := newWindow(ctrl, Values{TreeNameDurationMS: &one})
 	d := openWindow(t, w, func(c *app.Config) { c.Height = 1100 })
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.workbench"))
 	d.click(i18n.Shared(i18n.English, "desktop.settings.treeNameFaster"))
 	d.pump()
 	if !d.text("0") || !slices.Equal(changes, []int{0}) || one != 1 {
 		t.Fatalf("instant reveal: changes %v, original value %d", changes, one)
 	}
 	reopened := openWindow(t, newWindow(ctrl, w.sess.values), func(c *app.Config) { c.Height = 1100 })
+	reopened.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.workbench"))
 	if !reopened.text("0") || !slices.Equal(changes, []int{0}) {
 		t.Fatalf("reopening must preserve zero without writing: %v", changes)
 	}
@@ -44,6 +46,7 @@ func TestTreeNamePreviewSetting(t *testing.T) {
 		SetTreeNameLimit:      func(n int) { changes = append(changes, n) },
 	}), Values{})
 	d := openWindow(t, w, func(c *app.Config) { c.Height = 1100 })
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.workbench"))
 	if !d.text("50") || !d.text("220") || len(changes) != 0 {
 		t.Fatalf("opening old preferences must show 50 and 220 without writing: %v", changes)
 	}

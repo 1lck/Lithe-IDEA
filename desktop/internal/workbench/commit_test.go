@@ -17,7 +17,7 @@ import (
 
 // requireTestGit skips the test without Git and gives Git an isolated
 // configuration and a fixed identity, so the user's settings never change a result.
-func requireTestGit(t *testing.T) {
+func requireTestGit(t testing.TB) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -42,10 +42,18 @@ func requireTestGit(t *testing.T) {
 	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
 	t.Setenv("GIT_COMMITTER_NAME", "Lithe Test")
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
+	// Clear inherited editor variables so non-interactive git operations follow Core's
+	// `-c core.editor=true` instead of invoking a host/agent GIT_EDITOR (such as `false`).
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // gitRun runs Git in dir and returns its trimmed output.
-func gitRun(t *testing.T, dir string, args ...string) string {
+func gitRun(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -61,7 +69,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 
 // newTestRepository is a repository on main with one commit and one modified file,
 // changed.txt, that is not staged.
-func newTestRepository(t *testing.T) string {
+func newTestRepository(t testing.TB) string {
 	t.Helper()
 	requireTestGit(t)
 	dir := t.TempDir()
@@ -300,7 +308,7 @@ func TestCommitReviewNamesTheAuthorAndTheSignOff(t *testing.T) {
 	h.clickNamed(text.Cancel)
 }
 
-func TestCommitOptionsEditTheGenerationInstructions(t *testing.T) {
+func TestCommitOptionsKeepGitWithoutHostGeneration(t *testing.T) {
 	dir := newTestRepository(t)
 	h := newHarness(t, &gitKernel{Client: core.NewClient()})
 	h.openCommit(dir)
@@ -308,43 +316,28 @@ func TestCommitOptionsEditTheGenerationInstructions(t *testing.T) {
 
 	lang := h.app.language()
 	h.clickNamed(h.app.text.Commit.Options)
-	for _, group := range []string{"desktop.commit.optionsGit", "desktop.commit.optionsAI"} {
-		heading, found := i18n.Shared(lang, group), false
-		for _, label := range h.driver.Snapshot().Labels {
-			found = found || label.Value == heading
-		}
-		if !found {
-			t.Fatalf("the commit options show no %q group", heading)
-		}
+	if !h.shows(i18n.Shared(lang, "desktop.commit.optionsGit")) {
+		t.Fatal("missing Git options")
 	}
-	gear := h.pageHit(h.app.text.Commit.Options).Bounds
-	field := h.pageHit(i18n.Shared(lang, "desktop.commit.instructions")).Bounds
-	if field.X < gear.X+gear.Width || field.Y+field.Height > gear.Y+gear.Height+1 {
-		t.Fatalf("the options open at %+v, want them right of the gear %+v and no lower than it", field, gear)
+	if h.shows(i18n.Shared(lang, "desktop.commit.optionsAI")) {
+		t.Fatal("commit options exposed built-in generation")
 	}
-	h.clickNamed(i18n.Shared(lang, "desktop.commit.instructions"))
-	if err := h.driver.Type(" Avoid long bodies "); err != nil {
-		t.Fatal(err)
+	if _, ok := h.findPageHit(i18n.Shared(lang, "desktop.commit.instructions")); ok {
+		t.Fatal("commit options exposed host generation instructions")
 	}
-	h.settle()
-	if got := h.app.settings.AIGeneration.CustomInstructions; got != " Avoid long bodies " {
-		t.Fatalf("stored instructions = %q (draft %q), want them as typed", got, h.app.instructions.text)
-	}
-	if got := h.app.aiCommitOptions().CustomInstructions; got != "Avoid long bodies" {
-		t.Fatalf("generation instructions = %q, want them trimmed", got)
-	}
-	h.settle()
-	var saved settings
-	if found, err := h.store.Load(settingsFile, &saved); err != nil || !found || saved.AIGeneration.CustomInstructions != " Avoid long bodies " {
-		t.Fatalf("saved instructions = %q (found %v, err %v)", saved.AIGeneration.CustomInstructions, found, err)
-	}
+}
 
-	// The settings window stores its own edit; the commit options then show it.
-	value := h.app.settings.AIGeneration
-	value.CustomInstructions = "Write in the imperative"
-	h.app.setAIGenerationSettings(value)
-	h.settle()
-	if got := *h.app.instructionsDraft(); got != "Write in the imperative" {
-		t.Fatalf("draft after a settings window edit = %q", got)
+func TestRequireTestGitIsolatesEditorEnvironment(t *testing.T) {
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		t.Setenv(key, "false")
+	}
+	requireTestGit(t)
+	for _, key := range []string{"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "VISUAL", "EDITOR"} {
+		if value, ok := os.LookupEnv(key); ok {
+			t.Fatalf("%s remained set to %q after requireTestGit", key, value)
+		}
+	}
+	if got := gitRun(t, t.TempDir(), "-c", "core.editor=true", "var", "GIT_EDITOR"); got != "true" {
+		t.Fatalf("git var GIT_EDITOR = %q, want %q", got, "true")
 	}
 }

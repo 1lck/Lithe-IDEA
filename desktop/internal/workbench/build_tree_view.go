@@ -24,21 +24,31 @@ import (
 func (a *App) buildToolActions(p *project) {
 	b, t, language := &p.build, a.text.Build, a.language()
 	ui.Row().Shrink(0).Items(ui.Center).Gap(2).Children(func() {
-		label, run, ok := a.buildChosenAction(p)
+		label, _, ok := a.buildChosenAction(p)
 		if !ok {
 			label = t.ChooseTask
 		}
 		ui.Part("run")
 		if _, hit := a.toolIconButton(label, icons.Play, false, !ok || b.taskID != "" && b.operation != nil); hit {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				_, liveRun, liveOK := a.buildChosenAction(p)
+				if !liveOK || liveRun == nil || p.build.taskID != "" && p.build.operation != nil {
+					return
+				}
 				a.performed("build.runChosen", surfaceButton)
-				run()
+				liveRun()
 				a.showBuildConsole(p)
 			})
 		}
 		ui.Part("stop")
 		if _, hit := a.toolIconButton(runStopLabel(language, b.latest()), icons.Square, false, !b.active()); hit {
 			ui.After(func() {
+				if a.project != p || !p.build.active() {
+					return
+				}
 				a.performed("build.stop", surfaceButton)
 				a.stopBuildOperation(p)
 			})
@@ -54,6 +64,9 @@ func (a *App) buildToolActions(p *project) {
 		ui.Part("reload")
 		if _, hit := a.toolIconButton(t.Refresh, icons.RefreshCw, pending, b.loading || b.optionSaving || b.operation != nil); hit {
 			ui.After(func() {
+				if a.project != p || p.build.loading || p.build.optionSaving || p.build.operation != nil {
+					return
+				}
 				a.performed("build.systems.reload", surfaceButton)
 				a.reloadBuildSystems(p)
 			})
@@ -62,6 +75,9 @@ func (a *App) buildToolActions(p *project) {
 			ui.Part("add")
 			if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.build.addBuildProject"), icons.Plus, false, b.loading || b.optionSaving || b.operation != nil); hit {
 				ui.After(func() {
+					if a.project != p || p.build.loading || p.build.optionSaving || p.build.operation != nil {
+						return
+					}
 					a.performed("build.linkedRoots.addDialog", surfaceButton)
 					a.chooseBuildProjectToLink(p)
 				})
@@ -71,6 +87,9 @@ func (a *App) buildToolActions(p *project) {
 		ui.Part("expand")
 		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.expandAll"), icons.ChevronsUpDown, false, !foldable); hit {
 			ui.After(func() {
+				if a.project != p || len(p.build.instances) == 0 || p.buildFilterQuery() != "" {
+					return
+				}
 				a.performed("build.expandAll", surfaceButton)
 				p.setAllBuildGroups(true)
 			})
@@ -78,6 +97,9 @@ func (a *App) buildToolActions(p *project) {
 		ui.Part("collapse")
 		if _, hit := a.toolIconButton(i18n.Shared(language, "outline.collapseAll"), icons.ChevronsDownUp, false, !foldable); hit {
 			ui.After(func() {
+				if a.project != p || len(p.build.instances) == 0 || p.buildFilterQuery() != "" {
+					return
+				}
 				a.performed("build.collapseAll", surfaceButton)
 				p.setAllBuildGroups(false)
 			})
@@ -86,6 +108,9 @@ func (a *App) buildToolActions(p *project) {
 		ui.Part("options")
 		if _, hit := a.toolIconButton(i18n.Shared(language, "desktop.build.ignoredPaths"), icons.Settings, false, false); hit {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("build.options.open", surfaceButton)
 				a.openBuildOptions(p, nil)
 			})
@@ -131,6 +156,9 @@ func (a *App) buildSystemsPane(p *project) {
 		a.buildNotice(b.failed, "", func() {
 			if ui.Button(i18n.Shared(language, "ui.retry")).Outline().Small().Clicked() {
 				ui.After(func() {
+					if a.project != p || p.build.loading || p.build.optionSaving || p.build.operation != nil {
+						return
+					}
 					a.performed("build.systems.retry", surfaceButton)
 					a.reloadBuildSystems(p)
 				})
@@ -143,6 +171,9 @@ func (a *App) buildSystemsPane(p *project) {
 			ui.Row().Items(ui.Center).Gap(8).Children(func() {
 				if ui.Button(t.Refresh).Outline().Small().Clicked() {
 					ui.After(func() {
+						if a.project != p || p.build.loading || p.build.optionSaving || p.build.operation != nil {
+							return
+						}
 						a.performed("build.systems.reload", surfaceButton)
 						a.reloadBuildSystems(p)
 					})
@@ -151,6 +182,9 @@ func (a *App) buildSystemsPane(p *project) {
 					ui.Part("add")
 					if ui.Button(i18n.Shared(language, "desktop.build.addBuildProject")).Outline().Small().Disabled(b.loading || b.optionSaving).Clicked() {
 						ui.After(func() {
+							if a.project != p || p.build.loading || p.build.optionSaving {
+								return
+							}
 							a.performed("build.linkedRoots.addDialog", surfaceButton)
 							a.chooseBuildProjectToLink(p)
 						})
@@ -196,6 +230,9 @@ func (a *App) buildFilter(p *project) {
 			field = field.Action(icons.X, i18n.Shared(language, "native.clearSearch"))
 			if field.ActionClicked() {
 				ui.After(func() {
+					if a.project != p {
+						return
+					}
 					a.performed("build.filter.clear", surfaceButton)
 					p.panels.buildFilter = ""
 				})
@@ -275,12 +312,15 @@ func (a *App) buildArrow(title string, branch, open bool) bool {
 	if !open {
 		name = i18n.Shared(a.language(), "native.expandSection")
 	}
-	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(), name+" "+title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	expanded := open
+	slot := ui.DisclosureBase(&expanded, name+" "+title).
+		Size(treelist.Disclosure, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	slot.Children(func() {
 		ui.Icon(fileicons.TreeChevron(open, a.colors.Dark)).Size(16, 16)
 	})
-	return slot.Clicked()
+	return slot.Changed()
 }
 
 // buildSystemBadge declares the first letter of a build system's name on a tinted square of
@@ -351,6 +391,12 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 		ui.Part("reload")
 		if a.gitIconButton(i18n.Shared(language, "native.reload"), icons.RefreshCw, false, instance.modelLoading || b.operation != nil) {
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
+				if p.build.instances[index].modelLoading || p.build.operation != nil {
+					return
+				}
 				a.performed("build.model.reload", surfaceButton)
 				a.reloadBuildModel(p, index)
 			})
@@ -359,6 +405,9 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 			ui.Part("options")
 			if a.gitIconButton(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)}), icons.Settings, false, false) {
 				ui.After(func() {
+					if a.project != p {
+						return
+					}
 					a.performed("build.options.open", surfaceButton)
 					a.openBuildOptions(p, p.selectedBuildInstance())
 				})
@@ -369,11 +418,17 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 	switch {
 	case !fixed && (toggled || element.DoubleClicked()):
 		ui.After(func() {
+			if a.project != p || index < 0 || index >= len(p.build.instances) {
+				return
+			}
 			a.performed("build.group.toggle", surfaceButton)
 			p.setBuildGroupOpen(index, !open)
 		})
 	case element.Clicked():
 		ui.After(func() {
+			if a.project != p || index < 0 || index >= len(p.build.instances) {
+				return
+			}
 			a.performed("build.group.select", surfaceButton)
 			if index == b.selected {
 				b.projectID, b.targetID, b.taskID = "", "", ""
@@ -389,12 +444,21 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 		menu.WidthRange(180, 280)
 		if menu.Item(i18n.Shared(language, "native.reload")).Disabled(instance.modelLoading || b.operation != nil).Clicked() {
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
+				if p.build.instances[index].modelLoading || p.build.operation != nil {
+					return
+				}
 				a.performed("build.model.reload", surfaceContextMenu)
 				a.reloadBuildModel(p, index)
 			})
 		}
 		if options && menu.Item(i18n.SharedFormat(language, "desktop.build.instanceOptions", map[string]string{"name": buildSystemName(instance)})).Clicked() {
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
 				a.performed("build.options.open", surfaceContextMenu)
 				a.chooseBuildInstance(p, index)
 				a.openBuildOptions(p, p.selectedBuildInstance())
@@ -410,6 +474,9 @@ func (a *App) buildGroupRow(row ui.ListRow, p *project, instance *buildInstance,
 			if menu.Item(label).Disabled(b.loading || b.optionSaving || b.operation != nil).Clicked() {
 				systemID, rootPath := instance.BuildSystemID, instance.Root
 				ui.After(func() {
+					if a.project != p || p.build.loading || p.build.optionSaving || p.build.operation != nil {
+						return
+					}
 					a.performed("build.project.unlink", surfaceContextMenu)
 					a.editBuildLinkedRoot(p, systemID, name, rootPath, core.BuildLinkedRootsActionUnlink)
 				})
@@ -460,6 +527,9 @@ func (a *App) buildFolderRow(row ui.ListRow, p *project, instance *buildInstance
 		key := buildOpenKey(instance.ID, node.Key)
 		state := buildOpenState{open: !spec.open, dependencies: node.Kind == core.BuildTreeDependencies}
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("build.folder.toggle", surfaceButton)
 			p.setBuildOpen(key, state)
 		})
@@ -500,6 +570,9 @@ func (a *App) buildNoteRow(row ui.ListRow, p *project, instance *buildInstance, 
 	if spec.sync != "" && element.Clicked() {
 		id := spec.sync
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("build.sync.show", surfaceButton)
 			a.showBuildSync(p, id)
 		})
@@ -514,6 +587,12 @@ func (a *App) buildNoteRow(row ui.ListRow, p *project, instance *buildInstance, 
 			menu.WidthRange(180, 280)
 			if menu.Item(i18n.Shared(a.language(), "native.reload")).Disabled(instance.modelLoading || p.build.operation != nil).Clicked() {
 				ui.After(func() {
+					if a.project != p || index < 0 || index >= len(p.build.instances) {
+						return
+					}
+					if p.build.instances[index].modelLoading || p.build.operation != nil {
+						return
+					}
 					a.performed("build.model.reload", surfaceContextMenu)
 					a.reloadBuildModel(p, index)
 				})
@@ -540,15 +619,19 @@ const buildDetailShrink = 1000
 // and a click there falls to the row.
 func (a *App) buildRunMark(label string, disabled bool) bool {
 	ui.Part("run")
-	// As wide as the icons of the rows beside it, so the names line up.
-	slot := ui.Row().Size(treelist.Icon, treelist.Icon).Shrink(0).Center()
 	if disabled {
-		slot.Children(func() {
+		// As wide as the icons of the rows beside it, so the names line up.
+		ui.Row().Size(treelist.Icon, treelist.Icon).Shrink(0).Center().Children(func() {
 			ui.Icon(icons.Play).Size(14, 14).Color(a.colors.Subtle).Opacity(0.5)
 		})
 		return false
 	}
-	slot = slot.HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true}).Tooltip(label)
+	slot := ui.ButtonBase(label).
+		Size(treelist.Icon, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Hover)).
+		Pressed(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring)).
+		Tooltip(label)
 	slot.Children(func() {
 		ui.Icon(icons.Play).Size(14, 14).Color(a.colors.Success)
 	})
@@ -613,6 +696,9 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 	if a.buildArrow(spec.label, spec.branch && !spec.fixed, spec.open) {
 		key, state := buildOpenKey(instance.ID, node.Key), buildOpenState{open: !spec.open}
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("build.node.toggle", surfaceButton)
 			p.setBuildOpen(key, state)
 		})
@@ -620,6 +706,12 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 	if run != nil {
 		if a.buildRunMark(runLabel, busy) {
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
+				if p.build.instances[index].modelLoading || spec.kind == buildRowTask && p.build.operation != nil {
+					return
+				}
 				a.performed("build.item.run", surfaceButton)
 				choose()
 				run()
@@ -638,6 +730,12 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 		ui.Part("debug")
 		if a.gitIconButton(i18n.Shared(a.language(), "desktop.build.debugTarget"), icons.Bug, false, busy || p.debug.preparing) {
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
+				if p.build.instances[index].modelLoading || p.debug.preparing {
+					return
+				}
 				a.performed("build.target.debug", surfaceButton)
 				choose()
 				debug()
@@ -649,11 +747,20 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 		switch {
 		case spec.kind == buildRowProject:
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
 				a.performed("build.project.openBuildFile", surfaceButton)
-				a.openBuildFile(p, instance, node.ProjectID)
+				a.openBuildFile(p, &p.build.instances[index], node.ProjectID)
 			})
 		case run != nil && !busy:
 			ui.After(func() {
+				if a.project != p || index < 0 || index >= len(p.build.instances) {
+					return
+				}
+				if p.build.instances[index].modelLoading || spec.kind == buildRowTask && p.build.operation != nil {
+					return
+				}
 				a.performed("build.item.run", surfaceButton)
 				choose()
 				run()
@@ -663,6 +770,9 @@ func (a *App) buildItemRow(row ui.ListRow, p *project, instance *buildInstance, 
 	case element.Clicked():
 		selected := spec.selected
 		ui.After(func() {
+			if a.project != p || index < 0 || index >= len(p.build.instances) {
+				return
+			}
 			a.performed("build.item.choose", surfaceButton)
 			if !selected {
 				choose()
@@ -705,6 +815,12 @@ func (a *App) buildOptionChoiceRow(row ui.ListRow, p *project, instance *buildIn
 	if !busy && (boxClicked || element.Clicked()) {
 		index, optionID, choiceValue := spec.instance, node.OptionID, node.OptionValue
 		ui.After(func() {
+			if a.project != p || index < 0 || index >= len(p.build.instances) {
+				return
+			}
+			if p.build.operation != nil || p.build.loading || p.build.optionSaving || p.build.instances[index].modelLoading {
+				return
+			}
 			a.performed("build.optionChoice.toggle", surfaceButton)
 			a.chooseBuildInstance(p, index)
 			a.toggleBuildTreeOptionChoice(p, index, optionID, choiceValue)

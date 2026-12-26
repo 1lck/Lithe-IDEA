@@ -4,7 +4,7 @@
   "group": "CLI",
   "capability": "注册命令行入口，按文件夹或文件打开项目或独立编辑窗口",
   "owner": "Desktop",
-  "verification": "在常规设置查看命令行注册来源并注册；从新终端运行 lithe 加文件夹和文件路径，分别检查项目模式与单文件编辑保存；移除注册后确认来源恢复。",
+  "verification": "在常规设置查看命令行注册来源并注册；从新终端运行 lithe 加文件夹和文件路径，分别检查项目模式与单文件编辑保存；移除注册后确认来源恢复。选择已启用的插件主题或继承它的用户主题，直接打开单文件，核对配色并确认没有启动项目插件服务。",
   "notes": "注册只在确认后写入来源；Unix 支持所识别的 zsh、bash、sh、fish 配置，其他 Shell 会提示不支持；Windows 使用用户环境配置。",
   "macos": {
     "implementationStatus": "implemented",

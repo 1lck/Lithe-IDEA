@@ -140,7 +140,7 @@ func TestGitRebasePreviewBlockersAndSession(t *testing.T) {
 	if err != nil || !preview.Allowed || len(preview.Commits) != 1 {
 		t.Fatalf("GitRebasePreview(HEAD~1) = %+v, %v; want one allowed commit", preview, err)
 	}
-	started, err := client.GitRebaseStart(ctx, repo, preview, []RebaseStep{{Hash: preview.Commits[0].Hash, Action: "reword", Message: "second\n"}})
+	started, err := client.GitRebaseStart(ctx, repo, preview, []RebaseStep{{Hash: preview.Commits[0].Hash, Action: "reword", Message: new("second\n")}})
 	if err != nil || started == nil || started.Status != "completed" {
 		t.Fatalf("GitRebaseStart() = %+v, %v; want a completed session", started, err)
 	}

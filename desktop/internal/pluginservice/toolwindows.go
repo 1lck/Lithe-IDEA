@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 )
 
-// ToolWindow is one tool window a plugin declares under ui.toolWindows: a
-// plain text window (`ui` 1) or a page of the plugin's package (`ui` 2).
+// ToolWindow is one tool window a plugin declares under ui.toolWindows: with one body.
 type ToolWindow struct {
-	PluginID string
+	PluginID      string
+	PluginVersion string
 	// PluginName is the plugin's display name, which the host's own text
 	// about the window, such as a dialog title, names it by.
 	PluginName string
@@ -32,7 +33,12 @@ type ToolWindow struct {
 	Web string
 	// View is the backend view function that draws the window's body for each view event
 	// (pluginview); empty for the other kinds.
-	View string
+	View       string
+	NativeView *core.PluginNativeView
+	// ProcessView is a body the plugin's backend draws in its own process (processview.go).
+	ProcessView *core.PluginProcessView
+	// Header is "plugin" when the process draws the docked title row.
+	Header string
 	// IconHost names a host icon; Icon instead names read-only package resources.
 	IconHost string
 	Icon     pluginicons.Declaration
@@ -53,9 +59,10 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 	for _, window := range snapshot.catalog.ToolWindows {
 		installed := snapshot.manifests[window.PluginIndex]
 		declared := ToolWindow{
-			PluginID: window.PluginID, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
+			PluginID: window.PluginID, PluginVersion: installed.entry.Installed.Version, PluginName: window.PluginName, Package: installed.entry.Installed.Path,
 			Manifest: installed.manifest, ID: window.ID, Title: window.Title, Placement: window.Placement,
-			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View,
+			Order: window.Order, Text: window.Text, Web: window.Web, View: window.View, NativeView: window.NativeView,
+			ProcessView: window.ProcessView, Header: window.Header,
 		}
 		if icon := window.Icon; icon != nil {
 			declared.IconHost = icon.Host
@@ -64,4 +71,37 @@ func (snapshot InstalledSnapshot) ToolWindows() ([]ToolWindow, error) {
 		windows = append(windows, declared)
 	}
 	return windows, snapshot.catalogErr
+}
+
+// ApplicationWindow is one window a plugin declares under ui.windows: a window of the application
+// rather than of a workspace, which the plugin's backend draws (processview.go).
+type ApplicationWindow struct {
+	PluginID   string
+	PluginName string
+	// Package is the installed package directory: an updated plugin has another one.
+	Package     string
+	ID          string
+	Title       string
+	ProcessView core.PluginProcessView
+	// Size and MinimumSize are those of the body in points; zero when the plugin leaves them open.
+	Size, MinimumSize core.ContributedWindowSize
+}
+
+// ApplicationWindows lists the windows of the application in the order Core's catalog sorted them.
+func (snapshot InstalledSnapshot) ApplicationWindows() []ApplicationWindow {
+	var windows []ApplicationWindow
+	for _, window := range snapshot.catalog.Windows {
+		declared := ApplicationWindow{
+			PluginID: window.PluginID, PluginName: window.PluginName, Package: snapshot.manifests[window.PluginIndex].entry.Installed.Path,
+			ID: window.ID, Title: window.Title, ProcessView: window.ProcessView,
+		}
+		if window.Size != nil {
+			declared.Size = *window.Size
+		}
+		if window.MinimumSize != nil {
+			declared.MinimumSize = *window.MinimumSize
+		}
+		windows = append(windows, declared)
+	}
+	return windows
 }

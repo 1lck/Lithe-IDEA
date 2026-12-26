@@ -528,6 +528,7 @@ func (s *Session) Retry() {
 // sent is the text the field last committed, so Enter or leaving the field sends change
 // only for text that differs from it. started reports that sent holds the first text.
 type fieldState struct {
+	copied  string // the value last put on the clipboard
 	text    string
 	last    string
 	sent    string

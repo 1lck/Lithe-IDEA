@@ -78,6 +78,7 @@ type projectIndexing struct {
 	// their way: the tree changes shape faster than a large request is answered, and a path is
 	// not asked for a second time while its answer is coming.
 	presentationRequested map[string]struct{}
+	presentationRetry     bool // recheck all visible rows after a failed incremental request
 	// presentationIncoming collects the answers given with new inputs until the request for
 	// every row is answered, when it replaces presentation; nil when presentation is current.
 	// The rows keep their look until then rather than lose it for a moment.
@@ -89,6 +90,10 @@ type projectIndexing struct {
 	// presentation answers asked for with inputs that were replaced since.
 	generation     uint64
 	presGeneration uint64
+	installing     bool
+	refreshing     bool
+	refreshPending bool
+	refreshGen     uint64
 	warned         bool
 }
 
@@ -98,6 +103,7 @@ type indexingKernel interface {
 	ExcludeDirectory(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	CancelDirectoryExclusion(ctx context.Context, path string, caseInsensitive bool, rules json.RawMessage) (bool, json.RawMessage, error)
 	ConfigureIndexing(ctx context.Context, root, owner string, policy core.IndexingPolicy, refresh bool) (core.IndexingStatus, error)
+	RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error)
 	ReleaseIndexing(ctx context.Context, root, owner string, revision uint64) (bool, error)
 }
 
@@ -147,6 +153,10 @@ func (a *App) installIndexing(p *project, refresh bool) {
 		ix.owner = fmt.Sprintf("viva-%d-%d", os.Getpid(), indexingOwners.Add(1))
 	}
 	ix.generation++
+	ix.refreshGen++
+	ix.installing = true
+	ix.refreshing = false
+	ix.refreshPending = false
 	generation, root, owner, s := ix.generation, p.root, ix.owner, a.store
 	loaded, rules, gitIgnore := ix.loaded, ix.rules, ix.gitIgnore
 	hasPolicy := ix.status.Revision != 0
@@ -221,6 +231,7 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			if ix.generation != generation {
 				return
 			}
+			ix.installing = false
 			if pluginErr != nil {
 				a.backgroundFailed("workspace_directory_plugin_layers", pluginErr)
 			}
@@ -238,8 +249,19 @@ func (a *App) installIndexing(p *project, refresh bool) {
 				}
 			}
 			if err != nil {
+				pending := ix.refreshPending
+				ix.refreshPending = false
 				a.operationFailed("workspace_indexing", err)
 				a.notifyError(i18n.Shared(a.language(), "indexing.configureFailed"))
+				if pending {
+					refreshed := false
+					if policyErr != nil && ix.owner != "" && ix.status.Revision != 0 && ix.gitIgnore && p.ctx.Err() == nil {
+						refreshed = a.refreshGitIndexing(p)
+					}
+					if !refreshed && a.project == p && p.remote == nil && !p.safeMode() {
+						a.loadNestedRepos(p)
+					}
+				}
 				return
 			}
 			ix.status = status
@@ -250,15 +272,106 @@ func (a *App) installIndexing(p *project, refresh bool) {
 			// Results found under the previous policy are stale. A plugin or a new folder can
 			// install a policy at any moment, so run the search again with what the user typed
 			// rather than clearing the Find in Files form; opening a project clears it already.
+			a.invalidateSearchWarm(p)
 			if strings.TrimSpace(p.search.want.text) != "" {
 				a.refreshProjectSearch(p)
+			} else {
+				a.maybeWarmSearchIndex(p)
 			}
 			a.refreshDirectoryPresentation(p)
 			if a.project == p && p.remote == nil && !p.safeMode() {
 				a.loadNestedRepos(p)
 			}
+			if ix.refreshPending {
+				ix.refreshPending = false
+				if ix.gitIgnore {
+					a.refreshGitIndexing(p)
+				}
+			}
 		}
 	})
+}
+
+// refreshGitIndexing asks Core to drop cached Git ignore decisions and search caches for the
+// project's live owner/revision lease without replacing preferences or release tokens.
+// It reports whether a refresh was started, queued behind an in-flight install/refresh, or
+// promoted to installIndexing when no lease exists yet.
+func (a *App) refreshGitIndexing(p *project) bool {
+	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+		return false
+	}
+	kernel, ok := a.kernel.(indexingKernel)
+	if !ok || a.store == nil {
+		return false
+	}
+	ix := &p.indexing
+	if ix.loaded && !ix.gitIgnore {
+		return false
+	}
+	if ix.installing {
+		ix.refreshPending = true
+		return true
+	}
+	if ix.owner == "" || ix.status.Revision == 0 {
+		if ix.loaded {
+			a.installIndexing(p, true)
+			return true
+		}
+		return false
+	}
+	if ix.refreshing {
+		ix.refreshPending = true
+		return true
+	}
+	ix.refreshing = true
+	ix.refreshPending = false
+	ix.refreshGen++
+	generation, refreshGen := ix.generation, ix.refreshGen
+	root, owner, revision := p.root, ix.owner, ix.status.Revision
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		status, err := kernel.RefreshIndexing(ctx, root, owner, revision)
+		return func(a *App) {
+			if ix.generation != generation || ix.refreshGen != refreshGen {
+				return
+			}
+			ix.refreshing = false
+			pending := ix.refreshPending
+			ix.refreshPending = false
+			if err != nil {
+				// log-exempt: 用户取消：项目关闭或上下文取消时中止后台索引刷新。
+				if p.ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
+				a.backgroundFailed("workspace_indexing_refresh", err)
+				if a.project == p && p.remote == nil && !p.safeMode() {
+					a.loadNestedRepos(p)
+				}
+				if pending && p.ctx.Err() == nil {
+					a.refreshGitIndexing(p)
+				}
+				return
+			}
+			ix.status = status
+			if status.GitIgnoreFailed && !ix.warned {
+				ix.warned = true
+				a.notifyInfo(i18n.Shared(a.language(), "indexing.gitFailed"))
+			}
+			a.invalidateSearchWarm(p)
+			if strings.TrimSpace(p.search.want.text) != "" {
+				a.refreshProjectSearch(p)
+			} else {
+				a.maybeWarmSearchIndex(p)
+			}
+			a.refreshDirectoryPresentation(p)
+			if a.project == p && p.remote == nil && !p.safeMode() {
+				a.loadNestedRepos(p)
+			}
+			if pending {
+				a.refreshGitIndexing(p)
+			}
+		}
+	})
+	return true
 }
 
 // reloadSharedDirectoryRules re-reads the workspace's team-shared directory rules file and
@@ -332,8 +445,8 @@ func (a *App) refreshIndexingForChangedFiles(p *project, relPaths []string) {
 		if !p.safeMode() {
 			a.loadGit(p)
 		}
-		if p.remote == nil && !p.safeMode() && p.indexing.loaded {
-			a.installIndexing(p, true)
+		if p.remote == nil && !p.safeMode() {
+			a.refreshGitIndexing(p)
 		}
 	} else if worktreeChanged {
 		a.observeWorktreeChange(p)
@@ -372,6 +485,11 @@ const presentationSlack = 4096
 // changes shape several times before the first request is answered, and discarding it each
 // time asked for every row again without ever getting an answer.
 func (a *App) refreshDirectoryPresentation(p *project) {
+	a.refreshRowPresentation(p, nil)
+}
+
+// changed contains the rows Core just projected, or nil to check all rows.
+func (a *App) refreshRowPresentation(p *project, changed []*treeNode) {
 	if p == nil || p.remote != nil || p.ctx == nil {
 		return
 	}
@@ -393,35 +511,26 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 	pluginTypes := p.pluginDirectoryTypes()
 	pluginMarks := p.pluginDirectoryMarks()
 	inputs := directoryPresentationInputs(rules, shared, pluginTypes, pluginMarks, gitExcluded)
-	// collect returns the paths to ask for, every one or only those not asked for yet, and
-	// how many paths the rows have.
-	collect := func(every bool) (paths []string, total int) {
-		add := func(path string) {
-			total++
-			if !every {
-				if _, requested := ix.presentationRequested[path]; requested {
-					return
-				}
-			}
+	// The root has no presentation, but each folder in a compact row has one.
+	total := max(0, len(p.tree.rows)-1) + p.tree.chainExtras
+	afresh := inputs == "" || inputs != ix.presentationInputs || len(ix.presentationRequested) > total+presentationSlack
+	if afresh || changed == nil || ix.presentationRetry {
+		changed = p.tree.rows
+		ix.presentationRetry = false
+	}
+	var paths []string
+	add := func(path string) {
+		if _, requested := ix.presentationRequested[path]; afresh || !requested {
 			paths = append(paths, path)
 		}
-		for _, n := range p.tree.rows {
-			if n != nil && n.path != "" {
-				add(n.path)
-				// The folders a compact row stands for are asked too: a marked one keeps
-				// its own row.
-				for _, above := range p.tree.chainAbove(n) {
-					add(above)
-				}
+	}
+	for _, n := range changed {
+		if n != nil && n.path != "" {
+			add(n.path)
+			for _, above := range p.tree.chainAbove(n) {
+				add(above)
 			}
 		}
-		return paths, total
-	}
-	afresh := inputs == "" || inputs != ix.presentationInputs
-	paths, total := collect(afresh)
-	if !afresh && len(ix.presentationRequested) > total+presentationSlack {
-		afresh = true
-		paths, _ = collect(true)
 	}
 	if len(paths) == 0 {
 		// Every row is asked for, and the answers on their way hold: they were asked for with
@@ -456,6 +565,7 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 					ix.presGeneration++
 					ix.presentationInputs, ix.presentationRequested, ix.presentationIncoming = "", nil, nil
 				} else {
+					ix.presentationRetry = true
 					for _, path := range paths {
 						delete(ix.presentationRequested, path)
 					}
@@ -479,7 +589,7 @@ func (a *App) refreshDirectoryPresentation(p *project) {
 				maps.Copy(ix.presentation, res.Entries)
 			}
 			if regroup && a.compactFolders() {
-				p.tree.rowsDirty = true
+				p.tree.invalidateRows(nil)
 			}
 			if p.tree.wake != nil {
 				p.tree.wake()
@@ -513,6 +623,8 @@ func (a *App) releaseIndexing(p *project) {
 		return
 	}
 	ix.generation++
+	ix.refreshGen++
+	ix.installing, ix.refreshing, ix.refreshPending = false, false, false
 	root, owner, revision := p.root, ix.owner, ix.status.Revision
 	parent := a.operationContext(context.Background())
 	go func() {

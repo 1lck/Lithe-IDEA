@@ -824,7 +824,8 @@ func (v *logView) date(c core.GitCommit) string {
 
 // upstreams maps each local branch to the remote branch it tracks.
 func (v *logView) upstreams(l *gitLogState) map[string]string {
-	if v.upstreamFor == &l.sections[0] && v.upstreamRefs == len(l.sections[0].refs) && v.upstream != nil {
+	source := logSliceOf(l.sections[0].refs)
+	if v.upstreamFor == source && v.upstream != nil {
 		return v.upstream
 	}
 	v.upstream = map[string]string{}
@@ -833,6 +834,6 @@ func (v *logView) upstreams(l *gitLogState) map[string]string {
 			v.upstream[r.ShortName] = r.UpstreamShortName
 		}
 	}
-	v.upstreamFor, v.upstreamRefs = &l.sections[0], len(l.sections[0].refs)
+	v.upstreamFor = source
 	return v.upstream
 }

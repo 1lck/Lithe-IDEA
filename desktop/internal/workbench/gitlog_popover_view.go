@@ -71,23 +71,20 @@ func (a *App) drawLogMenu(p *project, button ui.Box) {
 	}
 	open := true
 	ui.Menu(button, &open, func(menu *ui.MenuItems) {
-		if menu.Item(g.FetchAll).Disabled(l.sync.busy).Clicked() {
+		if menu.Item(g.FetchAll).Disabled(p.fetching()).Clicked() {
 			ui.After(func() { a.fetchAll(p, surfaceMenu) })
 		}
-		if menu.Item(g.FetchOptions).Disabled(l.sync.busy).Clicked() {
+		if menu.Item(g.FetchOptions).Disabled(p.fetching()).Clicked() {
 			ui.After(func() { a.openFetchOptions(p) })
 		}
-		if menu.Item(g.UpdateBranch).Disabled(l.current == "" || l.sync.busy).Clicked() {
+		if branch := currentUpdateBranchName(p); menu.Item(g.UpdateBranch).Disabled(branch == "" || a.syncUpdating(p, p.logRepositoryRoot(), branch)).Clicked() {
 			ui.After(func() { a.updateCurrentBranch(p, surfaceMenu) })
 		}
-		if menu.Item(a.text.Sync.Pull.MenuItem).Disabled(l.sync.busy).Clicked() {
+		if menu.Item(a.text.Sync.Pull.MenuItem).Clicked() {
 			ui.After(func() { a.openPullDialog(p) })
 		}
 		if menu.Item(g.RefreshLog).Clicked() {
 			ui.After(func() { a.runLogView(p, logViewRefresh) })
-		}
-		if menu.Item(i18n.Shared(a.language(), "desktop.github.pullRequests")).Clicked() {
-			ui.After(func() { a.openPullRequests(p) })
 		}
 		if a.canManageGitTracking(p) && menu.Item(i18n.Shared(a.language(), "desktop.git.branchTracking")).Clicked() {
 			ui.After(func() { a.openGitTracking(p, surfaceMenu, "") })
@@ -116,9 +113,20 @@ func (a *App) drawBranchSettingsMenu(p *project, button ui.Box) {
 	if l.popover != logPopoverBranchSettings {
 		return
 	}
+	lang := a.language()
+	root := p.logRepositoryRoot()
+	grouped := a.branchGroupByPrefix(p, root)
+	groupDisabled := a.branch.busy || l.loading || p.historyBusy()
 	open := true
 	ui.Menu(button, &open, func(menu *ui.MenuItems) {
-		if menu.Item(g.FetchOptions).Disabled(l.sync.busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "desktop.branch.groupByPrefix")).Checked(grouped).Disabled(groupDisabled).Clicked() {
+			ui.After(func() { a.toggleBranchGroupByPrefix(p, root, surfaceMenu) })
+		}
+		if menu.Item(i18n.Shared(lang, "desktop.branch.favoritesOnly")).Checked(l.favoritesOnly).Clicked() {
+			ui.After(func() { a.toggleLogFavoritesOnly(p, surfaceMenu) })
+		}
+		menu.Separator()
+		if menu.Item(g.FetchOptions).Disabled(p.fetching()).Clicked() {
 			ui.After(func() { a.openFetchOptions(p) })
 		}
 	})

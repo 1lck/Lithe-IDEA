@@ -4,30 +4,51 @@
   "group": "插件与主题",
   "capability": "让插件显式共享只读构建模型，并在来源变化时撤销旧输入。",
   "owner": "Extensions",
-  "verification": "静态核对宿主能力声明与安装校验拒绝未支持的模型输入要求；接入后再用合成生产者和消费者核对快照边界、失效与迟到回复隔离。",
-  "notes": "宿主未声明只读构建模型输入能力，也未接入模型共享快照与撤销流程。",
+  "verification": "用 Core 契约 fixture 核对 buildModelInputs 能力声明、安装校验、build.resolveModelInputs 投影与篡改拒绝；并用合成生产者与消费者运行无头桌面测试，覆盖 params.modelInputs 透传、状态/可用性矩阵（含未加载生产者不自动激活）、共享输入撤销与迟到回复丢弃、已启动进程保留、无关生产者隔离及未协商 litheBuild 拒绝。",
+  "notes": "已声明 buildModelInputs: 0 并接入 Core build.resolveModelInputs 与消费者 modelInputs 透传、按工作区激活单调递增的版本追踪、撤销及 RPC/解码后过期结果丢弃；Windows/Linux 平台与原生 GUI 实机验收待补。",
   "macos": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_model_inputs.go",
+      "desktop/internal/core/build_model_inputs_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/pluginhost/pluginhost_test.go"
+      "desktop/internal/pluginhost/pluginhost_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/workbench/build_model_inputs.go",
+      "desktop/internal/workbench/build_model_inputs_test.go",
+      "desktop/internal/workbench/build.go"
     ]
   },
   "windows": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_model_inputs.go",
+      "desktop/internal/core/build_model_inputs_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/pluginhost/pluginhost_test.go"
+      "desktop/internal/pluginhost/pluginhost_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/workbench/build_model_inputs.go",
+      "desktop/internal/workbench/build_model_inputs_test.go",
+      "desktop/internal/workbench/build.go"
     ]
   },
   "linux": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_model_inputs.go",
+      "desktop/internal/core/build_model_inputs_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/pluginhost/pluginhost_test.go"
+      "desktop/internal/pluginhost/pluginhost_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
+      "desktop/internal/workbench/build_model_inputs.go",
+      "desktop/internal/workbench/build_model_inputs_test.go",
+      "desktop/internal/workbench/build.go"
     ]
   },
   "legacy": {

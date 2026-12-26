@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
@@ -58,16 +59,13 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			ui.After(func() { a.openBlame(p, change.Path) })
 		}
 		menu.Separator()
-		untracked := change.Untracked || change.Status == "??"
-		stage := stagesChange(change)
-		label := i18n.Shared(lang, "desktop.files.unstage")
-		switch {
-		case untracked:
-			label = i18n.Shared(lang, "vcs.commitFiles.addToVcs")
-		case stage:
-			label = i18n.Shared(lang, "desktop.files.stage")
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareCommitSelection(p, []core.GitChange{change})).Clicked() {
+			ui.After(func() {
+				a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), []core.GitChange{change}, true, surfaceContextMenu)
+			})
 		}
-		if menu.Item(label).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
+		untracked := change.Untracked || change.Status == "??"
+		if menu.Item(a.changeStagingLabel(change)).Disabled(p.commit.busy || !change.CanToggleStaging).Clicked() {
 			ui.After(func() { a.stageChange(p, change) })
 		}
 		if untracked {
@@ -96,5 +94,17 @@ func (a *App) changeMenuItems(p *project, change core.GitChange) func(*ui.MenuIt
 			})
 		}
 		a.copyPathMenu(menu, full, true, "git.change")
+	}
+}
+
+func (a *App) changeStagingLabel(change core.GitChange) string {
+	lang := a.language()
+	switch {
+	case change.Untracked || change.Status == "??":
+		return i18n.Shared(lang, "vcs.commitFiles.addToVcs")
+	case stagesChange(change):
+		return i18n.Shared(lang, "desktop.files.stage")
+	default:
+		return i18n.Shared(lang, "desktop.files.unstage")
 	}
 }

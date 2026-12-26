@@ -2,8 +2,8 @@ package workbench
 
 import (
 	"context"
-	"strconv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
@@ -19,15 +19,17 @@ import (
 
 // selectedPaths are the paths the selection holds. The batch targets win; without marks it is the
 // selected row alone.
-func (p *project) selectedPaths() []string {
-	paths := p.lists.batchTargets
-	if len(paths) == 0 && len(p.lists.marked) > 0 {
-		for at := range p.lists.marked {
+func (p *project) selectedPaths() []string { return p.lists.selectedPaths() }
+
+func (l *changeListState) selectedPaths() []string {
+	paths := l.batchTargets
+	if len(paths) == 0 && len(l.marked) > 0 {
+		for at := range l.marked {
 			paths = append(paths, at)
 		}
 	}
-	if len(paths) == 0 && p.lists.selected != "" {
-		paths = []string{p.lists.selected}
+	if len(paths) == 0 && l.selected != "" {
+		paths = []string{l.selected}
 	}
 	return paths
 }
@@ -56,7 +58,7 @@ func (p *project) selectedChanges() []core.GitChange {
 // picks them from the staged changes and the row selection (git.rollbackTargets). The answer is
 // empty only when the active list is, so the toolbar asks once per click, never per paint.
 func (a *App) rollbackChanges(p *project) ([]core.GitChange, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	return a.kernel.GitRollbackTargets(ctx, p.activeChanges(), p.lists.rowSelection())
 }
@@ -103,33 +105,33 @@ func (l *changeListState) discardSelection(changes []core.GitChange) {
 	for _, change := range changes {
 		gone[change.Path] = true
 	}
-	if gone[l.selected] {
+	l.keepSelection(func(path string) bool { return !gone[path] })
+}
+
+// keepSelection drops stale paths both after Git rollback and provider status refresh.
+func (l *changeListState) keepSelection(keep func(string) bool) {
+	if !keep(l.selected) {
 		l.selected = ""
 	}
-	if len(l.marked) > 0 {
-		for at := range l.marked {
-			if gone[at] {
-				delete(l.marked, at)
-			}
-		}
-		if len(l.marked) == 0 {
-			l.marked = nil
+	for path := range l.marked {
+		if !keep(path) {
+			delete(l.marked, path)
 		}
 	}
-	if len(l.batchTargets) > 0 {
-		kept := l.batchTargets[:0]
-		for _, at := range l.batchTargets {
-			if !gone[at] {
-				kept = append(kept, at)
-			}
-		}
-		if len(kept) == 0 {
-			l.batchTargets = nil
-		} else {
-			l.batchTargets = kept
+	if len(l.marked) == 0 {
+		l.marked = nil
+	}
+	kept := l.batchTargets[:0]
+	for _, path := range l.batchTargets {
+		if keep(path) {
+			kept = append(kept, path)
 		}
 	}
-	if gone[l.anchor] {
+	l.batchTargets = kept
+	if len(kept) == 0 {
+		l.batchTargets = nil
+	}
+	if !keep(l.anchor) {
 		l.anchor = ""
 	}
 }
@@ -139,15 +141,17 @@ func (l *changeListState) discardSelection(changes []core.GitChange) {
 // selects the row and drops the marks; the row a double click opens is the review's business, not
 // the selection's.
 func (a *App) clickChangeRow(p *project, change core.GitChange, mods gfx.Modifiers) {
-	l := &p.lists
-	action := core.ChooseRow(change.Path)
+	a.selectChangeRow(&p.lists, p.selectableCommitPaths(), change.Path, mods)
+}
+
+func (a *App) selectChangeRow(l *changeListState, rows []string, path string, mods gfx.Modifiers) {
+	action := core.ChooseRow(path)
 	switch {
 	case mods&ui.Primary != 0:
-		action = core.ToggleRow(change.Path)
+		action = core.ToggleRow(path)
 	case mods&gfx.ModifierShift != 0:
-		action = core.ExtendRow(change.Path)
+		action = core.ExtendRow(path)
 	}
-	rows := p.selectableCommitPaths()
 	selection := l.rowSelection()
 	ctx, cancel := context.WithTimeout(context.Background(), kernelCallTimeout)
 	defer cancel()
@@ -201,24 +205,25 @@ func (p *project) selectableCommitPaths() []string {
 // move takes, then the lists to move them to.
 func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui.MenuItems) {
 	lang := a.language()
-	menu.Sub(i18n.SharedFormat(lang, "desktop.changelists.moveSelected", map[string]string{"count": strconv.Itoa(len(changes))}), func(sub *ui.MenuItems) {
-		for _, list := range p.lists.state.Lists {
-			id := list.ID
-			if sub.Item(a.changeListName(list)).Clicked() {
-				ui.After(func() { a.moveToChangeList(p, changes, id) })
-			}
+	if _, ok := a.reviewKernel(); ok {
+		if menu.Item(i18n.Shared(lang, "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareCommitSelection(p, changes)).Clicked() {
+			selected := append([]core.GitChange(nil), changes...)
+			ui.After(func() { a.prepareCommitSelection(p, p.git.repositoryRoot(p.root), selected, true, surfaceContextMenu) })
 		}
+		menu.Separator()
+	}
+	a.changeListBatchMenuFor(&p.lists, len(changes), menu, false, func(id string) {
+		a.moveToChangeList(p, changes, id)
 	})
 }
 
 // discardListResults drops what was read for the active list: the selection, the running message
-// generation, a generated message waiting for the user's word, and a diff still being read. A
+// generation or plugin action, a message waiting for the user's word, and a diff still being read. A
 // diff tab that was loading reads again, so its answer comes from the state the new list shows
 // and the answer for the old one is never applied (loadDiff drops it by its generation).
 func (a *App) discardListResults(p *project) {
 	p.lists.clearSelection()
-	a.cancelCommitGeneration(p)
-	p.commit.ai.pending, p.commit.ai.hasPending = "", false
+	p.commit.action.stop()
 	for _, t := range p.diffs.list {
 		if t.loading {
 			a.loadDiff(p, t)

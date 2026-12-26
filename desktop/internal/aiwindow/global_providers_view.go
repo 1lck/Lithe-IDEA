@@ -3,6 +3,7 @@ package aiwindow
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
@@ -14,8 +15,8 @@ import (
 )
 
 // globalProvidersPage renders Lithe's global custom AI provider list: active providers,
-// read-only logged-in agent subscription rows, a collapsible fold of disabled providers, and
-// bottom actions to add a custom provider or import existing ones from installed agents.
+// read-only logged-in agent subscription rows and a collapsible fold of disabled providers. The
+// search and the actions that add or import providers are globalProvidersToolbar's, over the page.
 func (w *window) globalProvidersPage() {
 	m := w.model
 	g := &m.globalProviders
@@ -34,9 +35,6 @@ func (w *window) globalProvidersPage() {
 		}
 		return
 	}
-
-	ui.Part("toolbar")
-	w.globalProvidersToolbar()
 
 	query := strings.ToLower(strings.TrimSpace(g.query))
 	var active, disabled []agents.GlobalProvider
@@ -73,7 +71,7 @@ func (w *window) globalProvidersPage() {
 						}
 						ui.Part("import")
 						if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-							ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
+							ui.After(m.openGlobalProviderImportDialog)
 						}
 					})
 				},
@@ -112,12 +110,19 @@ func (w *window) globalProvidersPage() {
 		ui.Part("disabledFold")
 		w.globalProvidersDisabledFold(disabled)
 	}
-
-	ui.Part("footerBar")
-	w.globalProvidersFooterBar()
 }
 
+// headShown says the page has a head: once the list is read, unless there is nothing to search or
+// mask, where the empty page has the buttons that add and import a provider.
+func (g *globalProvidersModel) headShown(m *Model) bool {
+	return g.answered && (len(g.providers) > 0 || strings.TrimSpace(g.query) != "" || len(m.subscriptionRows("")) > 0)
+}
+
+// globalProvidersToolbar is the head of the page: the search, the switch that masks accounts and
+// the buttons that import and add a provider. It stays in place while the list scrolls under it, so
+// adding a provider takes no scrolling however long the list is.
 func (w *window) globalProvidersToolbar() {
+	m := w.model
 	ui.Row().FillWidth().Height(28).Shrink(0).Gap(10).Items(ui.Center).Children(func() {
 		ui.Part("search")
 		w.searchBox(&w.model.globalProviders.query, searchBoxSpec{
@@ -128,21 +133,13 @@ func (w *window) globalProvidersToolbar() {
 		ui.Spacer()
 		ui.Part("mask")
 		w.maskSwitch()
-	})
-}
-
-func (w *window) globalProvidersFooterBar() {
-	m := w.model
-	g := &m.globalProviders
-	ui.Row().FillWidth().PadSides(6, 2, 0, 2).Gap(8).Items(ui.Center).Children(func() {
-		ui.Spacer()
+		ui.Part("import")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
+			ui.After(m.openGlobalProviderImportDialog)
+		}
 		ui.Part("addCustom")
 		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.addCustom"), icons.Plus, buttonPrimary, false) {
 			ui.After(m.openNewGlobalProvider)
-		}
-		ui.Part("import")
-		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.importAction"), icons.CloudDownload, buttonAction, false) {
-			ui.After(func() { g.importDialog = globalProviderImportDialog{open: true} })
 		}
 	})
 }
@@ -187,6 +184,8 @@ func (w *window) globalProvidersDisabledFold(disabled []agents.GlobalProvider) {
 	})
 }
 
+// globalProviderRow is a provider's row: a click on it opens its editor, a right click its menu, and
+// its key and its switch act in place. The icons before the key are the agents that use it now.
 func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) {
 	pal := &w.pal
 	m := w.model
@@ -197,30 +196,45 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 		nameColor = pal.muted
 	}
 
-	row := ui.Row().FillWidth().MinHeight(providerRowHeight).PadSides(10, 14, 10, 14).Gap(10).Items(ui.Center)
+	row := hoverRow(ui.Row().FillWidth().MinHeight(providerRowHeight).PadSides(5, 14, 5, 8).Gap(10).Items(ui.Center))
 	row.Children(func() {
-		ui.Part("icon")
-		w.globalProviderBadge(provider, 28, dimmed)
+		ui.Part("open")
+		label := i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.editNamed", map[string]string{"name": provider.Name})
+		open := ui.ButtonBase(label).Grow(1).Shrink(1).MinWidth(0).PadSides(5, 6, 5, 6).Gap(10).Items(ui.Center).
+			Radius(8).Disabled(busy).Hover(ui.Look{}.Background(pal.card2)).Focus(w.focusRing())
+		open.Children(func() {
+			ui.Part("icon")
+			w.globalProviderBadge(provider, 28, dimmed)
 
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
-				ui.Text(provider.Name).FontSize(13).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().Shrink(1).MinWidth(0)
-				if dimmed {
-					w.tag(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.disabledBadge"), tagFaint)
-				}
-			})
-			subtitle := hostOfURL(provider.BaseURL)
-			if len(provider.Models) > 0 {
-				modelsText := i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.modelsCount", map[string]string{
-					"count": strconv.Itoa(len(provider.Models)),
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+					ui.Text(provider.Name).FontSize(13).Weight(gfx.WeightMedium).Color(nameColor).Ellipsis().Shrink(1).MinWidth(0)
+					if dimmed {
+						w.tag(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.disabledBadge"), tagFaint)
+					}
 				})
-				subtitle = subtitle + " · " + modelsText // i18n-exempt: format: host separator before translated model count
-			}
-			ui.Text(subtitle).FontSize(11.5).Color(pal.muted).Ellipsis()
+				subtitle := hostOfURL(provider.BaseURL)
+				if len(provider.Models) > 0 {
+					modelsText := i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.modelsCount", map[string]string{
+						"count": strconv.Itoa(len(provider.Models)),
+					})
+					subtitle = subtitle + " · " + modelsText // i18n-exempt: format: host separator before translated model count
+				}
+				ui.Text(subtitle).FontSize(11.5).Color(pal.muted).Ellipsis()
+			})
 		})
+		if open.Clicked() {
+			id := provider.ID
+			ui.After(func() { m.openEditGlobalProvider(id) })
+		}
+		// The button takes the pointer over most of the row, so it carries the menu too.
+		w.globalProviderMenu(open, provider, busy)
+
+		ui.Part("users")
+		w.globalProviderUsers(provider)
 
 		ui.Part("keyStatus")
-		w.globalProviderRowKeyStatus(provider, dimmed)
+		w.globalProviderRowKeyStatus(provider, dimmed, busy)
 
 		on := provider.IsEnabled()
 		ui.Part("switch")
@@ -236,9 +250,56 @@ func (w *window) globalProviderRow(provider agents.GlobalProvider, dimmed bool) 
 			ui.After(func() { m.openEditGlobalProvider(id) })
 		}
 	})
+	w.globalProviderMenu(row, provider, busy)
 }
 
-func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed bool) {
+// globalProviderMenu is the menu a right click on a provider's row opens. Removing asks first, as
+// the editor's own button does, and a provider that is switched off has it too.
+func (w *window) globalProviderMenu(target ui.Box, provider agents.GlobalProvider, busy bool) {
+	m := w.model
+	id, name := provider.ID, provider.Name
+	ui.ContextMenu(target, func(menu *ui.MenuItems) {
+		if menu.Item(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.editProvider")).Icon(icons.Pencil).Disabled(busy).Clicked() {
+			ui.After(func() { m.openEditGlobalProvider(id) })
+		}
+		menu.Separator()
+		if menu.Item(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.remove")).Icon(icons.Trash2).Disabled(busy).Clicked() {
+			ui.After(func() { m.askRemoveGlobalProvider(id, name) })
+		}
+	})
+}
+
+// globalProviderAgents are the agents whose CLI uses the global provider of id now, in the catalog's
+// order.
+func (m *Model) globalProviderAgents(id string) []Agent {
+	var using []Agent
+	for _, agent := range m.agents() {
+		for _, owner := range m.providers.view.Agents {
+			if owner.Agent == agent.Key && currentGlobalID(owner, m.globalProviders.providers) == id {
+				using = append(using, agent)
+				break
+			}
+		}
+	}
+	return using
+}
+
+// globalProviderUsers shows the agents that use provider now as their icons, each named by its
+// tooltip.
+func (w *window) globalProviderUsers(provider agents.GlobalProvider) {
+	using := w.model.globalProviderAgents(provider.ID)
+	ui.Row().Shrink(0).Gap(4).Items(ui.Center).Children(func() {
+		for _, agent := range using {
+			tip := i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.usedBy", map[string]string{"agent": w.agentName(agent.Key)})
+			ui.Key(agent.Key)
+			ui.Row().Size(20, 20).Shrink(0).Center().Hit(ui.ID(), tip).Tooltip(tip).Children(func() {
+				w.agentIcon(agent.Key, 15)
+			})
+		}
+	})
+}
+
+func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimmed, busy bool) {
 	pal := &w.pal
 	m := w.model
 	g := &m.globalProviders
@@ -255,6 +316,7 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 	revealed := g.revealedRowKey == fullKey && g.revealedRowSecret != ""
 
 	var text string
+	key := revealed
 	switch {
 	case len(provider.Accounts) == 0:
 		text = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.noKey")
@@ -265,8 +327,9 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 	case revealed:
 		text = g.revealedRowSecret
 	default:
-		text = g.keyMasks[fullKey]
+		text, key = g.keyMasks[fullKey], true
 		if text == "" {
+			key = false
 			text = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.noKey")
 		}
 	}
@@ -279,15 +342,19 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 		}
 		pid, aid := provider.ID, activeID
 		btn := ui.ButtonBase(text).Height(22).PadX(6).Radius(6).Shrink(0).Items(ui.Center).
-			Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
+			Disabled(busy).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing()).
 			Tooltip(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.showKey"))
+		if busy {
+			btn = btn.Opacity(0.5)
+		}
 		btn.Children(func() {
 			maxW := float32(150)
 			if revealed {
 				maxW = 280
 			}
 			t := ui.Text(text).FontSize(11.5).Color(pal.muted).Ellipsis().MaxWidth(maxW)
-			if revealed || g.keyMasks[fullKey] != "" {
+			// Only a key is in the fixed-width type; how many keys there are is a sentence.
+			if key {
 				t.Mono()
 			}
 		})
@@ -300,7 +367,7 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 			if g.copiedKey == fullKey {
 				tip = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copied")
 			}
-			if w.iconButton(icons.Copy, tip, false) {
+			if w.iconButton(icons.Copy, tip, busy) {
 				secret := g.revealedRowSecret
 				ui.After(func() { m.copyGlobalKey(pid, aid, secret) })
 			}
@@ -308,10 +375,33 @@ func (w *window) globalProviderRowKeyStatus(provider agents.GlobalProvider, dimm
 	})
 }
 
+// subscriptionRow is an agent logged in to a subscription: its key, name and account, and the
+// windows of its latest allowance, the 5-hour and weekly ones of most plans, as Core read them with
+// the Providers page's requests.
 type subscriptionRow struct {
 	agentKey  string
 	agentName string
 	account   string
+	windows   []agents.RateWindow
+}
+
+// latestWindows are the windows of the newest allowance an agent reported among limits, nil when
+// it reported none.
+func latestWindows(limits []agents.RateSnapshot, agentKey string) []agents.RateWindow {
+	var latest *agents.RateSnapshot
+	for i := range limits {
+		snapshot := &limits[i]
+		if snapshot.PluginID+"/"+snapshot.AgentID != agentKey {
+			continue
+		}
+		if latest == nil || snapshot.AtMs > latest.AtMs {
+			latest = snapshot
+		}
+	}
+	if latest == nil {
+		return nil
+	}
+	return latest.Windows
 }
 
 func (m *Model) subscriptionRows(query string) []subscriptionRow {
@@ -338,6 +428,7 @@ func (m *Model) subscriptionRows(query string) []subscriptionRow {
 			agentKey:  agent.Agent,
 			agentName: name,
 			account:   label,
+			windows:   latestWindows(m.providers.byProvider.limits, agent.Agent),
 		})
 	}
 	return out
@@ -358,7 +449,48 @@ func (w *window) subscriptionProviderRow(sub subscriptionRow) {
 			})
 			ui.Text(subtitle).FontSize(11.5).Color(pal.muted).Ellipsis()
 		})
+		if len(sub.windows) > 0 {
+			ui.Part("allowance")
+			w.subscriptionAllowance(sub.windows)
+		}
 		ui.Row().Size(6, 6).Radius(3).Background(pal.green).Shrink(0)
+	})
+}
+
+// subscriptionAllowanceBar is the width of the bar of one allowance window on a subscription row.
+const subscriptionAllowanceBar = 44
+
+// subscriptionAllowance is a subscription's allowance on its row, one compact item per window as
+// the agent reports them: the window's name, a bar and the share used, colored as the Usage page's
+// allowance cards are. The tooltip says when the window resets.
+func (w *window) subscriptionAllowance(windows []agents.RateWindow) {
+	pal := &w.pal
+	now := w.model.now()
+	ui.Row().Gap(14).Items(ui.Center).Shrink(0).Children(func() {
+		for i, window := range windows {
+			used, tone, reset := w.windowShare(window, now)
+			value := percent(used / 100)
+			tip := ""
+			switch {
+			case reset:
+				value = i18n.Shared(w.lang, "desktop.aiWindow.usage.windowReset")
+				tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetAgo", map[string]string{"time": w.relativeTime(window.ResetsAtMs)})
+			case window.ResetsAtMs > now.UnixMilli():
+				tip = i18n.SharedFormat(w.lang, "desktop.aiWindow.usage.resetsIn", map[string]string{"time": w.span(time.UnixMilli(window.ResetsAtMs).Sub(now))})
+			}
+			ui.KeyInt(i)
+			item := ui.Row().Gap(6).Items(ui.Center).Shrink(0)
+			if tip != "" {
+				item = item.Hit(ui.ID(), window.ID).Tooltip(tip)
+			}
+			item.Children(func() {
+				ui.Text(w.windowName(window)).FontSize(11.5).Color(pal.muted).Shrink(0)
+				ui.Row().Width(subscriptionAllowanceBar).Shrink(0).Children(func() {
+					w.shareBar(used/100, tone, 4)
+				})
+				ui.Text(value).FontSize(11.5).Weight(gfx.WeightSemibold).Color(tone).Shrink(0)
+			})
+		}
 	})
 }
 

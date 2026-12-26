@@ -9,7 +9,7 @@ import (
 
 // The Version Control page is the group's own page, which its sidebar row and the breadcrumb
 // above its subpages open. Like Languages & Frameworks it holds no setting: it is a directory
-// of Git configuration and the separate GitHub account page.
+// of version control settings.
 
 // versionControlPage is the title, a line on what the page lists and the directory of the
 // version control systems' pages.
@@ -26,10 +26,6 @@ func (w *window) versionControlPage() {
 				key: "git", tile: gitTile, icon: icons.GitBranch, title: titleOf(&w.text.Settings, pageGit),
 				desc: i18n.Shared(language, "desktop.versionControlSettings.directoryGit"),
 				open: func() { w.selectSettingsPage(pageGit, "") },
-			}, {
-				key: "github", tile: gitTile, icon: icons.Github, title: titleOf(&w.text.Settings, pageGitHub),
-				desc: i18n.Shared(language, "desktop.versionControlSettings.directoryGitHub"),
-				open: func() { w.selectSettingsPage(pageGitHub, "") },
 			}})
 		})
 	})
@@ -91,15 +87,5 @@ func (w *window) gitPage() {
 		w.gitAutoFetchCard(language)
 		w.gitLogLimitsCard(language)
 		w.gitConsoleCards(language)
-	})
-}
-
-func (w *window) gitHubPage() {
-	w.pageScroll(pageGitHub, func() {
-		account := w.ctrl.opts.GitHub
-		if account == nil {
-			account = &GitHubAccount{}
-		}
-		w.gitHubCard(w.marketLanguage(), account)
 	})
 }

@@ -17,10 +17,12 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
@@ -43,11 +45,13 @@ type Kernel interface {
 	PlanPluginSettingsAction(context.Context, core.PluginSettingsActionRequest) (core.PluginSettingsActionPlan, error)
 	pluginhost.ManifestValidator
 	pluginbackend.Kernel
+	ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error)
+	NativeExecutionOptions(context.Context, core.NativeExecutionOptionsRequest) (core.NativeExecutionOptions, error)
+	InvokeNativeViewFunction(ctx context.Context, session, operation, plugin, function string, params, workspaceContext json.RawMessage) (string, error)
 	pluginsettings.Kernel
 	ReadInstalledPluginSettingsState(context.Context, json.RawMessage, string, string) (core.PluginSettingsState, error)
 	ApplyPluginViewResult(ctx context.Context, manifest json.RawMessage, surface core.PluginViewSurface, view, result json.RawMessage) (json.RawMessage, bool, error)
 	SelectInstalledPluginVersions(context.Context, []core.InstalledPluginFact, bool) (core.InstalledPluginSelection, error)
-	InstalledContributionsOf(context.Context, []core.InstalledPluginManifest) (core.InstalledContributions, error)
 	pluginmanager.Kernel
 	ExpandPluginWorkspaceConfiguration(context.Context, json.RawMessage, string, map[string]json.RawMessage, map[string]json.RawMessage) (json.RawMessage, error)
 	UpdatePluginWorkspaceConfiguration(context.Context, string, json.RawMessage) (bool, error)
@@ -56,11 +60,13 @@ type Kernel interface {
 	SyncPluginDocument(ctx context.Context, request core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error)
 	SavePluginDocument(ctx context.Context, session, uri, text string) (sent bool, err error)
 	ClosePluginDocument(ctx context.Context, session, uri string) error
+	NotifyPluginWorkspaceFilesChanged(ctx context.Context, session string, changes []core.PluginWorkspaceFileChange) error
 	ConfigureFunctionRelay(ctx context.Context, plugins []core.RelayPlugin, contexts []core.RelayContext) error
 	DecodeRunStart(ctx context.Context, manifest json.RawMessage, workspaceRoot, temporaryDirectory string, params json.RawMessage) (core.RunStart, error)
 	DecodeDebugBackendConfiguration(ctx context.Context, manifest json.RawMessage, params json.RawMessage) (core.DebugBackendStart, error)
 	DecodeOutputLinkResolution(ctx context.Context, reply json.RawMessage) (*core.OutputLocation, error)
 	DecodePluginLanguageServerLaunch(ctx context.Context, manifest json.RawMessage, languageID string, directories core.PluginBackendDirectories, answer json.RawMessage) (core.PluginBackendPlan, error)
+	PlanLanguageServerStateRetention(ctx context.Context, request core.LanguageServerStateRetentionRequest) ([]string, error)
 	RecordPluginOperation(ctx context.Context, operation core.PluginOperation) error
 }
 
@@ -68,6 +74,8 @@ type Kernel interface {
 type Service struct {
 	toolchainProviders *toolchain.ProviderClient
 	toolchainKernel    toolchainProviderKernel
+	keymapKernel       keymapImportKernel
+	keymapSnapshots    *keymapSnapshotStore
 	// ToolchainIssue records discovery failures that left declared fallback sources usable.
 	ToolchainIssue func(context.Context, error)
 	// BuildConfigurationIssue records native failures opening or rebinding configuration watches.
@@ -80,21 +88,27 @@ type Service struct {
 	actions *editorActionBindings
 	// searchProviders holds custom Search Everywhere provider registrations (hostsearch.go).
 	searchProviders *searchProviderBindings
+	// runtimeLang is the latest UI language tag supplied by the workbench for UI contribution
+	// localization and backend startup.
+	runtimeLang atomic.Pointer[string]
 	// OnSearchProvidersChanged notifies the workbench when providers are added or removed for root.
 	OnSearchProvidersChanged func(root string)
 	// ledger records the run processes this app started, so the next start can end leftovers.
 	ledger *processledger.Ledger
 	// startupLeftovers are the processes an earlier run left behind that are not settled yet.
-	// leftoversMu guards it, since settling runs off the window thread.
-	leftoversMu      sync.Mutex
-	startupLeftovers []processledger.Record
+	// startupLeftoversErr keeps any failure reading leftovers during Open until the caller logs it.
+	// leftoversMu guards both, since settling runs off the window thread.
+	leftoversMu         sync.Mutex
+	startupLeftovers    []processledger.Record
+	startupLeftoversErr error
 	// Root is the directory installed packages live in.
 	Root           string
 	normalizedRoot string
 	// Manager owns the installed set, uninstall and enablement.
 	Manager *pluginmanager.Manager
 	// Installer prepares and commits an installation.
-	Installer *plugininstall.Service
+	Installer    *plugininstall.Service
+	distribution distribution
 	// Backend starts and stops plugin backends and answers their host requests.
 	Backend *pluginbackend.Runner
 	// Commands records the commands the host installed through plugins' command
@@ -113,6 +127,9 @@ type Service struct {
 	Contexts *WorkspaceContexts
 	// ContextIssue records a failed relay refresh or workspace notification.
 	ContextIssue func(context.Context, error)
+	// BackendIssue records a plugin backend event-loop failure other than a host-initiated stop.
+	// Production always wires the owning log boundary before starting any backend.
+	BackendIssue func(context.Context, error)
 	// contextsNotifyMu serializes relay refresh and didChangeContexts delivery
 	// with backend activation, and guards both revision trackers.
 	contextsNotifyMu        sync.Mutex
@@ -129,14 +146,18 @@ type Service struct {
 	virtualHost VirtualDocumentHost
 	providers   *contentProviders
 	// resources are the subscriptions, providers and terminals backends hold.
-	resources   *hostResources
-	workflow    *workflowResources
-	viewRefresh viewRefreshRegistry
+	resources       *hostResources
+	settingsWatches *settingsWatchRegistry
+	workflow        *workflowResources
+	viewRefresh     viewRefreshRegistry
 	// Test result pages live only while the originating backend handles completion.
 	testPages    sync.Map
 	testSequence atomic.Uint64
 	// Runs owns the processes backends start through run/start.
 	Runs *Runs
+	// Tools resolves a tool a plugin requires for tools/resolve; every request is
+	// plugin.host.toolUnresolved while it is nil.
+	Tools PluginToolResolver
 	// LanguageTool resolves an optional installation for a backend-resolved
 	// language server. A nil installation means the tool is unavailable.
 	LanguageTool func(context.Context, string, string) (*core.ToolchainSelection, error)
@@ -157,18 +178,42 @@ type Service struct {
 	// contribution the host ran. A nil RecordFailed drops the error: the result is diagnostics,
 	// and the attempt it describes already went its own way.
 	RecordFailed func(ctx context.Context, err error)
+	// ToolchainBackgroundFailed reports a failed toolchain lookup when discovery can continue.
+	ToolchainBackgroundFailed func(ctx context.Context, operation string, err error)
+	// LedgerFailed reports a failure reading, recording or forgetting process-ledger entries.
+	// Production always wires the owning log boundary before starting runs.
+	LedgerFailed func(ctx context.Context, err error)
+	// RunCleanupFailed reports a failure removing a run's temporary directory.
+	// Production always wires the owning log boundary before starting runs.
+	RunCleanupFailed func(ctx context.Context, err error)
+	// TempCleanupFailed reports a failure removing a backend-resolved language server's
+	// temporary directory. Production always wires the owning log boundary.
+	TempCleanupFailed func(ctx context.Context, err error)
+	// removeTempDir overrides temporary-directory deletion in package tests.
+	removeTempDir func(string) error
+	// StateRetentionFailed reports a failure refreshing, planning, or removing
+	// per-workspace language server state directories. Production always wires
+	// the owning log boundary.
+	StateRetentionFailed func(ctx context.Context, err error)
+	// now overrides the wall clock for deterministic retention tests.
+	now func() time.Time
 	// kernel reads what only Core can validate, such as a plugin's grammar.
-	kernel      Kernel
-	preferences *store.Store
+	kernel Kernel
+	// nativeIsolable is nativeplugin.IsolableSurfaces unless a test needs a host that can do less.
+	nativeIsolable []string
+	preferences    *store.Store
 	// lsMu guards the running plugin-owned language servers backends reach.
 	lsMu          sync.Mutex
 	lsSessions    map[languageKey]*LanguageSession
 	lsGenerations map[languageKey]uint64
+	// A replacement owns the route. Its predecessor still owns its files
+	// until Core confirms destruction, even if a previous stop failed.
+	lsOwned map[*LanguageSession]struct{}
 }
 
 // ActivatePendingUpdates moves fully approved packages into the installed inventory at startup.
 func (s *Service) ActivatePendingUpdates(ctx context.Context) error {
-	return s.Installer.ActivatePending(ctx, s.Root, s.BeginRuntimeInstallation, func(ctx context.Context, id string) (string, error) {
+	return s.Installer.ActivatePending(ctx, s.Root, s.BeginRuntimeInstallation, s.prepareNativeUpdate, func(ctx context.Context, id string) (string, error) {
 		entries, err := s.CurrentInstalled(ctx)
 		if err != nil {
 			return "", err
@@ -220,26 +265,35 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 	// Until then they stay recorded, so a start that ends before the sweep finds them again.
 	ledger := processledger.Open(preferences.Dir())
 	var leftovers []processledger.Record
+	var leftoversErr error
 	if first {
-		leftovers, _ = ledger.Leftovers()
+		leftovers, leftoversErr = ledger.Leftovers()
 	}
 	service := &Service{
-		startupLeftovers:  leftovers,
-		Root:              root,
-		normalizedRoot:    NormalizeRoot(root),
-		Manager:           pluginmanager.New(kernel, root, approvals, state),
-		Installer:         plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
-		Backend:           pluginbackend.New(kernel, hostServices),
-		Commands:          &pluginhost.CommandStore{State: filepath.Join(root, pluginpkg.StateDirectory)},
-		Settings:          pluginsettings.New(kernel, preferences.Dir()),
-		HostServices:      hostServices,
-		Credentials:       credentials.Default(),
-		kernel:            kernel,
-		preferences:       preferences,
-		resources:         newHostResources(),
-		ledger:            ledger,
-		messages:          newMessageLimiter(),
-		RuntimeDownloader: marketplace.NewArchiveDownloader(nil),
+		startupLeftovers:    leftovers,
+		startupLeftoversErr: leftoversErr,
+		Root:                root,
+		distribution:        packagedDistribution,
+		normalizedRoot:      NormalizeRoot(root),
+		Manager:             pluginmanager.New(kernel, root, approvals, state),
+		Installer:           plugininstall.New(kernel, NewReviewer(kernel), approvals, pluginhost.Declared()),
+		Backend:             pluginbackend.New(kernel, hostServices),
+		Commands:            &pluginhost.CommandStore{State: filepath.Join(root, pluginpkg.StateDirectory)},
+		Settings:            pluginsettings.New(kernel, preferences.Dir()),
+		HostServices:        hostServices,
+		Credentials:         credentials.Default(),
+		kernel:              kernel,
+		nativeIsolable:      nativeplugin.IsolableSurfaces(),
+		preferences:         preferences,
+		resources:           newHostResources(),
+		settingsWatches:     newSettingsWatchRegistry(),
+		ledger:              ledger,
+		messages:            newMessageLimiter(),
+		keymapSnapshots:     newKeymapSnapshotStore(),
+		RuntimeDownloader:   marketplace.NewArchiveDownloader(nil),
+	}
+	if kmKernel, ok := kernel.(keymapImportKernel); ok {
+		service.keymapKernel = kmKernel
 	}
 	service.Backend.SetCommandStore(service.Commands)
 	service.Host = newBackendHost(service)

@@ -5,7 +5,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
@@ -53,6 +55,15 @@ const (
 	sectionHeight = 26
 	// crumbHeight is the height of the breadcrumb, the prototype's .crumb.
 	crumbHeight = 42
+	// pageTitleFont is the size of the title a page that groups its cards under tabs heads
+	// its content with, pageTitlePadTop the room above it and pageTitleGap the room between
+	// it and the tabs under it.
+	pageTitleFont   = 20
+	pageTitlePadTop = 18
+	pageTitleGap    = 8
+	// tabScrollStride is the room the scroll areas of one page's tabs take in the page's
+	// name, so each tab scrolls on its own.
+	tabScrollStride = 16
 
 	// contentPad is the margin of the page at its sides.
 	contentPad = 26
@@ -79,20 +90,22 @@ const (
 // window is one open settings window and the model of its Page. Everything in it runs on
 // its window thread, but for the fields that say so.
 type window struct {
+	appearance               *appearance.Snapshot
+	themeEditor              themeEditor
+	preferenceCache          core.WorkbenchPreferenceCache
 	cli                      cliRegistration
 	associations             associationRegistration
 	searchDraft              searchPreferencesDraft
 	gitExecutable            gitExecutableDraft
 	gitIdentity              gitIdentityDraft
 	gitExecution             gitExecutionDraft
-	gitHubCopyError          string
-	gitHubCopyCode           string
 	fileTypeDraft            fileTypeMappingsDraft
 	dirMarksDraft            directoryMarksDraft
 	editorDelay              ui.Field
 	editorDelayReady         bool
 	editorPrefsError         string
 	editorPreferencesChanged atomic.Pointer[editorPreferencesUpdate]
+	valuesChanged            atomic.Pointer[Values]
 	rainbowLight             rainbowPaletteEditor
 	rainbowDark              rainbowPaletteEditor
 	scheme                   schemeDraft
@@ -132,10 +145,13 @@ type window struct {
 	installed installedState
 	// changelog is the releases the Installed tab's changelog has read (installed_changelog.go).
 	changelog changelogState
-	// pluginMenuOpen says the plugin page's gear menu is open, and repositoriesOpen the
-	// window that manages the plugin repositories.
-	pluginMenuOpen   bool
-	repositoriesOpen bool
+	// overview is the plugin introduction the detail showed last (marketplace_view.go).
+	overview overviewText
+	// pluginMenuOpen says the plugin page's gear menu is open, repositoriesOpen the window that
+	// manages plugin repositories, and nativeExecutionOpen the global native run mode dialog.
+	pluginMenuOpen      bool
+	repositoriesOpen    bool
+	nativeExecutionOpen bool
 	// marketSplit is the plugin list's divider. marketPreferred is the width the user chose,
 	// which a narrow window clamps only for as long as it is narrow, marketApplied the width
 	// the last paint gave the divider (a different Pos means the user moved it since) and
@@ -158,8 +174,9 @@ type window struct {
 	marketRecheck bool
 	marketShown   bool
 	// toolchains is the Build settings page's draft and loaded snapshot.
-	toolchains *toolchainState
-	stepping   *steppingState
+	toolchains        *toolchainState
+	stepping          *steppingState
+	buildNativeConfig *buildNativeConfigState
 	// apply is the footer's write of the Build pages' drafts.
 	apply buildApply
 	// kinds is the list of each kind of plugin pages under Build, by the kind's place in
@@ -180,16 +197,13 @@ type window struct {
 	settingsNotices chan string
 	// terminal is the Terminal page's list of installed shells.
 	terminal terminalShellState
+	// terminalSettings hosts the active terminal provider plugin's native settings view.
+	terminalSettings    *terminalSettingsHost
+	terminalProviderKey string
 	// fonts is the Fonts page's list of installed fixed-pitch families, and fontEdit the
 	// places checked on it and the unsaved look being set up for them (fonts_view.go).
 	fonts    fontListState
 	fontEdit fontEditState
-	// generation is the Generation page's state (ai_generation.go).
-	generation *aiGeneration
-	// scrollbackField is the Terminal page's history field; scrollbackEditing says the user
-	// typed in it since the stored number was last shown.
-	scrollbackField   ui.Field
-	scrollbackEditing bool
 	// stopTimeField is the Process Termination page's stop time field; stopTimeEditing says
 	// the user typed in it since the stored time was last shown.
 	stopTimeField   ui.Field
@@ -222,12 +236,16 @@ type window struct {
 	queryWanted     *string
 	installedWanted *string
 	listingWanted   *string
+	// generalTab and editorTab are the tabs the General and Editor pages show, empty for the
+	// tab each opens on. They are kept while the window is open, so a page the user comes
+	// back to shows the tab it was left on.
+	generalTab, editorTab string
 	// The values the controls of the pages write into, set from the session's values in
 	// each paint: a change the control makes is what the window then applies.
-	treeNameField, treeDurationField                                                                          *inputnumber.InputNumber
-	treeNameValue, treeDurationValue                                                                          float64
-	themePick, languagePick, tabRowsPick, tabOverflowPick, shellPick, projectOpenPick, backgroundStrengthPick string
-	marketSourcePick                                                                                          int
+	treeNameField, treeDurationField                                                    *inputnumber.InputNumber
+	treeNameValue, treeDurationValue                                                    float64
+	languagePick, tabRowsPick, tabOverflowPick, projectOpenPick, backgroundStrengthPick string
+	marketSourcePick                                                                    int
 	// marketSourceDraft is the index URL being typed; marketSourceNotice the last refusal.
 	marketSourceDraft  string
 	marketSourceNotice string
@@ -257,8 +275,7 @@ type window struct {
 	nav       ui.TreeState
 	crumbs    []crumb
 
-	// The words of the two lists, built for labelsFor.
-	themeLabels    []string
+	// The words of the language list, built for labelsFor.
 	languageLabels []string
 	languageCodes  []string
 	labelsFor      labelsKey
@@ -283,8 +300,7 @@ type sidebarKey struct {
 
 // labelsKey is everything the words of the two lists are computed from.
 type labelsKey struct {
-	text       *i18n.Messages
-	systemDark bool
+	text *i18n.Messages
 }
 
 // windowSize is the size of a window's content area, in logical pixels.
@@ -304,9 +320,14 @@ func newWindow(c *Controller, current Values) *window {
 	w.marketApplied = w.marketPreferred
 	w.market = newMarketplaceState(c.opts.Marketplace)
 	w.market.official = c.opts.MarketplaceOfficial
+	w.market.bundled = c.opts.MarketplaceBundled
 	w.market.installed = c.opts.MarketplaceInstalled
 	w.market.customFetch = c.opts.FetchMarketplaceSource
-	w.market.setCustom(c.opts.MarketplaceSources)
+	marketplaceSources := c.opts.MarketplaceSources
+	if current.MarketplaceSources != nil {
+		marketplaceSources = current.MarketplaceSources
+	}
+	w.market.setCustom(marketplaceSources)
 	w.market.reportDiscarded = c.opts.MarketplaceError
 	w.market.search.rank = c.opts.MarketplaceRank
 	if current.MarketplaceQuery != nil {
@@ -332,9 +353,8 @@ func newWindow(c *Controller, current Values) *window {
 	w.commands = newCommandInstalls(c.opts.CommandInstalls, func(operation string, err error) { reportSettingsError(c.opts, operation, err) }, func() { w.inv.Invalidate() })
 	w.stepping = newSteppingState(c.opts.SteppingAdapters, c.opts.NormalizeSteppingFilters)
 	w.terminal = newTerminalShellState(c.opts.TerminalShells)
-	w.fonts = newFontListState(c.opts.MonospaceFamilies)
+	w.fonts = newFontListState(c.opts.MonospaceFamilies, c.opts.AutomaticTerminalFamily)
 	w.changelog = newChangelogState(c.opts.PluginReleases, func(err error) { reportSettingsError(c.opts, "plugin_releases", err) })
-	w.generation = newAIGeneration(c.opts, func() { w.inv.Invalidate() })
 	w.nav.Node, w.nav.Key, w.nav.RowHeight, w.nav.Indent = w.navNode, w.navKey, rowHeight, levelIndent
 	w.restoreState(current.Window)
 	return w
@@ -418,11 +438,11 @@ func (w *window) takeInstalled() (string, bool) {
 }
 
 // showInstalled switches the plugin page to the Installed tab on the Features of pluginID, where
-// its missing commands show, with every plugin listed so that a search or a chip that leaves it
+// its missing commands show, with every plugin listed so that a search or a filter that leaves it
 // out does not hide it.
 func (w *window) showInstalled(pluginID string) {
 	w.pluginTab = pluginTabInstalled
-	w.installed.query, w.installed.filter = "", installedAll
+	w.installed.query, w.installed.filters, w.installed.filterOpen = "", [installedGroupCount]int{}, false
 	w.installed.selected, w.installed.tab = pluginID, installedFeatures
 }
 
@@ -472,6 +492,7 @@ func (w *window) takeQuery() (string, bool) {
 // takes a page request and what the plugin registry and the settings sources changed.
 func (w *window) wake() {
 	w.takeEditorPreferences()
+	w.takePublishedValues()
 	if q, ok := w.takeQuery(); ok {
 		// A search the workbench asks for is a search of the marketplace.
 		w.marketQuery = q
@@ -484,6 +505,7 @@ func (w *window) wake() {
 		w.showMarketplacePlugin(id)
 	}
 	if w.pluginRegistryChanged.Swap(false) {
+		w.closeTerminalSettings()
 		w.dynamic.invalidate()
 		w.commands.invalidate()
 		w.rowsValid = false
@@ -543,6 +565,7 @@ func (w *window) native() *app.Window {
 // makes a new one, and the state the user left the window in is kept for that one. The Page has
 // cancelled its effects by then.
 func (w *window) closed() {
+	w.cancelThemePreview()
 	for _, text := range w.installed.programTexts {
 		if text.highlighter != nil {
 			text.highlighter.Close()
@@ -550,6 +573,7 @@ func (w *window) closed() {
 	}
 	w.marketIcons.reset(0)
 	w.closeRegion()
+	w.closeTerminalSettings()
 	w.dismissPluginInstall()
 	if w.ctrl.opts.PluginInstallsClosed != nil {
 		w.ctrl.opts.PluginInstallsClosed()
@@ -606,9 +630,20 @@ func (w *window) prepare(size gfx.Size) {
 	w.extent = max(0, size.Width-sidebarWidth-1)
 	w.text = w.ctrl.text()
 	w.dark = windowDark(w.sess.values.Theme, w.ctrl.systemDark())
-	w.pal = paletteFor(w.dark)
-	w.bp = buildPaletteFor(w.dark)
-	if !w.themed || w.themedDark != w.dark {
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Themes; read != nil {
+		w.takeThemePublication(read())
+		mode := w.sess.values.Theme
+		if p := w.themeEditor.current; p != nil && p.PreviewMode != "" {
+			mode = p.PreviewMode
+		}
+		w.dark = windowDark(mode, w.ctrl.systemDark())
+		snapshot = w.themeEditor.current.Look(w.dark)
+	}
+	if !w.themed || w.themedDark != w.dark || w.appearance != snapshot {
+		w.appearance = snapshot
+		w.pal = themedPalette(paletteFor(w.dark), snapshot)
+		w.bp = themedControls(buildPaletteFor(w.dark), snapshot)
 		w.theme, w.themed, w.themedDark = windowTheme(w.dark, w.pal), true, w.dark
 	}
 	w.background = w.pal.window
@@ -630,6 +665,7 @@ func (w *window) collect() {
 	w.fonts.take()
 	w.changelog.take()
 	w.takeKeymapImport()
+	w.takeKeymapImportProviders()
 	w.takeSearchPreferences()
 	w.takeGitExecutable()
 	w.takeGitIdentity()
@@ -663,9 +699,38 @@ func (w *window) reportMarket(ended bool, kept error) {
 		if w.ctrl.opts.MarketplaceError != nil {
 			w.ctrl.opts.MarketplaceError(kept)
 		}
-	case w.market.status == marketFailed && w.ctrl.opts.MarketplaceError != nil:
-		w.ctrl.opts.MarketplaceError(w.market.err)
+	case w.market.status == marketFailed:
+		if w.ctrl.opts.MarketplaceError != nil {
+			if len(w.market.failures) > 0 {
+				for _, failure := range w.market.failures {
+					if failure.err != nil {
+						w.ctrl.opts.MarketplaceError(failure.err)
+					}
+				}
+			} else if w.market.err != nil {
+				w.ctrl.opts.MarketplaceError(w.market.err)
+			}
+			for _, err := range w.market.backgroundErrors {
+				if err != nil {
+					w.ctrl.opts.MarketplaceError(err)
+				}
+			}
+		}
+		w.market.backgroundErrors = nil
 	case w.market.status == marketReady:
+		if w.ctrl.opts.MarketplaceError != nil {
+			for _, failure := range w.market.failures {
+				if failure.err != nil {
+					w.ctrl.opts.MarketplaceError(failure.err)
+				}
+			}
+			for _, err := range w.market.backgroundErrors {
+				if err != nil {
+					w.ctrl.opts.MarketplaceError(err)
+				}
+			}
+		}
+		w.market.backgroundErrors = nil
 		if n := len(w.market.snapshot.Index.Rejected); n > 0 && w.ctrl.opts.MarketplaceRejected != nil {
 			w.ctrl.opts.MarketplaceRejected(n)
 		}
@@ -701,11 +766,15 @@ func (w *window) declareWork() {
 	}
 	w.toolchains.declare()
 	w.stepping.declare()
+	w.buildNativeConfig.declare()
 	w.terminal.declare()
 	w.fonts.declare()
 	w.changelog.declare()
 	if s := &w.keyImport; s.open && s.effect != nil && s.request != nil {
 		ui.Effect(s.effect, s.request)
+	}
+	if s := &w.keyImport; s.open && s.providersEffect != nil && !s.providersLoaded {
+		ui.Effect(s.providersEffect, s.providersGen)
 	}
 	w.commands.declare()
 	w.dynamic.declare()
@@ -726,6 +795,8 @@ func (w *window) refreshRows() {
 	projected := w.ctrl.opts.SettingsNavigation != nil
 	if projected {
 		w.dynamic.request(key)
+	} else if w.ctrl.opts.TerminalProviders != nil {
+		w.dynamic.request(rowsKey{})
 	}
 	full := sidebarKey{rows: key, revision: w.dynamic.revision}
 	if w.query != "" {
@@ -738,7 +809,7 @@ func (w *window) refreshRows() {
 	if projected {
 		pages = w.dynamic.rows
 	} else {
-		pages = appendVisible(nil, &w.text.Settings, &key.open, w.query)
+		pages = appendVisibleFiltered(nil, &w.text.Settings, &key.open, w.query, len(w.dynamic.terminalProviders) != 0)
 	}
 	if w.query == "" {
 		w.rows = pages
@@ -751,12 +822,10 @@ func (w *window) refreshRows() {
 // refreshLabels rebuilds the words of the appearance choice and the language list when the
 // language or the system's look has changed since they were built.
 func (w *window) refreshLabels() {
-	systemDark := w.ctrl.systemDark()
-	key := labelsKey{text: w.text, systemDark: systemDark}
+	key := labelsKey{text: w.text}
 	if w.labelsValid && key == w.labelsFor {
 		return
 	}
-	w.themeLabels = themeLabelsFor(&w.text.Settings, systemDark)
 	w.languageLabels = languageLabelsFor(&w.text.Settings, w.ctrl.opts.SystemLanguage)
 	if w.languageCodes == nil {
 		w.languageCodes = append([]string{""}, make([]string, len(i18n.Languages))...)
@@ -838,6 +907,17 @@ func (w *window) setFonts(fonts []fontprefs.Font, force bool) {
 	}
 }
 
+func (w *window) setInterfaceWeight(weight fontprefs.Weight, force bool) {
+	weight = fontprefs.ClampWeight(weight)
+	if w.sess.finished.Load() || (!force && w.sess.values.InterfaceWeight == weight) {
+		return
+	}
+	w.sess.values.InterfaceWeight = weight
+	if w.ctrl.opts.SetInterfaceWeight != nil {
+		w.ctrl.opts.SetInterfaceWeight(weight)
+	}
+}
+
 // setHideGitGutter and setInlineGitBlame store a change of a Version Control switch and hand it
 // to the settings owner at once, as setTabRows does.
 func (w *window) setHideGitGutter(value bool, force bool) {
@@ -847,6 +927,18 @@ func (w *window) setHideGitGutter(value bool, force bool) {
 	w.sess.values.HideGitGutter = value
 	if w.ctrl.opts.SetHideGitGutter != nil {
 		w.ctrl.opts.SetHideGitGutter(value)
+	}
+}
+
+// setHideToolStripes stores a change of the workbench tool stripe switch and hands it to
+// the settings owner at once, like setHideGitGutter.
+func (w *window) setHideToolStripes(hide bool, force bool) {
+	if w.sess.finished.Load() || (!force && w.sess.values.HideToolStripes == hide) {
+		return
+	}
+	w.sess.values.HideToolStripes = hide
+	if w.ctrl.opts.SetHideToolStripes != nil {
+		w.ctrl.opts.SetHideToolStripes(hide)
 	}
 }
 

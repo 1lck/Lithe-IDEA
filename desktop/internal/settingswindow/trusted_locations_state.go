@@ -213,6 +213,9 @@ func (l *trustedLocationsState) take() (saveFailed error) {
 			l.readFailed = err
 		} else {
 			l.source, l.loaded, l.stale = source, true, false
+			if errors.Is(l.failed, toolchain.ErrPinCommitted) {
+				l.failed = nil
+			}
 			if len(l.changes) > 0 {
 				// Core checks the kept changes on what was read; the list shows the result.
 				l.beginPreview(l.changes, false)

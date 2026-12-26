@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
@@ -48,7 +49,7 @@ func (t *diffTab) canJumpToSource(p *project) bool {
 	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return false
 	}
-	if t.commit == "" && strings.Contains(t.change.Status, "D") {
+	if strings.Contains(t.change.Status, "D") {
 		return false
 	}
 	return t.documentPath(p) != ""
@@ -235,7 +236,7 @@ func (a *App) diffLinkPointer(event gfx.PointerEvent, p *project, t *diffTab, e 
 }
 
 func (a *App) triggerDiffSemanticNavigation(p *project, t *diffTab, e *diffEditor, before bool, kind semanticKind, paneLine, paneCol int, requireCaret bool) bool {
-	if a.plugins == nil || p == nil || t == nil || e == nil || e.view == nil || a.project != p || !t.canNavigateWorkingFile(p) || e.view.IsComposing() {
+	if (kind == pluginSemanticImplementation && a.plugins == nil) || p == nil || t == nil || e == nil || e.view == nil || a.project != p || !t.canNavigateWorkingFile(p) || e.view.IsComposing() {
 		return false
 	}
 	line, column, ok := a.diffWorkingPosition(t, e, before, paneLine, paneCol)
@@ -344,6 +345,17 @@ func (a *App) diffNavigationShortcut(p *project, t *diffTab, e *diffEditor, befo
 	case shortcuts.NavigateBack, shortcuts.NavigateForward:
 		a.stepNavigation(p, id == shortcuts.NavigateForward)
 		return gfx.EventResult{Handled: true, Repaint: true}, true
+	default:
+		if shortcuts.IsDebugControl(id) {
+			if !slices.Contains(a.debugShortcutActions(p), id) {
+				return gfx.EventResult{}, false
+			}
+			a.runDebugShortcut(id, p)
+			return gfx.EventResult{Handled: true, Repaint: true}, true
+		}
+		if id == "" {
+			return a.editorFunctionKeyShortcut(event, chord, p, e.view)
+		}
 	}
 	return gfx.EventResult{}, false
 }

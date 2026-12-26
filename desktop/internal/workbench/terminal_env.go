@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 )
 
@@ -15,11 +14,15 @@ var inheritedColorVariables = []string{"NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORC
 // terminalEnvironment is what every terminal adds to its environment before the caller's
 // own variables: who the terminal is (TERM_PROGRAM, TERM_PROGRAM_VERSION when the
 // version is known), the look as COLORFGBG (light 0;15, dark 15;0) so a TUI picks its
-// colors without asking, and CLICOLOR.
-func (a *App) terminalEnvironment() []string {
-	env := []string{"TERM_PROGRAM=Lithe", "CLICOLOR=1"}
-	if a.version != "" {
-		env = append(env, "TERM_PROGRAM_VERSION="+a.version)
+// colors without asking, and CLICOLOR. The terminal is the one its provider says it is,
+// since programs choose image and keyboard protocols by that name, and Lithe otherwise.
+func (a *App) terminalEnvironment(program termview.Program) []string {
+	if program.Name == "" {
+		program = termview.Program{Name: "Lithe", Version: a.version}
+	}
+	env := []string{"TERM_PROGRAM=" + program.Name, "CLICOLOR=1"}
+	if program.Version != "" {
+		env = append(env, "TERM_PROGRAM_VERSION="+program.Version)
 	}
 	if a.colors.Dark {
 		env = append(env, "COLORFGBG=15;0")
@@ -31,15 +34,18 @@ func (a *App) terminalEnvironment() []string {
 
 // terminalScrollback is the history a new terminal keeps, from the Terminal settings page.
 func (a *App) terminalScrollback() int {
-	return settingswindow.ClampScrollback(a.settings.TerminalScrollback)
+	return a.workbenchPreferences().TerminalScrollback.Value
 }
 
 // setTerminalScrollback stores the history new terminals keep; open ones keep theirs.
 func (a *App) setTerminalScrollback(lines int) {
-	lines = settingswindow.ClampScrollback(lines)
-	if lines == settingswindow.DefaultScrollback {
-		lines = 0
+	stored := a.storedWorkbenchPreferences()
+	stored.TerminalScrollback = lines
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
 	}
+	lines = storedLimit(resolved.TerminalScrollback)
 	if a.settings.TerminalScrollback == lines {
 		return
 	}
@@ -51,13 +57,14 @@ func (a *App) setTerminalScrollback(lines int) {
 // each paint (matrix id terminal-interaction). A value the page does not offer is the default.
 func (a *App) terminalCursor() termview.Cursor {
 	var cursor termview.Cursor
-	switch settingswindow.NormalCursorShape(a.settings.TerminalCursorShape) {
+	prefs := a.workbenchPreferences()
+	switch prefs.TerminalCursorShape.Value {
 	case settingswindow.CursorShapeBar:
-		cursor.Shape = term.CursorBar
+		cursor.Shape = termview.CursorBar
 	case settingswindow.CursorShapeUnderline:
-		cursor.Shape = term.CursorUnderline
+		cursor.Shape = termview.CursorUnderline
 	}
-	switch settingswindow.NormalCursorThickness(a.settings.TerminalCursorThickness) {
+	switch prefs.TerminalCursorThickness.Value {
 	case settingswindow.CursorThicknessThin:
 		cursor.Thickness = termview.CursorThin
 	case settingswindow.CursorThicknessThick:
@@ -68,7 +75,13 @@ func (a *App) terminalCursor() termview.Cursor {
 
 // setTerminalCursor stores the terminal cursor; open terminals take it at their next paint.
 func (a *App) setTerminalCursor(shape, thickness string) {
-	shape, thickness = settingswindow.NormalCursorShape(shape), settingswindow.NormalCursorThickness(thickness)
+	stored := a.storedWorkbenchPreferences()
+	stored.TerminalCursorShape, stored.TerminalCursorThickness = shape, thickness
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
+	}
+	shape, thickness = resolved.TerminalCursorShape.Value, resolved.TerminalCursorThickness.Value
 	if a.settings.TerminalCursorShape == shape && a.settings.TerminalCursorThickness == thickness {
 		return
 	}
@@ -81,9 +94,11 @@ func (a *App) setTerminalCursor(shape, thickness string) {
 func (a *App) terminalOptions() termview.Options {
 	behavior := a.settings.TerminalBehavior
 	return termview.Options{
-		PlainShell:   behavior.DisableShellIntegration,
-		NoClickMove:  behavior.DisableClickMove,
-		OptionAsMeta: behavior.OptionAsMeta,
+		PlainShell:          behavior.DisableShellIntegration,
+		NoClickMove:         behavior.DisableClickMove,
+		OptionAsMeta:        behavior.OptionAsMeta,
+		CtrlVSendsToProgram: behavior.CtrlVSendsToProgram,
+		WordWrapOff:         behavior.DisableWordWrap,
 	}
 }
 
@@ -95,4 +110,12 @@ func (a *App) setTerminalBehavior(behavior settingswindow.TerminalBehavior) {
 	}
 	a.settings.TerminalBehavior = behavior
 	a.saveSettings()
+}
+
+// toggleTerminalWordWrap flips the word-wrap switch from the button in the
+// terminal's top-right corner and persists it like the settings page does.
+func (a *App) toggleTerminalWordWrap() {
+	behavior := a.settings.TerminalBehavior
+	behavior.DisableWordWrap = !behavior.DisableWordWrap
+	a.setTerminalBehavior(behavior)
 }

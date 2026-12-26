@@ -132,6 +132,19 @@ type Language struct {
 	AutoClosing []Pair
 	// Candidates declares how this grammar names identifiers beyond generic variable scopes.
 	Candidates *CandidateRules
+	// pluginGrammar is true when a plugin supplied a TextMate grammar for this language,
+	// selecting the secondary TextMate engine over Limn.
+	pluginGrammar bool
+}
+
+func (l *Language) hasGrammar() bool {
+	if l == nil {
+		return false
+	}
+	if l.pluginGrammar {
+		return l.Scope != ""
+	}
+	return limnGrammar(l.ID) != nil || hasBundledGrammar(l.Scope)
 }
 
 func (l *Language) rules() []Rule {
@@ -167,10 +180,12 @@ type PluginLanguageError struct {
 	Err error
 }
 
-// Syntax is a language's compiled grammar together with how its tokens are named: what a
-// Highlighter tokenizes with. It is safe for concurrent use.
+// Syntax is a language's compiled highlighter backend: Limn for bundled languages, or TextMate
+// for plugin-supplied grammars. All consumers use the same Syntax and Highlighter interface.
+// It is safe for concurrent use.
 type Syntax struct {
 	language *Language
+	limn     *limnLanguage
 	grammar  *textmate.Grammar
 	names    *classifier
 }
@@ -178,8 +193,26 @@ type Syntax struct {
 // Language is the language the Syntax is for.
 func (s *Syntax) Language() *Language { return s.language }
 
-// Grammar is the compiled grammar.
+// Engine returns the active syntax engine name ("limn" or "textmate").
+func (s *Syntax) Engine() string {
+	if s != nil && s.limn != nil {
+		return "limn"
+	}
+	if s != nil && s.grammar != nil {
+		return "textmate"
+	}
+	return ""
+}
+
+// Grammar is the compiled TextMate grammar, or nil when the language uses Limn.
 func (s *Syntax) Grammar() *textmate.Grammar { return s.grammar }
+
+func (s *Syntax) newSource() lineSource {
+	if s.limn != nil {
+		return &limnSource{lang: s.limn}
+	}
+	return &textmateSource{tz: s.grammar.NewTokenizer(), names: s.names}
+}
 
 // DocComments returns the documentation comment dialects declared for the
 // Syntax's language, or zero when documentation rendering is not enabled.
@@ -370,8 +403,15 @@ func (r *Registry) BundledForPath(path string) (*Language, bool) {
 // bundled syntax selected by fallbackPath when id names a grammarless plugin language.
 func (r *Registry) SyntaxForLanguage(id, fallbackPath string) *Syntax {
 	if id != "" {
-		if s := r.Syntax(id); s != nil {
+		r.mu.Lock()
+		s := r.syntaxLocked(id)
+		allowFallback := s == nil && r.isBundledFallbackAllowedLocked(id)
+		r.mu.Unlock()
+		if s != nil {
 			return s
+		}
+		if !allowFallback {
+			return nil
 		}
 	}
 	if fallbackPath != "" {
@@ -383,13 +423,21 @@ func (r *Registry) SyntaxForLanguage(id, fallbackPath string) *Syntax {
 }
 
 // CommentsForLanguage returns the comment delimiters for language id, or falls back to the
-// bundled language selected by fallbackPath when id has neither comments nor a grammar.
+// bundled language selected by fallbackPath when id names a grammarless plugin language with
+// no comments of its own.
 func (r *Registry) CommentsForLanguage(id, fallbackPath string) Comments {
 	if id != "" {
-		if language, ok := r.Language(id); ok {
-			if language.Comments != (Comments{}) || language.Scope != "" {
-				return language.Comments
-			}
+		r.mu.Lock()
+		language, ok := r.languageLocked(id)
+		if ok && (language.Comments != (Comments{}) || language.hasGrammar()) {
+			comments := language.Comments
+			r.mu.Unlock()
+			return comments
+		}
+		allowFallback := r.isBundledFallbackAllowedLocked(id)
+		r.mu.Unlock()
+		if !allowFallback {
+			return Comments{}
 		}
 	}
 	if fallbackPath != "" {
@@ -398,6 +446,16 @@ func (r *Registry) CommentsForLanguage(id, fallbackPath string) Comments {
 		}
 	}
 	return Comments{}
+}
+
+// isBundledFallbackAllowedLocked reports whether id may inherit the bundled language of a
+// fallback path: only a plugin language that does not map to a bundled ID (such as "clangd").
+func (r *Registry) isBundledFallbackAllowedLocked(id string) bool {
+	if _, isBundled := bundledLanguage(CanonicalID(id)); isBundled {
+		return false
+	}
+	_, isPlugin := r.plugins[id]
+	return isPlugin
 }
 
 // KnownLanguageIDs returns the sorted, deduplicated list of bundled and plugin language IDs.
@@ -440,7 +498,7 @@ func (r *Registry) SyntaxForPath(path string) *Syntax {
 	if !ok {
 		return nil
 	}
-	if language.Scope != "" {
+	if language.hasGrammar() {
 		return r.Syntax(language.ID)
 	}
 	if bundled := bundledForName(fileName(path)); bundled != nil {
@@ -462,7 +520,7 @@ func (r *Registry) CommentsForPath(path string) Comments {
 	if !ok {
 		return Comments{}
 	}
-	if language.Comments == (Comments{}) && language.Scope == "" {
+	if language.Comments == (Comments{}) && !language.hasGrammar() {
 		if bundled := bundledForName(fileName(path)); bundled != nil {
 			return bundled.Comments
 		}
@@ -527,16 +585,31 @@ func (r *Registry) pluginForName(name string) *Language {
 }
 
 // Syntax returns the compiled Syntax of the language of id, or nil when the language is
-// unknown or has no grammar. The grammar's patterns compile when a tokenizer first needs them.
+// unknown or has no grammar. Bundled languages use Limn; plugin-supplied TextMate grammars use
+// the secondary TextMate engine.
 func (r *Registry) Syntax(id string) *Syntax {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.syntaxLocked(id)
+}
+
+func (r *Registry) syntaxLocked(id string) *Syntax {
 	language, ok := r.languageLocked(id)
-	if !ok || language.Scope == "" {
+	if !ok {
 		return nil
 	}
 	if syntax, ok := r.syntaxes[language.ID]; ok {
 		return syntax
+	}
+	if !language.pluginGrammar {
+		if g := limnGrammar(language.ID); g != nil {
+			syntax := &Syntax{language: language, limn: newLimnLanguage(language.ID, g)}
+			r.syntaxes[language.ID] = syntax
+			return syntax
+		}
+	}
+	if language.Scope == "" {
+		return nil
 	}
 	grammar, ok := r.grammars.Grammar(language.Scope)
 	if !ok {
@@ -694,6 +767,7 @@ func (r *Registry) addPluginLocked(source PluginLanguage) (*Language, error) {
 		r.grammars.Add(raw)
 		r.scopeOwners[raw.ScopeName] = source.ID
 		language.Scope = raw.ScopeName
+		language.pluginGrammar = true
 		// A plugin grammar's scopes follow its own conventions; the bundled language's
 		// rules were written for the bundled grammar.
 		language.Rules = nil

@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginruntime"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -27,6 +28,8 @@ type PluginInstallFeedback struct {
 	// whose permissions and program declarations match the currently installed
 	// version's approval to reuse that approval without prompting again.
 	ReuseInstalledApproval bool
+	// Batch identifies the Update All action independently of the approval policy.
+	Batch bool
 	// Progress and Preparing publish transport progress and the local I/O stage.
 	Progress  func(marketplace.ArchiveProgress)
 	Preparing func()
@@ -45,6 +48,20 @@ type pluginInstallReview struct {
 	version     string
 	permissions []string
 	programs    []string
+	native      bool
+}
+
+func newPluginInstallReview(version string, review plugintrust.Review) *pluginInstallReview {
+	result := &pluginInstallReview{version: version, permissions: review.Permissions}
+	for _, program := range review.Programs {
+		if library, digest, native := plugintrust.NativeProgram(program); native {
+			result.native = true
+			result.programs = append(result.programs, library+" · SHA-256: "+digest)
+		} else {
+			result.programs = append(result.programs, plugintrust.CompactProgram(program))
+		}
+	}
+	return result
 }
 
 type pluginInstallProgress struct {
@@ -66,25 +83,37 @@ const (
 const pluginReviewMaxDetailsHeight = 210
 
 type pluginInstallDialog struct {
+	bundled     bool
 	name        string
 	version     string
 	marketplace bool
-	download    func()
-	retry       func()
-	failure     atomic.Pointer[pluginInstallFailure]
-	expanded    bool
-	open        bool
-	cancel      context.CancelFunc
-	approved    chan struct{}
-	review      atomic.Pointer[pluginInstallReview]
-	progress    atomic.Pointer[pluginInstallProgress]
-	outcome     atomic.Uint32
-	details     ui.ListState
+	// unreviewed says the plugin was listed automatically, so every step that asks warns.
+	unreviewed bool
+	// background updates run without a modal unless the new package needs authorization.
+	background bool
+	download   func()
+	retry      func()
+	failure    atomic.Pointer[pluginInstallFailure]
+	expanded   bool
+	open       bool
+	cancel     context.CancelFunc
+	approved   chan struct{}
+	review     atomic.Pointer[pluginInstallReview]
+	progress   atomic.Pointer[pluginInstallProgress]
+	outcome    atomic.Uint32
+	details    ui.ListState
 }
 
 func (w *window) startMarketplaceInstall(plugin core.MarketplacePlugin) {
-	feedback := w.startPluginInstall(plugin.Name, true)
+	feedback := w.startPluginInstall(plugin.Name, !plugin.Bundled)
 	w.install.version = plugin.Availability.Version
+	w.install.unreviewed = plugin.Unreviewed
+	if plugin.Bundled {
+		w.install.bundled = true
+		w.install.retry = func() { w.startMarketplaceInstall(plugin) }
+		w.ctrl.opts.InstallPlugin(plugin, feedback)
+		return
+	}
 	w.install.download = func() { w.ctrl.opts.InstallPlugin(plugin, feedback) }
 	w.install.retry = func() {
 		w.startMarketplaceInstall(plugin)
@@ -94,41 +123,62 @@ func (w *window) startMarketplaceInstall(plugin core.MarketplacePlugin) {
 	}
 }
 
+// startMarketplaceUpdate starts a marketplace update in the background. An update whose
+// permissions and program declarations match the installed approval installs silently;
+// one that needs authorization presents the review modal when verification completes.
+func (w *window) startMarketplaceUpdate(plugin core.MarketplacePlugin) {
+	feedback := w.startPluginInstallWithMode(plugin.Name, true, true)
+	w.install.version = plugin.Availability.Version
+	w.install.unreviewed = plugin.Unreviewed
+	w.install.retry = func() { w.startMarketplaceUpdate(plugin) }
+	w.ctrl.opts.InstallPlugin(plugin, feedback)
+}
+
 func (w *window) startPluginInstall(name string, fromMarketplace bool) PluginInstallFeedback {
+	return w.startPluginInstallWithMode(name, fromMarketplace, false)
+}
+
+func (w *window) startPluginInstallWithMode(name string, fromMarketplace, background bool) PluginInstallFeedback {
 	w.dismissPluginInstall()
 	ctx, cancel := context.WithCancel(context.Background())
 	dialog := &pluginInstallDialog{
-		name: name, marketplace: fromMarketplace, open: true, cancel: cancel, approved: make(chan struct{}),
+		name: name, marketplace: fromMarketplace, background: background,
+		open: !background, cancel: cancel, approved: make(chan struct{}),
 	}
 	w.install = dialog
 	return PluginInstallFeedback{
-		Context: ctx,
+		Context:                ctx,
+		ReuseInstalledApproval: background,
 		Progress: func(progress marketplace.ArchiveProgress) {
 			dialog.progress.Store(&pluginInstallProgress{ArchiveProgress: progress})
-			w.inv.Invalidate()
+			if !dialog.background {
+				w.inv.Invalidate()
+			}
 		},
 		Preparing: func() {
 			dialog.progress.Store(&pluginInstallProgress{preparing: true})
-			w.inv.Invalidate()
+			if !dialog.background {
+				w.inv.Invalidate()
+			}
 		},
 		RuntimeProgress: func(progress pluginruntime.Progress) {
 			dialog.progress.Store(&pluginInstallProgress{runtime: &progress})
-			w.inv.Invalidate()
+			if !dialog.background {
+				w.inv.Invalidate()
+			}
 		},
 		Review: func(version string, review plugintrust.Review, reused bool) bool {
 			if ctx.Err() != nil {
 				return false
 			}
 			if fromMarketplace && reused {
-				close(dialog.approved)
-				w.inv.Invalidate()
+				if !dialog.background {
+					close(dialog.approved)
+					w.inv.Invalidate()
+				}
 				return true
 			}
-			programs := make([]string, len(review.Programs))
-			for index, program := range review.Programs {
-				programs[index] = plugintrust.CompactProgram(program)
-			}
-			dialog.review.Store(&pluginInstallReview{version, review.Permissions, programs})
+			dialog.review.Store(newPluginInstallReview(version, review))
 			w.inv.Invalidate()
 			select {
 			case <-dialog.approved:
@@ -176,8 +226,29 @@ func (w *window) pluginInstallModal() {
 	default:
 	}
 	outcome := pluginInstallOutcome(dialog.outcome.Load())
+	if dialog.background {
+		switch outcome {
+		case pluginInstallSucceeded:
+			dialog.cancel()
+			w.install = nil
+			w.inv.Invalidate()
+			return
+		case pluginInstallFailed:
+			dialog.open = true
+		default:
+			review := dialog.review.Load()
+			if review == nil || committing {
+				return
+			}
+			dialog.open = true
+		}
+	}
 	progress := dialog.progress.Load()
 	preparingRuntime := progress != nil && progress.runtime != nil
+	if !dialog.open {
+		return
+	}
+	locked := outcome == pluginInstallPending && committing && !preparingRuntime
 
 	review := dialog.review.Load()
 	description := dialog.name
@@ -202,21 +273,26 @@ func (w *window) pluginInstallModal() {
 	if outcome == pluginInstallFailed {
 		title = i18n.Shared(language, "desktop.marketplace.installFailed")
 	}
-	closed := ui.Modal(&dialog.open, title,
-		ui.ModalSpec{Width: 620, Description: description}, func() {
+	open := true
+	closed := ui.Modal(&open, title,
+		ui.ModalSpec{Width: 620, Description: description, NoClose: locked}, func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
 				switch {
 				case outcome == pluginInstallSucceeded:
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.installCompleteHelp"))
 				case dialog.download != nil:
+					unreviewedInstallNotice(language, w.regionPalette(), dialog.unreviewed)
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.downloadPrompt"))
+				case outcome == pluginInstallFailed && dialog.bundled:
+					ui.Wrap(i18n.Shared(language, "desktop.marketplace.localInstallFailure")).Color(w.pal.danger)
 				case outcome == pluginInstallFailed:
 					ui.Wrap(pluginInstallFailureText(language, dialog.failure.Load())).Color(w.pal.danger)
 					if preparingRuntime {
 						ui.Wrap(i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
 					}
 				case review != nil && !committing:
-					renderPluginInstallReviewConsent(language, &dialog.expanded, &dialog.details, review)
+					unreviewedInstallNotice(language, w.regionPalette(), dialog.unreviewed)
+					renderPluginInstallReviewConsent(language, w.regionPalette(), &dialog.expanded, &dialog.details, review)
 				default:
 					renderPluginInstallProgress(language, progress, committing, dialog.marketplace)
 				}
@@ -231,14 +307,19 @@ func (w *window) pluginInstallModal() {
 				retried = ui.Button(i18n.Shared(language, "ui.retry")).Primary().Disabled(dialog.retry == nil).Clicked()
 				return
 			}
-			if committing && !preparingRuntime {
+			if locked {
 				return
 			}
 			cancelled = ui.Button(i18n.Shared(language, "desktop.marketplace.cancel")).Outline().Clicked()
 			if dialog.download != nil {
 				downloadConfirmed = ui.Button(i18n.Shared(language, "native.download")).Primary().AutoFocus().Clicked()
 			} else if review != nil && !committing {
-				confirmed = ui.Button(i18n.Shared(language, "desktop.marketplace.confirmInstall")).Primary().AutoFocus().Clicked()
+				// A review arriving while typing on another page must not focus approval.
+				button := ui.Button(i18n.Shared(language, "desktop.marketplace.confirmInstall")).Primary()
+				if !dialog.background {
+					button = button.AutoFocus()
+				}
+				confirmed = button.Clicked()
 			}
 		})
 	switch {
@@ -248,7 +329,7 @@ func (w *window) pluginInstallModal() {
 				dialog.retry()
 			}
 		})
-	case downloadConfirmed:
+	case downloadConfirmed && !locked:
 		ui.After(func() {
 			if w.install == dialog && dialog.download != nil {
 				start := dialog.download
@@ -256,11 +337,16 @@ func (w *window) pluginInstallModal() {
 				start()
 			}
 		})
-	case confirmed:
+	case confirmed && !locked:
 		ui.After(func() {
-			close(dialog.approved)
+			if w.install == dialog {
+				close(dialog.approved)
+				if dialog.background {
+					dialog.open = false
+				}
+			}
 		})
-	case closed || cancelled:
+	case (closed || cancelled) && !locked:
 		ui.After(w.dismissPluginInstall)
 	}
 }
@@ -304,10 +390,19 @@ func renderPluginInstallProgress(language i18n.Language, progress *pluginInstall
 	})
 }
 
-func renderPluginInstallReviewConsent(language i18n.Language, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
+// unreviewedInstallNotice warns, above whatever a step asks, that nobody reviewed the plugin.
+func unreviewedInstallNotice(language i18n.Language, pal pluginview.Palette, unreviewed bool) {
+	if unreviewed {
+		pluginview.WarningNotice(pal, "", i18n.Shared(language, "desktop.marketplace.unreviewedInstall"))
+	}
+}
+
+func renderPluginInstallReviewConsent(language i18n.Language, pal pluginview.Palette, expanded *bool, details *ui.ListState, review *pluginInstallReview) {
 	ui.Wrap(i18n.Shared(language, "desktop.marketplace.reviewConsent"))
 	shown := *review
-	if len(review.programs) > 0 {
+	if review.native {
+		pluginview.WarningNotice(pal, "", i18n.Shared(language, "desktop.nativeView.install"))
+	} else if len(review.programs) > 0 {
 		label := i18n.SharedFormat(language, "desktop.marketplace.programDetails", map[string]string{"count": strconv.Itoa(len(review.programs))})
 		if ui.Button(label).Outline().Clicked() {
 			*expanded = !*expanded

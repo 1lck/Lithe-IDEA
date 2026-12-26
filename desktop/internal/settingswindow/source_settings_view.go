@@ -419,7 +419,7 @@ func (w *window) sourceSettingsRow(p *sourceSettingsForm, item sourceSettingsRow
 				ui.Key(field.ID)
 				w.sourceSettingsControl(p, source, field)
 			}
-			if ui.Button(i18n.Shared(language, "desktop.sourceSettings.remove")).Outline().Disabled(p.busy || !source.Writable).Clicked() {
+			if ui.Button(i18n.Shared(language, "desktop.sourceSettings.remove")).Outline().Disabled(p.busy || p.stale || !source.Writable).Clicked() && !p.busy && !p.stale && source.Writable {
 				for id, control := range p.controls[source.ID] {
 					control.input = cloneSourceInput(control.inherited)
 					control.selected = 0
@@ -473,6 +473,8 @@ func (w *window) sourceSettingsRow(p *sourceSettingsForm, item sourceSettingsRow
 	})
 }
 
+var openSourceFileListFiles = app.OpenFiles
+
 func (w *window) sourceSettingsGroup(p *sourceSettingsForm, group core.SourceSettingsGroup) {
 	language := w.marketLanguage()
 	ui.Column().FillWidth().Gap(6).PadY(8).Children(func() {
@@ -485,8 +487,16 @@ func (w *window) sourceSettingsGroup(p *sourceSettingsForm, group core.SourceSet
 			if len(available) > 0 {
 				selected := p.add[group.ID]
 				label := func(index int) string { return p.editor.State.Snapshot.Sources[index].Title }
-				ui.Select(selected, available, label).Width(230).Label(group.Title).Disabled(p.busy)
-				if ui.Button(i18n.Shared(language, "desktop.sourceSettings.add")).Outline().Disabled(p.busy).Clicked() {
+				disabled := p.busy || p.stale
+				if disabled {
+					shown := *selected
+					ui.Part("add-disabled")
+					ui.Select(&shown, available, label).Width(230).Label(group.Title).Disabled(true)
+				} else {
+					ui.Part("add")
+					ui.Select(selected, available, label).Width(230).Label(group.Title)
+				}
+				if ui.Button(i18n.Shared(language, "desktop.sourceSettings.add")).Outline().Disabled(disabled).Clicked() && !disabled {
 					source := p.editor.State.Snapshot.Sources[*selected]
 					for _, field := range source.Fields {
 						control := p.controls[source.ID][field.ID]
@@ -568,11 +578,18 @@ func (w *window) sourceSettingsControl(p *sourceSettingsForm, source core.Settin
 				p.changed(source.ID, field.ID)
 			}
 		}
-		if field.Kind == "fileList" && source.Writable && ui.Button(i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Disabled(disabled).Clicked() {
+		if field.Kind == "fileList" && source.Writable && ui.Button(i18n.Shared(language, "desktop.pluginSettings.browse")).Outline().Disabled(disabled).Clicked() && !disabled {
 			ui.After(func() {
-				paths, err := app.OpenFiles(app.OpenFileOptions{Title: field.Title})
+				if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || p.busy || p.stale || !source.Writable {
+					return
+				}
+				paths, err := openSourceFileListFiles(app.OpenFileOptions{Title: field.Title})
 				// log-exempt: 用户取消：文件选择器取消不修改依赖草稿。
 				if errors.Is(err, app.ErrCanceled) {
+					return
+				}
+				// Drop late picker results and errors once the form is replaced or disabled.
+				if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control || p.busy || p.stale || !source.Writable {
 					return
 				}
 				if err != nil {
@@ -582,9 +599,6 @@ func (w *window) sourceSettingsControl(p *sourceSettingsForm, source core.Settin
 					}
 					return
 				}
-				if w.pluginSettings.sources != p || p.controls[source.ID][field.ID] != control {
-					return
-				}
 				if len(paths) > 0 {
 					if control.input.Text != "" && !strings.HasSuffix(control.input.Text, "\n") {
 						control.input.Text += "\n"
@@ -592,6 +606,7 @@ func (w *window) sourceSettingsControl(p *sourceSettingsForm, source core.Settin
 					control.input.Text += strings.Join(paths, "\n")
 					control.input.Inherit = false
 					p.changed(source.ID, field.ID)
+					w.inv.Invalidate()
 				}
 			})
 		}

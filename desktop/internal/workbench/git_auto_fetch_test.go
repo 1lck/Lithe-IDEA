@@ -2,15 +2,33 @@ package workbench
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
+
+const autoFetchTestTimeout = 10 * time.Second
+
+func workspaceRepoRoot(t *testing.T, p *project, name string) (root, key string) {
+	t.Helper()
+	for _, repo := range p.workspaceRepositories() {
+		if repo.name == name {
+			return repo.root, branchOrgRepoKey(p, repo.root)
+		}
+	}
+	t.Fatalf("repository %q not found in %+v", name, p.workspaceRepositories())
+	return "", ""
+}
 
 // pushRemoteOnlyBranch pushes a branch named remote-only to remote from a fresh clone, so a
 // fetch of a repository with remote as origin shows origin/remote-only.
@@ -53,8 +71,9 @@ func TestAutoFetchFetchesEveryRepositoryQuietlyAndArmsTheNext(t *testing.T) {
 			t.Fatalf("%s was not fetched", filepath.Base(dir))
 		}
 	}
-	if p.log.sync.busy || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
-		t.Fatalf("busy = %v, notice = %q, state = %+v", p.log.sync.busy, h.app.notice, p.autoFetch)
+	if p.log.sync.active() || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
+		t.Fatalf("busy = %v, notice = %q, failures = %d, paused = %v, pausedRepoKey = %q",
+			p.log.sync.active(), h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 	choices := h.app.autoFetchChoices
 	if choices.DefaultIntervalSeconds == 0 || len(choices.Choices) == 0 {
@@ -88,8 +107,9 @@ func TestAutoFetchWaitsForTheWindowToBeActive(t *testing.T) {
 	h.awaitWithin(syncTimeout, "the background fetch", func() bool {
 		return !p.autoFetch.ended.IsZero() && p.autoFetch.cancel == nil
 	})
-	if p.autoFetch.deferred || !fetched(t, alpha) {
-		t.Fatalf("activating the window did not run the kept fetch: %+v", p.autoFetch)
+	if got := fetched(t, alpha); p.autoFetch.deferred || !got {
+		t.Fatalf("activating the window did not run the kept fetch: deferred=%v ended=%v cancel=%v fetched=%v",
+			p.autoFetch.deferred, p.autoFetch.ended, p.autoFetch.cancel != nil, got)
 	}
 }
 
@@ -126,7 +146,8 @@ func TestAutoFetchPausesOnAuthenticationFailureUntilAUserSyncWorks(t *testing.T)
 		t.Fatalf("fetches = %d, want 1", n)
 	}
 	if p.autoFetch.timer != nil || p.autoFetch.failures != 1 {
-		t.Fatalf("the paused fetch is still armed: %+v", p.autoFetch)
+		t.Fatalf("the paused fetch is still armed: timer=%v failures=%d paused=%v pausedRepoKey=%q",
+			p.autoFetch.timer != nil, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 
 	// A failed sync of the user's leaves it paused; one that worked arms it again.
@@ -137,17 +158,23 @@ func TestAutoFetchPausesOnAuthenticationFailureUntilAUserSyncWorks(t *testing.T)
 	h.app.autoFetchSyncEnded(p, nil)
 	h.settleUntil("the next background fetch armed", func() bool { return p.autoFetch.timer != nil })
 	if p.autoFetch.paused || p.autoFetch.failures != 0 || kernel.fetches.Load() != 1 {
-		t.Fatalf("state = %+v, fetches = %d", p.autoFetch, kernel.fetches.Load())
+		t.Fatalf("paused=%v pausedRepoKey=%q failures=%d timer=%v fetches=%d",
+			p.autoFetch.paused, p.autoFetch.pausedRepoKey, p.autoFetch.failures, p.autoFetch.timer != nil, kernel.fetches.Load())
 	}
 }
 
 type gatedAutoFetchKernel struct {
 	gitKernel
-	mu          sync.Mutex
-	fetchGates  []chan struct{}
-	fetchCount  atomic.Int32
-	statusCount atomic.Int32
-	fetchErr    error
+	mu             sync.Mutex
+	fetchGates     []chan struct{}
+	gatesByRoot    map[string]chan struct{}
+	errByRoot      map[string]error
+	ignoreCancel   map[string]bool
+	cancelledRoots []string
+	fetchedRoots   []string
+	fetchCount     atomic.Int32
+	statusCount    atomic.Int32
+	fetchErr       error
 }
 
 func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
@@ -155,24 +182,62 @@ func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core
 	return k.gitKernel.GitStatus(ctx, root)
 }
 
-func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, _ string, _ *core.GitFetchOptions) error {
+func (k *gatedAutoFetchKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	k.statusCount.Add(1)
+	return k.gitKernel.GitStatusWithIgnored(ctx, root)
+}
+
+func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, root string, _ *core.GitFetchOptions) error {
 	k.fetchCount.Add(1)
 	k.mu.Lock()
 	var gate chan struct{}
-	if len(k.fetchGates) > 0 {
+	if g, ok := k.gatesByRoot[filepath.Clean(root)]; ok {
+		gate = g
+	} else if len(k.fetchGates) > 0 {
 		gate = k.fetchGates[0]
 		k.fetchGates = k.fetchGates[1:]
 	}
 	err := k.fetchErr
+	if rootErr, ok := k.errByRoot[filepath.Clean(root)]; ok {
+		err = rootErr
+	}
+	ignoreCancel := k.ignoreCancel[filepath.Clean(root)]
+	k.fetchedRoots = append(k.fetchedRoots, filepath.Clean(root))
 	k.mu.Unlock()
 	if gate != nil {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-gate:
+		if ignoreCancel {
+			<-gate
+		} else {
+			select {
+			case <-ctx.Done():
+				k.mu.Lock()
+				k.cancelledRoots = append(k.cancelledRoots, filepath.Clean(root))
+				k.mu.Unlock()
+				return ctx.Err()
+			case <-gate:
+			}
 		}
 	}
 	return err
+}
+
+func (k *gatedAutoFetchKernel) wasCancelled(root string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Contains(k.cancelledRoots, filepath.Clean(root))
+}
+
+func (k *gatedAutoFetchKernel) fetchedRootCount(root string) int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	target := filepath.Clean(root)
+	n := 0
+	for _, r := range k.fetchedRoots {
+		if r == target {
+			n++
+		}
+	}
+	return n
 }
 
 func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
@@ -236,6 +301,11 @@ func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
 		}
 		h := newHarness(t, k)
 		p := h.openWorkspaceFolder(parent)
+		// Both indexing and the root Git status can trigger another read of
+		// both repositories. Finish those reads before counting fetch effects.
+		h.settleUntil("initial Git status, indexing and repository discovery", func() bool {
+			return p.git.loaded && p.indexing.loaded && nestedDiscoverySettled(p)
+		})
 		h.settle()
 		beforeStatus := k.statusCount.Load()
 
@@ -249,4 +319,368 @@ func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
 				beforeStatus, afterStatus)
 		}
 	})
+}
+
+func TestAutoFetchSkipsDisabledRepositoriesAndResumesWhenReEnabled(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	pushRemoteOnlyBranch(t, addBareRemote(t, alpha))
+	pushRemoteOnlyBranch(t, addBareRemote(t, beta))
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	_, alphaKey := workspaceRepoRoot(t, p, "alpha")
+	_, betaKey := workspaceRepoRoot(t, p, "beta")
+	h.awaitWithin(autoFetchTestTimeout, "published auto-fetch repos", func() bool {
+		return len(h.app.autoFetchReposSnapshot()) == 2
+	})
+
+	h.app.setGitAutoFetchRepoEnabled(betaKey, false)
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "alpha background fetch", func() bool {
+		return !p.autoFetch.ended.IsZero() && p.autoFetch.timer != nil
+	})
+	if !fetched(t, alpha) {
+		t.Fatal("enabled repository alpha was not fetched")
+	}
+	if fetched(t, beta) {
+		t.Fatal("disabled repository beta was fetched")
+	}
+	flushed := false
+	h.app.flushSettings(autoFetchTestTimeout, func() { flushed = true })
+	h.awaitWithin(autoFetchTestTimeout, "settings flushed", func() bool { return flushed })
+	var saved settings
+	if found, err := h.app.store.Load(settingsFile, &saved); err != nil || !found {
+		t.Fatalf("reload settings: found=%v err=%v", found, err)
+	}
+	if !slices.Contains(saved.GitAutoFetchDisabledRepos, betaKey) {
+		t.Fatalf("saved GitAutoFetchDisabledRepos = %v, want %q", saved.GitAutoFetchDisabledRepos, betaKey)
+	}
+
+	// Re-enabling beta fetches it without waiting for the next interval.
+	h.app.setGitAutoFetchRepoEnabled(betaKey, true)
+	h.awaitWithin(autoFetchTestTimeout, "re-enabled beta background fetch", func() bool {
+		return fetched(t, beta) && p.autoFetch.cancel == nil
+	})
+
+	// Disabling every repository stops arming the timer.
+	h.app.setGitAutoFetchRepoEnabled(alphaKey, false)
+	h.app.setGitAutoFetchRepoEnabled(betaKey, false)
+	h.settle()
+	if p.autoFetch.timer != nil || p.autoFetch.planning {
+		t.Fatalf("expected no active timer or plan when all repositories are disabled: timer=%v planning=%v", p.autoFetch.timer != nil, p.autoFetch.planning)
+	}
+
+	// Resetting clears exclusions and arms background fetch again.
+	h.app.resetGitAutoFetchRepos()
+	h.awaitWithin(autoFetchTestTimeout, "auto-fetch re-armed after reset", func() bool {
+		return len(h.app.settings.GitAutoFetchDisabledRepos) == 0 && (p.autoFetch.timer != nil || p.autoFetch.cancel != nil || p.autoFetch.planning)
+	})
+
+	// Closing the project clears the published repository snapshot.
+	h.app.disposeProject(p)
+	if repos := h.app.autoFetchReposSnapshot(); len(repos) != 0 {
+		t.Fatalf("autoFetchReposSnapshot() after disposeProject = %+v, want empty", repos)
+	}
+}
+
+func TestAutoFetchDisabledRepoAuthErrorRaceDoesNotPause(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	addBareRemote(t, alpha)
+	addBareRemote(t, beta)
+
+	gate := make(chan struct{})
+	closed := false
+	release := func() {
+		if !closed {
+			closed = true
+			close(gate)
+		}
+	}
+	defer release()
+
+	k := &gatedAutoFetchKernel{
+		gitKernel:    gitKernel{Client: core.NewClient()},
+		gatesByRoot:  map[string]chan struct{}{},
+		errByRoot:    map[string]error{},
+		ignoreCancel: map[string]bool{},
+	}
+	h := newHarness(t, k)
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	alphaRoot, alphaKey := workspaceRepoRoot(t, p, "alpha")
+	betaRoot, _ := workspaceRepoRoot(t, p, "beta")
+	k.mu.Lock()
+	k.gatesByRoot[filepath.Clean(alphaRoot)] = gate
+	k.ignoreCancel[filepath.Clean(alphaRoot)] = true
+	k.errByRoot[filepath.Clean(alphaRoot)] = &core.Error{Code: core.CodeGitAuthenticationFailed, Message: "Authentication failed"}
+	k.mu.Unlock()
+
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "alpha fetch started", func() bool {
+		return k.fetchedRootCount(alphaRoot) == 1
+	})
+
+	// Disable alpha before its remote returns an authentication failure instead of context.Canceled.
+	h.app.setGitAutoFetchRepoEnabled(alphaKey, false)
+	release()
+
+	h.awaitWithin(autoFetchTestTimeout, "beta fetched without pausing", func() bool {
+		return k.fetchedRootCount(betaRoot) == 1 && p.autoFetch.cancel == nil && !p.autoFetch.ended.IsZero()
+	})
+	if p.autoFetch.paused || p.autoFetch.pausedRepoKey != "" || p.autoFetch.failures != 0 || h.app.notice != "" {
+		t.Fatalf("unexpected pause/failure after disabled repo returned auth error: paused=%v key=%q failures=%d notice=%q",
+			p.autoFetch.paused, p.autoFetch.pausedRepoKey, p.autoFetch.failures, h.app.notice)
+	}
+}
+
+func TestAutoFetchDisablingInFlightRepositoryAbortsOnlyThatRepo(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	addBareRemote(t, alpha)
+	addBareRemote(t, beta)
+
+	gate := make(chan struct{})
+	defer func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	}()
+	k := &gatedAutoFetchKernel{
+		gitKernel:   gitKernel{Client: core.NewClient()},
+		gatesByRoot: map[string]chan struct{}{},
+	}
+	h := newHarness(t, k)
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	alphaRoot, alphaKey := workspaceRepoRoot(t, p, "alpha")
+	betaRoot, _ := workspaceRepoRoot(t, p, "beta")
+	k.mu.Lock()
+	k.gatesByRoot[filepath.Clean(alphaRoot)] = gate
+	k.mu.Unlock()
+
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "alpha fetch started", func() bool {
+		return k.fetchedRootCount(alphaRoot) == 1
+	})
+
+	h.app.setGitAutoFetchRepoEnabled(alphaKey, false)
+	h.awaitWithin(autoFetchTestTimeout, "alpha aborted and beta finished", func() bool {
+		return k.wasCancelled(alphaRoot) && k.fetchedRootCount(betaRoot) == 1 && p.autoFetch.cancel == nil && !p.autoFetch.ended.IsZero()
+	})
+	if p.autoFetch.paused || p.autoFetch.failures != 0 {
+		t.Fatalf("unexpected failure/pause state after disabling in-flight repo: paused=%v pausedRepoKey=%q failures=%d",
+			p.autoFetch.paused, p.autoFetch.pausedRepoKey, p.autoFetch.failures)
+	}
+}
+
+func TestAutoFetchDisablingAuthFailedRepositoryResumesRemainingRepos(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	addBareRemote(t, alpha)
+	addBareRemote(t, beta)
+
+	k := &gatedAutoFetchKernel{
+		gitKernel: gitKernel{Client: core.NewClient()},
+		errByRoot: map[string]error{},
+	}
+	h := newHarness(t, k)
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	alphaRoot, alphaKey := workspaceRepoRoot(t, p, "alpha")
+	betaRoot, betaKey := workspaceRepoRoot(t, p, "beta")
+	k.mu.Lock()
+	k.errByRoot[filepath.Clean(alphaRoot)] = &core.Error{Code: core.CodeGitAuthenticationFailed, Message: "Authentication failed"}
+	k.mu.Unlock()
+
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "paused on alpha auth failure", func() bool {
+		return p.autoFetch.paused && p.autoFetch.pausedRepoKey == alphaKey
+	})
+
+	repos := h.app.autoFetchReposSnapshot()
+	var alphaSnap, betaSnap settingswindow.GitAutoFetchRepo
+	for _, r := range repos {
+		switch r.Key {
+		case alphaKey:
+			alphaSnap = r
+		case betaKey:
+			betaSnap = r
+		}
+	}
+	if !alphaSnap.AuthPaused || betaSnap.AuthPaused {
+		t.Fatalf("unexpected AuthPaused snapshot: alpha=%+v beta=%+v", alphaSnap, betaSnap)
+	}
+
+	h.app.setGitAutoFetchRepoEnabled(alphaKey, false)
+	h.awaitWithin(autoFetchTestTimeout, "resumed and fetched beta", func() bool {
+		return !p.autoFetch.paused && p.autoFetch.pausedRepoKey == "" && k.fetchedRootCount(betaRoot) == 1 && p.autoFetch.cancel == nil
+	})
+	for _, r := range h.app.autoFetchReposSnapshot() {
+		if r.AuthPaused {
+			t.Fatalf("expected AuthPaused cleared after disabling %s, got %+v", alphaKey, r)
+		}
+	}
+}
+
+func TestAutoFetchDisabledReposBoundedAndRemoteScoped(t *testing.T) {
+	if got := normalizeAutoFetchDisabledRepos(nil); got != nil {
+		t.Fatalf("normalize(nil) = %v, want nil", got)
+	}
+	raw := make([]string, 0, gitAutoFetchMaxDisabledRepos+10)
+	raw = append(raw, "  ", "")
+	for i := 0; i < gitAutoFetchMaxDisabledRepos+5; i++ {
+		raw = append(raw, fmt.Sprintf("/repo/%d", i))
+	}
+	raw = append(raw, " /repo/0 ") // re-disabled entry stays at tail
+	got := normalizeAutoFetchDisabledRepos(raw)
+	if len(got) != gitAutoFetchMaxDisabledRepos {
+		t.Fatalf("len = %d, want %d", len(got), gitAutoFetchMaxDisabledRepos)
+	}
+	if got[len(got)-1] != "/repo/0" {
+		t.Fatalf("tail = %q, want /repo/0", got[len(got)-1])
+	}
+	if slices.Contains(got, "/repo/1") {
+		t.Fatalf("expected oldest entry /repo/1 to be evicted")
+	}
+
+	localKey := branchOrgRepoKey(nil, "/srv/app")
+	remoteProj := &project{root: "/placeholder", remote: &remoteProject{connectionID: "conn-1"}}
+	remoteKey := branchOrgRepoKey(remoteProj, "/srv/app")
+	if localKey == remoteKey || !strings.HasPrefix(remoteKey, "remote:conn-1:") {
+		t.Fatalf("remote key not scoped: local=%q remote=%q", localKey, remoteKey)
+	}
+}
+
+func TestAutoFetchDisabledReposSyncsAcrossTabs(t *testing.T) {
+	h, alpha, beta := newTabsHarness(t)
+	h.open(alpha)
+	h.app.openProject(beta)
+	h.settleTabs()
+	tab2 := h.app.sessions.active
+	if tab2 == h.app {
+		t.Fatal("expected second tab to be active")
+	}
+	key := branchOrgRepoKey(nil, filepath.Join(alpha, "nested"))
+	h.app.setGitAutoFetchRepoEnabled(key, false)
+	if !tab2.isAutoFetchRepoKeyDisabled(key) || !slices.Contains(tab2.settings.GitAutoFetchDisabledRepos, key) {
+		t.Fatalf("tab2 missing disabled repo key %q: %v", key, tab2.settings.GitAutoFetchDisabledRepos)
+	}
+	cloned := h.app.settings.clone()
+	cloned.GitAutoFetchDisabledRepos[0] = "mutated"
+	if h.app.settings.GitAutoFetchDisabledRepos[0] != key {
+		t.Fatal("settings.clone() did not detach GitAutoFetchDisabledRepos")
+	}
+}
+
+func TestAutoFetchResetReposWithActiveTimerResumesImmediately(t *testing.T) {
+	parent := newWorkspaceFolder(t, "alpha", "beta")
+	alpha, beta := filepath.Join(parent, "alpha"), filepath.Join(parent, "beta")
+	pushRemoteOnlyBranch(t, addBareRemote(t, alpha))
+	pushRemoteOnlyBranch(t, addBareRemote(t, beta))
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	p := h.openWorkspaceFolder(parent)
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	_, betaKey := workspaceRepoRoot(t, p, "beta")
+
+	h.app.setGitAutoFetchRepoEnabled(betaKey, false)
+	h.app.setGitAutoFetch(true, 0)
+	h.awaitWithin(autoFetchTestTimeout, "alpha fetched with active timer", func() bool {
+		return !p.autoFetch.ended.IsZero() && p.autoFetch.timer != nil && p.autoFetch.cancel == nil && !p.autoFetch.planning
+	})
+	if fetched(t, beta) {
+		t.Fatal("disabled repository beta was fetched before reset")
+	}
+
+	// Resetting clears beta's exclusion and must immediately fetch beta even though alpha's timer is armed.
+	h.app.resetGitAutoFetchRepos()
+	h.awaitWithin(autoFetchTestTimeout, "beta fetched immediately after reset", func() bool {
+		return fetched(t, beta) && !p.autoFetch.ended.IsZero() && p.autoFetch.timer != nil && p.autoFetch.cancel == nil && !p.autoFetch.planning
+	})
+	if len(h.app.settings.GitAutoFetchDisabledRepos) != 0 {
+		t.Fatalf("GitAutoFetchDisabledRepos = %v, want empty", h.app.settings.GitAutoFetchDisabledRepos)
+	}
+
+	// Resetting only unrelated exclusions must not disturb the armed timer or reset ended.
+	endedBefore := p.autoFetch.ended
+	genBefore := p.autoFetch.gen
+	h.app.setGitAutoFetchRepoEnabled(branchOrgRepoKey(nil, filepath.Join(t.TempDir(), "unrelated")), false)
+	h.app.resetGitAutoFetchRepos()
+	if !p.autoFetch.ended.Equal(endedBefore) || p.autoFetch.gen != genBefore {
+		t.Fatalf("reset of unrelated key disrupted active schedule: ended %v -> %v, gen %d -> %d",
+			endedBefore, p.autoFetch.ended, genBefore, p.autoFetch.gen)
+	}
+}
+
+func TestAutoFetchPublishReposRootSameNameSubtitle(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "app")
+	nested := filepath.Join(parent, "app")
+	requireTestGit(t)
+	for _, dir := range []string{parent, nested} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "init")
+		gitRun(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", "README.md")
+		gitRun(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "initial")
+	}
+
+	h := newHarness(t, &gitKernel{Client: core.NewClient()})
+	h.open(parent)
+	p := h.app.project
+	h.awaitWithin(autoFetchTestTimeout, "workspace repositories", func() bool {
+		return p.git.loaded && len(p.workspaceRepositories()) == 2
+	})
+	h.awaitWithin(autoFetchTestTimeout, "published auto-fetch repos", func() bool {
+		return len(h.app.autoFetchReposSnapshot()) == 2
+	})
+
+	ownID := p.ownID()
+	rootRepo, nestedRepo := workspaceRepository{}, workspaceRepository{}
+	for _, repo := range p.workspaceRepositories() {
+		if repo.id == ownID {
+			rootRepo = repo
+		} else {
+			nestedRepo = repo
+		}
+	}
+	if rootRepo.root == "" || nestedRepo.root == "" {
+		t.Fatalf("expected root and nested repos, got %+v", p.workspaceRepositories())
+	}
+	rootKey := branchOrgRepoKey(p, rootRepo.root)
+	nestedKey := branchOrgRepoKey(p, nestedRepo.root)
+	var rootSnap, nestedSnap settingswindow.GitAutoFetchRepo
+	for _, snap := range h.app.autoFetchReposSnapshot() {
+		switch snap.Key {
+		case rootKey:
+			rootSnap = snap
+		case nestedKey:
+			nestedSnap = snap
+		}
+	}
+	if rootSnap.Name != "app" || rootSnap.Path != rootRepo.root || rootSnap.Path == "." {
+		t.Fatalf("root snapshot = %+v, want Name=%q Path=%q (not \".\")", rootSnap, "app", rootRepo.root)
+	}
+	if nestedSnap.Name != "app" || nestedSnap.Path != nestedRepo.root {
+		t.Fatalf("nested snapshot = %+v, want Name=%q Path=%q", nestedSnap, "app", nestedRepo.root)
+	}
 }

@@ -7,9 +7,8 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// The fixed sizes of the workbench's chrome. The title bar, the stripes and the status
-// bar are declared by other files with exactly these sizes; this file derives the room
-// of the tool windows and of the editor from them, so the two must stay in step.
+// Regular chrome sizes. The workbench sets the shell insets from the current
+// density before arranging the tool windows and editor.
 const (
 	stripeWidth       = 40
 	statusBarHeight   = 24
@@ -307,19 +306,6 @@ func (l *layoutState) capture() {
 			l.adopt(shellSplit(which))
 		}
 	}
-}
-
-// key gives a key press to the splitters; only the one that has the keyboard focus acts
-// on it, and its answer is the answer. An arrow key moves a splitter by a step the
-// frame has not been drawn with yet, so the new position is remembered at once.
-func (l *layoutState) key(event gfx.KeyEvent) gfx.EventResult {
-	for which := range l.split {
-		if result := l.split[which].Key(event); result.Handled {
-			l.adopt(shellSplit(which))
-			return result
-		}
-	}
-	return gfx.EventResult{}
 }
 
 // adopt remembers the position of a splitter as the size it stands for, measured against

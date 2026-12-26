@@ -79,7 +79,7 @@ func (a *App) stopDisplaced(d displacement) {
 				}
 				for _, languageID := range languages {
 					if p.hasDocumentOf(languageID) {
-						a.startPluginServer(languageID)
+						a.startPluginServerExplicit(languageID)
 					}
 				}
 			}

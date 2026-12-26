@@ -17,8 +17,9 @@ func (a *App) cloneView() {
 	sourceLabel := i18n.Shared(language, "desktop.clone.source")
 	parentLabel := i18n.Shared(language, "desktop.clone.parent")
 	nameLabel := i18n.Shared(language, "desktop.clone.name")
+	open := true
 	submitted, cancelled, confirmed := false, false, false
-	closed := ui.Modal(&cl.open, i18n.Shared(language, "desktop.clone.title"), ui.ModalSpec{Width: 570}, func() {
+	closed := ui.Modal(&open, i18n.Shared(language, "desktop.clone.title"), ui.ModalSpec{Width: 570, NoClose: cl.cancelling}, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			ui.Text(sourceLabel)
 			if ui.TextField(&cl.source, sourceLabel, i18n.Shared(language, "desktop.clone.sourcePlaceholder")).FillWidth().Disabled(cl.busy).Submitted() {
@@ -27,7 +28,7 @@ func (a *App) cloneView() {
 			ui.Text(parentLabel)
 			ui.Row().FillWidth().Gap(8).Children(func() {
 				ui.TextField(&cl.parent, parentLabel, "").Grow(1).Disabled(cl.busy)
-				if ui.Button(i18n.Shared(language, "desktop.clone.choose")).Outline().Disabled(cl.busy).Clicked() {
+				if ui.Button(i18n.Shared(language, "desktop.clone.choose")).Outline().Disabled(cl.busy).Clicked() && !cl.busy {
 					ui.After(a.chooseCloneParent)
 				}
 			})
@@ -48,14 +49,11 @@ func (a *App) cloneView() {
 		confirmed = ui.Button(label).Primary().Disabled(cl.busy || strings.TrimSpace(cl.source.Text()) == "" || cl.parent.Text() == "" || cl.name.Text() == "").Clicked()
 	})
 	switch {
-	case closed:
+	case (closed || cancelled) && !cl.cancelling:
 		// Escape, the scrim and the close button end the dialog like Cancel: a
 		// running clone is asked to stop first.
-		cl.open = true
 		ui.After(a.cancelClone)
-	case cancelled:
-		ui.After(a.cancelClone)
-	case confirmed || submitted:
+	case (confirmed || submitted) && !cl.busy:
 		ui.After(a.submitClone)
 	}
 }

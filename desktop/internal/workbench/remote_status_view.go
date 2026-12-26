@@ -48,6 +48,7 @@ func (a *App) remoteStatusLook(r *remoteProject) (gfx.Icon, gfx.Color) {
 
 // remoteStatus declares the title bar's host selector, and nothing for a local project.
 func (a *App) remoteStatus() {
+	m := a.chromeMetrics()
 	p := a.project
 	if p == nil || p.remote == nil {
 		if a.remote.hostsOnly {
@@ -62,7 +63,7 @@ func (a *App) remoteStatus() {
 	icon, color := a.remoteStatusLook(r)
 	ui.Part("remote")
 	open := r.menuOpen
-	button := ui.Row().Height(chromeIconButton).Shrink(0).Items(ui.Center).Gap(chromeTitleGap).PadX(chromeEdge).
+	button := ui.Row().Height(m.titleButton).Shrink(0).Items(ui.Center).Gap(m.titleGap).PadX(m.edge).
 		Radius(a.theme.Metrics.RadiusItem()).
 		HitWith(ui.ID(), i18n.Shared(language, "desktop.remote.status.label"), gfx.HitOptions{
 			Role:        gfx.RoleButton,

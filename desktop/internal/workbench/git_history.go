@@ -46,9 +46,10 @@ const (
 // historyState is the history actions of a project: the dialogs of a rewrite, a reset and a
 // cherry-pick or revert, the hints of the commit menu, and the operation Git holds active.
 type historyState struct {
-	rewrite historyRewriteState
-	reset   historyResetState
-	confirm historyConfirmState
+	rewrite           historyRewriteState
+	reset             historyResetState
+	confirm           historyConfirmState
+	partialCherryPick partialCherryPickState
 	// integrate is the confirmation of a merge, rebase or pull the reference menu asked for.
 	integrate historyIntegrateState
 	// hintsKey names the repository, the history load and the commits hints are for; hintsGen
@@ -68,6 +69,12 @@ type historyState struct {
 	conflicts   gitConflictDialog
 	// busy says a cherry-pick, a revert, a reset or a control of the operation is running.
 	busy bool
+}
+
+// hasConflictSource reports whether Git holds an active sequential operation, standalone
+// unmerged paths (such as after a conflicting stash restore), or staged conflict markers.
+func (h *historyState) hasConflictSource() bool {
+	return h.operation.Kind != "" || len(h.operation.ConflictedPaths) > 0 || len(h.markerPaths) > 0
 }
 
 // historyRewriteState is the dialog of one reviewed history rewrite.
@@ -124,7 +131,7 @@ func (p *project) historyOperationRoot() string {
 
 // historyBusy reports that a history action or a rebase is running, so no other may start.
 func (p *project) historyBusy() bool {
-	return p.gitHistory.busy || p.gitHistory.rewrite.busy || p.rebase.busy
+	return p.gitHistory.busy || p.gitHistory.rewrite.busy || p.rebase.busy || p.gitHistory.partialCherryPick.applying
 }
 
 // logMenuRevisions are the commits the commit menu of row acts on: the commits chosen in the
@@ -226,7 +233,7 @@ func (a *App) copyRevisions(revisions []string, short bool, label string) {
 func (a *App) adoptLogRepositoryAt(p *project, root string) {
 	a.adoptLogBranches(p)
 	if root != p.logRepositoryRoot() {
-		a.branch.repo, a.branch.refs = p.logBranchRepoAt(root), p.referencesAt(root)
+		a.branch.repo, a.branch.refs, a.branch.tags = p.logBranchRepoAt(root), p.referencesAt(root), p.tagsAt(root)
 	}
 }
 
@@ -240,6 +247,9 @@ func (a *App) beginTagAt(p *project, root, revision string) {
 // beginBranchAt opens the New Branch dialog on the commit revision of the repository at root.
 // Core takes a reference whose full and short names are the same as a revision to start from.
 func (a *App) beginBranchAt(p *project, root, revision string) {
+	if a.branch.busy || p.historyBusy() {
+		return
+	}
 	a.performed("git.log.newBranch", surfaceContextMenu)
 	a.adoptLogRepositoryAt(p, root)
 	a.beginCreate(p, core.GitReference{FullName: revision, ShortName: revision})
@@ -248,18 +258,26 @@ func (a *App) beginBranchAt(p *project, root, revision string) {
 // checkoutRevisionAt checks out the commit revision of the repository at root, detached, as
 // the branch popup's Checkout Tag or Revision does.
 func (a *App) checkoutRevisionAt(p *project, root, revision string) {
-	if a.branch.busy {
+	if a.branch.busy || p.historyBusy() {
 		return
 	}
 	a.adoptLogRepositoryAt(p, root)
 	a.performed("git.checkoutRevision", surfaceContextMenu)
+	transition := a.beginBranchContextTransition(p, root)
+	var ctxLoadErr, ctxSaveErr error
 	snapshot := a.prepareHistorySnapshot(p)
-	a.runBranchWrite(p, "git_checkout_revision", a.text.Branch.CheckoutFailed,
+	a.runBranchWriteWithFinally(p, branchOperationTimeout, "git_checkout_revision", a.text.Branch.CheckoutFailed,
 		func(ctx context.Context, kernel Kernel, root string) error {
+			ctxLoadErr, ctxSaveErr = transition.saveDeparting(ctx)
 			snapshot.take(ctx, "beforeVcsCheckout", nil, checkoutSnapshot(root, revision, core.CheckoutPlain))
 			return kernel.GitCheckoutRevision(ctx, root, revision)
 		},
-		func(a *App, status core.GitStatus) { a.noticeCheckedOut(shortHash(revision), status) })
+		func(a *App, status core.GitStatus) {
+			a.noticeCheckedOut(shortHash(revision), status)
+		},
+		func(a *App) {
+			a.logBranchContextErrors(ctxLoadErr, ctxSaveErr, nil)
+		})
 }
 
 // copyCommitMessage copies the message of commit: its subject, and the body after it when the
@@ -517,7 +535,7 @@ func historyPathList(paths []string) string {
 // beginHistoryReset opens the reset dialog on revision in the repository at root, with the mixed
 // mode Git takes by default.
 func (a *App) beginHistoryReset(p *project, root, revision string) {
-	if _, ok := a.kernel.(historyKernel); !ok {
+	if _, ok := a.kernel.(historyKernel); !ok || p.historyBusy() {
 		return
 	}
 	p.gitHistory.reset = historyResetState{open: true, revision: revision, root: root, mode: core.GitResetMixed}
@@ -567,12 +585,13 @@ func (a *App) loadGitOperation(p *project) {
 	h.operationGen++
 	gen, root := h.operationGen, p.historyOperationRoot()
 	local := p.remote == nil
+	hadConflictSources := len(h.operation.ConflictedPaths) > 0 || len(h.markerPaths) > 0
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		// The state is read on every repository change, too often for the console.
 		state, err := kernel.GitOperationState(core.AutomaticRefresh(ctx), root)
 		var markers []string
 		var markerErr error
-		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && state.Kind != "" && local {
+		if markerKernel, ok := a.kernel.(gitConflictKernel); ok && err == nil && (state.Kind != "" || len(state.ConflictedPaths) > 0 || hadConflictSources) && local {
 			markers, markerErr = markerKernel.GitConflictMarkers(core.AutomaticRefresh(ctx), root)
 		}
 		return func(a *App) {
@@ -587,7 +606,8 @@ func (a *App) loadGitOperation(p *project) {
 			if markerErr != nil {
 				a.backgroundFailed("git_conflict_markers", markerErr)
 			}
-			if state.Kind != h.operation.Kind || state.Kind == "" || h.conflicts.root != root {
+			hasActive := state.Kind != "" || len(state.ConflictedPaths) > 0 || len(markers) > 0
+			if h.conflicts.isGit() && (!hasActive || state.Kind != h.operation.Kind || h.conflicts.root != root) {
 				h.conflicts.reset(p)
 			}
 			h.operation, h.markerPaths = state, markers
@@ -597,7 +617,7 @@ func (a *App) loadGitOperation(p *project) {
 				p.log.sync.pushUpdate.waiting = nil
 			}
 			// With nothing active in another repository, the window shows the project's own again.
-			if state.Kind == "" && h.operationRoot != "" {
+			if !hasActive && h.operationRoot != "" {
 				h.operationRoot = ""
 				a.loadGitOperation(p)
 			}
@@ -606,13 +626,14 @@ func (a *App) loadGitOperation(p *project) {
 }
 
 // historyOperationShown reports that the Commit tool window shows the banner of the operation Git
-// holds active: a rebase Lithe runs has its own banner (git_rebase_view.go).
+// holds active, or standalone unmerged conflicts (e.g. after a conflicting stash restore): a
+// rebase Lithe runs has its own banner (git_rebase_view.go).
 func (p *project) historyOperationShown() bool {
-	kind := p.gitHistory.operation.Kind
-	if kind == "" {
-		return false
+	op := p.gitHistory.operation
+	if op.Kind == "" {
+		return len(op.ConflictedPaths) > 0 || len(p.gitHistory.markerPaths) > 0
 	}
-	if kind == gitOperationRebase {
+	if op.Kind == gitOperationRebase {
 		s := p.rebase.session
 		if s != nil && !rebaseDone(s.Status) && p.rebaseRoot() == p.historyOperationRoot() {
 			return false

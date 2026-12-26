@@ -5,9 +5,10 @@ A copy of the license is in the LICENSE file at the root of this repository.
 Motty
 Copyright 2026 Motty contributors
 
-The following packages were ported from it:
+The following ports and changes are historical. The screen and encoders now
+live in the native terminal provider, not in the desktop host:
 
-- desktop/internal/term        from internal/term (the screen and its encoders)
+- module/terminal-motty/internal/term from internal/term (the screen and its encoders)
 - desktop/internal/localshell  from internal/localshell (the local shell on a pty)
 - desktop/internal/shellkind   from internal/shellkind (shell detection)
 - desktop/internal/termview    from internal/workbench (the terminal view: the row cache,
@@ -67,7 +68,7 @@ taken now:
             stored in the workbench's font preferences for the Terminal scope, bounded by
             fontprefs.MinSize..MaxSize and defaulting to fontprefs.DefaultSize
 
-desktop/internal/term follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
+The screen port follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
 change to it since the port was merged in, among them the cleared screen kept in the
 scrollback (4055f3cb, 117e66ad), the prompt kept across early input and PS1 line clears
 (61bba6fc, 7e1554cc), full scrollback on wide terminals (95e1f44a), no rewrapping of a
@@ -79,6 +80,48 @@ and ClearScreen still starts a new buffer generation. Motty's screen clone and d
 mosh) and its screen-cleared hooks were left out, as nothing here uses them. The view
 always sends DEL for Backspace and has not measured the cell in pixels yet, so the pixel
 reports stay unanswered.
+
+Later Motty fixes taken after that baseline:
+
+- 221c175d  a rewritten wrapped row starts a line of its own
+- 131d9980  repeated refresh clears on the main screen do not add one history copy per frame
+- 2671f777  only Shift+Enter keeps a CSI-u escape outside kitty keyboard mode; Ctrl+Enter stays
+            a carriage return
+- 61a26ada  C1 controls written as UTF-8 code points run as their seven-bit forms
+- 3ba75d21  resizing keeps the main cursor captured when the alternate screen was entered
+- a43de510  the input cursor moves across pasted newlines (the view starts a multiline edit
+            when a bracketed paste contains a line break)
+- 387d5d48  the input cursor moves across recalled multiline history entries
+- 79e30379  ending the shell turns off mouse and focus reports left armed by its program
+- 31e3a275  the platform link shortcut still opens a link while a program tracks the mouse;
+            only this part is taken, as Lithe has no link hover tracking
+- 23f2e55a  default ink that would vanish on a program's background switches to the other
+            ground color
+- d10a2eda  xterm modifyOtherKeys levels and legacy Shift+Enter
+- ed3a19b7  editing a row clears a pending wrap
+- 63bd815a  Git Bash Home and End keys
+- 256b1af1  macOS Command line edits only apply to shells without a keyboard protocol
+- 7eac0241  reclaiming application modes clears bracketed paste
+- 4e662dd6  copied output keeps horizontal tabs
+- f89e2c39  complete words select across soft-wrapped rows
+- 11d73f99  a soft-wrapped path copies whole from the menu
+- 75a60b9e  a space at a soft wrap stays in copied text
+- fe12e9b4  Alt maps to the xterm mouse Meta bit
+- cda37fc7  Kitty graphics queries are answered synchronously and Sixel is advertised
+- 56a1afbd  in-cell images clear when overwritten and follow DECSDM
+- 3c176318  a Kitty placement is replaced by image and placement id
+- 7d1c8235  Kitty source crop and multi-row image erase
+- 910b9a68  cell backgrounds end on the glyph edge
+- 1df24532  UTF-8 runs stay intact during search
+- e1e6705d  find options (case, whole word, regular expression) and search history
+- 348aa994  selecting text highlights matching text in the view
+- 921fa42b  links show an underline and hand cursor on hover
+- 7d737912  Ctrl+V pastes by default on Windows and Linux, with a switch to send it to the
+            program instead
+- fa91992a  word wrap can be turned off so a long line lays its wrapped rows side by side and
+            scrolls horizontally (Shift+wheel, horizontal scroll, draggable bottom scrollbar);
+            here toggled from the Terminal settings switch and a top-right terminal button
+            rather than the Motty toolbar, and without image repositioning while unwrapped
 
 These Motty changes to internal/localshell were taken with it:
 

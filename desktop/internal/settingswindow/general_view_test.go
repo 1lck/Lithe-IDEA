@@ -51,33 +51,54 @@ func (d *windowDriver) helpBeside(help string, trigger gfx.Rect, what string) {
 	d.t.Fatalf("%s: the help is not shown", what)
 }
 
-func TestGeneralAppearanceAppliesBeforeCloseAndRestore(t *testing.T) {
+func TestGeneralLanguageAppliesBeforeCloseAndRestore(t *testing.T) {
 	var themes, languages []string
 	w := newWindow(NewController(Options{
 		SetTheme:    func(value string) { themes = append(themes, value) },
 		SetLanguage: func(value string) { languages = append(languages, value) },
 	}), Values{Language: "en"})
 	d := openWindow(t, w)
-	d.click("Dark")
-	if !slices.Equal(themes, []string{themeDark}) || len(languages) != 0 {
-		t.Fatalf("appearance selection: themes=%v languages=%v", themes, languages)
-	}
+	d.click(w.text.Settings.General)
+	d.pump()
 	d.click("Language")
 	d.click(i18n.Chinese.Native())
-	if !slices.Equal(languages, []string{i18n.Chinese.Code()}) || !slices.Equal(themes, []string{themeDark}) {
+	if !slices.Equal(languages, []string{i18n.Chinese.Code()}) || len(themes) != 0 {
 		t.Fatalf("language selection: themes=%v languages=%v", themes, languages)
 	}
 	d.click("Restore Defaults")
-	if !slices.Equal(themes, []string{themeDark, ""}) || !slices.Equal(languages, []string{i18n.Chinese.Code(), ""}) {
-		t.Fatalf("restore: themes=%v languages=%v", themes, languages)
+	if !slices.Equal(themes, []string{""}) || !slices.Equal(languages, []string{i18n.Chinese.Code(), ""}) {
+		t.Fatalf("restore: themes=%q languages=%q", themes, languages)
 	}
 	d.click("Cancel")
-	if !slices.Equal(themes, []string{themeDark, ""}) || !slices.Equal(languages, []string{i18n.Chinese.Code(), ""}) {
-		t.Fatalf("closing changed settings: themes=%v languages=%v", themes, languages)
+	if !slices.Equal(themes, []string{""}) || !slices.Equal(languages, []string{i18n.Chinese.Code(), ""}) {
+		t.Fatalf("closing changed settings: themes=%q languages=%q", themes, languages)
 	}
 	w.setTheme(themeLight, false)
-	if len(themes) != 2 {
+	if len(themes) != 1 {
 		t.Fatal("closed window applied a late change")
+	}
+}
+
+func TestGeneralToolStripesSwitchAppliesAndRestores(t *testing.T) {
+	var hides []bool
+	w := newWindow(NewController(Options{
+		SetHideToolStripes: func(hide bool) { hides = append(hides, hide) },
+	}), Values{Language: i18n.English.Code()})
+	d := openWindow(t, w)
+	d.selectTab(i18n.Shared(i18n.English, "desktop.settings.tabs.workbench"))
+	label := i18n.Shared(i18n.English, "desktop.settings.toolStripes")
+	d.click(label)
+	if !slices.Equal(hides, []bool{true}) {
+		t.Fatalf("hiding the tool stripes sent %v, want [true]", hides)
+	}
+	d.click(label)
+	if !slices.Equal(hides, []bool{true, false}) {
+		t.Fatalf("showing the tool stripes sent %v, want [true false]", hides)
+	}
+	d.click(label)
+	d.click(i18n.For(i18n.English).Settings.RestoreDefaults)
+	if !slices.Equal(hides, []bool{true, false, true, false}) {
+		t.Fatalf("restoring the default sent %v, want [true false true false]", hides)
 	}
 }
 
@@ -123,6 +144,9 @@ func TestGeneralLanguageChangeRepaintsOpenWindow(t *testing.T) {
 func TestGeneralInfoShowsHelpOnlyInItsTip(t *testing.T) {
 	w := newWindow(NewController(Options{Language: func() i18n.Language { return i18n.English }}), Values{})
 	d := openWindow(t, w)
+	// The Appearance card moved to the General page, which opens on it.
+	d.click(w.text.Settings.General)
+	d.pump()
 	help := w.text.Settings.AppearanceHelp
 	trigger := d.hintHit(help)
 	if trigger.Label != i18n.Shared(i18n.English, "native.moreInformation") {
@@ -188,25 +212,6 @@ func TestSettingsSearchUsesPlatformShortcutAndClears(t *testing.T) {
 	if !w.sess.finished.Load() {
 		t.Fatal("Escape with an empty search did not cancel")
 	}
-}
-
-func TestGeneralNarrowWindowKeepsSystemAppearanceVisible(t *testing.T) {
-	w := newWindow(NewController(Options{SystemDark: func() bool { return true }}), Values{})
-	d := openWindow(t, w)
-	if err := d.driver.Resize(windowMinWidth, windowMinHeight); err != nil {
-		t.Fatal(err)
-	}
-	want := w.themeLabels[0]
-	for _, label := range d.driver.Snapshot().Labels {
-		if label.Value != want {
-			continue
-		}
-		if label.Clipped && (label.Bounds.X < label.Clip.X || label.Bounds.X+label.Bounds.Width > label.Clip.X+label.Clip.Width+0.5) {
-			t.Fatalf("system appearance label is clipped: %+v", label)
-		}
-		return
-	}
-	t.Fatalf("system appearance label %q is missing", want)
 }
 
 // TestEnterIsOKOnlyWhereNoControlTakesIt covers Enter: with nothing focused it presses OK, as

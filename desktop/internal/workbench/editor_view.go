@@ -153,12 +153,8 @@ func (a *App) groupBody(id string, doc *document) {
 		a.lspLogView()
 		return
 	}
-	if conversation := a.selectedAgentTab(id); conversation != nil {
-		a.agentChatBody(a.project, conversation, true)
-		return
-	}
-	if tab := a.project.selectedPullRequestTab(id); tab != nil {
-		a.drawPullRequestEditor(a.project, tab)
+	if tab := a.project.selectedPluginViewTab(id); tab != nil {
+		a.pluginViewTabBody(a.project, tab)
 		return
 	}
 	if t := a.project.terms.selected(id); t != nil {
@@ -172,9 +168,11 @@ func (a *App) groupBody(id string, doc *document) {
 func (a *App) softWrapSwitch() {
 	on := a.softWrap
 	ui.Part("wrap")
-	button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-		HitWith(ui.ID(), a.text.Editor.SoftWrap, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: on, Cursor: gfx.PointerCursorHand}).
-		Pressed(ui.Look{}.Background(a.colors.Active))
+	button := ui.SwitchBase(&on, a.text.Editor.SoftWrap).
+		Size(shellHideSize, shellHideSize).Shrink(0).HitOutset(0, 0, 0, 0).
+		Radius(a.theme.Metrics.RadiusItem()).
+		Pressed(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	icon := a.colors.Subtle
 	if on {
 		button = button.Background(a.colors.Active)
@@ -182,12 +180,12 @@ func (a *App) softWrapSwitch() {
 	} else {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
-	button.Children(func() {
+	button.Tooltip(a.text.Editor.SoftWrap).Children(func() {
 		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
-	if button.Clicked() {
-		a.softWrap = !on
+	if button.Changed() {
+		a.softWrap = on
 	}
 }
 
@@ -225,6 +223,7 @@ func (a *App) documentView(group string, d *document) {
 		a.referenceMenuPainted(d, shown)
 		a.docCommentMenuPainted(d, shown)
 		a.gutterMenuPainted(d, shown)
+		a.refactorMenuPainted(p, d, shown)
 		at := d.actionPanel.menuAt
 		ui.ContextMenuAt(box, &d.actionPanel.menuOpen, gfx.Point{X: at.X, Y: at.Y + at.Height}, a.editorActionLaneMenu(p, d))
 	} else if p := a.project; p != nil && d.virtual {
@@ -251,7 +250,15 @@ func (a *App) documentInput(p *project, d *document) {
 	var textInput app.TextInput
 	var applyTextEvent func(app.TextEvent) (app.TextState, error)
 	onTextEvent := func(event app.TextEvent) (app.TextState, error) {
+		trigger := event.Kind == app.TextInsert && event.Text == "/" && isMarkdownDocument(d)
+		watching := trigger || (a.markdownEditing != nil && a.markdownEditing.doc == d)
+		composing := d.view.IsComposing()
+		anchor, caret := d.view.SelectionOffsets()
+		revision := d.view.Revision()
 		state, err := applyTextEvent(event)
+		if watching && err == nil {
+			a.markdownText(d, event, composing, anchor, caret, revision)
+		}
 		a.syncSymbolHighlights(p, d)
 		return state, err
 	}
@@ -321,6 +328,9 @@ func (a *App) documentInput(p *project, d *document) {
 		if newTop, ok := d.gutterPeekAnchorTop(); ok && (!d.gutter.peekAnchorValid || math.Abs(float64(newTop-d.gutter.peekAnchorTop)) > 0.5) {
 			a.invalidator.Invalidate()
 		}
+		if newTop, ok := p.lineHistory.lineHistoryAnchorTop(d); ok && math.Abs(float64(newTop-p.lineHistory.anchorTop)) > 0.5 {
+			a.invalidator.Invalidate()
+		}
 		a.syncViewportColorDecorations(p, d)
 		if prefs.InlayHints && previousArea != dc.Rect {
 			nextFirst, nextLast, ok := v.VisibleLineRange()
@@ -359,6 +369,16 @@ func (a *App) documentViewKey(p *project, d *document, view *editorview.View, ev
 	defer a.pluginSemanticsCaretSync()
 	if view == d.view {
 		defer a.syncSymbolHighlights(p, d)
+		if a.markdownKey(d, event) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
+		if s := a.markdownEditing; s.current(d) && s.slash && !event.Release && event.Key == gfx.KeyBackspace && !view.IsComposing() {
+			defer func() {
+				if _, caret := view.SelectionOffsets(); caret > s.trigger && caret < s.caret {
+					a.startMarkdownEdit(d, "slash", s.trigger)
+				}
+			}()
+		}
 	}
 	if result := a.pluginSemanticsKey(event); result.Handled {
 		return result
@@ -392,6 +412,7 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	// A press puts the caret in the document's own editor; a move over it leaves the language
 	// features where the user works, so a list opened in the preview stays open.
 	if event.Kind == gfx.PointerDown {
+		a.markdownEditing = nil
 		d.lens = nil
 	}
 	if event.Kind == gfx.PointerDown || event.Kind == gfx.PointerUp {
@@ -434,81 +455,82 @@ func (a *App) documentPointer(p *project, d *document, event gfx.PointerEvent) g
 	if handled {
 		a.syncSymbolHighlights(p, d)
 	}
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonSecondary &&
+		event.Target == d.hit && !result.Handled && d.gutterMenu == nil {
+		a.prefetchRefactorMenu(p, d)
+	}
 	result.Repaint = result.Repaint || linkResult.Repaint
 	return result
 }
 
-// terminalView declares the control of a terminal in the group or the tool window that shows
-// it. The terminal paints into it and takes keys, pointer, wheel and typing through its
-// handlers (see terminalInput).
+// A named container scopes workbench shortcuts without installing a second
+// keyboard, pointer or IME handler over the provider's controls.
 func (a *App) terminalView(t *terminal) {
 	name := "term" + strconv.Itoa(t.id)
+	t.declared = true
+	v := t.view
+	v.SetMessages(a.terminalMessages())
+	a.styleTerminal(v)
 	ui.Part(name)
 	t.hit = ui.ID()
-	if t.find.open {
-		ui.Part(name + "-find")
-		ui.Column().Fill().Children(func() {
-			a.terminalFindBar(t)
-			a.terminalGrid(name, t)
-		})
-		return
-	}
-	a.terminalGrid(name, t)
-}
-
-// terminalGrid owns terminal input in either layout. A focused grid's Find and zoom
-// chords take precedence over the window's editor Find and folding bindings.
-func (a *App) terminalGrid(name string, t *terminal) {
-	ui.Part(name)
-	box := ui.Control(a.text.Terminal.Label, &t.input).Fill().Draw(t.draw)
+	box := ui.Column().Fill().Clip().Hit(t.hit, a.text.Terminal.Label)
+	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
 	if t.refocusGrid {
 		box.RequestFocus()
 		t.refocusGrid = false
 	}
-	// A project tree row dropped on the terminal pastes its path (terminal_drop.go).
 	box.DropTarget(&a.dnd.tree, a.terminalTreeAccept, a.terminalTreeDrop)
-	ui.FocusBind(box, &a.focus, focusTarget{term: t.id})
-	if box.Shortcut(primaryModifier(), "f") {
-		selection := t.find.openingSelection(t.view)
-		ui.After(func() {
-			t.find.show(selection)
-			a.performed("terminal.find.open", surfaceShortcut)
+	box.Children(func() {
+		if t.find.open {
+			a.terminalFindBar(t)
+		}
+		if msg := v.Message(); msg != "" {
+			ui.Wrap(msg).FillWidth().Pad(6).Shrink(0)
+		}
+		ui.Part("native")
+		var first int
+		ui.Column().Fill().Clip().Draw(func(dc *ui.DrawContext) {
+			first = len(dc.Canvas.Hits())
+			if t.area != dc.Rect {
+				t.area = dc.Rect
+				a.invalidator.Invalidate()
+			}
+		}).DrawOver(func(dc *ui.DrawContext) {
+			// Draw and DrawOver bracket only this provider's subtree. The
+			// native ID can change on remount, moving a tab or reopening Find.
+			var control gfx.ID
+			for _, hit := range dc.Canvas.Hits()[first:] {
+				if hit.Role == gfx.RoleTerminal && !hit.Disabled {
+					control = hit.ID
+					break
+				}
+			}
+			v.BindControl(t.hit, control)
+			if !control.IsZero() && (dc.Canvas.FocusRequest() == t.hit || dc.Canvas.Focused() == t.hit && dc.Canvas.FocusRequest().IsZero()) {
+				dc.Canvas.RequestFocus(control)
+			}
+		}).Children(func() {
+			canvas := ui.Canvas()
+			font := v.Font()
+			v.SetCell(canvas.MonoCellSize(font.Size, font.Face))
+			if err := v.Layout(t.area, canvas.PixelScale(), v.Owns(canvas.Focused())); err == nil {
+				if err := v.View(); err != nil {
+					a.invalidator.Invalidate()
+				}
+			}
 		})
+	})
+	if box.Shortcut(primaryModifier(), "f") {
+		ui.After(func() { a.openTerminalFind(t, surfaceShortcut) })
+	}
+	if v.Ended() && !t.find.open && box.Shortcut(0, "enter") {
+		ui.After(func() { v.Restart() })
+	}
+	if t.find.open && box.Shortcut(0, "escape") {
+		ui.After(func() { a.closeTerminalFind(t) })
 	}
 	a.terminalZoomShortcuts(box)
 	a.terminalMenu(box, t)
-}
-
-// terminalInput makes the handlers and the painter of terminal t, once, when it is opened.
-func (a *App) terminalInput(t *terminal) {
-	t.input = ui.Handlers{
-		Role: gfx.RoleTerminal,
-		Key: func(event gfx.KeyEvent) gfx.EventResult {
-			// The terminal sees the release of a key as well: a program can ask for them.
-			result, _ := t.view.Key(event)
-			return result
-		},
-		Pointer: func(event gfx.PointerEvent) gfx.EventResult {
-			result, _ := t.view.Pointer(event)
-			return result
-		},
-		Scroll: func(event gfx.ScrollEvent) gfx.EventResult {
-			result, _ := t.view.Scroll(event)
-			return result
-		},
-		Text: t.view.TextInput,
-	}
-	t.draw = func(dc *ui.DrawContext) {
-		t.view.Bind(t.hit, t.input.Parts())
-		// The words are handed over each paint so a change of language reaches the terminals
-		// at once; what a terminal already wrote into its grid stays in the language it was
-		// written in.
-		t.view.SetMessages(a.terminalMessages())
-		t.view.SetFont(a.terminalFont())
-		t.view.SetCursor(a.terminalCursor())
-		t.view.SetOptions(a.terminalOptions())
-		t.view.Paint(dc.Canvas, dc.Rect, a.terminalLook())
-	}
 }
 
 // terminalTabs declares the tabs in the header of the Terminal tool window, after its title:
@@ -521,10 +543,11 @@ func (a *App) terminalTabs() {
 	u := &a.term
 	place := newGroupPlace(toolGroup)
 	u.tool, u.toolDrawn = place, true
-	ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(chromeGap).Clip().Draw(place.stripHook).Children(func() {
+	m := a.chromeMetrics()
+	ui.Row().Grow(1).Shrink(1).MinWidth(0).FillHeight().Items(ui.Center).Gap(m.gap).Clip().Draw(place.stripHook).Children(func() {
 		a.tabBar(place, tabsScroll, func() {
 			ui.Part("new")
-			if ui.Button(a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
+			if ui.Button(a.text.Terminal.NewTab).Icon(icons.Plus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
 				Tooltip(a.text.Terminal.NewTab).Clicked() {
 				ui.After(func() { a.openToolTerminal("") })
 			}
@@ -606,9 +629,8 @@ func (a *App) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-// onKey is the window's base handler of keys: what a Page leaves to it. That is the arrow keys
-// of a splitter that has the keyboard, which a Page does not route to the splitter, and the
-// keys of the dialogs that move a selection of their own while a field has the keyboard.
+// onKey is the window's base handler of keys: what a Page leaves to it, such as dialog
+// navigation that moves a selection while a field has focus.
 func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	a.clearGitGutterDismissed()
 	// A language popup closes on Escape and takes the arrows whatever has the keyboard, and a
@@ -642,75 +664,7 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if p := a.project; p != nil && p.build.options.open && !event.Target.IsZero() && event.Target == p.build.options.scrollID && event.Modifiers == 0 {
 		return a.root.View.ScrollState(event.Target).Key(event, 0)
 	}
-	if r := a.splitterKey(event); r.Handled {
-		return r
-	}
 	return gfx.EventResult{}
-}
-
-// splitterKey gives a key press to the splitters of the workbench that the last paint
-// declared; only the one that has the keyboard focus acts on it, and the size it chose is
-// remembered at once.
-func (a *App) splitterKey(event gfx.KeyEvent) gfx.EventResult {
-	r := a.routeSplitterKey(event)
-	if r.Handled {
-		a.layoutMemory.keyed = true
-	}
-	return r
-}
-
-func (a *App) routeSplitterKey(event gfx.KeyEvent) gfx.EventResult {
-	if r := a.layout.key(event); r.Handled {
-		return r
-	}
-	if r := a.commitView.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.worktreeView.commit.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.logView.splitKey(event); r.Handled {
-		return r
-	}
-	if r := a.agentsView.agentTabSplitKey(event); r.Handled {
-		return r
-	}
-	if p := a.project; p != nil {
-		for _, view := range p.vcs.views {
-			if r := view.commit.splitKey(event); r.Handled {
-				return r
-			}
-		}
-	}
-	if p := a.project; p != nil && p.terms.layout != nil {
-		if r := p.terms.layout.key(event); r.Handled {
-			return r
-		}
-	}
-	if p := a.project; p != nil {
-		if r := p.panels.debugSplit.Key(event); r.Handled {
-			return r
-		}
-		if r := p.panels.runSplit.Key(event); r.Handled {
-			return r
-		}
-	}
-	return gfx.EventResult{}
-}
-
-// key gives a key press to the splitters of a split tree; only the one that has the
-// keyboard focus acts on it.
-func (n *splitNode) key(event gfx.KeyEvent) gfx.EventResult {
-	if n == nil || n.leaf() {
-		return gfx.EventResult{}
-	}
-	if r := n.state.Key(event); r.Handled {
-		return r
-	}
-	if r := n.first.key(event); r.Handled {
-		return r
-	}
-	return n.second.key(event)
 }
 
 // onScroll is the window's base handler of the wheel: any turn over a strip of tabs that does
@@ -718,6 +672,11 @@ func (n *splitNode) key(event gfx.KeyEvent) gfx.EventResult {
 // Viva's Tree does not do itself.
 func (a *App) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if p := a.project; p != nil {
+		if v := a.focusedTerminal(event.Target); v != nil {
+			if result, ok := v.Scroll(event); ok {
+				return result
+			}
+		}
 		if result := a.term.stripWheel(event); result.Handled {
 			return result
 		}

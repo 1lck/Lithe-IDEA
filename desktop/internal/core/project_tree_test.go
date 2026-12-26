@@ -85,6 +85,29 @@ func TestProjectTreeRows(t *testing.T) {
 	}
 }
 
+func TestProjectTreeRowsWithin(t *testing.T) {
+	result, err := NewClient().ProjectTreeRows(testContext(t), ProjectTreeQuery{
+		Nodes: []ProjectTreeNode{
+			{Path: "a/b/pkg", Depth: 3, Folder: true, Open: true, Listed: true},
+			{Path: "a/b/pkg/src", Depth: 4, Folder: true, Listed: true},
+			{Path: "a/b/pkg/src/file", Depth: 5},
+		},
+		Compact:   true,
+		Within:    &ProjectTreeWithin{Level: 2},
+		Top:       new("a/b/pkg/src/file"),
+		Selection: RowSelection{Selected: new("other"), Marked: []string{"other"}, Anchor: "other"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Rows, []int{1, 2}) || !slices.Equal(result.Heads, []int{0, 2}) || !slices.Equal(result.Depths, []int{2, 3}) || result.TopRow == nil || *result.TopRow != 1 {
+		t.Fatalf("unexpected subtree: %+v", result)
+	}
+	if s := result.Selection; s.Selected == nil || *s.Selected != "other" || s.Anchor != "other" || !slices.Equal(result.Targets, []string{"other"}) {
+		t.Fatalf("outside selection changed: %+v", result)
+	}
+}
+
 func TestRowActionEncoding(t *testing.T) {
 	cases := []struct {
 		action RowAction

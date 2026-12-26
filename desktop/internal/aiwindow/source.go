@@ -83,12 +83,13 @@ type Source interface {
 	RefreshRateLimits(ctx context.Context, pluginID, agentID string) (agents.RateSnapshot, error)
 	SetRateAlert(ctx context.Context, pluginID, agentID, window string, thresholds []uint8) error
 	RateLimitHistory(ctx context.Context, pluginID, agentID string, sinceMs, untilMs int64) ([]agents.RateHistory, error)
-	// ReadUsage reads what the user set for usage: the currency, the exchange rates and the prices.
-	// SetPrice and SetCurrency change them, and RefreshExchangeRates asks an agent's plugin for
-	// rates; Core takes all three only for the user's action.
+	// ReadUsage reads what the user set for usage: the currency, the exchange rates, the gateways
+	// and the prices. SetPrice, SetCurrency and SetGateway change them, and RefreshExchangeRates
+	// asks an agent's plugin for rates; Core takes all four only for the user's action.
 	ReadUsage(ctx context.Context) (agents.UsageSettings, error)
 	SetPrice(ctx context.Context, pluginID, agentID, model string, price *agents.Price) error
 	SetCurrency(ctx context.Context, currency string) error
+	SetGateway(ctx context.Context, provider string, gateway bool) error
 	RefreshExchangeRates(ctx context.Context, pluginID, agentID string, currencies []string) ([]agents.ExchangeRate, error)
 }
 
@@ -106,12 +107,9 @@ type Agent struct {
 	// Forms are the forms the agent runs in, such as "conversation" and "terminal", as its plugin
 	// declares them.
 	Forms []string
-	// MayRun says the user granted the plugin to run the agent, MayReadSessions to read its
-	// recorded sessions.
+	// MayRun says the user granted the plugin to run the agent, MayReadSessions that
+	// Lithe reads its recorded sessions.
 	MayRun, MayReadSessions bool
-	// ReadsSessions says the plugin declares it can read the agent's recorded sessions, which
-	// the user may not have allowed yet: the Sessions page asks for the consent of such an agent.
-	ReadsSessions bool
 	// Updatable says the plugin declares how the agent's tool updates itself, with UpdateArguments,
 	// which the window runs once the user confirms. It says nothing of whether a newer version
 	// exists.

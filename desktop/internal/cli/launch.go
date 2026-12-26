@@ -78,6 +78,18 @@ func DevelopmentBuild() string {
 	return executable + "\x00" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
+// UpdateWindowID names the update inbox of one Lithe window process. The window that installs
+// an update sends its close request there (workbench/update_multi_window.go). token keeps the
+// windows of one user data directory apart; build is empty for a packaged build, as in
+// InstanceID.
+func UpdateWindowID(dataDir, build, token string) string {
+	id := "app.lithe.update.window\x00" + filepath.Clean(dataDir) + "\x00" + token
+	if build != "" {
+		id += "\x00dev\x00" + build
+	}
+	return id
+}
+
 // HandOffArgs are the arguments a start gives the running copy. A link travels as the
 // canonical lithe:// link Core returned, which that copy plans again. A path is the absolute one
 // Target resolved, since that copy runs in another working directory; "--" keeps a path that

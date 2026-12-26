@@ -156,11 +156,19 @@ func TestImmediateSettingAsksTheBackendForTheConfigurationItsLaunchAnswered(t *t
 				ProjectSettings:    snapshot.State.ProjectSettings,
 				ProjectCodeAllowed: true,
 			}
-			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{})
+			declared, err := service.declaration(ctx, pluginID, manifest)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { removeTemporary(resolved.directories.temporary) })
+			resolved, err := service.resolveBackendLaunch(ctx, pluginID, "0.1.0", manifest, "scala", workspaceContext, start, RuntimeEnvironment{}, declared.RequiresTools)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(resolved.directories.temporary); err != nil {
+					t.Errorf("remove temporary directory: %v", err)
+				}
+			})
 			if (resolved.configuration != nil) != carries {
 				t.Fatalf("kept the launch for later answers = %v, the answer carried a configuration = %v", resolved.configuration != nil, carries)
 			}

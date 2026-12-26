@@ -57,19 +57,6 @@ func searchFor(m *Model, words string) {
 	m.searchNow()
 }
 
-// withoutConsent makes the plugins of the agents say they read sessions, and the user not have
-// allowed it for the agents in waiting.
-func withoutConsent(m *Model, waiting ...string) {
-	m.opts.Agents = func() []Agent {
-		list := testAgents()
-		for i := range list {
-			list[i].ReadsSessions = true
-			list[i].MayReadSessions = !contains(waiting, list[i].Key)
-		}
-		return list
-	}
-}
-
 func TestByteSizeAndModelsText(t *testing.T) {
 	for n, want := range map[uint64]string{0: "0 B", 999: "999 B", 1000: "1.0 KB", 12_300: "12 KB", 340_000: "340 KB", 1_260_000: "1.3 MB", 48_000_000: "48 MB", 3_100_000_000: "3.1 GB"} {
 		if got := byteSize(n); got != want {
@@ -316,18 +303,22 @@ func TestSessionsSearchLooksInTheOtherAgentsWhenOneIsShown(t *testing.T) {
 	}
 }
 
-func TestSessionsSearchLeavesOutAgentsNotAllowedToBeRead(t *testing.T) {
+func TestSessionsSearchLeavesOutAgentsWithoutReadableSessions(t *testing.T) {
 	source := newFakeSource()
 	m, _ := startedModel(t, source, PageSessions)
 	withSearchHits(m)
-	withoutConsent(m, betaKey)
+	m.opts.Agents = func() []Agent {
+		list := testAgents()
+		list[1].MayReadSessions = false
+		return list
+	}
 	m.showAgent(alphaKey)
 	settle(t, m)
 	source.searchQueries = nil
 	searchFor(m, "search index")
 	settle(t, m)
 	if len(source.searchQueries) != 1 || len(m.sessions.elsewhere) != 0 {
-		t.Fatalf("searches = %+v, elsewhere %d: an agent the user did not allow was searched", source.searchQueries, len(m.sessions.elsewhere))
+		t.Fatalf("searches = %+v, elsewhere %d: an agent whose sessions Lithe does not read was searched", source.searchQueries, len(m.sessions.elsewhere))
 	}
 }
 
@@ -394,7 +385,7 @@ func TestSessionsSearchAnswersOfAnOlderSearchAreDropped(t *testing.T) {
 	}
 }
 
-func TestSessionsViewRevealAndSettingsAskTheHost(t *testing.T) {
+func TestSessionsViewAndRevealAskTheHost(t *testing.T) {
 	source := newFakeSource()
 	m, log := startedModel(t, source, PageSessions)
 	session, hit := testSession("a-1"), hitIn("a-1")
@@ -407,53 +398,20 @@ func TestSessionsViewRevealAndSettingsAskTheHost(t *testing.T) {
 	}
 	m.revealSession(session.Path)
 	m.revealSession("")
-	m.openSessionSettings()
 	settle(t, m)
-	if !reflect.DeepEqual(log.revealed, []string{session.Path}) || log.settings != 1 {
-		t.Fatalf("revealed %v, settings opened %d times", log.revealed, log.settings)
+	if !reflect.DeepEqual(log.revealed, []string{session.Path}) {
+		t.Fatalf("revealed %v", log.revealed)
 	}
-	wantActions(t, log, "aiWindow.sessions.view", "aiWindow.sessions.viewHit", "aiWindow.sessions.reveal", "aiWindow.sessions.openSettings")
+	wantActions(t, log, "aiWindow.sessions.view", "aiWindow.sessions.viewHit", "aiWindow.sessions.reveal")
 
 	// A host that cannot do these is asked for nothing, and a reveal that failed goes to the log by its code.
-	m.opts.View, m.opts.OpenSessionSettings = nil, nil
+	m.opts.View = nil
 	m.view(session, nil)
-	m.openSessionSettings()
 	m.opts.Reveal = func(string) error { return errors.New("no file manager") }
 	m.revealSession(session.Path)
 	settle(t, m)
-	if len(log.views) != 2 || log.settings != 1 || len(log.failures) != 1 || log.failures[0] != [2]string{"aiWindow.reveal", "unknown"} {
-		t.Fatalf("views %d, settings %d, failures %v", len(log.views), log.settings, log.failures)
-	}
-}
-
-func TestSessionsAskForConsentOfAgentsNotYetAllowed(t *testing.T) {
-	source := newFakeSource()
-	m, _ := startedModel(t, source, PageSessions)
-	if len(m.consentAgents()) != 0 {
-		t.Fatalf("agents waiting for consent = %+v, want none", m.consentAgents())
-	}
-	withoutConsent(m, betaKey)
-	waiting := m.consentAgents()
-	if len(waiting) != 1 || waiting[0].Key != betaKey || !m.readable() {
-		t.Fatalf("waiting = %+v, readable %v", waiting, m.readable())
-	}
-	// Showing one agent asks only for that agent.
-	m.sessions.agent = alphaKey
-	if len(m.consentAgents()) != 0 {
-		t.Fatalf("Alpha is shown and %+v waits", m.consentAgents())
-	}
-	m.sessions.agent = betaKey
-	if len(m.consentAgents()) != 1 || m.readable() {
-		t.Fatalf("Beta is shown: waiting %+v, readable %v", m.consentAgents(), m.readable())
-	}
-	// An agent whose plugin does not read sessions is never asked for.
-	m.opts.Agents = func() []Agent {
-		list := testAgents()
-		list[1].MayReadSessions = false
-		return list
-	}
-	if len(m.consentAgents()) != 0 {
-		t.Fatalf("an agent whose plugin reads no sessions waits: %+v", m.consentAgents())
+	if len(log.views) != 2 || len(log.failures) != 1 || log.failures[0] != [2]string{"aiWindow.reveal", "unknown"} {
+		t.Fatalf("views %d, failures %v", len(log.views), log.failures)
 	}
 }
 
@@ -554,6 +512,7 @@ func TestSessionsDetailsShowModelsFileAndOpenTheConversation(t *testing.T) {
 		i18n.Shared(i18n.English, "desktop.aiWindow.sessions.detailFile"),
 		"~/.records/alpha/a-1.jsonl",
 		byteSize(session.ReadBytes),
+		i18n.Shared(i18n.English, "desktop.aiWindow.usage.toolUses"),
 	} {
 		if !paints(driver, want) {
 			t.Errorf("the details do not show %q", want)
@@ -607,40 +566,6 @@ func TestSessionsFolderMenuCopiesAndRevealsThePath(t *testing.T) {
 	// Only a folder with a directory has a menu, and a search's results have none.
 	if m.sessions.folders[3].cwd != "" {
 		t.Fatalf("folders = %+v", m.sessions.folders)
-	}
-}
-
-func TestSessionsConsentCardOffersTheSettingsPage(t *testing.T) {
-	w, driver, log := paintedWindow(t, PageSessions)
-	m := w.model
-	withoutConsent(m, betaKey)
-	paint(t, driver)
-	if !paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.sessions.consentTitleMore")) || !paints(driver, "Beta Agent") {
-		t.Fatal("the card for agents still waiting is not shown over a list that has sessions")
-	}
-	clickLabeled(t, driver, i18n.Shared(i18n.English, "desktop.agents.history.openSettings"))
-	if log.settings != 1 {
-		t.Fatalf("settings opened %d times", log.settings)
-	}
-
-	// Nothing readable yet: the card is the page's answer, and the list is not called empty.
-	source := m.opts.Source.(*fakeSource)
-	source.mu.Lock()
-	source.sessions = nil
-	source.mu.Unlock()
-	withoutConsent(m, alphaKey, betaKey)
-	m.refresh()
-	settle(t, m)
-	paint(t, driver)
-	if !paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.sessions.consentTitle")) || paints(driver, i18n.Shared(i18n.English, "desktop.aiWindow.sessions.emptyTitle")) {
-		t.Fatal("with no agent allowed the page does not ask for consent, or calls the list empty")
-	}
-
-	// A host that cannot open settings leaves the explanation alone.
-	m.opts.OpenSessionSettings = nil
-	paint(t, driver)
-	if paints(driver, i18n.Shared(i18n.English, "desktop.agents.history.openSettings")) {
-		t.Fatal("the settings button shows without a host to open them")
 	}
 }
 

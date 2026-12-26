@@ -89,8 +89,13 @@ func (f *fakeSource) CheckServer(ctx context.Context, name string, environment m
 		return agents.ServerCheck{}, err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.serversFake.checks = append(f.serversFake.checks, serverCheckCall{name, maps.Clone(environment), stderr})
+	f.mu.Unlock()
+	if err := f.held(ctx, "CheckServer"); err != nil {
+		return agents.ServerCheck{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := f.failure("CheckServer"); err != nil {
 		return agents.ServerCheck{}, err
 	}
@@ -181,4 +186,27 @@ func withCheck(m *Model, check agents.ServerCheck) {
 	source.mu.Lock()
 	defer source.mu.Unlock()
 	source.serversFake.found[check.Server] = check
+}
+
+// withServersToCheck gives the library two more servers Core starts on this computer, reads it
+// again and has each check end differently: docs-search answers, issue-tracker and the web-fetch of
+// three agents' library are not on this computer, notes exits before it answers and files lists one
+// tool.
+func withServersToCheck(m *Model) {
+	source := m.opts.Source.(*fakeSource)
+	exited := exitedCheck()
+	exited.Server = "notes"
+	source.mu.Lock()
+	source.library.Library.MCPServers = append(slices.Clone(source.library.Library.MCPServers),
+		agents.LibraryServer{Name: "notes", Transport: "stdio", Command: "npx", Args: []string{"-y", "notes-server"}},
+		agents.LibraryServer{Name: "files", Transport: "stdio", Command: "files-server"})
+	source.serversFake.found["web-fetch"] = agents.ServerCheck{
+		Server: "web-fetch", Transport: "http", Result: agents.ServerCheckUnsupported, Reason: "remoteAddress", Tools: []agents.ServerTool{},
+	}
+	source.serversFake.found["notes"] = exited
+	source.serversFake.found["files"] = agents.ServerCheck{
+		Server: "files", Transport: "stdio", Result: agents.ServerCheckOK, ToolCount: 1, Tools: []agents.ServerTool{{Name: "read"}},
+	}
+	source.mu.Unlock()
+	m.loadLibrary()
 }

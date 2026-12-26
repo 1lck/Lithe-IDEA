@@ -4,10 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -436,5 +439,148 @@ func TestWorkflowOutputConsoleFindWithPrimaryF(t *testing.T) {
 	h.await("plugin output find match", func() bool { return !output.find.pending && len(output.find.matches) == 1 })
 	if !output.find.open || !h.shows("1/1") {
 		t.Fatalf("plugin output find open=%v shows1/1=%v", output.find.open, h.shows("1/1"))
+	}
+}
+
+func TestDebugConsoleFindClosesOnEscapeWhileRunShowsOutput(t *testing.T) {
+	h, p := pausedDebugSession(t)
+	defer releaseLaunchedDebug(h, p)
+
+	// Keep Run docked alongside Debug and actively showing workflow output so
+	// closeOutputFindOnEscape must fall through instead of returning early on Run.
+	h.moveChromeTo(itemRun, zoneBottomRight)
+	w := pluginWorkbench{app: h.app}
+	for _, update := range []pluginservice.OutputUpdate{
+		{ID: "out", Name: "Results", Action: "create"},
+		{ID: "out", Action: "append", Lines: []string{"workflow output"}, MaxLines: 4000, MaxBytes: 512 * 1024},
+		{ID: "out", Action: "show"},
+	} {
+		if err := callOnWindowErr(h, "output", func(ctx context.Context) error { return w.UpdateOutput(ctx, p.root, update) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.settleChain()
+	if !h.app.chrome.isOpen(catalogIndex[itemRun]) || !p.runShowsOutput() {
+		t.Fatalf("expected Run open and showing workflow output, runOpen=%v runShowsOutput=%v",
+			h.app.chrome.isOpen(catalogIndex[itemRun]), p.runShowsOutput())
+	}
+
+	p.debug.section = debugSectionConsole
+	h.app.deliverDebugProcessOutput(p, p.debug.activeSession(), buildprocess.Stdout, "alpha first\nalpha second\n")
+	awaitStateWithin(t, h, 10*time.Second, "debug console output", func() bool {
+		return strings.Contains(debugConsoleText(p), "alpha second")
+	})
+	h.settleChain()
+
+	c := p.debug.console
+	if c == nil {
+		t.Fatal("expected active debug console")
+	}
+	c.find.debounce = -1
+
+	line, ok := c.view.RowRect(c.output.start)
+	if !ok {
+		t.Fatal("debug console line 0 is not on screen")
+	}
+	h.click(center(line))
+	h.settleChain()
+	consoleFocus := h.driver.Snapshot().Focused
+	if consoleFocus.IsZero() {
+		t.Fatal("expected clicking debug console line to focus console view")
+	}
+
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("Primary+F in debug console: handled=%v, err=%v", handled, err)
+	}
+	h.settleChain()
+	if !c.find.open || h.focusedName() != h.shared("desktop.runFind.field") {
+		t.Fatalf("debug console find open=%v focused=%q, want query field", c.find.open, h.focusedName())
+	}
+	if err := h.driver.Type("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	h.await("debug console find matches", func() bool { return !c.find.pending && len(c.find.matches) == 2 })
+
+	// 1. Escape on a non-textfield find bar control closes Debug Console find and restores focus.
+	for i := 0; i < 6 && !slices.Contains(c.find.controls, h.driver.Snapshot().Focused); i++ {
+		if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
+			t.Fatal(err)
+		}
+		h.settleChain()
+	}
+	if !slices.Contains(c.find.controls, h.driver.Snapshot().Focused) {
+		t.Fatalf("expected Tab to focus a non-textfield debug find control, focused=%v controls=%v",
+			h.driver.Snapshot().Focused, c.find.controls)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if c.find.open {
+		t.Fatal("pressing Escape on non-textfield control did not close Debug Console find bar")
+	}
+	if got := h.driver.Snapshot().Focused; got.IsZero() || got != consoleFocus {
+		t.Fatalf("focus after closing Debug Console find = %v, want %v", got, consoleFocus)
+	}
+
+	// 2. Escape on the empty-selection console view while find bar is open also closes it.
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("reopen Primary+F in debug console: handled=%v, err=%v", handled, err)
+	}
+	h.settleChain()
+	line, ok = c.view.RowRect(c.output.start)
+	if !ok {
+		t.Fatal("debug console line 0 missing after reopen")
+	}
+	h.click(center(line))
+	h.settleChain()
+	if c.view.Has() {
+		t.Fatal("expected empty selection in debug console before pressing Escape")
+	}
+	if got := h.driver.Snapshot().Focused; got != c.find.returnFocus {
+		t.Fatalf("focused=%v, want returnFocus=%v", got, c.find.returnFocus)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if c.find.open {
+		t.Fatal("pressing Escape on empty-selection Debug Console view did not close find bar")
+	}
+
+	// 3. When text is selected in the console view while find is open, first Escape clears the
+	// selection without closing find, and second Escape closes the find bar.
+	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); err != nil || !handled {
+		t.Fatalf("reopen Primary+F before selection check: handled=%v, err=%v", handled, err)
+	}
+	h.settleChain()
+	from, ok := c.view.PointOf(textview.Point{Line: c.output.start, Byte: 0})
+	if !ok {
+		t.Fatal("debug console line 0 point unavailable")
+	}
+	to, ok := c.view.PointOf(textview.Point{Line: c.output.start, Byte: len("alpha")})
+	if !ok {
+		t.Fatal("debug console line 0 end point unavailable")
+	}
+	h.drag(from, to)
+	h.settleChain()
+	if !c.view.Has() || h.driver.Snapshot().Focused != c.find.returnFocus {
+		t.Fatalf("expected console selection and focus on returnFocus, has=%v focused=%v want=%v",
+			c.view.Has(), h.driver.Snapshot().Focused, c.find.returnFocus)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if c.view.Has() || !c.find.open {
+		t.Fatalf("first Escape with selection: has=%v open=%v, want false and true", c.view.Has(), c.find.open)
+	}
+	if err := h.driver.Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.settleChain()
+	if c.find.open {
+		t.Fatal("second Escape on empty-selection Debug Console view did not close find bar")
 	}
 }

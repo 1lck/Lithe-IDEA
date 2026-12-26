@@ -18,7 +18,7 @@ type toggleGitStatusKernel struct {
 	failRoot string
 }
 
-func (k *toggleGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+func (k *toggleGitStatusKernel) gitStatus(ctx context.Context, root string, read func(context.Context, string) (core.GitStatus, error)) (core.GitStatus, error) {
 	k.mu.Lock()
 	err := k.err
 	failRoot := k.failRoot
@@ -26,7 +26,15 @@ func (k *toggleGitStatusKernel) GitStatus(ctx context.Context, root string) (cor
 	if err != nil && (failRoot == "" || filepath.Clean(failRoot) == filepath.Clean(root)) {
 		return core.GitStatus{}, err
 	}
-	return k.gitKernel.GitStatus(ctx, root)
+	return read(ctx, root)
+}
+
+func (k *toggleGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatus)
+}
+
+func (k *toggleGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatusWithIgnored)
 }
 
 func (k *toggleGitStatusKernel) setFailure(err error, failRoot string) {

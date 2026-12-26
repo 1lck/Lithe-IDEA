@@ -118,7 +118,7 @@ func urlTexts(rows []*gitRemoteURL) []string {
 // urlsEditable reports whether the open form can change URLs: an add always can, an edit when
 // Core reports every URL of the remote in the repository's own configuration file.
 func (s *gitRemotesState) urlsEditable() bool {
-	return s.form == gitRemoteAddForm || s.target.Editable
+	return s.form == gitRemoteAddForm || (s.form == gitRemoteEditForm && s.target.Editable)
 }
 
 // selectedRemote is the remote picked in the list.
@@ -214,9 +214,25 @@ func (a *App) loadGitRemotes(p *project, pick string) {
 	})
 }
 
+// selectGitRemotesRepository switches the Manage Remotes dialog to the workspace repository at index.
+func (a *App) selectGitRemotesRepository(p *project, index int) {
+	s := &p.remotes
+	if s.loading || s.running || index < 0 || index >= len(s.repos) || index == s.repo {
+		return
+	}
+	s.cancelTests()
+	s.gen++
+	s.repo, s.root = index, s.repos[index].root
+	s.remotes, s.selected, s.loadErr, s.list = nil, 0, "", ui.ListState{}
+	a.loadGitRemotes(p, "")
+}
+
 // openGitRemoteForm opens form over the list, for the selected remote unless it adds one.
 func (a *App) openGitRemoteForm(p *project, form gitRemoteForm) {
 	s := &p.remotes
+	if s.loading || s.running {
+		return
+	}
 	s.cancelTests()
 	s.form, s.formErr, s.target = form, "", core.GitRemote{}
 	s.name.SetText("")
@@ -245,16 +261,25 @@ func (a *App) openGitRemoteForm(p *project, form gitRemoteForm) {
 
 // addGitRemoteURL adds an empty row to the fetch URLs, or to the push URLs when push is set.
 func (s *gitRemotesState) addGitRemoteURL(push bool) {
-	if push {
-		s.pushURLs = append(s.pushURLs, s.newURL(""))
-	} else {
-		s.urls = append(s.urls, s.newURL(""))
+	if s.running || !s.urlsEditable() {
+		return
 	}
+	rows := &s.urls
+	if push {
+		rows = &s.pushURLs
+	}
+	if len(*rows) >= gitRemoteMaxURLs {
+		return
+	}
+	*rows = append(*rows, s.newURL(""))
 }
 
 // moveGitRemoteURL moves the row at index of the fetch or push URLs by step, -1 up or 1 down,
 // and removes it when step is 0.
 func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
+	if s.running || !s.urlsEditable() {
+		return
+	}
 	rows := &s.urls
 	if push {
 		rows = &s.pushURLs
@@ -263,6 +288,9 @@ func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
 		return
 	}
 	if step == 0 {
+		if !push && len(*rows) <= 1 {
+			return
+		}
 		row := (*rows)[index]
 		if row.testCancel != nil {
 			row.testCancel()
@@ -282,7 +310,7 @@ func (s *gitRemotesState) moveGitRemoteURL(push bool, index, step int) {
 func (a *App) testGitRemoteURL(p *project, row *gitRemoteURL) {
 	kernel, ok := a.kernel.(gitRemotesKernel)
 	url := strings.TrimSpace(row.field.Text())
-	if !ok || url == "" || row.testing {
+	if !ok || p.remotes.running || url == "" || row.testing {
 		return
 	}
 	a.performed("git.remote.test", surfaceButton)

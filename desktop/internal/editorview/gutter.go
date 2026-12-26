@@ -296,8 +296,8 @@ func (v *View) paintAnnotation(canvas *gfx.Canvas, l lineRef, row wrapRow, y flo
 		side := min(v.cellH, float32(lead-1)*v.cellW)
 		canvas.DrawIcon(note.Icon, gfx.Rect{X: x, Y: y + (v.lineH-side)/2, Width: side, Height: side}, color)
 	}
-	style := gfx.TextStyle{Size: v.font.Size, Color: color, Mono: true, MonoFace: v.font.Face}
-	run := [1]gfx.TextRun{{Bytes: int32(len(text)), Cells: int32(cells), Color: color}}
+	style := gfx.TextStyle{Size: v.font.Size, Weight: v.font.Weight, Color: color, Mono: true, MonoFace: v.font.Face}
+	run := [1]gfx.TextRun{{Bytes: int32(len(text)), Cells: int32(cells), Color: color, Weight: style.Weight}}
 	rect := gfx.Rect{X: x + float32(lead)*v.cellW, Y: y + (v.lineH-v.cellH)/2, Width: float32(cells)*v.cellW + 1, Height: v.cellH}
 	canvas.LabelRuns(text, rect, style, v.cellW, run[:])
 	if note.Rule {

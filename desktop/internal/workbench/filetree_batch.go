@@ -12,6 +12,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/trash"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -35,7 +36,7 @@ type treeRemoval struct {
 
 // treeMoveToTrash moves a file or folder to the system trash; tests replace it, since the trash
 // of the machine running them is not theirs to fill.
-var treeMoveToTrash = moveToTrash
+var treeMoveToTrash = func(full string) error { return trash.Move(context.Background(), full) }
 
 // treePathWithin reports whether at is the ancestor path itself or inside it. The empty path is
 // the project root.
@@ -302,30 +303,53 @@ func (a *App) treeBatchMenu(p *project, menu *ui.MenuItems, nodes []*treeNode) {
 		}
 		stageable := len(stagingPaths(changes)) > 0
 		if stageable && sub.Item(i18n.Shared(lang, "git.diff.stage")).Disabled(p.commit.busy).Clicked() {
-			ui.After(func() { a.stageChanges(p, changes, surfaceContextMenu) })
+			ui.After(func() {
+				if a.project != p || p == nil {
+					return
+				}
+				a.stageChanges(p, changes, surfaceContextMenu)
+			})
 		}
 		staged := stagedPaths(changes)
 		if len(staged) > 0 && sub.Item(i18n.Shared(lang, "git.diff.unstage")).Disabled(p.commit.busy).Clicked() {
 			ui.After(func() {
-				if p.commit.busy {
+				if a.project != p || p == nil || p.commit.busy {
+					return
+				}
+				normalized, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+				if !ok {
+					return
+				}
+				paths := stagedPaths(normalized)
+				if len(paths) == 0 {
 					return
 				}
 				a.performed("git.unstageAll", surfaceContextMenu)
-				a.writeStaging(p, false, staged)
+				a.writeStaging(p, false, paths)
 			})
 		}
 		if len(committable) > 0 || stageable || len(staged) > 0 {
 			sub.Separator()
 		}
 		if sub.Item(i18n.Shared(lang, "git.rollback")).Icon(a.actionIcon(actionicons.Revert)).Destructive().Clicked() {
-			ui.After(func() { a.openRollback(p, changes) })
+			ui.After(func() {
+				if a.project != p || p == nil {
+					return
+				}
+				a.openRollback(p, changes)
+			})
 		}
 		sub.Separator()
 		sub.Sub(i18n.Shared(lang, "native.moveToChangeList"), func(lists *ui.MenuItems) {
 			for _, list := range p.lists.state.Lists {
 				id := list.ID
 				if lists.Item(a.changeListName(list)).Clicked() {
-					ui.After(func() { a.moveToChangeList(p, changes, id) })
+					ui.After(func() {
+						if a.project != p || p == nil {
+							return
+						}
+						a.moveToChangeList(p, changes, id)
+					})
 				}
 			}
 		})
@@ -366,6 +390,10 @@ func (a *App) commitTreeBatchChanges(p *project, changes []core.GitChange) {
 	if a.project != p || p == nil || len(changes) == 0 || p.commit.busy {
 		return
 	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
+		return
+	}
 	paths := stagingPaths(changes)
 	a.performed("git.contextMenu.commitFiles", surfaceContextMenu)
 	if len(paths) > 0 {
@@ -397,14 +425,13 @@ func (a *App) copyTreePaths(p *project, paths []string, relative bool) {
 // changesUnderNodes are the changes of the project's repository at or below the nodes. The
 // changes are named by their path below the repository root, which holds the project or is it.
 func changesUnderNodes(p *project, nodes []*treeNode) []core.GitChange {
-	repository := p.git.repositoryRoot(p.root)
 	var below []string
 	everything := false
 	for _, n := range nodes {
 		full := filepath.Join(p.root, filepath.FromSlash(n.path))
-		if rel, ok := gitRelativePath(repository, full); ok {
+		if rel, ok := p.gitRelativePath(full); ok {
 			below = append(below, rel)
-		} else if filepath.Clean(full) == filepath.Clean(repository) {
+		} else if p.isRepositoryRootPath(full) {
 			everything = true
 		}
 	}
@@ -462,6 +489,10 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 	if a.rejectTreeWrite(p, "project_tree_remove", true, paths...) {
 		return
 	}
+	if a.shouldRouteTreeFileOps(p) {
+		a.removeVcsAwareTreeItems(p, paths, permanent)
+		return
+	}
 	full, docs := a.removalPaths(p, paths)
 	parents := treeParents(paths)
 	remove, performed, failure := treeMoveToTrash, "workspace.file.trash", trashFailedText
@@ -480,6 +511,8 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 		// The confirmed batch is consumed before the write starts. Ending it here, rather
 		// than when the write returns, cannot erase a selection the user makes while it runs.
 		a.reduceTreeSelection(p, core.ClearRows())
+		kernel := a.kernel
+		reconcile := p.captureDeletedGitSelection(full)
 		a.background(p, 0, func(ctx context.Context) func(*App) {
 			// The files are snapshotted after their editors saved them, so the history keeps
 			// what is deleted, and a deleted file can be restored from its folder's history.
@@ -499,11 +532,12 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 					removed = append(removed, paths[i])
 				}
 			}
+			reconcileErr := reconcileDeletedGitSelections(ctx, kernel, reconcile)
 			return func(a *App) {
 				for _, rel := range removed {
 					a.relocateDirectoryRules(p, rel, "")
 				}
-				a.finishRemoval(p, paths, parents, performed, failed, reason, failure)
+				a.finishRemoval(p, paths, parents, performed, failed, reason, failure, reconcileErr)
 			}
 		})
 	}, func() {
@@ -514,7 +548,7 @@ func (a *App) removeTreeItems(p *project, paths []string, permanent bool) {
 // closeOpenDocuments closes the tabs of docs that are still open in the project.
 func (a *App) closeOpenDocuments(p *project, docs []*document) {
 	for _, d := range docs {
-		if a.project == p && p.docs.find(d.id) == d {
+		if a.project == p && p.docs.find(d.id) == d && !d.dirty() && !d.saving && (d.view == nil || !d.view.IsComposing()) {
 			a.removeDocument(p, d)
 		}
 	}
@@ -535,12 +569,13 @@ func treeParents(paths []string) []string {
 
 // finishRemoval lists the directories again and reads the status. A failure is reported once,
 // with the last reason, since the rest of a batch still ran; failure words it.
-func (a *App) finishRemoval(p *project, paths, parents []string, performed string, failed int, reason error, failure func(i18n.Language, string) string) {
+func (a *App) finishRemoval(p *project, paths, parents []string, performed string, failed int, reason error, failure func(i18n.Language, string) string, reconcileErr error) {
 	a.performed(performed, surfaceButton)
 	if failed > 0 && reason != nil {
 		a.operationFailed("project_tree_remove", documentLogError(reason))
 		a.notifyError(failure(a.language(), treeErrorReason(reason)))
 	}
+	a.recordDeletedGitReconcileFailure(p, reconcileErr)
 	for _, dir := range parents {
 		a.listTree(p, dir)
 	}
@@ -571,7 +606,15 @@ func (a *App) treeRemovalDialog(p *project) {
 		})
 		open = false
 	}
-	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 440}, nil, func() {
+	var body func()
+	if a.treeRemovalUsesVcsProvider(p, r.paths) {
+		body = func() {
+			ui.Column().FillWidth().Children(func() {
+				ui.Paragraph(i18n.Shared(lang, "vcs.commitFiles.vcsDeleteWarning"), 3).FillWidth().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
+			})
+		}
+	}
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: 440}, body, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.files.cancel")).Outline().Clicked() {
 			open = false
 		}

@@ -1,25 +1,26 @@
 module github.com/1lck/Lithe-IDEA/desktop
 
-go 1.26.0
+go 1.27
 
 // gofmt output differs between releases (1.27 aligns long map keys differently),
 // so CI (setup-go reads this line) and local builds must format with one toolchain.
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/creack/pty v1.1.24
-	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
-	github.com/vivaui/viva v0.7.1-0.20261215083920-178a20a1e602
-	github.com/zalando/go-keyring v0.2.8
-	golang.org/x/sys v0.50.0
+	github.com/ebitengine/purego v0.11.3
+	github.com/ekesti/limn v0.9.0
+	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
+	github.com/vivaui/viva v0.7.2-0.20261220134853-7447bcd557cd
+	github.com/zalando/go-keyring v0.2.9
+	golang.org/x/sys v0.51.0
 )
 
 require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
-	github.com/ebitengine/purego v0.11.1 // indirect
-	github.com/godbus/dbus/v5 v5.2.2 // indirect
+	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 )
 
-replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.1-0.20261215084428-148c6eb4d7ed
+replace github.com/vivaui/viva => github.com/Lithe-IDEA/viva v0.7.2-0.20261226091543-5c199150ab9d

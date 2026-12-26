@@ -13,13 +13,13 @@ import (
 // windowDriver drives a settings window's Page headlessly and addresses controls by their
 // accessible name (Hit.Label), as a user or assistive technology would.
 type windowDriver struct {
-	t      *testing.T
+	t      testing.TB
 	w      *window
 	driver *app.Driver
 }
 
 // openWindow opens w in a headless driver and closes it with the test.
-func openWindow(t *testing.T, w *window, adjust ...func(*app.Config)) *windowDriver {
+func openWindow(t testing.TB, w *window, adjust ...func(*app.Config)) *windowDriver {
 	t.Helper()
 	config := w.config()
 	for _, fn := range adjust {
@@ -73,6 +73,14 @@ func (d *windowDriver) has(label string) bool {
 func (d *windowDriver) click(label string) {
 	d.t.Helper()
 	d.clickHit(d.hit(label))
+}
+
+// selectTab chooses the tab labeled label of a page that groups its cards under tabs, as a
+// user does, and paints the cards the tab holds.
+func (d *windowDriver) selectTab(label string) {
+	d.t.Helper()
+	d.click(label)
+	d.pump()
 }
 
 func (d *windowDriver) clickHit(hit gfx.Hit) {

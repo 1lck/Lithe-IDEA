@@ -183,7 +183,7 @@ func (s *Service) handleTestsResults(ctx context.Context, raw json.RawMessage) (
 		return nil, failure(CodeNotFound, "The completed test run is not available to this caller.")
 	}
 	if request.Offset < 0 || request.Offset > len(page.tests) {
-		return nil, failure(codeInvalidParams, "The offset is outside the result.")
+		return nil, failure(CodeInvalidParams, "The offset is outside the result.")
 	}
 	type status struct {
 		Project string `json:"project,omitempty"`

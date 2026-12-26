@@ -67,6 +67,9 @@ func (a *App) welcomeTagFilter(tags []string) {
 }
 
 func (a *App) editWelcomeTags(path string) {
+	if a.welcome.tagEdit.saving {
+		return
+	}
 	for _, entry := range a.recent {
 		if entry.Path == path {
 			a.welcome.tagEdit = welcomeTagEdit{path: path, original: slices.Clone(entry.Tags)}
@@ -101,7 +104,7 @@ func (a *App) welcomeTagsDialog() {
 	}
 	lang := a.language()
 	open, submitted := true, false
-	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.welcome.editTags"), ui.ModalSpec{Width: 400}, func() {
+	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.welcome.editTags"), ui.ModalSpec{Width: 400, NoClose: edit.saving}, func() {
 		label := i18n.Shared(lang, "desktop.welcome.tagsInput")
 		ui.Column().FillWidth().Gap(6).Children(func() {
 			ui.Text(label).Muted()
@@ -112,13 +115,17 @@ func (a *App) welcomeTagsDialog() {
 		})
 	}, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.git.cancel")).Outline().Disabled(edit.saving).Clicked() {
-			ui.After(func() { *edit = welcomeTagEdit{} })
+			ui.After(func() {
+				if !edit.saving {
+					*edit = welcomeTagEdit{}
+				}
+			})
 		}
 		if ui.Button(i18n.Shared(lang, "ui.save")).Primary().Disabled(edit.saving || edit.conflict).Clicked() {
 			ui.After(a.saveWelcomeTags)
 		}
 	})
-	if submitted {
+	if submitted && !edit.saving && !edit.conflict {
 		ui.After(a.saveWelcomeTags)
 	}
 	if closed && !edit.saving {

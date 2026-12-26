@@ -14,7 +14,7 @@ import (
 // Closing the bar changes the terminal layout. Input must reach the grid in its new layout.
 func TestTerminalFindCloseRestoresGridFocus(t *testing.T) {
 	a := App{text: i18n.For(i18n.English)}
-	term := terminal{id: 1, view: termview.New(termview.Config{}), input: ui.Handlers{Role: gfx.RoleTerminal}}
+	term := terminal{id: 1, view: termview.New(termview.Config{})}
 	t.Cleanup(func() { term.view.Close() })
 	a.focusTerminal(term.id)
 	find := primaryModifier()

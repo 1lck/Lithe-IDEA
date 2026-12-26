@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -16,9 +13,7 @@ import (
 
 // This file holds the file operations of the project tree that the menu runs without a dialog
 // (matrix id workspace-files): Duplicate copies a file or folder beside itself under a Core-chosen
-// "copy" name via workspace.planDuplicate and workspace.copyEntry. It also holds moveToTrash, which
-// the Delete dialog uses to send items to the system's trash, so they can be restored
-// (filetree_batch.go).
+// "copy" name via workspace.planDuplicate and workspace.copyEntry.
 
 const (
 	duplicateRetryLimit  = 512
@@ -56,6 +51,7 @@ func (a *App) duplicateTreeItem(p *project, n *treeNode) {
 			}
 			a.listTree(p, treeDir(p, entry.FullPath))
 			a.loadGit(p)
+			a.refreshActiveVcsStatuses(p)
 		}
 	})
 }
@@ -115,47 +111,3 @@ func duplicateTreeEntry(ctx context.Context, kernel Kernel, tree *fileTree, root
 	}
 	return core.WorkspaceEntry{}, &core.Error{Code: core.CodeEntryExists, Command: "workspace.copyEntry"}
 }
-
-// moveToTrash sends the file or folder at full to the system trash with the platform's own
-// command: Finder on macOS, the shell's recycle bin on Windows, and gio where it is available.
-func moveToTrash(full string) error {
-	return moveToTrashContext(context.Background(), full)
-}
-
-func moveToTrashContext(ctx context.Context, full string) error {
-	output, err := trashCommand(ctx, full).CombinedOutput()
-	if err != nil {
-		if message := strings.TrimSpace(string(output)); message != "" {
-			return &trashError{message: message}
-		}
-		return err
-	}
-	return nil
-}
-
-// trashCommand is the command that sends full to the trash. The path is passed as an argument or
-// an environment variable, never spliced into a script.
-func trashCommand(ctx context.Context, full string) *exec.Cmd {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.CommandContext(ctx, "osascript",
-			"-e", "on run argv",
-			"-e", "tell application \"Finder\" to delete POSIX file (item 1 of argv)",
-			"-e", "end run", "--", full)
-	case "windows":
-		script := "Add-Type -AssemblyName Microsoft.VisualBasic; $p = $env:LITHE_TRASH_PATH; " +
-			"if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } " +
-			"else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }"
-		cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-		cmd.Env = append(os.Environ(), "LITHE_TRASH_PATH="+full)
-		hideConsole(cmd)
-		return cmd
-	default:
-		return exec.CommandContext(ctx, "gio", "trash", "--", full)
-	}
-}
-
-// trashError is a trash command's own message, shown as the reason.
-type trashError struct{ message string }
-
-func (e *trashError) Error() string { return e.message }

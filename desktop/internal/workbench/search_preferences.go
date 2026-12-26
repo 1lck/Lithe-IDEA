@@ -20,10 +20,11 @@ func (s appSearchPreferences) Save(ctx context.Context, baseline searchprefs.Sna
 		s.app.post(func(a *App) {
 			a.searchPreferences = result.Effective
 			if p := a.project; p != nil {
-				a.refreshProjectSearch(p)
 				if a.everywhereView.open {
 					p.everywhere.query = ""
+					p.everywhere.fullResync = true
 				}
+				a.refreshProjectSearch(p)
 			}
 		})
 	}

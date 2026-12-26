@@ -269,7 +269,7 @@ func (v *View) paintBlameGutter(canvas *gfx.Canvas, area gfx.Rect, look Look, ca
 				Width:  max(colW-blameAccentWidth-blamePadLeft-blamePadRight, 1),
 				Height: v.lineH,
 			}
-			canvas.Label(b.loading, rect, gfx.TextStyle{Size: fontSize, Color: look.Subtle})
+			canvas.Label(b.loading, rect, gfx.TextStyle{Size: fontSize, Weight: v.font.Weight, Color: look.Subtle})
 		}
 		return
 	}
@@ -342,7 +342,7 @@ func (v *View) paintBlameGutter(canvas *gfx.Canvas, area gfx.Rect, look Look, ca
 				}
 				canvas.Label(blk.Author, gfx.Rect{
 					X: innerX, Y: labelY, Width: fullTextW, Height: v.lineH,
-				}, gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, Color: textColor})
+				}, gfx.TextStyle{Size: fontSize, Weight: max(v.font.Weight, gfx.WeightMedium), Color: textColor})
 			} else {
 				dateColor := look.Subtle
 				authorColor := look.Foreground.WithAlpha(0.84)
@@ -351,14 +351,18 @@ func (v *View) paintBlameGutter(canvas *gfx.Canvas, area gfx.Rect, look Look, ca
 					authorColor = look.Foreground
 				}
 				if blk.Date != "" {
+					canvas.Clip(gfx.Rect{X: innerX, Y: labelY, Width: dateW, Height: v.lineH})
 					canvas.Label(blk.Date, gfx.Rect{
 						X: innerX, Y: labelY, Width: dateW, Height: v.lineH,
-					}, gfx.TextStyle{Size: fontSize, Color: dateColor})
+					}, gfx.TextStyle{Size: fontSize, Weight: v.font.Weight, Color: dateColor})
+					canvas.Unclip()
 				}
 				if blk.Author != "" {
+					canvas.Clip(gfx.Rect{X: authorX, Y: labelY, Width: authorW, Height: v.lineH})
 					canvas.Label(blk.Author, gfx.Rect{
 						X: authorX, Y: labelY, Width: authorW, Height: v.lineH,
-					}, gfx.TextStyle{Size: fontSize, Color: authorColor})
+					}, gfx.TextStyle{Size: fontSize, Weight: v.font.Weight, Color: authorColor})
+					canvas.Unclip()
 				}
 			}
 			lastPaintedBlock = blkIdx

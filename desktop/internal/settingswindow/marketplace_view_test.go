@@ -14,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -125,6 +126,8 @@ func TestMarketplaceSearchUsesCoreAndOpensMatchingSelection(t *testing.T) {
 	w.pluginTab = pluginTabMarketplace
 	d := openWindow(t, w)
 	d.until("the index", func() bool { return w.market.status == marketReady })
+	d.click("Lua Support")
+	d.pump()
 	d.click(i18n.Shared(i18n.English, "native.searchPlugins"))
 	d.typeText("Lua")
 	d.until("the Lua search", func() bool {
@@ -132,6 +135,10 @@ func TestMarketplaceSearchUsesCoreAndOpensMatchingSelection(t *testing.T) {
 	})
 	if w.market.search.failed || w.market.selected != "dev.example.lua" || len(w.market.search.visible()) != 1 {
 		t.Fatalf("Lua search = %+v selection=%q", w.market.search.visible(), w.market.selected)
+	}
+	d.pump()
+	if row := w.market.list.Selected(); row != 0 {
+		t.Fatalf("the chosen plugin moved to row 0 and row %d is highlighted", row)
 	}
 	if _, err := d.driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
@@ -422,6 +429,12 @@ func TestMarketplaceDividerDragResizeAndRestore(t *testing.T) {
 				if len(saved) != 1 {
 					t.Fatalf("a drag against the narrow-window boundary erased the preference: %v", saved)
 				}
+				// Keyboard moves at the narrow-window boundary must not erase the wider preference.
+				d.key(gfx.KeyRight)
+				d.pump()
+				if w.marketApplied != 357 || w.marketPreferred != 420 || len(saved) != 1 {
+					t.Fatalf("narrow-boundary KeyRight clobbered preference: applied=%v preferred=%v saved=%v", w.marketApplied, w.marketPreferred, saved)
+				}
 				if err := d.driver.Resize(960, 680); err != nil {
 					t.Fatal(err)
 				}
@@ -438,6 +451,30 @@ func TestMarketplaceDividerDragResizeAndRestore(t *testing.T) {
 				}
 				if len(saved) != 2 || saved[1] != 520 {
 					t.Fatalf("keyboard resize saved %v", saved)
+				}
+				d.key(gfx.KeyLeft)
+				d.pump()
+				if w.marketApplied != 504 {
+					t.Fatalf("Left key width = %v, want 504", w.marketApplied)
+				}
+				if len(saved) != 3 || saved[2] != 504 {
+					t.Fatalf("Left key resize saved %v", saved)
+				}
+				d.key(gfx.KeyRight)
+				d.pump()
+				if w.marketApplied != 520 {
+					t.Fatalf("Right key width = %v, want 520", w.marketApplied)
+				}
+				if len(saved) != 4 || saved[3] != 520 {
+					t.Fatalf("Right key resize saved %v", saved)
+				}
+				d.key(gfx.KeyHome)
+				d.pump()
+				if w.marketApplied != marketMinWidth {
+					t.Fatalf("Home key width = %v, want %v", w.marketApplied, marketMinWidth)
+				}
+				if len(saved) != 5 || saved[4] != marketMinWidth {
+					t.Fatalf("Home key resize saved %v", saved)
 				}
 			})
 		}
@@ -565,5 +602,216 @@ func TestMarketplaceAggregateLoadsRepositoryOfficialIndex(t *testing.T) {
 	}
 	if !d.textContaining("Community Demo") {
 		t.Fatal("community plugin missing from aggregate marketplace view")
+	}
+}
+
+func TestMarketplaceActionsDisabledAndGuardedWhileInstalling(t *testing.T) {
+	lang := i18n.English
+	installedPlugin := core.MarketplacePlugin{
+		ID:            "dev.lithe.test.installed",
+		Name:          "Alpha Installed",
+		Author:        "Test",
+		LatestVersion: "1.0.0",
+		Availability:  core.MarketplaceAvailability{Status: "available", Version: "1.0.0"},
+		Versions:      []core.MarketplaceVersion{{Version: "1.0.0"}},
+	}
+	installablePlugin := core.MarketplacePlugin{
+		ID:            "dev.lithe.test.installable",
+		Name:          "Beta Installable",
+		Author:        "Test",
+		LatestVersion: "1.0.0",
+		Availability:  core.MarketplaceAvailability{Status: "available", Version: "1.0.0"},
+		Versions:      []core.MarketplaceVersion{{Version: "1.0.0"}},
+	}
+	updatablePlugin := core.MarketplacePlugin{
+		ID:            "dev.lithe.test.updatable",
+		Name:          "Gamma Updatable",
+		Author:        "Test",
+		LatestVersion: "2.0.0",
+		Availability:  core.MarketplaceAvailability{Status: "available", Version: "2.0.0"},
+		Versions:      []core.MarketplaceVersion{{Version: "2.0.0"}, {Version: "1.0.0"}},
+	}
+	states := map[string]PluginState{
+		installedPlugin.ID: {Installed: true, Version: "1.0.0"},
+		updatablePlugin.ID: {Installed: true, Version: "1.0.0"},
+	}
+	var installs []string
+	var uninstalls []string
+	var localInstalls int
+	var filePickerCalls int
+	var onPick func() ([]string, error)
+	origPicker := openPluginPackageFiles
+	t.Cleanup(func() { openPluginPackageFiles = origPicker })
+	openPluginPackageFiles = func(app.OpenFileOptions) ([]string, error) {
+		filePickerCalls++
+		if onPick != nil {
+			return onPick()
+		}
+		return nil, app.ErrCanceled
+	}
+	w := newWindow(NewController(Options{
+		Language: func() i18n.Language { return lang },
+		Text:     func() *i18n.Messages { return i18n.For(lang) },
+		Marketplace: func(context.Context) (marketplace.Snapshot, error) {
+			return marketplace.Snapshot{
+				Index: core.MarketplaceIndex{
+					Plugins: []core.MarketplacePlugin{installedPlugin, installablePlugin, updatablePlugin},
+				},
+			}, nil
+		},
+		PluginState: func(id string) PluginState { return states[id] },
+		InstallPlugin: func(p core.MarketplacePlugin, _ PluginInstallFeedback) {
+			installs = append(installs, p.ID)
+		},
+		InstallPluginFromFile: func(string, PluginInstallFeedback) {
+			localInstalls++
+		},
+		UninstallPlugin: func(id string) {
+			uninstalls = append(uninstalls, id)
+		},
+	}), Values{Language: lang.Code(), Theme: "dark"})
+	w.sess.page = pagePlugins
+	w.pluginTab = pluginTabMarketplace
+	d := openWindow(t, w)
+	t.Cleanup(func() { w.install = nil })
+	d.until("marketplace loaded", func() bool { return w.market.status == marketReady })
+
+	uninstallLabel := i18n.Shared(lang, "desktop.marketplace.uninstall")
+	installLabel := i18n.Shared(lang, "desktop.marketplace.install")
+	updateLabel := i18n.Shared(lang, "native.update")
+	updateDetailLabel := i18n.SharedFormat(lang, "native.updateTo.variant2", map[string]string{"arg1": "2.0.0"})
+
+	setBusy := func() (*pluginInstallDialog, *bool) {
+		canceled := false
+		busy := &pluginInstallDialog{
+			name: "Busy", version: "1.0.0", open: false, background: true,
+			cancel: func() { canceled = true },
+		}
+		w.install = busy
+		return busy, &canceled
+	}
+
+	// 1. Detail Uninstall for offerInstalled must be disabled while w.install != nil.
+	w.market.selected = installedPlugin.ID
+	w.inv.Invalidate()
+	d.pump()
+	uninstallHit, ok := findRoleHit(d, uninstallLabel, gfx.RoleButton)
+	if !ok || uninstallHit.Disabled {
+		t.Fatalf("offerInstalled detail Uninstall while idle = %+v (ok=%v), want enabled", uninstallHit, ok)
+	}
+	busy, canceled := setBusy()
+	w.inv.Invalidate()
+	d.pump()
+	busyUninstallHit, ok := findRoleHit(d, uninstallLabel, gfx.RoleButton)
+	if !ok || !busyUninstallHit.Disabled {
+		t.Fatalf("offerInstalled detail Uninstall while installing = %+v (ok=%v), want disabled", busyUninstallHit, ok)
+	}
+	d.clickHit(busyUninstallHit)
+	d.pump()
+	if w.installed.uninstallOpen || len(uninstalls) != 0 || w.install != busy || *canceled {
+		t.Fatalf("offerInstalled detail Uninstall acted while installing: modal=%v calls=%v replaced=%v canceled=%v", w.installed.uninstallOpen, uninstalls, w.install != busy, *canceled)
+	}
+
+	// Row Install and Update buttons must also be disabled while installing.
+	rowInstall, ok := findRoleHit(d, installLabel, gfx.RoleButton)
+	if !ok || !rowInstall.Disabled {
+		t.Fatalf("row Install while installing = %+v (ok=%v), want disabled", rowInstall, ok)
+	}
+	rowUpdate, ok := findRoleHit(d, updateLabel, gfx.RoleButton)
+	if !ok || !rowUpdate.Disabled {
+		t.Fatalf("row Update while installing = %+v (ok=%v), want disabled", rowUpdate, ok)
+	}
+
+	// 2. Transition-frame guards: click previously enabled hits after w.install becomes non-nil without pumping.
+	checkTransition := func(name string, selectID string, label string, pickLast bool, assertUnchanged func()) {
+		t.Helper()
+		w.install = nil
+		w.market.selected = selectID
+		w.inv.Invalidate()
+		d.pump()
+		var hit gfx.Hit
+		var found bool
+		if pickLast {
+			hit, found = lastButtonHit(d, label)
+		} else {
+			hit, found = findRoleHit(d, label, gfx.RoleButton)
+		}
+		if !found || hit.Disabled {
+			t.Fatalf("%s hit while idle = %+v (ok=%v), want enabled", name, hit, found)
+		}
+		active, activeCanceled := setBusy()
+		d.clickHit(hit)
+		d.pump()
+		// startMarketplaceInstall replaces w.install before invoking InstallPlugin, so verify the active dialog survived untouched.
+		if w.install != active || *activeCanceled {
+			t.Fatalf("%s replaced or canceled active install on transition frame: replaced=%v canceled=%v", name, w.install != active, *activeCanceled)
+		}
+		assertUnchanged()
+	}
+
+	checkTransition("offerInstalled detail Uninstall", installedPlugin.ID, uninstallLabel, false, func() {
+		if w.installed.uninstallOpen || len(uninstalls) != 0 {
+			t.Fatalf("offerInstalled Uninstall opened modal on transition frame: modal=%v calls=%v", w.installed.uninstallOpen, uninstalls)
+		}
+	})
+	checkTransition("row Install", installedPlugin.ID, installLabel, false, func() {
+		if len(installs) != 0 {
+			t.Fatalf("row Install fired on transition frame: %v", installs)
+		}
+	})
+	checkTransition("row Update", installedPlugin.ID, updateLabel, false, func() {
+		if len(installs) != 0 {
+			t.Fatalf("row Update fired on transition frame: %v", installs)
+		}
+	})
+	checkTransition("detail Install", installablePlugin.ID, installLabel, true, func() {
+		if len(installs) != 0 {
+			t.Fatalf("detail Install fired on transition frame: %v", installs)
+		}
+	})
+	checkTransition("detail Update", updatablePlugin.ID, updateDetailLabel, false, func() {
+		if len(installs) != 0 {
+			t.Fatalf("detail Update fired on transition frame: %v", installs)
+		}
+	})
+
+	// Gear menu "Install Plugin from Disk..." must guard against transition-frame clicks too.
+	w.install = nil
+	w.inv.Invalidate()
+	d.pump()
+	d.click(i18n.Shared(lang, "desktop.pluginSettings.title"))
+	d.pump()
+	diskLabel := i18n.Shared(lang, "native.installPluginFromDisk.variant2")
+	diskHit := d.hit(diskLabel)
+	if diskHit.Disabled {
+		t.Fatalf("gear menu %q disabled while idle", diskLabel)
+	}
+	diskBusy, diskCanceled := setBusy()
+	d.clickHit(diskHit)
+	d.pump()
+	if filePickerCalls != 0 || w.install != diskBusy || *diskCanceled {
+		t.Fatalf("gear menu %q opened file picker or canceled install on transition frame: calls=%d replaced=%v canceled=%v", diskLabel, filePickerCalls, w.install != diskBusy, *diskCanceled)
+	}
+
+	// If another install starts while the native file picker is open, pickPluginPackage must not replace it.
+	var pickerBusy *pluginInstallDialog
+	var pickerCanceled *bool
+	onPick = func() ([]string, error) {
+		pickerBusy, pickerCanceled = setBusy()
+		return []string{"/tmp/dev.lithe.test.local.zip"}, nil
+	}
+	w.install = nil
+	if w.pluginMenuOpen {
+		d.key(gfx.KeyEscape)
+		d.pump()
+	}
+	w.inv.Invalidate()
+	d.pump()
+	d.click(i18n.Shared(lang, "desktop.pluginSettings.title"))
+	d.pump()
+	d.click(diskLabel)
+	d.pump()
+	if filePickerCalls != 1 || localInstalls != 0 || pickerBusy == nil || w.install != pickerBusy || *pickerCanceled {
+		t.Fatalf("pickPluginPackage replaced active install started while dialog was open: pickerCalls=%d localInstalls=%d replaced=%v canceled=%v", filePickerCalls, localInstalls, w.install != pickerBusy, pickerCanceled != nil && *pickerCanceled)
 	}
 }

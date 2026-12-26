@@ -2,10 +2,10 @@
   "id": "window-title-active-file",
   "area": "工作台",
   "group": "窗口管理",
-  "capability": "系统窗口标题标识当前项目，单文件窗口显示文件名",
+  "capability": "系统窗口标题标识当前项目与活动文件，Windows 同时带工作区编号和最近使用的打开项目，单文件窗口显示文件名",
   "owner": "Workbench",
-  "verification": "打开项目并切换文件、终端或空编辑组，核对系统任务切换器中的标题；打开同名项目和单文件窗口检查可区分；检查异常文件名不会使标题停止更新。",
-  "notes": "macOS 项目窗口标题只显示项目名；Windows 和 Linux 还显示当前文件名。单文件窗口显示文件名与应用名，非法文本会被替换。",
+  "verification": "打开项目并切换文件、终端或空编辑组，核对系统任务切换器中的标题；在 Windows 打开多个窗口和多个项目标签，确认工作区编号、最近使用项目和当前文件正确组合；打开同名项目和单文件窗口检查可区分；检查异常文件名不会使标题停止更新。",
+  "notes": "macOS 项目窗口标题只显示项目名；Linux 显示项目与当前文件名；Windows 以“工作区 N – 最近使用的打开项目（最多 3 个）”开头并追加当前文件名，单文件窗口显示工作区编号与文件名。所有平台的单文件窗口在无项目时也保留原平台可区分的标题，非法文本会被替换。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -20,6 +20,7 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/window_title.go",
+      "desktop/internal/workbench/window_number_windows.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/workbench/window_title_test.go"
     ]

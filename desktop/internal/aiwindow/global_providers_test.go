@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
@@ -17,6 +19,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
 )
 
 type fakeGlobalProviders struct {
@@ -310,6 +313,7 @@ func newGlobalProvidersWindow(t *testing.T, lang i18n.Language, dark bool, list 
 		Agents:          func() []Agent { return testAgents() },
 		Clipboard:       func(text string) error { copied = text; return nil },
 		ChooseImageFile: func(string) (string, error) { return "", nil },
+		Now:             func() time.Time { return testNow },
 	})}
 	w.model = newModel(w.ctrl.opts, PageProviders, func() { w.inv.Invalidate() })
 	w.model.start()
@@ -579,5 +583,153 @@ func TestGlobalProviderModelTestRefusesAModelWithoutItsEndpoint(t *testing.T) {
 	mu.Unlock()
 	if len(requests) != 0 {
 		t.Fatalf("the test sent %v, want no request at the primary endpoint", requests)
+	}
+}
+
+// TestGlobalProvidersSubscriptionRowShowsAllowance checks that a subscription row shows each window
+// of the agent's latest allowance with the share used, and that an agent without an allowance shows
+// none.
+func TestGlobalProvidersSubscriptionRowShowsAllowance(t *testing.T) {
+	_, session, _, _, _ := openGlobalProvidersWindow(t, i18n.Chinese, false, sampleGlobalProviders())
+	for _, text := range []string{"5 小时窗口", "42%", "7 天窗口", "18%"} {
+		if !paints(session, text) {
+			t.Fatalf("subscription row does not paint %q", text)
+		}
+	}
+
+	older := agents.RateSnapshot{AtMs: testNow.Add(-2 * time.Hour).UnixMilli(), PluginID: testPlugin, AgentID: "alpha",
+		Windows: []agents.RateWindow{{ID: "primary", UsedPercent: 99, WindowMinutes: 300}}}
+	limits := append([]agents.RateSnapshot{older}, testLimits()...)
+	if got := latestWindows(limits, alphaKey); len(got) != 2 || got[0].UsedPercent != 42 {
+		t.Fatalf("latestWindows = %+v, want the newest snapshot's two windows", got)
+	}
+	if got := latestWindows(limits, betaKey); got != nil {
+		t.Fatalf("latestWindows of an agent without allowance = %+v, want nil", got)
+	}
+}
+
+// The head of the page, with the button that adds a provider, stays where it is while a long list
+// scrolls under it.
+func TestGlobalProvidersHeadStaysWhileTheListScrolls(t *testing.T) {
+	list := make([]agents.GlobalProvider, 0, 40)
+	for i := range 40 {
+		id := "relay-" + strconv.Itoa(i)
+		list = append(list, agents.GlobalProvider{ID: id, Name: id, BaseURL: "https://" + id + ".example.com/v1", Protocol: agents.WireProtocolResponses})
+	}
+	w, driver, _, _, _ := openGlobalProvidersWindow(t, i18n.English, false, list)
+	add := i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.addCustom")
+	head, row := hitNamed(t, driver, add).Bounds, hitNamed(t, driver, "Edit relay-0").Bounds
+	if err := driver.Scroll(gfx.ScrollEvent{X: row.X + row.Width/2, Y: row.Y + row.Height/2, DeltaY: 200}); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	if hasHit(driver, "Edit relay-0") {
+		t.Fatal("the list did not scroll: its first row is still in the window")
+	}
+	if after := hitNamed(t, driver, add).Bounds; after != head {
+		t.Fatalf("the button moved from %v to %v as the list scrolled", head, after)
+	}
+	clickNamed(t, driver, add)
+	if d := w.model.globalProviders.edit; !d.open || d.editingID != "" {
+		t.Fatal("the button did not open a new provider")
+	}
+}
+
+// An empty page has one pair of buttons, those of its empty state, and no search over nothing.
+func TestGlobalProvidersEmptyPageHasNoHead(t *testing.T) {
+	w, _, _, _ := newGlobalProvidersWindow(t, i18n.English, false, nil)
+	w.model.providers.view.Agents = nil
+	g := &w.model.globalProviders
+	if g.headShown(w.model) {
+		t.Fatal("the head shows over a page with no provider")
+	}
+	g.query = "relay"
+	if !g.headShown(w.model) {
+		t.Fatal("the head went with a search that is still typed")
+	}
+}
+
+// A click anywhere on a row's name opens its editor, and a right click offers to remove the
+// provider, one that is switched off too, asking first.
+func TestGlobalProviderRowOpensAndItsMenuRemoves(t *testing.T) {
+	w, driver, gp, _, _ := openGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+	m := w.model
+	clickNamed(t, driver, "Edit Lithe Relay")
+	settle(t, m)
+	if d := m.globalProviders.edit; !d.open || d.editingID != "lithe-relay" {
+		t.Fatalf("a click on the row opened %q", d.editingID)
+	}
+	m.closeGlobalProviderDialog()
+	m.globalProviders.disabledOpen = true
+	paint(t, driver)
+
+	hit := hitNamed(t, driver, "Edit Paused Relay")
+	if err := driver.ClickButton(hit.Bounds.X+hit.Bounds.Width/2, hit.Bounds.Y+hit.Bounds.Height/2, gfx.PointerButtonSecondary); err != nil {
+		t.Fatal(err)
+	}
+	paint(t, driver)
+	clickNamed(t, driver, i18n.Shared(i18n.English, "desktop.aiWindow.globalProviders.remove"))
+	if ask := m.globalProviders.confirmRemove; !ask.open || ask.id != "paused-relay" {
+		t.Fatalf("the menu asked about %+v", ask)
+	}
+	if len(gp.providers) != 3 {
+		t.Fatal("the provider went before the user confirmed")
+	}
+	m.confirmRemoveGlobalProvider()
+	settle(t, m)
+	if len(gp.providers) != 2 {
+		t.Fatalf("%d providers after removing one of three", len(gp.providers))
+	}
+}
+
+// A row shows the agents whose CLI uses the provider now, under the ID the agent keeps for a
+// provider that was renamed too.
+func TestGlobalProviderRowShowsTheAgentsThatUseIt(t *testing.T) {
+	w, driver, _, _, _ := openGlobalProvidersWindow(t, i18n.English, false, sampleGlobalProviders())
+	m := w.model
+	using := i18n.SharedFormat(i18n.English, "desktop.aiWindow.globalProviders.usedBy", map[string]string{"agent": "Alpha Agent"})
+	if hasHit(driver, using) {
+		t.Fatal("Alpha is shown on a provider it does not use")
+	}
+	for i := range m.providers.view.Agents {
+		if owner := &m.providers.view.Agents[i]; owner.Agent == alphaKey {
+			owner.Provider = &agents.CurrentProvider{ID: "old-relay"}
+			owner.GlobalEntries = map[string]string{"lithe-relay": "old-relay"}
+		}
+	}
+	paint(t, driver)
+	icon, row := hitNamed(t, driver, using).Bounds, hitNamed(t, driver, "Edit Lithe Relay").Bounds
+	if icon.Y < row.Y || icon.Y > row.Y+row.Height {
+		t.Fatalf("Alpha's icon at %v is not on the row at %v", icon, row)
+	}
+	if n := len(hitsOf(driver, using)); n != 1 {
+		t.Fatalf("Alpha is shown on %d rows", n)
+	}
+}
+
+// Fetching a provider's models says how the list differs from the one before it.
+func TestFetchedModelsSayWhatChanged(t *testing.T) {
+	models := func(ids ...string) []agents.GlobalModel {
+		var list []agents.GlobalModel
+		for _, id := range ids {
+			list = append(list, agents.GlobalModel{ID: id})
+		}
+		return list
+	}
+	w := &window{lang: i18n.English}
+	for _, test := range []struct {
+		name         string
+		before, next []agents.GlobalModel
+		want         string
+	}{
+		{"first fetch", nil, models("a", "b"), "Models listed: 2"},
+		{"same list in another order", models("a", "b"), models("b", "a"), "Models listed: 2 · Same as before"},
+		{"some new and one gone", models("a", "b"), models("b", "c", "d"), "Models listed: 3 · New: 2 · Gone: 1"},
+		{"an ID listed twice counts once", models("a"), models("a", "a"), "Models listed: 1 · Same as before"},
+		{"nothing listed any more", models("a"), nil, "Models listed: 0 · New: 0 · Gone: 1"},
+	} {
+		if got := w.modelsFetchedText(*compareModels(test.before, test.next)); got != test.want {
+			t.Errorf("%s: %q, want %q", test.name, got, test.want)
+		}
 	}
 }

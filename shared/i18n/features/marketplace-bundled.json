@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.marketplace.bundled",
+      "description": "Official plugin supplied with this desktop distribution.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.marketplace.installBundled",
+      "description": "Install the local version instead of downloading the remote release.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.marketplace.localInstallFailure",
+      "description": "Recovery guidance for a local package that failed verification or installation.",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.marketplace.bundledInstallHelp",
+      "description": "Review a verified local package without downloading it.",
+      "platforms": ["desktop"]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.marketplace.bundled": "Bundled",
+      "desktop.marketplace.installBundled": "Install bundled version",
+      "desktop.marketplace.localInstallFailure": "Could not verify or install the local package. Retry or open Diagnostics for details.",
+      "desktop.marketplace.bundledInstallHelp": "Verify the bundled package and review its permissions before installing. No download is needed."
+    },
+    "zh-CN": {
+      "desktop.marketplace.bundled": "随包提供",
+      "desktop.marketplace.installBundled": "安装随包版本",
+      "desktop.marketplace.localInstallFailure": "本地插件包校验或安装失败。请重试或打开诊断查看详情。",
+      "desktop.marketplace.bundledInstallHelp": "先校验随包插件并审查权限，确认后才会安装。无需下载。"
+    }
+  }
+}

@@ -2,13 +2,14 @@ package pluginmanager
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
@@ -71,11 +72,7 @@ func install(t *testing.T, root, id, version string) pluginpkg.Installed {
 // server for each of languages.
 func installServing(t *testing.T, root, id, version string, languages ...string) pluginpkg.Installed {
 	t.Helper()
-	servers := make([]map[string]string, len(languages))
-	for i, language := range languages {
-		servers[i] = map[string]string{"languageID": language}
-	}
-	manifest, err := json.Marshal(map[string]any{"languageServers": servers})
+	manifest, err := contractfixture.ServerManifest("dev.lithe.test."+id, version, languages...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,5 +415,38 @@ func TestUnreadableManifestServesNothing(t *testing.T) {
 	}
 	if !enabled(t, manager, "broken") || !enabled(t, manager, "complete") {
 		t.Fatal("an unreadable manifest changed another plugin's enablement")
+	}
+}
+
+func TestDeeplyNestedManifestKeepsItsInventoryRowAndCanBeUninstalled(t *testing.T) {
+	manager, _, _, root := newManager(t)
+	const id = "dev.lithe.test.deep"
+	installManifest(t, root, id, "1.0.0", strings.Repeat("[", 200)+strings.Repeat("]", 200))
+	entries, err := manager.Installed()
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("inventory lost rejected package: %v %v", entries, err)
+	}
+	if declared, err := entries[0].Contributions(); !errors.Is(err, ErrPackageRead) || declared.HasBackend || len(declared.LanguageServers) != 0 {
+		t.Fatalf("unexpected declaration: %+v %v", declared, err)
+	}
+	if err := uninstall(manager, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectedManifestDoesNotDisplaceAValidLanguageServer(t *testing.T) {
+	manager, _, _, root := newManager(t)
+	const id = "dev.lithe.test.refused"
+	installServing(t, root, "complete", "1.0.0", "fixture")
+	if _, err := manager.Enable("complete"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := contractfixture.ServerManifest(id, "1.0.0", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installManifest(t, root, id, "1.0.0", strings.Replace(string(data), "{", "{\"unexpected\":true,", 1))
+	if displaced, err := manager.Enable(id); err != nil || len(displaced) > 0 || !enabled(t, manager, "complete") {
+		t.Fatalf("invalid package displaced a valid provider: %+v, %v", displaced, err)
 	}
 }

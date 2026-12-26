@@ -568,3 +568,63 @@ func TestEditorDocCommentSettingsStayWithinCardAtMinimumWidth(t *testing.T) {
 		})
 	}
 }
+
+func TestBuiltinKeymapEditsResetToSelectedPreset(t *testing.T) {
+	var schemeWrites, legacyWrites int
+	w := newWindow(NewController(Options{
+		SetKeymapSchemes: func(core.KeymapSchemeResult) { schemeWrites++ },
+		SetKeymap:        func(shortcuts.Overrides) { legacyWrites++ },
+	}), Values{Language: "en"})
+	selectScheme := func(id string) {
+		t.Helper()
+		if !w.reduceScheme(core.KeymapSchemeRequest{Operation: "select", ID: id}) || !w.scheme.fixed {
+			t.Fatalf("select %s: %s", id, w.scheme.failure)
+		}
+	}
+	selectScheme("builtin:vscode")
+	action, _ := shortcuts.Find(shortcuts.Rename)
+	beforeWrites := schemeWrites
+	w.setKeymap(w.scheme.changes.WithDefaults(action.ID, nil, w.scheme.defaults))
+	if schemeWrites != beforeWrites+1 || legacyWrites != 0 {
+		t.Fatalf("setKeymap wrote schemeWrites=%d legacyWrites=%d, want +1 and 0", schemeWrites-beforeWrites, legacyWrites)
+	}
+	selectScheme("builtin:idea")
+	if got := w.sess.values.Keymap[action.ID]; len(got) != 1 || got[0] != "shift+f6" {
+		t.Fatalf("IDEA rename %v", got)
+	}
+	selectScheme("builtin:vscode")
+	if len(w.sess.values.Keymap.Effective(action)) != 0 {
+		t.Fatal("unbinding lost")
+	}
+	w.restoreKeymapAction(action)
+	if got := w.sess.values.Keymap[action.ID]; len(got) != 1 || got[0] != "f2" || w.scheme.changes.Changed(action.ID) {
+		t.Fatalf("reset rename %v", got)
+	}
+	w.setKeymap(nil)
+	if len(w.sess.values.Keymap[shortcuts.FindAction]) != 2 {
+		t.Fatal("reset all lost VS Code command palette")
+	}
+	if legacyWrites != 0 {
+		t.Fatalf("SetKeymap was called %d times while SetKeymapSchemes was set", legacyWrites)
+	}
+}
+
+func TestBuiltinKeymapSchemeControls(t *testing.T) {
+	w := newWindow(NewController(Options{}), Values{Language: "en"})
+	w.sess.page = pageKeymap
+	d := openWindow(t, w)
+	d.pump()
+	label := func(key string) string { return i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes."+key) }
+	for _, scheme := range []struct{ id, name string }{{"builtin:idea", "IDEA"}, {"builtin:vscode", "VS Code"}, {"default", label("default")}} {
+		d.click(label("scheme"))
+		d.pump()
+		d.click(scheme.name)
+		d.pump()
+		if got := w.sess.values.KeymapSchemes.Active; got != scheme.id {
+			t.Fatalf("selected %s, want %s", got, scheme.id)
+		}
+		if !d.hit(label("rename")).Disabled || !d.hit(label("delete")).Disabled || d.hit(label("saveAs")).Disabled {
+			t.Fatalf("unexpected scheme controls for %s", scheme.name)
+		}
+	}
+}

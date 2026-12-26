@@ -127,7 +127,7 @@ func TestWorkspaceBranchPopupUpdateProjectFastForwardsAllRepositories(t *testing
 	lang := h.app.language()
 	updateLabel := i18n.Shared(lang, "desktop.branch.updateProject")
 	h.sendNamed(updateLabel)
-	h.awaitWithin(syncTimeout, "workspace update", func() bool { return !p.log.sync.busy })
+	h.awaitWithin(syncTimeout, "workspace update", func() bool { return !p.log.sync.active() })
 	h.settle()
 
 	if got := strings.TrimSpace(gitRun(t, alpha, "rev-parse", "HEAD")); got != wantAlpha {
@@ -147,7 +147,7 @@ func TestWorkspaceBranchPopupUpdateProjectFastForwardsAllRepositories(t *testing
 	// Running Update Project again when everything is up to date reports up-to-date.
 	h.openCommonBranches()
 	h.sendNamed(updateLabel)
-	h.awaitWithin(syncTimeout, "workspace update up-to-date", func() bool { return !p.log.sync.busy })
+	h.awaitWithin(syncTimeout, "workspace update up-to-date", func() bool { return !p.log.sync.active() })
 	h.settle()
 	wantUpToDate := i18n.Shared(lang, "desktop.sync.workspaceUpToDate")
 	if h.app.notice != wantUpToDate {
@@ -178,7 +178,7 @@ func TestWorkspaceBranchPopupUpdateProjectReportsDivergedAndStillUpdatesOthers(t
 
 	lang := h.app.language()
 	h.sendNamed(i18n.Shared(lang, "desktop.branch.updateProject"))
-	h.awaitWithin(syncTimeout, "workspace update with diverged repo", func() bool { return !p.log.sync.busy })
+	h.awaitWithin(syncTimeout, "workspace update with diverged repo", func() bool { return !p.log.sync.active() })
 	h.settle()
 
 	if got := strings.TrimSpace(gitRun(t, alpha, "rev-parse", "HEAD")); got != wantAlpha {
@@ -224,7 +224,7 @@ func TestWorkspaceBranchPopupFetchAllFromSearch(t *testing.T) {
 		t.Fatalf("searching %q did not reveal Fetch action", fetchLabel)
 	}
 	h.sendNamed(fetchLabel)
-	h.awaitWithin(syncTimeout, "workspace fetch", func() bool { return !p.log.sync.busy })
+	h.awaitWithin(syncTimeout, "workspace fetch", func() bool { return !p.log.sync.active() })
 	h.settle()
 
 	for _, dir := range []string{alpha, beta} {

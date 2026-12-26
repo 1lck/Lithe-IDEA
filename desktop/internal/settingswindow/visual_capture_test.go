@@ -10,8 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/fileassociations"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
@@ -42,24 +45,37 @@ func TestVisualSettings(t *testing.T) {
 	pages := []struct {
 		id   string
 		page pageID
+		// tab is the key of the tab the General and Editor pages are opened on; empty keeps
+		// the first tab, which is the one a page opens on.
+		tab string
 	}{
-		{"20-settings-general", pageGeneral}, {"22-settings-editor", pageEditor},
-		{"23-settings-keymap", pageKeymap}, {"24-settings-network", pageNetwork},
-		{"25-settings-process", pageProcessTermination}, {"26-settings-version-control", pageVersionControl}, {"26-settings-git", pageGit}, {"26-settings-git-console", pageGit},
-		{"27-settings-terminal", pageTerminal}, {"28-plugins-installed", pagePlugins},
-		{"29-marketplace-empty", pagePlugins}, {"29-marketplace-recommendations", pagePlugins},
-		{"32-settings-build", pageBuild}, {"32-settings-build-kind", pageBuild}, {"34-settings-debuggers", pageDebuggers},
-		{"34-settings-debuggers-pattern-hover", pageDebuggers}, {"34-settings-debuggers-feature-hover", pageDebuggers},
-		{"33-settings-toolchains", pageToolchains}, {"m44-toolchain-directory-menu", pageToolchains}, {"m45-toolchain-custom-directory", pageToolchains},
-		{"m47-toolchain-project-untrusted", pageToolchains}, {"m48-toolchain-project-trusted", pageToolchains}, {"m49-toolchain-project-trust-click", pageToolchains},
-		{"m50-toolchain-project-trust-tip", pageToolchains},
-		{"m51-toolchain-provider-installation", pageToolchains},
-		{"fonts", pageFonts},
-		{"21-settings-language-popup", pageGeneral}, {"30-settings-history", pageGeneral}, {"m46-history-default-rules-help", pageGeneral}, {"35-settings-search", pageEditor},
-		{"m35-editor-tab-layout", pageEditor}, {"m25-project-open-mode", pageGeneral}, {"m29-editor-font-menu", pageFonts}, {"m38-plugin-management-menu", pagePlugins}, {"m42-plugin-auto-update-on", pagePlugins},
-		{"m39-proxy-mode-menu", pageNetwork}, {"m40-process-run-policy", pageProcessTermination},
-		{"m41-process-terminal-policy", pageProcessTermination}, {"m43-process-orphan-policy", pageProcessTermination},
-		{"36-settings-about", pageAbout}, {"36-settings-about-projects", pageAbout},
+		{"20-settings-general", pageGeneral, ""}, {"22-settings-editor", pageEditor, ""},
+		{"20-settings-general-tab-appearance-theme", pageGeneral, "desktop.settings.tabs.appearanceTheme"},
+		{"20-settings-general-tab-workbench", pageGeneral, "desktop.settings.tabs.workbench"},
+		{"20-settings-general-tab-markdown", pageGeneral, "desktop.settings.tabs.markdown"},
+		{"20-settings-general-tab-local-history", pageGeneral, "desktop.settings.tabs.localHistory"},
+		{"20-settings-general-tab-cli-files", pageGeneral, "desktop.settings.tabs.cliAndFiles"},
+		{"22-settings-editor-tab-display", pageEditor, "desktop.settings.tabs.display"},
+		{"22-settings-editor-tab-code", pageEditor, "desktop.settings.tabs.code"},
+		{"22-settings-editor-tab-tabs", pageEditor, "desktop.settings.tabs.tabs"},
+		{"23-settings-keymap", pageKeymap, ""}, {"24-settings-network", pageNetwork, ""},
+		{"25-settings-process", pageProcessTermination, ""}, {"26-settings-version-control", pageVersionControl, ""}, {"26-settings-git", pageGit, ""}, {"26-settings-git-console", pageGit, ""},
+		{"27-settings-terminal", pageTerminal, ""}, {"28-plugins-installed", pagePlugins, ""},
+		{"29-marketplace-empty", pagePlugins, ""}, {"29-marketplace-recommendations", pagePlugins, ""},
+		{"32-settings-build", pageBuild, ""}, {"32-settings-build-kind", pageBuild, ""}, {"34-settings-debuggers", pageDebuggers, ""},
+		{"34-settings-debuggers-pattern-hover", pageDebuggers, ""}, {"34-settings-debuggers-feature-hover", pageDebuggers, ""},
+		{"33-settings-toolchains", pageToolchains, ""}, {"m44-toolchain-directory-menu", pageToolchains, ""}, {"m45-toolchain-custom-directory", pageToolchains, ""},
+		{"m47-toolchain-project-untrusted", pageToolchains, ""}, {"m48-toolchain-project-trusted", pageToolchains, ""}, {"m49-toolchain-project-trust-click", pageToolchains, ""},
+		{"m50-toolchain-project-trust-tip", pageToolchains, ""},
+		{"m51-toolchain-provider-installation", pageToolchains, ""},
+		{"fonts", pageFonts, ""},
+		{"21-settings-language-popup", pageGeneral, ""}, {"30-settings-history", pageGeneral, "desktop.settings.tabs.localHistory"},
+		{"m46-history-default-rules-help", pageGeneral, "desktop.settings.tabs.localHistory"}, {"35-settings-search", pageEditor, ""},
+		{"m35-editor-tab-layout", pageEditor, "desktop.settings.tabs.tabs"}, {"m25-project-open-mode", pageGeneral, "desktop.settings.tabs.workbench"},
+		{"m29-editor-font-menu", pageFonts, ""}, {"m38-plugin-management-menu", pagePlugins, ""}, {"m42-plugin-auto-update-on", pagePlugins, ""},
+		{"m39-proxy-mode-menu", pageNetwork, ""}, {"m40-process-run-policy", pageProcessTermination, ""},
+		{"m41-process-terminal-policy", pageProcessTermination, ""}, {"m43-process-orphan-policy", pageProcessTermination, ""},
+		{"36-settings-about", pageAbout, ""}, {"36-settings-about-projects", pageAbout, ""},
 	}
 	for _, theme := range []string{"dark", "light"} {
 		for _, scenario := range pages {
@@ -69,13 +85,17 @@ func TestVisualSettings(t *testing.T) {
 					SystemLanguage: language, Version: "0.7.0",
 					InstalledPlugins: func() []PluginFacts {
 						return []PluginFacts{
-							{ID: "dev.lithe.editor-shortcut-import", Name: "Editor Shortcut Import", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
-							{ID: "dev.lithe.java", Name: "Java Support", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
+							{ID: "dev.lithe.test.shortcut-import", Name: "Shortcut Import", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
+							{ID: "dev.lithe.test.demo-language", Name: "Demo Language", Vendor: "Lithe", Version: "1.0.0", Source: PluginSourceMarketplace},
 						}
 					},
 					PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} }, SystemDark: func() bool { return theme == "dark" },
 					SetNetwork: func(NetworkSettings, *string) {}, SetLocalHistory: func(LocalHistorySettings) {},
 					StopTime: func() (StopTime, bool) { return StopTime{Default: 5, Min: 1, Max: 30}, true },
+					TerminalProviders: func(context.Context) ([]TerminalProviderInfo, error) {
+						return []TerminalProviderInfo{testTerminalProvider()}, nil
+					},
+					OpenTerminalSettings: openTestTerminalSettings,
 					TerminalShells: func() ([]localshell.Choice, string) {
 						return []localshell.Choice{{Name: "zsh", Path: "/bin/zsh", Default: true}, {Name: "bash", Path: "/bin/bash"}}, "/bin/zsh"
 					},
@@ -85,8 +105,6 @@ func TestVisualSettings(t *testing.T) {
 						return UpdateStatus{Configured: true, Installed: buildinfo.ChannelStable, Channel: buildinfo.ChannelStable}
 					},
 					Toolchains: visualToolchainLoader(scenario.id),
-					// Every build can sign in to GitHub; no account is connected yet.
-					GitHub: &GitHubAccount{Snapshot: func() GitHubState { return GitHubState{Available: true} }},
 					// Two installed debuggers take stepping filters; one keeps the user's own.
 					SteppingAdapters: func(context.Context) ([]SteppingAdapter, error) {
 						return []SteppingAdapter{
@@ -99,11 +117,34 @@ func TestVisualSettings(t *testing.T) {
 					},
 					SetSteppingFilters: func(string, *core.DebugSteppingFilters) {},
 				}
-				if scenario.id == "20-settings-general" {
+				if scenario.id == "20-settings-general" || scenario.id == "20-settings-general-tab-appearance-theme" {
 					opts.WorkbenchBackground = func(i18n.Language) WorkbenchBackground {
 						return WorkbenchBackground{Set: true, Status: "fixture.png", Strength: "subtle",
 							Image: gfx.Bitmap{Width: 1, Height: 1, Stride: 4, ID: 1 << 62, Pix: []byte{72, 116, 158, 255}}}
 					}
+					// The appearance and theme cards read the resolved publication, as the
+					// workbench hands it to the settings window.
+					catalog, err := core.NewClient().ResolveTheme(context.Background(), core.ThemeInput{Mode: theme, SystemDark: theme == "dark"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					pub := &appearance.Publication{Catalog: catalog}
+					if pub.Light, err = appearance.Compile(catalog.Light); err != nil {
+						t.Fatal(err)
+					}
+					if pub.Dark, err = appearance.Compile(catalog.Dark); err != nil {
+						t.Fatal(err)
+					}
+					opts.Themes = func() *appearance.Publication { return pub }
+					opts.EditTheme = func(appearance.Edit) {}
+				}
+				if scenario.id == "20-settings-general-tab-cli-files" {
+					// The two cards of that tab are offered only when the client hands the
+					// page their managers, as the application always does. Both read only.
+					manager := cli.New()
+					manager.Directory = filepath.Join(t.TempDir(), "bin")
+					opts.CLI = manager
+					opts.FileAssociations = fileassociations.New()
 				}
 				opts.SetAutoUpdatePlugins = func(bool) {}
 				values := Values{Theme: theme, Language: language.Code(), TerminalScrollback: 2000, AutoUpdatePlugins: scenario.id == "m42-plugin-auto-update-on"}
@@ -134,6 +175,9 @@ func TestVisualSettings(t *testing.T) {
 				}
 				w := newWindow(NewController(opts), values)
 				w.sess.page = scenario.page
+				if scenario.page == pageTerminal {
+					w.sess.show(pageTerminal)
+				}
 				if scenario.id == "29-marketplace-recommendations" && (w.pluginTab != pluginTabMarketplace || w.marketQuery != "") {
 					t.Fatal("recommendations must open the unfiltered Marketplace")
 				}
@@ -152,7 +196,7 @@ func TestVisualSettings(t *testing.T) {
 				d := &windowDriver{t: t, w: w, driver: session.Driver()}
 				switch scenario.page {
 				case pageTerminal:
-					d.until("shell choices", func() bool { return w.terminal.loaded })
+					d.terminalSession()
 				case pageToolchains:
 					d.until("toolchain facts", func() bool { return w.toolchains.current().loaded })
 				case pageBuild:
@@ -167,6 +211,18 @@ func TestVisualSettings(t *testing.T) {
 					d.until("font families", func() bool { return w.fonts.loaded })
 				}
 				text := func(key string) string { return i18n.Shared(language, key) }
+				if scenario.tab != "" {
+					// The General and Editor pages group their cards under the tabs that head
+					// them; the scene is of the tab named.
+					d.click(text(scenario.tab))
+					d.pump()
+				}
+				if scenario.id == "20-settings-general-tab-cli-files" {
+					d.until("the shell registration and the file associations", func() bool {
+						return w.cli.request == nil && w.associations.request == nil
+					})
+					d.pump()
+				}
 				switch scenario.id {
 				case "34-settings-debuggers-pattern-hover", "34-settings-debuggers-feature-hover":
 					d.pump()
@@ -201,15 +257,10 @@ func TestVisualSettings(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "30-settings-history":
-					if err := d.driver.Scroll(gfx.ScrollEvent{X: 700, Y: 500, DeltaY: 500, Viewport: gfx.Size{Width: 900, Height: 700}}); err != nil {
-						t.Fatal(err)
-					}
+					// The local history card is the whole of its tab.
 				case "m46-history-default-rules-help":
 					// The ⓘ on the wildcard list's row explains the default rules: the folders
 					// hidden from the tree, which deleting a line does not record.
-					if err := d.driver.Scroll(gfx.ScrollEvent{X: 700, Y: 500, DeltaY: 500, Viewport: gfx.Size{Width: 900, Height: 700}}); err != nil {
-						t.Fatal(err)
-					}
 					d.pump()
 					help := text("desktop.settings.localHistory.wildcardHelp") + " " + text("desktop.settings.localHistory.builtInsHelp")
 					info := d.hintHit(help).Bounds

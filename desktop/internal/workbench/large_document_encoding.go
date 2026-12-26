@@ -32,7 +32,7 @@ import (
 //
 // Core's commands take and give their bytes as JSON, which is some megabytes a second on one
 // processor. The segments are independent once the encoding is known, so they are decoded and
-// encoded on as many goroutines as there are processors and taken in their order (inOrder).
+// encoded in a bounded window and taken in their order (inOrder).
 //
 // The bytes of such a file are not the editor's text, and they are not kept: a second copy of
 // a gigabyte. What a guarded save and the check for a change on disk compare the file with is
@@ -43,6 +43,10 @@ import (
 const (
 	// largeSegmentBytes is about how long a segment is, the line that ends it included.
 	largeSegmentBytes = 1 << 20
+	// Limit concurrent JSON requests even on machines with many processors. A normal
+	// segment can include the tail of the preceding read. Longer ones run alone.
+	largeCodecWorkers = 10
+	largeBufferBytes  = largeSegmentBytes + documentio.StreamPart
 	// largeLineBytes is the longest line of a file in another encoding: a segment cannot end
 	// inside a line, and Core takes no more than this at once.
 	largeLineBytes = 32 << 20
@@ -131,46 +135,85 @@ func decodeLargeDocument(ctx context.Context, kernel editorKernel, path string, 
 	first := true
 	// settled says Core has decoded a segment, and so named the encoding of the others.
 	settled := false
+	// Only the reader touches spare. Each worker returns its input with its result;
+	// it cannot be overwritten while Core is still reading it.
+	var spare [][]byte
 	type decodedSegment struct {
-		text  string
-		lossy bool
+		text        string
+		lossy       bool
+		interiorBOM bool
+		input       []byte
 	}
 	segments := inOrder[decodedSegment]{take: func(segment decodedSegment) error {
+		if segment.input != nil {
+			spare = append(spare, segment.input[:0])
+		}
 		if segment.lossy {
 			if !chosen {
 				return errUnsupportedEncoding
 			}
 			read.lossy = true
 		}
+		// Core treats every request as a whole file. A mark it consumed away from
+		// file offset zero belongs to the text. Append separately to avoid a copy.
+		if segment.interiorBOM {
+			builder.Append("\ufeff")
+		}
 		builder.Append(segment.text)
 		return nil
 	}}
-	// take decodes one segment into the rope. It keeps no part of segment.
-	take := func(segment []byte) error {
-		start := first
-		first = false
-		if len(segment) == 0 {
+	// Drop a long line's backing array instead of retaining it until EOF.
+	keepSuffix := func(buffer, rest []byte) []byte {
+		if cap(buffer) > largeBufferBytes {
+			return bytes.Clone(rest)
+		}
+		return buffer[:copy(buffer, rest)]
+	}
+	// take consumes a prefix of pending. Transfer the buffer to asynchronous Core
+	// jobs; only the suffix after the last line break moves to the next buffer.
+	take := func(n int) error {
+		if n == 0 {
 			return nil
 		}
-		if !isUTF16(read.encoding) && isASCII(segment) && bytes.IndexByte(segment, 0) < 0 {
-			// The same bytes in every encoding that holds ASCII, so they say nothing of which
-			// it is: the first segment that holds something else is what Core detects it from.
-			// UTF-16 not detected yet has zero bytes. Core still says whether they are text.
+		segment, rest := pending[:n], pending[n:]
+		start := first
+		first = false
+		// After Core identifies UTF-8, valid continuation segments are already text.
+		// Explicitly chosen invalid input must still go through Core for lossy decoding.
+		id := read.encoding
+		plain := settled && (id == "utf-8-bom" || id == "utf-8") && (!chosen || utf8.Valid(segment))
+		if plain || !isUTF16(id) && isASCII(segment) && bytes.IndexByte(segment, 0) < 0 {
+			// ASCII alone says nothing about the encoding. Core still checks for controls.
 			text := string(segment)
+			pending = keepSuffix(pending, rest)
 			return segments.add(func() (decodedSegment, error) {
 				return decodedSegment{text: text}, classifyDocumentPart(text)
 			})
 		}
-		if settled {
-			data, id := bytes.Clone(segment), read.encoding
-			return segments.add(func() (decodedSegment, error) {
-				decoded, err := kernel.DecodeFileBytes(ctx, data, id)
-				return decodedSegment{text: decoded.Text, lossy: decoded.Lossy}, err
-			})
+		if settled && cap(pending) <= largeBufferBytes {
+			if err := segments.add(func() (decodedSegment, error) {
+				decoded, err := kernel.DecodeFileBytes(ctx, segment, id)
+				return decodedSegment{text: decoded.Text, lossy: decoded.Lossy, input: segment, interiorBOM: decoded.HasBOM}, err
+			}); err != nil {
+				return err
+			}
+			pending = nil
+			if last := len(spare) - 1; last >= 0 {
+				pending, spare = spare[last], spare[:last]
+			} else if len(rest) > 0 {
+				pending = make([]byte, 0, largeBufferBytes)
+			}
+			pending = append(pending, rest...)
+			return nil
 		}
 		// The first segment Core decodes says which encoding the file is in, and whether a byte
 		// order mark leads it; the ones after it are decoded in that encoding.
-		decoded, err := kernel.DecodeFileBytes(ctx, segment, read.encoding)
+		// Preserve the order of earlier ASCII segments and keep oversized requests
+		// out of the parallel window.
+		if err := segments.finish(false); err != nil {
+			return err
+		}
+		decoded, err := kernel.DecodeFileBytes(ctx, segment, id)
 		if err != nil {
 			return err
 		}
@@ -179,9 +222,8 @@ func decodeLargeDocument(ctx context.Context, kernel editorKernel, path string, 
 		if start {
 			read.hasBOM = decoded.HasBOM
 		}
-		return segments.add(func() (decodedSegment, error) {
-			return decodedSegment{text: decoded.Text, lossy: decoded.Lossy}, nil
-		})
+		pending = keepSuffix(pending, rest)
+		return segments.take(decodedSegment{text: decoded.Text, lossy: decoded.Lossy, interiorBOM: !start && decoded.HasBOM})
 	}
 	size, err := documentio.ReadStream(ctx, path, limit, func(part []byte) error {
 		sum.Write(part)
@@ -194,15 +236,14 @@ func decodeLargeDocument(ctx context.Context, kernel editorKernel, path string, 
 				}
 				break
 			}
-			if err := take(pending[:cut]); err != nil {
+			if err := take(cut); err != nil {
 				return err
 			}
-			pending = pending[:copy(pending, pending[cut:])]
 		}
 		return nil
 	})
 	if err == nil {
-		err = take(pending)
+		err = take(len(pending))
 	}
 	// Every segment handed over is finished before the answer, also when the read stopped.
 	if finishErr := segments.finish(err != nil); err == nil {
@@ -300,10 +341,24 @@ func (e *encodedRope) WriteTo(w io.Writer) (int64, error) {
 		if n == 0 && !first {
 			return nil
 		}
-		text, leads := string(segment[:n]), first
+		bom := e.bom && first
 		first = false
+		var err error
+		if !bom && !isUTF16(e.encoding) && (e.encoding == "utf-8" || e.encoding == "utf-8-bom" || isASCII(segment[:n])) {
+			// These bytes already have their disk representation. Drain earlier jobs
+			// before writing directly from the reusable buffer, including to the hash.
+			if err = encoded.finish(false); err == nil {
+				err = encoded.take(segment[:n])
+			}
+		} else {
+			text := string(segment[:n])
+			err = encoded.add(func() ([]byte, error) {
+				result, err := e.kernel.EncodeFileText(e.ctx, text, e.encoding, &bom)
+				return result.Bytes, err
+			})
+		}
 		segment = segment[:copy(segment, segment[n:])]
-		return encoded.add(func() ([]byte, error) { return e.encode(text, leads) })
+		return err
 	}
 	var err error
 	e.text.Chunks(0, e.text.Len(), func(chunk string) bool {
@@ -340,18 +395,7 @@ func (e *encodedRope) WriteTo(w io.Writer) (int64, error) {
 	return total, nil
 }
 
-// encode is the bytes of text, which is the first of the document when first says so: the
-// byte order mark leads that one only.
-func (e *encodedRope) encode(text string, first bool) ([]byte, error) {
-	bom := e.bom && first
-	if !bom && !isUTF16(e.encoding) && (e.encoding == "utf-8" || isASCII([]byte(text))) {
-		return []byte(text), nil
-	}
-	encoded, err := e.kernel.EncodeFileText(e.ctx, text, e.encoding, &bom)
-	return encoded.Bytes, err
-}
-
-// inOrder runs jobs on other goroutines, as many at once as there are processors, and gives
+// inOrder runs a bounded window of jobs on other goroutines and gives
 // what they return to take in the order the jobs were added, on the goroutine that adds them.
 // It stops at the first failure, of a job or of take, in that order.
 type inOrder[T any] struct {
@@ -364,9 +408,9 @@ type orderedResult[T any] struct {
 	err   error
 }
 
-// add starts job, after waiting for the oldest when as many run as there are processors.
+// add starts job after waiting for the oldest when the window is full.
 func (o *inOrder[T]) add(job func() (T, error)) error {
-	if len(o.running) >= runtime.GOMAXPROCS(0) {
+	if len(o.running) >= min(runtime.GOMAXPROCS(0), largeCodecWorkers) {
 		if err := o.next(); err != nil {
 			return err
 		}

@@ -4,7 +4,6 @@ import (
 	"math"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -122,127 +121,8 @@ func TestContrastRatioAndRelativeLuminance(t *testing.T) {
 	}
 }
 
-func TestRGB8BrightenWithAlphaAndTermColor(t *testing.T) {
+func TestRGB8ClampsAndRounds(t *testing.T) {
 	if got := rgb8(gfx.Color{Red: -0.2, Green: 0.5, Blue: 1.4, Alpha: 1}); got != ([3]uint8{0, 128, 255}) {
 		t.Fatalf("rgb8 clamped/rounded = %v, want [0 128 255]", got)
-	}
-	scaled := withAlpha(gfx.Color{Red: 0.2, Green: 0.4, Blue: 0.6, Alpha: 0.5}, 0.4)
-	if math.Abs(float64(scaled.Alpha)-0.2) > 1e-6 || scaled.Red != 0.2 {
-		t.Fatalf("withAlpha = %+v, want Alpha=0.2 and unchanged RGB", scaled)
-	}
-
-	for i := range uint8(8) {
-		if got := brighten(term.Indexed(i)); got != term.Indexed(i+8) {
-			t.Errorf("brighten(Indexed(%d)) = %v, want Indexed(%d)", i, got, i+8)
-		}
-	}
-	for _, untouched := range []term.Color{term.Indexed(8), term.Indexed(196), term.RGB(10, 20, 30), term.Color(0)} {
-		if got := brighten(untouched); got != untouched {
-			t.Errorf("brighten(%v) = %v, want unchanged", untouched, got)
-		}
-	}
-
-	var native [16]NativeColor
-	native[1] = NativeColor{RGB: [3]uint8{250, 90, 90}, Set: true}
-	pal := newPalette(Look{Dark: true, Background: gfx.RGB(0, 0, 0), Native: &native}, 1)
-	fallback := gfx.RGB(12, 34, 56)
-	if got := pal.termColor(term.Color(0), fallback); got != fallback {
-		t.Errorf("DefaultColor = %+v, want fallback %+v", got, fallback)
-	}
-	if got := pal.termColor(term.Indexed(1), fallback); got != gfx.RGB(250, 90, 90) {
-		t.Errorf("Indexed(1) = %+v, want native RGB(250,90,90)", got)
-	}
-	// 256-color cube index 196 = (5, 0, 0) -> (255, 0, 0) is independent of native[0..15].
-	if got := pal.termColor(term.Indexed(196), fallback); got != gfx.RGB(255, 0, 0) {
-		t.Errorf("Indexed(196) = %+v, want RGB(255,0,0)", got)
-	}
-	if got := pal.termColor(term.RGB(1, 2, 3), fallback); got != gfx.RGB(1, 2, 3) {
-		t.Errorf("TrueColor = %+v, want RGB(1,2,3)", got)
-	}
-}
-
-func TestViewPaintAppliesNativePaletteCachesEpochAndUpdatesOnThemeSwitch(t *testing.T) {
-	brightCoral := [3]uint8{255, 140, 120} // passes on black (~9.27), fails on white (~2.26)
-	darkTeal := [3]uint8{0, 115, 120}      // fails on black (~3.72), passes on white (~5.64)
-	brightSky := [3]uint8{110, 190, 255}   // passes on black (~10.47), fails on white (~2.01)
-	var native [16]NativeColor
-	native[1] = NativeColor{RGB: brightCoral, Set: true}
-	native[2] = NativeColor{RGB: darkTeal, Set: true}
-	native[12] = NativeColor{RGB: brightSky, Set: true}
-
-	rig := newFontRig(t)
-	var replies []string
-	rig.view.screen.SetReply(func(b []byte) { replies = append(replies, string(b)) })
-	rig.print("\x1b[31mRED\r\n\x1b[32mGRN\r\n\x1b[1;34mBLU\x1b[0m")
-
-	darkLook := Look{
-		Dark:       true,
-		Background: gfx.RGB(0, 0, 0),
-		Foreground: gfx.RGB(240, 240, 240),
-		Cursor:     gfx.RGB(255, 0, 0),
-		Selection:  gfx.RGB(0, 0, 255),
-		Native:     &native,
-	}
-	rig.canvas.Reset()
-	rig.view.Paint(rig.canvas, fontTestArea, darkLook)
-
-	rgbGfx := func(c [3]uint8) gfx.Color { return gfx.RGB(c[0], c[1], c[2]) }
-	assertLineColor := func(text string, want gfx.Color) {
-		t.Helper()
-		runs := rig.canvas.TextRuns(labelOf(t, rig.canvas, text))
-		if len(runs) != 1 {
-			t.Fatalf("%q runs = %d, want 1", text, len(runs))
-		}
-		if runs[0].Color != want {
-			t.Fatalf("%q color = %+v, want %+v", text, runs[0].Color, want)
-		}
-	}
-
-	assertLineColor("RED", rgbGfx(brightCoral))
-	assertLineColor("GRN", rgbGfx(darkANSI[2]))
-	assertLineColor("BLU", rgbGfx(brightSky))
-
-	epochAfterDark := rig.view.pal.epoch
-	buildsAfterDark := rig.view.cache.builds
-
-	// Repainting with the same Look and Native pointer keeps epoch and avoids rebuilding rows.
-	rig.canvas.Reset()
-	rig.view.Paint(rig.canvas, fontTestArea, darkLook)
-	if rig.view.pal.epoch != epochAfterDark || rig.view.cache.builds != buildsAfterDark {
-		t.Fatalf("unchanged Look rebuilt palette/rows: epoch %d->%d, builds %d->%d",
-			epochAfterDark, rig.view.pal.epoch, buildsAfterDark, rig.view.cache.builds)
-	}
-
-	// Switching to a light Look with the same Native pointer starts a new epoch, flips
-	// contrast adoption/fallback, rebuilds rows, and updates OSC 10/11 default colors.
-	lightLook := Look{
-		Dark:       false,
-		Background: gfx.Color{},
-		Solid:      gfx.RGB(255, 255, 255),
-		Foreground: gfx.RGB(30, 31, 34),
-		Cursor:     gfx.RGB(46, 110, 201),
-		Selection:  gfx.RGB(176, 209, 250),
-		Native:     &native,
-	}
-	rig.canvas.Reset()
-	rig.view.Paint(rig.canvas, fontTestArea, lightLook)
-	if rig.view.pal.epoch != epochAfterDark+1 {
-		t.Fatalf("epoch after theme switch = %d, want %d", rig.view.pal.epoch, epochAfterDark+1)
-	}
-	if rig.view.cache.builds <= buildsAfterDark {
-		t.Fatalf("cache builds after theme switch = %d, want > %d", rig.view.cache.builds, buildsAfterDark)
-	}
-
-	assertLineColor("RED", rgbGfx(lightANSI[1]))
-	assertLineColor("GRN", rgbGfx(darkTeal))
-	assertLineColor("BLU", rgbGfx(lightANSI[12]))
-
-	rig.print("\x1b]10;?\x07\x1b]11;?\x07")
-	wantReplies := []string{
-		"\x1b]10;rgb:1e1e/1f1f/2222\x1b\\",
-		"\x1b]11;rgb:ffff/ffff/ffff\x1b\\",
-	}
-	if len(replies) != len(wantReplies) || replies[0] != wantReplies[0] || replies[1] != wantReplies[1] {
-		t.Fatalf("OSC 10/11 replies = %q, want %q", replies, wantReplies)
 	}
 }

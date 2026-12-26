@@ -193,3 +193,44 @@ func TestBranchNamePreviewCleansAndValidates(t *testing.T) {
 		t.Fatalf("initial name from origin/topic = %+v, %v; want topic", preview, err)
 	}
 }
+
+func TestSmartCheckoutRestoreConflictPreservesBranchAndStash(t *testing.T) {
+	repo := committedRepository(t)
+	client := NewClient()
+	ctx := testContext(t)
+
+	runGit(t, repo, "switch", "-c", "other")
+	writeFile(t, filepath.Join(repo, "base.txt"), "other line\n")
+	runGit(t, repo, "commit", "-am", "other")
+	runGit(t, repo, "switch", "main")
+	writeFile(t, filepath.Join(repo, "base.txt"), "local line\n")
+
+	err := client.GitCheckout(ctx, repo, localBranch("other"), CheckoutSmart)
+	if err == nil {
+		t.Fatal("GitCheckout(smart) on conflicting change succeeded, want restore conflict error")
+	}
+	requireCode(t, err, CodeProcessFailed)
+	if ref := StashRestoreReferenceOf(err); ref == "" {
+		t.Fatalf("StashRestoreReferenceOf(err) = %q, want kept stash reference", ref)
+	}
+	if conflicts := StashRestoreConflictsOf(err); !slices.Equal(conflicts, []string{"base.txt"}) {
+		t.Fatalf("StashRestoreConflictsOf(err) = %v, want [base.txt]", conflicts)
+	}
+	if current := runGit(t, repo, "branch", "--show-current"); current != "other" {
+		t.Fatalf("current branch after smart checkout conflict = %q, want other", current)
+	}
+	op, err := client.GitOperationState(ctx, repo)
+	if err != nil {
+		t.Fatalf("GitOperationState() error: %v", err)
+	}
+	if op.Kind != "" || !slices.Equal(op.ConflictedPaths, []string{"base.txt"}) {
+		t.Fatalf("operation state = %+v, want empty kind with base.txt conflicted", op)
+	}
+	stashes, err := client.GitStashes(ctx, repo)
+	if err != nil {
+		t.Fatalf("GitStashes() error: %v", err)
+	}
+	if len(stashes) == 0 {
+		t.Fatal("GitStashes() is empty after conflicting smart checkout restore, want kept stash")
+	}
+}

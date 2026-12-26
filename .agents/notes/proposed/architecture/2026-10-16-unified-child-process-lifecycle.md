@@ -318,7 +318,7 @@ kqueue 曾支持 `NOTE_TRACK`，可以自动跟踪子孙进程的 fork，但现�
 ## 适用范围
 
 - `desktop/internal/processledger/`
-- `desktop/internal/term/`
+- `desktop/internal/termview/session.go`
 - `desktop/internal/localshell/`
 - `desktop/internal/workbench/terminals.go`
 - `desktop/internal/settingswindow/`

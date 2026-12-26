@@ -101,6 +101,9 @@ func (w *window) toolchainsPage() {
 	}
 	language := w.marketLanguage()
 	t.ensureLoaded()
+	if t.scope == scopeProject && !t.noProject() {
+		t.consumerPrefs.ensureLoaded()
+	}
 	if t.filter == "changed" && t.drafts(t.scope) == 0 {
 		t.filter = "all"
 	}
@@ -249,7 +252,7 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 	}
 	busy := ""
 	switch {
-	case t.saving:
+	case t.saving || t.consumerPrefs.saving:
 		busy = i18n.Shared(language, "desktop.toolchains.saving")
 	case t.trusting:
 		busy = i18n.Shared(language, "desktop.toolchains.updatingTrust")
@@ -262,7 +265,7 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 	case t.inspecting:
 		busy = i18n.Shared(language, "desktop.toolchains.loading")
 	}
-	if !banner && !scope.snapshot.DiscoveryIncomplete && scope.failed == nil && t.failed == nil && t.view.failed == nil && busy == "" {
+	if !banner && !scope.snapshot.DiscoveryIncomplete && scope.failed == nil && t.failed == nil && t.view.failed == nil && t.consumerPrefs.readFailed == nil && t.consumerPrefs.failed == nil && busy == "" {
 		return
 	}
 	ui.Part("notices")
@@ -324,6 +327,32 @@ func (w *window) toolchainsNotices(language i18n.Language, scope *toolchainScope
 			w.box(boxErr, func(words gfx.Color) {
 				boxIcon(icons.CircleX, words)
 				boxText(message, words)
+			})
+		}
+		if t.consumerPrefs.readFailed != nil {
+			message := consumerPrefsFailureMessage(language, t.consumerPrefs.readFailed)
+			ui.Part("consumer-load-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("consumer-load-retry")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+					t.consumerPrefs.readFailed = nil
+					t.consumerPrefs.beginLoad()
+				}
+			})
+		}
+		if t.consumerPrefs.failed != nil {
+			message := consumerPrefsFailureMessage(language, t.consumerPrefs.failed)
+			ui.Part("consumer-save-failed")
+			w.box(boxErr, func(words gfx.Color) {
+				boxIcon(icons.CircleX, words)
+				boxText(message, words)
+				ui.Part("consumer-save-reload")
+				if w.button(buttonSmall, i18n.Shared(language, "desktop.toolchains.reload"), t.busy()) {
+					t.consumerPrefs.failed = nil
+					t.consumerPrefs.beginLoad()
+				}
 			})
 		}
 		if busy != "" {
@@ -756,6 +785,9 @@ func (w *window) toolchainDetail(language i18n.Language, scope *toolchainScope) 
 		} else {
 			ui.Part("choices")
 			w.toolchainChoices(language, scope, tool, current)
+			if scope.name == scopeProject {
+				w.toolchainConsumerOverrides(language, scope, tool, current)
+			}
 		}
 		ui.Row().Height(12).Shrink(0)
 		ui.Row().FillWidth().PadSides(10, 12, 0, 12).Children(func() {
@@ -1250,10 +1282,11 @@ func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, 
 	if t.inspectEffect == nil {
 		return
 	}
+	busy := t.busy()
 	ui.Row().FillWidth().MinWidth(0).PadX(8).PadY(6).Gap(6).Items(ui.Center).Children(func() {
 		if t.adding != tool.ID {
 			ui.Part("open")
-			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), t.saving) {
+			if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.addDirectory"), busy) {
 				t.adding = tool.ID
 			}
 			ui.Part("download")
@@ -1265,23 +1298,27 @@ func (w *window) toolchainAddRow(language i18n.Language, scope *toolchainScope, 
 		var field ui.Box
 		ui.Row().Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			ui.Part("field")
-			field = w.filterField(input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false)
+			field = w.editableField(input, directory, i18n.Shared(language, "desktop.buildSettings.addPlaceholder"), false, busy)
 		})
 		ui.Part("help")
 		w.infoButton(i18n.Shared(language, "desktop.buildSettings.addHelp"))
 		ui.Part("browse")
-		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), t.busy()) {
+		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), busy) {
 			// The native picker runs a modal message loop on Windows, so it must run after paint.
-			ui.After(func() { w.pickToolchainDirectory(tool.ID, input, directory) })
+			ui.After(func() {
+				if !t.busy() {
+					w.pickToolchainDirectory(tool.ID, input, directory)
+				}
+			})
 		}
 		home := strings.TrimSpace(*input)
 		ui.Part("check")
-		check := w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || t.busy())
-		if (check || field.Submitted()) && home != "" && !t.busy() {
+		check := w.button(buttonSmall, i18n.Shared(language, "desktop.buildSettings.checkAndUse"), home == "" || busy)
+		if (check || field.Submitted()) && home != "" && !busy {
 			t.beginInspect(tool.ID, home)
 		}
 		ui.Part("cancel")
-		if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), false) {
+		if w.button(buttonLinkSmall, i18n.Shared(language, "desktop.buildSettings.cancel"), busy) && !busy {
 			t.adding = ""
 		}
 	})

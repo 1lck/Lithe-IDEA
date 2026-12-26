@@ -35,15 +35,15 @@ type blockingGitIdentitySource struct {
 	releaseOnce sync.Once
 }
 
+// Callers must register t.Cleanup(src.Release) after opening the window driver so LIFO cleanup
+// unblocks any in-flight write before driver.Close waits for teardown.
 func newBlockingGitIdentitySource(t testing.TB, base *fakeGitIdentitySource) *blockingGitIdentitySource {
 	t.Helper()
-	src := &blockingGitIdentitySource{
+	return &blockingGitIdentitySource{
 		fakeGitIdentitySource: base,
 		started:               make(chan struct{}),
 		release:               make(chan struct{}),
 	}
-	t.Cleanup(src.Release)
-	return src
 }
 
 func (s *blockingGitIdentitySource) Release() {
@@ -113,6 +113,57 @@ func waitSettingsEffect(t testing.TB, d *windowDriver, what string, ready func()
 		}
 	}
 	d.pump()
+}
+
+// waitSettingsSignal waits for ch to receive or close while still pumping any window wakes.
+// Tests must use this instead of polling a channel inside waitSettingsEffect, because a goroutine
+// that closes ch without invalidating the window can otherwise miss the initial check and hang.
+func waitSettingsSignal(t testing.TB, d *windowDriver, what string, ch <-chan struct{}) {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	d.w.inv.Invalidate()
+	d.pump()
+	for {
+		select {
+		case <-ch:
+			d.w.inv.Invalidate()
+			d.pump()
+			return
+		case <-d.driver.Wakes():
+			d.pump()
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// waitSettingsValue waits for one value from ch while still pumping any window wakes.
+func waitSettingsValue[T any](t testing.TB, d *windowDriver, what string, ch <-chan T) T {
+	t.Helper()
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	d.w.inv.Invalidate()
+	d.pump()
+	for {
+		select {
+		case value, ok := <-ch:
+			if !ok {
+				var zero T
+				t.Fatalf("%s channel closed without a value", what)
+				return zero
+			}
+			d.w.inv.Invalidate()
+			d.pump()
+			return value
+		case <-d.driver.Wakes():
+			d.pump()
+		case <-deadline.C:
+			var zero T
+			t.Fatalf("timed out waiting for %s", what)
+			return zero
+		}
+	}
 }
 
 type blockingSearchPreferencesSource struct {
@@ -704,6 +755,8 @@ func TestGitIdentityDisabledFieldsRejectInputWhileBusy(t *testing.T) {
 	}), Values{Language: language.Code(), Theme: "dark"})
 	w.sess.page = pageGit
 	d := openWindow(t, w)
+	// Release blocking write before openWindow's driver.Close in LIFO order.
+	t.Cleanup(src.Release)
 	waitGitIdentity(t, d, func() bool { return w.gitIdentity.ready && !w.gitIdentity.busy })
 
 	nameLabel := i18n.Shared(language, "desktop.git.settings.identityName")

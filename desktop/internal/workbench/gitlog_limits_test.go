@@ -12,7 +12,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -763,7 +762,8 @@ func TestLogEndsAtItsLimitWithANoteThatOpensTheSettings(t *testing.T) {
 		t.Fatalf("%q opened the settings %d times, want once", g.AdjustLimit, n)
 	}
 
-	h.app.setGitLogLimits(10000, settingswindow.DefaultGitLogMergedLimit)
+	defaults := h.app.workbenchPreferences()
+	h.app.setGitLogLimits(10000, defaults.GitLogMergedLimit.Default)
 	h.settleUntil("the log read again", func() bool {
 		got := k.asked()
 		return !p.log.loading && got[len(got)-1] == 10000
@@ -771,12 +771,12 @@ func TestLogEndsAtItsLimitWithANoteThatOpensTheSettings(t *testing.T) {
 	if h.app.settings.GitLogLimit != 10000 || h.app.settings.GitLogMergedLimit != 0 {
 		t.Fatalf("stored limits %d and %d, want 10000 and the default as zero", h.app.settings.GitLogLimit, h.app.settings.GitLogMergedLimit)
 	}
-	h.app.setGitLogLimits(settingswindow.DefaultGitLogLimit, 30000)
+	h.app.setGitLogLimits(defaults.GitLogLimit.Default, 30000)
 	h.settle()
 	if h.app.settings.GitLogLimit != 0 || h.app.settings.GitLogMergedLimit != 30000 {
 		t.Fatalf("stored limits %d and %d, want the default as zero and 30000", h.app.settings.GitLogLimit, h.app.settings.GitLogMergedLimit)
 	}
-	if got := k.asked(); got[len(got)-1] != settingswindow.DefaultGitLogLimit {
-		t.Fatalf("the log of one repository read again with %d, want the default %d", got[len(got)-1], settingswindow.DefaultGitLogLimit)
+	if got := k.asked(); got[len(got)-1] != defaults.GitLogLimit.Default {
+		t.Fatalf("the log of one repository read again with %d, want the default %d", got[len(got)-1], defaults.GitLogLimit.Default)
 	}
 }

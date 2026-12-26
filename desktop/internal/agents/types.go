@@ -461,10 +461,11 @@ type ByteRange struct {
 
 // ListQuery is agentSessions.list's payload.
 type ListQuery struct {
-	Archived  string   `json:"archived,omitempty"` // hide, only, or include (default)
-	Agents    []string `json:"agents,omitempty"`
-	Cwd       string   `json:"cwd,omitempty"`
-	SessionID string   `json:"sessionID,omitempty"`
+	Archived   string   `json:"archived,omitempty"` // hide, only, or include (default)
+	Agents     []string `json:"agents,omitempty"`
+	Cwd        string   `json:"cwd,omitempty"`
+	SessionID  string   `json:"sessionID,omitempty"`
+	SessionIDs []string `json:"sessionIDs,omitempty"`
 	// CwdUnder keeps only sessions whose directory is one of these or lies under one of them.
 	CwdUnder      []string `json:"cwdUnder,omitempty"`
 	ActiveSinceMs int64    `json:"activeSinceMs,omitempty"`
@@ -643,10 +644,14 @@ type StatsQuery struct {
 	Overview         *UsageCalendar `json:"overview,omitempty"`
 	Agents           []string       `json:"agents,omitempty"`
 	SessionID        string         `json:"sessionID,omitempty"`
+	SessionIDs       []string       `json:"sessionIDs,omitempty"`
 	SinceMs          int64          `json:"sinceMs,omitempty"`
 	UntilMs          int64          `json:"untilMs,omitempty"`
 	GroupBy          string         `json:"groupBy"`
 	SplitBy          string         `json:"splitBy,omitempty"`
+	OrderBy          string         `json:"orderBy,omitempty"`
+	Offset           int            `json:"offset,omitempty"`
+	Limit            int            `json:"limit,omitempty"`
 	UTCOffsetSeconds int            `json:"utcOffsetSeconds"`
 	HourAnchorMs     int64          `json:"hourAnchorMs,omitempty"`
 	Models           []string       `json:"models,omitempty"`
@@ -718,13 +723,14 @@ type SessionTotals struct {
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
 // output speed, fastest first.
 type Stats struct {
-	Groups     []Summary       `json:"groups,omitempty"`
-	Series     []Summary       `json:"series,omitempty"`
-	Summaries  []Summary       `json:"summaries"`
-	Speeds     []SpeedRank     `json:"speeds,omitempty"`
-	Sessions   *SessionFigures `json:"sessions,omitempty"`
-	Messages   []MessageCount  `json:"messages,omitempty"`
-	RateLimits []RateSnapshot  `json:"rateLimits"`
+	Groups         []Summary       `json:"groups,omitempty"`
+	Series         []Summary       `json:"series,omitempty"`
+	Summaries      []Summary       `json:"summaries"`
+	TotalSummaries int             `json:"totalSummaries,omitempty"`
+	Speeds         []SpeedRank     `json:"speeds,omitempty"`
+	Sessions       *SessionFigures `json:"sessions,omitempty"`
+	Messages       []MessageCount  `json:"messages,omitempty"`
+	RateLimits     []RateSnapshot  `json:"rateLimits"`
 }
 
 // SpeedRank is one model's median output speed over the calls a stats query kept. LowerBound

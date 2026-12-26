@@ -346,7 +346,7 @@ func (w *workspace) scanRoot(root core.ToolchainDiscoveryRoot) (string, bool) {
 		}
 		return filepath.Clean(w.home), true
 	case "environment":
-		value := w.environment[root.Variable]
+		value := w.envValue(root.Variable)
 		if value == "" || !filepath.IsAbs(value) {
 			return "", false
 		}
@@ -358,6 +358,31 @@ func (w *workspace) scanRoot(root core.ToolchainDiscoveryRoot) (string, bool) {
 		return filepath.Clean(root.Path), true
 	}
 	return "", false
+}
+
+// envValue returns the captured value of name, folding letter case on
+// case-insensitive platforms (Windows) so toolchain discovery matches os.Getenv.
+func (w *workspace) envValue(name string) string {
+	return envLookup(w.environment, name, w.caseSensitive)
+}
+
+func envLookup(environment map[string]string, name string, caseSensitive bool) string {
+	if value, ok := environment[name]; ok {
+		return value
+	}
+	if caseSensitive || name == "" {
+		return ""
+	}
+	bestKey, bestValue := "", ""
+	for key, value := range environment {
+		if !strings.EqualFold(key, name) {
+			continue
+		}
+		if bestKey == "" || key < bestKey {
+			bestKey, bestValue = key, value
+		}
+	}
+	return bestValue
 }
 
 // expand walks one declared pattern. Each component is either literal or a

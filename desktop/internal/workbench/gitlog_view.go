@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -112,18 +113,17 @@ func (a *App) drawLogStripe(p *project) {
 			ui.After(func() { l.branchesHidden = true })
 		}
 		ui.Divider().Width(20)
-		if a.gitIconButton(g.NewBranch, icons.Plus, false, l.sync.busy) {
+		if a.gitIconButton(g.NewBranch, icons.Plus, false, false) {
 			from := l.currentReference()
 			if hasSelected {
 				from = selected
 			}
 			ui.After(func() {
-				a.branch.refs = l.refs
-				a.branch.repo = p.logBranchRepo()
+				a.adoptLogBranches(p)
 				a.beginCreate(p, from)
 			})
 		}
-		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || l.sync.busy) {
+		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || a.syncUpdating(p, p.logRepositoryRoot(), target.ShortName)) {
 			ui.After(func() { a.updateBranch(p, target, surfaceButton) })
 		}
 		if a.gitIconButton(g.DeleteBranch, icons.Trash2, false, a.branch.busy || !deletable) {
@@ -142,7 +142,7 @@ func (a *App) drawLogStripe(p *project) {
 		if a.gitIconButton(g.FindBranch, icons.Search, false, false) {
 			a.logView.focus = logRefSearchID
 		}
-		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, l.sync.busy) {
+		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, p.fetching()) {
 			ui.After(func() { a.fetchAll(p, surfaceButton) })
 		}
 		if a.gitIconButton(g.LocateBranch, icons.Locate, false, !hasSelected && l.current == "") {
@@ -160,7 +160,7 @@ func (a *App) drawLogStripe(p *project) {
 		a.drawBranchSettingsMenu(p, settings)
 		a.drawGitReviewMenu(p)
 		if a.gitIconButton(g.ExpandAll, icons.ChevronsUpDown, false, false) {
-			ui.After(func() { clear(l.collapsed) })
+			ui.After(func() { a.expandLogRefs(p) })
 		}
 		if a.gitIconButton(g.CollapseAll, icons.ChevronsDownUp, false, false) {
 			ui.After(func() { a.collapseLogRefs(p) })
@@ -168,9 +168,15 @@ func (a *App) drawLogStripe(p *project) {
 	})
 }
 
+func (a *App) expandLogRefs(p *project) {
+	clear(p.log.collapsed)
+	a.logView.invalidateRefRows()
+}
+
 // collapseLogRefs closes every section of the reference pane, and every repository's node in a
 // folder with several.
 func (a *App) collapseLogRefs(p *project) {
+	a.logView.invalidateRefRows()
 	l := &p.log
 	if p.workspaceMode() {
 		for _, repo := range p.workspaceRepositories() {
@@ -224,8 +230,13 @@ func (a *App) drawLogReferences(p *project) ui.Box {
 			}
 			ui.After(func() { a.chooseLogRef(p, r, query, clicked, mods) })
 		}
-		if query != "" && shown == 0 {
-			ui.Text(g.NoMatchingReferences).Muted().TextCenter().FillWidth().PadY(16)
+		if shown == 0 {
+			switch {
+			case query != "":
+				ui.Text(g.NoMatchingReferences).Muted().TextCenter().FillWidth().PadY(16)
+			case l.favoritesOnly:
+				ui.Text(i18n.Shared(a.language(), "desktop.branch.noFavorites")).Muted().TextCenter().FillWidth().PadY(16)
+			}
 		}
 	})
 }
@@ -236,16 +247,23 @@ func (a *App) drawLogReferences(p *project) ui.Box {
 // with its own sections (appendRepositoryLogRows). It returns how many references the pane lists.
 func (a *App) buildLogRefRows(p *project, query string) (shown int) {
 	l, v := &p.log, &a.logView
+	v.refsDrawn = true
+	key := a.logRefRowsKey(p, query)
+	if key == v.refKey {
+		return v.refShown
+	}
+	// A narrower query must not retain pointers to the previous projection.
+	clear(v.refItems)
 	rows := v.refItems[:0]
-	if query == "" {
+	if query == "" && !l.favoritesOnly {
 		rows = append(rows, logRefRow{kind: logRefHead, label: a.text.Git.HeadRow, key: "HEAD", short: "HEAD"})
 	}
 	if p.workspaceMode() {
 		rows, shown = a.appendRepositoryLogRows(rows, p, query)
 	} else {
-		rows, shown = a.appendLogSections(rows, p, "", "", &l.sections, 0, query)
+		rows, shown = a.appendLogSections(rows, p, "", "", p.logRepositoryRoot(), &l.sections, 0, query)
 	}
-	v.refItems = rows
+	v.refKey, v.refItems, v.refShown = key, rows, shown
 	return shown
 }
 
@@ -253,12 +271,14 @@ func (a *App) buildLogRefRows(p *project, query string) (shown int) {
 // prefix. foreign is the Core ID of a repository other than the one whose references the log reads
 // with its history, whose references then walk it on a click; empty for that one. It returns how
 // many references the sections list.
-func (a *App) appendLogSections(rows []logRefRow, p *project, prefix, foreign string, sections *[3]logSection, depth int, query string) ([]logRefRow, int) {
+func (a *App) appendLogSections(rows []logRefRow, p *project, prefix, foreign, repoRoot string, sections *[3]logSection, depth int, query string) ([]logRefRow, int) {
 	labels := [3]string{a.text.Git.LocalGroup, a.text.Git.RemoteGroup, a.text.Git.TagGroup}
 	kind := logRefReference
 	if foreign != "" {
 		kind = logRefForeign
 	}
+	org := a.branchOrganization(p, repoRoot)
+	favOnly := p.log.favoritesOnly
 	shown := 0
 	for i := range sections {
 		s := &sections[i]
@@ -266,25 +286,45 @@ func (a *App) appendLogSections(rows []logRefRow, p *project, prefix, foreign st
 			continue
 		}
 		section := logRefRow{kind: logRefSection, depth: depth, label: labels[i], key: prefix + "s" + s.kind, repo: foreign, open: true}
-		if query != "" {
-			matches := slices.DeleteFunc(slices.Clone(s.refs), func(r core.GitReference) bool {
-				return !strings.Contains(strings.ToLower(r.ShortName), query)
-			})
+		if query != "" || !org.groupByPrefix {
+			matches := slices.Clone(collectFlatSectionRefs(s))
+			if favOnly {
+				matches = slices.DeleteFunc(matches, func(r core.GitReference) bool {
+					return !org.favorites[r.FullName]
+				})
+			}
+			if query != "" {
+				matches = slices.DeleteFunc(matches, func(r core.GitReference) bool {
+					return !strings.Contains(strings.ToLower(r.ShortName), query)
+				})
+			}
 			if len(matches) == 0 {
 				continue
 			}
 			shown += len(matches)
+			if query == "" {
+				section.open = !p.log.collapsed[section.key]
+			}
 			rows = append(rows, section)
-			for j := range matches {
-				rows = append(rows, logRefRow{kind: kind, depth: depth + 1, label: matches[j].ShortName, key: matches[j].FullName, short: matches[j].ShortName, ref: &matches[j], repo: foreign})
+			if section.open {
+				for j := range matches {
+					rows = append(rows, logRefRow{kind: kind, depth: depth + 1, label: matches[j].ShortName, key: matches[j].FullName, short: matches[j].ShortName, ref: &matches[j], repo: foreign})
+				}
 			}
 			continue
 		}
-		shown += len(s.refs)
+		sectionCount := len(s.refs)
+		if favOnly {
+			sectionCount = len(filterFavoriteReferences(s.refs, org.favorites))
+			if sectionCount == 0 {
+				continue
+			}
+		}
+		shown += sectionCount
 		section.open = !p.log.collapsed[section.key]
 		rows = append(rows, section)
 		if section.open {
-			rows = a.appendLogNodes(rows, p, prefix, foreign, s, s.nodes, depth+1)
+			rows = a.appendLogNodes(rows, p, prefix, foreign, s, s.nodes, depth+1, org.favorites, favOnly)
 		}
 	}
 	return rows, shown
@@ -292,17 +332,22 @@ func (a *App) appendLogSections(rows []logRefRow, p *project, prefix, foreign st
 
 // appendLogNodes appends the folders and references of a section's tree, the folders that are
 // open with what is in them.
-func (a *App) appendLogNodes(rows []logRefRow, p *project, prefix, foreign string, s *logSection, nodes []core.ReferenceTreeNode, depth int) []logRefRow {
+func (a *App) appendLogNodes(rows []logRefRow, p *project, prefix, foreign string, s *logSection, nodes []core.ReferenceTreeNode, depth int, favorites map[string]bool, favoritesOnly bool) []logRefRow {
 	kind := logRefReference
 	if foreign != "" {
 		kind = logRefForeign
 	}
 	for i := range nodes {
 		node := &nodes[i]
+		if favoritesOnly && !nodeHasFavorite(s, node, favorites) {
+			continue
+		}
 		if node.Reference != nil {
 			if r := *node.Reference; r >= 0 && r < len(s.refs) {
 				ref := &s.refs[r]
-				rows = append(rows, logRefRow{kind: kind, depth: depth, label: node.Name, key: ref.FullName, short: ref.ShortName, ref: ref, repo: foreign})
+				if !favoritesOnly || favorites[ref.FullName] {
+					rows = append(rows, logRefRow{kind: kind, depth: depth, label: node.Name, key: ref.FullName, short: ref.ShortName, ref: ref, repo: foreign})
+				}
 			}
 			continue
 		}
@@ -310,7 +355,7 @@ func (a *App) appendLogNodes(rows []logRefRow, p *project, prefix, foreign strin
 		open := !p.log.collapsed[key]
 		rows = append(rows, logRefRow{kind: logRefFolder, depth: depth, label: node.Name, key: key, open: open})
 		if open {
-			rows = a.appendLogNodes(rows, p, prefix, foreign, s, node.Children, depth+1)
+			rows = a.appendLogNodes(rows, p, prefix, foreign, s, node.Children, depth+1, favorites, favoritesOnly)
 		}
 	}
 	return rows
@@ -366,12 +411,20 @@ func (v *logView) markedLogRefs(p *project) (refs []core.GitReference, head bool
 	if len(v.refMarks) == 0 || v.refScope != (logRefScope{p: p, repo: p.logRepoID(), selected: l.refSelected}) {
 		return nil, false
 	}
-	for _, s := range l.sections {
-		for _, r := range s.refs {
-			if v.refMarks[r.FullName] {
-				refs = append(refs, r)
-			}
+	index := l.referenceIndex()
+	ordinals := make([]int, 0, len(v.refMarks))
+	for key, marked := range v.refMarks {
+		if ordinal, ok := index.byName[key]; marked && ok {
+			ordinals = append(ordinals, ordinal)
 		}
+	}
+	if len(ordinals) == 0 {
+		return nil, v.refMarks["HEAD"]
+	}
+	slices.Sort(ordinals)
+	refs = make([]core.GitReference, len(ordinals))
+	for i, ordinal := range ordinals {
+		refs[i] = l.referenceAt(ordinal)
 	}
 	return refs, v.refMarks["HEAD"]
 }
@@ -455,10 +508,32 @@ func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bo
 			}
 			sidebarNameSlot().Grow(1).Children(func() {
 				label := name.Label(r.label)
-				if r.kind == logRefReference {
-					a.drawLogRefMenu(label.LabelFor(row), p, *r.ref)
+				var target ui.Box
+				hasTarget := false
+				if r.kind == logRefReference || (r.kind == logRefForeign && r.ref != nil && r.ref.Kind == "tag") {
+					target = label.LabelFor(row)
+					hasTarget = true
+				}
+				if hasTarget && r.ref != nil && r.ref.Kind == "tag" {
+					if tag, ok := p.logTagForRow(r); ok {
+						target.Tooltip(a.tagTooltip(tag))
+					}
+				}
+				if hasTarget && r.kind == logRefReference {
+					a.drawLogRefMenu(target, p, *r.ref)
 				}
 			})
+			if r.kind != logRefHead && r.ref != nil {
+				rowRoot := p.logRepositoryRoot()
+				if r.kind == logRefForeign && r.repo != "" {
+					if root := p.rootOf(r.repo); root != "" {
+						rowRoot = root
+					}
+				}
+				if a.branchFavorite(p, rowRoot, r.ref.FullName) {
+					ui.Icon(icons.Pin).Size(12, 12).Shrink(0).Color(a.colors.Accent)
+				}
+			}
 			if trailing != "" {
 				ui.Text(trailing).Muted().FontSize(a.theme.Metrics.FontSizeS).Shrink(0)
 			}
@@ -483,6 +558,7 @@ func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bo
 func (a *App) toggleLogRef(p *project, r logRefRow, query string) {
 	if (r.kind == logRefSection || r.kind == logRefFolder || r.kind == logRefRepository) && query == "" {
 		p.log.collapsed[r.key] = r.open
+		a.logView.invalidateRefRows()
 	}
 }
 
@@ -786,7 +862,7 @@ func (a *App) drawLogRepoLabel(p *project) {
 			label = label.Hover(ui.Look{}.Background(a.colors.Hover))
 		}
 	} else {
-		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus})
+		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	}
 	label = label.Tooltip(tip)
 	label.Children(func() {
@@ -846,11 +922,51 @@ func (a *App) drawLogChip(i int, label, value string, open bool) ui.Box {
 	return chip
 }
 
+const (
+	logScrollLookahead = 180 * time.Millisecond
+	logScrollMaxGap    = 50 * time.Millisecond
+	logScrollMaxMargin = 1440
+)
+
+// logScrollSample belongs to one published list. Only actual downward motion
+// earns extra lead; a repaint at the same offset must not request another page.
+type logScrollSample struct {
+	rows   logSliceKey[core.GraphRow]
+	at     time.Time
+	offset float32
+	lead   float32
+}
+
+func (s *logScrollSample) margin(now time.Time, offset float32) float32 {
+	dt, dy := now.Sub(s.at), offset-s.offset
+	if dy == 0 && dt >= 0 && dt < logScrollMaxGap {
+		// Multiple Viva passes can observe the same position within one tick.
+		// Don't shorten the interval used to measure the next movement.
+		return logLoadMoreMargin
+	}
+	s.at, s.offset = now, offset
+	if dy <= 0 || dt <= 0 || dt >= logScrollMaxGap {
+		s.lead = 0
+		return logLoadMoreMargin
+	}
+	// Use the slower of two consecutive movements so a jump or a single
+	// unusually short frame cannot open the fast window. At 7200 px/s this
+	// leaves about 1300 px for the history read and graph projection.
+	previous := s.lead
+	s.lead = min(logScrollMaxMargin, dy*float32(logScrollLookahead)/float32(dt))
+	return max(logLoadMoreMargin, min(previous, s.lead))
+}
+
 // drawLogList declares the commit list, or what stands in for it. Only the rows in view are
 // declared, so a long history costs what fits; the row after the last stands for the next
 // page while there is one.
 func (a *App) drawLogList(p *project) {
 	l, v, g := &p.log, &a.logView, a.text.Git
+	// A new projection (including a page append) or explicit navigation is
+	// not a continuation of the user's scroll, even at the same list length.
+	if rows := logSliceOf(l.graph.Rows); v.prefetch.rows != rows || l.reveal != logRevealNone {
+		v.prefetch = logScrollSample{rows: rows}
+	}
 	switch {
 	case p.git.safeMode:
 		a.safeModePanel(p, i18n.Shared(a.language(), "desktop.trust.gitSafeMode"))
@@ -953,9 +1069,18 @@ func (a *App) drawLogList(p *project) {
 			a.selectCommit(p, rows[i].CommitHash)
 		}
 	}
+	s := area.ScrollState()
+	if !l.hasMore || s.Viewport <= 0 {
+		v.prefetch = logScrollSample{}
+		return
+	}
+	margin := float32(logLoadMoreMargin)
+	if a.now != nil {
+		margin = v.prefetch.margin(a.now(), s.Offset)
+	}
 	// ScrollState.Content still describes the previous layout when a page arrives.
 	// Use the current list's end so the old footer cannot trigger another read.
-	if s := area.ScrollState(); l.hasMore && s.Viewport > 0 && s.Offset+s.Viewport >= v.commits.RowOffset(total)-logLoadMoreMargin {
+	if s.Offset+s.Viewport >= v.commits.RowOffset(total)-margin {
 		// Viva repaints after delivering the click. Let the footer's click handler
 		// start a page with its user operation before automatic paging runs again.
 		if _, clicking := ui.Canvas().ClickTarget(); !clicking {
@@ -1014,6 +1139,10 @@ func (a *App) drawLogFooter(p *project, footer ui.Box) {
 						return
 					}
 					l.moreFailed = false
+					if l.walks == nil && l.cursor == "" {
+						a.loadLog(p)
+						return
+					}
 					a.loadMoreLog(p)
 				})
 			}

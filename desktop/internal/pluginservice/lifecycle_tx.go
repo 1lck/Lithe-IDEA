@@ -100,11 +100,16 @@ var lifecycleCoordinator = struct {
 	latest     map[runtimePreparationKey]uint64
 	suppressed map[runtimePreparationKey]uint64
 	pending    map[runtimePreparationKey]lifecyclePending
+	native     map[runtimePreparationKey]map[string]nativeGrant
+	// blocked are the enabled plugins stopped because they lack a plugin they depend on.
+	blocked map[runtimePreparationKey]struct{}
 }{
 	lanes:      make(map[runtimePreparationKey]*lifecycleLane),
 	latest:     make(map[runtimePreparationKey]uint64),
 	suppressed: make(map[runtimePreparationKey]uint64),
 	pending:    make(map[runtimePreparationKey]lifecyclePending),
+	native:     make(map[runtimePreparationKey]map[string]nativeGrant),
+	blocked:    make(map[runtimePreparationKey]struct{}),
 }
 
 // LifecycleTicket reserves a FIFO turn and latest-generation token for one
@@ -135,6 +140,7 @@ func (s *Service) ObserveDisplaced(id string) LifecycleObservation {
 	lifecycleCoordinator.gen++
 	gen := lifecycleCoordinator.gen
 	lifecycleCoordinator.latest[key] = gen
+	delete(lifecycleCoordinator.native, key)
 	lifecycleCoordinator.suppressed[key] = gen
 	if pending, ok := lifecycleCoordinator.pending[key]; ok {
 		pending.allow = false
@@ -166,6 +172,7 @@ func (s *Service) ReserveLifecycle(id string) *LifecycleTicket {
 	lifecycleCoordinator.gen++
 	gen := lifecycleCoordinator.gen
 	lifecycleCoordinator.latest[key] = gen
+	delete(lifecycleCoordinator.native, key)
 	trimLifecycleLatestLocked()
 	lane := lifecycleCoordinator.lanes[key]
 	if lane == nil {
@@ -399,6 +406,7 @@ func trimLifecycleLatestLocked() {
 			return
 		}
 		delete(lifecycleCoordinator.latest, oldestKey)
+		delete(lifecycleCoordinator.native, oldestKey)
 		delete(lifecycleCoordinator.suppressed, oldestKey)
 	}
 }

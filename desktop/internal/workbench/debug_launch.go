@@ -100,7 +100,7 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 			if err != nil {
 				return "", nil, nil, err
 			}
-			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform(), GlobalRoot: a.globalToolchainRoot()})
+			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform(), GlobalRoot: a.globalToolchainRoot(), BackgroundFailed: a.backgroundFailedIn})
 			if err != nil {
 				return "", nil, nil, err
 			}
@@ -175,11 +175,11 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 // prepareDebugLaunch runs off the window thread. The Core owns template expansion
 // and DAP argument bindings; this adapter only verifies and opens native resources.
 // It reads only p's root and its workspace trust, which is atomic.
-func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDirectory string, p *project, targetPath string, generation uint64, unavailable string) (preparedDebugLaunch, error) {
+func (a *App) prepareDebugLaunch(ctx context.Context, kernel Kernel, start debugStart, stateDirectory string, p *project, targetPath string, generation uint64, unavailable string) (preparedDebugLaunch, error) {
 	root := p.root
 	adapter := start.adapter
 	hosted := adapter.Declaration.Transport == "tcpLanguageServer"
-	settings, err := a.loadPluginPreferenceSources(ctx, adapter.Manifest, root)
+	settings, err := a.loadPluginPreferenceSources(ctx, kernel, adapter.Manifest, root)
 	if err != nil {
 		return preparedDebugLaunch{}, adapterUnresolved(&debugSettingsError{cause: err})
 	}
@@ -196,7 +196,7 @@ func (a *App) prepareDebugLaunch(ctx context.Context, start debugStart, stateDir
 		// untrusted workspace when the server runs project code.
 		ProjectCodeAllowed: p.trust.allowed(),
 	}
-	plan, err := a.kernel.PlanPluginDebugAdapter(ctx, adapter.Manifest, adapter.Declaration.ID, directories)
+	plan, err := kernel.PlanPluginDebugAdapter(ctx, adapter.Manifest, adapter.Declaration.ID, directories)
 	if err != nil {
 		return preparedDebugLaunch{}, adapterUnresolved(err)
 	}

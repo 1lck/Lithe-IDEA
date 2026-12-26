@@ -33,6 +33,22 @@ func TestBuildProviderManagedCommandRefresh(t *testing.T) {
 	h := providerTestsHarnessWith(t, manifest)
 	p := openProviderSettingsFixture(t, h, "record-path.marker")
 	instance := settingsFixtureInstance(h, manifest)
+	entries, err := h.app.plugins.Manager.Installed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins, err := h.app.plugins.BuildPlugins(t.Context(), entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, plugin := range plugins {
+		if plugin.PluginID == instance.PluginID {
+			instance.System = plugin.Systems[instance.BuildSystemID]
+		}
+	}
+	if !instance.System.PackagedProvider {
+		t.Fatal("Core did not identify the fixture's packaged provider")
+	}
 	original := os.Getenv("PATH")
 	first := requestProvider(t, h, p, instance)
 	store := h.app.plugins.Commands

@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
-	"github.com/vivaui/viva/gfx"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -56,14 +54,10 @@ func TestConPTYWin32ControlCharactersReachRawReader(t *testing.T) {
 	command := windows.ComposeCommandLine([]string{executable, "-test.run=^TestConPTYRawReader$"})
 	shell.Write([]byte(command + "\r"))
 	untilWindows(t, shell, wakes, "RAW-READER-READY")
-	for _, record := range []gfx.Win32Key{
-		{VirtualKey: 13, ScanCode: 28, Unicode: 13},
-		{VirtualKey: 'D', ScanCode: 32, Unicode: 4, ControlState: 8},
-	} {
-		for _, release := range []bool{false, true} {
-			if !shell.Write(term.EncodeWin32Key(gfx.KeyEvent{Win32: record, Release: release})) {
-				t.Fatal("Write refused")
-			}
+	// Fixed Win32 input packets: Enter and Ctrl+D, each down and up.
+	for _, packet := range []string{"\x1b[13;28;13;1;0;1_", "\x1b[13;28;13;0;0;1_", "\x1b[68;32;4;1;8;1_", "\x1b[68;32;4;0;8;1_"} {
+		if !shell.Write([]byte(packet)) {
+			t.Fatal("Write refused")
 		}
 	}
 	untilWindows(t, shell, wakes, "RAW-READER-BYTES:0d04")
@@ -133,17 +127,27 @@ func TestConPTYExitEndsTheShellWithItsStatus(t *testing.T) {
 	}
 }
 
-// A terminal's shell is in the process ledger while it runs, so a shell an earlier run of the app
-// left behind can be offered for ending at start-up; it leaves the ledger when it ends.
+// A terminal's shell is in the process ledger while it runs with its owning Lithe process recorded
+// (so a live window's shell is not treated as a leftover by another window, while a crashed window's
+// shell can be offered for ending at start-up); it leaves the ledger when it ends.
 func TestConPTYShellIsRecordedWhileItRuns(t *testing.T) {
 	preferences := t.TempDir()
 	t.Cleanup(func() { processledger.Activate("") })
 	ledger := processledger.Activate(preferences)
 	shell, _ := startWindows(t, Config{})
-	records, err := ledger.Leftovers()
-	if err != nil || len(records) != 1 || records[0].Kind != processledger.KindTerminal ||
-		!strings.EqualFold(filepath.Base(records[0].Command), "cmd.exe") {
-		t.Fatalf("leftovers = %+v, %v; want the shell as a terminal", records, err)
+	data, err := os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded []processledger.Record
+	if err := json.Unmarshal(data, &recorded); err != nil || len(recorded) != 1 ||
+		recorded[0].Kind != processledger.KindTerminal ||
+		!strings.EqualFold(filepath.Base(recorded[0].Command), "cmd.exe") ||
+		recorded[0].OwnerPID != os.Getpid() || recorded[0].OwnerStarted == "" || recorded[0].OwnerCommand == "" {
+		t.Fatalf("recorded = %s, %v; want the shell owned by this process", data, err)
+	}
+	if leftovers, err := ledger.Leftovers(); err != nil || len(leftovers) != 0 {
+		t.Fatalf("leftovers while owner is live = %+v, %v; want none", leftovers, err)
 	}
 	shell.Write([]byte("exit 0\r\n"))
 	select {
@@ -152,11 +156,11 @@ func TestConPTYShellIsRecordedWhileItRuns(t *testing.T) {
 		t.Fatal("the shell did not end")
 	}
 	// An ended process is never a leftover, so the file itself shows that the record was removed.
-	data, err := os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
+	data, err = os.ReadFile(filepath.Join(preferences, processledger.LedgerFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var recorded []processledger.Record
+	recorded = nil
 	if err := json.Unmarshal(data, &recorded); err != nil || len(recorded) != 0 {
 		t.Fatalf("the ended shell is still recorded: %s, %v", data, err)
 	}

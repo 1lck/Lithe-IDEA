@@ -48,14 +48,22 @@ func (k *rollbackDiffKernel) GitRunRollbackStep(ctx context.Context, root string
 	return nil
 }
 
-func (k *rollbackDiffKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+func (k *rollbackDiffKernel) gitStatus(ctx context.Context, root string, read func(context.Context, string) (core.GitStatus, error)) (core.GitStatus, error) {
 	if root == k.statusRoot && k.restored.Load() {
 		k.statusReads.Add(1)
 		if k.readStatus != nil {
 			return k.readStatus(ctx, root)
 		}
 	}
-	return k.gitKernel.GitStatus(ctx, root)
+	return read(ctx, root)
+}
+
+func (k *rollbackDiffKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatus)
+}
+
+func (k *rollbackDiffKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatusWithIgnored)
 }
 
 func (k *rollbackDiffKernel) PlanDiffBlocks(ctx context.Context, target core.DiffBlockTarget) (core.DiffBlockPlan, error) {

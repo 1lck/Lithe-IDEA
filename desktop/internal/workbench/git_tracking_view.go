@@ -34,6 +34,7 @@ func (a *App) drawGitTrackingDialog(p *project) {
 		Description: i18n.Shared(lang, "desktop.gitTracking.description"),
 		Width:       gitTrackingDialogWidth,
 		Height:      gitTrackingDialogHeight,
+		NoClose:     s.running,
 	}
 	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.gitTracking.title"), spec, func() {
 		ui.Column().Fill().Gap(10).Children(func() {
@@ -51,25 +52,25 @@ func (a *App) drawGitTrackingDialog(p *project) {
 	}, func() {
 		dirty := s.hasDraftChanges()
 		ui.Part("refresh")
-		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.refresh")).Outline().Disabled(s.loading || s.running).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.refresh")).Outline().Disabled(s.loading || s.running).Clicked() && !s.loading && !s.running {
 			ui.After(func() { a.loadGitTracking(p, "", false) })
 		}
 		ui.Part("apply")
-		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.apply")).Primary().Disabled(s.loading || s.running || !dirty).Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitTracking.apply")).Primary().Disabled(s.loading || s.running || !dirty).Clicked() && !s.loading && !s.running {
 			ui.After(func() { a.applyGitTrackingDrafts(p) })
 		}
 		ui.Part("close")
-		closeBtn := ui.Button(i18n.Shared(lang, "desktop.gitTracking.close"))
+		closeBtn := ui.Button(i18n.Shared(lang, "desktop.gitTracking.close")).Disabled(s.running)
 		if dirty {
 			closeBtn = closeBtn.Outline()
 		} else {
 			closeBtn = closeBtn.Primary()
 		}
-		if closeBtn.Clicked() {
+		if closeBtn.Clicked() && !s.running {
 			ui.After(func() { a.closeGitTracking(p) })
 		}
 	})
-	if closed || !open {
+	if (closed || !open) && !s.running {
 		ui.After(func() { a.closeGitTracking(p) })
 	}
 }
@@ -85,10 +86,14 @@ func (a *App) drawGitTrackingHeader(p *project) {
 		ui.Select(&s.repo, pullChoices(len(s.repos)), func(i int) string { return s.repos[i].name }).
 			Label(a.text.Sync.Pull.Repository).FillWidth().Disabled(busy)
 		if s.repo != previous {
-			s.gen++
-			s.root = s.repos[s.repo].root
-			s.overview, s.remoteRefs, s.selected, s.loadErr, s.writeErr, s.list = core.GitTrackingOverview{}, nil, 0, "", "", ui.ListState{}
-			a.loadGitTracking(p, "", false)
+			if busy {
+				s.repo = previous
+			} else {
+				s.gen++
+				s.root = s.repos[s.repo].root
+				s.overview, s.remoteRefs, s.selected, s.loadErr, s.writeErr, s.list = core.GitTrackingOverview{}, nil, 0, "", "", ui.ListState{}
+				a.loadGitTracking(p, "", false)
+			}
 		}
 	}
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
@@ -118,7 +123,7 @@ func (a *App) drawGitTrackingHeader(p *project) {
 		ui.Select(&selected, pullChoices(len(options)), func(i int) string {
 			return options[i]
 		}).Label(i18n.Shared(lang, "desktop.gitTracking.defaultPush")).Disabled(busy || (len(remotes) == 0 && missingPushDefault == "")).Width(240)
-		if selected != previous {
+		if !busy && selected != previous {
 			target := ""
 			switch {
 			case selected > 0 && selected-1 < len(remotes):
@@ -268,14 +273,14 @@ func (a *App) drawGitTrackingInspector(p *project) {
 					target := trackingCandidateTarget(b, cand)
 					label := i18n.SharedFormat(lang, "desktop.gitTracking.repointTo", map[string]string{"target": target.ShortName})
 					ui.Key("repair/" + cand)
-					if ui.Button(label).Small().Primary().Disabled(busy).Clicked() {
+					if ui.Button(label).Small().Primary().Disabled(busy).Clicked() && !busy {
 						ref := target
 						branchName := b.Name
 						ui.After(func() { a.setGitTrackingUpstream(p, branchName, &ref) })
 					}
 				}
 				ui.Part("stopTrackingStale")
-				if ui.Button(i18n.Shared(lang, "desktop.gitTracking.stopTracking")).Small().Outline().Disabled(busy).Clicked() {
+				if ui.Button(i18n.Shared(lang, "desktop.gitTracking.stopTracking")).Small().Outline().Disabled(busy).Clicked() && !busy {
 					branchName := b.Name
 					ui.After(func() { a.setGitTrackingUpstream(p, branchName, nil) })
 				}
@@ -303,7 +308,7 @@ func (a *App) drawGitTrackingInspector(p *project) {
 			ui.Part("upstreamSelect")
 			ui.Select(&selected, pullChoices(len(options)), func(i int) string { return options[i] }).
 				Label(i18n.Shared(lang, "desktop.gitTracking.upstreamSelect")).Disabled(busy).Grow(1)
-			if selected != previous {
+			if !busy && selected != previous {
 				branchName := b.Name
 				switch {
 				case selected == 0:
@@ -319,7 +324,7 @@ func (a *App) drawGitTrackingInspector(p *project) {
 				target := trackingCandidateTarget(b, b.Candidates[0])
 				label := i18n.SharedFormat(lang, "desktop.gitTracking.repointTo", map[string]string{"target": target.ShortName})
 				ui.Part("quickTrack")
-				if ui.Button(label).Small().Outline().Disabled(busy).Shrink(0).Clicked() {
+				if ui.Button(label).Small().Outline().Disabled(busy).Shrink(0).Clicked() && !busy {
 					ref := target
 					branchName := b.Name
 					ui.After(func() { a.setGitTrackingUpstream(p, branchName, &ref) })
@@ -355,7 +360,7 @@ func (a *App) drawGitTrackingInspector(p *project) {
 			ui.Select(&selected, pullChoices(len(options)), func(i int) string {
 				return options[i]
 			}).Label(i18n.Shared(lang, "desktop.gitTracking.pushSection")).Disabled(busy || (len(remotes) == 0 && missingBranchPush == "")).Grow(1)
-			if selected != previous {
+			if !busy && selected != previous {
 				target := ""
 				switch {
 				case selected > 0 && selected-1 < len(remotes):

@@ -43,8 +43,6 @@ type commitState struct {
 	author ui.Field
 	// signOff adds a Signed-off-by trailer to the commits; it stays on until turned off.
 	signOff bool
-	// optionsOpen is whether the commit options popover is open.
-	optionsOpen bool
 	// parents also records, in a parent repository, the new commits of the submodules
 	// committed with it; it starts on, as on macOS.
 	parents bool
@@ -64,12 +62,10 @@ type commitState struct {
 	// pushAfter is set by Commit and Push while its commit runs or waits for a retry: once the
 	// commit succeeds, the Push Commits dialog opens on the repositories it committed.
 	pushAfter bool
-	// ai is the AI message generation of the commit area (aicommit.go).
-	ai aiCommitState
-	// checking is set, with busy, while the checks before a commit run; checks is what they
-	// found while their dialog is open (commit_checks.go).
-	checking bool
-	checks   *commitCheckReport
+	// action is the plugins' commit actions of the commit area (plugin_commit_actions.go).
+	action commitActionState
+	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
+	preCommitCheckState
 	// history is the commit message history of the commit area (commit_checks.go).
 	history commitHistory
 }
@@ -299,6 +295,8 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 		a.notify(a.text.Commit.EnterMessage)
 		return
 	}
+	// The message is settled: an action still writing one would put it into the next commit.
+	c.action.stop()
 	if a.checkCommit(p, t, request, push && !dialog) {
 		return
 	}
@@ -398,7 +396,12 @@ func (a *App) confirmReview(p *project, t commitTarget) {
 }
 
 // cancelReview closes the review of c without running anything.
-func (a *App) cancelReview(c *commitState) { c.review, c.pushAfter = nil, false }
+func (a *App) cancelReview(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.review, c.pushAfter = nil, false
+}
 
 // runCommit steps session until it finishes, then reads the checkout again and reports how
 // the run ended. The steps run one after another in one background task: each is a commit or
@@ -500,7 +503,12 @@ func incompleteRun(session core.WorkspaceCommitSession) error {
 }
 
 // dismissResults forgets the results of the last run of c.
-func (a *App) dismissResults(c *commitState) { c.attempt, c.pushAfter = nil, false }
+func (a *App) dismissResults(c *commitState) {
+	if c.busy {
+		return
+	}
+	c.attempt, c.pushAfter = nil, false
+}
 
 // commitFailed reports a commit the kernel refused or could not run.
 func (a *App) commitFailed(err error) {
@@ -665,6 +673,10 @@ func (a *App) stageAll(p *project, surface actionSurface) {
 // as the checkbox of a ChangeList section does.
 func (a *App) stageChanges(p *project, changes []core.GitChange, surface actionSurface) {
 	if p.commit.busy || !p.listsReady() {
+		return
+	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
 		return
 	}
 	if allStaged(changes) {
@@ -891,4 +903,11 @@ func (a *App) refreshChanges(p *project) {
 	a.performed("git.refreshChanges", surfaceButton)
 	p.nested.invalidateDiscovery()
 	a.reloadGit(p)
+}
+
+// setMessage replaces the commit message with value and puts the cursor after it.
+func (c *commitState) setMessage(value string) {
+	c.editor = text.NewEditor(value)
+	c.messageField = ui.Field{}
+	c.messageField.Bind(c.editor)
 }

@@ -85,7 +85,7 @@ func TestRecentProjectsRefuseUnknownFieldsAndPassTheWindowsFailure(t *testing.T)
 	}
 	_, refusal := respond(t, service, "a", "workspace/recentProjects.edit",
 		`{"operations":[{"op":"remove","paths":["/p/a"]}],"capacity":50}`)
-	if refusal == nil || refusal.Code != codeInvalidParams {
+	if refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("unknown option = %+v", refusal)
 	}
 	if len(host.recentEdits) != 0 {
@@ -106,7 +106,8 @@ func TestRecentProjectsMethodsAreSeparateReadAndWriteGrants(t *testing.T) {
 	list := "lithe/host/workspace/recentProjects.list"
 	edit := "lithe/host/workspace/recentProjects.edit"
 	setCapacity := "lithe/host/workspace/recentProjects.setCapacity"
-	granted := pluginhost.GrantServices([]string{"workspace", list, edit, setCapacity}, service.HostServices)
+	catalog := hostAPICatalog(t)
+	granted := pluginhost.GrantServices([]string{"workspace", list, edit, setCapacity}, catalog, service.HostServices)
 	for _, want := range []string{list, edit, setCapacity} {
 		found := false
 		for _, grant := range granted {
@@ -118,7 +119,7 @@ func TestRecentProjectsMethodsAreSeparateReadAndWriteGrants(t *testing.T) {
 			t.Fatalf("granted %v missing %s", granted, want)
 		}
 	}
-	onlyService := pluginhost.GrantServices([]string{"workspace"}, service.HostServices)
+	onlyService := pluginhost.GrantServices([]string{"workspace"}, catalog, service.HostServices)
 	for _, grant := range onlyService {
 		if grant == list || grant == edit || grant == setCapacity {
 			t.Fatalf("the workspace service granted a recent projects method: %v", onlyService)

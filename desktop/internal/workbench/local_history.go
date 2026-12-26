@@ -49,8 +49,14 @@ func (a *App) localHistoryDirectory(root string) (string, bool) {
 	if a.store == nil {
 		return "", false
 	}
+	return localHistoryDirectoryAt(a.store.Dir(), root), true
+}
+
+// localHistoryDirectoryAt returns the local history storage directory under storeDir for the
+// workspace or checkout rooted at root.
+func localHistoryDirectoryAt(storeDir, root string) string {
 	sum := sha256.Sum256([]byte(filepath.Clean(root)))
-	return filepath.Join(a.store.Dir(), "LocalHistory", hex.EncodeToString(sum[:8])), true
+	return filepath.Join(storeDir, "LocalHistory", hex.EncodeToString(sum[:8]))
 }
 
 // historyTexts is the text an event supplies for each snapshot source. beforeText, afterText
@@ -332,7 +338,7 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 func (a *App) openLocalHistoryWithSelection(p *project, path, want string, sel localHistorySelection) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	// A remote workspace keeps no local history yet (localHistoryJob), so there is none to show.
-	if !ok || p == nil || p.standalone || a.refuseRemote(p, "local_history") {
+	if !ok || p == nil || p.standalone || p.history.busy || a.refuseRemote(p, "local_history") {
 		return
 	}
 	rel, inside := projectRelative(p.root, path)
@@ -408,7 +414,7 @@ func (a *App) openDirectoryLocalHistory(p *project, path string) {
 // event/file selection.
 func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly bool, wantEvent, wantFile string) {
 	kernel, ok := a.kernel.(localHistoryKernel)
-	if !ok || p == nil || p.standalone || a.refuseRemote(p, "local_history") {
+	if !ok || p == nil || p.standalone || p.history.busy || a.refuseRemote(p, "local_history") {
 		return
 	}
 	rel, inside := projectDirectoryRelative(p.root, path)
@@ -476,7 +482,7 @@ func (a *App) openDirectoryLocalHistoryAt(p *project, path string, deletedOnly b
 // setLocalHistoryDeletedOnly switches the directory Local History filter and reloads from Core.
 func (a *App) setLocalHistoryDeletedOnly(p *project, deletedOnly bool) {
 	h := &p.history
-	if !h.open || !h.directory || h.deletedOnly == deletedOnly {
+	if !h.open || !h.directory || h.busy || h.deletedOnly == deletedOnly {
 		return
 	}
 	var wantEvent, wantFile string
@@ -492,7 +498,7 @@ func (a *App) setLocalHistoryDeletedOnly(p *project, deletedOnly bool) {
 // selectLocalHistoryEvent selects one change event in directory mode and picks its file.
 func (a *App) selectLocalHistoryEvent(p *project, index int) {
 	h := &p.history
-	if !h.directory || index < 0 || index >= len(h.events) {
+	if !h.directory || h.busy || index < 0 || index >= len(h.events) {
 		return
 	}
 	h.selectedEvent = index
@@ -520,7 +526,7 @@ func (a *App) selectLocalHistoryEvent(p *project, index int) {
 // with its current workspace text (empty when deleted).
 func (a *App) selectLocalHistoryFile(p *project, index int) {
 	h := &p.history
-	if !h.directory || h.selectedEvent < 0 || h.selectedEvent >= len(h.events) {
+	if !h.directory || h.busy || h.selectedEvent < 0 || h.selectedEvent >= len(h.events) {
 		return
 	}
 	entries := h.events[h.selectedEvent].Entries
@@ -539,6 +545,9 @@ func (a *App) selectLocalHistoryFile(p *project, index int) {
 
 // closeLocalHistory closes the window and releases its Diff page.
 func (a *App) closeLocalHistory(p *project) {
+	if p.history.busy {
+		return
+	}
 	p.history.open = false
 	a.releaseLocalHistoryDiff(p)
 }
@@ -546,7 +555,7 @@ func (a *App) closeLocalHistory(p *project) {
 // selectLocalHistory selects one snapshot and compares it with the file's current text.
 func (a *App) selectLocalHistory(p *project, index int) {
 	h := &p.history
-	if index < 0 || index >= len(h.entries) {
+	if h.busy || index < 0 || index >= len(h.entries) {
 		return
 	}
 	h.selected = index

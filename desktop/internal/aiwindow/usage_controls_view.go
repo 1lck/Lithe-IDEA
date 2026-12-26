@@ -441,7 +441,7 @@ func (w *window) filterBar() {
 					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noModel")
 				}
 				return name
-			}, u.options.models)
+			}, u.options.models, nil)
 		ui.Part("providers")
 		w.namesFilter(menuProviders, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterProvider"), u.filter.providers,
 			func(f *usageFilter, names []string) { f.providers = names }, func(name string) string {
@@ -449,10 +449,10 @@ func (w *window) filterBar() {
 					return i18n.Shared(w.lang, "desktop.aiWindow.usage.noProvider")
 				}
 				return name
-			}, u.options.providers)
+			}, u.options.providers, w.gatewayMarks)
 		ui.Part("purposes")
 		w.namesFilter(menuPurposes, i18n.Shared(w.lang, "desktop.aiWindow.usage.filterPurpose"), u.filter.purposes,
-			func(f *usageFilter, names []string) { f.purposes = names }, w.purposeName, u.options.purposes)
+			func(f *usageFilter, names []string) { f.purposes = names }, w.purposeName, u.options.purposes, nil)
 		outcomes := []segment{
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterAll")},
 			{label: i18n.Shared(w.lang, "desktop.aiWindow.usage.filterSucceeded")},
@@ -515,8 +515,9 @@ func (w *window) agentsFilter() {
 }
 
 // namesFilter is the button and the menu that keep the requests of some models, providers or
-// purposes: names the period used, most used first. set puts the names on the filter.
-func (w *window) namesFilter(which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string) {
+// purposes: names the period used, most used first. set puts the names on the filter, and more,
+// when it is not nil, adds to the menu under the names.
+func (w *window) namesFilter(which usageMenu, dimension string, chosen []string, set func(*usageFilter, []string), show func(string) string, names []string, more func()) {
 	u := &w.model.usage
 	w.dropdown(dropdownSpec{
 		which: which, label: filterLabel(dimension, chosen, show), active: len(chosen) > 0, width: menuWidth,
@@ -544,6 +545,46 @@ func (w *window) namesFilter(which usageMenu, dimension string, chosen []string,
 			filter := u.filter
 			set(&filter, nil)
 			w.model.setFilter(filter)
+		})
+		if more != nil {
+			more()
+		}
+	})
+}
+
+// gatewayMarks is the part of the providers' menu that marks the gateways: the providers whose
+// calls count under the provider the model names before its first "/". It lists the marked ones
+// first and then the providers the period used, each with a check while it is marked.
+func (w *window) gatewayMarks() {
+	p := &w.pal
+	u := &w.model.usage
+	pricing := &w.model.pricing
+	if !pricing.loaded {
+		return
+	}
+	names := slices.Clone(pricing.settings.Gateways)
+	for _, name := range u.options.providers {
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	ui.Part("gateways")
+	ui.Column().FillWidth().Gap(1).Children(func() {
+		ui.Row().FillWidth().Height(9).Shrink(0).Items(ui.Center).Children(func() { ui.Row().FillWidth().Height(1).Background(p.line) })
+		ui.Row().FillWidth().Height(24).Shrink(0).PadX(8).Gap(4).Items(ui.Center).Children(func() {
+			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.gateways")).FontSize(11).Weight(gfx.WeightMedium).Color(p.muted)
+			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.usage.gatewaysHelp"))
+		})
+		ui.Scroll().Scrollbars().FillWidth().MaxHeight(menuListHeight / 2).Gap(1).Children(func() {
+			for i, name := range names {
+				ui.KeyInt(i)
+				if w.menuRow(name, slices.Contains(pricing.settings.Gateways, name), nil, "") {
+					ui.After(func() { w.model.markGateway(name, !slices.Contains(pricing.settings.Gateways, name)) })
+				}
+			}
 		})
 	})
 }

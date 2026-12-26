@@ -68,6 +68,15 @@ type everywhereView struct {
 	// gesture is Core's double-Shift state (keymap.modifierGestureStep), opaque here.
 	gesture                                          json.RawMessage
 	includeIgnored, includeGenerated, followSymlinks bool
+	actionCache                                      actionMatchCache
+}
+
+type actionMatchCache struct {
+	valid      bool
+	query      string
+	candidates []core.ActionSearchCandidate
+	indices    []int
+	failed     bool
 }
 
 // everywhereOptions is what besides the query and the tab decides a search.
@@ -98,7 +107,7 @@ func (a *App) effectiveEverywhereScope() int {
 	if strings.Contains(rest, "/") {
 		return v.scope
 	}
-	if len(matchCommands(a.commands(), rest)) > 0 {
+	if len(a.matchCommands(a.commands(), rest)) > 0 {
 		return everywhereScopeActions
 	}
 	return v.scope
@@ -205,6 +214,7 @@ func (a *App) openEverywhereWithQuery(p *project, query string) {
 	a.everywhereView.scope = 0
 	a.everywhereView.pluginProviderKey = ""
 	a.everywhereView.pluginOverflowOpen = false
+	a.everywhereView.actionCache = actionMatchCache{}
 	if p.everywhereActionsOnly() {
 		a.everywhereView.scope = everywhereScopeActions
 	}
@@ -216,6 +226,9 @@ func (a *App) openEverywhereWithQuery(p *project, query string) {
 	a.everywhereView.queryEditor.SetSelection(text.Range{Start: 0, End: a.everywhereView.queryEditor.RuneCount()})
 	p.everywhere.selected = 0
 	a.focusEverywhere(p)
+	if !p.everywhereActionsOnly() {
+		a.prepareEverywhereSearchWarm(p)
+	}
 }
 
 // Apply focus after the opening pointer event has finished assigning focus to
@@ -252,18 +265,17 @@ func (a *App) closeEverywhere(p *project) {
 		s.cancel()
 	}
 	s.watchAttached = false
-	if !p.search.watchAttached && !p.tree.recursiveWatch && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 	s.watchReady, s.watchAvailable, s.fullResync = false, false, true
 	s.pending = nil
+	p.search.warmFailedEverywhereInv = nil
 	a.everywhereView.open, a.everywhereView.focus = false, false
+	a.cancelSearchWarmIfUnused(p)
 	a.everywhereView.filterOpen = false
 	a.everywhereView.pluginOverflowOpen = false
 	a.everywhereView.source.close()
 	a.everywhereView.query.SetText("")
+	a.everywhereView.actionCache = actionMatchCache{}
 }
 
 func (a *App) updateEverywhere(p *project, query string, scope int) {
@@ -292,6 +304,9 @@ func (a *App) updateEverywhere(p *project, query string, scope int) {
 	kinds := v.resultKinds(scope)
 	if strings.TrimSpace(query) == "" || scope == everywhereScopeActions || len(kinds) == 0 {
 		s.loading = false
+		if a.everywhereView.open && !p.everywhereActionsOnly() {
+			a.maybeWarmSearchIndex(p)
+		}
 		return
 	}
 	openPaths := make([]string, 0, len(p.docs.list))
@@ -390,6 +405,7 @@ func (a *App) runEverywhere(p *project, next bool) {
 		return
 	}
 	request, generation := s.request, s.generation
+	waitInv := p.search.warmInvalidated
 	snapshots := captureSearchText(p)
 	if next {
 		if s.cursor == nil {
@@ -434,6 +450,13 @@ func (a *App) runEverywhere(p *project, next bool) {
 		defer done()
 		var err error
 		if !next {
+			var warmFailed bool
+			warmFailed, err = waitWarmInvalidation(operation, waitInv, true)
+			if warmFailed {
+				full = true
+			}
+		}
+		if err == nil && !next {
 			err = synchronizeSearchIndex(operation, kernel, p.root, full, paths)
 		}
 		var page core.EverywhereSearchPage
@@ -441,6 +464,10 @@ func (a *App) runEverywhere(p *project, next bool) {
 			page, err = kernel.SearchEverywherePage(operation, request)
 		}
 		return func(a *App) {
+			if err == nil && !next && generation == s.generation && waitInv != nil && p.search.warmFailedEverywhereInv == waitInv {
+				p.search.warmFailedEverywhereInv = nil
+				s.fullResync = false
+			}
 			if generation == s.generation && err == nil {
 				s.request = request
 				s.request.Cursor = nil
@@ -517,6 +544,7 @@ func (a *App) finishEverywhere(p *project, generation uint64, next bool, page co
 		s.matches = page.Matches
 	}
 	s.cursor = page.NextCursor
+	a.maybeWarmSearchIndex(p)
 }
 
 // sortEverywherePage orders one page by Core's matching degree, highest first. Equal

@@ -266,11 +266,7 @@ func (a *App) detachTreeRecursiveWatch(p *project) {
 	p.tree.resyncOnAttach = false
 	p.tree.eventEpoch++
 	p.tree.eventPending = nil
-	if !p.search.watchAttached && !p.everywhere.watchAttached && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 }
 
 func (a *App) treeWatchFailed(err error) {
@@ -299,7 +295,9 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			// A lost change of the working tree may have changed the Git status too.
 			a.observeWorktreeChange(p)
-			a.observeWorkspaceStructureChanges(p, nil, true)
+			if !a.refreshGitIndexing(p) {
+				a.observeWorkspaceStructureChanges(p, nil, true)
+			}
 		} else if len(changes.Names) > 0 {
 			rels := make([]string, len(changes.Names))
 			for i, name := range changes.Names {
@@ -311,6 +309,9 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			a.refreshIndexingForChangedFiles(p, rels)
 			a.observeWorkspaceStructureChanges(p, rels, false)
+			if p.lspWatch.watchAttached && !p.lspWatch.watchReady {
+				a.enqueueLSPWorkspaceWatchPaths(p, rels)
+			}
 		}
 	}
 	if changed {
@@ -347,23 +348,16 @@ func (a *App) pruneTreeWatches(p *project) {
 		t.watchLimitHit = false
 		return
 	}
-	active := make(map[string]bool)
-	var visit func(*treeNode)
-	visit = func(n *treeNode) {
-		if n == nil || !n.dir || !n.expanded {
-			return
-		}
-		active[n.path] = true
-		for _, child := range n.children {
-			if child.dir && child.empty {
-				active[child.path] = true
-			}
-			visit(child)
-		}
-	}
-	visit(t.root)
+	// Check only registrations (bounded by treeWatchLimit). A recursive stream
+	// has none, even if tens of thousands of files are visible.
 	for path, slot := range t.watches {
-		if !active[path] {
+		n := t.find(path)
+		active := n != nil && n.dir && (n.expanded || n != t.root && n.empty)
+		for active && n != t.root {
+			n = t.find(treeParentPath(n.path))
+			active = n != nil && n.dir && n.expanded
+		}
+		if !active {
 			slot.close()
 			delete(t.watches, path)
 		}

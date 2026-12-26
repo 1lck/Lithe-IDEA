@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"path"
@@ -57,6 +56,12 @@ type remoteBrowser struct {
 	loading      bool
 	// listing counts the listings, so that only the latest applies.
 	listing uint64
+	// listCancel cancels the running directory listing, if any.
+	listCancel context.CancelFunc
+	// prevDir and prevReadErr preserve the last settled directory state so a cancelled
+	// active listing restores dir/readErr to match the preserved entries.
+	prevDir     string
+	prevReadErr string
 	// readErr is why dir could not be listed; err why the folder could not be opened.
 	readErr string
 	opening bool
@@ -239,10 +244,19 @@ func (a *App) browseRemote(entry core.SavedRemoteConnection, host remoteHost, se
 	a.listRemoteFolder(path.Clean(start))
 }
 
+// stopListing cancels the running directory listing, if any.
+func (b *remoteBrowser) stopListing() {
+	if b.listCancel != nil {
+		b.listCancel()
+		b.listCancel = nil
+	}
+}
+
 // leaveRemoteBrowser stops choosing a folder and gives its session back (returnRemoteSession).
 func (a *App) leaveRemoteBrowser() {
 	r := &a.remote
 	if b := r.browser; b != nil {
+		b.stopListing()
 		r.browser = nil
 		a.returnRemoteSession(b.entryID, b.session)
 	}
@@ -281,20 +295,39 @@ func (a *App) listRemoteFolder(dir string) {
 	if b == nil || b.opening {
 		return
 	}
+	b.stopListing()
+	if !b.loading {
+		b.prevDir, b.prevReadErr = b.dir, b.readErr
+	}
 	b.listing++
 	b.loading, b.readErr, b.err, b.dir = true, "", "", dir
 	b.path.SetText(dir)
 	listing, generation, kernel, session := b.listing, r.generation, a.kernel, b.session.ID
-	a.background(nil, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
+	b.listCancel = a.background(nil, remoteReadDirTimeout, func(ctx context.Context) func(*App) {
 		directory, err := kernel.RemoteReadDir(ctx, session, dir)
+		var folders, files []string
+		var orderErr error
+		if err == nil {
+			folders, files, orderErr = orderRemoteDirectory(ctx, kernel, directory)
+		}
 		return func(a *App) {
 			r := &a.remote
 			if !r.open || r.generation != generation || r.browser != b || b.listing != listing {
 				// log-exempt: 用户取消：已换了文件夹、返回或关闭窗口，不再应用列出结果。
 				return
 			}
-			b.loading, b.folders, b.files, b.skipped, b.repositories, b.list = false, nil, nil, 0, nil, ui.ListState{}
+			b.listCancel = nil
+			b.loading = false
 			if err != nil {
+				// log-exempt: 用户取消：取消远端目录读取请求后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
+					return
+				}
+				b.folders, b.files, b.skipped, b.repositories, b.list = nil, nil, 0, nil, ui.ListState{}
 				a.operationFailed("remote_read_dir", remoteLogError(err))
 				if remoteConnectionClosed(err) {
 					// The session is gone: choosing over it cannot go on.
@@ -305,7 +338,18 @@ func (a *App) listRemoteFolder(dir string) {
 				b.readErr = remoteReadDirFailureText(a.language(), err)
 				return
 			}
-			b.folders, b.files, b.skipped = remoteEntryNames(directory, true), remoteEntryNames(directory, false), directory.SkippedNonUTF8
+			if orderErr != nil {
+				// log-exempt: 用户取消：取消远端目录排序请求后不记录失败。
+				if errors.Is(orderErr, context.Canceled) {
+					b.dir, b.readErr = b.prevDir, b.prevReadErr
+					if b.path.Text() == dir {
+						b.path.SetText(b.prevDir)
+					}
+					return
+				}
+				a.backgroundFailed("remote_order_entries", remoteLogError(orderErr))
+			}
+			b.folders, b.files, b.skipped, b.repositories, b.list = folders, files, directory.SkippedNonUTF8, nil, ui.ListState{}
 			a.markRemoteRepositories(b)
 		}
 	})
@@ -358,26 +402,76 @@ func (a *App) markRemoteRepositories(b *remoteBrowser) {
 	})
 }
 
-// remoteEntryNames are the names of directory's folders and links to folders when folders is
-// set, or of its other entries, hidden ones last.
-func remoteEntryNames(directory core.RemoteDirectory, folders bool) []string {
-	var names []string
-	for _, entry := range directory.Entries {
-		if entry.Metadata.IsDirectory() == folders {
-			names = append(names, entry.Name)
+// orderRemoteDirectory orders directory's entries through Core's workspace.orderEntries
+// (IDEA natural file-name order) on the caller's background goroutine, partitioning
+// folders from files and keeping hidden entries last in each group. If Core refuses or
+// fails to order the listing, it returns the entries partitioned in enumeration order
+// alongside the error so the caller records the failure without silently dropping it.
+func orderRemoteDirectory(ctx context.Context, kernel Kernel, directory core.RemoteDirectory) (folders, files []string, err error) {
+	n := len(directory.Entries)
+	if n == 0 {
+		return nil, nil, nil
+	}
+	items := make([]core.WorkspaceOrderEntry, n)
+	for i, entry := range directory.Entries {
+		items[i] = core.WorkspaceOrderEntry{Name: entry.Name, IsDirectory: entry.Metadata.IsDirectory()}
+	}
+	order, orderErr := kernel.OrderWorkspaceEntries(ctx, items, true)
+	if orderErr == nil && !validOrderPermutation(order, n) {
+		orderErr = errors.New("invalid entry order response")
+	}
+	if orderErr != nil {
+		folders, files = partitionRemoteEntries(directory.Entries, nil)
+		return folders, files, orderErr
+	}
+	folders, files = partitionRemoteEntries(directory.Entries, order)
+	return folders, files, nil
+}
+
+func validOrderPermutation(order []int, n int) bool {
+	if len(order) != n {
+		return false
+	}
+	seen := make([]bool, n)
+	for _, idx := range order {
+		if idx < 0 || idx >= n || seen[idx] {
+			return false
+		}
+		seen[idx] = true
+	}
+	return true
+}
+
+func partitionRemoteEntries(entries []core.RemoteDirectoryEntry, order []int) (folders, files []string) {
+	var hiddenFolders, hiddenFiles []string
+	visit := func(entry core.RemoteDirectoryEntry) {
+		hidden := strings.HasPrefix(entry.Name, ".")
+		if entry.Metadata.IsDirectory() {
+			if hidden {
+				hiddenFolders = append(hiddenFolders, entry.Name)
+			} else {
+				folders = append(folders, entry.Name)
+			}
+			return
+		}
+		if hidden {
+			hiddenFiles = append(hiddenFiles, entry.Name)
+		} else {
+			files = append(files, entry.Name)
 		}
 	}
-	slices.SortStableFunc(names, func(x, y string) int {
-		hiddenX, hiddenY := strings.HasPrefix(x, "."), strings.HasPrefix(y, ".")
-		if hiddenX != hiddenY {
-			if hiddenX {
-				return 1
-			}
-			return -1
+	if order == nil {
+		for _, entry := range entries {
+			visit(entry)
 		}
-		return cmp.Compare(strings.ToLower(x), strings.ToLower(y))
-	})
-	return names
+	} else {
+		for _, idx := range order {
+			visit(entries[idx])
+		}
+	}
+	folders = append(folders, hiddenFolders...)
+	files = append(files, hiddenFiles...)
+	return folders, files
 }
 
 // remoteReadDirFailureText says why a host folder could not be listed.
@@ -546,6 +640,7 @@ func (a *App) openRemoteFolderNow(dir string, trusted bool) {
 				connectionID: b.entryID, name: b.name, host: b.host, session: b.session,
 				remoteRoot: dir, root: remoteplaceholder.Root(anchor, b.host.workspaceIdentity(b.entryID), dir), trusted: trusted,
 			}
+			b.stopListing()
 			// The session is the workspace's from here on.
 			r.browser = nil
 			a.closeRemote()

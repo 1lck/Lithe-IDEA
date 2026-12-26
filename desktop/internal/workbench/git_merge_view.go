@@ -136,9 +136,14 @@ func gitMergeCentreView(d *document, m *gitMergeState) *editorview.View {
 // working document is shown alone.
 func (a *App) gitMergeView(p *project, d *document, s *gitConflictSelection) {
 	m := &s.merge
-	root := p.gitHistory.conflicts.root
+	r := &p.gitHistory.conflicts
+	root := r.root
 	if !m.requested {
-		a.requestGitMergeVersions(p, root, s)
+		if r.vcs != nil {
+			a.requestVcsMergeVersions(p, d, s, *r.vcs)
+		} else {
+			a.requestGitMergeVersions(p, root, s)
+		}
 	} else if (m.loaded || m.failed) && !m.pending && (m.laidOutWhitespace != m.ignoreWhitespace || (m.layout == nil && !m.layoutFailed) || (!m.cleanActive() && m.version != d.view.Revision())) {
 		a.scheduleGitMergeLayout(p, d, s)
 	}
@@ -207,6 +212,7 @@ func (a *App) gitMergeHeaderRow(title, detail string, trailing func()) {
 func (a *App) gitMergeToolbar(p *project, d *document, s *gitConflictSelection) {
 	m, lang := &s.merge, a.language()
 	can := a.canAcceptGitMerge(p, d, s)
+	busy := p.gitHistory.conflicts.dialogBusy(p)
 	conflicts := m.unresolvedCount()
 	resolvable := m.resolvable()
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(10).PadY(6).Background(a.colors.Panel).Children(func() {
@@ -224,9 +230,13 @@ func (a *App) gitMergeToolbar(p *project, d *document, s *gitConflictSelection) 
 		if ui.Button(i18n.Shared(lang, "desktop.gitMerge.acceptAllTheirs")).Icon(icons.ChevronLeft).Small().Outline().Disabled(!can || conflicts == 0).Clicked() {
 			ui.After(func() { a.acceptGitMerge(p, d, s, gitMergeBlocks(m, gitMergeTheirs), gitMergeTheirs) })
 		}
+		beforeWhitespace := m.ignoreWhitespace
 		ui.Part("whitespace")
-		if ui.Checkbox(&m.ignoreWhitespace, i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespace")).Changed() {
+		if ui.Checkbox(&m.ignoreWhitespace, i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespace")).Disabled(busy).Changed() && !busy {
 			a.invalidator.Invalidate()
+		}
+		if busy {
+			m.ignoreWhitespace = beforeWhitespace
 		}
 		ui.Button(i18n.Shared(lang, "native.moreInformation")).Icon(icons.Info).IconOnly().Ghost().Size(18, 18).
 			Tooltip(i18n.Shared(lang, "desktop.gitMerge.ignoreWhitespaceHint"))
@@ -519,9 +529,9 @@ func (a *App) drawGitMergeGap(dc *ui.DrawContext, p *project, d *document, s *gi
 			color = a.gitMergeBlockColor(m, *f.Block)
 		}
 		if ours {
-			a.drawDiffBand(canvas, r, x0, x1, st, sb, rt, rb, color)
+			a.drawDiffBand(canvas, r, x0, x1, st, sb, rt, rb, color, false)
 		} else {
-			a.drawDiffBand(canvas, r, x0, x1, rt, rb, st, sb, color)
+			a.drawDiffBand(canvas, r, x0, x1, rt, rb, st, sb, color, false)
 		}
 		if f.Block == nil || !fresh || *f.Block >= len(m.blocks) || m.blocks[*f.Block].resolved {
 			continue

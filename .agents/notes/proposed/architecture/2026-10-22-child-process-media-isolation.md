@@ -138,7 +138,6 @@ Go 的 `os/exec`、终端的伪终端启动和 Core 的 Rust 标准库启动，�
 
 ## 适用范围
 
-- `desktop/internal/term/`
 - `desktop/internal/nativeterm/`
 - `desktop/internal/localshell/`
 - `desktop/internal/webpreview/`

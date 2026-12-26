@@ -1,11 +1,11 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
 
 // Keep the required lanes explicit: an omitted dependency must never pass the gate.
 export function verifyCIGate(needs, draft, releaseOnly = false) {
-  const skippedForReleaseOnly = ["linux-test", "remote-server", "macos", "windows"];
+  const skippedForReleaseOnly = ["linux-test", "remote-server", "dependency-perf", "macos", "windows"];
   const skippedForDraft = ["macos", "windows"];
   const failures = lanes.filter((lane) => {
     const result = needs?.[lane]?.result;

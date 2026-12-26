@@ -398,7 +398,7 @@ func (w *window) updateChannelDialog(language i18n.Language, status UpdateStatus
 					"channel": ChannelName(language, channel),
 				})
 				ui.Part("restore")
-				ui.Checkbox(&d.restore, label)
+				ui.Checkbox(&d.restore, label).Disabled(busy)
 				ui.Wrap(i18n.Shared(language, "desktop.settings.updates.restoreHelp")).FontSize(11).Color(w.pal.muted).PadX(24)
 			})
 		}
@@ -433,6 +433,9 @@ func (w *window) updateChannelDialog(language i18n.Language, status UpdateStatus
 	case "cancel":
 		d.switching = ""
 	case "switch", "now":
+		if busy {
+			return
+		}
 		d.switching = ""
 		if opts.SetUpdateChannel != nil {
 			opts.SetUpdateChannel(channel, choice == "now", restorable && d.restore)

@@ -1,6 +1,8 @@
 package workbench
 
 import (
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
 
@@ -30,10 +32,10 @@ func (a *App) activeBackgroundTasks(p *project) []backgroundTask {
 	lang := a.language()
 	var tasks []backgroundTask
 
-	if s := &p.log.sync; s.busy {
+	for _, run := range p.log.sync.runs {
 		var pct *float32
-		if s.hasProgress && s.progress.Percent != nil {
-			v := float32(*s.progress.Percent) / 100
+		if run.hasProgress && run.progress.Percent != nil {
+			v := float32(*run.progress.Percent) / 100
 			if v < 0 {
 				v = 0
 			} else if v > 1 {
@@ -42,13 +44,13 @@ func (a *App) activeBackgroundTasks(p *project) []backgroundTask {
 			pct = &v
 		}
 		var cancelFn func()
-		if s.cancel != nil {
-			cancelFn = func() { a.cancelSync(p) }
+		if run.cancel != nil {
+			cancelFn = func() { a.cancelSync(p, run) }
 		}
 		tasks = append(tasks, backgroundTask{
-			id:      "git:sync",
-			title:   s.label,
-			detail:  a.syncProgressWords(s),
+			id:      "git:sync:" + strconv.Itoa(run.id),
+			title:   run.label,
+			detail:  a.syncProgressWords(run),
 			percent: pct,
 			cancel:  cancelFn,
 		})

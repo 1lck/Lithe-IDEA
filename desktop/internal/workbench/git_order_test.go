@@ -269,6 +269,9 @@ func (gitDiscoveryGate) SelectWorkspaceRepository(context.Context, []core.Worksp
 func (gitDiscoveryGate) GroupWorkspaceChanges(context.Context, []core.WorkspaceRepositoryChanges) (core.WorkspaceChangeGroups, error) {
 	return core.WorkspaceChangeGroups{}, nil
 }
+func (gitDiscoveryGate) MergeWorkspaceStatuses(ctx context.Context, roots, previousRoots []string, outcomes []core.WorkspaceStatusOutcome) (core.WorkspaceStatusMergePlan, error) {
+	return core.NewClient().MergeWorkspaceStatuses(ctx, roots, previousRoots, outcomes)
+}
 
 func TestGitStatusBranchAndSyncInvalidatePendingRead(t *testing.T) {
 	for _, operation := range []string{"branch", "sync"} {
@@ -359,7 +362,7 @@ func TestGitStatusNewReadAfterOperationReadWins(t *testing.T) {
 					operationRead <- gitStatusAnswer{status: gitOrderStatus(p, "old-operation", 1)}
 				} else {
 					operationRead <- gitStatusAnswer{status: gitOrderStatus(p, "old-operation", 1)}
-					h.await("operation completion", func() bool { return !h.app.branch.busy && !p.log.sync.busy })
+					h.await("operation completion", func() bool { return !h.app.branch.busy && !p.log.sync.active() })
 					latestRead <- gitStatusAnswer{status: gitOrderStatus(p, "latest", 4)}
 				}
 				h.settle()
@@ -401,7 +404,7 @@ func TestGitStatusOperationReadFailureKeepsLastPublishedState(t *testing.T) {
 			}
 			afterWrite := k.next(t)
 			afterWrite <- gitStatusAnswer{err: errors.New("post-write status failed")}
-			h.await("operation read failure", func() bool { return !h.app.branch.busy && !p.log.sync.busy })
+			h.await("operation read failure", func() bool { return !h.app.branch.busy && !p.log.sync.active() })
 			// Preserve the existing operation outcome: branch requires the status to finish;
 			// sync's successful work still calls done even when its refresh failed.
 			if done != (operation == "sync") {

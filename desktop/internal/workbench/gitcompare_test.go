@@ -340,3 +340,48 @@ func TestNestedRepositoryFileCompareWithBranchUsesItsOwnRepository(t *testing.T)
 		t.Fatalf("comparison Diff tab = %+v, want z-target-B.txt alone in %q", d, wantRoot)
 	}
 }
+
+func TestFileAndFolderCompareWithBranchLogsContextMenuSurface(t *testing.T) {
+	dir := newFileBranchComparisonRepository(t)
+	h := newHarness(t, gitKernel{core.NewClient()})
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	p := h.openTree(t, dir)
+	h.settleUntil("local branches loaded", func() bool {
+		return p.git.isRepository() && !p.log.loading && len(localCompareBranches(p.log.refs.References)) > 0
+	})
+
+	assertCompareSurface := func(step string) {
+		t.Helper()
+		actions := recordedPerformedActions(logger)
+		if !slices.Contains(actions, [2]string{"git.compare", string(surfaceContextMenu)}) {
+			t.Fatalf("%s: performed actions = %v, want git.compare with context_menu surface", step, actions)
+		}
+		for _, act := range actions {
+			if act[0] == "git.compare" && act[1] != string(surfaceContextMenu) {
+				t.Fatalf("%s: git.compare recorded unexpected surface %q (actions=%v)", step, act[1], actions)
+			}
+		}
+		resetRecordedLog(logger)
+	}
+
+	// 1. Single-file context menu Compare with Branch (rel != "").
+	h.rightClickAt(h.treeRowHit("z-target.txt").Bounds)
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	h.popupClick("compare-single")
+	h.await("file branch comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	assertCompareSurface("file compareBranch")
+
+	// 2. Folder context menu Compare with Branch (rel == "").
+	h.rightClickAt(h.treeRowHit(filepath.Base(p.root)).Bounds)
+	h.popupClick(h.shared("desktop.files.gitSubmenu"))
+	h.popupClick(h.shared("desktop.files.compareBranch"))
+	h.popupClick("compare-single")
+	h.await("folder branch comparison", func() bool { return !p.log.comparing })
+	h.settleChain()
+	assertCompareSurface("folder compareBranch")
+}

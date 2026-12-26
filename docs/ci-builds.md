@@ -17,26 +17,78 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 | [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 10:00 或手动构建滚动预发布版 |
 | [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
 
+### 依赖变更的同机双基线
+
+Desktop CI 的必需任务 `Compare dependency performance`（`dependency-perf`）在 PR 上直接比较事件的 base 与 head 两棵树（不是试合并提交）。它在 `linux-test` 之后运行，复用该任务按 Core pin 缓存的 release Core，与 macOS、Windows 并行，不拖慢其他平台；非依赖 PR 只做检测即通过。根目录、`desktop/` 或 `module/terminal-motty/` 的 `go.mod`、`go.sum`、`go.work`、`go.work.sum`，以及 `desktop/vendor/modules.txt`、`rust-toolchain.toml` 或 `scripts/desktop/build-desktop-core.sh` 的增删改都会触发，包括只换 Viva `replace`、回退或只改 Core pin。不依赖标签或业务目录。普通业务改动仍按影响范围跑本地基线。
+
+在同一台空闲 Linux（GNU time）或 macOS 机器准备两个干净、可信的检出。使用相同 Go、Rust 工具链，设置 `BASE`、`HEAD_DIR` 为两端目录，`BASE_SHA`、`HEAD_SHA` 为已核实的完整 PR 提交，`MACHINE` 为稳定机器标签，`OUT` 为父目录已存在、尚未使用的新路径：
+
+```bash
+node scripts/desktop/perf/dependency-bench.mjs detect --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA"
+node scripts/desktop/perf/dependency-bench.mjs run \
+  --base "$BASE" --head "$HEAD_DIR" --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" \
+  --machine "$MACHINE" --out "$OUT"
+```
+
+只核对已有 `editor.txt`、`workbench.txt`、`special.txt`、`encoding.txt`、`modules.txt`、`terminal.txt` 时，运行 `node scripts/desktop/perf/dependency-bench.mjs check-raw --out "$RAW_DIR"`。这是单端只读检查，不执行 Go、不生成修订清单，不替代双端门禁。
+
+`detect` 在含两端 Git 对象的仓库根目录运行；`run` 不切分支，先 base 后 head，按 Go 实际解析的 Viva 模块和版本记录（终端模块自己固定的 Viva 单独记录），拒绝无修订的本地替换。两侧各锁定自己的 Core pin，强制 release；Core 未变时使用相同修订。混有业务或 Core 变化时，整份 PR 的结果不能单独归因给 Viva；另固定宿主只切换 Viva，记录不兼容所需的最小适配。**不要在带凭据的机器上运行不可信 PR**。CI 只用 `pull_request`、只读权限、无持久检出凭据的一次性 GitHub 托管机，不在长期参考机自动执行 PR 代码。
+
+- 两端分别调用 `editor-bench.sh`、`workbench-bench.sh` 的 `run --count 6`，各做一次 `compare`。使用原始 base 预算，变更预算要另开变更。当前完整矩阵为编辑器 189 项（含 `BenchmarkEditorViewMemory/history-*` 的保留堆、编辑增量、多文档关闭后内存）、工作台 36 项。新增子项需同步 `dependency-scenarios.mjs` 和测试。
+- `special.txt`：GitLogSteady、GitLogAppend100（含发布耗时）、ChromeEditorScroll、ChromeTooltips、ProjectTreeResize1000、ProjectTreeFirstExpand500、OpenProjectWithSyntheticBuildBackend、LargeDocumentWindow（10MiB wheel/fling，含 `p99-ns`/`worst-ns`）、GitPanels（提交窗口 1000 处变更、差异页 5000 行的绘制与滚动）、VcsChangeLists（合成提供者窗口 1000 处变更的分组绘制与滚动）等共 28 项，200ms × 6。`encoding.txt`：LargeDocumentEncoding 的读取、首帧和写入，三种编码，64MiB、1x × 6。`modules.txt`：文档块绘制与滚动（零分配）、日志窗口表格滚动与按键、Core 行注释/输出编码桥接/市场排序/全局与工作区搜索索引、CoreCommand（经桌面桥接调用 Git 状态、差异、历史、追溯，以及目录、文件、项目树、Markdown、悬停文档、补全合并等 14 条命令）、设置窗口 5 页与 AI 窗口 5 页的整帧绘制、重开设置窗口时已安装插件的图标读取次数、原生插件在应用内和独立进程中的视图与控件、TextMate Java 分词及 Limn 高亮器读取/打字/按键（含零分配项）共 65 项，200ms × 6。`terminal.txt`：`module/terminal-motty/internal/term` 的写入、回滚、写满一万行历史、改尺寸、链接、搜索、选择、图片解码等 30 项，200ms × 6。`history-1.txt` 至 `history-6.txt`：通过 `go test -exec` 只计 `TestVcsFileHistoryLoadsPaginatesAndClears` 测试进程峰值 RSS，不含编译；是合成的查看历史、分页和清除场景，不是整机常驻内存。
+- 尚未覆盖：终端模块的会话绘制（主包要用打包时生成的头文件）、插件的描述界面、调试与合并面板，Core 的 LSP、调试、构建、远程和 Agent 会话命令，以及真实窗口上屏、进程启动、macOS 和 Windows。这些范围的变慢不会被本对比发现。
+- 一个套件失败时继续运行其余套件和另一端，最后一并列入 `failure.txt`，对比仍判失败。
+- `checks.jsonl` 必须明确通过滚轮跟随帧时间、边界停止、零分配，Git 快滚预取、标题提示稳态及快捷键查找零分配六项测试；不按空闲或光标定时闪烁的帧数猜测回归。
+- `report.md` 按场景列出中位数、绝对差和百分比、最大分配次数、原预算和结论。缺端、缺样本、子项失败、跳过、机器或修订不符、原始文件摘要变化，以及不依赖参考机 CPU 的三类确定性回归（零分配路径新增分配、非内存场景分配次数增长超过 25% 且至少增加 20 allocs/op、关闭后保留内存 `after-close-B` 超过 256 KiB 且增长超过 25% 和 256 KiB）均直接失败。原 CPU 不匹配时不判绝对时间预算。已有超预算和新增超预算分列；即使预算内，耗时增长超过 15% 且至少增加 20 ns/op 也需复核。强制 GC 的内存项看保留量，不用计时定性。
+- 共享 runner 的计时异常只触发复核，不凭单次结果下性能结论。按[贡献流程](../CONTRIBUTING.md#依赖变更的性能证据)在空闲参考机交替复测、保留全部样本并在 PR 写明逐项解释、修复或回退与复测结果。未解释不得合入。无头测试不证明原生上屏、P95/P99 或其他平台表现。
+- 可追加 `--release "$RELEASE_SIDE" --fixed "$FIXED_SIDE"`，分别指向在同一参考机生成并留存的发布版、审核固定版的单端目录（含 `revision.json` 和全部原始文件）。不自动更新，缺失会注明未验证；更新时保留旧证据、原因、对照与评审记录。CI 的短期 artifact 不替代长期存档。
+
+CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-22.04`；CPU 与参考机不同，不判绝对时间预算。两端在 `.artifacts/perf-base`、`.artifacts/perf-head` 独立检出，`.artifacts/dependency-perf/` 保存本次报告、清单、预算、原始输出和日志。失败也尝试上传 `dependency-perf-<head SHA>-<attempt>`，保留 14 天；失败时先查 `failure.txt` 与对应步骤的 `.stderr`。仅属本次运行，不能复制到别的检出冒充新结果；本地自行清理，CI 随 runner 销毁，不进入安装包。PR 附当前运行与 artifact 链接，提交变化后重跑。
+
 ### Desktop CI 如何判定
 
 - [分类器](../scripts/ci/desktop-ci/detect-release-only.mjs) 比较事件中的两个提交。新增 `docs/releases/v<版本>.md` 时，范围分类还要检查说明格式和目标提交内的 `desktop/viva.toml` 应用版本。只改历史说明时保留旧版本。手动运行始终选择完整检查。[汇总脚本](../scripts/ci/desktop-ci/verify-ci-gate.mjs) 判定选中的作业是否成功。Draft、Ready 和纯发版允许跳过的任务见[合入核对表](../CONTRIBUTING.md#维护者在合入前核对)。缺失、失败、取消和意外跳过均不能视为通过。
 - Draft 的汇总任务名为 `Desktop CI draft`，转 Ready 后的运行才会上报 PR 要求的 `Desktop CI gate`。两轮检查可能使用同一 head。转 Ready 会取消仍在执行的 Draft。已取消的 Draft 不再启动汇总，其他 Draft 失败仍正常报告。Ready 和主线仍会汇总失败及取消情况。打开本轮运行的摘要，核对目标提交（Base）、分支提交（Head）、实际测试的提交（Tested）和各任务结果。PR 的 Tested 是 GitHub 生成的试合并提交。主线推送的 Tested 就是推送后的提交。
-- 普通 Ready、主线和手动运行会在分配原生 runner 前等待进行中的 Desktop Release。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
+- Linux 测试与远端服务作业在范围分类、版本固定与格式脚本作业通过后再启动；普通 Ready、主线和手动运行的 macOS / Windows 作业在 `linux-test` 通过并等待进行中的 Desktop Release 结束后再分配原生 runner，避免在格式/单测失败或主线快速连续合入时浪费原生机时。每个 PR 的新运行会取消旧运行，`main` 的新 push 也会取消旧运行。手动运行独立。关闭 PR 后另有[取消清理](../.github/workflows/cancel-closed-pr-runs.yml)。
 - Linux 的格式与脚本作业覆盖 gofmt、ShellCheck、本地化、笔记、矩阵、安装目录和脚本测试。[文档检查](../scripts/ci/desktop-ci/verify-guides.test.mjs)核对 Agent 入口能否找到各 Skill，以及 Skill 和现行开发指南里的相对链接目标是否存在。合入工具在这里运行离线回归测试，核对任务名称和远端测试架构，不向 GitHub 发起评审或合入操作。
 - 格式与脚本作业还运行[测试稳定性检查](../.agents/skills/write-stable-tests/SKILL.md)。PR 用目标提交与试合并提交作比较，推送到 `main` 时比较推送前后两个提交。只拦截新引入的阻塞用法，没有适用测试时输出 `N/A`。手动运行缺少基线，仍执行检查器的自测。
 - [远端服务](../.github/workflows/desktop-remote-server.yml) 由 CI、Release 和 AutoBuild 调用。先在同一台 runner 构建 Linux musl 的 amd64 与 arm64 文件，核验静态链接、ELF 架构、清单与 SHA-256，上传 `remote-server-linux-musl`。再由两种架构的原生 runner 下载、核验并运行各自的冒烟测试。
 - Linux 的桌面测试先在 AlmaLinux 8.10 容器构建 Core，校验 `lithe-mcp` 和 `lithe` 的 glibc 2.28 兼容性，再在宿主机运行 Go 检查。
 
+### 发版性能对比
+
+Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：Viva 用本次运行解析到的提交，Core 用打包所用的修订。标签发布和 `publish=false` 的预检都会运行，`publish` 等它结束后再发布。任务只给警告，变差或没有测成都不会阻止发布。
+
+1. 两端按套件交替，各测一轮全部场景，范围与上一节的双基线相同。上一版没有的基准只列出，不算失败。
+2. 只对变差的场景再测两轮：上一版、本版代码配上一版依赖、本版，第三轮把先后顺序倒过来，避免机器一时变慢被当成退化。三轮都超过门限、且两端六个样本基本不重叠才警告。
+3. 按最后一轮判断来源。换上一版依赖后仍变差是“实现”，只有换上新依赖才变差是“依赖”，本版代码不能配上一版依赖运行时写“无法拆分”。
+
+门限为耗时 15%、每次操作的分配字节 5%、分配次数 1%、保留内存和峰值内存 15%。报告打印在任务日志和运行摘要页，不附到 GitHub Release，报告与原始数据在 artifact `release-performance` 中保留 90 天。任务变红表示本版有场景没有测到，查报告的“本版没有测到”和对应 `.stderr`。
+
+本地复现时准备两个可丢弃的检出，运行 [release-bench.mjs](../scripts/desktop/perf/release-bench.mjs)，参数见文件开头。加 `--only BenchmarkGitLogAppend100` 可只测某个场景。
+
 ### 本地复现与产物
 
-- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，带与不带 `dev` 标签各做一次 vet。`DEV_TESTED` 中的 UI 包只在 `dev` 下测试以启用 Viva 属性检查，`buildinfo` 两次都测，其余包按默认标签测。macOS 和 Windows 按顶层测试名将 `workbench` 分为 A–C、D–P 和其余三组，各组独立计时。具体包清单和分组以脚本为准。
+全量测试由 Desktop CI 执行，本地按[提交前检查](development/desktop-getting-started.md#九提交前检查)验证受影响的包和用例。下面的全量命令供手动复现 CI 环境使用，不是提交前置条件。Agent 只有在用户明确要求本地全量复现时才运行。
+
+- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
+- macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=3600MiB`，并对 `workbench` 测试构建关闭优化、内联与编译器后端并发（`-N -l -c=1`），将编译峰值 RSS 控制在约 4.9 GiB 以避开 7 GB 运行器的 macOS 内存压缩墙（发版打包保持原有无限制编译配置）。任务最长 120 分钟，包含 Core 构建、`dev` 单次 `workbench` 编译及各组测试；纯软渲染的 `workbench` 无头截图（`TestVisualDiagnosticUnderline` 与 `TestVisualUpdateDialog`）归口到 `linux-test` 复用预编译无头测试二进制，macOS 与 Windows 仅保留 `./internal/settingswindow` 的原生设置无头截图，避免再次全量编译 `workbench`。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录编译与测试的总耗时和峰值。
 - macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
 - 三个平台的 `core-cache-<系统>-<架构>` artifact 来自 `.artifacts/test-stability/`，可包括缓存测试的 JUnit 和已执行场景的计时报告。截图在各场景的独立 artifact 中。先确认实际执行了哪些步骤，再解释缺失报告。
-- Linux 测试作业也运行 `TestVisualLSPActions`，覆盖中英文与明暗主题的代码操作、签名帮助和内联提示失败重试。全量测试失败时仍采集截图。结果作为 `lsp-editor-visual-<系统>-<架构>` artifact 保留 14 天。
+- Linux 测试作业先执行 `Vet and test`（`./scripts/desktop/check.sh`），再安装字体、一次性预编译无头测试二进制并运行全部无头截图（包含 `TestVisualLSPActions`、`TestVisualDiagnosticUnderline`、`TestVisualUpdateDialog` 等）。PR 中即使 `Vet and test` 出现无关单测失败仍继续采集截图以便审查；`main` 推送或手动运行在 `Vet and test` 失败时跳过后续无头编译与截图以加速失败反馈。截图产物均保留 14 天。
 - 发版和 AutoBuild 优先从 `main` 恢复五个目标的 staged Core（`build-desktop-core.sh` 输出的静态库、头文件和 `lithe-mcp`），未命中时按目标编译。`main` 换了 Core 固定版本后，Desktop CI 的 `linux-test`、`macos`、`windows` 三个任务分别编好 `x86_64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-pc-windows-gnu`，Desktop Core cache 编好另外两个，编完立即保存，不等测试结果。缓存 key 怎么命名、哪些运行只读不写，见上面链接的 Agent 笔记。
 - Desktop Release 的打包脚本是 `scripts/ci/desktop-release/package-release.sh`，AutoBuild 的打包和发布脚本位于 `scripts/ci/desktop-autobuild/`。
 - 两条发布入口共用 `scripts/desktop/package-desktop.sh`，通过 Viva 的 `--cgo` 选项保留 Rust Core 原生桥接；`desktop-go.sh` 提供目标编译器、静态库及头文件。Linux 发布包在 `ubuntu-22.04` / `ubuntu-22.04-arm` 上通过 `scripts/ci/common/linux-glibc228-env.sh` 进入 `almalinux:8.10`（glibc 2.28）容器构建，并由 `scripts/desktop/verify/verify-linux-glibc.mjs` 检查 ELF 符号不超过 `GLIBC_2.28`，其运行时图形库依赖仍按 `desktop/viva.toml` 与 `scripts/install/linux.sh` 声明验证，不能按 Viva 的默认纯 Go 包假设没有 glibc 依赖。
-- 本地复现与 CI 相同的检查见 [`desktop-getting-started.md`](development/desktop-getting-started.md) 的“提交前检查”。
+
+### 发布用的 Viva 版本
+
+AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是跟随 [Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的最新提交。`prepare` 运行 [follow-viva.sh](../scripts/desktop/follow-viva.sh) 解析一次提交，打包和签名更新源的作业各自在一次性检出里把 `go.mod`、`go.sum` 改到同一个提交，所以一次运行只有一个 Viva 版本。实际提交写在运行摘要里，也能用 `go version -m <程序>` 从安装包读出。仓库里的固定版本不变，本地构建、`make run` 和 PR 检查仍然使用它。
+
+- 固定版本与最新提交的 `capi/viva.h` 不同时，`prepare` 直接失败。原生插件按固定版本的头文件编译，换了头文件就无法加载，要先用 PR 升级 `desktop/` 和 `module/` 的固定版本。
+- 读不到 Lithe-viva 时给出警告，改用固定版本。
+- 要锁定版本，手动运行时填 `viva_revision`（40 位提交或 `pinned`）；推送标签触发的发布读取仓库变量 `LITHE_VIVA_REVISION`，用完要清空。
+- 重跑失败的作业沿用 `prepare` 的结果；重跑全部作业或新建一次运行会重新解析。
+- 定时 AutoBuild 只看 Lithe-IDEA 自己有没有新提交，只有 Lithe-viva 更新时不会触发新包。
 
 ### AutoBuild 每日发布
 
@@ -46,9 +98,9 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 1. `prepare` 固定源码提交与 Actions 运行的创建时间（UTC）。版本为 `X.Y.Z-autobuild.YYYYMMDDHHMMSS`，重试同一次运行沿用该时间。定时任务仅在滚动标签和所有已启用下载源的有效签名清单都指向该提交时跳过。
 2. `build` 在 macOS arm64 与 x64（`macos-26`）、Windows x64（`windows-2022`）、Linux x64 和 arm64 上检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
-3. `publish` 对照源码与发布脚本的 Viva fork 固定版本，从工作流自身的提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
+3. `publish` 从工作流自身的提交运行发布脚本，并用安装包所用的同一个 Viva 提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
 
-同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本，deb 和 rpm 的原生版本用 `~autobuild.` 排在同基础版本的正式版之前。旧的纯数字 AutoBuild 首次接入可手动安装。
+同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本。旧的纯数字 AutoBuild 首次接入可手动安装。
 
 ### 稳定版
 
@@ -56,7 +108,7 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
-- 用 `scripts/desktop/build-viva-tool.sh` 编译 `desktop/go.mod` 固定的 Viva fork，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg、deb 和 rpm 不进更新源。
+- 用 `scripts/desktop/build-viva-tool.sh` 编译本次发布所用的 Viva 提交，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg 不进更新源。
 - 增量补丁以当前更新源提供的版本为基线：下载该版本 Release 中各平台的 zip 或 tar.gz，同时核对更新源里的摘要和 Release 的 `.sha256`，一致后传给 `viva feed -patch-from`，生成的 `.patch` 上传到本版 Release。下载失败或摘要不符的平台只发完整包；还没有更新源时全部发完整包。更新源已经提供更新的版本时保持不变；对同一版本重新运行时，沿用原补丁的基线版本。
 - Windows 客户端安装 NSIS 安装程序，补丁只挂在同平台的 zip 上；两者的文件布局相同，客户端对 NSIS 安装版使用 zip 的补丁。
 - `stable.notes.md` 是 `docs/releases/v<version>.md`，首行为 `<!-- lithe-update-notes version=<version> -->`。更新对话框在用户决定下载前显示它；它不签名，安装哪个文件只由签名的更新源决定。
@@ -85,14 +137,18 @@ Desktop Release 与 AutoBuild 共同读取 `scripts/ci/common/desktop-packages.m
 | macOS Apple 芯片（ARM64） | DMG、ZIP |
 | macOS Intel（x64） | DMG、ZIP |
 | Windows x64 | 安装版 EXE、便携版 ZIP |
-| Linux x64 | DEB、RPM、tar.gz |
-| Linux ARM64 | DEB、RPM、tar.gz |
+| Linux x64 | tar.gz |
+| Linux ARM64 | tar.gz |
 
-总共 12 个包和 12 个 `.sha256` 校验文件。RPM 架构名分别是 `x86_64` 和 `aarch64`。两个流程发布前都按完整清单校验文件名、非空内容和 SHA-256；少包、多包、旧包或哈希不一致均停止发布。Desktop Release 额外检查 RPM 内的版本、发行号和架构，以及 RPM 内部摘要。RPM 使用固定 Viva 打包器声明必需的文字与 XCB 共享库依赖，包管理器按共享库能力选择当前发行版的提供者。
+总共 8 个包和 8 个 `.sha256` 校验文件。Linux 由 `scripts/install/linux.sh` 下载 tar.gz 并安装，不提供 deb 和 rpm。两个流程发布前都按完整清单校验文件名、非空内容和 SHA-256；少包、多包、旧包或哈希不一致均停止发布。预装插件的归档编入程序本体，因此各种格式和应用内更新都带着它们。
 
 macOS 的本地手动打包可用 `package-desktop.sh --ad-hoc-sign` 生成有完整资源签名的测试包；此选项不代替 Developer ID 或 Apple 公证，首次打开仍按 README 手动放行。所有签名只在构建阶段执行，应用运行时不修改安装目录。新增格式仍使用原有 `dist/desktop/` 和 `dist/autobuild/` 输出，没有新增可复用缓存或运行时资源。
 
 ### 独立工作树的本地编译
+
+Windows 原生插件加载器在运行时将校验过的 DLL 快照和同名的 `.lithe-snapshot` 标记保存在用户缓存 `%LOCALAPPDATA%\Lithe\native-snapshots` 下。镜像未命中进程缓存时创建独立目录。后续启动只回收超过一小时且不再占用的快照。旧版共享临时目录和没有标记的文件不自动回收。快照绑定当前进程的映射，不能作为编译产物复制到其他工作树。macOS 和 Linux 的快照仍在映射后立即删除。
+
+配色注册表随固定版本的 Rust Core 编译。桌面端运行时从应用偏好目录的 `themes/<id>.json`、`theme.overrides.json` 和 `settings.json` 读取用户主题、覆盖和选择。用户拥有这些文件，退出后保留，不属于构建缓存，不在工作树之间复制。主题文件仅由用户显式保存、导入、生成或删除。已启用插件的内联声明仅从安装包读取。监听与已解析配色随最后一个使用同一偏好目录的窗口关闭而释放。主题文件的修改与应用共用偏好目录中的 `.settings.lock`，防止检查后被其他进程选中。命令回执使用当前用户的本地通信通道，不写安装目录，不影响代码签名和增量补丁基线。
 
 AutoBuild 发布作业的 `dist/autobuild/` 持有同次运行的安装包，`dist/feed/` 持有镜像清单、补丁和按摘要命名的恢复文件。两者随作业结束释放，不能跨工作树复制。重试使用同次运行且通过 SHA-256 校验的打包 artifact。滚动 Release 保存当前仍在使用的资产；替换清单中断时，可以从滚动 Release 取回对应正文或签名，重新验签。
 
@@ -114,7 +170,7 @@ Agent 配置备份属于用户运行数据。Core 把恢复进度和新建目录
 
 文件关联的打包声明由 `scripts/desktop/generate-file-associations.sh` 读取编辑器内置高亮元数据并调用 Core 生成，作为 `desktop/viva.toml` 的一部分由 Git 管理；打包前以 `--check` 拒绝目录漂移。生成器始终使用构建主机架构执行，即使包的目标架构不同；最终应用和辅助程序仍使用所选目标架构。它是构建输入，不是可跨工作树复制的缓存。运行期只读取系统默认应用，明确应用后写入 LaunchServices 或当前用户的 Windows 注册表，不生成偏好副本，也不改写 bundle、安装目录或插件资源，因此不影响签名和增量更新基线。`TestVisualFileAssociations` 的真实系统读取截图通过 `LITHE_VISUAL_OUTPUT_DIR` 写到当前检出的 `.artifacts/visual/file-associations/`，绑定本次源码、Core/Viva 修订、平台、语言和主题，不跨工作树复制、不进入发行包，由开发者或 CI 清理。
 
-插件市场 SVG 由网络适配器有界读取，在后台编译为 Viva 图标；设置窗口里“插件市场”和“已安装”两个标签共用同一份内存缓存（按图标地址索引），编译结果与失败最多保存 64 项，同时读取最多 4 个，每次最多 256 KiB 和 10 秒。滚动离屏取消未完成的读取，刷新市场索引、离开插件页或关闭设置窗口释放内存缓存。原始 SVG 字节另存在 `<os.UserCacheDir()>/Lithe/PluginIcons/<sha256(图标地址)>.svg`：由桌面市场下载层（`marketplace.IconCache`）持有，只保存已通过大小与编译校验的字节；24 小时内直接使用，过期后重新下载，下载失败（离线）时才回退使用过期副本并记录 `plugin_icon_cache`；先写同目录的 `.incoming-*` 临时文件再原子改名发布，总预算 16 MiB 和 512 项，按最早写入淘汰，超过 24 小时的遗留临时文件在淘汰时清理。删除该目录后下一次打开插件页会重新下载。它属于用户运行时状态，不跨工作树复制，所有写入都在应用安装目录之外，不影响代码签名或增量更新基线，由 `TestIconCacheLeavesInstalledPackageUnchanged` 在安装包副本里验证。`TestVisualMarketplaceSVG` 与 `TestVisualInstalledPluginIcons` 的中英文、明暗主题及加载前后截图通过 `LITHE_VISUAL_OUTPUT_DIR` 写到本工作树的 `.artifacts/` 下（市场页沿用 `.artifacts/marketplace-icons-visual/`），绑定当前源码、固定 Viva/Core 修订、语言、主题和渲染环境，不跨工作树复制，由开发者清理，不进入发行包。
+插件市场 SVG 由网络适配器有界读取，在后台编译为 Viva 图标；设置窗口里“插件市场”和“已安装”两个标签共用同一份内存缓存（按图标地址索引），编译结果与失败最多保存 64 项，同时读取最多 4 个，每次最多 256 KiB 和 10 秒。滚动离屏取消未完成的读取，刷新市场索引、离开插件页或关闭设置窗口释放内存缓存。原始 SVG 字节另存在 `<os.UserCacheDir()>/Lithe/PluginIcons/<sha256(图标地址)>.svg`：由桌面市场下载层（`marketplace.IconCache`）持有，只保存已通过大小与编译校验的字节；24 小时内直接使用，过期后重新下载，下载失败（离线）时才回退使用过期副本并记录 `plugin_icon_cache`；先写同目录的 `.incoming-*` 临时文件再原子改名发布，总预算 16 MiB 和 512 项，按最早写入淘汰，超过 24 小时的遗留临时文件在淘汰时清理。删除该目录后下一次打开插件页会重新下载。随包官方插件的列表图标取自 `module/<name>/assets/` 下的 `icon.svg` 或 `icon.png`，打包时写入内嵌的随包索引，运行时直接从可执行文件编译，不联网也不写这个目录。同目录的 `listing.json` 和它引用的 Markdown 介绍按同样方式内嵌，每个文件最多 4 KiB。它属于用户运行时状态，不跨工作树复制，所有写入都在应用安装目录之外，不影响代码签名或增量更新基线，由 `TestIconCacheLeavesInstalledPackageUnchanged` 在安装包副本里验证。`TestVisualMarketplaceSVG` 与 `TestVisualInstalledPluginIcons` 的中英文、明暗主题及加载前后截图通过 `LITHE_VISUAL_OUTPUT_DIR` 写到本工作树的 `.artifacts/` 下（市场页沿用 `.artifacts/marketplace-icons-visual/`），绑定当前源码、固定 Viva/Core 修订、语言、主题和渲染环境，不跨工作树复制，由开发者清理，不进入发行包。
 
 插件市场的增量基线存放在 `<os.UserCacheDir()>/Lithe/PluginArchives/<sha256>.zip`。缓存由桌面市场下载层持有，只保留已校验的原始 ZIP，单包最多 64 MiB，总预算 256 MiB 和 128 项，按最早写入淘汰。删除缓存后下一次更新会下载完整包。补丁和重建 ZIP 位于平台临时目录的独占目录，操作结束即清理。批准的后台更新暂存在平台插件数据根的 `.pending-updates/`，启动时复核当前版本和审批后发布进版本目录。下载缓存和暂存属于用户运行时状态，均不跨工作树复制。所有写入都在应用安装目录之外，安装包签名和桌面增量更新基线保持完整。
 
@@ -138,9 +194,9 @@ Desktop CI 的 Build 命令发现截图由 `TestVisualBuildCommandDiscovery` 写
 
 项目树失焦后的选择由 `TestVisualProjectTreeMissingFile` 验证。Linux Desktop CI 将明暗主题和中英文截图写入当前工作树的 `.artifacts/project-tree-visual/`，上传后保留 14 天。截图对应本次提交、主题、语言、渲染平台、Go 工具链和固定的 Viva 与 Core 版本，不跨工作树复制。运行器清理本地输出，截图不进入安装包。
 
-Viva 编辑器性能基线 `scripts/desktop/perf/editor-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/editor-perf/`（`run-<UTC 时间戳>.txt`、`record-<UTC 时间戳>.txt` 及同名 `.md`，以及开发者用 `--out` 指定在该目录下的文件）。它们只属于这一次运行，受源码修订、机器、CPU、运行时负载、Go 工具链和大文档大小（默认 10 MiB，可用 `LITHE_EDITOR_PERF_LARGE_BYTES` 或 `--large-bytes` 修改）影响；没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/history/*.jsonl` 由 Git 跟踪，属于源码而不是下载或生成资源，各工作树从 Git 检出。这些文件都不进入安装包，也不会改变代码签名或增量更新。
+Viva 编辑器性能基线 `scripts/desktop/perf/editor-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/editor-perf/`（`run-<UTC 时间戳>.txt`、`record-<UTC 时间戳>.txt` 及同名 `.md`，以及开发者用 `--out` 指定在该目录下的文件）。它们只属于这一次运行，受源码修订、机器、CPU、运行时负载、Go 工具链和大文档大小（默认 10 MiB，可用 `LITHE_EDITOR_PERF_LARGE_BYTES` 或 `--large-bytes` 修改）影响；没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；普通业务变更按影响范围本地运行，依赖变更另有[同机双基线门禁](#依赖变更的同机双基线)。随仓库提交的历史记录 `desktop/benchmarks/history/*.jsonl` 由 Git 跟踪，属于源码而不是下载或生成资源，各工作树从 Git 检出。这些文件都不进入安装包，也不会改变代码签名或增量更新。
 
-工作台性能基线 `scripts/desktop/perf/workbench-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/workbench-perf/`，文件命名与编辑器基线相同。基准运行时在 Go 测试的临时目录里生成项目夹具（最多两万个小文件），测试结束时由 Go 删除，不留在工作树。输出只属于这一次运行，受源码修订、固定的 Core 修订、机器、CPU、运行时负载和 Go 工具链影响，没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；该基线不是 CI 必跑项，CI 不运行基准，也没有 artifact。随仓库提交的历史记录 `desktop/benchmarks/workbench-history/*.jsonl` 由 Git 跟踪，属于源码。这些文件都不进入安装包，也不会改变代码签名或增量更新。
+工作台性能基线 `scripts/desktop/perf/workbench-bench.sh` 把每次运行的原始输出和 Markdown 预算报告写入当前工作树的 `.artifacts/workbench-perf/`，文件命名与编辑器基线相同。基准运行时在 Go 测试的临时目录里生成项目夹具（最多两万个小文件），测试结束时由 Go 删除，不留在工作树。输出只属于这一次运行，受源码修订、固定的 Core 修订、机器、CPU、运行时负载和 Go 工具链影响，没有可验证的跨树身份 stamp，不跨工作树复制，由开发者在本地清理；普通业务变更按影响范围本地运行，依赖变更另有[同机双基线门禁](#依赖变更的同机双基线)。随仓库提交的历史记录 `desktop/benchmarks/workbench-history/*.jsonl` 由 Git 跟踪，属于源码。这些文件都不进入安装包，也不会改变代码签名或增量更新。
 
 Viva 的 Core 源码检出、Cargo 目标目录和暂存静态库位于当前工作树的
 `.artifacts/desktop/lithe-core-rust/` 与 `.artifacts/desktop/lithe-core/`。暂存身份记录包含
@@ -310,11 +366,11 @@ Viva 的 `app.RegisterFont` 把字型按内容摘要暂存到用户缓存目录�
 
 Windows 本地终端使用的 ConPTY 二进制位于 Git 跟踪的 `desktop/internal/localshell/conpty`：
 Microsoft.Windows.Console.ConPTY 1.25.260930003（microsoft/terminal v1.25.2733.0，MIT）中未修改的
-`conpty.dll`（win-x64、win-arm64）和 `OpenConsole.exe`（x64、arm64），连同许可 `LICENSE.txt`。
+`conpty.dll`（win-x64）和 `OpenConsole.exe`（x64、arm64），连同许可 `LICENSE.txt`。
 每个文件和 nupkg 的 SHA-256 记录于 `NOTICE.md`，`TestTheConPTYFolderMatchesItsNotice` 核对哈希和 PE 机器类型。
 `conpty.dll` 跟随程序架构，`OpenConsole.exe` 跟随系统内核架构，所以 x64 构建同时嵌入 arm64 的控制台宿主。
-Go 构建在 windows/amd64 和 windows/arm64 上用 `go:embed` 把它们编译进可执行文件，安装目录里没有 ConPTY 文件，
-签名基线和增量更新不受影响。进程第一次打开终端时，客户端把本架构的文件写到
+Go 构建在 windows/amd64 上用 `go:embed` 把它们编译进可执行文件，安装目录里没有 ConPTY 文件，
+签名基线和增量更新不受影响。进程第一次打开终端时，客户端把这些文件写到
 `<user cache>/Lithe/conpty/<digest>/`（`%LocalAppData%\Lithe\conpty\`），目录按文件集摘要命名，已有相同字节就不再写；
 写入或加载失败时回退系统自带 ConPTY，并记录 `app.background.operation_failed`（operation `terminal_conpty`）。
 旧摘要目录不删除，因为另一个版本的运行中客户端可能已加载它。它们随工作树检出，不从另一个工作树的产物、

@@ -84,9 +84,10 @@ type markdownPreviewState struct {
 	// revision is the editor revision the page was parsed from.
 	revision int
 	// path is the file shown; images are its images, by file or address (markdown_images.go).
-	path   string
-	images map[string]*markdownImage
-	source string
+	path      string
+	images    map[string]*markdownImage
+	imagesGen uint64
+	source    string
 	// lineStarts are the byte offsets of the source's lines, for the scroll that follows them.
 	lineStarts []int
 	// win is the window of a file rendered a window at a time (markdown_window.go). The fields
@@ -217,7 +218,7 @@ func (s *markdownPreviewState) sync(d *document) {
 	if s.path != d.path {
 		s.scroll = 0
 		s.contents = ui.ListState{}
-		s.images = nil
+		s.cancelImages()
 		s.path = d.path
 	} else if windowed && s.windowed && s.laidRevision == s.revision {
 		// Another window, or the same one of an edited text, keeps the place of the page's top.
@@ -279,9 +280,12 @@ func (a *App) pageModeSwitch(d *document) {
 		label := labels[i]
 		on := d.pageMode == entry.mode
 		ui.Part("md" + strconv.Itoa(int(entry.mode)))
-		button := ui.Row().Size(shellHideSize, shellHideSize).Shrink(0).Center().Radius(a.theme.Metrics.RadiusItem()).
-			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleRadio, Checked: on, Cursor: gfx.PointerCursorHand}).
-			Pressed(ui.Look{}.Background(a.colors.Active))
+		mode := d.pageMode
+		button := ui.RadioBase(&mode, entry.mode, label).
+			Size(shellHideSize, shellHideSize).Shrink(0).
+			Radius(a.theme.Metrics.RadiusItem()).
+			Pressed(ui.Look{}.Background(a.colors.Active)).
+			Focus(ui.Look{}.Ring(2, a.theme.Ring))
 		icon := a.colors.Subtle
 		if on {
 			button = button.Background(a.colors.Active)
@@ -293,18 +297,24 @@ func (a *App) pageModeSwitch(d *document) {
 			ui.Icon(entry.icon).Size(shellIconSize, shellIconSize).Color(icon).
 				StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 		})
-		if button.Clicked() && !on {
-			from := d.pageMode
-			d.pageMode = entry.mode
-			// The side coming back takes up where the side shown alone was.
-			if s := d.markdown; s != nil {
-				switch from {
-				case pageSource:
-					s.led, s.followOnce = false, true
-				case pageOnly:
-					s.moveEditor(d)
+		if button.Changed() {
+			next := mode
+			ui.After(func() {
+				if d.pageMode == next {
+					return
 				}
-			}
+				from := d.pageMode
+				d.pageMode = next
+				// The side coming back takes up where the side shown alone was.
+				if s := d.markdown; s != nil {
+					switch from {
+					case pageSource:
+						s.led, s.followOnce = false, true
+					case pageOnly:
+						s.moveEditor(d)
+					}
+				}
+			})
 		}
 	}
 }
@@ -314,7 +324,7 @@ func (a *App) pageModeSwitch(d *document) {
 func (a *App) markdownDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(group, d)
+		a.markdownSource(group, d)
 		return
 	case pageOnly:
 		d.group = group
@@ -324,7 +334,7 @@ func (a *App) markdownDocument(p *project, group string, d *document) {
 	ui.Row().Fill().Children(func() {
 		ui.Part("source")
 		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(group, d)
+			a.markdownSource(group, d)
 		})
 		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
 		ui.Part("page")

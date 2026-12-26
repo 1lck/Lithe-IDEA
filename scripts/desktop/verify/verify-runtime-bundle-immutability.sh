@@ -60,18 +60,22 @@ fi
 # - Embedded programs installed at run time: the IDE API helper (idehelp) and
 #   the Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
-# - Agent library (#2512): the AI management window saves servers, hooks and
-#   instructions and imports skills into the agent-library directory beside the
-#   preferences (workbench agentLibraryConfig), which Core owns and creates on
-#   the first save.
-# - Agent usage data (#2654): the usage settings (usage-settings.json) and the
-#   rate-limit history (rate-limit-history.json) Core keeps in the agent-usage
-#   directory beside the preferences (workbench agentDataDirectory), and the
-#   session record cache under the cache directory (agentRecordsConfig).
+# - Agent pricing and usage snapshots: shared helper packages used by the
+#   removable Agent Manager module keep their cache/snapshot writes outside the
+#   installed package (agents/prices_test.go, aiwindow/usage_snapshot_test.go).
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
+# - VCS ChangeLists (#3068): per-working-copy plugin VCS ChangeLists persist
+#   under the user store (vcs-changelists-*.json), outside the installed package.
 # Fail closed if a listed test is missing or stops running through the copy.
+# - Desktop themes: explicit create, override and delete publish only in
+#   native preferences. No packaged theme or signed plugin resource is mutable.
+# - Language server workspace state retention (#2651): per-workspace state
+#   directories are touched, pruned, and reset inside plugin storage only,
+#   never inside the installed plugin package or application bundle.
 installed_package_workflows=(
+    desktop/internal/nativeplugin/nativeplugin_test.go:TestSnapshotsLeaveInstalledPackageUnchanged
+    desktop/internal/appearance/theme_test.go:TestThemeWritesLeaveInstalledPackageUnchanged
     desktop/internal/workbench/remote_devcontainer_form_test.go:TestRemoteDevcontainerConfigurationLeavesInstalledPackageUnchanged
     desktop/internal/remoteserver/remoteserver_test.go:TestResolveLeavesTheInstalledPackageUnchanged
     desktop/internal/remoteplaceholder/remoteplaceholder_test.go:TestEnsureLeavesTheInstalledPackageUnchanged
@@ -82,15 +86,19 @@ installed_package_workflows=(
     desktop/internal/marketplace/icon_cache_test.go:TestIconCacheLeavesInstalledPackageUnchanged
     desktop/internal/plugininstall/pending_test.go:TestStageUpdateLeavesInstalledPackageUnchanged
     desktop/internal/pluginservice/package_lifecycle_test.go:TestUninstallWaitsForPackagePublicationInAnotherProcess
+    desktop/internal/pluginservice/bundled_test.go:TestBundledPluginsLeaveInstalledPackageUnchanged
+    desktop/internal/pluginservice/state_retention_test.go:TestLanguageServerStateRetentionLeavesInstalledPackageUnchanged
     desktop/internal/workbench/editor_preferences_publication_test.go:TestEditorPreferencesLeavesInstalledPackageUnchanged
     desktop/internal/workbench/file_type_mappings_test.go:TestFileTypeMappingsStayOutsideInstalledPackage
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
     desktop/internal/workbench/workspace_session_test.go:TestWorkspaceSessionLeavesInstalledPackageUnchanged
     desktop/internal/workbench/layout_memory_installed_package_test.go:TestLayoutMemoryLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/agents_history_actions_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
+    desktop/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
+    desktop/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
+    desktop/internal/workbench/settings_consumer_preferences_test.go:TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged
+    desktop/internal/buildconfig/store_test.go:TestBuildNativeConfigurationLeavesInstalledPackageUnchanged
+    desktop/internal/workbench/vcs_changelists_test.go:TestVcsChangeListsLeaveInstalledPackageUnchanged
 )
 for workflow in $installed_package_workflows; do
     workflow_file=${workflow%%:*}

@@ -113,8 +113,10 @@ func TestGitStatusFollowsASaveInTheEditor(t *testing.T) {
 	h.settleUntil("the saved file among the changes", func() bool { return listsChange(p, "tracked.txt") })
 }
 
-// The Changes follow the working tree while the window is in the background too, and activating
-// the window reads the status once more, which finds a change no watch reported.
+// The Changes follow the working tree while the window is in the background too. When healthy
+// workspace and Git metadata watches cover the repository root, activating the window skips a
+// blind status scan; when the workspace watch is unavailable, activation falls back to reading
+// the status once more so unreported changes are still picked up.
 func TestGitStatusFollowsTheBackgroundAndReadsOnActivation(t *testing.T) {
 	dir := newCleanTestRepository(t)
 	h, p := openObservedRepository(t, dir, quickWorktreePace)
@@ -126,8 +128,20 @@ func TestGitStatusFollowsTheBackgroundAndReadsOnActivation(t *testing.T) {
 		return listsChange(p, "tracked.txt")
 	})
 
+	// With healthy workspace and metadata watches covering the repo root, activating the window
+	// must not blindly re-run git status.
 	reportWorktreeChanges(h, p)
 	writeWorktreeFile(t, dir, "unreported.txt", "new\n")
+	h.config.OnActivate()
+	h.settle()
+	if listsChange(p, "unreported.txt") {
+		t.Fatal("activation ran a blind git status even though workspace and metadata watches were healthy")
+	}
+
+	// Once the workspace watch is degraded/unavailable, activating the window falls back to
+	// reading Git status and picks up the unreported change.
+	p.search.watchAvailable = false
+	h.config.OnFocusLost()
 	h.config.OnActivate()
 	h.settleUntil("the unreported change among the changes", func() bool { return listsChange(p, "unreported.txt") })
 }
@@ -156,8 +170,8 @@ type heldGitStatusKernel struct {
 	release chan struct{}
 }
 
-func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	status, err := k.gitKernel.GitStatus(ctx, root)
+func (k *heldGitStatusKernel) gitStatus(ctx context.Context, root string, read func(context.Context, string) (core.GitStatus, error)) (core.GitStatus, error) {
+	status, err := read(ctx, root)
 	if k.hold.CompareAndSwap(true, false) {
 		k.held <- struct{}{}
 		select {
@@ -167,6 +181,14 @@ func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.
 		}
 	}
 	return status, err
+}
+
+func (k *heldGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatus)
+}
+
+func (k *heldGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.gitStatus(ctx, root, k.gitKernel.GitStatusWithIgnored)
 }
 
 // A working-tree change reported while a status read runs is not read alongside it, and not lost:
@@ -278,4 +300,76 @@ func TestWorktreeWaitEndsForAMetadataChangeOrClose(t *testing.T) {
 	if waitForQuietWorktree(closed, long, &changed, 0, make(chan struct{})) {
 		t.Fatal("a closed project still read")
 	}
+}
+
+// A linked worktree shares info/exclude with its main checkout, which may lie outside the open
+// workspace. Watching the shared info directory picks up in-place edits to info/exclude and
+// survives directory replacement without relying on blind activation rescans.
+func TestLinkedWorktreeDetectsInPlaceExcludeEditAndReplacement(t *testing.T) {
+	// Git installations need not ship a template containing info/exclude.
+	// The test needs an existing file so the first edit is an in-place write.
+	t.Setenv("GIT_TEMPLATE_DIR", t.TempDir())
+	mainDir := newCleanTestRepository(t)
+	info := filepath.Join(mainDir, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeWorktreeFile(t, info, "exclude", "# initial\n")
+	siblingParent := t.TempDir()
+	worktreeDir := filepath.Join(siblingParent, "linked-wt")
+	gitRun(t, mainDir, "worktree", "add", "-b", "wt-exclude", worktreeDir)
+
+	h, p := openObservedRepository(t, worktreeDir, quickWorktreePace)
+	infoDir := filepath.Join(gitCommonDirectory(p.observe.metadata), "info")
+	// Linux watches individual tree nodes by default. Request the real
+	// recursive workspace watch explicitly before asserting full coverage.
+	// Platforms that already registered it reuse the existing watch.
+	h.app.startProjectSearchWatch(p)
+	h.settleUntil("shared info watch active", func() bool {
+		slot := p.observe.watches[infoDir]
+		return slot != nil && slot.active()
+	})
+	h.settleUntil("workspace and Git watches cover the linked repository", func() bool {
+		return p.worktreeWatchCoversRepository() && p.observe.watches[infoDir].active()
+	})
+	writeWorktreeFile(t, worktreeDir, "notes.tmp", "draft\n")
+	reportWorktreeChanges(h, p, "notes.tmp")
+	h.settleUntil("untracked notes.tmp listed in linked worktree changes", func() bool {
+		return listsChange(p, "notes.tmp")
+	})
+
+	// Edit the main checkout's .git/info/exclude in place while the linked worktree is open.
+	excludePath := filepath.Join(infoDir, "exclude")
+	existing, err := os.ReadFile(excludePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(excludePath, append(existing, []byte("\n*.tmp\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp ignored after in-place info/exclude edit", func() bool {
+		return !listsChange(p, "notes.tmp")
+	})
+
+	// Replace the shared info directory wholesale and verify subsequent in-place edits are still watched.
+	if err := os.RemoveAll(infoDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(infoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(excludePath, []byte("# reset\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp reappears after info directory replacement", func() bool {
+		return listsChange(p, "notes.tmp") && p.observe.watches[infoDir] != nil && p.observe.watches[infoDir].active()
+	})
+
+	// An in-place edit inside the newly created info directory is picked up by the re-installed watch.
+	if err := os.WriteFile(excludePath, []byte("*.tmp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.settleUntil("notes.tmp ignored again after editing replaced info/exclude", func() bool {
+		return !listsChange(p, "notes.tmp")
+	})
 }

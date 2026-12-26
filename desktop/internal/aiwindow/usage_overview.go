@@ -154,8 +154,11 @@ type slot struct {
 // so the cache and the tab share it.
 type overviewContent struct {
 	// since and until bound the period, in Unix milliseconds; until is 0 for a period that is
-	// still going.
-	since, until int64
+	// still going. coveredUntilMs is the inclusive watermark of calls already folded into this
+	// snapshot; fromSnapshot is true until the first incremental refresh merges unmarked calls.
+	since, until   int64
+	coveredUntilMs int64
+	fromSnapshot   bool
 	// hourly says the bars are hours, not days.
 	hourly bool
 	split  usageSplit
@@ -178,12 +181,15 @@ type overviewContent struct {
 	speedsOK bool
 	// projects and sessionRanks are the folders the requests ran in and the sessions they belong to,
 	// ranked: the folders by tokens and the sessions by cost, as the cards under the chart rank them;
+	// projectsTotal and sessionRanksTotal are the full counts before Core's top-N limit;
 	// titles are the sessions the list records, for the names of the sessions ranked; ranksOK says
 	// Core answered them.
-	projects     []agents.Summary
-	sessionRanks []agents.Summary
-	titles       map[sessionRef]agents.RecordedSession
-	ranksOK      bool
+	projects          []agents.Summary
+	projectsTotal     int
+	sessionRanks      []agents.Summary
+	sessionRanksTotal int
+	titles            map[sessionRef]agents.RecordedSession
+	ranksOK           bool
 	// messages is how many messages the sessions hold over the stretch, which Core counts with the
 	// snapshot when the filter narrows by agent alone; messagesOK says it did.
 	messages   uint64
@@ -210,6 +216,9 @@ func addSummary(dst *agents.Summary, s agents.Summary) {
 	dst.Calls += s.Calls
 	dst.FailedCalls += s.FailedCalls
 	dst.CompactionCalls += s.CompactionCalls
+	dst.CancelledCalls += s.CancelledCalls
+	dst.ToolUses += s.ToolUses
+	dst.LastStartedAt = max(dst.LastStartedAt, s.LastStartedAt)
 	dst.Tokens.Input += s.Tokens.Input
 	dst.Tokens.Output += s.Tokens.Output
 	dst.Tokens.CacheRead += s.Tokens.CacheRead
@@ -421,27 +430,21 @@ func sumMessages(counts []agents.MessageCount) uint64 {
 // buildOverview is the content of an overview snapshot: Core's total as the cards show it, its
 // groups ranked by tokens, and its series laid out on the calendar.
 func buildOverview(answer agents.Stats, from, until int64, hourly bool, split usageSplit, now time.Time, offset int, excludeCache bool) overviewContent {
-	content := overviewContent{since: from, until: until, hourly: hourly, split: split}
+	content := overviewContent{since: from, until: until, coveredUntilMs: statsWatermark(answer), hourly: hourly, split: split}
 	if len(answer.Summaries) > 0 {
 		content.total = answer.Summaries[0]
 	}
 	content.groups = rankGroups(answer.Groups, excludeCache)
 	content.limits = answer.RateLimits
 	content.slots = layoutSlots(answer.Series, hourly, from, until, now, offset)
-	total := content.total
-	content.totals = sums(total.Tokens)
-	content.calls, content.failed, content.compactions = total.Calls, total.FailedCalls, total.CompactionCalls
-	if total.Cost != nil {
-		content.unpriced = total.Cost.UnpricedCalls
-		if total.Cost.PricedCalls > 0 {
-			content.cost, content.priced = total.Cost.USD, true
-		}
-	}
+	content.recomputeTotals()
 	return content
 }
 
 // loadOverview reads the totals, groups, chart and the models' speeds from one Core snapshot, and
-// then the folders and sessions ranked under the chart.
+// then the folders and sessions ranked under the chart. When an in-memory or restored snapshot
+// already covers this plain period up to coveredUntilMs, it performs an incremental read for
+// unmarked calls strictly after coveredUntilMs and merges the delta.
 func (m *Model) loadOverview() {
 	u := &m.usage
 	o := &u.overview
@@ -452,7 +455,16 @@ func (m *Model) loadOverview() {
 	filter, split := u.filter, u.split
 	hourly := m.hourly(now)
 	plain := m.plainOverview()
-	query := overviewQuery(from, until, now, hourly, filter, split, nil)
+
+	incremental := plain && o.fromSnapshot && until == 0 && o.coveredUntilMs > 0 && sameDay(o.at, now) &&
+		o.since == from && o.until == until && o.hourly == hourly && o.split == split
+	base := o.overviewContent
+	querySince := from
+	if incremental {
+		querySince = o.coveredUntilMs + 1
+	}
+
+	query := overviewQuery(querySince, until, now, hourly, filter, split, nil)
 	query.Overview.Speeds = true
 	query.Messages = filter.byAgentOnly()
 	source := m.opts.Source
@@ -463,6 +475,16 @@ func (m *Model) loadOverview() {
 		o.finish(err)
 		o.at = now
 		if err != nil {
+			return
+		}
+		if incremental {
+			merged, changed := mergeOverviewDelta(base, answer, from, until, hourly, split, now, offset, u.excludeCache)
+			o.overviewContent = merged
+			o.version++
+			m.cache.overview.put(period, now, merged)
+			if changed || !merged.ranksOK {
+				m.loadRanks(o.version, from, until, now, filter, plain, period)
+			}
 			return
 		}
 		content := buildOverview(answer, from, until, hourly, split, now, offset, u.excludeCache)
@@ -520,8 +542,8 @@ func (m *Model) setSplit(split usageSplit) {
 	m.queryChanged()
 }
 
-// setExcludeCache counts the tokens without the cache's, or with them again. Nothing is read: the
-// answers hold both, and the groups are ranked again by the new count.
+// setExcludeCache counts the tokens without the cache's, or with them again. When Core only sent
+// the top few ranked folders or sessions, those cards are read again for the new ranking basis.
 func (m *Model) setExcludeCache(exclude bool) {
 	u := &m.usage
 	if u.excludeCache == exclude {
@@ -531,6 +553,12 @@ func (m *Model) setExcludeCache(exclude bool) {
 	u.overview.overviewContent = m.withBasis(u.overview.overviewContent)
 	u.overview.version++
 	u.requests.version++
+	o := &u.overview
+	if o.ranksOK && (o.projectsTotal > len(o.projects) || o.sessionRanksTotal > len(o.sessionRanks)) {
+		now := m.now()
+		from, until := m.bounds(now)
+		m.loadRanks(o.version, from, until, now, u.filter, m.plainOverview(), u.period)
+	}
 }
 
 // queryChanged drops the answers of the three tabs, which are for another query, and reads the shown

@@ -9,7 +9,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/treelist"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -137,6 +136,9 @@ func (f *savedFiles) collect() {
 // toggleFolder closes the folder g of layer l when it is open and opens it when it is closed.
 // A selected file it closes over is no longer selected.
 func (f *savedFiles) toggleFolder(l, g int) {
+	if l < 0 || l >= len(f.layers) || g < 0 || g >= len(f.layers[l].folders) {
+		return
+	}
 	folder := savedPath{l, f.layers[l].folders[g].dir}
 	if f.closed[folder] {
 		delete(f.closed, folder)
@@ -149,6 +151,30 @@ func (f *savedFiles) toggleFolder(l, g int) {
 	if f.file.path != "" && f.file.layer == l && f.layers[l].holds(g, f.file.path) {
 		f.file = savedPath{}
 	}
+}
+
+// toggleFolderMatching toggles folder g of layer l only if it still names dir.
+func (f *savedFiles) toggleFolderMatching(l, g int, dir string) {
+	if l < 0 || l >= len(f.layers) || g < 0 || g >= len(f.layers[l].folders) {
+		return
+	}
+	if f.layers[l].folders[g].dir != dir {
+		return
+	}
+	f.toggleFolder(l, g)
+}
+
+// hasFile reports whether target still exists in the loaded layers.
+func (f *savedFiles) hasFile(target savedPath) bool {
+	if target.layer < 0 || target.layer >= len(f.layers) {
+		return false
+	}
+	for _, file := range f.layers[target.layer].files {
+		if file.Path == target.path {
+			return true
+		}
+	}
+	return false
 }
 
 // openFolders opens every folder, or closes every one but the top of the repository.
@@ -165,14 +191,14 @@ func (f *savedFiles) openFolders(open bool) {
 			}
 		}
 	}
-	if f.file.path != "" && !f.layers[f.file.layer].atTop(f.file.path) {
+	if f.file.path != "" && (f.file.layer < 0 || f.file.layer >= len(f.layers) || !f.layers[f.file.layer].atTop(f.file.path)) {
 		f.file = savedPath{}
 	}
 }
 
 // drawSavedFileList declares the list. Selecting a file keeps it for the Show Diff button;
 // Enter or a double click opens its diff through open, and on a folder opens or closes it.
-func (a *App) drawSavedFileList(f *savedFiles, open func(file savedPath)) {
+func (a *App) drawSavedFileList(p *project, f *savedFiles, open func(file savedPath)) {
 	f.collect()
 	if f.list.Key == nil {
 		f.list.Key = func(i int) int { return f.rows[i].key }
@@ -182,7 +208,7 @@ func (a *App) drawSavedFileList(f *savedFiles, open func(file savedPath)) {
 	if !f.list.Changed() && f.list.Selected() != f.selected {
 		f.list.Select(f.selected)
 	}
-	ui.List(&f.list, len(f.rows), func(row ui.ListRow) { a.drawSavedFileRow(f, row) }).Scrollbars().Grow(1).FillWidth()
+	ui.List(&f.list, len(f.rows), func(row ui.ListRow) { a.drawSavedFileRow(p, f, row) }).Scrollbars().Grow(1).FillWidth()
 	if f.list.Changed() {
 		if i := f.list.Selected(); i >= 0 && i < len(f.rows) {
 			if r := f.rows[i]; r.file >= 0 {
@@ -194,18 +220,29 @@ func (a *App) drawSavedFileList(f *savedFiles, open func(file savedPath)) {
 	}
 	if i, ok := f.list.Submitted(); ok && i >= 0 && i < len(f.rows) {
 		switch r := f.rows[i]; {
-		case r.file >= 0:
+		case r.file >= 0 && r.layer >= 0 && r.layer < len(f.layers) && r.file < len(f.layers[r.layer].files):
 			file := savedPath{r.layer, f.layers[r.layer].files[r.file].Path}
-			ui.After(func() { open(file) })
-		case r.folder >= 0:
-			ui.After(func() { f.toggleFolder(r.layer, r.folder) })
+			ui.After(func() {
+				if a.project != p || !f.hasFile(file) {
+					return
+				}
+				open(file)
+			})
+		case r.folder >= 0 && r.layer >= 0 && r.layer < len(f.layers) && r.folder < len(f.layers[r.layer].folders):
+			layer, folder, dir := r.layer, r.folder, f.layers[r.layer].folders[r.folder].dir
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				f.toggleFolderMatching(layer, folder, dir)
+			})
 		}
 	}
 }
 
 // drawSavedFileRow declares one row: a layer's label; a folder's arrow, icon and path; or a
 // file's change, icon and name in the color of its change.
-func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
+func (a *App) drawSavedFileRow(p *project, f *savedFiles, row ui.ListRow) {
 	r := f.rows[row.Index]
 	layer := f.layers[r.layer]
 	box := row.Element.Height(treelist.RowHeight).Items(ui.Center).Gap(treelist.Gap).
@@ -224,7 +261,7 @@ func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
 			ui.Text(layer.label).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 		case r.file < 0:
 			dir := layer.folders[r.folder].dir
-			a.drawSavedFolderArrow(f, r, dir)
+			a.drawSavedFolderArrow(p, f, r, dir)
 			ui.Icon(fileicons.ForDirectory(path.Base(dir), a.colors.Dark)).Size(treelist.Icon, treelist.Icon).Shrink(0).Color(a.colors.Subtle)
 			name := a.sidebarName(row.ID, row.Index == f.selected)
 			name.Style.Color = treelist.Text(a.colors.Dark)
@@ -244,20 +281,28 @@ func (a *App) drawSavedFileRow(f *savedFiles, row ui.ListRow) {
 }
 
 // drawSavedFolderArrow declares the arrow that opens or closes a folder of the list.
-func (a *App) drawSavedFolderArrow(f *savedFiles, r savedFileRow, dir string) {
+func (a *App) drawSavedFolderArrow(p *project, f *savedFiles, r savedFileRow, dir string) {
 	open := !f.closed[savedPath{r.layer, dir}]
 	name, chevron := i18n.Shared(a.language(), "native.collapseDirectory"), icons.ChevronDown
 	if !open {
 		name, chevron = i18n.Shared(a.language(), "native.expandDirectory"), icons.ChevronRight
 	}
 	ui.Part("arrow")
-	slot := ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0).Center().
-		HitWith(ui.ID(), name+" "+dir, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, Expandable: true, Expanded: open, SkipFocus: true})
+	expanded := open
+	slot := ui.DisclosureBase(&expanded, name+" "+dir).
+		Size(treelist.Disclosure, treelist.Icon).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	slot.Children(func() {
 		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
-	if slot.Clicked() {
+	if slot.Changed() {
 		layer, folder := r.layer, r.folder
-		ui.After(func() { f.toggleFolder(layer, folder) })
+		ui.After(func() {
+			if a.project != p {
+				return
+			}
+			f.toggleFolderMatching(layer, folder, dir)
+		})
 	}
 }

@@ -5,7 +5,7 @@
   "capability": "创建无需先选路径的临时文档，并可恢复、另存或丢弃草稿",
   "owner": "Editor / Core",
   "verification": "在项目内创建临时文档并输入中文和表情，关闭后从草稿列表恢复；另存为真实文件后检查草稿移除，丢弃后重开列表不应出现。",
-  "notes": "临时文档通过应用草稿存储持久化，不会在创建时要求指定工作区文件路径。",
+  "notes": "临时文档通过应用草稿存储持久化，不会在创建时要求指定工作区文件路径。恢复存储不可用（例如初始化失败）时打开草稿安全跳过，不发生空指针崩溃。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",

@@ -1,6 +1,7 @@
 package aiwindow
 
 import (
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -32,6 +33,47 @@ type palette struct {
 	// chart are the series colors of the charts, in order.
 	chart [7]gfx.Color
 	dark  bool
+}
+
+// themedPalette maps the immutable Core result only on a publication change.
+func themedPalette(p palette, s *appearance.Snapshot) palette {
+	if s == nil {
+		return p
+	}
+	p.bg = s.Color("ai.bg", p.bg)
+	p.card = s.Color("ai.card", p.card)
+	p.card2 = s.Color("ai.card2", p.card2)
+	p.pill = s.Color("ai.pill", p.pill)
+	p.pillHover = s.Color("ai.pillHover", p.pillHover)
+	p.segTrack = s.Color("ai.segTrack", p.segTrack)
+	p.segThumb = s.Color("ai.segThumb", p.segThumb)
+	p.line = s.Color("ai.line", p.line)
+	p.line2 = s.Color("ai.line2", p.line2)
+	p.fg = s.Color("ai.fg", p.fg)
+	p.fg2 = s.Color("ai.fg2", p.fg2)
+	p.muted = s.Color("ai.muted", p.muted)
+	p.faint = s.Color("ai.faint", p.faint)
+	p.ctlFg = s.Color("ai.ctlFg", p.ctlFg)
+	p.accent = s.Color("ai.accent", p.accent)
+	p.accentSoft = s.Color("ai.accentSoft", p.accentSoft)
+	p.accentFg = s.Color("ai.accentFg", p.accentFg)
+	p.sel = s.Color("ai.sel", p.sel)
+	p.green = s.Color("ai.green", p.green)
+	p.greenSoft = s.Color("ai.greenSoft", p.greenSoft)
+	p.red = s.Color("ai.red", p.red)
+	p.redSoft = s.Color("ai.redSoft", p.redSoft)
+	p.amber = s.Color("ai.amber", p.amber)
+	p.amberSoft = s.Color("ai.amberSoft", p.amberSoft)
+	p.pop = s.Color("ai.pop", p.pop)
+	p.fast = s.Color("ai.fast", p.fast)
+	p.chart[0] = s.Color("ai.chart0", p.chart[0])
+	p.chart[1] = s.Color("ai.chart1", p.chart[1])
+	p.chart[2] = s.Color("ai.chart2", p.chart[2])
+	p.chart[3] = s.Color("ai.chart3", p.chart[3])
+	p.chart[4] = s.Color("ai.chart4", p.chart[4])
+	p.chart[5] = s.Color("ai.chart5", p.chart[5])
+	p.chart[6] = s.Color("ai.chart6", p.chart[6])
+	return p
 }
 
 func lightPalette() palette {

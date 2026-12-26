@@ -56,7 +56,7 @@ func (a *App) drawRunConfigDialog(p *project) {
 	p.collectRunConfigDialogRows(a)
 	open := true
 	title := i18n.Shared(a.language(), "desktop.runConfig.dialogTitle")
-	ui.Modal(&open, title, ui.ModalSpec{Width: runConfigDialogWidth, Height: runConfigDialogHeight}, func() {
+	ui.Modal(&open, title, ui.ModalSpec{Width: runConfigDialogWidth, Height: runConfigDialogHeight, NoClose: d.saving}, func() {
 		ui.Part("run-config-dialog")
 		ui.Row().Fill().Children(func() {
 			a.drawRunConfigDialogTree(p)
@@ -67,7 +67,7 @@ func (a *App) drawRunConfigDialog(p *project) {
 		ui.Part("run-config-dialog-footer")
 		a.drawRunConfigDialogFooter(p)
 	})
-	if !open {
+	if !open && !d.saving {
 		ui.After(func() { a.closeRunConfigDialog(p) })
 	}
 }
@@ -143,6 +143,9 @@ func (a *App) drawRunConfigDialogTree(p *project) {
 
 // toggleNewMenu opens the menu of kinds at at, or closes it when it shows there.
 func (d *runConfigDialog) toggleNewMenu(at runConfigNewMenu) {
+	if d.saving {
+		return
+	}
 	if d.newMenu == at {
 		d.newMenu = runConfigNewMenuClosed
 		return
@@ -153,7 +156,7 @@ func (d *runConfigDialog) toggleNewMenu(at runConfigNewMenu) {
 // drawRunConfigNewMenu declares the menu of kinds under anchor while it shows at at.
 func (a *App) drawRunConfigNewMenu(p *project, anchor ui.Box, at runConfigNewMenu) {
 	d := &p.runConfigs.dialog
-	if d.newMenu != at {
+	if d.newMenu != at || d.saving {
 		return
 	}
 	open := true
@@ -281,6 +284,9 @@ func (a *App) drawRunConfigDialogRows(p *project) {
 	tree := ui.Tree(&d.view, len(d.rows), d.view.Label, func(i int) { a.drawRunConfigDialogRow(p, i) }).
 		Scrollbars().Label(title).Grow(1).FillWidth().MinHeight(0).PadY(treelist.PadY)
 	d.painted = len(d.rows)
+	if d.saving {
+		return
+	}
 	for _, key := range runConfigDeleteKeys() {
 		if tree.Shortcut(0, key) {
 			ui.After(func() {
@@ -614,7 +620,7 @@ func (a *App) drawRunConfigDialogFooter(p *project) {
 			})
 		}
 		ui.Spacer()
-		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.git.cancel")).Outline().Disabled(d.saving).Clicked() {
 			ui.After(func() { a.closeRunConfigDialog(p) })
 		}
 		if ui.Button(i18n.Shared(language, "desktop.runConfig.apply")).Outline().Disabled(busy || !d.dirty()).Clicked() {

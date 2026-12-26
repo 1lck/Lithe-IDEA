@@ -4,18 +4,24 @@
   "group": "终端",
   "capability": "Shell 集成上报命令和提示符，支持提示符重排与点击移动光标",
   "owner": "Terminal",
-  "verification": "在支持集成的 Shell 运行命令，回到提示符后调整终端大小并点击输入行，检查提示符不重复和光标移动；在终端设置分别关闭集成与点击移动，重开会话核对生效。",
-  "notes": "Unix 集成支持 bash 和 zsh；Windows 的命令提示符不上报命令开始，部分提示符交互不可用，PowerShell 依赖行编辑组件。两个设置开关均已接入。",
+  "verification": "首次输入命令时单击输入区，核对方向键及拖选；重启后旧标记无效。用合成提供者核对仅在首次配置下发本次会话标记，远程流和显式命令不下发。在支持集成的 Shell 运行命令，回到提示符后调整终端大小并点击输入行，检查提示符不重复和光标移动。在终端设置分别关闭集成与点击移动，重开会话核对生效。在 macOS 和 Linux 上分别于后台任务报出 PID 和返回提示符时关闭集成 Bash、Zsh，核对普通任务结束，Bash 中 disown 和 disown -h 的运行中任务保留。 用合成提供者运行 TestTerminalBehaviorSwitchesApplyWhenFlipped，检查逐项回写不覆盖其他开关。",
+  "notes": "宿主仅在本地交互 Shell 启用集成时向本次终端提供者传递会话标记。点击移动可动态关闭，集成开关在下一次启动生效。Unix 支持 Bash 和 Zsh；PowerShell 依赖 PSReadLine，cmd 无命令开始报告，不能启用点击移动。",
   "macos": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/localshell/integration_scripts.go",
       "desktop/internal/localshell/backend_unix.go",
       "desktop/internal/localshell/input_mode_darwin.go",
-      "desktop/internal/termview/input_click.go",
+      "desktop/internal/localshell/shell.go",
+      "desktop/internal/localshell/shell_unix_test.go",
+      "desktop/internal/localshell/integration_unix_test.go",
       "desktop/internal/termview/session.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go"
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/prompt_resize_test.go"
     ]
   },
   "windows": {
@@ -24,19 +30,30 @@
     "evidence": [
       "desktop/internal/localshell/integration_windows.go",
       "desktop/internal/localshell/backend_windows.go",
-      "desktop/internal/termview/input_click.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go"
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/termview/session.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/prompt_resize_test.go"
     ]
   },
   "linux": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/localshell/integration_scripts.go",
       "desktop/internal/localshell/backend_unix.go",
       "desktop/internal/localshell/input_mode_linux.go",
-      "desktop/internal/termview/input_click.go",
-      "desktop/internal/settingswindow/terminal_behavior_view.go"
+      "desktop/internal/localshell/shell.go",
+      "desktop/internal/localshell/shell_unix_test.go",
+      "desktop/internal/localshell/integration_unix_test.go",
+      "desktop/internal/settingswindow/terminal_settings.go",
+      "desktop/internal/settingswindow/terminal_provider_settings_view.go",
+      "desktop/internal/settingswindow/terminal_behavior_view_test.go",
+      "desktop/internal/termview/session.go",
+      "desktop/internal/termview/configure.go",
+      "desktop/internal/termview/prompt_resize_test.go"
     ]
   }
 }

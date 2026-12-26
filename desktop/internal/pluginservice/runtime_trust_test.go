@@ -12,12 +12,16 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/installedpackagetest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
@@ -32,8 +36,112 @@ func runtimeFixtureCommand() string {
 	return "managed-fixture-tool"
 }
 
-// The version probe is the test binary itself, so this boundary test requires no
-// installed interpreter. The child records its execution before printing a version.
+var (
+	runtimeProbeGoPath  string
+	runtimeProbeInitEnv []string
+	runtimeProbeOnce    sync.Once
+	runtimeProbeBytes   []byte
+	runtimeProbeErr     error
+)
+
+func init() {
+	runtimeProbeGoPath, _ = exec.LookPath("go")
+	runtimeProbeInitEnv = os.Environ()
+}
+
+const runtimeProbeHelperSource = `package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	if len(os.Args) != 2 || (os.Args[1] != "--version" && os.Args[1] != "--version-readonly") {
+		os.Exit(1)
+	}
+	if os.Args[1] == "--version" {
+		executable, err := os.Executable()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(filepath.Join(filepath.Dir(executable), "probe-ran"), []byte("ran"), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	fmt.Println("ManagedFixture 1.0")
+}
+`
+
+// runtimeFixtureBinary builds a small standalone native helper matching TestMain's probe protocol.
+// Copying the ~200 MB cgo test binary into every fixture archive caused Windows CI probes to exceed
+// probeTimeout under disk/AV pressure. When go is unavailable (e.g. a standalone precompiled test
+// binary), fall back to os.Executable(), which TestMain handles identically.
+func runtimeFixtureBinary(t testing.TB) []byte {
+	t.Helper()
+	runtimeProbeOnce.Do(func() {
+		// An installed copy has a fresh home. Reuse its native image instead of
+		// compiling the Go standard library inside the workflow's deadline.
+		if runtimeProbeGoPath == "" || installedpackagetest.InCopy() {
+			executable, err := os.Executable()
+			if err != nil {
+				runtimeProbeErr = err
+				return
+			}
+			runtimeProbeBytes, runtimeProbeErr = os.ReadFile(executable)
+			return
+		}
+		dir, err := os.MkdirTemp("", "lithe-runtime-probe-*")
+		if err != nil {
+			runtimeProbeErr = err
+			return
+		}
+		defer func() {
+			_ = os.RemoveAll(dir)
+		}()
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module lithe.test/runtimeprobe\n\ngo 1.21\n"), 0o600); err != nil {
+			runtimeProbeErr = err
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(runtimeProbeHelperSource), 0o600); err != nil {
+			runtimeProbeErr = err
+			return
+		}
+		output := filepath.Join(dir, runtimeFixtureCommand())
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, runtimeProbeGoPath, "build", "-ldflags=-s -w", "-o", output, ".")
+		cmd.Dir = dir
+		cmd.WaitDelay = 5 * time.Second
+		env := make([]string, 0, len(runtimeProbeInitEnv)+6)
+		for _, entry := range runtimeProbeInitEnv {
+			key, _, ok := strings.Cut(entry, "=")
+			if !ok {
+				continue
+			}
+			switch strings.ToUpper(key) {
+			case "CGO_ENABLED", "GOFLAGS", "GOWORK", "GO111MODULE", "GOOS", "GOARCH", "CGO_CFLAGS", "CGO_LDFLAGS", "CGO_CPPFLAGS", "CGO_CXXFLAGS", "CGO_FFLAGS":
+				continue
+			}
+			env = append(env, entry)
+		}
+		cmd.Env = append(env, "CGO_ENABLED=0", "GOFLAGS=", "GOWORK=off", "GO111MODULE=on", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			runtimeProbeErr = fmt.Errorf("build runtime probe helper: %w\n%s", err, out)
+			return
+		}
+		runtimeProbeBytes, runtimeProbeErr = os.ReadFile(output)
+	})
+	if runtimeProbeErr != nil {
+		t.Fatal(runtimeProbeErr)
+	}
+	return runtimeProbeBytes
+}
+
+// The fallback TestMain probe handles the test binary itself when go is not on PATH.
 func TestMain(m *testing.M) {
 	executable, err := os.Executable()
 	if err == nil && filepath.Base(executable) == runtimeFixtureCommand() && len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "--version-readonly") {
@@ -351,8 +459,8 @@ func runtimeProbeArchive(t *testing.T, packageRoot string) []byte {
 	}
 	var archiveBuf bytes.Buffer
 	zw := zip.NewWriter(&archiveBuf)
-	// The entry is the test binary itself, about 250 MB. Stored rather than deflated: under
-	// -race, compressing and inflating it took longer than the whole deadline.
+	// Stored rather than deflated so extraction stays fast on every runner, including under -race
+	// and when falling back to the full test binary.
 	header := &zip.FileHeader{Name: "bin/" + runtimeFixtureCommand(), Method: zip.Store}
 	header.SetMode(0o755)
 	fw, err := zw.CreateHeader(header)
@@ -410,7 +518,7 @@ func TestToolDownloadOfflineRetryAndReuse(t *testing.T) {
 	inspect := func() toolchain.Download {
 		t.Helper()
 		offers := make(map[string][]toolchain.Download)
-		homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers)
+		homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), offers)
 		if len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
 			t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
 		}
@@ -502,7 +610,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	// Before preparation: unbound dependency beta is already surfaced read-only as notFound,
 	// without starting any backend process.
 	beforeStarts := kernel.starts.Load()
-	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
+	beforeHomes, beforeDeclarers, beforeDeps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), nil)
 	if kernel.starts.Load() != beforeStarts {
 		t.Fatalf("ManagedToolchainFacts started backend before preparation (%d -> %d)", beforeStarts, kernel.starts.Load())
 	}
@@ -533,7 +641,7 @@ func TestManagedToolchainFactsFeedToolchainResolutionWithoutStartingBackend(t *t
 	}
 
 	starts := kernel.starts.Load()
-	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, nil)
+	homes, declarers, deps := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), nil)
 	if kernel.starts.Load() != starts {
 		t.Fatalf("ManagedToolchainFacts started backend unexpectedly (%d -> %d)", starts, kernel.starts.Load())
 	}
@@ -618,7 +726,7 @@ func TestToolDownloadRefusesDestinationInsideOpenProject(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(archive)), ContentLength: int64(len(archive)), Request: request}, nil
 	})})
 	offers := make(map[string][]toolchain.Download)
-	if homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, offers); len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
+	if homes, _, _ := service.ManagedToolchainFacts(ctx, []json.RawMessage{manifest}, managedIdentities(t, manifest), offers); len(homes) != 0 || len(offers[runtimeFixtureTool]) != 1 {
 		t.Fatalf("unexpected automatic homes or offers: %v, %v", homes, offers)
 	}
 	choice := offers[runtimeFixtureTool][0]
@@ -656,5 +764,76 @@ func TestToolDownloadRefusesDestinationInsideOpenProject(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(chosen, "bin", runtimeFixtureCommand())); err != nil {
 		t.Fatalf("published installation: %v", err)
+	}
+}
+
+func managedIdentities(t *testing.T, manifest json.RawMessage) []core.ToolchainIdentity {
+	t.Helper()
+	registry, err := core.NewClient().ToolchainRegistryOf(t.Context(), []json.RawMessage{manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry.Identities
+}
+
+func TestRuntimeProbeArchiveIsLightweight(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, root := runtimeToolFixture(t)
+	archive := runtimeProbeArchive(t, root)
+	const maxArchiveBytes = 16 << 20
+	if runtimeProbeGoPath != "" && len(archive) >= maxArchiveBytes {
+		t.Fatalf("runtimeProbeArchive size = %d bytes (%.1f MiB), want < %d bytes (%.1f MiB)",
+			len(archive), float64(len(archive))/(1<<20), maxArchiveBytes, float64(maxArchiveBytes)/(1<<20))
+	}
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exePath := filepath.Join(binDir, runtimeFixtureCommand())
+	found := false
+	for _, file := range reader.File {
+		if file.Name != "bin/"+runtimeFixtureCommand() {
+			continue
+		}
+		rc, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		_ = rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(exePath, data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		found = true
+		break
+	}
+	if !found {
+		t.Fatalf("archive missing bin/%s", runtimeFixtureCommand())
+	}
+	out, err := exec.CommandContext(ctx, exePath, "--version-readonly").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "ManagedFixture 1.0" {
+		t.Fatalf("--version-readonly: out=%q err=%v", out, err)
+	}
+	marker := filepath.Join(binDir, "probe-ran")
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("--version-readonly created probe-ran marker: %v", err)
+	}
+	out, err = exec.CommandContext(ctx, exePath, "--version").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "ManagedFixture 1.0" {
+		t.Fatalf("--version: out=%q err=%v", out, err)
+	}
+	if body, err := os.ReadFile(marker); err != nil || string(body) != "ran" {
+		t.Fatalf("--version probe-ran marker = %q, err=%v", body, err)
+	}
+	if err := exec.CommandContext(ctx, exePath, "--unexpected").Run(); err == nil {
+		t.Fatal("unexpected argument exited 0")
 	}
 }

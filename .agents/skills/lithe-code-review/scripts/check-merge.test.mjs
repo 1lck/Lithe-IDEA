@@ -12,7 +12,7 @@ const page = (...nodes) => ({ pageInfo: { hasNextPage: false }, nodes });
 const success = [
   "Classify change scope", "Verify pins", "Format and script tests", "Vet and test on Linux",
   "Remote server / Build for linux amd64 and arm64", "Remote server / Test on linux amd64",
-  "Remote server / Test on linux arm64", "Vet and test on macOS", "Vet and test on Windows", "Desktop CI gate",
+  "Remote server / Test on linux arm64", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows", "Desktop CI gate",
 ];
 
 function run(number, names = success) {
@@ -128,9 +128,9 @@ test("even for release-only changes, a Draft summary cannot replace the Ready ga
   assert.match(f.check(["docs/releases/v0.8.33.md"]).gaps.join(), /Desktop CI/);
 });
 
-test("only a verified release-only diff admits the four skipped lanes", () => {
+test("only a verified release-only diff admits the five skipped lanes", () => {
   const f = fixture();
-  f.checks.splice(3, 6, ...run(2, ["Vet and test on Linux", "Remote server", "Vet and test on macOS", "Vet and test on Windows"])
+  f.checks.splice(3, 7, ...run(2, ["Vet and test on Linux", "Remote server", "Compare dependency performance", "Vet and test on macOS", "Vet and test on Windows"])
     .map((job) => ({ ...job, conclusion: "SKIPPED" })));
   const note = "docs/releases/v0.8.33.md";
   const versionDiff = '@@ -12 +12 @@\n-version = "0.8.32"\n+version = "0.8.33"\n';

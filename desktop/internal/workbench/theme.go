@@ -57,15 +57,17 @@ type palette struct {
 	Deleted gfx.Color
 	// Git* are the file-status colors of a change list, aligned with IDEA's expUI
 	// schemes: modifications and renames are blue, a staged modification is the paler
-	// blue of the index, additions are green, an untracked file is warm red, and a
-	// deleted file is grey. Red stays with Deleted, which diff rows and deletion counts
-	// keep using.
+	// blue of the index, additions are green, an untracked file is warm red, an ignored
+	// file is yellow, a conflict is red, and a deleted file is grey. Deleted stays the
+	// red of diff deletions and deletion counts.
 	GitModified       gfx.Color
 	GitModifiedStaged gfx.Color
 	GitRenamed        gfx.Color
 	GitAdded          gfx.Color
 	GitFileDeleted    gfx.Color
 	GitUntracked      gfx.Color
+	GitIgnored        gfx.Color
+	GitConflicted     gfx.Color
 	// Gutter* mark the editor's change bar. They are lighter than the file-name colors
 	// so a one-line mark does not read as loud as the text beside it.
 	GutterAdded    gfx.Color
@@ -79,10 +81,14 @@ type palette struct {
 // look resolves the user's theme choice into the Viva theme the frame is laid out
 // with and the workbench palette that goes with it.
 func look(choice themeChoice) (gfx.Theme, palette) {
-	dark := choice == themeDark
-	if choice == themeSystem {
-		dark = app.SystemAppearance() == app.AppearanceDark
-	}
+	return nativeLook(prefersDark(choice))
+}
+
+func prefersDark(choice themeChoice) bool {
+	return choice == themeDark || choice == themeSystem && app.SystemAppearance() == app.AppearanceDark
+}
+
+func nativeLook(dark bool) (gfx.Theme, palette) {
 	if dark {
 		return darkLook()
 	}
@@ -93,7 +99,22 @@ func look(choice themeChoice) (gfx.Theme, palette) {
 // focus calls for, so every paint and every look change agree on it.
 func (a *App) applyLook(choice themeChoice) {
 	prevDark := a.colors.Dark
-	a.theme, a.colors = look(choice)
+	publication := a.themes.published.Load()
+	if publication != nil && publication.PreviewMode != "" {
+		choice = themeChoice(publication.PreviewMode)
+	}
+	dark := prefersDark(choice)
+	snapshot := publication.Look(dark)
+	if snapshot == nil {
+		a.theme, a.colors = nativeLook(dark)
+	} else {
+		if a.themes.rendered != snapshot {
+			base, colors := nativeLook(dark)
+			a.themes.base, a.themes.palette = applyThemeSnapshot(base, colors, snapshot)
+		}
+		a.theme, a.colors = a.themes.base, a.themes.palette
+	}
+	a.themes.rendered = snapshot
 	if a.backdropShown() {
 		// The panels and the editor area let the background image through. The theme keeps its
 		// opaque surfaces: Viva's popovers, menus and cards paint them over the workbench.
@@ -145,6 +166,8 @@ func lightLook() (gfx.Theme, palette) {
 		GitAdded:          gfx.RGB24(0x067D17),
 		GitFileDeleted:    gfx.RGB24(0x6C707E),
 		GitUntracked:      gfx.RGB24(0xB23247),
+		GitIgnored:        gfx.RGB24(0x8C4F00),
+		GitConflicted:     gfx.RGB24(0xDE1B2E),
 		GutterAdded:       gfx.RGB24(0x7FC784),
 		GutterModified:    gfx.RGB24(0x88ADF7),
 		GutterDeleted:     gfx.RGB24(0x767A8A),
@@ -199,6 +222,8 @@ func darkLook() (gfx.Theme, palette) {
 		GitAdded:          gfx.RGB24(0x73BD79),
 		GitFileDeleted:    gfx.RGB24(0x6F737A),
 		GitUntracked:      gfx.RGB24(0xE88F89),
+		GitIgnored:        gfx.RGB24(0xD69A6B),
+		GitConflicted:     gfx.RGB24(0xDE6A66),
 		GutterAdded:       gfx.RGB24(0x549159),
 		GutterModified:    gfx.RGB24(0x375FAD),
 		GutterDeleted:     gfx.RGB24(0x868A91),
@@ -249,9 +274,10 @@ func (p palette) gitStatusColor(side byte, staged bool) gfx.Color {
 	return p.Text
 }
 
-// treeStatusColor is the color of a project-tree row whose Git letter is letter. A
-// conflict keeps the warning color the change list uses and an untracked path the warm
-// red of IDEA; every other letter is a change and shares the change-list colors.
+// treeStatusColor is the color of a project-tree row whose VCS letter is letter. A
+// conflict keeps the red the change list uses, an untracked path keeps the warm red of
+// IDEA, an ignored path keeps the yellow of IDEA, and every other letter shares the
+// change-list colors.
 func (p palette) treeStatusColor(letter string) gfx.Color {
 	switch letter {
 	case "":
@@ -259,7 +285,9 @@ func (p palette) treeStatusColor(letter string) gfx.Color {
 	case "?":
 		return p.GitUntracked
 	case "!":
-		return p.Warning
+		return p.GitConflicted
+	case "I":
+		return p.GitIgnored
 	}
 	return p.gitStatusColor(letter[0], false)
 }

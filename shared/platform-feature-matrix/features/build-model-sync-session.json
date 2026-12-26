@@ -16,7 +16,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/build_sync_test.go",
       "desktop/internal/workbench/build_command_record_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/build_sync_test.go",
       "desktop/internal/workbench/build_command_record_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/workbench/title_run_view.go",
       "desktop/internal/workbench/build_sync_test.go",
       "desktop/internal/workbench/build_command_record_test.go",
-      "desktop/internal/workbench/optional_part_identity_test.go"
+      "desktop/internal/workbench/optional_part_identity_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   }
 }

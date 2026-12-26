@@ -17,7 +17,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 )
 
@@ -32,6 +31,10 @@ const (
 	backendStopTimeout = 30 * time.Second
 	// backendFunctionTimeout is a call's deadline when the caller gives none.
 	backendFunctionTimeout = 60 * time.Second
+	// DefaultBackendIdleTimeout is how long an idle backend with no active calls,
+	// open channels, host resources, or live sessions stays alive before being stopped to return
+	// memory to the OS.
+	DefaultBackendIdleTimeout = 5 * time.Minute
 )
 
 // Errors a backend call reports.
@@ -76,9 +79,16 @@ type BackendHost struct {
 	mu      sync.Mutex
 	// sessions are the running backends by plugin ID.
 	sessions map[string]*BackendSession
+	// Retiring sessions no longer receive calls. Keep their identity until
+	// Core releases the files, even across a restart of the same plugin.
+	retiring map[*BackendSession]struct{}
 	// starting makes concurrent EnsureBackend calls for one plugin share a start.
 	starting map[string]*backendStart
-	nextOp   atomic.Uint64
+	// idleTimeout, when positive, stops idle backends that have no active calls,
+	// open channels, host resources, or external holds reported by canIdleStop.
+	idleTimeout time.Duration
+	canIdleStop func(pluginID string) bool
+	nextOp      atomic.Uint64
 }
 
 type backendStart struct {
@@ -95,7 +105,7 @@ func (s *backendStart) stop() {
 }
 
 func newBackendHost(service *Service) *BackendHost {
-	return &BackendHost{service: service, sessions: make(map[string]*BackendSession), starting: make(map[string]*backendStart)}
+	return &BackendHost{service: service, sessions: make(map[string]*BackendSession), starting: make(map[string]*backendStart), retiring: make(map[*BackendSession]struct{})}
 }
 
 // BackendSession is one running plugin backend and its serve loop.
@@ -110,17 +120,43 @@ type BackendSession struct {
 	// stopErr is published by closing done, after native shutdown/disposal.
 	stopErr  error
 	disposed bool
+	disposal sessionDisposal
 
-	mu        sync.Mutex
-	ready     bool
-	ended     bool
-	detached  bool
-	functions map[string]bool
-	waiters   map[string]chan core.BackendEvent
+	mu                    sync.Mutex
+	ready                 bool
+	ended                 bool
+	detached              bool
+	functions             map[string]bool
+	keymapImportProviders map[string]bool
+	waiters               map[string]chan core.BackendEvent
 	// progress receives the requestProgress results of calls that asked for them.
 	progress map[string]func(json.RawMessage)
 	// changed is closed and replaced whenever ready, functions or ended change.
 	changed chan struct{}
+	// openChannels is how many channels to other plugins' backends Core last reported.
+	openChannels int
+	// openViews is how many windows the backend draws itself are open (processview.go).
+	openViews int
+	// lastActive and idleTimer track idle lifetime for optional idle reclamation.
+	lastActive time.Time
+	idleTimer  *time.Timer
+}
+
+// SetIdlePolicy configures automatic shutdown of idle plugin backends after
+// timeout. When canStop is non-nil, a backend is only stopped if canStop(pluginID)
+// returns true. Passing timeout <= 0 disables idle reclamation.
+func (h *BackendHost) SetIdlePolicy(timeout time.Duration, canStop func(pluginID string) bool) {
+	h.mu.Lock()
+	h.idleTimeout = timeout
+	h.canIdleStop = canStop
+	running := make([]*BackendSession, 0, len(h.sessions))
+	for _, session := range h.sessions {
+		running = append(running, session)
+	}
+	h.mu.Unlock()
+	for _, session := range running {
+		session.touch()
+	}
 }
 
 // Running returns the running backend of a plugin, or nil.
@@ -228,23 +264,48 @@ func (h *BackendHost) ensureBackend(ctx context.Context, pluginID, version strin
 		start := &backendStart{done: make(chan struct{}), cancel: cancel}
 		h.starting[pluginID] = start
 		h.mu.Unlock()
-		session, err := h.start(startCtx, pluginID, version, previous)
-		cancel()
+		// Participate in the same admission barrier as language servers. A
+		// start detached while Core launches it can still return a process.
+		// Publish its ownership before releasing the barrier.
+		work, preparation, err := h.service.beginRuntimePreparation(startCtx, pluginID)
+		var session *BackendSession
+		if err == nil {
+			session, err = h.start(work, pluginID, version, previous)
+		}
 		h.mu.Lock()
-		detached := h.starting[pluginID] != start
-		if !detached {
+		if h.starting[pluginID] != start {
+			err = context.Canceled
+		} else {
 			delete(h.starting, pluginID)
-			if err == nil {
-				h.sessions[pluginID] = session
+			if session != nil {
+				err = preparation.publish(work, func() { h.sessions[pluginID] = session })
 			}
 		}
-		h.mu.Unlock()
-		if detached {
-			if session != nil {
-				session.stop()
+		cancel()
+		if session != nil {
+			serveCtx, stop := context.WithCancel(context.Background())
+			session.cancel = stop
+			if err != nil {
+				h.retiring[session] = struct{}{}
+				session.markDetached()
+				stop()
 			}
-			err = context.Canceled
+			go session.serve(serveCtx)
+		}
+		h.mu.Unlock()
+		var cleanupErr error
+		if session != nil && err != nil {
+			preparation.retryCleanup = session.stopAndConfirm
+			stopCtx, release := context.WithTimeout(context.WithoutCancel(ctx), backendStopTimeout)
+			cleanupErr = preparation.retryCleanup(stopCtx)
+			release()
+			err = errors.Join(err, cleanupErr)
 			session = nil
+		} else if session != nil {
+			session.touch()
+		}
+		if preparation != nil {
+			preparation.finish(cleanupErr)
 		}
 		close(start.done)
 		return session, err
@@ -253,27 +314,12 @@ func (h *BackendHost) ensureBackend(ctx context.Context, pluginID, version strin
 
 func (h *BackendHost) start(ctx context.Context, pluginID, version string, previous *BackendSession) (*BackendSession, error) {
 	s := h.service
-	entries, err := s.Manager.Installed()
+	installed, declared, err := s.selectedManifest(ctx, pluginID, version)
 	if err != nil {
 		return nil, err
 	}
-	selected, selectionErr := s.selectInstalled(ctx, entries, false)
-	var entry pluginmanager.Entry
-	found := false
-	for _, candidate := range selected {
-		if candidate.Installed.ID == pluginID {
-			entry, found = candidate, true
-			break
-		}
-	}
-	if !found || (version != "" && entry.Installed.Version != version) {
-		return nil, errors.Join(ErrBackendSuperseded, selectionErr)
-	}
-	manifest, err := readBounded(filepath.Join(entry.Installed.Path, pluginpkg.ManifestFile), MaxManifestBytes)
-	if err != nil {
-		return nil, err
-	}
-	if !declaresBackend(manifest) {
+	entry, manifest := installed.entry, installed.manifest
+	if !declared.HasBackend {
 		return nil, fmt.Errorf("%w: %s declares no backend", ErrBackendUnavailable, pluginID)
 	}
 	// Validate the current package before ending the old session. A delayed
@@ -283,40 +329,9 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 			return nil, err
 		}
 		previous.markDetached()
-		// Wake Core's event wait before cancellation, as stop does. Disposal in
-		// serve reports the final stop result under the same session identity.
-		if !previous.isEnded() {
-			// log-exempt: 同一次失败已经记录过：serve 的 StopAndDispose 重复幂等停止请求，并转发 Core 生命周期失败。
-			_ = s.Backend.RequestStop(ctx, previous.Session)
-		}
-		previous.cancel()
-		select {
-		case <-previous.done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		disposed, stopErr := previous.disposed, previous.stopErr
-		if !disposed {
-			disposed, stopErr = s.Backend.StopAndDispose(ctx, previous.Session)
-			if disposed {
-				h.forget(previous)
-			}
-		}
-		if err := s.runtimeStopFailure(ctx, disposed, stopErr); err != nil {
+		if err := previous.stopAndConfirm(ctx); err != nil {
 			return nil, err
 		}
-	}
-	var declaration struct {
-		ToolchainProviders []struct {
-			ID string `json:"id"`
-		} `json:"toolchainProviders"`
-	}
-	if err := json.Unmarshal(manifest, &declaration); err != nil {
-		return nil, err
-	}
-	providerIDs := make([]string, 0, len(declaration.ToolchainProviders))
-	for _, provider := range declaration.ToolchainProviders {
-		providerIDs = append(providerIDs, provider.ID)
 	}
 	settings, err := s.Settings.Load(ctx, manifest, "")
 	if err != nil {
@@ -329,16 +344,17 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 	startCtx, cancelStart := context.WithTimeout(ctx, backendStartTimeout)
 	defer cancelStart()
 	started, err := s.Backend.Start(startCtx, pluginbackend.StartRequest{
-		Manifest:           manifest,
-		PackageDirectory:   entry.Installed.Path,
-		PluginID:           entry.Installed.ID,
-		ProviderID:         entry.Installed.ID + "/backend",
-		ToolchainProviders: providerIDs,
-		StateDirectory:     directories.state,
-		LogDirectory:       directories.log,
-		Architecture:       core.PluginArchitecture(),
-		Settings:           settings.State.Settings,
-		ProjectSettings:    settings.State.ProjectSettings,
+		Manifest:              manifest,
+		PackageDirectory:      entry.Installed.Path,
+		PluginID:              entry.Installed.ID,
+		ProviderID:            entry.Installed.ID + "/backend",
+		ToolchainProviders:    declared.ToolchainProviderIDs,
+		KeymapImportProviders: manifestKeymapImportProviderIDs(manifest),
+		StateDirectory:        directories.state,
+		LogDirectory:          directories.log,
+		Architecture:          core.PluginArchitecture(),
+		Settings:              settings.State.Settings,
+		ProjectSettings:       settings.State.ProjectSettings,
 		// A backend belongs to no workspace: it starts with its plugin-wide state
 		// directory as root and working directory.
 		RootURI:          fileURI(directories.state),
@@ -347,14 +363,13 @@ func (h *BackendHost) start(ctx context.Context, pluginID, version string, previ
 	if err != nil {
 		return nil, err
 	}
-	serveCtx, cancel := context.WithCancel(context.Background())
 	session := &BackendSession{
 		host: h, manifest: manifest, PluginID: pluginID, Version: entry.Installed.Version, Session: started,
-		cancel: cancel, done: make(chan struct{}),
+		done:      make(chan struct{}),
 		functions: make(map[string]bool), waiters: make(map[string]chan core.BackendEvent), progress: make(map[string]func(json.RawMessage)),
-		changed: make(chan struct{}),
+		changed:    make(chan struct{}),
+		lastActive: time.Now(),
 	}
-	go session.serve(serveCtx)
 	return session, nil
 }
 
@@ -368,7 +383,9 @@ func (h *BackendHost) Stop(pluginID string) { h.Detach(pluginID)() }
 func (h *BackendHost) Detach(pluginID string) func() {
 	h.mu.Lock()
 	session := h.sessions[pluginID]
-	delete(h.sessions, pluginID)
+	if session != nil {
+		h.retireLocked(session)
+	}
 	start := h.starting[pluginID]
 	delete(h.starting, pluginID)
 	h.mu.Unlock()
@@ -398,8 +415,8 @@ func (h *BackendHost) DetachAll() func() {
 	sessions := make([]*BackendSession, 0, len(h.sessions))
 	for _, session := range h.sessions {
 		sessions = append(sessions, session)
+		h.retireLocked(session)
 	}
-	h.sessions = make(map[string]*BackendSession)
 	starts := h.starting
 	h.starting = make(map[string]*backendStart)
 	h.mu.Unlock()
@@ -505,14 +522,32 @@ func (b *BackendSession) call(ctx context.Context, function string, params, work
 	if timeout <= 0 {
 		timeout = backendFunctionTimeout
 	}
+	return b.invoke(ctx, function, progress, func(operation string) (string, error) {
+		return b.host.service.kernel.InvokePluginFunctionInContext(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext, int(timeout/time.Millisecond))
+	})
+}
+
+func (b *BackendSession) callNativeView(ctx context.Context, function string, params, workspaceContext json.RawMessage) (json.RawMessage, error) {
+	return b.invoke(ctx, function, nil, func(operation string) (string, error) {
+		return b.host.service.kernel.InvokeNativeViewFunction(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext)
+	})
+}
+
+func (b *BackendSession) invoke(ctx context.Context, function string, progress func(json.RawMessage), submit func(string) (string, error)) (json.RawMessage, error) {
+	// Initialization and function registration are bounded, not the business call.
 	waitCtx, cancel := context.WithTimeout(ctx, backendReadyTimeout)
-	defer cancel()
-	if err := b.waitFor(waitCtx, func() bool { return b.ready && b.functions[function] }); err != nil {
+	err := b.waitFor(waitCtx, func() bool { return b.ready && b.functions[function] })
+	cancel()
+	if err != nil {
 		return nil, fmt.Errorf("plugin function %s is not available: %w", function, err)
 	}
 	operation := fmt.Sprintf("host-call-%d", b.host.nextOp.Add(1))
 	completed := make(chan core.BackendEvent, 1)
 	b.mu.Lock()
+	if b.detached {
+		b.mu.Unlock()
+		return nil, ErrBackendSuperseded
+	}
 	if b.ended {
 		b.mu.Unlock()
 		return nil, ErrBackendUnavailable
@@ -521,14 +556,16 @@ func (b *BackendSession) call(ctx context.Context, function string, params, work
 	if progress != nil {
 		b.progress[operation] = progress
 	}
+	b.lastActive = time.Now()
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
 		delete(b.waiters, operation)
 		delete(b.progress, operation)
 		b.mu.Unlock()
+		b.touch()
 	}()
-	if _, err := b.host.service.kernel.InvokePluginFunctionInContext(ctx, b.Session.ID, operation, b.PluginID, function, params, workspaceContext, int(timeout/time.Millisecond)); err != nil {
+	if _, err := submit(operation); err != nil {
 		return nil, err
 	}
 	select {
@@ -569,6 +606,9 @@ type eventFailure struct {
 	Details json.RawMessage
 }
 
+// Unwrap lets callers outside this package find the FunctionError, whose message is the plugin's own.
+func (e *eventFailure) Unwrap() error { return &e.FunctionError }
+
 func decodeEventError(raw json.RawMessage) *eventFailure {
 	var decoded struct {
 		Code       string          `json:"code"`
@@ -588,17 +628,17 @@ func decodeEventError(raw json.RawMessage) *eventFailure {
 func (b *BackendSession) waitFor(ctx context.Context, check func() bool) error {
 	for {
 		b.mu.Lock()
+		if b.detached {
+			b.mu.Unlock()
+			return ErrBackendSuperseded
+		}
+		if b.ended {
+			b.mu.Unlock()
+			return ErrBackendUnavailable
+		}
 		if check() {
 			b.mu.Unlock()
 			return nil
-		}
-		if b.ended {
-			detached := b.detached
-			b.mu.Unlock()
-			if detached {
-				return ErrBackendSuperseded
-			}
-			return ErrBackendUnavailable
 		}
 		changed := b.changed
 		b.mu.Unlock()
@@ -625,18 +665,21 @@ func (b *BackendSession) hasFunction(id string) bool {
 func (b *BackendSession) isEnded() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.ended
+	return b.ended || b.detached
 }
 
 func (b *BackendSession) isReady() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.ready && !b.ended
+	return b.ready && !b.ended && !b.detached
 }
 
 func (b *BackendSession) markDetached() {
 	b.mu.Lock()
-	b.detached = true
+	if !b.detached {
+		b.detached = true
+		b.signal()
+	}
 	b.mu.Unlock()
 }
 
@@ -658,6 +701,7 @@ func (b *BackendSession) granted(grant string) bool {
 // serve runs the session's event loop until it ends.
 func (b *BackendSession) serve(ctx context.Context) {
 	defer close(b.done)
+	defer b.stopIdleTimer()
 	err := b.host.service.Backend.Serve(ctx, b.Session, b.observe)
 	b.mu.Lock()
 	b.ended = true
@@ -669,9 +713,13 @@ func (b *BackendSession) serve(ctx context.Context) {
 	}
 	b.signal()
 	b.mu.Unlock()
-	_ = err
+	// log-exempt: 用户取消：停止或替换后台会话时主动 cancel 结束事件循环。
+	if err != nil && !(errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled)) && b.host.service.BackendIssue != nil {
+		b.host.service.BackendIssue(ctx, err)
+	}
 	// Everything the session created in the host goes with it.
 	b.host.service.resources.releaseSession(b.Session.ID)
+	b.host.service.keymapSnapshots.revokeSession(b.Session.ID)
 	// Keep the session registered until its process is disposed so the next
 	// start can wait for it, even if the event loop has already ended.
 	stopCtx, cancel := context.WithTimeout(context.Background(), backendStopTimeout)
@@ -682,12 +730,106 @@ func (b *BackendSession) serve(ctx context.Context) {
 	}
 }
 
+// retireLocked transfers the current route to the retained set under h.mu.
+func (h *BackendHost) retireLocked(session *BackendSession) {
+	delete(h.sessions, session.PluginID)
+	h.retiring[session] = struct{}{}
+}
+
 func (h *BackendHost) forget(session *BackendSession) {
 	h.mu.Lock()
+	delete(h.retiring, session)
 	if h.sessions[session.PluginID] == session {
 		delete(h.sessions, session.PluginID)
 	}
 	h.mu.Unlock()
+}
+
+func (h *BackendHost) detachIfSame(session *BackendSession) func() {
+	h.mu.Lock()
+	if h.sessions[session.PluginID] != session {
+		h.mu.Unlock()
+		return func() {}
+	}
+	h.retireLocked(session)
+	h.mu.Unlock()
+	session.markDetached()
+	return session.stop
+}
+
+func (h *BackendHost) idlePolicy() (time.Duration, func(string) bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.idleTimeout, h.canIdleStop
+}
+
+func (b *BackendSession) touch() {
+	timeout, _ := b.host.idlePolicy()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lastActive = time.Now()
+	if timeout <= 0 || b.ended || b.detached {
+		if b.idleTimer != nil {
+			b.idleTimer.Stop()
+			b.idleTimer = nil
+		}
+		return
+	}
+	if b.idleTimer == nil {
+		b.idleTimer = time.AfterFunc(timeout, b.checkIdle)
+		return
+	}
+	b.idleTimer.Reset(timeout)
+}
+
+func (b *BackendSession) stopIdleTimer() {
+	b.mu.Lock()
+	timer := b.idleTimer
+	b.idleTimer = nil
+	b.mu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+}
+
+func (b *BackendSession) checkIdle() {
+	timeout, canStop := b.host.idlePolicy()
+	if timeout <= 0 {
+		return
+	}
+	b.mu.Lock()
+	if b.ended || b.detached {
+		b.mu.Unlock()
+		return
+	}
+	// The end of a call, of the last channel or of the last view starts the timer again.
+	if len(b.waiters) > 0 || b.openChannels > 0 || b.openViews > 0 {
+		b.mu.Unlock()
+		return
+	}
+	remaining := timeout - time.Since(b.lastActive)
+	if remaining > 0 {
+		if b.idleTimer != nil {
+			b.idleTimer.Reset(remaining)
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.mu.Unlock()
+
+	busy := b.host.service.resources.hasSession(b.Session.ID) ||
+		b.host.service.keymapSnapshots.hasSession(b.Session.ID) ||
+		(b.host.service.Runs != nil && len(b.host.service.Runs.Active()) > 0) ||
+		(canStop != nil && !canStop(b.PluginID))
+	if busy {
+		b.mu.Lock()
+		if !b.ended && !b.detached && b.idleTimer != nil {
+			b.idleTimer.Reset(timeout)
+		}
+		b.mu.Unlock()
+		return
+	}
+	b.host.detachIfSame(b)()
 }
 
 // observe records the lifecycle facts calls depend on and routes completions.
@@ -719,6 +861,19 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 				b.host.service.withdrawEditorProviderFunctions(b.PluginID, b.Session.ID, change.Removed)
 			}
 		}
+	case "keymapImportProviders":
+		var negotiated struct {
+			Providers []string `json:"providers"`
+		}
+		if json.Unmarshal(event.Result, &negotiated) == nil {
+			b.mu.Lock()
+			b.keymapImportProviders = make(map[string]bool, len(negotiated.Providers))
+			for _, id := range negotiated.Providers {
+				b.keymapImportProviders[id] = true
+			}
+			b.signal()
+			b.mu.Unlock()
+		}
 	case "requestCompleted":
 		b.mu.Lock()
 		waiter := b.waiters[event.OperationID]
@@ -736,9 +891,19 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 		if report != nil {
 			report(event.Result)
 		}
+	case "pluginChannelsChanged":
+		var channels struct {
+			Open int `json:"open"`
+		}
+		if json.Unmarshal(event.Result, &channels) == nil {
+			b.mu.Lock()
+			b.openChannels = channels.Open
+			b.mu.Unlock()
+			b.touch()
+		}
 	case "functionProviderStartRequired":
-		// Core holds a cross-plugin call until the callee's backend registers the
-		// function; starting it is plain I/O the host owes.
+		// Core holds a cross-plugin call or a channel until the other plugin's
+		// backend is ready; starting it is plain I/O the host owes.
 		var request struct {
 			PluginID string `json:"pluginID"`
 		}
@@ -763,40 +928,76 @@ func (b *BackendSession) observe(event core.BackendEvent) {
 func (b *BackendSession) stop() {
 	ctx, release := context.WithTimeout(context.Background(), backendStopTimeout)
 	defer release()
+	if err := b.stopAndWait(ctx); err != nil && b.host.service.BackendIssue != nil {
+		b.host.service.BackendIssue(ctx, err)
+	}
+}
+
+func (b *BackendSession) stopAndWait(ctx context.Context) error {
 	// A loop that already ended is not blocked, and its StopAndDispose is under way.
-	if !b.isEnded() {
+	b.mu.Lock()
+	pumpEnded := b.ended
+	b.mu.Unlock()
+	if !pumpEnded {
 		// log-exempt: 同一次失败已经记录过：serve 随后的 StopAndDispose 重复这个幂等停止请求，Core 的会话生命周期事件经 forwardLog 记录失败。
 		_ = b.host.service.Backend.RequestStop(ctx, b.Session)
 	}
 	b.cancel()
 	select {
 	case <-b.done:
+		return nil
 	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
-// declaresBackend reports whether a manifest has a plugin backend.
-func declaresBackend(manifest json.RawMessage) bool {
-	var declaration struct {
-		Backend json.RawMessage `json:"backend"`
+// detachOwned removes every route before a language server can block
+// shutdown. The lifecycle barrier has already canceled and awaited launches.
+// Keep sessions from idle, project close and async detach until confirmation.
+func (h *BackendHost) detachOwned(id string) []*BackendSession {
+	if h == nil {
+		return nil
 	}
-	return json.Unmarshal(manifest, &declaration) == nil && len(declaration.Backend) > 0 && string(declaration.Backend) != "null"
-}
-
-// declaredActivation reports whether a manifest lists an activation event.
-func declaredActivation(manifest json.RawMessage, event string) bool {
-	var declaration struct {
-		Events []string `json:"activationEvents"`
+	h.mu.Lock()
+	if b := h.sessions[id]; b != nil {
+		h.retireLocked(b)
 	}
-	if json.Unmarshal(manifest, &declaration) != nil {
-		return false
-	}
-	for _, candidate := range declaration.Events {
-		if candidate == event {
-			return true
+	var pending []*BackendSession
+	for b := range h.retiring {
+		if b.PluginID == id {
+			pending = append(pending, b)
 		}
 	}
-	return false
+	h.mu.Unlock()
+	for _, b := range pending {
+		b.markDetached()
+	}
+	return pending
+}
+
+// The event pump owns the first disposal. Its result is immutable after done.
+// Only a later attempt may retry an unconfirmed disposal, and concurrent
+// callers share one successful receipt.
+func (b *BackendSession) stopAndConfirm(ctx context.Context) error {
+	return b.disposal.run(ctx, func() (bool, error) {
+		var retry bool
+		select {
+		case <-b.done:
+			retry = true
+		default:
+			if err := b.stopAndWait(ctx); err != nil {
+				return false, err
+			}
+		}
+		disposed, err := b.disposed, b.stopErr
+		if retry && !disposed {
+			disposed, err = b.host.service.Backend.StopAndDispose(ctx, b.Session)
+		}
+		if disposed {
+			b.host.forget(b)
+		}
+		return disposed, b.host.service.runtimeStopFailure(ctx, disposed, err)
+	})
 }
 
 // pluginDirectories are the writable locations of one start.
@@ -821,9 +1022,9 @@ func (d pluginDirectories) create() error {
 // version directory that changed would no longer match the digest the user
 // approved. The plugin root is the platform's plugin storage, not the app bundle.
 // The log directory is the log session's, which the log store has already created.
-func (s *Service) backendDirectories(ctx context.Context, pluginID, version string) pluginDirectories {
+func (s *Service) backendDirectories(ctx context.Context, pluginID, _ string) pluginDirectories {
 	return pluginDirectories{
-		state: pluginpkg.VersionStateRoot(s.Root, pluginID, version),
+		state: pluginpkg.DataRoot(s.Root, pluginID),
 		log:   s.logDirectory(ctx, pluginID),
 	}
 }

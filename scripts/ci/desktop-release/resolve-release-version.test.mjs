@@ -17,7 +17,7 @@ async function resolveFixture(requested, { notes = true, manifest = '1.2.3', inv
     await copyFile(new URL('../../release/notes/validate-stable-release-notes.mjs', import.meta.url), path.join(root, 'scripts/release/notes/validate-stable-release-notes.mjs'));
     await writeFile(path.join(root, 'desktop/viva.toml'), `[app]\nversion = "${manifest}"\n`);
     if (notes) {
-      const headings = ['## 中文', '### 下载', '### 重点更新', '### 升级说明', '### 兼容性与已知问题', '## English', '### Downloads', '### Highlights', '### Upgrade instructions', '### Compatibility and known issues'];
+      const headings = ['## 中文', '### 下载', '### 重点更新', '### 兼容性与已知问题', '## English', '### Downloads', '### Highlights', '### Compatibility and known issues'];
       const content = invalid ? ' ' : headings.map(h => `${h}\n\nFixture release information.\n`).join('\n');
       await writeFile(path.join(root, 'docs/releases/v1.2.3.md'), content);
     }

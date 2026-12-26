@@ -8,7 +8,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -90,6 +89,7 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 			if a.withCommandKeys(menu.Item(i18n.Shared(language, "desktop.editorMenu.rename")), shortcuts.Rename).Disabled(readOnly).Clicked() {
 				ui.After(func() { a.openPluginRename(p, d) })
 			}
+			a.editorRefactorMenu(p, d, menu, readOnly)
 			if menu.Item(i18n.Shared(language, "desktop.editorMenu.reformat")).Icon(a.actionIcon(actionicons.ReformatCode)).Disabled(readOnly).Clicked() {
 				ui.After(func() { a.startPluginFormattingAtSelection(p, d) })
 			}
@@ -107,20 +107,19 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 		if !p.standalone && inside && !d.virtual {
 			a.editorLocalHistoryMenu(p, menu, d)
 		}
-		a.fileGitMenu(p, menu, d.path, d)
+		if !a.fileVcsMenu(p, menu, d.path, d) {
+			a.fileGitMenu(p, menu, d.path, d)
+		}
 		a.editorCompareMenuItems(p, d, menu)
 		if !p.standalone {
 			menu.Separator()
-			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
-			if item.Disabled(readOnly || !a.aiKernelReady()).Clicked() {
-				ui.After(func() {
-					a.selectDocument(p, d.id)
-					a.requestInlineEdit(p, d.view)
-				})
-			}
-			if a.canSendEditorContextToAgent(p, d) {
-				if menu.Item(a.sendToAgentLabel(d)).Icon(icons.Bot).Clicked() {
-					ui.After(func() { a.sendEditorContextToAgent(p, d, surfaceContextMenu) })
+			if a.inlineEditReady() {
+				item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
+				if item.Disabled(readOnly).Clicked() {
+					ui.After(func() {
+						a.selectDocument(p, d.id)
+						a.requestInlineEdit(p, d.view)
+					})
 				}
 			}
 		}
@@ -463,9 +462,42 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 		}
 		hasAbove = true
 	}
+	lookup, suppressGit := a.resolveFileVcsMenu(p, menu, path)
 	inGitRepo := false
-	if p.git.isRepository() {
-		if rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path); ok {
+	inPluginVcs := false
+	if suppressGit {
+		if lookup != nil && lookup.outcome == fileVcsOutcomePlugin {
+			if _, view, state, root, ok := a.lookupVcsTarget(p, lookup); ok && !(state.loading && view.capabilities == nil) {
+				inPluginVcs = true
+				ch := state.change(lookup.rel)
+				unversioned := ch != nil && !vcsVersioned(ch)
+				addedVcs := false
+				if view.can(core.VcsCapabilityAnnotate) && (!unversioned || d.annotate.active) {
+					if hasAbove {
+						menu.Separator()
+					}
+					blameLabel := i18n.Shared(language, "git.blame.annotate")
+					if d.annotate.active {
+						blameLabel = i18n.Shared(language, "git.blame.hide")
+					}
+					rel := lookup.rel
+					if menu.Item(blameLabel).Clicked() {
+						ui.After(func() {
+							if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
+								a.toggleVcsAnnotate(p, d, p.vcsTargetOfRoot(id, w, r), rel, surfaceContextMenu)
+							}
+						})
+					}
+					hasAbove = true
+					addedVcs = true
+				}
+				if a.vcsHunkMenu(p, d, menu, line, hasAbove && !addedVcs) {
+					hasAbove = true
+				}
+			}
+		}
+	} else if p.git.isRepository() {
+		if rel, ok := p.gitRelativePath(path); ok {
 			inGitRepo = true
 			if hasAbove {
 				menu.Separator()
@@ -502,6 +534,13 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 				a.setHideGitGutter(on)
 			})
 		}
+	} else if inPluginVcs {
+		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.contextMenu.showChangeMarkers")).Checked(on).Clicked() {
+			ui.After(func() {
+				a.performed("vcs.gutter.toggle", surfaceContextMenu)
+				a.setHideGitGutter(on)
+			})
+		}
 	}
 }
 
@@ -510,9 +549,14 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 // and Copy Revision Number.
 func (a *App) blameGutterMenuItems(p *project, d *document, menu *ui.MenuItems, line int) {
 	language := a.language()
+	isProvider := d.annotate.providerVcs != ""
 	if menu.Item(i18n.Shared(language, "git.blame.hide")).Clicked() {
 		ui.After(func() {
-			a.performed("git.blame.hide", surfaceContextMenu)
+			if isProvider {
+				a.performed("vcs.annotate.hide", surfaceContextMenu)
+			} else {
+				a.performed("git.blame.hide", surfaceContextMenu)
+			}
 			a.closeBlameAnnotate(d)
 		})
 	}
@@ -522,20 +566,32 @@ func (a *App) blameGutterMenuItems(p *project, d *document, menu *ui.MenuItems, 
 	}
 	menu.Separator()
 	if !blk.uncommitted && blk.hash != "" {
-		if menu.Item(i18n.Shared(language, "desktop.git.blame.showInLog")).Icon(a.actionIcon(actionicons.History)).Clicked() {
-			ui.After(func() { a.jumpToBlameCommit(p, d, blk, line, surfaceContextMenu) })
+		if !isProvider || a.canJumpVcsAnnotate(p, &d.annotate) {
+			if menu.Item(i18n.Shared(language, "desktop.git.blame.showInLog")).Icon(a.actionIcon(actionicons.History)).Clicked() {
+				ui.After(func() { a.jumpToBlameCommit(p, d, blk, line, surfaceContextMenu) })
+			}
 		}
 	}
-	if menu.Item(i18n.Shared(language, "git.blame.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
-		ui.After(func() { a.showBlameCommitDiff(p, d, blk, line, surfaceContextMenu) })
+	if !isProvider || blk.uncommitted {
+		if menu.Item(i18n.Shared(language, "git.blame.showDiff")).Icon(a.actionIcon(actionicons.Diff)).Clicked() {
+			ui.After(func() { a.showBlameCommitDiff(p, d, blk, line, surfaceContextMenu) })
+		}
 	}
-	if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
-		ui.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+	if !isProvider {
+		if menu.Item(i18n.Shared(language, "desktop.editorMenu.lineHistory")).Clicked() {
+			ui.After(func() { a.startLineHistory(p, d, surfaceContextMenu) })
+		}
 	}
 	if !blk.uncommitted && blk.hash != "" {
 		menu.Separator()
 		if menu.Item(i18n.Shared(language, "git.blame.copyRevision")).Icon(a.actionIcon(actionicons.Copy)).Clicked() {
-			ui.After(func() { a.copyBlameRevision(blk, surfaceContextMenu) })
+			ui.After(func() {
+				if isProvider {
+					a.copyVcsRevision(blk, surfaceContextMenu)
+				} else {
+					a.copyBlameRevision(blk, surfaceContextMenu)
+				}
+			})
 		}
 	}
 }

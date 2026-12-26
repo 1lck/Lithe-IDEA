@@ -129,6 +129,36 @@ func TestEditorEssentialsFindRejectsLateReplacement(t *testing.T) {
 		t.Fatalf("stale replacement overwrote edits: %q", got)
 	}
 }
+func TestEditorRecoveryIgnoresDraftPendingRemovalOnReopen(t *testing.T) {
+	h, p, d := essentialsDocument(t, "saved contents")
+	stale := draftstore.Entry{Root: p.root, Path: d.path, Name: d.name, BaseHash: draftstore.Hash([]byte("prior baseline")), Text: "old checkpoint"}
+	if err := h.app.recovery.store.Save(stale); err != nil {
+		t.Fatal(err)
+	}
+	// Hold the queue at each stage of a clean close while reopening the file.
+	// Use a separate writer so no background task can drain it.
+	writer := &recoveryWriter{store: h.app.recovery.store, running: true, pending: make(map[string]checkpoint), limit: 2}
+	a := &App{recovery: writer}
+	a.flushCheckpoint(p, d, false)
+	check := func(stage string, wantDraft bool) {
+		t.Helper()
+		got := a.prepareRecoveredDocument(t.Context(), p, d.path, []byte("saved contents"), nil)
+		if got.err != nil || got.found != wantDraft || got.conflict != wantDraft {
+			t.Fatalf("%s: found=%v conflict=%v err=%v, want draft conflict=%v", stage, got.found, got.conflict, got.err, wantDraft)
+		}
+	}
+	check("queued removal", false)
+	if removal, ok := writer.nextCheckpoint(); !ok || !removal.remove {
+		t.Fatal("clean close did not queue draft removal")
+	}
+	check("removal in progress", false)
+	a.enqueueCheckpoint(checkpoint{entry: draftstore.Entry{Root: p.root, Path: d.path + ".other"}, remove: true})
+	if _, ok := writer.nextCheckpoint(); !ok {
+		t.Fatal("missing removal for the other file")
+	}
+	check("different file", true)
+}
+
 func TestEditorEssentialsRecoveryRestartsAndProtectsChangedDisk(t *testing.T) {
 	h, p, d := essentialsDocument(t, "disk baseline")
 	h.app.insertForTest(d, " + unsaved 😀")
@@ -212,6 +242,15 @@ func TestEditorEssentialsScratchKeepsAndDiscardsAcrossOwners(t *testing.T) {
 	entries, err := h.app.recovery.store.List("", true)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("discard retained draft: %+v %v", entries, err)
+	}
+}
+func TestOpenScratchWithNilRecoveryIsNoOp(t *testing.T) {
+	h, p, _ := essentialsDocument(t, "base")
+	h.app.recovery = nil
+	h.app.openScratch(p, "scratch:missing")
+	h.settleChain()
+	if p.docs.byPath("scratch:missing") != nil {
+		t.Fatal("openScratch opened a document without recovery store")
 	}
 }
 func TestEditorEssentialsRecentFilesKeepEditOrderAndCaret(t *testing.T) {

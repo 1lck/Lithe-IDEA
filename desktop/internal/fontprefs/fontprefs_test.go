@@ -120,3 +120,66 @@ func TestFontsRoundTripThroughJSON(t *testing.T) {
 		t.Fatalf("round trip = %+v, want %+v (json %s)", back, fonts, data)
 	}
 }
+
+// TestFontWeightIsClampedResolvedAndPartOfTheLook covers the font weight: an unknown weight
+// is the regular face, every known weight survives normalization and For, and two fonts
+// whose weights differ are different looks that do not join.
+func TestFontWeightIsClampedResolvedAndPartOfTheLook(t *testing.T) {
+	if got := ClampWeight(Weight(901)); got != WeightRegular {
+		t.Fatalf("ClampWeight(901) = %d, want regular", got)
+	}
+	for weight, value := range map[Weight]float32{
+		WeightRegular:  0,
+		WeightMedium:   0.15,
+		WeightSemibold: 0.23,
+		WeightBold:     0.40,
+	} {
+		if got := ClampWeight(weight); got != weight {
+			t.Errorf("ClampWeight(%d) = %d", weight, got)
+		}
+		if got := weight.Value(); got != value {
+			t.Errorf("%d.Value() = %v, want %v", weight, got, value)
+		}
+	}
+	fonts := Normalize([]Font{
+		{Family: "Menlo", Weight: 99, Scopes: []Scope{Editor}},
+		{Family: "Menlo", Weight: WeightSemibold, Scopes: []Scope{Terminal}},
+		{Family: "Menlo", Weight: WeightSemibold, Scopes: []Scope{Output}},
+	})
+	if len(fonts) != 3 || fonts[0].Weight != WeightRegular || fonts[1].Weight != WeightSemibold || fonts[2].Weight != WeightSemibold {
+		t.Fatalf("normalized weights = %+v, want regular and then semibold", fonts)
+	}
+	if got := For([]Font{{Weight: WeightBold, Scopes: Scopes}}, Editor).Weight; got != WeightBold {
+		t.Fatalf("For(editor).Weight = %d, want bold", got)
+	}
+	if SameLook(Font{Weight: WeightBold}, Font{}) {
+		t.Fatal("regular and bold compare as the same look")
+	}
+	joined := Assign([]Font{{Weight: WeightBold, Scopes: Scopes}}, []Scope{Terminal}, Font{Weight: WeightMedium})
+	if len(joined) != 2 {
+		t.Fatalf("Assign with another weight joined the fonts: %+v", joined)
+	}
+}
+
+func TestFontWeightNumericAndLegacyJSON(t *testing.T) {
+	for raw, want := range map[string]int{
+		`""`: 400, `"regular"`: 400, `"medium"`: 500, `"semibold"`: 600, `"bold"`: 700,
+		`"black"`: 400, "99": 400, "901": 400, "450.5": 400, "null": 400,
+		"100": 100, "450": 450, "900": 900,
+	} {
+		var f Font
+		if err := json.Unmarshal([]byte(`{"weight":`+raw+`,"size":15}`), &f); err != nil || f.Weight.Number() != want || f.Size != 15 {
+			t.Fatalf("weight %s: %+v, %v; want %d", raw, f, err, want)
+		}
+	}
+	for w := Weight(100); w <= 900; w++ {
+		data, err := json.Marshal(Font{Weight: w, Scopes: Scopes})
+		var back Font
+		if err != nil || json.Unmarshal(data, &back) != nil || For([]Font{back}, Editor).Weight.Number() != int(w) {
+			t.Fatalf("weight %d did not round trip: %s, %v", w, data, err)
+		}
+		if w > 100 && w.Value() <= (w-1).Value() {
+			t.Fatalf("non-increasing style weight at %d", w)
+		}
+	}
+}

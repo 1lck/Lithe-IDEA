@@ -51,12 +51,12 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 	if err := emptyTarget(target); err != nil {
 		return result, err
 	}
-	report := func(phase string) {
+	report := func(phase string, cause error) {
 		if progress != nil {
-			progress(Progress{ID: artifact.ID, Phase: phase, Total: -1})
+			progress(Progress{ID: artifact.ID, Phase: phase, Total: -1, Cause: cause})
 		}
 	}
-	report("checking")
+	report("checking", nil)
 	base, err := m.createRoot(artifact.CacheKey)
 	if err != nil {
 		return result, err
@@ -83,19 +83,19 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 	}
 	defer func() {
 		if staging != "" {
-			err = errors.Join(err, os.RemoveAll(staging))
+			err = errors.Join(err, m.removeCleanup(ctx, staging))
 		}
 	}()
 	// MkdirTemp creates 0700; an installation is readable like any other directory.
 	if err := os.Chmod(staging, 0o755); err != nil {
 		return result, err
 	}
-	report("extracting")
+	report("extracting", nil)
 	entries, err := extract(ctx, archive, staging, artifact)
 	if err != nil {
 		return result, err
 	}
-	report("verifying")
+	report("verifying", nil)
 	candidate, err := installation(staging, artifact)
 	if err != nil {
 		return result, err
@@ -113,16 +113,20 @@ func (m *Manager) InstallTo(ctx context.Context, artifact Artifact, target strin
 	if err := emptyTarget(target); err != nil {
 		return result, err
 	}
-	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := m.removeEmptyDir(ctx, target); err != nil {
 		return result, err
 	}
-	if err := os.Rename(staging, target); err != nil {
-		return result, err
+	attempts, recoveredErr, renameErr := m.renameStaging(ctx, staging, target)
+	if renameErr != nil {
+		return result, renameErr
+	}
+	if attempts > 1 && recoveredErr != nil {
+		report("verifying", fmt.Errorf("published runtime staging after %d attempts: %w", attempts, recoveredErr))
 	}
 	staging = ""
 	result, err = installation(target, artifact)
 	if err == nil {
-		report("ready")
+		report("ready", nil)
 	}
 	return result, err
 }

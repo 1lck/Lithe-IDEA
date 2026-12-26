@@ -1,9 +1,11 @@
 package workbench
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -19,13 +21,9 @@ import (
 
 const (
 	// branchPopupWidth and branchPopupMaxHeight size the popup; a longer list scrolls.
-	branchPopupWidth       = 360
-	branchPopupMaxHeight   = 560
-	branchPopupMinWidth    = 280
-	branchPopupMargin      = 8
-	branchPopupDragInside  = 12
-	branchPopupDragOutside = 8
-	branchPopupKeyStep     = 16
+	branchPopupWidth     = 360
+	branchPopupMaxHeight = 560
+	branchPopupMinWidth  = 280
 	// branchRowHeight is the height of every row of the popup, as dense as IDEA's popup, and
 	// branchIndent the step of each level of a tree: a folder's chevron sits one step left of
 	// its icon, so the icons of one level line up whether or not the row folds.
@@ -53,13 +51,13 @@ func branchInset(depth int) float32 { return chromeEdge + float32(depth)*branchI
 // drawBranchPopup hangs the shared popover from the title-bar branch button.
 func (a *App) drawBranchPopup(p *project, anchor ui.Box) {
 	b, t := &a.branch, a.text.Branch
-	resize := ui.State[branchPopupDrag]("branch-popup-drag")
-	width, offset := resize.layout(ui.PageBounds(), &b.popupWidth)
+	resize := ui.State[popoverResize]("branch-popup-drag")
+	width, offset := resize.layout(ui.PageBounds(), &b.popupWidth, branchPopupWidth, branchPopupMinWidth)
 	anchor.Draw(resize.recordAnchor)
 	padding := a.theme.Metrics.PadSurface
 	spec := ui.PopoverSpec{
 		Align: ui.Start, AlignOffset: offset, Offset: chromeMenuOffset, Width: width,
-		Margin: branchPopupMargin, Padding: padding, ConsumeOutsidePress: true,
+		Margin: popoverResizeMargin, Padding: padding, ConsumeOutsidePress: true,
 	}
 	ui.Popover(anchor, &b.open, spec, func() {
 		ui.Column().FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Draw(resize.recordPanel).Children(func() {
@@ -71,142 +69,8 @@ func (a *App) drawBranchPopup(p *project, anchor ui.Box) {
 	if !b.open {
 		// The press outside or Escape closed it; a closed popup has no repository panel or row menu.
 		b.repoOpen, b.menu = false, ""
-		resize.active, resize.placed = false, false
+		resize.reset()
 	}
-}
-
-// branchPopupDrag keeps the temporary width and left edge in the popover view.
-// Only a completed drag or a keyboard adjustment changes the preferred width.
-type branchPopupDrag struct {
-	input                           ui.Handlers
-	viewport                        gfx.Rect
-	anchorX, left, origin           float32
-	width, startX, startWidth, live float32
-	chosenWidth                     *float32
-	active, placed                  bool
-}
-
-func (d *branchPopupDrag) layout(viewport gfx.Rect, chosenWidth *float32) (width, offset float32) {
-	if d.viewport != viewport && !d.active {
-		d.placed = false
-	}
-	d.viewport, d.chosenWidth = viewport, chosenWidth
-
-	left := viewport.X + branchPopupMargin
-	right := viewport.Right() - branchPopupMargin
-	if d.placed {
-		left = max(left, min(d.origin, right-branchPopupMinWidth))
-		offset = left - d.anchorX
-	}
-	width = *chosenWidth
-	if width == 0 {
-		width = branchPopupWidth
-	}
-	if d.active {
-		width = d.live
-	}
-	d.width = min(width, max(1, right-left))
-	return d.width, offset
-}
-
-func (d *branchPopupDrag) recordAnchor(ctx *ui.DrawContext) { d.anchorX = ctx.Rect.X }
-
-func (d *branchPopupDrag) recordPanel(ctx *ui.DrawContext) {
-	// The full-width inner column has the same inset on both sides.
-	d.left = ctx.Rect.X - (d.width-ctx.Rect.Width)/2
-}
-
-func (d *branchPopupDrag) handle(label string, padding float32, focusColor gfx.Color) {
-	if d.input.Key == nil {
-		d.input = ui.Handlers{Role: gfx.RoleSeparator, Key: d.key, Pointer: d.pointer, Cursor: gfx.PointerCursorResizeHorizontal}
-	}
-	// Straddle the border without taking the search or scrollbar's hit area.
-	gripWidth := min(padding, branchPopupDragInside) + branchPopupDragOutside
-	ui.Control(label, &d.input).Absolute().Top(-padding).Bottom(-padding).Right(-padding - branchPopupDragOutside).
-		Width(gripWidth).Focus(ui.Look{}.Ring(2, focusColor)).Draw(d.pointerStrip)
-}
-
-func (d *branchPopupDrag) pointerStrip(ctx *ui.DrawContext) {
-	// The focusable separator handles keys. Its pointer part keeps the current
-	// focus when grabbed, so a mouse drag does not interrupt search.
-	ctx.Canvas.HitWithOptions(d.input.Parts().At(0), ctx.Rect, "", gfx.HitOptions{
-		Cursor: gfx.PointerCursorResizeHorizontal, Presentational: true,
-	})
-}
-
-func (d *branchPopupDrag) limit(width float32) float32 {
-	right := d.viewport.Right() - branchPopupMargin
-	return min(max(1, right-d.left), max(branchPopupMinWidth, width))
-}
-
-func (d *branchPopupDrag) key(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != 0 || d.active {
-		return gfx.EventResult{}
-	}
-	width := d.width
-	switch event.Key {
-	case gfx.KeyLeft:
-		width -= branchPopupKeyStep
-	case gfx.KeyRight:
-		width += branchPopupKeyStep
-	case gfx.KeyHome:
-		width = branchPopupMinWidth
-	case gfx.KeyEnd:
-		width = d.viewport.Width
-	default:
-		return gfx.EventResult{}
-	}
-	width = d.limit(width)
-	if width == d.width {
-		return gfx.EventResult{Handled: true}
-	}
-	d.origin, d.placed = d.left, true
-	if d.chosenWidth != nil {
-		*d.chosenWidth = width
-	}
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-func (d *branchPopupDrag) finish() {
-	if d.chosenWidth != nil && d.live != d.startWidth {
-		*d.chosenWidth = d.live
-	}
-	d.active = false
-}
-
-func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
-	switch event.Kind {
-	case gfx.PointerDown:
-		if event.Button != gfx.PointerButtonPrimary {
-			return gfx.EventResult{}
-		}
-		d.origin, d.placed = d.left, true
-		d.startX, d.startWidth, d.live, d.active = event.ScreenX, d.width, d.width, true
-	case gfx.PointerMove:
-		if !d.active {
-			return gfx.EventResult{}
-		}
-		if !event.Captured {
-			d.finish()
-			return gfx.EventResult{Repaint: true}
-		}
-		// Keep the laid-out left edge still as the right edge follows the pointer.
-		next := d.limit(d.startWidth + event.ScreenX - d.startX)
-		if next == d.live {
-			return gfx.EventResult{Handled: true}
-		}
-		d.live = next
-		return gfx.EventResult{Handled: true, Repaint: true}
-	case gfx.PointerUp, gfx.PointerExit:
-		if !d.active {
-			return gfx.EventResult{}
-		}
-		d.finish()
-		return gfx.EventResult{Handled: true, Repaint: true}
-	default:
-		return gfx.EventResult{}
-	}
-	return gfx.EventResult{Handled: true}
 }
 
 // drawBranchPanel declares the popup's contents: the search field, the actions, and the
@@ -221,13 +85,42 @@ func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 	b := &a.branch
 	current := b.currentReference()
 	query := branchQuery(b)
+	root := a.branchRoot(p)
 	ui.TextField(&b.search, t.Search, t.Search).FillWidth().AutoFocus()
 	if a.drawBranchActions(p, current, query, true) {
 		ui.Divider()
 	}
+	ui.Part("view-toggles")
+	a.drawBranchViewToggles(p, root)
+	ui.Part("references")
 	ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
-		a.drawBranchReferences(p, t, query, [4]string{t.Recent, t.Local, t.Remote, t.Tags})
+		a.drawBranchReferences(p, t, query, i18n.Shared(a.language(), "desktop.branch.favorites"), [4]string{t.Recent, t.Local, t.Remote, t.Tags})
 	})
+}
+
+func (a *App) drawBranchViewToggles(p *project, root string) {
+	lang := a.language()
+	grouped := a.branchGroupByPrefix(p, root)
+	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded
+	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(chromeEdge).Children(func() {
+		ui.Spacer()
+		ui.Part("favorites-only")
+		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.favoritesOnly"), icons.Pin, a.branch.favoritesOnly, false) {
+			ui.After(func() { a.toggleBranchPopupFavoritesOnly(p) })
+		}
+		ui.Part("group-by-prefix")
+		if a.branchToolbarToggle(i18n.Shared(lang, "desktop.branch.groupByPrefix"), icons.ListTree, grouped, groupDisabled) {
+			ui.After(func() { a.toggleBranchGroupByPrefix(p, root, surfaceButton) })
+		}
+	})
+}
+
+func (a *App) branchToolbarToggle(label string, icon gfx.Icon, on, disabled bool) bool {
+	button := ui.Button(label).Icon(icon).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).Tooltip(label).Disabled(disabled)
+	if on {
+		button = button.Background(a.colors.Active)
+	}
+	return button.Clicked()
 }
 
 // branchQuery is the search of the popup, trimmed and in lower case.
@@ -237,7 +130,7 @@ func branchQuery(b *branchState) string {
 
 // drawBranchReferences declares the sections of the references the popup read, under labels in
 // the order of branchSectionKeys, filtered by query.
-func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query string, labels [4]string) {
+func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query, favLabel string, labels [4]string) {
 	b := &a.branch
 	switch {
 	case b.err != nil && !b.loading:
@@ -248,40 +141,62 @@ func (a *App) drawBranchReferences(p *project, t i18n.BranchMessages, query stri
 		return
 	}
 	current := b.currentReference()
-	listed := 0
-	for i, key := range branchSectionKeys {
-		refs := b.refs.RecentReferences
-		if i > 0 {
-			refs = b.sections[i-1].refs
-		}
-		if query != "" {
-			refs = matchingReferences(refs, query)
-			if i == 0 {
-				// The recent branches are in Local as well; a search lists each once.
-				refs = nil
+	root := a.branchRoot(p)
+	org := a.branchOrganization(p, root)
+	favOnly := b.favoritesOnly
+	listed := false
+	foldable := query == "" && !favOnly
+	if foldable {
+		collapsed := b.collapsed[branchFavoritesSectionKey]
+		if favs := branchPopupFavorites(&b.sections, org.favorites, collapsed); len(favs) > 0 {
+			listed = true
+			if a.drawBranchSection(branchFavoritesSectionKey, favLabel, collapsed, true) {
+				ui.After(func() { b.collapsed[branchFavoritesSectionKey] = !b.collapsed[branchFavoritesSectionKey] })
 			}
+			if !collapsed {
+				for _, r := range favs {
+					a.drawBranchRow(p, branchFavoritesSectionKey, r, r.ShortName, 1, r.FullName == current.FullName)
+				}
+			}
+		}
+	}
+	for i, key := range branchSectionKeys {
+		collapsed := foldable && b.collapsed[key]
+		grouped := i != 0 && query == "" && org.groupByPrefix
+		var refs []core.GitReference
+		if i == 0 {
+			if !foldable {
+				// Recent branches are already in Local; search and favorites-only list each once.
+				continue
+			}
+			refs = b.refs.RecentReferences
+		} else {
+			refs = branchPopupSectionRefs(&b.sections[i-1], collapsed || grouped, query, favOnly, org.favorites)
 		}
 		if len(refs) == 0 {
 			continue
 		}
-		listed += len(refs)
-		collapsed := query == "" && b.collapsed[key]
-		if a.drawBranchSection(key, labels[i], collapsed, query == "") {
+		listed = true
+		if a.drawBranchSection(key, labels[i], collapsed, foldable) {
 			ui.After(func() { b.collapsed[key] = !b.collapsed[key] })
 		}
 		switch {
 		case collapsed:
-		case i == 0 || query != "":
+		case !grouped:
 			for _, r := range refs {
 				a.drawBranchRow(p, key, r, r.ShortName, 1, r.FullName == current.FullName)
 			}
 		default:
 			s := &b.sections[i-1]
-			a.drawBranchNodes(p, s, key, s.nodes, 1, current)
+			a.drawBranchNodes(p, s, key, s.nodes, 1, current, org.favorites, favOnly)
 		}
 	}
-	if listed == 0 {
-		a.drawBranchNote(t.NoMatches)
+	if !listed {
+		if favOnly && query == "" {
+			a.drawBranchNote(i18n.Shared(a.language(), "desktop.branch.noFavorites"))
+		} else {
+			a.drawBranchNote(t.NoMatches)
+		}
 	}
 }
 
@@ -313,14 +228,16 @@ func (a *App) drawWorkspaceBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, query string) bool {
 	b, g := &a.branch, a.text.Git
 	lang := a.language()
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	sync := &p.log.sync
 	_, canPush := a.workspacePusher()
 	commonCurrent := b.common.current()
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, sync.running(p.root, "git_workspace_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllWorkspace(p, surfaceButton)
@@ -329,7 +246,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if update := i18n.Shared(lang, "desktop.branch.updateProject"); named(update) {
 		shown++
-		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, busy) {
+		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, sync.running(p.root, "git_workspace_update")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateWorkspaceProject(p, surfaceButton)
@@ -344,7 +261,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("ws-push", icons.ArrowUp, push, busy || !canPush) {
+		if a.drawBranchAction("ws-push", icons.ArrowUp, push, !canPush) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openWorkspacePushAll(p, surfaceButton)
@@ -353,7 +270,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if pull := a.text.Sync.Pull.MenuItem; named(pull) {
 		shown++
-		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, busy) {
+		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, false) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPullDialog(p)
@@ -365,7 +282,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if named(t.NewBranch) {
 		shown++
-		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
+		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, b.busy || !commonCurrent.IsCurrent) {
 			ui.After(func() { a.beginCreateCommon(p, commonCurrent) })
 		}
 	}
@@ -417,14 +334,19 @@ func (a *App) drawWorkspaceBranchRepo(p *project, t i18n.BranchMessages, repo wo
 			if a.drawBranchActions(p, b.currentReference(), query, false) {
 				ui.Divider()
 			}
+			ui.Part("view-toggles")
+			a.drawBranchViewToggles(p, repo.root)
+			ui.Part("references")
 			ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchPopupMaxHeight).Children(func() {
 				lang := a.language()
-				a.drawBranchReferences(p, t, query, [4]string{
-					i18n.SharedFormat(lang, "desktop.branch.recentIn", map[string]string{"repository": repo.name}),
-					i18n.SharedFormat(lang, "desktop.branch.localIn", map[string]string{"repository": repo.name}),
-					i18n.SharedFormat(lang, "desktop.branch.remoteIn", map[string]string{"repository": repo.name}),
-					i18n.SharedFormat(lang, "desktop.branch.tagsIn", map[string]string{"repository": repo.name}),
-				})
+				a.drawBranchReferences(p, t, query,
+					i18n.SharedFormat(lang, "desktop.branch.favoritesIn", map[string]string{"repository": repo.name}),
+					[4]string{
+						i18n.SharedFormat(lang, "desktop.branch.recentIn", map[string]string{"repository": repo.name}),
+						i18n.SharedFormat(lang, "desktop.branch.localIn", map[string]string{"repository": repo.name}),
+						i18n.SharedFormat(lang, "desktop.branch.remoteIn", map[string]string{"repository": repo.name}),
+						i18n.SharedFormat(lang, "desktop.branch.tagsIn", map[string]string{"repository": repo.name}),
+					})
 			})
 		})
 	})
@@ -451,13 +373,15 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	busy := b.busy
 	onBranch := current.IsCurrent
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("fetch", icons.Download, g.Fetch, p.log.sync.running(root, "git_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllAt(p, root, surfaceButton)
@@ -466,7 +390,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if named(g.UpdateBranch) {
 		shown++
-		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, busy || !onBranch) {
+		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, !onBranch || a.syncUpdating(p, root, current.ShortName)) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateCurrentBranchAt(p, root, current.ShortName, surfaceButton)
@@ -481,7 +405,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("push", icons.ArrowUp, push, busy || !onBranch) {
+		if a.drawBranchAction("push", icons.ArrowUp, push, !onBranch) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, core.GitReference{}, surfaceButton)
@@ -587,24 +511,41 @@ func (a *App) drawBranchSection(key, label string, collapsed, foldable bool) boo
 // drawBranchNodes declares the folders and references of nodes, a level of the folder tree
 // Core built for section s, at depth. A folder starts closed; an open one shows its level
 // under it. A reference row shows the last part of its name, which its folders spell out.
-func (a *App) drawBranchNodes(p *project, s *logSection, section string, nodes []core.ReferenceTreeNode, depth int, current core.GitReference) {
+func (a *App) drawBranchNodes(p *project, s *logSection, section string, nodes []core.ReferenceTreeNode, depth int, current core.GitReference, favorites map[string]bool, favoritesOnly bool) {
 	b := &a.branch
 	for i := range nodes {
 		node := &nodes[i]
+		if favoritesOnly && !nodeHasFavorite(s, node, favorites) {
+			continue
+		}
 		if node.Reference != nil {
 			if r := *node.Reference; r >= 0 && r < len(s.refs) {
 				ref := s.refs[r]
-				a.drawBranchRow(p, section, ref, node.Name, depth, ref.FullName == current.FullName)
+				if !favoritesOnly || favorites[ref.FullName] {
+					a.drawBranchRow(p, section, ref, node.Name, depth, ref.FullName == current.FullName)
+				}
 			}
 			continue
 		}
 		key := "f" + s.kind + "/" + node.Path
 		open := b.expanded[key]
+		if favoritesOnly {
+			open = !b.favCollapsed[key]
+		}
 		if a.drawBranchFolder(key, node.Name, depth, open) {
-			ui.After(func() { b.expanded[key] = !b.expanded[key] })
+			ui.After(func() {
+				if favoritesOnly {
+					if b.favCollapsed == nil {
+						b.favCollapsed = map[string]bool{}
+					}
+					b.favCollapsed[key] = !b.favCollapsed[key]
+				} else {
+					b.expanded[key] = !b.expanded[key]
+				}
+			})
 		}
 		if open {
-			a.drawBranchNodes(p, s, section, node.Children, depth+1, current)
+			a.drawBranchNodes(p, s, section, node.Children, depth+1, current, favorites, favoritesOnly)
 		}
 	}
 }
@@ -671,9 +612,17 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 	if current {
 		options.Value = t.Current
 	}
+	var tag core.GitTag
+	var hasTag bool
+	if r.Kind == "tag" && !strings.HasPrefix(section, commonSectionPrefix) {
+		tag, hasTag = b.tags[r.ShortName]
+	}
 	ui.Key(rowKey)
 	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).
 		PadLeft(branchInset(depth)).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), r.ShortName, options)
+	if hasTag {
+		row = row.Tooltip(a.tagTooltip(tag))
+	}
 	if open {
 		row = row.Background(a.colors.Selection)
 	} else {
@@ -683,10 +632,18 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 		ui.Icon(icon).Size(chromeIconSize, chromeIconSize).Shrink(0).Color(referenceColor(kind, a.colors.Dark))
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Shrink(1)
 		a.drawBranchTracking(r.Ahead, r.Behind)
+		if !strings.HasPrefix(section, commonSectionPrefix) && a.branchFavorite(p, a.branchRoot(p), r.FullName) {
+			ui.Icon(icons.Pin).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Accent)
+		}
 		ui.Spacer()
 		if r.UpstreamShortName != "" {
 			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
 				Ellipsis().MaxWidth(branchPopupWidth / 3)
+		} else if hasTag {
+			if trailing := tagRowTrailing(tag); trailing != "" {
+				ui.Text(trailing).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
+					Ellipsis().MaxWidth(branchPopupWidth / 3)
+			}
 		}
 		ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
@@ -724,9 +681,22 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each item waits only for its own kind of work, as in drawBranchActions.
+	busy := b.busy
 	head := b.currentReference()
-	if menu.Item(t.NewBranchFrom(r.ShortName)).Clicked() {
+	fav := a.branchFavorite(p, root, r.FullName)
+	favLabel := i18n.Shared(lang, "desktop.branch.addToFavorites")
+	if fav {
+		favLabel = i18n.Shared(lang, "desktop.branch.removeFromFavorites")
+	}
+	if menu.Item(favLabel).Icon(a.actionIcon(actionicons.Pin)).Disabled(busy).Clicked() {
+		ui.After(func() {
+			a.branch.menu = ""
+			a.toggleBranchFavorite(p, root, r, surfaceMenu)
+		})
+	}
+	menu.Separator()
+	if menu.Item(t.NewBranchFrom(r.ShortName)).Disabled(busy).Clicked() {
 		ui.After(func() { a.beginCreate(p, r) })
 	}
 	if menu.Item(g.CompareWorkingTree).Disabled(p.log.comparing).Clicked() {
@@ -750,13 +720,13 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
-		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(a.syncUpdating(p, root, r.ShortName) || !current && r.UpstreamShortName == "").Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateBranchAt(p, root, r, surfaceMenu)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, r, surfaceMenu)
@@ -798,6 +768,8 @@ func (a *App) drawBranchDialog(p *project) {
 		a.drawTagDeleteDialog(p)
 	case branchDialogRollback:
 		a.drawBranchRollbackDialog(p)
+	case branchDialogRestoreFailure:
+		a.drawBranchRestoreFailureDialog(p)
 	}
 }
 
@@ -805,7 +777,7 @@ func (a *App) drawBranchDialog(p *project) {
 // dismisses it.
 func (a *App) branchDialogOf(title, description string, body, footer func()) {
 	open := true
-	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth}, body, footer) {
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchDialogWidth, NoClose: a.branch.busy}, body, footer) {
 		ui.After(a.cancelBranchDialog)
 	}
 }
@@ -829,7 +801,7 @@ func (a *App) drawBranchNameDialog(p *project) {
 	submitted := false
 	a.branchDialogOf(title, description, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(&b.name, t.BranchName, t.BranchName).FillWidth().Submitted()
+			submitted = ui.TextField(&b.name, t.BranchName, t.BranchName).FillWidth().Disabled(b.busy).Submitted()
 			if problem != "" {
 				ui.Paragraph(problem, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
 			}
@@ -838,7 +810,7 @@ func (a *App) drawBranchNameDialog(p *project) {
 			}
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(confirm).Primary().Disabled(!ready).Clicked() {
@@ -866,18 +838,18 @@ func (a *App) drawBranchRevisionDialog(p *project) {
 	submitted := false
 	a.branchDialogOf(t.RevisionTitle, t.RevisionPrompt, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			submitted = ui.TextField(&b.revision, t.Revision, t.Revision).FillWidth().Submitted()
+			submitted = ui.TextField(&b.revision, t.Revision, t.Revision).FillWidth().Disabled(b.busy).Submitted()
 			ui.Paragraph(t.DetachedNote, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(t.Checkout).Primary().Disabled(!ready).Clicked() {
 			ui.After(func() { a.submitRevision(p) })
 		}
 	})
-	if submitted {
+	if submitted && ready {
 		ui.After(func() { a.submitRevision(p) })
 	}
 }
@@ -898,7 +870,7 @@ func (a *App) drawBranchConflictDialog(p *project) {
 			ui.Paragraph(t.ConflictHint, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(b.busy).Clicked() {
 			ui.After(a.cancelBranchDialog)
 		}
 		if ui.Button(t.ForceCheckout).Danger().Disabled(b.busy).Clicked() {
@@ -908,4 +880,113 @@ func (a *App) drawBranchConflictDialog(p *project) {
 			ui.After(func() { a.resolveConflict(p, core.CheckoutSmart) })
 		}
 	})
+}
+
+const branchRestoreFailureWidth = 540
+
+// drawBranchRestoreFailureDialog presents Smart Checkout failure recovery details: conflicted
+// paths, kept auto-stash metadata, and direct jumps to Commit, Stashes, or Conflict Resolution.
+func (a *App) drawBranchRestoreFailureDialog(p *project) {
+	rf := &a.branch.restoreFailure
+	lang := a.language()
+	title := i18n.Shared(lang, "desktop.branch.restoreFailure.title")
+	branchName := rf.targetBranch
+	if rf.switched && rf.currentBranch != "" {
+		branchName = rf.currentBranch
+	}
+	description := i18n.SharedFormat(lang, "desktop.branch.restoreFailure.prompt", map[string]string{"branch": branchName})
+	if rf.switched {
+		description = i18n.SharedFormat(lang, "desktop.branch.restoreFailure.switchedPrompt", map[string]string{"branch": branchName})
+	}
+	open := true
+	if ui.Modal(&open, title, ui.ModalSpec{Description: description, Width: branchRestoreFailureWidth}, func() {
+		ui.Column().FillWidth().Gap(8).Children(func() {
+			if rf.reason != "" {
+				ui.Paragraph(rf.reason, 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+			}
+			if len(rf.conflictedPaths) > 0 {
+				ui.Text(i18n.SharedFormat(lang, "desktop.gitConflicts.files", map[string]string{"count": strconv.Itoa(len(rf.conflictedPaths))})).
+					FontSize(a.theme.Metrics.FontSizeS).Weight(gfx.WeightMedium).Color(a.colors.Text)
+				ui.Scroll().Scrollbars().FillWidth().MaxHeight(branchBlockingHeight).Children(func() {
+					ui.Column().FillWidth().Gap(2).Children(func() {
+						for _, path := range rf.conflictedPaths {
+							ui.Text(path).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text).Ellipsis()
+						}
+					})
+				})
+			}
+			if rf.stashRef != "" {
+				stashText := i18n.SharedFormat(lang, "desktop.branch.restoreFailure.keptStash", map[string]string{"reference": rf.stashRef})
+				if rf.stashMessage != "" {
+					stashText = i18n.SharedFormat(lang, "desktop.branch.restoreFailure.keptStashMessage", map[string]string{"reference": rf.stashRef, "message": rf.stashMessage})
+				}
+				ui.Paragraph(stashText, 2).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Text)
+			}
+			ui.Paragraph(i18n.Shared(lang, "desktop.branch.restoreFailure.hint"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+		})
+	}, func() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
+			ui.After(a.cancelBranchDialog)
+		}
+		if p.git.isRepository() {
+			if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.openCommit")).Outline().Clicked() {
+				ui.After(func() { a.openRestoreFailureCommit(p) })
+			}
+			if (rf.stashRef != "" || rf.stashOID != "") && rf.root == p.git.repositoryRoot(p.root) {
+				if ui.Button(i18n.Shared(lang, "desktop.branch.restoreFailure.viewStashes")).Outline().Clicked() {
+					ui.After(func() { a.openRestoreFailureStashes(p) })
+				}
+			}
+		}
+		if (len(rf.conflictedPaths) > 0 || len(rf.markerPaths) > 0) && p.remote == nil {
+			if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Primary().Clicked() {
+				ui.After(func() { a.openRestoreFailureConflicts(p) })
+			}
+		}
+	}) {
+		ui.After(a.cancelBranchDialog)
+	}
+}
+
+func (a *App) openRestoreFailureCommit(p *project) {
+	a.performed("git.checkout.restoreOpenCommit", surfaceButton)
+	a.cancelBranchDialog()
+	a.showChanges()
+}
+
+func (a *App) openRestoreFailureStashes(p *project) {
+	a.performed("git.checkout.restoreOpenStashes", surfaceButton)
+	oid := a.branch.restoreFailure.stashOID
+	a.cancelBranchDialog()
+	if p != nil && oid != "" {
+		p.stash.pendingSelectOID = oid
+	}
+	a.showStashesView()
+}
+
+func (a *App) openRestoreFailureConflicts(p *project) {
+	rf := a.branch.restoreFailure
+	a.cancelBranchDialog()
+	if p == nil {
+		return
+	}
+	if rf.root != "" && rf.root != p.git.repositoryRoot(p.root) {
+		p.gitHistory.operationRoot = rf.root
+	} else {
+		p.gitHistory.operationRoot = ""
+	}
+	if len(p.gitHistory.operation.ConflictedPaths) == 0 && len(rf.conflictedPaths) > 0 {
+		p.gitHistory.operation.ConflictedPaths = slices.Clone(rf.conflictedPaths)
+	}
+	if len(p.gitHistory.markerPaths) == 0 && len(rf.markerPaths) > 0 {
+		p.gitHistory.markerPaths = slices.Clone(rf.markerPaths)
+	}
+	a.showGitConflicts(p)
+	if paths := p.gitHistory.operation.ConflictedPaths; len(paths) > 0 {
+		p.gitHistory.conflicts.lists[0].Select(0)
+		a.selectConflictFile(p, paths[0], false)
+	} else if markers := p.gitHistory.markerPaths; len(markers) > 0 {
+		p.gitHistory.conflicts.lists[1].Select(0)
+		a.selectConflictFile(p, markers[0], false)
+	}
 }

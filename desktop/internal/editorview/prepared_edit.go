@@ -130,7 +130,9 @@ func (v *View) ApplyPreparedEdit(prepared PreparedEdit) bool {
 	if !prepared.incremental {
 		v.ClearInlayHints()
 	}
+	v.history.Move(v.text, prepared.after)
 	v.text = prepared.after
+	v.trimHistory()
 	if prepared.incremental && len(v.vim.marks) > 0 {
 		v.vimShiftMarks(prepared.start, prepared.end, prepared.newEnd-prepared.start)
 	}

@@ -6,8 +6,8 @@
 //
 //   - Source: the files of this folder, tracked by Git; TestTheConPTYFolderMatchesItsNotice
 //     checks them against the hashes in NOTICE.md.
-//   - Build: they are compiled into the Windows executable on amd64 and arm64 (go:embed);
-//     other builds carry none. Nothing is copied beside the executable, so the installation
+//   - Build: they are compiled into the Windows amd64 executable (go:embed); other
+//     builds carry none. Nothing is copied beside the executable, so the installation
 //     directory, its code signature and the baseline a differential update is computed
 //     from stay exactly as released.
 //   - Run time: Install writes the set to <root>\<digest>\ the first time a process starts
@@ -15,8 +15,7 @@
 //     digest of the set, so releases with different sets never write the same folder, and a
 //     folder whose DLL another running client has loaded already holds the right bytes and
 //     is not rewritten. Older folders stay until the user clears the cache: removing one
-//     could break a running client of another release, and each holds about 2.4 MB (x64)
-//     or 1.3 MB (arm64).
+//     could break a running client of another release, and each holds about 2.4 MB.
 //
 // Note: 为何编进程序并装到用户缓存，见 .agents/notes/implemented/architecture/2026-11-16-windows-bundled-conpty-in-user-cache.md
 package conpty
@@ -32,8 +31,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 )
 
-// ErrUnavailable means this build carries no ConPTY: only the Windows builds for amd64 and
-// arm64 do.
+// ErrUnavailable means this build carries no ConPTY: only the Windows amd64 build does.
 var ErrUnavailable = errors.New("conpty: this build carries no ConPTY")
 
 // DLL is the name of the library Install returns the path of.

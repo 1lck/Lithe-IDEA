@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,6 +121,10 @@ func (k *closeRecordKernel) ClosePluginDocument(_ context.Context, _, uri string
 	return nil
 }
 
+func (k *closeRecordKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
+
 func TestLateOpenClosesDocumentItOpened(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
@@ -213,4 +218,274 @@ func (k *virtualSyncKernel) SyncPluginDocument(_ context.Context, r core.PluginD
 		return core.PluginDocumentSync{}, errors.New("unexpected duplicate virtual sync")
 	}
 	return core.PluginDocumentSync{URI: r.URI, DocumentVersion: 1, Changed: true}, nil
+}
+
+type syncErrorTestKernel struct {
+	mu            sync.Mutex
+	openErr       error
+	changeErr     error
+	saveErr       error
+	closeErr      error
+	waitCtx       bool
+	openStarted   chan struct{}
+	changeStarted chan struct{}
+	saveStarted   chan struct{}
+	closeStarted  chan struct{}
+	unblock       chan struct{}
+}
+
+func signalSyncStep(ch chan struct{}) {
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (k *syncErrorTestKernel) awaitCancelIfConfigured(ctx context.Context) {
+	k.mu.Lock()
+	waitCtx := k.waitCtx
+	unblock := k.unblock
+	k.mu.Unlock()
+	if waitCtx {
+		select {
+		case <-ctx.Done():
+		case <-unblock:
+		}
+	}
+}
+
+func (k *syncErrorTestKernel) SyncPluginDocument(ctx context.Context, request core.PluginDocumentSyncRequest) (core.PluginDocumentSync, error) {
+	if len(request.ContentChanges) == 0 {
+		signalSyncStep(k.openStarted)
+		k.awaitCancelIfConfigured(ctx)
+		k.mu.Lock()
+		err := k.openErr
+		k.mu.Unlock()
+		if err != nil {
+			return core.PluginDocumentSync{}, err
+		}
+		return core.PluginDocumentSync{URI: request.URI, DocumentVersion: 1, Changed: true}, nil
+	}
+	signalSyncStep(k.changeStarted)
+	k.awaitCancelIfConfigured(ctx)
+	k.mu.Lock()
+	err := k.changeErr
+	k.mu.Unlock()
+	if err != nil {
+		return core.PluginDocumentSync{}, err
+	}
+	return core.PluginDocumentSync{URI: request.URI, DocumentVersion: 2, Changed: true}, nil
+}
+
+func (k *syncErrorTestKernel) SavePluginDocument(ctx context.Context, _, _, _ string) (bool, error) {
+	signalSyncStep(k.saveStarted)
+	k.awaitCancelIfConfigured(ctx)
+	k.mu.Lock()
+	err := k.saveErr
+	k.mu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (k *syncErrorTestKernel) ClosePluginDocument(ctx context.Context, _, _ string) error {
+	signalSyncStep(k.closeStarted)
+	k.awaitCancelIfConfigured(ctx)
+	k.mu.Lock()
+	err := k.closeErr
+	k.mu.Unlock()
+	return err
+}
+
+func (k *syncErrorTestKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
+
+func (k *syncErrorTestKernel) setWaitCtx(wait bool) {
+	k.mu.Lock()
+	k.waitCtx = wait
+	k.mu.Unlock()
+}
+
+func newDocumentSyncFailureHarness(t *testing.T) (*harness, *project, *document, *pluginServer, *syncErrorTestKernel, *treeRecordingLog) {
+	t.Helper()
+	h := newHarnessWithEmptyPluginService(t)
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+	h.open(t.TempDir())
+	p, d := openSyncDocument(t, h, h.app.project.root, "A.java")
+	d.languageID = "java"
+	sk := &syncErrorTestKernel{
+		openStarted:   make(chan struct{}, 1),
+		changeStarted: make(chan struct{}, 1),
+		saveStarted:   make(chan struct{}, 1),
+		closeStarted:  make(chan struct{}, 1),
+		unblock:       make(chan struct{}),
+	}
+	t.Cleanup(func() { close(sk.unblock) })
+	tracker := pluginlsp.New(sk, "sync-session")
+	server := &pluginServer{
+		session: &pluginservice.LanguageSession{PluginID: "java", Documents: tracker},
+		cancel:  func() {},
+	}
+	h.app.pluginServers = map[string]*pluginServer{"java": server}
+	h.app.pluginServerLanguages = map[string]string{"java": "java"}
+	t.Cleanup(func() {
+		h.app.pluginServers = nil
+		h.app.pluginServerLanguages = nil
+	})
+	return h, p, d, server, sk, logger
+}
+
+func TestDocumentSyncReportsNonCancelFailuresAndSuppressesCancellation(t *testing.T) {
+	assertHasOp := func(t *testing.T, logger *treeRecordingLog, wantOp string) {
+		t.Helper()
+		events := loggedEvents(logger, backgroundFailedEvent)
+		for _, event := range events {
+			if event.Fields["operation"] == wantOp {
+				return
+			}
+		}
+		t.Fatalf("backgroundFailed events = %+v, want operation %q", events, wantOp)
+	}
+	assertNoDocSyncBackgroundFail := func(t *testing.T, logger *treeRecordingLog, op string) {
+		t.Helper()
+		for _, event := range loggedEvents(logger, backgroundFailedEvent) {
+			if event.Fields["operation"] == op {
+				t.Fatalf("unexpected backgroundFailed event for %s: %+v", op, event)
+			}
+		}
+	}
+	seedOpenDoc := func(t *testing.T, p *project, d *document, server *pluginServer) string {
+		t.Helper()
+		uri := "file://" + filepath.ToSlash(d.path)
+		if _, err := server.session.Documents.Open(t.Context(), pluginlsp.Document{
+			URI: uri, LanguageID: "java", Text: "one\n",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		d.sync.opened, d.sync.pluginID, d.sync.uri = true, "java", uri
+		return uri
+	}
+
+	t.Run("open-error", func(t *testing.T) {
+		h, p, d, _, sk, logger := newDocumentSyncFailureHarness(t)
+		sk.openErr = errors.New("open failed")
+		h.app.startDocumentSync(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.openStarted, "open sync started")
+		h.settle()
+		if d.sync.opened || d.sync.running {
+			t.Fatalf("unexpected sync state after open failure: %+v", d.sync)
+		}
+		assertHasOp(t, logger, "plugin_document_open")
+	})
+
+	t.Run("open-canceled", func(t *testing.T) {
+		h, p, d, _, sk, logger := newDocumentSyncFailureHarness(t)
+		sk.setWaitCtx(true)
+		sk.openErr = errors.New("aborted after cancel")
+		h.app.startDocumentSync(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.openStarted, "open sync started")
+		p.cancel()
+		h.settle()
+		assertNoDocSyncBackgroundFail(t, logger, "plugin_document_open")
+	})
+
+	t.Run("change-error", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		d.sync.full = true
+		sk.changeErr = errors.New("change failed")
+		h.app.startDocumentSync(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.changeStarted, "change sync started")
+		h.settle()
+		if d.sync.opened || d.sync.running {
+			t.Fatalf("unexpected sync state after change failure: %+v", d.sync)
+		}
+		assertHasOp(t, logger, "plugin_document_change")
+	})
+
+	t.Run("change-canceled", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		d.sync.full = true
+		sk.setWaitCtx(true)
+		sk.changeErr = errors.New("aborted after cancel")
+		h.app.startDocumentSync(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.changeStarted, "change sync started")
+		p.cancel()
+		h.settle()
+		assertNoDocSyncBackgroundFail(t, logger, "plugin_document_change")
+	})
+
+	t.Run("close-late-error", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		uri := seedOpenDoc(t, p, d, server)
+		d.sync.generation++
+		sk.closeErr = errors.New("late close failed")
+		h.app.finishDocumentOpen(p, d, server, "java", d.sync.generation-1, 0, uri, nil, nil)
+		awaitValueWithin(t, h, 3*time.Second, sk.closeStarted, "late close started")
+		h.settle()
+		assertHasOp(t, logger, "plugin_document_close_late")
+	})
+
+	t.Run("close-late-canceled", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		uri := seedOpenDoc(t, p, d, server)
+		d.sync.generation++
+		sk.closeErr = context.Canceled
+		h.app.finishDocumentOpen(p, d, server, "java", d.sync.generation-1, 0, uri, nil, nil)
+		awaitValueWithin(t, h, 3*time.Second, sk.closeStarted, "late close started")
+		h.settle()
+		assertNoDocSyncBackgroundFail(t, logger, "plugin_document_close_late")
+	})
+
+	t.Run("save-error", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		sk.saveErr = errors.New("save failed")
+		h.app.syncDocumentSaved(p, d, []byte("one\n"))
+		awaitValueWithin(t, h, 3*time.Second, sk.saveStarted, "save sync started")
+		h.settle()
+		assertHasOp(t, logger, "plugin_document_save")
+	})
+
+	t.Run("save-canceled", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		sk.setWaitCtx(true)
+		sk.saveErr = errors.New("aborted after cancel")
+		h.app.syncDocumentSaved(p, d, []byte("one\n"))
+		awaitValueWithin(t, h, 3*time.Second, sk.saveStarted, "save sync started")
+		p.cancel()
+		h.settle()
+		assertNoDocSyncBackgroundFail(t, logger, "plugin_document_save")
+	})
+
+	t.Run("close-error", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		sk.closeErr = errors.New("close failed")
+		h.app.closeDocumentInSession(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.closeStarted, "close sync started")
+		h.settle()
+		assertHasOp(t, logger, "plugin_document_close")
+	})
+
+	t.Run("close-canceled", func(t *testing.T) {
+		h, p, d, server, sk, logger := newDocumentSyncFailureHarness(t)
+		seedOpenDoc(t, p, d, server)
+		sk.setWaitCtx(true)
+		sk.closeErr = errors.New("aborted after cancel")
+		h.app.closeDocumentInSession(p, d)
+		awaitValueWithin(t, h, 3*time.Second, sk.closeStarted, "close sync started")
+		p.cancel()
+		h.settle()
+		assertNoDocSyncBackgroundFail(t, logger, "plugin_document_close")
+	})
 }

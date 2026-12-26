@@ -101,10 +101,16 @@ func (a *App) openGitReflog(p *project, surface actionSurface) {
 	a.loadGitReflog(p)
 }
 
+// gitReflogBusy reports whether the Reflog dialog cannot switch repositories or start an
+// action because a read or an overlapping branch/history write is running.
+func (a *App) gitReflogBusy(p *project) bool {
+	return p.reflog.loading || a.branch.busy || p.historyBusy()
+}
+
 // selectGitReflogRepository reads the reflog of the workspace repository at index.
 func (a *App) selectGitReflogRepository(p *project, index int) {
 	s := &p.reflog
-	if index < 0 || index >= len(s.repos) {
+	if a.gitReflogBusy(p) || index < 0 || index >= len(s.repos) || index == s.repo {
 		return
 	}
 	s.gen++
@@ -127,6 +133,9 @@ func (a *App) loadGitReflog(p *project) {
 		return
 	}
 	s := &p.reflog
+	if s.loading {
+		return
+	}
 	s.loading = true
 	gen, root := s.gen, s.root
 	keep, _ := s.selectedEntry()
@@ -165,6 +174,9 @@ const (
 // runGitReflogAction closes the dialog and opens action on the commit of entry, in the
 // repository the dialog reads, as the log's menu does for a commit.
 func (a *App) runGitReflogAction(p *project, entry core.GitReflogEntry, action gitReflogAction) {
+	if a.gitReflogBusy(p) {
+		return
+	}
 	root := p.reflog.root
 	a.closeGitReflog(p)
 	switch action {

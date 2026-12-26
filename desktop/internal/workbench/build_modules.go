@@ -15,6 +15,7 @@ func (p *project) unloadBuildModel(instance *buildInstance) {
 		p.tree.changeModuleRoots(instance.Model.Projects, -1)
 	}
 	instance.presentModuleRoots = nil
+	instance.syncFingerprint = ""
 }
 
 // changeModuleRoots applies one model's addition or removal. Several models can
@@ -55,7 +56,7 @@ func (t *fileTree) clearModuleRoots() {
 
 func (t *fileTree) moduleRootsChanged() {
 	// A module root keeps a row of its own, so compact rows are laid out again.
-	t.measureDirty, t.rowsDirty = true, true
+	t.invalidateRows(nil)
 	if t.wake != nil {
 		t.wake()
 	}
@@ -110,6 +111,18 @@ func (p *project) isBuildMarkerFile(filePath string) bool {
 	if p == nil || filePath == "" {
 		return false
 	}
+	if rel, err := filepath.Rel(p.root, filePath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if normalized := normalizeWatchRelPath(rel); normalized != "" {
+			if _, ok := p.build.syncWatchPaths[normalized]; ok {
+				return true
+			}
+			for i := range p.build.instances {
+				if slices.Contains(p.build.instances[i].Markers, normalized) {
+					return true
+				}
+			}
+		}
+	}
 	name := filepath.Base(filePath)
 	if _, ok := p.build.markerNames[name]; ok {
 		return true
@@ -136,7 +149,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		return
 	}
 	relative, err := filepath.Rel(p.root, path)
-	if err != nil || strings.HasPrefix(relative, "..") {
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return
 	}
 	relative = normalizeWatchRelPath(relative)
@@ -144,6 +157,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		return
 	}
 	name := filepath.Base(relative)
+	var changedSlots []core.BuildModelInputSlot
 	for index := range p.build.instances {
 		instance := &p.build.instances[index]
 		root := strings.Trim(filepath.ToSlash(filepath.Clean(filepath.FromSlash(instance.Root))), "/")
@@ -151,7 +165,7 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 			continue
 		}
 		p.revokeBuildTests(instance.ID)
-		if !slices.Contains(instance.Markers, name) {
+		if !instanceMatchesWatchedFile(*instance, relative, name) {
 			continue
 		}
 		key := buildMarkerReloadKey{instanceID: instance.ID, rel: relative}
@@ -166,6 +180,12 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		}
 		if instance.modelLoading {
 			instance.modelReloadPending = true
+			if instance.ModelSource != "" && instance.System.ModelSharing {
+				changedSlots = append(changedSlots, core.BuildModelInputSlot{
+					PluginID:      instance.PluginID,
+					BuildSystemID: instance.BuildSystemID,
+				})
+			}
 			if hasStamp && !p.safeMode() && instance.ModelSource != "" {
 				recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
 			}
@@ -175,5 +195,8 @@ func (a *App) reloadBuildForSavedFileWithStamp(p *project, path string, stamp bu
 		if hasStamp && !p.safeMode() && instance.ModelSource != "" {
 			recordBuildMarkerStamp(&p.build.savedMarkerStamps, key, stamp)
 		}
+	}
+	if len(changedSlots) > 0 {
+		a.notifyModelInputProducerChanged(p, changedSlots...)
 	}
 }

@@ -257,6 +257,33 @@ func TestGoToNavigationUTF16AndWholeLine(t *testing.T) {
 	}
 }
 
+func TestGoToNavigationCRLFAndTrailingCR(t *testing.T) {
+	v := newTestView(t, "first\r\nA😀中Z\r\nlast\r")
+	for _, tc := range []struct {
+		line, column      int
+		whole             bool
+		start, end, utf16 int
+	}{
+		{0, 0, true, 0, 5, 5},
+		{0, 999, false, 5, 5, 5},
+		{1, 0, true, 7, 16, 5},
+		{1, 2, false, 8, 8, 1},
+		{1, 999, false, 16, 16, 5},
+		// A trailing lone CR at EOF is not followed by LF, so lineContentEnd keeps it.
+		{2, 0, true, 18, 23, 5},
+		{2, 999, false, 23, 23, 5},
+	} {
+		if !v.GoToNavigation(tc.line, tc.column, tc.whole) {
+			t.Fatal("navigation refused")
+		}
+		start, end := v.Selection()
+		_, col := v.CaretUTF16()
+		if start != tc.start || end != tc.end || col != tc.utf16 {
+			t.Errorf("%+v: selection = %d:%d, column = %d, want %d:%d, %d", tc, start, end, col, tc.start, tc.end, tc.utf16)
+		}
+	}
+}
+
 func TestCaretUTF16TracksEditsAndUndo(t *testing.T) {
 	v := newTestView(t, "A😀中Z")
 	v.GoToNavigation(0, 3, false)

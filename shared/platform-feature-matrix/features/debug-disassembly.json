@@ -4,8 +4,8 @@
   "group": "调试器",
   "capability": "按适配器能力查看反汇编、寄存器与只读内存，执行指令步进并设置指令断点。",
   "owner": "Debug",
-  "verification": "用合成适配器暂停在有指令指针的栈帧，检查反汇编双向分页、失败重试、居中与指令断点；执行指令步进，展开寄存器，输入内存地址并切换每行字节数及进制。",
-  "notes": "依赖适配器声明的相应能力；内存只读，仅接受地址，不能输入表达式。尚无反汇编符号跳转入口。",
+  "verification": "用合成适配器暂停在有指令指针的栈帧，检查反汇编双向分页、失败重试、居中与指令断点；执行指令步进，展开寄存器，输入内存地址并切换每行字节数及进制；检查内存读取期间地址输入框与跳转/定位按钮禁用且拦截回车及回调重入，完成后恢复编辑。",
+  "notes": "依赖适配器声明的相应能力；内存只读，仅接受地址，不能输入表达式。尚无反汇编符号跳转入口。内存地址输入条在加载期间禁用并拦截重入，由 debug_disabled_inputs_test.go 与 debug_disabled_inputs_visual_test.go 覆盖。内存每行字节数与进制选择器键盘确认改为直接更新布局并请求重绘，由 debug_followup_test.go 覆盖。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -17,7 +17,10 @@
       "desktop/internal/workbench/debug_breakpoints.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/workbench/debug_state_test.go",
-      "desktop/internal/workbench/debug_memory_test.go"
+      "desktop/internal/workbench/debug_memory_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/debug_followup_test.go"
     ]
   },
   "windows": {
@@ -31,7 +34,10 @@
       "desktop/internal/workbench/debug_breakpoints.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/workbench/debug_state_test.go",
-      "desktop/internal/workbench/debug_memory_test.go"
+      "desktop/internal/workbench/debug_memory_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/debug_followup_test.go"
     ]
   },
   "linux": {
@@ -45,7 +51,10 @@
       "desktop/internal/workbench/debug_breakpoints.go",
       "desktop/internal/core/debug_state.go",
       "desktop/internal/workbench/debug_state_test.go",
-      "desktop/internal/workbench/debug_memory_test.go"
+      "desktop/internal/workbench/debug_memory_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_test.go",
+      "desktop/internal/workbench/debug_disabled_inputs_visual_test.go",
+      "desktop/internal/workbench/debug_followup_test.go"
     ]
   },
   "legacy": {

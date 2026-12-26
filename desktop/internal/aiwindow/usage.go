@@ -145,11 +145,14 @@ type usageModel struct {
 	// the timer that does it.
 	refreshEvery time.Duration
 	stopRefresh  context.CancelFunc
-	options      filterOptions
-	export       exportModel
-	overview     overviewModel
-	requests     requestsModel
-	sessions     usageSessionsModel
+	// requestColWidths and breakdownColWidths hold user-resized widths keyed by stable column IDs.
+	requestColWidths   map[string]float32
+	breakdownColWidths map[string]float32
+	options            filterOptions
+	export             exportModel
+	overview           overviewModel
+	requests           requestsModel
+	sessions           usageSessionsModel
 	// heat is the activity calendar under the Overview's chart.
 	heat heatModel
 	// quota is how the allowance cards are arranged and breakdown how the list of groups is shown;
@@ -202,13 +205,17 @@ type requestsModel struct {
 // requestsContent is the page of requests shown and the totals of the filters it was read with,
 // as Core sums them, and the requests of each hour or day for the strip over the table.
 type requestsContent struct {
-	list     agents.CallList
-	totals   tokenSums
-	calls    uint64
-	failed   uint64
-	cost     float64
-	priced   bool
-	unpriced uint64
+	since, until   int64
+	coveredUntilMs int64
+	fromSnapshot   bool
+	list           agents.CallList
+	totalSummary   agents.Summary
+	totals         tokenSums
+	calls          uint64
+	failed         uint64
+	cost           float64
+	priced         bool
+	unpriced       uint64
 	// hit is Core's cache hit rate of the requests that report their cache counts, nil when none do.
 	hit    *float64
 	slots  []slot
@@ -239,6 +246,7 @@ type usageSessionsModel struct {
 // usageSessionsContent is the Sessions tab's answer.
 type usageSessionsContent struct {
 	rows     []agents.Summary
+	total    int
 	sessions map[sessionRef]agents.RecordedSession
 	priced   bool
 }
@@ -461,18 +469,10 @@ func (m *Model) setRefreshInterval(every time.Duration) {
 // autoRefresh reads the shown tab again when the Usage page is the one shown and no read of the
 // tab is running.
 func (m *Model) autoRefresh() {
-	if !m.started || m.page != PageUsage || m.usage.busy() {
+	if !m.started || m.page != PageUsage || m.busy() {
 		return
 	}
-	switch m.usage.tab {
-	case usageRequests:
-		m.loadRequests()
-	case usageSessions:
-		m.loadUsageSessions()
-	default:
-		m.loadOverview()
-		m.loadHeat()
-	}
+	m.loadUsage()
 }
 
 // applyPeriod makes period the shown one. The answers on the tabs are for the old period, so a
@@ -558,16 +558,23 @@ func (m *Model) loadRequests() {
 	hourly := m.hourly(now)
 	keep := m.plainRequests()
 	filter, split, session := u.filter, u.split, r.session
+	incremental := keep && r.fromSnapshot && until == 0 && r.coveredUntilMs > 0 && sameDay(r.at, now) &&
+		r.since == from && r.until == until && r.hourly == hourly
+	base := r.requestsContent
+	querySince := from
+	if incremental {
+		querySince = r.coveredUntilMs + 1
+	}
 	// The page the table shows carries the start of each request's prompt; Core reads it through the
 	// agent's plugin and keeps no copy, and the cache below keeps it only in memory.
-	calls := agents.CallsQuery{SinceMs: from, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
+	calls := agents.CallsQuery{SinceMs: querySince, UntilMs: until, Offset: r.offset, Limit: requestsPage, Previews: true}
 	filter.applyCalls(&calls)
 	var whole *agents.CallsQuery
 	if session != nil {
 		calls.Agents, calls.SessionID = []string{session.agent}, session.id
 		whole = &agents.CallsQuery{Agents: calls.Agents, SessionID: session.id, Limit: agents.MaxCallsPage}
 	}
-	stats := overviewQuery(from, until, now, hourly, filter, split, session)
+	stats := overviewQuery(querySince, until, now, hourly, filter, split, session)
 	source := m.opts.Source
 	r.begin()
 	load(m, &r.seq, "agentSessions.calls", func(ctx context.Context) (requestsAnswer, error) {
@@ -587,10 +594,18 @@ func (m *Model) loadRequests() {
 		if err != nil {
 			return
 		}
+		if incremental {
+			merged, _ := mergeRequestsDelta(base, answer.list, answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
+			r.requestsContent = merged
+			r.version++
+			m.cache.requests.put(period, now, r.requestsContent)
+			return
+		}
 		content := buildOverview(answer.stats, from, until, hourly, split, now, offset, u.excludeCache)
 		r.list = answer.list
 		r.curve = buildContextCurve(answer.session)
 		r.setStats(content)
+		r.coveredUntilMs = callsWatermark(answer.list, answer.stats)
 		r.version++
 		if keep {
 			m.cache.requests.put(period, now, r.requestsContent)
@@ -600,6 +615,8 @@ func (m *Model) loadRequests() {
 
 // setStats takes the totals and the bars of an overview snapshot of the requests the tab shows.
 func (r *requestsContent) setStats(o overviewContent) {
+	r.since, r.until, r.coveredUntilMs = o.since, o.until, o.coveredUntilMs
+	r.totalSummary = o.total
 	r.totals, r.calls, r.failed, r.cost, r.priced, r.unpriced = o.totals, o.calls, o.failed, o.cost, o.priced, o.unpriced
 	r.hit = o.total.CacheHitRate
 	r.slots, r.hourly = o.slots, o.hourly
@@ -694,17 +711,43 @@ func (m *Model) plainSessions() bool {
 	return u.period.cached() && u.focus == nil && u.filter.none()
 }
 
-// loadUsageSessions reads the sums by session of the requests the page shows, over the period or the
-// stretch a bar narrowed it to, under the filters of the page, and the recorded sessions they name.
-func (m *Model) loadUsageSessions() {
+// loadUsageSessions reads the first page of sums by session of the requests the page shows, over
+// the period or the stretch a bar narrowed it to, under the filters of the page, and resolves
+// titles only for the sessions on that page.
+func (m *Model) loadUsageSessions() { m.loadUsageSessionsPage(false) }
+
+// loadMoreUsageSessions appends the next page of sums by session when Core reported more rows.
+func (m *Model) loadMoreUsageSessions() {
+	s := &m.usage.sessions
+	if s.loading {
+		return
+	}
+	if s.shown < len(s.rows) {
+		s.shown += usageSessionsShown
+		return
+	}
+	if len(s.rows) >= s.total {
+		return
+	}
+	m.loadUsageSessionsPage(true)
+}
+
+func (m *Model) loadUsageSessionsPage(more bool) {
 	s := &m.usage.sessions
 	now := m.now()
 	period := m.usage.period
 	plain := m.plainSessions()
 	from, until := m.bounds(now)
-	stats := agents.StatsQuery{SinceMs: from, UntilMs: until, GroupBy: "session", UTCOffsetSeconds: utcOffset(now)}
+	offset := 0
+	if more {
+		offset = len(s.rows)
+	}
+	stats := agents.StatsQuery{
+		SinceMs: from, UntilMs: until, GroupBy: "session",
+		OrderBy: "lastStartedAt", Offset: offset, Limit: usageSessionsShown,
+		UTCOffsetSeconds: utcOffset(now),
+	}
 	m.usage.filter.applyStats(&stats)
-	list := agents.ListQuery{ActiveSinceMs: from, Titles: true, Limit: maxListPage}
 	source := m.opts.Source
 	s.begin()
 	load(m, &s.seq, "agentSessions.stats", func(ctx context.Context) (usageSessionsAnswer, error) {
@@ -713,7 +756,13 @@ func (m *Model) loadUsageSessions() {
 		if answer.stats, err = source.Stats(ctx, stats); err != nil {
 			return answer, err
 		}
-		answer.list, err = source.ListPage(ctx, list)
+		if ids := uniqueSummarySessionIDs(answer.stats.Summaries); len(ids) > 0 {
+			answer.list, err = source.ListPage(ctx, agents.ListQuery{
+				SessionIDs: ids,
+				Titles:     true,
+				Limit:      len(ids),
+			})
+		}
 		return answer, err
 	}, func(answer usageSessionsAnswer, err error) {
 		s.finish(err)
@@ -723,12 +772,28 @@ func (m *Model) loadUsageSessions() {
 		}
 		rows := append([]agents.Summary(nil), answer.stats.Summaries...)
 		sort.SliceStable(rows, func(i, j int) bool { return rows[i].LastStartedAt > rows[j].LastStartedAt })
+		_, _, _, _, pagePriced := sumUp(rows)
+		if more {
+			s.rows = append(s.rows, rows...)
+			if s.sessions == nil {
+				s.sessions = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
+			}
+			for _, session := range answer.list.Sessions {
+				s.sessions[sessionRef{session.Agent, session.SessionID}] = session
+			}
+			s.total = max(answer.stats.TotalSummaries, len(s.rows))
+			s.shown = len(s.rows)
+			s.priced = s.priced || pagePriced
+			return
+		}
 		s.rows = rows
+		s.total = max(answer.stats.TotalSummaries, len(rows))
+		s.shown = max(usageSessionsShown, len(rows))
 		s.sessions = make(map[sessionRef]agents.RecordedSession, len(answer.list.Sessions))
 		for _, session := range answer.list.Sessions {
 			s.sessions[sessionRef{session.Agent, session.SessionID}] = session
 		}
-		_, _, _, _, s.priced = sumUp(rows)
+		s.priced = pagePriced
 		if plain {
 			m.cache.sessions.put(period, now, s.usageSessionsContent)
 		}

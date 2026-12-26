@@ -211,17 +211,7 @@ func (a *App) startPluginCodeActions(p *project, d *document, only []string, sur
 	if a.plugins == nil || p == nil || d == nil || a.project != p || d.caretView().IsComposing() || d.view.ReadOnly() {
 		return
 	}
-	var target core.PluginDocumentRange
-	if sLine, sCol, eLine, eCol, ok := d.caretView().SelectionUTF16(); ok {
-		target = core.PluginDocumentRange{
-			Start: core.PluginDocumentPosition{Line: sLine, UTF16Column: sCol},
-			End:   core.PluginDocumentPosition{Line: eLine, UTF16Column: eCol},
-		}
-	} else {
-		line, col := d.caretView().CaretUTF16()
-		pos := core.PluginDocumentPosition{Line: line, UTF16Column: col}
-		target = core.PluginDocumentRange{Start: pos, End: pos}
-	}
+	target := editorCodeActionRange(d)
 	anchor, _ := d.caretView().CaretRect()
 	a.startPluginCodeActionsAtRange(p, d, target, anchor, only, surface)
 }
@@ -286,7 +276,8 @@ func (a *App) startPluginCodeActionsAtRange(p *project, d *document, target core
 	}
 	a.background(pending.project, semanticStartTimeout, func(ctx context.Context) func(*App) {
 		operation, err := a.plugins.RequestLanguageSession(ctx, pending.server.session, request)
-		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+		ctxErr := ctx.Err()
+		return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 	})
 }
 
@@ -443,16 +434,27 @@ func (a *App) choosePluginCodeAction(index int) {
 	}
 	action := state.actions[index]
 	revision := state.revision
-	server, ok := a.semanticServer(d)
-	if !ok || !server.isReady() || server != state.server {
-		a.closeSemanticCodeActions()
-		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
+	server := state.server
+	if a.invokePluginCodeAction(p, d, server, revision, action, surfaceButton) {
+		state.resolving = true
 		return
 	}
+	a.closeSemanticCodeActions()
+}
+
+func (a *App) invokePluginCodeAction(p *project, d *document, expectedServer *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) bool {
+	if p == nil || p != a.project || d == nil || p.docs.find(d.id) != d || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
+		return false
+	}
+	server, ok := a.semanticServer(d)
+	if !ok || !server.isReady() || server != expectedServer {
+		a.notify(i18n.Shared(a.language(), "desktop.semantics.noServer"))
+		return false
+	}
 	if action.Edit == nil && action.Command == nil && len(action.Raw) > 0 && server.features[featureCodeActionResolve] {
-		state.resolving = true
 		a.cancelSemanticKind(pluginSemanticResolveCodeAction)
 		pending := a.newSemanticPending(pluginSemanticResolveCodeAction, p, d, server, 0, 0, false, false)
+		pending.actionSurface = surface
 		a.semantics.pending = append(a.semantics.pending, pending)
 		request := core.PluginSemanticRequest{
 			Operation:  string(pluginSemanticResolveCodeAction),
@@ -461,12 +463,13 @@ func (a *App) choosePluginCodeAction(index int) {
 		}
 		a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 			operation, err := a.plugins.RequestLanguageSession(ctx, server.session, request)
-			return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctx.Err()) }
+			ctxErr := ctx.Err()
+			return func(a *App) { a.semanticRequestStarted(pending, operation, err, ctxErr) }
 		})
-		return
+		return true
 	}
-	a.closeSemanticCodeActions()
-	a.executeResolvedCodeAction(p, d, server, revision, action)
+	a.executeResolvedCodeAction(p, d, server, revision, action, surface)
+	return false
 }
 
 func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event core.BackendEvent) {
@@ -483,10 +486,14 @@ func (a *App) applySemanticResolveCodeAction(pending *semanticPending, event cor
 		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
 		return
 	}
-	a.executeResolvedCodeAction(p, d, pending.server, pending.revision, *resolved)
+	surface := pending.actionSurface
+	if surface == "" {
+		surface = surfaceButton
+	}
+	a.executeResolvedCodeAction(p, d, pending.server, pending.revision, *resolved, surface)
 }
 
-func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginServer, revision int, action core.PluginSemanticCodeAction) {
+func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginServer, revision int, action core.PluginSemanticCodeAction, surface actionSurface) {
 	if p != a.project || d == nil || d.view.Revision() != revision || d.caretView().IsComposing() || d.view.ReadOnly() {
 		return
 	}
@@ -495,7 +502,10 @@ func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginS
 		a.notifyError(i18n.Shared(a.language(), "desktop.semantics.codeActionFailed"))
 		return
 	}
-	a.performed("editor.codeAction.apply", surfaceButton)
+	if surface == "" {
+		surface = surfaceButton
+	}
+	a.performed("editor.codeAction.apply", surface)
 	runCommand := func() {
 		if action.Command == nil || action.Command.Command == "" {
 			return
@@ -517,7 +527,8 @@ func (a *App) executeResolvedCodeAction(p *project, d *document, server *pluginS
 		}
 		a.background(p, semanticStartTimeout, func(ctx context.Context) func(*App) {
 			operation, reqErr := a.plugins.RequestLanguageSession(ctx, server.session, request)
-			return func(a *App) { a.semanticRequestStarted(pending, operation, reqErr, ctx.Err()) }
+			ctxErr := ctx.Err()
+			return func(a *App) { a.semanticRequestStarted(pending, operation, reqErr, ctxErr) }
 		})
 	}
 	if action.Edit != nil && len(action.Edit.Changes) > 0 {
@@ -932,18 +943,7 @@ func (a *App) codeActionLightbulb(p *project, d *document) {
 		if btn.Clicked() {
 			anchor := gfx.Rect{X: max(caretRect.X, d.lastArea.X+28), Y: caretRect.Y, Width: 16, Height: caretRect.Height}
 			ui.After(func() {
-				var target core.PluginDocumentRange
-				if sLine, sCol, eLine, eCol, selOK := d.caretView().SelectionUTF16(); selOK {
-					target = core.PluginDocumentRange{
-						Start: core.PluginDocumentPosition{Line: sLine, UTF16Column: sCol},
-						End:   core.PluginDocumentPosition{Line: eLine, UTF16Column: eCol},
-					}
-				} else {
-					l, col := d.caretView().CaretUTF16()
-					pos := core.PluginDocumentPosition{Line: l, UTF16Column: col}
-					target = core.PluginDocumentRange{Start: pos, End: pos}
-				}
-				a.startPluginCodeActionsAtRange(p, d, target, anchor, nil, surfaceButton)
+				a.startPluginCodeActionsAtRange(p, d, editorCodeActionRange(d), anchor, nil, surfaceButton)
 			})
 		}
 	})

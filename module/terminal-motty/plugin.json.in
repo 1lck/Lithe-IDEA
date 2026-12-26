@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.terminal",
+  "displayName": "terminal-motty",
+  "version": "0.1.1",
+  "pluginAPIVersion": 0,
+  "requires": { "ui": 0, "nativeUI": 0 },
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "permissions": ["ui.contribute", "terminal.provide"],
+  "activationEvents": ["onTerminalProvider:dev.lithe.terminal.motty"],
+  "ui": {
+    "terminalProviders": [{
+      "id": "dev.lithe.terminal.motty",
+      "title": "terminal-motty",
+      "nativeView": { "library": "@LIBRARY@", "sha256": "@SHA256@" },
+      "variants": [{
+        "id": "canvas",
+        "session": "stream",
+        "surface": "canvas",
+        "authority": ["local", "remote"],
+        "features": ["interactive", "hiddenStart", "retainedText", "clear", "copy"]
+      }]
+    }]
+  }
+}

@@ -179,13 +179,16 @@ type diffTab struct {
 	// thread, and nil shows the text in one color.
 	grammar         *syntax.Syntax
 	grammarPath     string
+	grammarGen      int
 	languageID      string
 	hasLangServer   bool
 	semanticDocPath string
 	pendingSemantic *diffPendingSemantic
-	// layout is what the editors show, built from file and plan for the modes; nil while the
-	// tab has no file.
-	layout *diffLayout
+	// layout keeps the diff rows and their source locations. When the right editor
+	// mirrors a document, workingLayout holds the corresponding on-screen ranges.
+	layout, workingLayout *diffLayout
+	// editedLayout hides stale disk ranges until undo or a fresh diff after save.
+	editedLayout *diffLayout
 	// before and after are the editors of the two versions; the unified view shows only after.
 	// They are made with the first layout of a file and closed with the tab.
 	before, after *diffEditor
@@ -230,7 +233,7 @@ type diffEditor struct {
 	view *editorview.View
 	// label names the view's control: the side and the path.
 	label string
-	// grammar is the grammar the view was made with.
+	// grammar is the grammar currently applied to the view.
 	grammar *syntax.Syntax
 	hit     gfx.ID
 	input   ui.Handlers
@@ -380,6 +383,10 @@ func (a *App) openWorkingDiff(p *project, root string, change core.GitChange, fi
 // openCommitDiff opens the Diff tab of what commit changed in file, against the commit's first
 // parent, in the repository at root. The tab steps through the commit's other files.
 func (a *App) openCommitDiff(p *project, root, commit string, file core.GitCommitFile) *diffTab {
+	return a.openCommitDiffSurface(p, root, commit, file, surfaceButton)
+}
+
+func (a *App) openCommitDiffSurface(p *project, root, commit string, file core.GitCommitFile, surface actionSurface) *diffTab {
 	if commit == "" || file.Path == "" {
 		return nil
 	}
@@ -391,7 +398,7 @@ func (a *App) openCommitDiff(p *project, root, commit string, file core.GitCommi
 	}
 	t := a.showDiff(p, root, commit, core.GitChange{Path: file.Path, Status: file.Status}, files, diffOrigin{})
 	if t != nil {
-		a.performed("git.diff.openCommit", surfaceButton)
+		a.performed("git.diff.openCommit", surface)
 	}
 	return t
 }
@@ -504,6 +511,9 @@ func (a *App) showDiff(p *project, root, commit string, change core.GitChange, f
 			t.aliasDocument = fileMenuDocumentRef{}
 		}
 	}
+	if change.Path != t.change.Path {
+		a.clearDiffLinkHover(t)
+	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
 		a.releaseIdleTablessDocument(p, previousPath)
@@ -519,6 +529,9 @@ func (t *diffTab) show(change core.GitChange) {
 	if change.Path != t.change.Path {
 		t.closeEditors()
 		t.lastFocused = nil
+		t.grammarGen++
+		t.grammarPath = ""
+		t.grammar = nil
 		t.languageID = ""
 		t.hasLangServer = false
 		t.semanticDocPath = ""
@@ -530,7 +543,7 @@ func (t *diffTab) show(change core.GitChange) {
 	}
 	t.change = change
 	t.staged = t.commit == "" && change.Staged && !change.Worktree
-	t.file, t.plan, t.layout = nil, nil, nil
+	t.file, t.plan, t.layout, t.workingLayout, t.editedLayout = nil, nil, nil, nil, nil
 	t.expanded, t.current, t.revealed = nil, -1, false
 	t.err, t.note, t.confirm = "", "", ""
 }
@@ -549,6 +562,7 @@ func (t *diffTab) closeEditors() {
 func (p *project) closeDiffs() {
 	for _, t := range p.diffs.list {
 		t.gen++
+		t.grammarGen++
 		t.closeEditors()
 	}
 	p.diffs.list = nil
@@ -569,6 +583,12 @@ func (a *App) selectDiff(p *project, id int) {
 	a.focus = focusTarget{diff: id}
 }
 
+func (a *App) clearDiffLinkHover(t *diffTab) {
+	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
+		a.linkHover.view = nil
+	}
+}
+
 // closeDiffTab closes Diff tab id. Its group shows the neighbouring tab instead and gives it
 // the keyboard; a group of the editor that this leaves empty goes, with its place in the
 // layout.
@@ -586,11 +606,10 @@ func (a *App) closeDiffTab(p *project, id int) {
 		a.focusSelected(p, group)
 	}
 	t.gen++
+	t.grammarGen++
 	t.semanticDocPath = ""
 	t.pendingSemantic = nil
-	if a.linkHover.view != nil && ((t.before != nil && a.linkHover.view == t.before.view) || (t.after != nil && a.linkHover.view == t.after.view)) {
-		a.linkHover.view = nil
-	}
+	a.clearDiffLinkHover(t)
 	t.closeEditors()
 	p.diffs.list = slices.DeleteFunc(p.diffs.list, func(x *diffTab) bool { return x == t })
 	a.releaseIdleTablessDocument(p, t.documentPath(p))
@@ -605,8 +624,10 @@ func (a *App) focusSelected(p *project, group string) {
 		a.refreshStaleDocumentGit(p, d)
 	case p.selectedDiff(group) != nil:
 		a.focus = focusTarget{diff: p.selectedDiff(group).id}
-	case p.selectedPullRequestTab(group) != nil:
-		a.selectPullRequestEditorTab(p, p.selectedPullRequestTab(group).id)
+	case p.selectedPluginViewTab(group) != nil:
+		a.focus = focusTarget{}
+		p.docs.group = group
+		p.selectedPluginViewTab(group).takeKeyboard()
 	case p.terms.selected(group) != nil:
 		a.focusTerminal(p.terms.selected(group).id)
 	}
@@ -740,17 +761,25 @@ func (a *App) loadDiffAs(p *project, t *diffTab, category core.GitQueryCategory,
 }
 
 // loadDiffGrammar finds the grammar of the tab's file away from the window thread, once for a
-// file. The editors were made without it in the meantime, so they are made again with it, at
-// the scroll they had.
+// file. Existing editors keep their views and state and receive the resolved grammar in place
+// through syncDiffSyntax.
 func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 	path := t.change.Path
 	if t.grammarPath == path {
 		return
 	}
-	t.grammarPath, t.grammar = path, nil
+	t.grammarGen++
+	grammarGen := t.grammarGen
+	// Keep t.grammar intact on same-path refreshes so an in-flight presentDiff does not flash
+	// unhighlighted text; t.show already clears t.grammar when switching to another path.
+	t.grammarPath = path
 	registry := a.syntaxRegistry()
+	resolve := a.diffGrammarResolver
+	if resolve == nil {
+		resolve = a.resolvePathLanguage
+	}
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		lang, grammar, ok := a.resolvePathLanguage(ctx, registry, path)
+		lang, grammar, ok := resolve(ctx, registry, path)
 		if !ok {
 			grammar = registry.SyntaxForPath(path)
 		}
@@ -774,18 +803,46 @@ func (a *App) loadDiffGrammar(p *project, t *diffTab) {
 			}
 		}
 		return func(a *App) {
-			if p.diffs.find(t.id) != t || t.grammarPath != path {
+			if a.project != p || p.diffs.find(t.id) != t || t.grammarGen != grammarGen || t.grammarPath != path || t.change.Path != path {
 				return
 			}
 			t.languageID = lang
 			t.hasLangServer = hasServer
-			if grammar == nil {
-				return
-			}
 			t.grammar = grammar
-			a.presentDiff(t)
+			a.syncDiffSyntax(t)
 		}
 	})
+}
+
+// syncDiffSyntax updates existing diff editors' syntax in place without replacing views or text,
+// keeping caret, selection, focus and scroll intact.
+func (a *App) syncDiffSyntax(t *diffTab) {
+	if t == nil {
+		return
+	}
+	a.syncDiffSideSyntax(t, t.before, true)
+	a.syncDiffSideSyntax(t, t.after, false)
+}
+
+func (a *App) diffSideGrammar(t *diffTab, before bool) *syntax.Syntax {
+	if !before {
+		if doc := a.diffDocument(t); doc != nil {
+			return doc.grammar
+		}
+	}
+	return t.grammar
+}
+
+func (a *App) syncDiffSideSyntax(t *diffTab, e *diffEditor, before bool) {
+	if e == nil || e.view == nil {
+		return
+	}
+	grammar := a.diffSideGrammar(t, before)
+	if e.grammar == grammar {
+		return
+	}
+	e.grammar = grammar
+	e.view.SetSyntax(grammar)
 }
 
 // readDiff shows what was read for the tab's file and, the first time after the file changed,
@@ -895,43 +952,96 @@ func restoredPathsAbsentFromStatus(restored, changes []core.GitChange) map[strin
 // lines folded unless the tab shows the whole file or the user opened them.
 func (a *App) rebuildDiff(t *diffTab) {
 	if t.file == nil {
-		t.layout = nil
+		t.layout, t.workingLayout, t.editedLayout = nil, nil, nil
 		return
 	}
 	lang := a.language()
-	t.layout = layoutDiff(t.file.Lines, t.file.Rows, t.blockAnchors(), t.split, t.whole, t.expanded, func(n int) string {
+	l := layoutDiff(t.file.Lines, t.file.Rows, t.blockAnchors(), t.split, t.whole, t.expanded, func(n int) string {
 		return i18n.SharedFormat(lang, "native.lldUnchangedLines", map[string]string{"arg1": strconv.Itoa(n)})
 	})
 	t.numberCells = 0
-	for _, label := range t.layout.before.labels {
+	for _, label := range l.before.labels {
 		t.numberCells = max(t.numberCells, len(label))
 	}
-	t.current = min(t.current, len(t.layout.fragments)-1)
-	a.presentDiff(t)
+	a.presentDiffLayout(t, l)
 	a.applyDiffReveal(t)
 }
 
 // presentDiff hands the tab's layout to its editors: the before side's only side by side, the
-// after side's always. An editor is made when the side has none yet or its grammar changed.
+// after side's always. An editor is made once per side and reused on layout or syntax updates.
 func (a *App) presentDiff(t *diffTab) {
-	l := t.layout
+	a.presentDiffLayout(t, t.layout)
+}
+
+func (a *App) presentDiffLayout(t *diffTab, l *diffLayout) {
 	if l == nil {
 		return
 	}
+	// A tabless document can arrive after the initial step. A byte offset in
+	// a folded or unified pane is not a position in the complete working file.
+	doc := a.diffDocument(t)
+	switching := t.after != nil && t.after.view.ReadOnly() == (doc != nil)
+	parked := switching && t.atCurrentStep()
+	var line, column int
+	var manual bool
+	if switching && !parked && doc != nil && !doc.dirty() && t.layout != nil {
+		row, col := t.after.view.CaretUTF16()
+		line, column, manual = t.layout.workingPosition(false, row, col)
+	}
+	t.layout = l
+	t.current = min(t.current, len(l.fragments)-1)
 	if l.split {
 		t.before = a.diffSideEditor(t, t.before, &l.before, true)
 	} else if t.before != nil {
 		if a.linkHover.view == t.before.view {
 			a.linkHover.view = nil
 		}
+		if t.lastFocused == t.before {
+			t.lastFocused = nil
+		}
 		t.before.view.Close()
 		t.before = nil
 	}
 	t.after = a.diffSideEditor(t, t.after, &l.after, false)
+	t.workingLayout, t.editedLayout = nil, nil
+	if doc != nil {
+		t.syncWorkingLayout(doc)
+	}
+	if parked {
+		t.scrollToCurrent()
+	} else if manual {
+		t.after.view.GoToNavigation(line, column, false)
+	}
 }
 
-// diffSideEditor shows pane in e, or in a new editor when e is nil or was made with another
-// grammar; a new editor takes the scroll of the one it replaces.
+// Document edits invalidate the disk positions on both sides. Keep the clean
+// projection for undo and switch only once per dirty period, not per keystroke.
+func (t *diffTab) syncWorkingLayout(doc *document) {
+	if doc.dirty() {
+		if t.editedLayout == nil {
+			left := t.layout.before
+			t.editedLayout = &diffLayout{split: t.layout.split, before: diffPane{labels: left.labels, notes: left.notes}}
+		}
+		return
+	}
+	t.editedLayout = nil
+	if t.workingLayout == nil {
+		t.workingLayout = t.layout.forDocument(doc.view.TextSnapshot().LineCount())
+	}
+}
+
+func (t *diffTab) editorLayout() *diffLayout {
+	if t.editedLayout != nil {
+		return t.editedLayout
+	}
+	if t.workingLayout != nil {
+		return t.workingLayout
+	}
+	return t.layout
+}
+
+// diffSideEditor shows pane in e, reusing an existing editor and updating its syntax in place
+// when the grammar changed, or creating a new editor when e is nil.
 func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before bool) *diffEditor {
 	// The right side of a working copy shows its document, which may hold edits the disk does not.
 	var doc *document
@@ -947,23 +1057,26 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 		content = editorview.Prepare(pane.text)
 	}
 	editable := doc != nil
-	if e != nil && e.grammar == grammar {
-		e.view.ShowContent(content)
-		e.view.SetReadOnly(!editable)
-		e.decorated = nil
-		return e
-	}
-	var x, y float32
-	if e != nil {
-		x, y = e.view.ScrollOffset()
-		e.view.Close()
-	}
 	left, right := a.diffSideLabels(t)
 	label := right + " " + t.change.Path
 	if before {
 		label = left + " " + t.change.Path
 	}
-	e = &diffEditor{label: label, grammar: grammar, x: x, y: y}
+	if e != nil && e.view != nil {
+		if e.label != label {
+			e.label = label
+			e.view.SetLabel(label)
+		}
+		e.view.ShowContent(content)
+		if e.grammar != grammar {
+			e.grammar = grammar
+			e.view.SetSyntax(grammar)
+		}
+		e.view.SetReadOnly(!editable)
+		e.decorated = nil
+		return e
+	}
+	e = &diffEditor{label: label, grammar: grammar}
 	cfg := editorview.Config{Label: label, Content: content, Syntax: grammar, Notify: a.invalidator.Invalidate}
 	if !before {
 		cfg.OnEdit = func(edit editorview.Edit) { a.diffEdited(t, edit) }
@@ -977,7 +1090,6 @@ func (a *App) diffSideEditor(t *diffTab, e *diffEditor, pane *diffPane, before b
 	e.view.SetReadOnly(!editable)
 	e.view.SetWrap(false)
 	e.view.SetMinimap(false)
-	e.view.SetScrollOffset(x, y)
 	a.diffEditorInput(t, e, before)
 	return e
 }
@@ -1067,7 +1179,7 @@ func (a *App) diffShortcut(event gfx.KeyEvent) (gfx.EventResult, bool) {
 // diffFoldPressed opens the fold whose line the primary button pressed on in editor e, and
 // reports whether there was one.
 func (a *App) diffFoldPressed(t *diffTab, e *diffEditor, before bool, event gfx.PointerEvent) bool {
-	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary || event.Target != e.hit || t.layout == nil {
+	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary || event.Target != e.hit || t.layout == nil || !e.view.ReadOnly() {
 		return false
 	}
 	line, fraction, ok := e.view.LineRowAt(event.Y)
@@ -1106,7 +1218,7 @@ func diffFoldBand(fraction float32) int {
 // pointer leaves the fold. It reports whether the hover changed. A pointer move with no button is
 // delivered to the editor, as the document's link hover is.
 func (a *App) diffFoldHover(t *diffTab, e *diffEditor, before bool, event gfx.PointerEvent) bool {
-	if event.Kind == gfx.PointerExit {
+	if event.Kind == gfx.PointerExit || !e.view.ReadOnly() {
 		return e.view.SetHoverBand(0, -1)
 	}
 	if event.Kind != gfx.PointerMove || event.Target != e.hit || t.layout == nil {
@@ -1125,8 +1237,8 @@ func (a *App) diffFoldHover(t *diffTab, e *diffEditor, before bool, event gfx.Po
 // pixel so its text stays sharp. height is the height of the editors. A side moved after it was
 // painted is painted again.
 func (a *App) followDiffScroll(t *diffTab, height float32) {
-	l, b, f := t.layout, t.before, t.after
-	if l == nil || !l.split || b == nil || f == nil {
+	l, b, f := t.editorLayout(), t.before, t.after
+	if l == nil || t.editedLayout != nil || !l.split || b == nil || f == nil {
 		return
 	}
 	bx, by := b.view.ScrollOffset()
@@ -1179,10 +1291,11 @@ func blockLine(id string) (int, bool) {
 
 // differences is how many differences the tab shows.
 func (t *diffTab) differences() int {
-	if t.layout == nil {
+	l := t.editorLayout()
+	if l == nil {
 		return 0
 	}
-	return len(t.layout.fragments)
+	return len(l.fragments)
 }
 
 // step moves by differences, forward for a positive by, and scrolls the one it lands on to the
@@ -1200,7 +1313,7 @@ func (t *diffTab) step(by int) {
 // puts their carets on it. When the sides disagree, at an end of the file, the before side wins
 // and the after side follows it (see followDiffScroll).
 func (t *diffTab) scrollToCurrent() {
-	l := t.layout
+	l := t.editorLayout()
 	if l == nil || t.current < 0 || t.current >= len(l.fragments) || t.after == nil {
 		return
 	}
@@ -1296,6 +1409,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 	change := t.files[next]
 	previousPath := ""
 	if t.fileMenu != nil {
+		if !t.fileMenu.current(p, t.root) {
+			return
+		}
 		fresh := t.fileMenu.files(p, t.root)
 		t.files = fresh
 		i := slices.IndexFunc(fresh, func(c core.GitChange) bool { return c.Path == change.Path })
@@ -1323,6 +1439,9 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 			t.aliasDocument = fileMenuDocumentRef{}
 		}
 	}
+	if change.Path != t.change.Path {
+		a.clearDiffLinkHover(t)
+	}
 	t.show(change)
 	if previousPath != "" && previousPath != t.documentPath(p) {
 		a.releaseIdleTablessDocument(p, previousPath)
@@ -1333,30 +1452,73 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
-	a.openDiffWorkingFile(p, t, 0, 0, false)
+	e, before := t.activeSide()
+	// A pure insertion has no left row. scrollToCurrent parks the left
+	// caret on adjacent context (the last line at EOF). Use the right
+	// caret only while both are still where the step put them.
+	if before && t.atInsertionBoundary() {
+		e, before = t.after, false
+	}
+	line, column := a.diffCursorSourceLocation(t, e, before)
+	a.openDiffWorkingFile(p, t, line, column, false)
 }
 
-func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jumpToCursor bool) {
+func (t *diffTab) atInsertionBoundary() bool {
+	if t.before == nil || !t.atCurrentStep() {
+		return false
+	}
+	f := t.editorLayout().fragments[t.current]
+	return f.before.empty() && !f.after.empty()
+}
+
+// atCurrentStep checks the caret positions set by scrollToCurrent, including
+// the last real line when an empty side ends just past the file.
+func (t *diffTab) atCurrentStep() bool {
+	if t.current < 0 || t.current >= t.differences() {
+		return false
+	}
+	l := t.editorLayout()
+	f := l.fragments[t.current]
+	parked := func(e *diffEditor, span diffSpan, lines int) bool {
+		if e == nil {
+			return false
+		}
+		line, column := e.view.Caret()
+		start, end := e.view.Selection()
+		return start == end && line == min(span.start, lines-1) && column == 0
+	}
+	return parked(t.after, f.after, l.after.lineCount()) &&
+		(!l.split || parked(t.before, f.before, l.before.lineCount()))
+}
+
+func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, explicitJump bool) {
 	if t.fileMenu != nil && !t.fileMenu.current(p, t.root) {
 		return
 	}
-	openAt := func(path string) {
-		if jumpToCursor {
-			a.openFileAtPosition(p, path, line, column)
-			return
-		}
-		a.openFile(p, path)
-	}
 	if t.saved != nil && t.saved.title != "" {
+		// Explicit jumps in saved comparisons use their own targets and offsets.
 		_, before := t.activeSide()
 		if path := t.saved.jumpTarget(before); path != "" {
-			openAt(path)
+			a.openFile(p, path)
 		}
 		return
 	}
+	// Open File preserves an existing editor's caret, including an editor found by the
+	// asynchronous alias lookup. Jump to Source always goes to the requested position.
+	openExisting := func(path string) bool {
+		doc := p.docs.byPath(path)
+		if doc == nil || doc.tabless && !doc.dirty() {
+			return false
+		}
+		if explicitJump {
+			a.openFileAtPosition(p, path, line, column)
+		} else {
+			a.openFile(p, path)
+		}
+		return true
+	}
 	path := t.documentPath(p)
-	if doc := p.docs.byPath(path); doc != nil && (!doc.tabless || doc.dirty()) {
-		openAt(path)
+	if openExisting(path) {
 		return
 	}
 	candidates := t.aliasDocumentCandidates(p)
@@ -1364,7 +1526,7 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 	resolver, hasResolver := a.kernel.(diffAliasResolver)
 	owner := core.SnapshotRemoteWorkspace(p.ctx)
 	if !trusted || !hasResolver || len(candidates) == 0 || logRemoteSession(owner) != session {
-		openAt(path)
+		a.openFileAtPosition(p, path, line, column)
 		return
 	}
 	t.openFileGen++
@@ -1386,7 +1548,9 @@ func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, jump
 					a.presentDiff(t)
 				}
 			}
-			openAt(t.documentPath(p))
+			if resolved := t.documentPath(p); !openExisting(resolved) {
+				a.openFileAtPosition(p, resolved, line, column)
+			}
 		}
 	})
 }

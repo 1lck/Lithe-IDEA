@@ -34,9 +34,11 @@ func TestGitScopeSeparatesIndexFromHistory(t *testing.T) {
 	}{
 		{"index only", []core.GitMetadataEvent{{Kind: "metadata", IndexOnly: true}}, gitChangeScope{status: true}},
 		{"commit", []core.GitMetadataEvent{{Kind: "metadata"}}, gitChangeScope{status: true, history: true}},
+		{"ignore rule", []core.GitMetadataEvent{{Kind: "ignoreRule"}}, gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}},
 		{"repository moved", []core.GitMetadataEvent{{Kind: "context"}}, gitChangeScope{restart: true}},
 		{"nothing relevant", []core.GitMetadataEvent{{Kind: "ignored"}}, gitChangeScope{}},
-		{"classification failed", nil, gitChangeScope{status: true, history: true}},
+		{"classification failed", nil, gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}},
+		{"rescan requested", nil, gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}},
 	}
 	for _, tc := range cases {
 		err := error(nil)
@@ -45,6 +47,72 @@ func TestGitScopeSeparatesIndexFromHistory(t *testing.T) {
 		}
 		if got := gitScopeOf(tc.events, err); got != tc.want {
 			t.Errorf("%s: scope = %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// classifyMetadataEffects asks Core what each observed Git metadata path can change, as the window
+// asks it for a local workspace.
+func classifyMetadataEffects(t *testing.T, metadata core.GitMetadataContext, paths ...string) []core.GitMetadataPathEffects {
+	t.Helper()
+	effects, err := core.NewClient().GitClassifyMetadataEffects(t.Context(), core.GitMetadataEffectsContext{
+		GitDirectory:       metadata.GitDirectory,
+		GitCommonDirectory: metadata.GitCommonDirectory,
+	}, paths, workspacePathPlatform(true))
+	if err != nil {
+		t.Fatalf("git.classifyMetadataEffects(%v): %v", paths, err)
+	}
+	if len(effects) != len(paths) {
+		t.Fatalf("git.classifyMetadataEffects(%v) answered %d paths, want %d", paths, len(effects), len(paths))
+	}
+	return effects
+}
+
+// metadataAffects reports whether any observed Git metadata path can change the checkout's
+// repositories or Git's ignore evaluation.
+func metadataAffects(t *testing.T, metadata core.GitMetadataContext, paths ...string) (repositories, ignoreRules bool) {
+	t.Helper()
+	for _, effect := range classifyMetadataEffects(t, metadata, paths...) {
+		repositories = repositories || effect.AffectsRepositories
+		ignoreRules = ignoreRules || effect.AffectsIgnoreRules
+	}
+	return repositories, ignoreRules
+}
+
+func TestGitMetadataEffectsComeFromCore(t *testing.T) {
+	meta := core.GitMetadataContext{
+		RepositoryRoot:     "/repo",
+		GitDirectory:       "/repo/.git/worktrees/wt",
+		GitCommonDirectory: "/repo/.git",
+	}
+	cases := []struct {
+		name         string
+		path         string
+		repositories bool
+		ignoreRules  bool
+	}{
+		{"common info exclude", "/repo/.git/info/exclude", true, true},
+		{"common info dir", "/repo/.git/info", true, true},
+		{"common config", "/repo/.git/config", true, true},
+		{"common config worktree", "/repo/.git/config.worktree", true, true},
+		{"worktree config worktree", "/repo/.git/worktrees/wt/config.worktree", true, true},
+		{"worktree HEAD", "/repo/.git/worktrees/wt/HEAD", true, true},
+		{"worktree index", "/repo/.git/worktrees/wt/index", true, false},
+		{"worktree index lock", "/repo/.git/worktrees/wt/index.lock", true, false},
+		{"refs heads main", "/repo/.git/refs/heads/main", false, false},
+		{"objects entry", "/repo/.git/objects/ab/cdef", false, false},
+		{"worktrees dir", "/repo/.git/worktrees/other", true, false},
+		{"modules dir", "/repo/.git/modules/sub", true, false},
+		{"parent traversal config", "/repo/.git/../config", false, false},
+		{"parent dir", "/repo", false, false},
+		{"dotdot prefix filename", "/repo/.git/..config", false, false},
+		{"dotdot prefix dir", "/repo/.git/..work/config", false, false},
+	}
+	for _, tc := range cases {
+		effect := classifyMetadataEffects(t, meta, tc.path)[0]
+		if effect.AffectsRepositories != tc.repositories || effect.AffectsIgnoreRules != tc.ignoreRules {
+			t.Errorf("%s (%s): repositories=%v ignoreRules=%v, want %v/%v",
+				tc.name, tc.path, effect.AffectsRepositories, effect.AffectsIgnoreRules, tc.repositories, tc.ignoreRules)
 		}
 	}
 }

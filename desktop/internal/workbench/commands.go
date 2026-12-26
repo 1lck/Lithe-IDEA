@@ -1,12 +1,12 @@
 package workbench
 
 import (
+	"context"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
@@ -20,9 +20,9 @@ import (
 // same function its button, menu item or shortcut calls, so running it by name
 // behaves exactly like those.
 
-// toolCommandPrefix starts the id of the command that shows a tool window; the item id
-// follows it. A shortcut bound to that id opens the window, and its label is shown beside the
-// window's name in the hidden tool windows list.
+// toolCommandPrefix starts the id of the command that toggles a tool window; the item id
+// follows it. A shortcut bound to that id opens or closes the window, and its label is shown
+// beside the window's name in the hidden tool windows list.
 const toolCommandPrefix = "tool."
 
 // command is one action of the catalog.
@@ -76,10 +76,6 @@ func (a *App) commands() []command {
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
 	addFrom("plugins.open", t.GroupApp, t.Plugins, true, a.openPluginSettings)
 	add("logs.open", t.GroupApp, t.Logs, "", true, a.openLogs)
-	if a.aiWindow != nil {
-		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageLast) })
-	}
-	addFrom("legacy.import", t.GroupApp, t.ImportLegacy, true, a.readLegacyImport)
 	add("theme.system", t.GroupView, t.ThemeSystem, "", a.settings.Theme != themeSystem, func() { a.setTheme(themeSystem) })
 	add("theme.light", t.GroupView, t.ThemeLight, "", a.settings.Theme != themeLight, func() { a.setTheme(themeLight) })
 	add("theme.dark", t.GroupView, t.ThemeDark, "", a.settings.Theme != themeDark, func() { a.setTheme(themeDark) })
@@ -179,46 +175,33 @@ func (a *App) commands() []command {
 		}
 	}
 
-	// Every tool window, plugin ones included, can be shown by name.
+	// Every tool window, plugin ones included, can be toggled by name.
 	for index, it := range a.chrome.catalog {
 		if !it.panel || !a.chrome.present(index) {
 			continue
 		}
 		id := it.id
-		open := a.chrome.isOpen(index)
-		if id == itemGitHub {
-			add(toolCommandPrefix+id, t.GroupToolWindows, i18n.Shared(a.language(), "desktop.github.toolWindow.toggle"), "", true, func() {
-				a.reduceChrome(core.ToggleChrome(id))
-			})
-			continue
-		}
-		add(toolCommandPrefix+id, t.GroupToolWindows, t.ShowTool(it.label(a.text)), "", !open, func() {
+		add(toolCommandPrefix+id, t.GroupToolWindows, t.ToggleTool(it.label(a.text)), "", true, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()
 				return
 			}
-			a.reduceChrome(core.SetChromeOpen(id, true))
+			a.reduceChrome(core.ToggleChrome(id))
+			if id == itemFind && a.chrome.isOpen(index) {
+				a.searchView.focus = true
+			}
 		})
 	}
 
-	// A plugin command opens one of its plugin's tool windows; only commands offered in the palette.
+	// A plugin command toggles its plugin's tool window, opens one of its windows of the
+	// application or runs a plugin action; only commands offered in the palette.
 	for _, command := range a.pluginCommands {
 		if !pluginCommandOffered(command) {
 			continue
 		}
-		if command.ToolWindowID == "" {
-			command := command
-			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.runPluginCommand(p, command.PluginID, command.ID) })
-			continue
+		if run := a.pluginCommandAction(command); run != nil {
+			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, run)
 		}
-		windowID := pluginItemPrefix + command.ToolWindowID
-		index := slices.IndexFunc(a.chrome.catalog, func(it item) bool { return it.id == windowID })
-		if index < 0 {
-			continue
-		}
-		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", !a.chrome.isOpen(index), func() {
-			a.reduceChrome(core.SetChromeOpen(windowID, true))
-		})
 	}
 
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {
@@ -235,7 +218,6 @@ func (a *App) commands() []command {
 	add("search.everywhere", t.GroupSearch, t.SearchEverywhere, "", true, func() { a.openEverywhere(p) })
 	add("search.files", t.GroupSearch, t.FindInFiles, "", true, func() { a.openFindInFiles(p, false) })
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
-	list = append(list, a.agentCommands(p)...)
 
 	add("git.commit", t.GroupGit, t.Commit, "", true, a.openCommit)
 	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.commitPushOrOpen(p, surface) })
@@ -246,15 +228,15 @@ func (a *App) commands() []command {
 	addFrom("git.manageRemotes", t.GroupGit, i18n.Shared(a.language(), "desktop.git.manageRemotes"), a.canManageRemotes(p), func(surface actionSurface) { a.openGitRemotes(p, surface) })
 	addFrom("git.reflog", t.GroupGit, i18n.Shared(a.language(), "desktop.git.reflog"), a.canOpenGitReflog(p), func(surface actionSurface) { a.openGitReflog(p, surface) })
 	addFrom("git.branchTracking", t.GroupGit, i18n.Shared(a.language(), "desktop.git.branchTracking"), a.canManageGitTracking(p), func(surface actionSurface) { a.openGitTracking(p, surface, "") })
-	addFrom("git.updateBranch", t.GroupGit, t.UpdateBranch, p.hasRepository() && (p.log.current != "" || p.git.branch() != ""), func(surface actionSurface) { a.updateCurrentBranch(p, surface) })
+	addFrom("git.updateBranch", t.GroupGit, t.UpdateBranch, currentUpdateBranchName(p) != "", func(surface actionSurface) { a.updateCurrentBranch(p, surface) })
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {
 		addFrom("git.lineHistory", t.GroupGit, i18n.Shared(a.language(), "desktop.editorMenu.lineHistory"), p.git.isRepository(), func(surface actionSurface) { a.startLineHistory(p, d, surface) })
 	}
 	add("git.console", t.GroupGit, t.GitConsole, "", true, func() { a.showGitConsole("") })
-	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchAvailable(p), func(surface actionSurface) {
+	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchExportable(p), func(surface actionSurface) {
 		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surface)
 	})
-	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchAvailable(p), func(surface actionSurface) {
+	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchExportable(p), func(surface actionSurface) {
 		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surface)
 	})
 	addFrom("git.patchApply", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.applyMenu"), a.gitPatchAvailable(p), func(surface actionSurface) {
@@ -286,25 +268,85 @@ func sortCommands(list []command) []command {
 	return list
 }
 
-// matchCommands keeps the commands whose title or group holds every word of
-// query, case-insensitively; an empty query keeps them all.
-func matchCommands(list []command, query string) []command {
-	words := strings.Fields(strings.ToLower(query))
-	if len(words) == 0 {
-		return list
+// matchCommands delegates action filtering to Core's search.actions rule and caches
+// the match indices per (query, candidate texts) snapshot for the lifetime of the
+// Search Everywhere popup so repaints avoid redundant Core calls and repeated failure logs.
+// Matched commands are always projected from list so enabled state and closures stay fresh.
+func (a *App) matchCommands(list []command, query string) []command {
+	if a.kernel == nil {
+		return nil
 	}
-	var out []command
-	for _, c := range list {
-		text := strings.ToLower(c.title + " " + c.group + " " + c.id)
-		all := true
-		for _, word := range words {
-			if !strings.Contains(text, word) {
-				all = false
-				break
-			}
+	c := &a.everywhereView.actionCache
+	if c.valid && c.query == query && commandsMatchCandidates(list, c.candidates) {
+		if c.failed {
+			return nil
 		}
-		if all {
-			out = append(out, c)
+		return projectMatchedCommands(list, c.indices)
+	}
+	candidates := make([]core.ActionSearchCandidate, len(list))
+	for i, cmd := range list {
+		candidates[i] = core.ActionSearchCandidate{Texts: commandSearchTexts(cmd)}
+	}
+	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
+	defer cancel()
+	indices, err := a.kernel.SearchActions(ctx, query, candidates)
+	if err != nil {
+		*c = actionMatchCache{
+			valid:      true,
+			query:      query,
+			candidates: candidates,
+			failed:     true,
+		}
+		a.backgroundFailed("action_search", err)
+		return nil
+	}
+	*c = actionMatchCache{
+		valid:      true,
+		query:      query,
+		candidates: candidates,
+		indices:    indices,
+	}
+	return projectMatchedCommands(list, indices)
+}
+
+func commandSearchTexts(c command) []string {
+	texts := make([]string, 0, 3)
+	for _, text := range [3]string{c.title, c.group, c.id} {
+		if text != "" {
+			texts = append(texts, text)
+		}
+	}
+	return texts
+}
+
+func commandsMatchCandidates(list []command, candidates []core.ActionSearchCandidate) bool {
+	if len(list) != len(candidates) {
+		return false
+	}
+	for i, cmd := range list {
+		texts := candidates[i].Texts
+		pos := 0
+		for _, text := range [3]string{cmd.title, cmd.group, cmd.id} {
+			if text == "" {
+				continue
+			}
+			if pos >= len(texts) || texts[pos] != text {
+				return false
+			}
+			pos++
+		}
+		if pos != len(texts) {
+			return false
+		}
+	}
+	return true
+}
+
+func projectMatchedCommands(list []command, indices []int) []command {
+	out := make([]command, 0, len(indices))
+	for _, idx := range indices {
+		if idx >= 0 && idx < len(list) {
+			out = append(out, list[idx])
 		}
 	}
 	return out
@@ -320,6 +362,7 @@ func (a *App) runCommand(c command, surface actionSurface) {
 		a.closeEverywhere(p)
 	} else {
 		a.everywhereView.open = false
+		a.everywhereView.actionCache = actionMatchCache{}
 	}
 	a.startCommand(c, surface)
 }
@@ -328,6 +371,8 @@ func (a *App) runCommand(c command, surface actionSurface) {
 func (a *App) openFindAction() {
 	if p := a.project; p != nil {
 		a.openEverywhere(p)
+	} else {
+		a.everywhereView.actionCache = actionMatchCache{}
 	}
 	a.everywhereView.scope = everywhereScopeActions
 	a.everywhereView.actionSelected = 0
@@ -337,7 +382,7 @@ func (a *App) openFindAction() {
 // Enter runs one, a greyed one cannot run now.
 func (a *App) everywhereActions() {
 	v := &a.everywhereView
-	matches := matchCommands(a.commands(), v.actionQuery())
+	matches := a.matchCommands(a.commands(), v.actionQuery())
 	v.actionCount = len(matches)
 	if len(matches) == 0 {
 		ui.Text(a.text.Commands.NoActions).Muted()
@@ -379,7 +424,7 @@ func (a *App) everywhereActions() {
 // runSelectedAction runs the selected action on Enter in the query field.
 func (a *App) runSelectedAction() {
 	v := &a.everywhereView
-	matches := matchCommands(a.commands(), v.actionQuery())
+	matches := a.matchCommands(a.commands(), v.actionQuery())
 	if v.actionSelected >= 0 && v.actionSelected < len(matches) {
 		a.runCommand(matches[v.actionSelected], surfacePalette)
 	}

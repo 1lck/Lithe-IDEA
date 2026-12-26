@@ -1,13 +1,11 @@
 package workbench
 
 import (
-	"path/filepath"
-	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
@@ -15,15 +13,22 @@ import (
 // storage directory and serializes whole-settings writes for that directory.
 type editorPreferencesPublication struct {
 	sync.Mutex
+	themes                  *appearance.Runtime
+	themeModeRevision       uint64
 	latest                  editorPreferencesSnapshot
 	pendingEditor           bool
+	appLatest               appSettingsSnapshot
+	appDirty                map[string]uint64
 	watch                   *documentWatch
 	watchDirty              atomic.Bool
 	watchReady              bool
 	recentRevision          atomic.Uint64
+	pluginExecutionRevision atomic.Uint64
+	pluginExecutionTail     <-chan struct{}
 	reading                 bool
 	readAgain               bool
-	providerKeySwitch       atomic.Bool
+	background              backgroundCopies
+	network                 networkQueue
 	pendingSave             *settingsSaveBatch
 	activeSave              *settingsSaveBatch
 	saveSerial, savedSerial uint64
@@ -37,11 +42,16 @@ type editorPreferencesSnapshot struct {
 }
 
 func samePreferencesDirectory(a, b *App) bool {
-	x, y := filepath.Clean(a.store.Dir()), filepath.Clean(b.store.Dir())
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(x, y)
+	if a.store == nil || b.store == nil {
+		return false
 	}
-	return x == y
+	return samePreferencesDirectoryPath(a.store.Dir(), b.store.Dir())
+}
+
+func cloneResolvedEditorPreferences(p core.EditorPreferences) core.EditorPreferences {
+	p.RainbowLightColors = slices.Clone(p.RainbowLightColors)
+	p.RainbowDarkColors = slices.Clone(p.RainbowDarkColors)
+	return p
 }
 
 func (a *App) setEditorPreferences(stored core.EditorStoredPreferences, resolved core.EditorPreferences) {
@@ -55,18 +65,18 @@ func (a *App) setEditorPreferences(stored core.EditorStoredPreferences, resolved
 	}
 	// Published preferences must remain immutable for the writer and other windows.
 	stored = cloneStoredEditorPreferences(stored)
-	resolved.RainbowLightColors = slices.Clone(resolved.RainbowLightColors)
-	resolved.RainbowDarkColors = slices.Clone(resolved.RainbowDarkColors)
+	resolved = cloneResolvedEditorPreferences(resolved)
 	state := a.settingsSaveState()
 	state.Lock()
 	state.latest = editorPreferencesSnapshot{stored, resolved, state.latest.generation + 1}
 	state.pendingEditor = true
+	gen := state.latest.generation
 	state.Unlock()
-	if sub == nil {
-		a.applyEditorPreferences(stored, resolved)
-	} else {
-		a.drainEditorPreferences()
+	a.settingsEditorGeneration = gen
+	if sub != nil {
+		sub.editorGeneration = gen
 	}
+	a.applyEditorPreferences(stored, resolved)
 	a.saveSettings()
 	state.invalidate()
 }
@@ -98,11 +108,12 @@ func (a *App) drainEditorPreferences() {
 		return
 	}
 	sub.editorGeneration = next.generation
+	a.settingsEditorGeneration = next.generation
 	a.applyEditorPreferences(next.stored, next.resolved)
 }
 
 func (a *App) applyEditorPreferences(stored core.EditorStoredPreferences, resolved core.EditorPreferences) {
-	a.settings.EditorPreferences = stored
+	a.settings.EditorPreferences = cloneStoredEditorPreferences(stored)
 	inlayChanged := a.editorPreferences.InlayHints != resolved.InlayHints
 	docCommentsChanged := a.editorPreferences.RenderDocComments != resolved.RenderDocComments ||
 		a.editorPreferences.RenderDocCommentsInReadOnly != resolved.RenderDocCommentsInReadOnly

@@ -21,6 +21,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/sysinfo"
 )
 
@@ -181,6 +182,9 @@ type Runs struct {
 	// Logs receives run.process.execution span events for started runs.
 	Logs core.LogEmitter
 
+	// removeTemporary overrides temporary-directory deletion in package tests.
+	removeTemporary func(string) error
+
 	mu       sync.Mutex
 	observer func(RunEvent)
 	runs     map[string]*hostRun
@@ -192,12 +196,14 @@ type Runs struct {
 type hostRun struct {
 	// pid is the root process of a started run, recorded in the ledger while it lives.
 	pid       int
+	untrack   func() error
 	id        string
 	pluginID  string
 	backend   string
 	workspace WorkspaceContext
 	start     core.RunStart
 	process   runProcess
+	opCtx     context.Context
 	cancel    context.CancelFunc
 	temporary string
 	span      *core.LogSpan
@@ -331,10 +337,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			return nil, failure(pluginhost.CodeHostFailure, "the run's temporary directory cannot be created")
 		}
 	}
+	opCtx := context.WithoutCancel(ctx)
 	cleanup := func() {
-		if temporary != "" {
-			_ = os.RemoveAll(temporary)
-		}
+		r.cleanupTemporary(opCtx, temporary)
 	}
 	start, err := r.service.kernel.DecodeRunStart(ctx, manifest, workspace.Path, temporary, params)
 	if err != nil {
@@ -382,6 +387,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 		backend:   caller.SessionID,
 		workspace: workspace,
 		start:     start,
+		opCtx:     opCtx,
 		cancel:    cancel,
 		temporary: temporary,
 		done:      make(chan struct{}),
@@ -389,6 +395,7 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	// Output is delivered only after the started event, so an observer never sees
 	// a run's text before it knows the run.
 	started := make(chan struct{})
+	var dropOutput atomic.Bool
 	workingDirectory := filepath.Join(workspace.Path, filepath.FromSlash(start.WorkingDirectory))
 	span := core.StartLogSpan(ctx, r.Logs, core.EventRunProcessExecution, core.LevelInfo, core.LevelError, map[string]any{
 		"executable": core.LogPathField(executable),
@@ -431,6 +438,9 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 			Environment:      environment,
 		}, func(_ buildprocess.Stream, text string) {
 			<-started
+			if dropOutput.Load() {
+				return
+			}
 			r.emit(RunEvent{Type: RunOutput, RunID: run.id, PluginID: run.pluginID, Text: text})
 		})
 		if err != nil {
@@ -448,16 +458,23 @@ func (r *Runs) handleStart(ctx context.Context, params json.RawMessage) (json.Ra
 	run.process = process
 	if owned, ok := process.(interface{ Pid() int }); ok {
 		run.pid = owned.Pid()
-		_ = r.service.ledger.Add(run.pid)
+		untrack, trackErr := r.service.ledger.Track(processledger.KindRun, run.pid)
+		if trackErr != nil {
+			r.service.recordLedgerFailed(run.opCtx, trackErr)
+		}
+		run.untrack = untrack
 	}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
+		dropOutput.Store(true)
+		close(started)
 		// The host is shutting down: end the process that just started.
 		process.Stop()
+		// log-exempt: 用户取消：宿主关闭停止刚启动的进程，取消终态已由 span.Finish 记录。
 		_ = process.Wait()
+		r.untrackRun(run)
 		span.Finish(map[string]any{"outcome": core.RunOutcomeCancelled})
-		close(started)
 		cancel()
 		cleanup()
 		return nil, failure("plugin.host.unavailable", "The host is shutting down.")
@@ -489,27 +506,23 @@ func (r *Runs) resolveExecutable(ctx context.Context, entry pluginmanager.Entry,
 	case "packaged":
 		path, err := pluginhost.ResolveExecutable(entry.Installed.Path, start.Executable.Value)
 		if err != nil {
-			return "", nil, failure("plugin.host.invalidParams", err.Error())
+			return "", nil, failure(CodeInvalidParams, err.Error())
 		}
 		return path, environment, nil
 	case "toolchain":
 		if r.Tools == nil {
-			return "", nil, failure("plugin.host.toolUnresolved", "This host resolves no tools.")
+			return "", nil, toolUnresolved(start.Executable.Value, errNoToolResolver)
 		}
 		resolved, err := r.Tools(ctx, workspaceRoot, start.Executable.Value)
 		if err != nil || resolved.Path == "" {
-			message := "The tool resolves to no executable."
-			if err != nil {
-				message = err.Error()
-			}
-			return "", nil, failure("plugin.host.toolUnresolved", message)
+			return "", nil, toolUnresolved(start.Executable.Value, err)
 		}
 		for key, value := range resolved.Environment {
 			environment[key] = value
 		}
 		return resolved.Path, environment, nil
 	}
-	return "", nil, failure("plugin.host.invalidParams", "The executable kind is unknown.")
+	return "", nil, failure(CodeInvalidParams, "The executable kind is unknown.")
 }
 
 // runStartFailure maps a Core refusal to the contract's failure: the code is
@@ -518,9 +531,31 @@ func runStartFailure(err error) *pluginhost.Failure {
 	var rejection *core.MarketplaceRejection
 	if errors.As(err, &rejection) {
 		details, _ := json.Marshal(map[string]string{"code": rejection.Code, "field": rejection.Field})
-		return &pluginhost.Failure{Code: "plugin.host.invalidParams", Message: rejection.Message, Details: details}
+		return &pluginhost.Failure{Code: CodeInvalidParams, Message: rejection.Message, Details: details}
 	}
 	return failure(pluginhost.CodeHostFailure, err.Error())
+}
+
+func (r *Runs) untrackRun(run *hostRun) {
+	if run.untrack == nil {
+		return
+	}
+	if err := run.untrack(); err != nil {
+		r.service.recordLedgerFailed(run.opCtx, err)
+	}
+}
+
+func (r *Runs) cleanupTemporary(opCtx context.Context, temporary string) {
+	if temporary == "" {
+		return
+	}
+	removeAll := r.removeTemporary
+	if removeAll == nil {
+		removeAll = os.RemoveAll
+	}
+	if err := removeAll(temporary); err != nil {
+		r.service.recordRunCleanupFailed(opCtx, err)
+	}
 }
 
 // supervise waits for the process, reports its end and tells the backend that
@@ -528,11 +563,9 @@ func runStartFailure(err error) *pluginhost.Failure {
 func (r *Runs) supervise(run *hostRun) {
 	defer r.wait.Done()
 	err := run.process.Wait()
-	_ = r.service.ledger.Remove(run.pid)
+	r.untrackRun(run)
 	run.cancel()
-	if run.temporary != "" {
-		_ = os.RemoveAll(run.temporary)
-	}
+	r.cleanupTemporary(run.opCtx, run.temporary)
 	code, signal := exitStatus(err)
 	stopped := run.stopped.Load()
 	switch {
@@ -799,7 +832,7 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 	if err != nil {
 		return pluginmanager.Entry{}, nil, err
 	}
-	selected, _ := s.selectInstalled(ctx, entries, false)
+	selected, selectionErr := s.selectInstalled(ctx, entries, false)
 	for _, entry := range selected {
 		if entry.Installed.ID != pluginID {
 			continue
@@ -810,5 +843,5 @@ func (s *Service) installedPlugin(ctx context.Context, pluginID string) (pluginm
 		}
 		return entry, manifest, nil
 	}
-	return pluginmanager.Entry{}, nil, fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID)
+	return pluginmanager.Entry{}, nil, errors.Join(fmt.Errorf("%w: %s", ErrBackendUnavailable, pluginID), selectionErr)
 }

@@ -51,6 +51,13 @@
       "scaleMax": 2
     },
     {
+      "pattern": "^BenchmarkEditorViewMinimapEdit/",
+      "why": "An edit with the minimap shown has the budget of any keystroke: 1 ms with its frame, bounded allocation and independent of the document's size. How many rows and pixels of the minimap it made again is reported and not judged, because a line break moves every row below it.",
+      "nsMax": 1000000,
+      "bytesMax": 65536,
+      "scaleMax": 2
+    },
+    {
       "pattern": "^BenchmarkEditorViewEnter/",
       "why": "Pressing Enter and drawing the next frame must finish within 1 ms on the reference machine, with bounded allocation and independent of the document's size.",
       "nsMax": 1000000,

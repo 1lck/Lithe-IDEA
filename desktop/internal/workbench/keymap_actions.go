@@ -33,7 +33,7 @@ func (a *App) debugShortcutActions(p *project) []string {
 	if d.keymap.known && d.keymap.state == state {
 		return d.keymap.enabled
 	}
-	result, err := kernel.WorkbenchKeymap(context.Background(), shortcuts.CorePlatform(), state)
+	result, err := kernel.WorkbenchKeymap(context.Background(), core.KeymapPlatform(), state)
 	if err != nil {
 		a.operationFailed("keymap_workbench_actions", err)
 		return nil

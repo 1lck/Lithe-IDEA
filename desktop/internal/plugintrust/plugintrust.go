@@ -27,6 +27,9 @@ const (
 	// Disk is a package the user picked themselves. It is confirmed every time,
 	// including when it replaces the same version with identical bytes.
 	Disk Source = "disk"
+	// Bundled identifies a sidecar shipped alongside the client, not a marketplace
+	// approval or a grant to load native code without consent.
+	Bundled Source = "bundled"
 )
 
 // Review is the part of Core's install review this package decides on. It is a
@@ -87,6 +90,9 @@ func Decide(record Record, found bool, req Request) Decision {
 	if req.Source == Disk {
 		return Decision{Reason: "a package chosen on disk is confirmed every time"}
 	}
+	if req.Source == Bundled || record.Source == Bundled {
+		return Decision{Reason: "bundled receipts cannot be reused for installation"}
+	}
 	if !found {
 		return Decision{Reason: "no earlier approval for this version"}
 	}
@@ -101,13 +107,19 @@ func Decide(record Record, found bool, req Request) Decision {
 	if record.ContentDigest != req.ContentDigest {
 		return Decision{Reason: "the package content digest changed"}
 	}
-	if len(req.Review.NewPrograms) != 0 {
+	return record.CheckReview(req.Review)
+}
+
+// CheckReview compares Core's current permissions and program set without
+// granting permission to install or execute the package.
+func (record Record) CheckReview(review Review) Decision {
+	if len(review.NewPrograms) != 0 {
 		return Decision{Reason: "the package declares programs that were never approved"}
 	}
-	if !sameStrings(record.Permissions, req.Review.Permissions) {
+	if !sameStrings(record.Permissions, review.Permissions) {
 		return Decision{Reason: "the permission set changed"}
 	}
-	same, err := samePrograms(record.ApprovedPrograms, req.Review.Programs)
+	same, err := samePrograms(record.ApprovedPrograms, review.Programs)
 	if err != nil {
 		return Decision{Reason: "the program declarations could not be compared"}
 	}
@@ -140,7 +152,7 @@ func (r Record) Validate() error {
 		return fmt.Errorf("%w: the plugin version is empty", ErrInvalidRecord)
 	}
 	switch r.Source {
-	case Marketplace, Disk:
+	case Marketplace, Disk, Bundled:
 	default:
 		return fmt.Errorf("%w: unknown source %q", ErrInvalidRecord, r.Source)
 	}

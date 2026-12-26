@@ -147,6 +147,16 @@ func (a *App) syncSourcePreviewDecorations(d *document) {
 	}
 }
 
+// syncSourcePreviewReadOnly mirrors document d's read-only state into any bound editable preview.
+func (a *App) syncSourcePreviewReadOnly(d *document) {
+	readOnly := d.view.ReadOnly()
+	for _, sp := range a.editablePreviews() {
+		if sp.doc == d && sp.view != nil {
+			sp.view.SetReadOnly(readOnly)
+		}
+	}
+}
+
 // clearSourcePreviewDecorations withdraws a document's overlays from its editable preview too.
 func (a *App) clearSourcePreviewDecorations(d *document) {
 	a.clearSourcePreviewColors(d)

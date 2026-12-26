@@ -19,10 +19,6 @@ const validNotes = `## 中文
 
 - Windows 更新包现在包含签名。
 
-### 升级说明
-
-请安装对应平台的软件包。
-
 ### 兼容性与已知问题
 
 Windows 旧版本需要先手动升级。
@@ -42,10 +38,6 @@ This release improves publishing reliability.
 ### Highlights
 
 - Windows updater bundles now include signatures.
-
-### Upgrade instructions
-
-Install the package for your platform.
 
 ### Compatibility and known issues
 
@@ -97,7 +89,7 @@ test("rejects an empty required section", () => {
 
 test("ignores required-looking headings inside fenced code blocks", () => {
   const missingEnglish = validNotes.slice(0, validNotes.indexOf("## English"));
-  const fencedHeadings = `${missingEnglish}\n\`\`\`markdown\n## English\n### Downloads\n### Highlights\n### Upgrade instructions\n### Compatibility and known issues\n\`\`\`\n`;
+  const fencedHeadings = `${missingEnglish}\n\`\`\`markdown\n## English\n### Downloads\n### Highlights\n### Compatibility and known issues\n\`\`\`\n`;
   assert.throws(
     () => validateStableReleaseNotes(fencedHeadings, "fenced.md"),
     /required heading "## English" must appear exactly once; found 0/,

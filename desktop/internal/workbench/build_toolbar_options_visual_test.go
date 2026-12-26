@@ -58,7 +58,7 @@ func TestVisualBuildToolbarToggleAndOptionPaths(t *testing.T) {
 			p := showTreeOptionsProject(t, h, root)
 			instance := p.selectedBuildInstance()
 			awaitStateWithin(t, h, 10*time.Second, "the toggle's icon", func() bool {
-				_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg"})
+				_, ok := h.app.pluginIcons.Lookup(instance.PluginID, pluginicons.Declaration{Path: "icons/offline.svg", Mode: pluginicons.ModeTemplate})
 				return ok
 			})
 			h.app.post(func(a *App) { a.toggleBuildToolbarOption(p, instance.ID, "offline") })

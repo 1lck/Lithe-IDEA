@@ -142,7 +142,7 @@ func (m *Model) presentExport() {
 }
 
 func (m *Model) setExportRange(scope exportRange) {
-	if m.export.scope == scope {
+	if m.exportBusy() || m.export.scope == scope {
 		return
 	}
 	m.export.scope = scope
@@ -150,7 +150,7 @@ func (m *Model) setExportRange(scope exportRange) {
 }
 
 func (m *Model) setExportFilterOnly(only bool) {
-	if m.export.currentFilterOnly == only {
+	if m.exportBusy() || m.export.currentFilterOnly == only {
 		return
 	}
 	m.export.currentFilterOnly = only
@@ -158,7 +158,7 @@ func (m *Model) setExportFilterOnly(only bool) {
 }
 
 func (m *Model) setExportEnvironment(include bool) {
-	if m.export.includeEnvironment == include {
+	if m.exportBusy() || m.export.includeEnvironment == include {
 		return
 	}
 	m.export.includeEnvironment = include
@@ -422,7 +422,7 @@ var errPreviewExpired = errors.New("the diagnostic preview expired; prepare it a
 // confirmExport asks where to save the staged bundle and saves it there.
 func (m *Model) confirmExport() {
 	e := &m.export
-	if e.phase != exportAwaiting || e.choosing || m.opts.SaveFile == nil {
+	if m.exportBusy() || e.phase != exportAwaiting || m.opts.SaveFile == nil {
 		return
 	}
 	if m.now().Sub(e.stagedAt) > previewLifetime {
@@ -455,7 +455,7 @@ func (m *Model) confirmExport() {
 // exportTo packs the staged bundle into a zip archive at destination.
 func (m *Model) exportTo(destination string) {
 	e := &m.export
-	if e.manifest == nil || e.root == "" || e.phase == exportExporting || e.phase == exportCompleted {
+	if m.exportBusy() || e.manifest == nil || e.root == "" || e.phase == exportCompleted {
 		return
 	}
 	root, token := e.root, e.generation

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -19,6 +20,7 @@ func TestEditorTabPlacementAppliesAndRestores(t *testing.T) {
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
 	settings := w.text.Settings
+	d.selectTab(i18n.Shared(w.marketLanguage(), "desktop.settings.tabs.tabs"))
 
 	if hit := d.hit(settings.TabsShowIn); hit.Role != gfx.RoleCombobox || hit.Value != settings.TabsScroll {
 		t.Fatalf("unknown layout did not show scrolling: %+v", hit)
@@ -55,6 +57,7 @@ func TestEditorSemanticHighlightSwitchAppliesAndRestores(t *testing.T) {
 	w.sess.page = pageEditor
 	d := openWindow(t, w)
 	settings := w.text.Settings
+	d.selectTab(i18n.Shared(w.marketLanguage(), "desktop.settings.tabs.code"))
 
 	if !d.has(settings.SemanticHighlight) {
 		if err := d.driver.Scroll(gfx.ScrollEvent{X: 700, Y: 400, DeltaY: 180, Precise: true}); err != nil {

@@ -80,6 +80,18 @@ func (s pluginSettingsSources) Save(ctx context.Context, editor pluginservice.Se
 	return result, err
 }
 
+func (s pluginSettingsSources) NativeCandidate(source pluginservice.NativeSource) bool {
+	return s.app.plugins.NativeCandidate(source)
+}
+
+func (s pluginSettingsSources) ResolveNative(ctx context.Context, source pluginservice.NativeSource, mode pluginservice.NativeConsent) (pluginservice.NativeAdmission, error) {
+	return s.app.plugins.ResolveNative(ctx, source, mode)
+}
+
+func (s pluginSettingsSources) RecordOperation(ctx context.Context, operation core.PluginOperation) {
+	s.app.plugins.RecordOperation(ctx, operation)
+}
+
 // View sends one event of a settings region's view to the plugin's backend (API-13, API-19).
 // The event already carries the page's settings, so nothing is read for it here; the
 // workspace is the one the editor was read for. Every failure is logged, that of a close

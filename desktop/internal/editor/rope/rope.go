@@ -40,6 +40,12 @@ type node struct {
 	// text is a leaf's bytes. A leaf made from part of another one shares its memory, as a
 	// substring shares the backing array of the string it is cut from.
 	text string
+	// source is the entire string retained by a leaf, including bytes outside
+	// its slice. A freshly built single-source tree also records it on branches.
+	source    string
+	storage   *storage
+	position  uint64
+	structure int
 }
 
 // Rope is an immutable text. The zero Rope is empty.
@@ -579,10 +585,17 @@ func replaceInLeaf(n *node, start, end int, text []byte) (*node, bool) {
 			if !ok {
 				return nil, false
 			}
+			// The copied path owns its child slices. Only one child's totals
+			// changed; don't copy the slice again or sum the siblings again.
 			children := make([]*node, len(n.children))
 			copy(children, n.children)
 			children[i] = replaced
-			return fromNodes(children), true
+			return &node{
+				height:   n.height,
+				length:   n.length - child.length + replaced.length,
+				newlines: n.newlines - child.newlines + replaced.newlines,
+				children: children,
+			}, true
 		}
 		if next > start {
 			break
@@ -603,7 +616,7 @@ func slice(n *node, start, end int) *node {
 	}
 	if n.children == nil {
 		start, end = max(start, 0), min(end, n.length)
-		return newLeaf(n.text[start:end])
+		return leafOf(n.text[start:end], n.source)
 	}
 	var out *node
 	offset := 0
@@ -695,7 +708,7 @@ func mergeLeaves(a, b *node) *node {
 		return newLeaf(text)
 	}
 	at := splitPoint(text)
-	return fromNodes([]*node{newLeaf(text[:at]), newLeaf(text[at:])})
+	return fromNodes([]*node{leafOf(text[:at], text), leafOf(text[at:], text)})
 }
 
 // fromNodes returns an inner node over a copy of children, which share a height.
@@ -711,7 +724,11 @@ func fromNodes(children []*node) *node {
 
 // newLeaf returns a leaf over text, which it keeps.
 func newLeaf(text string) *node {
-	return &node{length: len(text), newlines: strings.Count(text, "\n"), text: text}
+	return leafOf(text, text)
+}
+
+func leafOf(text, source string) *node {
+	return &node{length: len(text), newlines: strings.Count(text, "\n"), text: text, source: source}
 }
 
 // build returns a balanced tree over text, which it keeps, or nil when text is empty.
@@ -719,17 +736,22 @@ func build(text string) *node {
 	if len(text) == 0 {
 		return nil
 	}
-	leaves, rest := cutLeaves(nil, text)
-	return buildLevels(lastLeaves(leaves, rest))
+	if len(text) <= maxLeaf {
+		return newLeaf(text)
+	}
+	leaves, rest := cutLeaves(nil, text, text)
+	root := buildLevels(lastLeaves(leaves, rest, text))
+	indexStorage(root, new(storage), 1, text)
+	return root
 }
 
 // cutLeaves appends to leaves the leaves of the start of text and returns them with the rest of
 // text, which is at most 2*maxLeaf bytes: how the rest is cut depends on whether more text
 // follows it.
-func cutLeaves(leaves []*node, text string) ([]*node, string) {
+func cutLeaves(leaves []*node, text, source string) ([]*node, string) {
 	for len(text) > 2*maxLeaf {
 		at := cutPoint(text)
-		leaves = append(leaves, newLeaf(text[:at]))
+		leaves = append(leaves, leafOf(text[:at], source))
 		text = text[at:]
 	}
 	return leaves, text
@@ -738,7 +760,7 @@ func cutLeaves(leaves []*node, text string) ([]*node, string) {
 // lastLeaves appends to leaves the leaves of rest, the end of a text, which is at most 2*maxLeaf
 // bytes. A rest too short to be a leaf beside others is joined with the leaf before it, so
 // leaves must not share its memory with a slice that is still in use.
-func lastLeaves(leaves []*node, rest string) []*node {
+func lastLeaves(leaves []*node, rest, source string) []*node {
 	if len(rest) < minLeaf && len(leaves) > 0 {
 		last := leaves[len(leaves)-1]
 		var joined strings.Builder
@@ -746,21 +768,22 @@ func lastLeaves(leaves []*node, rest string) []*node {
 		joined.WriteString(last.text)
 		joined.WriteString(rest)
 		leaves, rest = leaves[:len(leaves)-1], joined.String()
+		source = rest
 	}
 	if len(rest) > 2*maxLeaf-utf8.UTFMax {
 		// Two leaves of so long a rest must each be all but full, which leaves no choice of
 		// where to cut and may split a character; a first leaf cut as any other leaves room.
 		at := cutPoint(rest)
-		leaves = append(leaves, newLeaf(rest[:at]))
+		leaves = append(leaves, leafOf(rest[:at], source))
 		rest = rest[at:]
 	}
 	switch {
 	case len(rest) == 0:
 	case len(rest) <= maxLeaf:
-		leaves = append(leaves, newLeaf(rest))
+		leaves = append(leaves, leafOf(rest, source))
 	default:
 		at := splitPoint(rest)
-		leaves = append(leaves, newLeaf(rest[:at]), newLeaf(rest[at:]))
+		leaves = append(leaves, leafOf(rest[:at], source), leafOf(rest[at:], source))
 	}
 	return leaves
 }

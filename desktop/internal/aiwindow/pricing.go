@@ -37,9 +37,10 @@ type money struct {
 type pricingModel struct {
 	loadState
 	settings agents.UsageSettings
-	// choosing says a currency is being chosen, fetching that rates are being asked for.
-	choosing, fetching bool
-	prices             pricesDialog
+	// choosing says a currency is being chosen, fetching that rates are being asked for, and
+	// marking that a provider is being marked as a gateway or unmarked.
+	choosing, fetching, marking bool
+	prices                      pricesDialog
 }
 
 // pricesDialog edits the prices the user set for one agent's models: the models its recorded
@@ -175,6 +176,40 @@ func (m *Model) chooseCurrency(code string) {
 			if p.money() != before {
 				m.currencyChanged()
 			}
+		})
+	})
+}
+
+// markGateway marks provider as a gateway, or unmarks it, once Core keeps the mark. Every
+// statistic counts the gateway's calls anew, so the window drops what it holds of them and the
+// filters of models and providers, whose names changed.
+func (m *Model) markGateway(provider string, gateway bool) {
+	p := &m.pricing
+	if p.marking {
+		return
+	}
+	p.marking = true
+	parent, source := userAction(m.ctx, "agentUsage.setGateway"), m.opts.Source
+	m.spawn(func() {
+		ctx, cancel := context.WithTimeout(parent, callTimeout)
+		err := source.SetGateway(ctx, provider, gateway)
+		cancel()
+		m.post(func() {
+			p.marking = false
+			if err != nil {
+				m.failed("agentUsage.setGateway", err)
+				m.toaster.Show(i18n.Shared(m.lang(), "desktop.aiWindow.usage.gatewayFailed"), failureTextIn(m.lang(), errorCode(err)), ui.ToastError)
+				return
+			}
+			gateways := slices.DeleteFunc(slices.Clone(p.settings.Gateways), func(name string) bool { return name == provider })
+			if gateway {
+				gateways = append(gateways, provider)
+				slices.Sort(gateways)
+			}
+			p.settings.Gateways = gateways
+			m.usage.filter.models, m.usage.filter.providers = nil, nil
+			m.recordsForgotten()
+			m.loadOptions()
 		})
 	})
 }
@@ -456,7 +491,8 @@ func (m *Model) changePrice(model string, price *agents.Price) {
 				d.edit = nil
 				m.choosePricesAgent(key)
 			}
-			m.costsChanged()
+			m.clearUsageSnapshotAsync()
+			m.recordsChanged()
 		})
 	})
 }
@@ -476,22 +512,4 @@ func withPrice(list []agents.AgentUsageSettings, pluginID, agentID, model string
 	}
 	out[i].Prices = prices
 	return out
-}
-
-// costsChanged reads every cost the window shows again, after the user changed a price: Core
-// prices the requests as it reads them. The cached answers of the Usage page are dropped, and every
-// page that shows a cost reads again the next time it shows, keeping its answer on screen until
-// then; the shown page reads at once.
-func (m *Model) costsChanged() {
-	m.cache.clear()
-	u := &m.usage
-	u.overview.stale()
-	u.requests.stale()
-	u.sessions.stale()
-	u.heat.stale()
-	m.sessions.stale()
-	m.agentsPage.stale()
-	m.providers.byProvider.stale()
-	m.providers.byModel.stale()
-	m.refresh()
 }

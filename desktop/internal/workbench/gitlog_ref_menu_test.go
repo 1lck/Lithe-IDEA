@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -177,4 +178,53 @@ func TestLogReferenceTrackingMenuGroupsRemoteBranchesIntoFolders(t *testing.T) {
 	if got := gitRun(t, dir, "rev-parse", "--abbrev-ref", "main@{upstream}"); got != "origin/codex/fix-one" {
 		t.Fatalf("main tracks %q, want origin/codex/fix-one", got)
 	}
+}
+
+func TestLogReferenceMenuCompareLogsContextMenuSurface(t *testing.T) {
+	h, p, dir := logWithTopicBranch(t)
+	if err := os.WriteFile(filepath.Join(dir, "changed.txt"), []byte("working tree change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logger := &treeRecordingLog{}
+	h.app.logSink = logger
+	t.Cleanup(func() { h.app.logSink = nil })
+
+	assertCompareSurface := func(step string) {
+		t.Helper()
+		actions := recordedPerformedActions(logger)
+		if !slices.Contains(actions, [2]string{"git.compare", string(surfaceContextMenu)}) {
+			t.Fatalf("%s: performed actions = %v, want git.compare with context_menu surface", step, actions)
+		}
+		for _, act := range actions {
+			if act[0] == "git.compare" && act[1] != string(surfaceContextMenu) {
+				t.Fatalf("%s: git.compare recorded unexpected surface %q (actions=%v)", step, act[1], actions)
+			}
+		}
+		resetRecordedLog(logger)
+	}
+
+	// 1. Compare with Working Tree.
+	h.logRefMenu("topic")
+	h.click(center(h.popupHit(h.app.text.Git.CompareWorkingTree)))
+	h.await("working tree comparison from ref menu", func() bool { return !p.log.comparing })
+	h.settleChain()
+	assertCompareSurface("CompareWorkingTree")
+
+	// 2. Compare with Current.
+	h.logRefMenu("topic")
+	h.click(center(h.popupHit(h.app.text.Git.CompareWithCurrent)))
+	h.await("current branch comparison from ref menu", func() bool { return !p.log.comparing })
+	h.settleChain()
+	assertCompareSurface("CompareWithCurrent")
+
+	// 3. Select for Compare + Compare with Selected.
+	h.logRefMenu("main")
+	h.click(center(h.popupHit(h.shared("native.selectForCompare"))))
+	h.settle()
+	h.logRefMenu("topic")
+	compareSelected := i18n.SharedFormat(h.app.language(), "native.compareWith", map[string]string{"arg1": "main", "arg2": "topic"})
+	h.click(center(h.popupHit(compareSelected)))
+	h.await("selected ref comparison from ref menu", func() bool { return !p.log.comparing })
+	h.settleChain()
+	assertCompareSurface("CompareSelected")
 }

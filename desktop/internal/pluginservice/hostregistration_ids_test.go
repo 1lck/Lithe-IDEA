@@ -47,7 +47,7 @@ func TestEditorRegistrationsRefuseMalformedIDsBeforeTheSessionCheck(t *testing.T
 			"underscore function": registration.body("underscore", "requests_collect"),
 		}
 		for name, body := range malformed {
-			if _, refusal := respond(t, service, "a", registration.method, body); refusal == nil || refusal.Code != codeInvalidParams {
+			if _, refusal := respond(t, service, "a", registration.method, body); refusal == nil || refusal.Code != CodeInvalidParams {
 				t.Errorf("%s %s = %+v, want invalid params", registration.method, name, refusal)
 			}
 		}

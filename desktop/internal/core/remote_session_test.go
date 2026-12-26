@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -206,8 +207,273 @@ func TestPayloadOnlyCommandsSendNoRemoteWorkspace(t *testing.T) {
 			}
 		}
 	}
+	for _, command := range []string{
+		"build.configurationEditPlan",
+		"build.configurationPlan",
+		"build.decodeConfiguration",
+		"build.decodeConfigurationEdit",
+		"build.decodeInlineTestResults",
+		"build.mergeTestOutcomes",
+		"build.projectOptions",
+		"build.resolveModelInputs",
+		"build.resolveTestRunOutcome",
+		"debug.validateAdapterEndpoint",
+		"editor.planTextEdits",
+		"git.classifyMetadataEffects",
+		"git.classifyWorkspacePaths",
+		"git.rebasePlanPreview",
+		"git.rollbackPlan",
+		"git.workspaceStatusMerge",
+		"git.workspaceRepositorySelection",
+		"git.workspaceHistoryMerge",
+		"keymap.analyzeConflicts",
+		"keymap.evaluateContext",
+		"keymap.modifierGestureStep",
+		"keymap.parseContext",
+		"keymap.planImportBindings",
+		"keymap.schemes.reduce",
+		"keymap.workbenchActions",
+		"lsp.activationPolicy",
+		"lsp.builtinCompletions",
+		"lsp.builtinHover",
+		"lsp.builtinNavigation",
+		"lsp.documentPath",
+		"plugins.hostApi.authorize",
+		"plugins.hostApi.describe",
+		"runConfig.selectContextConfiguration",
+		"search.actions",
+		"terminal.parseLinkTarget",
+		"workbench.notifications.reduceReadState",
+		"workspace.orderEntries",
+		"workspace.searchTextBatch",
+	} {
+		if !payloadOnlyCommands[command] {
+			t.Fatalf("%s missing from payloadOnlyCommands", command)
+		}
+	}
+	if payloadOnlyCommands["git.workspaceChangeGroups"] {
+		t.Fatal("git.workspaceChangeGroups depends on lithe_workspace::remote_path and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.workspaceChangeGroups"); wire == nil || err != nil {
+		t.Fatalf("git.workspaceChangeGroups = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.reconcileDeletedSelection"] {
+		t.Fatal("git.reconcileDeletedSelection executes Git on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.reconcileDeletedSelection"); wire == nil || err != nil {
+		t.Fatalf("git.reconcileDeletedSelection = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.prepareCommitSelection"] {
+		t.Fatal("git.prepareCommitSelection executes Git on each repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.prepareCommitSelection"); wire == nil || err != nil {
+		t.Fatalf("git.prepareCommitSelection = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.rollbackPrepare"] {
+		t.Fatal("git.rollbackPrepare executes Git on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.rollbackPrepare"); wire == nil || err != nil {
+		t.Fatalf("git.rollbackPrepare = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.historyLocate"] {
+		t.Fatal("git.historyLocate executes Git on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.historyLocate"); wire == nil || err != nil {
+		t.Fatalf("git.historyLocate = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["debug.runInTerminalResponse"] {
+		t.Fatal("debug.runInTerminalResponse mutates session state and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "debug.runInTerminalResponse"); wire == nil || err != nil {
+		t.Fatalf("debug.runInTerminalResponse = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["workspace.refreshIndexing"] {
+		t.Fatal("workspace.refreshIndexing mutates local workspace indexing state and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.refreshIndexing"); wire == nil || err != nil {
+		t.Fatalf("workspace.refreshIndexing = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["build.decodeDiagnostics"] {
+		t.Fatal("build.decodeDiagnostics canonicalizes reported paths against the workspace filesystem and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "build.decodeDiagnostics"); wire == nil || err != nil {
+		t.Fatalf("build.decodeDiagnostics = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.fetchPlan"] {
+		t.Fatal("git.fetchPlan inspects repository remotes and skipFetchAll config when root is supplied and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.fetchPlan"); wire == nil || err != nil {
+		t.Fatalf("git.fetchPlan = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["git.tags"] {
+		t.Fatal("git.tags runs git for-each-ref on the repository root and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "git.tags"); wire == nil || err != nil {
+		t.Fatalf("git.tags = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["build.syncFingerprint"] {
+		t.Fatal("build.syncFingerprint reads workspace files and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "build.syncFingerprint"); wire == nil || err != nil {
+		t.Fatalf("build.syncFingerprint = %+v, %v, want the binding", wire, err)
+	}
+	if payloadOnlyCommands["workspace.searchIndex.warm"] {
+		t.Fatal("workspace.searchIndex.warm reads workspace files and must not be payload-only")
+	}
+	if wire, _, _, err := remoteWorkspaceRequest(ctx, "workspace.searchIndex.warm"); wire == nil || err != nil {
+		t.Fatalf("workspace.searchIndex.warm = %+v, %v, want the binding", wire, err)
+	}
+	for _, command := range []string{"build.decodeInlineTestResults", "build.resolveTestRunOutcome", "workspace.orderEntries"} {
+		if wire, _, _, err := remoteWorkspaceRequest(ctx, command); wire != nil || err != nil {
+			t.Fatalf("%s = %+v, %v, want no binding", command, wire, err)
+		}
+	}
 	if wire, _, _, err := remoteWorkspaceRequest(ctx, "file.read"); wire == nil || err != nil {
 		t.Fatalf("file.read = %+v, %v, want the binding", wire, err)
+	}
+
+	detachedCtx := WithRemoteWorkspace(testContext(t), NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil))
+	client := NewClient()
+	if results, err := client.DecodeInlineTestResults(detachedCtx, json.RawMessage(`{"format":"litheTestResults","version":0,"tests":[{"suite":"S","case":"c","status":"passed"}]}`)); err != nil || results.Summary.Total != 1 || results.Summary.Passed != 1 {
+		t.Fatalf("DecodeInlineTestResults with detached remote workspace = %+v, %v, want 1 passed", results, err)
+	}
+	exitZero := 0
+	if verdict, err := client.ResolveBuildTestOutcome(detachedCtx, BuildTestTermination{Kind: "exited", ExitCode: &exitZero}, "", "", "c", &BuildTestSummary{Total: 1, Passed: 1}); err != nil || verdict.Outcome != "passed" || !verdict.Success {
+		t.Fatalf("ResolveBuildTestOutcome with detached remote workspace = %+v, %v, want passed", verdict, err)
+	}
+	if _, err := client.MergeWorkspaceStatuses(detachedCtx, []string{"alpha"}, nil, []WorkspaceStatusOutcome{{Root: "alpha", Success: true}}); err != nil {
+		t.Fatalf("MergeWorkspaceStatuses with detached remote workspace failed: %v", err)
+	}
+	if order, err := client.OrderWorkspaceEntries(detachedCtx, []WorkspaceOrderEntry{{Name: "v0.1.12.md"}, {Name: "v0.1.4.md"}}, true); err != nil || !slices.Equal(order, []int{1, 0}) {
+		t.Fatalf("OrderWorkspaceEntries with detached remote workspace = %v, %v; want [1 0], nil", order, err)
+	}
+	repos := []WorkspaceRepository{{Path: "/cache/remote/1/abc/repo/alpha", ID: "alpha", Name: "alpha", Role: RepositoryNested}}
+	if _, err := client.SelectWorkspaceRepository(detachedCtx, repos, ""); err != nil {
+		t.Fatalf("SelectWorkspaceRepository with detached remote workspace failed: %v", err)
+	}
+	if _, err := client.MergeWorkspaceHistories(detachedCtx, []WorkspaceHistory{{ID: "alpha", Complete: true}}); err != nil {
+		t.Fatalf("MergeWorkspaceHistories with detached remote workspace failed: %v", err)
+	}
+	if _, err := client.ReduceNotificationReadState(detachedCtx, NotificationReadState{}, NotificationArrived(1, nil, false)); err != nil {
+		t.Fatalf("ReduceNotificationReadState with detached remote workspace failed: %v", err)
+	}
+	if indices, err := client.SearchActions(detachedCtx, "run", []ActionSearchCandidate{{Texts: []string{"Run"}}}); err != nil || !slices.Equal(indices, []int{0}) {
+		t.Fatalf("SearchActions with detached remote workspace = %v, %v, want [0], nil", indices, err)
+	}
+	if res, err := client.EvaluateLSPActivation(detachedCtx, nil, LSPActivationAutomaticStart, 1000); err != nil || res.Decision != LSPActivationAllow || res.State != nil || res.RetryAfterMs != nil {
+		t.Fatalf("EvaluateLSPActivation with detached remote workspace = %+v, %v, want allow/nil/nil, nil", res, err)
+	}
+	if expired, err := client.PlanLanguageServerStateRetention(detachedCtx, LanguageServerStateRetentionRequest{
+		Retention:      LanguageServerStateRetention{MaxEntries: 1, MaxAgeDays: 1},
+		NowUnixSeconds: 86_400,
+	}); err != nil || len(expired) != 0 {
+		t.Fatalf("PlanLanguageServerStateRetention with detached remote workspace = %v, %v, want [], nil", expired, err)
+	}
+	if targets, err := client.ParseTerminalLinkTargets(detachedCtx, TerminalLinkTargetRequest{
+		Texts: []string{"https://example.com"},
+	}); err != nil || len(targets) != 1 || targets[0] == nil || targets[0].Kind != TerminalLinkExternal || targets[0].URL != "https://example.com" {
+		t.Fatalf("ParseTerminalLinkTargets with detached remote workspace = %+v, %v, want one external target", targets, err)
+	}
+	if limit, err := client.GitHistoryWindowRefreshPlan(detachedCtx, 320, 50, true); err != nil || limit != 320 {
+		t.Fatalf("GitHistoryWindowRefreshPlan with detached remote workspace = %d, %v, want 320, nil", limit, err)
+	}
+	if ext, err := client.GitHistoryWindowExtendPlan(detachedCtx, []string{"c1", "c2", "c3"}, []string{"n1", "c1"}, true); err != nil || ext != 1 {
+		t.Fatalf("GitHistoryWindowExtendPlan with detached remote workspace = %d, %v, want 1, nil", ext, err)
+	}
+	if merged, err := client.GitHistoryWindowMergePage(detachedCtx, []string{"c1", "c2"}, []string{"c2", "c3"}, true); err != nil || !slices.Equal(merged.Append, []int{1}) || !merged.HasMore {
+		t.Fatalf("GitHistoryWindowMergePage with detached remote workspace = %+v, %v, want {[1] true}, nil", merged, err)
+	}
+	if plan, err := client.GitRebasePlanPreview(detachedCtx,
+		[]RebaseCommit{{Hash: "1111111111111111111111111111111111111111", Message: "first\n"}},
+		[]RebaseStep{{Hash: "1111111111111111111111111111111111111111", Action: "pick"}},
+	); err != nil || plan.Issue != nil || plan.OutputCommitCount != 1 {
+		t.Fatalf("GitRebasePlanPreview with detached remote workspace = %+v, %v, want valid count 1", plan, err)
+	}
+	if sel, err := client.GitHistoryWindowReconcileSelection(detachedCtx, []string{"c1", "c2"}, []string{"c2"}, "c2", "c2"); err != nil || !slices.Equal(sel.Selected, []string{"c2"}) || sel.Focused != "c2" || sel.Anchor != "c2" {
+		t.Fatalf("GitHistoryWindowReconcileSelection with detached remote workspace = %+v, %v, want c2 retained", sel, err)
+	}
+	if conflicts, err := client.AnalyzeKeymapConflicts(detachedCtx, KeymapAnalyzeConflictsRequest{
+		Platform: KeymapBindingPlatform(),
+		Layers: []KeymapBindingLayer{{
+			Entries: []KeymapBindingEntry{
+				{Command: "a", Key: "ctrl+k"},
+				{Command: "b", Key: "ctrl+k"},
+			},
+		}},
+	}); err != nil || len(conflicts.Conflicts) != 1 || !slices.Equal(conflicts.Conflicts[0].Commands, []string{"a", "b"}) {
+		t.Fatalf("AnalyzeKeymapConflicts with detached remote workspace = %+v, %v, want conflict [a b]", conflicts, err)
+	}
+	if wk, err := client.WorkbenchKeymap(detachedCtx, KeymapPlatform(), KeymapDebugState{}); err != nil || len(wk.Defaults) == 0 {
+		t.Fatalf("WorkbenchKeymap with detached remote workspace = %+v, %v, want defaults", wk, err)
+	}
+	parsedCtx, err := client.ParseKeymapContext(detachedCtx, "editorFocus && !vimMode")
+	if err != nil || parsedCtx.Parsed == nil {
+		t.Fatalf("ParseKeymapContext with detached remote workspace = %+v, %v, want parsed table", parsedCtx, err)
+	}
+	if matches, err := client.EvaluateKeymapContext(detachedCtx, *parsedCtx.Parsed, map[string]bool{"editorFocus": true}); err != nil || !matches {
+		t.Fatalf("EvaluateKeymapContext with detached remote workspace = %v, %v, want true", matches, err)
+	}
+	if state, triggered, err := client.ModifierGestureStep(detachedCtx, nil, ModifierGestureEvent{Kind: "flags", Shift: true}, 1.0); err != nil || len(state) == 0 || triggered {
+		t.Fatalf("ModifierGestureStep with detached remote workspace = %s, %v, %v", state, triggered, err)
+	}
+	if scheme, err := client.ReduceKeymapSchemes(detachedCtx, KeymapSchemeRequest{Current: map[string][]string{"search.files": {"meta+f"}}}); err != nil || scheme.State.Active != "default" {
+		t.Fatalf("ReduceKeymapSchemes with detached remote workspace = %+v, %v, want default active", scheme, err)
+	}
+	srcPath, sym := "src/App.java", "demo.App"
+	if id, matched, err := client.SelectRunContextConfiguration(detachedCtx, RunContextSelectionRequest{
+		SourcePath: srcPath,
+		Symbol:     sym,
+		Candidates: []RunContextCandidate{{ID: "cfg-1", SourcePath: &srcPath, Symbol: &sym}},
+	}); err != nil || !matched || id != "cfg-1" {
+		t.Fatalf("SelectRunContextConfiguration with detached remote workspace = (%q, %v, %v), want (\"cfg-1\", true, nil)", id, matched, err)
+	}
+}
+
+// Session-ID-addressed lsp.* lifecycle commands never carry remoteWorkspace and remain usable
+// after a remote workspace binding detaches so teardown can still stop/destroy Core sessions.
+// Active session operations still require the remote workspace binding.
+func TestSessionAddressedLSPCommandsSendNoRemoteWorkspace(t *testing.T) {
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	ctx := WithRemoteWorkspace(context.Background(), binding)
+
+	lifecycle := []string{
+		"lsp.stopServer", "lsp.destroyServer", "lsp.waitEvents", "lsp.pollEvents",
+		"lsp.cancelOperation", "lsp.hostResponse", "lsp.applyEditResponse",
+	}
+	active := []string{
+		"lsp.startServer", "lsp.setDetailedDiagnostics", "lsp.hostNotify",
+		"lsp.functionRequest", "lsp.pluginServerRequest", "lsp.pluginServerNotify",
+		"lsp.updateWorkspaceConfiguration", "lsp.syncDocument", "lsp.saveDocument",
+		"lsp.closeDocument", "lsp.request", "lsp.buildRequest", "lsp.toolchainRequest",
+		"lsp.vcsRequest",
+	}
+
+	// Detached binding: teardown commands stay usable; active operations fail fast.
+	for _, command := range lifecycle {
+		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+		}
+	}
+	for _, command := range active {
+		wire, owner, session, err := remoteWorkspaceRequest(ctx, command)
+		var coreErr *Error
+		if wire != nil || owner != nil || session != nil || !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
+			t.Fatalf("%s (detached) = %+v, %v, %v, %v, want connection_closed", command, wire, owner, session, err)
+		}
+	}
+
+	// Attached binding: teardown commands send no binding; active operations carry it.
+	binding.Attach("session-7")
+	for _, command := range lifecycle {
+		if wire, owner, session, err := remoteWorkspaceRequest(ctx, command); wire != nil || owner != nil || session != nil || err != nil {
+			t.Fatalf("%s (attached) = %+v, %v, %v, %v, want nil binding and nil error", command, wire, owner, session, err)
+		}
+	}
+	for _, command := range active {
+		wire, owner, session, err := remoteWorkspaceRequest(ctx, command)
+		if wire == nil || owner != binding || session == nil || *session != "session-7" || err != nil {
+			t.Fatalf("%s (attached) = %+v, %v, %v, %v, want remote workspace binding", command, wire, owner, session, err)
+		}
 	}
 }
 
@@ -380,5 +646,31 @@ func TestRemoteListContainersNamesTheSessionAndTheEngine(t *testing.T) {
 	}
 	if _, err := client.RemoteListContainers(testContext(t), "nerdctl", ""); !errors.As(err, &coreErr) || coreErr.Code != CodeInvalidRequest {
 		t.Fatalf("listing with an unknown engine = %v, want invalid_request", err)
+	}
+}
+
+func TestKeymapImportSourceCommandsPayloadOnlyAndRequestExcluded(t *testing.T) {
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/keymap-import/keymap-import-provider.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := NewRemoteWorkspace("/cache/remote/1/abc/repo", "/srv/repo", nil)
+	ctx := WithRemoteWorkspace(testContext(t), binding)
+	client := NewClient()
+
+	if _, err := client.PlanKeymapImportSources(ctx, manifest, "first"); err != nil {
+		t.Fatalf("PlanKeymapImportSources with unattached remote workspace failed: %v", err)
+	}
+	if _, err := client.DecodeKeymapImport(ctx, []string{"find-next"}, json.RawMessage(`{"bindings":[{"commandID":"find-next","keys":[]}]}`)); err != nil {
+		t.Fatalf("DecodeKeymapImport with unattached remote workspace failed: %v", err)
+	}
+	_, err = client.RequestPluginKeymapImport(ctx, PluginKeymapImportRequest{
+		SessionID:  "missing",
+		ProviderID: "first",
+		SnapshotID: "snap-1",
+	})
+	var coreErr *Error
+	if !errors.As(err, &coreErr) || coreErr.Code != CodeConnectionClosed {
+		t.Fatalf("RequestPluginKeymapImport with unattached remote workspace = %v, want %s", err, CodeConnectionClosed)
 	}
 }

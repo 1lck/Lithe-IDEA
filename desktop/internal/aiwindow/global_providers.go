@@ -174,6 +174,8 @@ type globalProviderDialog struct {
 	testingModels  bool
 	modelResults   map[string]ai.ProbeOutcome
 	modelsSummary  string
+	// fetched is how the last fetch changed the list of models, nil until one is made.
+	fetched *modelsFetched
 
 	// Secondary collapsible `>` sections.
 	advancedOpen      bool
@@ -265,6 +267,9 @@ func (m *Model) loadGlobalProviders() {
 
 // openNewGlobalProvider opens the custom provider modal in add mode.
 func (m *Model) openNewGlobalProvider() {
+	if m.globalProviders.edit.saving {
+		return
+	}
 	m.record("aiWindow.globalProviders.openNew")
 	m.globalProviders.clearTransientSecrets()
 	m.globalProviders.edit = globalProviderDialog{
@@ -280,6 +285,9 @@ func (m *Model) openNewGlobalProvider() {
 // openEditGlobalProvider opens the custom provider modal for an existing global provider.
 func (m *Model) openEditGlobalProvider(id string) {
 	g := &m.globalProviders
+	if g.edit.saving {
+		return
+	}
 	var target *agents.GlobalProvider
 	for i := range g.providers {
 		if g.providers[i].ID == id {
@@ -340,7 +348,24 @@ func (m *Model) openEditGlobalProvider(id string) {
 }
 
 func (m *Model) closeGlobalProviderDialog() {
+	if m.globalProviders.edit.saving {
+		return
+	}
 	m.globalProviders.edit = globalProviderDialog{}
+}
+
+func (m *Model) openGlobalProviderImportDialog() {
+	if m.globalProviders.importDialog.busy {
+		return
+	}
+	m.globalProviders.importDialog = globalProviderImportDialog{open: true}
+}
+
+func (m *Model) closeGlobalProviderImportDialog() {
+	if m.globalProviders.importDialog.busy {
+		return
+	}
+	m.globalProviders.importDialog.open = false
 }
 
 // deriveProviderID builds a valid ASCII provider ID from the user's display name.
@@ -733,10 +758,10 @@ func saveGlobalProviderKeys(
 
 func (m *Model) toggleGlobalProviderEnabled(id string, on bool) {
 	src := m.globalProvidersSource()
-	if src == nil {
+	g := &m.globalProviders
+	if src == nil || g.busy(id) {
 		return
 	}
-	g := &m.globalProviders
 	var target *agents.GlobalProvider
 	for i := range g.providers {
 		if g.providers[i].ID == id {
@@ -771,12 +796,18 @@ func (m *Model) toggleGlobalProviderEnabled(id string, on bool) {
 }
 
 func (m *Model) askRemoveGlobalProvider(id, name string) {
+	if m.globalProviders.edit.saving {
+		return
+	}
 	m.globalProviders.confirmRemove = globalProviderConfirmRemove{open: true, id: id, name: name}
 }
 
 func (m *Model) confirmRemoveGlobalProvider() {
 	src := m.globalProvidersSource()
 	g := &m.globalProviders
+	if g.edit.saving {
+		return
+	}
 	id := g.confirmRemove.id
 	g.confirmRemove = globalProviderConfirmRemove{}
 	if src == nil || id == "" {
@@ -824,7 +855,7 @@ func (m *Model) confirmRemoveGlobalProvider() {
 
 func (m *Model) duplicateGlobalProviderFromDialog() {
 	d := &m.globalProviders.edit
-	if !d.open || d.editingID == "" {
+	if !d.open || d.saving || d.editingID == "" {
 		return
 	}
 	base := d.id + "-copy"
@@ -858,6 +889,9 @@ func (m *Model) duplicateGlobalProviderFromDialog() {
 // revealGlobalRowKey reads and temporarily shows a provider's active key on the list row.
 func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 	g := &m.globalProviders
+	if g.busy(providerID) {
+		return
+	}
 	key := providerID + "/" + accountID
 	if g.revealedRowKey == key {
 		g.clearTransientSecrets()
@@ -873,6 +907,12 @@ func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 		defer cancel()
 		secret, ok, err := keyStore.Get(ctx, providerID, accountID)
 		m.post(func() {
+			if g.busy(providerID) {
+				return
+			}
+			if _, exists := m.globalProviderByID(providerID); !exists {
+				return
+			}
 			if err != nil {
 				g.notice = m.recordGlobalFailure("providerKeys.get", err)
 				return
@@ -888,7 +928,7 @@ func (m *Model) revealGlobalRowKey(providerID, accountID string) {
 // copyGlobalKey reads an account's key from the store (or draft) and copies it to the clipboard.
 func (m *Model) copyGlobalKey(providerID, accountID, draftSecret string) {
 	clipboard := m.opts.Clipboard
-	if clipboard == nil {
+	if clipboard == nil || m.globalProviders.busy(providerID) {
 		return
 	}
 	m.record("aiWindow.globalProviders.copyKey")
@@ -926,7 +966,7 @@ func (m *Model) copyGlobalKey(providerID, accountID, draftSecret string) {
 // revealDialogAccount toggles plaintext visibility for one account inside the edit modal.
 func (m *Model) revealDialogAccount(index int) {
 	d := &m.globalProviders.edit
-	if index < 0 || index >= len(d.accounts) {
+	if !d.open || d.saving || index < 0 || index >= len(d.accounts) {
 		return
 	}
 	acct := &d.accounts[index]
@@ -946,16 +986,20 @@ func (m *Model) revealDialogAccount(index int) {
 		defer cancel()
 		secret, ok, err := keyStore.Get(ctx, providerID, accountID)
 		m.post(func() {
-			if err != nil {
-				d.problem = m.recordGlobalFailure("providerKeys.get", err)
+			cur := &m.globalProviders.edit
+			if !cur.open || cur.saving || cur.editingID != providerID {
 				return
 			}
-			if index < len(d.accounts) && d.accounts[index].id == accountID {
+			if err != nil {
+				cur.problem = m.recordGlobalFailure("providerKeys.get", err)
+				return
+			}
+			if index < len(cur.accounts) && cur.accounts[index].id == accountID {
 				if ok {
-					d.accounts[index].secret = secret
-					d.accounts[index].masked = credentials.MaskKey(secret)
+					cur.accounts[index].secret = secret
+					cur.accounts[index].masked = credentials.MaskKey(secret)
 				}
-				d.accounts[index].revealed = true
+				cur.accounts[index].revealed = true
 			}
 		})
 	})
@@ -963,6 +1007,9 @@ func (m *Model) revealDialogAccount(index int) {
 
 func (m *Model) addDialogAccount() {
 	d := &m.globalProviders.edit
+	if !d.open || d.saving {
+		return
+	}
 	id := fmt.Sprintf("key-%d", len(d.accounts)+1)
 	for {
 		exists := false
@@ -1048,7 +1095,7 @@ func (d globalProviderDialog) probeSnapshot() globalProviderDialog {
 // detectGlobalProviderProtocols probes all four base protocols from the edit modal.
 func (m *Model) detectGlobalProviderProtocols() {
 	d := &m.globalProviders.edit
-	if !d.open || d.detecting || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.detecting || m.opts.ProbeKernel == nil {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1111,6 +1158,9 @@ func (m *Model) detectGlobalProviderProtocols() {
 // adoptDetectedProtocols adopts the working protocol and endpoints from the latest detection table.
 func (m *Model) adoptDetectedProtocols() {
 	d := &m.globalProviders.edit
+	if !d.open || d.saving {
+		return
+	}
 	if d.baseURLs == nil {
 		d.baseURLs = map[string]string{}
 	}
@@ -1134,7 +1184,7 @@ func (m *Model) adoptDetectedProtocols() {
 // fetchGlobalProviderModels lists models from the active protocol endpoint.
 func (m *Model) fetchGlobalProviderModels() {
 	d := &m.globalProviders.edit
-	if !d.open || d.fetchingModels || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.fetchingModels || m.opts.ProbeKernel == nil {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1144,7 +1194,7 @@ func (m *Model) fetchGlobalProviderModels() {
 	}
 	d.probeSeq++
 	seq := d.probeSeq
-	d.fetchingModels, d.problem = true, ""
+	d.fetchingModels, d.problem, d.fetched = true, "", nil
 	snap := d.probeSnapshot()
 	kernel := m.opts.ProbeKernel
 	m.record("aiWindow.globalProviders.fetchModels")
@@ -1184,10 +1234,42 @@ func (m *Model) fetchGlobalProviderModels() {
 					Selected:      selectedBefore[item.ID],
 				})
 			}
+			cur.fetched = compareModels(cur.models, next)
 			cur.models = next
 			m.refreshGlobalDialogFamilies()
 		})
 	})
+}
+
+// modelsFetched is what a fetch of a provider's models changed: how many it lists, whether there was
+// a list before it, and how many models are new to that list or gone from it.
+type modelsFetched struct {
+	total, added, gone int
+	first              bool
+}
+
+// compareModels says how next, the models a provider lists now, differs from the list before it.
+func compareModels(before, next []agents.GlobalModel) *modelsFetched {
+	ids := func(models []agents.GlobalModel) map[string]bool {
+		set := make(map[string]bool, len(models))
+		for _, model := range models {
+			set[model.ID] = true
+		}
+		return set
+	}
+	old, now := ids(before), ids(next)
+	f := &modelsFetched{total: len(now), first: len(before) == 0}
+	for id := range now {
+		if !old[id] {
+			f.added++
+		}
+	}
+	for id := range old {
+		if !now[id] {
+			f.gone++
+		}
+	}
+	return f
 }
 
 // globalModelEndpoint is the endpoint a model of modelProtocol is probed against: its own
@@ -1212,7 +1294,7 @@ func globalModelEndpoint(baseURLs map[string]string, activeProtocol, modelProtoc
 // testGlobalProviderModels tests each selected model (or the trial model) one by one.
 func (m *Model) testGlobalProviderModels(selectedOnly bool) {
 	d := &m.globalProviders.edit
-	if !d.open || d.testingModels || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.testingModels || m.opts.ProbeKernel == nil {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1341,7 +1423,7 @@ func (m *Model) refreshGlobalDialogFamilies() {
 
 func (m *Model) fetchGlobalProviderIcon() {
 	d := &m.globalProviders.edit
-	if !d.open || d.fetchingIcon || m.opts.ProbeKernel == nil {
+	if !d.open || d.saving || d.fetchingIcon || m.opts.ProbeKernel == nil {
 		return
 	}
 	baseURL := strings.TrimSpace(d.currentURL())
@@ -1367,6 +1449,9 @@ func (m *Model) fetchGlobalProviderIcon() {
 				return
 			}
 			cur.fetchingIcon = false
+			if cur.saving {
+				return
+			}
 			if err != nil {
 				cur.iconErr = "desktop.aiWindow.globalProviders.iconFetchFailed"
 				return
@@ -1380,6 +1465,9 @@ func (m *Model) fetchGlobalProviderIcon() {
 }
 
 func (m *Model) chooseGlobalProviderIconFile() {
+	if m.globalProviders.edit.saving {
+		return
+	}
 	choose := m.opts.ChooseImageFile
 	if choose == nil {
 		return
@@ -1399,7 +1487,7 @@ func (m *Model) chooseGlobalProviderIconFile() {
 		}
 		m.post(func() {
 			cur := &m.globalProviders.edit
-			if !cur.open {
+			if !cur.open || cur.saving {
 				return
 			}
 			if !valid {
@@ -1500,10 +1588,10 @@ func (g *globalProvidersModel) cachedFileIcon(path string) (gfx.Icon, bool) {
 // importAgentProvider copies one custom provider from an installed agent's CLI config into Lithe's global list.
 func (m *Model) importAgentProvider(agentKey string, srcProvider agents.ModelProvider) {
 	src := m.globalProvidersSource()
-	if src == nil || !isValidGlobalEndpoint(srcProvider.BaseURL) {
+	g := &m.globalProviders
+	if src == nil || g.importDialog.busy || !isValidGlobalEndpoint(srcProvider.BaseURL) {
 		return
 	}
-	g := &m.globalProviders
 	protocol := mapCLIProtocolToWire(srcProvider.Protocol)
 	id := srcProvider.ID
 	if !isValidGlobalProviderID(id) {
@@ -1602,6 +1690,11 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	if src == nil || agent == "" || providerID == "" || modelID == "" {
 		return
 	}
+	item := fieldKey(agent, agents.ProviderOpSetModel)
+	p := &m.providers
+	if p.busy(item) {
+		return
+	}
 	provider, ok := m.globalProviderByID(providerID)
 	if !ok {
 		return
@@ -1612,8 +1705,6 @@ func (m *Model) applyGlobalModel(agent, providerID, modelID string) {
 	}
 	accountID := provider.AccountForWire(wire)
 	keyStore := m.opts.ProviderKeys
-	item := fieldKey(agent, agents.ProviderOpSetModel)
-	p := &m.providers
 	var applied agents.GlobalModelApplied
 	p.run(m, item, "agentProviders.useGlobalModel", func(ctx context.Context, _ Source) error {
 		var secret string

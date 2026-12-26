@@ -20,15 +20,28 @@ type completionMerger interface {
 // explicit completion request, then shows the merged list. Each side settles once; a request
 // replaced or closed in the meantime marks the join closed, so its late answers are dropped.
 type completionMergeJoin struct {
-	project      *project
-	documentID   int
-	revision     int
-	line, column int
-	closed       bool
-	finished     bool
-	owner        *pluginServer
-	server       completionMergeSide
-	provider     completionMergeSide
+	project        *project
+	documentID     int
+	revision       int
+	line, column   int
+	closed         bool
+	finished       bool
+	owner          *pluginServer
+	cancelProvider context.CancelFunc
+	server         completionMergeSide
+	provider       completionMergeSide
+}
+
+// close marks the join closed and cancels its in-flight plugin completion provider call.
+func (j *completionMergeJoin) close() {
+	if j == nil {
+		return
+	}
+	j.closed = true
+	if j.cancelProvider != nil {
+		j.cancelProvider()
+		j.cancelProvider = nil
+	}
 }
 
 // completionMergeSide is one source's answer. A side that failed or went stale settles with no

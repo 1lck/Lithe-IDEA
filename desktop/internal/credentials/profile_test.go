@@ -81,15 +81,6 @@ func TestProfileStoreKeepsSecretsInsideTheProfile(t *testing.T) {
 	}
 }
 
-// A preview imports nothing from an older client: the store it gets has no legacy source that
-// would read the machine's keychain.
-func TestProfileStoreHasNoLegacySource(t *testing.T) {
-	t.Setenv(sandboxprofile.EnvironmentVariable, t.TempDir())
-	if Default().CanImport() {
-		t.Fatal("a preview store offered to import another client's secrets")
-	}
-}
-
 // profileDirectoryOf names the profile a store would use; the profile directory itself is the
 // sandbox home, of which the credentials are one directory.
 func profileDirectoryOf(t *testing.T, home string) string {

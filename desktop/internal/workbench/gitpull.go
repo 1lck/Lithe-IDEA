@@ -126,7 +126,7 @@ func (a *App) pullRepos(p *project) []pullRepo {
 // dialog starts on that repository, with the branch it tracks picked.
 func (a *App) openPullDialog(p *project) {
 	s := &p.log.sync
-	if s.busy || !p.hasRepository() {
+	if !p.hasRepository() {
 		return
 	}
 	repos := a.pullRepos(p)
@@ -192,27 +192,23 @@ func (a *App) openPullDialog(p *project) {
 func (a *App) submitPull(p *project) {
 	s := &p.log.sync
 	pk, ok := a.kernel.(pullKernel)
-	if !ok || s.busy {
+	if !ok || s.dialog != syncDialogPull {
 		return
 	}
 	repo, source, strategy, ok := s.pull.selection()
-	if !ok {
+	if !ok || a.syncPulling(p, repo.root, source.ShortName) {
 		return
 	}
 	remoteName := ""
 	if remotes := s.pull.pickedRemotes(); s.pull.remote >= 0 && s.pull.remote < len(remotes) {
 		remoteName = remotes[s.pull.remote].Name
 	}
-	s.dialog = syncDialogNone
+	s.closeDialog()
 	a.performed("git.pull.dialog", surfaceButton)
 	t := a.text.Sync
 	snapshot := a.prepareHistorySnapshot(p)
 	a.runSyncAt(p, repo.root, "git_pull", t.Updating(source.ShortName), t.UpdateFailed,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
-			if err := kernel.GitFetch(ctx, root, pullFetchOptions(remoteName)); err != nil {
-				return nil, err
-			}
-			snapshot.take(ctx, "beforeVcsUpdate", nil, pullSnapshot(root, source.FullName))
-			return func(a *App) { a.notifySuccess(t.Updated(source.ShortName)) }, pk.GitPullFrom(ctx, root, source, strategy)
+			return a.executeExplicitPull(ctx, kernel, pk, root, remoteName, source, strategy, snapshot)
 		})
 }

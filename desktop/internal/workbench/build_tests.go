@@ -41,6 +41,10 @@ type buildDiscoveredTests struct {
 	// generation rejects a discovery a reload replaced.
 	generation uint64
 	cancel     context.CancelFunc
+	// ambiguousCase and ambiguousSuite record identifiers seen under two or more
+	// project paths so unqualified test reports never paint the wrong project.
+	ambiguousCase  map[testNameKey]bool
+	ambiguousSuite map[string]bool
 }
 
 // discoveredTestsOf is the discovery state of instance, created empty the first time.
@@ -68,6 +72,9 @@ func (p *project) discoveredTestsView(instance *buildInstance) buildDiscoveredTe
 // revokeBuildTests forgets the tests the instance discovered: a reloaded model or a saved
 // source file can rename, add or remove them, and a selector Core no longer recognizes would
 // only fail when run. Cancel an in-flight discovery and discard its result by generation.
+// It intentionally retains p.build.testOutcomes so merged status icons survive rediscovery;
+// full detection replacement and plugin unload clear outcomes via revokeAllBuildTests and
+// revokePluginBuildTests.
 func (p *project) revokeBuildTests(instanceID string) {
 	if tests := p.build.discovered[instanceID]; tests != nil {
 		tests.generation++
@@ -78,12 +85,13 @@ func (p *project) revokeBuildTests(instanceID string) {
 	}
 }
 
-// revokeAllBuildTests forgets every discovered list, for a detection that replaced the
-// instances.
+// revokeAllBuildTests forgets every discovered list and merged outcome history,
+// for a detection that replaced the instances.
 func (p *project) revokeAllBuildTests() {
 	for id := range p.build.discovered {
 		p.revokeBuildTests(id)
 	}
+	p.clearAllBuildTestOutcomes()
 }
 
 func (p *project) revokePluginBuildTests(pluginID string) {
@@ -92,6 +100,50 @@ func (p *project) revokePluginBuildTests(pluginID string) {
 			p.revokeBuildTests(id)
 		}
 	}
+	p.clearPluginBuildTestOutcomes(pluginID)
+}
+
+func setDiscoveredTests(target *buildDiscoveredTests, list []core.BuildDiscoveredTest) {
+	target.tests = list
+	target.ambiguousCase, target.ambiguousSuite = indexDiscoveredAmbiguity(list)
+}
+
+func indexDiscoveredAmbiguity(tests []core.BuildDiscoveredTest) (map[testNameKey]bool, map[string]bool) {
+	if len(tests) == 0 {
+		return nil, nil
+	}
+	caseProj := make(map[testNameKey]string, len(tests))
+	suiteProj := make(map[string]string, len(tests))
+	var ambiguousCase map[testNameKey]bool
+	var ambiguousSuite map[string]bool
+	for _, tc := range tests {
+		projectPath := ""
+		if tc.Project != nil {
+			projectPath = tc.Project.Path
+		}
+		if tc.Suite != "" {
+			if first, seen := suiteProj[tc.Suite]; !seen {
+				suiteProj[tc.Suite] = projectPath
+			} else if first != projectPath {
+				if ambiguousSuite == nil {
+					ambiguousSuite = map[string]bool{}
+				}
+				ambiguousSuite[tc.Suite] = true
+			}
+		}
+		if tc.Case != "" {
+			key := testNameKey{tc.Suite, tc.Case}
+			if first, seen := caseProj[key]; !seen {
+				caseProj[key] = projectPath
+			} else if first != projectPath {
+				if ambiguousCase == nil {
+					ambiguousCase = map[testNameKey]bool{}
+				}
+				ambiguousCase[key] = true
+			}
+		}
+	}
+	return ambiguousCase, ambiguousSuite
 }
 
 // buildTestDeclares reports whether the instance declares the test scope.
@@ -201,10 +253,12 @@ func (a *App) startBuildTests(p *project, selection testSelection) {
 
 // discoverBuildTests runs the instance's declared discovery off the window thread.
 func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bool) {
-	kernel, ok := a.kernel.(buildTestDiscoveryKernel)
+	coreKernel := a.kernel
+	kernel, ok := coreKernel.(buildTestDiscoveryKernel)
 	if !ok || instance.System.Test == nil || !instance.System.Test.Discovery {
 		return
 	}
+	messages := a.text.Build
 	tests := p.discoveredTestsOf(instance)
 	if tests.loading {
 		return
@@ -213,6 +267,7 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 	tests.generation++
 	generation := tests.generation
 	captured := *instance
+	inputCapture := p.captureBuildModelInputs(captured)
 	lifetime, cancel := context.WithCancel(p.ctx)
 	tests.cancel = cancel
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
@@ -225,34 +280,58 @@ func (a *App) discoverBuildTests(p *project, instance *buildInstance, refresh bo
 			// log-exempt: 用户取消：发现请求在后台执行前已因实例失效撤销。
 			return nil
 		}
-		discovery, err := a.buildTestDiscovery(ctx, p, captured, kernel, refresh)
+		boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+		if bindErr != nil {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试发现请求。
+			return func(a *App) {
+				if tests.generation != generation {
+					return
+				}
+				tests.loading = false
+				tests.cancel = nil
+			}
+		}
+		defer releaseInputs()
+		discovery, err := a.buildTestDiscoveryWithInputs(boundCtx, p, captured, coreKernel, kernel, messages, refresh, inputCapture)
 		return func(a *App) {
 			if tests.generation != generation {
 				return
 			}
 			tests.loading = false
 			tests.cancel = nil
+			if errors.Is(err, errBuildModelInputsRevoked) || !inputCapture.isCurrent() {
+				// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试发现结果。
+				return
+			}
 			if err != nil {
 				a.operationFailed("build_test_discovery", err)
 				tests.failed = err.Error()
 				return
 			}
 			tests.loaded = true
-			tests.tests = discovery.Tests
+			setDiscoveredTests(tests, discovery.Tests)
 		}
 	})
 }
 
 // buildTestDiscovery plans, executes and decodes a discovery request.
-func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance buildInstance, kernel buildTestDiscoveryKernel, refresh bool) (core.BuildTestDiscovery, error) {
-	if instance.System.Test.DiscoveryCommand {
-		return a.commandTestDiscovery(ctx, p, instance, kernel)
-	}
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, refresh bool) (core.BuildTestDiscovery, error) {
+	return a.buildTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, refresh, buildModelInputCapture{})
+}
+
+func (a *App) buildTestDiscoveryWithInputs(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, refresh bool, inputCapture buildModelInputCapture) (core.BuildTestDiscovery, error) {
+	modelInputs, err := resolveBuildModelInputs(ctx, execKernel, inputCapture)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
-	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root, Refresh: refresh, ProjectCodeAllowed: p.trust.allowed()}
+	if instance.System.Test.DiscoveryCommand {
+		return a.commandTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, modelInputs)
+	}
+	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
+	if err != nil {
+		return core.BuildTestDiscovery{}, err
+	}
+	request := core.BuildPlanRequest{Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root, Refresh: refresh, ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed()}
 	if execution.Executable != "" {
 		request.Tool = &core.BuildTool{Executable: execution.Executable, Environment: execution.Environment}
 	}
@@ -261,9 +340,9 @@ func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance build
 		return core.BuildTestDiscovery{}, err
 	}
 	if plan.Provider == nil {
-		return core.BuildTestDiscovery{}, errors.New(a.text.Build.CommandUnsupported)
+		return core.BuildTestDiscovery{}, errors.New(messages.CommandUnsupported)
 	}
-	client, err := a.buildProvider(ctx, p, instance)
+	client, err := a.buildProvider(ctx, execKernel, p, instance)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
@@ -271,19 +350,36 @@ func (a *App) buildTestDiscovery(ctx context.Context, p *project, instance build
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
+	stopCancel := attachBuildProviderCancel(ctx, a, p, client, operation)
+	defer stopCancel()
 	result, err := operation.Wait(ctx)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
 	}
-	return kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
-		Root:    instance.Root,
-		Options: instance.Options,
-		Result:  result,
+	if !inputCapture.isCurrent() {
+		return core.BuildTestDiscovery{}, errBuildModelInputsRevoked
+	}
+	discovery, err := kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
+		Root:        instance.Root,
+		Options:     instance.Options,
+		Result:      result,
+		ModelInputs: modelInputs,
 	})
+	if err != nil {
+		return core.BuildTestDiscovery{}, err
+	}
+	if !inputCapture.isCurrent() {
+		return core.BuildTestDiscovery{}, errBuildModelInputsRevoked
+	}
+	return discovery, nil
 }
 
 // commandTestDiscovery runs the plan in the workspace and owns the report until Core decodes it.
-func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance buildInstance, kernel buildTestDiscoveryKernel) (core.BuildTestDiscovery, error) {
+func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages) (core.BuildTestDiscovery, error) {
+	return a.commandTestDiscoveryWithInputs(ctx, p, instance, execKernel, kernel, messages, nil)
+}
+
+func (a *App) commandTestDiscoveryWithInputs(ctx context.Context, p *project, instance buildInstance, execKernel Kernel, kernel buildTestDiscoveryKernel, messages i18n.BuildMessages, modelInputs json.RawMessage) (core.BuildTestDiscovery, error) {
 	ctx, finish, err := a.pluginDiscoveryLaunches.begin(ctx, instance.PluginID)
 	if err != nil {
 		return core.BuildTestDiscovery{}, err
@@ -313,15 +409,15 @@ func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance bui
 	plan, err := kernel.PlanBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildPlanRequest{
 		Root: instance.Root, Options: instance.Options, WorkspaceRoot: p.root,
 		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state, OutputFile: outputFile,
-		ProjectCodeAllowed: p.trust.allowed(),
+		ModelInputs: modelInputs, ProjectCodeAllowed: p.trust.allowed(),
 	})
 	if err != nil {
 		return fail(core.StagePlan, err)
 	}
 	if plan.Provider != nil || plan.Output != "outputFile" || plan.Decoder != "litheTestDiscovery" {
-		return fail(core.StagePlan, errors.New(a.text.Build.CommandUnsupported))
+		return fail(core.StagePlan, errors.New(messages.CommandUnsupported))
 	}
-	execution, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+	execution, err := a.resolveBuildExecutableWithTools(ctx, execKernel, p, instance, messages, nil)
 	if err != nil {
 		return fail(core.StageResolve, err)
 	}
@@ -335,7 +431,7 @@ func (a *App) commandTestDiscovery(ctx context.Context, p *project, instance bui
 	}
 	result, err := kernel.DecodeBuildTestDiscovery(ctx, instance.Manifest, instance.BuildSystemID, core.BuildDecodeTestDiscoveryRequest{
 		Root: instance.Root, Options: instance.Options, OutputFile: outputFile,
-		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state,
+		PluginDirectory: instance.PackageDirectory, WorkspaceStateDirectory: state, ModelInputs: modelInputs,
 	})
 	a.plugins.EndAttempt(ctx, attempt, core.StageDecode, err)
 	return result, err
@@ -454,12 +550,22 @@ func (a *App) buildTestRow(row ui.ListRow, p *project, instance *buildInstance, 
 	element := a.buildTreeRowElement(row, spec)
 	ui.Part("arrow")
 	ui.Row().Size(treelist.Disclosure, treelist.Icon).Shrink(0)
-	ui.Icon(icons.CircleCheck).Size(14, 14).Shrink(0).Color(a.colors.Subtle)
+	icon, tint := icons.CircleCheck, a.colors.Subtle
+	if spec.test != nil {
+		if status, ok := p.discoveredTestOutcome(instance, *spec.test); ok {
+			icon, tint = a.testStatusMark(status)
+		}
+	}
+	ui.Icon(icon).Size(14, 14).Shrink(0).Color(tint)
 	ui.Text(spec.label).FontSize(treeFontSize).Color(treelist.Text(a.colors.Dark)).Ellipsis().Shrink(1).MinWidth(0)
 	if spec.detail != "" {
 		ui.Text(spec.detail).FontSize(treeFontSize - 1).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 	}
 	ui.Spacer()
+	if spec.test == nil {
+		a.buildTestsMenu(element, p, instance)
+		return
+	}
 	test := *spec.test
 	label := i18n.Shared(a.language(), "native.runTests")
 	ui.Part("run")

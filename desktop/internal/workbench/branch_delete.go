@@ -140,6 +140,10 @@ func (a *App) confirmDelete(p *project) {
 	}
 	kernel := a.kernel
 	updatesProject := root == p.git.repositoryRoot(p.root)
+	trackDelete := a.store != nil && !p.standalone && p.remote == nil && updatesProject
+	prefs, projectRoot, now := a.store, p.root, a.now()
+	orgKey := branchOrgRepoKey(p, root)
+	orgSeq := nextBranchOrgSeq()
 	results := make([]branchDeletion, len(branches))
 	a.background(p, timeout, func(ctx context.Context) func(*App) {
 		if remote {
@@ -154,6 +158,24 @@ func (a *App) confirmDelete(p *project) {
 				results[i] = deleteOneBranch(ctx, kernel, root, r)
 			}
 		}
+		var deletedLocal, deletedFullNames []string
+		for _, res := range results {
+			if res.err == nil {
+				if res.branch.Kind == "local" && res.branch.ShortName != "" {
+					deletedLocal = append(deletedLocal, res.branch.ShortName)
+				}
+				if res.branch.FullName != "" {
+					deletedFullNames = append(deletedFullNames, res.branch.FullName)
+				}
+			}
+		}
+		var delLoadErr, delSaveErr, orgLoadErr, orgSaveErr error
+		if trackDelete && len(deletedLocal) > 0 {
+			delLoadErr, delSaveErr = deleteBranchContexts(ctx, prefs, projectRoot, deletedLocal)
+		}
+		if prefs != nil && orgKey != "" && len(deletedFullNames) > 0 {
+			orgLoadErr, orgSaveErr = pruneBranchOrganizationFavorites(ctx, prefs, orgKey, deletedFullNames, now, orgSeq)
+		}
 		var status core.GitStatus
 		var refreshErr error
 		var generation uint64
@@ -163,6 +185,9 @@ func (a *App) confirmDelete(p *project) {
 			status, refreshErr = kernel.GitStatus(core.WithQueryCategory(core.AutomaticRefresh(ctx), core.GitQueryReload), root)
 		}
 		return func(a *App) {
+			a.logBranchContextErrors(delLoadErr, delSaveErr, nil)
+			a.logBranchOrgErrors(orgLoadErr, orgSaveErr)
+			a.applyBranchFavoritesPruned(p, root, deletedFullNames)
 			for _, d := range results {
 				if d.err != nil {
 					a.operationFailed("git_branch_delete", d.err)

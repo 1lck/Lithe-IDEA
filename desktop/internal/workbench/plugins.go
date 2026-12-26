@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
@@ -36,12 +37,29 @@ func (a *App) refreshPluginState() {
 	if a.plugins == nil {
 		return
 	}
+	state := a.settingsSaveState()
+	a.pluginFactsRequest++
+	request := a.pluginFactsRequest
+	a.pluginExecutionRevision = state.pluginExecutionRevision.Load()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
-		err = errors.Join(err, factsErr)
+		executions, executionErr := a.plugins.NativeExecutions(ctx, entries)
+		for i := range facts {
+			facts[i].Execution = executions[facts[i].ID]
+		}
+		defaultExecution, defaultExecutionErr := a.plugins.DefaultNativeExecution()
+		trusted, trustErr := a.plugins.NativeTrustedPlugins()
+		err = errors.Join(err, factsErr, executionErr, defaultExecutionErr, trustErr)
 		return func(a *App) {
+			if request != a.pluginFactsRequest || a.pluginExecutionRevision != state.pluginExecutionRevision.Load() {
+				return
+			}
 			a.pluginFacts.Store(&facts)
+			if defaultExecutionErr == nil {
+				a.pluginDefaultExecution.Store(&defaultExecution)
+			}
+			a.storeNativeTrust(trusted)
 			if err != nil {
 				a.backgroundFailed("plugin_list", err)
 				if entries == nil {
@@ -62,24 +80,187 @@ func (a *App) refreshPluginState() {
 				// An open New Project window lists the generators again, and the open project
 				// reads the debug adapters the changed plugins declare.
 				a.newProject.revision++
+				if previous != nil {
+					a.refreshTerminalPlugins()
+				}
 				a.invalidateDebugAdapters(a.project)
 			}
 			a.pluginState.Store(&states)
-			if changed && a.settingsWindow != nil {
-				a.settingsWindow.PluginRegistryChanged()
+			if a.settingsWindow != nil {
+				if changed {
+					a.settingsWindow.PluginRegistryChanged()
+				} else {
+					a.settingsWindow.Invalidate() // the facts may have changed
+				}
 			}
 		}
 	})
 }
 
+// storeNativeTrust replaces the remembered native-trust set the plugin page reads.
+func (a *App) storeNativeTrust(ids []string) {
+	set := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+	a.pluginNativeTrust.Store(&set)
+}
+
+// nativeTrusted reports from memory whether the user granted id an always-trust
+// grant for its native views. It is read while the settings window paints.
+func (a *App) nativeTrusted(id string) bool {
+	set := a.pluginNativeTrust.Load()
+	if set == nil {
+		return false
+	}
+	_, ok := (*set)[id]
+	return ok
+}
+
+// nativeTrustPersisted refreshes the remembered native-trust set after an always-trust
+// grant was written, so an open plugin page shows the revoke entry. It runs on a worker.
+func (a *App) nativeTrustPersisted() {
+	if a.plugins == nil {
+		return
+	}
+	trusted, err := a.plugins.NativeTrustedPlugins()
+	a.post(func(a *App) {
+		if err != nil {
+			a.backgroundFailed("plugin_native_trust", err)
+			return
+		}
+		a.storeNativeTrust(trusted)
+		if a.settingsWindow != nil {
+			a.settingsWindow.Invalidate()
+		}
+	})
+}
+
+// revokeNativeTrust forgets the user's always-trust grant for id's native views,
+// so the plugin's next native view asks again, and repaints the plugin page.
+func (a *App) revokeNativeTrust(id string) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
+		err := a.plugins.RevokeNativeTrust(id)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_trust", err)
+				return
+			}
+			set := make(map[string]struct{})
+			if current := a.pluginNativeTrust.Load(); current != nil {
+				for trusted := range *current {
+					if trusted != id {
+						set[trusted] = struct{}{}
+					}
+				}
+			}
+			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
+			}
+		}
+	})
+}
+
+// defaultNativeExecution reports from memory the global default run mode for native plugins.
+// It is read while the settings window paints.
+func (a *App) defaultNativeExecution() core.NativeExecutionMode {
+	if mode := a.pluginDefaultExecution.Load(); mode != nil && *mode != "" {
+		return *mode
+	}
+	return core.NativeExecutionAuto
+}
+
+// The plugin service owns these preferences in separate files. Each open
+// list asks Core for the effective modes again after a write, even if the
+// window that made the choice closed while saving it.
+func (state *editorPreferencesPublication) publishPluginExecutionChange() {
+	state.pluginExecutionRevision.Add(1)
+	state.invalidate()
+}
+
+func (a *App) setDefaultNativeExecution(mode core.NativeExecutionMode) {
+	a.saveNativeExecution(func() error { return a.plugins.SetDefaultNativeExecution(mode) })
+}
+
+func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
+	a.saveNativeExecution(func() error { return a.plugins.SetNativeExecution(id, mode) })
+}
+
+func (a *App) saveNativeExecution(save func() error) {
+	if a.plugins == nil {
+		return
+	}
+	state := a.settingsSaveState()
+	// Reserve the write in submission order across windows. Only background
+	// workers wait for a previous write, including after a failed save.
+	done := make(chan struct{})
+	state.Lock()
+	previous := state.pluginExecutionTail
+	state.pluginExecutionTail = done
+	state.Unlock()
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		err := save()
+		// Choosing in-process can persist the mode before clearing crash
+		// history fails. Reload the persisted choice on either outcome.
+		state.publishPluginExecutionChange()
+		if err != nil {
+			return func(a *App) { a.operationFailed("plugin_native_execution", err) }
+		}
+		return nil
+	})
+}
+
+// resumeNative lets a plugin's native code run again that was paused because it crashed Lithe
+// repeatedly.
+func (a *App) resumeNative(id string) {
+	if a.plugins == nil {
+		return
+	}
+	a.performed(actionResumeNative, surfaceButton)
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.ResumeNative(id)
+		return func(a *App) { a.nativeResumed(err) }
+	})
+}
+
+const actionResumeNative = "plugin.native.resume"
+
+func (a *App) nativeResumed(err error) {
+	if err != nil {
+		a.operationFailed("plugin_native_resume", err)
+		return
+	}
+	a.settingsSaveState().publishPluginExecutionChange()
+}
+
 // installPlugin queues download, preparation and review for the settings window.
 func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswindow.PluginInstallFeedback) {
 	availability := plugin.Availability
+	if plugin.Bundled {
+		a.performed("plugin.install.marketplace", surfaceButton)
+		a.preparePluginInstall(feedback, func(ctx context.Context) (plugininstall.Plan, error) {
+			ctx, cancel := context.WithTimeout(ctx, pluginPrepareTimeout)
+			defer cancel()
+			if feedback.Preparing != nil {
+				feedback.Preparing()
+			}
+			return a.plugins.PrepareBundledRestore(ctx, plugin.ID, availability.Version)
+		})
+		return
+	}
 	if a.pluginDownloads == nil {
 		a.pluginDownloads = marketplace.NewArchiveSession(nil)
 	}
 	downloads := a.pluginDownloads
-	if feedback.ReuseInstalledApproval {
+	if feedback.Batch {
 		a.performed("plugin.update.all", surfaceButton)
 	} else {
 		a.performed("plugin.install.marketplace", surfaceButton)
@@ -122,7 +303,10 @@ func (a *App) installPlugin(plugin core.MarketplacePlugin, feedback settingswind
 		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			a.recordPluginInstallCleanup(ctx, downloads.Forget(archive))
 		}
-		if err == nil && feedback.ReuseInstalledApproval && !plan.Decision.Reuse {
+		if err == nil && feedback.ReuseInstalledApproval {
+			// An approval for a previously installed target version cannot grant
+			// permissions absent from the currently installed version.
+			plan.Decision = plugintrust.Decision{Reason: "the installed approval does not cover this update"}
 			currentPrev, currentFound, prevErr := a.installedMarketplaceApproval(ctx, plugin.ID)
 			if prevErr != nil && ctx.Err() == nil {
 				a.backgroundFailedIn(ctx, "plugin_update_approval", prevErr)
@@ -255,7 +439,7 @@ func (a *App) commitPluginInstall(ctx context.Context, plan plugininstall.Plan, 
 		}
 		// Always stop displaced plugins' programs even if a later transaction
 		// for plan.ID superseded this install callback; stopDisplaced checks
-		// displacement observations before acting and startPluginServer picks
+		// displacement observations before acting and startPluginServerExplicit picks
 		// whichever plugin currently owns each shared language.
 		a.stopDisplaced(displaced)
 		a.publishPluginLifecycleChange(plan.ID, ticket)
@@ -274,6 +458,10 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 			tab.invalidateBuild(tab.project)
 			tab.reloadPluginLanguages()
 		}
+		tab.refreshTerminalPlugins()
+		if tab.settingsWindow != nil {
+			tab.settingsWindow.PluginRegistryChanged()
+		}
 		tab.refreshPluginState()
 	}
 	if reload {
@@ -286,7 +474,7 @@ func (a *App) applyPluginLifecycleChange(reload bool) {
 				for _, d := range p.docs.list {
 					if !d.virtual && !d.scratch && d.languageID != "" && !languages[d.languageID] {
 						languages[d.languageID] = true
-						tab.requestPluginServer(d.languageID, true)
+						tab.requestPluginServer(d.languageID, true, false)
 					}
 				}
 			}
@@ -387,7 +575,7 @@ func (a *App) reloadPluginLanguages() {
 			l.finish()
 		}
 	}
-	agentTicket := a.agentConfigureTicket()
+	terminalTicket := a.terminalPlugins.ticket()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		if a.pluginReloadGeneration.Load() != generation {
 			return nil
@@ -459,18 +647,31 @@ func (a *App) reloadPluginLanguages() {
 			return nil
 		}
 		windows, windowsErr := snapshot.ToolWindows()
+		applicationWindows := snapshot.ApplicationWindows()
+		commitActions := snapshot.CommitActions()
+		inlineGenerators := snapshot.WorkspaceExporters("ai.generate", 1)
+		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
+			if icon.Path == "" {
+				return
+			}
+			if err := a.pluginIcons.Read(pluginID, directory, icon); err != nil {
+				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", pluginID, err))
+			}
+		}
 		for _, window := range windows {
 			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
 				return nil
 			}
-			if window.Icon.Path == "" {
-				continue
+			readIcon(window.PluginID, window.Package, window.Icon)
+		}
+		for _, action := range commitActions {
+			if ctx.Err() != nil || a.pluginReloadGeneration.Load() != generation {
+				return nil
 			}
-			if err := a.pluginIcons.Read(window.PluginID, window.Package, window.Icon); err != nil {
-				a.backgroundFailedIn(ctx, "plugin_icon", fmt.Errorf("%s: %w", window.PluginID, err))
-			}
+			readIcon(action.PluginID, action.Package, action.Icon)
 		}
 		commands, commandsErr := snapshot.ToolCommands()
+		terminalPlugins := snapshot.TerminalProviders()
 		vcsPlugins, vcsErr := snapshot.VcsPlugins()
 		a.pluginReloadMu.Lock()
 		stale := a.pluginReloadGeneration.Load() != generation
@@ -482,13 +683,14 @@ func (a *App) reloadPluginLanguages() {
 		if stale {
 			return nil
 		}
-		agentCatalog := a.configureAgents(ctx, snapshot, agentTicket)
 		return func(a *App) {
 			if a.pluginReloadGeneration.Load() != generation {
 				return
 			}
+			if sub := a.settingsSubscription; sub != nil {
+				sub.themes.SetPlugins(snapshot.Themes())
+			}
 			a.applyHiddenDirectories(hidden)
-			a.applyAgentCatalog(agentCatalog)
 			if p := a.project; p != nil && !p.everywhereSymbols.discovering {
 				p.everywhereSymbols.discoveryStarted = false
 				if a.everywhereView.open && everywhereShowsSymbols(p.everywhere.scope) {
@@ -499,6 +701,13 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_tool_commands", commandsErr)
 			}
 			a.pluginCommands = commands
+			a.pluginCommitActions = commitActions
+			a.inlineGenerators = inlineGenerators
+			a.publishInlineChoices()
+			a.invalidateSettingsWindow()
+			if snapshotErr == nil || len(terminalPlugins) > 0 {
+				a.showTerminalPlugins(terminalTicket, terminalPlugins)
+			}
 			shortcuts.SetPluginActions(pluginCommandActions(commands))
 			if loadErr != nil {
 				a.backgroundFailed("plugin_languages", loadErr)
@@ -513,6 +722,7 @@ func (a *App) reloadPluginLanguages() {
 				a.backgroundFailed("plugin_vcs_providers", vcsErr)
 			}
 			a.setPluginTools(windows, vcsWindows(vcsPlugins))
+			a.setPluginWindows(applicationWindows)
 			if !publishedEarly {
 				failed, _ := registry.SetPluginLanguages(languages)
 				failedCount = len(failed)
@@ -549,7 +759,9 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 			Version:     row.Entry.Installed.Version,
 			Permissions: summary.Permissions,
 			Settings:    summary.Settings,
+			Interfaces:  summary.Interfaces,
 			Path:        row.Entry.Installed.Path,
+			Unmet:       row.Entry.Unmet,
 		}
 		for _, capability := range summary.Capabilities {
 			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability(capability))
@@ -562,6 +774,10 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 				approvals = nil
 			} else if ok {
 				item.Source = string(record.Source)
+				if record.Source == plugintrust.Disk && service.MatchesBundledArchive(item.ID, item.Version, record.ArchiveSHA256) {
+					item.Source = settingswindow.PluginSourceBundled
+				}
+				item.Unreviewed = record.Source == plugintrust.Marketplace && record.MarketplaceIndexURL == marketplace.CommunityUnreviewedURL
 				item.ArchiveSHA256 = record.ArchiveSHA256
 				item.ContentDigest = record.ContentDigest
 				for _, program := range record.ApprovedPrograms {

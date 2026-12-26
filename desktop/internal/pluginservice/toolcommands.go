@@ -8,14 +8,16 @@ import (
 )
 
 // ToolCommand is one command a plugin declares under ui.commands. Core validated the
-// manifest at install; the command opens one of the same plugin's tool windows.
+// manifest at install; the command opens one of the same plugin's windows or runs an action.
 type ToolCommand struct {
 	PluginID string
 	ID       string
 	Title    string
 	// ToolWindowID is the plugin's tool window the command opens.
 	ToolWindowID string
-	Order        int
+	// WindowID is the plugin's window of the application the command opens (ui.windows).
+	WindowID string
+	Order    int
 	// Placements are the places the command is offered: commandPalette, toolbar or menu.
 	Placements []string
 }
@@ -33,7 +35,7 @@ func (snapshot InstalledSnapshot) ToolCommands() ([]ToolCommand, error) {
 	var commands []ToolCommand
 	for _, command := range snapshot.catalog.ToolCommands {
 		commands = append(commands, ToolCommand{
-			PluginID: command.PluginID, ID: command.ID, Title: command.Title, ToolWindowID: command.ToolWindowID,
+			PluginID: command.PluginID, ID: command.ID, Title: command.Title, ToolWindowID: command.ToolWindowID, WindowID: command.WindowID,
 			Order: command.Order, Placements: command.Placements,
 		})
 	}

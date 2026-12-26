@@ -138,6 +138,23 @@ func (v *View) CaretRect() (gfx.Rect, bool) {
 	return gfx.Rect{X: x, Y: y, Width: v.cellW, Height: v.lineH}, true
 }
 
+// SelectionBounds spans visible display rows, including soft wraps, in window coordinates.
+// Only the two ends are measured, independent of how many lines the selection covers.
+func (v *View) SelectionBounds() (gfx.Rect, bool) {
+	if !v.painted || v.lineH <= 0 || v.anchor == v.caret || v.dragging {
+		return gfx.Rect{}, false
+	}
+	start, end := v.Selection()
+	row := func(offset int) int {
+		l := v.ref(v.text.LineOf(offset))
+		return v.lineRow(l.line) + rowIndex(v.rowsOf(l), offset-l.start)
+	}
+	top := max(v.area.Y, v.area.Y+float32(row(start))*v.lineH-v.scroll)
+	bottom := min(v.area.Bottom(), v.area.Y+float32(row(end)+1)*v.lineH-v.scroll)
+	x, _ := v.caretPoint()
+	return gfx.Rect{X: x, Y: top, Height: bottom - top}, bottom > top
+}
+
 // ByteOffset resolves a zero-based LSP line and UTF-16 column against the live
 // text. A column past the line clamps to its end and a column inside a surrogate
 // pair snaps to the start of that rune, which is the position LSP itself names.

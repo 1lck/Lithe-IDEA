@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
@@ -34,6 +34,36 @@ type Progress struct {
 	Message    string
 	Percentage *int
 	Output     string
+}
+
+// VcsExecutionMethod is the JSON-RPC notification method a VCS provider sends
+// for each command its handler ran. Core forwards it as a session log event.
+const VcsExecutionMethod = "lithe/vcs/execution"
+
+const (
+	vcsExecutionMaxDetailBytes = 64 * 1024
+	vcsExecutionMaxCommandArgs = 256
+	vcsExecutionMaxArgBytes    = 4 * 1024
+	vcsExecutionMaxStderrBytes = 16 * 1024
+)
+
+// VcsExecution is one decoded lithe/vcs/execution notification from a VCS provider.
+type VcsExecution struct {
+	Command              []string `json:"command"`
+	ExitCode             *int     `json:"exitCode"`
+	DurationMilliseconds int64    `json:"durationMilliseconds"`
+	Stderr               string   `json:"stderr"`
+}
+
+// ClientOption configures a Client before its event loop begins.
+type ClientOption func(*Client)
+
+// WithVcsExecution registers fn to receive validated lithe/vcs/execution
+// notifications (or a non-nil decode error) from a negotiated VCS provider session.
+func WithVcsExecution(fn func(VcsExecution, error)) ClientOption {
+	return func(c *Client) {
+		c.onVcsExecution = fn
+	}
 }
 
 // Operation is one outstanding build-provider request. Its events arrive in
@@ -150,38 +180,17 @@ type Client struct {
 	closed  bool
 	// vcs and capabilities are what a VCS provider negotiated, recorded from
 	// Core's vcsProvider event before the session turned ready.
-	vcs          string
-	capabilities map[string]int
+	vcs            string
+	capabilities   map[string]int
+	onVcsExecution func(VcsExecution, error)
 
 	ctx    context.Context
 	cancel context.CancelFunc
 }
 
-// Start launches the provider Core planned for one build system or VCS and
-// waits for its initialize handshake. A request without a role starts a build
-// provider. The caller must run this away from the window thread. Close owns
-// the process and must be called when the workspace closes.
-func Start(ctx context.Context, runner *pluginbackend.Runner, request pluginbackend.StartRequest) (*Client, error) {
-	client, err := Launch(ctx, runner, request)
-	if err != nil {
-		return nil, err
-	}
-	if err := client.WaitReady(ctx); err != nil {
-		// The session may have started but never negotiated the protocol. Stop
-		// it instead of leaving an unusable process behind.
-		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if stopErr := client.Close(stopCtx); stopErr != nil {
-			return nil, errors.Join(err, stopErr)
-		}
-		return nil, err
-	}
-	return client, nil
-}
-
 // Launch gives the caller ownership immediately. The caller must wait for
 // readiness and dispose the session even if initialization fails.
-func Launch(ctx context.Context, runner *pluginbackend.Runner, request pluginbackend.StartRequest) (*Client, error) {
+func Launch(ctx context.Context, runner *pluginbackend.Runner, request pluginbackend.StartRequest, options ...ClientOption) (*Client, error) {
 	if runner == nil {
 		return nil, errors.New("buildprovider: no runner")
 	}
@@ -192,7 +201,7 @@ func Launch(ctx context.Context, runner *pluginbackend.Runner, request pluginbac
 	if err != nil {
 		return nil, err
 	}
-	client := newClient(runner, session)
+	client := newClient(runner, session, options...)
 	client.ctx, client.cancel = context.WithCancel(context.Background())
 	go client.serve()
 	return client, nil
@@ -202,8 +211,8 @@ func Launch(ctx context.Context, runner *pluginbackend.Runner, request pluginbac
 // language server of the same plugin. The owner must call Observe with every
 // event that session produces. Close detaches this client; it never stops the
 // shared session.
-func Attach(runner *pluginbackend.Runner, session pluginbackend.Session, ready bool) *Client {
-	client := newClient(runner, session)
+func Attach(runner *pluginbackend.Runner, session pluginbackend.Session, ready bool, options ...ClientOption) *Client {
+	client := newClient(runner, session, options...)
 	client.shared = true
 	if ready {
 		client.markReady()
@@ -217,8 +226,8 @@ func (c *Client) markReady() {
 	c.readyOnce.Do(func() { close(c.ready) })
 }
 
-func newClient(runner *pluginbackend.Runner, session pluginbackend.Session) *Client {
-	return &Client{
+func newClient(runner *pluginbackend.Runner, session pluginbackend.Session, options ...ClientOption) *Client {
+	client := &Client{
 		runner:  runner,
 		session: session,
 		ready:   make(chan struct{}),
@@ -226,6 +235,12 @@ func newClient(runner *pluginbackend.Runner, session pluginbackend.Session) *Cli
 		dispose: make(chan struct{}, 1),
 		pending: make(map[string]*Operation),
 	}
+	for _, option := range options {
+		if option != nil {
+			option(client)
+		}
+	}
+	return client
 }
 
 // Session is the identity Core assigned to the provider.
@@ -252,6 +267,13 @@ func (c *Client) WaitReady(ctx context.Context) error {
 	}
 	select {
 	case <-c.ready:
+		// Ready remains closed when the provider subsequently exits. Both
+		// branches of the select must return the recorded terminal failure.
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.closed {
+			return c.endedLocked()
+		}
 		return nil
 	case <-c.done:
 		return c.ended()
@@ -271,7 +293,7 @@ func (c *Client) Execute(ctx context.Context, method string, params json.RawMess
 
 // VcsProvider is the VCS and capabilities the provider negotiated; ok is false
 // when it negotiated none. Core announces them before the session turns ready,
-// so they are known once Start returns.
+// so they are known once WaitReady succeeds.
 func (c *Client) VcsProvider() (vcs string, capabilities map[string]int, ok bool) {
 	if c == nil {
 		return "", nil, false
@@ -390,7 +412,9 @@ func (c *Client) Close(ctx context.Context) error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
 		c.closed = true
-		c.closeErr = ErrClosed
+		if c.closeErr == nil {
+			c.closeErr = ErrClosed
+		}
 		c.mu.Unlock()
 		if c.cancel != nil {
 			c.cancel()
@@ -434,9 +458,13 @@ func (c *Client) end(err error) {
 }
 
 func (c *Client) observe(event core.BackendEvent) {
-	if event.Type == "exit" {
-		c.failAll(ErrClosed)
-		c.end(ErrClosed)
+	if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
+		terminalErr := ErrClosed
+		if event.State == "failed" && len(event.Error) != 0 && string(event.Error) != "null" {
+			terminalErr = providerError(event.Error)
+		}
+		c.failAll(terminalErr)
+		c.end(terminalErr)
 		return
 	}
 	if event.Type == "stateChanged" && event.State == "ready" {
@@ -452,6 +480,17 @@ func (c *Client) observe(event core.BackendEvent) {
 			c.mu.Lock()
 			c.vcs, c.capabilities = negotiated.Vcs, negotiated.Capabilities
 			c.mu.Unlock()
+		}
+		return
+	}
+	if event.Type == "log" && event.Message == VcsExecutionMethod {
+		c.mu.Lock()
+		negotiated := c.vcs != "" && !c.closed
+		onExec := c.onVcsExecution
+		c.mu.Unlock()
+		if negotiated && onExec != nil {
+			exec, err := parseVcsExecution(event.Detail)
+			onExec(exec, err)
 		}
 		return
 	}
@@ -509,7 +548,9 @@ func (c *Client) forget(id string) {
 func (c *Client) failAll(err error) {
 	c.mu.Lock()
 	c.closed = true
-	c.closeErr = err
+	if c.closeErr == nil {
+		c.closeErr = err
+	}
 	pending := c.pending
 	c.pending = make(map[string]*Operation)
 	c.mu.Unlock()
@@ -521,6 +562,10 @@ func (c *Client) failAll(err error) {
 func (c *Client) ended() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.endedLocked()
+}
+
+func (c *Client) endedLocked() error {
 	if c.closeErr != nil {
 		return c.closeErr
 	}
@@ -581,3 +626,47 @@ func providerMessage(underlying string) string {
 }
 
 var nextOperation atomic.Uint64
+
+func parseVcsExecution(detail string) (VcsExecution, error) {
+	if detail == "" {
+		return VcsExecution{}, errors.New("buildprovider: empty vcs execution detail")
+	}
+	if len(detail) > vcsExecutionMaxDetailBytes {
+		return VcsExecution{}, errors.New("buildprovider: vcs execution detail exceeds size limit")
+	}
+	var exec VcsExecution
+	if err := json.Unmarshal([]byte(detail), &exec); err != nil {
+		return VcsExecution{}, errors.New("buildprovider: invalid vcs execution detail")
+	}
+	if len(exec.Command) == 0 || strings.TrimSpace(exec.Command[0]) == "" {
+		return VcsExecution{}, errors.New("buildprovider: vcs execution missing command")
+	}
+	if len(exec.Command) > vcsExecutionMaxCommandArgs {
+		exec.Command = exec.Command[:vcsExecutionMaxCommandArgs]
+	}
+	command := make([]string, len(exec.Command))
+	for i, arg := range exec.Command {
+		command[i] = truncateUTF8Bytes(arg, vcsExecutionMaxArgBytes)
+	}
+	exec.Command = command
+	if exec.ExitCode != nil {
+		code := *exec.ExitCode
+		exec.ExitCode = &code
+	}
+	if exec.DurationMilliseconds < 0 {
+		exec.DurationMilliseconds = 0
+	}
+	exec.Stderr = truncateUTF8Bytes(exec.Stderr, vcsExecutionMaxStderrBytes)
+	return exec, nil
+}
+
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}

@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"slices"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/ui"
 )
@@ -28,7 +26,7 @@ func (a *App) inlineEditView(p *project) {
 					scope = i18n.Shared(a.language(), "desktop.ai.inlineEdit.editCurrentLine")
 				}
 				ui.Text(scope).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
-				a.inlineEditProviderPicker(s)
+				ui.Text(t.Provider + ": " + a.aiGenerationSettings().InlineEditPluginID)
 				ui.Part("instruction")
 				field := ui.TextField(&s.instruction, t.Instruction, t.Instruction).FillWidth().Disabled(s.running).AutoFocus()
 				if field.Submitted() && !s.running {
@@ -79,37 +77,5 @@ func (a *App) inlineEditView(p *project) {
 	})
 	if closed {
 		ui.After(a.closeInlineEdit)
-	}
-}
-
-// inlineEditChoices are the picker's rows: the AI settings' default, then each configuration.
-var inlineEditChoices = []string{"", "codex", "claude"}
-
-// inlineEditProviderPicker declares the provider choice of the next edit. The model is the one
-// the chosen configuration declares, as the commit message generation uses it.
-func (a *App) inlineEditProviderPicker(s *inlineEditState) {
-	t := a.text.AI.InlineEdit
-	selected := 0
-	for i, choice := range inlineEditChoices {
-		if choice == s.source {
-			selected = i
-		}
-	}
-	indices := make([]int, len(inlineEditChoices))
-	for i := range indices {
-		indices[i] = i
-	}
-	ui.Part("provider")
-	if ui.Select(&selected, indices, func(i int) string {
-		switch inlineEditChoices[i] {
-		case "codex":
-			return t.ProviderCodex
-		case "claude":
-			return t.ProviderClaude
-		}
-		return t.ProviderDefault
-	}).Label(t.Provider).Height(26).Disabled(s.running); selected != max(slices.Index(inlineEditChoices, s.source), 0) {
-		choice := inlineEditChoices[selected]
-		ui.After(func() { s.source = choice })
 	}
 }

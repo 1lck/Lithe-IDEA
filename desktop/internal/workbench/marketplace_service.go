@@ -11,6 +11,15 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
+// The marketplace uses Core's public request plans and the default HTTP transport.
+func marketplaceGitHubClient(kernel Kernel) *githubapi.Client {
+	planner, ok := kernel.(githubapi.Planner)
+	if !ok {
+		return nil
+	}
+	return githubapi.New(planner)
+}
+
 // pinnedMarketplace is the marketplace service of the reads a user waits on: the plugin page
 // and the automatic updates. It reads a GitHub-hosted index at the newest commit, which a
 // one-request anonymous lookup finds, so a release that has just reached the store shows at
@@ -18,13 +27,12 @@ import (
 // pinned read is logged and the canonical index read instead.
 func (a *App) pinnedMarketplace() *marketplace.Service {
 	service := marketplace.New(a.kernel, nil).WithMirror(a.marketplaceMirrorOptions())
-	client := a.githubAPI()
+	client := marketplaceGitHubClient(a.kernel)
 	if client == nil {
 		return service
 	}
 	return service.PinToLatestCommit(func(ctx context.Context, repository core.GitHubRepo, ref string) (string, error) {
-		// latestCommit needs no account: Core plans it without the token, so none is passed.
-		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "latestCommit", Repository: &repository, Ref: ref}, "")
+		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "latestCommit", Repository: &repository, Ref: ref})
 		if err != nil {
 			return "", err
 		}
@@ -59,7 +67,7 @@ func (a *App) pluginReleases(ctx context.Context, source settingswindow.PluginRe
 	kernel, ok := a.kernel.(interface {
 		GitHubParseRemote(ctx context.Context, remoteURL string) (core.GitHubRepo, error)
 	})
-	client := a.githubAPI()
+	client := marketplaceGitHubClient(a.kernel)
 	if !ok || client == nil {
 		return nil, false, nil
 	}
@@ -76,7 +84,7 @@ func (a *App) pluginReleases(ctx context.Context, source settingswindow.PluginRe
 	if source.Filtered {
 		request.TagPrefix = &source.TagPrefix
 	}
-	raw, err := client.Do(ctx, request, "")
+	raw, err := client.Do(ctx, request)
 	if err != nil {
 		return nil, true, err
 	}
