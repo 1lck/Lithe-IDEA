@@ -180,6 +180,51 @@
       "icon": "agent-manager/assets/icon.svg",
       "listing": "agent-manager/assets/listing.json",
       "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.markdown",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "markdown/dist/package",
+      "icon": "markdown/assets/icon.svg",
+      "listing": "markdown/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.markdown",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "markdown/dist/package",
+      "icon": "markdown/assets/icon.svg",
+      "listing": "markdown/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.markdown",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "markdown/dist/package",
+      "icon": "markdown/assets/icon.svg",
+      "listing": "markdown/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.markdown",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "markdown/dist/package",
+      "icon": "markdown/assets/icon.svg",
+      "listing": "markdown/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.markdown",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "markdown/dist/package",
+      "icon": "markdown/assets/icon.svg",
+      "listing": "markdown/assets/listing.json",
+      "target": "windows-amd64"
     }
   ]
 }
