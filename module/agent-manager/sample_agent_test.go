@@ -24,7 +24,7 @@ const (
 	agentTool     = "sample"
 	agentHome     = "LITHE_SAMPLE_AGENT_HOME"
 	cliArgument   = "sample-cli"
-	// cliHeld names the socket the CLI stays connected to for as long as it runs.
+	// cliHeld names the address the CLI stays connected to for as long as it runs.
 	cliHeld      = "LITHE_SAMPLE_CLI_HELD"
 	sessionTitle = "Fix the sample build"
 )
@@ -194,7 +194,7 @@ func readSample(params json.RawMessage, _ *lithe.Context) (any, error) {
 // and "cancel", and writes "say TEXT", "ask QUESTION", "done" and "cancelled", one a line. The
 // prompt "wait" leaves its turn running.
 func runSampleCLI() {
-	held, err := net.Dial("unix", os.Getenv(cliHeld))
+	held, err := net.Dial("tcp", os.Getenv(cliHeld))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
