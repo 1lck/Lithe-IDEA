@@ -15,225 +15,128 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-func intPtr(n int) *int { return &n }
+func TestLocalHistorySelectionCoreCompareSelection(t *testing.T) {
+	client := core.NewClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-func TestLocalHistorySelectionUnitDiffFilterAndEditPlan(t *testing.T) {
-	t.Run("filter-excludes-outside-changes-and-preserves-line-numbers", func(t *testing.T) {
-		compared := core.GitDiffFile{
-			Path:   "main.go",
-			Status: "M",
-			Lines: []core.GitDiffLine{
-				{LineType: "removed", Content: "top-old", OldLine: intPtr(1)},
-				{LineType: "added", Content: "top-new", NewLine: intPtr(1)},
-				{LineType: "context", Content: "keep-2", OldLine: intPtr(2), NewLine: intPtr(2)},
-				{LineType: "removed", Content: "mid-old", OldLine: intPtr(3)},
-				{LineType: "added", Content: "mid-new", NewLine: intPtr(3)},
-				{LineType: "context", Content: "keep-4", OldLine: intPtr(4), NewLine: intPtr(4)},
-				{LineType: "removed", Content: "bot-old", OldLine: intPtr(5)},
-				{LineType: "added", Content: "bot-new", NewLine: intPtr(5)},
-			},
-			Rows: []core.GitDiffRow{
-				{OldLine: intPtr(1), NewLine: intPtr(1), Left: "top-old", Right: "top-new", Kind: "changed"},
-				{OldLine: intPtr(2), NewLine: intPtr(2), Left: "keep-2", Kind: "context"},
-				{OldLine: intPtr(3), NewLine: intPtr(3), Left: "mid-old", Right: "mid-new", Kind: "changed", LeftChanges: [][2]int{{4, 7}}, RightChanges: [][2]int{{4, 7}}},
-				{OldLine: intPtr(4), NewLine: intPtr(4), Left: "keep-4", Kind: "context"},
-				{OldLine: intPtr(5), NewLine: intPtr(5), Left: "bot-old", Right: "bot-new", Kind: "changed"},
-			},
+	t.Run("excludes-outside-changes-and-preserves-line-numbers-and-highlights", func(t *testing.T) {
+		oldText := "top-old\nkeep-2\nmid-old\nkeep-4\nbot-old\n"
+		newText := "top-new\nkeep-2\nmid-new\nkeep-4\nbot-new\n"
+		got, err := client.CompareSelection(ctx, oldText, newText, 3, 4)
+		if err != nil {
+			t.Fatalf("CompareSelection failed: %v", err)
 		}
-
-		res := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 3, end: 4})
-		if res.file.Additions != 1 || res.file.Deletions != 1 {
-			t.Fatalf("filtered counts = +%d -%d, want +1 -1", res.file.Additions, res.file.Deletions)
+		if got.File.Additions != 1 || got.File.Deletions != 1 {
+			t.Fatalf("counts = +%d -%d, want +1 -1", got.File.Additions, got.File.Deletions)
 		}
-		if len(res.file.Lines) != 3 {
-			t.Fatalf("filtered lines = %+v, want 3 lines", res.file.Lines)
+		if len(got.File.Lines) != 3 {
+			t.Fatalf("lines = %+v, want 3 lines", got.File.Lines)
 		}
-		if res.file.Lines[0].OldLine == nil || *res.file.Lines[0].OldLine != 3 ||
-			res.file.Lines[1].NewLine == nil || *res.file.Lines[1].NewLine != 3 ||
-			res.file.Lines[2].NewLine == nil || *res.file.Lines[2].NewLine != 4 {
-			t.Fatalf("filtered line numbers = %+v", res.file.Lines)
+		if got.File.Lines[0].OldLine == nil || *got.File.Lines[0].OldLine != 3 ||
+			got.File.Lines[1].NewLine == nil || *got.File.Lines[1].NewLine != 3 ||
+			got.File.Lines[2].NewLine == nil || *got.File.Lines[2].NewLine != 4 {
+			t.Fatalf("line numbers = %+v", got.File.Lines)
 		}
-		if len(res.file.Rows) != 2 || len(res.file.Rows[0].LeftChanges) != 1 {
-			t.Fatalf("filtered rows = %+v, want 2 rows keeping word highlight", res.file.Rows)
+		if len(got.File.Rows) != 2 || len(got.File.Rows[0].LeftChanges) != 1 {
+			t.Fatalf("rows = %+v, want 2 rows keeping word highlight", got.File.Rows)
 		}
-		if !res.restore.valid || res.restore.startLine != 3 || res.restore.endLine != 4 {
-			t.Fatalf("restore range = %+v, want valid [3..4]", res.restore)
+		if !got.Restore.Valid || !got.Restore.Changed || got.Restore.StartLine != 3 || got.Restore.EndLine != 4 || got.Restore.Edit == nil {
+			t.Fatalf("restore = %+v, want valid changed [3..4] with edit", got.Restore)
 		}
-		if !slices.Equal(res.restore.restoreLines, []string{"mid-old", "keep-4"}) {
-			t.Fatalf("restoreLines = %v", res.restore.restoreLines)
-		}
-		if !slices.Equal(res.restore.expectedCurrentLines, []string{"mid-new", "keep-4"}) {
-			t.Fatalf("expectedCurrentLines = %v", res.restore.expectedCurrentLines)
+		applied := newText[:got.Restore.Edit.StartByte] + got.Restore.Edit.Text + newText[got.Restore.Edit.EndByte:]
+		if applied != "top-new\nkeep-2\nmid-old\nkeep-4\nbot-new\n" {
+			t.Fatalf("applied restore = %q", applied)
 		}
 	})
 
-	t.Run("filter-pure-deletion-boundaries", func(t *testing.T) {
-		compared := core.GitDiffFile{
-			Path:   "notes.txt",
-			Status: "M",
-			Lines: []core.GitDiffLine{
-				{LineType: "removed", Content: "top-del", OldLine: intPtr(1)},
-				{LineType: "context", Content: "line-1", OldLine: intPtr(2), NewLine: intPtr(1)},
-				{LineType: "removed", Content: "mid-del", OldLine: intPtr(3)},
-				{LineType: "context", Content: "line-2", OldLine: intPtr(4), NewLine: intPtr(2)},
-				{LineType: "removed", Content: "bot-del", OldLine: intPtr(5)},
-			},
-		}
+	t.Run("pure-deletion-boundaries", func(t *testing.T) {
+		oldText := "top-del\nline-1\nmid-del\nline-2\nbot-del\n"
+		newText := "line-1\nline-2\n"
 
-		// Selecting lines 1..2 includes mid-del, top-del (since start==1), and bot-del (since end==totalNew).
-		all := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 1, end: 2})
-		if all.file.Deletions != 3 || !slices.Equal(all.restore.restoreLines, []string{"top-del", "line-1", "mid-del", "line-2", "bot-del"}) {
+		all, err := client.CompareSelection(ctx, oldText, newText, 1, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if all.File.Deletions != 3 || all.Restore.Edit == nil || all.Restore.Edit.Text != "top-del\nline-1\nmid-del\nline-2\nbot-del" {
 			t.Fatalf("whole-range deletions = %+v", all)
 		}
 
-		// Selecting only line 1 excludes mid-del (between 1 and 2) and bot-del (after 2).
-		onlyFirst := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 1, end: 1})
-		if onlyFirst.file.Deletions != 1 || !slices.Equal(onlyFirst.restore.restoreLines, []string{"top-del", "line-1"}) {
+		onlyFirst, err := client.CompareSelection(ctx, oldText, newText, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if onlyFirst.File.Deletions != 1 || onlyFirst.Restore.Edit == nil || onlyFirst.Restore.Edit.Text != "top-del\nline-1" {
 			t.Fatalf("first-line deletion = %+v", onlyFirst)
 		}
 
-		// Selecting only line 2 excludes top-del and mid-del.
-		onlySecond := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 2, end: 2})
-		if onlySecond.file.Deletions != 1 || !slices.Equal(onlySecond.restore.restoreLines, []string{"line-2", "bot-del"}) {
+		onlySecond, err := client.CompareSelection(ctx, oldText, newText, 2, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if onlySecond.File.Deletions != 1 || onlySecond.Restore.Edit == nil || onlySecond.Restore.Edit.Text != "line-2\nbot-del" {
 			t.Fatalf("second-line deletion = %+v", onlySecond)
 		}
 	})
 
-	t.Run("filter-atomic-replacement-and-line-wise-pure-addition", func(t *testing.T) {
-		replacement := core.GitDiffFile{
-			Path:   "a.txt",
-			Status: "M",
-			Lines: []core.GitDiffLine{
-				{LineType: "context", Content: "1", OldLine: intPtr(1), NewLine: intPtr(1)},
-				{LineType: "removed", Content: "old-a", OldLine: intPtr(2)},
-				{LineType: "removed", Content: "old-b", OldLine: intPtr(3)},
-				{LineType: "added", Content: "new-a", NewLine: intPtr(2)},
-				{LineType: "added", Content: "new-b", NewLine: intPtr(3)},
-				{LineType: "context", Content: "4", OldLine: intPtr(4), NewLine: intPtr(4)},
-			},
+	t.Run("atomic-replacement-and-line-wise-pure-addition", func(t *testing.T) {
+		straddle, err := client.CompareSelection(ctx, "1\nold-a\nold-b\n4\n", "1\nnew-a\nnew-b\n4\n", 2, 2)
+		if err != nil {
+			t.Fatal(err)
 		}
-		// Selecting just line 2 keeps the straddling replacement hunk atomic (lines 2..3).
-		straddle := filterLocalHistoryDiffForSelection(replacement, localHistorySelection{start: 2, end: 2})
-		if !straddle.restore.valid || straddle.restore.startLine != 2 || straddle.restore.endLine != 3 {
-			t.Fatalf("straddle restore = %+v, want [2..3]", straddle.restore)
-		}
-		if !slices.Equal(straddle.restore.restoreLines, []string{"old-a", "old-b"}) {
-			t.Fatalf("straddle restoreLines = %v", straddle.restore.restoreLines)
+		if !straddle.Restore.Valid || straddle.Restore.StartLine != 2 || straddle.Restore.EndLine != 3 || straddle.Restore.Edit == nil || straddle.Restore.Edit.Text != "old-a\nold-b" {
+			t.Fatalf("straddle restore = %+v, want [2..3] old-a/old-b", straddle.Restore)
 		}
 
-		// Pure addition lines filter line-by-line so restoring line 3 deletes only line 3.
-		pureAdd := core.GitDiffFile{
-			Path:   "a.txt",
-			Status: "M",
-			Lines: []core.GitDiffLine{
-				{LineType: "context", Content: "1", OldLine: intPtr(1), NewLine: intPtr(1)},
-				{LineType: "added", Content: "ins-2", NewLine: intPtr(2)},
-				{LineType: "added", Content: "ins-3", NewLine: intPtr(3)},
-				{LineType: "added", Content: "ins-4", NewLine: intPtr(4)},
-				{LineType: "context", Content: "5", OldLine: intPtr(2), NewLine: intPtr(5)},
-			},
+		midAdd, err := client.CompareSelection(ctx, "1\n5\n", "1\nins-2\nins-3\nins-4\n5\n", 3, 3)
+		if err != nil {
+			t.Fatal(err)
 		}
-		midAdd := filterLocalHistoryDiffForSelection(pureAdd, localHistorySelection{start: 3, end: 3})
-		if !midAdd.restore.valid || midAdd.restore.startLine != 3 || midAdd.restore.endLine != 3 ||
-			len(midAdd.restore.restoreLines) != 0 || !slices.Equal(midAdd.restore.expectedCurrentLines, []string{"ins-3"}) {
-			t.Fatalf("mid pure addition = %+v", midAdd.restore)
+		if !midAdd.Restore.Valid || !midAdd.Restore.Changed || midAdd.Restore.StartLine != 3 || midAdd.Restore.EndLine != 3 || midAdd.Restore.Edit == nil || midAdd.Restore.Edit.Text != "" {
+			t.Fatalf("mid pure addition = %+v", midAdd.Restore)
 		}
 	})
 
-	t.Run("filter-out-of-range-invalid", func(t *testing.T) {
-		compared := core.GitDiffFile{
-			Path:   "a.txt",
-			Status: "M",
-			Lines:  []core.GitDiffLine{{LineType: "context", Content: "only", OldLine: intPtr(1), NewLine: intPtr(1)}},
+	t.Run("out-of-range-invalid", func(t *testing.T) {
+		out, err := client.CompareSelection(ctx, "only\n", "only\n", 4, 5)
+		if err != nil {
+			t.Fatal(err)
 		}
-		out := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 4, end: 5})
-		if out.restore.valid || len(out.file.Lines) != 0 {
+		if out.Restore.Valid || len(out.File.Lines) != 0 {
 			t.Fatalf("out-of-range result = %+v, want invalid empty", out)
 		}
-		partialOut := filterLocalHistoryDiffForSelection(compared, localHistorySelection{start: 1, end: 2})
-		if partialOut.restore.valid || len(partialOut.file.Lines) != 0 {
+		partialOut, err := client.CompareSelection(ctx, "only\n", "only\n", 1, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if partialOut.Restore.Valid || len(partialOut.File.Lines) != 0 {
 			t.Fatalf("partial out-of-range result = %+v, want invalid empty", partialOut)
 		}
 	})
 
-	t.Run("edit-plan-replacements-deletions-crlf-and-stale", func(t *testing.T) {
-		apply := func(src string, plan selectionRestorePlan) (string, bool) {
-			edit, ok := selectionLineReplaceEdit([]byte(src), plan)
-			if !ok {
-				return "", false
-			}
-			return src[:edit.Range.Start] + edit.Text + src[edit.Range.End:], true
+	t.Run("crlf-and-lone-cr-edit-plans", func(t *testing.T) {
+		crlf, err := client.CompareSelection(ctx, "one\r\ntwo-a\r\ntwo-b\r\nthree\r\n", "one\r\ntwo-new\r\nthree\r\n", 2, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !crlf.Restore.Valid || !crlf.Restore.Changed || crlf.Restore.Edit == nil {
+			t.Fatalf("CRLF restore = %+v", crlf.Restore)
+		}
+		curCRLF := "one\r\ntwo-new\r\nthree\r\n"
+		if got := curCRLF[:crlf.Restore.Edit.StartByte] + crlf.Restore.Edit.Text + curCRLF[crlf.Restore.Edit.EndByte:]; got != "one\r\ntwo-a\r\ntwo-b\r\nthree\r\n" {
+			t.Fatalf("CRLF applied = %q", got)
 		}
 
-		// Multi-line expand/shrink replacement with LF.
-		got, ok := apply("one\ntwo-new\nthree\n", selectionRestorePlan{
-			valid:                true,
-			startLine:            2,
-			endLine:              2,
-			restoreLines:         []string{"two-a", "two-b"},
-			expectedCurrentLines: []string{"two-new"},
-		})
-		if !ok || got != "one\ntwo-a\ntwo-b\nthree\n" {
-			t.Fatalf("expand replace = (%q, %v)", got, ok)
+		loneCR, err := client.CompareSelection(ctx, "alpha\rbeta\ngamma\n", "alpha\rBETA\ngamma\n", 1, 2)
+		if err != nil {
+			t.Fatal(err)
 		}
-
-		// CRLF preservation.
-		gotCRLF, ok := apply("one\r\ntwo-new\r\nthree\r\n", selectionRestorePlan{
-			valid:                true,
-			startLine:            2,
-			endLine:              2,
-			restoreLines:         []string{"two-a", "two-b"},
-			expectedCurrentLines: []string{"two-new"},
-		})
-		if !ok || gotCRLF != "one\r\ntwo-a\r\ntwo-b\r\nthree\r\n" {
-			t.Fatalf("CRLF replace = (%q, %v)", gotCRLF, ok)
+		if !loneCR.Restore.Valid || !loneCR.Restore.Changed || loneCR.Restore.Edit == nil {
+			t.Fatalf("lone CR restore = %+v", loneCR.Restore)
 		}
-
-		// Pure deletion in middle (with trailing newline).
-		gotDelMid, ok := apply("one\nins\nthree\n", selectionRestorePlan{
-			valid:                true,
-			startLine:            2,
-			endLine:              2,
-			restoreLines:         nil,
-			expectedCurrentLines: []string{"ins"},
-		})
-		if !ok || gotDelMid != "one\nthree\n" {
-			t.Fatalf("pure delete middle = (%q, %v)", gotDelMid, ok)
-		}
-
-		// Pure deletion on final line without trailing newline.
-		gotDelLast, ok := apply("one\nins", selectionRestorePlan{
-			valid:                true,
-			startLine:            2,
-			endLine:              2,
-			restoreLines:         nil,
-			expectedCurrentLines: []string{"ins"},
-		})
-		if !ok || gotDelLast != "one" {
-			t.Fatalf("pure delete last without trailing LF = (%q, %v)", gotDelLast, ok)
-		}
-
-		// Pure deletion of entire file.
-		gotDelAll, ok := apply("ins1\nins2", selectionRestorePlan{
-			valid:                true,
-			startLine:            1,
-			endLine:              2,
-			restoreLines:         nil,
-			expectedCurrentLines: []string{"ins1", "ins2"},
-		})
-		if !ok || gotDelAll != "" {
-			t.Fatalf("pure delete all = (%q, %v)", gotDelAll, ok)
-		}
-
-		// Stale content rejected.
-		if _, ok := apply("one\ndrifted\nthree\n", selectionRestorePlan{
-			valid:                true,
-			startLine:            2,
-			endLine:              2,
-			restoreLines:         []string{"two-old"},
-			expectedCurrentLines: []string{"two-new"},
-		}); ok {
-			t.Fatal("stale line content should be rejected")
+		curLoneCR := "alpha\rBETA\ngamma\n"
+		if got := curLoneCR[:loneCR.Restore.Edit.StartByte] + loneCR.Restore.Edit.Text + curLoneCR[loneCR.Restore.Edit.EndByte:]; got != "alpha\rbeta\ngamma\n" {
+			t.Fatalf("lone CR applied = %q", got)
 		}
 	})
 }
@@ -506,8 +409,8 @@ func TestLocalHistorySelectionFiltersDiffAndRestoresOnlySelectedLines(t *testing
 	if p.history.open || p.history.diff != nil || len(p.diffs.list) != 0 {
 		t.Fatalf("modal should close and release diff after Restore Selection (open=%v diff=%v)", p.history.open, p.history.diff)
 	}
-	if p.history.selectionRestore.current != nil {
-		t.Fatal("closed window retained selection buffer")
+	if p.history.selectionRestore.valid || p.history.selectionRestore.changed || p.history.selectionRestore.currentLen != 0 || p.history.selectionRestore.currentHash != ([32]byte{}) {
+		t.Fatal("closed window retained selection restore plan")
 	}
 	afterRestore, _ := d.view.Text()
 	wantAfterRestore := "line 1 unsaved\nline 2\nline 3 v1\nline 4 v1\nline 5\nline 6\n"
@@ -663,4 +566,330 @@ func TestLocalHistorySelectionRenameDeleteAndStaleDocument(t *testing.T) {
 		t.Fatal("SelectionIdentical banner must not show on out-of-range failure")
 	}
 	h.app.closeLocalHistory(p)
+}
+
+func TestLocalHistorySelectionCRLFEndToEnd(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "src/crlf.txt")
+	path := filepath.Join(root, "src", "crlf.txt")
+	v1 := "top-old\r\nkeep\r\nmid-old-1\r\nmid-old-2\r\nbot\r\n"
+	v2 := "top-new\r\nkeep\r\nmid-new\r\nbot\r\n"
+	if err := os.WriteFile(path, []byte(v2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openTree(t, root)
+	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(v1), after: []byte(v2)}, historyByUser)
+	h.settle()
+
+	h.app.openFile(p, path)
+	h.await("open crlf.txt", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+
+	h.app.openLocalHistorySelection(p, path, localHistorySelection{start: 3, end: 3})
+	h.await("crlf history ready", func() bool {
+		return p.history.open && !p.history.loading && len(p.history.entries) == 2 &&
+			p.history.ready && p.history.diff != nil && !p.history.diff.loading
+	})
+	h.app.selectLocalHistory(p, 1)
+	h.await("crlf v1 diff ready", func() bool {
+		return p.history.ready && p.history.diff != nil && !p.history.diff.loading && p.history.selectionRestore.changesText()
+	})
+	h.settle()
+
+	if p.history.failure != "" {
+		t.Fatalf("unexpected failure for CRLF file: %q", p.history.failure)
+	}
+	h.click(center(h.pageHit(h.app.text.History.RestoreSelection).Bounds))
+	h.settle()
+
+	got, _ := d.view.Text()
+	want := "top-new\r\nkeep\r\nmid-old-1\r\nmid-old-2\r\nbot\r\n"
+	if string(got) != want {
+		t.Fatalf("CRLF restore = %q, want %q", string(got), want)
+	}
+	if !d.view.Undo() {
+		t.Fatal("Undo failed after CRLF restore")
+	}
+	undone, _ := d.view.Text()
+	if string(undone) != v2 {
+		t.Fatalf("CRLF undo = %q, want %q", string(undone), v2)
+	}
+}
+
+func TestLocalHistorySelectionLoneCREndToEnd(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "src/lonecr.txt")
+	path := filepath.Join(root, "src", "lonecr.txt")
+	v1 := "top-old\nkeep\nalpha\rbeta\nbot\n"
+	v2 := "top-new\nkeep\nalpha\rBETA\nbot\n"
+	if err := os.WriteFile(path, []byte(v2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openTree(t, root)
+	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(v1), after: []byte(v2)}, historyByUser)
+	h.settle()
+
+	h.app.openFile(p, path)
+	h.await("open lonecr.txt", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+
+	h.app.openLocalHistorySelection(p, path, localHistorySelection{start: 3, end: 3})
+	h.await("lone CR history ready", func() bool {
+		return p.history.open && !p.history.loading && len(p.history.entries) == 2 &&
+			p.history.ready && p.history.diff != nil && !p.history.diff.loading
+	})
+	h.app.selectLocalHistory(p, 1)
+	h.await("lone CR v1 diff ready", func() bool {
+		return p.history.ready && p.history.diff != nil && !p.history.diff.loading
+	})
+	h.settle()
+
+	if p.history.failure != "" {
+		t.Fatalf("lone CR file should not report failure (got %q)", p.history.failure)
+	}
+	if !p.history.selectionRestore.valid || !p.history.selectionRestore.changesText() {
+		t.Fatalf("lone CR restore plan invalid: %+v", p.history.selectionRestore)
+	}
+	if len(p.history.diff.file.Lines) != 2 {
+		t.Fatalf("lone CR filtered diff lines = %+v, want 2", p.history.diff.file.Lines)
+	}
+	restoreHit := h.pageHit(h.app.text.History.RestoreSelection)
+	if restoreHit.Disabled {
+		t.Fatal("Restore Selection must be enabled for lone CR file")
+	}
+	h.click(center(restoreHit.Bounds))
+	h.settle()
+
+	got, _ := d.view.Text()
+	want := "top-new\nkeep\nalpha\rbeta\nbot\n"
+	if string(got) != want {
+		t.Fatalf("lone CR restore = %q, want %q", string(got), want)
+	}
+}
+
+func TestLocalHistorySelectionClosedDocumentOpenWaiters(t *testing.T) {
+	setup := func(t *testing.T) (*harness, *project, *treeRecordingLog, string, string, string) {
+		t.Helper()
+		root := t.TempDir()
+		writeTreeFiles(t, root, "src/closed.txt")
+		path := filepath.Join(root, "src", "closed.txt")
+		v1 := "top\nmid-old\nend\n"
+		v2 := "top\nmid-new\nend\n"
+		if err := os.WriteFile(path, []byte(v2), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+		logger := &treeRecordingLog{}
+		h.app.logSink = logger
+		t.Cleanup(func() { h.app.logSink = nil })
+		h.app.settings.DisableAutoSave = true
+		p := h.openTree(t, root)
+		h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(v1), after: []byte(v2)}, historyByUser)
+		h.settle()
+
+		h.app.openFile(p, path)
+		h.await("open closed.txt", func() bool { return p.docs.byPath(path) != nil })
+		d := p.docs.byPath(path)
+		h.app.openLocalHistorySelection(p, path, localHistorySelection{start: 2, end: 2})
+		h.await("history ready", func() bool {
+			return p.history.open && !p.history.loading && len(p.history.entries) == 2 &&
+				p.history.ready && p.history.diff != nil && !p.history.diff.loading
+		})
+		h.app.selectLocalHistory(p, 1)
+		h.await("v1 ready", func() bool {
+			return p.history.ready && p.history.diff != nil && !p.history.diff.loading && p.history.selectionRestore.changesText()
+		})
+		h.app.closeDocument(p, d.id)
+		h.await("document closed", func() bool { return p.docs.byPath(path) == nil })
+		h.settle()
+		return h, p, logger, path, v1, v2
+	}
+
+	t.Run("restores-when-reopened", func(t *testing.T) {
+		h, p, logger, path, v1, _ := setup(t)
+		h.click(center(h.pageHit(h.app.text.History.RestoreSelection).Bounds))
+		h.await("reopened and restored", func() bool {
+			d := p.docs.byPath(path)
+			if d == nil {
+				return false
+			}
+			got, _ := d.view.Text()
+			return !p.history.open && !p.history.restoreOpening && string(got) == v1
+		})
+		if !slices.Contains(recordedPerformedActions(logger), [2]string{"localHistory.restoreSelection", string(surfaceButton)}) {
+			t.Fatalf("expected restoreSelection performed action, got %v", recordedPerformedActions(logger))
+		}
+	})
+
+	t.Run("stale-on-disk-drift", func(t *testing.T) {
+		h, p, logger, path, _, _ := setup(t)
+		drifted := "top-drifted\nmid-new\nend\n"
+		if err := os.WriteFile(path, []byte(drifted), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		words := h.app.text.History
+		h.click(center(h.pageHit(words.RestoreSelection).Bounds))
+		h.await("stale detected and refreshed", func() bool {
+			return p.history.open && !p.history.restoreOpening && p.history.ready &&
+				p.history.diff != nil && !p.history.diff.loading && p.history.failure == words.SelectionChanged
+		})
+		d := p.docs.byPath(path)
+		if d == nil {
+			t.Fatal("expected document to be open after stale check")
+		}
+		got, _ := d.view.Text()
+		if string(got) != drifted {
+			t.Fatalf("drifted document altered: got %q, want %q", string(got), drifted)
+		}
+		if slices.Contains(recordedPerformedActions(logger), [2]string{"localHistory.restoreSelection", string(surfaceButton)}) {
+			t.Fatal("drifted document must not log restoreSelection")
+		}
+	})
+
+	t.Run("deleted-file-open-failure-clears-restorable", func(t *testing.T) {
+		h, p, _, path, _, _ := setup(t)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		words := h.app.text.History
+		h.click(center(h.pageHit(words.RestoreSelection).Bounds))
+		h.await("open failure cleared restore state", func() bool {
+			return p.history.open && !p.history.restoreOpening && !p.history.ready && !p.history.selectionRestore.changesText()
+		})
+		h.settle()
+		if !h.pageHit(words.RestoreSelection).Disabled {
+			t.Fatal("Restore Selection must be disabled after open failure")
+		}
+	})
+
+	t.Run("double-click-does-not-enqueue-duplicate-waiter", func(t *testing.T) {
+		h, p, logger, path, v1, _ := setup(t)
+		h.app.restoreLocalHistorySelection(p)
+		h.app.restoreLocalHistorySelection(p)
+		cleanPath := filepath.Clean(path)
+		if !p.history.restoreOpening {
+			t.Fatal("expected restoreOpening to be true while document is opening")
+		}
+		if got := len(p.docs.openWaiters[cleanPath]); got != 1 {
+			t.Fatalf("openWaiters count = %d, want 1", got)
+		}
+		h.await("reopened and restored once", func() bool {
+			d := p.docs.byPath(cleanPath)
+			if d == nil {
+				return false
+			}
+			got, _ := d.view.Text()
+			return !p.history.open && !p.history.restoreOpening && string(got) == v1
+		})
+		count := 0
+		for _, act := range recordedPerformedActions(logger) {
+			if act == [2]string{"localHistory.restoreSelection", string(surfaceButton)} {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("restoreSelection performed %d times, want 1", count)
+		}
+	})
+}
+
+func TestLocalHistorySelectionAtomicReplacementSubtitleAndRestore(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "src/block.txt")
+	path := filepath.Join(root, "src", "block.txt")
+	v1 := "header\nold-a\nold-b\nfooter\n"
+	v2 := "header\nnew-a\nnew-b\nfooter\n"
+	if err := os.WriteFile(path, []byte(v2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openTree(t, root)
+	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(v1), after: []byte(v2)}, historyByUser)
+	h.settle()
+
+	h.app.openFile(p, path)
+	h.await("open block.txt", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+
+	// Select only line 2, which straddles the [2..3] replacement block.
+	h.app.openLocalHistorySelection(p, path, localHistorySelection{start: 2, end: 2})
+	h.await("selection history ready", func() bool {
+		return p.history.open && !p.history.loading && len(p.history.entries) == 2 &&
+			p.history.ready && p.history.diff != nil && !p.history.diff.loading
+	})
+	h.app.selectLocalHistory(p, 1)
+	h.await("v1 diff ready", func() bool {
+		return p.history.ready && p.history.diff != nil && !p.history.diff.loading && p.history.selectionRestore.changesText()
+	})
+	h.settle()
+
+	words := h.app.text.History
+	if p.history.selectionRestore.startLine != 2 || p.history.selectionRestore.endLine != 3 {
+		t.Fatalf("expanded restore range = [%d..%d], want [2..3]", p.history.selectionRestore.startLine, p.history.selectionRestore.endLine)
+	}
+	wantSubtitle := words.SelectionLines("src/block.txt", 2, 3)
+	if !h.shows(wantSubtitle) {
+		t.Fatalf("modal subtitle missing expanded range %q", wantSubtitle)
+	}
+
+	h.click(center(h.pageHit(words.RestoreSelection).Bounds))
+	h.settle()
+	got, _ := d.view.Text()
+	if string(got) != v1 {
+		t.Fatalf("atomic replacement restore = %q, want %q", string(got), v1)
+	}
+}
+
+func TestLocalHistorySelectionCommandPaletteEndToEnd(t *testing.T) {
+	root := t.TempDir()
+	writeTreeFiles(t, root, "src/palette.txt")
+	path := filepath.Join(root, "src", "palette.txt")
+	v1 := "top-old\nkeep-1\nmid-old\nkeep-2\nend-old\n"
+	v2 := "top-new\nkeep-1\nmid-new\nkeep-2\nend-new\n"
+	if err := os.WriteFile(path, []byte(v2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{"en-US"})
+	h.app.settings.DisableAutoSave = true
+	p := h.openTree(t, root)
+	h.app.recordLocalHistory(p, path, "save", historyTexts{before: []byte(v1), after: []byte(v2)}, historyByUser)
+	h.settle()
+
+	h.app.openFile(p, path)
+	h.await("open palette.txt", func() bool { return p.docs.byPath(path) != nil })
+	d := p.docs.byPath(path)
+	selectEditorLines(t, h, d, 2, 2, 4)
+
+	if !runCommand(h.app, "localHistory.showSelection") {
+		t.Fatal("command palette failed to run localHistory.showSelection")
+	}
+	h.await("palette history modal ready", func() bool {
+		return p.history.open && !p.history.loading && len(p.history.entries) == 2 &&
+			p.history.ready && p.history.diff != nil && !p.history.diff.loading
+	})
+	h.app.selectLocalHistory(p, 1)
+	h.await("v1 diff ready", func() bool {
+		return p.history.ready && p.history.diff != nil && !p.history.diff.loading && p.history.selectionRestore.changesText()
+	})
+	h.settle()
+	if p.history.selection != (localHistorySelection{start: 3, end: 3}) {
+		t.Fatalf("selection = %+v, want {3, 3}", p.history.selection)
+	}
+
+	h.click(center(h.pageHit(h.app.text.History.RestoreSelection).Bounds))
+	h.settle()
+	got, _ := d.view.Text()
+	want := "top-new\nkeep-1\nmid-old\nkeep-2\nend-new\n"
+	if string(got) != want {
+		t.Fatalf("command palette restore = %q, want %q", string(got), want)
+	}
 }

@@ -22,6 +22,10 @@ func (failingComparer) CompareTexts(context.Context, string, string) (core.GitDi
 	return core.GitDiffFile{}, errors.New("the texts are too large to compare")
 }
 
+func (failingComparer) CompareSelection(context.Context, string, string, int, int) (core.SelectionDiff, error) {
+	return core.SelectionDiff{}, errors.New("the texts are too large to compare")
+}
+
 // openHistoryOf writes path, records the snapshots one and two of it, opens its local history
 // and waits for the older snapshot, "one\n", to be read.
 func openHistoryOf(t *testing.T, h *harness, path string, disk []byte) *localHistoryState {

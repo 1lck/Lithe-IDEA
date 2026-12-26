@@ -106,7 +106,7 @@ func (a *App) drawLocalHistory(p *project) {
 		canRestore := ready && h.ready
 		if h.selection.active() {
 			restoreLabel = t.RestoreSelection
-			canRestore = canRestore && h.selectionRestore.changesText()
+			canRestore = canRestore && !h.restoreOpening && h.selectionRestore.changesText()
 		}
 		if ui.Button(restoreLabel).Primary().Icon(icons.RotateCcw).Disabled(!canRestore).Clicked() {
 			ui.After(func() { a.restoreLocalHistory(p) })

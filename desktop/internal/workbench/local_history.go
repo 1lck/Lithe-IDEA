@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -283,6 +282,7 @@ type localHistoryState struct {
 	label           ui.Field
 	failure         string
 	busy            bool
+	restoreOpening  bool
 	// want is the snapshot to select once a single file's list is read, empty for the newest.
 	want string
 	// wantEvent and wantFile preserve the selection across directory refreshes.
@@ -550,6 +550,7 @@ func (a *App) closeLocalHistory(p *project) {
 		return
 	}
 	p.history.open = false
+	p.history.restoreOpening = false
 	p.history.selectionRestore = selectionRestorePlan{}
 	a.releaseLocalHistoryDiff(p)
 }
@@ -567,14 +568,16 @@ func (a *App) selectLocalHistory(p *project, index int) {
 		return
 	}
 	h.text, h.textID, h.comparePath, h.ready = "", entry.ID, h.path, false
+	h.restoreOpening = false
 	h.selectionRestore = selectionRestorePlan{}
 	a.compareLocalHistoryEntry(p, h.path, entry)
 }
 
 // historyComparer is the part of Core the Local History Diff uses: it compares two texts the
-// client already holds.
+// client already holds, optionally restricted to a 1-based line range.
 type historyComparer interface {
 	CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error)
+	CompareSelection(ctx context.Context, oldText, newText string, startLine, endLine int) (core.SelectionDiff, error)
 }
 
 // compareLocalHistoryEntry reads the text of snapshot entry and shows it in the window's Diff page
@@ -628,22 +631,7 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 			restorePlan selectionRestorePlan
 		)
 		if err == nil {
-			var comparedText []byte
-			file, comparedText, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
-			if file != nil && sel.active() {
-				filtered := filterLocalHistoryDiffForSelection(*file, sel)
-				*file = filtered.file
-				restorePlan = filtered.restore
-				// Core also counts lone CR as a newline. The editor indexes only LF.
-				if bytes.Count(comparedText, []byte("\r")) != bytes.Count(comparedText, []byte("\r\n")) {
-					restorePlan.valid = false
-				}
-				if restorePlan.valid {
-					restorePlan.changed = !slices.Equal(restorePlan.restoreLines, restorePlan.expectedCurrentLines)
-					restorePlan.current = comparedText
-					restorePlan.edit, restorePlan.valid = selectionLineReplaceEdit(comparedText, restorePlan)
-				}
-			}
+			file, restorePlan, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath, sel)
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
@@ -678,8 +666,9 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 // when read is false, else the file at path decoded as the editor opens it, a file that is gone
 // being empty. When the current text cannot be read, before is compared with an empty text so the
 // snapshot can still be read, and the reason is returned. The file is nil, with the reason, only
-// when Core cannot compare the texts at all.
-func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, []byte, bool, error) {
+// when Core cannot compare the texts at all. When sel is active, Core diff.compareSelection
+// performs both filtering and restore-edit planning under LF-only line semantics.
+func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string, sel localHistorySelection) (*core.GitDiffFile, selectionRestorePlan, bool, error) {
 	var missing bool
 	var sideErr error
 	if read {
@@ -693,9 +682,23 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 			current = document.text
 		}
 	}
-	compared, err := comparer.CompareTexts(ctx, before, string(current))
+	var (
+		compared    core.GitDiffFile
+		restorePlan selectionRestorePlan
+		err         error
+	)
+	if sel.active() {
+		var selected core.SelectionDiff
+		selected, err = comparer.CompareSelection(ctx, before, string(current), sel.start, sel.end)
+		if err == nil {
+			compared = selected.File
+			restorePlan = selectionRestorePlanFromCore(selected.Restore, current)
+		}
+	} else {
+		compared, err = comparer.CompareTexts(ctx, before, string(current))
+	}
 	if err != nil {
-		return nil, nil, missing, errors.Join(sideErr, err)
+		return nil, selectionRestorePlan{}, missing, errors.Join(sideErr, err)
 	}
 	file := core.GitDiffFile{Path: rel, Status: "M", Lines: compared.Lines, Rows: compared.Rows,
 		Additions: compared.Additions, Deletions: compared.Deletions}
@@ -705,7 +708,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	if file.Rows == nil {
 		file.Rows = []core.GitDiffRow{}
 	}
-	return &file, current, missing, sideErr
+	return &file, restorePlan, missing, sideErr
 }
 
 // localHistoryCurrentLimit is the most of a closed file the window reads to compare with a

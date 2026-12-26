@@ -813,6 +813,7 @@ var payloadOnlyCommands = map[string]bool{
 	"build.resolveModelInputs":                true,
 	"build.resolveTestRunOutcome":             true,
 	"debug.validateAdapterEndpoint":           true,
+	"diff.compareSelection":                   true,
 	"diff.compareTexts":                       true,
 	"document.lifecycle":                      true,
 	"document.planSaveBatch":                  true,

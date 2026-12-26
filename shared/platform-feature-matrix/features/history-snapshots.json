@@ -5,13 +5,15 @@
   "capability": "查看文件快照及差异，设置本地历史容量和忽略规则",
   "owner": "Local History",
   "verification": "保存不同版本后打开文件本地历史，分别与上一条、当前未保存内容比较；在编辑器选中行后通过右键“本地历史 ▸ 显示选区历史”或命令面板 localHistory.showSelection 打开选区本地历史，核对按选区显示差异并保留原行号、按窗口显示的行范围恢复（相交的替换块整体恢复）、撤回以及文档变更后陈旧拒绝并刷新；通过右键“本地历史 ▸ 创建本地历史记录…”或命令面板创建带可选标签的手动快照并验证重复内容去重提示；在常规设置修改容量和忽略规则，测试路径并确认清空历史后的结果。",
-  "notes": "没有独立的隐藏路径设置；已通过右键“本地历史 ▸ 创建本地历史记录…”与命令面板 localHistory.createEntry 接入手动创建标记条目，并通过编辑器右键“本地历史 ▸ 显示选区历史”与命令面板 localHistory.showSelection 接入选区本地历史（按 1-based 选中行范围过滤 Core 文本差异、按窗口显示的行范围恢复（相交的替换块整体恢复）且保留编辑器单步撤销与陈旧校验）；命令面板 localHistory.show、localHistory.showSelection 与 localHistory.createEntry 均受 localHistoryKernel、非独立单文件/远程工作区及项目内路径守卫约束，本地历史错误日志经 documentLogError 剥离路径并保持 documentReason 提示；重命名与创建条目弹窗在 busy（及未选中条目）时已禁用输入、快照列表行切选、关闭按钮与 Escape 关闭拦截并守卫状态入口，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。目录和项目级操作时间线由 history-operation-snapshots 记录。",
+  "notes": "没有独立的隐藏路径设置；已通过右键“本地历史 ▸ 创建本地历史记录…”与命令面板 localHistory.createEntry 接入手动创建标记条目，并通过编辑器右键“本地历史 ▸ 显示选区历史”与命令面板 localHistory.showSelection 接入选区本地历史（选区过滤与最小局部行尾恢复编辑规划已迁入 Rust Core diff.compareSelection，支持孤立 \\r、按 1-based 选中行范围过滤并保留原行号、相交的替换块整体恢复、编辑器单步撤销以及基于哈希与长度的陈旧校验）；命令面板 localHistory.show、localHistory.showSelection 与 localHistory.createEntry 均受 localHistoryKernel、非独立单文件/远程工作区及项目内路径守卫约束，本地历史错误日志经 documentLogError 剥离路径并保持 documentReason 提示；重命名与创建条目弹窗在 busy（及未选中条目）时已禁用输入、快照列表行切选、关闭按钮与 Escape 关闭拦截并守卫状态入口，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。目录和项目级操作时间线由 history-operation-snapshots 记录。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/core/textdiff.go",
+      "desktop/internal/core/textdiff_test.go",
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
@@ -40,6 +42,8 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/core/textdiff.go",
+      "desktop/internal/core/textdiff_test.go",
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
@@ -68,6 +72,8 @@
     "evidence": [
       "desktop/internal/core/history.go",
       "desktop/internal/core/history_test.go",
+      "desktop/internal/core/textdiff.go",
+      "desktop/internal/core/textdiff_test.go",
       "desktop/internal/shortcuts/shortcuts.go",
       "desktop/internal/workbench/commands.go",
       "desktop/internal/workbench/local_history.go",
