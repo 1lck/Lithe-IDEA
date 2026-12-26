@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 )
 
 // InstalledSnapshot owns the manifests read for one operation and the
@@ -68,7 +70,53 @@ func (s *Service) readInstalled(ctx context.Context, entries []pluginmanager.Ent
 		captured = append(captured, entry)
 		snapshot.manifests = append(snapshot.manifests, installedManifest{entry: entry, manifest: manifest})
 	}
-	snapshot.catalog, snapshot.catalogErr = pluginmanager.Project(ctx, s.kernel, captured)
+	language := s.runtimeLanguage()
+	snapshot.catalog, snapshot.catalogErr = pluginmanager.ProjectWithLocalization(ctx, s.kernel, captured, language, nil)
+	if language != "" && len(snapshot.catalog.Localizations) > 0 {
+		localizations := make(map[int]map[string]string)
+		anyFiles := false
+		for _, report := range snapshot.catalog.Localizations {
+			if !report.ReadRequired || report.PluginIndex < 0 || report.PluginIndex >= len(captured) {
+				continue
+			}
+			installed := captured[report.PluginIndex].Installed
+			files, unreadable, readErr := pluginsettings.ReadTranslations(ctx, installed.Path, report.PluginSettingsLocalization)
+			if readErr != nil {
+				if ctx.Err() != nil {
+					return InstalledSnapshot{}, errors.Join(append(failures, readErr)...)
+				}
+				failures = append(failures, readErr)
+				continue
+			}
+			for _, bad := range unreadable {
+				failures = append(failures, fmt.Errorf("plugin %s@%s localization %s: %w", installed.ID, installed.Version, bad.Path, bad.Err))
+			}
+			localizations[report.PluginIndex] = files
+			if len(files) > 0 {
+				anyFiles = true
+			}
+		}
+		if anyFiles {
+			localizedCatalog, localizedErr := pluginmanager.ProjectWithLocalization(ctx, s.kernel, captured, language, localizations)
+			if localizedErr == nil || len(localizedCatalog.Plugins) == len(captured) {
+				snapshot.catalog = localizedCatalog
+				snapshot.catalogErr = localizedErr
+				for _, report := range localizedCatalog.Localizations {
+					for _, rejected := range report.Rejected {
+						if rejected.Error.Field != "" {
+							failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s at %s: %s",
+								report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Field, rejected.Error.Message))
+						} else {
+							failures = append(failures, fmt.Errorf("plugin %s localization %s rejected: %s: %s",
+								report.PluginID, rejected.Path, rejected.Error.Code, rejected.Error.Message))
+						}
+					}
+				}
+			} else {
+				failures = append(failures, localizedErr)
+			}
+		}
+	}
 	return snapshot, errors.Join(failures...)
 }
 

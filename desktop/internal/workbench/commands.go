@@ -199,26 +199,9 @@ func (a *App) commands() []command {
 		if !pluginCommandOffered(command) {
 			continue
 		}
-		if command.WindowID != "" {
-			if declared := a.pluginWindow(command.PluginID, command.WindowID); declared != nil {
-				window := *declared
-				add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.openPluginWindow(window) })
-			}
-			continue
+		if run := a.pluginCommandAction(command); run != nil {
+			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, run)
 		}
-		if command.ToolWindowID == "" {
-			command := command
-			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.runPluginCommand(p, command.PluginID, command.ID) })
-			continue
-		}
-		windowID := pluginItemPrefix + command.ToolWindowID
-		index, ok := a.chrome.index[windowID]
-		if !ok || !a.chrome.present(index) {
-			continue
-		}
-		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() {
-			a.reduceChrome(core.ToggleChrome(windowID))
-		})
 	}
 
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {

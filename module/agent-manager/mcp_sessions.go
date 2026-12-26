@@ -112,6 +112,11 @@ func mcpSessionTools() []map[string]any {
 }
 
 func (m *module) startMCP() error {
+	m.serving.Lock()
+	defer m.serving.Unlock()
+	if m.mcp != nil {
+		return nil
+	}
 	if err := os.MkdirAll(m.state, 0o700); err != nil {
 		return err
 	}
@@ -160,16 +165,21 @@ func (m *module) startMCP() error {
 }
 
 func (m *module) closeMCP() {
+	m.serving.Lock()
+	defer m.serving.Unlock()
 	if m.mcp != nil {
 		m.mcp.Close()
+		m.mcp = nil
 	}
 }
 
 func (s *mcpSessionServer) Close() {
 	s.closeOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		_ = s.server.Shutdown(ctx)
+		if s.server.Shutdown(ctx) != nil {
+			_ = s.server.Close()
+		}
 		_ = s.listener.Close()
 		removeOwnMCPDescriptor(s.descriptorPath, s.token)
 	})

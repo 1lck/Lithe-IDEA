@@ -211,6 +211,7 @@ type Kernel interface {
 	PlanCommandInstaller(ctx context.Context, manifest json.RawMessage, installerID, target, installDirectory string, platform *core.CommandArchivePlatform) (core.CommandInstallPlan, error)
 	CommandInstallerDefaultDirectory(ctx context.Context, manifest json.RawMessage, installerID string, outputs []*string) (string, bool, error)
 	ToolchainDiscoveryPlanOf(ctx context.Context, registry json.RawMessage, platform string) (core.ToolchainDiscoveryPlan, error)
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
@@ -356,6 +357,7 @@ type Kernel interface {
 	RankNames(context.Context, string, []core.RankCandidate) ([]int, error)
 	ParseNavigationInput(context.Context, string) (*core.NavigationTarget, error)
 	PluginDocumentURI(ctx context.Context, path, platform string) (string, error)
+	PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error)
 	ResolvePluginDocumentIdentity(ctx context.Context, root, input, platform string) (*core.PluginDocumentIdentity, error)
 	ApplyPluginTextEdits(ctx context.Context, text string, edits []core.PluginTextEdit) (string, error)
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
@@ -1472,6 +1474,7 @@ func (a *App) openPlugins(options Options) {
 	service.LanguageTool = a.resolveLanguageTool
 	service.LogDirectory = a.pluginLogDirectory
 	service.RecordFailed = a.pluginOperationRecordFailed
+	service.ToolchainBackgroundFailed = a.backgroundFailedIn
 	service.LedgerFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "process_ledger", err)
 	}
@@ -1916,6 +1919,7 @@ func (a *App) setLanguage(code string) {
 	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
+		a.reloadPluginLanguages()
 	}
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()

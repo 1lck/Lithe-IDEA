@@ -216,6 +216,33 @@ func TestFoldedSidebarGivesThePageTheWindow(t *testing.T) {
 	}
 }
 
+// The host draws the window buttons above a plugin view. Viva draws its own buttons
+// on Windows and Linux at a layer that cannot travel in a remote frame.
+func TestWindowControlsBelongToTheTitleBarOwner(t *testing.T) {
+	own, _ := openScenario(t, i18n.English, false, PageSessions)
+	if config := own.config(); config.WindowMode != app.WindowCustomTitlebar || config.TitlebarHeight != barHeight || config.WindowControls == nil {
+		t.Fatal("the standalone window lost its title bar or buttons")
+	}
+
+	guest, _ := openScenario(t, i18n.English, false, PageSessions)
+	const top = 28
+	guest.ctrl.opts.Region = func() gfx.Rect { return gfx.Rect{Y: top, Width: windowWidth, Height: windowHeight - top} }
+	config := guest.config()
+	if config.WindowMode != app.WindowTitled || config.TitlebarHeight != 0 || config.WindowControls != nil {
+		t.Fatal("the hosted view still draws its own title bar or buttons")
+	}
+	driver, err := app.NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(driver.Close)
+	settle(t, guest.model)
+	paint(t, driver)
+	if hit := mustHit(t, driver, hideLabel()); hit.Bounds.Y < top {
+		t.Fatalf("sidebar button at %v overlaps the host title bar", hit.Bounds)
+	}
+}
+
 // In a window whose title bar another process draws, the pages stay in the part below it, with no
 // room for the window buttons and without the name that bar already shows.
 func TestPagesStayInTheRegionTheyAreGiven(t *testing.T) {

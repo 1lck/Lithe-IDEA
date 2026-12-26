@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -388,6 +389,44 @@ func pagedTreeView(count int, cursor string) json.RawMessage {
 		"items":  items,
 	}})
 	return view
+}
+
+func TestDrawShowsAndCopiesTheWholeOfADisabledCodeField(t *testing.T) {
+	var copied string
+	previous := copyText
+	copyText = func(text string) error { copied = text; return nil }
+	t.Cleanup(func() { copyText = previous })
+	command := "/opt/a-long-directory/of-a-plugin/program -mcp -state /opt/another-long-directory/of-the/plugin/data"
+	d := drawView(t, `[{"type": "textField", "id": "command", "label": "Command", "value": "`+command+`", "mono": true, "width": "fill", "enabled": false}]`)
+	var shown strings.Builder
+	for _, label := range d.driver.Snapshot().Labels {
+		if label.Value == "Command" {
+			continue
+		}
+		if shown.Len() > 0 {
+			shown.WriteByte(' ')
+		}
+		shown.WriteString(label.Value)
+	}
+	got := shown.String()
+	// Wrap may break either at spaces or within long path segments; compare without whitespace as well as with the full tokens.
+	if strings.ReplaceAll(got, " ", "") != strings.ReplaceAll(command, " ", "") {
+		t.Fatalf("shown labels %q do not contain the whole command %q", got, command)
+	}
+	d.click("Copy")
+	if copied != command || len(d.b.pending) != 0 {
+		t.Fatalf("copied %q with %d events", copied, len(d.b.pending))
+	}
+	foundCopied := false
+	for _, hit := range d.driver.Snapshot().Hits {
+		if hit.Label == "Copied" && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
+			foundCopied = true
+			break
+		}
+	}
+	if !foundCopied {
+		t.Fatal("copy button did not switch to Copied")
+	}
 }
 
 func TestDrawTreeExpandAndCorePagedLoadMore(t *testing.T) {
