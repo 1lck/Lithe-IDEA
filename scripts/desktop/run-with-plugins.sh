@@ -66,7 +66,8 @@ INPUT_ROOT="$STAGE/inputs"
 mkdir -p "$INPUT_ROOT"
 
 # Discover all registered modules in official-plugins.json matching this target
-# that provide a build script (Makefile or scripts/build/plugin.sh).
+# that provide a build script (Makefile or scripts/build/plugin.sh). defaultBundled
+# only decides what release packages ship; a Dev client gets every registered module.
 ARCHIVES="$("$python" - "$CATALOG" "$ROOT_DIR/module" "$TARGET" "$FILTER_PLUGIN" "$SELECTED_CATALOG" "$SPLIT" <<'PY'
 import json, os, sys
 catalog_path, module_root, target, filt, out_path, split = sys.argv[1:]
@@ -84,12 +85,12 @@ for p in data.get("plugins", []):
     if filt and filt not in (p.get("id", ""), mod_name):
         continue
     if split == '1':
-        # Promote just the explicitly selected development entry, in the staging copy only.
         if p.get('defaultBundled') is not False or p.get('updateOnly') or p.get('target') != target:
             continue
-        p['defaultBundled'] = True
-    elif not p.get("defaultBundled", False):
+    elif p.get("updateOnly"):
         continue
+    # bundle-plugins embeds only default modules. Only this staging copy is changed.
+    p["defaultBundled"] = True
     mod_dir = os.path.join(module_root, mod_name)
     has_build = os.path.isfile(os.path.join(mod_dir, "Makefile")) or os.path.isfile(os.path.join(mod_dir, "scripts", "build", "plugin.sh"))
     if not has_build:
