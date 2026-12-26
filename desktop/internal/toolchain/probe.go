@@ -48,6 +48,7 @@ type activeProbe struct {
 // run shares only identical in-flight native commands. The initiating caller
 // owns the process. If it cancels, surviving callers elect a new owner.
 func (p *probePool) run(ctx context.Context, executable string, arguments []string) (string, int, error) {
+	args := slices.Clone(arguments)
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", -1, err
@@ -58,7 +59,7 @@ func (p *probePool) run(ctx context.Context, executable string, arguments []stri
 		for i, current := range p.active {
 			if current == nil {
 				free = i
-			} else if current.executable == executable && slices.Equal(current.arguments, arguments) {
+			} else if current.executable == executable && slices.Equal(current.arguments, args) {
 				match = current
 				break
 			}
@@ -88,20 +89,27 @@ func (p *probePool) run(ctx context.Context, executable string, arguments []stri
 				continue
 			}
 		}
-		call := &activeProbe{executable: executable, arguments: arguments, done: make(chan struct{})}
+		call := &activeProbe{executable: executable, arguments: args, done: make(chan struct{})}
 		p.active[free] = call
 		p.mu.Unlock()
 
-		call.output, call.code, call.err = p.start(ctx, executable, arguments)
-		call.canceled = ctx.Err() != nil
-		p.mu.Lock()
-		p.active[free] = nil
-		close(call.done)
-		if p.changed != nil {
-			close(p.changed)
-			p.changed = nil
+		completed := false
+		deferRelease := func() {
+			call.canceled = !completed || ctx.Err() != nil
+			p.mu.Lock()
+			p.active[free] = nil
+			close(call.done)
+			if p.changed != nil {
+				close(p.changed)
+				p.changed = nil
+			}
+			p.mu.Unlock()
 		}
-		p.mu.Unlock()
+		func() {
+			defer deferRelease()
+			call.output, call.code, call.err = p.start(ctx, executable, args)
+			completed = true
+		}()
 		return call.output, call.code, call.err
 	}
 }

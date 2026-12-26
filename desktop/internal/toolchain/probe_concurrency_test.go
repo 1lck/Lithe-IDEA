@@ -138,3 +138,55 @@ func TestVersionProbeBudgetAcrossDistinctCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestVersionProbeClonesArgumentsAndReleasesSlotOnPanic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		var starts atomic.Int32
+		started := make(chan struct{})
+		release := make(chan struct{})
+		pool := probePool{start: func(ctx context.Context, _ string, args []string) (string, int, error) {
+			switch starts.Add(1) {
+			case 1:
+				close(started)
+				<-release
+				panic("boom")
+			default:
+				return args[0], 0, nil
+			}
+		}}
+		ownerArgs := []string{"--version"}
+		var ownerPanicked bool
+		var waiterOut string
+		var waiterErr error
+		go func() {
+			defer func() {
+				if recover() != nil {
+					ownerPanicked = true
+				}
+			}()
+			_, _, _ = pool.run(ctx, "compiler", ownerArgs)
+		}()
+		<-started
+		// Mutate caller slice while probe is in flight; match key must remain intact.
+		ownerArgs[0] = "--mutated"
+		go func() {
+			waiterOut, _, waiterErr = pool.run(ctx, "compiler", []string{"--version"})
+		}()
+		synctest.Wait()
+		if starts.Load() != 1 {
+			t.Fatalf("expected waiter to coalesce with cloned key, starts=%d", starts.Load())
+		}
+		close(release)
+		synctest.Wait()
+		if !ownerPanicked || waiterErr != nil || waiterOut != "--version" || starts.Load() != 2 {
+			t.Fatalf("after panic: ownerPanicked=%v waiter=(%q,%v) starts=%d", ownerPanicked, waiterOut, waiterErr, starts.Load())
+		}
+		for i, slot := range pool.active {
+			if slot != nil {
+				t.Fatalf("slot %d remained occupied after panic", i)
+			}
+		}
+	})
+}
