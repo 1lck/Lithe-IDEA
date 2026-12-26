@@ -98,7 +98,7 @@ test('split acceptance requires a matching package, embeds it as a default and n
   });
   assert.throws(run, /catalog/i);
   const catalog = join(root, 'module/official-plugins.json');
-  const entry = { id, version: '1.0.0', localArchive: 'preview/dist/package', defaultBundled: false };
+  const entry = { id, version: '1.0.0', localArchive: 'preview/dist/package', defaultBundled: true };
   const register = target => writeFileSync(catalog, JSON.stringify({ schemaVersion: 1, plugins: [{ ...entry, target }] }));
   register('linux-arm64');
   assert.throws(run, /No matching/);
