@@ -4,7 +4,7 @@
     "dev.lithe.markdown.preview": "Markdown 预览"
   },
   "commands": {
-    "dev.lithe.markdown.openTab": "打开 Markdown 工作室标签页"
+    "dev.lithe.markdown.open-tab": "打开 Markdown 工作室标签页"
   },
   "settingRegions": {
     "general": {

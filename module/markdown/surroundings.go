@@ -5,6 +5,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
@@ -55,6 +56,15 @@ func defaultPalette(dark bool) palette {
 type windowLook struct {
 	Colors palette
 	Theme  gfx.Theme
+}
+
+func (look windowLook) editorLook() editorview.Look {
+	c := look.Colors
+	return editorview.Look{
+		Dark: c.Dark, Background: c.Editor, Foreground: c.Text, Subtle: c.Subtle,
+		CurrentLine: c.Hover, Selection: c.Selection, Caret: c.Text, Scrollbar: c.Subtle,
+		Button: c.Panel, ButtonHover: c.Hover, ButtonBorder: c.Line,
+	}
 }
 
 func lookFromSurroundings(s *surroundings) windowLook {

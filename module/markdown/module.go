@@ -14,13 +14,8 @@ import (
 const (
 	previewOpenFunction = "preview.open"
 	previewWindowID     = "dev.lithe.markdown.preview"
-	openTabCommandID    = "dev.lithe.markdown.openTab"
+	openTabCommandID    = "dev.lithe.markdown.open-tab"
 )
-
-type workspaceContextInfo struct {
-	ref  lithe.WorkspaceContext
-	root string
-}
 
 type documentSnapshot struct {
 	DocumentID string
@@ -37,9 +32,8 @@ type module struct {
 	settings *settingsStore
 	stateDir string
 
-	mu         sync.Mutex
-	workspaces map[string]*workspaceContextInfo
-	windows    map[*previewWindow]struct{}
+	mu      sync.Mutex
+	windows map[*previewWindow]struct{}
 
 	// theme belongs to the Viva window thread.
 	theme sharedTheme
@@ -51,12 +45,11 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, stateDir string) (*m
 		return nil, err
 	}
 	return &module{
-		backend:    backend,
-		guest:      guest,
-		settings:   store,
-		stateDir:   stateDir,
-		workspaces: make(map[string]*workspaceContextInfo),
-		windows:    make(map[*previewWindow]struct{}),
+		backend:  backend,
+		guest:    guest,
+		settings: store,
+		stateDir: stateDir,
+		windows:  make(map[*previewWindow]struct{}),
 	}, nil
 }
 
@@ -71,7 +64,7 @@ func (m *module) shutdown() {
 	m.mu.Unlock()
 	for _, w := range wins {
 		if w.shown != nil {
-			_ = w.shown.Close()
+			w.shown.Close()
 		}
 	}
 }
@@ -91,53 +84,6 @@ func (m *module) invalidateAll() {
 			}
 		}
 	})
-}
-
-func (m *module) contextsChanged() {
-	raw, err := m.host().Workspace().ListContexts()
-	if err != nil {
-		return
-	}
-	var listed struct {
-		Contexts []struct {
-			ContextID  string `json:"contextID"`
-			Generation uint64 `json:"generation"`
-			Folders    []struct {
-				Path string `json:"path"`
-			} `json:"folders"`
-		} `json:"contexts"`
-	}
-	if err := json.Unmarshal(raw, &listed); err != nil {
-		return
-	}
-	next := make(map[string]*workspaceContextInfo, len(listed.Contexts))
-	for _, c := range listed.Contexts {
-		root := ""
-		if len(c.Folders) > 0 {
-			root = c.Folders[0].Path
-		}
-		next[c.ContextID] = &workspaceContextInfo{
-			ref:  lithe.WorkspaceContext{ContextID: c.ContextID, Generation: c.Generation},
-			root: root,
-		}
-	}
-	m.mu.Lock()
-	m.workspaces = next
-	m.mu.Unlock()
-}
-
-func (m *module) workspaceFor(contextID string) (*workspaceContextInfo, bool) {
-	m.mu.Lock()
-	info, ok := m.workspaces[contextID]
-	m.mu.Unlock()
-	if ok {
-		return info, true
-	}
-	m.contextsChanged()
-	m.mu.Lock()
-	info, ok = m.workspaces[contextID]
-	m.mu.Unlock()
-	return info, ok
 }
 
 func isMarkdownPath(path, languageID string) bool {
@@ -245,8 +191,7 @@ func (m *module) revealSourceLine(ref lithe.WorkspaceContext, docID string, line
 	}()
 }
 
-func (m *module) openActiveTab(call *lithe.Context) error {
-	ref := call.WorkspaceContext()
+func (m *module) openActiveTab(_ string, ref *lithe.WorkspaceContext) error {
 	if ref == nil {
 		return nil
 	}
@@ -256,7 +201,7 @@ func (m *module) openActiveTab(call *lithe.Context) error {
 	}
 	title := filepath.Base(snap.Path)
 	if title == "" {
-		title = tr(i18n.LanguageEnglish, "preview.title")
+		title = tr(i18n.English, "preview.title")
 	}
 	_, err = m.host().Request("editor/openView", map[string]any{
 		"context": ref,

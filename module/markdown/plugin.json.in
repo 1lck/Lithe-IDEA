@@ -20,7 +20,7 @@
     "workspace.metadata"
   ],
   "activationEvents": [
-    "onCommand:dev.lithe.markdown.openTab",
+    "onCommand:dev.lithe.markdown.open-tab",
     "onView:dev.lithe.markdown.preview"
   ],
   "settingRegions": [{
@@ -36,7 +36,7 @@
       "processView": { "function": "preview.open", "protocol": 1 }
     }],
     "commands": [{
-      "id": "dev.lithe.markdown.openTab",
+      "id": "dev.lithe.markdown.open-tab",
       "title": "Open Markdown Studio Tab",
       "placements": ["commandPalette"]
     }]
