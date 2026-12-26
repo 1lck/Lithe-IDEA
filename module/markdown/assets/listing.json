@@ -1,0 +1,18 @@
+{
+  "description": "Native Viva-rendered Markdown preview and reader module with per-block code controls, folding, and full-screen inspection.",
+  "localizedDescriptions": {
+    "zh-Hans": "基于 Viva 原生渲染的 Markdown 预览与阅读模块，提供代码块折叠、工具栏与全屏只读查看。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "markdown",
+    "preview",
+    "editor",
+    "native"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/markdown"
+}
