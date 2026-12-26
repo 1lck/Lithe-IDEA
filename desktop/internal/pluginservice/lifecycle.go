@@ -278,6 +278,7 @@ func (s *Service) StopDisplacedWithTicket(ctx context.Context, ticket *Lifecycle
 func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSession) error {
 	preparationErr := s.stopRuntimePreparations(ctx, id)
 	stopObserving := s.toolchainProviders.Invalidate()
+	backends := s.Host.detachOwned(id)
 	sessions := make(map[*LanguageSession]struct{})
 	if server != nil {
 		sessions[server] = struct{}{}
@@ -294,8 +295,10 @@ func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSes
 		failures = append(failures, s.StopLanguageServer(ctx, session))
 	}
 	stopObserving()
-	if s.Host != nil {
-		failures = append(failures, s.Host.stopOwned(ctx, id))
+	stopCtx, cancel := context.WithTimeout(ctx, backendStopTimeout)
+	defer cancel()
+	for _, backend := range backends {
+		failures = append(failures, backend.stopAndConfirm(stopCtx))
 	}
 	return errors.Join(failures...)
 }

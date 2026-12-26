@@ -71,30 +71,16 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	var wg sync.WaitGroup
 	errs := make(chan error, 3)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		errs <- service.StopLanguageServer(ctx, session)
-	}()
+	go func() { errs <- service.StopLanguageServer(ctx, session) }()
 	select {
 	case <-kernel.stopStarted:
 	case <-ctx.Done():
 		t.Fatal("first StopLanguageServer never entered Core stop")
 	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		errs <- service.StopLanguageServer(ctx, session)
-	}()
-
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		errs <- service.StopDisplaced(ctx, session.PluginID, session)
-	}()
+	go func() { errs <- service.StopLanguageServer(ctx, session) }()
+	go func() { errs <- service.StopDisplaced(ctx, session.PluginID, session) }()
 
 	cancelledCtx, cancelWaiter := context.WithCancel(context.Background())
 	cancelWaiter()
@@ -103,11 +89,14 @@ func TestStopLanguageServerSerializesConcurrentAndMultiTabTeardown(t *testing.T)
 	}
 
 	close(kernel.releaseStop)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			t.Fatalf("concurrent teardown returned error: %v", err)
+	for completed := range cap(errs) {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Errorf("concurrent teardown returned error: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d concurrent teardowns returned: %v", completed, cap(errs), ctx.Err())
 		}
 	}
 

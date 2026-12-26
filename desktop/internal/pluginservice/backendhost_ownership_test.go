@@ -77,7 +77,7 @@ func TestUninstallRetainsUndisposedBackendAcrossDetach(t *testing.T) {
 			}
 			switch path {
 			case "detach":
-				service.DetachBackend(id)()
+				service.Host.Stop(id)
 			case "detach all":
 				service.Host.StopAll()
 			case "idle":
@@ -151,5 +151,51 @@ func TestDetachedBackendIsUnroutableBeforePumpExits(t *testing.T) {
 	})
 	if submitted || err == nil {
 		t.Error("a caller holding the old handle could submit new work")
+	}
+}
+
+// A plugin can provide both a language server and a backend. Calls must
+// lose access to its ready backend before the first blocking Core stop.
+func TestStopDisplacedDetachesBackendBeforeLanguageShutdown(t *testing.T) {
+	kernel := &gatedStopKernel{
+		fakeKernel:  &fakeKernel{},
+		stopStarted: make(chan struct{}),
+		releaseStop: make(chan struct{}),
+	}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "dev.lithe.test.displaced"
+	backend := runningBackend(service, id, func() {})
+	language := &LanguageSession{PluginID: id, Session: pluginbackend.Session{ID: "language"}}
+	service.registerLanguageSession(language)
+
+	ctx, cancel := context.WithTimeout(t.Context(), stopDeadline)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- service.StopDisplaced(ctx, id, language) }()
+	select {
+	case <-kernel.stopStarted:
+		if service.Host.Running(id) != nil {
+			t.Error("backend still advertised while Core is stopping the plugin")
+		}
+		if got, err := service.Host.EnsureBackend(ctx, id); got != nil || !errors.Is(err, ErrRuntimeBusy) {
+			t.Errorf("EnsureBackend returned %v, want the lifecycle barrier to reject the call", err)
+		}
+		if err := backend.WaitReady(ctx); !errors.Is(err, ErrBackendSuperseded) {
+			t.Errorf("captured backend still usable during shutdown: %v", err)
+		}
+	case <-ctx.Done():
+		t.Error("no session entered Core stop")
+	}
+	close(kernel.releaseStop)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("plugin shutdown did not finish")
 	}
 }

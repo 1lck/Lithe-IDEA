@@ -94,8 +94,9 @@ func (r *Runner) Retire(release func()) *RetiredSessions {
 
 // StopOrphans retries shutdown only when the window can no longer supply
 // the normal provider, language or host owners. Use the original event gate
-// while any event pump still has a reference to the runner.
-func (s *RetiredSessions) StopOrphans(ctx context.Context, plugin string) error {
+// while any event pump still has a reference to the runner. If it has been
+// collected, forward the final facts through the caller without retaining it.
+func (s *RetiredSessions) StopOrphans(ctx context.Context, plugin string, fallback LogFacts) error {
 	if s == nil {
 		return nil
 	}
@@ -111,6 +112,7 @@ func (s *RetiredSessions) StopOrphans(ctx context.Context, plugin string) error 
 	if runner == nil {
 		runner = New(s.kernel, nil)
 		runner.sessions = s
+		runner.SetLogFacts(fallback)
 	}
 	var failures []error
 	for _, owner := range pending {

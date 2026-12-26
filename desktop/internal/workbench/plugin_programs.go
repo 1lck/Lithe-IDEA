@@ -162,7 +162,7 @@ func (a *App) detachPluginPrograms(id string) (*pluginservice.LanguageSession, f
 			failures = append(failures, wait(ctx))
 		}
 		for _, w := range retired {
-			failures = append(failures, w.stop(ctx, id))
+			failures = append(failures, w.stop(ctx, id, a.recordEngineFact))
 		}
 		type peerDetach struct {
 			peer   peerPluginWindow

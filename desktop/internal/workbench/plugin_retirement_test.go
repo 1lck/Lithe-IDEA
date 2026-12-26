@@ -38,7 +38,7 @@ func TestRetiredPluginWindowWaitsForLaunchesAndStaysClosed(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := peers[0].stop(ctx, id); !errors.Is(err, context.Canceled) {
+	if err := peers[0].stop(ctx, id, b.recordEngineFact); !errors.Is(err, context.Canceled) {
 		t.Fatalf("uninstall lost the in-flight launch: %v", err)
 	}
 	finish(context.Canceled)

@@ -951,9 +951,13 @@ func (b *BackendSession) stopAndWait(ctx context.Context) error {
 	}
 }
 
-// stopOwned runs after the lifecycle barrier has canceled and awaited
-// launches. Include sessions removed by idle, project close and async detach.
-func (h *BackendHost) stopOwned(ctx context.Context, id string) error {
+// detachOwned removes every route before a language server can block
+// shutdown. The lifecycle barrier has already canceled and awaited launches.
+// Keep sessions from idle, project close and async detach until confirmation.
+func (h *BackendHost) detachOwned(id string) []*BackendSession {
+	if h == nil {
+		return nil
+	}
 	h.mu.Lock()
 	if b := h.sessions[id]; b != nil {
 		h.retireLocked(b)
@@ -965,14 +969,10 @@ func (h *BackendHost) stopOwned(ctx context.Context, id string) error {
 		}
 	}
 	h.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, backendStopTimeout)
-	defer cancel()
-	var failures []error
 	for _, b := range pending {
 		b.markDetached()
-		failures = append(failures, b.stopAndConfirm(ctx))
 	}
-	return errors.Join(failures...)
+	return pending
 }
 
 // The event pump owns the first disposal. Its result is immutable after done.

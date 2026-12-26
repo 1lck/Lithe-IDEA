@@ -691,7 +691,7 @@ func TestBuildBackendActivationCancellationTimeoutAndErrorFiltering(t *testing.T
 	}
 	kernel.mu.Unlock()
 	// Detach any prior session so the next activation must initialize again and hit the timeout.
-	h.app.plugins.DetachBackend(buildBackendFixturePluginID)()
+	h.app.plugins.Host.Stop(buildBackendFixturePluginID)
 
 	if err := os.WriteFile(filepath.Join(root, "pom.xml"), []byte("[package]\nname = \"timeout\"\n"), 0o600); err != nil {
 		t.Fatal(err)

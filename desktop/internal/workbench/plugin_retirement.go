@@ -88,7 +88,7 @@ func (a *App) retiredPluginPeers(live []*App) []*retiredPluginWindow {
 	return peers
 }
 
-func (w *retiredPluginWindow) stop(ctx context.Context, id string) error {
+func (w *retiredPluginWindow) stop(ctx context.Context, id string, facts pluginbackend.LogFacts) error {
 	for _, done := range w.launches[id] {
 		select {
 		case <-done:
@@ -99,5 +99,5 @@ func (w *retiredPluginWindow) stop(ctx context.Context, id string) error {
 	if tab := w.tab.Value(); tab != nil {
 		return errors.Join(tab.closePluginProviders(ctx, id), tab.plugins.StopDisplaced(ctx, id, nil))
 	}
-	return w.sessions.StopOrphans(ctx, id)
+	return w.sessions.StopOrphans(ctx, id, facts)
 }

@@ -16,6 +16,8 @@ Viva 的 Core 适配层可以校验插件声明、取得 Core 生成的后端启
 
 后端以 `lsp.startServer` 启动，函数通过 `lsp.functionRequest` 调用，结果和进度从 `lsp.waitEvents` 收取；宿主可提前指定 operationId 以登记接收者，避免结果早于注册。Core 转发的宿主请求可用 `lsp.hostResponse` 回复；这个接口本身不提供凭据或其他宿主服务，生产端必须先实现并授权对应处理器。取消经 Core 的 `lsp.cancelOperation`，不重新实现 JSON-RPC。关闭会话时，`lsp.stopServer` 接收 `{ sessionId, waitMilliseconds? }` 并返回 `{ state, disposable }`：省略或传 `0` 会立即发起关闭并返回当前状态回执（用于唤醒阻塞在 `lsp.waitEvents` 的循环）；传入正整数（单次上限 60000 毫秒）时 Core 在有界时间内等待会话进入终态（`stopped` 或 `failed`，此时 `disposable: true`）且不排空事件队列。关闭帧排入会话自己的出站维护写线程，不在调用线程上同步写 stdin，因此被阻塞的管道写不会延长 `stopServer` 的零等待或有界等待；超时后由监视器的关闭/维护写期限强制终止进程。桌面端 `StopAndDispose` 按回执循环调用有界 `lsp.stopServer` 直到 `disposable: true`，不再对仍在运行的会话试探调用 `lsp.destroyServer` 或依靠销毁报错重试，避免正常关闭产生伪 `app.core.request.failed` 轨迹；进入终态后桌面端以未取消的清理上下文调用一次 `lsp.destroyServer` `{ sessionId }`，从回执 `{ destroyed, state, events }` 核实释放并直接转发随销毁排空的末尾日志事实。若 `destroyed` 为 `false` 或销毁失败，`StopAndDispose` 返回非 nil 错误（即使回执本身没有传输错误），宿主保留会话身份与临时目录以便重试。
 
+插件同时运行后端和语言服务器时，先撤销后端的请求入口，再等待语言服务器退出。否则关闭期间，请求仍能复用已就绪的后端。若原窗口已关闭且原会话管理器已回收，重试卸载的窗口负责转发销毁回执中的末尾日志。待清理的会话只保留重试所需的信息，长期保存原窗口的日志回调会阻止窗口回收。
+
 固定 Core 已更新到 [Lithe-core-rust #2](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/2)：
 `languages` 3 使用 TextMate，旧的 Monarch `languages` 2 被 Core 拒绝。共享契约和
 fixture 随固定修订更新，Core 桥接测试验证了声明和语法解码；`DecodePluginGrammar` 只返回
@@ -36,6 +38,7 @@ Core 校验后的语言、原始语法与配置，不读取插件文件、认证
 
 ## 验证
 
+- `./scripts/desktop/desktop-go.sh test -run '^(TestRetiredSessionsForwardFinalFactsAfterRunnerCollection|TestStopDisplacedDetachesBackendBeforeLanguageShutdown)$' ./internal/pluginbackend ./internal/pluginservice` 检查窗口回收后的日志转发和关闭期间的请求拒绝。
 - `scripts/desktop/desktop-go.sh test -race ./internal/core -run '^TestPluginBackend' -count=3`：共享清单、能力缺失拒绝、Core 启动计划、真实 Core 与测试进程协商和函数调用、受控测试请求的宿主回复及重复回复拒绝、跨插件归属拒绝、取消、迟到回复与 operationId 复用、终态后销毁。
 - `scripts/desktop/desktop-go.sh test -race ./internal/core -run '^TestPluginTextMateGrammarUsesPinnedCore$' -count=2`：macOS 上验证新契约的声明、Core 校验、原文与 scope 交给 TextMate 解析、无效输入和旧版拒绝；Windows 尚待重跑。
 - 测试进程是当前 Go 测试二进制，不是已安装或受信任插件；测试后核对没有对应子进程残留。这不是插件市场安装或完整宿主验收。
@@ -45,5 +48,9 @@ Core 校验后的语言、原始语法与配置，不读取插件文件、认证
 - `desktop/internal/core/plugin_session.go`
 - `desktop/internal/core/plugin_session_test.go`
 - `desktop/internal/pluginbackend/pluginbackend.go`
+- `desktop/internal/pluginbackend/retired_sessions.go`
+- `desktop/internal/pluginservice/backendhost.go`
+- `desktop/internal/pluginservice/lifecycle.go`
+- `desktop/internal/workbench/plugin_retirement.go`
 - `desktop/internal/pluginservice/languagesession.go`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/rust-core-api.md`
