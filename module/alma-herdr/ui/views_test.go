@@ -89,6 +89,32 @@ type editor struct{ shown []Place }
 
 func (e *editor) ShowChat(place Place) { e.shown = append(e.shown, place) }
 
+// A window can ask for a title while only the newest conversation has been
+// discovered. The last one the user opened may still be missing from the list.
+func TestChatTitleWaitsForDiscovery(t *testing.T) {
+	store := NewDemoStore()
+	first, last := store.sessions[0], store.sessions[1]
+	store.sessions = nil
+	loading := true
+	a := New(Options{Host: &editor{}, Backend: store, Title: "Alma", Notice: func() *Notice {
+		if loading {
+			return &Notice{Busy: true}
+		}
+		return nil
+	}})
+	t.Cleanup(a.Close)
+	a.prefs.setLastOpen("", prefsKey(last))
+	store.sessions = []core.Session{first}
+	if title := a.ChatTitle(); title != "Alma" || a.ActiveSessionID() != "" {
+		t.Errorf("title during discovery = %q, active session = %q", title, a.ActiveSessionID())
+	}
+	store.sessions = append(store.sessions, last)
+	loading = false
+	if title := a.ChatTitle(); title != last.DisplayTitle() || a.ActiveSessionID() != last.ID {
+		t.Fatalf("restored %q (%s), want %q (%s)", title, a.ActiveSessionID(), last.DisplayTitle(), last.ID)
+	}
+}
+
 func TestTheViewsWorkInWindowsOfAnEditor(t *testing.T) {
 	host := &editor{}
 	a := New(Options{Host: host})

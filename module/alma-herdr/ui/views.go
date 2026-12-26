@@ -57,6 +57,11 @@ func (a *App) ChatInSight(yes bool) {
 
 // ChatTitle names what the chat shows.
 func (a *App) ChatTitle() string {
+	// The title is requested even while the view shows a notice. Choosing
+	// from a partial list would pin the first session before discovery ends.
+	if a.notice() != nil {
+		return a.opts.Title
+	}
 	if sess, ok := a.activeSession(); ok {
 		return sess.DisplayTitle()
 	}
