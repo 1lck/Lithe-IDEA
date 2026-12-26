@@ -118,7 +118,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
   </details>
 
 - **macOS 手动安装：** 前往 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载 `.dmg`（Apple Silicon 选 `arm64`，Intel 选 `amd64`）。
-- **Windows x64：** 前往 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载 Windows `.exe` 安装包。
+- **Windows x64** 用户可在 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases/latest) 下载以 `-windows-amd64-setup.exe` 结尾的安装程序。如需免安装使用，下载以 `-windows-amd64.zip` 结尾的压缩包，完整解压后运行 `lithe.exe`。
 - **Linux x64 / arm64：** 一行命令为当前用户安装（不用 `sudo`）。脚本从更新源下载发行包并校验 SHA-256，把 `lithe` 放进 `~/.local/bin`，并加入应用程序菜单；之后 Lithe 会自动增量更新：
 
   ```bash
