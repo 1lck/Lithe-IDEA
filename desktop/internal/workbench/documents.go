@@ -232,8 +232,8 @@ type documentSet struct {
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
 	opening map[string]bool
-	// openingWantsTab marks paths where openFile arrived while a tabless read was in flight,
-	// so the tabless completion promotes the file to an open tab instead of dropping the request.
+	// openingWantsTab tracks tabless reads. The first request for a tab changes false to true;
+	// a later explicit open always takes precedence over a pending automatic reveal.
 	openingWantsTab map[string]bool
 	// openingTreeFocus marks previews that must not move keyboard focus when their read
 	// completes. An explicit open replaces this intent even while the read is in flight.
@@ -394,23 +394,18 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 		p.docs.openingTreeFocus[path] = treeFocus
 	}
 	hasOpts := opts.quietMissing || opts.stale != nil
-	if p.docs.opening[path] {
-		if !hasOpts {
-			// An explicit user open upgrades any in-flight automatic open of the same file.
-			delete(p.docs.openingOptions, path)
-		} else if _, automated := p.docs.openingOptions[path]; automated {
-			p.docs.openingOptions[path] = opts
+	loading := p.docs.opening[path]
+	if loading {
+		wantsTab, tabless := p.docs.openingWantsTab[path]
+		if tabless {
+			p.docs.openingWantsTab[path] = true
 		}
-		if p.docs.openingWantsTab == nil {
-			p.docs.openingWantsTab = map[string]bool{}
+		// The first tab request joining a preview owns its promotion. Once
+		// the user explicitly asks for a tab, no automatic request may drop it.
+		if _, automated := p.docs.openingOptions[path]; hasOpts && !automated && (!tabless || wantsTab) {
+			return
 		}
-		p.docs.openingWantsTab[path] = true
-		return
 	}
-	if p.docs.opening == nil {
-		p.docs.opening = map[string]bool{}
-	}
-	p.docs.opening[path] = true
 	if hasOpts {
 		if p.docs.openingOptions == nil {
 			p.docs.openingOptions = make(map[string]documentOpenOptions)
@@ -419,6 +414,13 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	} else {
 		delete(p.docs.openingOptions, path)
 	}
+	if loading {
+		return
+	}
+	if p.docs.opening == nil {
+		p.docs.opening = map[string]bool{}
+	}
+	p.docs.opening[path] = true
 	registry := a.syntaxRegistry()
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
@@ -620,6 +622,10 @@ func (s *documentSet) setLocation(path string, location documentLocation) {
 // openFileAtPositionWithReadOnly opens path at a zero-based LSP line and UTF-16 column,
 // optionally splitting to the right and forcing read-only mode when required by Core policy.
 func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, column int, rightSplit, readOnly bool) {
+	a.openFileAtPositionWithOptions(p, path, line, column, rightSplit, readOnly, documentOpenOptions{})
+}
+
+func (a *App) openFileAtPositionWithOptions(p *project, path string, line, column int, rightSplit, readOnly bool, opts documentOpenOptions) {
 	if p == nil || path == "" {
 		return
 	}
@@ -650,7 +656,8 @@ func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, colu
 		rightSplit: rightSplit,
 		readOnly:   readOnly,
 	})
-	a.openFile(p, path)
+	p.debug.revealSeq++
+	a.openFileWithOptions(p, path, gfx.ID{}, opts)
 }
 
 // readDocument reads an editor file and asks Core to classify its complete

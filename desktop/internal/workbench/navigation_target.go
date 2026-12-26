@@ -186,7 +186,14 @@ func (a *App) openPhysicalNavigationTarget(p *project, target core.PluginSemanti
 			if a.contentOpen != request {
 				return
 			}
-			a.contentOpen = nil
+			// Classification may start a second worker for the file read. Keep
+			// the same owner until that read finishes or the user takes over.
+			waiting := false
+			defer func() {
+				if !waiting && a.contentOpen == request {
+					a.contentOpen = nil
+				}
+			}()
 			if !request.current(a) {
 				return
 			}
@@ -209,7 +216,21 @@ func (a *App) openPhysicalNavigationTarget(p *project, target core.PluginSemanti
 				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.targetRejected"))
 				return
 			}
-			a.openFileAtPositionWithReadOnly(p, target.FilePath, target.Range.Start.Line, target.Range.Start.UTF16Column, rightSplit, result.IsReadOnly)
+			path := filepath.Clean(target.FilePath)
+			a.openFileAtPositionWithOptions(p, path, target.Range.Start.Line, target.Range.Start.UTF16Column, rightSplit, result.IsReadOnly, documentOpenOptions{
+				stale: func() bool { return a.contentOpen != request || !request.current(a) },
+			})
+			if p.docs.opening[path] && a.contentOpen == request {
+				waiting = true
+				if p.docs.openWaiters == nil {
+					p.docs.openWaiters = make(map[string][]func(*document, error))
+				}
+				p.docs.openWaiters[path] = append(p.docs.openWaiters[path], func(*document, error) {
+					if a.contentOpen == request {
+						a.contentOpen = nil
+					}
+				})
+			}
 		}
 	})
 }

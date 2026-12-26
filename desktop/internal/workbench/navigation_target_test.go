@@ -638,3 +638,70 @@ func TestNavigationTargetLocksWorkingCopyDiff(t *testing.T) {
 		t.Fatal("laying out the diff again lifted the navigation restriction")
 	}
 }
+
+func TestNavigationTargetChecksOwnershipAfterDecode(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		explicit, tabless bool
+	}{
+		{name: "superseded"},
+		{name: "explicit open takes over", explicit: true},
+		{name: "superseded while promoting preview", tabless: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			slow := filepath.Join(root, "slow.py")
+			fast := filepath.Join(root, "fast.py")
+			source := filepath.Join(root, "source.py")
+			for name, text := range map[string]string{source: "source\n", slow: "\xef\xbb\xbfSLOW_MARKER\nsecond\n", fast: "fast\n"} {
+				if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gate := &gatedDecodeKernel{testKernel: &testKernel{Client: core.NewClient()}, marker: "SLOW_MARKER", entered: make(chan struct{}), release: make(chan struct{})}
+			var once sync.Once
+			release := func() { once.Do(func() { close(gate.release) }) }
+			defer release()
+			h := newHarness(t, gate)
+			gate.wake = func() { h.app.post(func(*App) {}) }
+			h.open(root)
+			p := h.app.project
+			h.app.openFile(p, source)
+			h.await("source selected", func() bool { return p.docs.byPath(source) != nil })
+			if tc.tabless {
+				h.app.openTablessDocument(p, slow)
+			}
+			h.app.openNavigationTargetWith(locationAt(slow, 1, 0), "python", false)
+			h.await("classified target enters slow decode", func() bool {
+				select {
+				case <-gate.entered:
+					return !tc.tabless || p.docs.openingWantsTab[slow]
+				default:
+					return false
+				}
+			})
+			h.app.openNavigationTargetWith(locationAt(fast, 0, 0), "python", false)
+			h.await("newer target selected", func() bool {
+				d := p.selectedDocument(p.docs.group)
+				return d != nil && d.path == fast
+			})
+			want := fast
+			if tc.explicit {
+				h.app.openFile(p, slow)
+				want = slow
+			}
+			release()
+			h.await("slow read completed", func() bool { return !p.docs.opening[slow] })
+			h.settle()
+			if d := p.selectedDocument(p.docs.group); d == nil || d.path != want {
+				t.Fatalf("late decode selected %v, want %q", d, want)
+			}
+			if d := p.docs.byPath(slow); !tc.explicit && d != nil && !d.tabless {
+				t.Fatal("superseded read installed a tab")
+			}
+			if h.app.contentOpen != nil || len(p.docs.openWaiters[slow]) != 0 || len(p.docs.openingOptions) != 0 {
+				t.Fatal("navigation ownership remained after both reads finished")
+			}
+		})
+	}
+}
