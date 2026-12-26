@@ -60,12 +60,14 @@ func run(state string) error {
 		backend.Function(conversationsFunction, m.openConversations),
 		m.registerGeneration(),
 		backend.Function(commitGenerateFunction, m.generateCommitMessage),
+		backend.View(settingsFunction, m.settingsView),
 	); err != nil {
 		return err
 	}
 	backend.OnContextsChanged(m.contextsChanged)
 	backend.OnChannelPeersChanged(m.peersChanged)
-	if m.settings.maySearch() {
+	go m.resumeKeySwitch()
+	if m.settings.get().MCPSearch {
 		m.failed("mcp_sessions", m.startMCP())
 	}
 	go m.work()

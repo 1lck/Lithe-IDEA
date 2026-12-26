@@ -43,7 +43,7 @@ class PackageTests(unittest.TestCase):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>')
         render(root, lib, exe)
-        archive = root.parent / f'dev.lithe.github-0.1.1-{platform}-{arch}.zip'
+        archive = root.parent / f'dev.lithe.github-0.1.2-{platform}-{arch}.zip'
         return root, lib, exe, archive
 
     def test_six_targets(self):

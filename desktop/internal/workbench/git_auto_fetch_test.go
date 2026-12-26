@@ -301,6 +301,11 @@ func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
 		}
 		h := newHarness(t, k)
 		p := h.openWorkspaceFolder(parent)
+		// Both indexing and the root Git status can trigger another read of
+		// both repositories. Finish those reads before counting fetch effects.
+		h.settleUntil("initial Git status, indexing and repository discovery", func() bool {
+			return p.git.loaded && p.indexing.loaded && nestedDiscoverySettled(p)
+		})
 		h.settle()
 		beforeStatus := k.statusCount.Load()
 

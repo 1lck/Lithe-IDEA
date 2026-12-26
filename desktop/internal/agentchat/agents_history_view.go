@@ -54,17 +54,7 @@ func (a agentHistoryView) agentsHistoryPanel(p *Project) {
 	lang := a.language()
 	if len(v.readableAgents()) == 0 {
 		ui.Column().Fill().Center().Gap(10).PadX(contentPad).Children(func() {
-			message := i18n.Shared(lang, "desktop.agents.history.unsupported")
-			if v.sessionReadingOffered() {
-				message = i18n.Shared(lang, "desktop.agents.history.noConsent")
-			}
-			ui.Paragraph(message, 4).FillWidth().TextCenter().Color(a.colors.Subtle)
-			if v.sessionReadingOffered() {
-				ui.Key("settings")
-				if ui.Button(i18n.Shared(lang, "desktop.agents.history.openSettings")).Outline().Clicked() {
-					ui.After(func() { a.host.OpenSettings(SettingsAgents) })
-				}
-			}
+			ui.Paragraph(i18n.Shared(lang, "desktop.agents.history.unsupported"), 4).FillWidth().TextCenter().Color(a.colors.Subtle)
 		})
 		return
 	}

@@ -1,2 +1,0 @@
-{"type":"user","uuid":"sub-u1","isSidechain":true,"timestamp":"2026-12-20T10:00:13.000Z","message":{"role":"user","content":"Check all callers of LoadOlder"}}
-{"type":"assistant","uuid":"sub-a1","isSidechain":true,"timestamp":"2026-12-20T10:00:15.000Z","message":{"role":"assistant","model":"claude-haiku-4-5","content":[{"type":"text","text":"Verified all 3 callers of LoadOlder match the new signature."}]}}

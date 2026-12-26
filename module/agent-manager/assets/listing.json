@@ -1,0 +1,18 @@
+{
+  "description": "Chat with coding agents in the editor, and manage their sessions, skills, MCP servers, model providers and usage in one window.",
+  "localizedDescriptions": {
+    "zh-Hans": "在编辑器里和编程 Agent 对话，并在一个窗口里管理会话、技能、MCP 服务器、模型供应商和用量。"
+  },
+  "overview": "overview.md",
+  "localizedOverviews": {
+    "zh-Hans": "overview.zh-Hans.md"
+  },
+  "tags": [
+    "agent",
+    "ai",
+    "chat",
+    "mcp"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/1lck/Lithe-IDEA/tree/main/module/agent-manager"
+}
