@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/ui"
 )
 

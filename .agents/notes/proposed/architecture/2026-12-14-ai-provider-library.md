@@ -85,7 +85,7 @@
 
 ## 适用范围
 
-- `desktop/internal/aiwindow/`
-- `desktop/internal/agents/`
-- `desktop/internal/ai/`
+- `module/agent-manager/internal/aiwindow/`
+- `module/agent-manager/internal/agents/`
+- `module/agent-manager/internal/ai/`
 - `desktop/internal/credentials/`

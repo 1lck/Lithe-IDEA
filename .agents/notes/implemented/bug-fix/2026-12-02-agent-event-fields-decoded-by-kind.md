@@ -32,13 +32,13 @@ Core 发给桌面端的 Agent 会话事件有十几种，桌面端用同一个�
 ## 验证
 
 ```bash
-./scripts/desktop/desktop-go.sh test -race ./internal/agents -run TestWaitEventsDecodesEventsThatReuseInteractionFieldNames -count=1
+./module/agent-manager/scripts/go.sh test -race ./internal/agents -run TestWaitEventsDecodesEventsThatReuseInteractionFieldNames -count=1
 ```
 
 去掉 `Event.UnmarshalJSON` 后，这个测试以 `cannot unmarshal bool into Go struct field EventBatch.events.0.event.steering` 失败。
 
 ## 适用范围
 
-- `desktop/internal/agents/types.go`
-- `desktop/internal/agents/client.go`
-- `desktop/internal/agents/agents_test.go`
+- `module/agent-manager/internal/agents/types.go`
+- `module/agent-manager/internal/agents/client.go`
+- `module/agent-manager/internal/agents/agents_test.go`

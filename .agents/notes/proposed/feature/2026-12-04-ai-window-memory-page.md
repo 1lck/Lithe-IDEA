@@ -325,8 +325,8 @@ magpie 的“记忆”是资源库里的一个页签（和指令、MCP、技能�
 
 ## 适用范围
 
-- `desktop/internal/aiwindow/`
-- `desktop/internal/agents/`
+- `module/agent-manager/internal/aiwindow/`
+- `module/agent-manager/internal/agents/`
 - `module/agent-manager/window.go`
 - `shared/i18n/features/`
 - `module/agent-manager/protocol/README.md`

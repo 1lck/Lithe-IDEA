@@ -413,6 +413,74 @@
       "platforms": [
         "desktop"
       ]
+    },
+    {
+      "id": "desktop.contextMenu.showSelectionHistory",
+      "description": "Editor Local History submenu item and command palette title: show local history filtered to the selected lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.titleForSelection",
+      "description": "Modal title for selection-scoped Local History. {file} is the file name.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionLine",
+      "description": "Modal subtitle for single-line selection Local History. {file} is the relative path and {line} is the 1-based line number.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "line": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionLines",
+      "description": "Modal subtitle for multi-line selection Local History. {file} is the relative path, {start} and {end} are the 1-based inclusive line numbers.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "file": "string",
+        "start": "string",
+        "end": "string"
+      }
+    },
+    {
+      "id": "desktop.history.selectionIdentical",
+      "description": "Banner in selection-scoped Local History when the selected lines match the current text",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.restoreSelection",
+      "description": "Primary button in selection-scoped Local History that restores only the selected lines",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.selectionChanged",
+      "description": "Error message in selection-scoped Local History when the document lines changed before restoring",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.history.selectionOutOfRange",
+      "description": "Error message in selection-scoped Local History when the selected line range is no longer present in the file",
+      "platforms": [
+        "desktop"
+      ]
     }
   ],
   "locales": {
@@ -470,7 +538,15 @@
       "desktop.contextMenu.refactor": "Refactor",
       "desktop.contextMenu.refactorFetching": "Fetching…",
       "desktop.contextMenu.refactorEmpty": "No refactorings available",
-      "desktop.contextMenu.compareWithLocal": "Compare with Local"
+      "desktop.contextMenu.compareWithLocal": "Compare with Local",
+      "desktop.contextMenu.showSelectionHistory": "Show History for Selection",
+      "desktop.history.titleForSelection": "Local History (Selection): {file}",
+      "desktop.history.selectionLine": "{file} · Line {line}",
+      "desktop.history.selectionLines": "{file} · Lines {start}–{end}",
+      "desktop.history.selectionIdentical": "Selected lines match the current text",
+      "desktop.history.restoreSelection": "Restore Selection",
+      "desktop.history.selectionChanged": "The file changed while Local History was open; refreshed the selection comparison.",
+      "desktop.history.selectionOutOfRange": "The selected line range no longer exists in the current file."
     },
     "zh-CN": {
       "desktop.contextMenu.docComments": "文档注释",
@@ -526,7 +602,15 @@
       "desktop.contextMenu.refactor": "重构",
       "desktop.contextMenu.refactorFetching": "正在获取…",
       "desktop.contextMenu.refactorEmpty": "暂无可用重构",
-      "desktop.contextMenu.compareWithLocal": "与本地比较"
+      "desktop.contextMenu.compareWithLocal": "与本地比较",
+      "desktop.contextMenu.showSelectionHistory": "显示选区历史",
+      "desktop.history.titleForSelection": "选区本地历史：{file}",
+      "desktop.history.selectionLine": "{file} · 第 {line} 行",
+      "desktop.history.selectionLines": "{file} · 第 {start}–{end} 行",
+      "desktop.history.selectionIdentical": "所选行与当前文本内容相同",
+      "desktop.history.restoreSelection": "恢复选区",
+      "desktop.history.selectionChanged": "打开本地历史期间文件已变化，已刷新选区比较。",
+      "desktop.history.selectionOutOfRange": "当前文件中已不存在所选行范围。"
     }
   }
 }

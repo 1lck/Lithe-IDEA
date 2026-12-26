@@ -92,7 +92,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const plan = commands('out', 'linux');
   for (const suite of Object.keys(scenarios)) {
     const command = plan.find(item => item.name === suite);
-    if (suite === 'modules' || suite === 'terminal') {
+    if (['modules', 'agentManager', 'terminal'].includes(suite)) {
       assert.match(command.cmd, /desktop-go\.sh$/);
       const regex = new RegExp(command.args[command.args.indexOf('-bench') + 1]);
       for (const name of scenarios[suite]) assert.match(name.split('/')[0], regex);
@@ -131,7 +131,7 @@ test('a failed suite is reported and the rest still run', () => {
 });
 
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 28, 9, 66, 30]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 28, 9, 61, 5, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);

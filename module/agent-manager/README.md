@@ -28,16 +28,18 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `settings.go`、`settings_view.go` | 模块自己的设置和设置页 |
 | `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
 | `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
+| `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
+| `internal/agents/`、`internal/ai/` | 会话、用量、资源库和供应商命令的客户端；提交说明与文本生成 |
 | `library/` | Rust 库：在通道上实现接入协议，其余 Agent 逻辑引用 Core 的 crate |
 | `protocol/` | Agent 接入协议 |
 
-- `go.work` 加入了 `desktop/`，所以两个窗口用的就是 Lithe 现在的 `desktop/internal/aiwindow` 和 `desktop/internal/agentchat`，切换前不会出现两份界面代码。
+- `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、Core 桥接等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
 - Rust 库的产物也叫 `liblithe_core.a`，它包含 Core，桌面端的 cgo 代码不用改就能链接。
 - 窗口都关了、也没有正在使用的对话时，模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
 
 ## 构建和测试
 
-需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和发版流程在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
+需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和 `official-plugins.yml` 在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
 
 ```sh
 make package   # 生成 dist/package 和 ZIP

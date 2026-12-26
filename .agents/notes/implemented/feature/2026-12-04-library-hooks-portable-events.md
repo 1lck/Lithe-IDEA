@@ -51,15 +51,15 @@ m.apply(agent, "hook:"+id, agents.LibraryChange{Category: "hooks", Op: "remove",
 ## 验证
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -run 'Hook' -count=1
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/aiwindow -run 'Hook' -count=1
 ```
 
 `TestAFailedEditOfAHookPutsItBackIntoItsAgents` 覆盖保存失败和后面的 Agent 取出失败两种情况；把 `saveHook` 里的 `putBack` 去掉，它会因为缺少写回的 `put` 失败。`TestPortableHookEventsAreTheContractsAndHaveWords` 和 `TestEveryHookReasonHasWordsAndTheSwitchSaysWhy` 读 Core 的 `agents/library-hooks-v1.json`，Core 增加通用事件、匹配条件或原因而桌面端没有词条时会失败。
 
 ## 适用范围
 
-- `desktop/internal/aiwindow/library.go`
-- `desktop/internal/aiwindow/library_found.go`
-- `desktop/internal/aiwindow/library_view.go`
-- `desktop/internal/agents/library.go`
-- `desktop/internal/aiwindow/library_hooks_test.go`
+- `module/agent-manager/internal/aiwindow/library.go`
+- `module/agent-manager/internal/aiwindow/library_found.go`
+- `module/agent-manager/internal/aiwindow/library_view.go`
+- `module/agent-manager/internal/agents/library.go`
+- `module/agent-manager/internal/aiwindow/library_hooks_test.go`

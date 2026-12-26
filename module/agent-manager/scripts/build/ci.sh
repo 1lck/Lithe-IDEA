@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What native-modules.yml and the desktop release run on every platform.
+# What native-modules.yml and official-plugins.yml run on every platform.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

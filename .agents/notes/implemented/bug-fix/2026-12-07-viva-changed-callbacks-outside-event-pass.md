@@ -16,10 +16,10 @@ Viva 的 `ui.After`（底层 `Canvas.AfterPaint`，只在点击或指针事件�
 2. 新建配置首次保存前，因 `f.id == ""` 或点击「+ 添加设置」按钮（点击处于点击事件通道，其 `ui.After` 生效）让表单处于待保存状态，所以第一次「应用」正常；保存一次后 `f.id` 已赋值且 `f.dirty` 清零，此后用户在输入框键入字符属于普通重绘帧，`runConfigFormEdited` 被 `ui.After(...)` 丢弃，`f.dirty` 始终为 `false`。
 3. 全仓库扫描 `TextField`、`TextArea`、`InputNumber` 的 `Changed()` 与 `ui.After` 组合，确认同类问题共分布在五处（其中原 Agent 工作区独立文件选择器已于上游合入时移除）：
    - 运行/调试配置弹窗（`desktop/internal/workbench/runconfig_form_view.go`、`runconfig_shell_view.go`、`runconfig_dialog_view.go`）：环境变量名/值、普通表单字段、多行脚本文本、自定义解释器以及文件夹重命名输入框；
-   - Agent 历史记录搜索框（`desktop/internal/agentchat/agents_history_view.go`）：在活跃搜索状态下通过退格等键盘输入清空搜索词时不再重载全部会话；
+   - Agent 历史记录搜索框（`module/agent-manager/internal/agentchat/agents_history_view.go`）：在活跃搜索状态下通过退格等键盘输入清空搜索词时不再重载全部会话；
    - 远程开发 Dev Container 页面（`desktop/internal/workbench/remote_devcontainer.go`）：手动修改目录路径后不会清除之前读取的配置状态；
    - 远程连接侧栏搜索框（`desktop/internal/workbench/remote_shell_view.go`）：键入关键字不会触发连接与容器过滤；
-   - AI 管理窗口用量页（`desktop/internal/aiwindow/usage_controls_view.go`）：近 N 小时数字框使用上下方向键步进时不更新统计范围。
+   - AI 管理窗口用量页（`module/agent-manager/internal/aiwindow/usage_controls_view.go`）：近 N 小时数字框使用上下方向键步进时不更新统计范围。
 
 ## 决策
 
@@ -60,8 +60,8 @@ if ui.TextField(&variable.value, valueLabel, valueLabel).Disabled(!ready).Change
 ## 验证
 
 - 无头竞态回归测试（Workbench 与 AI 窗口）：
-  - `./scripts/desktop/desktop-go.sh test -tags dev -race -count=1 -run 'TestRunConfigDialogTextFieldEditsAfterApplyMarkDirtyAndSave|TestRunConfigDialogFolderRenameByTypingUpdatesFolderAndMarksDirty|TestRunConfigInterpreterListsTheTerminalShells|TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions|TestRemoteDevcontainerTypingFolderForgetsPreviousRead|TestRemoteConnectionsTypingSearchFiltersRows' ./internal/workbench`
-  - `./scripts/desktop/desktop-go.sh test -tags dev -race -count=1 -run 'TestUsageHoursInputNumberKeyboardStepUpdatesRange' ./internal/aiwindow`
+  - `./scripts/desktop/desktop-go.sh test -tags dev -race -count=1 -run 'TestRunConfigDialogTextFieldEditsAfterApplyMarkDirtyAndSave|TestRunConfigDialogFolderRenameByTypingUpdatesFolderAndMarksDirty|TestRunConfigInterpreterListsTheTerminalShells|TestRemoteDevcontainerTypingFolderForgetsPreviousRead|TestRemoteConnectionsTypingSearchFiltersRows' ./internal/workbench`
+  - `./module/agent-manager/scripts/go.sh test -tags dev -race -count=1 -run 'TestUsageHoursInputNumberKeyboardStepUpdatesRange|TestAgentHistoryClearingSearchByKeyboardReloadsAllSessions' ./internal/aiwindow ./internal/agentchat`
 - 笔记格式与链接校验：`./scripts/agent-notes/verify-agent-notes.sh`
 
 ## 适用范围
@@ -69,7 +69,7 @@ if ui.TextField(&variable.value, valueLabel, valueLabel).Disabled(!ready).Change
 - `desktop/internal/workbench/runconfig_form_view.go`
 - `desktop/internal/workbench/runconfig_shell_view.go`
 - `desktop/internal/workbench/runconfig_dialog_view.go`
-- `desktop/internal/agentchat/agents_history_view.go`
+- `module/agent-manager/internal/agentchat/agents_history_view.go`
 - `desktop/internal/workbench/remote_devcontainer.go`
 - `desktop/internal/workbench/remote_shell_view.go`
-- `desktop/internal/aiwindow/usage_controls_view.go`
+- `module/agent-manager/internal/aiwindow/usage_controls_view.go`

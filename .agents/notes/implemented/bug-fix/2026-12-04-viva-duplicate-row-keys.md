@@ -103,14 +103,15 @@ Core 已经在单个插件内部检查很多声明是否唯一，在源头去重
 
 ## 验证
 
-- `./scripts/desktop/desktop-go.sh test -tags dev ./internal/rowkey/ ./internal/aiwindow/ ./internal/settingswindow/ ./internal/workbench/`
+- `./scripts/desktop/desktop-go.sh test -tags dev ./internal/rowkey/ ./internal/settingswindow/ ./internal/workbench/`
+- `./module/agent-manager/scripts/go.sh test -tags dev ./internal/aiwindow/`
 - 每个修复点都有回归测试，在修复前的代码上全部失败，修复后通过：`TestPushCommitsDialogListsTheSameCommitUnderTwoRepositories`、`TestBuildOptionsListTheSameFolderLinkedForTwoBuildSystems`、`TestBuildOptionsShowTheRulesOfTwoPluginsForOneBuildSystem`、`TestDirectoryMarksListTypesThatShareAnID`、`TestDebugBreakpointsDialogListsAFilterTheAdapterRepeats`。
 - `TestVisualRowsOfRepeatedData`（`vivahead && lithevisual`）截取推送对话框在重复数据下的样子，用来确认新增的容器没有改变间距。
 
 ## 适用范围
 
 - `desktop/internal/rowkey/`
-- `desktop/internal/aiwindow/`
+- `module/agent-manager/internal/aiwindow/`
 - `desktop/internal/workbench/gitpush_workspace_view.go`
 - `desktop/internal/workbench/build_linked_roots.go`
 - `desktop/internal/workbench/build_options.go`

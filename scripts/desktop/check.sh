@@ -18,8 +18,14 @@ GO="$ROOT_DIR/scripts/desktop/desktop-go.sh"
 # tested both times, and Linux CI separately compiles untagged ./cmd/lithe for the glibc 2.28 check.
 # Every package that imports viva/ui or workbench belongs here: only a dev build runs the attribute
 # checks, and an attribute an element does not support panics in `make run`.
-DEV_TOGETHER=(./cmd/lithe ./internal/agentchat ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/pluginwindow ./internal/processguesttest ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
+DEV_TOGETHER=(./cmd/lithe ./internal/logwindow ./internal/pluginview ./internal/pluginwindow ./internal/processguesttest ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
 DEV_TESTED=("${DEV_TOGETHER[@]}" ./internal/workbench)
+
+# The Agent Manager module draws its windows with the desktop packages of this checkout, so a change
+# to those is checked against it here. The module's own CI only runs when the module changes.
+MODULE=../module/agent-manager
+MODULE_WORK="$ROOT_DIR/module/agent-manager/go.work"
+if command -v cygpath >/dev/null 2>&1; then MODULE_WORK="$(cygpath -m "$MODULE_WORK")"; fi
 
 unformatted="$(cd "$DESKTOP" && gofmt -l .)"
 if [[ -n "$unformatted" ]]; then
@@ -40,9 +46,11 @@ fi
 
 "$GO" vet "${untagged[@]}"
 "$GO" vet -tags dev ./internal/buildinfo "${DEV_TESTED[@]}"
+GOWORK="$MODULE_WORK" "$GO" vet -C "$MODULE" -tags dev ./internal/...
 
 "$GO" test "${untagged[@]}"
 "$GO" test -tags dev ./internal/buildinfo "${DEV_TOGETHER[@]}"
+GOWORK="$MODULE_WORK" "$GO" test -C "$MODULE" -tags dev ./internal/...
 
 # Compile and link the large workbench dev test binary once, then execute its four disjoint
 # top-level test groups under Go's default 10-minute package deadline each. Linking once avoids

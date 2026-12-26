@@ -62,11 +62,11 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 AI 模块是一个普通的插件后端进程。它的界面用 Go 和 Viva 编写，逻辑是从 Core 搬来的 Rust 代码，编成静态库链接进去。
 
-这样选是因为现有的分工就是如此：`desktop/internal/agents` 只通过一个 `Execute(命令, 参数, 结果)` 接口调用 Core。模块链接自己的 Rust 库，用同一个接口，两边的代码都不用重写。
+这样选是因为现有的分工就是如此：`module/agent-manager/internal/agents` 只通过一个 `Execute(命令, 参数, 结果)` 接口调用 Core。模块链接自己的 Rust 库，用同一个接口，两边的代码都不用重写。
 
 代码全部在 `module/agent-manager/`：
 
-- **Go 程序用 `go.work` 加入桌面端模块**，直接引用本仓库的 `aiwindow`、`agents` 等包，Viva 版本也跟着桌面端。切换前，宿主和模块用的是同一份 AI 管理窗口代码，不会各改各的。切换时这些包搬进模块目录。
+- **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`core` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
 - **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
 - **Rust 库在 `library/`**，现在引用 Core 检出里的 AI crate，切换时把这些 crate 搬进来。产物仍叫 `liblithe_core.a`，桌面端的 cgo 代码不用改就能链接。
 
@@ -163,7 +163,7 @@ Agent 的名称、图标、会话目录等信息写在扩展声明的 `data` 里
 
 用普通的本地连接（Unix socket）传整帧，已经足够快，不需要共享内存。绘制时不等对方，输入等待有上限，崩溃后由宿主显示说明。[原生终端插件的独立进程](https://github.com/1lck/Lithe-IDEA/pull/3435)最后也用了本地连接。两边传的内容不同，帧格式各用各的，不合并代码。
 
-对话窗口原来写在 `workbench` 里，直接使用工作台的内部状态，模块没法引用。所以先把它搬成独立的包 `desktop/internal/agentchat`，界面和行为都不变：
+对话窗口原来写在 `workbench` 里，直接使用工作台的内部状态，模块没法引用。所以先把它搬成独立的包 `agentchat`（现在在 `module/agent-manager/internal/agentchat`），界面和行为都不变：
 
 - 对话需要工作台做的事，例如打开文件、开终端、显示通知，都写在 `agentchat.Host` 这个接口里。`agentchat` 不引用 `workbench`。
 - 工作台用 `chatHost` 实现 `Host`，模块用插件 API 实现同一个接口，对话的代码只有一份。
@@ -211,7 +211,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
 | 搬完其余功能 | 对话窗口、编辑器标签、提交说明、`ai.generate` 导出、模块自带 MCP 会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口、编辑器标签、提交说明生成与 `ai.generate` 导出均已合入（[#3507](https://github.com/1lck/Lithe-IDEA/pull/3507)、[#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)）；`${stateDir}` 跨更新保留与 `tool` 安装器已合入（Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)、桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516)）；`lithe-git` 已彻底断开 `lithe-ai`（Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)）。剩余：Agent 接入协议收尾（CLI 自管与 `cli/status`/`cli/update`）、模块自带 MCP 入口、行内编辑弱依赖接口与五个 Agent 插件适配 |
-| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装。剩余：发布五个 Agent 插件的适配版，AI crate 搬出 Core |
+| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装，只有模块在用的五个 Go 包已搬进模块目录。剩余：发布五个 Agent 插件的适配版，AI crate 搬出 Core |
 
 通用能力分别在这些 PR 里：
 
@@ -380,10 +380,10 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 
 ## 适用范围
 
-- `desktop/internal/aiwindow/`
-- `desktop/internal/agentchat/`
-- `desktop/internal/agents/`
-- `desktop/internal/ai/`
+- `module/agent-manager/internal/aiwindow/`
+- `module/agent-manager/internal/agentchat/`
+- `module/agent-manager/internal/agents/`
+- `module/agent-manager/internal/ai/`
 - `desktop/internal/workbench/`
 - `desktop/internal/pluginview/`
 - `desktop/internal/pluginhost/`

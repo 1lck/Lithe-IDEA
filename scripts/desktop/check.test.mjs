@@ -23,7 +23,7 @@ case "$1" in
   list)
     shift
     if [[ "$1" == ./... ]]; then
-      printf '%s\\n' ./cmd/lithe ./internal/{buildinfo,core,agentchat,aiwindow,logwindow,pluginview,pluginwindow,processguesttest,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
+      printf '%s\\n' ./cmd/lithe ./internal/{buildinfo,core,logwindow,pluginview,pluginwindow,processguesttest,settingswindow,treelist,uistyle,workbench,workbench/terminalui}
     else
       printf '%s\\n' "$@"
     fi ;;
@@ -90,12 +90,16 @@ test('check.sh partitions vet/test once per build tag, links workbench once, run
   const binRuns = lines.filter(line => line.startsWith('bin-run '));
 
   // Non-UI packages (including buildinfo) vet untagged; UI packages + cmd/lithe + buildinfo vet with -tags dev.
-  assert.equal(vets.length, 2, `expected 2 vet invocations: ${vets.join('; ')}`);
+  assert.equal(vets.length, 3, `expected 3 vet invocations: ${vets.join('; ')}`);
   assert.ok(!vets[0].includes('./internal/workbench'), 'untagged vet must not vet workbench');
   assert.ok(!vets[0].includes('./cmd/lithe'), 'untagged vet must not pull in workbench via cmd/lithe');
   assert.ok(vets[0].includes('./internal/buildinfo') && vets[0].includes('./internal/core'));
   assert.ok(vets[1].startsWith('vet -tags dev ./internal/buildinfo '));
   assert.ok(vets[1].includes('./cmd/lithe') && vets[1].includes('./internal/workbench'));
+
+  // The Agent Manager module's packages are checked against this checkout's desktop packages.
+  assert.equal(vets[2], 'vet -C ../module/agent-manager -tags dev ./internal/...');
+  assert.ok(tests.includes('test -C ../module/agent-manager -tags dev ./internal/...'));
 
   // workbench is compiled/linked once with -c -tags dev, and executed 4 times via a single --exec bridge.
   const workbenchBuilds = tests.filter(line => line.split(' ').includes('./internal/workbench'));

@@ -68,6 +68,23 @@ jobs:
           REQUESTED_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
         run: bash scripts/ci/desktop-release/resolve-release-version.sh "$REQUESTED_VERSION"
 
+      # The bundled plugins are built, signed and published by the Official Plugins workflow. A
+      # missing one stops the release here, before it cancels other runs or takes any runner.
+      - name: Lock the published official plugins
+        if: ${{ !inputs.feed_only }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/common/official_plugins.py lock
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.feed_only }}
+        with:
+          name: official-plugins-lock
+          path: signed/official-plugins.lock.json
+          if-no-files-found: error
+          retention-days: 7
+
       # Every platform records the same build time.
       - name: Record the build time
         id: time
@@ -101,109 +118,6 @@ jobs:
 
   # A release runs in three stages. First the remote workspace server (linux amd64/arm64) and the
   # Windows GNU release Core are prepared in parallel on Linux runners (no Windows runner queue).
-  plugin-plan:
-    needs: prepare
-    if: ${{ !inputs.feed_only }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      matrix: ${{ steps.delta.outputs.matrix }}
-      plan: ${{ steps.delta.outputs.plan }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check official release rules
-        run: |
-          /usr/bin/python3 -B scripts/ci/desktop-release/test_official_plugins.py
-          node --test scripts/ci/common/official-plugins.test.mjs
-      - id: delta
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/desktop-release/official_plugins.py plan
-
-  plugin-build:
-    needs: plugin-plan
-    if: needs.plugin-plan.outputs.matrix != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plugin-plan.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version: '1.27.4'
-          architecture: ${{ matrix.arch }}
-          cache: false
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-        with:
-          version: '0.17.1'
-          use-cache: false
-      - uses: dtolnay/rust-toolchain@1.100.0
-        with:
-          targets: ${{ matrix.target == 'windows-amd64' && 'x86_64-pc-windows-gnu' || '' }}
-      - if: matrix.target == 'windows-amd64'
-        uses: ./.github/actions/setup-desktop-windows-build-tools
-        with:
-          nsis: 'false'
-      - shell: bash
-        env:
-          PLAN: ${{ needs.plugin-plan.outputs.plan }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
-          export PYTHON=python3
-          if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
-          if command -v cygpath >/dev/null 2>&1; then
-            export BASH_EXE="$(cygpath -w "$BASH")"
-          else
-            export BASH_EXE="$BASH"
-          fi
-          "$PYTHON" scripts/ci/desktop-release/official_plugins.py build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: unsigned-official-${{ matrix.target }}
-          path: unsigned/*.zip
-          if-no-files-found: error
-          retention-days: 2
-
-  plugin-lock:
-    needs: [plugin-plan, plugin-build]
-    if: >-
-      ${{ !cancelled() && needs.plugin-plan.result == 'success' &&
-      (needs.plugin-build.result == 'success' || needs.plugin-plan.outputs.matrix == '[]') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        if: needs.plugin-build.result == 'success'
-        with:
-          pattern: unsigned-official-*
-          path: unsigned
-          merge-multiple: true
-      - name: Sign changed packages and freeze this desktop's inventory
-        env:
-          PLAN: ${{ needs.plugin-plan.outputs.plan }}
-          SIGNING_KEY: ${{ needs.plugin-build.result == 'success' && secrets.LITHE_PLUGIN_PACKAGE_PRIVATE_KEY || '' }}
-          PUBLISHERS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
-        run: /usr/bin/python3 scripts/ci/desktop-release/official_plugins.py sign
-      - uses: actions/upload-artifact@v7
-        with:
-          name: signed-official
-          path: signed/
-          if-no-files-found: error
-          retention-days: 7
-
   remote-server:
     name: Remote server
     if: ${{ !inputs.feed_only }}
@@ -293,9 +207,8 @@ jobs:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
     if: >-
       ${{ !cancelled() && !inputs.feed_only && needs.prepare.result == 'success'
-      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success'
-      && needs.plugin-lock.result == 'success' }}
-    needs: [prepare, remote-server, windows-core, plugin-lock]
+      && needs.remote-server.result == 'success' && needs.windows-core.result == 'success' }}
+    needs: [prepare, remote-server, windows-core]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
@@ -322,13 +235,14 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: signed-official
+          name: official-plugins-lock
           path: signed
       - name: Fetch signed official plugins pinned by this desktop revision
         env:
           TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/ci/common/official-plugins.mjs "$TARGET" signed
+          node scripts/ci/common/official-plugins.mjs "$TARGET" signed/official-plugins.lock.json
           [[ -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]] || { echo 'Missing plugin publisher public keys' >&2; exit 1; }
           echo "LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution/$TARGET" >> "$GITHUB_ENV"
 
@@ -634,7 +548,6 @@ jobs:
     needs:
       - prepare
       - build
-      - plugin-plan
       - performance
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -659,15 +572,8 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: signed-official
+          name: official-plugins-lock
           path: signed
-      - name: Append only changed plugins to official release volumes
-        if: needs.plugin-plan.outputs.matrix != '[]'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PLAN: ${{ needs.plugin-plan.outputs.plan }}
-        run: python3 scripts/ci/desktop-release/official_plugins.py publish
-
       - name: Create or update the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

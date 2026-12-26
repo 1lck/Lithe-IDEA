@@ -71,7 +71,7 @@ Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比�
 
 全量测试由 Desktop CI 执行，本地按[提交前检查](development/desktop-getting-started.md#九提交前检查)验证受影响的包和用例。下面的全量命令供手动复现 CI 环境使用，不是提交前置条件。Agent 只有在用户明确要求本地全量复现时才运行。
 
-- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
+- 三个平台都运行 [check.sh](../scripts/desktop/check.sh)，本地对应 `make check`。先检查 gofmt，再按包分组执行 vet 与测试：`DEV_TESTED` 中的 UI 包和 `./cmd/lithe` 只在 `-tags dev` 下 vet 和测试以启用 Viva 属性检查并避免无标签重复编译 `workbench`，`buildinfo` 在无标签与 `dev` 下各校验一次，其余包按默认标签检查。`module/agent-manager/internal` 直接使用桌面端的公共包，所以也在这里用 `-tags dev` 检查，避免桌面端的改动弄坏它。三个平台都通过 `go test -c -tags dev` 一次性编译链接 `workbench` 测试二进制，再通过 `desktop-go.sh --exec` 按顶层测试名分 A–C、D–G、H–P 和其余四组运行，每组保留 Go 默认的 10 分钟时限。具体包清单和分组以脚本为准。
 - macOS 的 Desktop CI 任务设置 `GOMEMLIMIT=3600MiB`，并对 `workbench` 测试构建关闭优化、内联与编译器后端并发（`-N -l -c=1`），将编译峰值 RSS 控制在约 4.9 GiB 以避开 7 GB 运行器的 macOS 内存压缩墙（发版打包保持原有无限制编译配置）。任务最长 120 分钟，包含 Core 构建、`dev` 单次 `workbench` 编译及各组测试；纯软渲染的 `workbench` 无头截图（`TestVisualDiagnosticUnderline` 与 `TestVisualUpdateDialog`）归口到 `linux-test` 复用预编译无头测试二进制，macOS 与 Windows 仅保留 `./internal/settingswindow` 的原生设置无头截图，避免再次全量编译 `workbench`。用 [macOS 任务](../.github/workflows/desktop-ci.yml)中的 `GOFLAGS`、`GOMEMLIMIT` 和 `LITHE_DESKTOP_CORE_PROFILE=release` 运行 `/usr/bin/time -l make check` 可在本地对照。检查步骤每分钟记录占用内存最多的进程和交换情况，截图步骤单独记录编译与测试的总耗时和峰值。
 - macOS 和 Windows 的作业还用各自的计时入口运行测试夹具，核对 `-tags=dev`、用例筛选、时间上限和退出码。报告名为 `timing-wrapper.junit.xml`，只证明计时工具本身的行为。工作台测试结果仍须查看 `Vet and test` 步骤。
 - 三个平台的 `core-cache-<系统>-<架构>` artifact 来自 `.artifacts/test-stability/`，可包括缓存测试的 JUnit 和已执行场景的计时报告。截图在各场景的独立 artifact 中。先确认实际执行了哪些步骤，再解释缺失报告。
@@ -102,9 +102,13 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 
 同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本。旧的纯数字 AutoBuild 首次接入可手动安装。
 
+### 随包插件
+
+`official-plugins.yml` 构建并签名随桌面预装的插件。`module/official-plugins.json` 里的新版本合入 main 后自动运行，把签名后的包放进草稿 Release，由维护者手动发布。桌面发版前必须先发布，见[随桌面打包](../module/README.md#随桌面打包)。
+
 ### 稳定版
 
-`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
+`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。第一个任务先核对随包插件都已发布，缺少时停止，预检也一样。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 

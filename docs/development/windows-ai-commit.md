@@ -11,10 +11,10 @@ AI 生成提交信息的配置可以手动管理多个服务商，也可以识�
 | 代码 | 职责 |
 | --- | --- |
 | Core 仓库的 [`rust/crates/ai`](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/crates/ai) | 解析 Codex TOML / Claude JSON 配置（凭据不序列化）、提示词、字符预算、三种协议的请求与响应 |
-| `desktop/internal/ai/configuration.go` | Core 解析结果的 Go 类型；协议为 `responses`、`chatCompletions` 或 `anthropicMessages`，认证方式为 `bearer` 或 `apiKey` |
-| `desktop/internal/ai/provider.go` | 发现本机 Codex 和 Claude 配置（来源为 `codex`、`claude`）、读取配置文件、按来源解析凭据 |
-| `desktop/internal/ai/commit.go` | 提交上下文收集、提交选项（标题格式、长度、Diff 字符上限）、响应解码 |
-| `desktop/internal/ai/http.go` | HTTP 请求构造，Anthropic 协议附带 `anthropic-version` 头 |
+| `module/agent-manager/internal/ai/configuration.go` | Core 解析结果的 Go 类型；协议为 `responses`、`chatCompletions` 或 `anthropicMessages`，认证方式为 `bearer` 或 `apiKey` |
+| `module/agent-manager/internal/ai/provider.go` | 发现本机 Codex 和 Claude 配置（来源为 `codex`、`claude`）、读取配置文件、按来源解析凭据 |
+| `module/agent-manager/internal/ai/commit.go` | 提交上下文收集、提交选项（标题格式、长度、Diff 字符上限）、响应解码 |
+| `module/agent-manager/internal/ai/http.go` | HTTP 请求构造，Anthropic 协议附带 `anthropic-version` 头 |
 | `desktop/internal/workbench/ai_generation.go`、`desktop/internal/settingswindow/ai_generation_view.go` | 生成流程与设置界面 |
 
 ## 使用方式
@@ -45,7 +45,7 @@ Codex 服务商声明了 `env_key` 时，只使用该变量，缺失或为空不
 
 ## 验证
 
-- 单元测试：`scripts/desktop/desktop-go.sh test ./internal/ai/...`，覆盖配置解析、提交上下文、协议请求与响应，以及 HTTP 请求构造。
+- 单元测试：`module/agent-manager/scripts/go.sh test ./internal/ai/...`，覆盖配置解析、提交上下文、协议请求与响应，以及 HTTP 请求构造。
 - 设置与生成流程：`scripts/desktop/desktop-go.sh test -tags dev ./internal/settingswindow/... ./internal/workbench/...`。
 - Core 侧的协议与预算测试在 Lithe-core-rust 仓库中运行，参见 Core 仓库的 `AGENTS.md`。
 

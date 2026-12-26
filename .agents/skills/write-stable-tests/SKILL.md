@@ -124,7 +124,7 @@ states what that means for writing a test.
    node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs
    ```
 
-   The static scanner enforces ratchet rules on both `desktop/**/*_test.go`
+   The static scanner enforces ratchet rules on `desktop/**/*_test.go`, `module/**/*_test.go`
    (`go-real-sleep`, `go-fatal-in-goroutine`) and `**/*.rs` (`rust-real-sleep`,
    `rust-unbounded-receive`), ignoring comments and string literals. A scope with
    no applicable Go or Rust test files prints `N/A` rather than a passed check.

@@ -34,7 +34,7 @@
       "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
-      "desktop/internal/ai/completion.go"
+      "module/agent-manager/internal/ai/completion.go"
     ]
   },
   "windows": {
@@ -65,7 +65,7 @@
       "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
-      "desktop/internal/ai/completion.go"
+      "module/agent-manager/internal/ai/completion.go"
     ]
   },
   "linux": {
@@ -96,7 +96,7 @@
       "desktop/internal/workbench/plugin_view_tab.go",
       "desktop/internal/workbench/plugin_view_tab_test.go",
       "desktop/internal/workbench/plugin_view.go",
-      "desktop/internal/ai/completion.go"
+      "module/agent-manager/internal/ai/completion.go"
     ]
   },
   "legacy": {

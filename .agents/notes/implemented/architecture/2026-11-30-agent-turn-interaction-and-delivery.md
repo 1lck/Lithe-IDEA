@@ -115,14 +115,14 @@ Core 的[共享应用 fixture](https://github.com/Lithe-IDEA/Lithe-core-rust/blo
 在指向本次 Core 检出的 `LITHE_CORE_RUST_DIR` 下，运行桌面的定向测试与竞态测试：
 
 ```bash
-./scripts/desktop/desktop-go.sh test -race -p=1 -tags dev ./internal/agents ./internal/workbench -run 'TestAgentInteraction|TestApplyAgentBatch|TestMixedSessionProjection|TestPrependRecorded|TestAgentExitDrains' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test -race -p=1 -tags dev ./internal/agents ./internal/agentchat -run 'TestAgentInteraction|TestApplyAgentBatch|TestMixedSessionProjection|TestPrependRecorded|TestAgentExitDrains' -count=1 -timeout=120s
 ```
 
 界面用合成会话覆盖运行、提问、停止、暂停和退出后恢复草稿五种状态，生成中英文和明暗主题截图：
 
 ```bash
 LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-turn-interaction" \
-./scripts/desktop/desktop-go.sh test -tags 'dev vivahead lithevisual' ./internal/workbench -run '^TestVisualAgentInteractions$' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test -tags 'dev vivahead lithevisual' ./internal/agentchat -run '^TestVisualAgentInteractions$' -count=1 -timeout=120s
 ```
 
 公共协议还通过 Core 仓库的 `node shared/plugins/scripts/sdk-e2e.mjs` 验证四语 SDK 通信。上述测试只验证通用扩展点；具体工具的协议翻译、日志和原生流程由各插件仓库验证。
@@ -130,9 +130,9 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-turn-interaction" \
 候选桥接测试直接读取 Core 的 `agents/composer-v1.json`，并以合成 `dev.lithe.test.*` 插件验证资料库冷启动。界面测试覆盖触发选择、日元标记规范化、键盘环绕、IME、附件双向联系、过期取消、发送失败恢复及休眠续聊：
 
 ```bash
-./scripts/desktop/desktop-go.sh test ./internal/agents ./internal/workbench -run 'TestComposer|TestAgentComposer' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test ./internal/agents ./internal/agentchat -run 'TestComposer|TestAgentComposer' -count=1 -timeout=120s
 LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/composer-triggers-screenshots" \
-./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench -run '^TestVisualAgentComposer$' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test -tags 'vivahead lithevisual' ./internal/agentchat -run '^TestVisualAgentComposer$' -count=1 -timeout=120s
 ```
 
 截图包含中英文、深浅主题的指令、技能与 MCP、文件、选中后文字、混合图片附件、模型搜索、模型列表和盾牌权限菜单的键盘高亮、发送后的内联链接、运行中的队列面板，以及宽编辑器标签页。队列面板的键盘重排、编辑、删除、立即发送和折叠，以及两个列表的键盘选择，由 `TestAgentQueue`、`TestAgentModeListPicksFromTheKeyboard`、`TestAgentModelListStartsOnTheModelInEffect` 和 `TestAgentInteractionPrimaryEnterQueuesBeforeItSteers` 覆盖。`TestAgentPickedFilesWaitForIMEAndKeepPickerOrder`、`TestAgentFileWithSeveralSelectionReferencesKeepsItsLastLink` 与 `TestAgentSentFilesAreLiteralInlineLinksAndImagesStayPreviews` 覆盖组合输入、最后一个引用的删除、用户字面正文和文件打开。它们是无头组件证据；macOS 与 Windows 原生输入法及真实 Agent CLI 的整机验收仍需另行执行。
@@ -141,5 +141,5 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/composer-triggers-screenshots" \
 
 - [Core 会话交互状态机](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/agent-runtime/src/interaction.rs)。
 - [Core 插件契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md)和[应用边界](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/application-boundary.md)。
-- 桌面桥接 `desktop/internal/agents/`，交互动作和界面 `desktop/internal/agentchat/agents_interaction.go`。
-- 桌面事件消费 `desktop/internal/agentchat/agents.go`。会话记录的迁移范围见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。
+- 桌面桥接 `module/agent-manager/internal/agents/`，交互动作和界面 `module/agent-manager/internal/agentchat/agents_interaction.go`。
+- 桌面事件消费 `module/agent-manager/internal/agentchat/agents.go`。会话记录的迁移范围见 [#2552](https://github.com/1lck/Lithe-IDEA/issues/2552)。

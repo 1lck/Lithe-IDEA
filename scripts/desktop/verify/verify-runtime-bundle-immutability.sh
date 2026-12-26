@@ -12,7 +12,7 @@ cd "$ROOT_DIR"
 # nothing reads the bundle for them. Fail closed if any other file derives a path
 # from the executable or the bundle, or if that package ever writes to the file
 # system.
-if [[ ! -d desktop/internal || ! -d desktop/cmd ]]; then
+if [[ ! -d desktop/internal || ! -d desktop/cmd || ! -d module/agent-manager/internal ]]; then
     print -u2 -- "Desktop production sources are missing; cannot verify runtime resource paths."
     exit 1
 fi
@@ -23,7 +23,7 @@ if [[ ! -d "$installed_package_dir" ]]; then
 fi
 desktop_path_pattern='os[.]Executable\(|os[.]Args\[0\]|GetModuleFileName|Contents/Resources|Bundle[.]main|resource_dir\('
 desktop_violations=$(
-    { find desktop/internal desktop/cmd -type f -name '*.go' ! -name '*_test.go' \
+    { find desktop/internal desktop/cmd module/agent-manager/internal -type f -name '*.go' ! -name '*_test.go' \
         ! -path "$installed_package_dir/*" -print0 \
         | xargs -0 /usr/bin/grep -En -- "$desktop_path_pattern"; } 2>&1 || true
 )
@@ -60,9 +60,9 @@ fi
 # - Embedded programs installed at run time: the IDE API helper (idehelp) and
 #   the Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
-# - Agent pricing and usage snapshots: shared helper packages used by the
-#   removable Agent Manager module keep their cache/snapshot writes outside the
-#   installed package (agents/prices_test.go, aiwindow/usage_snapshot_test.go).
+# - Agent pricing and usage snapshots: the removable Agent Manager module keeps
+#   its cache/snapshot writes outside the installed package
+#   (agents/prices_test.go, aiwindow/usage_snapshot_test.go).
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
 # - VCS ChangeLists (#3068): per-working-copy plugin VCS ChangeLists persist
@@ -93,8 +93,8 @@ installed_package_workflows=(
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
     desktop/internal/workbench/workspace_session_test.go:TestWorkspaceSessionLeavesInstalledPackageUnchanged
     desktop/internal/workbench/layout_memory_installed_package_test.go:TestLayoutMemoryLeavesInstalledPackageUnchanged
-    desktop/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
-    desktop/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
+    module/agent-manager/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
+    module/agent-manager/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
     desktop/internal/workbench/settings_consumer_preferences_test.go:TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged
     desktop/internal/buildconfig/store_test.go:TestBuildNativeConfigurationLeavesInstalledPackageUnchanged
