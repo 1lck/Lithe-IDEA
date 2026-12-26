@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -60,7 +61,7 @@ type nativeGrant struct {
 func (g nativeGrant) matches(other nativeGrant) bool {
 	return g.directory != nil && os.SameFile(g.directory, other.directory) &&
 		g.version == other.version && g.path == other.path && g.manifest == other.manifest &&
-		g.approval == other.approval && g.tree == other.tree && g.view == other.view
+		g.approval == other.approval && g.tree == other.tree && g.view.SameView(other.view)
 }
 
 // NativeCandidate is a memory-only hint for Draw, never a load decision.
@@ -154,7 +155,7 @@ func (source NativeSource) declaresView(official bool) bool {
 	}
 	for _, item := range items {
 		if item.ID == id {
-			return item.View != nil && nativeViewIdentity(*item.View) == nativeViewIdentity(source.View)
+			return item.View != nil && nativeViewIdentity(*item.View).SameView(nativeViewIdentity(source.View))
 		}
 	}
 	return false
@@ -172,6 +173,13 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 	if tree.Files[pluginpkg.ManifestFile] != manifest || source.View.SHA256 == "" || tree.Files[source.View.Library] != source.View.SHA256 {
 		return nativeGrant{}, "", ErrPackageRead
 	}
+	// Every declared dependency is part of what the load runs, so the package must
+	// still hold exactly the bytes the manifest pins for each of them.
+	for _, dependency := range source.View.Dependencies {
+		if dependency.SHA256 == "" || tree.Files[dependency.Library] != dependency.SHA256 {
+			return nativeGrant{}, "", ErrPackageRead
+		}
+	}
 	// Pin an unambiguous package-trust digest over ALL files (including the
 	// envelope), in addition to comparing the legacy installation receipt.
 	pin := hashHex([]byte(packageLines(tree.Files, "")))
@@ -183,8 +191,10 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 		// Never ignore a present envelope just because the package says none.
 		return nativeGrant{}, "", ErrPackageRead
 	}
+	view := nativeViewIdentity(source.View)
+	view.Dependencies = slices.Clone(view.Dependencies)
 	return nativeGrant{directory: tree.Directory, version: source.Version, path: source.Package,
-		manifest: manifest, tree: pin, view: nativeViewIdentity(source.View)}, tree.ContentDigest, nil
+		manifest: manifest, tree: pin, view: view}, tree.ContentDigest, nil
 }
 
 func (s *Service) checkNativeReceipt(ctx context.Context, source NativeSource, receipt string, approval plugintrust.Record) (string, error) {
