@@ -190,3 +190,73 @@ func TestVersionProbeClonesArgumentsAndReleasesSlotOnPanic(t *testing.T) {
 		}
 	})
 }
+
+func TestVersionProbeExecutableKeyCaseSensitivity(t *testing.T) {
+	t.Run("case-insensitive coalesces differing casing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := probePool{
+				caseInsensitive: true,
+				start: func(ctx context.Context, _ string, _ []string) (string, int, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "25.0.1", 0, nil
+					case <-ctx.Done():
+						return "", -1, ctx.Err()
+					}
+				},
+			}
+			var outA, outB string
+			var errA, errB error
+			go func() { outA, _, errA = pool.run(ctx, `C:\Tools\JDK\bin\java.exe`, []string{"-version"}) }()
+			go func() { outB, _, errB = pool.run(ctx, `c:\tools\jdk\bin\JAVA.EXE`, []string{"-version"}) }()
+			synctest.Wait()
+			if n := starts.Load(); n != 1 {
+				t.Errorf("case-insensitive probes started %d times, want 1", n)
+			}
+			close(release)
+			synctest.Wait()
+			if errA != nil || errB != nil || outA != "25.0.1" || outB != "25.0.1" {
+				t.Fatalf("results: A=(%q,%v) B=(%q,%v)", outA, errA, outB, errB)
+			}
+		})
+	})
+
+	t.Run("case-sensitive keeps differing casing separate", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := probePool{
+				caseInsensitive: false,
+				start: func(ctx context.Context, executable string, _ []string) (string, int, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return executable, 0, nil
+					case <-ctx.Done():
+						return "", -1, ctx.Err()
+					}
+				},
+			}
+			var outA, outB string
+			var errA, errB error
+			go func() { outA, _, errA = pool.run(ctx, "/opt/JDK/bin/java", []string{"-version"}) }()
+			go func() { outB, _, errB = pool.run(ctx, "/opt/jdk/bin/java", []string{"-version"}) }()
+			synctest.Wait()
+			if n := starts.Load(); n != 2 {
+				t.Errorf("case-sensitive probes started %d times, want 2", n)
+			}
+			close(release)
+			synctest.Wait()
+			if errA != nil || errB != nil || outA != "/opt/JDK/bin/java" || outB != "/opt/jdk/bin/java" {
+				t.Fatalf("results: A=(%q,%v) B=(%q,%v)", outA, errA, outB, errB)
+			}
+		})
+	})
+}

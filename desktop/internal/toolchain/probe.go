@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -23,12 +25,16 @@ const probeOutputLimit = 128 << 10
 // build roots. Each caller checks workspace trust before reaching this pool.
 const maxConcurrentProbes = 4
 
-var defaultProbe = (&probePool{start: func(ctx context.Context, executable string, arguments []string) (string, int, error) {
-	return runProbe(ctx, executable, arguments, "")
-}}).run
+var defaultProbe = (&probePool{
+	start: func(ctx context.Context, executable string, arguments []string) (string, int, error) {
+		return runProbe(ctx, executable, arguments, "")
+	},
+	caseInsensitive: runtime.GOOS == "windows",
+}).run
 
 type probePool struct {
-	start ProbeFunc
+	start           ProbeFunc
+	caseInsensitive bool
 
 	mu      sync.Mutex
 	active  [maxConcurrentProbes]*activeProbe
@@ -36,18 +42,30 @@ type probePool struct {
 }
 
 type activeProbe struct {
-	executable string
-	arguments  []string
-	done       chan struct{}
-	output     string
-	code       int
-	err        error
-	canceled   bool
+	key       string
+	arguments []string
+	done      chan struct{}
+	output    string
+	code      int
+	err       error
+	canceled  bool
+}
+
+func probeExecutableKey(executable string, caseInsensitive bool) string {
+	if executable == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(executable)
+	if caseInsensitive {
+		return strings.ToLower(cleaned)
+	}
+	return cleaned
 }
 
 // run shares only identical in-flight native commands. The initiating caller
 // owns the process. If it cancels, surviving callers elect a new owner.
 func (p *probePool) run(ctx context.Context, executable string, arguments []string) (string, int, error) {
+	key := probeExecutableKey(executable, p.caseInsensitive)
 	args := slices.Clone(arguments)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -59,7 +77,7 @@ func (p *probePool) run(ctx context.Context, executable string, arguments []stri
 		for i, current := range p.active {
 			if current == nil {
 				free = i
-			} else if current.executable == executable && slices.Equal(current.arguments, args) {
+			} else if current.key == key && slices.Equal(current.arguments, args) {
 				match = current
 				break
 			}
@@ -89,7 +107,7 @@ func (p *probePool) run(ctx context.Context, executable string, arguments []stri
 				continue
 			}
 		}
-		call := &activeProbe{executable: executable, arguments: args, done: make(chan struct{})}
+		call := &activeProbe{key: key, arguments: args, done: make(chan struct{})}
 		p.active[free] = call
 		p.mu.Unlock()
 
