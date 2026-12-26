@@ -14,8 +14,8 @@ var (
 	reSlashCommand = regexp.MustCompile(`^/[\w:-]+(\s|$)`)
 )
 
-// composerText returns what waits in the agent's input box, without the blanks
-// it is wrapped with. It is false when the screen shows no box.
+// composerText returns what waits in the agent's input box, bare. It is false
+// when the screen shows no box.
 func composerText(screen string) (string, bool) {
 	lines := blankHcNotes(strings.Split(StripAnsi(screen), "\n"))
 	from, to := codexComposerRow(lines), 0
@@ -40,16 +40,15 @@ func composerText(screen string) (string, bool) {
 			return "", false
 		}
 	}
-	text := strings.TrimLeft(trimFrame(lines[from]), ">❯›")
-	for _, line := range lines[from+1 : to] {
-		text += trimFrame(line)
-	}
-	return withoutBlanks(text), true
+	text := strings.Join(lines[from:to], "")
+	return bare(text), true
 }
 
-func withoutBlanks(s string) string {
+// bare leaves out what the box adds and takes away: blanks, and the characters
+// frames and input marks are drawn with.
+func bare(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
+		if unicode.IsSpace(r) || strings.ContainsRune("│┃|─━═╭╮╰╯>❯›", r) {
 			return -1
 		}
 		return r
@@ -67,7 +66,7 @@ func ComposerHolds(screen, message string) (holds, known bool) {
 	if rePasted.MatchString(box) {
 		return true, true
 	}
-	sent := withoutBlanks(message)
+	sent := bare(message)
 	// A short message could stand in the hint of an empty box.
 	if len(sent) < 12 || len(box) < 12 {
 		return box == sent, true

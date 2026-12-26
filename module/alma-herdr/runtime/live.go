@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"alma-herdr/catalog"
 	"alma-herdr/core"
@@ -836,6 +837,9 @@ const (
 	pastePauses = 5
 	enterPauses = 12
 	enterTries  = 4
+	// Codex reads a paste key by key on a Windows console, some 700 a second.
+	pasteRunesPerPause = 40
+	pasteLimit         = 30 * time.Second
 )
 
 // typeMessage puts msg into the input box and presses Enter. It looks at the
@@ -845,7 +849,12 @@ const (
 func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg outMessage, entered func()) (sent, pasted bool) {
 	ctx := context.Background()
 	command := prompt.IsSlashCommand(msg.text)
-	holds := func() (holds, known bool) { return prompt.ComposerHolds(driver.PlainText(), msg.text) }
+	shown := msg.pasted // the box has held the message, or cannot tell
+	holds := func() bool {
+		holds, known := prompt.ComposerHolds(driver.PlainText(), msg.text)
+		shown = shown || holds || !known
+		return holds
+	}
 	if !msg.pasted {
 		if !prompt.ComposerReady(agent, driver.PlainText()) {
 			return false, false
@@ -861,7 +870,8 @@ func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg o
 		}
 		// A CLI takes keys that arrive together with a paste as part of it.
 		time.Sleep(pause)
-		waitUntil(ctx, pastePauses*b.cfg.KeyGroupPause, func() bool { holds, known := holds(); return holds || !known })
+		limit := (pastePauses + time.Duration(utf8.RuneCountInString(msg.text)/pasteRunesPerPause)) * b.cfg.KeyGroupPause
+		waitUntil(ctx, min(limit, pasteLimit), func() bool { return holds() || shown })
 	}
 	// While a CLI still takes a paste in, a long one or one through a slow Windows
 	// console, Enter is lost or breaks the line, and the message stays in the box as
@@ -877,8 +887,14 @@ func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg o
 		if driver.SendKeys("enter") != nil {
 			return false, true
 		}
-		// The Enter of a command may have opened a list, which another would answer.
-		if command || waitUntil(ctx, enterPauses*b.cfg.KeyGroupPause, func() bool { holds, _ := holds(); return !holds }) {
+		if command {
+			return true, true // it may have opened a list, which another Enter would answer
+		}
+		if !shown {
+			// An empty box says nothing yet: the message may still be on its way.
+			waitUntil(ctx, enterPauses*b.cfg.KeyGroupPause, holds)
+		}
+		if waitUntil(ctx, enterPauses*b.cfg.KeyGroupPause, func() bool { return !holds() }) {
 			return true, true
 		}
 	}
