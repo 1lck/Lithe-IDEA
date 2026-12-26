@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +19,99 @@ const probeTimeout = 5 * time.Second
 // probeOutputLimit keeps a talkative tool inside Core's 128 KiB probe budget.
 const probeOutputLimit = 128 << 10
 
-var defaultProbe ProbeFunc = func(ctx context.Context, executable string, arguments []string) (string, int, error) {
+// All native discovery requests share the process budget, including sibling
+// build roots. Each caller checks workspace trust before reaching this pool.
+const maxConcurrentProbes = 4
+
+var defaultProbe = (&probePool{start: func(ctx context.Context, executable string, arguments []string) (string, int, error) {
 	return runProbe(ctx, executable, arguments, "")
+}}).run
+
+type probePool struct {
+	start ProbeFunc
+
+	mu      sync.Mutex
+	active  [maxConcurrentProbes]*activeProbe
+	changed chan struct{}
+}
+
+type activeProbe struct {
+	executable string
+	arguments  []string
+	done       chan struct{}
+	output     string
+	code       int
+	err        error
+	canceled   bool
+}
+
+// run shares only identical in-flight native commands. The initiating caller
+// owns the process. If it cancels, surviving callers elect a new owner.
+func (p *probePool) run(ctx context.Context, executable string, arguments []string) (string, int, error) {
+	args := slices.Clone(arguments)
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", -1, err
+		}
+		p.mu.Lock()
+		free := -1
+		var match *activeProbe
+		for i, current := range p.active {
+			if current == nil {
+				free = i
+			} else if current.executable == executable && slices.Equal(current.arguments, args) {
+				match = current
+				break
+			}
+		}
+		if match != nil {
+			p.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return "", -1, ctx.Err()
+			case <-match.done:
+				if match.canceled {
+					continue
+				}
+				return match.output, match.code, match.err
+			}
+		}
+		if free < 0 {
+			if p.changed == nil {
+				p.changed = make(chan struct{})
+			}
+			changed := p.changed
+			p.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return "", -1, ctx.Err()
+			case <-changed:
+				continue
+			}
+		}
+		call := &activeProbe{executable: executable, arguments: args, done: make(chan struct{})}
+		p.active[free] = call
+		p.mu.Unlock()
+
+		completed := false
+		deferRelease := func() {
+			call.canceled = !completed || ctx.Err() != nil
+			p.mu.Lock()
+			p.active[free] = nil
+			close(call.done)
+			if p.changed != nil {
+				close(p.changed)
+				p.changed = nil
+			}
+			p.mu.Unlock()
+		}
+		func() {
+			defer deferRelease()
+			call.output, call.code, call.err = p.start(ctx, executable, args)
+			completed = true
+		}()
+		return call.output, call.code, call.err
+	}
 }
 
 // runProbe starts one host-owned process, passes no shell and returns a bounded
