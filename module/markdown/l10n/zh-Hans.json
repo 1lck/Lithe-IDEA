@@ -1,0 +1,14 @@
+{
+  "displayName": "Markdown 工作室",
+  "toolWindows": {
+    "dev.lithe.markdown.preview": "Markdown 预览"
+  },
+  "commands": {
+    "dev.lithe.markdown.openTab": "打开 Markdown 工作室标签页"
+  },
+  "settingRegions": {
+    "general": {
+      "keywords": ["Markdown", "预览", "代码块", "折叠", "行号"]
+    }
+  }
+}
