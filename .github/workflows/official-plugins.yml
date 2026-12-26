@@ -1,9 +1,9 @@
 name: Official Plugins
 
-# Builds and signs the plugins that ship with Lithe Desktop, apart from the desktop release. A new
-# version in module/official-plugins.json starts it on main. The signed packages stay with the run
-# until a maintainer runs this workflow by hand with the action "publish", which adds them to the
-# newest existing official-plugins-N release. The workflow never creates a release.
+# Builds, signs and publishes the plugins that ship with Lithe Desktop, apart from the desktop
+# release. Merging a new version in module/official-plugins.json into main starts it. The packages
+# are added to the newest existing official-plugins-N release; the workflow never creates one.
+# A manual run retries whatever is still unpublished.
 on:
   push:
     branches: [main]
@@ -12,12 +12,6 @@ on:
       - scripts/ci/common/official_plugins.py
       - .github/workflows/official-plugins.yml
   workflow_dispatch:
-    inputs:
-      action:
-        description: "build: build and sign the unpublished versions again; publish: make the signed packages public"
-        type: choice
-        options: [build, publish]
-        default: build
 
 permissions:
   contents: read
@@ -29,7 +23,7 @@ concurrency:
 jobs:
   plan:
     name: Find unpublished plugins
-    if: github.ref == 'refs/heads/main' && inputs.action != 'publish'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -126,25 +120,25 @@ jobs:
           name: signed-official-plugins
           path: signed/*.zip
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
 
-  # Public and permanent, so only a release maintainer can start it.
+  # Public and permanent: a published package is never replaced.
   publish:
-    name: Publish the signed packages
-    if: >-
-      ${{ inputs.action == 'publish' && github.ref == 'refs/heads/main'
-      && (github.actor == github.repository_owner
-      || contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor))) }}
+    name: Publish to the current volume
+    needs: [plan, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-official-plugins
+          path: signed
       - env:
+          PLAN: ${{ needs.plan.outputs.plan }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/common/official_plugins.py publish

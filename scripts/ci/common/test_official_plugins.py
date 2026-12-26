@@ -44,8 +44,8 @@ def checkout(plugins):
 
 class GitHub:
     """Serves releases from memory and records the calls that change them."""
-    def __init__(self, releases, assets=None, lock=None, runs=()):
-        self.releases, self.assets, self.lock, self.runs, self.calls = releases, assets or {}, lock, runs, []
+    def __init__(self, releases, assets=None, lock=None):
+        self.releases, self.assets, self.lock, self.calls = releases, assets or {}, lock, []
 
     def pages(self, endpoint):
         return self.releases if endpoint == 'releases' else self.assets.get(int(endpoint.split('/')[1]), [])
@@ -53,16 +53,6 @@ class GitHub:
     def gh(self, *args):
         if args[:2] == ('release', 'download'):
             return json.dumps(self.lock)
-        if args[0] == 'api' and '/workflows/' in args[1]:
-            return json.dumps({'workflow_runs': self.runs})
-        if args[0] == 'api':
-            run = next(r for r in self.runs if f"/runs/{r['id']}/" in args[1])
-            return json.dumps({'artifacts': [{'expired': run['files'] is None}]})
-        if args[:2] == ('run', 'download'):
-            Path('signed').mkdir()
-            for name in next(r for r in self.runs if str(r['id']) == args[2])['files']:
-                Path('signed', name).write_bytes(b'zip')
-            return ''
         self.calls.append(args)
         return ''
 
@@ -143,12 +133,10 @@ class OfficialPackages(unittest.TestCase):
                 locked([dict(asset(ALPHA_ZIP, '1'), digest=None), asset(BETA_ZIP, '2')])
 
     def test_publish_appends_to_the_newest_existing_volume(self):
-        def published(github, changed=False):
-            shutil.rmtree('signed', ignore_errors=True)
-            with github, patch.object(p.subprocess, 'run') as run:
-                run.return_value.returncode = int(changed)
+        def published(github):
+            with github:
                 try:
-                    p.publish()
+                    p.publish({ALPHA_ZIP: {}, BETA_ZIP: {}})
                 finally:
                     # No outcome may create, edit or replace a release or its files.
                     for call in github.calls:
@@ -160,21 +148,22 @@ class OfficialPackages(unittest.TestCase):
             return ('release', 'upload', tag, str(Path('signed', name)))
 
         first = {1: [asset(ALPHA_ZIP, '1')]}
-        runs = [dict(id=9, head_sha='new', files=None), dict(id=8, head_sha='old', files=[ALPHA_ZIP, BETA_ZIP])]
-        with checkout([ALPHA, BETA]):
-            self.assertEqual(published(GitHub([VOLUME, DRAFT], first, runs=runs)), [upload('official-plugins-1', BETA_ZIP)])
-            self.assertEqual(published(GitHub([VOLUME, dict(VOLUME, id=2, tag_name='official-plugins-2')], first, runs=runs)),
+        with checkout([]):
+            Path('signed').mkdir()
+            unsigned = GitHub([VOLUME], first)
+            with self.assertRaisesRegex(SystemExit, 'Not signed: ' + BETA_ZIP):
+                published(unsigned)
+            self.assertEqual(unsigned.calls, [])
+            Path('signed', BETA_ZIP).write_bytes(b'zip')
+            self.assertEqual(published(GitHub([VOLUME, DRAFT], first)), [upload('official-plugins-1', BETA_ZIP)])
+            self.assertEqual(published(GitHub([VOLUME, dict(VOLUME, id=2, tag_name='official-plugins-2')], first)),
                              [upload('official-plugins-2', BETA_ZIP)])
             self.assertEqual(published(GitHub([VOLUME], {1: [asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')]})), [])
             full = {1: [asset(f'{i}.zip', '1') for i in range(999)]}
-            for github, changed, message in (
-                    (GitHub([VOLUME], full, runs=runs), False, 'official-plugins-2 by hand'),
-                    (GitHub([DRAFT], runs=runs), False, 'no published official-plugins-N'),
-                    (GitHub([VOLUME], first, runs=runs[:1]), False, 'No signed packages'),
-                    (GitHub([VOLUME], first, runs=[dict(runs[1], files=[ALPHA_ZIP])]), False, 'did not build: ' + BETA_ZIP),
-                    (GitHub([VOLUME], first, runs=runs), True, 'Changed since .* old: beta')):
+            for github, message in ((GitHub([VOLUME], full), 'official-plugins-2 by hand'),
+                                    (GitHub([DRAFT]), 'no published official-plugins-N')):
                 with self.assertRaisesRegex(SystemExit, message):
-                    published(github, changed)
+                    published(github)
                 self.assertEqual(github.calls, [])
 
     def test_signature(self):
