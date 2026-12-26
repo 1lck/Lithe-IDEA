@@ -253,7 +253,7 @@ make run
 
 | 命令 | 作用 |
 | --- | --- |
-| `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
+| `make run` / `make dev` | 打包并测试同仓插件，编译注入了这些插件的开发版（`dev` 标签）并启动；`NO_TESTS=1` 跳过插件测试，`NO_PLUGINS=1` 不带插件，见[本地运行时注入](../../module/README.md#本地运行时注入) |
 | `make sandbox version=0.8.33` | 打包一份指定版本号的预览版，用独立的用户数据和可控网络启动，见[预览沙盒](#预览沙盒) |
 | `make sandbox-net mode=offline` | 查看或切换正在运行的预览沙盒的网络 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
