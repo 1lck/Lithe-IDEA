@@ -146,6 +146,13 @@ jobs:
         with:
           version: '0.17.1'
           use-cache: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: ${{ matrix.target == 'windows-amd64' && 'x86_64-pc-windows-gnu' || '' }}
+      - if: matrix.target == 'windows-amd64'
+        uses: ./.github/actions/setup-desktop-windows-build-tools
+        with:
+          nsis: 'false'
       - shell: bash
         env:
           PLAN: ${{ needs.plugin-plan.outputs.plan }}

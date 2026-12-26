@@ -121,15 +121,6 @@ if [[ -n "$SANDBOX_VERSION" ]]; then
     SKIP_FILE_ASSOCIATIONS_CHECK=0
 fi
 
-# Core defaults alone cannot provide the UI once the host entry points are gone.
-# Lift this transition guard only with the merged Core pin and signed default
-# bundles for all release targets, not by falling back to a plain client.
-if [[ -n "$CHANNEL" && ( ! -s "$ROOT_DIR/desktop/internal/workbench/ai_window.go" ||
-                         ! -s "$ROOT_DIR/desktop/internal/workbench/agent_chat.go" ) ]]; then
-    echo "Cannot package $CHANNEL: built-in AI UI removed before removable AI is release-ready. Use make build-removable-ai for local acceptance." >&2
-    exit 2
-fi
-
 if [[ -n "$CHANNEL" && -z "${LITHE_OFFICIAL_PLUGIN_ROOT:-}${LITHE_OFFICIAL_PLUGINS:-}" ]]; then
     echo "Missing signed plugin inputs for $CHANNEL; refusing to ship a plain client." >&2
     exit 2

@@ -51,7 +51,7 @@ if [[ $os != darwin && $mode != frontend && $mode != package ]]; then
     echo "needs the macOS Core and UI test harness; use make package for native builds" >&2
     exit "$unavailable"
 fi
-archive=dev.lithe.github-0.1.1-$platform-$arch.zip
+archive=dev.lithe.github-0.1.2-$platform-$arch.zip
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
 core_checkout() {
     local dir
