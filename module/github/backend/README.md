@@ -2,7 +2,7 @@
 
 ## 运行条件与权限
 
-- 目标为 macOS、Linux GNU、Windows GNU（x86_64 / arm64），Zig 0.17.1 + libc。REST、GraphQL 和 OAuth 均通过 `lithe/host/network/request`；不启动 GitHub CLI、终端或直接 HTTP 客户端。
+- 目标为 macOS 和 Linux GNU 的 x86_64、arm64，以及 Windows GNU x86_64，Zig 0.17.1 + libc。REST、GraphQL 和 OAuth 均通过 `lithe/host/network/request`；不启动 GitHub CLI、终端或直接 HTTP 客户端。
 - 仅本地 origin 探测、分支、发布与检出使用 Git。在 PATH 绝对目录查找 git（Windows 为 git.exe），无 shell 回退，禁用 Git 交互提示。Git 的授权与插件登录独立。
 - Git 只继承白名单绝对路径：HOME、XDG_CONFIG_HOME、SSH_AUTH_SOCK；Linux 另有 XDG_RUNTIME_DIR；Windows 另有 USERPROFILE、APPDATA、LOCALAPPDATA、SystemRoot、TEMP、TMP 和 ComSpec。子进程 PATH 重建，不传 GitHub 令牌。
 - 子进程 stdin、stderr 指向空设备。评论、评审和创建 PR 使用 JSON 请求体，正文不进入子进程参数或管道。

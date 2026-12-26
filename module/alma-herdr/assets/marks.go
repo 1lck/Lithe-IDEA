@@ -1,13 +1,9 @@
-// Package assets provides the same Alma artwork to the IDE and module package.
-//
-// The marks of the CLIs come from Alma (desktop-native/internal/app/hds_route.go
-// and its hds_assets); each belongs to its owner.
+// Package assets has the marks of the CLIs. They come from Alma
+// (desktop-native/internal/app/hds_route.go and its hds_assets); each belongs to
+// its owner. The folder also has what Lithe's plugin list shows of the module.
 package assets
 
 import _ "embed"
-
-//go:embed icon.png
-var Icon []byte
 
 var (
 	//go:embed claude.svg

@@ -92,7 +92,7 @@ class Assembly(unittest.TestCase):
         return subprocess.run(['bash', 'scripts/build/plugin.sh', 'package'], cwd=self.module, env=env,
                               timeout=20, capture_output=True, text=True)
 
-    def test_development_targets(self):
+    def test_bundled_targets(self):
         catalog = json.loads((ROOT / 'module/official-plugins.json').read_bytes())
         template = json.loads((MODULE / 'plugin.json.in').read_bytes())
         entries = [p for p in catalog['plugins'] if p['id'] == template['id']]
@@ -100,7 +100,9 @@ class Assembly(unittest.TestCase):
         for entry in entries:
             target = entry['target']
             with self.subTest(target=target):
-                self.assertFalse(entry['defaultBundled'] or entry.get('updateOnly'))
+                self.assertTrue(entry['defaultBundled'] and not entry.get('updateOnly'))
+                for name in (entry['icon'], entry['listing']):
+                    self.assertTrue((ROOT / 'module' / name).is_file(), name)
                 self.assertEqual(entry['localArchive'], f'{MODULE.name}/dist/package')
                 self.assertEqual(entry['version'], template['version'])
                 result = self.package(target)

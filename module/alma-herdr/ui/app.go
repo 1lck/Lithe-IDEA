@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,11 @@ type Options struct {
 	// Window is the part of the page that a picture opened large covers; nil for
 	// all of it.
 	Window Area
+	// HeaderRoom is what the editor keeps for a button of its own at the end of the
+	// chat's header while the chat is beside the editor.
+	HeaderRoom float32
+	// Notice, when there is one, stands in for the views; asked with every paint.
+	Notice func() *Notice
 	// Workspace is the folder whose conversations are listed first.
 	Workspace string
 	// DataDir keeps drafts, pins and such across restarts; "" forgets them.
@@ -155,6 +161,7 @@ type App struct {
 
 	place     Place   // where the one chat is, or was last
 	chatWidth float32 // of the chat as it is painted
+	chatAway  bool    // the window with the chat is out of sight
 
 	selectedWorkspace string // "" means All
 	activeSessionID   string
@@ -227,13 +234,15 @@ func New(opts Options) *App {
 		opts.Title = "alma-herdr"
 	}
 
+	prefs := openPrefs(opts.DataDir)
 	a := &App{
 		backend: opts.Backend,
 		opts:    opts,
 		mode:    opts.Mode,
+		place:   prefs.place(),
 		panes:   make(map[string]*paneState),
 		host:    opts.Host,
-		prefs:   openPrefs(opts.DataDir),
+		prefs:   prefs,
 
 		switching: make(map[string]bool),
 		pictures:  make(map[string]*picture),
@@ -253,18 +262,7 @@ func New(opts Options) *App {
 	a.selectWorkspaceFolder(opts.Workspace)
 	a.SetPalette(theme.ForMode(opts.Mode))
 
-	// Pick initial active session: first NeedsAttention session, else first session.
-	sessions := a.listedSessions()
-	for _, s := range sessions {
-		if s.NeedsAttention() {
-			a.activeSessionID = s.ID
-			break
-		}
-	}
-	if a.activeSessionID == "" && len(sessions) > 0 {
-		a.activeSessionID = sessions[0].ID
-	}
-
+	a.activeSession()
 	a.unsub = a.backend.Subscribe(func(core.SnapshotEvent) { a.wake() })
 	return a
 }
@@ -419,12 +417,24 @@ func (a *App) activeSession() (core.Session, bool) {
 			return s, true
 		}
 	}
+	sess, ok := a.firstSession()
+	a.activeSessionID = sess.ID
+	return sess, ok
+}
+
+// firstSession is the conversation to show before the user picks one: the one that
+// was open last in this workspace, else one that waits for the user.
+func (a *App) firstSession() (core.Session, bool) {
 	sessions := a.listedSessions()
 	if len(sessions) == 0 {
 		return core.Session{}, false
 	}
-	a.activeSessionID = sessions[0].ID
-	return sessions[0], true
+	if last := a.prefs.lastOpen(a.opts.Workspace); last != "" {
+		if i := slices.IndexFunc(sessions, func(s core.Session) bool { return prefsKey(s) == last }); i >= 0 {
+			return sessions[i], true
+		}
+	}
+	return sessions[max(0, slices.IndexFunc(sessions, core.Session.NeedsAttention))], true
 }
 
 func (a *App) workspaceLabel(wsID string) string {
