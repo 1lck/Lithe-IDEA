@@ -1,0 +1,127 @@
+name: Official Plugins
+
+# Builds and signs the plugins that ship with Lithe Desktop, apart from the desktop release. A new
+# version in module/official-plugins.json starts it on main. The signed packages go into a draft
+# release that nothing can download from; a maintainer publishes it by hand on the Releases page.
+# Run it manually to retry, or to build unpublished versions again from the current main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - module/official-plugins.json
+      - scripts/ci/common/official_plugins.py
+      - .github/workflows/official-plugins.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-plugins
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Find unpublished plugins
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reading draft releases needs write access.
+    permissions:
+      contents: write
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check official release rules
+        run: |
+          /usr/bin/python3 -B scripts/ci/common/test_official_plugins.py
+          node --test scripts/ci/common/official-plugins.test.mjs
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/common/official_plugins.py plan
+
+  # One job per plugin and platform, so one slow or failed build neither delays nor repeats others.
+  build:
+    name: Build ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.4'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: '0.17.1'
+          use-cache: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: ${{ matrix.target == 'windows-amd64' && 'x86_64-pc-windows-gnu' || '' }}
+      - if: matrix.target == 'windows-amd64'
+        uses: ./.github/actions/setup-desktop-windows-build-tools
+        with:
+          nsis: 'false'
+      - name: Build and test the package
+        shell: bash
+        env:
+          MODULE: ${{ matrix.module }}
+          PACKAGE: ${{ matrix.name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
+          export PYTHON=python3
+          if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
+          export BASH_EXE="$BASH"
+          if command -v cygpath >/dev/null 2>&1; then BASH_EXE="$(cygpath -w "$BASH")"; fi
+          "$PYTHON" scripts/ci/common/official_plugins.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: unsigned/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Sign and draft the release
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: unsigned-*
+          path: unsigned
+          merge-multiple: true
+      # Only this step sees the private key, and it runs no code from the packages.
+      - name: Sign the packages
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          SIGNING_KEY: ${{ secrets.LITHE_PLUGIN_PACKAGE_PRIVATE_KEY }}
+          PUBLISHERS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
+        run: /usr/bin/python3 scripts/ci/common/official_plugins.py sign
+      - name: Upload them to the draft release
+        env:
+          PLAN: ${{ needs.plan.outputs.plan }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/common/official_plugins.py draft

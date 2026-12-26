@@ -102,9 +102,13 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 
 同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本。旧的纯数字 AutoBuild 首次接入可手动安装。
 
+### 随包插件
+
+`official-plugins.yml` 构建并签名随桌面预装的插件。`module/official-plugins.json` 里的新版本合入 main 后自动运行，把签名后的包放进草稿 Release，由维护者手动发布。桌面发版前必须先发布，见[随桌面打包](../module/README.md#随桌面打包)。
+
 ### 稳定版
 
-`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
+`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。第一个任务先核对随包插件都已发布，缺少时停止，预检也一样。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
