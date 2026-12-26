@@ -169,7 +169,7 @@ func (m *module) configure(again bool) error {
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer, m.settings)
+		plugin, err := readAdapter(peer)
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue

@@ -736,20 +736,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.noConsent",
-      "description": "History tab message when reading session files is not allowed yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.openSettings",
-      "description": "Button that opens the Agents settings page",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.unsupported",
       "description": "History tab message when no agent records sessions",
       "platforms": [
@@ -1195,27 +1181,6 @@
     {
       "id": "desktop.agents.settings.intro",
       "description": "Introduction of the Agents settings page",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.readSessions",
-      "description": "Card title for the switches that allow reading session files",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.readSessionsHelp",
-      "description": "Information about the effect of turning a switch on or off",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.noPlugins",
-      "description": "Message when no installed plugin asks to read session files",
       "platforms": [
         "desktop"
       ]
@@ -2259,8 +2224,6 @@
       "desktop.agents.history.none": "No sessions.",
       "desktop.agents.history.failed": "Could not read the sessions: {reason}",
       "desktop.agents.history.resume": "Resume",
-      "desktop.agents.history.noConsent": "Lithe reads the session files of an agent's CLI only after you allow it in Settings.",
-      "desktop.agents.history.openSettings": "Open Settings",
       "desktop.agents.history.unsupported": "No installed agent records its sessions.",
       "desktop.agents.history.listSeparator": ", ",
       "desktop.agents.history.hostMac": "This Mac",
@@ -2314,9 +2277,6 @@
       "desktop.agents.record.empty": "This part of the session holds no messages.",
       "desktop.agents.settings.title": "Agents",
       "desktop.agents.settings.intro": "Agent plugins can let Lithe read the session files their CLIs write, to list, search and resume past conversations. Lithe keeps what it reads in its cache and sends none of it anywhere.",
-      "desktop.agents.settings.readSessions": "Read session files",
-      "desktop.agents.settings.readSessionsHelp": "Turning a switch on lets Lithe read the files in the directories the plugin names. Turning it off stops reading them and drops what Lithe cached from them.",
-      "desktop.agents.settings.noPlugins": "No installed plugin asks to read session files.",
       "desktop.agents.settings.roots": "Reads:\n{roots}",
       "desktop.agents.settings.failed": "The change could not be applied: {reason}",
       "desktop.agents.settings.mcpSearch": "MCP Session Search",
@@ -2544,8 +2504,6 @@
       "desktop.agents.history.none": "没有会话。",
       "desktop.agents.history.failed": "无法读取会话：{reason}",
       "desktop.agents.history.resume": "继续",
-      "desktop.agents.history.noConsent": "只有在设置中允许后，Lithe 才会读取 Agent CLI 的会话文件。",
-      "desktop.agents.history.openSettings": "打开设置",
       "desktop.agents.history.unsupported": "已安装的 Agent 都不记录会话。",
       "desktop.agents.history.listSeparator": "、",
       "desktop.agents.history.hostMac": "本地 Mac",
@@ -2599,9 +2557,6 @@
       "desktop.agents.record.empty": "这部分会话没有消息。",
       "desktop.agents.settings.title": "Agent",
       "desktop.agents.settings.intro": "Agent 插件可以让 Lithe 读取其 CLI 写下的会话文件，用来列出、搜索和继续以前的对话。Lithe 只把读到的内容保存在本机缓存中，不会发送到任何地方。",
-      "desktop.agents.settings.readSessions": "读取会话文件",
-      "desktop.agents.settings.readSessionsHelp": "打开开关后，Lithe 会读取插件指定目录中的文件。关闭开关后，Lithe 停止读取，并删除从这些文件缓存的内容。",
-      "desktop.agents.settings.noPlugins": "没有已安装的插件请求读取会话文件。",
       "desktop.agents.settings.roots": "读取：\n{roots}",
       "desktop.agents.settings.failed": "无法应用更改：{reason}",
       "desktop.agents.settings.mcpSearch": "MCP 会话搜索",

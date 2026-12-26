@@ -107,12 +107,9 @@ type Agent struct {
 	// Forms are the forms the agent runs in, such as "conversation" and "terminal", as its plugin
 	// declares them.
 	Forms []string
-	// MayRun says the user granted the plugin to run the agent, MayReadSessions to read its
-	// recorded sessions.
+	// MayRun says the user granted the plugin to run the agent, MayReadSessions that
+	// Lithe reads its recorded sessions.
 	MayRun, MayReadSessions bool
-	// ReadsSessions says the plugin declares it can read the agent's recorded sessions, which
-	// the user may not have allowed yet: the Sessions page asks for the consent of such an agent.
-	ReadsSessions bool
 	// Updatable says the plugin declares how the agent's tool updates itself, with UpdateArguments,
 	// which the window runs once the user confirms. It says nothing of whether a newer version
 	// exists.
