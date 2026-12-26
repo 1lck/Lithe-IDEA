@@ -1151,8 +1151,6 @@ func capabilityKindTitle(language i18n.Language, kind string) string {
 		return i18n.Shared(language, "native.versionControl")
 	case CapabilityTerminal:
 		return i18n.Shared(language, "desktop.plugins.capabilityTerminal")
-	case CapabilityAgent:
-		return i18n.Shared(language, "desktop.plugins.capabilityAgent")
 	}
 	return ""
 }

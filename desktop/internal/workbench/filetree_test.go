@@ -1592,3 +1592,15 @@ func (h *harness) labelBounds(value string) gfx.Rect {
 	}
 	return gfx.Rect{}
 }
+
+func (l *treeRecordingLog) actionCount(action string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, event := range l.events {
+		if event.Event == "app.action.performed" && event.Fields["action"] == action {
+			n++
+		}
+	}
+	return n
+}

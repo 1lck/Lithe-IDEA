@@ -206,6 +206,22 @@ func (m *module) resolveGenerationProvider(ctx context.Context, providerID, mode
 	if m.providerKeys != nil {
 		keys = m.providerKeys
 	}
+	if s := m.settings; providerID == "" && s != nil && s.Generation.Provider != "" {
+		choice := s.Generation.Provider
+		if id, global := strings.CutPrefix(choice, "global:"); global && id != "" {
+			providerID = id
+			if model == "" {
+				model = s.Generation.Model
+			}
+		} else {
+			for _, source := range ai.Sources() {
+				if source == choice && model == "" {
+					return ai.Choose(ctx, m.aiClient, []string{source})
+				}
+			}
+			return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
+		}
+	}
 	return resolveModuleProvider(ctx, m.aiClient, lister, keys, providerID, model, commit)
 }
 

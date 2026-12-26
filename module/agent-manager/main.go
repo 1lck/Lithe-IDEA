@@ -65,8 +65,8 @@ func run(state string) error {
 	}
 	backend.OnContextsChanged(m.contextsChanged)
 	backend.OnChannelPeersChanged(m.peersChanged)
-	if err := m.startMCP(); err != nil {
-		m.failed("mcp_sessions", err)
+	if m.settings.maySearch() {
+		m.failed("mcp_sessions", m.startMCP())
 	}
 	go m.work()
 	if refresh != nil {

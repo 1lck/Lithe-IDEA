@@ -490,9 +490,33 @@ func (w *workspace) ResumeElsewhere(resume aiwindow.Resume) {
 	w.openForResume(resume)
 }
 
-func (w *workspace) Alerts() agentchat.Alerts { return agentchat.AlertsIndicators }
+func (w *workspace) Alerts() agentchat.Alerts {
+	if s := w.m.settings; s != nil {
+		switch s.Alerts {
+		case "panel":
+			return agentchat.AlertsInPanel
+		case "toast":
+			return agentchat.AlertsToast
+		}
+	}
+	return agentchat.AlertsIndicators
+}
 
-func (w *workspace) IdleAfter() time.Duration { return idleAfter }
+func (w *workspace) IdleAfter() time.Duration {
+	if s := w.m.settings; s != nil {
+		switch s.IdleMinutes {
+		case "off":
+			return 0
+		case "5":
+			return 5 * time.Minute
+		case "30":
+			return 30 * time.Minute
+		case "60":
+			return time.Hour
+		}
+	}
+	return idleAfter
+}
 
 func (w *workspace) Icon(agent agents.CatalogAgent) (light, dark gfx.Icon) {
 	if icon := w.m.plugins.Load().icons[agent.Key()]; icon != nil {

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/webpreview"
@@ -140,92 +139,27 @@ func TestWorkbenchSwitchesUseNativeSwitchBase(t *testing.T) {
 	})
 }
 
-func TestInlineEditRunningClosesOpenProviderSelectAndGuardsTransition(t *testing.T) {
-	client := core.NewClient()
-	aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
-	h := newHarnessWithOptions(t, Options{
-		Kernel:    &testKernel{Client: client},
-		AIKernel:  aiKernel,
-		Store:     newTestDarkStore(t),
-		Languages: []string{"en-US"},
-	})
+func TestInlineEditNoProviderFallbackDuringRequest(t *testing.T) {
+	h := newHarness(t, core.NewClient())
 	h.open(t.TempDir())
-	gate := newBlockingGate(t)
-	aiKernel.gate.Store(gate)
-	p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
-	d.view.GoToNavigation(0, 1, false)
+	gate := blockInlineExport(t, h)
+	p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\n")
 	h.app.requestInlineEdit(p, d.view)
-	h.app.invalidator.Invalidate()
-	h.settle()
-
+	h.app.inline.instruction.SetText("replace")
+	h.app.runInlineEdit(p)
+	gate.AwaitStarted(t, "workspace ai.generate")
+	pumpBusyFrame(t, h)
 	it := h.app.text.AI.InlineEdit
-	// Open the provider dropdown while idle and verify the option popup is visible.
-	h.sendClick(center(h.pageHit(it.Provider).Bounds))
-	h.settle()
-	if _, ok := h.findPageHit(it.ProviderCodex); !ok {
-		t.Fatalf("expected provider popup option %q to be visible while idle", it.ProviderCodex)
+	if _, ok := h.findPageHit(it.Provider); ok {
+		t.Fatal("inline edit offered a built-in provider picker")
 	}
-
-	// Start running inline edit while the dropdown is open.
-	h.app.post(func(a *App) { a.runInlineEdit(p) })
-	pumpBusyFrame(t, h)
-	gate.AwaitStarted(t, "AI ConfigurationSources")
-	pumpBusyFrame(t, h)
-	if !h.app.inline.running {
-		t.Fatal("inline edit did not enter running state")
-	}
-
-	if _, ok := h.findPageHit(it.ProviderCodex); ok {
-		t.Fatalf("open provider popup option %q remained visible while inline edit is running", it.ProviderCodex)
-	}
-	if !h.pageHit(it.Provider).Disabled {
-		t.Fatalf("provider select %q disabled = false while running, want true", it.Provider)
-	}
-	if h.app.inline.source != "" {
-		t.Fatalf("inline edit source = %q while running, want unchanged empty string", h.app.inline.source)
-	}
-
+	h.app.runInlineEdit(p)
 	gate.Release()
 	h.await("inline edit finished", func() bool { return !h.app.inline.running })
-	h.settle()
-
-	// Enabled select commits synchronously on both pointer selection and keyboard Enter.
-	h.sendClick(center(h.pageHit(it.Provider).Bounds))
-	h.settle()
-	h.sendClick(center(h.pageHit(it.ProviderCodex).Bounds))
-	h.settle()
-	if h.app.inline.source != "codex" {
-		t.Fatalf("inline edit source after click = %q, want %q", h.app.inline.source, "codex")
-	}
-
-	providerID := h.pageHit(it.Provider).ID
-	focused := false
-	for range 12 {
-		if h.driver.Snapshot().Focused == providerID {
-			focused = true
-			break
-		}
-		if err := h.driver.Key(gfx.KeyTab, 0); err != nil {
-			t.Fatalf("Tab to provider dropdown: %v", err)
-		}
-	}
-	if !focused {
-		t.Fatal("could not focus provider dropdown via Tab")
-	}
-	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
-		t.Fatalf("open provider select via Enter: %v", err)
-	}
-	h.settle()
-	if err := h.driver.Key(gfx.KeyDown, 0); err != nil {
-		t.Fatalf("arrow down in provider select: %v", err)
-	}
-	h.settle()
-	if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
-		t.Fatalf("enter in provider select: %v", err)
-	}
-	h.settle()
-	if h.app.inline.source != "claude" {
-		t.Fatalf("inline edit source after keyboard select = %q, want %q", h.app.inline.source, "claude")
+	h.app.settings.AIGeneration.InlineEditPluginID = ""
+	h.app.runInlineEdit(p)
+	if h.app.inline.running || h.app.inline.failure == "" || gate.calls.Load() != 1 {
+		t.Fatal("unexpected fallback or second request")
 	}
 }
 

@@ -1,14 +1,14 @@
 {
   "schemaVersion": 0,
-  "id": "io.github.lithe-idea.agent-manager",
+  "id": "dev.lithe.agent-manager",
   "displayName": "Lithe Agent Manager",
   "version": "0.1.0",
   "pluginAPIVersion": 0,
   "requires": { "backend": 0, "pluginExtensions": 0, "pluginFunctions": 0, "ui": 0 },
   "vendor": {
-    "id": "io.github.lithe-idea",
+    "id": "dev.lithe",
     "displayName": "Lithe",
-    "signatureRequirement": "none"
+    "signatureRequirement": "publisherPackage"
   },
   "permissions": [
     "backend.launch", "documents.read", "editor.edit", "editor.open", "git.staged.read", "terminal.create", "ui.contribute",
@@ -16,10 +16,10 @@
     "workspace.openFolder", "workspace.requestTrust"
   ],
   "activationEvents": [
-    "onCommand:io.github.lithe-idea.agent-manager.chat",
-    "onCommand:io.github.lithe-idea.agent-manager.open",
-    "onView:io.github.lithe-idea.agent-manager.conversations",
-    "onView:io.github.lithe-idea.agent-manager.window"
+    "onCommand:dev.lithe.agent-manager.chat",
+    "onCommand:dev.lithe.agent-manager.open",
+    "onView:dev.lithe.agent-manager.conversations",
+    "onView:dev.lithe.agent-manager.window"
   ],
   "pluginFunctions": {
     "exports": [
@@ -34,31 +34,31 @@
   },
   "ui": {
     "toolWindows": [{
-      "id": "io.github.lithe-idea.agent-manager.conversations",
+      "id": "dev.lithe.agent-manager.conversations",
       "title": "Agents (Lithe Agent Manager)",
       "placement": "right",
       "processView": { "function": "conversations.open", "protocol": 1 }
     }],
     "windows": [{
-      "id": "io.github.lithe-idea.agent-manager.window",
+      "id": "dev.lithe.agent-manager.window",
       "title": "AI Management",
       "processView": { "function": "window.open", "protocol": 1 },
       "size": { "width": 1180, "height": 760 },
       "minimumSize": { "width": 900, "height": 560 }
     }],
     "commands": [{
-      "id": "io.github.lithe-idea.agent-manager.chat",
+      "id": "dev.lithe.agent-manager.chat",
       "title": "Agents (Lithe Agent Manager)",
-      "toolWindowID": "io.github.lithe-idea.agent-manager.conversations",
+      "toolWindowID": "dev.lithe.agent-manager.conversations",
       "placements": ["commandPalette"]
     }, {
-      "id": "io.github.lithe-idea.agent-manager.open",
+      "id": "dev.lithe.agent-manager.open",
       "title": "AI Management (Lithe Agent Manager)",
-      "windowID": "io.github.lithe-idea.agent-manager.window",
+      "windowID": "dev.lithe.agent-manager.window",
       "placements": ["commandPalette", "menu"]
     }],
     "commitActions": [{
-      "id": "io.github.lithe-idea.agent-manager.commit",
+      "id": "dev.lithe.agent-manager.commit",
       "title": "Generate Commit Message (Lithe Agent Manager)",
       "function": "commit.generate",
       "order": 10,
