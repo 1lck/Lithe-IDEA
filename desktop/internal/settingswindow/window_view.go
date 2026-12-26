@@ -452,8 +452,6 @@ func (w *window) content() {
 			w.processTerminationPage()
 		case w.sess.page == pageIDEAPI && w.ctrl.opts.IDEAPI != nil:
 			w.ideAPIPage()
-		case w.sess.page == pageAgents && w.ctrl.opts.Agents != nil:
-			w.agentsPage()
 		case w.sess.page == pageAbout:
 			w.aboutPage()
 		default:

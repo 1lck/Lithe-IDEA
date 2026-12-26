@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ func (b *LiveBackend) runHeld(ctx context.Context, id string, spec core.LaunchSp
 	}
 	labels := map[string]string{"app": owner, "agent": string(spec.Agent), "folder": spec.Cwd}
 	for k, v := range map[string]string{
-		"conversation": spec.SessionID, "transcript": path, "model": spec.Model,
+		"project": b.cfg.Project, "conversation": spec.SessionID, "transcript": path, "model": spec.Model,
 		"effort": spec.Effort, "permission": spec.PermissionMode,
 	} {
 		if v != "" {
@@ -55,7 +56,7 @@ func (b *LiveBackend) restoreHeld(ctx context.Context, records []hc.Record) {
 		if !r.Live() || l["app"] != owner || !agent.Valid() || cwd == "" {
 			continue
 		}
-		if filter := b.cfg.DiscoverOptions.Cwd; filter != "" && !sameDir(filter, cwd) {
+		if project := b.cfg.Project; project != "" && !sameDir(project, cmp.Or(l["project"], cwd)) {
 			continue
 		}
 		id := "hc:" + r.Address

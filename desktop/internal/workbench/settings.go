@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
@@ -186,6 +185,11 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
 			a.post(func(a *App) { a.setNativeExecution(id, mode) })
 		},
+		DefaultNativeExecution: a.defaultNativeExecution,
+		SetDefaultNativeExecution: func(mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setDefaultNativeExecution(mode) })
+		},
+		NativeExecutionIsolable: len(nativeplugin.IsolableSurfaces()) > 0,
 		ResumeNative: func(id string) {
 			a.post(func(a *App) { a.resumeNative(id) })
 		},
@@ -500,19 +504,14 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
-		Toolchains:     settingsToolchains{app: a},
-		PluginSettings: pluginSettingsSources{app: a},
-		AIGeneration:   a.aiGenerationSettings,
+		Toolchains:       settingsToolchains{app: a},
+		PluginSettings:   pluginSettingsSources{app: a},
+		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
+		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
-		AIProviders:       a.aiProviderStatuses,
-		AIGlobalProviders: a.aiGlobalGenerationOffers(),
-		OpenAIProviders: func() {
-			a.post(func(a *App) { a.openAIWindow(aiwindow.PageProviders) })
-		},
 		IDEAPI:            a.ideAPISettingsLoader(),
-		Agents:            a.agentSessionsLoader(),
 		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }
@@ -625,9 +624,6 @@ const (
 	settingsPlugins
 	settingsMarketplace
 	settingsTerminal
-	// settingsAI is the AI page, where the providers a commit message is generated with are
-	// configured.
-	settingsAI
 	// settingsKeymap is the Keymap page, which the gear menu's Keymap item opens.
 	settingsKeymap
 	// settingsGit is the Git page under Version Control, which the settings buttons of the Git
@@ -638,11 +634,8 @@ const (
 	settingsToolchainsPage
 	// settingsDirectoryMarks is the Directory Marks & Colors page under Appearance & Behavior.
 	settingsDirectoryMarks
-	// settingsAgents is the Agents page under AI, where the user lets Lithe read the sessions
-	// of a plugin's agents; the Agent tool window's History tab leads there.
-	settingsAgents
 	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
-	// the query; a missing agent CLI leads there, where the plugin's command installer is offered.
+	// the query.
 	settingsInstalledPlugin
 	// settingsMarketplacePlugin is the Marketplace tab on one plugin of the community store, whose
 	// ID is the query; a lithe://plugins/ link leads there.
@@ -785,16 +778,12 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenTerminal(a.application, current)
 		case settingsKeymap:
 			err = a.settingsWindow.OpenKeymap(a.application, current)
-		case settingsAI:
-			err = a.settingsWindow.OpenAI(a.application, current)
 		case settingsGit:
 			err = a.settingsWindow.OpenGit(a.application, current)
 		case settingsToolchainsPage:
 			err = a.settingsWindow.OpenToolchains(a.application, current)
 		case settingsDirectoryMarks:
 			err = a.settingsWindow.OpenDirectoryMarks(a.application, current)
-		case settingsAgents:
-			err = a.settingsWindow.OpenAgents(a.application, current)
 		case settingsInstalledPlugin:
 			err = a.settingsWindow.OpenInstalledPlugin(a.application, current, query)
 		case settingsMarketplacePlugin:

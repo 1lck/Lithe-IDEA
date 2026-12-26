@@ -9,6 +9,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -87,6 +88,22 @@ void *proc_symbol(void *library, const char *name) { return dlsym(library, name)
 bool proc_same_image(const void *a, const void *b) {
     Dl_info one, other;
     return a && b && dladdr(a, &one) && dladdr(b, &other) && one.dli_fbase == other.dli_fbase;
+}
+
+bool proc_file(const char *path, size_t limit, Buf *to) {
+    int file = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    struct stat info;
+    ptrdiff_t n = -1;
+    if (file >= 0 && !fstat(file, &info) && S_ISREG(info.st_mode)) {
+        do {
+            size_t more = limit - to->n < 256 << 10 ? limit - to->n : 256 << 10;
+            reserve(to, more);
+            do n = read(file, to->p + to->n, more); while (n < 0 && errno == EINTR);
+            if (n > 0) to->n += (size_t)n;
+        } while (n > 0 && to->n < limit);
+    }
+    if (file >= 0) close(file);
+    return n >= 0;
 }
 
 void *proc_pages(size_t n) {

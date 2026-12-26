@@ -181,6 +181,9 @@ func (a *App) shortcutAppliesWith(id string, focused gfx.ID, enabledDebug []stri
 		})
 		return valid && matched
 	case shortcuts.InlineEdit:
+		if !a.inlineEditReady() {
+			return false
+		}
 		plans, ok := a.shortcutContextPlans()
 		if !ok {
 			return false

@@ -4,12 +4,12 @@ import (
 	"context"
 	"math"
 	"strings"
-	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
 	"alma-herdr/core"
+	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
 
@@ -85,24 +85,24 @@ func (a *App) renderTerminalView(p theme.Palette, sess core.Session) {
 // renderNoTerminal stands in for a session that is only read from disk.
 func (a *App) renderNoTerminal(p theme.Palette, sess core.Session) {
 	name := sess.Agent.DisplayName()
-	title, detail := "No terminal attached", "Connect resumes this conversation in "+name+" here."
+	title := i18n.T("lithe.terminal.detached", "No terminal attached")
+	detail := i18n.T("lithe.terminal.detachedDetail", "Connect resumes this conversation in {{name}} here.", "name", name)
 	switch {
 	case sess.External:
-		title, detail = "Running in another terminal", "Close "+name+" there to continue the conversation here."
+		title = i18n.T("lithe.terminal.external", "Running in another terminal")
+		detail = i18n.T("lithe.terminal.externalDetail", "Close {{name}} there to continue the conversation here.", "name", name)
 	case sess.Connecting:
-		title, detail = "Starting "+name+"…", ""
+		title, detail = i18n.T("lithe.terminal.starting", "Starting {{name}}…", "name", name), ""
 	}
 	ui.Column().Grow(1).FillWidth().Center().Gap(8).Children(func() {
 		ui.Text(title).FontSize(theme.FontProse).Weight(gfx.WeightMedium).Color(p.Foreground)
 		if detail != "" {
 			ui.Text(detail).FontSize(theme.FontBody).Color(p.MutedForeground)
 		}
-		if a.toastText != "" && time.Since(a.toastAt) < toastFor {
-			ui.Text(a.toastText).FontSize(theme.FontMeta).Color(p.ControlForeground)
-		}
-		if !sess.External && !sess.Connecting && ui.Button("Connect").Primary().Clicked() {
+		if !sess.External && !sess.Connecting && ui.Button(i18n.T("lithe.terminal.connect", "Connect")).Primary().Clicked() {
 			a.report(a.backend.Connect(context.Background(), sess.ID))
 		}
+		a.renderNotice(p, 0)
 	})
 }
 

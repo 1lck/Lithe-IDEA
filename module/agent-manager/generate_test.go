@@ -53,7 +53,7 @@ func TestResolveModuleProviderAndDraftCompletion(t *testing.T) {
 	}}}
 	keys := fakeProviderKeys{keys: map[string]string{"p1/default": "sk-test-key"}}
 
-	provider, err := resolveModuleProvider(t.Context(), client, lister, keys, "", "")
+	provider, err := resolveModuleProvider(t.Context(), client, lister, keys, "", "", false)
 	if err != nil {
 		t.Fatalf("resolveModuleProvider: %v", err)
 	}

@@ -107,13 +107,14 @@ const (
 // CodePalette holds the calm 3-hue muted syntax palette (blue-violet keywords,
 // muted green strings, muted amber numbers, neutral grey comments).
 type CodePalette struct {
-	Text    gfx.Color
-	Keyword gfx.Color
-	String  gfx.Color
-	Number  gfx.Color
-	Comment gfx.Color
-	Added   gfx.Color
-	Removed gfx.Color
+	Text     gfx.Color
+	Keyword  gfx.Color
+	Function gfx.Color
+	String   gfx.Color
+	Number   gfx.Color
+	Comment  gfx.Color
+	Added    gfx.Color
+	Removed  gfx.Color
 }
 
 // Palette carries all Herdr/Magpie visual design tokens for one theme mode.
@@ -310,13 +311,14 @@ func Light() Palette {
 		DiffAddFg: Hex("#3f6f45"),
 
 		Code: CodePalette{
-			Text:    Hex("#3a3a41"),
-			Keyword: Hex("#4f5394"),
-			String:  Hex("#3f6f45"),
-			Number:  Hex("#83612a"),
-			Comment: Hex("#64646d"),
-			Added:   Hex("#3f6f45"),
-			Removed: Hex("#8f5651"),
+			Text:     Hex("#3a3a41"),
+			Keyword:  Hex("#4f5394"),
+			Function: Hex("#46698f"),
+			String:   Hex("#3f6f45"),
+			Number:   Hex("#83612a"),
+			Comment:  Hex("#64646d"),
+			Added:    Hex("#3f6f45"),
+			Removed:  Hex("#8f5651"),
 		},
 
 		Terminal: ownTerminal("#1b1c20", "#e4e4ea"),
@@ -388,13 +390,14 @@ func Dark() Palette {
 		DiffAddFg: Hex("#9dbf98"),
 
 		Code: CodePalette{
-			Text:    Hex("#d6d6dc"),
-			Keyword: Hex("#a7aade"),
-			String:  Hex("#9dbf98"),
-			Number:  Hex("#cfae74"),
-			Comment: Hex("#96969f"),
-			Added:   Hex("#9dbf98"),
-			Removed: Hex("#d9a49f"),
+			Text:     Hex("#d6d6dc"),
+			Keyword:  Hex("#a7aade"),
+			Function: Hex("#9db6d1"),
+			String:   Hex("#9dbf98"),
+			Number:   Hex("#cfae74"),
+			Comment:  Hex("#96969f"),
+			Added:    Hex("#9dbf98"),
+			Removed:  Hex("#d9a49f"),
 		},
 
 		Terminal: ownTerminal("#1f1f23", "#d6d6dc"),
@@ -466,13 +469,14 @@ func SoftDark() Palette {
 		DiffAddFg: Hex("#9dbf98"),
 
 		Code: CodePalette{
-			Text:    Hex("#d6d6dc"),
-			Keyword: Hex("#a7aade"),
-			String:  Hex("#9dbf98"),
-			Number:  Hex("#cfae74"),
-			Comment: Hex("#96969f"),
-			Added:   Hex("#9dbf98"),
-			Removed: Hex("#d9a49f"),
+			Text:     Hex("#d6d6dc"),
+			Keyword:  Hex("#a7aade"),
+			Function: Hex("#9db6d1"),
+			String:   Hex("#9dbf98"),
+			Number:   Hex("#cfae74"),
+			Comment:  Hex("#96969f"),
+			Added:    Hex("#9dbf98"),
+			Removed:  Hex("#d9a49f"),
 		},
 
 		Terminal: ownTerminal("#26262b", "#d6d6dc"),
@@ -581,7 +585,7 @@ func (p Palette) MarkdownLook() components.MarkdownLook {
 	code[components.CodeString] = p.Code.String
 	code[components.CodeNumber] = p.Code.Number
 	code[components.CodeKeyword] = p.Code.Keyword
-	code[components.CodeFunction] = p.Code.Keyword
+	code[components.CodeFunction] = p.Code.Function
 	code[components.CodeVariable] = p.Code.Text
 	code[components.CodeFlag] = p.Code.Number
 	code[components.CodeKey] = p.Code.Text
