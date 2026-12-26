@@ -111,10 +111,12 @@ func (a *App) vcsKernel() (vcsKernel, bool) {
 // reads or writes it; the sessions synchronize themselves.
 type vcsState struct {
 	// generation rejects a detection a newer one replaced.
-	generation uint64
-	detecting  bool
-	detected   bool
-	detection  core.VcsDetection
+	generation      uint64
+	detecting       bool
+	detected        bool
+	redetectPending bool
+	detection       core.VcsDetection
+	observe         vcsObservation
 	// manifests are the plugins whose manifests the detection was asked about, in its order,
 	// so a rejected index names its plugin.
 	manifests []string
@@ -183,6 +185,11 @@ func (v *vcsView) selectRoot(rootID string) {
 	if v.root == rootID {
 		return
 	}
+	v.resetRootControls()
+	v.root = rootID
+}
+
+func (v *vcsView) resetRootControls() {
 	if old := v.roots[v.root]; old != nil {
 		old.lists.resetDialog()
 	}
@@ -190,7 +197,6 @@ func (v *vcsView) selectRoot(rootID string) {
 	v.rollback = nil
 	v.deleteModal = nil
 	v.optionsOpen = false
-	v.root = rootID
 }
 
 // can reports whether the provider negotiated capability.
@@ -223,6 +229,8 @@ type vcsRootView struct {
 	cursor         *string
 	historyLoaded  bool
 	historyLoading bool
+	historyPending bool // consumed on the next visible History frame after the current read
+	historyPages   int
 	historyFailure string
 	// revision is the index of the selected revision, -1 for none.
 	revision int
@@ -232,18 +240,39 @@ type vcsRootView struct {
 	historyFocusRevision string
 	historyFocusPages    int
 	statusVersion        uint64
+	statusDirty          bool // metadata changed while no consumer was visible
 	refreshQueued        bool
 }
 
-// clearFailures forgets why each working copy's changes and history failed, so the window reads
-// them again: trusting the project lifts errVcsSafeMode, which an operation that raced the
-// revoking of trust may have left.
-func (s *vcsState) clearFailures() {
-	for _, view := range s.views {
-		for _, root := range view.roots {
-			root.failure, root.historyFailure = "", ""
+// replaceDetection discards a working copy's cached data if it lost ownership
+// (including ambiguity) or changed paths. A later detection may reuse its ID.
+// Unchanged roots keep their in-flight reads and the window keeps its draft.
+func (s *vcsState) replaceDetection(windows []*vcsWindow, next core.VcsDetection) {
+	paths := make(map[vcsRootKey]string, len(next.Roots))
+	for _, root := range next.Roots {
+		paths[vcsRootKey{vcs: root.Vcs, rootID: root.ID}] = root.Path
+	}
+	for _, root := range s.detection.Roots {
+		key := vcsRootKey{vcs: root.Vcs, rootID: root.ID}
+		if path, ok := paths[key]; ok && path == root.Path {
+			continue
+		}
+		delete(s.observe.dirty, key)
+		delete(s.observe.pendingRefresh, key)
+		delete(s.observe.suppressUntil, key)
+		for _, window := range windows {
+			if window == nil || window.Vcs != root.Vcs {
+				continue
+			}
+			if view := s.views[vcsItemID(window)]; view != nil {
+				if view.root == root.ID {
+					view.resetRootControls()
+				}
+				delete(view.roots, root.ID)
+			}
 		}
 	}
+	s.detection = next
 }
 
 // vcsRow is one row of the list of changes: a section's title, with change -1, or a change of
@@ -736,12 +765,13 @@ func (s *vcsState) runtime() *vcsRuntime {
 	return s.sessions
 }
 
-// stopVcs stops every provider session of a project that closes, on a background task with a
-// bounded wait, and disposes any console find timers.
+// stopVcs disposes metadata watches and console find timers, then stops the closing
+// project's provider sessions on a background task with a bounded wait.
 func (a *App) stopVcs(p *project) {
 	if p == nil {
 		return
 	}
+	a.closeVcsObservation(p)
 	a.closeVcsConsoleFind(p)
 	if p.vcs.sessions == nil {
 		return
@@ -762,6 +792,7 @@ func (a *App) invalidateVcs(p *project) {
 		p.gitHistory.conflicts.reset(p)
 	}
 	a.closeVcsAnnotates(p)
+	a.closeVcsObservation(p)
 	a.clearVcsGutters(p)
 	for _, view := range p.vcs.views {
 		if view != nil {
@@ -772,7 +803,14 @@ func (a *App) invalidateVcs(p *project) {
 	if p.vcs.sessions != nil {
 		a.closeVcsSessions(p.ctx, p.vcs.sessions.detach(true))
 	}
-	p.vcs = vcsState{generation: p.vcs.generation + 1}
+	p.vcs = vcsState{
+		generation: p.vcs.generation + 1,
+		observe: vcsObservation{
+			gen:        p.vcs.observe.gen + 1,
+			flushGen:   p.vcs.observe.flushGen + 1,
+			sessionGen: p.vcs.observe.sessionGen + 1,
+		},
+	}
 }
 
 // closeVcsSessions closes clients on a background task with a bounded wait.
@@ -862,10 +900,15 @@ func (a *App) detectVcsRoots(p *project) {
 				a.refreshFileVcsMenu(p)
 				a.refreshGitGutters(p)
 				a.invalidator.Invalidate()
+				if s.redetectPending {
+					s.redetectPending = false
+					a.scheduleVcsRedetect(p)
+				}
 				return
 			}
 			s.canonicalRoot, s.enclosingPrefixes = canonRoot, enclosingPrefixes
-			s.detection, s.manifests = detection, plugins
+			s.replaceDetection(a.vcsWindowsShown(), detection)
+			s.manifests = plugins
 			for _, conflict := range detection.Conflicts {
 				a.emit(core.LevelWarn, "vcs.provider.skipped", map[string]any{"plugin": conflict.PluginID, "vcs": conflict.Vcs, "selected": conflict.By})
 			}
@@ -883,6 +926,14 @@ func (a *App) detectVcsRoots(p *project) {
 			a.refreshFileVcsMenu(p)
 			a.refreshGitGutters(p)
 			a.reconcileVcsTreeStatus(p)
+			if s.redetectPending {
+				s.redetectPending = false
+				a.scheduleVcsRedetect(p)
+				if s.detecting {
+					return
+				}
+			}
+			a.syncVcsObservation(p)
 		}
 	})
 }
@@ -1155,11 +1206,29 @@ func (p *project) stillShows(t vcsTarget) bool {
 
 // refreshVcsStatus reads the status of the target's working copy again.
 func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
+	a.refreshVcsStatusWith(p, t, false)
+}
+
+// refreshVcsStatusAuto reads the status as background observation work without charging it
+// as a user operation in logs or Core request traces.
+func (a *App) refreshVcsStatusAuto(p *project, t vcsTarget) {
+	a.refreshVcsStatusWith(p, t, true)
+}
+
+func (a *App) refreshVcsStatusWith(p *project, t vcsTarget, automatic bool) {
 	if t.state.loading {
 		t.state.refreshQueued = true
 		return
 	}
 	t.state.loading, t.state.refreshQueued, t.state.failure = true, false, ""
+	t.state.statusDirty = false
+	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
+	if automatic {
+		// Some providers update their own watched index even on a read.
+		o := &p.vcs.observe
+		o.deferReads(key, o.readDelay(gitWorktreeInterval))
+	}
+	sessionGen := p.vcs.observe.sessionGen
 	call := p.vcs.call(t.window, t.root, core.VcsStatus, struct{}{}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
 	vcsGen := p.vcs.generation
@@ -1170,7 +1239,11 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 	coreKernel := a.kernel
 	ownerKernel, _ := coreKernel.(vcsOwnerKernel)
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
+		readCtx := ctx
+		if automatic {
+			readCtx = core.AutomaticRefresh(ctx)
+		}
+		decoded, capabilities, err := a.runVcs(readCtx, coreKernel, p, sessions, call)
 		var status core.VcsStatusReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &status)
@@ -1190,6 +1263,12 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			if !p.stillShows(t) {
 				return
 			}
+			// Consume notifications even on failure: a failed provider read must
+			// not keep retrying itself. A later independent change can try again.
+			pending := p.vcs.observe.sessionGen == sessionGen && p.vcs.observe.pendingRefresh[key]
+			if pending {
+				delete(p.vcs.observe.pendingRefresh, key)
+			}
 			queued := t.state.refreshQueued
 			t.state.loading, t.state.refreshQueued = false, false
 			if capabilities != nil {
@@ -1197,7 +1276,11 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			}
 			if err != nil {
 				t.state.failure = a.vcsFailureText(err)
-				a.operationFailed("vcs_status", documentLogError(err))
+				if automatic {
+					a.backgroundFailed("vcs_status", documentLogError(err))
+				} else {
+					a.operationFailed("vcs_status", documentLogError(err))
+				}
 				if queued && !p.safeMode() {
 					a.refreshVcsStatus(p, t)
 				}
@@ -1240,12 +1323,18 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 			}
 			a.queueVcsChangeLists(p, t, changeListJob{})
 			a.syncVcsConflictDialog(p, t)
-			a.reloadVcsDiffs(p, t)
+			a.reloadVcsDiffs(p, t, automatic)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
 			a.refreshVcsGutters(p, t.window.Vcs, t.root.ID)
 			a.invalidator.Invalidate()
 			if queued && !p.safeMode() {
 				a.refreshVcsStatus(p, t)
+			} else if pending {
+				if a.vcsRootActiveForRefresh(p, t.id, t.window, t.root) {
+					a.refreshVcsStatusAuto(p, t)
+				} else {
+					t.state.statusDirty = true
+				}
 			}
 		}
 	})
@@ -1255,7 +1344,7 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 // as a commit, an update, a rollback or an edit elsewhere may have changed either side: a file
 // that is still a change is compared anew, and one without local changes any more shows that
 // it has no differences.
-func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
+func (a *App) reloadVcsDiffs(p *project, t vcsTarget, automatic bool) {
 	coreKernel := a.kernel
 	kernel, ok := coreKernel.(vcsKernel)
 	if !ok {
@@ -1277,13 +1366,21 @@ func (a *App) reloadVcsDiffs(p *project, t vcsTarget) {
 		call := p.vcs.call(t.window, t.root, core.VcsBaseContent, map[string]any{"path": change.Path}, vcsReadTimeout)
 		sessions := p.vcs.runtime()
 		a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-			file, _, err := a.readVcsDiff(ctx, coreKernel, p, sessions, kernel, call, change)
+			diffCtx := ctx
+			if automatic {
+				diffCtx = core.AutomaticRefresh(ctx)
+			}
+			file, _, err := a.readVcsDiff(diffCtx, coreKernel, p, sessions, kernel, call, change)
 			return func(a *App) {
 				if !p.live(tab, gen) {
 					return
 				}
 				if err != nil {
-					a.operationFailed("vcs_diff", documentLogError(err))
+					if automatic {
+						a.backgroundFailed("vcs_diff", documentLogError(err))
+					} else {
+						a.operationFailed("vcs_diff", documentLogError(err))
+					}
 					tab.err = a.vcsFailureText(err)
 					return
 				}
@@ -1302,6 +1399,14 @@ func vcsDiffKey(window *vcsWindow) string { return "vcs:" + window.Vcs }
 // loadVcsHistory reads the next page of revisions (working copy or scoped single-file), the
 // first when none is loaded.
 func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
+	a.loadVcsHistoryWith(p, t, more, false)
+}
+
+func (state *vcsRootView) invalidateHistory() {
+	state.historyPending = state.historyLoaded || state.historyLoading
+}
+
+func (a *App) loadVcsHistoryWith(p *project, t vcsTarget, more, automatic bool) {
 	if t.state.historyLoading {
 		return
 	}
@@ -1311,12 +1416,21 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 		operation = core.VcsFileHistory
 		arguments["path"] = t.state.historyPath
 	}
+	// Replay the visible history up to its oldest revision. New commits may
+	// have shifted that revision onto another page. Bound extra reads even
+	// if the provider rewrote history and the old revision no longer exists.
+	oldest, pageLimit := "", 1
+	if automatic && len(t.state.history) != 0 {
+		oldest = t.state.history[len(t.state.history)-1].Revision.ID
+		pageLimit = t.state.historyPages + vcsHistoryFocusPageLimit
+	}
 	sentCursor := ""
 	if more && t.state.cursor != nil {
 		sentCursor = *t.state.cursor
 		arguments["cursor"] = sentCursor
 	} else {
 		more = false
+		t.state.historyPending = false
 		t.state.historyFocusPages = 0
 	}
 	t.state.historyGen++
@@ -1326,10 +1440,39 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 	sessions := p.vcs.runtime()
 	coreKernel := a.kernel
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
-		var page core.VcsHistoryReply
-		if err == nil {
-			err = json.Unmarshal(decoded, &page)
+		readCtx := ctx
+		if automatic {
+			readCtx = core.AutomaticRefresh(ctx)
+		}
+		var (
+			page         core.VcsHistoryReply
+			pages        int
+			capabilities map[string]int
+			err          error
+		)
+		seen := map[string]bool{sentCursor: true}
+		for pages < pageLimit {
+			var decoded json.RawMessage
+			decoded, capabilities, err = a.runVcs(readCtx, coreKernel, p, sessions, call)
+			if err != nil {
+				break
+			}
+			var next core.VcsHistoryReply
+			if err = json.Unmarshal(decoded, &next); err != nil {
+				break
+			}
+			pages++
+			page.Entries = append(page.Entries, next.Entries...)
+			page.NextCursor = next.NextCursor
+			if next.NextCursor == nil || *next.NextCursor == "" || seen[*next.NextCursor] {
+				page.NextCursor = nil
+				break
+			}
+			if pages == pageLimit || slices.ContainsFunc(next.Entries, func(e core.VcsHistoryEntry) bool { return e.Revision.ID == oldest }) {
+				break
+			}
+			seen[*next.NextCursor] = true
+			arguments["cursor"] = *next.NextCursor
 		}
 		return func(a *App) {
 			if !p.stillShows(t) || t.state.historyGen != gen {
@@ -1342,7 +1485,13 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 			if err != nil {
 				t.state.historyFailure = a.vcsFailureText(err)
 				t.state.historyFocusRevision = ""
-				if operation == core.VcsFileHistory {
+				if automatic {
+					if operation == core.VcsFileHistory {
+						a.backgroundFailed("vcs_file_history", documentLogError(err))
+					} else {
+						a.backgroundFailed("vcs_history", documentLogError(err))
+					}
+				} else if operation == core.VcsFileHistory {
 					a.operationFailed("vcs_file_history", documentLogError(err))
 				} else {
 					a.operationFailed("vcs_history", documentLogError(err))
@@ -1350,14 +1499,19 @@ func (a *App) loadVcsHistory(p *project, t vcsTarget, more bool) {
 				return
 			}
 			if !more {
-				t.state.history, t.state.revision = nil, -1
+				// Read the selection at publication time: a user can select another
+				// revision while the refresh is loading. Publish only complete results.
+				selected := -1
+				if i := t.state.revision; automatic && i >= 0 && i < len(t.state.history) {
+					id := t.state.history[i].Revision.ID
+					selected = slices.IndexFunc(page.Entries, func(e core.VcsHistoryEntry) bool { return e.Revision.ID == id })
+				}
+				t.state.history, t.state.revision, t.state.historyPages = page.Entries, selected, pages
+			} else {
+				t.state.history = append(t.state.history, page.Entries...)
+				t.state.historyPages += pages
 			}
-			t.state.history = append(t.state.history, page.Entries...)
-			nextCursor := page.NextCursor
-			if nextCursor != nil && (*nextCursor == "" || (more && *nextCursor == sentCursor)) {
-				nextCursor = nil
-			}
-			t.state.cursor, t.state.historyLoaded = nextCursor, true
+			t.state.cursor, t.state.historyLoaded = page.NextCursor, true
 			if focus := t.state.historyFocusRevision; focus != "" {
 				if idx := slices.IndexFunc(t.state.history, func(e core.VcsHistoryEntry) bool { return e.Revision.ID == focus }); idx >= 0 {
 					t.state.revision = idx
@@ -1416,6 +1570,8 @@ func (a *App) openVcsHistoryTarget(p *project, t vcsTarget, filePath, focusRevis
 	t.state.historyGen++
 	t.state.historyLoading = false
 	t.state.historyLoaded = false
+	t.state.historyPending = false
+	t.state.historyPages = 0
 	t.state.historyFailure = ""
 	t.state.history = nil
 	t.state.cursor = nil
@@ -1442,6 +1598,8 @@ func (a *App) clearVcsFileHistory(p *project, t vcsTarget) {
 	t.state.historyGen++
 	t.state.historyLoading = false
 	t.state.historyLoaded = false
+	t.state.historyPending = false
+	t.state.historyPages = 0
 	t.state.historyFailure = ""
 	t.state.history = nil
 	t.state.cursor = nil
@@ -1478,12 +1636,18 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 		return
 	}
 	t.view.busy, t.view.notice, t.view.failure = operation, "", ""
+	key := vcsRootKey{vcs: t.window.Vcs, rootID: t.root.ID}
+	sessionGen := p.vcs.observe.sessionGen
+	a.beginVcsWriteSuppression(p, key)
 	call := p.vcs.call(t.window, t.root, operation, arguments, vcsWriteTimeout)
 	sessions := p.vcs.runtime()
 	coreKernel := a.kernel
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		return func(a *App) {
+			if p.vcs.observe.sessionGen == sessionGen {
+				a.endVcsWriteSuppression(p, key)
+			}
 			if p.vcs.views[t.id] != t.view {
 				return
 			}
@@ -1502,9 +1666,7 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 			}
 			if p.stillShows(t) {
 				a.refreshVcsStatus(p, t)
-				if t.state.historyLoaded {
-					a.loadVcsHistory(p, t, false)
-				}
+				t.state.invalidateHistory()
 			}
 		}
 	})

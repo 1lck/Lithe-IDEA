@@ -82,8 +82,11 @@ func vcsIsEnclosingRootID(id string) bool {
 	return true
 }
 
-func (a *App) projectShowsTarget(p *project, t vcsTarget) bool {
-	return p != nil && a.project == p && p.stillShows(t)
+// Writes reserve a window. Even if its root lost ownership while the write
+// was in flight, release the reservation and reconcile completed disk edits.
+// Only a refresh of that root requires its original state (refreshVcsAfterFileOp).
+func (a *App) projectHasVcsWindow(p *project, t vcsTarget) bool {
+	return p != nil && a.project == p && t.view != nil && p.vcs.views[t.id] == t.view
 }
 
 func (a *App) vcsActiveTarget(p *project, generation uint64, id string, root core.VcsRoot) (vcsTarget, bool) {
@@ -262,7 +265,7 @@ func (a *App) ensureVcsFileOpsCapabilitiesAndStatus(
 }
 
 func (a *App) cacheVcsCapabilities(p *project, t vcsTarget, caps map[string]int) {
-	if a.projectShowsTarget(p, t) && caps != nil {
+	if a.projectHasVcsWindow(p, t) && caps != nil {
 		t.view.capabilities = caps
 	}
 }
@@ -272,9 +275,7 @@ func (a *App) refreshVcsAfterFileOp(p *project, t vcsTarget) {
 		return
 	}
 	a.refreshVcsStatus(p, t)
-	if t.state.historyLoaded {
-		a.loadVcsHistory(p, t, false)
-	}
+	t.state.invalidateHistory()
 }
 
 func vcsParentDirsInsideWorkspace(workspaceRoot string, fullPaths []string) ([]string, error) {
@@ -512,7 +513,7 @@ func (a *App) executeVcsTreeMove(
 		if err != nil {
 			return func(a *App) {
 				defer p.tree.endWrite()
-				if a.projectShowsTarget(p, t) {
+				if a.projectHasVcsWindow(p, t) {
 					t.view.busy = ""
 				}
 				a.cacheVcsCapabilities(p, t, caps)
@@ -523,7 +524,7 @@ func (a *App) executeVcsTreeMove(
 			before, entry, diskErr := executeDiskTreeMove(ctx, kernel, root, from, to, source, rename)
 			return func(a *App) {
 				defer p.tree.endWrite()
-				if a.projectShowsTarget(p, t) {
+				if a.projectHasVcsWindow(p, t) {
 					t.view.busy = ""
 				}
 				a.cacheVcsCapabilities(p, t, caps)
@@ -537,7 +538,7 @@ func (a *App) executeVcsTreeMove(
 		if status != nil && status.Truncated {
 			return func(a *App) {
 				defer p.tree.endWrite()
-				if a.projectShowsTarget(p, t) {
+				if a.projectHasVcsWindow(p, t) {
 					t.view.busy = ""
 				}
 				a.cacheVcsCapabilities(p, t, caps)
@@ -548,7 +549,7 @@ func (a *App) executeVcsTreeMove(
 			if newInfo, statNewErr := os.Lstat(target); statNewErr == nil && !(rename && os.SameFile(oldInfo, newInfo)) {
 				return func(a *App) {
 					defer p.tree.endWrite()
-					if a.projectShowsTarget(p, t) {
+					if a.projectHasVcsWindow(p, t) {
 						t.view.busy = ""
 					}
 					a.cacheVcsCapabilities(p, t, caps)
@@ -571,7 +572,7 @@ func (a *App) executeVcsTreeMove(
 		}
 		return func(a *App) {
 			defer p.tree.endWrite()
-			if a.projectShowsTarget(p, t) {
+			if a.projectHasVcsWindow(p, t) {
 				t.view.busy = ""
 			}
 			a.cacheVcsCapabilities(p, t, caps)
@@ -754,7 +755,7 @@ func (a *App) commitVcsAwareTreePaste(p *project, dir string, files []string, cl
 							t, active := a.vcsActiveTarget(p, snap.generation, candidate.id, candidate.root)
 							if !active {
 								for _, prev := range reserved {
-									if a.projectShowsTarget(p, prev) {
+									if a.projectHasVcsWindow(p, prev) {
 										prev.view.busy = ""
 									}
 								}
@@ -765,7 +766,7 @@ func (a *App) commitVcsAwareTreePaste(p *project, dir string, files []string, cl
 							}
 							if t.view.isBusy() {
 								for _, prev := range reserved {
-									if a.projectShowsTarget(p, prev) {
+									if a.projectHasVcsWindow(p, prev) {
 										prev.view.busy = ""
 									}
 								}
@@ -890,7 +891,7 @@ func (a *App) executeVcsTreePaste(
 		}
 		return func(a *App) {
 			for _, st := range cached {
-				if a.projectShowsTarget(p, st.target) {
+				if a.projectHasVcsWindow(p, st.target) {
 					st.target.view.busy = ""
 				}
 				a.cacheVcsCapabilities(p, st.target, st.caps)
@@ -1208,7 +1209,7 @@ func (a *App) removeVcsAwareTreeItems(p *project, paths []string, permanent bool
 					t, active := a.vcsActiveTarget(p, snap.generation, candidate.id, candidate.root)
 					if !active {
 						for _, prev := range reserved {
-							if a.projectShowsTarget(p, prev) {
+							if a.projectHasVcsWindow(p, prev) {
 								prev.view.busy = ""
 							}
 						}
@@ -1219,7 +1220,7 @@ func (a *App) removeVcsAwareTreeItems(p *project, paths []string, permanent bool
 					}
 					if t.view.isBusy() {
 						for _, prev := range reserved {
-							if a.projectShowsTarget(p, prev) {
+							if a.projectHasVcsWindow(p, prev) {
 								prev.view.busy = ""
 							}
 						}
@@ -1334,7 +1335,7 @@ func (a *App) executeVcsTreeRemoval(
 			// log-exempt: 用户取消：项目已取消这次操作，释放删除占用并保留文件。
 			return func(a *App) {
 				for _, t := range reserved {
-					if a.projectShowsTarget(p, t) {
+					if a.projectHasVcsWindow(p, t) {
 						t.view.busy = ""
 					}
 				}
@@ -1420,7 +1421,7 @@ func (a *App) executeVcsTreeRemoval(
 
 		return func(a *App) {
 			for _, g := range groups {
-				if a.projectShowsTarget(p, g.target) {
+				if a.projectHasVcsWindow(p, g.target) {
 					g.target.view.busy = ""
 				}
 				a.cacheVcsCapabilities(p, g.target, g.caps)
@@ -1484,7 +1485,7 @@ func (a *App) addVcsPaths(p *project, t vcsTarget, paths []string, surface actio
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		if err := a.verifyVcsPathsOwned(ctx, kernel, p.root, t.root, snap, clean); err != nil {
 			return func(a *App) {
-				if !a.projectShowsTarget(p, t) {
+				if !a.projectHasVcsWindow(p, t) {
 					return
 				}
 				t.view.busy = ""
@@ -1495,7 +1496,7 @@ func (a *App) addVcsPaths(p *project, t vcsTarget, paths []string, surface actio
 		}
 		_, caps, err := a.runVcs(ctx, kernel, p, sessions, call)
 		return func(a *App) {
-			if !a.projectShowsTarget(p, t) {
+			if !a.projectHasVcsWindow(p, t) {
 				return
 			}
 			t.view.busy = ""
@@ -1620,7 +1621,7 @@ func (a *App) deleteVcsPaths(p *project, t vcsTarget, modal vcsDeleteModal) {
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		if err := a.verifyVcsPathsOwned(ctx, kernel, p.root, t.root, snap, modal.paths); err != nil {
 			return func(a *App) {
-				if !a.projectShowsTarget(p, t) {
+				if !a.projectHasVcsWindow(p, t) {
 					return
 				}
 				t.view.busy = ""
@@ -1647,7 +1648,7 @@ func (a *App) deleteVcsPaths(p *project, t vcsTarget, modal vcsDeleteModal) {
 		if ctx.Err() != nil {
 			// log-exempt: 用户取消：项目已取消这次操作，释放忙碌状态并保留文件。
 			return func(a *App) {
-				if a.projectShowsTarget(p, t) {
+				if a.projectHasVcsWindow(p, t) {
 					t.view.busy = ""
 				}
 			}
@@ -1694,7 +1695,7 @@ func (a *App) deleteVcsPaths(p *project, t vcsTarget, modal vcsDeleteModal) {
 }
 
 func (a *App) finishVcsDelete(p *project, t vcsTarget, parentDirs, relocateWS, removedRels []string, caps map[string]int, err error, tracked bool) {
-	if !a.projectShowsTarget(p, t) {
+	if !a.projectHasVcsWindow(p, t) {
 		return
 	}
 	t.view.busy = ""

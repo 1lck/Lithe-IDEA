@@ -310,7 +310,9 @@ func (a *App) drawVcsToolbar(p *project, t vcsTarget) {
 // of the last action.
 func (a *App) drawVcsChanges(p *project, t vcsTarget) {
 	lang, view, state := a.language(), t.view, t.state
-	if state.status == nil && !state.loading && state.failure == "" {
+	if state.statusDirty && !state.loading {
+		a.refreshVcsStatusAuto(p, t)
+	} else if state.status == nil && !state.loading && state.failure == "" {
 		a.refreshVcsStatus(p, t)
 	}
 	view.commit.begin()
@@ -665,7 +667,9 @@ func (a *App) drawVcsCommitChecks(p *project, t vcsTarget) {
 // one's message and changed paths, with the button that reads older revisions.
 func (a *App) drawVcsHistory(p *project, t vcsTarget) {
 	lang, view, state := a.language(), t.view, t.state
-	if !state.historyLoaded && !state.historyLoading && state.historyFailure == "" {
+	if state.historyPending && !state.historyLoading {
+		a.loadVcsHistoryWith(p, t, false, true)
+	} else if !state.historyLoaded && !state.historyLoading && state.historyFailure == "" {
 		a.loadVcsHistory(p, t, false)
 	}
 	if state.historyPath != "" {
