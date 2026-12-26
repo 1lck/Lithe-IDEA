@@ -40,7 +40,13 @@ mkdir -p .artifacts dist
 work=$(mktemp -d .artifacts/build.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/package/bin"
-LITHE_AGENT_MANAGER_PROFILE=release scripts/go.sh build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/package/$backend" .
+build=(bash scripts/go.sh build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/package/$backend" .)
+# The backend links Rust and cgo code, so it needs at least the glibc it was built with. What CI
+# ships is built like the Linux client; a local build only has to run on this computer.
+if [[ $os == linux && -n ${CI:-} ]]; then
+    build=(../../scripts/ci/common/linux-glibc228-env.sh exec "${build[@]}")
+fi
+LITHE_AGENT_MANAGER_PROFILE=release "${build[@]}"
 if [[ ! -s "$work/package/$backend" ]]; then
     echo "Missing module backend for $target" >&2
     exit 1

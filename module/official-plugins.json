@@ -3,7 +3,7 @@
   "plugins": [
     {
       "id": "dev.lithe.github",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
@@ -12,7 +12,7 @@
     },
     {
       "id": "dev.lithe.github",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
@@ -21,7 +21,7 @@
     },
     {
       "id": "dev.lithe.github",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
@@ -30,7 +30,7 @@
     },
     {
       "id": "dev.lithe.github",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
@@ -39,7 +39,7 @@
     },
     {
       "id": "dev.lithe.github",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "defaultBundled": true,
       "localArchive": "github/dist/package",
       "icon": "github/assets/icon.svg",
@@ -93,7 +93,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -102,7 +102,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -111,7 +111,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -120,7 +120,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -129,7 +129,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -184,36 +184,46 @@
     {
       "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
       "target": "darwin-arm64"
     },
     {
       "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
       "target": "darwin-amd64"
     },
     {
       "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
       "target": "linux-amd64"
     },
     {
       "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
       "target": "linux-arm64"
     },
     {
       "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
-      "defaultBundled": false,
+      "defaultBundled": true,
       "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
       "target": "windows-amd64"
     }
   ]
