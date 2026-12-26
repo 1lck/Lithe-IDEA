@@ -270,8 +270,6 @@ func (a *App) toolBody(tool item, p *project) {
 			default:
 				a.commitPageView()
 			}
-		case historySlot, conversationSlot:
-			a.drawConversation(p, tool.id)
 		case itemProject:
 			a.projectTree(p)
 		case itemFind:

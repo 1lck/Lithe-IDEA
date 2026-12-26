@@ -1331,7 +1331,6 @@ type hostLog struct {
 	copied   []string
 	views    []View
 	revealed []string
-	settings int
 }
 
 // testOptions are window options over source with the synthetic catalog and a fixed clock,
@@ -1361,11 +1360,6 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 			log.mu.Lock()
 			defer log.mu.Unlock()
 			log.views = append(log.views, view)
-		},
-		OpenSessionSettings: func() {
-			log.mu.Lock()
-			defer log.mu.Unlock()
-			log.settings++
 		},
 		Clipboard: func(text string) error {
 			log.mu.Lock()

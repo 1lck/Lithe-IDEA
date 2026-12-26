@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -800,7 +801,8 @@ func TestStartAdmitsAggregateGrantOnlyWhenEveryNativeMethodIsRegistered(t *testi
 	plan := packagedPlan()
 	plan.Backend.HostServices = []string{"workspace", "functions", pluginhost.MethodPrefix + "agents/write"}
 
-	// Partial workspace registration (missing getFolders) refuses "workspace" while Core-served grants pass.
+	// Missing getFolders blocks the whole workspace grant. Core still serves
+	// functions, but the retired agents service must never be granted.
 	partial := pluginhost.NewServices()
 	for _, m := range []string{pluginhost.MethodPrefix + "workspace/listContexts", pluginhost.MethodPrefix + "workspace/getContext"} {
 		if err := partial.Register(m, noop); err != nil {
@@ -812,8 +814,8 @@ func TestStartAdmitsAggregateGrantOnlyWhenEveryNativeMethodIsRegistered(t *testi
 	if err != nil {
 		t.Fatalf("start partial: %v", err)
 	}
-	wantPartial := []string{"functions", pluginhost.MethodPrefix + "agents/write"}
-	if len(session.Granted) != len(wantPartial) || session.Granted[0] != wantPartial[0] || session.Granted[1] != wantPartial[1] {
+	wantPartial := []string{"functions"}
+	if !slices.Equal(session.Granted, wantPartial) {
 		t.Fatalf("partial granted = %v, want %v", session.Granted, wantPartial)
 	}
 
@@ -826,8 +828,8 @@ func TestStartAdmitsAggregateGrantOnlyWhenEveryNativeMethodIsRegistered(t *testi
 	if err != nil {
 		t.Fatalf("start full: %v", err)
 	}
-	wantFull := []string{"workspace", "functions", pluginhost.MethodPrefix + "agents/write"}
-	if len(sessionFull.Granted) != len(wantFull) || sessionFull.Granted[0] != wantFull[0] || sessionFull.Granted[1] != wantFull[1] || sessionFull.Granted[2] != wantFull[2] {
+	wantFull := []string{"workspace", "functions"}
+	if !slices.Equal(sessionFull.Granted, wantFull) {
 		t.Fatalf("full granted = %v, want %v", sessionFull.Granted, wantFull)
 	}
 }

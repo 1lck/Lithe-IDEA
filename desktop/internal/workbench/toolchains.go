@@ -289,8 +289,9 @@ func (a *App) toolchainOptionsWithDownloads(root string, downloads map[string][]
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
 		Downloads: downloads,
 		Global:    root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
-		ManagedFacts: a.plugins.ManagedToolchainFacts,
-		Probe:        a.toolchainProbe,
+		ManagedFacts:     a.plugins.ManagedToolchainFacts,
+		Probe:            a.toolchainProbe,
+		BackgroundFailed: a.backgroundFailedIn,
 	})
 }
 

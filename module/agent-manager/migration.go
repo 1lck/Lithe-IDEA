@@ -31,20 +31,16 @@ var errImport = errors.New("desktop AI import incomplete; retry on next start")
 // Only these fields leave the old settings file. In particular no workspace,
 // command history, inline-edit plugin identity or free-form instructions do.
 type agentSettings struct {
-	Consent         map[string]bool `json:"agentSessionConsent"`
-	MCPSearch       bool            `json:"agentSessionsMcpSearch"`
-	Alerts          string          `json:"agentAlertsMode,omitempty"`
-	IdleMinutes     string          `json:"agentIdleMinutes,omitempty"`
-	VersionCheckOff bool            `json:"agentVersionCheckOff,omitempty"`
-	KeyStorage      string          `json:"providerKeyStorage,omitempty"`
+	MCPSearch       bool   `json:"agentSessionsMcpSearch"`
+	Alerts          string `json:"agentAlertsMode,omitempty"`
+	IdleMinutes     string `json:"agentIdleMinutes,omitempty"`
+	VersionCheckOff bool   `json:"agentVersionCheckOff,omitempty"`
+	KeyStorage      string `json:"providerKeyStorage,omitempty"`
 	Generation      struct {
 		Provider string `json:"provider,omitempty"`
 		Model    string `json:"model,omitempty"`
 	} `json:"aiGeneration"`
 }
-
-func (s *agentSettings) mayRead(id string) bool { return s == nil || s.Consent[id] }
-func (s *agentSettings) maySearch() bool        { return s == nil || s.MCPSearch }
 
 // Custom plugin roots, including test and development installs, are isolated.
 // Never use an arbitrary -state as a destination for the desktop's secrets.

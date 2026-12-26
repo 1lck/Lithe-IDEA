@@ -235,6 +235,9 @@ func TestProcessesShareTheLibrary(t *testing.T) {
 	lockSettingsTest(t)
 	o := viewOptions(t, "-DTEST_NAME=shared")
 	o.Execution = isolated(t)
+	cache := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cache)
+	t.Setenv("TMPDIR", cache)
 	loaded := func() (*viewPage, string) {
 		t.Helper()
 		p := openViewPage(t, o)
@@ -255,7 +258,7 @@ func TestProcessesShareTheLibrary(t *testing.T) {
 	checkTerminal(t, p2.Close())
 	waitClosed(t, "first process to end", l1.dead)
 	waitClosed(t, "second process to end", l2.dead)
-	checkTerminal(t, os.Remove(first))
+	changeReleasedSnapshot(t, func() error { return os.Remove(first) })
 	p3, second := loaded()
 	if second == first {
 		t.Fatal("loaded a file that is gone")
@@ -266,10 +269,17 @@ func TestProcessesShareTheLibrary(t *testing.T) {
 	t.Cleanup(func() {
 		checkTerminal(t, p3.Close())
 		waitClosed(t, "renamed library process to end", l3.dead)
-		checkTerminal(t, removeSnapshot(renamed))
+		changeReleasedSnapshot(t, func() error { return removeSnapshot(renamed) })
 	})
 	checkTerminal(t, os.WriteFile(second, []byte("changed"), 0o600))
-	if _, third := loaded(); third == second {
+	p4, third := loaded()
+	l4 := p4.process().link
+	t.Cleanup(func() {
+		checkTerminal(t, p4.Close())
+		waitClosed(t, "replacement library process to end", l4.dead)
+		changeReleasedSnapshot(t, func() error { return removeSnapshot(third) })
+	})
+	if third == second {
 		t.Fatal("loaded a changed file")
 	}
 	checkTerminal(t, os.WriteFile(filepath.Join(o.Package, o.Library), []byte("changed"), 0o600))
@@ -311,7 +321,7 @@ func TestViewProcessErrors(t *testing.T) {
 	p := openViewPage(t, o)
 	p.click("Reload")
 	p.untilError()
-	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaMenu {
+	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaCustomLayout {
 		t.Fatal(p.err)
 	}
 

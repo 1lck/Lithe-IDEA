@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1119,25 +1118,6 @@ func TestEditorNavigationGutterClickAnchorsPopupAndSuppressesStartingToast(t *te
 	h.await("definition targets popup to open", func() bool { return h.app.semantics.definition.open })
 	if got, want := h.app.definitionPopupTitle(), h.shared("desktop.semantics.definitions"); got != want {
 		t.Fatalf("up multi-target popup title = %q, want %q", got, want)
-	}
-}
-
-func TestFileURILocalPathNormalizesWindowsAndPOSIX(t *testing.T) {
-	winDrive, _ := url.Parse("file:///C:/repo/src/Foo.java")
-	if got := fileURILocalPath(winDrive, "windows"); got != `C:\repo\src\Foo.java` {
-		t.Fatalf("windows drive = %q", got)
-	}
-	winLocalhost, _ := url.Parse("file://localhost/D:/work/Bar.java")
-	if got := fileURILocalPath(winLocalhost, "windows"); got != `D:\work\Bar.java` {
-		t.Fatalf("windows localhost drive = %q", got)
-	}
-	winUNC, _ := url.Parse("file://fileserver/share/Baz.java")
-	if got := fileURILocalPath(winUNC, "windows"); got != `\\fileserver\share\Baz.java` {
-		t.Fatalf("windows UNC = %q", got)
-	}
-	posix, _ := url.Parse("file:///Users/dev/Foo.java")
-	if got := fileURILocalPath(posix, "darwin"); got != filepath.FromSlash("/Users/dev/Foo.java") {
-		t.Fatalf("posix path = %q", got)
 	}
 }
 

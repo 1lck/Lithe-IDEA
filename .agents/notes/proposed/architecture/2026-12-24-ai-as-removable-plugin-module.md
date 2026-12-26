@@ -185,7 +185,8 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 - Lithe Agent Manager 自己继续执行全部底线，相关测试一起搬过去。
 - Agent 插件要遵守的部分写进接入协议，并放进一致性测试。
 - 第三方 AI 模块由它的作者负责。安装确认里要写明：这个插件能启动程序，并能与哪些插件通信。
-- 安装 AI 模块与对应 Agent 插件后，默认直接允许读取本地会话记录与用量，不再在设置里额外加一层 `readSessions` 授权开关（2026-12-25 维护者确认）。
+- 安装 AI 模块与对应 Agent 插件后，默认直接允许读取本地会话记录与用量，不再在设置里额外加一层 `readSessions` 授权开关（2026-12-25 维护者确认）。从内置 AI 升级的用户也一律默认允许，不沿用旧设置里的 `agentSessionConsent`：开关已经删除，沿用会让没打开过的用户无法查看会话（2026-12-26 维护者确认）。
+- MCP 会话搜索会把会话内容交给别的程序，所以仍默认关闭，全新安装也一样，由用户在模块的设置页打开。原来在 Lithe 设置里的会话提醒、闲置关闭、CLI 更新检查和供应商密钥存储位置也在这一页，更改立即生效。
 
 安装确认只能提醒用户，挡不住恶意插件。插件后端本来就是以用户身份运行的程序，这一点和现在相同。
 
@@ -210,7 +211,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
 | 搬完其余功能 | 对话窗口、编辑器标签、提交说明、`ai.generate` 导出、模块自带 MCP 会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口、编辑器标签、提交说明生成与 `ai.generate` 导出均已合入（[#3507](https://github.com/1lck/Lithe-IDEA/pull/3507)、[#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)）；`${stateDir}` 跨更新保留与 `tool` 安装器已合入（Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)、桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516)）；`lithe-git` 已彻底断开 `lithe-ai`（Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)）。剩余：Agent 接入协议收尾（CLI 自管与 `cli/status`/`cli/update`）、模块自带 MCP 入口、行内编辑弱依赖接口与五个 Agent 插件适配 |
-| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 未开始 |
+| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装。剩余：发布五个 Agent 插件的适配版，AI crate 搬出 Core |
 
 通用能力分别在这些 PR 里：
 
@@ -358,7 +359,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 - 在 Core 和 `desktop/` 的非测试代码里搜索不到 Agent 会话、供应商和 AI 生成的命令。
 - 用一个只有几百行的示例 AI 模块替换 Lithe Agent Manager，不改 Lithe，就能和现有的 Codex 插件对话。
 - 再用一个完全不使用接入协议的示例模块，确认它也能提供自己的 AI 窗口。
-- 升级后，用户原有的供应商、密钥、会话读取许可和激活模型都还在。
+- 升级后，用户原有的供应商、密钥和激活模型都还在。
 - macOS、Windows 和 Linux 分别验收。
 
 ## 风险

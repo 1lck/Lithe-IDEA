@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"slices"
 )
 
 // PluginSettingPage identifies a declaration-owned settings surface.
@@ -157,9 +158,25 @@ type PluginSettingsRegion struct {
 
 // PluginNativeView is Core's package-relative library declaration, not consent to load it.
 type PluginNativeView struct {
-	Library    string `json:"library"`
-	SHA256     string `json:"sha256"`
-	MaxPending uint32 `json:"maxPending,omitempty"`
+	Library      string                `json:"library"`
+	SHA256       string                `json:"sha256"`
+	MaxPending   uint32                `json:"maxPending,omitempty"`
+	Dependencies []PluginNativeLibrary `json:"dependencies,omitempty"`
+}
+
+// PluginNativeLibrary is one package library the entry library imports, pinned by digest.
+// Core refuses a declaration it cannot resolve unambiguously, so the host only has to verify
+// the bytes of each declared file before it loads them.
+type PluginNativeLibrary struct {
+	Library string `json:"library"`
+	SHA256  string `json:"sha256"`
+}
+
+// SameView reports whether both declarations name the same verified bytes. A
+// changed dependency loads other files, so it is a different declaration.
+func (v PluginNativeView) SameView(other PluginNativeView) bool {
+	return v.Library == other.Library && v.SHA256 == other.SHA256 && v.MaxPending == other.MaxPending &&
+		slices.Equal(v.Dependencies, other.Dependencies)
 }
 
 // ViewFunction is empty for keyword-only and native regions.

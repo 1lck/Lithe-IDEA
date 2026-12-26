@@ -1,8 +1,8 @@
 # GitHub 原生工具窗口（官方开发模块）
 
-`module/github` 是 IDE 随包提供的官方内置模块，以插件形式独立构建和测试。`dev.lithe.github` 0.1.1 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
+`module/github` 是 IDE 随包提供的官方内置模块，以插件形式独立构建和测试。`dev.lithe.github` 0.1.2 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
 
-**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.1-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库可按宿主策略在进程内或独立进程运行，独立进程不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
+**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.2-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库可按宿主策略在进程内或独立进程运行，独立进程不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
 
 ## PR 与 Issue 列表配色
 
@@ -14,7 +14,7 @@
 
 ## 支持范围
 
-原生构建目标：macOS 13+、Linux glibc、Windows，均含 amd64 和 arm64。需要支持 v2 和原生请求取消的宿主。支持仓库管理、跨仓库收件箱和筛选、PR 与 Issue、通知、检查、变更文件和并排 diff。详情支持评论分页、评审线程和跳转到工作区文件。正文、评论与线程支持 Markdown 子集（标题、列表、引用、强调、代码和网页链接），不是完整 GFM；不加载远程图片。
+原生构建目标：macOS 13+ 和 Linux glibc 的 amd64、arm64，以及 Windows amd64。需要支持 v2 和原生请求取消的宿主。支持仓库管理、跨仓库收件箱和筛选、PR 与 Issue、通知、检查、变更文件和并排 diff。详情支持评论分页、评审线程和跳转到工作区文件。正文、评论与线程支持 Markdown 子集（标题、列表、引用、强调、代码和网页链接），不是完整 GFM；不加载远程图片。
 
 支持评论、通过或请求修改、创建 PR（含草稿）、发布分支、检出和合并。检出先只读预览，确认目标分支后复核工作区与 PR 提交，只新建分支，不覆盖已有分支。合并仅接受明确可合并的开放 PR，绑定详情中的提交 SHA，并核对 GitHub 的合并结果。
 
@@ -38,20 +38,20 @@
 GitHub 工具窗口和账号设置由模块提供，宿主不再提供内置入口。模块不提供 AI 功能，不读取或迁移旧版登录和偏好。仓库仅接受字符串，旧对象格式直接拒绝，读写均不转换或覆盖。Git 检出和发布仍需本地 Git 及其独立配置；插件不会向 Git 注入 OAuth 凭据。
 
 - 宿主边界：固定 Core 契约 `shared/plugins/contract/v1/README.md` 的 credentials、workspace 和 network/request，以及桌面 `hostcredentials.go`、`hostworkflow.go`。即使显式填写仓库也需要有效工作区；本地 Git 仅适用于单目录本地工作区。每次托管请求及响应正文各限 128 KiB，响应头限 16 KiB。大补丁、长讨论或大型 GraphQL 回复仍可能超限，不使用 CLI 或直接 HTTP 规避。原生 Markdown 不等于完整 GFM，任务项只读，不加载远端图片。
-- 六个原生目标已配置 CI。交叉编译不是原生运行；Apple Silicon 以外仍需相应 runner 验收。未验收生产签名安装、真实账号、不同进程之间的一致性。宿主安全存储不提供跨会话原子比较删除，Git 环境和远端状态也可能在检查后变化。
+- 五个原生目标已配置 CI。交叉编译不是原生运行；Apple Silicon 以外仍需相应 runner 验收。未验收生产签名安装、真实账号、不同进程之间的一致性。宿主安全存储不提供跨会话原子比较删除，Git 环境和远端状态也可能在检查后变化。
 
 首次使用可填写 `owner/name` 或从当前本地工作区识别 origin。只有在工作区校验通过、Git 未找到 GitHub origin 时，空仓库收件箱才查询与当前用户有关的条目。详情和写入权限见[后端说明](backend/README.md)。取消不会自动重试；已送出的写操作结果可能未知，先刷新再决定是否重试。
 
 ## 从干净检出构建
 
-需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `f579199ba747` 和加载依赖。首次构建可能下载 Go 模块。
+需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `5c199150ab9d` 和加载依赖。首次构建可能下载 Go 模块。
 
-在模块目录用 `bash scripts/build/plugin.sh package` 构建本机包；`bash scripts/build/ci.sh` 同时检查格式、执行单测、加载动态库、用真实 Git 和离线仓库验证包内后端。Windows 设置 `PYTHON=python`。工作流 `native-modules.yml` 按同仓清单在六种原生 runner 上运行并上传签名前 ZIP。
+在模块目录用 `bash scripts/build/plugin.sh package` 构建本机包；`bash scripts/build/ci.sh` 同时检查格式、执行单测、加载动态库、用真实 Git 和离线仓库验证包内后端。Windows 设置 `PYTHON=python`。工作流 `native-modules.yml` 按同仓清单在五种原生 runner 上运行并上传签名前 ZIP。
 
 以下 macOS 完整测试在桌面仓库根目录执行。第一条命令用桌面工具链准备测试所需的干净 Core 和静态库；只构建插件时可跳过。已有匹配缓存无需重建。
 
 ```sh
-LITHE_CORE_PIN=1 ./scripts/desktop/desktop-go.sh build
+LITHE_CORE_REVISION=4938dd35fc926ebc2534c4b6292bcc0f7af05913 ./scripts/desktop/desktop-go.sh --print-core-stage
 cd module/github
 make check
 ```

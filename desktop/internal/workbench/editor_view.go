@@ -180,7 +180,7 @@ func (a *App) softWrapSwitch() {
 	} else {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
-	button.Children(func() {
+	button.Tooltip(a.text.Editor.SoftWrap).Children(func() {
 		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})
@@ -671,11 +671,6 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 // not fit scrolls the strip, and a sideways swipe over the project tree scrolls the tree, which
 // Viva's Tree does not do itself.
 func (a *App) onScroll(event gfx.ScrollEvent) gfx.EventResult {
-	if c := a.activeConversation(); c != nil {
-		if result := c.scroll(event); result.Handled {
-			return result
-		}
-	}
 	if p := a.project; p != nil {
 		if v := a.focusedTerminal(event.Target); v != nil {
 			if result, ok := v.Scroll(event); ok {

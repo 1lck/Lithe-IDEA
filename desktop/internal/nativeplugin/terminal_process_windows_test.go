@@ -5,6 +5,7 @@ package nativeplugin
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -50,4 +51,28 @@ func watchExit(t *testing.T, pid int) <-chan struct{} {
 		close(ended)
 	}()
 	return ended
+}
+
+// Windows can still hold an image section after the last child's process
+// handle is signalled. File access itself is the only observable release
+// notification. Only retry sharing violations from that boundary.
+func changeReleasedSnapshot(t testing.TB, change func() error) {
+	t.Helper()
+	err := change()
+	if err == nil {
+		return
+	}
+	limit := time.NewTimer(3 * time.Second)
+	defer limit.Stop()
+	retry := time.NewTicker(20 * time.Millisecond)
+	defer retry.Stop()
+	for errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		select {
+		case <-limit.C:
+			t.Fatalf("DLL still locked after process exit: %v", err)
+		case <-retry.C:
+			err = change()
+		}
+	}
+	checkTerminal(t, err)
 }

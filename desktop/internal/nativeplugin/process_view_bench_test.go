@@ -86,3 +86,34 @@ func BenchmarkPluginNativeView(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkPluginNativeControls measures from a click on a row, which Viva's tree or table
+// answers itself, to the frame that shows what the library made of it.
+func BenchmarkPluginNativeControls(b *testing.B) {
+	lockSettingsTest(b)
+	o := compileNative(b, b.TempDir(), "process_controls")
+	for _, c := range []struct{ name, surface, row, text string }{
+		{"Tree", "tree", "Folder %d", "2 of 8, selected %d, focused %[1]d, same 1"},
+		{"Table", "table", "Row %d", "clicked 10%d in row %[1]d"},
+	} {
+		for _, mode := range []struct {
+			name string
+			Execution
+		}{{"inside", Execution{Mode: InProcess}}, {"process", isolated(b)}} {
+			b.Run(c.name+"/"+mode.name, func(b *testing.B) {
+				o.Surface, o.Execution = "toolWindow:"+c.surface, mode.Execution
+				p := openViewPage(b, o)
+				p.untilText(fmt.Sprintf(c.row, 1))
+				b.ReportAllocs()
+				for n := 0; b.Loop(); n++ {
+					row := n % 2
+					p.click(fmt.Sprintf(c.row, row))
+					if c.surface == "tree" {
+						row++ // the key
+					}
+					p.untilText(fmt.Sprintf(c.text, row))
+				}
+			})
+		}
+	}
+}

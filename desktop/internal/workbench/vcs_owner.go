@@ -84,7 +84,9 @@ func (a *App) locateVcsOwner(p *project, t vcsTarget) {
 				return
 			}
 			t.view.selectRoot(root.ID)
-			t.view.rootView(root.ID).selected = relative
+			state := t.view.rootView(root.ID)
+			state.lists.clearSelection()
+			state.selected, state.lists.selected, state.lists.anchor = relative, relative, relative
 		}
 	})
 }
