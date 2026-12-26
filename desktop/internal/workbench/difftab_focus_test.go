@@ -3,6 +3,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,54 @@ func TestDiffOpenFileLandsAtCurrentDifference(t *testing.T) {
 	gotLine, _ := doc.view.CaretUTF16()
 	if gotLine != 44 {
 		t.Fatalf("Open File landed at line %d, want the current difference at line 44", gotLine)
+	}
+}
+
+func TestDiffOpenFileAfterSteppingToInsertionFromBeforePane(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		insertAt   int
+		moveCaret  bool
+		wantLine   int
+		wantColumn int
+	}{
+		{name: "before context", insertAt: 44, wantLine: 44},
+		{name: "at end", insertAt: 60, wantLine: 60},
+		{name: "manual position in following context", insertAt: 44, moveCaret: true, wantLine: 47, wantColumn: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newTestRepository(t)
+			commitLongFile(t, dir, numberedLines(60), func(lines []string) []string {
+				lines[12] = "first change"
+				return slices.Insert(lines, tc.insertAt, "added one", "added two", "added three")
+			})
+			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			p := h.openCommit(dir)
+			d := openDiffTab(t, h, p, "long.txt")
+			h.app.setDiffMode(p, d, true, false)
+			h.redraw()
+			focusDiffSideForTest(t, h, d.before)
+			h.clickShared("git.diff.nextDifference")
+			if d.differences() != 2 || d.current != 1 || !d.layout.fragments[1].before.empty() {
+				t.Fatalf("expected to step to a pure insertion, current = %d", d.current)
+			}
+			if tc.moveCaret {
+				cell, ok := d.before.view.CaretRect()
+				if !ok {
+					t.Fatal("before caret not painted")
+				}
+				h.click(gfx.Point{X: cell.X + 2*cell.Width, Y: cell.Y + cell.Height/2})
+			}
+			h.clickShared("git.openFile")
+			h.await("long.txt opened from split diff", func() bool {
+				doc := p.selectedDocument(p.docs.group)
+				return doc != nil && doc.path == filepath.Join(dir, "long.txt") && !doc.tabless
+			})
+			line, column := p.selectedDocument(p.docs.group).view.CaretUTF16()
+			if line != tc.wantLine || column != tc.wantColumn {
+				t.Fatalf("Open File landed at %d:%d, want %d:%d", line, column, tc.wantLine, tc.wantColumn)
+			}
+		})
 	}
 }
 

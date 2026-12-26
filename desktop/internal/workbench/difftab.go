@@ -1400,8 +1400,28 @@ func (a *App) stepFile(p *project, t *diffTab, by int) {
 // openDiffFile opens the tab's file of the working tree in the editor.
 func (a *App) openDiffFile(p *project, t *diffTab) {
 	e, before := t.activeSide()
+	// A pure insertion has no left row. scrollToCurrent parks the left
+	// caret on adjacent context (the last line at EOF). Use the right
+	// caret only while both are still where the step put them.
+	if before && t.atInsertionBoundary() {
+		e, before = t.after, false
+	}
 	line, column := a.diffCursorSourceLocation(t, e, before)
 	a.openDiffWorkingFile(p, t, line, column, false)
+}
+
+func (t *diffTab) atInsertionBoundary() bool {
+	if t.before == nil || t.after == nil || t.current < 0 || t.current >= t.differences() {
+		return false
+	}
+	f := t.layout.fragments[t.current]
+	if !f.before.empty() || f.after.empty() {
+		return false
+	}
+	left, leftColumn := t.before.view.Caret()
+	right, rightColumn := t.after.view.Caret()
+	return left == min(f.before.start, t.layout.before.lineCount()-1) && leftColumn == 0 &&
+		right == f.after.start && rightColumn == 0
 }
 
 func (a *App) openDiffWorkingFile(p *project, t *diffTab, line, column int, explicitJump bool) {
