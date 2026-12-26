@@ -1,4 +1,4 @@
-# Lithe Agent Manager · io.github.lithe-idea.agent-manager
+# Lithe Agent Manager · dev.lithe.agent-manager
 
 Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、插件间通道和设置，不知道 Agent 是什么；和 Agent 有关的界面与逻辑都在这里。整体方案见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)。
 

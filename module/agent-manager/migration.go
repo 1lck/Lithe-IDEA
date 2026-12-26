@@ -19,7 +19,7 @@ import (
 // #3524: Desktop API-45 profiles -> Agent Manager 0.1. Remove the importer
 // when direct upgrades from the last built-in AI release are no longer supported.
 const (
-	managerID       = "io.github.lithe-idea.agent-manager"
+	managerID       = "dev.lithe.agent-manager"
 	importMarker    = ".desktop-ai-v1"
 	managerSettings = "agent-settings.json"
 	managerKeys     = "provider-keys.json"

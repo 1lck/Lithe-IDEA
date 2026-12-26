@@ -20,7 +20,7 @@ import (
 // openFunction is the function of the manifest's window managementWindow.
 const (
 	openFunction     = "window.open"
-	managementWindow = "io.github.lithe-idea.agent-manager.window"
+	managementWindow = "dev.lithe.agent-manager.window"
 )
 
 // opening is Lithe asking for the contents of a window it shows.

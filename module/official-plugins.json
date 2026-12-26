@@ -137,35 +137,35 @@
       "target": "windows-amd64"
     },
     {
-      "id": "io.github.lithe-idea.agent-manager",
+      "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
       "defaultBundled": false,
       "localArchive": "agent-manager/dist/package",
       "target": "darwin-arm64"
     },
     {
-      "id": "io.github.lithe-idea.agent-manager",
+      "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
       "defaultBundled": false,
       "localArchive": "agent-manager/dist/package",
       "target": "darwin-amd64"
     },
     {
-      "id": "io.github.lithe-idea.agent-manager",
+      "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
       "defaultBundled": false,
       "localArchive": "agent-manager/dist/package",
       "target": "linux-amd64"
     },
     {
-      "id": "io.github.lithe-idea.agent-manager",
+      "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
       "defaultBundled": false,
       "localArchive": "agent-manager/dist/package",
       "target": "linux-arm64"
     },
     {
-      "id": "io.github.lithe-idea.agent-manager",
+      "id": "dev.lithe.agent-manager",
       "version": "0.1.0",
       "defaultBundled": false,
       "localArchive": "agent-manager/dist/package",
