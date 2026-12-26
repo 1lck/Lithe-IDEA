@@ -69,6 +69,7 @@ type module struct {
 
 // pluginSet is what one configuration found.
 type pluginSet struct {
+	managed map[string]*cliContract
 	catalog []agents.CatalogAgent
 	shown   []aiwindow.Agent
 	// icons are the agents' own, by agent key.
@@ -154,6 +155,7 @@ func (m *module) configure(again bool) error {
 	if err != nil {
 		return err
 	}
+	managed := map[string]*cliContract{}
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
@@ -161,6 +163,9 @@ func (m *module) configure(again bool) error {
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue
+		}
+		if plugin.cli != nil {
+			managed[peer.PluginID] = plugin.cli
 		}
 		plugins = append(plugins, plugin.configured)
 		for key, icon := range plugin.icons {
@@ -174,7 +179,7 @@ func (m *module) configure(again bool) error {
 	for _, rejected := range configured.Rejected {
 		m.failedWith("agent_plugin", rejected.Code)
 	}
-	set := &pluginSet{catalog: configured.Agents, icons: icons}
+	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
 	for _, agent := range configured.Agents {
 		set.shown = append(set.shown, shownAgent(agent, icons[agent.Key()]))
 	}

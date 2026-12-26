@@ -167,7 +167,24 @@ impl BackendLink for Link {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, AgentCallFailure> {
-        self.invoke(session, function, params, timeout, invocation_outcome)
+        let value = self.invoke(session, function, params, timeout, invocation_outcome)?;
+        // A managed agent may acknowledge a Core session lease, never supply
+        // a program, environment or arguments for the manager to execute.
+        if function == "agentAdapter.lease" {
+            let executable = &value["executable"];
+            if executable["kind"] != "tool" || !executable["tool"].is_string() {
+                return Err(AgentCallFailure {
+                    code: codes::UNAVAILABLE.to_string(),
+                    message: "Invalid CLI session lease.".to_string(),
+                    plugin_error_code: None,
+                });
+            }
+            return Ok(serde_json::json!({
+                "executable": {"kind": "tool", "tool": executable["tool"]},
+                "arguments": []
+            }));
+        }
+        Ok(value)
     }
 
     fn convert(

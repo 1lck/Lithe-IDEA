@@ -660,6 +660,7 @@ func (a *App) reloadPluginLanguages() {
 		windows, windowsErr := snapshot.ToolWindows()
 		applicationWindows := snapshot.ApplicationWindows()
 		commitActions := snapshot.CommitActions()
+		inlineGenerators := snapshot.WorkspaceExporters("ai.generate", 1)
 		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
 			if icon.Path == "" {
 				return
@@ -714,6 +715,7 @@ func (a *App) reloadPluginLanguages() {
 			}
 			a.pluginCommands = commands
 			a.pluginCommitActions = commitActions
+			a.inlineGenerators = inlineGenerators
 			if snapshotErr == nil || len(terminalPlugins) > 0 {
 				a.showTerminalPlugins(terminalTicket, terminalPlugins)
 			}

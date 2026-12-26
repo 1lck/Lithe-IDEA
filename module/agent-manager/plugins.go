@@ -16,6 +16,7 @@ import (
 // adapter is what an agent plugin declares as the data of its extension; protocol/README.md
 // describes it.
 type adapter struct {
+	CLI         *cliContract     `json:"cli,omitempty"`
 	Version     string           `json:"version"`
 	Permissions []string         `json:"permissions"`
 	Agents      []map[string]any `json:"agents"`
@@ -26,6 +27,7 @@ type agentIcon struct{ light, dark gfx.Icon }
 
 // agentPlugin is a plugin that agents.configure can take, with the icons its agents have by agent key.
 type agentPlugin struct {
+	cli        *cliContract
 	configured agents.ConfiguredPlugin
 	icons      map[string]*agentIcon
 }
@@ -33,16 +35,28 @@ type agentPlugin struct {
 // readAdapter turns the declaration of a plugin into the manifest the agent code reads. A picture
 // it cannot draw is part of the error, and leaves that agent the generic icon.
 func readAdapter(peer lithe.ChannelPeer) (agentPlugin, error) {
+	if peer.Version != 1 {
+		return agentPlugin{}, fmt.Errorf("unsupported agent adapter version %d", peer.Version)
+	}
 	var declared adapter
 	if err := json.Unmarshal(peer.Data, &declared); err != nil {
 		return agentPlugin{}, fmt.Errorf("the declaration of %s: %w", peer.PluginID, err)
 	}
-	plugin := agentPlugin{icons: map[string]*agentIcon{}}
+	if declared.CLI != nil && declared.CLI.Version != 1 {
+		return agentPlugin{}, errors.New("unsupported managed CLI version")
+	}
+	plugin := agentPlugin{cli: declared.CLI, icons: map[string]*agentIcon{}}
 	var failure error
 	var tools, events []string
 	for _, agent := range declared.Agents {
 		id, _ := agent["id"].(string)
 		tool, _ := agent["tool"].(string)
+		if declared.CLI != nil {
+			if tool == "" || slices.Contains(tools, tool) || agent["native"] == nil || agent["terminal"] != nil || agent["update"] != nil || agent["install"] != nil || agent["latestVersion"] != nil {
+				return agentPlugin{}, errors.New("managed CLI requires a unique tool and native sessions without host actions")
+			}
+			agent["native"] = map[string]string{"function": cliLaunch}
+		}
 		if !slices.Contains(tools, tool) {
 			tools = append(tools, tool)
 		}

@@ -12,8 +12,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 - 读取 Agent 插件提供的会话、用量和配置，安装后默认直接允许读取本地会话记录，无需额外开启授权开关。Agent 插件要按[接入协议](protocol/README.md)适配，目前只有 Codex 的适配分支。
 - 导出通用文本生成函数 `ai.generate`（v1），并通过提交面板扩展提供提交说明生成（`commit.generate`）。
 - 自带 MCP 会话搜索入口：运行中的模块会在 `${stateDir}/mcp-sessions.json` 暴露受令牌保护的本机回环端点，外部 MCP 客户端可直接通过 `agent-manager -mcp -state <stateDir>` 以 stdio 方式调用 `lithe_sessions_search` 和 `lithe_sessions_read`。
-
-还没有：CLI 的安装、更新和故障恢复。
+- 支持插件自管 CLI（可选子协议 v1）。在可信本地工作区点击对话窗口的 `CLI · 名称` 查询版本，明确确认后才向支持更新的插件请求更新。旧适配继续由模块启动。
 
 对话窗口里还有几处要等 Lithe 补上通用能力，见[还缺的通用能力](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md#还缺的通用能力)。
 
@@ -62,4 +61,4 @@ scripts/try.sh <Agent 插件的包目录>... -- <项目目录>
 
 ## 已知问题
 
-- 待收尾 Agent 接入协议（CLI 改由 Agent 插件自管并补齐 `cli/status` / `cli/update`）。
+- 自管模式限原生会话；固定 Core 仍需每个会话一个模块租约进程。真实 CLI 的安装、升级实现和异常恢复由各插件负责，样例不修改机器上的安装。

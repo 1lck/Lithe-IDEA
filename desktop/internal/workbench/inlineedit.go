@@ -35,6 +35,7 @@ type inlineEditState struct {
 	currentLine bool
 	running     bool
 	cancel      context.CancelFunc
+	request     context.Context
 	// result is the model's replacement once there is one; diff compares it with the selection.
 	hasResult bool
 	result    string
@@ -45,10 +46,17 @@ type inlineEditState struct {
 
 var inlineEditCode = regexp.MustCompile(`AI_INLINE_EDIT_[A-Z_]+`)
 
+func (a *App) inlineEditReady() bool {
+	if id := a.aiGenerationSettings().InlineEditPluginID; id != "" {
+		return a.plugins != nil && a.inlineGenerators[id]
+	}
+	return a.aiKernelReady()
+}
+
 // requestInlineEdit opens the inline edit on the selection of the document that has the
 // keyboard. A missing selection or a read-only file is reported and nothing opens.
 func (a *App) requestInlineEdit(p *project, view *editorview.View) {
-	if !a.aiKernelReady() || a.inline.open {
+	if !a.inlineEditReady() || a.inline.open {
 		return
 	}
 	var doc *document
@@ -90,10 +98,18 @@ func (a *App) requestInlineEdit(p *project, view *editorview.View) {
 func (a *App) runInlineEdit(p *project) {
 	s := &a.inline
 	kernel := a.aiKernel
-	if kernel == nil || s.running || s.doc == nil {
+	if s.running || s.doc == nil {
+		return
+	}
+	if !a.inlineEditReady() {
+		s.failure = a.inlineEditFailure(ai.ErrNoProvider)
 		return
 	}
 	text, _ := s.doc.view.Text()
+	if s.end > len(text) || string(text[s.start:s.end]) != s.selected {
+		s.failure = a.text.AI.InlineEdit.Stale
+		return
+	}
 	before, after := ai.InlineContext(text, s.start, s.end)
 	edit := ai.InlineEdit{
 		BeforeSelection: before, SelectedText: s.selected, AfterSelection: after,
@@ -101,13 +117,27 @@ func (a *App) runInlineEdit(p *project) {
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	s.running, s.cancel, s.failure, s.hasResult = true, cancel, "", false
-	selection := a.inlineEditSelection()
+	s.request = ctx
+	id, plugins, root := a.aiGenerationSettings().InlineEditPluginID, a.plugins, p.root
+	var selection ai.Selection
+	if id == "" {
+		selection = a.inlineEditSelection()
+	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		edited, err := ai.EditInline(ctx, kernel, edit, selection)
+		var edited string
+		var err error
+		if id != "" {
+			edited, err = generateInlineEdit(ctx, plugins, root, id, edit)
+		} else {
+			edited, err = ai.EditInline(ctx, kernel, edit, selection)
+		}
 		return func(a *App) {
 			s := &a.inline
-			s.running, s.cancel = false, nil
+			if s.request != ctx {
+				return // The dialog was closed or reopened while waiting.
+			}
+			s.running, s.cancel, s.request = false, nil, nil
 			switch {
 			case errors.Is(err, context.Canceled):
 			case err != nil:

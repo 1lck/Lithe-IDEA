@@ -504,6 +504,9 @@ func (w *workspace) Icon(agent agents.CatalogAgent) (light, dark gfx.Icon) {
 func (w *workspace) Grammars() *syntax.Registry { return w.m.grammars() }
 
 func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) (agentchat.Tool, error) {
+	if set := w.m.plugins.Load(); set.managed[plugin] != nil {
+		return w.cliLease(ctx, set, root, plugin, tool)
+	}
 	params := map[string]any{"tool": tool}
 	if root != "" {
 		params["context"] = w.place.Load().reference

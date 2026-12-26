@@ -114,12 +114,14 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 		a.editorCompareMenuItems(p, d, menu)
 		if !p.standalone {
 			menu.Separator()
-			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
-			if item.Disabled(readOnly || !a.aiKernelReady()).Clicked() {
-				ui.After(func() {
-					a.selectDocument(p, d.id)
-					a.requestInlineEdit(p, d.view)
-				})
+			if a.inlineEditReady() {
+				item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
+				if item.Disabled(readOnly).Clicked() {
+					ui.After(func() {
+						a.selectDocument(p, d.id)
+						a.requestInlineEdit(p, d.view)
+					})
+				}
 			}
 			if a.canSendEditorContextToAgent(p, d) {
 				if menu.Item(a.sendToAgentLabel(d)).Icon(icons.Bot).Clicked() {

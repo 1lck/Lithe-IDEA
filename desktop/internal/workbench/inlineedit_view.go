@@ -87,6 +87,10 @@ var inlineEditChoices = []string{"", "codex", "claude"}
 // the chosen configuration declares, as the commit message generation uses it.
 func (a *App) inlineEditProviderPicker(s *inlineEditState) {
 	t := a.text.AI.InlineEdit
+	if id := a.aiGenerationSettings().InlineEditPluginID; id != "" {
+		ui.Text(t.Provider + ": " + id)
+		return
+	}
 	selected := 0
 	for i, choice := range inlineEditChoices {
 		if choice == s.source {

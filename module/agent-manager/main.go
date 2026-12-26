@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 
@@ -17,6 +18,11 @@ import (
 )
 
 func main() {
+	if os.Getenv(leaseVariable) == "1" {
+		// Core owns the session lifetime, not the plugin's CLI.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
 	state := flag.String("state", "", "directory for everything the plugin keeps")
 	mcpMode := flag.Bool("mcp", false, "run the MCP stdio server for local agent session search")
 	flag.Parse()

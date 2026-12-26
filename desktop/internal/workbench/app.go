@@ -1055,7 +1055,8 @@ type App struct {
 	checker checker
 	// pluginState is what the settings window reads from its own thread about
 	// installed plugins; it is replaced whole, never mutated in place.
-	pluginState atomic.Pointer[map[string]settingswindow.PluginState]
+	pluginState      atomic.Pointer[map[string]settingswindow.PluginState]
+	inlineGenerators map[string]bool // enabled workspace ai.generate v1 exports, UI thread
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]

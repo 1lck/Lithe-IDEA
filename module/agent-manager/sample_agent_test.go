@@ -30,11 +30,17 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(leaseVariable) == "1" {
+		main()
+		return
+	}
 	argument := ""
 	if len(os.Args) > 1 {
 		argument = os.Args[1]
 	}
 	switch argument {
+	case managedArgument:
+		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
 	case cliArgument:
