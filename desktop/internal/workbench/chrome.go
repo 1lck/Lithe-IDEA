@@ -10,9 +10,13 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/gitmetadata"
 )
 
-// gearMenuWidth is the width of the settings button's menu, which holds five short items
-// and their shortcuts.
-const gearMenuWidth = 224
+// gearMenuWidth is the minimum width of the settings button's menu, which holds five short items
+// and their shortcuts; gearMenuMaxWidth lets longer plugin-contributed menu titles read without
+// clipping when plugins add entries.
+const (
+	gearMenuWidth    = 224
+	gearMenuMaxWidth = 320
+)
 
 // hiddenListWidth is the width of the list of hidden stripe buttons, which holds a tool
 // window's name and its shortcut.
