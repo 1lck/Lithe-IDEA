@@ -32,11 +32,6 @@ func (a *App) setCompactMode(compact bool) {
 		return
 	}
 	a.settings.CompactMode = compact
-	if a.sessions != nil {
-		for _, tab := range a.sessions.everyOne() {
-			tab.settings.CompactMode = compact
-		}
-	}
 	a.saveSettings()
 	a.invalidator.Invalidate()
 }

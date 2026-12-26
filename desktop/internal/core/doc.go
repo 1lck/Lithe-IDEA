@@ -17,7 +17,8 @@
 // Every call is synchronous and blocks the calling goroutine until the kernel answers. GitStatus
 // runs Git and can take anything from milliseconds to seconds, so it must be called from a
 // background goroutine, never from the UI goroutine. The pure reducers (ReduceRecentProjects,
-// ReduceChromeLayout, ReduceNotificationReadState, SearchActions, EvaluateLSPActivation) only compute over their arguments; they are fast enough for event
+// ReduceChromeLayout, ReduceNotificationReadState, SearchActions, EvaluateLSPActivation,
+// ClassifyNavigationTarget) only compute over their arguments; they are fast enough for event
 // handlers, but still not for painting.
 //
 // A Client is safe for concurrent use. Cancelling the context passed to a call asks the kernel

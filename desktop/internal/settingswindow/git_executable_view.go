@@ -96,6 +96,22 @@ func (w *window) takeGitExecutable() {
 	}
 	d.busy = false
 	language := w.marketLanguage()
+	configured := strings.TrimSpace(w.sess.values.GitExecutable)
+	// A background inspect probe (neither Test nor Save) started before ValuesChanged updated GitExecutable
+	// must be discarded and restarted against the newly published executable path.
+	if d.work != nil && !d.work.testOnly && !d.work.saveOnSuccess && strings.TrimSpace(d.work.candidate) != configured {
+		d.work = nil
+		d.ready = false
+		d.probed = core.GitExecutableInfo{}
+		if strings.TrimSpace(d.input.Text()) == strings.TrimSpace(d.baseline) {
+			d.baseline = configured
+			d.input.SetText(d.baseline)
+		}
+		if w.ctrl.opts.ProbeGitExecutable != nil {
+			w.startGitExecutableProbe(w.sess.values.GitExecutable, false)
+		}
+		return
+	}
 	if err != nil {
 		if d.work != nil && (d.work.testOnly || d.work.saveOnSuccess) {
 			d.testNote = i18n.SharedFormat(language, "desktop.git.settings.executableTestFailed", map[string]string{
@@ -149,10 +165,11 @@ func (w *window) takeGitExecutable() {
 			w.startGitIdentityInspect(w.gitIdentity.scope)
 		}
 	}
+	preserveDraft := !result.saveOnSuccess && strings.TrimSpace(d.input.Text()) != strings.TrimSpace(d.baseline)
 	d.ready = true
 	d.failure = ""
 	d.probed = result.info
-	configured := strings.TrimSpace(w.sess.values.GitExecutable)
+	configured = strings.TrimSpace(w.sess.values.GitExecutable)
 	if configured != "" {
 		d.baseline = configured
 	} else if result.info.Executable != nil {
@@ -160,7 +177,9 @@ func (w *window) takeGitExecutable() {
 	} else {
 		d.baseline = ""
 	}
-	d.input.SetText(d.baseline)
+	if !preserveDraft {
+		d.input.SetText(d.baseline)
+	}
 }
 
 func (w *window) persistGitExecutable(trimmed string) {
@@ -179,12 +198,12 @@ func (w *window) saveGitExecutable(path string) {
 	w.gitExecutable.testIsError = false
 	if trimmed == "" || w.ctrl.opts.ProbeGitExecutable == nil {
 		w.persistGitExecutable(trimmed)
+		// An explicit reset discards the draft before auto-detection inspects the new baseline.
+		w.gitExecutable.baseline = trimmed
+		w.gitExecutable.input.SetText(trimmed)
+		w.gitExecutable.ready = w.ctrl.opts.ProbeGitExecutable == nil
 		if w.ctrl.opts.ProbeGitExecutable != nil {
 			w.startGitExecutableProbeWith(trimmed, false, false)
-		} else {
-			w.gitExecutable.ready = true
-			w.gitExecutable.baseline = trimmed
-			w.gitExecutable.input.SetText(trimmed)
 		}
 		if w.ctrl.opts.GitIdentity != nil && !w.gitIdentity.busy {
 			w.startGitIdentityInspect(w.gitIdentity.scope)

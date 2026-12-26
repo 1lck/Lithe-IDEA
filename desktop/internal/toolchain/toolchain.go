@@ -19,6 +19,7 @@ import (
 type Kernel interface {
 	ToolchainRegistryOf(ctx context.Context, manifests []json.RawMessage) (core.ToolchainRegistry, error)
 	ToolchainDiscoveryPlanOf(ctx context.Context, registry json.RawMessage, platform string) (core.ToolchainDiscoveryPlan, error)
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
@@ -190,6 +191,18 @@ type Options struct {
 	ManagedTools map[string]string
 	// ManagedDependencies lists declared managedRuntimes dependencies that do not bind a tool.
 	ManagedDependencies []ManagedDependency
+	// BackgroundFailed reports a Core failure the load degraded from instead of failing the whole
+	// snapshot: the fact Core could not classify is kept as "no matching installation root".
+	// Production always wires the owning log boundary; a nil callback drops the error.
+	BackgroundFailed func(ctx context.Context, operation string, err error)
+}
+
+// recordBackgroundFailure reports a discarded Core failure through the host's log boundary.
+func (o Options) recordBackgroundFailure(ctx context.Context, operation string, err error) {
+	if err == nil || o.BackgroundFailed == nil {
+		return
+	}
+	o.BackgroundFailed(ctx, operation, err)
 }
 
 // Download is a Core-reviewed choice with the host's current cache observation.

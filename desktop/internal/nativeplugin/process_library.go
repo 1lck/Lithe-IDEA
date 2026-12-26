@@ -9,12 +9,12 @@ import "C"
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -68,68 +68,89 @@ func startProcess[S any](ctx context.Context, o Options, executable string, wake
 var stagedLibraries struct {
 	sync.Mutex
 	names map[string]string
+	// The in-process loader holds a different lock and uses its own buffer.
+	buffer [32 << 10]byte
 }
 
-// stageLibrary verifies the approved library and a private copy of it, which is what the
-// process loads. Plugins could have changed either since the last time.
+// stageLibrary verifies the package on every open, and reuses a private copy
+// only if it still contains exactly the requested entry and dependencies.
 func stageLibrary(ctx context.Context, o Options) (name string, err error) {
 	if err := o.checkLibrary(); err != nil {
 		return "", err
 	}
-	src, size, err := o.openLibrary()
-	if err != nil {
-		return "", err
-	}
-	defer func() { err = errors.Join(err, src.Close()) }()
 	stagedLibraries.Lock()
 	defer stagedLibraries.Unlock()
-	if name := stagedLibraries.names[o.SHA256]; name != "" {
-		if err := o.verify(io.Discard, sourceReader{ctx, src}, size); err != nil {
-			return "", err
-		}
-		// log-exempt: 预期的缺失：a copy that is gone or was changed is replaced below.
-		if copied, err := openSource(filepath.Dir(name), filepath.Base(name)); err == nil {
-			err = errors.Join(o.verify(io.Discard, sourceReader{ctx, copied}, size), copied.Close())
-			if err == nil {
-				return name, nil
-			}
-		}
-		if _, err := src.Seek(0, io.SeekStart); err != nil {
-			return "", err
-		}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	roots, err := snapshotRoots()
+	sources, _, err := o.openLibraries()
 	if err != nil {
 		return "", err
 	}
-	dir, err := snapshotDir(roots, snapshotExecutable)
-	if err != nil {
-		return "", err
+	defer func() { err = errors.Join(err, sources.close()) }()
+	key := imageKey(o)
+	buf := stagedLibraries.buffer[:]
+	if cached := stagedLibraries.names[key]; cached != "" {
+		if err := sources.verify(ctx, buf); err != nil {
+			return "", err
+		}
+		if sources.matchesSnapshot(ctx, cached, buf) {
+			return cached, nil
+		}
+		// A sweep or a damaged copy invalidates only this cached path.
+		delete(stagedLibraries.names, key)
 	}
-	dst, err := os.CreateTemp(dir, o.SHA256+"-*"+libraryExt)
-	if err != nil {
-		return "", errors.Join(err, os.Remove(dir))
-	}
-	err = errors.Join(o.verify(dst, sourceReader{ctx, src}, size), dst.Close())
-	if err == nil {
-		err = markSnapshot(dst.Name())
-	}
-	if err != nil {
-		return "", errors.Join(err, removeSnapshot(dst.Name()), os.Remove(dir))
+	var snapshot stagedLibrary
+	if err := snapshot.create(ctx, sources, buf, true); err != nil {
+		return "", errors.Join(err, snapshot.remove())
 	}
 	if stagedLibraries.names == nil {
 		stagedLibraries.names = make(map[string]string)
 	}
-	stagedLibraries.names[o.SHA256] = dst.Name()
-	return dst.Name(), nil
+	name = snapshot.files[0]
+	stagedLibraries.names[key] = name
+	return name, nil
 }
 
-// verify copies a library and reports whether it is the approved one.
-func (o Options) verify(to io.Writer, from io.Reader, size int64) error {
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(to, hash), io.LimitReader(from, size+1))
-	if err == nil && (n != size || hex.EncodeToString(hash.Sum(nil)) != o.SHA256) {
-		err = errors.New("native library SHA-256 mismatch")
+// matchesSnapshot rejects extra files in the loader's search directory and
+// reopens every image through the same no-links boundary as the package.
+func (files librarySet) matchesSnapshot(ctx context.Context, name string, buf []byte) bool {
+	dir := filepath.Dir(name)
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !ownSnapshotDir(info) {
+		return false
 	}
-	return err
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(files)+1 {
+		return false
+	}
+	marker := filepath.Base(name) + snapshotMarker
+	index := slices.IndexFunc(entries, func(entry os.DirEntry) bool { return entry.Name() == marker })
+	if index < 0 {
+		return false
+	}
+	recorded, ok := snapshotRecord(dir, entries[index], entries)
+	if !ok || len(recorded) != len(files) {
+		return false
+	}
+	for i, src := range files {
+		base := path.Base(src.declaration.Library)
+		if i == 0 {
+			base = filepath.Base(name)
+		}
+		if !slices.Contains(recorded, base) {
+			return false
+		}
+		copy, err := openSource(dir, base)
+		if err != nil {
+			return false
+		}
+		src.file = copy
+		info, statErr := copy.Stat()
+		valid := statErr == nil && info.Mode().IsRegular() && src.verify(ctx, io.Discard, buf, i == 0) == nil
+		if err := copy.Close(); err != nil || !valid {
+			return false
+		}
+	}
+	return ctx.Err() == nil
 }

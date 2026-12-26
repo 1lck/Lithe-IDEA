@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -38,6 +37,10 @@ func (a *App) refreshPluginState() {
 	if a.plugins == nil {
 		return
 	}
+	state := a.settingsSaveState()
+	a.pluginFactsRequest++
+	request := a.pluginFactsRequest
+	a.pluginExecutionRevision = state.pluginExecutionRevision.Load()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		entries, err := a.plugins.CurrentInstalled(ctx)
 		facts, factsErr := installedPluginFacts(ctx, a.plugins, entries, a.plugins.Manager)
@@ -49,6 +52,9 @@ func (a *App) refreshPluginState() {
 		trusted, trustErr := a.plugins.NativeTrustedPlugins()
 		err = errors.Join(err, factsErr, executionErr, defaultExecutionErr, trustErr)
 		return func(a *App) {
+			if request != a.pluginFactsRequest || a.pluginExecutionRevision != state.pluginExecutionRevision.Load() {
+				return
+			}
 			a.pluginFacts.Store(&facts)
 			if defaultExecutionErr == nil {
 				a.pluginDefaultExecution.Store(&defaultExecution)
@@ -168,63 +174,47 @@ func (a *App) defaultNativeExecution() core.NativeExecutionMode {
 	return core.NativeExecutionAuto
 }
 
-// setDefaultNativeExecution records the global default run mode for native plugins without a
-// per-plugin choice and refreshes plugin facts so each plugin's effective automatic mode updates.
-func (a *App) setDefaultNativeExecution(mode core.NativeExecutionMode) {
-	if a.plugins == nil {
-		return
-	}
-	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
-		err := a.plugins.SetDefaultNativeExecution(mode)
-		return func(a *App) {
-			if err != nil {
-				a.operationFailed("plugin_native_execution", err)
-				return
-			}
-			stored := mode
-			if stored == "" {
-				stored = core.NativeExecutionAuto
-			}
-			a.pluginDefaultExecution.Store(&stored)
-			a.refreshPluginState()
-			if a.settingsWindow != nil {
-				a.settingsWindow.Invalidate()
-			}
-		}
-	})
+// The plugin service owns these preferences in separate files. Each open
+// list asks Core for the effective modes again after a write, even if the
+// window that made the choice closed while saving it.
+func (state *editorPreferencesPublication) publishPluginExecutionChange() {
+	state.pluginExecutionRevision.Add(1)
+	state.invalidate()
 }
 
-// setNativeExecution records where the user wants a plugin's native code to run and repaints
-// the plugin page, which shows the old choice again when the new one could not be written.
+func (a *App) setDefaultNativeExecution(mode core.NativeExecutionMode) {
+	a.saveNativeExecution(func() error { return a.plugins.SetDefaultNativeExecution(mode) })
+}
+
 func (a *App) setNativeExecution(id string, mode core.NativeExecutionMode) {
+	a.saveNativeExecution(func() error { return a.plugins.SetNativeExecution(id, mode) })
+}
+
+func (a *App) saveNativeExecution(save func() error) {
 	if a.plugins == nil {
 		return
 	}
+	state := a.settingsSaveState()
+	// Reserve the write in submission order across windows. Only background
+	// workers wait for a previous write, including after a failed save.
+	done := make(chan struct{})
+	state.Lock()
+	previous := state.pluginExecutionTail
+	state.pluginExecutionTail = done
+	state.Unlock()
 	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
-		err := a.plugins.SetNativeExecution(id, mode)
-		return func(a *App) {
-			if err != nil {
-				a.operationFailed("plugin_native_execution", err)
-				return
-			}
-			if current := a.pluginFacts.Load(); current != nil {
-				facts := slices.Clone(*current)
-				for i := range facts {
-					if execution := &facts[i].Execution; facts[i].ID == id {
-						execution.Choice = mode
-						if execution.CrashesRepeatedly && mode == core.NativeExecutionInProcess {
-							// The choice also dropped the crashes, which changes what automatic means.
-							execution.CrashesRepeatedly = false
-							a.refreshPluginState()
-						}
-					}
-				}
-				a.pluginFacts.Store(&facts)
-			}
-			if a.settingsWindow != nil {
-				a.settingsWindow.Invalidate()
-			}
+		defer close(done)
+		if previous != nil {
+			<-previous
 		}
+		err := save()
+		// Choosing in-process can persist the mode before clearing crash
+		// history fails. Reload the persisted choice on either outcome.
+		state.publishPluginExecutionChange()
+		if err != nil {
+			return func(a *App) { a.operationFailed("plugin_native_execution", err) }
+		}
+		return nil
 	})
 }
 
@@ -248,7 +238,7 @@ func (a *App) nativeResumed(err error) {
 		a.operationFailed("plugin_native_resume", err)
 		return
 	}
-	a.refreshPluginState()
+	a.settingsSaveState().publishPluginExecutionChange()
 }
 
 // installPlugin queues download, preparation and review for the settings window.
@@ -698,7 +688,7 @@ func (a *App) reloadPluginLanguages() {
 				return
 			}
 			if sub := a.settingsSubscription; sub != nil {
-				sub.editorPreferences.themes.SetPlugins(snapshot.Themes())
+				sub.themes.SetPlugins(snapshot.Themes())
 			}
 			a.applyHiddenDirectories(hidden)
 			if p := a.project; p != nil && !p.everywhereSymbols.discovering {

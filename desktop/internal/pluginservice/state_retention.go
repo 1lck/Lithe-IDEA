@@ -234,7 +234,7 @@ func (s *Service) activeLanguageServerWorkspaceKeys(pluginID, languageID string,
 	}
 	if s != nil {
 		s.lsMu.Lock()
-		for _, session := range s.lsSessions {
+		for session := range s.lsOwned {
 			if session.PluginID == pluginID && session.LanguageID == languageID {
 				add(session.workspace)
 			}

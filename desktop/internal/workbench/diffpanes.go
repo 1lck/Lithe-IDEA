@@ -153,6 +153,8 @@ func diffLineSourceOf(line core.GitDiffLine) diffLineSource {
 }
 
 type diffPane struct {
+	// A mirrored working document uses the editor's own text and line numbers.
+	documentLines int
 	// text is the lines of the pane joined with a line break; no break ends the last line.
 	text []byte
 	// labels is the gutter label of each line. A pane has at least one line, as an editor does.
@@ -176,7 +178,7 @@ func (p diffPane) sourceAt(line int) diffLineSource {
 }
 
 // lineCount is how many lines the pane has, which is at least one.
-func (p *diffPane) lineCount() int { return len(p.labels) }
+func (p *diffPane) lineCount() int { return max(len(p.labels), p.documentLines) }
 
 // diffLayout is a file's diff laid out for the editors of a Diff tab.
 type diffLayout struct {
@@ -516,6 +518,52 @@ func (b *diffLayoutBuilder) changeUnified(run []core.GitDiffLine, block *core.Di
 	b.fragments = append(b.fragments, diffFragment{before: span, after: span, kind: diffChangeKind(removed, added), block: block, number: number})
 }
 
+// forDocument lays out the right side in working file coordinates. The editable
+// editor shows all lines, without fold placeholders or unified removal rows.
+// Keep the original pane and source map for jumps from the before side.
+func (l *diffLayout) forDocument(lines int) *diffLayout {
+	right := diffPane{documentLines: lines, marks: make([]diffMark, 0, len(l.fragments))}
+	fragments := make([]diffFragment, len(l.fragments))
+	for i, f := range l.fragments {
+		f.after = l.documentSpan(f.after)
+		fragments[i] = f
+		right.marks = append(right.marks, diffMark{span: f.after, kind: f.kind, boundary: f.after.empty()})
+	}
+	for _, word := range l.after.words {
+		if n := l.after.sourceAt(word.line).newLine; n > 0 {
+			word.line = n - 1
+			right.words = append(right.words, word)
+		}
+	}
+	return &diffLayout{split: l.split, before: l.before, after: right, fragments: fragments}
+}
+
+// documentSpan skips the removed lines of a unified change. A pure deletion
+// has no lines to tint. At EOF the rule goes after the last remaining line;
+// only the caret is clamped to the line itself.
+func (l *diffLayout) documentSpan(rows diffSpan) diffSpan {
+	for !rows.empty() && l.after.sourceAt(rows.start).newLine == 0 {
+		rows.start++
+	}
+	for !rows.empty() && l.after.sourceAt(rows.end-1).newLine == 0 {
+		rows.end--
+	}
+	if rows.empty() {
+		for i := rows.start; i < len(l.after.sources); i++ {
+			if n := l.after.sources[i].newLine; n > 0 {
+				return diffSpan{n - 1, n - 1}
+			}
+		}
+		for i := rows.start - 1; i >= 0; i-- {
+			if n := l.after.sources[i].newLine; n > 0 {
+				return diffSpan{n, n}
+			}
+		}
+		return diffSpan{}
+	}
+	return diffSpan{l.after.sourceAt(rows.start).newLine - 1, l.after.sourceAt(rows.end - 1).newLine}
+}
+
 // mapLine is the place in the other pane that matches place y of one pane, in lines with a
 // fraction: of the after pane for y of the before pane when fromBefore, else the reverse. A
 // place inside a change maps in proportion to the two ranges, and one in the unchanged lines
@@ -546,6 +594,12 @@ func (l *diffLayout) mapLine(y float64, fromBefore bool) float64 {
 	}
 	source, target := spans(l.fragments[k])
 	if y < float64(source.start) {
+		// Only the before side may have folds opposite an editable document.
+		// Interpolate between changes so both ends of the context stay aligned.
+		if l.after.documentLines > 0 && source.start > prevSource {
+			ratio := float64(target.start-prevTarget) / float64(source.start-prevSource)
+			return float64(prevTarget) + (y-float64(prevSource))*ratio
+		}
 		return y - float64(prevSource) + float64(prevTarget)
 	}
 	ratio := float64(target.end-target.start) / float64(source.end-source.start)
