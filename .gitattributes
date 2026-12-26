@@ -5,6 +5,7 @@ desktop/internal/i18n/shared.generated.go text eol=lf
 # gofmt compares the bytes it prints with the file, so a Windows checkout that converted Go
 # sources to CRLF would report every file as unformatted. Keep them LF like the other hosts.
 desktop/**/*.go text eol=lf
+module/alma-herdr/**/*.go text eol=lf
 desktop/go.mod text eol=lf
 desktop/go.sum text eol=lf
 # desktop/version_test.go reads this file line by line with a `$`-anchored expression, which a

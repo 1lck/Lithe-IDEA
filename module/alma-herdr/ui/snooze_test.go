@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,12 +158,17 @@ func TestAConversationIsPutOff(t *testing.T) {
 		click(t, sess, "Later")
 		click(t, sess, choice)
 	}
+	// The sidebar may ellipsize the notice. Check its full text and the time on the row.
+	const prefix, when = "Moved to Later · ", "Tomorrow 01:42"
+	noticeVisible := func() bool {
+		return slices.ContainsFunc(sess.Texts(), func(text string) bool { return strings.HasPrefix(text, prefix) })
+	}
 	put("In 3 hours")
-	if !slices.Equal(later(), []string{id}) || !sess.HasText("Moved to Later · Tomorrow 01:42") {
-		t.Fatalf("put off: %q; texts=%q", later(), sess.Texts())
+	if !slices.Equal(later(), []string{id}) || a.undone.text != prefix+when || !noticeVisible() || !sess.HasText(when) {
+		t.Fatalf("put off: %q; notice=%q; texts=%q", later(), a.undone.text, sess.Texts())
 	}
 	click(t, sess, "Undo")
-	if len(later()) != 0 || sess.HasText("Moved to Later · Tomorrow 01:42") {
+	if len(later()) != 0 || a.undone.undo != nil || noticeVisible() {
 		t.Fatalf("still put off: %q", later())
 	}
 	store.now = time.Now() // what is over by then is not saved

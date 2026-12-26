@@ -30,12 +30,18 @@ func newProject(t *testing.T) project {
 			t.Fatal(err)
 		}
 	}
+	// Discovery sorts by file modification time, which can tie for consecutive writes.
+	now := time.Now().UTC()
 	for i, title := range []string{"Sort the shelves", "Paint the fence"} {
-		at := time.Now().Add(time.Duration(i-3) * time.Minute).UTC().Format(time.RFC3339Nano)
+		at := now.Add(time.Duration(i-3) * time.Minute)
 		lines := fmt.Sprintf(`{"type":"user","uuid":"u1","timestamp":%[1]q,"cwd":%[2]q,"message":{"role":"user","content":%[3]q}}
 {"type":"assistant","uuid":"a1","timestamp":%[1]q,"message":{"role":"assistant","model":"claude-opus-4-6","content":[{"type":"text","text":"Done with: %[4]s"}]}}
-`, at, p.folder, title, title)
-		if err := os.WriteFile(filepath.Join(logs, fmt.Sprintf("session-%d.jsonl", i)), []byte(lines), 0o600); err != nil {
+`, at.Format(time.RFC3339Nano), p.folder, title, title)
+		path := filepath.Join(logs, fmt.Sprintf("session-%d.jsonl", i))
+		if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
 			t.Fatal(err)
 		}
 	}
