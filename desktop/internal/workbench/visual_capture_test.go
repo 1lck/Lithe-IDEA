@@ -971,3 +971,27 @@ func TestVisualDebugToolbarShortcutTooltip(t *testing.T) {
 		}
 	}
 }
+
+func TestVisualVimToggleFirstFrame(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []string{"en-US", "zh-Hans"} {
+			t.Run(theme+"-"+language, func(t *testing.T) {
+				h, _, shot := ellipsisVisual(t, &testKernel{Client: core.NewClient()}, theme, language, "vim")
+				root := filepath.Join(t.TempDir(), "Demo")
+				writeTreeFiles(t, root, "main.txt")
+				h.open(root)
+				openVimDoc(t, h, h.app.project, root, "main.txt")
+				for _, scene := range []string{"on", "off"} {
+					if !runCommand(h.app, "editor.vimMode") {
+						t.Fatal("editor.vimMode command not runnable")
+					}
+					// Screenshot pumps the pending wake once before reading the frame.
+					shot(scene)
+					if h.shows(h.app.editorMessages().VimNormal) != (scene == "on") {
+						t.Errorf("unexpected Vim status in first frame after switching %s", scene)
+					}
+				}
+			})
+		}
+	}
+}

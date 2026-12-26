@@ -9,12 +9,19 @@ import (
 // command catalog turn on and off, the Vim chords that the workbench must not take while an editor
 // with the Vim keys has the keyboard, and the status bar item that shows the mode.
 
-// setVimMode stores the Vim switch. Every open editor takes it on its next paint (see documentInput).
+// The status bar reads the selected view before documentInput paints it.
+// Update hidden views too, since they may not paint until their tab is selected.
 func (a *App) setVimMode(on bool) {
 	if a.settings.VimMode == on {
 		return
 	}
 	a.settings.VimMode = on
+	if p := a.project; p != nil {
+		for _, d := range p.docs.list {
+			d.view.SetVimMode(on)
+		}
+	}
+	a.invalidator.Invalidate()
 	a.saveSettings()
 }
 

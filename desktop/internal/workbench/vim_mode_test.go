@@ -34,7 +34,7 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
-	writeTreeFiles(t, root, "main.txt")
+	writeTreeFiles(t, root, "other.txt", "main.txt")
 
 	first := newHarnessWithOptions(t, Options{
 		Kernel:    &testKernel{Client: core.NewClient()},
@@ -44,6 +44,7 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 	first.app.settings.DisableAutoSave = true
 	first.open(root)
 	p := first.app.project
+	other := openVimDoc(t, first, p, root, "other.txt")
 	d := openVimDoc(t, first, p, root, "main.txt")
 
 	vimIdx, ok := first.app.chrome.index[itemVim]
@@ -58,24 +59,18 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 	if !runCommand(first.app, "editor.vimMode") {
 		t.Fatal("editor.vimMode command not runnable")
 	}
-	first.settle()
-	// Refs #2855: App.setVimMode saves settings without syncing open editors or invalidating statusBar before Draw; pump a follow-up frame so statusBar reads the updated VimStatus.
-	first.app.invalidator.Invalidate()
+	words := first.app.editorMessages()
+	// Neither editor has painted yet. A hidden tab may not paint until the user selects it.
+	if !d.view.VimOn() || !other.view.VimOn() || first.app.vimStatusText() != words.VimNormal {
+		t.Errorf("before paint: selected=%v hidden=%v status=%q, want both on and %q",
+			d.view.VimOn(), other.view.VimOn(), first.app.vimStatusText(), words.VimNormal)
+	}
+	// Process only the wake requested by the workbench, without forcing another paint.
 	if err := first.driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	first.frames()
-	if !first.app.settings.VimMode || !first.app.vimStatusShown(vimIdx) || !d.view.VimOn() {
-		t.Fatalf("after command toggle on: setting=%v shown=%v view=%v",
-			first.app.settings.VimMode, first.app.vimStatusShown(vimIdx), d.view.VimOn())
-	}
-
-	words := first.app.editorMessages()
-	if got := first.app.vimStatusText(); got != words.VimNormal {
-		t.Fatalf("vimStatusText = %q, want %q", got, words.VimNormal)
-	}
-	if !first.shows(words.VimNormal) {
-		t.Fatalf("status bar did not render %q", words.VimNormal)
+	if !first.app.settings.VimMode || !first.app.vimStatusShown(vimIdx) || !first.shows(words.VimNormal) {
+		t.Fatalf("first frame after enabling Vim did not show %q", words.VimNormal)
 	}
 
 	// Focus the editor and drive mode transitions reflected in the status bar.
@@ -114,11 +109,14 @@ func TestVimModeToggleStatusBarAndPersistence(t *testing.T) {
 	if !runCommand(first.app, "editor.vimMode") {
 		t.Fatal("editor.vimMode command not runnable")
 	}
-	first.settle()
-	first.frames()
-	if first.app.settings.VimMode || first.app.vimStatusShown(vimIdx) || d.view.VimOn() {
-		t.Fatalf("after toggling off: setting=%v shown=%v view=%v",
-			first.app.settings.VimMode, first.app.vimStatusShown(vimIdx), d.view.VimOn())
+	if d.view.VimOn() || other.view.VimOn() {
+		t.Fatalf("before paint: selected=%v hidden=%v, want both off", d.view.VimOn(), other.view.VimOn())
+	}
+	if err := first.driver.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	if first.app.settings.VimMode || first.app.vimStatusShown(vimIdx) || first.shows(words.VimNormal) {
+		t.Fatal("first frame after disabling Vim still shows the mode")
 	}
 
 	// Toggle back on, wait for persistence, and confirm a reopened workbench restores Vim mode.
