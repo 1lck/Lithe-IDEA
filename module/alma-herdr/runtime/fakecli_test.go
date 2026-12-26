@@ -285,7 +285,8 @@ func TestResumeFailureIsToldInChat(t *testing.T) {
 
 // A session another Claude process is running must not be opened a second time.
 func TestSessionRunningElsewhereIsReadOnly(t *testing.T) {
-	home := t.TempDir()
+	// Exercise JSON path escaping on hosts with backslash separators too.
+	home := filepath.Join(t.TempDir(), `chat\logs`)
 	dir := filepath.Join(home, ".claude", "projects", "-x")
 	sessions := filepath.Join(home, ".claude", "sessions")
 	for _, d := range []string{dir, sessions} {
@@ -293,7 +294,11 @@ func TestSessionRunningElsewhereIsReadOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	line := `{"type":"user","uuid":"u1","timestamp":"2026-12-25T10:00:00Z","cwd":"` + home + `","message":{"role":"user","content":"hi"}}` + "\n"
+	cwd, err := json.Marshal(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"user","uuid":"u1","timestamp":"2026-12-25T10:00:00Z","cwd":` + string(cwd) + `,"message":{"role":"user","content":"hi"}}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "busy-1.jsonl"), []byte(line), 0o644); err != nil {
 		t.Fatal(err)
 	}

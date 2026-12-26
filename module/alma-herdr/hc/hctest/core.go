@@ -165,10 +165,10 @@ func (t *terminal) paint(history int) []byte {
 	if t.screen.AppCursorKeys() {
 		modes += "\x1b[?1h"
 	}
-	rows := strings.Split(t.screen.ANSIText(), "\n")
 	// Like herdr-core, print what is above and push it off with empty lines.
 	var above strings.Builder
 	snap := t.screen.Snapshot()
+	rows := strings.Split(snap.ANSIText(), "\n")
 	if count := min(history, snap.Above); count > 0 {
 		for _, row := range t.screen.HistoryRows(snap.AboveFirst+snap.Above-count, count) {
 			for _, cell := range row {
@@ -178,7 +178,8 @@ func (t *terminal) paint(history int) []byte {
 		}
 		above.WriteString(strings.Repeat("\n", snap.Rows) + "\x1b[H\x1b[2J")
 	}
-	return []byte("\x18\x1b[!p" + modes + "\x1b[H\x1b[2J" + above.String() + strings.Join(rows, "\r\n"))
+	cursor := fmt.Sprintf("\x1b[%d;%dH", snap.CursorRow+1, snap.CursorCol+1)
+	return []byte("\x18\x1b[!p" + modes + "\x1b[H\x1b[2J" + above.String() + strings.Join(rows, "\r\n") + cursor)
 }
 
 func (c *Core) run(argv []string, cwd string, env, labels map[string]string, cols, rows int) (*terminal, error) {
