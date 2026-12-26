@@ -4,7 +4,7 @@ Lithe 同仓原生终端模块。Go `-buildmode=c-shared`，不是 Go `plugin`�
 
 ## 构建
 
-在模块目录执行。需要 Go 1.27、Python 3.9+、Bash、cgo。macOS 用 Xcode CLT，Linux 用原生 `cc` 和 libc 开发文件，Windows 用 Git Bash 与 Zig 0.17.1（`zig cc -target x86_64-windows-gnu` 或 `aarch64-windows-gnu`）。可用 `CC` 指定目标一致的 C 编译器、`PYTHON` 指定 Python。Windows 无 Make 可直接调用 Bash。
+在模块目录执行。需要 Go 1.27、Python 3.9+、Bash、cgo。macOS 用 Xcode CLT，Linux 用原生 `cc` 和 libc 开发文件，Windows 用 Git Bash 与 Zig 0.17.1（`zig cc -target x86_64-windows-gnu`）。可用 `CC` 指定目标一致的 C 编译器、`PYTHON` 指定 Python。Windows 无 Make 可直接调用 Bash。
 
 ```sh
 make package       # 构建、C 探针、渲染、打包、验证 ZIP 和文件树

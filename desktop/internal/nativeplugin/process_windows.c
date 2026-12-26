@@ -128,6 +128,23 @@ bool proc_same_image(const void *a, const void *b) {
         one.Type == MEM_IMAGE && other.State == MEM_COMMIT && !(other.Protect & (PAGE_NOACCESS | PAGE_GUARD));
 }
 
+bool proc_file(const char *path, size_t limit, Buf *to) {
+    WCHAR wide[32768];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, sizeof wide / sizeof *wide)) return false;
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    bool good = GetFileType(file) == FILE_TYPE_DISK;
+    DWORD n = 1;
+    while (good && n && to->n < limit) {
+        DWORD more = (DWORD)(limit - to->n < 256 << 10 ? limit - to->n : 256 << 10);
+        reserve(to, more);
+        good = ReadFile(file, to->p + to->n, more, &n, NULL);
+        if (good) to->n += n;
+    }
+    CloseHandle(file);
+    return good;
+}
+
 void *proc_pages(size_t n) { return VirtualAlloc(NULL, n, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
 void proc_give_back(void *p, size_t n) { VirtualFree(p, 0, MEM_RELEASE); }
 
