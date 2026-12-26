@@ -32,7 +32,18 @@ var moduleStrings = map[string]msgPair{
 	"settings.heading":      {"Markdown Studio", "Markdown 工作室"},
 	"settings.note":         {"Native Viva Markdown preview module preferences are stored in the module state directory.", "原生 Viva Markdown 预览模块的偏好独立保存在模块状态目录中。"},
 	"settings.defaultWrap":  {"Wrap code blocks by default", "代码块默认自动换行"},
-	"settings.defaultLines": {"Show code block line numbers by default", "代码块默认显示块内行号"},
+	"settings.defaultLines":        {"Show code block line numbers by default", "代码块默认显示块内行号"},
+	"settings.frontMatterExpanded": {"Expand Front Matter by default", "默认展开文档属性（Front Matter）"},
+	"fm.title":                     {"Front Matter", "文档属性"},
+	"fm.count":                     {"{count} properties", "{count} 项属性"},
+	"fm.empty":                     {"Empty metadata", "空属性块"},
+	"fm.expand":                    {"Expand Front Matter", "展开文档属性"},
+	"fm.collapse":                  {"Collapse Front Matter", "折叠文档属性"},
+	"alert.note":                   {"Note", "说明"},
+	"alert.tip":                    {"Tip", "提示"},
+	"alert.important":              {"Important", "重要"},
+	"alert.warning":                {"Warning", "警告"},
+	"alert.caution":                {"Caution", "注意"},
 }
 
 func tr(lang i18n.Language, key string) string {

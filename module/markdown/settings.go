@@ -13,6 +13,7 @@ import (
 type moduleSettings struct {
 	DisableCodeWrapByDefault bool `json:"disableCodeWrapByDefault,omitempty"`
 	CodeLineNumbersByDefault bool `json:"codeLineNumbersByDefault,omitempty"`
+	FrontMatterExpanded      bool `json:"frontMatterExpanded,omitempty"`
 }
 
 type settingsStore struct {

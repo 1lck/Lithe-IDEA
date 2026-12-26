@@ -9,6 +9,7 @@ const (
 	settingsViewFunction   = "settings.view"
 	settingCodeWrap        = "codeWrap"
 	settingCodeLineNumbers = "codeLineNumbers"
+	settingFrontMatterOpen = "frontMatterExpanded"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -23,6 +24,9 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			m.invalidateAll()
 		case settingCodeLineNumbers:
 			_ = m.settings.update(func(s *moduleSettings) { s.CodeLineNumbersByDefault = on })
+			m.invalidateAll()
+		case settingFrontMatterOpen:
+			_ = m.settings.update(func(s *moduleSettings) { s.FrontMatterExpanded = on })
 			m.invalidateAll()
 		}
 	}
@@ -53,6 +57,12 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			"id":    settingCodeLineNumbers,
 			"label": tr(lang, "settings.defaultLines"),
 			"value": cur.CodeLineNumbersByDefault,
+		},
+		map[string]any{
+			"kind":  "toggle",
+			"id":    settingFrontMatterOpen,
+			"label": tr(lang, "settings.frontMatterExpanded"),
+			"value": cur.FrontMatterExpanded,
 		},
 	}
 }

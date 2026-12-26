@@ -80,10 +80,17 @@ type previewWindow struct {
 	headings   []headingItem
 
 	// Native Viva Markdown layout state.
-	parsed      markdown.Document
-	doc         markdown.Document
-	view        components.MarkdownView
-	code        codeBlocksState
+	parsed        markdown.Document
+	doc           markdown.Document
+	view          components.MarkdownView
+	code          codeBlocksState
+	frontMatter   *frontMatterBlock
+	fmOffset      int
+	fmLines       int
+	fmExpanded    bool
+	fmUserToggled bool
+	alerts        []alertBlock
+	alertGroups   []alertGroup
 	laidWidth   float32
 	laidVersion uint64
 	scroll      float32
@@ -98,10 +105,10 @@ type previewWindow struct {
 	loading      bool
 }
 
-func (w *previewWindow) fileByte(local int) int { return local }
-func (w *previewWindow) localByte(at int) int   { return at }
-func (w *previewWindow) fileLine(local int) int { return local }
-func (w *previewWindow) localLine(line int) int { return line }
+func (w *previewWindow) fileByte(local int) int { return w.fmOffset + local }
+func (w *previewWindow) localByte(at int) int   { return at - w.fmOffset }
+func (w *previewWindow) fileLine(local int) int { return w.fmLines + local }
+func (w *previewWindow) localLine(line int) int { return line - w.fmLines }
 
 func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, error) {
 	opened, err := readOpening(params)
@@ -222,6 +229,7 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 	if w.path != snap.Path {
 		w.scroll = 0
 		w.contentsOpen = false
+		w.fmUserToggled = false
 	}
 	w.docID = snap.DocumentID
 	w.path = snap.Path
@@ -232,10 +240,11 @@ func (w *previewWindow) applySnapshot(snap *documentSnapshot) {
 }
 
 func (w *previewWindow) rebuildDocument() {
-	w.source = w.rawSource
+	w.applyFrontMatterAndAlerts()
 	w.lineStarts = computeLineStarts(w.source)
 	w.parsed.Parse(w.source)
 	markdownhtml.Apply(&w.doc, &w.parsed, w.source)
+	w.applyAlertBlocks()
 	w.indexCodeBlocks()
 	w.headings = w.headings[:0]
 	for i := range w.doc.Blocks {
@@ -376,6 +385,7 @@ func (w *previewWindow) declareContentsButton(look windowLook) {
 
 func (w *previewWindow) declarePreviewCanvas(look windowLook) {
 	ui.Column().Fill().Clip().Children(func() {
+		w.declareFrontMatterCard(look, 0)
 		ui.Part("markdown-canvas")
 		ui.Control(tr(w.lang, "preview.title"), &w.input).Fill().Draw(func(dc *ui.DrawContext) {
 			w.paintPreview(dc, look)
@@ -419,12 +429,15 @@ func (w *previewWindow) paintPreview(dc *ui.DrawContext, look windowLook) {
 	if len(w.code.blocks) > 0 && (relaid || oldArea != w.area || oldScroll != w.scroll) {
 		w.wakes.Invalidate()
 	}
+	originY := dc.Rect.Y + previewPadding - w.scroll
+	w.paintAlertFrames(dc, look, w.contentX, w.contentW, originY)
 	w.view.Paint(dc.Canvas, components.MarkdownPaint{
 		CodeOffset: w.codeOffsetFor,
 		Look:       components.MarkdownLookFor(look.Theme),
 		X:          w.contentX,
-		Y:          dc.Rect.Y + previewPadding - w.scroll,
+		Y:          originY,
 		Clip:       dc.Rect,
 		Links:      w.input.Parts(),
 	})
+	w.paintAlertIcons(dc, look, w.contentX, originY)
 }
