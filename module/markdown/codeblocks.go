@@ -39,12 +39,12 @@ type codeBlockOptions struct {
 }
 
 type fullscreenCodeReader struct {
-	open         bool
-	key          codeBlockKey
-	language     string
-	text         string
-	savedScroll  float32
-	view         *editorview.View
+	open        bool
+	key         codeBlockKey
+	language    string
+	text        string
+	savedScroll float32
+	view        *editorview.View
 }
 
 type codeBlocksState struct {

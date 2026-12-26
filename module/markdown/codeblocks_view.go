@@ -192,6 +192,7 @@ func (w *previewWindow) declareCodeFullscreen(look windowLook) {
 	if !fs.open || fs.view == nil {
 		return
 	}
+	view := fs.view
 	info := codeBlockInfo{key: fs.key, language: fs.language, text: fs.text}
 	ui.Column().Fill().Background(look.Colors.Editor).Clip().Children(func() {
 		ui.Row().FillWidth().Height(codeHeaderHeight + 4).Background(look.Colors.Panel).
@@ -201,15 +202,19 @@ func (w *previewWindow) declareCodeFullscreen(look windowLook) {
 		ui.Row().FillWidth().Height(1).Background(look.Colors.Line)
 		ui.Part("fullscreen-code")
 		ui.Control(tr(w.lang, "code.fullscreen"), &ui.Handlers{
+			Scroll: func(e gfx.ScrollEvent) gfx.EventResult {
+				result, _ := view.Scroll(e)
+				return result
+			},
 			Key: func(e gfx.KeyEvent) gfx.EventResult {
-				if e.Kind == gfx.KeyDown && e.Key == gfx.KeyEscape {
+				if !e.Release && e.Key == gfx.KeyEscape {
 					w.exitCodeFullscreen()
 					return gfx.EventResult{Handled: true, Repaint: true}
 				}
 				return gfx.EventResult{}
 			},
 		}).Fill().Draw(func(dc *ui.DrawContext) {
-			fs.view.Paint(dc.Canvas, dc.Rect, look.Theme)
+			view.Paint(dc.Canvas, dc.Rect, look.editorLook())
 		})
 	})
 }

@@ -42,7 +42,6 @@ func run(state string) error {
 	); err != nil {
 		return err
 	}
-	backend.OnContextsChanged(m.contextsChanged)
 	backend.OnShutdown(m.shutdown)
 
 	go func() {

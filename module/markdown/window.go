@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/remote"
 	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
 )
 
 const previewPadding float32 = 14
@@ -125,7 +126,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 			wakes:  new(app.Invalidator),
 		}
 		w.initHandlers()
-		w.page = ui.NewPage(w.declare)
+		cfg := w.config()
 		shown.OnMessage(func(data []byte) {
 			wasHidden := w.around.hidden
 			m.hearMessage(data, &w.around)
@@ -137,8 +138,7 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		m.mu.Lock()
 		m.windows[w] = struct{}{}
 		m.mu.Unlock()
-		cfg := w.page.Config(tr(w.lang, "preview.title"))
-		cfg.OnClose = func() {
+		cfg.OnClosed = func() {
 			m.mu.Lock()
 			delete(m.windows, w)
 			m.mu.Unlock()
@@ -153,6 +153,12 @@ func (m *module) openPreview(params json.RawMessage, call *lithe.Context) (any, 
 		return nil
 	})
 	return nil, nil
+}
+
+func (w *previewWindow) config() app.Config {
+	var tree gfx.Tree
+	w.page = ui.NewPage(ui.PageConfig{View: w.declare, Tree: &tree, Invalidator: w.wakes})
+	return desktop.Configure(w.page, app.Config{Title: tr(w.lang, "preview.title"), Tree: &tree, Invalidator: w.wakes})
 }
 
 func (w *previewWindow) initHandlers() {
