@@ -14,6 +14,8 @@
 
 两个入口都调用工作台的 `setVimMode`。开关改变时，先让每个文档视图通过 `SetVimMode` 完成切换，再请求一次重绘。继续使用原有的异步保存入口。绘制时仍将当前设置应用到后来打开的文档，相同的开关值不会重置插入或可视模式。
 
+本地开关和来自其他标签页、窗口的偏好更新共用 `project.applyVimMode`。发起切换的窗口已经写入新设置，接收偏好快照时可能没有差异，因此需要在本地操作中立即更新视图。
+
 ## 考虑过的备选方案
 
 只请求下一帧仍会读到旧值。测试里强制再画一帧会掩盖第一次绘制的错误，也无法让后台文档更新。把状态栏文字固定成普通模式则会覆盖编辑器正在显示的真实模式。
@@ -29,6 +31,7 @@
 ## 适用范围
 
 - `desktop/internal/workbench/vim_mode.go`
+- `desktop/internal/workbench/app_settings_publication.go`
 - `desktop/internal/workbench/vim_mode_test.go`
 - `desktop/internal/workbench/visual_capture_test.go`
 - `desktop/internal/workbench/editor_view.go`
