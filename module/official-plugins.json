@@ -93,7 +93,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -102,7 +102,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -111,7 +111,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -120,7 +120,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -129,7 +129,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",

@@ -59,6 +59,7 @@
 - **`ui.windows` 独立窗口只支持 `processView`。** 编辑器标签支持 `nativeView` 和 `processView`。
 - **`nativeView` 与宿主一起升级。** 宿主升级 Viva 后，所有原生库都要重新构建并升版，否则宿主拒绝加载。
 - **`processView` 崩溃或卡住不影响 Lithe**，这是它相对进程内 `nativeView` 最大的优势。
+- **`processView` 页面不要声明自定义标题栏（`app.WindowCustomTitlebar`）。** 标题栏和窗口按钮由宿主画。Windows 和 Linux 上 Viva 会把窗口按钮画进页面，宿主拒收这样的画面，窗口只剩“已停止”；macOS 上看不出问题。
 - **远程工作区里目前不显示插件工具窗口的内容**，只给出不支持提示（见 Core 的 [ui.md](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/reference/domains/ui.md)）。功能依赖远程工作区的，先确认宿主支持。
 
 ## 三、选语言
