@@ -2,7 +2,7 @@ package workbench
 
 import (
 	"bytes"
-	"slices"
+
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -22,6 +22,7 @@ func (s localHistorySelection) active() bool {
 // selectionRestorePlan describes the scoped current-document replacement produced by filtering
 // a snapshot comparison to the selected lines.
 type selectionRestorePlan struct {
+	changed              bool
 	current              []byte
 	edit                 editorview.TextEdit
 	valid                bool
@@ -32,7 +33,7 @@ type selectionRestorePlan struct {
 }
 
 func (p selectionRestorePlan) changesText() bool {
-	return p.valid && !slices.Equal(p.restoreLines, p.expectedCurrentLines)
+	return p.valid && p.changed
 }
 
 type selectionDiffResult struct {

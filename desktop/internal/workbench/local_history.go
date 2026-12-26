@@ -550,6 +550,7 @@ func (a *App) closeLocalHistory(p *project) {
 		return
 	}
 	p.history.open = false
+	p.history.selectionRestore = selectionRestorePlan{}
 	a.releaseLocalHistoryDiff(p)
 }
 
@@ -638,6 +639,7 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 					restorePlan.valid = false
 				}
 				if restorePlan.valid {
+					restorePlan.changed = !slices.Equal(restorePlan.restoreLines, restorePlan.expectedCurrentLines)
 					restorePlan.current = comparedText
 					restorePlan.edit, restorePlan.valid = selectionLineReplaceEdit(comparedText, restorePlan)
 				}

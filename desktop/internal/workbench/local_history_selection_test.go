@@ -506,6 +506,9 @@ func TestLocalHistorySelectionFiltersDiffAndRestoresOnlySelectedLines(t *testing
 	if p.history.open || p.history.diff != nil || len(p.diffs.list) != 0 {
 		t.Fatalf("modal should close and release diff after Restore Selection (open=%v diff=%v)", p.history.open, p.history.diff)
 	}
+	if p.history.selectionRestore.current != nil {
+		t.Fatal("closed window retained selection buffer")
+	}
 	afterRestore, _ := d.view.Text()
 	wantAfterRestore := "line 1 unsaved\nline 2\nline 3 v1\nline 4 v1\nline 5\nline 6\n"
 	if string(afterRestore) != wantAfterRestore {
