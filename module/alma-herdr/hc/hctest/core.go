@@ -158,7 +158,7 @@ func (t *terminal) view() map[string]any {
 }
 
 // paint is the screen as it is, for a viewer that knows nothing about it.
-func (t *terminal) paint() []byte {
+func (t *terminal) paint(history int) []byte {
 	modes := "\x1b[?2004l\x1b[?1l"
 	if t.screen.BracketedPaste() {
 		modes += "\x1b[?2004h"
@@ -167,7 +167,19 @@ func (t *terminal) paint() []byte {
 		modes += "\x1b[?1h"
 	}
 	rows := strings.Split(t.screen.ANSIText(), "\n")
-	return []byte("\x18\x1b[!p" + modes + "\x1b[H\x1b[2J" + strings.Join(rows, "\r\n"))
+	// Like herdr-core, print what is above and push it off with empty lines.
+	var above strings.Builder
+	snap := t.screen.Snapshot()
+	if count := min(history, snap.Above); count > 0 {
+		for _, row := range t.screen.HistoryRows(snap.AboveFirst+snap.Above-count, count) {
+			for _, cell := range row {
+				above.WriteRune(cell.Rune)
+			}
+			above.WriteString("\r\n")
+		}
+		above.WriteString(strings.Repeat("\n", snap.Rows) + "\x1b[H\x1b[2J")
+	}
+	return []byte("\x18\x1b[!p" + modes + "\x1b[H\x1b[2J" + above.String() + strings.Join(rows, "\r\n"))
 }
 
 func (c *Core) run(argv []string, cwd string, env, labels map[string]string, cols, rows int) (*terminal, error) {
@@ -323,6 +335,7 @@ type params struct {
 	Size       struct{ Cols, Rows int }
 	Cols, Rows int
 	Resumed    bool
+	History    int
 	All        bool
 }
 
@@ -347,7 +360,7 @@ func (c *conn) request(message []byte) {
 	raw, _ := json.Marshal(answer)
 	c.send(0, 0, raw)
 	if m.Method == "terminal.attach" && fail == nil {
-		c.send(c.next, 0, c.channels[c.next].term.paint())
+		c.send(c.next, 0, c.channels[c.next].term.paint(m.Params.History))
 	}
 }
 

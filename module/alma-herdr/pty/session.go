@@ -18,12 +18,14 @@ var ErrClosed = errors.New("pty: session closed")
 const DefaultKeyGroupPause = 120 * time.Millisecond
 
 // Driver extends core.PaneDriver with multi-step keystroke groups, plain/ANSI
-// reads, and exit notification implemented by both *Session and *MockPTY.
+// reads, the lines above the screen, the wheel, and exit notification implemented by both *Session and *MockPTY.
 type Driver interface {
 	core.PaneDriver
 	ScreenSnapshot() ScreenSnapshot
 	PlainText() string
 	ANSIText() string
+	HistoryRows(from, count int) [][]core.TerminalCell
+	Wheel(lines, col, row int) error
 	SendKeyGroups(groups [][]string, pause time.Duration) error
 	Exited() <-chan struct{}
 }

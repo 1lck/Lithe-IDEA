@@ -1051,7 +1051,17 @@ func (b *LiveBackend) Terminal(sessionID string) core.TerminalSnapshot {
 	if driver != nil {
 		return driver.Snapshot()
 	}
+	cached.Above, cached.TakesWheel = 0, false // the lines went with the driver
 	return cached
+}
+
+// TerminalHistory returns lines that scrolled off the session's screen.
+func (b *LiveBackend) TerminalHistory(sessionID string, from, count int) [][]core.TerminalCell {
+	driver, err := b.requireDriver(sessionID)
+	if err != nil {
+		return nil
+	}
+	return driver.HistoryRows(from, count)
 }
 
 // AnswerPrompt performs safe confirm-before-send against the session's live PTY
@@ -1147,6 +1157,15 @@ func (b *LiveBackend) SendTerminalKeys(sessionID string, keys ...string) error {
 	}
 	b.pollSession(sessionID)
 	return nil
+}
+
+// TurnTerminalWheel passes the wheel on to the session's program.
+func (b *LiveBackend) TurnTerminalWheel(sessionID string, lines, col, row int) error {
+	driver, err := b.requireDriver(sessionID)
+	if err != nil {
+		return err
+	}
+	return driver.Wheel(lines, col, row)
 }
 
 // Subscribe registers a listener notified whenever sessions, chat, prompts, or
