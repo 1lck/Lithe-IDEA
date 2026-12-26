@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"reflect"
@@ -78,4 +79,52 @@ func TestPackageToolWindowIconCompiles(t *testing.T) {
 	if len(glyph.Commands) == 0 || glyph.Stroke <= 0 {
 		t.Fatalf("compiled template icon = %+v, want stroked commands", glyph)
 	}
+}
+
+func TestPackageZhHansUILocalizationValidatesAndApplies(t *testing.T) {
+	raw, err := os.ReadFile("plugin.json.in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := json.RawMessage(bytesReplaceBackend(raw))
+	zh, err := os.ReadFile("l10n/zh-Hans.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := core.NewClient().InstalledContributionsLocalized(t.Context(), []core.InstalledPluginManifest{{
+		PluginID:      "dev.lithe.agent-manager",
+		Manifest:      manifest,
+		Localizations: map[string]string{"l10n/zh-Hans.json": string(zh)},
+	}}, "zh-Hans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Rejected) > 0 {
+		t.Fatalf("manifest rejected: %+v", catalog.Rejected)
+	}
+	if len(catalog.Localizations) != 1 || catalog.Localizations[0].Applied == nil || *catalog.Localizations[0].Applied != "l10n/zh-Hans.json" || len(catalog.Localizations[0].Rejected) > 0 {
+		t.Fatalf("unexpected localization report: %+v", catalog.Localizations)
+	}
+	if len(catalog.ToolWindows) != 1 || catalog.ToolWindows[0].Title != "Agents（Lithe Agent Manager）" {
+		t.Fatalf("toolWindows = %+v", catalog.ToolWindows)
+	}
+	if len(catalog.Windows) != 1 || catalog.Windows[0].Title != "AI 管理" {
+		t.Fatalf("windows = %+v", catalog.Windows)
+	}
+	if len(catalog.CommitActions) != 1 || catalog.CommitActions[0].Title != "生成提交信息（Lithe Agent Manager）" {
+		t.Fatalf("commitActions = %+v", catalog.CommitActions)
+	}
+	foundManage := false
+	for _, cmd := range catalog.ToolCommands {
+		if cmd.ID == "dev.lithe.agent-manager.open" && cmd.Title == "AI 管理（Lithe Agent Manager）" {
+			foundManage = true
+		}
+	}
+	if !foundManage {
+		t.Fatalf("localized AI management command missing: %+v", catalog.ToolCommands)
+	}
+}
+
+func bytesReplaceBackend(raw []byte) []byte {
+	return bytes.ReplaceAll(raw, []byte("@BACKEND@"), []byte("bin/agent-manager"))
 }

@@ -7,10 +7,20 @@ import (
 )
 
 // InstalledPluginManifest is one installed package sent to plugins.installed.contributions:
-// the identity the host keys it by and its plugin.json, nil when the host could not read it.
+// the identity the host keys it by, its plugin.json (nil when the host could not read it), and
+// optional packaged translation files keyed by package-relative path (l10n/<language>.json).
 type InstalledPluginManifest struct {
-	PluginID string          `json:"pluginID"`
-	Manifest json.RawMessage `json:"manifest"`
+	PluginID      string            `json:"pluginID"`
+	Manifest      json.RawMessage   `json:"manifest"`
+	Localizations map[string]string `json:"localizations,omitempty"`
+}
+
+// PluginUILocalization is Core's report of the packaged translation chosen for one plugin's UI
+// contributions in plugins.installed.contributions.
+type PluginUILocalization struct {
+	PluginIndex int    `json:"pluginIndex"`
+	PluginID    string `json:"pluginID"`
+	PluginSettingsLocalization
 }
 
 // InstalledContributions is the contribution catalog Core projects from installed manifests.
@@ -24,6 +34,7 @@ type InstalledContributions struct {
 	CommitActions []ContributedCommitAction `json:"commitActions"`
 	AgentPlugins  []ContributedAgents       `json:"agentPlugins"`
 	Summaries     []PluginSummary           `json:"summaries"`
+	Localizations []PluginUILocalization    `json:"localizations,omitempty"`
 	Rejected      []ManifestRejection       `json:"rejected"`
 }
 
@@ -335,14 +346,21 @@ type ManifestRejection struct {
 // InstalledContributionsOf asks Core for the contribution catalog of the installed plugins. A
 // manifest Core refuses is listed in Rejected and contributes nothing; the others are unaffected.
 func (c *Client) InstalledContributionsOf(ctx context.Context, plugins []InstalledPluginManifest) (InstalledContributions, error) {
+	return c.InstalledContributionsLocalized(ctx, plugins, "")
+}
+
+// InstalledContributionsLocalized asks Core for the contribution catalog of the installed plugins
+// with UI contribution titles localized for language when language is non-empty.
+func (c *Client) InstalledContributionsLocalized(ctx context.Context, plugins []InstalledPluginManifest, language string) (InstalledContributions, error) {
 	const command = "plugins.installed.contributions"
 	if plugins == nil {
 		plugins = []InstalledPluginManifest{}
 	}
 	var result InstalledContributions
 	if err := c.Execute(ctx, command, struct {
-		Plugins []InstalledPluginManifest `json:"plugins"`
-	}{plugins}, &result); err != nil {
+		Language string                    `json:"language,omitempty"`
+		Plugins  []InstalledPluginManifest `json:"plugins"`
+	}{language, plugins}, &result); err != nil {
 		return InstalledContributions{}, err
 	}
 	if len(result.Plugins) != len(plugins) {
@@ -377,6 +395,11 @@ func (c *Client) InstalledContributionsOf(ctx context.Context, plugins []Install
 	for _, item := range result.Summaries {
 		if !valid(item.PluginIndex) {
 			return InstalledContributions{}, newParseError(command, "invalid summary plugin index", "")
+		}
+	}
+	for _, item := range result.Localizations {
+		if !valid(item.PluginIndex) {
+			return InstalledContributions{}, newParseError(command, "invalid localization plugin index", "")
 		}
 	}
 	for _, rejected := range result.Rejected {
