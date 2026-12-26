@@ -546,7 +546,9 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #418: plugin workspace actions, view badges, plugin-drawn tool window headers, and live settings watch.
 # Core main #419, #420: commandInstallers for required tool definitions; decouple lithe-git from lithe-ai via core-rules diff_budget.
 # Core main #421, #422: default terminal isolation, global native execution choices and views/notify.
-PINNED_CORE_REVISION="e04233c582056405584ecc80c0580dd0696de737"
+# Core main #430 (with #423, #426, #427): packaged l10n files translate plugin UI titles in
+# plugins.installed.contributions. The host sends language with that command, which an older Core rejects.
+PINNED_CORE_REVISION="e738bdd2e4d115ae3354d765b5e539410baebf16"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
