@@ -43,9 +43,13 @@ if [[ $mode == check ]]; then
     fi
     "$python" -B tests/test_package.py -v
 fi
+# "make run" reports a module's tests as skipped, not failed, when they exit with 77: this computer
+# lacks something they need. The last line printed is the reason it shows.
+unavailable=1
+if [[ $mode == test ]]; then unavailable=77; fi
 if [[ $os != darwin && $mode != frontend && $mode != package ]]; then
-    echo "$mode requires the macOS Core and UI test harness; use make package for native builds." >&2
-    exit 2
+    echo "needs the macOS Core and UI test harness; use make package for native builds" >&2
+    exit "$unavailable"
 fi
 archive=dev.lithe.github-0.1.1-$platform-$arch.zip
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
@@ -58,7 +62,7 @@ core_checkout() {
         fi
         [[ -z ${LITHE_CORE_RUST_DIR:-} ]] || break
     done
-    echo "Set LITHE_CORE_RUST_DIR to a Core checkout containing $core_rev" >&2
+    echo "needs a Core checkout containing $core_rev in LITHE_CORE_RUST_DIR" >&2
     return 1
 }
 zig=${ZIG:-$(command -v zig || true)}
@@ -93,13 +97,14 @@ verify "$viva/viva.h" "$viva_sha"
 cp tests/{go.mod,go.sum} "$work/"
 cache=${LITHE_CORE_BUILD:-$host/.artifacts/desktop/lithe-core/$cpu-apple-darwin/debug}
 if [[ $mode == test || $mode == check || $mode == smoke ]]; then
-    if ! grep -Fxq "core-revision=$core_rev" "$cache/identity.txt" || ! grep -Fxq 'core-worktree=clean' "$cache/identity.txt"; then
-        echo "Expected a clean Core build at $core_rev. Run desktop-go.sh build with LITHE_CORE_PIN=1 or set LITHE_CORE_BUILD." >&2
-        exit 1
+    if ! grep -Fxqs "core-revision=$core_rev" "$cache/identity.txt" || ! grep -Fxqs 'core-worktree=clean' "$cache/identity.txt"; then
+        echo "Build it with LITHE_CORE_REVISION=$core_rev desktop-go.sh --print-core-stage, or set LITHE_CORE_BUILD to one." >&2
+        echo "needs a clean Core build at ${core_rev:0:8}" >&2
+        exit "$unavailable"
     fi
 fi
 if [[ $mode == test || $mode == check ]]; then
-    core=$(core_checkout)
+    core=$(core_checkout) || exit "$unavailable"
 fi
 if [[ $mode == smoke ]]; then
     "$python" tests/archive.py dist/package "dist/$archive" "$platform" "$arch"
