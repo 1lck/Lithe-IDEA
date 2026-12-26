@@ -185,7 +185,10 @@ func TestDiffTabAliasNonFileMenuAndNestedRepository(t *testing.T) {
 		})
 		original := h.openTreeFileTab(p, filepath.Join(root, "alias", "B.txt"))
 		h.app.openChange(p, changeNamed(t, p, relPath), surfaceButton)
-		fileMenuDiffReady(h, p, relPath)
+		d := fileMenuDiffReady(h, p, relPath)
+		original.view.GoToNavigation(0, 4, false)
+		// Simulate an editor discovered only when Open File resolves the alias.
+		d.aliasDocument = fileMenuDocumentRef{}
 
 		h.clickShared("git.openFile")
 		h.settleUntil("returned to alias editor from Commit Diff", func() bool {
@@ -195,6 +198,9 @@ func TestDiffTabAliasNonFileMenuAndNestedRepository(t *testing.T) {
 		if got := p.selectedDocument(p.docs.group); got != original || len(p.docs.list) != 1 {
 			t.Fatalf("Commit Diff returned to %d (%q) with %d documents, want %d (%q) with 1",
 				got.id, got.path, len(p.docs.list), original.id, original.path)
+		}
+		if line, col := original.view.CaretUTF16(); line != 0 || col != 4 {
+			t.Fatalf("Open File moved the existing alias caret to %d:%d, want 0:4", line, col)
 		}
 	})
 

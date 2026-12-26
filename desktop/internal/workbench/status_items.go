@@ -75,7 +75,7 @@ func (a *App) toggleLineEnding(d *document) {
 // by their nature and keep that, and so does a host file outside a remote workspace's folder,
 // which the editor never writes (S25).
 func (a *App) toggleReadOnly(d *document) {
-	if d == nil || d.virtual {
+	if d == nil || d.virtual || d.navigationReadOnly {
 		return
 	}
 	if d.hostOutside {

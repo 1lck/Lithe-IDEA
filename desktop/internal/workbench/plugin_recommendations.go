@@ -393,9 +393,7 @@ func (a *App) dismissPluginRecommendations(root string, ids []string, title, det
 		merged = append(merged, id)
 	}
 	slices.Sort(merged)
-	for _, tab := range a.everyTab() {
-		tab.settings.DismissedPluginRecommendations = append([]string(nil), merged...)
-	}
+	a.settings.DismissedPluginRecommendations = append([]string(nil), merged...)
 	a.saveSettings()
 	if a.pluginRecommendations != nil && root != "" {
 		a.pluginRecommendations.clearRoot(root)

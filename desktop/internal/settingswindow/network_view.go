@@ -132,17 +132,31 @@ type networkDraft struct {
 	check                networkCheckState
 }
 
+func networkPortText(port int) string {
+	if port <= 0 {
+		return ""
+	}
+	return strconv.Itoa(port)
+}
+
+func (d *networkDraft) matches(stored NetworkSettings) bool {
+	return d.mode == stored.Mode &&
+		d.proxyType == stored.ProxyType &&
+		d.host.Text() == stored.Host &&
+		d.port.Text() == networkPortText(stored.Port) &&
+		d.username.Text() == stored.Username &&
+		d.password.Text() == "" &&
+		!d.clearPassword &&
+		d.exclusions.Text() == strings.Join(stored.Exclusions, ", ")
+}
+
 // load puts the stored settings in the draft. The password field starts empty: a stored
 // password is never shown, and an empty field keeps it.
 func (d *networkDraft) load(stored NetworkSettings) {
 	d.loaded = true
 	d.mode, d.proxyType = stored.Mode, stored.ProxyType
 	d.host.SetText(stored.Host)
-	port := ""
-	if stored.Port > 0 {
-		port = strconv.Itoa(stored.Port)
-	}
-	d.port.SetText(port)
+	d.port.SetText(networkPortText(stored.Port))
 	d.username.SetText(stored.Username)
 	d.password.SetText("")
 	d.exclusions.SetText(strings.Join(stored.Exclusions, ", "))

@@ -178,6 +178,7 @@ func (a *App) svgInteractiveSwitch(s *svgPreviewState) bool {
 	iconColor := a.colors.Subtle
 	switch {
 	case disabled:
+		button = button.Opacity(0.45)
 	case on:
 		button = button.Background(a.colors.Active).Pressed(ui.Look{}.Background(a.colors.Active))
 		iconColor = a.colors.Text

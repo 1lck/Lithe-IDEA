@@ -125,11 +125,16 @@ func TestGitPageAutoFetchStateSyncRefreshesOpenWindow(t *testing.T) {
 		SetGitAutoFetch:     func(on bool, interval int) { changes = append(changes, change{on, interval}) },
 		SetGitAutoFetchRepo: func(key string, enabled bool) { toggles = append(toggles, repoToggle{key, enabled}) },
 	})
-	w := newWindow(ctrl, Values{
+	current := Values{
 		HideGitGutter:       true,
 		GitAutoFetchDefault: 300,
 		GitAutoFetchChoices: choices,
-	})
+	}
+	publish := func(enabled bool, interval int, disabled []string) {
+		current.GitAutoFetch, current.GitAutoFetchInterval, current.GitAutoFetchDisabledRepos = enabled, interval, disabled
+		ctrl.ValuesChanged(current)
+	}
+	w := newWindow(ctrl, current)
 	ctrl.current = w
 	w.sess.page = pageGit
 	d := openWindow(t, w, func(config *app.Config) { config.Height = 2400 })
@@ -141,8 +146,8 @@ func TestGitPageAutoFetchStateSyncRefreshesOpenWindow(t *testing.T) {
 
 	// Earlier update is coalesced; mutating caller's slice must not affect the window.
 	callerDisabled := []string{"/work/alpha"}
-	ctrl.SetGitAutoFetchState(false, 180, []string{"/work/beta"})
-	ctrl.SetGitAutoFetchState(true, 60, callerDisabled)
+	publish(false, 180, []string{"/work/beta"})
+	publish(true, 60, callerDisabled)
 	callerDisabled[0] = "/work/mutated"
 	d.pump()
 
@@ -173,9 +178,9 @@ func TestGitPageAutoFetchStateSyncRefreshesOpenWindow(t *testing.T) {
 	}
 
 	// A cross-tab reset clears exclusions so clicking alpha disables it again.
-	ctrl.SetGitAutoFetchState(true, 60, []string{"/work/alpha"})
+	publish(true, 60, []string{"/work/alpha"})
 	d.pump()
-	ctrl.SetGitAutoFetchState(true, 60, nil)
+	publish(true, 60, nil)
 	d.pump()
 	if len(w.sess.values.GitAutoFetchDisabledRepos) != 0 || !d.text(pausedBadge) {
 		t.Fatalf("reset sync did not clear disabled repos: %v", w.sess.values.GitAutoFetchDisabledRepos)
@@ -187,7 +192,7 @@ func TestGitPageAutoFetchStateSyncRefreshesOpenWindow(t *testing.T) {
 	}
 
 	// A cross-tab global switch off updates the window so clicking global switch turns it back on.
-	ctrl.SetGitAutoFetchState(false, 0, nil)
+	publish(false, 0, nil)
 	d.pump()
 	if w.sess.values.GitAutoFetch || w.sess.values.GitAutoFetchInterval != 0 || d.text(pausedBadge) {
 		t.Fatalf("global off sync not applied: on=%v interval=%d", w.sess.values.GitAutoFetch, w.sess.values.GitAutoFetchInterval)

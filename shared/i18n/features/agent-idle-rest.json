@@ -2,13 +2,6 @@
   "schemaVersion": 1,
   "messages": [
     {
-      "id": "desktop.agents.settings.idleTitle",
-      "description": "Settings card title for closing the CLI of unused agent conversations",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.settings.idleHelp",
       "description": "Info tooltip explaining what closing an idle agent process does and when it does not happen",
       "platforms": [
@@ -63,17 +56,15 @@
   ],
   "locales": {
     "en-US": {
-      "desktop.agents.settings.idleTitle": "Idle conversations",
-      "desktop.agents.settings.idleHelp": "Each conversation runs its own agent process, usually tens of MB together with the MCP servers it starts. Once a conversation has been unused for this long, Lithe closes the process to free the memory. The conversation and your draft stay as they are, and the process starts again when you type or send, which can take a few seconds.\n\nThe process keeps running while the agent is working, waiting for you, or has left a command such as a development server running, and when the session cannot be resumed.",
-      "desktop.agents.settings.idleLabel": "Close the agent process after",
+      "desktop.agents.settings.idleHelp": "Each conversation runs its own agent process, usually tens of MB with its MCP servers. Lithe closes the process of a conversation unused for this long to free memory. The conversation and your draft stay, and the process starts again when you type or send, which can take a few seconds. It is not closed while the agent works, waits for you or has left a command running, or when the session cannot be resumed.",
+      "desktop.agents.settings.idleLabel": "Close idle agents after",
       "desktop.agents.settings.idleNever": "Never",
       "desktop.agents.settings.idleMinutes": "{minutes} minutes",
       "desktop.agents.settings.idleMinutesDefault": "{minutes} minutes (default)",
       "desktop.agents.rest.settingsLost": "{agent} is running again, but these settings are not what they were: {settings}. Check them before you send."
     },
     "zh-CN": {
-      "desktop.agents.settings.idleTitle": "闲置对话",
-      "desktop.agents.settings.idleHelp": "每个对话都有自己的 Agent 进程，连同它启动的 MCP 服务通常占几十 MB。对话闲置这么久后，Lithe 会关闭进程来释放内存。对话内容和草稿保持不变，继续输入或发送时进程会重新启动，可能需要几秒。\n\nAgent 正在工作、在等你答复、留下了还在运行的命令（例如开发服务器），或者会话无法续接时，不会关闭。",
+      "desktop.agents.settings.idleHelp": "每个对话都有自己的 Agent 进程，连同它启动的 MCP 服务通常占几十 MB。对话闲置这么久后，Lithe 会关闭进程来释放内存。对话内容和草稿保持不变，继续输入或发送时进程会重新启动，可能需要几秒。Agent 正在工作、在等你答复、留下了还在运行的命令，或者会话无法续接时，不会关闭。",
       "desktop.agents.settings.idleLabel": "闲置多久后关闭进程",
       "desktop.agents.settings.idleNever": "从不关闭",
       "desktop.agents.settings.idleMinutes": "{minutes} 分钟",

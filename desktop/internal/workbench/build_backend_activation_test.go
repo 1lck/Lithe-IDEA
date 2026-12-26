@@ -106,8 +106,12 @@ func (k *buildBackendTestKernel) SendPluginHostNotification(_ context.Context, s
 	return true, nil
 }
 
-func (*buildBackendTestKernel) StopPluginBackend(context.Context, string) error    { return nil }
-func (*buildBackendTestKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (*buildBackendTestKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+func (*buildBackendTestKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 func (*buildBackendTestKernel) CancelPluginOperation(context.Context, string, string) error {
 	return nil
 }
@@ -687,7 +691,7 @@ func TestBuildBackendActivationCancellationTimeoutAndErrorFiltering(t *testing.T
 	}
 	kernel.mu.Unlock()
 	// Detach any prior session so the next activation must initialize again and hit the timeout.
-	h.app.plugins.DetachBackend(buildBackendFixturePluginID)()
+	h.app.plugins.Host.Stop(buildBackendFixturePluginID)
 
 	if err := os.WriteFile(filepath.Join(root, "pom.xml"), []byte("[package]\nname = \"timeout\"\n"), 0o600); err != nil {
 		t.Fatal(err)

@@ -206,7 +206,7 @@ func (m *module) resolveGenerationProvider(ctx context.Context, providerID, mode
 	if m.providerKeys != nil {
 		keys = m.providerKeys
 	}
-	if s := m.settings; providerID == "" && s != nil && s.Generation.Provider != "" {
+	if s := m.settings.get(); providerID == "" && s.Generation.Provider != "" {
 		choice := s.Generation.Provider
 		if id, global := strings.CutPrefix(choice, "global:"); global && id != "" {
 			providerID = id

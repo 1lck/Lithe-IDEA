@@ -8,9 +8,6 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/ui"
-	"github.com/vivaui/viva/ui/desktop"
 )
 
 // A prompt of attachments alone shows when it was sent, without a button that copies its text.
@@ -121,48 +118,5 @@ func TestAgentAttachmentsKeepTheirIdentityBesideThePlan(t *testing.T) {
 			h.clickNamed(promptLabel)
 			h.settle()
 		})
-	}
-}
-
-// An empty History offers the settings only when some agent keeps sessions Lithe could read. The
-// button comes and goes without leaving its name to the control declared after the list, which a
-// build with -tags dev panics on.
-func TestAgentHistoryOffersSettingsOnlyWithAReadableAgent(t *testing.T) {
-	h := newHarness(t, windowOptions{})
-	p := h.open(t.TempDir())
-	after := 0
-	page := ui.NewPage(ui.PageConfig{Theme: &h.window.theme, View: func() {
-		ui.Column().Fill().Children(func() {
-			h.app.agentsHistoryPanel(p)
-			ui.Text("after")
-			ui.Row().Children(func() {
-				ui.Part("after")
-				if ui.Button("After").Clicked() {
-					ui.After(func() { after++ })
-				}
-			})
-		})
-	}})
-	driver, err := app.NewDriver(desktop.Configure(page, app.Config{Width: 1000, Height: 700}), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(driver.Close)
-	list := &harness{t: t, app: h.app, window: h.window, driver: driver}
-
-	settings := h.shared("desktop.agents.history.openSettings")
-	readable := []agents.CatalogAgent{{PluginID: "dev.lithe.test.agent", AgentID: "sample", DisplayName: "Sample", ReadsSessions: true}}
-	for i, catalog := range [][]agents.CatalogAgent{nil, readable, nil} {
-		h.app.agentsView.catalog = catalog
-		if err := driver.Paint(); err != nil {
-			t.Fatal(err)
-		}
-		if _, offered := list.findPageHit(settings); offered != (catalog != nil) {
-			t.Fatalf("with %d agents the settings are offered: %v", len(catalog), offered)
-		}
-		list.sendClick(center(list.pageHit("After").Bounds))
-		if after != i+1 {
-			t.Fatalf("clicks of the control after the list = %d, want %d", after, i+1)
-		}
 	}
 }

@@ -1721,12 +1721,6 @@ func (v *agentsState) readableAgents() []string {
 	return keys
 }
 
-// sessionReadingOffered reports whether any configured agent can read its sessions, with or
-// without the user's consent.
-func (v *agentsState) sessionReadingOffered() bool {
-	return slices.ContainsFunc(v.catalog, func(agent agents.CatalogAgent) bool { return agent.ReadsSessions })
-}
-
 // resumedConversation is the running or resting conversation that resumed the recorded session,
 // nil when none does.
 func (a *Chat) resumedConversation(pluginID, agentID, sessionID string) *Conversation {

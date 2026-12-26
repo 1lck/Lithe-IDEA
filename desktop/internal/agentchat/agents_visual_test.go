@@ -433,3 +433,32 @@ func sampleFinishedConversation(agent agents.CatalogAgent, root string) *Convers
 	}})
 	return conversation
 }
+
+// TestVisualAgentsEmpty captures the empty Agents tool window with its Marketplace and AI
+// Management action buttons across themes and languages.
+func TestVisualAgentsEmpty(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range []struct{ theme, language string }{
+		{"dark", "zh-Hans"}, {"dark", "en"}, {"light", "zh-Hans"}, {"light", "en"},
+	} {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			h, session := newVisualHarness(t, windowOptions{core: &agentstest.Core{}, language: look.language, light: look.theme == "light", width: 420, height: 640})
+			h.open(t.TempDir())
+			h.window.post(func() {
+				h.app.SetCatalog(nil, true)
+				h.window.setToolOpen(true)
+			})
+			h.redraw()
+			h.settleChain()
+			if err := session.Screenshot(filepath.Join(out, "agents-empty-"+look.theme+"-"+look.language+".png")); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

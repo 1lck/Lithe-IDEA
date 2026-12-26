@@ -96,7 +96,7 @@ for p in data.get("plugins", []):
     if filt and filt not in (p.get("id", ""), mod_name):
         continue
     if split == '1':
-        if p.get('defaultBundled') is not False or p.get('updateOnly') or p.get('target') != target:
+        if p.get('updateOnly') or p.get('target') != target:
             continue
     elif p.get("updateOnly"):
         continue

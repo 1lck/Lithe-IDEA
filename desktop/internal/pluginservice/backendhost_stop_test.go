@@ -44,16 +44,16 @@ func (k *idleWaitKernel) WaitBackendEvents(_ context.Context, _ string, _ int) (
 	k.once.waiting.Do(func() { close(k.waiting) })
 	select {
 	case <-k.stopping:
-		return []core.BackendEvent{{Type: pluginbackend.EventExit}}, nil
+		return []core.BackendEvent{{Type: "stateChanged", State: "stopped"}}, nil
 	case <-k.idle:
 		return nil, nil
 	}
 }
 
 // StopPluginBackend queues the lifecycle event that wakes a blocked wait.
-func (k *idleWaitKernel) StopPluginBackend(context.Context, string) error {
+func (k *idleWaitKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
 	k.once.stopping.Do(func() { close(k.stopping) })
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
 // Closing the client ends every plugin backend. A backend whose serve loop sits in a Core

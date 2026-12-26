@@ -8,7 +8,6 @@
 | [dependencies](dependencies/) | 依赖浏览器 | `nativeView`，Zig 界面 + Go 后端 | 随桌面预装 |
 | [terminal-motty](terminal-motty/) | Motty 终端 | `ui.terminalProviders`，Go 动态库 | 随桌面预装 |
 | [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 随桌面预装 |
-| [alma-herdr](alma-herdr/) | 多 Agent 对话 | `processView`，Go + Viva | 随桌面预装 |
 
 ## 新增同仓模块的标准模板（必遵）
 
@@ -41,7 +40,7 @@
    - `scripts/build/ci.sh`：供 `native-modules.yml` 在 5 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
    - `.gitignore`：至少忽略 `dist/`、`.zig-cache/`、`.artifacts/`，避免构建产物污染工作区。
 
-由后端进程绘制界面（`processView`）的模块没有动态库，不需要 `@LIBRARY@`、`frontend`、Zig 和原生导出探针，其余要求相同，见 [alma-herdr](alma-herdr/)。
+由后端进程绘制界面（`processView`）的模块没有动态库，不需要 `@LIBRARY@`、`frontend`、Zig 和原生导出探针，其余要求相同，见 [agent-manager](agent-manager/)。
 
 ## 使用 GitHub 工具窗口
 

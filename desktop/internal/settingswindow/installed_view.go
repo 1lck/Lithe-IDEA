@@ -662,10 +662,10 @@ func (w *window) installedDetail(language i18n.Language, fact PluginFacts) {
 					if offersExecution {
 						w.installedExecution(language, fact)
 					}
-					if fact.Settings == 0 && len(nativeConfigs) == 0 && !offersExecution {
+					if !fact.mayHaveSettings() && len(nativeConfigs) == 0 && !offersExecution {
 						ui.Wrap(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 					} else {
-						if fact.Settings > 0 {
+						if fact.mayHaveSettings() {
 							w.pluginSettingsPanel(fact.ID, true)
 						}
 						if len(nativeConfigs) > 0 {
@@ -1012,11 +1012,13 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 			}
 		})
 		w.installedField(i18n.Shared(language, "desktop.marketplace.tab.settings"), func() {
-			if fact.Settings == 0 {
+			if !fact.mayHaveSettings() {
 				w.installedValue(none)
 				return
 			}
-			ui.Text(strconv.Itoa(fact.Settings)).FontSize(12).Color(w.pal.text).Shrink(0)
+			if fact.Settings > 0 {
+				ui.Text(strconv.Itoa(fact.Settings)).FontSize(12).Color(w.pal.text).Shrink(0)
+			}
 			if w.installedLink(i18n.Shared(language, "native.view")).Clicked() {
 				w.installed.tab = installedSettings
 			}

@@ -408,3 +408,167 @@ func TestPluginToolWindowsKeepWebPagesPerProjectTab(t *testing.T) {
 		})
 	}
 }
+
+func TestGearMenuListsAndRunsPluginMenuCommands(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+
+	const (
+		pluginID    = "dev.lithe.test.menu"
+		toolID      = pluginID + ".panel"
+		appWindowID = pluginID + ".manager"
+	)
+	h.app.setPluginTools([]pluginservice.ToolWindow{{
+		PluginID: pluginID, ID: toolID, Title: "Sample Panel", Placement: "right", Text: "panel",
+	}}, nil)
+	h.app.setPluginWindows([]pluginservice.ApplicationWindow{{
+		PluginID: pluginID, ID: appWindowID, Title: "Sample Manager",
+	}})
+	var opened []pluginservice.ApplicationWindow
+	h.app.pluginWindowOpen = func(declared pluginservice.ApplicationWindow) error {
+		opened = append(opened, declared)
+		return nil
+	}
+	h.app.pluginCommands = []pluginservice.ToolCommand{
+		{PluginID: pluginID, ID: "palette-only", Title: "Palette Only", WindowID: appWindowID, Placements: []string{"commandPalette"}},
+		{PluginID: pluginID, ID: "open-manager", Title: "Open Sample Manager", WindowID: appWindowID, Placements: []string{"commandPalette", "menu"}},
+		{PluginID: pluginID, ID: "toggle-panel", Title: "Toggle Sample Panel", ToolWindowID: toolID, Placements: []string{"menu"}},
+		{PluginID: pluginID, ID: "missing-window", Title: "Missing Target", WindowID: pluginID + ".gone", Placements: []string{"menu"}},
+	}
+	h.settle()
+
+	h.openGearMenu()
+	title := h.app.text.Title
+	want := []string{
+		title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap,
+		"Open Sample Manager", "Toggle Sample Panel",
+	}
+	if got := h.topMenuItems(); !slices.Equal(got, want) {
+		t.Fatalf("settings menu = %q, want %q", got, want)
+	}
+
+	// Clicking a menu command targeting ui.windows opens the declared window and closes the menu.
+	managerItem := center(h.hitLabeled("Open Sample Manager"))
+	if err := h.driver.Click(managerItem.X, managerItem.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if h.app.title.gearOpen {
+		t.Fatal("the gear menu stayed open after choosing a plugin window command")
+	}
+	if len(opened) != 1 || opened[0].ID != appWindowID {
+		t.Fatalf("opened windows = %+v, want [%s]", opened, appWindowID)
+	}
+
+	// Clicking a menu command targeting ui.toolWindows toggles that tool window open and closed.
+	toolItemID := pluginItemPrefix + toolID
+	toolIndex := h.app.chrome.index[toolItemID]
+	if h.app.chrome.isOpen(toolIndex) {
+		t.Fatal("sample panel started open before choosing its menu command")
+	}
+	h.openGearMenu()
+	panelItem := center(h.hitLabeled("Toggle Sample Panel"))
+	if err := h.driver.Click(panelItem.X, panelItem.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !h.app.chrome.isOpen(toolIndex) {
+		t.Fatal("choosing the menu command did not open the plugin tool window")
+	}
+
+	// Removing plugin commands restores the host-only settings menu items.
+	h.app.pluginCommands = nil
+	h.settle()
+	h.openGearMenu()
+	wantHostOnly := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	if got := h.topMenuItems(); !slices.Equal(got, wantHostOnly) {
+		t.Fatalf("settings menu after removing plugin = %q, want %q", got, wantHostOnly)
+	}
+}
+
+func TestPluginUILocalizationUpdatesGearMenuAndToolWindowAcrossLanguages(t *testing.T) {
+	const (
+		pluginID    = "dev.lithe.test.uil10n"
+		toolID      = pluginID + ".panel"
+		appWindowID = pluginID + ".manager"
+		openCmdID   = pluginID + ".open"
+	)
+	pluginRoot := t.TempDir()
+	installed := filepath.Join(pluginRoot, pluginID, "1.0.0")
+	if err := os.MkdirAll(filepath.Join(installed, "l10n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "schemaVersion": 0,
+  "id": "` + pluginID + `",
+  "displayName": "Sample Plugin",
+  "version": "1.0.0",
+  "pluginAPIVersion": 0,
+  "requires": { "ui": 0, "backend": 0 },
+  "vendor": { "id": "dev.lithe", "displayName": "Lithe", "signatureRequirement": "publisherPackage" },
+  "permissions": ["ui.contribute", "backend.launch"],
+  "activationEvents": ["onView:` + toolID + `", "onView:` + appWindowID + `", "onCommand:` + openCmdID + `"],
+  "ui": {
+    "toolWindows": [{ "id": "` + toolID + `", "title": "Sample Agents", "placement": "right", "text": "hello" }],
+    "windows": [{ "id": "` + appWindowID + `", "title": "AI Management", "processView": { "function": "window.open", "protocol": 1 } }],
+    "commands": [{ "id": "` + openCmdID + `", "title": "AI Management (Sample Plugin)", "windowID": "` + appWindowID + `", "placements": ["commandPalette", "menu"] }]
+  },
+  "backend": { "launch": { "kind": "packaged", "path": "bin/backend" } }
+}`
+	zhL10n := `{
+  "ui": {
+    "toolWindows": { "` + toolID + `": { "title": "Agents（示例插件）" } },
+    "windows": { "` + appWindowID + `": { "title": "AI 管理" } },
+    "commands": { "` + openCmdID + `": { "title": "AI 管理（示例插件）" } }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(installed, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "l10n", "zh-Hans.json"), []byte(zhL10n), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(prefDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	preferences := store.At(prefDir)
+	if err := pluginstate.New(preferences).SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       &testKernel{Client: core.NewClient()},
+		PluginKernel: &testKernel{Client: core.NewClient()},
+		PluginRoot:   pluginRoot,
+		Store:        preferences,
+		Languages:    []string{"zh-Hans"},
+	})
+	h.open(t.TempDir())
+	h.app.reloadPluginLanguages()
+	h.settle()
+
+	h.openGearMenu()
+	if got := h.topMenuItems(); !slices.Contains(got, "AI 管理（示例插件）") {
+		t.Fatalf("zh-Hans gear menu = %q, want localized plugin command", got)
+	}
+	toolItem := h.app.chrome.catalog[h.app.chrome.index[pluginItemPrefix+toolID]]
+	if got := toolItem.label(h.app.text); got != "Agents（示例插件）" {
+		t.Fatalf("zh-Hans tool window title = %q, want Agents（示例插件）", got)
+	}
+	if win := h.app.pluginWindow(pluginID, appWindowID); win == nil || win.Title != "AI 管理" {
+		t.Fatalf("zh-Hans application window = %+v, want title AI 管理", win)
+	}
+
+	// Switching UI language to English reloads plugin UI titles back to the manifest text.
+	h.app.title.gearOpen = false
+	h.app.setLanguage("en")
+	h.settle()
+	h.openGearMenu()
+	if got := h.topMenuItems(); !slices.Contains(got, "AI Management (Sample Plugin)") {
+		t.Fatalf("en gear menu = %q, want manifest English plugin command", got)
+	}
+	toolItem = h.app.chrome.catalog[h.app.chrome.index[pluginItemPrefix+toolID]]
+	if got := toolItem.label(h.app.text); got != "Sample Agents" {
+		t.Fatalf("en tool window title = %q, want Sample Agents", got)
+	}
+}

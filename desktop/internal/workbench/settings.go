@@ -698,6 +698,65 @@ func (a *App) workspaceBuildOptions(p *project) map[string][]settingswindow.Work
 	return options
 }
 
+func (a *App) settingsWindowValues() settingswindow.Values {
+	marketplaceSources := []string{}
+	if len(a.settings.MarketplaceSources) > 0 {
+		marketplaceSources = slices.Clone(a.settings.MarketplaceSources)
+	}
+	// A failed resolution is logged and leaves the zero values, as editor preferences do.
+	tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
+	scrollback, cursorShape, cursorThickness := a.settings.TerminalScrollback, a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness
+	gitLogLimit, gitLogMergedLimit := a.settings.GitLogLimit, a.settings.GitLogMergedLimit
+	if prefs, ok := a.resolveWorkbenchPreferences(a.storedWorkbenchPreferences()); ok {
+		scrollback, cursorShape, cursorThickness = prefs.TerminalScrollback.Value, prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
+		gitLogLimit, gitLogMergedLimit = prefs.GitLogLimit.Value, prefs.GitLogMergedLimit.Value
+	}
+	return settingswindow.Values{
+		Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
+		Window:             a.settings.settingsWindowState(),
+		MarketplaceSources: marketplaceSources,
+		EditorTabRows:      a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
+		EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
+		TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
+		TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
+		TerminalBehavior:   a.settings.TerminalBehavior,
+		TreeNameLimit:      a.settings.TreeNameLimit,
+		TreeNameDurationMS: a.settings.TreeNameDurationMS,
+		HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
+		CompactMode:     a.settings.CompactMode,
+		HideToolStripes: a.settings.HideToolStripes,
+		HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
+		HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
+		GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
+		GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
+		GitAutoFetchDefault:         a.autoFetchChoices.DefaultIntervalSeconds,
+		GitAutoFetchChoices:         slices.Clone(a.autoFetchChoices.Choices),
+		GitAutoFetchDisabledRepos:   slices.Clone(a.settings.GitAutoFetchDisabledRepos),
+		AutoUpdateRejectedPush:      a.settings.AutoUpdateRejectedPush,
+		GitConsole:                  a.settings.GitConsole,
+		GitExecutable:               a.settings.GitExecutable,
+		DisableSemanticHighlight:    a.settings.DisableSemanticHighlight,
+		DisableAutoCompletion:       a.settings.DisableAutoCompletion,
+		VimMode:                     a.settings.VimMode,
+		DisableAutoSave:             a.settings.DisableAutoSave,
+		MarkdownNativePreview:       a.settings.MarkdownNativePreview,
+		HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
+		MarkdownToolbar:             a.settings.MarkdownToolbar,
+		DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,
+		ProcessTermination:          a.settings.ProcessTermination,
+		ConsoleEncoding:             a.settings.ConsoleEncoding,
+		SteppingFilters:             maps.Clone(a.settings.DebugSteppingFilters),
+		Fonts:                       fontprefs.Normalize(a.settings.Fonts),
+		InterfaceWeight:             fontprefs.ClampWeight(a.settings.InterfaceWeight),
+		Keymap:                      maps.Clone(a.settings.Keymap),
+		EditorPreferences:           a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
+		Network:           a.settings.Network,
+		LocalHistory:      a.settings.LocalHistory,
+		AutoCheckUpdates:  a.autoCheckUpdates(),
+		AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
+	}
+}
+
 // openSettingsPageWith is openSettingsPage with the marketplace search text the plugin page starts with.
 func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, query string) {
 	a.performed("settings.open", surface)
@@ -714,60 +773,8 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		if a.application == nil || (page == settingsTerminal && len(a.terminalPlugins.list) == 0) {
 			return
 		}
-		// A failed resolution is logged and leaves the zero values, as editor preferences do.
-		if len(a.autoFetchChoices.Choices) == 0 {
-			a.loadAutoFetchChoices()
-		}
-		tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
-		scrollback, cursorShape, cursorThickness := a.settings.TerminalScrollback, a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness
-		gitLogLimit, gitLogMergedLimit := a.settings.GitLogLimit, a.settings.GitLogMergedLimit
-		if prefs, ok := a.resolveWorkbenchPreferences(a.storedWorkbenchPreferences()); ok {
-			scrollback, cursorShape, cursorThickness = prefs.TerminalScrollback.Value, prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
-			gitLogLimit, gitLogMergedLimit = prefs.GitLogLimit.Value, prefs.GitLogMergedLimit.Value
-		}
-		current := settingswindow.Values{
-			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-			Window:        a.settings.settingsWindowState(),
-			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
-			EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
-			TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
-			TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
-			TerminalBehavior:   a.settings.TerminalBehavior,
-			TreeNameLimit:      a.settings.TreeNameLimit,
-			TreeNameDurationMS: a.settings.TreeNameDurationMS,
-			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
-			CompactMode:     a.settings.CompactMode,
-			HideToolStripes: a.settings.HideToolStripes,
-			HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
-			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
-			GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
-			GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
-			GitAutoFetchDefault:         a.autoFetchChoices.DefaultIntervalSeconds,
-			GitAutoFetchChoices:         slices.Clone(a.autoFetchChoices.Choices),
-			GitAutoFetchDisabledRepos:   slices.Clone(a.settings.GitAutoFetchDisabledRepos),
-			AutoUpdateRejectedPush:      a.settings.AutoUpdateRejectedPush,
-			GitConsole:                  a.settings.GitConsole,
-			GitExecutable:               a.settings.GitExecutable,
-			DisableSemanticHighlight:    a.settings.DisableSemanticHighlight,
-			DisableAutoCompletion:       a.settings.DisableAutoCompletion,
-			VimMode:                     a.settings.VimMode,
-			DisableAutoSave:             a.settings.DisableAutoSave,
-			MarkdownNativePreview:       a.settings.MarkdownNativePreview,
-			HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
-			MarkdownToolbar:             a.settings.MarkdownToolbar,
-			DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,
-			ProcessTermination:          a.settings.ProcessTermination,
-			ConsoleEncoding:             a.settings.ConsoleEncoding,
-			SteppingFilters:             maps.Clone(a.settings.DebugSteppingFilters),
-			Fonts:                       fontprefs.Normalize(a.settings.Fonts),
-			InterfaceWeight:             fontprefs.ClampWeight(a.settings.InterfaceWeight),
-			Keymap:                      maps.Clone(a.settings.Keymap),
-			EditorPreferences:           a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
-			Network:           a.settings.Network,
-			LocalHistory:      a.settings.LocalHistory,
-			AutoCheckUpdates:  a.autoCheckUpdates(),
-			AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
-		}
+		a.loadAutoFetchChoices()
+		current := a.settingsWindowValues()
 		var err error
 		switch page {
 		case settingsPlugins:

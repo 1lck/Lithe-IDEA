@@ -338,7 +338,6 @@ func TestBuildProviderObservesGlobalToolchainSavedByAnotherClient(t *testing.T) 
 	h := providerTestsHarnessWith(t, manifest)
 	project := openProviderSettingsFixture(t, h)
 	instance := settingsFixtureInstance(h, manifest)
-	h.app.unsubscribeSettings()
 
 	other := &App{kernel: h.app.kernel, store: h.store, plugins: h.app.plugins}
 	adapter := settingsToolchains{app: other}
@@ -355,7 +354,9 @@ func TestBuildProviderObservesGlobalToolchainSavedByAnotherClient(t *testing.T) 
 				snapshot.Tools[i].CustomHomes = append(snapshot.Tools[i].CustomHomes, home)
 			}
 		}
-		if _, err := adapter.Save(ctx, snapshot, []toolchain.Edit{{
+		// Write through the catalog API used by the other client without
+		// sending UI notifications. The observing window must stay open.
+		if _, err := snapshot.SaveCatalog(ctx, other.kernel, []toolchain.Edit{{
 			Tool: restartFixtureTool, Pin: &core.ToolchainPin{Home: home},
 		}}); err != nil {
 			t.Fatal(err)
@@ -364,6 +365,9 @@ func TestBuildProviderObservesGlobalToolchainSavedByAnotherClient(t *testing.T) 
 	save(newFixtureRuntime(t))
 	first := requestProvider(t, h, project, instance)
 	save(newFixtureRuntime(t))
+	if first.Closed() {
+		t.Fatal("provider closed before the next request could check the catalog")
+	}
 	if second := requestProvider(t, h, project, instance); second == first {
 		t.Fatal("the next request reused a provider from before the global save")
 	}
@@ -477,12 +481,12 @@ type toolchainRetirementKernel struct {
 
 var errFixtureProviderStop = errors.New("injected provider stop failure")
 
-func (k *toolchainRetirementKernel) StopPluginBackend(ctx context.Context, id string) error {
-	err := k.Client.StopPluginBackend(ctx, id)
+func (k *toolchainRetirementKernel) StopPluginBackend(ctx context.Context, id string, waitMilliseconds int) (core.PluginBackendStopReceipt, error) {
+	receipt, err := k.Client.StopPluginBackend(ctx, id, waitMilliseconds)
 	if target := k.failOn.Load(); target != nil && id == *target && k.failOn.CompareAndSwap(target, nil) {
-		return errors.Join(err, errFixtureProviderStop)
+		return receipt, errors.Join(err, errFixtureProviderStop)
 	}
-	return err
+	return receipt, err
 }
 
 func TestUninstallStopsToolchainRetireesBeforeRemovingPackage(t *testing.T) {

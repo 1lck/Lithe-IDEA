@@ -44,7 +44,7 @@ func (k *hostAPIFailureKernel) WaitBackendEvents(context.Context, string, int) (
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(k.events) == 0 {
-		return []core.BackendEvent{{Type: pluginbackend.EventExit}}, nil
+		return []core.BackendEvent{{Type: "stateChanged", State: "stopped"}}, nil
 	}
 	batch := k.events[0]
 	k.events = k.events[1:]
@@ -71,7 +71,7 @@ func TestOpenPluginsWiresHostAPIFailureLoggingAndFailsClosed(t *testing.T) {
 		authorizeErr: authorizeErr,
 		events: [][]core.BackendEvent{
 			{{Type: pluginbackend.EventHostRequest, Method: listMethod, Result: json.RawMessage(`{"hostRequestID":"req-1","service":"workspace","params":{}}`)}},
-			{{Type: pluginbackend.EventExit}},
+			{{Type: "stateChanged", State: "stopped"}},
 		},
 	}
 
