@@ -53,6 +53,7 @@ var moduleStrings = map[string]msgPair{
 	"width.standard":               {"Standard (760 px)", "标准（760 px）"},
 	"width.wide":                   {"Wide (960 px)", "宽（960 px）"},
 	"width.full":                   {"Full width", "全宽"},
+	"width.pixels":                 {"Custom width (360–2400 px)", "自定义宽度（360–2400 像素）"},
 	"width.custom":                 {"Custom", "自定义"},
 	"settings.splitPlacement":      {"Split preview position", "分栏预览位置"},
 	"split.right":                  {"Right", "右侧"},

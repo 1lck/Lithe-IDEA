@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strconv"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
@@ -10,6 +12,7 @@ const (
 	settingCodeWrap        = "codeWrap"
 	settingCodeLineNumbers = "codeLineNumbers"
 	settingFrontMatterOpen = "frontMatterExpanded"
+	settingCustomWidth     = "customContentWidth"
 	settingContentWidth    = "contentWidthPreset"
 	settingSplitPlacement  = "splitPlacement"
 	settingDefaultMode     = "defaultViewMode"
@@ -36,6 +39,14 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 		case settingContentWidth:
 			_ = m.settings.update(func(s *moduleSettings) { s.ContentWidthPreset = normalizeWidthPreset(choice) })
 			m.invalidateAll()
+		case settingCustomWidth:
+			width, err := strconv.Atoi(choice)
+			if err == nil && width >= widthCustomMinPx && width <= widthCustomMaxPx {
+				if err := m.settings.update(func(s *moduleSettings) { s.CustomContentWidth = width }); err != nil {
+					return lithe.Unchanged(), err
+				}
+				m.invalidateAll()
+			}
 		case settingSplitPlacement:
 			_ = m.settings.update(func(s *moduleSettings) { s.SplitPlacement = normalizePlacement(choice) })
 			m.invalidateAll()
@@ -53,6 +64,10 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 
 func (m *module) settingsNodes(lang i18n.Language) []any {
 	cur := m.settings.get()
+	customWidth := cur.CustomContentWidth
+	if customWidth <= 0 {
+		customWidth = widthStandardPx
+	}
 	return []any{
 		map[string]any{
 			"type":  "label",
@@ -82,7 +97,7 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			"value": cur.FrontMatterExpanded,
 		},
 		map[string]any{
-			"kind":  "select",
+			"type":  "select",
 			"id":    settingContentWidth,
 			"label": tr(lang, "settings.contentWidth"),
 			"value": normalizeWidthPreset(cur.ContentWidthPreset),
@@ -95,7 +110,15 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			},
 		},
 		map[string]any{
-			"kind":  "select",
+			"type":    "textField",
+			"id":      settingCustomWidth,
+			"label":   tr(lang, "width.pixels"),
+			"value":   strconv.Itoa(customWidth),
+			"enabled": cur.ContentWidthPreset == "custom",
+			"width":   6,
+		},
+		map[string]any{
+			"type":  "select",
 			"id":    settingSplitPlacement,
 			"label": tr(lang, "settings.splitPlacement"),
 			"value": normalizePlacement(cur.SplitPlacement),
@@ -107,7 +130,7 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			},
 		},
 		map[string]any{
-			"kind":  "select",
+			"type":  "select",
 			"id":    settingDefaultMode,
 			"label": tr(lang, "settings.defaultMode"),
 			"value": string(normalizeViewMode(cur.DefaultViewMode)),
@@ -118,7 +141,7 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			},
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingRememberMode,
 			"label": tr(lang, "settings.rememberMode"),
 			"value": cur.RememberFileMode,

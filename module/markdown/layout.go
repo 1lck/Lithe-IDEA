@@ -13,15 +13,15 @@ import (
 )
 
 const (
-	widthNarrowPx          = 640
-	widthStandardPx        = 760
-	widthWidePx            = 960
-	widthCustomMinPx       = 360
-	widthCustomMaxPx       = 2400
-	splitMinPanePx float32 = 180
-	splitMinRatio          = 0.15
-	splitMaxRatio          = 0.85
-	maxRememberedFiles     = 256
+	widthNarrowPx              = 640
+	widthStandardPx            = 760
+	widthWidePx                = 960
+	widthCustomMinPx           = 360
+	widthCustomMaxPx           = 2400
+	splitMinPanePx     float32 = 180
+	splitMinRatio              = 0.15
+	splitMaxRatio              = 0.85
+	maxRememberedFiles         = 256
 )
 
 type viewMode string
@@ -266,7 +266,7 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 				return gfx.EventResult{Handled: true, Repaint: true}
 			},
 		}).Fill().Draw(func(dc *ui.DrawContext) {
-			v.Paint(dc.Canvas, dc.Rect, look.Theme)
+			v.Paint(dc.Canvas, dc.Rect, look.editorLook())
 		})
 	})
 }
