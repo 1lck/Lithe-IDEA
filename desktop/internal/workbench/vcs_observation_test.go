@@ -941,6 +941,10 @@ func TestVcsMetadataWatchEndToEndRefreshesLiveProviderStatus(t *testing.T) {
 	}
 
 	h.open(root)
+	// Keep the change row in the visible part of the virtual list above the commit area.
+	if err := h.driver.Resize(1280, 1400); err != nil {
+		t.Fatal(err)
+	}
 	h.settle()
 	h.app.reloadPluginLanguages()
 	h.settle()
