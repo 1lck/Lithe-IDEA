@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the Lithe workbench performance baseline (the ^BenchmarkWorkbench benchmarks of the
-# workbench package: start, opening a project, the project tree, Find in Files, console output,
+# workbench and agentchat packages: start, opening a project, the project tree, Find in Files, console output,
 # an agent's streamed reply and typing in a file opened through the window) and reports the
 # results against desktop/benchmarks/workbench-budgets.json.
 #
@@ -44,7 +44,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd -P)"
     PERF_NAME=workbench-bench
     PERF_TITLE='Workbench performance report'
     PERF_DEFAULT_BENCH='^BenchmarkWorkbench'
-    PERF_PACKAGES=(./internal/workbench)
+    PERF_PACKAGES=(./internal/workbench ./internal/agentchat)
     PERF_LINKS_CORE=true
     PERF_OUT_DIR="$ROOT_DIR/.artifacts/workbench-perf"
     PERF_BUDGETS="$ROOT_DIR/desktop/benchmarks/workbench-budgets.json"
