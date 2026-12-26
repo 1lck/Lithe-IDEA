@@ -977,10 +977,13 @@ type App struct {
 	consoleEncoding  atomic.Pointer[string]
 	consoleEncodings atomic.Pointer[settingswindow.ConsoleEncodings]
 
-	settingsSubscription *settingsSubscription
-	settingsPublication  *editorPreferencesPublication
-	settingsDiskWriter   func(*store.Store, settings) (string, error)
-	buildPrefs           buildprefs.LocalStore
+	settingsSubscription     *settingsSubscription
+	settingsPublication      *editorPreferencesPublication
+	settingsBase             settings
+	settingsAppGeneration    uint64
+	settingsEditorGeneration uint64
+	settingsDiskWriter       func(*store.Store, settings) (string, error)
+	buildPrefs               buildprefs.LocalStore
 	// plugins is the plugin stack, nil when the window was built without a plugin
 	// kernel or without a writable plugin root.
 	plugins *pluginservice.Service
@@ -1011,6 +1014,9 @@ type App struct {
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]
+	// The window thread orders background listings, which can finish out of order.
+	pluginFactsRequest      uint64
+	pluginExecutionRevision uint64
 	// pluginDefaultExecution is the global default native run mode read from disk off the window
 	// thread; nil means automatic.
 	pluginDefaultExecution atomic.Pointer[core.NativeExecutionMode]
@@ -1286,26 +1292,21 @@ func New(options Options) *App {
 	// The settings are read before the log sink is in place; a failure is recorded below, once
 	// it is. The first window first restores the settings an update to another channel asked
 	// to bring back (update_snapshots.go).
-	var restoreErr error
-	if options.first == nil {
-		_, restoreErr = restorePendingSettings(a.store, buildinfo.InstalledChannel(), options.Version)
-	}
-	var settingsErr error
-	var queued *settings
-	var queuedGeometry settingsGeometry
-	if options.first != nil {
-		a.settingsPublication = options.first.settingsPublication
-		queued, queuedGeometry = a.settingsPublication.queuedSettings()
-	}
-	if queued != nil {
-		a.settings = queued.clone()
+	finishSettings := a.beginSettings(options.first)
+	var restoreErr, settingsErr error
+	initial, editor := a.settingsPublication.publishedSnapshot()
+	seededFromPublication := initial.generation > 0
+	if seededFromPublication {
+		a.settings = initial.values
+		a.settingsAppGeneration = initial.generation
 	} else {
+		_, restoreErr = restorePendingSettings(a.store, buildinfo.InstalledChannel(), options.Version)
 		_, settingsErr = a.store.Load(settingsFile, &a.settings)
+		if settingsErr != nil {
+			a.settings = settings{}
+		}
+		a.settingsAppGeneration = 1
 	}
-	if settingsErr != nil {
-		a.settings = settings{}
-	}
-	queuedGeometry.apply(&a.settings)
 	a.publishInlineChoices()
 	consoleEncoding := a.settings.ConsoleEncoding
 	a.consoleEncoding.Store(&consoleEncoding)
@@ -1315,10 +1316,22 @@ func New(options Options) *App {
 	a.syncAutoFetchDisabledSnapshot()
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
-	settingsUnread := a.store.Unread(settingsFile)
-	a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	var settingsUnread error
+	if !seededFromPublication {
+		settingsUnread = a.store.Unread(settingsFile)
+		a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	}
 	a.gitConsole.RecordQueries(a.settings.GitConsole.QueryCategories())
-	a.loadEditorEssentials()
+	if editor.generation > 0 {
+		a.editorPreferences = editor.resolved
+		a.settingsEditorGeneration = editor.generation
+	} else {
+		a.loadEditorEssentials()
+		a.settingsEditorGeneration = 1
+	}
+	a.settingsBase = a.settings.clone()
+	a.network.networkQueue = &a.settingsSaveState().network
+	finishSettings()
 	a.initRecovery()
 	applyInterfaceFont(a.settings.InterfaceWeight)
 	a.applyFonts()
@@ -1326,6 +1339,11 @@ func New(options Options) *App {
 	a.everywhereView.delay = -1
 	a.version = options.Version
 	if options.first != nil {
+		// This tab and the window's shared controls must start at the same
+		// revision, even if another window just published a change.
+		options.first.shownTab().syncWindowAppSettings(appSettingsSnapshot{
+			values: a.settingsBase, generation: a.settingsAppGeneration,
+		}, false)
 		a.backdrop = options.first.backdrop
 	} else {
 		a.backdrop = &workbenchBackground{}
@@ -1413,12 +1431,14 @@ func New(options Options) *App {
 	a.loadLayoutMemory()
 	if options.first == nil && a.store != nil {
 		a.restoreBackground()
-		if settingsErr == nil {
-			// After the background is restored: the notice saves the settings, which would
-			// otherwise save no background.
-			a.noticeUnknownSettings()
-		} else {
-			a.noticeUnreadableSettings()
+		if !seededFromPublication {
+			if settingsErr == nil {
+				// After the background is restored: the notice saves the settings, which would
+				// otherwise save no background.
+				a.noticeUnknownSettings()
+			} else {
+				a.noticeUnreadableSettings()
+			}
 		}
 	}
 	return a
@@ -1916,6 +1936,11 @@ func (a *App) setLanguage(code string) {
 		return
 	}
 	a.settings.Language = code
+	a.applyLanguage()
+	a.saveSettings()
+}
+
+func (a *App) applyLanguage() {
 	a.text = i18n.For(a.language())
 	a.publishSharedText()
 	if a.plugins != nil {
@@ -1929,7 +1954,6 @@ func (a *App) setLanguage(code string) {
 		a.logs.Invalidate()
 	}
 	a.pluginWindows.Invalidate()
-	a.saveSettings()
 }
 
 // setTheme switches the look of the window.
@@ -1938,7 +1962,11 @@ func (a *App) setTheme(choice themeChoice) {
 		return
 	}
 	a.settings.Theme = choice
-	a.themes.pendingMode = true
+	a.applyTheme(choice)
+	a.saveSettings()
+}
+
+func (a *App) applyTheme(choice themeChoice) {
 	app.SetNativeAppearance(nativeAppearance(choice))
 	a.applyLook(choice)
 	a.shared.dark.Store(a.colors.Dark)
@@ -1949,7 +1977,6 @@ func (a *App) setTheme(choice themeChoice) {
 		a.logs.Invalidate()
 	}
 	a.pluginWindows.Invalidate()
-	a.saveSettings()
 }
 
 func (a *App) reportSettingsSave(backup string, err error) {
