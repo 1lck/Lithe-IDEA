@@ -2,7 +2,7 @@
   "schemaVersion": 0,
   "id": "dev.lithe.terminal",
   "displayName": "terminal-motty",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "pluginAPIVersion": 0,
   "requires": { "ui": 0, "nativeUI": 0 },
   "vendor": {

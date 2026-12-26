@@ -144,10 +144,6 @@ async function withFixture(host, body) {
     await mkdir(path.join(root, 'scripts/desktop'), { recursive: true });
     await mkdir(path.join(root, 'scripts/ci/common'), { recursive: true });
     await copyFile(path.join(scripts, '../ci/common/desktop-packages.mjs'), path.join(root, 'scripts/ci/common/desktop-packages.mjs'));
-    await mkdir(path.join(root, 'desktop/internal/workbench'), { recursive: true });
-    for (const name of ['ai_window.go', 'agent_chat.go']) {
-      await writeFile(path.join(root, 'desktop/internal/workbench', name), 'package workbench\n');
-    }
     await mkdir(path.join(root, 'desktop/internal/pluginservice'), { recursive: true });
     await mkdir(path.join(root, 'desktop/internal/buildinfo'), { recursive: true });
     // The tracked sources of the package the server builds are embedded into, which packaging keeps.
@@ -315,16 +311,12 @@ test('release tooling refuses a missing or unrelated Viva replacement', { timeou
   });
 });
 
-test('distribution cannot inherit split development flags or ship after built-in UI removal', async () => {
+test('distribution cannot inherit split development flags or ship without its plugins', async () => {
   await withFixture({ goos: 'linux', goarch: 'amd64', rustHost: 'x86_64-unknown-linux-gnu' }, async ({ root, refused }) => {
     const script = 'scripts/desktop/package-desktop.sh';
     assert.match(await refused('bash', [script, '--stable'], { LITHE_DESKTOP_NO_BUILTIN_AI: '1' }), /development-only/);
     for (const channel of ['--stable', '--autobuild']) {
       assert.match(await refused('bash', [script, channel]), /plugin inputs/);
-    }
-    await rm(path.join(root, 'desktop/internal/workbench/ai_window.go'));
-    for (const channel of ['--stable', '--autobuild']) {
-      assert.match(await refused('bash', [script, channel]), /removable AI/);
     }
     await assert.rejects(readFile(path.join(root, 'core-builds.txt')), { code: 'ENOENT' });
   });

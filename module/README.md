@@ -7,7 +7,7 @@
 | [github](github/) | GitHub 工具窗口 | `nativeView`，Zig 界面 + Zig 后端 | 随桌面预装 |
 | [dependencies](dependencies/) | 依赖浏览器 | `nativeView`，Zig 界面 + Go 后端 | 随桌面预装 |
 | [terminal-motty](terminal-motty/) | Motty 终端 | `ui.terminalProviders`，Go 动态库 | 随桌面预装 |
-| [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 已登记，随 `make run` 注入，正式包暂不预装 |
+| [agent-manager](agent-manager/) | AI 管理与对话 | `processView`，Go + Viva + Rust | 随桌面预装 |
 | [alma-herdr](alma-herdr/) | 多 Agent 对话 | `processView`，Go + Viva | 随桌面预装 |
 
 ## 新增同仓模块的标准模板（必遵）
@@ -17,7 +17,7 @@
 1. **全平台登记清单（[official-plugins.json](official-plugins.json)）**
    - `make run`（[run-with-plugins.sh](../scripts/desktop/run-with-plugins.sh)）、桌面打包（[package-desktop.sh](../scripts/desktop/package-desktop.sh)）和 5 平台 CI（[native-modules.yml](../.github/workflows/native-modules.yml)）都**不会**自动扫描 `module/` 目录，只读取 `module/official-plugins.json`。
    - 新模块必须登记全部 5 个目标平台：`darwin-arm64`、`darwin-amd64`、`linux-amd64`、`linux-arm64`、`windows-amd64`，并设置 `"localArchive": "<name>/dist/package"`。
-   - 随桌面预装的模块设置 `"defaultBundled": true`。暂不预装的设为 `false`，此时桌面打包和 `native-modules.yml` 会跳过它，`make run` 仍会注入，例如 agent-manager。
+   - 随桌面预装的模块设置 `"defaultBundled": true`。暂不预装的设为 `false`，此时桌面打包和 `native-modules.yml` 会跳过它，`make run` 仍会注入。
    - 预装模块的每条登记写 `"icon": "<name>/assets/icon.svg"`（或 `.png`），作为插件市场和「已安装」页的列表图标。路径相对 `module/`，文件不进插件包，因此只改图标无需升版。图标不超过 8 KiB，并在明暗主题下都清晰。优先用纯填充 SVG（可用两色线性渐变），不用描边、`<text>`、`<style>` 或 `<image>`；SVG 无法还原的官方图稿用 PNG，边长至少 96 像素。`terminal-motty/assets/icon.png` 是 [Motty](https://github.com/t8y2/motty) 官方 `assets/icon-tile.png` 的原文件（Apache-2.0）。`bundle-plugins` 编译校验后写入客户端内嵌的随包索引，无法绘制时停止打包。
    - 预装模块的每条登记写 `"listing": "<name>/assets/listing.json"`，作为插件市场详情和「已安装」概览里的介绍。与图标一样不进插件包，只改介绍无需升版。文件字段见下表，未知字段、空文本、单个文件超过 4 KiB 或非 https 主页都会让 `bundle-plugins` 停止打包。介绍面向使用者，写能做什么、怎么开始和限制，用词与插件界面一致，不写构建步骤和内部协议。
 

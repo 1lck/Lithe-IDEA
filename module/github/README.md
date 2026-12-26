@@ -1,8 +1,8 @@
 # GitHub 原生工具窗口（官方开发模块）
 
-`module/github` 是 IDE 随包提供的官方内置模块，以插件形式独立构建和测试。`dev.lithe.github` 0.1.1 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
+`module/github` 是 IDE 随包提供的官方内置模块，以插件形式独立构建和测试。`dev.lithe.github` 0.1.2 使用 API 0（`ui`、`nativeUI`、`backend`）。Zig 前端通过 Viva C ABI 和 `lithe_native_bind_v2` 绘制，不使用 WebView。`ui.contribute` 提供右侧工具窗口和命令面板入口，`backend.launch` 启动随包 Zig 后端，`workspace.metadata` 用于识别当前仓库。
 
-**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.1-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库可按宿主策略在进程内或独立进程运行，独立进程不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
+**构建产物不能直接用于生产安装。** `dist/package` 和 `dist/dev.lithe.github-0.1.2-<platform>-<arch>.zip` 是签名前的开发产物。清单要求 `publisherPackage`，链接器的 ad hoc 签名不能替代发布者签名。生产分发须完成发布者签名、宿主验证和权限审批。原生库可按宿主策略在进程内或独立进程运行，独立进程不是沙箱；请用下述测试验证未签名包，不要绕过宿主校验。
 
 ## PR 与 Issue 列表配色
 
