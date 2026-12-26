@@ -78,20 +78,6 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.sessions.consentTitle",
-      "description": "AI window Sessions page: title of the card that says no agent's sessions are shown until the user allows reading them",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.aiWindow.sessions.consentTitleMore",
-      "description": "AI window Sessions page: title of the card that lists the agents whose sessions are still not shown while others' are",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.aiWindow.sessions.viewNeedsProject",
       "description": "Notice when the AI window asks to view a recorded session and no project is open to show it in",
       "platforms": [
@@ -111,8 +97,6 @@
       "desktop.aiWindow.sessions.detailSize": "Size",
       "desktop.aiWindow.sessions.detailModels": "Models",
       "desktop.aiWindow.sessions.view": "View Session",
-      "desktop.aiWindow.sessions.consentTitle": "Show your agents' sessions?",
-      "desktop.aiWindow.sessions.consentTitleMore": "Show these agents' sessions too?",
       "desktop.aiWindow.sessions.viewNeedsProject": "Open a project to view a session."
     },
     "zh-CN": {
@@ -126,8 +110,6 @@
       "desktop.aiWindow.sessions.detailSize": "大小",
       "desktop.aiWindow.sessions.detailModels": "模型",
       "desktop.aiWindow.sessions.view": "查看会话",
-      "desktop.aiWindow.sessions.consentTitle": "显示你的 Agent 会话？",
-      "desktop.aiWindow.sessions.consentTitleMore": "也显示这些 Agent 的会话？",
       "desktop.aiWindow.sessions.viewNeedsProject": "打开项目后才能查看会话。"
     }
   }

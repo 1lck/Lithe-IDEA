@@ -72,6 +72,7 @@ func TestMCPSessionsEndToEndOverStdio(t *testing.T) {
 	t.Setenv(agentHome, home)
 
 	lithe := startLithe(t)
+	writeImportFixture(t, lithe.stateDir(), managerSettings, `{"agentSessionsMcpSearch":true}`)
 	window := lithe.open(openFunction, pluginservice.ProcessViewSurface{WindowID: managementWindow}, "", 1180, 760)
 	window.until("the session's title", func() bool { return window.shows(sessionTitle) })
 

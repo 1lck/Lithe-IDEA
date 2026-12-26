@@ -229,8 +229,6 @@ macOS 上比较内存用 `footprint`，不用 RSS，后者会把共享页重复�
    | [agent-manager](agent-manager/) | `processView`，Go + Viva + Rust | 独立窗口、插件通道、长时间运行的任务 |
    | [terminal-motty](terminal-motty/) | Go 动态库 | 终端、复用现有 Go 库 |
 
-   [alma-herdr](alma-herdr/) 是直接编入开发版的源码实验，不是插件包，不要作为模板。
-
 2. **先写清单，再写代码。** 在 `plugin.json.in` 里确定 ID、界面形态、权限和激活事件。库和后端路径使用占位符，见[清单要求](README.md#新增同仓模块的标准模板必遵)。
 3. **先打通最小闭环。** 打开窗口 → 请求后端 → 显示一行结果 → 关闭窗口。打包并在 Lithe 里跑通，再加功能。
 4. **登记到 [official-plugins.json](official-plugins.json)。** 不登记，`make run`、桌面打包和 CI 都找不到它。
