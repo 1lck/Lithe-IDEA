@@ -624,6 +624,8 @@ func TestNavigationTargetReadOnlyPreservesRecoveryDraft(t *testing.T) {
 func TestNavigationTargetLocksWorkingCopyDiff(t *testing.T) {
 	h, p := newEditableDiffProject(t)
 	tab := openDiffTab(t, h, p, "long.txt")
+	h.app.setDiffMode(p, tab, true, false)
+	h.app.setDiffWhitespace(p, tab, true)
 	h.await("working copy in the diff", func() bool {
 		d := h.app.diffDocument(tab)
 		return !tab.loading && d != nil && d.tabless && tab.after != nil && !tab.after.view.ReadOnly()
