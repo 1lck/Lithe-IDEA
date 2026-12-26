@@ -102,6 +102,7 @@ func (w *window) marketplacePage() {
 		}
 	})
 	w.repositoriesModal(language)
+	w.nativeExecutionModal(language)
 	w.uninstallModal(language)
 }
 
@@ -188,6 +189,12 @@ func (w *window) pluginMenu(language i18n.Language) {
 					w.sess.values.AutoUpdatePlugins = true
 					w.ctrl.opts.SetAutoUpdatePlugins(true)
 				})
+			}
+		}
+		if w.ctrl.opts.SetDefaultNativeExecution != nil && w.ctrl.opts.NativeExecutionIsolable {
+			menu.Separator()
+			if menu.Item(i18n.Shared(language, "desktop.nativeExecution.defaultMenu")).Clicked() {
+				ui.After(func() { w.nativeExecutionOpen = true })
 			}
 		}
 		if w.ctrl.opts.InstallPluginFromFile != nil {

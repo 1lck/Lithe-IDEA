@@ -2,15 +2,12 @@ package workbench
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -438,83 +435,6 @@ func (a *App) raiseWorkflowWindow() {
 		a.sessions.activate(a)
 	}
 	a.showMainWindow()
-}
-
-// GenerateAI answers one prompt with the AI provider the user configured: the provider,
-// credential, endpoint and limits commit messages use
-// (ai_generation.go, aicommit.go). The prompt and the system instruction are the plugin's own
-// text and the answer is its own content, so the host keeps neither; a failure names the class
-// of failure only, which is what keeps a credential, a prompt and an answer out of the plugin's
-// log. Core has already refused a blank or oversized prompt.
-func (w pluginWorkbench) GenerateAI(ctx context.Context, root string, request pluginservice.AIGenerateRequest) (string, error) {
-	kernel := w.app.aiKernel
-	if kernel == nil {
-		return "", hostError(pluginservice.CodeUnavailable, "This window cannot generate with an AI provider.")
-	}
-	// The provider choice is the window's stored setting, so it is read on the window thread;
-	// the generation itself runs off it, as every other generation does.
-	selection, err := onWindow(w.app, ctx, func(a *App) (ai.Selection, error) {
-		if _, err := a.projectAt(root); err != nil {
-			return ai.Selection{}, err
-		}
-		return a.aiGenerationSelection(), nil
-	})
-	if err != nil {
-		return "", err
-	}
-	provider, err := selection.Provider(ctx, kernel)
-	if err != nil {
-		return "", aiGenerateFailure(err)
-	}
-	options := ai.CompletionOptions{ReasoningEffort: "default"}
-	text, err := ai.DraftCompletion(ctx, kernel, provider, options, request.System, request.Prompt)
-	if err != nil {
-		return "", aiGenerateFailure(err)
-	}
-	return text, nil
-}
-
-// aiGenerateFailure is the host failure of a generation that produced no text. Every error the
-// AI package reports is one of its own codes, a status or a class, never the prompt, the answer
-// or a credential, and Core names its refusals by an AI code of its own, so the message the
-// plugin reads is that code alone.
-func aiGenerateFailure(err error) error {
-	var unavailable *ai.UnavailableError
-	var status *ai.HTTPError
-	var coreErr *core.Error
-	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return err
-	case errors.Is(err, ai.ErrTimeout):
-		return hostError(pluginservice.CodeTimeout, "The AI provider did not answer in time.")
-	case errors.Is(err, ai.ErrNoProvider):
-		return hostError(pluginservice.CodeFailed, "No AI provider is configured.")
-	case errors.As(err, &unavailable):
-		return hostError(pluginservice.CodeFailed, "The selected AI provider is unavailable: "+unavailable.Reason+".")
-	case errors.Is(err, ai.ErrResponseTooLarge):
-		return hostError(pluginservice.CodeFailed, "The AI provider's answer was too large.")
-	case errors.As(err, &status):
-		return hostError(pluginservice.CodeFailed, "The AI provider refused the request with HTTP status "+strconv.Itoa(status.Status)+".")
-	case errors.As(err, &coreErr):
-		code := aiCodeOf(coreErr)
-		if code == "AI_COMMIT_INVALID_OPTIONS" {
-			return hostError(pluginservice.CodeUnsupportedOption, "The AI provider does not support the request's options.")
-		}
-		return hostError(pluginservice.CodeFailed, "The AI request was refused: "+code+".")
-	}
-	return hostError(pluginservice.CodeFailed, "The AI provider returned no usable answer.")
-}
-
-// aiCodeOf is the AI code a Core refusal carries. Core reports an AI failure as an invalid
-// request whose message names the AI code, which says what was wrong without any of the
-// request's own text.
-func aiCodeOf(err *core.Error) string {
-	for _, field := range strings.Fields(err.Message) {
-		if strings.HasPrefix(field, "AI_") {
-			return strings.Trim(field, ".:()")
-		}
-	}
-	return string(err.Code)
 }
 
 func (w pluginWorkbench) UpdateOutput(ctx context.Context, root string, update pluginservice.OutputUpdate) error {

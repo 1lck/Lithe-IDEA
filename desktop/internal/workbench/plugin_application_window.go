@@ -22,7 +22,7 @@ type pluginWindowTab struct{ app *App }
 var _ pluginwindow.Backend = pluginWindowTab{}
 
 func (t pluginWindowTab) OpenProcessView(ctx context.Context, request pluginservice.ProcessViewRequest) (io.ReadWriteCloser, error) {
-	return t.app.plugins.OpenProcessView(ctx, request)
+	return t.app.openProcessView(ctx, request)
 }
 
 func (t pluginWindowTab) Restart(pluginID string) {
@@ -41,13 +41,14 @@ func (a *App) newPluginWindows() *pluginwindow.Controller {
 }
 
 // pluginWindowLook returns what the windows are painted with: the look of the workbench without
-// its background image, made anew only when the theme or the editor's font changed.
+// its background image, made anew only when the theme or a font changed.
 func (a *App) pluginWindowLook() func() *pluginwindow.Look {
 	var (
 		mu       sync.Mutex
 		snapshot *appearance.Snapshot
 		dark     bool
 		font     *pluginview.ProcessFont
+		own      *pluginview.ProcessInterfaceFont
 		look     *pluginwindow.Look
 	)
 	return func() *pluginwindow.Look {
@@ -55,15 +56,15 @@ func (a *App) pluginWindowLook() func() *pluginwindow.Look {
 		defer mu.Unlock()
 		nextDark := a.shared.dark.Load()
 		next := a.themes.published.Load().Look(nextDark)
-		nextFont := a.shared.editorFont.Load()
-		if look != nil && next == snapshot && nextDark == dark && nextFont == font {
+		nextFont, nextOwn := a.shared.editorFont.Load(), pluginInterfaceFont.Load()
+		if look != nil && next == snapshot && nextDark == dark && nextFont == font && nextOwn == own {
 			return look
 		}
 		theme, colors := nativeLook(nextDark)
 		if next != nil {
 			theme, colors = applyThemeSnapshot(theme, colors, next)
 		}
-		snapshot, dark, font = next, nextDark, nextFont
+		snapshot, dark, font, own = next, nextDark, nextFont, nextOwn
 		look = &pluginwindow.Look{
 			Theme: theme, Palette: viewPalette(theme, colors), Background: colors.Editor, TitleBar: colors.Chrome,
 			Plugin: a.processTheme(next),

@@ -40,8 +40,9 @@ type panel struct {
 	locale  string
 	dark    bool
 	hidden  bool
+	restart bool
 	*headless.Session
-	native   *Session
+	native   OpenedView
 	requests chan requestProbe
 	wake     chan struct{}
 }
@@ -119,7 +120,12 @@ func newSurface(t *testing.T, locale string, dark bool, title string) *panel {
 		}
 	}
 	var err error
-	p.native, err = Open(context.Background(), o)
+	if os.Getenv("GITHUB_PANEL_ISOLATED") == "1" {
+		o.Execution.Mode = Isolated
+		o.Execution.Executable, err = os.Executable()
+		check(t, err)
+	}
+	p.native, err = OpenView(t.Context(), o)
 	check(t, err)
 	t.Cleanup(func() {
 		if err := p.native.Close(); err != nil {
@@ -144,6 +150,11 @@ func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
 		}
 		view := func() {
 			if err := p.native.View(); err != nil {
+				var restarted *RestartedError
+				if p.restart && errors.As(err, &restarted) {
+					p.restart = false
+					return
+				}
 				t.Error(err, capi.LastError())
 			}
 		}
@@ -212,6 +223,26 @@ func (p *panel) answer(t *testing.T, r requestProbe, data, want string) {
 		}
 	}
 wait:
+	// A helper can issue the next request without changing its loading page.
+	// Drive frames until that request or the expected visible result arrives.
+	if os.Getenv("GITHUB_PANEL_ISOLATED") == "1" {
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(3 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-deadline.C:
+				t.Fatalf("waiting for %s response -> %q: %q", r.name, want, p.Texts())
+			case <-tick.C:
+				check(t, p.Frame())
+				check(t, capi.LastError())
+				if want != "" && slices.Contains(p.Texts(), want) || want == "" && (len(p.requests) > 0 || !slices.Contains(p.Texts(), "Loading…")) {
+					return
+				}
+			}
+		}
+	}
 	deadline := time.After(5 * time.Second)
 	for {
 		select {

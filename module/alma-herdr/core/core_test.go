@@ -2,7 +2,6 @@ package core
 
 import (
 	"testing"
-	"time"
 )
 
 func TestAgentKinds(t *testing.T) {
@@ -102,24 +101,8 @@ func TestStatusOrderingAndSessionHelpers(t *testing.T) {
 	}
 }
 
-func TestStepSummarizationAndTodos(t *testing.T) {
-	t0 := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
-	items := []ChatItem{
-		{ID: "1", Kind: ItemThinking, Text: "Inspecting layout", Time: t0},
-		{ID: "2", Kind: ItemTool, Time: t0.Add(2 * time.Second), Tool: &ToolCall{ID: "tc1", Name: "Read", Done: true, StartedAt: t0.Add(2 * time.Second)}},
-		{ID: "3", Kind: ItemTool, Time: t0.Add(5 * time.Second), Tool: &ToolCall{ID: "tc2", Name: "Grep", Done: true, FinishedAt: t0.Add(4 * time.Minute)}},
-	}
-	group := BuildStepGroup(items)
-	if group.Summary != "Read 1 file, searched once" {
-		t.Errorf("Summary = %q, want %q", group.Summary, "Read 1 file, searched once")
-	}
-	if FormatStepDuration(group.Duration) != "4m 00s" {
-		t.Errorf("Duration = %q, want 4m 00s", FormatStepDuration(group.Duration))
-	}
-	if group.Running || group.HasError {
-		t.Errorf("expected done non-error group, got running=%v err=%v", group.Running, group.HasError)
-	}
-
+func TestTodosOfItems(t *testing.T) {
+	items := []ChatItem{{ID: "1", Kind: ItemThinking, Text: "Inspecting layout"}}
 	todoItem := ChatItem{
 		ID:   "4",
 		Kind: ItemTool,

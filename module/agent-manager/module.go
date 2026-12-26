@@ -36,8 +36,12 @@ type module struct {
 	kernel       *agents.Client
 	aiClient     ai.Kernel
 	providerKeys *credentials.ProviderKeyStore
+	settings     *agentSettings // nil for an install without a desktop profile
+	streams      generationStreams
+	libraryReady bool // guarded by configuring
 	// state is the plugin's own directory, home the user's.
 	state, home string
+	mcp         *mcpSessionServer
 
 	// configuring is held while the agents are configured; configured says they were.
 	configuring sync.Mutex
@@ -66,6 +70,7 @@ type module struct {
 
 // pluginSet is what one configuration found.
 type pluginSet struct {
+	managed map[string]*cliContract
 	catalog []agents.CatalogAgent
 	shown   []aiwindow.Agent
 	// icons are the agents' own, by agent key.
@@ -77,11 +82,20 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	if err != nil {
 		return nil, err
 	}
+	settings, err := desktopSettings(state)
+	if err != nil {
+		return nil, err
+	}
+	var keyStorage string
+	if settings != nil {
+		keyStorage = settings.KeyStorage
+	}
 	client := core.NewClient()
 	m := &module{
 		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
 		aiClient:     ai.NewClient(client),
-		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, "provider-keys.json"), nil, ""),
+		settings:     settings,
+		providerKeys: credentials.NewProviderKeyStore(filepath.Join(state, managerKeys), nil, keyStorage),
 		state:        state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
@@ -151,13 +165,17 @@ func (m *module) configure(again bool) error {
 	if err != nil {
 		return err
 	}
+	managed := map[string]*cliContract{}
 	var plugins []agents.ConfiguredPlugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer)
+		plugin, err := readAdapter(peer, m.settings)
 		m.failed("agent_plugin", err)
 		if plugin.configured.Manifest == nil {
 			continue
+		}
+		if plugin.cli != nil {
+			managed[peer.PluginID] = plugin.cli
 		}
 		plugins = append(plugins, plugin.configured)
 		for key, icon := range plugin.icons {
@@ -171,7 +189,7 @@ func (m *module) configure(again bool) error {
 	for _, rejected := range configured.Rejected {
 		m.failedWith("agent_plugin", rejected.Code)
 	}
-	set := &pluginSet{catalog: configured.Agents, icons: icons}
+	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
 	for _, agent := range configured.Agents {
 		set.shown = append(set.shown, shownAgent(agent, icons[agent.Key()]))
 	}

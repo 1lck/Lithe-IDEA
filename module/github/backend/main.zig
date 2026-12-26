@@ -56,6 +56,7 @@ const Job = struct {
     secret: [2048]u8 = @splat(0),
     secret_len: usize = 0,
     account_change: bool = false,
+    previous_login: ?Str = null,
     host_line: i64 = 1,
     query: gh.Query = undefined,
     child: ?Child = null,
@@ -107,6 +108,21 @@ const Session = struct {
         s.sequence += 1;
         j.host_id = s.sequence;
         try rpc.send(.{ .jsonrpc = "2.0", .id = s.sequence, .method = method, .params = params });
+    }
+    // No workspace, credentials or view state in an invalidation. The host may
+    // coalesce events or decline the method; never retry a completed mutation.
+    // Use the same monotonic ID space as ask, but no pending job: its reply
+    // cannot complete a different operation and is discarded by the RPC loop.
+    fn invalidate(s: *Session, topic: Str) !void {
+        s.sequence += 1;
+        try rpc.send(.{ .jsonrpc = "2.0", .id = s.sequence, .method = "lithe/host/views/notify", .params = .{ .topic = topic } });
+    }
+    fn identity(s: *Session, j: *Job, login: Str) !void {
+        // Initial loads and notification-triggered rechecks omit previousLogin.
+        if (j.previous_login) |old| {
+            if (!std.ascii.eqlIgnoreCase(old, login)) try s.invalidate("account");
+        }
+        return finish(j, .{ .login = login });
     }
     fn finish(j: *Job, result: anytype) !void {
         try rpc.send(.{ .jsonrpc = "2.0", .id = j.id, .result = result });
@@ -173,7 +189,8 @@ const Session = struct {
             return;
         }
         if (status.integer == 401 and !j.account_change) {
-            if (j.query.mode == .account) return finish(j, .{ .login = "" });
+            if (j.query.mode == .account) return s.identity(j, "");
+            try s.invalidate("account");
             return finish(j, .{ .signedOut = true });
         }
         if (std.mem.indexOf(u8, body.string, j.secret[0..j.secret_len]) != null) return error.Response;
@@ -185,7 +202,7 @@ const Session = struct {
                 j.host_op = .save;
                 return s.ask(j, device.credentials ++ "set", .{ .key = device.key, .secret = j.secret[0..j.secret_len] });
             }
-            if (j.query.logout_user.len == 0) return finish(j, .{ .login = login });
+            if (j.query.logout_user.len == 0) return s.identity(j, login);
             if (!std.ascii.eqlIgnoreCase(login, j.query.logout_user)) return error.Auth;
             j.host_op = .remove;
             return s.ask(j, device.credentials ++ "delete", .{ .key = device.key });
@@ -211,14 +228,18 @@ const Session = struct {
             switch (j.host_op) {
                 .get_secret => {
                     if (reply == .null) {
-                        if (j.query.mode == .account) return finish(j, .{ .login = "" });
+                        if (j.query.mode == .account) return s.identity(j, "");
+                        try s.invalidate("account");
                         return finish(j, .{ .signedOut = true });
                     }
                     try j.setSecret(text(get(reply, "secret")));
                     return s.api(j);
                 },
                 .start, .poll, .api => return s.networkReply(j, reply),
-                .save, .remove => if (reply != .null) return error.Response,
+                .save, .remove => {
+                    if (reply != .null) return error.Response;
+                    try s.invalidate("account");
+                },
                 else => {},
             }
             if (j.host_op == .open_file_ctx) {
@@ -354,6 +375,7 @@ const Session = struct {
         if (mode == .repos) {
             const started = sys.millis();
             const result = gh.repos(arena.allocator(), get(p, "params")) catch |e| return rpc.failure(id, func, op, sys.millis() - started, e, s.zh);
+            if (!eq(text(get(get(p, "params"), "action")), "get")) try s.invalidate("preferences");
             return rpc.send(.{ .jsonrpc = "2.0", .id = id, .result = result });
         }
         const j = for (&s.jobs) |*slot| {
@@ -438,6 +460,10 @@ const Session = struct {
         }
         j.query = gh.Query.parse(get(p, "params"), mode) catch |e| return s.fail(j, e);
         j.query.zh = s.zh;
+        if (mode == .account and eq(action, "status")) {
+            const previous = get(get(p, "params"), "previousLogin");
+            if (previous == .string and previous.string.len <= 39) j.previous_login = previous.string;
+        }
         if (mode == .account and eq(action, "wait")) {
             if (s.challenge.len == 0 or s.challenge_generation != gen.integer or
                 !eq(text(get(j.context, "contextID")), s.challenge_context[0..s.challenge_context_len]) or

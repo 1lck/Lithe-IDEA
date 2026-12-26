@@ -147,10 +147,11 @@ type window struct {
 	changelog changelogState
 	// overview is the plugin introduction the detail showed last (marketplace_view.go).
 	overview overviewText
-	// pluginMenuOpen says the plugin page's gear menu is open, and repositoriesOpen the
-	// window that manages the plugin repositories.
-	pluginMenuOpen   bool
-	repositoriesOpen bool
+	// pluginMenuOpen says the plugin page's gear menu is open, repositoriesOpen the window that
+	// manages plugin repositories, and nativeExecutionOpen the global native run mode dialog.
+	pluginMenuOpen      bool
+	repositoriesOpen    bool
+	nativeExecutionOpen bool
 	// marketSplit is the plugin list's divider. marketPreferred is the width the user chose,
 	// which a narrow window clamps only for as long as it is narrow, marketApplied the width
 	// the last paint gave the divider (a different Pos means the user moved it since) and
@@ -203,8 +204,6 @@ type window struct {
 	// places checked on it and the unsaved look being set up for them (fonts_view.go).
 	fonts    fontListState
 	fontEdit fontEditState
-	// generation is the Generation page's state (ai_generation.go).
-	generation *aiGeneration
 	// stopTimeField is the Process Termination page's stop time field; stopTimeEditing says
 	// the user typed in it since the stored time was last shown.
 	stopTimeField   ui.Field
@@ -352,7 +351,6 @@ func newWindow(c *Controller, current Values) *window {
 	w.terminal = newTerminalShellState(c.opts.TerminalShells)
 	w.fonts = newFontListState(c.opts.MonospaceFamilies, c.opts.AutomaticTerminalFamily)
 	w.changelog = newChangelogState(c.opts.PluginReleases, func(err error) { reportSettingsError(c.opts, "plugin_releases", err) })
-	w.generation = newAIGeneration(c.opts, func() { w.inv.Invalidate() })
 	w.nav.Node, w.nav.Key, w.nav.RowHeight, w.nav.Indent = w.navNode, w.navKey, rowHeight, levelIndent
 	w.restoreState(current.Window)
 	return w

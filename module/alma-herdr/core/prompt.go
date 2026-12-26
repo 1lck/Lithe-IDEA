@@ -158,6 +158,8 @@ type PromptAnswer struct {
 	FreeText    string `json:"free_text,omitempty"`
 	Cancel      bool   `json:"cancel,omitempty"`
 	SubmitOnly  bool   `json:"submit_only,omitempty"`
+	Turn        string `json:"turn,omitempty"`   // "left" or "right": changes the value of the option
+	Reveal      int    `json:"reveal,omitempty"` // moves the cursor so many rows past the list, or above it, to scroll it
 }
 
 // StatusLine captures live working status, spinner, and footer telemetry parsed from a CLI screen.

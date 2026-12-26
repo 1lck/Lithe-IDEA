@@ -182,31 +182,44 @@ func TestTerminalProviderInstalledToBinding(t *testing.T) {
 func TestTerminalProviderRejectsIncompatibleViva(t *testing.T) {
 	const id = "org.example.incompatible"
 	image := terminalImage(t, id, "-DOLD_BUILD")
-	for _, bundled := range []bool{true, false} {
-		t.Run(map[bool]string{false: "community", true: "bundled"}[bundled], func(t *testing.T) {
-			s := openBundleService(t, t.TempDir())
-			installTerminal(t, s, id, image, bundled)
-			o := terminalOptions()
-			before := nativeplugin.Stats()
-			if !bundled {
-				if _, load, err := s.OpenTerminalProvider(t.Context(), o); load != nil || !errors.Is(err, ErrNativeConsent) || nativeplugin.Stats() != before {
-					t.Fatalf("inspected a library without load consent: %v", err)
+	for _, mode := range []core.NativeExecutionMode{core.NativeExecutionAuto, core.NativeExecutionInProcess} {
+		for _, bundled := range []bool{true, false} {
+			t.Run(string(mode)+"/"+map[bool]string{false: "community", true: "bundled"}[bundled], func(t *testing.T) {
+				s := openBundleService(t, t.TempDir())
+				if err := s.SetDefaultNativeExecution(mode); err != nil {
+					t.Fatal(err)
 				}
-				o.Explicit = &core.TerminalProviderPreference{PluginID: id, ProviderID: id + ".main"}
-				o.Consent = func(NativeSource) NativeConsent { return NativeAlways }
-			}
-			result, load, err := s.OpenTerminalProvider(t.Context(), o)
-			if result.Selected == nil || load != nil || !errors.Is(err, nativeplugin.ErrTerminalViva) || nativeplugin.Stats().Checks != before.Checks+1 {
-				t.Fatalf("expected preflight after selection and digest verification: %+v %v", result, err)
-			}
-			checkTerminalLog(t, id, "plugins.operation.failed", "host.initializeFailed")
-			if !bundled {
-				o.Explicit, o.Consent = nil, nil
-				if _, load, err := s.OpenTerminalProvider(t.Context(), o); load != nil || !errors.Is(err, ErrNativeConsent) {
-					t.Fatalf("remembered consent after failed preflight: %v", err)
+				installTerminal(t, s, id, image, bundled)
+				o := terminalOptions()
+				before := nativeplugin.Stats()
+				if !bundled {
+					if _, load, err := s.OpenTerminalProvider(t.Context(), o); load != nil || !errors.Is(err, ErrNativeConsent) || nativeplugin.Stats() != before {
+						t.Fatalf("inspected a library without load consent: %v", err)
+					}
+					o.Explicit = &core.TerminalProviderPreference{PluginID: id, ProviderID: id + ".main"}
+					o.Consent = func(NativeSource) NativeConsent { return NativeAlways }
 				}
-			}
-		})
+				result, load, err := s.OpenTerminalProvider(t.Context(), o)
+				if result.Selected == nil || load != nil || !errors.Is(err, nativeplugin.ErrTerminalViva) {
+					t.Fatalf("expected incompatible Viva after selection: %+v %v", result, err)
+				}
+				after := nativeplugin.Stats()
+				if mode == core.NativeExecutionInProcess {
+					if after.Checks != before.Checks+1 {
+						t.Fatalf("missing in-process digest check: before %+v, after %+v", before, after)
+					}
+				} else if after != before {
+					t.Fatalf("isolated preflight touched the host loader: before %+v, after %+v", before, after)
+				}
+				checkTerminalLog(t, id, "plugins.operation.failed", "host.initializeFailed")
+				if !bundled {
+					o.Explicit, o.Consent = nil, nil
+					if _, load, err := s.OpenTerminalProvider(t.Context(), o); load != nil || !errors.Is(err, ErrNativeConsent) {
+						t.Fatalf("remembered consent after failed preflight: %v", err)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -303,6 +316,22 @@ func TestTerminalProviderBindingFailureAndCancellation(t *testing.T) {
 	s := openBundleService(t, t.TempDir())
 	installTerminal(t, s, id, image, true)
 	o := terminalOptions()
+	// The isolated helper binds before open returns; a failed bind never reaches Mount.
+	before := nativeplugin.Stats()
+	result, failed, openErr := s.OpenTerminalProvider(t.Context(), o)
+	var call *nativeplugin.TerminalCallError
+	if result.Selected == nil || failed != nil || !errors.As(openErr, &call) || call.Operation != "bind" || call.Status != nativeplugin.TerminalFailed {
+		t.Fatalf("expected isolated bind failure during open: %+v, %v", result, openErr)
+	}
+	if nativeplugin.Stats() != before {
+		t.Fatal("failed helper bind touched the host loader")
+	}
+	checkTerminalLog(t, id, "plugins.operation.failed", "host.initializeFailed")
+
+	// Only the in-process path defers binding until Mount.
+	if err := s.SetDefaultNativeExecution(core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
 	for _, retire := range []bool{true, false} {
 		ctx, cancel := context.WithCancel(t.Context())
 		_, load, err := s.OpenTerminalProvider(ctx, o)
@@ -329,8 +358,9 @@ func TestTerminalProviderBindingFailureAndCancellation(t *testing.T) {
 }
 
 // A terminal's tabs, its settings page and a tool window that uses the same library get one
-// answer: with the trial on none of them maps it into this process, and the tool window, which
-// cannot run elsewhere yet, is refused instead.
+// answer: automatically none of them maps it into this process (terminals isolate by default),
+// and a tool window on a host that cannot isolate it is refused instead; with a global in-process
+// default all of them run in process.
 func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
 	const id = "org.example.shared"
 	image := terminalImage(t, id)
@@ -344,9 +374,12 @@ func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
 	panel := f.source
 	panel.Surface = "toolWindow:" + id + ".panel"
 	for _, isolated := range []bool{true, false} { // isolated first, while nothing has mapped the library
-		s.nativeTrial = nil
+		defaultMode := core.NativeExecutionInProcess
 		if isolated {
-			s.nativeTrial = []string{"terminalProvider"}
+			defaultMode = core.NativeExecutionAuto
+		}
+		if err := s.SetDefaultNativeExecution(defaultMode); err != nil {
+			t.Fatal(err)
 		}
 		before := nativeplugin.Stats()
 		_, load, err := s.OpenTerminalProvider(t.Context(), terminalOptions())
@@ -385,26 +418,29 @@ func TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided(t *testing.T) {
 	}
 }
 
-// The user's choice for a plugin wins over what automatic means, in both directions, and lasts
-// until the plugin is uninstalled. While it cannot be read, nothing runs: the user may have
-// isolated the plugin.
+// The user's choice for a plugin wins over the global default and automatic rule, in both
+// directions, and lasts until the plugin is uninstalled. While it cannot be read, nothing runs:
+// the user may have isolated the plugin.
 func TestUserChoosesWhereATerminalLibraryRuns(t *testing.T) {
 	const id = "org.example.chosen"
 	s := openBundleService(t, t.TempDir())
 	installTerminal(t, s, id, terminalImage(t, id), true)
-	trial := []string{"terminalProvider"}
 	for _, tc := range []struct {
+		defaultMode        core.NativeExecutionMode
 		choice             core.NativeExecutionMode
-		trial              []string
 		automatic, applies core.NativeExecutionMode
 	}{
-		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated},
-		{core.NativeExecutionInProcess, trial, core.NativeExecutionIsolated, core.NativeExecutionInProcess},
-		{core.NativeExecutionAuto, trial, core.NativeExecutionIsolated, core.NativeExecutionIsolated},
-		{core.NativeExecutionAuto, nil, core.NativeExecutionInProcess, core.NativeExecutionInProcess},
-		{core.NativeExecutionIsolated, nil, core.NativeExecutionInProcess, core.NativeExecutionIsolated}, // uninstalled with it
+		{core.NativeExecutionAuto, core.NativeExecutionAuto, core.NativeExecutionIsolated, core.NativeExecutionIsolated},
+		{core.NativeExecutionAuto, core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionInProcess},
+		{core.NativeExecutionInProcess, core.NativeExecutionAuto, core.NativeExecutionInProcess, core.NativeExecutionInProcess},
+		{core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionInProcess, core.NativeExecutionIsolated},
+		{core.NativeExecutionIsolated, core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionInProcess},
+		{core.NativeExecutionIsolated, core.NativeExecutionAuto, core.NativeExecutionIsolated, core.NativeExecutionIsolated},
+		{core.NativeExecutionInProcess, core.NativeExecutionIsolated, core.NativeExecutionInProcess, core.NativeExecutionIsolated}, // uninstalled with it
 	} {
-		s.nativeTrial = tc.trial
+		if err := s.SetDefaultNativeExecution(tc.defaultMode); err != nil {
+			t.Fatal(err)
+		}
 		if err := s.SetNativeExecution(id, tc.choice); err != nil {
 			t.Fatal(err)
 		}
@@ -503,7 +539,12 @@ func TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess(t *testing.T) {
 			t.Errorf("%s: the page shows %+v, %v", when, shown[id], err)
 		}
 	}
-	// Out first, while nothing has mapped the library.
+	// Out first, while nothing has mapped the library. Global in-process default keeps the
+	// non-isolable tool window eligible to run in process once resumed, while repeated crashes
+	// still keep it out of Lithe's process.
+	if err := s.SetDefaultNativeExecution(core.NativeExecutionInProcess); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetNativeExecution(id, core.NativeExecutionInProcess); err != nil {
 		t.Fatal(err)
 	}
@@ -560,8 +601,10 @@ func TestEnabledTerminalProvidersAndSettingsOpen(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	for _, trial := range [][]string{nil, {"terminalProvider"}} {
-		s.nativeTrial = trial
+	for _, defaultMode := range []core.NativeExecutionMode{core.NativeExecutionInProcess, core.NativeExecutionAuto} {
+		if err := s.SetDefaultNativeExecution(defaultMode); err != nil {
+			t.Fatal(err)
+		}
 		var gotPatch string
 		settings, err := s.OpenTerminalSettings(ctx, id, id+".main", func(patch json.RawMessage) nativeplugin.TerminalStatus {
 			gotPatch = string(patch)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 
@@ -17,10 +18,23 @@ import (
 )
 
 func main() {
+	if os.Getenv(leaseVariable) == "1" {
+		// Core owns the session lifetime, not the plugin's CLI.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	state := flag.String("state", "", "directory for everything the plugin keeps")
+	mcpMode := flag.Bool("mcp", false, "run the MCP stdio server for local agent session search")
+	flag.Parse()
+	if *mcpMode {
+		if err := runMCPStdio(*state, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "agent-manager:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	// The windows' thread is the first one, which the system's text and image services want.
 	runtime.LockOSThread()
-	state := flag.String("state", "", "directory for everything the plugin keeps")
-	flag.Parse()
 	if err := run(*state); err != nil {
 		fmt.Fprintln(os.Stderr, "agent-manager:", err)
 		os.Exit(1)
@@ -44,18 +58,25 @@ func run(state string) error {
 	if err := errors.Join(
 		backend.Function(openFunction, m.openWindow),
 		backend.Function(conversationsFunction, m.openConversations),
-		backend.Function(generateFunction, m.generateText),
+		m.registerGeneration(),
 		backend.Function(commitGenerateFunction, m.generateCommitMessage),
 	); err != nil {
 		return err
 	}
 	backend.OnContextsChanged(m.contextsChanged)
 	backend.OnChannelPeersChanged(m.peersChanged)
+	if m.settings.maySearch() {
+		m.failed("mcp_sessions", m.startMCP())
+	}
 	go m.work()
 	if refresh != nil {
 		go func() { m.failed("login_environment", refresh()) }()
 	}
 	// Lithe ends the process with the protocol, whatever the windows are doing.
-	go func() { os.Exit(backend.Listen()) }()
+	go func() {
+		code := backend.Listen()
+		m.closeMCP()
+		os.Exit(code)
+	}()
 	return guest.Run(func(*app.Application) error { return nil })
 }

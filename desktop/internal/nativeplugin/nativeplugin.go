@@ -30,11 +30,13 @@ type Options struct {
 
 // Session owns one Viva instance, not the process-lifetime library mapping.
 type Session struct {
-	mu     sync.Mutex
-	module module
-	bridge *bridge
-	slot   *capi.Instance
-	closed bool
+	mu      sync.Mutex
+	module  module
+	bridge  *bridge
+	wake    func()
+	notices notifyQueue
+	slot    *capi.Instance
+	closed  bool
 }
 
 // OpenedView is one view of a plugin, wherever its library runs. After the first View only
@@ -44,6 +46,9 @@ type OpenedView interface {
 	// error is the end of the view.
 	View() error
 	Find() bool
+	// Notify queues a backend notification for delivery on the UI thread before the next
+	// draw. It reports false when closed or when the library exports no lithe_native_notify.
+	Notify(topic string, payload []byte) bool
 	Close() error
 }
 
@@ -83,7 +88,8 @@ func Open(ctx context.Context, o Options) (*Session, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Session{module: m, bridge: newBridge(ctx, o, m.multi)}, nil
+	b := newBridge(ctx, o, m.multi)
+	return &Session{module: m, bridge: b, wake: b.wake}, nil
 }
 
 var errSessionClosed = errors.New("nativeplugin: session closed")
@@ -152,6 +158,14 @@ func (s *Session) View() error {
 		b.complete(s.slot.InstancePointer(), reply)
 		s.slot.Invalidate()
 	}
+	if s.module.notify != 0 {
+		if notices := s.notices.drain(); len(notices) != 0 {
+			for _, n := range notices {
+				deliverNotify(s.module.notify, s.slot.InstancePointer(), n)
+			}
+			s.slot.Invalidate()
+		}
+	}
 	s.slot.View()
 	if !s.slot.Active() {
 		return errors.Join(viewStep("draw failed"), s.closeLocked())
@@ -187,6 +201,19 @@ func (s *Session) Find() bool {
 	return find(s.slot.InstancePointer()) == 0
 }
 
+// Notify queues a backend notification for delivery before the next draw. It
+// is safe to call from backend goroutines without blocking on UI frames.
+func (s *Session) Notify(topic string, payload []byte) bool {
+	if s.module.notify == 0 {
+		return false
+	}
+	accepted, wake := s.notices.push(topic, payload)
+	if wake && s.wake != nil {
+		s.wake()
+	}
+	return accepted
+}
+
 // Close retires the bridge before stopping the plugin. Call on the UI thread
 // after mounting; an unmounted session can be discarded on any thread.
 func (s *Session) Close() error {
@@ -198,6 +225,7 @@ func (s *Session) Close() error {
 func (s *Session) closeLocked() error {
 	if !s.closed {
 		s.closed = true
+		s.notices.close()
 		s.bridge.retire()
 		s.bridge = nil
 	}

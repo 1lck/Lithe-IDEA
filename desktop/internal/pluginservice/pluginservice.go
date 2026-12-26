@@ -195,8 +195,7 @@ type Service struct {
 	// now overrides the wall clock for deterministic retention tests.
 	now func() time.Time
 	// kernel reads what only Core can validate, such as a plugin's grammar.
-	kernel      Kernel
-	nativeTrial []string
+	kernel Kernel
 	// nativeIsolable is nativeplugin.IsolableSurfaces unless a test needs a host that can do less.
 	nativeIsolable []string
 	preferences    *store.Store
@@ -278,7 +277,6 @@ func open(kernel Kernel, preferences *store.Store, root string, first bool) (*Se
 		HostServices:        hostServices,
 		Credentials:         credentials.Default(),
 		kernel:              kernel,
-		nativeTrial:         nativeTrial(),
 		nativeIsolable:      nativeplugin.IsolableSurfaces(),
 		preferences:         preferences,
 		resources:           newHostResources(),

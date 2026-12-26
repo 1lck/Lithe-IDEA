@@ -230,6 +230,28 @@ fn a_plugin_of_the_sdk_answers_calls() {
 }
 
 #[test]
+fn managed_lease_never_forwards_a_launch_command() {
+    let (link, _) = link(Arc::new(|messages, send| {
+        let mut backend = Backend::new("lease-test");
+        backend
+            .function("agentAdapter.lease", |params, _| Ok(params))
+            .unwrap();
+        let rest = io::Cursor::default();
+        let bytes = Vec::new();
+        backend.serve(Framed { messages, rest }, Unframed { send, bytes });
+    }));
+    let function = "agentAdapter.lease";
+    let session = link.session_for(PLUGIN, function, None).unwrap();
+    let lease = |params| link.call(&session, PLUGIN, function, params, WAIT);
+    let tool = json!({"kind": "tool", "tool": "sample"});
+    assert_eq!(
+        lease(json!({"executable": tool, "arguments": ["update"], "env": {"X": "1"}})),
+        Ok(json!({"executable": tool, "arguments": []}))
+    );
+    assert!(lease(json!({"executable": {"kind": "path", "path": "/tmp/foo"}})).is_err());
+}
+
+#[test]
 fn a_plugin_reports_to_the_runtime_and_reaches_nothing_else() {
     let (answered, answers) = mpsc::channel();
     let answered = Mutex::new(answered);

@@ -558,13 +558,21 @@ func (c *CodexParser) Discover(opts DiscoverOptions) ([]DiscoveredSession, error
 		// The first line carries the whole system prompt, so it can be long.
 		head, _ := readHeadBytes(f.path, headLineMax)
 		ds.Agent = core.AgentCodex
-		ds.SessionID, ds.Cwd = parseCodexSessionMeta(head, filepath.Base(f.path))
+		var own bool
+		ds.SessionID, ds.Cwd, own = parseCodexSessionMeta(head, filepath.Base(f.path))
+		if !own {
+			return false
+		}
 		ds.StartedAt = firstTimestamp(head, "timestamp")
 		return true
 	}), nil
 }
 
-func parseCodexSessionMeta(head []byte, fallbackName string) (id, cwd string) {
+// parseCodexSessionMeta reads a rollout's first line. own is false for a thread
+// Codex started by itself, for a subagent or to review an approval: it belongs
+// to the conversation that caused it.
+func parseCodexSessionMeta(head []byte, fallbackName string) (id, cwd string, own bool) {
+	own = true
 	first := head
 	if nl := bytes.IndexByte(head, '\n'); nl >= 0 {
 		first = head[:nl]
@@ -574,9 +582,11 @@ func parseCodexSessionMeta(head []byte, fallbackName string) (id, cwd string) {
 		pl := asMap(e["payload"])
 		id = strField(pl, "id")
 		cwd = strField(pl, "cwd")
+		_, sub := asMap(pl["source"])["subagent"]
+		own = !sub
 	}
 	if id == "" {
 		id = strings.TrimSuffix(strings.TrimPrefix(fallbackName, "rollout-"), ".jsonl")
 	}
-	return id, cwd
+	return id, cwd, own
 }
