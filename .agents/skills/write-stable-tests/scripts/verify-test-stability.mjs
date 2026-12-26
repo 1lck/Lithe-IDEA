@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Static gate for blocking or unsafe synchronization primitives in Rust and
-// desktop Go test code.
+// desktop and bundled module Go test code.
 //
 // The gate is a ratchet: it fails only when a change introduces a disallowed
 // pattern that did not exist before. A pattern counts as pre-existing when the
@@ -61,11 +61,11 @@ function normalizePath(filePath) {
   return filePath.split(path.sep).join("/").replace(/^\.\//, "");
 }
 
-// Active static rules cover Rust test regions and desktop Go test files.
+// Active static rules cover Rust test regions and the Go test files of desktop/ and module/.
 export function classifySource(filePath) {
   const normalized = normalizePath(filePath);
   if (normalized.endsWith(".rs")) return "rust";
-  if (normalized.startsWith("desktop/") && normalized.endsWith("_test.go")) return "go";
+  if (/^(desktop|module)\//.test(normalized) && normalized.endsWith("_test.go")) return "go";
   return null;
 }
 
@@ -306,7 +306,7 @@ function isAllowed(reason) {
   return reason !== null && reason.length >= MINIMUM_REASON_LENGTH;
 }
 
-// Scans Rust test regions or desktop Go test files. `selectedLineNumbers`
+// Scans Rust test regions or Go test files. `selectedLineNumbers`
 // restricts matches to changed lines. `platform` remains a compatible call
 // argument, and shared sources use the same cross-platform rules.
 export function scanFile(filePath, content, selectedLineNumbers = null, platform = "all") {
@@ -503,7 +503,7 @@ export function runWithCoverage(options) {
     }
     // Go's data-only samples may contain #[test] for syntax highlighting. Keep
     // scanning their patterns, but do not count them as executable Rust tests.
-    if (normalized.startsWith("desktop/") && normalized.split("/").includes("testdata")) return;
+    if (/^(desktop|module)\//.test(normalized) && normalized.split("/").includes("testdata")) return;
     // Production-only Rust files do not prove that a test region was checked.
     if (rustTestLineMask(content.split(/\r?\n/), file).some(Boolean)) coverage.rustFiles.push(normalized);
   };
@@ -544,7 +544,7 @@ export function runWithCoverage(options) {
   ];
   diffArguments.push(baseRevision);
   if (headRevision !== null) diffArguments.push(headRevision);
-  diffArguments.push("--", ":(glob)**/*.rs", ":(glob)desktop/**/*_test.go");
+  diffArguments.push("--", ":(glob)**/*.rs", ":(glob)desktop/**/*_test.go", ":(glob)module/**/*_test.go");
   const { added, basePaths } = parseDiff(git(root, ...diffArguments));
 
   if (headRevision === null) {
@@ -596,7 +596,7 @@ function main() {
         "the committed --head revision (default HEAD) with --base. Blocking patterns",
         "that already existed in the base revision under the same rule, enclosing",
         "test and statement text are treated as moved code and are not reported.",
-        "--all scans Rust test regions and desktop Go tests in the whole tree.",
+        "--all scans Rust test regions and the Go tests of desktop/ and module/ in the whole tree.",
         "--platform labels the invocation; shared sources use the same classification.",
       ].join("\n"),
     );
@@ -611,10 +611,10 @@ function main() {
   const totalChecked = coverage.rustFiles.length + coverage.goFiles.length;
   if (violations.length === 0) {
     if (totalChecked === 0) {
-      console.log(`Test stability static scan N/A: no applicable Rust or desktop Go test files (${scope}, ${options.platform}).`);
+      console.log(`Test stability static scan N/A: no applicable Rust or Go test files (${scope}, ${options.platform}).`);
     } else {
       const parts = [];
-      if (coverage.goFiles.length > 0) parts.push(`${coverage.goFiles.length} desktop Go test file(s)`);
+      if (coverage.goFiles.length > 0) parts.push(`${coverage.goFiles.length} Go test file(s)`);
       if (coverage.rustFiles.length > 0) parts.push(`${coverage.rustFiles.length} Rust source file(s)`);
       console.log(`Test stability static check passed for ${parts.join(" and ")} (${scope}, ${options.platform}).`);
     }

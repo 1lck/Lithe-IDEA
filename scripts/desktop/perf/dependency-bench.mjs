@@ -14,6 +14,7 @@ const read = file => readFileSync(file, 'utf8');
 const shaPattern = /^[0-9a-f]{40}$/;
 const suites = ['editor', 'workbench'];
 export const terminal = 'module/terminal-motty';
+const agentManager = 'module/agent-manager';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, timeout: 30000, encoding: 'utf8' });
 
 export function dependencyChanged(paths) {
@@ -87,7 +88,9 @@ export function commands(out, platform = process.platform, only = null) {
     bench('special', 'workbench'),
     bench('encoding', 'workbench', '--large-bytes', '64MiB', '--benchtime', '1x'),
     packages('modules', [], './internal/editorview', './internal/logwindow', './internal/core', './internal/editor/textmate',
-      './internal/editor/syntax', './internal/settingswindow', './internal/aiwindow', './internal/nativeplugin'),
+      './internal/editor/syntax', './internal/settingswindow', './internal/nativeplugin'),
+    // Its workspace adds this checkout's desktop packages, which the module's windows are drawn with.
+    { ...packages('agentManager', ['-C', `../${agentManager}`], './internal/aiwindow'), work: `${agentManager}/go.work` },
     packages('terminal', ['-C', `../${terminal}`], './internal/term'),
   ].filter(({ name }) => names(name).length > 0);
   // -exec times the test process, not the compiler, linker or Core build.
@@ -100,12 +103,12 @@ export function commands(out, platform = process.platform, only = null) {
   return [...(only ? [] : [tests]), ...plan, ...history];
 }
 
-export function execute({ root, env }, dir, { name, cmd, args, stdout }) {
+export function execute({ root, env }, dir, { name, cmd, args, stdout, work }) {
   console.log(`Running ${name}`);
   const output = openSync(join(dir, stdout), 'wx');
   const log = openSync(join(dir, `${name}.stderr`), 'wx');
   try {
-    const result = spawnSync(join(root, cmd), args, { cwd: root, env, stdio: ['ignore', output, log] });
+    const result = spawnSync(join(root, cmd), args, { cwd: root, env: work ? { ...env, GOWORK: join(root, work) } : env, stdio: ['ignore', output, log] });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`${name} failed (${result.signal || result.status}); see ${stdout} and ${name}.stderr`);
   } finally {

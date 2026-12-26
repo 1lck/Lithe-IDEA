@@ -4,17 +4,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 mode=${1:-package}
+# Only the dev tag turns on Viva's attribute checks, which the window tests rely on.
 case "$mode" in
     test)
         scripts/library.sh test
-        exec scripts/go.sh test -count=1 ./...
+        exec scripts/go.sh test -tags dev -count=1 ./...
         ;;
     check)
         scripts/library.sh fmt
         scripts/library.sh clippy
-        scripts/go.sh vet ./...
+        scripts/go.sh vet -tags dev ./...
         scripts/library.sh test
-        scripts/go.sh test -count=1 ./...
+        scripts/go.sh test -tags dev -count=1 ./...
         ;;
     package) ;;
     *) echo "usage: plugin.sh [package|test|check]" >&2; exit 2 ;;

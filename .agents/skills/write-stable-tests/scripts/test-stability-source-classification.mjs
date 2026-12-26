@@ -75,7 +75,7 @@ function fixture(t) {
 
 await test("source classification covers Rust and desktop Go tests while ignoring retired paths", { timeout: 5_000 }, () => {
   assert.equal(classifySource("rust/crates/core/src/lib.rs"), "rust");
-  for (const source of ["desktop/search_test.go", "desktop/internal/run/run_windows_test.go", "desktop/internal/run/run_darwin_test.go"]) {
+  for (const source of ["desktop/search_test.go", "desktop/internal/run/run_windows_test.go", "desktop/internal/run/run_darwin_test.go", "module/sample/internal/view/view_test.go"]) {
     assert.equal(classifySource(source), "go");
   }
   for (const source of ["desktop/search.go", "other/sample_test.go", "macos/Tests/Old.swift", "Plugins/mac/Tests/Old.swift", "windows/tauri/src/example.test.ts"]) {
@@ -122,7 +122,7 @@ await test("all platform invocations scan desktop Go test files consistently", {
     });
     const result = f.cli("--all", "--platform", platform);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /passed for 1 desktop Go test file/);
+    assert.match(result.stdout, /passed for 1 Go test file/);
   }
 });
 

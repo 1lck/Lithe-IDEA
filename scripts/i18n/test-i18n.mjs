@@ -661,7 +661,7 @@ test("desktop localization verifier rejects modern Viva UI calls and uncovered U
   ].map(([pkg, importUI, stmt], index) => {
     const uiImport = importUI ? 'import "github.com/vivaui/viva/ui"\n' : "";
     return {
-      relPath: `desktop/internal/${pkg}/case_${index}.go`,
+      relPath: `${pkg === "aiwindow" ? "module/agent-manager" : "desktop"}/internal/${pkg}/case_${index}.go`,
       label: stmt,
       content: `package ${pkg}\n${uiImport}func draw() {\n\t${stmt}\n}\n`,
       pattern: /desktop interface text must use shared\/i18n/,

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 

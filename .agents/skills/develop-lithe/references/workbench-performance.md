@@ -1,10 +1,10 @@
 # 工作台性能基线
 
-修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`desktop/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
+修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`module/agent-manager/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
 
 ## 测什么
 
-基准在 `desktop/internal/workbench/perf_bench_test.go`，通过无头驱动（不打开窗口，直接向窗口发送输入并取回每一帧）和真实的 Rust Core 运行。每个基准是用户的一次操作加上显示结果的那一帧。
+基准在 `desktop/internal/workbench/perf_bench_test.go`，Agent 对话的在 `module/agent-manager/internal/agentchat/stream_bench_test.go`，由同一个脚本运行。它们通过无头驱动（不打开窗口，直接向窗口发送输入并取回每一帧）和真实的 Rust Core 运行。每个基准是用户的一次操作加上显示结果的那一帧。
 
 | 基准 | 一次迭代 | 规模 |
 | --- | --- | --- |

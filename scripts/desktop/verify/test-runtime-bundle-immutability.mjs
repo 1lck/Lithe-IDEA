@@ -17,7 +17,7 @@ function parseInstalledPackageWorkflows(scriptSource) {
   const seen = new Set();
   const byFile = new Map();
   for (const entry of entries) {
-    const match = /^(desktop\/[A-Za-z0-9_./-]+_test\.go):(Test[A-Za-z0-9_]+)$/.exec(entry);
+    const match = /^((?:desktop|module)\/[A-Za-z0-9_./-]+_test\.go):(Test[A-Za-z0-9_]+)$/.exec(entry);
     assert.ok(match, `unexpected installed_package_workflows entry: ${entry}`);
     assert.ok(!seen.has(entry), `duplicate installed_package_workflows entry: ${entry}`);
     seen.add(entry);
@@ -42,7 +42,7 @@ function fixture(t, source = verifyScript) {
   mkdirSync(resolve(root, "scripts/desktop/verify"), { recursive: true });
   writeFileSync(resolve(root, script), source);
   const workflows = parseInstalledPackageWorkflows(source);
-  for (const dir of ["desktop/internal", "desktop/cmd"]) mkdirSync(resolve(root, dir), { recursive: true });
+  for (const dir of ["desktop/internal", "desktop/cmd", "module/agent-manager/internal"]) mkdirSync(resolve(root, dir), { recursive: true });
   writeFileSync(resolve(root, "desktop/cmd/main.go"), "package main\n");
   mkdirSync(resolve(root, "desktop/internal/installedpackage"), { recursive: true });
   writeFileSync(
@@ -76,13 +76,15 @@ function workflowFixture(t) {
 }
 
 test("checks both desktop platforms and fails closed on executable-derived paths", { timeout: 15000 }, (t) => {
-  const f = fixture(t);
-  const initial = f.run();
-  assert.equal(initial.status, 0, initial.stderr);
-  f.write("desktop/internal/resource_windows.go", "package sample\nvar path = os.Executable()\n");
-  const result = f.run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Desktop runtime must locate its installed package only through/);
+  for (const file of ["desktop/internal/resource_windows.go", "module/agent-manager/internal/resource.go"]) {
+    const f = fixture(t);
+    const initial = f.run();
+    assert.equal(initial.status, 0, initial.stderr);
+    f.write(file, "package sample\nvar path = os.Executable()\n");
+    const result = f.run();
+    assert.notEqual(result.status, 0, file);
+    assert.match(result.stderr, /Desktop runtime must locate its installed package only through/);
+  }
 });
 
 test("keeps the installed package locator read-only and required", { timeout: 15000 }, (t) => {

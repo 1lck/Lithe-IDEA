@@ -55,18 +55,18 @@ source.SaveLibrary(ctx, revision, library)
 ## 验证
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -run 'Server' -count=1
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/aiwindow -run 'Server' -count=1
 ```
 
 `TestServerSwitchBringsTheAgentsAlong` 检查关闭与开启时每个 Agent 收到的 `put`、`remove` 和保存的 `pausedAgents`；`TestAFailedServerSwitchTouchesNoAgent` 检查保存失败时不改 Agent；`TestServerDialogEditsEveryField` 检查留空保留值、输入替换值、切换连接方式只保存对应的一类变量。
 
 ## 适用范围
 
-- `desktop/internal/agents/library.go`
-- `desktop/internal/aiwindow/library.go`
-- `desktop/internal/aiwindow/library_view.go`
-- `desktop/internal/aiwindow/library_chips_view.go`
-- `desktop/internal/aiwindow/library_server_fields_test.go`
-- `desktop/internal/aiwindow/library_paste.go`
-- `desktop/internal/aiwindow/library_paste_view.go`
-- `desktop/internal/aiwindow/library_paste_test.go`
+- `module/agent-manager/internal/agents/library.go`
+- `module/agent-manager/internal/aiwindow/library.go`
+- `module/agent-manager/internal/aiwindow/library_view.go`
+- `module/agent-manager/internal/aiwindow/library_chips_view.go`
+- `module/agent-manager/internal/aiwindow/library_server_fields_test.go`
+- `module/agent-manager/internal/aiwindow/library_paste.go`
+- `module/agent-manager/internal/aiwindow/library_paste_view.go`
+- `module/agent-manager/internal/aiwindow/library_paste_test.go`

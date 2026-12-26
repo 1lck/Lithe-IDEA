@@ -33,15 +33,15 @@ AI 管理窗口的读取和修改都用窗口自己的 `context.Background()` �
 ## 验证
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow/ -run 'TestChangesAreTheUsersOwnActions' -count=1
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/aiwindow/ -run 'TestChangesAreTheUsersOwnActions' -count=1
 ```
 
 去掉两个入口里的 `userAction` 后，`./internal/aiwindow/` 有 25 个测试失败（修改被假 Core 以 `agentLibrary.userActionRequired` 拒绝）。
 
 ## 适用范围
 
-- `desktop/internal/aiwindow/model.go`
-- `desktop/internal/aiwindow/library.go`
-- `desktop/internal/aiwindow/providers.go`
-- `desktop/internal/aiwindow/fixture_test.go`
-- `desktop/internal/aiwindow/origin_test.go`
+- `module/agent-manager/internal/aiwindow/model.go`
+- `module/agent-manager/internal/aiwindow/library.go`
+- `module/agent-manager/internal/aiwindow/providers.go`
+- `module/agent-manager/internal/aiwindow/fixture_test.go`
+- `module/agent-manager/internal/aiwindow/origin_test.go`

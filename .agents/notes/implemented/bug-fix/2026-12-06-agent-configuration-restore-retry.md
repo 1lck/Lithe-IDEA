@@ -35,10 +35,10 @@ cargo test --manifest-path rust/Cargo.toml -p lithe-agent-runtime backups::
 在桌面仓库链接这份 Core 后运行：
 
 ```sh
-./scripts/desktop/desktop-go.sh test ./internal/agents ./internal/aiwindow -run 'TestRestore|TestAgentWithoutProviders'
+./module/agent-manager/scripts/go.sh test ./internal/agents ./internal/aiwindow -run 'TestRestore|TestAgentWithoutProviders'
 ```
 
 ## 适用范围
 
 - Core 的 `rust/crates/agent-runtime/src/library/backups.rs`。
-- 桌面端的 `desktop/internal/agents/providers.go` 和 `desktop/internal/aiwindow/providers.go`。
+- 桌面端的 `module/agent-manager/internal/agents/providers.go` 和 `module/agent-manager/internal/aiwindow/providers.go`。
