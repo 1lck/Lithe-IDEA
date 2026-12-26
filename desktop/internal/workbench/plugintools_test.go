@@ -408,3 +408,80 @@ func TestPluginToolWindowsKeepWebPagesPerProjectTab(t *testing.T) {
 		})
 	}
 }
+
+func TestGearMenuListsAndRunsPluginMenuCommands(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+
+	const (
+		pluginID    = "dev.lithe.test.menu"
+		toolID      = pluginID + ".panel"
+		appWindowID = pluginID + ".manager"
+	)
+	h.app.setPluginTools([]pluginservice.ToolWindow{{
+		PluginID: pluginID, ID: toolID, Title: "Sample Panel", Placement: "right", Text: "panel",
+	}}, nil)
+	h.app.setPluginWindows([]pluginservice.ApplicationWindow{{
+		PluginID: pluginID, ID: appWindowID, Title: "Sample Manager",
+	}})
+	var opened []pluginservice.ApplicationWindow
+	h.app.pluginWindowOpen = func(declared pluginservice.ApplicationWindow) error {
+		opened = append(opened, declared)
+		return nil
+	}
+	h.app.pluginCommands = []pluginservice.ToolCommand{
+		{PluginID: pluginID, ID: "palette-only", Title: "Palette Only", WindowID: appWindowID, Placements: []string{"commandPalette"}},
+		{PluginID: pluginID, ID: "open-manager", Title: "Open Sample Manager", WindowID: appWindowID, Placements: []string{"commandPalette", "menu"}},
+		{PluginID: pluginID, ID: "toggle-panel", Title: "Toggle Sample Panel", ToolWindowID: toolID, Placements: []string{"menu"}},
+		{PluginID: pluginID, ID: "missing-window", Title: "Missing Target", WindowID: pluginID + ".gone", Placements: []string{"menu"}},
+	}
+	h.settle()
+
+	h.openGearMenu()
+	title := h.app.text.Title
+	want := []string{
+		title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap,
+		"Open Sample Manager", "Toggle Sample Panel",
+	}
+	if got := h.topMenuItems(); !slices.Equal(got, want) {
+		t.Fatalf("settings menu = %q, want %q", got, want)
+	}
+
+	// Clicking a menu command targeting ui.windows opens the declared window and closes the menu.
+	managerItem := center(h.hitLabeled("Open Sample Manager"))
+	if err := h.driver.Click(managerItem.X, managerItem.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if h.app.title.gearOpen {
+		t.Fatal("the gear menu stayed open after choosing a plugin window command")
+	}
+	if len(opened) != 1 || opened[0].ID != appWindowID {
+		t.Fatalf("opened windows = %+v, want [%s]", opened, appWindowID)
+	}
+
+	// Clicking a menu command targeting ui.toolWindows toggles that tool window open and closed.
+	toolItemID := pluginItemPrefix + toolID
+	toolIndex := h.app.chrome.index[toolItemID]
+	if h.app.chrome.isOpen(toolIndex) {
+		t.Fatal("sample panel started open before choosing its menu command")
+	}
+	h.openGearMenu()
+	panelItem := center(h.hitLabeled("Toggle Sample Panel"))
+	if err := h.driver.Click(panelItem.X, panelItem.Y); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if !h.app.chrome.isOpen(toolIndex) {
+		t.Fatal("choosing the menu command did not open the plugin tool window")
+	}
+
+	// Removing plugin commands restores the host-only settings menu items.
+	h.app.pluginCommands = nil
+	h.settle()
+	h.openGearMenu()
+	wantHostOnly := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	if got := h.topMenuItems(); !slices.Equal(got, wantHostOnly) {
+		t.Fatalf("settings menu after removing plugin = %q, want %q", got, wantHostOnly)
+	}
+}
