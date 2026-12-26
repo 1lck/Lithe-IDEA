@@ -42,8 +42,6 @@ type agentSettings struct {
 	} `json:"aiGeneration"`
 }
 
-func (s *agentSettings) maySearch() bool { return s == nil || s.MCPSearch }
-
 // Custom plugin roots, including test and development installs, are isolated.
 // Never use an arbitrary -state as a destination for the desktop's secrets.
 func desktopSettings(state string) (*agentSettings, error) {

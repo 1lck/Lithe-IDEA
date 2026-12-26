@@ -591,7 +591,6 @@ type SettingsMessages struct {
 	SearchPage         string
 	AI                 string
 	IDEAPI             string
-	Agents             string
 	// PageLater is the body of a page the new desktop client does not offer yet.
 	PageLater string
 
