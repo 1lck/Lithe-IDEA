@@ -62,6 +62,12 @@ var moduleStrings = map[string]msgPair{
 	"split.top":                    {"Top", "上方"},
 	"settings.defaultMode":         {"Default view mode", "默认打开模式"},
 	"settings.rememberMode":        {"Remember view mode per file (overrides default)", "按文件记住上次视图模式（优先于默认值）"},
+	"settings.syncScroll":          {"Sync scroll between source and preview", "源码与预览双向同步滚动"},
+	"settings.sourceLineNumbers":   {"Show source line numbers in native preview", "原生预览显示源码行号"},
+	"sync.on":                      {"Sync scrolling enabled (click to pause)", "同步滚动已开启（点击关闭）"},
+	"sync.off":                     {"Sync scrolling paused (click to enable)", "同步滚动已关闭（点击开启）"},
+	"gutter.show":                  {"Show source line numbers", "显示预览源码行号"},
+	"gutter.hide":                  {"Hide source line numbers", "隐藏预览源码行号"},
 }
 
 func tr(lang i18n.Language, key string) string {

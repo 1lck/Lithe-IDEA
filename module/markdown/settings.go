@@ -22,6 +22,8 @@ type moduleSettings struct {
 	DefaultViewMode          string          `json:"defaultViewMode,omitempty"`
 	RememberFileMode         bool            `json:"rememberFileMode,omitempty"`
 	FileModes                []fileModeEntry `json:"fileModes,omitempty"`
+	DisableSyncScroll        bool            `json:"disableSyncScroll,omitempty"`
+	ShowSourceLineNumbers    bool            `json:"showSourceLineNumbers,omitempty"`
 }
 
 type settingsStore struct {

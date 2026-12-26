@@ -17,6 +17,8 @@ const (
 	settingSplitPlacement  = "splitPlacement"
 	settingDefaultMode     = "defaultViewMode"
 	settingRememberMode    = "rememberFileMode"
+	settingSyncScroll      = "syncScroll"
+	settingSourceLineNums  = "sourceLineNumbers"
 )
 
 func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.ViewResult, error) {
@@ -55,6 +57,12 @@ func (m *module) settingsView(event *lithe.ViewEvent, _ *lithe.Context) (lithe.V
 			m.invalidateAll()
 		case settingRememberMode:
 			_ = m.settings.update(func(s *moduleSettings) { s.RememberFileMode = on })
+			m.invalidateAll()
+		case settingSyncScroll:
+			_ = m.settings.update(func(s *moduleSettings) { s.DisableSyncScroll = !on })
+			m.invalidateAll()
+		case settingSourceLineNums:
+			_ = m.settings.update(func(s *moduleSettings) { s.ShowSourceLineNumbers = on })
 			m.invalidateAll()
 		}
 	}
@@ -145,6 +153,18 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			"id":    settingRememberMode,
 			"label": tr(lang, "settings.rememberMode"),
 			"value": cur.RememberFileMode,
+		},
+		map[string]any{
+			"kind":  "toggle",
+			"id":    settingSyncScroll,
+			"label": tr(lang, "settings.syncScroll"),
+			"value": !cur.DisableSyncScroll,
+		},
+		map[string]any{
+			"kind":  "toggle",
+			"id":    settingSourceLineNums,
+			"label": tr(lang, "settings.sourceLineNumbers"),
+			"value": cur.ShowSourceLineNumbers,
 		},
 	}
 }

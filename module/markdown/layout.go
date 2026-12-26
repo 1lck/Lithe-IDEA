@@ -263,6 +263,7 @@ func (w *previewWindow) declareSourcePane(look windowLook) {
 					dy *= 3
 				}
 				v.SetScrollOffset(x, max(y+dy, 0))
+				w.followSourceScroll()
 				return gfx.EventResult{Handled: true, Repaint: true}
 			},
 		}).Fill().Draw(func(dc *ui.DrawContext) {
