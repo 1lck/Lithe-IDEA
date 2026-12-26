@@ -39,7 +39,7 @@ func TestTheChatMovesAndIsNeverThereTwice(t *testing.T) {
 	id := a.ActiveSessionID()
 	ps := a.pane(id)
 	ps.draft = "half a sentence"
-	ps.expandedSteps["row"] = true
+	ps.folds["row"] = true
 	if n := fields(sess); n != 1 {
 		t.Fatalf("message boxes at the start = %d", n)
 	}
@@ -54,7 +54,7 @@ func TestTheChatMovesAndIsNeverThereTwice(t *testing.T) {
 		if n := fields(sess); n != 1 {
 			t.Errorf("%s: message boxes = %d, want one", step.button, n)
 		}
-		if a.ActiveSessionID() != id || a.pane(id) != ps || ps.draft != "half a sentence" || !ps.expandedSteps["row"] {
+		if a.ActiveSessionID() != id || a.pane(id) != ps || ps.draft != "half a sentence" || !ps.folds["row"] {
 			t.Errorf("%s: the conversation did not come along", step.button)
 		}
 	}

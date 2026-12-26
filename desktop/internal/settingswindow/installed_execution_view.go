@@ -11,10 +11,13 @@ import (
 )
 
 // offersExecution reports whether there is a choice to show. A plugin that lost a mode the user
-// chose keeps showing it, or its views would stay refused with no way to choose another.
+// chose keeps showing it, or its views would stay refused with no way to choose another. An
+// in-process-only plugin whose global default requests isolation also keeps the choice so the
+// user can override it back to in-process.
 func (w *window) offersExecution(fact PluginFacts) bool {
 	e := fact.Execution
-	return w.ctrl.opts.SetNativeExecution != nil && (len(e.Modes) > 1 || lostExecution(fact))
+	return w.ctrl.opts.SetNativeExecution != nil && (len(e.Modes) > 1 || lostExecution(fact) ||
+		(len(e.Modes) == 1 && e.Automatic == core.NativeExecutionIsolated))
 }
 
 func lostExecution(fact PluginFacts) bool {
@@ -50,6 +53,51 @@ func (w *window) installedExecution(language i18n.Language, fact PluginFacts) {
 			w.ctrl.opts.SetNativeExecution(fact.ID, mode)
 		}
 	})
+}
+
+// nativeExecutionModal edits the global default run mode for native plugins without a
+// per-plugin choice.
+func (w *window) nativeExecutionModal(language i18n.Language) {
+	if !w.nativeExecutionOpen {
+		return
+	}
+	title := i18n.Shared(language, "desktop.nativeExecution.defaultTitle")
+	choices := []core.NativeExecutionMode{
+		core.NativeExecutionAuto,
+		core.NativeExecutionInProcess,
+		core.NativeExecutionIsolated,
+	}
+	label := func(mode core.NativeExecutionMode) string {
+		if mode == core.NativeExecutionAuto {
+			return i18n.Shared(language, "desktop.nativeExecution.defaultAutomatic")
+		}
+		return executionName(language, mode)
+	}
+	body := func() {
+		ui.Column().FillWidth().Gap(12).Children(func() {
+			rowTitle := i18n.Shared(language, "desktop.nativeExecution.title")
+			w.settingsRow(rowTitle, i18n.Shared(language, "desktop.nativeExecution.defaultHelp"), func() {
+				ui.Part("default-native-execution")
+				mode := core.NativeExecutionAuto
+				if w.ctrl.opts.DefaultNativeExecution != nil {
+					if current := w.ctrl.opts.DefaultNativeExecution(); current != "" {
+						mode = current
+					}
+				}
+				if ui.Select(&mode, choices, label).Grow(1).MaxWidth(380).Label(rowTitle).Changed() {
+					// Call directly because keyboard Select commits fire Changed() outside the pointer event pass.
+					w.ctrl.opts.SetDefaultNativeExecution(mode)
+				}
+			})
+		})
+	}
+	footer := func() {
+		if ui.Button(i18n.Shared(language, "ui.done")).Primary().Clicked() {
+			w.nativeExecutionOpen = false
+		}
+	}
+	ui.Part("native-execution-modal")
+	ui.Modal(&w.nativeExecutionOpen, title, ui.ModalSpec{Width: 580}, body, footer)
 }
 
 func executionName(language i18n.Language, mode core.NativeExecutionMode) string {

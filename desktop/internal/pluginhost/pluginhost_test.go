@@ -62,7 +62,7 @@ func TestValidateRefusesBrokenValidator(t *testing.T) {
 func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	declared := Declared()
 	want := []string{
-		"agents", "backend", "beforeLaunchTasks", "buildModelInputs", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
+		"backend", "beforeLaunchTasks", "buildModelInputs", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
 		"executionProviders", "keymapImportProviders", "languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginExtensions", "pluginFunctions",
 		"projectGenerators", "runConfigurationTypes", "settings", "sourceSettings", "toolDefinitions", "toolchainProviders", "ui",
 		"vcsProviders",

@@ -21,7 +21,6 @@ type workflowWindow struct {
 	released    []string
 	views       []PluginViewRequest
 	shown       []string
-	generated   []AIGenerateRequest
 	answer      string
 	answerErr   error
 	staged      []int
@@ -53,13 +52,6 @@ func (w *workflowWindow) show(root, pluginID, windowID string) error {
 	defer w.mu.Unlock()
 	w.shown = append(w.shown, root+"|"+pluginID+"|"+windowID)
 	return w.answerErr
-}
-func (w *workflowWindow) GenerateAI(_ context.Context, _ string, request AIGenerateRequest) (string, error) {
-	w.mu.Lock()
-	w.generated = append(w.generated, request)
-	answer, err := w.answer, w.answerErr
-	w.mu.Unlock()
-	return answer, err
 }
 func (w *workflowWindow) StagedChanges(_ context.Context, _ string, maximumCharacters int) (json.RawMessage, error) {
 	w.mu.Lock()
@@ -260,17 +252,13 @@ func TestWorkflowHTTPRedirectBinaryBudgetAndContextCancellation(t *testing.T) {
 	}
 }
 
-// TestWorkflowOpenViewAndGenerateAIDispatch covers the two host methods API-28 and API-34 add:
-// the host answers them once they are granted, the calling plugin's identity reaches the window
-// with the request, a view the plugin's own manifest does not declare never reaches it, and a
-// generation that fails says so without echoing the prompt.
-func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
-	window := &workflowWindow{answer: "The selection sorts the list."}
+func TestWorkflowGrantsOpenViewButNotHostGeneration(t *testing.T) {
+	window := &workflowWindow{}
 	service, workspace, _ := workflowService(t, window)
 	session := service.Host.Running("a")
 	session.manifest = []byte(`{"ui":{"toolWindows":[{"id":"dev.lithe.test.workflow.explorer","title":"Explorer"},{"id":"dev.lithe.test.workflow.notes","title":"Notes","processView":{"function":"notes.open","protocol":1}}]}}`)
 	granted := pluginhost.GrantServices([]string{"lithe/host/editor/openView", "lithe/host/ai/generate"}, hostAPICatalog(t), service.HostServices)
-	if strings.Join(granted, ",") != "lithe/host/editor/openView,lithe/host/ai/generate" {
+	if strings.Join(granted, ",") != "lithe/host/editor/openView" {
 		t.Fatalf("granted = %v", granted)
 	}
 
@@ -300,20 +288,6 @@ func TestWorkflowOpenViewAndGenerateAIDispatch(t *testing.T) {
 		t.Fatalf("undeclared view = %+v, views=%d", refusal, len(window.views))
 	}
 
-	generate := mustMarshal(map[string]any{"context": workspace.ContextRef, "prompt": "Summarize the selection.", "system": "Be brief."})
-	result, refusal = respond(t, service, "a", "ai/generate", string(generate))
-	if refusal != nil || string(result) != `{"text":"The selection sorts the list."}` {
-		t.Fatalf("generate = %s %+v", result, refusal)
-	}
-	if len(window.generated) != 1 || window.generated[0] != (AIGenerateRequest{Prompt: "Summarize the selection.", System: "Be brief."}) {
-		t.Fatalf("generated = %+v", window.generated)
-	}
-	window.mu.Lock()
-	window.answerErr = &HostError{Code: CodeFailed, Message: "No AI provider is configured."}
-	window.mu.Unlock()
-	if _, refusal = respond(t, service, "a", "ai/generate", string(generate)); refusal == nil || refusal.Code != CodeFailed || strings.Contains(refusal.Message, "Summarize the selection.") {
-		t.Fatalf("failed generation = %+v", refusal)
-	}
 }
 
 // lithe/host/window/showView names a tool window with its workspace and a window of the application

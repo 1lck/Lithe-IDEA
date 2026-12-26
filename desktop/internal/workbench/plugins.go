@@ -45,10 +45,14 @@ func (a *App) refreshPluginState() {
 		for i := range facts {
 			facts[i].Execution = executions[facts[i].ID]
 		}
+		defaultExecution, defaultExecutionErr := a.plugins.DefaultNativeExecution()
 		trusted, trustErr := a.plugins.NativeTrustedPlugins()
-		err = errors.Join(err, factsErr, executionErr, trustErr)
+		err = errors.Join(err, factsErr, executionErr, defaultExecutionErr, trustErr)
 		return func(a *App) {
 			a.pluginFacts.Store(&facts)
+			if defaultExecutionErr == nil {
+				a.pluginDefaultExecution.Store(&defaultExecution)
+			}
 			a.storeNativeTrust(trusted)
 			if err != nil {
 				a.backgroundFailed("plugin_list", err)
@@ -148,6 +152,41 @@ func (a *App) revokeNativeTrust(id string) {
 				}
 			}
 			a.pluginNativeTrust.Store(&set)
+			if a.settingsWindow != nil {
+				a.settingsWindow.Invalidate()
+			}
+		}
+	})
+}
+
+// defaultNativeExecution reports from memory the global default run mode for native plugins.
+// It is read while the settings window paints.
+func (a *App) defaultNativeExecution() core.NativeExecutionMode {
+	if mode := a.pluginDefaultExecution.Load(); mode != nil && *mode != "" {
+		return *mode
+	}
+	return core.NativeExecutionAuto
+}
+
+// setDefaultNativeExecution records the global default run mode for native plugins without a
+// per-plugin choice and refreshes plugin facts so each plugin's effective automatic mode updates.
+func (a *App) setDefaultNativeExecution(mode core.NativeExecutionMode) {
+	if a.plugins == nil {
+		return
+	}
+	a.background(nil, pluginStateTimeout, func(context.Context) func(*App) {
+		err := a.plugins.SetDefaultNativeExecution(mode)
+		return func(a *App) {
+			if err != nil {
+				a.operationFailed("plugin_native_execution", err)
+				return
+			}
+			stored := mode
+			if stored == "" {
+				stored = core.NativeExecutionAuto
+			}
+			a.pluginDefaultExecution.Store(&stored)
+			a.refreshPluginState()
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()
 			}
@@ -546,7 +585,6 @@ func (a *App) reloadPluginLanguages() {
 			l.finish()
 		}
 	}
-	agentTicket := a.agentConfigureTicket()
 	terminalTicket := a.terminalPlugins.ticket()
 	a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
 		if a.pluginReloadGeneration.Load() != generation {
@@ -621,6 +659,7 @@ func (a *App) reloadPluginLanguages() {
 		windows, windowsErr := snapshot.ToolWindows()
 		applicationWindows := snapshot.ApplicationWindows()
 		commitActions := snapshot.CommitActions()
+		inlineGenerators := snapshot.WorkspaceExporters("ai.generate", 1)
 		readIcon := func(pluginID, directory string, icon pluginicons.Declaration) {
 			if icon.Path == "" {
 				return
@@ -654,7 +693,6 @@ func (a *App) reloadPluginLanguages() {
 		if stale {
 			return nil
 		}
-		agentCatalog := a.configureAgents(ctx, snapshot, agentTicket)
 		return func(a *App) {
 			if a.pluginReloadGeneration.Load() != generation {
 				return
@@ -663,7 +701,6 @@ func (a *App) reloadPluginLanguages() {
 				sub.editorPreferences.themes.SetPlugins(snapshot.Themes())
 			}
 			a.applyHiddenDirectories(hidden)
-			a.applyAgentCatalog(agentCatalog)
 			if p := a.project; p != nil && !p.everywhereSymbols.discovering {
 				p.everywhereSymbols.discoveryStarted = false
 				if a.everywhereView.open && everywhereShowsSymbols(p.everywhere.scope) {
@@ -675,6 +712,9 @@ func (a *App) reloadPluginLanguages() {
 			}
 			a.pluginCommands = commands
 			a.pluginCommitActions = commitActions
+			a.inlineGenerators = inlineGenerators
+			a.publishInlineChoices()
+			a.invalidateSettingsWindow()
 			if snapshotErr == nil || len(terminalPlugins) > 0 {
 				a.showTerminalPlugins(terminalTicket, terminalPlugins)
 			}

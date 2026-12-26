@@ -78,24 +78,16 @@ zig_version=$("$zig" version | tr -d '\r')
 newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
 # Read blobs directly: git archive with core.autocrlf=true rewrites the ABI header.
-# Take the whole loader, so a file added to it is never missing here. The terminal
-# bridge needs its own header, and the desktop's tests need the desktop.
+# The isolated loader shares its C transport with terminal surfaces. The only
+# part that needs Desktop's internal Core package is terminal resolution.
 loader=$(git -C "$host" ls-tree --name-only "$host_rev:desktop/internal/nativeplugin")
 for input in $loader; do
     case "$input" in
-        terminal*|*_test.go) ;;
-        *.go|lithe_native.h) git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input" ;;
+        terminal_resolution.go|*_test.go) ;;
+        *.go|*.h|*.c) git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input" ;;
     esac
 done
 verify "$work/lithe_native.h" "$native_sha"
-# Test the desktop editor hook with its matching macOS staging adapter.
-# The package still uses only the pinned host revision.
-if [[ $mode == test || $mode == check ]]; then
-    cp "$host"/desktop/internal/nativeplugin/{nativeplugin,loader,loader_darwin}.go "$work/"
-    verify "$work/nativeplugin.go" "$editor_bridge_sha"
-    verify "$work/loader.go" "$editor_loader_sha"
-    verify "$work/loader_darwin.go" "$editor_darwin_sha"
-fi
 viva=$(cd tests && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 verify "$viva/viva.h" "$viva_sha"
 cp tests/{go.mod,go.sum} "$work/"
@@ -120,8 +112,10 @@ if [[ $mode == smoke ]]; then
     native_libs=$(cat "$cache/native-static-libs.txt")
     export CGO_LDFLAGS="\"-L$cache/lib\" -llithe_core $native_libs"
     (cd "$work" && go build -mod=readonly -p 3 -tags capi_cgo,dev -o smoke ./window)
-    "$python" -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
-        "$work/smoke" "$root/$work/package" "$root/$work/fixture"
+    for isolated in 0 1; do
+        GITHUB_PANEL_ISOLATED=$isolated "$python" -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
+            "$work/smoke" "$root/$work/package" "$root/$work/fixture"
+    done
     "$python" tests/archive.py "$work/package" "dist/$archive" "$platform" "$arch"
     exit 0
 fi
@@ -159,7 +153,8 @@ if [[ $mode == frontend ]]; then
     mv -f "$lib" ".artifacts/${library##*/}"
     exit 0
 fi
-if [[ $mode != test ]]; then
+# UI tests exercise the packaged backend as well as the native library.
+if [[ $mode == test || $mode == check || $mode == package ]]; then
     mkdir "$pkg/bin"
     if [[ $os == darwin ]]; then
         "$zig" build-obj backend/main.zig "${target[@]}" -femit-bin="$work/backend.o"
@@ -193,6 +188,7 @@ if [[ $mode != package ]]; then
         "${race[@]}" -run "^($panels)$" .
         "${race[@]}" -run "^($reviews)$" .
         "${race[@]}" -skip "^($panels|$reviews)$" .
+        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity)$' .
     )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig

@@ -153,10 +153,6 @@ func (a *App) groupBody(id string, doc *document) {
 		a.lspLogView()
 		return
 	}
-	if conversation := a.selectedAgentTab(id); conversation != nil {
-		a.chat.Body(a.project.chatProject(), conversation, true)
-		return
-	}
 	if tab := a.project.selectedPluginViewTab(id); tab != nil {
 		a.pluginViewTabBody(a.project, tab)
 		return
@@ -675,11 +671,6 @@ func (a *App) onKey(event gfx.KeyEvent) gfx.EventResult {
 // not fit scrolls the strip, and a sideways swipe over the project tree scrolls the tree, which
 // Viva's Tree does not do itself.
 func (a *App) onScroll(event gfx.ScrollEvent) gfx.EventResult {
-	if c := a.activeConversation(); c != nil {
-		if result := c.scroll(event); result.Handled {
-			return result
-		}
-	}
 	if p := a.project; p != nil {
 		if v := a.focusedTerminal(event.Target); v != nil {
 			if result, ok := v.Scroll(event); ok {

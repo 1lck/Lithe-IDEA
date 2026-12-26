@@ -66,13 +66,6 @@ type PluginViewRequest struct {
 	Key string
 }
 
-// AIGenerateRequest is one prompt for the AI provider the user configured. The prompt
-// and the system instruction are the plugin's own content: the host neither logs nor
-// stores them, and the provider, model, endpoint and credential stay with the host.
-type AIGenerateRequest struct {
-	Prompt, System string
-}
-
 // OutputUpdate carries only newly completed lines and the unfinished line.
 type OutputUpdate struct {
 	ID, Name, Action string
@@ -139,7 +132,6 @@ type WorkflowHost interface {
 	RequestTrust(ctx context.Context, root, caller string) (bool, error)
 	OpenFolder(ctx context.Context, root, caller, path string) (bool, error)
 	ShowWorkspaceChanges(ctx context.Context, root string) error
-	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
 	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
 	// workspace would commit; zero maximumCharacters is Core's default.
 	StagedChanges(ctx context.Context, root string, maximumCharacters int) (json.RawMessage, error)
@@ -192,7 +184,7 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
 	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
 		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
-		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "git/stagedChanges", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -225,7 +217,6 @@ type workflowParams struct {
 	Context              ContextRef                 `json:"context"`
 	Title                string                     `json:"title"`
 	Prompt               string                     `json:"prompt"`
-	System               string                     `json:"system"`
 	ViewID               string                     `json:"viewID"`
 	Key                  string                     `json:"key"`
 	Placeholder          string                     `json:"placeholder"`
@@ -243,6 +234,8 @@ type workflowParams struct {
 	OriginalTitle        string                     `json:"originalTitle"`
 	ModifiedTitle        string                     `json:"modifiedTitle"`
 	Instance             string                     `json:"instance"`
+	Topic                string                     `json:"topic"`
+	Payload              json.RawMessage            `json:"payload"`
 	Name                 string                     `json:"name"`
 	ChannelID            string                     `json:"channelID"`
 	ProgressID           string                     `json:"progressID"`
@@ -286,6 +279,13 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"shown": true})
+	}
+	if method == "views/notify" && p.Context == (ContextRef{}) {
+		if session.isEnded() {
+			return nil, failure(pluginhost.CodeCancelled, "The requesting backend session ended.")
+		}
+		notified := s.notifyNativeViews(caller.PluginID, "", p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
 	}
 	_, workspace, refusal := s.workspaceRequest(ctx, p.Context)
 	if refusal != nil {
@@ -401,12 +401,6 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"opened": true})
-	case "ai/generate":
-		text, err := host.GenerateAI(ctx, root, AIGenerateRequest{Prompt: p.Prompt, System: p.System})
-		if err != nil {
-			return nil, hostFailureOf(err)
-		}
-		return marshalResult(map[string]string{"text": text})
 	case "git/stagedChanges":
 		snapshot, err := host.StagedChanges(ctx, root, p.MaximumCharacters)
 		if err != nil {
@@ -418,6 +412,9 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")
 		}
 		return marshalResult(map[string]bool{"refreshed": true})
+	case "views/notify":
+		notified := s.notifyNativeViews(caller.PluginID, root, p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
 	case "clipboard/readText":
 		text, err := host.ReadClipboard(ctx)
 		if err != nil {

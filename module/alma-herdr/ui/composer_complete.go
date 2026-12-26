@@ -1,589 +1,228 @@
 package ui
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
-	"sort"
+	"path"
+	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"alma-herdr/catalog"
 	"alma-herdr/core"
+	"alma-herdr/i18n"
 	"alma-herdr/theme"
 )
 
-type completionKind uint8
+// agentCatalog is what the CLIs offer. It answers at once with what it knows.
+type agentCatalog interface {
+	Launch(agent, cwd string) catalog.AgentLaunch
+	Commands(agent, cwd string) []catalog.SlashCommand
+	Mentions(agent, cwd string) []catalog.SlashCommand
+}
 
-const (
-	completeNone completionKind = iota
-	completeSlash
-	completeMention
-)
+var _ agentCatalog = (*catalog.Catalog)(nil)
 
-type completionTrigger struct {
-	kind  completionKind
-	start int    // byte index of '/' or '@' in draft
-	query string // text after '/' or '@'
-	key   string // stable identity for Esc dismissal
+// completion is the panel over the composer: the commands of "/", what "$" and
+// "@" name, and the files of the folder.
+type completion struct {
+	title string
+	at    int // the byte of the draft that a pick replaces from
+	items []completionItem
 }
 
 type completionItem struct {
-	kind   completionKind
-	insert string // full token to substitute (e.g. "/compact " or "@ui/chat.go ")
-	label  string // display title (e.g. "/compact" or "chat.go")
-	detail string // right-side muted description or relative directory
-	isDir  bool
+	icon   gfx.Icon
+	label  string
+	hint   string
+	detail string
+	insert string
 }
 
-const maxCompletionItems = 8
+// completionState is where the user is in the panel of one conversation.
+type completionState struct {
+	text   string // the draft the panel is for
+	at     int
+	hover  int
+	reveal bool   // the row at has to come into view
+	closed string // the draft it was closed at
+}
 
-// detectCompletion checks whether the end of draft is an active '/' command
-// (at the start of the message) or '@' file/folder mention token.
-func detectCompletion(draft string) completionTrigger {
-	if draft == "" {
-		return completionTrigger{}
+var fileQuery = regexp.MustCompile(`(^|\s)@([^\s@]*)$`)
+
+// completion is the panel for the draft, if it has one.
+func (a *App) completion(sess core.Session, ps *paneState) (completion, bool) {
+	text := ps.draft
+	if text != ps.comp.text {
+		ps.comp = completionState{text: text, hover: -1, reveal: true, closed: ps.comp.closed}
 	}
-	trimmedLeft := strings.TrimLeft(draft, " \t")
-	if strings.HasPrefix(trimmedLeft, "/") {
-		start := len(draft) - len(trimmedLeft)
-		rest := draft[start+1:]
-		if !strings.ContainsAny(rest, " \t\r\n") {
-			return completionTrigger{
-				kind:  completeSlash,
-				start: start,
-				query: rest,
-				key:   "/" + rest,
+	if text == "" || sess.External || sess.Archived || ps.comp.closed == text {
+		return completion{}, false
+	}
+	agent, cwd := string(sess.Agent), sessionCwd(sess)
+	var c completion
+	if query, ok := catalog.SlashQuery(text); ok {
+		c.title = i18n.T("chat.commands", "Commands")
+		for _, cmd := range catalog.MatchSlashCommands(a.catalog.Commands(agent, cwd), query) {
+			c.items = append(c.items, commandItem(cmd, "/", iconTerminal, "/"+cmd.Name+" "))
+		}
+	} else {
+		sigil := catalog.MentionSigil(agent)
+		if query, at, ok := catalog.MentionQueryOf(sigil, text); ok {
+			c.at, c.title = at, i18n.T("herdr.composer.subagents", "Subagents")
+			icon := iconAtSign
+			if sigil == "$" {
+				c.title, icon = i18n.T("chat.skills.title", "Skills"), iconSparkles
+			}
+			for _, m := range catalog.MatchMentions(sigil, a.catalog.Mentions(agent, cwd), query) {
+				c.items = append(c.items, commandItem(m, sigil, icon, catalog.MentionText(sigil, m.Name)+" "))
 			}
 		}
-	}
-	if at := strings.LastIndexByte(draft, '@'); at >= 0 {
-		if at == 0 || draft[at-1] == ' ' || draft[at-1] == '\t' || draft[at-1] == '\n' {
-			rest := draft[at+1:]
-			if !strings.ContainsAny(rest, " \t\r\n") {
-				return completionTrigger{
-					kind:  completeMention,
-					start: at,
-					query: rest,
-					key:   "@" + rest,
+		if m := fileQuery.FindStringSubmatchIndex(text); m != nil {
+			c.at = m[4] - 1
+			if len(c.items) == 0 {
+				c.title = i18n.T("lithe.complete.files", "Files")
+			}
+			for _, f := range matchFiles(a.files.files(cwd, a.wake), text[m[4]:m[5]]) {
+				item := completionItem{icon: iconFileText, label: path.Base(f.path), insert: "@" + f.path + " "}
+				if f.isDir {
+					item.icon, item.insert = iconFolder, "@"+f.path+"/ "
 				}
+				if dir := path.Dir(f.path); dir != "." {
+					item.detail = dir
+				}
+				c.items = append(c.items, item)
 			}
 		}
 	}
-	return completionTrigger{}
+	ps.comp.at = min(max(ps.comp.at, 0), max(len(c.items)-1, 0))
+	return c, len(c.items) > 0
 }
 
-func applyCompletion(draft string, trig completionTrigger, item completionItem) string {
-	if trig.kind == completeNone || trig.start < 0 || trig.start > len(draft) {
-		return draft
+func commandItem(cmd catalog.SlashCommand, sigil string, icon gfx.Icon, insert string) completionItem {
+	return completionItem{
+		icon: icon, label: sigil + cmd.Name, detail: cleanSingleLine(cmd.Description), insert: insert,
+		hint: strings.TrimSuffix(strings.TrimPrefix(cmd.Hint, "<"), ">"),
 	}
-	return draft[:trig.start] + item.insert
 }
 
-func (a *App) completionItems(sess core.Session, ps *paneState) (completionTrigger, []completionItem) {
-	if sess.External {
-		return completionTrigger{}, nil
-	}
-	trig := detectCompletion(ps.draft)
-	if trig.kind == completeNone {
-		ps.compDismissed = ""
-		ps.compIndex = 0
-		return completionTrigger{}, nil
-	}
-	if ps.compDismissed == trig.key {
-		return completionTrigger{}, nil
-	}
-	if ps.compQuery != trig.key {
-		ps.compQuery = trig.key
-		ps.compIndex = 0
-	}
-
-	var items []completionItem
-	switch trig.kind {
-	case completeSlash:
-		items = filterSlashCommands(sess.Agent, a.sessionCwd(sess), trig.query)
-	case completeMention:
-		items = filterMentionFiles(a.sessionCwd(sess), trig.query)
-	}
-	if len(items) == 0 {
-		return trig, nil
-	}
-	if ps.compIndex < 0 {
-		ps.compIndex = 0
-	}
-	if ps.compIndex >= len(items) {
-		ps.compIndex = len(items) - 1
-	}
-	return trig, items
-}
-
-func (a *App) sessionCwd(sess core.Session) string {
+func sessionCwd(sess core.Session) string {
 	if sess.Cwd != "" {
 		return sess.Cwd
 	}
-	if a.opts.Workspace != "" {
-		return a.opts.Workspace
-	}
-	for _, ws := range a.backend.Workspaces() {
-		if ws.ID == sess.WorkspaceID && ws.Folder != "" {
-			return ws.Folder
-		}
-	}
-	return ""
+	return sess.Settings.Cwd
 }
 
+// complete puts item i into the draft.
+func (ps *paneState) complete(c completion, i int) {
+	ps.draft = ps.draft[:c.at] + c.items[i].insert
+}
+
+// handleCompletionKey moves through the panel, takes from it or closes it.
 func (a *App) handleCompletionKey(sess core.Session, ps *paneState, ev gfx.KeyEvent) gfx.EventResult {
-	trig, items := a.completionItems(sess, ps)
-	if len(items) == 0 {
+	c, ok := a.completion(sess, ps)
+	if !ok || ev.Modifiers != 0 {
 		return gfx.EventResult{}
 	}
+	n := len(c.items)
 	switch ev.Key {
 	case gfx.KeyUp:
-		if ps.compIndex > 0 {
-			ps.compIndex--
-		} else {
-			ps.compIndex = len(items) - 1
-		}
-		return gfx.EventResult{Handled: true, Repaint: true}
+		ps.comp.at, ps.comp.reveal = (ps.comp.at+n-1)%n, true
 	case gfx.KeyDown:
-		ps.compIndex = (ps.compIndex + 1) % len(items)
-		return gfx.EventResult{Handled: true, Repaint: true}
+		ps.comp.at, ps.comp.reveal = (ps.comp.at+1)%n, true
 	case gfx.KeyEscape:
-		ps.compDismissed = trig.key
-		return gfx.EventResult{Handled: true, Repaint: true}
+		ps.comp.closed = ps.draft
 	case gfx.KeyTab:
-		ps.draft = applyCompletion(ps.draft, trig, items[ps.compIndex])
-		ps.compDismissed = ""
-		ps.compIndex = 0
-		return gfx.EventResult{Handled: true, Repaint: true}
+		ps.complete(c, ps.comp.at)
+	default:
+		return gfx.EventResult{}
 	}
-	return gfx.EventResult{}
+	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (a *App) renderCompletionPopup(p theme.Palette, sess core.Session, ps *paneState) {
-	trig, items := a.completionItems(sess, ps)
-	if len(items) == 0 {
+// renderCompletion draws the panel over the composer, whose card is height high.
+func (a *App) renderCompletion(p theme.Palette, sess core.Session, ps *paneState, height float32) {
+	c, ok := a.completion(sess, ps)
+	if !ok {
 		return
 	}
-
-	header := "Slash commands"
-	if trig.kind == completeMention {
-		header = "Mention file"
-	}
-
-	ui.Column().
-		FillWidth().
-		MinWidth(0).
-		Radius(theme.RadiusPopup).
-		Background(p.Popover).
-		Border(1, p.Border).
-		Shadow(gfx.ShadowMD).
-		Pad(5).
-		Gap(2).
-		Children(func() {
-			ui.Row().FillWidth().PadSides(2, 8, 4, 8).Items(ui.Center).Children(func() {
-				ui.Text(header).
-					FontSize(theme.FontMeta).
-					Weight(gfx.WeightMedium).
-					Color(p.MutedForeground)
-				ui.Spacer()
-				ui.Text("↑/↓ · Enter/Tab · Esc").
-					FontSize(theme.FontMeta).
-					Color(p.MutedForeground.WithAlpha(0.75))
+	ui.Key("completion")
+	ui.Column().Absolute().Left(0).Bottom(height+8).Width(min(320, max(a.chatWidth-24, 200))).
+		Radius(theme.RadiusRow).Background(p.Popover).Border(1, p.Border).Shadow(gfx.ShadowMD).Clip().Children(func() {
+		ui.Text(c.title).FontSize(theme.FontMeta).Weight(gfx.WeightMedium).Color(p.MutedForeground).PadSides(5, 9.75, 4, 9.75)
+		ui.Key("completion-list")
+		area := ui.Scroll().FillWidth().MaxHeight(240)
+		var on ui.Box
+		area.Children(func() {
+			ui.Column().FillWidth().PadSides(0, 3.25, 3.25, 3.25).Children(func() {
+				hover := -1
+				for i, item := range c.items {
+					row := a.renderCompletionRow(p, item, i == ps.comp.at)
+					if row.StateWithin().Hovered {
+						hover = i
+					}
+					if i == ps.comp.at {
+						on = row
+					}
+					if row.Clicked() {
+						ps.complete(c, i)
+					}
+				}
+				if hover != ps.comp.hover {
+					if hover >= 0 {
+						ps.comp.at = hover
+					}
+					ps.comp.hover = hover
+					ui.Canvas().RequestFrame()
+				}
 			})
-			for i, item := range items {
-				idx, it := i, item
-				active := idx == ps.compIndex
-				ui.Key("comp-" + it.insert)
-				row := ui.ButtonBase("Insert "+it.label).
-					FillWidth().
-					Height(28).
-					PadSides(0, 8, 0, 8).
-					Radius(theme.RadiusControl).
-					Items(ui.Center).
-					Gap(8)
-				if active {
-					row = row.Background(p.Selected)
-				} else {
-					row = row.Hover(ui.Look{}.Background(p.Hover))
-				}
-				row.Children(func() {
-					ic := iconSlash
-					if it.kind == completeMention {
-						ic = iconFileText
-						if it.isDir {
-							ic = iconFolder
-						}
-					}
-					ui.Icon(ic).Size(12, 12).Color(p.MutedForeground).Shrink(0)
-					ui.Text(it.label).
-						FontSize(theme.FontControl).
-						Weight(gfx.WeightMedium).
-						Mono().
-						Color(p.Foreground).
-						Shrink(0)
-					if it.detail != "" {
-						ui.Text(it.detail).
-							FontSize(theme.FontMeta).
-							Color(p.MutedForeground).
-							Ellipsis().
-							Grow(1).
-							Shrink(1).
-							MinWidth(0)
-					}
-				})
-				if row.Clicked() {
-					ps.draft = applyCompletion(ps.draft, trig, it)
-					ps.compDismissed = ""
-					ps.compIndex = 0
-				}
-			}
 		})
-}
-
-// --- Slash command catalog & disk discovery ---
-
-type slashCmd struct {
-	name   string
-	detail string
-}
-
-func builtinSlashCommands(agent core.AgentKind) []slashCmd {
-	switch agent {
-	case core.AgentClaude:
-		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"clear", "Clear conversation history"},
-			{"model", "Switch Claude model"},
-			{"status", "Show session status"},
-			{"context", "Inspect context usage"},
-			{"cost", "Show token usage & cost"},
-			{"review", "Review code changes"},
-			{"plan", "Toggle plan mode"},
-			{"init", "Initialize CLAUDE.md"},
-			{"memory", "Edit memory files"},
-			{"mcp", "Manage MCP servers"},
-			{"agents", "Manage subagents"},
-			{"doctor", "Check CLI installation"},
-			{"resume", "Resume another session"},
-			{"help", "Show available commands"},
+		if ps.comp.reveal && on.Valid() {
+			revealIn(area, on, func() { ps.comp.reveal = false })
 		}
-	case core.AgentCodex:
-		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"new", "Start a new session"},
-			{"model", "Switch model & reasoning effort"},
-			{"status", "Show session status"},
-			{"diff", "Show git diff"},
-			{"review", "Review current changes"},
-			{"approvals", "Change approval mode"},
-			{"init", "Create AGENTS.md"},
-			{"mcp", "Inspect MCP tools"},
-			{"mention", "Attach a workspace file"},
-			{"help", "Show available commands"},
-		}
-	default:
-		return []slashCmd{
-			{"compact", "Compact conversation context"},
-			{"clear", "Clear conversation history"},
-			{"new", "Start a new session"},
-			{"model", "Switch model"},
-			{"status", "Show session status"},
-			{"plan", "Plan mode"},
-			{"diff", "Show changes"},
-			{"review", "Review changes"},
-			{"help", "Show available commands"},
-		}
-	}
-}
-
-type cachedSlash struct {
-	at   time.Time
-	cmds []slashCmd
-}
-
-var (
-	slashCacheMu sync.Mutex
-	slashCache   = map[string]cachedSlash{}
-)
-
-func customSlashCommands(cwd string) []slashCmd {
-	slashCacheMu.Lock()
-	if c, ok := slashCache[cwd]; ok && time.Since(c.at) < 15*time.Second {
-		slashCacheMu.Unlock()
-		return c.cmds
-	}
-	slashCacheMu.Unlock()
-
-	var cmds []slashCmd
-	seen := map[string]bool{}
-	add := func(name, detail string) {
-		name = strings.TrimSpace(strings.TrimPrefix(name, "/"))
-		if name == "" || seen[name] {
-			return
-		}
-		seen[name] = true
-		cmds = append(cmds, slashCmd{name: name, detail: detail})
-	}
-	scanMD := func(dir, detail string) {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
-				continue
-			}
-			add(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), detail)
-		}
-	}
-	scanSkills := func(dir, detail string) {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return
-		}
-		for _, e := range entries {
-			if !e.IsDir() {
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(dir, e.Name(), "SKILL.md")); err == nil {
-				add(e.Name(), detail)
-			}
-		}
-	}
-
-	if cwd != "" {
-		scanMD(filepath.Join(cwd, ".claude", "commands"), "Project command")
-		scanMD(filepath.Join(cwd, ".codex", "prompts"), "Project prompt")
-		scanSkills(filepath.Join(cwd, ".agents", "skills"), "Project skill")
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		scanMD(filepath.Join(home, ".claude", "commands"), "User command")
-		scanMD(filepath.Join(home, ".codex", "prompts"), "User prompt")
-		scanSkills(filepath.Join(home, ".agents", "skills"), "User skill")
-	}
-
-	slashCacheMu.Lock()
-	slashCache[cwd] = cachedSlash{at: time.Now(), cmds: cmds}
-	slashCacheMu.Unlock()
-	return cmds
-}
-
-func filterSlashCommands(agent core.AgentKind, cwd, query string) []completionItem {
-	q := strings.ToLower(strings.TrimSpace(query))
-	all := make([]slashCmd, 0, 32)
-	seen := map[string]bool{}
-	for _, c := range builtinSlashCommands(agent) {
-		seen[c.name] = true
-		all = append(all, c)
-	}
-	for _, c := range customSlashCommands(cwd) {
-		if !seen[c.name] {
-			seen[c.name] = true
-			all = append(all, c)
-		}
-	}
-
-	type scored struct {
-		item  completionItem
-		score int
-	}
-	var matches []scored
-	for _, c := range all {
-		nameL := strings.ToLower(c.name)
-		detailL := strings.ToLower(c.detail)
-		score := 0
-		switch {
-		case q == "":
-			score = 1
-		case strings.HasPrefix(nameL, q):
-			score = 3
-		case strings.Contains(nameL, q):
-			score = 2
-		case strings.Contains(detailL, q):
-			score = 1
-		default:
-			continue
-		}
-		matches = append(matches, scored{
-			item: completionItem{
-				kind:   completeSlash,
-				insert: "/" + c.name + " ",
-				label:  "/" + c.name,
-				detail: c.detail,
-			},
-			score: score,
-		})
-	}
-	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
-	if len(matches) > maxCompletionItems {
-		matches = matches[:maxCompletionItems]
-	}
-	out := make([]completionItem, len(matches))
-	for i, m := range matches {
-		out[i] = m.item
-	}
-	return out
-}
-
-// --- Workspace file discovery for @ mentions ---
-
-type fileEntry struct {
-	rel   string
-	base  string
-	dir   string
-	isDir bool
-}
-
-type cachedFiles struct {
-	at    time.Time
-	files []fileEntry
-}
-
-var (
-	fileCacheMu sync.Mutex
-	fileCache   = map[string]cachedFiles{}
-)
-
-var skipMentionDirs = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	".artifacts":   true,
-	"target":       true,
-	"dist":         true,
-	"build":        true,
-	"vendor":       true,
-	".venv":        true,
-	"__pycache__":  true,
-	".next":        true,
-	".cache":       true,
-}
-
-func workspaceFiles(cwd string) []fileEntry {
-	if cwd == "" {
-		return nil
-	}
-	fileCacheMu.Lock()
-	if c, ok := fileCache[cwd]; ok && time.Since(c.at) < 10*time.Second {
-		fileCacheMu.Unlock()
-		return c.files
-	}
-	fileCacheMu.Unlock()
-
-	const maxFiles = 1500
-	var out []fileEntry
-	_ = filepath.WalkDir(cwd, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if path == cwd {
-			return nil
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if skipMentionDirs[name] || (strings.HasPrefix(name, ".") && name != ".github" && name != ".claude" && name != ".agents") {
-				return filepath.SkipDir
-			}
-		}
-		rel, err := filepath.Rel(cwd, path)
-		if err != nil {
-			return nil
-		}
-		rel = filepath.ToSlash(rel)
-		if strings.Count(rel, "/") > 7 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		dir := filepath.ToSlash(filepath.Dir(rel))
-		if dir == "." {
-			dir = ""
-		}
-		out = append(out, fileEntry{
-			rel:   rel,
-			base:  name,
-			dir:   dir,
-			isDir: d.IsDir(),
-		})
-		if len(out) >= maxFiles {
-			return filepath.SkipAll
-		}
-		return nil
 	})
-
-	fileCacheMu.Lock()
-	fileCache[cwd] = cachedFiles{at: time.Now(), files: out}
-	fileCacheMu.Unlock()
-	return out
 }
 
-func filterMentionFiles(cwd, query string) []completionItem {
-	files := workspaceFiles(cwd)
-	if len(files) == 0 {
-		return nil
+func (a *App) renderCompletionRow(p theme.Palette, item completionItem, on bool) ui.Box {
+	ui.Key("complete-" + item.insert)
+	row := ui.ButtonBase(item.label).FillWidth().PadSides(4.875, 6.5, 4.875, 6.5).Gap(8).Radius(theme.RadiusControl).Items(ui.Center)
+	if on {
+		row.Background(p.Foreground.WithAlpha(.1))
+	} else {
+		row.Hover(ui.Look{}.Background(p.Foreground.WithAlpha(.05)))
 	}
-	q := strings.ToLower(strings.TrimSpace(query))
-	type scored struct {
-		item  completionItem
-		score int
-	}
-	var matches []scored
-	for _, f := range files {
-		baseL := strings.ToLower(f.base)
-		relL := strings.ToLower(f.rel)
-		score := 0
-		switch {
-		case q == "":
-			if f.dir == "" {
-				score = 2
-			} else {
-				score = 1
+	return row.Children(func() {
+		ui.Icon(item.icon).Size(14, 14).Color(p.MutedForeground).Shrink(0)
+		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
+			ui.Row().FillWidth().Gap(6).Items(ui.Center).Children(func() {
+				ui.Text(item.label).FontSize(theme.FontMeta).Mono().Color(p.Foreground.WithAlpha(.85)).Ellipsis().Shrink(1).MinWidth(0)
+				if item.hint != "" {
+					ui.Text(item.hint).FontSize(theme.FontMeta).Color(p.MutedForeground.WithAlpha(.8)).Ellipsis().Shrink(2).MinWidth(0)
+				}
+			})
+			if item.detail != "" {
+				ui.Text(item.detail).FontSize(theme.FontMeta).Color(p.MutedForeground).Ellipsis().FillWidth().MinWidth(0)
 			}
-		case strings.HasPrefix(baseL, q):
-			score = 4
-		case strings.Contains(baseL, q):
-			score = 3
-		case strings.HasPrefix(relL, q):
-			score = 2
-		case strings.Contains(relL, q):
-			score = 1
-		default:
-			continue
-		}
-		if !f.isDir {
-			score++ // slightly prefer files over directories on ties
-		}
-		insert := "@" + f.rel + " "
-		if f.isDir {
-			insert = "@" + f.rel + "/"
-		}
-		matches = append(matches, scored{
-			item: completionItem{
-				kind:   completeMention,
-				insert: insert,
-				label:  f.base,
-				detail: f.dir,
-				isDir:  f.isDir,
-			},
-			score: score,
 		})
-	}
-	sort.SliceStable(matches, func(i, j int) bool {
-		if matches[i].score != matches[j].score {
-			return matches[i].score > matches[j].score
-		}
-		return len(matches[i].item.insert) < len(matches[j].item.insert)
 	})
-	if len(matches) > maxCompletionItems {
-		matches = matches[:maxCompletionItems]
-	}
-	out := make([]completionItem, len(matches))
-	for i, m := range matches {
-		out[i] = m.item
-	}
-	return out
+}
+
+// revealIn scrolls area so far that row is in view, and calls done.
+func revealIn(area, row ui.Box, done func()) {
+	state := area.ScrollState()
+	area.DrawOver(func(d *ui.DrawContext) {
+		done()
+		r, view := row.Rect(), d.Rect
+		by := float32(0)
+		switch {
+		case r.Y < view.Y:
+			by = r.Y - view.Y - 4
+		case r.Y+r.Height > view.Y+view.Height:
+			by = r.Y + r.Height - view.Y - view.Height + 4
+		default:
+			return
+		}
+		state.ScrollTo(max(0, state.Offset+by))
+		d.Canvas.RequestFrame()
+	})
 }

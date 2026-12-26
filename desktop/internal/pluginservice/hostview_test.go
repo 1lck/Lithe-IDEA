@@ -545,3 +545,134 @@ func TestWatchViewAndHostRefreshEnforcePluginSessionAndContext(t *testing.T) {
 		t.Fatalf("after unwatch refresh = %+v, wakes=%d", refusal, wakes)
 	}
 }
+
+func TestViewsNotifyGlobalWorkspaceAndPluginIsolation(t *testing.T) {
+	kernel := newViewHostTestKernel()
+	pluginRoot := t.TempDir()
+	manifest := loadViewPanelManifestWithoutTools(t)
+	const pluginID = "dev.lithe.fixture.view-panel"
+	const otherPluginID = "dev.lithe.test.other"
+	installViewHostPlugin(t, pluginRoot, pluginID, "1.0.0", manifest)
+	otherManifest := json.RawMessage(strings.ReplaceAll(string(manifest), pluginID, otherPluginID))
+	installViewHostPlugin(t, pluginRoot, otherPluginID, "1.0.0", otherManifest)
+
+	service, err := Open(kernel, store.At(t.TempDir()), pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AttachWorkbench(&workflowWindow{fakeWorkbench: &fakeWorkbench{}}); err != nil {
+		t.Fatal(err)
+	}
+	service.Contexts.SetObserver(nil)
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+	if err := service.Manager.SetEnabled(pluginID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Manager.SetEnabled(otherPluginID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	wsA := service.Contexts.Open(t.TempDir())
+	wsB := service.Contexts.Open(t.TempDir())
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	session, err := service.Host.EnsureBackend(ctx, pluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := pluginhost.Caller{PluginID: pluginID, SessionID: session.Session.ID}
+	notifyAs := func(caller pluginhost.Caller, params string) (json.RawMessage, *pluginhost.Failure) {
+		return service.HostServices.Respond(pluginhost.WithCaller(ctx, caller), pluginhost.MethodPrefix+"views/notify", json.RawMessage(params))
+	}
+
+	// Zero open native views is valid and returns {"notified":0}.
+	res, refusal := notifyAs(owner, `{"topic":"account"}`)
+	if refusal != nil || string(res) != `{"notified":0}` {
+		t.Fatalf("empty notify = (%s, %+v), want {\"notified\":0}", res, refusal)
+	}
+
+	var gotA, gotB, gotSettings, gotOther []string
+	unwatchA := service.WatchNativeView(pluginID, wsA.Path, func(topic string, payload []byte) bool {
+		gotA = append(gotA, topic+":"+string(payload))
+		return true
+	})
+	defer unwatchA()
+	// A second project tab assembles its own service over the same installation.
+	second, err := OpenAnother(kernel, service.preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.DetachWorkspaces()() })
+	unwatchB := second.WatchNativeView(pluginID, wsB.Path, func(topic string, payload []byte) bool {
+		gotB = append(gotB, topic+":"+string(payload))
+		return true
+	})
+	defer unwatchB()
+	unwatchSettings := service.WatchNativeView(pluginID, "", func(topic string, payload []byte) bool {
+		gotSettings = append(gotSettings, topic+":"+string(payload))
+		return true
+	})
+	defer unwatchSettings()
+	// A native view without lithe_native_notify returns false and does not count.
+	unwatchNoHook := service.WatchNativeView(pluginID, wsA.Path, func(string, []byte) bool { return false })
+	defer unwatchNoHook()
+	// Another plugin's view is never notified.
+	unwatchOther := service.WatchNativeView(otherPluginID, wsA.Path, func(topic string, payload []byte) bool {
+		gotOther = append(gotOther, topic+":"+string(payload))
+		return true
+	})
+	defer unwatchOther()
+	separate, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { separate.DetachWorkspaces()() })
+	defer separate.WatchNativeView(pluginID, wsA.Path, func(string, []byte) bool {
+		t.Error("notification crossed plugin installations")
+		return true
+	})()
+
+	// Global broadcast (no context) reaches every open view of this plugin across workspaces and settings.
+	res, refusal = notifyAs(owner, `{"topic":"account.changed","payload":{"rev":2}}`)
+	if refusal != nil || string(res) != `{"notified":3}` {
+		t.Fatalf("global notify = (%s, %+v), want {\"notified\":3}", res, refusal)
+	}
+	if len(gotA) != 1 || gotA[0] != `account.changed:{"rev":2}` ||
+		len(gotB) != 1 || gotB[0] != `account.changed:{"rev":2}` ||
+		len(gotSettings) != 1 || gotSettings[0] != `account.changed:{"rev":2}` ||
+		len(gotOther) != 0 {
+		t.Fatalf("global targets: A=%v B=%v settings=%v other=%v", gotA, gotB, gotSettings, gotOther)
+	}
+
+	// Context-scoped notify reaches only views in wsA.
+	res, refusal = notifyAs(owner, `{`+contextJSONOf(wsA)+`,"topic":"preferences"}`)
+	if refusal != nil || string(res) != `{"notified":1}` {
+		t.Fatalf("scoped notify = (%s, %+v), want {\"notified\":1}", res, refusal)
+	}
+	if len(gotA) != 2 || gotA[1] != "preferences:" || len(gotB) != 1 || len(gotSettings) != 1 || len(gotOther) != 0 {
+		t.Fatalf("scoped targets: A=%v B=%v settings=%v other=%v", gotA, gotB, gotSettings, gotOther)
+	}
+
+	// Unwatching removes the view cleanly.
+	unwatchA()
+	res, refusal = notifyAs(owner, `{`+contextJSONOf(wsA)+`,"topic":"preferences"}`)
+	if refusal != nil || string(res) != `{"notified":0}` {
+		t.Fatalf("after unwatch notify = (%s, %+v), want {\"notified\":0}", res, refusal)
+	}
+
+	// Validation refusals from Core reject bad topics, null payloads, and unknown options.
+	for _, bad := range []struct {
+		params string
+		code   string
+	}{
+		{`{"topic":""}`, CodeInvalidParams},
+		{`{"topic":"account","payload":null}`, CodeInvalidParams},
+		{`{"topic":"account","instance":"v1"}`, CodeUnsupportedOption},
+	} {
+		if _, refusal := notifyAs(owner, bad.params); refusal == nil || refusal.Code != bad.code {
+			t.Fatalf("bad %s = %+v, want %s", bad.params, refusal, bad.code)
+		}
+	}
+}

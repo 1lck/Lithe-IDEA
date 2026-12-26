@@ -46,6 +46,7 @@ _Noreturn void proc_run(const ProcSurface *const *surfaces);
  * arguments are those of such a process. Then it takes over the channel to the desktop
  * and this thread, the UI thread, and calls proc_run. The surfaces end with NULL. */
 typedef struct { const void *p; size_t n; } ProcPart;
+typedef struct { uint8_t *p; size_t n, cap; } Buf;
 enum { PROC_PARTS = 3 };
 
 void proc_main(int argc, char **argv, const ProcSurface *const *surfaces);
@@ -60,12 +61,12 @@ bool proc_ui_thread(void);
 void *proc_load(const char *path);
 void *proc_symbol(void *library, const char *name);
 bool proc_same_image(const void *a, const void *b);
+/* Reads at most limit bytes of a file that is one. */
+bool proc_file(const char *path, size_t limit, Buf *to);
 void *proc_pages(size_t n);
 void proc_give_back(void *p, size_t n);
 _Noreturn void proc_exit(int code); /* at once, without the library's exit handlers */
 void proc_exit_soon(void);          /* in a second, whatever the library does until then */
-
-typedef struct { uint8_t *p; size_t n, cap; } Buf;
 
 /* A large buffer comes from the system and not from malloc, which would keep the
  * megabytes of every flood of output after it is freed. */

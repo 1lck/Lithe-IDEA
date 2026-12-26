@@ -29,6 +29,25 @@ enum {
     V_MARKDOWN_LINK_CLICKED = 1, V_MARKDOWN_MAX_SOURCE = 256 << 10, V_PATH_MAX_COMMANDS = 512, V_EDIT_SUBMIT = 1, V_EDIT_CANCEL = 2,
     V_COLORS = 24,
 
+    V_OP_IMAGE = 36, V_OP_AFTER = 67, V_OP_CANCEL_AFTER = 68, V_OP_SCROLL_TO = 97, V_OP_SCROLL_TO_KEY = 98, V_OP_CLIPBOARD_GET = 136,
+    V_OP_MENU = 161, V_OP_CONTEXT_MENU = 162, V_OP_MENU_ROW = 163, V_OP_DRAG_SOURCE = 167, V_OP_DROP_TARGET = 168, V_OP_MEMO = 224,
+    V_OP_ANIMATE = 225, V_OP_CLIPBOARD_IMAGE = 287,
+    V_OP_TREE_CREATE = 256, V_OP_TREE_RELEASE = 257, V_OP_TREE_SET_NODES = 258, V_OP_TREE_UPDATE_NODE = 259, V_OP_TREE_SET_EXPANDED = 260,
+    V_OP_TREE_SELECT = 261, V_OP_TREE_FOCUS = 262, V_OP_TREE_SCROLL_TO = 263, V_OP_TREE_DECLARE = 264, V_OP_TREE_STATE = 265,
+    V_OP_TABLE_BEGIN = 272, V_OP_TABLE_COLUMN = 273, V_OP_TABLE_ROW = 274, V_OP_TABLE_END = 275, V_OP_TABLE_SELECT = 276,
+    V_OP_TABLE_SORT = 277, V_OP_TABLE_FOCUS = 278, V_OP_TABLE_CHOSEN = 279,
+
+    V_FOCUS_ALL = 3, V_CONTROL_REQUEST_FOCUS = 1, V_MENU_ROW_ITEM = 0, V_MENU_ROW_SEPARATOR = 2, V_SCROLL_TO_Y = 1, V_SCROLL_TO_X = 2,
+    V_SCROLL_SIDEWAYS = 1, V_ANIMATE_DURATION = 1, V_IMAGE_PATH = 1,
+    V_TREE_EXPANDED = 1, V_TREE_SELECTED = 2, V_TREE_NODE_ALL = 31, V_TREE_CREATE_ALL = 15, V_TREE_UPDATE_LABEL = 1, V_TREE_UPDATE_FLAGS = 2,
+    V_TREE_UPDATE_HEIGHT = 4, V_TREE_SCROLL_END = 2, V_TREE_SCROLL_NEAREST = 3, V_TREE_HAS_FOCUS = 1, V_TREE_TOGGLED = 2, V_TREE_CHOSEN = 4,
+    V_TREE_MAX_NODES = 4096, V_TREE_MAX_DEPTH = 31, V_TREE_MAX_LABEL = 4096, V_TREE_MAX_LABELS = 512 << 10, V_TREE_MAX_TREES = 8,
+    V_TREE_MAX_HEIGHT = 4096, V_TREE_MAX_INDENT = 1024,
+    V_TABLE_FLAGS_ALL = 15, V_TABLE_MULTI_SELECT = 4, V_TABLE_CHECKBOXES = 8, V_TABLE_COLUMN_FLAGS_ALL = 7, V_TABLE_ALIGN_MAX = 2,
+    V_TABLE_REPLACE = 0, V_TABLE_TOGGLE = 1, V_TABLE_ADD = 2, V_TABLE_CLEAR = 3, V_TABLE_SORT_MAX = 2, V_TABLE_FOCUS_CLEAR = 1,
+    V_TABLE_CHANGED = 1, V_TABLE_CLICKED_ROW = 2, V_TABLE_CLICKED_HEADER = 4, V_TABLE_CLICKED_FILTER = 8, V_TABLE_FOCUSED = 16,
+    V_TABLE_SORT_CHANGED = 32, V_TABLE_MAX_COLUMNS = 64, V_TABLE_MAX_ROWS = 4096, V_TABLE_MAX_CELLS = 65536,
+
     V_STATE_FOCUSED = 4, V_PAINT_HAS_CLOCK = 2, V_CLIP_ROUNDED = 1, V_IMAGE_BYTES = 0,
     V_GRID_MAX_LINES = 4096, V_GRID_MAX_RUNS = 32768
 };
@@ -58,7 +77,7 @@ typedef struct { uint32_t size, reserved; float x, y, width, height; VColor colo
 typedef struct { uint32_t size, flags; float x, y, width, height, radius; uint32_t reserved; } VClip;
 typedef struct { uint32_t size, reserved; uint64_t handle; float x, y, width, height; } VImage;
 typedef struct { uint32_t size, kind; const VStr *data; } VImageRegister;
-typedef struct { uint32_t size, reserved; uint64_t handle; } VImageRelease;
+typedef struct { uint32_t size, reserved; uint64_t handle; } VImageRelease; /* also VivaImageArgs and VivaTreeHandleArgs */
 typedef struct { uint32_t size, face; float font_size; uint32_t reserved; } VCellArgs;
 typedef struct { uint32_t size, reserved; float width, height; } VCell;
 typedef struct { uint32_t size, reserved; int64_t delay; } VFrameIn;
@@ -194,5 +213,56 @@ typedef struct {
     const VStr *text;
     VColor color;
 } VPaintText;
+
+typedef struct { uint32_t size, key; float grow, gap; uint64_t version; VChildren children; void *user; } VMemo;
+typedef struct { uint32_t size, key, anchor_key, flags, align, open; VChildren items; void *user; } VMenu;
+typedef struct { uint32_t size, target_key, flags, reserved; VChildren items; void *user; } VContextMenu;
+typedef struct { uint32_t size, kind, flags, reserved; const VStr *label; VChildren submenu; void *user; } VMenuRow;
+typedef struct { uint32_t size, key, flags, reserved; float offset, offset_x; } VScrollTo;
+typedef struct { uint32_t size, key, flags, reserved; const VStr *target; } VScrollToKey;
+typedef struct { uint32_t size, key, focused, reserved; } VFocusEvent;
+typedef void (*VOnFocus)(uint64_t owner, uint64_t generation, const VFocusEvent *event, void *user);
+typedef struct { uint32_t size, key, mode, reserved; uint64_t version, duration; void *callback, *user; } VAnimate;
+typedef void (*VOnAnimate)(uint64_t owner, uint64_t generation, uint64_t elapsed, uint64_t duration, void *user);
+typedef struct { uint32_t size, reserved; uint64_t owner, generation; void *callback, *user; } VAfter;
+typedef void (*VOnAfter)(uint64_t owner, uint64_t generation, uint64_t token, void *user);
+typedef struct { uint32_t size, reserved; uint64_t owner, generation, token; } VCancelAfter;
+typedef struct { uint32_t size, id, anchor_key, flags; uint64_t owner, generation; const VStr *data; } VDragSource;
+typedef struct { uint32_t size, id, anchor_key, flags; uint64_t owner, generation; void *on_accept, *on_drop, *user; } VDropTarget;
+typedef struct { uint32_t size, source, target, reserved; VStr data; } VDragEvent;
+typedef int32_t (*VOnAccept)(uint64_t owner, uint64_t generation, const VDragEvent *event, void *user);
+typedef void (*VOnDrop)(uint64_t owner, uint64_t generation, const VDragEvent *event, void *user);
+
+typedef struct { const VStr *label; uint32_t key, parent, flags, reserved; float height; } VTreeNode;
+typedef struct { uint32_t size, mask; float row_height, indent; VColor selected, selected_foreground; } VTreeCreate;
+typedef struct { uint32_t size, reserved; uint64_t handle; uint32_t count, reserved2; const VTreeNode *nodes; } VTreeNodes;
+typedef struct { uint32_t size, mask; uint64_t handle; uint32_t key, flags; float height; uint32_t reserved; const VStr *label; } VTreeUpdate;
+/* VivaTreeSetExpandedArgs has to, VivaTreeSelectArgs neither, VivaTreeFocusArgs its flags
+ * and VivaTreeScrollToArgs its align as how. */
+typedef struct { uint32_t size, how; uint64_t handle; uint32_t key, to; } VTreeRow;
+typedef struct { uint32_t size, key; uint64_t handle; } VTreeDeclare;
+typedef struct {
+    uint32_t size, flags, toggled_key, chosen_key, focused_key, selected_key;
+    int32_t first_row, last_row;
+    uint32_t visible_rows, total_nodes;
+} VTreeState;
+
+typedef struct { uint32_t size, key, flags, rows, columns, frozen; float row_height, font_size, padding; uint32_t reserved; } VTable;
+typedef struct {
+    uint32_t size, alignment, flags, reserved;
+    uint64_t key;
+    float width, inset, end_inset;
+    uint32_t reserved2;
+    const VStr *title;
+} VTableColumn;
+typedef struct { uint32_t size, count, reserved, reserved2; uint64_t key; const VStr *cells; } VTableRow;
+typedef struct {
+    uint32_t size, flags, row_count, column_count, selected_count, sort_direction;
+    int32_t selected_row, focused_row, sort_column, clicked_row, clicked_column, clicked_filter;
+    uint32_t reserved;
+    uint64_t selected_key, focused_key, sort_column_key, clicked_row_key, clicked_column_key, clicked_filter_key;
+} VTableOut;
+/* VivaTableSelectArgs, VivaTableSortArgs with its direction, VivaTableFocusArgs and VivaTableChosenArgs without a mode. */
+typedef struct { uint32_t size, key, mode, reserved; uint64_t item; int32_t index; uint32_t reserved2; } VTableAct;
 
 #endif
