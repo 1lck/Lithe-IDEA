@@ -135,6 +135,86 @@
       "icon": "terminal-motty/assets/icon.png",
       "listing": "terminal-motty/assets/listing.json",
       "target": "windows-amd64"
+    },
+    {
+      "id": "io.github.lithe-idea.alma-herdr",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "alma-herdr/dist/package",
+      "icon": "alma-herdr/assets/icon.png",
+      "listing": "alma-herdr/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "io.github.lithe-idea.alma-herdr",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "alma-herdr/dist/package",
+      "icon": "alma-herdr/assets/icon.png",
+      "listing": "alma-herdr/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "io.github.lithe-idea.alma-herdr",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "alma-herdr/dist/package",
+      "icon": "alma-herdr/assets/icon.png",
+      "listing": "alma-herdr/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "io.github.lithe-idea.alma-herdr",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "alma-herdr/dist/package",
+      "icon": "alma-herdr/assets/icon.png",
+      "listing": "alma-herdr/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "io.github.lithe-idea.alma-herdr",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "alma-herdr/dist/package",
+      "icon": "alma-herdr/assets/icon.png",
+      "listing": "alma-herdr/assets/listing.json",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "agent-manager/dist/package",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "agent-manager/dist/package",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "agent-manager/dist/package",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "agent-manager/dist/package",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": false,
+      "localArchive": "agent-manager/dist/package",
+      "target": "windows-amd64"
     }
   ]
 }

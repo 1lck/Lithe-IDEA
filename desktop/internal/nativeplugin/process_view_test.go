@@ -325,3 +325,83 @@ func TestViewProcessErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Both in-process and isolated views deliver lithe_native_notify on the UI thread,
+// coalesce notifications while hidden without waking or invoking the backend, and
+// report false cleanly for libraries that do not export the optional hook.
+func TestViewNotifyInProcessAndIsolated(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t)
+	for _, tc := range []struct {
+		name string
+		exec Execution
+	}{
+		{"inProcess", Execution{Mode: InProcess}},
+		{"isolated", isolated(t)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wakes atomic.Int32
+			opts := o
+			opts.Execution = tc.exec
+			opts.Wake = func() { wakes.Add(1) }
+			loadedBefore := Stats()
+			p := openViewPage(t, opts)
+			p.untilText("toolWindow:test, zh-CN, 64 calls, Tab 标题")
+
+			if !p.Notify("account", []byte(`{"rev":2}`)) {
+				t.Fatal("Notify returned false for view exporting lithe_native_notify")
+			}
+			p.untilText(`notify 1 account: {"rev":2}`)
+
+			if !p.Notify("auth", nil) {
+				t.Fatal("Notify with nil payload returned false")
+			}
+			p.untilText("notify 2 auth: ")
+
+			// Hide the view: repeated notifications coalesce by topic without waking
+			// repeatedly or calling the backend until the view is drawn again.
+			p.hidden = true
+			checkTerminal(t, p.h.Frame())
+			wakesBefore := wakes.Load()
+			followedBefore := p.followed.Load()
+			for i := 1; i <= 5; i++ {
+				if !p.Notify("account", []byte(`{"rev":`+string(rune('0'+i))+`}`)) {
+					t.Fatal("hidden account notify rejected")
+				}
+			}
+			for range 3 {
+				if !p.Notify("refresh", []byte(`{"seq":9}`)) {
+					t.Fatal("hidden refresh notify rejected")
+				}
+			}
+			if gotWakes := wakes.Load() - wakesBefore; gotWakes != 1 {
+				t.Fatalf("hidden notifies triggered %d wakes, want 1", gotWakes)
+			}
+			checkTerminal(t, p.h.Frame())
+			if p.followed.Load() != followedBefore {
+				t.Fatalf("hidden view invoked backend (%d calls)", p.followed.Load()-followedBefore)
+			}
+
+			// Show the view again: coalesced "account" (rev:5) and "refresh" (seq:9)
+			// arrive as 2 deliveries (notices 3 and 4) and trigger exactly one follow call.
+			p.hidden = false
+			p.untilText(`notify 4 refresh: {"seq":9} after draw 2`)
+			p.until("single follow after unhide", func() bool { return p.followed.Load() == followedBefore+1 })
+
+			if tc.exec.Mode == Isolated && Stats() != loadedBefore {
+				t.Fatalf("isolated view loaded the library in the host process: before=%+v after=%+v", loadedBefore, Stats())
+			}
+		})
+	}
+
+	// Libraries without lithe_native_notify remain compatible and report false.
+	plain := viewOptions(t, "-DNO_NOTIFY")
+	for _, exec := range []Execution{{Mode: InProcess}, isolated(t)} {
+		plain.Execution = exec
+		p := openViewPage(t, plain)
+		p.untilText("toolWindow:test, zh-CN, 64 calls, Tab 标题")
+		if p.Notify("account", []byte(`{"rev":1}`)) {
+			t.Fatalf("%v: Notify returned true without lithe_native_notify", exec.Mode)
+		}
+	}
+}

@@ -65,10 +65,11 @@ type NativeExecutionOptions struct {
 // NativeExecutionOptionsRequest holds host facts, which mean the same as in a
 // NativeExecutionRequest.
 type NativeExecutionOptionsRequest struct {
-	Manifest json.RawMessage `json:"manifest"`
-	Isolable []string        `json:"isolable"`
-	Trial    []string        `json:"trial,omitempty"`
-	Crashes  []NativeCrash   `json:"crashes,omitempty"`
+	Manifest json.RawMessage     `json:"manifest"`
+	Isolable []string            `json:"isolable"`
+	Trial    []string            `json:"trial,omitempty"`
+	Default  NativeExecutionMode `json:"default,omitempty"`
+	Crashes  []NativeCrash       `json:"crashes,omitempty"`
 }
 
 // NativeExecutionOptions lists the modes that work for every native surface of the manifest.

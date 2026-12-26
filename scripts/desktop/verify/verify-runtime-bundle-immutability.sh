@@ -60,14 +60,9 @@ fi
 # - Embedded programs installed at run time: the IDE API helper (idehelp) and
 #   the Windows ConPTY (localshell/conpty).
 # - Plugin packages: extracting, installing and removing one (pluginpkg).
-# - Agent library (#2512): the AI management window saves servers, hooks and
-#   instructions and imports skills into the agent-library directory beside the
-#   preferences (workbench agentLibraryConfig), which Core owns and creates on
-#   the first save.
-# - Agent usage data (#2654): the usage settings (usage-settings.json) and the
-#   rate-limit history (rate-limit-history.json) Core keeps in the agent-usage
-#   directory beside the preferences (workbench agentDataDirectory), and the
-#   session record cache under the cache directory (agentRecordsConfig).
+# - Agent pricing and usage snapshots: shared helper packages used by the
+#   removable Agent Manager module keep their cache/snapshot writes outside the
+#   installed package (agents/prices_test.go, aiwindow/usage_snapshot_test.go).
 # - Patch exchange: native export/import writes the user's selected patch file
 #   through documentio, without creating state or resources in the installed package.
 # Fail closed if a listed test is missing or stops running through the copy.
@@ -96,11 +91,8 @@ installed_package_workflows=(
     desktop/internal/workbench/welcome_recent_test.go:TestRecentProjectsLeaveInstalledPackageUnchanged
     desktop/internal/workbench/workspace_session_test.go:TestWorkspaceSessionLeavesInstalledPackageUnchanged
     desktop/internal/workbench/layout_memory_installed_package_test.go:TestLayoutMemoryLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/ai_window_test.go:TestAgentLibraryLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/ai_window_test.go:TestAgentUsageDataLeavesInstalledPackageUnchanged
     desktop/internal/agents/prices_test.go:TestPricesCacheLeavesInstalledPackageUnchanged
     desktop/internal/aiwindow/usage_snapshot_test.go:TestUsageSnapshotLeavesInstalledPackageUnchanged
-    desktop/internal/workbench/agent_catalog_test.go:TestAgentArchiveLeavesInstalledPackageUnchanged
     desktop/internal/workbench/git_patch_test.go:TestGitPatchNativePickersPreserveBytesAndFilters
     desktop/internal/workbench/settings_consumer_preferences_test.go:TestConsumerToolPreferencesWriteLeavesInstalledPackageUnchanged
     desktop/internal/buildconfig/store_test.go:TestBuildNativeConfigurationLeavesInstalledPackageUnchanged

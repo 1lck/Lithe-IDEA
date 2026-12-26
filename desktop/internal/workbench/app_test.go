@@ -432,7 +432,7 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
 		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
-		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
+		zoneRightTop:    {itemBuild, itemNotifications},
 		zoneRightBottom: nil,
 		zoneBottomRight: {itemBackground},
 		zoneTitle:       {itemRunConfig, itemTitleRun, itemTitleDebug, itemTitleSearch, itemTitleSettings},

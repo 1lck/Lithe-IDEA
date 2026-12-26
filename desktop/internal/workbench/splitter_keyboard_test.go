@@ -3,10 +3,7 @@ package workbench
 import (
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 )
 
@@ -198,74 +195,6 @@ func TestSplitterKeyboardDoesNotClobberPreferredSizeOnNarrowResize(t *testing.T)
 	}
 	if got := h.app.layout.frame.leftW; got != wantLeft {
 		t.Fatalf("restored leftW after regrow = %v, want %v", got, wantLeft)
-	}
-}
-
-// TestSplitterKeyboardAgentInspectorIsKept verifies that the arrow keys resize the plan and
-// changes beside a conversation, that a window too narrow to dock them does not overwrite the
-// width, and that ui-layout.json keeps it.
-func TestSplitterKeyboardAgentInspectorIsKept(t *testing.T) {
-	view := agentstest.EndedView()
-	agentstest.Prompt(view, "Inspect splitter")
-	h := startAgentSession(t, agentstest.NewSession(view))
-	if err := h.driver.Resize(1600, 860); err != nil {
-		t.Fatal(err)
-	}
-	lang := h.app.language()
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.openInEditor"))
-	for _, tool := range []string{itemAgents, itemProject} {
-		if h.app.chrome.isOpen(catalogIndex[tool]) {
-			h.click(center(h.button(tool)))
-		}
-	}
-	h.clickNamed(i18n.Shared(lang, "desktop.agents.inspector.title"))
-	h.settle()
-	// The panel learns the width it has to share from the frame that first shows it.
-	h.redraw()
-
-	// The splitter is the one the conversation names as its own.
-	splitter := func() (gfx.Hit, bool) {
-		for _, hit := range h.driver.Snapshot().Hits {
-			if _, _, ok := h.app.chat.InspectorSplitter(hit.ID); ok {
-				return hit, true
-			}
-		}
-		return gfx.Hit{}, false
-	}
-	handle, ok := splitter()
-	if !ok {
-		t.Fatal("no splitter beside the conversation")
-	}
-	focusSplitter(t, h, handle.ID)
-	kept := func() float32 {
-		t.Helper()
-		width, ok := h.app.layoutMemory.size(agentchat.InspectorSize)
-		if !ok {
-			t.Fatal("the width is not remembered")
-		}
-		return width
-	}
-	h.key(gfx.KeyLeft)
-	first := kept()
-	h.key(gfx.KeyLeft)
-	want := kept()
-	if want != first+16 {
-		t.Fatalf("width after Left = %v, want %v", want, first+16)
-	}
-
-	if err := h.driver.Resize(820, 620); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if got := kept(); got != want {
-		t.Fatalf("a narrow window made the width %v, want %v", got, want)
-	}
-
-	prefsDir := h.app.store.Dir()
-	closeWindowViaRequest(t, h)
-	h.app.shutdownSessions()
-	if got := savedLayout(t, prefsDir).Sizes[agentchat.InspectorSize]; got != want {
-		t.Fatalf("saved width = %v, want %v", got, want)
 	}
 }
 

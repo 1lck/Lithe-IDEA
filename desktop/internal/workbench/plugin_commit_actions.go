@@ -128,7 +128,7 @@ func (p *project) lacksStagedChanges(action *pluginservice.CommitAction) bool {
 // canRunCommitAction reports that the button of action may start it.
 func (a *App) canRunCommitAction(p *project, action *pluginservice.CommitAction) bool {
 	c := &p.commit
-	return c.action.run == nil && !c.ai.running && !c.busy && c.review == nil && p.git.isRepository() &&
+	return c.action.run == nil && !c.busy && c.review == nil && p.git.isRepository() &&
 		p.listsReady() && !p.lacksStagedChanges(action)
 }
 

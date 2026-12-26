@@ -8,7 +8,7 @@
 
 **插件定义能力，宿主决定在哪里运行。** 决定由 Rust Core 按“库”作出，工作台、设置窗口和插件都不自己判断。用户要求独立进程而当前做不到时，拒绝加载并说明原因，绝不悄悄改成进程内。
 
-这篇 Note 推翻[终端独立进程提案](2026-12-24-native-terminal-process-isolation.md)里“验证后删除进程内路径”的旧计划。默认行为没有变：不打开试用开关、用户也没有在插件页选择时，所有原生插件仍在进程内运行。
+这篇 Note 推翻[终端独立进程提案](2026-12-24-native-terminal-process-isolation.md)里“验证后删除进程内路径”的旧计划。默认策略兼顾性能与稳定：**自动模式默认将终端及与其共用动态库的界面放入独立进程，其余原生工具窗口与设置区域默认在进程内运行**；用户可在插件页全局或按插件覆盖，两种运行方式长期保留。
 
 ## 问题
 
@@ -36,12 +36,10 @@
 
 ### 决定的顺序
 
-1. 平台和安全的硬性限制：做不到的方式直接拒绝。
-2. 用户明确要求独立进程，不论是对这个插件还是对所有插件。
-3. 反复崩溃后的保护：这个版本反复使 Lithe 崩溃，就不再进 Lithe 的进程。
-4. 用户对这个插件的选择，在插件页设置。
-5. 用户对所有插件的默认选择。Core 已支持，还没有界面。
-6. 自动：打开了试用开关的种类用独立进程，其余进程内。
+1. 先取单插件的明确选择。单插件选“自动”时，桌面端清除该覆盖，改用插件页齿轮菜单中的全局默认。
+2. 全局也是“自动”时，由 Core 按库决定：支持隔离时，终端（`terminalProvider`）及与其共用动态库的界面默认独立进程，其余默认进程内。
+3. 结果要求独立进程，当前界面却做不到时，拒绝加载并解释原因。
+4. 结果是进程内，但这个版本反复使 Lithe 崩溃时，能隔离就改用独立进程，不能隔离就暂停。
 
 插件清单不参与，所以插件不能要求降低隔离。
 
@@ -49,7 +47,11 @@
 
 同一份清单里，凡是用到同一个库的界面都得到同一个答案，把它声明为依赖库也算，隔着第三个界面也算。例如终端用 `lib/a`，设置区域的 `lib/b` 依赖 `lib/a`，那么终端隔离时，设置区域也必须隔离。
 
-工具窗口和设置区域也按这个决定打开。每个页面有自己的辅助进程，不能依赖库中的全局变量跨页面同步。例如修改账号后，应通过后端通知其他页面重新读取，不要只更新当前进程的变量。
+工具窗口和设置区域也按这个决定打开。独立进程模式下每个页面有自己的辅助进程，不能依赖库中的全局变量跨页面同步。例如切换账号时，插件后端先保存新状态，再通过 `lithe/host/views/notify` 通知本插件的原生视图按需重读。省略 `context` 时通知同一安装目录下该插件在各项目标签和窗口中的视图（包括设置区域），提供时只通知对应工作区。每个项目都有自己的插件服务，所以不能只查发起服务的视图。按规范化安装目录和插件标识登记，最后一个视图关闭时删除登记。普通 `views/refresh` 仍按原会话查找。
+
+独立进程用一条 `PROC_NOTIFY` 消息发送同一批通知。逐条发送会让辅助进程在两条消息之间绘制，显示只更新了一半的状态。两种方式都必须先处理整批，再绘制。
+
+两种模式都按主题（`topic`）合并通知，每个视图最多保留 32 个待投递主题。只有空队列收到首条通知时才请求一次重绘；隐藏页面等到下次绘制前再投递，不逐条跨进程通信。投递使用可选钩子 `lithe_native_notify`，旧插件没有这个钩子就跳过。
 
 辅助进程发送控件清单，桌面取走一页后才允许发送下一页。这样连续重绘不会积压；桌面按绘制单元请求的时间通知重画，隐藏页面不持续绘制。进程崩溃后重新打开视图，不保证恢复插件只保存在内存里的编辑内容。
 
@@ -65,7 +67,7 @@
 
 标记是为了分清责任：这类插件崩溃会带走 Lithe，用户看到标记就知道不一定是 Lithe 自己的问题。支持独立进程的平台现在也为工具窗口和设置区域提供选择，插件不用改清单。
 
-- 选择按插件保存在偏好目录的 `plugin-native-execution.json`，选“自动”就删掉记录，卸载插件时一并删除。
+- 选择保存在偏好目录的 `plugin-native-execution.json`（`default` 存全局默认，`plugins` 存单个插件覆盖），选“自动”就清掉对应记录，卸载插件时删除该插件的记录。
 - 选择对之后打开的终端和页面生效，已经打开的保持原样，直到关闭。
 - 文件读不出来时拒绝加载原生插件，因为用户可能要求过独立进程。重新选一次即可恢复，坏文件会改名保留。
 - 插件更新后失去用户选过的方式时，开关仍然显示，用户可以改选。否则界面一直被拒绝，却没有地方改。
@@ -113,9 +115,9 @@
 - **通用部分不知道有哪些界面。** 两边只在 `surfaces.c` 的登记表里碰面。dependencies 模块的 macOS 构建会去掉所有终端文件再编译一次，通用部分引用了终端的东西就会失败。
 - 这是 Lithe 与自己的辅助进程之间的约定，不是插件接口。插件和清单都不用改。
 
-### 试用开关
+### 默认策略与回退
 
-环境变量 `LITHE_TERMINAL_PROCESS=1` 在启动时读取，与编译无关，同一个安装包两种方式都能用。它只改变“自动”的含义：提供终端的库都用独立进程。用户在插件页的明确选择优先于它。
+终端隔离已转为“自动”的默认行为（无需 `LITHE_TERMINAL_PROCESS` 环境变量）；其余原生视图默认进程内以保证性能和低内存。用户在插件页可全局切换（自动 / 进程内 / 独立进程）或按单个插件覆盖，单插件明确选择与反复崩溃保护优先于全局默认。
 
 ### 分阶段
 
@@ -123,12 +125,13 @@
 | --- | --- | --- |
 | 1 | 统一运行策略，终端和它的设置页接入，默认行为不变 | 已实现 |
 | 2 | 从终端代码里抽出通用部分：启动、消息、退出、超时、资源回收 | 已实现 |
-| 3 | 工具窗口和设置区域支持独立进程 | 已实现，三平台安装包待验 |
+| 3 | 工具窗口和设置区域支持独立进程 | 已实现，macOS 安装包已验，Windows / Linux 待 CI 与目标平台实机验收 |
 | 4 | 设置界面：单个插件的选择、实际生效值、“仅进程内”标记 | 已实现 |
 | 4 | 进程内的插件崩溃后，下次启动指出是哪个插件 | 已实现 |
 | 4 | 反复崩溃后改用独立进程，不能隔离的暂停 | 已实现 |
-| 4 | 设置界面：全局默认 | 未开始 |
-| 5 | 三个平台的安装包验证后，决定“自动”的默认结果；进程内继续保留 | 未开始 |
+| 4 | 设置界面：全局默认 | 已实现 |
+| 4 | 跨页面状态同步：`lithe/host/views/notify` 与可选原生钩子 `lithe_native_notify`（含隐藏页合并） | 已实现，macOS 安装包与官方内置模块已验，Windows / Linux 待 CI 与目标平台实机验收 |
+| 5 | 验证三个平台的安装包；长期保留进程内模式 | 自动策略已落入 Core，macOS arm64 加固运行时安装包已验（三枚随包模块隔离、零宿主映射、8–12 MiB RSS、强杀恢复、安装包只读），Windows / Linux 待 CI 与目标平台实机验收 |
 
 ### 正确做法
 
@@ -184,20 +187,20 @@
 - 同一个动态库可以在两种方式下运行，画面和操作结果相同。
 - 独立进程方式下，Lithe 从未映射这个库。
 - 要求隔离却做不到时拒绝加载，并说明原因。
-- 不打开试用开关、也没有选择时，行为与改动前相同。
+- 未设置任何偏好时，支持隔离的终端和与其共用动态库的界面默认独立进程，其余界面默认进程内。
 - 两种方式都支持的插件可以在插件页切换，只能进程内运行的插件带标记。
 - Core 与宿主的规则和测试里没有任何具体插件的名字。
 - 进程内的插件使 Lithe 崩溃后，下次启动的日志和通知指出这个插件；Lithe 自己的崩溃不怪插件。
 - 同一个版本反复使 Lithe 崩溃后，它的库不再映射进 Lithe；只有用户重新允许、换版本或卸载才解除。
 
-以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart`、`TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess`、`TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes`、`TestPausedNativeViewOffersToResume`、`TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt` 覆盖。通用的独立进程由 `TestProcess*`、`TestTerminalProcess*` 和 `TestTerminalSettingsProcess*` 覆盖。启用 `cgo` 后，用 `TestViewProcessCrash`、`TestViewProcessCalls`、`TestViewProcessMalformedPage` 和 `TestProcessesShareTheLibrary` 检查恢复、调用、页面校验和库复用。
+以上由 Core 的共享用例，以及 `TestNativeExecutionFollowsTheSharedCases`、`TestLibraryLoadsOnlyWhereItWasDecided`、`TestEverySurfaceOfATerminalLibraryRunsWhereItWasDecided`、`TestUserChoosesWhereATerminalLibraryRuns`、`TestInstalledPluginOffersOrMarksWhereItsNativeCodeRuns`、`TestCrashNamesThePlugin`、`TestNextStartNamesThePluginThatCrashedLithe`、`TestPluginThatCrashedLitheIsNamedAtTheStart`、`TestPluginThatCrashedRepeatedlyStaysOutOfThisProcess`、`TestInstalledPluginSaysWhatLitheDidAboutRepeatedCrashes`、`TestPausedNativeViewOffersToResume`、`TestRepeatedCrashesAreAnsweredAndTheUserCanUndoIt` 覆盖。通用的独立进程由 `TestProcess*`、`TestTerminalProcess*` 和 `TestTerminalSettingsProcess*` 覆盖。启用 `cgo` 后，用 `TestViewProcessCrash`、`TestViewProcessCalls`、`TestViewProcessMalformedPage`、`TestProcessesShareTheLibrary` 和 `TestViewNotifyInProcessAndIsolated` 检查恢复、调用、页面校验、库复用和跨页面通知投递与隐藏合并；宿主路由与权限隔离由 `TestNotifyQueueCoalescingBoundsAndValidation`、`TestNativeViewWatchRegistersAndUnwatches` 和 `TestViewsNotifyGlobalWorkspaceAndPluginIsolation` 覆盖。
 
 ## 风险
 
 - **两个插件带着逐字节相同的库。** 决定只看一份清单，所以另一个插件仍可能把同样的字节加载进 Lithe。它崩溃时影响 Lithe，但不影响已隔离的那个插件。遇到真实例子再处理。
 - **从进程内切换后，库还留在 Lithe 里。** 库映射进 Lithe 后，到退出才释放。切换后新打开的终端在独立进程里运行，但旧库自己留下的后台线程如果崩溃，仍会影响 Lithe。重启后完全隔离。
 - **崩溃归因以库为单位。** 两个插件带着逐字节相同的库时，只映射一次，崩溃记在先加载它的插件名下。
-- **回退。** 选“进程内”，或选“自动”并关闭试用开关，就回到进程内。
+- **回退。** 需要进程内运行时，明确选择“进程内”，反复崩溃保护仍优先。单插件选“自动”会清除覆盖并跟随全局；全局选“自动”时，支持隔离的终端及其共享库仍使用独立进程。
 
 ## 适用范围
 
@@ -207,6 +210,9 @@
 - `desktop/internal/nativeplugin/surfaces.c`
 - `desktop/internal/nativeplugin/loader.go`
 - `desktop/internal/nativeplugin/terminal_resolution.go`
+- `desktop/internal/nativeplugin/notify.go`
+- `desktop/internal/pluginservice/hostviewrefresh.go`
+- `desktop/internal/pluginservice/hostworkflow.go`
 - `desktop/internal/pluginservice/native_execution.go`
 - `desktop/internal/pluginservice/native_admission.go`
 - `desktop/internal/pluginstate/execution.go`

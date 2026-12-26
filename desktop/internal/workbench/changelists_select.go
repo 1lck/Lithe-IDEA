@@ -225,8 +225,6 @@ func (a *App) changeListBatchMenu(p *project, changes []core.GitChange, menu *ui
 // and the answer for the old one is never applied (loadDiff drops it by its generation).
 func (a *App) discardListResults(p *project) {
 	p.lists.clearSelection()
-	a.cancelCommitGeneration(p)
-	p.commit.ai.pending, p.commit.ai.hasPending = "", false
 	p.commit.action.stop()
 	for _, t := range p.diffs.list {
 		if t.loading {

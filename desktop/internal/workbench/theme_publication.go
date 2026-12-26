@@ -89,9 +89,6 @@ func (a *App) drainThemes(state *editorPreferencesPublication) {
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
 	}
-	if a.aiWindow != nil {
-		a.aiWindow.Invalidate()
-	}
 	a.pluginWindows.Invalidate()
 	if a.logs != nil {
 		a.logs.Invalidate()

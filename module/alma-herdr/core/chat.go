@@ -86,6 +86,16 @@ type ChatPage struct {
 	HasOlder bool       `json:"has_older,omitempty"`
 }
 
+// ChatTurn is a message of the user with what the agent replied to it, both cut
+// where they are long.
+type ChatTurn struct {
+	ID    string // of the message, or of the first reply when the message is not known
+	Title string // the message; empty when it is not known
+	Body  string
+	// Length is that of the whole turn, in bytes.
+	Length int
+}
+
 // QueuedMessage is a user prompt queued behind an in-flight turn.
 type QueuedMessage struct {
 	ID   string `json:"id"`
@@ -116,137 +126,6 @@ type AgentSettings struct {
 	// TurnOpenedAt is when a turn began whose end the transcript does not have.
 	// Codex alone logs both. A CLI that was killed leaves its turn open for good.
 	TurnOpenedAt time.Time `json:"turn_opened_at,omitzero"`
-}
-
-// StepGroup represents a contiguous run of thinking and tool items collapsed
-// into one quiet summary row in the chat stream.
-type StepGroup struct {
-	Items    []ChatItem    `json:"items"`
-	Summary  string        `json:"summary"`
-	Duration time.Duration `json:"duration,omitempty"`
-	HasError bool          `json:"has_error,omitempty"`
-	Running  bool          `json:"running,omitempty"`
-}
-
-// IsStepItem reports whether item belongs in a collapsible StepsGroup.
-func IsStepItem(item ChatItem) bool {
-	return item.Kind == ItemThinking || item.Kind == ItemTool
-}
-
-// SummarizeSteps produces a calm Herdr-style phrase for a contiguous slice of
-// thinking/tool items (e.g. "Read 2 files, searched once", "Ran 3 commands").
-func SummarizeSteps(items []ChatItem) string {
-	var reads, edits, searches, commands, fetches, agents, others, thoughts int
-	for _, it := range items {
-		if it.Kind == ItemThinking {
-			thoughts++
-			continue
-		}
-		if it.Kind != ItemTool || it.Tool == nil {
-			continue
-		}
-		name := strings.ToLower(strings.TrimSpace(it.Tool.Name))
-		switch {
-		case name == "read" || name == "read_file" || name == "view_file" || strings.HasPrefix(name, "read_"):
-			reads++
-		case name == "edit" || name == "write" || name == "write_file" || name == "edit_file" ||
-			name == "apply_patch" || name == "multiedit" || name == "notebookedit" ||
-			strings.Contains(name, "write") || strings.Contains(name, "edit") || strings.Contains(name, "patch"):
-			edits++
-		case name == "grep" || name == "glob" || name == "search" || name == "find" ||
-			name == "ripgrep" || name == "list_dir" || name == "websearch" ||
-			strings.Contains(name, "search") || strings.Contains(name, "grep") || strings.Contains(name, "glob") || strings.Contains(name, "find"):
-			searches++
-		case name == "bash" || name == "exec_command" || name == "run_command" || name == "shell" || name == "terminal":
-			commands++
-		case name == "webfetch" || name == "fetch" || strings.Contains(name, "fetch"):
-			fetches++
-		case name == "agent" || name == "task" || name == "subagent" || strings.Contains(name, "agent"):
-			agents++
-		default:
-			others++
-		}
-	}
-
-	plural := func(n int, singular, pl string) string {
-		if n == 1 {
-			return "1 " + singular
-		}
-		return fmt.Sprintf("%d %s", n, pl)
-	}
-
-	var parts []string
-	if reads > 0 {
-		parts = append(parts, "read "+plural(reads, "file", "files"))
-	}
-	if edits > 0 {
-		parts = append(parts, "edited "+plural(edits, "file", "files"))
-	}
-	if searches > 0 {
-		if searches == 1 {
-			parts = append(parts, "searched once")
-		} else {
-			parts = append(parts, fmt.Sprintf("searched %d times", searches))
-		}
-	}
-	if commands > 0 {
-		parts = append(parts, "ran "+plural(commands, "command", "commands"))
-	}
-	if fetches > 0 {
-		parts = append(parts, "fetched "+plural(fetches, "page", "pages"))
-	}
-	if agents > 0 {
-		parts = append(parts, "ran "+plural(agents, "agent", "agents"))
-	}
-	if others > 0 {
-		parts = append(parts, "used "+plural(others, "tool", "tools"))
-	}
-	if len(parts) == 0 {
-		if thoughts > 0 {
-			return "Thought"
-		}
-		return "Worked"
-	}
-	joined := strings.Join(parts, ", ")
-	return strings.ToUpper(joined[:1]) + joined[1:]
-}
-
-// BuildStepGroup computes summary, span duration, error, and running flags for a step slice.
-func BuildStepGroup(items []ChatItem) StepGroup {
-	g := StepGroup{
-		Items:   items,
-		Summary: SummarizeSteps(items),
-	}
-	var first, last time.Time
-	for _, it := range items {
-		t := it.Time
-		if it.Tool != nil {
-			if !it.Tool.StartedAt.IsZero() && (t.IsZero() || it.Tool.StartedAt.Before(t)) {
-				t = it.Tool.StartedAt
-			}
-			if it.Tool.IsError {
-				g.HasError = true
-			}
-			if !it.Tool.Done {
-				g.Running = true
-			}
-			if !it.Tool.FinishedAt.IsZero() && it.Tool.FinishedAt.After(last) {
-				last = it.Tool.FinishedAt
-			}
-		}
-		if !t.IsZero() {
-			if first.IsZero() || t.Before(first) {
-				first = t
-			}
-			if t.After(last) {
-				last = t
-			}
-		}
-	}
-	if !first.IsZero() && !last.IsZero() && last.After(first) {
-		g.Duration = last.Sub(first)
-	}
-	return g
 }
 
 // FormatStepDuration formats elapsed step time in tabular form ("4m 00s", "12s").

@@ -175,13 +175,83 @@ func TestHiddenSurfaceSkipsRefresh(t *testing.T) {
 	}
 }
 
+// Force only this test's own view helper to exit. Its replacement must read
+// the current identity, not replay the previously visible account's list.
+func TestHelperRestoresCurrentAccount(t *testing.T) {
+	t.Setenv("GITHUB_PANEL_ISOLATED", "1")
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	v := p.native.(*viewProcess)
+	old := v.link
+	p.restart = true
+	old.kill()
+	select {
+	case <-old.dead:
+	case <-time.After(5 * time.Second):
+		t.Fatal("test helper did not exit")
+	}
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		check(t, p.Frame())
+		if !p.restart && len(p.requests) > 0 {
+			break
+		}
+		select {
+		case <-p.wake:
+		case <-deadline.C:
+			t.Fatal("no identity recheck after restart")
+		}
+	}
+	r := receive(t, p.requests)
+	if v.link == old || r.name != "github.account" || decode(t, r)["action"] != "status" {
+		t.Fatal("replacement did not restore from the backend")
+	}
+	p.answer(t, r, `{"login":""}`, "Not signed in to github.com")
+	if p.shows(t, "Add keyboard navigation") {
+		t.Fatal("stale list after restart")
+	}
+}
+
+// Send duplicate notifications while the real view is hidden.
+func deliverChange(t *testing.T, target *panel, topic string) {
+	t.Helper()
+	if !target.native.Notify(topic, nil) {
+		t.Fatalf("view rejected %q", topic)
+	}
+}
+
+func TestHiddenViewRechecksIdentity(t *testing.T) {
+	p := openPanel(t, "en-US", false)
+	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+	p.hidden = true
+	check(t, p.Frame())
+	deliverChange(t, p, "account")
+	deliverChange(t, p, "account")
+	check(t, p.Frame())
+	if len(p.requests) != 0 {
+		t.Fatal("hidden view reloaded")
+	}
+	p.hidden = false
+	check(t, p.Frame())
+	r := receive(t, p.requests)
+	if r.name != "github.account" || decode(t, r)["action"] != "status" || decode(t, r)["previousLogin"] != nil {
+		t.Fatal("recheck must not echo the invalidation")
+	}
+	p.answer(t, r, `{"login":""}`, "Not signed in to github.com")
+	if len(p.requests) != 0 || p.shows(t, "Add keyboard navigation") {
+		t.Fatal("duplicate recheck or stale account data")
+	}
+}
+
 func TestRevocationWakesOtherSurface(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
 	editor := openSurface(t, "en-US", false, "PR #73 · demo/repo")
 	pending := receive(t, editor.requests)
 	p.icon(t, "Refresh")
-	p.answer(t, receive(t, p.requests), `{"signedOut":true}`, "Not signed in to github.com")
+	refresh := receive(t, p.requests)
+	p.answer(t, refresh, broadcastFromBackend(t, refresh, editor, 401, `{}`, "account"), "Not signed in to github.com")
 	check(t, editor.Frame())
 	if !receive(t, pending.cancelled) {
 		t.Fatal("old request not cancelled")
@@ -211,8 +281,9 @@ func TestPreferenceSyncKeepsCreateTarget(t *testing.T) {
 	check(t, other.Type("other/project"))
 	check(t, other.Frame())
 	other.press(t, "Add")
-	const changed = `{"registered":["other/project"],"selected":"other/project"}`
-	other.answer(t, receive(t, other.requests), changed, "")
+	write := receive(t, other.requests)
+	changed := broadcastFromBackend(t, write, p, 0, "", "preferences")
+	other.answer(t, write, changed, "")
 	check(t, p.Frame())
 	p.press(t, "Preview")
 	check(t, p.Frame())
@@ -259,7 +330,11 @@ func TestAccountChangeDropsDraft(t *testing.T) {
 	other.answer(t, other.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
 	other.icon(t, "GitHub account")
 	other.press(t, "Refresh account")
-	other.answer(t, receive(t, other.requests), `{"login":"new"}`, "")
+	probe := receive(t, other.requests)
+	if decode(t, probe)["previousLogin"] != "dev" {
+		t.Fatal("manual refresh lost the previous account")
+	}
+	other.answer(t, probe, broadcastFromBackend(t, probe, p, 200, `{"login":"new"}`, "account"), "")
 	check(t, p.Frame())
 	p.answer(t, receive(t, p.requests), `{"login":"new"}`, "")
 	p.answer(t, receive(t, p.requests), detail, "Comment")

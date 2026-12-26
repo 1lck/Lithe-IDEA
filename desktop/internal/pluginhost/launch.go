@@ -204,7 +204,8 @@ func GrantServices(requested []string, catalog []core.PluginHostAPIMethod, servi
 	}
 	byGrant := make(map[string][]core.PluginHostAPIMethod, len(catalog))
 	for _, entry := range catalog {
-		if entry.Grant == "" {
+		// The legacy session service can be Core-served, but has no desktop consumer.
+		if entry.Grant == "" || entry.Service == "agents" {
 			continue
 		}
 		byGrant[entry.Grant] = append(byGrant[entry.Grant], entry)

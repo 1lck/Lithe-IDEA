@@ -48,3 +48,71 @@ test('dev rebuild refreshes bundled copies but preserves uninstall markers and m
   assert.ok(exists('dev.lithe.test.manual/1.0.0'));
   assert.ok(!exists('.bundled/dev.lithe.test.fresh'));
 });
+
+test('split acceptance requires a matching package, embeds it as a default and never edits user data', t => {
+  const scripts = fileURLToPath(new URL('.', import.meta.url));
+  const root = mkdtempSync(join(scripts, '.split-injection-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const id = 'dev.lithe.test.preview';
+  const home = 'Library/Application Support/Lithe Desktop/plugins';
+  for (const dir of ['bin', 'desktop/internal/pluginservice', 'scripts/desktop', 'module/preview/scripts/build',
+    'core/rust/crates/core', `${home}/${id}`, `${home}/.bundled/${id}/native`]) {
+    mkdirSync(join(root, dir), { recursive: true });
+  }
+  const script = (name, body) => writeFileSync(join(root, name), `#!/bin/bash\nset -eu\n${body}\n`, { mode: 0o755 });
+  copyFileSync(join(scripts, 'run-with-plugins.sh'), join(root, 'scripts/desktop/run-with-plugins.sh'));
+  writeFileSync(join(root, 'core/rust/crates/core/Cargo.toml'), '[features]\nbuiltin-ai = []\n');
+  script('bin/go', `case "$*" in
+    'env GOOS') echo darwin ;;
+    'env GOARCH') echo arm64 ;;
+    'env GOEXE') : ;;
+    run*)
+      case "$MODE" in
+        fail) echo 'signing failed' >&2; exit 1 ;;
+        no-key) : ;;
+        *) echo fixture-key ;;
+      esac ;;
+    *) exit 1 ;;
+  esac`);
+  script('scripts/desktop/desktop-go.sh', `[[ $LITHE_DESKTOP_NO_BUILTIN_AI == 1 ]]
+    if [[ $1 == run ]]; then
+      python3 -c 'import json,sys; p, = json.load(open(sys.argv[1]))["plugins"]; assert p["defaultBundled"] and p["target"] == sys.argv[2]' "$3" "$4"
+      mkdir -p "$5"
+      echo '[{"id":"${id}","archive":"0.zip"}]' > "$5/index.json"
+      if [[ $MODE == empty-index ]]; then echo '[]' > "$5/index.json"; fi
+      echo zip > "$5/0.zip"
+    else
+      [[ $* == *lithe_bundled_plugins* ]]
+      touch built
+    fi`);
+  const env = { HOME: root, PATH: `${root}/bin:${process.env.PATH}`, LITHE_CORE_RUST_DIR: 'core', LITHE_DESKTOP_NO_BUILTIN_AI: '1' };
+  const run = () => execFileSync('bash', ['scripts/desktop/run-with-plugins.sh', '--build-only', '--plugin', 'preview'], {
+    cwd: root, timeout: 10000, env, stdio: 'pipe',
+  });
+  assert.throws(run, /catalog/i);
+  const catalog = join(root, 'module/official-plugins.json');
+  const entry = { id, version: '1.0.0', localArchive: 'preview/dist/package', defaultBundled: false };
+  const register = target => writeFileSync(catalog, JSON.stringify({ schemaVersion: 1, plugins: [{ ...entry, target }] }));
+  register('linux-arm64');
+  assert.throws(run, /No matching/);
+  register('darwin-arm64');
+  const build = 'module/preview/scripts/build/plugin.sh';
+  script(build, 'exit 1');
+  assert.throws(run, /failed package/);
+  script(build, ':');
+  assert.throws(run, /Expected packaged/);
+  assert.ok(!existsSync(join(root, 'built')));
+  script(build, 'mkdir -p "$HOME/module/preview/dist/package"');
+  for (const [mode, message] of [['fail', /signing failed/], ['no-key', /publisher key/], ['empty-index', /reviewed development bundle/]]) {
+    env.MODE = mode;
+    assert.throws(run, message);
+    assert.ok(!existsSync(join(root, 'built')));
+    assert.ok(!existsSync(join(root, 'desktop/internal/pluginservice/bundled')));
+  }
+  env.MODE = 'success';
+  run();
+  assert.ok(existsSync(join(root, 'built')));
+  assert.ok(existsSync(join(root, home, id)));
+  assert.ok(existsSync(join(root, home, '.bundled', id, 'native')));
+  assert.ok(!existsSync(join(root, 'desktop/internal/pluginservice/bundled')));
+});

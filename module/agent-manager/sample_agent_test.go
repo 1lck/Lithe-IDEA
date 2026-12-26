@@ -30,11 +30,17 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(leaseVariable) == "1" {
+		main()
+		return
+	}
 	argument := ""
 	if len(os.Args) > 1 {
 		argument = os.Args[1]
 	}
 	switch argument {
+	case managedArgument:
+		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
 	case cliArgument:
@@ -56,7 +62,7 @@ func sampleAgentManifest() map[string]any {
 		"backend":       map[string]any{"launch": map[string]any{"kind": "packaged", "path": "backend.exe"}, "arguments": []string{agentArgument}},
 		"pluginExtensions": map[string]any{"extensions": []any{map[string]any{
 			"point": adapterPoint, "version": 1,
-			"provider": map[string]any{"id": "io.github.lithe-idea.agent-manager", "name": "Lithe Agent Manager"},
+			"provider": map[string]any{"id": "dev.lithe.agent-manager", "name": "Lithe Agent Manager"},
 			"data": map[string]any{
 				"version": "1.0.0", "permissions": []string{"agents.native", "agents.run", "agents.sessions.read", "backend.launch"},
 				"agents": []any{map[string]any{
@@ -122,31 +128,59 @@ func resolveSampleTool(host *lithe.Host, params json.RawMessage) (any, error) {
 	return map[string]any{"executable": found.Executable, "environment": found.Environment}, nil
 }
 
-// scanSample finds one session on each line of a file, whose title is the line.
+// scanSample finds one session and one searchable span on each line of a file, whose title/text is
+// the JSON string on that line.
 func scanSample(params json.RawMessage, _ *lithe.Context) (any, error) {
 	var request struct {
-		Lines []struct{ Offset, Length int }
+		Lines []struct {
+			Offset, Length int
+			Text           string
+		}
 	}
 	if err := json.Unmarshal(params, &request); err != nil {
 		return nil, err
 	}
 	sessions := []any{}
+	spans := []any{}
 	for _, line := range request.Lines {
+		sessionID := fmt.Sprint("session-", line.Offset)
+		byteRange := map[string]int{"start": line.Offset, "end": line.Offset + line.Length}
 		sessions = append(sessions, map[string]any{
-			"sessionID": fmt.Sprint("session-", line.Offset), "cwd": "/work/project", "startedAtMs": 1795824000000,
-			"titleRange": map[string]int{"start": line.Offset, "end": line.Offset + line.Length},
+			"sessionID": sessionID, "cwd": "/work/project", "startedAtMs": 1795824000000,
+			"titleRange": byteRange,
 		})
+		var text string
+		if json.Unmarshal([]byte(line.Text), &text) == nil && text != "" {
+			spans = append(spans, map[string]any{
+				"sessionID": sessionID, "atMs": 1795824000000, "range": byteRange, "text": text,
+			})
+		}
 	}
-	return map[string]any{"sessions": sessions, "calls": []any{}, "spans": []any{}}, nil
+	return map[string]any{"sessions": sessions, "calls": []any{}, "spans": spans}, nil
 }
 
 func readSample(params json.RawMessage, _ *lithe.Context) (any, error) {
-	var request struct{ Items []struct{ Lines []string } }
+	var request struct {
+		Mode  string
+		Items []struct{ Lines []string }
+	}
 	if err := json.Unmarshal(params, &request); err != nil {
 		return nil, err
 	}
 	items := []any{}
 	for _, item := range request.Items {
+		if request.Mode == "messages" {
+			messages := []any{}
+			for _, raw := range item.Lines {
+				var text string
+				if err := json.Unmarshal([]byte(raw), &text); err != nil {
+					return nil, err
+				}
+				messages = append(messages, map[string]any{"role": "user", "text": text, "atMs": 1795824000000})
+			}
+			items = append(items, map[string]any{"messages": messages})
+			continue
+		}
 		var title string
 		if err := json.Unmarshal([]byte(item.Lines[0]), &title); err != nil {
 			return nil, err
