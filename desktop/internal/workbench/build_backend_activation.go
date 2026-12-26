@@ -78,8 +78,19 @@ type buildMarkerProbeItem struct {
 }
 
 type buildMarkerProbeResult struct {
-	reloadAll    bool
-	foundMarkers []string
+	reloadAll     bool
+	softReloadAll bool
+	foundMarkers  []string
+}
+
+type buildMarkerProbeItemResult struct {
+	item   buildMarkerProbeItem
+	result buildMarkerProbeResult
+}
+
+type deferredBuildDirProbe struct {
+	item              buildMarkerProbeItem
+	replayedOnSuccess bool
 }
 
 type buildInstanceIdentity struct {
@@ -427,6 +438,7 @@ func (a *App) cancelBuildMarkerRefresh(p *project, keepPending bool) {
 		p.build.markerRefreshReloadAll = false
 		p.build.watchResyncPending = false
 		p.build.markerProbePending = nil
+		p.build.deferredDirProbes = nil
 		p.build.savedMarkerStamps = nil
 		p.build.watchMarkerStamps = nil
 		return
@@ -907,6 +919,169 @@ func (a *App) enqueueBuildMarkerDirProbe(p *project, items []buildMarkerProbeIte
 	a.runBuildMarkerDirProbe(p)
 }
 
+func enclosingOutermostInstances(rel string, instances []buildInstance) []buildInstance {
+	var out []buildInstance
+	for _, inst := range instances {
+		if !inst.System.Outermost || inst.ModelSource == "" {
+			continue
+		}
+		cleanRoot := normalizeWatchRelPath(inst.Root)
+		if cleanRoot != "" && !strings.HasPrefix(rel, cleanRoot+"/") {
+			continue
+		}
+		out = append(out, inst)
+	}
+	return out
+}
+
+func enclosingLoadingOutermostInstances(rel string, instances []buildInstance) []buildInstance {
+	var out []buildInstance
+	for _, inst := range enclosingOutermostInstances(rel, instances) {
+		if inst.modelLoading {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
+func nonLoadingInstanceOwnsPath(markerRel string, instances []buildInstance, markersBySystem map[string]map[string]struct{}) bool {
+	base := path.Base(markerRel)
+	for _, inst := range instances {
+		if inst.modelLoading {
+			continue
+		}
+		if slices.Contains(inst.syncWatch, markerRel) {
+			return true
+		}
+		if _, ok := markersBySystem[inst.BuildSystemID][base]; ok {
+			if _, enclosed := enclosingBuildRootDepth(inst.Root, markerRel); enclosed {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func probeResultBelongsOnlyToLoadingOutermost(item buildMarkerProbeItem, result buildMarkerProbeResult, instances []buildInstance, systems []core.BuildSystemSummary) (deferItem bool, immediateMarkers []string) {
+	if item.trackedRoot || result.reloadAll {
+		return false, result.foundMarkers
+	}
+	enclosing := enclosingOutermostInstances(item.rel, instances)
+	loading := make([]buildInstance, 0, len(enclosing))
+	hasNonLoadingEnclosing := false
+	for _, inst := range enclosing {
+		if inst.modelLoading {
+			loading = append(loading, inst)
+		} else {
+			hasNonLoadingEnclosing = true
+		}
+	}
+	if len(loading) == 0 {
+		return false, result.foundMarkers
+	}
+	markersBySystem := buildMarkersBySystem(instances, systems)
+	loadingMarkers := make(map[string]struct{})
+	loadingWatch := make(map[string]struct{})
+	for _, inst := range loading {
+		for marker := range markersBySystem[inst.BuildSystemID] {
+			loadingMarkers[marker] = struct{}{}
+		}
+		for _, w := range inst.syncWatch {
+			loadingWatch[w] = struct{}{}
+		}
+	}
+	deferredAny := false
+	for _, markerRel := range result.foundMarkers {
+		if nonLoadingInstanceOwnsPath(markerRel, instances, markersBySystem) {
+			immediateMarkers = append(immediateMarkers, markerRel)
+			continue
+		}
+		base := path.Base(markerRel)
+		_, isLoadingMarker := loadingMarkers[base]
+		_, isLoadingWatch := loadingWatch[markerRel]
+		if isLoadingMarker || isLoadingWatch {
+			deferredAny = true
+			continue
+		}
+		immediateMarkers = append(immediateMarkers, markerRel)
+	}
+	// Evaluate foundMarkers before softReloadAll so a non-loading sibling's
+	// expectedWatch or marker hit is never swallowed by a soft overflow on the
+	// same directory.
+	if result.softReloadAll {
+		return !hasNonLoadingEnclosing, immediateMarkers
+	}
+	return deferredAny, immediateMarkers
+}
+
+func (a *App) deferBuildDirProbe(p *project, item buildMarkerProbeItem) bool {
+	if p == nil {
+		return false
+	}
+	for i := range p.build.deferredDirProbes {
+		if sameBuildMarkerProbeItem(p.build.deferredDirProbes[i].item, item) {
+			return false
+		}
+		if p.build.deferredDirProbes[i].item.rel == item.rel && !p.build.deferredDirProbes[i].item.trackedRoot && !item.trackedRoot {
+			merged := appendUniqueBuildMarkerProbeItem([]buildMarkerProbeItem{p.build.deferredDirProbes[i].item}, item)
+			p.build.deferredDirProbes[i].item = merged[0]
+			return false
+		}
+	}
+	p.build.deferredDirProbes = append(p.build.deferredDirProbes, deferredBuildDirProbe{item: item})
+	if len(p.build.deferredDirProbes) > buildMarkerProbeMaxQueued {
+		p.build.deferredDirProbes = nil
+		p.build.markerRefreshReloadAll = true
+		return true
+	}
+	return false
+}
+
+// reconcileDeferredBuildDirProbes re-evaluates directory probes deferred while
+// an enclosing outermost build instance was loading. When replay is true (a
+// model finished loading), items now covered by presentModuleRoots turn into
+// trackedRoot existence checks instead of triggering recursive marker scans
+// over unmodified submodule trees (so a directory like mod-1 that only sent
+// its dir name during modelLoading and then entered presentModuleRoots follows
+// the steady-state trackedRoot check); items still absent from
+// presentModuleRoots (such as newly moved-in submodules) are probed normally.
+// If an inner enclosing instance succeeds while an outer enclosing instance is
+// still loading, replayedOnSuccess stays true so a later failure of the outer
+// instance still replays the probe. When replay is false and no enclosing
+// instance succeeded, probes no longer enclosed by any loading outermost
+// instance are dropped to avoid retrying a failed load from an unmodified
+// directory notification.
+func (a *App) reconcileDeferredBuildDirProbes(p *project, replay bool) {
+	if p == nil || len(p.build.deferredDirProbes) == 0 {
+		return
+	}
+	pending := p.build.deferredDirProbes
+	p.build.deferredDirProbes = nil
+	var toEnqueue []buildMarkerProbeItem
+	for _, entry := range pending {
+		if len(enclosingLoadingOutermostInstances(entry.item.rel, p.build.instances)) > 0 {
+			if replay {
+				entry.replayedOnSuccess = true
+			}
+			p.build.deferredDirProbes = append(p.build.deferredDirProbes, entry)
+			continue
+		}
+		if !replay && !entry.replayedOnSuccess {
+			continue
+		}
+		if tracked := matchingTrackedBuildRoots(entry.item.rel, p.build.instances); len(tracked) > 0 {
+			for _, trackedItem := range tracked {
+				toEnqueue = appendUniqueBuildMarkerProbeItem(toEnqueue, trackedItem)
+			}
+			continue
+		}
+		toEnqueue = appendUniqueBuildMarkerProbeItem(toEnqueue, entry.item)
+	}
+	if len(toEnqueue) > 0 {
+		a.enqueueBuildMarkerDirProbe(p, toEnqueue)
+	}
+}
+
 func (a *App) runBuildMarkerDirProbe(p *project) {
 	if p == nil || p.build.loading || p.build.markerProbeRunning || len(p.build.markerProbePending) == 0 || len(p.build.markerNames) == 0 {
 		return
@@ -924,7 +1099,7 @@ func (a *App) runBuildMarkerDirProbe(p *project) {
 		markerNames[name] = struct{}{}
 	}
 	p.build.markerProbeCancel = a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		result := probeDirectoriesForBuildMarkers(ctx, workspaceRoot, candidates, markerNames)
+		itemResults := probeDirectoryItemsForBuildMarkers(ctx, workspaceRoot, candidates, markerNames)
 		return func(a *App) {
 			if a.project != p || p.build.generation != generation || p.build.markerProbeSeq != seq {
 				return
@@ -932,15 +1107,33 @@ func (a *App) runBuildMarkerDirProbe(p *project) {
 			p.build.markerProbeRunning = false
 			p.build.markerProbeCancel = nil
 			p.build.markerProbeActive = nil
-			if result.reloadAll || len(result.foundMarkers) > 0 {
-				if result.reloadAll {
+			triggerRefresh := false
+			for _, entry := range itemResults {
+				if entry.result.reloadAll {
+					p.build.markerProbePending = nil
+					p.build.deferredDirProbes = nil
+					p.build.markerRefreshReloadAll = true
+					a.refreshBuildMarkers(p)
+					return
+				}
+				deferItem, immediateMarkers := probeResultBelongsOnlyToLoadingOutermost(entry.item, entry.result, p.build.instances, p.build.systems)
+				if deferItem && a.deferBuildDirProbe(p, entry.item) {
+					p.build.markerProbePending = nil
+					a.refreshBuildMarkers(p)
+					return
+				}
+				if entry.result.softReloadAll && !deferItem {
 					p.build.markerProbePending = nil
 					p.build.markerRefreshReloadAll = true
-				} else {
-					for _, markerRel := range result.foundMarkers {
-						recordBuildMarkerPath(p, markerRel)
-					}
+					a.refreshBuildMarkers(p)
+					return
 				}
+				for _, markerRel := range immediateMarkers {
+					recordBuildMarkerPath(p, markerRel)
+					triggerRefresh = true
+				}
+			}
+			if triggerRefresh {
 				a.refreshBuildMarkers(p)
 				return
 			}
@@ -949,92 +1142,31 @@ func (a *App) runBuildMarkerDirProbe(p *project) {
 	})
 }
 
-func probeDirectoriesForBuildMarkers(ctx context.Context, workspaceRoot string, candidates []buildMarkerProbeItem, markerNames map[string]struct{}) buildMarkerProbeResult {
-	var result buildMarkerProbeResult
-	if len(markerNames) == 0 {
-		return result
+func probeDirectoryItemsForBuildMarkers(ctx context.Context, workspaceRoot string, candidates []buildMarkerProbeItem, markerNames map[string]struct{}) []buildMarkerProbeItemResult {
+	if len(markerNames) == 0 || len(candidates) == 0 {
+		return nil
 	}
+	results := make([]buildMarkerProbeItemResult, 0, len(candidates))
 	for _, item := range candidates {
 		if ctx.Err() != nil {
-			return buildMarkerProbeResult{}
+			return nil
 		}
-		full := filepath.Join(workspaceRoot, filepath.FromSlash(item.rel))
-		if item.trackedRoot {
-			info, err := os.Stat(full)
-			if err != nil || !info.IsDir() {
-				// Tracked build root / module root disappeared, became a non-directory, or errored.
-				return buildMarkerProbeResult{reloadAll: true}
-			}
-			for _, markerRel := range item.expectedMarkers {
-				markerFull := filepath.Join(workspaceRoot, filepath.FromSlash(markerRel))
-				markerInfo, merr := os.Stat(markerFull)
-				if merr != nil || markerInfo.IsDir() {
-					// Expected marker of a tracked build instance disappeared or errored.
-					return buildMarkerProbeResult{reloadAll: true}
-				}
-			}
-			continue
+		res := probeSingleDirectoryForBuildMarkers(ctx, workspaceRoot, item, markerNames)
+		results = append(results, buildMarkerProbeItemResult{item: item, result: res})
+		if res.reloadAll {
+			break
 		}
-		info, err := os.Stat(full)
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				// log-exempt: 预期的缺失：探测前路径已被删除或移动，无需触发构建扫描。
-				continue
-			}
-			// Non-ENOENT filesystem errors conservatively escalate to Core build.detect
-			// so structured detection/logging handles traversal failures.
+	}
+	return results
+}
+
+func probeDirectoriesForBuildMarkers(ctx context.Context, workspaceRoot string, candidates []buildMarkerProbeItem, markerNames map[string]struct{}) buildMarkerProbeResult {
+	var result buildMarkerProbeResult
+	for _, entry := range probeDirectoryItemsForBuildMarkers(ctx, workspaceRoot, candidates, markerNames) {
+		if entry.result.reloadAll || entry.result.softReloadAll {
 			return buildMarkerProbeResult{reloadAll: true}
 		}
-		if !info.IsDir() {
-			continue
-		}
-		for _, watchRel := range item.expectedWatch {
-			if ctx.Err() != nil {
-				return buildMarkerProbeResult{}
-			}
-			watchInfo, werr := os.Stat(filepath.Join(workspaceRoot, filepath.FromSlash(watchRel)))
-			if werr != nil {
-				if errors.Is(werr, fs.ErrNotExist) {
-					// log-exempt: 预期的缺失：声明的 sync.watch 文件尚未存在，不应视为失效。
-					continue
-				}
-				return buildMarkerProbeResult{reloadAll: true}
-			}
-			if !watchInfo.IsDir() && !slices.Contains(result.foundMarkers, watchRel) {
-				result.foundMarkers = append(result.foundMarkers, watchRel)
-			}
-		}
-		if item.shallowOnly {
-			for marker := range markerNames {
-				if ctx.Err() != nil {
-					return buildMarkerProbeResult{}
-				}
-				if slices.Contains(item.excludedMarkers, marker) {
-					continue
-				}
-				markerInfo, merr := os.Stat(filepath.Join(full, marker))
-				if merr != nil {
-					if errors.Is(merr, fs.ErrNotExist) {
-						// log-exempt: 预期的缺失：目录中不存在该构建标记文件。
-						continue
-					}
-					return buildMarkerProbeResult{reloadAll: true}
-				}
-				if !markerInfo.IsDir() {
-					markerRel := path.Join(item.rel, marker)
-					if !slices.Contains(result.foundMarkers, markerRel) {
-						result.foundMarkers = append(result.foundMarkers, markerRel)
-					}
-					break
-				}
-			}
-			continue
-		}
-		foundMarkers, reloadAll := dirMayContainBuildMarker(ctx, workspaceRoot, item.rel, markerNames)
-		if reloadAll {
-			return buildMarkerProbeResult{reloadAll: true}
-		}
-		for _, markerRel := range foundMarkers {
+		for _, markerRel := range entry.result.foundMarkers {
 			if !slices.Contains(result.foundMarkers, markerRel) {
 				result.foundMarkers = append(result.foundMarkers, markerRel)
 			}
@@ -1043,7 +1175,105 @@ func probeDirectoriesForBuildMarkers(ctx context.Context, workspaceRoot string, 
 	return result
 }
 
+func probeSingleDirectoryForBuildMarkers(ctx context.Context, workspaceRoot string, item buildMarkerProbeItem, markerNames map[string]struct{}) buildMarkerProbeResult {
+	var result buildMarkerProbeResult
+	if ctx.Err() != nil {
+		return buildMarkerProbeResult{}
+	}
+	full := filepath.Join(workspaceRoot, filepath.FromSlash(item.rel))
+	if item.trackedRoot {
+		info, err := os.Stat(full)
+		if err != nil || !info.IsDir() {
+			// Tracked build root / module root disappeared, became a non-directory, or errored.
+			return buildMarkerProbeResult{reloadAll: true}
+		}
+		for _, markerRel := range item.expectedMarkers {
+			markerFull := filepath.Join(workspaceRoot, filepath.FromSlash(markerRel))
+			markerInfo, merr := os.Stat(markerFull)
+			if merr != nil || markerInfo.IsDir() {
+				// Expected marker of a tracked build instance disappeared or errored.
+				return buildMarkerProbeResult{reloadAll: true}
+			}
+		}
+		return result
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			// log-exempt: 预期的缺失：探测前路径已被删除或移动，无需触发构建扫描。
+			return result
+		}
+		// Non-ENOENT filesystem errors conservatively escalate to Core build.detect
+		// so structured detection/logging handles traversal failures.
+		return buildMarkerProbeResult{reloadAll: true}
+	}
+	if !info.IsDir() {
+		return result
+	}
+	for _, watchRel := range item.expectedWatch {
+		if ctx.Err() != nil {
+			return buildMarkerProbeResult{}
+		}
+		watchInfo, werr := os.Stat(filepath.Join(workspaceRoot, filepath.FromSlash(watchRel)))
+		if werr != nil {
+			if errors.Is(werr, fs.ErrNotExist) {
+				// log-exempt: 预期的缺失：声明的 sync.watch 文件尚未存在，不应视为失效。
+				continue
+			}
+			return buildMarkerProbeResult{reloadAll: true}
+		}
+		if !watchInfo.IsDir() && !slices.Contains(result.foundMarkers, watchRel) {
+			result.foundMarkers = append(result.foundMarkers, watchRel)
+		}
+	}
+	if item.shallowOnly {
+		for marker := range markerNames {
+			if ctx.Err() != nil {
+				return buildMarkerProbeResult{}
+			}
+			if slices.Contains(item.excludedMarkers, marker) {
+				continue
+			}
+			markerInfo, merr := os.Stat(filepath.Join(full, marker))
+			if merr != nil {
+				if errors.Is(merr, fs.ErrNotExist) {
+					// log-exempt: 预期的缺失：目录中不存在该构建标记文件。
+					continue
+				}
+				return buildMarkerProbeResult{reloadAll: true}
+			}
+			if !markerInfo.IsDir() {
+				markerRel := path.Join(item.rel, marker)
+				if !slices.Contains(result.foundMarkers, markerRel) {
+					result.foundMarkers = append(result.foundMarkers, markerRel)
+				}
+				break
+			}
+		}
+		return result
+	}
+	foundMarkers, softReloadAll, hardReloadAll := dirMayContainBuildMarkerDetailed(ctx, workspaceRoot, item.rel, markerNames)
+	if hardReloadAll {
+		return buildMarkerProbeResult{reloadAll: true}
+	}
+	if softReloadAll {
+		result.softReloadAll = true
+		return result
+	}
+	for _, markerRel := range foundMarkers {
+		if !slices.Contains(result.foundMarkers, markerRel) {
+			result.foundMarkers = append(result.foundMarkers, markerRel)
+		}
+	}
+	return result
+}
+
 func dirMayContainBuildMarker(ctx context.Context, workspaceRoot, relDir string, markerNames map[string]struct{}) ([]string, bool) {
+	found, softReloadAll, hardReloadAll := dirMayContainBuildMarkerDetailed(ctx, workspaceRoot, relDir, markerNames)
+	return found, softReloadAll || hardReloadAll
+}
+
+func dirMayContainBuildMarkerDetailed(ctx context.Context, workspaceRoot, relDir string, markerNames map[string]struct{}) (foundMarkers []string, softReloadAll bool, hardReloadAll bool) {
 	type item struct {
 		path  string
 		rel   string
@@ -1057,7 +1287,7 @@ func dirMayContainBuildMarker(ctx context.Context, workspaceRoot, relDir string,
 	visited := 0
 	for len(queue) > 0 {
 		if ctx.Err() != nil {
-			return nil, false
+			return nil, false, false
 		}
 		current := queue[0]
 		queue = queue[1:]
@@ -1067,19 +1297,19 @@ func dirMayContainBuildMarker(ctx context.Context, workspaceRoot, relDir string,
 				// log-exempt: 预期的缺失：探测目录在遍历期间被删除或移动，跳过该目录。
 				continue
 			}
-			return nil, true
+			return nil, false, true
 		}
 		for _, entry := range entries {
 			visited++
 			if visited > buildMarkerProbeMaxEntry {
-				return nil, true
+				return nil, true, false
 			}
 			name := entry.Name()
 			if name == ".gitignore" {
-				return nil, true
+				return nil, true, false
 			}
 			if _, ok := markerNames[name]; ok && !entry.IsDir() {
-				return []string{path.Join(current.rel, name)}, false
+				return []string{path.Join(current.rel, name)}, false, false
 			}
 			if entry.IsDir() {
 				if strings.HasPrefix(name, ".") || current.depth >= buildMarkerProbeMaxDepth {
@@ -1093,7 +1323,7 @@ func dirMayContainBuildMarker(ctx context.Context, workspaceRoot, relDir string,
 			}
 		}
 	}
-	return nil, false
+	return nil, false, false
 }
 
 // refreshBuildMarkers runs a lightweight build detection after a marker watch
@@ -1284,9 +1514,11 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 		a.activatePluginBuildBackends(p)
 	}
 	if len(merged) == 0 {
+		p.build.deferredDirProbes = nil
 		p.build.status = a.text.Build.NoBuildSystems
 		return
 	}
+	a.reconcileDeferredBuildDirProbes(p, false)
 	p.build.status = ""
 	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
 	if sel := p.selectedBuildInstance(); sel != nil && !sel.modelLoaded && !sel.modelLoading && sel.modelError == "" {

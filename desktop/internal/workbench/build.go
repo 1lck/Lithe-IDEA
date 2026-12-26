@@ -95,6 +95,7 @@ type buildState struct {
 	markerProbePending      []buildMarkerProbeItem
 	markerProbeActive       []buildMarkerProbeItem
 	markerProbeRunning      bool
+	deferredDirProbes       []deferredBuildDirProbe
 	modelLoadSeq            uint64
 	savedMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
 	watchMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
@@ -1033,6 +1034,7 @@ func (a *App) finishBuildDetectionWithProducers(p *project, generation uint64, i
 		}
 	}
 	if len(instances) == 0 {
+		p.build.deferredDirProbes = nil
 		a.cancelBuildBackendActivation(p)
 		p.build.status = a.text.Build.NoBuildSystems
 		return
@@ -1527,6 +1529,7 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 		}
 		instance := &p.build.instances[index]
 		if loadSeq != 0 && instance.modelLoadSeq != loadSeq {
+			a.reconcileDeferredBuildDirProbes(p, false)
 			// log-exempt: 用户取消：过期模型加载结果已被更新的加载或共享输入撤销取代。
 			return
 		}
@@ -1539,6 +1542,7 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 				p.runConfigs.pending = titleActionNone
 				p.runConfigs.pendingCurrentFile = titleActionNone
 			}
+			a.reconcileDeferredBuildDirProbes(p, false)
 			// log-exempt: 用户取消：共享构建模型输入已变化，静默丢弃过期模型结果。
 			return
 		}
@@ -1558,6 +1562,7 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 			instance.modelReloadPending = false
 			instance.modelError, instance.modelStopped = i18n.Shared(a.language(), "desktop.build.modelStopped"), true
 			p.build.status = instance.modelError
+			a.reconcileDeferredBuildDirProbes(p, false)
 			notifySlot()
 			a.settleTitleAction(p)
 			return
@@ -1569,6 +1574,7 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 				a.backgroundFailed("plugin_model_superseded", err)
 			}
 			a.skipUntrustedModel(instance)
+			a.reconcileDeferredBuildDirProbes(p, false)
 			notifySlot()
 			a.settleTitleAction(p)
 			return
@@ -1597,6 +1603,7 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 			p.build.instances[index].modelError = a.launchFailureText(err)
 			// The status line has room for one line; the tree row shows the rest on hover.
 			p.build.status, _, _ = strings.Cut(p.build.instances[index].modelError, "\n")
+			a.reconcileDeferredBuildDirProbes(p, false)
 			notifySlot()
 			a.settleTitleAction(p)
 			return
@@ -1623,11 +1630,13 @@ func (a *App) finishBuildModelWithInputs(p *project, identity buildInstanceIdent
 		p.build.syncWatchPaths = buildSyncWatchPathSet(p.build.instances)
 		p.tree.changeModuleRoots(model.Projects, 1)
 		p.build.status = ""
+		a.reconcileDeferredBuildDirProbes(p, true)
 		notifySlot()
 		// The runs the model offers become run configurations.
 		a.refreshRunConfigurations(p)
 		return
 	}
+	a.reconcileDeferredBuildDirProbes(p, false)
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errBuildModelStopped) {
 		a.backgroundFailed("plugin_model_superseded", err)
 	}
