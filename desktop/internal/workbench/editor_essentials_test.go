@@ -244,6 +244,15 @@ func TestEditorEssentialsScratchKeepsAndDiscardsAcrossOwners(t *testing.T) {
 		t.Fatalf("discard retained draft: %+v %v", entries, err)
 	}
 }
+func TestOpenScratchWithNilRecoveryIsNoOp(t *testing.T) {
+	h, p, _ := essentialsDocument(t, "base")
+	h.app.recovery = nil
+	h.app.openScratch(p, "scratch:missing")
+	h.settleChain()
+	if p.docs.byPath("scratch:missing") != nil {
+		t.Fatal("openScratch opened a document without recovery store")
+	}
+}
 func TestEditorEssentialsRecentFilesKeepEditOrderAndCaret(t *testing.T) {
 	h, p, d := essentialsDocument(t, "first\nsecond")
 	h.app.insertForTest(d, "!")

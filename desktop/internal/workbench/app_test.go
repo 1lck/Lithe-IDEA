@@ -45,6 +45,24 @@ func (k *testKernel) ReduceChromeLayout(ctx context.Context, catalog []core.Chro
 	return k.Client.ReduceChromeLayout(ctx, catalog, state, action)
 }
 
+// realGitStatusKernel keeps the test window's isolated environment, but
+// delegates both ordinary and ignored-path status reads to the repository.
+type realGitStatusKernel struct {
+	*testKernel
+}
+
+func (k *realGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatus(ctx, root)
+}
+
+func (k *realGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatusWithIgnored(ctx, root)
+}
+
+func newRealGitStatusKernel() *realGitStatusKernel {
+	return &realGitStatusKernel{testKernel: &testKernel{Client: core.NewClient()}}
+}
+
 // harness is a window driven without a screen.
 type harness struct {
 	t   testing.TB
@@ -118,14 +136,13 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 	if options.PluginRecommendationFetcher == nil && !options.DisablePluginRecommendations {
 		options.DisablePluginRecommendations = true
 	}
-	if options.githubCredentials == nil {
-		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
-		options.githubCredentials = credentials.New(&memoryCredentialBackend{})
-	}
 	if options.networkCredentials == nil {
 		options.networkCredentials = credentials.New(&memoryCredentialBackend{})
 	}
 	h.app = New(options)
+	// Workbench tests install no terminal package: the in-memory provider starts
+	// the real shell and answers from what the host streams to it.
+	h.app.openTerminal = testTerminalOpen
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
 	h.app.remoteSecretStore = &memorySecrets{}
 	h.config = h.app.Config()
@@ -178,9 +195,6 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		workbenches := h.app.sessions.everyOne()
 		if len(workbenches) == 0 {
 			workbenches = []*App{h.app}
-		}
-		for _, a := range workbenches {
-			a.cancelGitHubAccount()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -415,10 +429,10 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	// stripe open in the bottom area instead. References starts hidden, so the "…"
 	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemGitHub, itemToolWindows},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
 		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
-		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
+		zoneRightTop:    {itemBuild, itemNotifications},
 		zoneRightBottom: nil,
 		zoneBottomRight: {itemBackground},
 		zoneTitle:       {itemRunConfig, itemTitleRun, itemTitleDebug, itemTitleSearch, itemTitleSettings},

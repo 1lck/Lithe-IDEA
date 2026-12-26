@@ -130,8 +130,6 @@ type debugSessionView struct {
 	// resumedThreads are the threads resumed alone while the session stays paused; their
 	// stacks are gone until the next stop, which clears the set.
 	resumedThreads map[int64]bool
-	// threadSequence numbers the thread requests of this connection.
-	threadSequence uint64
 	// watch holds the expressions the user added and their last values, and
 	// memory the read-only bytes of the selected frame.
 	watch  debugWatch
@@ -272,14 +270,23 @@ type debugSession struct {
 	writeTimeout time.Duration
 	// observing is set when a goroutine watches the stream or process end and
 	// will close exitObserved.
-	observing      atomic.Bool
-	stateDirectory string
-	ctx            context.Context
-	startupDone    chan struct{}
-	exitObserved   chan struct{}
-	created        bool
-	operationMu    sync.Mutex
-	cleanupOnce    sync.Once
+	observing       atomic.Bool
+	stateDirectory  string
+	ctx             context.Context
+	startupDone     chan struct{}
+	exitObserved    chan struct{}
+	created         bool
+	operationMu     sync.Mutex
+	pendingLaunchOp string // queued launch operation awaiting initialize; guarded by operationMu
+	opSeq           atomic.Uint64
+	// opsClosed and ops track pending cancelable Core debug operations.
+	opsMu     sync.Mutex
+	ops       map[string]*debugPendingOp
+	opsClosed bool
+	// launchingTerminals tracks runInTerminal tabs whose initial spawn has not
+	// settled yet so stopping the session closes them. Accessed on the window thread.
+	launchingTerminals map[int]struct{}
+	cleanupOnce        sync.Once
 	// cleanupDone publishes native teardown completion independently of the UI
 	// callback, so uninstall can wait before removing an adapter's package.
 	cleanupDone chan struct{}
@@ -555,13 +562,31 @@ func (a *App) receiveDebug(p *project, session *debugSession, chunk []byte) {
 		a.post(func(a *App) { a.finishDebugError(p, session, err) })
 		return
 	}
+	session.finishOpsFromUpdate(update)
+	launchOp := ""
+	if session.pendingLaunchOp != "" && update.State != "initializing" {
+		launchOp = session.pendingLaunchOp
+		session.pendingLaunchOp = ""
+	}
 	a.debugAdapterAnswered(session, update.State)
-	if err := session.writeFrames(update.OutboundFrames); err != nil && !session.stopped.Load() {
+	if err := session.writeFrames(update.OutboundFrames); err != nil {
+		if launchOp != "" {
+			session.finishOp(launchOp)
+		}
+		// log-exempt: 用户取消：会话已停止且写入上下文已取消，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && errors.Is(err, context.Canceled) {
+			return
+		}
+		// log-exempt: 预期的缺失：会话已停止且底层通道已关闭，不再向已断开的适配器写入帧。
+		if session.stopped.Load() && isClosedDebugWriteError(err) {
+			return
+		}
 		if finish := a.debugWriteFailed(p, session, err); finish != nil {
 			a.post(finish)
 		}
 		return
 	}
+	a.trackDebugLaunchOp(p, session, launchOp, update)
 	a.postDebugUpdate(p, session, update)
 }
 
@@ -594,6 +619,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 	a.ensureDebugCanonicalRoot(p)
 	shown := p.debug.activeSession() == session
 	defer p.debug.bindSession(session)()
+	session.finishOpsFromUpdate(update)
 	p.debug.state = update.State
 	for _, event := range update.Events {
 		switch event.Type {
@@ -608,6 +634,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			if shown {
 				p.debug.revealSeq++
 			}
+			a.cancelDebugOperations(p, session, debugOpScopeFrame, debugOpScopeStack, debugOpScopeThreads)
 			p.debug.vars.reset()
 			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
@@ -634,6 +661,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			if shown {
 				p.debug.revealSeq++
 			}
+			a.cancelDebugOperations(p, session, debugOpScopeFrame, debugOpScopeStack, debugOpScopeThreads)
 			p.debug.vars.reset()
 			p.debug.exceptionLoading = false
 			p.debug.disassembly.reset()
@@ -649,6 +677,7 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			if shown {
 				p.debug.revealSeq++
 			}
+			session.stopAllOps()
 			if event.ExitCode != nil {
 				code := int(*event.ExitCode)
 				session.exitCode.Store(&code)
@@ -673,13 +702,19 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 			}
 			return
 		case "operationFailed":
+			// Core's engine/state.rs already records debug.operation.failed (including
+			// timed_out) with operationId in the drained core event queue.
 			if a.completeDebugOperation(p, event) {
 				continue
 			}
-			// A reply to an inspection the debuggee outran (it resumed or stopped again
-			// before the adapter answered) is about a stop that is gone. The new stop
-			// asks again, so stepping quickly is not a failure to show.
-			if event.Code == debugStaleReference {
+			// A reply to an inspection the debuggee outran (it resumed, switched frames,
+			// or stopped again before the adapter answered) is about a stop or frame that
+			// is gone. The new stop/frame asks again, so this is not a failure to show.
+			if event.Code == debugStaleReference || event.Code == debugOperationCancelled {
+				continue
+			}
+			if event.Command == "threads" {
+				p.debug.threadsFailure = event.Message
 				continue
 			}
 			p.debug.failure = event.Message
@@ -714,6 +749,9 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 		case "startDebuggingRequested":
 			// Opening the child changes the sessions, so it runs after this update.
 			a.post(func(a *App) { a.startChildDebug(p, session, event) })
+		case "runInTerminalRequested":
+			// Starting a terminal updates tabs and Chrome state, so it runs after this update.
+			a.post(func(a *App) { a.handleRunInTerminal(p, session, event) })
 		case "output":
 			if len(output) > 0 {
 				if p.debug.console != nil {
@@ -727,24 +765,40 @@ func (a *App) applyDebugUpdate(p *project, session *debugSession, update core.De
 
 // inspectDebugStack asks Core for the paused thread's stack frames.
 func (a *App) inspectDebugStack(p *project, session *debugSession, threadID int64) {
+	if p == nil || session == nil {
+		return
+	}
+	a.cancelDebugOperations(p, session, debugOpScopeStack)
 	thread := threadID
+	operationID := session.nextOperationID(fmt.Sprintf("stack-%d", thread))
+	if !session.registerOp(operationID, debugOpScopeStack) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
 		update, err := a.kernel.InspectDebug(ctx, core.DebugInspectRequest{
 			SessionID:   session.id,
-			OperationID: fmt.Sprintf("%s-stack-%d", session.id, thread),
+			OperationID: operationID,
 			Kind:        "stackTrace",
 			ThreadID:    &thread,
 		})
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			session.finishOp(operationID)
+			return a.debugWriteFailed(p, session, err)
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -777,18 +831,30 @@ func (a *App) executeDebugWithGranularity(p *project, command, granularity strin
 		// Do not wait for a possibly slow adapter to acknowledge a resume or step.
 		p.debug.revealSeq++
 	}
+	operationID := session.nextOperationID(command)
+	if !session.registerOp(operationID, debugOpScopeSession) {
+		return
+	}
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
 			return nil
 		}
-		update, err := a.kernel.ExecuteDebug(ctx, session.id, fmt.Sprintf("%s-%s", session.id, command), command, thread, granularity)
+		update, err := a.kernel.ExecuteDebug(ctx, session.id, operationID, command, thread, granularity)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			session.finishOp(operationID)
+			return a.debugWriteFailed(p, session, err)
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -871,7 +937,7 @@ func (a *App) sendSessionBreakpoints(p *project, session *debugSession, path str
 			return func(a *App) { a.finishDebugError(p, session, err) }
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
-			return func(a *App) { a.finishDebugError(p, session, err) }
+			return a.debugWriteFailed(p, session, err)
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -935,11 +1001,23 @@ func (a *App) releaseDebugSession(p *project, session *debugSession) {
 			// Cancel in-flight child dials before the owning process can exit.
 			if child.adapter.Declaration.Transport == "tcpAnnounced" {
 				child.stopped.Store(true)
+				child.stopAllOps()
 				child.cancel()
 				child.closeTransport()
 			}
 		}
 		session.stopped.Store(true)
+		session.stopAllOps()
+		if len(session.launchingTerminals) > 0 {
+			termIDs := make([]int, 0, len(session.launchingTerminals))
+			for id := range session.launchingTerminals {
+				termIDs = append(termIDs, id)
+			}
+			clear(session.launchingTerminals)
+			for _, id := range termIDs {
+				a.closeTerminal(p, id)
+			}
+		}
 		// A start still without a result when its session is taken apart was stopped, or
 		// failed for a reason that is not the adapter's: it records nothing.
 		session.adapterStart.Abandon()

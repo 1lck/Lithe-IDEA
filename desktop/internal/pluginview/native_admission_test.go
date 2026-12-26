@@ -41,7 +41,7 @@ func TestNativeSessionButtonAndAutomaticReopen(t *testing.T) {
 	var v *Native
 	show := func() {
 		v = NewNative(NativeOptions{Host: p, Language: i18n.English, Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0"}, Go: func(f func()) { f() }, Wake: inv.Invalidate})
-		v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+		v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) {
 			p.opens++
 			return p, nil
 		}
@@ -87,7 +87,7 @@ func TestNativeCloseDuringAutomaticVerification(t *testing.T) {
 	var queued func()
 	v := NewNative(NativeOptions{Host: p, Go: func(work func()) { queued = work }, Wake: func() { t.Error("late wake") }})
 	p.resolve = v.Close
-	v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+	v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) {
 		p.opens++
 		return p, nil
 	}
@@ -105,7 +105,7 @@ func TestNativeAlwaysButtonPersistsAfterMounting(t *testing.T) {
 	p := &admissionProbe{}
 	inv := &app.Invalidator{}
 	v := NewNative(NativeOptions{Host: p, Language: i18n.English, Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0"}, Go: func(f func()) { f() }, Wake: inv.Invalidate, Persisted: func() { p.persisted++ }})
-	v.open = func(context.Context, nativeplugin.Options) (nativeSession, error) {
+	v.open = func(context.Context, nativeplugin.Options) (nativeplugin.OpenedView, error) {
 		p.opens++
 		if p.persists != 0 {
 			t.Error("trust saved before the view mounted")

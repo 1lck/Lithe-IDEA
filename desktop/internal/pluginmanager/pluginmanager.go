@@ -43,8 +43,15 @@ type Entry struct {
 	Installed pluginpkg.Installed
 	// Enabled is the plugin's enablement, not this version's.
 	Enabled bool
+	// Unmet says why an enabled plugin does not run: the plugins it depends on that are missing.
+	// Core fills it in when it selects the installed versions.
+	Unmet   []core.UnmetDependency
 	capture *capturedManifest
 }
+
+// Runs reports whether the plugin may run: the user turned it on and it has every plugin it
+// depends on.
+func (e Entry) Runs() bool { return e.Enabled && len(e.Unmet) == 0 }
 
 // Displaced is a plugin a lifecycle action turned off because the action's plugin
 // serves LanguageIDs too. Its choice is already recorded disabled; its programs

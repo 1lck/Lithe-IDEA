@@ -21,8 +21,8 @@ type shellMenu struct {
 }
 
 // shellMenuButton declares the button that opens the new-terminal menu and, while it is open,
-// the menu: a row for each installed shell, which opens a terminal running it, then the
-// Terminal settings. A name only one installation has is shown alone, and a name two
+// the menu: a row for each installed shell, which opens a terminal running it, the terminal
+// plugins when there is a choice of them, then the Terminal settings. A name only one installation has is shown alone, and a name two
 // installations share carries the path, as the system's bash and Homebrew's do.
 func (a *App) shellMenuButton() {
 	u := &a.term
@@ -47,28 +47,41 @@ func (a *App) shellMenuButton() {
 					}
 				}
 			}
-			menu.Separator()
-			if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
-				ui.After(func() { a.openTerminalSettings(surfaceMenu) })
+			a.terminalProviderRows(menu)
+			if len(a.terminalPlugins.list) > 0 {
+				menu.Separator()
+				if menu.Item(a.text.Terminal.Settings).Icon(icons.Settings).Clicked() {
+					ui.After(func() { a.openTerminalSettings(surfaceMenu) })
+				}
 			}
 		})
 	}
 	if clicked && !wasOpen {
 		u.closeStripMenus()
 		m.open = true
-		ui.After(a.findShells)
+		ui.After(func() {
+			a.findShells()
+			a.refreshTerminalPlugins()
+		})
 	}
 }
 
 // openToolTerminal opens another terminal in the Terminal tool window, running shell, or the
 // Terminal setting's when shell is empty, and gives it the keyboard.
 func (a *App) openToolTerminal(shell string) {
-	if t := a.newTerminal(a.project, shell); t != nil {
-		if a.documentOnly {
-			a.reduceChrome(core.SetChromeOpen(itemTerminal, true))
-		}
-		a.focusTerminal(t.id)
+	a.showToolTerminal(a.newTerminal(a.project, shell))
+}
+
+// showToolTerminal gives a terminal just opened in the Terminal tool window the keyboard; nil
+// is one that could not be opened.
+func (a *App) showToolTerminal(t *terminal) {
+	if t == nil {
+		return
 	}
+	if a.documentOnly {
+		a.reduceChrome(core.SetChromeOpen(itemTerminal, true))
+	}
+	a.focusTerminal(t.id)
 }
 
 // findShells looks for the installed shells off the window thread, unless a search is

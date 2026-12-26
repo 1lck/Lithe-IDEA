@@ -8,12 +8,13 @@ package localshell
 import (
 	"errors"
 	"fmt"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shellkind"
-	"github.com/vivaui/viva/leaks"
 	"io"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shellkind"
+	"github.com/vivaui/viva/leaks"
 )
 
 const (
@@ -25,6 +26,9 @@ const (
 	// resizeInterval bounds PTY redraws during a window drag while keeping the
 	// program up to date even when the window never pauses at one size.
 	resizeInterval = time.Second / 60
+	// An integrated line editor repaints the prompt at every size. Let a
+	// splitter drag settle before asking it to redraw, but flush on input.
+	promptResizeDelay = 100 * time.Millisecond
 )
 
 // ArgsFor is how an interactive session starts the chosen program: Git Bash
@@ -50,11 +54,15 @@ type Config struct {
 	// Args starts a specific local executable without interpreting a shell
 	// command. Nil preserves the platform's normal interactive shell behavior.
 	Args []string
+	// RawCommandLine, when non-empty on Windows, is passed verbatim to
+	// CreateProcess instead of ComposeCommandLine(program, Args...) so cmd.exe
+	// /d /c receives shell quoting without CommandLineToArgvW escaping.
+	RawCommandLine string
 	// Dir is the working directory. Empty means the user's home directory.
 	Dir string
 	// PromptToken enables prompt and command reports (OSC 133), bound to the
 	// token, for the shells that support them: Bash and Zsh on Unix and in a WSL
-	// distribution, and the prompts alone of PowerShell and cmd.exe on Windows.
+	// distribution, and PowerShell (command starts require PSReadLine).
 	// It applies only when Args is nil. Empty leaves the shell's startup and
 	// prompt untouched.
 	PromptToken string
@@ -63,7 +71,7 @@ type Config struct {
 	// Unset names variables removed from the inherited environment, before Env is
 	// added. A plugin terminal uses it for the overrides that remove a variable.
 	Unset []string
-	// Notify is called after output arrives and when the shell ends, from any
+	// Notify signals output, exit, or room after a rejected Write, from any
 	// goroutine; it must not block.
 	Notify func()
 	// Degraded, when not nil, is told why the shell runs on a fallback, during
@@ -94,6 +102,8 @@ type backend struct {
 	// called from any goroutine, also after the shell ended, and answers false when
 	// it cannot tell.
 	busy func() bool
+	// pid is the OS process ID of the started shell or command, 0 when unknown.
+	pid int
 	// promptToken is the token of the prompt marks the shell prints when it was
 	// started with integration (see integration_scripts.go), else empty.
 	promptToken string
@@ -120,9 +130,11 @@ type Shell struct {
 	finished bool
 	exitErr  error
 
-	input   chan []byte
-	pending int
-	closed  bool
+	input        chan []byte
+	pending      int
+	writeBlocked bool
+	writeErr     error
+	closed       bool
 
 	resizeWake         chan struct{}
 	resizeMu           sync.Mutex
@@ -149,6 +161,9 @@ type Shell struct {
 // Kind is the family of the shell this session runs, Unknown when the program is
 // not a shell Start recognizes.
 func (shell *Shell) Kind() shellkind.Kind { return shell.kind }
+
+// PID returns the OS process ID of the started shell or command, or 0 if unavailable.
+func (shell *Shell) PID() int { return shell.b.pid }
 
 // liveShells counts shells that were started and not yet closed: each holds a
 // pty and four goroutines until Close.
@@ -209,18 +224,22 @@ func (shell *Shell) readLoop() {
 				shell.marks.feed(buffer[:n], shell.sawMark)
 			}
 			shell.mu.Lock()
-			for len(shell.data) >= maxPendingOutput && !shell.finished && !shell.closed {
-				shell.space.Wait()
-			}
-			first := false
-			if !shell.closed {
-				first = len(shell.data) == 0
+			first := len(shell.data) == 0 && !shell.closed && !shell.finished
+			if !shell.closed && !shell.finished {
+				// Publish the whole chunk before waiting for space. Thus a
+				// process exiting at the high water mark cannot strand bytes
+				// on this reader's stack past Done.
 				shell.data = append(shell.data, buffer[:n]...)
 			}
 			shell.mu.Unlock()
 			if first {
-				shell.wake() // only the first chunk after a drain needs to wake the owner
+				shell.wake()
 			}
+			shell.mu.Lock()
+			for len(shell.data) >= maxPendingOutput && !shell.finished && !shell.closed {
+				shell.space.Wait()
+			}
+			shell.mu.Unlock()
 		}
 		if err != nil {
 			return
@@ -232,16 +251,32 @@ func (shell *Shell) writeLoop() {
 	for data := range shell.input {
 		shell.mu.Lock()
 		shell.pending -= len(data)
+		resume := shell.writeBlocked
+		shell.writeBlocked = false
 		ended := shell.closed || shell.finished
 		shell.mu.Unlock()
 		if ended {
 			return
 		}
+		if resume {
+			shell.wake()
+		}
 		// Input starts at the latest size. The actual write holds no resize
 		// lock: a program that stops reading input can still be resized.
 		shell.flushResize()
-		if _, err := shell.b.io.Write(data); err != nil {
-			return
+		for len(data) > 0 {
+			n, err := shell.b.io.Write(data)
+			if err == nil && n == 0 {
+				err = io.ErrShortWrite
+			}
+			if err != nil {
+				shell.mu.Lock()
+				shell.writeErr = err
+				shell.mu.Unlock()
+				shell.wake()
+				return
+			}
+			data = data[n:]
 		}
 	}
 }
@@ -260,13 +295,19 @@ func (shell *Shell) resizeLoop() {
 			if !ok {
 				return
 			}
-			// Keep the first deadline. Resetting it for every motion would
-			// leave full-screen programs frozen until the drag ends.
-			if resizeReady == nil {
+			shell.mu.Lock()
+			atPrompt := shell.lastMark == 'B'
+			shell.mu.Unlock()
+			// A program needs regular updates even during a continuous drag.
+			if resizeReady == nil || atPrompt {
+				delay := resizeInterval
+				if atPrompt {
+					delay = promptResizeDelay
+				}
 				if timer == nil {
-					timer = time.NewTimer(resizeInterval)
+					timer = time.NewTimer(delay)
 				} else {
-					timer.Reset(resizeInterval)
+					timer.Reset(delay)
 				}
 				resizeReady = timer.C
 			}
@@ -299,6 +340,8 @@ func (shell *Shell) wait() {
 	shell.finished = true
 	shell.mu.Unlock()
 	shell.space.Broadcast()
+	// Do not wait again for a blocking master read: a descendant can
+	// still hold the slave. No output is published after finished.
 	close(shell.done)
 	shell.wake()
 }
@@ -335,7 +378,11 @@ func (shell *Shell) Write(p []byte) bool {
 	}
 	shell.mu.Lock()
 	defer shell.mu.Unlock()
-	if shell.closed || shell.finished || shell.pending+len(p) > maxPendingInput {
+	if shell.closed || shell.finished || shell.writeErr != nil || len(p) > maxPendingInput {
+		return false
+	}
+	if shell.pending+len(p) > maxPendingInput {
+		shell.writeBlocked = true
 		return false
 	}
 	select {
@@ -343,8 +390,16 @@ func (shell *Shell) Write(p []byte) bool {
 		shell.pending += len(p)
 		return true
 	default:
+		shell.writeBlocked = true
 		return false
 	}
+}
+
+// StreamError reports permanent input failures, not transient backpressure.
+func (shell *Shell) StreamError() error {
+	shell.mu.Lock()
+	defer shell.mu.Unlock()
+	return shell.writeErr
 }
 
 // Resize queues the terminal size in cells without blocking the caller.

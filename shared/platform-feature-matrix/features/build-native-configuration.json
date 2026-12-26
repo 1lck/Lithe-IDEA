@@ -4,33 +4,66 @@
   "group": "插件与主题",
   "capability": "通过构建提供者读取原生配置并确认写回实际来源。",
   "owner": "Plugin Platform / Build",
-  "verification": "先静态确认宿主仍未接入构建提供者原生配置入口；接入后再用合成提供者验证来源回显、明确保存、冲突拒绝与保存后回读。",
-  "notes": "宿主未接入构建提供者的原生配置协议。现有来源表单属于通用插件设置动作，不能作为该协议已实现的证据。",
+  "verification": "无头端到端已通过合成构建提供者覆盖来源回显、继承与覆盖区分、项目包装器显式读取门禁、工作区信任拦截、私密暂存原子写回、冲突拒绝、选项过期拦截、保存后回读核验与安装包只读；验收项目包装器的显式读取门禁时，先等项目自动同步完成再观察：同步受信任的项目本来就会运行它的包装器来探测版本，不算未经同意的读取。仍待原生窗口交互及 Windows/Linux 实机验收。",
+  "notes": "宿主已接入 Core 的 build.configurationPlan / build.decodeConfiguration / build.configurationEditPlan / build.decodeConfigurationEdit，在设置窗口的构建系统页和插件 Installed -> Settings 标签页展示原生配置分区，并通过 desktop/internal/buildconfig 管理受保护目录拒绝、符号链接别名降级、私密暂存文件与条件原子发布。declaredNativeConfiguration 解码清单失败时显式返回错误并由 BuildPlugins 汇总上报，不再静默吞错。三平台 verificationStatus 保持 pending，待原生窗口及 Windows/Linux 实机验收。",
   "macos": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/workbench/settings_plugin_sources.go",
-      "desktop/internal/settingswindow/source_settings_view.go"
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
     ]
   },
   "windows": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/workbench/settings_plugin_sources.go",
-      "desktop/internal/settingswindow/source_settings_view.go"
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
     ]
   },
   "linux": {
-    "implementationStatus": "missing",
-    "verificationStatus": "not-applicable",
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
     "evidence": [
+      "desktop/internal/core/build_configuration.go",
+      "desktop/internal/core/build_configuration_test.go",
+      "desktop/internal/core/remote_session.go",
+      "desktop/internal/core/remote_session_test.go",
+      "desktop/internal/buildconfig/store.go",
+      "desktop/internal/buildconfig/store_test.go",
+      "desktop/internal/pluginservice/builds.go",
+      "desktop/internal/pluginservice/builds_test.go",
       "desktop/internal/pluginhost/pluginhost.go",
-      "desktop/internal/workbench/settings_plugin_sources.go",
-      "desktop/internal/settingswindow/source_settings_view.go"
+      "desktop/internal/workbench/build_native_configuration.go",
+      "desktop/internal/workbench/build_native_configuration_test.go",
+      "desktop/internal/settingswindow/build_native_config_view.go",
+      "desktop/internal/settingswindow/build_native_config_test.go",
+      "desktop/internal/settingswindow/build_native_config_visual_test.go"
     ]
   },
   "legacy": {

@@ -52,36 +52,9 @@ func usable(value float32) bool {
 	return value > 0 && !math.IsInf(float64(value), 0)
 }
 
-// rowHeight is the pitch of a row for a character cell glyphH tall: the cell's height times
-// the line spacing, rounded to a whole pixel as the cell's own height is, so that rows tile
-// without seams. At spacing 1 it is the cell's height itself. A row is never less than one
-// pixel, however small the spacing, so the grid always has a finite number of rows; a cell
-// with no height has no row. The font must be normalized.
-func (f Font) rowHeight(glyphH float32) float32 {
-	if glyphH <= 0 {
-		return 0
-	}
-	return max(float32(math.Round(float64(glyphH*f.LineSpacing))), 1)
-}
+// SetFont stores the workbench preference. The grid and the PTY dimensions
+// that follow from it belong to the provider (see SetCell and configure).
+func (v *View) SetFont(f Font) { v.font = f.normalized() }
 
-// SetFont changes the font the terminal is drawn with, from the next Paint on. The workbench
-// calls it every frame with the font its settings name, so a font equal to the one in use
-// (once its unset fields are defaulted) changes nothing and costs a comparison.
-//
-// A change needs no further work here. Paint measures the cell of the font in use on each
-// frame and lays the grid out from it, so a new size, family or spacing reaches the screen
-// and the shell through the same resize as a change of the area (see fit). The row cache is
-// keyed on the ligature and weight settings (see rowCache.row), so the font properties its
-// rows hold are rebuilt on their own.
-func (v *View) SetFont(f Font) {
-	f = f.normalized()
-	if f == v.font {
-		return
-	}
-	v.font = f
-}
-
-// glyphInset is how far below the top of a row its glyph cell starts. The cell is centered in
-// the row, so a row taller than the font's line spreads the extra height above and below the
-// text. It is zero at spacing 1.
-func (v *View) glyphInset() float32 { return (v.rowH - v.glyphH) / 2 }
+// Font is the font in use, with its defaults filled in.
+func (v *View) Font() Font { return v.font }

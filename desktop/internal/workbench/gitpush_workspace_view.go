@@ -106,11 +106,13 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 				}
 				ui.Spacer()
 				if s.busy {
-					if words := a.syncProgressWords(&p.log.sync); words != "" {
-						ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
-					}
-					if sync := &p.log.sync; sync.hasProgress && sync.progress.Percent != nil {
-						ui.Progress(float32(*sync.progress.Percent) / 100).Width(syncProgressWidth)
+					if run := p.log.sync.last(p.root, "git_push"); run != nil {
+						if words := a.syncProgressWords(run); words != "" {
+							ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+						}
+						if run.hasProgress && run.progress.Percent != nil {
+							ui.Progress(float32(*run.progress.Percent) / 100).Width(syncProgressWidth)
+						}
 					}
 				}
 			})
@@ -122,7 +124,7 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 					if a.project != p || !p.review.workspacePush.busy {
 						return
 					}
-					a.cancelSync(p)
+					a.cancelSync(p, p.log.sync.last(p.root, "git_push"))
 				})
 			}
 			return
@@ -132,7 +134,7 @@ func (a *App) drawWorkspacePushDialog(p *project) {
 		}
 		if ui.Button(i18n.Shared(lang, "desktop.git.pushAll.push")).Primary().Disabled(!s.canPushWorkspace()).Clicked() {
 			ui.After(func() {
-				if a.project != p || !p.review.workspacePush.open || !p.review.workspacePush.canPushWorkspace() || p.log.sync.busy {
+				if a.project != p || !p.review.workspacePush.open || !p.review.workspacePush.canPushWorkspace() {
 					return
 				}
 				a.submitWorkspacePush(p)
@@ -201,9 +203,9 @@ func (a *App) drawWorkspacePushRepository(p *project, repo core.WorkspacePushRep
 			if outcome.updatable {
 				id, gen := repo.ID, s.gen
 				ui.Part("pushUpdate")
-				if ui.Button(i18n.Shared(lang, "desktop.pushUpdate.action")).Small().Outline().Disabled(locked || p.log.sync.busy).Clicked() && !locked && !p.log.sync.busy {
+				if ui.Button(i18n.Shared(lang, "desktop.pushUpdate.action")).Small().Outline().Disabled(locked).Clicked() && !locked {
 					ui.After(func() {
-						if a.project != p || !s.open || s.gen != gen || s.busy || s.loading || p.log.sync.busy {
+						if a.project != p || !s.open || s.gen != gen || s.busy || s.loading {
 							return
 						}
 						a.updateWorkspaceRejectedPush(p, id)

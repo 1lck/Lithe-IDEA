@@ -110,7 +110,20 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 			prompt.checkFull = i18n.SharedFormat(language, "desktop.trust.location", map[string]string{"folder": filepath.FromSlash(folder)})
 		}
 	}
+	var opening *pluginFolderOpen
+	if a.sessions != nil {
+		opening = a.sessions.pluginOpens[a]
+	}
+	if opening != nil {
+		opening.prompt = prompt
+	}
 	prompt.onAnswer = func(choice *int) {
+		if opening != nil {
+			opening.prompt = nil
+			if opening.ctx.Err() != nil {
+				choice = nil
+			}
+		}
 		if choice == nil || *choice == 0 {
 			a.openingRoot = ""
 			// A project tab made to open the folder has nothing to show without it.
@@ -127,6 +140,10 @@ func (a *App) askToOpenUntrusted(trust toolchain.WorkspaceTrust) {
 		a.saveWorkspaceTrust(trust, trusted, trusted && prompt.checked, func(saved bool) {
 			a.openProjectWithTrust(trust.Root, trusted && saved)
 		})
+	}
+	if opening != nil && opening.ctx.Err() != nil {
+		prompt.onAnswer(nil)
+		return
 	}
 	a.prompts.queue = append(a.prompts.queue, prompt)
 	if a.sessions != nil {
@@ -192,31 +209,40 @@ func (a *App) askToTrustProject(p *project, proceed func()) {
 		return
 	}
 	p.trust.asking = true
+	prompt := a.projectTrustPrompt()
+	prompt.onAnswer = func(choice *int) {
+		p.trust.asking = false
+		if choice == nil || *choice != 1 || a.project != p {
+			return
+		}
+		if p.remote != nil {
+			a.trustRemoteProject(p, proceed)
+			return
+		}
+		a.trustOpenProject(p, func(trusted bool) {
+			if trusted && proceed != nil {
+				proceed()
+			}
+		})
+	}
+	a.prompts.queue = append(a.prompts.queue, prompt)
+}
+
+// projectTrustPrompt is the host's question, never supplied by a plugin.
+func (a *App) projectTrustPrompt() *pluginPrompt {
 	language := a.language()
-	a.prompts.queue = append(a.prompts.queue, &pluginPrompt{
+	return &pluginPrompt{
 		title: i18n.Shared(language, "desktop.trust.title"),
 		text:  i18n.Shared(language, "desktop.trust.actionText"),
 		actions: []string{
 			i18n.Shared(language, "desktop.trust.stayInSafeMode"),
 			i18n.Shared(language, "desktop.trust.trustProject"),
 		},
-		onAnswer: func(choice *int) {
-			p.trust.asking = false
-			if choice == nil || *choice != 1 || a.project != p {
-				return
-			}
-			a.trustOpenProject(p, proceed)
-		},
-	})
+	}
 }
 
-// trustOpenProject saves the trust of the open project p, read again so the decision is saved
-// against the catalog as it is now, and leaves safe mode.
-func (a *App) trustOpenProject(p *project, proceed func()) {
-	if p.remote != nil {
-		a.trustRemoteProject(p, proceed)
-		return
-	}
+// trustOpenProject saves a confirmed local decision, reporting failure as well as success.
+func (a *App) trustOpenProject(p *project, done func(bool)) {
 	kernel, globalRoot, root := a.kernel, a.globalToolchainRoot(), p.root
 	a.background(p, workspaceTrustTimeout, func(ctx context.Context) func(*App) {
 		trust, err := toolchain.ReadWorkspaceTrust(ctx, kernel, globalRoot, root)
@@ -224,16 +250,14 @@ func (a *App) trustOpenProject(p *project, proceed func()) {
 			if err != nil {
 				a.backgroundFailed("workspace_trust_read", err)
 				a.notifyError(i18n.SharedFormat(a.language(), "desktop.trust.saveFailed", map[string]string{"reason": err.Error()}))
+				done(false)
 				return
 			}
 			a.saveWorkspaceTrust(trust, true, false, func(saved bool) {
-				if !saved || a.project != p {
-					return
+				if saved && a.project == p {
+					a.applyProjectTrust(p, true)
 				}
-				a.applyProjectTrust(p, true)
-				if proceed != nil {
-					proceed()
-				}
+				done(saved && a.project == p && p.trust.allowed())
 			})
 		}
 	})
@@ -277,8 +301,14 @@ func (a *App) applyProjectTrust(p *project, trusted bool) {
 		return
 	}
 	p.trust.revision++
+	if a.project == p && a.plugins != nil && a.plugins.Contexts != nil {
+		a.plugins.Contexts.SetTrusted(p.root, trusted)
+	}
 	p.build.savedMarkerStamps = nil
 	p.build.watchMarkerStamps = nil
+	if a.project == p {
+		a.publishBuildNativeConfigs(p)
+	}
 	if !trusted {
 		a.cancelBuildBackendActivation(p)
 		a.clearFileGitMenu()

@@ -2,16 +2,15 @@
   "id": "workbench-layout-memory",
   "area": "工作台",
   "group": "命令与布局",
-  "capability": "重启后恢复工具窗口尺寸、分隔条位置、Git 和提交页签及 Git 日志列宽，按本地项目恢复树和日志显示状态",
+  "capability": "重启后恢复工具窗口尺寸、分隔条位置、Git 和提交页签、Git 日志列宽及行历史浮层宽度，按本地项目恢复树和日志显示状态",
   "owner": "Workbench",
   "verification": "拖动工具窗口和内部分隔条，切换 Git 与提交页签，在多仓库日志中用拖动和方向键调整仓库、作者、日期列宽。缩窄窗口后重启并放宽，核对用户选定的尺寸和页签。在两个本地项目分别展开不同目录、折叠不同引用分组并切换日志详情，关闭后重开，检查各自的状态。运行 TestLayoutMemoryLeavesInstalledPackageUnchanged 确认写入后安装包不变。",
-  "notes": "尺寸与页签由各窗口共用；分隔条键盘调整经 Viva Page 路由后同步采纳并持久化（#1821 第 5 项），窄窗临时限宽不会覆盖用户偏好；停靠态 Agent 检验器分隔条补齐 .Maxs(0, agentInspectorMaxWidth) 上限约束（#3163 旁路修复）。项目树、Git 引用树和日志显示开关按本地项目根目录保存，最多保留最近关闭的 40 个项目，每棵树最多记录 2000 项。远程项目和单文件窗口不保存项目树状态。",
+  "notes": "尺寸与页签由各窗口共用；分隔条键盘调整经 Viva Page 路由后同步采纳并持久化（#1821 第 5 项），窄窗临时限宽不会覆盖用户偏好。项目树、Git 引用树和日志显示开关按本地项目根目录保存，最多保留最近关闭的 40 个项目，每棵树最多记录 2000 项。远程项目和单文件窗口不保存项目树状态。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",
@@ -25,7 +24,6 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",
@@ -39,7 +37,6 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/layout_memory.go",
-      "desktop/internal/workbench/agents_tab_view.go",
       "desktop/internal/workbench/gitlog_columns.go",
       "desktop/internal/workbench/filetree.go",
       "desktop/internal/workbench/layout_memory_test.go",

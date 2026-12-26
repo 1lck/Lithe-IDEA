@@ -19,7 +19,7 @@ type GeneratorPlugin struct {
 
 // GeneratorPlugins reads the newest installed version of every plugin, disabled
 // ones included, so the window can say which plugin provides a requirement and
-// offer to enable it. A manifest that cannot be read is reported without hiding
+// offer to enable it. A plugin that lacks a plugin it depends on is left out. A manifest that cannot be read is reported without hiding
 // the others.
 func (s *Service) GeneratorPlugins(ctx context.Context) ([]GeneratorPlugin, error) {
 	if s == nil || s.Manager == nil {
@@ -42,6 +42,9 @@ func (snapshot InstalledSnapshot) GeneratorPlugins() []GeneratorPlugin {
 	plugins := make([]GeneratorPlugin, 0, len(snapshot.manifests))
 	for _, installed := range snapshot.manifests {
 		entry := installed.entry
+		if len(entry.Unmet) > 0 {
+			continue
+		}
 		plugins = append(plugins, GeneratorPlugin{
 			PluginID: entry.Installed.ID,
 			Version:  entry.Installed.Version,

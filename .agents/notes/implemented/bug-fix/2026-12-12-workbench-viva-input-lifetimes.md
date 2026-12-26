@@ -43,7 +43,7 @@ Viva 根据命中区域决定指针能操作哪个控件。工作台允许不同
 
 ## 适用范围
 
-- `desktop/internal/workbench/root.go`、`desktop/internal/workbench/agents_chat_view_test.go`、`desktop/internal/workbench/runconfig_disabled_inputs_test.go`、`desktop/internal/workbench/welcome_test.go`
+- `desktop/internal/workbench/root.go`、`desktop/internal/agentchat/agents_chat_view_test.go`、`desktop/internal/workbench/runconfig_disabled_inputs_test.go`、`desktop/internal/workbench/welcome_test.go`
 - `desktop/internal/workbench/notifications.go`、`desktop/internal/workbench/notifications_test.go`
 - `desktop/internal/workbench/run_view.go`、`desktop/internal/workbench/outputlinks_view.go`、`desktop/internal/workbench/plugin_workflow.go`、`desktop/internal/workbench/output_find_test.go`
 - `desktop/go.mod` 中的 Viva 固定版本

@@ -43,6 +43,9 @@ import (
 // copyEnv marks the copy of the test binary that Run starts.
 const copyEnv = "LITHE_TEST_INSTALLED_PACKAGE_COPY"
 
+// InCopy reports whether Run has isolated the test in a fresh home and cache.
+func InCopy() bool { return os.Getenv(copyEnv) != "" }
+
 // rootEnv carries the root of the new installed package to the copy, which checks that the
 // production resolution finds it.
 const rootEnv = "LITHE_TEST_INSTALLED_PACKAGE_ROOT"
@@ -59,7 +62,7 @@ const (
 // returns false; the test then returns. Only a top-level test may call it.
 func Run(t *testing.T) bool {
 	t.Helper()
-	if os.Getenv(copyEnv) != "" {
+	if InCopy() {
 		requireInstalledRoot(t)
 		return true
 	}

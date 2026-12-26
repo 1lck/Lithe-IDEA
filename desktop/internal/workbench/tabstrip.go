@@ -91,9 +91,6 @@ type shownTab struct {
 	view *viewerTab
 	// lsp is the LSP Logs tab (lsp_status.go).
 	lsp bool
-	// agent is the conversation an Agent tab shows (agents_tab.go).
-	agent *agentConversation
-	pr    *pullRequestTab
 	// pluginView is the plugin view a tab shows (plugin_view_tab.go).
 	pluginView *pluginViewTab
 }
@@ -109,10 +106,6 @@ func (s shownTab) member() string {
 		return viewerMember(s.view.id)
 	case s.lsp:
 		return lspLogMember
-	case s.agent != nil:
-		return agentMember(s.agent.tab)
-	case s.pr != nil:
-		return pullRequestMember(s.pr.id)
 	case s.pluginView != nil:
 		return pluginViewMember(s.pluginView.id)
 	}
@@ -216,14 +209,6 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			}
 		} else if member == lspLogMember {
 			shown = append(shown, shownTab{lsp: true})
-		} else if id, ok := memberPullRequest(member); ok {
-			if tab := p.pullRequestTabs.find(id); tab != nil {
-				shown = append(shown, shownTab{pr: tab})
-			}
-		} else if id, ok := memberAgent(member); ok {
-			if conversation := a.agentsView.tabConversation(id); conversation != nil {
-				shown = append(shown, shownTab{agent: conversation})
-			}
 		} else if id, ok := memberPluginView(member); ok {
 			if tab := p.pluginViewTabs.find(id); tab != nil {
 				shown = append(shown, shownTab{pluginView: tab})
@@ -253,12 +238,19 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 	}
-	if s.agent != nil || s.pr != nil || s.pluginView != nil {
+	if s.pluginView != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
+		if s.pluginView != nil && s.pluginView.badge != nil {
+			width += terminalChipGap + documentDirty
+		}
 		return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
 	}
-	width := tabChrome + canvas.TextWidth(a.terminalTitle(s.term), size)
-	return min(max(width, terminalChipMinWidth), terminalChipMaxWidth)
+	limit := float32(terminalChipMaxWidth)
+	if a.terminalPluginLabel(s.term) != "" {
+		limit += terminalChipPluginWidth
+	}
+	width := tabChrome + canvas.TextWidth(a.terminalTabTitle(s.term), size)
+	return min(max(width, terminalChipMinWidth), limit)
 }
 
 // squeezeTabs narrows the widest tabs, down to the least width of a tab, until the tabs and
@@ -482,12 +474,8 @@ func (a *App) stripTab(place *groupPlace, t shownTab, current string, i int, tab
 		} else {
 			text.Color(a.colors.Subtle).StateFrom(chip).Hover(ui.Look{}.Color(a.colors.Text))
 		}
-		if t.doc != nil && t.doc.dirty() {
+		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
-		} else if t.agent != nil {
-			if dot, ok := a.agentTabDotColor(t.agent); ok {
-				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
-			}
 		}
 		ui.Part("close")
 		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -522,10 +510,6 @@ func (a *App) selectTab(t shownTab) {
 		a.selectViewer(a.project, t.view.id)
 	case t.lsp:
 		a.selectLSPLog(a.project)
-	case t.agent != nil:
-		a.selectAgentTab(a.project, t.agent.tab)
-	case t.pr != nil:
-		a.selectPullRequestEditorTab(a.project, t.pr.id)
 	case t.pluginView != nil:
 		a.selectPluginViewTab(a.project, t.pluginView.id)
 	default:
@@ -544,10 +528,6 @@ func (a *App) closeTab(t shownTab) {
 		a.closeViewer(a.project, t.view.id)
 	case t.lsp:
 		a.closeLSPLog(a.project)
-	case t.agent != nil:
-		a.closeAgentEditorTab(a.project, t.agent)
-	case t.pr != nil:
-		a.closePullRequestTab(a.project, t.pr)
 	case t.pluginView != nil:
 		a.closePluginViewTab(a.project, t.pluginView)
 	default:
@@ -626,12 +606,8 @@ func (a *App) hiddenTabRow(t shownTab, selected bool) hiddenClick {
 	row.Children(func() {
 		ui.Icon(a.tabIcon(t)).Size(terminalChipIcon, terminalChipIcon).Shrink(0).Color(a.colors.Subtle)
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
-		if t.doc != nil && t.doc.dirty() {
+		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
-		} else if t.agent != nil {
-			if dot, ok := a.agentTabDotColor(t.agent); ok {
-				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
-			}
 		}
 		ui.Part("close")
 		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -665,14 +641,10 @@ func (a *App) tabLabel(t shownTab) string {
 		return t.view.name
 	case t.lsp:
 		return i18n.Shared(a.language(), "logs.language.tabTitle")
-	case t.agent != nil:
-		return agentConversationTitle(t.agent)
-	case t.pr != nil:
-		return a.pullRequestEditorTitle(t.pr)
 	case t.pluginView != nil:
-		return t.pluginView.title
+		return t.pluginView.label()
 	}
-	return a.terminalTitle(t.term)
+	return a.terminalTabTitle(t.term)
 }
 
 func (a *App) tabIcon(t shownTab) gfx.Icon {
@@ -688,10 +660,6 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return icons.File
 	case t.lsp:
 		return icons.FileText
-	case t.agent != nil:
-		return a.agentIcon(t.agent.agent.Key())
-	case t.pr != nil:
-		return icons.Github
 	case t.pluginView != nil:
 		return a.pluginViewTabIcon(t.pluginView)
 	}

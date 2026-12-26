@@ -70,6 +70,9 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 			}
 
 			script := wslIntegrationScript("wsl-test-token", WSLDirectoryVariable)
+			if strings.Contains(script, "wsl-test-token") {
+				t.Fatal("token in WSL script")
+			}
 			if script == "" {
 				t.Fatal("no script")
 			}
@@ -79,7 +82,7 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 				Env: []string{
 					"HOME=" + home, "ZDOTDIR=" + home, "SHELL=/bin/sh", "LITHE_TEST_LOGIN_SHELL=" + program, "TMPDIR=" + runtimeDir,
 					"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"), "LANG=en_US.UTF-8",
-					WSLDirectoryVariable + "=" + fakeWindowsDrivePath(startDir),
+					WSLDirectoryVariable + "=" + fakeWindowsDrivePath(startDir), "MOTTY_PROMPT_TOKEN=wsl-test-token",
 				},
 			}, "wsl-test-token")
 			// The shell starts in the folder the environment named, not the home
@@ -95,7 +98,7 @@ func TestWSLScriptStartsTheLoginShellInTheStartFolder(t *testing.T) {
 			if strings.Contains(s.output, WSLDirectoryVariable) {
 				t.Fatalf("the start folder variable reached the shell: %q", s.output)
 			}
-			if !s.screen.CommandReporting() || s.starts() == 0 || s.lastExit() != 0 {
+			if !s.reporting || s.starts() == 0 || s.lastExit() != 0 {
 				t.Fatalf("the shell did not report its commands: %q", s.output)
 			}
 

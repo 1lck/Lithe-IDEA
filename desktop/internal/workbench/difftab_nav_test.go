@@ -1702,3 +1702,71 @@ func TestDiffTabReusedEditorUpdatesSideLabel(t *testing.T) {
 		t.Fatalf("restored before label = (%q, hit=%q), want %q", d.before.label, hitLabel(d.before.hit), wantHead)
 	}
 }
+
+type gitBuiltinNavigationKernel struct {
+	*gitKernel
+	mu    sync.Mutex
+	calls int
+}
+
+func (k *gitBuiltinNavigationKernel) BuiltinNavigation(ctx context.Context, request core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error) {
+	k.mu.Lock()
+	k.calls++
+	k.mu.Unlock()
+	return k.gitKernel.BuiltinNavigation(ctx, request)
+}
+
+func (k *gitBuiltinNavigationKernel) callCount() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.calls
+}
+
+func TestDiffTabBuiltinDefinitionFallbackWithoutPlugins(t *testing.T) {
+	dir := newTestRepository(t)
+	mainPath := filepath.Join(dir, "Main.swift")
+	if err := os.WriteFile(mainPath, []byte("let rocketFuel = 1\nlet oldValue = 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "Main.swift")
+	gitRun(t, dir, "commit", "-m", "initial swift file")
+	if err := os.WriteFile(mainPath, []byte("let rocketFuel = 1\nlet next = rocketFuel\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	kernel := &gitBuiltinNavigationKernel{gitKernel: &gitKernel{Client: core.NewClient()}}
+	h := newHarness(t, kernel)
+	if h.app.plugins != nil {
+		t.Fatal("expected harness without plugin service")
+	}
+	p := h.openCommit(dir)
+	diff := openDiffTab(t, h, p, "Main.swift")
+	h.await("diff loaded", func() bool { return !diff.loading && diff.after != nil })
+
+	addedPaneLine := findDiffPaneLine(t, diff.after, "next = rocketFuel")
+	symCol := strings.Index("let next = rocketFuel", "rocketFuel") + 2
+	diff.after.view.GoToNavigation(addedPaneLine, symCol, false)
+	h.settle()
+
+	if h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticImplementation, addedPaneLine, symCol, true) {
+		t.Fatal("implementation navigation accepted without plugins")
+	}
+	if p.docs.byPath(mainPath) != nil {
+		t.Fatal("implementation navigation opened tabless document without plugins")
+	}
+
+	if !h.app.triggerDiffSemanticNavigation(p, diff, diff.after, false, pluginSemanticDefinition, addedPaneLine, symCol, true) {
+		t.Fatal("definition navigation rejected without plugins")
+	}
+	h.await("built-in definition jumped from diff tab", func() bool {
+		sel := p.selectedDocument(p.docs.group)
+		if sel == nil || sel.path != mainPath {
+			return false
+		}
+		line, col := sel.view.CaretUTF16()
+		return line == 0 && col == 4
+	})
+	if got := kernel.callCount(); got != 1 {
+		t.Fatalf("BuiltinNavigation calls = %d, want 1", got)
+	}
+}

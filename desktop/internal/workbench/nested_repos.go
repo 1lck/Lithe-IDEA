@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -225,22 +222,29 @@ type nestedState struct {
 	statusGen int
 	// discovered is Core's list as it answered, the repository that contains the folder first;
 	// requests hand it back to Core unchanged. repos are its nested entries with their status.
-	discovered         []core.WorkspaceRepository
-	discoveredSession  string
-	discoveredOnce     bool
-	discovering        bool
-	discoveringSession string
-	discoveryPending   bool
-	lastDiscoveryAt    time.Time
-	truncated          bool
-	maxDirectories     int
-	maxDepth           int
-	truncatedWarned    bool
-	dirCheckPending    []string
-	dirCheckRunning    bool
-	dirCheckGen        int
-	repos              []nestedRepo
-	statusRevision     uint64
+	discovered           []core.WorkspaceRepository
+	discoveredSession    string
+	discoveredOnce       bool
+	discovering          bool
+	discoveringSession   string
+	discoveryPending     bool
+	statusRefreshPending bool
+	lastDiscoveryAt      time.Time
+	truncated            bool
+	maxDirectories       int
+	maxDepth             int
+	truncatedWarned      bool
+	dirCheckPending      []string
+	dirCheckRunning      bool
+	dirCheckGen          int
+	// structurePending are the watched workspace paths that wait for Core's reading of what they
+	// can change; structureRunning says one reading is in flight, and structureGen counts them so
+	// the answer of a superseded reading is dropped.
+	structurePending []string
+	structureRunning bool
+	structureGen     int
+	repos            []nestedRepo
+	statusRevision   uint64
 	// others are the IDs of the repositories the Git Log does not walk, in Core's order: the
 	// groups its reference pane lists (nested_refs.go).
 	others []string
@@ -282,7 +286,17 @@ func (n *nestedState) invalidateDiscovery() {
 	if n.discovering {
 		n.discoveryPending = true
 	}
+	n.retireWatchPages()
+}
+
+// A fresh scan covers the pages already dispatched as well as queued paths.
+// Late pages must not trigger another scan for the same burst.
+func (n *nestedState) retireWatchPages() {
+	n.structureGen++
+	n.structureRunning = false
+	n.structurePending = nil
 	n.dirCheckGen++
+	n.dirCheckRunning = false
 	n.dirCheckPending = nil
 }
 
@@ -302,10 +316,11 @@ func (a *App) loadNestedRepos(p *project) {
 	}
 	n.gen++
 	n.statusGen++
-	gen := n.gen
+	gen, statusGen := n.gen, n.statusGen
 	n.discovering = true
 	n.discoveringSession = session
 	n.discoveryPending = false
+	n.statusRefreshPending = false
 	n.lastDiscoveryAt = a.now()
 	previousRoots, prevSnapshots := n.confirmedNestedRoots(session)
 	kernel, root := a.kernel, p.root
@@ -339,16 +354,24 @@ func (a *App) loadNestedRepos(p *project) {
 			}
 			n := &p.nested
 			n.discovering = false
+			statusSuperseded := n.statusGen != statusGen
+			statusPending := n.statusRefreshPending || statusSuperseded
+			n.statusRefreshPending = false
 			if p.safeMode() || (p.remote != nil && (session == "" || session != p.remote.session)) {
 				n.discoveryPending = false
 				return
 			}
-			if err != nil {
-				a.backgroundFailed("workspace_repositories", err)
+			followUp := func() {
 				if n.discoveryPending {
 					n.discoveryPending = false
 					a.loadNestedRepos(p)
+				} else if statusPending {
+					a.refreshNestedRepoStatuses(p)
 				}
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_repositories", err)
+				followUp()
 				return
 			}
 			a.logNestedRepoReadFailures(reads)
@@ -357,10 +380,7 @@ func (a *App) loadNestedRepos(p *project) {
 				if !errors.Is(mergeErr, context.Canceled) {
 					a.backgroundFailed("workspace_git_status_merge", mergeErr)
 				}
-				if n.discoveryPending {
-					n.discoveryPending = false
-					a.loadNestedRepos(p)
-				}
+				followUp()
 				return
 			}
 			var currentRepos []nestedRepo
@@ -370,17 +390,44 @@ func (a *App) loadNestedRepos(p *project) {
 			repos, ok := applyWorkspaceStatusMerge(reads, mergePlan, currentRepos, prevSnapshots)
 			if !ok {
 				a.backgroundFailed("workspace_git_status_merge", errors.New("workspace status merge plan did not match repository reads"))
-				if n.discoveryPending {
-					n.discoveryPending = false
-					a.loadNestedRepos(p)
-				}
+				followUp()
 				return
 			}
 			wasWorkspace := p.workspaceMode()
 			if n.discoveredSession != session {
 				n.references = nil
 			}
-			n.discovered, n.discoveredSession, n.discoveredOnce, n.repos = found, session, true, repos
+			n.discovered, n.discoveredSession, n.discoveredOnce = found, session, true
+			if !statusSuperseded || len(repos) == 0 {
+				n.repos = repos
+				n.statusRevision++
+			} else {
+				// A refreshNestedRepoStatuses call started while discovery was in flight; preserve
+				// its fresher snapshots for surviving repositories, adopt newly discovered entries
+				// in Core's order, and drop removed ones before followUp re-reads statuses against
+				// the newly discovered topology.
+				prevByID := make(map[string]nestedRepo, len(n.repos))
+				for _, repo := range n.repos {
+					prevByID[repo.id] = repo
+				}
+				merged := make([]nestedRepo, 0, len(repos))
+				changed := len(repos) != len(n.repos)
+				for i, entry := range repos {
+					if prev, ok := prevByID[entry.id]; ok {
+						prev.name, prev.root = entry.name, entry.root
+						merged = append(merged, prev)
+					} else {
+						merged = append(merged, entry)
+					}
+					if !changed && n.repos[i].id != entry.id {
+						changed = true
+					}
+				}
+				if changed {
+					n.statusRevision++
+				}
+				n.repos = merged
+			}
 			n.truncated, n.maxDirectories, n.maxDepth = discovery.Truncated, discovery.MaxDirectories, discovery.MaxDepth
 			if discovery.Truncated {
 				if !n.truncatedWarned {
@@ -393,7 +440,6 @@ func (a *App) loadNestedRepos(p *project) {
 			} else {
 				n.truncatedWarned = false
 			}
-			n.statusRevision++
 			n.slots, n.showColors = slots, showColors
 			a.logView.invalidateRefRows()
 			if _, ok := n.repo(n.focus); !ok {
@@ -406,10 +452,7 @@ func (a *App) loadNestedRepos(p *project) {
 				p.commit.files.invalidate()
 			}
 			a.onAutoFetchReposUpdated(p)
-			if n.discoveryPending {
-				n.discoveryPending = false
-				a.loadNestedRepos(p)
-			}
+			followUp()
 		}
 	})
 }
@@ -513,77 +556,315 @@ func (a *App) resumeNestedRepoDiscovery(p *project) {
 	a.loadNestedRepos(p)
 }
 
+// workspacePathClassifier is the part of the kernel that decides what a watched workspace path can
+// change. Core's client implements it; a kernel that does not classifies nothing.
+type workspacePathClassifier interface {
+	GitClassifyWorkspacePaths(ctx context.Context, platform string, paths, repositories []string) ([]core.GitWorkspacePath, error)
+	GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error)
+}
+
+// Bound both stages of the watch pipeline. Larger bursts are cheaper to
+// recover with one coalesced discovery than to retain as individual events.
+const nestedWatchBacklog = 8 * gitObserveMaxPaths
+
+// takeWatchPage transfers one bounded page to the worker. The window can
+// append to the remaining queue without modifying that page.
+func takeWatchPage(pending *[]string) []string {
+	count := min(len(*pending), gitObserveMaxPaths)
+	page := (*pending)[:count:count]
+	*pending = (*pending)[count:]
+	if len(*pending) == 0 {
+		*pending = nil
+	}
+	return page
+}
+
+// rescanWatchedRepositories covers the entire pending backlog. A discovery
+// already in progress schedules one follow-up read for later arrivals.
+func (a *App) rescanWatchedRepositories(p *project) {
+	p.nested.retireWatchPages()
+	a.loadNestedRepos(p)
+}
+
 // observeWorkspaceStructureChanges triggers repository re-discovery only when watched workspace
 // changes indicate directory topology, .git structural/config/worktree/exclude state, or ignore
-// rule changes. Ordinary working-tree file edits and .git/index writes are ignored.
+// rule changes. Ordinary working-tree file edits and .git/index writes are ignored. Core decides
+// what each path means, off the window thread, against the repositories and metadata watches of
+// the turn the watch batch was drained in.
 func (a *App) observeWorkspaceStructureChanges(p *project, relPaths []string, resync bool) {
 	if p == nil || a.project != p || p.safeMode() {
 		return
 	}
-	if p.remote != nil && (p.remote.closed || p.remote.session == "") {
+	if _, ok := a.kernel.(workspacePathClassifier); !ok {
 		return
 	}
 	if _, ok := a.kernel.(repositoryDiscoverer); !ok {
 		return
 	}
-	session := logRemoteSession(core.SnapshotRemoteWorkspace(p.ctx))
-	if !p.nested.hasDiscovery(session) {
+	session, valid := p.gitSession()
+	if !valid {
 		return
 	}
-	if resync {
-		a.loadNestedRepos(p)
+	n := &p.nested
+	if n.discovering && n.discoveringSession == session {
+		// A scheduled follow-up will read everything that arrived before
+		// it starts, including overflow during the initial discovery.
+		if n.discoveryPending {
+			return
+		}
+		if !n.hasDiscovery(session) && (resync || len(relPaths) > 0) {
+			n.discoveryPending = true
+			return
+		}
+	}
+	if !n.hasDiscovery(session) {
+		return
+	}
+	if resync || len(relPaths) > nestedWatchBacklog-len(p.nested.structurePending) {
+		a.rescanWatchedRepositories(p)
 		return
 	}
 	if len(relPaths) == 0 {
 		return
 	}
-	ignoreCase := p.remote == nil && runtime.GOOS == "windows"
+	n.structurePending = append(n.structurePending, relPaths...)
+	a.drainWorkspaceStructureClassification(p)
+}
+
+// drainWorkspaceStructureClassification asks Core, off the window thread, what the watched paths
+// that waited can change, and applies the answer on the window thread. The repositories and the
+// parent metadata watches it reads are those of the turn the paths were drained in; an answer
+// whose repositories or metadata changed since then discovers again instead of being applied.
+// Paths that arrive while one reading runs wait for the next one.
+func (a *App) drainWorkspaceStructureClassification(p *project) {
+	n := &p.nested
+	if n.structureRunning || len(n.structurePending) == 0 {
+		return
+	}
+	classifier, ok := a.kernel.(workspacePathClassifier)
+	if !ok {
+		n.structurePending = nil
+		return
+	}
+	session, valid := p.gitSession()
+	if !valid || !n.hasDiscovery(session) {
+		n.structurePending = nil
+		return
+	}
+	paths := takeWatchPage(&n.structurePending)
+	repositories := make([]string, 0, len(n.discovered))
+	for _, repo := range n.discovered {
+		repositories = append(repositories, repo.ID)
+	}
+	if len(repositories) > core.MaxWatchRepositories {
+		// Core reads at most MaxWatchRepositories repositories per call; a larger
+		// workspace discovers again instead of asking a call that must fail.
+		a.rescanWatchedRepositories(p)
+		return
+	}
+	n.structureRunning = true
+	n.structureGen++
+	gen := n.structureGen
+	platform := workspacePathPlatform(p.remote == nil)
+	metadata := core.GitMetadataEffectsContext{}
+	if p.observe.metadata != nil {
+		metadata.GitDirectory = p.observe.metadata.GitDirectory
+		metadata.GitCommonDirectory = p.observe.metadata.GitCommonDirectory
+	}
+	roots := parentObservationRoots(p)
+	covers := a.parentObservationCovers(p)
+	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
+		classified, err := classifier.GitClassifyWorkspacePaths(ctx, platform, paths, repositories)
+		if err == nil && len(classified) != len(paths) {
+			err = fmt.Errorf("Core classified %d of %d watched workspace paths", len(classified), len(paths))
+		}
+		var matches [][]core.GitMetadataBaseMatch
+		var parentErr error
+		if err == nil && covers {
+			matches, parentErr = parentMetadataMatches(ctx, classifier, metadata, roots, classified, platform)
+		}
+		return func(a *App) {
+			n := &p.nested
+			if n.structureGen != gen {
+				return
+			}
+			n.structureRunning = false
+			current, valid := p.gitSession()
+			if !valid || current != session || !n.hasDiscovery(session) {
+				n.structurePending = nil
+				return
+			}
+			defer a.drainWorkspaceStructureClassification(p)
+			if parentErr != nil {
+				// No match means the path discovers again, which is what an unreadable answer
+				// must do.
+				a.backgroundFailed("workspace_structure_parent_classification", parentErr)
+			}
+			if err != nil {
+				a.backgroundFailed("workspace_structure_classification", err)
+				a.rescanWatchedRepositories(p)
+				return
+			}
+			if !sameDiscoveredRepositories(n.discovered, repositories) || !sameMetadataContext(p, metadata) {
+				// The answer was read against other repositories or metadata watches.
+				a.rescanWatchedRepositories(p)
+				return
+			}
+			a.applyWorkspaceStructureChanges(p, classified, matches)
+		}
+	})
+}
+
+// sameDiscoveredRepositories reports whether Core still lists the repositories a reading was asked
+// against, in the same order.
+func sameDiscoveredRepositories(discovered []core.WorkspaceRepository, repositories []string) bool {
+	if len(discovered) != len(repositories) {
+		return false
+	}
+	for index, repo := range discovered {
+		if repo.ID != repositories[index] {
+			return false
+		}
+	}
+	return true
+}
+
+// sameMetadataContext reports whether the parent repository's metadata watches are still the ones a
+// reading was asked against.
+func sameMetadataContext(p *project, metadata core.GitMetadataEffectsContext) bool {
+	if p.observe.metadata == nil {
+		return metadata.GitDirectory == "" && metadata.GitCommonDirectory == ""
+	}
+	return p.observe.metadata.GitDirectory == metadata.GitDirectory &&
+		p.observe.metadata.GitCommonDirectory == metadata.GitCommonDirectory
+}
+
+// parentMetadataMatches asks Core which parent-repository metadata entries each structural watched
+// path names, or answers none when no parent metadata watch can route it to indexing.
+func parentMetadataMatches(
+	ctx context.Context,
+	classifier workspacePathClassifier,
+	metadata core.GitMetadataEffectsContext,
+	roots []string,
+	classified []core.GitWorkspacePath,
+	platform string,
+) ([][]core.GitMetadataBaseMatch, error) {
+	matches := make([][]core.GitMetadataBaseMatch, len(classified))
+	var paths []string
+	owners := make([]int, 0, len(classified))
+	for i, entry := range classified {
+		if entry.Effect != core.GitWorkspacePathGitStructural {
+			continue
+		}
+		for _, root := range roots {
+			paths = append(paths, filepath.Join(root, filepath.FromSlash(entry.Path)))
+			owners = append(owners, i)
+		}
+	}
+	if len(paths) == 0 {
+		return matches, nil
+	}
+	effects, err := classifier.GitClassifyMetadataEffects(ctx, metadata, paths, platform)
+	if err == nil && len(effects) != len(paths) {
+		err = fmt.Errorf("Core classified %d of %d parent metadata paths", len(effects), len(paths))
+	}
+	if err != nil {
+		// No match means the path discovers again, which is what an unreadable answer must do.
+		return matches, err
+	}
+	for i, effect := range effects {
+		owner := owners[i]
+		matches[owner] = append(matches[owner], effect.Matches...)
+	}
+	return matches, nil
+}
+
+// parentObservationRoots are the folders a watched workspace path can name the parent repository's
+// metadata under: the project folder, and the canonical folder a symlinked project stands for.
+func parentObservationRoots(p *project) []string {
+	roots := []string{p.root}
+	if p.git.aliases.projectRoot == p.root && p.git.aliases.canonicalProject != "" &&
+		filepath.Clean(p.git.aliases.canonicalProject) != filepath.Clean(p.root) {
+		roots = append(roots, p.git.aliases.canonicalProject)
+	}
+	return roots
+}
+
+// parentObservationCovers reports whether the parent repository's metadata observation can route a
+// watched metadata entry to indexing, which discovers the repositories again on its own.
+func (a *App) parentObservationCovers(p *project) bool {
+	if p == nil || p.remote != nil || p.safeMode() || p.ctx == nil || p.ctx.Err() != nil {
+		return false
+	}
+	if !p.indexing.loaded || !p.indexing.gitIgnore || p.indexing.owner == "" || p.indexing.status.Revision == 0 {
+		return false
+	}
+	if a.store == nil || p.observe.metadata == nil {
+		return false
+	}
+	if _, ok := a.kernel.(gitObserveKernel); !ok {
+		return false
+	}
+	if _, ok := a.kernel.(indexingKernel); !ok {
+		return false
+	}
+	return true
+}
+
+// applyWorkspaceStructureChanges discovers the repositories again when Core's reading of the watched
+// paths says topology, .git structural state, ignore rules or a discovered repository changed. Its
+// caller has checked that p is still the open project.
+func (a *App) applyWorkspaceStructureChanges(p *project, classified []core.GitWorkspacePath, parentMatches [][]core.GitMetadataBaseMatch) {
 	indexingHandlesGitIgnore := p.remote == nil && p.indexing.loaded
 	var candidates []string
-	for _, raw := range relPaths {
-		cleaned := path.Clean(filepath.ToSlash(raw))
-		if cleaned == "" || cleaned == "." {
+	for i, entry := range classified {
+		switch entry.Effect {
+		case core.GitWorkspacePathRoot, core.GitWorkspacePathGitChurn:
 			continue
-		}
-		if isGitIgnoreFilePath(cleaned, ignoreCase) {
+		case core.GitWorkspacePathIgnoreRule:
 			if !indexingHandlesGitIgnore {
-				a.loadNestedRepos(p)
+				a.rescanWatchedRepositories(p)
 				return
 			}
 			continue
-		}
-		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
-			if structural {
-				a.loadNestedRepos(p)
+		case core.GitWorkspacePathGitStructural:
+			var matches []core.GitMetadataBaseMatch
+			if i < len(parentMatches) {
+				matches = parentMatches[i]
+			}
+			if !a.parentGitMetadataHandledByObservation(p, matches) {
+				a.rescanWatchedRepositories(p)
 				return
 			}
 			continue
-		}
-		if p.nested.matchesDiscoveredRepositoryPath(cleaned, ignoreCase) {
-			a.loadNestedRepos(p)
+		case core.GitWorkspacePathRepository:
+			a.rescanWatchedRepositories(p)
+			return
+		case core.GitWorkspacePathOther:
+		default:
+			// An effect this build does not know discovers again conservatively.
+			a.rescanWatchedRepositories(p)
 			return
 		}
-		if node := p.tree.find(cleaned); node != nil {
+		if node := p.tree.find(entry.Path); node != nil {
 			if !node.dir {
 				continue
 			}
 			if p.remote != nil || p.nested.truncated {
-				a.loadNestedRepos(p)
+				a.rescanWatchedRepositories(p)
 				return
 			}
 		}
 		if p.remote == nil {
-			candidates = append(candidates, cleaned)
+			candidates = append(candidates, entry.Path)
 		}
 	}
 	if len(candidates) == 0 {
 		return
 	}
 	n := &p.nested
-	if len(n.dirCheckPending)+len(candidates) > gitObserveMaxPaths {
-		n.dirCheckGen++
-		n.dirCheckPending = nil
-		a.loadNestedRepos(p)
+	if len(candidates) > nestedWatchBacklog-len(n.dirCheckPending) {
+		a.rescanWatchedRepositories(p)
 		return
 	}
 	n.dirCheckPending = append(n.dirCheckPending, candidates...)
@@ -595,8 +876,12 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 	if n.dirCheckRunning || len(n.dirCheckPending) == 0 {
 		return
 	}
-	paths := n.dirCheckPending
-	n.dirCheckPending = nil
+	session, valid := p.gitSession()
+	if !valid || !n.hasDiscovery(session) || p.remote != nil {
+		n.dirCheckPending = nil
+		return
+	}
+	paths := takeWatchPage(&n.dirCheckPending)
 	n.dirCheckRunning = true
 	n.dirCheckGen++
 	gen, root := n.dirCheckGen, p.root
@@ -604,7 +889,8 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 		structural := false
 		var statErr error
 		for _, rel := range paths {
-			if ctx.Err() != nil {
+			if err := ctx.Err(); err != nil {
+				statErr = err
 				break
 			}
 			info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
@@ -613,10 +899,8 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 				continue
 			}
 			if err != nil {
-				if statErr == nil {
-					statErr = err
-				}
-				continue
+				statErr = err
+				break
 			}
 			if info.IsDir() {
 				structural = true
@@ -628,13 +912,17 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 		}
 		return func(a *App) {
 			n := &p.nested
-			n.dirCheckRunning = false
-			if a.project != p || p.safeMode() {
+			if n.dirCheckGen != gen {
 				return
 			}
-			if n.dirCheckGen == gen && structural {
+			n.dirCheckRunning = false
+			current, valid := p.gitSession()
+			if !valid || current != session || !n.hasDiscovery(session) {
 				n.dirCheckPending = nil
-				a.loadNestedRepos(p)
+				return
+			}
+			if structural || statErr != nil {
+				a.rescanWatchedRepositories(p)
 				return
 			}
 			a.drainNestedRepoDirChecks(p)
@@ -642,61 +930,32 @@ func (a *App) drainNestedRepoDirChecks(p *project) {
 	})
 }
 
-func isGitIgnoreFilePath(cleaned string, ignoreCase bool) bool {
-	base := path.Base(cleaned)
-	if ignoreCase {
-		return strings.EqualFold(base, ".gitignore")
+// parentGitMetadataHandledByObservation reports whether Core's reading of a watched workspace path
+// names a parent-repository Git metadata entry that active metadata watches already route through
+// finishGitObservation -> refreshGitIndexing -> loadNestedRepos, avoiding a parallel duplicate
+// discovery scan. Nested repositories (sub/.git/*), topology directories (worktrees/modules), and
+// any path without an active matching metadata watch return false so discovery stays conservative.
+func (a *App) parentGitMetadataHandledByObservation(p *project, matches []core.GitMetadataBaseMatch) bool {
+	if !a.parentObservationCovers(p) {
+		return false
 	}
-	return base == ".gitignore"
-}
-
-func pathSegmentEquals(a, b string, ignoreCase bool) bool {
-	if ignoreCase {
-		return strings.EqualFold(a, b)
-	}
-	return a == b
-}
-
-// classifyWorkspaceGitPath reports whether cleaned touches a .git entry or subtree and whether
-// that path can alter repository topology or local excludes (as opposed to index/object/ref churn).
-func classifyWorkspaceGitPath(cleaned string, ignoreCase bool) (insideGit bool, structural bool) {
-	parts := strings.Split(cleaned, "/")
-	for i, part := range parts {
-		if !pathSegmentEquals(part, ".git", ignoreCase) {
-			continue
+	meta := p.observe.metadata
+	common := gitCommonDirectory(meta)
+	for _, match := range matches {
+		dir := meta.GitDirectory
+		if match.Base == core.GitMetadataBaseGitCommonDirectory {
+			dir = meta.GitCommonDirectory
 		}
-		if i == len(parts)-1 {
-			return true, true
-		}
-		rest := parts[i+1:]
-		first := rest[0]
-		switch {
-		case pathSegmentEquals(first, "HEAD", ignoreCase),
-			pathSegmentEquals(first, "config", ignoreCase),
-			pathSegmentEquals(first, "worktrees", ignoreCase),
-			pathSegmentEquals(first, "modules", ignoreCase):
-			return true, true
-		case pathSegmentEquals(first, "info", ignoreCase):
-			return true, len(rest) == 1 || pathSegmentEquals(rest[1], "exclude", ignoreCase)
-		default:
-			return true, false
-		}
-	}
-	return false, false
-}
-
-func (n *nestedState) matchesDiscoveredRepositoryPath(cleaned string, ignoreCase bool) bool {
-	for _, repo := range n.discovered {
-		id := repo.ID
-		if id == "" || id == "." || strings.HasPrefix(id, "..") {
-			continue
-		}
-		if pathSegmentEquals(cleaned, id, ignoreCase) {
-			return true
-		}
-		prefix := cleaned + "/"
-		if len(id) > len(prefix) && pathSegmentEquals(id[:len(prefix)], prefix, ignoreCase) {
-			return true
+		switch match.Entry {
+		case core.GitMetadataEntryDirect:
+			if p.observe.watches[dir].active() {
+				return true
+			}
+		case core.GitMetadataEntryInfoExclude:
+			if common != "" && filepath.Clean(dir) == filepath.Clean(common) &&
+				p.observe.watches[common].active() && p.observe.watches[filepath.Join(common, "info")].active() {
+				return true
+			}
 		}
 	}
 	return false

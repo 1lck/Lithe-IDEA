@@ -18,7 +18,7 @@ GO="$ROOT_DIR/scripts/desktop/desktop-go.sh"
 # tested both times, and Linux CI separately compiles untagged ./cmd/lithe for the glibc 2.28 check.
 # Every package that imports viva/ui or workbench belongs here: only a dev build runs the attribute
 # checks, and an attribute an element does not support panics in `make run`.
-DEV_TOGETHER=(./cmd/lithe ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
+DEV_TOGETHER=(./cmd/lithe ./internal/agentchat ./internal/aiwindow ./internal/logwindow ./internal/pluginview ./internal/pluginwindow ./internal/processguesttest ./internal/settingswindow ./internal/treelist ./internal/uistyle ./internal/workbench/terminalui)
 DEV_TESTED=("${DEV_TOGETHER[@]}" ./internal/workbench)
 
 unformatted="$(cd "$DESKTOP" && gofmt -l .)"

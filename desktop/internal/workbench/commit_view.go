@@ -79,7 +79,7 @@ func (a *App) commitPageView() {
 		a.drawCommitBody(v, "commit.area", func() ui.Box { return a.drawCommitChanges(p) },
 			func() ui.Box { return a.drawCommitAreaWithFocus(p, &v.focus) })
 	})
-	a.drawGeneratedMessageConfirm(p)
+	a.drawCommitOfferConfirm(p)
 	a.drawChangeListDialog(p)
 }
 
@@ -134,18 +134,18 @@ func (a *App) drawCommitToolbar(p *project) {
 			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
 		}
 		ui.Menu(button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
-			patchReady := a.gitPatchAvailable(p)
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!patchReady).Clicked() {
+			exportReady := a.gitPatchExportable(p)
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!a.gitPatchAvailable(p)).Clicked() {
 				ui.After(func() { a.chooseGitPatch(p, p.logRepositoryRoot(), surfaceMenu) })
 			}
 			menu.Separator()
@@ -427,8 +427,9 @@ type commitArea struct {
 	focus  *bool
 }
 
-// drawCommitAreaOf declares the commit area of area: amend, the staged count, the message, how
-// the last run ended, the buttons that commit, and commit and push, and the commit options.
+// drawCommitAreaOf declares the commit area of area: amend, the staged count, the plugins' message
+// actions and the message history, the message, how the last run ended, the buttons that commit, and
+// commit and push, and the commit options.
 func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 	cs, t := area.target.state, a.text.Commit
 	return ui.Column().FillWidth().Clip().Pad(8).Gap(6).Children(func() {
@@ -436,6 +437,9 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			ui.Checkbox(&cs.amend, t.Amend).Disabled(cs.busy)
 			ui.Spacer()
 			ui.Text(t.Staged(area.staged)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			if area.lists {
+				a.drawCommitActions(p)
+			}
 			a.drawCommitHistory(p, area.target)
 		})
 		if area.lists && p.otherStaged() {
@@ -474,27 +478,19 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			if ui.Button(t.CommitAndPush).Outline().MinWidth(0).Shrink(1).Disabled(!ready).Clicked() {
 				ui.After(func() { a.startCommitIn(p, area.target, true, surfaceButton) })
 			}
-			if area.lists {
-				a.drawGenerateCommitButton(p)
-			}
 			ui.Spacer()
 			a.drawCommitOptions(p, cs, area.lists)
 		})
 	})
 }
 
-// drawCommitOptions declares the gear at the end of the commit buttons and the options it
-// opens, grouped as the commit options of other IDEs are: Git (the sign-off, whether the
-// parent repositories' references are updated, and the author of the next commit) and, where
-// the message can be generated, AI (the instructions handed to the generation, and the way to
-// the AI settings). The gear is highlighted while the sign-off or the author is set, so a
-// commit under another name is never a surprise.
-func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
+// drawCommitOptions shows Git options and the checks available in this area.
+func (a *App) drawCommitOptions(p *project, cs *commitState, lists bool) {
 	t, lang := a.text.Commit, a.language()
 	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.authorText() != "", false)
 	if clicked {
 		cs.optionsOpen = !cs.optionsOpen
-		if cs.optionsOpen && generates && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
+		if cs.optionsOpen && lists && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
 			ui.After(func() { a.refreshRunConfigurations(p) })
 		}
 	}
@@ -528,33 +524,10 @@ func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
 				}
 				a.drawCommitCheckOptions(p, func() bool { return cs.busy }, preCommitCheckCapabilities{
 					allowTODO:        true,
-					allowAnalyze:     generates,
-					allowCodeActions: generates,
-					allowRunConfig:   generates,
+					allowAnalyze:     lists,
+					allowCodeActions: lists,
+					allowRunConfig:   lists,
 				})
-				if !generates {
-					return
-				}
-				a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsAI"))
-				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-					label := i18n.Shared(lang, "desktop.commit.instructions")
-					ui.Text(label).Shrink(0)
-					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.instructionsHelp"))
-					ui.Spacer()
-					if ui.Button(i18n.Shared(lang, "desktop.commit.openSettings")).Ghost().Shrink(0).Clicked() {
-						ui.After(func() {
-							cs.optionsOpen = false
-							a.openSettingsPage(surfaceButton, settingsAI)
-						})
-					}
-				})
-				field := ui.TextArea(a.instructionsDraft(), i18n.Shared(lang, "desktop.commit.instructions"), i18n.Shared(lang, "desktop.commit.instructionsPlaceholder")).
-					FillWidth().Height(88)
-				// Typing delivers no click, and After runs only after a paint that does, so the
-				// edit is stored in this paint.
-				if field.Changed() {
-					a.storeInstructionsDraft()
-				}
 			})
 		})
 	})

@@ -3,8 +3,6 @@ package workbench
 import (
 	"testing"
 
-	"github.com/vivaui/viva/app"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 )
@@ -40,13 +38,7 @@ func TestFlippedTerminalSwitchesReachOpenTerminals(t *testing.T) {
 	if terminal.hit.IsZero() {
 		t.Fatal("the terminal is not shown")
 	}
-	altSendsEscape := func() bool {
-		input := terminal.view.TextInput(app.TextInputContext{ID: terminal.hit})
-		if input == nil {
-			t.Fatal("the shown terminal has no text input")
-		}
-		return input.AltSendsEscape
-	}
+	altSendsEscape := func() bool { return terminal.view.Options().OptionAsMeta }
 	if altSendsEscape() {
 		t.Fatal("Option sends Escape before the switch is on")
 	}

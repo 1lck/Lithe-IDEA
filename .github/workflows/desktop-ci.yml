@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       release_only: ${{ steps.scope.outputs.release_only }}
+      core_revision: ${{ steps.core.outputs.revision }}
 
     steps:
       - name: Check out source
@@ -46,6 +47,19 @@ jobs:
           RELEASE_CHECK_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           RELEASE_CHECK_HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/desktop-ci/detect-release-only.mjs
+
+      # A changed pin can introduce commands and fixtures not yet on Core main.
+      # Leave the revision unset for other PRs, pushes and manual builds.
+      - name: Select the Core pin changed by this PR
+        id: core
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff -U0 "$BASE...$HEAD_SHA" -- scripts/desktop/build-desktop-core.sh |
+            sed -n 's/^+PINNED_CORE_REVISION="\([0-9a-f]\{40\}\)"$/revision=\1/p' >> "$GITHUB_OUTPUT"
 
   # Yields macOS/Windows runners on ubuntu-latest whenever Desktop Release is actively packaging,
   # so Desktop Release always gets top runner priority without blocking cheap Linux checks.
@@ -195,11 +209,14 @@ jobs:
             scripts/desktop/perf/dependency-bench.test.mjs \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
             scripts/desktop/check.test.mjs \
+            scripts/desktop/core-features.test.mjs \
+            scripts/desktop/run-with-plugins.test.mjs \
             .agents/skills/write-stable-tests/scripts/test-stability-source-classification.mjs \
             .agents/skills/lithe-code-review/scripts/check-merge.test.mjs
           node --test \
             scripts/release/notes/test-validate-stable-release-notes.mjs \
             scripts/desktop/package-desktop.test.mjs \
+            scripts/desktop/follow-viva.test.mjs \
             scripts/desktop/trim-go-build-cache.test.mjs \
             scripts/desktop/verify/verify-remote-server-artifacts.test.mjs \
             scripts/desktop/verify/verify-linux-glibc.test.mjs \
@@ -214,7 +231,7 @@ jobs:
             scripts/ci/lithe-issue-triage/lithe-issue-triage.test.mjs \
             scripts/ci/lithe-spam-guard/lithe-spam-guard.test.mjs \
             scripts/install/linux.test.mjs
-          node --test --test-concurrency=1 scripts/ci/desktop-autobuild/package-autobuild.test.mjs scripts/ci/desktop-autobuild/feed-state.test.mjs scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs scripts/ci/desktop-release/resolve-release-version.test.mjs scripts/ci/desktop-release/publish-update-feed.test.mjs
+          node --test --test-concurrency=1 scripts/ci/desktop-autobuild/package-autobuild.test.mjs scripts/ci/desktop-autobuild/feed-state.test.mjs scripts/ci/desktop-autobuild/preview-modules.test.mjs scripts/ci/common/desktop-packages.test.mjs scripts/ci/desktop-release/package-release.test.mjs scripts/ci/desktop-release/resolve-release-version.test.mjs scripts/ci/desktop-release/publish-update-feed.test.mjs
           python3 scripts/ci/update-repo-charts/test-update-repo-charts.py
 
   linux-test:
@@ -228,6 +245,7 @@ jobs:
     timeout-minutes: 45
     env:
       LITHE_CORE_LINUX_GLIBC: '2.28'
+      LITHE_CORE_REVISION: ${{ needs.prepare.outputs.core_revision }}
 
     steps:
       - name: Check out source
@@ -581,6 +599,8 @@ jobs:
     needs: [prepare, pins, linux]
     if: needs.prepare.outputs.release_only != 'true'
     uses: ./.github/workflows/desktop-remote-server.yml
+    with:
+      core-revision: ${{ needs.prepare.outputs.core_revision }}
 
   macos:
     name: Vet and test on macOS
@@ -599,6 +619,7 @@ jobs:
     # memory-compressor wall instead of thrashing kernel CPU for 30+ minutes.
     # Release packaging keeps its own unthrottled build flags.
     env:
+      LITHE_CORE_REVISION: ${{ needs.prepare.outputs.core_revision }}
       GOMEMLIMIT: 3600MiB
       GOFLAGS: >-
         -ldflags=-w -gcflags=all=-dwarf=false
@@ -740,6 +761,8 @@ jobs:
     if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && needs.prepare.outputs.release_only != 'true'
     runs-on: windows-2022
     timeout-minutes: 60
+    env:
+      LITHE_CORE_REVISION: ${{ needs.prepare.outputs.core_revision }}
     defaults:
       run:
         shell: bash

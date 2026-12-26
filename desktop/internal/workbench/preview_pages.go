@@ -209,7 +209,9 @@ func (a *App) closePreviewPages() {
 // previewRemote is the fetcher of the web images of Markdown pages, shared by all of them.
 func (a *App) previewRemote() *webpreview.Remote {
 	if a.previews.remote == nil {
-		a.previews.remote = &webpreview.Remote{Fetch: downloadMarkdownImage}
+		remote := &webpreview.Remote{Fetch: downloadMarkdownImage}
+		remote.SetEnabled(a.markdownRemoteImagesAllowed())
+		a.previews.remote = remote
 	}
 	return a.previews.remote
 }

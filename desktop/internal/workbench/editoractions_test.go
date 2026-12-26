@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,7 +59,7 @@ func TestEditorActionBindingRefreshDropsEarlierCollectionAtSameTextVersion(t *te
 }
 
 // writeFixture writes files (relative path to content) below root.
-func writeFixture(t *testing.T, root string, files map[string]string) {
+func writeFixture(t testing.TB, root string, files map[string]string) {
 	t.Helper()
 	for name, content := range files {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -344,8 +343,12 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 	}
 }
 
-func (*navActionKernel) StopPluginBackend(context.Context, string) error    { return nil }
-func (*navActionKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (*navActionKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+func (*navActionKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 func (*navActionKernel) CancelPluginOperation(context.Context, string, string) error {
 	return nil
 }
@@ -1115,25 +1118,6 @@ func TestEditorNavigationGutterClickAnchorsPopupAndSuppressesStartingToast(t *te
 	h.await("definition targets popup to open", func() bool { return h.app.semantics.definition.open })
 	if got, want := h.app.definitionPopupTitle(), h.shared("desktop.semantics.definitions"); got != want {
 		t.Fatalf("up multi-target popup title = %q, want %q", got, want)
-	}
-}
-
-func TestFileURILocalPathNormalizesWindowsAndPOSIX(t *testing.T) {
-	winDrive, _ := url.Parse("file:///C:/repo/src/Foo.java")
-	if got := fileURILocalPath(winDrive, "windows"); got != `C:\repo\src\Foo.java` {
-		t.Fatalf("windows drive = %q", got)
-	}
-	winLocalhost, _ := url.Parse("file://localhost/D:/work/Bar.java")
-	if got := fileURILocalPath(winLocalhost, "windows"); got != `D:\work\Bar.java` {
-		t.Fatalf("windows localhost drive = %q", got)
-	}
-	winUNC, _ := url.Parse("file://fileserver/share/Baz.java")
-	if got := fileURILocalPath(winUNC, "windows"); got != `\\fileserver\share\Baz.java` {
-		t.Fatalf("windows UNC = %q", got)
-	}
-	posix, _ := url.Parse("file:///Users/dev/Foo.java")
-	if got := fileURILocalPath(posix, "darwin"); got != filepath.FromSlash("/Users/dev/Foo.java") {
-		t.Fatalf("posix path = %q", got)
 	}
 }
 

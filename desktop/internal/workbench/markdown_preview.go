@@ -84,9 +84,10 @@ type markdownPreviewState struct {
 	// revision is the editor revision the page was parsed from.
 	revision int
 	// path is the file shown; images are its images, by file or address (markdown_images.go).
-	path   string
-	images map[string]*markdownImage
-	source string
+	path      string
+	images    map[string]*markdownImage
+	imagesGen uint64
+	source    string
 	// lineStarts are the byte offsets of the source's lines, for the scroll that follows them.
 	lineStarts []int
 	// win is the window of a file rendered a window at a time (markdown_window.go). The fields
@@ -217,7 +218,7 @@ func (s *markdownPreviewState) sync(d *document) {
 	if s.path != d.path {
 		s.scroll = 0
 		s.contents = ui.ListState{}
-		s.images = nil
+		s.cancelImages()
 		s.path = d.path
 	} else if windowed && s.windowed && s.laidRevision == s.revision {
 		// Another window, or the same one of an edited text, keeps the place of the page's top.
@@ -323,7 +324,7 @@ func (a *App) pageModeSwitch(d *document) {
 func (a *App) markdownDocument(p *project, group string, d *document) {
 	switch d.pageMode {
 	case pageSource:
-		a.documentView(group, d)
+		a.markdownSource(group, d)
 		return
 	case pageOnly:
 		d.group = group
@@ -333,7 +334,7 @@ func (a *App) markdownDocument(p *project, group string, d *document) {
 	ui.Row().Fill().Children(func() {
 		ui.Part("source")
 		ui.Column().Grow(1).Basis(0).FillHeight().Clip().Children(func() {
-			a.documentView(group, d)
+			a.markdownSource(group, d)
 		})
 		ui.Row().Width(1).FillHeight().Shrink(0).Background(a.colors.Line)
 		ui.Part("page")

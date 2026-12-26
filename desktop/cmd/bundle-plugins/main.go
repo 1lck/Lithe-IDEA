@@ -12,20 +12,30 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
+
+// maxIconBytes keeps the icons of every module well inside the 64 KiB index.
+const maxIconBytes = 8 << 10
+
+// maxListingBytes bounds a module's listing file and each overview it names, for the same reason.
+const maxListingBytes = 4 << 10
 
 type catalog struct {
 	SchemaVersion int `json:"schemaVersion"`
@@ -36,6 +46,10 @@ type catalog struct {
 		UpdateOnly     bool   `json:"updateOnly,omitempty"`
 		Target         string `json:"target,omitempty"`
 		LocalArchive   string `json:"localArchive"`
+		// Icon is the listing's SVG or PNG in the module sources, not a file of the package.
+		Icon string `json:"icon,omitempty"`
+		// Listing is the module's description of itself, beside the icon and outside the package too.
+		Listing string `json:"listing,omitempty"`
 	} `json:"plugins"`
 }
 
@@ -76,6 +90,15 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	iconRoot := os.Getenv("LITHE_OFFICIAL_PLUGIN_ICON_ROOT")
+	if iconRoot == "" {
+		iconRoot = filepath.Dir(manifest)
+	}
+	iconFiles, err := os.OpenRoot(iconRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, iconFiles.Close()) }()
 	if err := os.Mkdir(output, 0o700); err != nil {
 		return err
 	}
@@ -139,6 +162,16 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 			}
 			bundle.DisplayName, bundle.Vendor = state.Metadata.DisplayName, state.Metadata.Vendor
 			bundle.Archive = name
+			if entry.Icon != "" {
+				if bundle.Icon, err = readIcon(iconFiles, entry.Icon); err != nil {
+					return fmt.Errorf("icon of %s: %w", entry.ID, err)
+				}
+			}
+			if entry.Listing != "" {
+				if bundle.Listing, err = readListing(iconFiles.FS(), entry.Listing); err != nil {
+					return fmt.Errorf("listing of %s: %w", entry.ID, err)
+				}
+			}
 		}
 		index = append(index, bundle)
 	}
@@ -150,6 +183,70 @@ func stage(ctx context.Context, manifest, target, output string) (err error) {
 		return errors.New("bundled plugin index exceeds 64 KiB")
 	}
 	return os.WriteFile(filepath.Join(output, "index.json"), encoded, 0o600)
+}
+
+// readIcon returns the SVG or PNG at name once the renderer has compiled it, so a listing
+// icon the client cannot draw fails the build instead of showing initials.
+func readIcon(root *os.Root, name string) ([]byte, error) {
+	if _, err := pluginpkg.ValidatePath(name); err != nil {
+		return nil, err
+	}
+	var icon bytes.Buffer
+	if err := copyFile(root.FS(), name, &icon, maxIconBytes); err != nil {
+		return nil, err
+	}
+	if _, err := pluginicons.Compile(name, icon.Bytes()); err != nil {
+		return nil, err
+	}
+	return icon.Bytes(), nil
+}
+
+// readListing returns the listing at name with the text of the overviews it names in place of
+// their file names, which are relative to the listing.
+func readListing(files fs.FS, name string) (*plugininstall.Listing, error) {
+	read := func(name string) (string, error) {
+		if _, err := pluginpkg.ValidatePath(name); err != nil {
+			return "", err
+		}
+		var text bytes.Buffer
+		if err := copyFile(files, name, &text, maxListingBytes); err != nil {
+			return "", err
+		}
+		if !utf8.Valid(text.Bytes()) || len(bytes.TrimSpace(text.Bytes())) == 0 {
+			return "", fmt.Errorf("%s is empty or not UTF-8", name)
+		}
+		return text.String(), nil
+	}
+	data, err := read(name)
+	if err != nil {
+		return nil, err
+	}
+	var listing plugininstall.Listing
+	decoder := json.NewDecoder(strings.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&listing); err != nil {
+		return nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF || strings.TrimSpace(listing.Description) == "" {
+		return nil, errors.New("a listing is one object with a description")
+	}
+	if listing.Homepage != "" {
+		if home, err := url.Parse(listing.Homepage); err != nil || home.Scheme != "https" || home.Host == "" {
+			return nil, fmt.Errorf("homepage %q is not an https address", listing.Homepage)
+		}
+	}
+	directory := path.Dir(name)
+	if listing.Overview != "" {
+		if listing.Overview, err = read(path.Join(directory, listing.Overview)); err != nil {
+			return nil, err
+		}
+	}
+	for language, file := range listing.LocalizedOverviews {
+		if listing.LocalizedOverviews[language], err = read(path.Join(directory, file)); err != nil {
+			return nil, err
+		}
+	}
+	return &listing, nil
 }
 
 func stageArchive(ctx context.Context, root *os.Root, source, dest string) (string, error) {

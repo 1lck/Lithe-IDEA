@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.commitAction.cancel",
+      "description": "Hint of the button that cancels a plugin's action beside the commit message while it runs. {title} is the action.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.commitAction.nothingStaged",
+      "description": "Hint of a plugin's disabled button beside the commit message: the action works on staged changes and there are none. {title} is the action.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.commitAction.more",
+      "description": "Name of the button that opens the plugin actions without a button of their own beside the commit message.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAction.failed",
+      "description": "Error shown when a plugin's action beside the commit message failed. {title} is the action, {reason} the plugin's own message.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string",
+        "reason": "string"
+      }
+    },
+    {
+      "id": "desktop.commitAction.stale",
+      "description": "Error shown when a plugin wrote a commit message for staged changes that are no longer the staged ones. {title} is the action.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.commitAction.replaceTitle",
+      "description": "Title of the question asked before a plugin's message replaces the commit message the user typed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAction.replaceBody",
+      "description": "Body of the question asked before a plugin's message replaces the commit message the user typed. {title} is the action that wrote it.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "title": "string"
+      }
+    },
+    {
+      "id": "desktop.commitAction.keep",
+      "description": "Button that keeps the commit message the user typed.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.commitAction.replace",
+      "description": "Button that replaces the commit message the user typed with the plugin's.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.marketplace.permissionGitStagedRead",
+      "description": "Plugin permission list: what the git.staged.read permission allows.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.capabilityCommitAction",
+      "description": "Kind of what a plugin provides: a button beside the commit message. Keep it to a few words.",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.commitAction.cancel": "Cancel “{title}”",
+      "desktop.commitAction.nothingStaged": "{title} (stage changes first)",
+      "desktop.commitAction.more": "More commit message actions",
+      "desktop.commitAction.failed": "“{title}” failed: {reason}",
+      "desktop.commitAction.stale": "The staged changes changed while “{title}” ran. Try again.",
+      "desktop.commitAction.replaceTitle": "Replace the commit message?",
+      "desktop.commitAction.replaceBody": "“{title}” wrote this message. It will replace the text already typed.",
+      "desktop.commitAction.keep": "Keep mine",
+      "desktop.commitAction.replace": "Replace",
+      "desktop.marketplace.permissionGitStagedRead": "Read your staged changes, including their content",
+      "desktop.plugins.capabilityCommitAction": "Commit message action"
+    },
+    "zh-CN": {
+      "desktop.commitAction.cancel": "取消“{title}”",
+      "desktop.commitAction.nothingStaged": "{title}（需要先暂存更改）",
+      "desktop.commitAction.more": "更多提交信息操作",
+      "desktop.commitAction.failed": "“{title}”失败：{reason}",
+      "desktop.commitAction.stale": "“{title}”运行期间暂存的更改发生了变化，请重试。",
+      "desktop.commitAction.replaceTitle": "替换提交信息？",
+      "desktop.commitAction.replaceBody": "“{title}”写好了下面的提交信息，将替换已经输入的内容。",
+      "desktop.commitAction.keep": "保留我的",
+      "desktop.commitAction.replace": "替换",
+      "desktop.marketplace.permissionGitStagedRead": "读取已暂存的更改及其内容",
+      "desktop.plugins.capabilityCommitAction": "提交信息操作"
+    }
+  }
+}

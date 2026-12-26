@@ -11,29 +11,29 @@ import (
 )
 
 const (
-	installedOpenFirst = "dev.lithe.test.first"
-	installedOpenAgent = "dev.lithe.test.agent-cli"
+	installedOpenFirst  = "dev.lithe.test.first"
+	installedOpenServer = "dev.lithe.test.server-cli"
 )
 
-// agentCommands is an agent plugin whose CLI, agent-cli, an installer provides.
-type agentCommands struct{}
+// serverCommands is a server plugin whose CLI, server-cli, an installer provides.
+type serverCommands struct{}
 
-func (agentCommands) Missing(_ context.Context, pluginID string) ([]MissingCommand, error) {
-	if pluginID != installedOpenAgent {
+func (serverCommands) Missing(_ context.Context, pluginID string) ([]MissingCommand, error) {
+	if pluginID != installedOpenServer {
 		return nil, nil
 	}
-	return []MissingCommand{{Kind: CapabilityAgent, ID: "example", Commands: []string{"agent-cli"}, Installer: "agent-cli", Tool: "npm"}}, nil
+	return []MissingCommand{{Kind: CapabilityLanguageServer, ID: "example", Commands: []string{"server-cli"}, Installer: "server-cli", Tool: "npm"}}, nil
 }
 
-func (agentCommands) Offer(context.Context, string, string) (CommandInstallOffer, error) {
+func (serverCommands) Offer(context.Context, string, string) (CommandInstallOffer, error) {
 	return CommandInstallOffer{}, nil
 }
 
-func (agentCommands) Install(context.Context, string, string, string, func(string), func(pluginruntime.Progress)) (string, error) {
+func (serverCommands) Install(context.Context, string, string, string, func(string), func(pluginruntime.Progress)) (string, error) {
 	return "", nil
 }
 
-// installedOpenWindow lists two plugins, the agent's second, on the Overview of the first.
+// installedOpenWindow lists two plugins, the server's second, on the Overview of the first.
 func installedOpenWindow(current Values) *window {
 	facts := []PluginFacts{
 		{
@@ -41,9 +41,9 @@ func installedOpenWindow(current Values) *window {
 			Capabilities: []PluginCapability{{Kind: CapabilityCommand, ID: "hello", Title: "First Command"}},
 		},
 		{
-			ID: installedOpenAgent, Name: "B Agent Plugin", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk,
-			Permissions:  []string{"agents.run", "commands.install"},
-			Capabilities: []PluginCapability{{Kind: CapabilityAgent, ID: "example", Title: "Example Agent"}},
+			ID: installedOpenServer, Name: "B Server Plugin", Vendor: "Test", Version: "1.0.0", Source: PluginSourceDisk,
+			Permissions:  []string{"languageServer.launch", "commands.install"},
+			Capabilities: []PluginCapability{{Kind: CapabilityLanguageServer, ID: "example", Title: "Example Server"}},
 		},
 	}
 	w := newWindow(NewController(Options{
@@ -53,25 +53,25 @@ func installedOpenWindow(current Values) *window {
 		PluginState: func(string) PluginState {
 			return PluginState{Installed: true, Version: "1.0.0", Enabled: true}
 		},
-		CommandInstalls: agentCommands{},
+		CommandInstalls: serverCommands{},
 	}), current)
 	w.sess.page = pagePlugins
 	return w
 }
 
-func TestInstalledPluginOpensOnItsFeaturesWithTheAgentCLIToInstall(t *testing.T) {
-	agent := installedOpenAgent
-	w := installedOpenWindow(Values{InstalledPlugin: &agent})
+func TestInstalledPluginOpensOnItsFeaturesWithTheServerCLIToInstall(t *testing.T) {
+	server := installedOpenServer
+	w := installedOpenWindow(Values{InstalledPlugin: &server})
 	d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1100, 800 })
-	missing := i18n.SharedFormat(i18n.English, "desktop.plugins.commandMissing", map[string]string{"commands": "agent-cli"})
-	d.until("the agent card to report its missing CLI", func() bool {
-		return d.text("Example Agent") && d.text(missing)
+	missing := i18n.SharedFormat(i18n.English, "desktop.plugins.commandMissing", map[string]string{"commands": "server-cli"})
+	d.until("the server card to report its missing CLI", func() bool {
+		return d.text("Example Server") && d.text(missing)
 	})
-	if !d.text(i18n.Shared(i18n.English, "desktop.plugins.capabilityAgent")) {
-		t.Fatal("the agent card has no kind label")
+	if !d.text(i18n.Shared(i18n.English, "native.languageServer")) {
+		t.Fatal("the server card has no kind label")
 	}
 	if _, ok := d.find(i18n.Shared(i18n.English, "desktop.marketplace.install")); !ok {
-		t.Fatal("the agent card offers no install")
+		t.Fatal("the server card offers no install")
 	}
 }
 
@@ -82,10 +82,10 @@ func TestOpenWindowSwitchesToTheRequestedInstalledPlugin(t *testing.T) {
 	d := openWindow(t, w, func(config *app.Config) { config.Width, config.Height = 1100, 800 })
 	d.until("the first plugin", func() bool { return d.text("A First Plugin") })
 
-	w.requestInstalled(installedOpenAgent)
-	missing := i18n.SharedFormat(i18n.English, "desktop.plugins.commandMissing", map[string]string{"commands": "agent-cli"})
-	d.until("the requested plugin's Features", func() bool { return d.text("Example Agent") && d.text(missing) })
-	if w.installed.query != "" || w.installed.selected != installedOpenAgent || w.installed.tab != installedFeatures {
+	w.requestInstalled(installedOpenServer)
+	missing := i18n.SharedFormat(i18n.English, "desktop.plugins.commandMissing", map[string]string{"commands": "server-cli"})
+	d.until("the requested plugin's Features", func() bool { return d.text("Example Server") && d.text(missing) })
+	if w.installed.query != "" || w.installed.selected != installedOpenServer || w.installed.tab != installedFeatures {
 		t.Fatalf("installed = query %q, selected %q, tab %d", w.installed.query, w.installed.selected, w.installed.tab)
 	}
 }

@@ -18,8 +18,8 @@ import (
 
 // The layout memory keeps what the user arranged in the workbench for the next time it opens, as
 // IntelliJ IDEA keeps the proportions of its splitters and the expanded nodes of its trees: where
-// each splitter of the tool windows was dragged, the width of a resized column, the tab a tool
-// window showed, and, per project, which folders of the project tree were open and which sections
+// each splitter of the tool windows was dragged, the width of a resized column or of the line
+// history, the tab a tool window showed, and, per project, which folders of the project tree were open and which sections
 // and folders of the Git log's reference pane were closed.
 //
 // A size is remembered when a drag ends, never while it runs: a window made narrow clamps what a
@@ -61,6 +61,7 @@ const (
 	layoutGitLogRootColumn  = "git.log.column.root"
 	layoutGitLogAuthorWidth = "git.log.column.author"
 	layoutGitLogDateWidth   = "git.log.column.date"
+	layoutLineHistoryWidth  = "git.lineHistory.width"
 
 	// The trees a project keeps.
 	layoutTreeProject = "project"
@@ -590,7 +591,6 @@ const (
 	splitterKeyShell splitterKeyKind = iota
 	splitterKeyCommit
 	splitterKeyLogDetail
-	splitterKeyAgentInspector
 	splitterKeyMemory
 )
 
@@ -598,7 +598,6 @@ type splitterKeyWatch struct {
 	kind       splitterKeyKind
 	shellSplit shellSplit
 	commit     *commitView
-	inspector  *agentInspector
 	memoryKey  string
 	state      *ui.SplitterState
 	pos        float32
@@ -645,14 +644,6 @@ func (a *App) splitterBeforeKey(event gfx.KeyEvent) (splitterKeyWatch, bool) {
 		s := &a.logView.detailSplit
 		return splitterKeyWatch{kind: splitterKeyLogDetail, state: s, pos: s.Pos}, true
 	}
-	if in := &a.agentsView.inspector; in.bodyWidth > 0 && in.split.ID == event.Target {
-		return splitterKeyWatch{kind: splitterKeyAgentInspector, inspector: in, state: &in.split, pos: in.split.Pos}, true
-	}
-	for _, conv := range a.agentsView.conversations {
-		if in := &conv.inspector; in.bodyWidth > 0 && in.split.ID == event.Target {
-			return splitterKeyWatch{kind: splitterKeyAgentInspector, inspector: in, state: &in.split, pos: in.split.Pos}, true
-		}
-	}
 	for key, memo := range a.layoutMemory.splits {
 		if memo.state != nil && memo.state.ID == event.Target {
 			return splitterKeyWatch{kind: splitterKeyMemory, memoryKey: key, state: memo.state, pos: memo.state.Pos}, true
@@ -678,9 +669,6 @@ func (a *App) splitterAfterKey(w splitterKeyWatch) {
 	case splitterKeyLogDetail:
 		a.logView.adoptDetails()
 		a.rememberChosen(layoutGitLogDetails, &a.logView.detailWidth)
-	case splitterKeyAgentInspector:
-		w.inspector.adopt()
-		a.rememberChosen("agents.inspector", &w.inspector.width)
 	case splitterKeyMemory:
 		v := w.state.Pos
 		if w.state.Ratio > 0 {

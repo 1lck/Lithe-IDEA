@@ -95,7 +95,7 @@ func (b testBundle) write(t *testing.T, data []byte) {
 }
 
 func (b testBundle) install(ctx context.Context, s *Service) error {
-	d, err := readDistribution(b.index, func() (string, error) { return b.dir, nil })
+	d, err := readDistribution(b.index, os.DirFS(b.dir))
 	if err != nil {
 		return err
 	}
@@ -149,9 +149,9 @@ func TestBundledPluginsLeaveInstalledPackageUnchanged(t *testing.T) {
 	if err := next.install(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	entries, err = s.Manager.Installed()
-	if err != nil || len(entries) != 1 || entries[0].Enabled || entries[0].Installed.Version != "1.0.0" {
-		t.Fatalf("disabled package was replaced: %+v, %v", entries, err)
+	entries, err = s.CurrentInstalled(ctx)
+	if err != nil || len(entries) != 1 || entries[0].Enabled || entries[0].Installed.Version != "2.0.0" {
+		t.Fatalf("host upgrade must update a disabled plugin and keep it off: %+v, %v", entries, err)
 	}
 	if err := s.Uninstall(ctx, id, nil); err != nil {
 		t.Fatal(err)
@@ -259,6 +259,9 @@ func TestBundledMarketplaceRestore(t *testing.T) {
 	plan, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
 	if err != nil || !plan.NeedsApproval() || plan.Source != plugintrust.Disk {
 		t.Fatal("expected local review", err)
+	}
+	if !s.MatchesBundledArchive(id, "1.0.0", plan.ArchiveSHA256) || s.MatchesBundledArchive(id, "1.0.0", "") || s.MatchesBundledArchive(id, "2.0.0", plan.ArchiveSHA256) || s.MatchesBundledArchive(id, "1.0.0", hashHex([]byte("other"))) {
+		t.Fatal("offline origin must match the pinned archive and version")
 	}
 	stale, err := s.PrepareBundledRestore(ctx, id, "1.0.0")
 	if err != nil {

@@ -233,7 +233,7 @@ func (a *App) copyRevisions(revisions []string, short bool, label string) {
 func (a *App) adoptLogRepositoryAt(p *project, root string) {
 	a.adoptLogBranches(p)
 	if root != p.logRepositoryRoot() {
-		a.branch.repo, a.branch.refs = p.logBranchRepoAt(root), p.referencesAt(root)
+		a.branch.repo, a.branch.refs, a.branch.tags = p.logBranchRepoAt(root), p.referencesAt(root), p.tagsAt(root)
 	}
 }
 

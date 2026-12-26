@@ -62,8 +62,8 @@ type commitState struct {
 	// pushAfter is set by Commit and Push while its commit runs or waits for a retry: once the
 	// commit succeeds, the Push Commits dialog opens on the repositories it committed.
 	pushAfter bool
-	// ai is the AI message generation of the commit area (aicommit.go).
-	ai aiCommitState
+	// action is the plugins' commit actions of the commit area (plugin_commit_actions.go).
+	action commitActionState
 	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
 	preCommitCheckState
 	// history is the commit message history of the commit area (commit_checks.go).
@@ -295,6 +295,8 @@ func (a *App) startCommitIn(p *project, t commitTarget, push bool, surface actio
 		a.notify(a.text.Commit.EnterMessage)
 		return
 	}
+	// The message is settled: an action still writing one would put it into the next commit.
+	c.action.stop()
 	if a.checkCommit(p, t, request, push && !dialog) {
 		return
 	}
@@ -673,6 +675,10 @@ func (a *App) stageChanges(p *project, changes []core.GitChange, surface actionS
 	if p.commit.busy || !p.listsReady() {
 		return
 	}
+	changes, ok := a.normalizeGitChanges(p, p.git.repositoryRoot(p.root), changes)
+	if !ok || len(changes) == 0 {
+		return
+	}
 	if allStaged(changes) {
 		if paths := stagedPaths(changes); len(paths) > 0 {
 			a.performed("git.unstageAll", surface)
@@ -897,4 +903,11 @@ func (a *App) refreshChanges(p *project) {
 	a.performed("git.refreshChanges", surfaceButton)
 	p.nested.invalidateDiscovery()
 	a.reloadGit(p)
+}
+
+// setMessage replaces the commit message with value and puts the cursor after it.
+func (c *commitState) setMessage(value string) {
+	c.editor = text.NewEditor(value)
+	c.messageField = ui.Field{}
+	c.messageField.Bind(c.editor)
 }

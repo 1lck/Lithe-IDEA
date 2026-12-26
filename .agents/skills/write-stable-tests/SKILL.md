@@ -10,7 +10,7 @@ fail locally with a useful diagnostic instead of waiting for a CI job timeout.
 
 ## Local verification ownership
 
-Follow the [local verification guidance](../develop-lithe/SKILL.md) when splitting work across agents. By default, delegated agents return suggested commands and run only checks explicitly assigned to them. Include timing, screenshot and benchmark runners when coordinating builds. Group compatible tests and choose concurrency based on user preferences and available resources. Check for surviving processes before retrying a timed-out run. Report unfinished checks as pending.
+Follow [develop-lithe](../develop-lithe/SKILL.md#本地定向验证与-desktop-ci): run only affected packages and cases locally. The lead coordinates builds, including timing, screenshot and benchmark runners. Delegates return suggested commands unless assigned a specific check. Leave full-suite coverage to Desktop CI.
 
 ## Toolchain boundaries
 
@@ -144,20 +144,23 @@ states what that means for writing a test.
    ./.agents/skills/write-stable-tests/scripts/test-stability-windows.ps1 -Scope DesktopGo -GoPackages ./internal/workbench -GoTestPattern '^TestName$'
    ```
 
+   Always pass explicit affected packages (`--package` on macOS, `-GoPackages`
+   on Windows). A test name alone does not limit compilation to one package.
    Replace `TestName` with a real test name. Both wrappers pass `-tags=dev` for
-   Viva attribute validation. Run `make check` separately for the default-tag
-   package coverage and both buildinfo modes. Go runs serially with `-count=1`
-   and records per-test elapsed time. Zero matches, an entirely skipped
-   selection, unfinished tests, failures and budget overruns fail the
-   runner. A suite deadline stops the process tree; individual durations are
-   checked after Go reports them, rather than interrupting a buffered result.
+   Viva attribute validation. Desktop CI runs the full package checks, including
+   default-tag packages and both buildinfo modes. Do not repeat them locally.
+   Local timing runs serially with `-count=1` and records each test's duration.
+   Zero matches, an entirely skipped selection, unfinished tests, failures and
+   budget overruns fail the runner. A suite deadline stops the process tree;
+   individual durations are checked after Go reports them, rather than
+   interrupting a buffered result.
    Parent and subtest durations overlap, so totals are not wall time.
    Unsupported scopes or missing desktop sources fail fast instead of passing
    as an empty lane.
 
-5. Run the broader affected validation required by `develop-lithe`. Report the
-   exact commands, executed cases and any suite that
-   could not run on the current platform. For timed suites, report the HTML
+5. Run the remaining targeted checks required by `develop-lithe`. Report local
+   commands and executed cases separately from CI results for the current head.
+   Identify missing coverage, including skipped platforms. For timed suites, report the HTML
    path and slowest changed tests. Open
    `.artifacts/test-stability/index.html` to review failures, module health, and
    performance warnings before handoff.

@@ -11,9 +11,9 @@ export const digest = text => createHash('sha256').update(text).digest('hex');
 export const files = [...Object.keys(scenarios).map(key => `${key}.txt`), 'checks.jsonl',
   ...Array.from({ length: rounds }, (_, index) => `history-${index + 1}.txt`)];
 
-export function loadSide(dir, expected) {
+export function loadSide(dir, expected, required = scenarios) {
   const meta = JSON.parse(read(join(dir, 'revision.json')));
-  if (!/^[a-f0-9]{40}$/.test(meta.sha) || !/^[a-f0-9]{40}$/.test(meta.core) || !meta.viva || !meta.go ||
+  if (!/^[a-f0-9]{40}$/.test(meta.sha) || !/^[a-f0-9]{40}$/.test(meta.core) || !meta.viva || !meta.terminalViva || !meta.go ||
       !meta.rust || !meta.machine || meta.profile !== 'release') throw new Error(`${dir}: incomplete revision`);
   for (const [key, value] of Object.entries(expected)) {
     if (meta[key] !== value) throw new Error(`${dir}: stale or mismatched ${key}`);
@@ -26,7 +26,7 @@ export function loadSide(dir, expected) {
   validateChecks(raw['checks.jsonl']);
   const suites = {};
   for (const key of Object.keys(scenarios)) {
-    suites[key] = readSuite(key, raw[`${key}.txt`]);
+    suites[key] = readSuite(key, raw[`${key}.txt`], required[key]);
     if (!isDeepStrictEqual(suites[key].machine, suites.editor.machine)) throw new Error(`${dir}: machine differs in ${key}`);
   }
   const rss = files.filter(file => file.startsWith('history-')).map(file => historyRSS(raw[file], suites.editor.machine.goos));
@@ -34,7 +34,7 @@ export function loadSide(dir, expected) {
   return { meta, suites, rss: (rss[2] + rss[3]) / 2 };
 }
 
-const number = n => Number(n.toFixed(3));
+export const number = n => Number(n.toFixed(3));
 function delta(a, b) {
   const relative = a > 0 ? `${number(100 * (b - a) / a)}%` : 'n/a';
   return `${number(a)} → ${number(b)} (${b > a ? '+' : ''}${number(b - a)}, ${relative})`;
@@ -46,6 +46,39 @@ function limits(row) {
   return Object.entries({ ns: budget.nsMax, B: budget.bytesMax, allocs: budget.allocsMax, scale: budget.scaleMax,
     ...budget.metricsMax }).filter(([, value]) => value !== undefined)
     .map(([unit, limit]) => `${unit}≤${limitFor(limit, sizeBytes)}${unit === 'ns' && row.timeNote ? ' (CPU 不符，未判)' : ''}`).join('; ');
+}
+
+// Whether the samples of both sides lie apart, but for one outlier each. A
+// median alone moves past any threshold on a busy machine.
+function apart(low, high) {
+  if (!low || !high) return true;
+  const sort = values => [...values].sort((a, b) => a - b);
+  return sort(low).at(-2) < sort(high)[1];
+}
+
+// Every measured value that moved past its noise floor, in either direction.
+// The forced GC of the memory scenarios makes their time and allocations noise.
+export function changes(name, a, b) {
+  const found = [];
+  const judge = (unit, from, to, floor, ratio) => {
+    const diff = Math.abs(to - from);
+    if (diff < floor || diff <= Math.abs(from) * ratio) return;
+    const [before, after] = [a, b].map(side => side.samplesOf?.get(unit));
+    if (to > from ? apart(before, after) : apart(after, before)) found.push({ unit, from, to, worse: to > from });
+  };
+  if (!name.startsWith('BenchmarkEditorViewMemory/')) {
+    judge('ns/op', a.nsPerOp, b.nsPerOp, 20, 0.15);
+    judge('B/op', a.bytesPerOp, b.bytesPerOp, 64, 0.05);
+    judge('allocs/op', a.allocsPerOp, b.allocsPerOp, 1, 0.01);
+  }
+  for (const [unit, from] of Object.entries(a.metrics)) {
+    const to = b.metrics[unit];
+    if (to === undefined) continue;
+    if (/^(retained-B|after-close-B|edit-delta-B\/doc)$/.test(unit)) judge(unit, from, to, 65536, 0.15);
+    else if (/^(publish-ns\/op|p9\d-ns|worst-ns)$/.test(unit)) judge(unit, from, to, 20, 0.15);
+    else if (/^minimap-(rows|px)\/op$/.test(unit)) judge(unit, from, to, 1, 0.01);
+  }
+  return found;
 }
 
 // Allocation maxima catch a single new allocation even when five other samples
@@ -70,27 +103,23 @@ export function verdict(before, after) {
   if (newOver) labels.push('新增超预算');
   else if (after.status === 'over') labels.push('已有超预算');
   else if (before.status === 'over') labels.push('回到预算内');
-  const slower = !memory && b.nsPerOp - a.nsPerOp >= 20 && (b.nsPerOp - a.nsPerOp) / a.nsPerOp > 0.15;
-  const growth = ['retained-B', 'after-close-B', 'edit-delta-B/doc', 'publish-ns/op', 'p99-ns', 'worst-ns'].filter(unit => {
-    const prev = a.metrics[unit];
-    if (prev === undefined || b.metrics[unit] === undefined) return false;
-    const diff = b.metrics[unit] - prev;
-    return diff >= (unit.endsWith('-ns') || unit === 'publish-ns/op' ? 20 : 65536) && diff > Math.abs(prev) * 0.15;
-  });
+  const moved = changes(after.name, a, b);
+  const slower = moved.some(({ unit, worse }) => unit === 'ns/op' && worse);
+  const growth = moved.filter(({ unit, worse }) => worse && unit !== 'ns/op').map(({ unit }) => unit);
   if (slower) labels.push('明显变慢');
   if (growth.length) labels.push(`${growth.join(', ')} 增长`);
   if (b.maxAllocs > a.maxAllocs) labels.push('分配峰值增加');
   const review = newOver || slower || growth.length > 0 || b.maxAllocs > a.maxAllocs;
   if (review && !failure) labels.push('需复核');
-  if (!memory && a.nsPerOp - b.nsPerOp >= 20 && (a.nsPerOp - b.nsPerOp) / a.nsPerOp > 0.15) labels.push('耗时改善');
+  if (moved.some(({ unit, worse }) => unit === 'ns/op' && !worse)) labels.push('耗时改善');
   return { failure, review, label: labels.join('；') || (memory ? '内存未见明显增长' : '阈值内/可能波动') };
 }
 
 export function describe(side) {
-  const { sha, viva, limn, core, repository, go, rust, machine, profile } = side.meta;
+  const { sha, viva, terminalViva, limn, core, repository, go, rust, machine, profile } = side.meta;
   const { goos, goarch, cpu } = side.suites.editor.machine;
   const extra = limn ? ` · Limn \`${limn}\`` : '';
-  return `\`${sha}\` · Viva \`${viva}\`${extra} · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
+  return `\`${sha}\` · Viva \`${viva}\` · 终端模块 Viva \`${terminalViva}\`${extra} · Core \`${repository}@${core}\` (${profile}) · ${go}, ${rust} · ${machine} / ${goos}/${goarch} / ${cpu}`;
 }
 
 export function comparison(label, base, head, budgets) {
@@ -112,6 +141,14 @@ export function comparison(label, base, head, budgets) {
       '|---|---|---|---|---|---|---|---|---|---|');
     for (const row of rows) {
       const prev = before.get(row.name);
+      if (!prev) {
+        const b = row.result;
+        const metrics = Object.entries(b.metrics).map(([key, value]) => `${key}: ${number(value)}`).join('; ');
+        lines.push(`|${row.name}|— → ${b.samples}|${number(b.nsPerOp)}|${number(b.bytesPerOp)}|${number(b.allocsPerOp)}|` +
+          `${b.maxAllocs}|${metrics}|${limits(row)}|${[row.status, ...row.findings].join('; ')}|新增场景，无基线|`);
+        if (row.status === 'over') reviews.push(`${label}: ${row.name} 新增场景超预算`);
+        continue;
+      }
       const a = prev.result, b = row.result;
       const result = verdict(prev, row);
       if (result.failure) failures.push(`${label}: ${row.name}`);
@@ -129,7 +166,7 @@ export function comparison(label, base, head, budgets) {
 
 export function report(dir, expected, references = {}) {
   const head = loadSide(join(dir, 'head'), expected.head);
-  const base = loadSide(join(dir, 'base'), expected.base);
+  const base = loadSide(join(dir, 'base'), expected.base, expected.baseScenarios);
   const budgets = {};
   for (const suite of ['editor', 'workbench']) {
     const text = read(join(dir, `${suite}-budgets.json`));

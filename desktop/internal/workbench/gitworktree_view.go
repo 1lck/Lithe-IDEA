@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/actionicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -299,6 +300,7 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 		}
 		selected := s.rows[s.indices[0]]
 		ui.Row().Height(logToolbarHeight).Shrink(0).Items(ui.Center).PadX(6).Children(func() {
+			prevTab := v.tab
 			ui.Tabs(&v.tab, worktreeTabs, func(tab worktreeTab) string {
 				switch tab {
 				case worktreeTabChanges:
@@ -308,6 +310,9 @@ func (a *App) drawWorktreeDetails(p *project) ui.Box {
 				}
 				return t.Overview
 			})
+			if v.tab != prevTab && v.tab != worktreeTabChanges {
+				v.commitFocus = false
+			}
 			ui.Spacer()
 			a.drawWorktreeActions(p, selected)
 		})
@@ -525,13 +530,14 @@ func (a *App) drawWorktreeChanges(p *project, w core.GitWorktree) {
 	}
 	a.drawCommitBody(&a.worktreeView.commit, "git.worktrees.commit", list, func() ui.Box {
 		if p.projectCheckout(w.Path) {
-			return a.drawCommitArea(p)
+			return a.drawCommitAreaWithFocus(p, &a.worktreeView.commitFocus)
 		}
 		target := p.worktreeCommit(w.Path)
 		return a.drawCommitAreaOf(p, commitArea{
 			target: target,
 			staged: countStaged(entry.changes),
 			ready:  func() bool { return p.canCommitWorktree(w.Path, target.state) },
+			focus:  &a.worktreeView.commitFocus,
 		})
 	})
 }
@@ -570,6 +576,9 @@ func (a *App) worktreeChangeMenuItems(p *project, root string, change core.GitCh
 			return
 		}
 		menu.Separator()
+		if menu.Item(i18n.Shared(a.language(), "vcs.commitFiles.commitFiles")).Icon(a.actionIcon(actionicons.Commit)).Disabled(!canOfferPrepareWorktreeCommitSelection(p, root, change)).Clicked() {
+			ui.After(func() { a.prepareWorktreeCommitSelection(p, root, []core.GitChange{change}, surfaceContextMenu) })
+		}
 		if menu.Item(i18n.Shared(a.language(), "git.rollback")).Destructive().Clicked() {
 			ui.After(func() { a.openRollbackIn(p, root, []core.GitChange{change}) })
 		}
@@ -801,26 +810,44 @@ func (a *App) drawWorktreeBatchDialog(p *project) {
 	footer := func() {
 		if result {
 			if ui.Button(i18n.Shared(lang, "desktop.worktree.batchDone")).Primary().Disabled(p.worktrees.busy).Clicked() {
-				ui.After(a.cancelWorktreeDialog)
+				a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 			}
 			return
 		}
 		if ui.Button(t.Cancel).Outline().Disabled(p.worktrees.busy).Clicked() {
-			ui.After(a.cancelWorktreeDialog)
+			a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 		}
 		if ui.Button(t.RemoveButton).Danger().Disabled(p.worktrees.busy).Clicked() {
 			ui.After(func() { a.removeChosenWorktrees(p, b) })
 		}
 	}
 	if ui.Modal(&open, i18n.Shared(lang, "desktop.worktree.batchTitle"), ui.ModalSpec{Description: prompt, Width: 560, NoClose: p.worktrees.busy}, body, footer) && !p.worktrees.busy {
-		ui.After(a.cancelWorktreeDialog)
+		a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 	}
+}
+
+// afterWorktreeDialog checks the owner and operation again after the frame.
+// A project switch, replacement dialog or later write can invalidate a click
+// before either the confirmation or the dismissal reaches the callback.
+func (a *App) afterWorktreeDialog(owner *project, action func()) {
+	if owner == nil || owner.worktrees.busy {
+		return
+	}
+	w := &owner.worktrees
+	dialog, gen, target, root, batch := w.dialog, w.writeGen, w.target.Path, w.removeRoot, w.batch
+	ui.After(func() {
+		if a.project == owner && !w.busy && w.dialog == dialog && w.writeGen == gen &&
+			w.target.Path == target && w.removeRoot == root && w.batch == batch {
+			action()
+		}
+	})
 }
 
 // worktreeConfirm asks before a destructive write and can show a target path and Git's refusal.
 func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, run func()) {
 	t := &a.text.Worktrees
-	busy := a.project != nil && a.project.worktrees.busy
+	owner := a.project
+	busy := owner != nil && owner.worktrees.busy
 	open := true
 	body := func() {
 		if targetPath != "" {
@@ -832,18 +859,14 @@ func (a *App) worktreeConfirm(title, prompt, targetPath, note, confirm string, r
 	}
 	footer := func() {
 		if ui.Button(t.Cancel).Outline().Disabled(busy).Clicked() && !busy {
-			ui.After(a.cancelWorktreeDialog)
+			a.afterWorktreeDialog(owner, a.cancelWorktreeDialog)
 		}
 		if ui.Button(confirm).Danger().Disabled(busy).Clicked() && !busy {
-			ui.After(func() {
-				if a.project != nil && !a.project.worktrees.busy {
-					run()
-				}
-			})
+			a.afterWorktreeDialog(owner, run)
 		}
 	}
 	if ui.Modal(&open, title, ui.ModalSpec{Description: prompt, Width: branchDialogWidth, NoClose: busy}, body, footer) && !busy {
-		ui.After(a.cancelWorktreeDialog)
+		a.afterWorktreeDialog(owner, a.cancelWorktreeDialog)
 	}
 }
 
@@ -985,16 +1008,16 @@ func (a *App) drawWorktreeCreateDialog(p *project) {
 	}
 	footer := func() {
 		if ui.Button(t.Cancel).Outline().Disabled(w.busy).Clicked() && !w.busy {
-			ui.After(a.cancelWorktreeDialog)
+			a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 		}
 		if ui.Button(t.Create).Primary().Disabled(!ready).Clicked() && ready {
-			ui.After(func() { a.submitCreateWorktree(p) })
+			a.afterWorktreeDialog(p, func() { a.submitCreateWorktree(p) })
 		}
 	}
 	if ui.Modal(&open, t.CreateTitle, ui.ModalSpec{Width: branchDialogWidth, NoClose: w.busy}, body, footer) && !w.busy {
-		ui.After(a.cancelWorktreeDialog)
+		a.afterWorktreeDialog(p, a.cancelWorktreeDialog)
 	}
 	if submitted && ready {
-		ui.After(func() { a.submitCreateWorktree(p) })
+		a.afterWorktreeDialog(p, func() { a.submitCreateWorktree(p) })
 	}
 }

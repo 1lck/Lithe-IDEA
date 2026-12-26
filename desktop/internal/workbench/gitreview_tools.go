@@ -111,14 +111,15 @@ func (s *pushState) canPush() bool {
 // showing progress in the status bar and reporting the outcome through the notifications window.
 func (a *App) submitPush(p *project) {
 	s := &p.review.push
-	if !s.canPush() || p.log.sync.busy {
+	// Another push of this repository is refused here; anything else Core queues or runs beside it.
+	if !s.canPush() || p.log.sync.running(s.root, "git_push") {
 		return
 	}
 	preview, tagsIndex, tags, target, force, root, branch := s.preview, s.tags, pushTagChoices[s.tags], s.target, s.force, s.root, s.branch
 	a.performed("git.push", surfaceButton)
 	s.busy = true
 	s.open = false
-	a.runSyncAt(p, root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
+	run := a.runSyncAt(p, root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 		pusher, ok := kernel.(gitReviewKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
@@ -145,7 +146,11 @@ func (a *App) submitPush(p *project) {
 		}
 		a.loadPush(p)
 	}
-	p.log.sync.done = func(a *App, err error) {
+	if run == nil {
+		s.busy = false
+		return
+	}
+	run.done = func(a *App, err error) {
 		s := &p.review.push
 		s.busy = false
 		if err == nil || errors.Is(err, context.Canceled) || core.IsAuthenticationFailure(err) {

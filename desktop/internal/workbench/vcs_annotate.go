@@ -108,9 +108,10 @@ func (a *App) openVcsBlame(p *project, t vcsTarget, relPath string, surface acti
 	disk := filepath.Join(t.root.Path, filepath.FromSlash(relPath))
 	call := p.vcs.call(t.window, t.root, core.VcsAnnotate, map[string]any{"path": relPath}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
+	coreKernel := a.kernel
 	a.performed("vcs.annotate.open", surface)
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		var reply core.VcsAnnotateReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &reply)
@@ -213,8 +214,9 @@ func (a *App) refreshVcsAnnotate(p *project, d *document, automatic bool) {
 	a.applyBlameAnnotate(d)
 	call := p.vcs.call(t.window, t.root, core.VcsAnnotate, map[string]any{"path": s.providerRel}, vcsReadTimeout)
 	sessions := p.vcs.runtime()
+	coreKernel := a.kernel
 	a.background(p, vcsReadTimeout, func(ctx context.Context) func(*App) {
-		decoded, capabilities, err := a.runVcs(ctx, p, sessions, call)
+		decoded, capabilities, err := a.runVcs(ctx, coreKernel, p, sessions, call)
 		var reply core.VcsAnnotateReply
 		if err == nil {
 			err = json.Unmarshal(decoded, &reply)

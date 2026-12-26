@@ -16,9 +16,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,9 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -41,16 +35,23 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugindiag"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/projectgen"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteconn"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteserver"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/wslpath"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -74,6 +75,8 @@ type Kernel interface {
 	ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error)
 	ReduceNotificationReadState(ctx context.Context, state core.NotificationReadState, action core.NotificationReadAction) (core.NotificationReadReduction, error)
 	SearchActions(ctx context.Context, query string, candidates []core.ActionSearchCandidate) ([]int, error)
+	OrderWorkspaceEntries(ctx context.Context, entries []core.WorkspaceOrderEntry, directoriesFirst bool) ([]int, error)
+	PlanEditorTextEdits(ctx context.Context, request core.EditorTextEditPlanRequest) (core.EditorTextEditPlan, error)
 	EvaluateLSPActivation(ctx context.Context, state *core.LSPActivationState, event core.LSPActivationEvent, nowMs uint64) (core.LSPActivationResult, error)
 	NormalizeWorkspaceSession(ctx context.Context, session core.WorkspaceSession) (core.WorkspaceSession, error)
 	PlanWorkspaceSessionRestore(ctx context.Context, req core.WorkspaceSessionRestoreRequest) (core.WorkspaceSessionRestorePlan, error)
@@ -83,6 +86,7 @@ type Kernel interface {
 	DetectBuildSystems(ctx context.Context, workspaceRoot string, manifests []json.RawMessage) (core.BuildDetection, error)
 	LocalizeBuildOptions(ctx context.Context, language string, plugins []core.BuildOptionPlugin) (core.BuildOptionTexts, error)
 	DetectBuildSystemsWithOptions(ctx context.Context, workspaceRoot string, manifests []json.RawMessage, options core.BuildDetectOptions) (core.BuildDetection, error)
+	ValidateBuildProjectOptions(ctx context.Context, document json.RawMessage) (json.RawMessage, error)
 	ResolveStoredBuildOptions(ctx context.Context, document, local json.RawMessage) (core.BuildStoredOptions, error)
 	ReadBuildInstanceOptionState(ctx context.Context, manifest json.RawMessage, systemID, root string, team, local json.RawMessage) (core.BuildInstanceOptionState, error)
 	ResolveBuildOptions(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildResolveOptionsRequest) (core.BuildResolvedOptions, error)
@@ -99,12 +103,17 @@ type Kernel interface {
 	PlanBuildInvocation(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildInvocationRequest) (core.BuildInvocation, error)
 	CheckBuildToolVersion(ctx context.Context, manifest json.RawMessage, buildSystemID, runtime, output string) (core.BuildToolVersion, error)
 	PlanBuildModel(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
+	ResolveBuildModelInputs(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildResolveModelInputsRequest) (json.RawMessage, error)
 	PlanBuildTask(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
 	PlanRunConfiguration(ctx context.Context, manifest json.RawMessage, buildSystemID, workspaceRoot string, request core.RunConfigurationPlanRequest) (core.BuildPlan, error)
 	DecodeInlineTestResults(context.Context, json.RawMessage) (core.BuildTestResults, error)
 	PlanBuildTest(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildTestRequest) (core.BuildPlan, error)
 	DecodeBuildTestResults(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildTestResultsRequest) (core.BuildTestResults, error)
+	PlanDeclarativeRun(ctx context.Context, manifest json.RawMessage, languageID string, request core.DeclarativeRunPlanRequest) (core.DeclarativeRunPlan, error)
+	DiscoverDeclarativeTests(ctx context.Context, manifest json.RawMessage, languageID string, request core.DeclarativeTestDiscoveryRequest) ([]core.DeclarativeDiscoveredTest, error)
+	PlanDeclarativeTest(ctx context.Context, manifest json.RawMessage, languageID string, request core.DeclarativeTestPlanRequest) (core.DeclarativeTestPlan, error)
 	ResolveBuildTestOutcome(ctx context.Context, termination core.BuildTestTermination, project, suite, caseName string, summary *core.BuildTestSummary) (core.BuildTestVerdict, error)
+	MergeBuildTestOutcomes(ctx context.Context, previous, incoming []string, scope core.BuildTestOutcomeScope) ([]core.BuildTestOutcomeMergeEntry, error)
 	InstantiateToolchainLaunch(context.Context, json.RawMessage, string, string, string, string, []string, []string) (core.ToolchainLaunch, error)
 	ReadPluginSettingsState(context.Context, json.RawMessage, *string, *string, *core.PluginSettingsLocalizationRequest) (core.PluginSettingsState, error)
 	EditPluginSettings(context.Context, json.RawMessage, string, *string, []core.PluginSettingEdit) (core.PluginSettingsEditPlan, error)
@@ -119,16 +128,20 @@ type Kernel interface {
 	processMemoryKernel
 	processPortsKernel
 	MatchOutputLinks(context.Context, core.OutputLinkRequest) ([]core.OutputLink, error)
+	ParseTerminalLinkTargets(context.Context, core.TerminalLinkTargetRequest) ([]*core.TerminalLinkTarget, error)
 	DecodeOutputStyle(ctx context.Context, chunk []byte, policy core.OutputEncodingPolicy, state json.RawMessage) (core.OutputStyleDecoding, error)
 	ResolveOutputEncoding(ctx context.Context, policy core.OutputEncodingPolicy) (core.OutputEncodings, error)
 	CreateDebugSession(ctx context.Context, request core.DebugCreateSessionRequest) (core.DebugUpdate, error)
 	LaunchDebug(ctx context.Context, sessionID, operationID string, configuration core.DebugLaunchConfiguration) (core.DebugUpdate, error)
 	NormalizeSteppingFilters(ctx context.Context, adapterID string, filters core.DebugSteppingFilters) (core.DebugSteppingFilters, error)
+	InspectRunConfigurations(ctx context.Context, request core.RunConfigInspectRequest) (core.RunConfigInspection, error)
+	ProjectToolchain(ctx context.Context, request core.RunProjectToolchainRequest) (core.RunProjectToolchain, error)
 	GenerateRunConfigurations(ctx context.Context, root string, providerRuns json.RawMessage) (core.RunConfigGeneration, error)
 	ResolveRunConfigurations(ctx context.Context, root string, plugins []core.RunInstalledPlugin) (core.RunConfigResolution, error)
 	DecideTitleAction(ctx context.Context, facts core.TitleActionFacts) (string, error)
 	ProviderLaunchInputs(ctx context.Context, root, configurationID, providerRoot string) (core.RunProviderLaunchInputs, error)
 	UpdateRunConfigurationOptions(ctx context.Context, edit core.RunOptionsEdit) ([]core.RunConfigChange, error)
+	UpdateRunToolPreferences(ctx context.Context, root string, preferences json.RawMessage) ([]core.RunConfigChange, error)
 	// RunConfigurationTypes, RunEditorForm, SaveRunConfiguration, DeleteRunConfiguration and
 	// CreateRunLaunchPlan create, edit and start the built-in process runs (runconfig_process.go).
 	RunConfigurationTypes(ctx context.Context, plugins *core.RunTypePlugins) ([]core.RunConfigurationType, []core.RunTypeLocalization, error)
@@ -175,10 +188,15 @@ type Kernel interface {
 	// BuildModelTree lays out a loaded model as the Build tool window's tree (build_tree.go).
 	BuildModelTree(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildModelTreeRequest) (core.BuildModelTree, error)
 	DecodeBuildRun(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunRequest) (core.BuildLaunch, error)
-	// PlanBuildRunEntrypoints, DecodeBuildRunEntrypoints and CreateRunEntrypointConfiguration
-	// run the entrypoint the current file holds (title_run_entrypoints.go).
+	// PlanBuildRunEntrypoints, DecodeBuildRunEntrypoints, SelectRunContextConfiguration and
+	// CreateRunEntrypointConfiguration run the entrypoint the current file holds (title_run_entrypoints.go).
 	PlanBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
 	DecodeBuildRunEntrypoints(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildDecodeRunEntrypointsRequest) ([]core.BuildRunEntrypoint, error)
+	PlanBuildConfiguration(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildPlanRequest) (core.BuildPlan, error)
+	DecodeBuildConfiguration(ctx context.Context, manifest json.RawMessage, buildSystemID string, result json.RawMessage) (core.BuildConfigurationSnapshot, error)
+	PlanBuildConfigurationEdit(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildConfigurationEditPlanRequest) (core.BuildPlan, error)
+	DecodeBuildConfigurationEdit(ctx context.Context, manifest json.RawMessage, buildSystemID string, request core.BuildConfigurationDecodeEditRequest) (core.BuildConfigurationEdit, error)
+	SelectRunContextConfiguration(ctx context.Context, request core.RunContextSelectionRequest) (string, bool, error)
 	CreateRunEntrypointConfiguration(ctx context.Context, request core.RunEntrypointConfigurationRequest) (string, []core.RunConfigChange, error)
 	ToolchainRegistryOf(ctx context.Context, manifests []json.RawMessage) (core.ToolchainRegistry, error)
 	// ToolchainSettingsViewOf lays out the Toolchains settings list
@@ -193,9 +211,12 @@ type Kernel interface {
 	PlanCommandInstaller(ctx context.Context, manifest json.RawMessage, installerID, target, installDirectory string, platform *core.CommandArchivePlatform) (core.CommandInstallPlan, error)
 	CommandInstallerDefaultDirectory(ctx context.Context, manifest json.RawMessage, installerID string, outputs []*string) (string, bool, error)
 	ToolchainDiscoveryPlanOf(ctx context.Context, registry json.RawMessage, platform string) (core.ToolchainDiscoveryPlan, error)
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
+	ResolveToolchainConsumerPreferences(ctx context.Context, request core.ToolchainConsumerPreferenceRequest) (core.ToolchainConsumerPreferences, error)
+	EditToolchainConsumerPreferences(ctx context.Context, request core.ToolchainConsumerPreferenceEditRequest) (core.ToolchainConsumerPreferenceEdit, error)
 	EditToolchainPins(ctx context.Context, document json.RawMessage, directory string, edits []core.ToolchainPinEdit) (json.RawMessage, error)
 	ToolchainPinStorage(ctx context.Context) (core.ToolchainPinStoragePlan, error)
 	ReadToolchainCatalogForWorkspace(ctx context.Context, document *string, platform, workspace string) (core.ToolchainCatalogState, error)
@@ -213,6 +234,7 @@ type Kernel interface {
 	EditorDropTargets(ctx context.Context, query core.EditorDropQuery) (core.EditorDropRules, error)
 	ReduceRowSelection(ctx context.Context, rows []string, selection core.RowSelection, action core.RowAction) (core.RowSelectionResult, error)
 	GitRollbackTargets(ctx context.Context, changes []core.GitChange, selection core.RowSelection) ([]core.GitChange, error)
+	GitNormalizeChangeTargets(ctx context.Context, targets []core.GitChangeTarget) ([]int, error)
 	ProjectTreeRows(ctx context.Context, query core.ProjectTreeQuery) (core.ProjectTreeRows, error)
 	GitStage(ctx context.Context, root string, paths []string) error
 	GitClone(ctx context.Context, root, source, destination string) error
@@ -224,6 +246,7 @@ type Kernel interface {
 	InitializeGit(context.Context, string) error
 	GitUnstage(ctx context.Context, root string, paths []string) error
 	GitStageAll(ctx context.Context, root string) error
+	GitPrepareCommitSelection(ctx context.Context, repositories []core.GitCommitSelectionRepository) error
 	WorkspaceCommitPrepare(ctx context.Context, request core.WorkspaceCommitRequest) (core.WorkspaceCommitPreparation, error)
 	WorkspaceCommitStep(ctx context.Context, session core.WorkspaceCommitSession) (core.WorkspaceCommitSession, error)
 	GitCheckoutPreflight(ctx context.Context, root string, reference core.GitReference) ([]string, error)
@@ -232,9 +255,12 @@ type Kernel interface {
 	GitCreateBranch(ctx context.Context, root, name string, from core.GitReference, checkout bool) error
 	GitRenameBranch(ctx context.Context, root string, branch core.GitReference, name string) error
 	GitFetch(ctx context.Context, root string, options *core.GitFetchOptions) error
+	GitFetchPlan(ctx context.Context, options core.GitFetchOptions, root string) (core.GitFetchPlan, error)
+	GitTrackingOverview(ctx context.Context, root string) (core.GitTrackingOverview, error)
 	GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error)
 	GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error)
 	GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error
+	GitPullReviewed(ctx context.Context, root string, strategy core.GitPullStrategy, target core.GitUpdateTarget) error
 	GitPullBranch(ctx context.Context, root string, strategy core.GitPullStrategy, expectedBranch string) error
 	GitUpdatePlanRoute(ctx context.Context, branch core.GitReference, worktrees []core.GitWorktree) (core.GitUpdatePlan, error)
 	GitUpdatePlanInspect(ctx context.Context, request core.GitUpdatePlanInspectRequest) (core.GitUpdatePlan, error)
@@ -298,8 +324,10 @@ type Kernel interface {
 	RemotePortRecords(ctx context.Context, document *string, sessionID, workspace string) (core.RemotePortRecordsState, error)
 	EditRemotePortRecords(ctx context.Context, document *string, sessionID, workspace string, edit core.RemotePortRecordEdit) (changed bool, updated *string, records core.RemotePortRecords, err error)
 	RestoreRemoteForwards(ctx context.Context, document *string, sessionID, workspace string) ([]core.RemoteRestoredForward, error)
+	GitTags(ctx context.Context, root string) ([]core.GitTag, error)
 	GitCreateTag(ctx context.Context, root, name, revision, message string) error
 	GitRebasePreview(ctx context.Context, root, base string) (core.RebasePreview, error)
+	GitRebasePlanPreview(ctx context.Context, commits []core.RebaseCommit, steps []core.RebaseStep) (core.RebasePlanPreview, error)
 	GitRebaseStart(ctx context.Context, root string, preview core.RebasePreview, steps []core.RebaseStep) (*core.RebaseSession, error)
 	GitRebaseSession(ctx context.Context, root string) (*core.RebaseSession, error)
 	GitRebaseControl(ctx context.Context, root string, session core.RebaseSession, action, amendMessage, expectedHead string) (*core.RebaseSession, error)
@@ -322,6 +350,8 @@ type Kernel interface {
 	SearchWorkspace(ctx context.Context, request core.WorkspaceSearchRequest) ([]core.WorkspaceSearchMatch, error)
 	SearchWorkspacePage(ctx context.Context, request core.WorkspaceSearchRequest) (core.WorkspaceSearchPage, error)
 	CountWorkspaceSearch(ctx context.Context, request core.WorkspaceSearchRequest) (core.WorkspaceSearchCounts, error)
+	SearchTextBatch(ctx context.Context, request core.SearchTextBatchRequest) ([]core.SearchTextBatchFile, error)
+	WarmWorkspaceSearch(ctx context.Context, request core.WorkspaceSearchIndexWarmRequest) (core.WorkspaceSearchIndexStatus, error)
 	InvalidateWorkspaceSearch(ctx context.Context, root string) error
 	FilterWorkspaceChanges(ctx context.Context, paths []string) ([]string, error)
 	UpdateWorkspaceSearch(ctx context.Context, root string, paths []string) error
@@ -329,8 +359,12 @@ type Kernel interface {
 	RankNames(context.Context, string, []core.RankCandidate) ([]int, error)
 	ParseNavigationInput(context.Context, string) (*core.NavigationTarget, error)
 	PluginDocumentURI(ctx context.Context, path, platform string) (string, error)
+	PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error)
 	ResolvePluginDocumentIdentity(ctx context.Context, root, input, platform string) (*core.PluginDocumentIdentity, error)
 	ApplyPluginTextEdits(ctx context.Context, text string, edits []core.PluginTextEdit) (string, error)
+	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
+	BuiltinHover(ctx context.Context, request core.LspBuiltinHoverRequest) (*core.PluginSemanticHover, error)
+	BuiltinNavigation(ctx context.Context, request core.LspBuiltinNavigationRequest) ([]core.PluginSemanticLocation, error)
 	PlainPluginSnippet(ctx context.Context, value string) (string, error)
 	PlanPluginWorkspaceEdit(ctx context.Context, workspaceRoot string, changes map[string][]core.PluginTextEdit, open []core.PluginOpenDocument) (core.PluginWorkspaceEditPlan, error)
 	QueryProblems(ctx context.Context, request core.ProblemsQuery) (core.ProblemsResult, error)
@@ -338,7 +372,7 @@ type Kernel interface {
 	ReferenceLines(ctx context.Context, request core.ReferenceLinesRequest) ([]core.ReferenceLine, error)
 	ResolveMarketplaceSource(context.Context, string) (core.MarketplaceSource, error)
 	PinMarketplaceSource(ctx context.Context, url, commit string) (core.MarketplaceSource, error)
-	ValidateMarketplaceIndex(context.Context, json.RawMessage, core.MarketplaceSourceKind, string, map[string][]int) (core.MarketplaceIndex, error)
+	ValidateMarketplaceIndex(ctx context.Context, index, unreviewed json.RawMessage, kind core.MarketplaceSourceKind, platform string, capabilities map[string][]int) (core.MarketplaceIndex, error)
 	RecommendMarketplacePlugins(ctx context.Context, platform string, workspaceFiles []string, catalogs []core.MarketplaceRecommendationCatalog, hostCapabilities map[string][]int, installedPluginIDs []string, dismissedPluginIDs []string) (core.MarketplaceRecommendationResult, error)
 	ResolveEngineLogSubject(ctx context.Context, request core.EngineLogSubjectRequest) (core.EngineLogSubject, error)
 	ParseLogFilter(ctx context.Context, expression string) (core.LogFilter, error)
@@ -384,14 +418,6 @@ type Options struct {
 	// PluginRoot is the directory installed plugin packages live in. Empty asks
 	// pluginpkg.DefaultRoot, which is the platform's own data directory.
 	PluginRoot string
-	// AIKernel runs AI generation (the ai package): the commit message, the inline edit and
-	// the pull request description, with the providers of the user's Codex and Claude
-	// configuration. nil leaves AI generation unavailable instead of refusing to start.
-	AIKernel ai.Kernel
-	// AgentKernel runs the agents of agent plugins (API-45, the agents package): the Agent tool
-	// window's sessions, the local session records and their usage. nil leaves the Agent tool
-	// window empty instead of refusing to start.
-	AgentKernel *agents.Client
 	// PluginInitializeTimeout bounds every plugin backend's startup handshake.
 	// Zero keeps Core's default. Host tests whose fixture is a copy of the large
 	// instrumented test binary raise it so scheduler load cannot masquerade as
@@ -409,10 +435,6 @@ type Options struct {
 	// sets it, as IDEA turns trust checks off in unit-test mode; the project tabs of the window
 	// share it through the options they are made with.
 	trustEveryWorkspace bool
-	// githubCredentials replaces the platform credential store for GitHub sign-in; nil uses
-	// credentials.Default(). The window's project tabs share it through windowSessions.options
-	// so headless tests never touch the host keychain.
-	githubCredentials *credentials.Store
 	// networkCredentials replaces the platform credential store for proxy passwords; nil uses
 	// credentials.Default(). The window's project tabs share it through windowSessions.options
 	// so headless tests never touch the host keychain.
@@ -568,7 +590,12 @@ type settings struct {
 	DisableAutoSave bool `json:"disableAutoSave,omitempty"`
 	// MarkdownNativePreview draws Markdown files with the native renderer instead of the web
 	// page of Core's HTML (markdown_web.go); the web page is the default.
-	MarkdownNativePreview bool `json:"markdownNativePreview,omitempty"`
+	MarkdownNativePreview   bool `json:"markdownNativePreview,omitempty"`
+	HideMarkdownFloatingBar bool `json:"hideMarkdownFloatingBar,omitempty"`
+	MarkdownToolbar         bool `json:"markdownToolbar,omitempty"`
+	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
+	// images (markdown_images.go); network images load by default.
+	DisableMarkdownRemoteImages bool `json:"disableMarkdownRemoteImages,omitempty"`
 	// EditorTabRows and EditorTabOverflow say how an editor group lays out tabs that do not
 	// fit in one row, as settingswindow.Values does; see App.tabLayout.
 	EditorTabRows     string `json:"editorTabRows,omitempty"`
@@ -585,6 +612,9 @@ type settings struct {
 	// TerminalShell is the executable a new terminal runs, as settingswindow.Values says;
 	// empty runs the user's default shell (localshell.DefaultShell).
 	TerminalShell string `json:"terminalShell,omitempty"`
+	// TerminalProvider is the provider new terminals run in, the one the user chose last; nil
+	// leaves the choice to Core, and one that is no longer enabled is passed over.
+	TerminalProvider *core.TerminalProviderPreference `json:"terminalProvider,omitempty"`
 	// TerminalScrollback is the history lines a new terminal keeps; zero selects Core's default.
 	TerminalScrollback int `json:"terminalScrollback,omitempty"`
 	// TerminalCursorShape and TerminalCursorThickness are the terminal cursor the
@@ -602,9 +632,7 @@ type settings struct {
 	// DebugSteppingFilters are the user's stepping policies by debug adapter ID, as Core
 	// normalized them; an adapter without one uses its plugin's declared defaults.
 	DebugSteppingFilters map[string]core.DebugSteppingFilters `json:"debugSteppingFilters,omitempty"`
-	// AIGeneration is the provider and output choice of commit message generation and inline
-	// edits (ai_generation.go). It is Lithe's own preference, not the Codex or Claude configuration.
-	AIGeneration settingswindow.AIGenerationSettings `json:"aiGeneration,omitempty"`
+	AIGeneration         settingswindow.AIGenerationSettings  `json:"aiGeneration,omitempty"`
 	// Fonts are the fonts of the editor, the terminal and the run output (fonts.go); none
 	// is fontprefs.Default.
 	Fonts []fontprefs.Font `json:"fonts,omitempty"`
@@ -648,30 +676,6 @@ type settings struct {
 	// UnknownSettingsNoticed names the set of settings this version could not read that the
 	// first window last told about, so the same set is told once (settings_kept.go).
 	UnknownSettingsNoticed string `json:"unknownSettingsNoticed,omitempty"`
-	// AgentSessionConsent names, by plugin ID, the agent plugins whose local session files the
-	// user lets Lithe read (agents.go). Absent is no: installing a plugin never grants it.
-	AgentSessionConsent map[string]bool `json:"agentSessionConsent,omitempty"`
-	// AgentSessionsMCPSearch is the user's choice to let the MCP clients of an IDE connection
-	// search and read the sessions of the agents in AgentSessionConsent (ide_api_sessions.go).
-	// Absent is no.
-	AgentSessionsMCPSearch bool `json:"agentSessionsMcpSearch,omitempty"`
-	// AgentAlertsMode chooses how background Agent conversations notify the user when they
-	// wait for permission approval or an answer (settings_agents.go, agents_attention.go).
-	// Absent defaults to status indicators on tabs and the Agent sidebar stripe button.
-	AgentAlertsMode string `json:"agentAlertsMode,omitempty"`
-	// AgentVersionCheckOff turns off asking the agents' plugins for the newest version of each
-	// CLI when the AI management window's Agents page opens (settings_agents.go,
-	// ai_window_cli.go). The page then shows only what Core kept of an earlier check. Absent
-	// means the check is on, so installing a plugin that knows its CLI's newest version needs
-	// no setting.
-	AgentVersionCheckOff bool `json:"agentVersionCheckOff,omitempty"`
-	// ProviderKeyStorage selects where Lithe keeps global AI provider API keys: "file" (default,
-	// owner-only file in application data) or "keychain" (system keychain).
-	ProviderKeyStorage string `json:"providerKeyStorage,omitempty"`
-	// GitHubInboxColors are the user's status colors of the GitHub inbox rows, by status key
-	// ("open" stands for issues and ready pull requests); a status without one keeps its
-	// default (github_inbox_view.go).
-	GitHubInboxColors map[string]string `json:"githubInboxColors,omitempty"`
 }
 
 const (
@@ -683,6 +687,8 @@ const (
 // keeps the pointer it started for and its result is dropped once a.project is a
 // different one (see App.background).
 type project struct {
+	// nativeConfigID is a monotonic session identifier for build native config snapshots.
+	nativeConfigID uint64
 	// standalone owns documents and opt-in terminals; root is a location, never a workspace.
 	standalone bool
 	// root is the absolute, cleaned path of the project folder.
@@ -739,9 +745,13 @@ type project struct {
 	layout savedProjectLayout
 	// pluginViews are the plugin views the project's tool windows show, by window (plugin_view.go).
 	pluginViews map[string]*pluginViewState
-	workflow    pluginWorkflowUI
+	// processViews are those a plugin draws in its own process (plugin_process_view.go).
+	processViews map[string]*processViewState
+	workflow     pluginWorkflowUI
 	// build is the Run tool window's provider-backed instances and output.
 	build buildState
+	// lspWatch tracks the project's shared watch subscription for active language servers.
+	lspWatch lspWorkspaceWatch
 	// buildSessions are the build provider sessions the project started. They live beside build
 	// rather than in it, so dropping the detected instances never overwrites sessions a background
 	// task still holds or is closing.
@@ -770,10 +780,10 @@ type project struct {
 	ideAPI ideAPIState
 	// tasks is the status-bar popover listing active background tasks (background_tasks.go).
 	tasks backgroundTasksState
-	// pullRequestTabs are the project session's GitHub editor tabs.
-	pullRequestTabs pullRequestTabSet
 	// pluginViewTabs are the editor tabs showing plugin tool window views (plugin_view_tab.go).
 	pluginViewTabs pluginViewTabSet
+	// Tool buttons outlive their bodies, including while the panel is hidden.
+	toolBadges map[*pluginservice.ToolWindow]*pluginservice.ViewBadge
 	// diffs are the Diff tabs of the editor area.
 	diffs diffSet
 	// viewers are the project's viewer tabs (viewer.go).
@@ -819,7 +829,7 @@ type App struct {
 	searchPreferences     core.SearchPreferences
 	// clipboardImage and pasteDirectory replace, in tests, reading the clipboard's picture
 	// and the cache folder a picture pasted into a terminal or a prompt is saved in
-	// (terminal_paste_image.go, agents_attachments.go); nil is the system's.
+	// (terminal_paste_image.go); nil is the system's.
 	clipboardImage func() ([]byte, error)
 	pasteDirectory func() (string, error)
 	// debugAttach are the host and port fields of the Debug panel's attach form.
@@ -832,18 +842,12 @@ type App struct {
 	treeApps treeApps
 	// editorFocus is the document whose editor had the keyboard last frame; the file is
 	// saved when the keyboard leaves it (document_autosave.go).
-	editorFocus int
+	editorFocus     int
+	markdownEditing *markdownEditing
 	// statusPath is the navigation path at the leading end of the status bar (status_path.go).
 	statusPath statusPath
-	// github is the GitHub account and its sign-in (github_account.go).
-	github *githubAccount
 	// network holds the proxy settings' secret store seam and policy update generation (network.go).
 	network networkState
-	// pullRequests belongs to the independent GitHub sidebar (github_prs.go).
-	pullRequests pullRequestState
-	// prCreate is the GitHub tool window's create form (github_create.go).
-	prCreate            prCreateState
-	githubMarkdownQueue []*pullRequestMarkdown
 	// savedBackground is the window background last offered to the store (window_background.go).
 	savedBackground gfx.Color
 	focus           focusTarget
@@ -851,8 +855,11 @@ type App struct {
 	// Production leaves both nil.
 	debugHostedPort        func(ctx context.Context, p *project, adapter debugAdapter) (int, error)
 	debugInitializeTrigger <-chan struct{}
-	kernel                 Kernel
-	store                  *store.Store
+	// debugOperationWatch, when set by a test, replaces the monotonic deadline timer
+	// for pending debug operations so timeouts fire deterministically.
+	debugOperationWatch func(operationID string, timeout time.Duration, onTimeout func()) (stop func())
+	kernel              Kernel
+	store               *store.Store
 	// startupPath is the project folder the window opens once it exists (Options.OpenPath).
 	startupPath string
 	startupFile string
@@ -949,14 +956,18 @@ type App struct {
 	notifications notificationCenter
 	// overlay hosts the dialogs and the notice painted over the workbench.
 	overlay overlayHost
-	// instructions is the commit options' draft of the generation instructions
-	// (ai_generation.go).
-	instructions aiInstructionsDraft
 	// settingsWindow opens the settings window and keeps at most one open.
 	settingsWindow *settingswindow.Controller
+	// terminalPlugins are the enabled terminal providers (terminal_plugins.go).
+	terminalPlugins terminalPlugins
+	// pluginListings read the icons of installed plugins (plugin_listing_icons.go).
+	pluginListings *pluginListings
 	// pluginCommands are the ui.commands of the enabled plugins, which the command palette offers
 	// (plugintools.go). Only the window thread reads or writes them.
 	pluginCommands []pluginservice.ToolCommand
+	// pluginCommitActions are the ui.commitActions of the enabled plugins, which the commit area
+	// offers (plugin_commit_actions.go). Only the window thread reads or writes them.
+	pluginCommitActions []pluginservice.CommitAction
 	// startupSweep is the start-up question about processes an earlier run left behind (startup_sweep.go).
 	startupSweep startupSweepState
 	// stopGraceRequest numbers the requests for Core's stop time, so only the latest is applied.
@@ -967,18 +978,14 @@ type App struct {
 	// Console policies are read by process goroutines; the catalog by the settings window.
 	consoleEncoding  atomic.Pointer[string]
 	consoleEncodings atomic.Pointer[settingswindow.ConsoleEncodings]
-	// agentVersionCheckOff mirrors settings.AgentVersionCheckOff for the AI management window's
-	// own thread, which asks on opening the Agents page. Every tab shares the first workbench's,
-	// since they share the window, so a choice made in any tab reaches it.
-	agentVersionCheckOff *atomic.Bool
-	// providerKeys stores global AI provider API keys in either Lithe's owner-only local file or
-	// the platform keychain; every tab shares the first workbench's store with the AI window.
-	providerKeys *credentials.ProviderKeyStore
 
-	settingsSubscription *settingsSubscription
-	settingsPublication  *editorPreferencesPublication
-	settingsDiskWriter   func(*store.Store, settings) (string, error)
-	buildPrefs           buildprefs.LocalStore
+	settingsSubscription     *settingsSubscription
+	settingsPublication      *editorPreferencesPublication
+	settingsBase             settings
+	settingsAppGeneration    uint64
+	settingsEditorGeneration uint64
+	settingsDiskWriter       func(*store.Store, settings) (string, error)
+	buildPrefs               buildprefs.LocalStore
 	// plugins is the plugin stack, nil when the window was built without a plugin
 	// kernel or without a writable plugin root.
 	plugins *pluginservice.Service
@@ -1003,10 +1010,18 @@ type App struct {
 	checker checker
 	// pluginState is what the settings window reads from its own thread about
 	// installed plugins; it is replaced whole, never mutated in place.
-	pluginState atomic.Pointer[map[string]settingswindow.PluginState]
+	pluginState      atomic.Pointer[map[string]settingswindow.PluginState]
+	inlineGenerators map[string]bool                   // enabled workspace ai.generate v1 exports, UI thread
+	inlineChoices    atomic.Pointer[inlineEditChoices] // immutable snapshot for Settings
 	// pluginFacts is what the Installed tab shows about each installed plugin, in name order,
 	// read from disk off the window thread.
 	pluginFacts atomic.Pointer[[]settingswindow.PluginFacts]
+	// The window thread orders background listings, which can finish out of order.
+	pluginFactsRequest      uint64
+	pluginExecutionRevision uint64
+	// pluginDefaultExecution is the global default native run mode read from disk off the window
+	// thread; nil means automatic.
+	pluginDefaultExecution atomic.Pointer[core.NativeExecutionMode]
 	// pluginNativeTrust is the set of plugins the user granted an always-trust grant for
 	// native views, read from disk off the window thread so the plugin page can show a
 	// revoke entry while painting.
@@ -1014,39 +1029,18 @@ type App struct {
 	// Discovery remains registered until its report is cleaned up, even after
 	// this workbench closes its project or leaves the tab strip.
 	pluginDiscoveryLaunches pluginLaunches
-	// Provider launches can still be cleaning up after their project closes.
+	// Build and VCS provider launches share admission across project switches.
+	// Both may still own a process after their original project closes.
 	buildProviderLaunches pluginLaunches
 	// Providers remain owned here until native disposal succeeds.
 	closingBuildProviders closingBuildProviders
 	// pluginServerMu guards the language-server maps because a build provider
 	// may attach to a shared session from a background model load.
 	pluginServerMu sync.Mutex
-	// aiKernel runs AI generation (ai_generation.go), nil when the window was built without one.
-	aiKernel ai.Kernel
-	// agentKernel runs agent sessions and records (agents.go), nil when the window was built
-	// without one; agentsView is the Agent tool window's state.
-	agentKernel *agents.Client
-	agentsView  agentsState
-	// agentSettingsState is what the Agents settings page reads from its own thread
-	// (settings_agents.go).
-	agentSettingsState agentSettingsBridge
-	// agentConfigureIssued numbers the agent configurations the window thread starts;
-	// agentConfigureDone, guarded by agentConfigureMu, is the newest one handed to Core, so a
-	// configuration started earlier never replaces a later one's catalog and consent.
-	agentConfigureIssued uint64
-	agentConfigureMu     sync.Mutex
-	agentConfigureDone   uint64
-	// agentPricesMu guards agentPricesAttempted so background models.dev price table refreshes
-	// happen at most once per refresh interval even when agent configuration runs repeatedly.
-	agentPricesMu        sync.Mutex
-	agentPricesAttempted time.Time
 	// inline is the editor's AI inline edit dialog (inlineedit.go).
 	inline inlineEditState
 	// ideAPIBridgeState lets the IDE Connection settings page reach the open project (settings_ide_api.go).
 	ideAPIBridgeState ideAPIBridge
-	// ideAPISessionsDeclared is whether a connection opened now declares the session tools; the
-	// window thread sets it (refreshIDEAPISessionTools) and any goroutine opening one reads it.
-	ideAPISessionsDeclared atomic.Bool
 	// pluginServers are the language servers this window started, keyed by plugin.
 	pluginServers map[string]*pluginServer
 	// Native restart tokens prevent a late stop completion from restarting a
@@ -1083,6 +1077,9 @@ type App struct {
 	// withdraws only its own diagnostics.
 	pluginDiagnostics    map[string]*plugindiag.Set
 	rawPluginDiagnostics map[string]map[string][]core.PluginDiagnostic
+	// buildDiagnostics holds decoded diagnostics per build instance ID, kept separate
+	// from pluginDiagnostics so stopping a language server does not clear build results.
+	buildDiagnostics map[string]*plugindiag.Set
 	// semantics is the editor's pending and presented language answers.
 	semantics            pluginSemantics
 	preCommitAutomation  *preCommitAutomationRun
@@ -1127,7 +1124,9 @@ type App struct {
 	trustEveryWorkspace bool
 	// toolchainRoot is the open project's root, read by the settings window from
 	// its own thread. Nil means no project is open.
-	toolchainRoot atomic.Pointer[string]
+	toolchainRoot          atomic.Pointer[string]
+	nativeConfigProjectSeq uint64
+	nativeConfigPublished  atomic.Pointer[nativeConfigPublished]
 	// gitProject caches the open project's root, remote flag, and trust getter for lock-free
 	// reads from the settings window thread. Nil means no project is open.
 	gitProject atomic.Pointer[gitSettingsProject]
@@ -1145,18 +1144,21 @@ type App struct {
 	documentReader       func(string) ([]byte, error)
 	// compareClipboardText reads the clipboard for Compare with Clipboard; nil uses app.ClipboardText.
 	compareClipboardText func() (string, error)
-	// reviewPrefsIO replaces file reads and writes for GitHub agent review preferences in tests.
-	reviewPrefsIO func(ctx context.Context, dir, path string, save bool, data []byte) ([]byte, error)
-	chrome        *chromeState
-	shortcutUI    shortcutPresentation
-	drag          dragState
-	title         titleState
-	layout        layoutState
+	chrome               *chromeState
+	shortcutUI           shortcutPresentation
+	shortcutContexts     shortcutContextCache
+	drag                 dragState
+	title                titleState
+	layout               layoutState
 	// One pointer can reveal at most one sidebar row in this window.
 	sidebarPreview sidebarPreviewState
 	// layoutMemory keeps the sizes, tabs and tree states the user arranged (layout_memory.go).
 	layoutMemory layoutMemory
 	logView      logView
+	// lineHistoryWidth is the width the user dragged the line history to, 0 while it follows the
+	// editor, and lineHistoryResize the drag. Every project shares them.
+	lineHistoryWidth  float32
+	lineHistoryResize popoverResize
 	// branch is the title bar's branch popup and the dialogs it opens.
 	branch              branchState
 	branchOrg           map[string]branchOrgPrefs
@@ -1179,17 +1181,25 @@ type App struct {
 	navigation navigationView
 	// delays are how long the log waits before it acts on a selection or a filter.
 	delays logDelays
+	// locateMaxPages overrides the per-request git.historyLocate page budget in tests.
+	locateMaxPages int
+	// logPageLimit overrides logPageSize for paging and refresh-window tests.
+	logPageLimit int
 	// worktreePace is how reads of working-tree changes are paced (git_observation.go).
 	worktreePace worktreePace
 	// term is what the frame being painted declared for the terminals, and the gesture that
 	// drags a terminal's tab (see terminal.go and tabdrag.go).
-	term terminalUI
+	term           terminalUI
+	terminalDrains []terminalDrain
 	// termZoom holds the debounced save timer for primary+wheel terminal font zoom
 	// (see terminal_zoom.go).
 	termZoom terminalZoomState
 	// listShells finds the installed shells for the new-terminal menu and the Terminal
 	// settings page. It runs off the window thread; tests replace it.
 	listShells func() []localshell.Choice
+	// openTerminal stands in for an installed terminal provider. Tests set it so
+	// terminals start without a plugin package; nil uses the installed providers.
+	openTerminal termview.OpenTerminal
 	// softWrap says the open files wrap their long lines at the width of their group instead
 	// of scrolling sideways. The switch at the end of each group's strip of tabs turns it on
 	// and off for every file at once; it lasts until the client quits.
@@ -1212,26 +1222,25 @@ type App struct {
 	unwatchDiagnostics func()
 	// logWindowOpen replaces how the log window opens, for tests, which have no application.
 	logWindowOpen func(op string) error
-	// aiWindow is the controller of the AI management window (ai_window.go), the first
-	// workbench's in every tab, nil without an agent kernel; aiAgents is the catalog it paints,
-	// shared the same way. aiWindowOpen replaces how it opens, for tests.
-	aiWindow     *aiwindow.Controller
-	aiAgents     *aiWindowAgents
-	aiWindowOpen func(page aiwindow.Page) error
-	// pendingResume is a session the AI management window asked to resume in this tab's
-	// project once it has opened.
-	pendingResume pendingAgentResume
+	// pluginWindows opens the windows plugins draw themselves (plugin_application_window.go), the first
+	// workbench's in every tab, and pluginWindowList are those the enabled plugins declare.
+	// pluginWindowOpen replaces how one opens, for tests.
+	pluginWindows    *pluginwindow.Controller
+	pluginWindowList []pluginservice.ApplicationWindow
+	pluginWindowOpen func(pluginservice.ApplicationWindow) error
 	// op is the user action the window thread is running (operation.go); only the window
 	// thread reads or sets it.
 	op operation
 	// version is Options.Version.
 	version string
-	// shared is what the log and AI management windows read from their own threads: the
+	// shared is what the log and plugin windows read from their own threads: the
 	// language and the look of the frame last painted.
 	shared struct {
 		text     atomic.Pointer[i18n.Messages]
 		language atomic.Uint32
 		dark     atomic.Bool
+		// editorFont is the code editor's font as the plugins' processes are told of it (applyFonts).
+		editorFont atomic.Pointer[pluginview.ProcessFont]
 	}
 }
 
@@ -1269,13 +1278,9 @@ func New(options Options) *App {
 		commitView:           newCommitView(),
 		delays:               defaultLogDelays,
 		worktreePace:         defaultWorktreePace,
-		aiKernel:             options.AIKernel,
-		agentKernel:          options.AgentKernel,
 		listShells:           localshell.InstalledShells,
 	}
 	if a.documentOnly {
-		a.aiKernel = nil
-		a.agentKernel = nil
 		policy, err := a.kernel.CLIOpenTarget(context.Background(), "file")
 		a.documentCommands = make(map[string]bool, len(policy.Commands))
 		for _, id := range policy.Commands {
@@ -1289,52 +1294,46 @@ func New(options Options) *App {
 	// The settings are read before the log sink is in place; a failure is recorded below, once
 	// it is. The first window first restores the settings an update to another channel asked
 	// to bring back (update_snapshots.go).
-	var restoreErr error
-	if options.first == nil {
-		_, restoreErr = restorePendingSettings(a.store, buildinfo.InstalledChannel(), options.Version)
-	}
-	var settingsErr error
-	var queued *settings
-	var queuedGeometry settingsGeometry
-	if options.first != nil {
-		a.settingsPublication = options.first.settingsPublication
-		queued, queuedGeometry = a.settingsPublication.queuedSettings()
-	}
-	if queued != nil {
-		a.settings = queued.clone()
+	finishSettings := a.beginSettings(options.first)
+	var restoreErr, settingsErr error
+	initial, editor := a.settingsPublication.publishedSnapshot()
+	seededFromPublication := initial.generation > 0
+	if seededFromPublication {
+		a.settings = initial.values
+		a.settingsAppGeneration = initial.generation
 	} else {
+		_, restoreErr = restorePendingSettings(a.store, buildinfo.InstalledChannel(), options.Version)
 		_, settingsErr = a.store.Load(settingsFile, &a.settings)
+		if settingsErr != nil {
+			a.settings = settings{}
+		}
+		a.settingsAppGeneration = 1
 	}
-	if settingsErr != nil {
-		a.settings = settings{}
-	}
-	queuedGeometry.apply(&a.settings)
+	a.publishInlineChoices()
 	consoleEncoding := a.settings.ConsoleEncoding
 	a.consoleEncoding.Store(&consoleEncoding)
 	gitExecutable := strings.TrimSpace(a.settings.GitExecutable)
 	a.gitExecutable.Store(&gitExecutable)
 	a.settings.GitAutoFetchDisabledRepos = normalizeAutoFetchDisabledRepos(a.settings.GitAutoFetchDisabledRepos)
 	a.syncAutoFetchDisabledSnapshot()
-	if options.first != nil {
-		a.agentVersionCheckOff = options.first.agentVersionCheckOff
-		a.providerKeys = options.first.providerKeys
-	} else {
-		a.agentVersionCheckOff = new(atomic.Bool)
-		a.agentVersionCheckOff.Store(a.settings.AgentVersionCheckOff)
-		if dir, err := a.agentDataDirectory("agent-library"); err == nil {
-			a.providerKeys = credentials.NewProviderKeyStore(
-				filepath.Join(dir, "ai-provider-keys.json"),
-				nil,
-				a.settings.ProviderKeyStorage,
-			)
-		}
-	}
 	// A value of a shape this version cannot take leaves only its own setting on the default;
 	// the rest loaded. It is logged below with the failures, and the notice tells it is kept.
-	settingsUnread := a.store.Unread(settingsFile)
-	a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	var settingsUnread error
+	if !seededFromPublication {
+		settingsUnread = a.store.Unread(settingsFile)
+		a.settings.Keymap = shortcuts.Normalize(a.settings.Keymap)
+	}
 	a.gitConsole.RecordQueries(a.settings.GitConsole.QueryCategories())
-	a.loadEditorEssentials()
+	if editor.generation > 0 {
+		a.editorPreferences = editor.resolved
+		a.settingsEditorGeneration = editor.generation
+	} else {
+		a.loadEditorEssentials()
+		a.settingsEditorGeneration = 1
+	}
+	a.settingsBase = a.settings.clone()
+	a.network.networkQueue = &a.settingsSaveState().network
+	finishSettings()
 	a.initRecovery()
 	applyInterfaceFont(a.settings.InterfaceWeight)
 	a.applyFonts()
@@ -1342,6 +1341,11 @@ func New(options Options) *App {
 	a.everywhereView.delay = -1
 	a.version = options.Version
 	if options.first != nil {
+		// This tab and the window's shared controls must start at the same
+		// revision, even if another window just published a change.
+		options.first.shownTab().syncWindowAppSettings(appSettingsSnapshot{
+			values: a.settingsBase, generation: a.settingsAppGeneration,
+		}, false)
 		a.backdrop = options.first.backdrop
 	} else {
 		a.backdrop = &workbenchBackground{}
@@ -1357,22 +1361,19 @@ func New(options Options) *App {
 		a.invalidator = first.invalidator
 		a.application, a.window, a.fullscreen = first.application, first.window, first.fullscreen
 		a.logSink, a.logs = first.logSink, first.logs
-		a.aiWindow, a.aiAgents = first.aiWindow, first.aiAgents
+		a.pluginWindows = first.pluginWindows
 		a.updates = first.updates
 		a.pluginAuto = first.pluginAuto
 		a.pluginRecommendations = first.pluginRecommendations
-		a.github = first.github
+		a.pluginListings = first.pluginListings
 	} else {
 		a.sessions = newWindowSessions(a, options)
-		a.github = &githubAccount{credentials: options.githubCredentials}
 		a.updates = newUpdater(a.settings)
 		a.pluginAuto = &pluginAutoUpdater{enabled: a.settings.AutoUpdatePlugins}
 		a.pluginRecommendations = newPluginRecommendationState()
 		a.invalidator = windowWake{invalidator: new(app.Invalidator)}
-		a.aiAgents = new(aiWindowAgents)
-		a.aiWindow = a.newAIWindow()
+		a.pluginWindows = a.newPluginWindows()
 	}
-	a.github.setInboxColors(a.settings.GitHubInboxColors)
 	a.disableRecommendations = options.DisablePluginRecommendations
 	a.recommendationFetcher = options.PluginRecommendationFetcher
 	if options.Logs != nil && options.first == nil {
@@ -1416,6 +1417,9 @@ func New(options Options) *App {
 	a.applyNetwork()
 	a.loadSearchPreferences()
 	a.loadGlobalFileTypeMappings()
+	if options.first == nil {
+		a.pluginListings = a.newPluginListings()
+	}
 	if !a.documentOnly {
 		a.openPlugins(options)
 	}
@@ -1429,23 +1433,15 @@ func New(options Options) *App {
 	a.loadLayoutMemory()
 	if options.first == nil && a.store != nil {
 		a.restoreBackground()
-		if settingsErr == nil {
-			// After the background is restored: the notice saves the settings, which would
-			// otherwise save no background.
-			a.noticeUnknownSettings()
-		} else {
-			a.noticeUnreadableSettings()
-		}
-	}
-	if a.providerKeys != nil {
-		// The saved mode is known now: finish a key storage switch an interruption left behind.
-		store := a.providerKeys
-		a.background(nil, pluginStateTimeout, func(ctx context.Context) func(*App) {
-			if err := store.Resume(ctx); err != nil {
-				return func(a *App) { a.backgroundFailed("provider_key_storage_resume", err) }
+		if !seededFromPublication {
+			if settingsErr == nil {
+				// After the background is restored: the notice saves the settings, which would
+				// otherwise save no background.
+				a.noticeUnknownSettings()
+			} else {
+				a.noticeUnreadableSettings()
 			}
-			return nil
-		})
+		}
 	}
 	return a
 }
@@ -1489,18 +1485,36 @@ func (a *App) openPlugins(options Options) {
 	service.Backend.SetToolEntryResolver(a.resolveBackendToolEntry)
 	service.Backend.SetLogFacts(a.recordEngineFact)
 	service.Backend.SetTraceFailed(a.traceFailed)
+	service.Backend.SetHostAPIFailed(func(ctx context.Context, stage string, err error) {
+		switch stage {
+		case pluginbackend.HostAPIStageDescribe:
+			a.backgroundFailedIn(ctx, "plugin_host_api_describe", err)
+		default:
+			a.backgroundFailedIn(ctx, "plugin_host_api_authorize", err)
+		}
+	})
 	a.watchDiagnostics()
 	service.LanguageTool = a.resolveLanguageTool
 	service.LogDirectory = a.pluginLogDirectory
 	service.RecordFailed = a.pluginOperationRecordFailed
+	service.ToolchainBackgroundFailed = a.backgroundFailedIn
 	service.LedgerFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "process_ledger", err)
 	}
 	service.RunCleanupFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "run_temporary_cleanup", err)
 	}
+	service.TempCleanupFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "language_server_temporary_cleanup", documentLogError(err))
+	}
+	service.StateRetentionFailed = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "language_server_state_retention", documentLogError(err))
+	}
 	if err := service.StartupLeftoversError(); err != nil {
 		a.backgroundFailed("process_ledger_leftovers", err)
+	}
+	if err := service.HostSecretError(); err != nil {
+		a.backgroundFailed("plugin_host_secret", documentLogError(err))
 	}
 	service.ToolchainIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "toolchain_provider_discovery", err)
@@ -1516,36 +1530,18 @@ func (a *App) openPlugins(options Options) {
 	service.ContextIssue = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "plugin_workspace_context_refresh", err)
 	}
+	service.BackendIssue = func(ctx context.Context, err error) {
+		a.backgroundFailedIn(ctx, "plugin_backend_serve", err)
+	}
 	service.OnSearchProvidersChanged = a.everywhereRefreshPluginTabs
 	service.SetRuntimeLanguage(a.language().Code())
 	if service.Host != nil {
-		service.Host.SetIdlePolicy(pluginservice.DefaultBackendIdleTimeout, a.canIdleStopPluginBackend)
+		service.Host.SetIdlePolicy(pluginservice.DefaultBackendIdleTimeout, nil)
 	}
 	if err := service.AttachWorkbench(pluginWorkbench{app: a}); err != nil {
 		a.operationFailed("plugin_host_services", err)
 	}
 	a.wirePluginRuns()
-}
-
-// canIdleStopPluginBackend reports whether pluginID has no live agent sessions preventing its
-// idle backend process from being stopped and restarted on demand later.
-func (a *App) canIdleStopPluginBackend(pluginID string) bool {
-	if a.agentKernel == nil {
-		return true
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	sessions, err := a.agentKernel.Sessions(ctx)
-	if err != nil {
-		// log-exempt: best-effort idle probe; keep the backend alive when live sessions cannot be checked
-		return false
-	}
-	for _, session := range sessions {
-		if session.PluginID == pluginID {
-			return false
-		}
-	}
-	return true
 }
 
 // Run shows the window and returns when it is closed.
@@ -1586,9 +1582,6 @@ func (a *App) Run() error {
 		a.startUpdates()
 		a.loadAutoFetchChoices()
 		a.startPluginInventory()
-		if !a.documentOnly {
-			a.loadGitHubAccount()
-		}
 		// Core's stop time applies to every process stopped from now on, and Core decides what an
 		// earlier run left behind; both need the window, which delivers their answers.
 		if !a.documentOnly {
@@ -1626,9 +1619,7 @@ func (a *App) Run() error {
 	if a.logs != nil {
 		a.logs.Wait()
 	}
-	if a.aiWindow != nil {
-		a.aiWindow.Wait()
-	}
+	a.pluginWindows.Wait()
 	return err
 }
 
@@ -1645,7 +1636,6 @@ const (
 func (a *App) shutdownSessions() {
 	sessions := a.sessions.everyOne()
 	for _, session := range sessions {
-		session.cancelGitHubAccount()
 		session.unsubscribeSettings()
 		session.stopWatchingDiagnostics()
 		session.stopLSPLog()
@@ -1735,9 +1725,7 @@ func (a *App) systemAppearanceChanged() {
 		if a.logs != nil {
 			a.logs.Invalidate()
 		}
-		if a.aiWindow != nil {
-			a.aiWindow.Invalidate()
-		}
+		a.pluginWindows.Invalidate()
 	})
 }
 
@@ -1745,8 +1733,8 @@ func (a *App) systemAppearanceChanged() {
 // and shutdownSessions takes care of projects left over when the loop returns.
 func (a *App) closed() {
 	a.shortcutUI = shortcutPresentation{}
+	a.shortcutContexts = shortcutContextCache{}
 	a.stopTerminalZoomSave()
-	a.cancelGitHubAccount()
 	a.unsubscribeSettings()
 	a.closeClone()
 	a.closeNewProject()
@@ -1950,10 +1938,16 @@ func (a *App) setLanguage(code string) {
 		return
 	}
 	a.settings.Language = code
+	a.applyLanguage()
+	a.saveSettings()
+}
+
+func (a *App) applyLanguage() {
 	a.text = i18n.For(a.language())
 	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
+		a.reloadPluginLanguages()
 	}
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
@@ -1961,10 +1955,7 @@ func (a *App) setLanguage(code string) {
 	if a.logs != nil {
 		a.logs.Invalidate()
 	}
-	if a.aiWindow != nil {
-		a.aiWindow.Invalidate()
-	}
-	a.saveSettings()
+	a.pluginWindows.Invalidate()
 }
 
 // setTheme switches the look of the window.
@@ -1973,7 +1964,11 @@ func (a *App) setTheme(choice themeChoice) {
 		return
 	}
 	a.settings.Theme = choice
-	a.themes.pendingMode = true
+	a.applyTheme(choice)
+	a.saveSettings()
+}
+
+func (a *App) applyTheme(choice themeChoice) {
 	app.SetNativeAppearance(nativeAppearance(choice))
 	a.applyLook(choice)
 	a.shared.dark.Store(a.colors.Dark)
@@ -1983,10 +1978,7 @@ func (a *App) setTheme(choice themeChoice) {
 	if a.logs != nil {
 		a.logs.Invalidate()
 	}
-	if a.aiWindow != nil {
-		a.aiWindow.Invalidate()
-	}
-	a.saveSettings()
+	a.pluginWindows.Invalidate()
 }
 
 func (a *App) reportSettingsSave(backup string, err error) {
@@ -2178,7 +2170,7 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.loadProjectFileTypeMappings(p, p.fileTypeMappings)
 		a.ideAPISetProject(p)
 		if a.plugins != nil && a.plugins.Contexts != nil {
-			p.pluginContext = a.plugins.Contexts.Open(root).ContextRef
+			p.pluginContext = a.plugins.Contexts.OpenWithTrust(root, p.trust.allowed()).ContextRef
 		}
 		rootCopy := root
 		a.toolchainRoot.Store(&rootCopy)
@@ -2190,7 +2182,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreProjectLayout(p)
 		a.installIndexing(p, false)
 		a.loadGit(p)
-		a.ensurePullRequests(p)
 		a.startGitObservation(p)
 		a.armAutoFetch(p)
 		a.publishAutoFetchRepos()
@@ -2208,7 +2199,6 @@ func (a *App) openProjectWithTrust(root string, trusted bool) {
 		a.restoreEditorSession(p)
 		a.restoreCheckpoints(p)
 		a.openPendingFiles(p)
-		a.resumePendingAgent(p)
 		if a.sessions != nil && !a.sessions.closing {
 			a.sessions.saveWorkspaceSession()
 			a.sessions.settleRestoredFocus()
@@ -2289,12 +2279,6 @@ func (a *App) finishCloseProject(p *project, after func()) {
 // disposeProject releases a project after close approval or after the window
 // loop has returned. It does not ask questions or switch tabs.
 func (a *App) disposeProject(p *project) {
-	for _, tab := range p.pullRequestTabs.list {
-		tab.dispose()
-	}
-	p.pullRequestTabs = pullRequestTabSet{}
-	a.closePullRequests()
-	a.closeCreatePullRequest()
 	a.clearFileGitMenu()
 	a.clearFileVcsMenu()
 	// A tab click can be the last event before close, with no following paint.
@@ -2303,7 +2287,12 @@ func (a *App) disposeProject(p *project) {
 	a.saveProjectLayout(p)
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
+	p.closeProcessViews(nil)
 	a.closePluginViewTabs(p)
+	for _, badge := range p.toolBadges {
+		badge.Forget()
+	}
+	p.toolBadges = nil
 	a.releaseIndexing(p)
 	a.closeEverywhere(p)
 	a.recentFiles.open = false
@@ -2320,7 +2309,6 @@ func (a *App) disposeProject(p *project) {
 	}
 	a.cancelPrompts()
 	a.ideAPIDisable(p)
-	a.closeAgentSessions(p)
 	if p.remote == nil {
 		finishLog := a.prepareLogClose(p, gitTimeout)
 		if finishLog != nil {
@@ -2388,4 +2376,16 @@ func (a *App) disposeProject(p *project) {
 	a.branchOrg = nil
 	a.branchOrgGen = nil
 	a.branchOrgProjectGen = nil
+	a.movePluginWindows()
+}
+
+func (a *App) publishSharedText() {
+	a.shared.text.Store(a.text)
+	a.shared.language.Store(uint32(a.language()))
+}
+
+func (a *App) showMainWindow() {
+	if a.window != nil {
+		a.window.Show()
+	}
 }

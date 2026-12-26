@@ -1,6 +1,7 @@
 package keymapimport
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -8,7 +9,50 @@ import (
 	"github.com/tailscale/hujson"
 )
 
-func parseVSCode(content string) (parsed, error) {
+func isUnconditionalWhen(ctx context.Context, planner BindingPlanner, cache map[string]bool, when string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if cached, ok := cache[when]; ok {
+		return cached, nil
+	}
+	resp, err := planner.ParseKeymapContext(ctx, when)
+	if err != nil {
+		return false, mapCoreImportError(ctx, err)
+	}
+	// Syntax/budget diagnostics (including VS Code-only operators such as =~) skip only
+	// this rule as conditional rather than failing the whole keybindings document.
+	if resp.Error != nil || resp.Parsed == nil {
+		cache[when] = false
+		return false, nil
+	}
+	// Core models context keys as strictly boolean, whereas VS Code keys may hold strings.
+	// Only key-free constant expressions may be evaluated unconditionally; any expression
+	// referencing a context key stays conditional so e.g. editorLangId != 'markdown' is
+	// never flattened into a global binding.
+	if len(resp.Parsed.Keys) == 0 {
+		matches, err := planner.EvaluateKeymapContext(ctx, *resp.Parsed, nil)
+		if err != nil {
+			return false, mapCoreImportError(ctx, err)
+		}
+		cache[when] = matches
+		return matches, nil
+	}
+	cache[when] = false
+	return false, nil
+}
+
+// decodeJSONString requires a JSON string token and rejects missing values,
+// non-strings, and literal null (which encoding/json decodes to "" for string).
+func decodeJSONString(raw json.RawMessage) (string, bool) {
+	var value *string
+	if json.Unmarshal(raw, &value) != nil || value == nil {
+		return "", false
+	}
+	return *value, true
+}
+
+func parseVSCode(ctx context.Context, planner BindingPlanner, content string) (parsed, error) {
 	p := parsed{bindings: make(shortcuts.Overrides)}
 	if !boundedJSONDepth(content) {
 		return p, ErrDocument
@@ -22,9 +66,14 @@ func parseVSCode(content string) (parsed, error) {
 		return p, ErrDocument
 	}
 	blocked := make(map[string]bool)
+	whenCache := make(map[string]bool)
 	for _, rule := range rules {
-		var command, key string
-		if json.Unmarshal(rule["command"], &command) != nil || !validID(command) || json.Unmarshal(rule["key"], &key) != nil {
+		command, ok := decodeJSONString(rule["command"])
+		if !ok || !validID(command) {
+			return p, ErrDocument
+		}
+		key, ok := decodeJSONString(rule["key"])
+		if !ok {
 			return p, ErrDocument
 		}
 		removal := strings.HasPrefix(command, "-")
@@ -37,11 +86,15 @@ func parseVSCode(content string) (parsed, error) {
 		if removal {
 			reason = "removal"
 		} else if raw, ok := rule["when"]; ok {
-			var when string
-			if json.Unmarshal(raw, &when) != nil {
+			when, ok := decodeJSONString(raw)
+			if !ok {
 				return p, ErrDocument
 			}
-			if strings.TrimSpace(when) != "" && strings.TrimSpace(when) != "true" {
+			unconditional, err := isUnconditionalWhen(ctx, planner, whenCache, when)
+			if err != nil {
+				return p, err
+			}
+			if !unconditional {
 				reason = "conditional"
 			}
 		}

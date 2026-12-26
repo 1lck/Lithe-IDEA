@@ -2,81 +2,36 @@
   "schemaVersion": 1,
   "messages": [
     {
-      "id": "desktop.github.pageTitle",
-      "description": "Git execution and GitHub settings: pageTitle",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.settingsKeywords",
-      "description": "Git execution and GitHub settings: settingsKeywords",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.connectedBadge",
-      "description": "Git execution and GitHub settings: connectedBadge",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.copyCode",
-      "description": "Git execution and GitHub settings: copyCode",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.disconnected",
-      "description": "Git execution and GitHub settings: disconnected",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.github.copyCodeFailed",
-      "description": "Git execution and GitHub settings: copyCodeFailed",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "reason": "string"
-      }
-    },
-    {
       "id": "desktop.git.execution.title",
-      "description": "Git execution and GitHub settings: title",
+      "description": "Git execution settings: title",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.help",
-      "description": "Git execution and GitHub settings: help",
+      "description": "Git execution settings: help",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.keywords",
-      "description": "Git execution and GitHub settings: keywords",
+      "description": "Git execution settings: keywords",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.scopeHelp",
-      "description": "Git execution and GitHub settings: scopeHelp",
+      "description": "Git execution settings: scopeHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.failed",
-      "description": "Git execution and GitHub settings: failed",
+      "description": "Git execution settings: failed",
       "platforms": [
         "desktop"
       ],
@@ -86,7 +41,7 @@
     },
     {
       "id": "desktop.git.execution.fetchFailed",
-      "description": "Git execution and GitHub settings: fetchFailed",
+      "description": "Git execution settings: fetchFailed",
       "platforms": [
         "desktop"
       ],
@@ -96,7 +51,7 @@
     },
     {
       "id": "desktop.git.execution.effectiveSource",
-      "description": "Git execution and GitHub settings: effectiveSource",
+      "description": "Git execution settings: effectiveSource",
       "platforms": [
         "desktop"
       ],
@@ -107,7 +62,7 @@
     },
     {
       "id": "desktop.git.execution.noOverride",
-      "description": "Git execution and GitHub settings: noOverride",
+      "description": "Git execution settings: noOverride",
       "platforms": [
         "desktop"
       ],
@@ -117,63 +72,63 @@
     },
     {
       "id": "desktop.git.execution.removeOverride",
-      "description": "Git execution and GitHub settings: removeOverride",
+      "description": "Git execution settings: removeOverride",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.unavailable",
-      "description": "Git execution and GitHub settings: unavailable",
+      "description": "Git execution settings: unavailable",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.applicationDefault",
-      "description": "Git execution and GitHub settings: applicationDefault",
+      "description": "Git execution settings: applicationDefault",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.gitDefault",
-      "description": "Git execution and GitHub settings: gitDefault",
+      "description": "Git execution settings: gitDefault",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.emptyValue",
-      "description": "Git execution and GitHub settings: emptyValue",
+      "description": "Git execution settings: emptyValue",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.enabled",
-      "description": "Git execution and GitHub settings: enabled",
+      "description": "Git execution settings: enabled",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.disabled",
-      "description": "Git execution and GitHub settings: disabled",
+      "description": "Git execution settings: disabled",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.followGit",
-      "description": "Git execution and GitHub settings: followGit",
+      "description": "Git execution settings: followGit",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.followGitValue",
-      "description": "Git execution and GitHub settings: followGitValue",
+      "description": "Git execution settings: followGitValue",
       "platforms": [
         "desktop"
       ],
@@ -183,266 +138,266 @@
     },
     {
       "id": "desktop.git.execution.fastForwardOnly",
-      "description": "Git execution and GitHub settings: fastForwardOnly",
+      "description": "Git execution settings: fastForwardOnly",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullRebaseTrue",
-      "description": "Git execution and GitHub settings: pullRebaseTrue",
+      "description": "Git execution settings: pullRebaseTrue",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullRebaseFalse",
-      "description": "Git execution and GitHub settings: pullRebaseFalse",
+      "description": "Git execution settings: pullRebaseFalse",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullFFTrue",
-      "description": "Git execution and GitHub settings: pullFFTrue",
+      "description": "Git execution settings: pullFFTrue",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullFFFalse",
-      "description": "Git execution and GitHub settings: pullFFFalse",
+      "description": "Git execution settings: pullFFFalse",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.rebaseMerges",
-      "description": "Git execution and GitHub settings: rebaseMerges",
+      "description": "Git execution settings: rebaseMerges",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushSimple",
-      "description": "Git execution and GitHub settings: pushSimple",
+      "description": "Git execution settings: pushSimple",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushCurrent",
-      "description": "Git execution and GitHub settings: pushCurrent",
+      "description": "Git execution settings: pushCurrent",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushUpstream",
-      "description": "Git execution and GitHub settings: pushUpstream",
+      "description": "Git execution settings: pushUpstream",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushMatching",
-      "description": "Git execution and GitHub settings: pushMatching",
+      "description": "Git execution settings: pushMatching",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushNothing",
-      "description": "Git execution and GitHub settings: pushNothing",
+      "description": "Git execution settings: pushNothing",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.submodulesOnDemand",
-      "description": "Git execution and GitHub settings: submodulesOnDemand",
+      "description": "Git execution settings: submodulesOnDemand",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsReachable",
-      "description": "Git execution and GitHub settings: tagsReachable",
+      "description": "Git execution settings: tagsReachable",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsAll",
-      "description": "Git execution and GitHub settings: tagsAll",
+      "description": "Git execution settings: tagsAll",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsNone",
-      "description": "Git execution and GitHub settings: tagsNone",
+      "description": "Git execution settings: tagsNone",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsPrune",
-      "description": "Git execution and GitHub settings: tagsPrune",
+      "description": "Git execution settings: tagsPrune",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsRemoteDependent",
-      "description": "Git execution and GitHub settings: tagsRemoteDependent",
+      "description": "Git execution settings: tagsRemoteDependent",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.tagsCustom",
-      "description": "Git execution and GitHub settings: tagsCustom",
+      "description": "Git execution settings: tagsCustom",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchPrune",
-      "description": "Git execution and GitHub settings: fetchPrune",
+      "description": "Git execution settings: fetchPrune",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchPruneHelp",
-      "description": "Git execution and GitHub settings: fetchPruneHelp",
+      "description": "Git execution settings: fetchPruneHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchPruneTags",
-      "description": "Git execution and GitHub settings: fetchPruneTags",
+      "description": "Git execution settings: fetchPruneTags",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchPruneTagsHelp",
-      "description": "Git execution and GitHub settings: fetchPruneTagsHelp",
+      "description": "Git execution settings: fetchPruneTagsHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchSubmodules",
-      "description": "Git execution and GitHub settings: fetchSubmodules",
+      "description": "Git execution settings: fetchSubmodules",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.fetchSubmodulesHelp",
-      "description": "Git execution and GitHub settings: fetchSubmodulesHelp",
+      "description": "Git execution settings: fetchSubmodulesHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullRebase",
-      "description": "Git execution and GitHub settings: pullRebase",
+      "description": "Git execution settings: pullRebase",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullRebaseHelp",
-      "description": "Git execution and GitHub settings: pullRebaseHelp",
+      "description": "Git execution settings: pullRebaseHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullFF",
-      "description": "Git execution and GitHub settings: pullFF",
+      "description": "Git execution settings: pullFF",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pullFFHelp",
-      "description": "Git execution and GitHub settings: pullFFHelp",
+      "description": "Git execution settings: pullFFHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushDefault",
-      "description": "Git execution and GitHub settings: pushDefault",
+      "description": "Git execution settings: pushDefault",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.pushDefaultHelp",
-      "description": "Git execution and GitHub settings: pushDefaultHelp",
+      "description": "Git execution settings: pushDefaultHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.credentialPath",
-      "description": "Git execution and GitHub settings: credentialPath",
+      "description": "Git execution settings: credentialPath",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.credentialPathHelp",
-      "description": "Git execution and GitHub settings: credentialPathHelp",
+      "description": "Git execution settings: credentialPathHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.lithePrune",
-      "description": "Git execution and GitHub settings: lithePrune",
+      "description": "Git execution settings: lithePrune",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.lithePruneHelp",
-      "description": "Git execution and GitHub settings: lithePruneHelp",
+      "description": "Git execution settings: lithePruneHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.litheSubmodules",
-      "description": "Git execution and GitHub settings: litheSubmodules",
+      "description": "Git execution settings: litheSubmodules",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.litheSubmodulesHelp",
-      "description": "Git execution and GitHub settings: litheSubmodulesHelp",
+      "description": "Git execution settings: litheSubmodulesHelp",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.litheTags",
-      "description": "Git execution and GitHub settings: litheTags",
+      "description": "Git execution settings: litheTags",
       "platforms": [
         "desktop"
       ]
     },
     {
       "id": "desktop.git.execution.litheTagsHelp",
-      "description": "Git execution and GitHub settings: litheTagsHelp",
+      "description": "Git execution settings: litheTagsHelp",
       "platforms": [
         "desktop"
       ]
@@ -450,12 +405,6 @@
   ],
   "locales": {
     "en-US": {
-      "desktop.github.pageTitle": "GitHub",
-      "desktop.github.settingsKeywords": "github account sign in login device code authentication",
-      "desktop.github.connectedBadge": "Connected",
-      "desktop.github.copyCode": "Copy Code",
-      "desktop.github.disconnected": "No GitHub account connected.",
-      "desktop.github.copyCodeFailed": "Could not copy the verification code: {reason}",
       "desktop.git.execution.title": "Execution Policy",
       "desktop.git.execution.help": "Read Git’s effective configuration and edit only the selected local or global source. Changes stay in the draft until you save or reset a row. Reset removes all occurrences of that key from the selected source; Git then resolves the remaining configuration. Lithe fetch preferences apply only to this repository and may override Git fetch behavior.",
       "desktop.git.execution.keywords": "execution policy fetch prune tags submodules pull rebase fast forward push credential configuration",
@@ -513,12 +462,6 @@
       "desktop.git.execution.litheTagsHelp": "lithe.fetch.tags applies to Lithe Fetch in this repository. Follow Git resolves remote tag options and refspecs; All fetches every tag; No tags disables automatic tag fetching; Prune also deletes local tags absent from the remote. Reset restores Follow Git. The effective status is resolved by Core."
     },
     "zh-CN": {
-      "desktop.github.pageTitle": "GitHub",
-      "desktop.github.settingsKeywords": "GitHub 账号 登录 验证 设备码 授权",
-      "desktop.github.connectedBadge": "已连接",
-      "desktop.github.copyCode": "复制验证码",
-      "desktop.github.disconnected": "尚未连接 GitHub 账号。",
-      "desktop.github.copyCodeFailed": "无法复制验证码：{reason}",
       "desktop.git.execution.title": "执行策略",
       "desktop.git.execution.help": "读取 Git 的实际配置，只编辑选中的仓库或全局来源。修改先保留为草稿，点击对应行的保存或恢复默认值后才写入。恢复默认值会移除所选来源中该项的全部配置，再由 Git 解析其余配置。Lithe 获取偏好仅用于当前仓库，可能覆盖 Git 的获取行为。",
       "desktop.git.execution.keywords": "执行策略 获取 清理 标签 子模块 拉取 变基 快进 推送 凭据 配置",

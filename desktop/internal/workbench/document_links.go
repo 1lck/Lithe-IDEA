@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"net/url"
 	"runtime"
 	"strings"
@@ -244,7 +245,8 @@ func linkModifierKey(key gfx.Key) bool {
 }
 
 // openDocumentLink follows one link: a file:// target opens in the editor, and http, https or mailto
-// go to the system. Any other scheme is not followed.
+// go to the system. Any other scheme is not followed. Core resolves a file target's path off the
+// window thread, because the host keeps no file URI rule of its own.
 func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 	target, err := url.Parse(link.Target)
 	if err != nil {
@@ -257,29 +259,31 @@ func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 			return
 		}
 		a.performed("editor.documentLink.open", surfaceButton)
-		sourceLanguageID := ""
-		if d != nil {
-			sourceLanguageID = d.languageID
-		}
-		a.openNavigationTargetWith(core.PluginSemanticLocation{
-			URI:      link.Target,
-			FilePath: fileURIPath(target),
-		}, sourceLanguageID, false)
+		sourceLanguageID := d.languageID
+		a.semantics.navGen++
+		gen := a.semantics.navGen
+		a.background(p, documentPathTimeout, func(ctx context.Context) func(*App) {
+			paths, err := a.documentPaths(ctx, []string{link.Target})
+			return func(a *App) {
+				if a.semantics.navGen != gen {
+					return
+				}
+				if err != nil {
+					a.backgroundFailed("document_link_open", err)
+					return
+				}
+				if len(paths) == 0 || paths[0] == "" {
+					return
+				}
+				a.openNavigationTargetWith(core.PluginSemanticLocation{URI: link.Target, FilePath: paths[0]}, sourceLanguageID, false)
+			}
+		})
 	case "http", "https", "mailto":
 		a.performed("editor.documentLink.open", surfaceButton)
 		if err := app.OpenURL(link.Target); err != nil {
 			a.notify(i18n.SharedFormat(a.language(), "desktop.editor.linkOpenFailed", map[string]string{"reason": err.Error()}))
 		}
 	}
-}
-
-// fileURIPath is the local path of a file URI. A Windows drive path keeps its drive letter.
-func fileURIPath(target *url.URL) string {
-	return fileURILocalPath(target, runtime.GOOS)
-}
-
-func fileURILocalPath(target *url.URL, goos string) string {
-	return pluginservice.FileURILocalPath(target, goos)
 }
 
 // Links from the language server. A server that declares documentLinks is asked for them when the

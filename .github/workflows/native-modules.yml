@@ -2,10 +2,10 @@ name: Native module packages
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['module/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/go.mod', 'desktop/go.sum', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
   push:
     branches: [main]
-    paths: ['module/**', '.github/workflows/native-modules.yml']
+    paths: ['module/**', 'desktop/go.mod', 'desktop/go.sum', 'desktop/internal/nativeplugin/**', '.github/workflows/native-modules.yml']
 permissions:
   contents: read
 jobs:
@@ -19,9 +19,8 @@ jobs:
           - { runner: ubuntu-24.04, target: linux-amd64, arch: x64 }
           - { runner: ubuntu-24.04-arm, target: linux-arm64, arch: arm64 }
           - { runner: windows-2025, target: windows-amd64, arch: x64 }
-          - { runner: windows-11-arm, target: windows-arm64, arch: arm64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,6 +35,13 @@ jobs:
         with:
           version: '0.17.1'
           use-cache: false
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: ${{ matrix.target == 'windows-amd64' && 'x86_64-pc-windows-gnu' || '' }}
+      - if: matrix.target == 'windows-amd64'
+        uses: ./.github/actions/setup-desktop-windows-build-tools
+        with:
+          nsis: 'false'
       - name: Build registered modules and run native probes
         shell: bash
         env:
@@ -45,19 +51,26 @@ jobs:
           [[ "$(go env GOHOSTOS | tr -d '\r')-$(go env GOHOSTARCH | tr -d '\r')" == "$TARGET" ]]
           export PYTHON=python3
           if [[ $TARGET == windows-* ]]; then export PYTHON=python; fi
-          "$PYTHON" - <<'PY'
-          import json, os, pathlib, subprocess
+          modules=$("$PYTHON" - <<'PY'
+          import json, os, pathlib
           root = pathlib.Path('module')
           catalog = json.loads((root / 'official-plugins.json').read_text())
           paths = {entry['localArchive'].split('/')[0] for entry in catalog['plugins']
-                   if entry.get('defaultBundled') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
+                   if (entry.get('defaultBundled') or entry.get('updateOnly'))
+                   and entry.get('localArchive') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
           if not paths:
               raise SystemExit('No modules registered for this target')
           for name in sorted(paths):
               if not name or name in ('.', '..') or not all(c.isalnum() or c in '-_.' for c in name):
                   raise SystemExit('Invalid module directory')
-              subprocess.run(['bash', 'scripts/build/ci.sh'], cwd=root / name, check=True)
+              print(name)
           PY
+          )
+          while IFS= read -r name; do
+            name="${name%$'\r'}"
+            [[ -n "$name" ]] || continue
+            (cd "module/$name" && "$BASH" scripts/build/ci.sh)
+          done <<< "$modules"
       - uses: actions/upload-artifact@v7
         with:
           name: unsigned-modules-${{ matrix.target }}

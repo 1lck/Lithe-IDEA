@@ -47,13 +47,13 @@ pub fn writeFrame(header: Str, body: Str) !void {
     }
 }
 
-pub fn waitReadable(comptime capacity: usize, files: []const ?File, ready: []bool) !void {
+pub fn waitReadable(comptime capacity: usize, files: []const ?File, ready: []bool, timeout: ?i32) !void {
     var fds: [capacity]c.pollfd = undefined;
     for (files, fds[0..files.len]) |file, *fd| {
         fd.* = .{ .fd = if (file) |f| f.handle else -1, .events = c.POLL.IN, .revents = 0 };
     }
     // Check for a dead leader even if a helper still holds its stdout open.
-    _ = try std.posix.poll(fds[0..files.len], if (files.len == 1) -1 else 10);
+    _ = try std.posix.poll(fds[0..files.len], if (files.len == 1) timeout orelse -1 else @min(timeout orelse 10, 10));
     for (fds[0..files.len], ready) |fd, *r| r.* = fd.revents != 0;
 }
 

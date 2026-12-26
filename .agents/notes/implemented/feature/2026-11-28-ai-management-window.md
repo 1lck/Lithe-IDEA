@@ -369,6 +369,24 @@ Core 的调用记录可以带 `purpose`：插件说明这次请求是做什么�
 
 **验证。** `usage_purpose_test.go` 的 `TestUsagePurposeFilterNarrowsTheOverviewAndTheRequests`（菜单选项来自按用途拆分的读取、筛选进入概览和请求页的查询、空用途照样传给 Core）和 `TestUsageSplitByPurpose`；`usage_overview_test.go` 的拆分、筛选和 `optionNames` 用例，`usage_pick_test.go` 的按用途点选，`usage_export_test.go` 的 `purpose` 列。截图场景 `lower-usage-by-purpose`、`usage-requests-purpose`、`usage-request-detail-purpose`（`TestVisualUsage`），截图在 `docs/assets/ai-window-usage-purpose/`。
 
+### 按 magpie 源码补齐的几处小差异（2026-12-25）
+
+2026-12-03 逐页对照之后，magpie 又改过这五个管理页。这次以它的源码（`26497672b`）为准重新核对，只补下面几处，没有新增 Core 方法。
+
+- **供应商页的页头固定。** 搜索、隐藏账号、“导入…”和“自定义供应商”在同一行，放在滚动区之外，列表再长也不用先滚动才能添加。没有任何供应商和已登录套餐、也没有搜索词时不显示页头，空状态里已有同样的两个按钮。
+- **供应商行。** 点行的名称区域就打开编辑（原来只有行尾箭头能点）；右键菜单是“编辑供应商”和“移除”，已关闭的供应商也有，移除仍先确认。密钥前面的图标是当前正在用它的 Agent，取自 `agentProviders.read` 的当前供应商，用 `currentGlobalID` 对应改过名的供应商。
+- **获取模型后说明变化。** 一行文字写供应商列出几个模型、比原列表新增和减少几个，或与上次相同；原来没有列表时只写数量。
+- **Hooks 按运行时机分组。** 顺序是会话开始、提交提示词、工具运行前、工具运行后、答完一轮，然后是各 CLI 自有的事件。组内保持 Core 给的顺序，所以排序选项在组内生效。只有一种事件时不分组。分组后行内不重复事件名，没有名称的 Hook 用命令作标题。全选和批量操作的顺序与显示一致，因为分组顺序在 `shownHooks` 里定。
+- **指令集在行上删除。** 删除按钮悬停时出现在箭头前，点击后在原位确认；编辑区里原来的删除按钮去掉，只留一处。删除仍只改草稿，保存后才写入。
+- **命中率过低标红。** 按模型或供应商拆分时，至少 5 个请求且命中率低于 50% 的一行标红。按 Agent、用途拆分不标：它们混着多个供应商。
+- **会话详情加“工具调用”总数。** 只有总数，没有按工具名的明细：Core 不提供。
+- **用量卡片不再留大片空白。** 最低高度由 164 改为 96，同一行仍按最高的一张对齐。
+
+- **MCP 服务器“全部检查”。** 资源库里多于一个服务器时，标题栏有“全部检查”。它按资源库的顺序逐个检查，前一个结束才开始下一个，不会同时启动多个服务器进程；一个失败不影响后面的。它检查整个资源库，不受筛选影响，包括已停用和没给任何 Agent 的。缺少变量值的、期间被删掉的，以及轮到时正在单独检查的会跳过。运行中按钮显示“检查中…”并停用；关闭窗口就停止。
+- **检查结果留在行上。** 每行名称后有一个标签：检查中、N 个工具、启动失败、连接失败、超时、未检查或检查失败，悬停显示完整原因。远程地址和本机 https Core 不连接，标为“未检查”，不算失败。单独检查的结果也写到行上，关掉对话框后仍在。结果只在内存里，不含工具列表和标准错误，要看这些就点行尾的检查按钮重新检查。命令、参数、地址、变量、请求头或超时变了，或在对话框里保存过这个服务器，旧结果就不再显示：读取资源库拿不到变量的值，看不出值有没有变，所以保存一律作废。
+
+没做：网关、路由、订阅池、多密钥轮换、市场和同步仍不在范围内。
+
 ### 恢复会话先显示旧消息，再接收新轮次
 
 工作台恢复前先同步该 Agent 的记录，固定已读取的字节数和文件版本（generation），读取末尾一页，再把原会话 ID 交给 CLI。同一 Agent 的同一会话正在运行时，再次点击继续会选中它，不启动第二个进程；恢复时打开 Agent 工具窗口，跨项目恢复到另一个标签页也一样。
@@ -464,7 +482,7 @@ Core 的调用记录可以带 `purpose`：插件说明这次请求是做什么�
 - `desktop/internal/aiwindow/visual_library_test.go`（`-tags 'vivahead lithevisual'`）：服务器页（含悬停展开）、添加服务器对话框、仅在 Agent 中（含展开各 Agent 的副本）、多选操作栏、选中的仅在 Agent 中、作用 Agent 菜单、Skills、Hooks，测试生成浅色/深色、中英文共 36 张；提交在 `docs/assets/ai-window-library/` 的是每个场景的浅色中文和深色英文两张（18 张），改前对照（`before-` 开头）只留浅色中文；`TestEveryPagePaints` 新增 7 个场景（明暗各绘制一次）。
 - `desktop/internal/aiwindow/library_instructions_test.go`：每种文件状态给出的按钮（写入、覆盖、并入资源库各自出现的条件，`tooLarge`、`unreadable` 没有按钮，不跟随的 Agent 不给写入和覆盖）和状态标签；写入不先确认、不带 `replace`，覆盖先确认、确认后带 `replace: true`；一次保存之后，每个跟随资源库的 Agent 的结果（写入、跳过、失败及原因）列在页面上，用户可以关掉，失败写日志而不弹成故障；服务器页的保存回答里写失败的 Agent 同样列出并记日志；每组指令的开关和作用范围显示、开关只改草稿；并入的两种形式（新建一组用名字，接到已有一组只发 ID）与读回、本地检查、每个拒绝码有自己的文案并重读、`otherInstructions` 先问再带 `replace` 重发、没有可并入的内容时的提示；恢复回答 `unfollowed` 时的提示和资源库重读（草稿里别的修改保留）。`library_instructions_scenes_test.go` 是这些状态的场景表，`TestEveryPagePaints` 绘制它们，`visual_instructions_test.go`（`-tags 'vivahead lithevisual'`）生成截图，提交在 `docs/assets/ai-window-instructions/`（每个场景浅色中文和深色英文两张，`before-` 开头的是改前的指令页）。`desktop/internal/agents/library_test.go` 另覆盖 `on`、`agents` 的读写与线上格式、保存回答、恢复回答和并入请求的载荷。
 - `desktop/internal/aiwindow/shell_test.go`：窗口默认 212 宽、导航行高 30、行宽跟着侧栏走；拖动分隔条后页面让出相应的宽度，拖过头停在 168 和 320；分隔条是 8 宽的 slider 命中带；点收起按钮后分隔条和侧栏的行都不再声明、收起前后按钮在同一个位置、再点回到收起前的宽度，快捷键同样；主键加 S（资源库的保存）不会收起侧栏；关闭再打开恢复宽度和收起状态（收起时关闭也保留宽度）；默认宽度不写入文件、拖过的宽度写入；文件里没有记录、过窄、负数、过宽、极大、NaN 和无穷的宽度分别落到默认、最小、最小、最大、最大、默认、默认；`TestShellPaintsInEveryState` 在明暗两套配色下绘制默认、最窄、最宽和收起四种状态（带 `-tags dev` 的属性检查）。`layout_memory_test.go` 沿用同一个 `restore` 入口。
-- `desktop/internal/workbench/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
+- `desktop/internal/agentchat/agents_resume_test.go` 验证恢复显示旧问答和标题、新提示仍发送到原会话、不会接受历史提示、重复恢复复用运行中的会话、失败后重试。`agents_record_test.go` 覆盖会话按对话行显示（工具调用与结果合并）、上滑到顶自动读更早一页并保持原首行、没有加载按钮、命中按文件版本打开、相对链接按会话目录解析，以及文件变化后刷新。`internal/agents/recorded_test.go` 覆盖记录折叠、前插去重和丢弃记录。`ai_window_test.go` 验证跨项目恢复打开 Agent 工具窗口。`agents_visual_test.go` 包含合成 Agent 的 `chat-resumed` 和 `record` 场景。
 
 - `desktop/internal/aiwindow/agents_arrange_test.go`：没动过的排列不写盘；顺序里点名的 Agent 排前面、没点名的按目录顺序；上移下移跨过隐藏的 Agent、重新显示回到原位；目录里没有的 Agent 的键保留；隐藏与显示按实际改动数计数；读入时去重、去空键并限制数量。`agents_test.go`：字段按插件声明的操作和 Core 的取值决定画什么（没有可选值的字段不画控件）；行内修改走供应商页同一条路径（忙碌键、记录的操作 ID、非法值就地提示、被 Core 拒绝时显示错误码、不留状态）；输入模型后回车写入；菜单项的可用性（宿主命令有无、文件回退、未授权置灰）；排列经布局文件往返且不向 Core 发请求；管理模式的勾选、全选、批量隐藏与显示；点一行展开详情；“更新 CLI”按钮调用宿主；菜单动作；显示文件失败时记日志并弹提示；没有 Agent 时的引导卡片与“打开插件市场”；`TestRowsAreNarrowAndTheirFieldsLineUp` 核对四个 Agent 的行高不超过 60、各行字段的起点相同；`TestRowHoldsOnlyTheSummaryAndTheDetailsHoldTheRest` 核对行里只有状态与 CLI 版本、其余内容在详情里；`TestDetailsButtonOpensTheDetailsWithTheBackupLine` 核对备份行只在详情里；`TestCardFootFoldsTheHiddenAgents` 与 `TestManageModeOrdersTheAgents` 核对卡片底部的折叠和管理模式里的排序；`TestAgentsPagePaintsInEveryState` 在中英文、明暗配色下绘制 15 种状态（带 `-tags dev` 的属性检查）。`desktop/internal/workbench/ai_window_agents_test.go`：窗口的终端与更新命令调用宿主已有的 `openAgentTerminal`、`updateAgent`；没有项目标签页或 Agent 不存在时拒绝并提示；在当前显示的标签页里执行。`visual_agents_test.go`（需要 `-tags 'vivahead lithevisual'` 和 `LITHE_VISUAL_OUTPUT_DIR`）生成 Agent 页的截图，提交在 `docs/assets/ai-window-agents/`（含改前对照 `before-agents-*`，浅色深色、中英文）。
 - `desktop/internal/agents/models_test.go`：用 Core 契约 fixture（`fixtures/agents/model-catalog.json`，经 `contractfixture.Path` 读取）解出每个 Agent 的模型清单、强度、速度和当前值；Core 的拒绝码对得上要修改的字段；`ShowModels` 只发 Core 接受的字段。`desktop/internal/aiwindow/agents_models_test.go`：没有清单时模型保持输入框且没有强度、速度字段；强度和速度只在插件声明了修改操作时有控件；清单按供应商分组、搜索、隐藏的当前模型仍列出并带标记、当前模型不在清单里时单列；换模型时只在这一类修改操作已声明、新模型列出了这一类取值、当前值不来自默认层和环境变量、新模型给了默认值时才带默认值，否则不带；强度与速度的修改各发一次；四个新错误码在中英文里各有说明；显示与隐藏经 Core、全部显示一次提交；选择器打开后列出显示中的模型，选一个发出带默认值的 `setModel`；强度菜单只列当前模型支持的取值；管理对话框的开关和“全部显示”、被拒绝时在对话框里显示；插件两次报告同一个模型 ID 时两行都列出且不 panic（`-tags dev`）。`agents_models_scenes_test.go` 是 12 个场景（行、固定选项、选择器、搜索、无匹配、隐藏的当前模型、强度与速度菜单、对话框、对话框中的拒绝、页面上的拒绝、详情），登记在 `pageScenarios()`，`TestEveryPagePaints` 在明暗两套配色下绘制。`visual_models_test.go`（`-tags 'vivahead lithevisual'`）生成浅色中文和深色英文各一张、再加 900 宽下的三张窄窗口截图，提交在 `docs/assets/ai-window-models/`，`before-` 开头是改前。
@@ -480,4 +498,4 @@ scripts/desktop/desktop-go.sh test ./internal/settingswindow ./internal/commandi
 
 ## 适用范围
 
-`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/workbench/ai_window_cli.go`、`desktop/internal/commandinstall/`、`desktop/internal/agents/versions.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/workbench/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。
+`desktop/internal/aiwindow/`、`desktop/internal/workbench/ai_window.go`、`desktop/internal/workbench/ai_window_agents.go`、`desktop/internal/workbench/ai_window_cli.go`、`desktop/internal/commandinstall/`、`desktop/internal/agents/versions.go`、`desktop/internal/agents/library.go`、`desktop/internal/agents/providers.go`、`desktop/internal/agents/calls.go`，以及 `desktop/internal/agentchat/agents.go` 里的资源库目录配置。以后的额度页也放进这个窗口，数据同样只经 Core。

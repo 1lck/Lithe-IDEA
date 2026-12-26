@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"golang.org/x/sys/windows"
 )
 
@@ -125,13 +124,9 @@ func TestBundledConPTYDeliversColorQueriesAndKeepsSyncBlocksAtomic(t *testing.T)
 	}
 	// Wide enough that the child's reply line is never wrapped.
 	shell, wakes := startWindows(t, Config{Cols: 200, Rows: 30, Env: []string{"LITHE_CONPTY_PROBE_CHILD=1"}})
-	screen := term.New(200, 30, 0)
-	screen.SetDefaultColors([3]uint8{0xaa, 0xbb, 0xcc}, [3]uint8{1, 2, 3})
+	// Probe only the transport. Reply to the child's two exact byte strings,
+	// even when a query was split between reads.
 	replies := 0
-	screen.SetReply(func(reply []byte) {
-		replies++
-		shell.Write(append([]byte(nil), reply...))
-	})
 
 	// The shell prints the expanded marker after the child has ended, so everything the
 	// console paints for the child, a repaint after the synchronized update included, comes
@@ -146,7 +141,12 @@ func TestBundledConPTYDeliversColorQueriesAndKeepsSyncBlocksAtomic(t *testing.T)
 	for !bytes.Contains(raw, []byte("LITHE-CONPTY-Windows_NT-DONE")) {
 		if chunk := shell.Drain(nil); len(chunk) > 0 {
 			raw = append(raw, chunk...)
-			screen.Write(chunk)
+			for replies < 2 && bytes.Contains(raw, []byte([]string{"\x1b]10;?\x1b\\", "\x1b]11;?\x1b\\"}[replies])) {
+				if !shell.Write([]byte([]string{"\x1b]10;rgb:aaaa/bbbb/cccc\x1b\\", "\x1b]11;rgb:0101/0202/0303\x1b\\"}[replies])) {
+					t.Fatal("refused probe response")
+				}
+				replies++
+			}
 			continue
 		}
 		select {
@@ -217,7 +217,6 @@ func TestBundledConPTYForwardsMouseReporting(t *testing.T) {
 		t.Fatal(err)
 	}
 	shell, wakes := startWindows(t, Config{Cols: 100, Rows: 30, Env: []string{"LITHE_CONPTY_MOUSE_CHILD=1"}})
-	screen := term.New(100, 30, 0)
 
 	command := windows.ComposeCommandLine([]string{executable, "-test.run=^TestBundledConPTYProbeMouseChild$"})
 	if !shell.Write([]byte(command + "\r")) {
@@ -228,7 +227,6 @@ func TestBundledConPTYForwardsMouseReporting(t *testing.T) {
 	for !bytes.Contains(raw, []byte("LITHE-CONPTY-MOUSE")) {
 		if chunk := shell.Drain(nil); len(chunk) > 0 {
 			raw = append(raw, chunk...)
-			screen.Write(chunk)
 			continue
 		}
 		select {
@@ -241,9 +239,6 @@ func TestBundledConPTYForwardsMouseReporting(t *testing.T) {
 		if !bytes.Contains(raw, []byte(sequence)) {
 			t.Errorf("ConPTY swallowed %q", sequence)
 		}
-	}
-	if modes := screen.Modes(); modes.Mouse != term.MouseDrag || modes.MouseEncoding != term.MouseEncodingSGR {
-		t.Errorf("the terminal learned mouse=%v encoding=%v", modes.Mouse, modes.MouseEncoding)
 	}
 }
 

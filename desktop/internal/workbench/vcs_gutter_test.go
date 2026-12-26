@@ -503,15 +503,15 @@ func TestVcsGutterLazyBackgroundTabSafeModeErrorAndCleanSync(t *testing.T) {
 }
 
 type vcsGutterControlledKernel struct {
-	*testKernel
+	*realGitStatusKernel
 	mu             sync.Mutex
 	gitDiffFn      func(context.Context, core.GitDiffRequest) ([]core.GitDiffFile, error)
 	vcsOwnerOfFn   func(context.Context, []string, []string, []string) ([]core.VcsFileOwner, error)
 	compareTextsFn func(context.Context, string, string) (core.GitDiffFile, error)
 }
 
-func (k *vcsGutterControlledKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.testKernel.Client.GitStatus(ctx, root)
+func newVcsGutterControlledKernel() *vcsGutterControlledKernel {
+	return &vcsGutterControlledKernel{realGitStatusKernel: newRealGitStatusKernel()}
 }
 
 func (k *vcsGutterControlledKernel) GitDiff(ctx context.Context, req core.GitDiffRequest) ([]core.GitDiffFile, error) {
@@ -551,7 +551,7 @@ func TestVcsGutterCancelsInFlightGitDiffWithoutMarkersOrErrorLog(t *testing.T) {
 	}
 	file := filepath.Join(dir, "changed.txt")
 	logger := &treeRecordingLog{}
-	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := newVcsGutterControlledKernel()
 	h := newHarness(t, kernel)
 	h.app.logSink = logger
 	h.open(dir)
@@ -658,7 +658,7 @@ func TestVcsGutterLogsDeadlineExceededAndIgnoresCancel(t *testing.T) {
 
 	logger := &treeRecordingLog{}
 	h.app.logSink = logger
-	kernel := &vcsGutterControlledKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := newVcsGutterControlledKernel()
 	h.app.kernel = kernel
 
 	// 1. VcsOwnerOf timeout (context.DeadlineExceeded) must be logged as vcs_owner_of failure.

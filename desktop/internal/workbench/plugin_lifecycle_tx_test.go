@@ -127,27 +127,27 @@ func (k *controllableStopBackendKernel) StartPluginLanguageServer(ctx context.Co
 	return k.StartPluginBackend(ctx, request)
 }
 
-func (k *controllableStopBackendKernel) StopPluginBackend(ctx context.Context, sessionID string) error {
+func (k *controllableStopBackendKernel) StopPluginBackend(ctx context.Context, sessionID string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.stopCalls.Add(1)
 	if k.stopGate.Load() {
 		k.once.Do(func() { close(k.entered) })
 		select {
 		case <-k.release:
 		case <-ctx.Done():
-			return ctx.Err()
+			return core.PluginBackendStopReceipt{}, ctx.Err()
 		}
 	}
 	if k.stopFail.Load() {
-		return k.stopErr
+		return core.PluginBackendStopReceipt{State: "failed", Disposable: true}, k.stopErr
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *controllableStopBackendKernel) DestroyPluginBackend(_ context.Context, _ string) error {
+func (k *controllableStopBackendKernel) DestroyPluginBackend(_ context.Context, _ string) (core.PluginBackendDestroyReceipt, error) {
 	if k.stopFail.Load() {
-		return k.stopErr
+		return core.PluginBackendDestroyReceipt{}, k.stopErr
 	}
-	return nil
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func (k *controllableStopBackendKernel) WaitBackendEvents(ctx context.Context, sessionID string, _ int) ([]core.BackendEvent, error) {
@@ -504,8 +504,9 @@ func TestWorkbenchPluginLifecycleDuplicateUninstallAndRetryAfterFailure(t *testi
 
 	// Start a build provider so StopPluginBackend is invoked on uninstall.
 	var client *buildprovider.Client
+	appKernel := h.app.kernel
 	h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		started, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+		started, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -597,8 +598,9 @@ func TestWorkbenchPluginLifecycleDifferentPluginsRunInParallelAcrossTabs(t *test
 	}
 	h.open(proj)
 
+	appKernel := h.app.kernel
 	h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		_, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+		_, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      alpha, Version: "1.0.0", PackageDirectory: dirAlpha, Manifest: json.RawMessage(providerTestsManifest),
 		})
@@ -652,8 +654,15 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
 	t.Cleanup(unlock)
-	h.app.refreshPluginState()
+	// The initial preferences scan can supersede an in-flight listing.
+	// Finish it before gating the selection made by describeDisplacement.
 	h.settle()
+	h.app.refreshPluginState()
+	h.await("initial plugin selection", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[light].Enabled && (*states)[full].Installed && !(*states)[full].Enabled
+	})
+	initial := h.app.pluginState.Load()
 
 	// Tab 1 enables full (displaces light), pausing right after EnableWithTicket
 	// while describing the displacement.
@@ -666,7 +675,8 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	h.app.setPluginEnabled(light, true)
 	awaitStateWithin(t, h, 10*time.Second, "light re-enabled over full", func() bool {
 		states := h.app.pluginState.Load()
-		return states != nil && (*states)[light].Enabled && !(*states)[full].Enabled
+		// The final selection matches the initial one. Require a new publication.
+		return states != nil && states != initial && (*states)[light].Enabled && !(*states)[full].Enabled
 	})
 
 	// Release full's stale UI callback and verify it neither re-opens full nor suppresses light.
@@ -737,8 +747,9 @@ func TestWorkbenchPluginLifecycleIndependentNativeWindowDetachesAndRefreshes(t *
 
 	var clientHidden, clientB *buildprovider.Client
 	startIn := func(h *harness, dst **buildprovider.Client) {
+		appKernel := h.app.kernel
 		h.app.background(h.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-			started, err := h.app.buildProvider(ctx, h.app.project, buildInstance{
+			started, err := h.app.buildProvider(ctx, appKernel, h.app.project, buildInstance{
 				BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 				PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 			})
@@ -801,7 +812,10 @@ func TestWorkbenchPluginLifecyclePeerWindowClosureUnblocksDetach(t *testing.T) {
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
 	winA.app.refreshPluginState()
-	winA.settle()
+	winA.await("plugin installed in window A", func() bool {
+		states := winA.app.pluginState.Load()
+		return states != nil && (*states)[id].Installed
+	})
 
 	// Start uninstall from Window A while Window B never pumps, then close Window B's
 	// subscription so Window A's detach unblocks via sub.done instead of hanging.
@@ -842,8 +856,9 @@ func TestWorkbenchPluginLifecycleSymlinkPeerWindowDetachesAndRefreshes(t *testin
 	winB.open(projB)
 
 	var clientB *buildprovider.Client
+	winBKernel := winB.app.kernel
 	winB.app.background(winB.app.project, 30*time.Second, func(ctx context.Context) func(*App) {
-		started, err := winB.app.buildProvider(ctx, winB.app.project, buildInstance{
+		started, err := winB.app.buildProvider(ctx, winBKernel, winB.app.project, buildInstance{
 			BuildInstance: core.BuildInstance{BuildSystemID: "fixture-provider-tests"},
 			PluginID:      id, Version: "1.0.0", PackageDirectory: dir, Manifest: json.RawMessage(providerTestsManifest),
 		})

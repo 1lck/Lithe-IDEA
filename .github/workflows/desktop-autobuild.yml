@@ -16,6 +16,10 @@ on:
         required: true
         type: string
         default: main
+      viva_revision:
+        description: "Lithe-viva commit to ship, or \"pinned\" for the one desktop/go.mod pins; empty follows the latest main"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -48,6 +52,7 @@ jobs:
       build: ${{ steps.identity.outputs.build }}
       timestamp: ${{ steps.identity.outputs.timestamp }}
       skip: ${{ steps.identity.outputs.skip }}
+      viva: ${{ steps.viva.outputs.revision }}
 
     steps:
       # Generate the matrix from the workflow's own commit so manual runs targeting an older
@@ -110,6 +115,24 @@ jobs:
             printf 'timestamp=%s\n' "$timestamp"
             printf 'skip=%s\n' "$skip"
           } >> "$GITHUB_OUTPUT"
+
+      # Every later job ships the commit resolved here, so a push to Lithe-viva during the run cannot
+      # mix two Viva versions.
+      - name: Set up Go
+        if: steps.identity.outputs.skip != 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Follow the latest Viva
+        id: viva
+        if: steps.identity.outputs.skip != 'true'
+        env:
+          LITHE_VIVA_REVISION: ${{ inputs.viva_revision || vars.LITHE_VIVA_REVISION }}
+        run: |
+          revision="$(./scripts/desktop/follow-viva.sh)"
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
       - name: Wait for active Desktop Release
         if: steps.identity.outputs.skip != 'true'
@@ -218,7 +241,7 @@ jobs:
     name: Package ${{ matrix.os }} ${{ matrix.arch }}
     needs: [prepare, remote-server, windows-core]
     if: needs.prepare.outputs.skip != 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.os == 'darwin' && matrix.arch == 'amd64' && 'macos-15-intel' || matrix.runner }}
     timeout-minutes: 60
     defaults:
       run:
@@ -227,7 +250,6 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
-      LITHE_PLUGIN_PUBLISHER_KEYS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
       # The Core revision the remote server workflow resolved and built the server from. This job
       # builds its Core from the same commit and package-desktop.sh checks the embedded server
       # against it, so the server and the client it ships in carry one Core revision.
@@ -238,25 +260,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-
-      - name: Validate optional distribution revision
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        env:
-          REVISION: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ && -n "$LITHE_PLUGIN_PUBLISHER_KEYS" ]]'
-
-      - name: Check out the pinned distribution inputs
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.LITHE_DISTRIBUTION_REPOSITORY }}
-          ref: ${{ vars.LITHE_DISTRIBUTION_REVISION }}
-          path: .artifacts/distribution
-          persist-credentials: false
-
-      - name: Use signed inputs with the in-tree module catalog
-        if: vars.LITHE_DISTRIBUTION_REPOSITORY != ''
-        run: echo 'LITHE_OFFICIAL_PLUGIN_ROOT=.artifacts/distribution' >> "$GITHUB_ENV"
+          fetch-depth: 0
 
       # package-desktop.sh checks the builds remote-server tested against the core this package
       # links and embeds them, instead of building the server again on this runner.
@@ -368,6 +372,28 @@ jobs:
             .artifacts/desktop/lithe-core-rust
           key: ${{ steps.core-build.outputs.cache-primary-key }}
 
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: '0.17.1'
+          use-cache: false
+      - name: Build and sign this preview's bundled modules locally
+        env:
+          TARGET: ${{ matrix.os }}-${{ matrix.arch }}
+        run: |
+          if command -v cygpath >/dev/null 2>&1; then
+            export BASH_EXE="$(cygpath -w "$BASH")"
+          else
+            export BASH_EXE="$BASH"
+          fi
+          node scripts/ci/desktop-autobuild/preview-modules.mjs "$TARGET"
+
+      # The bundled modules above build against the pinned Viva; follow-viva.sh accepts only a commit
+      # with the same native header.
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
+
       # Each platform receives only its own signing secrets.
       - name: Package
         env:
@@ -430,13 +456,11 @@ jobs:
           go-version-file: desktop/go.mod
           cache-dependency-path: desktop/go.sum
 
-      - name: Verify the source and publisher pin the same Viva fork
-        run: |
-          git show "$SOURCE_SHA:desktop/go.mod" > "$RUNNER_TEMP/autobuild-source.mod"
-          pin() { awk '/^replace github.com\/vivaui\/viva => github.com\/Lithe-IDEA\/(Lithe-)?viva / { print $5 }' "$1"; }
-          source_pin="$(pin "$RUNNER_TEMP/autobuild-source.mod")"
-          [[ -n "$source_pin" && "$source_pin" == "$(pin desktop/go.mod)" ]]
-          echo "Lithe-IDEA/Lithe-viva $source_pin" >> "$GITHUB_STEP_SUMMARY"
+      # The feed is signed by the Viva tool of the commit the packages link.
+      - name: Use the Viva this run resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ needs.prepare.outputs.viva }}
+        run: ./scripts/desktop/follow-viva.sh > /dev/null
 
       - name: Download the packages
         uses: actions/download-artifact@v8

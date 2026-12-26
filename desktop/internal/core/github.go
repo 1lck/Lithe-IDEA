@@ -15,28 +15,10 @@ type GitHubRepo struct {
 	Name  string `json:"name"`
 }
 
-// GitHubRequest is the typed input of github.requestPlan. Only the fields an operation needs are
-// set; an absent one is left out.
+// GitHubRequest holds the marketplace inputs for listReleases and latestCommit.
 type GitHubRequest struct {
-	Operation   string      `json:"operation"`
-	Repository  *GitHubRepo `json:"repository,omitempty"`
-	PullNumber  uint64      `json:"pullNumber,omitempty"`
-	Page        int         `json:"page,omitempty"`
-	PerPage     int         `json:"perPage,omitempty"`
-	ClientID    string      `json:"clientId,omitempty"`
-	DeviceCode  string      `json:"deviceCode,omitempty"`
-	Title       *string     `json:"title,omitempty"`
-	Body        *string     `json:"body,omitempty"`
-	Head        string      `json:"head,omitempty"`
-	Base        string      `json:"base,omitempty"`
-	Draft       *bool       `json:"draft,omitempty"`
-	State       string      `json:"state,omitempty"`
-	Event       string      `json:"event,omitempty"`
-	MergeMethod string      `json:"mergeMethod,omitempty"`
-	Labels      []string    `json:"labels,omitempty"`
-	Assignees   []string    `json:"assignees,omitempty"`
-	// Commit is the commit a check read names, as a hexadecimal SHA of at least four digits.
-	Commit string `json:"commit,omitempty"`
+	Operation  string      `json:"operation"`
+	Repository *GitHubRepo `json:"repository,omitempty"`
 	// Ref is the branch, tag or HEAD whose newest commit latestCommit looks up.
 	Ref string `json:"ref,omitempty"`
 	// TagPrefix makes listReleases keep only the releases tagged this prefix followed by
@@ -46,7 +28,7 @@ type GitHubRequest struct {
 }
 
 // GitHubPlan is the HTTP request Core planned: the host it goes to, the method, the path and the
-// query on that host, the JSON body, and whether the host attaches the account's token.
+// query on that host, the JSON body, and whether authentication is required.
 type GitHubPlan struct {
 	Host                   string            `json:"host"`
 	Method                 string            `json:"method"`
@@ -90,30 +72,4 @@ func (c *Client) GitHubParseRemote(ctx context.Context, remoteURL string) (GitHu
 		return GitHubRepo{}, err
 	}
 	return repo, nil
-}
-
-// DeviceTransitionRequest is one observation of the device flow.
-type DeviceTransitionRequest struct {
-	Event               string  `json:"event"`
-	ExpiresIn           uint64  `json:"expiresIn"`
-	Interval            uint64  `json:"interval"`
-	ElapsedMilliseconds uint64  `json:"elapsedMilliseconds"`
-	SuggestedInterval   *uint64 `json:"suggestedInterval,omitempty"`
-}
-
-// DeviceTransition is the next step of the device flow: wait, poll, authorize, expired, denied or
-// failed, with the interval and the monotonic delay of a wait.
-type DeviceTransition struct {
-	Action           string `json:"action"`
-	IntervalSeconds  uint64 `json:"intervalSeconds"`
-	WaitMilliseconds uint64 `json:"waitMilliseconds"`
-}
-
-// GitHubDeviceTransition asks Core what the device flow does next.
-func (c *Client) GitHubDeviceTransition(ctx context.Context, request DeviceTransitionRequest) (DeviceTransition, error) {
-	var transition DeviceTransition
-	if err := c.Execute(ctx, "github.deviceAuthorizationTransition", request, &transition); err != nil {
-		return DeviceTransition{}, err
-	}
-	return transition, nil
 }

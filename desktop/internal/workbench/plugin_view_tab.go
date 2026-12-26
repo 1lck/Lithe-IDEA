@@ -17,6 +17,9 @@ import (
 // and budgets, in a showing of its own, so the plugin sees a second instance. Core checks that
 // the view is one the plugin's manifest declares before the request reaches the host.
 //
+// A view the plugin draws in its own process (plugin_process_view.go) can have several tabs, one
+// for each key the plugin names, such as a conversation or a table.
+//
 // A tab lives while it is open: the view it opened stays open while the user looks at another
 // tab, and ends when the tab closes, the project closes, or the plugin's declaration of the
 // window is gone or changed (setPluginTools). Opening a view that is already open selects its
@@ -30,15 +33,28 @@ const pluginViewMemberPrefix = "plugin-view:"
 type pluginViewTab struct {
 	id int
 	// pluginID and viewID are the plugin and the `ui.toolWindows` entry the tab shows, which
-	// the tab is found by when the plugin opens it again.
-	pluginID, viewID string
+	// the tab is found by when the plugin opens it again, with key.
+	pluginID, viewID, key string
 	// window is the window as the plugin declared it when the tab opened: its view function,
 	// native view, package and manifest, and its own title.
 	window pluginservice.ToolWindow
 	// title is the name of the tab: the title the plugin asked for, or the window's own.
 	title string
-	// view is the tab's showing of the window's body; nil until the tab is first painted.
-	view *pluginViewState
+	badge *pluginservice.ViewBadge
+	// view is the tab's showing of the window's body; nil until the tab is first painted. process is
+	// the showing of a view the plugin draws in its own process.
+	view    *pluginViewState
+	process *processViewState
+}
+
+// label is the name the tab shows: the title the plugin's own window has, if any.
+func (tab *pluginViewTab) label() string {
+	if tab.process != nil {
+		if title := tab.process.body.Title(); title != "" {
+			return title
+		}
+	}
+	return tab.title
 }
 
 // pluginViewTabSet are the plugin view tabs of one project, in the order they opened.
@@ -94,14 +110,19 @@ func (a *App) pluginToolWindow(pluginID, viewID string) *pluginservice.ToolWindo
 
 // openPluginViewTab opens the view the request names in an editor tab and selects it, or
 // selects the tab that already shows it. The window has to be one the enabled plugins declare
-// with a view or a native view: a text or web window has nothing the tab could draw.
+// with a view, a native view or a process view: a text or web window has nothing the tab could
+// draw.
 func (a *App) openPluginViewTab(p *project, request pluginservice.PluginViewRequest) error {
 	window := a.pluginToolWindow(request.PluginID, request.ViewID)
 	if window == nil {
 		return hostError(pluginservice.CodeNotFound, "The plugin does not declare that view.")
 	}
-	if window.View == "" && window.NativeView == nil {
+	if window.View == "" && window.NativeView == nil && window.ProcessView == nil {
 		return hostError(pluginservice.CodeUnsupportedOption, "The view cannot be shown in an editor tab.")
+	}
+	if window.ProcessView != nil && p.remote != nil {
+		// As its tool window: the plugin's process works on this computer (toolBody).
+		return hostError(pluginservice.CodeUnavailable, "The view does not work in a remote workspace yet.")
 	}
 	title := request.Title
 	if title == "" {
@@ -110,8 +131,11 @@ func (a *App) openPluginViewTab(p *project, request pluginservice.PluginViewRequ
 	for _, tab := range p.pluginViewTabs.list {
 		// Native documents have separate presentation state per visible title.
 		// Declarative views retain their single instance and can be renamed.
-		if tab.pluginID == request.PluginID && tab.viewID == request.ViewID && (window.NativeView == nil || tab.title == title) {
-			tab.title = title
+		// A view with a process of its own has a tab for each key, which only a title renames.
+		if tab.pluginID == request.PluginID && tab.viewID == request.ViewID && tab.key == request.Key && (window.NativeView == nil || tab.title == title) {
+			if window.ProcessView == nil || request.Title != "" {
+				tab.title = title
+			}
 			a.selectPluginViewTab(p, tab.id)
 			return nil
 		}
@@ -121,7 +145,7 @@ func (a *App) openPluginViewTab(p *project, request pluginservice.PluginViewRequ
 	if _, ok := a.placeEditorMember(p, pluginViewMember(id)); !ok {
 		return hostError(pluginservice.CodeLimitExceeded, "The view tab could not be opened.")
 	}
-	tab := &pluginViewTab{id: id, pluginID: request.PluginID, viewID: request.ViewID, window: *window, title: title}
+	tab := &pluginViewTab{id: id, pluginID: request.PluginID, viewID: request.ViewID, key: request.Key, window: *window, title: title}
 	set.next, set.list = id, append(set.list, tab)
 	a.selectPluginViewTab(p, id)
 	return nil
@@ -138,6 +162,15 @@ func (a *App) selectPluginViewTab(p *project, id int) {
 		return
 	}
 	p.docs.group, a.focus = g.ID, focusTarget{}
+	p.pluginViewTabs.find(id).takeKeyboard()
+}
+
+// takeKeyboard gives the keyboard to what the plugin's process draws in the tab. A native view and
+// a declarative one take it with the user's click.
+func (tab *pluginViewTab) takeKeyboard() {
+	if tab != nil && tab.process != nil {
+		tab.process.body.Focus()
+	}
 }
 
 // closePluginViewTab closes the tab and ends its showing, which sends the view its closing
@@ -150,6 +183,8 @@ func (a *App) closePluginViewTab(p *project, tab *pluginViewTab) {
 		}
 		a.focusSelected(p, group)
 	}
+	tab.badge.Forget()
+	tab.badge = nil
 	tab.end()
 	p.pluginViewTabs.remove(tab)
 }
@@ -160,12 +195,20 @@ func (tab *pluginViewTab) end() {
 		tab.view.close()
 		tab.view = nil
 	}
+	if tab.process != nil {
+		tab.process.close()
+		tab.process = nil
+	}
 }
 
 // pluginViewTabBody declares the body of a plugin view tab: the window's view, opened in the
 // tab's own showing the first time the tab paints and made anew when the interface language
 // changed under it.
 func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
+	if tab.window.ProcessView != nil {
+		a.processViewTabBody(p, tab)
+		return
+	}
 	if tab.view != nil && !sameView(tab.view, &tab.window, a.language()) {
 		tab.end()
 	}
@@ -176,6 +219,27 @@ func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
 	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.pluginViewStateBody(tab.view)
 	})
+}
+
+// processViewTabBody declares the body of a tab that the plugin draws in its own process. The tab
+// closes when the plugin closes its window.
+func (a *App) processViewTabBody(p *project, tab *pluginViewTab) {
+	if tab.process != nil && tab.process.language != a.language() {
+		tab.end()
+	}
+	if tab.process == nil {
+		tab.process = a.newProcessView(p, processViewOpening{
+			window: tab.window, key: pluginViewMember(tab.id), title: tab.title,
+			surface: pluginservice.ProcessViewSurface{ToolWindowID: tab.viewID, EditorTab: &pluginservice.ProcessViewTab{Key: tab.key}},
+			closed: func(v *processViewState) {
+				if tab.process == v {
+					a.closePluginViewTab(p, tab)
+				}
+			},
+			autofocus: true,
+		})
+	}
+	ui.Column().Grow(1).MinWidth(0).MinHeight(0).Children(func() { a.drawProcessView(tab.process) })
 }
 
 // pluginViewTabIcon is the icon of a plugin view tab: the package icon the window declares, or
@@ -208,6 +272,8 @@ func (a *App) closeStalePluginViewTabs() {
 // closePluginViewTabs ends the showing of every plugin view tab of p, as the project closes.
 func (a *App) closePluginViewTabs(p *project) {
 	for _, tab := range p.pluginViewTabs.list {
+		tab.badge.Forget()
+		tab.badge = nil
 		tab.end()
 	}
 	p.pluginViewTabs = pluginViewTabSet{}

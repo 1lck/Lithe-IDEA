@@ -532,6 +532,37 @@ func (c *Client) SearchWorkspacePage(ctx context.Context, request WorkspaceSearc
 	return response, err
 }
 
+// WorkspaceSearchIndexWarmRequest asks Core to build or reuse the workspace
+// trigram search index (workspace.searchIndex.warm) for Root and its visibility options.
+type WorkspaceSearchIndexWarmRequest struct {
+	Root                 string   `json:"root"`
+	WorkspaceRoots       []string `json:"workspaceRoots,omitempty"`
+	HiddenDirectoryNames []string `json:"hiddenDirectoryNames,omitempty"`
+	HiddenFilePatterns   []string `json:"hiddenFilePatterns,omitempty"`
+	MaxFileBytes         uint64   `json:"maxFileBytes,omitempty"`
+	IncludeIgnored       bool     `json:"includeIgnored,omitempty"`
+}
+
+// WorkspaceSearchIndexStatus is what workspace.searchIndex.warm returns:
+// the counts of indexed files and trigram postings held in Core's cache.
+type WorkspaceSearchIndexStatus struct {
+	FileCount    int  `json:"fileCount"`
+	SymbolCount  int  `json:"symbolCount"`
+	PostingCount int  `json:"postingCount"`
+	Rebuilt      bool `json:"rebuilt"`
+}
+
+// WarmWorkspaceSearch builds or reuses Core's trigram search index for request.Root
+// so interactive Find in Files and Search Everywhere queries reuse warmed postings
+// instead of scanning every file from the names inventory.
+func (c *Client) WarmWorkspaceSearch(ctx context.Context, request WorkspaceSearchIndexWarmRequest) (WorkspaceSearchIndexStatus, error) {
+	var status WorkspaceSearchIndexStatus
+	if err := c.Execute(ctx, "workspace.searchIndex.warm", request, &status); err != nil {
+		return WorkspaceSearchIndexStatus{}, err
+	}
+	return status, nil
+}
+
 // InvalidateWorkspaceSearch discards Core's cached filesystem inventory, so the
 // next search observes file additions and edits even when native events were lost.
 func (c *Client) InvalidateWorkspaceSearch(ctx context.Context, root string) error {

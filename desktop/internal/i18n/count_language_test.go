@@ -50,6 +50,8 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"git console many temporary settings", "desktop.git.console.expandConfiguration", map[string]string{"count": "3"}, "Show temporary settings (3)"},
 		{"git rebase one conflict", "desktop.rebase.conflicts", map[string]string{"count": "1"}, "Conflicted files: 1"},
 		{"git rebase many conflicts", "desktop.rebase.conflicts", map[string]string{"count": "2"}, "Conflicted files: 2"},
+		{"git rebase one output commit", "desktop.rebase.outputCommits", map[string]string{"count": "1"}, "Resulting commits: 1"},
+		{"git rebase many output commits", "desktop.rebase.outputCommits", map[string]string{"count": "3"}, "Resulting commits: 3"},
 		{"git console fold one line", "git.console.fold.lines", map[string]string{"count": "1"}, "Expand lines (1)"},
 		{"git console fold many lines", "git.console.fold.lines", map[string]string{"count": "5"}, "Expand lines (5)"},
 		{"git console one match", "git.console.matches", map[string]string{"count": "1"}, "Matches: 1"},
@@ -71,12 +73,12 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"git rollback many paths", "git.rollbackPathsConfirm", map[string]string{"count": "3"}, "Roll back changes in selected paths (3)? This cannot be undone."},
 		{"git untracked directory one file", "git.untrackedDirectorySummary", map[string]string{"path": "tmp", "count": "1"}, "tmp — Untracked files: 1. Expand to list its contents."},
 		{"git untracked directory many files", "git.untrackedDirectorySummary", map[string]string{"path": "tmp", "count": "9"}, "tmp — Untracked files: 9. Expand to list its contents."},
-		{"git line history single line", "desktop.lineHistory.lines", map[string]string{"file": "main.go", "start": "5", "end": "5"}, "main.go, line range 5-5"},
-		{"git line history multi line", "desktop.lineHistory.lines", map[string]string{"file": "main.go", "start": "5", "end": "12"}, "main.go, line range 5-12"},
-		{"git line history inserted one", "desktop.lineHistory.inserted", map[string]string{"lines": "5"}, "Newly inserted (no history yet): 5."},
-		{"git line history inserted many", "desktop.lineHistory.inserted", map[string]string{"lines": "5, 8"}, "Newly inserted (no history yet): 5, 8."},
-		{"git line history rewritten one", "desktop.lineHistory.rewritten", map[string]string{"lines": "5"}, "Rewritten (history cannot be matched reliably): 5."},
-		{"git line history rewritten many", "desktop.lineHistory.rewritten", map[string]string{"lines": "5, 8"}, "Rewritten (history cannot be matched reliably): 5, 8."},
+		{"git line history inserted one", "desktop.lineHistory.inserted", map[string]string{"lines": "5"}, "Not committed yet (new lines): 5."},
+		{"git line history inserted many", "desktop.lineHistory.inserted", map[string]string{"lines": "5, 8"}, "Not committed yet (new lines): 5, 8."},
+		{"git line history ambiguous one", "desktop.lineHistory.ambiguous", map[string]string{"lines": "5"}, "Similar to several original lines, or split or joined, so not matched to one: 5."},
+		{"git line history ambiguous many", "desktop.lineHistory.ambiguous", map[string]string{"lines": "5, 8"}, "Similar to several original lines, or split or joined, so not matched to one: 5, 8."},
+		{"git line history dissimilar one", "desktop.lineHistory.dissimilar", map[string]string{"lines": "5"}, "Too different from the code they replaced to be matched: 5."},
+		{"git line history dissimilar many", "desktop.lineHistory.dissimilar", map[string]string{"lines": "5, 8"}, "Too different from the code they replaced to be matched: 5, 8."},
 		{"vcs zero files selected", "native.arg1FilesSelected", map[string]string{"arg1": "0"}, "Files selected: 0"},
 		{"vcs one file selected", "native.arg1FilesSelected", map[string]string{"arg1": "1"}, "Files selected: 1"},
 		{"vcs many files selected", "native.arg1FilesSelected", map[string]string{"arg1": "3"}, "Files selected: 3"},
@@ -166,6 +168,12 @@ func TestCountNoticesUseNumberNeutralEnglish(t *testing.T) {
 		{"global providers many models", "desktop.aiWindow.globalProviders.modelsCount", map[string]string{"count": "4"}, "Models: 4"},
 		{"global providers one key", "desktop.aiWindow.globalProviders.keysCount", map[string]string{"count": "1"}, "Keys: 1"},
 		{"global providers many keys", "desktop.aiWindow.globalProviders.keysCount", map[string]string{"count": "3"}, "Keys: 3"},
+		{"global providers one fetched model", "desktop.aiWindow.globalProviders.fetchedModels", map[string]string{"count": "1"}, "Models listed: 1"},
+		{"global providers many fetched models", "desktop.aiWindow.globalProviders.fetchedModels", map[string]string{"count": "8"}, "Models listed: 8"},
+		{"global providers one fetched model again", "desktop.aiWindow.globalProviders.fetchedModelsSame", map[string]string{"count": "1"}, "Models listed: 1 · Same as before"},
+		{"global providers many fetched models again", "desktop.aiWindow.globalProviders.fetchedModelsSame", map[string]string{"count": "8"}, "Models listed: 8 · Same as before"},
+		{"global providers one model came and one went", "desktop.aiWindow.globalProviders.fetchedModelsChanged", map[string]string{"count": "1", "added": "1", "gone": "1"}, "Models listed: 1 · New: 1 · Gone: 1"},
+		{"global providers many models came and went", "desktop.aiWindow.globalProviders.fetchedModelsChanged", map[string]string{"count": "8", "added": "3", "gone": "2"}, "Models listed: 8 · New: 3 · Gone: 2"},
 		{"global providers one disabled", "desktop.aiWindow.globalProviders.disabledFold", map[string]string{"count": "1"}, "Disabled providers (1)"},
 		{"global providers many disabled", "desktop.aiWindow.globalProviders.disabledFold", map[string]string{"count": "5"}, "Disabled providers (5)"},
 		{"global providers show remaining one", "desktop.aiWindow.globalProviders.showRemaining", map[string]string{"count": "1"}, "Show remaining (1)"},
@@ -213,9 +221,8 @@ func TestNumberNeutralEnglishKeepsExistingChineseTranslations(t *testing.T) {
 		{"desktop.sync.divergedPrompt", map[string]string{"name": "main", "upstream": "origin/main", "ahead": "1", "behind": "1"}, "“main”与“origin/main”已分叉：领先 1 个提交，落后 1 个。请选择合并方式。"},
 		{"git.rollbackPathsConfirm", map[string]string{"count": "1"}, "确定回滚选中的 1 个路径吗？此操作无法撤销。"},
 		{"git.untrackedDirectorySummary", map[string]string{"path": "tmp", "count": "1"}, "tmp — 1 个未跟踪文件，展开可查看内容。"},
-		{"desktop.lineHistory.lines", map[string]string{"file": "main.go", "start": "5", "end": "5"}, "main.go，第 5-5 行"},
-		{"desktop.lineHistory.inserted", map[string]string{"lines": "5"}, "第 5 行是新插入的，尚无提交历史。"},
-		{"desktop.lineHistory.rewritten", map[string]string{"lines": "5"}, "第 5 行被改写，无法可靠对应提交历史。"},
+		{"desktop.lineHistory.inserted", map[string]string{"lines": "5"}, "尚未提交：第 5 行是新增的。"},
+		{"desktop.lineHistory.dissimilar", map[string]string{"lines": "5"}, "第 5 行与被替换的代码差别过大，无法对应。"},
 		{"native.arg1FilesSelected", map[string]string{"arg1": "1"}, "已选择 1 个文件"},
 		{"native.lldChangedFiles", map[string]string{"arg1": "1"}, "1 个文件有更改"},
 		{"native.lldFileS", map[string]string{"arg1": "1", "arg2": "今天"}, "1 个文件 · 今天"},
@@ -350,6 +357,7 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		// Server checks and processes: a singular key for one tool, one process ended and one
 		// process started (servers_check.go, servers_check_view.go).
 		"desktop.aiWindow.library.check.ok":              true,
+		"desktop.aiWindow.library.check.row.tools":       true,
 		"desktop.aiWindow.library.processes.ended":       true,
 		"desktop.aiWindow.library.processes.endTextTree": true,
 
@@ -368,6 +376,10 @@ func TestDesktopSharedCatalogHasNoUnguardedCountPluralMismatches(t *testing.T) {
 		// (library_batch.go, library_found_view.go).
 		"desktop.aiWindow.library.environment.confirmRemoveManyTitle": true,
 		"desktop.aiWindow.library.found.environment":                  true,
+
+		// Idle minutes: the choices start at 5 (settingswindow/agents_model.go, agentIdleChoices).
+		"desktop.agents.settings.idleMinutes":        true,
+		"desktop.agents.settings.idleMinutesDefault": true,
 	}
 
 	enUS := sharedCatalogs["en-US"]
@@ -542,6 +554,11 @@ func TestSingularBranchedCatalogHelpersKeepSingularForOne(t *testing.T) {
 	for count, want := range map[int]string{1: "1 个文件", 2: "2 个文件"} {
 		if got := zh.History.FilesCount(count); got != want {
 			t.Fatalf("Chinese History.FilesCount(%d) = %q, want %q", count, got, want)
+		}
+	}
+	for count, want := range map[string]string{"1": "结果提交数：1", "2": "结果提交数：2"} {
+		if got := SharedFormat(Chinese, "desktop.rebase.outputCommits", map[string]string{"count": count}); got != want {
+			t.Fatalf("Chinese desktop.rebase.outputCommits(%s) = %q, want %q", count, got, want)
 		}
 	}
 }

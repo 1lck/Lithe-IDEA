@@ -1692,11 +1692,14 @@
       ]
     },
     {
-      "id": "desktop.aiWindow.library.instructions.removeSet",
-      "description": "Button that removes the open instruction set",
+      "id": "desktop.aiWindow.library.instructions.removeNamedSet",
+      "description": "Button at the end of an instruction set's row that removes it",
       "platforms": [
         "desktop"
-      ]
+      ],
+      "parameters": {
+        "name": "string"
+      }
     },
     {
       "id": "desktop.aiWindow.library.instructions.removeSetAsk",
@@ -6460,6 +6463,72 @@
       ]
     },
     {
+      "id": "desktop.aiWindow.library.check.all",
+      "description": "MCP servers tab: button that checks every library server, one after another",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.checking",
+      "description": "MCP servers tab: the check-all button and a server’s row while a check runs",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.toolsOne",
+      "description": "MCP servers tab: tag on the row of a server whose check listed one tool",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.tools",
+      "description": "MCP servers tab: tag on the row of a server whose check listed this many tools",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "count": "string"
+      }
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.notStarted",
+      "description": "MCP servers tab: tag on the row of a server that did not start or exited before it answered",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.notConnected",
+      "description": "MCP servers tab: tag on the row of a server that could not be reached or did not answer as MCP",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.timedOut",
+      "description": "MCP servers tab: tag on the row of a server that did not answer in time",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.notChecked",
+      "description": "MCP servers tab: tag on the row of a server the check did not contact",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.aiWindow.library.check.row.failed",
+      "description": "MCP servers tab: tag on the row of a server whose check failed",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.aiWindow.library.check.step.start",
       "description": "Server check dialog: the check stopped starting the server",
       "platforms": [
@@ -8650,7 +8719,7 @@
       "desktop.aiWindow.library.instructions.ownLines": "Your lines: {count}",
       "desktop.aiWindow.library.instructions.ownLines.note": "The file also holds text of your own outside Lithe's block. Merge it into the library to keep a single copy; the file then holds only Lithe's block.",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "Added after the shared instructions",
-      "desktop.aiWindow.library.instructions.removeSet": "Remove Set",
+      "desktop.aiWindow.library.instructions.removeNamedSet": "Remove “{name}”",
       "desktop.aiWindow.library.instructions.removeSetAsk": "Remove this set?",
       "desktop.aiWindow.library.instructions.replace": "Overwrite",
       "desktop.aiWindow.library.instructions.scope": "Applies to",
@@ -9275,6 +9344,15 @@
       "desktop.aiWindow.library.check.remoteAddress": "Lithe checks only servers on this computer (localhost); this one wasn’t contacted.",
       "desktop.aiWindow.library.check.secureConnection": "Lithe doesn’t check https servers on this computer; this one wasn’t contacted.",
       "desktop.aiWindow.library.check.failed": "The check failed.",
+      "desktop.aiWindow.library.check.all": "Check All",
+      "desktop.aiWindow.library.check.checking": "Checking…",
+      "desktop.aiWindow.library.check.row.toolsOne": "1 tool",
+      "desktop.aiWindow.library.check.row.tools": "{count} tools",
+      "desktop.aiWindow.library.check.row.notStarted": "Couldn’t start",
+      "desktop.aiWindow.library.check.row.notConnected": "Couldn’t connect",
+      "desktop.aiWindow.library.check.row.timedOut": "Timed out",
+      "desktop.aiWindow.library.check.row.notChecked": "Not checked",
+      "desktop.aiWindow.library.check.row.failed": "Check failed",
       "desktop.aiWindow.library.check.step.start": "Starting the server",
       "desktop.aiWindow.library.check.step.connect": "Connecting",
       "desktop.aiWindow.library.check.step.endpoint": "Waiting for the SSE endpoint",
@@ -9750,7 +9828,7 @@
       "desktop.aiWindow.library.instructions.ownLines": "自有内容 {count} 行",
       "desktop.aiWindow.library.instructions.ownLines.note": "文件里在 Lithe 的块之外还有你自己写的内容。并入资源库后只保留一份，文件里只剩 Lithe 的块。",
       "desktop.aiWindow.library.instructions.ownPlaceholder": "附加在共用指令之后",
-      "desktop.aiWindow.library.instructions.removeSet": "删除指令集",
+      "desktop.aiWindow.library.instructions.removeNamedSet": "删除“{name}”",
       "desktop.aiWindow.library.instructions.removeSetAsk": "删除这组指令？",
       "desktop.aiWindow.library.instructions.replace": "覆盖",
       "desktop.aiWindow.library.instructions.scope": "作用的 Agent",
@@ -10375,6 +10453,15 @@
       "desktop.aiWindow.library.check.remoteAddress": "Lithe 只检查本机（localhost）上的服务器，没有连接这个服务器。",
       "desktop.aiWindow.library.check.secureConnection": "Lithe 不检查本机上的 https 服务器，没有连接这个服务器。",
       "desktop.aiWindow.library.check.failed": "检查失败。",
+      "desktop.aiWindow.library.check.all": "全部检查",
+      "desktop.aiWindow.library.check.checking": "检查中…",
+      "desktop.aiWindow.library.check.row.toolsOne": "1 个工具",
+      "desktop.aiWindow.library.check.row.tools": "{count} 个工具",
+      "desktop.aiWindow.library.check.row.notStarted": "启动失败",
+      "desktop.aiWindow.library.check.row.notConnected": "连接失败",
+      "desktop.aiWindow.library.check.row.timedOut": "超时",
+      "desktop.aiWindow.library.check.row.notChecked": "未检查",
+      "desktop.aiWindow.library.check.row.failed": "检查失败",
       "desktop.aiWindow.library.check.step.start": "启动服务器",
       "desktop.aiWindow.library.check.step.connect": "连接",
       "desktop.aiWindow.library.check.step.endpoint": "等待 SSE 端点",

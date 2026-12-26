@@ -112,7 +112,7 @@ func (s *blockingGitExecutionSource) Configure(ctx context.Context, target GitEx
 	return s.fakeGitExecutionSource.Configure(ctx, target, req)
 }
 
-func TestInstalledFilterChipsUseNativeRadioBaseAndGuardUninstallWhileInstalling(t *testing.T) {
+func TestInstalledFiltersUseNativeSelectAndGuardUninstallWhileInstalling(t *testing.T) {
 	f := &installedFixture{enabled: map[string]bool{"dev.example.go": true}}
 	w := f.window()
 	w.sess.page = pagePlugins
@@ -120,57 +120,31 @@ func TestInstalledFilterChipsUseNativeRadioBaseAndGuardUninstallWhileInstalling(
 	d.until("marketplace index", func() bool { return w.market.status == marketReady })
 	d.pump()
 
-	allLabel := installedFilterTitle(i18n.English, installedAll)
-	buildLabel := installedFilterTitle(i18n.English, installedBuild)
-
-	allHit, ok := findRoleHit(d, allLabel, gfx.RoleRadio)
-	if !ok {
-		t.Fatalf("All filter chip missing RoleRadio hit")
-	}
-	if allHit.Value != allLabel || !allHit.Checked || !allHit.Selected {
-		t.Fatalf("All chip hit = %+v, want Value=%q Checked=true Selected=true (native RadioBase)", allHit, allLabel)
-	}
-	buildHit, ok := findRoleHit(d, buildLabel, gfx.RoleRadio)
-	if !ok {
-		t.Fatalf("Build filter chip missing RoleRadio hit")
-	}
-	if buildHit.Value != buildLabel || buildHit.Checked || buildHit.Selected {
-		t.Fatalf("Build chip hit = %+v, want Value=%q Checked=false Selected=false (native RadioBase)", buildHit, buildLabel)
-	}
-
-	// Switch via pointer click, then via keyboard Space on another chip.
-	d.clickHit(buildHit)
+	filters := &w.installed.filters
+	d.filterInstalled(installedBySource, installedLocal)
+	d.until("local packages only", func() bool { return w.installed.selected == "dev.example.builder" })
+	d.filterInstalled(installedByKind, installedBuild)
+	d.until("build filter", func() bool { return filters[installedByKind] == installedBuild })
+	d.filterInstalled(installedBySource, installedCommunity)
+	d.until("no community builds", func() bool { return len(w.installed.rows) == 0 })
+	d.filterInstalled(installedBySource, installedAll)
+	d.until("all sources restored", func() bool { return filters[installedBySource] == installedAll && len(w.installed.rows) == 2 })
+	d.click(i18n.Shared(i18n.English, "native.filterResults"))
 	d.pump()
-	if w.installed.filter != installedBuild {
-		t.Fatalf("filter after click = %d, want %d", w.installed.filter, installedBuild)
-	}
-	buildHit, ok = findRoleHit(d, buildLabel, gfx.RoleRadio)
-	if !ok || !buildHit.Checked || !buildHit.Selected {
-		t.Fatalf("Build chip hit after click = %+v (ok=%v), want Checked=true Selected=true", buildHit, ok)
-	}
-	allHit, ok = findRoleHit(d, allLabel, gfx.RoleRadio)
+	kind, _ := installedGroupTitle(i18n.English, installedByKind)
+	hit, ok := findRoleHit(d, kind, gfx.RoleCombobox)
 	if !ok {
-		t.Fatalf("All chip hit missing after Build click")
+		t.Fatal("missing filter select")
 	}
-	focusedAll := d.driver.Snapshot().Focused == allHit.ID
-	for range 12 {
-		if focusedAll {
-			break
-		}
-		if err := d.driver.Key(gfx.KeyTab, gfx.ModifierShift); err != nil {
-			t.Fatalf("Shift+Tab toward All chip: %v", err)
-		}
-		d.pump()
-		focusedAll = d.driver.Snapshot().Focused == allHit.ID
-	}
-	if !focusedAll {
-		t.Fatalf("Shift+Tab did not reach All chip %v (focused=%v)", allHit.ID, d.driver.Snapshot().Focused)
-	}
-	d.key(gfx.KeySpace)
+	focusHitByTab(t, d, hit.ID, "installed filter")
+	d.key(gfx.KeyEnter)
 	d.pump()
-	if w.installed.filter != installedAll {
-		t.Fatalf("filter after keyboard Space = %d, want %d", w.installed.filter, installedAll)
-	}
+	d.key(gfx.KeyUp)
+	d.key(gfx.KeyUp)
+	d.key(gfx.KeyEnter)
+	d.until("keyboard reset", func() bool { return filters[installedByKind] == installedAll })
+	d.click(i18n.Shared(i18n.English, "native.filterResults"))
+	d.pump()
 
 	// Select dev.example.go so both Update and Uninstall buttons are visible on the detail panel.
 	w.installed.selected = "dev.example.go"
@@ -381,6 +355,10 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 	var startOnce, relOnce sync.Once
 	var applyCalls atomic.Int32
 	stop := func() { relOnce.Do(func() { close(release) }) }
+	previewWork := *w.keyImport.request
+	previewStarted, previewRelease := make(chan struct{}), make(chan struct{})
+	signalPreview := sync.OnceFunc(func() { close(previewStarted) })
+	releasePreview := sync.OnceFunc(func() { close(previewRelease) })
 	w.keyImport.effect = ui.NewEffectKeyed[keymapImportResult, *keymapImportWork](func(ctx context.Context, work *keymapImportWork) (keymapImportResult, error) {
 		if work.Apply {
 			applyCalls.Add(1)
@@ -392,11 +370,20 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 			}
 			return keymapImportResult{}, keymapimport.ErrChanged
 		}
+		if work == &previewWork {
+			signalPreview()
+			select {
+			case <-previewRelease:
+			case <-ctx.Done():
+				return keymapImportResult{}, ctx.Err()
+			}
+		}
 		return runKeymapImport(ctx, work)
 	})
 
 	d := openWindow(t, w)
 	t.Cleanup(stop)
+	t.Cleanup(releasePreview)
 	d.pump()
 
 	language := i18n.English
@@ -468,18 +455,18 @@ func TestKeymapImportSelectModalAndPickerGuardsWhileBusy(t *testing.T) {
 	stop()
 	waitSettingsEffect(t, d, "keymap import apply finish", func() bool { return !w.keyImport.busy })
 
-	// Preview mode (!Apply) must keep Cancel enabled.
-	w.keyImport.busy = true
-	w.keyImport.request = &keymapImportWork{Format: "vscode", Apply: false}
-	w.inv.Invalidate()
-	d.pump()
-	if d.hit(cancelLabel).Disabled {
-		t.Fatal("Cancel button unexpectedly disabled during preview read")
+	// Keep the real preview in flight while checking Cancel. Consume its result
+	// before recording picker failures so the two asynchronous reads cannot overlap.
+	w.startKeymapImport(&previewWork)
+	waitSettingsSignal(t, d, "keymap preview start", previewStarted)
+	if !w.keyImport.busy || d.hit(cancelLabel).Disabled {
+		t.Fatal("expected Cancel to remain enabled during the preview read")
 	}
-	w.keyImport.busy = false
-	w.keyImport.failure = nil
-	w.inv.Invalidate()
-	d.pump()
+	releasePreview()
+	waitSettingsEffect(t, d, "keymap preview finish", func() bool { return !w.keyImport.busy })
+	if !w.keyImport.ready || w.keyImport.failure != nil {
+		t.Fatalf("keymap preview did not finish successfully: %v", w.keyImport.failure)
+	}
 
 	// Picker guards: drop late path/error when dialog closed, format changed, or entered busy while picker was open.
 	origPicker := openKeymapImportFiles

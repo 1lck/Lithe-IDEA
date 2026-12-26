@@ -32,7 +32,7 @@ function target(os, arch) {
 
 export function packageFormats(os, arch) {
   target(os, arch);
-  return { darwin: 'app,zip,dmg', windows: 'nsis,zip', linux: 'tar.gz,deb,rpm' }[os];
+  return { darwin: 'app,zip,dmg', windows: 'nsis,zip', linux: 'tar.gz' }[os];
 }
 
 export function packageNames(version, os, arch) {
@@ -41,13 +41,11 @@ export function packageNames(version, os, arch) {
     return packageTargets.flatMap((entry) => packageNames(version, entry.os, entry.arch));
   }
   target(os, arch);
-  const nativeVersion = version.replace('-autobuild.', '~autobuild.');
   const stem = `lithe-${version}-${os}-${arch}`;
   switch (os) {
     case 'darwin': return [`${stem}.dmg`, `${stem}.zip`];
     case 'windows': return [`${stem}-setup.exe`, `${stem}.zip`];
-    case 'linux': return [`lithe_${nativeVersion}_${arch}.deb`,
-      `lithe-${nativeVersion}-1.${arch === 'amd64' ? 'x86_64' : 'aarch64'}.rpm`, `${stem}.tar.gz`];
+    case 'linux': return [`${stem}.tar.gz`];
   }
 }
 
@@ -80,7 +78,7 @@ async function main([command, ...args]) {
     case 'matrix': console.log(JSON.stringify({ include: packageMatrix() })); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
-    case 'verify': await verifyPackages(...args); console.log('Verified all 12 desktop packages and 12 checksums.'); break;
+    case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
     default: throw new Error('Usage: desktop-packages.mjs matrix | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }

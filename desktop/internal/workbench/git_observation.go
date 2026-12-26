@@ -3,10 +3,10 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -30,8 +30,9 @@ import (
 const (
 	// gitObserveDebounce coalesces the burst of writes one Git command makes.
 	gitObserveDebounce = 150 * time.Millisecond
-	// gitObserveMaxPaths is the most changed paths kept for one classification. Beyond it the
-	// change is handled as a full rescan.
+	// gitObserveMaxPaths is the most changed metadata paths kept for one classification. Beyond
+	// it the change is handled as a full rescan. Workspace path classification and directory
+	// checks read in pages and keep every path.
 	gitObserveMaxPaths = 512
 	// gitWorktreeQuiet is how long the working tree stays unchanged before its change is read: a
 	// save, or the burst of files one tool writes, is read once and at once.
@@ -72,6 +73,17 @@ func gitObserveNow() int64 { return int64(time.Since(gitObserveEpoch)) }
 type gitObserveKernel interface {
 	GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error)
 	GitClassifyMetadataChanges(ctx context.Context, metadata core.GitMetadataContext, paths []string) ([]core.GitMetadataEvent, error)
+	GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error)
+}
+
+// workspacePathPlatform is the path syntax Core classifies a workspace's watched paths with: a
+// local workspace on a Windows host uses Windows rules, and every other workspace — a remote host,
+// or a local host that is not Windows — uses POSIX rules.
+func workspacePathPlatform(local bool) string {
+	if local && runtime.GOOS == "windows" {
+		return "windows"
+	}
+	return "posix"
 }
 
 // gitObservation is the Git metadata watch of the open project.
@@ -80,8 +92,8 @@ type gitObservation struct {
 	gen      int
 	metadata *core.GitMetadataContext
 	watches  map[string]*documentWatch
-	// paths are changed paths waiting for classification; full asks for a rescan whatever
-	// the paths say.
+	// paths holds changed paths in the observed workspace's syntax (POSIX on a remote
+	// host). full asks for a rescan whatever the paths say.
 	paths        []string
 	full         bool
 	nestedResync bool
@@ -521,13 +533,44 @@ func (a *App) scheduleGitObservation(p *project) {
 		}
 		if full {
 			return func(a *App) {
-				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync})
+				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
 			}
 		}
-		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
+		watched := core.GitMetadataEffectsContext{
+			GitDirectory:       metadata.GitDirectory,
+			GitCommonDirectory: metadata.GitCommonDirectory,
+		}
+		binding := core.RemoteWorkspaceOf(ctx)
+		boundPaths := paths
+		if binding != nil {
+			var err error
+			boundPaths, err = remoteGitMetadataPaths(binding, &watched, paths)
+			if err != nil {
+				a.backgroundFailedIn(ctx, "git_metadata_changes", err)
+				return func(a *App) { a.finishGitObservation(p, gitScopeOf(nil, err)) }
+			}
+		}
+		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, boundPaths)
+		if err != nil {
+			a.backgroundFailedIn(ctx, "git_metadata_changes", err)
+		}
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
-		scope.nestedStructural = scope.nestedStructural || nestedResync || gitMetadataPathsAffectRepos(metadata, paths, events, err)
+		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, watched, paths, workspacePathPlatform(binding == nil))
+		if effectsErr == nil && len(effects) != len(paths) {
+			effectsErr = fmt.Errorf("Core classified %d of %d Git metadata paths", len(effects), len(paths))
+		}
+		if effectsErr != nil {
+			a.backgroundFailedIn(ctx, "git_metadata_effects", effectsErr)
+		}
+		// A classification Core could not answer rescans conservatively.
+		repositories, ignoreRules := effectsErr != nil, effectsErr != nil
+		for _, effect := range effects {
+			repositories = repositories || effect.AffectsRepositories
+			ignoreRules = ignoreRules || effect.AffectsIgnoreRules
+		}
+		scope.nestedStructural = scope.nestedStructural || nestedResync || repositories
+		scope.ignoreRule = scope.ignoreRule || nestedResync || ignoreRules
 		return func(a *App) { a.finishGitObservation(p, scope) }
 	})
 }
@@ -661,7 +704,7 @@ func (a *App) resumeGitObservation() {
 // again, the history (commits, refs, HEAD, config) moved, the repository was replaced and
 // must be resolved again, or repository topology / ignore rules changed.
 type gitChangeScope struct {
-	status, history, restart, nestedStructural bool
+	status, history, restart, nestedStructural, ignoreRule bool
 }
 
 // gitScopeOf maps Core's classification to a scope. A nil events slice is a full rescan
@@ -669,7 +712,7 @@ type gitChangeScope struct {
 // the status (staging changes it) but not the history.
 func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 	if events == nil || err != nil {
-		return gitChangeScope{status: true, history: true}
+		return gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}
 	}
 	var scope gitChangeScope
 	for _, e := range events {
@@ -680,6 +723,7 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 			scope.status = true
 			scope.history = true
 			scope.nestedStructural = true
+			scope.ignoreRule = true
 		case "metadata":
 			scope.status = true
 			if !e.IndexOnly {
@@ -688,46 +732,6 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 		}
 	}
 	return scope
-}
-
-// gitMetadataPathsAffectRepos reports whether any observed Git metadata path can affect
-// repository topology or ignore rules (HEAD, config, info/exclude, worktrees, modules).
-// Plain index writes, refs, and commit logs return false.
-func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
-	if events == nil || err != nil {
-		return true
-	}
-	ignoreCase := runtime.GOOS == "windows"
-	bases := []string{metadata.GitDirectory}
-	if metadata.GitCommonDirectory != "" && metadata.GitCommonDirectory != metadata.GitDirectory {
-		bases = append(bases, metadata.GitCommonDirectory)
-	}
-	for _, p := range paths {
-		for _, base := range bases {
-			if base == "" {
-				continue
-			}
-			rel, relErr := filepath.Rel(base, p)
-			if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
-				continue
-			}
-			slashed := filepath.ToSlash(rel)
-			parts := strings.Split(slashed, "/")
-			first := parts[0]
-			switch {
-			case pathSegmentEquals(first, "HEAD", ignoreCase),
-				pathSegmentEquals(first, "config", ignoreCase),
-				pathSegmentEquals(first, "worktrees", ignoreCase),
-				pathSegmentEquals(first, "modules", ignoreCase):
-				return true
-			case pathSegmentEquals(first, "info", ignoreCase):
-				if len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // finishGitObservation applies the scope of a classification, or of a working-tree change, to
@@ -742,12 +746,16 @@ func (a *App) finishGitObservation(p *project, scope gitChangeScope) {
 		// The repository itself moved: resolve it again and watch its new roots.
 		a.closeGitObservation(p)
 		a.startGitObservation(p)
-		if !p.safeMode() {
+		if !p.safeMode() && !a.refreshGitIndexing(p) {
 			a.loadNestedRepos(p)
 		}
 		return
 	}
-	if scope.nestedStructural && !p.safeMode() {
+	indexingRefreshed := false
+	if scope.ignoreRule && !p.safeMode() {
+		indexingRefreshed = a.refreshGitIndexing(p)
+	}
+	if scope.nestedStructural && !p.safeMode() && !indexingRefreshed {
 		a.loadNestedRepos(p)
 	}
 	if scope.history {

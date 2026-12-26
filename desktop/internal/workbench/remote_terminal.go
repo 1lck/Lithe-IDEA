@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"maps"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -112,15 +111,21 @@ func (h remoteTerminalHost) start(cols, rows int) (termview.Shell, error) {
 		done:    make(chan struct{}),
 	}
 	open := h.open
-	open.Env = maps.Clone(h.open.Env)
 	open.Columns, open.Rows = remoteCells(cols), remoteCells(rows)
 	go s.run(open)
 	select {
 	case <-s.started:
 	case <-s.done:
 		if !s.hasStarted() {
+			cause := s.err
+			if cause == nil {
+				cause = ctx.Err()
+			}
 			cancel()
-			return nil, h.startError(s.err)
+			if cause == nil {
+				cause = errRemoteSessionClosed
+			}
+			return nil, h.startError(cause)
 		}
 		// It started and ended at once; the view shows its output and its end.
 	}
@@ -171,6 +176,8 @@ type remoteShell struct {
 	cols, rows uint16
 	resized    bool
 	inputLost  bool
+	writeErr   error
+	blocked    bool
 	ended      bool
 	// err is why the program ended, set before done is closed.
 	err error
@@ -270,7 +277,10 @@ func (s *remoteShell) Write(p []byte) bool {
 		return true
 	}
 	s.mu.Lock()
-	ok := !s.ended && len(s.input)+len(p) <= remoteTerminalInputLimit
+	ok := !s.ended && s.writeErr == nil && len(s.input)+len(p) <= remoteTerminalInputLimit
+	if !ok {
+		s.blocked = true
+	}
 	if ok {
 		s.input = append(s.input, p...)
 	}
@@ -303,6 +313,13 @@ func (s *remoteShell) Err() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
+}
+
+// StreamError distinguishes a permanent refusal from temporary queue pressure.
+func (s *remoteShell) StreamError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writeErr
 }
 
 // Busy is false: the server does not report what the host shell runs.
@@ -369,14 +386,20 @@ func (s *remoteShell) sendNext() bool {
 		s.mu.Lock()
 		// The terminal stream can clear the queue before a write is acknowledged.
 		ended = s.ended
+		wake := !ended && (s.blocked || err != nil)
+		s.blocked = false
 		if !ended {
 			if err == nil {
 				s.input = s.input[:copy(s.input, s.input[len(chunk):])]
 			} else {
 				s.input = nil
+				s.writeErr = err
 			}
 		}
 		s.mu.Unlock()
+		if wake {
+			s.host.notify()
+		}
 		s.refused(err, true)
 		return !ended
 	}
@@ -433,9 +456,9 @@ func (s *remoteShell) wait(d time.Duration) bool {
 }
 
 // remoteTerminalConfig makes config start terminal t of the remote workspace p on the host, in
-// dir, with env added to the server's environment. It returns what cancels the terminal's
+// dir, with config's environment added to the server's. It returns what cancels the terminal's
 // requests when its tab closes.
-func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, dir string, env []string) context.CancelFunc {
+func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Config, dir string) context.CancelFunc {
 	r := p.remote
 	ctx, cancel := context.WithCancel(p.ctx)
 	host := remoteTerminalHost{
@@ -444,7 +467,6 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 		ctx:     ctx,
 		open: core.RemoteTerminalOpen{
 			Cwd:   p.remoteTerminalDir(dir),
-			Env:   environmentMap(env),
 			Label: core.NewRemoteResourceLabel("terminal", a.terminalTitle(t)),
 		},
 		notify:       a.invalidator.Invalidate,
@@ -458,7 +480,13 @@ func (a *App) remoteTerminalConfig(p *project, t *terminal, config *termview.Con
 		},
 		failed: func(operation string, err error) { a.backgroundFailedIn(ctx, operation, remoteLogError(err)) },
 	}
-	config.Open = host.start
+	config.Context = ctx
+	config.OpenStream = func(generation context.Context, cols, rows int, env []string, ready func()) (termview.Stream, error) {
+		current := host
+		current.ctx, current.notify = generation, ready
+		current.open.Env = environmentMap(env)
+		return current.start(cols, rows)
+	}
 	config.Shell, config.Args, config.Unset = "", nil, nil
 	// A picture pasted into the terminal would be saved on this computer, where the host's
 	// shell cannot read it.

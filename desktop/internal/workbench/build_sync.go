@@ -178,6 +178,8 @@ func (a *App) endBuildSync(session *runEntry, err error) {
 	switch {
 	case errors.Is(err, errBuildModelStopped):
 		session.outcome, session.summary = runStopped, i18n.Shared(a.language(), "desktop.build.modelStopped")
+	case errors.Is(err, errBuildModelInputsRevoked):
+		session.outcome = runStopped
 	case err != nil:
 		session.outcome = runFailed
 		session.summary, _, _ = strings.Cut(a.launchFailureText(err), "\n")

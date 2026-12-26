@@ -139,13 +139,15 @@
 
 ### 协作（5）
 
+> 下列五项仅记录迁移时的能力。宿主现已移除内置实现，见[协作功能归属](../.agents/notes/implemented/simplification/2026-12-23-github-module-only.md)。
+
 | id | 能力 | 分类 | 基线 mac/win | Viva 现状 | 缺口 / 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `ai-pull-request-description` | AI 生成 Pull Request 标题与描述 | 必须迁移 | 实现/部分 | 完成 | `workbench/github_create.go` |
-| `github-device-authorization` | GitHub 设备授权 | 必须迁移 | 实现/缺 | 完成 | `workbench/github_account.go` |
-| `github-prs` | Pull Request 列表与详情 | 必须迁移 | 实现/部分 | 完成 | `workbench/github_prs.go` |
-| `github-pull-request-checkout` | GitHub 拉取请求安全检出 | 必须迁移 | 实现/缺 | 完成 | `workbench/github_prs.go` |
-| `github-reviews-comments` | Review 与评论 | 必须迁移 | 实现/实现 | 部分 | `workbench/github_checks.go` |
+| `ai-pull-request-description` | AI 生成 Pull Request 标题与描述 | 必须迁移 | 实现/部分 | 完成 | 旧宿主实现已退役 |
+| `github-device-authorization` | GitHub 设备授权 | 必须迁移 | 实现/缺 | 完成 | 旧宿主实现已退役 |
+| `github-prs` | Pull Request 列表与详情 | 必须迁移 | 实现/部分 | 完成 | 旧宿主实现已退役 |
+| `github-pull-request-checkout` | GitHub 拉取请求安全检出 | 必须迁移 | 实现/缺 | 完成 | 旧宿主实现已退役 |
+| `github-reviews-comments` | Review 与评论 | 必须迁移 | 实现/实现 | 部分 | 旧宿主实现已退役 |
 
 ### 发行（1）
 
@@ -220,8 +222,8 @@
 | `windows-startup-feedback` | Windows 启动和新窗口在页面渲染前就用当前主题背景色，不再闪白屏 | 平台专属 | 专属/实现 | 未开始 | Windows 启动防闪白 |
 | `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 放弃 | 实现/专属 | — | 见“放弃”表 |
 | `terminal-copy-shortcut` | Windows 终端在有选中内容时用 Ctrl+C 复制，无选中时仍… | 平台专属 | 专属/实现 | 未开始 | Windows 终端 Ctrl+C 语义 |
-| `terminal-extended-keyboard` | 终端向 TUI 程序传递带修饰键的按键（如 Shift+Enter … | 必须迁移 | 实现/实现 | 部分 | term/keyboard.go、win32input*.go |
-| `terminal-interaction` | 复制粘贴、搜索、调整大小、终端 Control 输入与切换快捷键及 … | 必须迁移 | 实现/实现 | 完成 | term/、termview/（选择、搜索、键盘、鼠标）、workbench/fonts.go（终端 Nerd Font） |
+| `terminal-extended-keyboard` | 终端向 TUI 程序传递带修饰键的按键（如 Shift+Enter … | 必须迁移 | 实现/实现 | 部分 | `termview/input.go`（宿主快捷键；协议编码归提供者） |
+| `terminal-interaction` | 复制粘贴、搜索、调整大小、终端 Control 输入与切换快捷键及 … | 必须迁移 | 实现/实现 | 部分 | `termview/`（快捷键、查找请求与事件转发）、workbench/fonts.go（终端 Nerd Font） |
 | `terminal-long-command-input` | Windows Shell 超长命令输入 | 平台专属 | 专属/实现 | 未开始 | Windows Shell 长命令输入 |
 | `terminal-native-palette` | macOS 终端 ANSI 配色逐项按与 Lithe 编辑器背景的 … | 必须迁移 | 实现/专属 | 完成 | `nativeterm/nativeterm.go` |
 | `terminal-sessions` | 多会话与标签 | 必须迁移 | 实现/实现 | 部分 | — |
@@ -440,7 +442,7 @@
 | `ai-chat-session` | 对话会话与流式响应 | 缺/实现 | Windows 自带 AI Chat 会话与流式响应；Viva 桌面端不做对话（Agent 对话也已于 2026-11-12 放弃） |
 | `macos-shared-scrollbar-style` | macOS 共享滚动条样式 | 实现/专属 | 旧 AppKit 滚动条样式规格；Viva 用 hscroll/共享控件统一绘制，不再逐平台复刻 |
 | `macos-shared-selection-focus` | macOS 普通选中行主题与区域和窗口焦点 | 实现/专属 | 旧 macOS 原生列表选中行与焦点样式；Viva treelist 自带活动/失焦选择色 |
-| `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 实现/专属 | 旧 macOS 终端 Metal 画布清屏语义；Viva termview 自绘，不再有该合成路径 |
+| `terminal-canvas-compositing` | macOS 终端 Metal 画布按预乘语义清屏 | 实现/专属 | 旧 macOS 终端 Metal 画布清屏语义；Viva 宿主挂载提供者的原生控件，不再有该合成路径 |
 | `project-sidebar-tree-disclosure-icons` | 项目树展开与折叠箭头使用 IDEA Community 明暗 SVG… | 实现/专属 | 旧 macOS 树展开/折叠箭头 SVG 规格；Viva 公共 treelist 已自带展开图标 |
 | `database-plugin-migration` | 内置数据库模块的连接迁入插件与安装提示 | 实现/专属 | 旧内置数据库模块的连接迁入插件的过渡实现；Viva 从未内置数据库模块，旧连接迁移放入数据来源清单（database.profiles.v1） |
 | `git-commit-sidebar-toolbar-icons` | macOS Commit/Shelf 标签采用共享选中与悬停样式、1… | 实现/专属 | 旧 macOS Commit/Shelf 标签的样式规格；Viva commit_view 已重做界面 |
@@ -466,7 +468,7 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 
 ## 放弃：Agent 对话（38 项，2026-11-12 用户决定）
 
-> 下文记录旧实现退出时的取舍。后续版本已经提供[原生会话](../shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](../shared/platform-feature-matrix/features/agent-management-window.json)。
+> 下文记录旧实现退出时的取舍。后续版本曾提供[原生会话](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/shared/platform-feature-matrix/features/agent-management-window.json)。现在这两个入口由 [Agent Manager 模块](../module/agent-manager/README.md)提供。
 
 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手面板、会话与历史、卡片、Agent 安装与管理、自定义 Agent，以及 AI 设置下的 Agents、Instructions、Skills、Hooks、MCP 配置页。保留 AI 生成提交信息（`ai-commit-generation`）、编辑器内联 AI 编辑（`ai-inline-edit`）和 IDE 连接（`ide-mcp-connection`），它们读取用户 Codex/Claude 配置的服务商发现先移到 `desktop/internal/workbench`，2026-11-14 起与 Core AI 命令封装、HTTP 请求和生成流程一起放在独立的 Go 包 `desktop/internal/ai`。Rust Core 中的 Agent 代码与 `shared/fixtures/agent`、`shared/fixtures/mcp` 契约当时暂留，随后 Agent 代码由 Lithe-core-rust#18 删除，MCP 契约由 #19 删除；本仓库的 `shared/fixtures/agent` 与 `shared/contracts/agent-turn-policy.json` 在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除。
 
@@ -579,7 +581,7 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 | 应用名 / 版本 | `CFBundleName` Lithe，版本 0.1.0（Info.plist），发布时覆盖 | `productName` Lithe，0.3.0 | `name = "Lithe Desktop"`，`version = "0.7.0"` | 否（产品名不同，版本线独立） |
 | macOS 更新 | Sparkle：`SUFeedURL` 与 `SUPublicEDKey` 在构建时由 `configure-sparkle-app.sh` 写入。Stable 源 `https://github.com/<仓库>/releases/latest/download/appcast-<arch>.xml`；AutoBuild 源 `https://github.com/<仓库>/releases/download/AutoBuild/appcast-preview-<arch>.xml`；公钥来自仓库变量 `SPARKLE_PUBLIC_KEY`（值未在仓库内，未找到）；`SURequireSignedFeed`、`SUVerifyUpdateBeforeExtraction` 为 true；说明见 `docs/architecture/macos-updates.md` | — | `viva.toml` 与 `scripts/desktop/package-desktop.sh` 中未找到 Sparkle、appcast、feed、公钥任何配置 | 否。新客户端自建更新通道（新的 appcast 与签名公钥），不衔接旧 Sparkle 增量链；尚未实现（`updates-check-download` 为未开始） |
 | Windows 安装与更新 | — | Tauri 打包 `nsis`、`msi`（`tauri.conf.json` `bundle.targets`）；Tauri updater 插件，`tauri.conf.json` 中 `pubkey` 为空串、`endpoints` 为空；稳定版发布工作流 `release-windows.yml` 用 secret `TAURI_SIGNING_PRIVATE_KEY` 与变量 `TAURI_UPDATER_PUBLIC_KEY` 签名，产出 `Lithe-<版本>-windows-x64-updater.exe` | `viva.toml [windows]`：`scope = "user"`、`publisher = "Lithe contributors"`；`package-desktop.sh` Windows 默认格式 `nsis,zip`；更新机制未找到 | 部分。同为 NSIS；没有 MSI、更新器与签名公钥配置 |
-| 发布工作流 | `release-macos.yml`、`release-preview-macos.yml` | `release-windows.yml`、`release-preview-windows.yml` | `.github/workflows/desktop-release.yml`，标签 `desktop-v*.*.*`，作为 prerelease 发布，避免旧客户端的更新器读到；只有它用 `package-desktop.sh --stable`（`lithe_stable` 构建标签）打包，应用内显示不带“预览版”的版本号，其他构建都显示“<版本> 预览版”；`.github/workflows/desktop-autobuild.yml` 每天从 `main` 构建并滚动发布到 prerelease `desktop-AutoBuild`（macOS arm64、Windows x64、Linux x64/arm64 的 deb 与 tar.gz，不跑测试），标签与旧客户端的 `AutoBuild` 分开 | 独立 |
+| 发布工作流 | `release-macos.yml`、`release-preview-macos.yml` | `release-windows.yml`、`release-preview-windows.yml` | `.github/workflows/desktop-release.yml`，标签 `desktop-v*.*.*`，作为 prerelease 发布，避免旧客户端的更新器读到；只有它用 `package-desktop.sh --stable`（`lithe_stable` 构建标签）打包，应用内显示不带“预览版”的版本号，其他构建都显示“<版本> 预览版”；`.github/workflows/desktop-autobuild.yml` 每天从 `main` 构建并滚动发布到 prerelease `desktop-AutoBuild`（macOS arm64、Windows x64、Linux x64/arm64 的 tar.gz，不跑测试），标签与旧客户端的 `AutoBuild` 分开 | 独立 |
 | 运行时只读边界 | 发行 bundle 运行期不可写（AGENTS.md） | 安装目录只读 | `package-desktop.sh` 注释声明运行时写入不落在 app 或安装目录；`runtime-package-integrity` 仅 macOS 夹具验证 | 一致于规则；Windows/最终包验证未完成 |
 
 

@@ -64,7 +64,7 @@ const (
 	GitQueryLogPathFilter GitQueryCategory = "logPathFilter"
 	// GitQueryAnnotate are annotation and line history.
 	GitQueryAnnotate GitQueryCategory = "annotate"
-	// GitQueryPanels are lists and panels: worktrees, stashes, remotes, pull requests and
+	// GitQueryPanels are lists and panels: worktrees, stashes, remotes and
 	// settings.
 	GitQueryPanels GitQueryCategory = "panels"
 	// GitQueryChecks are previews, preflights, plans and the queries of operations themselves.

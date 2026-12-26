@@ -99,8 +99,9 @@ func TestBuildAndRunConfigDisclosuresUseNativeDisclosureBaseAndKeyboard(t *testi
 			t.Fatalf("click did not re-expand Run Configurations Engine group: %+v", got)
 		}
 
-		// Build tree group disclosure arrow ("Collapse section Engine" below the Run Configurations list).
-		buildCollapseLabel := collapse + " Engine"
+		// Build tree group disclosure arrow: with a synthetic manifest, Core lays out the single
+		// root project ("server") as the group row below the Run Configurations list.
+		buildCollapseLabel := collapse + " server"
 		var buildHit gfx.Hit
 		for _, hit := range h.driver.Snapshot().Hits {
 			if !hit.IsLabel && hit.Label == buildCollapseLabel && hit.Bounds.Y > groupHit.Bounds.Bottom() {
@@ -124,7 +125,7 @@ func TestBuildAndRunConfigDisclosuresUseNativeDisclosureBaseAndKeyboard(t *testi
 		if p.buildGroupOpen(0) {
 			t.Fatal("Space did not collapse Build tree first group")
 		}
-		buildExpandHit := firstNonLabelHit(t, h, expand+" Engine")
+		buildExpandHit := firstNonLabelHit(t, h, expand+" server")
 		h.key(gfx.KeyEnter)
 		h.settle()
 		if !p.buildGroupOpen(0) {
@@ -184,6 +185,7 @@ func TestBuildAndRunConfigDisclosuresUseNativeDisclosureBaseAndKeyboard(t *testi
 func TestBuildTreeRunMarkUsesNativeButtonBaseAndPreservesDisabledPassthrough(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
+	instance.Manifest = nil
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 2)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
 	openBuildWindow(t, h, p)
@@ -414,6 +416,7 @@ func TestRunConfigBusySelectsAndBeforeLaunchMenusCloseImmediately(t *testing.T) 
 func TestBuildAndRunConfigCallbacksGuardProjectSwitchAndLiveBusyState(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
+	instance.Manifest = nil
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 2)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
 	openBuildWindow(t, h, p)

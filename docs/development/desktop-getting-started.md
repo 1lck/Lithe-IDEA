@@ -253,7 +253,7 @@ make run
 
 | 命令 | 作用 |
 | --- | --- |
-| `make run` / `make dev` | 编译开发版（`dev` 标签）并启动 |
+| `make run` / `make dev` | 打包并测试同仓插件，编译注入了这些插件的开发版（`dev` 标签）并启动；`NO_TESTS=1` 跳过插件测试，`NO_PLUGINS=1` 不带插件，见[本地运行时注入](../../module/README.md#本地运行时注入) |
 | `make sandbox version=0.8.33` | 打包一份指定版本号的预览版，用独立的用户数据和可控网络启动，见[预览沙盒](#预览沙盒) |
 | `make sandbox-net mode=offline` | 查看或切换正在运行的预览沙盒的网络 |
 | `make build` | 只编译开发版，输出到 `.artifacts/desktop/bin/lithe[.exe]` |
@@ -341,10 +341,10 @@ Linux 的偏好目录和插件目录按 `$XDG_CONFIG_HOME` 解析，表中是未
 
 ## 九、提交前检查
 
-以下是桌面改动常用的本地检查。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。
+本地只检查受影响的包和用例，全量格式、vet 与测试由 [Desktop CI](../../.github/workflows/desktop-ci.yml) 执行。按[验证与交付](../../.agents/skills/develop-lithe/SKILL.md#十一验证与交付)选择专项检查，测试代码还要遵循 [write-stable-tests](../../.agents/skills/write-stable-tests/SKILL.md)。例如，修改设置窗口时可从仓库根目录运行：
 
 ```bash
-make -C desktop check                                      # gofmt、vet 和测试
+./scripts/desktop/desktop-go.sh test -tags dev -race ./internal/settingswindow
 node scripts/i18n/verify-app-language-localization.mjs     # 界面文案都走 i18n
 node scripts/i18n/generate-i18n.mjs --check                # i18n 生成结果是最新的
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh

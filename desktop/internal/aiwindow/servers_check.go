@@ -51,6 +51,17 @@ type serverCheck struct {
 	saving          bool
 }
 
+// rowCheck is the last check of a library server, as the server's row says it.
+type rowCheck struct {
+	// server is the server as it was checked: what the check found says nothing of other settings.
+	server agents.LibraryServer
+	// running says the check runs; err is the code of a check that did not take place, and result
+	// what one that did found, without its tools and the server's standard error.
+	running bool
+	err     string
+	result  *agents.ServerCheck
+}
+
 // changed says the dialog turned tools on or off.
 func (c *serverCheck) changed() bool {
 	if len(c.disabled) != len(c.saved) {
@@ -105,6 +116,40 @@ func (l *libraryModel) hasStdioServer() bool {
 	})
 }
 
+// sameConnection says an agent starts or reaches a and b alike, so that a check of one holds for the
+// other.
+func sameConnection(a, b agents.LibraryServer) bool {
+	sameVariables := func(a, b []agents.ServerVariable) bool {
+		return slices.EqualFunc(a, b, func(a, b agents.ServerVariable) bool {
+			return a.Name == b.Name && a.ValueSet == b.ValueSet
+		})
+	}
+	return a.Transport == b.Transport && a.Command == b.Command && a.URL == b.URL && slices.Equal(a.Args, b.Args) &&
+		sameVariables(a.Environment, b.Environment) && sameVariables(a.Headers, b.Headers) &&
+		a.StartupTimeoutSeconds == b.StartupTimeoutSeconds && a.CallTimeoutSeconds == b.CallTimeoutSeconds
+}
+
+// checkOf is the last check of server, or nil when there is none or the server's settings changed
+// since.
+func (l *libraryModel) checkOf(server agents.LibraryServer) *rowCheck {
+	if check := l.checks[server.Name]; check != nil && sameConnection(check.server, server) {
+		return check
+	}
+	return nil
+}
+
+// checking says a check of the library's server of name runs, for which Core refuses another.
+func (l *libraryModel) checking(name string) bool {
+	check := l.checks[name]
+	return check != nil && check.running
+}
+
+// canCheckAll says the library holds a server that Check All checks: one that misses a value Core
+// does not check, which its row says already.
+func (l *libraryModel) canCheckAll() bool {
+	return slices.ContainsFunc(l.view.Library.MCPServers, func(server agents.LibraryServer) bool { return !server.ValuesMissing() })
+}
+
 // checkTimeout bounds a check of server: both of its timeouts as Core applies them, then ending its
 // processes.
 func checkTimeout(server agents.LibraryServer) time.Duration {
@@ -127,9 +172,8 @@ func (m *Model) checkServer(name string) {
 	m.runServerCheck()
 }
 
-// runServerCheck checks the dialog's server again. Core starts a stdio server with the variables
-// the host adds and ends everything it started when the check ends; the answer carries the end of
-// what the server wrote to its standard error, which only this dialog shows.
+// runServerCheck checks the dialog's server again. The answer carries the end of what the server
+// wrote to its standard error, which only this dialog shows.
 func (m *Model) runServerCheck() {
 	l := &m.library
 	c := &l.check
@@ -144,38 +188,94 @@ func (m *Model) runServerCheck() {
 	c.seq++
 	mine, name := c.seq, c.name
 	c.running, c.err, c.result = true, "", nil
+	m.record("aiWindow.library.mcpServers.check")
+	m.askServerCheck(server, true, func(result agents.ServerCheck, code string) {
+		if c.seq != mine {
+			return
+		}
+		c.running = false
+		if code != "" {
+			c.err = code
+			return
+		}
+		c.result = &result
+		current, _ := l.libraryServer(name)
+		c.saved, c.disabled = slices.Clone(current.DisabledTools), slices.Clone(current.DisabledTools)
+	})
+}
+
+// checkAllServers checks every library server, one after another in the library's order, so that no
+// two of them start at once for it. Each row says what its check found; a check that fails does not
+// keep the next one from running.
+func (m *Model) checkAllServers() {
+	l := &m.library
+	if l.checkingAll || !l.canCheckAll() {
+		return
+	}
+	var names []string
+	for _, server := range l.view.Library.MCPServers {
+		names = append(names, server.Name)
+	}
+	l.checkingAll = true
+	m.record("aiWindow.library.mcpServers.checkAll")
+	m.checkNextServer(names)
+}
+
+// checkNextServer checks the first of names that can be checked now, then the ones after it. It
+// passes over a server removed meanwhile, one that misses a value and one the dialog is checking.
+func (m *Model) checkNextServer(names []string) {
+	l := &m.library
+	for i, name := range names {
+		server, ok := l.libraryServer(name)
+		if !ok || server.ValuesMissing() || l.checking(name) {
+			continue
+		}
+		m.askServerCheck(server, false, func(agents.ServerCheck, string) { m.checkNextServer(names[i+1:]) })
+		return
+	}
+	l.checkingAll = false
+}
+
+// askServerCheck has Core check a library server, keeps what it found for the server's row and
+// hands it to done, or the code of a check that did not take place. Core starts a stdio server with
+// the variables the host adds and ends everything it started when the check ends. stderr asks for
+// the end of what the server wrote to its standard error.
+func (m *Model) askServerCheck(server agents.LibraryServer, stderr bool, done func(result agents.ServerCheck, code string)) {
+	l := &m.library
+	row := &rowCheck{server: server, running: true}
+	if l.checks == nil {
+		l.checks = map[string]*rowCheck{}
+	}
+	l.checks[server.Name] = row
 	parent, source, environment := userAction(m.ctx, "agentLibrary.checkServer"), m.opts.Source, m.opts.ServerEnvironment
 	timeout := checkTimeout(server)
-	m.record("aiWindow.library.mcpServers.check")
 	m.spawn(func() {
 		var added map[string]string
 		if environment != nil {
 			added = environment()
 		}
 		ctx, cancel := context.WithTimeout(parent, timeout)
-		result, err := source.CheckServer(ctx, name, added, true)
+		result, err := source.CheckServer(ctx, server.Name, added, stderr)
 		cancel()
 		m.post(func() {
-			if c.seq != mine {
-				return
-			}
-			c.running = false
+			row.running = false
 			if err != nil {
 				if !slices.Contains(serverCheckCodes, errorCode(err)) {
 					m.failed("agentLibrary.checkServer", err)
 				}
-				c.err = errorCode(err)
-				return
+				row.err = errorCode(err)
+			} else {
+				found := result
+				found.Tools, found.Stderr = nil, nil
+				row.result = &found
 			}
-			c.result = &result
-			current, _ := l.libraryServer(name)
-			c.saved, c.disabled = slices.Clone(current.DisabledTools), slices.Clone(current.DisabledTools)
+			done(result, row.err)
 		})
 	})
 }
 
-// closeServerCheck closes the check dialog; a check still running ends in Core and its answer is
-// dropped.
+// closeServerCheck closes the check dialog; a check still running ends in Core and only the
+// server's row says what it found.
 func (m *Model) closeServerCheck() {
 	c := &m.library.check
 	if c.saving {

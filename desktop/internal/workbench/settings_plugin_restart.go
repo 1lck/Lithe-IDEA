@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
@@ -71,15 +72,28 @@ func (a *App) restartSettingsPlugin(id, version, scope, workspace string) {
 	}
 	a.pluginServerSuppressed[id] = true
 	delete(a.pluginServers, id)
+	restartLanguages := make([]string, 0, 1)
+	seenLanguages := make(map[string]bool)
+	addLanguage := func(language string) {
+		if language == "" || seenLanguages[language] {
+			return
+		}
+		seenLanguages[language] = true
+		restartLanguages = append(restartLanguages, language)
+	}
 	for language, provider := range a.pluginServerLanguages {
 		if provider == id {
+			addLanguage(language)
 			delete(a.pluginServerLanguages, language)
 		}
 	}
+	addLanguage(server.session.LanguageID)
+	slices.Sort(restartLanguages)
 	a.pluginServerMu.Unlock()
 	server.cancel()
 	a.clearPluginDiagnostics(id)
 	a.releasePluginDocuments(id)
+	a.syncLSPWorkspaceWatch(p)
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
 	}
@@ -109,7 +123,9 @@ func (a *App) restartSettingsPlugin(id, version, scope, workspace string) {
 			if err != nil {
 				a.notifyError(i18n.Shared(a.language(), "desktop.pluginSettings.restartFailed"))
 			} else {
-				a.startPluginServerExplicit(server.session.LanguageID)
+				for _, language := range restartLanguages {
+					a.startPluginServerExplicit(language)
+				}
 			}
 			if a.settingsWindow != nil {
 				a.settingsWindow.Invalidate()

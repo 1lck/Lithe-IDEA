@@ -2,7 +2,7 @@ package settingswindow
 
 import "github.com/1lck/Lithe-IDEA/desktop/internal/core"
 
-// The window edits its own copy. Agent state arrives separately through its loader.
+// The window edits its own copy.
 func (w *window) storedWorkbenchPreferences() core.StoredWorkbenchPreferences {
 	v := &w.sess.values
 	return core.StoredWorkbenchPreferences{
@@ -29,7 +29,4 @@ func (w *window) resetWorkbenchPreferences() {
 	w.setTerminalScrollback(prefs.TerminalScrollback.Default, true)
 	w.setTerminalCursor(prefs.TerminalCursorShape.Default, prefs.TerminalCursorThickness.Default, true)
 	w.setGitLogLimits(prefs.GitLogLimit.Default, prefs.GitLogMergedLimit.Default, true)
-	if loader := w.ctrl.opts.Agents; loader != nil {
-		loader.SetAlertsMode(prefs.AgentAlertsMode.Default)
-	}
 }

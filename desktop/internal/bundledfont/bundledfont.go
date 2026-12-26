@@ -15,9 +15,15 @@
 package bundledfont
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/atomicfile"
 )
 
 // Set names the families the bundled fonts registered under. An empty name means that group is
@@ -32,13 +38,16 @@ type Set struct {
 // Registrar registers one font file's data and returns its family name, as app.RegisterFont does.
 type Registrar func(data []byte) (family string, unregister func(), err error)
 
+// interfacePrefix starts the file names of the interface font's faces.
+const interfacePrefix = "Inter-"
+
 // groups map a file name prefix to the Set field it fills. The prefixes end at the dash before the
 // style, so the Nerd Font faces are never taken for the plain JetBrains Mono ones.
 var groups = []struct {
 	prefix string
 	field  func(*Set) *string
 }{
-	{"Inter-", func(s *Set) *string { return &s.UI }},
+	{interfacePrefix, func(s *Set) *string { return &s.UI }},
 	{"JetBrainsMono-", func(s *Set) *string { return &s.Mono }},
 	{"JetBrainsMonoNerdFontMono-", func(s *Set) *string { return &s.Terminal }},
 }
@@ -79,6 +88,37 @@ func Register(files fs.FS, register Registrar) Set {
 		}
 	}
 	return set
+}
+
+// Unpack writes the faces of the interface font into directory and returns their paths, so that
+// another process of the user can register them. A face that is there already stays: its name has
+// the hash of its data. Nil files are no faces.
+func Unpack(files fs.FS, directory string) ([]string, error) {
+	if files == nil {
+		return nil, nil
+	}
+	faces, err := fs.Glob(files, interfacePrefix+"*")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, name := range faces {
+		if !fontFile(name) {
+			continue
+		}
+		data, err := fs.ReadFile(files, name)
+		if err != nil {
+			return nil, err
+		}
+		target := filepath.Join(directory, fmt.Sprintf("%.8x-%s", sha256.Sum256(data), name))
+		if info, err := os.Stat(target); err != nil || info.Size() != int64(len(data)) {
+			if err := atomicfile.Write(target, data, 0o600); err != nil {
+				return nil, err
+			}
+		}
+		paths = append(paths, target)
+	}
+	return paths, nil
 }
 
 // groupField is the field of set the file name belongs to, or nil for a file of no group.

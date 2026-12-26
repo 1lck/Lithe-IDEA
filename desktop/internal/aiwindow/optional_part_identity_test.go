@@ -206,39 +206,6 @@ func TestOptionalPartIdentityInDevMode(t *testing.T) {
 		}
 	})
 
-	t.Run("consent_card_without_settings", func(t *testing.T) {
-		waiting := testAgents()[:1]
-		opened := 0
-		settingsLabel := i18n.Shared(i18n.English, "desktop.agents.history.openSettings")
-
-		w, driver, _, clicks := openOptionalPartHarness(t, PageSessions, func(w *window) {
-			w.model.opts.OpenSessionSettings = nil
-		}, func(w *window) {
-			w.consentCard(waiting, false)
-		})
-		if hasDriverLabel(driver, settingsLabel) {
-			t.Fatal("Open Settings button should be hidden when OpenSessionSettings is nil")
-		}
-		clickDriverLabel(t, driver, "Trailing")
-		if *clicks != 1 {
-			t.Fatalf("trailing clicks = %d, want 1", *clicks)
-		}
-
-		w.model.opts.OpenSessionSettings = func() { opened++ }
-		paint(t, driver)
-		clickDriverLabel(t, driver, settingsLabel)
-		if opened != 1 {
-			t.Fatalf("opened = %d, want 1", opened)
-		}
-
-		w.model.opts.OpenSessionSettings = nil
-		paint(t, driver)
-		clickDriverLabel(t, driver, "Trailing")
-		if *clicks != 2 {
-			t.Fatalf("trailing clicks after hide = %d, want 2", *clicks)
-		}
-	})
-
 	t.Run("error_banner_without_retry", func(t *testing.T) {
 		retried := 0
 		var retryFn func()

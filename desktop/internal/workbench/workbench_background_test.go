@@ -478,46 +478,6 @@ func TestBackgroundRemovedWhileItsCopyIsWrittenStaysRemoved(t *testing.T) {
 	}
 }
 
-func TestScaleToBGRAPremultipliesAndAveragesDown(t *testing.T) {
-	offset := image.NewNRGBA(image.Rect(10, 10, 30, 20))
-	for y := 10; y < 20; y++ {
-		for x := 10; x < 30; x++ {
-			offset.SetNRGBA(x, y, color.NRGBA{R: 200, G: 100, B: 50, A: 255})
-		}
-	}
-	pix, width, height, err := scaleToBGRA(offset, 256)
-	if err != nil || width != 20 || height != 10 {
-		t.Fatalf("small image = %d×%d, %v; want its own 20×10", width, height, err)
-	}
-	if got := pix[:4]; !slices.Equal(got, []byte{50, 100, 200, 255}) {
-		t.Fatalf("first pixel = %v, want BGRA 50 100 200 255", got)
-	}
-
-	_, width, height, err = scaleToBGRA(image.NewNRGBA(image.Rect(0, 0, 512, 100)), 256)
-	if err != nil || width != 256 || height != 50 {
-		t.Fatalf("wide image = %d×%d, %v; want 256×50", width, height, err)
-	}
-
-	halves := image.NewNRGBA(image.Rect(0, 0, 2, 1))
-	halves.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 255})
-	halves.SetNRGBA(1, 0, color.NRGBA{B: 255, A: 255})
-	pix, width, height, err = scaleToBGRA(halves, 1)
-	if err != nil || width != 1 || height != 1 || !slices.Equal(pix, []byte{127, 0, 127, 255}) {
-		t.Fatalf("red and blue to one pixel = %v at %d×%d, %v; want their average", pix, width, height, err)
-	}
-
-	translucent := image.NewNRGBA(image.Rect(0, 0, 1, 1))
-	translucent.SetNRGBA(0, 0, color.NRGBA{R: 255, A: 128})
-	pix, _, _, err = scaleToBGRA(translucent, 1)
-	if err != nil || !slices.Equal(pix, []byte{0, 0, 128, 128}) {
-		t.Fatalf("half-transparent red = %v, %v; want premultiplied 0 0 128 128", pix, err)
-	}
-
-	if _, _, _, err := scaleToBGRA(image.NewNRGBA(image.Rectangle{}), 256); !errors.Is(err, image.ErrFormat) {
-		t.Fatalf("empty image: %v, want image.ErrFormat", err)
-	}
-}
-
 func TestBackgroundLimitsAreCheckedBeforeDecoding(t *testing.T) {
 	if err := checkBackgroundHeader(pixelBombPNG(9000, 9000)); !errors.Is(err, errBackgroundPixels) {
 		t.Fatalf("header claiming 9000×9000: %v, want errBackgroundPixels", err)

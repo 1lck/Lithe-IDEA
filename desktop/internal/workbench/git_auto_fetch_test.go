@@ -71,9 +71,9 @@ func TestAutoFetchFetchesEveryRepositoryQuietlyAndArmsTheNext(t *testing.T) {
 			t.Fatalf("%s was not fetched", filepath.Base(dir))
 		}
 	}
-	if p.log.sync.busy || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
+	if p.log.sync.active() || h.app.notice != "" || p.autoFetch.failures != 0 || p.autoFetch.paused {
 		t.Fatalf("busy = %v, notice = %q, failures = %d, paused = %v, pausedRepoKey = %q",
-			p.log.sync.busy, h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
+			p.log.sync.active(), h.app.notice, p.autoFetch.failures, p.autoFetch.paused, p.autoFetch.pausedRepoKey)
 	}
 	choices := h.app.autoFetchChoices
 	if choices.DefaultIntervalSeconds == 0 || len(choices.Choices) == 0 {
@@ -180,6 +180,11 @@ type gatedAutoFetchKernel struct {
 func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
 	k.statusCount.Add(1)
 	return k.gitKernel.GitStatus(ctx, root)
+}
+
+func (k *gatedAutoFetchKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	k.statusCount.Add(1)
+	return k.gitKernel.GitStatusWithIgnored(ctx, root)
 }
 
 func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, root string, _ *core.GitFetchOptions) error {
@@ -296,6 +301,11 @@ func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
 		}
 		h := newHarness(t, k)
 		p := h.openWorkspaceFolder(parent)
+		// Both indexing and the root Git status can trigger another read of
+		// both repositories. Finish those reads before counting fetch effects.
+		h.settleUntil("initial Git status, indexing and repository discovery", func() bool {
+			return p.git.loaded && p.indexing.loaded && nestedDiscoverySettled(p)
+		})
 		h.settle()
 		beforeStatus := k.statusCount.Load()
 

@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolicons"
@@ -59,13 +60,26 @@ func pluginToolIcon(host string) *gfx.Icon {
 // with the containing control without reading files while painting.
 func (a *App) chromeItemIcon(i int) *gfx.Icon {
 	it := &a.chrome.catalog[i]
-	if tool := it.tool; tool != nil && tool.Icon.Path != "" {
-		if found, ok := a.pluginIcons.Lookup(tool.PluginID, tool.Icon); ok {
-			icon := found.For(a.colors.Dark)
-			return &icon
+	if tool := it.tool; tool != nil {
+		if icon := a.pluginPackageIcon(tool.PluginID, tool.Icon); icon != nil {
+			return icon
 		}
 	}
 	return it.icon
+}
+
+// pluginPackageIcon is the package icon a plugin's contribution declares, for the current theme;
+// nil when it declares none or the reload worker could not read it.
+func (a *App) pluginPackageIcon(pluginID string, declaration pluginicons.Declaration) *gfx.Icon {
+	if declaration.Path == "" {
+		return nil
+	}
+	found, ok := a.pluginIcons.Lookup(pluginID, declaration)
+	if !ok {
+		return nil
+	}
+	icon := found.For(a.colors.Dark)
+	return &icon
 }
 
 // pluginItems is the built-in catalog followed by an item for each plugin tool window, then
@@ -118,12 +132,19 @@ func samePluginItem(a, b *item) bool {
 // package, so a page open for one can stay open for the other.
 func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 	return a.PluginID == b.PluginID && a.PluginName == b.PluginName && a.Package == b.Package &&
-		a.ID == b.ID && a.Title == b.Title && a.Placement == b.Placement && a.Order == b.Order &&
-		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) &&
+		a.ID == b.ID && a.Title == b.Title && a.Header == b.Header && a.Placement == b.Placement && a.Order == b.Order &&
+		a.Text == b.Text && a.Web == b.Web && a.View == b.View && sameNativeView(a.NativeView, b.NativeView) && sameProcessView(a.ProcessView, b.ProcessView) &&
 		a.IconHost == b.IconHost && a.Icon == b.Icon && bytes.Equal(a.Manifest, b.Manifest)
 }
 
 func sameNativeView(a, b *core.PluginNativeView) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SameView(*b)
+}
+
+func sameProcessView(a, b *core.PluginProcessView) bool {
 	return a == b || (a != nil && b != nil && *a == *b)
 }
 
@@ -147,8 +168,10 @@ func (a *App) setPluginTools(windows []pluginservice.ToolWindow, vcs []vcsWindow
 	a.dnd.tool.Cancel()
 	a.drag = dragState{}
 	a.chrome.setItems(items)
+	a.reconcileToolBadges()
 	a.closeStalePluginPages()
 	a.closeStalePluginViewTabs()
+	a.closeStaleProcessViews()
 	ctx, cancel := context.WithTimeout(a.operationContext(context.Background()), kernelCallTimeout)
 	defer cancel()
 	layout, _, err := a.kernel.ReduceChromeLayout(ctx, a.chrome.coreItems, restated, core.NormalizeChrome())
@@ -183,9 +206,64 @@ func pluginCommandID(command pluginservice.ToolCommand) string {
 }
 
 // pluginCommandOffered says the command is listed in the command palette: it has a title and that
-// placement. Toolbar and menu placements are not offered yet.
+// placement. Toolbar placements are not offered yet.
 func pluginCommandOffered(command pluginservice.ToolCommand) bool {
 	return command.Title != "" && slices.Contains(command.Placements, "commandPalette")
+}
+
+// pluginCommandMenuOffered says the command is listed in the workbench settings menu: it has a
+// title and the menu placement.
+func pluginCommandMenuOffered(command pluginservice.ToolCommand) bool {
+	return command.Title != "" && slices.Contains(command.Placements, "menu")
+}
+
+// menuPluginCommand is a runnable plugin command offered in the settings menu.
+type menuPluginCommand struct {
+	id    string
+	title string
+	run   func()
+}
+
+// pluginCommandAction resolves what command runs in this window, or nil when its target window is
+// not present or the action needs an open project.
+func (a *App) pluginCommandAction(command pluginservice.ToolCommand) func() {
+	if command.WindowID != "" {
+		if declared := a.pluginWindow(command.PluginID, command.WindowID); declared != nil {
+			window := *declared
+			return func() { a.openPluginWindow(window) }
+		}
+		return nil
+	}
+	if command.ToolWindowID == "" {
+		if a.project == nil {
+			return nil
+		}
+		p := a.project
+		return func() { a.runPluginCommand(p, command.PluginID, command.ID) }
+	}
+	windowID := pluginItemPrefix + command.ToolWindowID
+	index, ok := a.chrome.index[windowID]
+	if !ok || !a.chrome.present(index) {
+		return nil
+	}
+	return func() {
+		a.reduceChrome(core.ToggleChrome(windowID))
+	}
+}
+
+// pluginMenuCommands lists enabled plugin commands with the menu placement whose targets are
+// available in this window, preserving Core's catalog order.
+func (a *App) pluginMenuCommands() []menuPluginCommand {
+	var items []menuPluginCommand
+	for _, command := range a.pluginCommands {
+		if !pluginCommandMenuOffered(command) {
+			continue
+		}
+		if run := a.pluginCommandAction(command); run != nil {
+			items = append(items, menuPluginCommand{id: pluginCommandID(command), title: command.Title, run: run})
+		}
+	}
+	return items
 }
 
 // pluginCommandActions are the palette commands as shortcut catalog actions: each is bindable, has

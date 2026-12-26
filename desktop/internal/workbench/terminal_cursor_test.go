@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 )
 
@@ -16,8 +15,8 @@ func TestTerminalCursorFollowsTheStoredChoice(t *testing.T) {
 		want             termview.Cursor
 	}{
 		{"", "", termview.Cursor{}},
-		{"bar", "thick", termview.Cursor{Shape: term.CursorBar, Thickness: termview.CursorThick}},
-		{"underline", "thin", termview.Cursor{Shape: term.CursorUnderline, Thickness: termview.CursorThin}},
+		{"bar", "thick", termview.Cursor{Shape: termview.CursorBar, Thickness: termview.CursorThick}},
+		{"underline", "thin", termview.Cursor{Shape: termview.CursorUnderline, Thickness: termview.CursorThin}},
 		{"beam", "heavy", termview.Cursor{}},
 	}
 	for _, test := range tests {
@@ -28,22 +27,7 @@ func TestTerminalCursorFollowsTheStoredChoice(t *testing.T) {
 	}
 }
 
-// barWidths are the widths of the tall thin rectangles the last frame drew inside the
-// terminal, the bar cursor among them.
-func barWidths(h *harness, terminal *terminal) map[float32]bool {
-	area := h.topHit(terminal.hit)
-	widths := map[float32]bool{}
-	for _, primitive := range h.driver.Snapshot().Primitives {
-		bounds := primitive.Bounds
-		if bounds.Width > 1 && bounds.Width <= 5 && bounds.Height >= 8 &&
-			bounds.X >= area.X && bounds.X+bounds.Width <= area.X+area.Width && bounds.Y >= area.Y && bounds.Y+bounds.Height <= area.Y+area.Height {
-			widths[bounds.Width] = true
-		}
-	}
-	return widths
-}
-
-// A cursor chosen on the Terminal page is stored, shown back to the page, and drawn at once by
+// A cursor chosen on the Terminal page is stored, shown back to the page, and delivered at once to
 // a terminal already open.
 func TestChosenTerminalCursorReachesOpenTerminals(t *testing.T) {
 	h, terminal, _ := pasteTerminal(t, nil)
@@ -60,17 +44,17 @@ func TestChosenTerminalCursorReachesOpenTerminals(t *testing.T) {
 		h.app.post(func(a *App) { a.setTerminalCursor(shape, thickness) })
 		h.settle()
 	}
-	if widths := barWidths(h, terminal); widths[5] || widths[2] {
-		t.Fatalf("the default cursor drew a bar: %v", widths)
+	if got := terminal.view.Cursor(); got != (termview.Cursor{}) {
+		t.Fatalf("unexpected cursor preference: %+v", got)
 	}
 
 	choose(settingswindow.CursorShapeBar, settingswindow.CursorThicknessThick)
-	if widths := barWidths(h, terminal); !widths[5] {
-		t.Fatalf("a thick bar was not drawn in the open terminal: %v", widths)
+	if got := terminal.view.Cursor(); got != (termview.Cursor{Shape: termview.CursorBar, Thickness: termview.CursorThick}) {
+		t.Fatalf("unexpected cursor preference: %+v", got)
 	}
 	choose(settingswindow.CursorShapeBar, settingswindow.CursorThicknessThin)
-	if widths := barWidths(h, terminal); !widths[2] || widths[5] {
-		t.Fatalf("a thin bar was not drawn in the open terminal: %v", widths)
+	if got := terminal.view.Cursor(); got != (termview.Cursor{Shape: termview.CursorBar, Thickness: termview.CursorThin}) {
+		t.Fatalf("unexpected cursor preference: %+v", got)
 	}
 
 	h.settle()

@@ -37,13 +37,52 @@ func respond(t *testing.T, service *Service, plugin, method, params string) (jso
 	return service.HostServices.Respond(callerContext(plugin), pluginhost.MethodPrefix+method, json.RawMessage(params))
 }
 
+func hostAPICatalog(t *testing.T) []core.PluginHostAPIMethod {
+	t.Helper()
+	catalog, err := core.NewClient().DescribePluginHostAPI(t.Context())
+	if err != nil {
+		t.Fatalf("DescribePluginHostAPI: %v", err)
+	}
+	return catalog
+}
+
 func TestHostServicesGrantWhatIsServed(t *testing.T) {
-	granted := pluginhost.GrantServices([]string{
-		"workspace", "functions", "credentials", methodLSRequest, "lithe/host/run/start",
-	}, openHostService(t).HostServices)
-	want := []string{"workspace", "functions", "credentials", methodLSRequest, "lithe/host/run/start"}
-	if strings.Join(granted, ",") != strings.Join(want, ",") {
-		t.Fatalf("granted = %v, want %v", granted, want)
+	service := openHostService(t)
+	catalog := hostAPICatalog(t)
+	requested := []string{
+		"workspace",
+		"functions",
+		"credentials",
+		"tools",
+		methodLSRequest,
+		"lithe/host/run/start",
+		methodKeymapImportListInputs,
+		methodKeymapImportReadChunk,
+	}
+	granted := pluginhost.GrantServices(requested, catalog, service.HostServices)
+	if strings.Join(granted, ",") != strings.Join(requested, ",") {
+		t.Fatalf("granted = %v, want %v", granted, requested)
+	}
+
+	// Missing even one native method blocks the aggregate grant while Core-served grants still pass.
+	noop := func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		return json.RawMessage(`{}`), nil
+	}
+	partial := pluginhost.NewServices()
+	for _, m := range []string{
+		methodListContexts,
+		methodGetContext,
+		methodCredentialsGet,
+		methodCredentialsSet,
+	} {
+		if err := partial.Register(m, noop); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := pluginhost.GrantServices([]string{"workspace", "credentials", "functions", pluginhost.MethodPrefix + "agents/write"}, catalog, partial)
+	want := "functions"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("partial aggregate granted = %v, want %s", got, want)
 	}
 }
 
@@ -128,6 +167,40 @@ func TestWorkspaceContextsAreScopedToTheCallingPlugin(t *testing.T) {
 	if _, refusal = respond(t, service, "a", "workspace/getFolders", reference); refusal == nil || refusal.Code != "plugin.host.contextExpired" {
 		t.Fatalf("a closed context was served: %+v", refusal)
 	}
+}
+
+// A change of trust reaches the backends as a change of the context, which stays the same one:
+// its reference is still good.
+func TestWorkspaceContextsCarryTheTrustOfTheWorkspace(t *testing.T) {
+	service := openHostService(t)
+	root := t.TempDir()
+	changes := 0
+	service.Contexts.SetObserver(func() { changes++ })
+	workspace := service.Contexts.OpenWithTrust(root, true)
+	reference := `{"context":{"contextID":"` + workspace.ContextID + `","generation":1}}`
+	expect := func(trusted bool, revision uint64, notified int) {
+		t.Helper()
+		result, refusal := respond(t, service, "a", "workspace/getContext", reference)
+		if refusal != nil {
+			t.Fatalf("getContext: %+v", refusal)
+		}
+		var context struct {
+			Trusted *bool `json:"trusted"`
+		}
+		if err := json.Unmarshal(result, &context); err != nil || context.Trusted == nil || *context.Trusted != trusted {
+			t.Fatalf("getContext = %s (%v), want trusted %v", result, err, trusted)
+		}
+		if got := service.Contexts.Revision(); got != revision || changes != notified {
+			t.Fatalf("revision %d after %d changes, want %d after %d", got, changes, revision, notified)
+		}
+	}
+	expect(true, 1, 1)
+	service.Contexts.SetTrusted(root, false)
+	expect(false, 2, 2)
+	service.Contexts.SetTrusted(root, false)
+	expect(false, 2, 2)
+	service.Contexts.SetTrusted(t.TempDir(), true)
+	expect(false, 2, 2)
 }
 
 func TestSubscriptionDisposeAcceptsAnyID(t *testing.T) {
@@ -330,7 +403,7 @@ func TestCredentialsHandlersUseThePluginNamespace(t *testing.T) {
 	if result, refusal := respond(t, service, "b", "credentials/get", `{"key":"db.main"}`); refusal != nil || result != nil {
 		t.Fatalf("another plugin read the secret: %s %+v", result, refusal)
 	}
-	if _, refusal := respond(t, service, "a", "credentials/get", `{"key":"db.main","extra":1}`); refusal == nil || refusal.Code != "plugin.host.invalidParams" {
+	if _, refusal := respond(t, service, "a", "credentials/get", `{"key":"db.main","extra":1}`); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("unknown param: %+v", refusal)
 	}
 	if _, refusal := respond(t, service, "a", "credentials/delete", `{"key":"db.main"}`); refusal != nil {
@@ -370,6 +443,7 @@ func (m *memoryCredentials) Delete(service, account string) error {
 }
 
 // pluginhostGrant is what a launch plan asking for these methods is granted.
-func pluginhostGrant(service *Service, methods ...string) []string {
-	return pluginhost.GrantServices(methods, service.HostServices)
+func pluginhostGrant(t *testing.T, service *Service, methods ...string) []string {
+	t.Helper()
+	return pluginhost.GrantServices(methods, hostAPICatalog(t), service.HostServices)
 }

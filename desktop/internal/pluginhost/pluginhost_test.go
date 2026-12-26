@@ -9,6 +9,9 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 // fakeValidator records what Validate passed to Core and returns a fixed answer.
@@ -59,8 +62,8 @@ func TestValidateRefusesBrokenValidator(t *testing.T) {
 func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	declared := Declared()
 	want := []string{
-		"agents", "backend", "beforeLaunchTasks", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
-		"languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginFunctions",
+		"backend", "beforeLaunchTasks", "buildModelInputs", "buildProviders", "buildSystems", "commandInstallers", "debugAdapters",
+		"executionProviders", "keymapImportProviders", "languageServers", "languages", "managedRuntimes", "nativeUI", "outputLinkMatchers", "pluginExtensions", "pluginFunctions",
 		"projectGenerators", "runConfigurationTypes", "settings", "sourceSettings", "toolDefinitions", "toolchainProviders", "ui",
 		"vcsProviders",
 	}
@@ -111,10 +114,34 @@ func TestDeclaredServesTheBaselineOfEveryWiredCapability(t *testing.T) {
 	// Capabilities nothing here serves stay absent so their plugins are not
 	// offered for installation.
 	for _, name := range []string{
-		"buildModelInputs", "executionProviders", "keymapImportProviders", "packageTrust",
+		"packageTrust",
 	} {
 		if _, ok := declared[name]; ok {
 			t.Fatalf("%s was declared", name)
+		}
+	}
+}
+
+func TestDeclaredAcceptsBuildModelInputFixtures(t *testing.T) {
+	client := core.NewClient()
+	ctx := context.Background()
+	without := Declared().Clone()
+	delete(without, "buildModelInputs")
+	for _, name := range []string{
+		"build-model-producer.plugin.json",
+		"build-model-consumer.plugin.json",
+	} {
+		manifest, err := os.ReadFile(filepath.Join(contractfixture.Path("fixtures/build-systems"), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Validate(ctx, client, manifest, Declared()); err != nil {
+			t.Fatalf("Declared() rejected %s: %v", name, err)
+		}
+		_, err = Validate(ctx, client, manifest, without)
+		var rejection *core.MarketplaceRejection
+		if !errors.As(err, &rejection) || rejection.Code != "plugin.api.unsupported" || rejection.Field != "requires.buildModelInputs" {
+			t.Fatalf("without buildModelInputs, %s returned %v, want plugin.api.unsupported on requires.buildModelInputs", name, err)
 		}
 	}
 }

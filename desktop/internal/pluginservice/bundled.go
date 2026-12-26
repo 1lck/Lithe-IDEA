@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
@@ -14,8 +15,27 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
 )
 
+// bundledIconScheme addresses an icon inside the executable. No index can name one:
+// Core accepts only web addresses there.
+const bundledIconScheme = "lithe-bundled-icon:"
+
+// BundledIcon is the SVG or PNG a BundledCatalog listing's Icon addresses, and whether
+// address is such an address. Any other icon is read through the marketplace.
+func (s *Service) BundledIcon(address string) ([]byte, bool) {
+	id, ok := strings.CutPrefix(address, bundledIconScheme)
+	if !ok {
+		return nil, false
+	}
+	for _, b := range s.distribution.bundles {
+		if b.ID == id && len(b.Icon) > 0 {
+			return b.Icon, true
+		}
+	}
+	return nil, false
+}
+
 // BundledCatalog reads only the executable's pins, never the installation
-// inventory, the network or a mutable sidecar. Update-only pins have no ZIP.
+// inventory or the network. Update-only pins have no ZIP.
 func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 	var plugins []core.MarketplacePlugin
 	for _, b := range s.distribution.bundles {
@@ -23,12 +43,40 @@ func (s *Service) BundledCatalog() []core.MarketplacePlugin {
 		if name == "" {
 			name = b.ID
 		}
-		plugins = append(plugins, core.MarketplacePlugin{
-			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, LatestVersion: b.Version,
+		var icon *string
+		if len(b.Icon) > 0 {
+			address := bundledIconScheme + b.ID
+			icon = &address
+		}
+		plugin := core.MarketplacePlugin{
+			Bundled: true, ID: b.ID, Name: name, Author: b.Vendor, Icon: icon, LatestVersion: b.Version,
 			Availability: core.MarketplaceAvailability{Status: "available", Version: b.Version},
-		})
+		}
+		if listing := b.Listing; listing != nil {
+			plugin.Description, plugin.LocalizedDescriptions = listing.Description, listing.LocalizedDescriptions
+			plugin.Overview, plugin.LocalizedOverviews = listing.Overview, listing.LocalizedOverviews
+			plugin.Tags, plugin.License = listing.Tags, listing.License
+			if listing.Homepage != "" {
+				plugin.Homepage = &listing.Homepage
+			}
+		}
+		plugins = append(plugins, plugin)
 	}
 	return plugins
+}
+
+// MatchesBundledArchive identifies an offline restore for display only. It
+// cannot grant native consent or change the stored disk approval.
+func (s *Service) MatchesBundledArchive(id, version, digest string) bool {
+	if digest == "" {
+		return false
+	}
+	for _, b := range s.distribution.bundles {
+		if b.ID == id && b.Version == version && b.SHA256 == digest {
+			return true
+		}
+	}
+	return false
 }
 
 // PrepareBundledRestore runs under the review worker's staging guard. Resolve
@@ -38,11 +86,7 @@ func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string)
 		if b.ID != id || b.Version != version {
 			continue
 		}
-		dir, err := s.distribution.sidecars()
-		if err != nil {
-			return plugininstall.Plan{}, err
-		}
-		plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+		plan, err := s.Installer.PrepareBundle(ctx, s.Root, s.distribution.archives, b)
 		if err != nil {
 			return plugininstall.Plan{}, err
 		}
@@ -57,7 +101,9 @@ func (s *Service) PrepareBundledRestore(ctx context.Context, id, version string)
 	return plugininstall.Plan{}, plugininstall.ErrRequest
 }
 
-// InstallBundled runs on the inventory worker before the first discovery.
+// InstallBundled runs on the inventory worker before the first discovery. It
+// installs a bundled plugin once, and afterwards keeps that installation at the
+// version this client ships.
 // No package is loaded or started here. One damaged archive cannot hide peers.
 func (s *Service) InstallBundled(ctx context.Context) error {
 	var failures []error
@@ -67,15 +113,11 @@ func (s *Service) InstallBundled(ctx context.Context) error {
 	if len(s.distribution.bundles) == 0 {
 		return errors.Join(failures...)
 	}
-	dir, err := s.distribution.sidecars()
-	if err != nil {
-		return errors.Join(append(failures, err)...)
-	}
 	for _, bundle := range s.distribution.bundles {
 		if ctx.Err() != nil {
 			return errors.Join(append(failures, ctx.Err())...)
 		}
-		if err := s.installBundle(ctx, dir, bundle); err != nil {
+		if err := s.installBundle(ctx, bundle); err != nil {
 			failures = append(failures, fmt.Errorf("bundle %s@%s: %w", bundle.ID, bundle.Version, err))
 		}
 	}
@@ -90,7 +132,7 @@ func exists(path string) (bool, error) {
 	return err == nil, err
 }
 
-func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall.Bundle) (err error) {
+func (s *Service) installBundle(ctx context.Context, b plugininstall.Bundle) (err error) {
 	if err := pluginpkg.CheckIdentity("plugin ID", b.ID); err != nil {
 		return err
 	}
@@ -98,8 +140,12 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 	// approval removal, including a manual deletion of the package directory.
 	markers := filepath.Join(s.Root, ".bundled")
 	marker := filepath.Join(markers, b.ID)
-	if seen, err := exists(marker); seen || err != nil {
+	if seen, err := exists(marker); err != nil {
 		return err
+	} else if seen {
+		if settled, err := s.bundleSettled(b); settled || err != nil {
+			return err
+		}
 	}
 	ticket := s.ReserveLifecycle(b.ID)
 	defer ticket.Release()
@@ -118,8 +164,10 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	if seen, err := exists(marker); seen || err != nil {
+	if seen, err := exists(marker); err != nil {
 		return err
+	} else if seen {
+		return s.upgradeBundle(ctx, b)
 	}
 	if err := os.MkdirAll(markers, 0o700); err != nil {
 		return err
@@ -130,7 +178,7 @@ func (s *Service) installBundle(ctx context.Context, dir string, b plugininstall
 		// Any existing version, even disabled or manually installed, wins.
 		return os.Mkdir(marker, 0o700)
 	}
-	plan, err := s.Installer.PrepareBundle(ctx, s.Root, dir, b)
+	plan, err := s.Installer.PrepareBundle(ctx, s.Root, s.distribution.archives, b)
 	if err != nil {
 		return err
 	}

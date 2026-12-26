@@ -32,10 +32,9 @@ const (
 	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
 	// pageVersionControl is the group "Version Control", which also has a page of its own:
-	// the directory of its pages. Git and GitHub after it belong to it.
+	// the directory of its pages. Git is its subpage.
 	pageVersionControl
 	pageGit
-	pageGitHub
 	// pageBuild is the group "Build, Execution, Deployment", which also has a page of its
 	// own: the directory of its pages and what needs attention. The two pages after it
 	// belong to it, and so does a row for each kind of page plugins contribute to it, build
@@ -55,11 +54,10 @@ const (
 	pageConsole
 	pageTrustedLocations
 	pageRemoteWorkspace
-	// pageAI is the group "AI"; the three pages after it belong to it.
+	// pageAI is the group "AI"; the two pages after it belong to it.
 	pageAI
 	pageAIGeneration
 	pageIDEAPI
-	pageAgents
 	// pageAbout is the last entry of the top level: the application itself, its version,
 	// its updates and where its community is, rather than a setting of a tool.
 	pageAbout
@@ -84,7 +82,6 @@ var parents = [pageCount]pageID{
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
 	pageGit:                pageVersionControl,
-	pageGitHub:             pageVersionControl,
 	pageBuild:              noPage,
 	pageToolchains:         pageBuild,
 	pageDebuggers:          pageBuild,
@@ -98,7 +95,6 @@ var parents = [pageCount]pageID{
 	pageAI:                 noPage,
 	pageAIGeneration:       pageAI,
 	pageIDEAPI:             pageAI,
-	pageAgents:             pageAI,
 	pageAbout:              noPage,
 }
 
@@ -159,8 +155,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.VersionControl
 	case pageGit:
 		return messages.Git
-	case pageGitHub:
-		return messages.GitHub
 	case pageBuild:
 		return messages.Build
 	case pageToolchains:
@@ -187,8 +181,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AIGeneration
 	case pageIDEAPI:
 		return messages.IDEAPI
-	case pageAgents:
-		return messages.Agents
 	case pageAbout:
 		return messages.About
 	}
@@ -275,6 +267,10 @@ func matches(messages *i18n.SettingsMessages, id pageID, query string) bool {
 // matches keeps all its pages, since the user named the whole group; otherwise only the
 // pages that match are kept under it. A group with nothing to show is dropped.
 func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string) []row {
+	return appendVisibleFiltered(dst, messages, open, query, true)
+}
+
+func appendVisibleFiltered(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string, showTerminal bool) []row {
 	searching := query != ""
 	for id := pageID(0); id < pageCount; id++ {
 		if parents[id] != noPage {
@@ -293,6 +289,9 @@ func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]
 		dst = append(dst, row{page: id, group: true, expanded: expanded})
 		if expanded {
 			for child := id + 1; child < pageCount && parents[child] == id; child++ {
+				if child == pageTerminal && !showTerminal {
+					continue
+				}
 				if own || matches(messages, child, query) {
 					dst = append(dst, row{page: child, level: 1})
 				}
@@ -422,14 +421,14 @@ func pageKeywords(language i18n.Language, id pageID) string {
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
 	case pageGit:
 		return i18n.Shared(language, "desktop.git.execution.keywords")
-	case pageGitHub:
-		return i18n.Shared(language, "desktop.github.settingsKeywords")
 	case pageBuild:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsBuild")
 	case pageToolchains:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsToolchains")
 	case pageDebuggers:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsDebuggers")
+	case pageTerminal:
+		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
 	case pageTrustedLocations:

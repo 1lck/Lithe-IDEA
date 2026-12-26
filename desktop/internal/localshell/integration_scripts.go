@@ -66,7 +66,7 @@ func integrationScriptWith(shell string, forceTrap bool, token string) string {
 	if name != "bash" && name != "zsh" {
 		return ""
 	}
-	return startScript(name, ";motty="+token, forceTrap, true)
+	return startScript(name, forceTrap, true)
 }
 
 // validIntegrationToken accepts the tokens the scripts can carry unquoted.
@@ -80,17 +80,22 @@ func validIntegrationToken(token string) bool {
 // that sources the user's own files and then adds the prompt hooks. With owned,
 // the private directory is $3, made and removed by the caller, and sh becomes
 // the shell; without, sh makes it, waits for the shell and removes it.
-func startScript(name, suffix string, forceTrap, owned bool) string {
+func startScript(name string, forceTrap, owned bool) string {
 	script := `if [ -n "${2-}" ]; then cd -- "$2" 2>/dev/null; fi
 _motty_umask=$(umask)
 umask 077
 `
+	// Read and close the private pipe before sourcing any user startup file.
+	// WSL has no inherited Unix descriptor; consume its one-shot variable instead.
+	readToken := "unset _motty_token\nIFS= read -r _motty_token <&3\nexec 3<&-\n"
 	launch := ""
 	if owned {
 		script += `_motty_dir=$3
 `
 		launch = "exec "
 	} else {
+		readToken = "unset _motty_token\n_motty_token=$MOTTY_PROMPT_TOKEN\nunset MOTTY_PROMPT_TOKEN\n"
+		launch = "MOTTY_PROMPT_TOKEN=$_motty_wsl_token "
 		script += `_motty_dir=$(mktemp -d "${TMPDIR:-/tmp}/motty-shell.XXXXXXXX") || { umask "$_motty_umask"; exec "$1" -l; }
 trap 'rm -rf -- "$_motty_dir"' 0
 trap 'exit 129' HUP
@@ -98,13 +103,13 @@ trap 'exit 143' TERM
 `
 	}
 	if name == "bash" {
-		script += "cat > \"$_motty_dir/bashrc\" <<'MOTTY_BASH'\n" + bashIntegration(forceTrap) + "\nMOTTY_BASH\n" +
+		script += "cat > \"$_motty_dir/bashrc\" <<'MOTTY_BASH'\n" + readToken + bashIntegration(forceTrap) + "\nMOTTY_BASH\n" +
 			`umask "$_motty_umask"
 MOTTY_SHELL_DIR=$_motty_dir ` + launch + `"$1" --rcfile "$_motty_dir/bashrc" -i
 `
 	} else {
 		script += `cat > "$_motty_dir/.zshenv" <<'MOTTY_ENV'
-_motty_runtime=$ZDOTDIR
+` + readToken + `_motty_runtime=$ZDOTDIR
 _motty_user_zdotdir=$MOTTY_USER_ZDOTDIR
 _motty_user_zdotdir_set=$MOTTY_USER_ZDOTDIR_SET
 unset MOTTY_USER_ZDOTDIR MOTTY_USER_ZDOTDIR_SET
@@ -143,7 +148,7 @@ MOTTY_USER_ZDOTDIR=${ZDOTDIR-$HOME} MOTTY_USER_ZDOTDIR_SET=${ZDOTDIR+x} ZDOTDIR=
 	if !owned {
 		script += "_motty_status=$?\nexit \"$_motty_status\"\n"
 	}
-	return strings.ReplaceAll(script, "__MOTTY_SUFFIX__", suffix)
+	return script
 }
 
 // wslIntegrationScript is the sh program a WSL distribution runs to start its
@@ -156,7 +161,6 @@ func wslIntegrationScript(token, startDirectory string) string {
 	if token == "" || !validIntegrationToken(token) || !validVariableName(startDirectory) {
 		return ""
 	}
-	suffix := ";motty=" + token
 	return `_motty_cd=${` + startDirectory + `-}
 unset ` + startDirectory + `
 if [ -n "$_motty_cd" ]; then
@@ -173,9 +177,9 @@ _motty_shell=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)
 set -- "$_motty_shell"
 case ${_motty_shell##*/} in
 bash)
-` + startScript("bash", suffix, false, false) + `;;
+` + startScript("bash", false, false) + `;;
 zsh)
-` + startScript("zsh", suffix, false, false) + `;;
+` + startScript("zsh", false, false) + `;;
 *)
     exec "$_motty_shell" -l
     ;;
@@ -202,7 +206,7 @@ func validVariableName(name string) bool {
 // marker at the end of PS1, where a user's prompt hook that set PS1 anew dropped it.
 const promptReportFunction = `__motty_report() {
     local _motty_status=$?
-    printf '\033]133;A__MOTTY_SUFFIX__\007'
+    builtin printf '\033]133;A;motty=%s\007' "$_motty_token"
     case $PS1 in
         *"$_motty_prompt_marker") ;;
         *) PS1=$PS1$_motty_prompt_marker ;;
@@ -234,7 +238,7 @@ done
 // hook still sees it.
 const commandFinishedFunction = `__motty_command_finished() {
     local _motty_status=$?
-    printf '\033]133;D;%s__MOTTY_SUFFIX__\007' "$_motty_status"
+    builtin printf '\033]133;D;%s;motty=%s\007' "$_motty_status" "$_motty_token"
     return "$_motty_status"
 }
 `
@@ -255,7 +259,8 @@ bind -m vi-command '"\e[9020~":"i__motty_close\n"' 2>/dev/null || :
 `
 
 const bashIntegrationTail = `
-_motty_prompt_marker='\[\e]133;B__MOTTY_SUFFIX__\a\]'
+typeset +x PS1 _motty_prompt_marker _motty_token
+_motty_prompt_marker='\[\e]133;B;motty='"$_motty_token"'\a\]'
 case $(declare -p PROMPT_COMMAND 2>/dev/null) in
     'declare -a '*) PROMPT_COMMAND=(__motty_command_finished "${PROMPT_COMMAND[@]}" __motty_report) ;;
     *) PROMPT_COMMAND=__motty_command_finished$'\n'${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}__motty_report ;;
@@ -263,8 +268,9 @@ esac
 if (( __MOTTY_FORCE__ == 0 && (BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4)) )); then
     # Prompt escapes, not $'...': the assignment's own text, which a user's
     # DEBUG trap sees in BASH_COMMAND, must not carry the marker itself.
-    PS0='\e]133;C__MOTTY_SUFFIX__\a'${PS0-}
-    printf '\033]133;C__MOTTY_SUFFIX__\007'
+    typeset +x PS0
+    PS0='\e]133;C;motty='"$_motty_token"'\a'${PS0-}
+    builtin printf '\033]133;C;motty=%s\007' "$_motty_token"
 else
     # No PS0 before Bash 4.4: report the start of a command line from a DEBUG
     # trap, which runs before every simple command. PROMPT_COMMAND ends by
@@ -278,7 +284,7 @@ else
     __motty_debug() {
         [[ ${_motty_armed-} == 1 && $BASH_COMMAND != __motty_disarm && -z ${COMP_POINT-} ]] || return 0
         _motty_armed=0
-        printf '\033]133;C__MOTTY_SUFFIX__\007'
+        builtin printf '\033]133;C;motty=%s\007' "$_motty_token"
     }
     _motty_armed=0
     case $(declare -p PROMPT_COMMAND 2>/dev/null) in
@@ -299,7 +305,7 @@ else
     fi
     unset -f __motty_unquote
     unset _motty_trap
-    printf '\033]133;C__MOTTY_SUFFIX__\007'
+    builtin printf '\033]133;C;motty=%s\007' "$_motty_token"
 fi
 rm -rf -- "$_motty_runtime"
 unset _motty_runtime _motty_profile`
@@ -309,7 +315,8 @@ func zshIntegration() string {
 }
 
 const zshIntegrationTail = `
-_motty_prompt_marker=$'%{\e]133;B__MOTTY_SUFFIX__\a%}'
+typeset +x PS1 _motty_prompt_marker _motty_token
+_motty_prompt_marker=$'%{\e]133;B;motty='"$_motty_token"$'\a%}'
 typeset -ga precmd_functions
 if (( $+functions[precmd] )); then
     # Copy the hook with its function flags, under a name the wrapper can call:
@@ -320,7 +327,7 @@ else
     precmd() { __motty_command_finished; return 0; }
 fi
 precmd_functions+=(__motty_report)
-__motty_command_start() { printf '\033]133;C__MOTTY_SUFFIX__\007'; }
+__motty_command_start() { builtin printf '\033]133;C;motty=%s\007' "$_motty_token"; }
 typeset -ga preexec_functions
 preexec_functions=(__motty_command_start "${preexec_functions[@]}")
 __motty_command_start`

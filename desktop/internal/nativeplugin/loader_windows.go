@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -11,9 +12,34 @@ import (
 
 const libraryExt = ".dll"
 
-// snapshotRoots keeps the default temp directory; Windows does not restrict
-// LoadLibraryEx by mount flags.
-func snapshotRoots() []string { return []string{os.TempDir()} }
+// Only this loader owns the cache. Never enumerate the shared temp directory,
+// including for snapshots made by older versions without an ownership record.
+func snapshotRoots() ([]string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(cache) {
+		return nil, errors.New("native snapshot cache must be absolute")
+	}
+	// A junction in either app-owned component could redirect staging and
+	// cleanup outside the cache. Missing components are created by snapshotDir.
+	for _, part := range []string{"Lithe", "native-snapshots"} {
+		cache = filepath.Join(cache, part)
+		info, err := os.Lstat(cache)
+		// log-exempt: 预期的缺失：首次加载前缓存目录尚未创建。
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, errors.New("native snapshot cache must be a real directory")
+		}
+	}
+	return []string{cache}, nil
+}
 
 func snapshotExecutable(string) error { return nil }
 
@@ -58,31 +84,73 @@ func openSource(root, name string) (*os.File, error) {
 }
 
 func openLibrary(name string) (uintptr, error) {
-	h, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
+	// Resolve imports from the private staging directory that holds the
+	// verified entry image and its declared dependencies, then from System32.
+	// Neither the application directory nor PATH nor the package can supply a
+	// library. The OS may still satisfy an import from an already mapped module.
+	h, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	return uintptr(h), err
+}
+
+// dependencyName checks the file name a staged dependency is imported under.
+// Windows reads some names as devices instead of files, and a name the OS
+// would rewrite could silently stage something else than it looks like.
+func dependencyName(name string) error {
+	if !filepath.IsLocal(name) || strings.ContainsAny(name, `<>:"|?*`) || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return errors.New("invalid native dependency file name")
+	}
+	return nil
+}
+
+// moduleLoaded reports whether this process already maps a module under name.
+// The loader answers an import with an already mapped module of that name
+// before it searches any directory, and images are never unloaded, so a name
+// taken by another origin would run those bytes instead of the staged file.
+func moduleLoaded(name string) bool {
+	ptr, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		// Refuse rather than guess: an unspellable name cannot be verified.
+		return true
+	}
+	var handle windows.Handle
+	err = windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ptr, &handle)
+	// log-exempt: 预期的缺失：a name that is not mapped yet is the normal case.
+	// Any other failure leaves the answer unknown, so refuse the name.
+	return err == nil || !errors.Is(err, windows.ERROR_MOD_NOT_FOUND)
 }
 
 func symbol(handle uintptr, name string) (uintptr, error) {
 	return windows.GetProcAddress(windows.Handle(handle), name)
 }
 
-// Unmapped snapshots (including failed verification) permit normal deletion.
-// A mapped image needs POSIX disposition to unlink its private name while the
-// image section stays alive.
-func removeSnapshot(name string) error {
-	if err := os.Remove(name); err == nil || errors.Is(err, os.ErrNotExist) {
-		return nil
+// GetProcAddress can follow a forwarded export into a different DLL.
+func (m module) ownsSymbols(addresses ...uintptr) bool {
+	for _, addr := range addresses {
+		var info windows.MemoryBasicInformation
+		if err := windows.VirtualQuery(addr, &info, unsafe.Sizeof(info)); err != nil || info.AllocationBase != m.handle ||
+			info.State != windows.MEM_COMMIT || info.Protect&(windows.PAGE_NOACCESS|windows.PAGE_GUARD) != 0 {
+			return false
+		}
 	}
-	path, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return err
-	}
-	h, err := windows.CreateFile(path, windows.DELETE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		return err
-	}
-	flags := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS)
-	err = windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&flags)), uint32(unsafe.Sizeof(flags)))
-	return errors.Join(err, windows.CloseHandle(h))
+	return true
 }
+
+// Windows denies both normal and POSIX deletion of a file while it is mapped as
+// an image, and images are never unloaded. Such a snapshot has to outlive the
+// process; sweepSnapshots collects it later.
+const retainMappedSnapshot = true
+
+// removeSnapshot deletes a snapshot that was never mapped, such as one that
+// failed verification.
+func removeSnapshot(name string) error {
+	if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Only this user can write to the cache.
+func ownSnapshotDir(os.FileInfo) bool { return true }
+
+// Go preempts threads on Windows without signals, so a library cannot disturb it.
+func restorePreemption() error { return nil }

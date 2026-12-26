@@ -40,6 +40,15 @@ type regionKey struct {
 	native                                       core.PluginNativeView
 	workspace                                    string
 	language                                     i18n.Language
+	paused                                       bool // opens anew when the plugin's native code may run again
+}
+
+// sameKey reports whether both keys name the same showing. The native view
+// declaration carries its dependency list, so the struct is not comparable.
+func (k regionKey) sameKey(other regionKey) bool {
+	return k.plugin == other.plugin && k.version == other.version && k.page == other.page &&
+		k.region == other.region && k.function == other.function && k.pkg == other.pkg &&
+		k.workspace == other.workspace && k.language == other.language && k.paused == other.paused && k.native.SameView(other.native)
 }
 
 // regionView is the region the window shows.
@@ -106,8 +115,11 @@ func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	}
 	if region.NativeView != nil {
 		key.native, key.workspace = *region.NativeView, p.editor.Snapshot.Workspace()
+		for _, fact := range w.installedFacts() {
+			key.paused = key.paused || fact.ID == p.id && fact.Execution.Paused()
+		}
 	}
-	if w.region != nil && w.region.key != key {
+	if w.region != nil && !w.region.key.sameKey(key) {
 		w.closeRegion()
 	}
 	if region.NativeView != nil {

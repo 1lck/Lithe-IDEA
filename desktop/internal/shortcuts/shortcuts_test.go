@@ -110,3 +110,35 @@ func TestGitSyncShortcutsRegisteredWithoutDefaultConflicts(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodeDecodeSpaceRoundTripAndLegacy(t *testing.T) {
+	ctrlAltSpace := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+	if got := Encode(ctrlAltSpace); got != "ctrl+alt+space" {
+		t.Fatalf("Encode(ctrl+alt+space) = %q, want %q", got, "ctrl+alt+space")
+	}
+	if got, ok := Decode("ctrl+alt+space"); !ok || got != ctrlAltSpace {
+		t.Fatalf("Decode(%q) = (%v, %v), want (%v, true)", "ctrl+alt+space", got, ok, ctrlAltSpace)
+	}
+	if got, ok := Decode("ctrl+alt+ "); !ok || got != ctrlAltSpace {
+		t.Fatalf("Decode legacy %q = (%v, %v), want (%v, true)", "ctrl+alt+ ", got, ok, ctrlAltSpace)
+	}
+	ctrlSpace := keymap.Chord{Modifiers: gfx.ModifierControl, Char: ' '}
+	if got := Encode(ctrlSpace); got != "ctrl+space" {
+		t.Fatalf("Encode(ctrl+space) = %q, want %q", got, "ctrl+space")
+	}
+	if got, ok := Decode("ctrl+space"); !ok || got != ctrlSpace {
+		t.Fatalf("Decode(%q) = (%v, %v), want (%v, true)", "ctrl+space", got, ok, ctrlSpace)
+	}
+	for _, raw := range []string{"space", "shift+space", " "} {
+		if got, ok := Decode(raw); ok {
+			t.Fatalf("Decode(%q) = (%v, true), want false for unbindable space chord", raw, got)
+		}
+	}
+	if got := Encode(keymap.Chord{Char: ' ', Key: gfx.KeyEnter}); got != "" {
+		t.Fatalf("Encode(invalid space chord) = %q, want empty", got)
+	}
+	normalized := Normalize(Overrides{"settings.open": {"ctrl+alt+ "}})
+	if got := normalized["settings.open"]; !slices.Equal(got, []string{"ctrl+alt+space"}) {
+		t.Fatalf("Normalize legacy space = %v, want [ctrl+alt+space]", got)
+	}
+}

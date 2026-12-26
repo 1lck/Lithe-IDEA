@@ -87,7 +87,8 @@ func captureGitSyncPullPair(t *testing.T, out string, look visualDialogLook) {
 
 	var gate *blockingGate
 	captureDialogPair(t, out, "git-sync-pull", look.theme, session, func() {
-		gate = startBlockedSync(t, h, p, kernel, alpha)
+		repo, source, _, _ := s.pull.selection()
+		gate = startBlockedRun(t, h, p, kernel, repo.root, "git_pull", h.app.text.Sync.Updating(source.ShortName))
 	}, func() {
 		releaseBlockedSync(t, h, p, kernel, gate)
 	})
@@ -119,7 +120,7 @@ func captureGitSyncDivergedPair(t *testing.T, out string, look visualDialogLook)
 
 	var gate *blockingGate
 	captureDialogPair(t, out, "git-sync-diverged", look.theme, session, func() {
-		gate = startBlockedSync(t, h, p, kernel, dir)
+		gate = startBlockedRun(t, h, p, kernel, dir, "git_pull", h.app.text.Sync.Updating("main"))
 	}, func() {
 		releaseBlockedSync(t, h, p, kernel, gate)
 	})
@@ -155,7 +156,7 @@ func captureGitSyncPushRejectedPair(t *testing.T, out string, look visualDialogL
 
 	var gate *blockingGate
 	captureDialogPair(t, out, "git-sync-push-rejected", look.theme, session, func() {
-		gate = startBlockedSync(t, h, p, kernel, dir)
+		gate = startBlockedRun(t, h, p, kernel, dir, "git_push_update", pushUpdateLabel(h.app.language(), "main"))
 	}, func() {
 		releaseBlockedSync(t, h, p, kernel, gate)
 	})

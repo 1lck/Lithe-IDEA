@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.gitReview.rollbackNoSteps",
+      "description": "Helper note in the Git rollback confirmation dialog when Core git.rollbackPlan produces no steps until Delete local copies of added files is checked",
+      "platforms": [
+        "desktop"
+      ]
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.gitReview.rollbackNoSteps": "Selected untracked files are kept unless you check Delete local copies of added files."
+    },
+    "zh-CN": {
+      "desktop.gitReview.rollbackNoSteps": "未勾选“删除新增文件的本地副本”时，所选未跟踪文件会保留，不会执行回滚。"
+    }
+  }
+}

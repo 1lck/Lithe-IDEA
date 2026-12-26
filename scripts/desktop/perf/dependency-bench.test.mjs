@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
+import { attempt, commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
 import { checks, historyRSS, historyTest, readSuite, scenarios, validateChecks } from './dependency-scenarios.mjs';
 import { digest, files, report } from './dependency-report.mjs';
 
@@ -17,11 +17,13 @@ function sample(name, ns = 100, allocs = 0) {
   if (name.startsWith('BenchmarkEditorViewMemory/')) extra += ' 4096 retained-B 0.1 retained/text-byte';
   if (name.includes('/history-')) extra += ' -3 edit-delta-B/doc';
   if (name.includes('/history-close-multiple-')) extra += ' -25 after-close-B';
+  if (name.startsWith('BenchmarkEditorViewMinimapEdit/')) extra += ' 373 minimap-rows/op 320000 minimap-px/op';
+  if (name.startsWith('BenchmarkWorkbenchTypeLayers/')) extra += ' 20 dispatch-ns/op 70 paint-ns/op 10 publish-ns/op 1 paints/op 0.9 late-paints/op 60 late-ns/op 150 p95-ns';
   if (name.startsWith('BenchmarkGitLogAppend100/Page/')) extra += ' 80 publish-ns/op';
   if (name.startsWith('BenchmarkLargeDocumentWindow/')) extra += ' 150 p99-ns 220 worst-ns';
   if (name.startsWith('BenchmarkLargeDocumentEncoding/') || name.startsWith('BenchmarkCoreToggleLineComment/') ||
       name.startsWith('BenchmarkOutputEncodingBridge/')) extra += ' 320 MB/s';
-  if (name.startsWith('BenchmarkWrite')) extra += ' 250 cpu-MB/s 110 cpu-ns/op';
+  if (name === 'BenchmarkSettingsInstalledIconReopen') extra += ' 0 icon-reads/op';
   if (name === 'BenchmarkTokenizeJava') extra += ' 12000 ns/line';
   return `${name}-8 1 ${ns} ns/op${extra} ${allocs * 8} B/op ${allocs} allocs/op\n`;
 }
@@ -29,7 +31,7 @@ function raw(key, ns, omit) {
   return header + scenarios[key].filter(name => name !== omit).map(name => sample(name, ns).repeat(6)).join('') + 'PASS\n';
 }
 
-function fixture(t) {
+function fixture(t, omit = {}) {
   const dir = mkdtempSync(join(root, '.dependency-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const budgets = {};
@@ -43,12 +45,12 @@ function fixture(t) {
   function side(label, letter, ns) {
     const path = join(dir, label);
     mkdirSync(path);
-    const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`,
+    const meta = { sha: letter.repeat(40), core: 'd'.repeat(40), repository: 'core', viva: `viva@${letter}`, terminalViva: `viva@${letter}`,
       limn: `github.com/ekesti/limn@v0.9.${letter}`,
       profile: 'release', machine: 'fixture', go: 'go1', rust: 'rust1', ...budgets };
     const hashes = {};
     for (const file of files) {
-      const text = file === 'checks.jsonl' ? pass : file.startsWith('history-') ? history : raw(file.split('.')[0], ns);
+      const text = file === 'checks.jsonl' ? pass : file.startsWith('history-') ? history : raw(file.split('.')[0], ns, omit[label]);
       writeFileSync(join(path, file), text);
       hashes[file] = digest(text);
     }
@@ -61,8 +63,8 @@ function fixture(t) {
 
 test('dependency-only changes include replace, workspace and Core; effective version follows Go resolution', () => {
   for (const path of ['desktop/go.mod', 'desktop/go.sum', 'desktop/go.work', 'desktop/go.work.sum', 'go.work', 'go.work.sum',
-    'scripts/desktop/build-desktop-core.sh', 'rust-toolchain.toml']) assert.ok(dependencyChanged([path]), path);
-  assert.equal(dependencyChanged(['desktop/internal/workbench/root.go', 'docs/ci-builds.md']), false);
+    'module/terminal-motty/go.mod', 'module/terminal-motty/go.sum', 'scripts/desktop/build-desktop-core.sh', 'rust-toolchain.toml']) assert.ok(dependencyChanged([path]), path);
+  assert.equal(dependencyChanged(['desktop/internal/workbench/root.go', 'module/terminal-motty/tests/go.mod', 'module/dependencies/go.mod', 'docs/ci-builds.md']), false);
   const mod = { Path: 'github.com/vivaui/viva', Version: 'v1.0.1' };
   assert.equal(effectiveViva(mod), `${mod.Path}@v1.0.1`);
   assert.equal(effectiveViva({ ...mod, Replace: { Path: 'fork/viva', Version: 'v1.0.0' } }), 'fork/viva@v1.0.0');
@@ -75,10 +77,10 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const plan = commands('out', 'linux');
   for (const suite of Object.keys(scenarios)) {
     const command = plan.find(item => item.name === suite);
-    if (suite === 'modules') {
+    if (suite === 'modules' || suite === 'terminal') {
       assert.match(command.cmd, /desktop-go\.sh$/);
       const regex = new RegExp(command.args[command.args.indexOf('-bench') + 1]);
-      for (const name of scenarios.modules) assert.match(name.split('/')[0], regex);
+      for (const name of scenarios[suite]) assert.match(name.split('/')[0], regex);
       assert.equal(command.args[command.args.indexOf('-count') + 1], '6');
       continue;
     }
@@ -88,7 +90,7 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   const special = plan.find(item => item.name === 'special');
   const regex = new RegExp(special.args[special.args.indexOf('--bench') + 1]);
   for (const name of scenarios.special) assert.match(name.split('/')[0], regex);
-  assert.match(plan.find(item => item.name === 'encoding').args.join(' '), /LargeDocumentEncoding\$ --large-bytes 64MiB --benchtime 1x/);
+  assert.match(plan.find(item => item.name === 'encoding').args.join(' '), /LargeDocumentEncoding\)\$ --large-bytes 64MiB --benchtime 1x/);
   assert.equal(plan.filter(item => item.name.startsWith('history-')).length, 6);
   for (const name of ['TestWheelFollowsFrameTime', 'TestWheelStopsAtBounds', 'TestWheelMotionDoesNotAllocate',
     'TestLogViewportPrefetchesAheadOfFastScroll', 'TestChromeTooltipSteadyPaint', 'TestFindDoesNotAllocateDuringPaint']) {
@@ -103,8 +105,18 @@ test('plan selects both original entries, Git and Chrome, 64MiB x 1, determinist
   assert.throws(() => historyRSS(history.replace('PASS', 'SKIP'), 'linux'), /RSS/);
 });
 
+test('a failed suite is reported and the rest still run', () => {
+  const ran = [];
+  const failed = attempt(['a', 'b', 'c'], name => {
+    ran.push(name);
+    if (name !== 'b') throw new Error(`${name} failed`);
+  });
+  assert.deepEqual(ran, ['a', 'b', 'c']);
+  assert.deepEqual(failed, ['a failed', 'c failed']);
+});
+
 test('requires the whole matrix, every metric and exactly six rows including when sub-benchmark failure is followed by PASS', () => {
-  assert.deepEqual(Object.values(scenarios).map(list => list.length), [183, 28, 16, 9, 34]);
+  assert.deepEqual(Object.values(scenarios).map(list => list.length), [189, 36, 28, 9, 65, 30]);
   for (const [key, names] of Object.entries(scenarios)) {
     const text = raw(key, 100);
     assert.equal(readSuite(key, text).results.size, names.length);
@@ -115,12 +127,26 @@ test('requires the whole matrix, every metric and exactly six rows including whe
     assert.throws(() => readSuite(key, text + `--- FAIL: ${names[0]}\nPASS\n`), /failures/);
   }
   assert.throws(() => readSuite('editor', raw('editor').replace(' -25 after-close-B', '')), /after-close-B/);
+  assert.throws(() => readSuite('editor', raw('editor').replace(' 320000 minimap-px/op', '')), /minimap-px/);
+  assert.throws(() => readSuite('workbench', raw('workbench').replace(' 150 p95-ns', '')), /p95-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 80 publish-ns/op', '')), /publish-ns/);
   assert.throws(() => readSuite('special', raw('special').replace(' 220 worst-ns', '')), /worst-ns/);
-  assert.throws(() => readSuite('modules', raw('modules').replace(' 110 cpu-ns/op', '')), /cpu-ns\/op/);
+  assert.throws(() => readSuite('modules', raw('modules').replace(' 320 MB/s', '')), /MB\/s/);
+  assert.throws(() => readSuite('modules', raw('modules').replace(' 0 icon-reads/op', '')), /icon-reads/);
   assert.throws(() => readSuite('modules', raw('modules').replace(' 12000 ns/line', '')), /ns\/line/);
   assert.throws(() => readSuite('encoding', raw('encoding').replaceAll('64MiB', '10MiB')), /missing scenarios/);
   assert.throws(() => readSuite('encoding', raw('encoding').replace('-8 1 ', '-8 2 ')), /iteration/);
+});
+
+test('a new benchmark needs six head samples and no invented base result', t => {
+  const added = 'BenchmarkCoreCommand/MarkdownEditPlan';
+  const { dir, expected } = fixture(t, { base: added });
+  assert.throws(() => report(dir, expected), /missing scenarios/);
+  const baseScenarios = { ...scenarios, modules: scenarios.modules.filter(name => name !== added) };
+  const { markdown } = report(dir, { ...expected, baseScenarios });
+  assert.match(markdown, /MarkdownEditPlan\|— → 6\|.*新增场景/);
+  const missing = fixture(t, { base: added, head: added });
+  assert.throws(() => report(missing.dir, { ...missing.expected, baseScenarios }), /missing scenarios/);
 });
 
 test('reports current revisions and long-term drift under budget; stale evidence and missing raw files fail closed', t => {

@@ -113,18 +113,17 @@ func (a *App) drawLogStripe(p *project) {
 			ui.After(func() { l.branchesHidden = true })
 		}
 		ui.Divider().Width(20)
-		if a.gitIconButton(g.NewBranch, icons.Plus, false, l.sync.busy) {
+		if a.gitIconButton(g.NewBranch, icons.Plus, false, false) {
 			from := l.currentReference()
 			if hasSelected {
 				from = selected
 			}
 			ui.After(func() {
-				a.branch.refs = l.refs
-				a.branch.repo = p.logBranchRepo()
+				a.adoptLogBranches(p)
 				a.beginCreate(p, from)
 			})
 		}
-		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || l.sync.busy) {
+		if a.gitIconButton(g.UpdateBranch, icons.ArrowDownLeft, false, !updatable || a.syncUpdating(p, p.logRepositoryRoot(), target.ShortName)) {
 			ui.After(func() { a.updateBranch(p, target, surfaceButton) })
 		}
 		if a.gitIconButton(g.DeleteBranch, icons.Trash2, false, a.branch.busy || !deletable) {
@@ -143,7 +142,7 @@ func (a *App) drawLogStripe(p *project) {
 		if a.gitIconButton(g.FindBranch, icons.Search, false, false) {
 			a.logView.focus = logRefSearchID
 		}
-		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, l.sync.busy) {
+		if a.gitIconButton(g.Fetch, icons.CloudDownload, false, p.fetching()) {
 			ui.After(func() { a.fetchAll(p, surfaceButton) })
 		}
 		if a.gitIconButton(g.LocateBranch, icons.Locate, false, !hasSelected && l.current == "") {
@@ -509,8 +508,19 @@ func (a *App) drawLogRefContent(p *project, row gfx.ID, r logRefRow, selected bo
 			}
 			sidebarNameSlot().Grow(1).Children(func() {
 				label := name.Label(r.label)
-				if r.kind == logRefReference {
-					a.drawLogRefMenu(label.LabelFor(row), p, *r.ref)
+				var target ui.Box
+				hasTarget := false
+				if r.kind == logRefReference || (r.kind == logRefForeign && r.ref != nil && r.ref.Kind == "tag") {
+					target = label.LabelFor(row)
+					hasTarget = true
+				}
+				if hasTarget && r.ref != nil && r.ref.Kind == "tag" {
+					if tag, ok := p.logTagForRow(r); ok {
+						target.Tooltip(a.tagTooltip(tag))
+					}
+				}
+				if hasTarget && r.kind == logRefReference {
+					a.drawLogRefMenu(target, p, *r.ref)
 				}
 			})
 			if r.kind != logRefHead && r.ref != nil {
@@ -852,7 +862,7 @@ func (a *App) drawLogRepoLabel(p *project) {
 			label = label.Hover(ui.Look{}.Background(a.colors.Hover))
 		}
 	} else {
-		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus})
+		label = label.HitWith(ui.ID(), tip, gfx.HitOptions{Role: gfx.RoleStatus, SkipFocus: true})
 	}
 	label = label.Tooltip(tip)
 	label.Children(func() {
@@ -1129,6 +1139,10 @@ func (a *App) drawLogFooter(p *project, footer ui.Box) {
 						return
 					}
 					l.moreFailed = false
+					if l.walks == nil && l.cursor == "" {
+						a.loadLog(p)
+						return
+					}
 					a.loadMoreLog(p)
 				})
 			}

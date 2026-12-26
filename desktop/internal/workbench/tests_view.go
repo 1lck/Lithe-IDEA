@@ -43,14 +43,20 @@ func (a *App) testsView(p *project) {
 	if !p.build.loaded && !p.build.loading {
 		a.loadBuildSystems(p)
 	}
+	if p.build.loaded && p.remote == nil && !s.declarativeLoaded && !s.declarativeLoading && len(p.declarativeTestProviders()) > 0 {
+		a.discoverDeclarativeTests(p)
+	}
 	instance := p.testInstance()
+	hasDeclarativeWorkspace := p.hasDeclarativeWorkspaceTest()
+	hasDeclarative := len(s.declarativeItems) > 0 || s.declarativeLoading || (!s.declarativeLoaded && p.remote == nil && len(p.declarativeTestProviders()) > 0)
 	// A run the Build window started can be repeated even when no instance offers the
 	// workspace scope.
-	available := instance != nil || s.last != nil
+	available := instance != nil || s.last != nil || hasDeclarative
+	canRun := instance != nil || s.last != nil || hasDeclarativeWorkspace
 	runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
 	waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
 	ui.Row().Fill().Clip().Background(a.colors.Editor).Children(func() {
-		a.testToolbar(p, s, instance, available && !runnerEnded && !waitingForCallback)
+		a.testToolbar(p, s, instance, canRun && !runnerEnded && !waitingForCallback, hasDeclarativeWorkspace)
 		ui.Divider()
 		ui.Part("body")
 		ui.Column().FillHeight().Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -65,7 +71,7 @@ func (a *App) testsView(p *project) {
 // testToolbar declares the column of the window's actions: run, or rerun once a run ended, in
 // green, and stop, in red, while one runs; and, when the last run was a narrower selection than
 // the workspace, a button that runs every test.
-func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, available bool) {
+func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, available, hasDeclarativeWorkspace bool) {
 	t := a.text.Tests
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		label, icon := t.Run, icons.Play
@@ -78,7 +84,7 @@ func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, ava
 				if a.project != p || s.running {
 					return
 				}
-				liveAvailable := p.testInstance() != nil || s.last != nil
+				liveAvailable := p.testInstance() != nil || s.last != nil || p.hasDeclarativeWorkspaceTest()
 				runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
 				waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
 				if !liveAvailable || runnerEnded || waitingForCallback {
@@ -96,7 +102,15 @@ func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, ava
 			})
 		}
 		// A plugin rerun returns to its session even when it used the default instance.
-		if last := s.last; instance != nil && last != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
+		showRunAll := false
+		if last := s.last; last != nil {
+			if instance != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
+				showRunAll = true
+			} else if instance == nil && last.declarative != nil && last.declarative.scope.Kind != "workspace" && hasDeclarativeWorkspace {
+				showRunAll = true
+			}
+		}
+		if showRunAll {
 			ui.Part("all")
 			if a.runToolButton(t.RunAll, icons.ListChecks, a.colors.Text, s.running) {
 				ui.After(func() {
@@ -124,7 +138,9 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 		a.testSummary(p, s)
 		a.testBar(s)
 		if len(s.groups) == 0 {
-			a.panelMessage(s.status, a.colors.Subtle)
+			if !s.output.empty() {
+				a.testLiveOutput(p)
+			}
 			return
 		}
 		a.testPanes(p, s)
@@ -137,8 +153,16 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 			a.panelMessage(t.ResultsAfterRun, a.colors.Subtle)
 		}
 	default:
+		if s.declarativeLoading {
+			a.testDeclarativeLoading(s)
+			return
+		}
 		if s.status != "" {
 			a.testRunningSummary(s)
+		}
+		if len(s.declarativeItems) > 0 {
+			a.testDeclarativeList(p, s)
+			return
 		}
 		a.panelMessage(t.Empty, a.colors.Subtle)
 	}
@@ -179,6 +203,9 @@ func (a *App) testSummary(p *project, s *testState) {
 		// in a narrow window they are cut off while the verdict stays whole. The spacer pushes
 		// the switches to the right edge.
 		ui.Text(s.status).Shrink(0).FontSize(a.theme.Metrics.FontSizeS + 0.5).Weight(gfx.WeightSemibold).Color(tint)
+		if len(s.groups) == 0 && summary.Total == 0 {
+			return
+		}
 		ui.Part("counts")
 		ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(8).Clip().Children(func() {
 			small := a.theme.Metrics.FontSizeS
@@ -309,6 +336,12 @@ func (a *App) testBar(s *testState) {
 	total := passed + failed + skipped
 	ui.Row().FillWidth().Height(testBarHeight).Shrink(0).Background(a.colors.Line).Draw(func(dc *ui.DrawContext) {
 		if total <= 0 {
+			switch {
+			case s.verdict.Success:
+				dc.Canvas.Rounded(dc.Rect, 0, dc.Fade(a.colors.Success))
+			case s.verdict.Outcome == "exitedWithError", s.verdict.Outcome == "testsFailed":
+				dc.Canvas.Rounded(dc.Rect, 0, dc.Fade(a.theme.Danger))
+			}
 			return
 		}
 		x := dc.Rect.X

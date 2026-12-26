@@ -12,17 +12,17 @@ const Allocator = std.mem.Allocator;
 const fmt = std.fmt.allocPrint;
 const page_size = 20;
 const max_comments = 100;
-const issue_page_size = 30;
-const file_page_size = 100;
-const max_file_pages = 15;
+const issue_page_size = 10;
+const file_page_size = 10;
+const max_file_pages = max_files / file_page_size;
 const max_files = 1500;
 const max_commits = 100;
 const max_body = 65536;
 const max_diff_side = 128 * 1024;
 const max_id = 9007199254740991;
-pub const Mode = enum { list, detail, act, repos, branch, openEditor, openUrl, openFile, notify, showDiff };
+pub const Mode = enum { list, detail, act, compare, account, repos, branch, openEditor, openUrl, openFile, notify, showDiff };
 const Kind = enum { pulls, issues, notifications, checks, files, inbox };
-const Action = enum { comment, review, merge, create, checkoutPreview, checkout, publish };
+const Action = enum { comment, review, merge, create, checkoutPreview, checkout, publishPreview, publish };
 const State = enum { open, closed, all };
 const Item = struct {
     number: i64,
@@ -45,15 +45,17 @@ const Item = struct {
 const Comment = struct { author: Str, body: Str, created: Str };
 const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
 const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
+const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, moreThreads: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
 const List = struct { repo: Str, items: []const Item, hasNext: bool, viewer: Str = "" };
 const Outcome = struct { ok: bool, number: i64 = 0, url: Str = "", message: Str = "" };
 const Branch = struct { branch: Str, published: bool, base: Str };
 const Result = union(enum) {
     list: List,
+    compare: Comparison,
     detail: Detail,
     act: Outcome,
     preview: struct { ok: bool = true, number: i64, branch: Str, previewToken: Str },
+    publication: struct { ok: bool = true, branch: Str, headSha: Str, previewToken: Str },
     branch: Branch,
 
     pub fn jsonStringify(self: Result, stream: *std.json.Stringify) !void {
@@ -132,6 +134,12 @@ pub fn splitPatch(a: Allocator, patch: Str) !struct { original: Str, modified: S
     return .{ .original = orig.items, .modified = mod.items };
 }
 
+pub fn validLogin(name: Str) bool {
+    if (name.len == 0 or name.len > 39 or name[0] == '-' or name[name.len - 1] == '-') return false;
+    for (name) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return false;
+    return true;
+}
+
 pub fn validRepo(repo: Str) bool {
     const i = std.mem.indexOfScalar(u8, repo, '/') orelse return false;
     const name = repo[i + 1 ..];
@@ -143,6 +151,10 @@ pub fn validRepo(repo: Str) bool {
 }
 // A conservative subset of git check-ref-format: enough for branch names.
 fn validRef(ref: Str) bool {
+    var components = std.mem.splitScalar(u8, ref, '/');
+    while (components.next()) |component| {
+        if (std.mem.startsWith(u8, component, ".") or std.mem.endsWith(u8, component, ".lock")) return false;
+    }
     if (ref.len == 0 or ref.len > 255 or ref[0] == '-' or ref[0] == '/' or ref[ref.len - 1] == '/' or ref[ref.len - 1] == '.') return false;
     if (std.mem.indexOf(u8, ref, "..") != null or std.mem.indexOf(u8, ref, "//") != null or std.mem.indexOf(u8, ref, "@{") != null or std.mem.endsWith(u8, ref, ".lock")) return false;
     for (ref) |ch| if (!std.ascii.isAlphanumeric(ch) and std.mem.indexOfScalar(u8, "._/-+", ch) == null) return false;
@@ -189,8 +201,30 @@ fn string(v: Value, key: Str) !Str {
 fn first(a: Str, b: Str) Str {
     return if (a.len == 0) b else a;
 }
-fn field(a: Allocator, key: Str, value: Str) !Str {
-    return fmt(a, "{s}={s}", .{ key, value });
+pub const Http = struct { path: Str, method: Str = "GET", body: Str = "" };
+const ChangedFile = struct { path: Str, patch: Str, additions: i64, deletions: i64 };
+const Comparison = struct { base: Str, ahead: i64, behind: i64, files: []const ChangedFile, commits: []const Str, partial: bool };
+
+fn countField(v: Value, key: Str) !i64 {
+    const n = get(v, key);
+    if (n != .integer or n.integer < 0 or n.integer > max_id) return error.Response;
+    return n.integer;
+}
+
+fn comparison(a: Allocator, base: Str, v: Value, next: bool) !Result {
+    const files = get(v, "files");
+    const commits = get(v, "commits");
+    if (files != .array or commits != .array or files.array.items.len > 300 or commits.array.items.len > 250) return error.Response;
+    const changes = try a.alloc(ChangedFile, files.array.items.len);
+    for (changes, files.array.items) |*out, file| {
+        const path = try string(file, "filename");
+        if (path.len == 0 or path.len > 4096) return error.Response;
+        out.* = .{ .path = path, .patch = try string(file, "patch"), .additions = try countField(file, "additions"), .deletions = try countField(file, "deletions") };
+    }
+    const messages = try a.alloc(Str, commits.array.items.len);
+    for (messages, commits.array.items) |*out, row| out.* = firstLine(try string(get(row, "commit"), "message"));
+    const ahead = try countField(v, "ahead_by");
+    return .{ .compare = .{ .base = base, .ahead = ahead, .behind = try countField(v, "behind_by"), .files = changes, .commits = messages, .partial = next or changes.len == 300 or ahead > messages.len } };
 }
 
 pub const Act = struct {
@@ -208,7 +242,7 @@ pub const Act = struct {
     fn parse(p: Value, n: i64) !Act {
         const action = std.meta.stringToEnum(Action, text(get(p, "action"))) orelse return error.Invalid;
         var act = Act{ .action = action, .body = try strParam(p, "body", max_body) };
-        if (action != .create and action != .publish and n == 0) return error.Invalid;
+        if (action != .create and action != .publish and action != .publishPreview and n == 0) return error.Invalid;
         if (action == .merge or action == .checkoutPreview or action == .checkout) {
             act.head_sha = try strParam(p, "headSha", 40);
             if (!validHex(act.head_sha, 40)) return error.Invalid;
@@ -243,7 +277,11 @@ pub const Act = struct {
                     if (!validHex(act.preview_token, 64)) return error.Invalid;
                 }
             },
-            .publish => {
+            .publishPreview, .publish => {
+                if (action == .publish) {
+                    act.preview_token = try strParam(p, "previewToken", 64);
+                    if (!validHex(act.preview_token, 64)) return error.Invalid;
+                }
                 act.head = try strParam(p, "head", 255);
                 if (!validRef(act.head)) return error.Invalid;
             },
@@ -274,7 +312,7 @@ const Checkout = struct {
             // FETCH_HEAD can change after verification. Use the immutable reviewed ID.
             .create => try a.dupe(Str, &.{ "checkout", "-b", co.branch, "--no-overwrite-ignore", sha, "--" }),
         };
-        return .{ .program = .git, .args = args };
+        return .{ .args = args };
     }
 
     fn conflicts(co: Checkout, refs: Str) bool {
@@ -412,7 +450,7 @@ fn addReviewInfo(a: Allocator, d: *Detail, repo: Str, response_data: Value) !voi
 }
 
 pub const Query = struct {
-    stage: enum { capabilities, context, detect, detect_git, head, base, fetch, statuses, comments, threads, review_info, checkout, publish_remote, publish_head, branch_head, branch_upstream, branch_base },
+    stage: enum { capabilities, context, identity, detect_git, head, base, fetch, statuses, comments, threads, review_info, checkout, publish_remote, publish_head, publish_oid, branch_head, branch_tracking, branch_base },
     mode: Mode,
     repo: Str,
     kind: Kind,
@@ -422,6 +460,11 @@ pub const Query = struct {
     pr: i64 = 0,
     sha: Str = "HEAD",
     graphql: bool = false,
+    graph_items: std.ArrayList(Item) = .empty,
+    graph_viewer: Str = "",
+    pull_cursor: ?Str = null,
+    issue_cursor: ?Str = null,
+    graph_more: bool = false,
     act: ?Act = null,
     checkout: Checkout = .{},
     zh: bool = false,
@@ -429,9 +472,19 @@ pub const Query = struct {
     check_items: []const Item = &.{},
     check_next: bool = false,
     file_items: std.ArrayList(Item) = .empty,
+    logout_user: Str = "",
+    compare_head: Str = "",
+    compare_base: Str = "",
     branch_name: Str = "",
     branch_published: bool = false,
 
+    pub fn beginPublish(q: *Query, a: Allocator, key: *const [32]u8, context: Value, path: Str) !void {
+        q.checkout.key = key;
+        q.checkout.binding = try fmt(a, "publish\x00{s}\x00{d}\x00{s}\x00{s}\x00{s}", .{
+            text(get(context, "contextID")), get(context, "generation").integer, path, q.repo, q.act.?.head,
+        });
+        q.stage = .publish_remote;
+    }
     pub fn beginCheckout(q: *Query, a: Allocator, key: *const [32]u8, context: Value, path: Str) !void {
         const act = q.act.?;
         // A single safe component below pr/ makes parent/child collisions explicit.
@@ -453,12 +506,27 @@ pub const Query = struct {
         q.stage = .checkout;
     }
     pub fn parse(p: Value, mode: Mode) !Query {
+        if (mode == .account) {
+            const action = text(get(p, "action"));
+            var q = Query{ .stage = .identity, .mode = mode, .repo = "", .kind = .pulls, .page = 1, .n = 0 };
+            if (eq(action, "status") or eq(action, "login") or eq(action, "wait")) return q;
+            if (!eq(action, "logout")) return error.Invalid;
+            q.logout_user = try strParam(p, "login", 39);
+            if (!validLogin(q.logout_user)) return error.Invalid;
+            return q;
+        }
         if (mode == .branch) {
             return .{ .stage = .capabilities, .mode = .branch, .repo = "", .kind = .pulls, .page = 1, .n = 0 };
         }
         if (p != .object) return error.Invalid;
         const repo = try strParam(p, "repo", 140);
         if (repo.len != 0 and !validRepo(repo)) return error.Invalid;
+        if (mode == .compare) {
+            const head = try strParam(p, "head", 255);
+            const base = try strParam(p, "base", 255);
+            if (repo.len == 0 or !validRef(head) or (base.len != 0 and !validRef(base)) or eq(head, base)) return error.Invalid;
+            return .{ .stage = if (base.len == 0) .base else .fetch, .mode = mode, .repo = repo, .kind = .pulls, .page = 1, .n = 0, .compare_head = head, .compare_base = base };
+        }
         const kind = if (mode == .act) Kind.pulls else std.meta.stringToEnum(Kind, text(get(p, "kind"))) orelse return error.Invalid;
         const state_text = try strParam(p, "state", 8);
         const state: State = if (state_text.len == 0) .open else std.meta.stringToEnum(State, state_text) orelse return error.Invalid;
@@ -482,12 +550,17 @@ pub const Query = struct {
                 if (repo.len == 0) return error.Invalid;
                 if (act.action != .merge) return q;
             }
-            if (act.action == .publish) {
+            if (act.action == .publish or act.action == .publishPreview) {
                 if (repo.len == 0) return error.Invalid;
                 return q;
             }
         }
         if (q.repo.len != 0) q.selectStage();
+        if (eq(text(get(p, "section")), "threads")) {
+            if (mode != .detail or kind != .pulls or repo.len == 0) return error.Invalid;
+            q.found = .{ .title = "", .body = "", .state = "", .url = "", .author = "" };
+            q.stage = .threads;
+        }
         return q;
     }
     fn selectStage(q: *Query) void {
@@ -508,15 +581,16 @@ pub const Query = struct {
             .base => return fmt(a, "repos/{s}", .{q.repo}),
             .statuses => return fmt(a, "repos/{s}/commits/{s}/status", .{ q.repo, q.sha }),
             .comments => return fmt(a, "repos/{s}/issues/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
-            .threads => return fmt(a, "repos/{s}/pulls/{d}/comments?per_page={d}", .{ q.repo, q.n, max_comments }),
+            .threads => return fmt(a, "repos/{s}/pulls/{d}/comments?per_page={d}&page={d}", .{ q.repo, q.n, issue_page_size, q.page }),
             else => {},
         }
+        if (q.mode == .compare) return fmt(a, "repos/{s}/compare/{s}...{s}?per_page=10&page=1", .{ q.repo, q.compare_base, q.compare_head });
         if (q.act) |act| return switch (act.action) {
             .comment => fmt(a, "repos/{s}/issues/{d}/comments", .{ q.repo, q.n }),
             .review => fmt(a, "repos/{s}/pulls/{d}/reviews", .{ q.repo, q.n }),
             .merge => fmt(a, "repos/{s}/pulls/{d}/merge", .{ q.repo, q.n }),
             .create => fmt(a, "repos/{s}/pulls", .{q.repo}),
-            .checkoutPreview, .checkout, .publish => unreachable,
+            .checkoutPreview, .checkout, .publishPreview, .publish => unreachable,
         };
         if (q.mode == .detail) return switch (q.kind) {
             .pulls, .issues => fmt(a, "repos/{s}/{s}/{d}", .{ q.repo, @tagName(q.kind), q.n }),
@@ -526,8 +600,7 @@ pub const Query = struct {
             .files => fmt(a, "repos/{s}/pulls/{d}/files?per_page=1&page={d}", .{ q.repo, q.pr, q.n }),
             .inbox => unreachable,
         };
-        // The file list is read to the end and scrolled as one tree, so ask for
-        // the largest pages GitHub allows and keep following the next link.
+        // Fetch small file pages: GitHub embeds patches in list responses.
         if (q.kind == .files) return fmt(a, "repos/{s}/pulls/{d}/files?per_page={d}&page={d}", .{ q.repo, q.n, file_page_size, q.page });
         const path = switch (q.kind) {
             .pulls => try fmt(a, "repos/{s}/pulls?state={s}", .{ q.repo, @tagName(q.state) }),
@@ -548,85 +621,56 @@ pub const Query = struct {
         const sep: Str = if (std.mem.indexOfScalar(u8, path, '?') == null) "?" else "&";
         return fmt(a, "{s}{s}per_page={d}&page={d}", .{ path, sep, page_size, q.page });
     }
-    pub fn command(q: Query, a: Allocator) !Command {
-        return q.commandFor(a, sys.windows);
-    }
-
-    fn commandFor(q: Query, a: Allocator, windows: bool) !Command {
+    pub fn git(q: Query, a: Allocator) !?Command {
         switch (q.stage) {
-            .detect => return .{ .program = .gh, .args = &.{ "repo", "view", "--json", "nameWithOwner,url" } },
-            .detect_git => return .{ .program = .git, .args = &.{ "remote", "get-url", "origin" } },
-            .checkout => return q.checkout.command(a, q.n, q.act.?.head_sha),
-            .publish_remote => return .{ .program = .git, .args = &.{ "remote", "get-url", "--push", "--all", "origin" } },
-            .publish_head => return .{ .program = .git, .args = &.{ "symbolic-ref", "--quiet", "HEAD" } },
-            .branch_head => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "HEAD" } },
-            .branch_upstream => return .{ .program = .git, .args = &.{ "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}" } },
-            .branch_base => return .{ .program = .git, .args = &.{ "symbolic-ref", "--short", "refs/remotes/origin/HEAD" } },
+            .detect_git => return .{ .args = &.{ "remote", "get-url", "origin" } },
+            .checkout => return try q.checkout.command(a, q.n, q.act.?.head_sha),
+            .publish_remote => return .{ .args = &.{ "remote", "get-url", "--push", "--all", "origin" } },
+            .publish_oid => return .{ .args = &.{ "rev-parse", "--verify", "HEAD^{commit}" } },
+            .publish_head => return .{ .args = &.{ "symbolic-ref", "--quiet", "HEAD" } },
+            .branch_head => return .{ .args = &.{ "symbolic-ref", "--quiet", "--short", "HEAD" } },
+            .branch_tracking => return .{ .args = try a.dupe(Str, &.{ "rev-parse", "--verify", try fmt(a, "refs/remotes/origin/{s}", .{q.branch_name}) }) },
+            .branch_base => return .{ .args = &.{ "symbolic-ref", "--short", "refs/remotes/origin/HEAD" } },
             else => {},
         }
-        var args: std.ArrayList(Str) = .empty;
+        if (q.stage == .fetch and q.act != null and q.act.?.action == .publish) {
+            return .{ .args = try a.dupe(Str, &.{ "push", "--no-follow-tags", "origin", try fmt(a, "{s}:refs/heads/{s}", .{ q.sha, q.act.?.head }) }) };
+        }
+        return null;
+    }
+    pub fn http(q: Query, a: Allocator) !Http {
+        if (q.stage == .identity) return .{ .path = "user" };
+        const json = std.json.Stringify.valueAlloc;
         if ((q.stage == .fetch and q.graphql) or q.stage == .review_info) {
             const slash = std.mem.indexOfScalar(u8, q.repo, '/') orelse return error.Invalid;
-            try args.appendSlice(a, &.{ "api", "graphql", "--hostname", "github.com", "-f", try fmt(a, "query={s}", .{if (q.stage == .review_info) review_query else inbox_query}), "-f", try fmt(a, "owner={s}", .{q.repo[0..slash]}), "-f", try fmt(a, "name={s}", .{q.repo[slash + 1 ..]}) });
-            if (q.stage == .review_info) try args.appendSlice(a, &.{ "-F", try fmt(a, "number={d}", .{q.n}) });
-            return .{ .program = .gh, .args = args.items };
+            const owner = q.repo[0..slash];
+            const name = q.repo[slash + 1 ..];
+            const body = if (q.stage == .review_info)
+                try json(a, .{ .query = review_query, .variables = .{ .owner = owner, .name = name, .number = q.n } }, .{})
+            else
+                try json(a, .{ .query = inbox_query, .variables = .{ .owner = owner, .name = name, .pullCursor = q.pull_cursor, .issueCursor = q.issue_cursor, .pulls = q.page == 1 or q.pull_cursor != null, .issues = q.page == 1 or q.issue_cursor != null } }, .{});
+            return .{ .path = "graphql", .method = "POST", .body = body };
         }
-        const write = q.stage == .fetch and q.act != null;
-        if (write and q.act.?.action == .publish) {
-            try args.appendSlice(a, &.{ "push", "-u", "--no-follow-tags", "origin", try fmt(a, "refs/heads/{s}:refs/heads/{s}", .{ q.act.?.head, q.act.?.head }) });
-            return .{ .program = .git, .args = args.items };
-        }
-        const method: Str = if (!write) "GET" else if (q.act.?.action == .merge) "PUT" else "POST";
-        try args.appendSlice(a, &.{ "api", "--hostname", "github.com", "--method", method, "--include", try q.endpoint(a) });
-        if (write) {
-            const act = q.act.?;
-            // CreateProcessW has a 32,767 UTF-16 unit limit, including quoting.
-            // gh's typed field reads @- as a literal string from stdin.
-            const pipe_body = windows and act.body.len != 0 and (act.action == .comment or act.action == .review or act.action == .create);
-            const body_flag: Str = if (pipe_body) "-F" else "-f";
-            const body = if (pipe_body) "body=@-" else try field(a, "body", act.body);
-            switch (act.action) {
-                .comment => try args.appendSlice(a, &.{ body_flag, body }),
-                .review => {
-                    try args.appendSlice(a, &.{ "-f", try field(a, "event", act.event) });
-                    if (act.body.len != 0) try args.appendSlice(a, &.{ body_flag, body });
-                },
-                .merge => try args.appendSlice(a, &.{ "-f", try field(a, "merge_method", act.method), "-f", try field(a, "sha", q.sha) }),
-                .create => try args.appendSlice(a, &.{
-                    "-f",      try field(a, "title", act.title),
-                    "-f",      try field(a, "head", act.head),
-                    "-f",      try field(a, "base", act.base),
-                    body_flag, body,
-                    "-F",      if (act.draft) "draft=true" else "draft=false",
-                }),
-                .checkoutPreview, .checkout, .publish => unreachable,
-            }
-            if (pipe_body) return .{ .args = args.items, .input = act.body };
-        }
-        return .{ .program = .gh, .args = args.items };
+        const path = try q.endpoint(a);
+        if (q.stage != .fetch or q.act == null) return .{ .path = path };
+        const act = q.act.?;
+        const body = switch (act.action) {
+            .comment => try json(a, .{ .body = act.body }, .{}),
+            .review => try json(a, .{ .event = act.event, .body = act.body }, .{}),
+            .merge => try json(a, .{ .merge_method = act.method, .sha = q.sha }, .{}),
+            .create => try json(a, .{ .title = act.title, .head = act.head, .base = act.base, .body = act.body, .draft = act.draft }, .{}),
+            else => return error.Invalid,
+        };
+        return .{ .method = if (act.action == .merge) "PUT" else "POST", .path = path, .body = body };
     }
-    // Split `gh api --include` output. Only the status and presence of a next page are used;
-    // links are never followed or echoed.
-    fn response(bytes: Str, next: *bool) !struct { status: u16, body: Str } {
-        const split = std.mem.indexOf(u8, bytes, "\r\n\r\n") orelse std.mem.indexOf(u8, bytes, "\n\n") orelse return error.Response;
-        if (split > 32768) return error.Limit;
-        var lines = std.mem.tokenizeAny(u8, bytes[0..split], "\r\n");
-        const line = lines.next() orelse return error.Response;
-        if (!std.mem.startsWith(u8, line, "HTTP/")) return error.Response;
-        var words = std.mem.tokenizeScalar(u8, line, ' ');
-        _ = words.next();
-        const status = std.fmt.parseInt(u16, words.next() orelse return error.Response, 10) catch return error.Response;
-        while (lines.next()) |header| {
-            if (std.ascii.startsWithIgnoreCase(header, "link:") and std.mem.indexOf(u8, header, "rel=\"next\"") != null) next.* = true;
-        }
-        return .{ .status = status, .body = bytes[split + (if (bytes[split] == '\r') @as(usize, 4) else 2) ..] };
-    }
-    pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool) !?Result {
+    pub fn consume(q: *Query, a: Allocator, bytes: Str, failed: bool, next: bool) !?Result {
         switch (q.stage) {
             .publish_remote => {
                 const remote = std.mem.trim(u8, bytes, " \t\r\n");
                 if (failed or std.mem.indexOfAny(u8, remote, "\r\n") != null or !std.ascii.eqlIgnoreCase(parseGitHubRemote(remote) orelse "", q.repo))
                     return q.rejected("Check the origin push URL before publishing.", "请核对 origin 推送地址后再发布。");
+                if (std.ascii.startsWithIgnoreCase(remote, "http://") or std.ascii.startsWithIgnoreCase(remote, "git://")) return error.Workspace;
+                q.checkout.origin = remote;
                 q.stage = .publish_head;
                 return null;
             },
@@ -634,6 +678,27 @@ pub const Query = struct {
                 const expected = try fmt(a, "refs/heads/{s}", .{q.act.?.head});
                 if (failed or !eq(std.mem.trim(u8, bytes, "\r\n"), expected))
                     return q.rejected("The current branch changed. Reopen the form.", "当前分支已变化，请重新打开表单。");
+                q.stage = .publish_oid;
+                return null;
+            },
+            .publish_oid => {
+                const oid = std.mem.trimEnd(u8, bytes, "\r\n");
+                if (failed or !validHex(oid, 40)) return error.Workspace;
+                const act = q.act.?;
+                const Hmac = std.crypto.auth.hmac.sha2.HmacSha256;
+                var mac = Hmac.init(q.checkout.key);
+                mac.update(q.checkout.binding);
+                mac.update("\x00");
+                mac.update(q.checkout.origin);
+                mac.update("\x00");
+                mac.update(oid);
+                var digest: [Hmac.mac_length]u8 = undefined;
+                mac.final(&digest);
+                const proof = try fmt(a, "{s}", .{std.fmt.bytesToHex(digest, .lower)});
+                if (act.action == .publishPreview) return .{ .publication = .{ .branch = act.head, .headSha = oid, .previewToken = proof } };
+                if (!eq(proof, act.preview_token)) return q.rejected("Branch changed. Preview again.", "分支已变化，请重新预览。");
+                // Push the reviewed object, never a mutable ref or an implicit refspec.
+                q.sha = oid;
                 q.stage = .fetch;
                 return null;
             },
@@ -644,12 +709,12 @@ pub const Query = struct {
                     return .{ .branch = .{ .branch = "", .published = false, .base = "" } };
                 }
                 q.branch_name = name;
-                q.stage = .branch_upstream;
+                q.stage = .branch_tracking;
                 return null;
             },
-            .branch_upstream => {
+            .branch_tracking => {
                 const upstream = std.mem.trim(u8, bytes, " \t\r\n");
-                q.branch_published = !failed and upstream.len != 0;
+                q.branch_published = !failed and validHex(upstream, 40);
                 q.stage = .branch_base;
                 return null;
             },
@@ -686,7 +751,7 @@ pub const Query = struct {
         if (q.stage == .fetch and q.graphql) {
             if (failed) return error.Upstream;
             const v = rpc.parse(a, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
-            return try graphqlInbox(q.*, a, v);
+            return graphqlInbox(q, a, v);
         }
         if (q.stage == .review_info) {
             // Optional GraphQL information cannot invalidate the REST conversation.
@@ -708,38 +773,15 @@ pub const Query = struct {
             if (q.stage == .statuses) {
                 return .{ .list = .{ .repo = q.repo, .items = q.check_items, .hasNext = q.check_next } };
             }
-            // If `gh repo view` fails, fall back to `git remote get-url origin`.
-            if (q.stage == .detect) {
-                q.stage = .detect_git;
-                return null;
-            }
             return error.Upstream;
         }
-        var body = bytes;
-        var next = false;
-        if (q.stage != .detect) {
-            const r = try response(bytes, &next);
-            if (r.status != 200) return error.Response;
-            body = r.body;
-        }
-        const v = rpc.parse(a, body) catch |err| {
-            if (q.stage == .detect) {
-                q.stage = .detect_git;
-                return null;
-            }
-            return if (err == error.Limit) error.Limit else error.Response;
-        };
+        // File lists keep only normalized metadata, never the patches or JSON trees.
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        const parser = if (q.kind == .files and q.mode == .list) scratch.allocator() else a;
+        const v = rpc.parse(parser, bytes) catch |err| return if (err == error.Limit) error.Limit else error.Response;
+        if (q.mode == .compare and q.stage == .fetch) return try comparison(a, q.compare_base, v, next);
         switch (q.stage) {
-            .detect => {
-                const repo = text(get(v, "nameWithOwner"));
-                if (!validRepo(repo) or !std.ascii.eqlIgnoreCase(text(get(v, "url")), try fmt(a, "https://github.com/{s}", .{repo}))) {
-                    q.stage = .detect_git;
-                    return null;
-                }
-                q.repo = repo;
-                q.selectStage();
-                return null;
-            },
             .head => {
                 const sha = text(get(get(v, "head"), "sha"));
                 if (!validHex(sha, 40) or try number(get(v, "number")) != q.n) return error.Response;
@@ -759,6 +801,12 @@ pub const Query = struct {
             .base => {
                 const base = text(get(v, "default_branch"));
                 if (!validRef(base)) return error.Response;
+                if (q.mode == .compare) {
+                    if (eq(base, q.compare_head)) return error.Invalid;
+                    q.compare_base = base;
+                    q.stage = .fetch;
+                    return null;
+                }
                 q.act.?.base = base;
                 if (eq(base, q.act.?.head)) return error.Invalid;
                 q.stage = .fetch;
@@ -801,6 +849,7 @@ pub const Query = struct {
                 }
                 var d = q.found.?;
                 d.threads = threads;
+                d.moreThreads = next;
                 if (validHex(d.headSha, 40)) {
                     q.found = d;
                     q.stage = .review_info;
@@ -855,6 +904,9 @@ pub const Query = struct {
                 q.page += 1;
                 return null;
             }
+            if (next) for (q.file_items.items) |*it| {
+                it.partial = true;
+            };
             return .{ .list = .{ .repo = q.repo, .items = q.file_items.items, .hasNext = false } };
         }
         if (rows.array.items.len > page_size) return error.Limit;
@@ -916,12 +968,10 @@ pub const Query = struct {
     }
     fn finish(q: *Query, a: Allocator, act: Act, bytes: Str, failed: bool) !Result {
         if (act.action == .publish) return .{ .act = .{ .ok = !failed, .number = q.n } };
-        var next = false;
-        const r = try response(bytes, &next);
-        const v = rpc.parse(a, r.body) catch Value.null;
+        const v = rpc.parse(a, bytes) catch Value.null;
         const merged = get(v, "merged");
         const not_merged = act.action == .merge and (merged != .bool or !merged.bool);
-        if (failed or r.status < 200 or r.status > 299 or not_merged) {
+        if (failed or not_merged) {
             // Surface GitHub's own reason (e.g. "Pull Request is not mergeable").
             var message = try string(v, "message");
             const errors = get(v, "errors");
@@ -945,8 +995,8 @@ pub const Query = struct {
         if (add != .integer or del != .integer) return error.Response;
         return .{
             .number = index,
-            .title = name,
-            .state = status,
+            .title = try a.dupe(u8, name),
+            .state = try a.dupe(u8, status),
             .author = try fmt(a, "+{d} −{d}", .{ add.integer, del.integer }),
             .url = try fmt(a, "https://github.com/{s}/pull/{d}/files", .{ q.repo, if (q.mode == .detail) q.pr else q.n }),
         };
@@ -1020,24 +1070,24 @@ pub const Query = struct {
 // One page of a repository's open pull requests and issues with the viewer's
 // review state, the same shape the editor's old inbox read from Core.
 const inbox_query =
-    \\query ListRepositoryInbox($owner: String!, $name: String!) {
+    \\query ListRepositoryInbox($owner: String!, $name: String!, $pullCursor: String, $issueCursor: String, $pulls: Boolean!, $issues: Boolean!) {
     \\  viewer { login }
     \\  repository(owner: $owner, name: $name) {
-    \\    pullRequests(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
-    \\      pageInfo { hasNextPage }
+    \\    pullRequests(first: 10, after: $pullCursor, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) @include(if: $pulls) {
+    \\      pageInfo { hasNextPage endCursor }
     \\      nodes {
     \\        number title state url updatedAt isDraft headRefOid headRefName baseRefName
-    \\        author { login url avatarUrl }
+    \\        author { login }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
     \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
     \\        reviewRequests(first: 100) { pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } }
-    \\        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { login url avatarUrl } state submittedAt commit { oid } } }
+    \\        reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { login } state submittedAt commit { oid } } }
     \\      }
     \\    }
-    \\    issues(first: 100, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
-    \\      pageInfo { hasNextPage }
+    \\    issues(first: 10, after: $issueCursor, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) @include(if: $issues) {
+    \\      pageInfo { hasNextPage endCursor }
     \\      nodes {
-    \\        number title state url updatedAt author { login url avatarUrl }
+    \\        number title state url updatedAt author { login }
     \\        assignees(first: 10) { pageInfo { hasNextPage } nodes { login } }
     \\        labels(first: 20) { pageInfo { hasNextPage } nodes { name } }
     \\      }
@@ -1184,23 +1234,41 @@ fn graphqlIssue(a: Allocator, node: Value, viewer: Str, repo: Str) !Item {
         .partial = partial,
     };
 }
-fn graphqlInbox(q: Query, a: Allocator, v: Value) !Result {
+fn graphqlInbox(q: *Query, a: Allocator, v: Value) !?Result {
     const errors = get(v, "errors");
     if (errors == .array and errors.array.items.len != 0) return error.Upstream;
     const data = get(v, "data");
     const viewer = text(get(get(data, "viewer"), "login"));
-    if (std.mem.trim(u8, viewer, " \t\r\n").len == 0) return error.Response;
-    const repo_v = get(data, "repository");
-    if (repo_v != .object) return error.Response;
-    const pulls = get(repo_v, "pullRequests");
-    const issues = get(repo_v, "issues");
-    const pr_nodes = nodesOf(pulls, "nodes") orelse return error.Response;
-    const issue_nodes = nodesOf(issues, "nodes") orelse return error.Response;
-    if (pr_nodes.len > 100 or issue_nodes.len > 100) return error.Limit;
-    var items: std.ArrayList(Item) = .empty;
-    for (pr_nodes) |node| try items.append(a, try graphqlPull(a, node, viewer, q.repo));
-    for (issue_nodes) |node| try items.append(a, try graphqlIssue(a, node, viewer, q.repo));
-    const more = flag(get(pulls, "pageInfo"), "hasNextPage") or flag(get(issues, "pageInfo"), "hasNextPage");
+    if (!validLogin(viewer) or (q.page != 1 and !eq(q.graph_viewer, viewer))) return error.Response;
+    q.graph_viewer = viewer;
+    const repo = get(data, "repository");
+    // GitHub's two connections advance independently. Never retrieve a finished
+    // connection again, and retain the original 100 items per kind ceiling.
+    inline for (.{ "pullRequests", "issues" }, .{ &q.pull_cursor, &q.issue_cursor }, 0..) |field_name, cursor, index| {
+        if (q.page == 1 or cursor.* != null) {
+            const connection = get(repo, field_name);
+            const rows = nodesOf(connection, "nodes") orelse return error.Response;
+            if (rows.len > 10) return error.Limit;
+            for (rows) |node| {
+                const item = if (index == 0) try graphqlPull(a, node, viewer, q.repo) else try graphqlIssue(a, node, viewer, q.repo);
+                try q.graph_items.append(a, item);
+            }
+            const info = get(connection, "pageInfo");
+            const next = text(get(info, "endCursor"));
+            if (!flag(info, "hasNextPage")) {
+                cursor.* = null;
+            } else if (q.page >= 10 or next.len == 0 or next.len > 1024 or eq(next, cursor.* orelse "")) {
+                q.graph_more = true;
+                cursor.* = null;
+            } else cursor.* = next;
+        }
+    }
+    if (q.pull_cursor != null or q.issue_cursor != null) {
+        q.page += 1;
+        return null;
+    }
+    const items = q.graph_items;
+    const more = q.graph_more;
     if (more) {
         for (items.items) |*it| it.partial = true;
     }
@@ -1217,7 +1285,7 @@ fn graphqlInbox(q: Query, a: Allocator, v: Value) !Result {
     return .{ .list = .{ .repo = q.repo, .items = items.items, .hasNext = more, .viewer = viewer } };
 }
 
-test "Windows gh writes keep the entire 64 KiB body off the command line" {
+test "API writes use JSON, never a command line, including escaped 64 KiB input" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const body = try arena.allocator().alloc(u8, max_body);
@@ -1232,50 +1300,126 @@ test "Windows gh writes keep the entire 64 KiB body off the command line" {
             .n = 7,
             .act = .{ .action = action, .body = body, .event = "COMMENT", .head = "feature", .base = "main", .title = "title" },
         };
-        const cmd = try q.commandFor(arena.allocator(), true);
-        try std.testing.expectEqualStrings(body, cmd.input.?);
-        var piped = false;
-        for (cmd.args, 0..) |arg, i| {
-            try std.testing.expect(arg.len < 1024);
-            if (eq(arg, "body=@-")) piped = i > 0 and eq(cmd.args[i - 1], "-F");
-        }
-        try std.testing.expect(piped);
+        try std.testing.expect(try q.git(arena.allocator()) == null);
+        const request = try q.http(arena.allocator());
+        const payload = try rpc.parse(arena.allocator(), request.body);
+        try std.testing.expectEqualStrings(body, text(get(payload, "body")));
     }
 }
 
 // Registered repositories live in the backend's state directory (its working
 // directory). An empty selection follows the current project's origin.
-pub const Repos = struct { registered: []const Str, selected: Str };
+pub const Repos = struct {
+    registered: []const Str = &.{},
+    selected: Str = "",
+    colors: Value = .null,
+
+    // Keep the original wire shape when there are no overrides.
+    pub fn jsonStringify(self: Repos, stream: *std.json.Stringify) !void {
+        try stream.beginObject();
+        try stream.objectField("registered");
+        try stream.write(self.registered);
+        try stream.objectField("selected");
+        try stream.write(self.selected);
+        if (self.colors == .object and self.colors.object.count() != 0) {
+            try stream.objectField("colors");
+            try stream.write(self.colors);
+        }
+        try stream.endObject();
+    }
+};
 const repos_file = "github-repositories.json";
 const max_repos = 64;
 fn hasRepo(list: []const Str, repo: Str) ?usize {
     for (list, 0..) |item, i| if (std.ascii.eqlIgnoreCase(item, repo)) return i;
     return null;
 }
+const ColorKey = enum { reviewRequested, reReviewRequested, waitingForAuthor, updatedSinceReview, reviewed, draft, unknown, ready, issueOpen, closed, merged };
+fn validColor(value: Str) bool {
+    return value.len == 7 and value[0] == '#' and validHex(value[1..], 6);
+}
+fn savedName(v: Value) !Str {
+    if (v != .string) return error.Invalid;
+    return v.string;
+}
+fn readRepos(a: Allocator) !Repos {
+    const dir = std.Io.Dir.cwd();
+    const stat = dir.statFile(sys.io, repos_file, .{ .follow_symlinks = false }) catch |err| switch (err) {
+        error.FileNotFound => return .{},
+        else => return err,
+    };
+    if (stat.kind != .file) return error.Invalid;
+    const file = try dir.openFile(sys.io, repos_file, .{ .follow_symlinks = false });
+    defer file.close(sys.io);
+    var reader = file.reader(sys.io, &.{});
+    const bytes = try reader.interface.allocRemaining(a, .limited(64 * 1024 + 1));
+    const saved = try rpc.parse(a, bytes);
+    if (saved != .object or !saved.object.contains("registered")) return error.Invalid;
+    for (saved.object.keys()) |key| {
+        if (!eq(key, "registered") and !eq(key, "selected") and !eq(key, "colors")) return error.Invalid;
+    }
+    var reg: std.ArrayList(Str) = .empty;
+    const entries = get(saved, "registered");
+    if (entries == .array) {
+        for (entries.array.items) |entry| {
+            const name = try savedName(entry);
+            if (!validRepo(name)) return error.Invalid;
+            if (hasRepo(reg.items, name) != null) continue;
+            if (reg.items.len >= max_repos) return error.Limit;
+            try reg.append(a, name);
+        }
+    } else return error.Invalid;
+    const sel = if (saved.object.get("selected")) |v| try savedName(v) else "";
+    if (sel.len != 0 and !validRepo(sel)) return error.Invalid;
+    const colors = get(saved, "colors");
+    if (colors == .object) {
+        for (colors.object.keys(), colors.object.values()) |key, value| {
+            if (std.meta.stringToEnum(ColorKey, key) == null or !validColor(text(value))) return error.Invalid;
+        }
+    } else if (saved.object.contains("colors")) return error.Invalid;
+    return .{ .registered = reg.items, .selected = if (hasRepo(reg.items, sel)) |i| reg.items[i] else "", .colors = colors };
+}
 pub fn repos(a: Allocator, p: Value) !Repos {
     if (p != .object) return error.Invalid;
     const action = text(get(p, "action"));
-    var reg: std.ArrayList(Str) = .empty;
-    var selected: Str = "";
-    const saved_bytes = std.Io.Dir.cwd().readFileAlloc(sys.io, repos_file, a, .limited(64 * 1024 + 1)) catch |err| switch (err) {
-        error.FileNotFound, error.StreamTooLong => null,
+    if (eq(action, "get")) return readRepos(a);
+    // Lock a stable sibling, not the inode replaced by the atomic save. Never
+    // block the RPC loop waiting for a second backend in another window.
+    const dir = std.Io.Dir.cwd();
+    const path = repos_file ++ ".lock";
+    const lock = dir.createFile(sys.io, path, .{
+        .exclusive = true,
+        .lock = .exclusive,
+        .lock_nonblocking = true,
+        .permissions = if (sys.windows) .default_file else .fromMode(0o600),
+    }) catch |err| switch (err) {
+        error.PathAlreadyExists => blk: {
+            if ((try dir.statFile(sys.io, path, .{ .follow_symlinks = false })).kind != .file) return error.Invalid;
+            break :blk dir.openFile(sys.io, path, .{
+                .mode = .read_write,
+                .follow_symlinks = false,
+                .lock = .exclusive,
+                .lock_nonblocking = true,
+            }) catch |open_err| return if (open_err == error.WouldBlock) error.Busy else open_err;
+        },
+        error.WouldBlock => return error.Busy,
         else => return err,
     };
-    if (saved_bytes) |bytes| {
-        const saved = rpc.parse(a, bytes) catch Value.null;
-        if (get(saved, "registered") == .array) {
-            for (get(saved, "registered").array.items) |entry| {
-                if (entry != .string or !validRepo(entry.string) or reg.items.len >= max_repos) continue;
-                if (hasRepo(reg.items, entry.string) == null) try reg.append(a, entry.string);
-            }
-        }
-        const sel = text(get(saved, "selected"));
-        if (sel.len != 0) {
-            if (hasRepo(reg.items, sel)) |i| selected = reg.items[i];
-        }
-    }
-    if (eq(action, "get")) {
-        return .{ .registered = reg.items, .selected = selected };
+    defer lock.close(sys.io);
+    var saved = try readRepos(a);
+    var reg: std.ArrayList(Str) = .empty;
+    try reg.appendSlice(a, saved.registered);
+    var selected = saved.selected;
+    if (eq(action, "color")) {
+        const key = try strParam(p, "status", 32);
+        if (std.meta.stringToEnum(ColorKey, key) == null or get(p, "color") != .string or get(p, "previous") != .string) return error.Invalid;
+        const value = text(get(p, "color"));
+        if (value.len != 0 and !validColor(value)) return error.Invalid;
+        if (!eq(text(get(saved.colors, key)), text(get(p, "previous")))) return error.Busy;
+        if (saved.colors == .null) saved.colors = try rpc.parse(a, "{}");
+        if (value.len == 0) {
+            _ = saved.colors.object.orderedRemove(key);
+        } else try saved.colors.object.put(a, key, .{ .string = value });
     } else if (eq(action, "add")) {
         const list = get(p, "repos");
         if (list != .array or list.array.items.len == 0 or list.array.items.len > max_repos) return error.Invalid;
@@ -1309,7 +1453,8 @@ pub fn repos(a: Allocator, p: Value) !Repos {
         if (hasRepo(reg.items, repo)) |i| _ = reg.orderedRemove(i);
         if (std.ascii.eqlIgnoreCase(selected, repo)) selected = "";
     } else return error.Invalid;
-    const out = try std.json.Stringify.valueAlloc(a, Repos{ .registered = reg.items, .selected = selected }, .{});
-    try sys.writeAtomic(repos_file, out);
-    return .{ .registered = reg.items, .selected = selected };
+    saved.registered = reg.items;
+    saved.selected = selected;
+    try sys.writeAtomic(repos_file, try std.json.Stringify.valueAlloc(a, saved, .{}));
+    return readRepos(a);
 }

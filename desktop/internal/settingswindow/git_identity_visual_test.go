@@ -101,11 +101,6 @@ func TestVisualGitSettingsPage(t *testing.T) {
 				},
 				SetGitExecutable: func(string) {},
 				GitIdentity:      src,
-				GitHub: &GitHubAccount{
-					Snapshot: func() GitHubState {
-						return GitHubState{Available: true, Connected: true, Login: "yaoyao"}
-					},
-				},
 			}), Values{Language: language.Code(), Theme: tc.theme, GitExecutable: tc.customGit})
 			w.sess.page = pageGit
 			w.sess.open[pageAppearance] = false

@@ -48,6 +48,8 @@ type windowSessions struct {
 	list []*App
 	// active is the workbench the window shows.
 	active *App
+	// A plugin opening a new project waits for the tab to open or be dismissed.
+	pluginOpens map[*App]*pluginFolderOpen
 	// The pointer stays with the window when the active project tab changes.
 	graphPointer logGraphPointer
 	// retired are the workbenches whose tab closed. Run still waits for their work when the
@@ -166,6 +168,9 @@ func (s *windowSessions) config() app.Config {
 	window.OnFileDrop = func(event gfx.FileDropEvent) gfx.EventResult {
 		return timedEvent(meter, shown().OnFileDrop, event)
 	}
+	window.OnAccess = func(request app.AccessRequest) gfx.EventResult {
+		return timedEvent(meter, shown().OnAccess, request)
+	}
 	window.OnWake = func() {
 		meter.begin(false)
 		defer meter.end()
@@ -182,6 +187,7 @@ func (s *windowSessions) config() app.Config {
 			// Another window holds the keyboard: every list greys the row it keeps selected
 			// until this window is activated again.
 			a.windowInactive = true
+			a.markdownEditing = nil
 			a.applySelectionFocus()
 			if lost := s.of(a).OnFocusLost; lost != nil {
 				if answer := lost(); a == s.active {
@@ -212,8 +218,6 @@ func (s *windowSessions) config() app.Config {
 			s.active.refreshRecent()
 			s.active.resumeUpdateCheck()
 			s.active.resumePluginAutoUpdates()
-			// Sessions a CLI wrote in a terminal meanwhile reach the usage views.
-			s.active.resumeAgentRecordSync()
 			// A file change no watch reported reaches the Changes of the Commit tool window.
 			s.active.resumeGitObservation()
 		}
@@ -260,9 +264,7 @@ func (s *windowSessions) config() app.Config {
 		if logs := s.list[0].logs; logs != nil {
 			logs.Close()
 		}
-		if ai := s.list[0].aiWindow; ai != nil {
-			ai.Close()
-		}
+		s.list[0].pluginWindows.Close()
 	}
 	return window
 }
@@ -320,13 +322,26 @@ func (s *windowSessions) activate(a *App) {
 	}
 	s.active = a
 	s.noteProjectUsed(a)
+	left.markdownEditing = nil
 	left.clearFileGitMenu()
 	left.clearFileVcsMenu()
+	// The old workbench no longer receives a declaration, but still drains
+	// its terminal streams on each wake.
+	if p := left.project; p != nil {
+		for _, t := range p.terms.list {
+			if t.declared {
+				t.declared = false
+				_ = t.view.Hide()
+			}
+		}
+	}
+	left.endProcessViews()
 	if lost := s.of(left).OnFocusLost; lost != nil {
 		lost()
 	}
 	// The window takes the title of the project it shows at the next paint.
 	a.shownTitle = ""
+	a.drainSettings()
 	a.invalidator.Invalidate()
 	if !s.closing {
 		s.saveWorkspaceSession()
@@ -352,7 +367,6 @@ func (s *windowSessions) initAutoFetchChoices(a *App) {
 // workbench before its project opens, so what it sets is there when the project is.
 func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 	a := New(s.options)
-	s.inheritChromePreferences(a)
 	s.mu.Lock()
 	s.list = append(s.list, a)
 	s.mu.Unlock()
@@ -371,7 +385,6 @@ func (s *windowSessions) openTabWith(path string, prepare func(*App)) {
 // replaced in from.
 func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	a := New(s.options)
-	s.inheritChromePreferences(a)
 	a.remoteBundle, a.remoteAnchor, a.remoteAfter = from.remoteBundle, from.remoteAnchor, from.remoteAfter
 	a.remoteSecretStore = from.remoteSecretStore
 	s.mu.Lock()
@@ -383,16 +396,6 @@ func (s *windowSessions) openRemoteTab(from *App, target remoteTarget) {
 	a.openRemoteProject(target)
 }
 
-// inheritChromePreferences gives a new project tab the window's density and stripe visibility,
-// which may not have reached the settings file yet.
-func (s *windowSessions) inheritChromePreferences(a *App) {
-	if s == nil || s.active == nil {
-		return
-	}
-	a.settings.CompactMode = s.active.settings.CompactMode
-	a.settings.HideToolStripes = s.active.settings.HideToolStripes
-}
-
 // leave takes workbench a out of the strip once its project has closed, when the window has
 // other tabs. The tab beside it is then shown. The last workbench stays and shows the welcome
 // screen.
@@ -400,6 +403,7 @@ func (s *windowSessions) leave(a *App) {
 	if s == nil {
 		return
 	}
+	s.finishPluginOpen(a, false)
 	s.mu.Lock()
 	if len(s.list) < 2 {
 		s.mu.Unlock()
@@ -446,6 +450,7 @@ func (s *windowSessions) noteProjectOpened(a *App) {
 	if s == nil || a == nil || a.project == nil {
 		return
 	}
+	s.finishPluginOpen(a, true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.active == a {

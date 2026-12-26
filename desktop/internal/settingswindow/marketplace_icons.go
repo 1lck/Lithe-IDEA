@@ -13,7 +13,68 @@ const (
 	marketIconCacheEntries = 64
 	marketIconConcurrency  = 4
 	marketIconTimeout      = 10 * time.Second
+
+	// Retain a few viewports, not every plugin browsed in the marketplace.
+	installedIconPreviewLimit = 32
+	installedIconPreviewTTL   = time.Hour
 )
+
+// Before the community index arrives, reuse only a preview from that same
+// source and package. Other sources must confirm the exact URL first. Never
+// use a preview's address for a request.
+type installedIconPreview struct {
+	address, version, source string
+	community                bool
+	icon                     gfx.Icon
+	loaded, used             time.Time
+}
+
+func (w *window) installedPreview(fact *PluginFacts, address string) *installedIconPreview {
+	c := w.ctrl
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	item := c.installedIcons[fact.ID]
+	if item == nil {
+		return nil
+	}
+	now := w.market.now()
+	pending := w.market.status != marketReady
+	if pending && (!item.community || w.market.source != linkedSource) && item.address != address {
+		return nil
+	}
+	// Check freshness on reuse, not mid-frame while a page still owns the icon.
+	expired := (pending || w.marketIcons.entries[address] == nil) && now.Sub(item.loaded) >= installedIconPreviewTTL
+	if expired || item.version != fact.Version || item.source != fact.Source || (!pending && item.address != address) {
+		delete(c.installedIcons, fact.ID)
+		return nil
+	}
+	item.used = now
+	return item
+}
+
+func (w *window) rememberInstalledIcon(fact *PluginFacts, address string, icon gfx.Icon) {
+	c := w.ctrl
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.installedIcons == nil {
+		c.installedIcons = make(map[string]*installedIconPreview)
+	}
+	if len(c.installedIcons) == installedIconPreviewLimit && c.installedIcons[fact.ID] == nil {
+		var oldest *installedIconPreview
+		var victim string
+		for id, item := range c.installedIcons {
+			if oldest == nil || item.used.Before(oldest.used) {
+				oldest, victim = item, id
+			}
+		}
+		delete(c.installedIcons, victim)
+	}
+	now := w.market.now()
+	c.installedIcons[fact.ID] = &installedIconPreview{
+		address: address, version: fact.Version, source: fact.Source,
+		community: w.market.source == linkedSource, icon: icon, loaded: now, used: now,
+	}
+}
 
 // marketplaceIcons owns only presentation resources, by the index's icon URL.
 // Visible list rows and the detail declare their own page Effects, so scrolling
@@ -60,7 +121,7 @@ func (s *marketplaceIcons) take() {
 	}
 }
 
-func (s *marketplaceIcons) lookup(address string) (gfx.Icon, bool) {
+func (s *marketplaceIcons) lookup(address string, preview *installedIconPreview) (gfx.Icon, bool) {
 	if s.load == nil || address == "" {
 		return gfx.Icon{}, false
 	}
@@ -79,6 +140,10 @@ func (s *marketplaceIcons) lookup(address string) (gfx.Icon, bool) {
 				}
 			}
 			delete(s.entries, oldest)
+		}
+		if preview != nil {
+			s.entries[address] = &marketIconEntry{icon: preview.icon, done: true, used: s.clock}
+			return preview.icon, true
 		}
 		// Capture dependencies rather than the window-owned cache. Its map can be
 		// cleared while a cancelled worker finishes.
@@ -109,5 +174,5 @@ func (s *marketplaceIcons) lookup(address string) (gfx.Icon, bool) {
 	if !entry.done {
 		ui.Effect(entry.effect, address)
 	}
-	return entry.icon, len(entry.icon.Commands) > 0 || len(entry.icon.Layers) > 0
+	return entry.icon, len(entry.icon.Commands) > 0 || len(entry.icon.Layers) > 0 || entry.icon.Bitmap != nil
 }

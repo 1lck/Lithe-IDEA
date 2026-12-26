@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ type remoteHostGit struct {
 	// asked to classify, one batch each.
 	statuses   []string
 	classified [][]string
+	// effects is the last payload-only classification, separate from the bound request above.
+	effects     remoteGitEffects
+	discoveries int
 	// blame is the blame Core answers; blamed are the paths blamed.
 	blame  []core.GitBlameLine
 	blamed []string
@@ -41,6 +45,7 @@ type remoteHostGit struct {
 	// references are the host repository's references; worktrees are its linked worktrees' host
 	// folders, and creations the worktrees Core was asked to create (remote_worktree_test.go).
 	references core.GitReferences
+	tags       []core.GitTag
 	worktrees  []string
 	creations  []remoteWorktreeCreation
 }
@@ -125,6 +130,10 @@ func (k *remoteHostKernel) GitStatus(ctx context.Context, root string) (core.Git
 		})
 }
 
+func (k *remoteHostKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.GitStatus(ctx, root)
+}
+
 func (k *remoteHostKernel) watchContext(ctx context.Context, root string, includeIgnoreCase bool) (core.GitWatchContext, bool, error) {
 	type answer struct {
 		watch core.GitWatchContext
@@ -181,10 +190,26 @@ func (k *remoteHostKernel) GitClassifyMetadataChanges(ctx context.Context, metad
 	})
 }
 
+type remoteGitEffects struct {
+	metadata core.GitMetadataEffectsContext
+	paths    []string
+	platform string
+	results  []core.GitMetadataPathEffects
+}
+
+func (k *remoteHostKernel) GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error) {
+	effects, err := k.Client.GitClassifyMetadataEffects(ctx, metadata, paths, platform)
+	k.set(func(k *remoteHostKernel) {
+		k.git.effects = remoteGitEffects{metadata, slices.Clone(paths), platform, effects}
+	})
+	return effects, err
+}
+
 func (k *remoteHostKernel) DiscoverWorkspaceRepositories(ctx context.Context, root string) (core.WorkspaceRepositoriesResult, error) {
 	return onHost(ctx, k, "workspace.repositories", func() (core.WorkspaceRepositoriesResult, error) {
 		return k.Client.DiscoverWorkspaceRepositories(ctx, root)
 	}, func(string) (core.WorkspaceRepositoriesResult, error) {
+		k.set(func(k *remoteHostKernel) { k.git.discoveries++ })
 		return core.WorkspaceRepositoriesResult{}, nil
 	})
 }
@@ -197,6 +222,15 @@ func (k *remoteHostKernel) GitRebaseSession(ctx context.Context, root string) (*
 func (k *remoteHostKernel) GitOperationState(ctx context.Context, root string) (core.GitOperation, error) {
 	return onHost(ctx, k, "git.operationState", func() (core.GitOperation, error) { return k.Client.GitOperationState(ctx, root) },
 		func(string) (core.GitOperation, error) { return core.GitOperation{}, nil })
+}
+
+func (k *remoteHostKernel) GitTags(ctx context.Context, root string) ([]core.GitTag, error) {
+	return onHost(ctx, k, "git.tags", func() ([]core.GitTag, error) { return k.Client.GitTags(ctx, root) },
+		func(string) ([]core.GitTag, error) {
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			return slices.Clone(k.git.tags), nil
+		})
 }
 
 func (k *remoteHostKernel) GitReferences(ctx context.Context, root string) (core.GitReferences, error) {
@@ -427,6 +461,78 @@ func TestRemoteWorkspaceTrustStartsGitOnTheHost(t *testing.T) {
 	}
 }
 
+// The bound command still reads native placeholder paths. The payload-only
+// effects command needs the original POSIX names, including on Windows.
+func TestRemoteGitMetadataEffectsUseHostPaths(t *testing.T) {
+	h, k, _, logger := remoteWorkspaceHarness(t)
+	k.trustAtHost(core.WorkspaceTrusted, ".")
+	p := h.openRemoteTestProject(t)
+	h.awaitRemoteGit(p)
+	idle := func() bool {
+		return !p.observe.running && !p.nested.discovering && p.gitRead.generation == 0
+	}
+	h.await("initial remote Git reads", idle)
+	names := []string{".git/HEAD", ".git/index", ".git/config", ".git/info/exclude", ".git/head"}
+	if runtime.GOOS != "windows" {
+		// A backslash is part of the name, not a separator, on a POSIX client.
+		names = append(names, `.git/info\exclude`)
+	}
+	changes := make([]core.RemoteWatchChange, len(names))
+	hostPaths := make([]string, len(names))
+	localPaths := make([]string, len(names))
+	for i, name := range names {
+		hostPaths[i] = remoteTestFolder + "/" + name
+		changes[i] = core.RemoteWatchChange{Path: hostPaths[i], Kind: "modified"}
+		localPaths[i] = filepath.Join(p.root, filepath.FromSlash(name))
+	}
+	host := k.watchAt(t, remoteTestFolder+"/.git")
+	// An unrepresentable host name must not silently disappear. Windows
+	// cannot name this POSIX entry, and no client accepts a relative path.
+	unmapped := "relative/HEAD"
+	if runtime.GOOS == "windows" {
+		unmapped = remoteTestFolder + `/.git/worktrees/branch\name/HEAD`
+	}
+	requireRescan := func(reason string, changes []core.RemoteWatchChange, overflow bool) {
+		t.Helper()
+		before := k.hostGit()
+		host.deliver(t, func(events core.RemoteWatchEvents) { events.Changed(changes, overflow) })
+		h.await("status after "+reason, func() bool {
+			return idle() && len(k.hostGit().statuses) > len(before.statuses)
+		})
+		if k.hostGit().discoveries == before.discoveries {
+			t.Errorf("no repository discovery after %s", reason)
+		}
+	}
+	requireRescan("an unmappable host path", []core.RemoteWatchChange{
+		{Path: remoteTestFolder + "/.git/index", Kind: "modified"},
+		{Path: unmapped, Kind: "modified"},
+	}, false)
+	if countFailures(logger, "git_metadata_changes") != 1 || loggedAny(t, logger, unmapped, remoteTestHome) != "" {
+		t.Error("expected one mapping failure without disclosing remote paths")
+	}
+	requireRescan("a lost batch", nil, true)
+
+	requireRescan("remote Git metadata changes", changes, false)
+	git := k.hostGit()
+	if len(git.classified) != 1 || !slices.Equal(git.classified[0], localPaths) {
+		t.Fatalf("bound command classified %q, want native placeholders %q", git.classified, localPaths)
+	}
+	got := git.effects
+	dir := remoteTestFolder + "/.git"
+	if got.platform != "posix" || got.metadata.GitDirectory != dir || got.metadata.GitCommonDirectory != dir || !slices.Equal(got.paths, hostPaths) {
+		t.Fatalf("payload-only command used %q %+v and %q, want POSIX host paths %q", got.platform, got.metadata, got.paths, hostPaths)
+	}
+	if len(got.results) != len(names) {
+		t.Fatalf("got %d effects for %d remote paths", len(got.results), len(names))
+	}
+	for i, effect := range got.results {
+		want := names[i] == ".git/HEAD" || names[i] == ".git/config" || names[i] == ".git/info/exclude"
+		if effect.AffectsIgnoreRules != want || effect.AffectsRepositories != want {
+			t.Errorf("%s effects = %+v, want repository and ignore changes %v", names[i], effect, want)
+		}
+	}
+}
+
 // Losing the connection revokes permission immediately. Reconnecting reads the host folder's
 // current decision before starting Git, including a decision changed while disconnected.
 func TestRemoteReconnectRechecksWorkspaceTrust(t *testing.T) {
@@ -516,6 +622,10 @@ func (k *reconnectLogKernel) GitStatus(ctx context.Context, root string) (core.G
 		k.mu.Unlock()
 	}
 	return k.remoteHostKernel.GitStatus(ctx, root)
+}
+
+func (k *reconnectLogKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.GitStatus(ctx, root)
 }
 
 func (*reconnectLogKernel) AssignRepositoryColors(context.Context, core.RepositoryColorRequest) (core.RepositoryColors, error) {

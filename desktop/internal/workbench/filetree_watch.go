@@ -266,11 +266,7 @@ func (a *App) detachTreeRecursiveWatch(p *project) {
 	p.tree.resyncOnAttach = false
 	p.tree.eventEpoch++
 	p.tree.eventPending = nil
-	if !p.search.watchAttached && !p.everywhere.watchAttached && !p.build.watchAttached && p.search.watch != nil {
-		p.search.watch.close()
-		p.search.watch = nil
-		p.search.watchReady, p.search.watchAvailable = false, false
-	}
+	a.releaseSharedWatchIfUnused(p)
 }
 
 func (a *App) treeWatchFailed(err error) {
@@ -299,7 +295,9 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			// A lost change of the working tree may have changed the Git status too.
 			a.observeWorktreeChange(p)
-			a.observeWorkspaceStructureChanges(p, nil, true)
+			if !a.refreshGitIndexing(p) {
+				a.observeWorkspaceStructureChanges(p, nil, true)
+			}
 		} else if len(changes.Names) > 0 {
 			rels := make([]string, len(changes.Names))
 			for i, name := range changes.Names {
@@ -311,6 +309,9 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			a.refreshIndexingForChangedFiles(p, rels)
 			a.observeWorkspaceStructureChanges(p, rels, false)
+			if p.lspWatch.watchAttached && !p.lspWatch.watchReady {
+				a.enqueueLSPWorkspaceWatchPaths(p, rels)
+			}
 		}
 	}
 	if changed {

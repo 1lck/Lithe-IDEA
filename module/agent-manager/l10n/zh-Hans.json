@@ -1,0 +1,20 @@
+{
+  "settingRegions": {
+    "general": { "keywords": ["Agent", "提醒", "闲置", "MCP", "会话搜索", "CLI 更新", "密钥", "钥匙串"] }
+  },
+  "ui": {
+    "toolWindows": {
+      "dev.lithe.agent-manager.conversations": { "title": "Agents（Lithe Agent Manager）" }
+    },
+    "windows": {
+      "dev.lithe.agent-manager.window": { "title": "AI 管理" }
+    },
+    "commands": {
+      "dev.lithe.agent-manager.chat": { "title": "Agents（Lithe Agent Manager）" },
+      "dev.lithe.agent-manager.open": { "title": "AI 管理（Lithe Agent Manager）" }
+    },
+    "commitActions": {
+      "dev.lithe.agent-manager.commit": { "title": "生成提交信息（Lithe Agent Manager）" }
+    }
+  }
+}

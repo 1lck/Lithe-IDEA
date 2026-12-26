@@ -20,6 +20,7 @@ var searchID = gfx.Item(1)
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view() {
 	w.checkRestoredPluginPage()
+	w.checkTerminalPageAvailability()
 	defer w.notePage()
 	// The language list and the help open over the page, on a layer of their own.
 	ui.PopupLayer(1)
@@ -41,6 +42,7 @@ func (w *window) view() {
 	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
+	w.endTerminalSettings()
 }
 
 // keys gives Escape its meaning of Cancel, or of emptying the search while the search has
@@ -431,7 +433,7 @@ func (w *window) content() {
 			w.trustedLocationsPage()
 		case w.sess.page == pageRemoteWorkspace && w.toolchains.prefs.available():
 			w.remoteWorkspacePage()
-		case w.sess.page == pageTerminal && w.ctrl.opts.TerminalShells != nil:
+		case w.sess.page == pageTerminal && w.ctrl.opts.OpenTerminalSettings != nil:
 			w.terminalPage()
 		case w.sess.page == pageSearch:
 			w.searchPage()
@@ -442,8 +444,6 @@ func (w *window) content() {
 			w.versionControlPage()
 		case w.sess.page == pageGit:
 			w.gitPage()
-		case w.sess.page == pageGitHub:
-			w.gitHubPage()
 		case w.sess.page == pageNetwork && w.ctrl.opts.SetNetwork != nil:
 			w.networkPage()
 		case w.sess.page == pageKeymap:
@@ -452,8 +452,6 @@ func (w *window) content() {
 			w.processTerminationPage()
 		case w.sess.page == pageIDEAPI && w.ctrl.opts.IDEAPI != nil:
 			w.ideAPIPage()
-		case w.sess.page == pageAgents && w.ctrl.opts.Agents != nil:
-			w.agentsPage()
 		case w.sess.page == pageAbout:
 			w.aboutPage()
 		default:
@@ -723,6 +721,7 @@ func (w *window) generalPage() {
 			w.autoSaveCard()
 		case generalTabMarkdown:
 			w.markdownPreviewCard()
+			w.markdownEditingCard()
 		case generalTabLocalHistory:
 			if w.ctrl.opts.SetLocalHistory != nil {
 				w.localHistoryCard()
@@ -964,6 +963,18 @@ func (w *window) footer() {
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
+			w.sess.values.HideMarkdownFloatingBar, w.sess.values.MarkdownToolbar = false, false
+			if w.ctrl.opts.SetMarkdownBars != nil {
+				w.ctrl.opts.SetMarkdownBars(false, false)
+			}
+			w.sess.values.MarkdownNativePreview = false
+			if w.ctrl.opts.SetMarkdownNativePreview != nil {
+				w.ctrl.opts.SetMarkdownNativePreview(false)
+			}
+			w.sess.values.DisableMarkdownRemoteImages = false
+			if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
+				w.ctrl.opts.SetDisableMarkdownRemoteImages(false)
+			}
 			w.resetEditorPresentation()
 			w.setProcessTermination(ProcessTermination{}, true)
 			w.setConsoleEncoding("", true)
@@ -971,6 +982,9 @@ func (w *window) footer() {
 			w.setTerminalShell("", true)
 			w.setTerminalBehavior(TerminalBehavior{}, true)
 			w.resetWorkbenchPreferences()
+			// A reset also discards an uncommitted draft inside the native view,
+			// even if the stored value was already the default.
+			w.closeTerminalSettings()
 			w.fontEdit = fontEditState{}
 			w.setFonts(fontprefs.Default(), true)
 			w.setInterfaceWeight(fontprefs.WeightRegular, true)

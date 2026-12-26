@@ -1,10 +1,6 @@
 package workbench
 
 import (
-	"runtime"
-	"slices"
-	"strings"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -68,6 +64,7 @@ func (a *App) sessionConfig() app.Config {
 		OnFocusLost: a.onFocusLost,
 		// Files dropped on the welcome page open a folder; on a terminal they become paths.
 		OnFileDrop: a.fileDrop,
+		OnAccess:   a.onAccess,
 		// Plugin web tool windows show their pages in views of the system's web engine.
 		Web: &a.sessions.web,
 	}
@@ -98,9 +95,6 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
-			return result
-		}
 		watch, tracked := a.splitterBeforeKey(event)
 		result := pageKey(event)
 		if result.Handled && tracked {
@@ -116,15 +110,15 @@ func (a *App) sessionConfig() app.Config {
 		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
-			return result
+		if a.processViewShortcut(event) {
+			return gfx.EventResult{Handled: true}
 		}
 		return pageShortcut(event)
 	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		input := pageText(context)
-		if conversation := a.agentComposerConversation(context.ID); conversation != nil {
-			return a.composerInput(conversation, input)
+		if view := a.focusedTerminal(context.ID); view != nil {
+			view.PlaceComposition(context, input)
 		}
 		return input
 	}
@@ -221,10 +215,7 @@ func (a *App) endPaint() {
 	a.endPluginPageFrame()
 	a.endPreviewFrame()
 	a.endPluginViews()
-	a.endAgentHistoryFrame()
-	a.endAgentRecordFrame()
-	a.endAgentChatFrame()
-	a.endGitHubMarkdownFrame()
+	a.endProcessViews()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
@@ -278,19 +269,12 @@ func (a *App) workbench() {
 	// the main column.
 	m := a.chromeMetrics()
 	a.layout.insetH = m.titleHeight + statusBarHeight + a.sessions.stripHeight()
-	// Use the inbox's compact default without changing the shared splitter preference.
-	left := a.layout.left
-	github := catalogIndex[itemGitHub]
-	if _, saved := a.layoutMemory.size(layoutShellLeft); !saved && left == shellLeftDefault && a.pullRequests.inbox.open &&
-		(open[slotLeftTop] == github || open[slotLeftBottom] == github) {
-		left = 352
-	}
 	if a.toolStripesShown() {
 		a.layout.insetW = 2 * m.stripeWidth
 	} else {
 		a.layout.insetW = 0
 	}
-	plan := a.layout.arrangeWithLeft(ui.PageBounds(), open, left)
+	plan := a.layout.arrange(ui.PageBounds(), open)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
 	hidden := slotCount
@@ -339,12 +323,10 @@ func (a *App) workbench() {
 // which the keymap does not bind.
 func (a *App) windowShortcuts() {
 	fired := ""
+	focused := ui.Canvas().Focused()
 	enabledDebug := a.debugShortcutActions(a.project)
 	for key := range a.windowKeys {
-		if shortcuts.IsDebugControl(key.id) && (!slices.Contains(enabledDebug, key.id) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
-			continue
-		}
-		if a.shortcutApplies(key.id) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
+		if a.shortcutAppliesWith(key.id, focused, enabledDebug) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
 			fired = key.id
 		}
 	}
@@ -359,7 +341,6 @@ func (a *App) windowShortcuts() {
 	if fired == "" {
 		return
 	}
-	focused := ui.Canvas().Focused()
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
 	ui.After(func() { a.runShortcut(fired, view, term) })
 }
@@ -387,29 +368,6 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 		}
 	}
 	return pressed
-}
-
-// shortcutApplies reports whether the action's chord acts where the focus is now.
-func (a *App) shortcutApplies(id string) bool {
-	focused := ui.Canvas().Focused()
-	if strings.HasPrefix(id, toolCommandPrefix) {
-		if a.project == nil {
-			return false
-		}
-		// An editor-only window runs only the commands Core allows for a file target; its other
-		// tool window keys must not be consumed without an action.
-		return !a.documentOnly || a.documentCommands[id]
-	}
-	switch id {
-	case shortcuts.StartOrContinue:
-		return a.project != nil && !a.project.standalone && a.focusedTerminal(focused) == nil
-	case shortcuts.InlineEdit:
-		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
-	case shortcuts.GoToLine:
-		return a.project != nil && a.focusedTerminal(focused) == nil &&
-			(runtime.GOOS == "darwin" || a.focusedDocument(focused) != nil)
-	}
-	return true
 }
 
 // runShortcut runs the action a chord was pressed for. view is the editor that had the
@@ -477,8 +435,10 @@ func (a *App) overlays() {
 		a.everywherePopup()
 		a.remoteHostFilesPopup()
 		a.navigationPopup()
+		a.markdownPopup()
 		a.semanticPopups()
 		a.gitGutterPeekOverlay(a.project)
+		a.lineHistoryOverlay(a.project)
 		a.gitBlameHoverOverlay(a.project)
 	}
 	if p := a.project; p != nil {
@@ -495,7 +455,6 @@ func (a *App) overlays() {
 		a.drawProjectReplace(p)
 		a.drawLocalHistory(p)
 		a.drawLocalHistoryCreate(p)
-		a.agentHistoryRemovalDialog(p)
 		a.drawCommitReviews(p)
 		a.inlineEditView(p)
 		a.reviewOverlays(p)

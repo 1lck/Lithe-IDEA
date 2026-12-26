@@ -41,6 +41,9 @@ type WindowOptions struct {
 	ProviderKeys *credentials.ProviderKeyStore
 	// ChooseImageFile opens a native file picker for custom provider icons; nil defaults to app.OpenFiles.
 	ChooseImageFile func(title string) (string, error)
+	// Region is the part of the window the pages fill when another process shows it, below the
+	// title bar with the name and the window buttons; nil is the whole window, which draws both.
+	Region func() gfx.Rect
 	// Language is the interface language the window paints; nil is English.
 	Language func() i18n.Language
 	// Dark says whether the window uses the dark palette; nil is light.
@@ -57,9 +60,6 @@ type WindowOptions struct {
 	// the words a search found when the request names the hit; nil hides the View Session
 	// button and leaves the sessions of other agents that a search found no longer clickable.
 	View func(View)
-	// OpenSessionSettings opens the settings page where the user allows an agent's plugin to read
-	// its sessions; nil leaves the consent card with only its explanation.
-	OpenSessionSettings func()
 	// Clipboard puts text on the clipboard; nil is the system clipboard.
 	Clipboard func(string) error
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the
@@ -410,23 +410,27 @@ func (w *window) config() app.Config {
 		// rests on them.
 		EllipsisTooltips: true,
 	})
-	config := desktop.Configure(w.page, app.Config{
-		Title:          i18n.Shared(w.lang, "desktop.aiWindow.title"),
-		Icon:           appicon.Window(),
-		MinWidth:       windowMinWidth,
-		MinHeight:      windowMinHeight,
-		WindowMode:     app.WindowCustomTitlebar,
-		TitlebarHeight: barHeight,
-		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) },
-		Invalidator:    &w.inv,
-		OnWake:         w.model.drain,
+	settings := app.Config{
+		Title:       i18n.Shared(w.lang, "desktop.aiWindow.title"),
+		Icon:        appicon.Window(),
+		MinWidth:    windowMinWidth,
+		MinHeight:   windowMinHeight,
+		Invalidator: &w.inv,
+		OnWake:      w.model.drain,
 		// The red button asks first when the instructions hold changes not saved. The ask runs on the
 		// window thread, where the model lives.
 		OnCloseRequest: func(allow func()) { w.model.post(func() { w.model.closeAsked(allow) }) },
 		OnClosed:       w.closed,
 		OnFrameChange:  w.placement.Framed,
 		OnMaximize:     func(maximized bool) { w.placement.Maximized = maximized },
-	})
+	}
+	// The window buttons belong to the process that draws the title bar: Viva paints them over
+	// everything on Windows and Linux, where a page shown by another process may not paint.
+	if w.ctrl.opts.Region == nil {
+		settings.WindowMode, settings.TitlebarHeight = app.WindowCustomTitlebar, barHeight
+		settings.WindowControls = func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) }
+	}
+	config := desktop.Configure(w.page, settings)
 	w.placement.Apply(&config, windowWidth, windowHeight)
 	// The language and the appearance can change between two paints: the palette and the theme
 	// that follows it are chosen again before the page reads them.
@@ -532,7 +536,12 @@ func (w *window) view() {
 	if w.side.split.Pos == 0 {
 		w.side.split.Pos = sidebarWidth
 	}
-	ui.Row().Fill().Children(func() {
+	root := ui.Row().Fill()
+	if region := w.ctrl.opts.Region; region != nil {
+		page, region := ui.PageBounds(), region()
+		root.PadSides(region.Y, page.Width-region.X-region.Width, page.Height-region.Y-region.Height, region.X)
+	}
+	root.Children(func() {
 		if !w.side.hidden {
 			w.sidebar()
 			w.sidebarDivider()
@@ -554,6 +563,14 @@ func (w *window) view() {
 
 // sidebarPages are the pages in the sidebar's order, which the shortcuts follow.
 var sidebarPages = [...]Page{PageAgents, PageSessions, PageLibrary, PageProviders, PageUsage}
+
+// titlebarInsets is the room the window buttons take at the ends of the bars over the pages.
+func (w *window) titlebarInsets() (leading, trailing float32) {
+	if w.ctrl.opts.Region != nil {
+		return 0, 0
+	}
+	return ui.TitlebarInsets()
+}
 
 // pageGroup is the sidebar's group a page sits in, as the header's path names it.
 func (w *window) pageGroup(page Page) string {
@@ -586,7 +603,7 @@ func (w *window) pageName(page Page) string {
 // under it. It is the pane the divider beside it measures.
 func (w *window) sidebar() {
 	p := &w.pal
-	leading, _ := ui.TitlebarInsets()
+	leading, _ := w.titlebarInsets()
 	ui.Column().Width(w.side.split.Pos).FillHeight().Shrink(0).Background(p.bg).Clip().Children(func() {
 		w.sidebarTop(max(14, leading+6))
 		ui.Part("pages")
@@ -608,7 +625,8 @@ func (w *window) sidebar() {
 }
 
 // sidebarTop is the bar over the pages, level with the header: the button that folds the sidebar
-// away, then the window's name, which is left out when the sidebar is too narrow for all of it.
+// away, then the window's name, which is left out when the sidebar is too narrow for all of it and
+// when a title bar above shows it.
 // The button is in the same place whether the sidebar shows or not (header puts it there when
 // the sidebar is folded away).
 func (w *window) sidebarTop(left float32) {
@@ -618,7 +636,7 @@ func (w *window) sidebarTop(left float32) {
 	room := w.side.split.Pos - left - toggleSize - gap - right
 	ui.Row().FillWidth().Height(barHeight).Shrink(0).PadSides(0, right, 0, left).Gap(gap).Items(ui.Center).MovesWindow().Children(func() {
 		w.sidebarToggle()
-		if ui.Canvas().TextWidthWeight(name, size, gfx.WeightSemibold) <= room {
+		if w.ctrl.opts.Region == nil && ui.Canvas().TextWidthWeight(name, size, gfx.WeightSemibold) <= room {
 			ui.Text(name).FontSize(size).Weight(gfx.WeightSemibold).Color(p.fg).Ellipsis()
 		}
 	})
@@ -765,7 +783,7 @@ func (w *window) crumbs() []string {
 // held it.
 func (w *window) header() {
 	p := &w.pal
-	leading, trailing := ui.TitlebarInsets()
+	leading, trailing := w.titlebarInsets()
 	left := float32(headerInset)
 	if w.side.hidden {
 		left = max(14, leading+6)
@@ -814,6 +832,12 @@ func (w *window) content() {
 	bottom := float32(40)
 	if w.model.page == PageLibrary {
 		bottom = 80
+	}
+	if w.model.page == PageProviders && w.model.globalProviders.headShown(w.model) {
+		ui.Part("providersHead")
+		ui.Row().FillWidth().Shrink(0).Justify(ui.Center).PadSides(4, 22, 8, 22).Children(func() {
+			ui.Column().FillWidth().MaxWidth(contentMaxWidth).Children(w.globalProvidersToolbar)
+		})
 	}
 	ui.KeyInt(key)
 	ui.Scroll().Scrollbars().FillWidth().Grow(1).Shrink(1).MinHeight(0).Children(func() {

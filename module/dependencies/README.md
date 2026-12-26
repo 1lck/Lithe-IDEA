@@ -1,6 +1,6 @@
-# Lithe Dependencies · 0.1.0（macOS arm64 开发原型）
+# Lithe Dependencies · 0.1.1
 
-`dev.lithe.dependencies` 是可卸载的 `nativeView` 依赖浏览器。**它消费接口，不实现各语言的包管理。** 面板没有 `network.request`、`workspace.files.read` 或写入权限。它只声明 `ui.contribute`、`backend.launch`、`workspace.metadata`，不依赖任何具体语言插件的安装。没有兼容提供者时显示「未接入依赖提供者」。真实语言插件需要分别接入下面的约定；测试用提供者不随模块分发。
+`dev.lithe.dependencies` 是可卸载的 `nativeView` 依赖浏览器，随桌面预装，按 macOS 和 Linux 的 amd64、arm64，以及 Windows amd64 分别构建。**它消费接口，不实现各语言的包管理。** 面板没有 `network.request`、`workspace.files.read` 或写入权限。它只声明 `ui.contribute`、`backend.launch`、`workspace.metadata`，不依赖任何具体语言插件的安装。没有兼容提供者时显示「未接入依赖提供者」。真实语言插件需要分别接入下面的约定；测试用提供者不随模块分发。
 
 ## 语言插件如何接入：API-35 / v1
 
@@ -83,17 +83,17 @@
 - **更新记录**：按版本展示维护者原文、明确建议、分类变更和来源。标题只有版本号或重复依赖名与版本时不再另起一行。
 - **安全公告**：仅展示提供者转述的公告和明确分类为 `security` 的变更，不从原文关键词推断。尚未查询与查询后未提供公告分别提示；未扫描，不代表没有风险。
 
-窗口用 `lithe_native_bind_v2` 调用**同包私有** `dependencies.list` / `dependencies.check`，并导出可选钩子 `lithe_native_find` 供宿主在面板持有焦点时转发查找快捷键；插件清单通过 `icons/dependencies.svg`（template）提供工具窗口图标。面板端的 64 位十六进制 lookup 并非语言插件的原始值。选中其他项、刷新或关闭时取消旧请求，不复用迟到结果。停用或卸载语言插件后刷新时重新发现，不把原查询转给其他插件；卸载窗口不要求语言插件同步卸载。宿主负责在插件配置变化后同步路由表。原生库与 IDE 同进程，关闭实例不代表立即卸载库映像。
+窗口用 `lithe_native_bind_v2` 调用**同包私有** `dependencies.list` / `dependencies.check`，并导出可选钩子 `lithe_native_find` 供宿主在面板持有焦点时转发查找快捷键；插件清单通过 `icons/dependencies.svg`（template）提供工具窗口图标。面板端的 64 位十六进制 lookup 并非语言插件的原始值。选中其他项、刷新或关闭时取消旧请求，不复用迟到结果。停用或卸载语言插件后刷新时重新发现，不把原查询转给其他插件；卸载窗口不要求语言插件同步卸载。宿主负责在插件配置变化后同步路由表。原生库默认与 IDE 同进程，关闭实例不代表立即卸载库映像。
 
-### 发布阻断项：宿主仍可能把一次取消升级为会话退出
+### 取消查询不影响提供者会话
 
-固定宿主上运行 `LITHE_DEPENDENCIES_REPEAT=10 bash tests/host.sh "$LITHE_HOST_DIR"`。测试先停用、恢复独立提供者，然后让其在中继调用中阻塞读取，卸载依赖窗口，检查原会话身份和独立 `fixture.ping` 响应。未修改的宿主可复现提供者会话意外结束（不是整个 IDE 崩溃）。测试保留此断言，没有自动重启来掩盖问题。
+卸载面板或取消查询只结束对应的请求，提供者的会话应继续运行。早期宿主会把一次取消记成会话错误并结束提供者，已由 [#3298](https://github.com/1lck/Lithe-IDEA/pull/3298) 修复，桌面端 0.8.39 起包含。
 
-诊断：`desktop/internal/pluginbackend/pluginbackend.go` 的 `answerGroup.start` 将子请求的 `context.Canceled` 记为 `g.err`，`Runner.Serve` 退出时其自身上下文仍有效。临时编译对照实验只在子请求的上下文已取消、返回错误也是 `context.Canceled` 时不记录全局错误，10/10 次保持原会话响应。此调整没有写入宿主、Core 或产品包，正式接入前仍需宿主修复并复验，不能把测试结论外推到真实语言服务。
+回归测试：`LITHE_DEPENDENCIES_REPEAT=10 bash tests/host.sh "$LITHE_HOST_DIR"`。它让提供者在中继调用中阻塞，卸载依赖窗口，再检查原会话身份和独立的 `fixture.ping` 响应。`LITHE_HOST_DIR` 须指向包含上述修复的检出。
 
 ## 构建与验证
 
-使用 Lithe-IDEA `9c7c4aa`、Core `30d3493d6ec8f66a87a1bace826b479421dcd8c8`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
+使用已提交 Viva #147 ABI 1.1 build 2 依赖的 Lithe-IDEA、Core `0d85dd7facb1529089d9dc03774c60c5e4887971`、Zig 0.17.1、Go 1.27.4 及宿主所需工具链、Xcode、Git、Python 3、Bash、Make 和 Viva 缓存。测试提供者另需 `golang.org/x/mod v0.44.0` 缓存。在本目录运行：
 
 ```sh
 export LITHE_HOST_DIR=/path/to/Lithe-IDEA
@@ -104,6 +104,6 @@ bash scripts/native.sh check dist/package
 bash tests/host.sh "$LITHE_HOST_DIR"
 ```
 
-`make package` 只输出 `dist/package/` 的清单、动态库和消费端后端。`tests/catalog.json` 仅供隔离测试，不注册到默认预装清单。未做正式发布者签名、真实语言插件接入、完整桌面手测或跨平台发布。
+`make package` 只输出 `dist/package/` 的清单、动态库和消费端后端。本地产物没有发布者签名，正式签名由[桌面打包流程](../README.md#随桌面打包)完成。`tests/catalog.json` 仅供隔离测试，与预装登记无关。模块测试使用合成提供者，不覆盖真实语言插件和完整桌面手测。
 
 `tests/provider/` 是独立的测试进程，保留了早期的解析、版本比较与查询样例，**不编入发布模块**。`tests/host.sh` 用临时签名和 Go overlay 驱动真实 Core、插件服务与无头 Viva，默认用固定版本响应和已核对的官方摘录，不联网。`LITHE_DEPENDENCIES_LIVE=1` 只允许该测试进程查询两个公开样例的版本，不代表已实现官方说明实时抓取。`LITHE_DEPENDENCIES_REPEAT` 可设置重复次数，`LITHE_DEPENDENCIES_THEME=dark` 选择深色。`LITHE_DEPENDENCIES_SCREENSHOT`、`LITHE_DEPENDENCIES_GO_SCREENSHOT`、`LITHE_DEPENDENCIES_EMPTY_SCREENSHOT` 可指定绝对截图路径。独立 Go 语言声明用于发现测试，不代表真实 gopls 的补全验证。

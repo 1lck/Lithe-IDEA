@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -189,28 +188,6 @@ type Client struct {
 	cancel context.CancelFunc
 }
 
-// Start launches the provider Core planned for one build system or VCS and
-// waits for its initialize handshake. A request without a role starts a build
-// provider. The caller must run this away from the window thread. Close owns
-// the process and must be called when the workspace closes.
-func Start(ctx context.Context, runner *pluginbackend.Runner, request pluginbackend.StartRequest, options ...ClientOption) (*Client, error) {
-	client, err := Launch(ctx, runner, request, options...)
-	if err != nil {
-		return nil, err
-	}
-	if err := client.WaitReady(ctx); err != nil {
-		// The session may have started but never negotiated the protocol. Stop
-		// it instead of leaving an unusable process behind.
-		stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if stopErr := client.Close(stopCtx); stopErr != nil {
-			return nil, errors.Join(err, stopErr)
-		}
-		return nil, err
-	}
-	return client, nil
-}
-
 // Launch gives the caller ownership immediately. The caller must wait for
 // readiness and dispose the session even if initialization fails.
 func Launch(ctx context.Context, runner *pluginbackend.Runner, request pluginbackend.StartRequest, options ...ClientOption) (*Client, error) {
@@ -290,6 +267,13 @@ func (c *Client) WaitReady(ctx context.Context) error {
 	}
 	select {
 	case <-c.ready:
+		// Ready remains closed when the provider subsequently exits. Both
+		// branches of the select must return the recorded terminal failure.
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.closed {
+			return c.endedLocked()
+		}
 		return nil
 	case <-c.done:
 		return c.ended()
@@ -309,7 +293,7 @@ func (c *Client) Execute(ctx context.Context, method string, params json.RawMess
 
 // VcsProvider is the VCS and capabilities the provider negotiated; ok is false
 // when it negotiated none. Core announces them before the session turns ready,
-// so they are known once Start returns.
+// so they are known once WaitReady succeeds.
 func (c *Client) VcsProvider() (vcs string, capabilities map[string]int, ok bool) {
 	if c == nil {
 		return "", nil, false
@@ -428,7 +412,9 @@ func (c *Client) Close(ctx context.Context) error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
 		c.closed = true
-		c.closeErr = ErrClosed
+		if c.closeErr == nil {
+			c.closeErr = ErrClosed
+		}
 		c.mu.Unlock()
 		if c.cancel != nil {
 			c.cancel()
@@ -472,9 +458,13 @@ func (c *Client) end(err error) {
 }
 
 func (c *Client) observe(event core.BackendEvent) {
-	if event.Type == "exit" {
-		c.failAll(ErrClosed)
-		c.end(ErrClosed)
+	if event.Type == "stateChanged" && (event.State == "stopped" || event.State == "failed") {
+		terminalErr := ErrClosed
+		if event.State == "failed" && len(event.Error) != 0 && string(event.Error) != "null" {
+			terminalErr = providerError(event.Error)
+		}
+		c.failAll(terminalErr)
+		c.end(terminalErr)
 		return
 	}
 	if event.Type == "stateChanged" && event.State == "ready" {
@@ -558,7 +548,9 @@ func (c *Client) forget(id string) {
 func (c *Client) failAll(err error) {
 	c.mu.Lock()
 	c.closed = true
-	c.closeErr = err
+	if c.closeErr == nil {
+		c.closeErr = err
+	}
 	pending := c.pending
 	c.pending = make(map[string]*Operation)
 	c.mu.Unlock()
@@ -570,6 +562,10 @@ func (c *Client) failAll(err error) {
 func (c *Client) ended() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.endedLocked()
+}
+
+func (c *Client) endedLocked() error {
 	if c.closeErr != nil {
 		return c.closeErr
 	}

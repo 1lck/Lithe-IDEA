@@ -21,9 +21,9 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/term"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
 )
 
 const (
@@ -737,7 +737,7 @@ func (v *View) GoToNavigation(line, column int, wholeLine bool) bool {
 	}
 	line = min(max(line, 0), v.text.LineCount()-1)
 	v.expandDocBlockAtLine(line)
-	start, end := v.text.LineStart(line), v.text.LineEnd(line)
+	start, end := v.text.LineStart(line), v.lineContentEnd(line)
 	v.anchor, v.caret = start, start
 	if wholeLine {
 		v.caret = end
@@ -891,7 +891,7 @@ func runeCells(r rune, at int) int {
 	case r < 0x80:
 		return 1
 	}
-	return max(term.Width(r), 1)
+	return max(text.CellWidth(r), 1)
 }
 
 // widestLine is the most cells a line of text from first to last takes. It reads the lines

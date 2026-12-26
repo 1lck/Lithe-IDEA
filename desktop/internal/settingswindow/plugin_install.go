@@ -87,6 +87,8 @@ type pluginInstallDialog struct {
 	name        string
 	version     string
 	marketplace bool
+	// unreviewed says the plugin was listed automatically, so every step that asks warns.
+	unreviewed bool
 	// background updates run without a modal unless the new package needs authorization.
 	background bool
 	download   func()
@@ -105,6 +107,7 @@ type pluginInstallDialog struct {
 func (w *window) startMarketplaceInstall(plugin core.MarketplacePlugin) {
 	feedback := w.startPluginInstall(plugin.Name, !plugin.Bundled)
 	w.install.version = plugin.Availability.Version
+	w.install.unreviewed = plugin.Unreviewed
 	if plugin.Bundled {
 		w.install.bundled = true
 		w.install.retry = func() { w.startMarketplaceInstall(plugin) }
@@ -126,6 +129,7 @@ func (w *window) startMarketplaceInstall(plugin core.MarketplacePlugin) {
 func (w *window) startMarketplaceUpdate(plugin core.MarketplacePlugin) {
 	feedback := w.startPluginInstallWithMode(plugin.Name, true, true)
 	w.install.version = plugin.Availability.Version
+	w.install.unreviewed = plugin.Unreviewed
 	w.install.retry = func() { w.startMarketplaceUpdate(plugin) }
 	w.ctrl.opts.InstallPlugin(plugin, feedback)
 }
@@ -277,6 +281,7 @@ func (w *window) pluginInstallModal() {
 				case outcome == pluginInstallSucceeded:
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.installCompleteHelp"))
 				case dialog.download != nil:
+					unreviewedInstallNotice(language, w.regionPalette(), dialog.unreviewed)
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.downloadPrompt"))
 				case outcome == pluginInstallFailed && dialog.bundled:
 					ui.Wrap(i18n.Shared(language, "desktop.marketplace.localInstallFailure")).Color(w.pal.danger)
@@ -286,6 +291,7 @@ func (w *window) pluginInstallModal() {
 						ui.Wrap(i18n.Shared(language, "desktop.marketplace.runtimeFailureHelp"))
 					}
 				case review != nil && !committing:
+					unreviewedInstallNotice(language, w.regionPalette(), dialog.unreviewed)
 					renderPluginInstallReviewConsent(language, w.regionPalette(), &dialog.expanded, &dialog.details, review)
 				default:
 					renderPluginInstallProgress(language, progress, committing, dialog.marketplace)
@@ -382,6 +388,13 @@ func renderPluginInstallProgress(language i18n.Language, progress *pluginInstall
 			ui.Progress(0).Indeterminate().FillWidth()
 		}
 	})
+}
+
+// unreviewedInstallNotice warns, above whatever a step asks, that nobody reviewed the plugin.
+func unreviewedInstallNotice(language i18n.Language, pal pluginview.Palette, unreviewed bool) {
+	if unreviewed {
+		pluginview.WarningNotice(pal, "", i18n.Shared(language, "desktop.marketplace.unreviewedInstall"))
+	}
 }
 
 func renderPluginInstallReviewConsent(language i18n.Language, pal pluginview.Palette, expanded *bool, details *ui.ListState, review *pluginInstallReview) {

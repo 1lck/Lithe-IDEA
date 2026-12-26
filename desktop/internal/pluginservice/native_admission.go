@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugininstall"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/plugintrust"
@@ -33,9 +35,19 @@ var ErrNativeConsent = errors.New("native view needs consent")
 // Remember runs on the UI thread and touches memory only; Persist does the file
 // write of an always-trust grant and must run on a worker.
 type NativeAdmission struct {
-	Invoke   NativeInvoke
-	Remember func()
-	Persist  func() error
+	Invoke    NativeInvoke
+	Execution nativeplugin.Execution
+	Remember  func()
+	Persist   func() error
+	// Watch subscribes one mounted native view to backend lithe/host/views/notify
+	// broadcasts for its plugin and workspace, returning an unwatch function.
+	Watch func(func(topic string, payload []byte) bool) func()
+
+	// Terminal providers need the very same approval for the per-load Core check.
+	permissions []string
+	consented   bool
+	generation  uint64
+	grant       nativeGrant
 }
 
 // The lifecycle coordinator owns these in-memory grants across windows. Its
@@ -49,7 +61,7 @@ type nativeGrant struct {
 func (g nativeGrant) matches(other nativeGrant) bool {
 	return g.directory != nil && os.SameFile(g.directory, other.directory) &&
 		g.version == other.version && g.path == other.path && g.manifest == other.manifest &&
-		g.approval == other.approval && g.tree == other.tree && g.view == other.view
+		g.approval == other.approval && g.tree == other.tree && g.view.SameView(other.view)
 }
 
 // NativeCandidate is a memory-only hint for Draw, never a load decision.
@@ -114,7 +126,8 @@ func (source NativeSource) declaresView(official bool) bool {
 			Requirement string `json:"signatureRequirement"`
 		} `json:"vendor"`
 		UI struct {
-			Windows []surface `json:"toolWindows"`
+			Windows   []surface `json:"toolWindows"`
+			Terminals []surface `json:"terminalProviders"`
 		} `json:"ui"`
 		Regions []surface `json:"settingRegions"`
 	}
@@ -130,12 +143,19 @@ func (source NativeSource) declaresView(official bool) bool {
 	switch kind {
 	case "toolWindow":
 		items = manifest.UI.Windows
+	case "terminalProvider":
+		// A manual grant cannot waive a required publisher signature. Only
+		// unsigned community packages can run without a distribution pin.
+		if !official && manifest.Vendor.Requirement != "none" {
+			return false
+		}
+		items = manifest.UI.Terminals
 	case "settingRegion":
 		items = manifest.Regions
 	}
 	for _, item := range items {
 		if item.ID == id {
-			return item.View != nil && nativeViewIdentity(*item.View) == nativeViewIdentity(source.View)
+			return item.View != nil && nativeViewIdentity(*item.View).SameView(nativeViewIdentity(source.View))
 		}
 	}
 	return false
@@ -153,6 +173,13 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 	if tree.Files[pluginpkg.ManifestFile] != manifest || source.View.SHA256 == "" || tree.Files[source.View.Library] != source.View.SHA256 {
 		return nativeGrant{}, "", ErrPackageRead
 	}
+	// Every declared dependency is part of what the load runs, so the package must
+	// still hold exactly the bytes the manifest pins for each of them.
+	for _, dependency := range source.View.Dependencies {
+		if dependency.SHA256 == "" || tree.Files[dependency.Library] != dependency.SHA256 {
+			return nativeGrant{}, "", ErrPackageRead
+		}
+	}
 	// Pin an unambiguous package-trust digest over ALL files (including the
 	// envelope), in addition to comparing the legacy installation receipt.
 	pin := hashHex([]byte(packageLines(tree.Files, "")))
@@ -160,9 +187,14 @@ func (c nativeCatalog) inspect(ctx context.Context, source NativeSource, officia
 		if err := c.verify(source, source.Version, pin, tree); err != nil {
 			return nativeGrant{}, "", err
 		}
+	} else if source.isTerminal() && tree.Files[publisherFile] != "" {
+		// Never ignore a present envelope just because the package says none.
+		return nativeGrant{}, "", ErrPackageRead
 	}
+	view := nativeViewIdentity(source.View)
+	view.Dependencies = slices.Clone(view.Dependencies)
 	return nativeGrant{directory: tree.Directory, version: source.Version, path: source.Package,
-		manifest: manifest, tree: pin, view: nativeViewIdentity(source.View)}, tree.ContentDigest, nil
+		manifest: manifest, tree: pin, view: view}, tree.ContentDigest, nil
 }
 
 func (s *Service) checkNativeReceipt(ctx context.Context, source NativeSource, receipt string, approval plugintrust.Record) (string, error) {
@@ -209,7 +241,7 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err != nil {
 		return NativeAdmission{}, err
 	}
-	if !pinned && mode == NativeCheck && !cached && !present {
+	if !pinned && mode == NativeCheck && !cached && !present && !source.isTerminal() {
 		return NativeAdmission{}, ErrNativeConsent
 	}
 	grant, receipt, err := catalog.inspect(ctx, source, pinned)
@@ -227,6 +259,10 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 	if err == nil {
 		always, err = trust.Trusted(source.PluginID, grant.tree)
 	}
+	var unplaced error
+	if err == nil {
+		result.Execution, unplaced = s.nativeExecution(ctx, source)
+	}
 	persistent := always
 	if err == nil && pinned && !persistent {
 		persistent, err = s.hasProof(approval)
@@ -243,7 +279,22 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, err
 	}
-	if !persistent && mode == NativeCheck && !lifecycleCoordinator.native[key][source.Surface].matches(grant) {
+	if unplaced != nil {
+		// The package is sound and keeps its grants. Do not ask for consent to a
+		// library that cannot run either way.
+		return NativeAdmission{}, unplaced
+	}
+	if source.isTerminal() {
+		result.permissions, result.generation, result.grant = approval.Permissions, generation, grant
+	}
+	result.consented = persistent || mode != NativeCheck || lifecycleCoordinator.native[key][source.Surface].matches(grant)
+	if !result.consented {
+		if source.isTerminal() {
+			// Discovery needs the verified identity for an explicit prompt, not
+			// a grant. Probing another provider must not evict sibling grants.
+			delete(lifecycleCoordinator.native[key], source.Surface)
+			return result, ErrNativeConsent
+		}
 		delete(lifecycleCoordinator.native, key)
 		return NativeAdmission{}, ErrNativeConsent
 	}
@@ -261,6 +312,11 @@ func (s *Service) resolveNative(ctx context.Context, source NativeSource, mode N
 				lifecycleCoordinator.native[key] = make(map[string]nativeGrant)
 			}
 			lifecycleCoordinator.native[key][source.Surface] = grant
+		}
+	}
+	if !source.isTerminal() {
+		result.Watch = func(notify func(topic string, payload []byte) bool) func() {
+			return s.WatchNativeView(source.PluginID, source.workspace, notify)
 		}
 	}
 	return result, nil

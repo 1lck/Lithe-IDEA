@@ -398,6 +398,7 @@ func (a *App) applyDocumentCheck(p *project, d *document, baseline rope.Rope, co
 			d.savedRevision = d.view.Revision()
 			a.resetDocumentDocComments(d)
 			a.clearDocumentConflict(d)
+			a.refreshOpenFilesSearchIfActive(p)
 			if !d.large {
 				a.recordExternalChange(p, d.path, observed, historyTexts{beforeText: previous, afterText: d.view.TextSnapshot()})
 			}

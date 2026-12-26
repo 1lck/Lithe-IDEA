@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -20,16 +21,21 @@ var errKeymapImportSkipped = errors.New("shortcut import contains rules that can
 var errKeymapImportStale = errors.New("shortcut settings changed after preview")
 
 type keymapImportWork struct {
-	Path, Format, Name string
-	Snapshot           keymapimport.Snapshot
-	State              core.KeymapSchemes
-	Current            shortcuts.Overrides
-	Apply              bool
+	Path, Format, Name   string
+	PluginID, ProviderID string
+	ImportProvider       func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (PluginKeymapImportResult, error)
+	PluginResult         PluginKeymapImportResult
+	Snapshot             keymapimport.Snapshot
+	State                core.KeymapSchemes
+	Current              shortcuts.Overrides
+	Apply                bool
 }
 type keymapImportResult struct {
-	Snapshot keymapimport.Snapshot
-	Preview  keymapimport.Preview
-	Scheme   core.KeymapSchemeResult
+	Path         string
+	Snapshot     keymapimport.Snapshot
+	PluginResult PluginKeymapImportResult
+	Preview      keymapimport.Preview
+	Scheme       core.KeymapSchemeResult
 }
 
 // The effect key owns all request inputs; cancellation or a new request cannot
@@ -44,6 +50,34 @@ type keymapImportState struct {
 	result            keymapImportResult
 	failure           error
 	rows              ui.ListState
+	providers         []KeymapImportProvider
+	providersLoaded   bool
+	providersGen      int
+	providersEffect   *ui.EffectState[[]KeymapImportProvider, int]
+}
+
+func pluginKeymapSource(pluginID, providerID string) string {
+	return "plugin:" + pluginID + "/" + providerID
+}
+
+func parsePluginKeymapSource(format string) (pluginID, providerID string, ok bool) {
+	rest, found := strings.CutPrefix(format, "plugin:")
+	if !found {
+		return "", "", false
+	}
+	pluginID, providerID, found = strings.Cut(rest, "/")
+	if !found || pluginID == "" || providerID == "" || strings.Contains(providerID, "/") {
+		return "", "", false
+	}
+	return pluginID, providerID, true
+}
+
+func catalogCommandIDs(catalog []keymapimport.Action) []string {
+	ids := make([]string, len(catalog))
+	for i, action := range catalog {
+		ids[i] = action.ID
+	}
+	return ids
 }
 
 func activeKeymapChanges(state core.KeymapSchemes, fallback shortcuts.Overrides) shortcuts.Overrides {
@@ -74,22 +108,53 @@ func keymapCatalog(current, changes shortcuts.Overrides) []keymapimport.Action {
 }
 
 func runKeymapImport(ctx context.Context, work *keymapImportWork) (keymapImportResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	timeout := 5 * time.Second
+	if _, _, isPlugin := parsePluginKeymapSource(work.Format); isPlugin {
+		timeout = 60 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var result keymapImportResult
 	var err error
-	if work.Apply {
-		result.Snapshot = work.Snapshot
-		if err = result.Snapshot.Revalidate(ctx); err != nil {
-			return result, err
+	catalog := keymapCatalog(work.Current, activeKeymapChanges(work.State, work.Current))
+	if pluginID, providerID, isPlugin := parsePluginKeymapSource(work.Format); isPlugin {
+		if work.Apply {
+			if work.PluginResult.Revalidate == nil {
+				return result, keymapimport.ErrChanged
+			}
+			if err = work.PluginResult.Revalidate(ctx); err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return result, err
+				}
+				return result, keymapimport.ErrChanged
+			}
+			result.PluginResult = work.PluginResult
+		} else {
+			if work.ImportProvider == nil {
+				return result, keymapimport.ErrSource
+			}
+			result.PluginResult, err = work.ImportProvider(ctx, pluginID, providerID, work.Path, catalogCommandIDs(catalog))
+			if err != nil {
+				return result, err
+			}
 		}
+		result.Path = result.PluginResult.Path
+		result.Preview, err = keymapimport.PlanDecoded(ctx, core.NewClient(), result.PluginResult.Incoming, catalog)
 	} else {
-		result.Snapshot, err = keymapimport.Read(ctx, work.Path)
-		if err != nil {
-			return result, err
+		if work.Apply {
+			result.Snapshot = work.Snapshot
+			if err = result.Snapshot.Revalidate(ctx); err != nil {
+				return result, err
+			}
+		} else {
+			result.Snapshot, err = keymapimport.Read(ctx, work.Path)
+			if err != nil {
+				return result, err
+			}
 		}
+		result.Path = result.Snapshot.Path()
+		result.Preview, err = keymapimport.Parse(ctx, work.Format, result.Snapshot.Content(), catalog)
 	}
-	result.Preview, err = keymapimport.Parse(work.Format, result.Snapshot.Content(), keymapCatalog(work.Current, activeKeymapChanges(work.State, work.Current)))
 	if err != nil || !work.Apply {
 		return result, err
 	}
@@ -191,6 +256,22 @@ func (w *window) keymapImportInputs() (core.KeymapSchemes, shortcuts.Overrides) 
 	return state, shortcuts.Overrides(clone(w.sess.values.Keymap))
 }
 
+func (w *window) takeKeymapImportProviders() {
+	s := &w.keyImport
+	if s.providersEffect == nil {
+		return
+	}
+	providers, _, ok := s.providersEffect.Take()
+	if !ok || !s.open || w.sess.finished.Load() {
+		return
+	}
+	s.providersLoaded = true
+	if len(providers) > 0 {
+		s.providers = providers
+	}
+	w.inv.Invalidate()
+}
+
 func (w *window) closeKeymapImport() {
 	s := &w.keyImport
 	s.gen++
@@ -200,4 +281,8 @@ func (w *window) closeKeymapImport() {
 	// Disappearing from declareWork cancels the page-owned effect. Drop our
 	// reference too, so its captured source bytes are released after it stops.
 	s.effect = nil
+	s.providers = nil
+	s.providersLoaded = false
+	s.providersEffect = nil
+	s.providersGen++
 }

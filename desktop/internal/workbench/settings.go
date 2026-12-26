@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -9,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildinfo"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/cli"
@@ -17,14 +17,16 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileassociations"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keymapimport"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/localshell"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/marketplace"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 )
 
 // newSettingsWindow makes the controller of the settings window. The settings are a window
@@ -36,8 +38,7 @@ func (a *App) newSettingsWindow() *settingswindow.Controller {
 }
 
 func (a *App) settingsWindowOptions() settingswindow.Options {
-	// The same service reads the index and the icons: it learns the CNB icon mirrors from the index.
-	service := a.useMarketplaceIconCache(a.pinnedMarketplace())
+	service := a.pluginListings.service
 	var navigation func(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
 	if kernel, ok := a.kernel.(interface {
 		SettingsNavigation(context.Context, []core.SettingsNavigationItem, string) ([]core.SettingsNavigationRow, error)
@@ -64,12 +65,11 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		PluginInstallsClosed: func() {
 			a.post(func(a *App) { a.closePluginDownloads() })
 		},
-		GitHub:       a.githubSettings(),
 		GitIdentity:  appGitIdentity{app: a},
 		GitExecution: appGitExecution{app: a},
 		// The settings window reports from its own jobs, which run no action of this window.
 		SettingsError: func(operation string, err error) {
-			(settingsToolchains{app: a}).recordFailure(context.Background(), operation, err)
+			(settingsToolchains{app: a}).recordFailure(pluginview.NativeFailureContext(context.Background(), err), operation, err)
 		},
 		SettingsNavigation: navigation,
 		SettingsPages: func(ctx context.Context, language i18n.Language) ([]core.SettingsPage, error) {
@@ -96,27 +96,9 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 			}
 			return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: plugins}}, nil
 		},
-		Marketplace: func(ctx context.Context) (marketplace.Snapshot, error) {
-			arch := runtime.GOARCH
-			if arch == "amd64" {
-				arch = "x64"
-			}
-			return service.Fetch(ctx, marketplace.CommunityRepositoryURL, core.MarketplaceThirdParty, runtime.GOOS+"-"+arch, pluginhost.Declared().Clone())
-		},
-		MarketplaceURL: marketplace.CommunityRepositoryURL,
-		// The cache keeps only SVGs the renderer compiled, so a file that cannot be drawn is never
-		// stored and a stored one that no longer compiles is dropped and read again.
-		MarketplaceIcon: func(ctx context.Context, address string) (gfx.Icon, error) {
-			var icon gfx.Icon
-			_, err := service.ReadIcon(ctx, address, pluginicons.MaxFileBytes, func(data []byte) (err error) {
-				icon, err = pluginicons.CompileSVG(address, data)
-				return err
-			})
-			if err != nil {
-				return gfx.Icon{}, err
-			}
-			return icon, nil
-		},
+		Marketplace:     a.pluginListings.index,
+		MarketplaceURL:  marketplace.CommunityRepositoryURL,
+		MarketplaceIcon: a.pluginListings.icon,
 		MarketplaceIconError: func(err error) {
 			a.backgroundFailedIn(context.Background(), "plugin_marketplace_icon", err)
 		},
@@ -200,6 +182,17 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		RevokeNativeTrust: func(id string) {
 			a.post(func(a *App) { a.revokeNativeTrust(id) })
 		},
+		SetNativeExecution: func(id string, mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setNativeExecution(id, mode) })
+		},
+		DefaultNativeExecution: a.defaultNativeExecution,
+		SetDefaultNativeExecution: func(mode core.NativeExecutionMode) {
+			a.post(func(a *App) { a.setDefaultNativeExecution(mode) })
+		},
+		NativeExecutionIsolable: len(nativeplugin.IsolableSurfaces()) > 0,
+		ResumeNative: func(id string) {
+			a.post(func(a *App) { a.resumeNative(id) })
+		},
 		PluginReleases:  a.pluginReleases,
 		CommandInstalls: settingsCommandInstalls{app: a},
 		Language: func() i18n.Language {
@@ -280,8 +273,23 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		SetVimMode: func(value bool) {
 			a.post(func(a *App) { a.setVimMode(value) })
 		},
+		SetMarkdownBars: func(hideFloating, top bool) {
+			a.post(func(a *App) {
+				if a.settings.HideMarkdownFloatingBar == hideFloating && a.settings.MarkdownToolbar == top {
+					return
+				}
+				a.performed("markdown.configureBars", surfaceButton)
+				a.settings.HideMarkdownFloatingBar, a.settings.MarkdownToolbar = hideFloating, top
+				a.markdownEditing = nil
+				a.saveSettings()
+				a.invalidator.Invalidate()
+			})
+		},
 		SetMarkdownNativePreview: func(value bool) {
 			a.post(func(a *App) { a.setMarkdownNativePreview(value) })
+		},
+		SetDisableMarkdownRemoteImages: func(value bool) {
+			a.post(func(a *App) { a.setDisableMarkdownRemoteImages(value) })
 		},
 		SetDisableAutoSave: func(value bool) {
 			a.post(func(a *App) {
@@ -313,9 +321,77 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 		InterfaceWeightSupported: interfaceWeightSupported,
 		// The Fonts page lists the installed fixed-pitch families; reading them is slow, so
 		// the page asks for them off its window thread.
-		MonospaceFamilies: app.MonospaceFamilies,
-		// The Terminal page lists the shells the new-terminal menu offers, found the same
-		// way, and names the login shell a terminal runs while the setting is automatic.
+		MonospaceFamilies:       app.MonospaceFamilies,
+		AutomaticTerminalFamily: automaticTerminalFamily,
+		// The Terminal page hosts the enabled terminal provider plugin's native settings
+		// view and lists the shells the new-terminal menu offers, found the same way.
+		TerminalProviders: a.plugins.EnabledTerminalProviders,
+		KeymapImportProviders: func(ctx context.Context) []settingswindow.KeymapImportProvider {
+			if a.plugins == nil {
+				return nil
+			}
+			providers, err := a.plugins.KeymapImportProviders(ctx)
+			// log-exempt: 用户取消：关闭导入对话框会取消提供者枚举。
+			if err != nil && !errors.Is(err, context.Canceled) {
+				a.backgroundFailedIn(ctx, "keymap_import_providers", err)
+			}
+			out := make([]settingswindow.KeymapImportProvider, len(providers))
+			for i, p := range providers {
+				out[i] = settingswindow.KeymapImportProvider{
+					PluginID:    p.PluginID,
+					ProviderID:  p.ProviderID,
+					DisplayName: p.DisplayName,
+				}
+			}
+			return out
+		},
+		ImportKeymapFromProvider: func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (settingswindow.PluginKeymapImportResult, error) {
+			if a.plugins == nil {
+				return settingswindow.PluginKeymapImportResult{}, settingswindow.ErrKeymapImportProviderUnavailable
+			}
+			outcome, err := a.plugins.ImportKeymapFromProvider(ctx, pluginID, providerID, sourceDir, commandIDs)
+			if err != nil {
+				if errors.Is(err, pluginservice.ErrKeymapImportSourceChanged) {
+					return settingswindow.PluginKeymapImportResult{}, keymapimport.ErrChanged
+				}
+				return settingswindow.PluginKeymapImportResult{}, err
+			}
+			revalidate := outcome.Revalidate
+			if revalidate != nil {
+				wrapped := revalidate
+				revalidate = func(rctx context.Context) error {
+					if rerr := wrapped(rctx); rerr != nil {
+						if errors.Is(rerr, pluginservice.ErrKeymapImportSourceChanged) {
+							return keymapimport.ErrChanged
+						}
+						return rerr
+					}
+					return nil
+				}
+			}
+			return settingswindow.PluginKeymapImportResult{
+				Path:       outcome.Path,
+				Incoming:   outcome.Incoming,
+				Revalidate: revalidate,
+			}, nil
+		},
+		OpenTerminalSettings: func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (settingswindow.TerminalSettingsSession, error) {
+			if a.plugins == nil {
+				return nil, errors.New("plugin service unavailable")
+			}
+			session, err := a.plugins.OpenTerminalSettings(ctx, pluginID, providerID, func(patch json.RawMessage) nativeplugin.TerminalStatus {
+				if err := onUpdate(patch); errors.Is(err, context.Canceled) {
+					return nativeplugin.TerminalGone
+				} else if err != nil {
+					return nativeplugin.TerminalInvalid
+				}
+				return nativeplugin.TerminalOK
+			}, wake)
+			if err != nil {
+				return nil, err
+			}
+			return session, nil
+		},
 		TerminalShells: func() ([]localshell.Choice, string) {
 			return a.listShells(), localshell.DefaultShell()
 		},
@@ -428,19 +504,15 @@ func (a *App) settingsWindowOptions() settingswindow.Options {
 				a.invalidator.Invalidate()
 			})
 		},
-		Toolchains:     settingsToolchains{app: a},
-		PluginSettings: pluginSettingsSources{app: a},
-		AIGeneration:   a.aiGenerationSettings,
+		Toolchains:       settingsToolchains{app: a},
+		PluginSettings:   pluginSettingsSources{app: a},
+		AIGeneration:     func() settingswindow.AIGenerationSettings { return a.inlineChoiceSnapshot().settings },
+		InlineGenerators: func() []string { return a.inlineChoiceSnapshot().ids },
 		SetAIGeneration: func(value settingswindow.AIGenerationSettings) {
 			a.post(func(a *App) { a.setAIGenerationSettings(value) })
 		},
-		AIProviders:       a.aiProviderStatuses,
-		AIGlobalProviders: a.aiGlobalGenerationOffers(),
-		OpenAIProviders: func() {
-			a.post(func(a *App) { a.openAIWindow(aiwindow.PageProviders) })
-		},
-		IDEAPI: a.ideAPISettingsLoader(),
-		Agents: a.agentSessionsLoader(),
+		IDEAPI:            a.ideAPISettingsLoader(),
+		BuildNativeConfig: buildNativeConfigHost{app: a},
 	}
 }
 
@@ -533,7 +605,9 @@ func (a *App) openMarketplacePlugin(surface actionSurface, pluginID string) {
 // openTerminalSettings shows the settings window on its Terminal page, where the shell new
 // terminals run is picked.
 func (a *App) openTerminalSettings(surface actionSurface) {
-	a.openSettingsPage(surface, settingsTerminal)
+	if len(a.terminalPlugins.list) > 0 {
+		a.openSettingsPage(surface, settingsTerminal)
+	}
 }
 
 // openKeymapSettings shows the settings window on its Keymap page.
@@ -550,9 +624,6 @@ const (
 	settingsPlugins
 	settingsMarketplace
 	settingsTerminal
-	// settingsAI is the AI page, where the providers a commit message is generated with are
-	// configured.
-	settingsAI
 	// settingsKeymap is the Keymap page, which the gear menu's Keymap item opens.
 	settingsKeymap
 	// settingsGit is the Git page under Version Control, which the settings buttons of the Git
@@ -563,11 +634,8 @@ const (
 	settingsToolchainsPage
 	// settingsDirectoryMarks is the Directory Marks & Colors page under Appearance & Behavior.
 	settingsDirectoryMarks
-	// settingsAgents is the Agents page under AI, where the user lets Lithe read the sessions
-	// of a plugin's agents; the Agent tool window's History tab leads there.
-	settingsAgents
 	// settingsInstalledPlugin is the Installed tab of the Plugins page on one plugin, whose ID is
-	// the query; a missing agent CLI leads there, where the plugin's command installer is offered.
+	// the query.
 	settingsInstalledPlugin
 	// settingsMarketplacePlugin is the Marketplace tab on one plugin of the community store, whose
 	// ID is the query; a lithe://plugins/ link leads there.
@@ -586,6 +654,7 @@ func (a *App) openInstalledPluginSettings(surface actionSurface, pluginID string
 
 // publishWorkspaceBuildOptions refreshes settings links after detection or a project change.
 func (a *App) publishWorkspaceBuildOptions(p *project) {
+	a.publishBuildNativeConfigs(p)
 	if a.settingsWindow == nil {
 		return
 	}
@@ -629,6 +698,65 @@ func (a *App) workspaceBuildOptions(p *project) map[string][]settingswindow.Work
 	return options
 }
 
+func (a *App) settingsWindowValues() settingswindow.Values {
+	marketplaceSources := []string{}
+	if len(a.settings.MarketplaceSources) > 0 {
+		marketplaceSources = slices.Clone(a.settings.MarketplaceSources)
+	}
+	// A failed resolution is logged and leaves the zero values, as editor preferences do.
+	tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
+	scrollback, cursorShape, cursorThickness := a.settings.TerminalScrollback, a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness
+	gitLogLimit, gitLogMergedLimit := a.settings.GitLogLimit, a.settings.GitLogMergedLimit
+	if prefs, ok := a.resolveWorkbenchPreferences(a.storedWorkbenchPreferences()); ok {
+		scrollback, cursorShape, cursorThickness = prefs.TerminalScrollback.Value, prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
+		gitLogLimit, gitLogMergedLimit = prefs.GitLogLimit.Value, prefs.GitLogMergedLimit.Value
+	}
+	return settingswindow.Values{
+		Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
+		Window:             a.settings.settingsWindowState(),
+		MarketplaceSources: marketplaceSources,
+		EditorTabRows:      a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
+		EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
+		TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
+		TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
+		TerminalBehavior:   a.settings.TerminalBehavior,
+		TreeNameLimit:      a.settings.TreeNameLimit,
+		TreeNameDurationMS: a.settings.TreeNameDurationMS,
+		HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
+		CompactMode:     a.settings.CompactMode,
+		HideToolStripes: a.settings.HideToolStripes,
+		HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
+		HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
+		GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
+		GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
+		GitAutoFetchDefault:         a.autoFetchChoices.DefaultIntervalSeconds,
+		GitAutoFetchChoices:         slices.Clone(a.autoFetchChoices.Choices),
+		GitAutoFetchDisabledRepos:   slices.Clone(a.settings.GitAutoFetchDisabledRepos),
+		AutoUpdateRejectedPush:      a.settings.AutoUpdateRejectedPush,
+		GitConsole:                  a.settings.GitConsole,
+		GitExecutable:               a.settings.GitExecutable,
+		DisableSemanticHighlight:    a.settings.DisableSemanticHighlight,
+		DisableAutoCompletion:       a.settings.DisableAutoCompletion,
+		VimMode:                     a.settings.VimMode,
+		DisableAutoSave:             a.settings.DisableAutoSave,
+		MarkdownNativePreview:       a.settings.MarkdownNativePreview,
+		HideMarkdownFloatingBar:     a.settings.HideMarkdownFloatingBar,
+		MarkdownToolbar:             a.settings.MarkdownToolbar,
+		DisableMarkdownRemoteImages: a.settings.DisableMarkdownRemoteImages,
+		ProcessTermination:          a.settings.ProcessTermination,
+		ConsoleEncoding:             a.settings.ConsoleEncoding,
+		SteppingFilters:             maps.Clone(a.settings.DebugSteppingFilters),
+		Fonts:                       fontprefs.Normalize(a.settings.Fonts),
+		InterfaceWeight:             fontprefs.ClampWeight(a.settings.InterfaceWeight),
+		Keymap:                      maps.Clone(a.settings.Keymap),
+		EditorPreferences:           a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
+		Network:           a.settings.Network,
+		LocalHistory:      a.settings.LocalHistory,
+		AutoCheckUpdates:  a.autoCheckUpdates(),
+		AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
+	}
+}
+
 // openSettingsPageWith is openSettingsPage with the marketplace search text the plugin page starts with.
 func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, query string) {
 	a.performed("settings.open", surface)
@@ -642,60 +770,11 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 		a.reloadPluginLanguages()
 	}
 	a.post(func(a *App) {
-		if a.application == nil {
+		if a.application == nil || (page == settingsTerminal && len(a.terminalPlugins.list) == 0) {
 			return
 		}
-		// A failed resolution is logged and leaves the zero values, as editor preferences do.
-		if len(a.autoFetchChoices.Choices) == 0 {
-			a.loadAutoFetchChoices()
-		}
-		tabLimit, _ := a.resolveTabLimit(a.storedTabLimit())
-		scrollback, cursorShape, cursorThickness := a.settings.TerminalScrollback, a.settings.TerminalCursorShape, a.settings.TerminalCursorThickness
-		gitLogLimit, gitLogMergedLimit := a.settings.GitLogLimit, a.settings.GitLogMergedLimit
-		if prefs, ok := a.resolveWorkbenchPreferences(a.storedWorkbenchPreferences()); ok {
-			scrollback, cursorShape, cursorThickness = prefs.TerminalScrollback.Value, prefs.TerminalCursorShape.Value, prefs.TerminalCursorThickness.Value
-			gitLogLimit, gitLogMergedLimit = prefs.GitLogLimit.Value, prefs.GitLogMergedLimit.Value
-		}
-		current := settingswindow.Values{
-			Language: a.settings.Language, Theme: string(a.settings.Theme), MarketplaceWidth: a.settings.MarketplaceWidth,
-			Window:        a.settings.settingsWindowState(),
-			EditorTabRows: a.settings.EditorTabRows, EditorTabOverflow: a.settings.EditorTabOverflow,
-			EditorTabLimit: tabLimit.Limit, EditorTabPolicy: tabLimit.Policy,
-			TerminalShell: a.settings.TerminalShell, TerminalScrollback: scrollback,
-			TerminalCursorShape: cursorShape, TerminalCursorThickness: cursorThickness,
-			TerminalBehavior:   a.settings.TerminalBehavior,
-			TreeNameLimit:      a.settings.TreeNameLimit,
-			TreeNameDurationMS: a.settings.TreeNameDurationMS,
-			HideProjectColors:  a.settings.HideProjectColors, ProjectOpenDestination: a.settings.ProjectOpenDestination,
-			CompactMode:     a.settings.CompactMode,
-			HideToolStripes: a.settings.HideToolStripes,
-			HideGitGutter:   a.settings.HideGitGutter, InlineGitBlame: a.settings.InlineGitBlame,
-			HideChangeLists: a.settings.HideChangeLists, HideParentReferences: a.settings.HideParentReferences,
-			GitLogLimit: gitLogLimit, GitLogMergedLimit: gitLogMergedLimit,
-			GitAutoFetch: a.settings.GitAutoFetch, GitAutoFetchInterval: a.settings.GitAutoFetchInterval,
-			GitAutoFetchDefault:       a.autoFetchChoices.DefaultIntervalSeconds,
-			GitAutoFetchChoices:       slices.Clone(a.autoFetchChoices.Choices),
-			GitAutoFetchDisabledRepos: slices.Clone(a.settings.GitAutoFetchDisabledRepos),
-			AutoUpdateRejectedPush:    a.settings.AutoUpdateRejectedPush,
-			GitConsole:                a.settings.GitConsole,
-			GitExecutable:             a.settings.GitExecutable,
-			DisableSemanticHighlight:  a.settings.DisableSemanticHighlight,
-			DisableAutoCompletion:     a.settings.DisableAutoCompletion,
-			VimMode:                   a.settings.VimMode,
-			DisableAutoSave:           a.settings.DisableAutoSave,
-			MarkdownNativePreview:     a.settings.MarkdownNativePreview,
-			ProcessTermination:        a.settings.ProcessTermination,
-			ConsoleEncoding:           a.settings.ConsoleEncoding,
-			SteppingFilters:           maps.Clone(a.settings.DebugSteppingFilters),
-			Fonts:                     fontprefs.Normalize(a.settings.Fonts),
-			InterfaceWeight:           fontprefs.ClampWeight(a.settings.InterfaceWeight),
-			Keymap:                    maps.Clone(a.settings.Keymap),
-			EditorPreferences:         a.editorPreferences, EditorStoredPreferences: a.settings.EditorPreferences, KeymapSchemes: a.settings.KeymapSchemes,
-			Network:           a.settings.Network,
-			LocalHistory:      a.settings.LocalHistory,
-			AutoCheckUpdates:  a.autoCheckUpdates(),
-			AutoUpdatePlugins: a.pluginAuto != nil && a.pluginAuto.enabled,
-		}
+		a.loadAutoFetchChoices()
+		current := a.settingsWindowValues()
 		var err error
 		switch page {
 		case settingsPlugins:
@@ -706,16 +785,12 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 			err = a.settingsWindow.OpenTerminal(a.application, current)
 		case settingsKeymap:
 			err = a.settingsWindow.OpenKeymap(a.application, current)
-		case settingsAI:
-			err = a.settingsWindow.OpenAI(a.application, current)
 		case settingsGit:
 			err = a.settingsWindow.OpenGit(a.application, current)
 		case settingsToolchainsPage:
 			err = a.settingsWindow.OpenToolchains(a.application, current)
 		case settingsDirectoryMarks:
 			err = a.settingsWindow.OpenDirectoryMarks(a.application, current)
-		case settingsAgents:
-			err = a.settingsWindow.OpenAgents(a.application, current)
 		case settingsInstalledPlugin:
 			err = a.settingsWindow.OpenInstalledPlugin(a.application, current, query)
 		case settingsMarketplacePlugin:
@@ -733,12 +808,11 @@ func (a *App) openSettingsPageWith(surface actionSurface, page settingsPage, que
 // openSettingsLink opens a link of the settings window, such as the About page's, in the
 // browser. When the system cannot, the window says so and the log records why.
 func (a *App) openSettingsLink(address string) {
+	a.performed("settings.openLink", surfaceButton)
 	if err := openURL(address); err != nil {
 		a.operationFailed("settings_open_link", err)
-		a.notifyError(i18n.SharedFormat(a.language(), "desktop.terminal.openLinkFailed", map[string]string{"reason": err.Error()}))
-		return
+		a.notifyError(i18n.SharedFormat(a.language(), "desktop.settings.openLinkFailed", map[string]string{"reason": err.Error()}))
 	}
-	a.performed("settings.openLink", surfaceButton)
 }
 
 func (a *App) gitExecutablePath() string {

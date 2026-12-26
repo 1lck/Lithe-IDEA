@@ -285,7 +285,7 @@ func TestIDEAPIRunListReportsReadinessAndNeverDisclosesSecrets(t *testing.T) {
 		t.Fatalf("build provider ready after modelLoaded = %v, want true", afterConfigs[2]["ready"])
 	}
 
-	exposure := ideAPIToolExposure(false)
+	exposure := ideAPIToolExposure()
 	readOnly, err := h.app.kernel.IDEHostValidate(context.Background(), "lithe_run_list", map[string]any{}, core.IDEPermissions{}, exposure)
 	if err != nil || !readOnly.OK || readOnly.Mutation {
 		t.Fatalf("validate lithe_run_list = %#v, %v", readOnly, err)

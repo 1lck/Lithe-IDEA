@@ -61,6 +61,10 @@ func (k *fakeKernel) PlanPluginLanguageServer(context.Context, json.RawMessage, 
 	return k.plan, k.planErr
 }
 
+func (k *fakeKernel) PlanLanguageServerStateRetention(ctx context.Context, request core.LanguageServerStateRetentionRequest) ([]string, error) {
+	return core.NewClient().PlanLanguageServerStateRetention(ctx, request)
+}
+
 func (k *fakeKernel) PlanPluginBuildProvider(context.Context, json.RawMessage, string, core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
 	return k.plan, k.planErr
 }
@@ -92,14 +96,32 @@ func (k *fakeKernel) WaitBackendEvents(context.Context, string, int) ([]core.Bac
 	return batch, nil
 }
 
-func (k *fakeKernel) StopPluginBackend(context.Context, string) error { return k.stopErr }
+func (k *fakeKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	if k.stopErr != nil {
+		return core.PluginBackendStopReceipt{}, k.stopErr
+	}
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
 
-func (k *fakeKernel) DestroyPluginBackend(context.Context, string) error { return k.destroyErr }
+func (k *fakeKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	if k.destroyErr != nil {
+		return core.PluginBackendDestroyReceipt{}, k.destroyErr
+	}
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 
 func (k *fakeKernel) SetDetailedDiagnostics(context.Context, string, bool) error { return nil }
 
 func (k *fakeKernel) RespondPluginHostRequest(context.Context, string, string, json.RawMessage, *core.PluginHostFailure) error {
 	return k.hostResponseErr
+}
+
+func (k *fakeKernel) DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error) {
+	return core.NewClient().DescribePluginHostAPI(ctx)
+}
+
+func (k *fakeKernel) AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error) {
+	return core.NewClient().AuthorizePluginHostAPI(ctx, method, service, grants)
 }
 
 func (k *fakeKernel) DecodePluginGrammar(_ context.Context, _ json.RawMessage, languageID, source string) (core.PluginEditorLanguage, error) {
@@ -124,6 +146,10 @@ func (k *fakeKernel) SavePluginDocument(context.Context, string, string, string)
 }
 
 func (k *fakeKernel) ClosePluginDocument(context.Context, string, string) error { return nil }
+
+func (k *fakeKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
 
 func (k *fakeKernel) RequestPluginSemantics(_ context.Context, request core.PluginSemanticRequest) (string, error) {
 	k.semanticRequests = append(k.semanticRequests, request)
@@ -477,6 +503,14 @@ func (k *fakeKernel) PlanPluginSettingsAction(ctx context.Context, request core.
 
 func (k *fakeKernel) InvokePluginFunctionInContext(context.Context, string, string, string, string, json.RawMessage, json.RawMessage, int) (string, error) {
 	return "", errors.New("fixture kernel does not serve plugin functions")
+}
+
+func (k *fakeKernel) ResolveNativeExecution(context.Context, core.NativeExecutionRequest) (core.NativeExecution, error) {
+	return core.NativeExecution{}, errors.New("fixture kernel does not decide where native libraries run")
+}
+
+func (k *fakeKernel) NativeExecutionOptions(context.Context, core.NativeExecutionOptionsRequest) (core.NativeExecutionOptions, error) {
+	return core.NativeExecutionOptions{}, errors.New("fixture kernel does not decide where native libraries run")
 }
 
 func (k *fakeKernel) InvokeNativeViewFunction(context.Context, string, string, string, string, json.RawMessage, json.RawMessage) (string, error) {

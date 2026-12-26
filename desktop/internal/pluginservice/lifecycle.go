@@ -84,7 +84,8 @@ func (s *Service) UninstallWithTicket(ctx context.Context, ticket *LifecycleTick
 		s.lockPackageChanges,
 		func() error { return s.stopWithNativePrograms(ctx, id, server, stopNative) },
 		func() error {
-			return errors.Join(s.Installer.DiscardPending(s.Root, id), s.clearProof(id), plugintrust.NewNativeTrust(s.preferences).Revoke(id))
+			return errors.Join(s.Installer.DiscardPending(s.Root, id), s.clearProof(id), plugintrust.NewNativeTrust(s.preferences).Revoke(id),
+				s.SetNativeExecution(id, core.NativeExecutionAuto), s.ResumeNative(id))
 		},
 	)
 	duplicate := errors.Is(err, pluginmanager.ErrUnknownPlugin)
@@ -276,13 +277,14 @@ func (s *Service) StopDisplacedWithTicket(ctx context.Context, ticket *Lifecycle
 // sessions it could have published before allowing package or state removal.
 func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSession) error {
 	preparationErr := s.stopRuntimePreparations(ctx, id)
-	stopBackend := s.DetachBackend(id)
+	stopObserving := s.toolchainProviders.Invalidate()
+	backends := s.Host.detachOwned(id)
 	sessions := make(map[*LanguageSession]struct{})
 	if server != nil {
 		sessions[server] = struct{}{}
 	}
 	s.lsMu.Lock()
-	for _, session := range s.lsSessions {
+	for session := range s.lsOwned {
 		if session.PluginID == id {
 			sessions[session] = struct{}{}
 		}
@@ -292,6 +294,11 @@ func (s *Service) stopPlugin(ctx context.Context, id string, server *LanguageSes
 	for session := range sessions {
 		failures = append(failures, s.StopLanguageServer(ctx, session))
 	}
-	stopBackend()
+	stopObserving()
+	stopCtx, cancel := context.WithTimeout(ctx, backendStopTimeout)
+	defer cancel()
+	for _, backend := range backends {
+		failures = append(failures, backend.stopAndConfirm(stopCtx))
+	}
 	return errors.Join(failures...)
 }

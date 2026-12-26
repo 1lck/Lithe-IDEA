@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/17e2325b-afed-4bbb-9926-a962f777269b
   </tr>
   <tr>
     <td align="center"><a href="https://qm.qq.com/cgi-bin/qm/qr?k=&amp;group_code=163027877"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/qq-group-qr.png" width="280" alt="Lithe QQ 群二维码"></a></td>
-    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr.png" width="280" alt="Lithe 微信群二维码"></a></td>
+    <td align="center"><a href="https://gcnctzuuwe9u.feishu.cn/wiki/HJFbwZ0hZirAPnkWF3xcPWkCnid?from=from_copylink"><img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/contact/wechat-group-qr-2026-12-22.png" width="280" alt="Lithe 微信群二维码"></a></td>
   </tr>
 </table>
 </div>
@@ -126,7 +126,7 @@ Lithe 是一款基于 **Viva（Go 原生工作台）+ Rust Core** 重构的插�
   curl -fsSL https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh | sh -s -- uninstall
   ```
 
-  [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) 里的 `.deb`、`.rpm` 由包管理器管理，不会自动更新。也可以手动解压 Linux 的 `.tar.gz`，运行其中的 `./install.sh`。
+  0.8.38 之后不再提供 `.deb` 和 `.rpm`。装过旧包的用户运行上面的安装命令，脚本会提示先卸载旧包，设置会保留。也可以从 [GitHub Releases](https://github.com/1lck/Lithe-IDEA/releases) 下载 `.tar.gz`，解压后运行其中的 `./install.sh`。
 - **源码运行 / 预发布构建：** 查看 [Releases](https://github.com/1lck/Lithe-IDEA/releases) 中的版本说明，或通过下方 [如何开发](#如何开发) 直接从源码构建运行。
 
 <details>
@@ -269,10 +269,10 @@ flowchart TB
 ./scripts/desktop/package-desktop.sh
 ```
 
-运行桌面客户端与仓库校验：
+本地按改动做[定向检查](./docs/development/desktop-getting-started.md#九提交前检查)（将示例中的 `./internal/i18n` 换成受影响的包），全量测试交给 [Desktop CI](./.github/workflows/desktop-ci.yml)。
 
 ```bash
-./scripts/desktop/check.sh
+./scripts/desktop/desktop-go.sh test ./internal/i18n
 ./scripts/desktop/verify/verify-runtime-bundle-immutability.sh
 node scripts/i18n/verify-app-language-localization.mjs
 node scripts/i18n/generate-i18n.mjs --check
@@ -342,16 +342,6 @@ node scripts/i18n/generate-i18n.mjs --check
     </td>
     <td>
       <a href="https://zeusnorun.com/register?ref=AZD4UMG9"><strong>Zeus 宙斯中转站</strong></a> 提供 GPT、Claude、Grok 及 GPT Image 中转服务，最低 0.08 倍率，支持开票与对公付款，全站 GPT 模型开启免费 Fast！
-    </td>
-  </tr>
-  <tr>
-    <td width="112" align="center">
-      <a href="https://dash.clidex.dev">
-        <img src="https://raw.githubusercontent.com/1lck/Lithe-IDEA/assets/docs/assets/sponsors/clidex.svg" width="64" alt="Clidex">
-      </a>
-    </td>
-    <td>
-      <a href="https://dash.clidex.dev"><strong>Clidex</strong></a> 提供 AI 基础设施和原生 AI 命令行工具 API 接入，价格低至官方 API 的 0.08 折。感谢 Clidex 对 Lithe 的支持！
     </td>
   </tr>
   <tr>

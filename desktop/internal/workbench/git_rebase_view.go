@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -17,7 +18,7 @@ func (a *App) drawRebaseDialog(p *project) {
 	lang := a.language()
 	open := true
 	description := i18n.SharedFormat(lang, "desktop.rebase.description", map[string]string{"hash": shortHash(r.base)})
-	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.rebase.title"), ui.ModalSpec{Description: description, Width: reviewDialogWidth, Height: reviewDialogHeight}, func() {
+	closed := ui.Modal(&open, i18n.Shared(lang, "desktop.rebase.title"), ui.ModalSpec{Description: description, Width: reviewDialogWidth, Height: reviewDialogHeight, NoClose: r.busy}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
 			if r.err != "" {
 				ui.Paragraph(r.err, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
@@ -34,19 +35,27 @@ func (a *App) drawRebaseDialog(p *project) {
 			case len(r.preview.Commits) == 0:
 				a.gitEmpty(i18n.Shared(lang, "desktop.rebase.empty"))
 			default:
+				if r.planErr != "" {
+					ui.Paragraph(r.planErr, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				} else if r.planReady && r.plan.Issue != nil {
+					ui.Paragraph(rebasePlanIssueText(lang, *r.plan.Issue), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+				}
+				if r.planReady && r.planErr == "" {
+					ui.Text(i18n.SharedFormat(lang, "desktop.rebase.outputCommits", map[string]string{"count": strconv.Itoa(r.plan.OutputCommitCount)})).FontSize(a.theme.Metrics.FontSizeS).Muted()
+				}
 				a.drawRebaseRows(p)
 			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.close")).Outline().Disabled(r.busy).Clicked() {
 			open = false
 		}
-		startable := !r.busy && !r.previewBusy && r.editMode == rebaseEditNone && r.preview.Allowed && len(r.preview.Commits) > 0
+		startable := !r.busy && !r.previewBusy && r.editMode == rebaseEditNone && r.preview.Allowed && len(r.preview.Commits) > 0 && r.planReady && r.plan.Issue == nil
 		if ui.Button(i18n.Shared(lang, "desktop.rebase.start")).Primary().Disabled(!startable).Clicked() {
 			ui.After(func() { a.startRebase(p) })
 		}
 	})
-	if closed || !open {
+	if (closed || !open) && !r.busy {
 		ui.After(func() { a.closeRebase(p) })
 	}
 }
@@ -67,24 +76,28 @@ func (a *App) drawRebaseRows(p *project) {
 		row.Element.FillWidth().Height(reviewRowHeight + 6).Items(ui.Center).Gap(8).PadX(8).Children(func() {
 			if ui.Button(i18n.Shared(lang, "desktop.rebase.moveUp")).Ghost().Shrink(0).Disabled(row.Index == 0).Clicked() {
 				hash := commit.Hash
-				ui.After(func() { r.moveRebaseCommit(hash, -1) })
+				ui.After(func() { a.moveRebaseCommit(p, hash, -1) })
 			}
 			if ui.Button(i18n.Shared(lang, "desktop.rebase.moveDown")).Ghost().Shrink(0).Disabled(row.Index == len(r.order)-1).Clicked() {
 				hash := commit.Hash
-				ui.After(func() { r.moveRebaseCommit(hash, 1) })
+				ui.After(func() { a.moveRebaseCommit(p, hash, 1) })
 			}
-			if ui.Button(rebaseActionText(lang, action)).Outline().Shrink(0).Clicked() {
+			if ui.Button(rebaseActionText(lang, action)).Outline().MinWidth(108).Shrink(0).Clicked() {
 				next := nextRebaseAction(action)
 				if next == "reword" || next == "squash" {
 					ui.After(func() { a.openRebaseMessage(p, commit, next) })
 				} else {
-					ui.After(func() { r.actions[commit.Hash] = next })
+					ui.After(func() { a.setRebaseAction(p, commit.Hash, next) })
 				}
 			}
-			ui.Text(shortHash(commit.Hash)).Mono().FontSize(size).Color(a.colors.Accent).Width(64).Shrink(0)
-			ui.Text(firstLine(r.messageOf(commit))).FontSize(size).Ellipsis().Grow(1)
+			hashColor := a.colors.Accent
+			if r.planReady && r.plan.Issue != nil && r.plan.Issue.Hash != nil && *r.plan.Issue.Hash == commit.Hash {
+				hashColor = a.theme.Danger
+			}
+			ui.Text(shortHash(commit.Hash)).Mono().FontSize(size).Color(hashColor).Width(64).Shrink(0)
+			ui.Text(firstLine(r.stepMessage(row.Index, commit))).FontSize(size).Ellipsis().Grow(1)
 		})
-	}).Scrollbars()
+	}).Grow(1).Scrollbars()
 }
 
 // drawRebaseEditor declares the message editor of the dialog: the message of a reword or a
@@ -98,13 +111,24 @@ func (a *App) drawRebaseEditor(p *project) {
 	}
 	ui.Column().Fill().Gap(8).Children(func() {
 		ui.Text(title).Weight(gfx.WeightMedium)
-		ui.TextArea(&r.message, title, title).FillWidth().Grow(1).Disabled(r.busy)
+		if r.editErr != "" {
+			ui.Paragraph(r.editErr, 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.theme.Danger)
+		}
+		if ui.TextArea(&r.message, title, title).FillWidth().Grow(1).Disabled(r.busy).Changed() {
+			r.editErr = ""
+			if canvas := ui.Canvas(); canvas != nil {
+				canvas.RequestFrame()
+			}
+		}
 		ui.Row().FillWidth().Shrink(0).Gap(6).Children(func() {
 			ui.Spacer()
-			if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
+			if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() {
 				ui.After(func() { a.cancelRebaseMessage(p) })
 			}
-			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(r.busy || (r.editMode == rebaseEditPlan && r.editAction == "reword" && strings.TrimSpace(r.message.Text()) == "")).Clicked() {
+			applyDisabled := r.busy ||
+				((r.editMode == rebaseEditAmend || (r.editMode == rebaseEditPlan && r.editAction == "reword")) &&
+					strings.TrimSpace(r.message.Text()) == "")
+			if ui.Button(i18n.Shared(lang, "desktop.rebase.messageApply")).Primary().Disabled(applyDisabled).Clicked() {
 				ui.After(func() { a.confirmRebaseMessage(p) })
 			}
 		})
@@ -154,6 +178,29 @@ func (a *App) drawRebaseBanner(p *project) {
 		})
 	})
 	ui.Divider()
+}
+
+// rebasePlanIssueText formats a Core git.rebasePlanPreview issue for inline display.
+func rebasePlanIssueText(lang i18n.Language, issue core.RebasePlanIssue) string {
+	hash := ""
+	if issue.Hash != nil {
+		hash = shortHash(*issue.Hash)
+	}
+	switch issue.Code {
+	case "missingPrecedingCommit":
+		return i18n.SharedFormat(lang, "desktop.rebase.issue.missingPrecedingCommit", map[string]string{"hash": hash})
+	case "emptyRewordMessage":
+		return i18n.SharedFormat(lang, "desktop.rebase.issue.emptyRewordMessage", map[string]string{"hash": hash})
+	case "emptySquashMessage":
+		return i18n.SharedFormat(lang, "desktop.rebase.issue.emptySquashMessage", map[string]string{"hash": hash})
+	case "invalidMessage":
+		if issue.Hash == nil {
+			return i18n.Shared(lang, "desktop.rebase.issue.planTooLarge")
+		}
+		return i18n.SharedFormat(lang, "desktop.rebase.issue.invalidMessage", map[string]string{"hash": hash})
+	default:
+		return i18n.Shared(lang, "desktop.rebase.issue.invalid")
+	}
 }
 
 // rebaseActionText is the button text of a rebase plan action.

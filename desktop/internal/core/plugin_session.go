@@ -10,16 +10,17 @@ import (
 // PluginBackendStart is the host-resolved process and workspace. The host must
 // only supply programs and grants from an approved, verified plugin package.
 type PluginBackendStart struct {
-	ProviderID         string            `json:"providerId"`
-	PluginID           string            `json:"pluginId"`
-	Role               string            `json:"role,omitempty"`
-	ExecutablePath     string            `json:"executablePath"`
-	Arguments          []string          `json:"arguments,omitempty"`
-	Environment        map[string]string `json:"environment,omitempty"`
-	RootURI            any               `json:"rootUri"`
-	WorkingDirectory   string            `json:"workingDirectory"`
-	HostServices       []string          `json:"hostServices,omitempty"`
-	ToolchainProviders []string          `json:"toolchainProviders,omitempty"`
+	ProviderID            string            `json:"providerId"`
+	PluginID              string            `json:"pluginId"`
+	Role                  string            `json:"role,omitempty"`
+	ExecutablePath        string            `json:"executablePath"`
+	Arguments             []string          `json:"arguments,omitempty"`
+	Environment           map[string]string `json:"environment,omitempty"`
+	RootURI               any               `json:"rootUri"`
+	WorkingDirectory      string            `json:"workingDirectory"`
+	HostServices          []string          `json:"hostServices,omitempty"`
+	ToolchainProviders    []string          `json:"toolchainProviders,omitempty"`
+	KeymapImportProviders []string          `json:"keymapImportProviders,omitempty"`
 	// FunctionRelayEnabled isolates preparation sessions from both incoming and
 	// outgoing cross-plugin calls. Omitted preserves ordinary backend behavior.
 	FunctionRelayEnabled *bool `json:"functionRelayEnabled,omitempty"`
@@ -289,6 +290,48 @@ func (c *Client) PlanPluginLanguageServer(ctx context.Context, manifest json.Raw
 	}{manifest, languageID, directories})
 }
 
+// LanguageServerStateRetention is the retention budget a plugin declares for
+// per-workspace language server state directories.
+type LanguageServerStateRetention struct {
+	MaxEntries uint32 `json:"maxEntries"`
+	MaxAgeDays uint32 `json:"maxAgeDays"`
+}
+
+// LanguageServerStateEntry describes one observed per-workspace state directory
+// name and its last-used modification timestamp in Unix seconds.
+type LanguageServerStateEntry struct {
+	Name                    string `json:"name"`
+	LastModifiedUnixSeconds uint64 `json:"lastModifiedUnixSeconds"`
+}
+
+// LanguageServerStateRetentionRequest is the payload for
+// plugins.languageServers.stateRetention.
+type LanguageServerStateRetentionRequest struct {
+	Retention      LanguageServerStateRetention `json:"retention"`
+	NowUnixSeconds uint64                       `json:"nowUnixSeconds"`
+	Entries        []LanguageServerStateEntry   `json:"entries"`
+	ActiveNames    []string                     `json:"activeNames"`
+}
+
+// PlanLanguageServerStateRetention asks Core which inactive per-workspace
+// language server state directories should be removed for the given retention
+// budget and observations. Core performs no filesystem I/O.
+func (c *Client) PlanLanguageServerStateRetention(ctx context.Context, request LanguageServerStateRetentionRequest) ([]string, error) {
+	if request.Entries == nil {
+		request.Entries = []LanguageServerStateEntry{}
+	}
+	if request.ActiveNames == nil {
+		request.ActiveNames = []string{}
+	}
+	var result struct {
+		ExpiredNames []string `json:"expiredNames"`
+	}
+	if err := c.Execute(ctx, "plugins.languageServers.stateRetention", request, &result); err != nil {
+		return nil, err
+	}
+	return result.ExpiredNames, nil
+}
+
 // DecodePluginLanguageServerLaunch checks the answer of a backend-resolved launch
 // function and returns the plan the host starts.
 func (c *Client) DecodePluginLanguageServerLaunch(ctx context.Context, manifest json.RawMessage, languageID string, directories PluginBackendDirectories, answer json.RawMessage) (PluginBackendPlan, error) {
@@ -491,11 +534,53 @@ func (c *Client) CancelPluginOperation(ctx context.Context, session, operation s
 	}{session, operation}, nil)
 }
 
-// StopPluginBackend requests shutdown; the session remains owned until it is terminal.
-func (c *Client) StopPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.stopServer", struct {
-		SessionID string `json:"sessionId"`
-	}{session}, nil)
+// PluginBackendStopReceipt is Core's reply to lsp.stopServer. Disposable is true
+// only once the session reached a terminal state ("stopped" or "failed") and may
+// be destroyed.
+type PluginBackendStopReceipt struct {
+	State      string `json:"state"`
+	Disposable bool   `json:"disposable"`
+}
+
+// PluginBackendDestroyReceipt is Core's reply to lsp.destroyServer. Events holds
+// any unread runtime events drained atomically before Core removed the session.
+type PluginBackendDestroyReceipt struct {
+	Destroyed bool           `json:"destroyed"`
+	State     string         `json:"state"`
+	Events    []BackendEvent `json:"events"`
+}
+
+// MaxStopWaitMilliseconds is the longest lsp.stopServer wait Core accepts; a larger
+// waitMilliseconds is clamped to it. The client clamps outgoing requests to the same bound
+// so no caller can put an unbounded wait on the wire.
+const MaxStopWaitMilliseconds = 60_000
+
+type stopPluginBackendRequest struct {
+	SessionID        string `json:"sessionId"`
+	WaitMilliseconds int    `json:"waitMilliseconds,omitempty"`
+}
+
+func newStopPluginBackendRequest(session string, waitMilliseconds int) stopPluginBackendRequest {
+	if waitMilliseconds < 0 {
+		waitMilliseconds = 0
+	}
+	if waitMilliseconds > MaxStopWaitMilliseconds {
+		waitMilliseconds = MaxStopWaitMilliseconds
+	}
+	return stopPluginBackendRequest{
+		SessionID:        session,
+		WaitMilliseconds: waitMilliseconds,
+	}
+}
+
+// StopPluginBackend requests shutdown and optionally waits up to waitMilliseconds
+// for the session to reach a disposable terminal state, clamped to
+// MaxStopWaitMilliseconds. Zero or negative values initiate shutdown and return
+// immediately without blocking.
+func (c *Client) StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (PluginBackendStopReceipt, error) {
+	var response PluginBackendStopReceipt
+	err := c.Execute(ctx, "lsp.stopServer", newStopPluginBackendRequest(session, waitMilliseconds), &response)
+	return response, err
 }
 
 // SetDetailedDiagnostics turns the upstream trace of one running session on or off: Core sends
@@ -509,11 +594,14 @@ func (c *Client) SetDetailedDiagnostics(ctx context.Context, session string, ena
 	}{session, enabled}, nil)
 }
 
-// DestroyPluginBackend disposes a terminal session. It must not race stop.
-func (c *Client) DestroyPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.destroyServer", struct {
+// DestroyPluginBackend disposes a terminal session and atomically returns any
+// unread tail events drained before removal.
+func (c *Client) DestroyPluginBackend(ctx context.Context, session string) (PluginBackendDestroyReceipt, error) {
+	var response PluginBackendDestroyReceipt
+	err := c.Execute(ctx, "lsp.destroyServer", struct {
 		SessionID string `json:"sessionId"`
-	}{session}, nil)
+	}{session}, &response)
+	return response, err
 }
 
 // InvokePluginFunctionInContext is InvokePluginFunction for a protocol version 3
@@ -602,15 +690,17 @@ type RelayContext struct {
 	Authority  string `json:"authority"`
 }
 
-// RelayPlugin is one enabled plugin's pluginFunctions declaration.
+// RelayPlugin is what one enabled plugin declares about other plugins: its pluginFunctions, and
+// its pluginExtensions, whose points connect the channels between plugins.
 type RelayPlugin struct {
-	PluginID string            `json:"pluginID"`
-	Exports  []json.RawMessage `json:"exports"`
-	Calls    []json.RawMessage `json:"calls"`
+	PluginID         string            `json:"pluginID"`
+	Exports          []json.RawMessage `json:"exports"`
+	Calls            []json.RawMessage `json:"calls"`
+	PluginExtensions json.RawMessage   `json:"pluginExtensions,omitempty"`
 }
 
 // ConfigureFunctionRelay replaces Core's view of the enabled plugins and live
-// workspace contexts that cross-plugin calls are checked against.
+// workspace contexts that cross-plugin calls and channels are checked against.
 func (c *Client) ConfigureFunctionRelay(ctx context.Context, plugins []RelayPlugin, contexts []RelayContext) error {
 	if plugins == nil {
 		plugins = []RelayPlugin{}
@@ -705,4 +795,26 @@ type PluginDebugAdapterPlan struct {
 		PathMappings    bool `json:"pathMappings"`
 		MaxPathMappings int  `json:"maxPathMappings"`
 	} `json:"remoteAttach"`
+}
+
+// PluginKeymapImportRequest sends one shortcut import operation to a negotiated
+// plugin provider session via lsp.keymapImportRequest.
+type PluginKeymapImportRequest struct {
+	SessionID           string `json:"sessionId"`
+	OperationID         string `json:"operationId,omitempty"`
+	ProviderID          string `json:"providerID"`
+	SnapshotID          string `json:"snapshotID"`
+	TimeoutMilliseconds int    `json:"timeoutMilliseconds,omitempty"`
+}
+
+// RequestPluginKeymapImport dispatches lithe/keymap/import over an active plugin
+// session that negotiated request.ProviderID and returns Core's operation ID.
+func (c *Client) RequestPluginKeymapImport(ctx context.Context, request PluginKeymapImportRequest) (string, error) {
+	var response struct {
+		OperationID string `json:"operationId"`
+	}
+	if err := c.Execute(ctx, "lsp.keymapImportRequest", request, &response); err != nil {
+		return "", err
+	}
+	return response.OperationID, nil
 }

@@ -32,10 +32,12 @@ func StateRoot(root, pluginID string) string {
 	return filepath.Join(root, StateDirectory, pluginID)
 }
 
-// VersionStateRoot returns the writable state directory of one plugin version.
-// The caller must supply validated plugin and version identities.
-func VersionStateRoot(root, pluginID, version string) string {
-	return filepath.Join(StateRoot(root, pluginID), version)
+// DataRoot returns the plugin-wide writable ${stateDir} of one installed
+// plugin. It survives disabling and version updates, stays isolated from
+// host-managed subdirectories under StateRoot, and is removed by RemoveState
+// when the plugin is uninstalled. The caller must supply a validated plugin ID.
+func DataRoot(root, pluginID string) string {
+	return filepath.Join(StateRoot(root, pluginID), "data")
 }
 
 // Installed is one plugin package version present in the root.
@@ -172,37 +174,9 @@ func Install(root, id, version, staging string) (Installed, error) {
 // The version directory is renamed into the trash area before it is deleted, so
 // a failed delete never leaves a half-removed package that still looks installed.
 func Uninstall(root, id, version string) error {
-	if err := checkRoot(root); err != nil {
-		return err
-	}
-	if err := CheckIdentity("plugin ID", id); err != nil {
-		return err
-	}
-	if err := CheckIdentity("plugin version", version); err != nil {
-		return err
-	}
-	target := filepath.Join(root, id, version)
-	switch _, err := os.Lstat(target); {
-	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%w: %s", ErrNotInstalled, target)
-	case err != nil:
-		return err
-	}
-	trash := filepath.Join(root, trashDirectory)
-	if err := os.MkdirAll(trash, 0o700); err != nil {
-		return err
-	}
-	// A unique name that does not exist yet, so the rename cannot merge into an
-	// earlier failure's leftovers.
-	scratch, err := os.MkdirTemp(trash, "uninstall-")
+	_, scratch, err := moveToTrash(root, id, version)
 	if err != nil {
 		return err
-	}
-	if err := os.Remove(scratch); err != nil {
-		return err
-	}
-	if err := os.Rename(target, scratch); err != nil {
-		return fmt.Errorf("uninstall %s %s: %w", id, version, err)
 	}
 	removeErr := os.RemoveAll(scratch)
 	// The version is gone even when the delete failed, so drop the ID directory
@@ -210,6 +184,60 @@ func Uninstall(root, id, version string) error {
 	_ = os.Remove(filepath.Join(root, id))
 	return removeErr
 }
+
+// moveToTrash renames one installed version to a fresh name in the trash area.
+func moveToTrash(root, id, version string) (target, scratch string, err error) {
+	if err := checkRoot(root); err != nil {
+		return "", "", err
+	}
+	if err := CheckIdentity("plugin ID", id); err != nil {
+		return "", "", err
+	}
+	if err := CheckIdentity("plugin version", version); err != nil {
+		return "", "", err
+	}
+	target = filepath.Join(root, id, version)
+	switch _, err := os.Lstat(target); {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", "", fmt.Errorf("%w: %s", ErrNotInstalled, target)
+	case err != nil:
+		return "", "", err
+	}
+	trash := filepath.Join(root, trashDirectory)
+	if err := os.MkdirAll(trash, 0o700); err != nil {
+		return "", "", err
+	}
+	// A unique name that does not exist yet, so the rename cannot merge into an
+	// earlier failure's leftovers.
+	scratch, err = os.MkdirTemp(trash, "uninstall-")
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.Remove(scratch); err != nil {
+		return "", "", err
+	}
+	if err := os.Rename(target, scratch); err != nil {
+		return "", "", fmt.Errorf("uninstall %s %s: %w", id, version, err)
+	}
+	return target, scratch, nil
+}
+
+// Aside is an installed version moved out of the way by SetAside.
+type Aside struct{ target, scratch string }
+
+// SetAside moves one installed version into the trash area, so another build of
+// the same version can take its place. The caller holds ProtectStaging until it
+// calls Restore or Discard: a sweep would otherwise delete the only copy.
+func SetAside(root, id, version string) (Aside, error) {
+	target, scratch, err := moveToTrash(root, id, version)
+	return Aside{target, scratch}, err
+}
+
+// Restore puts the version back after its replacement could not be published.
+func (a Aside) Restore() error { return os.Rename(a.scratch, a.target) }
+
+// Discard deletes the replaced version. After a failure, Sweep collects it.
+func (a Aside) Discard() error { return os.RemoveAll(a.scratch) }
 
 // RemoveState removes the state directory of plugin id below root, which its
 // programs wrote while it was installed. The user's plugin settings live in the

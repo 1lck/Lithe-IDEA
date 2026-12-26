@@ -12,8 +12,9 @@ import (
 
 // This file runs the workspace-wide Git sync actions of a project folder holding several
 // repositories: fetching every repository, updating every repository's checked-out branch, and
-// opening the multi-repository Push Commits dialog from the branch popup. Each action reuses the
-// log tab's sync progress bar, cancellation, authentication context, and post-sync refresh.
+// opening the multi-repository Push Commits dialog from the branch popup. Each action is one run of
+// the log tab's sync operations, with their progress line, cancellation, authentication context,
+// and post-sync refresh.
 
 // workspaceSyncFailure records one repository's failure during a workspace-wide fetch or update.
 type workspaceSyncFailure struct {
@@ -21,38 +22,32 @@ type workspaceSyncFailure struct {
 	err  error
 }
 
-// runWorkspaceSync runs work across the repositories of a workspace in the background, sharing
-// the sync progress bar, Cancel button, and authentication context with single-repository sync.
-// After work finishes, every repository's status and the open log are read again.
+// runWorkspaceSync runs work across the repositories of a workspace in the background, as one
+// sync run of the project folder with its own progress line, Cancel button, and authentication
+// context. After work finishes, every repository's status and the open log are read again. The
+// same workspace action is not started twice; other sync runs go on beside it.
 func (a *App) runWorkspaceSync(p *project, operation, label string,
 	work func(ctx context.Context, kernel Kernel) (func(*App), error)) {
-	s := &p.log.sync
-	if s.busy {
+	op, run := a.startSync(p, p.root, operation, label)
+	if run == nil {
 		return
 	}
-	op, cancel := context.WithCancel(p.ctx)
-	relay := &syncProgressRelay{}
-	s.busy, s.label, s.cancel = true, label, cancel
-	s.relay, s.progress, s.hasProgress = relay, core.GitProgress{}, false
-	a.autoFetchSyncStarted(p)
 	kernel := a.kernel
 	// Each repository call bounds itself by syncTimeout so a folder with many repositories is not
 	// cut short while still obeying the user's Cancel button.
-	a.backgroundHostWrite(p, 0, func(ctx context.Context) func(*App) {
+	background := a.backgroundHostWrite
+	if operation == "git_workspace_fetch" {
+		background = a.background
+	}
+	background(p, 0, func(ctx context.Context) func(*App) {
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		defer context.AfterFunc(op, stop)()
-		ctx = core.WithGitProgress(ctx, func(progress core.GitProgress) { a.postSyncProgress(p, relay, progress) })
+		ctx = core.WithGitProgress(ctx, func(progress core.GitProgress) { a.postSyncProgress(p, run, progress) })
 		done, err := work(a.gitAuthentication(ctx), kernel)
 		return func(a *App) {
-			s := &p.log.sync
-			s.busy, s.cancel, s.relay, s.hasProgress = false, nil, nil, false
-			cancel()
+			p.log.sync.finish(run)
 			a.commonWritten(p)
-			if hook := s.done; hook != nil {
-				s.done = nil
-				hook(a, err)
-			}
 			a.autoFetchSyncEnded(p, err)
 			switch {
 			case err == nil:
@@ -92,7 +87,7 @@ func (a *App) openWorkspacePushAll(p *project, surface actionSurface) {
 // collected so remaining repositories still fetch.
 func (a *App) fetchAllWorkspace(p *project, surface actionSurface) {
 	repos := p.workspaceRepositories()
-	if len(repos) == 0 || p.log.sync.busy {
+	if len(repos) == 0 {
 		return
 	}
 	a.performed("git.workspace.fetch", surface)
@@ -130,7 +125,7 @@ func (a *App) fetchAllWorkspace(p *project, surface actionSurface) {
 // blocking the remaining repositories.
 func (a *App) updateWorkspaceProject(p *project, surface actionSurface) {
 	repos := p.workspaceRepositories()
-	if len(repos) == 0 || p.log.sync.busy {
+	if len(repos) == 0 {
 		return
 	}
 	a.performed("git.workspace.updateProject", surface)

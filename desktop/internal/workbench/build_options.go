@@ -106,9 +106,11 @@ type buildOptionsEditor struct {
 	saving  bool
 	failure string
 	// runtimes are the Runtime section's rows, read in the background when the dialog opens on an
-	// instance; runtimesLoaded says they arrived.
-	runtimes       []buildRuntimeView
-	runtimesLoaded bool
+	// instance or refreshes after a toolchain change; runtimesLoaded says they arrived and
+	// runtimesGeneration drops stale responses from earlier reads.
+	runtimes           []buildRuntimeView
+	runtimesLoaded     bool
+	runtimesGeneration int
 	// dropped are the saved options the build system no longer declares, with their saved values.
 	dropped []buildDroppedOption
 	// linkedRoots, localLinkedRoots, and teamLinkedRoots hold the stored manually linked build roots
@@ -412,7 +414,15 @@ func (a *App) saveBuildOptionChanges(p *project, instance *buildInstance, change
 				return
 			}
 			done(options, nil)
+			p.build.optionsRevision++
+			if instance != nil && target.System.ModelSharing {
+				a.notifyModelInputProducerChanged(p, core.BuildModelInputSlot{
+					PluginID:      target.PluginID,
+					BuildSystemID: target.BuildSystemID,
+				})
+			}
 			p.reloadBuildDependencies()
+			a.publishBuildNativeConfigs(p)
 			a.requestBuildReload(p)
 		}
 	})
@@ -473,7 +483,7 @@ func (a *App) buildOptionsDialog(p *project) {
 		var source string
 		var sourceLines int
 		ui.Part("build-options")
-		body := ui.Scroll().Scrollbars().FillWidth().Grow(1).MinHeight(0).Gap(10)
+		body := ui.Scroll().Scrollbars().FillWidth().Grow(1).MinHeight(0).Gap(10).PadSides(0, 12, 0, 0)
 		e.scrollID = body.ScrollState().ID
 		body.HitWith(e.scrollID, title, gfx.HitOptions{Role: gfx.RoleGroup}).
 			Focus(ui.Look{}.Ring(2, a.theme.Ring)).Children(func() {

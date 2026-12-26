@@ -106,6 +106,7 @@ type gitLogState struct {
 	err     error
 
 	refs     core.GitReferences
+	tags     map[string]core.GitTag
 	refIndex *logRefIndex
 	// current is the short name of the checked out branch, empty when HEAD is detached.
 	current string
@@ -196,6 +197,24 @@ type gitLogState struct {
 	reveal logReveal
 	// pendingSelectHash is a commit hash requested before the log finished loading.
 	pendingSelectHash string
+	// pendingLocateHash queues a jump requested while a page read or locate is in flight.
+	pendingLocateHash string
+	// pendingSelectAfterReproject selects a multi-repo commit once its staged merge publishes.
+	pendingSelectAfterReproject string
+	// pendingRevealHash scrolls and focuses the selected commit once reproject publishes.
+	pendingRevealHash string
+	// locateReloads bounds automatic log reloads (historyChanged / branch fallback) per jump.
+	locateReloads int
+
+	// Scope of the most recently published load, plus in-flight refresh preservation state
+	// so overlapping same-scope refreshes do not collapse depth or drop selection.
+	loadedRoot           string
+	loadedReference      string
+	loadedRepos          []string
+	refreshLoadedCount   int
+	refreshPrevHashes    []string
+	refreshSelected      string
+	refreshMultiSelected string
 
 	// users is the sorted list of authors of the loaded commits, for the user filter;
 	// usersFor is the number of commits it was made from.
@@ -258,17 +277,35 @@ func (a *App) refreshLog(p *project) {
 	a.loadLog(p)
 }
 
-// loadLog loads the log of p from the start: the references, the first page of history
-// and its graph, then the wider window the graph is kept stable against.
+// logPageSize returns the effective history page size, allowing tests to override it.
+func (a *App) logPageSize() int {
+	if a.logPageLimit > 0 {
+		return min(a.logPageLimit, core.GitHistoryWindowMaxCommits)
+	}
+	return logPageSize
+}
+
+// loadLog loads the log of p, preserving loaded depth and selection when refreshing the same
+// repository and reference.
 func (a *App) loadLog(p *project) {
-	a.loadLogWithReferenceFailure(p, "")
+	a.loadLogWithOptions(p, "", true)
+}
+
+// loadLogFresh loads the log of p from a single fresh page, discarding prior depth and selection.
+func (a *App) loadLogFresh(p *project) {
+	a.loadLogWithOptions(p, "", false)
 }
 
 func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.ErrorCode) {
+	a.loadLogWithOptions(p, referenceFailure, true)
+}
+
+func (a *App) loadLogWithOptions(p *project, referenceFailure core.ErrorCode, allowPreserve bool) {
 	if p.logReads.retired {
 		return
 	}
 	l := &p.log
+	wasStarted := l.started
 	if !l.started {
 		*l = newGitLogState()
 		l.started = true
@@ -278,7 +315,56 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 		l.path, l.fileHistoryRoot = "", ""
 		a.logView.pathField.SetText("")
 	}
+	root := p.logRoot()
+	origReference := l.reference
+	multi := p.walksSeveral()
+	preserveLoaded := false
+	prevLoadedCount := 0
+	var prevHashes []string
+	prevSelected := ""
+	prevMultiSelected := ""
+	if allowPreserve && wasStarted && p.logHasRepository() {
+		if multi {
+			if slices.Equal(l.loadedRepos, p.nested.chosen) {
+				if l.selected != "" {
+					prevMultiSelected = l.selected
+				} else if l.refreshMultiSelected != "" {
+					prevMultiSelected = l.refreshMultiSelected
+				}
+				l.refreshMultiSelected = prevMultiSelected
+			} else {
+				l.refreshMultiSelected = ""
+			}
+			l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected = 0, nil, ""
+		} else {
+			if l.loadedRoot == root && l.loadedReference == origReference {
+				preserveLoaded = true
+				if len(l.commits) > 0 {
+					prevLoadedCount = len(l.commits)
+					prevHashes = commitHashesBounded(l.commits, core.GitHistoryWindowMaxCommits)
+				} else if l.refreshLoadedCount > 0 {
+					prevLoadedCount = l.refreshLoadedCount
+					prevHashes = l.refreshPrevHashes
+				}
+				if l.selected != "" {
+					prevSelected = l.selected
+				} else if l.refreshSelected != "" {
+					prevSelected = l.refreshSelected
+				}
+				l.refreshLoadedCount = prevLoadedCount
+				l.refreshPrevHashes = prevHashes
+				l.refreshSelected = prevSelected
+			} else {
+				l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected = 0, nil, ""
+			}
+			l.refreshMultiSelected = ""
+		}
+	} else {
+		l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
+		l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
+	}
 	a.releaseLogCursor(p)
+	l.clearPendingLocate()
 	l.gen++
 	gen := l.gen
 	// A projection still running for the old commits must not land on the new ones.
@@ -300,33 +386,69 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 	a.selectCommit(p, "")
 	if !p.logHasRepository() {
 		l.loading = false
-		l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+		l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
+		l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
+		l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
 		return
 	}
 	// The nested repositories' groups in the reference pane are read with the log (nested_refs.go).
 	a.loadNestedReferences(p)
-	if p.walksSeveral() {
-		a.loadLogRepos(p, gen)
+	if multi {
+		a.loadLogRepos(p, gen, prevMultiSelected)
 		return
 	}
-	kernel, root, reference := a.kernel, p.logRoot(), l.reference
+	kernel, reference := a.kernel, origReference
+	planner, _ := kernel.(historyWindowPlanner)
 	orgRoot := p.logRepositoryRoot()
 	if orgRoot == "" {
 		orgRoot = root
 	}
 	orgPlan := a.prepareBranchOrgRead(p, orgRoot)
-	expanded, limit := l.expanded, a.gitLogLimit()
+	expanded, limit, pageSize := l.expanded, a.gitLogLimit(), a.logPageSize()
 	owner := p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
+		closeCursor := a.logCursorCloser(ctx, kernel)
 		org, orgErr := orgPlan.loadFavorites()
 		refs, sections, current, err := readReferencesWithFavorites(ctx, kernel, root, org.favorites)
+		var tags map[string]core.GitTag
+		var tagErr error
+		if err == nil {
+			tags, tagErr = readGitTags(ctx, kernel, root, refs)
+		}
 		if err == nil && reference != "" && reference != headReference.FullName && !hasReference(refs.References, reference) {
 			reference = ""
 		}
-		var page core.GitHistoryPage
-		var graph core.Graph
+		effectivePreserve := preserveLoaded && reference == origReference
+		var (
+			page               core.GitHistoryPage
+			graph              core.Graph
+			windowFailures     []windowPlanFailure
+			reconciledSelected string
+		)
 		if err == nil {
-			page, err = kernel.GitHistoryPage(ctx, root, reference, "", min(logPageSize, limit), limit, "")
+			firstPageLimit, planErr := planHistoryRefreshLimit(ctx, planner, prevLoadedCount, pageSize, limit, effectivePreserve)
+			if errors.Is(planErr, context.Canceled) {
+				err = planErr
+			} else {
+				if planErr != nil {
+					windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_refresh", err: planErr})
+				}
+				page, err = kernel.GitHistoryPage(ctx, root, reference, "", firstPageLimit, limit, "")
+			}
+		}
+		if err == nil && effectivePreserve && len(prevHashes) > 0 && page.HasMore && page.NextCursor != "" {
+			var extFailures []windowPlanFailure
+			page, extFailures, err = extendHistoryRefreshPage(ctx, kernel, planner, root, reference, prevHashes, page, limit, closeCursor)
+			windowFailures = append(windowFailures, extFailures...)
+		}
+		if err == nil && effectivePreserve && prevSelected != "" {
+			var recErr error
+			reconciledSelected, recErr = reconcileHistorySelection(ctx, planner, commitHashesBounded(page.Commits, core.GitHistoryWindowMaxCommits), prevSelected)
+			if errors.Is(recErr, context.Canceled) {
+				err = recErr
+			} else if recErr != nil {
+				windowFailures = append(windowFailures, windowPlanFailure{op: "git_history_window_reconcile", err: recErr})
+			}
 		}
 		if err == nil {
 			commits := graphCommits(page.Commits)
@@ -349,14 +471,19 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			}
 			l.stopGitLogRead()
 			l.loading = false
+			l.refreshLoadedCount, l.refreshPrevHashes, l.refreshSelected, l.refreshMultiSelected = 0, nil, "", ""
+			a.logWindowFailures(windowFailures)
 			if err != nil {
 				// Once the walked repository cannot be read, the references shown before are not its own.
 				l.err = err
-				l.refs, l.sections, l.current, l.refIndex = core.GitReferences{}, [3]logSection{}, "", nil
+				l.clearPendingLocate()
+				l.refs, l.tags, l.sections, l.current, l.refIndex = core.GitReferences{}, nil, [3]logSection{}, "", nil
+				l.loadedRoot, l.loadedReference, l.loadedRepos = "", "", nil
 				a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 				return false
 			}
-			l.refs, l.sections, l.current, l.refIndex = refs, sections, current, index
+			l.refs, l.tags, l.sections, l.current, l.refIndex = refs, tags, sections, current, index
+			a.logTagReadFailure(tagErr)
 			a.applyLoadedBranchOrganization(p, orgRoot, org, orgErr, orgPlan)
 			if reference == "" && l.reference != "" {
 				l.reference, l.referenceLabel = "", ""
@@ -367,6 +494,7 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 				}
 				a.backgroundFailed("git_history_filtered_read", filterError)
 			}
+			l.loadedRoot, l.loadedReference, l.loadedRepos = root, l.reference, nil
 			if l.refSelected != "" && l.refSelected != headReference.FullName && !hasReference(refs.References, l.refSelected) {
 				l.refSelected = ""
 			}
@@ -384,19 +512,33 @@ func (a *App) loadLogWithReferenceFailure(p *project, referenceFailure core.Erro
 			if l.pendingSelectHash != "" {
 				target := l.pendingSelectHash
 				l.pendingSelectHash = ""
-				if l.filtered() {
-					// The first graph is already unfiltered.
-					a.clearLogFilters(p)
-					if expanded != l.expanded {
+				if _, loaded := l.byHash[target]; loaded {
+					l.locateReloads = 0
+					if l.filtered() {
+						// The first graph is already unfiltered.
+						a.clearLogFilters(p)
+						if expanded != l.expanded {
+							l.pendingRevealHash = target
+							a.reproject(p, 0)
+						}
+					}
+					a.selectCommit(p, target)
+					if l.pendingRevealHash == "" && l.visibleRow(target) >= 0 {
+						l.reveal = logRevealWithFocus
+					}
+				} else {
+					if l.filtered() {
 						a.reproject(p, 0)
 					}
+					a.finishShowCommitInGitLog(p, target)
 				}
-				a.selectCommit(p, target)
-				if l.visibleRow(target) >= 0 {
-					l.reveal = logRevealWithFocus
+			} else {
+				if l.filtered() {
+					a.reproject(p, 0)
 				}
-			} else if l.filtered() {
-				a.reproject(p, 0)
+				if reconciledSelected != "" {
+					a.selectCommit(p, reconciledSelected)
+				}
 			}
 			if page.HasMore {
 				a.loadLogWindow(p, gen)
@@ -536,11 +678,12 @@ func (a *App) loadMoreLog(p *project) {
 	l.loadingMore = true
 	gen := l.gen
 	kernel, root, reference, cursor := a.kernel, p.logRoot(), l.reference, l.cursor
+	planner, _ := kernel.(historyWindowPlanner)
 	loaded := l.commits
-	resumeToken, limit, owner := l.resumeToken, a.gitLogLimit(), p.ctx
+	resumeToken, limit, pageSize, owner := l.resumeToken, a.gitLogLimit(), a.logPageSize(), p.ctx
 	l.readCancel = a.backgroundLogRead(p, func(ctx context.Context) logReadResult {
 		closeCursor := a.logCursorCloser(ctx, kernel)
-		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, logPageSize, limit, resumeToken, loaded, closeCursor)
+		page, err := readGitLogPage(ctx, kernel, root, reference, cursor, pageSize, limit, resumeToken, loaded, closeCursor)
 		var failure *core.Error
 		var referenceFailure core.ErrorCode
 		if resumeToken == "" && strings.HasPrefix(reference, "refs/") && errors.As(err, &failure) && failure.Code == core.CodeProcessFailed {
@@ -551,9 +694,29 @@ func (a *App) loadMoreLog(p *project) {
 				err = errLogHistoryChanged
 			}
 		}
+		cursorClosed := false
 		if err == nil {
-			// Readers of the old snapshot use only its immutable prefix.
-			loaded = append(loaded, page.Commits...)
+			var merged []core.GitCommit
+			var mergedHasMore bool
+			merged, mergedHasMore, err = mergeHistoryPage(ctx, planner, loaded, page.Commits, page.HasMore, limit)
+			if err != nil {
+				// Core has already advanced the session past loaded commits (even
+				// when reusing the same cursor token). Close it and clear local
+				// cursor/resumeToken so Retry reloads cleanly instead of hitting a
+				// resume-token mismatch or skipping the failed page.
+				if page.NextCursor != "" {
+					closeCursor(root, page.NextCursor)
+					cursorClosed = true
+					page.NextCursor = ""
+				}
+			} else {
+				loaded = merged
+				page.HasMore = mergedHasMore
+				if !mergedHasMore && page.NextCursor != "" {
+					closeCursor(root, page.NextCursor)
+					page.NextCursor = ""
+				}
+			}
 		}
 		return logReadResult{logPageCursor(root, page.NextCursor), func(a *App) bool {
 			if a.project != p || l.gen != gen || owner.Err() != nil {
@@ -562,11 +725,29 @@ func (a *App) loadMoreLog(p *project) {
 			l.stopGitLogRead()
 			l.loadingMore = false
 			if errors.Is(err, errLogHistoryChanged) {
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
 				a.loadLogWithReferenceFailure(p, referenceFailure)
+				if queued != "" && l.loading {
+					l.pendingSelectHash = queued
+				}
 				return false
 			}
 			if err != nil {
+				if cursorClosed {
+					l.cursor, l.resumeToken = "", ""
+				}
 				l.moreFailed = true
+				queued := l.pendingLocateHash
+				l.pendingLocateHash = ""
+				// log-exempt: 用户取消：取消或替换 Git 历史分页读取后不记录失败。
+				if errors.Is(err, context.Canceled) {
+					return false
+				}
+				a.backgroundFailed("git_log_load_more", err)
+				if queued != "" && l.cursor != "" {
+					a.finishShowCommitInGitLog(p, queued)
+				}
 				return false
 			}
 			// Only the window thread touches this single-repository map. A
@@ -585,6 +766,10 @@ func (a *App) loadMoreLog(p *project) {
 			l.cursor, l.hasMore, l.limitReached = page.NextCursor, page.HasMore, page.LimitReached
 			l.resumeToken = page.ResumeToken
 			a.reproject(p, 0)
+			if queued := l.pendingLocateHash; queued != "" {
+				l.pendingLocateHash = ""
+				a.finishShowCommitInGitLog(p, queued)
+			}
 			return true
 		}}
 	})
@@ -599,8 +784,8 @@ func (l *gitLogState) stopGitLogRead() {
 
 var errLogHistoryChanged = errors.New("Git history changed while its cursor was idle")
 
-// readGitLogPage lets Core resume tracked walks. Until the desktop pin supports tokens,
-// reopen only the affected walk and check its loaded prefix using the old page API.
+// readGitLogPage lets Core resume tracked walks. When no resume token is present (for example
+// with an older Core or untokenized pager), reopen only the affected walk and verify its loaded prefix.
 func readGitLogPage(ctx context.Context, pager historyPager, root, reference, cursor string, pageSize, limit int, resumeToken string, loaded []core.GitCommit, closeCursor func(string, string)) (core.GitHistoryPage, error) {
 	page, err := pager.GitHistoryPage(ctx, root, reference, cursor, pageSize, 0, resumeToken)
 	if page.HistoryChanged {
@@ -665,7 +850,7 @@ func (a *App) setLogReference(p *project, full, short string) {
 		return
 	}
 	l.reference, l.referenceLabel = full, short
-	a.loadLog(p)
+	a.loadLogFresh(p)
 }
 
 // hasReference reports that refs lists a reference with full name.
@@ -835,21 +1020,35 @@ func (a *App) reproject(p *project, delay time.Duration) {
 			}
 			if err != nil {
 				l.projFailed = true
+				l.pendingSelectAfterReproject = ""
+				l.pendingRevealHash = ""
 				a.operationFailed("git_log_project", err)
 				a.notifyError(a.text.Git.Failed(err.Error()))
 				return
 			}
 			if staged != nil {
-				if selected := l.selectedMergedKey(staged); selected != l.selected {
-					if selected == "" {
-						a.selectCommit(p, "")
-					} else {
-						l.selected = selected
+				if l.pendingSelectAfterReproject == "" {
+					if selected := l.selectedMergedKey(staged); selected != l.selected {
+						if selected == "" {
+							a.selectCommit(p, "")
+						} else {
+							l.selected = selected
+						}
 					}
 				}
 				l.publishMerged(staged)
 			}
 			l.publishGraph(graph, currentRows, projectedRows)
+			if target := l.pendingSelectAfterReproject; target != "" {
+				l.pendingSelectAfterReproject = ""
+				a.selectCommit(p, target)
+			}
+			if revealTarget := l.pendingRevealHash; revealTarget != "" {
+				l.pendingRevealHash = ""
+				if l.selected == revealTarget && l.visibleRow(revealTarget) >= 0 {
+					l.reveal = logRevealWithFocus
+				}
+			}
 			if in.exactPath && l.selected != "" && l.visibleRow(l.selected) < 0 {
 				a.selectCommit(p, "")
 			}
@@ -1098,6 +1297,12 @@ func (a *App) selectCommit(p *project, hash string) {
 	l := &p.log
 	if p.logReads.retired || hash != "" && l.selected == hash && l.filesState != logFilesFailed {
 		return
+	}
+	if hash != l.pendingRevealHash {
+		l.pendingRevealHash = ""
+	}
+	if hash != l.pendingSelectAfterReproject {
+		l.pendingSelectAfterReproject = ""
 	}
 	l.selected = hash
 	l.stopLogSelection()

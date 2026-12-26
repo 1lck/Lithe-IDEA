@@ -10,6 +10,7 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,7 +72,8 @@ type Values struct {
 	// Theme is "light" or "dark"; empty follows the system's look.
 	Theme string
 	// MarketplaceWidth is a layout preference, applied on completed resize, not a draft setting.
-	MarketplaceWidth float32
+	MarketplaceWidth   float32
+	MarketplaceSources []string
 	// Window is how the user left the last window (Options.WindowLeft), which a new one opens
 	// with: its size, its place, and the page Open shows; the zero value opens it at its
 	// default size where the system puts it, on its first page. Like MarketplaceWidth it is a
@@ -159,7 +161,12 @@ type Values struct {
 	DisableAutoSave bool
 	// MarkdownNativePreview draws Markdown files natively rather than in the web page; the
 	// web page is the default.
-	MarkdownNativePreview bool
+	MarkdownNativePreview   bool
+	HideMarkdownFloatingBar bool
+	MarkdownToolbar         bool
+	// DisableMarkdownRemoteImages stops Markdown previews from fetching external http and https
+	// images; network images load by default.
+	DisableMarkdownRemoteImages bool
 	// ProcessTermination is the Process Termination page's part of Core's termination
 	// settings; the zero value keeps Core's defaults.
 	ProcessTermination ProcessTermination
@@ -291,6 +298,13 @@ type ToolchainTrustLoader interface {
 	SetWorkspaceTrust(context.Context, toolchain.Snapshot, bool) (toolchain.Snapshot, error)
 }
 
+// ToolchainConsumerPreferencesLoader reads and updates per-build-system
+// toolchain overrides stored in .lithe/run/local.yaml (or legacy local.json).
+type ToolchainConsumerPreferencesLoader interface {
+	LoadConsumerPreferences(context.Context) (toolchain.ConsumerPreferencesSnapshot, error)
+	SaveConsumerPreferences(context.Context, toolchain.ConsumerPreferencesSnapshot, []toolchain.ConsumerPreferenceEdit) (toolchain.ConsumerPreferencesSnapshot, error)
+}
+
 // TrustedLocationsLoader reads and writes the folders whose every workspace this machine
 // trusts. Preview asks Core what draft changes lead to without writing; Save writes them
 // against the bytes the list was read from and re-reads it. All calls run off the window thread.
@@ -390,6 +404,45 @@ type SearchPreferencesSource interface {
 	Save(context.Context, searchprefs.Snapshot, core.StoredSearchPreferences) (searchprefs.Snapshot, error)
 }
 
+// TerminalProviderInfo identifies an enabled terminal provider plugin whose
+// native settings view can be hosted under Tools > Terminal.
+type TerminalProviderInfo = pluginservice.TerminalProviderInfo
+
+// KeymapImportProvider identifies an enabled shortcut import provider validated by Core.
+type KeymapImportProvider struct {
+	PluginID    string
+	ProviderID  string
+	DisplayName string
+}
+
+// PluginKeymapImportResult holds decoded bindings from a plugin shortcut import
+// and the revalidation callback required before writing user settings.
+type PluginKeymapImportResult struct {
+	Path       string
+	Incoming   core.KeymapImportIncoming
+	Revalidate func(context.Context) error
+}
+
+var (
+	// ErrKeymapImportUnrecognized reports that the chosen folder did not match
+	// any recognition probe declared by the selected provider.
+	ErrKeymapImportUnrecognized = pluginservice.ErrKeymapImportUnrecognized
+	// ErrKeymapImportProviderUnavailable reports that the plugin backend did not
+	// negotiate the requested shortcut import provider.
+	ErrKeymapImportProviderUnavailable = pluginservice.ErrKeymapImportProviderUnavailable
+)
+
+// TerminalSettingsSession is an opened native terminal settings view hosted by
+// the Settings window. After OpenTerminalSettings returns it off the UI thread,
+// Mount, Configure, View and Close run on the UI thread (closing an unmounted
+// session is safe from any thread).
+type TerminalSettingsSession interface {
+	Mount() error
+	Configure(json.RawMessage) error
+	View() error
+	Close() error
+}
+
 // Options configure the settings window.
 type Options struct {
 	Themes           func() *appearance.Publication
@@ -407,8 +460,6 @@ type Options struct {
 	FileTypeMappings FileTypeMappingsSource
 	// PluginInstallsClosed releases downloads retained by the settings session.
 	PluginInstallsClosed func()
-	// GitHub is the account the GitHub settings page shows and drives; nil hides the card.
-	GitHub *GitHubAccount
 	// GitIdentity inspects and writes source-backed Git user.name/user.email config; nil hides the card.
 	GitIdentity GitIdentitySource
 	// GitExecution inspects and explicitly edits allowlisted Git execution policy settings.
@@ -483,6 +534,23 @@ type Options struct {
 	// RevokeNativeTrust forgets that grant, so the plugin's next native view asks again.
 	// It runs on the window's thread and hands the work to its owner.
 	RevokeNativeTrust func(id string)
+	// SetNativeExecution records where the user wants the plugin's native code to run. It runs
+	// on the window's thread and hands the work to its owner. Nil hides the choice.
+	SetNativeExecution func(id string, mode core.NativeExecutionMode)
+	// DefaultNativeExecution reports from memory the global default run mode for native plugins.
+	// Nil defaults to core.NativeExecutionAuto.
+	DefaultNativeExecution func() core.NativeExecutionMode
+	// SetDefaultNativeExecution records the global default run mode for native plugins without a
+	// per-plugin choice. It runs on the window's thread and hands the work to its owner. Nil
+	// hides the global default choice.
+	SetDefaultNativeExecution func(mode core.NativeExecutionMode)
+	// NativeExecutionIsolable reports whether this build can run native plugins in helper
+	// processes, which determines whether the global default dialog is offered.
+	NativeExecutionIsolable bool
+	// ResumeNative lets a plugin's native code run again that was paused because it crashed
+	// Lithe repeatedly. It runs on the window's thread and hands the work to its owner. Nil
+	// hides the button.
+	ResumeNative func(id string)
 	// PluginReleases lists the published releases source names, newest first, for the
 	// Installed tab's changelog. supported is false, with no error, when the repository is not
 	// one it can read releases from. It runs on a worker and must return when ctx is done; nil
@@ -522,9 +590,23 @@ type Options struct {
 	// SetTabLimit hands a change of Values.EditorTabLimit or EditorTabPolicy to the
 	// settings owner.
 	SetTabLimit func(limit int, policy string)
+	// TerminalProviders lists the enabled terminal provider plugins whose native settings
+	// view the Terminal page can host. It runs off the window thread. Both callbacks and an enabled provider
+	// are required to offer Tools > Terminal.
+	TerminalProviders func(context.Context) ([]TerminalProviderInfo, error)
+	// KeymapImportProviders lists enabled shortcut import providers validated by Core.
+	// It runs off the window thread when the shortcut import dialog opens; the callback
+	// owns logging any background enumeration degradation.
+	KeymapImportProviders func(context.Context) []KeymapImportProvider
+	// ImportKeymapFromProvider imports shortcuts from sourceDir through the selected plugin
+	// provider and returns a revalidation callback required before applying.
+	ImportKeymapFromProvider func(ctx context.Context, pluginID, providerID, sourceDir string, commandIDs []string) (PluginKeymapImportResult, error)
+	// OpenTerminalSettings verifies admission and maps the native settings library for an
+	// enabled terminal provider off the window thread.
+	OpenTerminalSettings func(ctx context.Context, pluginID, providerID string, onUpdate func(json.RawMessage) error, wake func()) (TerminalSettingsSession, error)
 	// TerminalShells lists the installed shells for the Terminal page and names the
 	// program automatic runs (localshell.InstalledShells and localshell.DefaultShell).
-	// It runs off the window thread. Nil leaves the page unavailable.
+	// It runs off the window thread.
 	TerminalShells func() (shells []localshell.Choice, automatic string)
 	// SetTerminalShell hands a change of Values.TerminalShell to the settings owner,
 	// like SetTabRows.
@@ -551,6 +633,8 @@ type Options struct {
 	// sorted as the page should show them. It runs off the window thread. Nil shows only
 	// the system's default font and the families already stored.
 	MonospaceFamilies func() []string
+	// AutomaticTerminalFamily resolves the runtime fallback off the UI thread alongside the list.
+	AutomaticTerminalFamily func() string
 	// SetHideGitGutter and SetInlineGitBlame hand a change of Values.HideGitGutter and
 	// Values.InlineGitBlame to the settings owner, like SetTabRows.
 	SetHideGitGutter  func(bool)
@@ -673,6 +757,10 @@ type Options struct {
 	SetDisableAutoSave func(bool)
 	// SetMarkdownNativePreview hands a change of Values.MarkdownNativePreview to the settings owner.
 	SetMarkdownNativePreview func(bool)
+	SetMarkdownBars          func(hideFloating, top bool)
+	// SetDisableMarkdownRemoteImages hands a change of Values.DisableMarkdownRemoteImages to the
+	// settings owner.
+	SetDisableMarkdownRemoteImages func(bool)
 	// ResetLayout puts the workbench's buttons back where the catalog puts them. It runs
 	// at once, on the settings window's thread, when the user presses the button, because
 	// pressing it is its own confirmation.
@@ -680,37 +768,30 @@ type Options struct {
 	// Toolchains is the Build settings page's loader. Nil leaves the page unavailable.
 	Toolchains     ToolchainLoader
 	PluginSettings PluginSettingsLoader
-	// AIGeneration reads the commit and inline-edit generation choices and SetAIGeneration
-	// saves them; they are Lithe's own preferences (ai_generation.go).
-	AIGeneration    func() AIGenerationSettings
-	SetAIGeneration func(AIGenerationSettings)
-	// AIProviders reads the Codex and Claude providers generation would use, off the window
-	// thread; nil leaves the source lines out.
-	AIProviders func(context.Context) []AIProviderStatus
-	// AIGlobalProviders reads the providers of AI management's global list generation can be
-	// pointed at, off the window thread; nil offers none. It never returns a key.
-	AIGlobalProviders func(context.Context) ([]AIGlobalProvider, error)
-	// OpenAIProviders opens the providers page of the AI management window, where the global
-	// providers are added and their keys stored.
-	OpenAIProviders func()
+	// InlineGenerators lists enabled workspace ai.generate v1 exports, sorted by ID.
+	InlineGenerators func() []string
+	AIGeneration     func() AIGenerationSettings
+	SetAIGeneration  func(AIGenerationSettings)
 	// IDEAPI is the IDE Connection page's loader. Nil leaves the page unavailable.
-	IDEAPI IDEAPILoader
-	// Agents is the Agents page's loader. Nil leaves the page unavailable.
-	Agents        AgentSessionsLoader
-	PluginRuntime func(string) PluginRuntimeState
-	RestartPlugin func(id, version, scope, workspace string)
+	IDEAPI            IDEAPILoader
+	BuildNativeConfig BuildNativeConfigHost
+	PluginRuntime     func(string) PluginRuntimeState
+	RestartPlugin     func(id, version, scope, workspace string)
 }
 
 // Controller opens the settings window and keeps at most one open: opening it again brings
 // the open one to the front and keeps its current page and values.
 type Controller struct {
-	opts             Options
-	workspaceOptions map[string][]WorkspaceBuildOptions // immutable after publication, guarded by mu
+	opts                  Options
+	workspaceOptions      map[string][]WorkspaceBuildOptions // immutable after publication, guarded by mu
+	workspaceNativeConfig []WorkspaceBuildNativeConfig       // immutable after publication, guarded by mu
 
 	// mu guards current: Open runs on the window thread of the window that asks, and
 	// OnClosed on the settings window's.
 	mu      sync.Mutex
 	current *window
+	// Only immutable artwork survives a settings window, never its effects or catalog.
+	installedIcons map[string]*installedIconPreview // guarded by mu
 }
 
 // GitAutoFetchRepo describes one repository of the open project in the Background Fetch card.
@@ -739,6 +820,39 @@ func (c *Controller) buildOptionsFor(system string) []WorkspaceBuildOptions {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.workspaceOptions[system]
+}
+
+// SetWorkspaceBuildNativeConfigs publishes the detected build instances whose
+// build systems expose provider-owned native configuration.
+func (c *Controller) SetWorkspaceBuildNativeConfigs(configs []WorkspaceBuildNativeConfig) {
+	c.mu.Lock()
+	c.workspaceNativeConfig = append([]WorkspaceBuildNativeConfig(nil), configs...)
+	c.mu.Unlock()
+	c.Invalidate()
+}
+
+func (c *Controller) buildNativeConfigsForSystem(buildSystemID, pluginID string) []WorkspaceBuildNativeConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []WorkspaceBuildNativeConfig
+	for _, cfg := range c.workspaceNativeConfig {
+		if cfg.BuildSystemID == buildSystemID && cfg.PluginID == pluginID {
+			out = append(out, cfg)
+		}
+	}
+	return out
+}
+
+func (c *Controller) buildNativeConfigsForPlugin(pluginID string) []WorkspaceBuildNativeConfig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []WorkspaceBuildNativeConfig
+	for _, cfg := range c.workspaceNativeConfig {
+		if cfg.PluginID == pluginID {
+			out = append(out, cfg)
+		}
+	}
+	return out
 }
 
 // NewController returns a controller with no window open.
@@ -790,8 +904,7 @@ func (c *Controller) OpenPluginsWithQuery(application *app.Application, current 
 }
 
 // OpenInstalledPlugin shows the plugin page's Installed tab on the Features of the plugin
-// pluginID, which is where the Agent tool window leads when an agent's command-line tool is
-// missing; an open window switches to it too.
+// pluginID, switching an already open window too.
 func (c *Controller) OpenInstalledPlugin(application *app.Application, current Values, pluginID string) error {
 	current.InstalledPlugin = &pluginID
 	return c.open(application, current, pagePlugins)
@@ -826,17 +939,6 @@ func (c *Controller) OpenGit(application *app.Application, current Values) error
 // where a build's options dialog leads to choose the project's runtime.
 func (c *Controller) OpenToolchains(application *app.Application, current Values) error {
 	return c.open(application, current, pageToolchains)
-}
-
-// OpenAI shows the window on the Generation page, where the commit area's settings button leads.
-func (c *Controller) OpenAI(application *app.Application, current Values) error {
-	return c.open(application, current, pageAIGeneration)
-}
-
-// OpenAgents shows the window on the Agents page under AI, where the Agent tool window's
-// History tab leads when no plugin may read its sessions.
-func (c *Controller) OpenAgents(application *app.Application, current Values) error {
-	return c.open(application, current, pageAgents)
 }
 
 // OpenDirectoryMarks shows the window on the Directory Marks & Colors page under Appearance & Behavior.
@@ -964,15 +1066,32 @@ type PluginFacts struct {
 	Capabilities []PluginCapability
 	// Settings counts the settings and setting actions the manifest declares.
 	Settings int
-	// Source is where the package came from, PluginSourceDisk or PluginSourceMarketplace, and
+	// Interfaces are the ways the plugin draws its own interface, each one of the
+	// PluginInterface constants.
+	Interfaces []string
+	// Source is where the package came from, one of the PluginSource constants, and
 	// empty when no approval is recorded for this version.
 	Source string
+	// Unreviewed says the package was approved from the community store's unreviewed list.
+	Unreviewed bool
 	// ArchiveSHA256 and ContentDigest are the digests the approval recorded.
 	ArchiveSHA256, ContentDigest string
 	// Programs are the program declarations the user approved, each compacted onto one line.
 	Programs []string
 	// Path is the installed package's directory.
 	Path string
+	// Unmet are the plugins it depends on that are missing; an enabled plugin does not run until
+	// there are none.
+	Unmet []core.UnmetDependency
+	// Execution is where its native code can run, which is nowhere when it has none.
+	Execution pluginservice.NativeExecution
+}
+
+// mayHaveSettings says whether the plugin's own Settings tab may show something: a declared
+// setting, or a settings region the plugin draws, which Settings leaves out. Only the loaded
+// form knows whether what the plugin draws is a region.
+func (f *PluginFacts) mayHaveSettings() bool {
+	return f.Settings > 0 || slices.Contains(f.Interfaces, PluginInterfaceView) || slices.Contains(f.Interfaces, PluginInterfaceNative)
 }
 
 // PluginReleaseSource names the releases a plugin's changelog lists: those of Repository, and,
@@ -1006,8 +1125,21 @@ type PluginRelease struct {
 
 // Where an installed package came from, as its approval records it.
 const (
+	PluginSourceBundled     = "bundled"
 	PluginSourceDisk        = "disk"
 	PluginSourceMarketplace = "marketplace"
+)
+
+// The ways a plugin draws its own interface, in the words Core's summary uses.
+const (
+	// PluginInterfaceNative is a native library the host loads from the package.
+	PluginInterfaceNative = "nativeView"
+	// PluginInterfaceProcess is drawn by the plugin's own backend process.
+	PluginInterfaceProcess = "processView"
+	// PluginInterfaceWeb is a page shown in a web view.
+	PluginInterfaceWeb = "web"
+	// PluginInterfaceView is a tree of JSON nodes the backend returns and the host draws.
+	PluginInterfaceView = "view"
 )
 
 // PluginCapability is one thing an installed plugin provides, as its manifest declares it.
@@ -1041,11 +1173,11 @@ const (
 	CapabilityBuildSystem     = "buildSystem"
 	CapabilityProjectTemplate = "projectTemplate"
 	CapabilityToolWindow      = "toolWindow"
+	CapabilityWindow          = "window"
 	CapabilityCommand         = "command"
+	CapabilityCommitAction    = "commitAction"
 	CapabilityVersionControl  = "versionControl"
-	// CapabilityAgent is an agent of the API-45 agents section; its CLI is the missing command
-	// the card offers to install.
-	CapabilityAgent = "agent"
+	CapabilityTerminal        = "terminalProvider"
 )
 
 // The values of Values.ProjectOpenDestination besides asking.

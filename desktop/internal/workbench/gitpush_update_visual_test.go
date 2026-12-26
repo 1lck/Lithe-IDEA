@@ -43,7 +43,7 @@ func TestVisualPushRejectedUpdate(t *testing.T) {
 
 			h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 			h.awaitWithin(reviewTimeout, "the conflicted update", func() bool {
-				return !p.log.sync.busy && p.gitHistory.conflicts.open && len(p.gitHistory.operation.ConflictedPaths) == 1
+				return !p.log.sync.active() && p.gitHistory.conflicts.open && len(p.gitHistory.operation.ConflictedPaths) == 1
 			})
 			h.settleChain()
 			h.clickNamed("shared.txt")
@@ -56,9 +56,12 @@ func TestVisualPushRejectedUpdate(t *testing.T) {
 			h.clickNamed(h.shared("desktop.gitReview.close"))
 			h.settleChain()
 			shot("banner")
-			p.log.sync.busy = true
-			h.app.resumeWaitingPush(p, p.waitingPushAt(local))
-			p.log.sync.busy = false
+			waiting := p.waitingPushAt(local)
+			p.log.sync.runs = []*syncRun{{
+				root: local, operation: "git_push_update", label: pushUpdateLabel(h.app.language(), waiting.push.branch), cancel: func() {},
+			}}
+			h.app.resumeWaitingPush(p, waiting)
+			p.log.sync.runs = nil
 			h.pumpFrame()
 			shot("sync-busy")
 		})
@@ -87,7 +90,7 @@ func TestVisualPushRejectedUnresolved(t *testing.T) {
 			h.awaitPushRejectedQuestion(p)
 			h.clickNamed(h.shared("desktop.pushUpdate.merge"))
 			want := i18n.SharedFormat(h.app.language(), "desktop.pushUpdate.unresolvedStash", map[string]string{"branch": "main", "stash": "stash@{0}"})
-			h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.busy && h.notified(want) })
+			h.awaitWithin(reviewTimeout, "the unresolved update", func() bool { return !p.log.sync.active() && h.notified(want) })
 			h.settleChain()
 			shot("unresolved")
 		})

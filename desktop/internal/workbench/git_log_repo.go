@@ -159,7 +159,7 @@ func (a *App) setLogRepo(p *project, id, full, short string) {
 	}
 	l := &p.log
 	l.reference, l.referenceLabel, l.refSelected = full, short, full
-	a.loadLog(p)
+	a.loadLogFresh(p)
 }
 
 // workspaceSelection asks Core which repository a view acts on, given the ID of the one the log
@@ -273,6 +273,7 @@ func (a *App) logCursorCloser(owner context.Context, pager historyPager) func(ro
 }
 
 func (l *gitLogState) stopLogPublication() {
+	l.clearPendingLocate()
 	l.gen++
 	l.loading, l.loadingMore = false, false
 	l.projGen++

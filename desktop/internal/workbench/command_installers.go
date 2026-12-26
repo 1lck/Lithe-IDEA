@@ -28,6 +28,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/processledger"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
 
 // commandProbeTimeout bounds one directory probe of a toolDefault installation. A probe only
@@ -82,10 +83,7 @@ func (s settingsCommandInstalls) plugin(ctx context.Context, pluginID string) (p
 	return pluginservice.ToolchainPlugin{}, fmt.Errorf("plugin %s is not enabled", pluginID)
 }
 
-// Missing asks Core for the plugin's systemCommand launches and agents and looks each one's
-// commands up as its launch does: the debug adapter's lookup for a debug adapter, the agent's
-// tool resolution for an agent, the plugin runner's for everything else, all of which add the
-// directories recorded for the plugin to PATH.
+// Missing checks the system commands and tools Core associates with plugin launches.
 func (s settingsCommandInstalls) Missing(ctx context.Context, pluginID string) (_ []settingswindow.MissingCommand, err error) {
 	// A failed check leaves the cards without install buttons, which the window falls back to.
 	defer func() {
@@ -110,6 +108,9 @@ func (s settingsCommandInstalls) Missing(ctx context.Context, pluginID string) (
 	var missing []settingswindow.MissingCommand
 	tools := sync.OnceValue(func() map[string]string { return s.toolNames(ctx) })
 	for _, consumer := range requirements.Consumers {
+		if consumer.Kind == "agent" {
+			continue
+		}
 		commands := make([]string, 0, len(consumer.Commands))
 		installerID := ""
 		for _, required := range consumer.Commands {
@@ -198,7 +199,7 @@ func (a *App) buildCommandPath(pluginID string, commands []core.RequiredCommand)
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// found reports whether the launch or agent consumer finds one of commands. Only a launch that
+// found reports whether the launch consumer finds one of commands. Only a launch that
 // would fail for want of a command counts as missing; any other failure is not one an installer
 // fixes.
 func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, declared core.PluginContributions, consumer core.CommandConsumer, commands []string) bool {
@@ -212,16 +213,13 @@ func (s settingsCommandInstalls) found(ctx context.Context, pluginID string, dec
 			return err == nil || s.app.buildCommandPath(pluginID, consumer.Commands) != ""
 		}
 		_, err = s.app.plugins.Backend.ResolveCommand(pluginID, commands)
-	case "agent":
+	case "tool":
 		if consumer.ID == nil {
 			return true
 		}
-		tool, ok := declared.AgentTools[*consumer.ID]
-		if !ok {
-			return true
-		}
-		_, err = s.app.resolveAgentTool(ctx, "", pluginID, tool)
-		return !agentToolMissing(err)
+		_, err = s.app.resolvePluginToolSelection(ctx, "", pluginID, *consumer.ID)
+		var unavailable *toolchain.UnavailableError
+		return !errors.As(err, &unavailable) || unavailable.Terminal
 	case "debugAdapter":
 		lookup := s.app.installedCommands().Lookup(pluginID, func(name string) (string, error) { return debugLookupCommand(ctx, name) })
 		_, err = pluginhost.ResolveCommand(commands, lookup)
@@ -244,8 +242,6 @@ func commandConsumerCapability(kind string) string {
 		return settingswindow.CapabilityVersionControl
 	case "debugAdapter":
 		return settingswindow.CapabilityDebugger
-	case "agent":
-		return settingswindow.CapabilityAgent
 	}
 	return ""
 }
@@ -731,12 +727,43 @@ func commandMissingMessage(language i18n.Language, err error) (string, bool) {
 	return i18n.SharedFormat(language, "desktop.plugins.commandMissingHelp", map[string]string{"commands": strings.Join(missing.Commands, " | ")}), true
 }
 
+// toolchainUnavailableMessage tells the user, in language, why Core refused to resolve a
+// required toolchain; ok is false for any other error or when the tool ID is empty.
+func toolchainUnavailableMessage(language i18n.Language, err error) (string, bool) {
+	var unavailable *toolchain.UnavailableError
+	if !errors.As(err, &unavailable) {
+		return "", false
+	}
+	tool := strings.TrimSpace(unavailable.Tool)
+	if tool == "" {
+		return "", false
+	}
+	switch unavailable.Code {
+	case "definitionUnavailable":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchDefinitionUnavailable", map[string]string{"tool": tool}), true
+	case "notFound":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchNotFound", map[string]string{"tool": tool}), true
+	case "versionUnsatisfied":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchVersionUnsatisfied", map[string]string{"tool": tool}), true
+	case "projectCodeRequiresAction":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchProjectTrustRequired", map[string]string{"tool": tool}), true
+	case "conflict":
+		return i18n.SharedFormat(language, "desktop.toolchains.launchConflict", map[string]string{"tool": tool}), true
+	default:
+		return i18n.SharedFormat(language, "desktop.toolchains.launchUnavailable", map[string]string{"tool": tool}), true
+	}
+}
+
 // launchFailureText is the message of a plugin launch or provider request that failed: the
-// missing commands when it found none, why safe mode holds the process back when Core refused
-// it for want of trust, the provider's own message when the provider answered with an error,
-// the error itself otherwise.
+// missing commands when it found none, the localized toolchain refusal when Core could not
+// select a required tool, why safe mode holds the process back when Core refused it for want
+// of trust, the provider's own message when the provider answered with an error, the error
+// itself otherwise.
 func (a *App) launchFailureText(err error) string {
 	if message, ok := commandMissingMessage(a.language(), err); ok {
+		return message
+	}
+	if message, ok := toolchainUnavailableMessage(a.language(), err); ok {
 		return message
 	}
 	if core.IsLaunchUntrustedWorkspace(err) {

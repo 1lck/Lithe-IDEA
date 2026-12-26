@@ -699,10 +699,11 @@ func (w *RemoteWorkspace) SessionID() string {
 type remoteWorkspaceKey struct{}
 
 // WithRemoteWorkspace returns a context whose requests run on the host of binding. Every
-// request of the context carries the binding except the remote.* commands, which name their
-// session themselves, and the payload-only commands (payloadOnlyCommands); Core refuses a
-// command that has no remote adapter with CodeNotSupported, so nothing of the context falls
-// back to the local placeholder. While the binding has no session a request fails at once with
+// request of the context carries the binding except session-ID-addressed commands (remote.*
+// and the lsp.* lifecycle commands that name their session themselves) and the
+// payload-only commands (payloadOnlyCommands); Core refuses a command that has no remote
+// adapter with CodeNotSupported, so nothing of the context falls back to the local
+// placeholder. While the binding has no session a request fails at once with
 // CodeConnectionClosed and Core never sees it.
 func WithRemoteWorkspace(ctx context.Context, binding *RemoteWorkspace) context.Context {
 	if binding == nil {
@@ -736,22 +737,81 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // that will then fail. workspace.filterChanges drops the host watch's changes in folders Core
 // hides, by name alone; workspace.searchPresentation groups search results by the paths it is
 // sent, and workspace.replaceText replaces in the text it is sent, which Replace All read from
-// the host. editor.find searches the text of the editor or the diff side it is sent, and
-// github.parseRemote reads the GitHub repository out of the remote URL the host's Git answered.
+// the host. editor.find searches the text of the editor or the diff side it is sent,
+// editor.planTextEdits validates, orders, and normalizes plugin document edit batches strictly
+// from payload text, and github.parseRemote reads the GitHub repository out of a marketplace
+// source URL.
+// build.decodeInlineTestResults, build.mergeTestOutcomes, build.projectOptions,
+// build.resolveModelInputs and build.resolveTestRunOutcome compute purely from their request
+// payloads (inline canonical report validation, test identifier list reduction, team Build
+// options document validation, read-only model snapshot projection, and run verdict reduction)
+// without touching the filesystem, workspace, network, or processes.
+// debug.validateAdapterEndpoint inspects only the host and port in its payload
+// without touching the filesystem or workspace state.
 // diff.compareTexts compares two texts the host already read or holds on the clipboard.
+// git.historyWindow plans history refresh limits, head-displacement extensions, continuation
+// deduplication, and selection retention purely from commit identity payloads.
+// git.normalizeChangeTargets drops entries strictly below a selected untracked directory
+// summary of the same repository purely from payload roots and paths without touching disk,
+// workspace state, or processes.
+// git.rebasePlanPreview validates interactive rebase drafts and derives step messages and
+// startSteps purely from commit and step payloads without touching any repository or process.
 // git.workspaceHistoryMerge, git.workspaceRepositorySelection and git.workspaceStatusMerge plan
 // over payload data alone; git.workspaceChangeGroups is excluded because Core maps repository
 // paths through lithe_workspace::remote_path for remote submodule ancestry.
+// keymap.analyzeConflicts, keymap.decodeImport, keymap.evaluateContext, keymap.modifierGestureStep,
+// keymap.parseContext, keymap.planImportBindings, keymap.planImportSources, keymap.schemes.reduce
+// and keymap.workbenchActions compute purely from their request payloads (static catalogs, context
+// compilation/evaluation, gesture state transitions, scheme reduction, import source planning,
+// reply decoding and conflict analysis) without touching the filesystem, workspace, network, or
+// processes.
 // workbench.notifications.reduceReadState reduces per-window notification read metadata purely
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
 // payload.
 // lsp.classifyNavigationTarget classifies physical jump targets purely from its payload.
+// lsp.documentPath decodes file URIs for the platform in the request. It needs neither
+// a live session nor filesystem access.
+// plugins.declarative.runPlan, plugins.declarative.discoverTests and plugins.declarative.testPlan
+// validate a manifest and expand run/test templates purely from their payloads without touching
+// the filesystem, workspace, or processes.
+// plugins.hostApi.describe and plugins.hostApi.authorize read only Core's static host-method
+// catalog and request payload without touching the filesystem, workspace, or processes.
+// plugins.languageServers.stateRetention selects expired per-workspace state directory names
+// purely from retention bounds, timestamps, and active names in its payload.
 // search.actions matches host-localized action catalog text purely from its payload.
+// terminal.parseLinkTarget interprets terminal link text purely from its payload without
+// touching the filesystem or workspace state.
+// build.configurationPlan, build.decodeConfiguration, build.configurationEditPlan and
+// build.decodeConfigurationEdit validate and plan native build configuration payloads purely from
+// their arguments without touching the host filesystem or spawning processes.
+// toolchains.editConsumerPreferences and toolchains.resolveConsumerPreferences edit or resolve
+// inert consumer-scoped tool preferences and symbolic workspace inheritance purely from their
+// payloads without filesystem I/O.
+// workspace.orderEntries compares sibling names and directory flags purely from its payload
+// without touching disk or workspace state.
+// workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
+// without touching disk or workspace state.
+// toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
+// tool definition declares; it reads no file, so the host's own Core answers it.
+// git.classifyMetadataEffects and git.classifyWorkspacePaths read the paths a watch reported and
+// the Git directories and repository identifiers the window names; they read no file and start
+// no process, so the host's own Core answers them with the platform of the workspace that was
+// observed.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
 var payloadOnlyCommands = map[string]bool{
+	"build.configurationEditPlan":             true,
+	"build.configurationPlan":                 true,
+	"build.decodeConfiguration":               true,
+	"build.decodeConfigurationEdit":           true,
+	"build.decodeInlineTestResults":           true,
+	"build.mergeTestOutcomes":                 true,
+	"build.projectOptions":                    true,
+	"build.resolveModelInputs":                true,
+	"build.resolveTestRunOutcome":             true,
+	"debug.validateAdapterEndpoint":           true,
 	"diff.compareTexts":                       true,
 	"document.lifecycle":                      true,
 	"document.planSaveBatch":                  true,
@@ -762,25 +822,58 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.lineEdit":                         true,
 	"editor.navigationHistory.reduce":         true,
 	"editor.parseNavigationInput":             true,
+	"editor.planTextEdits":                    true,
 	"editor.recent.reduce":                    true,
 	"editor.recovery.decide":                  true,
+	"git.classifyMetadataEffects":             true,
+	"git.classifyWorkspacePaths":              true,
+	"git.historyWindow":                       true,
 	"git.localExcludePlan":                    true,
+	"git.normalizeChangeTargets":              true,
+	"git.rebasePlanPreview":                   true,
+	"git.rollbackPlan":                        true,
 	"git.rollbackTargets":                     true,
 	"git.workspaceHistoryMerge":               true,
 	"git.workspaceRepositorySelection":        true,
 	"git.workspaceStatusMerge":                true,
 	"github.parseRemote":                      true,
+	"keymap.analyzeConflicts":                 true,
+	"keymap.decodeImport":                     true,
+	"keymap.evaluateContext":                  true,
+	"keymap.modifierGestureStep":              true,
+	"keymap.parseContext":                     true,
+	"keymap.planImportBindings":               true,
+	"keymap.planImportSources":                true,
+	"keymap.schemes.reduce":                   true,
+	"keymap.workbenchActions":                 true,
 	"languages.matchFirstLine":                true,
 	"lsp.activationPolicy":                    true,
 	"lsp.classifyNavigationTarget":            true,
+	"lsp.builtinCompletions":                  true,
+	"lsp.builtinHover":                        true,
+	"lsp.builtinNavigation":                   true,
+	"lsp.documentPath":                        true,
 	"markdown.outline":                        true,
+	"plugins.declarative.discoverTests":       true,
+	"plugins.declarative.runPlan":             true,
+	"plugins.declarative.testPlan":            true,
+	"plugins.hostApi.authorize":               true,
+	"plugins.hostApi.describe":                true,
+	"plugins.languageServers.stateRetention":  true,
+	"runConfig.selectContextConfiguration":    true,
 	"search.actions":                          true,
+	"terminal.parseLinkTarget":                true,
 	"text.decode":                             true,
 	"text.encode":                             true,
+	"toolchains.editConsumerPreferences":      true,
+	"toolchains.executableLayoutHome":         true,
+	"toolchains.resolveConsumerPreferences":   true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,
+	"workspace.orderEntries":                  true,
 	"workspace.replaceText":                   true,
 	"workspace.searchPresentation":            true,
+	"workspace.searchTextBatch":               true,
 }
 
 // RemoteWorkspaceOf is the binding WithRemoteWorkspace put in ctx, nil for a local context.
@@ -797,13 +890,9 @@ type remoteWorkspace struct {
 	RemoteRoot string `json:"remoteRoot"`
 }
 
-// remoteWorkspaceRequest is what a request of ctx sends as its remote workspace: nil for a
-// local context, a remote.* command and a payload-only command, the binding's session and roots
-// otherwise. session is the pointer the request read, so a later loss detaches only that
-// session.
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *string, err error) {
 	binding = RemoteWorkspaceOf(ctx)
-	if binding == nil || isRemoteSessionCommand(command) || payloadOnlyCommands[command] {
+	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] {
 		return nil, nil, nil, nil
 	}
 	session = binding.session.Load()
@@ -817,10 +906,23 @@ func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWo
 	return &remoteWorkspace{SessionID: *session, LocalRoot: binding.localRoot, RemoteRoot: binding.remoteRoot}, binding, session, nil
 }
 
-// isRemoteSessionCommand reports whether command addresses a session by its id rather than
-// through the request's remote workspace.
-func isRemoteSessionCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.")
+// lspSessionLifecycleCommands are the runtime lsp.* commands that tear down or drain an
+// existing Core-owned session addressed by its sessionId. They stay usable after a remote
+// workspace binding detaches, so a lost connection cannot strand a running server. Active
+// session operations (document sync, requests, build/VCS/toolchain calls) still require the
+// binding and fail with CodeConnectionClosed after it detaches.
+var lspSessionLifecycleCommands = map[string]bool{
+	"lsp.stopServer":        true,
+	"lsp.destroyServer":     true,
+	"lsp.waitEvents":        true,
+	"lsp.pollEvents":        true,
+	"lsp.cancelOperation":   true,
+	"lsp.hostResponse":      true,
+	"lsp.applyEditResponse": true,
+}
+
+func isSessionAddressedCommand(command string) bool {
+	return strings.HasPrefix(command, "remote.") || lspSessionLifecycleCommands[command]
 }
 
 // remoteWorkspaceAnswered detaches session from binding when the request failed because its

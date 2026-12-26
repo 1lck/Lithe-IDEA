@@ -1331,7 +1331,6 @@ type hostLog struct {
 	copied   []string
 	views    []View
 	revealed []string
-	settings int
 }
 
 // testOptions are window options over source with the synthetic catalog and a fixed clock,
@@ -1362,11 +1361,6 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 			defer log.mu.Unlock()
 			log.views = append(log.views, view)
 		},
-		OpenSessionSettings: func() {
-			log.mu.Lock()
-			defer log.mu.Unlock()
-			log.settings++
-		},
 		Clipboard: func(text string) error {
 			log.mu.Lock()
 			defer log.mu.Unlock()
@@ -1385,7 +1379,7 @@ func testOptions(source Source, log *hostLog) WindowOptions {
 
 // settle waits, up to a deadline, until the model's background work has returned and its
 // results are applied.
-func settle(t *testing.T, m *Model) {
+func settle(t testing.TB, m *Model) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() {

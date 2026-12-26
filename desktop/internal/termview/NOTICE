@@ -5,9 +5,10 @@ A copy of the license is in the LICENSE file at the root of this repository.
 Motty
 Copyright 2026 Motty contributors
 
-The following packages were ported from it:
+The following ports and changes are historical. The screen and encoders now
+live in the native terminal provider, not in the desktop host:
 
-- desktop/internal/term        from internal/term (the screen and its encoders)
+- module/terminal-motty/internal/term from internal/term (the screen and its encoders)
 - desktop/internal/localshell  from internal/localshell (the local shell on a pty)
 - desktop/internal/shellkind   from internal/shellkind (shell detection)
 - desktop/internal/termview    from internal/workbench (the terminal view: the row cache,
@@ -67,7 +68,7 @@ taken now:
             stored in the workbench's font preferences for the Terminal scope, bounded by
             fontprefs.MinSize..MaxSize and defaulting to fontprefs.DefaultSize
 
-desktop/internal/term follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
+The screen port follows Motty's internal/term at e01cb476 (2026-12-01): every Motty
 change to it since the port was merged in, among them the cleared screen kept in the
 scrollback (4055f3cb, 117e66ad), the prompt kept across early input and PS1 line clears
 (61bba6fc, 7e1554cc), full scrollback on wide terminals (95e1f44a), no rewrapping of a

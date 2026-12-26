@@ -43,11 +43,15 @@ if [[ $mode == check ]]; then
     fi
     "$python" -B tests/test_package.py -v
 fi
+# "make run" reports a module's tests as skipped, not failed, when they exit with 77: this computer
+# lacks something they need. The last line printed is the reason it shows.
+unavailable=1
+if [[ $mode == test ]]; then unavailable=77; fi
 if [[ $os != darwin && $mode != frontend && $mode != package ]]; then
-    echo "$mode requires the macOS Core and UI test harness; use make package for native builds." >&2
-    exit 2
+    echo "needs the macOS Core and UI test harness; use make package for native builds" >&2
+    exit "$unavailable"
 fi
-archive=dev.lithe.github-0.1.0-$platform-$arch.zip
+archive=dev.lithe.github-0.1.2-$platform-$arch.zip
 host=$(cd "${LITHE_HOST_DIR:-../..}" && pwd -P)
 core_checkout() {
     local dir
@@ -58,7 +62,7 @@ core_checkout() {
         fi
         [[ -z ${LITHE_CORE_RUST_DIR:-} ]] || break
     done
-    echo "Set LITHE_CORE_RUST_DIR to a Core checkout containing $core_rev" >&2
+    echo "needs a Core checkout containing $core_rev in LITHE_CORE_RUST_DIR" >&2
     return 1
 }
 zig=${ZIG:-$(command -v zig || true)}
@@ -78,42 +82,45 @@ zig_version=$("$zig" version | tr -d '\r')
 newer_or_equal() { [[ $(printf '%s\n%s\n' "$2" "${1%%[-+]*}" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 newer_or_equal "$zig_version" "$zig_min" || { echo "Zig $zig_version is older than $zig_min." >&2; exit 1; }
 # Read blobs directly: git archive with core.autocrlf=true rewrites the ABI header.
-for input in lithe_native.h nativeplugin.go bridge.go loader.go loader_unix.go loader_windows.go loader_darwin.go loader_linux.go; do
-    git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input"
+# The isolated loader shares its C transport with terminal surfaces. The only
+# part that needs Desktop's internal Core package is terminal resolution.
+loader=$(git -C "$host" ls-tree --name-only "$host_rev:desktop/internal/nativeplugin")
+for input in $loader; do
+    case "$input" in
+        terminal_resolution.go|*_test.go) ;;
+        *.go|*.h|*.c) git -C "$host" cat-file blob "$host_rev:desktop/internal/nativeplugin/$input" > "$work/$input" ;;
+    esac
 done
 verify "$work/lithe_native.h" "$native_sha"
-# Exercise the desktop editor presentation hook in integration tests. The
-# package still targets the pinned v2 binding; no checkout code enters it.
-if [[ $mode == test || $mode == check ]]; then
-    cp "$host"/desktop/internal/nativeplugin/{nativeplugin,loader}.go "$work/"
-    verify "$work/nativeplugin.go" "$editor_bridge_sha"
-    verify "$work/loader.go" "$editor_loader_sha"
-fi
 viva=$(cd tests && go list -mod=readonly -find -f '{{.Dir}}' github.com/vivaui/viva/capi | tr -d '\r')
 verify "$viva/viva.h" "$viva_sha"
 cp tests/{go.mod,go.sum} "$work/"
 cache=${LITHE_CORE_BUILD:-$host/.artifacts/desktop/lithe-core/$cpu-apple-darwin/debug}
 if [[ $mode == test || $mode == check || $mode == smoke ]]; then
-    if ! grep -Fxq "core-revision=$core_rev" "$cache/identity.txt" || ! grep -Fxq 'core-worktree=clean' "$cache/identity.txt"; then
-        echo "Expected a clean Core build at $core_rev. Run desktop-go.sh build with LITHE_CORE_PIN=1 or set LITHE_CORE_BUILD." >&2
-        exit 1
+    if ! grep -Fxqs "core-revision=$core_rev" "$cache/identity.txt" || ! grep -Fxqs 'core-worktree=clean' "$cache/identity.txt"; then
+        echo "Build it with LITHE_CORE_REVISION=$core_rev desktop-go.sh --print-core-stage, or set LITHE_CORE_BUILD to one." >&2
+        echo "needs a clean Core build at ${core_rev:0:8}" >&2
+        exit "$unavailable"
     fi
 fi
 if [[ $mode == test || $mode == check ]]; then
-    core=$(core_checkout)
+    core=$(core_checkout) || exit "$unavailable"
 fi
 if [[ $mode == smoke ]]; then
     "$python" tests/archive.py dist/package "dist/$archive" "$platform" "$arch"
     unzip -q "dist/$archive" -d "$work/package"
     mkdir "$work/window" "$work/fixture"
+    # Keep origin detection inside a fresh repository, never the developer checkout.
+    git init -q --template= "$work/fixture"
     cp tests/window/main.go "$work/window/"
-    install -m 755 tests/window/gh.sh "$work/fixture/gh"
     export CGO_CFLAGS="\"-I$cache/include\""
     native_libs=$(cat "$cache/native-static-libs.txt")
     export CGO_LDFLAGS="\"-L$cache/lib\" -llithe_core $native_libs"
     (cd "$work" && go build -mod=readonly -p 3 -tags capi_cgo,dev -o smoke ./window)
-    "$python" -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
-        "$work/smoke" "$root/$work/package" "$root/$work/fixture"
+    for isolated in 0 1; do
+        GITHUB_PANEL_ISOLATED=$isolated "$python" -c 'import subprocess,sys; subprocess.run(sys.argv[1:],timeout=30,check=True)' \
+            "$work/smoke" "$root/$work/package" "$root/$work/fixture"
+    done
     "$python" tests/archive.py "$work/package" "dist/$archive" "$platform" "$arch"
     exit 0
 fi
@@ -151,7 +158,8 @@ if [[ $mode == frontend ]]; then
     mv -f "$lib" ".artifacts/${library##*/}"
     exit 0
 fi
-if [[ $mode != test ]]; then
+# UI tests exercise the packaged backend as well as the native library.
+if [[ $mode == test || $mode == check || $mode == package ]]; then
     mkdir "$pkg/bin"
     if [[ $os == darwin ]]; then
         "$zig" build-obj backend/main.zig "${target[@]}" -femit-bin="$work/backend.o"
@@ -175,9 +183,21 @@ if [[ $mode != package ]]; then
     cp tests/*_test.go "$work/"
     export GITHUB_PANEL_SHOTS="$PWD/.artifacts/screenshots"
     before=$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)
-    (cd "$work" && go mod verify && go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v .)
+    # Keep the two screenshot-heavy groups and remaining race tests bounded.
+    (
+        cd "$work"
+        go mod verify
+        race=(go test -mod=readonly -race -p 3 -tags "$tags" -count=1 -timeout=60s -v)
+        panels='TestAccountAndPalette|TestPanelCancelRetry|TestMixedReviewRows'
+        reviews='TestReviewResize|TestReviewLayout'
+        "${race[@]}" -run "^($panels)$" .
+        "${race[@]}" -run "^($reviews)$" .
+        "${race[@]}" -skip "^($panels|$reviews)$" .
+        GITHUB_PANEL_ISOLATED=1 "${race[@]}" -run '^Test(AccountChangeDropsDraft|RevocationWakesOtherSurface|PreferenceSyncKeepsCreateTarget|HiddenSurfaceSkipsRefresh|HiddenViewRechecksIdentity)$' .
+    )
     if [[ $mode == check ]]; then
         "$zig" fmt --check backend/*.zig
+        "$zig" test backend/device.zig -lc
         "$python" backend/test_async.py "$pkg/$backend" -v
     fi
     [[ $before == "$(find "$pkg" -type f -exec shasum -a 256 {} + | sort)" ]]

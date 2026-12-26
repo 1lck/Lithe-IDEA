@@ -9,12 +9,24 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/gfx"
 )
+
+func awaitSignal(t testing.TB, what string, ch <-chan struct{}) {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ch:
+	case <-timer.C:
+		t.Fatalf("timed out after 5s waiting for %s", what)
+	}
+}
 
 type slowCancelNewProjectKernel struct {
 	*testKernel
@@ -81,14 +93,14 @@ func (k *slowCancelCloneKernel) finish() {
 }
 
 type reviewTargetBlockingCommitKernel struct {
-	*testKernel
+	*realGitStatusKernel
 	gate     atomic.Pointer[blockingGate]
 	calls    atomic.Int32
 	repoRoot string
 }
 
-func (k *reviewTargetBlockingCommitKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.Client.GitStatus(ctx, root)
+func newReviewTargetBlockingCommitKernel(root string) *reviewTargetBlockingCommitKernel {
+	return &reviewTargetBlockingCommitKernel{realGitStatusKernel: newRealGitStatusKernel(), repoRoot: root}
 }
 
 func (k *reviewTargetBlockingCommitKernel) WorkspaceCommitPrepare(ctx context.Context, request core.WorkspaceCommitRequest) (core.WorkspaceCommitPreparation, error) {
@@ -479,10 +491,7 @@ func TestCloneModalNoCloseAndGuardedWhileCancelling(t *testing.T) {
 func TestCommitReviewAndResultsLockedWhileBusy(t *testing.T) {
 	t.Run("review_modal", func(t *testing.T) {
 		dir := newTestRepository(t)
-		kernel := &reviewTargetBlockingCommitKernel{
-			testKernel: &testKernel{Client: core.NewClient()},
-			repoRoot:   dir,
-		}
+		kernel := newReviewTargetBlockingCommitKernel(dir)
 		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 		p := h.openCommit(dir)
 		h.stageAll(p)
@@ -549,10 +558,7 @@ func TestCommitReviewAndResultsLockedWhileBusy(t *testing.T) {
 
 	t.Run("results_dismiss_while_retrying", func(t *testing.T) {
 		dir := newTestRepository(t)
-		kernel := &reviewTargetBlockingCommitKernel{
-			testKernel: &testKernel{Client: core.NewClient()},
-			repoRoot:   dir,
-		}
+		kernel := newReviewTargetBlockingCommitKernel(dir)
 		h := newHarnessWithLanguages(t, kernel, []string{"en-US"})
 		p := h.openCommit(dir)
 

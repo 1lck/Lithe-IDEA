@@ -1,9 +1,11 @@
 package settingswindow
 
 import (
+	"context"
 	"slices"
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
@@ -25,6 +27,8 @@ type keymapState struct {
 	focus bool
 	// message is why the last recorded chord was refused, under its action.
 	message, messageFor string
+	// analyzeConflicts overrides Core's keymap.analyzeConflicts call in tests.
+	analyzeConflicts func(context.Context, core.KeymapAnalyzeConflictsRequest) (core.KeymapAnalyzeConflictsResponse, error)
 }
 
 // keymapPage is the Keymap page: every action of the shortcut catalog with its keys, a
@@ -185,12 +189,11 @@ func (w *window) keymapRowMenu(row ui.Box, action shortcuts.Action) {
 func (w *window) restoreKeymapAction(action shortcuts.Action) {
 	keys := w.sess.values.Keymap
 	w.keymap.recording, w.keymap.message = "", ""
-	for _, chord := range w.scheme.defaults.Effective(action) {
-		if owner, taken := keys.Owner(chord, action.ID); taken {
-			w.keymap.messageFor = action.ID
-			w.keymap.message = w.text.Keymap.Conflict(shortcuts.Text(w.text, chord), owner.Title(w.text))
-			return
-		}
+	defaults := w.scheme.defaults.Effective(action)
+	if message, blocked := w.checkKeymapConflict(action, keys, defaults); blocked {
+		w.keymap.messageFor = action.ID
+		w.keymap.message = message
+		return
 	}
 	w.setKeymap(w.scheme.changes.Without(action.ID))
 }
@@ -303,8 +306,8 @@ func (w *window) recordChord(action shortcuts.Action, list []keymap.Chord, chord
 		return
 	}
 	keys := w.sess.values.Keymap
-	if owner, taken := keys.Owner(chord, action.ID); taken {
-		k.message = t.Conflict(shortcuts.Text(w.text, chord), owner.Title(w.text))
+	if message, blocked := w.checkKeymapConflict(action, keys, []keymap.Chord{chord}); blocked {
+		k.message = message
 		return
 	}
 	k.recording, k.message = "", ""

@@ -29,10 +29,11 @@ type workspaceNotificationRevision struct {
 }
 
 // SyncFunctionRelay sends Core the complete view the cross-plugin relay checks
-// calls against: the enabled plugins that declare pluginFunctions, copied from
-// their normalised manifests without interpretation, and the live workspace
-// contexts. Each call replaces the previous view, so installing, updating,
-// disabling and uninstalling a plugin take effect at once.
+// calls and channels against: the enabled plugins that declare pluginFunctions
+// or pluginExtensions, copied from their normalised manifests without
+// interpretation, and the live workspace contexts. Each call replaces the
+// previous view, so installing, updating, disabling and uninstalling a plugin
+// take effect at once.
 func (s *Service) SyncFunctionRelay(ctx context.Context, entries []pluginmanager.Entry) error {
 	if s == nil || s.Contexts == nil {
 		return nil
@@ -54,15 +55,17 @@ func (s *Service) syncFunctionRelay(ctx context.Context, snapshot InstalledSnaps
 	var plugins []core.RelayPlugin
 	failures := []error{snapshot.catalogErr}
 	for index, installed := range snapshot.manifests {
-		functions := snapshot.contributions(index).Functions
-		if functions == nil {
+		declared := snapshot.contributions(index)
+		plugin := core.RelayPlugin{PluginID: installed.entry.Installed.ID}
+		if declared.Functions != nil {
+			plugin.Exports, plugin.Calls = declared.Functions.Exports, declared.Functions.Calls
+		}
+		if extensions := declared.PluginExtensions; len(extensions) > 0 && string(extensions) != "null" {
+			plugin.PluginExtensions = extensions
+		} else if declared.Functions == nil {
 			continue
 		}
-		plugins = append(plugins, core.RelayPlugin{
-			PluginID: installed.entry.Installed.ID,
-			Exports:  functions.Exports,
-			Calls:    functions.Calls,
-		})
+		plugins = append(plugins, plugin)
 	}
 	_, workspaces := s.Contexts.List()
 	contexts := make([]core.RelayContext, 0, len(workspaces))
@@ -215,20 +218,6 @@ func (s *Service) DetachWorkspaces() func() {
 		s.workflow.httpMu.Unlock()
 	}
 	stopBackend := s.Host.DetachAll()
-	return func() {
-		stopObserving()
-		stopBackend()
-	}
-}
-
-// DetachBackend removes one plugin's backend from the host, as DetachWorkspaces
-// does for all of them.
-func (s *Service) DetachBackend(pluginID string) func() {
-	if s == nil || s.Host == nil {
-		return func() {}
-	}
-	stopObserving := s.toolchainProviders.Invalidate()
-	stopBackend := s.Host.Detach(pluginID)
 	return func() {
 		stopObserving()
 		stopBackend()

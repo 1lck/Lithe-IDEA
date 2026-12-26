@@ -6,7 +6,9 @@
 
 插件之间复用运行时、JSON 声明和计算能力属于整个插件平台，不应由某个 Debug 格式顺带定义，因此依赖、导出和授权从 [Debug #1210](https://github.com/1lck/Lithe-IDEA/issues/1210) 拆出，挂在[公共扩展契约](2026-10-13-public-extension-contract-and-provider-api.md)下；Debug 的 Registry 与第三方 DAP 接入不依赖它。
 
-**第一阶段已经落地**：两个已安装、已启用的插件之间，可以经 Rust Core 中转调用被明确导出的函数（见提案第 5 节）。安装依赖、版本范围解析、依赖闭包、跨包资源租约和工作流字段仍只是待单独实施的决策边界，`pluginDependencies` 也不存在；安装闭包（某个插件及其全部间接依赖）、版本冲突和信任必须先有明确规则。
+**第一阶段已经落地**：两个已安装、已启用的插件之间，可以经 Rust Core 中转调用被明确导出的函数（见提案第 5 节）。安装依赖、版本范围解析、依赖闭包、跨包资源租约和工作流字段仍只是待单独实施的决策边界，`pluginDependencies` 也不存在。
+
+**运行依赖也已经落地**：插件可以声明它扩展了别的插件的扩展点，没有插件提供这个扩展点时它不运行，并告诉用户依赖哪个插件（见提案第 6 节）。安装闭包（某个插件及其全部间接依赖）、版本冲突和信任必须先有明确规则。
 
 ## 问题
 
@@ -66,7 +68,23 @@
 - 安装、更新、卸载、启用、禁用即时更新发现结果，进行中的调用以明确的错误结束；带后端的插件在 macOS 上仍只在启动时注册，新安装或更新的后端插件要重启后才出现在发现结果里（属于 #1515 的后续工作）。
 - 旧的 `plugin.function.wrongPlugin` 与 `plugin.function.recursiveCall` 检查一个都没有删除。
 
-**没有落地**：安装时解析依赖、版本范围与冲突报告、依赖闭包和事务恢复、卸载或禁用时的反向依赖提示、启动时发现缺失依赖并标记阻塞、跨包资源租约和带标签的资源引用类型、会启动程序的导出、弱依赖和多版本并存。这些仍按本提案的待办和验收标准单独实施；第一阶段也不引入任何安装期的依赖声明，被调方是否已安装完全由运行时发现。
+**没有落地**：安装时解析依赖、版本范围与冲突报告、依赖闭包和事务恢复、卸载或禁用前的反向依赖确认、跨包资源租约和带标签的资源引用类型、会启动程序的导出、弱依赖和多版本并存。这些仍按本提案的待办和验收标准单独实施；第一阶段也不引入任何安装期的依赖声明，被调方是否已安装完全由运行时发现。
+
+### 6. 运行依赖已落地的部分
+
+2026-12-24 维护者决定：依赖的模块没装就直接报错“依赖于 XXX 模块”，不兜底。它落地了第 1 节表格里“启动时发现缺失”这一行。
+
+- 清单段 `pluginExtensions`（能力 `pluginExtensions` 0）声明本插件提供的扩展点和它扩展的扩展点。契约见 Core 仓库的 [Extension points](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#extension-points)。
+- **依赖绑定扩展点和它的版本，不绑定插件 ID。** 这和第 1 节的“插件身份与来源”不同：目的是让一个模块可以被别人的实现整体替换。清单里的 `provider` 只用来告诉用户该装哪个插件，不参与判断。安装时自动补装依赖仍然要按第 1 节绑定来源。
+- 判断由 Core 在 `plugins.installed.select` 里做。这个命令选出每个插件用哪个版本，宿主启动插件都要经过它，所以拦一处就够了。
+- 缺依赖的插件保持启用，不启动任何进程，也不贡献内容。它依赖的插件恢复后自动恢复，不用重启 Lithe。
+- 停用或卸载被依赖的插件时，依赖它的插件会被停掉并提示原因。第 1 节说的“默认拒绝并先征得同意”没有做。
+
+同一个扩展点两侧的插件，后端之间还可以打开通道，互相发送文本。契约见 Core 仓库的 [Plugin channels](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md#plugin-channels)。宿主负责三件事：
+
+- 把已启用插件的 `pluginExtensions` 原样交给 Core，插件停用或缺依赖时随即拿掉。Core 据此判断谁能和谁通信。
+- Core 请求时启动对方的后端。
+- **后端开着通道时，不因闲置停掉它。** 宿主平时会停掉 5 分钟没有调用的后端，而通道里的往来不算宿主的调用，所以要看 Core 的 `pluginChannelsChanged` 事件。
 
 ### 正确做法与反例
 
@@ -96,7 +114,7 @@
 
 ## 验证
 
-第一阶段的跨插件调用由 Core 测试（`plugins::plugin_functions`、`lsp::interface::function_relay`、`lsp::interface::engine`）和桌面端测试（`desktop/internal/pluginservice/pluginservice_test.go`、`desktop/internal/pluginhost/pluginhost_test.go`）覆盖，细节见实现 Note 的“验证”。依赖解析器和安装期规则仍没有实现，不能声称安装、版本冲突或依赖授权用例通过。实施时使用 `write-stable-tests`，运行 `scripts/desktop/desktop-go.sh test ./internal/pluginservice/... ./internal/pluginhost/...` 验证桌面端，并在 Core 仓库根运行 `node shared/plugins/scripts/sdk-e2e.mjs` 验证函数 SDK（契约与指南改动再运行 `node shared/plugins/scripts/verify-docs.mjs`）；新增资源时遵守工作树复用与安装目录只读要求。
+第一阶段的跨插件调用由 Core 测试（`plugins::plugin_functions`、`lsp::interface::function_relay`、`lsp::interface::engine`）和桌面端测试（`desktop/internal/pluginservice/pluginservice_test.go`、`desktop/internal/pluginhost/pluginhost_test.go`）覆盖，细节见实现 Note 的“验证”。运行依赖由 Core 的 `lithe-plugin-extensions` 测试、共享用例 `rust/fixtures/plugins/installed-versions.json`、桌面端 `desktop/internal/pluginservice/dependencies_test.go` 和 `desktop/internal/workbench/plugin_dependencies_test.go` 覆盖。依赖解析器和安装期规则仍没有实现，不能声称安装、版本冲突或依赖授权用例通过。实施时使用 `write-stable-tests`，运行 `scripts/desktop/desktop-go.sh test ./internal/pluginservice/... ./internal/pluginhost/...` 验证桌面端，并在 Core 仓库根运行 `node shared/plugins/scripts/sdk-e2e.mjs` 验证函数 SDK（契约与指南改动再运行 `node shared/plugins/scripts/verify-docs.mjs`）；新增资源时遵守工作树复用与安装目录只读要求。
 
 ## 适用范围
 

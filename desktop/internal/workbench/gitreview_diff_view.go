@@ -34,9 +34,6 @@ func (a *App) reviewOverlays(p *project) {
 	if r.tools.open {
 		a.drawToolsDialog(p)
 	}
-	if p.lineHistory.open {
-		a.drawLineHistoryDialog(p)
-	}
 	if p.rebase.open {
 		a.drawRebaseDialog(p)
 	}
@@ -205,22 +202,42 @@ func (a *App) drawUntrackedDialog(p *project) {
 func (a *App) drawRollbackDialog(p *project) {
 	r := &p.review.rollback
 	open := true
+	lang := a.language()
 	count := strconv.Itoa(len(r.changes))
-	closed := ui.Modal(&open, i18n.Shared(a.language(), "git.rollback.title"), ui.ModalSpec{Width: 520,
-		Description: i18n.SharedFormat(a.language(), "git.rollbackPathsConfirm", map[string]string{"count": count}),
+	var noSteps bool
+	closed := ui.Modal(&open, i18n.Shared(lang, "git.rollback.title"), ui.ModalSpec{Width: 520,
+		Description: i18n.SharedFormat(lang, "git.rollbackPathsConfirm", map[string]string{"count": count}),
 		NoClose:     r.busy}, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			ui.Paragraph(i18n.Shared(a.language(), "git.rollback.warning"), 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Paragraph(i18n.Shared(lang, "git.rollback.warning"), 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			for _, change := range r.changes {
 				ui.Text(change.Path).Ellipsis()
 			}
-			ui.Checkbox(&r.deleteAdded, i18n.Shared(a.language(), "git.rollback.deleteAdded")).Disabled(r.busy)
+			if r.busy {
+				shown := r.deleteAdded
+				ui.Part("delete-added-disabled")
+				ui.Checkbox(&shown, i18n.Shared(lang, "git.rollback.deleteAdded")).Disabled(true)
+			} else {
+				deleteAdded := r.deleteAdded
+				ui.Part("delete-added")
+				if ui.Checkbox(&deleteAdded, i18n.Shared(lang, "git.rollback.deleteAdded")).Changed() {
+					a.setRollbackDeleteAdded(p, deleteAdded)
+					if canvas := ui.Canvas(); canvas != nil {
+						canvas.RequestFrame()
+					}
+				}
+			}
+			noSteps = r.planned && r.plannedDeleteAdded == r.deleteAdded && len(r.plannedSteps) == 0
+			if noSteps {
+				ui.Paragraph(i18n.Shared(lang, "desktop.gitReview.rollbackNoSteps"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() && !r.busy {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() && !r.busy {
 			open = false
 		}
-		if ui.Button(i18n.Shared(a.language(), "git.rollback.confirm")).Danger().Disabled(r.busy).Clicked() {
+		confirmDisabled := r.busy || noSteps
+		if ui.Button(i18n.Shared(lang, "git.rollback.confirm")).Danger().Disabled(confirmDisabled).Clicked() && !confirmDisabled {
 			ui.After(func() { a.runRollback(p) })
 		}
 	})

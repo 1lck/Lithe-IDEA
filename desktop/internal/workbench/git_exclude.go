@@ -91,6 +91,9 @@ func (a *App) ignoreChange(p *project, change core.GitChange, shared bool) {
 			} else {
 				a.notifySuccess(i18n.SharedFormat(a.language(), "desktop.git.excludeDone", map[string]string{"path": change.Path}))
 			}
+			if err == nil && p.remote == nil && !p.safeMode() {
+				a.refreshGitIndexing(p)
+			}
 			a.reloadGit(p)
 		}
 	})

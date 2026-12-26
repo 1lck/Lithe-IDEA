@@ -75,7 +75,7 @@ func TestPluginSettingsRestartEffectMarksFailedServerRetryable(t *testing.T) {
 	}
 	h.app.pluginServerMu.Unlock()
 
-	h.app.applyPluginSettingsEffects(core.PluginSettingsOwner{PluginID: "dev.lithe.test.lsp", Version: "1.0.0"}, []string{"restart"})
+	h.app.applyPluginSettingsEffects(core.PluginSettingsOwner{PluginID: "dev.lithe.test.lsp", Version: "1.0.0"}, core.SettingsDelivery{Effects: []string{"restart"}})
 	runtime := h.app.pluginSettingsRuntime("dev.lithe.test.lsp")
 	if !runtime.RestartRequired {
 		t.Fatal("saving a restart-effect setting for a failed server did not set RestartRequired")

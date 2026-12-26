@@ -18,6 +18,8 @@
 # link an MSVC .lib archive. The staging directory is build state of this worktree and is never
 # written into an app bundle.
 #
+# LITHE_DESKTOP_NO_BUILTIN_AI=1 is for local Core #425 acceptance only. Use
+# make build-removable-ai LITHE_CORE_RUST_DIR=<checkout> for the bundled Dev binary.
 # --checkout-only prepares the same core checkout, builds nothing and prints the checkout instead.
 # scripts/desktop/build-remote-server.sh uses it, so the pin and the clone live only here.
 #
@@ -525,7 +527,28 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core #378 (branch, pending merge): appearance rules and theme contributions (#3238).
 # Alma/Motty built-in themes (alma-light/motty-dark) and resolved picker preview colors.
 # Git ignored and conflicted color tokens, plus git.status includeIgnored for single ignored files (#3280).
-PINNED_CORE_REVISION="f5d33aaae90362e919e66a181d380a653bc44c4e"
+# Integration pin: Core #392 (terminal providers) with Viva #147 (ABI 1.1 build 2).
+# Do not release until both have merged and the pins have been refreshed and retested.
+# Core main #394: git.lineHistory traces uncommitted edits through the line they replaced (#3390).
+# Core main #395: changes.primaryRow names the traced line inside a block.
+# Core main #397: summaries[].interfaces names how a plugin draws its interface. The pin is main at #397.
+# Core main #399: a source's unreviewed companion list, merged by validateIndex.
+# Core main #400: agents.close idleMilliseconds and the agentIdleMinutes preference.
+# Core main #401: plugin extension points and the dependencies they imply.
+# Core main #402, #403: channels between plugins and the event that keeps their backends running.
+# Core main #404, #405: programs a backend starts end with it; tools/resolve and the trust of a workspace context.
+# Core main #406, #407: windows a plugin draws itself; where a native library runs and which modes a user can choose.
+# Core main #408, #410: what the next commit contains, for plugins; buttons beside the commit message.
+# Core main #412: the log event that names the plugin which crashed the previous session.
+# Core main #415: a plugin version that crashed the host repeatedly stays out of its process.
+# Core main #409: markdown.editPlan (#3338).
+# Core main #416: a window a plugin draws itself opens in editor tabs, one for each key.
+# Core main #418: plugin workspace actions, view badges, plugin-drawn tool window headers, and live settings watch.
+# Core main #419, #420: commandInstallers for required tool definitions; decouple lithe-git from lithe-ai via core-rules diff_budget.
+# Core main #421, #422: default terminal isolation, global native execution choices and views/notify.
+# Core main #423: bind branch updates to the reviewed Git commits.
+# Core main #428: retain the full upstream ref even before the first fetch.
+PINNED_CORE_REVISION="bef186fad4d6ee708b3f5fefad7ef7a9c78f0bd4"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do
@@ -561,6 +584,21 @@ fi
 
 ARTIFACTS_DIR="$ROOT_DIR/.artifacts/desktop"
 STAGE_DIR="$ARTIFACTS_DIR/lithe-core/$RUST_TARGET/$PROFILE"
+CORE_FEATURE_ARGS=()
+case "${LITHE_DESKTOP_NO_BUILTIN_AI:-0}" in
+    0) ;;
+    1)
+        # An older Core silently accepts --no-default-features but still links AI.
+        if [[ -z "${LITHE_CORE_RUST_DIR:-}" ]] || ! grep -Eq '^[[:space:]]*builtin-ai[[:space:]]*=' \
+            "$LITHE_CORE_RUST_DIR/rust/crates/core/Cargo.toml"; then
+            echo 'Set LITHE_CORE_RUST_DIR to a local Core checkout with the builtin-ai feature (#425).' >&2
+            exit 2
+        fi
+        CORE_FEATURE_ARGS=(--no-default-features)
+        STAGE_DIR="$ARTIFACTS_DIR/lithe-core-no-default-features/$RUST_TARGET/$PROFILE"
+        ;;
+    *) echo 'LITHE_DESKTOP_NO_BUILTIN_AI must be 0 or 1.' >&2; exit 2 ;;
+esac
 CARGO_TARGET_DIR_BASH="$ARTIFACTS_DIR/lithe-core-rust/target"
 CARGO_TARGET_DIR_NATIVE="$(native_path "$CARGO_TARGET_DIR_BASH")"
 export CARGO_TARGET_DIR="$CARGO_TARGET_DIR_NATIVE"
@@ -601,6 +639,9 @@ format_identity() {
     printf 'core-revision=%s\n' "$revision"
     printf 'core-worktree=%s\n' "$dirty"
     printf 'core-source=%s\n' "$source"
+    if [[ ${#CORE_FEATURE_ARGS[@]} -ne 0 ]]; then
+        printf 'core-features=no-default-features\n'
+    fi
     printf 'rustc=%s\n' "$RUSTC_VERSION"
     printf 'target=%s\n' "$RUST_TARGET"
     printf 'profile=%s\n' "$PROFILE"
@@ -757,6 +798,8 @@ fi
 # rustc prints native libraries only when it links the archive. The file survives up-to-date
 # builds, so a missing one triggers a clean that makes rustc report it again.
 mkdir -p "$STAGE_DIR/include" "$STAGE_DIR/lib"
+# A failed restage must not leave a new archive under a previous fast-path identity.
+rm -f "$STAGE_DIR/identity.txt"
 NATIVE_LIBS_FILE="$STAGE_DIR/native-static-libs.txt"
 NATIVE_LIBS_FILE_NATIVE="$(native_path "$NATIVE_LIBS_FILE")"
 PROFILE_ARGS=()
@@ -769,7 +812,12 @@ if [[ "$RUST_TARGET" != "$HOST_TARGET" ]]; then
     PROFILE_ARGS+=(--target "$RUST_TARGET")
     LIBRARY_DIR="$CARGO_TARGET_DIR_BASH/$RUST_TARGET/$PROFILE"
 fi
-if [[ ! -s "$NATIVE_LIBS_FILE" ]]; then
+# Cargo publishes both feature sets at the same top-level archive path. On a
+# mode switch force just this crate to relink and report fresh native flags.
+FEATURE_FILE="$CARGO_TARGET_DIR_BASH/lithe-core-features-$RUST_TARGET-$PROFILE.txt"
+FEATURE_MODE="${CORE_FEATURE_ARGS[0]:-default}"
+if [[ ! -s "$NATIVE_LIBS_FILE" || "$(cat "$FEATURE_FILE" 2>/dev/null || true)" != "$FEATURE_MODE" ]]; then
+    rm -f "$FEATURE_FILE" "$NATIVE_LIBS_FILE"
     cargo clean --manifest-path "$MANIFEST_NATIVE" -p lithe-core \
         "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" >&2
 fi
@@ -790,12 +838,14 @@ if [[ "$(cat "$BUILT_FROM_FILE" 2>/dev/null || true)" != "$CORE_DIR" ]]; then
 fi
 cargo rustc --manifest-path "$MANIFEST_NATIVE" -p lithe-core --lib --crate-type staticlib \
     "${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"}" \
+    "${CORE_FEATURE_ARGS[@]+"${CORE_FEATURE_ARGS[@]}"}" \
     -- --print "native-static-libs=$NATIVE_LIBS_FILE_NATIVE" >&2
 if [[ ! -s "$NATIVE_LIBS_FILE" ]]; then
     printf '%s\n' "rustc did not report the native libraries of liblithe_core.a." >&2
     exit 1
 fi
 
+printf '%s\n' "$FEATURE_MODE" > "$FEATURE_FILE"
 install -m 0644 "$LIBRARY_DIR/liblithe_core.a" "$STAGE_DIR/lib/liblithe_core.a"
 install -m 0644 "$CORE_DIR/rust/crates/core/include/lithe_core.h" "$STAGE_DIR/include/lithe_core.h"
 

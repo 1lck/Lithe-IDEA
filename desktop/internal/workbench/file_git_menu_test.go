@@ -58,6 +58,8 @@ func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
 				writeTreeFiles(t, parent, "outside.txt")
 			}
 			h := newHarness(t, &gitKernel{Client: core.NewClient()})
+			logger := &treeRecordingLog{}
+			h.app.logSink = logger
 			h.app.delays = logDelays{}
 			p := h.openTree(t, projectRoot)
 			menuHas := func(label string) bool {
@@ -159,6 +161,9 @@ func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
 				h.click(center(h.button(itemProject)))
 			}
 
+			logger.mu.Lock()
+			start := len(logger.events)
+			logger.mu.Unlock()
 			openMenu()
 			h.popupClick(h.shared("desktop.files.showHistory"))
 			h.settleUntil("the file's repository history", func() bool {
@@ -170,6 +175,19 @@ func TestFileGitMenuUsesTheFilesRepository(t *testing.T) {
 			h.wantHistorySubjects(p, "initial "+scene.fileRepo)
 			if got := h.app.logView.pathField.Text(); got != file {
 				t.Fatalf("Git Log Paths prefilled %q, want %q", got, file)
+			}
+			logger.mu.Lock()
+			var performed [][2]string
+			for _, ev := range logger.events[start:] {
+				if ev.Event == "app.action.performed" {
+					action, _ := ev.Fields["action"].(string)
+					surface, _ := ev.Fields["surface"].(string)
+					performed = append(performed, [2]string{action, surface})
+				}
+			}
+			logger.mu.Unlock()
+			if want := [][2]string{{"git.showFileHistory", string(surfaceContextMenu)}}; !slices.Equal(performed, want) {
+				t.Fatalf("Show History recorded actions %v, want %v", performed, want)
 			}
 		})
 	}

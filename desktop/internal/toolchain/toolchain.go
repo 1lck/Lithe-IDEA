@@ -19,9 +19,11 @@ import (
 type Kernel interface {
 	ToolchainRegistryOf(ctx context.Context, manifests []json.RawMessage) (core.ToolchainRegistry, error)
 	ToolchainDiscoveryPlanOf(ctx context.Context, registry json.RawMessage, platform string) (core.ToolchainDiscoveryPlan, error)
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
+	ResolveToolchainConsumerPreferences(ctx context.Context, request core.ToolchainConsumerPreferenceRequest) (core.ToolchainConsumerPreferences, error)
 	EditToolchainPins(ctx context.Context, document json.RawMessage, directory string, edits []core.ToolchainPinEdit) (json.RawMessage, error)
 	ToolchainPinStorage(ctx context.Context) (core.ToolchainPinStoragePlan, error)
 	DecodeToolchainPinDocument(ctx context.Context, document *string) (json.RawMessage, error)
@@ -31,6 +33,10 @@ type Kernel interface {
 // ErrPinConflict reports that the pin document changed after it was read. The
 // caller must keep its draft and show the conflict rather than overwrite it.
 var ErrPinConflict = errors.New("toolchain: the local toolchain document changed since it was read")
+
+// ErrConsumerPreferencesConflict reports that the local consumer preferences
+// source changed between capture and completion of toolchain discovery.
+var ErrConsumerPreferencesConflict = errors.New("toolchain: the local consumer preferences document changed since it was read")
 
 // ProbeFunc runs one bounded version probe. A non-zero exit code is a probe
 // result, not a Go error.
@@ -162,7 +168,21 @@ type Options struct {
 	// MinimumVersion is a consumer requirement for one operation; settings
 	// loads leave it empty.
 	MinimumVersion string
-	Downloads      map[string][]Download
+	// Consumer is the optional inert "pluginID/contributionID" identity passed
+	// to toolchains.resolveConsumerPreferences.
+	Consumer string
+	// ConsumerPreferences is the optional inert v1 consumer tool preferences
+	// document captured from .lithe/run/local.yaml (or legacy local.json).
+	ConsumerPreferences json.RawMessage
+	// VerifyConsumerPreferences rechecks the consumer preferences source bytes
+	// after discovery and probing so a concurrent edit fails closed.
+	VerifyConsumerPreferences func(context.Context) error
+	// ProjectRuntimeExecutables holds the inert runtimeExecutablePaths map returned
+	// by Core runConfig.projectToolchain from .lithe/toolchains/local.json. It
+	// applies only when no explicit run override, consumer preference, or directory
+	// pin selects the tool.
+	ProjectRuntimeExecutables map[string]string
+	Downloads                 map[string][]Download
 	// ManagedFacts inspects only the packages Core identified as managed.
 	ManagedFacts func(context.Context, []json.RawMessage, []core.ToolchainIdentity, map[string][]Download) (map[string][]string, map[string]string, []ManagedDependency)
 	// ManagedHomes are ready managed-runtime home directories keyed by bound tool ID.
@@ -171,6 +191,18 @@ type Options struct {
 	ManagedTools map[string]string
 	// ManagedDependencies lists declared managedRuntimes dependencies that do not bind a tool.
 	ManagedDependencies []ManagedDependency
+	// BackgroundFailed reports a Core failure the load degraded from instead of failing the whole
+	// snapshot: the fact Core could not classify is kept as "no matching installation root".
+	// Production always wires the owning log boundary; a nil callback drops the error.
+	BackgroundFailed func(ctx context.Context, operation string, err error)
+}
+
+// recordBackgroundFailure reports a discarded Core failure through the host's log boundary.
+func (o Options) recordBackgroundFailure(ctx context.Context, operation string, err error) {
+	if err == nil || o.BackgroundFailed == nil {
+		return
+	}
+	o.BackgroundFailed(ctx, operation, err)
 }
 
 // Download is a Core-reviewed choice with the host's current cache observation.

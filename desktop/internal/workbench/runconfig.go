@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,11 +20,12 @@ import (
 // thread reads or writes it.
 type runConfigState struct {
 	// generation rejects the answer of a refresh another one replaced.
-	generation uint64
-	loading    bool
-	list       []core.RunConfiguration
-	selected   string
-	failure    string
+	generation    uint64
+	refreshCancel context.CancelFunc
+	loading       bool
+	list          []core.RunConfiguration
+	selected      string
+	failure       string
 	// hidden counts the saved configurations left out of list because nothing here starts
 	// them, so an empty list can say so: user entries of another provider, and saved entries
 	// Core reports as orphaned because they no longer match a generated configuration, such as
@@ -74,6 +76,9 @@ type runConfigState struct {
 	currentFile bool
 	// pending is the title bar's Run or Debug waiting for the configurations to be read.
 	pending titleAction
+	// pendingCurrentFile is a Current File Run or Debug requested while currentFile is false
+	// (such as from the editor context menu) that waits for the in-flight configuration refresh.
+	pendingCurrentFile titleAction
 }
 
 // configuration is the listed configuration id, or nil.
@@ -152,18 +157,20 @@ func providerRuns(instances []buildInstance) ([]core.RunProviderRun, bool) {
 }
 
 // generatedRunTypeConfigurationID finds the resolved generated `build.run-type`
-// configuration corresponding to a decoded BuildRunEntry.
-func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (string, bool) {
+// configuration corresponding to a decoded BuildRunEntry. It also returns the
+// first decode or JSON validation error encountered while comparing candidate
+// references so the caller can log it once at the handling boundary.
+func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (string, bool, error) {
 	if entry.RunType == nil {
-		return "", false
+		return "", false, nil
 	}
 	wantKey := core.RunTypeKey{
 		PluginID:      entry.RunType.PluginID,
 		BuildSystemID: entry.RunType.BuildSystemID,
 		Type:          entry.RunType.Type,
 	}
-	wantJSON, _ := json.Marshal(entry.RunType)
 	fallback := ""
+	var firstErr error
 	for index := range p.runConfigs.list {
 		cfg := &p.runConfigs.list[index]
 		if !strings.HasPrefix(cfg.ID, "generated:run-type:") {
@@ -175,29 +182,77 @@ func (p *project) generatedRunTypeConfigurationID(entry core.BuildRunEntry) (str
 		}
 		if cfg.Cwd == entry.WorkingDirectory {
 			var ref core.RunTypeReference
-			if json.Unmarshal(cfg.Extensions["build"], &ref) == nil {
-				gotJSON, _ := json.Marshal(&ref)
-				if string(gotJSON) == string(wantJSON) {
-					return cfg.ID, true
+			if err := json.Unmarshal(cfg.Extensions["build"], &ref); err != nil {
+				if firstErr == nil {
+					firstErr = err
 				}
+			} else if equal, err := runTypeReferencesEqual(*entry.RunType, ref); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else if equal {
+				return cfg.ID, true, firstErr
 			}
 		}
 		if fallback == "" && (cfg.Name == entry.Name || cfg.Name == entry.Name+" ("+entry.WorkingDirectory+")") {
 			fallback = cfg.ID
 		}
 	}
-	return fallback, fallback != ""
+	return fallback, fallback != "", firstErr
 }
 
-// refreshRunConfigurations has Core generate the runs the loaded models declare and
-// resolve the configurations again. Nothing is written into the workspace. It runs
-// without any loaded model too, so built-in process runs list and start while no
-// build plugin works.
+func runTypeReferencesEqual(want, got core.RunTypeReference) (bool, error) {
+	if want.PluginID != got.PluginID || want.BuildSystemID != got.BuildSystemID || want.Type != got.Type {
+		return false, nil
+	}
+	if len(want.Values) != len(got.Values) {
+		return false, nil
+	}
+	for key, wantRaw := range want.Values {
+		gotRaw, ok := got.Values[key]
+		if !ok {
+			return false, nil
+		}
+		wantCompact, err := compactJSONValue(wantRaw)
+		if err != nil {
+			return false, err
+		}
+		gotCompact, err := compactJSONValue(gotRaw)
+		if err != nil {
+			return false, err
+		}
+		if !bytes.Equal(wantCompact, gotCompact) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func compactJSONValue(raw json.RawMessage) ([]byte, error) {
+	if raw == nil {
+		return []byte("null"), nil
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, raw); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// refreshRunConfigurations inspects root's run configuration state through Core,
+// regenerates the in-memory generated layer only when missing or stale for the
+// current provider snapshot, and resolves the effective configurations again.
+// Nothing is written into the workspace. It runs without any loaded model too,
+// so built-in process runs list and start while no build plugin works.
 func (a *App) refreshRunConfigurations(p *project) {
 	if p == nil {
 		return
 	}
 	s := &p.runConfigs
+	if s.refreshCancel != nil {
+		s.refreshCancel()
+		s.refreshCancel = nil
+	}
 	s.generation++
 	generation := s.generation
 	s.loading = true
@@ -206,7 +261,11 @@ func (a *App) refreshRunConfigurations(p *project) {
 	if loaded {
 		data, err := json.Marshal(runs)
 		if err != nil {
+			a.backgroundFailed("run_configuration_refresh", err)
 			s.loading, s.failure = false, err.Error()
+			s.reveal, s.start, s.startAction = "", "", titleActionNone
+			s.pendingCurrentFile = titleActionNone
+			a.settleTitleAction(p)
 			return
 		}
 		snapshot = data
@@ -214,11 +273,26 @@ func (a *App) refreshRunConfigurations(p *project) {
 		snapshot = json.RawMessage("[]")
 	}
 	root, kernel := p.root, a.kernel
-	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+	s.refreshCancel = a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		if snapshot != nil {
-			if _, err := kernel.GenerateRunConfigurations(ctx, root, snapshot); err != nil {
+			inspected, err := kernel.InspectRunConfigurations(ctx, core.RunConfigInspectRequest{
+				Root:         root,
+				ProviderRuns: snapshot,
+			})
+			if err != nil {
 				return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
 			}
+			if inspected.NeedsGeneration() {
+				if err := ctx.Err(); err != nil {
+					return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
+				}
+				if _, err := kernel.GenerateRunConfigurations(ctx, root, snapshot); err != nil {
+					return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
+				}
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return func(a *App) { a.finishRunConfigurations(p, generation, core.RunConfigResolution{}, err) }
 		}
 		resolved, err := kernel.ResolveRunConfigurations(ctx, root, a.runConfigPlugins(ctx))
 		return func(a *App) { a.finishRunConfigurations(p, generation, resolved, err) }
@@ -230,13 +304,28 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 	if generation != s.generation {
 		return
 	}
+	s.refreshCancel = nil
 	s.loading = false
-	defer a.settleTitleAction(p)
-	a.loadRunConfigPins(p)
-	a.loadRunConfigTypes(p, false)
+	closing := p.ctx != nil && p.ctx.Err() != nil
+	if !closing {
+		defer a.settleTitleAction(p)
+		a.loadRunConfigPins(p)
+		a.loadRunConfigTypes(p, false)
+	}
 	if err != nil {
-		s.failure = err.Error()
 		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.pendingCurrentFile = titleActionNone
+		if errors.Is(err, context.Canceled) {
+			// log-exempt: 用户取消：项目关闭或刷新被取消时不再记录运行配置刷新失败，也不写入取消文本。
+			return
+		}
+		a.backgroundFailed("run_configuration_refresh", err)
+		s.failure = err.Error()
+		return
+	}
+	if closing {
+		s.reveal, s.start, s.startAction = "", "", titleActionNone
+		s.pendingCurrentFile = titleActionNone
 		return
 	}
 	s.failure = ""
@@ -272,10 +361,12 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		s.selected = s.reveal
 	}
 	s.reveal = ""
+	started := false
 	if start := s.start; start != "" {
 		action := s.startAction
 		s.start, s.startAction = "", titleActionNone
 		if s.configuration(start) != nil {
+			started = true
 			s.selected = start
 			if action == titleActionDebug {
 				a.titleStart(p, action)
@@ -291,6 +382,11 @@ func (a *App) finishRunConfigurations(p *project, generation uint64, resolved co
 		} else if len(s.list) > 0 {
 			s.selected = s.list[0].ID
 		}
+	}
+	// Defer draining pendingCurrentFile to settleTitleAction so it waits for
+	// runConfigsSettled() and honors safeMode() consistently.
+	if s.pendingCurrentFile != titleActionNone && (started || a.project != p || p.safeMode()) {
+		s.pendingCurrentFile = titleActionNone
 	}
 }
 
@@ -441,7 +537,7 @@ func (a *App) prepareConfiguredRun(p *project, op *buildOperation, id string, re
 				if launch.Customized() {
 					options = &launch
 				}
-				a.runBuildTargetWith(p, op, &p.build.instances[index], inputs.Reference.ProjectID, inputs.Reference.TargetID, inputs.Reference.Run, options, inputs.OptionOverrides)
+				a.runBuildTargetWith(p, op, &p.build.instances[index], inputs.Reference.ProjectID, inputs.Reference.TargetID, inputs.Reference.Run, options, inputs.OptionOverrides, inputs.Tools)
 			}
 		})
 	}

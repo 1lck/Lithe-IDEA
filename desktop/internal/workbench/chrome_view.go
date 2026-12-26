@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -134,10 +133,9 @@ func (a *App) chromeGlyph(i int, layout glyphLayout, rest, hover gfx.Color, open
 	box.Children(func() {
 		ui.Icon(*a.chromeItemIcon(i)).Size(layout.icon, layout.icon).Color(rest).
 			StateFrom(box).Hover(ui.Look{}.Color(hover))
-		if a.chrome.catalog[i].id == itemAgents {
-			if dot, ok := a.agentStripeDotColor(open); ok {
-				ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Radius(3).Background(dot)
-			}
+		item := a.chrome.catalog[i]
+		if item.tool != nil && a.project != nil && a.project.toolBadges[item.tool] != nil {
+			ui.Row().Absolute().Top(4).Right(4).Size(6, 6).Shrink(0).Radius(3).Background(a.colors.Accent)
 		}
 	})
 	return box, box.Clicked()
@@ -902,8 +900,9 @@ func (a *App) menuProjectDismiss(label string) bool {
 // stripe, where it opens towards the workbench.
 func (a *App) gearMenu(anchor ui.Box, beside bool) {
 	open := true
+	pluginItems := a.pluginMenuCommands()
 	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
-		menu.WidthRange(gearMenuWidth, gearMenuWidth)
+		menu.WidthRange(gearMenuWidth, gearMenuMaxWidth)
 		if beside {
 			menu.Beside()
 		}
@@ -916,12 +915,6 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 		if menu.Item(a.text.Title.LogsAndDiagnostics).Keys(ui.Primary|ui.Shift, "l").Clicked() {
 			ui.After(a.openLogs)
 		}
-		if a.aiWindow != nil && menu.Item(i18n.Shared(a.language(), "desktop.agents.manage")).Clicked() {
-			ui.After(func() {
-				a.performed("agents.manage", surfaceMenu)
-				a.openAIWindow(aiwindow.PageLast)
-			})
-		}
 		menu.Separator()
 		if menu.Item(a.text.Title.ThemeMenu).Clicked() {
 			// The theme is chosen in the settings window.
@@ -929,6 +922,18 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 		}
 		if menu.Item(a.text.Title.Keymap).Clicked() {
 			ui.After(func() { a.openKeymapSettings(surfaceMenu) })
+		}
+		if len(pluginItems) > 0 {
+			menu.Separator()
+			for _, item := range pluginItems {
+				item := item
+				if menu.Item(item.title).Clicked() {
+					ui.After(func() {
+						a.performed("command."+item.id, surfaceMenu)
+						item.run()
+					})
+				}
+			}
 		}
 	})
 	if !open {

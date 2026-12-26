@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginstate"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/processguesttest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
@@ -339,7 +342,7 @@ func TestMain(m *testing.M) {
 	if prompt, helper := core.GitAskPassRequest(os.Args); helper {
 		os.Exit(core.GitAskPass(prompt))
 	}
-	if maybeRunBuildProbeHelper() {
+	if maybeRunBuildProbeHelper() || processguesttest.Run() {
 		return
 	}
 	if marker := os.Getenv(syntheticWorkbenchInterpMarkerEnv); marker != "" && len(os.Args) == 2 && os.Args[1] == "--version" {
@@ -619,6 +622,250 @@ func (k *recordingManagedRuntimeKernel) PlanManagedRuntimes(ctx context.Context,
 		return core.ManagedRuntimePlan{}, k.sentinel
 	}
 	return k.Client.PlanManagedRuntimes(ctx, manifest, platform)
+}
+
+type trustLSPPlanKernel struct {
+	*failingLSPPlanKernel
+	projectPtr  atomic.Pointer[project]
+	mu          sync.Mutex
+	trustAtPlan []bool
+}
+
+func (k *trustLSPPlanKernel) PlanPluginLanguageServer(ctx context.Context, manifest json.RawMessage, languageID string, dirs core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	p := k.projectPtr.Load()
+	allowed := p != nil && p.trust.allowed()
+	k.mu.Lock()
+	k.trustAtPlan = append(k.trustAtPlan, allowed)
+	k.mu.Unlock()
+	return k.failingLSPPlanKernel.PlanPluginLanguageServer(ctx, manifest, languageID, dirs)
+}
+
+func (k *trustLSPPlanKernel) recordedTrustAtPlan() []bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.trustAtPlan)
+}
+
+func TestWorkspaceTrustAndTrustedLocationsRetryPolicy(t *testing.T) {
+	setup := func(t *testing.T, initiallyTrusted bool) (*harness, *trustLSPPlanKernel, *project, settingsToolchains, string) {
+		t.Helper()
+		parentDir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		projectRoot := filepath.Join(parentDir, "workspace")
+		if err := os.Mkdir(projectRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		base := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "missing fixture ls"}
+		kernel := &trustLSPPlanKernel{failingLSPPlanKernel: base}
+		h := newHarness(t, kernel)
+		h.app.plugins = settingsFixturePlugins(t, kernel)
+		h.open(projectRoot)
+		p := h.app.project
+		h.app.trustEveryWorkspace = false
+		p.trust.codeAllowed.Store(false)
+		p.pluginContext = h.app.plugins.Contexts.Open(p.root).ContextRef
+		kernel.projectPtr.Store(p)
+		adapter := settingsToolchains{app: h.app}
+		if initiallyTrusted {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			snap, err := adapter.Load(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := adapter.SetWorkspaceTrust(ctx, snap, true); err != nil {
+				t.Fatal(err)
+			}
+			awaitStateWithin(t, h, 5*time.Second, "initial trust applied", func() bool {
+				return p.trust.allowed()
+			})
+			h.settle()
+		} else if p.trust.allowed() {
+			t.Fatal("fresh project started trusted unexpectedly")
+		}
+		return h, kernel, p, adapter, parentDir
+	}
+
+	seedFailure := func(h *harness, p *project, untrusted bool, failures uint32) {
+		h.app.pluginServerMu.Lock()
+		h.app.pluginServerFailed = map[string]*failedPluginServer{
+			"fixture": {
+				pluginID:   "dev.example.settings",
+				languageID: "fixture",
+				project:    p,
+				message:    "fixture failed",
+				untrusted:  untrusted,
+			},
+		}
+		if h.app.pluginServerSuppressed == nil {
+			h.app.pluginServerSuppressed = make(map[string]bool)
+		}
+		h.app.pluginServerSuppressed["dev.example.settings"] = true
+		if failures > 0 {
+			h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+				"fixture": {ConsecutiveFailures: failures, LastFailureAtMs: 1000},
+			}
+		}
+		h.app.pluginServerMu.Unlock()
+	}
+
+	t.Run("revoke-workspace-trust-does-not-retry", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, true)
+		seedFailure(h, p, false, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		snap, err := adapter.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SetWorkspaceTrust(ctx, snap, false); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "workspace trust revoked", func() bool {
+			return !p.trust.allowed()
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("revoking workspace trust retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		suppressed := h.app.pluginServerSuppressed["dev.example.settings"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || !suppressed {
+			t.Fatalf("revoking workspace trust cleared failure/suppression state: failed=%+v suppressed=%v", failed, suppressed)
+		}
+	})
+
+	t.Run("grant-workspace-trust-retries-once-after-trust-applies", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, false)
+		seedFailure(h, p, true, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		snap, err := adapter.Load(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SetWorkspaceTrust(ctx, snap, true); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "workspace trust granted and retry finished", func() bool {
+			h.app.pluginServerMu.Lock()
+			starting := h.app.pluginServerStarting["fixture"]
+			h.app.pluginServerMu.Unlock()
+			return p.trust.allowed() && !starting && kernel.attempts.Load() >= 1
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 1 {
+			t.Fatalf("granting workspace trust attempts = %d, want 1", got)
+		}
+		if got := kernel.recordedTrustAtPlan(); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("trust at LSP plan = %v, want [true]", got)
+		}
+	})
+
+	t.Run("revoke-trusted-locations-does-not-retry", func(t *testing.T) {
+		h, kernel, p, adapter, parentDir := setup(t, false)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: parentDir, Add: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location granted", func() bool {
+			return p.trust.allowed()
+		})
+		h.settle()
+
+		seedFailure(h, p, false, 0)
+		if _, err := adapter.SaveTrustedLocations(ctx, added, []toolchain.LocationChange{{Folder: parentDir, Add: false}}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location revoked", func() bool {
+			return !p.trust.allowed()
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("revoking trusted location retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		suppressed := h.app.pluginServerSuppressed["dev.example.settings"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || !suppressed {
+			t.Fatalf("revoking trusted location cleared failure/suppression state: failed=%+v suppressed=%v", failed, suppressed)
+		}
+	})
+
+	t.Run("grant-trusted-locations-retries-once-after-trust-applies", func(t *testing.T) {
+		h, kernel, p, adapter, parentDir := setup(t, false)
+		seedFailure(h, p, true, 0)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: parentDir, Add: true}}); err != nil {
+			t.Fatal(err)
+		}
+		awaitStateWithin(t, h, 5*time.Second, "trusted location granted and retry finished", func() bool {
+			h.app.pluginServerMu.Lock()
+			starting := h.app.pluginServerStarting["fixture"]
+			h.app.pluginServerMu.Unlock()
+			return p.trust.allowed() && !starting && kernel.attempts.Load() >= 1
+		})
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 1 {
+			t.Fatalf("granting trusted location attempts = %d, want 1", got)
+		}
+		if got := kernel.recordedTrustAtPlan(); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("trust at LSP plan = %v, want [true]", got)
+		}
+	})
+
+	t.Run("unrelated-trusted-location-keeps-backoff", func(t *testing.T) {
+		h, kernel, p, adapter, _ := setup(t, true)
+		unrelatedDir := t.TempDir()
+		seedFailure(h, p, false, 3)
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		locations, err := adapter.LoadTrustedLocations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := adapter.SaveTrustedLocations(ctx, locations, []toolchain.LocationChange{{Folder: unrelatedDir, Add: true}}); err != nil {
+			t.Fatal(err)
+		}
+		// Pump the posted reload callback, then wait for reloadProjectTrust to complete.
+		h.settle()
+		h.settle()
+
+		if got := kernel.attempts.Load(); got != 0 {
+			t.Fatalf("unrelated trusted location save retried failed LSP server: attempts = %d, want 0", got)
+		}
+		h.app.pluginServerMu.Lock()
+		failed := h.app.pluginServerFailed["fixture"]
+		activation := h.app.pluginServerActivation["fixture"]
+		h.app.pluginServerMu.Unlock()
+		if failed == nil || activation == nil || activation.ConsecutiveFailures != 3 {
+			t.Fatalf("unrelated trusted location save disturbed failure/backoff state: failed=%+v activation=%+v", failed, activation)
+		}
+	})
 }
 
 func TestPrepareRuntimeTargetsSecondaryPluginOwnerForSharedTool(t *testing.T) {

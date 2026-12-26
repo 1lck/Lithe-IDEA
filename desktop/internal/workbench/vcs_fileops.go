@@ -238,6 +238,7 @@ func vcsCapabilitiesSupported(caps map[string]int) bool {
 // unversioned files are never misclassified from a stale cached status.
 func (a *App) ensureVcsFileOpsCapabilitiesAndStatus(
 	ctx context.Context,
+	kernel Kernel,
 	p *project,
 	sessions *vcsRuntime,
 	window *vcsWindow,
@@ -249,7 +250,7 @@ func (a *App) ensureVcsFileOpsCapabilitiesAndStatus(
 		return cachedCaps, nil, false, nil
 	}
 	call := vcsBuildCall(tool, window, root, core.VcsStatus, struct{}{}, vcsReadTimeout)
-	decoded, caps, err := a.runVcs(ctx, p, sessions, call)
+	decoded, caps, err := a.runVcs(ctx, kernel, p, sessions, call)
 	if err != nil {
 		return caps, nil, false, err
 	}
@@ -507,7 +508,7 @@ func (a *App) executeVcsTreeMove(
 	}
 	sessions := p.vcs.runtime()
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
-		caps, status, supported, err := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, p, sessions, t.window, t.root, toolCmds, cachedCaps)
+		caps, status, supported, err := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, kernel, p, sessions, t.window, t.root, toolCmds, cachedCaps)
 		if err != nil {
 			return func(a *App) {
 				defer p.tree.endWrite()
@@ -564,7 +565,7 @@ func (a *App) executeVcsTreeMove(
 			"from": fromRel,
 			"to":   toRel,
 		}, vcsWriteTimeout)
-		_, opCaps, opErr := a.runVcs(ctx, p, sessions, call)
+		_, opCaps, opErr := a.runVcs(ctx, kernel, p, sessions, call)
 		if opCaps != nil {
 			caps = opCaps
 		}
@@ -849,7 +850,7 @@ func (a *App) executeVcsTreePaste(
 			if len(toolCmds) == 0 {
 				toolCmds = plan.tool
 			}
-			caps, status, supported, capErr := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, p, sessions, st.target.window, st.target.root, toolCmds, st.caps)
+			caps, status, supported, capErr := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, kernel, p, sessions, st.target.window, st.target.root, toolCmds, st.caps)
 			st.caps = caps
 			cached[key] = st
 			if capErr != nil {
@@ -954,7 +955,7 @@ func (a *App) pasteVcsTreeEntry(
 			"from": fromRel,
 			"to":   toRel,
 		}, vcsWriteTimeout)
-		if _, _, opErr := a.runVcs(ctx, p, sessions, call); opErr != nil {
+		if _, _, opErr := a.runVcs(ctx, kernel, p, sessions, call); opErr != nil {
 			return core.WorkspaceEntry{}, opErr
 		}
 		return core.WorkspaceEntry{Path: target, FullPath: targetFull}, nil
@@ -1246,6 +1247,8 @@ func (a *App) executeDiskTreeRemoval(
 	failure func(i18n.Language, string) string,
 	snapshot historySnapshot,
 ) {
+	kernel := a.kernel
+	reconcile := p.captureDeletedGitSelection(full)
 	a.background(p, 0, func(ctx context.Context) func(*App) {
 		snapshot.take(ctx, "beforeDelete", paths, nil)
 		if ctx.Err() != nil {
@@ -1263,13 +1266,14 @@ func (a *App) executeDiskTreeRemoval(
 				removed = append(removed, paths[i])
 			}
 		}
+		reconcileErr := reconcileDeletedGitSelections(ctx, kernel, reconcile)
 		return func(a *App) {
 			_, removedDocs := a.removalPaths(p, removed)
 			a.closeOpenDocuments(p, removedDocs)
 			for _, rel := range removed {
 				a.relocateDirectoryRules(p, rel, "")
 			}
-			a.finishRemoval(p, paths, parents, performed, failed, reason, failure)
+			a.finishRemoval(p, paths, parents, performed, failed, reason, failure, reconcileErr)
 			if len(removed) > 0 {
 				a.refreshActiveVcsStatuses(p)
 			}
@@ -1315,6 +1319,14 @@ func (a *App) executeVcsTreeRemoval(
 		key := item.targetID + "\x00" + item.root.ID
 		groups[key].items = append(groups[key].items, item)
 	}
+	reconcileKernel := a.kernel
+	reconcileByPath := make(map[string][]deletedGitSelection, len(items))
+	for _, item := range items {
+		if _, seen := reconcileByPath[item.fullPath]; seen {
+			continue
+		}
+		reconcileByPath[item.fullPath] = p.captureDeletedGitSelection([]string{item.fullPath})
+	}
 
 	a.background(p, vcsWriteTimeout, func(ctx context.Context) func(*App) {
 		snapshot.take(ctx, "beforeDelete", paths, nil)
@@ -1337,7 +1349,7 @@ func (a *App) executeVcsTreeRemoval(
 
 		for _, key := range groupOrder {
 			g := groups[key]
-			caps, status, supported, err := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, p, sessions, g.target.window, g.target.root, g.tool, g.caps)
+			caps, status, supported, err := a.ensureVcsFileOpsCapabilitiesAndStatus(ctx, reconcileKernel, p, sessions, g.target.window, g.target.root, g.tool, g.caps)
 			g.caps = caps
 			if err != nil {
 				failed += len(g.items)
@@ -1373,7 +1385,7 @@ func (a *App) executeVcsTreeRemoval(
 				"kind":  "delete",
 				"paths": vcsSortedUniquePaths(trackedRels),
 			}, vcsWriteTimeout)
-			_, opCaps, opErr := a.runVcs(ctx, p, sessions, call)
+			_, opCaps, opErr := a.runVcs(ctx, reconcileKernel, p, sessions, call)
 			if opCaps != nil {
 				g.caps = opCaps
 			}
@@ -1400,6 +1412,11 @@ func (a *App) executeVcsTreeRemoval(
 				diskRemoved = true
 			}
 		}
+		var finalGroups []deletedGitSelection
+		for _, item := range diskItems {
+			finalGroups = append(finalGroups, reconcileByPath[item.fullPath]...)
+		}
+		reconcileErr := reconcileDeletedGitSelections(ctx, reconcileKernel, mergeDeletedGitSelections(finalGroups))
 
 		return func(a *App) {
 			for _, g := range groups {
@@ -1418,7 +1435,7 @@ func (a *App) executeVcsTreeRemoval(
 				text := a.vcsFailureText(vcsFailure)
 				finalFailure = func(i18n.Language, string) string { return text }
 			}
-			a.finishRemoval(p, paths, parents, performed, failed, reason, finalFailure)
+			a.finishRemoval(p, paths, parents, performed, failed, reason, finalFailure, reconcileErr)
 			for _, t := range touchedTargets {
 				a.refreshVcsAfterFileOp(p, t)
 			}
@@ -1476,7 +1493,7 @@ func (a *App) addVcsPaths(p *project, t vcsTarget, paths []string, surface actio
 				a.notifyError(t.view.failure)
 			}
 		}
-		_, caps, err := a.runVcs(ctx, p, sessions, call)
+		_, caps, err := a.runVcs(ctx, kernel, p, sessions, call)
 		return func(a *App) {
 			if !a.projectShowsTarget(p, t) {
 				return
@@ -1636,7 +1653,7 @@ func (a *App) deleteVcsPaths(p *project, t vcsTarget, modal vcsDeleteModal) {
 			}
 		}
 		if modal.tracked {
-			_, caps, err := a.runVcs(ctx, p, sessions, trackedCall)
+			_, caps, err := a.runVcs(ctx, kernel, p, sessions, trackedCall)
 			var removedRels []string
 			var relocateWS []string
 			if err == nil {

@@ -39,8 +39,10 @@ type panel struct {
 	sidebar *panel
 	locale  string
 	dark    bool
+	hidden  bool
+	restart bool
 	*headless.Session
-	native   *Session
+	native   OpenedView
 	requests chan requestProbe
 	wake     chan struct{}
 }
@@ -78,7 +80,7 @@ func (p *panel) editor(t *testing.T, label string) *panel {
 	return openSurface(t, p.locale, p.dark, fmt.Sprintf("%s #%v · %s", kind, args["number"], strings.ToLower(args["repo"].(string))))
 }
 
-func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
+func newSurface(t *testing.T, locale string, dark bool, title string) *panel {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
@@ -118,20 +120,41 @@ func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
 		}
 	}
 	var err error
-	p.native, err = Open(context.Background(), o)
+	if os.Getenv("GITHUB_PANEL_ISOLATED") == "1" {
+		o.Execution.Mode = Isolated
+		o.Execution.Executable, err = os.Executable()
+		check(t, err)
+	}
+	p.native, err = OpenView(t.Context(), o)
 	check(t, err)
 	t.Cleanup(func() {
 		if err := p.native.Close(); err != nil {
 			t.Error(err)
 		}
 	})
+	return p
+}
+
+func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
+	t.Helper()
+	p := newSurface(t, locale, dark, title)
+	var err error
 	theme := gfx.LightTheme()
 	if dark {
 		theme = gfx.DarkTheme()
 	}
 	page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
+		if p.hidden {
+			ui.Column().Fill().Children(func() {})
+			return
+		}
 		view := func() {
 			if err := p.native.View(); err != nil {
+				var restarted *RestartedError
+				if p.restart && errors.As(err, &restarted) {
+					p.restart = false
+					return
+				}
 				t.Error(err, capi.LastError())
 			}
 		}
@@ -152,6 +175,11 @@ func openSurface(t *testing.T, locale string, dark bool, title string) *panel {
 	p.Session, err = headless.Open(desktop.Configure(page, app.Config{Title: "GitHub", Width: 360, Height: 520}), nil, headless.Options{Scale: 2, Strict: true})
 	check(t, err)
 	t.Cleanup(p.Session.Close)
+	identity := receive(t, p.requests)
+	if identity.name != "github.account" || decode(t, identity)["action"] != "status" {
+		t.Fatalf("initial account restoration: %s %s", identity.name, identity.args)
+	}
+	p.answer(t, identity, `{"login":"dev"}`, "")
 	return p
 }
 
@@ -195,6 +223,26 @@ func (p *panel) answer(t *testing.T, r requestProbe, data, want string) {
 		}
 	}
 wait:
+	// A helper can issue the next request without changing its loading page.
+	// Drive frames until that request or the expected visible result arrives.
+	if os.Getenv("GITHUB_PANEL_ISOLATED") == "1" {
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		tick := time.NewTicker(3 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-deadline.C:
+				t.Fatalf("waiting for %s response -> %q: %q", r.name, want, p.Texts())
+			case <-tick.C:
+				check(t, p.Frame())
+				check(t, capi.LastError())
+				if want != "" && slices.Contains(p.Texts(), want) || want == "" && (len(p.requests) > 0 || !slices.Contains(p.Texts(), "Loading…")) {
+					return
+				}
+			}
+		}
+	}
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
@@ -585,6 +633,53 @@ func TestToolbarIconButtons(t *testing.T) {
 	}
 }
 
+// A separate page per panel misses page-wide shortcut conflicts. Mount the
+// editor only after the sidebar has painted and retained its list shortcut.
+func TestEditorFirstFrameBesideSidebar(t *testing.T) {
+	for _, tc := range []struct{ label, kind string }{{"Issue", "issues"}, {"PR", "pulls"}} {
+		t.Run(tc.label, func(t *testing.T) {
+			side := newSurface(t, "en-US", false, "")
+			var editor *panel
+			page := ui.NewPage(ui.PageConfig{View: func() {
+				ui.Row().Fill().Children(func() {
+					ui.Column().Grow(1).Children(func() {
+						if editor != nil {
+							if err := editor.native.View(); err != nil {
+								t.Errorf("editor: %v (Viva: %v)", err, capi.LastError())
+							}
+						}
+					})
+					ui.Column().Width(360).FillHeight().Children(func() {
+						if err := side.native.View(); err != nil {
+							t.Errorf("sidebar: %v (Viva: %v)", err, capi.LastError())
+						}
+					})
+				})
+			}})
+			h, err := headless.Open(desktop.Configure(page, app.Config{Width: 1120, Height: 640}), nil, headless.Options{Strict: true})
+			check(t, err)
+			t.Cleanup(h.Close)
+			side.Session = h
+			side.answer(t, receive(t, side.requests), `{"login":"dev"}`, "")
+			side.answer(t, side.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
+			editor = newSurface(t, "en-US", false, tc.label+" #73 · demo/repo")
+			editor.Session = h
+			check(t, h.Frame())
+			check(t, capi.LastError())
+			editor.answer(t, receive(t, editor.requests), `{"login":"dev"}`, "")
+			r := receive(t, editor.requests)
+			args := decode(t, r)
+			if r.name != "github.detail" || args["kind"] != tc.kind || args["number"] != float64(73) || args["repo"] != "demo/repo" {
+				t.Fatalf("unexpected editor request: %s %s", r.name, r.args)
+			}
+			editor.answer(t, r, detail, "Navigate the list with arrow keys.")
+			check(t, h.Keys("cmd+f"))
+			check(t, h.Frame())
+			side.expect(t, "Search issues and pull requests")
+		})
+	}
+}
+
 func TestEditorKeyboardAndScroll(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	var rows []map[string]any
@@ -759,7 +854,12 @@ func TestReviewLayout(t *testing.T) {
 				t.Fatal(meta)
 			}
 			capture(458, "narrow")
-			body := bounds("Navigate the list with arrow keys.")
+			// The Markdown run bounds measure glyphs, not the available layout width.
+			document, ok := p.Hit("Markdown")
+			if !ok {
+				t.Fatal("missing Markdown document")
+			}
+			body := document.Bounds
 			t.Logf("narrow body: %v, wide reviewer: %v", body, meta)
 			if body.Width < 390 || body.X+body.Width > 458 {
 				t.Fatalf("narrow body did not fill editor: %v", body)
@@ -819,6 +919,19 @@ func TestIssueCommentsPaging(t *testing.T) {
 	p.shotHeight(t, "en-US-comment-paging", 780)
 }
 
+func (p *panel) clickRun(t *testing.T, text string) {
+	t.Helper()
+	for _, run := range p.Snapshot().Texts {
+		if run.Value == text {
+			b := run.Bounds
+			check(t, p.Click(b.X+b.Width/2, b.Y+b.Height/2))
+			check(t, p.Frame())
+			return
+		}
+	}
+	t.Fatalf("missing link %s in %v", text, p.Texts())
+}
+
 func TestDetailMarkdown(t *testing.T) {
 	p := openPanel(t, "en-US", false)
 	p.answer(t, p.answerRepos(t, noRepos), pulls, "Add keyboard navigation")
@@ -839,12 +952,54 @@ func TestDetailMarkdown(t *testing.T) {
 		}
 	}
 	p.shot(t, "en-US-detail-markdown")
-	p.press(t, "Guide")
+	p.clickRun(t, "Guide")
 	r := receive(t, p.requests)
 	if args := decode(t, r); r.name != "github.openUrl" || args["url"] != "https://docs.example.org/a_(b)?q=1#top" {
 		t.Fatalf("unexpected Markdown link: %s %s", r.name, r.args)
 	}
 	r.reply <- `{"ok":true}`
+}
+
+func TestLongMarkdownSelection(t *testing.T) {
+	p := openSurface(t, "en-US", false, "PR #73 · demo/repo")
+	body := "Start of discussion\n\n" + strings.Repeat("wrapped text ", 400) + "tail-marker"
+	encoded, err := json.Marshal(body)
+	check(t, err)
+	p.answer(t, receive(t, p.requests), strings.Replace(detail, `"Navigate the list with arrow keys."`, string(encoded), 1), "Start of discussion")
+	p.clickRun(t, "Start of discussion")
+	check(t, p.Driver().Chord(ui.Primary, "a"))
+	check(t, p.Driver().Chord(ui.Primary, "c"))
+	if got := p.Driver().Clipboard(); !strings.Contains(got, "Start of discussion") || !strings.HasSuffix(strings.TrimSpace(got), "tail-marker") {
+		t.Fatalf("Markdown selection truncated after %d bytes", len(got))
+	}
+	p.shot(t, "en-US-long-markdown-selection")
+}
+
+func TestDiscussionPages(t *testing.T) {
+	p := openSurface(t, "en-US", true, "PR #73 · demo/repo")
+	p.resizeEditor(t, 600, 1100)
+	first := strings.TrimSuffix(detail, "}") + `,"moreComments":true,"moreThreads":true}`
+	p.answer(t, receive(t, p.requests), first, "Load more comments")
+	p.press(t, "Next")
+	req := receive(t, p.requests)
+	if a := decode(t, req); a["section"] != "threads" || a["page"] != float64(2) {
+		t.Fatal(string(req.args))
+	}
+	p.answer(t, req, `{"title":"","author":"","state":"","body":"","url":"","threads":[{"id":23,"path":"src/app.go","replyTo":9,"line":4,"body":"Reply from next page","author":"lee","created":"2026-12-19"}]}`, "Reply from next page")
+	for i := 2; i <= 10; i++ {
+		p.press(t, "Load more comments")
+		r := receive(t, p.requests)
+		if a := decode(t, r); a["page"] != float64(i) || a["section"] != nil {
+			t.Fatal(string(r.args))
+		}
+		text := fmt.Sprintf("Discussion page %d", i)
+		p.answer(t, r, fmt.Sprintf(`{"title":"","author":"","state":"","body":"","url":"","comments":[{"author":"lee","created":"2026-12-19","body":"%s"}],"moreComments":true}`, text), text)
+	}
+	p.expect(t, "Reply from next page")
+	p.press(t, "Previous comments")
+	if a := decode(t, receive(t, p.requests)); a["page"] != float64(9) {
+		t.Fatal(a)
+	}
 }
 
 func TestIssueMarkdown(t *testing.T) {
@@ -858,9 +1013,9 @@ func TestIssueMarkdown(t *testing.T) {
 	}
 	const data = `{"title":"问题详情","state":"open","url":"","author":"maya","body":"# 说明\n- [x] 已验证","comments":[{"author":"lee","body":"[参考](http://example.org/Doc)","created":"2026-12-19"}]}`
 	p.answer(t, d, data, "说明")
-	p.expect(t, "已验证")
+	p.expect(t, "[x] 已验证")
 	p.shot(t, "zh-CN-dark-issue-markdown")
-	p.press(t, "参考")
+	p.clickRun(t, "参考")
 	r := receive(t, p.requests)
 	if args := decode(t, r); r.name != "github.openUrl" || args["url"] != "http://example.org/Doc" {
 		t.Fatalf("unexpected issue comment link: %s %s", r.name, r.args)
@@ -1142,8 +1297,15 @@ func TestCreatePullRequestBranchDetectionAndPublish(t *testing.T) {
 		t.Fatalf("missing unpublished branch warning in %q", p.Texts())
 	}
 	p.press(t, "Publish branch")
+	preview := receive(t, p.requests)
+	if args := decode(t, preview); preview.name != "github.act" || args["action"] != "publishPreview" || args["head"] != "feat/split-diff" {
+		t.Fatalf("unexpected publish preview: %s %s", preview.name, preview.args)
+	}
+	p.answer(t, preview, `{"ok":true,"branch":"feat/split-diff","headSha":"`+headSHA+`","previewToken":"`+previewToken+`"}`, "Confirm push")
+	p.shot(t, "en-US-publish-preview")
+	p.press(t, "Confirm push")
 	pub := receive(t, p.requests)
-	if args := decode(t, pub); pub.name != "github.act" || args["action"] != "publish" || args["head"] != "feat/split-diff" {
+	if args := decode(t, pub); pub.name != "github.act" || args["action"] != "publish" || args["previewToken"] != previewToken || args["head"] != "feat/split-diff" {
 		t.Fatalf("unexpected publish: %s %s", pub.name, pub.args)
 	}
 	p.answer(t, pub, `{"ok":true,"number":0,"url":"","message":""}`, "Branch pushed to origin.")

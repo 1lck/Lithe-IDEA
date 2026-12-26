@@ -21,6 +21,15 @@ func (a *App) terminalMessages() termview.Messages {
 	}
 }
 
+// styleTerminal hands the terminal the colors, font, cursor and switches in use now. A view
+// passes only what changed on to its provider, so every frame may call it.
+func (a *App) styleTerminal(v *termview.View) {
+	v.SetLook(a.terminalLook())
+	v.SetFont(a.terminalFont())
+	v.SetCursor(a.terminalCursor())
+	v.SetOptions(a.terminalOptions())
+}
+
 // terminalFailed records a failure of the terminal in the client's log. A shell that cannot
 // start is worth a warning; a write to a shell that has already ended is only debug noise.
 func (a *App) terminalFailed(f termview.Failure) {

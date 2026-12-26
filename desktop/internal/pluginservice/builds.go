@@ -1,9 +1,12 @@
 package pluginservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
@@ -37,8 +40,18 @@ type BuildSystemDeclaration struct {
 	// forming separate instances.
 	Outermost bool
 	Provider  bool
-	Tasks     []BuildTaskDeclaration
-	Runs      []BuildRunDeclaration
+	// NativeConfiguration is true when a provider build system declares
+	// configuration.source == "provider". Core build.configurationPlan remains
+	// authoritative on execution.
+	NativeConfiguration bool
+	// ModelSharing is true when this build system opts into buildSystems[].modelSharing
+	// (even with an empty options list). Core build.resolveModelInputs filters what leaves it.
+	ModelSharing bool
+	// ModelInputs lists the exact optional producer slots declared by buildSystems[].modelInputs,
+	// sorted deterministically by PluginID then BuildSystemID.
+	ModelInputs []core.BuildModelInputSlot
+	Tasks       []BuildTaskDeclaration
+	Runs        []BuildRunDeclaration
 	// EntrypointRuns are the runs declared with entrypoints (buildProviders 1): the provider
 	// names the entrypoints a source file holds, and each starts in its project without a
 	// target. They never appear among Runs, which apply to targets.
@@ -149,14 +162,24 @@ func (s *Service) BuildPlugins(ctx context.Context, entries []pluginmanager.Entr
 // BuildPlugins lists the plugins whose build systems Core's contribution catalog holds.
 func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 	var plugins []BuildPlugin
+	errs := []error{snapshot.catalogErr}
 	for index, installed := range snapshot.manifests {
 		declared := snapshot.contributions(index).BuildSystems
 		if len(declared) == 0 {
 			continue
 		}
+		nativeConfigs, err := declaredNativeConfiguration(installed.manifest)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("plugin %s: decode build configuration: %w", installed.entry.Installed.ID, err))
+		}
+		modelSharing, modelInputs := declaredModelInputs(installed.manifest)
 		systems := make(map[string]BuildSystemDeclaration, len(declared))
 		for _, system := range declared {
-			systems[system.ID] = buildSystemDeclaration(system)
+			decl := buildSystemDeclaration(system)
+			decl.NativeConfiguration = system.Provider && nativeConfigs[system.ID]
+			decl.ModelSharing = modelSharing[system.ID]
+			decl.ModelInputs = slices.Clone(modelInputs[system.ID])
+			systems[system.ID] = decl
 		}
 		entry := installed.entry
 		plugins = append(plugins, BuildPlugin{
@@ -167,7 +190,7 @@ func (snapshot InstalledSnapshot) BuildPlugins() ([]BuildPlugin, error) {
 			Systems:   systems,
 		})
 	}
-	return plugins, snapshot.catalogErr
+	return plugins, errors.Join(errs...)
 }
 
 // LocalizeBuildPresentation updates only this detection's copy of the option
@@ -245,4 +268,83 @@ func buildRuns(runs []core.ContributedBuildRun) []BuildRunDeclaration {
 		declarations = append(declarations, BuildRunDeclaration(run))
 	}
 	return declarations
+}
+
+func declaredNativeConfiguration(manifest json.RawMessage) (map[string]bool, error) {
+	if len(manifest) == 0 {
+		return nil, nil
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			ID            string `json:"id"`
+			Configuration *struct {
+				Source string `json:"source"`
+			} `json:"configuration"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(manifest, &decoded); err != nil {
+		return nil, err
+	}
+	var result map[string]bool
+	for _, system := range decoded.BuildSystems {
+		if system.ID != "" && system.Configuration != nil && system.Configuration.Source == "provider" {
+			if result == nil {
+				result = make(map[string]bool)
+			}
+			result[system.ID] = true
+		}
+	}
+	return result, nil
+}
+
+func declaredModelInputs(manifest json.RawMessage) (map[string]bool, map[string][]core.BuildModelInputSlot) {
+	if len(manifest) == 0 {
+		return nil, nil
+	}
+	var decoded struct {
+		BuildSystems []struct {
+			ID           string                     `json:"id"`
+			ModelSharing json.RawMessage            `json:"modelSharing"`
+			ModelInputs  []core.BuildModelInputSlot `json:"modelInputs"`
+		} `json:"buildSystems"`
+	}
+	if err := json.Unmarshal(manifest, &decoded); err != nil {
+		return nil, nil
+	}
+	var sharing map[string]bool
+	var inputs map[string][]core.BuildModelInputSlot
+	for _, system := range decoded.BuildSystems {
+		if system.ID == "" {
+			continue
+		}
+		if trimmed := bytes.TrimSpace(system.ModelSharing); len(trimmed) > 0 && string(trimmed) != "null" {
+			if sharing == nil {
+				sharing = make(map[string]bool)
+			}
+			sharing[system.ID] = true
+		}
+		if len(system.ModelInputs) > 0 {
+			if inputs == nil {
+				inputs = make(map[string][]core.BuildModelInputSlot)
+			}
+			slots := slices.Clone(system.ModelInputs)
+			slices.SortFunc(slots, func(a, b core.BuildModelInputSlot) int {
+				if a.PluginID < b.PluginID {
+					return -1
+				}
+				if a.PluginID > b.PluginID {
+					return 1
+				}
+				if a.BuildSystemID < b.BuildSystemID {
+					return -1
+				}
+				if a.BuildSystemID > b.BuildSystemID {
+					return 1
+				}
+				return 0
+			})
+			inputs[system.ID] = slots
+		}
+	}
+	return sharing, inputs
 }

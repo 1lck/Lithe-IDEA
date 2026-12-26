@@ -498,6 +498,16 @@ func (w *window) serversTab() {
 					ui.After(w.model.openServerProcesses)
 				}
 			}
+			if len(servers) > 1 {
+				label := i18n.Shared(w.lang, "desktop.aiWindow.library.check.all")
+				if l.checkingAll {
+					label = i18n.Shared(w.lang, "desktop.aiWindow.library.check.checking")
+				}
+				ui.Part("checkAll")
+				if w.textButton(label, icons.Zap, buttonGhost, l.checkingAll || !l.canCheckAll()) {
+					ui.After(w.model.checkAllServers)
+				}
+			}
 			add()
 		}
 		w.itemsHead(libraryServers, i18n.Shared(w.lang, "desktop.aiWindow.library.inLibrary"), libraryShown(len(shown), len(servers), l.filtered()), actions)
@@ -556,6 +566,9 @@ func (w *window) serverRow(server agents.LibraryServer) {
 					ui.Part("missing")
 					w.tipTag(i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissing"),
 						i18n.Shared(w.lang, "desktop.aiWindow.library.servers.valuesMissingInLibrary"), tagWarn)
+				} else if check := l.checkOf(server); check != nil {
+					ui.Part("checked")
+					w.checkTag(check)
 				}
 			}, sub, mono)
 		})
@@ -574,7 +587,7 @@ func (w *window) serverRow(server agents.LibraryServer) {
 		reveal(row).Children(func() {
 			checkLabel := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.check.button", map[string]string{"name": name})
 			ui.Part("check")
-			check = w.rowButton(icons.Zap, checkLabel, l.busy(item))
+			check = w.rowButton(icons.Zap, checkLabel, l.busy(item) || l.checking(name))
 			ui.Part("edit")
 			edit = w.rowButton(icons.Pencil, label, false)
 			ui.Part("remove")
@@ -742,7 +755,8 @@ func (w *window) setRow(set *agents.InstructionSet) {
 	if name == "" {
 		name = i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.untitled")
 	}
-	ui.Row().FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 10, 0, 16).Gap(10).Items(ui.Center).Children(func() {
+	line := hoverRow(ui.Row().FillWidth().Height(libraryRowHeight).Shrink(0).PadSides(0, 14, 0, 16).Gap(10).Items(ui.Center))
+	line.Children(func() {
 		ui.Part("on")
 		w.toggle(&set.On, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.turnOn", map[string]string{"name": name}), l.saving)
 		ui.Part("open")
@@ -764,21 +778,22 @@ func (w *window) setRow(set *agents.InstructionSet) {
 					ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.emptySet")).FontSize(11.5).Color(p.faint).Ellipsis().FillWidth()
 				}
 			})
-			chevron := icons.ChevronRight
-			if open {
-				chevron = icons.ChevronDown
-			}
-			ui.Icon(chevron).Size(14, 14).Color(p.faint).Shrink(0)
 		})
+		toggle := func() {
+			if l.openSet == id {
+				l.openSet = ""
+			} else {
+				l.openSet = id
+			}
+			l.removingSet = ""
+		}
 		if row.Clicked() {
-			ui.After(func() {
-				if l.openSet == id {
-					l.openSet = ""
-				} else {
-					l.openSet = id
-				}
-				l.removingSet = ""
-			})
+			ui.After(toggle)
+		}
+		w.setRemoval(line, id, name)
+		ui.Part("more")
+		if w.foldButton(open) {
+			ui.After(toggle)
 		}
 	})
 	if open {
@@ -787,12 +802,55 @@ func (w *window) setRow(set *agents.InstructionSet) {
 	}
 }
 
-// setEditor edits an open set: its name, its text, the agents it applies to, and the button that
-// removes it, which asks once more in place.
+// foldButton is the chevron at the end of a row that opens or folds what is under it. It reports a
+// click.
+func (w *window) foldButton(open bool) bool {
+	p := &w.pal
+	chevron, label := icons.ChevronRight, i18n.Shared(w.lang, "desktop.aiWindow.library.found.show")
+	if open {
+		chevron, label = icons.ChevronDown, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hide")
+	}
+	button := ui.ButtonBase(label).Size(24, 24).Shrink(0).Items(ui.Center).Justify(ui.Center).Radius(6).Tooltip(label).
+		Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
+	button.Children(func() { ui.Icon(chevron).Size(14, 14).Color(p.faint) })
+	return button.Clicked()
+}
+
+// setRemoval is the button before the chevron of a set's row: the bin, which shows while the pointer or the keyboard is on
+// line and, once clicked, asks in its place.
+func (w *window) setRemoval(line ui.Box, id, name string) {
+	p := &w.pal
+	l := &w.model.library
+	if l.removingSet != id {
+		var remove ui.Box
+		ui.Part("actions")
+		reveal(line).Children(func() {
+			ui.Part("remove")
+			remove = w.rowButton(icons.Trash2, i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.removeNamedSet", map[string]string{"name": name}), l.saving)
+		})
+		if remove.Clicked() {
+			ui.After(func() { l.removingSet = id })
+		}
+		return
+	}
+	ui.Part("ask")
+	ui.Row().Shrink(0).Gap(8).Items(ui.Center).Children(func() {
+		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSetAsk")).FontSize(12).Color(p.fg2).Shrink(0)
+		ui.Part("cancel")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
+			ui.After(func() { l.removingSet = "" })
+		}
+		ui.Part("confirmRemove")
+		if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDangerFill, l.saving) {
+			ui.After(func() { w.model.removeSet(id) })
+		}
+	})
+}
+
+// setEditor edits an open set: its name, its text and the agents it applies to.
 func (w *window) setEditor(set *agents.InstructionSet) {
 	p := &w.pal
 	l := &w.model.library
-	id := set.ID
 	ui.Column().FillWidth().PadSides(4, 14, 14, openIndent).Gap(10).Background(p.card2).Children(func() {
 		nameLabel := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.setName")
 		w.field(nameLabel, func() {
@@ -807,25 +865,6 @@ func (w *window) setEditor(set *agents.InstructionSet) {
 		})
 		ui.Part("scope")
 		w.scopeField(set)
-		ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
-			ui.Spacer()
-			if l.removingSet != id {
-				ui.Part("remove")
-				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSet"), icons.Trash2, buttonDanger, l.saving) {
-					ui.After(func() { l.removingSet = id })
-				}
-				return
-			}
-			ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.removeSetAsk")).FontSize(12).Color(p.fg2).Shrink(1).Ellipsis()
-			ui.Part("cancel")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.cancel"), gfx.Icon{}, buttonGhost, false) {
-				ui.After(func() { l.removingSet = "" })
-			}
-			ui.Part("confirmRemove")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.library.remove"), gfx.Icon{}, buttonDangerFill, l.saving) {
-				ui.After(func() { w.model.removeSet(id) })
-			}
-		})
 	})
 }
 
@@ -1018,15 +1057,8 @@ func (w *window) instructionAgent(agent agents.LibraryAgent) {
 		w.toggle(&settings.Enabled, follow, busy)
 		// The chevron ends the row, after the buttons that differ from agent to agent, so that the
 		// chevrons of the rows stand in one column, as the switches do.
-		chevron, label := icons.ChevronRight, i18n.Shared(w.lang, "desktop.aiWindow.library.found.show")
-		if open {
-			chevron, label = icons.ChevronDown, i18n.Shared(w.lang, "desktop.aiWindow.library.found.hide")
-		}
 		ui.Part("more")
-		more := ui.ButtonBase(label).Size(24, 24).Shrink(0).Items(ui.Center).Justify(ui.Center).Radius(6).Tooltip(label).
-			Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
-		more.Children(func() { ui.Icon(chevron).Size(14, 14).Color(p.faint) })
-		if more.Clicked() {
+		if w.foldButton(open) {
 			toggleOpen()
 		}
 	})
@@ -1315,8 +1347,9 @@ func (w *window) skillRow(skill agents.LibrarySkill) {
 
 // Hooks.
 
-// hooksTab keeps the library's hooks, each with its agents' switches, then lists the hooks
-// agents run that the library does not hold.
+// hooksTab keeps the library's hooks under the event they run on, each with its agents' switches,
+// then lists the hooks agents run that the library does not hold. Hooks that all run on one event
+// are one list without a heading.
 func (w *window) hooksTab() {
 	l := &w.model.library
 	hooks := l.view.Library.Hooks
@@ -1337,20 +1370,41 @@ func (w *window) hooksTab() {
 		if len(shown) == 0 {
 			w.noMatches()
 		} else {
-			w.card().Children(func() {
-				for i, hook := range shown {
-					ui.Key(hook.ID)
-					ui.Column().FillWidth().Children(func() {
-						if i > 0 {
-							w.rule()
+			groups := hookGroups(shown)
+			for _, group := range groups {
+				ui.Key("hooks:" + group.event)
+				ui.Column().FillWidth().Gap(6).Children(func() {
+					if len(groups) > 1 {
+						w.hookHeading(group.event)
+					}
+					ui.Part("rows")
+					w.card().Children(func() {
+						for i, hook := range group.hooks {
+							ui.Key(hook.ID)
+							ui.Column().FillWidth().Children(func() {
+								if i > 0 {
+									w.rule()
+								}
+								w.hookRow(hook, len(groups) > 1)
+							})
 						}
-						w.hookRow(hook)
 					})
-				}
-			})
+				})
+			}
 		}
 	}
 	w.foundHooks()
+}
+
+// hookHeading is the line over the hooks of one event.
+func (w *window) hookHeading(event string) {
+	p := &w.pal
+	ui.Row().FillWidth().PadSides(6, itemInset, 0, itemInset).Children(func() {
+		text := ui.Text(w.hookEventText(event)).FontSize(11.5).Weight(gfx.WeightMedium).Color(p.muted).Ellipsis().Shrink(1).MinWidth(0)
+		if w.hookEventText(event) == event {
+			text.Mono()
+		}
+	})
 }
 
 // hookTags are the tags after a hook's event: its matcher, a portable one in words, and its
@@ -1367,8 +1421,9 @@ func (w *window) hookTags(event, matcher string, timeoutSeconds uint32) {
 }
 
 // hookRow is a library hook's row: a click on it edits it, its switches put it in agents or take
-// it out, and the bin removes it.
-func (w *window) hookRow(hook agents.LibraryHook) {
+// it out, and the bin removes it. Under the heading of its event (grouped) the row does not say the
+// event again.
+func (w *window) hookRow(hook agents.LibraryHook, grouped bool) {
 	l := &w.model.library
 	id := hook.ID
 	item := "hook:" + id
@@ -1387,8 +1442,16 @@ func (w *window) hookRow(hook agents.LibraryHook) {
 			if hook.Description != "" {
 				sub, mono = firstLine(hook.Description), false
 			}
-			w.itemText(title, func() {
-				if hook.Name != "" {
+			shown := title
+			if grouped && hook.Name == "" {
+				// A hook without a name is called by what it runs, which then takes no second line.
+				shown = w.homeText(hook.Command)
+				if hook.Description == "" {
+					sub = ""
+				}
+			}
+			w.itemText(shown, func() {
+				if hook.Name != "" && !grouped {
 					w.hookEventTag(hook.Event)
 				}
 				w.hookTags(hook.Event, hook.Matcher, hook.TimeoutSeconds)

@@ -307,6 +307,10 @@ func TestLogForceDeleteRequiresSecondConfirmation(t *testing.T) {
 		if !h.showsWrapped(i18n.Shared(lang, "desktop.branch.forceDeletePrompt")) {
 			t.Fatal("confirmation omits the unmerged-commit warning")
 		}
+		if h.app.branch.deleteReport == nil || h.app.branch.deleteReport.root == "" {
+			t.Fatal("confirmation omits the deletion repository root")
+		}
+		findStatusHit(t, h, h.app.branch.deleteReport.root)
 		if got := gitRun(t, dir, "branch", "--list", name); got == "" {
 			t.Fatal("branch was deleted before the second confirmation")
 		}

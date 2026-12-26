@@ -10,6 +10,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
 
@@ -102,8 +103,16 @@ func (a *App) newPluginView(p *project, window *pluginservice.ToolWindow, editor
 		v.native = pluginview.NewNative(pluginview.NativeOptions{
 			EditorTitle: editorTitle, Source: current.NativeSource(root), Host: plugins, Context: ctx, Language: language,
 			Wake: wake, Go: a.runPluginViewTask,
-			Failed:    func(err error) { a.backgroundFailedIn(ctx, "plugin_native_view", err) },
+			Failed: func(err error) {
+				a.backgroundFailedIn(pluginview.NativeFailureContext(ctx, err), "plugin_native_view", err)
+			},
 			Persisted: func() { a.nativeTrustPersisted() },
+			Resume: func() error {
+				a.performedIn(ctx, actionResumeNative, surfaceButton)
+				err := plugins.ResumeNative(current.PluginID)
+				a.post(func(a *App) { a.nativeResumed(err) })
+				return err
+			},
 		})
 		return v
 	}
@@ -176,8 +185,9 @@ func (a *App) pluginViewInfo(text string) {
 
 // pluginViewPalette maps the workbench's look onto the tokens a view names, so a view reads
 // as part of the window in the light and the dark theme.
-func (a *App) pluginViewPalette() pluginview.Palette {
-	t, k := a.theme, a.colors
+func (a *App) pluginViewPalette() pluginview.Palette { return viewPalette(a.theme, a.colors) }
+
+func viewPalette(t gfx.Theme, k palette) pluginview.Palette {
 	return pluginview.Palette{
 		Dark: k.Dark, Text: k.Text, TextSecondary: t.MutedForeground, TextMuted: k.Subtle,
 		Accent: k.Accent, Success: k.Success, Warning: k.Warning, Error: t.Danger,

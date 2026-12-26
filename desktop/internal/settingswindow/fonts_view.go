@@ -36,7 +36,7 @@ const (
 	fontStackedInner  = 520
 	fontOverviewInner = 700
 	// fontOverviewLabelWidth and fontSummaryWidth are the cells of an overview row that is on
-	// one line, the first holding the place's checkbox and name; fixed widths keep the three
+	// one line, the first holding the place's checkbox and name; fixed widths keep the two
 	// rows in columns.
 	fontOverviewLabelWidth = 120
 	fontSummaryWidth       = 220
@@ -49,14 +49,23 @@ const (
 	fontPreviewPadY = 4
 )
 
-// fontListState is the Fonts page's list of installed fixed-pitch families. Only the window
+// Only these scopes are edited together. A legacy entry can still contain all three.
+var sharedFontScopes = []fontprefs.Scope{fontprefs.Editor, fontprefs.Output}
+
+type installedFonts struct {
+	families          []string
+	automaticTerminal string
+}
+
+// fontListState is the Fonts and Terminal pages' list of installed fixed-pitch families. Only the window
 // thread reads or writes the fields. The load is a page Effect, as the Terminal page's list
 // of shells is: it starts the first time the page is drawn, the window takes its result with
 // take at the start of a paint, and closing the window cancels it. Reading the installed
 // fonts can take a moment, so it must not run on the window thread.
 type fontListState struct {
-	load   func() []string
-	effect *ui.EffectState[[]string, int]
+	load              func() []string
+	effect            *ui.EffectState[installedFonts, int]
+	automaticTerminal string
 	// key is zero until the Fonts page asks for the load.
 	key int
 
@@ -68,11 +77,15 @@ type fontListState struct {
 
 // newFontListState prepares the one load a window makes. With no loader there is nothing to
 // load: the page offers only the system default and the stored families.
-func newFontListState(load func() []string) fontListState {
+func newFontListState(load func() []string, automatic func() string) fontListState {
 	s := fontListState{load: load}
 	if load != nil {
-		s.effect = ui.NewEffect[[]string, int](func(context.Context) ([]string, error) {
-			return load(), nil
+		s.effect = ui.NewEffect[installedFonts, int](func(context.Context) (installedFonts, error) {
+			result := installedFonts{families: cleanFamilies(load())}
+			if automatic != nil {
+				result.automaticTerminal = automatic()
+			}
+			return result, nil
 		})
 	}
 	return s
@@ -93,7 +106,7 @@ func (s *fontListState) take() {
 		return
 	}
 	if names, _, ok := s.effect.Take(); ok {
-		s.families, s.loaded = cleanFamilies(names), true
+		s.families, s.automaticTerminal, s.loaded = names.families, names.automaticTerminal, true
 	}
 }
 
@@ -266,7 +279,7 @@ func groupIndex(fonts []fontprefs.Font, scope fontprefs.Scope) int {
 // them, which reaches the stored list only when Save is pressed. Only the window thread reads
 // or writes it, and it lasts while the window is open.
 type fontEditState struct {
-	// chosen is the places checked in the overview, in the order of fontprefs.Scopes. ready
+	// chosen is the places checked in the overview, in the order of sharedFontScopes. ready
 	// says it has been set: the first time the page is drawn it checks the places that share
 	// the editor's font, so that saving at once keeps them together.
 	chosen []fontprefs.Scope
@@ -288,7 +301,12 @@ type fontEditState struct {
 // interfaceWeight, the stored interface weight, for a paint.
 func (e *fontEditState) prepare(fonts []fontprefs.Font, interfaceWeight fontprefs.Weight) {
 	if !e.ready {
-		e.chosen, e.ready = slices.Clone(fonts[0].Scopes), true
+		e.ready = true
+		for _, scope := range sharedFontScopes {
+			if slices.Contains(fonts[0].Scopes, scope) {
+				e.choose(scope, true)
+			}
+		}
 	}
 	if !e.edited {
 		e.draft = fonts[groupIndex(fonts, e.first())]
@@ -306,10 +324,10 @@ func (e *fontEditState) first() fontprefs.Scope {
 	return fontprefs.Editor
 }
 
-// choose checks or unchecks scope, keeping the order of fontprefs.Scopes.
+// choose checks or unchecks scope, keeping the order of sharedFontScopes.
 func (e *fontEditState) choose(scope fontprefs.Scope, on bool) {
 	var next []fontprefs.Scope
-	for _, s := range fontprefs.Scopes {
+	for _, s := range sharedFontScopes {
 		if (s == scope && on) || (s != scope && slices.Contains(e.chosen, s)) {
 			next = append(next, s)
 		}
@@ -368,7 +386,7 @@ func (w *window) fontsOverviewCard(words fontWords, fonts []fontprefs.Font) {
 	oneLine := w.fontsInner() >= fontOverviewInner
 	w.card(title, help, func() {
 		ui.Column().FillWidth().Gap(6).Children(func() {
-			for _, scope := range fontprefs.Scopes {
+			for _, scope := range sharedFontScopes {
 				ui.Key(string(scope))
 				w.fontsOverviewRow(words, fonts, scope, oneLine)
 			}

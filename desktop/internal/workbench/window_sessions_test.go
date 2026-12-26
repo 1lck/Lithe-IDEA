@@ -56,7 +56,6 @@ func (h *harness) disposeTabs() {
 		if a == h.app {
 			continue
 		}
-		a.cancelGitHubAccount()
 		a.closeProject()
 		for a.project != nil && a.closingProject {
 			select {

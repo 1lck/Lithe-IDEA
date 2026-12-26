@@ -17,15 +17,13 @@ const base = 'https://updates.example.test';
 const feedURL = base + '/desktop-update-feed/autobuild.json';
 const rolling = base + '/desktop-AutoBuild/autobuild-';
 
-test('two builds of the same base have ordered identities and distinct native package names', () => {
+test('two builds of the same base have ordered identities and distinct package names', () => {
   const later = version.replace('090000', '100000');
   assert.equal(compareBuilds(version, later), -1);
   assert.equal(compareBuilds(later, version), 1);
   assert.equal(compareBuilds(version, version), 0);
   assert.throws(() => compareBuilds('0.8.27', version));
   assert.deepEqual(packageNames(version, 'linux', 'arm64'), [
-    'lithe_0.8.27~autobuild.20261206090000_arm64.deb',
-    'lithe-0.8.27~autobuild.20261206090000-1.aarch64.rpm',
     'lithe-0.8.27-autobuild.20261206090000-linux-arm64.tar.gz',
   ]);
 });

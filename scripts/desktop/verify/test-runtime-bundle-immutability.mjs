@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
@@ -28,19 +28,20 @@ function parseInstalledPackageWorkflows(scriptSource) {
   return Array.from(byFile.entries(), ([file, names]) => [file, ...names]);
 }
 
-const installedPackageWorkflows = parseInstalledPackageWorkflows(readFileSync(verifyScriptPath, "utf8"));
+const verifyScript = readFileSync(verifyScriptPath, "utf8");
 
 function workflowFile(names, body = "\tif !installedpackagetest.Run(t) {\n\t\treturn\n\t}\n") {
   const functions = names.map((name) => `func ${name}(t *testing.T) {\n${body}}\n`);
   return `package sample\n\n${functions.join("\n")}`;
 }
 
-function fixture(t) {
+function fixture(t, source = verifyScript) {
   const root = mkdtempSync(resolve(tmpdir(), "lithe-bundle-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const script = "scripts/desktop/verify/verify-runtime-bundle-immutability.sh";
   mkdirSync(resolve(root, "scripts/desktop/verify"), { recursive: true });
-  cpSync(verifyScriptPath, resolve(root, script));
+  writeFileSync(resolve(root, script), source);
+  const workflows = parseInstalledPackageWorkflows(source);
   for (const dir of ["desktop/internal", "desktop/cmd"]) mkdirSync(resolve(root, dir), { recursive: true });
   writeFileSync(resolve(root, "desktop/cmd/main.go"), "package main\n");
   mkdirSync(resolve(root, "desktop/internal/installedpackage"), { recursive: true });
@@ -53,14 +54,25 @@ function fixture(t) {
     mkdirSync(resolve(file, ".."), { recursive: true });
     writeFileSync(file, content);
   };
-  for (const [file, ...names] of installedPackageWorkflows) write(file, workflowFile(names));
+  for (const [file, ...names] of workflows) write(file, workflowFile(names));
   const run = () => {
     const result = spawnSync("zsh", [script], { cwd: root, encoding: "utf8", timeout: 5000 });
     assert.ifError(result.error);
     assert.equal(result.signal, null, result.stderr);
     return result;
   };
-  return { root, write, run };
+  return { root, write, run, workflows };
+}
+
+// Keep checking every real entry, even when the current list happens to have
+// only one layout. Declare both layouts in the disposable copy of the script.
+function workflowFixture(t) {
+  return fixture(t, verifyScript.replace(/^installed_package_workflows=\([ \t]*$/m, [
+    "installed_package_workflows=(",
+    "    desktop/internal/fixture/single_test.go:TestSingle",
+    "    desktop/internal/fixture/shared_test.go:TestFirst",
+    "    desktop/internal/fixture/shared_test.go:TestSecond",
+  ].join("\n")));
 }
 
 test("checks both desktop platforms and fails closed on executable-derived paths", { timeout: 15000 }, (t) => {
@@ -92,8 +104,8 @@ test("ignores test-only executable lookups but rejects missing desktop sources",
 });
 
 test("requires each listed workflow to keep its installed-package test", { timeout: 30000 }, (t) => {
-  const f = fixture(t);
-  const singleWorkflows = installedPackageWorkflows.filter(([, ...names]) => names.length === 1);
+  const f = workflowFixture(t);
+  const singleWorkflows = f.workflows.filter(([, ...names]) => names.length === 1);
   assert.ok(singleWorkflows.length > 0, "expected at least one single-test workflow");
   const [file, name] = singleWorkflows[0];
   // The call sits in another function, so the listed test no longer runs through the copy.
@@ -121,8 +133,8 @@ test("requires each listed workflow to keep its installed-package test", { timeo
 });
 
 test("reports the missing workflow when two tests share a file", { timeout: 15000 }, (t) => {
-  const f = fixture(t);
-  const multiWorkflows = installedPackageWorkflows.filter(([, ...names]) => names.length > 1);
+  const f = workflowFixture(t);
+  const multiWorkflows = f.workflows.filter(([, ...names]) => names.length > 1);
   assert.ok(multiWorkflows.length > 0, "expected at least one file with multiple workflow tests");
   for (const [file, ...names] of multiWorkflows) {
     for (const missing of names) {

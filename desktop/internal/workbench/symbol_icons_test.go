@@ -23,13 +23,32 @@ type symbolIconCase struct {
 	kind int
 }
 
+// The theme worker publishes independently of the workbench task queue. Wait for the
+// requested mode and its rendered palette before sampling the painted symbol rows.
+func symbolIconSnapshot(t *testing.T, h *harness, dark bool) app.Snapshot {
+	t.Helper()
+	mode := themeLight
+	if dark {
+		mode = themeDark
+	}
+	h.app.setTheme(mode)
+	h.settleUntil("symbol icons in "+string(mode)+" mode", func() bool {
+		pub := h.app.themes.published.Load()
+		return pub != nil && pub.Catalog.Mode == string(mode) &&
+			h.app.themes.rendered != nil && h.app.themes.rendered == pub.Look(dark)
+	})
+	if h.app.colors.Dark != dark {
+		t.Fatalf("dark look = %v, want %v", h.app.colors.Dark, dark)
+	}
+	return h.driver.Snapshot()
+}
+
 // TestOutlineDrawsSymbolKindIconsAndKeepsLettersForTheRest checks the Structure tool window in
 // both looks: a kind with an IntelliJ node icon paints that icon's colors in its row and no
 // letter, and a kind without one, or a number outside the protocol, keeps its colored letter.
 func TestOutlineDrawsSymbolKindIconsAndKeepsLettersForTheRest(t *testing.T) {
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
-	h.app.setTheme(themeLight)
 	f := openSemanticFixtureText(t, h, kernel, strings.Repeat("line\n", 20))
 	f.server.features = map[string]bool{featureDocumentSymbols: true}
 	h.app.reduceChrome(core.SetChromeOpen(itemStructure, true))
@@ -48,14 +67,7 @@ func TestOutlineDrawsSymbolKindIconsAndKeepsLettersForTheRest(t *testing.T) {
 	f.deliver(t, "op-1", pluginMethodDocumentSymbols, symbolsResult(t, symbols...))
 	h.await("every symbol row", func() bool { return h.shows("unknownSymbol") })
 	for _, dark := range []bool{false, true} {
-		if dark {
-			h.app.setTheme(themeDark)
-			h.settle()
-		}
-		if h.app.colors.Dark != dark {
-			t.Fatalf("dark look = %v, want %v", h.app.colors.Dark, dark)
-		}
-		snapshot := h.driver.Snapshot()
+		snapshot := symbolIconSnapshot(t, h, dark)
 		for _, symbol := range cases {
 			band := rowBand(t, snapshot, symbol.name, gfx.Role(0))
 			letter := labelPaintedIn(snapshot, band, symbolKindMark(symbol.kind))
@@ -79,17 +91,17 @@ func TestOutlineDrawsSymbolKindIconsAndKeepsLettersForTheRest(t *testing.T) {
 func TestEverywhereRowsDrawTheIconOfTheReportedSymbolKind(t *testing.T) {
 	kernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
 	h := newHarness(t, kernel)
-	h.app.setTheme(themeLight)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "SearchNotes.txt"), []byte("Search notes\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.open(root)
+	// Opening a project starts background reads of the installed run types.
 	service, err := pluginservice.Open(kernel, h.store, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h.app.plugins = service
+	h.open(root)
 	p := h.app.project
 	server := &pluginServer{
 		session:    &pluginservice.LanguageSession{PluginID: "dev.lithe.test.symbols", Session: pluginbackend.Session{ID: "symbols"}},
@@ -98,10 +110,14 @@ func TestEverywhereRowsDrawTheIconOfTheReportedSymbolKind(t *testing.T) {
 		state:      "ready",
 		features:   map[string]bool{featureWorkspaceSymbols: true},
 	}
+	h.app.pluginServerMu.Lock()
 	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.symbols": server}
+	h.app.pluginServerMu.Unlock()
 	defer func() {
 		h.app.closeEverywhere(p)
+		h.app.pluginServerMu.Lock()
 		delete(h.app.pluginServers, "dev.lithe.test.symbols")
+		h.app.pluginServerMu.Unlock()
 	}()
 	h.app.openEverywhere(p)
 	h.app.everywhereView.scope = 0
@@ -146,14 +162,7 @@ func TestEverywhereRowsDrawTheIconOfTheReportedSymbolKind(t *testing.T) {
 		return got["type"] == 4 && got["symbol"] == 4 && got["file"] > 0 && got["content"] > 0 && !p.everywhere.running
 	})
 	for _, dark := range []bool{false, true} {
-		if dark {
-			h.app.setTheme(themeDark)
-			h.settle()
-		}
-		if h.app.colors.Dark != dark {
-			t.Fatalf("dark look = %v, want %v", h.app.colors.Dark, dark)
-		}
-		snapshot := h.driver.Snapshot()
+		snapshot := symbolIconSnapshot(t, h, dark)
 		for _, match := range p.everywhere.matches {
 			want := fileicons.ForFile(path.Base(match.Path), dark)
 			symbolIcon := false

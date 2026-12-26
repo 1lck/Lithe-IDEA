@@ -698,6 +698,7 @@ func (a *App) moveOpenDocuments(p *project, oldPath, newPath string) {
 		a.moveVcsDocumentAnnotate(p, d)
 	}
 	a.refreshMovedDocumentLanguages(p, moved)
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // refreshMovedDocumentLanguages re-resolves syntax grammars and language IDs for documents whose

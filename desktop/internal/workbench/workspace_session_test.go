@@ -370,6 +370,7 @@ func TestWorkspaceSessionRespectsStartupOverridesAndStandaloneMode(t *testing.T)
 
 type blockingRestoreKernel struct {
 	*testKernel
+	plan    core.WorkspaceSessionRestorePlan // read after the window tasks have settled
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -382,7 +383,11 @@ func (k *blockingRestoreKernel) PlanWorkspaceSessionRestore(ctx context.Context,
 	case <-ctx.Done():
 		return core.WorkspaceSessionRestorePlan{}, ctx.Err()
 	}
-	return k.testKernel.PlanWorkspaceSessionRestore(ctx, req)
+	plan, err := k.testKernel.PlanWorkspaceSessionRestore(ctx, req)
+	if err == nil {
+		k.plan = plan
+	}
+	return plan, err
 }
 
 func TestWorkspaceSessionDoesNotClobberProjectOpenedBeforeRestoreFinishes(t *testing.T) {
@@ -408,18 +413,21 @@ func TestWorkspaceSessionDoesNotClobberProjectOpenedBeforeRestoreFinishes(t *tes
 	reopened := newSessionHarness(t, prefsDir, func(o *Options) { o.Kernel = bk })
 	reopened.app.openStartupDocuments()
 
-	select {
-	case <-bk.entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("PlanWorkspaceSessionRestore did not start")
-	}
+	// The update reopen check posts the ordinary session restore back to the window.
+	awaitValueWithin(t, reopened, 5*time.Second, bk.entered, "starting PlanWorkspaceSessionRestore")
 
-	// User opens beta directly before the background restore plan finishes.
-	reopened.open(beta)
+	// Wait only for beta to open. Settling all tasks here would also wait for the blocked plan.
+	reopened.app.openProject(beta)
+	reopened.awaitWithin(5*time.Second, "user-opened beta project", func() bool {
+		return reopened.app.project != nil && sameProjectRoot(reopened.app.project.root, beta)
+	})
 	unblock()
 	reopened.settleTabs()
 
-	if len(reopened.app.sessions.list) != 1 || !sameProjectRoot(reopened.app.project.root, beta) {
+	if !bk.plan.Restore || len(bk.plan.Projects) != 1 || !sameProjectRoot(bk.plan.Projects[0], alpha) {
+		t.Fatalf("expected a completed restore plan for alpha, got %+v", bk.plan)
+	}
+	if len(reopened.app.sessions.list) != 1 || reopened.app.project == nil || !sameProjectRoot(reopened.app.project.root, beta) {
 		t.Fatalf("restore clobbered user-opened project: tabs=%d root=%v", len(reopened.app.sessions.list), reopened.app.project)
 	}
 }

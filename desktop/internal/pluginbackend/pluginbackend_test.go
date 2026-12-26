@@ -1,15 +1,22 @@
 package pluginbackend
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -33,7 +40,15 @@ type fakeKernel struct {
 	answeredMu       sync.Mutex
 	answered         []answeredRequest
 	stopErr          error
+	stopReceipt      *core.PluginBackendStopReceipt
+	stopReceipts     []core.PluginBackendStopReceipt
+	stopHook         func(context.Context, string, int) (core.PluginBackendStopReceipt, error)
+	stopCalls        int
+	stopWaitHistory  []int
 	destroyErr       error
+	destroyReceipt   *core.PluginBackendDestroyReceipt
+	destroyHook      func(context.Context, string) (core.PluginBackendDestroyReceipt, error)
+	destroyCalls     int
 	stopped          bool
 	destroyed        bool
 	semanticRequests []core.PluginSemanticRequest
@@ -46,6 +61,10 @@ type fakeKernel struct {
 	buildRequests         []core.PluginBuildProviderRequest
 	cancelled             bool
 	functionCalls         []functionCall
+	describeCatalog       []core.PluginHostAPIMethod
+	describeErr           error
+	authorizeErr          error
+	authorizeFn           func(context.Context, string, string, []string) (core.PluginHostAPIAuthorization, error)
 }
 
 type answeredRequest struct {
@@ -98,14 +117,40 @@ func (k *fakeKernel) WaitBackendEvents(context.Context, string, int) ([]core.Bac
 	return batch, nil
 }
 
-func (k *fakeKernel) StopPluginBackend(context.Context, string) error {
+func (k *fakeKernel) StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (core.PluginBackendStopReceipt, error) {
 	k.stopped = true
-	return k.stopErr
+	k.stopCalls++
+	k.stopWaitHistory = append(k.stopWaitHistory, waitMilliseconds)
+	if k.stopHook != nil {
+		return k.stopHook(ctx, session, waitMilliseconds)
+	}
+	if len(k.stopReceipts) > 0 {
+		receipt := k.stopReceipts[0]
+		k.stopReceipts = k.stopReceipts[1:]
+		return receipt, k.stopErr
+	}
+	if k.stopReceipt != nil {
+		return *k.stopReceipt, k.stopErr
+	}
+	if k.stopErr != nil {
+		return core.PluginBackendStopReceipt{}, k.stopErr
+	}
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *fakeKernel) DestroyPluginBackend(context.Context, string) error {
+func (k *fakeKernel) DestroyPluginBackend(ctx context.Context, session string) (core.PluginBackendDestroyReceipt, error) {
 	k.destroyed = true
-	return k.destroyErr
+	k.destroyCalls++
+	if k.destroyHook != nil {
+		return k.destroyHook(ctx, session)
+	}
+	if k.destroyReceipt != nil {
+		return *k.destroyReceipt, k.destroyErr
+	}
+	if k.destroyErr != nil {
+		return core.PluginBackendDestroyReceipt{}, k.destroyErr
+	}
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 // SetDetailedDiagnostics records each switch on traces when a test watches them, and refuses
@@ -125,6 +170,26 @@ func (k *fakeKernel) RespondPluginHostRequest(_ context.Context, session, reques
 	defer k.answeredMu.Unlock()
 	k.answered = append(k.answered, answeredRequest{session: session, requestID: requestID, result: result, failure: failure})
 	return nil
+}
+
+func (k *fakeKernel) DescribePluginHostAPI(ctx context.Context) ([]core.PluginHostAPIMethod, error) {
+	if k.describeErr != nil {
+		return nil, k.describeErr
+	}
+	if k.describeCatalog != nil {
+		return k.describeCatalog, nil
+	}
+	return core.NewClient().DescribePluginHostAPI(ctx)
+}
+
+func (k *fakeKernel) AuthorizePluginHostAPI(ctx context.Context, method, service string, grants []string) (core.PluginHostAPIAuthorization, error) {
+	if k.authorizeFn != nil {
+		return k.authorizeFn(ctx, method, service, grants)
+	}
+	if k.authorizeErr != nil {
+		return core.PluginHostAPIAuthorization{}, k.authorizeErr
+	}
+	return core.NewClient().AuthorizePluginHostAPI(ctx, method, service, grants)
 }
 
 func (k *fakeKernel) RequestPluginSemantics(_ context.Context, request core.PluginSemanticRequest) (string, error) {
@@ -331,14 +396,183 @@ func TestStopStopsAndDisposes(t *testing.T) {
 
 func TestStopDisposesEvenWhenShutdownFails(t *testing.T) {
 	refusal := errors.New("shutdown refused")
-	kernel := &fakeKernel{stopErr: refusal}
-	err := New(kernel, nil).Stop(context.Background(), Session{ID: "session-1"})
+	kernel := &fakeKernel{
+		stopErr:     refusal,
+		stopReceipt: &core.PluginBackendStopReceipt{State: "failed", Disposable: true},
+	}
+	disposed, err := New(kernel, nil).StopAndDispose(context.Background(), Session{ID: "session-1"})
 	if !errors.Is(err, refusal) {
 		t.Fatalf("err = %v", err)
 	}
-	if !kernel.destroyed {
-		t.Fatal("the session was not disposed")
+	if !disposed || !kernel.destroyed {
+		t.Fatalf("disposed = %v, destroyed = %v, want disposable failed session disposed", disposed, kernel.destroyed)
 	}
+}
+
+func TestStopDoesNotProbeDestroyWhenNotDisposable(t *testing.T) {
+	t.Run("non-disposable error", func(t *testing.T) {
+		refusal := errors.New("shutdown transport error")
+		kernel := &fakeKernel{stopErr: refusal}
+		disposed, err := New(kernel, nil).StopAndDispose(context.Background(), Session{ID: "session-1"})
+		if disposed || !errors.Is(err, refusal) {
+			t.Fatalf("StopAndDispose = (%v, %v), want (false, %v)", disposed, err, refusal)
+		}
+		if kernel.stopCalls != 1 || kernel.destroyCalls != 0 {
+			t.Fatalf("stopCalls=%d destroyCalls=%d, want 1 and 0", kernel.stopCalls, kernel.destroyCalls)
+		}
+	})
+
+	t.Run("stopping until cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		kernel := &fakeKernel{}
+		kernel.stopHook = func(_ context.Context, _ string, _ int) (core.PluginBackendStopReceipt, error) {
+			if kernel.stopCalls >= 2 {
+				cancel()
+			}
+			return core.PluginBackendStopReceipt{State: "stopping", Disposable: false}, nil
+		}
+		disposed, err := New(kernel, nil).StopAndDispose(ctx, Session{ID: "session-1"})
+		if disposed || !errors.Is(err, context.Canceled) {
+			t.Fatalf("StopAndDispose = (%v, %v), want (false, context.Canceled)", disposed, err)
+		}
+		if kernel.destroyCalls != 0 {
+			t.Fatalf("destroyCalls = %d, want 0 while session never became disposable", kernel.destroyCalls)
+		}
+	})
+}
+
+func TestStopAndDisposeDestroysWithNonCancelledContextAfterDisposable(t *testing.T) {
+	origin := core.Origin{Operation: core.NewOperation(), Trigger: "test.stop"}
+	ctx, cancel := context.WithCancel(core.WithOrigin(context.Background(), origin))
+	defer cancel()
+
+	var destroyCtxErr error
+	var destroyHasDeadline bool
+	var destroyOrigin core.Origin
+	kernel := &fakeKernel{}
+	kernel.stopHook = func(_ context.Context, _ string, waitMs int) (core.PluginBackendStopReceipt, error) {
+		if waitMs <= 0 || waitMs > maxStopWaitMilliseconds {
+			t.Errorf("waitMs = %d, want bounded positive wait", waitMs)
+		}
+		cancel()
+		return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+	}
+	kernel.destroyHook = func(destroyCtx context.Context, _ string) (core.PluginBackendDestroyReceipt, error) {
+		destroyCtxErr = destroyCtx.Err()
+		_, destroyHasDeadline = destroyCtx.Deadline()
+		destroyOrigin = core.OriginOf(destroyCtx)
+		return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+	}
+
+	disposed, err := New(kernel, nil).StopAndDispose(ctx, Session{ID: "session-1"})
+	if !disposed || err != nil {
+		t.Fatalf("StopAndDispose = (%v, %v), want (true, nil)", disposed, err)
+	}
+	if kernel.destroyCalls != 1 {
+		t.Fatalf("destroyCalls = %d, want 1", kernel.destroyCalls)
+	}
+	if destroyCtxErr != nil || !destroyHasDeadline || destroyOrigin != origin {
+		t.Fatalf("destroyCtx err=%v hasDeadline=%v origin=%+v, want nil/true/%+v", destroyCtxErr, destroyHasDeadline, destroyOrigin, origin)
+	}
+}
+
+func TestStopAndDisposeReportsAnUndisposedDestroyReceipt(t *testing.T) {
+	kernel := &fakeKernel{
+		stopReceipt:    &core.PluginBackendStopReceipt{State: "stopped", Disposable: true},
+		destroyReceipt: &core.PluginBackendDestroyReceipt{Destroyed: false, State: "stopping"},
+	}
+	disposed, err := New(kernel, nil).StopAndDispose(context.Background(), Session{ID: "session-1"})
+	if disposed {
+		t.Fatal("disposed = true, want false for a negative destroy receipt")
+	}
+	if err == nil {
+		t.Fatal("err = nil, want a non-nil error for a negative destroy receipt")
+	}
+	if kernel.destroyCalls != 1 {
+		t.Fatalf("destroyCalls = %d, want 1", kernel.destroyCalls)
+	}
+}
+
+func TestStopAndDisposeWaitsForTheServedBatchBeforeForwardingDestroyEvents(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		destroyStarted := make(chan struct{}, 1)
+		var mu sync.Mutex
+		var forwarded []string
+
+		kernel := &fakeKernel{
+			events: [][]core.BackendEvent{
+				{{Type: "log", Event: "lsp.stderr.received", Level: "DEBUG"}},
+				{{Type: "stateChanged", State: "stopped"}},
+			},
+		}
+		kernel.destroyHook = func(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+			select {
+			case destroyStarted <- struct{}{}:
+			default:
+			}
+			return core.PluginBackendDestroyReceipt{
+				Destroyed: true,
+				State:     "stopped",
+				Events: []core.BackendEvent{{
+					Type: "stateChanged", State: "stopped",
+					Event: "lsp.session.updated", Level: "INFO",
+				}},
+			}, nil
+		}
+
+		runner := New(kernel, nil)
+		runner.SetLogFacts(func(_ core.LogLevel, event string, _ map[string]any) {
+			mu.Lock()
+			forwarded = append(forwarded, event)
+			mu.Unlock()
+			if event == "lsp.stderr.received" {
+				close(entered)
+				<-release
+			}
+		})
+
+		serveCtx, cancelServe := context.WithCancel(context.Background())
+		defer cancelServe()
+		serveDone := make(chan error, 1)
+		go func() { serveDone <- runner.Serve(serveCtx, Session{ID: "session-1"}, nil) }()
+
+		<-entered
+		disposed := make(chan bool, 1)
+		disposeErr := make(chan error, 1)
+		go func() {
+			ok, err := runner.StopAndDispose(context.Background(), Session{ID: "session-1"})
+			disposed <- ok
+			disposeErr <- err
+		}()
+		synctest.Wait()
+		select {
+		case <-destroyStarted:
+			t.Fatal("destroy ran while the served batch was still being forwarded")
+		default:
+		}
+		unblock()
+
+		if ok := <-disposed; !ok {
+			t.Fatal("disposed = false, want true")
+		}
+		if err := <-disposeErr; err != nil {
+			t.Fatalf("StopAndDispose: %v", err)
+		}
+		if err := <-serveDone; err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		want := []string{"lsp.stderr.received", "lsp.session.updated"}
+		if len(forwarded) != len(want) || forwarded[0] != want[0] || forwarded[1] != want[1] {
+			t.Fatalf("forwarded = %v, want %v", forwarded, want)
+		}
+	})
 }
 
 func TestStopRefusesEmptySession(t *testing.T) {
@@ -392,8 +626,8 @@ func TestAnswerSettlesReceiptWhenHandlerPanics(t *testing.T) {
 				t.Fatalf("unexpected panic: %v", got)
 			}
 		}()
-		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session"}, core.BackendEvent{
-			Method: method, Result: json.RawMessage(`{"hostRequestID":"request"}`),
+		_ = New(&fakeKernel{}, services).answer(t.Context(), Session{ID: "session", Granted: []string{method}}, core.BackendEvent{
+			Method: method, Result: json.RawMessage(`{"hostRequestID":"request","service":"workspace"}`),
 		})
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -404,12 +638,14 @@ func TestAnswerSettlesReceiptWhenHandlerPanics(t *testing.T) {
 }
 
 func TestServeAnswersHostRequestsAndStopsAtExit(t *testing.T) {
+	stat := pluginhost.MethodPrefix + "workspace/stat"
+	applyEdits := pluginhost.MethodPrefix + "editor/applyEdits"
 	kernel := &fakeKernel{events: [][]core.BackendEvent{
-		{{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "workspace/stat", Result: json.RawMessage(`{"hostRequestID":"req-1","service":"lithe/host/workspace/stat","params":{}}`)}},
-		{{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "editor/applyEdits", Result: json.RawMessage(`{"hostRequestID":"req-2","params":{}}`)}},
-		{{Type: EventExit}},
+		{{Type: EventHostRequest, Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-1","service":"workspace","params":{}}`)}},
+		{{Type: EventHostRequest, Method: applyEdits, Result: json.RawMessage(`{"hostRequestID":"req-2","service":"editor","params":{}}`)}},
+		{{Type: "stateChanged", State: "stopped"}},
 	}}
-	if err := New(kernel, echoServices(t)).Serve(context.Background(), Session{ID: "session-1"}, nil); err != nil {
+	if err := New(kernel, echoServices(t)).Serve(context.Background(), Session{ID: "session-1", Granted: []string{stat, applyEdits}}, nil); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 	if len(kernel.answered) != 2 {
@@ -436,6 +672,53 @@ func TestServeAnswersHostRequestsAndStopsAtExit(t *testing.T) {
 	}
 }
 
+func TestServeEndsOnTerminalStateChangedAfterObservingBatch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		state     string
+		wantError bool
+	}{
+		{name: "stopped", state: "stopped", wantError: false},
+		{name: "failed", state: "failed", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &fakeKernel{events: [][]core.BackendEvent{{
+				{Type: "log", Event: "lsp.stderr.received", Level: "DEBUG", Fields: json.RawMessage(`{"text":"before"}`)},
+				{Type: "stateChanged", State: tc.state, Event: "lsp.session.updated", Level: "INFO", Fields: json.RawMessage(`{"state":"` + tc.state + `"}`)},
+				{Type: "requestCompleted", OperationID: "op-tail", Event: "lsp.message.logged", Level: "INFO", Fields: json.RawMessage(`{"text":"after"}`)},
+			}}}
+			var observed []string
+			facts := &factRecorder{}
+			runner := New(kernel, echoServices(t))
+			runner.SetLogFacts(facts.record)
+
+			err := runner.Serve(context.Background(), Session{ID: "session-1"}, func(event core.BackendEvent) {
+				observed = append(observed, event.Type+":"+event.State+":"+event.OperationID)
+			})
+			if tc.wantError {
+				var coreErr *core.Error
+				if !errors.As(err, &coreErr) || coreErr.Code != core.CodeProcessFailed || coreErr.Command != "lsp.waitEvents" || coreErr.Details != "sessionFailed" {
+					t.Fatalf("Serve(failed) err = %v, want CodeProcessFailed/sessionFailed", err)
+				}
+			} else if err != nil {
+				t.Fatalf("Serve(stopped) err = %v, want nil", err)
+			}
+			wantObserved := []string{"log::", "stateChanged:" + tc.state + ":", "requestCompleted::op-tail"}
+			if len(observed) != len(wantObserved) {
+				t.Fatalf("observed = %v, want %v", observed, wantObserved)
+			}
+			for i := range wantObserved {
+				if observed[i] != wantObserved[i] {
+					t.Fatalf("observed[%d] = %q, want %q", i, observed[i], wantObserved[i])
+				}
+			}
+			if len(facts.facts) != 3 {
+				t.Fatalf("forwarded %d facts, want 3: %+v", len(facts.facts), facts.facts)
+			}
+		})
+	}
+}
+
 func TestServeRefusesRequestsWithoutIdentity(t *testing.T) {
 	kernel := &fakeKernel{events: [][]core.BackendEvent{
 		{{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "workspace/stat", Result: json.RawMessage(`{"params":{}}`)}},
@@ -452,6 +735,389 @@ func TestServeStopsWhenTheContextEnds(t *testing.T) {
 	if err := New(kernel, echoServices(t)).Serve(ctx, Session{ID: "session-1"}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestServeRefusesUnauthorizedAndMismatchedServiceHostRequests(t *testing.T) {
+	services := pluginhost.NewServices()
+	statMethod := pluginhost.MethodPrefix + "workspace/stat"
+	disposeMethod := pluginhost.MethodPrefix + "subscriptions/dispose"
+	var statCalls, disposeCalls int
+	if err := services.Register(statMethod, func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		statCalls++
+		return json.RawMessage(`{"kind":"file"}`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := services.Register(disposeMethod, func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		disposeCalls++
+		return json.RawMessage(`{}`), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	kernel := &fakeKernel{events: [][]core.BackendEvent{
+		// Spoofed service: workspace/stat claimed under editor.
+		{{Type: EventHostRequest, Method: statMethod, Result: json.RawMessage(`{"hostRequestID":"req-spoof","service":"editor","params":{}}`)}},
+		// Missing grant: session has no grants at all.
+		{{Type: EventHostRequest, Method: statMethod, Result: json.RawMessage(`{"hostRequestID":"req-denied","service":"workspace","params":{}}`)}},
+		// Missing event.Method must not fall back to payload.Service.
+		{{Type: EventHostRequest, Result: json.RawMessage(`{"hostRequestID":"req-empty-method","service":"lithe/host/workspace/stat","params":{}}`)}},
+		// Implicit method is allowed with no grants.
+		{{Type: EventHostRequest, Method: disposeMethod, Result: json.RawMessage(`{"hostRequestID":"req-implicit","service":"subscriptions","params":{}}`)}},
+		{{Type: "stateChanged", State: "stopped"}},
+	}}
+	if err := New(kernel, services).Serve(t.Context(), Session{ID: "session-1"}, nil); err != nil {
+		t.Fatalf("serve: %v", err)
+	}
+	if statCalls != 0 {
+		t.Fatalf("stat handler ran %d times for unauthorized/mismatched requests, want 0", statCalls)
+	}
+	if disposeCalls != 1 {
+		t.Fatalf("dispose handler ran %d times, want 1", disposeCalls)
+	}
+	got := map[string]answeredRequest{}
+	for _, a := range kernel.answered {
+		got[a.requestID] = a
+	}
+	for id, wantCode := range map[string]string{
+		"req-spoof":        pluginhost.CodeUnavailable,
+		"req-denied":       pluginhost.CodePermissionDenied,
+		"req-empty-method": pluginhost.CodeUnavailable,
+	} {
+		ans, ok := got[id]
+		if !ok || ans.failure == nil || ans.failure.Code != wantCode {
+			t.Fatalf("%s = %+v, want failure code %s", id, ans, wantCode)
+		}
+	}
+	if ans, ok := got["req-implicit"]; !ok || ans.failure != nil || string(ans.result) != `{}` {
+		t.Fatalf("req-implicit = %+v, want {}", ans)
+	}
+}
+
+func TestStartAdmitsAggregateGrantOnlyWhenEveryNativeMethodIsRegistered(t *testing.T) {
+	root := backendPackage(t)
+	noop := func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+		return json.RawMessage(`{}`), nil
+	}
+	plan := packagedPlan()
+	plan.Backend.HostServices = []string{"workspace", "functions", pluginhost.MethodPrefix + "agents/write"}
+
+	// Missing getFolders blocks the whole workspace grant. Core still serves
+	// functions, but the retired agents service must never be granted.
+	partial := pluginhost.NewServices()
+	for _, m := range []string{pluginhost.MethodPrefix + "workspace/listContexts", pluginhost.MethodPrefix + "workspace/getContext"} {
+		if err := partial.Register(m, noop); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kernel := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "session-partial"}}
+	session, err := New(kernel, partial).Start(t.Context(), startRequest(root))
+	if err != nil {
+		t.Fatalf("start partial: %v", err)
+	}
+	wantPartial := []string{"functions"}
+	if !slices.Equal(session.Granted, wantPartial) {
+		t.Fatalf("partial granted = %v, want %v", session.Granted, wantPartial)
+	}
+
+	// Completing the workspace handlers admits "workspace" too.
+	if err := partial.Register(pluginhost.MethodPrefix+"workspace/getFolders", noop); err != nil {
+		t.Fatal(err)
+	}
+	kernelFull := &fakeKernel{plan: plan, started: core.PluginBackendStarted{SessionID: "session-full"}}
+	sessionFull, err := New(kernelFull, partial).Start(t.Context(), startRequest(root))
+	if err != nil {
+		t.Fatalf("start full: %v", err)
+	}
+	wantFull := []string{"workspace", "functions"}
+	if !slices.Equal(sessionFull.Granted, wantFull) {
+		t.Fatalf("full granted = %v, want %v", sessionFull.Granted, wantFull)
+	}
+}
+
+func TestStartFailsClosedAndReportsWhenHostAPIDescribeFails(t *testing.T) {
+	root := backendPackage(t)
+	plan := packagedPlan()
+	plan.Backend.HostServices = []string{pluginhost.MethodPrefix + "workspace/stat"}
+
+	describeErr := errors.New("core describe unavailable")
+	kernel := &fakeKernel{plan: plan, describeErr: describeErr, started: core.PluginBackendStarted{SessionID: "session-1"}}
+	runner := New(kernel, echoServices(t))
+	var reported []string
+	var reportedErr error
+	runner.SetHostAPIFailed(func(_ context.Context, stage string, err error) {
+		reported = append(reported, stage)
+		reportedErr = err
+	})
+
+	session, err := runner.Start(t.Context(), startRequest(root))
+	if err != nil {
+		t.Fatalf("start failed instead of failing closed: %v", err)
+	}
+	if len(session.Granted) != 0 || len(kernel.started_.HostServices) != 0 {
+		t.Fatalf("describe failure still granted services: session=%v start=%v", session.Granted, kernel.started_.HostServices)
+	}
+	if len(reported) != 1 || reported[0] != HostAPIStageDescribe || !errors.Is(reportedErr, describeErr) {
+		t.Fatalf("reported = %v, err = %v", reported, reportedErr)
+	}
+
+	// Cancellation aborts Start without reporting a failure or starting the process.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cancelKernel := &fakeKernel{plan: plan, describeErr: context.Canceled, started: core.PluginBackendStarted{SessionID: "session-2"}}
+	cancelRunner := New(cancelKernel, echoServices(t))
+	var cancelReported int
+	cancelRunner.SetHostAPIFailed(func(context.Context, string, error) { cancelReported++ })
+	if _, err := cancelRunner.Start(ctx, startRequest(root)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled start err = %v, want context.Canceled", err)
+	}
+	if cancelReported != 0 || cancelKernel.started_.ExecutablePath != "" {
+		t.Fatalf("cancelled start reported=%d started=%q", cancelReported, cancelKernel.started_.ExecutablePath)
+	}
+}
+
+func TestServeDeniesAndReportsWhenHostAPIAuthorizeFails(t *testing.T) {
+	stat := pluginhost.MethodPrefix + "workspace/stat"
+	newServices := func(calls *int) *pluginhost.Services {
+		s := pluginhost.NewServices()
+		if err := s.Register(stat, func(context.Context, json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+			*calls++
+			return json.RawMessage(`{"kind":"file"}`), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	t.Run("core error", func(t *testing.T) {
+		var calls int
+		authErr := errors.New("core authorize failed")
+		kernel := &fakeKernel{
+			authorizeErr: authErr,
+			events: [][]core.BackendEvent{
+				{{Type: EventHostRequest, Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-err","service":"workspace","params":{}}`)}},
+				{{Type: "stateChanged", State: "stopped"}},
+			},
+		}
+		runner := New(kernel, newServices(&calls))
+		var mu sync.Mutex
+		var stages []string
+		var gotErr error
+		runner.SetHostAPIFailed(func(_ context.Context, stage string, err error) {
+			mu.Lock()
+			stages = append(stages, stage)
+			gotErr = err
+			mu.Unlock()
+		})
+		if err := runner.Serve(t.Context(), Session{ID: "session-1", Granted: []string{stat}}, nil); err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+		if calls != 0 {
+			t.Fatalf("handler ran %d times on authorize error", calls)
+		}
+		if len(stages) != 1 || stages[0] != HostAPIStageAuthorize || !errors.Is(gotErr, authErr) {
+			t.Fatalf("reported = %v, err = %v", stages, gotErr)
+		}
+		if len(kernel.answered) != 1 || kernel.answered[0].failure == nil || kernel.answered[0].failure.Code != pluginhost.CodePermissionDenied {
+			t.Fatalf("answered = %+v, want permissionDenied", kernel.answered)
+		}
+	})
+
+	t.Run("deadline exceeded is logged and denied", func(t *testing.T) {
+		var calls int
+		kernel := &fakeKernel{
+			authorizeErr: context.DeadlineExceeded,
+			events: [][]core.BackendEvent{
+				{{Type: EventHostRequest, Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-timeout","service":"workspace","params":{}}`)}},
+				{{Type: "stateChanged", State: "stopped"}},
+			},
+		}
+		runner := New(kernel, newServices(&calls))
+		var mu sync.Mutex
+		var stages []string
+		var gotErr error
+		runner.SetHostAPIFailed(func(_ context.Context, stage string, err error) {
+			mu.Lock()
+			stages = append(stages, stage)
+			gotErr = err
+			mu.Unlock()
+		})
+		if err := runner.Serve(t.Context(), Session{ID: "session-1", Granted: []string{stat}}, nil); err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+		if calls != 0 {
+			t.Fatalf("handler ran %d times on timeout", calls)
+		}
+		if len(stages) != 1 || stages[0] != HostAPIStageAuthorize || !errors.Is(gotErr, context.DeadlineExceeded) {
+			t.Fatalf("reported = %v, err = %v", stages, gotErr)
+		}
+		if len(kernel.answered) != 1 || kernel.answered[0].failure == nil || kernel.answered[0].failure.Code != pluginhost.CodePermissionDenied {
+			t.Fatalf("answered = %+v, want permissionDenied", kernel.answered)
+		}
+	})
+
+	t.Run("caller cancellation skips report and handler", func(t *testing.T) {
+		var calls int
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		kernel := &fakeKernel{
+			authorizeFn: func(context.Context, string, string, []string) (core.PluginHostAPIAuthorization, error) {
+				return core.PluginHostAPIAuthorization{}, context.Canceled
+			},
+		}
+		runner := New(kernel, newServices(&calls))
+		var reported int
+		runner.SetHostAPIFailed(func(context.Context, string, error) { reported++ })
+		err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, core.BackendEvent{
+			Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-cancel","service":"workspace","params":{}}`),
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("answer err = %v, want context.Canceled", err)
+		}
+		if calls != 0 || reported != 0 || len(kernel.answered) != 0 {
+			t.Fatalf("cancel side effects: calls=%d reported=%d answered=%d", calls, reported, len(kernel.answered))
+		}
+	})
+
+	t.Run("deadline exceeded with canceled authorize error is logged and denied", func(t *testing.T) {
+		var calls int
+		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+		kernel := &fakeKernel{
+			authorizeFn: func(context.Context, string, string, []string) (core.PluginHostAPIAuthorization, error) {
+				return core.PluginHostAPIAuthorization{}, context.Canceled
+			},
+		}
+		runner := New(kernel, newServices(&calls))
+		var reported int
+		var gotErr error
+		runner.SetHostAPIFailed(func(_ context.Context, stage string, err error) {
+			if stage == HostAPIStageAuthorize {
+				reported++
+				gotErr = err
+			}
+		})
+		if err := runner.answer(ctx, Session{ID: "session-1", Granted: []string{stat}}, core.BackendEvent{
+			Method: stat, Result: json.RawMessage(`{"hostRequestID":"req-deadline-cancel","service":"workspace","params":{}}`),
+		}); err != nil {
+			t.Fatalf("answer: %v", err)
+		}
+		if calls != 0 {
+			t.Fatalf("handler ran %d times on deadline+cancel", calls)
+		}
+		if reported != 1 || !errors.Is(gotErr, context.Canceled) {
+			t.Fatalf("reported = %d, err = %v; want 1 report of context.Canceled", reported, gotErr)
+		}
+		if len(kernel.answered) != 1 || kernel.answered[0].failure == nil || kernel.answered[0].failure.Code != pluginhost.CodePermissionDenied {
+			t.Fatalf("answered = %+v, want permissionDenied", kernel.answered)
+		}
+	})
+}
+
+type waitEventsKernel struct {
+	*fakeKernel
+	wait func(ctx context.Context, session string, timeoutMS int) ([]core.BackendEvent, error)
+}
+
+func (k *waitEventsKernel) WaitBackendEvents(ctx context.Context, session string, timeoutMS int) ([]core.BackendEvent, error) {
+	return k.wait(ctx, session, timeoutMS)
+}
+
+func TestServeRejectsMalformedHostRequestAndCancellation(t *testing.T) {
+	const secret = "sentinel-secret-payload-value"
+	for _, tc := range []struct {
+		name      string
+		event     core.BackendEvent
+		wantError string
+	}{
+		{
+			name:      "malformed hostRequest JSON",
+			event:     core.BackendEvent{Type: EventHostRequest, Method: pluginhost.MethodPrefix + "workspace/stat", Result: json.RawMessage(`{"hostRequestID":"` + secret)},
+			wantError: "invalid hostRequest payload",
+		},
+		{
+			name:      "malformed hostRequestCancelled JSON",
+			event:     core.BackendEvent{Type: EventHostRequestCancelled, Result: json.RawMessage(`{"hostRequestID":"` + secret)},
+			wantError: "invalid hostRequestCancelled payload",
+		},
+		{
+			name:      "missing hostRequestCancelled identifier",
+			event:     core.BackendEvent{Type: EventHostRequestCancelled, Result: json.RawMessage(`{}`)},
+			wantError: "cancellation carries no identifier",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kernel := &fakeKernel{events: [][]core.BackendEvent{{tc.event}}}
+			err := New(kernel, pluginhost.NewServices()).Serve(t.Context(), Session{ID: "session-1"}, nil)
+			if err == nil {
+				t.Fatalf("Serve returned nil, want error containing %q", tc.wantError)
+			}
+			if !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Serve error = %q, want substring %q", err.Error(), tc.wantError)
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("Serve error leaked payload secret: %q", err.Error())
+			}
+		})
+	}
+
+	t.Run("valid hostRequestCancelled cancels in-flight request", func(t *testing.T) {
+		const method = pluginhost.MethodPrefix + "workspace/stat"
+		started := make(chan struct{})
+		cancelled := make(chan struct{})
+		services := pluginhost.NewServices()
+		if err := services.Register(method, func(ctx context.Context, _ json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
+			close(started)
+			select {
+			case <-ctx.Done():
+				close(cancelled)
+				return nil, &pluginhost.Failure{Code: pluginhost.CodeCancelled, Message: "cancelled"}
+			case <-time.After(3 * time.Second):
+				return json.RawMessage(`{}`), nil
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		step := 0
+		kernel := &waitEventsKernel{
+			fakeKernel: &fakeKernel{},
+			wait: func(context.Context, string, int) ([]core.BackendEvent, error) {
+				step++
+				switch step {
+				case 1:
+					return []core.BackendEvent{{
+						Type:   EventHostRequest,
+						Method: method,
+						Result: json.RawMessage(`{"hostRequestID":"req-cancel-me","service":"workspace","params":{}}`),
+					}}, nil
+				case 2:
+					select {
+					case <-started:
+					case <-time.After(3 * time.Second):
+						return nil, errors.New("handler did not start before deadline")
+					}
+					return []core.BackendEvent{{
+						Type:   EventHostRequestCancelled,
+						Result: json.RawMessage(`{"hostRequestID":"req-cancel-me"}`),
+					}}, nil
+				default:
+					select {
+					case <-cancelled:
+					case <-time.After(3 * time.Second):
+						return nil, errors.New("handler was not cancelled before deadline")
+					}
+					return []core.BackendEvent{{Type: "stateChanged", State: "stopped"}}, nil
+				}
+			},
+		}
+		if err := New(kernel, services).Serve(t.Context(), Session{ID: "session-1", Granted: []string{method}}, nil); err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+		select {
+		case <-cancelled:
+		default:
+			t.Fatal("in-flight host request was not cancelled")
+		}
+	})
 }
 
 func TestRequestFillsTheSessionAndReturnsTheOperation(t *testing.T) {
@@ -995,5 +1661,241 @@ func TestRunnerForwardsLocaleAcrossRolesAndConcurrentUpdates(t *testing.T) {
 		if entry.Locale != "" && entry.Locale != "zh-Hans" && entry.Locale != "en" && entry.Locale != "en-US" {
 			t.Fatalf("observed torn Locale = %q", entry.Locale)
 		}
+	}
+}
+
+const realStopHelperEnv = "LITHE_TEST_PLUGINBACKEND_STOP_HELPER"
+
+func TestPluginBackendRealStopHelper(t *testing.T) {
+	if os.Getenv(realStopHelperEnv) != "1" {
+		return
+	}
+	reader := bufio.NewReader(os.Stdin)
+	write := func(msg any) {
+		body, err := json.Marshal(msg)
+		if err != nil {
+			os.Exit(2)
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Content-Length: %d\r\n\r\n%s", len(body), body); err != nil {
+			os.Exit(3)
+		}
+	}
+	for {
+		length := -1
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				os.Exit(0)
+			}
+			line = strings.TrimSpace(line)
+			if line == "" {
+				break
+			}
+			if key, value, ok := strings.Cut(line, ":"); ok && strings.EqualFold(key, "Content-Length") {
+				length, err = strconv.Atoi(strings.TrimSpace(value))
+				if err != nil {
+					os.Exit(4)
+				}
+			}
+		}
+		if length < 0 || length > 1<<20 {
+			os.Exit(5)
+		}
+		body := make([]byte, length)
+		if _, err := io.ReadFull(reader, body); err != nil {
+			os.Exit(6)
+		}
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if json.Unmarshal(body, &req) != nil {
+			os.Exit(7)
+		}
+		if req.Method == "exit" {
+			os.Exit(0)
+		}
+		if len(req.ID) == 0 {
+			continue
+		}
+		var result any
+		if req.Method == "initialize" {
+			result = map[string]any{"capabilities": map[string]any{}}
+		}
+		write(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}
+}
+
+func TestRunnerStopAndDisposeRealCoreEmitsZeroDestroyFailures(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	client := core.NewClient()
+
+	root := t.TempDir()
+	binPath := filepath.Join(root, "bin", "server")
+	if err := os.MkdirAll(filepath.Dir(binPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(binPath, image, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stateDir := filepath.Join(root, "state")
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	manifestBytes := json.RawMessage(`{
+		"schemaVersion": 0,
+		"pluginAPIVersion": 0,
+		"id": "org.example.real-stop-trace",
+		"displayName": "Real Stop Trace Fixture",
+		"version": "1.0.0",
+		"requires": {"backend": 0},
+		"vendor": {"id": "org.example", "displayName": "Example", "signatureRequirement": "none"},
+		"permissions": ["backend.launch"],
+		"activationEvents": ["onWorkspaceOpen"],
+		"backend": {
+			"launch": {"kind": "packaged", "path": "bin/server"},
+			"arguments": ["-test.run=^TestPluginBackendRealStopHelper$"]
+		}
+	}`)
+	validated, err := client.ValidatePluginManifest(ctx, manifestBytes, map[string][]int{"backend": {0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runner := New(client, echoServices(t))
+	facts := &factRecorder{}
+	runner.SetLogFacts(facts.record)
+
+	session, err := runner.Start(ctx, StartRequest{
+		Manifest:                      validated,
+		PackageDirectory:              root,
+		PluginID:                      "org.example.real-stop-trace",
+		ProviderID:                    "org.example.real-stop-trace/backend",
+		StateDirectory:                stateDir,
+		Architecture:                  core.PluginArchitecture(),
+		RootURI:                       core.NativeDocumentPath{Path: root, Platform: "auto"},
+		WorkingDirectory:              root,
+		Environment:                   map[string]string{realStopHelperEnv: "1"},
+		InitializeTimeoutMilliseconds: 15_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleaned := false
+	t.Cleanup(func() {
+		if cleaned {
+			return
+		}
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanCancel()
+		_, _ = runner.StopAndDispose(cleanCtx, session)
+	})
+
+	for ready := false; !ready; {
+		events, err := client.WaitBackendEvents(ctx, session.ID, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			ready = ready || (event.Type == "stateChanged" && event.State == "ready")
+		}
+	}
+
+	if err := client.ConfigureCoreEvents(ctx, false, nil); err != nil {
+		t.Fatalf("ConfigureCoreEvents: %v", err)
+	}
+	if _, err := client.DrainCoreEvents(ctx); err != nil {
+		t.Fatalf("DrainCoreEvents: %v", err)
+	}
+
+	op := core.NewOperation()
+	stopCtx := core.WithOrigin(ctx, core.Origin{Operation: op, Trigger: "test.runnerStop"})
+	disposed, err := runner.StopAndDispose(stopCtx, session)
+	if !disposed || err != nil {
+		t.Fatalf("StopAndDispose = (%v, %v), want (true, nil)", disposed, err)
+	}
+	cleaned = true
+
+	drained, err := client.DrainCoreEvents(ctx)
+	if err != nil {
+		t.Fatalf("DrainCoreEvents: %v", err)
+	}
+	failedCount, stopFinished, destroyFinished := 0, 0, 0
+	for _, event := range drained.Events {
+		if event.Op != op {
+			continue
+		}
+		switch event.Event {
+		case "app.core.request.failed":
+			failedCount++
+		case "app.core.request.finished":
+			switch event.Fields["method"] {
+			case "lsp.stopServer":
+				stopFinished++
+			case "lsp.destroyServer":
+				destroyFinished++
+			}
+		}
+	}
+	if failedCount != 0 || stopFinished != 1 || destroyFinished != 1 {
+		t.Fatalf("core traces for op %s: failed=%d stopFinished=%d destroyFinished=%d, events=%+v", op, failedCount, stopFinished, destroyFinished, drained.Events)
+	}
+}
+
+func TestStopAndDisposeRefusesMissingReceipt(t *testing.T) {
+	kernel := &fakeKernel{stopReceipts: []core.PluginBackendStopReceipt{{}}}
+	disposed, err := New(kernel, nil).StopAndDispose(t.Context(), Session{ID: "missing"})
+	if disposed || err == nil || kernel.stopCalls != 1 || kernel.destroyed {
+		t.Fatalf("a missing receipt was retried as a pending stop: disposed=%t, err=%v, calls=%d", disposed, err, kernel.stopCalls)
+	}
+}
+
+// A wait may be blocked in Core or in the log sink. Cancellation must stop
+// a competing drain before it can send an out-of-order destroy.
+func TestDestroyAndForwardCancelsWhileAnotherDrainOwnsTheGate(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	kernel := &fakeKernel{events: [][]core.BackendEvent{{{Type: "log", Event: "lsp.stderr.received", Level: "DEBUG"}}}}
+	r := New(kernel, nil)
+	r.SetLogFacts(func(core.LogLevel, string, map[string]any) { close(entered); <-release })
+	finished := make(chan error, 1)
+	go func() { _, err := r.waitAndForward(t.Context(), "gated"); finished <- err }()
+	defer func() {
+		close(release)
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("drain did not finish")
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("log sink never entered")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := r.destroyAndForward(ctx, "gated"); result <- err }()
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) || kernel.destroyed {
+			t.Fatalf("destroy while cancelled: %v, %v", err, kernel.destroyed)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled destroy stayed blocked behind a log sink")
 	}
 }

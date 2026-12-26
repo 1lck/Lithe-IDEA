@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -16,37 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/capi"
-	"github.com/vivaui/viva/headless"
-	"github.com/vivaui/viva/ui"
-	"github.com/vivaui/viva/ui/desktop"
 )
 
-// Compile against the exact header used by the pinned Viva module, not a
-// second copy or a developer's checkout.
 func compilePanel(t testing.TB, root string, flags ...string) Options {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	run := func(cmd string, args ...string) string {
-		t.Helper()
-		c := exec.CommandContext(ctx, cmd, args...)
-		c.WaitDelay = time.Second
-		out, err := c.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", cmd, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	include := run("go", "list", "-f", "{{.Dir}}", "github.com/vivaui/viva/capi")
-	name := "panel" + libraryExt
-	args := []string{"-shared", "-fPIC", "-I.", "-I" + include, "testdata/panel.c", "-o", filepath.Join(root, name)}
-	if runtime.GOOS == "darwin" {
-		args[0] = "-dynamiclib"
-	}
-	run(run("go", "env", "CC"), append(args, flags...)...)
-	return options(t, root, name)
+	return compileNative(t, root, "panel", flags...)
 }
 
 func openSession(t *testing.T, o Options) *Session {
@@ -63,24 +37,32 @@ func openSession(t *testing.T, o Options) *Session {
 	return s
 }
 
-func paint(t *testing.T, s *Session, want string) *headless.Session {
-	t.Helper()
-	page := ui.NewPage(ui.PageConfig{View: func() {
-		ui.Column().Fill().Children(func() {
-			if err := s.View(); err != nil {
-				t.Error(err)
+func TestTerminalCanvasIntegration(t *testing.T) {
+	o := terminalFixture(t, "terminal")
+	for _, mode := range []string{"managed", "stream"} {
+		t.Run(mode, func(t *testing.T) {
+			runtime.LockOSThread()
+			t.Cleanup(runtime.UnlockOSThread)
+			opts := o
+			opts.Selection.Session = mode
+			plan := json.RawMessage(`{"argv":["a b"]}`)
+			if mode == "stream" {
+				plan = nil
+				opts.Stream = &TerminalStream{
+					Read:   func([]byte) (int, TerminalStatus) { return 0, TerminalLater },
+					Write:  func([]byte) (int, TerminalStatus) { return 0, TerminalLater },
+					Resize: func(uint32, uint32, uint32, uint32) TerminalStatus { return TerminalOK },
+				}
 			}
+			s := openTestTerminal(t, opts)
+			checkTerminal(t, s.Mount())
+			checkTerminal(t, s.Viewport(testViewport(false)))
+			checkTerminal(t, s.Start(plan))
+			checkTerminal(t, s.Pump(TerminalTick, 2000))
+			checkTerminal(t, s.Viewport(testViewport(true)))
+			paint(t, s, "terminal")
 		})
-	}})
-	h, err := headless.Open(desktop.Configure(page, app.Config{Title: "Native", Width: 320, Height: 160}), nil, headless.Options{Strict: true})
-	if err != nil {
-		t.Fatal(err)
 	}
-	t.Cleanup(h.Close)
-	if !slices.Contains(h.Texts(), want) {
-		t.Fatalf("want %s, got %v (Viva: %v)", want, h.Texts(), capi.LastError())
-	}
-	return h
 }
 
 func BenchmarkNativeOpen(b *testing.B) {

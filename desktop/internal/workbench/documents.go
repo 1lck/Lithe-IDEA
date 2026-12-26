@@ -665,39 +665,15 @@ func classifiedDocument(data []byte, err error) ([]byte, error) {
 	return data, nil
 }
 
+// documentLogError is err without the file paths its wrappers name, before it enters a log.
+func documentLogError(err error) error { return core.PathlessError(err) }
+
 // documentOpenFields are the fields of editor.document.open_failed: the error, and the
 // catalog's token for why the file was not opened.
 func documentOpenFields(err error) map[string]any {
 	fields := core.LogErrorFields(documentLogError(err))
 	fields["reason"] = documentOpenReason(err)
 	return fields
-}
-
-// documentLogError removes filesystem path wrappers before an error enters a log.
-// Joined failures retain their underlying errors, including any cleanup failure.
-func documentLogError(err error) error {
-	switch e := err.(type) {
-	case *os.PathError:
-		return documentLogError(e.Err)
-	case *os.LinkError:
-		return documentLogError(e.Err)
-	case interface{ Unwrap() []error }:
-		parts := e.Unwrap()
-		clean := make([]error, 0, len(parts))
-		for _, part := range parts {
-			if part != nil {
-				clean = append(clean, documentLogError(part))
-			}
-		}
-		if len(clean) > 0 {
-			return errors.Join(clean...)
-		}
-	case interface{ Unwrap() error }:
-		if cause := e.Unwrap(); cause != nil {
-			return documentLogError(cause)
-		}
-	}
-	return err
 }
 
 // documentOpenReason is the token for why a file could not be opened.
@@ -837,6 +813,7 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 	if !virtual {
 		a.noteRecentFile(p, d, "opened")
 	}
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // placeEditorMember opens member, a file's, a Diff tab's, a viewer tab's or the LSP Logs tab's,
@@ -1367,6 +1344,9 @@ func (a *App) closeDocument(p *project, id int) {
 // removeDocument takes a tab away without asking about its text. The caller has saved it or
 // decided that it is going away: deleting its file, for one.
 func (a *App) removeDocument(p *project, d *document) {
+	if s := a.markdownEditing; s != nil && s.doc == d {
+		a.markdownEditing = nil
+	}
 	if a.semantics.symbolHighlights.key.document == d {
 		a.clearSymbolHighlights()
 	}
@@ -1384,6 +1364,9 @@ func (a *App) removeDocument(p *project, d *document) {
 			d.cancelEditorActions()
 			a.invalidateEditorActions(d)
 			d.folds.release(a)
+			if d.markdown != nil {
+				d.markdown.cancelImages()
+			}
 			a.semanticTokensDropped(d)
 			a.dropColorDecorations(d)
 			a.clearDocumentInlayHints(d)
@@ -1404,6 +1387,9 @@ func (a *App) removeDocument(p *project, d *document) {
 	d.cancelEditorActions()
 	a.invalidateEditorActions(d)
 	d.folds.release(a)
+	if d.markdown != nil {
+		d.markdown.cancelImages()
+	}
 	a.semanticTokensDropped(d)
 	a.dropColorDecorations(d)
 	a.clearDocumentInlayHints(d)
@@ -1415,6 +1401,7 @@ func (a *App) removeDocument(p *project, d *document) {
 	a.releaseFileMenuDiffDocument(p, d.id)
 	a.focusSelected(p, group)
 	d.abortPendingChecks()
+	a.refreshOpenFilesSearchIfActive(p)
 }
 
 // Once the document is removed, a queued or in-flight disk check can no
@@ -1511,6 +1498,9 @@ func (a *App) closeDocuments(p *project) {
 	}
 	for _, d := range p.docs.list {
 		a.closePreviewsOfDocument(d)
+		if d.markdown != nil {
+			d.markdown.cancelImages()
+		}
 		d.gutter.cancelPending()
 		d.cancelEditorActions()
 		a.invalidateEditorActions(d)

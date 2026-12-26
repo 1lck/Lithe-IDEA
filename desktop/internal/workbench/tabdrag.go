@@ -145,7 +145,7 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 	}
 	if id, ok := memberTerminal(member); ok {
 		if t := p.terms.find(id); t != nil {
-			return a.terminalTitle(t), icons.SquareTerminal, true
+			return a.terminalTabTitle(t), icons.SquareTerminal, true
 		}
 		return "", gfx.Icon{}, false
 	}
@@ -168,18 +168,6 @@ func (a *App) tabLook(member string) (string, gfx.Icon, bool) {
 	if member == lspLogMember {
 		tab := shownTab{lsp: true}
 		return a.tabLabel(tab), a.tabIcon(tab), true
-	}
-	if id, ok := memberAgent(member); ok {
-		if conversation := a.agentsView.tabConversation(id); conversation != nil {
-			tab := shownTab{agent: conversation}
-			return a.tabLabel(tab), a.tabIcon(tab), true
-		}
-	}
-	if id, ok := memberPullRequest(member); ok {
-		if tab := p.pullRequestTabs.find(id); tab != nil {
-			shown := shownTab{pr: tab}
-			return a.tabLabel(shown), a.tabIcon(shown), true
-		}
 	}
 	if id, ok := memberPluginView(member); ok {
 		if tab := p.pluginViewTabs.find(id); tab != nil {

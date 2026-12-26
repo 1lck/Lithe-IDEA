@@ -15,15 +15,19 @@ import (
 var searchReplaceID = tree.ID(shellPage, "project-search-replace")
 
 // searchReplaceToggle is the search bar button that shows the Replace row.
-func (a *App) searchReplaceToggle() {
+func (a *App) searchReplaceToggle(disabled bool) {
 	v := &a.searchView
 	t := a.text.Search
+	tooltip := t.ReplaceToggle
+	if disabled {
+		tooltip = i18n.Shared(a.language(), "desktop.search.openFilesUnsupported")
+	}
 	ui.Key("replace-toggle")
-	button := ui.Button(t.ReplaceToggle).Primary().Icon(icons.ArrowLeftRight).IconOnly().Tooltip(t.ReplaceToggle)
-	if !v.replaceOpen {
+	button := ui.Button(t.ReplaceToggle).Primary().Icon(icons.ArrowLeftRight).IconOnly().Disabled(disabled).Tooltip(tooltip)
+	if !v.replaceOpen || disabled {
 		button = button.Ghost()
 	}
-	if button.Clicked() {
+	if !disabled && button.Clicked() {
 		v.replaceOpen = !v.replaceOpen
 		if v.replaceOpen {
 			ui.Canvas().RequestFocus(searchReplaceID)
@@ -34,7 +38,7 @@ func (a *App) searchReplaceToggle() {
 // searchReplaceRow is the replacement field and its Replace All button, under the query.
 func (a *App) searchReplaceRow(query searchQuery) {
 	v, p := &a.searchView, a.project
-	if !v.replaceOpen || p == nil {
+	if !v.replaceOpen || p == nil || query.openFiles {
 		return
 	}
 	t := a.text.Search

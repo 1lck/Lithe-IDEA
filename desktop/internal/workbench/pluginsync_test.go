@@ -121,6 +121,10 @@ func (k *closeRecordKernel) ClosePluginDocument(_ context.Context, _, uri string
 	return nil
 }
 
+func (k *closeRecordKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
+}
+
 func TestLateOpenClosesDocumentItOpened(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
@@ -295,6 +299,10 @@ func (k *syncErrorTestKernel) ClosePluginDocument(ctx context.Context, _, _ stri
 	err := k.closeErr
 	k.mu.Unlock()
 	return err
+}
+
+func (k *syncErrorTestKernel) NotifyPluginWorkspaceFilesChanged(context.Context, string, []core.PluginWorkspaceFileChange) error {
+	return nil
 }
 
 func (k *syncErrorTestKernel) setWaitCtx(wait bool) {

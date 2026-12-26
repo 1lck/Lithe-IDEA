@@ -282,7 +282,11 @@ func (a *App) setDisableSemanticHighlight(disabled bool) {
 		return
 	}
 	a.settings.DisableSemanticHighlight = disabled
+	a.applyDisableSemanticHighlight(disabled)
 	a.saveSettings()
+}
+
+func (a *App) applyDisableSemanticHighlight(disabled bool) {
 	p := a.project
 	if p == nil {
 		return

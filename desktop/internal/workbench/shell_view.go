@@ -113,29 +113,34 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	if tool.id == itemFind && p != nil {
 		header = min(header, 39)
 	}
-	if tool.id == itemAgents {
-		header = min(header, 40)
-		if a.agentShellLayout() >= agentLayoutTab {
-			header = m.headerHeight + (agentTabHeaderHeight - toolTitleHeight)
-		}
-	}
 	ui.KeyInt(int(s))
 	return ui.Column().Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
 		EllipsisTooltipOn(s.tooltipSide()).Children(func() {
-		// The header is a target of its own so a right-click on it offers to hide the tool
-		// window, as the earlier client's tool window headers did.
-		ui.Part("header")
+		// A process that supplies the header gets the full panel. Declare the host controls
+		// last, over its top right corner, without covering the rest of its input surface.
+		custom := p != nil && p.remote == nil && tool.tool != nil && tool.tool.ProcessView != nil && tool.tool.Header == "plugin"
+		if custom {
+			a.toolBody(tool, p)
+		}
 		title := tool.label(a.text)
-		headerRow := ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(m.headerGap).PadSides(0, m.headerRight, 0, m.headerLeft).
-			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
+		ui.Part("header")
+		headerRow := ui.Row().Height(header).Shrink(0).Items(ui.Center)
+		if custom {
+			headerRow = headerRow.Absolute().Top(0).Right(0).Width(m.headerButton+m.headerRight).PadSides(0, m.headerRight, 0, 0)
+		} else {
+			headerRow = headerRow.FillWidth().Gap(m.headerGap).PadSides(0, m.headerRight, 0, m.headerLeft)
+		}
+		headerRow = headerRow.HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
 		headerRow.Children(func() {
+			if custom {
+				a.panelHideButton(m, s, hidden)
+				return
+			}
 			// The Commit tool window's first tab carries its name, so a project's Commit tool
 			// window shows its tabs without the title, which would only repeat it.
-			// The Agent tool window shows the switcher of its conversations in place of its name
-			// while one is shown.
 			if tool.id == itemCommit && p != nil {
 				a.commitTabs()
-			} else if tool.id != itemAgents || !a.agentsSwitcherShown(p) {
+			} else {
 				ui.Text(tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
 			}
 			if tabbed {
@@ -155,27 +160,17 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				// The Problems window's File and Project tabs come before the spacer.
 				a.problemsScopeTabs()
 				ui.Spacer()
-			case tool.id == itemAgents && a.agentsSwitcherShown(p):
-				ui.Part("switcher")
-				a.agentSwitcher(p, a.sidebarConversation())
-				ui.Spacer()
 			default:
 				ui.Spacer()
 			}
 			if tool.id == itemProject && p != nil {
 				a.projectTreeActions(p)
 			}
-			if tool.id == itemGitHub && p != nil {
-				a.githubToolActions(p)
-			}
 			if tool.id == itemStructure && p != nil {
 				a.outlineActions(p)
 			}
 			if tool.id == itemBuild && p != nil {
 				a.buildToolActions(p)
-			}
-			if tool.id == itemAgents && a.agentsHeaderShown(p) {
-				a.agentsToolActions(p)
 			}
 			if tool.id == itemNotifications {
 				a.notificationClearButton()
@@ -202,11 +197,7 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 					})
 				}
 			}
-			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
-				Tooltip(a.text.Panel.Hide)
-			if hide.Clicked() {
-				*hidden = s
-			}
+			a.panelHideButton(m, s, hidden)
 		})
 		ui.ContextMenu(headerRow, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 280)
@@ -217,8 +208,18 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				})
 			}
 		})
-		a.toolBody(tool, p)
+		if !custom {
+			a.toolBody(tool, p)
+		}
 	})
+}
+
+func (a *App) panelHideButton(m chromeMetrics, s slot, hidden *slot) {
+	hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
+		Tooltip(a.text.Panel.Hide)
+	if hide.Clicked() {
+		*hidden = s
+	}
 }
 
 // remoteToolWindow reports whether the tool window id works in a remote workspace: the project
@@ -249,8 +250,6 @@ func (a *App) toolBody(tool item, p *project) {
 	}
 	body.Clip().Children(func() {
 		switch tool.id {
-		case itemGitHub:
-			a.githubPanel(p)
 		case itemGit:
 			switch a.layout.gitTab {
 			case gitTabLog:
@@ -283,8 +282,6 @@ func (a *App) toolBody(tool item, p *project) {
 			a.problemsPanel(p)
 		case itemBuild:
 			a.buildToolView(p)
-		case itemAgents:
-			a.agentsPanel(p)
 		case itemRun:
 			a.runView(p)
 		case itemTests:
@@ -300,6 +297,8 @@ func (a *App) toolBody(tool item, p *project) {
 			switch {
 			case tool.tool != nil && (tool.tool.View != "" || tool.tool.NativeView != nil):
 				a.pluginViewBody(p, tool.tool)
+			case tool.tool != nil && tool.tool.ProcessView != nil:
+				a.processViewBody(p, tool.tool)
 			case tool.tool != nil && tool.tool.Web != "":
 				a.pluginWebBody(tool, p)
 			case tool.tool != nil:

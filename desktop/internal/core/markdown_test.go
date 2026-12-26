@@ -3,11 +3,36 @@ package core
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
+
+func TestMarkdownEditPlanSharedFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-edit-plan-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name     string
+			Request  MarkdownEditRequest
+			Expected []MarkdownEdit
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil || len(fixture.Cases) == 0 {
+		t.Fatalf("invalid fixture: %v", err)
+	}
+	client := NewClient()
+	for _, c := range fixture.Cases {
+		got, err := client.MarkdownEditPlan(t.Context(), c.Request)
+		if err != nil || !reflect.DeepEqual(got, c.Expected) {
+			t.Errorf("%s: got %+v, %v, want %+v", c.Name, got, err, c.Expected)
+		}
+	}
+}
 
 func TestMarkdownOutlineSharedFixture(t *testing.T) {
 	data, err := os.ReadFile(contractfixture.CoreFixture("editor/markdown-outline-v1.json"))

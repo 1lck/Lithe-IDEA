@@ -539,7 +539,7 @@ func (a *App) stageGitGutter(p *project, d *document, h gitHunk) {
 		return func(a *App) {
 			a.reloadGit(p)
 			if err != nil {
-				a.reviewFailed("git_gutter_stage", err)
+				a.reviewFailed(p, "git_gutter_stage", err)
 			}
 		}
 	})

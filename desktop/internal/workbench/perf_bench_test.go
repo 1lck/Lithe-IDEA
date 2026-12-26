@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/editorperf"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -55,6 +53,72 @@ func perfPaint(t testing.TB, h *harness) {
 	t.Helper()
 	if err := h.driver.Paint(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// BenchmarkMarkdownEditing includes the frame that presents each result. Warm
+// up the initial slash outside the loop so its intentional delay is not timed.
+func BenchmarkMarkdownEditing(b *testing.B) {
+	for _, scenario := range []string{"selection/5actions", "slashInput/6headings", "slashPaint/13items"} {
+		b.Run(scenario, func(b *testing.B) {
+			h := perfHarness(b)
+			d := openMarkdown(b, h, "Notes\n\n")
+			h.click(center(editorRect(h, d)))
+			if scenario == "selection/5actions" {
+				d.view.SetSelection(0, 2)
+				perfPaint(b, h)
+				h.await("selection toolbar", func() bool { return controlShown(h, h.app.markdownActionLabel("bold")) })
+				b.ReportAllocs()
+				key := gfx.KeyRight
+				for b.Loop() {
+					if err := h.driver.Key(key, gfx.ModifierShift); err != nil {
+						b.Fatal(err)
+					}
+					h.await("updated selection actions", func() bool {
+						s := h.app.markdownEditing
+						return s.current(d) && len(s.items) == 5
+					})
+					if key == gfx.KeyRight {
+						key = gfx.KeyLeft
+					} else {
+						key = gfx.KeyRight
+					}
+				}
+				return
+			}
+			end := d.view.TextSnapshot().Len()
+			d.view.SetSelection(end, end)
+			h.typeText("/")
+			h.await("slash menu", func() bool { return controlShown(h, h.app.markdownActionLabel("table")) })
+			if scenario == "slashPaint/13items" {
+				if len(h.app.markdownEditing.items) != 13 {
+					b.Fatal("expected the full slash menu")
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					perfPaint(b, h)
+				}
+				return
+			}
+			h.typeText("heading")
+			waitFor := func(count int) {
+				h.await("filtered menu", func() bool {
+					s := h.app.markdownEditing
+					return s.current(d) && s.menuVisible && len(s.items) == count
+				})
+			}
+			waitFor(6)
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				if i%2 == 0 {
+					h.typeText("1")
+					waitFor(1)
+				} else {
+					h.key(gfx.KeyBackspace)
+					waitFor(6)
+				}
+			}
+		})
 	}
 }
 
@@ -415,6 +479,13 @@ func perfRunConsole(t testing.TB, lines int) (*harness, *runEntry, *outputDecode
 	t.Helper()
 	h := perfHarness(t)
 	h.open(t.TempDir())
+	run, decoder := perfShowConsole(t, h, lines)
+	return h, run, decoder
+}
+
+// perfShowConsole shows a run in the Run window of h's project, whose console holds lines lines.
+func perfShowConsole(t testing.TB, h *harness, lines int) (*runEntry, *outputDecoder) {
+	t.Helper()
 	p := h.app.project
 	run := &runEntry{id: "run-1", label: "Serve", running: true, processRunning: true, output: newOutputBuffer(runOutputMaxLines, runOutputBytes)}
 	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
@@ -432,7 +503,7 @@ func perfRunConsole(t testing.TB, lines int) (*harness, *runEntry, *outputDecode
 	}
 	h.settle()
 	perfPaint(t, h)
-	return h, run, decoder
+	return run, decoder
 }
 
 // BenchmarkWorkbenchOutputAppend is a running program printing: one chunk decoded by Core, added
@@ -595,279 +666,33 @@ func TestWorkbenchOutputScrollVerification(t *testing.T) {
 	})
 }
 
-// perfAgentConversation is a conversation of turns completed turns, each a prompt, a thought,
-// two tool calls and a reply, and a turn in progress whose reply is being written. It returns
-// the index of that reply.
-func perfAgentConversation(turns int) (*agentConversation, int) {
-	conversation := sampleAgentConversation()
-	t := conversation.transcript
-	reply := strings.Repeat("The total is summed per line item and rounded once at the end. ", 6)
-	for turn := uint64(1); turn <= uint64(turns)+1; turn++ {
-		fixturePrompt(t, fmt.Sprintf("Fix the cart total, part %d", turn))
-		fixtureAccepted(t, turn)
-		for _, event := range []agents.Event{
-			{Kind: "message", Turn: turn, Role: "thought", MessageID: fmt.Sprintf("think-%d", turn), Text: "Look at the sum"},
-			{Kind: "toolCall", Turn: turn, ToolCallID: fmt.Sprintf("read-%d", turn), ToolKind: "read", Status: "completed", Title: "Read cart.go"},
-			{Kind: "toolCall", Turn: turn, ToolCallID: fmt.Sprintf("test-%d", turn), ToolKind: "execute", Status: "completed", Title: "go test"},
-			{Kind: "message", Turn: turn, Role: "assistant", MessageID: fmt.Sprintf("reply-%d", turn), Text: reply},
-		} {
-			fixtureEvent(t, event)
-		}
-		if turn <= uint64(turns) {
-			fixtureEvent(t, agents.Event{Kind: "turnEnded", Turn: turn, Reason: "completed"})
-		}
-	}
-	return conversation, len(t.Entries) - 1
-}
-
-const (
-	perfAgentStreamPiece      = "and the tests cover it. "
-	perfAgentStreamResetBytes = 4096
-)
-
-// perfAgentAppendBatch builds the projection delta used to append piece to reply entry at.
-func perfAgentAppendBatch(t testing.TB, at int, piece string) agents.ProjectionBatch {
-	t.Helper()
-	var batch agents.ProjectionBatch
-	template := fmt.Sprintf(`{"Pages":[{"Room":true,"Edits":[{"At":%d,"Append":%q}]}]}`, at, piece)
-	if err := json.Unmarshal([]byte(template), &batch); err != nil {
-		t.Fatal(err)
-	}
-	return batch
-}
-
-// perfAgentStreamTracker verifies every step of BenchmarkWorkbenchAgentStream so periodic
-// resets back to base cannot cause false failures when the iteration count lands on a reset
-// boundary, while still failing if any step drops an append or corrupts the reply prefix.
-type perfAgentStreamTracker struct {
-	base    string
-	prevLen int
-	steps   int
-	resets  int
-	broken  bool
-}
-
-func newPerfAgentStreamTracker(base string) perfAgentStreamTracker {
-	return perfAgentStreamTracker{base: base, prevLen: len(base)}
-}
-
-// step checks that text preserved base and grew since the previous step, and reports whether
-// it crossed the benchmark reset threshold.
-func (s *perfAgentStreamTracker) step(text string) bool {
-	s.steps++
-	if len(text) <= s.prevLen || !strings.HasPrefix(text, s.base) {
-		s.broken = true
-		return false
-	}
-	s.prevLen = len(text)
-	return len(text) > len(s.base)+perfAgentStreamResetBytes
-}
-
-// reset records that the caller restored the reply to base and verifies the reset text.
-func (s *perfAgentStreamTracker) reset(text string) {
-	s.resets++
-	if text != s.base {
-		s.broken = true
-	}
-	s.prevLen = len(text)
-}
-
-// ok reports whether every observed step appended to base without corrupting its prefix.
-func (s *perfAgentStreamTracker) ok(text string) bool {
-	if s.steps <= 0 {
-		return true
-	}
-	if s.broken || !strings.HasPrefix(text, s.base) {
-		return false
-	}
-	return s.resets > 0 || len(text) > len(s.base)
-}
-
-// BenchmarkWorkbenchAgentStream is one piece of a reply arriving and its frame, in a conversation
-// that follows its end: what repeats many times a second while an agent answers. The scale is
-// the number of earlier turns the conversation holds.
-func BenchmarkWorkbenchAgentStream(b *testing.B) {
-	for _, scale := range []perfScale{{10, "10turns"}, {400, "400turns"}} {
-		b.Run("delta/"+scale.name, func(b *testing.B) {
-			conversation, last := perfAgentConversation(scale.count)
-			h := showAgentConversation(b, conversation)
-			v := &h.app.agentsView
-			t := conversation.transcript
-			base := t.Entries[last].Text
-			batch := perfAgentAppendBatch(b, last, perfAgentStreamPiece)
-			perfPaint(b, h)
-			b.ReportAllocs()
-			tracker := newPerfAgentStreamTracker(base)
-			for b.Loop() {
-				batch.Base = t.Revision
-				batch.Pages[0].Revision = t.Revision + 1
-				applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{t.Session: batch}}, h.app.now())
-				perfPaint(b, h)
-				if tracker.step(t.Entries[last].Text) {
-					// A reply that grew for the whole run would measure a different text every time.
-					b.StopTimer()
-					t.Entries[last].Text = base
-					tracker.reset(t.Entries[last].Text)
-					b.StartTimer()
-				}
-			}
-			if !tracker.ok(t.Entries[last].Text) {
-				b.Fatal("the pieces did not reach the reply")
-			}
-		})
-	}
-}
-
-// TestWorkbenchAgentStreamVerification verifies that perfAgentStreamTracker accepts runs
-// across reset boundaries (1, 170, 171, 172 steps) while rejecting dropped appends and
-// corrupted prefixes before, at, or after a reset.
-func TestWorkbenchAgentStreamVerification(t *testing.T) {
-	setup := func(t *testing.T) (*harness, *agentsState, *agents.Transcript, int, string, agents.ProjectionBatch) {
-		t.Helper()
-		conversation, last := perfAgentConversation(10)
-		h := showAgentConversation(t, conversation)
-		v := &h.app.agentsView
-		tr := conversation.transcript
-		base := tr.Entries[last].Text
-		batch := perfAgentAppendBatch(t, last, perfAgentStreamPiece)
-		perfPaint(t, h)
-		return h, v, tr, last, base, batch
-	}
-	applyStep := func(h *harness, v *agentsState, tr *agents.Transcript, last int, base string, batch agents.ProjectionBatch, tracker *perfAgentStreamTracker) {
-		batch.Base = tr.Revision
-		batch.Pages[0].Revision = tr.Revision + 1
-		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
-		perfPaint(h.t, h)
-		if tracker.step(tr.Entries[last].Text) {
-			tr.Entries[last].Text = base
-			tracker.reset(tr.Entries[last].Text)
-		}
-	}
-
-	for _, tc := range []struct {
-		steps      int
-		wantResets int
-		wantTail   int
-	}{
-		{steps: 1, wantResets: 0, wantTail: len(perfAgentStreamPiece)},
-		{steps: 170, wantResets: 0, wantTail: 170 * len(perfAgentStreamPiece)},
-		{steps: 171, wantResets: 1, wantTail: 0},
-		{steps: 172, wantResets: 1, wantTail: len(perfAgentStreamPiece)},
-	} {
-		t.Run(fmt.Sprintf("stream/%d", tc.steps), func(t *testing.T) {
-			h, v, tr, last, base, batch := setup(t)
-			tracker := newPerfAgentStreamTracker(base)
-			for range tc.steps {
-				applyStep(h, v, tr, last, base, batch, &tracker)
-			}
-			if tracker.resets != tc.wantResets {
-				t.Fatalf("steps=%d: resets=%d, want %d", tc.steps, tracker.resets, tc.wantResets)
-			}
-			if got := len(tr.Entries[last].Text) - len(base); got != tc.wantTail {
-				t.Fatalf("steps=%d: tail len=%d, want %d", tc.steps, got, tc.wantTail)
-			}
-			if !tracker.ok(tr.Entries[last].Text) {
-				t.Fatalf("steps=%d: tracker.ok = false, want true", tc.steps)
-			}
-		})
-	}
-
-	t.Run("no_append/1", func(t *testing.T) {
-		h, v, tr, last, base, batch := setup(t)
-		tracker := newPerfAgentStreamTracker(base)
-		batch.Base = tr.Revision + 99
-		batch.Pages[0].Revision = batch.Base + 1
-		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
-		perfPaint(t, h)
-		if tracker.step(tr.Entries[last].Text) {
-			t.Fatal("stale batch should not trigger reset")
-		}
-		if tracker.ok(tr.Entries[last].Text) {
-			t.Fatal("tracker.ok = true, want false when no piece was appended")
-		}
-	})
-
-	t.Run("no_append_before_reset/171", func(t *testing.T) {
-		h, v, tr, last, base, batch := setup(t)
-		tracker := newPerfAgentStreamTracker(base)
-		for range 170 {
-			applyStep(h, v, tr, last, base, batch, &tracker)
-		}
-		batch.Base = tr.Revision + 99
-		batch.Pages[0].Revision = batch.Base + 1
-		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
-		perfPaint(t, h)
-		if tracker.step(tr.Entries[last].Text) {
-			t.Fatal("stale step 171 should not trigger reset")
-		}
-		if tracker.ok(tr.Entries[last].Text) {
-			t.Fatal("tracker.ok = true, want false when step 171 did not append")
-		}
-	})
-
-	t.Run("no_append_after_reset/172", func(t *testing.T) {
-		h, v, tr, last, base, batch := setup(t)
-		tracker := newPerfAgentStreamTracker(base)
-		for range 171 {
-			applyStep(h, v, tr, last, base, batch, &tracker)
-		}
-		batch.Base = tr.Revision + 99
-		batch.Pages[0].Revision = batch.Base + 1
-		applyAgentBatch(v, agents.EventBatch{Projections: map[string]agents.ProjectionBatch{tr.Session: batch}}, h.app.now())
-		perfPaint(t, h)
-		if tracker.step(tr.Entries[last].Text) {
-			t.Fatal("stale step 172 should not trigger reset")
-		}
-		if tracker.ok(tr.Entries[last].Text) {
-			t.Fatal("tracker.ok = true, want false when post-reset step did not append")
-		}
-	})
-
-	t.Run("prefix_corrupted", func(t *testing.T) {
-		base := "reply-base"
-		// Corrupted before reset threshold even while length grows.
-		tracker := newPerfAgentStreamTracker(base)
-		if tracker.step("corrupted-" + perfAgentStreamPiece) {
-			t.Fatal("corrupted prefix should not trigger reset")
-		}
-		if tracker.ok("corrupted-" + perfAgentStreamPiece) {
-			t.Fatal("tracker.ok = true, want false when prefix was corrupted")
-		}
-
-		// Corrupted right at the reset threshold.
-		tracker = newPerfAgentStreamTracker(base)
-		bigCorrupt := "corrupted-" + strings.Repeat("x", perfAgentStreamResetBytes+100)
-		if tracker.step(bigCorrupt) {
-			t.Fatal("corrupted oversize text should not trigger reset")
-		}
-		if tracker.ok(base) {
-			t.Fatal("tracker.ok = true, want false when an earlier step had a corrupted prefix")
-		}
-
-		// Corrupted after reset (caller restored wrong text).
-		tracker = newPerfAgentStreamTracker(base)
-		oversize := base + strings.Repeat("x", perfAgentStreamResetBytes+1)
-		if !tracker.step(oversize) {
-			t.Fatal("valid oversize step should trigger reset")
-		}
-		tracker.reset("wrong-reset")
-		if tracker.ok(base) {
-			t.Fatal("tracker.ok = true, want false when reset did not restore base")
-		}
-
-		// Corrupted after loop exits even if steps passed.
-		tracker = newPerfAgentStreamTracker(base)
-		if tracker.step(base + perfAgentStreamPiece) {
-			t.Fatal("single piece should not trigger reset")
-		}
-		if tracker.ok("wrong-final") {
-			t.Fatal("tracker.ok = true, want false when final text lacks base prefix")
-		}
-	})
-}
-
 // perfTypeLine is the one-based line BenchmarkWorkbenchType types on.
 const perfTypeLine = 2000
+
+// perfOpenForTyping opens a project of one Go file holding text in h, with the caret on
+// perfTypeLine.
+func perfOpenForTyping(b *testing.B, h *harness, text []byte) *document {
+	b.Helper()
+	root := b.TempDir()
+	path := filepath.Join(root, "main.go")
+	if err := os.WriteFile(path, text, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	// Auto-save writes the file a while after an edit, which would land in a later iteration at
+	// random.
+	h.app.settings.DisableAutoSave = true
+	h.open(root)
+	p := h.app.project
+	// The same line at every size: the small document is the start of the large one. It is far
+	// enough down that the text before it spans rope leaves, as in any file longer than a screen
+	// or two.
+	h.app.openFileAt(p, path, perfTypeLine)
+	h.awaitWithin(60*time.Second, "the file", func() bool {
+		d := p.docs.byPath(path)
+		return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
+	})
+	return p.docs.byPath(path)
+}
 
 // BenchmarkWorkbenchType is a keystroke and its frame in a file opened through the window, so it
 // includes what the window does on every edit and the editor's own baseline leaves out. "plain"
@@ -880,26 +705,9 @@ func BenchmarkWorkbenchType(b *testing.B) {
 		for _, size := range editorperf.Sizes() {
 			b.Run(variant+"/"+size.Name, func(b *testing.B) {
 				text := editorperf.Text(editorperf.Go, size.Bytes)
-				root := b.TempDir()
-				path := filepath.Join(root, "main.go")
-				if err := os.WriteFile(path, text, 0o600); err != nil {
-					b.Fatal(err)
-				}
 				h := perfHarness(b)
-				// Auto-save writes the file a while after an edit, which would land in a later
-				// iteration at random.
-				h.app.settings.DisableAutoSave = true
-				h.open(root)
+				d := perfOpenForTyping(b, h, text)
 				p := h.app.project
-				// The same line at every size: the small document is the start of the large one.
-				// It is far enough down that the text before it spans rope leaves, as in any
-				// file longer than a screen or two.
-				h.app.openFileAt(p, path, perfTypeLine)
-				h.awaitWithin(60*time.Second, "the file", func() bool {
-					d := p.docs.byPath(path)
-					return d != nil && d.view != nil && d.view.TextSnapshot().Len() == len(text)
-				})
-				d := p.docs.byPath(path)
 				switch variant {
 				case "breakpoint":
 					h.app.toggleBreakpointAt(p, d.path, 10)

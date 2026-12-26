@@ -176,7 +176,6 @@ var Catalog = append([]Action{
 	{ID: "theme.light", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeLight }},
 	{ID: "theme.dark", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Commands.ThemeDark }},
 	{ID: "window.fullscreen", Group: GroupView, Title: func(m *i18n.Messages) string { return m.Keymap.ToggleFullscreen }, Defaults: chords(fullscreenDefault())},
-	{ID: "tool.github", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Tools.GitHubToggle }, Defaults: chords(chord(keymap.Primary|gfx.ModifierAlt, "g"))},
 	{ID: "tool.project", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Project) }, Defaults: chords(toolWindowDefault("1"))},
 	{ID: "tool.commit", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Commit) }, Defaults: chords(toolWindowDefault("0"))},
 	{ID: "tool.structure", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Structure) }, Defaults: chords(toolWindowDefault("7"))},
@@ -187,7 +186,6 @@ var Catalog = append([]Action{
 	{ID: "tool.run", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Run) }, Defaults: chords(toolWindowDefault("4"))},
 	{ID: "tool.debug", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Debug) }, Defaults: chords(toolWindowDefault("5"))},
 	{ID: "tool.build", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Build) }},
-	{ID: "tool.agents", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Agents) }},
 	{ID: "tool.references", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.References) }},
 	{ID: "tool.tests", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Tests) }},
 	{ID: "tool.notifications", Group: GroupToolWindows, Title: func(m *i18n.Messages) string { return m.Commands.ToggleTool(m.Tools.Notifications) }},
@@ -341,8 +339,18 @@ var modifierNames = []struct {
 	{gfx.ModifierMeta, "meta"},
 }
 
+func encodedKeyName(c keymap.Chord) string {
+	name := c.Name()
+	if name == " " {
+		return "space"
+	}
+	return name
+}
+
 // Encode is how the settings file keeps a chord: its modifiers then its key name,
-// joined by "+" ("meta+shift+o", "f5"). The key "+" itself ends the text.
+// joined by "+" ("meta+shift+o", "ctrl+alt+space", "f5"). Space is written as
+// "space" rather than a literal space so Core's whitespace-delimited binding grammar
+// accepts saved schemes. The key "+" itself ends the text.
 func Encode(c keymap.Chord) string {
 	var parts []string
 	for _, m := range modifierNames {
@@ -350,10 +358,11 @@ func Encode(c keymap.Chord) string {
 			parts = append(parts, m.name)
 		}
 	}
-	return strings.Join(append(parts, c.Name()), "+")
+	return strings.Join(append(parts, encodedKeyName(c)), "+")
 }
 
 // Decode reads what Encode wrote; ok is false for text that is not a bindable chord.
+// A literal space (" ") is still accepted for compatibility with older settings files.
 func Decode(text string) (keymap.Chord, bool) {
 	var modifiers gfx.Modifiers
 	for {
@@ -373,6 +382,9 @@ func Decode(text string) (keymap.Chord, bool) {
 			return keymap.Chord{}, false
 		}
 		text = text[index+1:]
+	}
+	if text == "space" {
+		text = " "
 	}
 	c, ok := keymap.Parse(modifiers, text)
 	if !ok || !Bindable(c) {

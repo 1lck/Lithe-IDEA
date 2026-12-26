@@ -444,7 +444,7 @@ func TestTheEllipsisButtonMenuMovesItButCannotHideIt(t *testing.T) {
 	h.clickNamed(h.shared("desktop.tools.moveTo"))
 	h.clickNamed(stripeZoneMoveText(h.app.language(), zoneRightTop))
 	h.settleChain()
-	if got := h.zoneItems(zoneRightTop); !slices.Equal(got, []string{itemBuild, itemAgents, itemNotifications, itemToolWindows}) {
+	if got := h.zoneItems(zoneRightTop); !slices.Equal(got, []string{itemBuild, itemNotifications, itemToolWindows}) {
 		t.Fatalf("after Move To the top right zone holds %v, want the hidden tool windows button last", got)
 	}
 	h.app.post(func(a *App) { a.hideEntry(catalogIndex[itemToolWindows]) })
@@ -512,7 +512,7 @@ func TestALayoutSavedBeforeTheEllipsisMovedPutsItAfterTheTopGroup(t *testing.T) 
 	if got := h.zoneItems(zoneBottomRight); !slices.Equal(got, []string{itemBackground}) {
 		t.Fatalf("bottom right zone = %v, want only the background button", got)
 	}
-	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemGitHub, itemToolWindows}) {
+	if got := h.zoneItems(zoneLeftTop); !slices.Equal(got, []string{itemProject, itemStructure, itemFind, itemToolWindows}) {
 		t.Fatalf("top left zone = %v, want the hidden tool windows button after the top group", got)
 	}
 	h.pageHit(h.shared("native.toolWindows"))

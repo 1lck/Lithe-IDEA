@@ -7,7 +7,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
@@ -96,10 +95,7 @@ func TestVisualProjectCloneAndCommitReviewBusyDisabledInputs(t *testing.T) {
 
 		t.Run("commit-review-"+look.theme, func(t *testing.T) {
 			dir := newTestRepository(t)
-			kernel := &reviewTargetBlockingCommitKernel{
-				testKernel: &testKernel{Client: core.NewClient()},
-				repoRoot:   dir,
-			}
+			kernel := newReviewTargetBlockingCommitKernel(dir)
 			h, session := newVisualDialogHarness(t, kernel, look)
 			p := h.openCommit(dir)
 			h.stageAll(p)

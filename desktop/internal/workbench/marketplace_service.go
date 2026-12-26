@@ -11,8 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
-// The marketplace uses Core's public request plans and the default HTTP transport,
-// independently of the window's GitHub account and its credentials.
+// The marketplace uses Core's public request plans and the default HTTP transport.
 func marketplaceGitHubClient(kernel Kernel) *githubapi.Client {
 	planner, ok := kernel.(githubapi.Planner)
 	if !ok {
@@ -33,8 +32,7 @@ func (a *App) pinnedMarketplace() *marketplace.Service {
 		return service
 	}
 	return service.PinToLatestCommit(func(ctx context.Context, repository core.GitHubRepo, ref string) (string, error) {
-		// latestCommit needs no account: Core plans it without the token, so none is passed.
-		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "latestCommit", Repository: &repository, Ref: ref}, "")
+		raw, err := client.Do(ctx, core.GitHubRequest{Operation: "latestCommit", Repository: &repository, Ref: ref})
 		if err != nil {
 			return "", err
 		}
@@ -86,7 +84,7 @@ func (a *App) pluginReleases(ctx context.Context, source settingswindow.PluginRe
 	if source.Filtered {
 		request.TagPrefix = &source.TagPrefix
 	}
-	raw, err := client.Do(ctx, request, "")
+	raw, err := client.Do(ctx, request)
 	if err != nil {
 		return nil, true, err
 	}

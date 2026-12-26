@@ -20,14 +20,14 @@ result = validate()
 if result['status'] != 'ok' or result['plugin']['ui']['toolWindows'][0]['nativeView'] != manifest['ui']['toolWindows'][0]['nativeView']:
     raise ValueError(result)
 review = validate('plugins.marketplace.installReview', expectedID='dev.lithe.github',
-                  expectedVersion='0.1.0')['review']
+                  expectedVersion='0.1.2')['review']
 view = manifest['ui']['toolWindows'][0]['nativeView']
 programs = {p['kind']: p for p in review['programs']}
 if (len(review['programs']) != 2 or set(programs) != {'packagedBackend', 'nativeView'}
         or programs['packagedBackend']['path'] != manifest['backend']['launch']['path']
         or programs['nativeView']['library'] != view['library']
         or programs['nativeView']['sha256'] != view['sha256']
-        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'editor.open', 'ui.contribute', 'window.messages', 'workspace.metadata']):
+        or sorted(review['permissions']) != ['backend.launch', 'browser.open', 'credentials.store', 'editor.open', 'network.request', 'ui.contribute', 'views.refresh', 'window.messages', 'workspace.metadata']):
     raise ValueError(review)
 print('Core: install review verified both programs, native digest and permissions')
 del capabilities['nativeUI']

@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
@@ -77,9 +76,6 @@ func (a *App) commands() []command {
 	addFrom("settings.open", t.GroupApp, t.Settings, true, a.openSettings)
 	addFrom("plugins.open", t.GroupApp, t.Plugins, true, a.openPluginSettings)
 	add("logs.open", t.GroupApp, t.Logs, "", true, a.openLogs)
-	if a.aiWindow != nil {
-		add("agents.manage", t.GroupApp, i18n.Shared(a.language(), "desktop.agents.manage"), "", true, func() { a.openAIWindow(aiwindow.PageLast) })
-	}
 	add("theme.system", t.GroupView, t.ThemeSystem, "", a.settings.Theme != themeSystem, func() { a.setTheme(themeSystem) })
 	add("theme.light", t.GroupView, t.ThemeLight, "", a.settings.Theme != themeLight, func() { a.setTheme(themeLight) })
 	add("theme.dark", t.GroupView, t.ThemeDark, "", a.settings.Theme != themeDark, func() { a.setTheme(themeDark) })
@@ -185,12 +181,6 @@ func (a *App) commands() []command {
 			continue
 		}
 		id := it.id
-		if id == itemGitHub {
-			add(toolCommandPrefix+id, t.GroupToolWindows, a.text.Tools.GitHubToggle, "", true, func() {
-				a.reduceChrome(core.ToggleChrome(id))
-			})
-			continue
-		}
 		add(toolCommandPrefix+id, t.GroupToolWindows, t.ToggleTool(it.label(a.text)), "", true, func() {
 			if a.documentOnly && id == itemTerminal {
 				a.toggleStandaloneTerminal()
@@ -203,25 +193,15 @@ func (a *App) commands() []command {
 		})
 	}
 
-	// A plugin command toggles its plugin's tool window or runs a plugin action; only commands
-	// offered in the palette.
+	// A plugin command toggles its plugin's tool window, opens one of its windows of the
+	// application or runs a plugin action; only commands offered in the palette.
 	for _, command := range a.pluginCommands {
 		if !pluginCommandOffered(command) {
 			continue
 		}
-		if command.ToolWindowID == "" {
-			command := command
-			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() { a.runPluginCommand(p, command.PluginID, command.ID) })
-			continue
+		if run := a.pluginCommandAction(command); run != nil {
+			add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, run)
 		}
-		windowID := pluginItemPrefix + command.ToolWindowID
-		index, ok := a.chrome.index[windowID]
-		if !ok || !a.chrome.present(index) {
-			continue
-		}
-		add(pluginCommandID(command), t.GroupToolWindows, command.Title, "", true, func() {
-			a.reduceChrome(core.ToggleChrome(windowID))
-		})
 	}
 
 	if d := p.selectedDocument(p.docs.group); d != nil && !d.virtual {
@@ -236,7 +216,6 @@ func (a *App) commands() []command {
 	add("search.everywhere", t.GroupSearch, t.SearchEverywhere, "", true, func() { a.openEverywhere(p) })
 	add("search.files", t.GroupSearch, t.FindInFiles, "", true, func() { a.openFindInFiles(p, false) })
 	add("search.replace", t.GroupSearch, t.ReplaceInFiles, "", true, func() { a.openFindInFiles(p, true) })
-	list = append(list, a.agentCommands(p)...)
 
 	add("git.commit", t.GroupGit, t.Commit, "", true, a.openCommit)
 	addFrom("git.commitPush", t.GroupGit, t.CommitAndPush, true, func(surface actionSurface) { a.commitPushOrOpen(p, surface) })
@@ -252,10 +231,10 @@ func (a *App) commands() []command {
 		addFrom("git.lineHistory", t.GroupGit, i18n.Shared(a.language(), "desktop.editorMenu.lineHistory"), p.git.isRepository(), func(surface actionSurface) { a.startLineHistory(p, d, surface) })
 	}
 	add("git.console", t.GroupGit, t.GitConsole, "", true, func() { a.showGitConsole("") })
-	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchAvailable(p), func(surface actionSurface) {
+	addFrom("git.patchExportWorkingTree", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportWorkingTree"), a.gitPatchExportable(p), func(surface actionSurface) {
 		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surface)
 	})
-	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchAvailable(p), func(surface actionSurface) {
+	addFrom("git.patchExportStaged", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.exportStaged"), a.gitPatchExportable(p), func(surface actionSurface) {
 		a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surface)
 	})
 	addFrom("git.patchApply", t.GroupGit, i18n.Shared(a.language(), "desktop.gitPatch.applyMenu"), a.gitPatchAvailable(p), func(surface actionSurface) {

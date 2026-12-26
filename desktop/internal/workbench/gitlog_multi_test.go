@@ -90,7 +90,9 @@ type mergedLogRetryKernel struct {
 	pageReads     []string
 	closed        []string
 	failedRoot    string
+	pageErr       error
 	failedMerge   bool
+	mergeErr      error
 	failedGraph   bool
 	mergeWithCore bool
 }
@@ -98,8 +100,12 @@ type mergedLogRetryKernel struct {
 func (k *mergedLogRetryKernel) GitHistoryPage(_ context.Context, root, _, cursor string, _, _ int, _ ...string) (core.GitHistoryPage, error) {
 	k.pageReads = append(k.pageReads, cursor)
 	if root == k.failedRoot {
+		err := k.pageErr
+		if err == nil {
+			err = errors.New("transient repository read failure")
+		}
 		k.failedRoot = ""
-		return core.GitHistoryPage{}, errors.New("transient repository read failure")
+		return core.GitHistoryPage{}, err
 	}
 	commits := k.pages[root]
 	if len(commits) == 0 {
@@ -126,8 +132,12 @@ func (k *mergedLogRetryKernel) MergeWorkspaceHistories(ctx context.Context, hist
 		return k.gitKernel.MergeWorkspaceHistories(ctx, histories)
 	}
 	if k.failedMerge {
+		err := k.mergeErr
+		if err == nil {
+			err = errors.New("transient merge failure")
+		}
 		k.failedMerge = false
-		return core.WorkspaceHistoryMerge{}, errors.New("transient merge failure")
+		return core.WorkspaceHistoryMerge{}, err
 	}
 	var merged core.WorkspaceHistoryMerge
 	for i := 0; i < max(len(histories[0].Commits), len(histories[1].Commits)); i++ {
@@ -164,7 +174,8 @@ func TestMergedLogPublishesRowOriginsWithTheProjection(t *testing.T) {
 		mergeWithCore: true,
 	}
 	p := &project{ctx: t.Context(), root: "/a"}
-	a := &App{project: p, kernel: k, text: i18n.For(i18n.English), now: time.Now}
+	// A failed graph projection posts a notification and checks the tool window's visibility.
+	a := &App{project: p, kernel: k, chrome: newChromeState(), text: i18n.For(i18n.English), now: time.Now}
 	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 	l := &p.log
 	newer, older := int64(2), int64(1)
@@ -207,6 +218,9 @@ func TestMergedLogPublishesRowOriginsWithTheProjection(t *testing.T) {
 	a.drain()
 	if !l.projFailed {
 		t.Fatal("the replacement projection did not fail")
+	}
+	if got := a.notifications.unread(); got != 1 {
+		t.Fatalf("unread notifications after projection failure = %d, want 1", got)
 	}
 	checkRow(row, sharedHash)
 
@@ -301,6 +315,98 @@ func TestMergedLogRetryKeepsConsumedPages(t *testing.T) {
 			}
 			if !slices.Equal(k.pageReads, tc.wantReads) {
 				t.Fatalf("read cursors %v, want %v", k.pageReads, tc.wantReads)
+			}
+		})
+	}
+}
+
+func TestSelectedMergedKeyFollowsDisambiguatedCommitWhenIndicesShift(t *testing.T) {
+	l := gitLogState{
+		commits:  []core.GitCommit{{Hash: "aaaa"}, {Hash: "bbbb"}},
+		origins:  []logOrigin{{walk: 0, key: "aaaa"}, {walk: 1, key: "bbbb"}},
+		byHash:   map[string]int{"aaaa": 0, "bbbb": 1},
+		selected: "bbbb",
+	}
+	// At old index 1, walk 0 now holds the colliding hash; walk 1's commit shifted to index 2.
+	shifted := newLogMergedPage(
+		[]core.GitCommit{{Hash: "aaaa"}, {Hash: "bbbb"}, {Hash: "bbbb"}, {Hash: "cccc"}},
+		[]logOrigin{
+			{walk: 0, key: "aaaa"},
+			{walk: 0, key: "bbbb@a"},
+			{walk: 1, key: "bbbb@b"},
+			{walk: 0, key: "cccc"},
+		},
+	)
+	if got := l.selectedMergedKey(shifted); got != "bbbb@b" {
+		t.Fatalf("selectedMergedKey(shifted) = %q, want %q", got, "bbbb@b")
+	}
+	missing := newLogMergedPage(
+		[]core.GitCommit{{Hash: "aaaa"}, {Hash: "bbbb"}},
+		[]logOrigin{{walk: 0, key: "aaaa"}, {walk: 0, key: "bbbb@a"}},
+	)
+	if got := l.selectedMergedKey(missing); got != "" {
+		t.Fatalf("selectedMergedKey(missing) = %q, want empty", got)
+	}
+}
+
+func TestLoadMoreLogReposLogsNonCancelFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		failedRoot  string
+		pageErr     error
+		failedMerge bool
+		mergeErr    error
+		wantLogs    int
+	}{
+		{name: "process failure", failedRoot: "/b", pageErr: &core.Error{Command: "git.historyPage", Code: core.CodeProcessFailed, Message: "boom"}, wantLogs: 1},
+		{name: "deadline exceeded", failedRoot: "/b", pageErr: context.DeadlineExceeded, wantLogs: 1},
+		{name: "merge failure", failedMerge: true, mergeErr: &core.Error{Command: "git.workspaceHistoryMerge", Code: core.CodeProcessFailed, Message: "merge boom"}, wantLogs: 1},
+		{name: "context canceled", failedRoot: "/b", pageErr: context.Canceled, wantLogs: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger := &locateCaptureLog{}
+			k := &mergedLogRetryKernel{
+				failedRoot:  tc.failedRoot,
+				pageErr:     tc.pageErr,
+				failedMerge: tc.failedMerge,
+				mergeErr:    tc.mergeErr,
+				pages: map[string][]core.GitCommit{
+					"/a": {{Hash: "a2"}},
+					"/b": {{Hash: "b2"}},
+				},
+			}
+			projectContext, cancelProject := context.WithCancel(context.Background())
+			p := &project{ctx: projectContext}
+			a := &App{project: p, kernel: k, logSink: logger}
+			wait := func() {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := a.tasks.running.WaitContext(ctx); err != nil {
+					t.Fatalf("waiting for merged Git Log work: %v", err)
+				}
+			}
+			t.Cleanup(func() {
+				cancelProject()
+				wait()
+			})
+			l := &p.log
+			initial := []core.GitCommit{{Hash: "a1"}, {Hash: "b1"}}
+			l.walks = []logWalk{
+				{id: "a", root: "/a", commits: initial[:1:1], cursor: "a-cursor"},
+				{id: "b", root: "/b", commits: initial[1:], cursor: "b-cursor"},
+			}
+			l.setMerged(initial, []logOrigin{{key: "a1"}, {walk: 1, key: "b1"}}, []int{0, 1})
+			l.setGraph(core.Graph{Rows: []core.GraphRow{{CommitHash: "a1"}, {CommitHash: "b1"}}})
+
+			a.loadMoreLogRepos(p)
+			wait()
+			a.drain()
+			if !l.moreFailed {
+				t.Fatal("expected moreFailed=true")
+			}
+			if got := logger.find(backgroundFailedEvent, "git_log_load_more", ""); got != tc.wantLogs {
+				t.Fatalf("git_log_load_more backgroundFailed events = %d, want %d", got, tc.wantLogs)
 			}
 		})
 	}

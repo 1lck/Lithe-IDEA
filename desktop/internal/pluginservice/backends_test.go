@@ -3,11 +3,14 @@ package pluginservice
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginmanager"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -208,5 +211,57 @@ func TestLanguageProviderSharesLifecycleInventoryUntilReload(t *testing.T) {
 	}
 	if _, ok, err := service.LanguageServerProvider(t.Context(), next, "second"); err != nil || !ok {
 		t.Fatalf("stale reload: %v, %v", ok, err)
+	}
+}
+
+func TestRemoveTemporaryReportsUnexpectedFailuresAndSkipsNotExist(t *testing.T) {
+	service, err := Open(&fakeKernel{}, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { service.DetachWorkspaces()() })
+
+	var (
+		calls    []string
+		reported []string
+	)
+	var returnErr error
+	service.removeTempDir = func(dir string) error {
+		calls = append(calls, dir)
+		return returnErr
+	}
+	service.TempCleanupFailed = func(ctx context.Context, err error) {
+		reported = append(reported, core.OriginOf(ctx).Operation+":"+err.Error())
+	}
+
+	service.removeTemporary(t.Context(), "")
+	if len(calls) != 0 || len(reported) != 0 {
+		t.Fatalf("empty directory triggered remove=%v reported=%v", calls, reported)
+	}
+
+	returnErr = &os.PathError{Op: "remove", Path: "/tmp/missing", Err: fs.ErrNotExist}
+	service.removeTemporary(t.Context(), "/tmp/missing")
+	if len(calls) != 1 || len(reported) != 0 {
+		t.Fatalf("not-exist error should be exempt: calls=%v reported=%v", calls, reported)
+	}
+
+	permErr := &os.PathError{Op: "remove", Path: "/tmp/stuck", Err: os.ErrPermission}
+	returnErr = permErr
+	opCtx := core.WithOrigin(t.Context(), core.Origin{Operation: "op-ls-tmp-fail"})
+	service.removeTemporary(opCtx, "/tmp/stuck")
+	if len(reported) != 1 || reported[0] != "op-ls-tmp-fail:"+permErr.Error() {
+		t.Fatalf("reported = %v, want [op-ls-tmp-fail:%s]", reported, permErr)
+	}
+
+	session := &LanguageSession{
+		Session:   pluginbackend.Session{ID: "session-tmp-cleanup"},
+		temporary: "/tmp/session-stuck",
+	}
+	stopCtx := core.WithOrigin(t.Context(), core.Origin{Operation: "op-ls-stop-cleanup"})
+	if err := service.StopLanguageServer(stopCtx, session); err != nil {
+		t.Fatalf("StopLanguageServer failed: %v", err)
+	}
+	if len(reported) != 2 || reported[1] != "op-ls-stop-cleanup:"+permErr.Error() {
+		t.Fatalf("reported after StopLanguageServer = %v, want second entry op-ls-stop-cleanup:%s", reported, permErr)
 	}
 }

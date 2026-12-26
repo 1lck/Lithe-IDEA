@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -218,7 +219,7 @@ func TestNativeConsentDialogFailedStateKeepsActions(t *testing.T) {
 	source := pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}}
 	v := NewNative(NativeOptions{Host: p, Source: source, Language: i18n.English, Go: func(f func()) { f() }})
 	defer v.Close()
-	v.checked, v.failed = true, true
+	v.checked, v.failed = true, "desktop.nativeView.failed"
 	d := consentPageDriver(t, v, 900, 620)
 	d.repaint()
 	labels := d.driver.Snapshot().Labels
@@ -232,29 +233,94 @@ func TestNativeConsentDialogFailedStateKeepsActions(t *testing.T) {
 	}
 }
 
-type failingConsentHost struct{ resolves int }
-
-func (h *failingConsentHost) NativeCandidate(pluginservice.NativeSource) bool { return false }
-func (h *failingConsentHost) ResolveNative(context.Context, pluginservice.NativeSource, pluginservice.NativeConsent) (pluginservice.NativeAdmission, error) {
-	h.resolves++
-	return pluginservice.NativeAdmission{}, errors.New("resolver unavailable")
-}
-func (h *failingConsentHost) RecordOperation(context.Context, core.PluginOperation) {}
-
-func TestNativeConsentDialogReopensOnFailure(t *testing.T) {
-	host := &failingConsentHost{}
+// A plugin that Lithe paused after it crashed repeatedly asks for no consent, which would not
+// change it. Its button lifts the pause and then opens the view.
+func TestPausedNativeViewOffersToResume(t *testing.T) {
+	paused, resume := i18n.Shared(i18n.English, "desktop.nativeCrash.paused"), i18n.Shared(i18n.English, "desktop.nativeCrash.resume")
+	host := &failingConsentHost{err: pluginservice.ErrNativePaused}
+	var results []error // of resuming, in order
 	v := NewNative(NativeOptions{
 		Host: host, Language: i18n.English,
 		Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}},
 		Go:     func(f func()) { f() }, Failed: func(error) {},
+		Resume: func() error {
+			result := results[0]
+			if results = results[1:]; result == nil {
+				host.err = errors.New("opened, which this host cannot")
+			}
+			return result
+		},
 	})
 	defer v.Close()
 	d := consentPageDriver(t, v, 900, 620)
 	d.repaint()
-	clickConsentHit(t, d, func(hit gfx.Hit) bool { return hit.Label == i18n.Shared(i18n.English, "desktop.nativeView.allow") })
-	d.repaint()
-	d.repaint()
-	if host.resolves != 1 || !consentShowsPart(d, "The native view could not run") || !d.shows(i18n.Shared(i18n.English, "desktop.nativeView.allow")) {
-		t.Fatalf("failed run did not return to an actionable consent dialog: resolves=%d", host.resolves)
+	press := func(label string) {
+		t.Helper()
+		clickConsentHit(t, d, func(hit gfx.Hit) bool { return hit.Label == label })
+		d.repaint()
+		d.repaint()
+	}
+	press(i18n.Shared(i18n.English, "desktop.nativeView.allow"))
+	shows := func(when string, stays bool) {
+		t.Helper()
+		if consentShowsPart(d, paused[:40]) != stays || d.shows(resume) != stays || d.shows(i18n.Shared(i18n.English, "desktop.nativeView.allow")) == stays {
+			t.Fatalf("%s: paused = %v", when, !stays)
+		}
+	}
+	shows("refused", true)
+	results = []error{errors.New("disk full"), nil}
+	press(resume)
+	shows("the pause could not be lifted", true)
+	if host.resolves != 1 {
+		t.Errorf("opened although the pause was not lifted")
+	}
+	press(resume)
+	shows("resumed", false)
+	if host.resolves != 2 {
+		t.Errorf("asked the host %d times, want 2", host.resolves)
+	}
+}
+
+type failingConsentHost struct {
+	resolves int
+	err      error
+}
+
+func (h *failingConsentHost) NativeCandidate(pluginservice.NativeSource) bool { return false }
+func (h *failingConsentHost) ResolveNative(context.Context, pluginservice.NativeSource, pluginservice.NativeConsent) (pluginservice.NativeAdmission, error) {
+	h.resolves++
+	return pluginservice.NativeAdmission{}, h.err
+}
+func (h *failingConsentHost) RecordOperation(context.Context, core.PluginOperation) {}
+
+func TestNativeConsentDialogReopensOnFailure(t *testing.T) {
+	const failed, isolated = "The native view could not run", "This library has to run in a separate process"
+	for _, tc := range []struct {
+		name          string
+		err           error
+		shows, absent string
+	}{
+		{"failed", errors.New("resolver unavailable"), failed, isolated},
+		{"isolated", errors.Join(nativeplugin.ErrIsolated, errors.New("refused")), isolated, failed},
+		{"unsupported", errors.Join(&nativeplugin.UnsupportedError{Operation: 161}), "set the plugin’s run mode to “In-process”", failed},
+		{"crashing", errors.Join(nativeplugin.ErrCrashing, errors.New("signal")), "crashed or hung several times", failed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host := &failingConsentHost{err: tc.err}
+			v := NewNative(NativeOptions{
+				Host: host, Language: i18n.English,
+				Source: pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", Version: "1.0.0", View: core.PluginNativeView{Library: "lib/panel.so", SHA256: strings.Repeat("ab", 32)}},
+				Go:     func(f func()) { f() }, Failed: func(error) {},
+			})
+			defer v.Close()
+			d := consentPageDriver(t, v, 900, 620)
+			d.repaint()
+			clickConsentHit(t, d, func(hit gfx.Hit) bool { return hit.Label == i18n.Shared(i18n.English, "desktop.nativeView.allow") })
+			d.repaint()
+			d.repaint()
+			if host.resolves != 1 || !consentShowsPart(d, tc.shows) || consentShowsPart(d, tc.absent) || !d.shows(i18n.Shared(i18n.English, "desktop.nativeView.allow")) {
+				t.Fatalf("failed run did not return to a consent dialog that says why: resolves=%d", host.resolves)
+			}
+		})
 	}
 }

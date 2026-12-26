@@ -55,12 +55,23 @@ pub const CommitGraphRow = struct {
     parent_lanes: [4]u8 = @splat(0),
     parent_count: u8 = 0,
 };
-pub const Repos = struct { registered: []const Str, selected: Str };
+pub const Repos = struct { registered: []const Str, selected: Str, colors: std.json.Value = .null };
+pub const AccountAction = enum { status, login, wait, logout };
+const Comparison = struct {
+    base: Str,
+    ahead: u64,
+    behind: u64,
+    partial: bool,
+    commits: []const Str,
+    files: []const struct { path: Str, patch: Str, additions: u64, deletions: u64 },
+};
+const Account = struct { login: Str };
+const Publication = struct { sha: [40]u8, proof: [64]u8 };
 pub const Comment = struct { author: Str, body: Str, created: Str };
 pub const Commit = struct { oid: Str = "", sha: Str = "", message: Str = "", parents: []const Str = &.{} };
 pub const Thread = struct { id: i64, path: Str, line: i64, author: Str, body: Str, created: Str, replyTo: i64 = 0 };
-pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
-pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", previewToken: Str = "" };
+pub const Detail = struct { title: Str, body: Str, state: Str, url: Str, author: Str, branch: Str = "", mergeable: Str = "", headSha: Str = "", headRef: Str = "", labels: []const Str = &.{}, comments: []const Comment = &.{}, moreComments: bool = false, threads: []const Thread = &.{}, threadsFailed: bool = false, moreThreads: bool = false, reviewers: []const Str = &.{}, assignees: []const Str = &.{}, milestone: Str = "", linkedIssues: ?[]const Str = null, commits: []const Commit = &.{}, moreCommits: bool = false };
+pub const Outcome = struct { ok: bool, number: u64 = 0, url: Str = "", message: Str = "", branch: Str = "", headSha: Str = "", previewToken: Str = "" };
 const CheckoutPreview = struct {
     branch: [255]u8 = undefined,
     branch_len: usize,
@@ -288,11 +299,17 @@ pub const Form = struct {
     body_buf: [max_body]u8 = undefined,
     body_len: usize = 0,
     draft: bool = false,
+    overflow: bool = false,
     fn put(buf: []u8, len: *usize, text: Str) void {
-        len.* = @min(text.len, buf.len);
+        len.* = if (text.len > buf.len) 0 else text.len;
         @memcpy(buf[0..len.*], text[0..len.*]);
     }
     pub fn set(f: *Form, field: enum { title, head, base, body }, text: Str) void {
+        if (text.len > switch (field) {
+            .title => @as(usize, 256),
+            .head, .base => 255,
+            .body => max_body,
+        }) f.overflow = true;
         switch (field) {
             .title => put(&f.title_buf, &f.title_len, text),
             .head => put(&f.head_buf, &f.head_len, text),
@@ -332,6 +349,27 @@ pub const Model = struct {
     seq: u64 = 0,
     pending: ?u64 = null,
     repos_pending: ?u64 = null,
+    prefs_error: bool = false,
+    account_pending: ?u64 = null,
+    code: [16]u8 = undefined,
+    code_len: usize = 0,
+    repos_write: bool = false,
+    compare_pending: ?u64 = null,
+    comparison: ?std.json.Parsed(Comparison) = null,
+    compare_failed: bool = false,
+    thread_page: u32 = 1,
+    thread_data: ?std.json.Parsed(Detail) = null,
+    thread_pending: ?u64 = null,
+    thread_target: u32 = 1,
+    thread_failed: bool = false,
+    account_action: AccountAction = .status,
+    account_error: bool = false,
+    account_known: bool = false,
+    sync_failed: bool = false,
+    login_buf: [39]u8 = undefined,
+    login_len: usize = 0,
+    account_reset: bool = false,
+    publication: ?Publication = null,
     branch_pending: ?u64 = null,
     branch_buf: [255]u8 = undefined,
     branch_len: usize = 0,
@@ -368,9 +406,9 @@ pub const Model = struct {
     merged: ?Merged = null,
     selected: ?usize = null,
     detail: ?std.json.Parsed(Detail) = null,
-    // Later comment pages loaded on demand, kept beside the first detail page.
-    more_pages: [8]?std.json.Parsed(Detail) = @splat(null),
-    more_len: usize = 0,
+    // Keep just the original detail and one extra page, regardless of discussion length.
+    comment_data: ?std.json.Parsed(Detail) = null,
+    comment_target: ?u32 = null,
     more_failed: bool = false,
     detail_page: u32 = 1,
     matches: [max_rows]usize = undefined,
@@ -421,6 +459,132 @@ pub const Model = struct {
     toast: ?Action = null,
     review_empty_error: bool = false,
 
+    pub fn login(m: *const Model) Str {
+        return m.login_buf[0..m.login_len];
+    }
+    pub fn color(m: *const Model, status: Str) Str {
+        const r = m.repos orelse return "";
+        if (r.value.colors != .object) return "";
+        const value = r.value.colors.object.get(status) orelse return "";
+        return if (value == .string) value.string else "";
+    }
+    pub fn saveColor(m: *Model, status: Str, value: Str) void {
+        m.requestRepos(.{ .action = "color", .status = status, .previous = m.color(status), .color = value });
+    }
+    pub fn cancelAccount(m: *Model) void {
+        const id = m.account_pending orelse return;
+        m.account_pending = null;
+        m.code_len = 0;
+        m.account_error = !m.account_known;
+        if (m.cancel) |cancel| _ = cancel(m.owner, id);
+    }
+    pub fn account(m: *Model, action: AccountAction) void {
+        if (m.account_pending != null or m.acting != null or m.repos_pending != null) return;
+        m.account_action = action;
+        m.account_error = true;
+        m.sync_failed = false;
+        const rc = switch (action) {
+            .wait => m.send("github.account", .{ .action = "wait", .userCode = m.code[0..m.code_len] }),
+            .logout => m.send("github.account", .{ .action = "logout", .login = m.login() }),
+            .status => if (m.account_known) m.send("github.account", .{ .action = "status", .previousLogin = m.login() }) else m.send("github.account", .{ .action = "status" }),
+            else => m.send("github.account", .{ .action = @tagName(action) }),
+        };
+        if (rc == c.LITHE_NATIVE_OK) {
+            m.account_pending = m.seq;
+            m.account_error = false;
+        }
+    }
+    fn resetIdentity(m: *Model) void {
+        m.cancelAccount();
+        m.cancelAct();
+        m.clearComparison();
+        m.code_len = 0;
+        m.toast = null;
+        m.sent = false;
+        m.created = false;
+        m.sync_failed = false;
+        m.invalidate();
+        m.clearInbox();
+        m.clearList();
+        if (m.cancel) |cancel| {
+            if (m.branch_pending) |id| _ = cancel(m.owner, id);
+            if (m.editor_request) |id| _ = cancel(m.owner, id);
+            if (m.repos_pending) |id| _ = cancel(m.owner, id);
+        }
+        m.branch_pending = null;
+        m.editor_request = null;
+        m.repos_pending = null;
+        m.publication = null;
+        m.seen_len = 0;
+        m.reopen_number = 0;
+        m.notice = .none;
+        m.state = .open;
+        m.view = .repository;
+        m.resetFilters();
+        if (m.parent != 0) m.kind = .pulls;
+        m.parent = 0;
+        m.phase = .idle;
+        m.account_reset = true;
+        m.filter_open = false;
+        m.editor_failed = false;
+        m.prefs_error = false;
+        m.branch_len = 0;
+        m.branch_base_len = 0;
+        m.branch_prefill = false;
+        m.login_len = 0;
+        if (m.repos) |old| old.deinit();
+        m.repos = null;
+        if (m.editor_number == 0) m.repo_len = 0;
+    }
+    fn receiveAccount(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
+        m.account_pending = null;
+        // A failed identity probe is not evidence of logout. Keep the draft
+        // mounted but block writes until a subsequent probe succeeds.
+        const rechecking = m.account_action == .status and m.account_known and m.login_len != 0;
+        m.account_error = !rechecking;
+        m.sync_failed = rechecking;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > 512) return;
+        if (m.account_action == .login) {
+            const parsed = std.json.parseFromSlice(struct { userCode: Str }, alloc, result[0..len], .{}) catch return;
+            defer parsed.deinit();
+            const code = parsed.value.userCode;
+            if (code.len < 4 or code.len > m.code.len) return;
+            for (code) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return;
+            @memcpy(m.code[0..code.len], code);
+            m.code_len = code.len;
+            m.account(.wait);
+            return;
+        }
+        if (m.account_action != .status) {
+            const out = std.json.parseFromSlice(Outcome, alloc, result[0..len], .{}) catch return;
+            defer out.deinit();
+            if (!out.value.ok) return;
+            publish(m, identity_event);
+            m.resetIdentity();
+            m.account_known = false;
+            m.account(.status);
+            return;
+        }
+        const parsed = std.json.parseFromSlice(Account, alloc, result[0..len], .{}) catch return;
+        defer parsed.deinit();
+        const name = parsed.value.login;
+        if (name.len > m.login_buf.len) return;
+        for (name) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return;
+        m.account_error = false;
+        m.sync_failed = false;
+        const changed = m.account_known and !std.ascii.eqlIgnoreCase(name, m.login());
+        if (changed) {
+            publish(m, identity_event);
+            m.resetIdentity();
+        }
+        m.account_known = true;
+        m.login_len = name.len;
+        @memcpy(m.login_buf[0..name.len], name);
+        if (name.len == 0) return;
+        if (m.editor_number != 0) {
+            if (m.phase == .idle) m.open(0);
+        } else m.loadRepos();
+    }
     pub fn repo(m: *const Model) Str {
         return m.repo_buf[0..m.repo_len];
     }
@@ -433,6 +597,17 @@ pub const Model = struct {
     pub fn selectedRepo(m: *const Model) Str {
         if (m.repos) |r| return r.value.selected;
         return "";
+    }
+    fn running(state: Str) bool {
+        for ([_]Str{ "queued", "in_progress", "pending", "waiting", "requested" }) |name| if (std.ascii.eqlIgnoreCase(name, state)) return true;
+        return false;
+    }
+    pub fn runningChecks(m: *const Model) bool {
+        if (m.phase != .ready or m.kind != .checks) return false;
+        if (m.detail) |d| return running(d.value.state);
+        const page = m.pageOf() orelse return false;
+        for (page.items) |it| if (running(it.state)) return true;
+        return false;
     }
     pub fn pageOf(m: *const Model) ?*const Page {
         if (m.view == .inbox and m.kind == .inbox) {
@@ -487,8 +662,8 @@ pub const Model = struct {
     pub fn cancelPending(m: *Model) void {
         if (m.pending == null) return;
         m.invalidate();
-        if (m.selected != null and m.detail != null and m.detail_page > 1) {
-            m.detail_page -= 1;
+        if (m.comment_target != null) {
+            m.comment_target = null;
             m.phase = .ready;
             return;
         }
@@ -509,36 +684,31 @@ pub const Model = struct {
         m.merge_open = false;
         if (m.detail) |value| value.deinit();
         m.detail = null;
-        for (&m.more_pages) |*slot| {
-            if (slot.*) |value| value.deinit();
-            slot.* = null;
-        }
-        m.more_len = 0;
+        if (m.thread_pending) |id| if (m.cancel) |cancel| {
+            _ = cancel(m.owner, id);
+        };
+        if (m.thread_data) |d| d.deinit();
+        m.thread_data = null;
+        m.thread_pending = null;
+        m.thread_page = 1;
+        m.thread_failed = false;
+        if (m.comment_data) |page| page.deinit();
+        m.comment_data = null;
+        m.comment_target = null;
         m.more_failed = false;
         m.detail_page = 1;
         m.commit_graph_len = 0;
     }
-    // The last loaded comment page decides whether GitHub has more comments.
-    pub fn lastPage(m: *const Model) ?Detail {
-        if (m.more_len != 0) {
-            if (m.more_pages[m.more_len - 1]) |value| return value.value;
-        }
-        if (m.detail) |value| return value.value;
-        return null;
-    }
-    pub fn loadMoreComments(m: *Model) void {
-        if (m.stopped or m.pending != null or m.detail == null or m.more_len >= m.more_pages.len) return;
-        const last = m.lastPage() orelse return;
-        if (!last.moreComments) return;
+    pub fn loadComments(m: *Model, next_page: u32) void {
+        if (m.stopped or m.pending != null or m.detail == null or next_page < 2 or next_page > 10000) return;
         const target = m.item() orelse return;
-        const next_page = m.detail_page + 1;
         m.more_failed = false;
         const status = m.send("github.detail", .{ .repo = m.detailRepo(), .kind = @tagName(m.detailKind()), .number = target.number, .pr = m.parent, .page = next_page }) orelse {
             m.more_failed = true;
             return;
         };
         if (status == c.LITHE_NATIVE_OK) {
-            m.detail_page = next_page;
+            m.comment_target = next_page;
             m.pending = m.seq;
             // Keep the loaded detail visible while the next page arrives.
             m.phase = .ready;
@@ -580,9 +750,40 @@ pub const Model = struct {
         m.merged = null;
         m.inbox_failed_len = 0;
     }
+    pub fn clearComparison(m: *Model) void {
+        if (m.compare_pending) |id| if (m.cancel) |cancel| {
+            _ = cancel(m.owner, id);
+        };
+        if (m.comparison) |parsed| parsed.deinit();
+        m.comparison = null;
+        m.compare_pending = null;
+        m.compare_failed = false;
+    }
+    pub fn compare(m: *Model, form: *const Form) void {
+        m.clearComparison();
+        m.compare_failed = true;
+        const rc = m.send("github.compare", .{ .repo = m.resolved(), .head = form.head(), .base = form.base() }) orelse return;
+        if (rc != c.LITHE_NATIVE_OK) return;
+        m.compare_failed = false;
+        m.compare_pending = m.seq;
+    }
+    pub fn loadThreads(m: *Model, page: u32) void {
+        if (m.thread_pending != null or m.pending != null or page < 1 or page > 10000) return;
+        const target = m.item() orelse return;
+        m.thread_failed = true;
+        const rc = m.send("github.detail", .{ .repo = m.detailRepo(), .kind = "pulls", .number = target.number, .page = page, .section = "threads" }) orelse return;
+        if (rc != c.LITHE_NATIVE_OK) return;
+        m.thread_failed = false;
+        m.thread_target = page;
+        m.thread_pending = m.seq;
+    }
     pub fn stop(m: *Model) void {
         // The host retires the bridge (cancelling workers) BEFORE stop.
         m.stopped = true;
+        m.thread_pending = null;
+        m.compare_pending = null;
+        m.clearComparison();
+        m.account_pending = null;
         m.pending = null;
         m.acting = null;
         m.repos_pending = null;
@@ -616,8 +817,13 @@ pub const Model = struct {
     }
     fn requestRepos(m: *Model, args: anytype) void {
         if (m.stopped or m.repos_pending != null) return;
+        m.prefs_error = true;
         switch (m.send("github.repos", args) orelse return) {
-            c.LITHE_NATIVE_OK => m.repos_pending = m.seq,
+            c.LITHE_NATIVE_OK => {
+                m.repos_pending = m.seq;
+                m.repos_write = !std.mem.eql(u8, args.action, "get");
+                m.prefs_error = false;
+            },
             else => {},
         }
     }
@@ -1046,12 +1252,21 @@ pub const Model = struct {
         m.message_len = 0;
         m.beginAct(m.send("github.act", .{ .repo = m.detailRepo(), .action = "checkoutPreview", .number = it.number, .headRef = it.headRef, .headSha = m.detail.?.value.headSha }), .previewing);
     }
+    pub fn previewPublish(m: *Model) void {
+        if (m.acting != null or m.sync_failed or m.account_pending != null or m.branch_len == 0 or m.resolved().len == 0) return;
+        m.action = .publish;
+        m.message_len = 0;
+        m.publication = null;
+        m.beginAct(m.send("github.act", .{ .repo = m.resolved(), .action = "publishPreview", .head = m.branchName() }), .previewing);
+    }
     // Writes target the selected PR or issue; `create` and `publish` target the current repository.
     pub fn act(m: *Model, action: Action, body: Str, method: MergeMethod, form: *const Form) void {
         if (m.acting != null) return;
         const number = if (m.item()) |it| it.number else 0;
         const target = if (action == .create or action == .publish) m.resolved() else m.detailRepo();
         if (action != .create and action != .publish and number == 0) return;
+        if (m.account_error or m.sync_failed or m.account_pending != null or m.login_len == 0) return;
+        if (action == .publish and (m.publication == null or !std.mem.eql(u8, form.head(), m.branchName()))) return;
         if (action == .merge and !m.canMerge()) return;
         if (action == .checkout and (m.preview == null or !m.canCheckout())) return;
         defer m.preview = null;
@@ -1064,8 +1279,9 @@ pub const Model = struct {
             .merge => m.send("github.act", .{ .repo = target, .action = "merge", .number = number, .method = @tagName(method), .headSha = m.detail.?.value.headSha }),
             .checkout => m.send("github.act", .{ .repo = target, .action = "checkout", .number = number, .headRef = m.item().?.headRef, .headSha = m.detail.?.value.headSha, .previewToken = m.preview.?.token[0..] }),
             .create => m.send("github.act", .{ .repo = target, .action = "create", .title = form.title(), .head = form.head(), .base = form.base(), .body = form.body(), .draft = form.draft }),
-            .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head() }),
+            .publish => m.send("github.act", .{ .repo = target, .action = "publish", .head = form.head(), .previewToken = m.publication.?.proof[0..] }),
         };
+        m.publication = null;
         m.beginAct(status, .working);
     }
     fn beginAct(m: *Model, result: ?u32, progress: Notice) void {
@@ -1328,8 +1544,14 @@ pub const Model = struct {
             m.commit_graph_len = i + 1;
         }
     }
+    fn sameTargets(a: []const Str, b: []const Str) bool {
+        if (a.len != b.len) return false;
+        for (a, b) |x, y| if (!std.ascii.eqlIgnoreCase(x, y)) return false;
+        return true;
+    }
     fn receiveRepos(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.repos_pending = null;
+        m.prefs_error = true;
         if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) {
             if (m.view == .repository and m.phase == .idle) m.phase = .failed;
             return;
@@ -1345,9 +1567,14 @@ pub const Model = struct {
             if (m.view == .repository and m.phase == .idle) m.phase = .failed;
             return;
         }
+        m.prefs_error = false;
+        if (m.repos_write) publish(m, prefs_event);
         const unchanged = m.repos != null and std.ascii.eqlIgnoreCase(m.selectedRepo(), parsed.value.selected);
+        const refresh_inbox = m.view == .inbox and (m.repos == null or !sameTargets(m.repos.?.value.registered, parsed.value.registered));
         if (m.repos) |old| old.deinit();
         m.repos = parsed;
+        if (m.editor_number != 0) return;
+        if (refresh_inbox) m.inboxRefresh();
         if (unchanged) return;
         const selected = parsed.value.selected;
         m.repo_len = selected.len;
@@ -1393,6 +1620,12 @@ pub const Model = struct {
             return;
         }
         if (previewing) {
+            if (m.action == .publish) {
+                if (!std.mem.eql(u8, out.branch, m.branchName()) or !validHex(out.headSha, 40) or !validHex(out.previewToken, 64)) return;
+                m.publication = .{ .sha = out.headSha[0..40].*, .proof = out.previewToken[0..64].* };
+                m.notice = .none;
+                return;
+            }
             if (!m.canCheckout() or out.number != m.notice_number or out.number != m.item().?.number) return;
             if (blank(out.branch) or out.branch.len > 255 or !validHex(out.previewToken, 64)) return;
             for (out.branch) |ch| if (std.ascii.isControl(ch)) return;
@@ -1403,6 +1636,7 @@ pub const Model = struct {
         }
         if (out.previewToken.len != 0 or out.branch.len != 0) return;
         m.notice = .done;
+        publish(m, data_event);
         if (out.number != 0) m.notice_number = out.number;
         switch (m.action) {
             .comment, .approve, .request_changes, .merge => {
@@ -1442,36 +1676,65 @@ pub const Model = struct {
     }
     fn receiveMore(m: *Model, status: u32, result: [*c]const u8, len: u32) void {
         m.phase = .ready;
-        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) {
-            m.detail_page -= 1;
-            m.more_failed = true;
-            return;
-        }
-        const options = std.json.ParseOptions{ .allocate = .alloc_always };
-        const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], options) catch {
-            m.detail_page -= 1;
-            m.more_failed = true;
-            return;
-        };
+        const target = m.comment_target orelse return;
+        m.comment_target = null;
+        m.more_failed = true;
+        if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
+        const detail = std.json.parseFromSlice(Detail, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
         const d = detail.value;
         var ok = short(d) and d.labels.len <= 50 and d.comments.len <= max_comments;
         for (d.comments) |comment| ok = ok and comment.author.len <= 256 and comment.created.len <= 64;
-        if (!ok or m.more_len >= m.more_pages.len) {
-            detail.deinit();
-            m.detail_page -= 1;
-            m.more_failed = true;
-            return;
-        }
-        m.more_pages[m.more_len] = detail;
-        m.more_len += 1;
+        if (!ok) return detail.deinit();
+        if (m.comment_data) |page| page.deinit();
+        m.detail_page = target;
+        m.comment_data = detail;
+        m.more_failed = false;
     }
     fn receive(m: *Model, id: u64, status: u32, result: [*c]const u8, len: u32) void {
         if (m.stopped) return;
+        const current = m.pending == id or m.acting == id or m.compare_pending == id or m.thread_pending == id or std.mem.indexOfScalar(u64, &m.inbox_ids, id) != null;
+        if (current and id != 0 and status == c.LITHE_NATIVE_OK and result != null and len <= 64) {
+            const revoked = std.json.parseFromSlice(struct { signedOut: bool }, alloc, result[0..len], .{}) catch null;
+            if (revoked) |msg| {
+                defer msg.deinit();
+                if (msg.value.signedOut) {
+                    publish(m, identity_event);
+                    m.resetIdentity();
+                    m.account_error = false;
+                    m.account_known = true;
+                    return;
+                }
+            }
+        }
+        if (m.compare_pending == id) {
+            m.compare_pending = null;
+            m.compare_failed = true;
+            if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
+            const parsed = std.json.parseFromSlice(Comparison, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
+            if (parsed.value.base.len > 255 or parsed.value.files.len > 300 or parsed.value.commits.len > 250) return parsed.deinit();
+            m.comparison = parsed;
+            m.compare_failed = false;
+            return;
+        }
+        if (m.thread_pending == id) {
+            m.thread_pending = null;
+            m.thread_failed = true;
+            if (status != c.LITHE_NATIVE_OK or result == null or len == 0 or len > max_reply) return;
+            const parsed = std.json.parseFromSlice(Detail, alloc, result[0..len], .{ .allocate = .alloc_always }) catch return;
+            if (parsed.value.threadsFailed or parsed.value.threads.len > max_comments) return parsed.deinit();
+            for (parsed.value.threads) |thread| if (thread.path.len > 512 or thread.author.len > 256 or thread.created.len > 64) return parsed.deinit();
+            if (m.thread_data) |old| old.deinit();
+            m.thread_data = parsed;
+            m.thread_page = m.thread_target;
+            m.thread_failed = false;
+            return;
+        }
         if (m.editor_request == id) {
             m.editor_request = null;
             m.editor_failed = status != c.LITHE_NATIVE_OK;
             return;
         }
+        if (m.account_pending == id) return m.receiveAccount(status, result, len);
         if (m.acting == id) return m.receiveAct(status, result, len);
         if (m.repos_pending == id) return m.receiveRepos(status, result, len);
         if (m.branch_pending == id) return m.receiveBranch(status, result, len);
@@ -1480,7 +1743,7 @@ pub const Model = struct {
         }
         if (m.pending != id) return;
         m.pending = null;
-        if (m.selected != null and m.detail_page > 1) return m.receiveMore(status, result, len);
+        if (m.comment_target != null) return m.receiveMore(status, result, len);
         m.phase = .failed;
         if (status != c.LITHE_NATIVE_OK) return;
         m.phase = .malformed;
@@ -1549,6 +1812,9 @@ pub const CommitPaint = struct { instance: *Instance, row: usize };
 // rather than assuming Zig's automatic field layout matches a C structure.
 pub const Instance = struct {
     model: Model,
+    peer: ?*Instance = null,
+    events: std.atomic.Value(u8) = .init(0),
+    compare_open: bool = false,
     call: c.VivaCall,
     generation: u64,
     paint_icons: [max_paint_icons]PaintIcon = undefined,
@@ -1565,7 +1831,6 @@ pub const Instance = struct {
     metadata_open: bool = false,
     commits_open: bool = false,
     next_section: ?Kind = null,
-    body_fences: [max_reply / markdown.chunk_bytes]markdown.Fence = @splat(.{}),
     markdown_budget: usize = 0,
     // Composer, merge dialog and new pull request form.
     clear_compose: bool = false,
@@ -1573,6 +1838,18 @@ pub const Instance = struct {
     merge_reset: bool = false,
     merge_method: MergeMethod = .squash,
     create_open: bool = false,
+    draft_preview: bool = false,
+    restore_draft: bool = false,
+    account_open: bool = false,
+    logout_confirm: bool = false,
+    color_open: bool = false,
+    color_index: usize = 0,
+    color_reset: bool = false,
+    dark: bool = false,
+    color_valid: bool = false,
+    color_value: [7]u8 = undefined,
+    next_checks: i64 = 0,
+    checks_due: bool = false,
     create_reset: bool = false,
     repo_open: bool = false,
     clicked_review: ReviewFilter = .any,
@@ -1586,6 +1863,82 @@ pub const Instance = struct {
         return @ptrCast(@alignCast(raw.?));
     }
 };
+// The native loader caches one image per digest. Never borrow a peer's model
+// from another UI thread. Snapshot only the immutable redraw handles under lock.
+const identity_event = 1;
+const prefs_event = 2;
+const data_event = 4;
+var peers: ?*Instance = null;
+var lock: std.atomic.Mutex = .unlocked;
+fn acquire() void {
+    while (!lock.tryLock()) std.atomic.spinLoopHint();
+}
+pub fn attach(s: *Instance) void {
+    acquire();
+    defer lock.unlock();
+    s.peer = peers;
+    peers = s;
+}
+pub fn detach(s: *Instance) void {
+    acquire();
+    defer lock.unlock();
+    var link = &peers;
+    while (link.*) |other| {
+        if (other == s) {
+            link.* = other.peer;
+            s.peer = null;
+            return;
+        }
+        link = &other.peer;
+    }
+}
+fn publish(m: *Model, flags: u8) void {
+    const Handle = struct { call: c.VivaCall, owner: u64, generation: u64 };
+    var handles: std.ArrayList(Handle) = .empty;
+    defer handles.deinit(alloc);
+    acquire();
+    var cursor = peers;
+    while (cursor) |other| : (cursor = other.peer) {
+        if (&other.model == m) continue;
+        _ = other.events.fetchOr(flags, .release);
+        handles.append(alloc, .{ .call = other.call, .owner = other.model.owner, .generation = other.generation }) catch break;
+    }
+    lock.unlock();
+    for (handles.items) |h| _ = c.viva_request_redraw(h.call, h.owner, h.generation);
+}
+pub fn invalidate(s: *Instance, topic: Str) void {
+    const flags: u8 = if (std.mem.eql(u8, topic, "account")) identity_event else if (std.mem.eql(u8, topic, "preferences")) prefs_event else return;
+    _ = s.events.fetchOr(flags, .release);
+}
+pub fn sync(s: *Instance) void {
+    const flags = s.events.swap(0, .acquire);
+    if (flags == 0) return;
+    const m = &s.model;
+    if (flags & identity_event != 0) {
+        m.resetIdentity();
+        m.account_known = false;
+        m.account_error = false;
+        return;
+    }
+    if (m.login_len == 0) return;
+    if (flags & prefs_event != 0) {
+        // Never retarget an open PR draft or replace the previous value used by
+        // an in-progress color edit. Apply the invalidation after the dialog.
+        if (m.repos_pending != null or s.create_open or s.color_open or m.acting != null or m.account_pending != null) {
+            _ = s.events.fetchOr(prefs_event, .release);
+        } else m.loadRepos();
+    }
+    if (flags & data_event != 0) {
+        if (m.acting != null or s.create_open or m.merge_open or m.preview != null or m.account_pending != null or m.repos_pending != null) {
+            _ = s.events.fetchOr(data_event, .release);
+            return;
+        }
+        if (m.selected) |index| m.open(index) else if (m.view == .inbox) m.inboxRefresh() else if (m.parent == 0) m.loadRepoList(m.page) else m.load(m.repo(), m.kind, m.page, m.parent);
+    }
+}
 fn complete(raw: ?*anyopaque, id: u64, status: u32, result: [*c]const u8, len: u32) callconv(.c) void {
-    if (raw != null) Instance.from(raw).model.receive(id, status, result, len);
+    const s = Instance.from(raw orelse return);
+    // Completions may be delivered before the next draw. Retire the old IDs first.
+    if (s.events.load(.acquire) & identity_event != 0) sync(s);
+    s.model.receive(id, status, result, len);
 }

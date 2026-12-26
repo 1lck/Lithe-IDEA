@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,10 +10,143 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/configfile"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/toolchain"
 )
+
+const (
+	maxRunLocalDocumentBytes = 4 << 20
+	// Matches Core toolchains.pinStoragePlan maximumDocumentBytes (1 MiB) for .lithe/toolchains/local.json.
+	maxLocalToolchainsDocumentBytes = 1 << 20
+)
+
+// buildConsumerID returns the inert "pluginID/buildSystemID" identity used by
+// toolchains.resolveConsumerPreferences, or empty when either half is missing.
+func buildConsumerID(instance buildInstance) string {
+	if instance.PluginID == "" || instance.BuildSystemID == "" {
+		return ""
+	}
+	return instance.PluginID + "/" + instance.BuildSystemID
+}
+
+// consumerPreferencesError marks failures reading, inspecting, or decoding the
+// local consumer preferences source so build/run preparation fails closed
+// instead of treating them as an optional missing build-tool hint.
+type consumerPreferencesError struct{ err error }
+
+func (e *consumerPreferencesError) Error() string { return e.err.Error() }
+func (e *consumerPreferencesError) Unwrap() error { return e.err }
+
+func wrapConsumerPreferencesError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &consumerPreferencesError{err: err}
+}
+
+func isTerminalBuildToolHintError(err error) bool {
+	var prefsErr *consumerPreferencesError
+	if errors.As(err, &prefsErr) || errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+		return true
+	}
+	var unavailable *toolchain.UnavailableError
+	if errors.As(err, &unavailable) && unavailable.Terminal {
+		return true
+	}
+	var rejection *core.MarketplaceRejection
+	return errors.As(err, &rejection)
+}
+
+// projectToolchainState holds the inert local toolchain preferences and saved
+// runtime executable paths returned by Core runConfig.projectToolchain.
+type projectToolchainState struct {
+	preferences        json.RawMessage
+	runtimeExecutables map[string]string
+}
+
+func normalizeProjectToolchainPath(directory string) string {
+	trimmed := strings.TrimSpace(directory)
+	if trimmed == "" || trimmed == "." {
+		return "."
+	}
+	path := filepath.ToSlash(trimmed)
+	if path != "/" {
+		path = strings.TrimRight(path, "/")
+		if path == "" {
+			return "/"
+		}
+	}
+	return path
+}
+
+// loadProjectToolchain captures the local Run document and local toolchains
+// file, queries Core runConfig.projectToolchain for the provider root, and
+// returns the inert toolPreferences and runtimeExecutablePaths plus a
+// post-discovery verifier. When none of local.yaml, legacy local.json, or
+// .lithe/toolchains/local.json exists it skips the Core call altogether.
+func loadProjectToolchain(ctx context.Context, kernel Kernel, root, directory string) (projectToolchainState, func(context.Context) error, error) {
+	if root == "" || kernel == nil {
+		return projectToolchainState{}, nil, nil
+	}
+	yamlSnap, err := configfile.Capture(ctx, root, ".lithe/run/local.yaml", maxRunLocalDocumentBytes)
+	if err != nil {
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
+	}
+	var jsonSnap configfile.Snapshot
+	if !yamlSnap.Exists() {
+		jsonSnap, err = configfile.Capture(ctx, root, ".lithe/run/local.json", maxRunLocalDocumentBytes)
+		if err != nil {
+			return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
+		}
+	}
+	localToolchainsSnap, err := configfile.Capture(ctx, root, ".lithe/toolchains/local.json", maxLocalToolchainsDocumentBytes)
+	if err != nil {
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
+	}
+	if !yamlSnap.Exists() && !jsonSnap.Exists() && !localToolchainsSnap.Exists() {
+		return projectToolchainState{}, nil, nil
+	}
+	verify := func(ctx context.Context) error {
+		verifySnap := func(snap configfile.Snapshot) error {
+			if err := snap.Verify(ctx); err != nil {
+				if errors.Is(err, configfile.ErrConflict) {
+					return errors.Join(toolchain.ErrConsumerPreferencesConflict, err)
+				}
+				return wrapConsumerPreferencesError(err)
+			}
+			return nil
+		}
+		if err := verifySnap(yamlSnap); err != nil {
+			return err
+		}
+		if !yamlSnap.Exists() {
+			if err := verifySnap(jsonSnap); err != nil {
+				return err
+			}
+		}
+		return verifySnap(localToolchainsSnap)
+	}
+	res, err := kernel.ProjectToolchain(ctx, core.RunProjectToolchainRequest{
+		Root: root,
+		Path: normalizeProjectToolchainPath(directory),
+	})
+	if err != nil {
+		return projectToolchainState{}, nil, wrapConsumerPreferencesError(err)
+	}
+	if err := verify(ctx); err != nil {
+		return projectToolchainState{}, nil, err
+	}
+	var prefs json.RawMessage
+	if trimmed := bytes.TrimSpace(res.ToolPreferences); len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+		prefs = res.ToolPreferences
+	}
+	return projectToolchainState{
+		preferences:        prefs,
+		runtimeExecutables: res.Toolchain.RuntimeExecutablePaths,
+	}, verify, nil
+}
 
 // buildExecution is the executable and environment Core's candidate order
 // selected for one Build or Run action. A toolchain candidate contributes its
@@ -116,6 +250,37 @@ func (a *App) resolveToolchainSelectionFrom(ctx context.Context, root, directory
 	return toolchain.Resolve(ctx, a.kernel, root, directory, tool, minimumVersion, nil, manifests, a.toolchainOptions(root))
 }
 
+// resolveConsumerToolchainSelection resolves one tool for a build or run
+// consumer, consulting .lithe/run/local.yaml toolchain.preferences via Core's
+// runConfig.projectToolchain and toolchains.resolveConsumerPreferences,
+// applying saved .lithe/toolchains/local.json runtimeExecutablePaths below
+// directory pins, and honoring any explicit Run override.
+func (a *App) resolveConsumerToolchainSelection(ctx context.Context, kernel Kernel, root, directory, consumer, tool, minimumVersion string, fixed *core.ToolchainFixed) (core.ToolchainSelection, error) {
+	if a.toolchainResolve != nil {
+		return a.toolchainResolve(ctx, root, directory, tool, minimumVersion)
+	}
+	if kernel == nil {
+		kernel = a.kernel
+	}
+	manifests, _, err := a.usableToolchainManifests(ctx, "toolchain_selection_discovery")
+	if err != nil {
+		return core.ToolchainSelection{}, err
+	}
+	if directory == "" {
+		directory = "."
+	}
+	state, verify, err := loadProjectToolchain(ctx, kernel, root, directory)
+	if err != nil {
+		return core.ToolchainSelection{}, err
+	}
+	options := a.toolchainOptions(root)
+	options.Consumer = consumer
+	options.ConsumerPreferences = state.preferences
+	options.ProjectRuntimeExecutables = state.runtimeExecutables
+	options.VerifyConsumerPreferences = verify
+	return toolchain.Resolve(ctx, kernel, root, directory, tool, minimumVersion, fixed, manifests, options)
+}
+
 func (a *App) toolchainOptions(root string) toolchain.Options {
 	return a.toolchainOptionsWithDownloads(root, nil)
 }
@@ -124,8 +289,9 @@ func (a *App) toolchainOptionsWithDownloads(root string, downloads map[string][]
 	return a.plugins.ToolchainOptions(root, toolchain.Options{
 		Downloads: downloads,
 		Global:    root == "", GlobalRoot: a.globalToolchainRoot(), Platform: buildPlatform(),
-		ManagedFacts: a.plugins.ManagedToolchainFacts,
-		Probe:        a.toolchainProbe,
+		ManagedFacts:     a.plugins.ManagedToolchainFacts,
+		Probe:            a.toolchainProbe,
+		BackgroundFailed: a.backgroundFailedIn,
 	})
 }
 

@@ -46,6 +46,11 @@ func TestAutoUpdateCandidatesRequireMatchingApprovedSourceAndNewerRelease(t *tes
 	if got := autoUpdateCandidates(entries, records, snapshot); len(got) != 1 || got[0].ID != "dev.lithe.test.ready" {
 		t.Fatalf("candidates = %+v", got)
 	}
+	snapshot.Index.Plugins[0].Unreviewed = true
+	if got := autoUpdateCandidates(entries, records, snapshot); len(got) != 0 {
+		t.Fatalf("a plugin that left the reviewed index was selected: %+v", got)
+	}
+	snapshot.Index.Plugins[0].Unreviewed = false
 	snapshot.Source.IndexURL = "https://other.example.test/index.json"
 	if got := autoUpdateCandidates(entries, records, snapshot); len(got) != 0 {
 		t.Fatalf("foreign source selected: %+v", got)

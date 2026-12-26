@@ -20,7 +20,12 @@ import (
 func languageServerEntry(t *testing.T) pluginmanager.Entry {
 	t.Helper()
 	entry := serverPackage(t, "1.0.0", true, "go")
-	program := filepath.Join(entry.Installed.Path, "bin", "server")
+	writeTestLanguageServer(t, filepath.Join(entry.Installed.Path, "bin", "server"))
+	return entry
+}
+
+func writeTestLanguageServer(t *testing.T, program string) {
+	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(program), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +37,6 @@ func languageServerEntry(t *testing.T) pluginmanager.Entry {
 	if err := os.WriteFile(program, image, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return entry
 }
 
 // packagedServerPlan starts the package's own program.

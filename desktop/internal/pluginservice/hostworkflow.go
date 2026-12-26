@@ -61,13 +61,9 @@ type DiffRequest struct {
 // through the plugin's tool window.
 type PluginViewRequest struct {
 	PluginID, ViewID, Title string
-}
-
-// AIGenerateRequest is one prompt for the AI provider the user configured. The prompt
-// and the system instruction are the plugin's own content: the host neither logs nor
-// stores them, and the provider, model, endpoint and credential stay with the host.
-type AIGenerateRequest struct {
-	Prompt, System string
+	// Key is the plugin's own name for what the tab shows, which has a tab of its own. Core lets
+	// only a view the plugin draws in its own process have one.
+	Key string
 }
 
 // OutputUpdate carries only newly completed lines and the unfinished line.
@@ -127,7 +123,18 @@ type WorkflowHost interface {
 	OpenPreview(context.Context, string, PreviewRequest) (PreviewResult, error)
 	ShowTextDiff(context.Context, string, DiffRequest) error
 	OpenPluginView(context.Context, string, PluginViewRequest) error
-	GenerateAI(context.Context, string, AIGenerateRequest) (string, error)
+	// ShowPluginToolWindow opens a tool window the plugin declares in the window of root, or
+	// raises it; ShowPluginWindow does so with a window of the application. Core has checked
+	// that the plugin's manifest declares it.
+	ShowPluginToolWindow(ctx context.Context, root, pluginID, windowID string) error
+	ShowPluginWindow(ctx context.Context, pluginID, windowID string) error
+	OpenSettings(ctx context.Context, root, target, pluginID string) error
+	RequestTrust(ctx context.Context, root, caller string) (bool, error)
+	OpenFolder(ctx context.Context, root, caller, path string) (bool, error)
+	ShowWorkspaceChanges(ctx context.Context, root string) error
+	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
+	// workspace would commit; zero maximumCharacters is Core's default.
+	StagedChanges(ctx context.Context, root string, maximumCharacters int) (json.RawMessage, error)
 	UpdateOutput(context.Context, string, OutputUpdate) error
 	UpdateProgress(context.Context, string, ProgressUpdate) error
 	UpdateStatus(context.Context, string, StatusUpdate) error
@@ -175,14 +182,16 @@ type workflowResources struct {
 
 func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) error {
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
-	methods := []string{"window/showQuickPick", "window/showInputBox", "preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "ai/generate", "views/refresh", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
+		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
 			return s.handleWorkflow(ctx, host, kernel, name, params)
 		}
 		register := s.HostServices.Register
-		if strings.HasPrefix(method, "window/") {
+		if workflowUserChoice(method) {
 			register = s.HostServices.RegisterUserChoice
 		}
 		if err := register(pluginhost.MethodPrefix+method, handler); err != nil {
@@ -192,12 +201,24 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	return nil
 }
 
+func workflowUserChoice(method string) bool {
+	switch method {
+	case "window/showQuickPick", "window/showInputBox", "workspace/requestTrust", "workspace/openFolder":
+		return true
+	}
+	return false
+}
+
 type workflowParams struct {
+	Target               string                     `json:"target"`
+	PluginID             string                     `json:"pluginID"`
+	Path                 string                     `json:"path"`
+	Visible              bool                       `json:"visible"`
 	Context              ContextRef                 `json:"context"`
 	Title                string                     `json:"title"`
 	Prompt               string                     `json:"prompt"`
-	System               string                     `json:"system"`
 	ViewID               string                     `json:"viewID"`
+	Key                  string                     `json:"key"`
 	Placeholder          string                     `json:"placeholder"`
 	Value                string                     `json:"value"`
 	Password             bool                       `json:"password"`
@@ -213,6 +234,8 @@ type workflowParams struct {
 	OriginalTitle        string                     `json:"originalTitle"`
 	ModifiedTitle        string                     `json:"modifiedTitle"`
 	Instance             string                     `json:"instance"`
+	Topic                string                     `json:"topic"`
+	Payload              json.RawMessage            `json:"payload"`
 	Name                 string                     `json:"name"`
 	ChannelID            string                     `json:"channelID"`
 	ProgressID           string                     `json:"progressID"`
@@ -228,12 +251,13 @@ type workflowParams struct {
 	Body                 string                     `json:"body"`
 	TimeoutMilliseconds  int                        `json:"timeoutMilliseconds"`
 	MaximumResponseBytes int                        `json:"maximumResponseBytes"`
+	MaximumCharacters    int                        `json:"maximumCharacters"`
 	Types                []core.PluginDirectoryType `json:"types"`
 	Marks                []core.PluginDirectoryMark `json:"marks"`
 }
 
 func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel workflowKernel, method string, raw json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
-	_, session, refusal := s.buildCaller(ctx)
+	caller, session, refusal := s.buildCaller(ctx)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -249,7 +273,21 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		return nil, workflowFailure(err)
 	}
 	p := prepared.Params
-	caller, workspace, refusal := s.workspaceRequest(ctx, p.Context)
+	if method == "window/showView" && p.Context == (ContextRef{}) {
+		// Core let the request through without a context, so it names a window of the application.
+		if err := host.ShowPluginWindow(ctx, caller.PluginID, p.ViewID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"shown": true})
+	}
+	if method == "views/notify" && p.Context == (ContextRef{}) {
+		if session.isEnded() {
+			return nil, failure(pluginhost.CodeCancelled, "The requesting backend session ended.")
+		}
+		notified := s.notifyNativeViews(caller.PluginID, "", p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
+	}
+	_, workspace, refusal := s.workspaceRequest(ctx, p.Context)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -268,13 +306,46 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		return nil, hostFailureOf(err)
 	}
 	root := workspace.Path
-	switch method {
-	case "window/showQuickPick", "window/showInputBox":
+	if workflowUserChoice(method) {
 		release, refusal := s.messages.admit(caller.PluginID)
 		if refusal != nil {
 			return nil, refusal
 		}
 		defer release()
+	}
+	switch method {
+	case "window/setViewBadge":
+		result, err := s.setViewBadge(ctx, root, caller.PluginID, p.ViewID, p.Target, p.Key, p.Visible)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return result, nil
+	case "window/openSettings":
+		if p.Target == "plugin" && p.PluginID == "" {
+			p.PluginID = caller.PluginID
+		}
+		if err := host.OpenSettings(ctx, root, p.Target, p.PluginID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": true})
+	case "workspace/requestTrust":
+		trusted, err := host.RequestTrust(ctx, root, caller.PluginID)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"trusted": trusted})
+	case "workspace/openFolder":
+		opened, err := host.OpenFolder(ctx, root, caller.PluginID, p.Path)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": opened})
+	case "editor/showWorkspaceChanges":
+		if err := host.ShowWorkspaceChanges(ctx, root); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"opened": true})
+	case "window/showQuickPick", "window/showInputBox":
 		input := QuickInput{PluginID: caller.PluginID, Title: p.Title, Prompt: p.Prompt, Placeholder: p.Placeholder, Value: p.Value, Password: p.Password, CanPickMany: p.CanPickMany, Items: p.Items, Pick: strings.HasSuffix(method, "showQuickPick")}
 		input.Filter = func(ctx context.Context, query string) ([]int, error) {
 			var result struct {
@@ -301,6 +372,11 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return marshalResult(map[string]any{"selectedIDs": result.IDs})
 		}
 		return marshalResult(map[string]any{"value": result.Value})
+	case "window/showView":
+		if err := host.ShowPluginToolWindow(ctx, root, caller.PluginID, p.ViewID); err != nil {
+			return nil, hostFailureOf(err)
+		}
+		return marshalResult(map[string]bool{"shown": true})
 	case "preview/openMarkdown", "preview/openHTML":
 		request := PreviewRequest{PluginID: caller.PluginID, Owner: caller.SessionID + ":" + workspace.ContextID, ID: p.ID, Title: p.Title, Text: p.Text, Kind: strings.TrimPrefix(method, "preview/open"), Presentation: p.Presentation, Range: p.Range}
 		if p.Resource != nil {
@@ -321,21 +397,24 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 		}
 		return marshalResult(map[string]bool{"opened": true})
 	case "editor/openView":
-		if err := host.OpenPluginView(ctx, root, PluginViewRequest{PluginID: caller.PluginID, ViewID: p.ViewID, Title: p.Title}); err != nil {
+		if err := host.OpenPluginView(ctx, root, PluginViewRequest{PluginID: caller.PluginID, ViewID: p.ViewID, Title: p.Title, Key: p.Key}); err != nil {
 			return nil, hostFailureOf(err)
 		}
 		return marshalResult(map[string]bool{"opened": true})
-	case "ai/generate":
-		text, err := host.GenerateAI(ctx, root, AIGenerateRequest{Prompt: p.Prompt, System: p.System})
+	case "git/stagedChanges":
+		snapshot, err := host.StagedChanges(ctx, root, p.MaximumCharacters)
 		if err != nil {
 			return nil, hostFailureOf(err)
 		}
-		return marshalResult(map[string]string{"text": text})
+		return snapshot, nil
 	case "views/refresh":
 		if !s.refreshView(caller, workspace.ContextID, p.Instance) {
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")
 		}
 		return marshalResult(map[string]bool{"refreshed": true})
+	case "views/notify":
+		notified := s.notifyNativeViews(caller.PluginID, root, p.Topic, p.Payload)
+		return marshalResult(map[string]int{"notified": notified})
 	case "clipboard/readText":
 		text, err := host.ReadClipboard(ctx)
 		if err != nil {
@@ -376,7 +455,7 @@ func managedRequest(ctx context.Context, p workflowParams, transport *http.Trans
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, p.Method, p.URL, strings.NewReader(p.Body))
 	if err != nil {
-		return nil, failure(codeInvalidParams, "The HTTP request could not be created.")
+		return nil, failure(CodeInvalidParams, "The HTTP request could not be created.")
 	}
 	for key, value := range p.Headers {
 		request.Header.Set(key, value)
@@ -727,7 +806,7 @@ func workflowFailure(err error) *pluginhost.Failure {
 	var coreErr *core.Error
 	if errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest {
 		switch coreErr.Details {
-		case codeInvalidParams, CodeUnsupportedOption:
+		case CodeInvalidParams, CodeUnsupportedOption:
 			return failure(coreErr.Details, coreErr.Message)
 		}
 	}

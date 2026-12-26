@@ -103,8 +103,7 @@ func TestInstalledTabUpdateAllButtonReflectsAvailableUpdates(t *testing.T) {
 	}
 
 	// Filtering the sidebar list (e.g. to Disabled) must still show the full Update All count.
-	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
-	d.pump()
+	d.filterInstalled(installedByStatus, installedDisabled)
 	if !d.has(buttonLabel) {
 		t.Fatalf("Update All button disappeared after filtering")
 	}

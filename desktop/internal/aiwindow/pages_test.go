@@ -96,18 +96,6 @@ func pageScenarios() []pageScenario {
 		{id: "sessions-folder-menu", page: PageSessions, captured: true, setUp: func(m *Model) {
 			m.sessions.menu, m.sessions.menuOpen = testHome+"/work/atlas", true
 		}},
-		// Beta's plugin reads sessions but the user has not allowed it; and no agent allowed yet.
-		{id: "sessions-consent", page: PageSessions, captured: true, setUp: func(m *Model) {
-			withoutConsent(m, betaKey)
-		}},
-		{id: "sessions-consent-none", page: PageSessions, captured: true, setUp: func(m *Model) {
-			source := m.opts.Source.(*fakeSource)
-			source.mu.Lock()
-			source.sessions = nil
-			source.mu.Unlock()
-			withoutConsent(m, alphaKey, betaKey)
-			m.refresh()
-		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
 		{id: "providers-fold-open", page: PageProviders, setUp: func(m *Model) {
@@ -464,13 +452,13 @@ func withLibraryOnlyBackup(m *Model) {
 
 // openScenario builds the production window for one scenario in a language and appearance and
 // starts its model; the caller opens a driver over its config and settles the scenario.
-func openScenario(t *testing.T, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
+func openScenario(t testing.TB, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
 	t.Helper()
 	return openScenarioOver(t, newFakeSource(), language, dark, page)
 }
 
 // openScenarioOver is openScenario over a source of the test's own.
-func openScenarioOver(t *testing.T, source Source, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
+func openScenarioOver(t testing.TB, source Source, language i18n.Language, dark bool, page Page) (*window, *hostLog) {
 	t.Helper()
 	log := &hostLog{}
 	opts := testOptions(source, log)

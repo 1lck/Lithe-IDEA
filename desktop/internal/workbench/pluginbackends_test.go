@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -45,19 +46,23 @@ func TestPluginServerBuildReadinessIsRealAndAttachable(t *testing.T) {
 }
 
 func TestPluginServerAttachAfterExitIsClosed(t *testing.T) {
-	server := &pluginServer{}
-	server.forwardBuild(core.BackendEvent{Type: "exit"})
-	client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to an ended session returned %v, want ErrClosed", err)
-	}
+	for _, terminalState := range []string{"stopped", "failed"} {
+		t.Run(terminalState, func(t *testing.T) {
+			server := &pluginServer{}
+			server.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to an ended (%s) session returned %v, want ErrClosed", terminalState, err)
+			}
 
-	readyThenExited := &pluginServer{}
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "exit"})
-	client = readyThenExited.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to a ready-then-exited session returned %v, want ErrClosed", err)
+			readyThenEnded := &pluginServer{}
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client = readyThenEnded.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to a ready-then-%s session returned %v, want ErrClosed", terminalState, err)
+			}
+		})
 	}
 }
 
@@ -386,6 +391,163 @@ func TestLSPActivationPolicyBackoffAndExplicitRetry(t *testing.T) {
 	assertActivation(1, 1000100)
 }
 
+type sharedBuildClearFailureKernel struct {
+	*buildBackendTestKernel
+	readyGate chan struct{}
+	sentReady atomic.Bool
+}
+
+func (k *sharedBuildClearFailureKernel) PlanPluginLanguageServer(_ context.Context, _ json.RawMessage, _ string, _ core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	var plan core.PluginBackendPlan
+	plan.Launch.Kind = "systemCommand"
+	plan.Launch.Commands = []string{"synthetic-fixture-ls"}
+	return plan, nil
+}
+
+func (k *sharedBuildClearFailureKernel) StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	return k.StartPluginBackend(ctx, request)
+}
+
+func (k *sharedBuildClearFailureKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	if k.sentReady.CompareAndSwap(false, true) {
+		select {
+		case <-k.readyGate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return []core.BackendEvent{{Type: "stateChanged", State: "ready"}}, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestSharedBuildProviderClearsStaleFailureState(t *testing.T) {
+	const (
+		pluginID = "dev.example.settings"
+		langID   = "fixture"
+	)
+	readyGate := make(chan struct{})
+	var closeGate sync.Once
+	releaseReady := func() { closeGate.Do(func() { close(readyGate) }) }
+	t.Cleanup(releaseReady)
+
+	binDir := t.TempDir()
+	cmdName := "synthetic-fixture-ls"
+	if runtime.GOOS == "windows" {
+		cmdName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, cmdName), []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+
+	kernel := &sharedBuildClearFailureKernel{
+		buildBackendTestKernel: &buildBackendTestKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			sessions:   make(map[string]bool),
+		},
+		readyGate: readyGate,
+	}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	h.open(t.TempDir())
+	p := h.app.project
+	p.pluginContext = h.app.plugins.Contexts.Open(p.root).ContextRef
+
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerFailed = map[string]*failedPluginServer{
+		langID:  {pluginID: pluginID, languageID: langID, project: p, message: "previous failure"},
+		"other": {pluginID: "dev.lithe.test.other", languageID: "other", project: p, message: "unrelated failure"},
+	}
+	h.app.pluginServerNotifiedErrors = map[string]string{
+		langID:  "previous failure",
+		"other": "unrelated failure",
+	}
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+		langID: {ConsecutiveFailures: 2, LastFailureAtMs: 500},
+	}
+	h.app.pluginServerMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+	defer cancel()
+	type startResult struct {
+		client *buildprovider.Client
+		err    error
+	}
+	done := make(chan startResult, 1)
+	instance := buildInstance{PluginID: pluginID}
+	h.app.tasks.running.Add(1)
+	go func() {
+		defer h.app.tasks.running.Done()
+		client, err := h.app.sharedBuildProvider(ctx, p, instance, langID)
+		done <- startResult{client: client, err: err}
+	}()
+	t.Cleanup(func() {
+		releaseReady()
+		cancel()
+		h.app.stopAllPluginServers()
+	})
+
+	var earlyErr error
+	var exitedEarly bool
+	awaitStateWithin(t, h, 5*time.Second, "shared build language server registration", func() bool {
+		select {
+		case res := <-done:
+			earlyErr = res.err
+			exitedEarly = true
+			return true
+		default:
+		}
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServers[pluginID] != nil
+	})
+	if exitedEarly {
+		t.Fatalf("sharedBuildProvider exited before registering server: %v", earlyErr)
+	}
+
+	h.app.pluginServerMu.Lock()
+	clearedFailed := h.app.pluginServerFailed[langID]
+	clearedNotified := h.app.pluginServerNotifiedErrors[langID]
+	otherFailed := h.app.pluginServerFailed["other"]
+	otherNotified := h.app.pluginServerNotifiedErrors["other"]
+	activationBeforeReady := cloneLSPActivationState(h.app.pluginServerActivation[langID])
+	h.app.pluginServerMu.Unlock()
+
+	if clearedFailed != nil || clearedNotified != "" {
+		t.Errorf("sharedBuildProvider left stale failure state: failed=%+v notified=%q", clearedFailed, clearedNotified)
+	}
+	if otherFailed == nil || otherNotified != "unrelated failure" {
+		t.Errorf("sharedBuildProvider cleared unrelated failure state: failed=%+v notified=%q", otherFailed, otherNotified)
+	}
+	if activationBeforeReady == nil || activationBeforeReady.ConsecutiveFailures != 2 {
+		t.Errorf("sharedBuildProvider cleared activation state before ready: %+v", activationBeforeReady)
+	}
+
+	releaseReady()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	var res startResult
+	select {
+	case res = <-done:
+	case <-timer.C:
+		t.Fatal("timed out waiting for sharedBuildProvider to attach after ready")
+	}
+	if res.err != nil {
+		t.Fatalf("sharedBuildProvider returned error: %v", res.err)
+	}
+	if got := kernel.startCount(pluginID); got != 1 {
+		t.Fatalf("fake kernel StartPluginLanguageServer count = %d, want 1", got)
+	}
+	t.Cleanup(func() { _ = res.client.Close(context.Background()) })
+
+	awaitStateWithin(t, h, 5*time.Second, "activation state cleared on ready", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServerActivation[langID] == nil
+	})
+}
+
 func TestLSPActivationPolicyReadyClearsHistoryAndEarlyExitCounts(t *testing.T) {
 	kernel := &testKernel{Client: core.NewClient()}
 	h := newHarness(t, kernel)
@@ -663,5 +825,124 @@ func TestLSPActivationPolicyLifecycleScopeAndExtraTransitions(t *testing.T) {
 	}
 	if otherState == nil || otherState.ConsecutiveFailures != 3 {
 		t.Fatalf("detachPluginServer disturbed unrelated language: %+v", otherState)
+	}
+}
+
+func TestPluginStateRetentionFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.StateRetentionFailed == nil {
+		t.Fatal("openPlugins did not wire StateRetentionFailed")
+	}
+	const secretPath = "/private/secret-workspace-path/state-entry"
+	h.app.plugins.StateRetentionFailed(context.Background(), &os.PathError{
+		Op:   "remove",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_state_retention" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("state retention failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
+
+func TestPluginTempCleanupFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.TempCleanupFailed == nil {
+		t.Fatal("openPlugins did not wire TempCleanupFailed")
+	}
+	const secretPath = "/private/secret-temp-dir/lithe-server-123"
+	h.app.plugins.TempCleanupFailed(context.Background(), &os.PathError{
+		Op:   "removeall",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_temporary_cleanup" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("temp cleanup failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
+
+func TestOpenPluginsLogsHostSecretPersistErrorWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	secretDir := filepath.Join(pluginRoot, pluginpkg.StateDirectory, "host-secret")
+	if err := os.MkdirAll(secretDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   pluginRoot,
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "plugin_host_secret" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("host secret failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), pluginRoot) || strings.Contains(string(encoded), "host-secret") {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
 	}
 }

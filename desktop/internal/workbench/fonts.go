@@ -7,6 +7,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/termview"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
@@ -39,9 +40,9 @@ type appFonts struct {
 func resolveScopeFont(fonts []fontprefs.Font, scope fontprefs.Scope) scopeFont {
 	resolved := fontprefs.For(fonts, scope)
 	if resolved.Family == "" && scope == fontprefs.Terminal {
-		resolved.Family = preferredTerminalFamily()
+		resolved.Family = automaticTerminalFamily()
 	}
-	if resolved.Family == "" && (scope == fontprefs.Terminal || scope == fontprefs.Editor) {
+	if resolved.Family == "" && scope == fontprefs.Editor {
 		// The code font is the bundled monospace face when the user chose none; the terminal
 		// takes it too when no Nerd Font is there.
 		resolved.Family = bundled().Mono
@@ -74,6 +75,13 @@ var preferredTerminalFamily = sync.OnceValue(func() string {
 	}
 	return firstAvailableFamily(terminalNerdFonts, app.MonospaceFamilies(), bundled().Terminal)
 })
+
+func automaticTerminalFamily() string {
+	if family := preferredTerminalFamily(); family != "" {
+		return family
+	}
+	return bundled().Mono
+}
 
 // firstAvailableFamily is the first of preferred that is installed or bundled, or "".
 func firstAvailableFamily(preferred, installed []string, bundled string) string {
@@ -109,6 +117,9 @@ func (a *App) applyFonts() {
 	if fontprefs.For(fonts, fontprefs.Terminal).Family == "" {
 		go preferredTerminalFamily()
 	}
+	// The family the user chose, not the bundled one that stands in for none.
+	chosen := fontprefs.For(fonts, fontprefs.Editor)
+	a.shared.editorFont.Store(&pluginview.ProcessFont{Family: chosen.Family, Size: chosen.Size})
 }
 
 // setFonts stores the fonts the settings window chose and applies them at once. The
@@ -124,6 +135,7 @@ func (a *App) setFonts(fonts []fontprefs.Font) {
 	a.settings.Fonts = fonts
 	a.saveSettings()
 	a.applyFonts()
+	a.pluginWindows.Invalidate()
 }
 
 // setInterfaceWeight stores the interface font's weight and applies it at once. The weight

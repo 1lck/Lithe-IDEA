@@ -21,13 +21,9 @@ import (
 
 const (
 	// branchPopupWidth and branchPopupMaxHeight size the popup; a longer list scrolls.
-	branchPopupWidth       = 360
-	branchPopupMaxHeight   = 560
-	branchPopupMinWidth    = 280
-	branchPopupMargin      = 8
-	branchPopupDragInside  = 12
-	branchPopupDragOutside = 8
-	branchPopupKeyStep     = 16
+	branchPopupWidth     = 360
+	branchPopupMaxHeight = 560
+	branchPopupMinWidth  = 280
 	// branchRowHeight is the height of every row of the popup, as dense as IDEA's popup, and
 	// branchIndent the step of each level of a tree: a folder's chevron sits one step left of
 	// its icon, so the icons of one level line up whether or not the row folds.
@@ -55,13 +51,13 @@ func branchInset(depth int) float32 { return chromeEdge + float32(depth)*branchI
 // drawBranchPopup hangs the shared popover from the title-bar branch button.
 func (a *App) drawBranchPopup(p *project, anchor ui.Box) {
 	b, t := &a.branch, a.text.Branch
-	resize := ui.State[branchPopupDrag]("branch-popup-drag")
-	width, offset := resize.layout(ui.PageBounds(), &b.popupWidth)
+	resize := ui.State[popoverResize]("branch-popup-drag")
+	width, offset := resize.layout(ui.PageBounds(), &b.popupWidth, branchPopupWidth, branchPopupMinWidth)
 	anchor.Draw(resize.recordAnchor)
 	padding := a.theme.Metrics.PadSurface
 	spec := ui.PopoverSpec{
 		Align: ui.Start, AlignOffset: offset, Offset: chromeMenuOffset, Width: width,
-		Margin: branchPopupMargin, Padding: padding, ConsumeOutsidePress: true,
+		Margin: popoverResizeMargin, Padding: padding, ConsumeOutsidePress: true,
 	}
 	ui.Popover(anchor, &b.open, spec, func() {
 		ui.Column().FillWidth().MaxHeight(branchPopupMaxHeight).Gap(chromeMenuItems).Draw(resize.recordPanel).Children(func() {
@@ -73,142 +69,8 @@ func (a *App) drawBranchPopup(p *project, anchor ui.Box) {
 	if !b.open {
 		// The press outside or Escape closed it; a closed popup has no repository panel or row menu.
 		b.repoOpen, b.menu = false, ""
-		resize.active, resize.placed = false, false
+		resize.reset()
 	}
-}
-
-// branchPopupDrag keeps the temporary width and left edge in the popover view.
-// Only a completed drag or a keyboard adjustment changes the preferred width.
-type branchPopupDrag struct {
-	input                           ui.Handlers
-	viewport                        gfx.Rect
-	anchorX, left, origin           float32
-	width, startX, startWidth, live float32
-	chosenWidth                     *float32
-	active, placed                  bool
-}
-
-func (d *branchPopupDrag) layout(viewport gfx.Rect, chosenWidth *float32) (width, offset float32) {
-	if d.viewport != viewport && !d.active {
-		d.placed = false
-	}
-	d.viewport, d.chosenWidth = viewport, chosenWidth
-
-	left := viewport.X + branchPopupMargin
-	right := viewport.Right() - branchPopupMargin
-	if d.placed {
-		left = max(left, min(d.origin, right-branchPopupMinWidth))
-		offset = left - d.anchorX
-	}
-	width = *chosenWidth
-	if width == 0 {
-		width = branchPopupWidth
-	}
-	if d.active {
-		width = d.live
-	}
-	d.width = min(width, max(1, right-left))
-	return d.width, offset
-}
-
-func (d *branchPopupDrag) recordAnchor(ctx *ui.DrawContext) { d.anchorX = ctx.Rect.X }
-
-func (d *branchPopupDrag) recordPanel(ctx *ui.DrawContext) {
-	// The full-width inner column has the same inset on both sides.
-	d.left = ctx.Rect.X - (d.width-ctx.Rect.Width)/2
-}
-
-func (d *branchPopupDrag) handle(label string, padding float32, focusColor gfx.Color) {
-	if d.input.Key == nil {
-		d.input = ui.Handlers{Role: gfx.RoleSeparator, Key: d.key, Pointer: d.pointer, Cursor: gfx.PointerCursorResizeHorizontal}
-	}
-	// Straddle the border without taking the search or scrollbar's hit area.
-	gripWidth := min(padding, branchPopupDragInside) + branchPopupDragOutside
-	ui.Control(label, &d.input).Absolute().Top(-padding).Bottom(-padding).Right(-padding - branchPopupDragOutside).
-		Width(gripWidth).Focus(ui.Look{}.Ring(2, focusColor)).Draw(d.pointerStrip)
-}
-
-func (d *branchPopupDrag) pointerStrip(ctx *ui.DrawContext) {
-	// The focusable separator handles keys. Its pointer part keeps the current
-	// focus when grabbed, so a mouse drag does not interrupt search.
-	ctx.Canvas.HitWithOptions(d.input.Parts().At(0), ctx.Rect, "", gfx.HitOptions{
-		Cursor: gfx.PointerCursorResizeHorizontal, Presentational: true,
-	})
-}
-
-func (d *branchPopupDrag) limit(width float32) float32 {
-	right := d.viewport.Right() - branchPopupMargin
-	return min(max(1, right-d.left), max(branchPopupMinWidth, width))
-}
-
-func (d *branchPopupDrag) key(event gfx.KeyEvent) gfx.EventResult {
-	if event.Release || event.Modifiers != 0 || d.active {
-		return gfx.EventResult{}
-	}
-	width := d.width
-	switch event.Key {
-	case gfx.KeyLeft:
-		width -= branchPopupKeyStep
-	case gfx.KeyRight:
-		width += branchPopupKeyStep
-	case gfx.KeyHome:
-		width = branchPopupMinWidth
-	case gfx.KeyEnd:
-		width = d.viewport.Width
-	default:
-		return gfx.EventResult{}
-	}
-	width = d.limit(width)
-	if width == d.width {
-		return gfx.EventResult{Handled: true}
-	}
-	d.origin, d.placed = d.left, true
-	if d.chosenWidth != nil {
-		*d.chosenWidth = width
-	}
-	return gfx.EventResult{Handled: true, Repaint: true}
-}
-
-func (d *branchPopupDrag) finish() {
-	if d.chosenWidth != nil && d.live != d.startWidth {
-		*d.chosenWidth = d.live
-	}
-	d.active = false
-}
-
-func (d *branchPopupDrag) pointer(event gfx.PointerEvent) gfx.EventResult {
-	switch event.Kind {
-	case gfx.PointerDown:
-		if event.Button != gfx.PointerButtonPrimary {
-			return gfx.EventResult{}
-		}
-		d.origin, d.placed = d.left, true
-		d.startX, d.startWidth, d.live, d.active = event.ScreenX, d.width, d.width, true
-	case gfx.PointerMove:
-		if !d.active {
-			return gfx.EventResult{}
-		}
-		if !event.Captured {
-			d.finish()
-			return gfx.EventResult{Repaint: true}
-		}
-		// Keep the laid-out left edge still as the right edge follows the pointer.
-		next := d.limit(d.startWidth + event.ScreenX - d.startX)
-		if next == d.live {
-			return gfx.EventResult{Handled: true}
-		}
-		d.live = next
-		return gfx.EventResult{Handled: true, Repaint: true}
-	case gfx.PointerUp, gfx.PointerExit:
-		if !d.active {
-			return gfx.EventResult{}
-		}
-		d.finish()
-		return gfx.EventResult{Handled: true, Repaint: true}
-	default:
-		return gfx.EventResult{}
-	}
-	return gfx.EventResult{Handled: true}
 }
 
 // drawBranchPanel declares the popup's contents: the search field, the actions, and the
@@ -239,7 +101,7 @@ func (a *App) drawBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawBranchViewToggles(p *project, root string) {
 	lang := a.language()
 	grouped := a.branchGroupByPrefix(p, root)
-	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded || p.log.sync.busy
+	groupDisabled := a.branch.busy || a.branch.loading || !a.branch.loaded
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(4).PadX(chromeEdge).Children(func() {
 		ui.Spacer()
 		ui.Part("favorites-only")
@@ -366,14 +228,16 @@ func (a *App) drawWorkspaceBranchPanel(p *project, t i18n.BranchMessages) {
 func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, query string) bool {
 	b, g := &a.branch, a.text.Git
 	lang := a.language()
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	sync := &p.log.sync
 	_, canPush := a.workspacePusher()
 	commonCurrent := b.common.current()
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("ws-fetch", icons.Download, g.Fetch, sync.running(p.root, "git_workspace_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllWorkspace(p, surfaceButton)
@@ -382,7 +246,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if update := i18n.Shared(lang, "desktop.branch.updateProject"); named(update) {
 		shown++
-		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, busy) {
+		if a.drawBranchAction("ws-update", icons.ArrowDownLeft, update, sync.running(p.root, "git_workspace_update")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateWorkspaceProject(p, surfaceButton)
@@ -397,7 +261,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("ws-push", icons.ArrowUp, push, busy || !canPush) {
+		if a.drawBranchAction("ws-push", icons.ArrowUp, push, !canPush) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openWorkspacePushAll(p, surfaceButton)
@@ -406,7 +270,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if pull := a.text.Sync.Pull.MenuItem; named(pull) {
 		shown++
-		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, busy) {
+		if a.drawBranchAction("ws-pull", icons.ArrowDown, pull, false) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPullDialog(p)
@@ -418,7 +282,7 @@ func (a *App) drawWorkspaceBranchActions(p *project, t i18n.BranchMessages, quer
 	}
 	if named(t.NewBranch) {
 		shown++
-		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, busy || !commonCurrent.IsCurrent) {
+		if a.drawBranchAction("ws-new", icons.Plus, t.NewBranch, b.busy || !commonCurrent.IsCurrent) {
 			ui.After(func() { a.beginCreateCommon(p, commonCurrent) })
 		}
 	}
@@ -509,13 +373,15 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each action waits only for its own kind of work; Core queues the Git operations that change
+	// the same state and runs the others side by side.
+	busy := b.busy
 	onBranch := current.IsCurrent
 	named := func(label string) bool { return query == "" || strings.Contains(strings.ToLower(label), query) }
 	shown := 0
 	if query != "" && named(g.Fetch) {
 		shown++
-		if a.drawBranchAction("fetch", icons.Download, g.Fetch, busy) {
+		if a.drawBranchAction("fetch", icons.Download, g.Fetch, p.log.sync.running(root, "git_fetch")) {
 			ui.After(func() {
 				a.closeBranches()
 				a.fetchAllAt(p, root, surfaceButton)
@@ -524,7 +390,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if named(g.UpdateBranch) {
 		shown++
-		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, busy || !onBranch) {
+		if a.drawBranchAction("update", icons.ArrowDownLeft, g.UpdateBranch, !onBranch || a.syncUpdating(p, root, current.ShortName)) {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateCurrentBranchAt(p, root, current.ShortName, surfaceButton)
@@ -539,7 +405,7 @@ func (a *App) drawBranchActions(p *project, current core.GitReference, query str
 	}
 	if push := i18n.Shared(lang, "git.contextMenu.push"); named(push) {
 		shown++
-		if a.drawBranchAction("push", icons.ArrowUp, push, busy || !onBranch) {
+		if a.drawBranchAction("push", icons.ArrowUp, push, !onBranch) {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, core.GitReference{}, surfaceButton)
@@ -746,9 +612,17 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 	if current {
 		options.Value = t.Current
 	}
+	var tag core.GitTag
+	var hasTag bool
+	if r.Kind == "tag" && !strings.HasPrefix(section, commonSectionPrefix) {
+		tag, hasTag = b.tags[r.ShortName]
+	}
 	ui.Key(rowKey)
 	row := ui.Row().Height(branchRowHeight).Shrink(0).FillWidth().Items(ui.Center).Gap(chromeMenuGap).
 		PadLeft(branchInset(depth)).PadRight(chromeEdge).Radius(a.theme.Metrics.RadiusItem()).HitWith(ui.ID(), r.ShortName, options)
+	if hasTag {
+		row = row.Tooltip(a.tagTooltip(tag))
+	}
 	if open {
 		row = row.Background(a.colors.Selection)
 	} else {
@@ -765,6 +639,11 @@ func (a *App) drawBranchRow(p *project, section string, r core.GitReference, lab
 		if r.UpstreamShortName != "" {
 			ui.Text(r.UpstreamShortName).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
 				Ellipsis().MaxWidth(branchPopupWidth / 3)
+		} else if hasTag {
+			if trailing := tagRowTrailing(tag); trailing != "" {
+				ui.Text(trailing).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).LineHeight(chromeLineHeight).
+					Ellipsis().MaxWidth(branchPopupWidth / 3)
+			}
 		}
 		ui.Icon(icons.ChevronRight).Size(chromeMarkSize, chromeMarkSize).Shrink(0).Color(a.colors.Subtle)
 	})
@@ -802,7 +681,8 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	b, t, g := &a.branch, a.text.Branch, a.text.Git
 	lang := a.language()
 	root := a.branchRoot(p)
-	busy := b.busy || p.log.sync.busy
+	// Each item waits only for its own kind of work, as in drawBranchActions.
+	busy := b.busy
 	head := b.currentReference()
 	fav := a.branchFavorite(p, root, r.FullName)
 	favLabel := i18n.Shared(lang, "desktop.branch.addToFavorites")
@@ -840,13 +720,13 @@ func (a *App) drawBranchRowMenu(menu *ui.MenuItems, p *project, r core.GitRefere
 	if r.Kind == "local" {
 		menu.Separator()
 		// Any other local branch fast-forwards from its upstream in place, as in IDEA.
-		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(busy || !current && r.UpstreamShortName == "").Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.log.updateBranch")).Disabled(a.syncUpdating(p, root, r.ShortName) || !current && r.UpstreamShortName == "").Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.updateBranchAt(p, root, r, surfaceMenu)
 			})
 		}
-		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Disabled(busy).Clicked() {
+		if menu.Item(i18n.Shared(lang, "git.contextMenu.push")).Clicked() {
 			ui.After(func() {
 				a.closeBranches()
 				a.openPushOf(p, root, r, surfaceMenu)

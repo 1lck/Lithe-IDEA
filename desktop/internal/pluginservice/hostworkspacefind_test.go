@@ -65,10 +65,10 @@ func TestWorkspaceSearchPublishesDiskResourcesAndContinuation(t *testing.T) {
 	}
 	text["pattern"], text["regularExpression"] = "[", true
 	body, _ = json.Marshal(text)
-	if _, refusal := respond(t, service, "a", "workspace/findText", string(body)); refusal == nil || refusal.Code != codeInvalidParams {
+	if _, refusal := respond(t, service, "a", "workspace/findText", string(body)); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("invalid regex = %+v", refusal)
 	}
-	if _, refusal := respond(t, service, "b", "workspace/findText", string(body)); refusal == nil || refusal.Code != codeInvalidParams {
+	if _, refusal := respond(t, service, "b", "workspace/findText", string(body)); refusal == nil || refusal.Code != CodeInvalidParams {
 		t.Fatalf("foreign root = %+v", refusal)
 	}
 }

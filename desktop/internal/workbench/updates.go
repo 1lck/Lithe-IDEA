@@ -162,6 +162,9 @@ type updater struct {
 	skipped        map[string]string
 	downloadSource string
 	resolvedSource string
+	// An active download/installation owns its feed until it finishes. A
+	// concurrently published preference still belongs to the next save.
+	pendingFeed *publishedUpdateFeed
 	// raceMirrors enables concurrent GitHub/CNB racing in automatic mode (production builds).
 	raceMirrors    bool
 	raceGrace      time.Duration
@@ -240,6 +243,12 @@ func knownChannels(stored map[string]string) map[string]string {
 	return known
 }
 
+type publishedUpdateFeed struct {
+	channel, downloadSource string
+	returnNow, restore      bool
+	sources                 map[string]string
+}
+
 // store writes the update settings and the last check into the settings being saved, so
 // whichever tab saves, it saves the window's.
 func (u *updater) store(into *settings) {
@@ -249,15 +258,84 @@ func (u *updater) store(into *settings) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	into.UpdatesManual, into.UpdatesCheckedAt = !u.auto, u.checkedAt
-	into.UpdateChannel, into.UpdateReturnNow, into.UpdateRestore = u.chosen, u.returnNow, u.restore
-	into.DownloadSource = u.downloadSource
+	feed := publishedUpdateFeed{u.chosen, u.downloadSource, u.returnNow, u.restore, u.sources}
+	if u.pendingFeed != nil {
+		feed = *u.pendingFeed
+	}
+	into.UpdateChannel, into.UpdateReturnNow, into.UpdateRestore = feed.channel, feed.returnNow, feed.restore
+	into.DownloadSource = feed.downloadSource
 	into.UpdateSources, into.UpdateSkipped = nil, nil
-	if len(u.sources) > 0 {
-		into.UpdateSources = maps.Clone(u.sources)
+	if len(feed.sources) > 0 {
+		into.UpdateSources = maps.Clone(feed.sources)
 	}
 	if len(u.skipped) > 0 {
 		into.UpdateSkipped = maps.Clone(u.skipped)
 	}
+}
+
+// syncPublishedUpdates updates this window's updater preferences from a published settings
+// snapshot without disturbing active downloads or repeating work when tabs share u.
+func (a *App) syncPublishedUpdates(stored settings) {
+	u := a.updates
+	if u == nil {
+		return
+	}
+	downloadSource := buildinfo.KnownDownloadSource(stored.DownloadSource)
+	sources := knownChannels(stored.UpdateSources)
+	skipped := knownChannels(stored.UpdateSkipped)
+	chosen := buildinfo.KnownChannel(stored.UpdateChannel)
+
+	u.mu.Lock()
+	if chosen == u.installed {
+		chosen = ""
+	}
+	returnNow := chosen != "" && stored.UpdateReturnNow && chosen == buildinfo.ChannelStable
+	restore := chosen != "" && stored.UpdateRestore && u.snapshots[chosen] != ""
+
+	auto := !stored.UpdatesManual
+	autoChanged := u.auto != auto
+	feedChanged := u.chosen != chosen || u.returnNow != returnNow || u.restore != restore ||
+		u.downloadSource != downloadSource || !maps.Equal(u.sources, sources)
+	u.pendingFeed = nil
+	if feedChanged && u.updateBusy() {
+		u.pendingFeed = &publishedUpdateFeed{chosen, downloadSource, returnNow, restore, sources}
+		feedChanged = false
+	}
+	statusChanged := autoChanged || feedChanged || !u.checkedAt.Equal(stored.UpdatesCheckedAt) || !maps.Equal(u.skipped, skipped)
+	if !statusChanged {
+		u.mu.Unlock()
+		return
+	}
+
+	u.auto = auto
+	u.checkedAt = stored.UpdatesCheckedAt
+	u.status.LastChecked = stored.UpdatesCheckedAt
+	var stale string
+	if feedChanged {
+		u.chosen, u.returnNow, u.restore = chosen, returnNow, restore
+		u.downloadSource, u.resolvedSource = downloadSource, downloadSource
+		u.status.DownloadSource, u.status.ResolvedDownloadSource = downloadSource, downloadSource
+		u.sources = sources
+		stale = u.forget()
+	}
+	u.skipped = skipped
+	if u.target.channel != "" {
+		version := u.status.Available
+		u.status.Skipped = version != "" && u.skipped[u.target.channel] == version
+	}
+	u.mu.Unlock()
+
+	if autoChanged {
+		if auto {
+			a.scheduleUpdateCheck(u.first)
+		} else {
+			a.stopUpdateCheck()
+		}
+	}
+	if stale != "" {
+		a.removeUpdatePayload(stale)
+	}
+	a.updatesChanged()
 }
 
 // newUpdateOpener is what makes the feed clients of a build packaged for installed, nil when
@@ -308,13 +386,35 @@ func (a *App) updateStatus() settingswindow.UpdateStatus {
 	return status
 }
 
+// A user choice may already be queued when a download finishes. Apply the
+// published feed before comparing that choice with the current value so it
+// can supersede one setting without dropping the others.
+func (a *App) applyPendingUpdateFeed() {
+	u := a.updates
+	u.mu.Lock()
+	ready := u.pendingFeed != nil && !u.updateBusy() && !u.stopped
+	u.mu.Unlock()
+	if ready {
+		var next settings
+		u.store(&next)
+		a.syncPublishedUpdates(next)
+	}
+}
+
 // changeUpdate edits the status under the lock and repaints whatever shows it: the title bar's
 // arrow and the update dialog of the window, and the settings window of every tab.
 func (a *App) changeUpdate(change func(*settingswindow.UpdateStatus)) {
 	u := a.updates
 	u.mu.Lock()
+	wasBusy := u.updateBusy()
 	change(&u.status)
+	resume := wasBusy && !u.updateBusy() && u.pendingFeed != nil
 	u.mu.Unlock()
+	if resume {
+		// Successful downloads can start installation in this same callback.
+		// Recheck the current feed and activity after that transition.
+		a.post((*App).applyPendingUpdateFeed)
+	}
 	for _, tab := range a.everyTab() {
 		if tab.settingsWindow != nil {
 			tab.settingsWindow.Invalidate()

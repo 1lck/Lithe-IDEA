@@ -460,39 +460,10 @@ func (a *App) jumpToBlameCommit(p *project, d *document, blk blameAnnotateBlock,
 		return
 	}
 	a.performed("git.blame.showInLog", surface)
+	if !p.walksSeveral() && p.logRepo() != nil {
+		a.setLogRepo(p, "", "", "")
+	}
 	a.showCommitInGitLog(p, blk.hash)
-}
-
-// showCommitInGitLog opens the Git Log tab, selects hash, and scrolls it into view once loaded.
-func (a *App) showCommitInGitLog(p *project, hash string) {
-	if p == nil || hash == "" {
-		return
-	}
-	a.layout.gitTab = gitTabLog
-	if !a.chrome.isOpen(catalogIndex[itemGit]) {
-		a.reduceChrome(core.SetChromeOpen(itemGit, true))
-	}
-	l := &p.log
-	if !l.started {
-		a.loadLog(p)
-		l.pendingSelectHash = hash
-		return
-	}
-	if l.loading {
-		l.pendingSelectHash = hash
-		return
-	}
-	// If a filter is currently hiding the commit, clear filters so the commit can be revealed.
-	if l.visibleRow(hash) < 0 && l.filtered() {
-		a.clearLogFilters(p)
-		a.reproject(p, 0)
-	}
-	l.pendingSelectHash = ""
-	a.selectCommit(p, hash)
-	if l.visibleRow(hash) >= 0 {
-		l.reveal = logRevealWithFocus
-	}
-	a.invalidator.Invalidate()
 }
 
 // clearLogFilters resets active Git Log filters so a jumped-to commit becomes visible.
@@ -529,10 +500,14 @@ func (a *App) showBlameCommitDiff(p *project, d *document, blk blameAnnotateBloc
 	a.revealDiffLine(t, line+1)
 }
 
+// blameCopyText is the clipboard call used by copyRevisionToClipboard. It is a variable so tests
+// can inject write failures deterministically.
+var blameCopyText = app.SetClipboardText
+
 // copyRevisionToClipboard writes revision to the system clipboard and shows the shared copied toast.
 func (a *App) copyRevisionToClipboard(revision string) {
-	if err := app.SetClipboardText(revision); err != nil {
-		// log-exempt: 剪贴板写入失败属于系统环境不可控错误，已通过界面通知反馈给用户。
+	if err := blameCopyText(revision); err != nil {
+		a.operationFailed("clipboard_copy", err)
 		a.notifyError(err.Error())
 		return
 	}

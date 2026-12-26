@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprocess"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/buildprovider"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 )
 
@@ -42,12 +43,14 @@ const (
 // background goroutine but its own methods are synchronized.
 type testState struct {
 	// feedback holds the previous run's immutable snapshot until its backend finishes consuming it.
-	feedback bool
-	runID    string
-	cancel   context.CancelFunc
-	release  func()
-	running  bool
-	stopping bool
+	feedback        bool
+	runID           string
+	instanceID      string
+	modelInputSlots []core.BuildModelInputSlot
+	cancel          context.CancelFunc
+	release         func()
+	running         bool
+	stopping        bool
 	// failed is a run or decode failure shown in place of the summary.
 	failed string
 	// status is the last progress line under the toolbar.
@@ -84,6 +87,13 @@ type testState struct {
 	last *testSelection
 	// generation rejects a result a newer run or selection replaced.
 	generation uint64
+
+	// Declarative executionProviders[].test discovery state (execution_providers.go).
+	declarativeItems   []declarativeTestItem
+	declarativeLoading bool
+	declarativeLoaded  bool
+	declarativeGen     uint64
+	declarativeCancel  context.CancelFunc
 }
 
 // testSelection is what one run asked for: the build instance and, narrowing
@@ -92,6 +102,7 @@ type testState struct {
 type testSelection struct {
 	runnerProject string
 	source        *pluginservice.NativeTestSource
+	declarative   *declarativeTestSelection
 	instanceID    string
 	project       *core.BuildSelection
 	target        *core.BuildSelection
@@ -120,6 +131,16 @@ func (s testSelection) scopeProject() string {
 
 // scope names the selection for the action log without carrying a path.
 func (s testSelection) scope() string {
+	if s.declarative != nil {
+		switch s.declarative.scope.Kind {
+		case "testCase":
+			return "case"
+		case "file":
+			return "suite"
+		default:
+			return "workspace"
+		}
+	}
 	switch {
 	case s.caseName != "":
 		return "case"
@@ -144,7 +165,18 @@ func buildModelProjectPaths(model core.BuildModel) []string {
 	return paths
 }
 
-func (s *testState) reset() { *s = testState{selectedRow: -1, selectedGroup: -1, selectedCase: -1} }
+func (s *testState) reset() {
+	if s.declarativeCancel != nil {
+		s.declarativeCancel()
+	}
+	*s = testState{
+		generation:     s.generation + 1,
+		declarativeGen: s.declarativeGen + 1,
+		selectedRow:    -1,
+		selectedGroup:  -1,
+		selectedCase:   -1,
+	}
+}
 
 // clearResults drops what a finished run showed, ahead of a new run or after an interrupted
 // one. The pick, the folds, the filters and the sort stay: a rerun finds them again.
@@ -201,6 +233,10 @@ func (a *App) runTests(p *project) {
 	}
 	instance := p.testInstance()
 	if instance == nil {
+		if item, ok := p.firstDeclarativeWorkspaceTest(); ok {
+			a.startDeclarativeTest(p, item)
+			return
+		}
 		a.notifyInfo(a.text.Tests.NoSystems)
 		return
 	}
@@ -252,19 +288,38 @@ func (a *App) startTests(p *project, selection testSelection) {
 		return
 	}
 	var captured buildInstance
+	var inputCapture buildModelInputCapture
+	var prevOutcomes []testOutcomeRecord
+	var outcomesRev uint64
 	independent := selection.source != nil && selection.source.Runner != ""
-	if !independent {
+	declarative := selection.declarative != nil
+	if declarative {
+		current, ok := p.declarativeTestProviderByID(selection.declarative.pluginID, selection.declarative.languageID)
+		if !ok {
+			a.notifyInfo(a.text.Tests.NoSystems)
+			return
+		}
+		refreshed := *selection.declarative
+		refreshed.languageID = current.LanguageID
+		refreshed.manifest = current.Manifest
+		refreshed.frameworkID = current.FrameworkID
+		selection.declarative = &refreshed
+	} else if !independent {
 		instance := p.buildInstanceByID(selection.instanceID)
 		if instance == nil || instance.System.Test == nil {
 			a.notifyInfo(a.text.Tests.NoSystems)
 			return
 		}
 		captured = *instance
+		inputCapture = p.captureBuildModelInputs(captured)
+		prevOutcomes, outcomesRev = p.snapshotBuildTestOutcomes(selection.instanceID)
 	}
 	p.tests.generation++
 	generation := p.tests.generation
 	p.tests.running = true
 	p.tests.stopping = false
+	p.tests.instanceID = selection.instanceID
+	p.tests.modelInputSlots = inputCapture.slots
 	p.tests.failed = ""
 	p.tests.clearResults()
 	p.tests.verdict = core.BuildTestVerdict{}
@@ -284,6 +339,8 @@ func (a *App) startTests(p *project, selection testSelection) {
 	if independent {
 		p.tests.status = a.text.Tests.Running
 	}
+	kernel := a.kernel
+	messages := a.text.Build
 	a.background(p, testRequestTimeout, func(ctx context.Context) func(*App) {
 		ctx, cancel := context.WithCancel(ctx)
 		unlink := context.AfterFunc(runCtx, cancel)
@@ -295,8 +352,16 @@ func (a *App) startTests(p *project, selection testSelection) {
 		var publish func(*App)
 		if independent {
 			publish = a.executePluginRunner(ctx, p, selection, generation, runID)
+		} else if declarative {
+			publish = a.executeDeclarativeTestRun(ctx, kernel, p, selection, generation)
 		} else {
-			publish = a.executeTestRun(ctx, p, captured, selection, generation, startedMillis)
+			boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, inputCapture)
+			if bindErr != nil {
+				// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试运行。
+				return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+			}
+			defer releaseInputs()
+			publish = a.executeTestRun(boundCtx, kernel, p, captured, selection, messages, generation, startedMillis, prevOutcomes, outcomesRev, inputCapture)
 		}
 		if ctx.Err() != nil {
 			reason := testContextTermination(ctx)
@@ -308,7 +373,15 @@ func (a *App) startTests(p *project, selection testSelection) {
 
 // executeTestRun runs on a background goroutine. It posts progress and returns
 // the publication callback; Core calls happen here, never on the window thread.
-func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInstance, selection testSelection, generation uint64, startedMillis int64) func(*App) {
+func (a *App) executeTestRun(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64, inputCapture buildModelInputCapture) func(*App) {
+	modelInputs, err := resolveBuildModelInputs(ctx, kernel, inputCapture)
+	if err != nil {
+		if errors.Is(err, errBuildModelInputsRevoked) {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试运行。
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
+		return func(a *App) { a.finishTestError(p, generation, err) }
+	}
 	request := core.BuildTestRequest{
 		Root:               instance.Root,
 		Options:            instance.Options,
@@ -318,27 +391,31 @@ func (a *App) executeTestRun(ctx context.Context, p *project, instance buildInst
 		Suite:              selection.suite,
 		Case:               selection.caseName,
 		Projects:           selection.projects,
+		ModelInputs:        modelInputs,
 		ProjectCodeAllowed: p.trust.allowed(),
 	}
-	plan, err := a.kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
+	plan, err := kernel.PlanBuildTest(ctx, instance.Manifest, instance.BuildSystemID, request)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	if plan.Provider == nil {
-		return a.executeTestCommand(ctx, p, instance, selection, plan, generation, startedMillis)
+		return a.executeTestCommand(ctx, kernel, p, instance, selection, messages, plan, generation, startedMillis, prevOutcomes, outcomesRev)
 	}
-	return a.executeTestProvider(ctx, p, instance, selection, plan, generation, startedMillis)
+	return a.executeTestProvider(ctx, kernel, p, instance, selection, plan, generation, startedMillis, prevOutcomes, outcomesRev, inputCapture)
 }
 
 // executeTestCommand resolves the executable through Core's candidate order,
 // runs it, and normalizes its declared reports.
-func (a *App) executeTestCommand(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64) func(*App) {
-	executable, err := a.resolveBuildExecutable(ctx, p, instance, a.text.Build)
+func (a *App) executeTestCommand(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, messages i18n.BuildMessages, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64) func(*App) {
+	executable, err := a.resolveBuildExecutableWithTools(ctx, kernel, p, instance, messages, nil)
 	if err != nil {
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	decoder := newOutputDecoder(kernel, a.outputEncodingPolicy())
 	operation := &testOperation{}
 	workingDirectory := filepath.Join(p.root, filepath.FromSlash(plan.WorkingDirectory))
 	process, err := buildprocess.Start(ctx, buildprocess.Spec{
@@ -371,18 +448,26 @@ func (a *App) executeTestCommand(ctx context.Context, p *project, instance build
 	if decodeErr != nil {
 		return func(a *App) { a.finishTestError(p, generation, decodeErr) }
 	}
-	return func(a *App) { a.finishTestRun(p, generation, selection, result, termination) }
+	merged, mergeErr := a.mergeBuildTestOutcomes(ctx, instance.PluginID, prevOutcomes, result)
+	update := &buildTestOutcomeUpdate{instanceID: instance.ID, rev: outcomesRev, outcomes: merged, err: mergeErr}
+	return func(a *App) { a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update) }
 }
 
 // executeTestProvider runs the provider's lithe/build/test request. The reply's
 // canonical report, when negotiated, is passed back to Core without parsing.
-func (a *App) executeTestProvider(ctx context.Context, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64) func(*App) {
-	client, err := a.buildProvider(ctx, p, instance)
+func (a *App) executeTestProvider(ctx context.Context, kernel Kernel, p *project, instance buildInstance, selection testSelection, plan core.BuildPlan, generation uint64, startedMillis int64, prevOutcomes []testOutcomeRecord, outcomesRev uint64, inputCapture buildModelInputCapture) func(*App) {
+	client, err := a.buildProvider(ctx, kernel, p, instance)
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	operation, err := client.Execute(ctx, plan.Provider.Method, plan.Provider.Params, int(testRequestTimeout/time.Millisecond))
 	if err != nil {
+		if !inputCapture.isCurrent() {
+			return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+		}
 		return func(a *App) { a.finishTestError(p, generation, err) }
 	}
 	testOp := &testOperation{}
@@ -394,7 +479,7 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 		p.tests.status = a.text.Tests.Running
 	})
 	output := &testOutput{}
-	decoder := newOutputDecoder(a.kernel, a.outputEncodingPolicy())
+	decoder := newOutputDecoder(kernel, a.outputEncodingPolicy())
 	var providerResult json.RawMessage
 	for {
 		select {
@@ -432,6 +517,10 @@ func (a *App) executeTestProvider(ctx context.Context, p *project, instance buil
 	}
 completed:
 	raw, waitErr := operation.Wait(ctx)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试结果。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
 	termination, interrupted := testTermination(ctx, testOp, waitErr)
 	if interrupted {
 		return func(a *App) { a.finishTestInterrupted(p, generation, selection, termination) }
@@ -457,10 +546,26 @@ completed:
 	providerResult = execution.TestResults
 	request := testResultsRequest(p, instance, selection, output.text(), providerResult, startedMillis)
 	result, decodeErr := a.decodeTestResults(ctx, p, instance, request)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试解码结果。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
 	if decodeErr != nil {
 		return func(a *App) { a.finishTestError(p, generation, decodeErr) }
 	}
-	return func(a *App) { a.finishTestRun(p, generation, selection, result, termination) }
+	merged, mergeErr := a.mergeBuildTestOutcomes(ctx, instance.PluginID, prevOutcomes, result)
+	if !inputCapture.isCurrent() {
+		// log-exempt: 用户取消：共享构建模型输入已变更，放弃过期测试结果合并。
+		return func(a *App) { a.finishTestInterrupted(p, generation, selection, testContextTermination(ctx)) }
+	}
+	update := &buildTestOutcomeUpdate{instanceID: instance.ID, rev: outcomesRev, outcomes: merged, err: mergeErr}
+	return func(a *App) {
+		if !inputCapture.isCurrent() {
+			// log-exempt: 用户取消：共享构建模型输入已变更，放弃发布过期测试结果。
+			return
+		}
+		a.finishTestRunWithOutcomes(p, generation, selection, result, termination, update)
+	}
 }
 
 // testResultsRequest builds the decode request. notBeforeMillis is the host's
@@ -523,6 +628,10 @@ func testContextTermination(ctx context.Context) core.BuildTestTermination {
 
 // finishTestRun reduces the run through Core and publishes the result tree.
 func (a *App) finishTestRun(p *project, generation uint64, selection testSelection, results core.BuildTestResults, termination core.BuildTestTermination) {
+	a.finishTestRunWithOutcomes(p, generation, selection, results, termination, nil)
+}
+
+func (a *App) finishTestRunWithOutcomes(p *project, generation uint64, selection testSelection, results core.BuildTestResults, termination core.BuildTestTermination, update *buildTestOutcomeUpdate) {
 	if a.project != p || p.tests.generation != generation {
 		return
 	}
@@ -542,6 +651,15 @@ func (a *App) finishTestRun(p *project, generation uint64, selection testSelecti
 	p.tests.groups = groupTestResults(results)
 	p.tests.rebuildRows()
 	p.tests.settleSelection()
+	if update != nil {
+		if update.err != nil {
+			if !errors.Is(update.err, context.Canceled) {
+				a.backgroundFailed("build_test_outcome_merge", update.err)
+			}
+		} else if update.outcomes != nil && p.build.testOutcomesRev == update.rev && p.buildInstanceByID(update.instanceID) != nil {
+			p.setBuildTestOutcomes(update.instanceID, update.outcomes)
+		}
+	}
 	a.completePluginTest(p, verdict.Outcome)
 }
 
@@ -586,8 +704,12 @@ func (a *App) finishTestError(p *project, generation uint64, err error) {
 		return
 	}
 	a.completePluginTest(p, "error")
-	p.tests.failed = a.text.Tests.ResultsUnavailable(err.Error())
-	p.tests.status = a.text.Tests.ResultsUnavailable(err.Error())
+	display := err.Error()
+	if errors.Is(err, errDeclarativeOutsideWorkspace) {
+		display = i18n.Shared(a.language(), "desktop.build.outsideWorkspace")
+	}
+	p.tests.failed = a.text.Tests.ResultsUnavailable(display)
+	p.tests.status = a.text.Tests.ResultsUnavailable(display)
 	a.operationFailed("tests", err)
 }
 
@@ -623,6 +745,9 @@ func (a *App) stopTestsForProject(p *project) {
 	}
 	if p.tests.cancel != nil {
 		p.tests.cancel()
+	}
+	if p.tests.declarativeCancel != nil {
+		p.tests.declarativeCancel()
 	}
 	if p.tests.release != nil {
 		p.tests.release()
