@@ -120,9 +120,6 @@ func (a *App) openStepDestination(p *project, destination core.NavigationLocatio
 		d.view.GoToNavigation(destination.Line, destination.Column, false)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true}
+	p.docs.setLocation(path, documentLocation{line: destination.Line + 1, column: destination.Column, columnSet: true})
 	a.openFile(p, path)
 }

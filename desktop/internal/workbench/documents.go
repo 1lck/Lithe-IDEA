@@ -155,6 +155,8 @@ type document struct {
 	// hostOutside marks a remote workspace's file outside its host folder, which opens
 	// read-only and stays so (remote_host_files.go, S25).
 	hostOutside bool
+	// A navigation restriction cannot be lifted by the status bar.
+	navigationReadOnly bool
 	// encoding is the id of the text encoding the file is read and written in; "" is plain
 	// UTF-8. hasBOM says a byte order mark leads the file. diskBytes are the bytes the file
 	// held when it was last read or written, kept only for a document whose bytes differ from
@@ -343,6 +345,10 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	if d := p.docs.byPath(path); d != nil {
 		location, hasLocation := p.docs.locations[path]
 		delete(p.docs.locations, path)
+		if location.readOnly && !a.lockNavigationTarget(d) {
+			a.openFinished(p, path, context.Canceled)
+			return
+		}
 		focus := a.focus
 		if hasLocation && location.rightSplit {
 			a.openExistingDocumentInRightSplit(p, d, location.group)
@@ -473,6 +479,13 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 				a.openFinished(p, path, context.Canceled)
 				return
 			}
+			// Applying a recovery edit to a locked view would silently fail.
+			// Leave the stored draft for a normal, editable open.
+			if location.readOnly && restored.found {
+				a.rejectUnsavedNavigation()
+				a.openFinished(p, path, context.Canceled)
+				return
+			}
 			defer a.openFinished(p, path, err)
 			if errors.Is(err, errNotText) && !p.standalone && !remote {
 				// A binary file opens in the hex viewer rather than not at all. The viewer reads
@@ -546,10 +559,7 @@ func (a *App) openFileAt(p *project, path string, line int) {
 		}
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: line}
+	p.docs.setLocation(path, documentLocation{line: line})
 	a.openFile(p, path)
 }
 
@@ -570,10 +580,7 @@ func (a *App) openFileInRightSplit(p *project, path string) {
 		a.selectViewer(p, v.id)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{group: anchor, rightSplit: true}
+	p.docs.setLocation(path, documentLocation{group: anchor, rightSplit: true})
 	a.openFile(p, path)
 }
 
@@ -600,6 +607,16 @@ func (a *App) openFileAtPositionInRightSplit(p *project, path string, line, colu
 	a.openFileAtPositionWithReadOnly(p, path, line, column, true, false)
 }
 
+// Coalesced opens share one file read. Keep the latest position without
+// dropping a read-only restriction imposed by an earlier request.
+func (s *documentSet) setLocation(path string, location documentLocation) {
+	if s.locations == nil {
+		s.locations = make(map[string]documentLocation)
+	}
+	location.readOnly = location.readOnly || s.locations[path].readOnly
+	s.locations[path] = location
+}
+
 // openFileAtPositionWithReadOnly opens path at a zero-based LSP line and UTF-16 column,
 // optionally splitting to the right and forcing read-only mode when required by Core policy.
 func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, column int, rightSplit, readOnly bool) {
@@ -607,16 +624,16 @@ func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, colu
 		return
 	}
 	path = filepath.Clean(path)
+	d := p.docs.byPath(path)
+	if d != nil && readOnly && !a.lockNavigationTarget(d) {
+		return
+	}
 	a.recordNavigationJump(p, path, line, column)
 	anchor := ""
 	if rightSplit {
 		anchor = activeEditorGroup(p)
 	}
-	if d := p.docs.byPath(path); d != nil {
-		if readOnly {
-			d.view.SetReadOnly(true)
-			a.updateDocCommentReadOnly(d)
-		}
+	if d != nil {
 		if rightSplit {
 			a.openExistingDocumentInRightSplit(p, d, anchor)
 			d.view.GoToNavigation(line, column, false)
@@ -625,17 +642,14 @@ func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, colu
 		a.selectDocumentAtPosition(p, d, path, line, column)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{
+	p.docs.setLocation(path, documentLocation{
 		line:       line + 1,
 		column:     column,
 		columnSet:  true,
 		group:      anchor,
 		rightSplit: rightSplit,
 		readOnly:   readOnly,
-	}
+	})
 	a.openFile(p, path)
 }
 
@@ -781,7 +795,8 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 			a.mirrorDocumentEdit(p, d, edit)
 		},
 	})
-	d.view.SetReadOnly(virtual || d.hostOutside || kind.readOnly)
+	d.navigationReadOnly = kind.readOnly
+	d.view.SetReadOnly(virtual || d.hostOutside || d.navigationReadOnly)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
 	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)

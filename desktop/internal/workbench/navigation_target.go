@@ -6,28 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 )
-
-func navigationTargetPlatform() string {
-	if runtime.GOOS == "windows" {
-		return "windows"
-	}
-	return "posix"
-}
-
-// navigationWorkspaceRoot returns the workspace root passed to Core's navigation target
-// classifier. Standalone windows have no workspace, so Core accepts any target file.
-func navigationWorkspaceRoot(p *project) string {
-	if p == nil || p.standalone {
-		return ""
-	}
-	return p.root
-}
 
 // resolveRealPath resolves symlinks for path off the window thread. For a target path that
 // does not yet exist on disk (no symlink along its missing suffix), it resolves the deepest
@@ -81,34 +65,71 @@ func resolveRealPath(path string) (string, error) {
 	}
 }
 
-func (a *App) classifyNavigationTargetWithRoot(ctx context.Context, kernel editorKernel, registry *syntax.Registry, workspaceRoot, resolvedWorkspaceRoot string, target core.PluginSemanticLocation, sourceLanguageID string) (core.NavigationTargetClassificationResult, error) {
-	if kernel == nil {
+// navigationWorkspace is a snapshot taken before the worker starts. Only a
+// local workspace resolves symlinks here. Remote documents use POSIX host paths
+// for classification and the host reader, which rejects links, for all I/O.
+type navigationWorkspace struct {
+	kernel         editorKernel
+	registry       *syntax.Registry
+	remote         *remoteDocuments
+	root, platform string
+}
+
+func (a *App) navigationWorkspace(p *project) navigationWorkspace {
+	kernel, _ := a.kernel.(editorKernel)
+	w := navigationWorkspace{kernel: kernel, registry: a.syntaxRegistry(), remote: a.remoteDocuments(p), platform: core.DocumentPathPlatform()}
+	if w.remote != nil {
+		w.root, w.platform = w.remote.binding.RemoteRoot(), "posix"
+	} else if !p.standalone {
+		w.root = p.root
+	}
+	return w
+}
+
+func (w navigationWorkspace) resolveRoot() (string, error) {
+	if w.remote != nil {
+		return "", nil
+	}
+	return resolveRealPath(w.root)
+}
+
+func (a *App) classifyNavigationTarget(ctx context.Context, w navigationWorkspace, resolvedRoot string, target core.PluginSemanticLocation, sourceLanguageID string) (core.NavigationTargetClassificationResult, error) {
+	if w.kernel == nil {
 		return core.NavigationTargetClassificationResult{}, errors.New("navigation target classifier unavailable")
 	}
-	cleanPath := filepath.Clean(target.FilePath)
-	resolvedPath, err := resolveRealPath(cleanPath)
+	if err := ctx.Err(); err != nil {
+		return core.NavigationTargetClassificationResult{}, err
+	}
+	local := filepath.Clean(target.FilePath)
+	req := core.NavigationTargetClassificationRequest{
+		Platform: w.platform, WorkspaceRoot: w.root, ResolvedWorkspaceRoot: resolvedRoot,
+		Path: local, SourceLanguageID: sourceLanguageID, IsReadOnly: target.IsReadOnly,
+	}
+	var err error
+	if w.remote == nil {
+		req.ResolvedPath, err = resolveRealPath(local)
+	} else {
+		req.Path, _, _, err = w.remote.target(local)
+	}
 	if err != nil {
 		return core.NavigationTargetClassificationResult{}, err
 	}
-	languageID, _, _ := a.resolvePathLanguage(ctx, registry, cleanPath)
-	resolvedLanguageID := languageID
-	if resolvedPath != cleanPath {
-		resolvedLanguageID = ""
-		if resolvedPath != "" {
-			resolvedLanguageID, _, _ = a.resolvePathLanguage(ctx, registry, resolvedPath)
-		}
+	req.LanguageID, _, _ = a.resolvePathLanguage(ctx, w.registry, local)
+	if req.ResolvedPath == local {
+		req.ResolvedLanguageID = req.LanguageID
+	} else if req.ResolvedPath != "" {
+		req.ResolvedLanguageID, _, _ = a.resolvePathLanguage(ctx, w.registry, req.ResolvedPath)
 	}
-	return kernel.ClassifyNavigationTarget(ctx, core.NavigationTargetClassificationRequest{
-		Platform:              navigationTargetPlatform(),
-		WorkspaceRoot:         workspaceRoot,
-		ResolvedWorkspaceRoot: resolvedWorkspaceRoot,
-		Path:                  cleanPath,
-		ResolvedPath:          resolvedPath,
-		SourceLanguageID:      sourceLanguageID,
-		LanguageID:            languageID,
-		ResolvedLanguageID:    resolvedLanguageID,
-		IsReadOnly:            target.IsReadOnly,
-	})
+	return w.kernel.ClassifyNavigationTarget(ctx, req)
+}
+
+// Core diagnostic messages may include a file name even on a local workspace.
+func navigationLogError(err error) error {
+	var coreErr *core.Error
+	if errors.As(err, &coreErr) {
+		return &core.Error{Command: coreErr.Command, Code: coreErr.Code, Message: "navigation request failed"}
+	}
+	return documentLogError(err)
 }
 
 // openNavigationTargetWith enforces Core's lsp.classifyNavigationTarget policy before opening
@@ -128,25 +149,45 @@ func (a *App) openNavigationTargetWith(target core.PluginSemanticLocation, sourc
 		a.openContentTargetWith(p, target.URI, line, col, rightSplit, anchor)
 		return
 	}
-	kernel, _ := a.kernel.(editorKernel)
-	registry := a.syntaxRegistry()
-	workspaceRoot := navigationWorkspaceRoot(p)
-	a.semantics.navGen++
-	gen := a.semantics.navGen
-	owner := p.ctx
-	a.background(p, kernelCallTimeout, func(ctx context.Context) func(*App) {
-		var resolvedWorkspaceRoot string
-		var resolveErr error
-		if workspaceRoot != "" {
-			resolvedWorkspaceRoot, resolveErr = resolveRealPath(workspaceRoot)
-		}
+	a.openPhysicalNavigationTarget(p, target, sourceLanguageID, rightSplit)
+}
+
+// A file link arrives with just its URI. Resolve it in the same worker as
+// classification, with one owner across both calls and virtual navigation.
+func (a *App) openPhysicalNavigationTarget(p *project, target core.PluginSemanticLocation, sourceLanguageID string, rightSplit bool) {
+	w := a.navigationWorkspace(p)
+	request := newContentOpenRequest(p, rightSplit, activeEditorGroup(p))
+	a.contentOpen = request
+	request.cancel = a.background(p, documentPathTimeout, func(ctx context.Context) func(*App) {
 		var result core.NavigationTargetClassificationResult
-		err := resolveErr
-		if err == nil {
-			result, err = a.classifyNavigationTargetWithRoot(ctx, kernel, registry, workspaceRoot, resolvedWorkspaceRoot, target, sourceLanguageID)
+		var err error
+		if target.FilePath == "" {
+			var paths []string
+			paths, err = a.documentPathsOn(ctx, []string{target.URI}, w.platform)
+			if err == nil && len(paths) > 0 && paths[0] != "" {
+				target.FilePath = paths[0]
+				if w.remote != nil {
+					var ok bool
+					target.FilePath, ok = remoteplaceholder.LocalPath(w.remote.binding.LocalRoot(), w.root, paths[0])
+					if !ok {
+						err = errRemoteOutsideFolder
+					}
+				}
+			}
+		}
+		if err == nil && target.FilePath != "" {
+			var resolvedRoot string
+			resolvedRoot, err = w.resolveRoot()
+			if err == nil {
+				result, err = a.classifyNavigationTarget(ctx, w, resolvedRoot, target, sourceLanguageID)
+			}
 		}
 		return func(a *App) {
-			if a.project != p || a.semantics.navGen != gen || owner.Err() != nil {
+			if a.contentOpen != request {
+				return
+			}
+			a.contentOpen = nil
+			if !request.current(a) {
 				return
 			}
 			if err != nil {
@@ -154,8 +195,13 @@ func (a *App) openNavigationTargetWith(target core.PluginSemanticLocation, sourc
 				if errors.Is(err, context.Canceled) {
 					return
 				}
-				a.operationFailed("lsp_navigation_target", err)
+				a.operationFailed("lsp_navigation_target", navigationLogError(err))
 				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.operationFailed"))
+				return
+			}
+			if target.FilePath == "" {
+				a.operationRejected("plugin_navigation", "target_unavailable")
+				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.targetUnavailable"))
 				return
 			}
 			if result.Classification == core.NavigationTargetRejected {
@@ -163,7 +209,37 @@ func (a *App) openNavigationTargetWith(target core.PluginSemanticLocation, sourc
 				a.notifyError(i18n.Shared(a.language(), "desktop.semantics.targetRejected"))
 				return
 			}
-			a.openFileAtPositionWithReadOnly(p, target.FilePath, line, col, rightSplit, result.IsReadOnly)
+			a.openFileAtPositionWithReadOnly(p, target.FilePath, target.Range.Start.Line, target.Range.Start.UTF16Column, rightSplit, result.IsReadOnly)
 		}
 	})
+}
+
+// lockNavigationTarget applies the same policy to an open editor and its
+// editable preview. Never strand unsaved work in a read-only document.
+func (a *App) lockNavigationTarget(d *document) bool {
+	if d.dirty() {
+		a.rejectUnsavedNavigation()
+		return false
+	}
+	if d.navigationReadOnly {
+		return true
+	}
+	d.navigationReadOnly = true
+	d.view.SetReadOnly(true)
+	// A working-copy Diff also mirrors edits into this document. Return
+	// it to the same read-only layout as a file without a writable editor.
+	p := a.project
+	for _, tab := range p.diffs.list {
+		if diffWritable(tab) && p.docs.byPath(tab.documentPath(p)) == d {
+			a.presentDiff(tab)
+		}
+	}
+	a.syncSourcePreviewReadOnly(d)
+	a.updateDocCommentReadOnly(d)
+	return true
+}
+
+func (a *App) rejectUnsavedNavigation() {
+	a.operationRejected("plugin_navigation", "target_unsaved")
+	a.notifyError(i18n.Shared(a.language(), "desktop.semantics.targetUnsaved"))
 }

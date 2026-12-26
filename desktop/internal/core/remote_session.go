@@ -771,7 +771,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // payload.
 // lsp.classifyNavigationTarget classifies physical jump targets purely from its payload.
 // lsp.documentPath decodes file URIs for the platform in the request. It needs neither
-// a live session nor filesystem access.
+// a live session nor filesystem access. lsp.references.query and lsp.references.lines
+// lay out locations and format supplied text without reading the files.
 // plugins.declarative.runPlan, plugins.declarative.discoverTests and plugins.declarative.testPlan
 // validate a manifest and expand run/test templates purely from their payloads without touching
 // the filesystem, workspace, or processes.
@@ -848,11 +849,13 @@ var payloadOnlyCommands = map[string]bool{
 	"keymap.workbenchActions":                 true,
 	"languages.matchFirstLine":                true,
 	"lsp.activationPolicy":                    true,
-	"lsp.classifyNavigationTarget":            true,
 	"lsp.builtinCompletions":                  true,
 	"lsp.builtinHover":                        true,
 	"lsp.builtinNavigation":                   true,
+	"lsp.classifyNavigationTarget":            true,
 	"lsp.documentPath":                        true,
+	"lsp.references.lines":                    true,
+	"lsp.references.query":                    true,
 	"markdown.outline":                        true,
 	"plugins.declarative.discoverTests":       true,
 	"plugins.declarative.runPlan":             true,

@@ -310,7 +310,6 @@ type pluginSemantics struct {
 	project    *project
 	documentID int
 	generation uint64
-	navGen     uint64
 	pending    []*semanticPending
 	// A result may reach the window before the submission acknowledgement.
 	// IDs keep those answers apart from requests for the same document and method.

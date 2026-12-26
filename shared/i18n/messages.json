@@ -16620,6 +16620,13 @@
       ]
     },
     {
+      "id": "desktop.semantics.targetUnsaved",
+      "description": "A read-only navigation request would prevent editing unsaved changes in the target file.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.settings.about",
       "description": "Desktop settings: About",
       "platforms": [

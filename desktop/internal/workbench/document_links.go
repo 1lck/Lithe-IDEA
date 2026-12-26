@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"net/url"
 	"runtime"
 	"strings"
@@ -254,30 +253,12 @@ func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 	}
 	switch strings.ToLower(target.Scheme) {
 	case "file":
-		p := a.project
-		if p == nil {
+		if a.project == nil || d == nil {
 			return
 		}
 		a.performed("editor.documentLink.open", surfaceButton)
-		sourceLanguageID := d.languageID
-		a.semantics.navGen++
-		gen := a.semantics.navGen
-		a.background(p, documentPathTimeout, func(ctx context.Context) func(*App) {
-			paths, err := a.documentPaths(ctx, []string{link.Target})
-			return func(a *App) {
-				if a.semantics.navGen != gen {
-					return
-				}
-				if err != nil {
-					a.backgroundFailed("document_link_open", err)
-					return
-				}
-				if len(paths) == 0 || paths[0] == "" {
-					return
-				}
-				a.openNavigationTargetWith(core.PluginSemanticLocation{URI: link.Target, FilePath: paths[0]}, sourceLanguageID, false)
-			}
-		})
+		a.closePluginSemantics()
+		a.openPhysicalNavigationTarget(a.project, core.PluginSemanticLocation{URI: link.Target}, d.languageID, false)
 	case "http", "https", "mailto":
 		a.performed("editor.documentLink.open", surfaceButton)
 		if err := app.OpenURL(link.Target); err != nil {

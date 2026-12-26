@@ -1409,6 +1409,7 @@
     "desktop.semantics.renameTitle": "重命名符号",
     "desktop.semantics.targetRejected": "工作区外只能打开当前语言的源码文件。",
     "desktop.semantics.targetUnavailable": "目标不是本地文件，暂时无法打开。",
+    "desktop.semantics.targetUnsaved": "目标文件有未保存的修改。请先保存，再以只读方式打开。",
     "desktop.settings.about": "关于",
     "desktop.settings.about.tagline": "轻量、通用、跨平台的插件化 IDE，按需灵活配置",
     "desktop.settings.about.copy": "复制",

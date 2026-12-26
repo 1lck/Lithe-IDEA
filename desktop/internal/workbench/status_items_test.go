@@ -157,4 +157,19 @@ func TestToggleReadOnlySyncsEditableSourcePreview(t *testing.T) {
 	if got := d.view.TextSnapshot().String(); got != "// zero\nYone\n" {
 		t.Fatalf("typing in unlocked preview = %q, want %q", got, "// zero\nYone\n")
 	}
+
+	// The same lock applies when a language server classifies a clean document
+	// while its editable preview is still bound.
+	h.saveAndWait(t, p, d)
+	if d.dirty() || preview.view == nil || preview.doc != d {
+		t.Fatal("saving did not preserve the editable preview")
+	}
+	h.app.openFileAtPositionWithReadOnly(p, path, 0, 0, false, true)
+	if !d.view.ReadOnly() || !preview.view.ReadOnly() {
+		t.Fatalf("navigation readOnly = doc:%v preview:%v, want true/true", d.view.ReadOnly(), preview.view.ReadOnly())
+	}
+	h.app.toggleReadOnly(d)
+	if !d.view.ReadOnly() || !preview.view.ReadOnly() {
+		t.Fatal("the status toggle unlocked a target the language server marked read-only")
+	}
 }

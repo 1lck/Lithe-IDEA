@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/draftstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -442,7 +443,7 @@ func TestNavigationTargetDropsSupersededClassification(t *testing.T) {
 	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(secondPath) != nil })
 	closeRelease.Do(func() { close(releaseFirst) })
 	f.h.settle()
-	if f.p.docs.byPath(firstPath) != nil {
+	if f.p.docs.byPath(firstPath) != nil || f.p.docs.opening[firstPath] {
 		t.Fatalf("superseded first target %q opened after second target", firstPath)
 	}
 }
@@ -472,5 +473,168 @@ func TestResolveRealPathHandlesMissingChildAndDanglingSymlink(t *testing.T) {
 	}
 	if got, err := resolveRealPath(dangling); err == nil {
 		t.Fatalf("resolveRealPath(dangling) = %q, nil; want error", got)
+	}
+}
+
+func TestNavigationTargetRemoteUsesHostForLinksAndReferenceLines(t *testing.T) {
+	h, host, _, logger := remoteWorkspaceHarness(t)
+	host.put(remoteTestReadme, "source\n")
+	const name = "Target #1.java"
+	host.put(remoteTestHome+"/project/"+name, "class Target {}\n")
+	p := h.openRemoteTestProject(t)
+	source := h.openRemoteFile(t, p, "README.md")
+	if source == nil {
+		t.Fatal("remote source did not open")
+	}
+	local := filepath.Join(p.root, name)
+	target := locationAt(local, 0, 6)
+	h.app.showReferences(p, []core.PluginSemanticLocation{target}, referenceQuery{documentID: source.id}, "Target")
+	s := &h.app.editor.refs
+	h.await("remote reference text and preview", func() bool { return s.linesLoaded && s.preview.view != nil })
+	if len(s.lines) != 1 || s.lines[0].Text != "class Target {}" || s.preview.path != local {
+		t.Fatalf("remote reference lines = %+v, preview = %q", s.lines, s.preview.path)
+	}
+	h.app.openDocumentLink(source, pluginservice.EditorLink{Target: "file:///home/dev/project/Target%20%231.java"})
+	h.await("host file URI mapped to the remote workspace", func() bool { return p.docs.byPath(local) != nil })
+	if got := p.docs.byPath(local).view.TextSnapshot().String(); got != "class Target {}\n" {
+		t.Fatalf("remote text = %q", got)
+	}
+	if _, err := os.Lstat(local); err == nil {
+		t.Fatalf("the remote placeholder should have no local file, got %v", err)
+	}
+	if event := loggedAny(t, logger, remoteTestHome, name); event != "" {
+		t.Fatalf("remote navigation log exposed a path: %s", event)
+	}
+}
+
+func TestNavigationTargetReadOnlyPreservesDirtyDocument(t *testing.T) {
+	logger := &navEventLog{}
+	f := newSemanticFixtureWithLogs(t, logger)
+	typeAtCaret(t, f.d, "edited ")
+	before := f.d.view.TextSnapshot()
+	row, col := f.d.view.CaretUTF16()
+	target := locationAt(f.d.path, 0, 0)
+	target.IsReadOnly = true
+	f.h.app.openNavigationTargetWith(target, f.d.languageID, false)
+	f.h.await("read-only jump refused without locking unsaved work", func() bool {
+		return logger.hasRejection("plugin_navigation", "target_unsaved") || f.d.view.ReadOnly()
+	})
+	if !logger.hasRejection("plugin_navigation", "target_unsaved") || f.d.view.ReadOnly() || !f.d.dirty() || !before.Same(f.d.view.TextSnapshot()) {
+		t.Fatalf("dirty document after jump: dirty=%v readOnly=%v", f.d.dirty(), f.d.view.ReadOnly())
+	}
+	if line, column := f.d.view.CaretUTF16(); line != row || column != col {
+		t.Fatalf("refused jump moved the caret to %d:%d", line, column)
+	}
+}
+
+func TestNavigationTargetLogsNoFileName(t *testing.T) {
+	const privateName = "PrivateNavigationTarget.java"
+	logger := &treeRecordingLog{}
+	base := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := &navClassifyKernel{
+		semanticTestKernel: base,
+		classifyFn: func(_ context.Context, req core.NavigationTargetClassificationRequest) (core.NavigationTargetClassificationResult, error) {
+			return core.NavigationTargetClassificationResult{}, &os.PathError{Op: "lstat", Path: req.Path, Err: os.ErrPermission}
+		},
+	}
+	h := newHarnessWithOptions(t, Options{Kernel: kernel, Store: navTestStore(t), Logs: logger, Languages: []string{"zh-Hans"}})
+	f := openSemanticFixture(t, h, base)
+	target := locationAt(filepath.Join(f.p.root, privateName), 0, 0)
+	h.app.openNavigationTargetWith(target, f.d.languageID, false)
+	h.await("failed jump", func() bool { return countFailures(logger, "lsp_navigation_target") == 1 })
+	h.app.showReferences(f.p, []core.PluginSemanticLocation{target}, referenceQuery{documentID: f.d.id}, "Target")
+	h.await("failed reference classification", func() bool { return h.app.editor.refs.linesLoaded })
+	if failures := countFailures(logger, "lsp_navigation_target"); failures != 2 {
+		t.Fatalf("navigation failures = %d, want one foreground and one background", failures)
+	}
+	if event := loggedAny(t, logger, privateName); event != "" {
+		t.Fatalf("navigation log exposed a filename: %s", event)
+	}
+}
+
+func TestNavigationTargetIgnoresAnswerAfterCaretMoved(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.d.view.GoToNavigation(0, 0, false)
+	f.h.app.openNavigationTargetWith(locationAt(f.d.path, 0, 1), f.d.languageID, false)
+	// A queued result cannot run before the next drain of the window's work queue.
+	f.d.view.GoToNavigation(0, 2, false)
+	f.h.settle()
+	if row, col := f.d.view.CaretUTF16(); row != 0 || col != 2 {
+		t.Fatalf("stale jump moved caret to %d:%d", row, col)
+	}
+}
+
+func TestNavigationTargetVirtualRequestSupersedesFile(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.d.view.GoToNavigation(0, 0, false)
+	f.h.app.openNavigationTargetWith(locationAt(f.d.path, 0, 1), f.d.languageID, false)
+	// A newer virtual-document request must win even if its provider has gone away.
+	f.h.app.openNavigationTargetWith(core.PluginSemanticLocation{URI: "example-virtual:source"}, f.d.languageID, false)
+	f.h.settle()
+	if row, col := f.d.view.CaretUTF16(); row != 0 || col != 0 {
+		t.Fatalf("superseded file jump moved caret to %d:%d", row, col)
+	}
+}
+
+func TestNavigationTargetReadOnlyDuringTablessOpen(t *testing.T) {
+	f := newSemanticFixture(t)
+	path := filepath.Join(f.p.root, "Preview.java")
+	if err := os.WriteFile(path, []byte("class Preview {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Queue both requests before the UI can install the tabless document.
+	f.h.app.openTablessDocument(f.p, path)
+	f.h.app.openFileAtPositionWithReadOnly(f.p, path, 0, 1, false, true)
+	f.h.app.openFileAtPositionWithReadOnly(f.p, path, 0, 2, false, false)
+	f.h.await("preview upgraded to a tab", func() bool {
+		d := f.p.docs.byPath(path)
+		return d != nil && !d.tabless
+	})
+	d := f.p.docs.byPath(path)
+	if line, col := d.view.CaretUTF16(); line != 0 || col != 2 || !d.view.ReadOnly() {
+		t.Fatalf("upgraded tab at %d:%d readOnly=%v", line, col, d.view.ReadOnly())
+	}
+}
+
+func TestNavigationTargetReadOnlyPreservesRecoveryDraft(t *testing.T) {
+	logger := &navEventLog{}
+	f := newSemanticFixtureWithLogs(t, logger)
+	path := filepath.Join(f.p.root, "Draft.java")
+	data := []byte("class Draft {}\n")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const draft = "class Draft { int pending; }\n"
+	if err := f.h.app.recovery.store.Save(draftstore.Entry{Root: f.p.root, Path: path, Name: filepath.Base(path), BaseHash: draftstore.Hash(data), Text: draft}); err != nil {
+		t.Fatal(err)
+	}
+	f.h.app.openFileAtPositionWithReadOnly(f.p, path, 0, 0, false, true)
+	f.h.await("read-only jump finished", func() bool { return !f.p.docs.opening[path] })
+	if !logger.hasRejection("plugin_navigation", "target_unsaved") || f.p.docs.byPath(path) != nil {
+		t.Fatal("read-only jump should leave a pending recovery draft alone")
+	}
+	f.h.app.openFile(f.p, path)
+	f.h.await("manual open restores the draft", func() bool { return f.p.docs.byPath(path) != nil })
+	d := f.p.docs.byPath(path)
+	if !d.dirty() || d.view.ReadOnly() || d.view.TextSnapshot().String() != draft {
+		t.Fatalf("recovered draft: dirty=%v readOnly=%v text=%q", d.dirty(), d.view.ReadOnly(), d.view.TextSnapshot().String())
+	}
+}
+
+func TestNavigationTargetLocksWorkingCopyDiff(t *testing.T) {
+	h, p := newEditableDiffProject(t)
+	tab := openDiffTab(t, h, p, "long.txt")
+	h.await("working copy in the diff", func() bool {
+		d := h.app.diffDocument(tab)
+		return !tab.loading && d != nil && d.tabless && tab.after != nil && !tab.after.view.ReadOnly()
+	})
+	d := h.app.diffDocument(tab)
+	h.app.openFileAtPositionWithReadOnly(p, d.path, 0, 0, false, true)
+	if d.tabless || !d.view.ReadOnly() || !tab.after.view.ReadOnly() {
+		t.Fatal("read-only navigation left the working-copy diff editable")
+	}
+	h.app.presentDiff(tab)
+	if !tab.after.view.ReadOnly() {
+		t.Fatal("laying out the diff again lifted the navigation restriction")
 	}
 }
