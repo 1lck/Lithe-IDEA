@@ -58,6 +58,56 @@ func TestGitFetchAndPull(t *testing.T) {
 	}
 }
 
+func TestGitTrackingOverviewMatchesCoreFixture(t *testing.T) {
+	data, err := os.ReadFile(contractfixture.CoreFixture("git/tracking-overview-v1.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Fetch   string
+			Missing GitTrackedBranch
+		}
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("empty tracking overview fixture")
+	}
+	for _, tc := range fixture.Cases {
+		want := tc.Missing
+		t.Run(want.UpstreamRef, func(t *testing.T) {
+			_, mine, _ := remoteWithClones(t)
+			runGit(t, mine, "update-ref", "-d", "refs/remotes/origin/main")
+			runGit(t, mine, "config", "remote.origin.fetch", tc.Fetch)
+			client, ctx := NewClient(), testContext(t)
+			tracking, err := client.GitTrackingOverview(ctx, mine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tracking.Branches) != 1 || !tracking.Branches[0].Current {
+				t.Fatalf("expected one current branch, got %+v", tracking.Branches)
+			}
+			got := tracking.Branches[0]
+			if got.State != want.State || got.Upstream != want.Upstream || got.UpstreamRef == "" || got.UpstreamRef != want.UpstreamRef ||
+				got.UpstreamRemote != want.UpstreamRemote || got.UpstreamSourceRef != want.UpstreamSourceRef {
+				t.Fatalf("missing tracking ref: got %+v, want %+v", got, want)
+			}
+			if err := client.GitFetch(ctx, mine, nil); err != nil {
+				t.Fatal(err)
+			}
+			pre, err := client.GitPullPreflight(ctx, mine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pre.UpdateTarget.Upstream != got.UpstreamRef {
+				t.Fatalf("restored %q, want %q", pre.UpdateTarget.Upstream, got.UpstreamRef)
+			}
+		})
+	}
+}
+
 func TestGitPullReviewedBindsPreflight(t *testing.T) {
 	_, mine, other := remoteWithClones(t)
 	client := NewClient()

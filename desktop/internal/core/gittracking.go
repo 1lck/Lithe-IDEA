@@ -13,6 +13,9 @@ type GitTrackedBranch struct {
 	UpstreamBranch string `json:"upstreamBranch"`
 	// Preserve the exact source ref that Git resolved. Short names can collide.
 	UpstreamSourceRef string `json:"upstreamSourceRef"`
+	// UpstreamRef is the full local destination of the source ref,
+	// even before Fetch restores a missing tracking ref.
+	UpstreamRef string `json:"upstreamRef"`
 	// Upstream is the display name, such as origin/main.
 	Upstream string `json:"upstream"`
 	Ahead    int    `json:"ahead"`

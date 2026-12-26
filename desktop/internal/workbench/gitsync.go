@@ -592,10 +592,12 @@ func (a *App) prepareCurrentBranchUpdate(p *project, update branchUpdateQuestion
 			return nil, err
 		}
 		stale := func(a *App) { a.reportUpdatePlanBlocked(operation, branch, core.GitUpdatePlanBlockerStateChanged) }
-		// Tracking can change during a fetch. Even distinct remotes can
-		// write the same tracking ref. Never use a different source's
-		// cached tip. A pruned upstream still follows Core's no-upstream path.
-		if pre.Upstream != "" && (pre.UpdateTarget.UpstreamRemote != fetched.UpstreamRemote ||
+		// Bind both ends of the fetch mapping. Different sources can
+		// feed one ref, and even identically named upstreams can resolve
+		// to different full refs. Leave a pruned upstream to Core.
+		if pre.Upstream != "" && (fetched.UpstreamRef == "" ||
+			pre.UpdateTarget.Upstream != fetched.UpstreamRef ||
+			pre.UpdateTarget.UpstreamRemote != fetched.UpstreamRemote ||
 			pre.UpdateTarget.UpstreamSourceRef != fetched.UpstreamSourceRef) {
 			return stale, nil
 		}

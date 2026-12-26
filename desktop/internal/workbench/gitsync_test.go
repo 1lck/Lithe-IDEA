@@ -389,6 +389,19 @@ func TestLogUpdateBranchBlockers(t *testing.T) {
 			t.Fatalf("missing upstream was not reported and logged, notice %q", h.app.notice)
 		}
 	})
+	t.Run("upstream pruned by fetch", func(t *testing.T) {
+		dir, other := syncRepositories(t)
+		gitRun(t, other, "push", "origin", "HEAD:obsolete")
+		gitRun(t, dir, "fetch", "origin")
+		gitRun(t, dir, "branch", "-u", "origin/obsolete")
+		gitRun(t, other, "push", "origin", "--delete", "obsolete")
+		h, p, log := openGitLogHarnessWithKernel(t, gitKernel{core.NewClient()}, dir)
+		before := gitRun(t, dir, "rev-parse", "HEAD")
+		h.updateLogBranch(p)
+		if got := gitRun(t, dir, "rev-parse", "HEAD"); got != before || !log.hasRejected("git_update_branch", "no_upstream") {
+			t.Fatalf("pruned upstream: got %s, want %s, notice %q", got, before, h.app.notice)
+		}
+	})
 	t.Run("unrelated tracked changes", func(t *testing.T) {
 		dir, other := syncRepositories(t)
 		publishCommit(t, other, "remote.txt")
@@ -664,7 +677,10 @@ func TestLogUpdateBranchRejectsMalformedPlan(t *testing.T) {
 // The selected branch need not change when a user redirects its upstream.
 // Do not integrate another remote's cached commit after fetching the first.
 func TestLogUpdateBranchRejectsRedirectedFetch(t *testing.T) {
-	for _, mode := range []string{"another remote", "same tracking ref", "same display name", "local source", "new upstream"} {
+	for _, mode := range []string{
+		"another remote", "same tracking ref", "different fetch destination", "same destination display name",
+		"restored destination with same display name", "same display name", "local source", "new upstream",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			dir, other := syncRepositories(t)
 			before := gitRun(t, dir, "rev-parse", "HEAD")
@@ -687,6 +703,8 @@ func TestLogUpdateBranchRejectsRedirectedFetch(t *testing.T) {
 			}
 			commitFile(t, other, "unfetched.txt", "latest")
 			switch mode {
+			case "restored destination with same display name":
+				gitRun(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
 			case "local source":
 				gitRun(t, dir, "branch", "source")
 				gitRun(t, dir, "branch", "-u", "source")
@@ -697,10 +715,21 @@ func TestLogUpdateBranchRejectsRedirectedFetch(t *testing.T) {
 			h, p, log := openGitLogHarnessWithKernel(t, k, dir)
 			h.app.updateCurrentBranch(p, surfaceButton)
 			k.beforePreflight.AwaitStarted(t, "preflight after fetch")
-			if mode == "same display name" {
+			switch mode {
+			case "different fetch destination":
+				// Keep the remote and source unchanged, but redirect the
+				// tracking ref to an unrelated cached commit after Fetch.
+				gitRun(t, dir, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/mirror/*")
+			case "same destination display name", "restored destination with same display name":
+				// Both mappings display as origin/main. Only the full
+				// destination distinguishes the new tag from the fetched ref.
+				gitRun(t, dir, "config", "remote.origin.fetch", "+refs/heads/*:refs/tags/origin/*")
+				gitRun(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+				gitRun(t, dir, "update-ref", "refs/tags/origin/main", "refs/remotes/mirror/main")
+			case "same display name":
 				gitRun(t, dir, "config", "remote.origin.fetch", "+refs/tags/release:refs/remotes/origin/main")
 				gitRun(t, dir, "config", "branch.main.merge", "refs/tags/release")
-			} else {
+			default:
 				gitRun(t, dir, "config", "branch.main.remote", "mirror")
 				gitRun(t, dir, "config", "branch.main.merge", "refs/heads/main")
 			}
@@ -710,6 +739,18 @@ func TestLogUpdateBranchRejectsRedirectedFetch(t *testing.T) {
 				t.Fatalf("integrated an unreviewed upstream: got %s, want %s, pulls %v, notice %q", got, before, k.pulls, h.app.notice)
 			}
 		})
+	}
+}
+
+func TestLogUpdateBranchUsesCustomFetchDestination(t *testing.T) {
+	dir, other := syncRepositories(t)
+	gitRun(t, dir, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/team/review")
+	gitRun(t, dir, "fetch", "origin")
+	publishCommit(t, other, "incoming.txt")
+	h, p := openGitLogFixture(t, dir)
+	h.updateLogBranch(p)
+	if got, want := gitRun(t, dir, "rev-parse", "HEAD"), gitRun(t, other, "rev-parse", "HEAD"); got != want {
+		t.Fatalf("custom tracking destination: got %s, want %s, notice %q", got, want, h.app.notice)
 	}
 }
 
