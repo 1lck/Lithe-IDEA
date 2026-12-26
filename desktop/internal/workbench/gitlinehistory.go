@@ -401,17 +401,24 @@ func (a *App) revealDiffLine(t *diffTab, line int) {
 // applyDiffReveal selects the difference whose after side holds the pending reveal line, the first
 // one after it when the line is unchanged, and scrolls to it.
 func (a *App) applyDiffReveal(t *diffTab) {
-	if t.revealLine <= 0 || t.layout == nil || t.after == nil {
+	l := t.editorLayout()
+	if t.revealLine <= 0 || l == nil || t.after == nil {
 		return
 	}
 	line := t.revealLine - 1
 	pick := -1
-	for i, f := range t.layout.fragments {
-		if line >= f.after.start && line < f.after.end {
+	for i, f := range l.fragments {
+		// Callers give a line in the file, even before its editable document
+		// arrives. Fold placeholders and unified deletions are not file lines.
+		span := f.after
+		if l.after.documentLines == 0 {
+			span = l.documentSpan(span)
+		}
+		if line >= span.start && line < span.end {
 			pick = i
 			break
 		}
-		if f.after.start > line && pick < 0 {
+		if span.start > line && pick < 0 {
 			pick = i
 		}
 	}
@@ -419,6 +426,6 @@ func (a *App) applyDiffReveal(t *diffTab) {
 	if pick < 0 {
 		return
 	}
-	t.current = pick
+	t.current, t.revealed = pick, true
 	t.scrollToCurrent()
 }

@@ -414,7 +414,13 @@ func (a *App) editDocumentFrom(p *project, d *document, from *editorview.View, e
 // and the report each view makes of the mirrored edit is not mirrored back.
 func (a *App) mirrorDocumentEdit(p *project, d *document, edit editorview.Edit) {
 	for _, t := range p.diffs.list {
-		if t.after == nil || t.after.view == p.diffs.origin || !diffWritable(t) || t.documentPath(p) != d.path {
+		if t.after == nil || !diffWritable(t) || t.documentPath(p) != d.path {
+			continue
+		}
+		if t.workingLayout != nil || t.editedLayout != nil {
+			t.syncWorkingLayout(d)
+		}
+		if t.after.view == p.diffs.origin {
 			continue
 		}
 		p.diffs.mirroring++
