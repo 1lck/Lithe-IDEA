@@ -75,7 +75,6 @@ func (w *previewWindow) leadSourceFromPreview() {
 	x, _ := w.sourceView.ScrollOffset()
 	w.sourceView.SetScrollOffset(x, y)
 	w.lastSourceScroll = y
-	w.syncLed = true
 }
 
 // followSourceScroll moves the preview to match the split source pane's top line when sync
@@ -85,11 +84,6 @@ func (w *previewWindow) followSourceScroll() {
 		return
 	}
 	_, scroll := w.sourceView.ScrollOffset()
-	if w.syncLed {
-		w.syncLed = false
-		w.lastSourceScroll = scroll
-		return
-	}
 	if scroll == w.lastSourceScroll {
 		return
 	}
@@ -146,7 +140,7 @@ func (w *previewWindow) sourceGutterWidth(canvas *gfx.Canvas, look windowLook) f
 	maxLine := max(w.fileLine(max(len(w.lineStarts)-1, 0))+1, 1)
 	digits := strconv.Itoa(maxLine)
 	fontSize := max(look.Theme.Metrics.FontSizeS, 11)
-	cell, _ := canvas.MonoCellSize(fontSize, "")
+	cell, _ := canvas.MonoCellSize(fontSize, gfx.MonoSystem)
 	return max(float32(len(digits))*cell+16, sourceGutterMinWidth)
 }
 
@@ -165,7 +159,7 @@ func (w *previewWindow) paintSourceLineGutter(dc *ui.DrawContext, look windowLoo
 	dc.Canvas.Fill(gfx.Rect{X: dividerX, Y: dc.Rect.Y, Width: 1, Height: dc.Rect.Height}, look.Colors.Line)
 
 	fontSize := max(look.Theme.Metrics.FontSizeS, 11)
-	cell, _ := dc.Canvas.MonoCellSize(fontSize, "")
+	cell, _ := dc.Canvas.MonoCellSize(fontSize, gfx.MonoSystem)
 	style := gfx.TextStyle{
 		Size:   fontSize,
 		Weight: gfx.WeightRegular,

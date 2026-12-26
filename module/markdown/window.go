@@ -109,7 +109,6 @@ type previewWindow struct {
 	sourceViewVersion uint64
 	sourceViewPath    string
 	lastSourceScroll  float32
-	syncLed           bool
 
 	contents     ui.ListState
 	contentsOpen bool

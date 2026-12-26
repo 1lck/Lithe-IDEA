@@ -155,13 +155,13 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			"value": cur.RememberFileMode,
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingSyncScroll,
 			"label": tr(lang, "settings.syncScroll"),
 			"value": !cur.DisableSyncScroll,
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingSourceLineNums,
 			"label": tr(lang, "settings.sourceLineNumbers"),
 			"value": cur.ShowSourceLineNumbers,
