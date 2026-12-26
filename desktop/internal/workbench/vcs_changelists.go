@@ -158,6 +158,11 @@ func (a *App) nextVcsChangeListJob(p *project, t vcsTarget) {
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		files := vcsChangeListFiles(root, statusChanges)
 		answer, err := reduceStoredChangeListsAt(ctx, s, spec, kernel, files, job)
+		// A commit acts on this projection. If Core made no edits, there was
+		// no compare-and-save to catch another window moving a checked file.
+		if err == nil && job.action == nil && job.then != nil {
+			err = checkStoredChangeLists(s, spec, answer.state)
+		}
 		return func(a *App) {
 			l.running = false
 			if !p.stillShows(t) {

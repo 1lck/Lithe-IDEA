@@ -295,14 +295,21 @@ func saveChangeLists(ctx context.Context, s *store.Store, spec changeListStoreSp
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
+	if err := checkStoredChangeLists(s, spec, previous); err != nil {
+		return err
+	}
+	return s.Save(spec.file, storedChangeLists{Version: changeListsVersion, Vcs: spec.vcs, Root: spec.root, State: next})
+}
+
+func checkStoredChangeLists(s *store.Store, spec changeListStoreSpec, expected core.ChangeListState) error {
 	current, err := loadChangeListsAt(s, spec)
 	if err != nil {
 		return err
 	}
-	if !sameChangeLists(current, previous) {
+	if !sameChangeLists(current, expected) {
 		return errChangeListsMoved
 	}
-	return s.Save(spec.file, storedChangeLists{Version: changeListsVersion, Vcs: spec.vcs, Root: spec.root, State: next})
+	return nil
 }
 
 // setGit shows a status the project read and works out again where its changes belong.

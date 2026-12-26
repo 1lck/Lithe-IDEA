@@ -632,21 +632,21 @@ func TestVcsChangeListsCommitAnywayRechecksScope(t *testing.T) {
 	}
 }
 
-func TestVcsChangeListsCommitStopsWhenDetectionDropsRoot(t *testing.T) {
+// Hold rememberRenames after the last stored assignment read, before Core
+// returns the projection that would authorize check-in.
+func holdVcsCommitProjection(t *testing.T, draft string) (*harness, vcsTarget, *blockingGate, string) {
+	t.Helper()
 	gate := newBlockingGate(t)
 	h := newVcsDisabledHarness(t, &vcsChangeListGateKernel{testKernel: &testKernel{Client: core.NewClient()}, project: gate}, []string{"en-US"}, nil)
-	defer gate.Release()
+	t.Cleanup(gate.Release)
 	p, view, state := openVcsDisabledTarget(t, h)
 	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
 	if !ok {
 		t.Fatal("missing active VCS target")
 	}
 	h.await("initial projection", func() bool { return h.app.vcsListsReady(state) })
-	createVcsChangeListViaUI(t, h, state, "Other")
+	otherID := createVcsChangeListViaUI(t, h, state, "Other")
 
-	// Hold the final assignment read while a new detection drops the only
-	// working copy. There is no replacement root to trigger selectRoot.
-	const draft = "Keep this draft"
 	h.app.post(func(a *App) {
 		a.settings.SkipCommitMessageChecks = true
 		view.message.SetText(draft)
@@ -654,6 +654,42 @@ func TestVcsChangeListsCommitStopsWhenDetectionDropsRoot(t *testing.T) {
 	})
 	h.await("final assignment read", func() bool { return state.lists.running })
 	gate.AwaitStarted(t, "commit projection")
+	return h, target, gate, otherID
+}
+
+func TestVcsChangeListsCommitRechecksMoveDuringFinalProjection(t *testing.T) {
+	const draft = "Keep my changes"
+	h, target, gate, otherID := holdVcsCommitProjection(t, draft)
+
+	// Another window moves a checked file while Core is placing the old lists.
+	// There is no status refresh or change in working copy detection.
+	other := store.At(h.store.Dir())
+	spec := vcsChangeListStore(target.window.Vcs, vcsChangeListRoot(h.app.project, target))
+	stored, err := loadChangeListsAt(other, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored.Assignments[spec.root] = map[string]string{"src/main.txt": otherID}
+	if err := other.Save(spec.file, storedChangeLists{Version: changeListsVersion, Vcs: spec.vcs, Root: spec.root, State: stored}); err != nil {
+		t.Fatal(err)
+	}
+
+	gate.Release()
+	h.settleChain()
+	if _, err := os.Stat(filepath.Join(target.root.Path, ".fakevcs", "checkin.json")); !errors.Is(err, os.ErrNotExist) || target.view.message.Text() != draft {
+		t.Fatalf("stale projection submitted a moved file or lost the draft: checkin=%v draft=%q", err, target.view.message.Text())
+	}
+	if !h.app.vcsListsReady(target.state) || target.state.lists.members["src/main.txt"] != otherID {
+		t.Fatalf("did not reload the moved file: members=%v", target.state.lists.members)
+	}
+}
+
+func TestVcsChangeListsCommitStopsWhenDetectionDropsRoot(t *testing.T) {
+	const draft = "Keep this draft"
+	h, target, gate, _ := holdVcsCommitProjection(t, draft)
+	p, view, state := h.app.project, target.view, target.state
+	// A new detection drops the only working copy. There is no replacement
+	// root to trigger selectRoot.
 	marker := filepath.Join(target.root.Path, ".fakevcs")
 	if err := os.Rename(marker, marker+".hidden"); err != nil {
 		t.Fatal(err)
