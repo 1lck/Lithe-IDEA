@@ -78,12 +78,12 @@ export const scenarios = {
       'MarkdownOutline/500', 'MarkdownEditPlan', 'ClassifyNavigationTarget', 'HoverDoc', 'MergeCompletions/4000']),
     ...cases('SettingsPagePaint', ['general', 'editor', 'fonts', 'keymap', 'plugins']),
     'BenchmarkSettingsInstalledIconReopen',
-    ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     ...cases('PluginNativeView', ['Open', 'Paint', 'Scroll', 'Key'], ['inside', 'process'], ['2000rows']),
     ...cases('PluginNativeControls', ['Tree', 'Table'], ['inside', 'process']),
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],
+  agentManager: cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
   terminal: [
     ...['PlainText', 'ColoredText', 'CJKText', 'Scrollback', 'ScrollbackWide', 'FullScreenRedraw', 'FullScreenRedrawStamped']
       .map(op => `BenchmarkWrite${op}`),

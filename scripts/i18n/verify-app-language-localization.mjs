@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Desktop interface text must come from shared/i18n. Every literal i18n.Shared/SharedFormat
-// lookup across desktop/*.go must name a key declared for desktop with matching parameters,
+// Desktop interface text must come from shared/i18n, and so must the text of the Agent Manager
+// module's windows. Every literal i18n.Shared/SharedFormat lookup across them must name a key declared for desktop with matching parameters,
 // i18n catalog files must not contain handwritten text, and UI packages must not render
 // unlocalized text literals directly or via indirect variables.
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -100,10 +100,12 @@ export async function verifyLocalization(root = fileURLToPath(new URL("../..", i
   );
 
   const internalRoot = join(desktopRoot, "internal");
+  const moduleRoot = join(root, "module/agent-manager/internal");
   const i18nDir = join(internalRoot, "i18n");
   const settingsDir = join(internalRoot, "settingswindow");
 
-  for (const file of collectGoFiles(desktopRoot)) {
+  const files = [desktopRoot, moduleRoot].flatMap((dir) => (existsSync(dir) ? collectGoFiles(dir) : []));
+  for (const file of files) {
     filesScanned++;
     const relFile = relative(root, file).split(sep).join("/");
     const text = readFileSync(file, "utf8");
@@ -111,11 +113,8 @@ export async function verifyLocalization(root = fileURLToPath(new URL("../..", i
     const isI18nRuntime = file === join(i18nDir, "i18n.go");
     const inSettingsWindow = file.startsWith(`${settingsDir}${sep}`);
 
-    let inUIPackage = false;
-    if (file.startsWith(`${internalRoot}${sep}`)) {
-      const pkg = relative(internalRoot, file).split(sep)[0];
-      inUIPackage = UI_PACKAGES.has(pkg);
-    }
+    const packages = [internalRoot, moduleRoot].find((dir) => file.startsWith(`${dir}${sep}`));
+    const inUIPackage = packages !== undefined && UI_PACKAGES.has(relative(packages, file).split(sep)[0]);
 
     const analysis = analyzeGoLocalization(text, {
       inCatalog,

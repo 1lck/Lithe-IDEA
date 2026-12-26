@@ -30,12 +30,12 @@
 
 ### 桌面端决定什么时候关、怎么接回
 
-全部放在 `desktop/internal/agentchat/agents_rest.go`，对话用 `rest` 字段记录休息的阶段。
+全部放在 `module/agent-manager/internal/agentchat/agents_rest.go`，对话用 `rest` 字段记录休息的阶段。
 
 - **不加定时器。** 检查跟着已有的事件读取进行，只要还有 CLI 在运行，它每隔几秒就会返回一次。全部对话都休息后，事件读取自己停止。
 - **休息时看起来和运行时一样。** 设置、用量、计划沿用 CLI 最后一次报告的值，直到新的 CLI 报告自己的值。
 - **打字就开始接回。** 用户通常打完一句话时 CLI 已经就绪。打字触发的启动失败时不弹提示；按发送会再试一次，再失败才说明原因。
-- **先恢复设置，再发送。** 设置逐项恢复，每项都等 CLI 报告后再比较，因为换模型会改变可选的推理强度。有设置没恢复时不自动发送，改为提示用户检查。规则在 `desktop/internal/agents/settings_restore.go`。
+- **先恢复设置，再发送。** 设置逐项恢复，每项都等 CLI 报告后再比较，因为换模型会改变可选的推理强度。有设置没恢复时不自动发送，改为提示用户检查。规则在 `module/agent-manager/internal/agents/settings_restore.go`。
 - **接回属于用户操作。** Core 只允许用户操作启动 CLI 和修改设置，所以唤醒时要记下触发它的操作（`agentRest.op`），后续步骤都在这个操作下执行。
 
 用户在“设置 › AI › Agent › 闲置对话”选择 5、15、30、60 分钟或从不关闭。可选值和默认值由 Core 的工作台偏好规则给出。
@@ -82,9 +82,9 @@
 需要包含 `idleMilliseconds` 的 Core（[Lithe-core-rust#400](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/400)），桌面端固定的版本已经包含它。
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/agents ./internal/workbench -run 'TestSettingsRestore|TestAgentRest' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/agents ./internal/agentchat -run 'TestSettingsRestore|TestAgentRest' -count=1 -timeout=120s
 LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-rest" \
-./scripts/desktop/desktop-go.sh test -tags 'vivahead lithevisual' ./internal/workbench -run '^TestVisualAgentRest$' -count=1 -timeout=120s
+./module/agent-manager/scripts/go.sh test -tags 'vivahead lithevisual' ./internal/agentchat -run '^TestVisualAgentRest$' -count=1 -timeout=120s
 ```
 
 `TestVisualAgentRest` 比较休息前后的整张截图，有一个像素不同就失败。Core 的判断规则由 `agent-runtime` 的 `tests/idle.rs` 覆盖。
@@ -93,7 +93,7 @@ LITHE_VISUAL_OUTPUT_DIR="$PWD/.artifacts/agent-rest" \
 
 ## 适用范围
 
-- `desktop/internal/agentchat/agents_rest.go` 与 `desktop/internal/agentchat/agents_resume.go`。
-- `desktop/internal/agents/settings_restore.go` 与 `desktop/internal/agents/client.go`。
+- `module/agent-manager/internal/agentchat/agents_rest.go` 与 `module/agent-manager/internal/agentchat/agents_resume.go`。
+- `module/agent-manager/internal/agents/settings_restore.go` 与 `module/agent-manager/internal/agents/client.go`。
 - 设置页 `desktop/internal/settingswindow/agents_view.go`，文案 `shared/i18n/features/agent-idle-rest.json`。
 - Core 的 `agent-runtime` 组件（`idle.rs`、`live.rs`）和工作台偏好规则。

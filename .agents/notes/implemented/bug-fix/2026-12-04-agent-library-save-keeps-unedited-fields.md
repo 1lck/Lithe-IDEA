@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-资源库的 `agentLibrary.save` 是整份替换：保存里没写的列表和字段，Core 当作删除。Core 给资源库加了服务器的环境变量、请求头、备注、开关、超时，钩子的名称和说明，以及子 Agent、命令、规则和共享环境变量之后，桌面端的结构体还不认识这些字段，任何一次保存都会把它们删掉。现在 `desktop/internal/agents` 的 `Library`、`LibraryServer`、`LibraryHook` 解码时把不认识的键原样留着，保存时原样写回；改名的服务器带上 `renamedFrom`，Core 据此保留变量的值。以后 Core 再给资源库加字段，桌面端不需要先改结构体也不会丢数据。
+资源库的 `agentLibrary.save` 是整份替换：保存里没写的列表和字段，Core 当作删除。Core 给资源库加了服务器的环境变量、请求头、备注、开关、超时，钩子的名称和说明，以及子 Agent、命令、规则和共享环境变量之后，桌面端的结构体还不认识这些字段，任何一次保存都会把它们删掉。现在 `module/agent-manager/internal/agents` 的 `Library`、`LibraryServer`、`LibraryHook` 解码时把不认识的键原样留着，保存时原样写回；改名的服务器带上 `renamedFrom`，Core 据此保留变量的值。以后 Core 再给资源库加字段，桌面端不需要先改结构体也不会丢数据。
 
 ## 问题
 
@@ -45,15 +45,15 @@ library.MCPServers[at] = agents.LibraryServer{Name: name, Transport: transport}
 ## 验证
 
 ```bash
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/agents -run TestLibraryKeepsWhatTheHostDoesNotEdit -count=1
-./scripts/desktop/desktop-go.sh test -tags dev ./internal/aiwindow -run TestLibrarySaveKeepsWhatTheWindowDoesNotEdit -count=1
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/agents -run TestLibraryKeepsWhatTheHostDoesNotEdit -count=1
+./module/agent-manager/scripts/go.sh test -tags dev ./internal/aiwindow -run TestLibrarySaveKeepsWhatTheWindowDoesNotEdit -count=1
 ```
 
 去掉 `Library` 的 `MarshalJSON`，或让 `savedLibrary` 重新构造 `agents.Library`，第二个测试以 “dropped the library's other lists” 失败。
 
 ## 适用范围
 
-- `desktop/internal/agents/library.go`
-- `desktop/internal/aiwindow/library.go`
-- `desktop/internal/agents/library_test.go`
-- `desktop/internal/aiwindow/library_kept_test.go`
+- `module/agent-manager/internal/agents/library.go`
+- `module/agent-manager/internal/aiwindow/library.go`
+- `module/agent-manager/internal/agents/library_test.go`
+- `module/agent-manager/internal/aiwindow/library_kept_test.go`

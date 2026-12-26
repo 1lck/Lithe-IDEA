@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )

@@ -47,7 +47,7 @@ Viva 用 `i18n.Shared(language, "key")` 读取词条；带参数的词条用
 参数只替换一次，传入值中的 `{name}` 不会被再次解释；没有传入的参数保留占位符。当前语言缺少的词条退回英文，
 未知 key 返回空字符串，所以 key 必须是字面量，并已为 `desktop` 声明。
 
-`scripts/i18n/verify-app-language-localization.mjs` 借助 `scripts/i18n/go-localization-ast.mjs` 对 `desktop/` 下全部非测试、非生成 Go 源码做结构化词法/作用域分析，拒绝：
+`scripts/i18n/verify-app-language-localization.mjs` 借助 `scripts/i18n/go-localization-ast.mjs` 对 `desktop/` 和 `module/agent-manager/internal/` 下全部非测试、非生成 Go 源码做结构化词法/作用域分析，拒绝：
 
 - 没有在 `shared/i18n` 为 `desktop` 声明的 key、不是字面量的 key、把 `i18n.Shared`/`SharedFormat` 当作值传递，或识别带别名的 `i18n` 导入后仍存在的违规调用；
 - 带参数的词条用了 `Shared`、无参词条误用 `SharedFormat`、`SharedFormat` 参数表不是字面量、参数 key 不是字面量，或参数名与声明不一致；

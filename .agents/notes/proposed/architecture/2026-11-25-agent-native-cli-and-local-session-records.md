@@ -218,15 +218,15 @@ Core 定义一套与具体 Agent 无关的会话事件，两种模式都翻译�
 
 | 位置 | 内容 |
 | --- | --- |
-| `desktop/internal/agents/` | `agents.*`、`agentSessions.*` 命令的客户端；把会话事件合并成有上限的对话记录；按清单和用户同意算出授予的权限；会话目录用到的环境变量 |
+| `module/agent-manager/internal/agents/` | `agents.*`、`agentSessions.*` 命令的客户端；把会话事件合并成有上限的对话记录；按清单和用户同意算出授予的权限；会话目录用到的环境变量 |
 | `desktop/internal/pluginservice/agents.go`、`hostmethods.go` | 从已安装插件读出 `agents[]` 和权限；按需启动 Agent 的插件后端；把 `agents/*` 宿主方法交给 Core |
-| `desktop/internal/agentchat/agents.go`、`agents_view.go` | 右侧 Agent 工具窗口：对话与历史两个页签、多会话、权限请求、计划、终端打开、CLI 更新确认；远程工作区不显示，安全模式先请求信任 |
-| `desktop/internal/agentchat/agents_chat_view.go`、`agents_markdown.go` | 对话页：用户提示是右侧气泡；回复用原生 Markdown 视图排版（不用网页）；工具调用一行一条、连续的合成一组可折叠，结束的轮次折成“工作了 N”，最后列出改动文件；提示卡片里的模型菜单与推理等级滑块、上下文圆环和额度悬停卡片；离开末尾时的“滚动到底部”；左侧提问导航条 |
-| `desktop/internal/agentchat/agents_tab.go`、`agents_title.go` | 同一个会话在侧栏和编辑区标签页之间双向移动（↗ 移到标签页，↙ 移回侧栏）；会话标题用 Agent 给的标题，没有时取首个提示的第一行 |
-| `desktop/internal/agentchat/agents_history.go`、`agents_history_view.go` | 历史页：搜索、按 Agent 筛选、紧凑视图、按项目目录分组，数据来自 `agentSessions.list` |
-| `desktop/internal/agentchat/agents_record.go` | 历史页打开一条已记录的会话：用 `agentSessions.read` 按整行分页读取，从头或从搜索命中处开始；文件变了或单行过长时说明原因 |
-| `desktop/internal/agentchat/agents_install.go`、`desktop/internal/workbench/command_installers.go` | CLI 找不到时提示，并打开插件管理里该插件的 `commandInstallers`；受管安装目录参与 CLI 解析。宿主不自己安装 |
-| `desktop/internal/agentchat/agents_records_sync.go` | 配置完成后和窗口重新激活时（最多每分钟一次）在后台同步已同意 Agent 的会话记录，`lithe/host/agents/usage` 读到的是最近一次同步 |
+| `module/agent-manager/internal/agentchat/agents.go`、`agents_view.go` | 右侧 Agent 工具窗口：对话与历史两个页签、多会话、权限请求、计划、终端打开、CLI 更新确认；远程工作区不显示，安全模式先请求信任 |
+| `module/agent-manager/internal/agentchat/agents_chat_view.go`、`agents_markdown.go` | 对话页：用户提示是右侧气泡；回复用原生 Markdown 视图排版（不用网页）；工具调用一行一条、连续的合成一组可折叠，结束的轮次折成“工作了 N”，最后列出改动文件；提示卡片里的模型菜单与推理等级滑块、上下文圆环和额度悬停卡片；离开末尾时的“滚动到底部”；左侧提问导航条 |
+| `module/agent-manager/internal/agentchat/agents_tab.go`、`agents_title.go` | 同一个会话在侧栏和编辑区标签页之间双向移动（↗ 移到标签页，↙ 移回侧栏）；会话标题用 Agent 给的标题，没有时取首个提示的第一行 |
+| `module/agent-manager/internal/agentchat/agents_history.go`、`agents_history_view.go` | 历史页：搜索、按 Agent 筛选、紧凑视图、按项目目录分组，数据来自 `agentSessions.list` |
+| `module/agent-manager/internal/agentchat/agents_record.go` | 历史页打开一条已记录的会话：用 `agentSessions.read` 按整行分页读取，从头或从搜索命中处开始；文件变了或单行过长时说明原因 |
+| `module/agent-manager/internal/agentchat/agents_install.go`、`desktop/internal/workbench/command_installers.go` | CLI 找不到时提示，并打开插件管理里该插件的 `commandInstallers`；受管安装目录参与 CLI 解析。宿主不自己安装 |
+| `module/agent-manager/internal/agentchat/agents_records_sync.go` | 配置完成后和窗口重新激活时（最多每分钟一次）在后台同步已同意 Agent 的会话记录，`lithe/host/agents/usage` 读到的是最近一次同步 |
 | `desktop/internal/workbench/ide_api_sessions.go` | IDE 连接的两个只读工具 `lithe_sessions_search`、`lithe_sessions_read`：IDE 连接开着、单独的会话搜索开关开着、Agent 已同意才列出；结果有上限，日志只记工具名、条数和耗时 |
 | `desktop/internal/workbench/settings_agents.go`、`desktop/internal/settingswindow/agents_*.go` | 设置 › AI › Agent：逐个插件同意读取本机会话记录，撤销同意时清掉已缓存的记录；“允许 MCP 客户端搜索本地会话”开关 |
 
@@ -447,7 +447,7 @@ Core #223 最初给 `agents.prompt` 加了 `images`：桌面端把图片读成�
 ## 适用范围
 
 - `docs/development/macos-plugin-api-plan.md`
-- `desktop/internal/agents/`
+- `module/agent-manager/internal/agents/`
 - `module/agent-manager/README.md`
 - `module/agent-manager/protocol/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
