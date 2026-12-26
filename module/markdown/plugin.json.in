@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.markdown",
+  "displayName": "Markdown Studio",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": { "backend": 0, "settings": 0, "ui": 0 },
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "permissions": [
+    "backend.launch",
+    "documents.read",
+    "editor.open",
+    "ui.contribute",
+    "window.messages",
+    "window.show",
+    "workspace.metadata"
+  ],
+  "activationEvents": [
+    "onCommand:dev.lithe.markdown.open-tab",
+    "onView:dev.lithe.markdown.preview"
+  ],
+  "settingRegions": [{
+    "id": "general",
+    "keywords": ["markdown", "preview", "code block", "folding"],
+    "view": { "function": "settings.view" }
+  }],
+  "ui": {
+    "toolWindows": [{
+      "id": "dev.lithe.markdown.preview",
+      "title": "Markdown Preview",
+      "placement": "right",
+      "processView": { "function": "preview.open", "protocol": 1 }
+    }],
+    "commands": [{
+      "id": "dev.lithe.markdown.open-tab",
+      "title": "Open Markdown Studio Tab",
+      "placements": ["commandPalette"]
+    }]
+  },
+  "backend": {
+    "launch": { "kind": "packaged", "path": "@BACKEND@" },
+    "arguments": ["-state", "${stateDir}"]
+  }
+}
