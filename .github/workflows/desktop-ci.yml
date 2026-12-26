@@ -209,6 +209,8 @@ jobs:
             scripts/desktop/perf/dependency-bench.test.mjs \
             scripts/ci/desktop-ci/verify-guides.test.mjs \
             scripts/desktop/check.test.mjs \
+            scripts/desktop/core-features.test.mjs \
+            scripts/desktop/run-with-plugins.test.mjs \
             .agents/skills/write-stable-tests/scripts/test-stability-source-classification.mjs \
             .agents/skills/lithe-code-review/scripts/check-merge.test.mjs
           node --test \

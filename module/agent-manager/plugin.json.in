@@ -8,7 +8,7 @@
   "vendor": {
     "id": "io.github.lithe-idea",
     "displayName": "Lithe",
-    "signatureRequirement": "none"
+    "signatureRequirement": "publisherPackage"
   },
   "permissions": [
     "backend.launch", "documents.read", "editor.edit", "editor.open", "git.staged.read", "terminal.create", "ui.contribute",
