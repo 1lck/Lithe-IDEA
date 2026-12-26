@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 )
 
 // PluginDocumentPosition is one position in a document: a zero-based LSP line
@@ -219,6 +220,45 @@ func (c *Client) PluginDocumentURI(ctx context.Context, path, platform string) (
 		return "", err
 	}
 	return response.URI, nil
+}
+
+// documentPathBatch is how many URIs one lsp.documentPath request carries. Core refuses a larger
+// request, so a longer list is answered in several calls.
+const documentPathBatch = 1024
+
+// DocumentPathPlatform is the path syntax Core resolves document URIs with on this host.
+func DocumentPathPlatform() string {
+	if runtime.GOOS == "windows" {
+		return "windows"
+	}
+	return "posix"
+}
+
+// PluginDocumentPaths has Core resolve file URIs into the native absolute paths of platform.
+// Core owns the rule; the host only opens what it answers. The answer has one entry per URI, in
+// the same order, and a nil entry is a URI that names no local file there.
+func (c *Client) PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error) {
+	if len(uris) == 0 {
+		return []*string{}, nil
+	}
+	paths := make([]*string, 0, len(uris))
+	for start := 0; start < len(uris); start += documentPathBatch {
+		end := min(start+documentPathBatch, len(uris))
+		var response struct {
+			Paths []*string `json:"paths"`
+		}
+		if err := c.Execute(ctx, "lsp.documentPath", struct {
+			URIs     []string `json:"uris"`
+			Platform string   `json:"platform"`
+		}{uris[start:end], platform}, &response); err != nil {
+			return nil, err
+		}
+		if len(response.Paths) != end-start {
+			return nil, newParseError("lsp.documentPath", "core answered another number of paths than URIs", "")
+		}
+		paths = append(paths, response.Paths...)
+	}
+	return paths, nil
 }
 
 // pluginSemanticBody is the lsp.request payload.

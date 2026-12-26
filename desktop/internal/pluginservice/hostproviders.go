@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +52,11 @@ var providerFunctionFields = map[string]func(*editorProviderBinding) *string{
 // editorProviderDecoder is the part of Core that validates provider messages.
 type editorProviderDecoder interface {
 	DecodeEditorProviders(ctx context.Context, payload any) (json.RawMessage, error)
+}
+
+// documentPathResolver is the part of Core that turns file URIs into native paths.
+type documentPathResolver interface {
+	PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error)
 }
 
 type editorProviderBinding struct {
@@ -649,11 +652,19 @@ func (s *Service) PluginDefinitions(ctx context.Context, root, path, languageID,
 		return nil, err
 	}
 	locations := make([]core.PluginSemanticLocation, 0, len(result.Result.Locations))
+	uris := make([]string, 0, len(result.Result.Locations))
 	for _, location := range result.Result.Locations {
-		parsed, err := url.Parse(location.URI)
-		if err != nil {
-			continue
-		}
+		uris = append(uris, location.URI)
+	}
+	resolver, ok := s.kernel.(documentPathResolver)
+	if !ok {
+		return nil, errors.New("editor providers need the Core that resolves document paths")
+	}
+	paths, err := resolver.PluginDocumentPaths(ctx, uris, core.DocumentPathPlatform())
+	if err != nil {
+		return nil, err
+	}
+	for index, location := range result.Result.Locations {
 		item := core.PluginSemanticLocation{
 			URI: location.URI,
 			Range: core.PluginDocumentRange{
@@ -661,7 +672,9 @@ func (s *Service) PluginDefinitions(ctx context.Context, root, path, languageID,
 				End:   core.PluginDocumentPosition{Line: location.Range.End.Line, UTF16Column: location.Range.End.Character},
 			},
 		}
-		item.FilePath = FileURILocalPath(parsed, runtime.GOOS)
+		if index < len(paths) && paths[index] != nil {
+			item.FilePath = *paths[index]
+		}
 		locations = append(locations, item)
 	}
 	return locations, nil

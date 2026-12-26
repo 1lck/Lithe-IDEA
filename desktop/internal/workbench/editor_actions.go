@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 	"time"
 
@@ -817,7 +816,7 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 	if label != "" && !isNavigationLane(lane) {
 		a.notifyInfo(i18n.SharedFormat(a.language(), "desktop.editorActions.starting", map[string]string{"label": label}))
 	}
-	plugins, root := a.plugins, p.root
+	plugins := a.plugins
 	var anchorCopy *gfx.Rect
 	if anchor != nil {
 		rect := *anchor
@@ -825,6 +824,10 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 	}
 	a.background(p, 100*time.Second, func(ctx context.Context) func(*App) {
 		locations, err := plugins.InvokeEditorAction(ctx, action, alternative)
+		var targets []core.PluginSemanticLocation
+		if err == nil {
+			targets, err = a.editorLocationTargets(ctx, locations)
+		}
 		return func(a *App) {
 			if err != nil {
 				a.notifyError(i18n.Shared(a.language(), "desktop.editorActions.failed"))
@@ -840,32 +843,44 @@ func (a *App) runEditorActionAt(p *project, d *document, action pluginservice.Ed
 				}
 				return
 			}
-			a.revealEditorLocationsAt(p, d, root, locations, lane, anchorCopy)
+			a.revealEditorLocationsAt(p, d, targets, len(locations), lane, anchorCopy)
 		}
 	})
+}
+
+// editorLocationTargets is the locations an action answered, each carrying the native path Core
+// resolved for its URI. A URI that names no local file keeps an empty path, which the usable filter
+// drops unless a content provider serves it.
+func (a *App) editorLocationTargets(ctx context.Context, locations []pluginservice.EditorLocation) ([]core.PluginSemanticLocation, error) {
+	uris := make([]string, 0, len(locations))
+	for _, location := range locations {
+		uris = append(uris, location.URI)
+	}
+	paths, err := a.documentPaths(ctx, uris)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]core.PluginSemanticLocation, 0, len(locations))
+	for index, location := range locations {
+		targets = append(targets, core.PluginSemanticLocation{
+			URI:      location.URI,
+			FilePath: paths[index],
+			Range: core.PluginDocumentRange{
+				Start: core.PluginDocumentPosition{Line: location.StartLine, UTF16Column: location.StartCharacter},
+				End:   core.PluginDocumentPosition{Line: location.EndLine, UTF16Column: location.EndCharacter},
+			},
+		})
+	}
+	return targets, nil
 }
 
 // revealEditorLocationsAt shows the locations a result named. One opens directly; several go to the
 // definition/implementation list anchored beside anchor (or the caret). Files and other URIs both
 // qualify: a URI the host cannot serve is dropped by the usable filter.
-func (a *App) revealEditorLocationsAt(p *project, d *document, root string, locations []pluginservice.EditorLocation, lane string, anchor *gfx.Rect) {
-	targets := make([]core.PluginSemanticLocation, 0, len(locations))
-	for _, location := range locations {
-		item := core.PluginSemanticLocation{
-			URI: location.URI,
-			Range: core.PluginDocumentRange{
-				Start: core.PluginDocumentPosition{Line: location.StartLine, UTF16Column: location.StartCharacter},
-				End:   core.PluginDocumentPosition{Line: location.EndLine, UTF16Column: location.EndCharacter},
-			},
-		}
-		if parsed, err := url.Parse(location.URI); err == nil && strings.EqualFold(parsed.Scheme, "file") {
-			item.FilePath = fileURIPath(parsed)
-		}
-		targets = append(targets, item)
-	}
+func (a *App) revealEditorLocationsAt(p *project, d *document, targets []core.PluginSemanticLocation, total int, lane string, anchor *gfx.Rect) {
 	kind := semanticKind(pluginSemanticDefinition)
 	if lane == "navigate-down" {
 		kind = pluginSemanticImplementation
 	}
-	a.presentDefinitionTargetsAt(p, d, kind, a.usableDefinitionTargets(targets, maxDefinitionTargets), len(locations), d.view.Revision(), anchor)
+	a.presentDefinitionTargetsAt(p, d, kind, a.usableDefinitionTargets(targets, maxDefinitionTargets), total, d.view.Revision(), anchor)
 }
