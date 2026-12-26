@@ -174,6 +174,7 @@ type App struct {
 	rowPermOpen     bool
 	listMenuOpen    bool
 	undone          undoneNotice
+	quota           quotaGlance
 	confirmDeleteID string
 	launchErr       *launchFailure
 

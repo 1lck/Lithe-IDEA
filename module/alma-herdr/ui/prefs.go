@@ -37,6 +37,9 @@ type prefsData struct {
 	Later   map[string]int64      `json:"later,omitempty"`  // when conversations put off are back, in Unix milliseconds
 
 	ManualResume bool `json:"manualResume,omitempty"` // do not go on by itself after a usage limit
+
+	QuotaPins   map[string]bool `json:"quotaPins,omitempty"` // the accounts whose quota stays in sight
+	QuotaHidden bool            `json:"quotaHidden,omitempty"`
 }
 
 type historyBox struct {
@@ -89,6 +92,9 @@ func (d *prefsData) fill() {
 	}
 	if d.Later == nil {
 		d.Later = map[string]int64{}
+	}
+	if d.QuotaPins == nil {
+		d.QuotaPins = map[string]bool{}
 	}
 }
 
@@ -237,6 +243,12 @@ func (p *prefs) save() error {
 			d.Later[key] = p.data.Later[key] // zero for one back in the list
 		case "manual-resume":
 			d.ManualResume = p.data.ManualResume
+		case "quota-pin":
+			if d.QuotaPins[key] = p.data.QuotaPins[key]; !d.QuotaPins[key] {
+				delete(d.QuotaPins, key)
+			}
+		case "quota-hidden":
+			d.QuotaHidden = p.data.QuotaHidden
 		}
 	}
 	now := time.Now().UnixMilli()

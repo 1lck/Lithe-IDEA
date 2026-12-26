@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -159,5 +160,23 @@ func TestClaudeListCommand(t *testing.T) {
 		if !strings.Contains(args, off) {
 			t.Errorf("no %s in %s", off, args)
 		}
+	}
+
+	// The limits are asked for the same way, with no other traffic.
+	if err := ClaudeUsage(); err != nil || read("stdin") != strings.TrimSpace(claudeUsageRequest) {
+		t.Errorf("%v, given %q", err, read("stdin"))
+	}
+	settings := struct{ Env map[string]string }{}
+	args = read("args")
+	if err := json.Unmarshal([]byte(args[strings.LastIndex(args, "\n")+1:]), &settings); err != nil {
+		t.Fatalf("%v in %s", err, args)
+	}
+	for _, off := range []string{"DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "DISABLE_AUTOUPDATER"} {
+		if settings.Env[off] != "1" {
+			t.Errorf("%s is not set: %v", off, settings.Env)
+		}
+	}
+	if !strings.Contains(args, `"disableAllHooks":true`) || !strings.Contains(args, "--no-session-persistence") {
+		t.Errorf("args %s", args)
 	}
 }
