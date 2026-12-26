@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-**阅读范围。** 本文保留最初的分期、未完成的设想与备选方案。已经实现的会话和管理能力分别以[轮次交互与交付](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)及[功能矩阵](../../../../shared/platform-feature-matrix/features/agent-native-sessions.json)为准。协议以宿主固定的 Core 修订为准，不能依照下文的草案重新实现已退役的管理插件。
+**阅读范围。** 本文保留最初的分期、未完成的设想与备选方案。[轮次交互与交付](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)和 [AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)记录了原来由宿主提供的功能。桌面端在 [#3527](https://github.com/1lck/Lithe-IDEA/pull/3527) 移除了内置入口。现在由 [Agent Manager 模块](../../../../module/agent-manager/README.md)提供会话与管理界面。接入命令行工具时请按模块的 [Agent 接入协议](../../../../module/agent-manager/protocol/README.md)开发。
 
 Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官方命令行工具（CLI）：Claude Code、Codex，以及先做但暂不开放的反重力（Antigravity，命令 `agy`）；不做 Gemini CLI。Lithe 不提供登录，不读凭据，不改模型请求的去向，也不冒充别的客户端。这四条是防封号的底线，能由 Core 在结构上保证的，就由 Core 强制，不靠插件自觉。
 
@@ -448,7 +448,8 @@ Core #223 最初给 `agents.prompt` 加了 `images`：桌面端把图片读成�
 
 - `docs/development/macos-plugin-api-plan.md`
 - `desktop/internal/agents/`
-- `shared/platform-feature-matrix/features/agent-native-sessions.json`
+- `module/agent-manager/README.md`
+- `module/agent-manager/protocol/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-model/src/capabilities.rs`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/ide-host/src/lib.rs`

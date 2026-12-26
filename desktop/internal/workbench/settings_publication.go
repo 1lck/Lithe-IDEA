@@ -139,6 +139,7 @@ func (a *App) unsubscribeSettings() {
 		settingsWindows.Unlock()
 		return
 	}
+	a.retirePluginPrograms()
 	delete(settingsWindows.live, a)
 	close(sub.done)
 	state := sub.editorPreferences

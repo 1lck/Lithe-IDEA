@@ -186,6 +186,7 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		start.Plan = resolved.plan
 		start.WorkspaceStateDirectory = resolved.directories.workspaceState
 		temporary = resolved.directories.temporary
+		start.ServerTemporaryDirectory = temporary
 		launch = resolved.configuration
 	} else if hasRetention && workspaceContext.Path != "" {
 		workspaceState, dirErr := languageServerWorkspaceStateDir(s.Root, entry.Installed.ID, languageID, workspaceContext.Path)
@@ -207,19 +208,6 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		s.removeTemporary(ctx, temporary)
 		return fail(startErr)
 	}
-	if _, contextErr := s.workspaceForBackend(ctx, request); contextErr != nil {
-		preparation.retryCleanup = func(stopCtx context.Context) error {
-			disposed, err := s.Backend.StopAndDispose(stopCtx, started)
-			if disposed {
-				s.removeTemporary(stopCtx, temporary)
-			}
-			return s.runtimeStopFailure(stopCtx, disposed, err)
-		}
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backendStopTimeout)
-		cleanupErr = preparation.retryCleanup(stopCtx)
-		cancel()
-		return fail(errors.Join(contextErr, cleanupErr))
-	}
 	session := &LanguageSession{
 		PluginID:          entry.Installed.ID,
 		Version:           entry.Installed.Version,
@@ -235,7 +223,25 @@ func (s *Service) StartLanguageServer(ctx context.Context, entries []pluginmanag
 		temporary:         temporary,
 		launch:            launch,
 	}
-	s.registerLanguageSession(session)
+	_, contextErr = s.workspaceForBackend(ctx, request)
+	if contextErr == nil {
+		contextErr = preparation.publish(ctx, func() { s.registerLanguageSession(session) })
+	}
+	if contextErr != nil {
+		preparation.retryCleanup = func(stopCtx context.Context) error {
+			return session.disposal.run(stopCtx, func() (bool, error) {
+				disposed, err := s.Backend.StopAndDispose(stopCtx, started)
+				if disposed {
+					s.removeTemporary(stopCtx, temporary)
+				}
+				return disposed, s.runtimeStopFailure(stopCtx, disposed, err)
+			})
+		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backendStopTimeout)
+		cleanupErr = preparation.retryCleanup(stopCtx)
+		cancel()
+		return fail(errors.Join(contextErr, cleanupErr))
+	}
 	if hasRetention && workspaceContext.Path != "" {
 		s.pruneLanguageServerState(ctx, entry.Installed.ID, languageID, retention, workspaceContext.Path)
 	}
@@ -265,16 +271,37 @@ func (s *Service) ServeLanguageSession(ctx context.Context, session *LanguageSes
 	if session == nil {
 		return nil
 	}
+	// Register cancellation before the reader can acquire the drain gate.
+	// Teardown either cancels this wait or prevents it from starting.
+	session.mu.Lock()
+	if session.ended {
+		session.mu.Unlock()
+		return nil
+	}
+	if session.cancelServe != nil {
+		session.mu.Unlock()
+		return errors.New("language session already has an event reader")
+	}
+	reader, cancel := context.WithCancel(ctx)
+	session.cancelServe = cancel
+	session.mu.Unlock()
 	// The service sees the events plugin backends depend on (completions of the
 	// requests they forward, lifecycle changes, forwarded notifications) before
 	// the window's observer, which keeps owning diagnostics and semantic answers.
 	defer session.end()
-	return s.Backend.Serve(ctx, session.Session, func(event core.BackendEvent) {
+	err := s.Backend.Serve(reader, session.Session, func(event core.BackendEvent) {
+		if reader.Err() != nil {
+			return
+		}
 		s.observeLanguage(session, event)
 		if observe != nil {
 			observe(event)
 		}
 	})
+	if errors.Is(err, context.Canceled) && reader.Err() != nil && ctx.Err() == nil {
+		return nil
+	}
+	return err
 }
 
 // RequestLanguageSession submits one semantic request to the session and returns
@@ -291,14 +318,16 @@ func (s *Service) StopLanguageServer(ctx context.Context, session *LanguageSessi
 	if session == nil {
 		return nil
 	}
-	session.end()
-	s.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "stopped"})
-	disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
-	if disposed {
-		s.unregisterLanguageSession(session)
-		s.removeTemporary(ctx, session.temporary)
-	}
-	return err
+	return session.disposal.run(ctx, func() (bool, error) {
+		session.end()
+		s.observeLanguage(session, core.BackendEvent{Type: "stateChanged", State: "stopped"})
+		disposed, err := s.Backend.StopAndDispose(ctx, session.Session)
+		if disposed {
+			s.unregisterLanguageSession(session)
+			s.removeTemporary(ctx, session.temporary)
+		}
+		return disposed, err
+	})
 }
 
 func (s *Service) removeTemporary(ctx context.Context, directory string) {

@@ -18,16 +18,21 @@ func startAgentSession(t testing.TB, session *agentstest.Session) *harness {
 	h.window.tool = func(context.Context, string, string, string) (Tool, error) { return Tool{Path: "/usr/bin/true"}, nil }
 	h.app.SetCatalog([]agents.CatalogAgent{agentstest.Agent()}, true)
 	h.app.StartNew(p, false)
+	// The reader acknowledges the first frame from a worker. It can close
+	// shown after the last UI wake, without requesting another paint.
 	shown := session.Shown()
-	h.await("the session to show", func() bool {
+	deadline := time.NewTimer(settleTimeout)
+	defer deadline.Stop()
+	for {
 		select {
 		case <-shown:
-			return true
-		default:
-			return false
+			return h
+		case <-h.driver.Wakes():
+			h.pump()
+		case <-deadline.C:
+			t.Fatal("timed out waiting for the session to show")
 		}
-	})
-	return h
+	}
 }
 
 // perfAgentView is a session of turns completed turns, each a prompt, a thought, two tool calls

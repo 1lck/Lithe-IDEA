@@ -205,10 +205,6 @@ func (tab *pluginViewTab) end() {
 // tab's own showing the first time the tab paints and made anew when the interface language
 // changed under it.
 func (a *App) pluginViewTabBody(p *project, tab *pluginViewTab) {
-	if tab.viewID == conversationSlot && tab.pluginID == "" {
-		a.drawConversation(p, "")
-		return
-	}
 	if tab.window.ProcessView != nil {
 		a.processViewTabBody(p, tab)
 		return
@@ -249,11 +245,6 @@ func (a *App) processViewTabBody(p *project, tab *pluginViewTab) {
 // pluginViewTabIcon is the icon of a plugin view tab: the package icon the window declares, or
 // the tool window's own host icon, as the tool window's stripe button shows it.
 func (a *App) pluginViewTabIcon(tab *pluginViewTab) gfx.Icon {
-	if tab.pluginID == "" && tab.viewID == conversationSlot {
-		if icon := catalog[catalogIndex[historySlot]].icon; icon != nil {
-			return *icon
-		}
-	}
 	if tab.window.Icon.Path != "" {
 		if found, ok := a.pluginIcons.Lookup(tab.window.PluginID, tab.window.Icon); ok {
 			return found.For(a.colors.Dark)
@@ -271,9 +262,6 @@ func (a *App) closeStalePluginViewTabs() {
 		return
 	}
 	for _, tab := range slices.Clone(p.pluginViewTabs.list) {
-		if tab.pluginID == "" && tab.viewID == conversationSlot {
-			continue
-		}
 		window := a.pluginToolWindow(tab.pluginID, tab.viewID)
 		if window == nil || !sameToolWindow(window, &tab.window) {
 			a.closePluginViewTab(p, tab)

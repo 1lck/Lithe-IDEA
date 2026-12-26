@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -83,8 +84,39 @@ func openSource(root, name string) (*os.File, error) {
 }
 
 func openLibrary(name string) (uintptr, error) {
-	h, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
+	// Resolve imports from the private staging directory that holds the
+	// verified entry image and its declared dependencies, then from System32.
+	// Neither the application directory nor PATH nor the package can supply a
+	// library. The OS may still satisfy an import from an already mapped module.
+	h, err := windows.LoadLibraryEx(name, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	return uintptr(h), err
+}
+
+// dependencyName checks the file name a staged dependency is imported under.
+// Windows reads some names as devices instead of files, and a name the OS
+// would rewrite could silently stage something else than it looks like.
+func dependencyName(name string) error {
+	if !filepath.IsLocal(name) || strings.ContainsAny(name, `<>:"|?*`) || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return errors.New("invalid native dependency file name")
+	}
+	return nil
+}
+
+// moduleLoaded reports whether this process already maps a module under name.
+// The loader answers an import with an already mapped module of that name
+// before it searches any directory, and images are never unloaded, so a name
+// taken by another origin would run those bytes instead of the staged file.
+func moduleLoaded(name string) bool {
+	ptr, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		// Refuse rather than guess: an unspellable name cannot be verified.
+		return true
+	}
+	var handle windows.Handle
+	err = windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, ptr, &handle)
+	// log-exempt: 预期的缺失：a name that is not mapped yet is the normal case.
+	// Any other failure leaves the answer unknown, so refuse the name.
+	return err == nil || !errors.Is(err, windows.ERROR_MOD_NOT_FOUND)
 }
 
 func symbol(handle uintptr, name string) (uintptr, error) {

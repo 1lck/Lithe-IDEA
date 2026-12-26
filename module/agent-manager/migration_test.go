@@ -95,8 +95,11 @@ func TestDesktopImportRoundTrip(t *testing.T) {
 		initial[name] = importResult(t, f.desktop, name)
 	}
 	s, err := f.run(t)
-	if err != nil || s == nil || !s.mayRead("allowed") || s.mayRead("denied") || s.mayRead("missing") || s.maySearch() || !s.VersionCheckOff {
-		t.Fatal("desktop grants were not preserved")
+	if err != nil || s == nil || s.MCPSearch || !s.VersionCheckOff {
+		t.Fatal("desktop settings were not preserved")
+	}
+	if bytes.Contains(importResult(t, f.state, managerSettings), []byte("agentSessionConsent")) {
+		t.Fatal("the old session consent was imported")
 	}
 	m, err := newModuleForImportTest(ctx, f, s)
 	if err != nil {
@@ -154,7 +157,9 @@ func newModuleForImportTest(ctx context.Context, f importFixture, s *agentSettin
 		return nil, err
 	}
 	keys := credentials.NewProviderKeyStore(filepath.Join(f.state, "provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
-	return &module{settings: s, kernel: kernel, providerKeys: keys, libraryReady: true}, nil
+	m := &module{kernel: kernel, providerKeys: keys, libraryReady: true}
+	m.settings.current.Store(s)
+	return m, nil
 }
 
 func TestDesktopImportRetryAndPreservation(t *testing.T) {
@@ -173,7 +178,7 @@ func TestDesktopImportRetryAndPreservation(t *testing.T) {
 	wantAbsent(t, f.state, importMarker)
 	writeImportFixture(t, f.library, "models.json", `{"agents":{"owned":{},"new":{"activeGlobal":["mock/m"]}}}`)
 	s, err := f.run(t)
-	if err != nil || !s.maySearch() || s.IdleMinutes != "30" || !bytes.Contains(importResult(t, f.state, "agent-settings.json"), []byte(`"custom":42`)) {
+	if err != nil || !s.MCPSearch || s.IdleMinutes != "30" || !bytes.Contains(importResult(t, f.state, "agent-settings.json"), []byte(`"custom":42`)) {
 		t.Fatal("retry lost existing module settings")
 	}
 	var list providerList
@@ -216,7 +221,7 @@ func TestDesktopImportKeychainStaysInKeychain(t *testing.T) {
 	writeImportFixture(t, f.library, "ai-providers.json", fixtureList)
 	writeImportFixture(t, f.library, "ai-provider-keys.json", "stale file must not be read")
 	s, err := f.run(t)
-	if err != nil || s == nil || s.KeyStorage != "keychain" || s.mayRead(agentPluginID) || s.maySearch() {
+	if err != nil || s == nil || s.KeyStorage != "keychain" || s.MCPSearch {
 		t.Fatal("keychain or default-deny consent changed")
 	}
 	wantAbsent(t, f.state, "provider-keys.json")
@@ -243,7 +248,7 @@ func TestDesktopImportRejectsConflictingKeychainEndpoint(t *testing.T) {
 func TestDesktopImportEmptyAndIsolatedProfiles(t *testing.T) {
 	f := importProfile(t)
 	s, err := f.run(t)
-	if err != nil || s != nil || !s.mayRead(agentPluginID) || !s.maySearch() {
+	if err != nil || s != nil {
 		t.Fatal("fresh module defaults changed")
 	}
 	wantAbsent(t, f.state, importMarker)
@@ -285,8 +290,8 @@ func TestDesktopImportStartupUsesOnlyDefaultState(t *testing.T) {
 	wantAbsent(t, custom, managerSettings)
 	state := pluginpkg.DataRoot(plugins, managerID)
 	m, err := newModule(nil, nil, state)
-	if err != nil || m.settings == nil || !m.settings.mayRead("fixture") || m.settings.maySearch() {
-		t.Fatal("startup did not apply the old session settings")
+	if err != nil || m.settings.get().MCPSearch {
+		t.Fatal("startup did not apply the old settings")
 	}
 	if w := (&workspace{m: m}); w.IdleAfter() != 30*time.Minute {
 		t.Fatal("startup ignored the old idle timeout")

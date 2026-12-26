@@ -112,9 +112,8 @@ ROW(orders) {
     TRY(button(p, ctx, 2, "Hang", &hang));
     if (hang) for (;;) wait_forever();
 #ifdef UNSUPPORTED
-    VivaMenuArgs menu = {.size = sizeof menu};
-    uint32_t state = 0;
-    return viva_menu(p->call, ctx, &menu, &state);
+    VivaCustomLayoutArgs layout = {.size = sizeof layout};
+    return viva_custom_layout(p->call, ctx, &layout);
 #endif
     return VIVA_OK;
 }

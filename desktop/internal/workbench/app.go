@@ -211,6 +211,7 @@ type Kernel interface {
 	PlanCommandInstaller(ctx context.Context, manifest json.RawMessage, installerID, target, installDirectory string, platform *core.CommandArchivePlatform) (core.CommandInstallPlan, error)
 	CommandInstallerDefaultDirectory(ctx context.Context, manifest json.RawMessage, installerID string, outputs []*string) (string, bool, error)
 	ToolchainDiscoveryPlanOf(ctx context.Context, registry json.RawMessage, platform string) (core.ToolchainDiscoveryPlan, error)
+	ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []core.ToolchainExecutableLayout, platform string, caseSensitive bool) (string, bool, error)
 	ToolchainCandidatesOf(ctx context.Context, request core.ToolchainCandidatesRequest) (core.ToolchainCandidates, error)
 	ResolveToolchain(ctx context.Context, request core.ToolchainResolveRequest) (core.ToolchainResolution, error)
 	ResolveToolchainPins(ctx context.Context, document json.RawMessage, directory, tool string) (core.ToolchainPinResolution, error)
@@ -356,6 +357,7 @@ type Kernel interface {
 	RankNames(context.Context, string, []core.RankCandidate) ([]int, error)
 	ParseNavigationInput(context.Context, string) (*core.NavigationTarget, error)
 	PluginDocumentURI(ctx context.Context, path, platform string) (string, error)
+	PluginDocumentPaths(ctx context.Context, uris []string, platform string) ([]*string, error)
 	ResolvePluginDocumentIdentity(ctx context.Context, root, input, platform string) (*core.PluginDocumentIdentity, error)
 	ApplyPluginTextEdits(ctx context.Context, text string, edits []core.PluginTextEdit) (string, error)
 	BuiltinCompletions(ctx context.Context, request core.LspBuiltinCompletionRequest) ([]core.PluginSemanticCompletionItem, error)
@@ -683,7 +685,6 @@ const (
 // keeps the pointer it started for and its result is dropped once a.project is a
 // different one (see App.background).
 type project struct {
-	conversation conversationPage
 	// nativeConfigID is a monotonic session identifier for build native config snapshots.
 	nativeConfigID uint64
 	// standalone owns documents and opt-in terminals; root is a location, never a workspace.
@@ -1026,7 +1027,8 @@ type App struct {
 	// Discovery remains registered until its report is cleaned up, even after
 	// this workbench closes its project or leaves the tab strip.
 	pluginDiscoveryLaunches pluginLaunches
-	// Provider launches can still be cleaning up after their project closes.
+	// Build and VCS provider launches share admission across project switches.
+	// Both may still own a process after their original project closes.
 	buildProviderLaunches pluginLaunches
 	// Providers remain owned here until native disposal succeeds.
 	closingBuildProviders closingBuildProviders
@@ -1493,6 +1495,7 @@ func (a *App) openPlugins(options Options) {
 	service.LanguageTool = a.resolveLanguageTool
 	service.LogDirectory = a.pluginLogDirectory
 	service.RecordFailed = a.pluginOperationRecordFailed
+	service.ToolchainBackgroundFailed = a.backgroundFailedIn
 	service.LedgerFailed = func(ctx context.Context, err error) {
 		a.backgroundFailedIn(ctx, "process_ledger", err)
 	}
@@ -1942,6 +1945,7 @@ func (a *App) applyLanguage() {
 	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
+		a.reloadPluginLanguages()
 	}
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()
@@ -2282,10 +2286,6 @@ func (a *App) disposeProject(p *project) {
 	a.saveEditorSession(p)
 	a.closePluginViews(p)
 	p.closeProcessViews(nil)
-	if p.conversation != nil {
-		p.conversation.close()
-		p.conversation = nil
-	}
 	a.closePluginViewTabs(p)
 	for _, badge := range p.toolBadges {
 		badge.Forget()

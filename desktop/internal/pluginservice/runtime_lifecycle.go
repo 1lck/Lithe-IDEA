@@ -72,6 +72,22 @@ func (s *Service) newRuntimePreparationLocked(ctx context.Context, key runtimePr
 	return ctx, preparation
 }
 
+// publish serializes the handoff of a created process with cross-window stops.
+// If cancellation won the race, the preparation still owns cleanup and retry.
+// install must only publish the local route, never wait for a process or do I/O.
+func (p *runtimePreparation) publish(ctx context.Context, install func()) error {
+	runtimePreparationCoordinator.Lock()
+	defer runtimePreparationCoordinator.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if runtimePreparationCoordinator.stops[p.key] != 0 || p.service.runtimeBlocked[p.key.plugin] {
+		return ErrRuntimeBusy
+	}
+	install()
+	return nil
+}
+
 // finish follows all process/file cleanup. Only cleanup failures remain registered:
 // a rejected artifact or a cancelled download does not make an uninstall unsafe.
 func (p *runtimePreparation) finish(cleanupErr error) {

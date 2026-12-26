@@ -417,13 +417,13 @@ type uninstallOrderKernel struct {
 	destroyed chan bool
 }
 
-func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) error {
+func (k *uninstallOrderKernel) DestroyPluginBackend(ctx context.Context, id string) (core.PluginBackendDestroyReceipt, error) {
 	_, statErr := os.Stat(k.directory)
-	err := k.Client.DestroyPluginBackend(ctx, id)
-	if err == nil {
+	receipt, err := k.Client.DestroyPluginBackend(ctx, id)
+	if err == nil && receipt.Destroyed {
 		k.destroyed <- statErr == nil
 	}
-	return err
+	return receipt, err
 }
 
 func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
@@ -459,8 +459,8 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 						PluginID:      id, Version: "1.0.0", PackageDirectory: directory, Manifest: json.RawMessage(manifest),
 					})
 				} else if err == nil {
-					started, err = runtime.session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, uri,
-						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory, nil)
+					started, err = runtime.session(ctx, h.app, p, uri,
+						vcsWindow{PluginID: id, Version: "1.0.0", Directory: directory, Manifest: json.RawMessage(manifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, nil)
 				}
 				return func(*App) {
 					if err != nil {
@@ -502,8 +502,8 @@ func TestUninstallStopsProviderSessionsBeforeDeletingFiles(t *testing.T) {
 				h.app.invalidateVcs(p)
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
-				_, err := p.vcs.runtime().session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, "",
-					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory, nil)
+				_, err := p.vcs.runtime().session(ctx, h.app, p, "",
+					vcsWindow{PluginID: id, Version: "1.0.0"}, core.PluginSettingsState{}, nil)
 				if !errors.Is(err, buildprovider.ErrClosed) {
 					t.Fatalf("catalog refresh reopened a removed plugin: %v", err)
 				}
@@ -607,7 +607,7 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 	h.open(root)
 	p := h.app.project
 	const id = "dev.lithe.test.provider-tests"
-	stop := p.vcs.runtime().detachPlugin(id)
+	_, stop := h.app.detachLocalPluginPrograms(id)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := stop(ctx); err != nil {
@@ -620,8 +620,8 @@ func TestEnableReopensVcsAfterCatalogRefresh(t *testing.T) {
 	h.app.background(p, 30*time.Second, func(ctx context.Context) func(*App) {
 		uri, err := h.app.kernel.PluginDocumentURI(ctx, root, "auto")
 		if err == nil {
-			_, err = sessions.session(ctx, h.app.plugins.Backend, h.app.plugins.Root, root, uri,
-				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, true, h.app.pluginLogDirectory, nil)
+			_, err = sessions.session(ctx, h.app, p, uri,
+				vcsWindow{PluginID: id, Version: "1.0.0", Directory: filepath.Join(h.app.plugins.Root, id, "1.0.0"), Manifest: json.RawMessage(vcsFixtureManifest), Vcs: "fakevcs"}, core.PluginSettingsState{}, nil)
 		}
 		return func(*App) {
 			if err != nil {
@@ -651,11 +651,15 @@ func (k *localeRecordingKernel) WaitBackendEvents(ctx context.Context, _ string,
 	return nil, ctx.Err()
 }
 
-func (k *localeRecordingKernel) StopPluginBackend(context.Context, string) error {
+func (k *localeRecordingKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
 	k.mu.Lock()
 	k.stops++
 	k.mu.Unlock()
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+
+func (k *localeRecordingKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func TestWorkbenchSeedsAndUpdatesPluginLocaleWithoutRestartingRunningSessions(t *testing.T) {

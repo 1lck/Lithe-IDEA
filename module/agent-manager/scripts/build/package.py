@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parents[2]
+ICONS = ('icons/agents.svg',)
 
 
 def translations(root):
@@ -18,10 +19,14 @@ def render(root, backend):
     (root / 'l10n').mkdir()
     for name in translations(MODULE):
         shutil.copyfile(MODULE / 'l10n' / name, root / 'l10n' / name)
+    for name in ICONS:
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(MODULE / name, dest)
 
 
 def assemble(root, backend, archive):
-    files = ['plugin.json', *(f'l10n/{name}' for name in translations(root)), backend]
+    files = ['plugin.json', *(f'l10n/{name}' for name in translations(root)), *ICONS, backend]
     # Regular-file modes are written out, so unpacking restores the program's execute bit.
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
         for name in files:

@@ -24,23 +24,27 @@ type restartBoundaryKernel struct {
 	started          chan context.Context
 	release          chan struct{}
 	destroyed        chan struct{}
+	destroyOnce      sync.Once
 	planned          chan struct{}
 	mu               sync.Mutex
 	plannedLanguages []string
 }
 
-func (k *restartBoundaryKernel) StopPluginBackend(ctx context.Context, _ string) error {
-	k.started <- ctx
+func (k *restartBoundaryKernel) StopPluginBackend(ctx context.Context, _ string, _ int) (core.PluginBackendStopReceipt, error) {
+	select {
+	case k.started <- ctx:
+	default:
+	}
 	select {
 	case <-k.release:
-		return nil
+		return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return core.PluginBackendStopReceipt{}, ctx.Err()
 	}
 }
-func (k *restartBoundaryKernel) DestroyPluginBackend(context.Context, string) error {
-	close(k.destroyed)
-	return nil
+func (k *restartBoundaryKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	k.destroyOnce.Do(func() { close(k.destroyed) })
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 func (k *restartBoundaryKernel) PlanPluginLanguageServer(_ context.Context, _ json.RawMessage, languageID string, _ core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
 	select {
