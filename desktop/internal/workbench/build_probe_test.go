@@ -3,12 +3,15 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -383,5 +386,312 @@ func TestResolveBuildExecutableDoesNotFallBackAfterTerminalCandidateFailure(t *t
 		if err == nil || !strings.Contains(err.Error(), "too old") {
 			t.Fatalf("err = %v, want too-old error without fallback", err)
 		}
+	})
+}
+
+func TestProbeBuildToolPoolCoalescesIdenticalInFlightProbes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		release := make(chan struct{})
+		var starts atomic.Int32
+		pool := &buildToolProbePool{
+			start: func(ctx context.Context, executable string, arguments []string, workingDir string, environment map[string]string) (string, error) {
+				starts.Add(1)
+				select {
+				case <-release:
+					return executable + "|" + strings.Join(arguments, ",") + "|" + workingDir + "|" + environment["JAVA_HOME"], nil
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			},
+		}
+		const roots = 15
+		outs := make([]string, roots)
+		errs := make([]error, roots)
+		for i := range roots {
+			go func() {
+				outs[i], errs[i] = pool.run(ctx, "mvn", []string{"--version"}, "/ws", map[string]string{"JAVA_HOME": "/jdk25"})
+			}()
+		}
+		synctest.Wait()
+		if n := starts.Load(); n != 1 {
+			t.Errorf("%d identical concurrent probes started %d times, want 1", roots, n)
+		}
+		close(release)
+		synctest.Wait()
+		const want = "mvn|--version|/ws|/jdk25"
+		for i := range roots {
+			if errs[i] != nil || outs[i] != want {
+				t.Fatalf("probe %d got (%q, %v), want (%q, nil)", i, outs[i], errs[i], want)
+			}
+		}
+		// Completed entries are never cached.
+		if _, err := pool.run(ctx, "mvn", []string{"--version"}, "/ws", map[string]string{"JAVA_HOME": "/jdk25"}); err != nil {
+			t.Fatalf("fresh probe failed: %v", err)
+		}
+		if n := starts.Load(); n != 2 {
+			t.Fatalf("after completion got %d starts, want 2", n)
+		}
+	})
+}
+
+func TestProbeBuildToolPoolSeparatesDistinctDimensionsAndRespectsCaseMode(t *testing.T) {
+	t.Run("separates distinct args, working directory, and environment", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"-version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/b", map[string]string{"JAVA_HOME": "/jdk21"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk25"})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 4 {
+				t.Errorf("started %d distinct probes, want 4", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+
+	t.Run("case-insensitive folds executable, workingDir, and env keys", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: true,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, `C:\Tools\Maven\bin\mvn.cmd`, []string{"--version"}, `C:\Work\Repo`, map[string]string{"JAVA_HOME": `C:\JDK`})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, `c:\tools\maven\bin\MVN.CMD`, []string{"--version"}, `c:\work\repo`, map[string]string{"java_home": `C:\JDK`})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 1 {
+				t.Errorf("case-insensitive probes started %d times, want 1", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+
+	t.Run("case-sensitive keeps differing case separate", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				caseInsensitive: false,
+				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return "ok", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/tool", []string{"--version"}, "/ws/a", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/A", map[string]string{"JAVA_HOME": "/jdk"})
+			}()
+			go func() {
+				_, _ = pool.run(ctx, "/opt/Tool", []string{"--version"}, "/ws/a", map[string]string{"java_home": "/jdk"})
+			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 4 {
+				t.Errorf("case-sensitive probes started %d times, want 4", n)
+			}
+			close(release)
+			synctest.Wait()
+		})
+	})
+}
+
+func TestProbeBuildToolPoolBudgetCancellationAndPanicRecovery(t *testing.T) {
+	t.Run("bounds concurrency and cancels queued waiters cleanly", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, exe string, _ []string, _ string, _ map[string]string) (string, error) {
+					starts.Add(1)
+					select {
+					case <-release:
+						return exe, nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				},
+			}
+			cmds := []string{"a", "b", "c", "d", "e"}
+			outs := make([]string, len(cmds))
+			errs := make([]error, len(cmds))
+			for i, cmd := range cmds {
+				go func() { outs[i], errs[i] = pool.run(ctx, cmd, nil, "", nil) }()
+			}
+			synctest.Wait()
+			if n := starts.Load(); n != maxConcurrentBuildToolProbes {
+				t.Errorf("started %d concurrent probes, budget %d", n, maxConcurrentBuildToolProbes)
+			}
+			queuedCtx, stopQueued := context.WithCancel(ctx)
+			defer stopQueued()
+			var queuedErr error
+			go func() { _, queuedErr = pool.run(queuedCtx, "canceled", nil, "", nil) }()
+			synctest.Wait()
+			stopQueued()
+			synctest.Wait()
+			close(release)
+			synctest.Wait()
+			if !errors.Is(queuedErr, context.Canceled) || int(starts.Load()) != len(cmds) {
+				t.Errorf("queued cancel: err=%v total starts=%d want %d", queuedErr, starts.Load(), len(cmds))
+			}
+			for i, cmd := range cmds {
+				if errs[i] != nil || outs[i] != cmd {
+					t.Errorf("cmd %q: got (%q, %v)", cmd, outs[i], errs[i])
+				}
+			}
+		})
+	})
+
+	t.Run("owner cancel re-elects surviving waiter and timeout propagates", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			var starts atomic.Int32
+			timeoutErr := errors.New("version check timed out")
+			pool := &buildToolProbePool{
+				start: func(ctx context.Context, _ string, args []string, _ string, _ map[string]string) (string, error) {
+					n := starts.Add(1)
+					if args[0] == "timeout" {
+						return "", timeoutErr
+					}
+					if n == 1 {
+						<-ctx.Done()
+						return "", ctx.Err()
+					}
+					return "retried", nil
+				},
+			}
+			ownerCtx, stopOwner := context.WithCancel(ctx)
+			defer stopOwner()
+			waiterCtx, stopWaiter := context.WithCancel(ctx)
+			defer stopWaiter()
+			var ownerErr, waiterErr, survivorErr error
+			var survivorOut string
+			go func() { _, ownerErr = pool.run(ownerCtx, "tool", []string{"v"}, "", nil) }()
+			synctest.Wait()
+			go func() { _, waiterErr = pool.run(waiterCtx, "tool", []string{"v"}, "", nil) }()
+			go func() { survivorOut, survivorErr = pool.run(ctx, "tool", []string{"v"}, "", nil) }()
+			synctest.Wait()
+			stopWaiter()
+			synctest.Wait()
+			if !errors.Is(waiterErr, context.Canceled) || ownerErr != nil || starts.Load() != 1 {
+				t.Errorf("waiter cancel: waiter=%v owner=%v starts=%d", waiterErr, ownerErr, starts.Load())
+			}
+			stopOwner()
+			synctest.Wait()
+			if !errors.Is(ownerErr, context.Canceled) || survivorErr != nil || survivorOut != "retried" || starts.Load() != 2 {
+				t.Errorf("owner cancel: owner=%v survivor=(%q,%v) starts=%d", ownerErr, survivorOut, survivorErr, starts.Load())
+			}
+			if _, err := pool.run(ctx, "tool", []string{"timeout"}, "", nil); !errors.Is(err, timeoutErr) {
+				t.Errorf("timeout propagation: got %v, want %v", err, timeoutErr)
+			}
+		})
+	})
+
+	t.Run("panic releases slot and clones args/env", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			started := make(chan struct{})
+			release := make(chan struct{})
+			var starts atomic.Int32
+			pool := &buildToolProbePool{
+				start: func(_ context.Context, _ string, args []string, _ string, env map[string]string) (string, error) {
+					if starts.Add(1) == 1 {
+						close(started)
+						<-release
+						panic("boom")
+					}
+					return args[0] + ":" + env["K"], nil
+				},
+			}
+			args := []string{"--version"}
+			env := map[string]string{"K": "v1"}
+			var panicked bool
+			var waiterOut string
+			var waiterErr error
+			go func() {
+				defer func() {
+					if recover() != nil {
+						panicked = true
+					}
+				}()
+				_, _ = pool.run(ctx, "tool", args, "", env)
+			}()
+			<-started
+			args[0] = "--mutated"
+			env["K"] = "mutated"
+			go func() {
+				waiterOut, waiterErr = pool.run(ctx, "tool", []string{"--version"}, "", map[string]string{"K": "v1"})
+			}()
+			synctest.Wait()
+			if starts.Load() != 1 {
+				t.Fatalf("waiter did not coalesce with cloned key: starts=%d", starts.Load())
+			}
+			close(release)
+			synctest.Wait()
+			if !panicked || waiterErr != nil || waiterOut != "--version:v1" || starts.Load() != 2 {
+				t.Fatalf("panic recovery: panicked=%v waiter=(%q,%v) starts=%d", panicked, waiterOut, waiterErr, starts.Load())
+			}
+			for i, slot := range pool.active {
+				if slot != nil {
+					t.Fatalf("slot %d still occupied after panic", i)
+				}
+			}
+		})
 	})
 }

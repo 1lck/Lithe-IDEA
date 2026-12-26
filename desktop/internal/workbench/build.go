@@ -39,6 +39,11 @@ const (
 	buildOutputBytes    = 4 << 20
 )
 
+// buildModelLoadConcurrency is the effective per-project concurrency cap for
+// non-static model loads, sharing buildModelLoadsAtOnce as the single limit.
+// Tests may override it with cleanup restoration.
+var buildModelLoadConcurrency = buildModelLoadsAtOnce
+
 // buildToolProbeTimeout bounds one version probe of a build tool or runtime candidate so a
 // stalled wrapper or SDK cannot block model loading or candidate fallback. Tests shorten it.
 var buildToolProbeTimeout = 10 * time.Second
@@ -97,6 +102,7 @@ type buildState struct {
 	markerProbeRunning      bool
 	deferredDirProbes       []deferredBuildDirProbe
 	modelLoadSeq            uint64
+	modelLoadLimiter        *buildModelLoadLimiter
 	savedMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
 	watchMarkerStamps       map[buildMarkerReloadKey]buildFileStamp
 	linkedRoots             map[string][]string
@@ -1099,8 +1105,16 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 	messages := a.text.Build
 	// The load is a session of the Run window, which shows what the tool prints meanwhile.
 	feed := a.beginBuildSync(p, instance)
+	var modelTicket *buildModelLoadTicket
+	if captured.ModelSource != "" && captured.ModelSource != "static" {
+		if p.build.modelLoadLimiter == nil {
+			p.build.modelLoadLimiter = newBuildModelLoadLimiter(buildModelLoadConcurrency)
+		}
+		modelTicket = p.build.modelLoadLimiter.enqueue()
+	}
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		defer modelCancel()
+		defer modelTicket.release()
 		ctx, cancel := feed.bind(ctx)
 		defer cancel()
 		ctx, cancelLoad := bindStopped(ctx, loadCtx.Done())
@@ -1117,7 +1131,20 @@ func (a *App) loadBuildModelWith(p *project, index int, refresh bool) {
 			}
 		}
 		defer releaseInputs()
-		model, err := a.buildModelWithInputs(inputCtx, p, captured, kernel, feed, messages, refresh, inputCapture)
+		var model core.BuildModel
+		var err error
+		if waitErr := modelTicket.wait(inputCtx); waitErr != nil {
+			if !inputCapture.isCurrent() {
+				err = errBuildModelInputsRevoked
+			} else {
+				err = waitErr
+			}
+		} else {
+			func() {
+				defer modelTicket.release()
+				model, err = a.buildModelWithInputs(inputCtx, p, captured, kernel, feed, messages, refresh, inputCapture)
+			}()
+		}
 		if err != nil && !errors.Is(err, errBuildModelInputsRevoked) && feed.stopRequested() {
 			err = errBuildModelStopped
 		}
@@ -2129,16 +2156,102 @@ func buildRequiresPresent(path string, required []string, root string) bool {
 }
 
 func probeBuildTool(ctx context.Context, executable string, arguments []string, workingDirectory string, environment map[string]string) (string, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, buildToolProbeTimeout)
-	defer cancel()
-	output, waitErr := captureBuildProcess(probeCtx, executable, arguments, workingDirectory, environment, false, nil)
-	if waitErr != nil {
-		if errors.Is(probeCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			return "", fmt.Errorf("version check timed out after %s: %w", buildToolProbeTimeout, waitErr)
-		}
-		return "", waitErr
+	return defaultBuildToolProbePool.run(ctx, executable, arguments, workingDirectory, environment)
+}
+
+type buildModelLoadTicket struct {
+	limiter *buildModelLoadLimiter
+	ready   chan struct{}
+	granted bool
+	once    sync.Once
+}
+
+// buildModelLoadLimiter serializes excess non-static model loads in FIFO order.
+// Callers enqueue synchronously on the window thread so the selected build root
+// and sibling instances strictly preserve submission order regardless of
+// goroutine scheduling.
+type buildModelLoadLimiter struct {
+	mu      sync.Mutex
+	limit   int
+	active  int
+	waiters []*buildModelLoadTicket
+}
+
+func newBuildModelLoadLimiter(limit int) *buildModelLoadLimiter {
+	if limit <= 0 {
+		limit = buildModelLoadsAtOnce
 	}
-	return output.combined, nil
+	return &buildModelLoadLimiter{limit: limit}
+}
+
+func (l *buildModelLoadLimiter) enqueue() *buildModelLoadTicket {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	limit := l.limit
+	if limit <= 0 {
+		limit = buildModelLoadsAtOnce
+	}
+	if l.active < limit && len(l.waiters) == 0 {
+		l.active++
+		return &buildModelLoadTicket{limiter: l, granted: true}
+	}
+	ticket := &buildModelLoadTicket{limiter: l, ready: make(chan struct{})}
+	l.waiters = append(l.waiters, ticket)
+	return ticket
+}
+
+func (l *buildModelLoadLimiter) releaseLocked() {
+	if len(l.waiters) > 0 {
+		next := l.waiters[0]
+		copy(l.waiters, l.waiters[1:])
+		l.waiters[len(l.waiters)-1] = nil
+		l.waiters = l.waiters[:len(l.waiters)-1]
+		next.granted = true
+		close(next.ready)
+		return
+	}
+	if l.active > 0 {
+		l.active--
+	}
+}
+
+func (t *buildModelLoadTicket) wait(ctx context.Context) error {
+	if t == nil {
+		return nil
+	}
+	if t.ready != nil {
+		select {
+		case <-t.ready:
+		case <-ctx.Done():
+			t.release()
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		t.release()
+		return err
+	}
+	return nil
+}
+
+func (t *buildModelLoadTicket) release() {
+	if t == nil {
+		return
+	}
+	t.once.Do(func() {
+		l := t.limiter
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if t.granted {
+			l.releaseLocked()
+			return
+		}
+		if idx := slices.Index(l.waiters, t); idx >= 0 {
+			copy(l.waiters[idx:], l.waiters[idx+1:])
+			l.waiters[len(l.waiters)-1] = nil
+			l.waiters = l.waiters[:len(l.waiters)-1]
+		}
+	})
 }
 
 // buildCaptureBytes bounds each text captureBuildProcess keeps of a build command's output.
