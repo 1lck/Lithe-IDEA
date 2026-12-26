@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -292,7 +293,7 @@ func TestAPluginDrawnTabFollowsTheLanguageAndClosesWithItsProject(t *testing.T) 
 
 // The plugins' processes are told the family the user chose for the editor, not the one Lithe
 // brings along, and windows of the application follow a change as tool windows do.
-func TestAPluginIsToldTheEditorFont(t *testing.T) {
+func TestAPluginIsToldTheFonts(t *testing.T) {
 	h, _, drawn := processViewFixture(t)
 	h.await("a theme", func() bool { return h.app.themes.rendered != nil })
 	look := h.app.pluginWindowLook()
@@ -316,6 +317,21 @@ func TestAPluginIsToldTheEditorFont(t *testing.T) {
 	want := pluginview.ProcessFont{Family: "Menlo", Size: 17}
 	if font["family"] != want.Family || font["size"] != float64(want.Size) || look().Plugin.EditorFont != want {
 		t.Fatalf("after the user chose a font: %v, %+v", font, look().Plugin.EditorFont)
+	}
+
+	// This process draws the plugin's text, so the plugin measures it in the interface's font.
+	t.Cleanup(func() { pluginInterfaceFont.Store(nil) })
+	tellInterfaceFont(func(font *pluginview.ProcessInterfaceFont) { font.Family, font.Files = "Inter", []string{"/Inter.otf"} })
+	told := pluginInterfaceFont.Load()
+	tellInterfaceFont(func(font *pluginview.ProcessInterfaceFont) { font.Family = "Inter" })
+	if pluginInterfaceFont.Load() != told {
+		t.Error("the plugins are told the same font again")
+	}
+	h.app.invalidator.Invalidate()
+	h.settle()
+	font, _ = hears(t, conn, "theme")["interfaceFont"].(map[string]any)
+	if font["family"] != "Inter" || !reflect.DeepEqual(font["files"], []any{"/Inter.otf"}) || look().Plugin.InterfaceFont != told {
+		t.Fatalf("with a font of Lithe's own: %v, %+v", font, look().Plugin.InterfaceFont)
 	}
 }
 
