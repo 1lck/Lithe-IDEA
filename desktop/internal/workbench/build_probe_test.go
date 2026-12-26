@@ -517,31 +517,43 @@ func TestProbeBuildToolPoolSeparatesDistinctDimensionsAndRespectsCaseMode(t *tes
 			pool := &buildToolProbePool{
 				caseInsensitive: true,
 				start: func(ctx context.Context, _ string, _ []string, _ string, _ map[string]string) (string, error) {
-					starts.Add(1)
+					id := fmt.Sprintf("run-%d", starts.Add(1))
 					select {
 					case <-release:
-						return "ok", nil
+						return id, nil
 					case <-ctx.Done():
 						return "", ctx.Err()
 					}
 				},
 			}
+			var outDup, outLast, outFirst string
+			var errDup, errLast, errFirst error
 			// Sorted order: "PATH" < "Path", so mergeEnvironmentEntries resolves Path="C:\B".
 			go func() {
-				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`, "Path": `C:\B`})
+				outDup, errDup = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`, "Path": `C:\B`})
 			}()
 			go func() {
-				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"Path": `C:\B`})
+				outLast, errLast = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"Path": `C:\B`})
 			}()
+			synctest.Wait()
+			if n := starts.Load(); n != 1 {
+				t.Errorf("duplicate-key and last-sorted-key probes started %d times, want 1", n)
+			}
 			go func() {
-				_, _ = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`})
+				outFirst, errFirst = pool.run(ctx, `C:\tool.exe`, []string{"--version"}, `C:\Work`, map[string]string{"PATH": `C:\A`})
 			}()
 			synctest.Wait()
 			if n := starts.Load(); n != 2 {
-				t.Errorf("duplicate-key env probes started %d times, want 2", n)
+				t.Errorf("adding first-sorted-key probe yielded %d total starts, want 2", n)
 			}
 			close(release)
 			synctest.Wait()
+			if errDup != nil || errLast != nil || errFirst != nil {
+				t.Fatalf("unexpected errors: dup=%v last=%v first=%v", errDup, errLast, errFirst)
+			}
+			if outDup != outLast || outDup == outFirst {
+				t.Fatalf("coalescing mismatch: dup=%q last=%q first=%q", outDup, outLast, outFirst)
+			}
 		})
 	})
 
