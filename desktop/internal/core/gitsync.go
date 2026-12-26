@@ -105,6 +105,14 @@ func (c *Client) GitPull(ctx context.Context, root string, strategy GitPullStrat
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "pull", Mode: string(strategy)})
 }
 
+// GitPullReviewed integrates only the preflight's fetched commit. Core checks
+// both refs and tips under the writer lease, without fetching again.
+func (c *Client) GitPullReviewed(ctx context.Context, root string, strategy GitPullStrategy, target GitUpdateTarget) error {
+	return c.gitWrite(ctx, gitWriteRequest{
+		Root: root, Operation: "pullReviewed", Mode: string(strategy), ExpectedUpdate: &target,
+	})
+}
+
 // GitPullBranch integrates the fetched upstream of expectedBranch (a complete local
 // reference such as "refs/heads/main") into the checked-out branch at root using strategy,
 // refusing under Core's writer lease if HEAD moved off expectedBranch.

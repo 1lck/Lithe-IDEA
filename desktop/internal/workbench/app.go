@@ -256,9 +256,11 @@ type Kernel interface {
 	GitRenameBranch(ctx context.Context, root string, branch core.GitReference, name string) error
 	GitFetch(ctx context.Context, root string, options *core.GitFetchOptions) error
 	GitFetchPlan(ctx context.Context, options core.GitFetchOptions, root string) (core.GitFetchPlan, error)
+	GitTrackingOverview(ctx context.Context, root string) (core.GitTrackingOverview, error)
 	GitPullPreflight(ctx context.Context, root string) (core.GitPullPreflight, error)
 	GitFetchSettingsOf(ctx context.Context, root string) (core.GitFetchSettings, error)
 	GitPull(ctx context.Context, root string, strategy core.GitPullStrategy) error
+	GitPullReviewed(ctx context.Context, root string, strategy core.GitPullStrategy, target core.GitUpdateTarget) error
 	GitPullBranch(ctx context.Context, root string, strategy core.GitPullStrategy, expectedBranch string) error
 	GitUpdatePlanRoute(ctx context.Context, branch core.GitReference, worktrees []core.GitWorktree) (core.GitUpdatePlan, error)
 	GitUpdatePlanInspect(ctx context.Context, request core.GitUpdatePlanInspectRequest) (core.GitUpdatePlan, error)

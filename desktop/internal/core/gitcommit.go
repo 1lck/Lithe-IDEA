@@ -46,6 +46,8 @@ type gitWriteRequest struct {
 	// ExpectedBranch guards a pull under Core's writer lease: HEAD must stay on this complete
 	// local reference (refs/heads/<name>) before and after resolving its upstream commit.
 	ExpectedBranch string `json:"expectedBranch,omitempty"`
+	// ExpectedUpdate binds a pullReviewed write to both full refs and their reviewed commits.
+	ExpectedUpdate *GitUpdateTarget `json:"expectedUpdate,omitempty"`
 	// WorktreeMode is how createWorktree takes its branch: newBranch, existingBranch or detached.
 	WorktreeMode string `json:"worktreeMode,omitempty"`
 	// Message labels a stash, and Reference names the stash a stash operation acts on.
