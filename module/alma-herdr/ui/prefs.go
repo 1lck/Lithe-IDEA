@@ -38,6 +38,9 @@ type prefsData struct {
 
 	ManualResume bool `json:"manualResume,omitempty"` // do not go on by itself after a usage limit
 
+	Open     map[string]string `json:"open,omitempty"`     // by workspace, the conversation shown last
+	ChatSide bool              `json:"chatSide,omitempty"` // the chat is beside the editor
+
 	QuotaPins   map[string]bool `json:"quotaPins,omitempty"` // the accounts whose quota stays in sight
 	QuotaHidden bool            `json:"quotaHidden,omitempty"`
 }
@@ -92,6 +95,9 @@ func (d *prefsData) fill() {
 	}
 	if d.Later == nil {
 		d.Later = map[string]int64{}
+	}
+	if d.Open == nil {
+		d.Open = map[string]string{}
 	}
 	if d.QuotaPins == nil {
 		d.QuotaPins = map[string]bool{}
@@ -180,6 +186,41 @@ func (p *prefs) fold(section string, folded bool) {
 	p.changed("fold " + section)
 }
 
+// place is where the chat was last.
+func (p *prefs) place() Place {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.data.ChatSide {
+		return PlaceSidebar
+	}
+	return PlaceEditor
+}
+
+func (p *prefs) setPlace(place Place) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if side := place == PlaceSidebar; p.data.ChatSide != side {
+		p.data.ChatSide = side
+		p.changed("chat-side")
+	}
+}
+
+// lastOpen is the conversation of workspace that was shown last.
+func (p *prefs) lastOpen(workspace string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.data.Open[workspace]
+}
+
+func (p *prefs) setLastOpen(workspace, key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if key != "" && p.data.Open[workspace] != key {
+		p.data.Open[workspace] = key
+		p.changed("open " + workspace)
+	}
+}
+
 // addHistory records a message that was sent.
 func (p *prefs) addHistory(key, text string) {
 	p.mu.Lock()
@@ -247,6 +288,10 @@ func (p *prefs) save() error {
 			if d.QuotaPins[key] = p.data.QuotaPins[key]; !d.QuotaPins[key] {
 				delete(d.QuotaPins, key)
 			}
+		case "open":
+			d.Open[key] = p.data.Open[key]
+		case "chat-side":
+			d.ChatSide = p.data.ChatSide
 		case "quota-hidden":
 			d.QuotaHidden = p.data.QuotaHidden
 		}

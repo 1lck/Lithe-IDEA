@@ -30,6 +30,8 @@
    - `scripts/build/ci.sh`：供 `native-modules.yml` 在 5 个平台 runner 上直接调用的统一 CI 入口，执行格式检查、单元测试、原生探针与打包；如果模块依赖固定 commit 的 `Lithe-core-rust` SDK，脚本必须在无本地 checkout 时能自动获取该 commit。
    - `.gitignore`：至少忽略 `dist/`、`.zig-cache/`、`.artifacts/`，避免构建产物污染工作区。
 
+由后端进程绘制界面（`processView`）的模块没有动态库，不需要 `@LIBRARY@`、`frontend`、Zig 和原生导出探针，其余要求相同，见 [alma-herdr](alma-herdr/)。
+
 ## 使用 GitHub 工具窗口
 
 模块按 macOS 和 Linux 的 amd64、arm64，以及 Windows amd64 分别构建；各平台的运行验证与宿主支持范围见模块说明。安装包含 GitHub 模块的桌面包后，在右侧工具窗口或命令面板打开 GitHub，从账号菜单登录，不需要 GitHub CLI。输入 `owner/name`，或留空让模块识别当前仓库。可在插件管理页卸载模块。

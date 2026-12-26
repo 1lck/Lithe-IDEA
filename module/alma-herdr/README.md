@@ -5,17 +5,17 @@
 - **Chat**：读各家 CLI 写在本机的会话日志，排成消息、步骤、diff。
 - **Terminal**：每个会话背后是一个真实终端里的原版 CLI。审批弹窗、工作状态从它的屏幕上读出来，你的消息和按键也打进这个终端。
 
-不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。这是独立试验用的 Go 模块，不依赖 `desktop/` 或 `module/agent-manager`，只在显式选择时编入开发版，不登记进正式发行清单。
+不调用任何模型 API，也不读取密钥；登录、模型、MCP、hooks 都沿用你自己的 CLI 配置。它是随 Lithe 分发的插件（`io.github.lithe-idea.alma-herdr`），在自己的进程里绘制界面，宿主里没有专为它写的代码；也不依赖 `module/agent-manager`。
 
-## 在 IDE 中试用
+## 在 Lithe 中使用
 
-从仓库根目录运行 `make run plugin=alma-herdr`，或用 `make build-plugin plugin=alma-herdr` 只构建开发版。此入口选择单个源码模块，不同时注入其他模块。单独执行 `make` 仍显示仓库帮助。
+`make run` 会把它和其他已登记的模块一起打包注入。只想要这一个时用 `make run plugin=alma-herdr`，只构建不启动用 `make build-plugin`。可在“设置 → 插件 → 已安装”卸载。
 
-打开受信任的本地项目，点击左侧“Alma · 对话”展开或收起对话列表。选中会话或新建后，在普通编辑器标签中对话。用标题栏的移动按钮切换到侧栏或返回编辑器。同一项目复用会话、输入草稿和终端；颜色和语言跟随 IDE。关闭项目会释放界面，已由 herdr-core 持有的进程继续运行。
+打开受信任的本地项目，点击左侧“Alma”展开对话列表。选中会话或新建后，对话在编辑器标签中打开；用标题栏的移动按钮在编辑器和右侧“Alma Chat”之间切换，对话始终只有一份。同一项目复用会话、输入草稿和终端；颜色、字体和语言跟随 IDE。关闭项目会释放界面，已由 herdr-core 持有的进程继续运行。
 
-列表包含本机所有目录的会话，打开时停在当前项目；点“工作区”标签切换目录，超过 10 个时其余收进“+N”。每个窗口只接回自己启动的终端。
+列表包含本机所有目录的会话，打开时停在当前项目；点“工作区”标签切换目录，超过 10 个时其余收进“+N”。每个项目只接回自己启动的终端。未受信任的项目先询问，远程项目暂不支持。
 
-本地 CI：`LITHE_CORE_PIN=1 ./module/alma-herdr/scripts/build/ci.sh`，覆盖模块竞态检查、工作台无头交互及带标签构建。安装 herdr-core 后可加 `ALMA_HERDR_TEST_HC=1` 验证隔离核心。
+对话还在工作、消息还在排队，或在等额度恢复时，即使收起窗口，插件进程也会留着；空闲后由 Lithe 按通用规则结束。
 
 ## 独立运行
 
@@ -55,7 +55,7 @@ go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰�
 
 - 默认优先使用 `hc` 或 `herdr-core`。关窗只断开连接，已经送进终端的任务继续跑；再次打开时按项目目录接回本模块启动的终端。还在界面里排队、尚未送出的消息不会保留。要结束 CLI，请在 Terminal 里退出它。
 - 未安装 herdr-core 或显式使用 `-local` 时使用本地 PTY，关窗会中断任务。已安装但首次连接失败时会报错，不会偷偷启动第二份 CLI。
-- 嵌入宿主时通过 `runtime.Config.Core` 传入 `hc.Command(path, nil)`；不依赖宿主的 agent-manager。可用 `ALMA_HERDR_TEST_HC=1 go test -race ./...` 启用隔离的真实核心测试，CLI 仍由测试程序模拟。
+- 可用 `ALMA_HERDR_TEST_HC=1 go test -race ./...` 启用隔离的真实核心测试，CLI 仍由测试程序模拟。
 - 额度恢复后的自动继续要靠本界面开着才会发出。关着时错过的，12 小时内重新打开会补发，超过就不再发送。
 - 剩余额度不在后台查询。平时只读本机已有的记录：Codex 的会话日志、Claude Code 记在 `.claude.json` 里的结果，以及 Magpie（开着时）已有的数字；超过 15 分钟的会标明截至什么时间。点开面板时，才让 Claude Code 和 Antigravity 各自查询一次，一分钟内不重复；点刷新时，Magpie 也会重新查询。
 - 查询由 CLI 用自己当时的登录完成，本模块不读取、保存或刷新登录令牌，也不发送提示词，不消耗额度。如果设置了 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`，Claude Code 只会给出旧数字，所以查询时只对这一个进程取消该设置，并关闭遥测、错误上报和自动更新。
@@ -80,17 +80,20 @@ go run ./cmd/alma-herdr -demo      # 只看界面，用编造的会话，不碰�
 | `repo` | 会话所在分支与 PR 的状态，用 `git` 和 `gh` 读取 |
 | `i18n` | 中英文词条，键名与 Alma 相同，自有词条以 `lithe.` 开头 |
 | `ui`、`theme` | viva 界面和配色 |
+| `plugin` | 接入 Lithe：每个项目一份后端和界面，负责窗口、外观、信任、提醒和保活 |
+| `cmd/lithe-alma-herdr`、`cmd/alma-herdr` | 插件进程，以及独立运行的程序 |
 
 ## 测试
 
 ```sh
-go vet ./... && go test -race ./...
+make check     # 检查、测试并打包，与 CI 相同
+make package   # 只打包到 dist/
 ```
 
-`runtime/fakecli_test.go` 让测试程序在真实终端里假扮 Claude 和 Codex，走完「新建、信任弹窗、对话、关闭、重开、续聊」，不需要登录，也不花 token。
+`runtime/fakecli_test.go` 让测试程序在真实终端里假扮 Claude 和 Codex，走完「新建、信任弹窗、对话、关闭、重开、续聊」，不需要登录，也不花 token。`plugin/lithe_test.go` 扮演 Lithe，把插件作为子进程启动，检查窗口、外观和信任流程。
 
 ## 来源
 
-模块资源 `assets/icon.png` 来自 Alma 应用图标，工作台左侧入口直接嵌入同一份资源。右栏只用于接收移动过来的对话，不另设入口。
+`assets/icon.png` 来自 Alma 应用图标，用作插件图标和两侧的入口。
 
 界面、交互、弹窗识别规则和 `catalog` 移植自 [Alma](https://github.com/yetone/alma) 的 Herdr（MIT License，Copyright (c) 2025-2026 yetone，许可全文见 `catalog/LICENSE.alma`），对照版本为 `53b37ab5`（0.4.3066，2026-12-26）的 `desktop-native/internal/app`；剩余额度对照 `117a3341`（2026-12-26），另含 `server-go/internal/quotas`。各 CLI 的标志同样取自 Alma；额度里其他厂商的标志来自 LobeHub Icons（MIT License）；线条图标来自 Lucide（ISC License）。

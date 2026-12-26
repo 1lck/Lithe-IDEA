@@ -21,11 +21,15 @@ func (a *App) renderHeader(p theme.Palette, sess core.Session, open bool) {
 	if narrow {
 		left = 12
 	}
-	ui.Row().FillWidth().Height(theme.HeaderHeight).PadSides(0, 10, 0, left).Items(ui.Center).Gap(8.125).Background(p.Canvas).Shrink(0).Children(func() {
+	right := float32(10)
+	if a.place == PlaceSidebar {
+		right = max(right, a.opts.HeaderRoom)
+	}
+	ui.Row().FillWidth().Height(theme.HeaderHeight).PadSides(0, right, 0, left).Items(ui.Center).Gap(8.125).Background(p.Canvas).Shrink(0).Children(func() {
 		if a.shell == nil || narrow {
 			a.renderMoveButton(p)
 		}
-		if open && a.chatWidth >= 365 {
+		if open && a.chatWidth >= 300 {
 			a.renderBreadcrumb(p, sess, narrow)
 		}
 		if open && sess.Archived {
