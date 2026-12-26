@@ -36,7 +36,7 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 		map[string]any{
 			"type":  "label",
 			"style": "title",
-			"text": tr(lang, "settings.heading"),
+			"text":  tr(lang, "settings.heading"),
 		},
 		map[string]any{
 			"type": "label",
