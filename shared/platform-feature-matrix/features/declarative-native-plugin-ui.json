@@ -4,7 +4,7 @@
   "group": "插件界面",
   "capability": "在插件工具窗口中显示表单、表格、树和交互画布，并把操作交给插件处理。",
   "owner": "Plugin Platform",
-  "verification": "用合成视图函数返回控件、分页树和画布，核对点击、编辑、展开、分页、缩放与刷新；验证禁用态 textField/select/segmented 走 Viva 原生禁用语义（含切换过渡防回写、绑定草稿保护、禁用恢复后未提交草稿仍按 Enter/失焦发出 change 与配对无头视觉回归）；关闭窗口或停用插件，确认取消调用并拒绝迟到结果。",
+  "verification": "用合成视图函数返回控件、分页树和画布，核对点击、编辑、展开、分页、缩放与刷新；验证禁用态 textField/select/segmented 走 Viva 原生禁用语义（含切换过渡防回写、绑定草稿保护、禁用恢复后未提交草稿仍按 Enter/失焦发出 change 与配对无头视觉回归），以及无绑定禁用等宽占满宽度 textField 完整换行显示并支持宿主复制按钮（TestDrawShowsAndCopiesTheWholeOfADisabledCodeField）；关闭窗口或停用插件，确认取消调用并拒绝迟到结果。",
   "notes": "画布支持包内图片和路径渐变；图片透明度、触控板捏合缩放等仍有降级，图片按不透明绘制。",
   "macos": {
     "implementationStatus": "partial",

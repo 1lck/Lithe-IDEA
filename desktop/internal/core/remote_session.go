@@ -788,6 +788,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // without touching disk or workspace state.
 // workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
 // without touching disk or workspace state.
+// toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
+// tool definition declares; it reads no file, so the host's own Core answers it.
 // git.classifyMetadataEffects and git.classifyWorkspacePaths read the paths a watch reported and
 // the Git directories and repository identifiers the window names; they read no file and start
 // no process, so the host's own Core answers them with the platform of the workspace that was
@@ -858,6 +860,7 @@ var payloadOnlyCommands = map[string]bool{
 	"text.decode":                             true,
 	"text.encode":                             true,
 	"toolchains.editConsumerPreferences":      true,
+	"toolchains.executableLayoutHome":         true,
 	"toolchains.resolveConsumerPreferences":   true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,

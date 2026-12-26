@@ -190,7 +190,7 @@ type Capabilities map[string][]int
 //   - build provider inline test reports
 //     and runtime debug; build system instance options and task preparations.
 //
-//   - ui commands with no window whose only placements are toolbar and menu.
+//   - ui commands with no window whose only placement is toolbar.
 //
 //   - VCS provider annotation, file history, file operations, metadata
 //     watching, authentication, history entry diffs, status in the project tree

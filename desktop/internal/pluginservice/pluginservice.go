@@ -88,6 +88,9 @@ type Service struct {
 	actions *editorActionBindings
 	// searchProviders holds custom Search Everywhere provider registrations (hostsearch.go).
 	searchProviders *searchProviderBindings
+	// runtimeLang is the latest UI language tag supplied by the workbench for UI contribution
+	// localization and backend startup.
+	runtimeLang atomic.Pointer[string]
 	// OnSearchProvidersChanged notifies the workbench when providers are added or removed for root.
 	OnSearchProvidersChanged func(root string)
 	// ledger records the run processes this app started, so the next start can end leftovers.
@@ -175,6 +178,8 @@ type Service struct {
 	// contribution the host ran. A nil RecordFailed drops the error: the result is diagnostics,
 	// and the attempt it describes already went its own way.
 	RecordFailed func(ctx context.Context, err error)
+	// ToolchainBackgroundFailed reports a failed toolchain lookup when discovery can continue.
+	ToolchainBackgroundFailed func(ctx context.Context, operation string, err error)
 	// LedgerFailed reports a failure reading, recording or forgetting process-ledger entries.
 	// Production always wires the owning log boundary before starting runs.
 	LedgerFailed func(ctx context.Context, err error)

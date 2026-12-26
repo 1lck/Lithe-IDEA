@@ -14,10 +14,13 @@ enum {
     PROC_SEEN = 96,
     /* From the process: ProcPage; orders; the calls; ProcDrawing... to the end. */
     PROC_PAGE,
-    PROC_UNSUPPORTED /* u32: the Viva operation the library used and cannot use here */
+    PROC_UNSUPPORTED, /* u32: the Viva operation the library used and cannot use here */
+    /* u64 number; the bytes of an image. A page after it has the order to register it. */
+    PROC_PAGE_IMAGE
 };
 
-/* What the desktop saw and the user did. Without a number it only says that the desktop
+/* What the desktop saw and the user did. The status of the answer is what the library's
+ * callback returned for the last event. Without a number it only says that the desktop
  * took the last page, and there is no answer. A page that is not on the screen is not
  * taken, and as in the desktop, the library then gets no further by itself: it draws
  * again only for what the user does. */
@@ -40,8 +43,15 @@ typedef struct ProcPage {
  *
  * Orders and events have the same head. An order is what the library asks for once, for
  * the element that has the id: V_OP_FOCUS, V_OP_SCROLL (VScroll flags, two offsets),
- * V_OP_TEXT_FIELD (a selection), or V_OP_CLIPBOARD_SET (text) for none. An event is
- * V_OP_TEXT_FIELD: u32 action, text. */
+ * V_OP_SCROLL_TO_KEY (text), V_OP_TEXT_FIELD (a selection), or V_OP_CLIPBOARD_SET (text)
+ * for none. What Viva keeps for a library is changed by orders too, which are done one
+ * after the other: V_OP_IMAGE_REGISTER and V_OP_IMAGE_RELEASE, whose id is the number of
+ * the image, V_OP_TREE_*, whose id is that of the tree, with the argument struct and what
+ * it pointed to, and V_OP_TABLE_SELECT, _SORT and _FOCUS with a VTableAct.
+ *
+ * Events: V_OP_TEXT_FIELD: u32 action, text. V_OP_FOCUS: u32. V_OP_ANIMATE: u64 elapsed,
+ * u64 duration. V_OP_DROP_TARGET: u32 whether it was dropped, u32 source, data.
+ * V_OP_CONTROL: u32 PROC_ON_*, the event struct without pointers, the texts of a key. */
 typedef struct ProcNode {
     uint32_t op, size;
     uint64_t id; /* the same for the same element of the next page */
@@ -50,9 +60,14 @@ typedef struct ProcNode {
 /* Calls Viva does not have: the footer of a dialog, before its body, and a row of a list,
  * after a u32, which row that is. */
 enum { PROC_FOOTER = 0xff01, PROC_ROW };
+enum { PROC_ON_KEY, PROC_ON_POINTER, PROC_ON_SCROLL };
+
+/* A node in V_OP_TREE_SET_NODES. The labels follow all nodes. */
+typedef struct ProcTreeNode { uint32_t key, parent, flags, text; float height; } ProcTreeNode;
 
 /* What Viva reported for one call: size bytes of the out struct without what the user
- * just did, which is in edges, and the text it pointed to. */
+ * just did, which is in edges, and the text it pointed to. For a table it is the keys of
+ * the chosen rows if there can be several. */
 typedef struct ProcWidget {
     uint64_t id;
     uint32_t size, text, edges;
@@ -72,8 +87,13 @@ typedef struct ProcDrawing {
 /* The widget of a list: the rows Viva asked for, last excluded. */
 typedef struct ProcRows { uint32_t first, last; } ProcRows;
 
-enum { PROC_NO_TEXT = 0xffffffff, PROC_MAX_ARGS = 128, PROC_MAX_OUT = 64, PROC_MAX_NODES = 32 << 10, PROC_MAX_DEPTH = 32,
-       PROC_MAX_OPTIONS = 256, PROC_MAX_TEXT = 64 << 10, PROC_MAX_PAGE = 4 << 20 };
+/* The bit in the widget of a context menu, or of a row with a submenu, that Viva does not
+ * have: it asked for the rows, which are declared only then. */
+enum { PROC_MENU_OPENED = 2 };
+
+enum { PROC_NO_TEXT = 0xffffffff, PROC_MAX_ARGS = 144, PROC_MAX_OUT = 112, PROC_MAX_NODES = 32 << 10, PROC_MAX_DEPTH = 32,
+       PROC_MAX_OPTIONS = 256, PROC_MAX_TEXT = 64 << 10, PROC_MAX_PAGE = 4 << 20,
+       PROC_MAX_ORDERS = 8 << 20, PROC_MAX_IMAGE = 16 << 20, PROC_MAX_IMAGES = 256, PROC_MAX_NEW_IMAGES = 64 << 20 /* bytes between two pages */ };
 
 /* An element takes what was asked for the next one: its layout, its paint callback. The
  * calls that ask for that do not, nor do those that only have elements in them. */
@@ -87,6 +107,8 @@ typedef struct ProcOp {
     uint16_t text[3];        /* strings; the last one of an input is its value */
     uint16_t options, path, count; /* an array of strings, or of VPathCommand */
     uint16_t children, owner;
+    uint16_t handle;         /* the number of an image or a tree */
+    uint16_t calls[3], users[3]; /* callbacks for what happens later; on the way they only say that they are there */
     uint16_t edge;           /* the word of the out struct that says what the user just did, */
     uint16_t value;          /* its text, */
     uint16_t key, kind;
@@ -96,6 +118,10 @@ typedef struct ProcOp {
 const ProcOp *proc_op(uint32_t op);
 static inline bool proc_is_input(uint32_t op) { return op == V_OP_TEXT_FIELD || op == V_OP_TEXT_AREA; }
 static inline bool proc_is_choice(uint32_t op) { return op >= V_OP_CHECKBOX && op <= V_OP_COMBOBOX; }
+/* Viva may refuse these because of the rest of the page, which is no error of it. */
+static inline bool proc_may_fail(uint32_t op) {
+    return op == V_OP_MENU || op == V_OP_CONTEXT_MENU || op == V_OP_DRAG_SOURCE || op == V_OP_DROP_TARGET || op == V_OP_ANIMATE;
+}
 static inline uint32_t proc_text_limit(uint32_t op) { return op == V_OP_MARKDOWN ? V_MARKDOWN_MAX_SOURCE : PROC_MAX_TEXT; }
 
 /* The process. A surface passes its library's calls and the desktop's PROC_SEEN on, and
@@ -115,6 +141,14 @@ void proc_page_set(uintptr_t page, const uint8_t *calls, size_t n);
 void proc_page_paint(uintptr_t page, const uint8_t *drawings, size_t n);
 void proc_page_order(uintptr_t page, const uint8_t *orders, size_t n);
 void proc_page_hold(uintptr_t page, const uint64_t *widgets, size_t n);
+void proc_page_image(uintptr_t page, uint64_t number, const uint8_t *data, size_t n); /* before its order */
+/* Gives the page what it passes to litheProcessPageAsk when Viva wants to know now what the
+ * library makes of an event. */
+void proc_page_asks(uintptr_t page, uintptr_t handle);
+int32_t litheProcessPageAsk(uintptr_t handle); /* in Go; negative without an answer */
+/* Whether the last declaration changed what Viva keeps for the library, so that the process
+ * has to hear what came of it even if it looks the same. */
+bool proc_page_moved(uintptr_t page);
 /* Forgets what another process was told. The page stays as it is. */
 void proc_page_renew(uintptr_t page);
 /* What Viva reported while the page was declared. NULL if it was not since the last call. */
