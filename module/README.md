@@ -80,7 +80,11 @@ make -C module/github check
 
 ## 随桌面打包
 
-正式版按 `official-plugins` 前缀查主仓库的分卷 Release（`official-plugins-1`、`official-plugins-2` 等）。正整数仅表示存储分卷，不表示兼容版本。按卷号从大到小查找精确文件名，仅在 404 时换卷，校验失败直接中止。资产名为 `<id>-<version>-<GOOS>-<GOARCH>.zip`，只追加，不覆盖或清理历史版本。正式发布按版本号选择低于本次版本的最高已发布稳定版，比较两版的插件 ID、版本与目标平台。首轮补齐分卷中缺少的包；已有上版锁文件后，未变的包必须存在且摘要一致。新增或升级只构建尚未发布的包，移除不删历史资产。修改模块须同步升版。CI 在独立任务签名，桌面包校验通过后才追加上传，每卷最多 1000 项。预检不发布。每次桌面 Release 附带 `official-plugins.lock.json`，记录本版全部 ZIP 摘要。AutoBuild 仅使用本次固定提交的源码在各平台原生构建，以临时密钥签名并随客户端交付；不读取正式版锁、不下载或发布官方插件 ZIP。预览版官方列表仅提供随包恢复，社区市场不受影响。每个桌面版本按自己的检出选择包，不读 Latest。构建需配置 `LITHE_PLUGIN_PUBLISHER_KEYS`，缺摘要、下载失败或签名不匹配时停止打包。校验清单和签名 ZIP 都编入程序本体，应用内更新和各种安装方式都会带上。锁文件里没变的插件字节相同，增量补丁不会重复携带，启动时也不会重新安装。卸载只删除安装副本，断网时仍可从「插件市场 → 官方」恢复；恢复须重新审批，不继承首次预装的原生权限。
+正式版按 `official-plugins` 前缀查主仓库的分卷 Release（`official-plugins-1`、`official-plugins-2` 等）。正整数仅表示存储分卷，不表示兼容版本。按卷号从大到小查找精确文件名，仅在 404 时换卷，校验失败直接中止。资产名为 `<id>-<version>-<GOOS>-<GOARCH>.zip`，发布后不覆盖，也不清理历史版本。修改模块须同步升版。
+
+新版本合入 main 后，[Official Plugins 工作流](../.github/workflows/official-plugins.yml)只构建尚未发布的包，签名后放进草稿 Release `official-plugins-N`。维护者在 GitHub 的 Releases 页点 “Publish release” 才公开，发布时保留 “Set as a pre-release”。某个任务失败时用 “Re-run failed jobs” 重跑；还没发布的版本又改了代码时，在 main 上手动运行工作流，用新代码替换草稿里的包。
+
+桌面发版（包括预检）不构建插件，只使用已发布的包：开始时核对本版登记的包都已发布，与上一稳定版锁过的摘要一致，否则列出缺少的包并停止。每次桌面 Release 附带 `official-plugins.lock.json`，记录本版全部 ZIP 摘要。AutoBuild 仅使用本次固定提交的源码在各平台原生构建，以临时密钥签名并随客户端交付；不读取正式版锁、不下载或发布官方插件 ZIP。预览版官方列表仅提供随包恢复，社区市场不受影响。每个桌面版本按自己的检出选择包，不读 Latest。构建需配置 `LITHE_PLUGIN_PUBLISHER_KEYS`，缺摘要、下载失败或签名不匹配时停止打包。校验清单和签名 ZIP 都编入程序本体，应用内更新和各种安装方式都会带上。锁文件里没变的插件字节相同，增量补丁不会重复携带，启动时也不会重新安装。卸载只删除安装副本，断网时仍可从「插件市场 → 官方」恢复；恢复须重新审批，不继承首次预装的原生权限。
 
 普通源码构建（`go build` 或 `NO_PLUGINS=1 make run`）无需准备签名产物，也不会把本地开发包带入安装包。指定 `LITHE_OFFICIAL_PLUGIN_ROOT` 或 `LITHE_OFFICIAL_PLUGINS` 启用随包分发后，桌面打包脚本按 [同仓清单](official-plugins.json) 和目标平台选择模块。`localArchive` 默认相对清单目录解析，可用 `LITHE_OFFICIAL_PLUGIN_ROOT` 指定独立的已签名产物目录。例如在该目录下准备 `github/dist/package/`，并在构建环境中设置 `LITHE_PLUGIN_PUBLISHER_KEYS`（密钥 ID 到十六进制 Ed25519 公钥的 JSON 对象），然后执行：
 

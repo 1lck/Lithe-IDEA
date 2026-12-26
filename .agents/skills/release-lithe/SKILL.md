@@ -13,6 +13,7 @@ version or review a release does not authorize publication.
 | --- | --- | --- |
 | Stable desktop | [Desktop Release](../../../.github/workflows/desktop-release.yml) publishes `desktop-vMAJOR.MINOR.PATCH` with `--prerelease=false` | All sections below |
 | Rolling desktop preview | [Desktop AutoBuild](../../../.github/workflows/desktop-autobuild.yml) publishes `desktop-AutoBuild` with a timestamped package version | Check Viva before preparing a preview. The workflow derives the suffix automatically |
+| Bundled plugins | [Official Plugins](../../../.github/workflows/official-plugins.yml) drafts `official-plugins-N`; the user publishes it | Publish the bundled plugins before a desktop release |
 | Plugin | The plugin repository and Store rules | Choose the version number. Check the required host version and publication status |
 
 For a manual Desktop Release preflight, explicitly set `publish=false` and
@@ -40,6 +41,26 @@ jobs for a verified release preparation. Only a single app version line plus
 matching new notes counts as unchanged platform behavior in the matrix gate.
 A historical notes correction keeps its published version. A standalone
 manifest change or a mixed change gets normal checks.
+
+## Publish the bundled plugins before a desktop release
+
+Desktop Release, including a preflight, only ships bundled plugins that are
+already published. It stops in its first job and lists the missing packages
+otherwise. [Official Plugins](../../../.github/workflows/official-plugins.yml)
+builds and signs every unpublished version registered on main and puts the
+packages into a draft release named `official-plugins-N`.
+
+1. Before tagging, compare the versions in
+   [module/official-plugins.json](../../../module/official-plugins.json) at the
+   target commit with the published `official-plugins-N` releases.
+2. For unpublished versions, check that the draft holds the package for every
+   registered platform, and that no module changed after the commit named in
+   the draft's notes. If one did, run the workflow on main again; it replaces
+   the drafted packages.
+3. Ask the user to publish the draft and to keep "Set as a pre-release"
+   selected. Publishing is the user's step: do not publish it without explicit
+   authorization. A published package can never be replaced, only followed by a
+   higher version.
 
 ## Sync Viva before a desktop release
 
