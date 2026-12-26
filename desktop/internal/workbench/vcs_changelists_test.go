@@ -632,6 +632,57 @@ func TestVcsChangeListsCommitAnywayRechecksScope(t *testing.T) {
 	}
 }
 
+func TestVcsChangeListsCommitStopsWhenDetectionDropsRoot(t *testing.T) {
+	gate := newBlockingGate(t)
+	h := newVcsDisabledHarness(t, &vcsChangeListGateKernel{testKernel: &testKernel{Client: core.NewClient()}, project: gate}, []string{"en-US"}, nil)
+	defer gate.Release()
+	p, view, state := openVcsDisabledTarget(t, h)
+	target, ok := p.vcsTarget(vcsFixtureID, h.app.vcsWindowsShown()[0])
+	if !ok {
+		t.Fatal("missing active VCS target")
+	}
+	h.await("initial projection", func() bool { return h.app.vcsListsReady(state) })
+	createVcsChangeListViaUI(t, h, state, "Other")
+
+	// Hold the final assignment read while a new detection drops the only
+	// working copy. There is no replacement root to trigger selectRoot.
+	const draft = "Keep this draft"
+	h.app.post(func(a *App) {
+		a.settings.SkipCommitMessageChecks = true
+		view.message.SetText(draft)
+		a.commitVcs(p, target, surfaceButton)
+	})
+	h.await("final assignment read", func() bool { return state.lists.running })
+	gate.AwaitStarted(t, "commit projection")
+	marker := filepath.Join(target.root.Path, ".fakevcs")
+	if err := os.Rename(marker, marker+".hidden"); err != nil {
+		t.Fatal(err)
+	}
+	h.app.post(func(a *App) { a.detectVcsRoots(p) })
+	h.await("working copy no longer detected", func() bool {
+		return !p.vcs.detecting && p.vcs.failure == "" && len(p.vcs.roots(target.window.Vcs)) == 0
+	})
+	// Keep the fixture's request recorder writable for a stale provider call.
+	if err := os.Rename(marker+".hidden", marker); err != nil {
+		t.Fatal(err)
+	}
+	gate.Release()
+	h.settleChain()
+	if _, err := os.Stat(filepath.Join(marker, "checkin.json")); !errors.Is(err, os.ErrNotExist) || view.message.Text() != draft {
+		t.Fatalf("commit reached a removed working copy or lost the draft: checkin=%v draft=%q", err, view.message.Text())
+	}
+	if state.lists.running || len(state.lists.queue) != 0 || view.isBusy() {
+		t.Fatal("removed working copy still has pending work")
+	}
+
+	// A deferred action captured by the old window cannot retry the commit.
+	h.app.post(func(a *App) { a.commitVcs(p, target, surfaceButton) })
+	h.settleChain()
+	if _, err := os.Stat(filepath.Join(marker, "checkin.json")); !errors.Is(err, os.ErrNotExist) || view.message.Text() != draft {
+		t.Fatalf("stale action retried commit: checkin=%v draft=%q", err, view.message.Text())
+	}
+}
+
 func TestVcsChangeListsGroupedCheckboxAndScrolling(t *testing.T) {
 	h, target := perfVcsChangeLists(t)
 	state := target.state

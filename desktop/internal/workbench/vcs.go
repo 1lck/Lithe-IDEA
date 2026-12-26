@@ -1477,7 +1477,16 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 // commitVcs runs host and optional pre-commit checks, then commits the included changes with the
 // message in the window.
 func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
-	if !a.currentVcsTarget(p, t) || a.vcsChangeListsBusy(t) || t.state.lists.dialog != changeListNoDialog {
+	// A new detection can drop the last root without selecting a replacement.
+	// The retained view and draft alone cannot authorize a provider write.
+	if p == nil || p.vcs.detecting || p.vcs.failure != "" || !slices.Contains(p.vcs.detection.Roots, t.root) {
+		return
+	}
+	detection := p.vcs.generation
+	current := func() bool {
+		return a.currentVcsTarget(p, t) && !p.safeMode() && p.vcs.generation == detection
+	}
+	if !current() || a.vcsChangeListsBusy(t) || t.state.lists.dialog != changeListNoDialog {
 		return
 	}
 	message := strings.TrimSpace(t.view.message.Text())
@@ -1489,19 +1498,19 @@ func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
 	listInUse := t.state.lists.inUse()
 	// Automation also calls valid while this view's own checks are running.
 	valid := func() bool {
-		return a.currentVcsTarget(p, t) && a.vcsListsReady(t.state) &&
+		return current() && a.vcsListsReady(t.state) &&
 			t.state.lists.inUse() == listInUse && (!listInUse || t.state.lists.activeID() == activeListID) &&
 			strings.TrimSpace(t.view.message.Text()) == message && slices.Equal(t.state.commitPaths(), paths)
 	}
 	// Re-read assignments just before check-in, even for Commit Anyway. Another
 	// window can move a file while this one displays the pre-commit report.
 	proceed := func(a *App) {
-		if !a.currentVcsTarget(p, t) {
+		if !current() {
 			return
 		}
 		generation := t.view.checkGen
 		a.queueVcsChangeLists(p, t, changeListJob{then: func(a *App, err error) {
-			if err != nil || generation != t.view.checkGen || !a.currentVcsTarget(p, t) {
+			if err != nil || generation != t.view.checkGen || !current() {
 				return
 			}
 			if !valid() || a.vcsChangeListsBusy(t) || t.state.lists.dialog != changeListNoDialog {
