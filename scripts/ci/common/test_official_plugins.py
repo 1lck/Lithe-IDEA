@@ -21,11 +21,11 @@ ALPHA_ZIP = 'dev.lithe.test.alpha-0.1.1-linux-amd64.zip'
 BETA_ZIP = 'dev.lithe.test.beta-0.1.2-darwin-arm64.zip'
 DESKTOP = dict(id=10, tag_name='desktop-v0.8.39', draft=False, prerelease=False)
 VOLUME = dict(id=1, tag_name='official-plugins-1', draft=False, prerelease=True)
-DRAFT = dict(id=2, tag_name='official-plugins-2', draft=True, prerelease=True)
+DRAFT = dict(id=3, tag_name='official-plugins-3', draft=True, prerelease=True)
 
 
-def asset(name, digit, state='uploaded'):
-    return dict(name=name, digest='sha256:' + digit * 64, state=state)
+def asset(name, digit):
+    return dict(name=name, digest='sha256:' + digit * 64)
 
 
 @contextlib.contextmanager
@@ -44,8 +44,8 @@ def checkout(plugins):
 
 class GitHub:
     """Serves releases from memory and records the calls that change them."""
-    def __init__(self, releases, assets=None, lock=None):
-        self.releases, self.assets, self.lock, self.calls = releases, assets or {}, lock, []
+    def __init__(self, releases, assets=None, lock=None, runs=()):
+        self.releases, self.assets, self.lock, self.runs, self.calls = releases, assets or {}, lock, runs, []
 
     def pages(self, endpoint):
         return self.releases if endpoint == 'releases' else self.assets.get(int(endpoint.split('/')[1]), [])
@@ -53,6 +53,11 @@ class GitHub:
     def gh(self, *args):
         if args[:2] == ('release', 'download'):
             return json.dumps(self.lock)
+        if args[0] == 'api' and '/workflows/' in args[1]:
+            return json.dumps({'workflow_runs': self.runs})
+        if args[0] == 'api':
+            run = next(r for r in self.runs if f"/runs/{r['id']}/" in args[1])
+            return json.dumps({'artifacts': [{'expired': run['expired']}]})
         self.calls.append(args)
         return ''
 
@@ -85,46 +90,45 @@ class OfficialPackages(unittest.TestCase):
             p.inventory({'plugins': [ALPHA, dict(ALPHA)]})
 
     def test_volumes(self):
-        with GitHub(releases=[VOLUME, dict(VOLUME, id=2, tag_name='official-plugins-2'), DESKTOP],
-                    assets={1: [asset('a.zip', '1')], 2: [asset('b.zip', '2')]}):
-            self.assertEqual(p.volumes(p.pages('releases')), ({'a.zip': '1' * 64, 'b.zip': '2' * 64}, None))
-        with GitHub(releases=[VOLUME, DRAFT], assets={1: [asset('a.zip', '1')]}):
-            self.assertEqual(p.volumes(p.pages('releases')), ({'a.zip': '1' * 64}, DRAFT))
-        with GitHub(releases=[VOLUME, dict(VOLUME, id=2, tag_name='official-plugins-2')],
-                    assets={1: [asset('a.zip', '1')], 2: [asset('a.zip', '1')]}):
+        second = dict(VOLUME, id=2, tag_name='official-plugins-2')
+        with GitHub(releases=[VOLUME, second, DESKTOP, DRAFT], assets={1: [asset('a.zip', '1')], 2: [asset('b.zip', '2')]}):
+            self.assertEqual(p.volumes(p.pages('releases')), ({'a.zip': '1' * 64, 'b.zip': '2' * 64}, {1: 1, 2: 1}))
+        with GitHub(releases=[VOLUME, second], assets={1: [asset('a.zip', '1')], 2: [asset('a.zip', '1')]}):
             with self.assertRaisesRegex(ValueError, 'Duplicate release asset'):
                 p.volumes(p.pages('releases'))
-        with GitHub(releases=[DRAFT, dict(DRAFT, id=3, tag_name='official-plugins-3')]):
-            with self.assertRaisesRegex(ValueError, 'official-plugins-2, official-plugins-3'):
-                p.volumes(p.pages('releases'))
 
-    def test_plan_builds_only_unpublished_packages(self):
-        def planned(event, drafted=(), published=()):
+    def test_plan_builds_unpublished_packages_or_reuses_signed_ones(self):
+        def planned(published, event='push', runs=(), changed=False):
             out = Path('output.txt')
             out.write_text('')
-            with GitHub(releases=[VOLUME, DRAFT], assets={1: published, 2: drafted}), \
-                    patch.dict(os.environ, GITHUB_EVENT_NAME=event, GITHUB_OUTPUT=str(out)):
+            with GitHub([VOLUME, DRAFT], {1: published, 3: [asset(BETA_ZIP, '2')]}, runs=runs), \
+                    patch.object(p.subprocess, 'run') as git, \
+                    patch.dict(os.environ, GITHUB_OUTPUT=str(out), GITHUB_EVENT_NAME=event):
+                git.return_value.returncode = int(changed)
                 p.plan()
             values = dict(line.split('=', 1) for line in out.read_text().splitlines())
-            matrix = json.loads(values['matrix'])
-            self.assertEqual([m['name'] for m in matrix], list(json.loads(values['plan'])))
-            return matrix
+            return json.loads(values['matrix']), list(json.loads(values['plan'])), values['run'], git
 
+        beta = dict(name=BETA_ZIP, module='beta', target='darwin-arm64', runner='macos-15', arch='arm64')
+        alpha = [asset(ALPHA_ZIP, '1')]
+        # The newest run kept nothing, for example because it had nothing to build.
+        runs = [dict(id=9, head_sha='new', expired=True), dict(id=8, head_sha='old', expired=False)]
         with checkout([ALPHA, BETA]):
-            beta = dict(name=BETA_ZIP, module='beta', target='darwin-arm64', runner='macos-15', arch='arm64')
-            self.assertEqual(planned('push', published=[asset(ALPHA_ZIP, '1')]), [beta])
-            self.assertEqual(planned('push', drafted=[asset(ALPHA_ZIP, '1')]), [beta])
-            # An interrupted upload does not count as drafted.
-            self.assertEqual(len(planned('push', drafted=[asset(ALPHA_ZIP, '1', state='starter')])), 2)
-            # A manual run builds drafted packages again, but never published ones.
-            self.assertEqual(planned('workflow_dispatch', published=[asset(ALPHA_ZIP, '1')],
-                                     drafted=[asset(BETA_ZIP, '2')]), [beta])
-            self.assertEqual(planned('push', published=[asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')]), [])
+            self.assertEqual(planned(alpha, runs=runs)[:3], ([beta], [BETA_ZIP], ''))
+            matrix, names, run, git = planned(alpha, 'workflow_dispatch', runs)
+            self.assertEqual((matrix, names, run), ([], [BETA_ZIP], '8'))
+            command = git.call_args.args[0]
+            self.assertEqual(command[:5], ['git', 'diff', '--quiet', 'old', 'HEAD'])
+            self.assertIn('module/beta', command)
+            self.assertIn(str(p.CATALOG), command)
+            self.assertEqual(planned(alpha, 'workflow_dispatch', runs, changed=True)[:3], ([beta], [BETA_ZIP], ''))
+            self.assertEqual(planned(alpha, 'workflow_dispatch', runs[:1])[:3], ([beta], [BETA_ZIP], ''))
+            self.assertEqual(planned([*alpha, asset(BETA_ZIP, '2')], 'workflow_dispatch', runs)[:3], ([], [], ''))
 
     def test_lock_needs_every_package_published(self):
         def locked(assets, previous=None):
             shutil.rmtree('signed', ignore_errors=True)
-            files = {1: assets, 2: [asset(BETA_ZIP, '2')], 10: [asset(p.LOCK, '0')] if previous else []}
+            files = {1: assets, 3: [asset(BETA_ZIP, '2')], 10: [asset(p.LOCK, '0')] if previous else []}
             with GitHub(releases=[DESKTOP, VOLUME, DRAFT], assets=files, lock=previous), \
                     patch.dict(os.environ, VERSION='0.9.0'):
                 p.lock()
@@ -135,7 +139,7 @@ class OfficialPackages(unittest.TestCase):
             expected = {ALPHA_ZIP: '1' * 64, BETA_ZIP: '2' * 64}
             self.assertEqual(locked(both), expected)
             self.assertEqual(locked(both, {ALPHA_ZIP: '1' * 64, 'retired.zip': '3' * 64}), expected)
-            # The draft holds beta, but only a published package can ship.
+            # A draft holds beta, but only a published package can ship.
             with self.assertRaisesRegex(SystemExit, BETA_ZIP):
                 locked([asset(ALPHA_ZIP, '1')])
             self.assertFalse(Path('signed').exists())
@@ -144,28 +148,39 @@ class OfficialPackages(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Conflicting published digest'):
                 locked([dict(asset(ALPHA_ZIP, '1'), digest=None), asset(BETA_ZIP, '2')])
 
-    def test_draft_never_touches_published_releases(self):
-        todo = {ALPHA_ZIP: {}, BETA_ZIP: {}}
-        with GitHub(releases=[VOLUME], assets={1: [asset(ALPHA_ZIP, '1')]}) as github, \
-                patch.dict(os.environ, GITHUB_SHA='abc'):
-            p.draft(todo)
-            self.assertEqual([c[:3] for c in github.calls], [
-                ('release', 'create', 'official-plugins-2'), ('release', 'upload', 'official-plugins-2'),
-                ('release', 'edit', 'official-plugins-2')])
-            self.assertIn('--draft', github.calls[0])
-            self.assertIn(str(Path('signed', BETA_ZIP)), github.calls[1])
-        with GitHub(releases=[VOLUME, DRAFT], assets={1: [], 2: [asset(ALPHA_ZIP, '1')]}) as github, \
-                patch.dict(os.environ, GITHUB_SHA='abc'):
-            p.draft({BETA_ZIP: {}})
-            self.assertEqual([c[:3] for c in github.calls], [
-                ('release', 'upload', 'official-plugins-2'), ('release', 'edit', 'official-plugins-2')])
-            text = github.calls[1][-1]
-            self.assertIn('- dev.lithe.test.alpha 0.1.1: linux-amd64\n- dev.lithe.test.beta 0.1.2: darwin-arm64', text)
-            # Nothing the workflow runs can publish the draft.
-            self.assertFalse([c for c in github.calls if any(str(a).startswith('--draft=') for a in c)])
-        with GitHub(releases=[VOLUME], assets={1: [asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')]}) as github:
-            p.draft(todo)
-            self.assertEqual(github.calls, [])
+    def test_publish_appends_to_the_newest_existing_volume(self):
+        def published(github):
+            with github:
+                try:
+                    p.publish({ALPHA_ZIP: {}, BETA_ZIP: {}})
+                finally:
+                    # No outcome may create, edit or replace a release or its files.
+                    for call in github.calls:
+                        self.assertEqual(call[:2], ('release', 'upload'))
+                        self.assertNotIn('--clobber', call)
+            return github.calls
+
+        def upload(tag, name):
+            return ('release', 'upload', tag, str(Path('signed', name)))
+
+        first = {1: [asset(ALPHA_ZIP, '1')]}
+        with checkout([]):
+            Path('signed').mkdir()
+            unsigned = GitHub([VOLUME], first)
+            with self.assertRaisesRegex(SystemExit, 'Not signed: ' + BETA_ZIP):
+                published(unsigned)
+            self.assertEqual(unsigned.calls, [])
+            Path('signed', BETA_ZIP).write_bytes(b'zip')
+            self.assertEqual(published(GitHub([VOLUME, DRAFT], first)), [upload('official-plugins-1', BETA_ZIP)])
+            self.assertEqual(published(GitHub([VOLUME, dict(VOLUME, id=2, tag_name='official-plugins-2')], first)),
+                             [upload('official-plugins-2', BETA_ZIP)])
+            self.assertEqual(published(GitHub([VOLUME], {1: [asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')]})), [])
+            full = {1: [asset(f'{i}.zip', '1') for i in range(999)]}
+            for github, message in ((GitHub([VOLUME], full), 'official-plugins-2 by hand'),
+                                    (GitHub([DRAFT]), 'no published official-plugins-N')):
+                with self.assertRaisesRegex(SystemExit, message):
+                    published(github)
+                self.assertEqual(github.calls, [])
 
     def test_signature(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

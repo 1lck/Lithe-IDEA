@@ -1,7 +1,8 @@
-"""Build, sign and draft the official plugins, and lock the published ones for a desktop release.
+"""Build, sign and publish the official plugins, and lock the published ones for a desktop release.
 
-The Official Plugins workflow runs plan, build, sign and draft. Its packages stay in a draft
-release until a maintainer publishes it. Desktop Release only runs lock.
+The Official Plugins workflow builds and signs new versions as they reach main. A maintainer then
+runs it by hand to publish them: that appends the packages to the existing official-plugins-N
+release with the highest number. Nothing here creates a release. Desktop Release only runs lock.
 """
 import base64
 import hashlib
@@ -17,6 +18,9 @@ import zipfile
 
 CATALOG = Path('module/official-plugins.json')
 LOCK = 'official-plugins.lock.json'
+WORKFLOW = 'official-plugins.yml'
+ARTIFACT = 'signed-official-plugins'
+MAX_ASSETS = 1000  # GitHub's limit for one release
 VOLUME = re.compile(r'official-plugins-([1-9]\d*)')
 RUNNERS = {'darwin-arm64': 'macos-15', 'darwin-amd64': 'macos-15-intel',
            'linux-amd64': 'ubuntu-24.04', 'linux-arm64': 'ubuntu-24.04-arm',
@@ -60,40 +64,52 @@ def inventory(catalog):
 
 
 def volumes(releases):
-    """Return the published packages with their digests, and the draft release if there is one."""
-    published, drafts = {}, []
+    """Return the published packages with their digests, and the asset count of each volume."""
+    published, counts = {}, {}
     for r in releases:
-        if not VOLUME.fullmatch(r['tag_name']):
+        match = VOLUME.fullmatch(r['tag_name'])
+        if not match or r['draft']:
             continue
-        if r['draft']:
-            drafts.append(r)
-            continue
-        for a in pages(f"releases/{r['id']}/assets"):
+        assets = pages(f"releases/{r['id']}/assets")
+        counts[int(match[1])] = len(assets)
+        for a in assets:
             if a['name'] in published:
                 raise ValueError('Duplicate release asset: ' + a['name'])
             published[a['name']] = (a.get('digest') or '').removeprefix('sha256:')
-    if len(drafts) > 1:
-        raise ValueError('Publish or delete the extra drafts: ' + ', '.join(sorted(r['tag_name'] for r in drafts)))
-    return published, drafts[0] if drafts else None
+    return published, counts
+
+
+def signed_run(modules):
+    """Return the newest run whose signed packages still match this checkout, or None to build again."""
+    runs = json.loads(gh('api', f'repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs'
+                                '?branch=main&status=success&per_page=50'))['workflow_runs']
+    for run in runs:
+        artifacts = json.loads(gh('api', f"repos/{{owner}}/{{repo}}/actions/runs/{run['id']}/artifacts"
+                                         f'?name={ARTIFACT}'))['artifacts']
+        if any(not a['expired'] for a in artifacts):
+            # Published packages are permanent, so never publish one older than its sources.
+            same = subprocess.run(['git', 'diff', '--quiet', run['head_sha'], 'HEAD', '--', str(CATALOG),
+                                   *(f'module/{m}' for m in modules), ':(exclude,glob)module/**/*.md'])
+            return run['id'] if same.returncode == 0 else None
+    return None
 
 
 def plan():
-    """List the packages to build: the ones not published yet.
-
-    A push leaves alone what the draft already holds. A manual run builds it again, so a module
-    changed since then under the same unpublished version is not published from old sources.
-    """
-    published, draft = volumes(pages('releases'))
-    done = set(published)
-    if draft and os.environ['GITHUB_EVENT_NAME'] != 'workflow_dispatch':
-        done |= {a['name'] for a in pages(f"releases/{draft['id']}/assets") if a['state'] == 'uploaded'}
-    todo = {k: v for k, v in inventory(json.loads(CATALOG.read_text())).items() if k not in done}
-    matrix = [dict(name=k, module=v['module'], target=v['target'], runner=RUNNERS[v['target']],
-                   arch='arm64' if v['target'].endswith('arm64') else 'x64') for k, v in todo.items()]
-    print('Build:', list(todo))
+    """List the unpublished packages. A manual run reuses the ones already built and signed."""
+    published, _ = volumes(pages('releases'))
+    todo = {k: v for k, v in inventory(json.loads(CATALOG.read_text())).items() if k not in published}
+    run = None
+    if todo and os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch':
+        run = signed_run(sorted({v['module'] for v in todo.values()}))
+    matrix = [] if run else [
+        dict(name=k, module=v['module'], target=v['target'], runner=RUNNERS[v['target']],
+             arch='arm64' if v['target'].endswith('arm64') else 'x64') for k, v in todo.items()]
+    print('Unpublished:', list(todo))
+    print(f'Using the packages signed in run {run}' if run else f'Building {len(matrix)} packages')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print('matrix=' + json.dumps(matrix), file=output)
         print('plan=' + json.dumps(todo), file=output)
+        print(f"run={run or ''}", file=output)
 
 
 def lock():
@@ -110,8 +126,7 @@ def lock():
     missing = [n for n in names if n not in published]
     if missing:
         raise SystemExit('These official plugins are not published yet:\n  ' + '\n  '.join(missing)
-                         + '\nPublish the official-plugins-N draft release. If there is none, run the'
-                           ' Official Plugins workflow on main first.')
+                         + '\nRun the Official Plugins workflow on main to publish them.')
     result = {n: published[n] for n in names}
     for name, digest in result.items():
         if not re.fullmatch('[0-9a-f]{64}', digest) or pins.get(name, digest) != digest:
@@ -220,42 +235,30 @@ def sign_all(todo):
         sign(Path('unsigned', name), out / name, entry, key, key_id)
 
 
-def notes(names):
-    plugins = {}
-    for name in sorted(names):
-        match = re.fullmatch(r'(.+?)-(\d+\.\d+\.\d+.*)-((?:darwin|linux|windows)-(?:amd64|arm64))\.zip', name)
-        if match:
-            plugins.setdefault(match[1] + ' ' + match[2], []).append(match[3])
-    return '\n'.join(['Signed official plugin packages for Lithe Desktop.', '',
-                      *(f"- {plugin}: {', '.join(targets)}" for plugin, targets in plugins.items()), '',
-                      'Last updated from ' + os.environ['GITHUB_SHA']])
-
-
-def draft(todo):
-    """Put the signed packages into the draft release. Published releases are never changed."""
-    releases = pages('releases')
-    published, current = volumes(releases)
-    names = sorted(set(todo) - set(published))
-    if not names:
+def publish(names):
+    """Append the signed packages to the newest existing volume. Never create or replace anything."""
+    published, counts = volumes(pages('releases'))
+    todo = [n for n in names if n not in published]
+    if not todo:
         print('Every package is already published')
         return
-    if current:
-        tag = current['tag_name']
-        held = {a['name'] for a in pages(f"releases/{current['id']}/assets")}
-    else:
-        numbers = [int(m[1]) for r in releases if (m := VOLUME.fullmatch(r['tag_name']))]
-        tag, held = f'official-plugins-{max(numbers, default=0) + 1}', set()
-        gh('release', 'create', tag, '--draft', '--prerelease', '--latest=false', '--target', os.environ['GITHUB_SHA'],
-           '--title', 'Lithe Official Plugins ' + tag.rsplit('-', 1)[1], '--notes', 'Uploading packages.')
-    for name in names:
-        gh('release', 'upload', tag, str(Path('signed', name)), '--clobber')
-    gh('release', 'edit', tag, '--target', os.environ['GITHUB_SHA'], '--notes', notes(held | set(names)))
-    print(f'{tag} is ready. Publish it on the Releases page to make it available.')
+    if not counts:
+        raise SystemExit('There is no published official-plugins-N release to add to.')
+    volume = max(counts)
+    if counts[volume] + len(todo) > MAX_ASSETS:
+        raise SystemExit(f'official-plugins-{volume} has {counts[volume]} files and cannot take {len(todo)} more. '
+                         f'Create and publish official-plugins-{volume + 1} by hand, then run this job again.')
+    missing = [n for n in todo if not Path('signed', n).is_file()]
+    if missing:
+        raise SystemExit('Not signed: ' + ', '.join(missing))
+    for name in todo:
+        gh('release', 'upload', f'official-plugins-{volume}', str(Path('signed', name)))
+        print(f'Published {name} in official-plugins-{volume}')
 
 
 if __name__ == '__main__':
     command = sys.argv[1]
-    if command in ('sign', 'draft'):
-        {'sign': sign_all, 'draft': draft}[command](json.loads(os.environ['PLAN']))
+    if command in ('sign', 'publish'):
+        {'sign': sign_all, 'publish': publish}[command](json.loads(os.environ['PLAN']))
     else:
         {'plan': plan, 'build': build, 'lock': lock}[command]()

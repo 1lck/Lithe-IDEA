@@ -1,9 +1,10 @@
 name: Official Plugins
 
-# Builds and signs the plugins that ship with Lithe Desktop, apart from the desktop release. A new
-# version in module/official-plugins.json starts it on main. The signed packages go into a draft
-# release that nothing can download from; a maintainer publishes it by hand on the Releases page.
-# Run it manually to retry, or to build unpublished versions again from the current main.
+# Builds, signs and publishes the plugins that ship with Lithe Desktop, apart from the desktop
+# release. Merging a new version in module/official-plugins.json into main builds and signs it ahead
+# of time. A release maintainer then clicks "Run workflow" to publish: the packages are added to the
+# newest existing official-plugins-N release, and Desktop Release bundles them from there. Packages
+# that are not built yet are built first. The workflow never creates a release.
 on:
   push:
     branches: [main]
@@ -26,15 +27,17 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Reading draft releases needs write access.
     permissions:
-      contents: write
+      actions: read
+      contents: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       plan: ${{ steps.plan.outputs.plan }}
+      run: ${{ steps.plan.outputs.run }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Check official release rules
         run: |
@@ -97,13 +100,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  draft:
-    name: Sign and draft the release
+  sign:
+    name: Sign the packages
     needs: [plan, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -120,8 +121,38 @@ jobs:
           SIGNING_KEY: ${{ secrets.LITHE_PLUGIN_PACKAGE_PRIVATE_KEY }}
           PUBLISHERS: ${{ vars.LITHE_PLUGIN_PUBLISHER_KEYS }}
         run: /usr/bin/python3 scripts/ci/common/official_plugins.py sign
-      - name: Upload them to the draft release
-        env:
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-official-plugins
+          path: signed/*.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  # Public and permanent, so only a release maintainer can start it.
+  publish:
+    name: Publish to the current volume
+    needs: [plan, sign]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch'
+      && (github.actor == github.repository_owner
+      || contains(format(',{0},', vars.LITHE_RELEASE_ACTOR), format(',{0},', github.actor)))
+      && (needs.sign.result == 'success' || needs.plan.outputs.run != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-official-plugins
+          path: signed
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+      - env:
           PLAN: ${{ needs.plan.outputs.plan }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/common/official_plugins.py draft
+        run: python3 scripts/ci/common/official_plugins.py publish
