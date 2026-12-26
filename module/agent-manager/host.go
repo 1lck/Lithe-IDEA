@@ -485,29 +485,25 @@ func (w *workspace) ResumeElsewhere(resume aiwindow.Resume) {
 }
 
 func (w *workspace) Alerts() agentchat.Alerts {
-	if s := w.m.settings; s != nil {
-		switch s.Alerts {
-		case "panel":
-			return agentchat.AlertsInPanel
-		case "toast":
-			return agentchat.AlertsToast
-		}
+	switch w.m.settings.get().Alerts {
+	case alertsPanel:
+		return agentchat.AlertsInPanel
+	case alertsToast:
+		return agentchat.AlertsToast
 	}
 	return agentchat.AlertsIndicators
 }
 
 func (w *workspace) IdleAfter() time.Duration {
-	if s := w.m.settings; s != nil {
-		switch s.IdleMinutes {
-		case "off":
-			return 0
-		case "5":
-			return 5 * time.Minute
-		case "30":
-			return 30 * time.Minute
-		case "60":
-			return time.Hour
-		}
+	switch w.m.settings.get().IdleMinutes {
+	case idleNever:
+		return 0
+	case "5":
+		return 5 * time.Minute
+	case "30":
+		return 30 * time.Minute
+	case "60":
+		return time.Hour
 	}
 	return idleAfter
 }

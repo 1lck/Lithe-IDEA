@@ -4,7 +4,7 @@
   "displayName": "Lithe Agent Manager",
   "version": "0.1.0",
   "pluginAPIVersion": 0,
-  "requires": { "backend": 0, "pluginExtensions": 0, "pluginFunctions": 0, "ui": 0 },
+  "requires": { "backend": 0, "pluginExtensions": 0, "pluginFunctions": 0, "settings": 0, "ui": 0 },
   "vendor": {
     "id": "dev.lithe",
     "displayName": "Lithe",
@@ -32,6 +32,11 @@
   "pluginExtensions": {
     "points": [{ "id": "lithe.agentAdapter", "version": 1 }]
   },
+  "settingRegions": [{
+    "id": "general",
+    "keywords": ["agent", "alerts", "idle", "MCP", "CLI updates", "API key", "keychain"],
+    "view": { "function": "settings.view" }
+  }],
   "ui": {
     "toolWindows": [{
       "id": "dev.lithe.agent-manager.conversations",
