@@ -1,0 +1,62 @@
+base 72b4e945bfe163a8bce5e24b488489eb7fabd7c2
+head 1698d581ac53abef141c04698b64b8204a905f1d
+workbench/perf_bench_test.go blob 364d9abe57bcf1acd0bef25e8b9a56f19aa15cfd
+go version go1.27.5 darwin/arm64
+github.com/Lithe-IDEA/viva@v0.7.2-0.20261224143058-f579199ba747
+GOMAXPROCS 4, release Core 4938dd35fc926ebc2534c4b6292bcc0f7af05913 -> cf3b7a33ed402112bcc1533b898d8e36097705e5
+./scripts/desktop/desktop-go.sh test -run '^$' -bench '^BenchmarkWorkbenchTreeSelect$/^click$/^20000rows$' -benchmem -count 1 -benchtime 128x -timeout 60m ./internal/workbench
+128x 1 base 2026-12-26T04:14:20Z
+128x 1 head 2026-12-26T04:14:32Z
+128x 2 head 2026-12-26T04:14:44Z
+128x 2 base 2026-12-26T04:14:58Z
+128x 3 base 2026-12-26T04:15:10Z
+128x 3 head 2026-12-26T04:15:23Z
+128x 4 head 2026-12-26T04:15:32Z
+128x 4 base 2026-12-26T04:15:41Z
+128x 5 base 2026-12-26T04:15:53Z
+128x 5 head 2026-12-26T04:16:06Z
+128x 6 head 2026-12-26T04:16:17Z
+128x 6 base 2026-12-26T04:16:29Z
+128x BenchmarkWorkbenchTreeSelect/click/20000rows median ns/op B/op allocs/op {'base': [2520871.5, 237841.0, 1227.0], 'head': [2250297.5, 237520.5, 1224.0]}
+./scripts/desktop/desktop-go.sh test -run '^$' -bench '^BenchmarkWorkbenchTreeSelect$/^click$/^20000rows$' -benchmem -count 1 -benchtime 256x -timeout 60m ./internal/workbench
+256x 1 base 2026-12-26T04:16:42Z
+256x 1 head 2026-12-26T04:16:58Z
+256x 2 head 2026-12-26T04:17:11Z
+256x 2 base 2026-12-26T04:17:23Z
+256x 3 base 2026-12-26T04:17:34Z
+256x 3 head 2026-12-26T04:17:47Z
+256x 4 head 2026-12-26T04:17:58Z
+256x 4 base 2026-12-26T04:18:12Z
+256x 5 base 2026-12-26T04:18:23Z
+256x 5 head 2026-12-26T04:18:36Z
+256x 6 head 2026-12-26T04:18:48Z
+256x 6 base 2026-12-26T04:18:59Z
+256x BenchmarkWorkbenchTreeSelect/click/20000rows median ns/op B/op allocs/op {'base': [2074294.0, 183062.5, 1034.0], 'head': [2040598.5, 244666.5, 1272.0]}
+./scripts/desktop/desktop-go.sh test -run '^$' -bench '^BenchmarkWorkbenchSearch$/^cold$/^1000files$' -benchmem -count 1 -benchtime 16x -timeout 60m ./internal/workbench
+16x 1 base 2026-12-26T04:19:07Z
+16x 1 head 2026-12-26T04:19:16Z
+16x 2 head 2026-12-26T04:19:24Z
+16x 2 base 2026-12-26T04:19:31Z
+16x 3 base 2026-12-26T04:19:39Z
+16x 3 head 2026-12-26T04:19:48Z
+16x 4 head 2026-12-26T04:19:55Z
+16x 4 base 2026-12-26T04:20:04Z
+16x 5 base 2026-12-26T04:20:11Z
+16x 5 head 2026-12-26T04:20:19Z
+16x 6 head 2026-12-26T04:20:27Z
+16x 6 base 2026-12-26T04:20:37Z
+16x BenchmarkWorkbenchSearch/cold/1000files median ns/op B/op allocs/op {'base': [17867509.0, 38096.5, 342.5], 'head': [17427682.5, 37891.0, 339.5]}
+./scripts/desktop/desktop-go.sh test -run '^$' -bench '^BenchmarkWorkbenchSearch$/^cold$/^1000files$' -benchmem -count 1 -benchtime 32x -timeout 60m ./internal/workbench
+32x 1 base 2026-12-26T04:20:44Z
+32x 1 head 2026-12-26T04:20:54Z
+32x 2 head 2026-12-26T04:21:02Z
+32x 2 base 2026-12-26T04:21:10Z
+32x 3 base 2026-12-26T04:21:18Z
+32x 3 head 2026-12-26T04:21:26Z
+32x 4 head 2026-12-26T04:21:33Z
+32x 4 base 2026-12-26T04:21:41Z
+32x 5 base 2026-12-26T04:21:49Z
+32x 5 head 2026-12-26T04:21:58Z
+32x 6 head 2026-12-26T04:22:06Z
+32x 6 base 2026-12-26T04:22:16Z
+32x BenchmarkWorkbenchSearch/cold/1000files median ns/op B/op allocs/op {'base': [17385570.0, 37302.0, 336.5], 'head': [17969859.5, 37347.5, 336.0]}

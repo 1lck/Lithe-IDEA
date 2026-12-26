@@ -1,0 +1,95 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 372076084 ns/op	 166.91 MB/s	404253912 B/op	   40299 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 326930292 ns/op	 189.96 MB/s	408905304 B/op	   46221 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	1044478875 ns/op	  59.46 MB/s	355333136 B/op	    1412 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 323376708 ns/op	 353.14 MB/s	542749488 B/op	   41337 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 400959083 ns/op	 284.81 MB/s	552509872 B/op	   48664 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 386967792 ns/op	 295.11 MB/s	485908024 B/op	    1484 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  80020458 ns/op	 838.65 MB/s	85359608 B/op	   38781 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	 104656667 ns/op	 641.23 MB/s	96213488 B/op	   45738 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  39687708 ns/op	1690.92 MB/s	 9087792 B/op	     104 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	7.156s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 277164083 ns/op	 224.07 MB/s	400917320 B/op	   40278 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 295393125 ns/op	 210.24 MB/s	411729000 B/op	   46184 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	1067163125 ns/op	  58.20 MB/s	355333120 B/op	    1412 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 324906209 ns/op	 351.48 MB/s	541895472 B/op	   41346 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 361798541 ns/op	 315.64 MB/s	549715416 B/op	   48589 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 356665417 ns/op	 320.18 MB/s	478742504 B/op	    1440 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  71597625 ns/op	 937.31 MB/s	85358472 B/op	   38781 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	  87085458 ns/op	 770.61 MB/s	96196656 B/op	   45574 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  37986125 ns/op	1766.67 MB/s	 9092640 B/op	     104 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	6.883s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 274166750 ns/op	 226.52 MB/s	404774800 B/op	   40283 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 407976917 ns/op	 152.22 MB/s	410284968 B/op	   45394 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	 988674333 ns/op	  62.82 MB/s	357727744 B/op	    1431 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 318756333 ns/op	 358.26 MB/s	536294480 B/op	   41332 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 328535958 ns/op	 347.60 MB/s	556722728 B/op	   48717 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 360762875 ns/op	 316.55 MB/s	483506232 B/op	    1451 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  72412167 ns/op	 926.76 MB/s	85354616 B/op	   38772 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	  85795875 ns/op	 782.19 MB/s	96215120 B/op	   45595 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  38544167 ns/op	1741.09 MB/s	 9087920 B/op	     105 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	7.641s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 271656916 ns/op	 228.61 MB/s	401444968 B/op	   40264 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 296276250 ns/op	 209.62 MB/s	411539120 B/op	   43538 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	1087746750 ns/op	  57.09 MB/s	357696832 B/op	    1395 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 304545250 ns/op	 374.98 MB/s	538546800 B/op	   41308 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 325553250 ns/op	 350.78 MB/s	550846408 B/op	   49184 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 351368916 ns/op	 325.01 MB/s	483527896 B/op	    1485 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  69707750 ns/op	 962.72 MB/s	85338792 B/op	   38740 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	  86081000 ns/op	 779.60 MB/s	96196000 B/op	   45522 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  37372292 ns/op	1795.69 MB/s	 9087744 B/op	     101 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	6.693s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 339981917 ns/op	 182.67 MB/s	402586904 B/op	   40288 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 356294167 ns/op	 174.31 MB/s	407576064 B/op	   46438 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	1245603333 ns/op	  49.86 MB/s	372009584 B/op	    1452 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 373487708 ns/op	 305.76 MB/s	541911360 B/op	   41380 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 407041583 ns/op	 280.56 MB/s	552562688 B/op	   48881 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 432607208 ns/op	 263.98 MB/s	483523208 B/op	    1472 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  99103042 ns/op	 677.16 MB/s	85345032 B/op	   38753 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	 109995792 ns/op	 610.10 MB/s	96229688 B/op	   45837 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  40752792 ns/op	1646.73 MB/s	 9087776 B/op	     103 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	7.989s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/gbk/64MiB-4         	       1	 279025875 ns/op	 222.57 MB/s	397765016 B/op	   40227 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/gbk/64MiB-4   	       1	 290399625 ns/op	 213.86 MB/s	411215632 B/op	   47188 allocs/op
+BenchmarkLargeDocumentEncoding/write/gbk/64MiB-4        	       1	1012685167 ns/op	  61.33 MB/s	360086624 B/op	    1407 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-4    	       1	 309399709 ns/op	 369.10 MB/s	545215264 B/op	   41339 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-4         	       1	 327331042 ns/op	 348.88 MB/s	550843968 B/op	   49042 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-4              	       1	 364563458 ns/op	 313.25 MB/s	481116936 B/op	    1440 allocs/op
+BenchmarkLargeDocumentEncoding/read/utf-8-bom/64MiB-4              	       1	  72081208 ns/op	 931.02 MB/s	83687512 B/op	   38761 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-8-bom/64MiB-4        	       1	  87200250 ns/op	 769.60 MB/s	96210736 B/op	   45533 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-8-bom/64MiB-4             	       1	  37302750 ns/op	1799.03 MB/s	 9087760 B/op	     102 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	6.935s

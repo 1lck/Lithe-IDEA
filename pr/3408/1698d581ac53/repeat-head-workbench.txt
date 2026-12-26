@@ -1,0 +1,251 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      25	   8565252 ns/op	 2760552 B/op	    1626 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	      19	  11698340 ns/op	 4886614 B/op	    1678 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      18	  12295194 ns/op	 4902306 B/op	    1551 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	     122	   1923563 ns/op	  147685 B/op	     694 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	      96	   2374270 ns/op	  295612 B/op	    1302 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	      84	   2738722 ns/op	  151368 B/op	     813 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	      80	   2502194 ns/op	  327776 B/op	    1511 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     498	    472571 ns/op	   16118 B/op	     102 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     560	    415569 ns/op	   38883 B/op	     192 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      19	  10672375 ns/op	   50680 B/op	     410 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      10	  20257554 ns/op	   37747 B/op	     347 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       4	  60821531 ns/op	  108330 B/op	     623 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 223112250 ns/op	  110328 B/op	     650 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     724	    335982 ns/op	   0.22 MB/s	    7776 B/op	     115 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     703	    318227 ns/op	   0.23 MB/s	   10291 B/op	     137 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      88	   2735393 ns/op	  23.98 MB/s	 1080193 B/op	    2913 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	      98	   2548163 ns/op	  25.74 MB/s	 1092264 B/op	    2870 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     258	   1029003 ns/op	   46527 B/op	     309 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     134	   1956590 ns/op	  112749 B/op	     561 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     122	   1851541 ns/op	   16994 B/op	     199 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     195	   1158705 ns/op	   13741 B/op	     155 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     201	   1236032 ns/op	   13657 B/op	     176 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     159	   1605568 ns/op	   13592 B/op	     163 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     154	   1392629 ns/op	   17156 B/op	     203 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     206	   1098184 ns/op	   16103 B/op	     186 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     140	   1569691 ns/op	   16582 B/op	     202 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     204	   1091280 ns/op	   15518 B/op	     186 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2797	     88209 ns/op	      7881 dispatch-ns/op	         1.000 hits/frame	        48.56 late-ns/op	         0 late-paints/op	    177334 p95-ns	     61788 paint-ns/op	         1.000 paints/op	     18329 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6895 B/op	      59 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    3651	     74049 ns/op	     10145 dispatch-ns/op	         1.000 hits/frame	        48.94 late-ns/op	         0 late-paints/op	    156875 p95-ns	     44040 paint-ns/op	         1.000 paints/op	     19671 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3948 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     206	   1122036 ns/op	     20876 dispatch-ns/op	        56.00 hits/frame	    347653 late-ns/op	         1.000 late-paints/op	   1560209 p95-ns	    582291 paint-ns/op	         1.010 paints/op	    170761 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   12790 B/op	     169 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     234	   1071924 ns/op	     20558 dispatch-ns/op	        56.00 hits/frame	    345322 late-ns/op	         0.9957 late-paints/op	   1393750 p95-ns	    543843 paint-ns/op	         1.004 paints/op	    161788 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   12891 B/op	     156 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     199	   1190696 ns/op	     21662 dispatch-ns/op	        69.00 hits/frame	    440636 late-ns/op	         1.000 late-paints/op	   1525875 p95-ns	    513800 paint-ns/op	         1.010 paints/op	    214025 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   21944 B/op	     293 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     226	   1038601 ns/op	     16418 dispatch-ns/op	        69.00 hits/frame	    394743 late-ns/op	         1.000 late-paints/op	   1287375 p95-ns	    435161 paint-ns/op	         1.004 paints/op	    191784 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20077 B/op	     269 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     210	   1183438 ns/op	     17524 dispatch-ns/op	        69.00 hits/frame	    419801 late-ns/op	         1.000 late-paints/op	   1338208 p95-ns	    487978 paint-ns/op	         1.010 paints/op	    199791 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   25904 B/op	     324 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     207	   1172944 ns/op	     20241 dispatch-ns/op	        69.00 hits/frame	    438886 late-ns/op	         1.000 late-paints/op	   1315625 p95-ns	    469292 paint-ns/op	         1.005 paints/op	    191117 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   24069 B/op	     301 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	28.882s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      24	   8867908 ns/op	 2775160 B/op	    1637 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	      16	  12605643 ns/op	 5013375 B/op	    1875 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      20	  10596356 ns/op	 4844607 B/op	    1499 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	     109	   2029834 ns/op	  147804 B/op	     702 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	     110	   2287539 ns/op	  275794 B/op	    1223 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	     103	   2151639 ns/op	  138392 B/op	     783 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	      93	   2207283 ns/op	  293856 B/op	    1402 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     644	    358654 ns/op	   13466 B/op	      90 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     602	    377503 ns/op	   37071 B/op	     185 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      18	  20756398 ns/op	   50370 B/op	     438 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      10	  23686367 ns/op	   91911 B/op	     769 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       4	  62672948 ns/op	  111340 B/op	     612 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 259890959 ns/op	  113160 B/op	     654 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     600	    360553 ns/op	   0.21 MB/s	    7423 B/op	     113 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     684	    352034 ns/op	   0.21 MB/s	   10325 B/op	     137 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      91	   2580324 ns/op	  25.42 MB/s	 1075922 B/op	    2909 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	      91	   2587452 ns/op	  25.35 MB/s	 1096125 B/op	    2898 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     272	    883937 ns/op	   48022 B/op	     318 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     241	   1004514 ns/op	  110460 B/op	     552 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     214	   1071680 ns/op	   12921 B/op	     165 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     244	   1009881 ns/op	   12457 B/op	     152 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     205	   1146625 ns/op	   13556 B/op	     172 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     230	   1014721 ns/op	   12678 B/op	     157 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     228	   1065591 ns/op	   15223 B/op	     196 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     216	   1079878 ns/op	   15578 B/op	     184 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     218	   1098259 ns/op	   15350 B/op	     196 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     157	   1726948 ns/op	   16213 B/op	     190 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2319	    100617 ns/op	     10180 dispatch-ns/op	         1.000 hits/frame	        59.29 late-ns/op	         0 late-paints/op	    203000 p95-ns	     68436 paint-ns/op	         1.000 paints/op	     21760 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6861 B/op	      57 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    3296	     68968 ns/op	      8670 dispatch-ns/op	         1.000 hits/frame	        38.09 late-ns/op	         0 late-paints/op	    141250 p95-ns	     41631 paint-ns/op	         1.000 paints/op	     18482 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    4028 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     219	   1041740 ns/op	     17072 dispatch-ns/op	        56.00 hits/frame	    321339 late-ns/op	         1.000 late-paints/op	   1444959 p95-ns	    542382 paint-ns/op	         1.014 paints/op	    160616 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   12814 B/op	     171 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     222	   1024207 ns/op	     18766 dispatch-ns/op	        56.00 hits/frame	    322837 late-ns/op	         1.000 late-paints/op	   1390542 p95-ns	    524173 paint-ns/op	         1.009 paints/op	    158092 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   60377 B/op	     157 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     229	   1036562 ns/op	     15521 dispatch-ns/op	        69.00 hits/frame	    388347 late-ns/op	         1.000 late-paints/op	   1276083 p95-ns	    447324 paint-ns/op	         1.013 paints/op	    185048 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   19993 B/op	     281 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     229	   1024172 ns/op	     16258 dispatch-ns/op	        69.00 hits/frame	    397299 late-ns/op	         1.000 late-paints/op	   1212833 p95-ns	    426547 paint-ns/op	         1.009 paints/op	    183660 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   20069 B/op	     269 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     216	   1087036 ns/op	     15942 dispatch-ns/op	        69.00 hits/frame	    402371 late-ns/op	         1.000 late-paints/op	   1267542 p95-ns	    437493 paint-ns/op	         1.009 paints/op	    184218 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   25878 B/op	     325 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     219	   1077554 ns/op	     15943 dispatch-ns/op	        69.00 hits/frame	    401825 late-ns/op	         1.000 late-paints/op	   1243292 p95-ns	    424154 paint-ns/op	         1.005 paints/op	    187031 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   23938 B/op	     301 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	28.164s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      25	   8523538 ns/op	 2762016 B/op	    1642 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	      22	  10399691 ns/op	 4832663 B/op	    1782 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      21	  10734314 ns/op	 4819484 B/op	    1495 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	     124	   1909128 ns/op	  147869 B/op	     694 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	      94	   2192747 ns/op	  298640 B/op	    1315 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	     105	   2223189 ns/op	  143559 B/op	     825 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	      88	   2374426 ns/op	  306312 B/op	    1445 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     556	    380312 ns/op	   13128 B/op	      87 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     598	    386371 ns/op	   37198 B/op	     185 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      20	  10915846 ns/op	   36160 B/op	     328 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      10	  21129492 ns/op	   39313 B/op	     373 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       4	  60057646 ns/op	  110606 B/op	     624 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 235473583 ns/op	  108296 B/op	     650 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     698	    307870 ns/op	   0.24 MB/s	    7272 B/op	     112 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     669	    322009 ns/op	   0.23 MB/s	    9764 B/op	     134 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      78	   2577259 ns/op	  25.45 MB/s	 1075274 B/op	    2889 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	     100	   2537202 ns/op	  25.85 MB/s	 1095166 B/op	    2892 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     260	    899965 ns/op	   48020 B/op	     318 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     230	   1025544 ns/op	  110723 B/op	     553 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     230	   1027650 ns/op	   12642 B/op	     163 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     224	   1030183 ns/op	   13200 B/op	     152 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     157	   1429682 ns/op	   15196 B/op	     187 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     160	   1482039 ns/op	   13857 B/op	     168 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     148	   1621684 ns/op	   17495 B/op	     213 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     156	   1519583 ns/op	   16193 B/op	     190 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     208	   1114047 ns/op	   15446 B/op	     196 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     219	   1064568 ns/op	   15342 B/op	     185 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2413	     85344 ns/op	      7049 dispatch-ns/op	         1.000 hits/frame	        40.94 late-ns/op	         0 late-paints/op	    164542 p95-ns	     60410 paint-ns/op	         1.000 paints/op	     17670 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6509 B/op	      55 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    3190	     65882 ns/op	      8167 dispatch-ns/op	         1.000 hits/frame	        39.50 late-ns/op	         0 late-paints/op	    136417 p95-ns	     39672 paint-ns/op	         1.000 paints/op	     17877 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    4019 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     220	   1042186 ns/op	     18403 dispatch-ns/op	        56.00 hits/frame	    327605 late-ns/op	         1.000 late-paints/op	   1415375 p95-ns	    535621 paint-ns/op	         1.014 paints/op	    160213 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   12906 B/op	     172 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     226	   1014335 ns/op	     17626 dispatch-ns/op	        56.00 hits/frame	    320376 late-ns/op	         0.9956 late-paints/op	   1409167 p95-ns	    515807 paint-ns/op	         1.009 paints/op	    160207 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   12998 B/op	     156 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     229	   1016879 ns/op	     14324 dispatch-ns/op	        69.00 hits/frame	    390415 late-ns/op	         0.9956 late-paints/op	   1231542 p95-ns	    431005 paint-ns/op	         1.004 paints/op	    180742 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   21794 B/op	     290 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     234	   1004156 ns/op	     15161 dispatch-ns/op	        69.00 hits/frame	    387609 late-ns/op	         1.000 late-paints/op	   1124417 p95-ns	    422539 paint-ns/op	         1.004 paints/op	    178483 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20027 B/op	     269 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     200	   1170933 ns/op	     17387 dispatch-ns/op	        69.00 hits/frame	    422690 late-ns/op	         1.000 late-paints/op	   1467958 p95-ns	    486452 paint-ns/op	         1.010 paints/op	    191060 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   25926 B/op	     326 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     213	   1113388 ns/op	     16767 dispatch-ns/op	        69.00 hits/frame	    407803 late-ns/op	         1.000 late-paints/op	   1308667 p95-ns	    441701 paint-ns/op	         1.009 paints/op	    195591 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   24027 B/op	     301 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	27.579s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      24	   9052748 ns/op	 2774546 B/op	    1626 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	      20	  10961923 ns/op	 4863262 B/op	    1643 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      21	  11224484 ns/op	 4820893 B/op	    1507 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	     129	   1841102 ns/op	  145408 B/op	     693 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	     117	   2002965 ns/op	  267498 B/op	    1189 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	     108	   2166853 ns/op	  141244 B/op	     816 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	     111	   2127721 ns/op	  259003 B/op	    1284 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     632	    363781 ns/op	   13440 B/op	      89 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     619	    377898 ns/op	   36392 B/op	     182 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      22	  11052108 ns/op	   35753 B/op	     321 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      12	  20151618 ns/op	   44324 B/op	     403 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       4	  58836146 ns/op	  110286 B/op	     641 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 289912375 ns/op	  118200 B/op	     665 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     819	    292862 ns/op	   0.25 MB/s	    7102 B/op	     111 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     720	    317310 ns/op	   0.23 MB/s	    9719 B/op	     133 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      91	   2591299 ns/op	  25.31 MB/s	 1071670 B/op	    2883 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	      92	   2529643 ns/op	  25.93 MB/s	 1096774 B/op	    2898 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     254	    929447 ns/op	   48077 B/op	     319 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     213	   1076744 ns/op	  111087 B/op	     554 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     235	   1005577 ns/op	   12659 B/op	     163 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     235	   1002924 ns/op	   12528 B/op	     152 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     231	   1042858 ns/op	   13328 B/op	     171 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     235	   1006885 ns/op	   12608 B/op	     156 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     130	   1689863 ns/op	   16929 B/op	     205 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     214	   1065582 ns/op	   15379 B/op	     186 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     217	   1066639 ns/op	   15339 B/op	     196 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     225	   1053361 ns/op	   15307 B/op	     185 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2426	     86707 ns/op	      7789 dispatch-ns/op	         1.000 hits/frame	        41.31 late-ns/op	         0 late-paints/op	    169250 p95-ns	     61214 paint-ns/op	         1.000 paints/op	     17521 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6683 B/op	      57 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    3697	     65286 ns/op	      8192 dispatch-ns/op	         1.000 hits/frame	        37.36 late-ns/op	         0 late-paints/op	    133750 p95-ns	     39395 paint-ns/op	         1.000 paints/op	     17532 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3969 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     228	   1033876 ns/op	     16235 dispatch-ns/op	        56.00 hits/frame	    322857 late-ns/op	         1.000 late-paints/op	   1390125 p95-ns	    527974 paint-ns/op	         1.013 paints/op	    166383 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   12852 B/op	     171 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     231	   1009828 ns/op	     17492 dispatch-ns/op	        56.00 hits/frame	    321790 late-ns/op	         1.000 late-paints/op	   1397708 p95-ns	    512282 paint-ns/op	         1.013 paints/op	    157904 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   12467 B/op	     156 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     222	   1056628 ns/op	     15884 dispatch-ns/op	        69.00 hits/frame	    397511 late-ns/op	         1.000 late-paints/op	   1305833 p95-ns	    457181 paint-ns/op	         1.009 paints/op	    185702 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   21919 B/op	     291 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     232	   1032095 ns/op	     16940 dispatch-ns/op	        69.00 hits/frame	    394941 late-ns/op	         1.000 late-paints/op	   1330583 p95-ns	    438697 paint-ns/op	         1.004 paints/op	    181181 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20033 B/op	     269 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     207	   1107686 ns/op	     15987 dispatch-ns/op	        69.00 hits/frame	    405565 late-ns/op	         0.9952 late-paints/op	   1247375 p95-ns	    444437 paint-ns/op	         1.010 paints/op	    190147 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   26122 B/op	     324 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     223	   1077767 ns/op	     16404 dispatch-ns/op	        69.00 hits/frame	    398484 late-ns/op	         1.000 late-paints/op	   1271875 p95-ns	    436033 paint-ns/op	         1.009 paints/op	    181969 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   23988 B/op	     302 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	28.036s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      25	   8588492 ns/op	 2738991 B/op	    1496 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	       9	  23950792 ns/op	 5556123 B/op	    2451 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      15	  14874964 ns/op	 5079145 B/op	    1795 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	     102	   2360997 ns/op	  149429 B/op	     701 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	      93	   2552732 ns/op	  300634 B/op	    1325 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	      74	   3065479 ns/op	  153242 B/op	     789 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	      94	   2428697 ns/op	  291437 B/op	    1394 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     618	    383043 ns/op	   13007 B/op	      86 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     525	    417828 ns/op	   40651 B/op	     200 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      19	  11839967 ns/op	   35790 B/op	     321 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      10	  24991417 ns/op	   50881 B/op	     455 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       1	 400038834 ns/op	  522488 B/op	    3437 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 244832542 ns/op	  113160 B/op	     654 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     566	    404691 ns/op	   0.18 MB/s	    7366 B/op	     112 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     511	    461674 ns/op	   0.16 MB/s	   10604 B/op	     138 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      66	   3078873 ns/op	  21.30 MB/s	 1082743 B/op	    2885 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	      92	   2822303 ns/op	  23.24 MB/s	 1091820 B/op	    2866 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     208	   1068862 ns/op	   46959 B/op	     309 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     186	   1164377 ns/op	  109841 B/op	     542 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     204	   1114853 ns/op	   14235 B/op	     173 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     192	   1257098 ns/op	  120751 B/op	     142 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     180	   1297588 ns/op	   13453 B/op	     169 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     196	   1263017 ns/op	   72903 B/op	     150 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     162	   1473988 ns/op	   17493 B/op	     201 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     172	   1383580 ns/op	   74723 B/op	     174 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     166	   1412424 ns/op	   14477 B/op	     186 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     170	   1367378 ns/op	   75404 B/op	     176 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2396	     97447 ns/op	      9730 dispatch-ns/op	         1.000 hits/frame	        61.35 late-ns/op	         0 late-paints/op	    206500 p95-ns	     65467 paint-ns/op	         1.000 paints/op	     21998 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6639 B/op	      54 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    4688	     69643 ns/op	      8668 dispatch-ns/op	         1.000 hits/frame	        41.50 late-ns/op	         0 late-paints/op	    149083 p95-ns	     42008 paint-ns/op	         1.000 paints/op	     18792 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3919 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     217	   1068657 ns/op	     17643 dispatch-ns/op	        56.00 hits/frame	    334316 late-ns/op	         0.9954 late-paints/op	   1520791 p95-ns	    544041 paint-ns/op	         1.018 paints/op	    172373 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   14241 B/op	     167 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     189	   1262925 ns/op	     32795 dispatch-ns/op	        56.00 hits/frame	    399074 late-ns/op	         0.9894 late-paints/op	   1652291 p95-ns	    648600 paint-ns/op	         1.005 paints/op	    181923 publish-ns/op	        41.00 rects/frame	        80.00 texts/frame	   66983 B/op	     142 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     220	   1074763 ns/op	     17096 dispatch-ns/op	        69.00 hits/frame	    397744 late-ns/op	         1.000 late-paints/op	   1556208 p95-ns	    466123 paint-ns/op	         1.014 paints/op	    193394 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   19933 B/op	     280 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     220	   1067551 ns/op	     16904 dispatch-ns/op	        69.00 hits/frame	    406900 late-ns/op	         1.000 late-paints/op	   1424417 p95-ns	    447280 paint-ns/op	         1.005 paints/op	    196121 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   20022 B/op	     269 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     207	   1171295 ns/op	     18598 dispatch-ns/op	        69.00 hits/frame	    430195 late-ns/op	         1.000 late-paints/op	   1347375 p95-ns	    466621 paint-ns/op	         1.005 paints/op	    200212 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   23851 B/op	     311 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     208	   1147311 ns/op	     17553 dispatch-ns/op	        69.00 hits/frame	    424862 late-ns/op	         1.000 late-paints/op	   1492208 p95-ns	    447449 paint-ns/op	         1.005 paints/op	    201762 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   24026 B/op	     301 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	33.524s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchStartup/welcome-4         	      22	  10124402 ns/op	 2811564 B/op	    1655 allocs/op
+BenchmarkWorkbenchOpenProject/tree/1000files-4         	       4	  50659312 ns/op	 7051348 B/op	    3647 allocs/op
+BenchmarkWorkbenchOpenProject/tree/20000files-4        	      14	  14686952 ns/op	 5068433 B/op	    1668 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/1000rows-4      	      78	   2572765 ns/op	  152992 B/op	     717 allocs/op
+BenchmarkWorkbenchTreeExpand/folder100/20000rows-4     	      69	   3134303 ns/op	  356689 B/op	    1557 allocs/op
+BenchmarkWorkbenchTreeSelect/click/1000rows-4          	      91	   2565164 ns/op	  139111 B/op	     762 allocs/op
+BenchmarkWorkbenchTreeSelect/click/20000rows-4         	      81	   2888556 ns/op	  323603 B/op	    1492 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/1000rows-4          	     378	    646986 ns/op	   12672 B/op	      85 allocs/op
+BenchmarkWorkbenchTreeScroll/wheel/20000rows-4         	     294	    748425 ns/op	   63399 B/op	     295 allocs/op
+BenchmarkWorkbenchSearch/warm/1000files-4              	      15	  17230539 ns/op	   35838 B/op	     323 allocs/op
+BenchmarkWorkbenchSearch/cold/1000files-4              	      10	  25414825 ns/op	   47308 B/op	     422 allocs/op
+BenchmarkWorkbenchSearch/warm/20000files-4             	       2	 101593312 ns/op	  107320 B/op	     638 allocs/op
+BenchmarkWorkbenchSearch/cold/20000files-4             	       1	 288776042 ns/op	  113608 B/op	     659 allocs/op
+BenchmarkWorkbenchOutputAppend/line/0lines-4           	     573	    363445 ns/op	   0.20 MB/s	    7386 B/op	     112 allocs/op
+BenchmarkWorkbenchOutputAppend/line/4000lines-4        	     644	    363728 ns/op	   0.20 MB/s	   10355 B/op	     137 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/0lines-4          	      90	   3935363 ns/op	  16.67 MB/s	 1078713 B/op	    2910 allocs/op
+BenchmarkWorkbenchOutputAppend/64KiB/4000lines-4       	      80	   2907524 ns/op	  22.56 MB/s	 1097967 B/op	    2870 allocs/op
+BenchmarkWorkbenchAgentStream/delta/10turns-4          	     224	    958424 ns/op	   48573 B/op	     320 allocs/op
+BenchmarkWorkbenchAgentStream/delta/400turns-4         	     206	   1139857 ns/op	  111401 B/op	     555 allocs/op
+BenchmarkWorkbenchType/plain/100KiB-4                  	     198	   1229778 ns/op	   14114 B/op	     176 allocs/op
+BenchmarkWorkbenchType/plain/10MiB-4                   	     195	   1181871 ns/op	   13775 B/op	     155 allocs/op
+BenchmarkWorkbenchType/breakpoint/100KiB-4             	     195	   1279103 ns/op	   14503 B/op	     185 allocs/op
+BenchmarkWorkbenchType/breakpoint/10MiB-4              	     205	   1146785 ns/op	   13493 B/op	     157 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/100KiB-4        	     190	   1232566 ns/op	   15951 B/op	     200 allocs/op
+BenchmarkWorkbenchType/breakpointBelow/10MiB-4         	     187	   1260594 ns/op	   15828 B/op	     187 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/100KiB-4          	     186	   1282693 ns/op	   15826 B/op	     198 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-4           	     162	   1372861 ns/op	   16051 B/op	     189 allocs/op
+BenchmarkWorkbenchTypeLayers/window/100KiB-4           	    2319	     87655 ns/op	      7884 dispatch-ns/op	         1.000 hits/frame	        45.81 late-ns/op	         0 late-paints/op	    187583 p95-ns	     60464 paint-ns/op	         1.000 paints/op	     19109 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    6777 B/op	      57 allocs/op
+BenchmarkWorkbenchTypeLayers/window/10MiB-4            	    3098	     68183 ns/op	      8605 dispatch-ns/op	         1.000 hits/frame	        47.07 late-ns/op	         0 late-paints/op	    144041 p95-ns	     40706 paint-ns/op	         1.000 paints/op	     18679 publish-ns/op	         5.000 rects/frame	        72.00 texts/frame	    3969 B/op	      23 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/100KiB-4        	     206	   1210438 ns/op	     22770 dispatch-ns/op	        56.00 hits/frame	    388229 late-ns/op	         1.000 late-paints/op	   1555167 p95-ns	    618178 paint-ns/op	         1.010 paints/op	    180765 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   14739 B/op	     190 allocs/op
+BenchmarkWorkbenchTypeLayers/workbench/10MiB-4         	     196	   1251876 ns/op	     25911 dispatch-ns/op	        56.00 hits/frame	    404288 late-ns/op	         1.000 late-paints/op	   1694250 p95-ns	    632556 paint-ns/op	         1.015 paints/op	    188530 publish-ns/op	        40.00 rects/frame	        80.00 texts/frame	   13492 B/op	     160 allocs/op
+BenchmarkWorkbenchTypeLayers/console/100KiB-4          	     170	   1411628 ns/op	     29206 dispatch-ns/op	        69.00 hits/frame	    534931 late-ns/op	         1.000 late-paints/op	   1698459 p95-ns	    607031 paint-ns/op	         1.012 paints/op	    239708 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   21277 B/op	     294 allocs/op
+BenchmarkWorkbenchTypeLayers/console/10MiB-4           	     195	   1261405 ns/op	     24740 dispatch-ns/op	        69.00 hits/frame	    481739 late-ns/op	         1.000 late-paints/op	   1597917 p95-ns	    539560 paint-ns/op	         1.005 paints/op	    214827 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   20237 B/op	     270 allocs/op
+BenchmarkWorkbenchTypeLayers/output/100KiB-4           	     175	   1346482 ns/op	     24323 dispatch-ns/op	        69.00 hits/frame	    493080 late-ns/op	         1.000 late-paints/op	   1710125 p95-ns	    538120 paint-ns/op	         1.017 paints/op	    213803 publish-ns/op	        39.00 rects/frame	        72.00 texts/frame	   26583 B/op	     329 allocs/op
+BenchmarkWorkbenchTypeLayers/output/10MiB-4            	     172	   1306945 ns/op	     22593 dispatch-ns/op	        69.00 hits/frame	    482819 late-ns/op	         1.000 late-paints/op	   1628125 p95-ns	    515361 paint-ns/op	         1.006 paints/op	    212858 publish-ns/op	        38.00 rects/frame	        72.00 texts/frame	   24644 B/op	     302 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	34.975s

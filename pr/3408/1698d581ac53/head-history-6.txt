@@ -1,0 +1,22 @@
+=== RUN   TestVcsFileHistoryLoadsPaginatesAndClears
+--- PASS: TestVcsFileHistoryLoadsPaginatesAndClears (4.49s)
+PASS
+        6.14 real         0.29 user         0.27 sys
+           144719872  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               17927  page reclaims
+                1453  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                  66  signals received
+                 124  voluntary context switches
+                5670  involuntary context switches
+          3828859490  instructions retired
+          1837980474  cycles elapsed
+            60295280  peak memory footprint
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	6.154s

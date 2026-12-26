@@ -1,0 +1,80 @@
+{
+  "tally": {
+    "editor": {
+      "total": 189,
+      "overBase": 13,
+      "overHead": 11,
+      "newFindings": 0,
+      "back": 2,
+      "existing": 11,
+      "timeBetter": 22,
+      "timeWorse": 4,
+      "review": 13,
+      "failure": 0
+    },
+    "workbench": {
+      "total": 36,
+      "overBase": 4,
+      "overHead": 6,
+      "newFindings": 3,
+      "back": 1,
+      "existing": 3,
+      "timeBetter": 4,
+      "timeWorse": 0,
+      "review": 20,
+      "failure": 0
+    },
+    "special": {
+      "total": 26,
+      "overBase": 0,
+      "overHead": 0,
+      "newFindings": 0,
+      "back": 0,
+      "existing": 0,
+      "timeBetter": 0,
+      "timeWorse": 0,
+      "review": 7,
+      "failure": 0
+    },
+    "encoding": {
+      "total": 9,
+      "overBase": 0,
+      "overHead": 0,
+      "newFindings": 0,
+      "back": 0,
+      "existing": 0,
+      "timeBetter": 0,
+      "timeWorse": 3,
+      "review": 5,
+      "failure": 0
+    },
+    "modules": {
+      "total": 61,
+      "overBase": 0,
+      "overHead": 0,
+      "newFindings": 0,
+      "back": 0,
+      "existing": 0,
+      "timeBetter": 0,
+      "timeWorse": 33,
+      "review": 41,
+      "failure": 0
+    },
+    "terminal": {
+      "total": 30,
+      "overBase": 0,
+      "overHead": 0,
+      "newFindings": 0,
+      "back": 0,
+      "existing": 0,
+      "timeBetter": 0,
+      "timeWorse": 10,
+      "review": 12,
+      "failure": 2
+    }
+  },
+  "rss": [
+    145186816,
+    145047552
+  ]
+}

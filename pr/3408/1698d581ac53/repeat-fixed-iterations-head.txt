@@ -1,0 +1,107 @@
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1183195 ns/op	       108.8 cpu-MB/s	   1184581 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   4514469 ns/op	       539.7 cpu-MB/s	   4484110 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.699s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1167964 ns/op	       110.6 cpu-MB/s	   1164990 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   4598331 ns/op	       533.7 cpu-MB/s	   4534081 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.767s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1203330 ns/op	       108.0 cpu-MB/s	   1193790 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   4269704 ns/op	       568.1 cpu-MB/s	   4259776 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.512s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1151253 ns/op	       112.3 cpu-MB/s	   1148038 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   4504403 ns/op	       539.1 cpu-MB/s	   4488595 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.556s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1164326 ns/op	       110.9 cpu-MB/s	   1162267 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   5068780 ns/op	       486.9 cpu-MB/s	   4969986 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.678s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     210	   1314052 ns/op	        99.39 cpu-MB/s	   1296814 cpu-ns/op	    3579 B/op	      76 allocs/op
+BenchmarkWriteScrollbackWide-4   	     210	   4827564 ns/op	       506.9 cpu-MB/s	   4774281 cpu-ns/op	    6303 B/op	      47 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	1.666s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1218071 ns/op	       106.3 cpu-MB/s	   1212019 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4643668 ns/op	       524.8 cpu-MB/s	   4611512 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.835s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1195560 ns/op	       108.3 cpu-MB/s	   1190419 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4699503 ns/op	       520.0 cpu-MB/s	   4653760 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.852s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1151725 ns/op	       111.8 cpu-MB/s	   1152802 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4310253 ns/op	       560.8 cpu-MB/s	   4315407 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.665s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1172374 ns/op	       109.9 cpu-MB/s	   1172648 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4383876 ns/op	       552.0 cpu-MB/s	   4384100 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.705s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1125107 ns/op	       114.3 cpu-MB/s	   1127202 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4247485 ns/op	       568.8 cpu-MB/s	   4254250 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.623s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWriteScrollback-4       	     420	   1136142 ns/op	       113.3 cpu-MB/s	   1137517 cpu-ns/op	    1789 B/op	      38 allocs/op
+BenchmarkWriteScrollbackWide-4   	     420	   4237377 ns/op	       570.1 cpu-MB/s	   4244505 cpu-ns/op	    3151 B/op	      23 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	2.625s

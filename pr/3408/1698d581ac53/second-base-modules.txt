@@ -1,0 +1,414 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editorview
+cpu: Apple M4
+BenchmarkDocBlockPaint-4    	   18168	     12900 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockPaint-4    	   18933	     12724 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockPaint-4    	   19132	     12523 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockPaint-4    	   19321	     12446 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockPaint-4    	   18980	     12650 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockPaint-4    	   19150	     12581 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   19069	     12597 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   18943	     12609 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   18861	     12601 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   19221	     12569 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   19189	     13502 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDocBlockScroll-4   	   15834	     14010 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	3.346s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     975	    227202 ns/op	    8828 B/op	     231 allocs/op
+BenchmarkTableScroll-4    	    1047	    224063 ns/op	    8758 B/op	     231 allocs/op
+BenchmarkTableScroll-4    	    1070	    226298 ns/op	    8739 B/op	     231 allocs/op
+BenchmarkTableScroll-4    	    1051	    221274 ns/op	    8757 B/op	     231 allocs/op
+BenchmarkTableScroll-4    	    1029	    229196 ns/op	    8775 B/op	     231 allocs/op
+BenchmarkTableScroll-4    	    1071	    224499 ns/op	    8740 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     573	    427877 ns/op	   21639 B/op	     610 allocs/op
+BenchmarkTableKeyDown-4   	     574	    434460 ns/op	   21631 B/op	     610 allocs/op
+BenchmarkTableKeyDown-4   	     564	    446468 ns/op	   21612 B/op	     610 allocs/op
+BenchmarkTableKeyDown-4   	     580	    449026 ns/op	   21615 B/op	     610 allocs/op
+BenchmarkTableKeyDown-4   	     567	    432612 ns/op	   21624 B/op	     610 allocs/op
+BenchmarkTableKeyDown-4   	     574	    438995 ns/op	   21602 B/op	     610 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	4.430s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       7	  29256679 ns/op	  109982 B/op	     228 allocs/op
+BenchmarkCoreCommand/GitStatus/2000files-4         	       7	  36971173 ns/op	  106906 B/op	     192 allocs/op
+BenchmarkCoreCommand/GitStatus/2000files-4         	      14	  16411542 ns/op	  106548 B/op	     190 allocs/op
+BenchmarkCoreCommand/GitStatus/2000files-4         	      14	  16718723 ns/op	  106110 B/op	     186 allocs/op
+BenchmarkCoreCommand/GitStatus/2000files-4         	      14	  16372190 ns/op	  106150 B/op	     186 allocs/op
+BenchmarkCoreCommand/GitStatus/2000files-4         	       6	  38931479 ns/op	  107977 B/op	     202 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      10	  21509025 ns/op	 2031681 B/op	   12835 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      10	  22067050 ns/op	 2028781 B/op	   12796 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       9	  25428333 ns/op	 2029336 B/op	   12802 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      12	  20788628 ns/op	 2027376 B/op	   12781 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      10	  21332458 ns/op	 2028956 B/op	   12794 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      15	  18770294 ns/op	 2026926 B/op	   12778 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      16	  12741792 ns/op	  118569 B/op	     463 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      16	  12867523 ns/op	  118485 B/op	     461 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      18	  12802505 ns/op	  117834 B/op	     453 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      16	  12763779 ns/op	  117695 B/op	     452 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      16	  12794654 ns/op	  118790 B/op	     468 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      18	  12795155 ns/op	  119316 B/op	     474 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      13	  17388978 ns/op	    2971 B/op	      29 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      12	  16968104 ns/op	    2623 B/op	      22 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      13	  18763083 ns/op	    3016 B/op	      23 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      12	  17722337 ns/op	    2099 B/op	      21 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      12	  19872892 ns/op	    2100 B/op	      21 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      13	  17168506 ns/op	    2084 B/op	      21 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 118124292 ns/op	   76664 B/op	     314 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       3	  79065153 ns/op	   73546 B/op	     255 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 106887292 ns/op	   69604 B/op	     241 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       3	 103711875 ns/op	   71432 B/op	     248 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 115389188 ns/op	   72264 B/op	     247 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 117109188 ns/op	   72776 B/op	     253 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  58180042 ns/op	  798988 B/op	      62 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  57744834 ns/op	  797966 B/op	      45 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  71087666 ns/op	  798808 B/op	      42 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  57015010 ns/op	  797786 B/op	      42 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       5	  51427600 ns/op	  798460 B/op	      44 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  54292198 ns/op	  795588 B/op	      33 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  26538552 ns/op	12880759 B/op	   49660 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25576557 ns/op	12065667 B/op	   49597 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25472625 ns/op	12470854 B/op	   49602 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25479979 ns/op	12472298 B/op	   49604 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25737151 ns/op	12877733 B/op	   49609 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25330536 ns/op	12471826 B/op	   49604 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      13	  15995945 ns/op	  878120 B/op	    4244 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15781973 ns/op	  877780 B/op	    4233 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15731848 ns/op	  876903 B/op	    4231 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15822827 ns/op	  877682 B/op	    4233 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15868128 ns/op	  878050 B/op	    4233 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15771068 ns/op	  877572 B/op	    4231 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     924	    260495 ns/op	   95745 B/op	      23 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     919	    258403 ns/op	   95754 B/op	      23 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     948	    259098 ns/op	   95713 B/op	      23 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     934	    256105 ns/op	   95725 B/op	      23 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     943	    262124 ns/op	   95740 B/op	      23 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     932	    255566 ns/op	   95686 B/op	      22 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      19	  11017077 ns/op	 6789315 B/op	     139 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      21	  10813879 ns/op	 6357422 B/op	     123 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      20	  10744444 ns/op	 6318990 B/op	     124 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      21	  10813397 ns/op	 5430379 B/op	     110 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      20	  10935319 ns/op	 6643467 B/op	     127 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      22	  10887530 ns/op	 6392483 B/op	     123 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   21229	     11117 ns/op	    1663 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   21501	     11130 ns/op	    1663 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   21536	     11119 ns/op	    1664 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   21710	     11078 ns/op	    1659 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   18013	     12246 ns/op	    1662 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   21856	     10983 ns/op	    1662 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      73	   2886692 ns/op	  600692 B/op	     533 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      85	   2892500 ns/op	  601601 B/op	     531 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      85	   2875284 ns/op	  600888 B/op	     531 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      86	   2893751 ns/op	  602472 B/op	     531 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      86	   2879823 ns/op	  600865 B/op	     531 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      76	   2894059 ns/op	  604144 B/op	     533 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     854	    293489 ns/op	   93481 B/op	     285 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     847	    277442 ns/op	   93436 B/op	     284 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     866	    280218 ns/op	   93390 B/op	     284 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     868	    280153 ns/op	   93457 B/op	     284 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     818	    280247 ns/op	   93386 B/op	     284 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     854	    282380 ns/op	   93439 B/op	     284 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     590	    405617 ns/op	  230936 B/op	      38 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     594	    408388 ns/op	  233199 B/op	      38 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     606	    405196 ns/op	  225208 B/op	      37 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     595	    403245 ns/op	  231259 B/op	      38 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     594	    402957 ns/op	  225493 B/op	      37 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     607	    400901 ns/op	  227529 B/op	      37 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     786	    306650 ns/op	 333.96 MB/s	  243554 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     775	    305040 ns/op	 335.73 MB/s	  243792 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     783	    306243 ns/op	 334.41 MB/s	  242990 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     784	    305037 ns/op	 335.73 MB/s	  244278 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     784	    303468 ns/op	 337.47 MB/s	  243606 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     758	    307139 ns/op	 333.43 MB/s	  241121 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      72	   3286874 ns/op	 319.02 MB/s	 3192484 B/op	      26 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      66	   3285532 ns/op	 319.15 MB/s	 3382940 B/op	      28 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      68	   3258474 ns/op	 321.80 MB/s	 3456421 B/op	      29 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      72	   3281667 ns/op	 319.53 MB/s	 3392210 B/op	      29 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      66	   3321966 ns/op	 315.65 MB/s	 3564358 B/op	      30 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      67	   3296665 ns/op	 318.07 MB/s	 3438248 B/op	      29 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  29028179 ns/op	 288.98 MB/s	26422467 B/op	      28 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       8	  28513776 ns/op	 294.19 MB/s	30135918 B/op	      32 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       8	  30285115 ns/op	 276.99 MB/s	25410350 B/op	      28 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  32118274 ns/op	 261.18 MB/s	29124221 B/op	      33 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  31561333 ns/op	 265.79 MB/s	29124221 B/op	      33 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  30338131 ns/op	 276.50 MB/s	26423260 B/op	      29 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      54	   4134393 ns/op	  63.42 MB/s	 1932338 B/op	    1553 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      62	   4185524 ns/op	  62.64 MB/s	 1931119 B/op	    1550 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      64	   4207141 ns/op	  62.32 MB/s	 1931216 B/op	    1542 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      67	   4179392 ns/op	  62.73 MB/s	 1930919 B/op	    1550 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      61	   4179735 ns/op	  62.73 MB/s	 1931678 B/op	    1551 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      56	   4168441 ns/op	  62.90 MB/s	 1931345 B/op	    1550 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      42	   5542083 ns/op	  47.31 MB/s	 2643680 B/op	    1688 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      52	   4973917 ns/op	  52.71 MB/s	 2646948 B/op	    1697 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      52	   4938244 ns/op	  53.09 MB/s	 2646736 B/op	    1699 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      52	   5017295 ns/op	  52.26 MB/s	 2644429 B/op	    1695 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      43	   4973187 ns/op	  52.72 MB/s	 2645561 B/op	    1698 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      48	   4951941 ns/op	  52.95 MB/s	 2642328 B/op	    1680 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      75	   3688147 ns/op	  71.09 MB/s	 2008106 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      64	   3715960 ns/op	  70.56 MB/s	 2008308 B/op	     249 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      75	   3677726 ns/op	  71.29 MB/s	 2004599 B/op	     246 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      63	   3731140 ns/op	  70.27 MB/s	 2007180 B/op	     249 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      75	   3695361 ns/op	  70.95 MB/s	 2004554 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      63	   3744866 ns/op	  70.01 MB/s	 2003508 B/op	     247 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      63	   4759168 ns/op	  55.09 MB/s	 2676472 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      63	   4362972 ns/op	  60.10 MB/s	 2671321 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      54	   4345434 ns/op	  60.34 MB/s	 2677893 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      62	   4460755 ns/op	  58.78 MB/s	 2671063 B/op	     272 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      57	   4376606 ns/op	  59.91 MB/s	 2682864 B/op	     275 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      62	   4361684 ns/op	  60.11 MB/s	 2676227 B/op	     272 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      55	   4687664 ns/op	  55.93 MB/s	 1937961 B/op	    1530 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      56	   4609379 ns/op	  56.88 MB/s	 1935811 B/op	    1526 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      52	   4585284 ns/op	  57.18 MB/s	 1936076 B/op	    1526 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      55	   4924989 ns/op	  53.24 MB/s	 1936712 B/op	    1527 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      61	   4641434 ns/op	  56.49 MB/s	 1938084 B/op	    1532 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      62	   4642925 ns/op	  56.47 MB/s	 1938476 B/op	    1533 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      44	   5305649 ns/op	  49.42 MB/s	 2655577 B/op	    1668 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      54	   5275964 ns/op	  49.70 MB/s	 2655602 B/op	    1667 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      54	   5411671 ns/op	  48.45 MB/s	 2655896 B/op	    1668 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      40	   5290272 ns/op	  49.56 MB/s	 2657729 B/op	    1672 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      43	   5220553 ns/op	  50.22 MB/s	 2653747 B/op	    1664 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      49	   5229547 ns/op	  50.14 MB/s	 2656820 B/op	    1670 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      52	   4141802 ns/op	  63.31 MB/s	 2003421 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      68	   4183304 ns/op	  62.68 MB/s	 2006584 B/op	     250 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      61	   4113107 ns/op	  63.75 MB/s	 1998062 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      57	   4161078 ns/op	  63.01 MB/s	 2004349 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      56	   4189490 ns/op	  62.59 MB/s	 2003253 B/op	     250 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      68	   4160392 ns/op	  63.02 MB/s	 2007382 B/op	     251 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      56	   4614900 ns/op	  56.82 MB/s	 2673892 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      51	   4647119 ns/op	  56.42 MB/s	 2675403 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      43	   4667487 ns/op	  56.18 MB/s	 2662724 B/op	     268 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      57	   4666113 ns/op	  56.19 MB/s	 2689978 B/op	     278 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      56	   4658409 ns/op	  56.29 MB/s	 2681491 B/op	     276 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      56	   5061371 ns/op	  51.80 MB/s	 2673118 B/op	     269 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      43	   5410919 ns/op	  48.45 MB/s	 2664038 B/op	    1686 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      54	   5306532 ns/op	  49.40 MB/s	 2661231 B/op	    1680 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      51	   5286884 ns/op	  49.59 MB/s	 2661653 B/op	    1680 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      48	   5253757 ns/op	  49.90 MB/s	 2662791 B/op	    1682 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      46	   5305865 ns/op	  49.41 MB/s	 2660859 B/op	    1676 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      54	   5375343 ns/op	  48.77 MB/s	 2661609 B/op	    1675 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      50	   4679505 ns/op	  56.02 MB/s	 2678866 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      50	   5186796 ns/op	  50.54 MB/s	 2668821 B/op	     269 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      50	   4718566 ns/op	  55.56 MB/s	 2669344 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      56	   4675578 ns/op	  56.07 MB/s	 2675354 B/op	     272 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      60	   4688989 ns/op	  55.91 MB/s	 2680832 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      61	   4686809 ns/op	  55.94 MB/s	 2683785 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      40	   5799219 ns/op	  45.22 MB/s	 2703119 B/op	    1686 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      48	   5776929 ns/op	  45.39 MB/s	 2702011 B/op	    1684 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      49	   5703935 ns/op	  45.97 MB/s	 2701295 B/op	    1680 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      49	   5666997 ns/op	  46.27 MB/s	 2699583 B/op	    1677 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      44	   5737815 ns/op	  45.70 MB/s	 2702437 B/op	    1681 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      37	   5736323 ns/op	  45.71 MB/s	 2702277 B/op	    1686 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      46	   5189392 ns/op	  50.53 MB/s	 2675327 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      43	   5132563 ns/op	  51.09 MB/s	 2670849 B/op	     268 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      44	   5077515 ns/op	  51.64 MB/s	 2678449 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      51	   5088498 ns/op	  51.53 MB/s	 2671924 B/op	     267 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      50	   5085865 ns/op	  51.56 MB/s	 2665302 B/op	     266 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      43	   5472611 ns/op	  47.91 MB/s	 2671995 B/op	     269 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      81	   3196845 ns/op	  370189 B/op	      30 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      69	   3233495 ns/op	  374511 B/op	      31 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      81	   3178189 ns/op	  373735 B/op	      31 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      75	   3198269 ns/op	  387447 B/op	      32 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      82	   3202995 ns/op	  355902 B/op	      28 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      86	   3203744 ns/op	  385391 B/op	      32 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      10	  21458304 ns/op	   41677 B/op	     141 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      22	  21442026 ns/op	   40958 B/op	     136 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      10	  21724179 ns/op	   41677 B/op	     141 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      22	  21557006 ns/op	   41520 B/op	     140 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      21	  20665329 ns/op	   41556 B/op	     141 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      10	  20859446 ns/op	   41677 B/op	     141 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  36515632 ns/op	   41809 B/op	     149 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  35169014 ns/op	   42070 B/op	     151 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  37633625 ns/op	   43100 B/op	     159 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  36985153 ns/op	   44390 B/op	     169 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       7	  34317994 ns/op	   41772 B/op	     148 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  36284430 ns/op	   43100 B/op	     159 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      32	   6358344 ns/op	  141313 B/op	     349 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      38	   6311805 ns/op	  141418 B/op	     350 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      33	   6303274 ns/op	  141088 B/op	     346 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      39	   6388065 ns/op	  141007 B/op	     345 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      34	   6380093 ns/op	  141667 B/op	     354 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      39	   6537339 ns/op	  141390 B/op	     350 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  55679833 ns/op	  144158 B/op	     385 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  55980729 ns/op	  143474 B/op	     378 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  55324177 ns/op	  144070 B/op	     384 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  55611115 ns/op	  144158 B/op	     385 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  56222240 ns/op	  144158 B/op	     385 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  54530584 ns/op	  143818 B/op	     382 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	55.603s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     304	    776024 ns/op	      8000 ns/line	   10986 B/op	     129 allocs/op
+BenchmarkTokenizeJava-4   	     312	    750262 ns/op	      7735 ns/line	   10837 B/op	     127 allocs/op
+BenchmarkTokenizeJava-4   	     308	    756196 ns/op	      7796 ns/line	   10911 B/op	     128 allocs/op
+BenchmarkTokenizeJava-4   	     301	    777104 ns/op	      8011 ns/line	   10921 B/op	     129 allocs/op
+BenchmarkTokenizeJava-4   	     319	    747123 ns/op	      7702 ns/line	   10711 B/op	     126 allocs/op
+BenchmarkTokenizeJava-4   	     304	    807502 ns/op	      8325 ns/line	   10863 B/op	     129 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	2.008s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterLine-4         	12255501	        19.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterLine-4         	11855925	        19.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterLine-4         	12150770	        19.95 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterLine-4         	12207993	        19.56 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterLine-4         	11938789	        19.64 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterLine-4         	12540794	        19.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     918	    258985 ns/op	    5046 B/op	      58 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     921	    258737 ns/op	    5041 B/op	      58 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     919	    258370 ns/op	    5041 B/op	      58 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     925	    255428 ns/op	    5039 B/op	      58 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     825	    264500 ns/op	    5076 B/op	      58 allocs/op
+BenchmarkHighlighterTypeLetter-4   	     920	    258221 ns/op	    5040 B/op	      58 allocs/op
+BenchmarkHighlighterKeystroke-4    	  153441	      1545 ns/op	    1824 B/op	       6 allocs/op
+BenchmarkHighlighterKeystroke-4    	  158358	      1578 ns/op	    1824 B/op	       6 allocs/op
+BenchmarkHighlighterKeystroke-4    	  152781	      1593 ns/op	    1824 B/op	       6 allocs/op
+BenchmarkHighlighterKeystroke-4    	  155368	      1540 ns/op	    1824 B/op	       6 allocs/op
+BenchmarkHighlighterKeystroke-4    	  157561	      1511 ns/op	    1824 B/op	       6 allocs/op
+BenchmarkHighlighterKeystroke-4    	  157890	      1519 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	37.505s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     296	    763881 ns/op	         0 icon-reads/op	 2921121 B/op	     128 allocs/op
+BenchmarkSettingsInstalledIconReopen-4   	     309	    761358 ns/op	         0 icon-reads/op	 2920899 B/op	     128 allocs/op
+BenchmarkSettingsInstalledIconReopen-4   	     320	    744857 ns/op	         0 icon-reads/op	 2920741 B/op	     128 allocs/op
+BenchmarkSettingsInstalledIconReopen-4   	     313	    776650 ns/op	         0 icon-reads/op	 2920841 B/op	     128 allocs/op
+BenchmarkSettingsInstalledIconReopen-4   	     264	    993822 ns/op	         0 icon-reads/op	 2921676 B/op	     128 allocs/op
+BenchmarkSettingsInstalledIconReopen-4   	     306	    787224 ns/op	         0 icon-reads/op	 2920944 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2551	     93621 ns/op	     774 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2581	     90718 ns/op	     770 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2682	     89646 ns/op	     757 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2406	     91021 ns/op	     796 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2618	     90608 ns/op	     765 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2655	     90714 ns/op	     760 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1822	    126048 ns/op	    1245 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1878	    124573 ns/op	    1223 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1917	    123466 ns/op	    1209 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1840	    123028 ns/op	    1238 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1856	    123471 ns/op	    1231 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1832	    122751 ns/op	    1241 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1374	    165413 ns/op	   10624 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1398	    164356 ns/op	   10605 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1430	    168231 ns/op	   10586 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1430	    165923 ns/op	   10586 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1412	    163968 ns/op	   10598 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1440	    163389 ns/op	   10579 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1046	    224966 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1048	    225636 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1032	    229815 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1030	    226692 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1020	    225910 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	    1053	    227438 ns/op	   24293 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1080	    215890 ns/op	   48028 B/op	      68 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1076	    214670 ns/op	   48028 B/op	      68 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1099	    216866 ns/op	   48027 B/op	      68 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1070	    220612 ns/op	   48028 B/op	      68 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1084	    214818 ns/op	   48028 B/op	      68 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	    1086	    217022 ns/op	   48028 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	9.369s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow
+cpu: Apple M4
+BenchmarkAIWindowPagePaint/sessions-4         	     310	    742079 ns/op	  523820 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/sessions-4         	     325	    722222 ns/op	  523800 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/sessions-4         	     325	    730251 ns/op	  523800 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/sessions-4         	     331	    719019 ns/op	  523800 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/sessions-4         	     250	    834071 ns/op	  523800 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/sessions-4         	     330	    725476 ns/op	  523800 B/op	    6146 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1244	    186489 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1258	    192942 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1263	    191185 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1257	    185222 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1227	    187389 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/library-4          	    1269	    188005 ns/op	    5112 B/op	      48 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     577	    411607 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     585	    392934 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     603	    387383 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     585	    394472 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     603	    388668 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/usage-4            	     608	    396822 ns/op	   21016 B/op	     393 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1202	    193335 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1191	    193113 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1206	    194219 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1194	    190433 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1230	    190390 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/agents-4           	    1228	    192685 ns/op	   27336 B/op	     121 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1532	    155372 ns/op	    6500 B/op	      78 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1501	    155115 ns/op	    6500 B/op	      78 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1539	    152842 ns/op	    6500 B/op	      78 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1485	    155365 ns/op	    6500 B/op	      78 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1514	    156398 ns/op	    6500 B/op	      78 allocs/op
+BenchmarkAIWindowPagePaint/providers-4        	    1497	    158488 ns/op	    6500 B/op	      78 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	8.119s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      87	   3007962 ns/op	  305122 B/op	     860 allocs/op
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      91	   2985479 ns/op	  305061 B/op	     860 allocs/op
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      85	   2981627 ns/op	  304983 B/op	     859 allocs/op
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      84	   2979850 ns/op	  304863 B/op	     861 allocs/op
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      79	   2974170 ns/op	  304874 B/op	     860 allocs/op
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      72	   3000990 ns/op	  305000 B/op	     860 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2649	     99587 ns/op	   20483 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2596	    107906 ns/op	   20483 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    1874	    112630 ns/op	   20496 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2702	    109094 ns/op	   20480 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2028	    108172 ns/op	   20493 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2007	    108513 ns/op	   20492 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1006	    217976 ns/op	   37416 B/op	     859 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1100	    199584 ns/op	   36211 B/op	     831 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1106	    198979 ns/op	   36138 B/op	     830 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	     938	    228326 ns/op	   38401 B/op	     881 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1018	    203605 ns/op	   37231 B/op	     854 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1125	    199409 ns/op	   35927 B/op	     825 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1458	    166017 ns/op	  260782 B/op	     485 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1438	    161464 ns/op	  260756 B/op	     484 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1496	    156533 ns/op	  260755 B/op	     484 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1444	    160340 ns/op	  260763 B/op	     484 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1513	    155880 ns/op	  260758 B/op	     484 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1408	    155430 ns/op	  260771 B/op	     484 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      16	  15994766 ns/op	  636021 B/op	    1486 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15941337 ns/op	  635746 B/op	    1486 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  16059154 ns/op	  635734 B/op	    1483 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15811183 ns/op	  635470 B/op	    1481 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15997413 ns/op	  635100 B/op	    1481 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15851122 ns/op	  635021 B/op	    1480 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1647	    122445 ns/op	   22548 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1750	    123376 ns/op	   22543 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1970	    122627 ns/op	   22543 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1827	    122743 ns/op	   22544 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1819	    122285 ns/op	   22544 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1786	    123002 ns/op	   22549 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     697	    328584 ns/op	   63049 B/op	    1054 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     721	    318669 ns/op	   62624 B/op	    1046 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     724	    313470 ns/op	   62655 B/op	    1046 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     735	    316741 ns/op	   62457 B/op	    1042 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     723	    322920 ns/op	   62713 B/op	    1047 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     706	    316426 ns/op	   62902 B/op	    1051 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     584	    408790 ns/op	  295597 B/op	     936 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     559	    395202 ns/op	  295588 B/op	     935 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     576	    391460 ns/op	  295584 B/op	     935 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     507	    408586 ns/op	  295594 B/op	     935 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     571	    404118 ns/op	  295601 B/op	     936 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     595	    401548 ns/op	  295588 B/op	     936 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	12.836s

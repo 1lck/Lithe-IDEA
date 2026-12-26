@@ -1,0 +1,49 @@
+base 72b4e945bfe163a8bce5e24b488489eb7fabd7c2
+head 1698d581ac53abef141c04698b64b8204a905f1d
+module/terminal-motty tree 6ed658da154bf22311f1a4025b91737bde298d1e
+go version go1.27.5 darwin/arm64
+github.com/Lithe-IDEA/viva@v0.7.2-0.20261224143058-f579199ba747
+Same non-stdlib dependencies
+github.com/vivaui/viva/internal/uniprops github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/internal/bidi github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/internal/grapheme github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/internal/linebreak github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/internal/textmetrics github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/gfx github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/internal/textdiff github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/text github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+github.com/vivaui/viva/text/find github.com/vivaui/viva v0.7.2-0.20261219014726-e46c6ecf8dc7 github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747
+lithe.local/mottyterminal/internal/term lithe.local/mottyterminal  
+lithe.local/mottyterminal/internal/term [lithe.local/mottyterminal/internal/term.test] lithe.local/mottyterminal  
+lithe.local/mottyterminal/internal/term.test lithe.local/mottyterminal  
+
+./scripts/desktop/desktop-go.sh test -C ../module/terminal-motty -run '^$' -bench '^BenchmarkWriteScrollback(Wide)?$' -benchmem -count 1 -benchtime 210x -timeout 30m ./internal/term
+210x 1 base 2026-12-25T21:48:48Z
+210x 1 head 2026-12-25T21:48:50Z
+210x 2 head 2026-12-25T21:48:52Z
+210x 2 base 2026-12-25T21:48:54Z
+210x 3 base 2026-12-25T21:48:56Z
+210x 3 head 2026-12-25T21:48:58Z
+210x 4 head 2026-12-25T21:49:00Z
+210x 4 base 2026-12-25T21:49:02Z
+210x 5 base 2026-12-25T21:49:04Z
+210x 5 head 2026-12-25T21:49:06Z
+210x 6 head 2026-12-25T21:49:08Z
+210x 6 base 2026-12-25T21:49:10Z
+210x BenchmarkWriteScrollback median ns/op B/op allocs/op {'base': [1300826.5, 3579.0, 76.0], 'head': [1175579.5, 3579.0, 76.0]}
+210x BenchmarkWriteScrollbackWide median ns/op B/op allocs/op {'base': [4591494.0, 6303.0, 47.0], 'head': [4556400.0, 6303.0, 47.0]}
+./scripts/desktop/desktop-go.sh test -C ../module/terminal-motty -run '^$' -bench '^BenchmarkWriteScrollback(Wide)?$' -benchmem -count 1 -benchtime 420x -timeout 30m ./internal/term
+420x 1 base 2026-12-25T21:49:13Z
+420x 1 head 2026-12-25T21:49:16Z
+420x 2 head 2026-12-25T21:49:20Z
+420x 2 base 2026-12-25T21:49:23Z
+420x 3 base 2026-12-25T21:49:26Z
+420x 3 head 2026-12-25T21:49:29Z
+420x 4 head 2026-12-25T21:49:32Z
+420x 4 base 2026-12-25T21:49:35Z
+420x 5 base 2026-12-25T21:49:38Z
+420x 5 head 2026-12-25T21:49:41Z
+420x 6 head 2026-12-25T21:49:44Z
+420x 6 base 2026-12-25T21:49:47Z
+420x BenchmarkWriteScrollback median ns/op B/op allocs/op {'base': [1196969.5, 1789.0, 38.0], 'head': [1162049.5, 1789.0, 38.0]}
+420x BenchmarkWriteScrollbackWide median ns/op B/op allocs/op {'base': [4355300.0, 3151.0, 23.0], 'head': [4347064.5, 3151.0, 23.0]}

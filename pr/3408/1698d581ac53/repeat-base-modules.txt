@@ -1,0 +1,557 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.559s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     888	    267357 ns/op	    8931 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     482	    563169 ns/op	   21708 B/op	     609 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.459s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       4	  50693698 ns/op	  111818 B/op	     250 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       8	  25448734 ns/op	 2031991 B/op	   12848 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      18	  14784810 ns/op	  119903 B/op	     481 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      24	   9040851 ns/op	    2366 B/op	      24 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 114401062 ns/op	   76768 B/op	     314 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  61364771 ns/op	  800682 B/op	      68 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       7	  30039119 ns/op	12302786 B/op	   49661 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      12	  18626062 ns/op	  879664 B/op	    4250 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     806	    297261 ns/op	   95741 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      18	  12933148 ns/op	 5869078 B/op	     127 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   19527	     13097 ns/op	    1664 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      72	   3769310 ns/op	  602632 B/op	     535 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     766	    353658 ns/op	   93461 B/op	     285 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     435	    624722 ns/op	  227502 B/op	      38 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     570	    371706 ns/op	 275.51 MB/s	  240603 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      54	   3895726 ns/op	 269.16 MB/s	 3048801 B/op	      24 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  31424417 ns/op	 266.95 MB/s	29122699 B/op	      31 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      50	   4252558 ns/op	  61.66 MB/s	 1930259 B/op	    1546 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      44	   5189331 ns/op	  50.53 MB/s	 2641334 B/op	    1683 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      63	   3682792 ns/op	  71.19 MB/s	 2007539 B/op	     248 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      51	   4611592 ns/op	  56.86 MB/s	 2682239 B/op	     276 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      56	   4627836 ns/op	  56.66 MB/s	 1935558 B/op	    1525 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      52	   5221640 ns/op	  50.21 MB/s	 2654772 B/op	    1666 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      68	   3901701 ns/op	  67.20 MB/s	 2003972 B/op	     249 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      60	   4903845 ns/op	  53.47 MB/s	 2676259 B/op	     274 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      45	   5389690 ns/op	  48.64 MB/s	 2660516 B/op	    1678 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      60	   5139966 ns/op	  51.00 MB/s	 2682227 B/op	     275 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      40	   5844733 ns/op	  44.86 MB/s	 2700946 B/op	    1681 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      55	   5029721 ns/op	  52.13 MB/s	 2673988 B/op	     272 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      75	   3181689 ns/op	  353060 B/op	      28 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      10	  22083083 ns/op	   41677 B/op	     141 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  35355070 ns/op	   43100 B/op	     159 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      40	   6421799 ns/op	  140834 B/op	     342 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  56989364 ns/op	  145730 B/op	     407 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	11.821s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     255	    975642 ns/op	     10058 ns/line	   12118 B/op	     141 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.716s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  152282	      1598 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	6.783s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     289	    979083 ns/op	         0 icon-reads/op	 2921238 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2019	    115302 ns/op	     868 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1485	    156789 ns/op	    1411 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1027	    207906 ns/op	   10951 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     751	    282723 ns/op	   24295 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     866	    273852 ns/op	   48039 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.266s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	0.771s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      75	   3135682 ns/op	  305700 B/op	     861 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2204	    109769 ns/op	   20512 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1071	    207428 ns/op	   36605 B/op	     840 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1227	    204519 ns/op	  261099 B/op	     487 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      12	  20566580 ns/op	  638262 B/op	    1499 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1876	    124635 ns/op	   22565 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     733	    310061 ns/op	   62654 B/op	    1045 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     586	    411223 ns/op	  295906 B/op	     938 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	3.931s
+
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.507s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     958	    263335 ns/op	    8851 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     482	    504629 ns/op	   21738 B/op	     608 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.370s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       4	  51295698 ns/op	  111526 B/op	     246 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       8	  26635609 ns/op	 2030579 B/op	   12825 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      14	  14770714 ns/op	  119875 B/op	     498 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      14	  14518283 ns/op	    2890 B/op	      27 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 102217542 ns/op	   73840 B/op	     306 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  63684114 ns/op	  799304 B/op	      65 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       7	  28783702 ns/op	13229579 B/op	   49673 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      12	  18172896 ns/op	  881428 B/op	    4252 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     790	    297509 ns/op	   95766 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      20	  11930017 ns/op	 6319663 B/op	     133 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   20612	     11727 ns/op	    1667 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      74	   3210956 ns/op	  600904 B/op	     534 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     714	    321555 ns/op	   93438 B/op	     285 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     546	    452986 ns/op	  226754 B/op	      37 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     703	    337383 ns/op	 303.54 MB/s	  245449 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      72	   3535520 ns/op	 296.59 MB/s	 3192725 B/op	      26 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  31510054 ns/op	 266.22 MB/s	26422285 B/op	      27 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      62	   4175075 ns/op	  62.80 MB/s	 1929934 B/op	    1543 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      55	   4922573 ns/op	  53.26 MB/s	 2642133 B/op	    1683 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      64	   3653295 ns/op	  71.77 MB/s	 2006879 B/op	     250 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      54	   4232904 ns/op	  61.94 MB/s	 2686560 B/op	     276 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      49	   4548542 ns/op	  57.65 MB/s	 1934467 B/op	    1523 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      45	   5169631 ns/op	  50.72 MB/s	 2655008 B/op	    1666 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      57	   4071910 ns/op	  64.39 MB/s	 2006223 B/op	     250 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      51	   4566518 ns/op	  57.42 MB/s	 2681458 B/op	     274 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      50	   5210708 ns/op	  50.31 MB/s	 2661109 B/op	    1678 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      42	   4773177 ns/op	  54.92 MB/s	 2679509 B/op	     275 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      48	   5719996 ns/op	  45.84 MB/s	 2700703 B/op	    1680 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      56	   5024969 ns/op	  52.18 MB/s	 2684362 B/op	     274 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      74	   3153928 ns/op	  368673 B/op	      30 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      13	  19750478 ns/op	   42057 B/op	     145 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  35140507 ns/op	   41809 B/op	     149 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      33	   6223967 ns/op	  141295 B/op	     348 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  54583062 ns/op	  141902 B/op	     356 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	11.177s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     253	    901885 ns/op	      9298 ns/line	   12174 B/op	     141 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.713s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  153391	      1519 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	6.616s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     279	    838324 ns/op	         0 icon-reads/op	 2921412 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    1986	    108814 ns/op	     876 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1528	    146509 ns/op	    1386 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1248	    196552 ns/op	   10721 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     870	    279923 ns/op	   24294 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     964	    254464 ns/op	   48034 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.264s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	0.754s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      72	   3057933 ns/op	  305339 B/op	     859 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2682	    106824 ns/op	   20502 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1018	    216022 ns/op	   37290 B/op	     856 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1366	    169026 ns/op	  261092 B/op	     486 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15503670 ns/op	  638094 B/op	    1499 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1761	    118560 ns/op	   22567 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     744	    308768 ns/op	   62321 B/op	    1039 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     600	    394383 ns/op	  295925 B/op	     938 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	3.474s
+
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.961s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     883	    264682 ns/op	    8935 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     487	    518584 ns/op	   21689 B/op	     608 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.568s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       6	  37470750 ns/op	  109582 B/op	     225 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       9	  24757046 ns/op	 2031574 B/op	   12829 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      14	  14893640 ns/op	  119856 B/op	     484 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      12	  20681490 ns/op	    2131 B/op	      26 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 105125604 ns/op	   76264 B/op	     310 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  64413969 ns/op	  815166 B/op	     469 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       7	  28740161 ns/op	11838497 B/op	   49653 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      12	  18118597 ns/op	  879203 B/op	    4246 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     771	    296345 ns/op	   95741 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      18	  12008218 ns/op	 5688972 B/op	     126 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   20368	     11723 ns/op	    1665 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      56	   3667424 ns/op	  606023 B/op	     536 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     454	    477552 ns/op	   93505 B/op	     285 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     518	    461237 ns/op	  225423 B/op	      37 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     700	    337520 ns/op	 303.42 MB/s	  244148 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      66	   3550639 ns/op	 295.32 MB/s	 3745018 B/op	      31 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  31290768 ns/op	 268.09 MB/s	34524929 B/op	      37 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      64	   4166727 ns/op	  62.93 MB/s	 1928982 B/op	    1541 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      43	   4898302 ns/op	  53.53 MB/s	 2642976 B/op	    1685 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      74	   3629523 ns/op	  72.24 MB/s	 2008975 B/op	     251 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      64	   4291908 ns/op	  61.09 MB/s	 2673774 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      56	   4603230 ns/op	  56.96 MB/s	 1935066 B/op	    1524 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      54	   5253454 ns/op	  49.91 MB/s	 2652998 B/op	    1662 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      69	   4034171 ns/op	  65.00 MB/s	 2001343 B/op	     247 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      51	   4613877 ns/op	  56.83 MB/s	 2667417 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      46	   5227986 ns/op	  50.15 MB/s	 2659874 B/op	    1674 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      43	   4684213 ns/op	  55.97 MB/s	 2664923 B/op	     270 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      40	   5755280 ns/op	  45.56 MB/s	 2699828 B/op	    1677 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      55	   5006611 ns/op	  52.37 MB/s	 2675965 B/op	     271 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      81	   3152784 ns/op	  380837 B/op	      32 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      22	  20512790 ns/op	   41871 B/op	     143 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       9	  31774968 ns/op	   42580 B/op	     155 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      36	   6221229 ns/op	  141290 B/op	     348 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  56305812 ns/op	  145726 B/op	     407 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	12.821s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     254	    907573 ns/op	      9356 ns/line	   12146 B/op	     141 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.672s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  153712	      1528 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	7.174s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     282	    823431 ns/op	         0 icon-reads/op	 2921358 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2553	    107006 ns/op	     774 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1555	    148387 ns/op	    1371 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	    1136	    196328 ns/op	   10824 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     814	    268840 ns/op	   24294 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     940	    259421 ns/op	   48035 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.865s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	2.138s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      87	   3074991 ns/op	  305322 B/op	     861 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2253	    105107 ns/op	   20512 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1080	    202971 ns/op	   36493 B/op	     838 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1192	    169754 ns/op	  261101 B/op	     486 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      14	  16057372 ns/op	  638172 B/op	    1498 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1804	    119368 ns/op	   22563 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     804	    307929 ns/op	   61707 B/op	    1025 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     592	    397929 ns/op	  295862 B/op	     937 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	4.654s
+
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.512s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     670	    300892 ns/op	    9297 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     422	    595106 ns/op	   21470 B/op	     607 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.414s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       5	  44402292 ns/op	  110214 B/op	     233 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       8	  25950203 ns/op	 2033841 B/op	   12854 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      14	  15345408 ns/op	  120382 B/op	     496 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      14	  16327312 ns/op	    2838 B/op	      27 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 121626812 ns/op	   74648 B/op	     316 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       3	  71297236 ns/op	  797728 B/op	      64 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       7	  31944006 ns/op	13228932 B/op	   49671 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      10	  20182458 ns/op	  878860 B/op	    4248 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     775	    333755 ns/op	   95790 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      15	  19241819 ns/op	 6482141 B/op	     137 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   19436	     12974 ns/op	    1665 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      54	   3936734 ns/op	  604650 B/op	     535 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     686	    347621 ns/op	   93438 B/op	     285 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     481	    489986 ns/op	  226533 B/op	      37 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     642	    420910 ns/op	 243.31 MB/s	  242226 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      66	   3804819 ns/op	 275.59 MB/s	 2947572 B/op	      22 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       7	  32918524 ns/op	 254.83 MB/s	29122699 B/op	      31 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      49	   4809730 ns/op	  54.51 MB/s	 1929857 B/op	    1545 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      49	   5301880 ns/op	  49.45 MB/s	 2643716 B/op	    1690 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      58	   4056440 ns/op	  64.64 MB/s	 2006107 B/op	     250 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      62	   4786541 ns/op	  54.78 MB/s	 2673568 B/op	     271 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      49	   4740123 ns/op	  55.32 MB/s	 1936866 B/op	    1529 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      49	   5966735 ns/op	  43.94 MB/s	 2654785 B/op	    1667 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      60	   4254434 ns/op	  61.63 MB/s	 2011432 B/op	     251 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      61	   4895440 ns/op	  53.56 MB/s	 2678765 B/op	     274 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      40	   5813059 ns/op	  45.10 MB/s	 2660752 B/op	    1676 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      49	   5510446 ns/op	  47.58 MB/s	 2672797 B/op	     270 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      42	   6125955 ns/op	  42.80 MB/s	 2703022 B/op	    1684 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      45	   5489381 ns/op	  47.77 MB/s	 2666648 B/op	     266 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      64	   3394984 ns/op	  385689 B/op	      32 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      21	  19840417 ns/op	   41188 B/op	     138 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  38657847 ns/op	   43100 B/op	     159 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      39	   8757301 ns/op	  141034 B/op	     345 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       2	 132530896 ns/op	  146124 B/op	     409 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	11.905s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     124	   1775549 ns/op	     18305 ns/line	   19529 B/op	     220 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.874s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  102364	      2064 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	6.426s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     170	   1267927 ns/op	         0 icon-reads/op	 2924665 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2346	    126302 ns/op	     805 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1323	    182021 ns/op	    1521 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	     878	    283908 ns/op	   11170 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     480	    448216 ns/op	   24299 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     932	    264147 ns/op	   48035 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.752s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	1.053s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      85	   2960227 ns/op	  305665 B/op	     862 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2494	    111494 ns/op	   20505 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	    1038	    212970 ns/op	   37020 B/op	     850 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1332	    173598 ns/op	  261108 B/op	     487 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      13	  15518494 ns/op	  639032 B/op	    1503 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1597	    125368 ns/op	   22571 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     720	    320731 ns/op	   62796 B/op	    1048 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     597	    413107 ns/op	  295887 B/op	     938 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	3.880s
+
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.510s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	     789	    349124 ns/op	    9074 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     381	    607613 ns/op	   21438 B/op	     606 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.686s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       5	  41594917 ns/op	  110598 B/op	     236 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	      10	  21424117 ns/op	 2033176 B/op	   12846 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      13	  16387535 ns/op	  120178 B/op	     494 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      12	  18441583 ns/op	    2787 B/op	      29 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 120092000 ns/op	   76120 B/op	     307 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       3	  66751472 ns/op	  799680 B/op	      70 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       7	  31988893 ns/op	13228699 B/op	   49670 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      12	  19586483 ns/op	  879542 B/op	    4248 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     674	    320036 ns/op	   95788 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      18	  13252859 ns/op	 5869401 B/op	     128 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   18410	     12815 ns/op	    1665 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      62	   3787742 ns/op	  602380 B/op	     534 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     686	    358435 ns/op	   93485 B/op	     285 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     470	    505637 ns/op	  229310 B/op	      38 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     493	    427189 ns/op	 239.73 MB/s	  243231 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      49	   4363759 ns/op	 240.29 MB/s	 3174799 B/op	      27 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       6	  36730688 ns/op	 228.38 MB/s	30923937 B/op	      33 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      57	   5156318 ns/op	  50.85 MB/s	 1929647 B/op	    1542 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      34	   6241925 ns/op	  42.01 MB/s	 2643660 B/op	    1692 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      70	   4451906 ns/op	  58.89 MB/s	 1999335 B/op	     246 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      48	   4990781 ns/op	  52.54 MB/s	 2678883 B/op	     274 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      49	   7894814 ns/op	  33.21 MB/s	 1934213 B/op	    1521 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      24	   8680016 ns/op	  30.21 MB/s	 2653070 B/op	    1663 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      34	   6547407 ns/op	  40.05 MB/s	 2012963 B/op	     252 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      61	   8760600 ns/op	  29.93 MB/s	 2673534 B/op	     272 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      38	   8534698 ns/op	  30.72 MB/s	 2660610 B/op	    1672 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      31	   8606859 ns/op	  30.46 MB/s	 2677204 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      24	  10354882 ns/op	  25.32 MB/s	 2698432 B/op	    1670 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      27	   7995647 ns/op	  32.79 MB/s	 2673984 B/op	     271 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      64	   4193790 ns/op	  367842 B/op	      30 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      13	  18040840 ns/op	   42057 B/op	     145 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	       6	  35169639 ns/op	   43100 B/op	     159 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	       6	  35933167 ns/op	  141004 B/op	     343 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       2	 130976770 ns/op	  146124 B/op	     409 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	12.633s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     138	   1763687 ns/op	     18182 ns/line	   18065 B/op	     205 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.939s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  111564	      2053 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	6.648s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     187	   1244811 ns/op	         0 icon-reads/op	 2923877 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    1701	    145002 ns/op	     953 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1138	    204939 ns/op	    1685 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	     794	    268820 ns/op	   11331 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     634	    358537 ns/op	   24296 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     694	    340551 ns/op	   48061 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.665s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	1.578s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      81	   3282723 ns/op	  305583 B/op	     862 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    1616	    145337 ns/op	   20524 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	     626	    400842 ns/op	   45901 B/op	    1051 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	     462	    485050 ns/op	  261263 B/op	     487 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      12	  18048167 ns/op	  639082 B/op	    1503 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1867	    155292 ns/op	   22563 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     536	    534824 ns/op	   64000 B/op	    1086 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     312	    751793 ns/op	  295937 B/op	     937 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	4.800s
+
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	1.205s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/logwindow
+cpu: Apple M4
+BenchmarkTableScroll-4    	    1036	    254872 ns/op	    8769 B/op	     231 allocs/op
+BenchmarkTableKeyDown-4   	     525	    574200 ns/op	   21666 B/op	     609 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	1.899s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkCoreCommand/GitStatus/2000files-4         	       5	  40496525 ns/op	  110547 B/op	     236 allocs/op
+BenchmarkCoreCommand/GitDiff/2000lines-4           	       9	  23478394 ns/op	 2032273 B/op	   12841 allocs/op
+BenchmarkCoreCommand/GitHistoryPage/100-4          	      21	  10782335 ns/op	  119808 B/op	     481 allocs/op
+BenchmarkCoreCommand/GitCommitFiles-4              	      21	   9886607 ns/op	    2092 B/op	      23 allocs/op
+BenchmarkCoreCommand/GitReferences/100-4           	       2	 112846917 ns/op	   76896 B/op	     313 allocs/op
+BenchmarkCoreCommand/GitBlame/2000lines-4          	       4	  53097614 ns/op	  802400 B/op	      75 allocs/op
+BenchmarkCoreCommand/GitGraph/5000-4               	       8	  25258260 ns/op	12475150 B/op	   49652 allocs/op
+BenchmarkCoreCommand/ListDirectories/2000files-4   	      14	  15618589 ns/op	  877730 B/op	    4239 allocs/op
+BenchmarkCoreCommand/ReadFile/2000lines-4          	     943	    249826 ns/op	   95764 B/op	      23 allocs/op
+BenchmarkCoreCommand/ProjectTreeRows/20000-4       	      20	  10215471 ns/op	 6481743 B/op	     135 allocs/op
+BenchmarkCoreCommand/MarkdownEditPlan-4            	   25220	      9459 ns/op	    1664 B/op	      20 allocs/op
+BenchmarkCoreCommand/MarkdownOutline/500-4         	      84	   2834884 ns/op	  598492 B/op	     532 allocs/op
+BenchmarkCoreCommand/HoverDoc-4                    	     866	    273911 ns/op	   93404 B/op	     284 allocs/op
+BenchmarkCoreCommand/MergeCompletions/4000-4       	     601	    438444 ns/op	  226314 B/op	      38 allocs/op
+BenchmarkCoreToggleLineComment/100KiB-4            	     796	    304081 ns/op	 336.79 MB/s	  241237 B/op	      15 allocs/op
+BenchmarkCoreToggleLineComment/1MiB-4              	      67	   3106085 ns/op	 337.59 MB/s	 3259244 B/op	      26 allocs/op
+BenchmarkCoreToggleLineComment/8MiB-4              	       8	  26719714 ns/op	 313.95 MB/s	27773577 B/op	      30 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/text-4    	      58	   4027589 ns/op	  65.10 MB/s	 1928394 B/op	    1538 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-4   	      45	   4763966 ns/op	  55.04 MB/s	 2644019 B/op	    1692 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-4   	      64	   3491490 ns/op	  75.10 MB/s	 2004888 B/op	     249 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-4  	      60	   4301252 ns/op	  60.96 MB/s	 2684230 B/op	     276 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/text-4     	      56	   4036862 ns/op	  64.95 MB/s	 1935266 B/op	    1524 allocs/op
+BenchmarkOutputEncodingBridge/utf8/4096/bytes-4    	      54	   4449670 ns/op	  58.93 MB/s	 2653584 B/op	    1663 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/text-4    	      58	   4747710 ns/op	  55.23 MB/s	 2002948 B/op	     246 allocs/op
+BenchmarkOutputEncodingBridge/utf8/32768/bytes-4   	      58	   4039429 ns/op	  64.91 MB/s	 2678889 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/4096/bytes-4         	      52	   4873918 ns/op	  53.79 MB/s	 2659930 B/op	    1673 allocs/op
+BenchmarkOutputEncodingBridge/mixed-1pct-gbk/32768/bytes-4        	      61	   4085984 ns/op	  64.16 MB/s	 2681515 B/op	     273 allocs/op
+BenchmarkOutputEncodingBridge/gbk/4096/bytes-4                    	      46	   5491557 ns/op	  47.75 MB/s	 2699481 B/op	    1679 allocs/op
+BenchmarkOutputEncodingBridge/gbk/32768/bytes-4                   	      50	   4782107 ns/op	  54.83 MB/s	 2667603 B/op	     267 allocs/op
+BenchmarkRankNamesMarketplace1000-4                               	      75	   2849241 ns/op	  375998 B/op	      31 allocs/op
+BenchmarkEverywhereSearchIndex/warm-4                             	      28	  16968232 ns/op	   41077 B/op	     137 allocs/op
+BenchmarkEverywhereSearchIndex/rebuild-4                          	      10	  27910888 ns/op	   42477 B/op	     154 allocs/op
+BenchmarkWorkspaceSearchIndex/warm-4                              	      31	   7286165 ns/op	  141333 B/op	     349 allocs/op
+BenchmarkWorkspaceSearchIndex/rebuild-4                           	       4	  64797188 ns/op	  144070 B/op	     384 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	11.555s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate
+cpu: Apple M4
+BenchmarkTokenizeJava-4   	     201	   1040317 ns/op	     10725 ns/line	   14003 B/op	     161 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	1.046s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkHighlighterKeystroke-4   	  143515	      1678 ns/op	    1824 B/op	       6 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	7.109s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow
+cpu: Apple M4
+BenchmarkSettingsInstalledIconReopen-4   	     266	    905863 ns/op	         0 icon-reads/op	 2921661 B/op	     128 allocs/op
+BenchmarkSettingsPagePaint/general-4     	    2277	    120474 ns/op	     817 B/op	       6 allocs/op
+BenchmarkSettingsPagePaint/editor-4      	    1402	    173783 ns/op	    1464 B/op	       7 allocs/op
+BenchmarkSettingsPagePaint/fonts-4       	     990	    231246 ns/op	   10996 B/op	     144 allocs/op
+BenchmarkSettingsPagePaint/keymap-4      	     739	    296886 ns/op	   24295 B/op	     234 allocs/op
+BenchmarkSettingsPagePaint/plugins-4     	     841	    292878 ns/op	   48041 B/op	      68 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	2.782s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/aiwindow	0.795s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Open/inside/2000rows-4         	      91	   3206398 ns/op	  305349 B/op	     861 allocs/op
+BenchmarkPluginNativeView/Paint/inside/2000rows-4        	    2314	    127541 ns/op	   20514 B/op	     455 allocs/op
+BenchmarkPluginNativeView/Scroll/inside/2000rows-4       	     874	    242517 ns/op	   39551 B/op	     907 allocs/op
+BenchmarkPluginNativeView/Key/inside/2000rows-4          	    1114	    215824 ns/op	  261120 B/op	     487 allocs/op
+BenchmarkPluginNativeView/Open/process/2000rows-4        	      14	  16933494 ns/op	  639025 B/op	    1503 allocs/op
+BenchmarkPluginNativeView/Paint/process/2000rows-4       	    1580	    147806 ns/op	   22567 B/op	     460 allocs/op
+BenchmarkPluginNativeView/Scroll/process/2000rows-4      	     675	    353849 ns/op	   63124 B/op	    1057 allocs/op
+BenchmarkPluginNativeView/Key/process/2000rows-4         	     442	    503718 ns/op	  295886 B/op	     937 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	4.517s

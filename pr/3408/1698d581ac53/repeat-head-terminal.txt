@@ -1,0 +1,131 @@
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	    1123	    208462 ns/op	       503.0 cpu-MB/s	    202781 cpu-ns/op	    1107 B/op	       8 allocs/op
+BenchmarkWriteColoredText-4               	     374	    615319 ns/op	       199.7 cpu-MB/s	    600816 cpu-ns/op	    3107 B/op	      26 allocs/op
+BenchmarkWriteCJKText-4                   	     272	    884508 ns/op	       227.6 cpu-MB/s	    865500 cpu-ns/op	    4870 B/op	      36 allocs/op
+BenchmarkWriteScrollback-4                	     190	   1251812 ns/op	       105.8 cpu-MB/s	   1218474 cpu-ns/op	    3956 B/op	      84 allocs/op
+BenchmarkWriteScrollbackWide-4            	      50	   4893181 ns/op	       506.7 cpu-MB/s	   4775980 cpu-ns/op	   26472 B/op	     200 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   21922	     10523 ns/op	       248.2 cpu-MB/s	     10127 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   23948	     10134 ns/op	       254.2 cpu-MB/s	      9889 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  443758	       555.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      21	  10892532 ns/op	   1.98 MB/s	 8450435 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       5	  40266050 ns/op	   2.05 MB/s	33622880 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	      16	  14264375 ns/op	  24.06 MB/s	 5803047 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       4	  55625542 ns/op	  24.64 MB/s	23104588 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     129	   1814253 ns/op	 4480304 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   41614	      5626 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      88	   2595258 ns/op	 2657051 B/op	   15306 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.191s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	    1045	    208187 ns/op	       505.4 cpu-MB/s	    201824 cpu-ns/op	    1189 B/op	       9 allocs/op
+BenchmarkWriteColoredText-4               	     390	    612604 ns/op	       203.0 cpu-MB/s	    591100 cpu-ns/op	    2980 B/op	      25 allocs/op
+BenchmarkWriteCJKText-4                   	     259	    908268 ns/op	       223.8 cpu-MB/s	    880085 cpu-ns/op	    5114 B/op	      38 allocs/op
+BenchmarkWriteScrollback-4                	     198	   1200458 ns/op	       110.2 cpu-MB/s	   1169399 cpu-ns/op	    3796 B/op	      80 allocs/op
+BenchmarkWriteScrollbackWide-4            	      49	   4799429 ns/op	       517.8 cpu-MB/s	   4673796 cpu-ns/op	   27013 B/op	     204 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   23349	     10833 ns/op	       247.1 cpu-MB/s	     10176 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   23407	     10222 ns/op	       254.0 cpu-MB/s	      9899 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  470026	       559.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      26	  10007048 ns/op	   2.16 MB/s	 8450613 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       6	  39484618 ns/op	   2.09 MB/s	33622880 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	      18	  14244056 ns/op	  24.09 MB/s	 5803040 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       4	  56451031 ns/op	  24.28 MB/s	23104560 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     127	   1873499 ns/op	 4480312 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   41433	      5929 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      94	   2499464 ns/op	 2654411 B/op	   15292 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.248s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	    1016	    209303 ns/op	       501.8 cpu-MB/s	    203251 cpu-ns/op	    1223 B/op	       9 allocs/op
+BenchmarkWriteColoredText-4               	     398	    605502 ns/op	       203.7 cpu-MB/s	    589083 cpu-ns/op	    2920 B/op	      25 allocs/op
+BenchmarkWriteCJKText-4                   	     268	    961462 ns/op	       215.9 cpu-MB/s	    912552 cpu-ns/op	    4942 B/op	      37 allocs/op
+BenchmarkWriteScrollback-4                	     190	   1246389 ns/op	       106.3 cpu-MB/s	   1212726 cpu-ns/op	    3956 B/op	      84 allocs/op
+BenchmarkWriteScrollbackWide-4            	      49	   4814554 ns/op	       518.5 cpu-MB/s	   4667694 cpu-ns/op	   27013 B/op	     204 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   23359	     10298 ns/op	       251.3 cpu-MB/s	     10004 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   23616	     10169 ns/op	       254.0 cpu-MB/s	      9896 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  470487	       558.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      22	   9808593 ns/op	   2.20 MB/s	 8450668 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       6	  39359021 ns/op	   2.09 MB/s	33622898 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	      16	  14226406 ns/op	  24.12 MB/s	 5803047 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       4	  57147969 ns/op	  23.99 MB/s	23104560 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     128	   1852678 ns/op	 4480305 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   42315	      5535 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      92	   2520255 ns/op	 2655255 B/op	   15296 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.200s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	    1154	    212390 ns/op	       500.4 cpu-MB/s	    203821 cpu-ns/op	    1077 B/op	       8 allocs/op
+BenchmarkWriteColoredText-4               	     372	    638020 ns/op	       195.8 cpu-MB/s	    612901 cpu-ns/op	    3124 B/op	      26 allocs/op
+BenchmarkWriteCJKText-4                   	     261	    906225 ns/op	       225.1 cpu-MB/s	    875084 cpu-ns/op	    5075 B/op	      38 allocs/op
+BenchmarkWriteScrollback-4                	     162	   1378951 ns/op	        99.48 cpu-MB/s	   1295679 cpu-ns/op	    4640 B/op	      98 allocs/op
+BenchmarkWriteScrollbackWide-4            	      46	   4939112 ns/op	       505.7 cpu-MB/s	   4785630 cpu-ns/op	   28890 B/op	     217 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   22516	     10453 ns/op	       248.1 cpu-MB/s	     10133 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   22435	     10467 ns/op	       249.8 cpu-MB/s	     10064 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  366262	       569.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      21	  10080010 ns/op	   2.14 MB/s	 8450419 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       5	  48579625 ns/op	   1.70 MB/s	33622889 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	       8	  40596583 ns/op	   8.45 MB/s	 5803040 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       3	  67887903 ns/op	  20.19 MB/s	23104597 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     100	   2184648 ns/op	 4480371 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   35149	      6706 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      86	   2968283 ns/op	 2658014 B/op	   15312 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.241s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	     889	    266528 ns/op	       411.3 cpu-MB/s	    247969 cpu-ns/op	    1398 B/op	      11 allocs/op
+BenchmarkWriteColoredText-4               	     350	    672605 ns/op	       186.9 cpu-MB/s	    642114 cpu-ns/op	    3321 B/op	      28 allocs/op
+BenchmarkWriteCJKText-4                   	     243	    978852 ns/op	       210.3 cpu-MB/s	    936909 cpu-ns/op	    5451 B/op	      41 allocs/op
+BenchmarkWriteScrollback-4                	     166	   1473038 ns/op	        93.07 cpu-MB/s	   1384880 cpu-ns/op	    4528 B/op	      96 allocs/op
+BenchmarkWriteScrollbackWide-4            	      40	   5805706 ns/op	       436.8 cpu-MB/s	   5540725 cpu-ns/op	   33091 B/op	     250 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   18428	     13237 ns/op	       206.4 cpu-MB/s	     12181 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   20985	     10952 ns/op	       239.3 cpu-MB/s	     10507 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  358603	       574.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      21	  10096861 ns/op	   2.14 MB/s	 8450416 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       5	  41827608 ns/op	   1.97 MB/s	33622880 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	      15	  15404408 ns/op	  22.28 MB/s	 5803040 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       4	  61670656 ns/op	  22.23 MB/s	23104560 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     100	   2188112 ns/op	 4480364 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   37018	      6221 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      82	   2939150 ns/op	 2660090 B/op	   15323 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.150s
+
+goos: darwin
+goarch: arm64
+pkg: lithe.local/mottyterminal/internal/term
+cpu: Apple M4
+BenchmarkWritePlainText-4                 	    1068	    213128 ns/op	       499.7 cpu-MB/s	    204142 cpu-ns/op	    1164 B/op	       9 allocs/op
+BenchmarkWriteColoredText-4               	     382	    633562 ns/op	       197.2 cpu-MB/s	    608576 cpu-ns/op	    3042 B/op	      26 allocs/op
+BenchmarkWriteCJKText-4                   	     244	    951329 ns/op	       216.1 cpu-MB/s	    911406 cpu-ns/op	    5428 B/op	      41 allocs/op
+BenchmarkWriteScrollback-4                	     182	   1324852 ns/op	       102.1 cpu-MB/s	   1262753 cpu-ns/op	    4130 B/op	      87 allocs/op
+BenchmarkWriteScrollbackWide-4            	      39	   5132596 ns/op	       492.9 cpu-MB/s	   4909231 cpu-ns/op	   33939 B/op	     256 allocs/op
+BenchmarkWriteFullScreenRedraw-4          	   21876	     10706 ns/op	       251.6 cpu-MB/s	      9991 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkWriteFullScreenRedrawStamped-4   	   21859	     10861 ns/op	       240.4 cpu-MB/s	     10459 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkRow-4                            	  475800	       580.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeImage/png/1024-4           	      25	  10616585 ns/op	   2.03 MB/s	 8450418 B/op	      23 allocs/op
+BenchmarkDecodeImage/png/2048-4           	       5	  41401733 ns/op	   1.99 MB/s	33622880 B/op	      23 allocs/op
+BenchmarkDecodeImage/jpeg/1024-4          	      14	  15299354 ns/op	  22.43 MB/s	 5803056 B/op	      12 allocs/op
+BenchmarkDecodeImage/jpeg/2048-4          	       4	  59262062 ns/op	  23.13 MB/s	23104560 B/op	      13 allocs/op
+BenchmarkLinksScrollbackOneMatch-4        	     100	   2166636 ns/op	 4480372 B/op	    5001 allocs/op
+BenchmarkLinksResultLimit-4               	   39402	      6067 ns/op	    1024 B/op	      16 allocs/op
+BenchmarkResizeHistory-4                  	      86	   2779019 ns/op	 2658012 B/op	   15312 allocs/op
+PASS
+ok  	lithe.local/mottyterminal/internal/term	4.382s

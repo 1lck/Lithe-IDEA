@@ -1,0 +1,143 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       1	 207004292 ns/op	15581472 B/op	   15428 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      34	   6764883 ns/op	15884228 B/op	    3983 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     498	    468958 ns/op	    9574 B/op	      80 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     632	    427320 ns/op	    6834 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     493	    434736 ns/op	   11040 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     384	    701212 ns/op	    7400 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     217	    951166 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      32	   7498789 ns/op	 2507153 B/op	   12062 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      27	   8247344 ns/op	     16588 publish-ns/op	 2829591 B/op	   12254 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       6	  36162236 ns/op	13336997 B/op	   55723 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       6	  38381229 ns/op	     19819 publish-ns/op	15212810 B/op	   55826 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       3	  67466472 ns/op	31274106 B/op	  110361 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       4	  64264302 ns/op	     21583 publish-ns/op	28712594 B/op	  110455 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     231	    971215 ns/op	   2872583 p99-ns	   3139625 worst-ns	    9708 B/op	     126 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     157	   1460226 ns/op	   3732417 p99-ns	   4915584 worst-ns	   21512 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     322	    709029 ns/op	   12086 B/op	      99 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     202	    993800 ns/op	   16903 B/op	     120 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	10.368s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       1	 227549208 ns/op	15702104 B/op	   15664 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      34	   7209691 ns/op	16045415 B/op	    3988 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     481	    526391 ns/op	    8969 B/op	      76 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     626	    363885 ns/op	    6857 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     526	    428814 ns/op	   11016 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     402	    584401 ns/op	    7400 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     366	    633672 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      34	   6847312 ns/op	 2500801 B/op	   12062 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      37	   7170129 ns/op	     10620 publish-ns/op	 2790284 B/op	   12251 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       7	  33163714 ns/op	13681414 B/op	   55728 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       7	  33751905 ns/op	     13286 publish-ns/op	14437693 B/op	   55811 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       4	  64807073 ns/op	26292244 B/op	  110329 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       4	  63976364 ns/op	     23969 publish-ns/op	30371924 B/op	  110463 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     291	    786969 ns/op	   2470417 p99-ns	   2569375 worst-ns	    9533 B/op	     123 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     156	   1515715 ns/op	   3875250 p99-ns	   4010833 worst-ns	   21794 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     320	    708793 ns/op	   12138 B/op	      99 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     273	    815482 ns/op	   13547 B/op	     105 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	10.538s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       3	  70072181 ns/op	 8455586 B/op	    7444 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      34	   6923510 ns/op	15565135 B/op	    3946 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     486	    457560 ns/op	   10435 B/op	      83 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     640	    368896 ns/op	    6845 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     556	    423881 ns/op	   11016 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     405	    571521 ns/op	    7400 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     393	    615736 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      34	   6762042 ns/op	 2500807 B/op	   12062 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      33	   6997612 ns/op	      8578 publish-ns/op	 2815155 B/op	   12251 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       7	  31866994 ns/op	13682885 B/op	   55731 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       7	  32452536 ns/op	     10221 publish-ns/op	14439250 B/op	   55814 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       3	  82079542 ns/op	29059568 B/op	  110346 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       3	  91545459 ns/op	     32014 publish-ns/op	33696490 B/op	  110490 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     210	    994839 ns/op	   2502333 p99-ns	   2891250 worst-ns	    8033 B/op	     113 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     170	   1381723 ns/op	   3212666 p99-ns	   3270417 worst-ns	   20736 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     318	    708205 ns/op	   12220 B/op	      99 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     303	    744368 ns/op	   12598 B/op	     101 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	11.352s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       3	  70734666 ns/op	 8446277 B/op	    7444 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      30	   7419772 ns/op	15656598 B/op	    3933 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     487	    462890 ns/op	    8971 B/op	      76 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     651	    358571 ns/op	    6845 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     579	    417368 ns/op	   11004 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     421	    578091 ns/op	    7400 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     368	    631296 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      33	   6826552 ns/op	 2441713 B/op	   12060 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      32	   7157350 ns/op	      9241 publish-ns/op	 2838863 B/op	   12252 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       7	  32022137 ns/op	13683608 B/op	   55732 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       7	  31870726 ns/op	     11458 publish-ns/op	13975938 B/op	   55809 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       4	  64324271 ns/op	29612716 B/op	  110349 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       4	  66313386 ns/op	     14979 publish-ns/op	30370718 B/op	  110461 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     297	    790109 ns/op	   2186667 p99-ns	   2620000 worst-ns	    9823 B/op	     123 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     177	   1774277 ns/op	   8867083 p99-ns	  27293375 worst-ns	   20560 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     295	    764022 ns/op	   12808 B/op	     102 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     310	    727982 ns/op	   12374 B/op	     100 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	9.857s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       2	 103448270 ns/op	10326072 B/op	    9642 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      32	   8437487 ns/op	15986902 B/op	    3968 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     514	    545290 ns/op	    8877 B/op	      76 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     637	    370418 ns/op	    6845 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     544	    451846 ns/op	   11018 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     397	    573672 ns/op	    7400 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     380	    633453 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      36	   7509483 ns/op	 2514411 B/op	   12063 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      32	   7285747 ns/op	     12251 publish-ns/op	 2838859 B/op	   12252 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       6	  37224903 ns/op	13451525 B/op	   55728 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       6	  40006653 ns/op	     15417 publish-ns/op	14670416 B/op	   55816 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       3	  75499306 ns/op	31274138 B/op	  110361 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       4	  64662979 ns/op	     18625 publish-ns/op	30371976 B/op	  110463 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     295	    805297 ns/op	   2137208 p99-ns	   2629292 worst-ns	    9499 B/op	     123 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     165	   1476743 ns/op	   3144583 p99-ns	   9569667 worst-ns	   21214 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     320	    708611 ns/op	   12153 B/op	      99 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     316	    720041 ns/op	   12203 B/op	      99 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	9.345s
+
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkOpenProjectWithSyntheticBuildBackend-4   	       1	 281610333 ns/op	15104968 B/op	   12290 allocs/op
+BenchmarkProjectTreeFirstExpand500-4              	      21	  10109282 ns/op	15860984 B/op	    3979 allocs/op
+BenchmarkProjectTreeResize1000-4                  	     416	    593127 ns/op	    9142 B/op	      77 allocs/op
+BenchmarkGitPanels/CommitPaint/1000changes-4      	     465	    517172 ns/op	    6853 B/op	     122 allocs/op
+BenchmarkGitPanels/CommitScroll/1000changes-4     	     390	    621229 ns/op	   11045 B/op	     130 allocs/op
+BenchmarkGitPanels/DiffPaint/5000lines-4          	     100	   2422917 ns/op	    7401 B/op	     146 allocs/op
+BenchmarkGitPanels/DiffScroll/5000lines-4         	     126	   1776364 ns/op	    7720 B/op	     148 allocs/op
+BenchmarkGitLogAppend100/Projection/1000-4        	      27	   7943114 ns/op	 2501645 B/op	   12062 allocs/op
+BenchmarkGitLogAppend100/Page/1000-4              	      31	   8964821 ns/op	     27991 publish-ns/op	 2908349 B/op	   12256 allocs/op
+BenchmarkGitLogAppend100/Projection/5000-4        	       6	  38631722 ns/op	12253168 B/op	   55705 allocs/op
+BenchmarkGitLogAppend100/Page/5000-4              	       6	  37796417 ns/op	     17569 publish-ns/op	14671445 B/op	   55818 allocs/op
+BenchmarkGitLogAppend100/Projection/10000-4       	       3	  73914181 ns/op	26846824 B/op	  110334 allocs/op
+BenchmarkGitLogAppend100/Page/10000-4             	       3	  76756694 ns/op	     13792 publish-ns/op	33694688 B/op	  110487 allocs/op
+BenchmarkLargeDocumentWindow/wheel/10MiB-4        	     178	   1270852 ns/op	   4730625 p99-ns	   7739250 worst-ns	    7889 B/op	     110 allocs/op
+BenchmarkLargeDocumentWindow/fling/10MiB-4        	     124	   1909160 ns/op	   4226042 p99-ns	   4383541 worst-ns	   27270 B/op	     173 allocs/op
+BenchmarkChromeEditorScroll/default-4             	     190	   1203952 ns/op	   17674 B/op	     124 allocs/op
+BenchmarkChromeEditorScroll/rebound-4             	     145	   1571568 ns/op	   21953 B/op	     141 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	9.446s
