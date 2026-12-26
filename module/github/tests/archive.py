@@ -45,12 +45,12 @@ def _check_image(data, platform, arch, library):
 def verify(root, archive, platform, arch):
     library = 'lib/github.' + {'macos': 'dylib', 'linux': 'so', 'windows': 'dll'}[platform]
     backend = 'bin/github-backend' + ('.exe' if platform == 'windows' else '')
-    if archive.name != f'dev.lithe.github-0.1.1-{platform}-{arch}.zip':
+    if archive.name != f'dev.lithe.github-0.1.2-{platform}-{arch}.zip':
         raise ValueError(f'Wrong archive name: {archive.name}')
     with zipfile.ZipFile(archive) as bundle:
         manifest = json.loads(bundle.read('plugin.json'))
         view = manifest['ui']['toolWindows'][0]['nativeView']
-        if (manifest['id'] != 'dev.lithe.github' or manifest['version'] != '0.1.1'
+        if (manifest['id'] != 'dev.lithe.github' or manifest['version'] != '0.1.2'
                 or manifest['requires']['nativeUI'] != 0 or view['library'] != library
                 or manifest['backend']['launch'] != {'kind': 'packaged', 'path': backend}):
             raise ValueError('Unexpected manifest or program paths')

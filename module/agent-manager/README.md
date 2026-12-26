@@ -35,7 +35,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 
 ## 构建和测试
 
-需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。`native-modules.yml` 只构建预装模块，因此目前没有 CI 构建它。
+需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和发版流程在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
 
 ```sh
 make package   # 生成 dist/package 和 ZIP
@@ -47,6 +47,8 @@ make check     # 再加格式和静态检查
 - 单独运行 Go 命令用 `scripts/go.sh`，例如 `scripts/go.sh test -run TestTheWindow ./...`。
 
 ## 试用
+
+在仓库根目录执行 `make run` 会连同其他模块一起打包注入，只要这一个时用 `make run plugin=agent-manager`。这样启动用的是你平时的 Lithe 数据，首次启动会按下文“数据”一节导入旧配置。想用独立数据试用：
 
 ```sh
 make package

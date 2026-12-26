@@ -48,7 +48,7 @@ class Packaging(unittest.TestCase):
                             (work / name).write_bytes(b'test license')
                     archive = package.assemble(work, system, arch)
                     platform = 'macos' if system == 'darwin' else system
-                    self.assertEqual(archive.name, f'dev.lithe.terminal-0.1.0-{platform}-{arch}.zip')
+                    self.assertEqual(archive.name, f'dev.lithe.terminal-0.2.0-{platform}-{arch}.zip')
                     with zipfile.ZipFile(archive) as bundle:
                         self.assertCountEqual(bundle.namelist(), [library, 'plugin.json', 'LICENSE', 'NOTICE',
                             'internal/termview/NOTICE', 'resources/l10n/en.json', 'resources/l10n/zh-Hans.json', 'licenses/go/LICENSE',
