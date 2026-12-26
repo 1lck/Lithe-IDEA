@@ -1,4 +1,4 @@
-# terminal-motty · dev.lithe.terminal 0.2.0
+# terminal-motty · dev.lithe.terminal 0.1.1
 
 Lithe 同仓原生终端模块。Go `-buildmode=c-shared`，不是 Go `plugin`、SDK 子进程或工具窗口后端。只导入宿主批准的非阻塞流，使用已有 Viva 页面。宿主决定授权、本地或远端连接、shell、PTY 和窗口。插件不启动进程、不调用 Core、不读写桌面安装或用户配置。
 
@@ -23,11 +23,11 @@ bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 | linux | amd64 / arm64 | `lib/terminal.so` | linux |
 | windows | amd64 | `lib/terminal.dll` | windows |
 
-`GOOS/GOARCH`、可选 `TARGET` 必须匹配 Go 原生主机。输出 `dist/package` 和 `dist/dev.lithe.terminal-0.2.0-<平台>-<架构>.zip`。Darwin 由正式发布脚本将 macos 归一为 darwin。ZIP 显式写入 Unix 普通文件权限，库 0755，其余 0644。macOS 先 ad hoc 签名再计算摘要。无后端、生成头、调试伴生文件或安装操作。**构建包未做 publisherPackage 签名；不能直接用于正式安装。**
+`GOOS/GOARCH`、可选 `TARGET` 必须匹配 Go 原生主机。输出 `dist/package` 和 `dist/dev.lithe.terminal-0.1.1-<平台>-<架构>.zip`。Darwin 由正式发布脚本将 macos 归一为 darwin。ZIP 显式写入 Unix 普通文件权限，库 0755，其余 0644。macOS 先 ad hoc 签名再计算摘要。无后端、生成头、调试伴生文件或安装操作。**构建包未做 publisherPackage 签名；不能直接用于正式安装。**
 
 ## ABI 与授权
 
-- 仅支持 Viva #148 `f579199ba747ee9355596745e983e6a53a832f1e`，ABI 1.1 build **2**。由 Go 下载锁定的 `github.com/Lithe-IDEA/viva v0.7.2-0.20261224143058-f579199ba747`，`go.sum`、`go mod verify` 及 `scripts/build/inputs.py` 的 `capi/viva.h` SHA-256 共同校验。`VIVA_DIR` 若存在也必须有同摘要的头，不能切换模块。不要用 go.work、旧头或修改 build ID 来凑兼容性。
+- 仅支持 Viva #152 `5c199150ab9d7c823a562bdc95506a8402479305`，ABI 1.1 build **2**。由 Go 下载锁定的 `github.com/Lithe-IDEA/viva v0.7.2-0.20261226091543-5c199150ab9d`，`go.sum`、`go mod verify` 及 `scripts/build/inputs.py` 的 `capi/viva.h` SHA-256 共同校验。`VIVA_DIR` 若存在也必须有同摘要的头，不能切换模块。不要用 go.work、旧头或修改 build ID 来凑兼容性。
 - 终端 ABI 1 来自同仓 `desktop/internal/nativeplugin/lithe_native_terminal.h`，归一 CRLF 后验 SHA-256。只把校验通过的两份头暂存于唯一的 `motty_abi/`，不搜索实验目录的历史同名头。正式目录 `module/terminal-motty` 从仓根读取桌面，实验目录 `.artifacts/lithe-terminal-motty` 从 `.claude/worktrees/issue-3284` 读取；可用 `LITHE_HOST_DIR` 指定含 `desktop` 的根目录。正式构建拒绝旧桌面或 GitHub 模块锁；实验模式只在临时加载器中替换旧桌面 Go 依赖，并明确警告，不能加载到原 build 1 桌面。
 - `viva_plugin_open` 拒绝 build 1，终端扩展为 `lithe_native_terminal_bind_v1`，不导出工具窗口 `lithe_native_bind_v2`。C 探针实际加载库，检查错误版本、容量、未授权能力、生命周期、网格绘制、文本输入和回调线程。Go 探针用临时副本编译桌面 `OpenTerminal` 和 Viva，按生成的清单验证错误摘要、挂载、隐藏启动、读流、快照及关闭。无真实 shell、授权绕过或桌面数据目录。探针不替代 Core 授权、发布签名和完整 GUI 联调。
 - `ui.contribute`、`terminal.provide` 和 `onTerminalProvider:dev.lithe.terminal.motty` 按 Core #392 `0d85dd7facb1529089d9dc03774c60c5e4887971` 契约。选择为 `{"provider":"dev.lithe.terminal.motty","variant":"canvas","session":"stream","surface":"canvas"}`。允许 local/remote，功能为 `interactive`、`hiddenStart`、`retainedText`、`clear`。宿主按声明、运行时协商和授权取交集，签名和原生载入同意不可省略。中英文文本在 `resources/l10n`，按 provider ID 关联；终端标题是否读取这些键取决于宿主本地化支持，清单英文兜底。

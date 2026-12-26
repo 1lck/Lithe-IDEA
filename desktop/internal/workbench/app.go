@@ -1918,6 +1918,7 @@ func (a *App) setLanguage(code string) {
 	a.publishSharedText()
 	if a.plugins != nil {
 		a.plugins.SetRuntimeLanguage(a.language().Code())
+		a.reloadPluginLanguages()
 	}
 	if a.settingsWindow != nil {
 		a.settingsWindow.Invalidate()

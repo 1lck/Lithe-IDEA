@@ -93,16 +93,30 @@ func capturedCatalog(entries []Entry) (core.InstalledContributions, error, bool)
 // manifest that fails JSON transport validation is sent as unreadable; one Core rejects
 // contributes nothing. Both are named in the error, and the others still count.
 func Project(ctx context.Context, kernel Kernel, entries []Entry) (core.InstalledContributions, error) {
+	return ProjectWithLocalization(ctx, kernel, entries, "", nil)
+}
+
+type localizedContributionsKernel interface {
+	InstalledContributionsLocalized(ctx context.Context, plugins []core.InstalledPluginManifest, language string) (core.InstalledContributions, error)
+}
+
+// ProjectWithLocalization behaves like Project and, when language is non-empty and kernel supports
+// localized UI contributions, sends language and any pre-read per-entry packaged translations.
+func ProjectWithLocalization(ctx context.Context, kernel Kernel, entries []Entry, language string, localizations map[int]map[string]string) (core.InstalledContributions, error) {
 	if len(entries) == 0 {
 		return core.InstalledContributions{}, nil
 	}
 	if kernel == nil {
 		return core.InstalledContributions{}, errors.New("project installed plugin contributions: no kernel")
 	}
+	localizedKernel, canLocalize := kernel.(localizedContributionsKernel)
+	useLanguage := language != "" && canLocalize
 	// A filtered or re-ordered selection needs its own cross-plugin order and
 	// indices. Re-project the captured bytes in that case; never reopen a package.
-	if catalog, err, ok := capturedCatalog(entries); ok {
-		return catalog, err
+	if !useLanguage {
+		if catalog, err, ok := capturedCatalog(entries); ok {
+			return catalog, err
+		}
 	}
 	var failures []error
 	request := make([]core.InstalledPluginManifest, len(entries))
@@ -116,6 +130,11 @@ func Project(ctx context.Context, kernel Kernel, entries []Entry) (core.Installe
 			failures = append(failures, readErr)
 		}
 		request[index].PluginID = entry.Installed.ID
+		if useLanguage {
+			if files, ok := localizations[index]; ok {
+				request[index].Localizations = files
+			}
+		}
 		if manifest == nil {
 			continue
 		}
@@ -128,7 +147,13 @@ func Project(ctx context.Context, kernel Kernel, entries []Entry) (core.Installe
 		request[index].Manifest = manifest
 		nonNilManifests++
 	}
-	catalog, err := kernel.InstalledContributionsOf(ctx, request)
+	query := func(req []core.InstalledPluginManifest) (core.InstalledContributions, error) {
+		if useLanguage {
+			return localizedKernel.InstalledContributionsLocalized(ctx, req, language)
+		}
+		return kernel.InstalledContributionsOf(ctx, req)
+	}
+	catalog, err := query(request)
 	if err != nil && ctx.Err() == nil && nonNilManifests > 0 && isCoreInvalidRequest(err) {
 		// Isolate any manifest that passed Go JSON checks but was rejected by Core's JSON parser
 		// (for example, excessive nesting depth) so healthy plugins keep their contributions.
@@ -137,7 +162,7 @@ func Project(ctx context.Context, kernel Kernel, entries []Entry) (core.Installe
 			if request[index].Manifest == nil {
 				continue
 			}
-			_, probeErr := kernel.InstalledContributionsOf(ctx, []core.InstalledPluginManifest{request[index]})
+			_, probeErr := query([]core.InstalledPluginManifest{request[index]})
 			if ctx.Err() != nil {
 				return core.InstalledContributions{}, errors.Join(append(failures, ctx.Err())...)
 			}
@@ -157,7 +182,7 @@ func Project(ctx context.Context, kernel Kernel, entries []Entry) (core.Installe
 			for _, index := range poisoned {
 				request[index].Manifest = nil
 			}
-			catalog, err = kernel.InstalledContributionsOf(ctx, request)
+			catalog, err = query(request)
 		}
 	}
 	if err != nil {
