@@ -654,8 +654,15 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
 	t.Cleanup(unlock)
-	h.app.refreshPluginState()
+	// The initial preferences scan can supersede an in-flight listing.
+	// Finish it before gating the selection made by describeDisplacement.
 	h.settle()
+	h.app.refreshPluginState()
+	h.await("initial plugin selection", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[light].Enabled && (*states)[full].Installed && !(*states)[full].Enabled
+	})
+	initial := h.app.pluginState.Load()
 
 	// Tab 1 enables full (displaces light), pausing right after EnableWithTicket
 	// while describing the displacement.
@@ -668,7 +675,8 @@ func TestWorkbenchPluginLifecycleDisplacementCrossTabIsolation(t *testing.T) {
 	h.app.setPluginEnabled(light, true)
 	awaitStateWithin(t, h, 10*time.Second, "light re-enabled over full", func() bool {
 		states := h.app.pluginState.Load()
-		return states != nil && (*states)[light].Enabled && !(*states)[full].Enabled
+		// The final selection matches the initial one. Require a new publication.
+		return states != nil && states != initial && (*states)[light].Enabled && !(*states)[full].Enabled
 	})
 
 	// Release full's stale UI callback and verify it neither re-opens full nor suppresses light.
@@ -804,7 +812,10 @@ func TestWorkbenchPluginLifecyclePeerWindowClosureUnblocksDetach(t *testing.T) {
 		Kernel: kernel, PluginKernel: kernel, PluginRoot: pluginRoot, Store: prefs, Languages: []string{"zh-Hans"},
 	})
 	winA.app.refreshPluginState()
-	winA.settle()
+	winA.await("plugin installed in window A", func() bool {
+		states := winA.app.pluginState.Load()
+		return states != nil && (*states)[id].Installed
+	})
 
 	// Start uninstall from Window A while Window B never pumps, then close Window B's
 	// subscription so Window A's detach unblocks via sub.done instead of hanging.

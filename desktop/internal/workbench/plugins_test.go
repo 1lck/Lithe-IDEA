@@ -550,9 +550,12 @@ func TestUninstallWaitsForAProviderStillStartingInHiddenTab(t *testing.T) {
 	hidden.app.plugins = service
 	hidden.open(t.TempDir())
 	h.app.sessions = &windowSessions{list: []*App{h.app, hidden.app}, active: h.app}
-	h.app.refreshPluginState()
-	h.settle()
 	const id = "dev.lithe.test.provider-tests"
+	h.app.refreshPluginState()
+	h.await("provider installed in the active tab", func() bool {
+		states := h.app.pluginState.Load()
+		return states != nil && (*states)[id].Installed
+	})
 	directory := filepath.Join(service.Root, id, "1.0.0")
 	var release sync.Once
 	t.Cleanup(func() { release.Do(func() { close(kernel.release) }) })
