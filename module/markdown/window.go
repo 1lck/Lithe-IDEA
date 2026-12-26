@@ -91,14 +91,14 @@ type previewWindow struct {
 	fmUserToggled bool
 	alerts        []alertBlock
 	alertGroups   []alertGroup
-	laidWidth   float32
-	laidVersion uint64
-	scroll      float32
-	height      float32
-	area        gfx.Rect
-	contentX    float32
-	contentW    float32
-	input       ui.Handlers
+	laidWidth     float32
+	laidVersion   uint64
+	scroll        float32
+	height        float32
+	area          gfx.Rect
+	contentX      float32
+	contentW      float32
+	input         ui.Handlers
 
 	contents     ui.ListState
 	contentsOpen bool

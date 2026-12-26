@@ -35,7 +35,7 @@ func TestFrontMatterExcludedFromOutlineAndLineOffsetsPreserved(t *testing.T) {
 	}
 	w := &previewWindow{
 		m:         &module{settings: store},
-		lang:      i18n.LanguageEnglish,
+		lang:      i18n.English,
 		rawSource: "---\ntitle: Meta\n---\n\n# Chapter 1\n",
 		version:   1,
 	}
