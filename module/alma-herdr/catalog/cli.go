@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"alma-herdr/proc"
 )
 
 func fileExists(p string) bool {
@@ -116,7 +118,7 @@ func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = withEnvVar(os.Environ(), key, path)
 	cmd.WaitDelay = 2 * time.Second
-	hideWindow(cmd)
+	proc.HideWindow(cmd)
 	return cmd
 }
 

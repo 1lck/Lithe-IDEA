@@ -194,6 +194,12 @@ func TestCaptureHerdrScreenshots(t *testing.T) {
 		app.SelectSession("s-codex-settings")
 		app.SetViewMode(ViewTerminal)
 	})
+	capture("alma-herdr-terminal-scrolled.png", theme.ModeDark, func(app *App, sess *headless.Session) {
+		app.SelectSession("s-codex-settings")
+		app.SetViewMode(ViewTerminal)
+		_ = sess.Rest()
+		app.pane("s-codex-settings").term.pages = -1
+	})
 
 	// The pictures of a chat, which are the two windows above.
 	pictures := []string{filepath.Join(dir, "alma-herdr-light.png"), filepath.Join(dir, "alma-herdr-dark.png")}

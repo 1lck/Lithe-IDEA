@@ -148,7 +148,7 @@ func TestTheEditorsThemeReachesEveryView(t *testing.T) {
 }
 
 func TestATerminalWiderThanItsPanelFollowsTheCursor(t *testing.T) {
-	g := terminalGrid{area: gfx.Rect{Width: 2*termPadX + 300}, cellW: 6}
+	g := terminalGrid{room: gfx.Size{Width: 2*termPadX + 300}, cellW: 6}
 	if pan := g.follow(0, 10); pan != 0 {
 		t.Errorf("a cursor in sight moved the view to %v", pan)
 	}

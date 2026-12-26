@@ -307,16 +307,3 @@ func EncodePaste(text string, bracketed bool) []byte {
 	}
 	return []byte(t)
 }
-
-// WheelInput encodes mouse wheel notches in SGR format (negative = scroll up).
-func WheelInput(notches int) string {
-	one := "\x1b[<65;1;1M"
-	if notches < 0 {
-		one = "\x1b[<64;1;1M"
-	}
-	n := notches
-	if n < 0 {
-		n = -n
-	}
-	return strings.Repeat(one, min(n, 10))
-}

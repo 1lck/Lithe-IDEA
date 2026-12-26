@@ -1,6 +1,6 @@
 ## What it does
 
-- **Chat and terminal in one**: the chat reads the session files your CLIs write, and the Terminal view is the CLI itself. Approvals show up as cards you can answer in the chat.
+- **Chat and terminal in one**: the chat reads the session files your CLIs write, and the Terminal view is the CLI itself, with up to 2,000 lines to scroll back. Approvals show up as cards you can answer in the chat.
 - **All conversations in one list**: what waits for you, what is at work, and the rest by day, for every folder on this computer. Older conversations can be continued.
 - **Usage limits**: the list shows what is left of each account's quota. A conversation that a limit stopped goes on by itself once the limit is lifted, unless you turn that off.
 - **Pictures, commands and diffs** show in the conversation, and you can paste files and screenshots.
@@ -15,5 +15,4 @@
 
 - Models, sign-in, MCP servers and hooks are those of your own CLIs. The plugin calls no model API and does not read, store or refresh sign-in tokens.
 - With herdr-core installed, a CLI keeps running after you close Lithe. Without it, closing the project ends the CLI.
-- On Windows you can read conversations, but not talk to a CLI yet.
 - Based on Herdr of [Alma](https://github.com/yetone/alma) (MIT License).

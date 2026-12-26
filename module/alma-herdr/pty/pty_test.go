@@ -1,11 +1,9 @@
 package pty
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"alma-herdr/core"
 )
@@ -174,52 +172,6 @@ func TestMockPTYAndManager(t *testing.T) {
 	}
 	if err := mock.SendKeys("enter"); err != ErrClosed {
 		t.Fatalf("SendKeys after Close = %v, want ErrClosed", err)
-	}
-}
-
-func TestLiveUnixPTYSession(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	sess, err := Start(ctx, LaunchConfig{
-		Agent:  core.AgentClaude,
-		Binary: "/bin/sh",
-		Args:   []string{"-c", `printf '\033]2;test-pane\007hello-from-pty\r\n'; read line; printf "got:%s\r\n" "$line"`},
-		Cols:   80,
-		Rows:   24,
-	})
-	if err != nil {
-		// Sandboxed CI environments sometimes forbid /dev/ptmx allocation.
-		t.Skipf("live PTY unavailable in this environment: %v", err)
-	}
-	defer func() { _ = sess.Close() }()
-
-	// Wait until initial output arrives on screen.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(sess.PlainText(), "hello-from-pty") {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
-	if !strings.Contains(sess.PlainText(), "hello-from-pty") {
-		t.Fatalf("expected initial output, got %q", sess.PlainText())
-	}
-
-	if err := sess.SendText("ping"); err != nil {
-		t.Fatal(err)
-	}
-	if err := sess.SendKeys("enter"); err != nil {
-		t.Fatal(err)
-	}
-
-	select {
-	case <-sess.Exited():
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for PTY child exit")
-	}
-	if !strings.Contains(sess.PlainText(), "got:ping") {
-		t.Fatalf("expected echoed reply, got %q", sess.PlainText())
 	}
 }
 

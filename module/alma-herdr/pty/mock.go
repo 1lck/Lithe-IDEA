@@ -12,9 +12,11 @@ type MockInputKind string
 
 const (
 	MockInputText     MockInputKind = "text"
+	MockInputTyped    MockInputKind = "typed"
 	MockInputKeys     MockInputKind = "keys"
 	MockInputStopTurn MockInputKind = "stop_turn"
 	MockInputResize   MockInputKind = "resize"
+	MockInputWheel    MockInputKind = "wheel"
 )
 
 // MockInput records one input or control operation delivered to a MockPTY.
@@ -130,7 +132,7 @@ func (m *MockPTY) record(in MockInput) error {
 
 func (m *MockPTY) ID() string                      { return m.id }
 func (m *MockPTY) Agent() core.AgentKind           { return m.agent }
-func (m *MockPTY) Snapshot() core.TerminalSnapshot { return m.screen.Snapshot().ToTerminalSnapshot() }
+func (m *MockPTY) Snapshot() core.TerminalSnapshot { return m.screen.terminal(m.agent) }
 func (m *MockPTY) ScreenSnapshot() ScreenSnapshot  { return m.screen.Snapshot() }
 func (m *MockPTY) PlainText() string               { return m.screen.PlainText() }
 func (m *MockPTY) ANSIText() string                { return m.screen.ANSIText() }
@@ -150,9 +152,21 @@ func (m *MockPTY) Resize(cols, rows int) error {
 	return m.record(MockInput{Kind: MockInputResize, Cols: cols, Rows: rows})
 }
 
+func (m *MockPTY) HistoryRows(from, count int) [][]core.TerminalCell {
+	return m.screen.HistoryRows(from, count)
+}
+
+func (m *MockPTY) Wheel(lines, col, row int) error {
+	return m.record(MockInput{Kind: MockInputWheel, Raw: m.screen.WheelInput(m.agent, lines, col, row)})
+}
+
 func (m *MockPTY) SendText(text string) error {
 	raw := EncodePaste(text, m.screen.BracketedPaste())
 	return m.record(MockInput{Kind: MockInputText, Text: text, Raw: raw})
+}
+
+func (m *MockPTY) Type(text string) error {
+	return m.record(MockInput{Kind: MockInputTyped, Text: text, Raw: []byte(text)})
 }
 
 func (m *MockPTY) SendKeys(keys ...string) error {

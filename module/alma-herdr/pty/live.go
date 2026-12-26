@@ -1,29 +1,37 @@
-//go:build unix
-
 package pty
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
-
-	creackpty "github.com/creack/pty"
 
 	"alma-herdr/core"
 )
 
-// Session manages a live local PTY child process backed by github.com/creack/pty
-// and feeds its output continuously into an internal VT100 Screen buffer.
+// process is a program in a terminal of its own. It is read until it ends.
+type process interface {
+	Read(p []byte) (int, error)
+	Write(p []byte) (int, error)
+	Resize(cols, rows int) error
+	PID() int
+	// Wait returns once the program has ended.
+	Wait() error
+	// HangUp tells the program that its terminal goes away.
+	HangUp()
+	Kill()
+	// Close gives the terminal back. The program has ended, or has been killed.
+	Close() error
+}
+
+// Session is a program in a terminal of its own whose output is drawn on a
+// Screen.
 type Session struct {
 	*Console
-	cmd  *exec.Cmd
-	ptmx *os.File
+	process process
+	forget  func() bool // the context it was started with
 
 	writeMu sync.Mutex
 
@@ -36,7 +44,7 @@ type Session struct {
 var _ core.PaneDriver = (*Session)(nil)
 var _ Driver = (*Session)(nil)
 
-// Start launches the configured CLI process attached to a new Unix PTY.
+// Start launches the configured CLI in a new terminal. It is killed when ctx ends.
 func Start(ctx context.Context, cfg LaunchConfig) (*Session, error) {
 	cols, rows := cfg.Cols, cfg.Rows
 	if cols <= 0 {
@@ -49,26 +57,22 @@ func Start(ctx context.Context, cfg LaunchConfig) (*Session, error) {
 	if binary == "" {
 		return nil, errors.New("pty: empty binary")
 	}
-
-	cmd := exec.CommandContext(ctx, binary, args...)
-	if cfg.Cwd != "" {
-		cmd.Dir = cfg.Cwd
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	cmd := exec.Command(binary, args...)
+	cmd.Dir = cfg.Cwd
 	cmd.Env = env
-
-	ptmx, err := creackpty.StartWithSize(cmd, &creackpty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	})
+	process, err := startProcess(cmd, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("pty: start %s: %w", binary, err)
 	}
 
 	id := cfg.ID
-	if id == "" && cmd.Process != nil {
-		id = fmt.Sprintf("%s-%d", cfg.Agent, cmd.Process.Pid)
+	if id == "" {
+		id = fmt.Sprintf("%s-%d", cfg.Agent, process.PID())
 	}
-	s := &Session{cmd: cmd, ptmx: ptmx}
+	s := &Session{process: process, forget: context.AfterFunc(ctx, process.Kill)}
 	s.Console = NewConsole(id, cfg.Agent, NewScreen(cols, rows), s.WriteRaw)
 	s.SetColors(cfg.Colors)
 
@@ -82,7 +86,7 @@ func (s *Session) SetColors(colors core.TerminalColors) { s.screen.SetColors(col
 func (s *Session) readLoop() {
 	buf := make([]byte, 8192)
 	for {
-		n, err := s.ptmx.Read(buf)
+		n, err := s.process.Read(buf)
 		if n > 0 {
 			_, _ = s.screen.Write(buf[:n])
 			if answer := s.screen.TakeReplies(); answer != nil {
@@ -98,14 +102,11 @@ func (s *Session) readLoop() {
 			}
 		}
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				// On Linux/macOS closing the slave side yields EIO once child exits.
-				_ = err
-			}
-			break
+			break // the program ended, which not every system tells as io.EOF
 		}
 	}
-	err := s.cmd.Wait()
+	err := s.process.Wait()
+	s.forget()
 	s.mu.Lock()
 	s.waitErr = err
 	s.mu.Unlock()
@@ -119,37 +120,28 @@ func (s *Session) OnOutput(fn func()) {
 	s.mu.Unlock()
 }
 
-// PID returns the child process ID, or 0 if unavailable.
-func (s *Session) PID() int {
-	if s.cmd != nil && s.cmd.Process != nil {
-		return s.cmd.Process.Pid
-	}
-	return 0
-}
+// PID returns the program's process ID.
+func (s *Session) PID() int { return s.process.PID() }
 
-// Resize updates both the PTY kernel window size and the internal screen grid.
+// Resize changes the size the program is told, and the screen's.
 func (s *Session) Resize(cols, rows int) error {
 	if cols < 1 || rows < 1 {
 		return fmt.Errorf("pty: invalid size %dx%d", cols, rows)
 	}
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
 		return ErrClosed
 	}
-	s.mu.Unlock()
-
-	if err := creackpty.Setsize(s.ptmx, &creackpty.Winsize{
-		Rows: uint16(rows),
-		Cols: uint16(cols),
-	}); err != nil {
+	if err := s.process.Resize(cols, rows); err != nil {
 		return err
 	}
 	s.screen.Resize(cols, rows)
 	return nil
 }
 
-// WriteRaw writes raw bytes directly to the PTY master.
+// WriteRaw types raw bytes.
 func (s *Session) WriteRaw(data []byte) error {
 	if len(data) == 0 {
 		return nil
@@ -163,11 +155,11 @@ func (s *Session) WriteRaw(data []byte) error {
 	if closed {
 		return ErrClosed
 	}
-	_, err := s.ptmx.Write(data)
+	_, err := s.process.Write(data)
 	return err
 }
 
-// Wait blocks until the child process exits and returns its exit error.
+// Wait blocks until the program exits and returns its exit error.
 func (s *Session) Wait() error {
 	<-s.exited
 	s.mu.Lock()
@@ -175,9 +167,11 @@ func (s *Session) Wait() error {
 	return s.waitErr
 }
 
-// Close cleanly shuts down the PTY session: sends SIGTERM to the child process,
-// waits briefly for graceful exit, escalates to SIGKILL if needed, and closes
-// the PTY master descriptor. Close is safe to call multiple times.
+// closeLimit is how long a program is given to end, first by itself.
+const closeLimit = 400 * time.Millisecond
+
+// Close ends the program, by force when it does not go by itself, and gives the
+// terminal back. Close is safe to call multiple times.
 func (s *Session) Close() error {
 	s.mu.Lock()
 	if s.closed {
@@ -187,17 +181,15 @@ func (s *Session) Close() error {
 	s.closed = true
 	s.mu.Unlock()
 
-	if s.cmd != nil && s.cmd.Process != nil && s.Alive() {
-		_ = s.cmd.Process.Signal(syscall.SIGTERM)
+	for _, end := range []func(){s.process.HangUp, s.process.Kill} {
+		if !s.Alive() {
+			break
+		}
+		end()
 		select {
 		case <-s.exited:
-		case <-time.After(400 * time.Millisecond):
-			_ = s.cmd.Process.Kill()
-			select {
-			case <-s.exited:
-			case <-time.After(400 * time.Millisecond):
-			}
+		case <-time.After(closeLimit):
 		}
 	}
-	return s.ptmx.Close()
+	return s.process.Close()
 }

@@ -1,0 +1,60 @@
+
+ ▐▛███▛█   Claude Code v2.1.281
+▝▜██████▀  Opus 5.5 (1M context) · API Usage Billing
+  ▝▝ ▝▝    ~\hc-e2e\work
+
+
+❯ hello there
+
+● pong: 0000 tokens left</total_tokens>
+
+  Today's date is 2026-11-20.
+
+✻ Cooked for 0s · done 8:15
+
+❯ ASKME please
+
+● pong: <total_tokens>15000000 tokens left</total_tokens>
+
+✻ Cogitated for 0s · done 8:15
+
+❯ ASKME now
+
+● pong: <total_tokens>15000000 tokens left</total_tokens>
+
+✻ Sautéed for 0s · done 8:16
+
+❯ ASKME now
+
+● pong 0
+
+✻ Baked for 0s · done 8:16
+
+❯ ASKME now
+
+● User answered Claude's questions:
+  ⎿  · Which color do you like? → Red
+
+● Got the answer, thanks.
+
+✻ Worked for 0s · done 8:17
+
+❯ RUNBASH now
+
+● Writing a greeting
+  ⎿  $ echo hello-from-bash > hello.txt
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+
+   echo hello-from-bash > hello.txt
+   Write a greeting
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to C:\Users\me\hc-e2e\work from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend

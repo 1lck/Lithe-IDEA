@@ -7,6 +7,7 @@ package hc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"alma-herdr/core"
+	"alma-herdr/proc"
 	"alma-herdr/pty"
 )
 
@@ -31,20 +33,26 @@ var ErrUnavailable = errors.New("herdr-core cannot be reached")
 // Dialer opens a connection that speaks herdr-core's protocol.
 type Dialer func(ctx context.Context) (io.ReadWriteCloser, error)
 
-// Find returns the path of the installed herdr-core command, or "".
+// Find returns the path of the installed herdr-core command, or "". It looks in
+// the same places as Alma, first where the installer puts it: an app started
+// from the desktop does not get the shell's PATH.
 func Find() string {
-	for _, name := range []string{"hc", "herdr-core"} {
-		if path, err := exec.LookPath(name); err == nil {
-			return path
-		}
+	name := "herdr-core"
+	home, _ := os.UserHomeDir()
+	own := filepath.Join(home, ".local", "bin")
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+		own = filepath.Join(cmp.Or(os.Getenv("LOCALAPPDATA"), filepath.Join(home, "AppData", "Local")), "Programs", "herdr-core")
 	}
-	// An app started from the desktop does not get the shell's PATH.
-	if home, err := os.UserHomeDir(); err == nil {
-		name := "herdr-core"
-		if runtime.GOOS == "windows" {
-			name += ".exe"
+	dirs := append([]string{os.Getenv("HC_INSTALL_DIR"), own}, filepath.SplitList(os.Getenv("PATH"))...)
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			continue
 		}
-		path := filepath.Join(home, ".local", "bin", name)
+		path := filepath.Join(dir, name)
 		if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 			return path
 		}
@@ -58,6 +66,7 @@ func Command(path string, env []string) Dialer {
 	return func(context.Context) (io.ReadWriteCloser, error) {
 		cmd := exec.Command(path, "connect")
 		cmd.Env = env
+		proc.HideWindow(cmd)
 		p := &process{cmd: cmd}
 		cmd.Stderr = &p.stderr
 		var err error

@@ -55,14 +55,21 @@ type TerminalCell struct {
 
 // TerminalSnapshot is a point-in-time read of a PTY's VT screen buffer.
 type TerminalSnapshot struct {
-	Cols      int              `json:"cols"`
-	Rows      int              `json:"rows"`
-	CursorRow int              `json:"cursor_row"`
-	CursorCol int              `json:"cursor_col"`
-	Cells     [][]TerminalCell `json:"cells,omitempty"`
-	Lines     []string         `json:"lines,omitempty"`
-	ANSI      string           `json:"ansi,omitempty"`
-	UpdatedAt time.Time        `json:"updated_at,omitempty"`
+	Cols      int `json:"cols"`
+	Rows      int `json:"rows"`
+	CursorRow int `json:"cursor_row"`
+	CursorCol int `json:"cursor_col"`
+	// Above is how many lines are kept that scrolled off the top, and AboveFirst
+	// the number of the first of them, for Backend.TerminalHistory.
+	Above      int `json:"above,omitempty"`
+	AboveFirst int `json:"above_first,omitempty"`
+	// TakesWheel says that the wheel is for the program, which shows a page of
+	// its own with nothing above it.
+	TakesWheel bool             `json:"takes_wheel,omitempty"`
+	Cells      [][]TerminalCell `json:"cells,omitempty"`
+	Lines      []string         `json:"lines,omitempty"`
+	ANSI       string           `json:"ansi,omitempty"`
+	UpdatedAt  time.Time        `json:"updated_at,omitempty"`
 }
 
 // PlainText returns the terminal screen as newline-joined plain lines.
@@ -139,6 +146,9 @@ type Backend interface {
 	ChatPage(sessionID string, limit int) ChatPage
 	LoadOlder(sessionID string, beforeIndex int, limit int) ChatPage
 	Terminal(sessionID string) TerminalSnapshot
+	// TerminalHistory returns count lines that scrolled off the screen, from the
+	// one numbered from on. One that is no longer kept is nil.
+	TerminalHistory(sessionID string, from, count int) [][]TerminalCell
 	// Connect starts the session's CLI in a terminal held by this app, resuming
 	// the conversation when it already has one. It returns before the CLI is up.
 	Connect(ctx context.Context, sessionID string) error
@@ -150,6 +160,9 @@ type Backend interface {
 	SetModel(ctx context.Context, sessionID string, model, effort string) error
 	ResizeTerminal(sessionID string, cols, rows int) error
 	SendTerminalKeys(sessionID string, keys ...string) error
+	// TurnTerminalWheel gives the wheel to a program that takes it, over the cell
+	// col, row counted from 1: lines down, or up when negative.
+	TurnTerminalWheel(sessionID string, lines, col, row int) error
 	// SetTerminalColors tells the terminals what they are drawn on.
 	SetTerminalColors(colors TerminalColors)
 	Subscribe(fn func(SnapshotEvent)) (unsubscribe func())

@@ -1,11 +1,12 @@
-//go:build unix
-
+// Package hctest has herdr-cores for tests: the installed one, and a small one
+// that runs in the test's own process.
 package hctest
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,7 +23,11 @@ func Real(t testing.TB, env ...string) hc.Dialer {
 		t.Skip("set ALMA_HERDR_TEST_HC=1 to test with the installed herdr-core")
 	}
 	// Not t.TempDir: a socket's path may only be about 100 bytes long.
-	dir, err := os.MkdirTemp("/tmp", "hv")
+	tmp := ""
+	if runtime.GOOS != "windows" {
+		tmp = "/tmp"
+	}
+	dir, err := os.MkdirTemp(tmp, "hv")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +38,9 @@ func Real(t testing.TB, env ...string) hc.Dialer {
 		}
 	}
 	own = append(own, "HC_SESSION=hvtest")
+	if runtime.GOOS == "windows" {
+		own = append(own, "LOCALAPPDATA="+dir, "APPDATA="+dir)
+	}
 	for _, kind := range []string{"STATE", "CONFIG", "CACHE", "DATA"} {
 		own = append(own, "XDG_"+kind+"_HOME="+filepath.Join(dir, strings.ToLower(kind)))
 	}
