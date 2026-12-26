@@ -393,7 +393,7 @@ func (w *previewWindow) applyAlertBlocks() {
 		if len(spans) > 0 {
 			marker := "[!" + strings.ToUpper(al.Kind) + "]"
 			if strings.EqualFold(strings.TrimSpace(spans[0].Text), marker) {
-				spans[0].Text = "20032003" + alertDisplayLabel(w.lang, al.Kind)
+				spans[0].Text = "\u200b\u2003\u2003" + alertDisplayLabel(w.lang, al.Kind)
 				spans[0].Style |= markdown.Bold
 			}
 		}
