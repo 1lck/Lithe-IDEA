@@ -214,9 +214,10 @@ These changes to a plugin, bundled or standalone, are breaking:
 
 - Create `docs/releases/v<version>.md` and commit it before creating the tag or
   manually dispatching Desktop Release. Use the [bilingual template](../../../docs/releases/TEMPLATE.md).
-- Derive the content from the commits, pull requests, tests, packaging changes,
-  and known limitations between the previous stable tag and the target commit.
-  Do not invent features, compatibility claims, download assets, or fixes.
+- Derive the content from the comparison in “Compare every merged pull request”,
+  together with tests, packaging changes, and known limitations at the target
+  commit. Do not invent features, compatibility claims, download assets, or
+  fixes.
 - Treat the release notes as a required release artifact. A missing or empty
   file blocks the release; never fall back to GitHub-generated notes.
 - Keep the release description short, plain-language, and focused on what users
@@ -239,6 +240,47 @@ These changes to a plugin, bundled or standalone, are breaking:
 
   English:
   `xattr -dr com.apple.quarantine /Applications/Lithe.app`
+
+## Compare every merged pull request
+
+Every pull request merged since the previous stable release is either covered by
+the notes or left out for a stated reason. Do not pick highlights from memory or
+from titles alone.
+
+1. List the pull requests from the previous tag to the target commit. Use the
+   full list, not a sample:
+
+   ```sh
+   git log --first-parent --reverse --format='%h %s' "desktop-v$previous..$target"
+   ```
+
+2. List what the pinned dependencies bring in, because the desktop list shows
+   only that a pin moved. Compare the two `PINNED_CORE_REVISION` values of
+   `scripts/desktop/build-desktop-core.sh` in the Core repository, and the two
+   Viva revisions of the `replace` line in `desktop/go.mod` in the Viva fork.
+   When the release follows fork `main`, use the revision it will build.
+3. Give each pull request one result:
+   - **Covered**: name the bullet. Several pull requests may share one.
+   - **Left out**: give the reason. Valid reasons are that users cannot notice
+     it, that it fixes something introduced after the previous stable release,
+     that a later pull request in the range reverted it, or that it is too
+     small to mention.
+
+   Read the pull request description, and the diff when the description is
+   unclear, before leaving out a `feat`, a `fix`, or a `refactor` that touches
+   the interface. A title that names only a Core command or an internal package
+   often hides a visible change.
+4. Compare the behavior of the previous release with the target for each pull
+   request that removes or moves something, or changes a default, a permission,
+   or which files Lithe reads. Put what users must know in “Compatibility and
+   known issues”, even when the change is already listed as a feature.
+5. Check in the other direction: every bullet traces to at least one pull
+   request, and still describes the target commit after later pull requests.
+6. Give the user the comparison together with the draft: the number of pull
+   requests, the ones left out grouped by reason, and anything uncertain. Put
+   it in the release pull request too, not in the published notes.
+7. When the target commit moves, compare the added pull requests before
+   tagging.
 
 ## Trace the host capabilities that plugins need
 
@@ -377,6 +419,9 @@ The method and thresholds are in
   and fork `main` contains upstream `main`, or the user's decision to skip
   the sync is recorded in the release report. After the run, report the Viva
   commit from its summary.
+- For a desktop release, confirm that “Compare every merged pull request”
+  covers the range up to the commit the tag will point to, with no pull request
+  unaccounted for.
 - For a desktop release, confirm that the plugin capability category follows
   “Trace the host capabilities that plugins need”: every capability version
   and host method the release adds for a plugin has a bullet naming the
