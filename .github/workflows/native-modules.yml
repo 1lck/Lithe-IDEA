@@ -49,7 +49,8 @@ jobs:
           root = pathlib.Path('module')
           catalog = json.loads((root / 'official-plugins.json').read_text())
           paths = {entry['localArchive'].split('/')[0] for entry in catalog['plugins']
-                   if entry.get('localArchive') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
+                   if (entry.get('defaultBundled') or entry.get('updateOnly'))
+                   and entry.get('localArchive') and entry.get('target', os.environ['TARGET']) == os.environ['TARGET']}
           if not paths:
               raise SystemExit('No modules registered for this target')
           for name in sorted(paths):

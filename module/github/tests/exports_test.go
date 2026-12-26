@@ -38,7 +38,7 @@ func options(t *testing.T, locale string) Options {
 	}
 	check(t, json.Unmarshal(data, &manifest))
 	w := manifest.UI.ToolWindows[0]
-	return Options{Package: root, Library: w.NativeView.Library, SHA256: w.NativeView.SHA256,
+	return Options{Execution: Execution{Mode: InProcess}, Package: root, Library: w.NativeView.Library, SHA256: w.NativeView.SHA256,
 		MaxPending: w.NativeView.MaxPending, PluginID: manifest.ID, Surface: "toolWindow:" + w.ID, Locale: locale}
 }
 
@@ -56,6 +56,9 @@ func TestNativeExports(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	if s.module.notify == 0 {
+		t.Fatal("loader did not resolve lithe_native_notify")
+	}
 	if !s.module.multi || s.module.bind == 0 {
 		t.Fatal("loader did not resolve lithe_native_bind_v2")
 	}

@@ -130,12 +130,9 @@ func TestPluginReloadReplacesUpdatedBackendBeforeFunctionDiscovery(t *testing.T)
 	old := service.Host.Running(updatedBackendPlugin)
 	install("1.1.0")
 	// This is the refresh the manual install completion runs, before the user
-	// starts another agent or asks a plugin page for its newly added functions.
+	// asks a plugin page for its newly added functions.
 	h.app.applyPluginLifecycleChange(true)
 	h.settle()
-	if err := service.EnsureAgentBackend(ctx, updatedBackendPlugin, "fixture"); err != nil {
-		t.Fatal(err)
-	}
 	functions, err = service.Host.Functions(ctx, updatedBackendPlugin)
 	current := service.Host.Running(updatedBackendPlugin)
 	if err != nil || !slices.Equal(functions, []string{"fixture.commands"}) || current == nil || current.Version != "1.1.0" || current == old {

@@ -1,11 +1,7 @@
-# Package inputs use Git objects. Integration tests also verify the three
-# desktop editor adapter files by digest before compiling the harness.
-host_rev=0c86e900dc6d57ead1e2a038698a593c517dbb9e
-core_rev=0d85dd7facb1529089d9dc03774c60c5e4887971
-editor_bridge_sha=9285e5d8e3bde98f55bc6ed812d4f333fc97b1dff9df2b10ef3553b4d03e1934
-editor_loader_sha=c8dd154568fe5061a97e74045b62f3df862e002d67d636b7e82376eeaaa5cb0f
-editor_darwin_sha=afb71ceb27d947e73e50805d80be288699f62859e2947effdf29e662d40b7c6b
-native_sha=5ebc5261ab7f36a6ba669f8cf5538f486bf211a1afdfbb5b2388d84ff26b36c2
+# The loader, native header and editor adapter all come from one host tree.
+host_rev=c24c504a6686563507892825ebe5e0dc20cfea36
+core_rev=4938dd35fc926ebc2534c4b6292bcc0f7af05913
+native_sha=05477b7c03d7900961463a893998c2311f37dceb926b61b7fb282b281edb1669
 viva_sha=2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13
 # Minimum Zig version. Any installed Zig at or above it is accepted.
 zig_min=0.17.1

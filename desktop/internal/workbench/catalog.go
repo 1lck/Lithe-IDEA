@@ -160,10 +160,7 @@ const (
 	itemRun        = "run"
 	// "output" named the plugins' output channels, which the Run window's Output tab shows now
 	// (runOutputTab); the kernel drops it from a saved layout, and the value is not reused.
-	itemBuild = "build"
-	// itemAgents is the Agent tool window: conversations with the agent CLIs plugins declare
-	// and the sessions they recorded (agents.go).
-	itemAgents        = "agents"
+	itemBuild         = "build"
 	itemTests         = "tests"
 	itemDebug         = "debug"
 	itemNotifications = "notifications"
@@ -269,7 +266,6 @@ var catalog = []item{
 	{id: itemPorts, zone: zoneBottomLeft, icon: stripeLucide(icons.ArrowLeftRight), label: func(m *i18n.Messages) string { return m.Tools.Ports }, shortcut: "tool.ports", panel: true, remote: true},
 
 	{id: itemBuild, zone: zoneRightTop, icon: &toolicons.Build, label: func(m *i18n.Messages) string { return m.Tools.Build }, shortcut: "tool.build", panel: true},
-	{id: itemAgents, zone: zoneRightTop, icon: stripeLucide(icons.Bot), label: func(m *i18n.Messages) string { return m.Tools.Agents }, shortcut: "tool.agents", panel: true, local: true},
 	{id: itemNotifications, zone: zoneRightTop, icon: &toolicons.Notifications, label: func(m *i18n.Messages) string { return m.Tools.Notifications }, shortcut: "tool.notifications", panel: true},
 
 	{id: itemBackground, zone: zoneBottomRight, icon: stripeLucide(icons.Image), label: func(m *i18n.Messages) string { return m.Tools.Background }},
@@ -690,12 +686,8 @@ func (a *App) reduceChrome(action core.ChromeAction) {
 		a.notifyError(a.text.Errors.Core(err.Error()))
 		return
 	}
-	wasAgentsOpen := a.chrome.isOpen(catalogIndex[itemAgents])
 	wasFindOpen := a.chrome.isOpen(catalogIndex[itemFind])
 	a.applyChromeLayout(layout)
-	if !wasAgentsOpen && a.chrome.isOpen(catalogIndex[itemAgents]) {
-		a.chat.ToolWindowOpened()
-	}
 	if a.project != nil {
 		if !a.chrome.isOpen(catalogIndex[itemFind]) {
 			a.cancelProjectSearch(a.project)

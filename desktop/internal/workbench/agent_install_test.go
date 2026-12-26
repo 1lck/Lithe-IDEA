@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,7 +10,6 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
@@ -75,7 +75,7 @@ func agentInstallerManifest() string {
 }`, agentInstallerPluginID, agentInstallerPluginID+":packages", agentInstallerPluginID+":cli", layout, agentInstallerCommand)
 }
 
-func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
+func TestLegacyAgentHasNoInstallCardButToolResolutionStillWorks(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	opts := debugPluginOptions(t, agentInstallerPluginID, agentInstallerManifest(), false, core.NewClient(), "dark")
 	plugins, err := pluginservice.Open(opts.PluginKernel, opts.Store, opts.PluginRoot)
@@ -90,12 +90,13 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []settingswindow.MissingCommand{{Kind: settingswindow.CapabilityAgent, ID: "example", Commands: []string{agentInstallerCommand}, Installer: "agent-cli", Tool: "Package Tool"}}
+	var want []settingswindow.MissingCommand
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("missing before the install = %+v\nwant %+v", missing, want)
 	}
-	_, err = chatHost{a}.ResolveTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
-	if !agentchat.ToolMissing(err) {
+	_, err = a.resolvePluginToolSelection(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
+	var unavailable *toolchain.UnavailableError
+	if !errors.As(err, &unavailable) || unavailable.Terminal {
 		t.Fatalf("an uninstalled CLI resolved with %v, want a missing CLI", err)
 	}
 
@@ -133,12 +134,12 @@ func TestAgentCLIInstalledForThePluginIsFoundOffPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tool, err := chatHost{a}.ResolveTool(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
+	tool, err := a.resolvePluginToolSelection(ctx, "", agentInstallerPluginID, agentInstallerPluginID+":cli")
 	if err != nil {
 		t.Fatalf("the installed CLI did not resolve: %v", err)
 	}
-	if filepath.Clean(tool.Path) != filepath.Clean(canonical) {
-		t.Fatalf("resolved %q, want the installed %q", tool.Path, canonical)
+	if filepath.Clean(tool.Executable) != filepath.Clean(canonical) {
+		t.Fatalf("resolved %q, want the installed %q", tool.Executable, canonical)
 	}
 	// A backend that starts the tool itself is told the same installation.
 	resolved, err := a.resolvePluginTool(ctx, agentInstallerPluginID, "", agentInstallerPluginID+":cli")

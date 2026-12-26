@@ -31,7 +31,24 @@ const (
 var claudeListArgs = []string{
 	"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 	"--no-session-persistence", "--strict-mcp-config",
-	"--settings", `{"disableAllHooks":true,"apiKeyHelper":"","awsAuthRefresh":"","awsCredentialExport":"","gcpAuthRefresh":"","otelHeadersHelper":""}`,
+	"--settings", "{" + claudeNoScripts + "}",
+}
+
+const claudeNoScripts = `"disableAllHooks":true,"apiKeyHelper":"","awsAuthRefresh":"","awsCredentialExport":"","gcpAuthRefresh":"","otelHeadersHelper":""`
+
+// Told to do without traffic that is not essential, Claude Code answers with the
+// limits it noted last. This one request is wanted, so that setting is replaced by
+// the ones it stands for.
+var claudeUsageArgs = append(slices.Clone(claudeListArgs[:len(claudeListArgs)-1]), "{"+claudeNoScripts+
+	`,"env":{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"","DISABLE_TELEMETRY":"1","DISABLE_ERROR_REPORTING":"1","DISABLE_AUTOUPDATER":"1","ENABLE_CLAUDEAI_MCP_SERVERS":"false"}}`)
+
+const claudeUsageRequest = `{"type":"control_request","request_id":"alma-usage","request":{"subtype":"get_usage","skip_behaviors":true}}` + "\n"
+
+// ClaudeUsage has Claude Code ask what is left of its login's limits, which it then
+// notes in its .claude.json. It sends no prompt, and the login stays its own affair.
+func ClaudeUsage() error {
+	_, err := runCommand("claude", claudeUsageRequest, claudeUsageArgs...)
+	return err
 }
 
 // claudeVersionRE finds the version in a Claude model's id, whatever the

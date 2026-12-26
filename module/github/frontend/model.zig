@@ -486,6 +486,7 @@ pub const Model = struct {
         const rc = switch (action) {
             .wait => m.send("github.account", .{ .action = "wait", .userCode = m.code[0..m.code_len] }),
             .logout => m.send("github.account", .{ .action = "logout", .login = m.login() }),
+            .status => if (m.account_known) m.send("github.account", .{ .action = "status", .previousLogin = m.login() }) else m.send("github.account", .{ .action = "status" }),
             else => m.send("github.account", .{ .action = @tagName(action) }),
         };
         if (rc == c.LITHE_NATIVE_OK) {
@@ -1904,6 +1905,10 @@ fn publish(m: *Model, flags: u8) void {
     }
     lock.unlock();
     for (handles.items) |h| _ = c.viva_request_redraw(h.call, h.owner, h.generation);
+}
+pub fn invalidate(s: *Instance, topic: Str) void {
+    const flags: u8 = if (std.mem.eql(u8, topic, "account")) identity_event else if (std.mem.eql(u8, topic, "preferences")) prefs_event else return;
+    _ = s.events.fetchOr(flags, .release);
 }
 pub fn sync(s: *Instance) void {
     const flags = s.events.swap(0, .acquire);

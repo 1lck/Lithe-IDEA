@@ -15,7 +15,7 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
   "extensions": [{
     "point": "lithe.agentAdapter",
     "version": 1,
-    "provider": { "id": "io.github.lithe-idea.agent-manager", "name": "Lithe Agent Manager" },
+    "provider": { "id": "dev.lithe.agent-manager", "name": "Lithe Agent Manager" },
     "data": {
       "version": "0.1.0",
       "permissions": ["agents.run", "agents.native", "backend.launch"],
@@ -71,7 +71,51 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 - 通道结束后，它上面的请求全部失败，会话也随之结束。模块下次需要时会重新打开。
 - 模块可能同时用几条通道连接同一个插件，每条通道的状态互相独立。
 
-## 查询 CLI 的位置
+## 插件自管 CLI（可选子协议 v1）
+
+扩展点仍为 v1。没有 `data.cli` 时继续使用下节的 `resolveTool`、原 `native.function` 和模块启动方式。自管是整个插件显式选择的能力，不由插件发布版本或函数名推断。示例 `data`：
+
+```json
+{
+  "version": "1.0.0",
+  "permissions": ["agents.run", "agents.native", "backend.launch"],
+  "cli": {"version": 1, "update": true},
+  "agents": [{"id": "sample", "displayName": "Sample Agent", "tool": "sample", "native": {}}]
+}
+```
+
+未知子协议版本拒绝配置；缺函数、错误或超时不降级到旧启动方式。每个 Agent 需要独立 `tool`，仅用原生会话，不混用 `terminal`、`install`、`update`、`latestVersion` 等宿主动作。顶层声明 `workspace.metadata` 以便插件自行检查工作区，按需声明 `requiresTools`。只在本地可信工作区运行。
+
+### 状态和更新
+
+在上述通道注册 `agentAdapter.cli`，通过 `lithe/function/invoke` 的 **params.method** 分派下列操作（不是新的宿主 API，也不是带斜杠的函数 ID）。结果是标准函数返回的 `value`。
+
+```json
+{"version":1,"method":"cli/status","agentID":"sample","context":{"contextID":"w","generation":1}}
+```
+
+```json
+{"version":1,"state":"outdated","current":"1.0","latest":"2.0"}
+```
+
+- 查询只读，启动前和用户点击对话窗口 `CLI · 名称` 时调用。`missing` 不带 current，阻止启动；`ready` 必须有 current；`outdated` 必须同时有不同的 current 和 latest，仍可对话。版本字符串满足 `^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,63}$`，插件自己判断新旧。
+- `cli.update` 默认 false。仅在显式查询返回 outdated 且支持更新时，模块提示插件、Agent、当前和目标版本。只有用户选择更新并重新核实工作区、代次和配置后才发送：
+
+```json
+{"version":1,"method":"cli/update","agentID":"sample","context":{"contextID":"w","generation":1},"current":"1.0","target":"2.0"}
+```
+
+- 插件必须复查信任、安装来源、当前版本和目标，串行化写入，冲突或不支持时返回插件错误；成功后返回实测 `{"version":1,"state":"ready","current":"2.0"}`。不得把请求参数当命令。模块不执行返回的命令、路径、环境，不自动重试。查询上限 20 秒，更新 120 秒，超时发 `$/cancelRequest`；插件负责中止并清理，结果不明确时重新查询。
+
+### 原生会话
+
+固定 Core 需要一个存活进程来维持会话。模块将 `native` 映射为 `agentAdapter.lease`，插件用原 launch 参数应答 `{"executable":{"kind":"tool","tool":"sample"},"arguments":[]}`。这只确认工具标识；模块用自己的程序持有会话，丢弃插件提供的启动参数、环境，不把输入传给实际 CLI。插件不需注册 `agentAdapter.resolveTool`。
+
+插件在 `didStart` 按 `agentID`、`cwd` 核验当前可信本地工作区，自行解析并启动真正的 CLI，按通道和 session 隔离。`didPrompt`、权限决定和取消由插件直接写子进程，输出翻译成 `lithe/host/agents/report` 事件。取消一轮不等于结束会话。工作区关闭、信任丢失、`didExit` 或通道断开后必须关闭管道、终止子进程及其后代并等待回收；异常退出要结束正在进行的轮次。不要把 CLI 凭据或环境回传模块。
+
+可运行样例见 [managed_sample_test.go](../managed_sample_test.go)，复用[旧样例](../sample_agent_test.go)的测试 CLI、帧转换和事件翻译；更新仅模拟版本切换。运行 `scripts/go.sh test -count=1 -run 'TestManagedCLI|TestAConversationInTheToolWindow' .` 验证两个路径。
+
+## 查询 CLI 的位置（旧适配）
 
 用户可能在 Lithe 里选定了 CLI 的路径，而 Lithe 只把它告诉 Agent 插件自己。`native.function` 用 `{"kind": "tool"}` 指定程序时，模块就要问插件，所以插件在通道上注册函数 `agentAdapter.resolveTool`：
 

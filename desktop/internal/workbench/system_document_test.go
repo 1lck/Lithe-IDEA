@@ -24,7 +24,7 @@ func TestSystemDocumentsPreserveProjectAndReuseIsolatedSession(t *testing.T) {
 		return s.active != h.app && s.active.project != nil && s.active.project.docs.byPath(path) != nil
 	})
 	standalone := s.active
-	if len(s.list) != 2 || !standalone.documentOnly || standalone.plugins != nil || standalone.aiKernel != nil || !standalone.project.standalone {
+	if len(s.list) != 2 || !standalone.documentOnly || standalone.plugins != nil || standalone.inlineEditReady() || !standalone.project.standalone {
 		t.Fatal("system document did not get an isolated editor session")
 	}
 	if h.app.project == nil || h.app.project.root != alpha || standalone.project.search.watch != nil {

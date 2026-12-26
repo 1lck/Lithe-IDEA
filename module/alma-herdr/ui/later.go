@@ -143,7 +143,7 @@ func (a *App) renderUndo(p theme.Palette) {
 	}
 	ui.Canvas().RequestFrameIn(left)
 	ui.Key("undo")
-	ui.Row().Absolute().Left(8).Right(8).Bottom(8).Justify(ui.Center).Children(func() {
+	ui.Row().Absolute().Left(8).Right(8).Bottom(8 + a.quota.height).Justify(ui.Center).Children(func() {
 		ui.Row().MinWidth(0).Height(30).PadSides(0, 4, 0, 10).Gap(4).Items(ui.Center).Radius(theme.RadiusRow).Background(p.Popover).
 			Border(1, p.Border).Shadow(gfx.ShadowMD).Children(func() {
 			ui.Text(n.text).FontSize(theme.FontMeta).Color(p.Foreground).Ellipsis().Shrink(1).MinWidth(0)

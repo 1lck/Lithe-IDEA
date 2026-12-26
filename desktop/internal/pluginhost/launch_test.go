@@ -229,7 +229,7 @@ func TestGrantServicesIntersects(t *testing.T) {
 		"unknown",
 		"ai",
 	}, catalog, services)
-	want := MethodPrefix + "workspace/stat,functions," + MethodPrefix + "agents/write"
+	want := MethodPrefix + "workspace/stat,functions"
 	if strings.Join(granted, ",") != want {
 		t.Fatalf("granted = %v, want %s", granted, want)
 	}

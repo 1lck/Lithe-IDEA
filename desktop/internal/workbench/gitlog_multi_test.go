@@ -176,7 +176,6 @@ func TestMergedLogPublishesRowOriginsWithTheProjection(t *testing.T) {
 	p := &project{ctx: t.Context(), root: "/a"}
 	// A failed graph projection posts a notification and checks the tool window's visibility.
 	a := &App{project: p, kernel: k, chrome: newChromeState(), text: i18n.For(i18n.English), now: time.Now}
-	a.chat = a.newAgentChat()
 	t.Cleanup(func() { waitForLogCursorLifecycle(t, a) })
 	l := &p.log
 	newer, older := int64(2), int64(1)
@@ -262,7 +261,6 @@ func TestMergedLogRetryKeepsConsumedPages(t *testing.T) {
 			projectContext, cancelProject := context.WithCancel(context.Background())
 			p := &project{ctx: projectContext}
 			a := &App{project: p, kernel: k}
-			a.chat = a.newAgentChat()
 			wait := func() {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -380,7 +378,6 @@ func TestLoadMoreLogReposLogsNonCancelFailures(t *testing.T) {
 			projectContext, cancelProject := context.WithCancel(context.Background())
 			p := &project{ctx: projectContext}
 			a := &App{project: p, kernel: k, logSink: logger}
-			a.chat = a.newAgentChat()
 			wait := func() {
 				t.Helper()
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
