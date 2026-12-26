@@ -33,6 +33,97 @@ class OfficialPackages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Conflicting'):
             p.delta(old, old, pins, {**pins, 'a-1': '2'*64}, False)
 
+    def test_inventory_retired_targets(self):
+        entry = {
+            'id': 'dev.lithe.test.fixture',
+            'version': '0.1.1',
+            'defaultBundled': True,
+            'localArchive': 'fixture/dist/package',
+            'target': 'windows-arm64',
+        }
+        catalog = {'schemaVersion': 1, 'plugins': [entry]}
+        # Current catalog must still reject targets with no release runner.
+        with self.assertRaisesRegex(ValueError, 'Invalid module identity or target'):
+            p.inventory(catalog)
+        # Historical catalogs may contain targets that were retired in later releases.
+        self.assertEqual(
+            p.inventory(catalog, require_runner=False),
+            {'dev.lithe.test.fixture-0.1.1-windows-arm64.zip': {
+                'target': 'windows-arm64',
+                'module': 'fixture',
+                'id': 'dev.lithe.test.fixture',
+                'version': '0.1.1',
+            }},
+        )
+        # Historical catalogs still reject malformed targets and duplicate entries.
+        with self.assertRaisesRegex(ValueError, 'Invalid module identity or target'):
+            p.inventory({'plugins': [{**entry, 'target': '../bad'}]}, require_runner=False)
+        with self.assertRaisesRegex(ValueError, 'Duplicate module'):
+            p.inventory({'plugins': [entry, dict(entry)]}, require_runner=False)
+
+    def test_plan_allows_retired_target_in_previous_release(self):
+        old_catalog = {'schemaVersion': 1, 'plugins': [
+            {'id': 'dev.lithe.test.alpha', 'version': '0.1.1', 'defaultBundled': True,
+             'localArchive': 'alpha/dist/package', 'target': 'linux-amd64'},
+            {'id': 'dev.lithe.test.alpha', 'version': '0.1.1', 'defaultBundled': True,
+             'localArchive': 'alpha/dist/package', 'target': 'windows-arm64'},
+        ]}
+        current_catalog = {'schemaVersion': 1, 'plugins': [
+            {'id': 'dev.lithe.test.alpha', 'version': '0.1.1', 'defaultBundled': True,
+             'localArchive': 'alpha/dist/package', 'target': 'linux-amd64'},
+            {'id': 'dev.lithe.test.beta', 'version': '0.1.2', 'defaultBundled': True,
+             'localArchive': 'beta/dist/package', 'target': 'linux-amd64'},
+        ]}
+        linux_digest = '1' * 64
+        retired_digest = '2' * 64
+        old_lock = {
+            'dev.lithe.test.alpha-0.1.1-linux-amd64.zip': linux_digest,
+            'dev.lithe.test.alpha-0.1.1-windows-arm64.zip': retired_digest,
+        }
+        releases = [
+            {'id': 10, 'tag_name': 'desktop-v0.8.39', 'draft': False, 'prerelease': False},
+            {'id': 11, 'tag_name': 'official-plugins-1', 'draft': False, 'prerelease': True},
+        ]
+        pages_map = {
+            'releases': releases,
+            'releases/10/assets': [{'name': p.LOCK}],
+            'releases/11/assets': [
+                {'name': 'dev.lithe.test.alpha-0.1.1-linux-amd64.zip', 'digest': 'sha256:' + linux_digest},
+                {'name': 'dev.lithe.test.alpha-0.1.1-windows-arm64.zip', 'digest': 'sha256:' + retired_digest},
+            ],
+        }
+
+        def fake_gh(*args):
+            if args[0] == 'api' and 'git/trees/desktop-v0.8.39' in args[-1]:
+                return json.dumps({'truncated': False, 'tree': [{'path': str(p.CATALOG)}]})
+            if args[0] == 'api' and 'contents/module/official-plugins.json?ref=desktop-v0.8.39' in args[-1]:
+                return json.dumps(old_catalog)
+            if args[:4] == ('release', 'download', 'desktop-v0.8.39', '-p'):
+                return json.dumps(old_lock)
+            raise AssertionError(f'unexpected gh call: {args}')
+
+        with tempfile.TemporaryDirectory() as folder:
+            cwd = os.getcwd()
+            try:
+                os.chdir(folder)
+                Path('module').mkdir()
+                p.CATALOG.write_text(json.dumps(current_catalog))
+                Path('module', p.LOCK).write_text('{}')
+                out = Path(folder, 'github_output.txt')
+                with patch.object(p, 'pages', side_effect=lambda ep: pages_map[ep]), \
+                        patch.object(p, 'gh', side_effect=fake_gh), \
+                        patch.dict(os.environ, VERSION='0.9.0', GITHUB_OUTPUT=str(out)):
+                    p.plan()
+                lines = dict(line.split('=', 1) for line in out.read_text().splitlines())
+                plan_data = json.loads(lines['plan'])
+                matrix = json.loads(lines['matrix'])
+                self.assertEqual(list(plan_data['reused']), ['dev.lithe.test.alpha-0.1.1-linux-amd64.zip'])
+                self.assertEqual(list(plan_data['changed']), ['dev.lithe.test.beta-0.1.2-linux-amd64.zip'])
+                self.assertEqual(plan_data['pins'], {'dev.lithe.test.alpha-0.1.1-linux-amd64.zip': linux_digest})
+                self.assertEqual(matrix, [{'target': 'linux-amd64', 'runner': 'ubuntu-24.04', 'arch': 'x64'}])
+            finally:
+                os.chdir(cwd)
+
     def test_publish(self):
         with tempfile.TemporaryDirectory() as folder:
             cwd = os.getcwd()
