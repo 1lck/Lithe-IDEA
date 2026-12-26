@@ -35,7 +35,7 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 
 ## 构建和测试
 
-需要 Go、Rust 和 Python 3。打包目前只支持 macOS。
+需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。`native-modules.yml` 只构建预装模块，因此目前没有 CI 构建它。
 
 ```sh
 make package   # 生成 dist/package 和 ZIP
