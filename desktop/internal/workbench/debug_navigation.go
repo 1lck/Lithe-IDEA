@@ -210,10 +210,7 @@ func (a *App) revealDebugFrame(p *project, session *debugSession, frame core.Deb
 		a.selectDocumentAtPosition(p, d, path, line, column)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
+	p.docs.setLocation(path, documentLocation{line: line + 1, column: column, columnSet: true})
 	a.openFileWithOptions(p, path, gfx.ID{}, documentOpenOptions{
 		quietMissing: true,
 		stale:        stale,

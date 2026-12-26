@@ -39,6 +39,10 @@ func (a *App) openTablessDocument(p *project, path string) {
 		p.docs.opening = map[string]bool{}
 	}
 	p.docs.opening[path] = true
+	if p.docs.openingWantsTab == nil {
+		p.docs.openingWantsTab = map[string]bool{}
+	}
+	p.docs.openingWantsTab[path] = false
 	registry := a.syntaxRegistry()
 	kernel, _ := a.kernel.(editorKernel)
 	bytesOf := a.documentBytesOf(p)
@@ -60,7 +64,14 @@ func (a *App) openTablessDocument(p *project, path string) {
 				a.resumeDiffSemantics(p, path)
 			}
 			if wantsTab && a.project == p {
-				a.openFileWithTreeFocus(p, path, treeFocus)
+				opts := p.docs.openingOptions[path]
+				delete(p.docs.openingOptions, path)
+				if opts.stale != nil && opts.stale() {
+					delete(p.docs.locations, path)
+					a.openFinished(p, path, context.Canceled)
+					return
+				}
+				a.openFileWithOptions(p, path, treeFocus, opts)
 			}
 		}
 	})

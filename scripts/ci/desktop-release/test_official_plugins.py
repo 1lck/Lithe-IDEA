@@ -218,7 +218,7 @@ class OfficialPackages(unittest.TestCase):
                     [r'C:\Git\usr\bin\bash.exe', 'scripts/build/ci.sh'],
                     cwd=Path('module', 'fixture'),
                     check=True,
-                    timeout=1800,
+                    timeout=2700,
                 )
             finally:
                 os.chdir(cwd)

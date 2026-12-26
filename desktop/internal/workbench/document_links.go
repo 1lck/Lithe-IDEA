@@ -1,7 +1,6 @@
 package workbench
 
 import (
-	"context"
 	"net/url"
 	"runtime"
 	"strings"
@@ -65,7 +64,7 @@ func (a *App) documentLinkPointer(event gfx.PointerEvent, p *project, d *documen
 		if event.Button == gfx.PointerButtonPrimary && linkModifierHeld(event.Modifiers) && view == d.view {
 			if link, ok := d.view.LinkAt(event.X, event.Y); ok && link.ID >= 0 && link.ID < len(d.links) {
 				a.clearHoveredLink()
-				a.openDocumentLink(d.links[link.ID])
+				a.openDocumentLink(d, d.links[link.ID])
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
 		}
@@ -247,31 +246,19 @@ func linkModifierKey(key gfx.Key) bool {
 // openDocumentLink follows one link: a file:// target opens in the editor, and http, https or mailto
 // go to the system. Any other scheme is not followed. Core resolves a file target's path off the
 // window thread, because the host keeps no file URI rule of its own.
-func (a *App) openDocumentLink(link pluginservice.EditorLink) {
+func (a *App) openDocumentLink(d *document, link pluginservice.EditorLink) {
 	target, err := url.Parse(link.Target)
 	if err != nil {
 		return
 	}
 	switch strings.ToLower(target.Scheme) {
 	case "file":
-		p := a.project
-		if p == nil {
+		if a.project == nil || d == nil {
 			return
 		}
 		a.performed("editor.documentLink.open", surfaceButton)
-		a.background(p, documentPathTimeout, func(ctx context.Context) func(*App) {
-			paths, err := a.documentPaths(ctx, []string{link.Target})
-			return func(a *App) {
-				if err != nil {
-					a.backgroundFailed("document_link_open", err)
-					return
-				}
-				if len(paths) == 0 {
-					return
-				}
-				a.openFileAtPosition(p, paths[0], 0, 0)
-			}
-		})
+		a.closePluginSemantics()
+		a.openPhysicalNavigationTarget(a.project, core.PluginSemanticLocation{URI: link.Target}, d.languageID, false)
 	case "http", "https", "mailto":
 		a.performed("editor.documentLink.open", surfaceButton)
 		if err := app.OpenURL(link.Target); err != nil {

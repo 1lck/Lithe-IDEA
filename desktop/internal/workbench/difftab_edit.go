@@ -373,7 +373,7 @@ func (a *App) diffDocument(t *diffTab) *document {
 		return nil
 	}
 	d := p.docs.byPath(t.documentPath(p))
-	if d == nil || d.virtual {
+	if d == nil || d.virtual || d.navigationReadOnly {
 		return nil
 	}
 	return d
