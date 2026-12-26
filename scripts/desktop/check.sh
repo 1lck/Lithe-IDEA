@@ -52,10 +52,10 @@ GOWORK="$MODULE_WORK" "$GO" vet -C "$MODULE" -tags dev ./internal/...
 "$GO" test -tags dev ./internal/buildinfo "${DEV_TOGETHER[@]}"
 GOWORK="$MODULE_WORK" "$GO" test -C "$MODULE" -tags dev ./internal/...
 
-# Compile and link the large workbench dev test binary once, then execute its four disjoint
+# Compile and link the large workbench dev test binary once, then execute its disjoint
 # top-level test groups under Go's default 10-minute package deadline each. Linking once avoids
-# four redundant cgo links on every platform (and keeps one code identity for hard-linked helper
-# fixtures on macOS), while the complement still covers new tests outside A-P. Pass
+# repeated cgo links on every platform (and keeps one code identity for hard-linked helper
+# fixtures on macOS), while the complement still covers new tests outside these ranges. Pass
 # -test.paniconexit0 just like `go test` so an accidental os.Exit(0) during a test cannot mask
 # failures or skip remaining tests in the group.
 tmp_base="${TMPDIR:-/tmp}"
@@ -82,12 +82,13 @@ fi
 "$GO" --exec "${BASH:-bash}" -euo pipefail -c '
     cd "$1"
     bin="$2"
-    echo "workbench: A-C"
-    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[A-C]"
-    echo "workbench: D-G"
-    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[D-G]"
-    echo "workbench: H-P"
-    "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[H-P]"
+    covered=""
+    for group in A-C D-G H-N O-Q R-S; do
+        echo "workbench: $group"
+        "$bin" -test.paniconexit0 -test.timeout=10m -test.run "^Test[$group]"
+        covered+="$group"
+    done
+    # Derive the complement from the same ranges so new names cannot fall through.
     echo "workbench: remaining tests"
-    "$bin" -test.paniconexit0 -test.timeout=10m -test.skip "^Test[A-P]"
+    "$bin" -test.paniconexit0 -test.timeout=10m -test.skip "^Test[$covered]"
 ' _ "$DESKTOP/internal/workbench" "$workbench_bin"
