@@ -1,5 +1,3 @@
-//go:build unix
-
 package runtime
 
 import (
@@ -8,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"alma-herdr/core"
+	"alma-herdr/pty"
 	"alma-herdr/transcript"
 )
 
@@ -30,11 +28,9 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeCLI(kind string) {
-	if out, err := exec.Command("stty", "-f", "/dev/tty", "raw", "-echo").CombinedOutput(); err != nil {
-		if out2, err := exec.Command("stty", "-F", "/dev/tty", "raw", "-echo").CombinedOutput(); err != nil {
-			fmt.Printf("stty: %s %s", out, out2)
-			os.Exit(1)
-		}
+	if err := rawTerminal(); err != nil {
+		fmt.Print(err)
+		os.Exit(1)
 	}
 	args := strings.Join(os.Args[1:], " ")
 	after := func(flag string) string {
@@ -88,7 +84,12 @@ func runFakeCLI(kind string) {
 	}
 	draw := func(rows ...string) { fmt.Print("\x1b[2J\x1b[H" + strings.Join(rows, "\r\n")) }
 	rule := strings.Repeat("─", 40)
-	idle := func() { draw("fake "+kind, rule, "❯ ", rule, "  ? for shortcuts") }
+	pasteKeys := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "", "\r", "\n")
+	box := func(held string) {
+		held = strings.ReplaceAll(pasteKeys.Replace(held), "\n", "\r\n  ")
+		draw("fake "+kind, rule, "❯ "+held, rule, "  ? for shortcuts")
+	}
+	idle := func() { box("") }
 
 	in := bufio.NewReader(os.Stdin)
 	readKey := func() byte {
@@ -113,10 +114,16 @@ func runFakeCLI(kind string) {
 		pasting := strings.LastIndex(held, "\x1b[200~") > strings.LastIndex(held, "\x1b[201~")
 		if c != '\r' || pasting {
 			line.WriteByte(c)
+			if in.Buffered() == 0 {
+				box(line.String())
+			}
 			continue
 		}
-		text := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "", "\r", "\n").Replace(held)
+		text := pasteKeys.Replace(held)
 		line.Reset()
+		if text == "" {
+			continue
+		}
 		if kind == "codex" && seq == 0 && !resumed {
 			write(map[string]any{"type": "session_meta", "timestamp": time.Now().UTC().Format(time.RFC3339Nano), "payload": map[string]any{"id": id, "cwd": cwd}})
 		}
@@ -130,6 +137,45 @@ func runFakeCLI(kind string) {
 		say("assistant", fmt.Sprintf("you said %q (resumed=%v)", text, resumed))
 		idle()
 	}
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func texts(page core.ChatPage) string {
+	var out []string
+	for _, it := range page.Items {
+		out = append(out, string(it.Kind)+": "+it.Text)
+	}
+	return strings.Join(out, "\n")
+}
+
+func fakeBackend(t *testing.T, home string) *LiveBackend {
+	t.Helper()
+	b := New(Config{
+		DiscoverOptions: transcript.DiscoverOptions{HomeDir: home},
+		PollInterval:    20 * time.Millisecond,
+		KeyGroupPause:   30 * time.Millisecond,
+		SettleDelay:     50 * time.Millisecond,
+		DriverFactory: func(ctx context.Context, id string, spec core.LaunchSpec) (pty.Driver, error) {
+			cfg := pty.LaunchConfigFromSpec(id, spec)
+			cfg.Binary = os.Args[0]
+			cfg.Env = append(cfg.Env, "HERDR_FAKE_CLI="+string(spec.Agent), "HERDR_FAKE_HOME="+home)
+			return pty.Start(ctx, cfg)
+		},
+	})
+	if err := b.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return b
 }
 
 // TestConversationInRealTerminal goes the whole way a user does: start a CLI,
@@ -211,5 +257,78 @@ func TestConversationInRealTerminal(t *testing.T) {
 				t.Fatalf("%d sessions after resuming, want 1", n)
 			}
 		})
+	}
+}
+
+func TestResumeFailureIsToldInChat(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects", "-gone")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"user","uuid":"u1","timestamp":"2026-12-25T10:00:00Z","cwd":"/no/such/folder","message":{"role":"user","content":"hi"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "gone-1.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := fakeBackend(t, home)
+	id := b.Sessions()[0].ID
+	if err := b.SendMessage(context.Background(), id, "still there?"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the reason in the chat", func() bool {
+		return strings.Contains(texts(b.ChatPage(id, 0)), "notice: Not sent. Its folder /no/such/folder no longer exists.")
+	})
+	if s, _ := b.Session(id); s.Connecting || s.Status != core.StatusIdle {
+		t.Fatalf("session left as %+v", s)
+	}
+}
+
+// A session another Claude process is running must not be opened a second time.
+func TestSessionRunningElsewhereIsReadOnly(t *testing.T) {
+	// Exercise JSON path escaping on hosts with backslash separators too.
+	home := filepath.Join(t.TempDir(), `chat\logs`)
+	dir := filepath.Join(home, ".claude", "projects", "-x")
+	sessions := filepath.Join(home, ".claude", "sessions")
+	for _, d := range []string{dir, sessions} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cwd, err := json.Marshal(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"user","uuid":"u1","timestamp":"2026-12-25T10:00:00Z","cwd":` + string(cwd) + `,"message":{"role":"user","content":"hi"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "busy-1.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := filepath.Join(sessions, "1.json")
+	if err := os.WriteFile(reg, fmt.Appendf(nil, `{"pid":%d,"sessionId":"busy-1","status":"busy"}`, os.Getpid()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := New(Config{DiscoverOptions: transcript.DiscoverOptions{HomeDir: home}})
+	defer b.Close()
+	if err := b.DiscoverNow(); err != nil {
+		t.Fatal(err)
+	}
+	s := b.Sessions()[0]
+	if !s.External || s.Status != core.StatusWorking {
+		t.Fatalf("external %v status %q, want a working session of another process", s.External, s.Status)
+	}
+	if err := b.SendMessage(context.Background(), s.ID, "hello"); err != ErrRunningElsewhere {
+		t.Fatalf("SendMessage = %v, want ErrRunningElsewhere", err)
+	}
+	if n := len(b.ChatPage(s.ID, 0).Items); n != 1 {
+		t.Fatalf("%d items, want the refused message not shown", n)
+	}
+
+	if err := os.Remove(reg); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.DiscoverNow(); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ = b.Session(s.ID); s.External || s.Status != core.StatusDone {
+		t.Fatalf("after it ended: external %v status %q", s.External, s.Status)
 	}
 }

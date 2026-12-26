@@ -23,6 +23,7 @@ type DemoStore struct {
 	removed     map[string]bool
 	chats       map[string][]core.ChatItem
 	terminals   map[string]core.TerminalSnapshot
+	scrolledOff map[string][][]core.TerminalCell // the lines above them
 	subscribers map[int]func(core.SnapshotEvent)
 	nextSubID   int
 	nextSeq     int
@@ -37,6 +38,7 @@ func NewDemoStore() *DemoStore {
 		removed:     make(map[string]bool),
 		chats:       make(map[string][]core.ChatItem),
 		terminals:   make(map[string]core.TerminalSnapshot),
+		scrolledOff: make(map[string][][]core.TerminalCell),
 		subscribers: make(map[int]func(core.SnapshotEvent)),
 		nextSeq:     100,
 		now:         base,
@@ -474,6 +476,21 @@ func (d *DemoStore) seed(now time.Time) {
 		},
 		7, 14,
 	)
+	packages := []string{"diff", "herdr", "hosts", "notes", "relay", "settings", "snapshot", "terminal"}
+	earlier := []string{
+		"› Move the settings store to Go and keep the file format.",
+		"",
+		"• I'll read the current store first, then write the Go one next to it.",
+		"• exec_command: rg --files internal | head -60",
+	}
+	for i := range 48 {
+		earlier = append(earlier, fmt.Sprintf("  internal/%s/%s_%02d.go", packages[i%len(packages)], packages[i%len(packages)], i/len(packages)))
+	}
+	earlier = append(earlier, "• exec_command: go test ./internal/...")
+	for i, name := range packages {
+		earlier = append(earlier, fmt.Sprintf("  --- PASS: %-12s (0.%02ds)", name, 7+i*5))
+	}
+	d.scrollOff("s-codex-settings", append(earlier, "", "• The old tests pass. Writing the store now.", ""))
 
 	// 4. pi agent (Working) — Faster snapshot diff
 	d.sessions = append(d.sessions, core.Session{
@@ -750,42 +767,12 @@ func makeDemoTerminal(agent core.AgentKind, header string, lines []string, curso
 	const cols = 88
 	rows := max(len(lines)+4, 22)
 	cells := make([][]core.TerminalCell, rows)
-	headerFG := core.EncodeCellRGB(167, 170, 222)
-	greenFG := core.EncodeCellRGB(157, 191, 152)
-	clayFG := core.EncodeCellRGB(191, 146, 124)
-	mutedFG := core.EncodeCellRGB(145, 145, 156)
-
-	for r := 0; r < rows; r++ {
-		row := make([]core.TerminalCell, cols)
-		for c := 0; c < cols; c++ {
-			row[c] = core.TerminalCell{Rune: ' ', Width: 1}
-		}
+	for r := range cells {
+		line := ""
 		if r < len(lines) {
-			line := lines[r]
-			var fg uint32
-			bold := false
-			switch {
-			case r == 0 || r == 1 && strings.Contains(line, "Claude Code"):
-				fg = headerFG
-				bold = true
-			case strings.Contains(line, "PASS") || strings.HasPrefix(strings.TrimSpace(line), "✓") || strings.HasPrefix(strings.TrimSpace(line), "●"):
-				fg = greenFG
-			case strings.Contains(line, "❯") || strings.Contains(line, "Do you want"):
-				fg = clayFG
-				bold = true
-			case strings.HasPrefix(line, "─") || strings.HasPrefix(line, "╭") || strings.HasPrefix(line, "╰"):
-				fg = mutedFG
-			}
-			col := 0
-			for _, ch := range line {
-				if col >= cols {
-					break
-				}
-				row[col] = core.TerminalCell{Rune: ch, Width: 1, FG: fg, Bold: bold}
-				col++
-			}
+			line = lines[r]
 		}
-		cells[r] = row
+		cells[r] = demoTerminalRow(line, cols, r == 0 || r == 1 && strings.Contains(line, "Claude Code"))
 	}
 	return core.TerminalSnapshot{
 		Cols:      cols,
@@ -796,6 +783,45 @@ func makeDemoTerminal(agent core.AgentKind, header string, lines []string, curso
 		Lines:     append([]string(nil), lines...),
 		UpdatedAt: time.Now(),
 	}
+}
+
+func demoTerminalRow(line string, cols int, header bool) []core.TerminalCell {
+	var fg uint32
+	bold := false
+	switch trimmed := strings.TrimSpace(line); {
+	case header:
+		fg, bold = core.EncodeCellRGB(167, 170, 222), true
+	case strings.Contains(line, "PASS") || strings.HasPrefix(trimmed, "✓") || strings.HasPrefix(trimmed, "●"):
+		fg = core.EncodeCellRGB(157, 191, 152)
+	case strings.Contains(line, "❯") || strings.Contains(line, "Do you want"):
+		fg, bold = core.EncodeCellRGB(191, 146, 124), true
+	case strings.HasPrefix(line, "─") || strings.HasPrefix(line, "╭") || strings.HasPrefix(line, "╰"):
+		fg = core.EncodeCellRGB(145, 145, 156)
+	}
+	row := make([]core.TerminalCell, cols)
+	for c := range row {
+		row[c] = core.TerminalCell{Rune: ' ', Width: 1}
+	}
+	col := 0
+	for _, ch := range line {
+		if col >= cols {
+			break
+		}
+		row[col] = core.TerminalCell{Rune: ch, Width: 1, FG: fg, Bold: bold}
+		col++
+	}
+	return row
+}
+
+// scrollOff puts lines above the made-up screen of a conversation.
+func (d *DemoStore) scrollOff(id string, lines []string) {
+	snap := d.terminals[id]
+	rows := make([][]core.TerminalCell, len(lines))
+	for i, line := range lines {
+		rows[i] = demoTerminalRow(line, snap.Cols, false)
+	}
+	snap.Above = len(rows)
+	d.terminals[id], d.scrolledOff[id] = snap, rows
 }
 
 func (d *DemoStore) notify(ev core.SnapshotEvent) {
@@ -959,6 +985,22 @@ func (d *DemoStore) Terminal(sessionID string) core.TerminalSnapshot {
 	defer d.mu.RUnlock()
 	return d.terminals[sessionID]
 }
+
+// TerminalHistory returns made-up lines above a made-up screen.
+func (d *DemoStore) TerminalHistory(sessionID string, from, count int) [][]core.TerminalCell {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows := make([][]core.TerminalCell, count)
+	for i := range rows {
+		if at := from + i; at >= 0 && at < len(d.scrolledOff[sessionID]) {
+			rows[i] = d.scrolledOff[sessionID][at]
+		}
+	}
+	return rows
+}
+
+// TurnTerminalWheel does nothing: no made-up program takes the wheel.
+func (d *DemoStore) TurnTerminalWheel(string, int, int, int) error { return nil }
 
 func (d *DemoStore) SendMessage(_ context.Context, sessionID string, text string) error {
 	trimmed := strings.TrimSpace(text)

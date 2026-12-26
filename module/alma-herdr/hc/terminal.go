@@ -29,6 +29,7 @@ type Terminal struct {
 	cols, rows int
 	resizedAt  time.Time
 	painted    bool
+	anew       bool // the next output is all there is, from the first line on
 	link       *link
 }
 
@@ -108,7 +109,7 @@ func (t *Terminal) attach() (*link, error) {
 	t.mu.Lock()
 	params := map[string]any{
 		"terminal": t.address, "cols": t.cols, "rows": t.rows,
-		"display": display(t.colors), "resumed": !t.lead,
+		"display": display(t.colors), "resumed": !t.lead, "history": pty.HistoryLimit,
 	}
 	t.mu.Unlock()
 
@@ -131,7 +132,7 @@ func (t *Terminal) attach() (*link, error) {
 			t.cols, t.rows = out.Terminal.Cols, out.Terminal.Rows
 		}
 		t.Screen().Resize(t.cols, t.rows)
-		t.link = opened
+		t.link, t.anew = opened, true
 		t.mu.Unlock()
 		conn.addStream(out.Channel, opened.stream)
 		return nil
@@ -147,11 +148,15 @@ func (t *Terminal) attach() (*link, error) {
 }
 
 // print draws the program's output. The first bytes after an attach are the
-// screen as it is, beginning with a reset.
+// lines that scrolled off the screen and the screen as it is.
 func (t *Terminal) print(data []byte) {
 	t.mu.Lock()
-	t.painted = true
+	anew := t.anew
+	t.painted, t.anew = true, false
 	t.mu.Unlock()
+	if anew {
+		t.Screen().Reset()
+	}
 	_, _ = t.Screen().Write(data)
 	// herdr-core has answered the program's questions about the terminal.
 	t.Screen().TakeReplies()

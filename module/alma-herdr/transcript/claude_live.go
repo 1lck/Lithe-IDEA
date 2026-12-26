@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"alma-herdr/proc"
 )
 
 // ClaudeProcess is a running Claude Code process, as it registers itself in
@@ -38,7 +40,7 @@ func ClaudeProcesses(opts DiscoverOptions) map[string]ClaudeProcess {
 				continue
 			}
 			var p ClaudeProcess
-			if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || !processAlive(p.PID) {
+			if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || !proc.Alive(p.PID) {
 				continue
 			}
 			out[p.SessionID] = p

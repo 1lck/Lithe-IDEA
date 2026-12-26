@@ -112,14 +112,9 @@ type paneState struct {
 	failure         string    // why the draft was not sent
 	failedOn        string    // the dialog that is in its way
 	stopAt          time.Time // when the running turn was asked to stop
-	termHandlers    ui.Handlers
-	termBound       bool
+	term            termView
 	termSessionID   string
 	lastMessageSeen string
-	termCols        int
-	termRows        int
-	termPan         float32 // how far a terminal wider than its panel is scrolled
-	termPanned      bool    // by the user, so it does not follow the cursor
 }
 
 func newPaneState(sessionID string) *paneState {

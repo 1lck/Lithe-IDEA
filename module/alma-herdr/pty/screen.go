@@ -40,8 +40,8 @@ type Style struct {
 // Cell is one character cell in the VT100 screen grid.
 type Cell struct {
 	Rune         rune
-	Width        int  // 1 for normal, 2 for wide (CJK/emoji), 0 for trailing half of a wide cell
-	Continuation bool // true on the second cell of a double-width character
+	Width        uint8 // 1 for normal, 2 for wide (CJK/emoji), 0 for trailing half of a wide cell
+	Continuation bool  // true on the second cell of a double-width character
 	Style        Style
 }
 
@@ -55,6 +55,8 @@ type ScreenSnapshot struct {
 	CursorVisible bool
 	AltScreen     bool
 	Title         string
+	Above         int // lines kept that scrolled off the top
+	AboveFirst    int // the number of the first of them, see HistoryRows
 	Grid          [][]Cell
 	Lines         []string // plain text per row (trailing spaces trimmed)
 	ANSILines     []string // SGR-styled text per row (preserves dim/bold/colors)
@@ -85,34 +87,40 @@ func (s ScreenSnapshot) ToTerminalSnapshot() core.TerminalSnapshot {
 	for r, row := range s.Grid {
 		dst := make([]core.TerminalCell, len(row))
 		for c, cell := range row {
-			w := uint8(cell.Width)
-			if cell.Continuation {
-				w = 0
-			}
-			dst[c] = core.TerminalCell{
-				Rune:      cell.Rune,
-				Width:     w,
-				FG:        encodeTerminalColor(cell.Style.Fg),
-				BG:        encodeTerminalColor(cell.Style.Bg),
-				Bold:      cell.Style.Bold,
-				Dim:       cell.Style.Dim,
-				Italic:    cell.Style.Italic,
-				Underline: cell.Style.Underline,
-				Inverse:   cell.Style.Inverse,
-			}
+			dst[c] = cell.terminal()
 		}
 		cells[r] = dst
 	}
 	lines := append([]string(nil), s.Lines...)
 	return core.TerminalSnapshot{
-		Cols:      s.Cols,
-		Rows:      s.Rows,
-		CursorRow: s.CursorRow,
-		CursorCol: s.CursorCol,
-		Cells:     cells,
-		Lines:     lines,
-		ANSI:      s.ANSIText(),
-		UpdatedAt: time.Now(),
+		Cols:       s.Cols,
+		Rows:       s.Rows,
+		CursorRow:  s.CursorRow,
+		CursorCol:  s.CursorCol,
+		Above:      s.Above,
+		AboveFirst: s.AboveFirst,
+		Cells:      cells,
+		Lines:      lines,
+		ANSI:       s.ANSIText(),
+		UpdatedAt:  time.Now(),
+	}
+}
+
+func (c Cell) terminal() core.TerminalCell {
+	w := c.Width
+	if c.Continuation {
+		w = 0
+	}
+	return core.TerminalCell{
+		Rune:      c.Rune,
+		Width:     w,
+		FG:        encodeTerminalColor(c.Style.Fg),
+		BG:        encodeTerminalColor(c.Style.Bg),
+		Bold:      c.Style.Bold,
+		Dim:       c.Style.Dim,
+		Italic:    c.Style.Italic,
+		Underline: c.Style.Underline,
+		Inverse:   c.Style.Inverse,
 	}
 }
 
@@ -193,12 +201,17 @@ type Screen struct {
 	primary   screenBuf
 	alternate screenBuf
 	altActive bool
+	history   history
 
 	style         Style
 	cursorVisible bool
 	bracketed     bool
 	appCursor     bool
 	title         string
+
+	mouse           int  // the mode the program asked for the mouse with, 0 for none
+	mouseSGR        bool // it wants the reports that can name any cell
+	alternateScroll bool // the wheel presses arrow keys on the alternate screen
 
 	state   parseState
 	csiBuf  []byte
@@ -265,24 +278,29 @@ func (s *Screen) Resize(cols, rows int) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
+	for _, row := range s.primary.cells[:shrunkRows(s.primary, s.rows, rows)] {
+		s.history.add(renderANSIRow(row))
+	}
 	s.primary = resizeBuf(s.primary, s.cols, s.rows, cols, rows)
 	s.alternate = resizeBuf(s.alternate, s.cols, s.rows, cols, rows)
 	s.cols = cols
 	s.rows = rows
 }
 
+// shrunkRows is how many rows leave at the top when the screen gets less high:
+// the bottom ones are kept if the cursor is there.
+func shrunkRows(old screenBuf, oldRows, newRows int) int {
+	if oldRows <= newRows || old.curRow < newRows {
+		return 0
+	}
+	return min(old.curRow-newRows+1, oldRows-newRows)
+}
+
 func resizeBuf(old screenBuf, oldCols, oldRows, newCols, newRows int) screenBuf {
 	nb := newScreenBuf(newCols, newRows)
 	copyRows := min(oldRows, newRows)
 	copyCols := min(oldCols, newCols)
-	// When shrinking vertically, keep the bottom rows if cursor was near bottom.
-	srcStart := 0
-	if oldRows > newRows && old.curRow >= newRows {
-		srcStart = old.curRow - newRows + 1
-		if srcStart+newRows > oldRows {
-			srcStart = oldRows - newRows
-		}
-	}
+	srcStart := shrunkRows(old, oldRows, newRows)
 	for r := 0; r < copyRows; r++ {
 		copy(nb.cells[r][:copyCols], old.cells[srcStart+r][:copyCols])
 		// Do not leave a dangling wide character split at the new right edge.
@@ -311,6 +329,8 @@ func (s *Screen) resetLocked() {
 	s.primary = newScreenBuf(s.cols, s.rows)
 	s.alternate = newScreenBuf(s.cols, s.rows)
 	s.altActive = false
+	s.history.clear()
+	s.mouse, s.mouseSGR, s.alternateScroll = 0, false, false
 	s.style = Style{}
 	s.cursorVisible = true
 	s.bracketed = false
@@ -369,7 +389,13 @@ func (s *Screen) Snapshot() ScreenSnapshot {
 		lines[r] = renderPlainRow(row)
 		ansiLines[r] = renderANSIRow(row)
 	}
+	above := len(s.history.lines)
+	if s.altActive {
+		above = 0
+	}
 	return ScreenSnapshot{
+		Above:         above,
+		AboveFirst:    s.history.first,
 		Cols:          s.cols,
 		Rows:          s.rows,
 		CursorCol:     buf.curCol,
@@ -802,6 +828,15 @@ func (s *Screen) handlePrivateMode(mode int, enable bool) {
 	switch mode {
 	case 1:
 		s.appCursor = enable
+	case 9, 1000, 1002, 1003:
+		s.mouse = 0
+		if enable {
+			s.mouse = mode
+		}
+	case 1006:
+		s.mouseSGR = enable
+	case 1007:
+		s.alternateScroll = enable
 	case 25:
 		s.cursorVisible = enable
 	case 2004:
@@ -855,7 +890,7 @@ func (s *Screen) putRune(r rune) {
 		buf.cells[buf.curRow][buf.curCol+1] = Cell{Rune: ' ', Width: 1}
 	}
 
-	buf.cells[buf.curRow][buf.curCol] = Cell{Rune: r, Width: w, Style: s.style}
+	buf.cells[buf.curRow][buf.curCol] = Cell{Rune: r, Width: uint8(w), Style: s.style}
 	if w == 2 && buf.curCol+1 < s.cols {
 		buf.cells[buf.curRow][buf.curCol+1] = Cell{Rune: 0, Width: 0, Continuation: true, Style: s.style}
 	}
@@ -888,7 +923,13 @@ func (s *Screen) reverseIndex() {
 	}
 }
 
+// scrollUp moves the scroll region up by n lines, as output at its end does.
 func (s *Screen) scrollUp(n int) {
+	s.keepScrolled(n)
+	s.shiftUp(n)
+}
+
+func (s *Screen) shiftUp(n int) {
 	buf := s.active()
 	top, bot := buf.scrollTop, buf.scrollBottom
 	if n <= 0 || top > bot {
@@ -948,7 +989,7 @@ func (s *Screen) deleteLines(n int) {
 	}
 	oldTop := buf.scrollTop
 	buf.scrollTop = buf.curRow
-	s.scrollUp(n)
+	s.shiftUp(n)
 	buf.scrollTop = oldTop
 }
 
@@ -995,7 +1036,9 @@ func (s *Screen) eraseDisplay(mode int) {
 			buf.cells[r] = makeRow(s.cols)
 		}
 		s.eraseLine(1)
-	case 2, 3: // entire screen
+	case 3: // the lines above it
+		s.history.clear()
+	case 2: // entire screen
 		for r := 0; r < s.rows; r++ {
 			buf.cells[r] = makeRow(s.cols)
 		}

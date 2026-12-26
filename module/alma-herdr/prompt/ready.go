@@ -27,8 +27,8 @@ func ComposerReady(agent core.AgentKind, screen string) bool {
 	return agent == core.AgentOmp && ompComposerRow(lines)
 }
 
-// "GPT-6.3 Astra low · ~/Dev/demo"
-var reCodexFooter = regexp.MustCompile(`\S · [~/]\S*(\s|$)`)
+// "GPT-6.3 Astra low · ~/Dev/demo", on Windows "~\Dev\demo" or "D:\demo"
+var reCodexFooter = regexp.MustCompile(`\S · ([~/]|[A-Za-z]:\\)\S*(\s|$)`)
 
 // codexComposerRow finds Codex's input line where it is drawn as a shaded block,
 // without rules around it: a `›` row with the model and the folder below. In a

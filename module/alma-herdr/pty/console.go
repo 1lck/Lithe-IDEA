@@ -35,7 +35,20 @@ func (c *Console) Agent() core.AgentKind { return c.agent }
 func (c *Console) Screen() *Screen { return c.screen }
 
 // Snapshot returns an immutable core.TerminalSnapshot of the current VT100 grid.
-func (c *Console) Snapshot() core.TerminalSnapshot { return c.screen.Snapshot().ToTerminalSnapshot() }
+func (c *Console) Snapshot() core.TerminalSnapshot { return c.screen.terminal(c.agent) }
+
+// HistoryRows returns lines that scrolled off the screen, see Screen.
+func (c *Console) HistoryRows(from, count int) [][]core.TerminalCell {
+	return c.screen.HistoryRows(from, count)
+}
+
+// Wheel turns the wheel over a cell, see Screen.WheelInput.
+func (c *Console) Wheel(lines, col, row int) error {
+	if input := c.screen.WheelInput(c.agent, lines, col, row); input != nil {
+		return c.write(input)
+	}
+	return nil
+}
 
 // ScreenSnapshot returns the detailed VT100 ScreenSnapshot.
 func (c *Console) ScreenSnapshot() ScreenSnapshot { return c.screen.Snapshot() }
@@ -54,6 +67,9 @@ func (c *Console) SendText(text string) error {
 	}
 	return c.write(EncodePaste(text, c.screen.BracketedPaste()))
 }
+
+// Type sends text as if it were typed key by key.
+func (c *Console) Type(text string) error { return c.write([]byte(text)) }
 
 // SendKeys encodes each symbolic key name and types them in one go.
 func (c *Console) SendKeys(keys ...string) error {

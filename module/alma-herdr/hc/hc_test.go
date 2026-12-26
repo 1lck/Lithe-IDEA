@@ -5,6 +5,8 @@ package hc_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +94,78 @@ func TestProgramOutlivesTheClient(t *testing.T) {
 		if records, err := second.List(ctx, ours); err != nil || len(records) != 0 {
 			t.Fatalf("left behind: %+v, %v", records, err)
 		}
+	})
+}
+
+// above are the lines that scrolled off the screen of term.
+func above(term *hc.Terminal) (lines []string) {
+	snap := term.Snapshot()
+	for _, row := range term.HistoryRows(snap.AboveFirst, snap.Above) {
+		var line []rune
+		for _, cell := range row {
+			line = append(line, cell.Rune)
+		}
+		lines = append(lines, string(line))
+	}
+	return lines
+}
+
+func TestTheLinesAboveTheScreenAreFoundAgain(t *testing.T) {
+	const script = `i=0; while [ $i -lt 300 ]; do echo "line $i"; i=$((i+1)); done; echo the end; exec sleep 60`
+	check := func(t *testing.T, term *hc.Terminal, when string) {
+		t.Helper()
+		waitFor(t, "end "+when, func() bool { return strings.Contains(term.PlainText(), "the end") })
+		lines := above(term)
+		// herdr-core pushes one empty line up behind the ones it had by then.
+		if i := slices.Index(lines, ""); i >= 0 {
+			lines = slices.Delete(lines, i, i+1)
+		}
+		for i, line := range lines {
+			if line != fmt.Sprintf("line %d", i) {
+				t.Fatalf("%s: line %d is %q", when, i, line)
+			}
+		}
+		if len(lines) < 280 || len(lines) > 283 {
+			t.Fatalf("%s: %d lines above the screen", when, len(lines))
+		}
+	}
+	withCores(t, func(t *testing.T, dial hc.Dialer) {
+		ctx := context.Background()
+		first := hc.New(dial)
+		term, err := first.Run(ctx, core.AgentCodex, shell(script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, term, "at first")
+		first.Close()
+
+		second := hc.New(dial)
+		defer second.Close()
+		records, err := second.List(ctx, ours)
+		if err != nil || len(records) != 1 {
+			t.Fatalf("found %+v, %v", records, err)
+		}
+		again := second.Attach(ctx, core.AgentCodex, records[0], core.TerminalColors{}, 90, 20)
+		check(t, again, "attached again")
+		if err := again.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("connection lost", func(t *testing.T) {
+		small := hctest.New(t)
+		client := hc.New(small.Dial)
+		defer client.Close()
+		term, err := client.Run(context.Background(), core.AgentCodex, shell(script))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, term, "at first")
+		numbered := term.Snapshot().AboveFirst
+		small.SetDown(true)
+		waitFor(t, "error", func() bool { return errors.Is(term.SendKeys("x"), hc.ErrUnavailable) })
+		small.SetDown(false)
+		waitFor(t, "new paint", func() bool { return term.Snapshot().AboveFirst > numbered && term.Snapshot().Above > 0 })
+		check(t, term, "connected again")
 	})
 }
 
