@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"maps"
+	"runtime/cgo"
 	"slices"
 	"time"
 	"unsafe"
@@ -23,6 +24,7 @@ const (
 	procSeen        = C.PROC_SEEN
 	procPage        = C.PROC_PAGE
 	procUnsupported = C.PROC_UNSUPPORTED
+	procPageImage   = C.PROC_PAGE_IMAGE
 
 	procNodeSize = C.sizeof_ProcNode
 )
@@ -34,6 +36,7 @@ const (
 type processPage struct {
 	processInstance[pageInbox]
 	slot *capi.Instance
+	asks cgo.Handle // this page, for the slot's callbacks
 
 	widgets []byte // what Viva reported last, without what the user did
 	number  uint32 // of the last message the process accounts for in its pages
@@ -48,12 +51,20 @@ type pageInbox struct {
 	page, seen      uint32
 	calls, drawings *[]byte // nil if they are those of the last page
 	orders          []byte
+	images          []pageImage       // which the orders register
 	patches         []json.RawMessage // only a terminal's settings page has them
+}
+
+type pageImage struct {
+	number uint64
+	data   []byte
 }
 
 // pageReceiver reads the pages of one process.
 func pageReceiver() func(l *processLink[pageInbox], kind uint32, body []byte) error {
 	var page, picture uint32
+	var images []pageImage // since the last page
+	var imageBytes int
 	return func(l *processLink[pageInbox], kind uint32, body []byte) error {
 		m := wireReader{data: body}
 		switch kind {
@@ -74,6 +85,7 @@ func pageReceiver() func(l *processLink[pageInbox], kind uint32, body []byte) er
 				box.drawings = &drawings
 			}
 			page, picture = next, nextPicture
+			box.images, images, imageBytes = images, nil, 0
 			l.arrive(func(inbox *pageInbox) bool {
 				inbox.page, inbox.seen = next, seen
 				if box.calls != nil {
@@ -83,8 +95,16 @@ func pageReceiver() func(l *processLink[pageInbox], kind uint32, body []byte) er
 					inbox.drawings = box.drawings
 				}
 				inbox.orders = append(inbox.orders, orders...)
+				inbox.images = append(inbox.images, box.images...)
 				return true
 			})
+			return nil
+		case procPageImage:
+			image := pageImage{number: m.u64(), data: bytes.Clone(m.rest())}
+			images, imageBytes = append(images, image), imageBytes+len(image.data)
+			if m.bad || len(image.data) == 0 || imageBytes > C.PROC_MAX_NEW_IMAGES {
+				return errProcessMessage
+			}
 			return nil
 		case procUnsupported:
 			operation := m.u32()
@@ -109,6 +129,8 @@ func (p *processPage) mount() error {
 		return err
 	}
 	slot.Wake = p.wake
+	p.asks = cgo.NewHandle(p)
+	C.proc_page_asks(C.uintptr_t(slot.InstancePointer()), C.uintptr_t(p.asks))
 	p.slot, p.widgets, p.page, p.shown, p.held = slot, nil, 0, false, make(map[uint64]uint32)
 	return nil
 }
@@ -121,6 +143,7 @@ func (p *processPage) unmount() error {
 	err := p.slot.Close()
 	if err == nil {
 		p.slot = nil
+		p.asks.Delete()
 	}
 	return err
 }
@@ -153,9 +176,9 @@ func (p *processPage) draw(settle func() error) error {
 
 // tell passes on what happened on the page. The library gets a moment to show the effect
 // in the same frame, but only after the user or the window did something.
-func (p *processPage) tell(limit time.Duration, page uint32, sizes [4]uint32, news, widgets []byte) {
+func (p *processPage) tell(limit time.Duration, page uint32, sizes [4]uint32, news, widgets []byte) (processAnswer, bool) {
 	p.number++
-	p.link.ask(limit, false, procSeen, appendWords(nil, p.number, page, sizes[0], sizes[1], sizes[2], sizes[3]), news, widgets)
+	return p.link.ask(limit, false, procSeen, appendWords(nil, p.number, page, sizes[0], sizes[1], sizes[2], sizes[3]), news, widgets)
 }
 
 // news passes on what the last frame painted and what was typed, if any of it is new.
@@ -163,14 +186,35 @@ func (p *processPage) news() bool {
 	if p.link == nil {
 		return false
 	}
+	_, _, told := p.pass()
+	return told
+}
+
+func (p *processPage) pass() (answer processAnswer, answered, told bool) {
 	var sizes [4]uint32
 	var size C.size_t
 	news := C.proc_page_news(p.instance(), (*C.uint32_t)(&sizes[0]), &size)
 	if news == nil {
-		return false
+		return answer, false, false
 	}
-	p.tell(processInputWait, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
-	return true
+	answer, answered = p.tell(processInputWait, p.page, sizes, unsafe.Slice((*byte)(news), int(size)), nil)
+	return answer, answered, true
+}
+
+// litheProcessPageAsk is called by Viva's callbacks, on the UI thread, and may be so while
+// the page is drawn. What the library makes of the event is shown by the next drawing.
+//
+//export litheProcessPageAsk
+func litheProcessPageAsk(handle C.uintptr_t) C.int32_t {
+	p, ok := cgo.Handle(handle).Value().(*processPage)
+	if !ok || p.link == nil {
+		return 0
+	}
+	answer, answered, _ := p.pass()
+	if !answered {
+		return -1
+	}
+	return C.int32_t(answer.status)
 }
 
 // report passes on what Viva said about the controls, if any of it is new.
@@ -192,7 +236,8 @@ func (p *processPage) report() bool {
 		}
 		m.take(int(size + text))
 	}
-	if !changed && bytes.Equal(widgets, p.widgets) {
+	moved := bool(C.proc_page_moved(p.instance()))
+	if !changed && !moved && bytes.Equal(widgets, p.widgets) {
 		return false
 	}
 	p.widgets = widgets
@@ -237,6 +282,9 @@ func (p *processPage) show(box pageInbox) {
 	}
 	if box.drawings != nil {
 		C.proc_page_paint(p.instance(), wireBytes(*box.drawings), C.size_t(len(*box.drawings)))
+	}
+	for _, image := range box.images {
+		C.proc_page_image(p.instance(), C.uint64_t(image.number), wireBytes(image.data), C.size_t(len(image.data)))
 	}
 	if len(box.orders) != 0 {
 		C.proc_page_order(p.instance(), wireBytes(box.orders), C.size_t(len(box.orders)))
