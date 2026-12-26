@@ -1,8 +1,8 @@
 """Build, sign and publish the official plugins, and lock the published ones for a desktop release.
 
-The Official Plugins workflow runs plan, build, sign and publish. Publish appends the packages to the
-existing official-plugins-N release with the highest number. Nothing here creates a release.
-Desktop Release only runs lock.
+The Official Plugins workflow builds and signs new versions as they reach main. A maintainer then
+runs it by hand to publish them: that appends the packages to the existing official-plugins-N
+release with the highest number. Nothing here creates a release. Desktop Release only runs lock.
 """
 import base64
 import hashlib
@@ -18,6 +18,8 @@ import zipfile
 
 CATALOG = Path('module/official-plugins.json')
 LOCK = 'official-plugins.lock.json'
+WORKFLOW = 'official-plugins.yml'
+ARTIFACT = 'signed-official-plugins'
 MAX_ASSETS = 1000  # GitHub's limit for one release
 VOLUME = re.compile(r'official-plugins-([1-9]\d*)')
 RUNNERS = {'darwin-arm64': 'macos-15', 'darwin-amd64': 'macos-15-intel',
@@ -77,16 +79,37 @@ def volumes(releases):
     return published, counts
 
 
+def signed_run(modules):
+    """Return the newest run whose signed packages still match this checkout, or None to build again."""
+    runs = json.loads(gh('api', f'repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs'
+                                '?branch=main&status=success&per_page=50'))['workflow_runs']
+    for run in runs:
+        artifacts = json.loads(gh('api', f"repos/{{owner}}/{{repo}}/actions/runs/{run['id']}/artifacts"
+                                         f'?name={ARTIFACT}'))['artifacts']
+        if any(not a['expired'] for a in artifacts):
+            # Published packages are permanent, so never publish one older than its sources.
+            same = subprocess.run(['git', 'diff', '--quiet', run['head_sha'], 'HEAD', '--', str(CATALOG),
+                                   *(f'module/{m}' for m in modules), ':(exclude,glob)module/**/*.md'])
+            return run['id'] if same.returncode == 0 else None
+    return None
+
+
 def plan():
-    """List the packages to build: the ones not published yet."""
+    """List the unpublished packages. A manual run reuses the ones already built and signed."""
     published, _ = volumes(pages('releases'))
     todo = {k: v for k, v in inventory(json.loads(CATALOG.read_text())).items() if k not in published}
-    matrix = [dict(name=k, module=v['module'], target=v['target'], runner=RUNNERS[v['target']],
-                   arch='arm64' if v['target'].endswith('arm64') else 'x64') for k, v in todo.items()]
-    print('Build:', list(todo))
+    run = None
+    if todo and os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch':
+        run = signed_run(sorted({v['module'] for v in todo.values()}))
+    matrix = [] if run else [
+        dict(name=k, module=v['module'], target=v['target'], runner=RUNNERS[v['target']],
+             arch='arm64' if v['target'].endswith('arm64') else 'x64') for k, v in todo.items()]
+    print('Unpublished:', list(todo))
+    print(f'Using the packages signed in run {run}' if run else f'Building {len(matrix)} packages')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print('matrix=' + json.dumps(matrix), file=output)
         print('plan=' + json.dumps(todo), file=output)
+        print(f"run={run or ''}", file=output)
 
 
 def lock():
@@ -103,7 +126,7 @@ def lock():
     missing = [n for n in names if n not in published]
     if missing:
         raise SystemExit('These official plugins are not published yet:\n  ' + '\n  '.join(missing)
-                         + '\nRun the Official Plugins workflow on main, or finish its failed jobs.')
+                         + '\nRun the Official Plugins workflow on main to publish them.')
     result = {n: published[n] for n in names}
     for name, digest in result.items():
         if not re.fullmatch('[0-9a-f]{64}', digest) or pins.get(name, digest) != digest:

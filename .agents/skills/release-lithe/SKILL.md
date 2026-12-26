@@ -13,7 +13,7 @@ version or review a release does not authorize publication.
 | --- | --- | --- |
 | Stable desktop | [Desktop Release](../../../.github/workflows/desktop-release.yml) publishes `desktop-vMAJOR.MINOR.PATCH` with `--prerelease=false` | All sections below |
 | Rolling desktop preview | [Desktop AutoBuild](../../../.github/workflows/desktop-autobuild.yml) publishes `desktop-AutoBuild` with a timestamped package version | Check Viva before preparing a preview. The workflow derives the suffix automatically |
-| Bundled plugins | [Official Plugins](../../../.github/workflows/official-plugins.yml) publishes them into the existing `official-plugins-N` | Check the bundled plugins before a desktop release |
+| Bundled plugins | [Official Plugins](../../../.github/workflows/official-plugins.yml) publishes them into the existing `official-plugins-N` when the user runs it | Publish the bundled plugins before a desktop release |
 | Plugin | The plugin repository and Store rules | Choose the version number. Check the required host version and publication status |
 
 For a manual Desktop Release preflight, explicitly set `publish=false` and
@@ -42,22 +42,24 @@ matching new notes counts as unchanged platform behavior in the matrix gate.
 A historical notes correction keeps its published version. A standalone
 manifest change or a mixed change gets normal checks.
 
-## Check the bundled plugins before a desktop release
+## Publish the bundled plugins before a desktop release
 
 Desktop Release, including a preflight, only ships bundled plugins that are
 already published. It stops in its first job and lists the missing packages
 otherwise. [Official Plugins](../../../.github/workflows/official-plugins.yml)
-builds, signs and publishes every unpublished version registered on main. It
+builds and signs new versions when they reach main, but does not make them
+public. Running it by hand on main publishes every unpublished version: it
 appends the packages to the existing `official-plugins-N` release with the
-highest number.
+highest number, and builds first whatever is missing or outdated.
 
-1. Merging a new plugin version into main publishes it. Tell the user this in
-   the pull request that changes the version. A published package can never be
-   replaced, only followed by a higher version.
-2. Before tagging, compare the versions in
+1. Before tagging, compare the versions in
    [module/official-plugins.json](../../../module/official-plugins.json) at the
-   target commit with the published `official-plugins-N` releases. If any is
-   missing, wait for the workflow or rerun its failed jobs.
+   target commit with the published `official-plugins-N` releases.
+2. If any is missing, ask the user to run the workflow and wait until it
+   succeeds. Publishing is the user's step: do not start it without explicit
+   authorization. A published package can never be replaced, only followed by a
+   higher version.
+3. Then start Desktop Release. It bundles the published packages.
 
 Never create the next `official-plugins-N` release. The user decides when to
 switch, normally only when the current one nears GitHub's limit of 1000 files.
