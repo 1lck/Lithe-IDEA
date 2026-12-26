@@ -113,7 +113,7 @@ func (a *App) diffToolbar(p *project, t *diffTab) {
 		} else if t.note != "" {
 			ui.Text(t.note).FontSize(size).Color(a.colors.Warning).Ellipsis().Shrink(1)
 		}
-		if t.file != nil {
+		if t.file != nil && t.editedLayout == nil {
 			count := i18n.SharedFormat(lang, "git.diff.differences", map[string]string{"count": strconv.Itoa(n)})
 			ui.Text(count).FontSize(size).Color(a.colors.Subtle).Shrink(0)
 		}
@@ -391,7 +391,7 @@ func (a *App) drawDiffEditor(dc *ui.DrawContext, t *diffTab, e *diffEditor, befo
 // tab's layout, when the layout or the colors changed since it last did. Side by side the before
 // side shows no numbers: the gap shows them.
 func (a *App) decorateDiffEditor(t *diffTab, e *diffEditor, before bool) {
-	l, palette := t.layout, a.diffPalette()
+	l, palette := t.editorLayout(), a.diffPalette()
 	// Stepping changes one overlay. Rebuilding labels and converting every inline span
 	// to cells on the UI thread would make a step proportional to the whole file.
 	focus, _ := diffFocusHighlight(l, t.current, before, palette)
@@ -460,7 +460,7 @@ func diffFocusHighlight(l *diffLayout, current int, before bool, palette diffPal
 // checkbox at the top of them on the after side. A click on one of them, delivered in this
 // paint, toggles the block or asks to confirm its rollback.
 func (a *App) drawDiffGap(d *ui.DrawContext, p *project, t *diffTab) {
-	l, r, canvas := t.layout, d.Rect, d.Canvas
+	l, r, canvas := t.editorLayout(), d.Rect, d.Canvas
 	if l == nil || t.after == nil || r.Width <= 0 || r.Height <= 0 {
 		return
 	}
@@ -579,7 +579,7 @@ func (a *App) drawDiffBand(canvas *gfx.Canvas, r gfx.Rect, x0, x1, bt, bb, at, a
 // difference's block. A difference that replaces lines is two runs there, so its bar is two
 // colors rather than the blue of a change, which no line of the unified mode is tinted with.
 func (a *App) drawUnifiedGap(canvas *gfx.Canvas, r gfx.Rect, t *diffTab, after *editorview.View, palette diffPalette) {
-	l, bottom := t.layout, r.Y+r.Height
+	l, bottom := t.editorLayout(), r.Y+r.Height
 	marks := l.after.marks
 	firstMark := sort.Search(len(marks), func(i int) bool { return after.LineTop(marks[i].span.end) >= r.Y })
 	for _, m := range marks[firstMark:] {
@@ -587,7 +587,10 @@ func (a *App) drawUnifiedGap(canvas *gfx.Canvas, r gfx.Rect, t *diffTab, after *
 		if top > bottom {
 			break
 		}
-		if color, ok := palette.color(m.kind); ok && !m.boundary {
+		if color, ok := palette.color(m.kind); ok {
+			if m.boundary {
+				top = min(top, bottom-2)
+			}
 			canvas.Fill(gfx.Rect{X: r.X + r.Width - diffMarkWidth, Y: top, Width: diffMarkWidth, Height: max(end-top, 2)}, color)
 		}
 	}
@@ -651,7 +654,7 @@ func (a *App) drawDiffBlockControls(canvas *gfx.Canvas, t *diffTab, i int, f dif
 // the checkbox of the block of fragment part/2 and stages or unstages it, an odd one its
 // rollback and asks the user to confirm it.
 func (a *App) diffGapClicked(p *project, t *diffTab, part int) {
-	l := t.layout
+	l := t.editorLayout()
 	if l == nil || t.busy || part/2 >= len(l.fragments) {
 		return
 	}
@@ -667,11 +670,17 @@ func (a *App) diffGapClicked(p *project, t *diffTab, part int) {
 	}
 }
 
+// diffRulerRange keeps even a deletion after the last line visible.
+func diffRulerRange(span diffSpan, scale, height, minimum float32) (float32, float32) {
+	size := min(height, max(float32(span.end-span.start)*scale, minimum))
+	return min(float32(span.start)*scale, height-size), size
+}
+
 // drawDiffRuler paints, beside the editors, a mark for every difference where it is in the
 // whole after side, so the user sees where the differences are when the file is longer than the
 // view. A difference that only removed lines is a thin mark where they were.
 func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
-	r, l := d.Rect, t.layout
+	r, l := d.Rect, t.editorLayout()
 	if l == nil || l.after.lineCount() == 0 || r.Height <= 0 {
 		return
 	}
@@ -686,8 +695,7 @@ func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
 	palette := a.diffPalette()
 	mark := func(span diffSpan, kind diffKind) {
 		if color, ok := palette.color(kind); ok {
-			top := float32(span.start) * scale
-			height := max(float32(span.end-span.start)*scale, 2)
+			top, height := diffRulerRange(span, scale, r.Height, 2)
 			d.Canvas.Fill(gfx.Rect{X: r.X + 1, Y: r.Y + top, Width: r.Width - 2, Height: height}, d.Fade(color))
 		}
 	}
@@ -695,9 +703,7 @@ func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
 		// Unified, a difference is the runs of removed and added lines its lines are tinted
 		// by, and the ruler marks them the same.
 		for _, m := range l.after.marks {
-			if !m.boundary {
-				mark(m.span, m.kind)
-			}
+			mark(m.span, m.kind)
 		}
 	} else {
 		for _, f := range l.fragments {
@@ -708,8 +714,7 @@ func (a *App) drawDiffRuler(d *ui.DrawContext, t *diffTab) {
 	// the ruler so it stays distinct even among changes of the same kind.
 	if t.current >= 0 && t.current < len(l.fragments) {
 		span := l.fragments[t.current].after
-		height := min(r.Height, max(float32(span.end-span.start)*scale, 4))
-		top := min(float32(span.start)*scale, r.Height-height)
+		top, height := diffRulerRange(span, scale, r.Height, 4)
 		d.Canvas.Fill(gfx.Rect{X: r.X, Y: r.Y + top, Width: r.Width, Height: height}, d.Fade(a.colors.Accent))
 	}
 }
