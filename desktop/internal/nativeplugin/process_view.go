@@ -177,8 +177,19 @@ func (v *viewProcess) settle() error {
 		return nil
 	}
 	if v.canNotify {
-		for _, n := range v.notices.drain() {
-			v.link.ask(processInputWait, false, procNotify, appendWords(nil, uint32(len(n.topic))), []byte(n.topic), n.payload)
+		if notices := v.notices.drain(); len(notices) != 0 {
+			// A single message prevents the helper from drawing a partial batch.
+			size := 0
+			for _, n := range notices {
+				size += 8 + len(n.topic) + len(n.payload)
+			}
+			batch := make([]byte, 0, size)
+			for _, n := range notices {
+				batch = appendWords(batch, uint32(len(n.topic)), uint32(len(n.payload)))
+				batch = append(batch, n.topic...)
+				batch = append(batch, n.payload...)
+			}
+			v.link.ask(processInputWait, false, procNotify, batch)
 		}
 	}
 	box, err := v.arrived()

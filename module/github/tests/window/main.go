@@ -4,12 +4,14 @@ package main
 
 /*
 #include <stdlib.h>
+#include <mach-o/dyld.h>
 #include "lithe_core.h"
 */
 import "C"
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -29,6 +32,41 @@ import (
 )
 
 func init() { runtime.LockOSThread() }
+
+// The loader may stage a private copy under a different name. Compare bytes,
+// including newly mapped images, not just the spelling of the library path.
+func hostImages() map[string]bool {
+	images := map[string]bool{}
+	for i, count := C.uint32_t(0), C._dyld_image_count(); i < count; i++ {
+		images[C.GoString(C._dyld_get_image_name(i))] = true
+	}
+	return images
+}
+
+func verifyMapping(initial map[string]bool, digest string, expected bool) error {
+	loaded := false
+	for path := range hostImages() {
+		if initial[path] {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			// Frameworks in the system shared cache need not exist on disk.
+			if os.IsNotExist(err) && (strings.HasPrefix(path, "/System/") || strings.HasPrefix(path, "/usr/lib/")) {
+				continue
+			}
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) == digest {
+			loaded = true
+		}
+	}
+	if loaded != expected {
+		return fmt.Errorf("host mapped native module: got %t, want %t", loaded, expected)
+	}
+	fmt.Printf("macOS dyld: host mapped module=%t\n", loaded)
+	return nil
+}
 
 type object = map[string]any
 
@@ -243,7 +281,16 @@ func smoke(root, fixture string) (err error) {
 	// Wake runs after the bridge has queued the reply. The initial draw has
 	// no redraw request; only a subsequent frame can consume the completion.
 	o.Wake = func() { wake.Invalidate() }
-	s, err := panel.Open(context.Background(), o)
+	o.Execution.Mode = panel.InProcess
+	if os.Getenv("GITHUB_PANEL_ISOLATED") == "1" {
+		o.Execution.Mode = panel.Isolated
+		o.Execution.Executable, err = os.Executable()
+		if err != nil {
+			return err
+		}
+	}
+	initial := hostImages()
+	s, err := panel.OpenView(context.Background(), o)
 	if err != nil {
 		return err
 	}
@@ -260,7 +307,7 @@ func smoke(root, fixture string) (err error) {
 		}})
 		return err
 	})
-	err = errors.Join(err, viewErr, s.Close(), capi.LastError())
+	err = errors.Join(err, viewErr, verifyMapping(initial, o.SHA256, o.Execution.Mode == panel.InProcess), s.Close(), capi.LastError())
 	if frames != 0 {
 		select {
 		case callErr := <-worker:

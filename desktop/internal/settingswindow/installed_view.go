@@ -1299,6 +1299,14 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionWindowShow")
 	case "window.input":
 		return i18n.Shared(language, "desktop.marketplace.permissionWindowInput")
+	case "window.openSettings":
+		return i18n.Shared(language, "desktop.marketplace.permissionWindowOpenSettings")
+	case "workspace.openFolder":
+		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceOpenFolder")
+	case "workspace.requestTrust":
+		return i18n.Shared(language, "desktop.marketplace.permissionWorkspaceRequestTrust")
+	case "settings.watch":
+		return i18n.Shared(language, "desktop.marketplace.permissionSettingsWatch")
 	case "views.refresh":
 		return i18n.Shared(language, "desktop.marketplace.permissionViewsRefresh")
 	case "output.write":
