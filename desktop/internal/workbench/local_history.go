@@ -356,7 +356,7 @@ func (a *App) openLocalHistoryWithSelection(p *project, path, want string, sel l
 	gen := h.gen + 1
 	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
-	if !h.open || h.directory || h.path != path || h.selection != sel || !p.live(t, diffGen) {
+	if !h.open || h.directory || h.path != path || h.selection != sel {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
