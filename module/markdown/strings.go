@@ -40,7 +40,7 @@ func tr(lang i18n.Language, key string) string {
 	if !ok {
 		return key
 	}
-	if isChinese(lang) {
+	if lang == i18n.Chinese {
 		return pair.zh
 	}
 	return pair.en
@@ -52,9 +52,4 @@ func trFormat(lang i18n.Language, key string, args map[string]string) string {
 		text = strings.ReplaceAll(text, "{"+k+"}", v)
 	}
 	return text
-}
-
-func isChinese(lang i18n.Language) bool {
-	s := strings.ToLower(string(lang))
-	return strings.HasPrefix(s, "zh")
 }
