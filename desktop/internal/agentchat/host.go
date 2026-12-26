@@ -116,9 +116,9 @@ type Host interface {
 	OpenWorkingDiff(p *Project, root string, change core.GitChange, files []core.GitChange) bool
 	ShowDiff(p *Project, diff Diff) bool
 
-	// OpenSettings opens a page of the settings, and OpenPluginSettings the page of an
-	// installed plugin.
-	OpenSettings(page SettingsPage)
+	// OpenMarketplace opens the plugin marketplace, and OpenPluginSettings the settings page of
+	// an installed plugin.
+	OpenMarketplace()
 	OpenPluginSettings(pluginID string)
 	// OpenAIWindow opens the AI management window, at recovery when that is not nil.
 	OpenAIWindow(recovery *agents.CLIRecovery)
@@ -229,14 +229,6 @@ type Diff struct {
 	Files         []core.GitDiffFile
 	Target        int
 }
-
-// SettingsPage is a page of the settings a conversation leads to.
-type SettingsPage int
-
-const (
-	SettingsAgents SettingsPage = iota
-	SettingsMarketplace
-)
 
 // Project is a folder the window has open.
 type Project struct {

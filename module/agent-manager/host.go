@@ -458,13 +458,7 @@ func (w *workspace) ShowDiff(_ *agentchat.Project, diff agentchat.Diff) bool {
 	return true
 }
 
-func (w *workspace) OpenSettings(page agentchat.SettingsPage) {
-	target := "settings"
-	if page == agentchat.SettingsMarketplace {
-		target = "marketplace"
-	}
-	w.openSettings(target, "")
-}
+func (w *workspace) OpenMarketplace() { w.openSettings("marketplace", "") }
 
 func (w *workspace) OpenPluginSettings(id string) { w.openSettings("plugin", id) }
 

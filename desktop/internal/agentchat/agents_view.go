@@ -291,7 +291,7 @@ func (a *Chat) agentsEmpty() {
 		ui.Paragraph(i18n.Shared(lang, "desktop.agents.empty"), 4).FillWidth().TextCenter().Color(a.colors.Subtle)
 		ui.Key("marketplace")
 		if ui.Button(i18n.Shared(lang, "desktop.agents.openMarketplace")).Outline().Clicked() {
-			ui.After(func() { a.host.OpenSettings(SettingsMarketplace) })
+			ui.After(func() { a.host.OpenMarketplace() })
 		}
 	})
 }
