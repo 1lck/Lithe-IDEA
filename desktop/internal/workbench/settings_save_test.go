@@ -129,8 +129,8 @@ func TestSettingsCloseKeepsLatestPreferencesAcrossTabs(t *testing.T) {
 				wantScrollback = 6000
 				writerTab.setTerminalScrollback(wantScrollback)
 			}
-			if h.app.settings.TerminalScrollback == wantScrollback {
-				t.Fatal("the other tab must still hold the old preference")
+			if got := h.app.settings.TerminalScrollback; got != wantScrollback {
+				t.Fatalf("sibling tab lagged behind the edit during the blocked save: got %d, want %d", got, wantScrollback)
 			}
 
 			allowed := false

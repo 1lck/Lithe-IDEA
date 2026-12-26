@@ -9,6 +9,7 @@
 #include "process_local.h"
 
 #include <windows.h>
+#include <wchar.h>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 2
@@ -81,10 +82,41 @@ void proc_wait(int64_t ns) {
 void proc_wake(void) { SetEvent(woken); }
 bool proc_ui_thread(void) { return GetCurrentThreadId() == ui_thread; }
 
+/* Windows resolves imports against the child's own loaded modules before it
+ * searches the private directory. A resident name cannot be vouched for by
+ * the host's verification of a different file on disk. */
+static bool available_dll_names(const WCHAR *entry) {
+    const WCHAR *separator = wcsrchr(entry, L'\\');
+    if (!separator) return false;
+    size_t prefix = (size_t)(separator + 1 - entry);
+    static const WCHAR wildcard[] = L"*.dll";
+    WCHAR *pattern = malloc(prefix * sizeof *pattern + sizeof wildcard);
+    if (!pattern) return false;
+    memcpy(pattern, entry, prefix * sizeof *pattern);
+    memcpy(pattern + prefix, wildcard, sizeof wildcard);
+    WIN32_FIND_DATAW file;
+    HANDLE search = FindFirstFileW(pattern, &file);
+    free(pattern);
+    if (search == INVALID_HANDLE_VALUE) return false;
+    bool available = false;
+    for (;;) {
+        HMODULE module;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, file.cFileName, &module) ||
+            GetLastError() != ERROR_MOD_NOT_FOUND) break;
+        if (!FindNextFileW(search, &file)) {
+            available = GetLastError() == ERROR_NO_MORE_FILES;
+            break;
+        }
+    }
+    return FindClose(search) && available;
+}
+
 void *proc_load(const char *path) {
     WCHAR wide[32768];
     if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, sizeof wide / sizeof *wide)) return NULL;
-    return LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!available_dll_names(wide)) return NULL;
+    /* The private directory contains only the verified entry, declared dependencies and marker. */
+    return LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
 }
 
 void *proc_symbol(void *library, const char *name) { return (void *)(uintptr_t)GetProcAddress(library, name); }

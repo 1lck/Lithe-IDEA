@@ -31,15 +31,25 @@ func TestVisualSymbolIcons(t *testing.T) {
 			h.await("structure members", func() bool { return h.shows("submitOrder") && h.shows("OrderStatus") })
 			shot("structure")
 
-			uri, err := core.NewClient().PluginDocumentURI(context.Background(), filepath.Join(f.p.root, "A.java"), "auto")
+			path := filepath.Join(f.p.root, "A.java")
+			uri, err := core.NewClient().PluginDocumentURI(context.Background(), path, "auto")
 			if err != nil {
 				t.Fatal(err)
 			}
 			var items []core.WorkspaceSymbol
 			var order []int
+			// The class and its constructor have the same name and URI. Their
+			// source ranges distinguish the two declarations in real results.
 			for i, d := range append(declarations, declarations[2].Children...) {
-				items = append(items, core.WorkspaceSymbol{Name: d.Name, Kind: d.Kind, URI: uri})
+				items = append(items, core.WorkspaceSymbol{Name: d.Name, Kind: d.Kind, URI: uri, Range: &d.Range})
 				order = append(order, i)
+			}
+			resolved, err := h.app.resolveWorkspaceSymbols(t.Context(), f.p.root, items)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resolved) != len(items) {
+				t.Fatalf("resolved %d of %d distinct declarations", len(resolved), len(items))
 			}
 			h.app.openEverywhere(f.p)
 			defer h.app.closeEverywhere(f.p)
@@ -51,7 +61,7 @@ func TestVisualSymbolIcons(t *testing.T) {
 				h.app.everywhereView.scope = tab.scope
 				h.app.updateEverywhere(f.p, "Order", tab.scope)
 				s := &f.p.everywhereSymbols
-				s.ranked = everywhereRankedMatches(f.p, items, order)
+				s.ranked = everywhereRankedMatches(resolved, order)
 				h.app.everywhereSymbolsMerge(f.p)
 				h.settleChain()
 				h.await("three visible "+tab.name, func() bool {

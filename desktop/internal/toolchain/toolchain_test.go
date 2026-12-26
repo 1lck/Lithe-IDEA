@@ -806,17 +806,77 @@ func TestExecutableLayoutHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "sdk")
 	exe := filepath.Join(home, "bin", "tool")
 	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
-	got, ok := executableLayoutHome(exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux")
+	got, ok := executableLayoutHome(t.Context(), core.NewClient(), exe, layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux", nil)
 	if !ok || got != home {
 		t.Fatalf("executableLayoutHome(%q) = %q, %v; want %q, true", exe, got, ok, home)
 	}
-	if _, ok := executableLayoutHome(filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true); ok {
+	if _, ok := executableLayoutHome(t.Context(), core.NewClient(), filepath.Join(home, "other", "tool"), layouts, PlatformName(runtime.GOOS), true, nil); ok {
 		t.Fatal("unexpected layout match for non-matching path")
 	}
 	if runtime.GOOS != "windows" {
-		if _, ok := executableLayoutHome("/bin/tool", layouts, PlatformName(runtime.GOOS), true); ok {
+		if _, ok := executableLayoutHome(t.Context(), core.NewClient(), "/bin/tool", layouts, PlatformName(runtime.GOOS), true, nil); ok {
 			t.Fatal("unexpected layout match with empty home prefix")
 		}
+	}
+}
+
+func TestExecutableLayoutHomePreservesFilesystemRoots(t *testing.T) {
+	tests := []struct {
+		name       string
+		executable string
+		layout     string
+		home       string
+	}{
+		{name: "drive root native executable", executable: `D:\bin\tool.exe`, layout: "bin/tool.exe", home: `D:\`},
+		{name: "drive root batch shim", executable: `D:\tool.cmd`, layout: "tool.cmd", home: `D:\`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			home, ok := executableLayoutHome(t.Context(), core.NewClient(), test.executable, []core.ToolchainExecutableLayout{{Path: test.layout, Platforms: []string{"windows"}}}, "windows", false, nil)
+			if !ok || home != test.home {
+				t.Fatalf("home = %q, %v; want %q", home, ok, test.home)
+			}
+		})
+	}
+}
+
+func TestExecutableLayoutHomeEdgeInputs(t *testing.T) {
+	if home, ok, err := core.NewClient().ToolchainExecutableLayoutHome(t.Context(), "/sdk/bin/tool", nil, "linux", true); err != nil || ok || home != "" {
+		t.Fatalf("no layouts returned home=%q, ok=%v, err=%v", home, ok, err)
+	}
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool.exe", Platforms: []string{"windows"}}}
+	ctx := core.WithRemoteWorkspace(t.Context(), core.NewRemoteWorkspace("/cache/remote/abc", "/srv/repo", nil))
+	home, ok := executableLayoutHome(ctx, core.NewClient(), `\\server\share\bin\tool.exe`, layouts, "windows", false, nil)
+	if !ok || home != `\\server\share\` {
+		t.Fatalf("UNC root = %q, %v; want %q, true", home, ok, `\\server\share\`)
+	}
+	if _, ok := executableLayoutHome(t.Context(), core.NewClient(), `C:\sdk\..\sdk\bin\tool.exe`, layouts, "windows", false, nil); ok {
+		t.Fatal("a path that walks through .. must not name an installation root")
+	}
+}
+
+// failingLayoutKernel is a Core client whose installation-root reading always fails, as an older
+// pinned Core that has no toolchains.executableLayoutHome command does.
+type failingLayoutKernel struct {
+	*core.Client
+	err error
+}
+
+func (k failingLayoutKernel) ToolchainExecutableLayoutHome(context.Context, string, []core.ToolchainExecutableLayout, string, bool) (string, bool, error) {
+	return "", false, k.err
+}
+
+func TestExecutableLayoutHomeFailureRecordsAndDegrades(t *testing.T) {
+	layouts := []core.ToolchainExecutableLayout{{Path: "bin/tool", Platforms: []string{PlatformName(runtime.GOOS)}}}
+	var reported []error
+	home, ok := executableLayoutHome(t.Context(), failingLayoutKernel{core.NewClient(), errors.New("unsupported core command")},
+		filepath.Join(t.TempDir(), "sdk", "bin", "tool"), layouts, PlatformName(runtime.GOOS), runtime.GOOS == "linux",
+		func(err error) { reported = append(reported, err) })
+	if ok || home != "" {
+		t.Fatalf("failed reading = %q, %v; want no installation root", home, ok)
+	}
+	if len(reported) != 1 {
+		t.Fatalf("reported failures = %d, want 1", len(reported))
 	}
 }
 

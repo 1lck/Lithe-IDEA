@@ -96,9 +96,19 @@ func (k *fakeKernel) WaitBackendEvents(context.Context, string, int) ([]core.Bac
 	return batch, nil
 }
 
-func (k *fakeKernel) StopPluginBackend(context.Context, string) error { return k.stopErr }
+func (k *fakeKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	if k.stopErr != nil {
+		return core.PluginBackendStopReceipt{}, k.stopErr
+	}
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
 
-func (k *fakeKernel) DestroyPluginBackend(context.Context, string) error { return k.destroyErr }
+func (k *fakeKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	if k.destroyErr != nil {
+		return core.PluginBackendDestroyReceipt{}, k.destroyErr
+	}
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 
 func (k *fakeKernel) SetDetailedDiagnostics(context.Context, string, bool) error { return nil }
 

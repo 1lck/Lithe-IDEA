@@ -21,20 +21,42 @@ const contentOpenTimeout = 2 * time.Minute
 
 var _ pluginservice.VirtualDocumentHost = pluginWorkbench{}
 
-// The read belongs to the visible source caret. The token stays on the native
+// Physical and virtual navigation share ownership of the visible source caret. The token stays on the native
 // context; it is never part of the plugin protocol or a language-specific rule.
 type contentOpenKey struct{}
 type contentOpenRequest struct {
-	project                *project
-	source                 *document
-	revision, line, column int
-	rightSplit             bool
-	anchorGroup            string
-	cancel                 context.CancelFunc
+	project                   *project
+	source                    *document
+	sourceGroup, sourceMember string
+	revision, line, column    int
+	rightSplit                bool
+	anchorGroup               string
+	cancel                    context.CancelFunc
+}
+
+// A reference or a Diff may be opened without a selected source document.
+// Keep the original member in that case so another selection still cancels it.
+func newContentOpenRequest(p *project, rightSplit bool, anchor string) *contentOpenRequest {
+	r := &contentOpenRequest{project: p, rightSplit: rightSplit, anchorGroup: anchor, sourceGroup: p.docs.group}
+	r.source = p.selectedDocument(r.sourceGroup)
+	if r.source != nil {
+		r.line, r.column = r.source.view.CaretUTF16()
+		r.revision = r.source.view.Revision()
+	} else if group := p.terms.bench.Group(r.sourceGroup); group != nil {
+		r.sourceMember = group.Selected
+	}
+	return r
 }
 
 func (r *contentOpenRequest) current(a *App) bool {
-	if r.project != a.project || r.source == nil || r.project.docs.find(r.source.id) != r.source || r.project.selectedDocument(r.project.docs.group) != r.source {
+	if r.project != a.project || r.project.ctx.Err() != nil || r.project.docs.group != r.sourceGroup {
+		return false
+	}
+	if r.source == nil {
+		group := r.project.terms.bench.Group(r.sourceGroup)
+		return group == nil && r.sourceMember == "" || group != nil && group.Selected == r.sourceMember
+	}
+	if r.project.docs.find(r.source.id) != r.source || r.project.selectedDocument(r.sourceGroup) != r.source {
 		return false
 	}
 	line, column := r.source.view.CaretUTF16()
@@ -76,16 +98,12 @@ func (a *App) openContentTargetWith(p *project, uri string, line, column int, ri
 		d.view.GoToNavigation(line, column, false)
 		return
 	}
-	source := p.selectedDocument(p.docs.group)
-	if source == nil {
+	request := newContentOpenRequest(p, rightSplit, anchor)
+	if request.source == nil {
 		return
 	}
 	readContext, cancel := context.WithCancel(context.Background())
-	row, col := source.view.CaretUTF16()
-	request := &contentOpenRequest{
-		project: p, source: source, revision: source.view.Revision(), line: row, column: col,
-		rightSplit: rightSplit, anchorGroup: anchor, cancel: cancel,
-	}
+	request.cancel = cancel
 	a.contentOpen = request
 	readContext = context.WithValue(readContext, contentOpenKey{}, request)
 	a.background(p, contentOpenTimeout, func(ctx context.Context) func(*App) {

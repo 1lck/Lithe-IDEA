@@ -109,3 +109,46 @@ func TestVisualLogMenuUpdateBranchState(t *testing.T) {
 		})
 	}
 }
+
+// TestVisualGitCurrentBranchConfirmation captures a real strategy prompt and
+// the warning shown if the remote advances before the user confirms it.
+func TestVisualGitCurrentBranchConfirmation(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range visualDialogLooks {
+		t.Run(look.theme+"-"+look.language, func(t *testing.T) {
+			dir, other := syncRepositories(t)
+			publishCommit(t, other, "remote.txt")
+			commitFile(t, dir, "mine.txt", "mine")
+			h, session := newVisualDialogHarness(t, gitKernel{core.NewClient()}, look)
+			h.app.delays = logDelays{}
+			p := h.openLog(t, dir)
+			capture := func(name string) {
+				t.Helper()
+				h.redraw()
+				h.settle()
+				if err := session.Screenshot(filepath.Join(out, "current-update-"+name+"-"+look.theme+".png")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.updateLogBranch(p)
+			if p.log.sync.dialog != syncDialogDiverged {
+				t.Fatalf("expected a strategy question, got %v", p.log.sync.dialog)
+			}
+			capture("diverged")
+
+			publishCommit(t, other, "another.txt")
+			h.app.resolveDiverged(p, core.GitPullRebase)
+			notice := i18n.SharedFormat(h.app.language(), "desktop.sync.stateChanged", map[string]string{"name": "main"})
+			h.await("stale confirmation warning", func() bool {
+				return !p.log.sync.active() && h.app.notice == notice
+			})
+			capture("changed")
+		})
+	}
+}

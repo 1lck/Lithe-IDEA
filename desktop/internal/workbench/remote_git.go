@@ -13,8 +13,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/remoteplaceholder"
 )
 
-// A trusted remote workspace runs Git on its host: Core runs every git.* request of the project
-// there (core.RemoteWorkspace), so the status, the commit, the diffs, the log, the blame, stashes
+// A trusted remote workspace runs Git on its host. Core sends repository requests there
+// (core.RemoteWorkspace), so the status, the commit, the diffs, the log, the blame, stashes
 // and shelves read and change the host's repository, and the paths Core answers name the
 // workspace's placeholder (remoteplaceholder). What the window itself reads or writes of the
 // repository goes to the host too: the blamed file's text and the info/exclude a file is excluded
@@ -43,8 +43,8 @@ type remoteGitWatch struct {
 	// mu guards what the request's goroutine hands the window thread until it drains it.
 	mu sync.Mutex
 	// started, lost and limited are the start, a batch the host lost changes of, and the host's
-	// running out of watches; watching is set once the watch started. paths are the placeholder
-	// paths changed since the last drain.
+	// running out of watches; watching is set once the watch started. paths are the original
+	// POSIX names sent by the host since the last drain.
 	started, lost, limited, watching bool
 	paths                            []string
 	woken                            bool
@@ -106,21 +106,19 @@ func (a *App) startRemoteGitWatch(p *project, dir, host string) {
 	ctx, cancel := context.WithCancel(p.ctx)
 	w := &remoteGitWatch{dir: dir, session: r.session, cancel: cancel}
 	p.observe.remote[dir] = w
-	kernel, localRoot, remoteRoot := a.kernel, r.binding.LocalRoot(), r.binding.RemoteRoot()
+	kernel := a.kernel
 	events := core.RemoteWatchEvents{
 		Started: func() { w.record(a, p, func(w *remoteGitWatch) { w.started = true }) },
 		Changed: func(changes []core.RemoteWatchChange, overflow bool) {
 			w.record(a, p, func(w *remoteGitWatch) {
 				w.lost = w.lost || overflow || len(w.paths)+len(changes) > gitObserveMaxPaths
 				if w.lost {
-					// The status is read again whole, which covers these changes too.
+					// A full refresh also covers repository and ignore rule changes.
 					w.paths = nil
 					return
 				}
 				for _, change := range changes {
-					if local, ok := remoteplaceholder.LocalPath(localRoot, remoteRoot, change.Path); ok {
-						w.paths = append(w.paths, local)
-					}
+					w.paths = append(w.paths, change.Path)
 				}
 			})
 		},
@@ -132,6 +130,30 @@ func (a *App) startRemoteGitWatch(p *project, dir, host string) {
 		err := kernel.RemoteRunWatch(ctx, w.session, host, nil, events)
 		a.post(func(a *App) { a.remoteGitWatchEnded(p, w, err) })
 	}()
+}
+
+// remoteGitMetadataPaths prepares the two different requests for a remote watch.
+// The payload-only effects command compares host paths, including the two directories.
+// The session-bound changes command takes native placeholders for the same events.
+// Reject a whole batch if mapping even one name would lose a possible change.
+func remoteGitMetadataPaths(binding *core.RemoteWorkspace, watched *core.GitMetadataEffectsContext, paths []string) ([]string, error) {
+	localRoot, remoteRoot := binding.LocalRoot(), binding.RemoteRoot()
+	var ok bool
+	if watched.GitDirectory, ok = remoteplaceholder.HostPath(localRoot, remoteRoot, watched.GitDirectory); !ok {
+		return nil, errRemoteOutsideFolder
+	}
+	if watched.GitCommonDirectory != "" {
+		if watched.GitCommonDirectory, ok = remoteplaceholder.HostPath(localRoot, remoteRoot, watched.GitCommonDirectory); !ok {
+			return nil, errRemoteOutsideFolder
+		}
+	}
+	local := make([]string, len(paths))
+	for i, host := range paths {
+		if local[i], ok = remoteplaceholder.LocalPath(localRoot, remoteRoot, host); !ok {
+			return nil, errWatchEventsLost
+		}
+	}
+	return local, nil
 }
 
 // stopRemoteGitWatches stops p's host watches of its Git metadata.
@@ -165,6 +187,10 @@ func (a *App) drainRemoteGitWatch(p *project, w *remoteGitWatch) {
 	}
 	for _, path := range paths {
 		a.addGitPath(p, path)
+	}
+	if lost || (p.observe.full && len(p.observe.paths) != 0) {
+		// A full status read skips classification of all pending paths.
+		p.observe.nestedResync = true
 	}
 	a.scheduleGitObservation(p)
 }

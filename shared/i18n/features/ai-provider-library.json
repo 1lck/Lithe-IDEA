@@ -12,11 +12,6 @@
       "platforms": ["desktop"]
     },
     {
-      "id": "desktop.agents.settings.providerKeyStorageLabel",
-      "description": "Row label for the provider key storage mode selector",
-      "platforms": ["desktop"]
-    },
-    {
       "id": "desktop.agents.settings.providerKeyStorageFile",
       "description": "Option label for storing AI provider keys in Lithe's owner-only local file",
       "platforms": ["desktop"]
@@ -24,6 +19,11 @@
     {
       "id": "desktop.agents.settings.providerKeyStorageKeychain",
       "description": "Option label for storing AI provider keys in the operating system keychain",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageMoving",
+      "description": "Shown while the provider keys are being moved to the chosen storage",
       "platforms": ["desktop"]
     },
     {
@@ -807,11 +807,11 @@
   ],
   "locales": {
     "en-US": {
-      "desktop.agents.settings.providerKeyStorageTitle": "AI provider key storage",
+      "desktop.agents.settings.providerKeyStorageTitle": "Provider keys",
       "desktop.agents.settings.providerKeyStorageHelp": "Choose where Lithe stores API keys for global AI providers. The local file is owner-only in Lithe's application data directory; System keychain uses macOS Keychain, Windows Credential Manager or Linux Secret Service. Switching automatically moves existing keys before removing the old copies.",
-      "desktop.agents.settings.providerKeyStorageLabel": "Storage location",
-      "desktop.agents.settings.providerKeyStorageFile": "Lithe local file (owner-only)",
+      "desktop.agents.settings.providerKeyStorageFile": "Local file (default)",
       "desktop.agents.settings.providerKeyStorageKeychain": "System keychain",
+      "desktop.agents.settings.providerKeyStorageMoving": "Moving the keys. Open this page again in a moment to see the result.",
       "desktop.aiWindow.globalProviders.intro": "Configure reusable custom AI providers once with endpoints, keys and models. Which model an agent uses is chosen separately on the Agents page.",
       "desktop.aiWindow.globalProviders.empty": "No custom providers yet",
       "desktop.aiWindow.globalProviders.emptyText": "Add a custom provider with your endpoint and API key, or import existing providers from installed agents.",
@@ -966,11 +966,11 @@
       "desktop.aiWindow.models.tableContext": "Context"
     },
     "zh-CN": {
-      "desktop.agents.settings.providerKeyStorageTitle": "AI 供应商密钥存储",
+      "desktop.agents.settings.providerKeyStorageTitle": "供应商密钥",
       "desktop.agents.settings.providerKeyStorageHelp": "选择 Lithe 保存全局 AI 供应商 API 密钥的位置。本地保存将密钥写入应用数据目录的仅所有者可读文件；系统钥匙串使用 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service。切换时会自动将已有密钥迁移到新位置后再删除旧副本。",
-      "desktop.agents.settings.providerKeyStorageLabel": "存储位置",
-      "desktop.agents.settings.providerKeyStorageFile": "Lithe 本地保存（仅所有者可读）",
+      "desktop.agents.settings.providerKeyStorageFile": "本地文件（默认）",
       "desktop.agents.settings.providerKeyStorageKeychain": "系统钥匙串",
+      "desktop.agents.settings.providerKeyStorageMoving": "正在移动密钥，稍后重新打开本页查看结果。",
       "desktop.aiWindow.globalProviders.intro": "在此统一维护可复用的自定义 AI 供应商、端点、密钥与模型。各 Agent 使用哪个模型可在 Agent 页单独选择。",
       "desktop.aiWindow.globalProviders.empty": "还没有自定义供应商",
       "desktop.aiWindow.globalProviders.emptyText": "点击下方添加自定义供应商，或从已安装的 Agent 配置中导入已有供应商。",

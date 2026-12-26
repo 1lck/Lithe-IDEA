@@ -99,3 +99,33 @@ func TestProcessTerminationStopTimeEnterShowsStoredValue(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessTerminationStopTimeFollowsPublicationWhileFocused(t *testing.T) {
+	var changes []ProcessTermination
+	ctrl := NewController(Options{
+		SetProcessTermination: func(value ProcessTermination) { changes = append(changes, value) },
+		StopTime:              func() (StopTime, bool) { return StopTime{Default: 5, Min: 1, Max: 30}, true },
+	})
+	w := newWindow(ctrl, Values{})
+	ctrl.current = w
+	w.sess.page = pageProcessTermination
+	d := openWindow(t, w)
+	label := i18n.Shared(i18n.English, "native.timeToExit")
+	d.clickHit(d.hit(label))
+	if d.driver.Snapshot().Focused != stopTimeFieldID || w.stopTimeField.Text() != "5" {
+		t.Fatal("expected the untouched default field to have focus")
+	}
+	ctrl.ValuesChanged(Values{ProcessTermination: ProcessTermination{GracefulStopSeconds: new(uint32(9))}})
+	d.pump()
+	if d.driver.Snapshot().Focused != stopTimeFieldID || w.stopTimeEditing || w.stopTimeField.Text() != "9" {
+		t.Errorf("published time while focused: field = %q editing = %v", w.stopTimeField.Text(), w.stopTimeEditing)
+	}
+	d.key(gfx.KeyTab)
+	d.pump()
+	if d.driver.Snapshot().Focused == stopTimeFieldID {
+		t.Fatal("field did not lose focus")
+	}
+	if got := w.sess.values.ProcessTermination.GracefulStopSeconds; got == nil || *got != 9 || len(changes) != 0 {
+		t.Fatalf("blur overwrote the published time: seconds = %v, local writes = %v", got, changes)
+	}
+}

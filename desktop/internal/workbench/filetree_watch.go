@@ -298,6 +298,7 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			if !a.refreshGitIndexing(p) {
 				a.observeWorkspaceStructureChanges(p, nil, true)
 			}
+			a.observeVcsWorkspaceChanges(p, nil, true)
 		} else if len(changes.Names) > 0 {
 			rels := make([]string, len(changes.Names))
 			for i, name := range changes.Names {
@@ -309,6 +310,7 @@ func (a *App) drainTreeWatch(p *project, path string, slot *documentWatch) {
 			}
 			a.refreshIndexingForChangedFiles(p, rels)
 			a.observeWorkspaceStructureChanges(p, rels, false)
+			a.observeVcsWorkspaceChanges(p, rels, false)
 			if p.lspWatch.watchAttached && !p.lspWatch.watchReady {
 				a.enqueueLSPWorkspaceWatchPaths(p, rels)
 			}

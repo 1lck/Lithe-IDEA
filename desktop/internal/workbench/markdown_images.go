@@ -54,37 +54,21 @@ func (a *App) markdownRemoteImagesAllowed() bool {
 // workbench tab, cancelling in-flight loads and dropping remote bitmaps or reopening web pages
 // with the new policy at once.
 func (a *App) setDisableMarkdownRemoteImages(disabled bool) {
-	tabs := a.openTabs()
-	foundSelf := false
-	for _, tab := range tabs {
-		if tab == a {
-			foundSelf = true
-			break
-		}
-	}
-	if !foundSelf {
-		tabs = append(tabs, a)
-	}
-	changed := false
-	for _, tab := range tabs {
-		if tab.settings.DisableMarkdownRemoteImages != disabled {
-			changed = true
-			break
-		}
-	}
-	if !changed {
+	if a.settings.DisableMarkdownRemoteImages == disabled {
 		return
 	}
-	allow := !disabled
-	for _, tab := range tabs {
-		tab.settings.DisableMarkdownRemoteImages = disabled
-		if tab.previews.remote != nil {
-			tab.previews.remote.SetEnabled(allow)
-		}
-		tab.refreshMarkdownRemoteImages(allow)
-		tab.invalidator.Invalidate()
-	}
+	a.settings.DisableMarkdownRemoteImages = disabled
+	a.applyMarkdownRemoteImages()
 	a.saveSettings()
+	a.invalidator.Invalidate()
+}
+
+func (a *App) applyMarkdownRemoteImages() {
+	allow := a.markdownRemoteImagesAllowed()
+	if a.previews.remote != nil {
+		a.previews.remote.SetEnabled(allow)
+	}
+	a.refreshMarkdownRemoteImages(allow)
 }
 
 // refreshMarkdownRemoteImages drops remote/in-flight native image entries and closes open

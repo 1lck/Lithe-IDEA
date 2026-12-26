@@ -317,7 +317,7 @@
 | `git-workspace-commit-retry` | 失败后只重试未完成的提交或推送步骤 | 必须迁移 | 实现/实现 | 部分 | commit.go `retryCommit`：提交失败后可重试剩余步骤，先显示复核；多仓库批量提交的重试只带失败那次计划过的仓库，由 Core 绑定（见 `git-workspace-staged-commit`） |
 | `git-workspace-staged-commit` | 按文件所属仓库批量提交及推送，保留每仓库结果 | 必须迁移 | 实现/实现 | 部分 | core/gitcommit.go、commit_nested.go：提交窗口把 Core 发现的仓库列表随请求交回，由 Core 绑定嵌套仓库，文件夹本身不是 Git 仓库时只提交嵌套仓库，每仓库保留结果；推送与中途停止待实机验证 |
 | `git-worktrees` | Worktree 管理 | 必须迁移 | 实现/实现 | 部分 | gitworktree.go、gitworktree_view.go、core/gitworktree.go；在新窗口打开、悬停信息、设置页未做 |
-| `vcs-subversion-and-plugin-providers` | 统一 VCS 模型与插件 VCS Provider | 插件提供 | 部分/缺 | 部分 | C06 扩展点：vcsProviders；vcs.go、vcs_view.go、core/vcs.go：每个 Provider 一个工具窗口，状态、提交、回滚、更新、标记解决、清理、历史、只读 Diff；Annotate、单文件历史、gutter、元数据监听、fileOperations、项目树状态未做 |
+| `vcs-subversion-and-plugin-providers` | 统一 VCS 模型与插件 VCS Provider | 插件提供 | 部分/缺 | 部分 | C06 扩展点：vcsProviders；vcs.go、vcs_view.go、core/vcs.go：每个 Provider 一个工具窗口，状态、提交、回滚、更新、标记解决、清理、历史、只读 Diff；Annotate、单文件历史、gutter、元数据监听、fileOperations、项目树状态与本地变更列表已接入，提供者认证提示和历史条目差异尚未接入 |
 
 ### 界面（3）
 
@@ -468,7 +468,7 @@ MCP 管理随 Agent 对话失去消费者后，本轮整块删除，后续重新
 
 ## 放弃：Agent 对话（38 项，2026-11-12 用户决定）
 
-> 下文记录旧实现退出时的取舍。后续版本已经提供[原生会话](../shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](../shared/platform-feature-matrix/features/agent-management-window.json)。
+> 下文记录旧实现退出时的取舍。后续版本曾提供[原生会话](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/shared/platform-feature-matrix/features/agent-native-sessions.json)和[AI 管理窗口](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/shared/platform-feature-matrix/features/agent-management-window.json)。现在这两个入口由 [Agent Manager 模块](../module/agent-manager/README.md)提供。
 
 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手面板、会话与历史、卡片、Agent 安装与管理、自定义 Agent，以及 AI 设置下的 Agents、Instructions、Skills、Hooks、MCP 配置页。保留 AI 生成提交信息（`ai-commit-generation`）、编辑器内联 AI 编辑（`ai-inline-edit`）和 IDE 连接（`ide-mcp-connection`），它们读取用户 Codex/Claude 配置的服务商发现先移到 `desktop/internal/workbench`，2026-11-14 起与 Core AI 命令封装、HTTP 请求和生成流程一起放在独立的 Go 包 `desktop/internal/ai`。Rust Core 中的 Agent 代码与 `shared/fixtures/agent`、`shared/fixtures/mcp` 契约当时暂留，随后 Agent 代码由 Lithe-core-rust#18 删除，MCP 契约由 #19 删除；本仓库的 `shared/fixtures/agent` 与 `shared/contracts/agent-turn-policy.json` 在 #1853 删除整个 `shared/contracts`、`shared/fixtures` 副本时一并删除。
 

@@ -652,37 +652,6 @@ func (m *Model) revealSession(path string) {
 	})
 }
 
-// openSessionSettings opens the settings page where the user allows reading an agent's sessions.
-func (m *Model) openSessionSettings() {
-	if m.opts.OpenSessionSettings == nil {
-		return
-	}
-	m.opts.OpenSessionSettings()
-	m.record("aiWindow.sessions.openSettings")
-}
-
-// consentAgents are the agents of the catalog whose plugins declare they can read sessions that the
-// user has not allowed to yet, within the agent shown. They are why a list may lack sessions.
-func (m *Model) consentAgents() []Agent {
-	var waiting []Agent
-	for _, agent := range m.agents() {
-		if agent.ReadsSessions && !agent.MayReadSessions && (m.sessions.agent == "" || m.sessions.agent == agent.Key) {
-			waiting = append(waiting, agent)
-		}
-	}
-	return waiting
-}
-
-// readable says the agents shown include one whose sessions the user allowed to read.
-func (m *Model) readable() bool {
-	for _, agent := range m.agents() {
-		if agent.MayReadSessions && (m.sessions.agent == "" || m.sessions.agent == agent.Key) {
-			return true
-		}
-	}
-	return false
-}
-
 // folders are the folders of a list, latest first: the groups Core counted and the folders of
 // sessions the list read that the groups leave out, as they do when Core cut them short. A
 // folder's title is the title of its latest session the list read.

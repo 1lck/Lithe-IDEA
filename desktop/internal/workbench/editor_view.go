@@ -180,7 +180,7 @@ func (a *App) softWrapSwitch() {
 	} else {
 		button = button.Hover(ui.Look{}.Background(a.colors.Hover))
 	}
-	button.Children(func() {
+	button.Tooltip(a.text.Editor.SoftWrap).Children(func() {
 		ui.Icon(icons.WrapText).Size(shellIconSize, shellIconSize).Color(icon).
 			StateFrom(button).Hover(ui.Look{}.Color(a.colors.Text))
 	})

@@ -173,17 +173,28 @@ type gatedAutoFetchKernel struct {
 	cancelledRoots []string
 	fetchedRoots   []string
 	fetchCount     atomic.Int32
-	statusCount    atomic.Int32
-	fetchErr       error
+	lastFetchOp    string
+	statusReads    map[string][]string
+}
+
+// A root-status publication or rediscovery can read the same repositories
+// while a fetch is pending. Attribute reads to the operation that requested them.
+func (k *gatedAutoFetchKernel) recordStatus(ctx context.Context, root string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.statusReads != nil {
+		id := core.OriginOf(ctx).Operation
+		k.statusReads[id] = append(k.statusReads[id], filepath.Clean(root))
+	}
 }
 
 func (k *gatedAutoFetchKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	k.statusCount.Add(1)
+	k.recordStatus(ctx, root)
 	return k.gitKernel.GitStatus(ctx, root)
 }
 
 func (k *gatedAutoFetchKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
-	k.statusCount.Add(1)
+	k.recordStatus(ctx, root)
 	return k.gitKernel.GitStatusWithIgnored(ctx, root)
 }
 
@@ -197,11 +208,9 @@ func (k *gatedAutoFetchKernel) GitFetch(ctx context.Context, root string, _ *cor
 		gate = k.fetchGates[0]
 		k.fetchGates = k.fetchGates[1:]
 	}
-	err := k.fetchErr
-	if rootErr, ok := k.errByRoot[filepath.Clean(root)]; ok {
-		err = rootErr
-	}
+	err := k.errByRoot[filepath.Clean(root)]
 	ignoreCancel := k.ignoreCancel[filepath.Clean(root)]
+	k.lastFetchOp = core.OriginOf(ctx).Operation
 	k.fetchedRoots = append(k.fetchedRoots, filepath.Clean(root))
 	k.mu.Unlock()
 	if gate != nil {
@@ -293,27 +302,66 @@ func TestAutoFetchTabsSyncCancelAndAuthFailureReload(t *testing.T) {
 		}
 	})
 
-	t.Run("AuthFailureOnFirstRepoSkipsStatusReload", func(t *testing.T) {
-		parent := newWorkspaceFolder(t, "alpha", "beta")
-		k := &gatedAutoFetchKernel{
-			gitKernel: gitKernel{Client: core.NewClient()},
-			fetchErr:  &core.Error{Code: core.CodeGitAuthenticationFailed, Message: "auth failed"},
-		}
-		h := newHarness(t, k)
-		p := h.openWorkspaceFolder(parent)
-		h.settle()
-		beforeStatus := k.statusCount.Load()
+	for _, tc := range []struct {
+		name       string
+		failAt     int
+		wantReload bool
+	}{
+		{"AuthFailureOnFirstRepoSkipsStatusReload", 1, false},
+		{"AuthFailureAfterSuccessReloadsStatus", 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := newWorkspaceFolder(t, "alpha", "beta")
+			k := &gatedAutoFetchKernel{
+				gitKernel:   gitKernel{Client: core.NewClient()},
+				statusReads: make(map[string][]string),
+			}
+			h := newHarness(t, k)
+			p := h.openWorkspaceFolder(parent)
+			h.awaitWithin(autoFetchTestTimeout, "two workspace repositories", func() bool {
+				return p.git.loaded && len(p.workspaceRepositories()) == 2
+			})
+			targets := h.app.autoFetchEnabledTargets(p)
+			if len(targets) != 2 {
+				t.Fatalf("got %d fetch targets, want 2", len(targets))
+			}
+			failed := targets[tc.failAt-1]
+			k.mu.Lock()
+			k.errByRoot = map[string]error{
+				filepath.Clean(failed.repo.root): &core.Error{Code: core.CodeGitAuthenticationFailed, Message: "auth failed"},
+			}
+			k.mu.Unlock()
+			// An independent workspace refresh can read both repositories while
+			// the fetch is pending. Exercise that overlap without relying on OS watches.
+			fetch, refresh := operation{id: core.NewOperation()}, operation{id: core.NewOperation()}
+			h.app.within(fetch, func(a *App) { a.setGitAutoFetch(true, 0) })
+			h.app.within(refresh, func(a *App) { a.refreshNestedRepoStatuses(p) })
+			h.awaitWithin(autoFetchTestTimeout, "paused on auth failure", func() bool { return p.autoFetch.paused })
+			h.settle()
 
-		h.app.setGitAutoFetch(true, 0)
-		h.awaitWithin(syncTimeout, "paused on auth failure", func() bool { return p.autoFetch.paused })
-		h.settle()
-
-		afterStatus := k.statusCount.Load()
-		if afterStatus > beforeStatus {
-			t.Fatalf("auth failure on first repo triggered status reload (statusCount %d -> %d)",
-				beforeStatus, afterStatus)
-		}
-	})
+			if got := k.fetchCount.Load(); got != int32(tc.failAt) || p.autoFetch.pausedRepoKey != failed.key {
+				t.Fatalf("paused after %d fetches on %q, want %d on %q", got, p.autoFetch.pausedRepoKey, tc.failAt, failed.key)
+			}
+			k.mu.Lock()
+			defer k.mu.Unlock()
+			if k.lastFetchOp != fetch.id {
+				t.Fatalf("fetch operation = %q, want %q", k.lastFetchOp, fetch.id)
+			}
+			roots := []string{filepath.Clean(targets[0].repo.root), filepath.Clean(targets[1].repo.root)}
+			slices.Sort(roots)
+			for _, op := range []operation{refresh, fetch} {
+				want := roots
+				if op.id == fetch.id && !tc.wantReload {
+					want = nil
+				}
+				got := k.statusReads[op.id]
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Fatalf("status reads for operation %s after %d successes = %q, want %q", op.id, tc.failAt-1, got, want)
+				}
+			}
+		})
+	}
 }
 
 func TestAutoFetchSkipsDisabledRepositoriesAndResumesWhenReEnabled(t *testing.T) {

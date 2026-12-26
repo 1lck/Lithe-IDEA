@@ -143,6 +143,7 @@ type GitPushUpdatePlan struct {
 // planPreflight is preflight as git.updatePlan reads it: Core's null for an unset upstream and
 // strategy, which the Go struct keeps as empty strings.
 type planPreflight struct {
+	UpdateTarget       GitUpdateTarget  `json:"updateTarget,omitzero"`
 	Upstream           *string          `json:"upstream"`
 	Ahead              int              `json:"ahead"`
 	Behind             int              `json:"behind"`
@@ -152,7 +153,10 @@ type planPreflight struct {
 }
 
 func planPreflightOf(p GitPullPreflight) planPreflight {
-	wire := planPreflight{Ahead: p.Ahead, Behind: p.Behind, Diverged: p.Diverged, HasLocalChanges: p.HasLocalChanges}
+	wire := planPreflight{
+		UpdateTarget: p.UpdateTarget, Ahead: p.Ahead, Behind: p.Behind,
+		Diverged: p.Diverged, HasLocalChanges: p.HasLocalChanges,
+	}
 	if p.Upstream != "" {
 		wire.Upstream = &p.Upstream
 	}
