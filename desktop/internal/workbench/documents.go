@@ -155,6 +155,8 @@ type document struct {
 	// hostOutside marks a remote workspace's file outside its host folder, which opens
 	// read-only and stays so (remote_host_files.go, S25).
 	hostOutside bool
+	// A navigation restriction cannot be lifted by the status bar.
+	navigationReadOnly bool
 	// encoding is the id of the text encoding the file is read and written in; "" is plain
 	// UTF-8. hasBOM says a byte order mark leads the file. diskBytes are the bytes the file
 	// held when it was last read or written, kept only for a document whose bytes differ from
@@ -218,6 +220,8 @@ type documentLocation struct {
 	// rightSplit asks openFileWithTreeFocus to open or move the target into the group to
 	// the right of group, splitting group right when it has no right neighbor.
 	rightSplit bool
+	// readOnly opens the document read-only when Core or the server marks the target read-only.
+	readOnly bool
 }
 
 // documentSet is the files a project has open. The zero value has none.
@@ -228,8 +232,8 @@ type documentSet struct {
 	clock uint64
 	// opening are the paths being read, so a second click while one is read opens nothing.
 	opening map[string]bool
-	// openingWantsTab marks paths where openFile arrived while a tabless read was in flight,
-	// so the tabless completion promotes the file to an open tab instead of dropping the request.
+	// openingWantsTab tracks tabless reads. The first request for a tab changes false to true;
+	// a later explicit open always takes precedence over a pending automatic reveal.
 	openingWantsTab map[string]bool
 	// openingTreeFocus marks previews that must not move keyboard focus when their read
 	// completes. An explicit open replaces this intent even while the read is in flight.
@@ -341,6 +345,10 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	if d := p.docs.byPath(path); d != nil {
 		location, hasLocation := p.docs.locations[path]
 		delete(p.docs.locations, path)
+		if location.readOnly && !a.lockNavigationTarget(d) {
+			a.openFinished(p, path, context.Canceled)
+			return
+		}
 		focus := a.focus
 		if hasLocation && location.rightSplit {
 			a.openExistingDocumentInRightSplit(p, d, location.group)
@@ -386,23 +394,18 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 		p.docs.openingTreeFocus[path] = treeFocus
 	}
 	hasOpts := opts.quietMissing || opts.stale != nil
-	if p.docs.opening[path] {
-		if !hasOpts {
-			// An explicit user open upgrades any in-flight automatic open of the same file.
-			delete(p.docs.openingOptions, path)
-		} else if _, automated := p.docs.openingOptions[path]; automated {
-			p.docs.openingOptions[path] = opts
+	loading := p.docs.opening[path]
+	if loading {
+		wantsTab, tabless := p.docs.openingWantsTab[path]
+		if tabless {
+			p.docs.openingWantsTab[path] = true
 		}
-		if p.docs.openingWantsTab == nil {
-			p.docs.openingWantsTab = map[string]bool{}
+		// The first tab request joining a preview owns its promotion. Once
+		// the user explicitly asks for a tab, no automatic request may drop it.
+		if _, automated := p.docs.openingOptions[path]; hasOpts && !automated && (!tabless || wantsTab) {
+			return
 		}
-		p.docs.openingWantsTab[path] = true
-		return
 	}
-	if p.docs.opening == nil {
-		p.docs.opening = map[string]bool{}
-	}
-	p.docs.opening[path] = true
 	if hasOpts {
 		if p.docs.openingOptions == nil {
 			p.docs.openingOptions = make(map[string]documentOpenOptions)
@@ -411,6 +414,13 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 	} else {
 		delete(p.docs.openingOptions, path)
 	}
+	if loading {
+		return
+	}
+	if p.docs.opening == nil {
+		p.docs.opening = map[string]bool{}
+	}
+	p.docs.opening[path] = true
 	registry := a.syntaxRegistry()
 	name := filepath.Base(path)
 	kernel, _ := a.kernel.(editorKernel)
@@ -471,6 +481,13 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 				a.openFinished(p, path, context.Canceled)
 				return
 			}
+			// Applying a recovery edit to a locked view would silently fail.
+			// Leave the stored draft for a normal, editable open.
+			if location.readOnly && restored.found {
+				a.rejectUnsavedNavigation()
+				a.openFinished(p, path, context.Canceled)
+				return
+			}
 			defer a.openFinished(p, path, err)
 			if errors.Is(err, errNotText) && !p.standalone && !remote {
 				// A binary file opens in the hex viewer rather than not at all. The viewer reads
@@ -492,7 +509,7 @@ func (a *App) openFileWithOptions(p *project, path string, treeFocus gfx.ID, opt
 				p.docs.group = location.group
 			}
 			focus := a.focus
-			a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{large: large}, location.rightSplit, location.group)
+			a.placeDocumentWith(p, path, name, content, grammar, languageID, documentKind{large: large, readOnly: location.readOnly}, location.rightSplit, location.group)
 			if preview {
 				a.focus = focus
 			}
@@ -544,10 +561,7 @@ func (a *App) openFileAt(p *project, path string, line int) {
 		}
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: line}
+	p.docs.setLocation(path, documentLocation{line: line})
 	a.openFile(p, path)
 }
 
@@ -568,10 +582,7 @@ func (a *App) openFileInRightSplit(p *project, path string) {
 		a.selectViewer(p, v.id)
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{group: anchor, rightSplit: true}
+	p.docs.setLocation(path, documentLocation{group: anchor, rightSplit: true})
 	a.openFile(p, path)
 }
 
@@ -579,20 +590,7 @@ func (a *App) openFileInRightSplit(p *project, path string) {
 // A file that is already open is selected and its caret moved without reading
 // it again.
 func (a *App) openFileAtPosition(p *project, path string, line, column int) {
-	if path == "" {
-		return
-	}
-	path = filepath.Clean(path)
-	a.recordNavigationJump(p, path, line, column)
-	if d := p.docs.byPath(path); d != nil {
-		a.selectDocumentAtPosition(p, d, path, line, column)
-		return
-	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
-	}
-	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true}
-	a.openFile(p, path)
+	a.openFileAtPositionWithReadOnly(p, path, line, column, false, false)
 }
 
 // selectDocumentAtPosition remembers the spelling already matched by byPath (including
@@ -608,22 +606,58 @@ func (a *App) selectDocumentAtPosition(p *project, d *document, path string, lin
 // openFileAtPositionInRightSplit opens path at a zero-based LSP line and UTF-16 column in
 // the group to the right of the active group, creating a right split when none exists.
 func (a *App) openFileAtPositionInRightSplit(p *project, path string, line, column int) {
+	a.openFileAtPositionWithReadOnly(p, path, line, column, true, false)
+}
+
+// Coalesced opens share one file read. Keep the latest position without
+// dropping a read-only restriction imposed by an earlier request.
+func (s *documentSet) setLocation(path string, location documentLocation) {
+	if s.locations == nil {
+		s.locations = make(map[string]documentLocation)
+	}
+	location.readOnly = location.readOnly || s.locations[path].readOnly
+	s.locations[path] = location
+}
+
+// openFileAtPositionWithReadOnly opens path at a zero-based LSP line and UTF-16 column,
+// optionally splitting to the right and forcing read-only mode when required by Core policy.
+func (a *App) openFileAtPositionWithReadOnly(p *project, path string, line, column int, rightSplit, readOnly bool) {
+	a.openFileAtPositionWithOptions(p, path, line, column, rightSplit, readOnly, documentOpenOptions{})
+}
+
+func (a *App) openFileAtPositionWithOptions(p *project, path string, line, column int, rightSplit, readOnly bool, opts documentOpenOptions) {
 	if p == nil || path == "" {
 		return
 	}
 	path = filepath.Clean(path)
-	a.recordNavigationJump(p, path, line, column)
-	anchor := activeEditorGroup(p)
-	if d := p.docs.byPath(path); d != nil {
-		a.openExistingDocumentInRightSplit(p, d, anchor)
-		d.view.GoToNavigation(line, column, false)
+	d := p.docs.byPath(path)
+	if d != nil && readOnly && !a.lockNavigationTarget(d) {
 		return
 	}
-	if p.docs.locations == nil {
-		p.docs.locations = make(map[string]documentLocation)
+	a.recordNavigationJump(p, path, line, column)
+	anchor := ""
+	if rightSplit {
+		anchor = activeEditorGroup(p)
 	}
-	p.docs.locations[path] = documentLocation{line: line + 1, column: column, columnSet: true, group: anchor, rightSplit: true}
-	a.openFile(p, path)
+	if d != nil {
+		if rightSplit {
+			a.openExistingDocumentInRightSplit(p, d, anchor)
+			d.view.GoToNavigation(line, column, false)
+			return
+		}
+		a.selectDocumentAtPosition(p, d, path, line, column)
+		return
+	}
+	p.docs.setLocation(path, documentLocation{
+		line:       line + 1,
+		column:     column,
+		columnSet:  true,
+		group:      anchor,
+		rightSplit: rightSplit,
+		readOnly:   readOnly,
+	})
+	p.debug.revealSeq++
+	a.openFileWithOptions(p, path, gfx.ID{}, opts)
 }
 
 // readDocument reads an editor file and asks Core to classify its complete
@@ -729,7 +763,7 @@ func (a *App) placeDocumentAs(p *project, path, name string, content editorview.
 // documentKind is what a document being placed is besides an ordinary file: the text a
 // plugin provided under a URI, or a large document (large_documents.go).
 type documentKind struct {
-	virtual, large bool
+	virtual, large, readOnly bool
 }
 
 // placeDocumentWith places a file or plugin-provided document, optionally placing it into
@@ -768,7 +802,8 @@ func (a *App) placeDocumentWith(p *project, path, name string, content editorvie
 			a.mirrorDocumentEdit(p, d, edit)
 		},
 	})
-	d.view.SetReadOnly(virtual || d.hostOutside)
+	d.navigationReadOnly = kind.readOnly
+	d.view.SetReadOnly(virtual || d.hostOutside || d.navigationReadOnly)
 	d.view.SetVimExit(func(cmd string) bool { return a.vimExit(p, d, cmd) })
 	setupFolding(d, a.editorPreferences)
 	a.setupDocComments(p, d)

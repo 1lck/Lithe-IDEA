@@ -528,7 +528,7 @@ func TestOpenInRightSplitHandlesEmptyEditorBinaryViewerAndVirtualDocument(t *tes
 	h.app.selectDocument(p, docA.id)
 	h.settle()
 	req := &contentOpenRequest{
-		project: p, source: docA, revision: docA.view.Revision(),
+		project: p, source: docA, sourceGroup: leftGroup, revision: docA.view.Revision(),
 		rightSplit: true, anchorGroup: leftGroup, cancel: func() {},
 	}
 	h.app.contentOpen = req

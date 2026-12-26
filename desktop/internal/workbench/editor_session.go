@@ -692,10 +692,7 @@ func (a *App) stepEditorRestore(p *project) {
 		if !item.verified && !isProjectRegularFile(p.root, item.path) {
 			continue
 		}
-		if p.docs.locations == nil {
-			p.docs.locations = make(map[string]documentLocation)
-		}
-		p.docs.locations[item.path] = documentLocation{
+		p.docs.setLocation(item.path, documentLocation{
 			line:      item.line + 1,
 			column:    item.column,
 			columnSet: true,
@@ -703,7 +700,7 @@ func (a *App) stepEditorRestore(p *project) {
 			scrollY:   item.scrollY,
 			scrollSet: item.hasScroll,
 			group:     item.group,
-		}
+		})
 		a.openFile(p, item.path)
 		if p.docs.opening[item.path] {
 			r.waiting = item.path
