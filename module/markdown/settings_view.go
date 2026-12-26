@@ -59,7 +59,7 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 			"value": cur.CodeLineNumbersByDefault,
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingFrontMatterOpen,
 			"label": tr(lang, "settings.frontMatterExpanded"),
 			"value": cur.FrontMatterExpanded,
