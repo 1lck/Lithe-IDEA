@@ -6,14 +6,17 @@ import (
 	"context"
 	"flag"
 	"log"
+	"os"
 	goruntime "runtime"
 	"time"
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 
+	"alma-herdr/catalog"
 	"alma-herdr/core"
 	"alma-herdr/hc"
+	"alma-herdr/i18n"
 	"alma-herdr/runtime"
 	"alma-herdr/theme"
 	"alma-herdr/transcript"
@@ -25,6 +28,7 @@ func init() { goruntime.LockOSThread() }
 
 type launchOptions struct {
 	Demo         bool
+	DataDir      string
 	Core         hc.Dialer
 	Mode         theme.Mode
 	Cwd          string
@@ -67,6 +71,7 @@ func buildApp(ctx context.Context, opts launchOptions) (*ui.App, func() error, e
 
 	herdrApp := ui.New(ui.Options{
 		Backend: backend,
+		DataDir: opts.DataDir,
 		Mode:    opts.Mode,
 		Width:   opts.Width,
 		Height:  opts.Height,
@@ -86,7 +91,13 @@ func main() {
 	cwdFlag := flag.String("cwd", "", "only list sessions of this folder (default: all)")
 	width := flag.Int("width", 1240, "initial window width")
 	height := flag.Int("height", 780, "initial window height")
+	lang := flag.String("lang", os.Getenv("LANG"), "language of the views: en or zh")
 	flag.Parse()
+	i18n.Use(i18n.Parse(*lang))
+	dataDir := catalog.DefaultDataDir()
+	if *demo {
+		dataDir = "" // made-up sessions leave nothing behind
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -101,6 +112,7 @@ func main() {
 	}
 	herdrApp, closeAll, err := buildApp(ctx, launchOptions{
 		Demo:         *demo,
+		DataDir:      dataDir,
 		Core:         dial,
 		Mode:         theme.ParseMode(*themeFlag),
 		Cwd:          *cwdFlag,

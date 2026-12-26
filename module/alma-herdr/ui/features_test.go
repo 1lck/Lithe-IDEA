@@ -5,82 +5,88 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"alma-herdr/core"
 	"alma-herdr/prompt"
 	"alma-herdr/theme"
+
+	"github.com/vivaui/viva/headless"
 )
 
-func TestArchiveRestoreAndDeleteWithConfirmation(t *testing.T) {
-	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
+// menu picks an item of the menu of a row.
+func menu(t *testing.T, sess *headless.Session, row, item string) {
+	t.Helper()
+	if err := errors.Join(sess.RightClickLabel(row), sess.Rest()); err != nil {
+		t.Fatalf("menu of %s: %v", row, err)
+	}
+	click(t, sess, item)
+}
 
-	// Active session ("Relay backoff") shows Archive and Delete buttons.
-	if err := sess.ClickLabel("Archive Relay backoff"); err != nil {
-		t.Fatalf("click archive: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after archive: %v", err)
-	}
-	if app.ActiveSessionID() == "s-claude-relay" {
-		t.Fatal("archived session should no longer be active")
-	}
-	if !sess.HasText("Archived") {
-		t.Fatal("expected collapsible Archived section after archiving")
-	}
-
-	// Expand Archived section and restore it.
-	if err := sess.ClickLabel("Archived section"); err != nil {
-		t.Fatalf("expand Archived section: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after expand archived: %v", err)
-	}
-	if err := sess.ClickLabel("Restore Relay backoff"); err != nil {
-		t.Fatalf("click restore: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after restore: %v", err)
-	}
-	if app.ActiveSessionID() != "s-claude-relay" {
-		t.Fatalf("restored session should become active, got %q", app.ActiveSessionID())
+func TestPutAwayReadReopenAndDelete(t *testing.T) {
+	a, sess := openTestSession(t, Options{Mode: theme.ModeLight})
+	const id, title = "s-omp-hosts", "Hosts list refactor"
+	click(t, sess, title)
+	menu(t, sess, title, "Archive")
+	if a.ActiveSessionID() == id || slices.ContainsFunc(a.listedSessions(), func(s core.Session) bool { return s.ID == id }) {
+		t.Fatal("an archived conversation must leave the list and the page")
 	}
 
-	// Delete requires two-step confirmation; Cancel keeps it, Remove hides it.
-	if err := sess.ClickLabel("Delete Relay backoff"); err != nil {
-		t.Fatalf("click delete: %v", err)
+	// Among the past ones it can be read, but not written to.
+	click(t, sess, "Past chats")
+	click(t, sess, title)
+	if a.ActiveSessionID() != id || fields(sess) != 0 || !sess.HasText("Reopen") {
+		t.Fatalf("a past conversation must open to be read: active = %q, %d message boxes", a.ActiveSessionID(), fields(sess))
 	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after delete click: %v", err)
+	click(t, sess, "Back to conversations")
+	if a.ActiveSessionID() == id {
+		t.Fatal("the list does not have the past conversation that is still open")
 	}
-	if !sess.HasText("Remove") || !sess.HasText("Cancel") {
-		t.Fatalf("expected inline delete confirmation buttons; texts=%v", sess.Texts())
-	}
-	if err := sess.ClickLabel("Cancel delete"); err != nil {
-		t.Fatalf("click cancel delete: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after cancel: %v", err)
-	}
-	if app.ActiveSessionID() != "s-claude-relay" {
-		t.Fatal("cancelling delete should keep session")
+	click(t, sess, "Past chats")
+	click(t, sess, title)
+	click(t, sess, "Reopen "+title)
+	if a.ActiveSessionID() != id || fields(sess) != 1 || sess.HasText("Reopen") {
+		t.Fatal("a reopened conversation must be in the list and open")
 	}
 
-	if err := sess.ClickLabel("Delete Relay backoff"); err != nil {
-		t.Fatalf("click delete again: %v", err)
+	menu(t, sess, title, "Delete")
+	click(t, sess, "Cancel")
+	if _, ok := a.Backend().Session(id); !ok {
+		t.Fatal("Cancel deleted the conversation")
 	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest before confirm: %v", err)
+	menu(t, sess, title, "Delete")
+	click(t, sess, "Remove")
+	if _, ok := a.Backend().Session(id); ok {
+		t.Fatal("the conversation is still there")
 	}
-	if err := sess.ClickLabel("Confirm delete"); err != nil {
-		t.Fatalf("click confirm delete: %v", err)
+}
+
+// The buttons in a row are not the row: they do not open it.
+func TestThePermissionOfARowIsSwitchedWithoutOpeningIt(t *testing.T) {
+	a, sess := openTestSession(t, Options{Mode: theme.ModeLight})
+	open := a.ActiveSessionID()
+	click(t, sess, "Flaky deploy check: Auto mode")
+	click(t, sess, "Full access")
+	await(t, sess, "the new tier", func() bool {
+		s, _ := a.Backend().Session("s-codex-deploy")
+		return s.EffectivePermissionMode() == core.PermissionBypass
+	})
+	if a.ActiveSessionID() != open {
+		t.Fatalf("%q was opened", a.ActiveSessionID())
 	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after confirm delete: %v", err)
-	}
-	if _, ok := app.Backend().Session("s-claude-relay"); ok {
-		t.Fatal("deleted session should not be returned by backend")
+}
+
+func TestPermissionLabels(t *testing.T) {
+	for mode, want := range map[string]string{
+		core.PermissionAsk: "Ask every time", core.PermissionAuto: "Auto mode", core.PermissionBypass: "Full access",
+		"plan": "Plan", "": "Permission mode",
+	} {
+		if got := permLabel(mode); got != want {
+			t.Errorf("permLabel(%q) = %q, want %q", mode, got, want)
+		}
 	}
 }
 
@@ -105,10 +111,10 @@ func TestMissingCLILaunchShowsFriendlyErrorWithRetryAndDismiss(t *testing.T) {
 	}
 	_, sess := openTestSession(t, Options{Backend: backend, Mode: theme.ModeLight})
 
-	if err := sess.ClickLabel("+ New session"); err != nil {
+	if err := sess.ClickLabel("New chat"); err != nil {
 		t.Fatalf("open launcher: %v", err)
 	}
-	if err := sess.ClickLabel("New pi session"); err != nil {
+	if err := sess.ClickLabel("New pi chat"); err != nil {
 		t.Fatalf("click New pi session: %v", err)
 	}
 	if err := sess.Rest(); err != nil {
@@ -117,13 +123,13 @@ func TestMissingCLILaunchShowsFriendlyErrorWithRetryAndDismiss(t *testing.T) {
 	if !sess.HasText("pi CLI not found") {
 		t.Fatalf("expected friendly missing-CLI title, texts=%v", sess.Texts())
 	}
-	if err := sess.ClickLabel("Retry launch"); err != nil {
+	if err := sess.ClickLabel("Retry"); err != nil {
 		t.Fatalf("click retry: %v", err)
 	}
 	if backend.attempts != 2 {
 		t.Fatalf("retry attempts = %d, want 2", backend.attempts)
 	}
-	if err := sess.ClickLabel("Dismiss launch error"); err != nil {
+	if err := sess.ClickLabel("Dismiss"); err != nil {
 		t.Fatalf("click dismiss: %v", err)
 	}
 	if err := sess.Rest(); err != nil {
@@ -144,70 +150,44 @@ func TestCodexFooterWithSpacesInModelName(t *testing.T) {
 
 func TestComposerSlashAndMentionCompletion(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "ui"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ui", "chat_panel.go"), []byte("package ui\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ui", "chat_panel.go"), []byte("package ui\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, ".claude", "commands"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".claude", "commands", "release.md"), []byte("# release\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-
 	store := NewDemoStore()
 	for i := range store.sessions {
 		store.sessions[i].Cwd = dir
 	}
-	app, sess := openTestSession(t, Options{Backend: store, Mode: theme.ModeLight, Workspace: dir})
-	ps := app.pane(app.ActiveSessionID())
+	a, sess := openTestSession(t, Options{Backend: store, Mode: theme.ModeLight, Workspace: dir})
+	a.files.folders = map[string]*folderFiles{dir: {at: time.Now(), list: listFiles(dir)}}
+	ps := a.pane(a.ActiveSessionID())
+	pick := func(label string) {
+		t.Helper()
+		if err := errors.Join(sess.Frame(), sess.Rest(), sess.ClickLabel(label), sess.Rest()); err != nil {
+			t.Fatalf("click %s: %v; texts=%v", label, err, sess.Texts())
+		}
+	}
 
-	// 1. Trigger '/' via toolbar button and pick a command.
-	if err := sess.ClickLabel("Slash command"); err != nil {
-		t.Fatalf("click Slash command: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after slash click: %v", err)
-	}
-	if !sess.HasText("/compact") {
-		t.Fatalf("expected /compact in slash completion popup; texts=%v", sess.Texts())
-	}
-	if err := sess.ClickLabel("Insert /compact"); err != nil {
-		t.Fatalf("click Insert /compact: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after insert slash: %v", err)
-	}
+	ps.draft = "/comp"
+	pick("/compact")
 	if ps.draft != "/compact " {
 		t.Fatalf("draft = %q, want %q", ps.draft, "/compact ")
 	}
-
-	// Custom project command is discovered when filtered.
-	ps.draft = "/rel"
-	if err := sess.Frame(); err != nil {
-		t.Fatalf("Frame for custom command: %v", err)
+	ps.draft = "/rel" // the project's own
+	pick("/release")
+	if ps.draft != "/release " {
+		t.Fatalf("draft = %q, want %q", ps.draft, "/release ")
 	}
-	if !sess.HasText("/release") {
-		t.Fatalf("expected custom project command /release; texts=%v", sess.Texts())
+	ps.draft = "ask @expl"
+	pick("@Explore")
+	if !strings.HasPrefix(ps.draft, "ask @") || !strings.Contains(ps.draft, "Explore") {
+		t.Fatalf("draft = %q, want the subagent in it", ps.draft)
 	}
-
-	// 2. Trigger '@' mention and pick workspace file.
 	ps.draft = "check @chat_p"
-	if err := sess.Frame(); err != nil {
-		t.Fatalf("Frame for mention: %v", err)
-	}
-	if !sess.HasText("chat_panel.go") {
-		t.Fatalf("expected workspace file chat_panel.go in @ popup; texts=%v", sess.Texts())
-	}
-	if err := sess.ClickLabel("Insert chat_panel.go"); err != nil {
-		t.Fatalf("click Insert chat_panel.go: %v", err)
-	}
-	if err := sess.Rest(); err != nil {
-		t.Fatalf("Rest after insert mention: %v", err)
-	}
-	if !strings.HasSuffix(ps.draft, "@ui/chat_panel.go ") {
-		t.Fatalf("draft = %q, want suffix %q", ps.draft, "@ui/chat_panel.go ")
+	pick("chat_panel.go")
+	if ps.draft != "check @ui/chat_panel.go " {
+		t.Fatalf("draft = %q, want the file by its path", ps.draft)
 	}
 }

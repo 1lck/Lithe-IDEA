@@ -193,6 +193,32 @@ func PlanAnswer(seen, live *core.PendingPrompt, ans core.PromptAnswer) (*AnswerP
 		return &AnswerPlan{KeyGroups: [][]string{{"esc"}}}, nil
 	}
 
+	// Only moves, to see more of a list or to change a value in it.
+	if ans.Reveal != 0 {
+		target := ans.Reveal
+		if target > 0 {
+			target += len(live.Options) - 1
+		}
+		steps, ok := live.StepsTo(target)
+		if !ok {
+			return nil, ErrCursorUnknown
+		}
+		return &AnswerPlan{KeyGroups: [][]string{MoveKeys(steps)}}, nil
+	}
+	if ans.Turn != "" {
+		if ans.OptionIndex < 0 || ans.OptionIndex >= len(live.Options) {
+			return nil, fmt.Errorf("%w: %d (len=%d)", ErrInvalidOption, ans.OptionIndex, len(live.Options))
+		}
+		if live.Options[ans.OptionIndex].Free {
+			return &AnswerPlan{KeyGroups: [][]string{{ans.Turn}}}, nil
+		}
+		steps, ok := live.StepsTo(live.RowOfOption(ans.OptionIndex))
+		if !ok {
+			return nil, ErrCursorUnknown
+		}
+		return &AnswerPlan{KeyGroups: [][]string{append(MoveKeys(steps), ans.Turn)}}, nil
+	}
+
 	// 2. Multi-select batch (toggle desired checkboxes and optionally submit)
 	if len(ans.Checked) > 0 || (ans.SubmitOnly && live.HasCheckboxes()) {
 		return planMultiSelect(live, ans)

@@ -22,7 +22,7 @@ import (
 // view Lithe also shows in editor tabs.
 const (
 	conversationsFunction = "conversations.open"
-	conversationsWindow   = "io.github.lithe-idea.agent-manager.conversations"
+	conversationsWindow   = "dev.lithe.agent-manager.conversations"
 )
 
 // headerHeight is the height of the row with the conversations and their buttons.
@@ -302,6 +302,7 @@ func (c *chatWindow) toolView() {
 				chat.Actions(p)
 			}
 		})
+		c.cliActions()
 		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().EllipsisTooltipOn(ui.TooltipLeft).Children(func() { chat.Panel(p) })
 	})
 }

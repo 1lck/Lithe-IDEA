@@ -18,7 +18,6 @@ func TestLocalHistoryWritesFinishInObservationOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := &project{root: "project", ctx: t.Context()}
 		a := &App{project: p, store: store.At(t.TempDir()), kernel: &testKernel{Client: core.NewClient()}}
-		a.chat = a.newAgentChat()
 		release := make(chan struct{})
 		a.localHistoryJob(p, func(ctx context.Context, _ localHistoryKernel, _, _ string, _ core.HistoryPolicy) error {
 			select {

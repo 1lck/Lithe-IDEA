@@ -7,6 +7,7 @@
 #   GOARCH=amd64 scripts/desktop/desktop-go.sh build ./cmd/lithe
 #   scripts/desktop/desktop-go.sh --exec PROGRAM [ARGS...]
 #   scripts/desktop/desktop-go.sh --print-core-stage
+#   scripts/desktop/desktop-go.sh --module-library build .  (from the module directory)
 #
 # The core is staged before every run so a changed pin or local LITHE_CORE_RUST_DIR cannot leave
 # cgo linking the previous revision. GOOS must be the host OS; GOARCH selects a supported core
@@ -101,7 +102,20 @@ fi
 if [[ "$GO_DEBUG" == "1" ]]; then
     export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-true}"
 fi
-STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
+# A module that supplies the Core ABI builds its own archive, not the desktop
+# archive. Share the platform mapping, Cargo import lookup and cgo cache key.
+GO_DIR="$ROOT_DIR/desktop"
+if [[ "${1:-}" == --module-library ]]; then
+    shift
+    if [[ "$LITHE_CORE_TARGET" != "$MAPPED_CORE_TARGET" ]]; then
+        echo "Expected LITHE_CORE_TARGET=$MAPPED_CORE_TARGET for $GOOS-$GOARCH." >&2
+        exit 2
+    fi
+    GO_DIR="$PWD"
+    STAGE_DIR="$(scripts/library.sh build "$PROFILE_FLAG")"
+else
+    STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
+fi
 if [[ "${1:-}" == "--print-core-stage" ]]; then
     printf '%s\n' "$STAGE_DIR"
     exit 0
@@ -147,7 +161,7 @@ NATIVE_STATIC_LIBS="$(<"$STAGE_DIR/native-static-libs.txt")"
 # its target-specific build output; Go's external linker needs those paths too.
 # Do not infer registry versions or copy mutable Cargo files into the app bundle.
 NATIVE_SEARCH_FLAGS=""
-CORE_LINK_INPUTS=("$STAGE_DIR/lib/liblithe_core.a" "$STAGE_DIR/include/lithe_core.h" "$STAGE_DIR/native-static-libs.txt")
+CORE_LINK_INPUTS=("$STAGE_DIR/lib/liblithe_core.a" "$STAGE_DIR/include"/*.h "$STAGE_DIR/native-static-libs.txt")
 if [[ "$GOOS" == "windows" ]]; then
     # Include any Cargo import archives staged directly under $STAGE_DIR/lib/ (e.g. from Linux
     # cross-compilation), and fall back to scanning Cargo's target build output when present.
@@ -212,11 +226,11 @@ CORE_LINK_ID="$(
         "${CORE_HASH_COMMAND[@]}" < "$input" || exit 1
     done | "${CORE_HASH_COMMAND[@]}" | cut -d ' ' -f 1
 )"
-CGO_CFLAGS="${CGO_CFLAGS:-} $(cgo_arg "-I$CGO_INCLUDE_DIR") -DLITHE_CORE_LINK_$CORE_LINK_ID=1"
+CGO_CFLAGS="$(cgo_arg "-I$CGO_INCLUDE_DIR") -DLITHE_CORE_LINK_$CORE_LINK_ID=1 ${CGO_CFLAGS:-}"
 export CGO_CFLAGS
 # GNU ld and MinGW resolve static archives from left to right, so rustc's native libraries must
 # follow liblithe_core.a, which depends on them.
-CGO_LDFLAGS="${CGO_LDFLAGS:-} $(cgo_arg "-L$CGO_LIBRARY_DIR") -llithe_core $NATIVE_SEARCH_FLAGS $NATIVE_STATIC_LIBS"
+CGO_LDFLAGS="$(cgo_arg "-L$CGO_LIBRARY_DIR") -llithe_core $NATIVE_SEARCH_FLAGS $NATIVE_STATIC_LIBS ${CGO_LDFLAGS:-}"
 export CGO_LDFLAGS
 
 # The shared Go build cache keeps large entries under a budget; see trim-go-build-cache.mjs. A
@@ -228,7 +242,7 @@ if command -v node >/dev/null 2>&1 && [[ -f "$ROOT_DIR/scripts/desktop/trim-go-b
     fi
 fi
 
-cd "$ROOT_DIR/desktop"
+cd "$GO_DIR"
 if [[ "${1:-}" == "--exec" ]]; then
     if [[ $# -lt 2 ]]; then
         printf '%s\n' "Usage: $0 --exec PROGRAM [ARGS...]" >&2

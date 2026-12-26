@@ -30,11 +30,17 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(leaseVariable) == "1" {
+		main()
+		return
+	}
 	argument := ""
 	if len(os.Args) > 1 {
 		argument = os.Args[1]
 	}
 	switch argument {
+	case managedArgument:
+		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
 	case cliArgument:
@@ -56,7 +62,7 @@ func sampleAgentManifest() map[string]any {
 		"backend":       map[string]any{"launch": map[string]any{"kind": "packaged", "path": "backend.exe"}, "arguments": []string{agentArgument}},
 		"pluginExtensions": map[string]any{"extensions": []any{map[string]any{
 			"point": adapterPoint, "version": 1,
-			"provider": map[string]any{"id": "io.github.lithe-idea.agent-manager", "name": "Lithe Agent Manager"},
+			"provider": map[string]any{"id": "dev.lithe.agent-manager", "name": "Lithe Agent Manager"},
 			"data": map[string]any{
 				"version": "1.0.0", "permissions": []string{"agents.native", "agents.run", "agents.sessions.read", "backend.launch"},
 				"agents": []any{map[string]any{

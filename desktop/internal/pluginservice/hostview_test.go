@@ -599,7 +599,13 @@ func TestViewsNotifyGlobalWorkspaceAndPluginIsolation(t *testing.T) {
 		return true
 	})
 	defer unwatchA()
-	unwatchB := service.WatchNativeView(pluginID, wsB.Path, func(topic string, payload []byte) bool {
+	// A second project tab assembles its own service over the same installation.
+	second, err := OpenAnother(kernel, service.preferences, pluginRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.DetachWorkspaces()() })
+	unwatchB := second.WatchNativeView(pluginID, wsB.Path, func(topic string, payload []byte) bool {
 		gotB = append(gotB, topic+":"+string(payload))
 		return true
 	})
@@ -618,6 +624,15 @@ func TestViewsNotifyGlobalWorkspaceAndPluginIsolation(t *testing.T) {
 		return true
 	})
 	defer unwatchOther()
+	separate, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { separate.DetachWorkspaces()() })
+	defer separate.WatchNativeView(pluginID, wsA.Path, func(string, []byte) bool {
+		t.Error("notification crossed plugin installations")
+		return true
+	})()
 
 	// Global broadcast (no context) reaches every open view of this plugin across workspaces and settings.
 	res, refusal = notifyAs(owner, `{"topic":"account.changed","payload":{"rev":2}}`)
