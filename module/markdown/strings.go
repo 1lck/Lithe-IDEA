@@ -44,6 +44,23 @@ var moduleStrings = map[string]msgPair{
 	"alert.important":              {"Important", "重要"},
 	"alert.warning":                {"Warning", "警告"},
 	"alert.caution":                {"Caution", "注意"},
+	"mode.source":                  {"Source", "源码"},
+	"mode.split":                   {"Split", "分栏"},
+	"mode.preview":                 {"Preview", "预览"},
+	"layout.resize":                {"Resize split panes", "调整分栏比例"},
+	"settings.contentWidth":        {"Readable content width", "正文最大宽度"},
+	"width.narrow":                 {"Narrow (640 px)", "窄（640 px）"},
+	"width.standard":               {"Standard (760 px)", "标准（760 px）"},
+	"width.wide":                   {"Wide (960 px)", "宽（960 px）"},
+	"width.full":                   {"Full width", "全宽"},
+	"width.custom":                 {"Custom", "自定义"},
+	"settings.splitPlacement":      {"Split preview position", "分栏预览位置"},
+	"split.right":                  {"Right", "右侧"},
+	"split.left":                   {"Left", "左侧"},
+	"split.bottom":                 {"Bottom", "下方"},
+	"split.top":                    {"Top", "上方"},
+	"settings.defaultMode":         {"Default view mode", "默认打开模式"},
+	"settings.rememberMode":        {"Remember view mode per file (overrides default)", "按文件记住上次视图模式（优先于默认值）"},
 }
 
 func tr(lang i18n.Language, key string) string {

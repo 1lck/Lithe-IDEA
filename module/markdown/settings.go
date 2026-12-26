@@ -11,9 +11,17 @@ import (
 
 // moduleSettings holds preferences persisted under ${stateDir}/settings.json.
 type moduleSettings struct {
-	DisableCodeWrapByDefault bool `json:"disableCodeWrapByDefault,omitempty"`
-	CodeLineNumbersByDefault bool `json:"codeLineNumbersByDefault,omitempty"`
-	FrontMatterExpanded      bool `json:"frontMatterExpanded,omitempty"`
+	DisableCodeWrapByDefault bool            `json:"disableCodeWrapByDefault,omitempty"`
+	CodeLineNumbersByDefault bool            `json:"codeLineNumbersByDefault,omitempty"`
+	FrontMatterExpanded      bool            `json:"frontMatterExpanded,omitempty"`
+	ContentWidthPreset       string          `json:"contentWidthPreset,omitempty"`
+	CustomContentWidth       int             `json:"customContentWidth,omitempty"`
+	SplitPlacement           string          `json:"splitPlacement,omitempty"`
+	SplitRatioH              float64         `json:"splitRatioH,omitempty"`
+	SplitRatioV              float64         `json:"splitRatioV,omitempty"`
+	DefaultViewMode          string          `json:"defaultViewMode,omitempty"`
+	RememberFileMode         bool            `json:"rememberFileMode,omitempty"`
+	FileModes                []fileModeEntry `json:"fileModes,omitempty"`
 }
 
 type settingsStore struct {
