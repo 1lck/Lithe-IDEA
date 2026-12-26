@@ -106,7 +106,7 @@ func (a *App) newProcessView(p *project, opening processViewOpening) *processVie
 	v.body = pluginview.NewProcess(pluginview.ProcessOptions{
 		Title: opening.title, Protocol: window.ProcessView.Protocol, Language: language, Context: ctx,
 		Open: func(ctx context.Context) (io.ReadWriteCloser, error) {
-			return plugins.OpenProcessView(ctx, pluginservice.ProcessViewRequest{
+			return a.openProcessView(ctx, pluginservice.ProcessViewRequest{
 				PluginID: window.PluginID, Function: window.ProcessView.Function, Workspace: root,
 				Surface: opening.surface, Language: language.Code(),
 			})
@@ -135,6 +135,7 @@ func (a *App) processTheme(snapshot *appearance.Snapshot) pluginview.ProcessThem
 	if font := a.shared.editorFont.Load(); font != nil {
 		theme.EditorFont = *font
 	}
+	theme.InterfaceFont = pluginInterfaceFont.Load()
 	return theme
 }
 

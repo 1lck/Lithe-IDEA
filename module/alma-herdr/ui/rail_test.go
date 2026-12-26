@@ -123,6 +123,20 @@ func TestPlainWords(t *testing.T) {
 	}
 }
 
+// The last page can be loaded before the UI receives the jump request.
+// Wait for the chat to display the turn, then check it stays there after settling.
+func awaitTurnAtTop(t *testing.T, sess *headless.Session, ps *paneState, text string) {
+	t.Helper()
+	await(t, sess, text, func() bool {
+		y := labelY(sess, text)
+		return ps.rail.going == "" && !ps.rail.glides && y >= theme.HeaderHeight && y <= theme.HeaderHeight+60
+	})
+	settle(t, sess)
+	if at := labelY(sess, text); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
+		t.Fatalf("%s is at %v, not at the top", text, at)
+	}
+}
+
 func TestTheRailGoesToTurns(t *testing.T) {
 	a, b, sess := openPaged(t, 60, 20)
 	settle(t, sess)
@@ -144,10 +158,9 @@ func TestTheRailGoesToTurns(t *testing.T) {
 
 	// One that is not read yet is read back to.
 	click(t, sess, "message-006")
-	await(t, sess, "message-006", func() bool { return !b.ChatPage("s1", 0).HasOlder && ps.rail.going == "" && !ps.rail.glides })
-	settle(t, sess)
-	if at := labelY(sess, "message-006"); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
-		t.Fatalf("message-006 is at %v, not at the top", at)
+	awaitTurnAtTop(t, sess, ps, "message-006")
+	if b.ChatPage("s1", 0).HasOlder {
+		t.Fatal("older messages were not read")
 	}
 	if n := len(railMarks(sess)); n != 30 || ps.rail.read != 0 {
 		t.Fatalf("%d marks, read from turn %d", n, ps.rail.read)
@@ -225,11 +238,7 @@ func TestATurnFromTheEnd(t *testing.T) {
 			}
 			release()
 			ps := a.pane("s1")
-			await(t, sess, "the message", func() bool { return ps.rail.going == "" && !ps.rail.glides && labelY(sess, "message-006") > 0 })
-			settle(t, sess)
-			if at := labelY(sess, "message-006"); at < theme.HeaderHeight || at > theme.HeaderHeight+60 {
-				t.Errorf("%d steps: message-006 is at %v, not at the top", steps, at)
-			}
+			awaitTurnAtTop(t, sess, ps, "message-006")
 		})
 	}
 }

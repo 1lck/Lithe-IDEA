@@ -56,7 +56,6 @@ help:
 	@echo "make run | dev     dev-tagged build with auto-packaged registered plugins, then start (NO_PLUGINS=1 to skip plugins)"
 	@echo "make run plugin    same as make run; use plugin=<name> to inject a single registered module (e.g. make run plugin=github)"
 	@echo "make build-plugin  package registered modules and build Dev binary with them injected (without launching)"
-	@echo "                   plugin=alma-herdr links the local Go module for run or build-plugin only"
 	@echo "make sandbox       package and start an isolated preview (version=0.8.33 or VERSION=..., default: viva.toml)"
 	@echo "                   scenario=new-user|marketplace, net=normal|offline|slow|timeout|flaky, keep=1, trust=1, open=PATH"
 	@echo "make sandbox-net   show or switch the running sandbox's network (mode=offline ...)"
