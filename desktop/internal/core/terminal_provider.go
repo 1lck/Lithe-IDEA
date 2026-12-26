@@ -120,7 +120,7 @@ func (c *Client) AuthorizeTerminalProvider(ctx context.Context, request Authoriz
 	}
 	plan := result.Plan
 	if result.Status != "ok" || plan == nil || result.Error != nil || !plan.Selected.Equal(request.Selected) ||
-		plan.NativeView != request.NativeView || plan.ActivationEvent != "onTerminalProvider:"+request.Selected.ProviderID {
+		!plan.NativeView.SameView(request.NativeView) || plan.ActivationEvent != "onTerminalProvider:"+request.Selected.ProviderID {
 		return TerminalProviderPlan{}, newParseError(command, "invalid terminal provider plan", "")
 	}
 	return *plan, nil

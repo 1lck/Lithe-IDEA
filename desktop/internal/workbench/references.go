@@ -3,7 +3,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/documentio"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -40,8 +41,9 @@ const (
 
 // referenceQuery is the document and position Find Usages was asked at, which Rerun asks again.
 type referenceQuery struct {
-	documentID   int
-	line, column int
+	documentID       int
+	line, column     int
+	sourceLanguageID string
 }
 
 // referenceMarks is the view and the usage the preview's marks were set for, so they are set
@@ -64,9 +66,11 @@ type referencesState struct {
 	groupOf []int
 	// lines is the line of each target as its row shows it, in step with targets; empty until
 	// read.
-	lines       []core.ReferenceLine
-	linesLoaded bool
-	generation  uint64
+	lines         []core.ReferenceLine
+	targetAllowed map[string]bool
+	linesLoaded   bool
+	linesCancel   context.CancelFunc
+	generation    uint64
 	// collapsed holds the fileKeys of the file nodes the user closed; rootCollapsed closes the
 	// Usages node.
 	collapsed     map[string]bool
@@ -93,20 +97,25 @@ type referencesState struct {
 // the first usage selected. query is where they were asked for, and symbol the name there.
 func (a *App) showReferences(p *project, targets []core.PluginSemanticLocation, query referenceQuery, symbol string) {
 	s := &a.editor.refs
-	if s.project != p {
-		s.preview.close()
-	}
+	s.preview.close()
+	s.cancelLines()
 	s.generation++
+	if query.sourceLanguageID == "" && query.documentID != 0 {
+		if src := p.docs.find(query.documentID); src != nil {
+			query.sourceLanguageID = src.languageID
+		}
+	}
 	s.project, s.targets, s.query, s.symbol = p, targets, query, symbol
 	s.locations = make([]core.ReferenceLocation, len(targets))
 	for i, target := range targets {
 		s.locations[i] = referenceLocation(p.root, target)
 	}
 	s.lines = make([]core.ReferenceLine, len(targets))
+	s.targetAllowed = nil
 	s.linesLoaded = false
 	s.collapsed, s.rootCollapsed, s.selected, s.marked = nil, false, "", referenceMarks{}
 	if !a.layoutReferences() {
-		s.targets, s.locations, s.lines, s.groups, s.rows, s.selectedRow = nil, nil, nil, nil, nil, -1
+		s.targets, s.locations, s.lines, s.targetAllowed, s.groups, s.rows, s.selectedRow = nil, nil, nil, nil, nil, nil, -1
 		return
 	}
 	s.reveal = true
@@ -173,6 +182,7 @@ func (a *App) layoutReferences() bool {
 // closeReferences forgets the answer, as closing the header's tab does.
 func (a *App) closeReferences() {
 	s := &a.editor.refs
+	s.cancelLines()
 	s.preview.close()
 	*s = referencesState{hidePreview: s.hidePreview, split: s.split, preview: s.preview, generation: s.generation + 1, selectedRow: -1}
 }
@@ -346,6 +356,7 @@ func (a *App) excludeReferences(p *project, drop func(i int) bool, droppedFileKe
 	if droppedFileKey != "" {
 		delete(s.collapsed, droppedFileKey)
 	}
+	s.cancelLines()
 	s.generation++
 	s.targets, s.locations, s.lines = targets, locations, lines
 	s.marked = referenceMarks{}
@@ -418,71 +429,119 @@ func (a *App) stepReference(forward bool) {
 	a.openReference(s.targets[target])
 }
 
-// loadReferenceLines reads the line of every reference and has Core cut it for its row. An open
-// file's lines come from its editor on the window thread, which only reads rope lines; closed
-// files are read off it.
+func (s *referencesState) cancelLines() {
+	if s.linesCancel != nil {
+		s.linesCancel()
+		s.linesCancel = nil
+	}
+}
+
+// Classify each file before taking any lines from an editor snapshot or disk.
+// A slow read of a host file must not consume the next file's Core call budget.
 func (a *App) loadReferenceLines(p *project, generation uint64) {
 	s := &a.editor.refs
-	targets := s.targets
-	// texts holds the text of each target's start line once read, and read says which are.
-	texts, read := make([]string, len(targets)), make([]bool, len(targets))
-	var closed []core.ReferenceGroup
-	for _, g := range s.groups {
-		path := targets[g.Indices[0]].FilePath
-		if path == "" {
-			continue
+	targets, groups := s.targets, s.groups
+	open := make(map[string]rope.Rope)
+	for _, g := range groups {
+		if path := targets[g.Indices[0]].FilePath; path != "" {
+			if d := p.docs.byPath(filepath.Clean(path)); d != nil {
+				open[filepath.Clean(path)] = d.view.TextSnapshot()
+			}
 		}
-		if d := p.docs.byPath(path); d != nil {
-			text := d.view.TextSnapshot()
-			for _, i := range g.Indices {
-				if line := targets[i].Range.Start.Line; line >= 0 && line < text.LineCount() {
-					texts[i], read[i] = text.Line(line), true
+	}
+	kernel, w := a.kernel, a.navigationWorkspace(p)
+	sourceLanguageID := s.query.sourceLanguageID
+	parent, cancel := context.WithCancel(p.ctx)
+	s.linesCancel = cancel
+	a.backgroundIn(parent, 0, func(ctx context.Context) func(*App) {
+		defer cancel()
+		texts, read := make([]string, len(targets)), make([]bool, len(targets))
+		allowed := make(map[string]bool, len(groups))
+		resolvedRoot, rootErr := w.resolveRoot()
+		if rootErr != nil {
+			a.backgroundFailedIn(ctx, "lsp_navigation_target", navigationLogError(rootErr))
+		}
+		var loggedClassifyErr, loggedReadErr bool
+		for _, g := range groups {
+			if ctx.Err() != nil {
+				// log-exempt: 用户取消：替换或关闭引用列表后丢弃旧结果。
+				return nil
+			}
+			target := targets[g.Indices[0]]
+			if rootErr != nil || target.FilePath == "" {
+				continue
+			}
+			path := filepath.Clean(target.FilePath)
+			if _, seen := allowed[path]; !seen {
+				call, done := context.WithTimeout(ctx, kernelCallTimeout)
+				result, err := a.classifyNavigationTarget(call, w, resolvedRoot, target, sourceLanguageID)
+				done()
+				allowed[path] = err == nil && (result.Classification == core.NavigationTargetWorkspace || result.Classification == core.NavigationTargetExternalReadOnly)
+				if err != nil && !loggedClassifyErr && !errors.Is(err, context.Canceled) {
+					loggedClassifyErr = true
+					a.backgroundFailedIn(ctx, "lsp_navigation_target", navigationLogError(err))
 				}
 			}
-			continue
-		}
-		closed = append(closed, g)
-	}
-	kernel := a.kernel
-	a.background(p, 0, func(ctx context.Context) func(*App) {
-		for _, g := range closed {
-			// A file that cannot be read keeps its rows without their lines.
-			file := readLines(targets[g.Indices[0]].FilePath, referencePreviewLimit)
+			if !allowed[path] {
+				continue
+			}
+			if text, ok := open[path]; ok {
+				for _, i := range g.Indices {
+					if line := targets[i].Range.Start.Line; line >= 0 && line < text.LineCount() {
+						texts[i], read[i] = text.Line(line), true
+					}
+				}
+				continue
+			}
+			var data []byte
+			var err error
+			if w.remote != nil {
+				data, err = w.remote.read(ctx, path, referencePreviewLimit)
+			} else {
+				data, err = documentio.ReadFilePrefix(path, referencePreviewLimit)
+			}
+			if err != nil {
+				// log-exempt: 预期的缺失：引用目标已删除或超出预览限制，保留不带文本的行。
+				if !loggedReadErr && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errTooLarge) && !errors.Is(err, context.Canceled) {
+					loggedReadErr = true
+					a.backgroundFailedIn(ctx, "references_read", navigationLogError(err))
+				}
+				continue
+			}
+			file := strings.Split(string(data), "\n")
 			for _, i := range g.Indices {
 				if line := targets[i].Range.Start.Line; line >= 0 && line < len(file) {
-					texts[i], read[i] = file[line], true
+					texts[i], read[i] = strings.Clone(file[line]), true
 				}
 			}
 		}
 		request, asked := referenceLinesRequest(targets, texts, read)
-		if len(asked) == 0 {
-			return func(a *App) {
-				if s := &a.editor.refs; s.generation == generation && s.project == p {
-					s.linesLoaded = true
-				}
-			}
-		}
-		call, cancel := context.WithTimeout(ctx, kernelCallTimeout)
-		defer cancel()
-		lines, err := kernel.ReferenceLines(call, request)
-		return func(a *App) {
-			s := &a.editor.refs
-			if s.generation != generation || s.project != p {
-				return
-			}
+		var lines []core.ReferenceLine
+		var err error
+		if len(asked) > 0 {
+			call, done := context.WithTimeout(ctx, kernelCallTimeout)
+			lines, err = kernel.ReferenceLines(call, request)
+			done()
 			if err == nil && len(lines) != len(asked) {
 				err = errors.New("references lines answer does not match its usages")
 			}
-			if err != nil {
-				a.backgroundFailed("references_lines", err)
+		}
+		return func(a *App) {
+			s := &a.editor.refs
+			if a.project != p || s.generation != generation || s.project != p {
 				return
 			}
-			for k, i := range asked {
-				if i < len(s.lines) {
+			s.linesCancel = nil
+			s.targetAllowed = allowed
+			a.syncReferencePreview(p)
+			if err != nil {
+				a.backgroundFailed("references_lines", navigationLogError(err))
+			} else {
+				for k, i := range asked {
 					s.lines[i] = lines[k]
 				}
+				s.linesLoaded = true
 			}
-			s.linesLoaded = true
 			a.invalidator.Invalidate()
 		}
 	})
@@ -514,22 +573,6 @@ func referenceLinesRequest(targets []core.PluginSemanticLocation, texts []string
 	return request, asked
 }
 
-// readLines is the lines of the file at path, read up to limit bytes; nil when it cannot be
-// read.
-func readLines(path string, limit int64) []string {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	buf := make([]byte, limit)
-	n, err := io.ReadFull(file, buf)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil
-	}
-	return strings.Split(string(buf[:n]), "\n")
-}
-
 // referenceRange is the byte range of a usage in view's text, and false when it is not there.
 func referenceRange(view *editorview.View, at core.PluginDocumentRange) (editorview.Range, bool) {
 	start, ok := view.ByteOffset(at.Start.Line, at.Start.UTF16Column)
@@ -553,14 +596,14 @@ func (a *App) syncReferencePreview(p *project) {
 		return
 	}
 	path := s.targets[target].FilePath
-	if path == "" {
+	if path == "" || !s.targetAllowed[filepath.Clean(path)] {
 		if s.preview.path != "" || s.preview.view != nil {
 			s.preview.close()
 		}
 		return
 	}
 	at := s.targets[target].Range
-	a.showSourcePreview(p, &s.preview, path, at.Start.Line+1, func(a *App) bool {
+	a.showSourcePreview(p, &s.preview, filepath.Clean(path), at.Start.Line+1, func(a *App) bool {
 		return a.editor.refs.project == p && !a.editor.refs.hidePreview
 	})
 	view := s.preview.view
@@ -596,10 +639,10 @@ func (a *App) setReferencePreview(show bool) {
 
 // openReference opens the file of a target at its position.
 func (a *App) openReference(target core.PluginSemanticLocation) {
-	a.openDefinitionTarget(target)
+	a.openNavigationTargetWith(target, a.editor.refs.query.sourceLanguageID, false)
 }
 
 // openReferenceInRightSplit opens target in the right split relative to the active group.
 func (a *App) openReferenceInRightSplit(target core.PluginSemanticLocation) {
-	a.openDefinitionTargetInRightSplit(target)
+	a.openNavigationTargetWith(target, a.editor.refs.query.sourceLanguageID, true)
 }

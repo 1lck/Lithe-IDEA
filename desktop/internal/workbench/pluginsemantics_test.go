@@ -801,6 +801,16 @@ func TestFindReferencesFillsTheReferencesPaneAndOpensChosen(t *testing.T) {
 	if s.symbol != "one" {
 		t.Fatalf("searched symbol = %q, want the name under the caret", s.symbol)
 	}
+	// The first usage is selected, and once classification allows the file the preview shows it
+	// with the usage selected.
+	f.h.await("the usage's preview", func() bool {
+		view := s.preview.view
+		if view == nil || !s.linesLoaded {
+			return false
+		}
+		anchor, active := view.SelectionOffsets()
+		return s.preview.path == target && anchor == len("zero\n    ") && active == len("zero\n    one")
+	})
 	f.h.settle()
 	if !f.h.shows("B.java") || !f.h.shows("one();") || !f.h.shows("1 个结果") {
 		t.Fatalf("pane rows missing: %v", f.h.driver.Snapshot().Labels)
@@ -811,15 +821,6 @@ func TestFindReferencesFillsTheReferencesPaneAndOpensChosen(t *testing.T) {
 	if got := s.lines[0]; got.Text != "one();" || len(got.Ranges) != 1 || got.Ranges[0] != (core.SearchNameRange{Start: 0, Length: 3}) {
 		t.Fatalf("usage line = %+v", got)
 	}
-	// The first usage is selected, and the preview shows its file with the usage selected.
-	f.h.await("the usage's preview", func() bool {
-		view := s.preview.view
-		if view == nil {
-			return false
-		}
-		anchor, active := view.SelectionOffsets()
-		return s.preview.path == target && anchor == len("zero\n    ") && active == len("zero\n    one")
-	})
 	f.h.app.openReference(s.targets[0])
 	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(target) != nil })
 }

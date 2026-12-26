@@ -1314,8 +1314,12 @@ func (k *multiProjectLSPKernel) failSession(sessionID string, err error) {
 	}
 }
 
-func (k *multiProjectLSPKernel) StopPluginBackend(context.Context, string) error    { return nil }
-func (k *multiProjectLSPKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (k *multiProjectLSPKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+func (k *multiProjectLSPKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 func (k *multiProjectLSPKernel) SetDetailedDiagnostics(context.Context, string, bool) error {
 	return nil
 }

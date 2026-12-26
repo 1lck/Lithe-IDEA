@@ -284,7 +284,8 @@ func (a *Chat) Panel(p *Project) {
 	}
 }
 
-// agentsEmpty says that no installed plugin declares an agent and leads to the marketplace.
+// agentsEmpty says that no installed plugin declares an agent and leads to the marketplace,
+// and to AI Management when an AI window is available.
 func (a *Chat) agentsEmpty() {
 	lang := a.language()
 	ui.Column().Fill().Center().Gap(10).PadX(contentPad).Children(func() {
@@ -292,6 +293,15 @@ func (a *Chat) agentsEmpty() {
 		ui.Key("marketplace")
 		if ui.Button(i18n.Shared(lang, "desktop.agents.openMarketplace")).Outline().Clicked() {
 			ui.After(func() { a.host.OpenMarketplace() })
+		}
+		if a.aiWindow != nil {
+			ui.Key("manage")
+			if ui.Button(i18n.Shared(lang, "desktop.agents.manage")).Outline().Clicked() {
+				ui.After(func() {
+					a.performed("agents.manage", SurfaceButton)
+					a.host.OpenAIWindow(nil)
+				})
+			}
 		}
 	})
 }

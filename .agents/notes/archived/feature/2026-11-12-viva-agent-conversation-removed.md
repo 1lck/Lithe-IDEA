@@ -5,7 +5,7 @@
 
 ## 先说结论
 
-2026-11-25 用户决定重新做 Agent：只调用用户自己安装、登录好的官方 CLI，能用 CLI 原生协议就用原生，不行才用 ACP，本地会话的调用记录、统计和搜索放在 Core。设计见 [Agent 原生调用官方 CLI，本地会话记录与搜索放在 Core](../../proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)。此后，桌面端已恢复原生会话与 AI 管理。当前约束见[轮次交互](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)和[会话能力记录](../../../../shared/platform-feature-matrix/features/agent-native-sessions.json)。本文保留当时删除旧实现的原因。
+2026-11-25 用户决定重新做 Agent：只调用用户自己安装、登录好的官方 CLI，能用 CLI 原生协议就用原生，不行才用 ACP，本地会话的调用记录、统计和搜索放在 Core。设计见 [Agent 原生调用官方 CLI，本地会话记录与搜索放在 Core](../../proposed/architecture/2026-11-25-agent-native-cli-and-local-session-records.md)。此后，桌面端已恢复原生会话与 AI 管理。当时的约束见[轮次交互](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)和[会话能力记录](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/shared/platform-feature-matrix/features/agent-native-sessions.json)。现行入口见 [Agent Manager 模块](../../../../module/agent-manager/README.md)。本文保留当时删除旧实现的原因。
 
 2026-11-12 用户决定 Viva 桌面端不做 Agent 对话。#1799 删除了助手工具窗口、会话与历史、Agent 安装与管理、自定义 Agent，以及 Agents、指令、技能、Hooks、MCP 配置五个设置页；理由写在 `docs/viva-migration.md` 的“放弃：Agent 对话”。
 

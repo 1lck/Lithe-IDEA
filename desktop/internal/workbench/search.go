@@ -290,6 +290,7 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			if !a.refreshGitIndexing(p) {
 				a.observeWorkspaceStructureChanges(p, nil, true)
 			}
+			a.observeVcsWorkspaceChanges(p, nil, true)
 			changed = true
 		} else if len(events.Names) > 0 {
 			wasFindFull := s.fullResync
@@ -299,6 +300,7 @@ func (a *App) drainProjectSearchWatch(p *project, slot *documentWatch) {
 			}
 			a.refreshIndexingForChangedFiles(p, events.Names)
 			a.observeWorkspaceStructureChanges(p, events.Names, false)
+			a.observeVcsWorkspaceChanges(p, events.Names, false)
 			changed = true
 		}
 	}

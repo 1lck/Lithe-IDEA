@@ -45,19 +45,25 @@ func (a *App) setPluginAutoUpdates(enabled bool) {
 	if u == nil || u.enabled == enabled {
 		return
 	}
-	u.enabled = enabled
-	for _, tab := range a.everyTab() {
-		tab.settings.AutoUpdatePlugins = enabled
+	a.settings.AutoUpdatePlugins = enabled
+	a.applyPluginAutoUpdates(enabled)
+	a.saveSettings()
+}
+
+func (a *App) applyPluginAutoUpdates(enabled bool) {
+	u := a.pluginAuto
+	if u == nil {
+		return
 	}
+	u.enabled = enabled
 	if enabled {
 		a.schedulePluginAutoUpdate(pluginAutoFirstCheck)
-	} else {
-		a.stopPluginAutoTimer()
-		if u.cancel != nil {
-			u.cancel()
-		}
+		return
 	}
-	a.saveSettings()
+	a.stopPluginAutoTimer()
+	if u.cancel != nil {
+		u.cancel()
+	}
 }
 
 func (a *App) schedulePluginAutoUpdate(delay time.Duration) {

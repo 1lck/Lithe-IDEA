@@ -44,10 +44,28 @@ type RuntimeEnvironment struct {
 
 // SetRuntimeLanguage supplies the UI's current language without reading view state on an I/O worker.
 func (s *Service) SetRuntimeLanguage(language string) {
-	if s == nil || s.Backend == nil {
+	if s == nil {
 		return
 	}
-	s.Backend.SetLocale(language)
+	copyLang := language
+	s.runtimeLang.Store(&copyLang)
+	if s.Backend != nil {
+		s.Backend.SetLocale(language)
+	}
+}
+
+// runtimeLanguage is the latest UI language tag supplied by the workbench.
+func (s *Service) runtimeLanguage() string {
+	if s == nil {
+		return ""
+	}
+	if lang := s.runtimeLang.Load(); lang != nil {
+		return *lang
+	}
+	if s.Backend != nil {
+		return s.Backend.Locale()
+	}
+	return ""
 }
 
 // ArchivePlatform is the platform Core selects this host's pinned archives for: managed runtime
@@ -275,6 +293,7 @@ func (s *Service) runtimeTools(ctx context.Context, manifest json.RawMessage, pl
 		}
 		selected, err := toolchain.Resolve(ctx, kernel, "", ".", dependency.Tool, "", nil, []json.RawMessage{manifest}, toolchain.Options{
 			Global: true, GlobalRoot: s.Settings.PreferenceDirectory(), WorkspaceRoots: workspaceRoots,
+			BackgroundFailed: s.ToolchainBackgroundFailed,
 		})
 		var unavailable *toolchain.UnavailableError
 		if errors.As(err, &unavailable) && !unavailable.Terminal {
@@ -307,6 +326,7 @@ func (s *Service) validateRuntimeTool(ctx context.Context, manifest json.RawMess
 	}
 	selected, err := toolchain.Resolve(ctx, kernel, "", ".", dependency.Tool, "", &toolchain.Fixed{Home: installation.Home}, []json.RawMessage{manifest}, toolchain.Options{
 		Global: true, GlobalRoot: s.Settings.PreferenceDirectory(), WorkspaceRoots: workspaceRoots,
+		BackgroundFailed: s.ToolchainBackgroundFailed,
 	})
 	if err != nil {
 		return toolchain.Selection{}, err

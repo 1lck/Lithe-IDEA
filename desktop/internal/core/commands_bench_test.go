@@ -178,6 +178,15 @@ func BenchmarkCoreCommand(b *testing.B) {
 			symbols, err := client.MarkdownOutline(ctx, markdown.String())
 			return want("headings", len(symbols), 500, err)
 		}},
+		{"ClassifyNavigationTarget", func(ctx context.Context) error {
+			target, err := client.ClassifyNavigationTarget(ctx, NavigationTargetClassificationRequest{
+				Platform: "posix", WorkspaceRoot: "/work/project", Path: "/lib/source.go", LanguageID: "go", SourceLanguageID: "go",
+			})
+			if err == nil && (target.Classification != NavigationTargetExternalReadOnly || !target.IsReadOnly) {
+				return fmt.Errorf("unexpected navigation classification: %+v", target)
+			}
+			return err
+		}},
 		{"HoverDoc", func(ctx context.Context) error {
 			doc, err := client.RenderHoverDoc(ctx, []byte(markdown.String()[:2000]), true, "go")
 			return want("blocks", len(doc.Blocks), 1, err)

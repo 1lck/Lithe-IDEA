@@ -4,7 +4,7 @@
   "group": "编辑器",
   "capability": "通过用户选定的工作区插件为选区或当前行生成修改，预览差异后接受，并支持撤销。",
   "owner": "AI",
-  "verification": "在设置的 AI › 生成页切换两个导出 ai.generate v1 的合成插件，重启后核对选择。选中代码或把光标放在非空行，按命令键或控制键加 K，输入指令并确认只有指定插件收到请求。检查预览、接受、撤销、取消和过期拒绝。清空选择、禁用或移除插件、改为不兼容版本时，菜单和快捷键均不可用。",
+  "verification": "在设置的 AI › 生成页切换两个导出 ai.generate v1 的合成插件，重启后核对选择。选中代码或把光标放在非空行，按命令键或控制键加 K，输入指令并确认只有指定插件收到请求。检查预览、接受、撤销、取消和过期拒绝。清空选择、禁用或移除插件、改为不兼容版本时，菜单和快捷键均不可用。用保留旧版供应商、模型、会话搜索和密钥存储选项的配置启动，确认不会自动选中生成插件。手动选择后重新读取配置，核对新的插件标识和原有迁移数据。同时打开两个提供不同插件的工作区，切换行内编辑插件，确认另一窗口取消旧请求并保留新选择。若该插件在本工作区不可用，设置页应明确显示。",
   "notes": "aiGeneration.inlineEditPluginID 必须指向已启用且声明工作区 ai.generate v1 的插件。不会自动选择其他插件或使用本机供应商。请求不带绝对文件路径。",
   "macos": {
     "implementationStatus": "implemented",
@@ -24,7 +24,10 @@
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/workbench/ai_generation_test.go",
-      "desktop/internal/workbench/shortcut_context.go"
+      "desktop/internal/workbench/shortcut_context.go",
+      "desktop/internal/workbench/app_settings_publication.go",
+      "desktop/internal/workbench/app_settings_publication_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication_test.go"
     ]
   },
   "windows": {
@@ -45,7 +48,10 @@
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/workbench/ai_generation_test.go",
-      "desktop/internal/workbench/shortcut_context.go"
+      "desktop/internal/workbench/shortcut_context.go",
+      "desktop/internal/workbench/app_settings_publication.go",
+      "desktop/internal/workbench/app_settings_publication_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication_test.go"
     ]
   },
   "linux": {
@@ -66,7 +72,10 @@
       "desktop/internal/settingswindow/ai_generation_view.go",
       "desktop/internal/settingswindow/ai_generation_test.go",
       "desktop/internal/workbench/ai_generation_test.go",
-      "desktop/internal/workbench/shortcut_context.go"
+      "desktop/internal/workbench/shortcut_context.go",
+      "desktop/internal/workbench/app_settings_publication.go",
+      "desktop/internal/workbench/app_settings_publication_test.go",
+      "desktop/internal/settingswindow/editor_preferences_publication_test.go"
     ]
   },
   "legacy": {

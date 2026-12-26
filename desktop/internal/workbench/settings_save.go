@@ -17,9 +17,7 @@ const settingsFlushTimeout = 5 * time.Second
 type settingsSaveRequest struct {
 	target       *App
 	ctx          context.Context
-	next         settings
 	geometry     settingsGeometry
-	themeMode    *themeChoice
 	geometryOnly bool
 	serial       uint64
 	writer       func(*store.Store, settings) (string, error)
@@ -73,37 +71,50 @@ func (b *settingsSaveBatch) wait(ctx context.Context) error {
 
 func (a *App) settingsSaveState() *editorPreferencesPublication {
 	if a.settingsPublication == nil {
-		a.settingsPublication = &editorPreferencesPublication{latest: editorPreferencesSnapshot{
-			stored: cloneStoredEditorPreferences(a.settings.EditorPreferences), resolved: a.editorPreferences, generation: 1,
-		}, watch: &documentWatch{}}
+		seed := a.settingsBase
+		if a.settingsAppGeneration == 0 {
+			seed = a.settings.clone()
+		}
+		a.settingsPublication = &editorPreferencesPublication{
+			latest: editorPreferencesSnapshot{
+				stored:     cloneStoredEditorPreferences(a.settings.EditorPreferences),
+				resolved:   cloneResolvedEditorPreferences(a.editorPreferences),
+				generation: 1,
+			},
+			appLatest: appSettingsSnapshot{
+				values:     seed,
+				generation: 1,
+			},
+			watch: &documentWatch{},
+		}
 	}
 	return a.settingsPublication
 }
 
-// A tab opened during a write starts with the settings it would have read
-// had the write finished. A geometry-only update can overlay a disk read.
-func (state *editorPreferencesPublication) queuedSettings() (*settings, settingsGeometry) {
-	var geometry settingsGeometry
+// snapshotLocked joins two independently published revisions. New windows and
+// the writer both need the latest editor preferences, including during recovery.
+func (state *editorPreferencesPublication) snapshotLocked() settings {
+	snapshot := state.appLatest.values
+	snapshot.EditorPreferences = state.latest.stored
+	return snapshot.clone()
+}
+
+// A new window can open while geometry is still in the active or pending batch.
+func (state *editorPreferencesPublication) publishedSnapshot() (appSettingsSnapshot, editorPreferencesSnapshot) {
 	if state == nil {
-		return nil, geometry
+		return appSettingsSnapshot{}, editorPreferencesSnapshot{}
 	}
 	state.Lock()
 	defer state.Unlock()
-	var next *settings
+	snapshot := state.snapshotLocked()
 	for _, batch := range [2]*settingsSaveBatch{state.activeSave, state.pendingSave} {
-		if batch == nil {
-			continue
-		}
-		req := &batch.request
-		if req.geometryOnly {
-			geometry = geometry.with(req.geometry)
-		} else {
-			snapshot := req.next
-			snapshot.EditorPreferences = state.latest.stored
-			next, geometry = &snapshot, req.geometry
+		if batch != nil {
+			batch.request.geometry.apply(&snapshot)
 		}
 	}
-	return next, geometry
+	return appSettingsSnapshot{values: snapshot, generation: state.appLatest.generation}, editorPreferencesSnapshot{
+		stored: snapshot.EditorPreferences, resolved: cloneResolvedEditorPreferences(state.latest.resolved), generation: state.latest.generation,
+	}
 }
 
 func (a *App) saveSettings() {
@@ -112,7 +123,10 @@ func (a *App) saveSettings() {
 
 func (a *App) queueSettingsSave() *settingsSaveBatch {
 	a.settings.WorkbenchBackground = a.savedBackgroundState()
-	a.updates.store(&a.settings)
+	if a.updates != nil {
+		a.updates.store(&a.settings)
+	}
+	a.publishAppSettings()
 	return a.enqueueSettingsSave(false, nil)
 }
 
@@ -122,37 +136,12 @@ func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswin
 		geometry.owner, geometry.workbench = a.sessions, geo
 	}
 	request := settingsSaveRequest{
-		target: a, ctx: a.operationContext(context.Background()), next: a.settings.clone(),
+		target: a, ctx: a.operationContext(context.Background()),
 		geometry: geometry, geometryOnly: geometryOnly, writer: a.settingsDiskWriter,
-	}
-	if a.themes.pendingMode && !geometryOnly {
-		choice := a.settings.Theme
-		request.themeMode = &choice
-		a.themes.pendingMode = false
 	}
 	state := a.settingsSaveState()
 	state.Lock()
-	if state.pendingSave == nil {
-		state.pendingSave = &settingsSaveBatch{done: make(chan struct{})}
-	} else {
-		previous := state.pendingSave.request
-		if request.geometryOnly {
-			// Keep a full save and its operation context when a close only adds sizes.
-			request = previous
-		}
-		request.geometry = previous.geometry.with(geometry)
-		if request.themeMode == nil {
-			request.themeMode = previous.themeMode
-		}
-	}
-	batch := state.pendingSave
-	state.saveSerial++
-	request.serial = state.saveSerial
-	batch.request = request
-	start := state.saveIdle == nil
-	if start {
-		state.saveIdle = make(chan struct{})
-	}
+	batch, start := state.enqueueSettingsSaveLocked(request)
 	state.Unlock()
 	if start {
 		dir := a.store.Dir()
@@ -162,6 +151,31 @@ func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswin
 		})
 	}
 	return batch
+}
+
+// A background copy can finish after its window has closed. The worker
+// publishing the copy can still join or start the directory's existing writer.
+func (state *editorPreferencesPublication) enqueueSettingsSaveLocked(request settingsSaveRequest) (*settingsSaveBatch, bool) {
+	if state.pendingSave == nil {
+		state.pendingSave = &settingsSaveBatch{done: make(chan struct{})}
+	} else {
+		previous := state.pendingSave.request
+		geometry := previous.geometry.with(request.geometry)
+		if request.geometryOnly {
+			// Keep a full save and its operation context when a close only adds sizes.
+			request = previous
+		}
+		request.geometry = geometry
+	}
+	batch := state.pendingSave
+	state.saveSerial++
+	request.serial = state.saveSerial
+	batch.request = request
+	start := state.saveIdle == nil
+	if start {
+		state.saveIdle = make(chan struct{})
+	}
+	return batch, start
 }
 
 // writeSettings owns the only active write for this preferences directory. Its
@@ -181,13 +195,16 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		state.Lock()
 		batch := state.pendingSave
 		state.activeSave, state.pendingSave = batch, nil
-		editor, pendingEditor := state.latest, state.pendingEditor
+		editorGeneration, pendingEditor := state.latest.generation, state.pendingEditor
+		appSnap := state.snapshotLocked()
+		appDirty := maps.Clone(state.appDirty)
 		state.Unlock()
 
 		req := batch.request
+		writesMode := appDirty["Theme"] != 0
 		var backup string
 		if err == nil {
-			backup, err = req.write(dir, editor.stored, pendingEditor, unlock)
+			backup, err = req.write(dir, appSnap, appDirty, pendingEditor, unlock)
 		}
 		if err != nil {
 			req.target.operationFailedIn(req.ctx, "settings_save", documentLogError(err))
@@ -195,8 +212,18 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		state.Lock()
 		if err == nil {
 			state.savedSerial = req.serial
-			if state.latest.generation == editor.generation {
+			req.geometry.apply(&state.appLatest.values)
+			if state.latest.generation == editorGeneration {
 				state.pendingEditor = false
+			}
+			if writesMode {
+				// Include in-flight reads that have not published a catalog yet.
+				state.themeModeRevision = max(state.themeModeRevision, state.themes.Reload(false))
+			}
+			for field, gen := range appDirty {
+				if state.appDirty[field] <= gen {
+					delete(state.appDirty, field)
+				}
 			}
 		}
 		state.Unlock()
@@ -214,9 +241,6 @@ func (state *editorPreferencesPublication) writeSettings(dir string) {
 		close(batch.done)
 		state.activeSave = nil
 		state.Unlock()
-		if req.themeMode != nil {
-			state.themes.Reload(false)
-		}
 	}
 }
 
@@ -226,36 +250,30 @@ func lockSettingsFile(dir string) (func() error, error) {
 	return store.At(dir).LockSettings(ctx)
 }
 
-func (r settingsSaveRequest) write(dir string, editor core.EditorStoredPreferences, pendingEditor bool, unlock func() error) (backup string, err error) {
+func (r settingsSaveRequest) write(dir string, appSnap settings, appDirty map[string]uint64, pendingEditor bool, unlock func() error) (backup string, err error) {
 	defer func() { err = errors.Join(err, unlock()) }()
 	// Reload under the OS lock to preserve keys written since startup and to
 	// move unreadable content aside before replacing it.
 	disk := store.At(dir)
 	var current settings
 	found, loadErr := disk.Load(settingsFile, &current)
-	next := r.next
-	if r.geometryOnly && found && loadErr == nil {
-		next = current
-	}
-	r.geometry.apply(&next)
-	// An independent process can select a theme while this tab is open.
-	// A full save of language, geometry, etc. must retain those disk values.
+	next := appSnap
 	if found && loadErr == nil {
-		next.ThemeConfig = current.ThemeConfig
-		next.Theme = current.Theme
-	}
-	if r.themeMode != nil {
-		next.Theme = *r.themeMode
-	}
-	if pendingEditor {
-		next.EditorPreferences = editor
-		// Explicit role colors have a separate checked writer. A pending
-		// change to wrapping or line numbers cannot put an old map back.
-		if found && loadErr == nil {
+		next = current
+		// A closing window contributes only geometry. A previous failed
+		// save can still leave dirty fields owned by the directory to retry.
+		overlayAppSettings(&next, appSnap, appDirty)
+		if pendingEditor {
+			next.EditorPreferences = appSnap.EditorPreferences
+			// Explicit role colors have a separate checked writer.
 			next.EditorPreferences.SyntaxColors = current.EditorPreferences.SyntaxColors
 		}
-	} else if found && loadErr == nil {
-		next.EditorPreferences = current.EditorPreferences
+	}
+	r.geometry.apply(&next)
+	// Mode is a dirty field like any other local choice. Theme slot edits
+	// have their own checked writer and cannot be replaced by a full save.
+	if found && loadErr == nil {
+		next.ThemeConfig = current.ThemeConfig
 	}
 	if r.writer != nil {
 		return r.writer(disk, next)
@@ -307,6 +325,8 @@ func (a *App) flushSettings(timeout time.Duration, allow func()) {
 // encoding and merging are deferred to the writer.
 func (s settings) clone() settings {
 	s.EditorPreferences = cloneStoredEditorPreferences(s.EditorPreferences)
+	s.WindowOrigin = cloneSetting(s.WindowOrigin)
+	s.SettingsWindowOrigin = cloneSetting(s.SettingsWindowOrigin)
 	s.KeymapSchemes.Schemes = slices.Clone(s.KeymapSchemes.Schemes)
 	for i := range s.KeymapSchemes.Schemes {
 		scheme := &s.KeymapSchemes.Schemes[i]
@@ -317,6 +337,8 @@ func (s settings) clone() settings {
 	s.GitAutoFetchDisabledRepos = slices.Clone(s.GitAutoFetchDisabledRepos)
 	s.DismissedPluginRecommendations = slices.Clone(s.DismissedPluginRecommendations)
 	s.EditorTabLimit = cloneSetting(s.EditorTabLimit)
+	s.TreeNameDurationMS = cloneSetting(s.TreeNameDurationMS)
+	s.TerminalProvider = cloneSetting(s.TerminalProvider)
 	s.RecentProjectCapacity = cloneSetting(s.RecentProjectCapacity)
 	s.ProcessTermination.ConfirmTerminalTabClose = cloneSetting(s.ProcessTermination.ConfirmTerminalTabClose)
 	s.ProcessTermination.GracefulStopSeconds = cloneSetting(s.ProcessTermination.GracefulStopSeconds)
@@ -341,6 +363,10 @@ func (s settings) clone() settings {
 func cloneStoredEditorPreferences(p core.EditorStoredPreferences) core.EditorStoredPreferences {
 	p.SyntaxColors = maps.Clone(p.SyntaxColors)
 	p.LineNumbers = cloneSetting(p.LineNumbers)
+	p.FoldImportsByDefault = cloneSetting(p.FoldImportsByDefault)
+	p.FoldMethodsByDefault = cloneSetting(p.FoldMethodsByDefault)
+	p.FoldNestedTypesByDefault = cloneSetting(p.FoldNestedTypesByDefault)
+	p.FoldTypesInFunctionsByDefault = cloneSetting(p.FoldTypesInFunctionsByDefault)
 	p.Whitespace = cloneSetting(p.Whitespace)
 	p.IndentGuides = cloneSetting(p.IndentGuides)
 	p.RainbowIndentGuides = cloneSetting(p.RainbowIndentGuides)

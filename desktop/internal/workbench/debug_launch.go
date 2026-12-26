@@ -100,7 +100,7 @@ func (a *App) resolveAdapterProcess(ctx context.Context, adapter debugAdapter, p
 			if err != nil {
 				return "", nil, nil, err
 			}
-			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform(), GlobalRoot: a.globalToolchainRoot()})
+			selected, err = toolchain.Resolve(ctx, a.kernel, root, ".", plan.Launch.Tool, plan.Launch.MinimumVersion, &toolchain.Fixed{Executable: runtime}, manifests, toolchain.Options{Platform: buildPlatform(), GlobalRoot: a.globalToolchainRoot(), BackgroundFailed: a.backgroundFailedIn})
 			if err != nil {
 				return "", nil, nil, err
 			}

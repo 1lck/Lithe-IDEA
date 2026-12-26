@@ -299,6 +299,7 @@ func (a *App) armAutoFetch(p *project) {
 			}
 			for _, tab := range a.everyTab() {
 				tab.autoFetchChoices = plan
+				tab.notifySettingsWindow()
 			}
 			if plan.Paused {
 				return
@@ -545,106 +546,84 @@ func (a *App) autoFetchSyncEnded(p *project, err error) {
 	}
 }
 
-// setGitAutoFetch stores the background fetch switch and its interval, in seconds with 0 for
-// Core's default, and applies them to every open project tab of the window.
+// setGitAutoFetch stores the switch and its interval in seconds (0 uses Core's default).
 func (a *App) setGitAutoFetch(on bool, interval int) {
 	if a.settings.GitAutoFetch == on && a.settings.GitAutoFetchInterval == interval {
 		return
 	}
-	for _, tab := range a.everyTab() {
-		tab.settings.GitAutoFetch, tab.settings.GitAutoFetchInterval = on, interval
-		if p := tab.project; p != nil {
-			if on {
-				p.autoFetch.paused = false
-				p.autoFetch.pausedRepoKey = ""
-				tab.armAutoFetch(p)
-			} else {
-				tab.stopAutoFetch(p)
-			}
-		}
-		tab.publishAutoFetchRepos()
-		if tab.settingsWindow != nil {
-			tab.settingsWindow.SetGitAutoFetchState(on, interval, tab.settings.GitAutoFetchDisabledRepos)
-		}
-	}
+	prev := a.settings
+	a.settings.GitAutoFetch, a.settings.GitAutoFetchInterval = on, interval
+	a.applyGitAutoFetch(prev)
 	a.saveSettings()
 }
 
-// setGitAutoFetchRepoEnabled enables or disables background auto-fetch for a single canonical
-// repository key across every open project tab of the window.
 func (a *App) setGitAutoFetchRepoEnabled(repoKey string, enabled bool) {
-	repoKey = strings.TrimSpace(repoKey)
-	if repoKey == "" {
-		return
+	if repoKey = strings.TrimSpace(repoKey); repoKey != "" {
+		a.setGitAutoFetchExclusions(setAutoFetchDisabledRepo(a.settings.GitAutoFetchDisabledRepos, repoKey, !enabled))
 	}
-	next := setAutoFetchDisabledRepo(a.settings.GitAutoFetchDisabledRepos, repoKey, !enabled)
+}
+
+func (a *App) resetGitAutoFetchRepos() {
+	a.setGitAutoFetchExclusions(nil)
+}
+
+func (a *App) setGitAutoFetchExclusions(next []string) {
 	if slices.Equal(a.settings.GitAutoFetchDisabledRepos, next) {
 		return
 	}
-	for _, tab := range a.everyTab() {
-		tab.settings.GitAutoFetchDisabledRepos = slices.Clone(next)
-		tab.syncAutoFetchDisabledSnapshot()
-		if p := tab.project; p != nil {
-			if !enabled {
-				var abort context.CancelFunc
-				p.autoFetch.mu.Lock()
-				if p.autoFetch.activeKey == repoKey && p.autoFetch.activeCancel != nil {
-					abort = p.autoFetch.activeCancel
-				}
-				p.autoFetch.mu.Unlock()
-				if abort != nil {
-					abort()
-				}
-				if p.autoFetch.paused && p.autoFetch.pausedRepoKey == repoKey {
-					p.autoFetch.paused = false
-					p.autoFetch.pausedRepoKey = ""
-					p.autoFetch.failures = 0
-					p.autoFetch.ended = time.Time{}
-					if len(tab.autoFetchEnabledTargets(p)) > 0 {
-						tab.armAutoFetch(p)
-					} else {
-						tab.stopAutoFetchTimer(p)
-					}
-				} else if p.git.loaded && len(tab.autoFetchEnabledTargets(p)) == 0 {
-					tab.stopAutoFetchTimer(p)
-				}
-			} else if tab.projectHasAutoFetchRepoKey(p, repoKey) && tab.autoFetchOn(p) && p.autoFetch.cancel == nil && !p.autoFetch.paused {
-				p.autoFetch.ended = time.Time{}
-				tab.armAutoFetch(p)
-			}
-		}
-		tab.publishAutoFetchRepos()
-		if tab.settingsWindow != nil {
-			tab.settingsWindow.SetGitAutoFetchState(tab.settings.GitAutoFetch, tab.settings.GitAutoFetchInterval, next)
-		}
-	}
+	prev := a.settings
+	a.settings.GitAutoFetchDisabledRepos = next
+	a.applyGitAutoFetch(prev)
 	a.saveSettings()
 }
 
-// resetGitAutoFetchRepos clears every per-repository auto-fetch exclusion across open tabs.
-func (a *App) resetGitAutoFetchRepos() {
-	if len(a.settings.GitAutoFetchDisabledRepos) == 0 {
+// applyGitAutoFetch handles both local edits and coalesced changes from other windows.
+// A publication may switch multiple per-repository choices and the schedule at once.
+func (a *App) applyGitAutoFetch(prev settings) {
+	schedule := prev.GitAutoFetch != a.settings.GitAutoFetch || prev.GitAutoFetchInterval != a.settings.GitAutoFetchInterval
+	exclusions := !slices.Equal(prev.GitAutoFetchDisabledRepos, a.settings.GitAutoFetchDisabledRepos)
+	if !schedule && !exclusions {
 		return
 	}
-	prevDisabled := a.settings.GitAutoFetchDisabledRepos
-	for _, tab := range a.everyTab() {
-		tab.settings.GitAutoFetchDisabledRepos = nil
-		tab.syncAutoFetchDisabledSnapshot()
-		if p := tab.project; p != nil && tab.autoFetchOn(p) && p.autoFetch.cancel == nil && !p.autoFetch.paused && len(tab.autoFetchEnabledTargets(p)) > 0 {
-			restored := slices.ContainsFunc(prevDisabled, func(key string) bool {
-				return tab.projectHasAutoFetchRepoKey(p, key)
-			})
-			if restored || p.autoFetch.timer == nil {
-				p.autoFetch.ended = time.Time{}
-				tab.armAutoFetch(p)
+	if exclusions {
+		a.syncAutoFetchDisabledSnapshot()
+	}
+	if p := a.project; p != nil {
+		f := &p.autoFetch
+		restart := false
+		if exclusions {
+			f.mu.Lock()
+			key, cancel := f.activeKey, f.activeCancel
+			f.mu.Unlock()
+			if cancel != nil && a.isAutoFetchRepoKeyDisabled(key) {
+				cancel()
+			}
+			if f.paused && a.isAutoFetchRepoKeyDisabled(f.pausedRepoKey) {
+				f.paused, f.pausedRepoKey, f.failures = false, "", 0
+				restart = true
+			}
+			if slices.ContainsFunc(prev.GitAutoFetchDisabledRepos, func(key string) bool {
+				return !a.isAutoFetchRepoKeyDisabled(key) && a.projectHasAutoFetchRepoKey(p, key)
+			}) {
+				restart = true
 			}
 		}
-		tab.publishAutoFetchRepos()
-		if tab.settingsWindow != nil {
-			tab.settingsWindow.SetGitAutoFetchState(tab.settings.GitAutoFetch, tab.settings.GitAutoFetchInterval, nil)
+		if schedule && a.settings.GitAutoFetch {
+			f.paused, f.pausedRepoKey = false, ""
+		}
+		switch {
+		case !a.settings.GitAutoFetch:
+			a.stopAutoFetch(p)
+		case p.git.loaded && len(a.autoFetchEnabledTargets(p)) == 0:
+			a.stopAutoFetchTimer(p)
+		case schedule || restart || (f.timer == nil && !f.planning):
+			if restart {
+				f.ended = time.Time{}
+			}
+			a.armAutoFetch(p)
 		}
 	}
-	a.saveSettings()
+	a.publishAutoFetchRepos()
 }
 
 // loadAutoFetchChoices reads from Core the intervals the Git settings page offers and its
@@ -663,6 +642,7 @@ func (a *App) loadAutoFetchChoices() {
 			}
 			for _, tab := range a.everyTab() {
 				tab.autoFetchChoices = plan
+				tab.notifySettingsWindow()
 			}
 		}
 	})

@@ -529,9 +529,9 @@ func (a *App) drawGitMergeGap(dc *ui.DrawContext, p *project, d *document, s *gi
 			color = a.gitMergeBlockColor(m, *f.Block)
 		}
 		if ours {
-			a.drawDiffBand(canvas, r, x0, x1, st, sb, rt, rb, color)
+			a.drawDiffBand(canvas, r, x0, x1, st, sb, rt, rb, color, false)
 		} else {
-			a.drawDiffBand(canvas, r, x0, x1, rt, rb, st, sb, color)
+			a.drawDiffBand(canvas, r, x0, x1, rt, rb, st, sb, color, false)
 		}
 		if f.Block == nil || !fresh || *f.Block >= len(m.blocks) || m.blocks[*f.Block].resolved {
 			continue

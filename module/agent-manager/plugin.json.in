@@ -42,6 +42,7 @@
       "id": "dev.lithe.agent-manager.conversations",
       "title": "Agents (Lithe Agent Manager)",
       "placement": "right",
+      "icon": { "path": "icons/agents.svg", "mode": "template" },
       "processView": { "function": "conversations.open", "protocol": 1 }
     }],
     "windows": [{
