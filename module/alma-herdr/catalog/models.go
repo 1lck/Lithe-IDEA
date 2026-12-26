@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"alma-herdr/proc"
 )
 
 // AgentModel is AgentModel: what `--model` takes, the model's own name
@@ -465,7 +467,7 @@ func runCommand(name, stdin string, args ...string) (string, error) {
 		cmd.Dir = home // no project's settings
 	}
 	cmd.WaitDelay = 2 * time.Second
-	hideWindow(cmd)
+	proc.HideWindow(cmd)
 	out, err := cmd.Output()
 	if len(out) > 8<<20 {
 		out = out[:8<<20]

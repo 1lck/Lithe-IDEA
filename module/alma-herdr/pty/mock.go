@@ -12,6 +12,7 @@ type MockInputKind string
 
 const (
 	MockInputText     MockInputKind = "text"
+	MockInputTyped    MockInputKind = "typed"
 	MockInputKeys     MockInputKind = "keys"
 	MockInputStopTurn MockInputKind = "stop_turn"
 	MockInputResize   MockInputKind = "resize"
@@ -162,6 +163,10 @@ func (m *MockPTY) Wheel(lines, col, row int) error {
 func (m *MockPTY) SendText(text string) error {
 	raw := EncodePaste(text, m.screen.BracketedPaste())
 	return m.record(MockInput{Kind: MockInputText, Text: text, Raw: raw})
+}
+
+func (m *MockPTY) Type(text string) error {
+	return m.record(MockInput{Kind: MockInputTyped, Text: text, Raw: []byte(text)})
 }
 
 func (m *MockPTY) SendKeys(keys ...string) error {

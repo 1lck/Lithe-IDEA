@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +216,62 @@ func TestClaudeFencedCommand(t *testing.T) {
 	diff := strings.NewReplacer("Bash command", "Edit file", "mkdir -p /tmp/x && touch /tmp/x/y", "1 -old").Replace(screen)
 	if p := ParsePromptForAgent(core.AgentClaude, diff); p == nil || p.Context == nil || p.Context.Command != nil {
 		t.Errorf("a diff was read as a command: %+v", p)
+	}
+}
+
+// Windows 11 with herdr-core, read by Alma (Claude Code 2.1.281, Codex 0.161.0).
+func TestWindowsScreens(t *testing.T) {
+	for _, c := range []struct {
+		file, first string
+		options     int
+	}{
+		{"claude-ask", "Red", 4}, {"claude-bash", "Yes", 4}, {"codex-approve", "Yes, proceed (y)", 3},
+	} {
+		for _, kind := range []string{".ansi", ".text"} {
+			b, err := os.ReadFile("testdata/windows-screens/" + c.file + kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			agent := core.AgentClaude
+			if strings.HasPrefix(c.file, "codex") {
+				agent = core.AgentCodex
+			}
+			p := ParsePromptForAgent(agent, string(b))
+			if p == nil || len(p.Options) != c.options || p.Options[0].Label != c.first {
+				t.Errorf("%s%s: read as %+v", c.file, kind, p)
+			}
+			if !ScreenDialog(string(b)) || ComposerReady(agent, string(b)) {
+				t.Errorf("%s%s: not read as a dialog", c.file, kind)
+			}
+		}
+	}
+	for _, folder := range []string{`~\Dev\demo`, `D:\demo`, "~/Dev/demo"} {
+		screen := strings.ReplaceAll(codexSparkles, "~/Dev/demo", folder)
+		if !ComposerReady(core.AgentCodex, screen) {
+			t.Errorf("no input box over the footer with %s", folder)
+		}
+	}
+}
+
+func TestComposerHolds(t *testing.T) {
+	long := strings.Repeat("a long message that wraps ", 6)
+	claude := func(held string) string { return strings.Replace(claudeIdle, "❯", "❯ "+held, 1) }
+	codex := func(held string) string { return strings.Replace(codexSparkles, "Ask Codex to do anything", held, 1) }
+	for _, c := range []struct {
+		name, screen, message string
+		holds, known          bool
+	}{
+		{"empty", claudeIdle, "hello", false, true},
+		{"held", claude("hello"), "hello", true, true},
+		{"wrapped", claude(long[:60] + "\n  " + long[60:]), long, true, true},
+		{"folded", claude("[Pasted text #1 +12 lines]"), "a\nb", true, true},
+		{"in the hint of an empty box", claude(`Try "fix the build"`), "fix", false, true},
+		{"codex empty", codexSparkles, "hello", false, true},
+		{"codex held", codex("have a look at the relay"), "have a look at the relay", true, true},
+		{"dialog", claudeTrust, "hello", false, false},
+	} {
+		if holds, known := ComposerHolds(c.screen, c.message); holds != c.holds || known != c.known {
+			t.Errorf("%s: holds %v known %v", c.name, holds, known)
+		}
 	}
 }

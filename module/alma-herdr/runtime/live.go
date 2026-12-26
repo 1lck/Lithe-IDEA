@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	"alma-herdr/catalog"
 	"alma-herdr/core"
+	"alma-herdr/proc"
 	"alma-herdr/prompt"
 	"alma-herdr/pty"
 	"alma-herdr/transcript"
@@ -347,16 +347,7 @@ func (b *LiveBackend) inUse(agent core.AgentKind, sessionID, path string) bool {
 	if agent == core.AgentAgy {
 		path = filepath.Dir(filepath.Dir(filepath.Dir(path))) // brain/<id>
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	out, _ := exec.CommandContext(ctx, "lsof", "-t", "--", path).Output()
-	self := fmt.Sprint(os.Getpid())
-	for _, pid := range strings.Fields(string(out)) {
-		if pid != self {
-			return true
-		}
-	}
-	return false
+	return proc.HoldsOpen(path)
 }
 
 type claimResult int
@@ -441,9 +432,10 @@ func sameDir(a, b string) bool {
 	if filepath.Clean(a) == filepath.Clean(b) {
 		return true
 	}
-	ra, errA := filepath.EvalSymlinks(a)
-	rb, errB := filepath.EvalSymlinks(b)
-	return errA == nil && errB == nil && ra == rb
+	// Another spelling, such as a link or on Windows other capitals.
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 func (b *LiveBackend) bindTranscript(id, sessionID, path string) bool {
@@ -471,8 +463,8 @@ func (b *LiveBackend) bindTranscript(id, sessionID, path string) bool {
 	return true
 }
 
-// CreateSession launches a new CLI session using Config.DriverFactory (local
-// Unix PTY by default), registers it in the workspace table, and optionally
+// CreateSession launches a new CLI session using Config.DriverFactory (a local
+// terminal by default), registers it in the workspace table, and optionally
 // sends spec.InitialPrompt once the CLI is ready for it.
 func (b *LiveBackend) CreateSession(ctx context.Context, spec core.LaunchSpec) (core.Session, error) {
 	if !spec.Agent.Valid() {
@@ -779,32 +771,11 @@ func (b *LiveBackend) deliver(id string) {
 	b.mu.Unlock()
 
 	b.background(func() {
-		sent, pasted := b.typeMessage(driver, agent, msg)
-
+		sent, pasted := b.typeMessage(driver, agent, msg, func() { b.entered(id, st, driver, msg.echoID) })
 		b.mu.Lock()
 		st.live.delivering = false
-		if st.driver != driver || len(st.live.outbox) == 0 || st.live.outbox[0].echoID != msg.echoID {
-			b.mu.Unlock()
-			return
-		}
-		st.live.outbox[0].pasted = pasted
-		if sent {
-			now := time.Now()
-			st.live.outbox = st.live.outbox[1:]
-			st.live.delivered = true
-			st.live.actedAt = now
-			for i := range st.live.echoes {
-				if st.live.echoes[i].ID == msg.echoID {
-					st.live.echoes[i].Queued = false
-					st.live.echoes[i].Time = now
-				}
-			}
-			st.session.Status = core.StatusWorking
-			st.session.Activity = ""
-			st.session.BlockedKind = ""
-			if st.session.TurnStartedAt.IsZero() {
-				st.session.TurnStartedAt = now
-			}
+		if st.driver == driver && !sent {
+			st.live.notSent(msg, pasted)
 		}
 		b.mu.Unlock()
 		b.emit(core.SnapshotEvent{SessionID: id, Kind: "chat"})
@@ -812,22 +783,106 @@ func (b *LiveBackend) deliver(id string) {
 	})
 }
 
-// typeMessage pastes msg and presses Enter. It looks at the screen again in
-// between: Enter must not land in a dialog that opened meanwhile. In that case
-// the text stays in the input box and only Enter is left to send.
-func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg outMessage) (sent, pasted bool) {
+// entered counts the next message as sent. The CLI may write it to the
+// transcript any moment now, which settles its echo.
+func (b *LiveBackend) entered(id string, st *sessionState, driver pty.Driver, echoID string) {
+	b.mu.Lock()
+	if st.driver != driver || len(st.live.outbox) == 0 || st.live.outbox[0].echoID != echoID {
+		b.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	st.live.outbox = st.live.outbox[1:]
+	st.live.delivered = true
+	st.live.actedAt = now
+	for i := range st.live.echoes {
+		if st.live.echoes[i].ID == echoID {
+			st.live.echoes[i].Queued = false
+			st.live.echoes[i].Time = now
+		}
+	}
+	st.session.Status = core.StatusWorking
+	st.session.Activity = ""
+	st.session.BlockedKind = ""
+	if st.session.TurnStartedAt.IsZero() {
+		st.session.TurnStartedAt = now
+	}
+	b.mu.Unlock()
+	b.emit(core.SnapshotEvent{SessionID: id, Kind: "chat"})
+	b.emit(core.SnapshotEvent{SessionID: id, Kind: "sessions"})
+}
+
+// notSent has a message wait on, also one that was counted as sent, unless the
+// transcript has it by now.
+func (l *liveState) notSent(msg outMessage, pasted bool) {
+	for i := range l.echoes {
+		if l.echoes[i].ID != msg.echoID {
+			continue
+		}
+		if !l.echoes[i].Queued {
+			l.echoes[i].Queued = true
+			l.actedAt = time.Time{}
+			l.outbox = append([]outMessage{msg}, l.outbox...)
+		}
+		if len(l.outbox) > 0 && l.outbox[0].echoID == msg.echoID {
+			l.outbox[0].pasted = pasted
+		}
+	}
+}
+
+// In key group pauses: how long a paste may take to show up in the input box, and
+// the input box to let go of a message after Enter. Then Enter is pressed again.
+const (
+	pastePauses = 5
+	enterPauses = 12
+	enterTries  = 4
+)
+
+// typeMessage puts msg into the input box and presses Enter. It looks at the
+// screen again in between: Enter must not land in a dialog that opened meanwhile.
+// In that case the text stays in the input box and only Enter is left to send.
+// entered is called right before the first Enter.
+func (b *LiveBackend) typeMessage(driver pty.Driver, agent core.AgentKind, msg outMessage, entered func()) (sent, pasted bool) {
+	ctx := context.Background()
+	command := prompt.IsSlashCommand(msg.text)
+	holds := func() (holds, known bool) { return prompt.ComposerHolds(driver.PlainText(), msg.text) }
 	if !msg.pasted {
-		if !prompt.ComposerReady(agent, driver.PlainText()) || driver.SendText(msg.text) != nil {
+		if !prompt.ComposerReady(agent, driver.PlainText()) {
+			return false, false
+		}
+		// Claude takes a paste for text and not for a command. In pi the list that
+		// opens while a command is typed would take the Enter.
+		put, pause := driver.SendText, b.cfg.KeyGroupPause
+		if command && !strings.Contains(msg.text, "\n") && agent != core.AgentPi && agent != core.AgentOmp {
+			put, pause = driver.Type, 2*pause
+		}
+		if put(msg.text) != nil {
 			return false, false
 		}
 		// A CLI takes keys that arrive together with a paste as part of it.
-		time.Sleep(b.cfg.KeyGroupPause)
+		time.Sleep(pause)
+		waitUntil(ctx, pastePauses*b.cfg.KeyGroupPause, func() bool { holds, known := holds(); return holds || !known })
 	}
-	screen := driver.PlainText()
-	if prompt.ScreenDialog(screen) && prompt.ParsePromptForAgent(agent, screen) != nil {
-		return false, true
+	// While a CLI still takes a paste in, a long one or one through a slow Windows
+	// console, Enter is lost or breaks the line, and the message stays in the box as
+	// if it had been sent (server-go/internal/herdr/submit.go).
+	for try := range enterTries {
+		screen := driver.PlainText()
+		if prompt.ScreenDialog(screen) && prompt.ParsePromptForAgent(agent, screen) != nil {
+			return false, true
+		}
+		if try == 0 {
+			entered()
+		}
+		if driver.SendKeys("enter") != nil {
+			return false, true
+		}
+		// The Enter of a command may have opened a list, which another would answer.
+		if command || waitUntil(ctx, enterPauses*b.cfg.KeyGroupPause, func() bool { holds, _ := holds(); return !holds }) {
+			return true, true
+		}
 	}
-	return driver.SendKeys("enter") == nil, true
+	return false, true
 }
 
 // SetPermissionMode picks the permission tier the CLI runs in.
@@ -928,7 +983,7 @@ func (b *LiveBackend) typeSetting(ctx context.Context, st *sessionState, driver 
 			return fmt.Errorf("%s is not taking commands now; its terminal shows why", agent.DisplayName())
 		}
 		before := driver.PlainText()
-		if sent, _ := b.typeMessage(driver, agent, outMessage{text: text}); !sent {
+		if sent, _ := b.typeMessage(driver, agent, outMessage{text: text}, func() {}); !sent {
 			return fmt.Errorf("%s did not take %s; its terminal shows why", agent.DisplayName(), text)
 		}
 		if spec.NeedsScreenConfirm &&

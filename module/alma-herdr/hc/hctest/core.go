@@ -1,8 +1,5 @@
 //go:build unix
 
-// Package hctest has a small herdr-core for tests. It runs in the test's own
-// process, speaks the same protocol and starts real programs, but knows only
-// what this module uses.
 package hctest
 
 import (
@@ -27,7 +24,9 @@ import (
 	"alma-herdr/pty"
 )
 
-// Core holds terminals until the test ends.
+// Core is the small herdr-core. It speaks the same protocol and starts real
+// programs, but knows only what this module uses. It holds terminals until the
+// test ends.
 type Core struct {
 	mu        sync.Mutex
 	nextTerm  int

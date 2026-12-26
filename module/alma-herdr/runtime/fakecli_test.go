@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,11 +28,9 @@ func TestMain(m *testing.M) {
 }
 
 func runFakeCLI(kind string) {
-	if out, err := exec.Command("stty", "-f", "/dev/tty", "raw", "-echo").CombinedOutput(); err != nil {
-		if out2, err := exec.Command("stty", "-F", "/dev/tty", "raw", "-echo").CombinedOutput(); err != nil {
-			fmt.Printf("stty: %s %s", out, out2)
-			os.Exit(1)
-		}
+	if err := rawTerminal(); err != nil {
+		fmt.Print(err)
+		os.Exit(1)
 	}
 	args := strings.Join(os.Args[1:], " ")
 	after := func(flag string) string {
@@ -87,7 +84,12 @@ func runFakeCLI(kind string) {
 	}
 	draw := func(rows ...string) { fmt.Print("\x1b[2J\x1b[H" + strings.Join(rows, "\r\n")) }
 	rule := strings.Repeat("─", 40)
-	idle := func() { draw("fake "+kind, rule, "❯ ", rule, "  ? for shortcuts") }
+	pasteKeys := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "", "\r", "\n")
+	box := func(held string) {
+		held = strings.ReplaceAll(pasteKeys.Replace(held), "\n", "\r\n  ")
+		draw("fake "+kind, rule, "❯ "+held, rule, "  ? for shortcuts")
+	}
+	idle := func() { box("") }
 
 	in := bufio.NewReader(os.Stdin)
 	readKey := func() byte {
@@ -112,10 +114,16 @@ func runFakeCLI(kind string) {
 		pasting := strings.LastIndex(held, "\x1b[200~") > strings.LastIndex(held, "\x1b[201~")
 		if c != '\r' || pasting {
 			line.WriteByte(c)
+			if in.Buffered() == 0 {
+				box(line.String())
+			}
 			continue
 		}
-		text := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "", "\r", "\n").Replace(held)
+		text := pasteKeys.Replace(held)
 		line.Reset()
+		if text == "" {
+			continue
+		}
 		if kind == "codex" && seq == 0 && !resumed {
 			write(map[string]any{"type": "session_meta", "timestamp": time.Now().UTC().Format(time.RFC3339Nano), "payload": map[string]any{"id": id, "cwd": cwd}})
 		}

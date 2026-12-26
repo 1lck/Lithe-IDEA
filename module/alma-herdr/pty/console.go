@@ -68,6 +68,9 @@ func (c *Console) SendText(text string) error {
 	return c.write(EncodePaste(text, c.screen.BracketedPaste()))
 }
 
+// Type sends text as if it were typed key by key.
+func (c *Console) Type(text string) error { return c.write([]byte(text)) }
+
 // SendKeys encodes each symbolic key name and types them in one go.
 func (c *Console) SendKeys(keys ...string) error {
 	if len(keys) == 0 {

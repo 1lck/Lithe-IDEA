@@ -1,11 +1,11 @@
-//go:build unix
-
 package runtime
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,18 +16,21 @@ import (
 	"alma-herdr/transcript"
 )
 
-func TestHeldTerminal(t *testing.T) {
-	for _, name := range []string{"fixture", "installed"} {
-		t.Run(name, func(t *testing.T) {
-			var dial hc.Dialer
-			if name == "installed" {
-				dial = hctest.Real(t)
-			} else {
-				dial = hctest.New(t).Dial
-			}
-			checkHeld(t, dial)
-		})
+func TestHeldTerminalOfInstalledCore(t *testing.T) { checkHeld(t, hctest.Real(t)) }
+
+// installCLI puts this test's stand-in for a CLI on the PATH, on Windows the way
+// npm does it: behind a batch file.
+func installCLI(t *testing.T, dir, name string) {
+	t.Helper()
+	if goruntime.GOOS == "windows" {
+		shim := fmt.Sprintf("@ECHO off\r\n\"%s\" %%*\r\n", os.Args[0])
+		if err := os.WriteFile(filepath.Join(dir, name+".cmd"), []byte(shim), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Symlink(os.Args[0], filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 func checkHeld(t *testing.T, dial hc.Dialer) {
@@ -36,10 +39,7 @@ func checkHeld(t *testing.T, dial hc.Dialer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(os.Args[0], filepath.Join(home, "codex")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	installCLI(t, home, "codex")
 	open := func(folder string) *LiveBackend {
 		b := New(Config{Core: dial, Project: folder, PollInterval: 30 * time.Millisecond,
 			DiscoverOptions: transcript.DiscoverOptions{HomeDir: home}})

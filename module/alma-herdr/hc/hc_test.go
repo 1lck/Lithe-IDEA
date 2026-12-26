@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,9 +116,12 @@ func TestTheLinesAboveTheScreenAreFoundAgain(t *testing.T) {
 		t.Helper()
 		waitFor(t, "end "+when, func() bool { return strings.Contains(term.PlainText(), "the end") })
 		lines := above(term)
+		// herdr-core pushes one empty line up behind the ones it had by then.
+		if i := slices.Index(lines, ""); i >= 0 {
+			lines = slices.Delete(lines, i, i+1)
+		}
 		for i, line := range lines {
-			// herdr-core pushes one empty line up behind the ones it had.
-			if line != fmt.Sprintf("line %d", i) && (line != "" || i != len(lines)-1) {
+			if line != fmt.Sprintf("line %d", i) {
 				t.Fatalf("%s: line %d is %q", when, i, line)
 			}
 		}

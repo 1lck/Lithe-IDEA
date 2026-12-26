@@ -1,0 +1,47 @@
+
+ ▐▛███▛█   Claude Code v2.1.281
+▝▜██████▀  Opus 5.5 (1M context) · API Usage Billing
+  ▝▝ ▝▝    ~\hc-e2e\work
+
+
+❯ hello there
+
+● pong: 0000 tokens left</total_tokens>
+
+  Today's date is 2026-11-20.
+
+✻ Cooked for 0s · done 8:15
+
+❯ ASKME please
+
+● pong: <total_tokens>15000000 tokens left</total_tokens>
+
+✻ Cogitated for 0s · done 8:15
+
+❯ ASKME now
+
+● pong: <total_tokens>15000000 tokens left</total_tokens>
+
+✻ Sautéed for 0s · done 8:16
+
+❯ ASKME now
+
+● pong 0
+
+✻ Baked for 0s · done 8:16
+
+❯ ASKME now
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Color
+
+Which color do you like?
+
+❯ 1. Red
+     warm
+  2. Blue
+     cool
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
