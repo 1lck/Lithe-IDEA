@@ -9,13 +9,25 @@ import (
 // command catalog turn on and off, the Vim chords that the workbench must not take while an editor
 // with the Vim keys has the keyboard, and the status bar item that shows the mode.
 
-// setVimMode stores the Vim switch. Every open editor takes it on its next paint (see documentInput).
+// The status bar reads the selected view before documentInput paints it.
 func (a *App) setVimMode(on bool) {
 	if a.settings.VimMode == on {
 		return
 	}
 	a.settings.VimMode = on
+	if p := a.project; p != nil {
+		p.applyVimMode(on)
+	}
+	a.invalidator.Invalidate()
 	a.saveSettings()
+}
+
+// Local and published changes also reach hidden views, which may not
+// paint until their tab is selected.
+func (p *project) applyVimMode(on bool) {
+	for _, d := range p.docs.list {
+		d.view.SetVimMode(on)
+	}
 }
 
 // vimOwnsChord reports whether a Control chord belongs to the Vim mode: with the Vim keys on and an

@@ -432,9 +432,7 @@ func (a *App) applyProjectAppSettings(prev settings) {
 		return
 	}
 	if a.settings.VimMode != prev.VimMode {
-		for _, d := range p.docs.list {
-			d.view.SetVimMode(a.settings.VimMode)
-		}
+		p.applyVimMode(a.settings.VimMode)
 	}
 	if a.settings.HideGitGutter != prev.HideGitGutter {
 		a.refreshGitGutters(p)

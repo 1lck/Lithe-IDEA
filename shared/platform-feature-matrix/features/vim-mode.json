@@ -4,7 +4,7 @@
   "group": "编辑模式",
   "capability": "启用模态编辑，切换普通、插入、可视和替换模式并查看状态",
   "owner": "Editor",
-  "verification": "在设置中启用模态编辑，检查移动、操作符、文本对象、搜索、重复修改及撤销；执行保存和退出命令，检查状态栏模式与快捷键归属，重启后开关保留。",
+  "verification": "打开两个文档，用命令或设置开启模态编辑，检查首帧状态栏显示普通模式、后台标签同步启用，关闭后首帧隐藏模式且两个标签均停用。重新启用后，检查移动、操作符、文本对象、搜索、重复修改及撤销；执行保存和退出命令，检查状态栏模式与快捷键归属，重启后开关保留。",
   "notes": "提供常用模态编辑命令；搜索按输入文字匹配，不支持正则表达式。",
   "macos": {
     "implementationStatus": "implemented",
@@ -22,6 +22,7 @@
       "desktop/internal/editorview/vim_test.go",
       "desktop/internal/editorview/vim_block_test.go",
       "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/workbench/visual_capture_test.go",
       "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
@@ -41,6 +42,7 @@
       "desktop/internal/editorview/vim_test.go",
       "desktop/internal/editorview/vim_block_test.go",
       "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/workbench/visual_capture_test.go",
       "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
@@ -60,6 +62,7 @@
       "desktop/internal/editorview/vim_test.go",
       "desktop/internal/editorview/vim_block_test.go",
       "desktop/internal/workbench/vim_mode_test.go",
+      "desktop/internal/workbench/visual_capture_test.go",
       "desktop/internal/settingswindow/vim_view_test.go"
     ]
   },
