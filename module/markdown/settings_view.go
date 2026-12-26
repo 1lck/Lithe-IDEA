@@ -34,21 +34,22 @@ func (m *module) settingsNodes(lang i18n.Language) []any {
 	cur := m.settings.get()
 	return []any{
 		map[string]any{
-			"kind":  "heading",
-			"title": tr(lang, "settings.heading"),
+			"type":  "label",
+			"style": "title",
+			"text": tr(lang, "settings.heading"),
 		},
 		map[string]any{
-			"kind": "text",
+			"type": "label",
 			"text": tr(lang, "settings.note"),
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingCodeWrap,
 			"label": tr(lang, "settings.defaultWrap"),
 			"value": !cur.DisableCodeWrapByDefault,
 		},
 		map[string]any{
-			"kind":  "toggle",
+			"type":  "toggle",
 			"id":    settingCodeLineNumbers,
 			"label": tr(lang, "settings.defaultLines"),
 			"value": cur.CodeLineNumbersByDefault,
