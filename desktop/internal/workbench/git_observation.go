@@ -92,8 +92,8 @@ type gitObservation struct {
 	gen      int
 	metadata *core.GitMetadataContext
 	watches  map[string]*documentWatch
-	// paths are changed paths waiting for classification; full asks for a rescan whatever
-	// the paths say.
+	// paths holds changed paths in the observed workspace's syntax (POSIX on a remote
+	// host). full asks for a rescan whatever the paths say.
 	paths        []string
 	full         bool
 	nestedResync bool
@@ -503,7 +503,6 @@ func (a *App) scheduleGitObservation(p *project) {
 	paths, full, worktree, nestedResync := o.paths, o.full, o.worktree, o.nestedResync
 	o.paths, o.full, o.nestedResync, o.running = nil, false, false, true
 	metadata := *o.metadata
-	platform := workspacePathPlatform(p.remote == nil)
 	var hurry chan struct{}
 	if !full && len(paths) == 0 {
 		hurry = make(chan struct{})
@@ -537,16 +536,27 @@ func (a *App) scheduleGitObservation(p *project) {
 				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
 			}
 		}
-		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
+		watched := core.GitMetadataEffectsContext{
+			GitDirectory:       metadata.GitDirectory,
+			GitCommonDirectory: metadata.GitCommonDirectory,
+		}
+		binding := core.RemoteWorkspaceOf(ctx)
+		boundPaths := paths
+		if binding != nil {
+			var err error
+			boundPaths, err = remoteGitMetadataPaths(binding, &watched, paths)
+			if err != nil {
+				a.backgroundFailedIn(ctx, "git_metadata_changes", err)
+				return func(a *App) { a.finishGitObservation(p, gitScopeOf(nil, err)) }
+			}
+		}
+		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, boundPaths)
 		if err != nil {
 			a.backgroundFailedIn(ctx, "git_metadata_changes", err)
 		}
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
-		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, core.GitMetadataEffectsContext{
-			GitDirectory:       metadata.GitDirectory,
-			GitCommonDirectory: metadata.GitCommonDirectory,
-		}, paths, platform)
+		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, watched, paths, workspacePathPlatform(binding == nil))
 		if effectsErr == nil && len(effects) != len(paths) {
 			effectsErr = fmt.Errorf("Core classified %d of %d Git metadata paths", len(effects), len(paths))
 		}
