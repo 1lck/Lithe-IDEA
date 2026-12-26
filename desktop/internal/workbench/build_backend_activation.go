@@ -88,6 +88,11 @@ type buildMarkerProbeItemResult struct {
 	result buildMarkerProbeResult
 }
 
+type deferredBuildDirProbe struct {
+	item              buildMarkerProbeItem
+	replayedOnSuccess bool
+}
+
 type buildInstanceIdentity struct {
 	id            string
 	pluginID      string
@@ -914,10 +919,10 @@ func (a *App) enqueueBuildMarkerDirProbe(p *project, items []buildMarkerProbeIte
 	a.runBuildMarkerDirProbe(p)
 }
 
-func enclosingLoadingOutermostInstances(rel string, instances []buildInstance) []buildInstance {
+func enclosingOutermostInstances(rel string, instances []buildInstance) []buildInstance {
 	var out []buildInstance
 	for _, inst := range instances {
-		if !inst.System.Outermost || !inst.modelLoading || inst.ModelSource == "" {
+		if !inst.System.Outermost || inst.ModelSource == "" {
 			continue
 		}
 		cleanRoot := normalizeWatchRelPath(inst.Root)
@@ -929,19 +934,50 @@ func enclosingLoadingOutermostInstances(rel string, instances []buildInstance) [
 	return out
 }
 
+func enclosingLoadingOutermostInstances(rel string, instances []buildInstance) []buildInstance {
+	var out []buildInstance
+	for _, inst := range enclosingOutermostInstances(rel, instances) {
+		if inst.modelLoading {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
+func nonLoadingInstanceOwnsPath(markerRel string, instances []buildInstance, markersBySystem map[string]map[string]struct{}) bool {
+	base := path.Base(markerRel)
+	for _, inst := range instances {
+		if inst.modelLoading {
+			continue
+		}
+		if slices.Contains(inst.syncWatch, markerRel) {
+			return true
+		}
+		if _, ok := markersBySystem[inst.BuildSystemID][base]; ok {
+			if _, enclosed := enclosingBuildRootDepth(inst.Root, markerRel); enclosed {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func probeResultBelongsOnlyToLoadingOutermost(item buildMarkerProbeItem, result buildMarkerProbeResult, instances []buildInstance, systems []core.BuildSystemSummary) (deferItem bool, immediateMarkers []string) {
 	if item.trackedRoot || result.reloadAll {
 		return false, result.foundMarkers
 	}
-	loading := enclosingLoadingOutermostInstances(item.rel, instances)
+	enclosing := enclosingOutermostInstances(item.rel, instances)
+	loading := make([]buildInstance, 0, len(enclosing))
+	hasNonLoadingEnclosing := false
+	for _, inst := range enclosing {
+		if inst.modelLoading {
+			loading = append(loading, inst)
+		} else {
+			hasNonLoadingEnclosing = true
+		}
+	}
 	if len(loading) == 0 {
 		return false, result.foundMarkers
-	}
-	if result.softReloadAll {
-		return true, nil
-	}
-	if len(result.foundMarkers) == 0 {
-		return false, nil
 	}
 	markersBySystem := buildMarkersBySystem(instances, systems)
 	loadingMarkers := make(map[string]struct{})
@@ -956,6 +992,10 @@ func probeResultBelongsOnlyToLoadingOutermost(item buildMarkerProbeItem, result 
 	}
 	deferredAny := false
 	for _, markerRel := range result.foundMarkers {
+		if nonLoadingInstanceOwnsPath(markerRel, instances, markersBySystem) {
+			immediateMarkers = append(immediateMarkers, markerRel)
+			continue
+		}
 		base := path.Base(markerRel)
 		_, isLoadingMarker := loadingMarkers[base]
 		_, isLoadingWatch := loadingWatch[markerRel]
@@ -965,6 +1005,12 @@ func probeResultBelongsOnlyToLoadingOutermost(item buildMarkerProbeItem, result 
 		}
 		immediateMarkers = append(immediateMarkers, markerRel)
 	}
+	// Evaluate foundMarkers before softReloadAll so a non-loading sibling's
+	// expectedWatch or marker hit is never swallowed by a soft overflow on the
+	// same directory.
+	if result.softReloadAll {
+		return !hasNonLoadingEnclosing, immediateMarkers
+	}
 	return deferredAny, immediateMarkers
 }
 
@@ -972,7 +1018,17 @@ func (a *App) deferBuildDirProbe(p *project, item buildMarkerProbeItem) bool {
 	if p == nil {
 		return false
 	}
-	p.build.deferredDirProbes = appendUniqueBuildMarkerProbeItem(p.build.deferredDirProbes, item)
+	for i := range p.build.deferredDirProbes {
+		if sameBuildMarkerProbeItem(p.build.deferredDirProbes[i].item, item) {
+			return false
+		}
+		if p.build.deferredDirProbes[i].item.rel == item.rel && !p.build.deferredDirProbes[i].item.trackedRoot && !item.trackedRoot {
+			merged := appendUniqueBuildMarkerProbeItem([]buildMarkerProbeItem{p.build.deferredDirProbes[i].item}, item)
+			p.build.deferredDirProbes[i].item = merged[0]
+			return false
+		}
+	}
+	p.build.deferredDirProbes = append(p.build.deferredDirProbes, deferredBuildDirProbe{item: item})
 	if len(p.build.deferredDirProbes) > buildMarkerProbeMaxQueued {
 		p.build.deferredDirProbes = nil
 		p.build.markerRefreshReloadAll = true
@@ -985,11 +1041,16 @@ func (a *App) deferBuildDirProbe(p *project, item buildMarkerProbeItem) bool {
 // an enclosing outermost build instance was loading. When replay is true (a
 // model finished loading), items now covered by presentModuleRoots turn into
 // trackedRoot existence checks instead of triggering recursive marker scans
-// over unmodified submodule trees; items still absent from presentModuleRoots
-// (such as newly moved-in submodules) are probed normally. When replay is false
-// (load failed, stopped, revoked, or untrusted), probes no longer enclosed by
-// any loading outermost instance are dropped to avoid retrying a failed load
-// from an unmodified directory notification.
+// over unmodified submodule trees (so a directory like mod-1 that only sent
+// its dir name during modelLoading and then entered presentModuleRoots follows
+// the steady-state trackedRoot check); items still absent from
+// presentModuleRoots (such as newly moved-in submodules) are probed normally.
+// If an inner enclosing instance succeeds while an outer enclosing instance is
+// still loading, replayedOnSuccess stays true so a later failure of the outer
+// instance still replays the probe. When replay is false and no enclosing
+// instance succeeded, probes no longer enclosed by any loading outermost
+// instance are dropped to avoid retrying a failed load from an unmodified
+// directory notification.
 func (a *App) reconcileDeferredBuildDirProbes(p *project, replay bool) {
 	if p == nil || len(p.build.deferredDirProbes) == 0 {
 		return
@@ -997,21 +1058,24 @@ func (a *App) reconcileDeferredBuildDirProbes(p *project, replay bool) {
 	pending := p.build.deferredDirProbes
 	p.build.deferredDirProbes = nil
 	var toEnqueue []buildMarkerProbeItem
-	for _, item := range pending {
-		if len(enclosingLoadingOutermostInstances(item.rel, p.build.instances)) > 0 {
-			p.build.deferredDirProbes = appendUniqueBuildMarkerProbeItem(p.build.deferredDirProbes, item)
+	for _, entry := range pending {
+		if len(enclosingLoadingOutermostInstances(entry.item.rel, p.build.instances)) > 0 {
+			if replay {
+				entry.replayedOnSuccess = true
+			}
+			p.build.deferredDirProbes = append(p.build.deferredDirProbes, entry)
 			continue
 		}
-		if !replay {
+		if !replay && !entry.replayedOnSuccess {
 			continue
 		}
-		if tracked := matchingTrackedBuildRoots(item.rel, p.build.instances); len(tracked) > 0 {
+		if tracked := matchingTrackedBuildRoots(entry.item.rel, p.build.instances); len(tracked) > 0 {
 			for _, trackedItem := range tracked {
 				toEnqueue = appendUniqueBuildMarkerProbeItem(toEnqueue, trackedItem)
 			}
 			continue
 		}
-		toEnqueue = appendUniqueBuildMarkerProbeItem(toEnqueue, item)
+		toEnqueue = appendUniqueBuildMarkerProbeItem(toEnqueue, entry.item)
 	}
 	if len(toEnqueue) > 0 {
 		a.enqueueBuildMarkerDirProbe(p, toEnqueue)
@@ -1450,9 +1514,11 @@ func (a *App) finishBuildMarkerRefreshWithSync(p *project, generation, seq uint6
 		a.activatePluginBuildBackends(p)
 	}
 	if len(merged) == 0 {
+		p.build.deferredDirProbes = nil
 		p.build.status = a.text.Build.NoBuildSystems
 		return
 	}
+	a.reconcileDeferredBuildDirProbes(p, false)
 	p.build.status = ""
 	a.reloadAffectedBuildModels(p, changedPaths, changedStamps, baselines, currentSync, reloadAll)
 	if sel := p.selectedBuildInstance(); sel != nil && !sel.modelLoaded && !sel.modelLoading && sel.modelError == "" {

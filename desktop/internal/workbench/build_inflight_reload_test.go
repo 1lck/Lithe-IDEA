@@ -13,6 +13,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginpkg"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/app"
 )
 
@@ -182,6 +183,10 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 			t.Fatalf("computeBuildSyncFingerprint failed: computed=%v err=%v", computed, syncErr)
 		}
 		h.app.post(func(a *App) {
+			// Advance modelLoadSeq before completing synthetically so the still-blocked
+			// background loadBuildModelWith goroutine is fenced as stale once released.
+			p.build.modelLoadSeq++
+			p.build.instances[0].modelLoadSeq = p.build.modelLoadSeq
 			id := buildInstanceIdentityOf(p.build.instances[0])
 			a.finishBuildModelWithSync(p, id, core.BuildModel{Projects: projects}, presentRoots, syncRes, true, nil)
 		})
@@ -419,12 +424,31 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 		h, p, kernel, planned, gateMu, planGate := newSetup(t, false, false, files)
 		defer releaseGate(gateMu, planGate)
 
+		sentinelWatch := buildMarkerReloadKey{instanceID: p.build.instances[0].ID, rel: "settings.gradle.kts"}
+		sentinelSaved := buildMarkerReloadKey{instanceID: p.build.instances[0].ID, rel: "build.gradle.kts"}
+		sentinelStamp := buildFileStamp{size: 42}
+		h.app.post(func(a *App) {
+			recordBuildMarkerStamp(&p.build.watchMarkerStamps, sentinelWatch, sentinelStamp)
+			recordBuildMarkerStamp(&p.build.savedMarkerStamps, sentinelSaved, sentinelStamp)
+		})
+		awaitStateWithin(t, h, 5*time.Second, "sentinel stamps recorded", func() bool {
+			_, okW := p.build.watchMarkerStamps[sentinelWatch]
+			_, okS := p.build.savedMarkerStamps[sentinelSaved]
+			return okW && okS
+		})
+
 		deliverWatchNames(h, p, "mod-1")
 		awaitStateWithin(t, h, 5*time.Second, "large mod-1 probe settles", func() bool {
 			return !p.build.markerProbeRunning && !p.build.markerRefreshing
 		})
 		if p.build.instances[0].modelReloadPending {
 			t.Fatal("large existing module dir mod-1 set modelReloadPending=true during initial modelLoading")
+		}
+		if _, ok := p.build.watchMarkerStamps[sentinelWatch]; !ok {
+			t.Fatal("large existing module dir probe wiped watchMarkerStamps")
+		}
+		if _, ok := p.build.savedMarkerStamps[sentinelSaved]; !ok {
+			t.Fatal("large existing module dir probe wiped savedMarkerStamps")
 		}
 		projects := []core.BuildProject{
 			{ID: "root", Name: "demo", Path: "."},
@@ -434,6 +458,12 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 		awaitStateWithin(t, h, 5*time.Second, "post-load large dir probe settles", func() bool {
 			return !p.build.markerProbeRunning && !p.build.markerRefreshing && !p.build.instances[0].modelLoading
 		})
+		if _, ok := p.build.watchMarkerStamps[sentinelWatch]; !ok {
+			t.Fatal("post-load large dir probe wiped watchMarkerStamps")
+		}
+		if _, ok := p.build.savedMarkerStamps[sentinelSaved]; !ok {
+			t.Fatal("post-load large dir probe wiped savedMarkerStamps")
+		}
 		select {
 		case req := <-planned:
 			t.Fatalf("large existing module dir chained unexpected follow-up PlanBuildModel: %+v", req)
@@ -458,6 +488,180 @@ func TestBuildInFlightOutermostDirProbesDoNotSelfChain(t *testing.T) {
 		releaseGate(gateMu, planGate)
 		awaitStateWithin(t, h, 8*time.Second, "direct marker edit reload settles", func() bool {
 			return !p.build.instances[0].modelLoading && !p.build.instances[0].modelReloadPending
+		})
+	})
+
+	t.Run("deferredDirProbes overflow escalates to reloadAll", func(t *testing.T) {
+		h, p, _, _, gateMu, planGate := newSetup(t, false, false, map[string]string{
+			"settings.gradle.kts": "rootProject.name = \"demo\"\n",
+		})
+		defer releaseGate(gateMu, planGate)
+
+		var overflowed bool
+		var remaining int
+		var reloadAllSet bool
+		h.app.post(func(a *App) {
+			for i := range buildMarkerProbeMaxQueued + 1 {
+				if a.deferBuildDirProbe(p, buildMarkerProbeItem{rel: fmt.Sprintf("mod-%d", i)}) {
+					overflowed = true
+					break
+				}
+			}
+			remaining = len(p.build.deferredDirProbes)
+			reloadAllSet = p.build.markerRefreshReloadAll
+		})
+		releaseGate(gateMu, planGate)
+		h.settle()
+		if !overflowed {
+			t.Fatal("expected deferBuildDirProbe to report overflow past buildMarkerProbeMaxQueued")
+		}
+		if remaining != 0 {
+			t.Fatalf("expected deferredDirProbes cleared on overflow, got %d", remaining)
+		}
+		if !reloadAllSet {
+			t.Fatal("expected markerRefreshReloadAll=true after deferredDirProbes overflow")
+		}
+		awaitStateWithin(t, h, 5*time.Second, "initial load finishes after overflow check", func() bool {
+			return !p.build.instances[0].modelLoading
+		})
+	})
+
+	t.Run("instance failure and removal clean up deferredDirProbes", func(t *testing.T) {
+		h, p, _, _, gateMu, planGate := newSetup(t, false, false, map[string]string{
+			"settings.gradle.kts":    "rootProject.name = \"demo\"\n",
+			"mod-1/build.gradle.kts": "// mod 1\n",
+		})
+		defer releaseGate(gateMu, planGate)
+
+		deliverWatchNames(h, p, "mod-1")
+		awaitStateWithin(t, h, 5*time.Second, "mod-1 deferred while loading", func() bool {
+			return !p.build.markerProbeRunning && len(p.build.deferredDirProbes) == 1
+		})
+		// Fail the load: deferred probe must be dropped without retrying.
+		releaseGate(gateMu, planGate)
+		awaitStateWithin(t, h, 5*time.Second, "failed load clears deferredDirProbes", func() bool {
+			return !p.build.instances[0].modelLoading && p.build.instances[0].modelError != "" && len(p.build.deferredDirProbes) == 0
+		})
+
+		// Seed a deferred probe and remove all instances via finishBuildMarkerRefreshWithSync.
+		h.app.post(func(a *App) {
+			p.build.deferredDirProbes = []deferredBuildDirProbe{{item: buildMarkerProbeItem{rel: "mod-1"}}}
+			p.build.generation++
+			p.build.markerRefreshSeq++
+			a.finishBuildMarkerRefreshWithSync(p, p.build.generation, p.build.markerRefreshSeq, nil, nil, nil, nil, false, buildDetectionSnapshot{}, nil)
+		})
+		h.settle()
+		if len(p.build.deferredDirProbes) != 0 {
+			t.Fatalf("expected deferredDirProbes cleared when merged instances is empty, got %+v", p.build.deferredDirProbes)
+		}
+	})
+
+	t.Run("dual outermost sharing marker fires immediately for non-loading instance", func(t *testing.T) {
+		instances := []buildInstance{
+			{
+				BuildInstance: core.BuildInstance{ID: "outer", Root: ".", BuildSystemID: "sys-a", ModelSource: "command", Markers: []string{"build.gradle.kts"}},
+				System:        pluginservice.BuildSystemDeclaration{Outermost: true},
+				modelLoading:  true,
+			},
+			{
+				BuildInstance: core.BuildInstance{ID: "inner", Root: "sub", BuildSystemID: "sys-b", ModelSource: "command", Markers: []string{"build.gradle.kts"}},
+				System:        pluginservice.BuildSystemDeclaration{Outermost: true},
+				modelLoading:  false,
+				modelLoaded:   true,
+			},
+		}
+		systems := []core.BuildSystemSummary{
+			{BuildSystemID: "sys-a", Markers: []string{"build.gradle.kts"}},
+			{BuildSystemID: "sys-b", Markers: []string{"build.gradle.kts"}},
+		}
+		deferItem, immediate := probeResultBelongsOnlyToLoadingOutermost(
+			buildMarkerProbeItem{rel: "sub/mod"},
+			buildMarkerProbeResult{foundMarkers: []string{"sub/mod/build.gradle.kts"}},
+			instances,
+			systems,
+		)
+		if deferItem {
+			t.Fatal("marker owned by non-loading inner outermost instance must not be deferred")
+		}
+		if len(immediate) != 1 || immediate[0] != "sub/mod/build.gradle.kts" {
+			t.Fatalf("immediate = %v, want [sub/mod/build.gradle.kts]", immediate)
+		}
+	})
+
+	t.Run("softReloadAll with non-loading sibling expectedWatch triggers immediate refresh", func(t *testing.T) {
+		instances := []buildInstance{
+			{
+				BuildInstance: core.BuildInstance{ID: "outer", Root: ".", BuildSystemID: "sys-a", ModelSource: "command", Markers: []string{"pom.xml"}},
+				System:        pluginservice.BuildSystemDeclaration{Outermost: true},
+				modelLoading:  true,
+			},
+			{
+				BuildInstance: core.BuildInstance{ID: "sibling", Root: "sub", BuildSystemID: "sys-b", ModelSource: "command", Markers: []string{"Cargo.toml"}},
+				modelLoading:  false,
+				modelLoaded:   true,
+				syncWatch:     []string{"sub/Cargo.lock"},
+			},
+		}
+		systems := []core.BuildSystemSummary{
+			{BuildSystemID: "sys-a", Markers: []string{"pom.xml"}},
+			{BuildSystemID: "sys-b", Markers: []string{"Cargo.toml"}},
+		}
+		deferItem, immediate := probeResultBelongsOnlyToLoadingOutermost(
+			buildMarkerProbeItem{rel: "sub"},
+			buildMarkerProbeResult{softReloadAll: true, foundMarkers: []string{"sub/Cargo.lock"}},
+			instances,
+			systems,
+		)
+		if !deferItem {
+			t.Fatal("expected softReloadAll for loading outermost without non-loading enclosing outermost to stay deferred")
+		}
+		if len(immediate) != 1 || immediate[0] != "sub/Cargo.lock" {
+			t.Fatalf("expected non-loading sibling expectedWatch preserved in immediate, got %v", immediate)
+		}
+	})
+
+	t.Run("nested dual outermost inner success then outer failure still replays", func(t *testing.T) {
+		h, p, _, _, gateMu, planGate := newSetup(t, false, false, map[string]string{
+			"settings.gradle.kts":      "rootProject.name = \"demo\"\n",
+			"sub/new/build.gradle.kts": "// new nested\n",
+		})
+		defer releaseGate(gateMu, planGate)
+
+		var afterInner []deferredBuildDirProbe
+		var afterOuter []deferredBuildDirProbe
+		var replayed bool
+		h.app.post(func(a *App) {
+			p.build.instances = append(p.build.instances, buildInstance{
+				BuildInstance: core.BuildInstance{ID: "inner", Root: "sub", BuildSystemID: "fixture-reactor", ModelSource: "command", Markers: []string{"build.gradle.kts"}},
+				System:        pluginservice.BuildSystemDeclaration{Outermost: true},
+				modelLoading:  true,
+			})
+			p.build.deferredDirProbes = []deferredBuildDirProbe{{item: buildMarkerProbeItem{rel: "sub/new"}}}
+			// Inner finishes successfully while outer (.) is still loading.
+			p.build.instances[1].modelLoading = false
+			p.build.instances[1].modelLoaded = true
+			a.reconcileDeferredBuildDirProbes(p, true)
+			afterInner = append([]deferredBuildDirProbe(nil), p.build.deferredDirProbes...)
+			// Outer subsequently fails: because inner succeeded, probe must still replay.
+			p.build.instances[0].modelLoading = false
+			p.build.instances[0].modelError = "outer failed"
+			a.reconcileDeferredBuildDirProbes(p, false)
+			afterOuter = append([]deferredBuildDirProbe(nil), p.build.deferredDirProbes...)
+			replayed = p.build.markerProbeRunning || len(p.build.markerProbePending) > 0
+		})
+		releaseGate(gateMu, planGate)
+		h.settle()
+		if len(afterInner) != 1 || !afterInner[0].replayedOnSuccess {
+			t.Fatalf("expected deferred probe retained with replayedOnSuccess=true, got %+v", afterInner)
+		}
+		if len(afterOuter) != 0 {
+			t.Fatalf("expected deferredDirProbes drained after outer ended, got %+v", afterOuter)
+		}
+		if !replayed {
+			t.Fatal("expected deferred probe to be replayed after inner succeeded despite later outer failure")
+		}
+		awaitStateWithin(t, h, 5*time.Second, "replayed probe settles", func() bool {
+			return !p.build.markerProbeRunning && !p.build.markerRefreshing && !p.build.instances[0].modelLoading
 		})
 	})
 }
