@@ -124,15 +124,34 @@ func (s backgroundStrength) label(language i18n.Language) string {
 type savedBackground struct {
 	Name     string `json:"name,omitempty"`
 	Strength string `json:"strength,omitempty"`
-	// CopyID identifies a replacement with the same name across live windows.
+	// CopyID orders replacements and removals across live windows.
 	// A fresh process always decodes the copy on disk.
 	CopyID uint64 `json:"-"`
 }
 
+// A removal carries only the in-memory CopyID. Keep it out of settings.json.
+func (s savedBackground) IsZero() bool { return s.Name == "" && s.Strength == "" }
+
+// One per preferences directory. Only workers lock writes. An older operation
+// must not replace the last successful copy, even when its window is asleep.
+// A failed choice leaves the previous successful operation in effect.
+type backgroundCopies struct {
+	writes        sync.Mutex
+	next, current atomic.Uint64
+}
+
+func (c *backgroundCopies) accept(id uint64) {
+	for previous := c.current.Load(); previous < id; previous = c.current.Load() {
+		if c.current.CompareAndSwap(previous, id) {
+			return
+		}
+	}
+}
+
 // workbenchBackground is the window's background image, shared by its project tabs. mu guards
 // the state against the settings window, which reads it from its own thread; the window thread
-// is the only writer. files orders the writes and deletes of the copy, which run off the window
-// thread, so the copy on disk is that of the latest choice or removal.
+// is the only writer. files orders this window's background reads and changes without
+// making other windows wait for an image decode.
 type workbenchBackground struct {
 	mu sync.Mutex
 	// set is whether an image is chosen; pix stays nil until its copy is decoded.
@@ -146,30 +165,34 @@ type workbenchBackground struct {
 	copyID   uint64
 	// failure is why the last image chosen or restored cannot be shown, until the next choice.
 	failure error
-	// serial numbers the choices, removals and restores, so a decode or a write of the copy that
-	// finishes after a later one was made is dropped.
+	// serial invalidates an unfinished restore when this window changes its image.
 	serial uint64
+	// The choosing window can reuse the decoded pixels on publication.
+	pending *chosenBackground
 
 	files sync.Mutex
 }
 
-// changeCopy runs change, a write or a delete of the copy, unless a later choice, removal or
-// restore than the one serial numbers was made. The check and the change both hold files, so one
-// made while change runs changes the copy after it.
-func (b *workbenchBackground) changeCopy(serial uint64, change func() error) error {
+// Serialize changes across stores for the same directory. A removal can
+// supersede an in-flight write immediately, then delete its copy afterwards.
+func (b *workbenchBackground) changeCopy(copies *backgroundCopies, id uint64, change func() error) error {
 	b.files.Lock()
 	defer b.files.Unlock()
-	b.mu.Lock()
-	current := b.serial == serial
-	b.mu.Unlock()
-	if !current {
+	copies.writes.Lock()
+	defer copies.writes.Unlock()
+	if id < copies.current.Load() {
 		return nil
 	}
-	return change()
+	if err := change(); err != nil {
+		return err
+	}
+	copies.accept(id)
+	return nil
 }
 
 // chosenBackground is a file checked and decoded as a background, before its copy is written.
 type chosenBackground struct {
+	id            uint64
 	name          string
 	data, pix     []byte
 	width, height int
@@ -219,9 +242,11 @@ func (a *App) restoreBackground() {
 // loadBackgroundCopy decodes the copy in the data folder off the window thread and shows it,
 // unless another choice, removal or restore came first.
 func (a *App) loadBackgroundCopy(serial uint64) {
-	path := a.store.Path(backgroundFile)
+	path, b := a.store.Path(backgroundFile), a.backdrop
 	a.background(nil, 0, func(context.Context) func(*App) {
+		b.files.Lock()
 		pix, width, height, err := loadBackgroundImage(path)
+		b.files.Unlock()
 		return func(a *App) { a.restoredBackground(serial, pix, width, height, err) }
 	})
 }
@@ -231,7 +256,7 @@ func (a *App) loadBackgroundCopy(serial uint64) {
 func (a *App) restoredBackground(serial uint64, pix []byte, width, height int, err error) {
 	b := a.backdrop
 	b.mu.Lock()
-	if b.serial != serial {
+	if b.serial != serial || b.copyID < a.settingsSaveState().background.current.Load() {
 		b.mu.Unlock()
 		return
 	}
@@ -243,10 +268,12 @@ func (a *App) restoredBackground(serial uint64, pix []byte, width, height int, e
 		// log-exempt: 预期的缺失：数据目录里没有背景图副本，按未选择背景处理。
 		b.set, b.name = false, ""
 	default:
+		id := b.copyID
 		b.mu.Unlock()
 		a.operationFailed("workbench_background", documentLogError(err))
 		a.notifyError(backgroundFailureText(a.language(), err))
-		a.dropBackground(err)
+		// Cleaning up an unusable copy must not cancel a new choice.
+		a.dropBackground(id, err)
 		return
 	}
 	b.mu.Unlock()
@@ -280,6 +307,7 @@ func (a *App) chooseBackground() {
 			Pattern: "*.png;*.jpg;*.jpeg",
 		}},
 	}
+	copies := &a.settingsSaveState().background
 	choose := a.chooseBackgroundImage
 	if choose == nil {
 		choose = app.OpenFiles
@@ -293,6 +321,9 @@ func (a *App) chooseBackground() {
 		if err != nil {
 			return func(a *App) { a.backgroundChoiceFailed(err) }
 		}
+		// Order choices when the picker returns. Decoding a large image
+		// and the next window wake can both lag behind a newer choice.
+		id := copies.next.Add(1)
 		path := paths[0]
 		data, err := readBackgroundFile(path)
 		if err != nil {
@@ -302,7 +333,7 @@ func (a *App) chooseBackground() {
 		if err != nil {
 			return func(a *App) { a.backgroundChoiceFailed(err) }
 		}
-		chosen := chosenBackground{name: filepath.Base(path), data: data, pix: pix, width: width, height: height}
+		chosen := chosenBackground{id: id, name: filepath.Base(path), data: data, pix: pix, width: width, height: height}
 		return func(a *App) { a.useBackground(chosen) }
 	})
 }
@@ -351,80 +382,107 @@ func (a *App) backgroundChoiceFailed(err error) {
 // chosen in place of the last image. The strength is kept. A client without a data folder has
 // nowhere to keep the copy and shows chosen until it quits.
 func (a *App) useBackground(chosen chosenBackground) {
-	b, files := a.backdrop, a.store
-	b.mu.Lock()
-	b.serial++
-	serial := b.serial
-	b.mu.Unlock()
-	if files == nil {
-		a.backgroundCopied(serial, chosen, nil)
+	b, files, state := a.backdrop, a.store, a.settingsSaveState()
+	id, data := chosen.id, chosen.data
+	if id < state.background.current.Load() {
 		return
 	}
-	a.background(nil, 0, func(context.Context) func(*App) {
-		err := b.changeCopy(serial, func() error { return files.WriteFile(backgroundFile, chosen.data) })
-		return func(a *App) { a.backgroundCopied(serial, chosen, err) }
+	chosen.data = nil
+	b.mu.Lock()
+	saved := savedBackground{CopyID: id, Name: chosen.name, Strength: b.strength.saved()}
+	if b.pending == nil || b.pending.id < id {
+		b.pending = &chosen
+	}
+	b.mu.Unlock()
+	if files == nil {
+		state.background.accept(id)
+		a.settings.WorkbenchBackground = saved
+		a.syncPublishedBackground(saved)
+		a.publishAppSettings()
+		return
+	}
+	request := settingsSaveRequest{target: a, writer: a.settingsDiskWriter}
+	a.background(nil, 0, func(ctx context.Context) func(*App) {
+		err := b.changeCopy(&state.background, id, func() error { return files.WriteFile(backgroundFile, data) })
+		if err != nil {
+			return func(a *App) {
+				b.mu.Lock()
+				if b.pending != nil && b.pending.id == id {
+					b.pending = nil
+				}
+				b.mu.Unlock()
+				if id >= state.background.current.Load() {
+					a.operationFailed("workbench_background_save", documentLogError(err))
+					a.notifyError(a.text.Errors.SaveFailed(err.Error()))
+				}
+			}
+		}
+		request.ctx = ctx
+		state.publishBackgroundCopy(files.Dir(), saved, request)
+		return nil
 	})
 }
 
-// backgroundCopied shows chosen once its copy is written. A copy that cannot be written is told
-// and leaves the background as it was: the last copy is still in place, and is decoded again if
-// it was still loading; with no image chosen, a copy a skipped removal left behind is deleted.
-func (a *App) backgroundCopied(serial uint64, chosen chosenBackground, err error) {
-	b := a.backdrop
-	b.mu.Lock()
-	if b.serial != serial {
-		b.mu.Unlock()
+// Publish a successful write directly from the worker. A window may close
+// without ever draining a callback. Only metadata crosses between windows.
+func (state *editorPreferencesPublication) publishBackgroundCopy(dir string, saved savedBackground, request settingsSaveRequest) {
+	state.Lock()
+	if state.background.current.Load() != saved.CopyID {
+		state.Unlock()
 		return
 	}
-	if err != nil {
-		set, decoded := b.set, b.pix != nil
-		b.mu.Unlock()
-		a.operationFailed("workbench_background_save", documentLogError(err))
-		a.notifyError(a.text.Errors.SaveFailed(err.Error()))
-		switch {
-		case !set:
-			a.deleteBackgroundCopy(serial)
-		case !decoded:
-			a.loadBackgroundCopy(serial)
-		}
-		return
+	if current := state.appLatest.values.WorkbenchBackground; current.Name != "" {
+		saved.Strength = current.Strength
 	}
-	b.set, b.name, b.pix, b.width, b.height, b.failure = true, chosen.name, chosen.pix, chosen.width, chosen.height, nil
-	b.id = 1<<62 | backgroundImages.Add(1)
-	b.copyID = b.id
-	b.mu.Unlock()
-	a.saveSettings()
-	a.invalidateBackdrop()
+	state.appLatest.values.WorkbenchBackground = saved
+	state.appLatest.generation++
+	if state.appDirty == nil {
+		state.appDirty = make(map[string]uint64)
+	}
+	state.appDirty["WorkbenchBackground"] = state.appLatest.generation
+	_, start := state.enqueueSettingsSaveLocked(request)
+	state.Unlock()
+	state.invalidate()
+	if start {
+		state.writeSettings(dir)
+	}
 }
 
 // removeBackground takes the image away and deletes its copy. The strength stays for the next.
 func (a *App) removeBackground() {
 	a.performed("workspace.background.remove", surfaceButton)
-	a.dropBackground(nil)
+	copies := &a.settingsSaveState().background
+	id := copies.next.Add(1)
+	copies.accept(id)
+	a.dropBackground(id, nil)
 }
 
 // dropBackground switches the background off and deletes its copy; failure is why, or nil when
 // the user removed it. The strength stays for the next image.
-func (a *App) dropBackground(failure error) {
+func (a *App) dropBackground(id uint64, failure error) {
 	b := a.backdrop
 	b.mu.Lock()
 	b.serial++
-	serial := b.serial
+	b.copyID = id
+	if b.pending != nil && b.pending.id <= id {
+		b.pending = nil
+	}
 	b.set, b.name, b.pix, b.width, b.height, b.failure = false, "", nil, 0, 0, failure
 	b.mu.Unlock()
 	a.saveSettings()
 	a.invalidateBackdrop()
-	a.deleteBackgroundCopy(serial)
+	a.deleteBackgroundCopy(id)
 }
 
 // deleteBackgroundCopy deletes the copy off the window thread, unless a later choice came first.
-func (a *App) deleteBackgroundCopy(serial uint64) {
+func (a *App) deleteBackgroundCopy(id uint64) {
+	copies := &a.settingsSaveState().background
 	b, files := a.backdrop, a.store
 	if files == nil {
 		return
 	}
 	a.background(nil, 0, func(context.Context) func(*App) {
-		err := b.changeCopy(serial, func() error { return files.Remove(backgroundFile) })
+		err := b.changeCopy(copies, id, func() error { return files.Remove(backgroundFile) })
 		if err == nil {
 			return nil
 		}
@@ -460,7 +518,7 @@ func (a *App) savedBackgroundState() savedBackground {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.set {
-		return savedBackground{}
+		return savedBackground{CopyID: b.copyID}
 	}
 	return savedBackground{Name: b.name, Strength: b.strength.saved(), CopyID: b.copyID}
 }
@@ -472,16 +530,25 @@ func (a *App) syncPublishedBackground(saved savedBackground) {
 		return
 	}
 	b := a.backdrop
+	b.mu.Lock()
+	if pending := b.pending; pending != nil && pending.id <= saved.CopyID {
+		b.pending = nil
+		if pending.id == saved.CopyID && pending.name == saved.Name {
+			b.serial++
+			b.copyID = pending.id
+			b.set, b.name, b.pix, b.width, b.height, b.failure = true, pending.name, pending.pix, pending.width, pending.height, nil
+			b.id = 1<<62 | backgroundImages.Add(1)
+		}
+	}
 	if saved.Name == "" {
-		b.mu.Lock()
 		b.serial++
 		b.set, b.name, b.pix, b.width, b.height, b.failure = false, "", nil, 0, 0, nil
 		b.strength = backgroundStrengthFromString(saved.Strength)
+		b.copyID = saved.CopyID
 		b.mu.Unlock()
 		a.invalidateBackdrop()
 		return
 	}
-	b.mu.Lock()
 	sameDecoded := b.set && b.name == saved.Name && b.copyID == saved.CopyID && b.pix != nil
 	if sameDecoded {
 		b.strength = backgroundStrengthFromString(saved.Strength)

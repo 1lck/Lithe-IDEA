@@ -24,6 +24,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/windowplace"
+	"github.com/vivaui/viva/app"
 )
 
 func TestAppSettingsPublicationPropagatesAcrossTabsAndWindows(t *testing.T) {
@@ -1204,5 +1205,174 @@ func TestAppSettingsPublicationRefreshesReplacedBackgroundWithSameName(t *testin
 	live := settings{WorkbenchBackground: second.app.savedBackgroundState()}
 	if overlayExternalAppSettings(&live, settings{WorkbenchBackground: saved}, nil, true) {
 		t.Fatal("rereading the saved settings changed the current background")
+	}
+}
+
+func TestAppSettingsPublicationStrengthKeepsUndrainedBackground(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newBackgroundHarness(t, dir), newBackgroundHarness(t, dir)
+	old, _ := writeBackgroundPNG(t, t.TempDir(), "wall.png", 16, 8)
+	replacement, _ := writeBackgroundPNG(t, t.TempDir(), "wall.png", 24, 32)
+	first.chooseBackground(old)
+	second.await("first image", func() bool {
+		return second.app.backgroundSnapshot(second.app.language()).Width == 16
+	})
+	first.chooseBackground(replacement)
+	// Edit the old image's strength before receiving the replacement.
+	second.app.setBackgroundStrength(bgStrong)
+	got := second.app.savedBackgroundState()
+	if got.CopyID != first.app.savedBackgroundState().CopyID || got.Strength != "strong" {
+		t.Fatalf("strength change replaced the latest image: got %+v, want latest copy %d and strong", got, first.app.savedBackgroundState().CopyID)
+	}
+	second.await("replacement with adjusted strength", func() bool {
+		got := second.app.backgroundSnapshot(second.app.language())
+		return got.Width == 24 && got.Height == 32 && got.Strength == "strong"
+	})
+
+	first.app.removeBackground()
+	second.app.setBackgroundStrength(bgSubtle)
+	if second.app.backgroundSnapshot(second.app.language()).Set {
+		t.Fatal("a stale strength edit restored a removed background")
+	}
+	first.settle()
+	second.settle()
+	if idle := second.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "removal after strength edit")
+	}
+	if got := second.savedBackgroundSetting(); got != (savedBackground{}) {
+		t.Fatalf("stale strength edit persisted a removed background: %+v", got)
+	}
+}
+
+func TestAppSettingsPublicationDelayedBackgroundChangeKeepsReplacement(t *testing.T) {
+	for _, action := range []string{"remove", "write", "callback"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			first, second := newBackgroundHarness(t, dir), newBackgroundHarness(t, dir)
+			old, _ := writeBackgroundPNG(t, t.TempDir(), "old.png", 16, 8)
+			pending, _ := writeBackgroundPNG(t, t.TempDir(), "pending.png", 16, 8)
+			replacement, want := writeBackgroundPNG(t, t.TempDir(), "new.png", 24, 32)
+			first.chooseBackground(old)
+			second.await("first image", func() bool {
+				return second.app.backgroundSnapshot(second.app.language()).Width == 16
+			})
+
+			// Hold the first window's file operation or just its UI callback.
+			// The second window can finish replacing the copy independently.
+			first.app.backdrop.files.Lock()
+			release := sync.OnceFunc(first.app.backdrop.files.Unlock)
+			defer release()
+			if action == "remove" {
+				first.app.removeBackground()
+			} else {
+				first.app.chooseBackgroundImage = func(app.OpenFileOptions) ([]string, error) { return []string{pending}, nil }
+				first.app.chooseBackground()
+				first.settle()
+			}
+			if action == "callback" {
+				// Run the other window after the first drains its settings,
+				// just before it applies the completed write.
+				first.app.post(func(*App) { second.chooseBackground(replacement) })
+				release()
+				ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+				defer cancel()
+				if err := first.app.tasks.running.WaitContext(ctx); err != nil {
+					t.Fatalf("waiting for the older write without draining its callback: %v", err)
+				}
+				first.app.drain()
+			} else {
+				second.chooseBackground(replacement)
+				release()
+			}
+			first.settle()
+			if first.app.savedBackgroundState().Name == "pending.png" {
+				t.Fatal("delayed callback reapplied a superseded image")
+			}
+			got, err := os.ReadFile(first.store.Path(backgroundFile))
+			if err != nil || !slices.Equal(got, want) {
+				t.Fatalf("late %s lost the replacement on disk: err=%v bytes=%d", action, err, len(got))
+			}
+			first.await("new image after delayed "+action, func() bool {
+				got := first.app.backgroundSnapshot(first.app.language())
+				return got.Name == "new.png" && got.Width == 24 && got.Height == 32
+			})
+			if idle := first.app.settingsPublication.settingsSaveIdle(); idle != nil {
+				awaitSettingsSave(t, idle, "replacement after "+action)
+			}
+			if saved := first.savedBackgroundSetting(); saved.Name != "new.png" {
+				t.Fatalf("late %s replaced the saved choice: %+v", action, saved)
+			}
+		})
+	}
+}
+
+func TestAppSettingsPublicationDelayedPickerKeepsReplacement(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newBackgroundHarness(t, dir), newBackgroundHarness(t, dir)
+	pending, _ := writeBackgroundPNG(t, t.TempDir(), "pending.png", 16, 8)
+	replacement, want := writeBackgroundPNG(t, t.TempDir(), "new.png", 24, 32)
+
+	// The user has already chosen pending.png. Hold the decoded result
+	// until a second window has fully applied a newer choice.
+	first.app.chooseBackgroundImage = func(app.OpenFileOptions) ([]string, error) { return []string{pending}, nil }
+	first.app.chooseBackground()
+	ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+	defer cancel()
+	if err := first.app.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatalf("waiting for the picker without applying its result: %v", err)
+	}
+	second.chooseBackground(replacement)
+	first.settle()
+	first.settle()
+	got, err := os.ReadFile(first.store.Path(backgroundFile))
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("delayed picker replaced a newer choice on disk: err=%v bytes=%d", err, len(got))
+	}
+	first.await("replacement after picker", func() bool {
+		got := first.app.backgroundSnapshot(first.app.language())
+		return got.Name == "new.png" && got.Width == 24 && got.Height == 32
+	})
+}
+
+func TestAppSettingsPublicationBackgroundOutlivesChoosingWindow(t *testing.T) {
+	dir := t.TempDir()
+	first, second := newBackgroundHarness(t, dir), newBackgroundHarness(t, dir)
+	old, _ := writeBackgroundPNG(t, t.TempDir(), "old.png", 16, 8)
+	replacement, _ := writeBackgroundPNG(t, t.TempDir(), "new.png", 24, 32)
+	first.chooseBackground(old)
+	second.await("first image", func() bool {
+		return second.app.backgroundSnapshot(second.app.language()).Width == 16
+	})
+
+	// A window can close after the picker hands off a decoded image.
+	// It will never drain the result of the file write.
+	first.app.backdrop.files.Lock()
+	release := sync.OnceFunc(first.app.backdrop.files.Unlock)
+	defer release()
+	first.app.chooseBackgroundImage = func(app.OpenFileOptions) ([]string, error) { return []string{replacement}, nil }
+	first.app.chooseBackground()
+	first.settle()
+	first.app.closed()
+	release()
+	ctx, cancel := context.WithTimeout(t.Context(), settingsFlushTimeout)
+	defer cancel()
+	if err := first.app.tasks.running.WaitContext(ctx); err != nil {
+		t.Fatalf("waiting for the final write after close: %v", err)
+	}
+
+	third := newBackgroundHarness(t, dir)
+	third.settle()
+	if got := third.app.backgroundSnapshot(third.app.language()); got.Name != "new.png" || got.Loading || got.Width != 24 || got.Height != 32 {
+		t.Fatalf("new window after close: name=%q loading=%t size=%dx%d", got.Name, got.Loading, got.Width, got.Height)
+	}
+	second.await("replacement after close", func() bool {
+		got := second.app.backgroundSnapshot(second.app.language())
+		return got.Name == "new.png" && got.Width == 24 && got.Height == 32
+	})
+	if idle := second.app.settingsPublication.settingsSaveIdle(); idle != nil {
+		awaitSettingsSave(t, idle, "background after close")
+	}
+	if saved := second.savedBackgroundSetting(); saved.Name != "new.png" {
+		t.Fatalf("choice from closed window was not saved: %+v", saved)
 	}
 }

@@ -27,6 +27,7 @@ type editorPreferencesPublication struct {
 	pluginExecutionTail     <-chan struct{}
 	reading                 bool
 	readAgain               bool
+	background              backgroundCopies
 	network                 networkQueue
 	pendingSave             *settingsSaveBatch
 	activeSave              *settingsSaveBatch

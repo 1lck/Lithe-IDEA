@@ -17,9 +17,7 @@ const settingsFlushTimeout = 5 * time.Second
 type settingsSaveRequest struct {
 	target       *App
 	ctx          context.Context
-	next         settings
 	geometry     settingsGeometry
-	themeMode    *themeChoice
 	geometryOnly bool
 	serial       uint64
 	writer       func(*store.Store, settings) (string, error)
@@ -143,24 +141,7 @@ func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswin
 	}
 	state := a.settingsSaveState()
 	state.Lock()
-	if state.pendingSave == nil {
-		state.pendingSave = &settingsSaveBatch{done: make(chan struct{})}
-	} else {
-		previous := state.pendingSave.request
-		if request.geometryOnly {
-			// Keep a full save and its operation context when a close only adds sizes.
-			request = previous
-		}
-		request.geometry = previous.geometry.with(geometry)
-	}
-	batch := state.pendingSave
-	state.saveSerial++
-	request.serial = state.saveSerial
-	batch.request = request
-	start := state.saveIdle == nil
-	if start {
-		state.saveIdle = make(chan struct{})
-	}
+	batch, start := state.enqueueSettingsSaveLocked(request)
 	state.Unlock()
 	if start {
 		dir := a.store.Dir()
@@ -170,6 +151,31 @@ func (a *App) enqueueSettingsSave(geometryOnly bool, settingsWindow *settingswin
 		})
 	}
 	return batch
+}
+
+// A background copy can finish after its window has closed. The worker
+// publishing the copy can still join or start the directory's existing writer.
+func (state *editorPreferencesPublication) enqueueSettingsSaveLocked(request settingsSaveRequest) (*settingsSaveBatch, bool) {
+	if state.pendingSave == nil {
+		state.pendingSave = &settingsSaveBatch{done: make(chan struct{})}
+	} else {
+		previous := state.pendingSave.request
+		geometry := previous.geometry.with(request.geometry)
+		if request.geometryOnly {
+			// Keep a full save and its operation context when a close only adds sizes.
+			request = previous
+		}
+		request.geometry = geometry
+	}
+	batch := state.pendingSave
+	state.saveSerial++
+	request.serial = state.saveSerial
+	batch.request = request
+	start := state.saveIdle == nil
+	if start {
+		state.saveIdle = make(chan struct{})
+	}
+	return batch, start
 }
 
 // writeSettings owns the only active write for this preferences directory. Its

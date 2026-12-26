@@ -204,6 +204,22 @@ func mergeSettingSelection(latest, base, local []string) []string {
 func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []appSettingsFieldSpec) {
 	for _, field := range fields {
 		switch field.name {
+		case "WorkbenchBackground":
+			local, before, current := merged.WorkbenchBackground, base.WorkbenchBackground, latest.WorkbenchBackground
+			switch {
+			case local.CopyID == before.CopyID && local.Name == before.Name:
+				// A strength edit applies to the current copy, even if this
+				// window hasn't received the replacement or removal yet.
+				if current.Name != "" {
+					current.Strength = local.Strength
+				}
+				merged.WorkbenchBackground = current
+			case local.CopyID < current.CopyID:
+				// A newer change was published while this callback ran.
+				merged.WorkbenchBackground = current
+			case local.Name != "" && current.Name != "" && local.Strength == before.Strength:
+				merged.WorkbenchBackground.Strength = current.Strength
+			}
 		case "DebugSteppingFilters":
 			merged.DebugSteppingFilters = mergeSettingEntries(latest.DebugSteppingFilters, base.DebugSteppingFilters, merged.DebugSteppingFilters)
 		case "UpdateSources":
@@ -223,11 +239,9 @@ func mergeConcurrentAppEdits(merged *settings, latest, base settings, fields []a
 
 func overlayExternalAppSettings(dst *settings, disk settings, dirty map[string]uint64, schemesValid bool) bool {
 	cloned := disk.clone()
-	// A settings file read has no in-memory image identity. Keep it when
-	// a watcher observes our own write or a strength-only change.
-	if cloned.WorkbenchBackground.Name == dst.WorkbenchBackground.Name {
-		cloned.WorkbenchBackground.CopyID = dst.WorkbenchBackground.CopyID
-	}
+	// A settings file read cannot advance or reset the directory's local
+	// copy sequence. A different name still forces an image reload.
+	cloned.WorkbenchBackground.CopyID = dst.WorkbenchBackground.CopyID
 	vdst := reflect.ValueOf(dst).Elem()
 	vsrc := reflect.ValueOf(cloned)
 	changed := false
