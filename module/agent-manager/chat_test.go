@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,15 +47,12 @@ func (v *view) prompt(value string) {
 // module starts it, and the agent's plugin translates it, each in a process of its own.
 func startChat(t *testing.T) (*running, string, net.Listener) {
 	t.Helper()
-	lithe, root := startLithe(t), t.TempDir()
-	// The CLI holds a connection until it ends.
-	directory, err := os.MkdirTemp("/tmp", "lithe-cli-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(directory) })
-	socket := filepath.Join(directory, "held")
-	listener, err := net.Listen("unix", socket)
+	return startAgentChat(t, sampleAgentManifest())
+}
+
+func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, net.Listener) {
+	lithe, root := startWithAgent(t, manifest), t.TempDir()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +62,24 @@ func startChat(t *testing.T) (*running, string, net.Listener) {
 		if plugin != agentPluginID || workspace != root || tool != agentTool {
 			err = errors.New("asked for another tool")
 		}
-		return pluginservice.ToolInstallation{Executable: program, Environment: map[string]string{cliHeld: socket}}, err
+		return pluginservice.ToolInstallation{Executable: program, Environment: map[string]string{cliHeld: listener.Addr().String()}}, err
 	}
 	lithe.service.Contexts.OpenWithTrust(root, true)
 
 	return lithe, root, listener
 }
 
+func TestManagedCLIConversation(t *testing.T) {
+	lithe, root, listener := startAgentChat(t, managedManifest())
+	testConversation(t, lithe, root, listener)
+}
+
 func TestAConversationInTheToolWindow(t *testing.T) {
 	lithe, root, listener := startChat(t)
+	testConversation(t, lithe, root, listener)
+}
+
+func testConversation(t *testing.T, lithe *running, root string, listener net.Listener) {
 	window := lithe.conversations(root)
 	window.click("New Sample Agent conversation")
 	window.prompt("does it work")
@@ -92,7 +96,7 @@ func TestAConversationInTheToolWindow(t *testing.T) {
 	window.until("the conversation", func() bool { return window.shows("The tests pass.") })
 
 	deadline, _ := lithe.ctx.Deadline()
-	if err := listener.(*net.UnixListener).SetDeadline(deadline); err != nil {
+	if err := listener.(*net.TCPListener).SetDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
 	held, err := listener.Accept()
@@ -104,7 +108,8 @@ func TestAConversationInTheToolWindow(t *testing.T) {
 	if err := held.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := held.Read(make([]byte, 1)); err != io.EOF {
+	// Windows resets the connection of a process that is killed.
+	if _, err := held.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("the CLI did not end with its workspace: %v", err)
 	}
 }

@@ -106,7 +106,7 @@ func (p *settingsPage) click(label string) {
 	checkTerminal(p.t, p.h.ClickLabel(label))
 }
 
-const vivaMenu = 161 // VIVA_OP_MENU, which no page in a process of its own can have
+const vivaCustomLayout = 198 // VIVA_OP_CUSTOM_LAYOUT, which no page in a process of its own can have
 
 func lockSettingsTest(t testing.TB) {
 	t.Helper()
@@ -232,7 +232,7 @@ func TestTerminalSettingsProcessErrors(t *testing.T) {
 	if s, err := OpenTerminalSettings(t.Context(), o); s != nil || !errors.Is(err, ErrTerminalSettingsEntry) {
 		t.Fatal(err)
 	}
-	if unsupported, ok := errors.AsType[*UnsupportedError](openSettingsPage(t, true, "-DUNSUPPORTED").err); !ok || unsupported.Operation != vivaMenu {
+	if unsupported, ok := errors.AsType[*UnsupportedError](openSettingsPage(t, true, "-DUNSUPPORTED").err); !ok || unsupported.Operation != vivaCustomLayout {
 		t.Fatal(unsupported)
 	}
 	p := openSettingsPage(t, true)

@@ -80,6 +80,7 @@ export const scenarios = {
     'BenchmarkSettingsInstalledIconReopen',
     ...cases('AIWindowPagePaint', ['sessions', 'library', 'usage', 'agents', 'providers']),
     ...cases('PluginNativeView', ['Open', 'Paint', 'Scroll', 'Key'], ['inside', 'process'], ['2000rows']),
+    ...cases('PluginNativeControls', ['Tree', 'Table'], ['inside', 'process']),
     'BenchmarkTokenizeJava',
     'BenchmarkHighlighterLine', 'BenchmarkHighlighterTypeLetter', 'BenchmarkHighlighterKeystroke',
   ],

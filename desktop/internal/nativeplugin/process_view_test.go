@@ -311,7 +311,7 @@ func TestViewProcessErrors(t *testing.T) {
 	p := openViewPage(t, o)
 	p.click("Reload")
 	p.untilError()
-	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaMenu {
+	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaCustomLayout {
 		t.Fatal(p.err)
 	}
 
@@ -385,7 +385,7 @@ func TestViewNotifyInProcessAndIsolated(t *testing.T) {
 			// Show the view again: coalesced "account" (rev:5) and "refresh" (seq:9)
 			// arrive as 2 deliveries (notices 3 and 4) and trigger exactly one follow call.
 			p.hidden = false
-			p.untilText(`notify 4 refresh: {"seq":9}`)
+			p.untilText(`notify 4 refresh: {"seq":9} after draw 2`)
 			p.until("single follow after unhide", func() bool { return p.followed.Load() == followedBefore+1 })
 
 			if tc.exec.Mode == Isolated && Stats() != loadedBefore {

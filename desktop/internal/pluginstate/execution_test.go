@@ -62,6 +62,28 @@ func TestDefaultExecutionPersistsAlongsidePluginChoices(t *testing.T) {
 	}
 }
 
+func TestAutomaticRepairsUnreadableExecutionFile(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		preferences := store.At(t.TempDir())
+		if err := os.WriteFile(preferences.Path(ExecutionFileName), []byte(`{"plugins":`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if global {
+			err = SetDefaultExecution(preferences, core.NativeExecutionAuto)
+		} else {
+			err = SetExecution(preferences, "dev.lithe.test.reset", core.NativeExecutionAuto)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode, plugins, err := ExecutionChoices(store.At(preferences.Dir()))
+		if err != nil || mode != "" || len(plugins) != 0 {
+			t.Errorf("automatic (global=%v) after reopening: %q %v %v", global, mode, plugins, err)
+		}
+	}
+}
+
 func TestUnreadableExecutionChoicesAreAnErrorUntilOneIsMadeAgain(t *testing.T) {
 	preferences := store.At(t.TempDir())
 	if err := os.WriteFile(preferences.Path(ExecutionFileName), []byte(`{"plugins":`), 0o600); err != nil {

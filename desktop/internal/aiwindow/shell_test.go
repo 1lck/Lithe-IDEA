@@ -245,6 +245,10 @@ func TestPagesStayInTheRegionTheyAreGiven(t *testing.T) {
 			t.Fatalf("%q is at %v, above the region", label.Value, label.Bounds)
 		}
 	}
+	// Viva paints window buttons for a custom title bar on Windows and Linux.
+	if mode := w.config().WindowMode; mode != app.WindowTitled {
+		t.Fatalf("the pages open in window mode %v, want none that draws window buttons", mode)
+	}
 }
 
 // A window opened over a layout that held the sidebar's width opens it that wide, and one folded

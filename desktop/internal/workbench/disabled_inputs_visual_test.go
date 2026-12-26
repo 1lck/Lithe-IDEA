@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
@@ -30,14 +29,14 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		open := func(t *testing.T, kernel Kernel, aiKernel ai.Kernel) (*harness, *headless.Session) {
+		open := func(t *testing.T, kernel Kernel) (*harness, *headless.Session) {
 			t.Helper()
 			prefs := store.At(t.TempDir())
 			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
 			var session *headless.Session
-			h := newHarnessWithDriver(t, Options{Kernel: kernel, AIKernel: aiKernel, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
+			h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
 				config.Width, config.Height = 1200, 760
 				var err error
 				session, err = headless.Open(config, nil, headless.Options{})
@@ -51,7 +50,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("clone-"+look.theme, func(t *testing.T) {
 			kernel := &blockingCloneKernel{testKernel: &testKernel{Client: core.NewClient()}, err: errors.New("clone blocked")}
-			h, session := open(t, kernel, nil)
+			h, session := open(t, kernel)
 			gate := newBlockingGate(t)
 			kernel.gate.Store(gate)
 
@@ -97,7 +96,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 		t.Run("commit-"+look.theme, func(t *testing.T) {
 			dir := newTestRepository(t)
 			kernel := &blockingCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}, err: errors.New("commit blocked")}
-			h, session := open(t, kernel, nil)
+			h, session := open(t, kernel)
 			p := h.openCommit(dir)
 			h.stageAll(p)
 			gate := newBlockingGate(t)
@@ -131,11 +130,10 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("inline-edit-"+look.theme, func(t *testing.T) {
 			client := core.NewClient()
-			aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
-			h, session := open(t, &testKernel{Client: client}, aiKernel)
+
+			h, session := open(t, &testKernel{Client: client})
 			h.open(t.TempDir())
-			gate := newBlockingGate(t)
-			aiKernel.gate.Store(gate)
+			gate := blockInlineExport(t, h)
 
 			p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
 			d.view.GoToNavigation(0, 1, false)
@@ -159,7 +157,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)
 			}
-			gate.AwaitStarted(t, "AI ConfigurationSources")
+			gate.AwaitStarted(t, "workspace ai.generate")
 			pumpBusyFrame(t, h)
 			if !h.app.inline.running {
 				t.Fatal("inline edit did not enter running state")
@@ -171,7 +169,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("rename-"+look.theme, func(t *testing.T) {
 			semKernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
-			h, session := open(t, semKernel, nil)
+			h, session := open(t, semKernel)
 			f := openSemanticFixture(t, h, semKernel)
 			f.d.view.GoToNavigation(0, 1, false)
 			if err := h.driver.Key(gfx.KeyF2, 0); err != nil {

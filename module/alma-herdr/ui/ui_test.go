@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,11 +38,12 @@ func TestRenderAcrossLightDarkAndSoftDarkThemes(t *testing.T) {
 				t.Fatalf("mode = %q, want %q", app.Mode(), mode)
 			}
 			for _, want := range []string{
-				"alma-herdr",
+				"New chat",
 				"Workspaces",
 				"Needs you",
 				"Working",
-				"Settled",
+				"Yesterday",
+				"Past chats",
 				"Relay backoff",
 				"Do you want to proceed?",
 				"48k",
@@ -84,7 +86,9 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if err := sess.ClickLabel(tc.title); err != nil {
+		// At its title: the middle of a row can be a mark with a tip of its own.
+		row := rowBounds(t, sess, tc.title)
+		if err := sess.Click(row.X+40, row.Y+row.Height/2); err != nil {
 			t.Fatalf("select %s (%s): %v", tc.agent, tc.title, err)
 		}
 		got, ok := app.Backend().Session(app.ActiveSessionID())
@@ -94,8 +98,8 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 		if got.Agent != tc.agent {
 			t.Fatalf("selected %s: agent = %q, want %q", tc.title, got.Agent, tc.agent)
 		}
-		if !sess.HasText(tc.agent.ShortLabel()) {
-			t.Errorf("agent pill %q not rendered for %s", tc.agent.ShortLabel(), tc.title)
+		if fieldLabel := "Message " + tc.agent.DisplayName(); !hasHit(sess, fieldLabel) {
+			t.Errorf("no %q for %s", fieldLabel, tc.title)
 		}
 		if !sess.HasText(tc.expect) {
 			t.Errorf("branch %q not rendered for %s", tc.expect, tc.title)
@@ -106,7 +110,7 @@ func TestAllFiveAgentsPresentAndSelectable(t *testing.T) {
 func TestWorkspaceFilterChips(t *testing.T) {
 	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
 
-	if err := sess.ClickLabel("Workspace: website"); err != nil {
+	if err := sess.ClickLabel("website"); err != nil {
 		t.Fatalf("click website chip: %v", err)
 	}
 	if app.SelectedWorkspace() != "ws-website" {
@@ -119,7 +123,7 @@ func TestWorkspaceFilterChips(t *testing.T) {
 		t.Error("expected herdr session to be filtered out when website chip is selected")
 	}
 
-	if err := sess.ClickLabel("Workspace: All"); err != nil {
+	if err := sess.ClickLabel("All"); err != nil {
 		t.Fatalf("click All chip: %v", err)
 	}
 	if app.SelectedWorkspace() != "" {
@@ -163,9 +167,7 @@ func TestStepsGroupExpandAndFramelessDiffNoRawJSON(t *testing.T) {
 	ps.scrollToEnd = false
 	app.ExpandStepGroup("s-claude-relay", "c1-th1", true)
 	app.ExpandToolCall("s-claude-relay", "tc-c1-read", true)
-	if err := sess.Frame(); err != nil {
-		t.Fatalf("Frame: %v", err)
-	}
+	settle(t, sess)
 	if !sess.HasText("file_path") || !sess.HasText("1–184") {
 		t.Fatal("expanded Read tool should render human-readable key-value fields")
 	}
@@ -177,19 +179,20 @@ func TestStepsGroupExpandAndFramelessDiffNoRawJSON(t *testing.T) {
 }
 
 func TestPromptBannerKeyboardAndConfirmFlow(t *testing.T) {
-	app, sess := openTestSession(t, Options{Mode: theme.ModeLight})
+	app, sess := openTestSession(t, Options{Mode: theme.ModeLight, PromptGuard: -1})
 
 	// Initial session is Claude Relay backoff with "Do you want to proceed?" prompt.
 	if !sess.HasText("Do you want to proceed?") {
 		t.Fatal("expected initial Claude permission PromptBanner")
 	}
 
-	// Toggle "Show terminal" inline preview inside PromptBanner.
-	if err := sess.ClickLabel("Show terminal"); err != nil {
-		t.Fatalf("click Show terminal: %v", err)
+	click(t, sess, "Show terminal")
+	if app.ViewMode() != ViewTerminal {
+		t.Fatal("the banner must lead to the terminal")
 	}
-	if !sess.HasText("Terminal preview") {
-		t.Fatal("expected inline Terminal preview after clicking Show terminal")
+	app.SetViewMode(ViewChat)
+	if err := sess.Frame(); err != nil {
+		t.Fatal(err)
 	}
 
 	// Move highlight down with Down arrow, then back up with Up arrow, then press Enter to confirm option 1 ("Yes").
@@ -210,10 +213,11 @@ func TestPromptBannerKeyboardAndConfirmFlow(t *testing.T) {
 		t.Fatalf("key enter: %v", err)
 	}
 
-	got, _ := app.Backend().Session("s-claude-relay")
-	if got.PendingPrompt != nil {
-		t.Fatal("prompt should be cleared after Enter confirmation")
-	}
+	var got core.Session
+	await(t, sess, "the dialog to close", func() bool {
+		got, _ = app.Backend().Session("s-claude-relay")
+		return got.PendingPrompt == nil
+	})
 	if got.Status != core.StatusDone {
 		t.Fatalf("status after approval = %q, want done", got.Status)
 	}
@@ -229,26 +233,34 @@ func TestPromptBannerMultiSelectAndCommandFold(t *testing.T) {
 	if !sess.HasText("Which image formats should the hero build script emit?") {
 		t.Fatal("expected AGY AskUserQuestion PromptBanner")
 	}
-	if !sess.HasText("2 selected") {
-		t.Fatal("expected 2 checkboxes pre-selected")
+	checked := func() (n int) {
+		for _, on := range app.pane("s-agy-hero").prompt.checks {
+			if on {
+				n++
+			}
+		}
+		return n
+	}
+	if n := checked(); n != 2 {
+		t.Fatalf("%d checkboxes are ticked at first, want 2", n)
 	}
 
 	// Toggle option 3 ("PNG fallback") checkbox on.
 	if err := sess.ClickLabel("PNG fallback"); err != nil {
 		t.Fatalf("toggle PNG fallback: %v", err)
 	}
-	if !sess.HasText("3 selected") {
-		t.Fatal("expected 3 checkboxes selected after clicking PNG fallback")
+	if n := checked(); n != 3 {
+		t.Fatalf("%d checkboxes are ticked, want 3", n)
 	}
 
 	// Submit multi-select selection.
 	if err := sess.ClickLabel("Submit selection"); err != nil {
 		t.Fatalf("click Submit selection: %v", err)
 	}
-	got, _ := app.Backend().Session("s-agy-hero")
-	if got.PendingPrompt != nil {
-		t.Fatal("AGY multi-select prompt should clear on Submit")
-	}
+	await(t, sess, "the dialog to close", func() bool {
+		got, _ := app.Backend().Session("s-agy-hero")
+		return got.PendingPrompt == nil
+	})
 
 	// Verify >12 line command folding directly on a synthetic prompt.
 	var longCmd strings.Builder
@@ -276,7 +288,7 @@ func TestPromptBannerMultiSelectAndCommandFold(t *testing.T) {
 	if !sess.HasText("Show all") {
 		t.Fatal("command >12 lines should show 'Show all' fold toggle")
 	}
-	if err := sess.ClickLabel("Show all"); err != nil {
+	if err := sess.ClickLabel("Show all 17 lines"); err != nil {
 		t.Fatalf("click Show all: %v", err)
 	}
 	if !sess.HasText("Show less") {
@@ -297,10 +309,10 @@ func TestWorkingCapsuleStopAndComposerSend(t *testing.T) {
 	if err := sess.ClickLabel("Stop"); err != nil {
 		t.Fatalf("click Stop: %v", err)
 	}
-	got, _ := app.Backend().Session("s-codex-settings")
-	if got.Status != core.StatusIdle {
-		t.Fatalf("status after Stop = %q, want idle", got.Status)
-	}
+	await(t, sess, "the turn to stop", func() bool {
+		got, _ := app.Backend().Session("s-codex-settings")
+		return got.Status == core.StatusIdle
+	})
 
 	// Type into unified composer and send.
 	if err := sess.ClickLabel("Message Codex"); err != nil {
@@ -312,17 +324,16 @@ func TestWorkingCapsuleStopAndComposerSend(t *testing.T) {
 	if err := sess.ClickLabel("Send"); err != nil {
 		t.Fatalf("click Send: %v", err)
 	}
-	page := app.Backend().ChatPage("s-codex-settings", 20)
-	found := false
-	for _, it := range page.Items {
-		if it.Kind == core.ItemUser && strings.Contains(it.Text, "Add a benchmark for Save") {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatal("expected sent user message in Codex chat stream")
-	}
+	await(t, sess, "the message in the chat", func() bool {
+		return slices.ContainsFunc(app.Backend().ChatPage("s-codex-settings", 20).Items, func(it core.ChatItem) bool {
+			return it.Kind == core.ItemUser && strings.Contains(it.Text, "Add a benchmark for Save")
+		})
+	})
+}
+
+func hasHit(sess *headless.Session, label string) bool {
+	_, ok := sess.Hit(label)
+	return ok
 }
 
 func TestTerminalViewToggleAndNewSessionLauncherAll5CLIs(t *testing.T) {
@@ -353,12 +364,12 @@ func TestTerminalViewToggleAndNewSessionLauncherAll5CLIs(t *testing.T) {
 		t.Fatalf("viewMode = %v, want ViewChat", app.ViewMode())
 	}
 
-	// Launch a new session for every supported CLI agent via "+ New session" popover.
+	// Launch a new session for every supported CLI agent from the panel of New chat.
 	for _, ag := range core.AllAgents() {
-		if err := sess.ClickLabel("+ New session"); err != nil {
+		if err := sess.ClickLabel("New chat"); err != nil {
 			t.Fatalf("open launcher for %s: %v", ag, err)
 		}
-		if err := sess.ClickLabel("New " + ag.DisplayName() + " session"); err != nil {
+		if err := sess.ClickLabel("New " + ag.DisplayName() + " chat"); err != nil {
 			t.Fatalf("launch %s: %v", ag, err)
 		}
 		cur, ok := app.Backend().Session(app.ActiveSessionID())

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"alma-herdr/core"
 )
@@ -619,47 +618,6 @@ func TestLoadOlderPagingAndReadSince(t *testing.T) {
 	}
 }
 
-func TestStepGroupSummarizationAndDurationSpans(t *testing.T) {
-	t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
-	items := []core.ChatItem{
-		{ID: "u1", Kind: core.ItemUser, Time: t0, Text: "Fix auth"},
-		{ID: "th1", Kind: core.ItemThinking, Time: t0.Add(2 * time.Second), Text: "Inspecting files"},
-		{ID: "t1", Kind: core.ItemTool, Time: t0.Add(3 * time.Second), Tool: &core.ToolCall{
-			ID: "c1", Name: "Read", FilePath: "a.go", Summary: "a.go", Done: true, StartedAt: t0.Add(3 * time.Second), FinishedAt: t0.Add(4 * time.Second),
-		}},
-		{ID: "t2", Kind: core.ItemTool, Time: t0.Add(5 * time.Second), Tool: &core.ToolCall{
-			ID: "c2", Name: "Read", FilePath: "b.go", Summary: "b.go", Done: true, StartedAt: t0.Add(5 * time.Second), FinishedAt: t0.Add(6 * time.Second),
-		}},
-		{ID: "t3", Kind: core.ItemTool, Time: t0.Add(7 * time.Second), Tool: &core.ToolCall{
-			ID: "c3", Name: "Grep", Summary: "VerifyToken", Done: true, StartedAt: t0.Add(7 * time.Second), FinishedAt: t0.Add(8 * time.Second),
-		}},
-		{ID: "t4", Kind: core.ItemTool, Time: t0.Add(10 * time.Second), Tool: &core.ToolCall{
-			ID: "c4", Name: "Edit", FilePath: "a.go", Summary: "a.go", Done: true, StartedAt: t0.Add(10 * time.Second), FinishedAt: t0.Add(12 * time.Second),
-		}},
-		{ID: "t5", Kind: core.ItemTool, Time: t0.Add(14 * time.Second), Tool: &core.ToolCall{
-			ID: "c5", Name: "Edit", FilePath: "a.go", Summary: "a.go", Done: true, StartedAt: t0.Add(14 * time.Second), FinishedAt: t0.Add(15 * time.Second),
-		}},
-		{ID: "a1", Kind: core.ItemAssistant, Time: t0.Add(242 * time.Second), Text: "Done!"},
-	}
-
-	groups := GroupItems(items)
-	if len(groups) != 3 {
-		t.Fatalf("expected 3 groups (user, steps, assistant), got %d", len(groups))
-	}
-	sg := groups[1]
-	if !sg.IsSteps || sg.ThoughtCount != 1 || sg.ToolCount != 5 {
-		t.Fatalf("steps group metadata = %+v", sg)
-	}
-	// Repeated edits to a.go deduplicate to "edited 1 file".
-	wantSummary := "Edited 1 file, read 2 files, searched once"
-	if sg.Summary != wantSummary {
-		t.Fatalf("Summary = %q, want %q", sg.Summary, wantSummary)
-	}
-	if sg.Duration != 240*time.Second || sg.DurationText != "4m 00s" {
-		t.Fatalf("Duration = %v (%q), want 4m 00s", sg.Duration, sg.DurationText)
-	}
-}
-
 func TestToolGistAndDetailNeverRawJSON(t *testing.T) {
 	tc := &core.ToolCall{
 		ID:   "mcp-1",
@@ -789,5 +747,44 @@ func TestCodexTurnEnd(t *testing.T) {
 	}
 	if items := c.ParseLines([]byte(started+ended), &ParseState{}); len(items) != 0 {
 		t.Errorf("finished turn: %+v", items)
+	}
+}
+
+func TestBriefMatchesSettingsPastTheShortRead(t *testing.T) {
+	filler := strings.Repeat(`{"type":"noise","text":"`+strings.Repeat("x", 1000)+`"}`+"\n", 400)
+	tests := []struct {
+		agent core.AgentKind
+		text  string
+		title string
+		model string
+	}{
+		{core.AgentClaude, `{"type":"assistant","message":{"role":"assistant","model":"claude-opus-5-6","content":[{"type":"text","text":"hi"}]}}` + "\n" + filler, "", "claude-opus-5-6"},
+		{core.AgentOmp, `{"type":"session","id":"s","cwd":"/work/app"}` + "\n" + `{"type":"title_change","title":"Fix the build"}` + "\n" + `{"type":"model_change","model":"openai/gpt-6"}` + "\n" + filler, "Fix the build", "openai/gpt-6"},
+	}
+	for _, test := range tests {
+		t.Run(string(test.agent), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.jsonl")
+			if err := os.WriteFile(path, []byte(test.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r, err := DefaultRegistry().Open(test.agent, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full, err := r.Settings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			brief, err := r.Brief()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if brief.Title != full.Title || brief.Model != full.Model || brief.Cwd != full.Cwd {
+				t.Errorf("brief = %+v, full = %+v", brief, full)
+			}
+			if brief.Title != test.title || brief.Model != test.model {
+				t.Errorf("title %q, model %q; want %q, %q", brief.Title, brief.Model, test.title, test.model)
+			}
+		})
 	}
 }

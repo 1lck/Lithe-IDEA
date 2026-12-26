@@ -24,17 +24,23 @@ const (
 	agentTool     = "sample"
 	agentHome     = "LITHE_SAMPLE_AGENT_HOME"
 	cliArgument   = "sample-cli"
-	// cliHeld names the socket the CLI stays connected to for as long as it runs.
+	// cliHeld names the address the CLI stays connected to for as long as it runs.
 	cliHeld      = "LITHE_SAMPLE_CLI_HELD"
 	sessionTitle = "Fix the sample build"
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(leaseVariable) == "1" {
+		main()
+		return
+	}
 	argument := ""
 	if len(os.Args) > 1 {
 		argument = os.Args[1]
 	}
 	switch argument {
+	case managedArgument:
+		runManagedSample()
 	case agentArgument:
 		runSampleAgent()
 	case cliArgument:
@@ -56,7 +62,7 @@ func sampleAgentManifest() map[string]any {
 		"backend":       map[string]any{"launch": map[string]any{"kind": "packaged", "path": "backend.exe"}, "arguments": []string{agentArgument}},
 		"pluginExtensions": map[string]any{"extensions": []any{map[string]any{
 			"point": adapterPoint, "version": 1,
-			"provider": map[string]any{"id": "io.github.lithe-idea.agent-manager", "name": "Lithe Agent Manager"},
+			"provider": map[string]any{"id": "dev.lithe.agent-manager", "name": "Lithe Agent Manager"},
 			"data": map[string]any{
 				"version": "1.0.0", "permissions": []string{"agents.native", "agents.run", "agents.sessions.read", "backend.launch"},
 				"agents": []any{map[string]any{
@@ -188,7 +194,7 @@ func readSample(params json.RawMessage, _ *lithe.Context) (any, error) {
 // and "cancel", and writes "say TEXT", "ask QUESTION", "done" and "cancelled", one a line. The
 // prompt "wait" leaves its turn running.
 func runSampleCLI() {
-	held, err := net.Dial("unix", os.Getenv(cliHeld))
+	held, err := net.Dial("tcp", os.Getenv(cliHeld))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

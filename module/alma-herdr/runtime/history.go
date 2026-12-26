@@ -43,7 +43,10 @@ func historyKey(s core.Session, fallback string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(project+"\x00"+string(s.Agent)+"\x00"+identity)))
 }
 
-func (b *LiveBackend) historyFile(key string) (string, error) {
+func (b *LiveBackend) historyFile(key string) (string, error) { return b.markFile("history-v1", key) }
+
+// markFile is the file in folder that has what is kept about a conversation.
+func (b *LiveBackend) markFile(folder, key string) (string, error) {
 	home := b.cfg.DiscoverOptions.HomeDir
 	if home == "" {
 		var err error
@@ -52,7 +55,7 @@ func (b *LiveBackend) historyFile(key string) (string, error) {
 			return "", err
 		}
 	}
-	return filepath.Join(home, ".alma", "herdr", "history-v1", key), nil
+	return filepath.Join(home, ".alma", "herdr", folder, key), nil
 }
 
 // One atomic marker per conversation: saving in one project cannot overwrite
@@ -69,16 +72,20 @@ func (b *LiveBackend) saveHistory(key, state string) error {
 		}
 		return err
 	}
+	return writeMark(path, state)
+}
+
+func writeMark(path, content string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".history-*")
+	f, err := os.CreateTemp(dir, ".mark-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.WriteString(state)
+	_, err = f.WriteString(content)
 	if closeErr := f.Close(); err != nil {
 		return err
 	} else if closeErr != nil {
@@ -116,7 +123,9 @@ func (b *LiveBackend) syncHistory(st *sessionState, fallback string) error {
 			return err
 		}
 	}
+	old := st.history.key
 	st.history = historyEntry{key: key, state: state}
+	b.syncResume(st, old)
 	return nil
 }
 

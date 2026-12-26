@@ -133,21 +133,27 @@ static void handle(const ProcHeader *h, const uint8_t *p) {
         proc_page_again(0);
         return;
     case PROC_NOTIFY: {
-        uint32_t topic_len;
-        if (h->size < sizeof topic_len) proc_exit(64);
-        memcpy(&topic_len, p, sizeof topic_len);
-        if (topic_len == 0 || topic_len > 128 || h->size - sizeof topic_len < topic_len) proc_exit(64);
-        uint32_t payload_len = h->size - (uint32_t)sizeof topic_len - topic_len;
-        if (payload_len > 4096) proc_exit(64);
-        if (notify_hook) {
-            char topic[129];
-            memcpy(topic, p + sizeof topic_len, topic_len);
-            topic[topic_len] = '\0';
-            const uint8_t *payload = payload_len ? p + sizeof topic_len + topic_len : NULL;
-            proc_page_settle();
-            notify_hook(view, topic, topic_len, payload, payload_len);
-            proc_page_again(0);
+        uint32_t left = h->size, count = 0;
+        if (!left) proc_exit(64);
+        while (left) {
+            uint32_t lengths[2];
+            if (++count > 32 || left < sizeof lengths) proc_exit(64);
+            memcpy(lengths, p, sizeof lengths);
+            p += sizeof lengths;
+            left -= sizeof lengths;
+            uint32_t topic_len = lengths[0], payload_len = lengths[1];
+            if (!topic_len || topic_len > 128 || payload_len > 4096 || topic_len + payload_len > left) proc_exit(64);
+            if (notify_hook) {
+                char topic[129];
+                memcpy(topic, p, topic_len);
+                topic[topic_len] = '\0';
+                if (count == 1) proc_page_settle();
+                notify_hook(view, topic, topic_len, payload_len ? p + topic_len : NULL, payload_len);
+            }
+            p += topic_len + payload_len;
+            left -= topic_len + payload_len;
         }
+        if (notify_hook) proc_page_again(0);
         if (h->id) proc_reply(h->id, LITHE_NATIVE_OK, NULL, 0, NULL, 0);
         return;
     }

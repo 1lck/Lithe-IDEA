@@ -3,22 +3,23 @@
 /* The process's side of a page. The library declares and paints here as it would in the
  * desktop, but the calls are only written down and answered from what the desktop last
  * reported. The desktop makes them for real in process_page.c. */
-#include "process_page.h"
+#include "process_model.h"
 
 enum { MAX_PASSES = 6, FRAME = 16000000 /* nanoseconds */ };
-#define WAITING UINT32_MAX
 
 /* What Viva would remember about a control. */
 typedef struct {
-    uint64_t id;
+    uint64_t id, scope;
     uint32_t op, key;
     uint32_t edges; /* what the user did and the library was not told yet */
-    uint32_t given; /* the page that has the value the library gave last, WAITING until it is sent, 0 once the user saw it */
-    int32_t value, status;
+    uint32_t given; /* the page that has the value the library gave last, PROC_WAITING until it is sent, 0 once the user saw it */
+    int32_t value, status; /* value: of a choice; the direction of a scroll area */
     bool declared;
-    union { VChoiceState choice; VInputState input; VScrollState scroll; VMarkdownState markdown; ProcRows rows; uint8_t bytes[PROC_MAX_OUT]; } state;
+    union { VChoiceState choice; VInputState input; VScrollState scroll; VMarkdownState markdown; ProcRows rows; VTreeState tree; VTableOut table;
+        uint32_t flags; uint8_t bytes[PROC_MAX_OUT]; } state;
+    uint64_t number; /* of a tree */
     Buf text;
-    void *on_submit, *submit_user, *on_cancel, *cancel_user;
+    struct { void *call, *user; } on[3]; /* as in ProcOp */
 } Widget;
 
 /* An element with a paint callback. */
@@ -31,16 +32,27 @@ typedef struct {
 
 static Buf page, before, sent, drawings, shown, orders, widgets, canvases;
 static uint32_t page_id, picture_id, seen, seen_sent, calls, depth, unsupported;
+static size_t table_at; /* where the page goes on without the table that is open */
 typedef struct {
     uint64_t id, kind; /* the kind is the same for the same place in every row of a list */
     uint32_t canvases;
     bool row;
 } Scope;
 static Scope scope;
-static struct { uint64_t key; bool focus; VDraw draw; size_t at; float width, height; } next; /* what is for the next element */
+static struct {
+    uint64_t key;
+    bool focus, tip;
+    size_t from, focus_at; /* where it starts on the page, and where the V_OP_FOCUS is; 1 more, so 0 is nowhere */
+    uint32_t focus_mask;
+    void *on_focus, *focus_user;
+    VDraw draw;
+    size_t at;
+    float width, height;
+} next; /* what is for the next element */
 static VTheme theme;
 static int64_t clock_ahead, now, due; /* the page's clock; when what is painted wants to be painted again */
 static bool dirty, broken, taken, clocked;
+static bool moved; /* an order changed what Viva keeps for the library */
 
 static uint64_t mix(uint64_t h, uint64_t v) {
     h = (h ^ v) * 0x9e3779b97f4a7c15u;
@@ -65,6 +77,7 @@ static Widget *widget(uint64_t id, uint32_t op, uint32_t key) {
         w = find(id);
     }
     w->declared = true;
+    w->scope = scope.id;
     return w;
 }
 
@@ -75,22 +88,62 @@ static void set_text(Widget *w, const void *data, size_t n) {
     put(&w->text, data, n);
 }
 
+static uint8_t *ordered(uint32_t op, uint64_t id, ProcNode *node) {
+    for (size_t at = 0; at < orders.n; at += sizeof *node + node->size) {
+        memcpy(node, orders.p + at, sizeof *node);
+        if (node->op == op && node->id == id) return orders.p + at + sizeof *node;
+    }
+    return NULL;
+}
+
+bool proc_order(uint32_t op, uint64_t id, const void *head, size_t hn, const void *data, size_t n) {
+    const ProcNode node = {op, (uint32_t)(hn + n), id};
+    if (orders.n + sizeof node + hn + n > PROC_MAX_ORDERS) return false;
+    put(&orders, &node, sizeof node);
+    put(&orders, head, hn);
+    put(&orders, data, n);
+    moved = moved || op >= V_OP_TREE_CREATE;
+    return true;
+}
+
 /* What the desktop has to do once. The last such order for an element counts. */
 static void order(uint32_t op, uint64_t id, const void *data, size_t n) {
-    for (size_t at = 0; at < orders.n;) {
-        ProcNode old;
-        memcpy(&old, orders.p + at, sizeof old);
-        size_t size = sizeof old + old.size;
-        if (old.op == op && old.id == id) {
-            orders.n -= size;
-            memmove(orders.p + at, orders.p + at + size, orders.n - at);
-        } else {
-            at += size;
-        }
+    ProcNode old;
+    uint8_t *last = ordered(op, id, &old);
+    if (last) {
+        orders.n -= sizeof old + old.size;
+        memmove(last - sizeof old, last + old.size, orders.n - (size_t)(last - sizeof old - orders.p));
     }
-    const ProcNode node = {op, (uint32_t)n, id};
-    put(&orders, &node, sizeof node);
-    put(&orders, data, n);
+    (void)proc_order(op, id, NULL, 0, data, n);
+}
+
+static void scroll_to(Widget *w, uint32_t flags, float offset, float offset_x) {
+    struct { uint32_t flags; float offset, offset_x; } to = {0};
+    ProcNode old;
+    const uint8_t *last = ordered(V_OP_SCROLL, w->id, &old);
+    if (last) memcpy(&to, last, sizeof to);
+    to.flags |= flags;
+    if (flags & V_SCROLL_SET_OFFSET) w->state.scroll.offset = to.offset = offset;
+    if (flags & V_SCROLL_SET_OFFSET_X) w->state.scroll.offset_x = to.offset_x = offset_x;
+    order(V_OP_SCROLL, w->id, &to, sizeof to);
+}
+
+/* The bytes of text in Viva are UTF-8. */
+bool proc_utf8(const void *text, size_t n) {
+    const uint8_t *p = text, *end = p + n;
+    while (p < end) {
+        uint32_t c = *p++;
+        if (c < 0x80) continue;
+        int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+        if (c < 0xc2 || c > 0xf4 || end - p < more) return false;
+        c &= 0x3fu >> more;
+        for (int i = 0; i < more; i++, p++) {
+            if ((*p & 0xc0) != 0x80) return false;
+            c = c << 6 | (*p & 0x3f);
+        }
+        if ((more == 2 && c < 0x800) || (more == 3 && c < 0x10000) || c > 0x10ffff || (c >= 0xd800 && c < 0xe000)) return false;
+    }
+    return true;
 }
 
 /* As in Viva, a value from the library counts unless the user just changed it. A
@@ -99,7 +152,7 @@ static int32_t answer_choice(Widget *w, VChoice *c, VChoiceState *out) {
     if (out->size < sizeof *out) return V_INVALID;
     if (c->flags & V_CHOICE_SET_VALUE && !changed(w)) {
         w->value = c->value;
-        w->given = WAITING;
+        w->given = PROC_WAITING;
     } else if (w->given) {
         c->flags |= V_CHOICE_SET_VALUE;
         c->value = w->value;
@@ -122,7 +175,7 @@ static int32_t answer_input(Widget *w, VInput *in, const VStr **value, VStr *giv
             set_text(w, text->data, text->len);
             s->selection_start = s->selection_end = s->caret = text->len;
         }
-        w->given = WAITING;
+        w->given = PROC_WAITING;
     }
     if (in->flags & V_INPUT_SET_SELECTION) {
         in->flags &= ~V_INPUT_SET_SELECTION;
@@ -130,10 +183,6 @@ static int32_t answer_input(Widget *w, VInput *in, const VStr **value, VStr *giv
         s->selection_end = s->caret = in->selection_end;
         order(V_OP_TEXT_FIELD, w->id, &in->selection_start, 2 * sizeof(uint32_t));
     }
-    w->on_submit = in->on_submit;
-    w->submit_user = in->submit_user;
-    w->on_cancel = in->on_cancel;
-    w->cancel_user = in->cancel_user;
     *given = (VStr){w->text.n ? (const char *)w->text.p : NULL, (uint32_t)w->text.n, 0};
     if (!text && w->given) *value = given;
     uint32_t size = out->size;
@@ -161,6 +210,11 @@ static int32_t answer(Widget *w, void *args, const VStr **value, VStr *given, vo
         s->clicked_link = w->edges ? (VStr){(const char *)w->text.p, (uint32_t)w->text.n, 0} : (VStr){0};
         break;
     }
+    case V_OP_MENU: *(uint32_t *)out = w->edges ? w->edges : ((const VMenu *)args)->open ? V_OVERLAY_OPEN : 0; break;
+    case V_OP_CONTROL: *(uint32_t *)out = w->state.flags; break;
+    case V_OP_CONTEXT_MENU: break;
+    case V_OP_TREE_DECLARE: proc_tree_answer(w->number, w->edges, &w->state.tree, out); break;
+    case V_OP_TABLE_END: proc_table_answer(w->edges, out); break;
     case V_OP_POPOVER: *(uint32_t *)out = w->edges ? w->edges : ((const VPopover *)args)->open ? V_OVERLAY_OPEN : 0; break;
     case V_OP_DIALOG: *(uint32_t *)out = w->edges ? w->edges : ((const VDialog *)args)->open ? V_OVERLAY_OPEN : 0; break;
     default: *(uint32_t *)out = w->edges;
@@ -168,12 +222,12 @@ static int32_t answer(Widget *w, void *args, const VStr **value, VStr *given, vo
     return w->status;
 }
 
-static bool put_text(const VStr *s, uint32_t limit) {
+static bool put_text(uint32_t op, const VStr *s, uint32_t limit) {
     if (!s) {
         put32(&page, PROC_NO_TEXT);
         return true;
     }
-    if (s->len > limit || (s->len && !s->data)) return false;
+    if (s->len > limit || (s->len && !s->data) || (op != V_OP_DRAG_SOURCE && !proc_utf8(s->data, s->len))) return false;
     put32(&page, s->len);
     put(&page, s->data, s->len);
     return true;
@@ -185,8 +239,18 @@ static int32_t refuse(uint32_t op) {
 }
 
 /* Gives the element what was asked for the next one. */
-static void attach(uint64_t id, uint64_t kind) {
-    if (next.focus) order(V_OP_FOCUS, id, NULL, 0);
+static void attach(uint64_t id, uint64_t kind, uint32_t key) {
+    uint64_t focus = id;
+    if (next.focus_at) {
+        focus = mix(id, V_OP_FOCUS);
+        memcpy(page.p + next.focus_at - 1 + offsetof(ProcNode, id), &focus, sizeof focus);
+        if (next.on_focus) {
+            Widget *w = widget(focus, V_OP_FOCUS, key);
+            w->on[0].call = next.on_focus;
+            w->on[0].user = next.focus_user;
+        }
+    }
+    if (next.focus) order(V_OP_FOCUS, focus, NULL, 0);
     if (next.draw.paint) {
         /* Elements without a key of their own have the same ID. */
         uint64_t own = mix(mix(id, V_OP_DRAW), ++scope.canvases);
@@ -261,6 +325,56 @@ static int32_t rows(uint64_t ctx, const VList *list, const ProcRows *asked, uint
     return rc;
 }
 
+/* A row of a menu is the same one as long as it says the same. */
+static uint64_t row_id(const VStr *label) {
+    uint64_t id = mix(mix(scope.id, V_OP_MENU_ROW), 0);
+    for (uint32_t i = 0; label && i < label->len; i++) id = mix(id, (uint8_t)label->data[i]);
+    for (const Widget *w; (w = find(id)) && w->declared;) id = mix(id, 1);
+    return id;
+}
+
+/* What Viva refuses of the calls that the desktop makes later, for the library to know now. */
+static int32_t check(uint32_t op, void *args) {
+    switch (op) {
+    case V_OP_FOCUS: {
+        const VFocus *a = args;
+        return a->mask & ~V_FOCUS_ALL || (!a->mask && !a->on_focus) || next.focus || next.focus_at ? V_INVALID : V_OK;
+    }
+    case V_OP_IMAGE: case V_OP_PAINT_IMAGE: {
+        uint64_t number = op == V_OP_IMAGE ? ((VImageRelease *)args)->handle : ((VImage *)args)->handle;
+        return !number ? V_INVALID : proc_image_known(number) ? V_OK : V_STALE;
+    }
+    case V_OP_TREE_DECLARE:
+        if (next.focus || next.focus_at || next.tip || !((VTreeDeclare *)args)->handle) return V_INVALID;
+        return proc_tree_known(((VTreeDeclare *)args)->handle) ? V_OK : V_STALE;
+    case V_OP_TABLE_BEGIN: return next.focus || next.focus_at || next.tip ? V_INVALID : V_OK;
+    case V_OP_CONTEXT_MENU: return ((VContextMenu *)args)->items ? V_OK : V_INVALID;
+    case V_OP_MENU_ROW: {
+        const VMenuRow *a = args;
+        return a->reserved || a->kind > V_MENU_ROW_SEPARATOR || (a->kind == V_MENU_ROW_ITEM ? !a->label : a->flags || a->submenu) ||
+            (a->kind != V_MENU_ROW_SEPARATOR && !proc_text_good(a->label, PROC_MAX_TEXT)) ? V_INVALID : V_OK;
+    }
+    case V_OP_ANIMATE: {
+        const VAnimate *a = args;
+        return a->reserved || !a->callback || a->mode > V_ANIMATE_DURATION || (a->mode && (!a->duration || a->duration > INT64_MAX)) ? V_INVALID : V_OK;
+    }
+    case V_OP_DRAG_SOURCE: return ((VDragSource *)args)->id && !((VDragSource *)args)->flags ? V_OK : V_INVALID;
+    case V_OP_DROP_TARGET: return ((VDropTarget *)args)->id && !((VDropTarget *)args)->flags && ((VDropTarget *)args)->on_drop ? V_OK : V_INVALID;
+    case V_OP_CONTROL: {
+        VControl *a = args;
+        if (a->text_flags || a->on_text || a->on_paste) return refuse(op); /* the text service of the system asks and cannot wait */
+        if (a->flags & V_CONTROL_REQUEST_FOCUS) next.focus = true;
+        a->flags &= ~V_CONTROL_REQUEST_FOCUS;
+    }
+    }
+    return V_OK;
+}
+
+static bool needs_out(uint32_t op, const void *args) {
+    return proc_is_choice(op) || proc_is_input(op) || op == V_OP_POPOVER || op == V_OP_DIALOG || op == V_OP_SHORTCUT || op == V_OP_MENU || op == V_OP_CONTROL ||
+        op == V_OP_TREE_DECLARE || op == V_OP_TABLE_END || (op == V_OP_MENU_ROW && ((const VMenuRow *)args)->kind == V_MENU_ROW_ITEM);
+}
+
 static int32_t declare(uint64_t ctx, const ProcOp *o, const void *args, void *out) {
     uint32_t op = o->op;
     if (*(const uint32_t *)args < o->args) return V_INVALID;
@@ -278,6 +392,10 @@ static int32_t declare(uint64_t ctx, const ProcOp *o, const void *args, void *ou
     if (o->owner) memcpy(owner, copy + o->owner, sizeof owner);
     if (owner[0] != OWNER || owner[1] != GENERATION) return V_STALE;
     if (op == V_OP_LIST && !((VList *)copy)->row) return V_INVALID;
+    if (!out && needs_out(op, copy)) return V_INVALID;
+    int32_t good_args = check(op, copy);
+    if (good_args != V_OK) return good_args;
+    if (op == V_OP_MENU_ROW && ((VMenuRow *)copy)->kind == V_MENU_ROW_SEPARATOR) ((VMenuRow *)copy)->label = NULL;
     if (o->children && op != V_OP_LIST) memcpy(&body, copy + o->children, sizeof body);
     if (op == V_OP_DIALOG) memcpy(&footer, copy + offsetof(VDialog, footer), sizeof footer);
     for (int i = 0; i < 3 && o->text[i]; i++) {
@@ -297,13 +415,20 @@ static int32_t declare(uint64_t ctx, const ProcOp *o, const void *args, void *ou
     if (count && !options && !path) return V_INVALID;
 
     uint32_t key = *(uint32_t *)(copy + (o->key ? o->key : 4));
-    uint64_t name = o->kind == PROC_ELEMENT ? next.key : 0;
-    uint64_t id = mix(mix(mix(scope.id, op), key), name), kind = mix(mix(scope.kind, op), scope.row ? 0 : mix(key, name));
+    if (op == V_OP_TABLE_END) key = proc_table_key();
+    uint64_t name = o->kind == PROC_ELEMENT ? next.key : op == V_OP_DROP_TARGET ? ((VDropTarget *)copy)->anchor_key : 0;
+    uint64_t place = op == V_OP_TABLE_END || op == V_OP_ANIMATE ? 0 : scope.id; /* a page has one with that key */
+    uint64_t id = op == V_OP_MENU_ROW ? row_id(text[0]) : mix(mix(mix(place, op), key), name), kind = mix(mix(scope.kind, op), scope.row ? 0 : mix(key, name));
+    if (o->kind == PROC_ASIDE && !next.from && (op == V_OP_FOCUS || op == V_OP_DRAW || op == V_OP_LAYOUT || op == V_OP_STYLE || op == V_OP_KEY)) next.from = page.n + 1;
     if (op == V_OP_FOCUS) {
         VFocus *focus = (VFocus *)copy;
-        if (focus->on_focus) return refuse(op);
-        next.focus = next.focus || focus->mask & V_FOCUS_REQUEST;
-        if (!(focus->mask &= ~V_FOCUS_REQUEST)) return V_OK;
+        next.focus = focus->mask & V_FOCUS_REQUEST;
+        if (!(focus->mask &= ~V_FOCUS_REQUEST) && !focus->on_focus) return V_OK;
+        next.focus_at = page.n + 1;
+        next.on_focus = focus->on_focus;
+        next.focus_user = focus->user;
+    } else if (op == V_OP_TOOLTIP) {
+        next.tip = true;
     } else if (op == V_OP_DRAW) {
         if (!((VDraw *)copy)->paint) return V_INVALID;
         memcpy(&next.draw, copy, sizeof next.draw);
@@ -314,46 +439,59 @@ static int32_t declare(uint64_t ctx, const ProcOp *o, const void *args, void *ou
     } else if (op == V_OP_KEY && text[0] && text[0]->data) {
         next.key = 1;
         for (uint32_t i = 0; i < text[0]->len; i++) next.key = mix(next.key, (uint8_t)text[0]->data[i]);
-    } else if (op == V_OP_POPOVER && !((VPopover *)copy)->open) {
+    } else if ((op == V_OP_POPOVER && !((VPopover *)copy)->open) || (op == V_OP_MENU && !((VMenu *)copy)->open)) {
         body.children = NULL;
     } else if (op == V_OP_DIALOG && !((VDialog *)copy)->open) {
         body.children = footer.children = NULL;
     }
-    if (o->kind == PROC_ELEMENT) attach(id, kind);
+    if (o->kind == PROC_ELEMENT) attach(id, kind, key);
     VStr given;
     ProcRows asked = {0};
     int32_t answered = V_OK;
-    if (!out && (proc_is_choice(op) || proc_is_input(op) || op == V_OP_POPOVER || op == V_OP_DIALOG || op == V_OP_SHORTCUT)) return V_INVALID;
+    bool submenu = op == V_OP_MENU_ROW && body.children;
+    if (o->calls[0] && op != V_OP_FOCUS) {
+        Widget *w = widget(id, op, key);
+        for (int i = 0; i < 3 && o->calls[i]; i++) {
+            memcpy(&w->on[i].call, copy + o->calls[i], sizeof(void *));
+            memcpy(&w->on[i].user, copy + o->users[i], sizeof(void *));
+        }
+    }
     if (op == V_OP_LIST) {
         asked = widget(id, op, key)->state.rows;
-    } else if (o->out && (out || op == V_OP_SCROLL)) {
+    } else if (o->out && (out || op == V_OP_SCROLL || op == V_OP_CONTEXT_MENU)) {
         Widget *w = widget(id, op, key);
         VScroll *scroll = (VScroll *)copy;
         if (op == V_OP_SCROLL && scroll->flags & (V_SCROLL_SET_OFFSET | V_SCROLL_SET_OFFSET_X)) {
-            if (scroll->flags & V_SCROLL_SET_OFFSET) w->state.scroll.offset = scroll->offset;
-            if (scroll->flags & V_SCROLL_SET_OFFSET_X) w->state.scroll.offset_x = scroll->offset_x;
-            struct { uint32_t flags; float offset, offset_x; } to = {scroll->flags, scroll->offset, scroll->offset_x};
-            order(op, id, &to, sizeof to);
+            scroll_to(w, scroll->flags & (V_SCROLL_SET_OFFSET | V_SCROLL_SET_OFFSET_X), scroll->offset, scroll->offset_x);
             scroll->flags &= ~(V_SCROLL_SET_OFFSET | V_SCROLL_SET_OFFSET_X);
             scroll->offset = scroll->offset_x = 0;
         }
+        if (op == V_OP_SCROLL) w->value = (int32_t)scroll->direction;
+        if (op == V_OP_TREE_DECLARE) w->number = ((VTreeDeclare *)copy)->handle;
+        /* A menu's rows are asked once more, as the choice that closed it is theirs. */
         if ((op == V_OP_POPOVER || op == V_OP_DIALOG) && w->edges) body.children = footer.children = NULL;
+        if ((op == V_OP_CONTEXT_MENU || op == V_OP_MENU_ROW) && !(w->state.flags & PROC_MENU_OPENED)) body.children = NULL;
         if (out) {
             answered = answer(w, copy, &text[2], &given, out);
-            if (answered != V_OK && op != V_OP_SHORTCUT) return answered;
+            if (answered != V_OK && op != V_OP_SHORTCUT && !proc_may_fail(op)) return answered;
         }
     }
     if (o->local) {
-        const VInput *in = (const VInput *)copy;
-        bool submits = proc_is_input(op) && in->on_submit, cancels = proc_is_input(op) && in->on_cancel;
+        bool there[3] = {0};
+        for (int i = 0; i < 3 && o->calls[i]; i++) {
+            void *call;
+            memcpy(&call, copy + o->calls[i], sizeof call);
+            there[i] = call;
+        }
         memset(copy + o->local, 0, o->args - o->local);
-        if (submits) ((VInput *)copy)->on_submit = (void *)1;
-        if (cancels) ((VInput *)copy)->on_cancel = (void *)1;
+        for (int i = 0; i < 3; i++)
+            if (there[i]) copy[o->calls[i]] = 1;
+        if (submenu) copy[offsetof(VMenuRow, submenu)] = 1;
     }
-    size_t at = begin(op, o->kind == PROC_ELEMENT || o->out ? id : 0, copy, o->args);
+    size_t at = begin(op, o->kind == PROC_ELEMENT || o->out || o->calls[0] ? id : 0, copy, o->args);
     bool good = true;
-    for (int i = 0; i < 3 && o->text[i]; i++) good = good && put_text(text[i], proc_text_limit(op));
-    for (uint32_t i = 0; options && i < count; i++) good = good && put_text(&options[i], PROC_MAX_TEXT);
+    for (int i = 0; i < 3 && o->text[i]; i++) good = good && put_text(op, text[i], proc_text_limit(op));
+    for (uint32_t i = 0; options && i < count; i++) good = good && put_text(op, &options[i], PROC_MAX_TEXT);
     if (path) put(&page, path, count * sizeof *path);
     if (!good || page.n > PROC_MAX_PAGE) {
         page.n = at;
@@ -395,19 +533,75 @@ static int32_t paint(uint32_t op, const void *args, void *out) {
     return V_OK;
 }
 
+static int32_t scroll_area(uint32_t op, const void *args, void *out) {
+    const VScrollTo *a = args;
+    const VScrollToKey *k = args;
+    if (a->size < (op == V_OP_SCROLL_TO ? sizeof *a : sizeof *k) || a->reserved) return V_INVALID;
+    Widget *w = (Widget *)widgets.p, *end = w + widget_count();
+    while (w < end && !(w->op == V_OP_SCROLL && w->key == a->key && w->scope == scope.id && w->declared)) w++;
+    if (w == end) return V_INVALID;
+    if (op == V_OP_SCROLL_TO_KEY) {
+        if (a->flags || !out || !proc_text_good(k->target, PROC_MAX_TEXT) || !k->target->len || !proc_utf8(k->target->data, k->target->len)) return V_INVALID;
+        order(op, w->id, k->target->data, k->target->len);
+        *(uint32_t *)out = 1;
+        return V_OK;
+    }
+    bool y = a->flags & V_SCROLL_TO_Y, x = a->flags & V_SCROLL_TO_X;
+    if (!a->flags || a->flags & ~(V_SCROLL_TO_X | V_SCROLL_TO_Y) || (y && !(a->offset >= 0)) || (x && (!(a->offset_x >= 0) || w->value != V_SCROLL_SIDEWAYS))) return V_INVALID;
+    scroll_to(w, (y ? V_SCROLL_SET_OFFSET : 0) | (x ? V_SCROLL_SET_OFFSET_X : 0), a->offset, a->offset_x);
+    return V_OK;
+}
+
+static int32_t set_clipboard(const VKey *copy) {
+    if (copy->size < sizeof *copy || (copy->text && copy->text->len && !copy->text->data)) return V_INVALID;
+    if (copy->text && copy->text->len > PROC_MAX_TEXT) return V_LIMIT;
+    order(V_OP_CLIPBOARD_SET, 0, copy->text ? copy->text->data : NULL, copy->text ? copy->text->len : 0);
+    return V_OK;
+}
+
+/* A table that is not whole is none, and what was for it is gone too. */
+static int32_t part_of_table(uint64_t ctx, const ProcOp *o, const void *args, void *out) {
+    bool open = proc_table_open();
+    if (!open) table_at = next.from ? next.from - 1 : page.n;
+    int32_t rc = proc_table_part(o->op, args);
+    if (rc == V_OK) rc = declare(ctx, o, args, out);
+    if (rc != V_OK && (open || o->op == V_OP_TABLE_BEGIN)) {
+        page.n = table_at;
+        memset(&next, 0, sizeof next);
+    }
+    if (rc != V_OK || o->op == V_OP_TABLE_END) proc_table_close();
+    return rc;
+}
+
+/* What is no part of the declaration. */
+static bool is_request(uint32_t op) {
+    return op == V_OP_CLIPBOARD_SET || op == V_OP_SCROLL_TO || op == V_OP_SCROLL_TO_KEY || op == V_OP_IMAGE_REGISTER || op == V_OP_IMAGE_RELEASE ||
+        (op >= V_OP_TREE_CREATE && op <= V_OP_TREE_STATE && op != V_OP_TREE_DECLARE) || (op >= V_OP_TABLE_SELECT && op <= V_OP_TABLE_CHOSEN);
+}
+
+static int32_t request(uint32_t op, const void *args, void *out) {
+    if (op == V_OP_CLIPBOARD_SET) return set_clipboard(args);
+    if (op == V_OP_SCROLL_TO || op == V_OP_SCROLL_TO_KEY) return scroll_area(op, args, out);
+    if (op >= V_OP_TABLE_SELECT) return proc_table_call(op, args, out);
+    return op >= V_OP_TREE_CREATE ? proc_tree_call(op, args, out) : proc_image_call(op, args, out);
+}
+
 int32_t proc_page_call(uint64_t ctx, uint32_t op, const void *args, void *out) {
     if (op == V_OP_THEME || op == V_OP_REQUEST_FRAME_IN) return ctx == PROC_PAINT ? paint(op, args, out) : V_WRONG_PHASE;
-    if (op == V_OP_CLIPBOARD_SET) {
-        const VKey *copy = args;
-        if (ctx != PROC_DECLARE) return V_WRONG_PHASE;
-        if (copy->size < sizeof *copy || (copy->text && copy->text->len && !copy->text->data)) return V_INVALID;
-        if (copy->text && copy->text->len > PROC_MAX_TEXT) return V_LIMIT;
-        order(op, 0, copy->text ? copy->text->data : NULL, copy->text ? copy->text->len : 0);
-        return V_OK;
+    if (op == V_OP_CLIPBOARD_GET || op == V_OP_CLIPBOARD_IMAGE) return V_NOT_ACTIVE; /* there is none here */
+    if (is_request(op)) return ctx == PROC_DECLARE ? request(op, args, out) : V_WRONG_PHASE;
+    VBox box;
+    if (op == V_OP_MEMO) { /* what has not changed is not sent again anyway */
+        const VMemo *memo = args;
+        if (memo->size < sizeof *memo || next.tip) return V_INVALID;
+        box = (VBox){sizeof box, memo->key, memo->grow, memo->gap, memo->children, memo->user};
+        args = &box;
+        op = V_OP_COLUMN;
     }
     const ProcOp *o = proc_op(op);
     if (!o || o->kind == PROC_PART) return refuse(op);
     if ((o->kind == PROC_PAINTS) != (ctx == PROC_PAINT)) return V_WRONG_PHASE;
+    if (ctx == PROC_DECLARE && (proc_table_open() || (op >= V_OP_TABLE_BEGIN && op <= V_OP_TABLE_END))) return part_of_table(ctx, o, args, out);
     return declare(ctx, o, args, out);
 }
 
@@ -462,6 +656,7 @@ static void prune(void) {
         kept++;
     }
     widgets.n = kept * sizeof *w;
+    proc_tables_prune();
     Canvas *c = (Canvas *)canvases.p;
     kept = 0;
     for (size_t i = 0; i < canvas_count(); i++) {
@@ -485,6 +680,7 @@ static void run(void) {
         scope = (Scope){0};
         atomic_store(&proc_woken, false);
         int32_t rc = proc_draw();
+        if (proc_table_open()) page.n = table_at, proc_table_close();
         if (!unsupported && rc == V_OK) paint_all();
         if (unsupported) proc_message(PROC_UNSUPPORTED, 0, &unsupported, sizeof unsupported, NULL, 0);
         else if (rc != V_OK) proc_fail("could not draw", rc);
@@ -498,7 +694,7 @@ static void show(void) {
     if ((!dirty && !(taken && atomic_load(&proc_woken))) || broken) return;
     run();
     if (broken) return;
-    bool same_page = page_id && same(&page, &sent), same_picture = picture_id && same(&drawings, &shown);
+    bool same_page = page_id && !moved && same(&page, &sent), same_picture = picture_id && same(&drawings, &shown);
     if (same_page && same_picture && seen == seen_sent && !orders.n) return;
     if (!same_page) {
         page_id++;
@@ -512,7 +708,7 @@ static void show(void) {
     }
     Widget *w = (Widget *)widgets.p;
     for (size_t i = 0; i < widget_count(); i++)
-        if (w[i].given == WAITING) w[i].given = page_id;
+        if (w[i].given == PROC_WAITING) w[i].given = page_id;
     const ProcPage head = {page_id, picture_id, seen_sent = seen, (uint32_t)orders.n, same_page ? 0 : (uint32_t)page.n};
     put(&orders, page.p, head.calls);
     if (!same_picture) put(&orders, drawings.p, drawings.n);
@@ -520,6 +716,10 @@ static void show(void) {
     taken = false;
     orders.n = 0;
     trim(&orders);
+    moved = false;
+    proc_trees_sent(page_id);
+    proc_tables_sent(page_id);
+    proc_images_sent();
 }
 
 int64_t proc_page_turn(void) {
@@ -561,6 +761,8 @@ static void take_widget(const ProcWidget *r, const uint8_t *out, uint32_t on_pag
         if (o->value) set_text(w, out + r->size, r->text);
     }
     if (proc_is_choice(w->op)) w->state.choice.flags &= ~V_CHOICE_CHECKED;
+    if (w->op == V_OP_TREE_DECLARE) proc_tree_saw(w->number, r->edges & o->edges, &w->state.tree, on_page);
+    if (w->op == V_OP_TABLE_END) proc_table_saw(w->key, r->edges & o->edges, &w->state.table, out + r->size, r->text, on_page);
 }
 
 static void take_drawing(const ProcDrawing *d) {
@@ -573,22 +775,87 @@ static void take_drawing(const ProcDrawing *d) {
     }
 }
 
-static void take_event(const ProcNode *node, const uint8_t *p) {
-    Widget *w = find(node->id);
+/* Returns what the library's callback did, which is whether it handled the event. */
+static int32_t take_control(const Widget *w, const uint8_t *p, uint32_t n) {
+    uint32_t kind;
+    union { VKeyEvent key; VPointerEvent pointer; VScrollEvent scroll; } e;
+    static const uint32_t sizes[] = {sizeof e.key, sizeof e.pointer, sizeof e.scroll};
+    if (n < sizeof kind) return 0;
+    memcpy(&kind, p, sizeof kind);
+    /* The struct follows where it is in one with the kind before it. */
+    size_t at = kind == PROC_ON_KEY ? _Alignof(VKeyEvent) : sizeof kind;
+    if (kind > PROC_ON_SCROLL || n < at + sizes[kind] || !w->on[kind].call) return 0;
+    memcpy(&e, p + at, sizes[kind]);
+    p += at + sizes[kind];
+    n -= (uint32_t)at + sizes[kind];
+    int32_t (*call)(uint64_t, uint64_t, const void *, void *);
+    memcpy(&call, &w->on[kind].call, sizeof call);
+    if (kind == PROC_ON_KEY) {
+        if (e.key.text.len > n || e.key.typed.len != n - e.key.text.len) return 0;
+        e.key.text.data = (const char *)p;
+        e.key.typed.data = (const char *)p + e.key.text.len;
+    }
+    return call(OWNER, GENERATION, &e, w->on[kind].user);
+}
+
+static int32_t take_drag(const Widget *w, const uint8_t *p, uint32_t n) {
+    uint32_t head[2]; /* whether it was dropped; the source */
+    if (n < sizeof head) return 0;
+    memcpy(head, p, sizeof head);
+    const VDragEvent event = {sizeof event, head[1], w->key, 0, {(const char *)p + sizeof head, n - (uint32_t)sizeof head, 0}};
+    VOnAccept accept;
+    VOnDrop drop;
+    memcpy(&accept, &w->on[0].call, sizeof accept);
+    memcpy(&drop, &w->on[1].call, sizeof drop);
+    if (!head[0]) return accept ? accept(OWNER, GENERATION, &event, w->on[0].user) : 1;
+    drop(OWNER, GENERATION, &event, w->on[1].user);
+    return 1;
+}
+
+static void take_edit(const Widget *w, const uint8_t *p, uint32_t n) {
     uint32_t action;
-    if (!w || !proc_is_input(w->op) || node->size < sizeof action) return;
+    if (n < sizeof action) return;
     memcpy(&action, p, sizeof action);
-    VOnEdit edit = NULL;
-    void *user = action == V_EDIT_SUBMIT ? w->submit_user : w->cancel_user;
-    memcpy(&edit, action == V_EDIT_SUBMIT ? &w->on_submit : &w->on_cancel, sizeof edit);
-    if (!edit) return;
-    const VEditEvent event = {sizeof event, w->key, action, 0, {(const char *)p + sizeof action, node->size - (uint32_t)sizeof action, 0}};
-    edit(OWNER, GENERATION, &event, user);
+    VOnEdit edit;
+    int i = action != V_EDIT_SUBMIT;
+    memcpy(&edit, &w->on[i].call, sizeof edit);
+    const VEditEvent event = {sizeof event, w->key, action, 0, {(const char *)p + sizeof action, n - (uint32_t)sizeof action, 0}};
+    if (edit) edit(OWNER, GENERATION, &event, w->on[i].user);
+}
+
+static int32_t take_event(const ProcNode *node, const uint8_t *p) {
+    const Widget *found = find(node->id);
+    if (!found || (node->op == V_OP_TEXT_FIELD ? !proc_is_input(found->op) : node->op != found->op)) return 0;
+    const Widget w = *found;
+    switch (node->op) {
+    case V_OP_TEXT_FIELD: take_edit(&w, p, node->size); break;
+    case V_OP_CONTROL: return take_control(&w, p, node->size);
+    case V_OP_DROP_TARGET: return take_drag(&w, p, node->size);
+    case V_OP_FOCUS: {
+        VFocusEvent event = {.size = sizeof event, .key = w.key};
+        VOnFocus call;
+        if (node->size != sizeof event.focused) return 0;
+        memcpy(&event.focused, p, sizeof event.focused);
+        memcpy(&call, &w.on[0].call, sizeof call);
+        call(OWNER, GENERATION, &event, w.on[0].user);
+        break;
+    }
+    case V_OP_ANIMATE: {
+        uint64_t times[2];
+        VOnAnimate call;
+        if (node->size != sizeof times) return 0;
+        memcpy(times, p, sizeof times);
+        memcpy(&call, &w.on[0].call, sizeof call);
+        call(OWNER, GENERATION, times[0], times[1], w.on[0].user);
+    }
+    }
+    return 0;
 }
 
 void proc_page_seen(const ProcHeader *h, const uint8_t *p) {
     ProcSeen head;
     uint32_t at = sizeof head, n = h->size;
+    int32_t handled = 0;
     if (n < at) proc_exit(64);
     memcpy(&head, p, at);
     if ((head.clock && head.clock != sizeof clock_ahead) || (head.theme && head.theme != sizeof theme) || head.drawings % sizeof(ProcDrawing) ||
@@ -613,7 +880,7 @@ void proc_page_seen(const ProcHeader *h, const uint8_t *p) {
         memcpy(&node, p + at, sizeof node);
         at += sizeof node;
         if (node.size > end - at) proc_exit(64);
-        take_event(&node, p + at);
+        handled = take_event(&node, p + at);
         at += node.size;
     }
     while (at < n) {
@@ -626,5 +893,5 @@ void proc_page_seen(const ProcHeader *h, const uint8_t *p) {
         at += r.size + r.text;
     }
     proc_page_again(head.number);
-    proc_reply(h->id, 0, NULL, 0, NULL, 0);
+    proc_reply(h->id, handled, NULL, 0, NULL, 0);
 }

@@ -7,8 +7,7 @@ func (a *App) storedWorkbenchPreferences() core.StoredWorkbenchPreferences {
 	return core.StoredWorkbenchPreferences{
 		GitLogLimit: s.GitLogLimit, GitLogMergedLimit: s.GitLogMergedLimit,
 		TerminalScrollback: s.TerminalScrollback, TerminalCursorShape: s.TerminalCursorShape,
-		TerminalCursorThickness: s.TerminalCursorThickness, AgentAlertsMode: s.AgentAlertsMode,
-		AgentIdleMinutes: s.AgentIdleMinutes,
+		TerminalCursorThickness: s.TerminalCursorThickness,
 	}
 }
 

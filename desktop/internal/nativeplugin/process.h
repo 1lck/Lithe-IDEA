@@ -20,7 +20,7 @@
 #define PROC_ARGUMENT "--lithe-plugin-process"
 
 enum {
-    PROC_VERSION = 5,
+    PROC_VERSION = 7,
     PROC_SOCKET = 3,                 /* the descriptor the process inherits; on Windows its second argument is the handle */
     PROC_MAX_MESSAGE = 17 << 20,
     PROC_CRASHED = 128               /* the exit code after a crash, plus the signal; on Windows it is that of the exception */

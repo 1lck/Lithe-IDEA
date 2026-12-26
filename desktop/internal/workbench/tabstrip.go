@@ -3,7 +3,6 @@ package workbench
 import (
 	"slices"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -92,8 +91,6 @@ type shownTab struct {
 	view *viewerTab
 	// lsp is the LSP Logs tab (lsp_status.go).
 	lsp bool
-	// agent is the conversation an Agent tab shows (agents_tab.go).
-	agent *agentchat.Conversation
 	// pluginView is the plugin view a tab shows (plugin_view_tab.go).
 	pluginView *pluginViewTab
 }
@@ -109,8 +106,6 @@ func (s shownTab) member() string {
 		return viewerMember(s.view.id)
 	case s.lsp:
 		return lspLogMember
-	case s.agent != nil:
-		return agentMember(s.agent.Tab())
 	case s.pluginView != nil:
 		return pluginViewMember(s.pluginView.id)
 	}
@@ -214,10 +209,6 @@ func (a *App) groupTabs(group string) ([]shownTab, string) {
 			}
 		} else if member == lspLogMember {
 			shown = append(shown, shownTab{lsp: true})
-		} else if id, ok := memberAgent(member); ok {
-			if conversation := a.chat.TabConversation(id); conversation != nil {
-				shown = append(shown, shownTab{agent: conversation})
-			}
 		} else if id, ok := memberPluginView(member); ok {
 			if tab := p.pluginViewTabs.find(id); tab != nil {
 				shown = append(shown, shownTab{pluginView: tab})
@@ -247,7 +238,7 @@ func (a *App) tabWidth(canvas *gfx.Canvas, s shownTab) float32 {
 	if s.lsp {
 		return tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 	}
-	if s.agent != nil || s.pluginView != nil {
+	if s.pluginView != nil {
 		width := tabChrome + canvas.TextWidth(a.tabLabel(s), size)
 		if s.pluginView != nil && s.pluginView.badge != nil {
 			width += terminalChipGap + documentDirty
@@ -485,10 +476,6 @@ func (a *App) stripTab(place *groupPlace, t shownTab, current string, i int, tab
 		}
 		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
-		} else if t.agent != nil {
-			if dot, ok := a.chat.TabDot(t.agent); ok {
-				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
-			}
 		}
 		ui.Part("close")
 		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -523,8 +510,6 @@ func (a *App) selectTab(t shownTab) {
 		a.selectViewer(a.project, t.view.id)
 	case t.lsp:
 		a.selectLSPLog(a.project)
-	case t.agent != nil:
-		a.selectAgentTab(a.project, t.agent.Tab())
 	case t.pluginView != nil:
 		a.selectPluginViewTab(a.project, t.pluginView.id)
 	default:
@@ -543,8 +528,6 @@ func (a *App) closeTab(t shownTab) {
 		a.closeViewer(a.project, t.view.id)
 	case t.lsp:
 		a.closeLSPLog(a.project)
-	case t.agent != nil:
-		a.chat.CloseTab(a.project.chatProject(), t.agent)
 	case t.pluginView != nil:
 		a.closePluginViewTab(a.project, t.pluginView)
 	default:
@@ -625,10 +608,6 @@ func (a *App) hiddenTabRow(t shownTab, selected bool) hiddenClick {
 		ui.Text(label).Color(a.colors.Text).LineHeight(chromeLineHeight).Ellipsis().Grow(1)
 		if (t.doc != nil && t.doc.dirty()) || (t.pluginView != nil && t.pluginView.badge != nil) {
 			ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(a.colors.Accent)
-		} else if t.agent != nil {
-			if dot, ok := a.chat.TabDot(t.agent); ok {
-				ui.Row().Size(documentDirty, documentDirty).Shrink(0).Radius(documentDirty / 2).Background(dot)
-			}
 		}
 		ui.Part("close")
 		closeButton = ui.Row().Size(terminalCloseSize, terminalCloseSize).Shrink(0).Center().
@@ -662,8 +641,6 @@ func (a *App) tabLabel(t shownTab) string {
 		return t.view.name
 	case t.lsp:
 		return i18n.Shared(a.language(), "logs.language.tabTitle")
-	case t.agent != nil:
-		return t.agent.Title()
 	case t.pluginView != nil:
 		return t.pluginView.label()
 	}
@@ -683,8 +660,6 @@ func (a *App) tabIcon(t shownTab) gfx.Icon {
 		return icons.File
 	case t.lsp:
 		return icons.FileText
-	case t.agent != nil:
-		return a.chat.Icon(t.agent.AgentKey())
 	case t.pluginView != nil:
 		return a.pluginViewTabIcon(t.pluginView)
 	}

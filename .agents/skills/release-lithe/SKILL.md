@@ -101,44 +101,44 @@ Continue the release only when one of these holds:
 
 ## Choose the version number
 
-Use a `MAJOR.MINOR.PATCH` base version for the app and plugins, including
-community plugins in the Lithe-IDEA organization. Compare the release with the
-previous published version of the same artifact, stable or prerelease. The app
-and plugins use different rules for which part to increment.
+Use a `MAJOR.MINOR.PATCH` base version for the app and plugins. Compare the
+release with the previous published version of the same artifact, stable or
+prerelease. Which rule applies depends on how the artifact ships:
 
-### The app
+| Artifact | Rule |
+| --- | --- |
+| The desktop app | The app and bundled plugins |
+| Bundled plugin: registered in [module/official-plugins.json](../../../module/official-plugins.json) | The app and bundled plugins |
+| Standalone plugin: released from its own repository, including community plugins in the Lithe-IDEA organization | Standalone plugins |
 
-Release the app in small steps. A backward-compatible release increments
-PATCH, even when it adds features:
+### The app and bundled plugins
 
-| Part | Increment when | Compatibility | From 1.2.3 |
-| --- | --- | --- | --- |
-| PATCH | The release is backward compatible: bug fixes, improvements, and new features | Fully compatible; users upgrade without doing anything | 1.2.4 |
-| MINOR | The user explicitly asks for a MINOR release for this version | Backward compatible; nothing users rely on changes | 1.3.0 |
-| MAJOR | The release contains at least one breaking change | Not compatible with the previous version; users may need to change something | 2.0.0 |
+Move in the smallest steps. Fixes and features both increment PATCH:
 
-- Do not increment MINOR because a release contains new features. List the
-  features in the release notes instead.
-- Increment MINOR only when the user asks for it for the release being
-  prepared. A request applies to that one release and does not carry over to
-  later releases. Do not propose a MINOR increment yourself.
+| Part | Increment when | Example |
+| --- | --- | --- |
+| PATCH | Every release that meets neither condition below, whether it contains fixes, features, or both | 0.8.39 → 0.8.40 |
+| MINOR | PATCH would reach 100, or the release contains an exceptionally large architecture change or an Epic PR | 0.8.99 → 0.9.0, 0.8.39 → 0.9.0 |
+| MAJOR | The user explicitly confirms this MAJOR version for the release being prepared | 0.9.12 → 1.0.0 |
 
-A change to the app is breaking when a user of the previous version cannot
-upgrade without doing something, or loses something they relied on. These
-changes are breaking:
+- **Never release 1.0.0, or any other MAJOR increment, without that
+  confirmation.** Nothing else justifies it: not a breaking change, not the
+  number of features, not a high MINOR. Do not propose it yourself.
+- The number of features does not justify MINOR. When you choose MINOR for an
+  architecture change or an Epic, name the PR or Epic to the user and in the
+  release PR.
+- MINOR has no upper limit: 0.99.99 is followed by 0.100.0, not 1.0.0.
+- Each bundled plugin has its own version, compared with its own previous
+  published version. Do not increment it because the app's version changed.
+- Increment a bundled plugin's version whenever its package changes. The
+  Desktop Release reuses a published package with the same ID, version, and
+  platform, so users never receive a change that keeps the version. A new
+  bundled plugin keeps its first version until that version is published.
 
-- Removing or renaming a user-visible feature, command, setting, or keyboard
-  shortcut.
-- Dropping a plugin contract or plugin API version that installed plugins use,
-  so that those plugins stop loading.
-- Changing the format of settings, project state, or other stored data without
-  migrating the previous version's data automatically.
-- Raising the minimum supported operating system version, or dropping a
-  platform or CPU architecture.
+### Standalone plugins
 
-### Plugins
-
-A plugin increments MINOR for features and PATCH for everything else:
+A standalone plugin increments MINOR for features and PATCH for everything
+else:
 
 | Part | Increment when | From 1.2.3 |
 | --- | --- | --- |
@@ -153,28 +153,43 @@ A plugin increments MINOR for features and PATCH for everything else:
 - A feature that needs a host capability or plugin contract version that no
   published host supports still increments MINOR. Publish that release as a
   prerelease.
-- Breaking changes do not increment MAJOR. Increment MAJOR only when the user
-  asks for it for the release being prepared; do not propose it yourself.
-- These plugin changes are breaking. The release notes list each one with what
-  users must do:
-  - Requiring a host or plugin contract version that hosts able to run the
-    previous version do not support, so that those users can no longer install
-    or update the plugin.
-  - Removing or renaming a feature, command, task, run entry, setting, or build
-    option that the previous version declared.
-  - Changing a setting key or value format, so that values users saved are lost
-    or read differently.
-  - Requiring an external program the previous version did not need, or a newer
-    version of one it already ran.
+- Increment MAJOR only when the user asks for it for the release being
+  prepared; do not propose it yourself.
+- PATCH and MINOR have no upper limit: 1.2.99 is followed by 1.2.100.
+
+### Breaking changes
+
+A breaking change never decides which part to increment. The release notes list
+each one, with what users must do, in the upgrade or compatibility notes.
+
+A change to the app is breaking when a user of the previous version cannot
+upgrade without doing something, or loses something they relied on:
+
+- Removing or renaming a user-visible feature, command, setting, or keyboard
+  shortcut.
+- Dropping a plugin contract or plugin API version that installed plugins use,
+  so that those plugins stop loading.
+- Changing the format of settings, project state, or other stored data without
+  migrating the previous version's data automatically.
+- Raising the minimum supported operating system version, or dropping a
+  platform or CPU architecture.
+
+These changes to a plugin, bundled or standalone, are breaking:
+
+- Requiring a host or plugin contract version that hosts able to run the
+  previous version do not support, so that those users can no longer install
+  or update the plugin.
+- Removing or renaming a feature, command, task, run entry, setting, or build
+  option that the previous version declared.
+- Changing a setting key or value format, so that values users saved are lost
+  or read differently.
+- Requiring an external program the previous version did not need, or a newer
+  version of one it already ran.
 
 ### Every version number
 
-- Versions below 1.0.0 follow the same rules. Do not apply the semantic
-  versioning exception for initial development: a breaking change to app
-  0.y.z releases 1.0.0, not 0.(y+1).0.
-- PATCH and MINOR keep counting past 9: 0.8.9 is followed by 0.8.10, not
-  0.9.0. The desktop update check and the Lithe Store compare each part as a
-  number.
+- Compare each part as a number, as the desktop update check and the Lithe
+  Store do: 0.8.9 is followed by 0.8.10, not 0.9.0.
 - Incrementing MAJOR resets MINOR and PATCH to 0. Incrementing MINOR resets
   PATCH to 0.
 - A **plugin** which no stable host can use yet is a prerelease. Keep its
@@ -194,9 +209,6 @@ A plugin increments MINOR for features and PATCH for everything else:
   delete all of its GitHub Releases and tags, remove all of its versions from
   the Lithe Store index, and publish again from 0.0.1. Never reset a version
   on your own initiative.
-- Every app MAJOR release, and every plugin release with a breaking change,
-  lists each breaking change, together with what users must do, in its
-  upgrade or compatibility notes.
 
 ## Prepare the release notes first
 

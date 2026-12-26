@@ -30,6 +30,9 @@ func buildToolDiffLines(d *core.ToolDiff) []diffLine {
 	return nil
 }
 
+// untab widens tabs, which the text views draw as one space.
+func untab(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
+
 // computeLineDiff performs a clean LCS diff between oldS and newS.
 func computeLineDiff(oldS, newS string) []diffLine {
 	oldLines := splitDiffLines(oldS)

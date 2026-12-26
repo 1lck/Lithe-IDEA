@@ -413,23 +413,27 @@ func (w *window) config() app.Config {
 		// rests on them.
 		EllipsisTooltips: true,
 	})
-	config := desktop.Configure(w.page, app.Config{
-		Title:          i18n.Shared(w.lang, "desktop.aiWindow.title"),
-		Icon:           appicon.Window(),
-		MinWidth:       windowMinWidth,
-		MinHeight:      windowMinHeight,
-		WindowMode:     app.WindowCustomTitlebar,
-		TitlebarHeight: barHeight,
-		WindowControls: func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) },
-		Invalidator:    &w.inv,
-		OnWake:         w.model.drain,
+	settings := app.Config{
+		Title:       i18n.Shared(w.lang, "desktop.aiWindow.title"),
+		Icon:        appicon.Window(),
+		MinWidth:    windowMinWidth,
+		MinHeight:   windowMinHeight,
+		Invalidator: &w.inv,
+		OnWake:      w.model.drain,
 		// The red button asks first when the instructions hold changes not saved. The ask runs on the
 		// window thread, where the model lives.
 		OnCloseRequest: func(allow func()) { w.model.post(func() { w.model.closeAsked(allow) }) },
 		OnClosed:       w.closed,
 		OnFrameChange:  w.placement.Framed,
 		OnMaximize:     func(maximized bool) { w.placement.Maximized = maximized },
-	})
+	}
+	// The window buttons belong to the process that draws the title bar: Viva paints them over
+	// everything on Windows and Linux, where a page shown by another process may not paint.
+	if w.ctrl.opts.Region == nil {
+		settings.WindowMode, settings.TitlebarHeight = app.WindowCustomTitlebar, barHeight
+		settings.WindowControls = func() app.WindowControlsStyle { return windowcontrols.Style(w.pal.fg, i18n.For(w.lang)) }
+	}
+	config := desktop.Configure(w.page, settings)
 	w.placement.Apply(&config, windowWidth, windowHeight)
 	// The language and the appearance can change between two paints: the palette and the theme
 	// that follows it are chosen again before the page reads them.

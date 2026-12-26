@@ -59,20 +59,34 @@ type ProcessFont struct {
 	Size   float32 `json:"size"`
 }
 
+// ProcessInterfaceFont is the font this process draws text without a font of its own in, the text
+// of a plugin's picture included. The plugin measures that text, so it needs the same font.
+type ProcessInterfaceFont struct {
+	// Family is empty for the system's font. Files are those of a family that is not installed.
+	Family string   `json:"family,omitempty"`
+	Files  []string `json:"files,omitempty"`
+	// Weight and BoldWeight are what main and bold text is drawn at, zero for the font's own.
+	Weight     int `json:"weight,omitempty"`
+	BoldWeight int `json:"boldWeight,omitempty"`
+}
+
 // ProcessTheme is the look a plugin's process is told of. Two of them are the same look when they
-// are equal, so what Colors points to does not change.
+// are equal, so what Colors and InterfaceFont point to does not change.
 type ProcessTheme struct {
 	Colors     *core.ThemeSlot
 	EditorFont ProcessFont
+	// InterfaceFont is nil for the system's font at its own weights.
+	InterfaceFont *ProcessInterfaceFont
 }
 
 // The messages a window sends its plugin beside the picture protocol, as the plugin contract has
 // them ("Process views").
 type (
 	processThemeMessage struct {
-		Type       string             `json:"type"`
-		Theme      processThemeColors `json:"theme"`
-		EditorFont ProcessFont        `json:"editorFont"`
+		Type          string                `json:"type"`
+		Theme         processThemeColors    `json:"theme"`
+		EditorFont    ProcessFont           `json:"editorFont"`
+		InterfaceFont *ProcessInterfaceFont `json:"interfaceFont,omitempty"`
 	}
 	processThemeColors struct {
 		Name     string                     `json:"name"`
@@ -330,7 +344,7 @@ func (v *Process) tellLook(*ui.DrawContext) {
 	}
 	v.told.theme = theme
 	v.send(processThemeMessage{
-		Type: "theme", EditorFont: theme.EditorFont,
+		Type: "theme", EditorFont: theme.EditorFont, InterfaceFont: theme.InterfaceFont,
 		Theme: processThemeColors{
 			Name: theme.Colors.Name, Dark: theme.Colors.Dark, Colors: theme.Colors.Colors,
 			Origins: theme.Colors.Origins, Tokens: theme.Colors.Tokens, Semantic: theme.Colors.Semantic,
