@@ -30,6 +30,7 @@ class Assembly(unittest.TestCase):
         self.tools = root / 'bin'
         self.tools.mkdir()
         for name in ['scripts/desktop/desktop-go.sh', 'module/agent-manager/plugin.json.in',
+                     'module/agent-manager/icons/agents.svg',
                      'module/agent-manager/library/Cargo.toml.in', 'module/agent-manager/scripts/go.sh',
                      'module/agent-manager/scripts/library.sh', 'module/agent-manager/scripts/build/plugin.sh',
                      'module/agent-manager/scripts/build/package.py']:
@@ -115,6 +116,7 @@ class Assembly(unittest.TestCase):
                     self.assertEqual(backend, 'bin/agent-manager.exe' if target.startswith('windows') else 'bin/agent-manager')
                     self.assertEqual(bundle.read(backend).decode().strip(), TARGETS[target])
                     self.assertEqual(bundle.getinfo(backend).external_attr >> 16, 0o100755)
+                    self.assertIn('icons/agents.svg', bundle.namelist())
 
     def test_legacy_only_for_standalone(self):
         self.manifest.write_text('[features]\n')

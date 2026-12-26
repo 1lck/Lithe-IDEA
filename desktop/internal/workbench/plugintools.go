@@ -138,7 +138,10 @@ func sameToolWindow(a, b *pluginservice.ToolWindow) bool {
 }
 
 func sameNativeView(a, b *core.PluginNativeView) bool {
-	return a == b || (a != nil && b != nil && *a == *b)
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SameView(*b)
 }
 
 func sameProcessView(a, b *core.PluginProcessView) bool {
@@ -203,9 +206,64 @@ func pluginCommandID(command pluginservice.ToolCommand) string {
 }
 
 // pluginCommandOffered says the command is listed in the command palette: it has a title and that
-// placement. Toolbar and menu placements are not offered yet.
+// placement. Toolbar placements are not offered yet.
 func pluginCommandOffered(command pluginservice.ToolCommand) bool {
 	return command.Title != "" && slices.Contains(command.Placements, "commandPalette")
+}
+
+// pluginCommandMenuOffered says the command is listed in the workbench settings menu: it has a
+// title and the menu placement.
+func pluginCommandMenuOffered(command pluginservice.ToolCommand) bool {
+	return command.Title != "" && slices.Contains(command.Placements, "menu")
+}
+
+// menuPluginCommand is a runnable plugin command offered in the settings menu.
+type menuPluginCommand struct {
+	id    string
+	title string
+	run   func()
+}
+
+// pluginCommandAction resolves what command runs in this window, or nil when its target window is
+// not present or the action needs an open project.
+func (a *App) pluginCommandAction(command pluginservice.ToolCommand) func() {
+	if command.WindowID != "" {
+		if declared := a.pluginWindow(command.PluginID, command.WindowID); declared != nil {
+			window := *declared
+			return func() { a.openPluginWindow(window) }
+		}
+		return nil
+	}
+	if command.ToolWindowID == "" {
+		if a.project == nil {
+			return nil
+		}
+		p := a.project
+		return func() { a.runPluginCommand(p, command.PluginID, command.ID) }
+	}
+	windowID := pluginItemPrefix + command.ToolWindowID
+	index, ok := a.chrome.index[windowID]
+	if !ok || !a.chrome.present(index) {
+		return nil
+	}
+	return func() {
+		a.reduceChrome(core.ToggleChrome(windowID))
+	}
+}
+
+// pluginMenuCommands lists enabled plugin commands with the menu placement whose targets are
+// available in this window, preserving Core's catalog order.
+func (a *App) pluginMenuCommands() []menuPluginCommand {
+	var items []menuPluginCommand
+	for _, command := range a.pluginCommands {
+		if !pluginCommandMenuOffered(command) {
+			continue
+		}
+		if run := a.pluginCommandAction(command); run != nil {
+			items = append(items, menuPluginCommand{id: pluginCommandID(command), title: command.Title, run: run})
+		}
+	}
+	return items
 }
 
 // pluginCommandActions are the palette commands as shortcut catalog actions: each is bindable, has

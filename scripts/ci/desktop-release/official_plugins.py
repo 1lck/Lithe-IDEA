@@ -36,15 +36,16 @@ def previous(releases, version):
     return max(eligible, key=lambda r: parts(r['tag_name'][9:]), default=None)
 
 
-def inventory(catalog):
+def inventory(catalog, *, require_runner=True):
     result = {}
     for p in catalog['plugins']:
         if not (p.get('defaultBundled') or p.get('updateOnly')):
             continue
         target = p['target']
         module = p['localArchive'].split('/')[0]
-        if target not in RUNNERS or not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', s)
-                for s in (p['id'], p['version'], module)):
+        if (require_runner and target not in RUNNERS) or not all(
+                isinstance(s, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', s)
+                for s in (p['id'], p['version'], module, target)):
             raise ValueError('Invalid module identity or target')
         name = f"{p['id']}-{p['version']}-{target}.zip"
         if name in result:
@@ -82,7 +83,7 @@ def plan():
             raise ValueError('Previous release tree was truncated')
         if any(row['path'] == str(CATALOG) for row in tree['tree']):
             old = inventory(json.loads(gh('api', '-H', 'Accept: application/vnd.github.raw+json',
-                f'repos/{{owner}}/{{repo}}/contents/{CATALOG}?ref={tag}')))
+                f'repos/{{owner}}/{{repo}}/contents/{CATALOG}?ref={tag}')), require_runner=False)
         if any(a['name'] == LOCK for a in pages(f"releases/{last['id']}/assets")):
             pins = json.loads(gh('release', 'download', tag, '-p', LOCK, '-O', '-'))
             bootstrap = False

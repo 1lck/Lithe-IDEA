@@ -168,3 +168,49 @@ func TestAgentSelectionsOfDroppedEntriesArePruned(t *testing.T) {
 		t.Fatal("the selection of a kept entry was forgotten")
 	}
 }
+
+func TestAgentsEmptyOffersAIWindowWhenAvailable(t *testing.T) {
+	t.Run("with-ai-window", func(t *testing.T) {
+		h := newHarness(t, windowOptions{core: &agentstest.Core{}, language: "zh-Hans"})
+		h.open(t.TempDir())
+		h.window.post(func() {
+			h.app.SetCatalog(nil, true)
+			h.window.setToolOpen(true)
+		})
+		h.settle()
+
+		marketLabel := i18n.Shared(h.window.lang, "desktop.agents.openMarketplace")
+		manageLabel := i18n.Shared(h.window.lang, "desktop.agents.manage")
+		if _, ok := h.findPageHit(marketLabel); !ok {
+			t.Fatalf("empty panel missing marketplace button %q", marketLabel)
+		}
+		if _, ok := h.findPageHit(manageLabel); !ok {
+			t.Fatalf("empty panel missing AI management button %q", manageLabel)
+		}
+		h.clickNamed(manageLabel)
+		h.settle()
+		if h.window.aiOpened != 1 {
+			t.Fatalf("aiOpened = %d, want 1", h.window.aiOpened)
+		}
+	})
+
+	t.Run("without-ai-window", func(t *testing.T) {
+		h := newHarness(t, windowOptions{core: &agentstest.Core{}, language: "en"})
+		h.open(t.TempDir())
+		h.window.post(func() {
+			h.app.aiWindow = nil
+			h.app.SetCatalog(nil, true)
+			h.window.setToolOpen(true)
+		})
+		h.settle()
+
+		marketLabel := i18n.Shared(h.window.lang, "desktop.agents.openMarketplace")
+		manageLabel := i18n.Shared(h.window.lang, "desktop.agents.manage")
+		if _, ok := h.findPageHit(marketLabel); !ok {
+			t.Fatalf("empty panel missing marketplace button %q", marketLabel)
+		}
+		if _, ok := h.findPageHit(manageLabel); ok {
+			t.Fatalf("empty panel unexpectedly showed %q without an AI window", manageLabel)
+		}
+	})
+}

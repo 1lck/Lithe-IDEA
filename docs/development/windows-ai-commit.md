@@ -1,8 +1,10 @@
-# AI 提交信息：实现与配置说明
+# 内置 AI 提交信息的历史实现与配置
+
+[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527) 移除了内置生成入口。当前的提交说明生成由 [Agent Manager 模块](../../module/agent-manager/README.md)通过[提交面板扩展](../../desktop/internal/workbench/plugin_commit_actions.go)提供。下文保留旧版配置和验证步骤，供排查旧版本时参考。
 
 AI 生成提交信息的配置可以手动管理多个服务商，也可以识别本机 Codex 和 Claude 的 API 配置。生成结果先写入提交框，检查后再执行提交。
 
-架构取舍见[设计文档](../../.agents/notes/implemented/feature/2026-09-22-windows-ai-commit-design.md)，字段与接口见[共享契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/ai-commit.md)。本篇记录代码接线和验证方法，不复制架构决策。
+架构取舍见[设计文档](../../.agents/notes/archived/feature/2026-09-22-windows-ai-commit-design.md)，字段与接口见[共享契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/ai-commit.md)。本篇记录代码接线和验证方法，不复制架构决策。
 
 ## 实现位置
 

@@ -224,20 +224,6 @@ func (s *Service) DetachWorkspaces() func() {
 	}
 }
 
-// DetachBackend removes one plugin's backend from the host, as DetachWorkspaces
-// does for all of them.
-func (s *Service) DetachBackend(pluginID string) func() {
-	if s == nil || s.Host == nil {
-		return func() {}
-	}
-	stopObserving := s.toolchainProviders.Invalidate()
-	stopBackend := s.Host.Detach(pluginID)
-	return func() {
-		stopObserving()
-		stopBackend()
-	}
-}
-
 // contextsChanged tells running backends the contexts changed and refreshes the
 // relay view. It is the observer of WorkspaceContexts and runs on its own
 // goroutine so a slow backend never blocks opening or closing a project.

@@ -12,13 +12,6 @@ func (a *App) setHideToolStripes(hide bool) {
 		return
 	}
 	a.settings.HideToolStripes = hide
-	if a.sessions != nil {
-		for _, tab := range a.sessions.everyOne() {
-			if tab != a {
-				tab.settings.HideToolStripes = hide
-			}
-		}
-	}
 	a.saveSettings()
 	a.invalidator.Invalidate()
 }

@@ -93,7 +93,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -102,7 +102,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -111,7 +111,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -120,7 +120,7 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
@@ -129,56 +129,11 @@
     },
     {
       "id": "dev.lithe.terminal",
-      "version": "0.2.0",
+      "version": "0.1.1",
       "defaultBundled": true,
       "localArchive": "terminal-motty/dist/package",
       "icon": "terminal-motty/assets/icon.png",
       "listing": "terminal-motty/assets/listing.json",
-      "target": "windows-amd64"
-    },
-    {
-      "id": "io.github.lithe-idea.alma-herdr",
-      "version": "0.1.0",
-      "defaultBundled": true,
-      "localArchive": "alma-herdr/dist/package",
-      "icon": "alma-herdr/assets/icon.png",
-      "listing": "alma-herdr/assets/listing.json",
-      "target": "darwin-arm64"
-    },
-    {
-      "id": "io.github.lithe-idea.alma-herdr",
-      "version": "0.1.0",
-      "defaultBundled": true,
-      "localArchive": "alma-herdr/dist/package",
-      "icon": "alma-herdr/assets/icon.png",
-      "listing": "alma-herdr/assets/listing.json",
-      "target": "darwin-amd64"
-    },
-    {
-      "id": "io.github.lithe-idea.alma-herdr",
-      "version": "0.1.0",
-      "defaultBundled": true,
-      "localArchive": "alma-herdr/dist/package",
-      "icon": "alma-herdr/assets/icon.png",
-      "listing": "alma-herdr/assets/listing.json",
-      "target": "linux-amd64"
-    },
-    {
-      "id": "io.github.lithe-idea.alma-herdr",
-      "version": "0.1.0",
-      "defaultBundled": true,
-      "localArchive": "alma-herdr/dist/package",
-      "icon": "alma-herdr/assets/icon.png",
-      "listing": "alma-herdr/assets/listing.json",
-      "target": "linux-arm64"
-    },
-    {
-      "id": "io.github.lithe-idea.alma-herdr",
-      "version": "0.1.0",
-      "defaultBundled": true,
-      "localArchive": "alma-herdr/dist/package",
-      "icon": "alma-herdr/assets/icon.png",
-      "listing": "alma-herdr/assets/listing.json",
       "target": "windows-amd64"
     },
     {

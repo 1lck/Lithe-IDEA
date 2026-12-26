@@ -141,15 +141,19 @@ func (r *Runtime) Load() *Publication {
 	return r.latest.Load()
 }
 
-func (r *Runtime) Reload(reattach bool) {
+// Reload returns the last revision that could have started before this
+// request. A writer can use it to discard reads still in flight at commit.
+func (r *Runtime) Reload(reattach bool) uint64 {
 	if r == nil {
-		return
+		return 0
 	}
+	previous := r.generation.Load()
 	if reattach {
 		r.reattach.Store(true)
 	}
 	r.refresh.Store(true)
 	r.signal()
+	return previous
 }
 
 func (r *Runtime) signal() {

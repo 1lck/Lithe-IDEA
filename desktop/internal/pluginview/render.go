@@ -8,6 +8,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/uistyle"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -413,6 +414,11 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 		state.sent, state.started = *text, true
 	}
 	count, fillWidth := n.characters()
+	if !bound && !enabled && n.Mono && fillWidth && own != "" {
+		key.Apply()
+		r.copyableValue(n, state)
+		return
+	}
 	key.Apply()
 	row := ui.Row().Items(ui.Center).Gap(8).MinWidth(0)
 	if fillWidth || count == 0 {
@@ -449,6 +455,30 @@ func (r *renderer) textField(n *Node, key NodeKey) {
 			r.changed(n, binding, bound, *text)
 		}
 		state.focused = focused
+	})
+}
+
+// copyableValue declares a disabled code field that takes the width, such as a command to run
+// elsewhere: the whole value, which a field would cut off, and a button that copies it.
+func (r *renderer) copyableValue(n *Node, state *fieldState) {
+	p := &r.host.Palette
+	value := n.stringValue()
+	ui.Column().FillWidth().Gap(6).MinWidth(0).Children(func() {
+		r.caption(n.Label, n.Info)
+		ui.Row().FillWidth().Items(ui.Center).Gap(8).PadX(10).PadY(6).Radius(6).Background(p.Surface).Border(1, p.Line).Children(func() {
+			ui.Wrap(value).Mono().FontSize(12).Color(p.Text).Grow(1).Shrink(1).MinWidth(0)
+			text, glyph := i18n.Shared(r.host.Language, "desktop.nativeView.copy"), icons.Copy
+			if state.copied == value {
+				text, glyph = i18n.Shared(r.host.Language, "desktop.nativeView.copied"), icons.Check
+			}
+			if ui.Button(text).Icon(glyph).IconOnly().Ghost().Size(26, 26).Shrink(0).Tooltip(text).Clicked() {
+				if err := copyText(value); err == nil {
+					state.copied = value
+				} else if r.s.options.Failed != nil {
+					r.s.options.Failed(errors.New("copying a plugin view's value failed"))
+				}
+			}
+		})
 	})
 }
 

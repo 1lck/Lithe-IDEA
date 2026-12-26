@@ -209,11 +209,11 @@ func TestGitObservationIgnoreRuleAndExcludeRefreshIndexing(t *testing.T) {
 	// Plain index writes must not trigger RefreshIndexing.
 	k.resetCounts()
 	indexPath := filepath.Join(p.observe.metadata.GitDirectory, "index")
-	indexEvents := []core.GitMetadataEvent{{Kind: "metadata", IndexOnly: true}}
+	indexRepositories, indexIgnoreRules := metadataAffects(t, *p.observe.metadata, indexPath)
 	h.app.finishGitObservation(p, gitChangeScope{
 		status:           true,
-		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{indexPath}, indexEvents, nil),
-		ignoreRule:       gitMetadataPathsAffectIndexing(*p.observe.metadata, []string{indexPath}, indexEvents, nil),
+		nestedStructural: indexRepositories,
+		ignoreRule:       indexIgnoreRules,
 	})
 	h.settle()
 	if conf, ref, _ := k.counts(); conf != 0 || ref != 0 {
@@ -233,12 +233,12 @@ func TestGitObservationIgnoreRuleAndExcludeRefreshIndexing(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.resetCounts()
-	events := []core.GitMetadataEvent{{Kind: "metadata"}}
+	excludeRepositories, excludeIgnoreRules := metadataAffects(t, meta, excludePath)
 	h.app.finishGitObservation(p, gitChangeScope{
 		status:           true,
 		history:          true,
-		nestedStructural: gitMetadataPathsAffectRepos(meta, []string{excludePath}, events, nil),
-		ignoreRule:       gitMetadataPathsAffectIndexing(meta, []string{excludePath}, events, nil),
+		nestedStructural: excludeRepositories,
+		ignoreRule:       excludeIgnoreRules,
 	})
 
 	h.await("search reflects info/exclude update and repo discovery runs", func() bool {

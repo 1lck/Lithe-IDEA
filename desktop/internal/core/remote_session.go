@@ -699,10 +699,11 @@ func (w *RemoteWorkspace) SessionID() string {
 type remoteWorkspaceKey struct{}
 
 // WithRemoteWorkspace returns a context whose requests run on the host of binding. Every
-// request of the context carries the binding except the remote.* commands, which name their
-// session themselves, and the payload-only commands (payloadOnlyCommands); Core refuses a
-// command that has no remote adapter with CodeNotSupported, so nothing of the context falls
-// back to the local placeholder. While the binding has no session a request fails at once with
+// request of the context carries the binding except session-ID-addressed commands (remote.*
+// and the lsp.* lifecycle commands that name their session themselves) and the
+// payload-only commands (payloadOnlyCommands); Core refuses a command that has no remote
+// adapter with CodeNotSupported, so nothing of the context falls back to the local
+// placeholder. While the binding has no session a request fails at once with
 // CodeConnectionClosed and Core never sees it.
 func WithRemoteWorkspace(ctx context.Context, binding *RemoteWorkspace) context.Context {
 	if binding == nil {
@@ -768,6 +769,8 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // from its payload.
 // lsp.activationPolicy evaluates language server startup cooldown and retry caps purely from its
 // payload.
+// lsp.documentPath decodes file URIs for the platform in the request. It needs neither
+// a live session nor filesystem access.
 // plugins.declarative.runPlan, plugins.declarative.discoverTests and plugins.declarative.testPlan
 // validate a manifest and expand run/test templates purely from their payloads without touching
 // the filesystem, workspace, or processes.
@@ -788,6 +791,12 @@ func SnapshotRemoteWorkspace(ctx context.Context) context.Context {
 // without touching disk or workspace state.
 // workspace.searchTextBatch searches caller-supplied text snapshots purely from its payload
 // without touching disk or workspace state.
+// toolchains.executableLayoutHome reads the executable path a host looked up and the layouts a
+// tool definition declares; it reads no file, so the host's own Core answers it.
+// git.classifyMetadataEffects and git.classifyWorkspacePaths read the paths a watch reported and
+// the Git directories and repository identifiers the window names; they read no file and start
+// no process, so the host's own Core answers them with the platform of the workspace that was
+// observed.
 //
 // Add a command here only after reading its Core handler; a command that touches the workspace
 // sent without the binding would read the empty placeholder instead of the host.
@@ -815,6 +824,8 @@ var payloadOnlyCommands = map[string]bool{
 	"editor.planTextEdits":                    true,
 	"editor.recent.reduce":                    true,
 	"editor.recovery.decide":                  true,
+	"git.classifyMetadataEffects":             true,
+	"git.classifyWorkspacePaths":              true,
 	"git.historyWindow":                       true,
 	"git.localExcludePlan":                    true,
 	"git.normalizeChangeTargets":              true,
@@ -839,6 +850,7 @@ var payloadOnlyCommands = map[string]bool{
 	"lsp.builtinCompletions":                  true,
 	"lsp.builtinHover":                        true,
 	"lsp.builtinNavigation":                   true,
+	"lsp.documentPath":                        true,
 	"markdown.outline":                        true,
 	"plugins.declarative.discoverTests":       true,
 	"plugins.declarative.runPlan":             true,
@@ -852,6 +864,7 @@ var payloadOnlyCommands = map[string]bool{
 	"text.decode":                             true,
 	"text.encode":                             true,
 	"toolchains.editConsumerPreferences":      true,
+	"toolchains.executableLayoutHome":         true,
 	"toolchains.resolveConsumerPreferences":   true,
 	"workbench.notifications.reduceReadState": true,
 	"workspace.filterChanges":                 true,
@@ -875,13 +888,9 @@ type remoteWorkspace struct {
 	RemoteRoot string `json:"remoteRoot"`
 }
 
-// remoteWorkspaceRequest is what a request of ctx sends as its remote workspace: nil for a
-// local context, a remote.* command and a payload-only command, the binding's session and roots
-// otherwise. session is the pointer the request read, so a later loss detaches only that
-// session.
 func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWorkspace, binding *RemoteWorkspace, session *string, err error) {
 	binding = RemoteWorkspaceOf(ctx)
-	if binding == nil || isRemoteSessionCommand(command) || payloadOnlyCommands[command] {
+	if binding == nil || isSessionAddressedCommand(command) || payloadOnlyCommands[command] {
 		return nil, nil, nil, nil
 	}
 	session = binding.session.Load()
@@ -895,10 +904,23 @@ func remoteWorkspaceRequest(ctx context.Context, command string) (wire *remoteWo
 	return &remoteWorkspace{SessionID: *session, LocalRoot: binding.localRoot, RemoteRoot: binding.remoteRoot}, binding, session, nil
 }
 
-// isRemoteSessionCommand reports whether command addresses a session by its id rather than
-// through the request's remote workspace.
-func isRemoteSessionCommand(command string) bool {
-	return strings.HasPrefix(command, "remote.")
+// lspSessionLifecycleCommands are the runtime lsp.* commands that tear down or drain an
+// existing Core-owned session addressed by its sessionId. They stay usable after a remote
+// workspace binding detaches, so a lost connection cannot strand a running server. Active
+// session operations (document sync, requests, build/VCS/toolchain calls) still require the
+// binding and fail with CodeConnectionClosed after it detaches.
+var lspSessionLifecycleCommands = map[string]bool{
+	"lsp.stopServer":        true,
+	"lsp.destroyServer":     true,
+	"lsp.waitEvents":        true,
+	"lsp.pollEvents":        true,
+	"lsp.cancelOperation":   true,
+	"lsp.hostResponse":      true,
+	"lsp.applyEditResponse": true,
+}
+
+func isSessionAddressedCommand(command string) bool {
+	return strings.HasPrefix(command, "remote.") || lspSessionLifecycleCommands[command]
 }
 
 // remoteWorkspaceAnswered detaches session from binding when the request failed because its

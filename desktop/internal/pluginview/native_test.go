@@ -158,6 +158,30 @@ func TestNativeRestartIsNoFailure(t *testing.T) {
 	}
 }
 
+func TestNativeForwardsDeclaredDependencies(t *testing.T) {
+	p := &nativeProbe{}
+	source := pluginservice.NativeSource{PluginID: "dev.lithe.test.panel", View: core.PluginNativeView{
+		Library: "lib/panel.dll", SHA256: strings.Repeat("ab", 32),
+		Dependencies: []core.PluginNativeLibrary{{Library: "lib/helper.dll", SHA256: strings.Repeat("cd", 32)}},
+	}}
+	v := NewNative(NativeOptions{Host: p, Source: source, Language: i18n.English, Go: func(f func()) { f() },
+		Wake: func() {}, Failed: func(err error) { t.Error(err) }})
+	defer v.Close()
+	// A later edit to the catalog must not change this showing.
+	source.View.Dependencies[0].SHA256 = strings.Repeat("ef", 32)
+	var forwarded []nativeplugin.Dependency
+	v.open = func(_ context.Context, opts nativeplugin.Options) (nativeplugin.OpenedView, error) {
+		p.opens++
+		forwarded = opts.Dependencies
+		return p, nil
+	}
+	v.authorize(pluginservice.NativeOnce)
+	want := []nativeplugin.Dependency{{Library: "lib/helper.dll", SHA256: strings.Repeat("cd", 32)}}
+	if p.opens != 1 || !slices.Equal(forwarded, want) {
+		t.Fatalf("loader received %v, want %v", forwarded, want)
+	}
+}
+
 func TestNativeLateOpenAfterRevocation(t *testing.T) {
 	p := &nativeProbe{}
 	v := NewNative(NativeOptions{Host: p, Go: func(f func()) { f() }, Wake: func() { t.Fatal("late wake") }})

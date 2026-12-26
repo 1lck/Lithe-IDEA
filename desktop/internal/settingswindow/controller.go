@@ -10,6 +10,7 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,7 +72,8 @@ type Values struct {
 	// Theme is "light" or "dark"; empty follows the system's look.
 	Theme string
 	// MarketplaceWidth is a layout preference, applied on completed resize, not a draft setting.
-	MarketplaceWidth float32
+	MarketplaceWidth   float32
+	MarketplaceSources []string
 	// Window is how the user left the last window (Options.WindowLeft), which a new one opens
 	// with: its size, its place, and the page Open shows; the zero value opens it at its
 	// default size where the system puts it, on its first page. Like MarketplaceWidth it is a
@@ -1083,6 +1085,13 @@ type PluginFacts struct {
 	Unmet []core.UnmetDependency
 	// Execution is where its native code can run, which is nowhere when it has none.
 	Execution pluginservice.NativeExecution
+}
+
+// mayHaveSettings says whether the plugin's own Settings tab may show something: a declared
+// setting, or a settings region the plugin draws, which Settings leaves out. Only the loaded
+// form knows whether what the plugin draws is a region.
+func (f *PluginFacts) mayHaveSettings() bool {
+	return f.Settings > 0 || slices.Contains(f.Interfaces, PluginInterfaceView) || slices.Contains(f.Interfaces, PluginInterfaceNative)
 }
 
 // PluginReleaseSource names the releases a plugin's changelog lists: those of Repository, and,

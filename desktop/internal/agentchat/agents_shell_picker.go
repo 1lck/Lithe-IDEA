@@ -106,7 +106,7 @@ func (a *Chat) agentShellPicker(p *Project, anchor ui.Box, owner *Conversation) 
 				if button.Clicked() {
 					ui.After(func() {
 						v.menu, v.menuFor = agentsMenuNone, nil
-						a.host.OpenSettings(SettingsMarketplace)
+						a.host.OpenMarketplace()
 					})
 				}
 			})

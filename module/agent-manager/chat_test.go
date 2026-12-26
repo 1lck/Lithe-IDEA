@@ -6,8 +6,8 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -39,7 +39,11 @@ func (v *view) prompt(value string) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	v.until("the typed prompt", func() bool { return v.shows(value) })
+	// A new session can show the draft before its first update enables Send.
+	v.until("the typed prompt and Send to be ready", func() bool {
+		_, ready := v.control(text("desktop.agents.send"))
+		return ready && v.shows(value)
+	})
 	if err := v.driver.Key(gfx.KeyEnter, ui.Primary); err != nil {
 		v.t.Fatal(err)
 	}
@@ -54,13 +58,7 @@ func startChat(t *testing.T) (*running, string, net.Listener) {
 
 func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, net.Listener) {
 	lithe, root := startWithAgent(t, manifest), t.TempDir()
-	directory, err := os.MkdirTemp("/tmp", "lithe-cli-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(directory) })
-	socket := filepath.Join(directory, "held")
-	listener, err := net.Listen("unix", socket)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +68,7 @@ func startAgentChat(t *testing.T, manifest map[string]any) (*running, string, ne
 		if plugin != agentPluginID || workspace != root || tool != agentTool {
 			err = errors.New("asked for another tool")
 		}
-		return pluginservice.ToolInstallation{Executable: program, Environment: map[string]string{cliHeld: socket}}, err
+		return pluginservice.ToolInstallation{Executable: program, Environment: map[string]string{cliHeld: listener.Addr().String()}}, err
 	}
 	lithe.service.Contexts.OpenWithTrust(root, true)
 
@@ -104,7 +102,7 @@ func testConversation(t *testing.T, lithe *running, root string, listener net.Li
 	window.until("the conversation", func() bool { return window.shows("The tests pass.") })
 
 	deadline, _ := lithe.ctx.Deadline()
-	if err := listener.(*net.UnixListener).SetDeadline(deadline); err != nil {
+	if err := listener.(*net.TCPListener).SetDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
 	held, err := listener.Accept()
@@ -116,7 +114,9 @@ func testConversation(t *testing.T, lithe *running, root string, listener net.Li
 	if err := held.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := held.Read(make([]byte, 1)); err != io.EOF {
+	// Terminating the CLI can reset its loopback connection. Winsock uses 10054.
+	const wsaConnectionReset = syscall.Errno(10054)
+	if _, err := held.Read(make([]byte, 1)); err != io.EOF && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, wsaConnectionReset) {
 		t.Fatalf("the CLI did not end with its workspace: %v", err)
 	}
 }
