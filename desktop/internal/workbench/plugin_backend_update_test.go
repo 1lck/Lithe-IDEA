@@ -58,23 +58,24 @@ func (k *updatedBackendKernel) WaitBackendEvents(ctx context.Context, id string,
 	}
 }
 
-func (k *updatedBackendKernel) StopPluginBackend(ctx context.Context, id string) error {
+func (k *updatedBackendKernel) StopPluginBackend(_ context.Context, id string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.mu.Lock()
 	events := k.sessions[id]
 	k.mu.Unlock()
-	select {
-	case events <- core.BackendEvent{Type: "exit"}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	if events != nil {
+		select {
+		case events <- core.BackendEvent{Type: "stateChanged", State: "stopped"}:
+		default:
+		}
 	}
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *updatedBackendKernel) DestroyPluginBackend(_ context.Context, id string) error {
+func (k *updatedBackendKernel) DestroyPluginBackend(_ context.Context, id string) (core.PluginBackendDestroyReceipt, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.destroyed[id] = true
-	return nil
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func (k *updatedBackendKernel) SendPluginHostNotification(_ context.Context, id, method string, _ json.RawMessage) (bool, error) {

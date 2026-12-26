@@ -534,11 +534,53 @@ func (c *Client) CancelPluginOperation(ctx context.Context, session, operation s
 	}{session, operation}, nil)
 }
 
-// StopPluginBackend requests shutdown; the session remains owned until it is terminal.
-func (c *Client) StopPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.stopServer", struct {
-		SessionID string `json:"sessionId"`
-	}{session}, nil)
+// PluginBackendStopReceipt is Core's reply to lsp.stopServer. Disposable is true
+// only once the session reached a terminal state ("stopped" or "failed") and may
+// be destroyed.
+type PluginBackendStopReceipt struct {
+	State      string `json:"state"`
+	Disposable bool   `json:"disposable"`
+}
+
+// PluginBackendDestroyReceipt is Core's reply to lsp.destroyServer. Events holds
+// any unread runtime events drained atomically before Core removed the session.
+type PluginBackendDestroyReceipt struct {
+	Destroyed bool           `json:"destroyed"`
+	State     string         `json:"state"`
+	Events    []BackendEvent `json:"events"`
+}
+
+// MaxStopWaitMilliseconds is the longest lsp.stopServer wait Core accepts; a larger
+// waitMilliseconds is clamped to it. The client clamps outgoing requests to the same bound
+// so no caller can put an unbounded wait on the wire.
+const MaxStopWaitMilliseconds = 60_000
+
+type stopPluginBackendRequest struct {
+	SessionID        string `json:"sessionId"`
+	WaitMilliseconds int    `json:"waitMilliseconds,omitempty"`
+}
+
+func newStopPluginBackendRequest(session string, waitMilliseconds int) stopPluginBackendRequest {
+	if waitMilliseconds < 0 {
+		waitMilliseconds = 0
+	}
+	if waitMilliseconds > MaxStopWaitMilliseconds {
+		waitMilliseconds = MaxStopWaitMilliseconds
+	}
+	return stopPluginBackendRequest{
+		SessionID:        session,
+		WaitMilliseconds: waitMilliseconds,
+	}
+}
+
+// StopPluginBackend requests shutdown and optionally waits up to waitMilliseconds
+// for the session to reach a disposable terminal state, clamped to
+// MaxStopWaitMilliseconds. Zero or negative values initiate shutdown and return
+// immediately without blocking.
+func (c *Client) StopPluginBackend(ctx context.Context, session string, waitMilliseconds int) (PluginBackendStopReceipt, error) {
+	var response PluginBackendStopReceipt
+	err := c.Execute(ctx, "lsp.stopServer", newStopPluginBackendRequest(session, waitMilliseconds), &response)
+	return response, err
 }
 
 // SetDetailedDiagnostics turns the upstream trace of one running session on or off: Core sends
@@ -552,11 +594,14 @@ func (c *Client) SetDetailedDiagnostics(ctx context.Context, session string, ena
 	}{session, enabled}, nil)
 }
 
-// DestroyPluginBackend disposes a terminal session. It must not race stop.
-func (c *Client) DestroyPluginBackend(ctx context.Context, session string) error {
-	return c.Execute(ctx, "lsp.destroyServer", struct {
+// DestroyPluginBackend disposes a terminal session and atomically returns any
+// unread tail events drained before removal.
+func (c *Client) DestroyPluginBackend(ctx context.Context, session string) (PluginBackendDestroyReceipt, error) {
+	var response PluginBackendDestroyReceipt
+	err := c.Execute(ctx, "lsp.destroyServer", struct {
 		SessionID string `json:"sessionId"`
-	}{session}, nil)
+	}{session}, &response)
+	return response, err
 }
 
 // InvokePluginFunctionInContext is InvokePluginFunction for a protocol version 3

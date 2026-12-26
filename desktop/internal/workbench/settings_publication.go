@@ -83,8 +83,14 @@ func (state *editorPreferencesPublication) reloadSingleFileThemes() {
 
 func (a *App) unsubscribeSettings() {
 	settingsWindows.Lock()
-	delete(settingsWindows.live, a)
 	sub := a.settingsSubscription
+	if sub != nil {
+		sub.once.Do(func() {
+			a.retirePluginPrograms()
+			close(sub.done)
+		})
+	}
+	delete(settingsWindows.live, a)
 	last := sub != nil
 	for _, other := range settingsWindows.live {
 		if sub != nil && sub.editorPreferences == other.editorPreferences {
@@ -94,7 +100,6 @@ func (a *App) unsubscribeSettings() {
 	}
 	settingsWindows.Unlock()
 	if sub != nil {
-		sub.once.Do(func() { close(sub.done) })
 		if last {
 			sub.editorPreferences.Lock()
 			watch := sub.editorPreferences.watch

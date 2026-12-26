@@ -343,8 +343,12 @@ func (k *navActionKernel) InvokePluginFunctionInContext(ctx context.Context, _, 
 	}
 }
 
-func (*navActionKernel) StopPluginBackend(context.Context, string) error    { return nil }
-func (*navActionKernel) DestroyPluginBackend(context.Context, string) error { return nil }
+func (*navActionKernel) StopPluginBackend(context.Context, string, int) (core.PluginBackendStopReceipt, error) {
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
+}
+func (*navActionKernel) DestroyPluginBackend(context.Context, string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
+}
 func (*navActionKernel) CancelPluginOperation(context.Context, string, string) error {
 	return nil
 }

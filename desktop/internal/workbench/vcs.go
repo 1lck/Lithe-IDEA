@@ -121,9 +121,6 @@ type vcsState struct {
 	failure   string
 	// sessions are the provider sessions the project started, nil until the first starts.
 	sessions *vcsRuntime
-	// launches survives catalog refreshes, so a pending refresh cannot reopen
-	// admission while uninstall is waiting for the old native sessions.
-	launches *pluginLaunches
 	// views are the view of each window, by its chrome identifier.
 	views map[string]*vcsView
 	// tree caches ownership-filtered project-tree status maps for loaded provider sessions.
@@ -531,7 +528,6 @@ func (s *vcsState) rejection(plugin string) string {
 
 // vcsRuntime holds the provider sessions and execution journals of one project, one per provider.
 type vcsRuntime struct {
-	launches *pluginLaunches
 	mu       sync.Mutex
 	clients  map[string]*buildprovider.Client
 	consoles map[string]*vcsExecutionJournal
@@ -609,23 +605,27 @@ var errVcsSafeMode = errors.New("the project is in safe mode")
 func (r *vcsRuntime) live(key string) *buildprovider.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
 	if client := r.clients[key]; client != nil && !client.Closed() {
 		return client
 	}
 	return nil
 }
 
-// session is the running session of window, started when there is none. A session that did not
-// negotiate the window's provider is stopped and refused, as the contract asks. The process starts
-// outside the lock, so detaching on the window thread never waits for a start; a start that lost
-// to another one or to detaching is stopped again. logDirectory gives the process's ${logDir}, and
-// is asked only when a process starts.
-func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, pluginRoot, root, rootURI string, window vcsWindow, settings core.PluginSettingsState, projectCodeAllowed bool, logDirectory func(context.Context, string) string, onExecution func(buildprovider.VcsExecution, error)) (client *buildprovider.Client, err error) {
-	ctx, finish, err := r.launches.begin(ctx, window.PluginID)
+// session leases admission for the entire start, including disposal of
+// a failed handshake or a concurrent loser. Window callbacks can detach
+// without waiting for any Core call under the runtime lock.
+func (r *vcsRuntime) session(ctx context.Context, a *App, p *project, rootURI string, window vcsWindow, settings core.PluginSettingsState, onExecution func(buildprovider.VcsExecution, error)) (*buildprovider.Client, error) {
+	ctx, finish, err := a.buildProviderLaunches.begin(ctx, window.PluginID)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { finish(err) }()
+	// Launch failures are returned to the caller. Every acquired process
+	// remains in clients or closingBuildProviders until disposal succeeds,
+	// so uninstall retries the owner after joining this start.
+	defer finish(nil)
 	key := vcsSessionKey(window)
 	r.mu.Lock()
 	closed, client := r.closed, r.clients[key]
@@ -633,10 +633,25 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 	if closed {
 		return nil, buildprovider.ErrClosed
 	}
-	if client != nil && !client.Closed() {
-		return client, nil
+	if client != nil {
+		if !client.Closed() {
+			return client, nil
+		}
+		// An ended pump still owns its process. Keep the registration
+		// until the receipt arrives, including across a failed retry.
+		stopCtx, cancel := context.WithTimeout(context.Background(), vcsStopTimeout)
+		stopErr := client.Close(stopCtx)
+		cancel()
+		if stopErr != nil {
+			return nil, stopErr
+		}
+		r.mu.Lock()
+		if r.clients[key] == client {
+			delete(r.clients, key)
+		}
+		r.mu.Unlock()
 	}
-	state := filepath.Join(pluginpkg.StateRoot(pluginRoot, window.PluginID), "vcs", workspaceDigest(root))
+	state := filepath.Join(pluginpkg.StateRoot(a.plugins.Root, window.PluginID), "vcs", workspaceDigest(p.root))
 	workspaceState := filepath.Join(state, "workspace")
 	temporaryDirectory := filepath.Join(state, "tmp")
 	for _, directory := range []string{state, workspaceState, temporaryDirectory} {
@@ -644,7 +659,7 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 			return nil, err
 		}
 	}
-	started, err := buildprovider.Start(ctx, runner, pluginbackend.StartRequest{
+	started, err := buildprovider.Launch(ctx, a.plugins.Backend, pluginbackend.StartRequest{
 		Manifest:                window.Manifest,
 		PackageDirectory:        window.Directory,
 		PluginID:                window.PluginID,
@@ -653,26 +668,27 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 		Role:                    "vcs",
 		StateDirectory:          state,
 		WorkspaceStateDirectory: workspaceState,
-		LogDirectory:            logDirectory(ctx, window.PluginID),
+		LogDirectory:            a.pluginLogDirectory(ctx, window.PluginID),
 		TemporaryDirectory:      temporaryDirectory,
 		Architecture:            core.PluginArchitecture(),
 		Settings:                settings.Settings,
 		ProjectSettings:         settings.ProjectSettings,
 		RootURI:                 rootURI,
-		WorkingDirectory:        root,
-		ProjectCodeAllowed:      projectCodeAllowed,
+		WorkingDirectory:        p.root,
+		ProjectCodeAllowed:      p.trust.allowed(),
 	}, buildprovider.WithVcsExecution(onExecution))
 	if err != nil {
 		return nil, err
 	}
-	if vcs, _, ok := started.VcsProvider(); !ok || vcs != window.Vcs {
-		stopCtx, cancel := context.WithTimeout(context.Background(), vcsStopTimeout)
-		defer cancel()
-		return nil, errors.Join(errVcsNotNegotiated, started.Close(stopCtx))
+	startErr := started.WaitReady(ctx)
+	if startErr == nil {
+		if vcs, _, ok := started.VcsProvider(); !ok || vcs != window.Vcs {
+			startErr = errVcsNotNegotiated
+		}
 	}
 	r.mu.Lock()
 	closed, client = r.closed || ctx.Err() != nil, r.clients[key]
-	if !closed && (client == nil || client.Closed()) {
+	if startErr == nil && !closed && client == nil && !started.Closed() {
 		if r.clients == nil {
 			r.clients = map[string]*buildprovider.Client{}
 		}
@@ -680,13 +696,17 @@ func (r *vcsRuntime) session(ctx context.Context, runner *pluginbackend.Runner, 
 		r.mu.Unlock()
 		return started, nil
 	}
+	a.closingBuildProviders.add(p.ctx, started)
 	r.mu.Unlock()
 	stopCtx, cancel := context.WithTimeout(context.Background(), vcsStopTimeout)
 	defer cancel()
-	if err := started.Close(stopCtx); err != nil {
-		return nil, err
+	if stopErr := a.closingBuildProviders.close(stopCtx, started); stopErr != nil {
+		return nil, errors.Join(startErr, stopErr)
 	}
-	if closed {
+	if startErr != nil {
+		return nil, startErr
+	}
+	if closed || client == nil || client.Closed() {
 		return nil, buildprovider.ErrClosed
 	}
 	return client, nil
@@ -711,10 +731,7 @@ func (r *vcsRuntime) detach(closing bool) []*buildprovider.Client {
 // runtime is the project's sessions, made on first use.
 func (s *vcsState) runtime() *vcsRuntime {
 	if s.sessions == nil {
-		if s.launches == nil {
-			s.launches = &pluginLaunches{}
-		}
-		s.sessions = &vcsRuntime{launches: s.launches}
+		s.sessions = &vcsRuntime{}
 	}
 	return s.sessions
 }
@@ -729,7 +746,7 @@ func (a *App) stopVcs(p *project) {
 	if p.vcs.sessions == nil {
 		return
 	}
-	a.closeVcsSessions(p.vcs.sessions.detach(true))
+	a.closeVcsSessions(p.ctx, p.vcs.sessions.detach(true))
 }
 
 // invalidateVcs forgets what the version control windows of the project found and stops their
@@ -753,15 +770,18 @@ func (a *App) invalidateVcs(p *project) {
 		}
 	}
 	if p.vcs.sessions != nil {
-		a.closeVcsSessions(p.vcs.sessions.detach(true))
+		a.closeVcsSessions(p.ctx, p.vcs.sessions.detach(true))
 	}
-	p.vcs = vcsState{generation: p.vcs.generation + 1, launches: p.vcs.launches}
+	p.vcs = vcsState{generation: p.vcs.generation + 1}
 }
 
 // closeVcsSessions closes clients on a background task with a bounded wait.
-func (a *App) closeVcsSessions(clients []*buildprovider.Client) {
+func (a *App) closeVcsSessions(owner context.Context, clients []*buildprovider.Client) {
 	if len(clients) == 0 {
 		return
+	}
+	for _, client := range clients {
+		a.closingBuildProviders.add(owner, client)
 	}
 	a.tasks.running.Add(1)
 	go func() {
@@ -769,7 +789,9 @@ func (a *App) closeVcsSessions(clients []*buildprovider.Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), vcsStopTimeout)
 		defer cancel()
 		for _, client := range clients {
-			_ = client.Close(ctx)
+			if err := a.closingBuildProviders.close(ctx, client); err != nil {
+				a.backgroundFailedIn(owner, "vcs_provider_stop", err)
+			}
 		}
 	}()
 }
@@ -1001,7 +1023,7 @@ func (a *App) runVcs(ctx context.Context, coreKernel Kernel, p *project, session
 				a.invalidator.Invalidate()
 			}
 		}
-		if client, err = sessions.session(ctx, a.plugins.Backend, a.plugins.Root, p.root, rootURI, call.window, settings.State, p.trust.allowed(), a.pluginLogDirectory, onExecution); err != nil {
+		if client, err = sessions.session(ctx, a, p, rootURI, call.window, settings.State, onExecution); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -1018,10 +1040,24 @@ func (a *App) runVcs(ctx context.Context, coreKernel Kernel, p *project, session
 	if err != nil {
 		return nil, capabilities, err
 	}
-	operation, err := client.ExecuteVcs(ctx, core.PluginVcsRequest{
+	// A live client can outlast detachment until its background close runs.
+	// Gate the submission even when no new session had to start. The
+	// client's own shutdown wakes any operation already waiting for a reply.
+	if !p.trust.allowed() {
+		return nil, capabilities, errVcsSafeMode
+	}
+	if sessions.live(key) != client {
+		return nil, capabilities, buildprovider.ErrClosed
+	}
+	submit, finish, err := a.buildProviderLaunches.begin(ctx, call.window.PluginID)
+	if err != nil {
+		return nil, capabilities, err
+	}
+	operation, err := client.ExecuteVcs(submit, core.PluginVcsRequest{
 		Vcs: call.window.Vcs, Operation: call.operation, Root: call.root, Tool: tool, Arguments: arguments,
 		TimeoutMilliseconds: int(call.timeout / time.Millisecond),
 	})
+	finish(nil)
 	if err != nil {
 		return nil, capabilities, err
 	}

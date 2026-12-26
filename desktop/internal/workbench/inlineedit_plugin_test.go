@@ -181,3 +181,34 @@ func TestInlineEditCloseCancelsWorkspaceCall(t *testing.T) {
 		t.Fatalf("cancelled edit changed text or reopened: %q", text)
 	}
 }
+
+func TestInlineEditAfterWindowCloseCannotRestartGenerator(t *testing.T) {
+	const id = "dev.lithe.test.inline"
+	kernel := newWorkbenchPluginViewKernel()
+	kernel.functions = []string{"ai.generate"}
+	kernel.handler = func(call recordedViewCall, events chan core.BackendEvent) {
+		kernel.complete(events, call.operation, json.RawMessage(`{"text":"two"}`))
+	}
+	h := newHarness(t, kernel)
+	service := installInlineGenerators(t, h, kernel, map[string]int{id: 1})
+	h.open(t.TempDir())
+	root := h.app.project.root
+	service.Contexts.Open(root)
+	edit := inlineEditPrompt{SelectedText: "one", Instruction: "replace"}
+	if result, err := generateInlineEdit(t.Context(), service, root, id, edit); err != nil || result != "two" {
+		t.Fatalf("initial generation = %q, %v", result, err)
+	}
+	service.Host.Stop(id)
+	h.app.unsubscribeSettings()
+
+	// A request queued before the window closed can still hold the service
+	// and a valid workspace reference when the backend has already stopped.
+	if _, err := generateInlineEdit(t.Context(), service, root, id, edit); err != pluginservice.ErrBackendUnavailable {
+		t.Fatalf("late generation error = %v, want backend unavailable", err)
+	}
+	kernel.mu.Lock()
+	defer kernel.mu.Unlock()
+	if kernel.starts != 1 || len(kernel.calls) != 1 {
+		t.Fatalf("got %d starts and %d calls, want one of each", kernel.starts, len(kernel.calls))
+	}
+}
