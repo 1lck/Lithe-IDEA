@@ -44,7 +44,7 @@ GitHub 工具窗口和账号设置由模块提供，宿主不再提供内置入�
 
 ## 从干净检出构建
 
-需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `f579199ba747` 和加载依赖。首次构建可能下载 Go 模块。
+需要包含 `inputs.lock` 中宿主提交的 Git 历史、原生 Go（验证版本 1.27.4）、Python 3.9+、Bash、Git 和 Zig。Windows 使用 Git Bash，macOS 需要 Xcode 命令行工具和 cgo。完整 macOS 测试另需 `jsonschema`、`unzip`。`tests/go.mod` 和 `tests/go.sum` 固定 Viva fork `5c199150ab9d` 和加载依赖。首次构建可能下载 Go 模块。
 
 在模块目录用 `bash scripts/build/plugin.sh package` 构建本机包；`bash scripts/build/ci.sh` 同时检查格式、执行单测、加载动态库、用真实 Git 和离线仓库验证包内后端。Windows 设置 `PYTHON=python`。工作流 `native-modules.yml` 按同仓清单在五种原生 runner 上运行并上传签名前 ZIP。
 

@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -37,7 +39,11 @@ func (v *view) prompt(value string) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	v.until("the typed prompt", func() bool { return v.shows(value) })
+	// A new session can show the draft before its first update enables Send.
+	v.until("the typed prompt and Send to be ready", func() bool {
+		_, ready := v.control(text("desktop.agents.send"))
+		return ready && v.shows(value)
+	})
 	if err := v.driver.Key(gfx.KeyEnter, ui.Primary); err != nil {
 		v.t.Fatal(err)
 	}
@@ -108,8 +114,9 @@ func testConversation(t *testing.T, lithe *running, root string, listener net.Li
 	if err := held.SetReadDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
-	// Windows resets the connection of a process that is killed.
-	if _, err := held.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+	// Terminating the CLI can reset its loopback connection. Winsock uses 10054.
+	const wsaConnectionReset = syscall.Errno(10054)
+	if _, err := held.Read(make([]byte, 1)); err != io.EOF && !errors.Is(err, syscall.ECONNRESET) && !errors.Is(err, wsaConnectionReset) {
 		t.Fatalf("the CLI did not end with its workspace: %v", err)
 	}
 }

@@ -1,8 +1,13 @@
 # Agent 笔记：AI 提交信息设计
 
 状态：已实现
+归档日期：2026-12-26
 
 ## 先说结论
+
+[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527) 移除了宿主内置的提交说明生成入口。现在由 [Agent Manager 模块](../../../../module/agent-manager/README.md)提供 `commit.generate`，[提交面板](../../../../desktop/internal/workbench/plugin_commit_actions.go)负责检查暂存内容和草稿。新增提供者时请按[提交动作的验证要求](../../../../shared/platform-feature-matrix/features/plugin-commit-actions.json)核对覆盖确认、取消和过期结果。
+
+以下保留[移除前的实现](https://github.com/1lck/Lithe-IDEA/blob/25bf52411ff3fd3a3628bf4ccf3978d2d83449b3/desktop/internal/workbench/aicommit.go)及当时的取舍。
 
 AI 提交信息使用独立的服务商配置和可配置的生成规则，支持手动添加服务商以及导入本机 Codex、Claude 配置。生成只修改提交草稿，最终提交仍由用户操作。生成依据是 Core 采集的暂存改动证据，并在应用结果前再次核对 Git 状态。
 
@@ -72,10 +77,12 @@ Codex/Claude 的 OAuth 登录不等同于可用的 API 密钥，本次不实现 
 
 ## 验证
 
+以下命令针对移除内置入口前的版本。
+
 - `scripts/desktop/desktop-go.sh test ./internal/ai/... ./internal/workbench/...`：配置解析、凭据不序列化、协议映射、截断和错误边界。
 - `TestProviderDiscoveryUsesRealCoreParser`：无配置、两个单独来源、Claude 纯环境配置、双源并存和配置目录覆写；即使运行测试的进程带有 Claude 环境变量，结果也只取决于显式快照。
 - Core 仓库的 [AI 提交契约](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/contracts/ai-commit.md) 与 [共享夹具](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/fixtures/ai/commit-generation-v1.json)。
-- `node scripts/agent-notes/verify-agent-notes.sh`
+- `./scripts/agent-notes/verify-agent-notes.sh`
 
 具体执行结果与使用步骤记录在 [实现文档](../../../../docs/development/windows-ai-commit.md)。
 
