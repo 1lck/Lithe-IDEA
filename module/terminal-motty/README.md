@@ -1,10 +1,10 @@
-# terminal-motty · dev.lithe.terminal 0.1.0
+# terminal-motty · dev.lithe.terminal 0.2.0
 
 Lithe 同仓原生终端模块。Go `-buildmode=c-shared`，不是 Go `plugin`、SDK 子进程或工具窗口后端。只导入宿主批准的非阻塞流，使用已有 Viva 页面。宿主决定授权、本地或远端连接、shell、PTY 和窗口。插件不启动进程、不调用 Core、不读写桌面安装或用户配置。
 
 ## 构建
 
-在模块目录执行。需要 Go 1.27、Python 3.9+、Bash、cgo。macOS 用 Xcode CLT，Linux 用原生 `cc` 和 libc 开发文件，Windows 用 Git Bash 与 Zig 0.17.1（`zig cc -target x86_64-windows-gnu` 或 `aarch64-windows-gnu`）。可用 `CC` 指定目标一致的 C 编译器、`PYTHON` 指定 Python。Windows 无 Make 可直接调用 Bash。
+在模块目录执行。需要 Go 1.27、Python 3.9+、Bash、cgo。macOS 用 Xcode CLT，Linux 用原生 `cc` 和 libc 开发文件，Windows 用 Git Bash 与 Zig 0.17.1（`zig cc -target x86_64-windows-gnu`）。可用 `CC` 指定目标一致的 C 编译器、`PYTHON` 指定 Python。Windows 无 Make 可直接调用 Bash。
 
 ```sh
 make package       # 构建、C 探针、渲染、打包、验证 ZIP 和文件树
@@ -23,7 +23,7 @@ bash scripts/build/ci.sh   # 同 check；由主 CI 各 runner 原生执行
 | linux | amd64 / arm64 | `lib/terminal.so` | linux |
 | windows | amd64 | `lib/terminal.dll` | windows |
 
-`GOOS/GOARCH`、可选 `TARGET` 必须匹配 Go 原生主机。输出 `dist/package` 和 `dist/dev.lithe.terminal-0.1.0-<平台>-<架构>.zip`。Darwin 由正式发布脚本将 macos 归一为 darwin。ZIP 显式写入 Unix 普通文件权限，库 0755，其余 0644。macOS 先 ad hoc 签名再计算摘要。无后端、生成头、调试伴生文件或安装操作。**构建包未做 publisherPackage 签名；不能直接用于正式安装。**
+`GOOS/GOARCH`、可选 `TARGET` 必须匹配 Go 原生主机。输出 `dist/package` 和 `dist/dev.lithe.terminal-0.2.0-<平台>-<架构>.zip`。Darwin 由正式发布脚本将 macos 归一为 darwin。ZIP 显式写入 Unix 普通文件权限，库 0755，其余 0644。macOS 先 ad hoc 签名再计算摘要。无后端、生成头、调试伴生文件或安装操作。**构建包未做 publisherPackage 签名；不能直接用于正式安装。**
 
 ## ABI 与授权
 

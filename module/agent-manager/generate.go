@@ -48,35 +48,64 @@ type providerKeyGetter interface {
 	Get(ctx context.Context, providerID, accountID string) (string, bool, error)
 }
 
-// generateText serves the exported ai.generate v1 plugin function.
-func (m *module) generateText(params json.RawMessage, call *lithe.Context) (any, error) {
+func (m *module) registerGeneration() error {
+	m.backend.OnShutdown(m.streams.close)
+	return errors.Join(
+		m.backend.Function(generateFunction, m.generateText),
+		m.backend.Function(generateFunction+".start", m.startGeneration),
+		m.backend.Function(generateFunction+".next", m.nextGeneration),
+		m.backend.Function(generateFunction+".cancel", m.cancelGeneration),
+	)
+}
+
+func parseGeneration(params json.RawMessage) (generateRequest, error) {
 	var req generateRequest
-	if len(params) > 0 {
-		if err := json.Unmarshal(params, &req); err != nil {
-			return nil, lithe.NewPluginError("ai.invalidRequest", "Invalid generation request.")
-		}
+	if len(params) > 256<<10 || json.Unmarshal(params, &req) != nil ||
+		strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > maxGeneratePromptBytes ||
+		len(req.System) > maxGenerateSystemBytes || len(req.Model) > 512 || len(req.ProviderID) > 512 {
+		return req, lithe.NewPluginError("ai.invalidRequest", "Check the generation prompt, model and input limits.")
 	}
-	if strings.TrimSpace(req.Prompt) == "" || len(req.Prompt) > maxGeneratePromptBytes {
-		return nil, lithe.NewPluginError("ai.invalidRequest", "Prompt must be non-empty and at most 32000 bytes.")
+	req.ProviderID = strings.TrimSpace(req.ProviderID)
+	req.Model = strings.TrimSpace(req.Model)
+	req.ReasoningEffort = strings.TrimSpace(req.ReasoningEffort)
+	switch req.ReasoningEffort {
+	case "":
+		req.ReasoningEffort = "default"
+	case "default", "none", "minimal", "low", "medium", "high", "xhigh", "max":
+	default:
+		return req, lithe.NewPluginError("ai.invalidRequest", "Choose a supported reasoning effort.")
 	}
-	if len(req.System) > maxGenerateSystemBytes {
-		return nil, lithe.NewPluginError("ai.invalidRequest", "System instruction must be at most 16000 bytes.")
+	return req, nil
+}
+
+func (m *module) generateText(params json.RawMessage, call *lithe.Context) (any, error) {
+	req, err := parseGeneration(params)
+	if err != nil {
+		return nil, err
 	}
-	effort := strings.TrimSpace(req.ReasoningEffort)
-	if effort == "" {
-		effort = "default"
+	// A direct host invocation has a workspace but no relayed plugin identity.
+	// Only streams retain state across calls and require a generationOwner.
+	if call == nil || call.WorkspaceContext() == nil {
+		return nil, lithe.NewPluginError("ai.invalidRequest", "A workspace is required.")
 	}
-	ctx, done := callContext(call)
-	defer done()
-	provider, err := m.resolveGenerationProvider(ctx, strings.TrimSpace(req.ProviderID), strings.TrimSpace(req.Model))
+	ctx, cancel := context.WithTimeout(call.Cancellation().Context(), ai.RequestTimeout)
+	defer cancel()
+	provider, err := m.resolveGenerationProvider(ctx, req.ProviderID, req.Model, false)
 	if err != nil {
 		return nil, pluginGenerationError(err)
 	}
-	text, err := ai.DraftCompletion(ctx, m.aiClient, provider, ai.CompletionOptions{ReasoningEffort: effort}, req.System, req.Prompt)
+	text, err := m.complete(ctx, provider, req)
 	if err != nil {
 		return nil, pluginGenerationError(err)
 	}
-	return map[string]any{"text": text}, nil
+	if provider.APIKey != "" && strings.Contains(text, provider.APIKey) {
+		return nil, pluginGenerationError(errInvalidAnswer)
+	}
+	result := map[string]string{"text": text}
+	if data, err := json.Marshal(result); err != nil || len(data) > 256<<10 {
+		return nil, pluginGenerationError(ai.ErrResponseTooLarge)
+	}
+	return result, nil
 }
 
 // generateCommitMessage serves the API-42 commit.generate action: it reads the workspace's
@@ -102,7 +131,7 @@ func (m *module) generateCommitMessage(params json.RawMessage, call *lithe.Conte
 	if err != nil {
 		return nil, err
 	}
-	provider, err := m.resolveGenerationProvider(ctx, "", "")
+	provider, err := m.resolveGenerationProvider(ctx, "", "", true)
 	if err != nil {
 		return nil, pluginGenerationError(err)
 	}
@@ -165,19 +194,38 @@ func commitEvidenceFromStaged(staged *lithe.StagedChanges) ([]ai.EvidenceFile, e
 	return files, nil
 }
 
-func (m *module) resolveGenerationProvider(ctx context.Context, providerID, model string) (ai.Provider, error) {
+func (m *module) resolveGenerationProvider(ctx context.Context, providerID, model string, commit bool) (ai.Provider, error) {
 	var lister globalProviderLister
 	if m.kernel != nil {
+		if err := m.ensureGenerationLibrary(ctx); err != nil {
+			return ai.Provider{}, err
+		}
 		lister = m.kernel
 	}
 	var keys providerKeyGetter
 	if m.providerKeys != nil {
 		keys = m.providerKeys
 	}
-	return resolveModuleProvider(ctx, m.aiClient, lister, keys, providerID, model)
+	if s := m.settings; providerID == "" && s != nil && s.Generation.Provider != "" {
+		choice := s.Generation.Provider
+		if id, global := strings.CutPrefix(choice, "global:"); global && id != "" {
+			providerID = id
+			if model == "" {
+				model = s.Generation.Model
+			}
+		} else {
+			for _, source := range ai.Sources() {
+				if source == choice && model == "" {
+					return ai.Choose(ctx, m.aiClient, []string{source})
+				}
+			}
+			return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
+		}
+	}
+	return resolveModuleProvider(ctx, m.aiClient, lister, keys, providerID, model, commit)
 }
 
-func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProviderLister, keys providerKeyGetter, providerID, model string) (ai.Provider, error) {
+func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProviderLister, keys providerKeyGetter, providerID, model string, commit bool) (ai.Provider, error) {
 	if lister != nil {
 		providers, err := lister.ListGlobalProviders(ctx)
 		if err != nil {
@@ -186,7 +234,7 @@ func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProvid
 		if providerID != "" {
 			for _, candidate := range providers {
 				if candidate.ID == providerID {
-					return buildGlobalProvider(ctx, candidate, keys, model)
+					return buildGlobalProvider(ctx, candidate, keys, model, commit)
 				}
 			}
 			return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
@@ -195,40 +243,42 @@ func resolveModuleProvider(ctx context.Context, k ai.Kernel, lister globalProvid
 			if !candidate.IsEnabled() {
 				continue
 			}
-			if resolved, err := buildGlobalProvider(ctx, candidate, keys, model); err == nil {
+			if resolved, err := buildGlobalProvider(ctx, candidate, keys, model, commit); err == nil {
 				return resolved, nil
 			}
 		}
 	} else if providerID != "" {
 		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
 	}
+	if model != "" {
+		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableModel}
+	}
 	return ai.Choose(ctx, k, ai.Sources())
 }
 
-func buildGlobalProvider(ctx context.Context, p agents.GlobalProvider, keys providerKeyGetter, model string) (ai.Provider, error) {
+func buildGlobalProvider(ctx context.Context, p agents.GlobalProvider, keys providerKeyGetter, model string, commit bool) (ai.Provider, error) {
 	if !p.IsEnabled() {
 		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableMissing}
 	}
-	if globalGenerationWire(p, "") == "" {
+	if globalGenerationWire(p, "", commit) == "" {
 		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableProtocol}
 	}
-	models := globalGenerationModels(p)
+	models := globalGenerationModels(p, commit)
 	if model == "" {
 		model = globalGenerationDefaultModel(p, models)
 	}
 	if model == "" {
 		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableModel}
 	}
-	modelWire := ""
-	for _, candidate := range p.Models {
+	wire := ""
+	for _, candidate := range models {
 		if candidate.ID == model {
-			modelWire = candidate.Protocol
+			wire = globalGenerationWire(p, candidate.Protocol, commit)
 			break
 		}
 	}
-	wire := globalGenerationWire(p, modelWire)
 	if wire == "" {
-		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableProtocol}
+		return ai.Provider{}, &ai.UnavailableError{Reason: ai.UnavailableModel}
 	}
 	account := p.AccountForWire(wire)
 	if account == "" || keys == nil {
@@ -250,32 +300,36 @@ func buildGlobalProvider(ctx context.Context, p agents.GlobalProvider, keys prov
 	}, nil
 }
 
-func globalGenerationWire(p agents.GlobalProvider, modelWire string) string {
+func globalGenerationWire(p agents.GlobalProvider, modelWire string, commit bool) string {
+	// Commit planning in the pinned Core only accepts the original three wires.
+	supported := func(wire string) bool {
+		return ai.GenerationProtocol(wire) || (!commit && wire == agents.WireProtocolGeminiGenerateContent)
+	}
 	if modelWire != "" {
-		if ai.GenerationProtocol(modelWire) && p.EndpointForProtocol(modelWire) != "" {
+		if supported(modelWire) && p.EndpointForProtocol(modelWire) != "" {
 			return modelWire
 		}
 		return ""
 	}
-	if ai.GenerationProtocol(p.Protocol) && p.BaseURL != "" {
+	if supported(p.Protocol) && p.BaseURL != "" {
 		return p.Protocol
 	}
 	for _, ep := range p.Endpoints {
-		if ai.GenerationProtocol(ep.Protocol) && ep.BaseURL != "" {
+		if supported(ep.Protocol) && ep.BaseURL != "" {
 			return ep.Protocol
 		}
 	}
 	return ""
 }
 
-func globalGenerationModels(p agents.GlobalProvider) []agents.GlobalModel {
+func globalGenerationModels(p agents.GlobalProvider, commit bool) []agents.GlobalModel {
 	selected := false
 	for _, m := range p.Models {
 		selected = selected || m.Selected
 	}
 	var out []agents.GlobalModel
 	for _, m := range p.Models {
-		if (m.Selected || !selected) && globalGenerationWire(p, m.Protocol) != "" {
+		if (m.Selected || !selected) && globalGenerationWire(p, m.Protocol, commit) != "" {
 			out = append(out, m)
 		}
 	}
@@ -295,27 +349,24 @@ func globalGenerationDefaultModel(p agents.GlobalProvider, models []agents.Globa
 }
 
 func pluginGenerationError(err error) error {
-	var pluginErr *lithe.PluginError
 	var unavailable *ai.UnavailableError
 	var status *ai.HTTPError
 	var coreErr *core.Error
 	switch {
-	case errors.As(err, &pluginErr):
-		return err
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return err
-	case errors.Is(err, ai.ErrTimeout):
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ai.ErrTimeout):
 		return lithe.NewPluginError("ai.timeout", "The AI provider did not answer in time.")
 	case errors.Is(err, ai.ErrNoProvider):
 		return lithe.NewPluginError("ai.noProvider", "No AI provider is configured.")
 	case errors.As(err, &unavailable):
-		return lithe.NewPluginError("ai.providerUnavailable", "The selected AI provider is unavailable: "+unavailable.Reason+".")
+		return lithe.NewPluginError("ai.providerUnavailable", "Check the selected AI provider, model and account.")
 	case errors.Is(err, ai.ErrResponseTooLarge):
 		return lithe.NewPluginError("ai.responseTooLarge", "The AI provider's answer was too large.")
 	case errors.As(err, &status):
 		return lithe.NewPluginError("ai.httpError", "The AI provider refused the request with HTTP status "+strconv.Itoa(status.Status)+".")
 	case errors.As(err, &coreErr):
-		return lithe.NewPluginError("ai.rejected", "The AI request was refused: "+coreErr.Message+".")
+		return lithe.NewPluginError("ai.rejected", "Check the AI provider configuration and request.")
 	default:
 		return lithe.NewPluginError("ai.failed", "The AI provider returned no usable answer.")
 	}

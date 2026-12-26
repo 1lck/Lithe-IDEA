@@ -1,11 +1,19 @@
 package workbench
 
 import (
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/bundledfont"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fontprefs"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginview"
 	"github.com/vivaui/viva/app"
 )
 
@@ -44,4 +52,52 @@ func applyInterfaceFont(weight fontprefs.Weight) {
 		return
 	}
 	app.SetInterfaceFont(family, main, bold)
+	tellInterfaceFont(func(font *pluginview.ProcessInterfaceFont) {
+		font.Family, font.Weight, font.BoldWeight = family, main, bold
+	})
+}
+
+// pluginInterfaceFont is the interface font as the plugins' processes are told of it, nil for the
+// system's at its own weights. What it points to does not change.
+var (
+	pluginInterfaceFont atomic.Pointer[pluginview.ProcessInterfaceFont]
+	tellingInterface    sync.Mutex
+)
+
+func tellInterfaceFont(change func(*pluginview.ProcessInterfaceFont)) {
+	tellingInterface.Lock()
+	defer tellingInterface.Unlock()
+	var system, font pluginview.ProcessInterfaceFont
+	before := pluginInterfaceFont.Load()
+	if before != nil {
+		font = *before
+	}
+	change(&font)
+	switch {
+	case reflect.DeepEqual(font, system):
+		pluginInterfaceFont.Store(nil)
+	case before == nil || !reflect.DeepEqual(font, *before):
+		pluginInterfaceFont.Store(&font)
+	}
+}
+
+// unpackInterfaceFont makes the bundled interface font available to the plugins' processes, once.
+var unpackInterfaceFont = sync.OnceValue(func() error {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	files, err := bundledfont.Unpack(bundledfont.Files(), filepath.Join(cache, "Lithe", "Fonts"))
+	if len(files) > 0 {
+		tellInterfaceFont(func(font *pluginview.ProcessInterfaceFont) { font.Files = files })
+	}
+	return err
+})
+
+// openProcessView has a plugin connect to a window it draws, on a worker.
+func (a *App) openProcessView(ctx context.Context, request pluginservice.ProcessViewRequest) (io.ReadWriteCloser, error) {
+	if err := unpackInterfaceFont(); err != nil {
+		a.viewCallFailed(ctx, processViewOperation, err) // the plugin's text may not fit, which is no reason not to show it
+	}
+	return a.plugins.OpenProcessView(ctx, request)
 }

@@ -83,6 +83,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
                              'GH_TOKEN': 'unused', 'GITHUB_TOKEN': 'unused', 'HTTPS_PROXY': 'unused'},
             cwd=str(root),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        self.view_topics = []
         self.addAsyncCleanup(self.stop)
         offer = {'versions': [0]}
         self.send('initialize', 1, capabilities={'experimental': {
@@ -297,6 +298,11 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         for _ in range(30):
             req = await self.receive()
             method = req.get('method', '')
+            if method == 'lithe/host/views/notify':
+                self.assertIn(req['params'], [{'topic': 'preferences'}, {'topic': 'account'}])
+                self.view_topics.append(req['params']['topic'])
+                self.respond(req, {'notified': 2})
+                continue
             if method == 'lithe/log':
                 self.assertEqual(req['params']['kind'], 'operationFailed')
                 self.assertNotIn('fixture-only', str(req))
@@ -760,6 +766,18 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertIn('error', await self.call('repos', action='add', repos=['a/b']))
         self.assertFalse(path.exists())
 
+    async def test_view_invalidations_follow_changes_only(self):
+        self.can(['GET user', '{"login":"octo"}', 0])
+        for params in [{}, {'previousLogin': 'Octo'}]:
+            self.assertIn('result', await self.call('account', action='status', **params))
+        self.assertEqual(self.view_topics, [])
+        self.assertIn('result', await self.call('account', action='status', previousLogin='other'))
+        self.assertEqual(self.view_topics, ['account'])
+        self.assertIn('result', await self.call('repos', action='add', repos=['demo/repo']))
+        self.assertIn('result', await self.call('repos', action='get'))
+        self.assertIn('error', await self.call('repos', action='add', repos=['invalid']))
+        self.assertEqual(self.view_topics, ['account', 'preferences'])
+
     async def test_account_and_scoped_logout(self):
         self.can(['GET user', '{"login":"octo"}', 0])
         self.assertEqual((await self.call('account', action='status'))['result'], {'login': 'octo'})
@@ -773,6 +791,7 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.can(['GET ', 'HTTP/2 401 Unauthorized\n\n{}', 1])
         self.assertEqual((await self.call('account', action='status'))['result'], {'login': ''})
         self.assertEqual((await self.call('list', kind='pulls', repo='demo/repo'))['result'], {'signedOut': True})
+        self.assertEqual(self.view_topics, ['account', 'account'])
 
     async def device(self, uri='https://github.com/login/device'):
         self.responses = [('POST https://github.com/login/device/code', json.dumps(dict(

@@ -19,7 +19,8 @@ func TestADeclarationConfiguresItsAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	kernel := agents.NewClient(core.NewClient())
-	plugin, err := readAdapter(lithe.ChannelPeer{PluginID: agentPluginID, Version: 1, Data: data})
+	peer := lithe.ChannelPeer{PluginID: agentPluginID, Version: 1, Data: data}
+	plugin, err := readAdapter(peer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,5 +33,16 @@ func TestADeclarationConfiguresItsAgents(t *testing.T) {
 	}
 	if agent := configured.Agents[0]; agent.DisplayName != "Sample Agent" || !agent.ReadsSessions || !agent.MayReadSessions {
 		t.Fatalf("configured %+v", agent)
+	}
+	for _, granted := range []bool{false, true} {
+		settings := &agentSettings{Consent: map[string]bool{agentPluginID: granted}}
+		plugin, err := readAdapter(peer, settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := kernel.Configure(t.Context(), []agents.ConfiguredPlugin{plugin.configured})
+		if err != nil || len(result.Agents) != 1 || result.Agents[0].MayReadSessions != granted {
+			t.Fatal("adapter did not apply the desktop session grant")
+		}
 	}
 }

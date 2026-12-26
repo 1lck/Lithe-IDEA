@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
+# What native-modules.yml runs on every platform.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-make check
-ALMA_HERDR_TEST=1 make -C ../.. build-plugin plugin=alma-herdr
+if [[ -n $(gofmt -l .) ]]; then
+    gofmt -d .
+    exit 1
+fi
+bash scripts/build/plugin.sh check

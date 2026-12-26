@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -239,6 +240,12 @@ func TestAProcessViewTellsThePluginItsSurroundings(t *testing.T) {
 	f.repaint()
 	g.hears(message("Night", "15"))
 	f.theme = theme("Dusk", 15)
+	f.repaint()
+	g.hears(message("Dusk", "15"))
+	f.theme.InterfaceFont = &ProcessInterfaceFont{Family: "Inter", Files: []string{"/fonts/Inter.otf"}, Weight: 500, BoldWeight: 700}
+	f.repaint()
+	g.hears(strings.TrimSuffix(message("Dusk", "15"), "}") + `,"interfaceFont":{"family":"Inter","files":["/fonts/Inter.otf"],"weight":500,"boldWeight":700}}`)
+	f.theme.InterfaceFont = nil
 	f.repaint()
 	g.hears(message("Dusk", "15"))
 

@@ -309,7 +309,6 @@ func TestDirectorySettingsGuardsWorkspaceConflictAndUnreadable(t *testing.T) {
 		store:   st,
 		project: projA,
 	}
-	a.chat = a.newAgentChat()
 	src := appDirectoryMarks{app: a}
 	runDrained := func(fn func() (settingswindow.DirectoryMarksSnapshot, error)) (settingswindow.DirectoryMarksSnapshot, error) {
 		type res struct {

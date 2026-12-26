@@ -210,7 +210,7 @@ Viva 的 fork 负责导出和导入一帧，以及把系统请求转给 Lithe。
 | 正式模块 | `module/agent-manager/` 能在 Lithe 里打开 AI 管理窗口，经通道读取 Agent 插件的会话和配置。不登记进 `official-plugins.json`，不随 Lithe 安装 | 已合入，[#3493](https://github.com/1lck/Lithe-IDEA/pull/3493) |
 | 真机验证 | 中文输入法和候选框、滚动、按键延迟、一次真实的 Codex 对话 | 滚动、延迟和组字已通过，见“正式模块的实测”。候选框的位置和真实的 Codex 对话还没有验证 |
 | 搬完其余功能 | 对话窗口、编辑器标签、提交说明、`ai.generate` 导出、模块自带 MCP 会话搜索、CLI 的安装和更新；五个 Agent 插件都接入 | 进行中。对话窗口、编辑器标签、提交说明生成与 `ai.generate` 导出均已合入（[#3507](https://github.com/1lck/Lithe-IDEA/pull/3507)、[#3519](https://github.com/1lck/Lithe-IDEA/pull/3519)）；`${stateDir}` 跨更新保留与 `tool` 安装器已合入（Core [#419](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/419)、桌面端 [#3516](https://github.com/1lck/Lithe-IDEA/pull/3516)）；`lithe-git` 已彻底断开 `lithe-ai`（Core [#420](https://github.com/Lithe-IDEA/Lithe-core-rust/pull/420)）。剩余：Agent 接入协议收尾（CLI 自管与 `cli/status`/`cli/update`）、模块自带 MCP 入口、行内编辑弱依赖接口与五个 Agent 插件适配 |
-| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 未开始 |
+| 切换 | 模块随桌面包安装；导入用户原有的数据；宿主删除全部 AI 入口；AI crate 从 Core 搬进模块，删除 API-45 和 `ai/generate` | 进行中。宿主入口已删除，旧数据导入已合入（[#3527](https://github.com/1lck/Lithe-IDEA/pull/3527)）；模块登记为随桌面预装。剩余：发布五个 Agent 插件的适配版，AI crate 搬出 Core |
 
 通用能力分别在这些 PR 里：
 
