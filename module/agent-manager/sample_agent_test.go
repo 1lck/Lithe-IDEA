@@ -194,7 +194,7 @@ func readSample(params json.RawMessage, _ *lithe.Context) (any, error) {
 // and "cancel", and writes "say TEXT", "ask QUESTION", "done" and "cancelled", one a line. The
 // prompt "wait" leaves its turn running.
 func runSampleCLI() {
-	held, err := net.Dial("tcp", os.Getenv(cliHeld))
+	held, err := net.DialTimeout("tcp", os.Getenv(cliHeld), testTimeout)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
