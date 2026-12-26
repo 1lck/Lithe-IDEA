@@ -43,7 +43,11 @@ func (a *App) drawLocalHistory(p *project) {
 		description = h.path
 	} else if !h.directory && h.selection.active() {
 		title = t.TitleForSelection(filepath.Base(h.path))
-		description = t.SelectionLines(h.rel, h.selection.start, h.selection.end)
+		start, end := h.selection.start, h.selection.end
+		if plan := h.selectionRestore; plan.valid {
+			start, end = plan.startLine, plan.endLine
+		}
+		description = t.SelectionLines(h.rel, start, end)
 	}
 	width := float32(localHistoryWidth)
 	if h.directory {
@@ -102,7 +106,7 @@ func (a *App) drawLocalHistory(p *project) {
 		canRestore := ready && h.ready
 		if h.selection.active() {
 			restoreLabel = t.RestoreSelection
-			canRestore = canRestore && h.selectionRestore.valid
+			canRestore = canRestore && h.selectionRestore.changesText()
 		}
 		if ui.Button(restoreLabel).Primary().Icon(icons.RotateCcw).Disabled(!canRestore).Clicked() {
 			ui.After(func() { a.restoreLocalHistory(p) })

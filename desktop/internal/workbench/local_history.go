@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -355,7 +356,7 @@ func (a *App) openLocalHistoryWithSelection(p *project, path, want string, sel l
 	gen := h.gen + 1
 	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
-	if !h.open || h.directory || h.path != path || h.selection != sel {
+	if !h.open || h.directory || h.path != path || h.selection != sel || !p.live(t, diffGen) {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
@@ -626,24 +627,31 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 			restorePlan selectionRestorePlan
 		)
 		if err == nil {
-			file, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
+			var comparedText []byte
+			file, comparedText, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
 			if file != nil && sel.active() {
 				filtered := filterLocalHistoryDiffForSelection(*file, sel)
 				*file = filtered.file
 				restorePlan = filtered.restore
+				// Core also counts lone CR as a newline. The editor indexes only LF.
+				if bytes.Count(comparedText, []byte("\r")) != bytes.Count(comparedText, []byte("\r\n")) {
+					restorePlan.valid = false
+				}
+				if restorePlan.valid {
+					restorePlan.current = comparedText
+					restorePlan.edit, restorePlan.valid = selectionLineReplaceEdit(comparedText, restorePlan)
+				}
 			}
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
-			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath || h.selection != sel {
+			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath || h.selection != sel || !p.live(t, diffGen) {
 				return
 			}
 			if err != nil {
 				a.operationFailed("local_history_compare", documentLogError(err))
 				h.failure = a.text.History.Failed(a.documentReason(err))
-				if p.live(t, diffGen) {
-					t.loading = false
-				}
+				t.loading = false
 				return
 			}
 			h.text, h.ready, h.missing, h.selectionRestore = before, true, missing, restorePlan
@@ -653,9 +661,6 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 			} else if sel.active() && !restorePlan.valid && file != nil {
 				a.operationRejected("local_history_selection", "range_out_of_bounds")
 				h.failure = a.text.History.SelectionOutOfRange
-			}
-			if !p.live(t, diffGen) {
-				return
 			}
 			if file == nil {
 				t.loading = false
@@ -672,7 +677,7 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 // being empty. When the current text cannot be read, before is compared with an empty text so the
 // snapshot can still be read, and the reason is returned. The file is nil, with the reason, only
 // when Core cannot compare the texts at all.
-func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, bool, error) {
+func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, []byte, bool, error) {
 	var missing bool
 	var sideErr error
 	if read {
@@ -688,7 +693,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	}
 	compared, err := comparer.CompareTexts(ctx, before, string(current))
 	if err != nil {
-		return nil, missing, errors.Join(sideErr, err)
+		return nil, nil, missing, errors.Join(sideErr, err)
 	}
 	file := core.GitDiffFile{Path: rel, Status: "M", Lines: compared.Lines, Rows: compared.Rows,
 		Additions: compared.Additions, Deletions: compared.Deletions}
@@ -698,7 +703,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	if file.Rows == nil {
 		file.Rows = []core.GitDiffRow{}
 	}
-	return &file, missing, sideErr
+	return &file, current, missing, sideErr
 }
 
 // localHistoryCurrentLimit is the most of a closed file the window reads to compare with a

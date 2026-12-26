@@ -487,6 +487,9 @@ func TestLocalHistorySelectionFiltersDiffAndRestoresOnlySelectedLines(t *testing
 		t.Fatalf("expected 0 selection diffs and identical banner, got diffs=%d", p.history.diff.differences())
 	}
 
+	if !h.pageHit(words.RestoreSelection).Disabled {
+		t.Fatal("identical selection should disable restore")
+	}
 	// Select oldest v1 snapshot and click Restore Selection.
 	h.app.selectLocalHistory(p, len(p.history.entries)-1)
 	h.await("v1 comparison ready", func() bool {
@@ -592,7 +595,7 @@ func TestLocalHistorySelectionRenameDeleteAndStaleDocument(t *testing.T) {
 
 	// 3. Stale document mutation rejects Restore Selection, refreshes diff, and leaves text intact.
 	cur, _ := d.view.Text()
-	drifted := "a\nb-drifted\nc2\nd\n"
+	drifted := "changed above\nb2\nc2\nd\n"
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(cur)}, Text: drifted}}); err != nil {
 		t.Fatal(err)
 	}
@@ -603,6 +606,9 @@ func TestLocalHistorySelectionRenameDeleteAndStaleDocument(t *testing.T) {
 	gotBuf, _ := d.view.Text()
 	if string(gotBuf) != drifted {
 		t.Fatalf("stale restore altered document: got %q, want %q", string(gotBuf), drifted)
+	}
+	if slices.Contains(recordedPerformedActions(logger), [2]string{"localHistory.restoreSelection", string(surfaceButton)}) {
+		t.Fatal("stale selection logged as restored")
 	}
 	rejected := false
 	logger.mu.Lock()

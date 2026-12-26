@@ -22,11 +22,17 @@ func (s localHistorySelection) active() bool {
 // selectionRestorePlan describes the scoped current-document replacement produced by filtering
 // a snapshot comparison to the selected lines.
 type selectionRestorePlan struct {
+	current              []byte
+	edit                 editorview.TextEdit
 	valid                bool
 	startLine            int
 	endLine              int
 	restoreLines         []string
 	expectedCurrentLines []string
+}
+
+func (p selectionRestorePlan) changesText() bool {
+	return p.valid && !slices.Equal(p.restoreLines, p.expectedCurrentLines)
 }
 
 type selectionDiffResult struct {
@@ -340,7 +346,7 @@ func (a *App) openLocalHistorySelection(p *project, path string, sel localHistor
 // editor's corresponding line range, rejecting stale documents and refreshing the comparison.
 func (a *App) restoreLocalHistorySelection(p *project) {
 	h := &p.history
-	if h.directory || !h.selection.active() || h.busy || !h.ready || !h.selectionRestore.valid {
+	if h.directory || !h.selection.active() || h.busy || !h.ready || !h.selectionRestore.changesText() {
 		return
 	}
 	if h.selected < 0 || h.selected >= len(h.entries) || h.textID != h.entries[h.selected].ID {
@@ -357,10 +363,8 @@ func (a *App) restoreLocalHistorySelection(p *project) {
 		if d == nil || d.view.IsComposing() {
 			return
 		}
-		a.performed("localHistory.restoreSelection", surfaceButton)
 		data, _ := d.view.Text()
-		edit, ok := selectionLineReplaceEdit(data, plan)
-		if !ok {
+		if !bytes.Equal(data, plan.current) {
 			a.operationRejected("local_history_restore_selection", "stale_selection")
 			if h.open && h.gen == gen && h.path == path && h.selection.active() {
 				h.text, h.textID, h.ready = "", "", false
@@ -370,17 +374,13 @@ func (a *App) restoreLocalHistorySelection(p *project) {
 			}
 			return
 		}
-		if slices.Equal(plan.restoreLines, plan.expectedCurrentLines) {
-			a.closeLocalHistory(p)
-			return
-		}
-		before := append([]byte(nil), data...)
-		if err := d.view.ApplyEdits([]editorview.TextEdit{edit}); err != nil {
+		if err := d.view.ApplyEdits([]editorview.TextEdit{plan.edit}); err != nil {
 			a.operationFailed("local_history_restore", documentLogError(err))
 			a.notifyError(a.text.History.Failed(a.documentReason(err)))
 			return
 		}
-		a.recordLocalHistory(p, path, "restore", historyTexts{before: before}, historyByUser)
+		a.performed("localHistory.restoreSelection", surfaceButton)
+		a.recordLocalHistory(p, path, "restore", historyTexts{before: plan.current}, historyByUser)
 		a.closeLocalHistory(p)
 	}
 	if d := p.docs.byPath(path); d != nil {
