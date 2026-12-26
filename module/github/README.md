@@ -51,7 +51,7 @@ GitHub 工具窗口和账号设置由模块提供，宿主不再提供内置入�
 以下 macOS 完整测试在桌面仓库根目录执行。第一条命令用桌面工具链准备测试所需的干净 Core 和静态库；只构建插件时可跳过。已有匹配缓存无需重建。
 
 ```sh
-LITHE_CORE_PIN=1 ./scripts/desktop/desktop-go.sh build
+LITHE_CORE_REVISION=4938dd35fc926ebc2534c4b6292bcc0f7af05913 ./scripts/desktop/desktop-go.sh --print-core-stage
 cd module/github
 make check
 ```
