@@ -56,7 +56,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 
 - `{kind: "tool"}` 启动答复（`serverProcess` 4 的工具引用）暂未接入工具链解析，会被明确拒绝；Java Support 默认答复打包的运行时，不受影响。
 - `Declared()` 仍缺 Java Support 要求的 `debugAdapters` 3、`outputLinkMatchers` 1、`projectGenerators` 1、`settings` 2，属其他车道。
-- 远程工作区、语言服务器状态保留清理（`stateRetention`）、run/debug 处理器尚未实现；其余宿主服务见“第二批宿主服务”。
+- 远程工作区、run/debug 处理器尚未实现；其余宿主服务见“第二批宿主服务”。按工作区的语言服务器状态保留清理（`plugins.languageServers.stateRetention`）已于 `desktop/internal/pluginservice/state_retention.go` 接入，启动时刷新时间戳并在会话登记后由 Core 选出过期目录、保护多窗口活动工作区与跳过符号链接/非常规文件，失败经 `StateRetentionFailed` 接入工作台脱敏日志。
 
 ## 验证
 
@@ -74,12 +74,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 
 - **窗口相关方法只在窗口接入时注册**。`Service.AttachWorkbench(Workbench)` 注册 documents、editor、window、browser 方法；窗口同时实现 `TerminalHost`、`VirtualDocumentHost` 时才注册 terminal 与内容提供者。没有窗口的会话（测试、无头）不会被授予没人能回答的方法，`getCapabilities` 因此保持真实。`Workbench` 的每个方法由 `pluginWorkbench` 通过 `onWindow` 交给窗口线程执行，调用方 context 结束即返回；已开始的编辑不回滚，与契约一致。
 - **凭据**（`internal/credentials`）：service 为 `app.lithe.viva.plugin-credentials.<插件ID>`，账户是插件的 key，所以按插件隔离；契约里 `credentials/*` 不带 context，凭据不按工作区分，需要按项目区分的插件把项目放进 key。macOS 用 Security framework（cgo，`SecItemAdd/Update/CopyMatching/Delete`，`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`），不用 `security` 命令行，避免密钥出现在 argv；Windows 与 Linux 用 `github.com/zalando/go-keyring`（MIT，Windows 走 Credential Manager，Linux 走 Secret Service/D-Bus，依赖 godbus BSD-2、wincred MIT）。不写日志、不落文件；错误只带状态码。Windows 凭据单项上限 2560 字节，超出返回 `limitExceeded`，和契约的 16 KiB 上限有差距。
-- **旧凭据只在用户要求时导入**：Viva 是与旧 Lithe 并行安装的新产品，旧 Lithe 会一直使用到迁移完成，所以 Viva 平时**完全不碰**旧客户端的钥匙串项。`credentials/get` 只读 Viva 自己的位置，`credentials/delete` 只删 Viva 自己的项。
-  - 入口：用户在设置齿轮菜单里选“从旧版 Lithe 导入插件凭据”，并在说明对话框里确认后，`Store.ImportLegacy` 才执行一次导入。
-  - 列出：先用只取属性的查询（`kSecReturnAttributes` 加 `kSecUseAuthenticationUIFail`，不读密钥、不弹窗），列出旧 macOS 位置 `app.lithe.desktop.plugin-credentials.<插件ID>` 和 `.dev` 下的项。同一插件、同一 key 以稳定版为准。只有列出失败才算导入失败。
-  - 读取：逐项读取，这一步允许系统弹出“允许访问”提示。用户拒绝或读取出错的项计为失败，不中断其余项。
-  - 写入：Viva 已有值的项保留、不覆盖；等待提示期间插件新写入的值同样保留。旧项一律不改不删，否则旧客户端会丢失数据库密码等凭据。
-  - 结果只报告导入、保留、失败的数量，日志只带状态码。旧 Windows 客户端没有存过插件凭据（它的 backend 从未对外宣告），所以 Windows 和 Linux 不显示这个菜单项。
+- **插件凭据按客户端隔离**：Viva 与旧 Lithe 可以并行安装。移除旧客户端导入后，宿主不再枚举、读取或复制旧钥匙串项；`credentials/get` 和 `credentials/delete` 只访问 Viva 自己的位置。已经保存在这里的值（包括过去导入的值）与其他当前凭据同样处理，不做回滚或清理。需要的凭据若尚未保存，由用户在当前客户端重新提供。
   - 不要这样做：在 `get` 找不到时自动读旧位置。早先的版本这样做过，有两个问题：一是静默复制，用户不知道 Viva 拿到了旧密钥；二是为了防止已删除的值经迁移复活，`delete` 只好连旧项一起删，结果删掉了旧客户端仍在用的凭据。
 - **编辑**：`editorview.View.ApplyEdits` 把一批互不重叠的编辑合成一次 rope 差异，只产生一步撤销和一次语言服务器同步事件；位置按 UTF-16 解析，越界、落在代理对中间、重叠都拒绝（`OffsetOf`，与 LSP 风格的 `ByteOffset` 钳制不同，过期范围不能被悄悄挪动）。版本号是 view 的修订号，`getSnapshot`、`getSelections` 和所有编辑使用同一个；只读、输入法组字、版本不符分别返回 `readOnly`、`busy`、`versionConflict`（带 `currentVersion`）。编辑器只有单选区，`getSelections` 返回一个选区；`editor/open|reveal` 只把范围起点放成光标。资源路径要求相对、`/` 分隔、无 `.`/`..`，并对最长已存在前缀解析符号链接后确认仍在根内。
 - **窗口消息**：用现有 `sheet` 模态面板按到达顺序一次显示一个，限频 10 秒 5 条、每插件 3 条等待，其余返回 `rateLimited`（带 `retryAfterMilliseconds`）与 `busy`。面板用 Frame 引擎绘制，与旁边的插件审查面板一致，因为窗口主体还没迁到 Viva Page；迁移时与审查面板一起换。
@@ -129,7 +124,7 @@ Run 自己启动的进程还必须随附加的调试会话释放。单独发送 
 
 ## 适用范围
 
-- `desktop/internal/pluginservice/`（backendhost、contexts、hostmethods、backendlaunch、languagesession、activation）
+- `desktop/internal/pluginservice/`（backendhost、contexts、hostmethods、backendlaunch、languagesession、state_retention、activation）
 - `desktop/internal/pluginbackend/pluginbackend.go`
 - `desktop/internal/pluginhost/`
 - `desktop/internal/workbench/pluginbackends.go`

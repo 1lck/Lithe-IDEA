@@ -494,8 +494,8 @@ func (v *View) paintFoldBox(canvas *gfx.Canvas, l lineRef, row wrapRow, y float3
 	box := look.Selection
 	box.Alpha *= 0.5
 	canvas.Rounded(rect, 3, box)
-	style := gfx.TextStyle{Size: v.font.Size, Color: look.Subtle, Mono: true, MonoFace: v.font.Face}
-	run := [1]gfx.TextRun{{Bytes: int32(len(foldPlaceholder)), Cells: 1, Color: look.Subtle}}
+	style := gfx.TextStyle{Size: v.font.Size, Weight: v.font.Weight, Color: look.Subtle, Mono: true, MonoFace: v.font.Face}
+	run := [1]gfx.TextRun{{Bytes: int32(len(foldPlaceholder)), Cells: 1, Color: look.Subtle, Weight: style.Weight}}
 	canvas.LabelRuns(foldPlaceholder, gfx.Rect{X: rect.X + v.cellW, Y: rect.Y, Width: v.cellW + 1, Height: v.cellH}, style, v.cellW, run[:])
 	v.fold.boxes = append(v.fold.boxes, foldBox{line: l.line, rect: rect})
 	return cells + 1

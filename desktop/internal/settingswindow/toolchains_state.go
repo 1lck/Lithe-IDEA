@@ -395,6 +395,8 @@ type toolchainState struct {
 
 	// locations is the Trusted Locations page, which writes the same catalog file.
 	locations *trustedLocationsState
+	// consumerPrefs holds per-build-system overrides in .lithe/run/local.yaml.
+	consumerPrefs *consumerPrefsState
 	// remote is the Remote Workspaces card of the same page. Its document is a file of its own,
 	// so busy() does not include its requests.
 	remote *remoteTrustState
@@ -419,6 +421,7 @@ func newToolchainState(loader ToolchainLoader) *toolchainState {
 	viewer, _ := loader.(ToolchainViewer)
 	t.view, t.search = newToolchainProjection(viewer), newToolchainProjection(viewer)
 	t.locations = newTrustedLocationsState(t, loader)
+	t.consumerPrefs = newConsumerPrefsState(loader)
 	t.remote = newRemoteTrustState(loader)
 	t.prefs = newRemotePreferencesState(loader)
 	if loader == nil {
@@ -479,7 +482,7 @@ func (t *toolchainState) current() *toolchainScope {
 }
 
 func (t *toolchainState) busy() bool {
-	if t.saving || t.inspecting || t.trusting || t.preparingRuntime || t.locations.busy() {
+	if t.saving || t.inspecting || t.trusting || t.preparingRuntime || t.locations.busy() || t.consumerPrefs.busy() {
 		return true
 	}
 	for _, scope := range t.scopes {
@@ -520,6 +523,10 @@ func (t *toolchainState) beginLoad(scope *toolchainScope) {
 func (t *toolchainState) reload() {
 	t.failed = nil
 	t.beginLoad(t.current())
+	if t.scope == scopeProject && t.consumerPrefs.available() && !t.noProject() {
+		t.consumerPrefs.readFailed = nil
+		t.consumerPrefs.markStale()
+	}
 }
 
 // noProject reports that the project scope read no project, so it has nothing to edit.
@@ -643,6 +650,7 @@ func (t *toolchainState) take() (saveFailed error) {
 				}
 				t.locations.markStale()
 			}
+			t.consumerPrefs.markStale()
 		}
 	}
 	if t.inspectEffect != nil {
@@ -699,6 +707,9 @@ func (t *toolchainState) take() (saveFailed error) {
 		}
 	}
 	if err := t.locations.take(); err != nil && saveFailed == nil {
+		saveFailed = err
+	}
+	if err := t.consumerPrefs.take(); err != nil && saveFailed == nil {
 		saveFailed = err
 	}
 	if err := t.remote.take(); err != nil && saveFailed == nil {
@@ -776,6 +787,7 @@ func (t *toolchainState) declare() {
 		ui.Effect(t.runtimeEffect, t.runtimeKey)
 	}
 	t.locations.declare()
+	t.consumerPrefs.declare()
 	t.remote.declare()
 	t.prefs.declare()
 	t.view.declare()
@@ -1142,6 +1154,9 @@ func toolchainFailureMessage(language i18n.Language, err error) string {
 	if errors.Is(err, toolchain.ErrPinCommitted) {
 		return i18n.Shared(language, "desktop.toolchains.reloadAfterSave")
 	}
+	if errors.Is(err, toolchain.ErrConsumerPreferencesConflict) {
+		return i18n.Shared(language, "desktop.toolchains.consumerSourceChanged")
+	}
 	if errors.Is(err, toolchain.ErrPinConflict) {
 		return i18n.Shared(language, "desktop.toolchains.sourceChanged")
 	}
@@ -1177,7 +1192,7 @@ func (w *window) pickToolchainDirectory(tool string, input *string, title string
 		}
 		return
 	}
-	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input {
+	if scope := w.toolchains.current(); path != "" && scope != nil && scope.inputs[tool] == input && !w.toolchains.busy() {
 		*input = path
 		w.toolchains.beginInspect(tool, path)
 	}

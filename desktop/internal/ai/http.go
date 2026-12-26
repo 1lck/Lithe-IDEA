@@ -40,7 +40,7 @@ var httpClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// headers are the authentication headers of one commit or pull request provider request. The
+// headers are the authentication headers of one commit provider request. The
 // credential is attached here and nowhere else; it is never logged or returned.
 func headers(protocol, authentication, key string) map[string]string {
 	out := map[string]string{"Content-Type": "application/json"}

@@ -8,8 +8,8 @@
 # for this machine, compares its SHA-256 with the feed and runs the archive's own install.sh.
 # That script puts the program in <prefix>/bin, the menu entry in <prefix>/share/applications
 # and the icon under <prefix>/share/icons, refreshes the desktop caches, and leaves every file
-# owned by the user, so Lithe can later replace itself with a delta patch. A DEB or RPM install
-# belongs to the package manager and only gets a link to the downloads page.
+# owned by the user, so Lithe can later replace itself with a delta patch. Releases up to
+# 0.8.38 also came as DEB and RPM packages; one that is still installed has to be removed first.
 #
 # POSIX sh, so it runs under dash as well as bash. Everything happens inside main, which the
 # last line calls, so a download cut off halfway runs nothing.
@@ -20,12 +20,12 @@ downloads_url=https://github.com/1lck/Lithe-IDEA/releases
 script_url=https://raw.githubusercontent.com/1lck/Lithe-IDEA/main/scripts/install/linux.sh
 # The update identity in desktop/viva.toml; the feed of another app is refused.
 app_id=app.lithe.viva
-# The executable and the DEB/RPM package name.
+# The executable, and the name of the former DEB and RPM packages.
 app=lithe
 
 # Libraries the program opens with dlopen at run time, so nothing in its ELF header names
-# them, each as <soname>=<Debian package>. These are what the DEB depends on: the set Viva
-# itself requires plus the [linux] depends in desktop/viva.toml.
+# them, each as <soname>=<Debian package>: the set Viva itself requires plus the [linux]
+# depends in desktop/viva.toml.
 required_libraries="libxcb.so.1=libxcb1 libcairo.so.2=libcairo2 libfontconfig.so.1=libfontconfig1
 libpango-1.0.so.0=libpango-1.0-0 libpangocairo-1.0.so.0=libpangocairo-1.0-0
 libpangoft2-1.0.so.0=libpangoft2-1.0-0 libgobject-2.0.so.0=libglib2.0-0
@@ -77,7 +77,7 @@ os_family() {
 	done
 }
 
-# installed_package prints the command that removes a DEB or RPM install of Lithe, or fails
+# installed_package prints the command that removes a former DEB or RPM install, or fails
 # when there is none.
 installed_package() {
 	# dpkg-query expands ${Status} itself.
@@ -199,8 +199,8 @@ missing_libraries() {
 }
 
 # install_command prints how to install the missing soname=package entries $1 on this
-# distribution: Debian package names for apt, and the shared-library capabilities the
-# Lithe RPM itself requires for dnf and zypper.
+# distribution: Debian package names for apt, and shared-library capabilities for dnf and
+# zypper.
 install_command() {
 	packages=
 	capabilities=
@@ -303,7 +303,7 @@ main() {
 	*) fail "there is no Lithe build for $machine, only for x86_64 and aarch64" ;;
 	esac
 	if [ "$(id -u)" = 0 ]; then
-		fail "run this as your own user, without sudo. Lithe goes under your home directory so it can update itself; a copy owned by root cannot. For a system-wide install use the DEB or RPM package from $downloads_url"
+		fail "run this as your own user, without sudo. Lithe goes under your home directory so it can update itself; a copy owned by root cannot."
 	fi
 
 	if [ -z "$prefix" ]; then
@@ -322,7 +322,7 @@ main() {
 	prefix=${prefix%/}
 
 	if [ "$action" = install ] && remove=$(installed_package); then
-		fail "Lithe is installed from a DEB or RPM package, which the package manager updates instead of Lithe. Remove it with \"$remove\" (your settings stay), then run this again."
+		fail "Lithe is installed from a DEB or RPM package, which gets no new versions any more. Remove it with \"$remove\" (your settings stay), then run this again."
 	fi
 
 	work=$(mktemp -d "${TMPDIR:-/tmp}/lithe-install.XXXXXX")

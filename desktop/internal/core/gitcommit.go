@@ -13,6 +13,9 @@ type gitWriteRequest struct {
 	Root      string   `json:"root"`
 	Operation string   `json:"operation"`
 	Paths     []string `json:"paths,omitempty"`
+	// RenameSources is a nonempty subset of Paths naming staged rename sources to recheck
+	// for untracked or ignored worktree replacements under Core's write lease.
+	RenameSources []string `json:"renameSources,omitempty"`
 	// GitReference is the reference a branch operation acts on or starts from.
 	GitReference *gitReferenceRequest `json:"gitReference,omitempty"`
 	// Name is the new name of a created or renamed branch, or the local branch whose upstream is set.
@@ -43,6 +46,8 @@ type gitWriteRequest struct {
 	// ExpectedBranch guards a pull under Core's writer lease: HEAD must stay on this complete
 	// local reference (refs/heads/<name>) before and after resolving its upstream commit.
 	ExpectedBranch string `json:"expectedBranch,omitempty"`
+	// ExpectedUpdate binds a pullReviewed write to both full refs and their reviewed commits.
+	ExpectedUpdate *GitUpdateTarget `json:"expectedUpdate,omitempty"`
 	// WorktreeMode is how createWorktree takes its branch: newBranch, existingBranch or detached.
 	WorktreeMode string `json:"worktreeMode,omitempty"`
 	// Message labels a stash, and Reference names the stash a stash operation acts on.

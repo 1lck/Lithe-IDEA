@@ -80,18 +80,8 @@ func (f *updateAllFixture) window() *window {
 
 func (f *updateAllFixture) getFeedback(t *testing.T, d *windowDriver, id string) PluginInstallFeedback {
 	t.Helper()
-	var got string
-	var ok bool
-	d.until(id+" to start", func() bool {
-		select {
-		case got = <-f.started:
-			ok = true
-			return true
-		default:
-			return false
-		}
-	})
-	if !ok || got != id {
+	got := waitSettingsValue(t, d, id+" to start", f.started)
+	if got != id {
 		t.Fatalf("started plugin %q, want %q", got, id)
 	}
 	f.mu.Lock()
@@ -113,8 +103,7 @@ func TestInstalledTabUpdateAllButtonReflectsAvailableUpdates(t *testing.T) {
 	}
 
 	// Filtering the sidebar list (e.g. to Disabled) must still show the full Update All count.
-	d.click(i18n.Shared(i18n.English, "native.disabled.variant2"))
-	d.pump()
+	d.filterInstalled(installedByStatus, installedDisabled)
 	if !d.has(buttonLabel) {
 		t.Fatalf("Update All button disappeared after filtering")
 	}

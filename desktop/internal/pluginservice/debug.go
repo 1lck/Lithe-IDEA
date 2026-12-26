@@ -13,11 +13,12 @@ import (
 // Core validates the manifest; this is only the presentation and launch data
 // the host needs to start the declared adapter process.
 type DebugPlugin struct {
-	PluginID  string
-	Version   string
-	Directory string
-	Manifest  json.RawMessage
-	Adapters  []DebugAdapterDeclaration
+	DisplayName string
+	PluginID    string
+	Version     string
+	Directory   string
+	Manifest    json.RawMessage
+	Adapters    []DebugAdapterDeclaration
 }
 
 // DebugAdapterDeclaration is the subset of one `debugAdapters` entry the host
@@ -97,11 +98,12 @@ func (snapshot InstalledSnapshot) DebugPlugins() ([]DebugPlugin, error) {
 		}
 		entry := installed.entry
 		plugins = append(plugins, DebugPlugin{
-			PluginID:  entry.Installed.ID,
-			Version:   entry.Installed.Version,
-			Directory: entry.Installed.Path,
-			Manifest:  installed.manifest,
-			Adapters:  adapters,
+			DisplayName: snapshot.contributions(index).Identity.DisplayName,
+			PluginID:    entry.Installed.ID,
+			Version:     entry.Installed.Version,
+			Directory:   entry.Installed.Path,
+			Manifest:    installed.manifest,
+			Adapters:    adapters,
 		})
 	}
 	return plugins, snapshot.catalogErr

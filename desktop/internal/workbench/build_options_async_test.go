@@ -494,6 +494,18 @@ func TestBuildOptionWritesDoNotBlockWindowThread(t *testing.T) {
 	})
 }
 
+// Registering a watch can start a catch-up refresh after detection has finished.
+// Let its UI callback run before installing a hook for the next explicit refresh.
+func (h *harness) awaitBuildWatchIdle(p *project) {
+	h.t.Helper()
+	h.settleUntil("build watch ready and marker refresh complete", func() bool {
+		b := &p.build
+		return b.loaded && !b.loading && !b.reloadPending && b.watchReady &&
+			!b.markerRefreshing && !b.markerRefreshPending &&
+			!b.markerProbeRunning && len(b.markerProbePending) == 0
+	})
+}
+
 func TestStaleBuildDetectionAndMarkerRefreshDroppedAfterProjectSwitch(t *testing.T) {
 	storeDir := t.TempDir()
 	_, pluginRoot, rootA := setupAsyncPluginWorkspace(t, storeDir, "dev.lithe.test.tree-options", treeOptionsStaticManifest, map[string]string{
@@ -550,6 +562,7 @@ func TestStaleBuildDetectionAndMarkerRefreshDroppedAfterProjectSwitch(t *testing
 	}
 
 	// Also verify an older marker refresh overtaken by a newer full reload is dropped cleanly.
+	h.awaitBuildWatchIdle(pB)
 	markerEntered := make(chan struct{})
 	markerGate := make(chan struct{})
 	var markerOnce sync.Once
@@ -575,6 +588,9 @@ func TestStaleBuildDetectionAndMarkerRefreshDroppedAfterProjectSwitch(t *testing
 	h.app.requestBuildReload(pB)
 	h.awaitBuildDetection(pB)
 	genAfterReload := pB.build.generation
+	if genAfterReload <= genB {
+		t.Fatalf("full reload did not advance generation while the refresh was blocked: %d to %d", genB, genAfterReload)
+	}
 
 	releaseMarker()
 	h.settle()

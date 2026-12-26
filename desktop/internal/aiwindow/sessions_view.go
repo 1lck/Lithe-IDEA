@@ -47,16 +47,11 @@ func listLayout() sessionLayout {
 }
 
 // sessionsPage is the Sessions page: the agents to show and the search over the folders the
-// sessions ran in, or over the sessions a search found, with the consent card over them when an
-// agent's sessions are not allowed to be read.
+// sessions ran in, or over the sessions a search found.
 func (w *window) sessionsPage() {
 	s := &w.model.sessions
 	w.sessionsHead()
 	w.model.typedQuery()
-	waiting := w.model.consentAgents()
-	if len(waiting) > 0 {
-		w.consentCard(waiting, w.model.readable())
-	}
 	// The list is a container, so its rows lay themselves out by its own width, which the sidebar and
 	// the window's padding leave less of than the window.
 	ui.Part("tree")
@@ -74,12 +69,8 @@ func (w *window) sessionsPage() {
 		case !s.answered && s.loading:
 			w.skeleton(4, sessionRowHeight)
 		case s.answered && len(s.folders) == 0:
-			// A consent card that waits for the user is the answer: "no sessions" would say there
-			// are none, when there are only none that Lithe may read.
-			if len(waiting) == 0 || w.model.readable() {
-				w.empty(i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyTitle"),
-					i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyText"), nil)
-			}
+			w.empty(i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyTitle"),
+				i18n.Shared(w.lang, "desktop.aiWindow.sessions.emptyText"), nil)
 		case len(s.folders) > 0:
 			if len(s.projects) > 0 {
 				w.card().Children(func() {
@@ -691,6 +682,9 @@ func (w *window) sessionDetailLines(session agents.RecordedSession, usage sessio
 		}
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.tokens"), tokens)
 		line(i18n.Shared(w.lang, "desktop.aiWindow.usage.calls"), w.callsLine(total.Calls, total.FailedCalls, ""))
+		if total.ToolUses > 0 {
+			line(i18n.Shared(w.lang, "desktop.aiWindow.usage.toolUses"), count(total.ToolUses))
+		}
 		if cost, ok := sessionCost(total, known, w.model.pricing.money()); ok {
 			lineIn(i18n.Shared(w.lang, "desktop.aiWindow.usage.cost"), cost, p.green)
 		}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.settings.openLinkFailed",
+      "description": "Warning when a link clicked in the settings window could not be opened",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "reason": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.settings.openLinkFailed": "Could not open the link: {reason}"
+    },
+    "zh-CN": {
+      "desktop.settings.openLinkFailed": "无法打开链接：{reason}"
+    }
+  }
+}

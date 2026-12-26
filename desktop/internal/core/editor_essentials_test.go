@@ -58,7 +58,7 @@ func TestEditorEssentialsResolveDefaultsAndKeepIndependentSchemes(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cloned.State.Active != "mine" || len(cloned.State.Schemes) != 2 || cloned.Bindings["search.files"][0] != "meta+f" {
+	if cloned.State.Active != "mine" || len(cloned.State.Schemes) != 4 || cloned.Bindings["search.files"][0] != "meta+f" {
 		t.Fatalf("scheme: %+v", cloned)
 	}
 	recent, err := c.ReduceEditorRecent(ctx, EditorRecentRequest{Event: &EditorRecentEvent{Kind: "edited", Path: "src/a.go", Name: "a.go", Line: 2}})

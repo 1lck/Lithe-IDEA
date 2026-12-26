@@ -24,6 +24,8 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 )
 
+const historicalID = "io.github.example.test-historical"
+
 func buildTestPluginArchive(t *testing.T, id, version string, withLanguageServer bool) ([]byte, string) {
 	t.Helper()
 	type vendorDoc struct {
@@ -80,9 +82,14 @@ func buildTestPluginArchive(t *testing.T, id, version string, withLanguageServer
 		doc.Requires["languages"] = 0
 		doc.Requires["languageServers"] = 0
 		doc.Permissions = []string{"languageServer.launch"}
-		doc.ActivationEvents = []string{"onLanguage:example"}
-		doc.Languages = []languageDoc{{ID: "example", DisplayName: "Example", FileExtensions: []string{"example"}}}
-		doc.LanguageServers = []languageServerDoc{{LanguageID: "example", Launch: launchDoc{Kind: "packaged", Path: "bin/server"}}}
+		// Multiple enabled fixtures must not compete for the same language.
+		language := "example"
+		if id == historicalID {
+			language = "historical"
+		}
+		doc.ActivationEvents = []string{"onLanguage:" + language}
+		doc.Languages = []languageDoc{{ID: language, DisplayName: "Example", FileExtensions: []string{language}}}
+		doc.LanguageServers = []languageServerDoc{{LanguageID: language, Launch: launchDoc{Kind: "packaged", Path: "bin/server"}}}
 	}
 	payloadManifest, err := json.Marshal(doc)
 	if err != nil {
@@ -149,9 +156,12 @@ func TestUpdateAllReusesPriorMarketplaceApprovalAndPreservesDisabledState(t *tes
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	for _, seed := range seeds {
-		raw, digest := buildTestPluginArchive(t, seed.id, "1.0.0", false)
-		archivePath := filepath.Join(t.TempDir(), seed.id+"-1.0.0.zip")
+	// A previously approved v2 must not silently regain grants absent from the current v1.
+	seeds = append(seeds, seedSpec{id: historicalID, source: plugintrust.Marketplace, index: originA, enabled: true})
+	installSeed := func(seed seedSpec, version string, withServer bool) {
+		t.Helper()
+		raw, digest := buildTestPluginArchive(t, seed.id, version, withServer)
+		archivePath := filepath.Join(t.TempDir(), seed.id+"-"+version+".zip")
 		if err := os.WriteFile(archivePath, raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -162,7 +172,7 @@ func TestUpdateAllReusesPriorMarketplaceApprovalAndPreservesDisabledState(t *tes
 			ArchiveSHA256:       digest,
 			MarketplaceIndexURL: seed.index,
 			ExpectedID:          seed.id,
-			ExpectedVersion:     "1.0.0",
+			ExpectedVersion:     version,
 		})
 		if err != nil {
 			t.Fatalf("prepare seed %s: %v", seed.id, err)
@@ -170,6 +180,16 @@ func TestUpdateAllReusesPriorMarketplaceApprovalAndPreservesDisabledState(t *tes
 		if _, err := service.Installer.Commit(plan); err != nil {
 			t.Fatalf("commit seed %s: %v", seed.id, err)
 		}
+	}
+	for _, seed := range seeds {
+		if seed.id == historicalID {
+			installSeed(seed, "2.0.0", true)
+			// Remove only the package, keeping its approval in the preference store.
+			if err := pluginpkg.Uninstall(service.Root, seed.id, "2.0.0"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		installSeed(seed, "1.0.0", false)
 		if seed.enabled {
 			if _, err := service.Manager.Enable(seed.id); err != nil {
 				t.Fatalf("enable seed %s: %v", seed.id, err)
@@ -258,6 +278,7 @@ func TestUpdateAllReusesPriorMarketplaceApprovalAndPreservesDisabledState(t *tes
 		wantReused bool
 		wantEnable bool
 	}{
+		{id: historicalID, indexURL: originA, archiveURL: addV2(historicalID, true), wantReused: false, wantEnable: true},
 		{id: "io.github.example.test-same", indexURL: originA, archiveURL: urlSame, wantReused: true, wantEnable: true},
 		{id: "io.github.example.test-disabled", indexURL: originA, archiveURL: urlDisabled, wantReused: true, wantEnable: false},
 		{id: "io.github.example.test-changed", indexURL: originA, archiveURL: urlChanged, wantReused: false, wantEnable: true},

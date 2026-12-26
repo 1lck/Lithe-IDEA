@@ -131,20 +131,10 @@ func TestPromptCarriesAttachmentsInTheUsersOrder(t *testing.T) {
 	}
 }
 
-func TestGrantedPermissionsWithholdSessionsUntilConsent(t *testing.T) {
+func TestGrantedPermissionsAreTheManifestsOnce(t *testing.T) {
 	manifest := []string{PermissionRun, PermissionNative, PermissionReadSessions, "ui.contribute", PermissionRun}
-	if got := GrantedPermissions(manifest, false); strings.Join(got, ",") != "agents.run,agents.native,ui.contribute" {
-		t.Fatalf("without consent = %v", got)
-	}
-	if got := GrantedPermissions(manifest, true); strings.Join(got, ",") != "agents.run,agents.native,agents.sessions.read,ui.contribute" {
-		t.Fatalf("with consent = %v", got)
-	}
-	consent := Consent{"dev.lithe.test.agent": true, "dev.lithe.test.other": false}
-	if !consent.Plugin("dev.lithe.test.agent") || consent.Plugin("dev.lithe.test.other") || consent.Plugin("dev.lithe.test") {
-		t.Fatalf("consent = %v", consent)
-	}
-	if clone := consent.Clone(); len(clone) != 1 || !clone["dev.lithe.test.agent"] {
-		t.Fatalf("clone = %v", clone)
+	if got := GrantedPermissions(manifest); strings.Join(got, ",") != "agents.run,agents.native,agents.sessions.read,ui.contribute" {
+		t.Fatalf("granted = %v", got)
 	}
 }
 

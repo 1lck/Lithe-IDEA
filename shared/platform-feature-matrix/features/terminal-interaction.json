@@ -2,53 +2,56 @@
   "id": "terminal-interaction",
   "area": "工作台",
   "group": "终端",
-  "capability": "终端支持文本和图片粘贴、选区复制与搜索、块选择、字号缩放及光标设置",
+  "capability": "工作台提供终端复制粘贴、查找、字号缩放和链接打开入口",
   "owner": "Terminal",
-  "verification": "在终端拖选复制、块选择并按选中文字搜索，粘贴文本和剪贴板图片，使用主键+=/-/0 或主键+滚轮缩放并重置终端字体大小且确认重启后保留、编辑器折叠快捷键不受影响，调整面板大小；修改光标形状和粗细；Windows 有选区时按 Ctrl+C 复制，无选区时检查中断命令。",
-  "notes": "macOS 使用 Command 复制粘贴和字号缩放（⌘=/⌘+/⌘-/⌘0 与 ⌘+滚轮），可设置 Option 作为 Meta，并优先选择可用图标字体；Windows 与 Linux 使用 Ctrl+=/Ctrl++/Ctrl+-/Ctrl+0 与 Ctrl+滚轮缩放终端字体，程序开启鼠标上报时滚轮继续透传给程序；Linux 使用 Ctrl+Shift 复制粘贴，普通 Ctrl+C 始终交给程序；Windows 普通 Ctrl+C 仅在有选区时复制。图片粘贴仅本地终端，写入用户缓存后粘贴路径。",
+  "verification": "通过工作台命令复制选区、粘贴文本并调用查找，检查不支持查找时的返回值；缩放并重置字号，检查提供者发出链接事件后宿主按目标类型处理。",
+  "notes": "宿主按提供者能力调用操作，接收链接事件并通过 Core 解析目标。文本选择、查找匹配和链接命中由提供者负责，宿主不解析屏幕内容。",
   "macos": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/input.go",
-      "desktop/internal/termview/selection.go",
+      "desktop/internal/termview/paste.go",
       "desktop/internal/termview/find.go",
-      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go",
+      "desktop/internal/termview/paint_test.go",
       "desktop/internal/workbench/terminal_zoom.go",
       "desktop/internal/workbench/terminal_menu.go",
-      "desktop/internal/workbench/terminal_paste_image.go",
-      "desktop/internal/workbench/terminal_env.go",
-      "desktop/internal/workbench/fonts.go"
+      "desktop/internal/workbench/terminal_links.go",
+      "desktop/internal/workbench/terminal_links_test.go",
+      "desktop/internal/core/terminal_links.go"
     ]
   },
   "windows": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/input.go",
-      "desktop/internal/termview/selection.go",
+      "desktop/internal/termview/paste.go",
       "desktop/internal/termview/find.go",
-      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go",
+      "desktop/internal/termview/paint_test.go",
       "desktop/internal/workbench/terminal_zoom.go",
       "desktop/internal/workbench/terminal_menu.go",
-      "desktop/internal/workbench/terminal_paste_image.go",
-      "desktop/internal/workbench/terminal_env.go",
-      "desktop/internal/workbench/fonts.go"
+      "desktop/internal/workbench/terminal_links.go",
+      "desktop/internal/workbench/terminal_links_test.go",
+      "desktop/internal/core/terminal_links.go"
     ]
   },
   "linux": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/termview/input.go",
-      "desktop/internal/termview/selection.go",
+      "desktop/internal/termview/paste.go",
       "desktop/internal/termview/find.go",
-      "desktop/internal/termview/paint.go",
+      "desktop/internal/termview/stream.go",
+      "desktop/internal/termview/paint_test.go",
       "desktop/internal/workbench/terminal_zoom.go",
       "desktop/internal/workbench/terminal_menu.go",
-      "desktop/internal/workbench/terminal_paste_image.go",
-      "desktop/internal/workbench/terminal_env.go",
-      "desktop/internal/workbench/fonts.go"
+      "desktop/internal/workbench/terminal_links.go",
+      "desktop/internal/workbench/terminal_links_test.go",
+      "desktop/internal/core/terminal_links.go"
     ]
   },
   "legacy": {

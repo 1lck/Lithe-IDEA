@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-**阅读范围。** 本文保留最初的分期、未完成的设想与备选方案。已经实现的会话和管理能力分别以[轮次交互与交付](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)、[AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)及[功能矩阵](../../../../shared/platform-feature-matrix/features/agent-native-sessions.json)为准。协议以宿主固定的 Core 修订为准，不能依照下文的草案重新实现已退役的管理插件。
+**阅读范围。** 本文保留最初的分期、未完成的设想与备选方案。[轮次交互与交付](../../implemented/architecture/2026-11-30-agent-turn-interaction-and-delivery.md)和 [AI 管理窗口](../../implemented/feature/2026-11-28-ai-management-window.md)记录了原来由宿主提供的功能。桌面端在 [#3527](https://github.com/1lck/Lithe-IDEA/pull/3527) 移除了内置入口。现在由 [Agent Manager 模块](../../../../module/agent-manager/README.md)提供会话与管理界面。接入命令行工具时请按模块的 [Agent 接入协议](../../../../module/agent-manager/protocol/README.md)开发。
 
 Lithe 重新做 Agent，但只调用用户自己安装、自己登录好的官方命令行工具（CLI）：Claude Code、Codex，以及先做但暂不开放的反重力（Antigravity，命令 `agy`）；不做 Gemini CLI。Lithe 不提供登录，不读凭据，不改模型请求的去向，也不冒充别的客户端。这四条是防封号的底线，能由 Core 在结构上保证的，就由 Core 强制，不靠插件自觉。
 
@@ -220,13 +220,13 @@ Core 定义一套与具体 Agent 无关的会话事件，两种模式都翻译�
 | --- | --- |
 | `desktop/internal/agents/` | `agents.*`、`agentSessions.*` 命令的客户端；把会话事件合并成有上限的对话记录；按清单和用户同意算出授予的权限；会话目录用到的环境变量 |
 | `desktop/internal/pluginservice/agents.go`、`hostmethods.go` | 从已安装插件读出 `agents[]` 和权限；按需启动 Agent 的插件后端；把 `agents/*` 宿主方法交给 Core |
-| `desktop/internal/workbench/agents.go`、`agents_view.go` | 右侧 Agent 工具窗口：对话与历史两个页签、多会话、权限请求、计划、终端打开、CLI 更新确认；远程工作区不显示，安全模式先请求信任 |
-| `desktop/internal/workbench/agents_chat_view.go`、`agents_markdown.go` | 对话页：用户提示是右侧气泡；回复用原生 Markdown 视图排版（不用网页）；工具调用一行一条、连续的合成一组可折叠，结束的轮次折成“工作了 N”，最后列出改动文件；提示卡片里的模型菜单与推理等级滑块、上下文圆环和额度悬停卡片；离开末尾时的“滚动到底部”；左侧提问导航条 |
-| `desktop/internal/workbench/agents_tab.go`、`agents_title.go` | 同一个会话在侧栏和编辑区标签页之间双向移动（↗ 移到标签页，↙ 移回侧栏）；会话标题用 Agent 给的标题，没有时取首个提示的第一行 |
-| `desktop/internal/workbench/agents_history.go`、`agents_history_view.go` | 历史页：搜索、按 Agent 筛选、紧凑视图、按项目目录分组，数据来自 `agentSessions.list` |
-| `desktop/internal/workbench/agents_record.go` | 历史页打开一条已记录的会话：用 `agentSessions.read` 按整行分页读取，从头或从搜索命中处开始；文件变了或单行过长时说明原因 |
-| `desktop/internal/workbench/agents_install.go`、`command_installers.go` | CLI 找不到时提示，并打开插件管理里该插件的 `commandInstallers`；受管安装目录参与 CLI 解析。宿主不自己安装 |
-| `desktop/internal/workbench/agents_records_sync.go` | 配置完成后和窗口重新激活时（最多每分钟一次）在后台同步已同意 Agent 的会话记录，`lithe/host/agents/usage` 读到的是最近一次同步 |
+| `desktop/internal/agentchat/agents.go`、`agents_view.go` | 右侧 Agent 工具窗口：对话与历史两个页签、多会话、权限请求、计划、终端打开、CLI 更新确认；远程工作区不显示，安全模式先请求信任 |
+| `desktop/internal/agentchat/agents_chat_view.go`、`agents_markdown.go` | 对话页：用户提示是右侧气泡；回复用原生 Markdown 视图排版（不用网页）；工具调用一行一条、连续的合成一组可折叠，结束的轮次折成“工作了 N”，最后列出改动文件；提示卡片里的模型菜单与推理等级滑块、上下文圆环和额度悬停卡片；离开末尾时的“滚动到底部”；左侧提问导航条 |
+| `desktop/internal/agentchat/agents_tab.go`、`agents_title.go` | 同一个会话在侧栏和编辑区标签页之间双向移动（↗ 移到标签页，↙ 移回侧栏）；会话标题用 Agent 给的标题，没有时取首个提示的第一行 |
+| `desktop/internal/agentchat/agents_history.go`、`agents_history_view.go` | 历史页：搜索、按 Agent 筛选、紧凑视图、按项目目录分组，数据来自 `agentSessions.list` |
+| `desktop/internal/agentchat/agents_record.go` | 历史页打开一条已记录的会话：用 `agentSessions.read` 按整行分页读取，从头或从搜索命中处开始；文件变了或单行过长时说明原因 |
+| `desktop/internal/agentchat/agents_install.go`、`desktop/internal/workbench/command_installers.go` | CLI 找不到时提示，并打开插件管理里该插件的 `commandInstallers`；受管安装目录参与 CLI 解析。宿主不自己安装 |
+| `desktop/internal/agentchat/agents_records_sync.go` | 配置完成后和窗口重新激活时（最多每分钟一次）在后台同步已同意 Agent 的会话记录，`lithe/host/agents/usage` 读到的是最近一次同步 |
 | `desktop/internal/workbench/ide_api_sessions.go` | IDE 连接的两个只读工具 `lithe_sessions_search`、`lithe_sessions_read`：IDE 连接开着、单独的会话搜索开关开着、Agent 已同意才列出；结果有上限，日志只记工具名、条数和耗时 |
 | `desktop/internal/workbench/settings_agents.go`、`desktop/internal/settingswindow/agents_*.go` | 设置 › AI › Agent：逐个插件同意读取本机会话记录，撤销同意时清掉已缓存的记录；“允许 MCP 客户端搜索本地会话”开关 |
 
@@ -448,7 +448,8 @@ Core #223 最初给 `agents.prompt` 加了 `images`：桌面端把图片读成�
 
 - `docs/development/macos-plugin-api-plan.md`
 - `desktop/internal/agents/`
-- `shared/platform-feature-matrix/features/agent-native-sessions.json`
+- `module/agent-manager/README.md`
+- `module/agent-manager/protocol/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/plugin-model/src/capabilities.rs`
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/rust/crates/ide-host/src/lib.rs`

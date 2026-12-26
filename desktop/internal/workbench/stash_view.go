@@ -67,10 +67,20 @@ func (a *App) drawStashToolbar(p *project) {
 		}
 		folders := !s.tree.hasFolders()
 		if a.gitIconButton(i18n.Shared(lang, "outline.expandAll"), icons.ChevronsUpDown, false, folders) {
-			ui.After(func() { s.tree.openFolders(true) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(true)
+			})
 		}
 		if a.gitIconButton(i18n.Shared(lang, "files.collapseAll"), icons.ChevronsDownUp, false, folders) {
-			ui.After(func() { s.tree.openFolders(false) })
+			ui.After(func() {
+				if a.project != p {
+					return
+				}
+				s.tree.openFolders(false)
+			})
 		}
 	})
 }
@@ -151,7 +161,7 @@ func (a *App) drawStashFiles(p *project) ui.Box {
 		case len(s.files) == 0:
 			a.gitEmpty(i18n.Shared(lang, "git.diff.noChangesInStash"))
 		default:
-			a.drawSavedFileList(&s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
+			a.drawSavedFileList(p, &s.tree, func(file savedPath) { a.openStashFile(p, file.path) })
 		}
 	})
 }
@@ -180,8 +190,8 @@ func (a *App) drawStashPushDialog(p *project) {
 	closed := ui.Modal(&open, title, spec, func() {
 		ui.Column().FillWidth().Gap(10).Children(func() {
 			label := i18n.Shared(lang, "git.stashMessage")
-			submitted = ui.TextField(&s.message, label, label).FillWidth().Submitted()
-			ui.Checkbox(&s.untracked, i18n.Shared(lang, "git.saved.untracked"))
+			submitted = ui.TextField(&s.message, label, label).FillWidth().Disabled(s.busy).Submitted()
+			ui.Checkbox(&s.untracked, i18n.Shared(lang, "git.saved.untracked")).Disabled(s.busy)
 		})
 	}, func() {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {

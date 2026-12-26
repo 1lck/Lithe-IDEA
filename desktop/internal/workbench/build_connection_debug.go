@@ -182,9 +182,27 @@ func (a *App) attachServiceDebugSession(p *project, op *buildOperation, debug co
 		a.stopOperation(p, op)
 		return
 	}
+	parent := p.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	endpoint, err := a.validateLoopbackDebugEndpoint(a.operationContext(parent), "build_debug_attach", debug.launch.Target.Host, debug.launch.Target.Port)
+	if err != nil {
+		// log-exempt: 用户取消：项目关闭后取消调试端点校验。
+		if !(parent.Err() != nil && errors.Is(err, context.Canceled)) {
+			var coreErr *core.Error
+			if errors.Is(err, errDebugLoopbackRequired) || (errors.As(err, &coreErr) && coreErr.Code == core.CodeInvalidRequest) {
+				a.notifyError(a.text.Debug.AttachInvalid)
+			} else {
+				a.notifyError(a.debugFailureText(err))
+			}
+		}
+		a.stopOperation(p, op)
+		return
+	}
 	a.beginDebug(p, debugStart{
 		adapter: p.debug.adapters[index], request: "attach", confirmed: true,
-		target: &core.DebugTargetFacts{Kind: "connection", Host: debug.launch.Target.Host, Port: debug.launch.Target.Port},
+		target: &core.DebugTargetFacts{Kind: "connection", Host: endpoint.Host, Port: endpoint.Port},
 		// Release calls stopRun off the window thread.
 		stopRun: func() {
 			a.post(func(a *App) { a.stopOperation(p, op) })

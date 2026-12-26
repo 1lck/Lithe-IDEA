@@ -37,8 +37,10 @@ type treeNode struct {
 	// chain above it makes less than depth (filetree_compact.go).
 	head  *treeNode
 	level int
-	// row is where the node is in the tree's rows, and -1 for a node that is no row.
-	row int
+	// row is relative to its block so a splice need not renumber every row below it.
+	width float32 // zero until the row's current label and indent have been measured
+	block *treeRowBlock
+	row   int
 }
 
 // fileTree is the state of the Project tool window's tree of the project folder. The zero
@@ -82,9 +84,12 @@ type fileTree struct {
 	// the tree last changed, and rowsDirty says it changed since (filetree_rows.go); view is the
 	// Tree that shows them, which declares only the ones in view and scrolls sideways when the
 	// widest row is wider than it, by view.RowWidth.
-	rows      []*treeNode
-	rowsDirty bool
-	view      ui.TreeState
+	rows        []*treeNode
+	rowsDirty   bool
+	dirtyRow    *treeNode // nil for a change that needs the whole tree
+	rowsStale   bool      // the last projection failed
+	chainExtras int       // additional paths represented by compact rows
+	view        ui.TreeState
 	// moduleRoots counts how many loaded build projects claim each relative path.
 	moduleRoots map[string]int
 	// area is where the tree was laid out in the last paint, read by its draw hook.
@@ -94,8 +99,6 @@ type fileTree struct {
 	focusNode *treeNode
 	// wake asks for a paint.
 	wake func()
-	// loaded is how many nodes the tree had when its rows were last laid out.
-	loaded int
 	// measureDirty says the rows or their weights changed since the width of the widest row
 	// was measured, and measureFont is the font size it was measured with.
 	measureDirty bool
@@ -227,7 +230,7 @@ func (p *project) replaceChildren(parent *treeNode, entries []core.WorkspaceNode
 	}
 	parent.children = children
 	if changed {
-		t.rowsDirty = true
+		t.invalidateRows(parent)
 	}
 }
 
@@ -332,7 +335,8 @@ func (a *App) pumpTreeListings(p *project) {
 						t.failed = i18n.Shared(a.language(), "desktop.project.rootUnavailable")
 						rootRead = true
 					} else if !n.listed {
-						n.expanded, t.rowsDirty = false, true
+						n.expanded = false
+						t.invalidateRows(n)
 						t.closeCompactHead(n)
 					}
 					continue
@@ -348,7 +352,8 @@ func (a *App) pumpTreeListings(p *project) {
 					if empty := len(n.children) == 0; !n.listed || n.empty != empty {
 						// The folder is listed for the first time, or shows a chevron it did
 						// not or the other way round.
-						n.listed, n.empty, t.rowsDirty = true, empty, true
+						n.listed, n.empty = true, empty
+						t.invalidateRows(n)
 					}
 					if n == t.root {
 						t.failed = ""
@@ -362,7 +367,8 @@ func (a *App) pumpTreeListings(p *project) {
 						rootRead = true
 					} else {
 						// log-exempt: 预期的缺失：Core 的列表里没有这个目录，它已被外部删除或隐藏。
-						n.expanded, t.rowsDirty = false, true
+						n.expanded = false
+						t.invalidateRows(n)
 						t.closeCompactHead(n)
 					}
 				}
@@ -406,7 +412,8 @@ func (t *fileTree) reopenChildren(n *treeNode, paths []string) []string {
 		if child.dir && t.reopen[child.path] {
 			delete(t.reopen, child.path)
 			if !child.expanded && !child.empty {
-				child.expanded, t.rowsDirty = true, true
+				child.expanded = true
+				t.invalidateRows(nil)
 				paths = append(paths, child.path)
 			}
 		}
@@ -422,12 +429,12 @@ func (a *App) toggleFolder(p *project, n *treeNode) {
 	}
 	if n.expanded {
 		n.expanded = false
-		p.tree.rowsDirty = true
+		p.tree.invalidateRows(n)
 		a.pruneTreeWatches(p)
 		return
 	}
 	n.expanded = true
-	p.tree.rowsDirty = true
+	p.tree.invalidateRows(n)
 	// The directory may have changed while collapsed and unobserved.
 	a.listTree(p, n.path)
 }

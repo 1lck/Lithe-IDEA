@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ const (
 	// otherwise the width of its title.
 	terminalChipMinWidth = 72
 	terminalChipMaxWidth = 168
+	// terminalChipPluginWidth is what a tab that also names its terminal plugin may take beyond
+	// that: the plugin comes last, so it is what a narrower tab would cut off.
+	terminalChipPluginWidth = 96
 	// terminalChipIcon is the size of the icon in a tab, and terminalChipGap the room
 	// between the icon, the title and the close button.
 	terminalChipIcon = 14
@@ -49,7 +53,16 @@ type terminal struct {
 	// shell is the program the terminal runs, as it was asked for: a path from the
 	// new-terminal menu or the Terminal setting, or empty for the user's login shell.
 	shell string
-	view  *termview.View
+	// dir is the working directory the terminal started in, used to resolve relative links.
+	dir      string
+	view     *termview.View
+	provider string
+	// explicit is the provider the user asked for when opening this terminal, until it has
+	// started once: no other one may take its place. using is the provider it last ran with,
+	// which a restart prefers over the user's default.
+	explicit, using *core.TerminalProviderPreference
+	declared        bool
+	area            gfx.Rect
 	// find is the terminal's Find bar (terminal_find.go).
 	find terminalFind
 	// refocusGrid returns focus to the grid on its first frame after Find closes.
@@ -68,11 +81,7 @@ type terminal struct {
 	// pastingImage is set while a picture pasted into the terminal is being saved
 	// (terminal_paste_image.go).
 	pastingImage bool
-	// input and draw are the Control's handlers and painter, made once with the terminal;
-	// hit is the identity the paint declared it with.
-	input ui.Handlers
-	draw  func(*ui.DrawContext)
-	hit   gfx.ID
+	hit          gfx.ID
 }
 
 // terminalSet is the terminals of a project and where each one is placed. The zero value is
@@ -279,7 +288,7 @@ func (a *App) closeTerminals(p *project) {
 	}
 	for _, t := range p.terms.list {
 		t.endHost()
-		a.awaitShellEnd(t.view.Close())
+		a.retireTerminal(t)
 		t.removeCommandScripts()
 		a.finishPluginTerminal(t, "closed", nil)
 	}
@@ -290,6 +299,11 @@ func (a *App) closeTerminals(p *project) {
 // beginTerminalFrame forgets what the last paint declared for the terminals, before the next
 // one declares it afresh. The gesture that drags a tab is not part of a paint and is kept.
 func (a *App) beginTerminalFrame() {
+	if p := a.project; p != nil {
+		for _, t := range p.terms.list {
+			t.declared = false
+		}
+	}
 	u := &a.term
 	u.tool = nil
 	u.groups = u.groups[:0]
@@ -301,6 +315,21 @@ func (a *App) beginTerminalFrame() {
 // endTerminalFrame settles what the paint declared: a Terminal tool window that was not shown
 // tries afresh the next time, and the strips of groups that are gone are dropped.
 func (a *App) endTerminalFrame() {
+	if p := a.project; p != nil {
+		var look termview.Look
+		lookReady := false
+		for _, t := range p.terms.list {
+			if !t.declared {
+				// Background programs can still request the current terminal colors.
+				// Keep their last measured font and grid until they are visible again.
+				if !lookReady {
+					look, lookReady = a.terminalLook(), true
+				}
+				t.view.SetLook(look)
+				_ = t.view.Hide()
+			}
+		}
+	}
 	u := &a.term
 	if !u.toolDrawn {
 		u.autoFailed = false
@@ -342,7 +371,6 @@ func (a *App) reduceEditorLayout(p *project, state core.EditorWorkbench, action 
 	}
 	set.bench = result.State
 	set.layout = adoptLayout(set.layout, result.Layout)
-	a.updatePullRequestVisibility(p)
 	return result, true
 }
 
@@ -365,7 +393,12 @@ func dockable(member string) bool {
 // The tool window's group is made if the state has none, so a project is never without
 // the group the tool window's tabs are listed in.
 func (a *App) newTerminal(p *project, shell string) *terminal {
-	options := terminalOptions{shell: shell, activate: true}
+	return a.openTerminalWith(p, shell, nil)
+}
+
+// openTerminalWith is newTerminal in provider; nil follows the user's default.
+func (a *App) openTerminalWith(p *project, shell string, provider *core.TerminalProviderPreference) *terminal {
+	options := terminalOptions{shell: shell, provider: provider, activate: true}
 	if p.standalone {
 		if d := a.selectedEditorDocument(); d != nil {
 			options.dir = filepath.Dir(d.path)
@@ -378,28 +411,41 @@ func (a *App) newTerminal(p *project, shell string) *terminal {
 // selection. A user's terminal leaves everything but shell unset.
 type terminalOptions struct {
 	shell string
+	// provider is the terminal provider to run in; nil follows the user's default.
+	provider *core.TerminalProviderPreference
 	// args is the program's argument list: nil runs the shell menu's way, an empty
 	// slice runs it with none.
-	args       []string
-	env, unset []string
-	dir        string
-	title      string
-	prefill    string
+	args           []string
+	rawCommandLine string
+	env, unset     []string
+	dir            string
+	title          string
+	prefill        string
 	// activate selects the new tab; a background plugin terminal leaves the
 	// selection where it was.
 	activate bool
-	plugin   *pluginTerminal
+	// localOnly refuses opening a local process inside a remote workspace.
+	localOnly bool
+	// runImmediate starts the command right away without falling back to the
+	// configured Terminal shell when shell is empty.
+	runImmediate bool
+	started      func(pid int, err error)
+	exited       func(status *int)
+	plugin       *pluginTerminal
 }
 
-// newTerminalWith is newTerminal with the options of a plugin terminal. A terminal of a remote
-// workspace runs the host's login shell on the host (remote_terminal.go); a plugin's terminal
-// would run on this computer, so a remote workspace refuses it.
+// newTerminalWith is newTerminal with the options of a plugin or managed terminal. A terminal
+// of a remote workspace runs the host's login shell on the host (remote_terminal.go); a
+// plugin's or localOnly terminal would run on this computer, so a remote workspace refuses it.
 func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 	if options.plugin != nil && a.refuseRemote(p, "open_terminal") {
 		return nil
 	}
+	if options.localOnly && p.remote != nil {
+		return nil
+	}
 	shell := options.shell
-	if shell == "" && options.plugin == nil {
+	if shell == "" && options.plugin == nil && !options.runImmediate {
 		shell = a.settings.TerminalShell
 	}
 	if p.remote != nil {
@@ -421,39 +467,76 @@ func (a *App) newTerminalWith(p *project, options terminalOptions) *terminal {
 		dir = p.root
 	}
 	config := termview.Config{
-		Dir:        dir,
-		Shell:      shell,
-		Args:       options.args,
-		Env:        append(a.terminalEnvironment(), options.env...),
-		Unset:      append(slices.Clone(inheritedColorVariables), options.unset...),
+		Dir:            dir,
+		Shell:          shell,
+		Args:           options.args,
+		RawCommandLine: options.rawCommandLine,
+		Env: func(program termview.Program) []string {
+			env := filterUnsetEnv(a.terminalEnvironment(program), options.unset, runtime.GOOS == "windows")
+			return append(env, options.env...)
+		},
+		// The version of the terminal Lithe was started from is not this one's.
+		Unset:      append(append(slices.Clone(inheritedColorVariables), "TERM_PROGRAM_VERSION"), options.unset...),
 		Scrollback: a.terminalScrollback(),
 		Prefill:    options.prefill,
 		Messages:   a.terminalMessages(),
 		Notify:     a.invalidator.Invalidate,
 		Failed:     a.terminalFailed,
-		OpenLink:   a.openTerminalLink,
 		Zoom:       a.zoomTerminalWheel,
+		Started:    options.started,
 	}
-	t := &terminal{id: id, number: set.freeNumber(), shell: shell, title: options.title, plugin: options.plugin}
+	t := &terminal{id: id, number: set.freeNumber(), shell: shell, dir: dir, title: options.title, plugin: options.plugin, explicit: options.provider}
+	a.configureTerminal(p, t, &config)
+	config.OpenLink = func(target string) { a.openTerminalLink(p, t, target, true) }
+	config.OpenTextLink = func(target string) { a.openTerminalLink(p, t, target, false) }
 	config.PasteImage = func() bool { return a.pasteTerminalImage(p, t) }
 	if options.plugin != nil {
 		config.Exited = func(status *int) { a.pluginTerminalExited(p, t, status) }
+	} else if options.exited != nil {
+		config.Exited = options.exited
 	}
 	if p.remote != nil {
 		t.host = p.remote.name
-		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir, config.Env)
+		t.closeHost = a.remoteTerminalConfig(p, t, &config, dir)
 	}
 	t.view = termview.New(config)
-	// A terminal can start before its first paint (Start below), and the switches decide how
-	// its shell starts.
-	t.view.SetOptions(a.terminalOptions())
-	a.terminalInput(t)
+	// A terminal can start before its first paint (Start below). The switches decide how its
+	// shell starts, and a program may ask for the colors before the tab is on show.
+	a.styleTerminal(t.view)
 	set.list = append(set.list, t)
-	if options.plugin != nil {
-		// A plugin asked for this program; it runs even while the tab is not on show.
+	if options.plugin != nil || options.runImmediate {
+		// A plugin or debug adapter asked for this program; it runs even while the tab is not on show.
 		t.view.Start()
 	}
 	return t
+}
+
+// filterUnsetEnv drops entries whose variable name appears in unset so overrides
+// removing inherited values also clear base entries added by terminalEnvironment.
+func filterUnsetEnv(base, unset []string, caseInsensitive bool) []string {
+	if len(unset) == 0 || len(base) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base))
+	for _, entry := range base {
+		name, _, _ := strings.Cut(entry, "=")
+		drop := false
+		for _, target := range unset {
+			if caseInsensitive {
+				if strings.EqualFold(name, target) {
+					drop = true
+					break
+				}
+			} else if name == target {
+				drop = true
+				break
+			}
+		}
+		if !drop {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // awaitShellEnd counts the end of a closed terminal's shell as background work, so that
@@ -488,7 +571,7 @@ func (a *App) closeTerminal(p *project, id int) {
 		return
 	}
 	t.endHost()
-	a.awaitShellEnd(t.view.Close())
+	a.retireTerminal(t)
 	t.removeCommandScripts()
 	a.finishPluginTerminal(t, "closed", nil)
 	set.list = slices.DeleteFunc(set.list, func(x *terminal) bool { return x.id == id })
@@ -560,14 +643,12 @@ func (a *App) dropTab(member string, target dropTarget) {
 		a.selectViewer(p, id)
 	} else if member == lspLogMember {
 		a.selectLSPLog(p)
-	} else if id, ok := memberAgent(member); ok {
-		a.selectAgentTab(p, id)
-	} else if id, ok := memberPullRequest(member); ok {
-		a.selectPullRequestEditorTab(p, id)
+	} else if id, ok := memberPluginView(member); ok {
+		a.selectPluginViewTab(p, id)
 	}
 }
 
-// terminalTitle is the name on a terminal's tab: the plugin's title, or "Local (n)".
+// terminalTitle is the name of a terminal: the plugin's title, or "Local (n)".
 func (a *App) terminalTitle(t *terminal) string {
 	if t.title != "" {
 		return t.title

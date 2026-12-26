@@ -5,7 +5,7 @@
   "capability": "全局调整编辑器字体、行间距、行号、空白、光标和彩虹配色",
   "owner": "Editor / Settings",
   "verification": "在设置中修改字体、行号、空白字符、光标样式和彩虹配色，检查多个项目、分栏及源码预览即时更新；重启并从另一窗口保存无关设置，确认选择保留。",
-  "notes": "已有彩虹括号、变量和参考线配色编辑；未发现独立的完整语法高亮配色方案选择入口。",
+  "notes": "编辑器设置可查看语法角色的生效颜色和来源并覆盖，外观页按明暗槽位选择主题。彩虹括号、变量和参考线保留独立偏好。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",

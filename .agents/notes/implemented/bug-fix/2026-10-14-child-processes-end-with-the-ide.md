@@ -20,7 +20,7 @@ Lithe 启动的运行、服务、预启动任务、测试、构建和插件进�
 ### 正确做法
 
 1. **所属模块停自己的全部会话。** 停止执行模块时，要同时停止当前运行、全部服务会话和测试；服务运行期间，执行模块不能被判定为空闲。
-2. **退出前有一道不依赖所有者的兜底。** 进程在 Viva 的进程账本（`desktop/internal/processledger/processledger.go`）里登记，记录 PID、启动时间和命令名；只结束账本里自己写入的、身份仍匹配的进程，不按名字搜索进程。兜底必须有界：先请求停止，等待宽限期，仍存活的再强制结束，不能无限等待。
+2. **退出前有一道不依赖所有者的兜底。** 进程在 Viva 的进程账本（`desktop/internal/processledger/processledger.go`）里登记，记录子进程的 PID、启动时间和命令名，同时记录登记该子进程的宿主实例身份（`ownerPid`、`ownerStarted`、`ownerCommand`），并用 `filelock` 串行化多窗口对账本文件的读写与结算；只结束账本里自己写入的、子进程身份仍匹配且所属宿主实例已不再存活（或旧版未写属主的记录）的进程，不按名字搜索进程，也不误杀或询问仍在运行的兄弟窗口拥有的终端与进程（#3187）。兜底必须有界：先请求停止，等待宽限期，仍存活的再强制结束，不能无限等待。
 3. **询问规则由 Core 决定。** Core 的 `processLifecycle.resolve` 对运行服务在 `quit`、`closeWorkspace`、`closeTerminalTab` 场景返回 `confirmStop`（设置为询问）或 `terminate`（设置为直接停止）。规则失败时按“询问”处理。宿主只负责列出当前有什么、判断终端是否忙碌，不自行决定要不要问（`desktop/internal/core/process_lifecycle.go`）。
 4. **Windows 按进程树归属停止。** 构建进程用 Job Object 管理（`desktop/internal/buildprocess/process_windows.go`），停止时结束整组进程，而不是只按父 PID 链查找后代（`taskkill /T` 在中间进程先退出后会漏掉后代）。Job 的 kill-on-close 语义保证 Lithe 崩溃时内核也会结束整组。
 5. **一个退出入口。** 退出、关闭窗口和关闭项目都走同一套确认流程（`desktop/internal/workbench/process_exit.go`），未保存文件确认在前，运行服务询问在后；更新安装前也要先停止运行服务。
@@ -73,8 +73,9 @@ Viva 客户端（`desktop/internal/workbench/process_exit.go`）把关闭时要�
 - `desktop/internal/localshell/shell_unix_test.go` 的 `TestShellIsBusyWhileAForegroundCommandRuns`（提示符空闲、`sleep` 忙、Ctrl+C 后空闲、结束后不忙）与 `desktop/internal/localshell/shell_windows_test.go` 的对应用例。
 - `desktop/internal/workbench/process_exit_test.go` 用 Core 规则验证关闭忙碌标签页先问、取消保留、确认关闭，空闲终端直接关闭，以及关闭项目时只列出忙碌终端。
 - `desktop/internal/core/plugin_session_test.go` 覆盖插件会话的启动与停止路径。
-- `desktop/internal/processledger/processledger_unix_test.go` 覆盖账本的身份匹配与只结束自己记录的进程。
-- `desktop/internal/processledger/processledger_windows_test.go` 在 PATH 最前面放记录调用的 `ps.bat`、`kill.bat`，覆盖 Windows 上登记创建时间和路径、取消登记、启动清扫立即结束残留、保留时只删记录、创建时间不符（PID 被复用）时不结束、已退出但句柄未关的进程不算残留，并断言账本从未调用这两个程序。
+- `desktop/internal/processledger/processledger_unix_test.go` 覆盖账本的身份匹配、只结束自己记录的进程、同机多窗口活属主过滤、属主 PID 复用回落与旧版无属主记录兼容。
+- `desktop/internal/workbench/startup_sweep_unix_test.go` 覆盖跨进程活窗口兄弟进程不被清扫也不弹窗、仅清扫已崩溃窗口及旧版无属主遗留并保留活窗口台账记录。
+- `desktop/internal/processledger/processledger_windows_test.go` 在 PATH 最前面放记录调用的 `ps.bat`、`kill.bat`，覆盖 Windows 上登记创建时间和路径、活属主跳过检查、取消登记、启动清扫立即结束残留、保留时只删记录、创建时间不符（PID 被复用）时不结束、已退出但句柄未关的进程不算残留，并断言账本从未调用这两个程序。
 - `desktop/internal/localshell/shell_windows_test.go` 的 `TestConPTYShellIsRecordedWhileItRuns` 覆盖 ConPTY 终端的 shell 运行期间在账本中、退出后记录被删除。
 - Core 的 `rust/fixtures/process-lifecycle/`（[链接](https://github.com/Lithe-IDEA/Lithe-core-rust/tree/main/rust/fixtures/process-lifecycle/)）：运行服务在退出、关闭项目、直接停止设置和崩溃恢复下的动作。
 - 实际应用（2026-10-14，macOS）：运行 Spring Boot 配置，Java 进程监听 8080 后从菜单退出 Lithe，1 秒内 Lithe、语言服务器和 Spring Boot 进程全部消失，端口释放。
@@ -84,6 +85,8 @@ Viva 客户端（`desktop/internal/workbench/process_exit.go`）把关闭时要�
 - `desktop/internal/core/plugin_session.go`
 - `desktop/internal/core/plugin_session_test.go`
 - `desktop/internal/workbench/process_exit.go`
+- `desktop/internal/workbench/startup_sweep.go`
+- `desktop/internal/workbench/startup_sweep_unix_test.go`
 - `desktop/internal/processledger/processledger.go`
 - `desktop/internal/processledger/processledger_unix.go`
 - `desktop/internal/processledger/processledger_windows.go`

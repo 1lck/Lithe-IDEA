@@ -396,7 +396,9 @@ func (a *App) debugWatchEditField(p *project) {
 	case canvas.Focused() == id:
 		w.editFocused = true
 	case w.editFocused:
-		ui.After(func() { a.commitDebugWatchEdit(p) })
+		// Focus loss via Tab repaints outside the click/pointer pass where ui.After is dropped.
+		a.commitDebugWatchEdit(p)
+		canvas.RequestFrame()
 	}
 	label := i18n.Shared(a.language(), "native.editWatch")
 	field := ui.TextField(&w.edit, label, a.text.Debug.WatchPlaceholder, ui.WithID(id)).FillWidth()

@@ -46,8 +46,16 @@ type ToolchainConflict struct {
 	PluginIDs []string `json:"pluginIDs"`
 }
 
+// ToolchainIdentity describes the manifest at the same index in the registry request.
+type ToolchainIdentity struct {
+	PluginIdentity
+	HasManagedRuntimes bool `json:"hasManagedRuntimes"`
+}
+
 // ToolchainRegistry is Core's validated view of the enabled plugin definitions.
 type ToolchainRegistry struct {
+	Identities []ToolchainIdentity `json:"identities"`
+
 	Definitions []ToolchainDefinitionEntry `json:"definitions"`
 	Providers   []ToolchainProviderEntry   `json:"providers"`
 	Conflicts   []ToolchainConflict        `json:"conflicts"`
@@ -442,6 +450,9 @@ func (c *Client) ToolchainRegistryOf(ctx context.Context, manifests []json.RawMe
 	if result.Registry == nil {
 		return ToolchainRegistry{}, newParseError(command, "toolchains.registry returned no registry", "")
 	}
+	if len(result.Registry.Identities) != len(manifests) {
+		return ToolchainRegistry{}, newParseError(command, "plugin identity count does not match the request", "")
+	}
 	return *result.Registry, nil
 }
 
@@ -480,6 +491,30 @@ func (c *Client) ToolchainCandidatesOf(ctx context.Context, request ToolchainCan
 		return ToolchainCandidates{}, newParseError(command, "toolchains.candidates returned no candidates", "")
 	}
 	return *result.Candidates, nil
+}
+
+// ToolchainExecutableLayoutHome asks Core which installation root an executable path belongs to
+// under a tool definition's declared executable layouts. Core returns slash-separated paths and
+// reads no files. ok is false when no declared layout places the
+// executable inside an installation.
+func (c *Client) ToolchainExecutableLayoutHome(ctx context.Context, executable string, layouts []ToolchainExecutableLayout, platform string, caseSensitive bool) (home string, ok bool, err error) {
+	const command = "toolchains.executableLayoutHome"
+	var result struct {
+		Home *string `json:"home"`
+	}
+	payload := struct {
+		Executable    string                      `json:"executable"`
+		Layouts       []ToolchainExecutableLayout `json:"layouts"`
+		Platform      string                      `json:"platform"`
+		CaseSensitive bool                        `json:"caseSensitive"`
+	}{executable, nonNil(layouts), platform, caseSensitive}
+	if err := c.Execute(ctx, command, payload, &result); err != nil {
+		return "", false, err
+	}
+	if result.Home == nil {
+		return "", false, nil
+	}
+	return *result.Home, true, nil
 }
 
 // ResolveToolchain selects one installation through the fixed four layers.

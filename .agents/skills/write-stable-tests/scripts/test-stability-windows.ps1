@@ -16,10 +16,15 @@ param(
     [ValidateRange(1, 7200)]
     [int]$SuiteTimeoutSeconds = 1200,
     [string]$GoTestPattern = ".",
-    [string[]]$GoPackages = @("./...")
+    [string[]]$GoPackages = @()
 )
 
 $ErrorActionPreference = "Stop"
+$packageError = "Specify -GoPackages ./internal/workbench or an array of Go packages."
+if (-not $GoPackages) { throw $packageError }
+foreach ($package in $GoPackages) {
+    if ([string]::IsNullOrWhiteSpace($package) -or $package -match '^-') { throw $packageError }
+}
 if ($WarnSeconds -ge $MaxSeconds) { throw "WarnSeconds must be lower than MaxSeconds." }
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../../../.."))

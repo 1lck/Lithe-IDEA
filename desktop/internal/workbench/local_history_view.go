@@ -46,7 +46,7 @@ func (a *App) drawLocalHistory(p *project) {
 	if h.directory {
 		width = localHistoryDirectoryWidth
 	}
-	spec := ui.ModalSpec{Width: width, Height: localHistoryHeight, Description: description}
+	spec := ui.ModalSpec{Width: width, Height: localHistoryHeight, Description: description, NoClose: h.busy}
 	closed := ui.Modal(&open, title, spec, func() {
 		ui.Part("local-history")
 		ui.Column().Fill().Gap(8).Children(func() {
@@ -78,7 +78,7 @@ func (a *App) drawLocalHistory(p *project) {
 				ui.Text(entry.RelativePath).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 			}
 			ui.Spacer()
-			if ui.Button(t.Close).Outline().Clicked() {
+			if ui.Button(t.Close).Outline().Disabled(h.busy).Clicked() {
 				ui.After(func() { a.closeLocalHistory(p) })
 			}
 			ready := !h.busy && selected && h.ready && h.textID == entry.ID
@@ -92,14 +92,14 @@ func (a *App) drawLocalHistory(p *project) {
 			ui.After(func() { a.deleteLocalHistory(p) })
 		}
 		ui.Spacer()
-		if ui.Button(t.Close).Outline().Clicked() {
+		if ui.Button(t.Close).Outline().Disabled(h.busy).Clicked() {
 			ui.After(func() { a.closeLocalHistory(p) })
 		}
 		if ui.Button(t.Restore).Primary().Icon(icons.RotateCcw).Disabled(!ready || !h.ready).Clicked() {
 			ui.After(func() { a.restoreLocalHistory(p) })
 		}
 	})
-	if closed || !open {
+	if (closed || !open) && !h.busy {
 		ui.After(func() { a.closeLocalHistory(p) })
 	}
 }
@@ -113,13 +113,13 @@ func (a *App) drawDirectoryLocalHistoryBody(p *project) {
 	ui.Part("filter")
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).Children(func() {
 		ui.Key("filter-all")
-		allBtn := ui.Button(t.FilterAll).Small()
+		allBtn := ui.Button(t.FilterAll).Small().Disabled(h.busy)
 		if h.deletedOnly {
 			allBtn = allBtn.Outline()
 		} else {
 			allBtn = allBtn.Primary()
 		}
-		if allBtn.Clicked() {
+		if !h.busy && allBtn.Clicked() {
 			ui.After(func() { a.setLocalHistoryDeletedOnly(p, false) })
 		}
 		deletedLabel := t.FilterDeleted
@@ -127,13 +127,13 @@ func (a *App) drawDirectoryLocalHistoryBody(p *project) {
 			deletedLabel = t.FilterDeletedCount(len(h.deletedPaths))
 		}
 		ui.Key("filter-deleted")
-		delBtn := ui.Button(deletedLabel).Small()
+		delBtn := ui.Button(deletedLabel).Small().Disabled(h.busy)
 		if !h.deletedOnly {
 			delBtn = delBtn.Outline()
 		} else {
 			delBtn = delBtn.Primary()
 		}
-		if delBtn.Clicked() {
+		if !h.busy && delBtn.Clicked() {
 			ui.After(func() { a.setLocalHistoryDeletedOnly(p, true) })
 		}
 		ui.Spacer()
@@ -186,9 +186,11 @@ func (a *App) localHistoryEventsColumn(p *project) {
 		ui.Part("events")
 		ui.List(&h.eventList, len(events), func(row ui.ListRow) {
 			ev := events[row.Index]
-			element := row.Element.FillWidth().PadX(12).PadY(7).Hover(ui.Look{}.Background(a.colors.Hover))
+			element := row.Element.FillWidth().PadX(12).PadY(7)
 			if row.Index == h.selectedEvent {
 				element = element.Background(a.colors.Selection)
+			} else if !h.busy {
+				element = element.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			element.Children(func() {
 				ui.Column().FillWidth().Gap(3).Children(func() {
@@ -211,17 +213,14 @@ func (a *App) localHistoryEventsColumn(p *project) {
 					})
 				})
 			})
-			if row.Element.Clicked() {
+			if !h.busy && row.Element.Clicked() {
 				pick = row.Index
 			}
-		}).Scrollbars().Label(t.EventsHeading).FillWidth().Grow(1).MinHeight(0)
+		}).Scrollbars().Label(t.EventsHeading).FillWidth().Grow(1).MinHeight(0).Disabled(h.busy)
 	})
-	if h.eventList.Changed() && h.eventList.Selected() >= 0 {
-		pick = h.eventList.Selected()
-	}
-	if pick >= 0 && pick != h.selectedEvent {
-		ui.After(func() { a.selectLocalHistoryEvent(p, pick) })
-	}
+	finishLocalHistoryPick(&h.eventList, h.selectedEvent, pick, h.busy, func(index int) {
+		a.selectLocalHistoryEvent(p, index)
+	})
 }
 
 // localHistoryFilesColumn declares the middle column of directory Local History: the files of
@@ -254,9 +253,11 @@ func (a *App) localHistoryFilesColumn(p *project) {
 		ui.Part("files")
 		ui.List(&h.fileList, len(entries), func(row ui.ListRow) {
 			entry := entries[row.Index]
-			element := row.Element.FillWidth().PadX(12).PadY(7).Hover(ui.Look{}.Background(a.colors.Hover))
+			element := row.Element.FillWidth().PadX(12).PadY(7)
 			if row.Index == h.selectedFile {
 				element = element.Background(a.colors.Selection)
+			} else if !h.busy {
+				element = element.Hover(ui.Look{}.Background(a.colors.Hover))
 			}
 			element.Children(func() {
 				ui.Column().FillWidth().Gap(2).Children(func() {
@@ -273,17 +274,14 @@ func (a *App) localHistoryFilesColumn(p *project) {
 					}
 				})
 			})
-			if row.Element.Clicked() {
+			if !h.busy && row.Element.Clicked() {
 				pick = row.Index
 			}
-		}).Scrollbars().Label(t.FilesHeading).FillWidth().Grow(1).MinHeight(0)
+		}).Scrollbars().Label(t.FilesHeading).FillWidth().Grow(1).MinHeight(0).Disabled(h.busy)
 	})
-	if h.fileList.Changed() && h.fileList.Selected() >= 0 {
-		pick = h.fileList.Selected()
-	}
-	if pick >= 0 && pick != h.selectedFile {
-		ui.After(func() { a.selectLocalHistoryFile(p, pick) })
-	}
+	finishLocalHistoryPick(&h.fileList, h.selectedFile, pick, h.busy, func(index int) {
+		a.selectLocalHistoryFile(p, index)
+	})
 }
 
 // localHistorySidebar declares the left column: the snapshot list over the label of the
@@ -298,7 +296,7 @@ func (a *App) localHistorySidebar(p *project) {
 		ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(6).Pad(8).Children(func() {
 			ui.Icon(icons.Tag).Size(14, 14).Color(a.colors.Subtle).Shrink(0)
 			ui.Key("label")
-			ui.TextField(&h.label, t.Rename, t.LabelPlaceholder).Grow(1).MinWidth(0)
+			ui.TextField(&h.label, t.Rename, t.LabelPlaceholder).Grow(1).MinWidth(0).Disabled(h.busy || h.selected < 0)
 			ui.Key("rename")
 			if ui.Button(t.Rename).Small().Outline().Disabled(h.busy || h.selected < 0).Clicked() {
 				ui.After(func() { a.renameLocalHistory(p) })
@@ -322,9 +320,11 @@ func (a *App) localHistoryList(p *project) {
 	ui.Part("entries")
 	ui.List(&h.list, len(entries), func(row ui.ListRow) {
 		entry := entries[row.Index]
-		element := row.Element.FillWidth().PadX(12).PadY(7).Hover(ui.Look{}.Background(a.colors.Hover))
+		element := row.Element.FillWidth().PadX(12).PadY(7)
 		if row.Index == h.selected {
 			element = element.Background(a.colors.Selection)
+		} else if !h.busy {
+			element = element.Hover(ui.Look{}.Background(a.colors.Hover))
 		}
 		element.Children(func() {
 			ui.Column().FillWidth().Gap(3).Children(func() {
@@ -346,15 +346,29 @@ func (a *App) localHistoryList(p *project) {
 				})
 			})
 		})
-		if row.Element.Clicked() {
+		if !h.busy && row.Element.Clicked() {
 			pick = row.Index
 		}
-	}).Scrollbars().Label(t.Title).FillWidth().Grow(1).MinHeight(0)
-	if h.list.Changed() && h.list.Selected() >= 0 {
-		pick = h.list.Selected()
+	}).Scrollbars().Label(t.Title).FillWidth().Grow(1).MinHeight(0).Disabled(h.busy)
+	finishLocalHistoryPick(&h.list, h.selected, pick, h.busy, func(index int) {
+		a.selectLocalHistory(p, index)
+	})
+}
+
+// finishLocalHistoryPick ignores clicks and keyboard list navigation while an operation is running,
+// keeping the widget selection synchronized with the model's locked selection.
+func finishLocalHistoryPick(list *ui.ListState, selected, pick int, busy bool, onPick func(int)) {
+	if busy {
+		if selected >= 0 && selected != list.Selected() {
+			list.Select(selected)
+		}
+		return
 	}
-	if pick >= 0 && pick != h.selected {
-		ui.After(func() { a.selectLocalHistory(p, pick) })
+	if list.Changed() && list.Selected() >= 0 {
+		pick = list.Selected()
+	}
+	if pick >= 0 && pick != selected {
+		ui.After(func() { onPick(pick) })
 	}
 }
 

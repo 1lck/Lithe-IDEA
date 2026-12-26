@@ -65,13 +65,9 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 	if _, ok := a.kernel.(pushUpdateKernel); !ok {
 		return
 	}
-	if p.log.sync.busy {
-		a.reportPushUpdateFailure(push, i18n.Shared(a.language(), "desktop.pushUpdate.syncBusy"))
-		return
-	}
 	auto := a.settings.AutoUpdateRejectedPush
 	lang := a.language()
-	a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(lang, push.branch), nil,
+	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(lang, push.branch), nil,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			updater, ok := kernel.(pushUpdateKernel)
 			if !ok {
@@ -92,29 +88,41 @@ func (a *App) updateRejectedPush(p *project, push rejectedPush) {
 			case plan.Ask:
 				return func(a *App) {
 					s := &p.log.sync
-					s.dialog, s.pushUpdate.push, s.pushUpdate.plan = syncDialogPushRejected, push, plan
+					s.ask(func() {
+						s.dialog, s.pushUpdate.push, s.pushUpdate.plan = syncDialogPushRejected, push, plan
+					})
 				}, nil
 			}
 			return pushUpdateWork(ctx, p, updater, push, plan.DefaultStrategy, false)
 		})
-	p.log.sync.done = pushUpdateFailed(push)
+	a.followPushUpdate(run, push)
+}
+
+// followPushUpdate reports the outcome of run, the update of push, to the Push dialog; a nil run
+// is an update of the same branch that was already running, so this push was not sent.
+func (a *App) followPushUpdate(run *syncRun, push rejectedPush) {
+	if run == nil {
+		a.reportPushUpdateFailure(push, i18n.Shared(a.language(), "desktop.pushUpdate.syncBusy"))
+		return
+	}
+	run.done = pushUpdateFailed(push)
 }
 
 // confirmPushUpdate updates and pushes the branch of the confirm dialog with strategy. Local
 // changes Git stashes around the update are also kept in local history first.
 func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 	s := &p.log.sync
-	if s.busy {
+	if s.dialog != syncDialogPushRejected || a.pushUpdating(p, s.pushUpdate.push) {
 		return
 	}
 	push, autoStash := s.pushUpdate.push, s.pushUpdate.plan.AutoStash
-	s.dialog = syncDialogNone
+	s.closeDialog()
 	a.performed("git.pushUpdate", surfaceButton)
 	var snapshot historySnapshot
 	if autoStash {
 		snapshot = a.prepareHistorySnapshot(p)
 	}
-	a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
+	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
 		func(ctx context.Context, kernel Kernel, root string) (func(*App), error) {
 			updater, ok := kernel.(pushUpdateKernel)
 			if !ok {
@@ -125,7 +133,7 @@ func (a *App) confirmPushUpdate(p *project, strategy core.GitPullStrategy) {
 			}
 			return pushUpdateWork(ctx, p, updater, push, strategy, autoStash)
 		})
-	s.done = pushUpdateFailed(push)
+	a.followPushUpdate(run, push)
 }
 
 // pushUpdateWork updates and pushes the branch of push and says what the window does next: report
@@ -220,20 +228,16 @@ func (p *project) waitingPushAt(root string) *waitingPush {
 // unless the remote moved again.
 func (a *App) resumeWaitingPush(p *project, waiting *waitingPush) {
 	p.log.sync.pushUpdate.waiting = nil
-	if p.log.sync.busy {
-		a.reportPushUpdateFailure(waiting.push, i18n.Shared(a.language(), "desktop.pushUpdate.syncBusy"))
-		return
-	}
 	updater, ok := a.kernel.(pushUpdateKernel)
 	if !ok {
 		return
 	}
 	push := waiting.push
-	a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
+	run := a.runSyncAt(p, push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch), nil,
 		func(ctx context.Context, _ Kernel, _ string) (func(*App), error) {
 			return pushUpdateWork(ctx, p, updater, push, waiting.strategy, false)
 		})
-	p.log.sync.done = pushUpdateFailed(push)
+	a.followPushUpdate(run, push)
 }
 
 // setAutoUpdateRejectedPush stores the Git switch that updates a rejected push without asking.
@@ -243,6 +247,11 @@ func (a *App) setAutoUpdateRejectedPush(auto bool) {
 	}
 	a.settings.AutoUpdateRejectedPush = auto
 	a.saveSettings()
+}
+
+// pushUpdating reports whether the update of push already runs.
+func (a *App) pushUpdating(p *project, push rejectedPush) bool {
+	return p.log.sync.find(push.root, "git_push_update", pushUpdateLabel(a.language(), push.branch)) != nil
 }
 
 // pushUpdateLabel is the status line of an update before a push of branch.

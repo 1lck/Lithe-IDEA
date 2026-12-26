@@ -30,6 +30,7 @@ const (
 // selection, the colored text, the caret, the minimap and the scrollbars. It also declares the
 // view's hits, so the view takes the pointer and the keyboard where it was painted.
 func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
+	v.wheelCanvas = canvas
 	v.clock = canvas.Now()
 	v.whitespaceColor = look.Subtle
 	font := v.font
@@ -88,11 +89,15 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		v.prepareDocBlocks(canvas, cols, wasPainted, wasLineH, wasAreaY, wasTextLeft, wasScrollX)
 	}
 	v.revealHiddenCaret()
+	if v.reveal || v.decor.center != 0 {
+		v.wheel = wheelMotion{}
+	}
 	if v.reveal {
 		v.revealCaret()
 		v.reveal = false
 	}
 	v.applyCenter()
+	v.advanceWheel(canvas)
 	v.clampScroll()
 	v.settleRows(canvas)
 	v.clampScroll()
@@ -206,7 +211,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if len(v.extra) > 0 {
 			v.extraCells = v.extraSelectionCells(l, v.extraCells)
 		}
-		v.tokens = v.hl.Line(v.tokens[:0], line)
+		v.tokens = v.hl.LineForTheme(v.tokens[:0], line, v.theme)
 		v.decor.colorLine = nil
 		if len(v.decor.colors) > 0 {
 			v.decor.colorLine, v.decor.colorBase = v.lineColors(l.start, l.start+l.size), l.start
@@ -343,7 +348,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 	v.paintLineIcons(canvas, area, look, firstLine, lastLine)
 	v.paintDocGutterIcons(canvas, area, look, firstLine, lastLine)
 	v.paintFoldArrows(canvas, area, look, firstLine, lastLine)
-	style := gfx.TextStyle{Size: font.Size, Color: look.Subtle, Mono: true, MonoFace: font.Face}
+	style := gfx.TextStyle{Size: font.Size, Weight: font.Weight, Color: look.Subtle, Mono: true, MonoFace: font.Face}
 	right := area.X + numbersEnd - gutterPad
 	// A line with a breakpoint shows the breakpoint in place of its number. The numbers go down
 	// the lines, so the breakpoints are walked once from the first in view.
@@ -381,7 +386,7 @@ func (v *View) Paint(canvas *gfx.Canvas, area gfx.Rect, look Look) {
 		if number.line == caretLine {
 			style.Color = look.Foreground
 		}
-		run := [1]gfx.TextRun{{Bytes: int32(n), Cells: int32(n), Color: style.Color}}
+		run := [1]gfx.TextRun{{Bytes: int32(n), Cells: int32(n), Color: style.Color, Weight: style.Weight}}
 		rect := gfx.Rect{X: right - float32(n)*cellW, Y: number.y + (v.lineH-cellH)/2, Width: float32(n)*cellW + 1, Height: cellH}
 		canvas.LabelRuns(label, rect, style, cellW, run[:])
 	}
@@ -544,13 +549,18 @@ type gutterNumber struct {
 	y    float32
 }
 
-// applyLook rebuilds the syntax theme when the light or dark look or the plain text color
-// changed.
+// applyLook follows the immutable publication even if the mode and plain
+// text did not change. The native bootstrap is used until discovery finishes.
 func (v *View) applyLook(look Look) {
-	if v.theme != nil && v.themeDark == look.Dark && v.themeFG == look.Foreground {
+	if v.theme != nil && v.publishedTheme == look.Syntax && v.themeDark == look.Dark && v.themeFG == look.Foreground {
 		return
 	}
 	v.themeDark, v.themeFG = look.Dark, look.Foreground
+	v.publishedTheme = look.Syntax
+	if look.Syntax != nil {
+		v.theme = look.Syntax
+		return
+	}
 	v.theme = syntax.BuildTheme(syntax.ThemeOptions{Dark: look.Dark, Scheme: syntax.SchemeLithe, Foreground: hexColor(look.Foreground)}, syntax.DefaultPalette())
 }
 
@@ -614,7 +624,7 @@ func (v *View) paintRow(canvas *gfx.Canvas, text string, base int, row wrapRow, 
 	limit := v.labelCells()
 	v.runs = v.runs[:0]
 	defaultStyle := v.theme.Default()
-	textStyle := gfx.TextStyle{Size: v.font.Size, Color: uiColor(defaultStyle.Foreground), Mono: true, MonoFace: v.font.Face}
+	textStyle := gfx.TextStyle{Size: v.font.Size, Weight: v.font.Weight, Color: uiColor(defaultStyle.Foreground), Mono: true, MonoFace: v.font.Face}
 	ligatures := v.font.Ligatures
 	// token is the last token that starts at or before the row.
 	token := max(sort.Search(len(v.tokens), func(i int) bool { return int(v.tokens[i].Start) > row.at })-1, 0)
@@ -721,11 +731,11 @@ func (v *View) runLookAt(at, token int, colors []colorDecorationSpan, colorAt in
 		end = int(v.tokens[token+1].Start)
 	}
 	look := runLook{
-		color: uiColor(style.Foreground), italic: style.Font&syntax.Italic != 0,
+		color: uiColor(style.Foreground), weight: v.font.Weight, italic: style.Font&syntax.Italic != 0,
 		underline: style.Font&syntax.Underline != 0, strike: style.Font&syntax.Strikethrough != 0,
 	}
 	if style.Font&syntax.Bold != 0 {
-		look.weight = gfx.WeightBold
+		look.weight = max(look.weight, gfx.WeightBold)
 	}
 	base := v.decor.colorBase
 	for colorAt < len(colors) && int(colors[colorAt].end)-base <= at {

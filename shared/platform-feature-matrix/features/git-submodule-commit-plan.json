@@ -16,7 +16,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/core/git_workspace_push.go",
       "desktop/internal/workbench/gitpush_workspace.go",
-      "desktop/internal/workbench/gitpush_workspace_test.go"
+      "desktop/internal/workbench/gitpush_workspace_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -29,7 +31,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/core/git_workspace_push.go",
       "desktop/internal/workbench/gitpush_workspace.go",
-      "desktop/internal/workbench/gitpush_workspace_test.go"
+      "desktop/internal/workbench/gitpush_workspace_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -42,7 +46,9 @@
       "desktop/internal/workbench/commit_view.go",
       "desktop/internal/core/git_workspace_push.go",
       "desktop/internal/workbench/gitpush_workspace.go",
-      "desktop/internal/workbench/gitpush_workspace_test.go"
+      "desktop/internal/workbench/gitpush_workspace_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_test.go",
+      "desktop/internal/workbench/project_clone_commit_disabled_inputs_visual_test.go"
     ]
   },
   "legacy": {

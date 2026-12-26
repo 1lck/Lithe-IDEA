@@ -278,7 +278,7 @@ func (w *window) toolbarItems() []toolbarItem {
 	addMenu("columns", &w.menus.columns, "▦", logs.Columns, buttonOptions{}, func(anchor ui.Box) {
 		ui.Menu(anchor, &w.menus.columns, w.columnMenu)
 	})
-	addButton("export", "⇩", logs.Export, buttonOptions{label: logs.ExportLabel}, w.openExport)
+	addButton("export", "⇩", logs.Export, buttonOptions{label: logs.ExportLabel, disabled: m.exportBusy()}, w.openExport)
 	addButton("collapse", "⇊", logs.CollapseRepeats, buttonOptions{active: m.prefs.Collapse}, m.toggleCollapse)
 	addButton("time", "⏱", w.timeModeTitle(), buttonOptions{}, m.cycleTime)
 	followSymbol, followTitle := "❚❚", logs.Paused

@@ -8,10 +8,10 @@ import (
 	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/markdowncode"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -47,9 +47,6 @@ const (
 	semanticHoverHideDelay = 400 * time.Millisecond
 	// semanticHoverTabWidth is the tab stop the hover text is spread to.
 	semanticHoverTabWidth = 4
-	// semanticHoverMaxCodeLine is the longest code line the popup colors, as MarkdownView
-	// asks no colors for a longer one.
-	semanticHoverMaxCodeLine = 4000
 )
 
 // hoverPage is the laid-out contents of the open hover popup. It is made on the window thread
@@ -67,7 +64,7 @@ type hoverPage struct {
 	draw     func(*ui.DrawContext)
 	// tokens are the highlighted lines of the page's code blocks, by language and line text;
 	// nil until the background has highlighted them.
-	tokens map[hoverCodeKey][]syntax.Token
+	tokens markdowncode.Tokens
 	// laid says what the view was laid out for; width and height are the text's size there.
 	laid          hoverLayoutKey
 	width, height float32
@@ -78,11 +75,6 @@ type hoverPage struct {
 	label string
 }
 
-// hoverCodeKey names one highlighted code line.
-type hoverCodeKey struct {
-	language, line string
-}
-
 // hoverLayoutKey is what a layout of a hover page depends on.
 type hoverLayoutKey struct {
 	maxWidth float32
@@ -90,19 +82,6 @@ type hoverLayoutKey struct {
 	face     gfx.MonoFace
 	palette  uint64
 	tokens   bool
-}
-
-// hoverPalette turns syntax colors into the classes MarkdownView colors code by. A class is
-// given to each distinct color the first time a token shows it; the palette is rebuilt, and
-// every page laid out again, when the window switches between light and dark.
-type hoverPalette struct {
-	ready   bool
-	dark    bool
-	theme   *syntax.Theme
-	plain   syntax.Color
-	classes map[syntax.Color]components.MarkdownCodeClass
-	colors  [components.MarkdownCodeClasses]gfx.Color
-	version uint64
 }
 
 // showSemanticHover opens the hover popup with a server's or provider's answer at a position.
@@ -226,34 +205,19 @@ func longestRun(text string, c byte) int {
 	return longest
 }
 
-// hoverCodeLanguage is the language a fenced block is highlighted as: the first word of its
-// info string, or the fallback when it has none.
-func hoverCodeLanguage(info, fallback string) string {
-	if fields := strings.Fields(info); len(fields) > 0 {
-		return strings.ToLower(fields[0])
-	}
-	return fallback
-}
-
-// hoverCodeBlock is one syntax-highlightable code block extracted from a hover page's Document.
-type hoverCodeBlock struct {
-	language string
-	text     string
-}
-
 // highlightHover colors the page's code blocks away from the window thread with the editor's
 // grammars. The tokens reach the page only while it is still the open hover.
 func (a *App) highlightHover(p *project, page *hoverPage) {
 	if p == nil {
 		return
 	}
-	blocks := markdownCodeBlocks(&page.doc, page.fallback)
+	blocks := markdowncode.Blocks(&page.doc, page.fallback)
 	if len(blocks) == 0 {
 		return
 	}
 	registry := a.syntaxRegistry()
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		tokens := hoverCodeTokens(ctx, registry, blocks)
+		tokens := markdowncode.Highlight(ctx, registry, blocks)
 		return func(a *App) {
 			if a.semantics.hover.page == page {
 				page.tokens = tokens
@@ -262,133 +226,21 @@ func (a *App) highlightHover(p *project, page *hoverPage) {
 	})
 }
 
-// markdownCodeBlocks is the code blocks of doc in a language: the one their info string names,
-// or fallback for a block without one.
-func markdownCodeBlocks(doc *markdown.Document, fallback string) []hoverCodeBlock {
-	var blocks []hoverCodeBlock
-	for i := range doc.Blocks {
-		block := &doc.Blocks[i]
-		if block.Kind != markdown.Code {
-			continue
-		}
-		if language := hoverCodeLanguage(block.Info, fallback); language != "" {
-			blocks = append(blocks, hoverCodeBlock{language: language, text: block.Text})
-		}
-	}
-	return blocks
-}
-
-// hoverCodeTokens highlights every line of blocks whose language the registry knows.
-// A whole block is read through one highlighter, so a comment or string that spans
-// lines is colored as the editor colors it.
-func hoverCodeTokens(ctx context.Context, registry *syntax.Registry, blocks []hoverCodeBlock) map[hoverCodeKey][]syntax.Token {
-	tokens := map[hoverCodeKey][]syntax.Token{}
-	for _, block := range blocks {
-		if block.language == "" {
-			continue
-		}
-		grammar := registry.Syntax(block.language)
-		if grammar == nil {
-			continue
-		}
-		text := rope.FromString(block.text)
-		highlighter := syntax.NewHighlighter(grammar, text, syntax.HighlighterOptions{})
-		for i := 0; i < text.LineCount(); i++ {
-			if i%256 == 0 {
-				highlighter.Prepare(i, min(i+255, text.LineCount()-1))
-				if err := highlighter.Wait(ctx); err != nil {
-					// log-exempt: 用户取消：所属悬浮页、文档或会话已结束，不发布过期颜色。
-					highlighter.Close()
-					return tokens
-				}
-			}
-			line := text.Line(i)
-			key := hoverCodeKey{language: block.language, line: line}
-			if len(line) > semanticHoverMaxCodeLine {
-				continue
-			}
-			if _, ok := tokens[key]; ok {
-				continue
-			}
-			tokens[key] = highlighter.Line(nil, i)
-		}
-		highlighter.Close()
-	}
-	return tokens
-}
-
 // hoverCodeRuns is the page's MarkdownStyle.Highlight: the colored stretches of one code line,
 // from the tokens the background found.
 func (a *App) hoverCodeRuns(page *hoverPage, info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
-	return a.markdownCodeRuns(page.tokens, page.fallback, info, line, dst)
+	return a.hoverPalette().Runs(page.tokens, page.fallback, info, line, dst)
 }
 
-// markdownCodeRuns is a MarkdownStyle.Highlight over tokens found by hoverCodeTokens: the colored
-// stretches of one code line, in the hover palette's classes. A token in the plain text color is
-// left plain, and so is a line no token was found for.
-func (a *App) markdownCodeRuns(found map[hoverCodeKey][]syntax.Token, fallback, info, line string, dst []components.MarkdownCodeRun) []components.MarkdownCodeRun {
-	tokens := found[hoverCodeKey{language: hoverCodeLanguage(info, fallback), line: line}]
-	if len(tokens) == 0 {
-		return dst
+// hoverPalette is the window's palette for hover code, rebuilt for the current appearance, after
+// which every page is laid out again.
+func (a *App) hoverPalette() *markdowncode.Palette {
+	var theme *syntax.Theme
+	if snapshot := a.themes.rendered; snapshot != nil {
+		theme = snapshot.Syntax
 	}
-	palette := a.hoverPalette()
-	for i, token := range tokens {
-		start, end := int(token.Start), len(line)
-		if i+1 < len(tokens) {
-			end = int(tokens[i+1].Start)
-		}
-		if start < 0 || start >= end || end > len(line) {
-			continue
-		}
-		color := palette.theme.Style(token.Name).Foreground
-		if color == palette.plain {
-			continue
-		}
-		class := palette.class(color)
-		if class == 0 {
-			continue
-		}
-		if n := len(dst); n > 0 && dst[n-1].Class == class && dst[n-1].End == start {
-			dst[n-1].End = end
-			continue
-		}
-		dst = append(dst, components.MarkdownCodeRun{Start: start, End: end, Class: class})
-	}
-	return dst
-}
-
-// hoverPalette is the window's palette for hover code, rebuilt for the current appearance.
-// Tokens use the editor's Lithe scheme; a token in the scheme's text color is plain code,
-// drawn in the popup's text color.
-func (a *App) hoverPalette() *hoverPalette {
-	palette := &a.semantics.hoverColors
-	if palette.ready && palette.dark == a.colors.Dark {
-		return palette
-	}
-	theme := syntax.BuildTheme(syntax.ThemeOptions{Dark: a.colors.Dark, Scheme: syntax.SchemeLithe}, syntax.DefaultPalette())
-	*palette = hoverPalette{
-		ready: true, dark: a.colors.Dark, theme: theme, plain: theme.Default().Foreground,
-		classes: map[syntax.Color]components.MarkdownCodeClass{}, version: palette.version + 1,
-	}
-	return palette
-}
-
-// class is the code class of color, given the next free class the first time; 0 (plain) once
-// every class is taken.
-func (p *hoverPalette) class(color syntax.Color) components.MarkdownCodeClass {
-	if class, ok := p.classes[color]; ok {
-		return class
-	}
-	if len(p.classes)+1 >= int(components.MarkdownCodeClasses) {
-		return 0
-	}
-	class := components.MarkdownCodeClass(len(p.classes) + 1)
-	p.classes[color] = class
-	p.colors[class] = gfx.Color{
-		Red: float32(color>>16&0xff) / 255, Green: float32(color>>8&0xff) / 255,
-		Blue: float32(color&0xff) / 255, Alpha: 1,
-	}
-	return class
+	a.semantics.hoverColors.Use(a.colors.Dark, theme)
+	return &a.semantics.hoverColors
 }
 
 // layoutHover lays the page out at the narrowest width, between the popup's minimum and
@@ -400,7 +252,7 @@ func (a *App) layoutHover(canvas *gfx.Canvas, page *hoverPage, maxWidth float32)
 	page.style.Size = size
 	page.style.LineHeight = float32(math.Round(float64(size) * 1.5))
 	page.style.MonoFace = a.fonts.editor.face
-	key := hoverLayoutKey{maxWidth: maxWidth, size: size, face: page.style.MonoFace, palette: palette.version, tokens: page.tokens != nil}
+	key := hoverLayoutKey{maxWidth: maxWidth, size: size, face: page.style.MonoFace, palette: palette.Version, tokens: page.tokens != nil}
 	if page.laid == key {
 		return
 	}
@@ -510,7 +362,7 @@ func (a *App) paintHover(dc *ui.DrawContext, page *hoverPage) {
 	page.area = dc.Rect
 	page.scroll = page.clamp(page.scroll)
 	look := components.MarkdownLookFor(a.theme)
-	look.Code = a.hoverPalette().colors
+	look.Code = a.hoverPalette().Colors
 	clip := gfx.Rect{X: dc.Rect.X, Y: dc.Rect.Y + 2, Width: dc.Rect.Width, Height: max(dc.Rect.Height-4, 0)}
 	page.view.Paint(dc.Canvas, components.MarkdownPaint{
 		Look: look,

@@ -79,7 +79,7 @@ func (a *App) commitPageView() {
 		a.drawCommitBody(v, "commit.area", func() ui.Box { return a.drawCommitChanges(p) },
 			func() ui.Box { return a.drawCommitAreaWithFocus(p, &v.focus) })
 	})
-	a.drawGeneratedMessageConfirm(p)
+	a.drawCommitOfferConfirm(p)
 	a.drawChangeListDialog(p)
 }
 
@@ -103,7 +103,7 @@ func (a *App) drawCommitToolbar(p *project) {
 		if a.gitIconButton(t.Refresh, icons.RefreshCw, false, false) {
 			ui.After(func() { a.refreshChanges(p) })
 		}
-		if a.gitIconButton(i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || !review || len(changes) == 0) {
+		if a.gitIconButton(i18n.Shared(lang, "git.rollback.title"), icons.Undo2, false, cs.busy || cs.stagingActive() || cs.files.nestedSelection.repoID != "" || !review || len(changes) == 0) {
 			ui.After(func() { a.openToolbarRollback(p) })
 		}
 		label, icon := t.StageAll, icons.Plus
@@ -134,18 +134,18 @@ func (a *App) drawCommitToolbar(p *project) {
 			a.commitView.viewOptionsOpen = !a.commitView.viewOptionsOpen
 		}
 		ui.Menu(button, &a.commitView.viewOptionsOpen, func(menu *ui.MenuItems) {
-			patchReady := a.gitPatchAvailable(p)
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!patchReady).Clicked() {
+			exportReady := a.gitPatchExportable(p)
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportWorkingTree")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchWorkingTree}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportStaged")).Disabled(!exportReady).Clicked() {
 				ui.After(func() {
 					a.exportGitPatch(p, core.GitPatchExportRequest{Root: p.logRepositoryRoot(), Source: core.GitPatchStaged}, surfaceMenu)
 				})
 			}
-			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!patchReady).Clicked() {
+			if menu.Item(i18n.Shared(lang, "desktop.gitPatch.applyMenu")).Disabled(!a.gitPatchAvailable(p)).Clicked() {
 				ui.After(func() { a.chooseGitPatch(p, p.logRepositoryRoot(), surfaceMenu) })
 			}
 			menu.Separator()
@@ -230,6 +230,7 @@ func (a *App) drawCommitChanges(p *project) ui.Box {
 // left, and reports whether the row itself (not its staging checkbox) was single-clicked.
 func (a *App) drawCommitChange(p *project, change core.GitChange, indent float32, showPath bool) bool {
 	rowSelected := p.lists.selected == change.Path || p.lists.marked[change.Path]
+	ui.Key(change.Path)
 	toggled, opened, clicked, mods := a.drawChangeRow(change, p.commit.busy, rowSelected, indent, showPath, func() func(*ui.MenuItems) {
 		return a.changeMenuItems(p, change)
 	})
@@ -295,6 +296,7 @@ func (a *App) treeCheckbox(value *bool, label string) ui.Box {
 	return ui.Checkbox(value, "").Label(label).Size(side, side).Shrink(0)
 }
 
+// The caller keys the row by its checkout and path.
 // drawChangeRow declares the row of one change: its checkbox, its icon, its name and folder,
 // and whether it is staged, indent from the left, with the context menu menu builds. It reports a
 // click on the checkbox and a double click on the row.
@@ -313,7 +315,6 @@ func (a *App) drawChangeRow(change core.GitChange, busy, selected bool, indent f
 	if change.OriginalPath != "" && change.OriginalPath != change.Path {
 		name = path.Base(change.OriginalPath) + " → " + name
 	}
-	ui.Key(change.Path)
 	rowID := ui.ID()
 	row := ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(changeTreeGap).
 		PadSides(0, 8, 0, indent).Hover(ui.Look{}.Background(a.colors.Hover)).
@@ -363,7 +364,7 @@ func (a *App) changeColor(change core.GitChange) gfx.Color {
 	case len(status) < 2:
 		return a.colors.Text
 	case strings.ContainsRune(status, 'U') || status == "AA" || status == "DD":
-		return a.colors.Warning
+		return a.colors.GitConflicted
 	}
 	side := status[1]
 	if change.Staged {
@@ -426,8 +427,9 @@ type commitArea struct {
 	focus  *bool
 }
 
-// drawCommitAreaOf declares the commit area of area: amend, the staged count, the message, how
-// the last run ended, the buttons that commit, and commit and push, and the commit options.
+// drawCommitAreaOf declares the commit area of area: amend, the staged count, the plugins' message
+// actions and the message history, the message, how the last run ended, the buttons that commit, and
+// commit and push, and the commit options.
 func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 	cs, t := area.target.state, a.text.Commit
 	return ui.Column().FillWidth().Clip().Pad(8).Gap(6).Children(func() {
@@ -435,6 +437,9 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			ui.Checkbox(&cs.amend, t.Amend).Disabled(cs.busy)
 			ui.Spacer()
 			ui.Text(t.Staged(area.staged)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
+			if area.lists {
+				a.drawCommitActions(p)
+			}
 			a.drawCommitHistory(p, area.target)
 		})
 		if area.lists && p.otherStaged() {
@@ -473,27 +478,19 @@ func (a *App) drawCommitAreaOf(p *project, area commitArea) ui.Box {
 			if ui.Button(t.CommitAndPush).Outline().MinWidth(0).Shrink(1).Disabled(!ready).Clicked() {
 				ui.After(func() { a.startCommitIn(p, area.target, true, surfaceButton) })
 			}
-			if area.lists {
-				a.drawGenerateCommitButton(p)
-			}
 			ui.Spacer()
 			a.drawCommitOptions(p, cs, area.lists)
 		})
 	})
 }
 
-// drawCommitOptions declares the gear at the end of the commit buttons and the options it
-// opens, grouped as the commit options of other IDEs are: Git (the sign-off, whether the
-// parent repositories' references are updated, and the author of the next commit) and, where
-// the message can be generated, AI (the instructions handed to the generation, and the way to
-// the AI settings). The gear is highlighted while the sign-off or the author is set, so a
-// commit under another name is never a surprise.
-func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
+// drawCommitOptions shows Git options and the checks available in this area.
+func (a *App) drawCommitOptions(p *project, cs *commitState, lists bool) {
 	t, lang := a.text.Commit, a.language()
 	button, clicked := a.gitToolButton(t.Options, icons.Settings, cs.signOff || cs.authorText() != "", false)
 	if clicked {
 		cs.optionsOpen = !cs.optionsOpen
-		if cs.optionsOpen && generates && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
+		if cs.optionsOpen && lists && p != nil && len(p.runConfigs.list) == 0 && !p.runConfigs.loading {
 			ui.After(func() { a.refreshRunConfigurations(p) })
 		}
 	}
@@ -525,35 +522,12 @@ func (a *App) drawCommitOptions(p *project, cs *commitState, generates bool) {
 						a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.parentsHelp"))
 					})
 				}
-				a.drawCommitCheckOptions(p, cs.busy, preCommitCheckCapabilities{
+				a.drawCommitCheckOptions(p, func() bool { return cs.busy }, preCommitCheckCapabilities{
 					allowTODO:        true,
-					allowAnalyze:     generates,
-					allowCodeActions: generates,
-					allowRunConfig:   generates,
+					allowAnalyze:     lists,
+					allowCodeActions: lists,
+					allowRunConfig:   lists,
 				})
-				if !generates {
-					return
-				}
-				a.commitOptionHeading(i18n.Shared(lang, "desktop.commit.optionsAI"))
-				ui.Row().FillWidth().Items(ui.Center).Gap(4).Children(func() {
-					label := i18n.Shared(lang, "desktop.commit.instructions")
-					ui.Text(label).Shrink(0)
-					a.commitOptionHelp(i18n.Shared(lang, "desktop.commit.instructionsHelp"))
-					ui.Spacer()
-					if ui.Button(i18n.Shared(lang, "desktop.commit.openSettings")).Ghost().Shrink(0).Clicked() {
-						ui.After(func() {
-							cs.optionsOpen = false
-							a.openSettingsPage(surfaceButton, settingsAI)
-						})
-					}
-				})
-				field := ui.TextArea(a.instructionsDraft(), i18n.Shared(lang, "desktop.commit.instructions"), i18n.Shared(lang, "desktop.commit.instructionsPlaceholder")).
-					FillWidth().Height(88)
-				// Typing delivers no click, and After runs only after a paint that does, so the
-				// edit is stored in this paint.
-				if field.Changed() {
-					a.storeInstructionsDraft()
-				}
 			})
 		})
 	})
@@ -591,7 +565,7 @@ func (a *App) drawCommitResults(p *project, target commitTarget) {
 			}
 		}
 		ui.Row().FillWidth().Items(ui.Center).Gap(6).Children(func() {
-			if ui.Button(t.Dismiss).Ghost().Clicked() {
+			if ui.Button(t.Dismiss).Ghost().Disabled(cs.busy).Clicked() && !cs.busy {
 				ui.After(func() { a.dismissResults(cs) })
 			}
 			if cs.retryable() && ui.Button(t.Retry).Outline().Disabled(cs.busy).Clicked() {
@@ -677,7 +651,7 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 		questions[q.RepositoryID] = i
 	}
 	open := true
-	closed := ui.Modal(&open, title, ui.ModalSpec{Description: t.Order, Width: 520}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Description: t.Order, Width: 520, NoClose: cs.busy}, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
 			ui.Paragraph(t.MessageLine(firstLine(session.Message)), 2)
 			if session.Amend {
@@ -697,13 +671,13 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 						if asked {
 							question = &r.prep.PushTargetQuestions[index]
 						}
-						a.drawCommitReviewStep(target, n, id, question)
+						a.drawCommitReviewStep(target, n, id, question, cs.busy)
 					}
 				})
 			})
 		})
 	}, func() {
-		if ui.Button(t.Cancel).Outline().Clicked() {
+		if ui.Button(t.Cancel).Outline().Disabled(cs.busy).Clicked() && !cs.busy {
 			ui.After(func() { a.cancelReview(cs) })
 		}
 		confirm := t.Continue
@@ -714,14 +688,14 @@ func (a *App) drawCommitReview(p *project, target commitTarget) {
 			ui.After(func() { a.confirmReview(p, target) })
 		}
 	})
-	if closed {
+	if closed && !cs.busy {
 		ui.After(func() { a.cancelReview(cs) })
 	}
 }
 
 // drawCommitReviewStep declares one repository of a review in the checkout of target.
 // question is the push of it the user is asked about, nil when there is none.
-func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, question *core.PushTargetQuestion) {
+func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, question *core.PushTargetQuestion, busy bool) {
 	r, t := target.state.review, a.text.Commit
 	session := r.prep.Session
 	state := session.States[id]
@@ -745,7 +719,7 @@ func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, questi
 		ui.Text(t.Step(n+1, action, target.repositoryName(id))).Weight(gfx.WeightMedium).Ellipsis()
 		ui.Text(t.Where(branch, head)).Mono().FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis()
 		if question != nil {
-			a.drawCommitTarget(r, *question)
+			a.drawCommitTarget(r, *question, busy)
 		}
 		for _, staged := range state.StagedPaths {
 			ui.Key(staged)
@@ -759,25 +733,25 @@ func (a *App) drawCommitReviewStep(target commitTarget, n int, id string, questi
 
 // drawCommitTarget declares the question of a push whose branch tracks one with another
 // name: publish the branch under its own name, or push to the branch it tracks.
-func (a *App) drawCommitTarget(r *commitReview, q core.PushTargetQuestion) {
+func (a *App) drawCommitTarget(r *commitReview, q core.PushTargetQuestion, busy bool) {
 	t := a.text.Commit
 	choice, picked := r.choices[q.RepositoryID]
 	ui.Paragraph(t.TracksDifferent(q.LocalBranch, q.Upstream), 3).Color(a.colors.Warning)
 	ui.Row().FillWidth().Gap(6).Children(func() {
 		ui.Part("publish")
-		publish := ui.Button(t.PublishTo(q.Remote, q.LocalBranch)).Primary()
+		publish := ui.Button(t.PublishTo(q.Remote, q.LocalBranch)).Primary().Disabled(busy)
 		ui.Part("upstream")
-		upstream := ui.Button(t.PushTo(q.Upstream)).Primary()
+		upstream := ui.Button(t.PushTo(q.Upstream)).Primary().Disabled(busy)
 		if !picked || choice != core.PushTargetPublish {
 			publish.Outline()
 		}
 		if !picked || choice != core.PushTargetUpstream {
 			upstream.Outline()
 		}
-		if publish.Clicked() {
+		if !busy && publish.Clicked() {
 			r.choices[q.RepositoryID] = core.PushTargetPublish
 		}
-		if upstream.Clicked() {
+		if !busy && upstream.Clicked() {
 			r.choices[q.RepositoryID] = core.PushTargetUpstream
 		}
 	})

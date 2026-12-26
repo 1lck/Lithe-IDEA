@@ -114,41 +114,6 @@ func (w *window) folderMenu(row ui.Box, cwd string) {
 	}
 }
 
-// consentCard says why sessions may be missing: the agents whose plugins can read their sessions
-// but have not been allowed to, as a row of chips, and a button to the settings page where the
-// user allows them. It is the whole page's answer while none of the agents shown is readable.
-func (w *window) consentCard(waiting []Agent, more bool) {
-	p := &w.pal
-	title := i18n.Shared(w.lang, "desktop.aiWindow.sessions.consentTitle")
-	if more {
-		title = i18n.Shared(w.lang, "desktop.aiWindow.sessions.consentTitleMore")
-	}
-	ui.Part("consent")
-	w.card().PadSides(12, 14, 12, 14).Gap(10).Children(func() {
-		ui.Row().FillWidth().Gap(14).Items(ui.Center).Children(func() {
-			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(title).FontSize(13).Weight(gfx.WeightSemibold).Color(p.fg)
-				ui.Wrap(i18n.Shared(w.lang, "desktop.agents.history.noConsent")).FontSize(12).Color(p.muted).LineHeight(18).FillWidth()
-			})
-			if w.model.opts.OpenSessionSettings != nil {
-				ui.Part("settings")
-				if w.textButton(i18n.Shared(w.lang, "desktop.agents.history.openSettings"), icons.Settings, buttonAction, false) {
-					ui.After(w.model.openSessionSettings)
-				}
-			}
-		})
-		ui.Flow().FillWidth().Gap(6).LineGap(6).Children(func() {
-			for _, agent := range waiting {
-				ui.Key(agent.Key)
-				ui.Row().Height(26).PadSides(0, 10, 0, 8).Gap(6).Radius(13).Border(1, p.line).Items(ui.Center).Children(func() {
-					w.agentIcon(agent.Key, 14)
-					ui.Text(w.agentName(agent.Key)).FontSize(12).Color(p.fg).Ellipsis().Shrink(1).MinWidth(0)
-				})
-			}
-		})
-	})
-}
-
 // modelsTable is the models a session called, in the details' value column: each one's name, what
 // it used and the cost of its priced requests, or a dash for none.
 func (w *window) modelsTable(models []agents.Summary) {

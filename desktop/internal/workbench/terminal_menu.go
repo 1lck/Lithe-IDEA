@@ -44,11 +44,7 @@ func (a *App) terminalMenu(box ui.Box, t *terminal) {
 		}
 		menu.Separator()
 		if menu.Item(i18n.Shared(lang, "menu.find")).Icon(a.actionIcon(actionicons.Search)).Keys(primaryModifier(), "f").Clicked() {
-			selection := t.find.openingSelection(t.view)
-			ui.After(func() {
-				a.performed("terminal.find.open", surfaceContextMenu)
-				t.find.show(selection)
-			})
+			ui.After(func() { a.openTerminalFind(t, surfaceContextMenu) })
 		}
 		if menu.Item(i18n.Shared(lang, "ui.clear")).Clicked() {
 			ui.After(func() {

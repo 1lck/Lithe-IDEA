@@ -212,7 +212,7 @@ func newNetworkHarness(t *testing.T, dir string, kernel Kernel, backend credenti
 		Kernel:             kernel,
 		Store:              store.At(dir),
 		Languages:          []string{"en-US"},
-		networkCredentials: credentials.New(backend, nil),
+		networkCredentials: credentials.New(backend),
 	})
 }
 
@@ -387,7 +387,7 @@ func TestApplyNetworkOnStartupLoadsStoredSettingsAndSecret(t *testing.T) {
 		Kernel:             &testKernel{Client: core.NewClient()},
 		Store:              store.At(dir),
 		Languages:          []string{"en-US"},
-		networkCredentials: credentials.New(backend, nil),
+		networkCredentials: credentials.New(backend),
 	})
 	awaitNetwork(t, h)
 
@@ -747,7 +747,7 @@ func TestApplyNetworkLogsCredentialReadFailureAndDegrades(t *testing.T) {
 		Store:              store.At(dir),
 		Languages:          []string{"en-US"},
 		Logs:               logger,
-		networkCredentials: credentials.New(backend, nil),
+		networkCredentials: credentials.New(backend),
 	})
 	awaitNetwork(t, h)
 
@@ -807,7 +807,7 @@ func TestSetNetworkRecordsActionAndThreadsOpAcrossCredentialsAndPolicy(t *testin
 		Store:              store.At(dir),
 		Languages:          []string{"en-US"},
 		Logs:               logger,
-		networkCredentials: credentials.New(mem, nil),
+		networkCredentials: credentials.New(mem),
 	})
 	awaitNetwork(t, h)
 

@@ -267,9 +267,12 @@ func TestGitPatchApplyRequiresApplicablePreviewAndSavedBuffers(t *testing.T) {
 		t.Fatal("a failed check authorized apply")
 	}
 	p.patch.preview = checkedGitPatch("reviewed")
-	p.log.sync.busy = true
+	p.docs.hostWrites.running++
+	if !h.app.gitPatchExportable(p) {
+		t.Fatal("exporting a patch only reads, but waited for a write")
+	}
 	h.app.applyGitPatch(p)
-	p.log.sync.busy = false
+	p.docs.hostWrites.running--
 	if called || p.patch.applying {
 		t.Fatal("apply started while another Git write was running")
 	}

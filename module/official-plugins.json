@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.2",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.2",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.2",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.2",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.github",
+      "version": "0.1.2",
+      "defaultBundled": true,
+      "localArchive": "github/dist/package",
+      "icon": "github/assets/icon.svg",
+      "listing": "github/assets/listing.json",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.dependencies",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "dependencies/dist/package",
+      "icon": "dependencies/assets/icon.svg",
+      "listing": "dependencies/assets/listing.json",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.terminal",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "terminal-motty/dist/package",
+      "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.terminal",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "terminal-motty/dist/package",
+      "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.terminal",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "terminal-motty/dist/package",
+      "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.terminal",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "terminal-motty/dist/package",
+      "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.terminal",
+      "version": "0.1.1",
+      "defaultBundled": true,
+      "localArchive": "terminal-motty/dist/package",
+      "icon": "terminal-motty/assets/icon.png",
+      "listing": "terminal-motty/assets/listing.json",
+      "target": "windows-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
+      "target": "darwin-arm64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
+      "target": "darwin-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
+      "target": "linux-amd64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
+      "target": "linux-arm64"
+    },
+    {
+      "id": "dev.lithe.agent-manager",
+      "version": "0.1.0",
+      "defaultBundled": true,
+      "localArchive": "agent-manager/dist/package",
+      "icon": "agent-manager/assets/icon.svg",
+      "listing": "agent-manager/assets/listing.json",
+      "target": "windows-amd64"
+    }
+  ]
+}

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,19 +46,23 @@ func TestPluginServerBuildReadinessIsRealAndAttachable(t *testing.T) {
 }
 
 func TestPluginServerAttachAfterExitIsClosed(t *testing.T) {
-	server := &pluginServer{}
-	server.forwardBuild(core.BackendEvent{Type: "exit"})
-	client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to an ended session returned %v, want ErrClosed", err)
-	}
+	for _, terminalState := range []string{"stopped", "failed"} {
+		t.Run(terminalState, func(t *testing.T) {
+			server := &pluginServer{}
+			server.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client := server.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to an ended (%s) session returned %v, want ErrClosed", terminalState, err)
+			}
 
-	readyThenExited := &pluginServer{}
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
-	readyThenExited.forwardBuild(core.BackendEvent{Type: "exit"})
-	client = readyThenExited.attachBuild(nil, pluginbackend.Session{ID: "shared"})
-	if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
-		t.Fatalf("attaching to a ready-then-exited session returned %v, want ErrClosed", err)
+			readyThenEnded := &pluginServer{}
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: "ready"})
+			readyThenEnded.forwardBuild(core.BackendEvent{Type: "stateChanged", State: terminalState})
+			client = readyThenEnded.attachBuild(nil, pluginbackend.Session{ID: "shared"})
+			if err := client.WaitReady(context.Background()); !errors.Is(err, buildprovider.ErrClosed) {
+				t.Fatalf("attaching to a ready-then-%s session returned %v, want ErrClosed", terminalState, err)
+			}
+		})
 	}
 }
 
@@ -180,15 +186,32 @@ func TestRetryFailedLSPServerClearsFailureState(t *testing.T) {
 
 type failingLSPPlanKernel struct {
 	*testKernel
-	mu  sync.Mutex
-	msg string
+	mu           sync.Mutex
+	msg          string
+	err          error
+	attempts     atomic.Int32
+	evaluateHook func(context.Context, *core.LSPActivationState, core.LSPActivationEvent, uint64) (core.LSPActivationResult, error)
 }
 
 func (k *failingLSPPlanKernel) PlanPluginLanguageServer(context.Context, json.RawMessage, string, core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	k.attempts.Add(1)
 	k.mu.Lock()
-	msg := k.msg
+	msg, err := k.msg, k.err
 	k.mu.Unlock()
+	if err != nil {
+		return core.PluginBackendPlan{}, err
+	}
 	return core.PluginBackendPlan{}, errors.New(msg)
+}
+
+func (k *failingLSPPlanKernel) EvaluateLSPActivation(ctx context.Context, state *core.LSPActivationState, event core.LSPActivationEvent, nowMs uint64) (core.LSPActivationResult, error) {
+	k.mu.Lock()
+	hook := k.evaluateHook
+	k.mu.Unlock()
+	if hook != nil {
+		return hook(ctx, state, event, nowMs)
+	}
+	return k.testKernel.EvaluateLSPActivation(ctx, state, event, nowMs)
 }
 
 // settingsFixturePlugins is a plugin service with Core's settings-documents fixture installed and
@@ -285,5 +308,641 @@ func TestWaitReadyPluginServerWrapsErrNoSession(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "missing jdtls") {
 		t.Fatalf("waitReadyPluginServer err = %v, want recorded detail %q", err, "missing jdtls")
+	}
+}
+
+func TestLSPActivationPolicyBackoffAndExplicitRetry(t *testing.T) {
+	kernel := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "missing jdtls"}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	var nowMs atomic.Uint64
+	nowMs.Store(1000)
+	h.app.lspActivationClock = nowMs.Load
+	h.open(t.TempDir())
+
+	awaitAttempts := func(want int32, label string) {
+		t.Helper()
+		awaitStateWithin(t, h, 5*time.Second, label, func() bool {
+			h.app.pluginServerMu.Lock()
+			defer h.app.pluginServerMu.Unlock()
+			return !h.app.pluginServerStarting["fixture"] && h.app.pluginServerFailed["fixture"] != nil && kernel.attempts.Load() == want
+		})
+	}
+	assertActivation := func(wantFailures uint32, wantAtMs uint64) {
+		t.Helper()
+		h.app.pluginServerMu.Lock()
+		got := h.app.pluginServerActivation["fixture"]
+		h.app.pluginServerMu.Unlock()
+		if got == nil || got.ConsecutiveFailures != wantFailures || got.LastFailureAtMs != wantAtMs {
+			t.Fatalf("activation state = %+v, want {ConsecutiveFailures:%d LastFailureAtMs:%d}", got, wantFailures, wantAtMs)
+		}
+	}
+
+	h.app.startPluginServer("fixture")
+	awaitAttempts(1, "first lsp failure")
+	assertActivation(1, 1000)
+
+	// 1ms before cooldown ends: automatic start must be skipped.
+	nowMs.Store(5999)
+	h.app.startPluginServer("fixture")
+	h.settle()
+	if got := kernel.attempts.Load(); got != 1 {
+		t.Fatalf("automatic start bypassed cooldown at 5999ms: attempts = %d, want 1", got)
+	}
+
+	// At exact cooldown end: 2nd failure restarts cooldown.
+	nowMs.Store(6000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(2, "second lsp failure")
+	assertActivation(2, 6000)
+
+	// 1ms before 2nd cooldown ends: blocked.
+	nowMs.Store(10999)
+	h.app.startPluginServer("fixture")
+	h.settle()
+	if got := kernel.attempts.Load(); got != 2 {
+		t.Fatalf("automatic start bypassed cooldown at 10999ms: attempts = %d, want 2", got)
+	}
+
+	// 3rd consecutive failure exhausts automatic starts.
+	nowMs.Store(11000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(3, "third lsp failure")
+	assertActivation(3, 11000)
+
+	// Even long after cooldown, automatic start stays blocked.
+	nowMs.Store(999999)
+	h.app.startPluginServer("fixture")
+	h.settle()
+	if got := kernel.attempts.Load(); got != 3 {
+		t.Fatalf("automatic start ran after 3 consecutive failures: attempts = %d, want 3", got)
+	}
+
+	// Explicit retry resets the failure history before running attempt 4.
+	nowMs.Store(1000000)
+	h.app.retryFailedLSPServer("fixture")
+	awaitAttempts(4, "explicit retry lsp failure")
+	assertActivation(1, 1000000)
+
+	// Explicit toolchain retry also bypasses cooldown and resets the counter.
+	nowMs.Store(1000100)
+	h.app.retryFailedPluginServers()
+	awaitAttempts(5, "explicit retryFailedPluginServers failure")
+	assertActivation(1, 1000100)
+}
+
+type sharedBuildClearFailureKernel struct {
+	*buildBackendTestKernel
+	readyGate chan struct{}
+	sentReady atomic.Bool
+}
+
+func (k *sharedBuildClearFailureKernel) PlanPluginLanguageServer(_ context.Context, _ json.RawMessage, _ string, _ core.PluginBackendDirectories) (core.PluginBackendPlan, error) {
+	var plan core.PluginBackendPlan
+	plan.Launch.Kind = "systemCommand"
+	plan.Launch.Commands = []string{"synthetic-fixture-ls"}
+	return plan, nil
+}
+
+func (k *sharedBuildClearFailureKernel) StartPluginLanguageServer(ctx context.Context, request core.PluginBackendStart) (core.PluginBackendStarted, error) {
+	return k.StartPluginBackend(ctx, request)
+}
+
+func (k *sharedBuildClearFailureKernel) WaitBackendEvents(ctx context.Context, _ string, _ int) ([]core.BackendEvent, error) {
+	if k.sentReady.CompareAndSwap(false, true) {
+		select {
+		case <-k.readyGate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return []core.BackendEvent{{Type: "stateChanged", State: "ready"}}, nil
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestSharedBuildProviderClearsStaleFailureState(t *testing.T) {
+	const (
+		pluginID = "dev.example.settings"
+		langID   = "fixture"
+	)
+	readyGate := make(chan struct{})
+	var closeGate sync.Once
+	releaseReady := func() { closeGate.Do(func() { close(readyGate) }) }
+	t.Cleanup(releaseReady)
+
+	binDir := t.TempDir()
+	cmdName := "synthetic-fixture-ls"
+	if runtime.GOOS == "windows" {
+		cmdName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, cmdName), []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+
+	kernel := &sharedBuildClearFailureKernel{
+		buildBackendTestKernel: &buildBackendTestKernel{
+			testKernel: &testKernel{Client: core.NewClient()},
+			sessions:   make(map[string]bool),
+		},
+		readyGate: readyGate,
+	}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	h.open(t.TempDir())
+	p := h.app.project
+	p.pluginContext = h.app.plugins.Contexts.Open(p.root).ContextRef
+
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerFailed = map[string]*failedPluginServer{
+		langID:  {pluginID: pluginID, languageID: langID, project: p, message: "previous failure"},
+		"other": {pluginID: "dev.lithe.test.other", languageID: "other", project: p, message: "unrelated failure"},
+	}
+	h.app.pluginServerNotifiedErrors = map[string]string{
+		langID:  "previous failure",
+		"other": "unrelated failure",
+	}
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+		langID: {ConsecutiveFailures: 2, LastFailureAtMs: 500},
+	}
+	h.app.pluginServerMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
+	defer cancel()
+	type startResult struct {
+		client *buildprovider.Client
+		err    error
+	}
+	done := make(chan startResult, 1)
+	instance := buildInstance{PluginID: pluginID}
+	h.app.tasks.running.Add(1)
+	go func() {
+		defer h.app.tasks.running.Done()
+		client, err := h.app.sharedBuildProvider(ctx, p, instance, langID)
+		done <- startResult{client: client, err: err}
+	}()
+	t.Cleanup(func() {
+		releaseReady()
+		cancel()
+		h.app.stopAllPluginServers()
+	})
+
+	var earlyErr error
+	var exitedEarly bool
+	awaitStateWithin(t, h, 5*time.Second, "shared build language server registration", func() bool {
+		select {
+		case res := <-done:
+			earlyErr = res.err
+			exitedEarly = true
+			return true
+		default:
+		}
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServers[pluginID] != nil
+	})
+	if exitedEarly {
+		t.Fatalf("sharedBuildProvider exited before registering server: %v", earlyErr)
+	}
+
+	h.app.pluginServerMu.Lock()
+	clearedFailed := h.app.pluginServerFailed[langID]
+	clearedNotified := h.app.pluginServerNotifiedErrors[langID]
+	otherFailed := h.app.pluginServerFailed["other"]
+	otherNotified := h.app.pluginServerNotifiedErrors["other"]
+	activationBeforeReady := cloneLSPActivationState(h.app.pluginServerActivation[langID])
+	h.app.pluginServerMu.Unlock()
+
+	if clearedFailed != nil || clearedNotified != "" {
+		t.Errorf("sharedBuildProvider left stale failure state: failed=%+v notified=%q", clearedFailed, clearedNotified)
+	}
+	if otherFailed == nil || otherNotified != "unrelated failure" {
+		t.Errorf("sharedBuildProvider cleared unrelated failure state: failed=%+v notified=%q", otherFailed, otherNotified)
+	}
+	if activationBeforeReady == nil || activationBeforeReady.ConsecutiveFailures != 2 {
+		t.Errorf("sharedBuildProvider cleared activation state before ready: %+v", activationBeforeReady)
+	}
+
+	releaseReady()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	var res startResult
+	select {
+	case res = <-done:
+	case <-timer.C:
+		t.Fatal("timed out waiting for sharedBuildProvider to attach after ready")
+	}
+	if res.err != nil {
+		t.Fatalf("sharedBuildProvider returned error: %v", res.err)
+	}
+	if got := kernel.startCount(pluginID); got != 1 {
+		t.Fatalf("fake kernel StartPluginLanguageServer count = %d, want 1", got)
+	}
+	t.Cleanup(func() { _ = res.client.Close(context.Background()) })
+
+	awaitStateWithin(t, h, 5*time.Second, "activation state cleared on ready", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return h.app.pluginServerActivation[langID] == nil
+	})
+}
+
+func TestLSPActivationPolicyReadyClearsHistoryAndEarlyExitCounts(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	h := newHarness(t, kernel)
+	var nowMs atomic.Uint64
+	nowMs.Store(1000)
+	h.app.lspActivationClock = nowMs.Load
+	h.open(t.TempDir())
+	p := h.app.project
+
+	h.app.recordLSPActivationFailure(p, "fixture")
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerFailed = map[string]*failedPluginServer{
+		"fixture": {pluginID: "dev.lithe.test.lsp", languageID: "fixture", project: p, message: "boom"},
+	}
+	// Clearing UI failure records when a session spawns must keep activation history until ready.
+	h.app.clearFailedPluginServerLocked("dev.lithe.test.lsp", "fixture")
+	state := h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if state == nil || state.ConsecutiveFailures != 1 {
+		t.Fatalf("clearFailedPluginServerLocked dropped activation state: %+v", state)
+	}
+
+	exiting := &pluginServer{
+		session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.lsp", LanguageID: "fixture"},
+		project: p,
+		cancel:  func() {},
+	}
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.lsp": exiting}
+	h.app.pluginServerLanguages = map[string]string{"fixture": "dev.lithe.test.lsp"}
+	h.app.pluginServerMu.Unlock()
+
+	nowMs.Store(2000)
+	h.app.pluginServerExited("dev.lithe.test.lsp", exiting, errors.New("crashed before ready"))
+	h.app.pluginServerMu.Lock()
+	state = h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if state == nil || state.ConsecutiveFailures != 2 || state.LastFailureAtMs != 2000 {
+		t.Fatalf("early exit activation state = %+v, want {2, 2000}", state)
+	}
+
+	ready := &pluginServer{
+		session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.lsp", LanguageID: "fixture"},
+		project: p,
+		cancel:  func() {},
+	}
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.lsp": ready}
+	h.app.pluginServerLanguages = map[string]string{"fixture": "dev.lithe.test.lsp"}
+	h.app.pluginServerMu.Unlock()
+
+	h.app.recordPluginServerReady(ready)
+	h.app.pluginServerMu.Lock()
+	state = h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if state != nil {
+		t.Fatalf("ready server left activation state = %+v, want nil", state)
+	}
+}
+
+func TestLSPActivationPolicySafeModeDoesNotBackOff(t *testing.T) {
+	kernel := &failingLSPPlanKernel{
+		testKernel: &testKernel{Client: core.NewClient()},
+		err:        &core.MarketplaceRejection{Code: core.LaunchUntrustedWorkspace},
+	}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	h.open(t.TempDir())
+	h.app.project.trust.codeAllowed.Store(false)
+
+	h.app.startPluginServer("fixture")
+	awaitStateWithin(t, h, 5*time.Second, "safe mode refusal", func() bool {
+		h.app.pluginServerMu.Lock()
+		defer h.app.pluginServerMu.Unlock()
+		return !h.app.pluginServerStarting["fixture"] && h.app.pluginServerFailed["fixture"] != nil
+	})
+	h.app.pluginServerMu.Lock()
+	failed := h.app.pluginServerFailed["fixture"]
+	state := h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if failed == nil || !failed.untrusted {
+		t.Fatalf("failed record = %+v, want untrusted safe mode", failed)
+	}
+	if state != nil {
+		t.Fatalf("safe mode recorded activation failure state = %+v, want nil", state)
+	}
+}
+
+func TestLSPActivationPolicyCoreFailureFailsClosedAndLogs(t *testing.T) {
+	kernel := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "should not run"}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	logger := &notificationReadLog{}
+	h.app.logSink = logger
+	h.open(t.TempDir())
+	p := h.app.project
+
+	existing := &core.LSPActivationState{ConsecutiveFailures: 1, LastFailureAtMs: 1234}
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{"fixture": cloneLSPActivationState(existing)}
+	h.app.pluginServerMu.Unlock()
+
+	kernel.mu.Lock()
+	kernel.evaluateHook = func(context.Context, *core.LSPActivationState, core.LSPActivationEvent, uint64) (core.LSPActivationResult, error) {
+		return core.LSPActivationResult{}, errors.New("policy unavailable")
+	}
+	kernel.mu.Unlock()
+
+	h.app.startPluginServer("fixture")
+	h.settle()
+	if got := kernel.attempts.Load(); got != 0 {
+		t.Fatalf("Core policy failure still launched server: attempts = %d, want 0", got)
+	}
+	h.app.recordLSPActivationFailure(p, "fixture")
+
+	ready := &pluginServer{
+		session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.lsp", LanguageID: "fixture"},
+		project: p,
+		cancel:  func() {},
+	}
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServers = map[string]*pluginServer{"dev.lithe.test.lsp": ready}
+	h.app.pluginServerLanguages = map[string]string{"fixture": "dev.lithe.test.lsp"}
+	h.app.pluginServerMu.Unlock()
+	h.app.recordPluginServerReady(ready)
+
+	h.app.pluginServerMu.Lock()
+	got := h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if got == nil || *got != *existing {
+		t.Fatalf("Core policy failure mutated activation state = %+v, want %+v", got, existing)
+	}
+
+	failLogs := 0
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "lsp_activation_policy" {
+			failLogs++
+		}
+	}
+	if failLogs != 3 {
+		t.Fatalf("lsp_activation_policy failure logs = %d, want 3 (entries=%+v)", failLogs, logger.snapshot())
+	}
+}
+
+func TestLSPActivationPolicyCleanupOnDetachAndStopAll(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	p := h.app.project
+
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+		"java":   {ConsecutiveFailures: 2, LastFailureAtMs: 100},
+		"python": {ConsecutiveFailures: 1, LastFailureAtMs: 200},
+	}
+	h.app.pluginServerFailed = map[string]*failedPluginServer{
+		"java":   {pluginID: "dev.lithe.test.java", languageID: "java", project: p, message: "err"},
+		"python": {pluginID: "dev.lithe.test.python", languageID: "python", project: p, message: "err"},
+	}
+	h.app.pluginServerMu.Unlock()
+
+	h.app.detachPluginServer("dev.lithe.test.java")
+	h.app.pluginServerMu.Lock()
+	javaState := h.app.pluginServerActivation["java"]
+	pythonState := h.app.pluginServerActivation["python"]
+	h.app.pluginServerMu.Unlock()
+	if javaState != nil {
+		t.Fatalf("detachPluginServer left java activation state = %+v, want nil", javaState)
+	}
+	if pythonState == nil || pythonState.ConsecutiveFailures != 1 {
+		t.Fatalf("detachPluginServer disturbed python activation state = %+v, want {1, 200}", pythonState)
+	}
+
+	h.app.stopAllPluginServers()
+	h.app.pluginServerMu.Lock()
+	remaining := h.app.pluginServerActivation
+	h.app.pluginServerMu.Unlock()
+	if len(remaining) != 0 {
+		t.Fatalf("stopAllPluginServers left activation state = %+v, want empty", remaining)
+	}
+}
+
+func TestLSPActivationPolicyLifecycleScopeAndExtraTransitions(t *testing.T) {
+	kernel := &failingLSPPlanKernel{testKernel: &testKernel{Client: core.NewClient()}, msg: "missing jdtls"}
+	h := newHarness(t, kernel)
+	h.app.plugins = settingsFixturePlugins(t, kernel)
+	var nowMs atomic.Uint64
+	nowMs.Store(1000)
+	h.app.lspActivationClock = nowMs.Load
+	h.open(t.TempDir())
+	p := h.app.project
+	fixtureFile := filepath.Join(p.root, "Main.fixture")
+	if err := os.WriteFile(fixtureFile, []byte("fixture\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc := h.openTreeFileTab(p, fixtureFile)
+	doc.languageID = "fixture"
+
+	awaitAttempts := func(want int32, label string) {
+		t.Helper()
+		awaitStateWithin(t, h, 5*time.Second, label, func() bool {
+			h.app.pluginServerMu.Lock()
+			defer h.app.pluginServerMu.Unlock()
+			return !h.app.pluginServerStarting["fixture"] && h.app.pluginServerFailed["fixture"] != nil && kernel.attempts.Load() == want
+		})
+	}
+
+	// Exhaust automatic starts for dev.example.settings serving "fixture".
+	h.app.startPluginServer("fixture")
+	awaitAttempts(1, "failure 1")
+	nowMs.Store(6000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(2, "failure 2")
+	nowMs.Store(11000)
+	h.app.startPluginServer("fixture")
+	awaitAttempts(3, "failure 3")
+
+	// Disabling/uninstalling or enabling an unrelated plugin must not unlock "fixture".
+	nowMs.Store(999999)
+	h.app.applyPluginLifecycleChange(true)
+	h.settle()
+	if got := kernel.attempts.Load(); got != 3 {
+		t.Fatalf("unrelated disable/uninstall lifecycle reset lockout: attempts = %d, want 3", got)
+	}
+	h.app.allowLocalPluginPrograms("dev.lithe.test.unrelated")
+	h.app.applyPluginLifecycleChange(true)
+	h.settle()
+	if got := kernel.attempts.Load(); got != 3 {
+		t.Fatalf("unrelated enable/install lifecycle reset lockout: attempts = %d, want 3", got)
+	}
+
+	// Re-enabling or reinstalling the failing plugin itself clears its lockout and starts again.
+	h.app.allowLocalPluginPrograms("dev.example.settings")
+	h.app.applyPluginLifecycleChange(true)
+	awaitAttempts(4, "same plugin re-enabled")
+
+	// A nil session without error clears activation history.
+	h.app.finishPluginServerStart(p, "fixture", "dev.example.settings", "1.0.0", nil, nil)
+	h.app.pluginServerMu.Lock()
+	stateAfterNil := h.app.pluginServerActivation["fixture"]
+	h.app.pluginServerMu.Unlock()
+	if stateAfterNil != nil {
+		t.Fatalf("nil session left activation state = %+v, want nil", stateAfterNil)
+	}
+
+	// detachPluginServer also clears activation history owned via pluginServerPreparations or pluginServers.
+	ctxPrep, cancelPrep := context.WithCancel(context.Background())
+	t.Cleanup(cancelPrep)
+	h.app.pluginServerMu.Lock()
+	h.app.pluginServerActivation = map[string]*core.LSPActivationState{
+		"prep-lang":   {ConsecutiveFailures: 2, LastFailureAtMs: 500},
+		"server-lang": {ConsecutiveFailures: 1, LastFailureAtMs: 600},
+		"other-lang":  {ConsecutiveFailures: 3, LastFailureAtMs: 700},
+	}
+	h.app.pluginServerPreparations = map[string]*pluginServerPreparation{
+		"prep-lang": {project: p, cancel: cancelPrep, pluginID: "dev.lithe.test.prep"},
+	}
+	h.app.pluginServers = map[string]*pluginServer{
+		"dev.lithe.test.live": {session: &pluginservice.LanguageSession{PluginID: "dev.lithe.test.live", LanguageID: "server-lang"}, project: p, cancel: func() {}},
+	}
+	h.app.pluginServerLanguages = map[string]string{"server-lang": "dev.lithe.test.live"}
+	h.app.pluginServerMu.Unlock()
+
+	h.app.detachPluginServer("dev.lithe.test.prep")
+	h.app.detachPluginServer("dev.lithe.test.live")
+	if ctxPrep.Err() != context.Canceled {
+		t.Fatal("detachPluginServer did not cancel preparation")
+	}
+	h.app.pluginServerMu.Lock()
+	prepState := h.app.pluginServerActivation["prep-lang"]
+	liveState := h.app.pluginServerActivation["server-lang"]
+	otherState := h.app.pluginServerActivation["other-lang"]
+	h.app.pluginServerMu.Unlock()
+	if prepState != nil || liveState != nil {
+		t.Fatalf("detachPluginServer left activation state: prep=%+v live=%+v", prepState, liveState)
+	}
+	if otherState == nil || otherState.ConsecutiveFailures != 3 {
+		t.Fatalf("detachPluginServer disturbed unrelated language: %+v", otherState)
+	}
+}
+
+func TestPluginStateRetentionFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.StateRetentionFailed == nil {
+		t.Fatal("openPlugins did not wire StateRetentionFailed")
+	}
+	const secretPath = "/private/secret-workspace-path/state-entry"
+	h.app.plugins.StateRetentionFailed(context.Background(), &os.PathError{
+		Op:   "remove",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_state_retention" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("state retention failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
+
+func TestPluginTempCleanupFailureLogsWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   t.TempDir(),
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	if h.app.plugins == nil || h.app.plugins.TempCleanupFailed == nil {
+		t.Fatal("openPlugins did not wire TempCleanupFailed")
+	}
+	const secretPath = "/private/secret-temp-dir/lithe-server-123"
+	h.app.plugins.TempCleanupFailed(context.Background(), &os.PathError{
+		Op:   "removeall",
+		Path: secretPath,
+		Err:  os.ErrPermission,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "language_server_temporary_cleanup" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("temp cleanup failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), secretPath) {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
+	}
+}
+
+func TestOpenPluginsLogsHostSecretPersistErrorWithoutPath(t *testing.T) {
+	kernel := &testKernel{Client: core.NewClient()}
+	logger := &notificationReadLog{}
+	storeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(storeDir, settingsFile), []byte(`{"theme":"dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pluginRoot := t.TempDir()
+	secretDir := filepath.Join(pluginRoot, pluginpkg.StateDirectory, "host-secret")
+	if err := os.MkdirAll(secretDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = newHarnessWithOptions(t, Options{
+		Kernel:       kernel,
+		PluginKernel: kernel,
+		PluginRoot:   pluginRoot,
+		Store:        store.At(storeDir),
+		Logs:         logger,
+	})
+	var matched []notificationReadLogEntry
+	for _, entry := range logger.snapshot() {
+		if entry.event == "app.background.operation_failed" && entry.fields["operation"] == "plugin_host_secret" {
+			matched = append(matched, entry)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("host secret failure logs = %d, want 1 (entries=%+v)", len(matched), logger.snapshot())
+	}
+	encoded, err := json.Marshal(matched[0].fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), pluginRoot) || strings.Contains(string(encoded), "host-secret") {
+		t.Fatalf("logged fields leaked raw path: %s", encoded)
 	}
 }

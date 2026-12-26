@@ -1,6 +1,17 @@
 package core
 
-import "context"
+import (
+	"context"
+	"runtime"
+)
+
+// KeymapPlatform is the native target in Core's keymap vocabulary.
+func KeymapPlatform() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return runtime.GOOS
+}
 
 // KeymapDebugState is the current session observed by the native workbench.
 type KeymapDebugState struct {

@@ -95,11 +95,11 @@ func TestWSLStartDirectoryIsOnlyAWayTheDistributionCanReach(t *testing.T) {
 }
 
 func TestSharedEnvironmentKeepsWhatTheUserShares(t *testing.T) {
-	if got := wslShared(""); got != "TERM:COLORTERM:"+WSLDirectoryVariable {
+	if got := wslShared(""); got != "TERM:COLORTERM:"+WSLDirectoryVariable+":MOTTY_PROMPT_TOKEN" {
 		t.Fatalf("empty WSLENV became %q", got)
 	}
 	got := wslShared("GOPATH/l:term/u::")
-	if got != "GOPATH/l:term/u:COLORTERM:"+WSLDirectoryVariable {
+	if got != "GOPATH/l:term/u:COLORTERM:"+WSLDirectoryVariable+":MOTTY_PROMPT_TOKEN" {
 		t.Fatalf("WSLENV became %q", got)
 	}
 }
@@ -118,7 +118,7 @@ func TestWSLLaunchGivesWslExeOnlyArgumentsItCannotMisread(t *testing.T) {
 	if strings.ContainsAny(line, "\"\\\n\r\t") {
 		t.Fatalf("the command line has a character wsl.exe may re-split: %q", line)
 	}
-	if !slices.Contains(env, WSLDirectoryVariable+"=/home/me/my project") || !slices.Contains(env, "WSLENV=KEEP/p:TERM:COLORTERM:"+WSLDirectoryVariable) {
+	if !slices.Contains(env, "MOTTY_PROMPT_TOKEN=wsl-token") || !slices.Contains(env, WSLDirectoryVariable+"=/home/me/my project") || !slices.Contains(env, "WSLENV=KEEP/p:TERM:COLORTERM:"+WSLDirectoryVariable+":MOTTY_PROMPT_TOKEN") {
 		t.Fatalf("env = %q", env)
 	}
 }

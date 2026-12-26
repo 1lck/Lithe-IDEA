@@ -164,8 +164,9 @@ func (a *App) requestVcsMergeVersions(p *project, d *document, s *gitConflictSel
 	if m.requested {
 		return
 	}
-	mergeKernel, mergeOK := a.kernel.(mergeLayoutKernel)
-	_, vcsOK := a.vcsKernel()
+	coreKernel := a.kernel
+	mergeKernel, mergeOK := coreKernel.(mergeLayoutKernel)
+	_, vcsOK := coreKernel.(vcsKernel)
 	if d == nil || !mergeOK || !vcsOK {
 		m.failed = true
 		return
@@ -218,7 +219,7 @@ func (a *App) requestVcsMergeVersions(p *project, d *document, s *gitConflictSel
 			baseErr      = ctx.Err()
 		)
 		if baseErr == nil {
-			decoded, capabilities, baseErr = a.runVcs(core.AutomaticRefresh(ctx), p, sessions, call)
+			decoded, capabilities, baseErr = a.runVcs(core.AutomaticRefresh(ctx), coreKernel, p, sessions, call)
 		}
 		var versions core.GitConflictVersions
 		var baseReply core.VcsBaseContentReply

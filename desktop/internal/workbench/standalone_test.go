@@ -29,7 +29,7 @@ func TestStandaloneEditsWithBundledSyntaxWithoutProjectServices(t *testing.T) {
 	options.OpenFile = path
 	options.PluginRoot = filepath.Join(root, "unread-plugins")
 	h := newHarnessWithOptions(t, options)
-	if h.app.plugins != nil || h.app.aiKernel != nil {
+	if h.app.plugins != nil || h.app.inlineEditReady() {
 		t.Fatal("standalone assembled plugin or AI services")
 	}
 	h.app.openStandaloneFile(path)

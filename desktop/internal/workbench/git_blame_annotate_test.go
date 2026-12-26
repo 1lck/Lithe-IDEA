@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,5 +156,42 @@ func TestBlameAnnotateToggleHoverJumpAndContextMenu(t *testing.T) {
 	}
 	if d.view.TextLeft() != textLeftBefore {
 		t.Fatalf("expected textLeft to restore to %v, got %v", textLeftBefore, d.view.TextLeft())
+	}
+}
+
+func TestCopyRevisionToClipboardLogsFailure(t *testing.T) {
+	saved := blameCopyText
+	clipboardErr := errors.New("clipboard unavailable")
+	blameCopyText = func(string) error { return clipboardErr }
+	t.Cleanup(func() { blameCopyText = saved })
+
+	logger := &locateCaptureLog{}
+	a := &App{
+		logSink: logger,
+		chrome:  newChromeState(),
+		text:    i18n.For(i18n.English),
+		now:     time.Now,
+	}
+	a.copyBlameRevision(blameAnnotateBlock{hash: strings.Repeat("a", 40)}, surfaceContextMenu)
+
+	if got := logger.find(operationFailedEvent, "clipboard_copy", ""); got != 1 {
+		t.Fatalf("clipboard_copy operationFailed events = %d, want 1", got)
+	}
+	if a.notice != clipboardErr.Error() {
+		t.Fatalf("notice = %q, want %q", a.notice, clipboardErr.Error())
+	}
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	var actionOp, failOp string
+	for _, ev := range logger.events {
+		switch ev.event {
+		case "app.action.performed":
+			actionOp = ev.op
+		case operationFailedEvent:
+			failOp = ev.op
+		}
+	}
+	if actionOp == "" || failOp != actionOp {
+		t.Fatalf("operationFailed op = %q, want action op %q", failOp, actionOp)
 	}
 }

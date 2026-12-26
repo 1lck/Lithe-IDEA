@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 	"github.com/vivaui/viva/ui"
 )
@@ -60,15 +64,15 @@ func droppedBuildOptionIDs(instance *buildInstance, fields []runOptionField) []s
 // readBuildInstanceDetails fills the dialog's Runtime section and the values of its dropped options in the
 // background. Both are read for this opening of the dialog only; nothing is stored.
 func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropped []string) {
-	session, prefs, root, messages := p.build.options.session, a.buildPrefsStore(), p.root, a.text.Build
+	session, runtimeGeneration, kernel, prefs, root, messages := p.build.options.session, p.build.options.runtimesGeneration, a.kernel, a.buildPrefsStore(), p.root, a.text.Build
 	tool := buildSystemName(&instance)
 	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
 		var values []buildDroppedOption
 		var readErr error
 		if len(dropped) > 0 {
-			values, readErr = readDroppedBuildOptions(ctx, prefs, root, instance, dropped)
+			values, readErr = readDroppedBuildOptions(ctx, kernel, prefs, root, instance, dropped)
 		}
-		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, instance, tool, messages)
+		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
 		if readErr != nil {
 			if safeErr := buildLogError(readErr); safeErr != nil {
 				a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
@@ -89,6 +93,70 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 			if readErr == nil {
 				e.dropped = values
 			}
+			if e.runtimesGeneration == runtimeGeneration {
+				e.runtimes, e.runtimesLoaded = runtimes, true
+				if planErr != nil {
+					e.runtimes = []buildRuntimeView{{name: tool, failure: planErr.Error()}}
+				}
+			}
+		}
+	})
+}
+
+// refreshOpenBuildOptionsRuntimes re-resolves the Runtime section of an already-open build
+// options dialog after toolchain or workspace-trust settings change, without disturbing
+// unsaved option edits or dropped-option state. An empty root applies to the active project
+// (global setting change); a non-empty root only refreshes that matching project.
+func (a *App) refreshOpenBuildOptionsRuntimes(root string) {
+	p := a.project
+	if p == nil || (root != "" && !sameWorkspaceRoot(p.root, root)) {
+		return
+	}
+	e := &p.build.options
+	if !e.open || e.instance == "" {
+		return
+	}
+	instance := p.buildInstanceByID(e.instance)
+	if instance == nil {
+		return
+	}
+	e.runtimesGeneration++
+	a.readBuildInstanceRuntimes(p, *instance, e.session, e.runtimesGeneration)
+}
+
+func sameWorkspaceRoot(left, right string) bool {
+	if left == right {
+		return true
+	}
+	normalize := func(path string) string {
+		cleaned := filepath.Clean(path)
+		if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+			cleaned = filepath.Clean(resolved)
+		}
+		return cleaned
+	}
+	a, b := normalize(left), normalize(right)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func (a *App) readBuildInstanceRuntimes(p *project, instance buildInstance, session, generation int) {
+	kernel, tool, messages := a.kernel, buildSystemName(&instance), a.text.Build
+	a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
+		runtimes, planErr := a.resolveBuildRuntimes(ctx, p, kernel, instance, tool, messages)
+		if planErr != nil {
+			if safeErr := buildLogError(planErr); safeErr != nil {
+				a.backgroundFailedIn(ctx, "build_options_runtime", safeErr)
+			}
+			// log-exempt: 用户取消：取消或关闭项目后放弃刷新构建运行时，不记为后台故障。
+		}
+		return func(a *App) {
+			e := &p.build.options
+			if !e.open || e.session != session || e.runtimesGeneration != generation {
+				return
+			}
 			e.runtimes, e.runtimesLoaded = runtimes, true
 			if planErr != nil {
 				e.runtimes = []buildRuntimeView{{name: tool, failure: planErr.Error()}}
@@ -99,20 +167,24 @@ func (a *App) readBuildInstanceDetails(p *project, instance buildInstance, dropp
 
 // resolveBuildRuntimes is the build tool, named tool, and each runtime it runs on, resolved through the
 // candidates Core orders for the instance, the same lookup a build makes but without its version probes.
-func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, instance buildInstance, tool string, messages i18n.BuildMessages) ([]buildRuntimeView, error) {
-	settings, err := a.loadPluginPreferenceSources(ctx, instance.Manifest, p.root)
+func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, kernel Kernel, instance buildInstance, tool string, messages i18n.BuildMessages) ([]buildRuntimeView, error) {
+	if kernel == nil {
+		return nil, errors.New("build options kernel is unavailable")
+	}
+	settings, err := pluginsettings.New(kernel, a.globalToolchainRoot()).Load(ctx, instance.Manifest, p.root)
 	if err != nil {
 		return nil, err
 	}
-	invocation, err := a.kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
+	invocation, err := kernel.PlanBuildInvocation(ctx, instance.Manifest, instance.BuildSystemID, core.BuildInvocationRequest{Root: instance.Root, Platform: buildPlatform(), Settings: settings.State.Settings})
 	if err != nil {
 		return nil, err
 	}
+	consumer := buildConsumerID(instance)
 	runtimes := make(map[string]buildExecution, len(invocation.RuntimeDependencies))
 	views := make([]buildRuntimeView, 0, len(invocation.RuntimeDependencies)+1)
 	resolve := func(name string, candidates []core.BuildExecutableCandidate, minimum string) (buildExecution, bool) {
 		view := buildRuntimeView{name: name}
-		resolved, err := a.resolveBuildCandidates(ctx, p, instance.Root, candidates, minimum, messages, runtimes)
+		resolved, err := a.resolveBuildCandidates(ctx, kernel, p, consumer, instance.Root, candidates, minimum, messages, runtimes, nil)
 		if err != nil {
 			view.failure = err.Error()
 		} else {
@@ -137,24 +209,41 @@ func (a *App) resolveBuildRuntimes(ctx context.Context, p *project, instance bui
 }
 
 // readDroppedBuildOptions is the value each dropped option has in the local and the team document, as the
-// instance's root reads it: the root's own value, else the build system's, else its instance default. An
-// option that has neither is left out.
-func readDroppedBuildOptions(ctx context.Context, prefs buildprefs.LocalStore, root string, instance buildInstance, ids []string) ([]buildDroppedOption, error) {
+// instance's root reads it: the root's own value, else the build system's, else its instance default. Both
+// layers are validated through Core (build.projectOptions for the standalone team document and
+// build.resolveStoredOptions for the local envelope) before extracting values. An option that has neither
+// is left out.
+func readDroppedBuildOptions(ctx context.Context, kernel Kernel, prefs buildprefs.LocalStore, root string, instance buildInstance, ids []string) ([]buildDroppedOption, error) {
+	if kernel == nil {
+		return nil, errors.New("build options kernel is unavailable")
+	}
 	docs, err := buildprefs.Read(ctx, prefs, root)
+	if err != nil {
+		return nil, err
+	}
+	teamDoc, err := kernel.ValidateBuildProjectOptions(ctx, docs.Team)
+	if err != nil {
+		return nil, err
+	}
+	storage, err := kernel.ResolveStoredBuildOptions(ctx, teamDoc, docs.Local)
 	if err != nil {
 		return nil, err
 	}
 	var local struct {
 		Document json.RawMessage `json:"document"`
 	}
-	if err := json.Unmarshal(docs.Local, &local); err != nil {
+	if err := json.Unmarshal(storage.Local, &local); err != nil {
 		return nil, err
+	}
+	trimmed := bytes.TrimSpace(local.Document)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return nil, errors.New("build.resolveStoredOptions returned no local document")
 	}
 	var options []buildDroppedOption
 	for _, id := range ids {
 		option := buildDroppedOption{id: id}
 		option.local, option.hasLocal = storedBuildOptionValue(local.Document, instance.BuildSystemID, instance.Root, id)
-		option.team, option.hasTeam = storedBuildOptionValue(docs.Team, instance.BuildSystemID, instance.Root, id)
+		option.team, option.hasTeam = storedBuildOptionValue(teamDoc, instance.BuildSystemID, instance.Root, id)
 		if option.hasLocal || option.hasTeam {
 			options = append(options, option)
 		}
@@ -218,7 +307,7 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 	}
 	e.saving, e.failure = true, ""
 	p.build.optionSaving = true
-	session, prefs, root, target := e.session, a.buildPrefsStore(), p.root, *instance
+	session, kernel, prefs, root, target := e.session, a.kernel, a.buildPrefsStore(), p.root, *instance
 	a.saveBuildOptionChanges(p, instance, changes, nil, func(_ json.RawMessage, err error) {
 		a.finishBuildLocalWrite(p)
 		if err != nil {
@@ -237,7 +326,7 @@ func (a *App) clearDroppedBuildOptions(p *project) {
 			return
 		}
 		a.background(p, buildRequestTimeout, func(ctx context.Context) func(*App) {
-			values, err := readDroppedBuildOptions(ctx, prefs, root, target, ids)
+			values, err := readDroppedBuildOptions(ctx, kernel, prefs, root, target, ids)
 			if err != nil {
 				if safeErr := buildLogError(err); safeErr != nil {
 					a.backgroundFailedIn(ctx, "build_options_dropped", safeErr)
@@ -358,7 +447,7 @@ func (a *App) buildDroppedOptionRows(language i18n.Language, p *project, ready b
 	ui.Row().FillWidth().Children(func() {
 		ui.Spacer()
 		ui.Part("clear-dropped")
-		if ui.Button(i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready).Clicked() {
+		if ui.Button(i18n.Shared(language, "desktop.build.clearDropped")).Outline().Small().Disabled(!ready || p.build.optionSaving).Clicked() {
 			ui.After(func() {
 				a.performed("build.options.clearDropped", surfaceButton)
 				a.clearDroppedBuildOptions(p)

@@ -4,7 +4,7 @@
 
 ## 先说结论
 
-快捷键导入直接放在 IDE 的 Go 客户端中，用户在设置的快捷键页面选择来源文件，预览后确认创建独立方案。按 2026-11-14 用户明确要求，这项迁移能力不再通过插件实现，也不新增 Rust 导入模块；此决定是 `develop-lithe` 共享规则默认归 Rust Core、工具格式默认归插件的明确任务例外，不扩大到其他功能。旧客户端通过插件导入的方案已归档，不再决定当前 Viva 客户端的快捷键导入入口。2026-11-30 起，IDEA 动作映射表与导航/调试默认键由 Rust Core 的 `keymap.workbenchActions` 提供共享真源，Go 侧保留来源文件解析、按键规范化与冲突规划。
+快捷键导入直接放在 IDE 的 Go 客户端中，用户在设置的快捷键页面选择来源文件，预览后确认创建独立方案。按 2026-11-14 用户明确要求，这项迁移能力不再通过插件实现，也不新增 Rust 导入模块；此决定是 `develop-lithe` 共享规则默认归 Rust Core、工具格式默认归插件的明确任务例外，不扩大到其他功能。旧客户端通过插件导入的方案已归档，不再决定当前 Viva 客户端的快捷键导入入口。2026-11-30 起，IDEA 动作映射表与导航/调试默认键由 Rust Core 的 `keymap.workbenchActions` 提供共享真源；2026-12-23 起，键盘快捷键导入的冲突检测与默认键位让位规划委托给 Rust Core 的纯载荷命令 `keymap.planImportBindings`，Go 侧保留来源文件解析、按键规范化与宿主侧非按键鼠标绑定校验。
 
 ## 问题
 
@@ -12,9 +12,10 @@
 
 ## 决策
 
-- `desktop/internal/keymapimport/` 持有独立的来源解析、按键规范化和冲突规划；IDEA 动作 ID 映射统一通过 `shortcuts.IDEAAction` 查询 Core 的 `keymap.workbenchActions` 共享目录。带注释的 JSON（JSONC）使用 `hujson`，XML 使用 Go 标准库；按键最终交给 `shortcuts.Decode` 检查，确保预览可表达的按键与 Viva 实际监听的一致。
+- `desktop/internal/keymapimport/` 持有独立的来源解析与按键规范化；IDEA 动作 ID 映射统一通过 `shortcuts.IDEAAction` 查询 Core 的 `keymap.workbenchActions` 共享目录。带注释的 JSON（JSONC）使用 `hujson`，XML 使用 Go 标准库；按键最终交给 `shortcuts.Decode` 检查，确保预览可表达的按键与 Viva 实际监听的一致。
+- 键盘快捷键导入的冲突检测与默认键位让位规划委托给 Rust Core 的纯载荷命令 `keymap.planImportBindings`（经 `desktop/internal/core/keymap_import.go` 调用，已加入 `payloadOnlyCommands`）；宿主侧仅保留鼠标中键与侧键等非按键绑定的冲突/让位检查，且在存在任意冲突时统一清空 `Proposal` 与 `Displaced`，避免部分导入。
 - 首期由用户明确选择 VS Code/Cursor 的 `keybindings.json` 或 IDEA 的键位 XML；不扫描安装目录，不推测 IDE、Profile 或父方案的默认键。XML 声明父方案时明确提示只导入显式覆盖。来源没有可导入项时不创建空方案。
-- 未知动作明确跳过。VS Code 的有条件规则、连续按键、需要参数的命令或不支持按键仍整项跳过并保留当前快捷键；IDEA XML 的同一 `<action>` 若同时包含鼠标/连续键规则与有效键盘快捷键，则导入受支持的键盘快捷键并在预览中按单条绑定说明被跳过的规则（并支持同目标别名去重合并），仅含不支持规则的动作仍整项跳过并保留当前快捷键。来源规则不会被推广成全局快捷键。VS Code 的减号移除规则只说明跳过，不用它删除 Lithe 的键。
+- 未知动作明确跳过。VS Code 的 `"when"` 条件委托给 Rust Core 的 `keymap.parseContext` 与 `keymap.evaluateContext`（已加入 `payloadOnlyCommands`）：因 Core 将上下文键建模为布尔值而 VS Code 键可能为字符串，仅无上下文键依赖的常量表达式（如 `""`、`"true"`、`"(true)"`、`"!false"`、`"false == false"`、`"'a' == 'a'"`）经 `evaluateContext` 判定为真后按无条件导入；恒假常量、任何引用上下文键的表达式（含 `editorLangId != 'markdown'`、`true || editorFocus` 等）以及 Core 返回语法/预算诊断（如 VS Code 独有的正则运算符）的规则仍整项跳过并标为 `conditional`，不阻断同文件其他有效规则。连续按键、需要参数的命令或不支持按键仍整项跳过并保留当前快捷键；IDEA XML 的同一 `<action>` 若同时包含鼠标/连续键规则与有效键盘快捷键，则导入受支持的键盘快捷键并在预览中按单条绑定说明被跳过的规则（并支持同目标别名去重合并），仅含不支持规则的动作仍整项跳过并保留当前快捷键。来源规则不会被推广成全局快捷键。VS Code 的减号移除规则只说明跳过，不用它删除 Lithe 的键。
 - 冲突规划以完整的当前动作表和有效绑定为基线。同次导入允许交换两个动作的按键；占用未修改的默认键会在预览中列出让位项，显式清空相应默认键。若占用用户自定义键，或两个导入动作争用同一按键，整次导入禁止应用，不能部分保存。
 - 来源由独立的所选文件只读 adapter 做有界读取与确认前的身份、字节核验。macOS 文件选择器只授予所选文件访问权限，不能先用 `os.OpenRoot` 打开其父目录；在“文稿”等受保护目录下，打开未获授权的父目录可能停在系统隐私检查。Unix 使用非阻塞只读打开并核验 regular-file 身份，拒绝文件被替换为管道或符号链接。每文件最多 1 MiB、最多 4096 条规则、每动作最多八个键；JSON 嵌套最多 32 层，XML 最多 16 层并拒绝 DTD 和实体声明。读取和解析由 Viva 页面管理的后台任务（Effect）持有，取消、关闭和过期结果不发布。
 - 保存复用既有 Rust Core 方案规则，先在后台的局部值完成 `saveAs` 和 `update`，确认来源和当前设置仍与预览基线一致后，只发布一次完整方案。新方案不会修改原方案；用户可通过方案选择器切回。此处没有新增 Core 命令或插件 API。
@@ -52,7 +53,9 @@
 
 ## 适用范围
 
+- `desktop/internal/core/keymap_context.go`
 - `desktop/internal/keymapimport/`
 - `desktop/internal/settingswindow/keymap_import.go`
 - `desktop/internal/settingswindow/keymap_import_view.go`
+- `desktop/internal/workbench/shortcut_context.go`
 - `shared/platform-feature-matrix/features/keymap-customization.json`

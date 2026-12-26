@@ -5,7 +5,7 @@
   "capability": "控制窗口最小化、最大化或全屏、关闭，并恢复上次窗口布局",
   "owner": "Workbench",
   "verification": "在工作台使用系统窗口按钮检查最小化、关闭及支持的最大化，通过动作切换全屏；移动并调整窗口后关闭再打开，检查布局恢复和屏幕边界；设置与日志等独立窗口分别调整后重新打开检查布局。",
-  "notes": "macOS 使用系统窗口按钮和原生全屏；Windows 和 Linux 由标题栏适配提供窗口控制。最大化状态仅在 Windows 和 Linux 恢复，位置恢复取决于桌面系统允许的窗口定位能力。",
+  "notes": "macOS 使用系统窗口按钮和原生全屏；Windows 和 Linux 由标题栏适配提供窗口控制。最大化状态仅在 Windows 和 Linux 恢复，位置恢复取决于桌面系统允许的窗口定位能力。日志窗口侧栏与详情分隔条（sideSplit / split）均传入 w.text.Panel.Resize 作为本地化无障碍标签。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,9 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/window_size.go",
       "desktop/internal/windowplace/windowplace.go",
-      "desktop/internal/windowcontrols/style.go"
+      "desktop/internal/windowcontrols/style.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/logwindow/window_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/window_size.go",
       "desktop/internal/windowplace/windowplace.go",
-      "desktop/internal/windowcontrols/style.go"
+      "desktop/internal/windowcontrols/style.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/logwindow/window_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/workbench/window_sessions.go",
       "desktop/internal/workbench/window_size.go",
       "desktop/internal/windowplace/windowplace.go",
-      "desktop/internal/windowcontrols/style.go"
+      "desktop/internal/windowcontrols/style.go",
+      "desktop/internal/logwindow/window.go",
+      "desktop/internal/logwindow/window_test.go"
     ]
   },
   "legacy": {

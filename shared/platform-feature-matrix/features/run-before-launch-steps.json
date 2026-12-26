@@ -15,7 +15,9 @@
       "desktop/internal/workbench/runconfig_form_view.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/core/run_before_launch.go",
-      "desktop/internal/workbench/runconfig_before_launch_test.go"
+      "desktop/internal/workbench/runconfig_before_launch_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/workbench/runconfig_form_view.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/core/run_before_launch.go",
-      "desktop/internal/workbench/runconfig_before_launch_test.go"
+      "desktop/internal/workbench/runconfig_before_launch_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/workbench/runconfig_form_view.go",
       "desktop/internal/workbench/runconfig_edit.go",
       "desktop/internal/core/run_before_launch.go",
-      "desktop/internal/workbench/runconfig_before_launch_test.go"
+      "desktop/internal/workbench/runconfig_before_launch_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_test.go",
+      "desktop/internal/workbench/build_runconfig_controls_visual_test.go"
     ]
   }
 }

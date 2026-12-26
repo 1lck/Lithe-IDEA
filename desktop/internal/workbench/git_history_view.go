@@ -46,8 +46,11 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		lang := a.language()
 		single, revision := len(revisions) == 1, revisions[0]
 		commit, _ := p.log.commit(keys[0])
+		// Each item waits only for its own kind of work in the window: the history actions for
+		// one another, the branch dialogs for theirs. Core queues the Git writes that change the
+		// same state.
 		busy := p.historyBusy()
-		branchBusy := busy || a.branch.busy
+		branchBusy := a.branch.busy
 		hints, ready := a.historyHints(p, root, revisions)
 		menu.WidthRange(220, 300)
 		menu.Sub(i18n.Shared(lang, "menu.copy"), func(sub *ui.MenuItems) {
@@ -69,7 +72,7 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.compareWithLocal")).Icon(a.actionIcon(actionicons.Diff)).Disabled(!single || !canCompare || !p.hasRepository() || p.log.comparing).Clicked() {
 			ui.After(func() { a.compareCommitWithLocal(p, root, revision) })
 		}
-		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchAvailable(p)).Clicked() {
+		if menu.Item(i18n.Shared(lang, "desktop.gitPatch.exportCommit")).Disabled(!single || !a.gitPatchExportable(p)).Clicked() {
 			a.exportCommitGitPatch(p, root, commit)
 		}
 		if menu.Item(i18n.Shared(lang, "desktop.contextMenu.checkoutRevision")).Disabled(!single || branchBusy).Clicked() {
@@ -111,7 +114,7 @@ func (a *App) logCommitMenu(p *project, row int) func(*ui.MenuItems) {
 			sub.Separator()
 			if sub.Item(i18n.Shared(lang, "desktop.rebase.fromHere")).Disabled(!single || busy).Clicked() {
 				// The rebase works in the repository of the commit, nested or the project's own.
-				a.beginRebaseFromHere(p, root, revision, "")
+				a.beginRebaseFromHere(p, root, revision)
 			}
 		}).Icon(a.actionIcon(actionicons.Edit))
 		if rootNamesOffered(p) {
@@ -338,17 +341,22 @@ func (a *App) drawHistoryConfirmDialog(p *project) {
 func (a *App) drawHistoryResetDialog(p *project) {
 	h := &p.gitHistory
 	lang := a.language()
+	busy := p.historyBusy()
 	open := true
 	description := i18n.SharedFormat(lang, "git.resetToCommitPrompt", map[string]string{"hash": shortHash(h.reset.revision)})
 	closed := ui.Modal(&open, i18n.Shared(lang, "git.resetToCommit"), ui.ModalSpec{Description: description, Width: 460}, func() {
 		ui.Column().FillWidth().Gap(4).Children(func() {
 			for _, mode := range historyResetModes {
-				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth()
+				button := ui.Button(historyResetModeText(lang, mode)).Primary().FillWidth().Disabled(busy)
 				if h.reset.mode != mode {
 					button = button.Ghost()
 				}
 				if button.Clicked() {
-					ui.After(func() { h.reset.mode = mode })
+					ui.After(func() {
+						if !p.historyBusy() {
+							h.reset.mode = mode
+						}
+					})
 				}
 			}
 		})
@@ -356,7 +364,7 @@ func (a *App) drawHistoryResetDialog(p *project) {
 		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Clicked() {
 			open = false
 		}
-		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(p.historyBusy())
+		reset := ui.Button(i18n.Shared(lang, "native.reset")).Primary().Disabled(busy)
 		if h.reset.mode == core.GitResetHard {
 			reset = reset.Danger()
 		}

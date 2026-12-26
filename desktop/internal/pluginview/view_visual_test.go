@@ -215,3 +215,103 @@ func TestVisualCanvasEllipsis(t *testing.T) {
 		}
 	}
 }
+
+// TestVisualPluginViewDisabledControls renders enabled vs disabled native textField, select,
+// segmented, toggle, and button controls in dark/light themes and zh-Hans/en languages.
+// Opt in with -tags 'vivahead lithevisual' and LITHE_VISUAL_OUTPUT_DIR.
+func TestVisualPluginViewDisabledControls(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR to capture plugin view disabled controls")
+	}
+	if err := os.MkdirAll(out, 0755); err != nil {
+		t.Fatal(err)
+	}
+	viewJSON := func(language i18n.Language, enabled bool) json.RawMessage {
+		title, fieldLabel, fieldValue, selectLabel, optA, optB, segLabel, segAll, segRecent, toggleLabel, btnLabel, infoText :=
+			"Controls", "Endpoint", "https://example.test", "Mode", "Alpha", "Beta", "Scope", "All", "Recent", "Auto refresh", "Apply", "Configured by plugin state."
+		if language == i18n.Chinese {
+			title, fieldLabel, fieldValue, selectLabel, optA, optB, segLabel, segAll, segRecent, toggleLabel, btnLabel, infoText =
+				"控件状态", "端点", "https://example.test", "模式", "甲", "乙", "范围", "全部", "最近", "自动刷新", "应用", "由插件状态控制。"
+		}
+		raw, err := json.Marshal([]map[string]any{{
+			"type":  "section",
+			"title": title,
+			"children": []map[string]any{
+				{"type": "textField", "id": "endpoint", "label": fieldLabel, "info": infoText, "value": fieldValue, "width": "fill", "enabled": enabled},
+				{"type": "select", "id": "mode", "label": selectLabel, "value": "a", "enabled": enabled, "options": []map[string]string{
+					{"value": "a", "label": optA},
+					{"value": "b", "label": optB},
+				}},
+				{"type": "segmented", "id": "scope", "label": segLabel, "value": "all", "enabled": enabled, "options": []map[string]string{
+					{"value": "all", "label": segAll},
+					{"value": "recent", "label": segRecent},
+				}},
+				{"type": "toggle", "id": "auto", "label": toggleLabel, "value": true, "enabled": enabled},
+				{"type": "button", "id": "apply", "text": btnLabel, "tone": "primary", "enabled": enabled},
+			},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	for _, language := range []i18n.Language{i18n.Chinese, i18n.English} {
+		for _, dark := range []bool{true, false} {
+			for _, enabled := range []bool{true, false} {
+				stateName := "disabled"
+				if enabled {
+					stateName = "enabled"
+				}
+				themeName := "light"
+				theme := ui.LightTheme()
+				if dark {
+					themeName = "dark"
+					theme = ui.DarkTheme()
+				}
+				name := "pluginview-controls-" + stateName + "-" + themeName + "-" + language.Code()
+				t.Run(name, func(t *testing.T) {
+					b := newBackend(t)
+					b.answer = func(map[string]any) (json.RawMessage, bool, error) {
+						return viewJSON(language, enabled), true, nil
+					}
+					s := b.session()
+					show(s)
+					b.answered(s)
+					if !s.Drawn() {
+						t.Fatalf("view was not drawn: %v", s.Err())
+					}
+					background := theme.Background
+					invalidator := &app.Invalidator{}
+					host := &Host{
+						Palette:  visualPalette(theme, dark),
+						Language: language,
+						Icon:     HostIcon,
+						Info: func(text string) {
+							ui.Button("i").Small().Ghost().Tooltip(text)
+						},
+					}
+					page := ui.NewPage(ui.PageConfig{
+						View: func() {
+							ui.Key("body")
+							ui.Column().Fill().Background(theme.Background).Children(func() { Draw(s, host, true) })
+						},
+						Theme:            &theme,
+						Background:       &background,
+						Invalidator:      invalidator,
+						EllipsisTooltips: true,
+					})
+					session, err := headless.Open(desktop.Configure(page, app.Config{Width: 480, Height: 340, Invalidator: invalidator}), nil, headless.Options{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(session.Close)
+					if err := session.Screenshot(filepath.Join(out, name+".png")); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
+	}
+}

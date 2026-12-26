@@ -3,10 +3,10 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -30,8 +30,9 @@ import (
 const (
 	// gitObserveDebounce coalesces the burst of writes one Git command makes.
 	gitObserveDebounce = 150 * time.Millisecond
-	// gitObserveMaxPaths is the most changed paths kept for one classification. Beyond it the
-	// change is handled as a full rescan.
+	// gitObserveMaxPaths is the most changed metadata paths kept for one classification. Beyond
+	// it the change is handled as a full rescan. Workspace path classification and directory
+	// checks read in pages and keep every path.
 	gitObserveMaxPaths = 512
 	// gitWorktreeQuiet is how long the working tree stays unchanged before its change is read: a
 	// save, or the burst of files one tool writes, is read once and at once.
@@ -72,6 +73,17 @@ func gitObserveNow() int64 { return int64(time.Since(gitObserveEpoch)) }
 type gitObserveKernel interface {
 	GitWatchContextOf(ctx context.Context, root string) (core.GitWatchContext, bool, error)
 	GitClassifyMetadataChanges(ctx context.Context, metadata core.GitMetadataContext, paths []string) ([]core.GitMetadataEvent, error)
+	GitClassifyMetadataEffects(ctx context.Context, metadata core.GitMetadataEffectsContext, paths []string, platform string) ([]core.GitMetadataPathEffects, error)
+}
+
+// workspacePathPlatform is the path syntax Core classifies a workspace's watched paths with: a
+// local workspace on a Windows host uses Windows rules, and every other workspace — a remote host,
+// or a local host that is not Windows — uses POSIX rules.
+func workspacePathPlatform(local bool) string {
+	if local && runtime.GOOS == "windows" {
+		return "windows"
+	}
+	return "posix"
 }
 
 // gitObservation is the Git metadata watch of the open project.
@@ -80,8 +92,8 @@ type gitObservation struct {
 	gen      int
 	metadata *core.GitMetadataContext
 	watches  map[string]*documentWatch
-	// paths are changed paths waiting for classification; full asks for a rescan whatever
-	// the paths say.
+	// paths holds changed paths in the observed workspace's syntax (POSIX on a remote
+	// host). full asks for a rescan whatever the paths say.
 	paths        []string
 	full         bool
 	nestedResync bool
@@ -110,6 +122,13 @@ type gitObservation struct {
 	refsTooLarge bool
 	// refsPending deduplicates background stat checks when a late-created refs directory appears.
 	refsPending bool
+	// infoStat is the FileInfo observed when the shared info directory watch was opened, so a
+	// directory replacement can be distinguished from an in-place change.
+	infoStat os.FileInfo
+	// infoPending and infoRecheck deduplicate background stat checks when the shared info
+	// directory is created, removed, or replaced.
+	infoPending bool
+	infoRecheck bool
 	// openWatch overrides native directory/tree watch creation in deterministic package tests.
 	openWatch func(dir string, tree bool, wake func()) (documentDirectoryWatch, error)
 }
@@ -132,10 +151,19 @@ func gitCommonDirectory(metadata *core.GitMetadataContext) string {
 	return metadata.GitDirectory
 }
 
+func isGitInfoDir(metadata *core.GitMetadataContext, target gitWatchTarget) bool {
+	if target.tree {
+		return false
+	}
+	common := gitCommonDirectory(metadata)
+	return common != "" && target.dir == filepath.Join(common, "info")
+}
+
 // localGitWatchTargets returns the metadata directories to observe for a local repository.
 // Watching the shared refs directory as a tree covers both local branches (refs/heads/...)
 // and remote-tracking refs (refs/remotes/<remote>/...) without watching objects, logs, or
-// other worktrees.
+// other worktrees; watching the shared info directory covers direct edits to info/exclude even
+// when a linked worktree's main checkout lies outside the open workspace.
 func localGitWatchTargets(watch core.GitWatchContext) []gitWatchTarget {
 	targets := []gitWatchTarget{{dir: watch.GitDirectory}}
 	common := watch.GitCommonDirectory
@@ -149,6 +177,10 @@ func localGitWatchTargets(watch core.GitWatchContext) []gitWatchTarget {
 		refs := filepath.Join(common, "refs")
 		if info, err := os.Stat(refs); err == nil && info.IsDir() {
 			targets = append(targets, gitWatchTarget{dir: refs, tree: true})
+		}
+		infoDir := filepath.Join(common, "info")
+		if info, err := os.Stat(infoDir); err == nil && info.IsDir() {
+			targets = append(targets, gitWatchTarget{dir: infoDir})
 		}
 	}
 	return targets
@@ -258,13 +290,20 @@ func (a *App) startGitWatch(p *project, target gitWatchTarget) {
 	slot := &documentWatch{}
 	o.watches[target.dir] = slot
 	a.tasks.running.Add(1)
+	isInfo := isGitInfoDir(o.metadata, target)
 	wake := func() {
 		a.post(func(a *App) { a.drainGitWatch(p, target, slot) })
 	}
 	go func() {
 		defer a.tasks.running.Done()
+		var dirStat os.FileInfo
+		if isInfo {
+			if stat, statErr := os.Stat(target.dir); statErr == nil && stat.IsDir() {
+				dirStat = stat
+			}
+		}
 		watch, err := open(target.dir, target.tree, wake)
-		slot.finish(watch, err)
+		slot.finishWithStat(watch, dirStat, err)
 		wake()
 	}()
 }
@@ -279,14 +318,23 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 	if ready {
 		// The watch was installed after the last status: one rescan covers the gap.
 		p.observe.full = true
+		if err == nil && isGitInfoDir(p.observe.metadata, target) {
+			p.observe.infoStat = slot.fileInfo()
+		}
 		if err != nil {
-			a.backgroundFailed("git_metadata_watch", documentLogError(err))
-			if target.tree && errors.Is(err, app.ErrWatchTooLarge) {
-				if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == filepath.Join(common, "refs") {
-					p.observe.refsTooLarge = true
-					slot.close()
-					delete(p.observe.watches, target.dir)
-					a.startGitRefFallbackWatches(p, target.dir)
+			if isGitInfoDir(p.observe.metadata, target) && errors.Is(err, os.ErrNotExist) {
+				slot.close()
+				delete(p.observe.watches, target.dir)
+				p.observe.infoStat = nil
+			} else {
+				a.backgroundFailed("git_metadata_watch", documentLogError(err))
+				if target.tree && errors.Is(err, app.ErrWatchTooLarge) {
+					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == filepath.Join(common, "refs") {
+						p.observe.refsTooLarge = true
+						slot.close()
+						delete(p.observe.watches, target.dir)
+						a.startGitRefFallbackWatches(p, target.dir)
+					}
 				}
 			}
 		}
@@ -299,16 +347,24 @@ func (a *App) drainGitWatch(p *project, target gitWatchTarget, slot *documentWat
 			p.observe.nestedResync = true
 			slot.close()
 			delete(p.observe.watches, target.dir)
+			if isGitInfoDir(p.observe.metadata, target) {
+				p.observe.infoStat = nil
+			}
 			a.startGitWatch(p, target)
 		} else {
 			for _, name := range changes.Names {
 				a.addGitPath(p, filepath.Join(target.dir, filepath.FromSlash(name)))
-				if !target.tree && !p.observe.refsTooLarge && !p.observe.refsPending && name == "refs" {
+				if !target.tree && name == "refs" && !p.observe.refsTooLarge && !p.observe.refsPending {
 					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == common {
 						refsDir := filepath.Join(common, "refs")
 						if _, ok := p.observe.watches[refsDir]; !ok {
 							a.startGitRefTreeIfDir(p, refsDir)
 						}
+					}
+				}
+				if !target.tree && name == "info" {
+					if common := gitCommonDirectory(p.observe.metadata); common != "" && target.dir == common {
+						a.refreshGitInfoWatch(p, filepath.Join(common, "info"))
 					}
 				}
 			}
@@ -359,6 +415,53 @@ func (a *App) startGitRefTreeIfDir(p *project, refsDir string) {
 			p.observe.refsPending = false
 			if isDir && p.observe.watches != nil && !p.observe.refsTooLarge {
 				a.startGitWatch(p, gitWatchTarget{dir: refsDir, tree: true})
+			}
+		}
+	})
+}
+
+// refreshGitInfoWatch installs, replaces, or drops the non-recursive watch on the shared info
+// directory when the common Git directory reports a change to "info".
+func (a *App) refreshGitInfoWatch(p *project, infoDir string) {
+	o := &p.observe
+	if o.infoPending {
+		o.infoRecheck = true
+		return
+	}
+	o.infoPending = true
+	gen := o.gen
+	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
+		stat, err := os.Stat(infoDir)
+		isDir := err == nil && stat.IsDir()
+		return func(a *App) {
+			if a.project != p || p.observe.gen != gen {
+				return
+			}
+			o := &p.observe
+			o.infoPending = false
+			if o.watches != nil {
+				slot, hasSlot := o.watches[infoDir]
+				if !isDir {
+					if hasSlot {
+						slot.close()
+						delete(o.watches, infoDir)
+						o.infoStat = nil
+					}
+				} else {
+					needWatch := !hasSlot || slot.failed() || o.infoStat == nil || !os.SameFile(o.infoStat, stat)
+					if needWatch {
+						if hasSlot {
+							slot.close()
+							delete(o.watches, infoDir)
+						}
+						o.infoStat = stat
+						a.startGitWatch(p, gitWatchTarget{dir: infoDir})
+					}
+				}
+			}
+			if o.infoRecheck {
+				o.infoRecheck = false
+				a.refreshGitInfoWatch(p, infoDir)
 			}
 		}
 	})
@@ -430,13 +533,44 @@ func (a *App) scheduleGitObservation(p *project) {
 		}
 		if full {
 			return func(a *App) {
-				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync})
+				a.finishGitObservation(p, gitChangeScope{status: true, history: true, nestedStructural: nestedResync, ignoreRule: nestedResync})
 			}
 		}
-		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, paths)
+		watched := core.GitMetadataEffectsContext{
+			GitDirectory:       metadata.GitDirectory,
+			GitCommonDirectory: metadata.GitCommonDirectory,
+		}
+		binding := core.RemoteWorkspaceOf(ctx)
+		boundPaths := paths
+		if binding != nil {
+			var err error
+			boundPaths, err = remoteGitMetadataPaths(binding, &watched, paths)
+			if err != nil {
+				a.backgroundFailedIn(ctx, "git_metadata_changes", err)
+				return func(a *App) { a.finishGitObservation(p, gitScopeOf(nil, err)) }
+			}
+		}
+		events, err := kernel.GitClassifyMetadataChanges(ctx, metadata, boundPaths)
+		if err != nil {
+			a.backgroundFailedIn(ctx, "git_metadata_changes", err)
+		}
 		scope := gitScopeOf(events, err)
 		scope.status = scope.status || worktree
-		scope.nestedStructural = scope.nestedStructural || nestedResync || gitMetadataPathsAffectRepos(metadata, paths, events, err)
+		effects, effectsErr := kernel.GitClassifyMetadataEffects(ctx, watched, paths, workspacePathPlatform(binding == nil))
+		if effectsErr == nil && len(effects) != len(paths) {
+			effectsErr = fmt.Errorf("Core classified %d of %d Git metadata paths", len(effects), len(paths))
+		}
+		if effectsErr != nil {
+			a.backgroundFailedIn(ctx, "git_metadata_effects", effectsErr)
+		}
+		// A classification Core could not answer rescans conservatively.
+		repositories, ignoreRules := effectsErr != nil, effectsErr != nil
+		for _, effect := range effects {
+			repositories = repositories || effect.AffectsRepositories
+			ignoreRules = ignoreRules || effect.AffectsIgnoreRules
+		}
+		scope.nestedStructural = scope.nestedStructural || nestedResync || repositories
+		scope.ignoreRule = scope.ignoreRule || nestedResync || ignoreRules
 		return func(a *App) { a.finishGitObservation(p, scope) }
 	})
 }
@@ -476,12 +610,93 @@ func (a *App) observeWorktreeChange(p *project) {
 	a.scheduleGitObservation(p)
 }
 
-// resumeGitObservation reads the Git status of the project shown once more as the window is
-// activated: a watch can miss changes, for example on a network volume.
+// sameOrWithin reports whether target equals dir or lies below dir.
+func sameOrWithin(dir, target string) bool {
+	if dir == "" || target == "" {
+		return false
+	}
+	dir = filepath.Clean(dir)
+	target = filepath.Clean(target)
+	if dir == target {
+		return true
+	}
+	return within(dir, target)
+}
+
+// workspaceTreeWatchHealthy reports whether a recursive workspace watch currently covers all of
+// p.root without error, truncation, or excluded subdirectories.
+func (p *project) workspaceTreeWatchHealthy() bool {
+	if p == nil {
+		return false
+	}
+	if p.remote != nil {
+		return p.remoteWatching() && len(p.remote.watch.excludes) == 0
+	}
+	return p.search.watchReady && p.search.watchAvailable && p.search.watch.active()
+}
+
+// gitMetadataWatchHealthy reports whether every Git metadata watch for p is installed and active
+// without hitting platform watch limits.
+func (p *project) gitMetadataWatchHealthy() bool {
+	if p == nil || p.observe.metadata == nil {
+		return false
+	}
+	if p.remote != nil {
+		if len(p.observe.remote) == 0 {
+			return false
+		}
+		for _, w := range p.observe.remote {
+			w.mu.Lock()
+			ok := w.watching && !w.lost && !w.limited
+			w.mu.Unlock()
+			if !ok || w.limitReported {
+				return false
+			}
+		}
+		return true
+	}
+	if len(p.observe.watches) == 0 || p.observe.refsTooLarge || p.observe.refsPending || p.observe.infoPending {
+		return false
+	}
+	for _, slot := range p.observe.watches {
+		if !slot.active() {
+			return false
+		}
+	}
+	return true
+}
+
+// worktreeWatchCoversRepository reports whether active workspace and Git metadata watches cover
+// the entire repository working tree, so window activation does not need a blind Git status poll.
+func (p *project) worktreeWatchCoversRepository() bool {
+	if !p.workspaceTreeWatchHealthy() || !p.gitMetadataWatchHealthy() {
+		return false
+	}
+	repoRoot := p.observe.metadata.RepositoryRoot
+	if repoRoot == "" {
+		return false
+	}
+	if sameOrWithin(p.root, repoRoot) {
+		return true
+	}
+	if p.git.aliases.canonicalProject != "" && p.git.aliases.canonicalRepo != "" {
+		return sameOrWithin(p.git.aliases.canonicalProject, p.git.aliases.canonicalRepo)
+	}
+	return false
+}
+
+// resumeGitObservation runs fallback Git status and repository-discovery checks on window
+// activation only when the workspace or Git metadata watches do not already cover the repository
+// cleanly. When healthy recursive workspace and metadata watches cover the repository root,
+// changes arrive through watch events with no blind scan.
 func (a *App) resumeGitObservation() {
 	if p := a.project; p != nil {
-		a.observeWorktreeChange(p)
-		a.resumeNestedRepoDiscovery(p)
+		if !p.worktreeWatchCoversRepository() {
+			a.observeWorktreeChange(p)
+		}
+		if !p.workspaceTreeWatchHealthy() {
+			a.resumeNestedRepoDiscovery(p)
+		}
 	}
 }
 
@@ -489,7 +704,7 @@ func (a *App) resumeGitObservation() {
 // again, the history (commits, refs, HEAD, config) moved, the repository was replaced and
 // must be resolved again, or repository topology / ignore rules changed.
 type gitChangeScope struct {
-	status, history, restart, nestedStructural bool
+	status, history, restart, nestedStructural, ignoreRule bool
 }
 
 // gitScopeOf maps Core's classification to a scope. A nil events slice is a full rescan
@@ -497,7 +712,7 @@ type gitChangeScope struct {
 // the status (staging changes it) but not the history.
 func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 	if events == nil || err != nil {
-		return gitChangeScope{status: true, history: true}
+		return gitChangeScope{status: true, history: true, nestedStructural: true, ignoreRule: true}
 	}
 	var scope gitChangeScope
 	for _, e := range events {
@@ -508,6 +723,7 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 			scope.status = true
 			scope.history = true
 			scope.nestedStructural = true
+			scope.ignoreRule = true
 		case "metadata":
 			scope.status = true
 			if !e.IndexOnly {
@@ -516,46 +732,6 @@ func gitScopeOf(events []core.GitMetadataEvent, err error) gitChangeScope {
 		}
 	}
 	return scope
-}
-
-// gitMetadataPathsAffectRepos reports whether any observed Git metadata path can affect
-// repository topology or ignore rules (HEAD, config, info/exclude, worktrees, modules).
-// Plain index writes, refs, and commit logs return false.
-func gitMetadataPathsAffectRepos(metadata core.GitMetadataContext, paths []string, events []core.GitMetadataEvent, err error) bool {
-	if events == nil || err != nil {
-		return true
-	}
-	ignoreCase := runtime.GOOS == "windows"
-	bases := []string{metadata.GitDirectory}
-	if metadata.GitCommonDirectory != "" && metadata.GitCommonDirectory != metadata.GitDirectory {
-		bases = append(bases, metadata.GitCommonDirectory)
-	}
-	for _, p := range paths {
-		for _, base := range bases {
-			if base == "" {
-				continue
-			}
-			rel, relErr := filepath.Rel(base, p)
-			if relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
-				continue
-			}
-			slashed := filepath.ToSlash(rel)
-			parts := strings.Split(slashed, "/")
-			first := parts[0]
-			switch {
-			case pathSegmentEquals(first, "HEAD", ignoreCase),
-				pathSegmentEquals(first, "config", ignoreCase),
-				pathSegmentEquals(first, "worktrees", ignoreCase),
-				pathSegmentEquals(first, "modules", ignoreCase):
-				return true
-			case pathSegmentEquals(first, "info", ignoreCase):
-				if len(parts) == 1 || pathSegmentEquals(parts[1], "exclude", ignoreCase) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 // finishGitObservation applies the scope of a classification, or of a working-tree change, to
@@ -570,12 +746,16 @@ func (a *App) finishGitObservation(p *project, scope gitChangeScope) {
 		// The repository itself moved: resolve it again and watch its new roots.
 		a.closeGitObservation(p)
 		a.startGitObservation(p)
-		if !p.safeMode() {
+		if !p.safeMode() && !a.refreshGitIndexing(p) {
 			a.loadNestedRepos(p)
 		}
 		return
 	}
-	if scope.nestedStructural && !p.safeMode() {
+	indexingRefreshed := false
+	if scope.ignoreRule && !p.safeMode() {
+		indexingRefreshed = a.refreshGitIndexing(p)
+	}
+	if scope.nestedStructural && !p.safeMode() && !indexingRefreshed {
 		a.loadNestedRepos(p)
 	}
 	if scope.history {
@@ -604,4 +784,5 @@ func (a *App) closeGitObservation(p *project) {
 	o.gen++
 	o.watches, o.metadata, o.paths, o.full, o.nestedResync = nil, nil, nil, false, false
 	o.worktree, o.refsTooLarge, o.refsPending = false, false, false
+	o.infoPending, o.infoRecheck, o.infoStat = false, false, nil
 }

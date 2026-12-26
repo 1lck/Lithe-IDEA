@@ -12,6 +12,7 @@ Viva 客户端的测试是 Go 测试。macOS 和 Windows 的本地计时入口�
 
 ## 决策
 
+- 本地计时必须明确指定受影响的包。只给测试名会过滤执行的用例，却不能阻止 Go 为其他包编译和启动测试程序。macOS 连续验证新程序时，系统进度窗还可能打断前台输入。因此省略包名时两个入口都报错，不再默认选择 `./...`；全量测试交给 [Desktop CI](../../../../.github/workflows/desktop-ci.yml)。
 - macOS 入口使用 `desktop-go.sh`，Windows 入口使用 Git for Windows 自带 Bash 和 `cygpath`。测试按包及用例串行运行，禁用测试缓存，并使用 Go 报告的单项耗时；父测试已经包含子测试耗时，报告的行合计不是实际墙钟时间。
 - Windows 入口只接受 `DesktopGo`；旧 `All`、`Frontend`、`WindowsRust`、`SharedRust*` 和对应前端路径、Core 分片参数在参数绑定时拒绝。`All` 不映射到部分覆盖，旧入口也不再尝试下载 Bun、进入已删除目录或重建旧 Cargo 缓存。实际桌面源码缺失时，在运行检查前给出明确错误；Core 验证由正在链接的外部 Core 仓库负责。
 - 运行器限制总时长与输出量。超时会请求终止进程树；Windows 检查 `taskkill` 的执行结果和直接子进程是否退出，无法确认时报告失败，并尽力结束直接子进程。清理失败不会让计时入口无限等待，但也不能伪称所有后代都已结束。
@@ -51,6 +52,7 @@ Viva 无头驱动的 `Pump()` 只消费已经请求的重绘，不会因测试�
 
 ## 验证
 
+- 两端的脚本夹具都要验证：只给用例筛选条件而不传包名时，入口在启动检查和测试前失败；指定包名时，筛选条件和包列表原样传给桌面脚本。
 - `node --test --test-timeout=60000 .agents/skills/write-stable-tests/scripts/test-go-timing.mjs`：通过、失败、零匹配、损坏输出、超预算、超时和清理失败；Windows 额外覆盖 `taskkill` 失败。
 - `node --test --test-timeout=60000 --test-concurrency=1 .agents/skills/write-stable-tests/scripts/test-windows-timing.mjs`：以真实 PowerShell 入口和 Node 计时器验证 scope、缺失来源、参数透传、失败状态和超时后代清理；只替换 Git 工具发现与 Go 事件来源。Linux PowerShell 的通过结果不代表 Windows PowerShell 5、Git Bash 或原生 Windows 清理已经验收，Windows 仍需执行同一用例及真实桌面测试。
 - `./.agents/skills/write-stable-tests/scripts/test-stability-macos.sh --package ./internal/workbench --filter '^TestClosingWindowCancelsClone$'`。对照报告中的包名与测试名核实实际执行。

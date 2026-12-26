@@ -34,7 +34,8 @@ func (w *window) globalProviderModal() {
 		}
 	}
 
-	ui.Modal(&d.open, title, ui.ModalSpec{Width: globalProviderDialogWidth}, func() {
+	open := true
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: globalProviderDialogWidth, NoClose: d.saving}, func() {
 		ui.Scroll().Scrollbars().FillWidth().MaxHeight(640).Children(func() {
 			ui.Column().FillWidth().PadSides(2, 6, 4, 2).Gap(12).Children(func() {
 				if editing {
@@ -105,6 +106,9 @@ func (w *window) globalProviderModal() {
 			}
 		})
 	})
+	if closed && !d.saving {
+		ui.After(m.closeGlobalProviderDialog)
+	}
 }
 
 func (w *window) globalFormRow(label, help string, control func()) {
@@ -134,7 +138,11 @@ func (w *window) globalProviderEditHeader(d *globalProviderDialog) {
 		ui.Part("enabled")
 		if w.toggle(&on, d.name, d.saving) {
 			want := on
-			ui.After(func() { d.enabled = want })
+			ui.After(func() {
+				if !d.saving {
+					d.enabled = want
+				}
+			})
 		}
 	})
 }
@@ -155,7 +163,11 @@ func (w *window) globalProviderBaseURLSection(d *globalProviderDialog) {
 		ui.Part("protocols")
 		if picked, changed := w.segmentedDisabled(options, chosen, d.saving); changed {
 			next := agents.WireProtocols[picked]
-			ui.After(func() { d.protocol = next })
+			ui.After(func() {
+				if !d.saving {
+					d.protocol = next
+				}
+			})
 		}
 
 		// URL field bound to the active protocol tab.
@@ -224,7 +236,7 @@ func (w *window) globalProviderDetectionTable(d *globalProviderDialog) {
 				}
 				ui.Key(keys.Next(r.Protocol))
 				btn := ui.ButtonBase(w.wireProtocolShortLabel(r.Protocol)).FillWidth().PadSides(6, 10, 6, 10).Gap(8).
-					Items(ui.Center).Hover(ui.Look{}.Background(pal.card2)).Focus(w.focusRing())
+					Items(ui.Center).Disabled(d.saving).Hover(ui.Look{}.Background(pal.card2)).Focus(w.focusRing())
 				btn.Children(func() {
 					ui.Text(w.wireProtocolShortLabel(r.Protocol)).FontSize(12).Weight(gfx.WeightMedium).Color(pal.fg2).Width(74).Shrink(0)
 					ui.Text(r.BaseURL).FontSize(11.5).Mono().Color(pal.fg).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
@@ -244,9 +256,11 @@ func (w *window) globalProviderDetectionTable(d *globalProviderDialog) {
 				if btn.Clicked() {
 					proto, u := r.Protocol, r.BaseURL
 					ui.After(func() {
-						d.protocol = proto
-						if u != "" {
-							d.setCurrentURL(u)
+						if !d.saving {
+							d.protocol = proto
+							if u != "" {
+								d.setCurrentURL(u)
+							}
 						}
 					})
 				}
@@ -283,13 +297,21 @@ func (w *window) globalProviderAccountsSection(d *globalProviderDialog, editing 
 				}
 				ui.Part("toggleShow")
 				if w.textButton(showLabel, gfx.Icon{}, buttonGhost, d.saving) {
-					ui.After(func() { d.newKeyRevealed = !d.newKeyRevealed })
+					ui.After(func() {
+						if !d.saving {
+							d.newKeyRevealed = !d.newKeyRevealed
+						}
+					})
 				}
 				if strings.TrimSpace(d.newKey) != "" {
 					ui.Part("copyNew")
 					if w.iconButton(icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copyKey"), d.saving) {
 						secret := d.newKey
-						ui.After(func() { m.copyGlobalKey("new", "primary", secret) })
+						ui.After(func() {
+							if !d.saving {
+								m.copyGlobalKey("new", "primary", secret)
+							}
+						})
 					}
 				}
 			})
@@ -344,10 +366,14 @@ func (w *window) globalProviderAccountRow(d *globalProviderDialog, idx int) {
 			} else {
 				btn := ui.ButtonBase(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.useAccount")).
 					Size(20, 20).Radius(10).Border(1, pal.line).Center().Shrink(0).
-					Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+					Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
 				if btn.Clicked() {
 					id := acct.id
-					ui.After(func() { d.activeAccount = id })
+					ui.After(func() {
+						if !d.saving {
+							d.activeAccount = id
+						}
+					})
 				}
 			}
 
@@ -374,11 +400,19 @@ func (w *window) globalProviderAccountRow(d *globalProviderDialog, idx int) {
 			ui.Part("copy")
 			if w.iconButton(icons.Copy, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.copyKey"), d.saving) {
 				pid, aid, sec := d.editingID, acct.id, acct.secret
-				ui.After(func() { m.copyGlobalKey(pid, aid, sec) })
+				ui.After(func() {
+					if !d.saving {
+						m.copyGlobalKey(pid, aid, sec)
+					}
+				})
 			}
 			ui.Part("edit")
 			if w.iconButton(icons.Pencil, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.editKey"), d.saving) {
-				ui.After(func() { d.accounts[idx].editing = !d.accounts[idx].editing })
+				ui.After(func() {
+					if !d.saving {
+						d.accounts[idx].editing = !d.accounts[idx].editing
+					}
+				})
 			}
 
 			protoVal := acct.protocol
@@ -392,7 +426,11 @@ func (w *window) globalProviderAccountRow(d *globalProviderDialog, idx int) {
 			ui.Part("proto")
 			if ui.Select(&protoVal, protoOptions, protoLabel).Width(116).Shrink(0).Disabled(d.saving).Changed() {
 				chosen := protoVal
-				ui.After(func() { d.accounts[idx].protocol = chosen })
+				ui.After(func() {
+					if !d.saving {
+						d.accounts[idx].protocol = chosen
+					}
+				})
 			}
 
 			if active {
@@ -401,6 +439,9 @@ func (w *window) globalProviderAccountRow(d *globalProviderDialog, idx int) {
 			ui.Part("remove")
 			if w.iconButton(icons.Trash2, i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.removeAccount"), d.saving) {
 				ui.After(func() {
+					if d.saving {
+						return
+					}
 					d.accounts[idx].removed = true
 					if d.activeAccount == d.accounts[idx].id {
 						d.activeAccount = ""
@@ -463,12 +504,19 @@ func (w *window) globalProviderIconSection(d *globalProviderDialog) {
 			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.fetchIconHelp"))
 			ui.Part("builtin")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.builtinIcon"), gfx.Icon{}, buttonGhost, d.saving) {
-				ui.After(func() { d.builtinPickerOpen = !d.builtinPickerOpen })
+				ui.After(func() {
+					if !d.saving {
+						d.builtinPickerOpen = !d.builtinPickerOpen
+					}
+				})
 			}
 			if d.icon != nil || len(d.pendingIconBytes) > 0 {
 				ui.Part("reset")
 				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.defaultIcon"), gfx.Icon{}, buttonGhost, d.saving) {
 					ui.After(func() {
+						if d.saving {
+							return
+						}
 						d.icon = nil
 						d.pendingIconBytes = nil
 						d.pendingIconBitmap = gfx.Icon{}
@@ -487,7 +535,7 @@ func (w *window) globalProviderIconSection(d *globalProviderDialog) {
 					name, ic := entry.name, entry.icon
 					selected := d.icon != nil && d.icon.Kind == "builtin" && d.icon.Name == name
 					ui.Key(name)
-					btn := ui.ButtonBase(name).Size(30, 30).Radius(7).Center().Focus(w.focusRing())
+					btn := ui.ButtonBase(name).Size(30, 30).Radius(7).Center().Disabled(d.saving).Focus(w.focusRing())
 					if selected {
 						btn = btn.Background(pal.accentSoft).Border(1, pal.accent)
 					} else {
@@ -498,6 +546,9 @@ func (w *window) globalProviderIconSection(d *globalProviderDialog) {
 					})
 					if btn.Clicked() {
 						ui.After(func() {
+							if d.saving {
+								return
+							}
 							d.icon = &agents.GlobalIcon{Kind: "builtin", Name: name}
 							d.pendingIconBytes = nil
 							d.pendingIconBitmap = gfx.Icon{}
@@ -550,6 +601,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 		if picked, changed := w.segmentedDisabled(filters, chosen, d.saving); changed {
 			next := filterKeys[picked]
 			ui.After(func() {
+				if d.saving {
+					return
+				}
 				d.modelFilter = next
 				if next == "latest" && len(d.latestIDs) == 0 {
 					m.refreshGlobalDialogFamilies()
@@ -562,6 +616,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 			ui.Part("selectAll")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.selectAll"), gfx.Icon{}, buttonAction, d.saving || len(d.models) == 0) {
 				ui.After(func() {
+					if d.saving {
+						return
+					}
 					for i := range d.models {
 						d.models[i].Selected = true
 					}
@@ -570,6 +627,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 			ui.Part("selectNone")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.selectNone"), gfx.Icon{}, buttonAction, d.saving || len(d.models) == 0) {
 				ui.After(func() {
+					if d.saving {
+						return
+					}
 					for i := range d.models {
 						d.models[i].Selected = false
 					}
@@ -579,6 +639,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 				ui.Part("selectWorking")
 				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.selectAvailable"), gfx.Icon{}, buttonAction, d.saving) {
 					ui.After(func() {
+						if d.saving {
+							return
+						}
 						for i := range d.models {
 							r, ok := d.modelResults[d.models[i].ID]
 							d.models[i].Selected = ok && r.Category == "ok"
@@ -627,7 +690,11 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 						})
 					}
 					if w.textButton(label, gfx.Icon{}, buttonAction, d.saving) {
-						ui.After(func() { d.modelsExpanded = !d.modelsExpanded })
+						ui.After(func() {
+							if !d.saving {
+								d.modelsExpanded = !d.modelsExpanded
+							}
+						})
 					}
 				}
 			})
@@ -644,6 +711,9 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 			ui.Part("addModel")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.addModel"), gfx.Icon{}, buttonAction, d.saving || strings.TrimSpace(d.addModelID) == "") {
 				ui.After(func() {
+					if d.saving {
+						return
+					}
 					mid := strings.TrimSpace(d.addModelID)
 					if mid == "" {
 						return
@@ -671,14 +741,21 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 			ui.Part("clear")
 			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.clearModels"), gfx.Icon{}, buttonGhost, d.saving || len(d.models) == 0) {
 				ui.After(func() {
+					if d.saving {
+						return
+					}
 					d.models = nil
 					d.latestIDs = nil
 					d.modelResults = nil
 					d.modelsSummary = ""
+					d.fetched = nil
 				})
 			}
 		})
 
+		if d.fetched != nil {
+			ui.Text(w.modelsFetchedText(*d.fetched)).FontSize(11.5).Color(w.pal.muted).Ellipsis()
+		}
 		if d.modelsSummary != "" {
 			w.globalProviderModelsSummaryPill(d.modelsSummary)
 		}
@@ -725,8 +802,26 @@ func (w *window) globalProviderModelChip(d *globalProviderDialog, idx int) {
 		ui.Text(w.wireProtocolShortLabel(proto)).FontSize(10.5).Color(pal.muted).Shrink(0)
 	})
 	if btn.Clicked() {
-		ui.After(func() { d.models[idx].Selected = !d.models[idx].Selected })
+		ui.After(func() {
+			if !d.saving {
+				d.models[idx].Selected = !d.models[idx].Selected
+			}
+		})
 	}
+}
+
+// modelsFetchedText says how many models a fetch found and how they differ from the list before it.
+func (w *window) modelsFetchedText(f modelsFetched) string {
+	total := strconv.Itoa(f.total)
+	switch {
+	case f.first:
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModels", map[string]string{"count": total})
+	case f.added == 0 && f.gone == 0:
+		return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModelsSame", map[string]string{"count": total})
+	}
+	return i18n.SharedFormat(w.lang, "desktop.aiWindow.globalProviders.fetchedModelsChanged", map[string]string{
+		"count": total, "added": strconv.Itoa(f.added), "gone": strconv.Itoa(f.gone),
+	})
 }
 
 func (w *window) globalProviderModelsSummaryPill(summary string) {
@@ -761,13 +856,20 @@ func (w *window) globalProviderAdvancedFold(d *globalProviderDialog) {
 		ui.Row().FillWidth().Items(ui.Center).Children(func() {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
-				Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+			if d.saving {
+				btn = btn.Opacity(0.5)
+			}
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)
 			})
 			if btn.Clicked() {
-				ui.After(func() { d.advancedOpen = !d.advancedOpen })
+				ui.After(func() {
+					if !d.saving {
+						d.advancedOpen = !d.advancedOpen
+					}
+				})
 			}
 		})
 		if d.advancedOpen {
@@ -825,13 +927,20 @@ func (w *window) globalProviderMoreEndpointsFold(d *globalProviderDialog) {
 		ui.Row().FillWidth().Items(ui.Center).Children(func() {
 			ui.Part("toggle")
 			btn := ui.ButtonBase(label).Height(26).PadX(4).Gap(5).Radius(6).Items(ui.Center).
-				Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+				Disabled(d.saving).Hover(ui.Look{}.Background(pal.pill)).Focus(w.focusRing())
+			if d.saving {
+				btn = btn.Opacity(0.5)
+			}
 			btn.Children(func() {
 				ui.Text(label).FontSize(12.5).Weight(gfx.WeightMedium).Color(pal.fg2).Shrink(0)
 				ui.Icon(chevron).Size(13, 13).Color(pal.muted).Shrink(0)
 			})
 			if btn.Clicked() {
-				ui.After(func() { d.moreEndpointsOpen = !d.moreEndpointsOpen })
+				ui.After(func() {
+					if !d.saving {
+						d.moreEndpointsOpen = !d.moreEndpointsOpen
+					}
+				})
 			}
 		})
 		if d.moreEndpointsOpen {

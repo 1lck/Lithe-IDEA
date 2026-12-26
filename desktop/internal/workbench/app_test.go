@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,10 @@ func (k *testKernel) GitStatus(context.Context, string) (core.GitStatus, error) 
 	return k.status, nil
 }
 
+func (k *testKernel) GitStatusWithIgnored(context.Context, string) (core.GitStatus, error) {
+	return k.status, nil
+}
+
 func (k *testKernel) RemoteListWSLDistributions(context.Context) (core.RemoteWSLDistributions, error) {
 	return core.RemoteWSLDistributions{}, nil
 }
@@ -38,6 +43,24 @@ func (k *testKernel) RemoteListWSLDistributions(context.Context) (core.RemoteWSL
 func (k *testKernel) ReduceChromeLayout(ctx context.Context, catalog []core.ChromeItem, state core.ChromeLayout, action core.ChromeAction) (core.ChromeLayout, bool, error) {
 	k.chromeActions = append(k.chromeActions, action)
 	return k.Client.ReduceChromeLayout(ctx, catalog, state, action)
+}
+
+// realGitStatusKernel keeps the test window's isolated environment, but
+// delegates both ordinary and ignored-path status reads to the repository.
+type realGitStatusKernel struct {
+	*testKernel
+}
+
+func (k *realGitStatusKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatus(ctx, root)
+}
+
+func (k *realGitStatusKernel) GitStatusWithIgnored(ctx context.Context, root string) (core.GitStatus, error) {
+	return k.Client.GitStatusWithIgnored(ctx, root)
+}
+
+func newRealGitStatusKernel() *realGitStatusKernel {
+	return &realGitStatusKernel{testKernel: &testKernel{Client: core.NewClient()}}
 }
 
 // harness is a window driven without a screen.
@@ -113,14 +136,13 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 	if options.PluginRecommendationFetcher == nil && !options.DisablePluginRecommendations {
 		options.DisablePluginRecommendations = true
 	}
-	if options.githubCredentials == nil {
-		// Isolate headless tests from the host keychain across the initial window and any tabs it opens.
-		options.githubCredentials = credentials.New(&memoryCredentialBackend{}, nil)
-	}
 	if options.networkCredentials == nil {
-		options.networkCredentials = credentials.New(&memoryCredentialBackend{}, nil)
+		options.networkCredentials = credentials.New(&memoryCredentialBackend{})
 	}
 	h.app = New(options)
+	// Workbench tests install no terminal package: the in-memory provider starts
+	// the real shell and answers from what the host streams to it.
+	h.app.openTerminal = testTerminalOpen
 	// Kept host sessions are remembered in memory, never in this computer's secret store.
 	h.app.remoteSecretStore = &memorySecrets{}
 	h.config = h.app.Config()
@@ -173,9 +195,6 @@ func newHarnessWithDriver(t testing.TB, options Options, open func(app.Config) (
 		workbenches := h.app.sessions.everyOne()
 		if len(workbenches) == 0 {
 			workbenches = []*App{h.app}
-		}
-		for _, a := range workbenches {
-			a.cancelGitHubAccount()
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -353,6 +372,15 @@ func (h *harness) showsFitted(value string) bool {
 	return false
 }
 
+func (h *harness) openGearMenu() {
+	h.t.Helper()
+	gear := center(h.button(itemTitleSettings))
+	if err := h.driver.Click(gear.X, gear.Y); err != nil {
+		h.t.Fatal(err)
+	}
+	h.settleUntil("settings menu", func() bool { return h.hasPopupMenuItem(h.app.text.Title.Keymap) })
+}
+
 // button is where catalog item id was laid out in the last frame.
 func (h *harness) button(id string) gfx.Rect {
 	h.t.Helper()
@@ -398,13 +426,13 @@ func TestWorkbenchDefaultLayout(t *testing.T) {
 	h.open(t.TempDir())
 
 	// The split zones above the bottom groups start empty: the buttons at the end of each
-	// stripe open in the bottom area instead. References and Security start hidden, so the "…"
+	// stripe open in the bottom area instead. References starts hidden, so the "…"
 	// button ends the top group.
 	want := map[zone][]string{
-		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemGitHub, itemToolWindows},
+		zoneLeftTop:     {itemProject, itemCommit, itemStructure, itemFind, itemToolWindows},
 		zoneLeftBottom:  nil,
 		zoneBottomLeft:  {itemGit, itemTerminal, itemProblems, itemRun, itemTests, itemDebug},
-		zoneRightTop:    {itemBuild, itemAgents, itemNotifications},
+		zoneRightTop:    {itemBuild, itemNotifications},
 		zoneRightBottom: nil,
 		zoneBottomRight: {itemBackground},
 		zoneTitle:       {itemRunConfig, itemTitleRun, itemTitleDebug, itemTitleSearch, itemTitleSettings},
@@ -513,7 +541,7 @@ func TestStripeZonesKeepTheSplitGroupAboveTheBottomGroup(t *testing.T) {
 	}
 	h.settle()
 
-	stripes := dragStripeRects(gfx.Rect{Width: float32(h.driver.Snapshot().Width), Height: float32(h.driver.Snapshot().Height)})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: float32(h.driver.Snapshot().Width), Height: float32(h.driver.Snapshot().Height)})
 	cases := []struct {
 		name            string
 		side            stripeSide
@@ -652,7 +680,7 @@ func TestDetachedStripeDragTargetsDockAreasAndOtherStripeButtons(t *testing.T) {
 			kernel.chromeActions = nil
 
 			from := center(h.button(itemNotifications))
-			stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+			stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 			detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 			if err := h.driver.Press(from.X, from.Y, gfx.PointerButtonPrimary); err != nil {
 				t.Fatal(err)
@@ -691,7 +719,7 @@ func TestDetachedStripeDragWithoutATargetDoesNotCommit(t *testing.T) {
 	kernel.chromeActions = nil
 
 	from := center(h.button(itemNotifications))
-	stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+	stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 	detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 	main := h.app.layout.mainRect
 	noTarget := gfx.Point{X: main.X + main.Width/2, Y: main.Y + main.Height/4}
@@ -726,7 +754,7 @@ func TestDetachedDropPreviewUsesTheLocalizedDockTitle(t *testing.T) {
 			h := newHarnessWithLanguages(t, &testKernel{Client: core.NewClient()}, []string{language.Code()})
 			h.open(t.TempDir())
 			from := center(h.button(itemNotifications))
-			stripes := dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
+			stripes := h.app.chromeMetrics().dragStripeRects(gfx.Rect{Width: 1280, Height: 800})
 			detached := gfx.Point{X: stripes[stripeRight].X - dragDetachDistance - 1, Y: from.Y}
 			area := h.app.dragDockAnchors(gfx.Size{Width: 1280, Height: 800})[dockAnchorRight].area
 			to := gfx.Point{X: area.X + area.Width/2, Y: area.Y + 3*area.Height/4}
@@ -806,7 +834,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemBuild]
 		open[slotBottomLeft] = catalogIndex[itemGit]
 		p := l.arrange(window, open)
 
@@ -870,7 +898,7 @@ func TestShellColumnsSplitWhenBothTheirSlotsAreOpen(t *testing.T) {
 		l := newLayoutState()
 		open := closedSlots()
 		open[slotLeftTop], open[slotLeftBottom] = catalogIndex[itemProject], catalogIndex[itemCommit]
-		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemSecurity]
+		open[slotRightTop], open[slotRightBottom] = catalogIndex[itemNotifications], catalogIndex[itemBuild]
 		p := l.arrange(window, open)
 
 		l.split[shellSplitLeftColumn].Pos = p.leftUpperH + 100
@@ -987,19 +1015,15 @@ func (h *harness) hit(id gfx.ID) gfx.Rect {
 func TestSettingsButtonOpensItsMenu(t *testing.T) {
 	h := newHarness(t, &testKernel{Client: core.NewClient()})
 	h.open(t.TempDir())
-	gear := center(h.button(itemTitleSettings))
-	if err := h.driver.Click(gear.X, gear.Y); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
+	h.openGearMenu()
 
 	if !h.app.title.gearOpen {
 		t.Fatal("the settings button did not open its menu")
 	}
-	for _, label := range []string{h.app.text.Title.Preferences, h.app.text.Title.Plugins, h.app.text.Title.LogsAndDiagnostics, h.app.text.Title.ThemeMenu, h.app.text.Title.Keymap} {
-		if !h.shows(label) {
-			t.Fatalf("the settings menu does not show %q", label)
-		}
+	title := h.app.text.Title
+	want := []string{title.Preferences, title.Plugins, title.LogsAndDiagnostics, title.ThemeMenu, title.Keymap}
+	if got := h.topMenuItems(); !slices.Equal(got, want) {
+		t.Fatalf("settings menu = %q, want %q", got, want)
 	}
 
 	// The window was made without a log, so asking for the log window says so.
@@ -1016,10 +1040,7 @@ func TestSettingsButtonOpensItsMenu(t *testing.T) {
 	}
 	h.app.notice = ""
 
-	if err := h.driver.Click(gear.X, gear.Y); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
+	h.openGearMenu()
 	settings := center(h.hitLabeled(h.app.text.Title.Preferences))
 	if err := h.driver.Click(settings.X, settings.Y); err != nil {
 		t.Fatal(err)

@@ -51,7 +51,7 @@ type changelogRead struct {
 	releases  []PluginRelease
 	supported bool
 	err       error
-	notes     []*releaseNotes
+	notes     []*markdownText
 }
 
 // newChangelogState prepares the reads of a window. With no reader the tab is not shown.
@@ -112,7 +112,7 @@ func (s *changelogState) take() {
 	}
 	s.read[result.source] = &changelogRead{
 		releases: result.releases, supported: result.supported, err: result.err,
-		notes: make([]*releaseNotes, len(result.releases)),
+		notes: make([]*markdownText, len(result.releases)),
 	}
 	if result.err != nil && s.report != nil {
 		s.report(result.err)
@@ -238,7 +238,7 @@ func (w *window) changelogRelease(language i18n.Language, fact PluginFacts, read
 		}
 		notes := read.notes[i]
 		if notes == nil {
-			notes = newReleaseNotes(release.Notes, w.ctrl.opts.OpenURL)
+			notes = newMarkdownText(release.Notes, w.ctrl.opts.OpenURL)
 			read.notes[i] = notes
 		}
 		notes.declare(title)
@@ -252,11 +252,11 @@ func (w *window) changelogBadge(label string, color gfx.Color) {
 	})
 }
 
-// releaseNotes is one release's notes as the tab shows them: the Markdown laid out for the
-// width the detail gives it. It is the Layout of the container it is declared in, so the
-// notes are measured while the page is laid out and take their own height on the same paint;
+// markdownText is a plugin's release notes or overview as the detail shows them: the Markdown
+// laid out for the width the detail gives it. It is the Layout of the container it is declared
+// in, so the text is measured while the page is laid out and take their own height on the same paint;
 // a control inside it paints them and takes the presses on their links.
-type releaseNotes struct {
+type markdownText struct {
 	doc   markdown.Document
 	view  components.MarkdownView
 	style components.MarkdownStyle
@@ -268,9 +268,9 @@ type releaseNotes struct {
 	draw   func(*ui.DrawContext)
 }
 
-// newReleaseNotes parses source into notes whose web links open through open.
-func newReleaseNotes(source string, open func(string)) *releaseNotes {
-	n := &releaseNotes{style: components.MarkdownStyle{Size: 12, LineHeight: 19}}
+// newMarkdownText parses source into text whose web links open through open.
+func newMarkdownText(source string, open func(string)) *markdownText {
+	n := &markdownText{style: components.MarkdownStyle{Size: 12, LineHeight: 19}}
 	n.doc.Parse(source)
 	n.input.Pointer = func(event gfx.PointerEvent) gfx.EventResult {
 		if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonPrimary || open == nil {
@@ -280,7 +280,7 @@ func newReleaseNotes(source string, open func(string)) *releaseNotes {
 		if !ok {
 			return gfx.EventResult{}
 		}
-		// The notes are whatever the repository published: only web links are followed.
+		// The text is whatever the plugin published: only web links are followed.
 		parsed, err := url.Parse(n.view.Link(index))
 		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
 			return gfx.EventResult{}
@@ -294,7 +294,7 @@ func newReleaseNotes(source string, open func(string)) *releaseNotes {
 
 // declare declares the notes: the container that measures them and the control that paints
 // them, named label for assistive technology.
-func (n *releaseNotes) declare(label string) {
+func (n *markdownText) declare(label string) {
 	n.canvas = ui.Canvas()
 	ui.CustomLayout(n).FillWidth().Children(func() {
 		ui.Part("notes")
@@ -304,17 +304,17 @@ func (n *releaseNotes) declare(label string) {
 }
 
 // MeasureWidth leaves the notes' width to the detail: they fill it.
-func (n *releaseNotes) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
+func (n *markdownText) MeasureWidth(*ui.LayoutContext) float32 { return 0 }
 
 // PlaceWidth gives the painting control the whole width.
-func (n *releaseNotes) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
+func (n *markdownText) PlaceWidth(ctx *ui.LayoutContext, bounds ui.Rect) {
 	for i := range ctx.Count() {
 		ctx.SetWidth(i, bounds.Width)
 	}
 }
 
 // MeasureHeight lays the notes out for the width they were given and is their height there.
-func (n *releaseNotes) MeasureHeight(ctx *ui.LayoutContext) float32 {
+func (n *markdownText) MeasureHeight(ctx *ui.LayoutContext) float32 {
 	width := ctx.ContentWidth()
 	if width > 0 && width != n.laid && n.canvas != nil {
 		n.view.Layout(n.canvas, n.style, &n.doc, width)
@@ -324,14 +324,14 @@ func (n *releaseNotes) MeasureHeight(ctx *ui.LayoutContext) float32 {
 }
 
 // PlaceHeight gives the painting control the notes' height.
-func (n *releaseNotes) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
+func (n *markdownText) PlaceHeight(ctx *ui.LayoutContext, bounds ui.Rect) {
 	for i := range ctx.Count() {
 		ctx.SetHeight(i, bounds.Height)
 	}
 }
 
 // paint draws the notes where the layout put the control.
-func (n *releaseNotes) paint(dc *ui.DrawContext) {
+func (n *markdownText) paint(dc *ui.DrawContext) {
 	if n.laid <= 0 {
 		return
 	}

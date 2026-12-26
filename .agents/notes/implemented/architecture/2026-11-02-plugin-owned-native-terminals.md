@@ -4,11 +4,11 @@
 
 ## 先说结论
 
-Docker 等工具插件可以请求 Lithe 在现有原生终端里启动程序，插件负责可执行程序和参数，宿主负责显示、伪终端（PTY，让命令像在普通终端里运行的系统接口）和进程清理。插件只能控制自己后端会话在指定工作区创建的终端。关闭后可用同一身份重新打开，保留插件指定长度的最近显示文本，但不重放输入，也不承诺恢复旧进程或 Shell 内存状态。
+Docker 等工具插件可以请求 Lithe 在现有原生终端里启动程序，插件负责可执行程序和参数，原生终端提供者负责显示，宿主负责标签、伪终端（PTY，让命令像在普通终端里运行的系统接口）和进程清理。插件只能控制自己后端会话在指定工作区创建的终端。关闭后可用同一身份重新打开，保留插件指定长度的最近显示文本，但不重放输入，也不承诺恢复旧进程或 Shell 内存状态。
 
 ## 问题
 
-Docker 插件需要一键进入容器。只加网页按钮不能完成工作流；把终端渲染和 exec 流塞进插件又会重复宿主已有的终端渲染、输入、缩放、窗口和退出流程。
+Docker 插件需要一键进入容器。只加网页按钮不能完成工作流；把终端渲染和 exec 流塞进插件又会重复原生终端已有的渲染、输入、缩放、窗口和退出流程。
 
 用户进一步要求关闭后重开时带上一部分上下文，长度由插件选择。这里的上下文必须说清楚：终端显示历史可以安全地作为历史展示，自动重放历史命令却可能重复删除、部署或数据写入；一个已经结束的进程也不能靠显示历史恢复变量和前台程序状态。
 
@@ -62,7 +62,7 @@ Docker 插件需要一键进入容器。只加网页按钮不能完成工作流�
 ## 验证
 
 - Core 仓库根运行 `cargo test --manifest-path rust/Cargo.toml -p lithe-core --lib plugin_function` 和 `--lib terminal_permission`：逐方法授权与旧协议拒绝。
-- `scripts/desktop/desktop-go.sh test ./internal/nativeterm/... ./internal/pluginservice/...`：终端句柄、归属、生命周期和历史后缀。
+- `scripts/desktop/desktop-go.sh test ./internal/nativeterm/... ./internal/pluginservice/... ./internal/termview/...`：终端句柄、归属、生命周期和历史后缀。
 - `scripts/desktop/verify/verify-runtime-bundle-immutability.sh`
 - `scripts/agent-notes/verify-agent-notes.sh`、`scripts/platform-feature-matrix/verify-platform-feature-matrix.sh`
 
@@ -72,7 +72,7 @@ Docker 插件需要一键进入容器。只加网页按钮不能完成工作流�
 
 - `desktop/internal/nativeterm/`
 - `desktop/internal/pluginservice/hostterminal.go`
-- `desktop/internal/term/`
+- `desktop/internal/termview/pluginterm_test.go`
 - Core 仓库的 [plugin_function.rs](https://github.com/Lithe-IDEA/Lithe-core-rust/blob/0ffd327b4329261e393b08ed76fbd134b4dd17e9/rust/lithe-core/src/lsp/interface/plugin_function.rs)
 - `https://github.com/Lithe-IDEA/Lithe-core-rust/blob/main/shared/plugins/contract/v1/README.md`
 - `docs/development/macos-plugin-api-plan.md`

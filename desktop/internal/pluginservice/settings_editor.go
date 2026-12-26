@@ -353,5 +353,6 @@ func (s *Service) PlanSettingsDelivery(ctx context.Context, editor SettingsEdito
 			break
 		}
 	}
+	request.BackendWatching = s.isBackendWatchingSettings(owner.PluginID, owner.Version, workspace)
 	return kernel.SettingsDelivery(ctx, request)
 }

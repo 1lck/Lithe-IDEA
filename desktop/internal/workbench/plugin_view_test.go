@@ -65,12 +65,15 @@ type workbenchPluginViewKernel struct {
 	cancels  []string
 	calls    []recordedViewCall
 	handler  func(call recordedViewCall, events chan core.BackendEvent)
+	// functions are the functions a started backend registers.
+	functions []string
 }
 
 func newWorkbenchPluginViewKernel() *workbenchPluginViewKernel {
 	return &workbenchPluginViewKernel{
 		testKernel: &testKernel{Client: core.NewClient()},
 		sessions:   make(map[string]chan core.BackendEvent),
+		functions:  []string{"explorer.draw"},
 	}
 }
 
@@ -80,7 +83,8 @@ func (k *workbenchPluginViewKernel) StartPluginBackend(_ context.Context, reques
 	k.starts++
 	sessionID := "session-" + request.PluginID + "-" + strconv.Itoa(k.starts)
 	events := make(chan core.BackendEvent, 32)
-	events <- core.BackendEvent{Type: "functionsChanged", Result: json.RawMessage(`{"functions":["explorer.draw"]}`)}
+	registered, _ := json.Marshal(map[string][]string{"functions": k.functions})
+	events <- core.BackendEvent{Type: "functionsChanged", Result: registered}
 	events <- core.BackendEvent{Type: "stateChanged", State: "ready"}
 	k.sessions[sessionID] = events
 	return core.PluginBackendStarted{SessionID: sessionID}, nil
@@ -129,22 +133,22 @@ func (k *workbenchPluginViewKernel) CancelPluginOperation(_ context.Context, ses
 	return nil
 }
 
-func (k *workbenchPluginViewKernel) StopPluginBackend(_ context.Context, sessionID string) error {
+func (k *workbenchPluginViewKernel) StopPluginBackend(_ context.Context, sessionID string, _ int) (core.PluginBackendStopReceipt, error) {
 	k.mu.Lock()
 	k.stops++
 	events := k.sessions[sessionID]
 	k.mu.Unlock()
 	if events != nil {
 		select {
-		case events <- core.BackendEvent{Type: "exit"}:
+		case events <- core.BackendEvent{Type: "stateChanged", State: "stopped"}:
 		default:
 		}
 	}
-	return nil
+	return core.PluginBackendStopReceipt{State: "stopped", Disposable: true}, nil
 }
 
-func (k *workbenchPluginViewKernel) DestroyPluginBackend(_ context.Context, _ string) error {
-	return nil
+func (k *workbenchPluginViewKernel) DestroyPluginBackend(_ context.Context, _ string) (core.PluginBackendDestroyReceipt, error) {
+	return core.PluginBackendDestroyReceipt{Destroyed: true, State: "stopped"}, nil
 }
 
 func (k *workbenchPluginViewKernel) SendPluginHostNotification(context.Context, string, string, json.RawMessage) (bool, error) {
@@ -176,6 +180,45 @@ func (k *workbenchPluginViewKernel) hasCancel(sessionID, operation string) bool 
 
 func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel) (*harness, string) {
 	t.Helper()
+	return installUIPlugin(t, kernel, []string{"onView:" + declarativeUIWindowID}, map[string]any{
+		"toolWindows": []map[string]any{{
+			"id":        declarativeUIWindowID,
+			"title":     "Explorer",
+			"placement": "right",
+			"order":     300,
+			"view":      map[string]string{"function": "explorer.draw"},
+			"icon":      map[string]string{"host": "plugin"},
+		}},
+	})
+}
+
+// installUIPlugin opens a project with the fixture plugin enabled, whose manifest has the given
+// activation events and ui section.
+func installUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel, activation []string, ui map[string]any) (*harness, string) {
+	t.Helper()
+	options := uiPluginOptions(t, kernel, "dark", "en", activation, ui)
+	h := newHarnessWithOptions(t, options)
+	openUIPlugin(h)
+	return h, options.PluginRoot
+}
+
+// openUIPlugin opens an empty project and waits for the fixture plugin's contributions.
+func openUIPlugin(h *harness) {
+	h.t.Helper()
+	h.t.Cleanup(func() {
+		if h.app.plugins != nil {
+			h.app.plugins.DetachWorkspaces()()
+		}
+	})
+	h.open(h.t.TempDir())
+	h.app.reloadPluginLanguages()
+	h.settle()
+}
+
+// uiPluginOptions installs and enables the fixture plugin of installUIPlugin for a window with the
+// given theme and language.
+func uiPluginOptions(t testing.TB, kernel *workbenchPluginViewKernel, theme, language string, activation []string, ui map[string]any) Options {
+	t.Helper()
 	pluginRoot := t.TempDir()
 	manifest, err := json.Marshal(map[string]any{
 		"schemaVersion":    0,
@@ -186,17 +229,8 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 		"requires":         map[string]int{"backend": 0, "ui": 0},
 		"vendor":           map[string]string{"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
 		"permissions":      []string{"backend.launch", "ui.contribute", "workspace.metadata"},
-		"activationEvents": []string{"onView:" + declarativeUIWindowID},
-		"ui": map[string]any{
-			"toolWindows": []map[string]any{{
-				"id":        declarativeUIWindowID,
-				"title":     "Explorer",
-				"placement": "right",
-				"order":     300,
-				"view":      map[string]string{"function": "explorer.draw"},
-				"icon":      map[string]string{"host": "plugin"},
-			}},
-		},
+		"activationEvents": activation,
+		"ui":               ui,
 		"backend": map[string]any{
 			"launch": map[string]string{"kind": "packaged", "path": "bin/backend"},
 		},
@@ -208,26 +242,17 @@ func installDeclarativeUIPlugin(t *testing.T, kernel *workbenchPluginViewKernel)
 	writeFixture(t, dir, map[string]string{pluginpkg.ManifestFile: string(manifest), "bin/.keep": ""})
 	copyTestBinary(t, filepath.Join(dir, "bin", "backend"))
 
-	preferences := themedTestStore(t, "dark")
+	preferences := themedTestStore(t, theme)
 	if err := pluginstate.New(preferences).SetEnabled(declarativeUIPluginID, true); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarnessWithOptions(t, Options{
+	return Options{
 		Kernel:       kernel,
 		PluginKernel: kernel,
 		PluginRoot:   pluginRoot,
 		Store:        preferences,
-		Languages:    []string{"en"},
-	})
-	t.Cleanup(func() {
-		if h.app.plugins != nil {
-			h.app.plugins.DetachWorkspaces()()
-		}
-	})
-	h.open(t.TempDir())
-	h.app.reloadPluginLanguages()
-	h.settle()
-	return h, pluginRoot
+		Languages:    []string{language},
+	}
 }
 
 func declarativeTestView(status, cursor string, expanded bool) json.RawMessage {

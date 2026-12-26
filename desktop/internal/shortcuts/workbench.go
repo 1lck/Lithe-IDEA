@@ -2,7 +2,6 @@ package shortcuts
 
 import (
 	"context"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -29,16 +28,8 @@ const (
 	Stop               = "debug.stop"
 )
 
-// CorePlatform is the native build target in the Core keymap vocabulary.
-func CorePlatform() string {
-	if runtime.GOOS == "darwin" {
-		return "macos"
-	}
-	return runtime.GOOS
-}
-
 var workbenchKeymap = sync.OnceValue(func() core.WorkbenchKeymap {
-	value, err := core.NewClient().WorkbenchKeymap(context.Background(), CorePlatform(), core.KeymapDebugState{})
+	value, err := core.NewClient().WorkbenchKeymap(context.Background(), core.KeymapPlatform(), core.KeymapDebugState{})
 	if err != nil {
 		// The static catalog and its consumer are shipped as one pinned build.
 		panic("shortcuts: linked Core cannot supply workbench actions: " + err.Error())
@@ -127,10 +118,15 @@ func (o Overrides) availableWorkbenchDefaults(action Action) []keymap.Chord {
 }
 
 func (o Overrides) claimedByActiveAction(chord keymap.Chord) bool {
-	name := chord.Name()
+	name := encodedKeyName(chord)
+	legacy := chord.Name()
 	for id, keys := range o {
 		for _, encoded := range keys {
-			if len(encoded) < len(name) || !strings.EqualFold(encoded[len(encoded)-len(name):], name) {
+			matches := len(encoded) >= len(name) && strings.EqualFold(encoded[len(encoded)-len(name):], name)
+			if !matches && legacy != name {
+				matches = len(encoded) >= len(legacy) && strings.EqualFold(encoded[len(encoded)-len(legacy):], legacy)
+			}
+			if !matches {
 				continue
 			}
 			if stored, ok := Decode(encoded); ok && stored == chord {

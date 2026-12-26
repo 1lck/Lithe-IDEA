@@ -56,7 +56,7 @@ func startBackend(config Config) (backend, error) {
 			return backend{}, err
 		}
 	} else {
-		config = integrateWindowsShell(config, program, environmentValue(environment, "PROMPT"))
+		config = integrateWindowsShell(config, program)
 	}
 
 	var inRead, inWrite, outRead, outWrite windows.Handle
@@ -105,7 +105,11 @@ func startBackend(config Config) (backend, error) {
 	// the pseudo console, which then shows nothing.
 	startup.StartupInfo.Flags |= windows.STARTF_USESTDHANDLES
 
-	commandLine, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(append([]string{program}, config.Args...)))
+	cmdLine := config.RawCommandLine
+	if cmdLine == "" {
+		cmdLine = windows.ComposeCommandLine(append([]string{program}, config.Args...))
+	}
+	commandLine, err := windows.UTF16PtrFromString(cmdLine)
 	if err != nil {
 		return fail(err)
 	}
@@ -119,30 +123,7 @@ func startBackend(config Config) (backend, error) {
 			return fail(err)
 		}
 	}
-	for _, name := range config.Unset {
-		// Windows environment names are case-insensitive.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			key, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(key, name) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = filtered
-	}
-	for _, entry := range append([]string{"TERM=xterm-256color", "COLORTERM=truecolor"}, config.Env...) {
-		key, _, _ := strings.Cut(entry, "=")
-		// Windows environment names are case-insensitive. An overridden PROMPT
-		// must replace the inherited entry, rather than create ambiguous twins.
-		filtered := environment[:0]
-		for _, inherited := range environment {
-			name, _, _ := strings.Cut(inherited, "=")
-			if !strings.EqualFold(name, key) {
-				filtered = append(filtered, inherited)
-			}
-		}
-		environment = append(filtered, entry)
-	}
+	environment = applyTerminalEnvironment(environment, config.Unset, config.Env, true)
 	block, err := environmentBlock(environment)
 	if err != nil {
 		return fail(err)
@@ -218,6 +199,7 @@ func startBackend(config Config) (backend, error) {
 		// while it has a child. A WSL distribution's programs are not Windows
 		// processes, so a WSL terminal always reads as idle.
 		busy: func() bool { return hasChildProcess(process.ProcessId) },
+		pid:  int(process.ProcessId),
 	}, nil
 }
 

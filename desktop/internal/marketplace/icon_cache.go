@@ -32,10 +32,11 @@ const (
 // IconCache holds disposable copies of marketplace SVGs in the user cache, one file per icon
 // address, so the plugin lists show their icons on the next start without a request.
 //
-// Lifecycle and ownership: the Settings window's icon reads create and refresh the files; nothing
-// else reads them. They are never part of the installed package, so they change neither the code
-// signature nor the base of an update patch, and the system or the user may delete the directory at any time:
-// a missing file is just a cache miss. The zero value is a disabled cache.
+// Lifecycle and ownership: the icon reads of the settings window and of the terminal plugin menu
+// create and refresh the files; nothing else reads them. They are never part of the installed
+// package, so they change neither the code signature nor the base of an update patch, and the
+// system or the user may delete the directory at any time: a missing file is just a cache miss.
+// The zero value is a disabled cache.
 type IconCache struct {
 	directory string
 	// now is the clock freshness is judged by; nil means time.Now. Tests set it.

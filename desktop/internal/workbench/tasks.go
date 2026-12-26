@@ -51,6 +51,7 @@ func (a *App) wakeForEarlyResults() {
 func (a *App) drain() {
 	// The window drains every workbench directly, not through the callback operating wraps.
 	defer a.endOperation()
+	a.drainSettings()
 	a.tasks.mu.Lock()
 	pending := a.tasks.pending
 	a.tasks.pending = nil
@@ -59,10 +60,6 @@ func (a *App) drain() {
 	for _, apply := range pending {
 		a.within(operation{}, apply)
 	}
-	if len(pending) > 0 {
-		a.within(operation{}, (*App).sendReadyPrompts)
-	}
-	a.drainSettings()
 	a.pumpTerminal()
 }
 
@@ -80,6 +77,22 @@ func (a *App) background(p *project, timeout time.Duration, work func(ctx contex
 	if p != nil {
 		parent = p.ctx
 	}
+	return a.backgroundIn(parent, timeout, func(ctx context.Context) func(*App) {
+		apply := work(ctx)
+		if apply == nil || p == nil {
+			return apply
+		}
+		return func(a *App) {
+			if a.project == p {
+				apply(a)
+			}
+		}
+	})
+}
+
+// backgroundIn is background for work that ends with parent instead of a project, and whose
+// result says itself whether it still applies.
+func (a *App) backgroundIn(parent context.Context, timeout time.Duration, work func(ctx context.Context) func(*App)) context.CancelFunc {
 	op := a.op
 	parent = a.operationContext(parent)
 	ctx, cancel := parent, context.CancelFunc(func() {})
@@ -94,12 +107,7 @@ func (a *App) background(p *project, timeout time.Duration, work func(ctx contex
 		if apply == nil {
 			return
 		}
-		a.post(func(a *App) {
-			if p != nil && a.project != p {
-				return
-			}
-			a.within(op, apply)
-		})
+		a.post(func(a *App) { a.within(op, apply) })
 	}()
 	return cancel
 }

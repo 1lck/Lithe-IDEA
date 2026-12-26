@@ -246,7 +246,10 @@ func TestIDEBuildConfigureAnswersWithTheValueCoreReadBack(t *testing.T) {
 		p.build.instances = []buildInstance{{
 			BuildInstance: core.BuildInstance{ID: "cargo", BuildSystemID: "cargo", DisplayName: "Cargo", Root: "."},
 			PluginID:      "dev.lithe.fixture.build-instance-options",
-			Manifest:      manifest,
+			System: pluginservice.BuildSystemDeclaration{
+				Options: []core.ContributedBuildOption{{ID: "release", DisplayName: "Release Profile", Kind: "boolean"}},
+			},
+			Manifest: manifest,
 		}}
 	}
 	configure := func(option string, value any) any {

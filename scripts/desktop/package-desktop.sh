@@ -30,6 +30,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 
+# Until the module is released on every target, only the explicit Dev build may
+# disable the built-in implementation. Never ship a client with neither one.
+if [[ "${LITHE_DESKTOP_NO_BUILTIN_AI:-0}" != 0 ]]; then
+    echo 'LITHE_DESKTOP_NO_BUILTIN_AI is development-only; use make build-removable-ai.' >&2
+    exit 2
+fi
+
 GOOS="$(go env GOOS)"
 GOHOSTOS="$(go env GOHOSTOS)"
 if [[ "$GOOS" != "$GOHOSTOS" ]]; then
@@ -112,6 +119,11 @@ if [[ -n "$SANDBOX_VERSION" ]]; then
     esac
     unset LITHE_UPDATE_PUBLIC_KEYS
     SKIP_FILE_ASSOCIATIONS_CHECK=0
+fi
+
+if [[ -n "$CHANNEL" && -z "${LITHE_OFFICIAL_PLUGIN_ROOT:-}${LITHE_OFFICIAL_PLUGINS:-}" ]]; then
+    echo "Missing signed plugin inputs for $CHANNEL; refusing to ship a plain client." >&2
+    exit 2
 fi
 
 BUILD_TIME="${LITHE_BUILD_TIME:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}"
@@ -250,7 +262,7 @@ if [[ -n "$SANDBOX_VERSION" ]]; then
     # separate identity, claims no files or lithe:// links, and never shares generated inputs.
     DESKTOP="$(mktemp -d "$OUT_DIR/source.XXXXXXXX")"
     trap 'rm -rf -- "$DESKTOP"' EXIT
-    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,assets,cmd,internal} "$DESKTOP/"
+    cp -R "$ROOT_DIR/desktop/"{go.mod,go.sum,*.go,entitlements.macos.plist,assets,cmd,internal} "$DESKTOP/"
     awk -v version="$VERSION" '
         /^\[app\]$/ { app = 1 }
         /^\[\[app.file_types\]\]$/ { types = 1; app = 0 }
@@ -265,16 +277,54 @@ fi
 EMBED_FILE="$DESKTOP/internal/idehelp/lithe-mcp.bin"
 PACKAGE_INFO_FILE="$DESKTOP/internal/buildinfo/package_info.go"
 SERVER_EMBED_DIR="$DESKTOP/internal/remoteserver"
+PLUGIN_INPUTS="$DESKTOP/internal/pluginservice/bundled"
+PLUGIN_TAG=""
+PLUGIN_STAGE=""
 # Every generated file is removed when packaging ends, also after a failed copy; *.bin of the server
 # directory is only ever generated here, so a build an interrupted run left is never embedded.
 remove_generated() {
+    if [[ -n "$PLUGIN_STAGE" ]]; then
+        rm -rf -- "$PLUGIN_STAGE"
+    fi
+    if [[ -n "$PLUGIN_TAG" ]]; then
+        rm -rf -- "$PLUGIN_INPUTS"
+    fi
     rm -f -- "$EMBED_FILE" "$PACKAGE_INFO_FILE" "$SERVER_EMBED_DIR/remote-server-manifest.json" \
         "$SERVER_EMBED_DIR"/*.bin
 }
-if [[ -z "$SANDBOX_VERSION" ]]; then
-    trap remove_generated EXIT
-fi
+trap 'remove_generated; if [[ -n "$SANDBOX_VERSION" ]]; then rm -rf -- "$DESKTOP"; fi' EXIT
 remove_generated
+# Only the packager reads the module catalog and signed build inputs.
+CATALOG="${LITHE_OFFICIAL_PLUGINS:-$ROOT_DIR/module/official-plugins.json}"
+# A source checkout contains the catalog, not signed distribution artifacts.
+if [[ -n "${LITHE_OFFICIAL_PLUGINS:-}${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+    # Resolve caller-relative inputs before desktop-go.sh switches to desktop/.
+    if [[ -n "${LITHE_OFFICIAL_PLUGIN_ROOT:-}" ]]; then
+        LITHE_OFFICIAL_PLUGIN_ROOT="$(cd "$LITHE_OFFICIAL_PLUGIN_ROOT" && pwd -P)"
+        export LITHE_OFFICIAL_PLUGIN_ROOT
+    fi
+    if [[ -e "$PLUGIN_INPUTS" || -L "$PLUGIN_INPUTS" ]]; then
+        echo "Refusing to replace existing distribution inputs: $PLUGIN_INPUTS" >&2
+        exit 1
+    fi
+    CATALOG="$(cd "$(dirname "$CATALOG")" && pwd -P)/$(basename "$CATALOG")"
+    PLUGIN_STAGE="$(mktemp -d "$OUT_DIR/.plugin-stage.XXXXXXXX")"
+    # Listing icons come from the module sources even when the catalog and packages do not.
+    GOARCH="$(go env GOHOSTARCH)" LITHE_CORE_TARGET="" LITHE_DESKTOP_CORE_PROFILE=release \
+        LITHE_OFFICIAL_PLUGIN_ICON_ROOT="$ROOT_DIR/module" \
+        "$ROOT_DIR/scripts/desktop/desktop-go.sh" run ./cmd/bundle-plugins "$CATALOG" "$GOOS-$ARCH" "$PLUGIN_STAGE/bundled"
+    # The program embeds the pins and the archives (internal/pluginservice/bundled_embed.go), so
+    # every format and every update carries them. An update-only release has pins and no archive.
+    PLUGIN_INDEX="$(cat "$PLUGIN_STAGE/bundled/index.json")"
+    if [[ -n "$CHANNEL" && ( -z "$PLUGIN_INDEX" || "$PLUGIN_INDEX" == '[]' ) ]]; then
+        echo "No reviewed plugin inputs for $GOOS-$ARCH on $CHANNEL." >&2
+        exit 1
+    fi
+    if [[ "$PLUGIN_INDEX" != '[]' ]]; then
+        PLUGIN_TAG=,lithe_bundled_plugins
+        mv "$PLUGIN_STAGE/bundled" "$PLUGIN_INPUTS"
+    fi
+fi
 mkdir -p "$(dirname "$EMBED_FILE")" "$SERVER_EMBED_DIR"
 cp -- "$HELPER_SOURCE" "$EMBED_FILE"
 # The builds are copied from bytes checked once more against the manifest, so a stage that changed
@@ -317,7 +367,7 @@ fs.writeFileSync(path.join(embed, "remote-server-manifest.json"), manifest);
 # The macOS client's fonts (desktop/internal/bundledfont/fonts, tracked in Git) are compiled into the
 # executable under the lithe_bundled_fonts build tag, so the app bundle gets no font files and the
 # client never reads its own installation for them. Other platforms ignore the tag.
-BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info"
+BUILD_TAGS="lithe_bundled_helper,lithe_bundled_fonts,lithe_bundled_remote_server,lithe_package_info$PLUGIN_TAG"
 # --stable, which only the Desktop Release passes for the commit of its desktop-v<version> tag, adds
 # the lithe_stable build tag: the client then shows the plain version. Any other package, the daily
 # AutoBuild or a local one, shows the version as a preview.
@@ -339,6 +389,7 @@ GOARCH="$ARCH" LITHE_DESKTOP_CORE_PROFILE=release \
 printf '%s\n' "$OUT_DIR"
 
 if [[ -n "$SANDBOX_VERSION" ]]; then
+    remove_generated
     rm -rf -- "$DESKTOP"
     trap - EXIT
     stem="lithe-$VERSION-$GOOS-$ARCH"

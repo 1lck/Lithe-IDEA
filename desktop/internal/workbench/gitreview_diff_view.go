@@ -34,9 +34,6 @@ func (a *App) reviewOverlays(p *project) {
 	if r.tools.open {
 		a.drawToolsDialog(p)
 	}
-	if p.lineHistory.open {
-		a.drawLineHistoryDialog(p)
-	}
 	if p.rebase.open {
 		a.drawRebaseDialog(p)
 	}
@@ -149,10 +146,11 @@ func (a *App) drawUntrackedDialog(p *project) {
 	if len(u.trail) == 0 {
 		return
 	}
+	busy := u.busy()
 	directory := u.trail[len(u.trail)-1]
 	open := true
 	title := i18n.SharedFormat(a.language(), "desktop.gitReview.untrackedTitle", map[string]string{"path": directory})
-	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 620, Height: 440}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 620, Height: 440, NoClose: u.staging}, func() {
 		switch {
 		case u.loading:
 			a.gitEmpty(i18n.Shared(a.language(), "git.loadingDiff"))
@@ -162,34 +160,38 @@ func (a *App) drawUntrackedDialog(p *project) {
 			ui.List(&u.list, len(u.changes), func(row ui.ListRow) {
 				change := u.changes[row.Index]
 				folder := len(change.Path) > 0 && change.Path[len(change.Path)-1] == '/'
-				row.Element.FillWidth().Height(reviewRowHeight + 4).Items(ui.Center).Gap(8).PadX(8).Children(func() {
-					ui.Text(change.Path).Ellipsis().Grow(1)
+				rowBox := row.Element.FillWidth().Height(reviewRowHeight + 4).Items(ui.Center).Gap(8).PadX(8).Disabled(busy)
+				rowBox.Children(func() {
+					label := ui.Text(change.Path).Ellipsis().Grow(1)
+					if busy {
+						label.Color(a.colors.Subtle)
+					}
 					if folder {
 						ui.Text(strconv.Itoa(change.UntrackedFileCount)).Muted().Shrink(0)
-						if ui.Button(a.text.Commit.StageFile(change.Path)).Ghost().Clicked() {
+						if ui.Button(a.text.Commit.StageFile(change.Path)).Ghost().Disabled(busy).Clicked() && !busy {
 							ui.After(func() { a.stageUntracked(p, change) })
 						}
 						return
 					}
-					if ui.Button(a.text.Commit.StageFile(change.Path)).Ghost().Clicked() {
+					if ui.Button(a.text.Commit.StageFile(change.Path)).Ghost().Disabled(busy).Clicked() && !busy {
 						ui.After(func() { a.stageUntracked(p, change) })
 					}
 				})
-				if folder && row.Element.Clicked() {
+				if folder && !busy && row.Element.Clicked() {
 					ui.After(func() { a.enterUntracked(p, change.Path) })
 				}
 			}).Scrollbars().Grow(1).FillWidth()
 		}
 	}, func() {
-		if len(u.trail) > 1 && ui.Button("..").Outline().Clicked() {
+		if len(u.trail) > 1 && ui.Button("..").Outline().Disabled(busy).Clicked() && !busy {
 			ui.After(func() { a.leaveUntracked(p) })
 		}
-		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.close")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.close")).Outline().Disabled(u.staging).Clicked() && !u.staging {
 			open = false
 		}
 	})
-	if closed || !open {
-		ui.After(func() { u.open = false; u.gen++ })
+	if (closed || !open) && !u.staging {
+		ui.After(func() { a.closeUntracked(p) })
 	}
 }
 
@@ -200,25 +202,46 @@ func (a *App) drawUntrackedDialog(p *project) {
 func (a *App) drawRollbackDialog(p *project) {
 	r := &p.review.rollback
 	open := true
+	lang := a.language()
 	count := strconv.Itoa(len(r.changes))
-	closed := ui.Modal(&open, i18n.Shared(a.language(), "git.rollback.title"), ui.ModalSpec{Width: 520,
-		Description: i18n.SharedFormat(a.language(), "git.rollbackPathsConfirm", map[string]string{"count": count})}, func() {
+	var noSteps bool
+	closed := ui.Modal(&open, i18n.Shared(lang, "git.rollback.title"), ui.ModalSpec{Width: 520,
+		Description: i18n.SharedFormat(lang, "git.rollbackPathsConfirm", map[string]string{"count": count}),
+		NoClose:     r.busy}, func() {
 		ui.Column().FillWidth().Gap(8).Children(func() {
-			ui.Paragraph(i18n.Shared(a.language(), "git.rollback.warning"), 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			ui.Paragraph(i18n.Shared(lang, "git.rollback.warning"), 4).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
 			for _, change := range r.changes {
 				ui.Text(change.Path).Ellipsis()
 			}
-			ui.Checkbox(&r.deleteAdded, i18n.Shared(a.language(), "git.rollback.deleteAdded")).Disabled(r.busy)
+			if r.busy {
+				shown := r.deleteAdded
+				ui.Part("delete-added-disabled")
+				ui.Checkbox(&shown, i18n.Shared(lang, "git.rollback.deleteAdded")).Disabled(true)
+			} else {
+				deleteAdded := r.deleteAdded
+				ui.Part("delete-added")
+				if ui.Checkbox(&deleteAdded, i18n.Shared(lang, "git.rollback.deleteAdded")).Changed() {
+					a.setRollbackDeleteAdded(p, deleteAdded)
+					if canvas := ui.Canvas(); canvas != nil {
+						canvas.RequestFrame()
+					}
+				}
+			}
+			noSteps = r.planned && r.plannedDeleteAdded == r.deleteAdded && len(r.plannedSteps) == 0
+			if noSteps {
+				ui.Paragraph(i18n.Shared(lang, "desktop.gitReview.rollbackNoSteps"), 3).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle)
+			}
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.cancel")).Outline().Clicked() {
+		if ui.Button(i18n.Shared(lang, "desktop.gitReview.cancel")).Outline().Disabled(r.busy).Clicked() && !r.busy {
 			open = false
 		}
-		if ui.Button(i18n.Shared(a.language(), "git.rollback.confirm")).Danger().Disabled(r.busy).Clicked() {
+		confirmDisabled := r.busy || noSteps
+		if ui.Button(i18n.Shared(lang, "git.rollback.confirm")).Danger().Disabled(confirmDisabled).Clicked() && !confirmDisabled {
 			ui.After(func() { a.runRollback(p) })
 		}
 	})
 	if (closed || !open) && !r.busy {
-		ui.After(func() { p.review.rollback = rollbackState{} })
+		ui.After(func() { a.closeRollbackDialog(p) })
 	}
 }

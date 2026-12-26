@@ -37,6 +37,10 @@ func TestDebugAdapterRunner(t *testing.T) {
 // In silent mode it observes initialize but sends no replies.
 func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, silentInitialize func()) int {
 	source := filepath.Join(workspace, "tests", "debug_source.go")
+	callee := filepath.Join(workspace, "tests", "debug_callee.go")
+	_, calleeErr := os.Stat(callee)
+	hasCallee := calleeErr == nil
+	steppedIn := false
 	reader := bufio.NewReader(input)
 	seq := 1
 	boxValue := "Box(1)"
@@ -143,6 +147,13 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 		case "setBreakpoints":
 			respond(map[string]any{"breakpoints": []any{map[string]any{"verified": true, "line": 3}}})
 		case "stackTrace":
+			if steppedIn && hasCallee {
+				respond(map[string]any{"stackFrames": []any{
+					map[string]any{"id": 3, "name": "formatGreeting", "line": 2, "column": 5, "source": map[string]any{"path": callee}, "instructionPointerReference": "0x1040"},
+					map[string]any{"id": 1, "name": "main", "line": 3, "column": 1, "source": map[string]any{"path": source}, "instructionPointerReference": "0x1000"},
+				}})
+				continue
+			}
 			respond(map[string]any{"stackFrames": []any{
 				map[string]any{"id": 1, "name": "main", "line": 3, "column": 1, "source": map[string]any{"path": source}, "instructionPointerReference": "0x1000"},
 				map[string]any{"id": 2, "name": "worker", "line": 8, "column": 2, "source": map[string]any{"path": source}},
@@ -352,6 +363,14 @@ func serveFixtureAdapter(input io.Reader, output io.Writer, workspace string, si
 				continue
 			}
 			respond(map[string]any{})
+			if hasCallee {
+				switch request.Command {
+				case "stepIn":
+					steppedIn = true
+				case "stepOut":
+					steppedIn = false
+				}
+			}
 			if arguments.Granularity == "instruction" {
 				event("output", map[string]any{"category": "console", "output": "stepped instruction\n"})
 			} else {

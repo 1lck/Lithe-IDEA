@@ -47,6 +47,19 @@ func (v *View) LineEditInput() (LineEditInput, bool) {
 	}, true
 }
 
+// StartByte is the offset of this window in the immutable source snapshot.
+func (in LineEditInput) StartByte() int { return in.base }
+
+// SelectLineRange moves to an existing target without creating an undo record.
+func (v *View) SelectLineRange(in LineEditInput, start, length int) bool {
+	if v.readOnly || v.preedit.Composing || v.revision != in.revision {
+		return false
+	}
+	from, ok := utf16ToByte(in.Source, start)
+	to, valid := utf16ToByte(in.Source, start+length)
+	return ok && valid && from <= to && v.SetSelection(in.base+from, in.base+to)
+}
+
 // ApplyLineEdit puts Core's answer into the document as one undoable edit and selects what
 // Core says. The text replaces [replacedStart, replacedStart+replacedLength) of the input's
 // Source, in UTF-16 units. It reports false, changing nothing, when the document changed since

@@ -45,19 +45,25 @@ func (a *App) setPluginAutoUpdates(enabled bool) {
 	if u == nil || u.enabled == enabled {
 		return
 	}
-	u.enabled = enabled
-	for _, tab := range a.everyTab() {
-		tab.settings.AutoUpdatePlugins = enabled
+	a.settings.AutoUpdatePlugins = enabled
+	a.applyPluginAutoUpdates(enabled)
+	a.saveSettings()
+}
+
+func (a *App) applyPluginAutoUpdates(enabled bool) {
+	u := a.pluginAuto
+	if u == nil {
+		return
 	}
+	u.enabled = enabled
 	if enabled {
 		a.schedulePluginAutoUpdate(pluginAutoFirstCheck)
-	} else {
-		a.stopPluginAutoTimer()
-		if u.cancel != nil {
-			u.cancel()
-		}
+		return
 	}
-	a.saveSettings()
+	a.stopPluginAutoTimer()
+	if u.cancel != nil {
+		u.cancel()
+	}
 }
 
 func (a *App) schedulePluginAutoUpdate(delay time.Duration) {
@@ -192,6 +198,7 @@ func (a *App) checkPluginAutoUpdates() {
 				for _, tab := range a.everyTab() {
 					tab.refreshPluginState()
 				}
+				a.settlePluginDependencies()
 				a.shownTab().notifySuccess(i18n.SharedFormat(a.language(), "desktop.marketplace.autoUpdated", map[string]string{
 					"count": strconv.Itoa(count),
 				}))
@@ -226,7 +233,8 @@ func marketplaceHostPlatform() string {
 }
 
 // autoUpdateCandidates uses only Core-validated availability and release order.
-// Its source must be exactly the index the user originally approved.
+// Its source must be exactly the index the user originally approved. An unreviewed plugin is only
+// updated by the user: nobody looked at its new version either.
 func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]plugintrust.Record, snapshot marketplace.Snapshot) []core.MarketplacePlugin {
 	installed := make(map[string]pluginmanager.Entry, len(entries))
 	for _, entry := range entries {
@@ -238,7 +246,7 @@ func autoUpdateCandidates(entries []pluginmanager.Entry, approvals map[string]pl
 	for _, plugin := range snapshot.Index.Plugins {
 		entry, ok := installed[plugin.ID]
 		approval, approved := approvals[plugin.ID]
-		if !ok || !approved || approval.Source != plugintrust.Marketplace ||
+		if plugin.Unreviewed || !ok || !approved || approval.Source != plugintrust.Marketplace ||
 			approval.MarketplaceIndexURL == "" ||
 			approval.MarketplaceIndexURL != snapshot.Source.IndexURL ||
 			!marketplace.NewerOffered(plugin, entry.Installed.Version) {

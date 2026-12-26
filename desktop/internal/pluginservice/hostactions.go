@@ -139,7 +139,7 @@ func (s *Service) handleRegisterEditorActions(ctx context.Context, params json.R
 		return nil, invalidParams(err)
 	}
 	if _, err := decoder.DecodeEditorActions(ctx, map[string]any{"kind": "registration", "value": value, "version": core.EditorActionDecodeVersion, "icons": core.EditorHost.ActionIcons, "sourceBytes": core.EditorHost.ActionSourceBytes}); err != nil {
-		return nil, failure(codeInvalidParams, err.Error())
+		return nil, failure(CodeInvalidParams, err.Error())
 	}
 	if !session.hasFunction(request.Function) {
 		return nil, failure(CodePreconditionFailed, "The function is not registered on this session.")

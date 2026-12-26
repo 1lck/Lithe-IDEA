@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
@@ -24,6 +25,7 @@ import (
 
 // WindowOptions configure the log window.
 type WindowOptions struct {
+	Appearance func() *appearance.Snapshot
 	Options
 	// Text is the interface language the window paints; nil is English.
 	Text func() *i18n.Messages
@@ -197,13 +199,14 @@ const (
 
 // window is one open log window. Everything in it runs on its window thread.
 type window struct {
-	ctrl  *Controller
-	model *Model
-	win   *app.Window
-	inv   app.Invalidator
-	page  *ui.Page
-	pal   palette
-	theme ui.Theme
+	appearance *appearance.Snapshot
+	ctrl       *Controller
+	model      *Model
+	win        *app.Window
+	inv        app.Invalidator
+	page       *ui.Page
+	pal        palette
+	theme      ui.Theme
 	// background is the color the page fills the window with, which follows the palette.
 	background ui.Color
 	text       *i18n.Messages
@@ -298,10 +301,23 @@ func (w *window) config() app.Config {
 // look chooses the language, the palette and the theme the next paint uses.
 func (w *window) look() {
 	w.text = w.ctrl.text()
+	var snapshot *appearance.Snapshot
+	if read := w.ctrl.opts.Appearance; read != nil {
+		snapshot = read()
+	}
+	dark := w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark()
+	if snapshot != nil {
+		dark = snapshot.Slot.Dark
+	}
+	if snapshot != nil && snapshot == w.appearance {
+		return
+	}
+	w.appearance = snapshot
 	w.pal = lightPalette()
-	if w.ctrl.opts.Dark != nil && w.ctrl.opts.Dark() {
+	if dark {
 		w.pal = darkPalette()
 	}
+	w.pal = themedPalette(w.pal, snapshot)
 	w.theme = windowTheme(w.pal)
 	w.background = w.pal.bg
 }
@@ -465,7 +481,7 @@ func (w *window) body() {
 			EllipsisTooltipOn(ui.TooltipRight).Children(func() {
 			w.sidebarPanel()
 		})
-		ui.Splitter(&w.sideSplit).Mins(sidebarMin, tableMinWidth)
+		ui.Splitter(&w.sideSplit).Mins(sidebarMin, tableMinWidth).Label(w.text.Panel.Resize)
 		ui.Column().Grow(1).Shrink(1).FillHeight().MinWidth(0).Children(func() {
 			ui.Stack().FillWidth().Height(w.split.Pos).Shrink(0).Clip().Children(func() {
 				w.tablePanel()
@@ -482,7 +498,7 @@ func (w *window) body() {
 					w.newLogs()
 				}
 			})
-			ui.Splitter(&w.split).Mins(tableMin, detailsMin)
+			ui.Splitter(&w.split).Mins(tableMin, detailsMin).Label(w.text.Panel.Resize)
 			ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Background(w.pal.bg2).Clip().Children(func() {
 				w.detailsPanel()
 			})
@@ -548,11 +564,12 @@ func (w *window) status() {
 // name of a filter to save.
 func (w *window) dialogs() {
 	logs := &w.text.Logs
+	clearBusy := w.model.busy
 	ui.Modal(&w.clearOpen, logs.ClearTitle, ui.ModalSpec{Description: logs.ClearMessage, Width: 420}, nil, func() {
 		if ui.Button(logs.Cancel).Outline().Clicked() {
 			w.clearOpen = false
 		}
-		if ui.Button(logs.ClearAction).Danger().Clicked() {
+		if ui.Button(logs.ClearAction).Danger().Disabled(clearBusy).Clicked() && !clearBusy {
 			w.model.clearLogs()
 			w.clearOpen = false
 		}

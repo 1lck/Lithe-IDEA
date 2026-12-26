@@ -96,7 +96,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := vcsItemID(&window)
 	view := p.vcs.view(id)
 	view.root = ""
-	view.history = true
+	view.tab = vcsTabHistory
 	view.capabilities = map[string]int{
 		core.VcsCapabilityHistory:     0,
 		core.VcsCapabilityFileHistory: 0,

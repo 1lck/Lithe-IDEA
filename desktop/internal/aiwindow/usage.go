@@ -469,18 +469,10 @@ func (m *Model) setRefreshInterval(every time.Duration) {
 // autoRefresh reads the shown tab again when the Usage page is the one shown and no read of the
 // tab is running.
 func (m *Model) autoRefresh() {
-	if !m.started || m.page != PageUsage || m.usage.busy() {
+	if !m.started || m.page != PageUsage || m.busy() {
 		return
 	}
-	switch m.usage.tab {
-	case usageRequests:
-		m.loadRequests()
-	case usageSessions:
-		m.loadUsageSessions()
-	default:
-		m.loadOverview()
-		m.loadHeat()
-	}
+	m.loadUsage()
 }
 
 // applyPeriod makes period the shown one. The answers on the tabs are for the old period, so a

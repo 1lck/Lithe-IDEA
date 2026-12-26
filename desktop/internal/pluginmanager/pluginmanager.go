@@ -14,12 +14,8 @@ package pluginmanager
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
@@ -35,12 +31,9 @@ var ErrUnknownPlugin = errors.New("plugin is not installed")
 // the identities it is given, without reading a file.
 const planTimeout = 5 * time.Second
 
-// maxManifestBytes bounds the manifest read for its language servers; it is the limit the
-// installer accepts, so a package on disk never exceeds it.
-const maxManifestBytes = 8 << 20
-
 // Kernel is the Core the manager asks for the lifecycle rules.
 type Kernel interface {
+	InstalledContributionsOf(context.Context, []core.InstalledPluginManifest) (core.InstalledContributions, error)
 	PlanPluginLifecycle(context.Context, core.PluginLifecycleRequest) (core.PluginLifecycle, error)
 }
 
@@ -50,7 +43,15 @@ type Entry struct {
 	Installed pluginpkg.Installed
 	// Enabled is the plugin's enablement, not this version's.
 	Enabled bool
+	// Unmet says why an enabled plugin does not run: the plugins it depends on that are missing.
+	// Core fills it in when it selects the installed versions.
+	Unmet   []core.UnmetDependency
+	capture *capturedManifest
 }
+
+// Runs reports whether the plugin may run: the user turned it on and it has every plugin it
+// depends on.
+func (e Entry) Runs() bool { return e.Enabled && len(e.Unmet) == 0 }
 
 // Displaced is a plugin a lifecycle action turned off because the action's plugin
 // serves LanguageIDs too. Its choice is already recorded disabled; its programs
@@ -94,11 +95,10 @@ func (m *Manager) Installed() ([]Entry, error) {
 	for _, plugin := range plan.Plugins {
 		enabled[plugin.PluginID] = plugin.Enabled
 	}
-	entries := make([]Entry, 0, len(installed))
-	for _, packageEntry := range installed {
-		entries = append(entries, Entry{Installed: packageEntry, Enabled: enabled[packageEntry.ID]})
+	for i := range installed {
+		installed[i].Enabled = enabled[installed[i].Installed.ID]
 	}
-	return entries, nil
+	return installed, nil
 }
 
 // Apply carries out action on plugin id as Core plans it, and reports whether it
@@ -326,7 +326,7 @@ func (m *Manager) EnableInstalled(id string) (Outcome, error) {
 
 // plan lists the installed versions and the choices and asks Core for the plan of
 // action on plugin id; an empty action only asks for enablement.
-func (m *Manager) plan(ctx context.Context, action core.PluginLifecycleAction, id string) ([]pluginpkg.Installed, core.PluginLifecycle, error) {
+func (m *Manager) plan(ctx context.Context, action core.PluginLifecycleAction, id string) ([]Entry, core.PluginLifecycle, error) {
 	installed, err := pluginpkg.List(m.root)
 	if err != nil {
 		return nil, core.PluginLifecycle{}, err
@@ -335,11 +335,28 @@ func (m *Manager) plan(ctx context.Context, action core.PluginLifecycleAction, i
 	if err != nil {
 		return nil, core.PluginLifecycle{}, err
 	}
+	entries := make([]Entry, len(installed))
+	for i, pkg := range installed {
+		if err := ctx.Err(); err != nil {
+			return nil, core.PluginLifecycle{}, err
+		}
+		entries[i] = Entry{Installed: pkg}.Capture()
+	}
+	catalog, projectionErr := Project(ctx, m.kernel, entries)
+	// A bad package serves no languages. Preserve that diagnostic for consumers,
+	// but never enable a conflicting provider if the entire Core query failed.
+	if len(catalog.Plugins) != len(entries) {
+		return nil, core.PluginLifecycle{}, fmt.Errorf("project plugin lifecycle inventory: %w", projectionErr)
+	}
+	batch := &inventory{catalog: catalog, err: projectionErr}
 	request := core.PluginLifecycleRequest{Action: action, PluginID: id}
-	for _, entry := range installed {
-		request.Installed = append(request.Installed, core.PluginInstalledVersion{
-			PluginID: entry.ID, Version: entry.Version, LanguageServers: languageServers(entry.Path),
-		})
+	for i, entry := range entries {
+		entry.capture.inventory, entry.capture.index = batch, i
+		version := core.PluginInstalledVersion{PluginID: entry.Installed.ID, Version: entry.Installed.Version}
+		for _, server := range catalog.Plugins[i].LanguageServers {
+			version.LanguageServers = append(version.LanguageServers, server.LanguageID)
+		}
+		request.Installed = append(request.Installed, version)
 	}
 	for _, choice := range choices {
 		request.Choices = append(request.Choices, core.PluginEnablement{PluginID: choice.PluginID, Enabled: choice.Enabled})
@@ -348,7 +365,7 @@ func (m *Manager) plan(ctx context.Context, action core.PluginLifecycleAction, i
 	if err != nil {
 		return nil, core.PluginLifecycle{}, fmt.Errorf("plan the plugin lifecycle: %w", err)
 	}
-	return installed, plan, nil
+	return entries, plan, nil
 }
 
 // Approval reports what the user approved when this version was installed: where
@@ -356,33 +373,4 @@ func (m *Manager) plan(ctx context.Context, action core.PluginLifecycleAction, i
 // a record reports false; the plugin page shows its source as unknown.
 func (m *Manager) Approval(id, version string) (plugintrust.Record, bool, error) {
 	return m.approvals.Record(id, version)
-}
-
-// languageServers is the languageID of every language server the manifest in
-// directory declares, in declaration order.
-//
-// A manifest that cannot be read or decoded serves nothing: the host cannot start
-// that version's server either, and the paths that load the manifest to start it
-// or register its languages report the failure.
-func languageServers(directory string) []string {
-	file, err := os.Open(filepath.Join(directory, pluginpkg.ManifestFile))
-	if err != nil {
-		// log-exempt: 同一次失败已经记录过：启动语言服务器与注册语言时读取同一份清单并报告失败
-		return nil
-	}
-	defer file.Close()
-	var manifest struct {
-		LanguageServers []struct {
-			LanguageID string `json:"languageID"`
-		} `json:"languageServers"`
-	}
-	if err := json.NewDecoder(io.LimitReader(file, maxManifestBytes)).Decode(&manifest); err != nil {
-		// log-exempt: 同一次失败已经记录过：启动语言服务器与注册语言时读取同一份清单并报告失败
-		return nil
-	}
-	languages := make([]string, 0, len(manifest.LanguageServers))
-	for _, server := range manifest.LanguageServers {
-		languages = append(languages, server.LanguageID)
-	}
-	return languages
 }

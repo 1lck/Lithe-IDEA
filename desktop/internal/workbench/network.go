@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,16 +33,20 @@ type networkKernel interface {
 	ProxyPolicy(context.Context, core.NetworkProxyRequest) (core.NetworkProxyPolicy, error)
 }
 
-// networkState holds the proxy settings' secret store seam, tracks async updates, and
-// serializes secret store mutations (in window-thread FIFO order via secretTail) and
-// policy application so older or reordered goroutines cannot overwrite newer state.
+// Each window waits for its own tasks. All windows using the directory share
+// the order of writes to the secret store and the process-wide proxy policy.
 type networkState struct {
 	credentials *credentials.Store
 	tasks       taskGroup
-	applyGen    atomic.Uint64
-	secretGen   atomic.Uint64
-	secretTail  <-chan struct{}
-	applyMu     sync.Mutex
+	*networkQueue
+}
+
+type networkQueue struct {
+	applyMu    sync.Mutex
+	published  uint64
+	secretTail <-chan struct{}
+	applyGen   atomic.Uint64
+	secretGen  atomic.Uint64
 }
 
 // networkSecrets returns the credential store proxy settings read, write and delete their
@@ -57,9 +62,7 @@ func (a *App) networkSecrets() *credentials.Store {
 // applies it. A failure keeps the policy in force and is logged.
 func (a *App) applyNetwork() {
 	netproxy.Install()
-	gen := a.network.applyGen.Add(1)
-	secretGen := a.network.secretGen.Load()
-	a.runNetworkPolicy(gen, secretGen, a.settings.Network, nil)
+	a.runNetworkPolicy(a.settings.Network, nil, false)
 }
 
 // setNetwork stores the Network page's applied settings. A new password is saved for
@@ -76,17 +79,12 @@ func (a *App) setNetwork(next settingswindow.NetworkSettings, password *string) 
 	a.settings.Network = next
 	a.saveSettings()
 	netproxy.Install()
-	gen := a.network.applyGen.Add(1)
-	secretGen := a.network.secretGen.Load()
-	if password != nil {
-		secretGen = a.network.secretGen.Add(1)
-	}
-	a.runNetworkPolicy(gen, secretGen, next, password)
+	a.runNetworkPolicy(next, password, true)
 }
 
 // runNetworkPolicy chains secret access in window-thread submission order and computes and
 // applies the proxy policy on a single background task, guarding updates by gen/secretGen.
-func (a *App) runNetworkPolicy(gen, secretGen uint64, stored settingswindow.NetworkSettings, password *string) {
+func (a *App) runNetworkPolicy(stored settingswindow.NetworkSettings, password *string, localEdit bool) {
 	kernel, hasKernel := a.kernel.(networkKernel)
 	if password == nil && !hasKernel {
 		return
@@ -99,9 +97,28 @@ func (a *App) runNetworkPolicy(gen, secretGen uint64, stored settingswindow.Netw
 	}
 	op := a.op
 	parent := a.operationContext(context.Background())
-	prev := a.network.secretTail
+	// A delayed UI delivery must not supersede a newer window's request.
+	// Explicit saves may supply a password without changing any stored field.
+	n := &a.network
+	n.applyMu.Lock()
+	state := a.settingsPublication
+	state.Lock()
+	current := state.appLatest
+	state.Unlock()
+	if (!localEdit && n.published >= current.generation) || !settingsValueEqual(reflect.ValueOf(stored), reflect.ValueOf(current.values.Network)) {
+		n.applyMu.Unlock()
+		return
+	}
+	n.published = current.generation
+	gen := n.applyGen.Add(1)
+	secretGen := n.secretGen.Load()
+	if password != nil {
+		secretGen = n.secretGen.Add(1)
+	}
+	prev := n.secretTail
 	done := make(chan struct{})
-	a.network.secretTail = done
+	n.secretTail = done
+	n.applyMu.Unlock()
 	a.network.tasks.Add(1)
 	go func() {
 		defer a.network.tasks.Done()

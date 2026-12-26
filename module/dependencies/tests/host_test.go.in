@@ -1,0 +1,473 @@
+package pluginservice
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin"
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+// Only replace the registry response, keeping the Core permissions and HTTP
+// budgets in the path. Even opt-in live checks may only ask for these fixtures.
+type sampleRegistry struct {
+	live     bool
+	upstream *http.Transport
+	calls    chan string
+}
+
+func (r *sampleRegistry) RoundTrip(req *http.Request) (*http.Response, error) {
+	url := req.URL.String()
+	select {
+	case r.calls <- url:
+	default:
+		return nil, errors.New("unexpected lookup burst")
+	}
+	if req.Method != http.MethodGet || req.ContentLength != 0 || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" {
+		return nil, errors.New("unexpected request data")
+	}
+	var body string
+	switch url {
+	case "https://registry.npmjs.org/typescript/latest":
+		body = `{"name":"typescript","version":"5.8.3"}`
+	case "https://proxy.golang.org/golang.org/x/text/@v/list":
+		body = "v0.22.1\nv0.23.0-rc.1\nv0.22.0\n"
+	default:
+		return nil, errors.New("unexpected registry URL")
+	}
+	if r.live {
+		return r.upstream.RoundTrip(req)
+	}
+	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+// A gate before a real workspace read makes cancellation deterministic.
+type pausingWorkbench struct {
+	diskReadWorkbench
+	WorkflowHost
+	arm     chan struct{}
+	started chan struct{}
+	release chan struct{}
+}
+
+func (w *pausingWorkbench) ReadFile(ctx context.Context, root, path string, n *int) (core.WorkspaceFileRead, error) {
+	select {
+	case <-w.arm:
+		close(w.started)
+		select {
+		case <-ctx.Done():
+			return core.WorkspaceFileRead{}, ctx.Err()
+		case <-w.release:
+		case <-time.After(8 * time.Second):
+			return core.WorkspaceFileRead{}, context.DeadlineExceeded
+		}
+	default:
+	}
+	return w.diskReadWorkbench.ReadFile(ctx, root, path, n)
+}
+
+// Real bundle, native library, Viva frames, Go backend and Core file reads.
+// Only the workbench adapter and the independent Go provider are fixtures.
+func TestDependencyModuleLifecycle(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const id = "dev.lithe.dependencies"
+	const peer = "dev.lithe.test.language"
+	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
+	defer cancel()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	bundleDir := os.Getenv("LITHE_TEST_MODULE_BUNDLE")
+	index, err := os.ReadFile(filepath.Join(bundleDir, "index.json"))
+	must(err)
+	dist, err := readDistribution(index, os.DirFS(bundleDir))
+	must(err)
+	root, project := t.TempDir(), t.TempDir()
+	must(os.WriteFile(filepath.Join(project, "go.mod"), []byte("module example.org/app\n\nrequire example.org/lib v1.3.5\nrequire golang.org/x/text v0.22.0\n"), 0600))
+	npm := filepath.Join(project, "package.json")
+	must(os.WriteFile(npm, []byte(`{"dependencies":{"date-fns":"^4.1.0","lucide-react":"^0.510.0"},"devDependencies":{"example-ui":"^2.0.0","typescript":"~5.8.2"}}`), 0600))
+	const lock = `{"lockfileVersion":3,"packages":{"":{"devDependencies":{"typescript":"~5.8.2"}},"node_modules/typescript":{"version":"5.8.2","resolved":"https://registry.npmjs.org/typescript/-/typescript-5.8.2.tgz"}}}`
+	lockPath := filepath.Join(project, "package-lock.json")
+	must(os.WriteFile(lockPath, []byte(lock), 0600))
+	manifest, err := contractfixture.ServerManifest(peer, "1.0.0", "go")
+	must(err)
+	peerPath := filepath.Join(root, peer, "1.0.0")
+	must(os.MkdirAll(peerPath, 0700))
+	must(os.WriteFile(filepath.Join(peerPath, "plugin.json"), manifest, 0600))
+	const exporter = "dev.lithe.test.inventory"
+	dir := filepath.Join(root, exporter, "0.1.0")
+	must(os.MkdirAll(filepath.Join(dir, "bin"), 0700))
+	bin, err := os.ReadFile(os.Getenv("LITHE_TEST_DEPENDENCY_PROVIDER"))
+	must(err)
+	must(os.WriteFile(filepath.Join(dir, "bin", "provider"), bin, 0700))
+	must(os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{
+		"schemaVersion":0,"id":"dev.lithe.test.inventory","displayName":"Test Inventory","version":"0.1.0","pluginAPIVersion":0,
+		"requires":{"backend":0,"pluginFunctions":0},"vendor":{"id":"dev.lithe","displayName":"Tests","signatureRequirement":"publisherPackage"},
+		"permissions":["backend.launch","workspace.metadata","workspace.files.read","network.request"],
+		"pluginFunctions":{"exports":[{"id":"dependencies.inventory","version":1,"context":"workspace"},{"id":"dependencies.update","version":1,"context":"workspace"}]},
+		"backend":{"launch":{"kind":"packaged","path":"bin/provider"}}
+	}`), 0600))
+	s := openBundleService(t, root)
+	defer s.Host.StopAll()
+	must(s.Manager.SetEnabled(exporter, true))
+	syncRelay := func() {
+		t.Helper()
+		entries, err := s.Manager.Installed()
+		must(err)
+		must(s.SyncFunctionRelay(ctx, entries))
+	}
+	must(s.Manager.SetEnabled(peer, true))
+	base := &fakeWorkbench{}
+	reader := &pausingWorkbench{diskReadWorkbench{base, core.NewClient()}, &workflowWindow{fakeWorkbench: base}, make(chan struct{}, 1), make(chan struct{}), make(chan struct{})}
+	must(s.AttachWorkbench(reader))
+	registry := &sampleRegistry{live: os.Getenv("LITHE_DEPENDENCIES_LIVE") == "1", calls: make(chan string, 8)}
+	registry.upstream = s.workflow.httpTransport(16 << 10)
+	defer registry.upstream.CloseIdleConnections()
+	// Cloning an initialized transport can install HTTP/2 for https. Keep the
+	// fixture router separate; live requests use the original host transport.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	transport := &http.Transport{Protocols: protocols}
+	s.workflow.transport = transport
+	transport.RegisterProtocol("https", registry)
+	transport.RegisterProtocol("http", registry)
+	defer transport.CloseIdleConnections()
+	ws := s.Contexts.Open(project)
+	defer s.Contexts.Close(ws.Path)
+	check := func(service *Service, visible bool) ToolWindow {
+		t.Helper()
+		entries, err := service.CurrentInstalled(ctx)
+		must(err)
+		provider, ok, err := service.LanguageServerProvider(ctx, entries, "go")
+		must(err)
+		if !ok || provider.Installed.ID != peer {
+			t.Fatal("lost the independent language provider")
+		}
+		windows, err := service.ToolWindows(ctx, entries)
+		must(err)
+		if visible && len(windows) == 1 && windows[0].PluginID == id && windows[0].NativeView != nil && windows[0].View == "" {
+			return windows[0]
+		}
+		if visible || len(windows) != 0 || service.Host.Running(id) != nil {
+			t.Fatalf("wrong native window or stale backend: wanted visible=%v, got %d windows", visible, len(windows))
+		}
+		return ToolWindow{}
+	}
+	check(s, false)
+	s.distribution = dist
+	must(s.InstallBundled(ctx))
+	tool := check(s, true)
+	if s.Host.Running(id) != nil {
+		t.Fatal("backend started before opening the view")
+	}
+	type advice struct{ Latest, Suggested, Status, Strategy string }
+	answers := make(chan advice, 4)
+	wake := make(chan struct{}, 1)
+	cancelled := make(chan bool, 1)
+	var panel *headless.Session
+	var native *nativeplugin.Session
+	stop := func(context.Context) error {
+		if panel != nil {
+			panel.Close()
+			panel = nil
+		}
+		if native != nil {
+			err := native.Close()
+			native = nil
+			return err
+		}
+		return nil
+	}
+	defer func() {
+		if err := stop(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	mount := func(window ToolWindow, interrupt bool) {
+		t.Helper()
+		source := window.NativeSource(ws.Path)
+		grant, err := s.ResolveNative(ctx, source, NativeCheck)
+		must(err)
+		if grant.Invoke == nil {
+			t.Fatal("no native backend")
+		}
+		native, err = nativeplugin.Open(ctx, nativeplugin.Options{
+			Package: source.Package, PluginID: id, Surface: source.Surface, Locale: "zh-CN",
+			Library: source.View.Library, SHA256: source.View.SHA256, MaxPending: source.View.MaxPending,
+			Execution: grant.Execution,
+			Wake: func() {
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+			},
+			Invoke: func(call context.Context, method string, args json.RawMessage) (json.RawMessage, error) {
+				data, err := grant.Invoke(call, method, args)
+				if method == "dependencies.check" {
+					var reply advice
+					if err != nil || json.Unmarshal(data, &reply) != nil {
+						reply.Status = "invocation failed"
+					}
+					select {
+					case answers <- reply:
+					case <-call.Done():
+					}
+				}
+				if interrupt {
+					cancelled <- call.Err() == context.Canceled
+				}
+				return data, err
+			},
+		})
+		must(err)
+		theme := gfx.LightTheme()
+		if os.Getenv("LITHE_DEPENDENCIES_THEME") == "dark" {
+			theme = gfx.DarkTheme()
+		}
+		page := ui.NewPage(ui.PageConfig{Theme: &theme, View: func() {
+			ui.Column().Fill().Children(func() {
+				if err := native.View(); err != nil {
+					t.Error(err)
+				}
+			})
+		}})
+		panel, err = headless.Open(desktop.Configure(page, app.Config{Title: "Dependencies", Width: 960, Height: 360}), nil, headless.Options{Scale: 2, Strict: true})
+		must(err)
+		must(panel.Frame())
+	}
+	wait := func(ready func(string) bool) {
+		t.Helper()
+		limit := time.After(6 * time.Second)
+		for !ready(strings.Join(panel.Texts(), " ")) {
+			select {
+			case <-wake:
+				must(panel.Frame())
+			case <-limit:
+				t.Fatalf("native panel never reached expected state: %q", panel.Texts())
+			}
+		}
+	}
+	syncRelay()
+	mount(tool, false)
+	wait(func(text string) bool {
+		return strings.Contains(text, "example.org/lib") && strings.Contains(text, "v1.3.5") && strings.Contains(text, "example-ui") && strings.Contains(text, "^2.0.0")
+	})
+	must(panel.Rest())
+	// Texts() can contain the correct strings even when a flex item collapses
+	// and clips the visible name. Check each row's hit area and painted columns.
+	for _, item := range [][2]string{
+		{"example.org/lib", "v1.3.5"}, {"golang.org/x/text", "v0.22.0"},
+		{"date-fns", "^4.1.0"}, {"example-ui", "^2.0.0"},
+		{"lucide-react", "^0.510.0"}, {"typescript", "~5.8.2"},
+	} {
+		hit, ok := panel.Hit(item[0])
+		if !ok || hit.Bounds.Width < 320 {
+			t.Fatalf("missing or collapsed dependency row %s at 960x360: %+v", item[0], hit.Bounds)
+		}
+		var name, version gfx.Rect
+		for _, text := range panel.Snapshot().Texts {
+			b := text.Bounds
+			if b.X >= hit.Bounds.X+hit.Bounds.Width || b.Y+b.Height/2 < hit.Bounds.Y || b.Y+b.Height/2 >= hit.Bounds.Y+hit.Bounds.Height {
+				continue
+			}
+			switch text.Value {
+			case item[0]:
+				name = b
+			case item[1]:
+				version = b
+			}
+		}
+		if name.Width <= 0 || version.Width <= 0 || name.X+name.Width > version.X+1 || version.X < hit.Bounds.X+hit.Bounds.Width/2 {
+			t.Fatalf("invalid columns for %s: name=%+v version=%+v", item[0], name, version)
+		}
+	}
+	must(panel.ClickLabel("typescript"))
+	must(panel.Frame())
+	must(panel.Rest())
+	if !panel.HasText("开发") || !panel.HasText("npm") || !panel.HasText("~5.8.2") {
+		t.Fatalf("selection did not update npm details: %q", panel.Texts())
+	}
+	click := func(label string) {
+		t.Helper()
+		must(panel.ClickLabel(label))
+		must(panel.Frame())
+		must(panel.Rest())
+	}
+	probe := func(url, want, strategy string) {
+		t.Helper()
+		click("检查更新")
+		if len(registry.calls) != 0 || len(answers) != 0 {
+			t.Fatal("request before confirmation")
+		}
+		click("确认查询")
+		var reply advice
+		select {
+		case reply = <-answers:
+		case <-time.After(9 * time.Second):
+			t.Fatalf("no version check result: %q", panel.Texts())
+		}
+		if len(registry.calls) != 1 || <-registry.calls != url || reply.Latest == "" {
+			t.Fatalf("unexpected query or result for %s: %+v", url, reply)
+		}
+		if !registry.live && (reply.Latest != want || reply.Suggested != want || reply.Strategy != strategy || reply.Status != "patch") {
+			t.Fatalf("unexpected patch recommendation: %+v", reply)
+		}
+		wait(func(text string) bool { return strings.Contains(text, reply.Latest) })
+		must(panel.Rest())
+		t.Logf("live=%t %s: %+v", registry.live, url, reply)
+	}
+	if !panel.HasText("锁定版本") {
+		t.Fatalf("no lockfile baseline in %q", panel.Texts())
+	}
+	probe("https://registry.npmjs.org/typescript/latest", "5.8.3", "lock")
+	if !registry.live {
+		adviceShown := strings.Join(panel.Texts(), " ")
+		click("更新记录")
+		shown := strings.Join(panel.Texts(), " ")
+		if !strings.Contains(shown, "this tag was recreated") || !strings.Contains(shown, "github.com/microsoft/TypeScript") || !strings.Contains(adviceShown, "可只更新锁文件") {
+			t.Fatalf("missing versioned excerpt, provenance or provider advice: %q", shown)
+		}
+	}
+	if path := os.Getenv("LITHE_DEPENDENCIES_SCREENSHOT"); path != "" {
+		must(panel.Screenshot(path))
+	}
+	click("golang.org/x/text")
+	probe("https://proxy.golang.org/golang.org/x/text/@v/list", "v0.22.1", "manifest")
+	click("更新记录")
+	if text := strings.Join(panel.Texts(), " "); !strings.Contains(text, "未提供官方发布说明") || strings.Contains(text, "this tag was recreated") {
+		t.Fatalf("missing notes fallback or leaked previous release: %q", text)
+	}
+	if path := os.Getenv("LITHE_DEPENDENCIES_GO_SCREENSHOT"); path != "" {
+		must(panel.Screenshot(path))
+	}
+	after, err := os.ReadFile(lockPath)
+	must(err)
+	if string(after) != lock {
+		t.Fatal("read-only version check changed lockfile")
+	}
+	click("typescript")
+	t.Log("Both manifest groups fit, all six rows are reachable and selecting TypeScript updates its details")
+	must(os.Remove(npm))
+	must(panel.ClickLabel("刷新"))
+	must(panel.Frame())
+	wait(func(text string) bool {
+		return !strings.Contains(text, "example-ui") && !strings.Contains(text, "typescript") &&
+			!strings.Contains(text, "package.json") && !strings.Contains(text, "~5.8.2") &&
+			strings.Contains(text, "example.org/lib") && strings.Contains(text, "直接")
+	})
+	must(s.Disable(ctx, exporter, nil))
+	syncRelay()
+	click("刷新")
+	wait(func(text string) bool {
+		return strings.Contains(text, "未接入依赖提供者") && !strings.Contains(text, "example.org/lib")
+	})
+	if len(registry.calls) != 0 || s.Host.Running(id) == nil {
+		t.Fatal("disabled provider triggered fallback or stopped consumer")
+	}
+	if path := os.Getenv("LITHE_DEPENDENCIES_EMPTY_SCREENSHOT"); path != "" {
+		must(panel.Rest())
+		must(panel.Screenshot(path))
+	}
+	_, err = s.Enable(ctx, exporter)
+	must(err)
+	syncRelay()
+	click("刷新")
+	wait(func(text string) bool { return strings.Contains(text, "golang.org/x/text") })
+	providerSession := s.Host.Running(exporter)
+	if providerSession == nil {
+		t.Fatal("missing live provider session")
+	}
+	ping := func() {
+		t.Helper()
+		answer, err := providerSession.Call(ctx, "fixture.ping", json.RawMessage(`{}`), nil, 2*time.Second)
+		must(err)
+		var value struct{ Ready bool }
+		if json.Unmarshal(answer, &value) != nil || !value.Ready {
+			t.Fatalf("provider not responsive: %s", answer)
+		}
+	}
+	ping()
+	observe := func(stage string) {
+		active := s.Host.Running(exporter)
+		t.Logf("%s: same=%t running=%t original ended=%t detached=%t", stage, active == providerSession, active != nil, providerSession.isEnded(), providerSession.isDetached())
+	}
+	t.Log("After provider disable: no fallback, no stale rows; re-enable restored data")
+	must(s.Disable(ctx, id, nil, stop))
+	check(s, false)
+	if native != nil || panel != nil {
+		t.Fatal("disable left a native owner")
+	}
+	if _, err := s.ResolveNative(ctx, tool.NativeSource(ws.Path), NativeCheck); err == nil {
+		t.Fatal("disabled native library still authorized")
+	}
+	_, err = s.Enable(ctx, id)
+	must(err)
+	syncRelay()
+	reader.arm <- struct{}{}
+	mount(check(s, true), true)
+	select {
+	case <-reader.started:
+	case <-time.After(5 * time.Second):
+		close(reader.release)
+		t.Fatal("second open did not reach file read")
+	}
+	observe("blocked provider read, before uninstall")
+	err = s.Uninstall(ctx, id, nil, stop)
+	observe("after uninstall")
+	close(reader.release)
+	must(err)
+	select {
+	case ok := <-cancelled:
+		if !ok {
+			t.Fatal("outstanding native call was not cancelled")
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatal("native request outlived the module")
+	}
+	if native != nil || panel != nil {
+		t.Fatal("uninstall left a native owner")
+	}
+	check(s, false)
+	if _, err := s.ResolveNative(ctx, tool.NativeSource(ws.Path), NativeCheck); err == nil {
+		t.Fatal("stale native owner still authorized")
+	}
+	if _, err := os.Stat(filepath.Join(root, id)); !os.IsNotExist(err) {
+		t.Fatalf("package not removed: %v", err)
+	}
+	observe("after release")
+	syncRelay()
+	observe("after relay sync")
+	if s.Host.Running(exporter) != providerSession {
+		t.Fatal("uninstalling viewer stopped or replaced the exporter")
+	}
+	ping()
+	t.Log("Uninstall during relayed workspace read preserved the same responsive provider session")
+	reopened := openBundleService(t, root)
+	defer reopened.Host.StopAll()
+	reopened.distribution = dist
+	must(reopened.InstallBundled(ctx))
+	check(reopened, false)
+	if _, err := os.Stat(filepath.Join(root, id)); !os.IsNotExist(err) {
+		t.Fatal("module unexpectedly reinstalled after reopening the plugin service")
+	}
+	t.Log("Refresh, disable, re-enable, uninstall during a blocked read, revocation and restart preserved the language provider")
+}

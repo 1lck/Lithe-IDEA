@@ -131,14 +131,7 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 	workspaceRoot := p.root
 	documentPath := lookup.request.path
 	detectedRoots := slices.Clone(p.vcs.detection.Roots)
-	roots := make([]string, 0, len(detectedRoots))
-	for _, root := range detectedRoots {
-		roots = append(roots, root.ID)
-	}
-	ambiguous := make([]string, 0, len(p.vcs.detection.Ambiguous))
-	for _, dir := range p.vcs.detection.Ambiguous {
-		ambiguous = append(ambiguous, dir.ID)
-	}
+	roots, ambiguous := vcsDetectionIDs(detectedRoots, p.vcs.detection.Ambiguous)
 	windows := a.vcsWindowsShown()
 
 	lookup.generation++
@@ -148,7 +141,7 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		wsPath, canonicalDoc, inside, err := vcsWorkspaceRelativePath(workspaceRoot, documentPath)
 		if err != nil {
 			// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
-			if ctx.Err() == nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -167,7 +160,7 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		owners, err := kernel.VcsOwnerOf(ctx, roots, ambiguous, []string{wsPath})
 		if err != nil {
 			// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
-			if !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+			if !errors.Is(err, context.Canceled) && !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -185,7 +178,7 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 				ambigOwners, ambigErr := kernel.VcsOwnerOf(ctx, ambiguous, nil, []string{wsPath})
 				if ambigErr != nil {
 					// log-exempt: 用户取消：关闭菜单或切换文件会取消这次归属查询。
-					if !errors.Is(ambigErr, context.Canceled) && ctx.Err() == nil {
+					if !errors.Is(ambigErr, context.Canceled) && !errors.Is(ctx.Err(), context.Canceled) {
 						a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(ambigErr))
 					}
 					outcome = fileVcsOutcomeNone
@@ -219,8 +212,8 @@ func (a *App) startFileVcsMenuLookup(lookup *fileVcsMenuLookup) {
 		}
 		relative, ok, err := vcsRootRelativePath(root.Path, documentPath, canonicalDoc)
 		if err != nil {
-			// log-exempt: 用户取消或读取路径别名失败：转由未归属处理。
-			if ctx.Err() == nil {
+			// log-exempt: 用户取消：关闭菜单或切换文件取消了工作副本路径解析。
+			if !errors.Is(ctx.Err(), context.Canceled) {
 				a.backgroundFailedIn(ctx, "vcs_owner_of", documentLogError(err))
 			}
 			return func(a *App) {
@@ -325,9 +318,10 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 	hasDiff := change != nil && vcsVersioned(change)
 	hasConflict := change != nil && vcsSection(change) == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts)
 	unversioned := change != nil && !vcsVersioned(change)
+	canAdd := change != nil && change.Status == "unversioned" && view.can(core.VcsCapabilityFileOperations)
 	canAnnotate := view.can(core.VcsCapabilityAnnotate) && (!unversioned || (d != nil && d.annotate.active))
 	canHistory := view.can(core.VcsCapabilityFileHistory) && !unversioned
-	if !hasDiff && !hasConflict && !canAnnotate && !canHistory {
+	if !hasDiff && !hasConflict && !canAdd && !canAnnotate && !canHistory {
 		return true
 	}
 	lang := a.language()
@@ -342,7 +336,7 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 					}
 				})
 			}
-			if hasDiff || canAnnotate || canHistory {
+			if hasDiff || canAdd || canAnnotate || canHistory {
 				sub.Separator()
 			}
 		}
@@ -352,6 +346,18 @@ func (a *App) fileVcsMenu(p *project, menu *ui.MenuItems, full string, d *docume
 				ui.After(func() {
 					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
 						a.showVcsDiff(p, p.vcsTargetOfRoot(id, w, r), selected)
+					}
+				})
+			}
+			if canAnnotate || canHistory || canAdd {
+				sub.Separator()
+			}
+		}
+		if canAdd {
+			if sub.Item(i18n.Shared(lang, "vcs.commitFiles.addToVcs")).Icon(a.actionIcon(actionicons.Add)).Disabled(view.isBusy()).Clicked() {
+				ui.After(func() {
+					if id, w, r, ok := p.vcs.windowForVcs(a.vcsWindowsShown(), root.Vcs, root.ID); ok {
+						a.addVcsPaths(p, p.vcsTargetOfRoot(id, w, r), []string{rel}, surfaceContextMenu)
 					}
 				})
 			}

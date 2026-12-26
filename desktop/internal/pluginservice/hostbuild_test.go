@@ -8,9 +8,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginhost"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 )
+
+type buildOptionsRejectKernel struct {
+	fakeKernel
+	err error
+}
+
+func (k *buildOptionsRejectKernel) ResolveStoredInstanceOptions(context.Context, json.RawMessage, string, string, json.RawMessage, json.RawMessage) (json.RawMessage, error) {
+	return nil, k.err
+}
+
+func TestHandleBuildGetOptionsMapsBuildUnavailable(t *testing.T) {
+	kernel := &buildOptionsRejectKernel{
+		err: &core.MarketplaceRejection{Code: core.CodeBuildUnavailable, Message: "undeclared"},
+	}
+	service, err := Open(kernel, store.At(t.TempDir()), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	workspace := service.Contexts.Open(root)
+	t.Cleanup(func() { service.Contexts.Close(root) })
+	const pluginID = "dev.lithe.test.build-options"
+	session := runningActionSession(service, pluginID, "session-build-get-options")
+	request, err := json.Marshal(map[string]any{
+		"context":       workspace.ContextRef,
+		"buildSystemID": "fixture",
+		"root":          ".",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := pluginhost.WithCaller(context.Background(), pluginhost.Caller{PluginID: pluginID, SessionID: session.Session.ID})
+	_, refusal := service.HostServices.Respond(ctx, methodBuildGetOptions, request)
+	if refusal == nil || refusal.Code != "plugin.host.foreignContribution" {
+		t.Fatalf("refusal = %+v, want code plugin.host.foreignContribution", refusal)
+	}
+}
 
 type buildWatchNotification struct {
 	session, method string

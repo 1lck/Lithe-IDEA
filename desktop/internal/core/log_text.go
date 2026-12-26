@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -189,4 +191,31 @@ func stackFile(line string) string {
 		line = line[at+1:]
 	}
 	return line
+}
+
+// PathlessError is err without the file paths the wrappers around it name, for a log. Joined
+// failures keep their underlying errors, including any cleanup failure.
+func PathlessError(err error) error {
+	switch e := err.(type) {
+	case *os.PathError:
+		return PathlessError(e.Err)
+	case *os.LinkError:
+		return PathlessError(e.Err)
+	case interface{ Unwrap() []error }:
+		parts := e.Unwrap()
+		clean := make([]error, 0, len(parts))
+		for _, part := range parts {
+			if part != nil {
+				clean = append(clean, PathlessError(part))
+			}
+		}
+		if len(clean) > 0 {
+			return errors.Join(clean...)
+		}
+	case interface{ Unwrap() error }:
+		if cause := e.Unwrap(); cause != nil {
+			return PathlessError(cause)
+		}
+	}
+	return err
 }

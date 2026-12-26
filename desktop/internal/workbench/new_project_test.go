@@ -35,9 +35,11 @@ func (h *harness) pageHit(name string) gfx.Hit {
 	return hit
 }
 
-// findPageHit is the topmost control named name that the pages declared. The window's own
-// caption buttons, which Viva draws on Linux and Windows over everything on a layer of their
-// own, are not page controls: the window's "Close" must not stand in for a dialog's.
+// findPageHit is the topmost control named name that the pages declared and the pointer can
+// reach. The window's own caption buttons, which Viva draws on Linux and Windows over everything
+// on a layer of their own, are not page controls: the window's "Close" must not stand in for a
+// dialog's. A control scrolled out of its area stays a keyboard tab stop and is declared offscreen
+// with no area the pointer can reach; it is skipped.
 func (h *harness) findPageHit(name string) (gfx.Hit, bool) {
 	hits := h.driver.Snapshot().Hits
 	caption, captioned := uint16(0), false
@@ -52,7 +54,7 @@ func (h *harness) findPageHit(name string) (gfx.Hit, bool) {
 		if captioned && hit.Layer == caption {
 			continue
 		}
-		if hit.Label == name && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
+		if hit.Label == name && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() && !hit.Offscreen {
 			return hit, true
 		}
 	}

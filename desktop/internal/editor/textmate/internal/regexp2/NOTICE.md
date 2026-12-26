@@ -12,8 +12,16 @@ Lithe changed the copy in these places; everything else is upstream code:
   `IsWordChar` uses an ASCII table.
 - `syntax/required.go` (new), `syntax/code.go`, `syntax/writer.go`: the compiler records the
   literals one of which every match must contain, and `runner.go` skips a scan whose remaining text
-  contains none of them. The analysis is conservative: case-insensitive, right-to-left, set,
-  anchor, back-reference, negative lookaround and conditional nodes contribute nothing.
+  contains none of them. `LiteralMask` also lets TextMate reject impossible rules before
+  borrowing a runner, using a shared line summary of runes and adjacent pairs. This summary
+  includes mandatory positive assertions and case-invariant ASCII punctuation. It intersects
+  alternatives and ignores optional terms, negative assertions and back-references.
+- `syntax/prefix.go`, `runner.go`: skip to valid word boundaries, line starts or the search
+  start for `(^|\G)`, without restricting the text visible to assertions.
+- `syntax/atom.go`, `regexp.go`, `runner.go`: directly scan short, capture-free literal and
+  set expressions, and avoid retrying suffixes of a failed greedy identifier when the suffix
+  cannot depend on captures. `atom_test.go`, `anchored_start_test.go` and `line_mask_test.go`
+  cover these optimizations.
 - `regexp.go`, `runner.go`: `BacktrackLimit` and `ErrBacktrackLimit` bound a match by a
   deterministic number of backtracks instead of wall-clock time, and `FindRunesSpans` returns the
   group spans of the first match into a caller-owned slice without allocating.

@@ -32,10 +32,9 @@ const (
 	// pagePlugins is a page on the top level of the sidebar.
 	pagePlugins
 	// pageVersionControl is the group "Version Control", which also has a page of its own:
-	// the directory of its pages. Git and GitHub after it belong to it.
+	// the directory of its pages. Git is its subpage.
 	pageVersionControl
 	pageGit
-	pageGitHub
 	// pageBuild is the group "Build, Execution, Deployment", which also has a page of its
 	// own: the directory of its pages and what needs attention. The two pages after it
 	// belong to it, and so does a row for each kind of page plugins contribute to it, build
@@ -55,11 +54,10 @@ const (
 	pageConsole
 	pageTrustedLocations
 	pageRemoteWorkspace
-	// pageAI is the group "AI"; the three pages after it belong to it.
+	// pageAI is the group "AI"; the two pages after it belong to it.
 	pageAI
 	pageAIGeneration
 	pageIDEAPI
-	pageAgents
 	// pageAbout is the last entry of the top level: the application itself, its version,
 	// its updates and where its community is, rather than a setting of a tool.
 	pageAbout
@@ -84,7 +82,6 @@ var parents = [pageCount]pageID{
 	pagePlugins:            noPage,
 	pageVersionControl:     noPage,
 	pageGit:                pageVersionControl,
-	pageGitHub:             pageVersionControl,
 	pageBuild:              noPage,
 	pageToolchains:         pageBuild,
 	pageDebuggers:          pageBuild,
@@ -98,7 +95,6 @@ var parents = [pageCount]pageID{
 	pageAI:                 noPage,
 	pageAIGeneration:       pageAI,
 	pageIDEAPI:             pageAI,
-	pageAgents:             pageAI,
 	pageAbout:              noPage,
 }
 
@@ -159,8 +155,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.VersionControl
 	case pageGit:
 		return messages.Git
-	case pageGitHub:
-		return messages.GitHub
 	case pageBuild:
 		return messages.Build
 	case pageToolchains:
@@ -187,8 +181,6 @@ func titleOf(messages *i18n.SettingsMessages, id pageID) string {
 		return messages.AIGeneration
 	case pageIDEAPI:
 		return messages.IDEAPI
-	case pageAgents:
-		return messages.Agents
 	case pageAbout:
 		return messages.About
 	}
@@ -275,6 +267,10 @@ func matches(messages *i18n.SettingsMessages, id pageID, query string) bool {
 // matches keeps all its pages, since the user named the whole group; otherwise only the
 // pages that match are kept under it. A group with nothing to show is dropped.
 func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string) []row {
+	return appendVisibleFiltered(dst, messages, open, query, true)
+}
+
+func appendVisibleFiltered(dst []row, messages *i18n.SettingsMessages, open *[pageCount]bool, query string, showTerminal bool) []row {
 	searching := query != ""
 	for id := pageID(0); id < pageCount; id++ {
 		if parents[id] != noPage {
@@ -293,6 +289,9 @@ func appendVisible(dst []row, messages *i18n.SettingsMessages, open *[pageCount]
 		dst = append(dst, row{page: id, group: true, expanded: expanded})
 		if expanded {
 			for child := id + 1; child < pageCount && parents[child] == id; child++ {
+				if child == pageTerminal && !showTerminal {
+					continue
+				}
 				if own || matches(messages, child, query) {
 					dst = append(dst, row{page: child, level: 1})
 				}
@@ -356,32 +355,80 @@ func kindTitle(language i18n.Language, kind string) string {
 	return i18n.Shared(language, "desktop.buildSettings.kindBuildSystem")
 }
 
-// pageKeywords are the words besides its title a search finds a page by.
-func pageKeywords(language i18n.Language, id pageID) string {
+// pageTabKeywords names the tabs of a page that groups its cards under tabs, in the order
+// its tab bar shows them, with the words besides the page's title that find each tab's cards.
+func pageTabKeywords(language i18n.Language, id pageID) ([]string, func(string) string) {
 	switch id {
 	case pageGeneral:
-		return i18n.Shared(language, "desktop.cli.title") + " " +
-			i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
-			i18n.Shared(language, "desktop.settings.treeNameDuration")
+		return generalTabValues[:], func(tab string) string {
+			switch tab {
+			case generalTabAppearance:
+				return i18n.Shared(language, "desktop.theme.light") + " " +
+					i18n.Shared(language, "desktop.theme.dark") + " " +
+					i18n.Shared(language, "desktop.theme.cardsTitle") + " " +
+					i18n.Shared(language, "settings.mac.appearance")
+			case generalTabWorkbench:
+				return i18n.Shared(language, "desktop.settings.treeNameLimit") + " " +
+					i18n.Shared(language, "desktop.settings.treeNameDuration")
+			case generalTabCLI:
+				return i18n.Shared(language, "desktop.cli.title")
+			}
+			return ""
+		}
 	case pageEditor:
-		return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides") + " " +
-			i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
+		return editorTabValues[:], func(tab string) string {
+			switch tab {
+			case editorTabDisplay:
+				return i18n.Shared(language, "desktop.editorPrefs.autoCompletion") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowBrackets") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowVariables") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.indentGuides") + " " +
+					i18n.Shared(language, "desktop.editorPrefs.rainbowIndentGuides")
+			case editorTabCode:
+				return i18n.Shared(language, "desktop.editorPrefs.folding.keywords")
+			}
+			return ""
+		}
+	}
+	return nil, nil
+}
+
+// searchTab is the tab of page whose cards a folded query finds by their keywords. A query
+// that names the page itself picks no tab, so the page opens on the tab it was left on.
+func searchTab(language i18n.Language, id pageID, query string) (string, bool) {
+	tabs, keywords := pageTabKeywords(language, id)
+	for _, tab := range tabs {
+		if words := keywords(tab); words != "" && strings.Contains(strings.ToLower(words), query) {
+			return tab, true
+		}
+	}
+	return "", false
+}
+
+// pageKeywords are the words besides its title a search finds a page by.
+func pageKeywords(language i18n.Language, id pageID) string {
+	if tabs, keywords := pageTabKeywords(language, id); tabs != nil {
+		words := make([]string, 0, len(tabs))
+		for _, tab := range tabs {
+			if text := keywords(tab); text != "" {
+				words = append(words, text)
+			}
+		}
+		return strings.Join(words, " ")
+	}
+	switch id {
 	case pageFileTypeMappings:
 		return i18n.Shared(language, "desktop.fileTypeMappings.keywords")
 	case pageGit:
 		return i18n.Shared(language, "desktop.git.execution.keywords")
-	case pageGitHub:
-		return i18n.Shared(language, "desktop.github.settingsKeywords")
 	case pageBuild:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsBuild")
 	case pageToolchains:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsToolchains")
 	case pageDebuggers:
 		return i18n.Shared(language, "desktop.buildSettings.keywordsDebuggers")
+	case pageTerminal:
+		return i18n.Shared(language, "desktop.settings.terminal.keywords")
 	case pageConsole:
 		return i18n.Shared(language, "desktop.consoleSettings.keywords")
 	case pageTrustedLocations:
@@ -410,31 +457,6 @@ const (
 	themeDark  = "dark"
 )
 
-// themeValues are the segments of the appearance choice in the order they are shown, as
-// the values they store.
-var themeValues = [...]string{"", themeLight, themeDark}
-
-// themeIndex is the segment of the appearance choice for a stored theme. A value the
-// choice does not know falls on the first segment, which follows the system, as the
-// workbench does for it.
-func themeIndex(theme string) int {
-	for index, value := range themeValues {
-		if value == theme {
-			return index
-		}
-	}
-	return 0
-}
-
-// themeValue is the theme to store for a segment of the appearance choice, the reverse of
-// themeIndex. A segment out of range stores the empty theme.
-func themeValue(index int) string {
-	if index < 0 || index >= len(themeValues) {
-		return ""
-	}
-	return themeValues[index]
-}
-
 // languageIndex is the option of the language list for a stored code. Option 0 follows
 // the system, which is what an empty or unknown code does; the languages follow in the
 // order i18n lists them.
@@ -458,17 +480,6 @@ func languageCode(index int) string {
 		return ""
 	}
 	return i18n.Languages[index-1].Code()
-}
-
-// themeLabelsFor are the words of the appearance choice's segments, in the order of
-// themeValues. The first segment follows the system and says what that is now, so the user
-// sees which look "follow the system" gives before choosing it.
-func themeLabelsFor(messages *i18n.SettingsMessages, systemDark bool) []string {
-	effective := messages.Light
-	if systemDark {
-		effective = messages.Dark
-	}
-	return []string{messages.FollowSystem(effective), messages.Light, messages.Dark}
 }
 
 // languageLabelsFor are the options of the language list, in the order languageIndex counts
@@ -513,6 +524,7 @@ func sanitize(v Values) Values {
 		v.EditorTabOverflow = ""
 	}
 	v.Fonts = fontprefs.Normalize(v.Fonts)
+	v.InterfaceWeight = fontprefs.ClampWeight(v.InterfaceWeight)
 	return v
 }
 

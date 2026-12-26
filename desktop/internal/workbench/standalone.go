@@ -22,12 +22,14 @@ func (a *App) openStandaloneFile(path string) {
 		ctx, cancel := context.WithCancel(context.Background())
 		p := &project{standalone: true, root: filepath.Dir(path), name: filepath.Base(path), ctx: ctx, cancel: cancel}
 		a.project = p
+		if a.sessions != nil {
+			a.sessions.noteProjectOpened(a)
+		}
 		a.openFile(p, path)
 	})
 }
 
 func (a *App) standaloneWorkbench() {
-	a.syncWindowTitle()
 	a.layout.capture()
 	a.syncShellLayout()
 	a.layout.insetW, a.layout.insetH = 0, titleBarHeight+statusBarHeight+a.sessions.stripHeight()
@@ -56,7 +58,7 @@ func (a *App) standaloneWorkbench() {
 			ui.Text(i18n.Shared(language, "desktop.singleFile.mode")).FontSize(11).Color(a.colors.Subtle)
 			a.drawRunOptionHelp(i18n.Shared(language, "desktop.singleFile.help"))
 			ui.Spacer()
-			if ui.Button(a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.text.Tools.Terminal).Clicked() {
+			if ui.Button(a.text.Tools.Terminal).Icon(icons.SquareTerminal).IconOnly().Ghost().Disabled(a.project == nil).Tooltip(a.actionTooltip(a.text.Tools.Terminal, toolCommandPrefix+itemTerminal)).Clicked() {
 				ui.After(func() {
 					a.performed("terminal.toggle", surfaceButton)
 					a.toggleStandaloneTerminal()

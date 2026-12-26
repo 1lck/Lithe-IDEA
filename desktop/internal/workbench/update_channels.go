@@ -126,6 +126,7 @@ func (u *updater) forget() (stale string) {
 func (a *App) setUpdateChannel(channel string, now, restore bool) {
 	u := a.updates
 	channel = buildinfo.KnownChannel(channel)
+	a.applyPendingUpdateFeed()
 	u.mu.Lock()
 	if channel == "" || u.installed == "" || u.updateBusy() {
 		u.mu.Unlock()
@@ -164,6 +165,7 @@ func (a *App) setUpdateSource(channel, url string) {
 	if channel == "" || url != "" && !settingswindow.ValidUpdateSource(url) {
 		return
 	}
+	a.applyPendingUpdateFeed()
 	u.mu.Lock()
 	if u.updateBusy() || u.sources[channel] == url {
 		u.mu.Unlock()
@@ -194,6 +196,7 @@ func (a *App) setUpdateSource(channel, url string) {
 func (a *App) setDownloadSource(mode string) {
 	u := a.updates
 	mode = buildinfo.KnownDownloadSource(mode)
+	a.applyPendingUpdateFeed()
 	u.mu.Lock()
 	if u.updateBusy() || u.downloadSource == mode {
 		u.mu.Unlock()

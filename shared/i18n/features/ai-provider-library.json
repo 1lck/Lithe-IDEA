@@ -12,11 +12,6 @@
       "platforms": ["desktop"]
     },
     {
-      "id": "desktop.agents.settings.providerKeyStorageLabel",
-      "description": "Row label for the provider key storage mode selector",
-      "platforms": ["desktop"]
-    },
-    {
       "id": "desktop.agents.settings.providerKeyStorageFile",
       "description": "Option label for storing AI provider keys in Lithe's owner-only local file",
       "platforms": ["desktop"]
@@ -24,6 +19,11 @@
     {
       "id": "desktop.agents.settings.providerKeyStorageKeychain",
       "description": "Option label for storing AI provider keys in the operating system keychain",
+      "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.agents.settings.providerKeyStorageMoving",
+      "description": "Shown while the provider keys are being moved to the chosen storage",
       "platforms": ["desktop"]
     },
     {
@@ -99,6 +99,18 @@
       "id": "desktop.aiWindow.globalProviders.editProvider",
       "description": "Tooltip for opening a global provider's edit modal",
       "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.editNamed",
+      "description": "Name of a provider's row, a click on which opens its editor",
+      "platforms": ["desktop"],
+      "parameters": { "name": "string" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.usedBy",
+      "description": "Tooltip of the icon of an agent that uses the provider now",
+      "platforms": ["desktop"],
+      "parameters": { "agent": "string" }
     },
     {
       "id": "desktop.aiWindow.globalProviders.addAction",
@@ -415,6 +427,24 @@
       "id": "desktop.aiWindow.globalProviders.refetchModels",
       "description": "Button to re-fetch the model list from the provider",
       "platforms": ["desktop"]
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModels",
+      "description": "How many models the first fetch of a provider found",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModelsSame",
+      "description": "A fetch of a provider's models found the list it had",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer" }
+    },
+    {
+      "id": "desktop.aiWindow.globalProviders.fetchedModelsChanged",
+      "description": "A fetch of a provider's models found a different list",
+      "platforms": ["desktop"],
+      "parameters": { "count": "integer", "added": "integer", "gone": "integer" }
     },
     {
       "id": "desktop.aiWindow.globalProviders.testModels",
@@ -777,11 +807,11 @@
   ],
   "locales": {
     "en-US": {
-      "desktop.agents.settings.providerKeyStorageTitle": "AI provider key storage",
+      "desktop.agents.settings.providerKeyStorageTitle": "Provider keys",
       "desktop.agents.settings.providerKeyStorageHelp": "Choose where Lithe stores API keys for global AI providers. The local file is owner-only in Lithe's application data directory; System keychain uses macOS Keychain, Windows Credential Manager or Linux Secret Service. Switching automatically moves existing keys before removing the old copies.",
-      "desktop.agents.settings.providerKeyStorageLabel": "Storage location",
-      "desktop.agents.settings.providerKeyStorageFile": "Lithe local file (owner-only)",
+      "desktop.agents.settings.providerKeyStorageFile": "Local file (default)",
       "desktop.agents.settings.providerKeyStorageKeychain": "System keychain",
+      "desktop.agents.settings.providerKeyStorageMoving": "Moving the keys. Open this page again in a moment to see the result.",
       "desktop.aiWindow.globalProviders.intro": "Configure reusable custom AI providers once with endpoints, keys and models. Which model an agent uses is chosen separately on the Agents page.",
       "desktop.aiWindow.globalProviders.empty": "No custom providers yet",
       "desktop.aiWindow.globalProviders.emptyText": "Add a custom provider with your endpoint and API key, or import existing providers from installed agents.",
@@ -796,6 +826,8 @@
       "desktop.aiWindow.globalProviders.subscriptionSubtitle": "Signed in as {account} · {agent}",
       "desktop.aiWindow.globalProviders.disabledFold": "Disabled providers ({count})",
       "desktop.aiWindow.globalProviders.editProvider": "Edit provider",
+      "desktop.aiWindow.globalProviders.editNamed": "Edit {name}",
+      "desktop.aiWindow.globalProviders.usedBy": "In use by {agent}",
       "desktop.aiWindow.globalProviders.addAction": "Add",
       "desktop.aiWindow.globalProviders.addTitle": "Custom provider",
       "desktop.aiWindow.globalProviders.editTitle": "Edit provider",
@@ -859,6 +891,9 @@
       "desktop.aiWindow.globalProviders.addModel": "Add model",
       "desktop.aiWindow.globalProviders.fetchModels": "Fetch models",
       "desktop.aiWindow.globalProviders.refetchModels": "Refetch models",
+      "desktop.aiWindow.globalProviders.fetchedModels": "Models listed: {count}",
+      "desktop.aiWindow.globalProviders.fetchedModelsSame": "Models listed: {count} · Same as before",
+      "desktop.aiWindow.globalProviders.fetchedModelsChanged": "Models listed: {count} · New: {added} · Gone: {gone}",
       "desktop.aiWindow.globalProviders.testModels": "Test models",
       "desktop.aiWindow.globalProviders.clearModels": "Clear",
       "desktop.aiWindow.globalProviders.showRemaining": "Show remaining ({count})",
@@ -931,11 +966,11 @@
       "desktop.aiWindow.models.tableContext": "Context"
     },
     "zh-CN": {
-      "desktop.agents.settings.providerKeyStorageTitle": "AI 供应商密钥存储",
+      "desktop.agents.settings.providerKeyStorageTitle": "供应商密钥",
       "desktop.agents.settings.providerKeyStorageHelp": "选择 Lithe 保存全局 AI 供应商 API 密钥的位置。本地保存将密钥写入应用数据目录的仅所有者可读文件；系统钥匙串使用 macOS 钥匙串、Windows 凭据管理器或 Linux Secret Service。切换时会自动将已有密钥迁移到新位置后再删除旧副本。",
-      "desktop.agents.settings.providerKeyStorageLabel": "存储位置",
-      "desktop.agents.settings.providerKeyStorageFile": "Lithe 本地保存（仅所有者可读）",
+      "desktop.agents.settings.providerKeyStorageFile": "本地文件（默认）",
       "desktop.agents.settings.providerKeyStorageKeychain": "系统钥匙串",
+      "desktop.agents.settings.providerKeyStorageMoving": "正在移动密钥，稍后重新打开本页查看结果。",
       "desktop.aiWindow.globalProviders.intro": "在此统一维护可复用的自定义 AI 供应商、端点、密钥与模型。各 Agent 使用哪个模型可在 Agent 页单独选择。",
       "desktop.aiWindow.globalProviders.empty": "还没有自定义供应商",
       "desktop.aiWindow.globalProviders.emptyText": "点击下方添加自定义供应商，或从已安装的 Agent 配置中导入已有供应商。",
@@ -950,6 +985,8 @@
       "desktop.aiWindow.globalProviders.subscriptionSubtitle": "已登录 {account} · {agent}",
       "desktop.aiWindow.globalProviders.disabledFold": "已关闭的供应商（{count}）",
       "desktop.aiWindow.globalProviders.editProvider": "编辑供应商",
+      "desktop.aiWindow.globalProviders.editNamed": "编辑 {name}",
+      "desktop.aiWindow.globalProviders.usedBy": "{agent} 正在使用此供应商",
       "desktop.aiWindow.globalProviders.addAction": "添加",
       "desktop.aiWindow.globalProviders.addTitle": "自定义供应商",
       "desktop.aiWindow.globalProviders.editTitle": "编辑供应商",
@@ -1013,6 +1050,9 @@
       "desktop.aiWindow.globalProviders.addModel": "添加模型",
       "desktop.aiWindow.globalProviders.fetchModels": "获取模型",
       "desktop.aiWindow.globalProviders.refetchModels": "重新获取模型",
+      "desktop.aiWindow.globalProviders.fetchedModels": "供应商列出 {count} 个模型",
+      "desktop.aiWindow.globalProviders.fetchedModelsSame": "供应商列出 {count} 个模型 · 与上次相同",
+      "desktop.aiWindow.globalProviders.fetchedModelsChanged": "供应商列出 {count} 个模型 · 新增 {added} 个 · 减少 {gone} 个",
       "desktop.aiWindow.globalProviders.testModels": "测试模型",
       "desktop.aiWindow.globalProviders.clearModels": "清除",
       "desktop.aiWindow.globalProviders.showRemaining": "显示其余 {count} 个",

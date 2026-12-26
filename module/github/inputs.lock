@@ -1,0 +1,7 @@
+# The loader, native header and editor adapter all come from one host tree.
+host_rev=c24c504a6686563507892825ebe5e0dc20cfea36
+core_rev=4938dd35fc926ebc2534c4b6292bcc0f7af05913
+native_sha=05477b7c03d7900961463a893998c2311f37dceb926b61b7fb282b281edb1669
+viva_sha=2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13
+# Minimum Zig version. Any installed Zig at or above it is accepted.
+zig_min=0.17.1

@@ -1374,6 +1374,49 @@ func TestImplementationWithoutOtherPlaceOpensDeclaration(t *testing.T) {
 	})
 }
 
+func TestImplementationCancelsInFlightDefinition(t *testing.T) {
+	f := newSemanticFixture(t)
+	f.server.features = map[string]bool{featureImplementation: true}
+	declaration := filepath.Join(f.p.root, "Base.java")
+	implementation := filepath.Join(f.p.root, "Impl.java")
+	for _, path := range []string{declaration, implementation} {
+		if err := os.WriteFile(path, []byte("class Type {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.d.view.GoToNavigation(0, 1, false)
+	f.h.settle()
+	handled, err := f.h.driver.ShortcutChord(primaryModifier(), 'b')
+	if err != nil || !handled {
+		t.Fatalf("declaration shortcut handled=%v err=%v", handled, err)
+	}
+	f.waitForRequests(t, 1)
+	if got := f.kernel.request(0).Operation; got != pluginSemanticDefinition {
+		t.Fatalf("first operation = %q, want %q", got, pluginSemanticDefinition)
+	}
+	handled, err = f.h.driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'b')
+	if err != nil || !handled {
+		t.Fatalf("implementation shortcut handled=%v err=%v", handled, err)
+	}
+	f.waitForRequests(t, 2)
+	if got := f.kernel.request(1).Operation; got != pluginSemanticImplementation {
+		t.Fatalf("second operation = %q, want %q", got, pluginSemanticImplementation)
+	}
+	for _, pending := range f.h.app.semantics.pending {
+		if pending.kind == pluginSemanticDefinition {
+			t.Fatalf("implementation left in-flight definition pending: %+v", pending)
+		}
+	}
+	// A stale definition response arriving after implementation was requested must not open.
+	f.deliver(t, "op-1", pluginMethodDefinition, locationsResult(t, locationAt(declaration, 0, 6)))
+	f.h.settle()
+	if f.p.docs.byPath(declaration) != nil {
+		t.Fatal("stale definition opened after implementation gesture")
+	}
+	f.deliver(t, "op-2", pluginMethodImplementation, locationsResult(t, locationAt(implementation, 0, 6)))
+	awaitDocumentState(t, f.h, func() bool { return f.p.docs.byPath(implementation) != nil })
+}
+
 func TestImplementationFallbackToGutterAndSuperShortcutAndContextMenu(t *testing.T) {
 	collected := json.RawMessage(`{
 		"actions": [

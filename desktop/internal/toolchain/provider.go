@@ -177,23 +177,6 @@ func (p *ProviderClient) round(
 	return round, key, nil
 }
 
-// The registry digest includes these same manifest versions, so a response can
-// only be cached under the package snapshot used to obtain it.
-func providerVersions(manifests []json.RawMessage) (map[string]string, error) {
-	versions := make(map[string]string, len(manifests))
-	for _, manifest := range manifests {
-		var identity struct {
-			ID      string `json:"id"`
-			Version string `json:"version"`
-		}
-		if err := json.Unmarshal(manifest, &identity); err != nil {
-			return nil, err
-		}
-		versions[identity.ID] = identity.Version
-	}
-	return versions, nil
-}
-
 // Observe only the inert paths required by the contract. Core still verifies
 // each path and type, each installation and statement, and the reply envelope.
 func (a providerAnswer) observe(w *workspace, definition core.ToolchainToolDefinition) ([]string, error) {

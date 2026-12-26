@@ -33,7 +33,7 @@ func TestFileAssociationsMatchBundledSyntaxAndNativePackages(t *testing.T) {
 			t.Fatalf("native package type %+v differs from settings %+v", kind, format)
 		}
 		language, ok := registry.ForPath("sample" + format.Extension)
-		if !ok || language.ID != format.Language || (format.Language != "plaintext" && language.Scope == "") {
+		if !ok || language.ID != format.Language || (format.Language != "plaintext" && registry.Syntax(language.ID) == nil) {
 			t.Fatalf("catalog entry %+v does not resolve to bundled highlighting: %+v", format, language)
 		}
 		if format.Extension == ".rlib" || format.Extension == ".svgz" {

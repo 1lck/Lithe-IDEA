@@ -172,6 +172,7 @@ func (w *window) toolDownloadModal() {
 		r.suggested = r.location
 	}
 	managedWords := i18n.Shared(language, "desktop.toolDownloads.locationManaged")
+	busy := t.busy()
 	var target string
 	var cancelled, confirmed bool
 	title := i18n.SharedFormat(language, "desktop.toolDownloads.title", map[string]string{"tool": toolchainName(&r.tool)})
@@ -192,7 +193,7 @@ func (w *window) toolDownloadModal() {
 				for index := range lines {
 					lines[index] = index
 				}
-				if ui.Select(&r.release, lines, func(index int) string { return r.releases[index].label }).Width(140).Label(versionLabel).Changed() {
+				if ui.Select(&r.release, lines, func(index int) string { return r.releases[index].label }).Width(140).Label(versionLabel).Disabled(busy).Changed() && !busy {
 					r.vendor = 0
 				}
 			})
@@ -205,10 +206,10 @@ func (w *window) toolDownloadModal() {
 				}
 				ui.Select(&r.vendor, vendors, func(index int) string {
 					return toolDownloadVendorLabel(&r.tool.Downloads[line.downloads[index]])
-				}).FillWidth().Label(vendorLabel)
+				}).FillWidth().Label(vendorLabel).Disabled(busy)
 			})
 			field(i18n.Shared(language, "desktop.toolDownloads.location"), func() {
-				w.toolDownloadLocation(language, r, &choice)
+				w.toolDownloadLocation(language, r, &choice, busy)
 			})
 			if !r.managed && strings.TrimSpace(r.location) != "" {
 				if _, ok := toolDownloadTarget(r.location); !ok {
@@ -237,12 +238,12 @@ func (w *window) toolDownloadModal() {
 		located := false
 		target, located = toolDownloadTarget(r.location)
 		ready := r.managed || located
-		confirmed = ui.Button(label).Primary().Disabled(t.busy() || !ready).Clicked() && ready
+		confirmed = ui.Button(label).Primary().Disabled(busy || !ready).Clicked() && !busy && ready
 	})
 	if closed || cancelled || confirmed {
 		ui.After(func() {
 			t.review = nil
-			if confirmed && r.scope == t.current() && r.scope.revision == r.revision {
+			if confirmed && !t.busy() && r.scope == t.current() && r.scope.revision == r.revision {
 				if !r.managed {
 					choice.Target = target
 				}
@@ -254,19 +255,29 @@ func (w *window) toolDownloadModal() {
 
 // toolDownloadLocation is the required location field: a folder the user types or browses
 // to, or, from the field's menu, Managed with the plugin.
-func (w *window) toolDownloadLocation(language i18n.Language, r *toolDownloadReview, choice *toolchain.Download) {
+func (w *window) toolDownloadLocation(language i18n.Language, r *toolDownloadReview, choice *toolchain.Download, disabled bool) {
 	b := &w.bp
 	managed := i18n.Shared(language, "desktop.toolDownloads.locationManaged")
 	label := i18n.Shared(language, "desktop.toolDownloads.location")
+	if disabled {
+		r.menu = false
+	}
 	ui.Row().FillWidth().MinWidth(0).Gap(6).Items(ui.Center).Children(func() {
 		var anchor ui.Box
-		anchor = ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(28).PadSides(0, 2, 0, 8).Gap(4).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface).Children(func() {
+		row := ui.Row().Grow(1).Shrink(1).MinWidth(0).Height(28).PadSides(0, 2, 0, 8).Gap(4).Items(ui.Center).Radius(6).Border(1, b.line).Background(b.surface)
+		if disabled {
+			row = row.Opacity(0.62)
+		}
+		anchor = row.Children(func() {
 			ui.Part("field")
-			ui.TextFieldBase(&r.location, label, i18n.Shared(language, "desktop.toolDownloads.locationPlaceholder")).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(13).Color(b.text)
+			ui.TextFieldBase(&r.location, label, i18n.Shared(language, "desktop.toolDownloads.locationPlaceholder")).Grow(1).Shrink(1).MinWidth(0).FillHeight().FontSize(13).Color(b.text).Disabled(disabled)
 			ui.Part("options")
 			options := i18n.Shared(language, "desktop.toolDownloads.locationOptions")
 			button := ui.ButtonBase(options).Size(24, 24).Shrink(0).Radius(5).Center().Hover(ui.Look{}.Background(b.hover)).Tooltip(options)
-			if button.Clicked() {
+			if disabled {
+				button = button.Disabled(true).Opacity(0.45)
+			}
+			if button.Clicked() && !disabled {
 				r.menu = !r.menu
 			}
 			button.Children(func() { ui.Icon(icons.ChevronDown).Size(12, 12).Color(b.sub) })
@@ -277,10 +288,14 @@ func (w *window) toolDownloadLocation(language i18n.Language, r *toolDownloadRev
 			}
 		})
 		ui.Part("browse")
-		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), false) {
+		if w.button(buttonSmall, i18n.Shared(language, "desktop.pluginSettings.browse"), disabled) {
 			folder := toolDownloadFolder(choice)
 			// The native picker runs a modal message loop on Windows, so it must run after paint.
-			ui.After(func() { w.pickToolDownloadParent(r, folder, label) })
+			ui.After(func() {
+				if !w.toolchains.busy() {
+					w.pickToolDownloadParent(r, folder, label)
+				}
+			})
 		}
 		ui.Part("help")
 		w.infoButton(i18n.Shared(language, "desktop.toolDownloads.locationHelp"))
@@ -298,9 +313,10 @@ func (w *window) pickToolDownloadParent(r *toolDownloadReview, folder, title str
 	}
 	if err != nil {
 		w.toolchains.failed = err
+		reportSettingsError(w.ctrl.opts, "toolchain_download_directory_pick", err)
 		return
 	}
-	if path != "" && w.toolchains.review == r {
+	if path != "" && w.toolchains.review == r && !w.toolchains.busy() {
 		r.parent, r.managed = path, false
 		r.location = filepath.Join(path, folder)
 		r.suggested = r.location

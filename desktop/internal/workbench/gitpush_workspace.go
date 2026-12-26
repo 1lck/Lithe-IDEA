@@ -54,8 +54,10 @@ type workspacePushState struct {
 	// targets answer divergent upstreams by repository ID.
 	targets map[string]core.PushTargetChoice
 	// tagsOn is the Push tags checkbox, and tags indexes workspacePushTagChoices.
-	tagsOn bool
-	tags   int
+	tagsOn           bool
+	tags             int
+	tagsSelectActive bool
+	tagsSelectGen    int
 	// selRepo and selCommit are the selected commit, whose files the right side lists.
 	selRepo   string
 	selCommit string
@@ -135,6 +137,15 @@ func (s *workspacePushState) pushTags() core.GitPushTags {
 	return workspacePushTagChoices[s.tags]
 }
 
+// resetTagsSelect deactivates the Push tags select and advances its identity so Viva's
+// multi-frame state retention cannot reopen a previously open popup on the next active paint.
+func (s *workspacePushState) resetTagsSelect() {
+	if s.tagsSelectActive {
+		s.tagsSelectActive = false
+		s.tagsSelectGen++
+	}
+}
+
 // loadWorkspacePush reads Core's review with the choices made so far.
 func (a *App) loadWorkspacePush(p *project) {
 	kernel, ok := a.workspacePusher()
@@ -142,6 +153,9 @@ func (a *App) loadWorkspacePush(p *project) {
 		return
 	}
 	s := &p.review.workspacePush
+	if !s.open || s.busy {
+		return
+	}
 	s.loading, s.err, s.gen = true, "", s.gen+1
 	gen, bindings, tags := s.gen, s.bindings, s.pushTags()
 	targets := make(map[string]core.PushTargetChoice, len(s.targets))
@@ -296,8 +310,11 @@ func (a *App) openWorkspacePushFile(p *project, path string) {
 // again with it.
 func (a *App) chooseWorkspacePushTarget(p *project, id string, target core.PushTargetChoice) {
 	s := &p.review.workspacePush
-	if s.busy {
+	if s.busy || s.loading {
 		return
+	}
+	if s.targets == nil {
+		s.targets = map[string]core.PushTargetChoice{}
 	}
 	s.targets[id] = target
 	a.loadWorkspacePush(p)
@@ -343,7 +360,9 @@ func (s *workspacePushState) canPushWorkspace() bool {
 // action to reopen the dialog and inspect per-repository outcomes.
 func (a *App) submitWorkspacePush(p *project) {
 	s := &p.review.workspacePush
-	if !s.canPushWorkspace() || p.log.sync.busy {
+	// Another push of the project's repository is refused here; anything else Core queues or runs
+	// beside it.
+	if !s.canPushWorkspace() || p.log.sync.running(p.root, "git_push") {
 		return
 	}
 	steps, tags, lang := s.workspacePushSteps(), s.pushTags(), a.language()
@@ -351,7 +370,7 @@ func (a *App) submitWorkspacePush(p *project) {
 	a.performed("git.workspacePush", surfaceButton)
 	s.busy, s.open, s.outcomes = true, false, map[string]workspacePushOutcome{}
 	outcomes := map[string]workspacePushOutcome{}
-	a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
+	run := a.runSyncAt(p, p.root, "git_push", i18n.Shared(a.language(), "git.pushing"), nil, func(ctx context.Context, kernel Kernel, _ string) (func(*App), error) {
 		pusher, ok := kernel.(workspacePushKernel)
 		if !ok {
 			return nil, errors.New("push is not available")
@@ -379,7 +398,11 @@ func (a *App) submitWorkspacePush(p *project) {
 		}
 		return func(a *App) { a.notifySuccess(i18n.Shared(a.language(), "git.changesPushed")) }, nil
 	})
-	p.log.sync.done = func(a *App, err error) {
+	if run == nil {
+		s.busy = false
+		return
+	}
+	run.done = func(a *App, err error) {
 		s := &p.review.workspacePush
 		s.busy = false
 		s.outcomes = outcomes
@@ -409,7 +432,8 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 		p.review.workspacePush = workspacePushState{
 			open: true, gen: p.review.workspacePush.gen + 1, bindings: bindings, names: names,
 			checked: maps.Clone(checked), folded: map[string]bool{}, targets: maps.Clone(targets),
-			tagsOn: tagsOn, tags: tags, outcomes: maps.Clone(outcomes),
+			tagsOn: tagsOn, tags: tags, tagsSelectGen: p.review.workspacePush.tagsSelectGen + 1,
+			outcomes: maps.Clone(outcomes),
 		}
 		a.loadWorkspacePush(p)
 	}
@@ -421,7 +445,7 @@ func (s *workspacePushState) reopener(p *project) func(a *App, outcomes map[stri
 // dialog reopens on the repositories the run left unpushed.
 func (a *App) updateWorkspaceRejectedPush(p *project, id string) {
 	s := &p.review.workspacePush
-	if s.busy || p.log.sync.busy || !s.outcomes[id].updatable {
+	if s.busy || s.loading || !s.outcomes[id].updatable {
 		return
 	}
 	i := slices.IndexFunc(s.repos, func(repo core.WorkspacePushRepository) bool { return repo.ID == id })

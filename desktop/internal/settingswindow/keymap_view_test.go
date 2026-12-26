@@ -1,9 +1,13 @@
 package settingswindow
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
@@ -277,4 +281,199 @@ func TestKeymapShowsTheBuiltInMouseGestures(t *testing.T) {
 			t.Fatalf("no %q in the row of %s", gesture, id)
 		}
 	}
+}
+
+func TestKeymapConflictCheckUsesCoreForChordsSpacePlusAndMouse(t *testing.T) {
+	action, free := unboundAction(t)
+	owner, _ := shortcuts.Find("settings.open")
+	cases := []struct {
+		name  string
+		chord keymap.Chord
+	}{
+		{"enter", keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Key: gfx.KeyEnter}},
+		{"plus", keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: '+'}},
+		{"mouse_back", keymap.Chord{Modifiers: gfx.ModifierControl, Button: gfx.PointerButtonBack}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var writes []shortcuts.Overrides
+			var reported []string
+			keys := shortcuts.Overrides(nil).With(owner.ID, []keymap.Chord{tc.chord})
+			w := newWindow(NewController(Options{
+				SetKeymap:     func(value shortcuts.Overrides) { writes = append(writes, value) },
+				SettingsError: func(operation string, err error) { reported = append(reported, operation) },
+			}), Values{Keymap: keys})
+			w.sess.page = pageKeymap
+			openWindow(t, w).pump()
+
+			w.recordChord(action, nil, tc.chord)
+			want := w.text.Keymap.Conflict(shortcuts.Text(w.text, tc.chord), owner.Title(w.text))
+			if w.keymap.message != want || w.keymap.messageFor != action.ID {
+				t.Fatalf("conflict message = %q (for %q), want %q (for %q)", w.keymap.message, w.keymap.messageFor, want, action.ID)
+			}
+			if len(writes) != 0 || len(reported) != 0 {
+				t.Fatalf("unexpected writes=%v or errors=%v", writes, reported)
+			}
+
+			w.recordChord(action, nil, free)
+			if w.keymap.message != "" || len(writes) != 1 || !slices.Equal(writes[0].Effective(action), []keymap.Chord{free}) {
+				t.Fatalf("free chord after conflict: msg=%q writes=%v", w.keymap.message, writes)
+			}
+		})
+	}
+
+	t.Run("space", func(t *testing.T) {
+		spaceChord := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+		secondSpace := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt | gfx.ModifierShift, Char: ' '}
+		var writes []shortcuts.Overrides
+		var reported []string
+		keys := shortcuts.Overrides(nil).With(owner.ID, []keymap.Chord{spaceChord})
+		w := newWindow(NewController(Options{
+			SetKeymap:     func(value shortcuts.Overrides) { writes = append(writes, value) },
+			SettingsError: func(operation string, err error) { reported = append(reported, operation) },
+		}), Values{Keymap: keys})
+		w.sess.page = pageKeymap
+		openWindow(t, w).pump()
+
+		if w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("initial load with space binding failed: scheme=%q errors=%v", w.scheme.failure, reported)
+		}
+		w.recordChord(action, nil, spaceChord)
+		want := w.text.Keymap.Conflict(shortcuts.Text(w.text, spaceChord), owner.Title(w.text))
+		if w.keymap.message != want || w.keymap.messageFor != action.ID {
+			t.Fatalf("conflict message = %q (for %q), want %q (for %q)", w.keymap.message, w.keymap.messageFor, want, action.ID)
+		}
+		if len(writes) != 0 || len(reported) != 0 {
+			t.Fatalf("unexpected writes=%v or errors=%v", writes, reported)
+		}
+
+		w.recordChord(action, nil, secondSpace)
+		if w.keymap.message != "" || w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("saving space chord failed: msg=%q scheme=%q errors=%v", w.keymap.message, w.scheme.failure, reported)
+		}
+		if len(writes) != 1 || !slices.Equal(writes[0].Effective(action), []keymap.Chord{secondSpace}) {
+			t.Fatalf("saved space writes = %v, want [%v]", writes, secondSpace)
+		}
+		if got := w.sess.values.Keymap[action.ID]; !slices.Equal(got, []string{"ctrl+alt+shift+space"}) {
+			t.Fatalf("stored space chord = %v, want [ctrl+alt+shift+space]", got)
+		}
+		if !w.reduceScheme(core.KeymapSchemeRequest{}) || w.scheme.failure != "" || len(reported) != 0 {
+			t.Fatalf("reload after saving space failed: scheme=%q errors=%v", w.scheme.failure, reported)
+		}
+	})
+}
+
+func TestKeymapUnrelatedExistingConflictDoesNotBlockRecordingOrRestore(t *testing.T) {
+	first, _ := shortcuts.Find(shortcuts.Stop)
+	second, _ := shortcuts.Find("settings.open")
+	third, free := unboundAction(t)
+	shared := first.Defaults[0]
+	keys := shortcuts.Overrides(nil).
+		With(second.ID, []keymap.Chord{shared}).
+		With(third.ID, nil)
+	var writes []shortcuts.Overrides
+	w := newWindow(NewController(Options{SetKeymap: func(v shortcuts.Overrides) { writes = append(writes, v) }}), Values{Keymap: keys})
+	w.sess.page = pageKeymap
+	openWindow(t, w).pump()
+
+	w.recordChord(third, nil, free)
+	if w.keymap.message != "" || len(writes) != 1 {
+		t.Fatalf("unrelated conflict blocked recording: msg=%q writes=%v", w.keymap.message, writes)
+	}
+	w.restoreKeymapAction(third)
+	if w.keymap.message != "" || w.sess.values.Keymap.Changed(third.ID) {
+		t.Fatalf("unrelated conflict blocked restore: msg=%q changed=%v", w.keymap.message, w.sess.values.Keymap.Changed(third.ID))
+	}
+}
+
+func TestKeymapRestoreChecksSecondaryDefaultInSingleCoreCall(t *testing.T) {
+	var target shortcuts.Action
+	found := false
+	for _, action := range shortcuts.All() {
+		if len(action.Defaults) >= 2 {
+			target = action
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Skip("no action has multiple defaults on this platform")
+	}
+	owner, _ := shortcuts.Find("settings.open")
+	secondary := target.Defaults[1]
+	keys := shortcuts.Overrides(nil).
+		With(target.ID, nil).
+		With(owner.ID, []keymap.Chord{secondary})
+	w := newWindow(NewController(Options{}), Values{Keymap: keys})
+	calls := 0
+	w.keymap.analyzeConflicts = func(ctx context.Context, req core.KeymapAnalyzeConflictsRequest) (core.KeymapAnalyzeConflictsResponse, error) {
+		calls++
+		return core.NewClient().AnalyzeKeymapConflicts(ctx, req)
+	}
+	w.sess.page = pageKeymap
+	openWindow(t, w).pump()
+
+	w.restoreKeymapAction(target)
+	want := w.text.Keymap.Conflict(shortcuts.Text(w.text, secondary), owner.Title(w.text))
+	if calls != 1 || w.keymap.message != want || !w.sess.values.Keymap.Changed(target.ID) {
+		t.Fatalf("calls=%d msg=%q want=%q changed=%v", calls, w.keymap.message, want, w.sess.values.Keymap.Changed(target.ID))
+	}
+}
+
+func TestKeymapConflictAnalyzerFailureAndInvalidBindingFailClosed(t *testing.T) {
+	stop, _ := shortcuts.Find(shortcuts.Stop)
+	action, free := unboundAction(t)
+	keys := shortcuts.Overrides(nil).With(stop.ID, nil)
+
+	t.Run("analyzer_error", func(t *testing.T) {
+		var reported []string
+		var writes []shortcuts.Overrides
+		w := newWindow(NewController(Options{
+			SetKeymap:     func(v shortcuts.Overrides) { writes = append(writes, v) },
+			SettingsError: func(op string, err error) { reported = append(reported, op) },
+		}), Values{Keymap: keys})
+		w.keymap.analyzeConflicts = func(context.Context, core.KeymapAnalyzeConflictsRequest) (core.KeymapAnalyzeConflictsResponse, error) {
+			return core.KeymapAnalyzeConflictsResponse{}, errors.New("core unavailable")
+		}
+		w.sess.page = pageKeymap
+		openWindow(t, w).pump()
+		wantMsg := i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.failed")
+
+		w.recordChord(action, nil, free)
+		if w.keymap.message != wantMsg || w.keymap.messageFor != action.ID || len(writes) != 0 {
+			t.Fatalf("record on error: msg=%q for=%q writes=%v", w.keymap.message, w.keymap.messageFor, writes)
+		}
+		w.restoreKeymapAction(stop)
+		if w.keymap.message != wantMsg || w.keymap.messageFor != stop.ID || !w.sess.values.Keymap.Changed(stop.ID) {
+			t.Fatalf("restore on error: msg=%q for=%q changed=%v", w.keymap.message, w.keymap.messageFor, w.sess.values.Keymap.Changed(stop.ID))
+		}
+		if !slices.Equal(reported, []string{"keymap_conflicts", "keymap_conflicts"}) {
+			t.Fatalf("reported = %v, want [keymap_conflicts keymap_conflicts]", reported)
+		}
+	})
+
+	t.Run("invalid_binding", func(t *testing.T) {
+		var reported []string
+		var writes []shortcuts.Overrides
+		w := newWindow(NewController(Options{
+			SetKeymap:     func(v shortcuts.Overrides) { writes = append(writes, v) },
+			SettingsError: func(op string, err error) { reported = append(reported, op) },
+		}), Values{Keymap: keys})
+		w.keymap.analyzeConflicts = func(context.Context, core.KeymapAnalyzeConflictsRequest) (core.KeymapAnalyzeConflictsResponse, error) {
+			return core.KeymapAnalyzeConflictsResponse{
+				Invalid: []core.KeymapInvalidBinding{{Command: action.ID, Key: "bad", Code: "empty_key"}},
+			}, nil
+		}
+		w.sess.page = pageKeymap
+		openWindow(t, w).pump()
+		wantMsg := i18n.Shared(w.marketLanguage(), "desktop.keymapSchemes.failed")
+
+		w.recordChord(action, nil, free)
+		if w.keymap.message != wantMsg || w.keymap.messageFor != action.ID || len(writes) != 0 {
+			t.Fatalf("record on invalid binding: msg=%q for=%q writes=%v", w.keymap.message, w.keymap.messageFor, writes)
+		}
+		if !slices.Equal(reported, []string{"keymap_conflicts"}) {
+			t.Fatalf("reported = %v, want [keymap_conflicts]", reported)
+		}
+	})
 }

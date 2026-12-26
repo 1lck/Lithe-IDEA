@@ -156,9 +156,11 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 		return result, nil
 	}
 	type captured struct {
+		kernel    Kernel
 		messages  i18n.BuildMessages
 		project   *project
 		instances []buildInstance
+		captures  []buildModelInputCapture
 		loading   bool
 		failure   string
 	}
@@ -181,7 +183,12 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 			}
 			// Copy native handles on their owning thread. Their tool/options identities
 			// remain bound to this captured workspace generation.
-			reply <- captured{a.text.Build, p, append([]buildInstance(nil), p.build.instances...), p.build.loading, p.build.failed}
+			copied := append([]buildInstance(nil), p.build.instances...)
+			captures := make([]buildModelInputCapture, len(copied))
+			for i, inst := range copied {
+				captures[i] = p.captureBuildModelInputs(inst)
+			}
+			reply <- captured{a.kernel, a.text.Build, p, copied, captures, p.build.loading, p.build.failed}
 		})
 		select {
 		case current = <-reply:
@@ -211,17 +218,36 @@ func (s pluginSettingsSources) sourceSettingsContext(ctx context.Context, editor
 			return result, err
 		}
 	}
-	for _, instance := range current.instances {
+	for i, instance := range current.instances {
 		if instance.PluginID != plan.PluginID || instance.BuildSystemID != plan.BuildSystemID {
 			continue
 		}
-		execution, err := s.app.resolveBuildExecutable(ctx, current.project, instance, current.messages)
+		var capture buildModelInputCapture
+		if i < len(current.captures) {
+			capture = current.captures[i]
+		}
+		boundCtx, releaseInputs, _, bindErr := bindBuildModelInputs(ctx, capture)
+		if bindErr != nil {
+			return result, bindErr
+		}
+		execution, err := s.app.resolveBuildExecutableWithTools(boundCtx, current.kernel, current.project, instance, current.messages, nil)
 		if err != nil {
+			releaseInputs()
+			if !capture.isCurrent() {
+				return result, errBuildModelInputsRevoked
+			}
 			return result, err
 		}
-		model, err := s.app.buildModel(ctx, current.project, instance, s.app.kernel, nil, current.messages, refresh, execution)
+		model, err := s.app.buildModelWithInputs(boundCtx, current.project, instance, current.kernel, nil, current.messages, refresh, capture, execution)
+		releaseInputs()
 		if err != nil {
+			if !capture.isCurrent() {
+				return result, errBuildModelInputsRevoked
+			}
 			return result, err
+		}
+		if !capture.isCurrent() {
+			return result, errBuildModelInputsRevoked
 		}
 		result.Builds = append(result.Builds, sourceEditorBuild{instance.Root, instance.Options, core.BuildTool{Executable: execution.Executable}, sourceEditorProjectModel{Projects: model.Projects}})
 	}

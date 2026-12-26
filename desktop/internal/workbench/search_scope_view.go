@@ -5,15 +5,15 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
-	ready := true
+func (a *App) searchScopeControls(p *project, language i18n.Language) string {
+	emptyMessage := ""
 	v := &a.searchView
 	if v.scopeMode == "" {
 		v.scopeMode = "project"
 	}
 	ui.Column().FillWidth().PadSides(0, 10, 6, 10).Gap(6).Children(func() {
 		ui.Part("scope-kind")
-		ui.Select(&v.scopeMode, []string{"project", "module", "directory", "custom"}, func(value string) string {
+		ui.Select(&v.scopeMode, []string{"project", "module", "directory", "custom", "openFiles"}, func(value string) string {
 			switch value {
 			case "module":
 				return i18n.Shared(language, "desktop.search.scopeModule")
@@ -21,6 +21,8 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 				return i18n.Shared(language, "desktop.search.scopeDirectory")
 			case "custom":
 				return i18n.Shared(language, "desktop.search.scopeCustom")
+			case "openFiles":
+				return i18n.Shared(language, "desktop.search.scopeOpenFiles")
 			default:
 				return i18n.Shared(language, "desktop.search.scopeProject")
 			}
@@ -28,6 +30,12 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 		switch v.scopeMode {
 		case "project":
 			v.scope.SetText("")
+		case "openFiles":
+			v.scope.SetText("")
+			if !hasSearchableOpenFiles(p) {
+				emptyMessage = i18n.Shared(language, "desktop.search.noOpenFiles")
+				return
+			}
 		case "module":
 			paths := []string{}
 			titles := map[string]string{}
@@ -45,9 +53,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 				}
 			}
 			if len(paths) == 0 {
-				ui.Text(i18n.Shared(language, "desktop.search.noModules")).Muted()
-
-				ready = false
+				emptyMessage = i18n.Shared(language, "desktop.search.noModules")
 				return
 			}
 			if _, ok := titles[v.scopeModule]; !ok {
@@ -61,7 +67,7 @@ func (a *App) searchScopeControls(p *project, language i18n.Language) bool {
 			ui.TextField(&v.scope, i18n.Shared(language, "desktop.search.scope"), "").FillWidth().Tooltip(i18n.Shared(language, "desktop.search.scopeHelp"))
 		}
 	})
-	return ready
+	return emptyMessage
 }
 
 func (a *App) projectSearchRetry(p *project, language i18n.Language) {

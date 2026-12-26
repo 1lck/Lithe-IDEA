@@ -159,8 +159,6 @@ type debugVariables struct {
 	refreshAfterWrites bool
 	// draft is the inline editor of a row a reload replaced, until the row is back.
 	draft debugVariableEdit
-	// sequence numbers the operations of this stop.
-	sequence uint64
 	// nextID hands out row ids; it only grows, so an id is never reused.
 	nextID int
 }
@@ -242,9 +240,11 @@ func (a *App) debugOperation(p *project, label string, call func(ctx context.Con
 		return
 	}
 	session := p.debug.activeSession()
+	operationID := session.nextOperationID(label)
+	if !session.registerOp(operationID, debugOpScopeFrame) {
+		return
+	}
 	vars := &p.debug.vars
-	vars.sequence++
-	operationID := fmt.Sprintf("%s-%s-%d", session.id, label, vars.sequence)
 	if vars.pending == nil {
 		vars.pending = make(map[string]debugOperationHandlers)
 	}
@@ -252,18 +252,36 @@ func (a *App) debugOperation(p *project, label string, call func(ctx context.Con
 	a.background(p, debugOperationTimeout, func(ctx context.Context) func(*App) {
 		session.operationMu.Lock()
 		defer session.operationMu.Unlock()
-		if session.stopped.Load() {
-			return nil
+		if session.stopped.Load() || !session.beginOpDispatch(operationID) {
+			session.finishOp(operationID)
+			return func(a *App) {
+				if a.project != p || !p.debug.hasSession(session) {
+					return
+				}
+				defer p.debug.bindSession(session)()
+				delete(p.debug.vars.pending, operationID)
+			}
 		}
 		update, err := call(ctx, session, operationID)
 		if err != nil {
+			session.finishOp(operationID)
 			return func(a *App) {
+				if a.project != p || !p.debug.hasSession(session) {
+					return
+				}
+				defer p.debug.bindSession(session)()
 				delete(p.debug.vars.pending, operationID)
 				a.finishDebugOperationError(p, session, handlers, err)
 			}
 		}
 		if err := session.writeFrames(update.OutboundFrames); err != nil {
+			session.finishOp(operationID)
 			return func(a *App) { a.finishDebugError(p, session, err) }
+		}
+		if updateFinishesDebugOperation(update, operationID) {
+			session.finishOp(operationID)
+		} else {
+			session.markOpSent(operationID, func() func() { return a.startDebugOperationTimer(p, session, operationID) })
 		}
 		a.postDebugUpdate(p, session, update)
 		return nil
@@ -282,6 +300,10 @@ func (a *App) finishDebugOperationError(p *project, session *debugSession, handl
 		return
 	}
 	p.debug.vars.failure = err.Error()
+	p.debug.vars.loading = false
+	if p.debug.activeSession() != nil {
+		markDebugContainersFailed(&p.debug.vars, err.Error())
+	}
 }
 
 // completeDebugOperation hands a finished operation's result to its handler and
@@ -300,7 +322,8 @@ func (a *App) completeDebugOperation(p *project, event core.DebugEvent) bool {
 		}
 	case "operationFailed":
 		if handlers.failed != nil {
-			handlers.failed(a, event.Message, false)
+			transport := event.Code == debugOperationTimedOut || event.Code == debugOperationCancelled
+			handlers.failed(a, event.Message, transport)
 			return true
 		}
 		vars.failure = event.Message
@@ -336,12 +359,15 @@ func (a *App) selectDebugFrame(p *project, index int) {
 	if d.activeSession() == nil || index < 0 || index >= len(d.frames) {
 		return
 	}
+	a.cancelDebugOperations(p, d.activeSession(), debugOpScopeFrame)
 	d.vars.reset()
+	d.exceptionLoading = false
 	// The disassembly and memory belong to the frame shown before; the tab that shows them
 	// loads them again for this one.
 	d.disassembly.reset()
 	d.memory.reset()
 	d.vars.frame = index
+	p.cacheDebugExecutionPath()
 	d.vars.loading = true
 	frameID := d.frames[index].ID
 	a.debugOperation(p, "scopes", func(ctx context.Context, session *debugSession, operationID string) (core.DebugUpdate, error) {

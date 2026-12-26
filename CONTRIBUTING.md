@@ -16,8 +16,14 @@
 | release | 稳定版准备 | 按 [release-lithe](.agents/skills/release-lithe/SKILL.md) 在同一个 PR 更新 `desktop/viva.toml` 与对应版本说明，附版本解析结果、贡献者和产物核对依据。打标签或发布另需授权 |
 
 1. 从用户入口自审**全部差异**，包括删除、生成文件和细小变更。说明主要失败路径、如何恢复、实际测到哪一步。检查日志和截图已脱敏，无凭据、个人路径、临时产物或残留进程。
-2. 默认用 `gh pr create --draft --base main --title "…" --body-file <已填模板>`。早期反馈可以在 Draft 进行。完成本地验证、修正问题并更新正文后再 `gh pr ready <编号>`。Ready 后合并整理修改再推送，避免重复占用原生平台 runner。
+2. 默认用 `gh pr create --draft --base main --title "…" --body-file <已填模板>`。完成[本地定向验证](.agents/skills/develop-lithe/SKILL.md#十一验证与交付)、修正问题并更新正文后再 `gh pr ready <编号>`。全量测试由 Desktop CI 执行，不要求在本机重跑。普通 Draft 不跑 macOS 和 Windows，转 Ready 后核对同一轮 PR 检查。Ready 后合并整理修改再推送，避免重复占用原生平台 runner。
 3. 新提交说明修复了什么、哪些结论受影响、补了什么验证。不要沿用旧批准、旧 CI 或旧截图证明已变化的行为。自审、AI 总结和机器检查都不能代替独立评审。`review: high` 等标签记录 ghfind 作者评分，不能用作批准证据。
+
+### 依赖变更的性能证据
+
+人和 Agent 升级、回退或更换 Viva、桌面 Go 依赖或 Rust Core 来源时，即使只改 `replace` 也要附当前 PR 两端的报告。记录提交、实际依赖修订、平台、工具链、Core 构建模式和数据规模。同机串行跑编辑器与工作台各六轮，分别 `compare`；附专项、原始数据和报告链接。提交变化后重新生成，不能复用旧结论。
+
+逐项区分已有超预算、新增超预算、预算内退化和改善。共享机器的计时异常在空闲参考机交替复测，保留全部轮次；新增分配、动画未停止等确定性失败先修复。缺样本、缺一端、显著退化未解释时不得合入，不得删场景、缩规模或放宽预算。无头结果不代表真机上屏延迟。另与最近发布版及已审核的固定参考比对，缺失时明确标注；更换参考须保留旧数据、理由和审查记录，不能自动滚动覆盖。
 
 ## 评审人核实行为
 
@@ -49,9 +55,9 @@ node .agents/skills/lithe-code-review/scripts/check-merge.mjs <编号> <已审�
 
 | [Desktop CI](.github/workflows/desktop-ci.yml) 场景 | 所需证据 |
 | --- | --- |
-| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux、远端服务。macOS 和 Windows 可以跳过。汇总名为 `Desktop CI draft`，**不能合入** |
+| 普通 Draft | 范围分类、版本固定、格式与脚本、Linux、远端服务、依赖性能对比。macOS 和 Windows 可以跳过。汇总名为 `Desktop CI draft`，**不能合入** |
 | 普通 Ready，包括文档、测试和工作流变更 | 上述检查及 macOS、Windows 均成功，`Desktop CI gate` 成功 |
-| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。Linux 测试、远端服务、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
+| 纯发版或单份说明修订 | [分类器](scripts/ci/desktop-ci/detect-release-only.mjs) 确认范围。只改一份版本说明，可同时对 `desktop/viva.toml` 只改一行匹配的应用版本。新增说明必须匹配目标清单并通过格式检查。范围分类、版本固定、格式与脚本、Ready 的 `Desktop CI gate` 均须成功。Linux 测试、远端服务、依赖性能对比、macOS 和 Windows 可跳过。仍须 Ready 和独立评审 |
 
 对发版 PR，核对目标版本、清单、说明、下载地址与实际打包脚本。单独修改应用版本、删除说明、同改其他代码均不能使用纯发版例外。修正以前的说明无需把当前版本改回旧版本。
 

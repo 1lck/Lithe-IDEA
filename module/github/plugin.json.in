@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 0,
+  "id": "dev.lithe.github",
+  "displayName": "GitHub",
+  "version": "0.1.2",
+  "pluginAPIVersion": 0,
+  "requires": { "ui": 0, "nativeUI": 0, "backend": 0 },
+  "vendor": {
+    "id": "dev.lithe",
+    "displayName": "Lithe",
+    "signatureRequirement": "publisherPackage"
+  },
+  "permissions": ["ui.contribute", "backend.launch", "workspace.metadata", "browser.open", "editor.open", "window.messages", "credentials.store", "network.request", "views.refresh"],
+  "activationEvents": ["onView:dev.lithe.github.window", "onCommand:dev.lithe.github.open"],
+  "ui": {
+    "toolWindows": [{
+      "id": "dev.lithe.github.window",
+      "title": "GitHub",
+      "placement": "right",
+      "icon": { "path": "icons/github.svg", "mode": "template" },
+      "nativeView": {
+        "library": "@LIBRARY@",
+        "sha256": "@SHA256@",
+        "maxPending": 64
+      }
+    }],
+    "commands": [{
+      "id": "dev.lithe.github.open",
+      "title": "GitHub",
+      "toolWindowID": "dev.lithe.github.window",
+      "placements": ["commandPalette"]
+    }]
+  },
+  "backend": { "launch": { "kind": "packaged", "path": "@BACKEND@" } }
+}

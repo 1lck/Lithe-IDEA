@@ -158,7 +158,7 @@ func TestDirectGitPullFetchesBeforeSnapshot(t *testing.T) {
 			Kind:      "remote",
 		},
 	})
-	h.await("direct pull completes", func() bool { return !p.log.sync.busy })
+	h.await("direct pull completes", func() bool { return !p.log.sync.active() })
 
 	// Working tree must now reflect V2 and deletion of deleted-by-vcs.txt.
 	got, err := os.ReadFile(filepath.Join(mine, "history-test.txt"))

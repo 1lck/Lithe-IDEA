@@ -43,9 +43,15 @@ manifest change or a mixed change gets normal checks.
 
 ## Sync Viva before a desktop release
 
-The desktop app links the Viva commit that the `replace` directive in
-`desktop/go.mod` pins: a commit on `main` of
-[Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva), the fork of
+Desktop Release and AutoBuild link the latest commit on `main` of
+[Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva), resolved once
+per run by `scripts/desktop/follow-viva.sh`. Local builds and pull request
+checks link the commit that the `replace` directive in `desktop/go.mod` pins, so
+a pin behind the fork means the released combination was never checked by CI.
+The run fails when the two commits have different `capi/viva.h` files. To ship
+another commit, set the `viva_revision` input, or the repository variable
+`LITHE_VIVA_REVISION` for a tag push, to a full commit or `pinned`; clear the
+variable afterwards. The repository is the fork of
 [vivaui/viva](https://github.com/vivaui/viva). `desktop/go.mod` still writes
 the fork's former path `github.com/Lithe-IDEA/viva`, which GitHub redirects.
 The procedure, with the exact commands, is the section "发版前同步上游" of
@@ -58,7 +64,8 @@ things:
 2. Open pull requests in the fork. Each one is a patch of ours that fork
    `main` does not contain yet.
 3. Whether the `replace` target in `desktop/go.mod` at the release target
-   commit is the head of fork `main`.
+   commit is the head of fork `main`. When it is behind, list the commits in
+   between: the release ships them although Lithe CI has not checked them.
 4. Lithe workarounds for Viva: the open items of issue
    [#1821](https://github.com/1lck/Lithe-IDEA/issues/1821), and comments or
    skipped tests under `desktop/` that cite a Viva pull request or issue.
@@ -94,44 +101,44 @@ Continue the release only when one of these holds:
 
 ## Choose the version number
 
-Use a `MAJOR.MINOR.PATCH` base version for the app and plugins, including
-community plugins in the Lithe-IDEA organization. Compare the release with the
-previous published version of the same artifact, stable or prerelease. The app
-and plugins use different rules for which part to increment.
+Use a `MAJOR.MINOR.PATCH` base version for the app and plugins. Compare the
+release with the previous published version of the same artifact, stable or
+prerelease. Which rule applies depends on how the artifact ships:
 
-### The app
+| Artifact | Rule |
+| --- | --- |
+| The desktop app | The app and bundled plugins |
+| Bundled plugin: registered in [module/official-plugins.json](../../../module/official-plugins.json) | The app and bundled plugins |
+| Standalone plugin: released from its own repository, including community plugins in the Lithe-IDEA organization | Standalone plugins |
 
-Release the app in small steps. A backward-compatible release increments
-PATCH, even when it adds features:
+### The app and bundled plugins
 
-| Part | Increment when | Compatibility | From 1.2.3 |
-| --- | --- | --- | --- |
-| PATCH | The release is backward compatible: bug fixes, improvements, and new features | Fully compatible; users upgrade without doing anything | 1.2.4 |
-| MINOR | The user explicitly asks for a MINOR release for this version | Backward compatible; nothing users rely on changes | 1.3.0 |
-| MAJOR | The release contains at least one breaking change | Not compatible with the previous version; users may need to change something | 2.0.0 |
+Move in the smallest steps. Fixes and features both increment PATCH:
 
-- Do not increment MINOR because a release contains new features. List the
-  features in the release notes instead.
-- Increment MINOR only when the user asks for it for the release being
-  prepared. A request applies to that one release and does not carry over to
-  later releases. Do not propose a MINOR increment yourself.
+| Part | Increment when | Example |
+| --- | --- | --- |
+| PATCH | Every release that meets neither condition below, whether it contains fixes, features, or both | 0.8.39 → 0.8.40 |
+| MINOR | PATCH would reach 100, or the release contains an exceptionally large architecture change or an Epic PR | 0.8.99 → 0.9.0, 0.8.39 → 0.9.0 |
+| MAJOR | The user explicitly confirms this MAJOR version for the release being prepared | 0.9.12 → 1.0.0 |
 
-A change to the app is breaking when a user of the previous version cannot
-upgrade without doing something, or loses something they relied on. These
-changes are breaking:
+- **Never release 1.0.0, or any other MAJOR increment, without that
+  confirmation.** Nothing else justifies it: not a breaking change, not the
+  number of features, not a high MINOR. Do not propose it yourself.
+- The number of features does not justify MINOR. When you choose MINOR for an
+  architecture change or an Epic, name the PR or Epic to the user and in the
+  release PR.
+- MINOR has no upper limit: 0.99.99 is followed by 0.100.0, not 1.0.0.
+- Each bundled plugin has its own version, compared with its own previous
+  published version. Do not increment it because the app's version changed.
+- Increment a bundled plugin's version whenever its package changes. The
+  Desktop Release reuses a published package with the same ID, version, and
+  platform, so users never receive a change that keeps the version. A new
+  bundled plugin keeps its first version until that version is published.
 
-- Removing or renaming a user-visible feature, command, setting, or keyboard
-  shortcut.
-- Dropping a plugin contract or plugin API version that installed plugins use,
-  so that those plugins stop loading.
-- Changing the format of settings, project state, or other stored data without
-  migrating the previous version's data automatically.
-- Raising the minimum supported operating system version, or dropping a
-  platform or CPU architecture.
+### Standalone plugins
 
-### Plugins
-
-A plugin increments MINOR for features and PATCH for everything else:
+A standalone plugin increments MINOR for features and PATCH for everything
+else:
 
 | Part | Increment when | From 1.2.3 |
 | --- | --- | --- |
@@ -146,28 +153,43 @@ A plugin increments MINOR for features and PATCH for everything else:
 - A feature that needs a host capability or plugin contract version that no
   published host supports still increments MINOR. Publish that release as a
   prerelease.
-- Breaking changes do not increment MAJOR. Increment MAJOR only when the user
-  asks for it for the release being prepared; do not propose it yourself.
-- These plugin changes are breaking. The release notes list each one with what
-  users must do:
-  - Requiring a host or plugin contract version that hosts able to run the
-    previous version do not support, so that those users can no longer install
-    or update the plugin.
-  - Removing or renaming a feature, command, task, run entry, setting, or build
-    option that the previous version declared.
-  - Changing a setting key or value format, so that values users saved are lost
-    or read differently.
-  - Requiring an external program the previous version did not need, or a newer
-    version of one it already ran.
+- Increment MAJOR only when the user asks for it for the release being
+  prepared; do not propose it yourself.
+- PATCH and MINOR have no upper limit: 1.2.99 is followed by 1.2.100.
+
+### Breaking changes
+
+A breaking change never decides which part to increment. The release notes list
+each one, with what users must do, in the upgrade or compatibility notes.
+
+A change to the app is breaking when a user of the previous version cannot
+upgrade without doing something, or loses something they relied on:
+
+- Removing or renaming a user-visible feature, command, setting, or keyboard
+  shortcut.
+- Dropping a plugin contract or plugin API version that installed plugins use,
+  so that those plugins stop loading.
+- Changing the format of settings, project state, or other stored data without
+  migrating the previous version's data automatically.
+- Raising the minimum supported operating system version, or dropping a
+  platform or CPU architecture.
+
+These changes to a plugin, bundled or standalone, are breaking:
+
+- Requiring a host or plugin contract version that hosts able to run the
+  previous version do not support, so that those users can no longer install
+  or update the plugin.
+- Removing or renaming a feature, command, task, run entry, setting, or build
+  option that the previous version declared.
+- Changing a setting key or value format, so that values users saved are lost
+  or read differently.
+- Requiring an external program the previous version did not need, or a newer
+  version of one it already ran.
 
 ### Every version number
 
-- Versions below 1.0.0 follow the same rules. Do not apply the semantic
-  versioning exception for initial development: a breaking change to app
-  0.y.z releases 1.0.0, not 0.(y+1).0.
-- PATCH and MINOR keep counting past 9: 0.8.9 is followed by 0.8.10, not
-  0.9.0. The desktop update check and the Lithe Store compare each part as a
-  number.
+- Compare each part as a number, as the desktop update check and the Lithe
+  Store do: 0.8.9 is followed by 0.8.10, not 0.9.0.
 - Incrementing MAJOR resets MINOR and PATCH to 0. Incrementing MINOR resets
   PATCH to 0.
 - A **plugin** which no stable host can use yet is a prerelease. Keep its
@@ -187,17 +209,15 @@ A plugin increments MINOR for features and PATCH for everything else:
   delete all of its GitHub Releases and tags, remove all of its versions from
   the Lithe Store index, and publish again from 0.0.1. Never reset a version
   on your own initiative.
-- Every app MAJOR release, and every plugin release with a breaking change,
-  lists each breaking change, together with what users must do, in its
-  upgrade or compatibility notes.
 
 ## Prepare the release notes first
 
 - Create `docs/releases/v<version>.md` and commit it before creating the tag or
   manually dispatching Desktop Release. Use the [bilingual template](../../../docs/releases/TEMPLATE.md).
-- Derive the content from the commits, pull requests, tests, packaging changes,
-  and known limitations between the previous stable tag and the target commit.
-  Do not invent features, compatibility claims, download assets, or fixes.
+- Derive the content from the comparison in “Compare every merged pull request”,
+  together with tests, packaging changes, and known limitations at the target
+  commit. Do not invent features, compatibility claims, download assets, or
+  fixes.
 - Treat the release notes as a required release artifact. A missing or empty
   file blocks the release; never fall back to GitHub-generated notes.
 - Keep the release description short, plain-language, and focused on what users
@@ -220,6 +240,47 @@ A plugin increments MINOR for features and PATCH for everything else:
 
   English:
   `xattr -dr com.apple.quarantine /Applications/Lithe.app`
+
+## Compare every merged pull request
+
+Every pull request merged since the previous stable release is either covered by
+the notes or left out for a stated reason. Do not pick highlights from memory or
+from titles alone.
+
+1. List the pull requests from the previous tag to the target commit. Use the
+   full list, not a sample:
+
+   ```sh
+   git log --first-parent --reverse --format='%h %s' "desktop-v$previous..$target"
+   ```
+
+2. List what the pinned dependencies bring in, because the desktop list shows
+   only that a pin moved. Compare the two `PINNED_CORE_REVISION` values of
+   `scripts/desktop/build-desktop-core.sh` in the Core repository, and the two
+   Viva revisions of the `replace` line in `desktop/go.mod` in the Viva fork.
+   When the release follows fork `main`, use the revision it will build.
+3. Give each pull request one result:
+   - **Covered**: name the bullet. Several pull requests may share one.
+   - **Left out**: give the reason. Valid reasons are that users cannot notice
+     it, that it fixes something introduced after the previous stable release,
+     that a later pull request in the range reverted it, or that it is too
+     small to mention.
+
+   Read the pull request description, and the diff when the description is
+   unclear, before leaving out a `feat`, a `fix`, or a `refactor` that touches
+   the interface. A title that names only a Core command or an internal package
+   often hides a visible change.
+4. Compare the behavior of the previous release with the target for each pull
+   request that removes or moves something, or changes a default, a permission,
+   or which files Lithe reads. Put what users must know in “Compatibility and
+   known issues”, even when the change is already listed as a feature.
+5. Check in the other direction: every bullet traces to at least one pull
+   request, and still describes the target commit after later pull requests.
+6. Give the user the comparison together with the draft: the number of pull
+   requests, the ones left out grouped by reason, and anything uncertain. Put
+   it in the release pull request too, not in the published notes.
+7. When the target commit moves, compare the added pull requests before
+   tagging.
 
 ## Trace the host capabilities that plugins need
 
@@ -324,12 +385,43 @@ before committing the notes.
   human contribution can be verified for a release, write a brief equivalent
   sentence instead of leaving the section empty.
 
+## Read the performance report
+
+Desktop Release measures the build it ships against the previous release on
+Linux, in the job `Compare release performance`. It only warns: neither a
+regression nor a failed measurement stops the publish job. A person or agent
+therefore has to read the report before the release is announced. To read it
+before anything is published, run an authorized preflight with
+`publish=false`.
+
+1. Open the run summary page or the job log; the report is printed in both
+   and is not attached to the release. Tell the user the number of warnings
+   of each source. Do not say performance is unchanged when the job failed or when
+   scenarios are listed under "本版没有测到".
+2. Follow each warning by its source:
+   - 依赖: compare the two revisions under "依赖更新". Fix a Viva regression in
+     the fork and a Core regression in Lithe-core-rust, or ship the previous
+     Viva with `viva_revision`.
+   - 实现: use the code link of the report and the scenario's name to find the
+     change between the two versions.
+   - 实现和依赖, 两者叠加 or 无法拆分: change one dependency at a time and
+     measure the scenario again.
+3. Tell the user which warnings remain and let the user decide whether the
+   release waits. Do not raise a threshold or drop a scenario to clear one.
+
+The method and thresholds are in
+[CI builds](../../../docs/ci-builds.md#发版性能对比).
+
 ## Validate before publishing
 
 - For a desktop release, confirm that "Sync Viva before a desktop release"
   allows continuing: the release target commit pins the head of fork `main`,
   and fork `main` contains upstream `main`, or the user's decision to skip
-  the sync is recorded in the release report.
+  the sync is recorded in the release report. After the run, report the Viva
+  commit from its summary.
+- For a desktop release, confirm that “Compare every merged pull request”
+  covers the range up to the commit the tag will point to, with no pull request
+  unaccounted for.
 - For a desktop release, confirm that the plugin capability category follows
   “Trace the host capabilities that plugins need”: every capability version
   and host method the release adds for a plugin has a bullet naming the

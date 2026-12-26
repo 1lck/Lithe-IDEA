@@ -50,9 +50,22 @@ const (
 	GitPullRebase      GitPullStrategy = "rebase"
 )
 
+// GitUpdateTarget identifies the fetch source, full refs and commits in one Core preflight.
+// Round-trip the value unchanged when confirming and applying an Update.
+type GitUpdateTarget struct {
+	Branch            string `json:"branch"`
+	Head              string `json:"head"`
+	Upstream          string `json:"upstream"`
+	UpstreamHead      string `json:"upstreamHead"`
+	UpstreamRemote    string `json:"upstreamRemote"`
+	UpstreamSourceRef string `json:"upstreamSourceRef"`
+}
+
 // GitPullPreflight is what a pull of the current branch would meet.
 type GitPullPreflight struct {
-	// Upstream is the tracked remote branch, empty when the branch tracks none.
+	// UpdateTarget is zero when the checkout has no fetched upstream or Core predates reviewed updates.
+	UpdateTarget GitUpdateTarget `json:"updateTarget,omitzero"`
+	// Upstream is the tracked branch, empty when the branch tracks none.
 	Upstream string `json:"upstream"`
 	Ahead    int    `json:"ahead"`
 	Behind   int    `json:"behind"`
@@ -90,6 +103,14 @@ func (c *Client) GitPullPreflight(ctx context.Context, root string) (GitPullPref
 // GitPull starts git and may take long; call it from a background goroutine.
 func (c *Client) GitPull(ctx context.Context, root string, strategy GitPullStrategy) error {
 	return c.gitWrite(ctx, gitWriteRequest{Root: root, Operation: "pull", Mode: string(strategy)})
+}
+
+// GitPullReviewed integrates only the preflight's fetched commit. Core checks
+// both refs and tips under the writer lease, without fetching again.
+func (c *Client) GitPullReviewed(ctx context.Context, root string, strategy GitPullStrategy, target GitUpdateTarget) error {
+	return c.gitWrite(ctx, gitWriteRequest{
+		Root: root, Operation: "pullReviewed", Mode: string(strategy), ExpectedUpdate: &target,
+	})
 }
 
 // GitPullBranch integrates the fetched upstream of expectedBranch (a complete local

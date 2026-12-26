@@ -59,9 +59,10 @@ type reviewMenuState struct{ open bool }
 // progress while the push runs.
 func (a *App) drawPushDialog(p *project) {
 	s := &p.review.push
+	locked := s.busy || s.loading
 	title := i18n.SharedFormat(a.language(), "git.pushDialog.title", map[string]string{"repository": p.name})
 	open := true
-	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 640, Height: 480, Description: i18n.Shared(a.language(), "git.pushDialog.description")}, func() {
+	closed := ui.Modal(&open, title, ui.ModalSpec{Width: 640, Height: 480, Description: i18n.Shared(a.language(), "git.pushDialog.description"), NoClose: s.busy}, func() {
 		ui.Column().Fill().Gap(8).Children(func() {
 			switch {
 			case s.loading && !s.hasPrev:
@@ -90,11 +91,11 @@ func (a *App) drawPushDialog(p *project) {
 					FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Warning)
 				ui.Row().FillWidth().Shrink(0).Gap(8).Children(func() {
 					publish := s.target == core.PushTargetPublish
-					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(s.busy).Clicked() {
+					if ui.Checkbox(&publish, i18n.SharedFormat(a.language(), "git.pushDialog.publishSameName", map[string]string{"remote": pv.Remote, "branch": pv.LocalBranch})).Disabled(locked).Clicked() && !locked {
 						ui.After(func() { s.target = core.PushTargetPublish; a.loadPush(p) })
 					}
 					toUpstream := s.target == core.PushTargetUpstream
-					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(s.busy).Clicked() {
+					if ui.Checkbox(&toUpstream, i18n.SharedFormat(a.language(), "git.pushDialog.pushToUpstream", map[string]string{"branch": upstream})).Disabled(locked).Clicked() && !locked {
 						ui.After(func() { s.target = core.PushTargetUpstream; a.loadPush(p) })
 					}
 				})
@@ -117,15 +118,23 @@ func (a *App) drawPushDialog(p *project) {
 				}
 			})
 			ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
-				ui.Text(i18n.Shared(a.language(), "git.pushDialog.pushTags")).Shrink(0)
-				names := []string{a.text.Sync.TagsNone, i18n.Shared(a.language(), "git.pushDialog.tagsReachable"), i18n.Shared(a.language(), "git.pushDialog.tagsAll")}
+				lang := a.language()
+				pushTagsLabel := i18n.Shared(lang, "git.pushDialog.pushTags")
+				ui.Text(pushTagsLabel).Shrink(0)
+				names := []string{i18n.Shared(lang, "git.pushDialog.tagsNone"), i18n.Shared(lang, "git.pushDialog.tagsReachable"), i18n.Shared(lang, "git.pushDialog.tagsAll")}
 				before := s.tags
-				ui.Select(&s.tags, pushTagIndexes, func(i int) string { return names[i] }).Label(i18n.Shared(a.language(), "git.pushDialog.pushTags")).Disabled(s.busy)
-				if s.tags != before {
+				ui.Select(&s.tags, pushTagIndexes, func(i int) string { return names[i] }).Label(pushTagsLabel).Disabled(locked)
+				if locked {
+					s.tags = before
+				} else if s.tags != before {
 					ui.After(func() { a.loadPush(p) })
 				}
 				ui.Spacer()
-				ui.Checkbox(&s.force, i18n.Shared(a.language(), "git.pushDialog.forcePush")).Disabled(s.busy)
+				beforeForce := s.force
+				ui.Checkbox(&s.force, i18n.Shared(a.language(), "git.pushDialog.forcePush")).Disabled(locked)
+				if locked {
+					s.force = beforeForce
+				}
 			})
 			if s.force {
 				ui.Paragraph(i18n.Shared(a.language(), "git.pushDialog.forcePushHint"), 3).FontSize(size).Color(a.colors.Warning)
@@ -133,11 +142,13 @@ func (a *App) drawPushDialog(p *project) {
 			if s.busy {
 				ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).Children(func() {
 					ui.Text(i18n.Shared(a.language(), "git.pushing")).Shrink(0)
-					if words := a.syncProgressWords(&p.log.sync); words != "" {
-						ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
-					}
-					if sync := &p.log.sync; sync.hasProgress && sync.progress.Percent != nil {
-						ui.Progress(float32(*sync.progress.Percent) / 100).Width(syncProgressWidth)
+					if run := p.log.sync.last(s.root, "git_push"); run != nil {
+						if words := a.syncProgressWords(run); words != "" {
+							ui.Text(words).FontSize(size).Color(a.colors.Subtle).Ellipsis().Shrink(1)
+						}
+						if run.hasProgress && run.progress.Percent != nil {
+							ui.Progress(float32(*run.progress.Percent) / 100).Width(syncProgressWidth)
+						}
 					}
 				})
 			}
@@ -145,7 +156,7 @@ func (a *App) drawPushDialog(p *project) {
 	}, func() {
 		if s.busy {
 			if ui.Button(a.text.Sync.Cancel).Outline().Clicked() {
-				ui.After(func() { a.cancelSync(p) })
+				ui.After(func() { a.cancelSync(p, p.log.sync.last(p.review.push.root, "git_push")) })
 			}
 			return
 		}
@@ -182,7 +193,7 @@ func (a *App) drawToolsDialog(p *project) {
 			a.drawRepositories(p)
 		})
 	}, func() {
-		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.refresh")).Outline().Disabled(t.loading).Clicked() {
+		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.refresh")).Outline().Disabled(t.loading).Clicked() && !t.loading {
 			ui.After(func() { a.loadTools(p) })
 		}
 		if ui.Button(i18n.Shared(a.language(), "desktop.gitReview.close")).Outline().Clicked() {

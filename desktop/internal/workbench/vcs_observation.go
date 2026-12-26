@@ -115,13 +115,17 @@ func vcsWatchTopSegment(name string) string {
 	return cleaned
 }
 
+func vcsSegmentEqual(a, b string, ignoreCase bool) bool {
+	return a == b || ignoreCase && strings.EqualFold(a, b)
+}
+
 func (m vcsWatchMatcher) match(rawName string, ignoreCase bool) (dirty, resync bool) {
 	seg := vcsWatchTopSegment(rawName)
 	if seg == "" {
 		return false, false
 	}
 	for _, entry := range m.resyncEntries {
-		if pathSegmentEquals(seg, entry, ignoreCase) {
+		if vcsSegmentEqual(seg, entry, ignoreCase) {
 			dirty = true
 			resync = true
 			break
@@ -134,11 +138,11 @@ func (m vcsWatchMatcher) match(rawName string, ignoreCase bool) (dirty, resync b
 		return true, resync
 	}
 	for _, entry := range m.entries {
-		if pathSegmentEquals(seg, entry, ignoreCase) {
+		if vcsSegmentEqual(seg, entry, ignoreCase) {
 			return true, false
 		}
 		for _, suffix := range []string{"-wal", "-journal", "-shm"} {
-			if pathSegmentEquals(seg, entry+suffix, ignoreCase) {
+			if vcsSegmentEqual(seg, entry+suffix, ignoreCase) {
 				return true, false
 			}
 		}
@@ -646,7 +650,7 @@ func vcsWorkspaceMarkerCandidate(cleaned string, markers []string, ignoreCase bo
 	parts := strings.Split(cleaned, "/")
 	for i, seg := range parts {
 		for _, marker := range markers {
-			if pathSegmentEquals(seg, marker, ignoreCase) {
+			if vcsSegmentEqual(seg, marker, ignoreCase) {
 				if i > 0 {
 					rootID = strings.Join(parts[:i], "/")
 				}
@@ -685,10 +689,10 @@ func vcsKnownKeyContains(set map[vcsRootKey]bool, vcs, rootID string, ignoreCase
 func vcsLocalDirOrAncestor(knownLocalDirs map[string]bool, cleaned string, ignoreCase bool) bool {
 	prefix := cleaned + "/"
 	for id := range knownLocalDirs {
-		if pathSegmentEquals(cleaned, id, ignoreCase) {
+		if vcsSegmentEqual(cleaned, id, ignoreCase) {
 			return true
 		}
-		if len(id) > len(prefix) && pathSegmentEquals(id[:len(prefix)], prefix, ignoreCase) {
+		if len(id) > len(prefix) && vcsSegmentEqual(id[:len(prefix)], prefix, ignoreCase) {
 			return true
 		}
 	}
@@ -773,16 +777,16 @@ func (a *App) observeVcsWorkspaceChanges(p *project, relPaths []string, resync b
 		if cleaned == "" || cleaned == "." || strings.HasPrefix(cleaned, "../") || cleaned == ".." {
 			continue
 		}
-		if insideGit, structural := classifyWorkspaceGitPath(cleaned, ignoreCase); insideGit {
-			if gitRootID, _, gitMarkerRel, exactGitMarker, ok := vcsWorkspaceMarkerCandidate(cleaned, []string{".git"}, ignoreCase); ok {
-				if vcsPathSetContains(ambiguousDirs, gitRootID, ignoreCase) {
-					if exactGitMarker {
-						checkMissing[gitMarkerRel] = true
-					}
-				} else if hasBuiltInGit && structural && vcsPathSetContains(knownPluginDirs, gitRootID, ignoreCase) && !vcsPathSetContains(mappedDirs, gitRootID, ignoreCase) {
-					a.scheduleVcsRedetect(p)
-					return
+		// Only the appearance or removal of a competing marker matters here.
+		// Git's own topology and ignore handling stay with Core's workspace classifier.
+		if id, _, marker, exact, ok := vcsWorkspaceMarkerCandidate(cleaned, []string{".git"}, ignoreCase); ok {
+			if vcsPathSetContains(ambiguousDirs, id, ignoreCase) {
+				if exact {
+					checkMissing[marker] = true
 				}
+			} else if hasBuiltInGit && vcsPathSetContains(knownPluginDirs, id, ignoreCase) && !vcsPathSetContains(mappedDirs, id, ignoreCase) {
+				a.scheduleVcsRedetect(p)
+				return
 			}
 			continue
 		}

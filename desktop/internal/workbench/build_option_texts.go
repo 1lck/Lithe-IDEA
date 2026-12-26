@@ -21,7 +21,7 @@ import (
 // manifest's wording.
 
 // buildOptionTextCache keeps the translation files read for each plugin package and language, so a detection
-// after the first reads no file and asks Core once. A package is identified by its directory and version: an
+// after the first reads no file and asks for localization once. A package is identified by its directory and version: an
 // update installs a new one.
 type buildOptionTextCache struct {
 	mu    sync.Mutex
@@ -96,6 +96,10 @@ func (a *App) localizeBuildManifests(ctx context.Context, kernel Kernel, languag
 	}
 	if slices.ContainsFunc(texts.Localizations, func(report core.RunTypeLocalization) bool { return len(report.Rejected) > 0 }) {
 		a.operationRejectedIn(ctx, "build_option_texts", "invalid_localization")
+	}
+	if err := a.plugins.LocalizeBuildPresentation(ctx, plugins, texts); err != nil {
+		a.backgroundFailedIn(ctx, "build_option_texts", err)
+		return manifests
 	}
 	return texts.Manifests
 }

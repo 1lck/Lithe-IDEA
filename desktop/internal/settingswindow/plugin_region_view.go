@@ -37,12 +37,24 @@ const (
 // regionKey names one showing of a region: a change of any part opens the view anew.
 type regionKey struct {
 	plugin, version, page, region, function, pkg string
+	native                                       core.PluginNativeView
+	workspace                                    string
 	language                                     i18n.Language
+	paused                                       bool // opens anew when the plugin's native code may run again
+}
+
+// sameKey reports whether both keys name the same showing. The native view
+// declaration carries its dependency list, so the struct is not comparable.
+func (k regionKey) sameKey(other regionKey) bool {
+	return k.plugin == other.plugin && k.version == other.version && k.page == other.page &&
+		k.region == other.region && k.function == other.function && k.pkg == other.pkg &&
+		k.workspace == other.workspace && k.language == other.language && k.paused == other.paused && k.native.SameView(other.native)
 }
 
 // regionView is the region the window shows.
 type regionView struct {
 	key     regionKey
+	native  *pluginview.Native
 	session *pluginview.Session
 	images  *pluginview.Images
 	host    pluginview.Host
@@ -88,9 +100,12 @@ func (w *window) pluginRegionOf(p *pluginSettingsForm) *core.PluginSettingsRegio
 // to write, which bound controls need as the page's rows do.
 func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 	region := w.pluginRegionOf(p)
+	if region == nil || !p.loaded {
+		return
+	}
 	function := region.ViewFunction()
 	loader, ok := w.ctrl.opts.PluginSettings.(PluginViewLoader)
-	if function == "" || !ok || !p.loaded {
+	if region.NativeView == nil && (function == "" || !ok) {
 		return
 	}
 	language := w.marketLanguage()
@@ -98,8 +113,32 @@ func (w *window) pluginRegion(p *pluginSettingsForm, hasSource bool) {
 		plugin: p.id, version: p.editor.Snapshot.State.Metadata.Version, page: w.dynamicPage,
 		region: region.ID, function: function, pkg: p.editor.Package(), language: language,
 	}
-	if w.region != nil && w.region.key != key {
+	if region.NativeView != nil {
+		key.native, key.workspace = *region.NativeView, p.editor.Snapshot.Workspace()
+		for _, fact := range w.installedFacts() {
+			key.paused = key.paused || fact.ID == p.id && fact.Execution.Paused()
+		}
+	}
+	if w.region != nil && !w.region.key.sameKey(key) {
 		w.closeRegion()
+	}
+	if region.NativeView != nil {
+		host, ok := w.ctrl.opts.PluginSettings.(pluginview.NativeHost)
+		if !ok {
+			return
+		}
+		if w.region == nil {
+			opts := w.ctrl.opts
+			w.region = &regionView{key: key, native: pluginview.NewNative(pluginview.NativeOptions{
+				Source: p.editor.NativeSource(region), Language: language, Host: host,
+				Wake:   w.inv.Invalidate,
+				Failed: func(err error) { reportSettingsError(opts, "plugin_native_region", err) },
+			})}
+		}
+		w.region.shown = true
+		ui.Key("native-region:" + region.ID)
+		ui.Column().FillWidth().Shrink(0).Children(func() { w.region.native.Draw(w.regionPalette(), false) })
+		return
 	}
 	if w.region == nil {
 		w.region = w.openRegion(key, loader, p)
@@ -173,6 +212,7 @@ func (w *window) openRegion(key regionKey, loader PluginViewLoader, p *pluginSet
 // closeRegion ends the region's showing and drops the images it read.
 func (w *window) closeRegion() {
 	if v := w.region; v != nil {
+		v.native.Close()
 		v.session.Close()
 		v.images.Close()
 		w.region = nil

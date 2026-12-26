@@ -1,7 +1,5 @@
 package workbench
 
-import "github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
-
 // This file applies the Git Log card of the Git settings (matrix id git-history):
 // the most commits the log reads of one repository, and of several merged by date. Core reads a
 // walk up to its limit and says when the history goes on past it (git.historyPage's
@@ -9,25 +7,24 @@ import "github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow"
 
 // gitLogLimit is the most commits the log reads of one repository.
 func (a *App) gitLogLimit() int {
-	return settingswindow.ClampGitLogLimit(a.settings.GitLogLimit, settingswindow.DefaultGitLogLimit)
+	return a.workbenchPreferences().GitLogLimit.Value
 }
 
 // gitLogMergedLimit is the most commits the log reads in all while it walks several repositories.
 func (a *App) gitLogMergedLimit() int {
-	return settingswindow.ClampGitLogLimit(a.settings.GitLogMergedLimit, settingswindow.DefaultGitLogMergedLimit)
+	return a.workbenchPreferences().GitLogMergedLimit.Value
 }
 
 // setGitLogLimits stores the Git Log's limits, a default as zero, and reads the open log again
 // when the limit it walks with changed.
 func (a *App) setGitLogLimits(single, merged int) {
-	stored := func(limit, fallback int) int {
-		if limit = settingswindow.ClampGitLogLimit(limit, fallback); limit == fallback {
-			return 0
-		}
-		return limit
+	stored := a.storedWorkbenchPreferences()
+	stored.GitLogLimit, stored.GitLogMergedLimit = single, merged
+	resolved, ok := a.resolveWorkbenchPreferences(stored)
+	if !ok {
+		return
 	}
-	single = stored(single, settingswindow.DefaultGitLogLimit)
-	merged = stored(merged, settingswindow.DefaultGitLogMergedLimit)
+	single, merged = storedLimit(resolved.GitLogLimit), storedLimit(resolved.GitLogMergedLimit)
 	if a.settings.GitLogLimit == single && a.settings.GitLogMergedLimit == merged {
 		return
 	}
@@ -39,7 +36,7 @@ func (a *App) setGitLogLimits(single, merged int) {
 		return
 	}
 	if p.walksSeveral() && mergedChanged || !p.walksSeveral() && singleChanged {
-		a.loadLog(p)
+		a.loadLogFresh(p)
 	}
 }
 

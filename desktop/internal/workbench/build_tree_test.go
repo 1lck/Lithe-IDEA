@@ -477,6 +477,7 @@ func TestBuildTreeFilterKeepsMatchesUnderTheirProjects(t *testing.T) {
 func TestBuildTargetRowShowsThePathAndTheFullNameOnHover(t *testing.T) {
 	instance := runConfigInstance("go")
 	instance.System.DisplayName = "Engine"
+	instance.Manifest = nil
 	instance.Model.Targets = []core.BuildTarget{
 		{ID: "api", ProjectID: "server", Name: "example.com/shop/cmd/api", Path: "shop/cmd/api", Tags: []string{"app"}},
 		{ID: "cli", ProjectID: "server", Name: "shop-cli", Path: "cli", Tags: []string{"app"}},
@@ -628,8 +629,10 @@ func TestBuildTreeLoadsOpenModelsAFewAtATime(t *testing.T) {
 func TestBuildTreeRowsChooseTheirBuildSystem(t *testing.T) {
 	alpha := runConfigInstance("alpha")
 	alpha.System.DisplayName = "Engine"
+	alpha.Manifest = nil
 	beta := runConfigInstance("beta")
 	beta.BuildSystemID, beta.System.DisplayName = "forge", "Forge"
+	beta.Manifest = nil
 	beta.Model.Projects = []core.BuildProject{{ID: "server", Path: "server", Name: "tools"}}
 	beta.Model.Targets = []core.BuildTarget{
 		{ID: "main", ProjectID: "server", Name: "Beta Main", Tags: []string{"app"}},
@@ -771,6 +774,7 @@ func TestBuildTreeRunMarksRunTheirRowsAtOnce(t *testing.T) {
 	instance := runConfigInstance("app")
 	instance.System.Tasks = []pluginservice.BuildTaskDeclaration{{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"}}
 	instance.System.Dependencies = &pluginservice.BuildDependenciesDeclaration{Scopes: []string{"project"}}
+	instance.Manifest = nil
 	instance.Model.Targets[0].Path = "server/cmd/main"
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
@@ -835,6 +839,7 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 		{ID: "vet", DisplayName: "Vet verification", Scopes: []string{"project"}, Source: "provider"},
 		{ID: "check", DisplayName: "Check", Group: "verification", FromModel: true, Source: "provider"},
 	}
+	instance.Manifest = nil
 	instance.Model.Tasks = []core.BuildTask{{ID: "server:check", ProjectID: "server", Name: "check", Template: "check", Group: "verification", Execution: "task"}}
 	kernel := &captureBuildTask{Kernel: &testKernel{Client: core.NewClient()}, requests: make(chan core.BuildPlanRequest, 1)}
 	h, p := openBuildTree(t, kernel, []buildInstance{instance})
@@ -873,16 +878,7 @@ func TestBuildTreeTasksRunOnTheScopeTheyDeclare(t *testing.T) {
 	}
 }
 
-func TestBuildInstanceManifestCacheAndOptionOn(t *testing.T) {
-	manifestWithToolbar := json.RawMessage(`{
-		"buildSystems": [{
-			"id": "fixture",
-			"options": [
-				{"id": "offline", "displayName": "Offline", "kind": "boolean", "presentation": "toolbar", "icon": {"path": "icons/offline.svg"}},
-				{"id": "profiles", "displayName": "Profiles", "kind": "multiSelect"}
-			]
-		}]
-	}`)
+func TestBuildInstanceUsesProjectedOptionsAndStoredValues(t *testing.T) {
 	instance := &buildInstance{
 		BuildInstance: core.BuildInstance{
 			BuildSystemID: "fixture",
@@ -893,29 +889,22 @@ func TestBuildInstanceManifestCacheAndOptionOn(t *testing.T) {
 				"invalid": json.RawMessage(`"true"`),
 			},
 		},
-		Manifest: manifestWithToolbar,
+		System: pluginservice.BuildSystemDeclaration{Options: []core.ContributedBuildOption{
+			{ID: "offline", DisplayName: "Offline", Kind: "boolean", ToolbarIcon: &core.ContributedIcon{Path: "icons/offline.svg"}},
+			{ID: "profiles", DisplayName: "Profiles", Kind: "multiSelect"},
+		}},
 	}
 	if !instance.hasDeclaredOptions() {
 		t.Fatal("hasDeclaredOptions = false, want true")
 	}
-	toolbar := instance.toolbarOptions()
-	if len(toolbar) != 1 || toolbar[0].id != "offline" {
-		t.Fatalf("toolbarOptions = %+v, want single offline toggle", toolbar)
+	// Raw bytes cannot override the validated presentation, even across a reload.
+	instance.Manifest = json.RawMessage("{}")
+	if !instance.hasDeclaredOptions() {
+		t.Fatal("lost validated options")
 	}
-	// Mutating cached fields proves subsequent lookups reuse the cache while Manifest and ID match.
-	instance.manifestHasOptions = false
+	instance.System = pluginservice.BuildSystemDeclaration{}
 	if instance.hasDeclaredOptions() {
-		t.Fatal("hasDeclaredOptions reparsed manifest unexpectedly when cache key matched")
-	}
-	// Replacing Manifest invalidates the cache.
-	instance.Manifest = json.RawMessage(`{"buildSystems":[{"id":"fixture","options":[{"id":"other","kind":"boolean"}]}]}`)
-	if !instance.hasDeclaredOptions() || len(instance.toolbarOptions()) != 0 {
-		t.Fatalf("cache did not invalidate on Manifest change: hasOptions=%v toolbar=%+v", instance.hasDeclaredOptions(), instance.toolbarOptions())
-	}
-	// Changing BuildSystemID invalidates the cache.
-	instance.BuildSystemID = "other"
-	if instance.hasDeclaredOptions() || len(instance.toolbarOptions()) != 0 {
-		t.Fatalf("cache did not invalidate on BuildSystemID change: hasOptions=%v toolbar=%+v", instance.hasDeclaredOptions(), instance.toolbarOptions())
+		t.Fatal("retained options from a previous snapshot")
 	}
 	if !instance.optionOn("on") || !instance.optionOn("padded") {
 		t.Fatal("optionOn returned false for true values")

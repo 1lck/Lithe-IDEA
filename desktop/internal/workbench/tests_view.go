@@ -43,14 +43,20 @@ func (a *App) testsView(p *project) {
 	if !p.build.loaded && !p.build.loading {
 		a.loadBuildSystems(p)
 	}
+	if p.build.loaded && p.remote == nil && !s.declarativeLoaded && !s.declarativeLoading && len(p.declarativeTestProviders()) > 0 {
+		a.discoverDeclarativeTests(p)
+	}
 	instance := p.testInstance()
+	hasDeclarativeWorkspace := p.hasDeclarativeWorkspaceTest()
+	hasDeclarative := len(s.declarativeItems) > 0 || s.declarativeLoading || (!s.declarativeLoaded && p.remote == nil && len(p.declarativeTestProviders()) > 0)
 	// A run the Build window started can be repeated even when no instance offers the
 	// workspace scope.
-	available := instance != nil || s.last != nil
+	available := instance != nil || s.last != nil || hasDeclarative
+	canRun := instance != nil || s.last != nil || hasDeclarativeWorkspace
 	runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
 	waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
 	ui.Row().Fill().Clip().Background(a.colors.Editor).Children(func() {
-		a.testToolbar(p, s, instance, available && !runnerEnded && !waitingForCallback)
+		a.testToolbar(p, s, instance, canRun && !runnerEnded && !waitingForCallback, hasDeclarativeWorkspace)
 		ui.Divider()
 		ui.Part("body")
 		ui.Column().FillHeight().Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -65,7 +71,7 @@ func (a *App) testsView(p *project) {
 // testToolbar declares the column of the window's actions: run, or rerun once a run ended, in
 // green, and stop, in red, while one runs; and, when the last run was a narrower selection than
 // the workspace, a button that runs every test.
-func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, available bool) {
+func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, available, hasDeclarativeWorkspace bool) {
 	t := a.text.Tests
 	ui.Column().FillHeight().Shrink(0).Gap(2).Pad(4).Children(func() {
 		label, icon := t.Run, icons.Play
@@ -74,17 +80,44 @@ func (a *App) testToolbar(p *project, s *testState, instance *buildInstance, ava
 		}
 		ui.Part("rerun")
 		if a.runToolButton(label, icon, a.colors.Success, s.running || !available) {
-			ui.After(func() { a.rerunTests(p) })
+			ui.After(func() {
+				if a.project != p || s.running {
+					return
+				}
+				liveAvailable := p.testInstance() != nil || s.last != nil || p.hasDeclarativeWorkspaceTest()
+				runnerEnded := s.last != nil && s.last.source != nil && s.last.source.Runner != "" && !s.last.source.Live()
+				waitingForCallback := s.feedback && s.last != nil && s.last.source != nil && s.last.source.Live()
+				if !liveAvailable || runnerEnded || waitingForCallback {
+					return
+				}
+				a.rerunTests(p)
+			})
 		}
 		ui.Part("stop")
 		if a.runToolButton(t.Stop, icons.Square, a.theme.Danger, !s.running || s.stopping) {
-			ui.After(func() { a.stopTests(p) })
+			ui.After(func() {
+				if a.project == p && s.running && !s.stopping {
+					a.stopTests(p)
+				}
+			})
 		}
 		// A plugin rerun returns to its session even when it used the default instance.
-		if last := s.last; instance != nil && last != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
+		showRunAll := false
+		if last := s.last; last != nil {
+			if instance != nil && (last.source != nil || last.instanceID != instance.ID || last.scope() != "workspace") {
+				showRunAll = true
+			} else if instance == nil && last.declarative != nil && last.declarative.scope.Kind != "workspace" && hasDeclarativeWorkspace {
+				showRunAll = true
+			}
+		}
+		if showRunAll {
 			ui.Part("all")
 			if a.runToolButton(t.RunAll, icons.ListChecks, a.colors.Text, s.running) {
-				ui.After(func() { a.runTests(p) })
+				ui.After(func() {
+					if a.project == p && !s.running {
+						a.runTests(p)
+					}
+				})
 			}
 		}
 	})
@@ -105,7 +138,9 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 		a.testSummary(p, s)
 		a.testBar(s)
 		if len(s.groups) == 0 {
-			a.panelMessage(s.status, a.colors.Subtle)
+			if !s.output.empty() {
+				a.testLiveOutput(p)
+			}
 			return
 		}
 		a.testPanes(p, s)
@@ -118,8 +153,16 @@ func (a *App) testBody(p *project, s *testState, available bool) {
 			a.panelMessage(t.ResultsAfterRun, a.colors.Subtle)
 		}
 	default:
+		if s.declarativeLoading {
+			a.testDeclarativeLoading(s)
+			return
+		}
 		if s.status != "" {
 			a.testRunningSummary(s)
+		}
+		if len(s.declarativeItems) > 0 {
+			a.testDeclarativeList(p, s)
+			return
 		}
 		a.panelMessage(t.Empty, a.colors.Subtle)
 	}
@@ -160,6 +203,9 @@ func (a *App) testSummary(p *project, s *testState) {
 		// in a narrow window they are cut off while the verdict stays whole. The spacer pushes
 		// the switches to the right edge.
 		ui.Text(s.status).Shrink(0).FontSize(a.theme.Metrics.FontSizeS + 0.5).Weight(gfx.WeightSemibold).Color(tint)
+		if len(s.groups) == 0 && summary.Total == 0 {
+			return
+		}
 		ui.Part("counts")
 		ui.Row().Shrink(1).MinWidth(0).Items(ui.Center).Gap(8).Clip().Children(func() {
 			small := a.theme.Metrics.FontSizeS
@@ -183,11 +229,14 @@ func (a *App) testSummary(p *project, s *testState) {
 func (a *App) testOptions(p *project, s *testState) {
 	t := a.text.Tests
 	ui.Part("options")
-	ui.Row().Shrink(0).Items(ui.Center).Gap(1).Children(func() {
+	ui.Row().Shrink(0).Items(ui.Center).Gap(4).Children(func() {
 		showPassed := !s.hidePassed
 		ui.Part("passed")
-		if a.runToolIcon(t.ShowPassed, icons.CircleCheck, a.colors.Success, showPassed, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: showPassed}) {
+		if a.runToolSwitch(t.ShowPassed, icons.CircleCheck, a.colors.Success, showPassed) {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.filter.passed", surfaceButton)
 				s.hidePassed = !s.hidePassed
 				s.rebuildRows()
@@ -196,8 +245,11 @@ func (a *App) testOptions(p *project, s *testState) {
 		}
 		showSkipped := !s.hideSkipped
 		ui.Part("skipped")
-		if a.runToolIcon(t.ShowSkipped, icons.CircleSlash, a.colors.Subtle, showSkipped, false, gfx.HitOptions{Role: gfx.RoleSwitch, Checked: showSkipped}) {
+		if a.runToolSwitch(t.ShowSkipped, icons.CircleSlash, a.colors.Subtle, showSkipped) {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.filter.skipped", surfaceButton)
 				s.hideSkipped = !s.hideSkipped
 				s.rebuildRows()
@@ -209,7 +261,11 @@ func (a *App) testOptions(p *project, s *testState) {
 		ui.Part("sort")
 		sortButton, clicked := a.toolIconButton(t.SortBy(a.testSortLabel(s.order)), icons.ArrowUpDown, s.sortOpen || s.order != testSortReport, false)
 		if clicked {
-			ui.After(func() { s.sortOpen = !s.sortOpen })
+			ui.After(func() {
+				if a.project == p {
+					s.sortOpen = !s.sortOpen
+				}
+			})
 		}
 		if s.sortOpen {
 			a.testSortMenu(p, s, sortButton)
@@ -217,6 +273,9 @@ func (a *App) testOptions(p *project, s *testState) {
 		ui.Part("expand")
 		if _, clicked := a.toolIconButton(t.ExpandAll, icons.ChevronsUpDown, false, false); clicked {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.expandAll", surfaceButton)
 				s.setAllCollapsed(false)
 			})
@@ -224,6 +283,9 @@ func (a *App) testOptions(p *project, s *testState) {
 		ui.Part("collapse")
 		if _, clicked := a.toolIconButton(t.CollapseAll, icons.ChevronsDownUp, false, false); clicked {
 			ui.After(func() {
+				if a.project != p {
+					return
+				}
 				a.performed("tests.collapseAll", surfaceButton)
 				s.setAllCollapsed(true)
 			})
@@ -249,6 +311,9 @@ func (a *App) testSortMenu(p *project, s *testState, anchor ui.Box) {
 		for _, order := range []testSort{testSortReport, testSortName, testSortDuration} {
 			if menu.Item(a.testSortLabel(order)).Chosen(s.order == order).Clicked() {
 				ui.After(func() {
+					if a.project != p {
+						return
+					}
 					a.performed("tests.sort", surfaceMenu)
 					s.order = order
 					s.sortOpen = false
@@ -271,6 +336,12 @@ func (a *App) testBar(s *testState) {
 	total := passed + failed + skipped
 	ui.Row().FillWidth().Height(testBarHeight).Shrink(0).Background(a.colors.Line).Draw(func(dc *ui.DrawContext) {
 		if total <= 0 {
+			switch {
+			case s.verdict.Success:
+				dc.Canvas.Rounded(dc.Rect, 0, dc.Fade(a.colors.Success))
+			case s.verdict.Outcome == "exitedWithError", s.verdict.Outcome == "testsFailed":
+				dc.Canvas.Rounded(dc.Rect, 0, dc.Fade(a.theme.Danger))
+			}
 			return
 		}
 		x := dc.Rect.X
@@ -383,6 +454,9 @@ func (a *App) submitTestRow(p *project, s *testState, row testRow) {
 	if row.header() {
 		group := row.group
 		ui.After(func() {
+			if a.project != p || group < 0 || group >= len(s.groups) {
+				return
+			}
 			a.performed("tests.fold", surfaceButton)
 			key := testGroupKey(s.groups[group].project, s.groups[group].suite)
 			s.setCollapsed(group, !s.collapsed[key])
@@ -422,7 +496,11 @@ func (a *App) testRow(row ui.ListRow, p *project, s *testState) {
 	// reports it: the choice is the user's from then on, and a rerun keeps it.
 	if element.Clicked() {
 		index := row.Index
-		ui.After(func() { s.selectRow(index, true, testRevealNone) })
+		ui.After(func() {
+			if a.project == p {
+				s.selectRow(index, true, testRevealNone)
+			}
+		})
 	}
 	small := a.theme.Metrics.FontSizeS
 	if spec.header() {
@@ -465,17 +543,23 @@ func (a *App) testSuiteRow(p *project, s *testState, row ui.ListRow, element ui.
 	if collapsed {
 		chevron = icons.ChevronRight
 	}
-	button := ui.Row().Size(16, 16).Shrink(0).Center().Radius(3).
-		HitWith(ui.ID(), title, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorHand, SkipFocus: true}).
-		Hover(ui.Look{}.Background(a.colors.Active))
+	expanded := !collapsed
+	button := ui.DisclosureBase(&expanded, title).
+		Size(16, 16).Shrink(0).Radius(3).
+		Hover(ui.Look{}.Background(a.colors.Active)).
+		Focus(ui.Look{}.Ring(2, a.theme.Ring))
 	button.Children(func() {
 		ui.Icon(chevron).Size(12, 12).Color(a.colors.Subtle)
 	})
-	if button.Clicked() {
+	if button.Changed() {
 		index := spec.group
+		wantCollapsed := !expanded
 		ui.After(func() {
+			if a.project != p {
+				return
+			}
 			a.performed("tests.fold", surfaceButton)
-			s.setCollapsed(index, !collapsed)
+			s.setCollapsed(index, wantCollapsed)
 		})
 	}
 	icon, tint := a.testGroupMark(group)
@@ -491,7 +575,11 @@ func (a *App) testSuiteRow(p *project, s *testState, row ui.ListRow, element ui.
 	}
 	a.testRowMenu(p, s, element, group.project, group.suite, "", func(actionSurface) {
 		suite := group.suite
-		ui.After(func() { a.openTestSource(p, suite, "") })
+		ui.After(func() {
+			if a.project == p {
+				a.openTestSource(p, suite, "")
+			}
+		})
 	}, group.suite != "")
 }
 
@@ -513,7 +601,9 @@ func (a *App) testRowMenu(p *project, s *testState, element ui.Box, projectName,
 		}
 		if canRerun && menu.Item(i18n.Shared(a.language(), "native.rerun")).Disabled(s.running).Clicked() {
 			ui.After(func() {
-				a.rerunTestRow(p, projectName, suite, caseName)
+				if a.project == p {
+					a.rerunTestRow(p, projectName, suite, caseName)
+				}
 			})
 		}
 	})
@@ -630,7 +720,7 @@ func (p *project) canRerunTestFilter(filter string) bool {
 // rerunTestRow runs the selected suite or test case from the Tests result tree when the build
 // instance declares support for that filter.
 func (a *App) rerunTestRow(p *project, projectName, suite, caseName string) {
-	if p == nil || p.tests.running {
+	if p == nil || a.project != p || p.tests.running {
 		return
 	}
 	if last := p.tests.last; last != nil && last.source != nil && last.source.Runner != "" {

@@ -213,7 +213,7 @@ func TestToolchainProviderQueriesThroughSharedBackendAndReobservesSources(t *tes
 
 	manifest := json.RawMessage(toolchainProviderFixtureManifest)
 	installed := filepath.Join(plugins, toolchainFixturePlugin, "1.0.0")
-	state := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, "1.0.0")
+	state := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 	home := t.TempDir()
 	for _, directory := range []string{installed, state, filepath.Join(home, "bin")} {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
@@ -288,7 +288,15 @@ func TestToolchainProviderQueriesThroughSharedBackendAndReobservesSources(t *tes
 		t.Fatal("provider ran outside the shared plugin backend")
 	}
 	load("automatic", 1)
-	write(filepath.Join(workspace, providerFixtureSource), []byte("7.1"), 0o600)
+	source := filepath.Join(workspace, providerFixtureSource)
+	write(source, []byte("7.1"), 0o600)
+	// The new file is stable before rediscovery. On Windows both refresh
+	// attempts can share the write's clock tick, which discovery must
+	// reject as a possible concurrent edit.
+	stamp := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(source, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
 	// The native watcher can deliver the create event during registration of
 	// the refreshed generation. A retry is allowed once, under the same deadline.
 	load("project", 2, 3)
@@ -329,7 +337,7 @@ func TestToolchainProviderQueriesTheInstalledVersionAfterUpgrade(t *testing.T) {
 	install := func(version string) string {
 		t.Helper()
 		packageDir := filepath.Join(plugins, toolchainFixturePlugin, version)
-		stateDir := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, version)
+		stateDir := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 		home := t.TempDir()
 		for _, path := range []string{packageDir, stateDir, filepath.Join(home, "bin")} {
 			if err := os.MkdirAll(path, 0o700); err != nil {
@@ -524,7 +532,7 @@ func TestToolchainProviderVersion1AdmissionNegotiationAndErrorCodes(t *testing.T
 		manifest := json.RawMessage(manifestText)
 
 		installed := filepath.Join(plugins, toolchainFixturePlugin, "1.0.0")
-		state := pluginpkg.VersionStateRoot(plugins, toolchainFixturePlugin, "1.0.0")
+		state := pluginpkg.DataRoot(plugins, toolchainFixturePlugin)
 		home := t.TempDir()
 		for _, directory := range []string{installed, state, filepath.Join(home, "bin")} {
 			if err := os.MkdirAll(directory, 0o700); err != nil {

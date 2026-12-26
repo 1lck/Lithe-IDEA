@@ -136,7 +136,7 @@ func (a *App) debugVariablesView(p *project) {
 				}
 				if retry.Clicked() {
 					ui.After(func() {
-						if e.node == node {
+						if a.project == p && e.node == node && !node.writing {
 							e.expression, e.focus, e.failure = true, true, ""
 						}
 					})
@@ -284,13 +284,13 @@ func (a *App) debugVariableEdit(p *project) {
 	node := e.node
 	ui.Key("variableEdit")
 	id := ui.ID()
-	if e.focus {
+	if e.focus && !node.writing {
 		ui.Canvas().RequestFocus(id)
 		e.focus = false
 	}
-	field := ui.TextField(&e.field, t.EditValue, t.EditValue, ui.WithID(id)).Grow(1).MinWidth(0).Height(22)
+	field := ui.TextField(&e.field, t.EditValue, t.EditValue, ui.WithID(id)).Grow(1).MinWidth(0).Height(22).Disabled(node.writing)
 	field.OnKey(func(event gfx.KeyEvent) gfx.EventResult {
-		if event.Key != gfx.KeyEscape {
+		if event.Key != gfx.KeyEscape || node.writing {
 			return gfx.EventResult{}
 		}
 		*e = debugVariableEdit{}

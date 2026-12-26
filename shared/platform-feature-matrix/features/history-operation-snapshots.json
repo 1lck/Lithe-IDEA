@@ -5,7 +5,7 @@
   "capability": "危险文件操作前批量留存本地历史，按目录或项目查看变更及恢复误删文件",
   "owner": "Local History",
   "verification": "修改本地项目文件后执行项目树删除或版本切换；在目录或项目根右键打开本地历史，检查操作分组、来源和删除筛选，选择已删文件恢复并核对内容。",
-  "notes": "仅本地项目提供；单文件模式和远程工作区不记录。未打开文件的外部磁盘修改没有完整历史监听。",
+  "notes": "仅本地项目提供；单文件模式和远程工作区不记录。未打开文件的外部磁盘修改没有完整历史监听。目录本地历史弹窗在 busy 期间禁用筛选按钮与事件/文件列表并锁定列表选择、守卫筛选重载与条目切换，由 workbench_dialogs_disabled_inputs_test.go 与 workbench_dialogs_disabled_inputs_visual_test.go 覆盖。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
@@ -15,7 +15,9 @@
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/local_history_directory_test.go"
+      "desktop/internal/workbench/local_history_directory_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   },
   "windows": {
@@ -27,7 +29,9 @@
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/local_history_directory_test.go"
+      "desktop/internal/workbench/local_history_directory_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   },
   "linux": {
@@ -39,7 +43,9 @@
       "desktop/internal/workbench/local_history_view.go",
       "desktop/internal/workbench/document_observation.go",
       "desktop/internal/workbench/filetree_menu.go",
-      "desktop/internal/workbench/local_history_directory_test.go"
+      "desktop/internal/workbench/local_history_directory_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_test.go",
+      "desktop/internal/workbench/workbench_dialogs_disabled_inputs_visual_test.go"
     ]
   }
 }

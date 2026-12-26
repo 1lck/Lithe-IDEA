@@ -3,6 +3,7 @@ package logwindow
 import (
 	"hash/fnv"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/vivaui/viva/gfx"
 )
@@ -22,6 +23,38 @@ type palette struct {
 	foot, white    gfx.Color
 	pulse          gfx.Color
 	dark           bool
+}
+
+// themedPalette maps the immutable Core result only on a publication change.
+func themedPalette(p palette, s *appearance.Snapshot) palette {
+	if s == nil {
+		return p
+	}
+	p.bg = s.Color("log.bg", p.bg)
+	p.bg2 = s.Color("log.bg2", p.bg2)
+	p.bg3 = s.Color("log.bg3", p.bg3)
+	p.hl = s.Color("log.hl", p.hl)
+	p.line = s.Color("log.line", p.line)
+	p.bd = s.Color("log.bd", p.bd)
+	p.tx = s.Color("log.tx", p.tx)
+	p.tx2 = s.Color("log.tx2", p.tx2)
+	p.tx3 = s.Color("log.tx3", p.tx3)
+	p.red = s.Color("log.red", p.red)
+	p.org = s.Color("log.org", p.org)
+	p.yel = s.Color("log.yel", p.yel)
+	p.grn = s.Color("log.grn", p.grn)
+	p.cyn = s.Color("log.cyn", p.cyn)
+	p.blu = s.Color("log.blu", p.blu)
+	p.pur = s.Color("log.pur", p.pur)
+	p.pnk = s.Color("log.pnk", p.pnk)
+	p.errRow = s.Color("log.errRow", p.errRow)
+	p.errSel = s.Color("log.errSel", p.errSel)
+	p.opRow = s.Color("log.opRow", p.opRow)
+	p.menu = s.Color("log.menu", p.menu)
+	p.foot = s.Color("log.foot", p.foot)
+	p.white = s.Color("log.white", p.white)
+	p.pulse = s.Color("log.pulse", p.pulse)
+	return p
 }
 
 func lightPalette() palette {

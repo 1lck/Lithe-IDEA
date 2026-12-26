@@ -1,6 +1,10 @@
 package aiwindow
 
 import (
+	"cmp"
+	"slices"
+	"strings"
+
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -84,13 +88,49 @@ func (l *libraryModel) shownSkills() []agents.LibrarySkill {
 	return matched(l.view.Skills, func(skill agents.LibrarySkill) string { return skill.Name }, keys, l.filtered())
 }
 
-// shownHooks are the library's hooks the page shows.
+// hookLife are the portable events in the order a session meets them.
+var hookLife = []string{"session-start", "prompt-submit", "before-tool", "after-tool", "turn-end"}
+
+// hookRank is where the hooks of event stand on the page: the portable events as a session meets
+// them, then the events only one CLI has.
+func hookRank(event string) int {
+	if i := slices.Index(hookLife, event); i >= 0 {
+		return i
+	}
+	return len(hookLife)
+}
+
+// shownHooks are the library's hooks the page shows, those of one event together. Hooks of one event
+// keep the order Core gave them, which is the one the page sorts by.
 func (l *libraryModel) shownHooks() []agents.LibraryHook {
 	var keys []string
 	if l.filtered() {
 		keys = l.view.Matches.Hooks
 	}
-	return matched(l.view.Library.Hooks, func(hook agents.LibraryHook) string { return hook.ID }, keys, l.filtered())
+	hooks := slices.Clone(matched(l.view.Library.Hooks, func(hook agents.LibraryHook) string { return hook.ID }, keys, l.filtered()))
+	slices.SortStableFunc(hooks, func(a, b agents.LibraryHook) int {
+		return cmp.Or(cmp.Compare(hookRank(a.Event), hookRank(b.Event)), strings.Compare(a.Event, b.Event))
+	})
+	return hooks
+}
+
+// hookGroup is the hooks of one event.
+type hookGroup struct {
+	event string
+	hooks []agents.LibraryHook
+}
+
+// hookGroups are hooks by event, in the order shownHooks gives them.
+func hookGroups(hooks []agents.LibraryHook) []hookGroup {
+	var groups []hookGroup
+	for _, hook := range hooks {
+		if n := len(groups); n > 0 && groups[n-1].event == hook.Event {
+			groups[n-1].hooks = append(groups[n-1].hooks, hook)
+			continue
+		}
+		groups = append(groups, hookGroup{event: hook.Event, hooks: []agents.LibraryHook{hook}})
+	}
+	return groups
 }
 
 // shownKeys are the names (a hook's ID) of the items the tab shows, in the order it shows them.

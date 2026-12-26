@@ -1,6 +1,6 @@
 # 工作台性能基线
 
-修改工作台窗口（`desktop/internal/workbench/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
+修改工作台窗口（`desktop/internal/workbench/**`）和 Agent 对话（`desktop/internal/agentchat/**`）中会影响启动、打开项目、项目树、搜索、控制台输出、Agent 对话或输入的代码时遵守本页。通用性能规则见 [Lithe 开发规范](../SKILL.md) 第四节；编辑器模块自己的基线见[编辑器性能基线](editor-performance.md)。本页路径都相对于仓库根目录。决策原因和被否方案见 `.agents/notes/implemented/testing/2026-12-04-workbench-performance-baseline.md`。
 
 ## 测什么
 
@@ -19,6 +19,7 @@
 | `BenchmarkWorkbenchOutputAppend/64KiB` | 同上，一次收到 64 KiB | 同上 |
 | `BenchmarkWorkbenchOutputScroll/wheel` | 在已满的控制台上滚动一步并画一帧 | 4000 行 |
 | `BenchmarkWorkbenchAgentStream/delta` | Agent 回复的一个片段到达并画一帧 | 对话已有 10、400 轮 |
+| `BenchmarkWorkbenchTypeLayers/window`、`/workbench`、`/console`、`/output` | 同样按一次键，窗口里依次为：只有编辑器、完整工作台、加上已满 4000 行的运行控制台、每次按键前控制台再收到一行。额外报告派发、绘制、发布三段耗时，前面按键的后台结果另外引起的帧数和耗时（`late-*`），以及单次按键 P95 | 100 KiB、10 MiB |
 | `BenchmarkWorkbenchType/plain`、`/breakpoint`、`/breakpointBelow`、`/breakpointEnd` | 在经窗口打开的文件里按一次键并画一帧。后三项的文件里有一个断点，分别在输入行上方、下方 10 行和文件最后一行 | 100 KiB、10 MiB |
 
 基线测不到以下内容，涉及它们的结论必须另行在打包后的应用上测量，并在 PR 说明中标明：
@@ -26,7 +27,7 @@
 - 进程启动、加载可执行文件和字体、创建原生窗口、GPU 提交。桌面端在构建时静态链接 Core。
 - Git：夹具用内存里的固定答案代替 `git status`。
 - 语言服务器、插件后端和真实 Agent 进程。
-- 常驻内存。
+- 常驻内存。超大文件的常驻内存另由 `BenchmarkLargeDocumentOpen` 测量，见[超大文件](#超大文件)。
 
 ## 何时必须运行
 
@@ -64,6 +65,22 @@ scripts/desktop/perf/workbench-bench.sh run --bench '^BenchmarkWorkbenchTree' --
 - 基准链接 Rust Core 的 release 构建，也就是打包后的应用使用的那一份；脚本通过 `scripts/desktop/desktop-go.sh` 运行并设置 `LITHE_DESKTOP_CORE_PROFILE=release`，这份 Core 还没有编译时会先编译（第一次约几分钟）。不要用 `desktop-go.sh test -bench` 直接得到的数字与基线比较：它默认链接未优化的开发构建，经过 Core 的场景会慢数倍。
 - 运行期间不要编译或运行其他程序。同一批基准在 1 分钟负载约 13 的机器上，结果比负载约 5 时高出 1 到 2 倍。
 - 输出写在 `.artifacts/workbench-perf/`，只属于这次运行，不跨工作树复用。
+
+## 超大文件
+
+`BenchmarkLargeDocumentOpen` 打开一份 UTF-8 日志，跳看 20 处，再关闭。它报告首帧耗时、打开期间的 RSS 峰值、打开后的 RSS，以及打开、浏览、关闭后的存活堆，全部是相对打开前的增量。它要写同等大小的文件，不属于工作台基线，也没有预算。macOS 会把进程已归还的页继续计入 RSS，所以每个进程只有第一次打开报告 RSS。要多个 RSS 样本，就分开运行多个进程，再合并输出：
+
+```bash
+out=.artifacts/workbench-perf
+for size in 16MiB 100MiB 1GiB; do
+  for i in 1 2 3 4 5 6; do
+    scripts/desktop/perf/workbench-bench.sh run --bench '^BenchmarkLargeDocumentOpen$' \
+      --large-bytes "$size" --benchtime 1x --out "$out/large-$size-$i.txt"
+  done
+  cat "$out/large-$size"-[1-6].txt > "$out/large-$size.txt"
+  scripts/desktop/perf/workbench-bench.sh report "$out/large-$size.txt" --count 6
+done
+```
 
 ## 历史记录
 

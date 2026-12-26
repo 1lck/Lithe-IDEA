@@ -1,9 +1,6 @@
 package workbench
 
 import (
-	"runtime"
-	"slices"
-
 	"github.com/1lck/Lithe-IDEA/desktop/internal/appicon"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
@@ -37,7 +34,7 @@ func (a *App) sessionConfig() app.Config {
 	a.subscribeSettings()
 	opening := openingWindowGeometry(a.settings)
 	base := app.Config{
-		Title:          a.text.App.Name,
+		Title:          systemTitle(a.windowTitle()),
 		Icon:           appicon.Window(),
 		Width:          opening.width,
 		Height:         opening.height,
@@ -55,9 +52,8 @@ func (a *App) sessionConfig() app.Config {
 		OnClosed:       a.closed,
 		// A fullscreen window has no system buttons to keep clear of.
 		OnFullscreen: func(fullscreen bool) { a.fullscreen = fullscreen },
-		// A Page routes the keys and the chords of the controls it declares, but not the arrow
-		// keys of a splitter, nor the chords a terminal or an editor takes (Control-C, copy,
-		// paste): those two are the window's to give them.
+		// A Page routes control and splitter keys and declared shortcuts, while the window handles
+		// dialog navigation and the chords a terminal or an editor takes (Control-C, copy, paste).
 		OnKey:      a.onKey,
 		OnShortcut: a.onShortcut,
 		// Shift pressed twice opens Search Everywhere (search_everywhere_gesture.go).
@@ -68,6 +64,7 @@ func (a *App) sessionConfig() app.Config {
 		OnFocusLost: a.onFocusLost,
 		// Files dropped on the welcome page open a folder; on a terminal they become paths.
 		OnFileDrop: a.fileDrop,
+		OnAccess:   a.onAccess,
 		// Plugin web tool windows show their pages in views of the system's web engine.
 		Web: &a.sessions.web,
 	}
@@ -98,21 +95,30 @@ func (a *App) sessionConfig() app.Config {
 	// text service still owns composition and all ordinary editing commands.
 	pageKey, pageShortcut, pageText := config.OnKey, config.OnShortcut, config.TextInput
 	config.OnKey = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
-			return result
+		watch, tracked := a.splitterBeforeKey(event)
+		result := pageKey(event)
+		if result.Handled && tracked {
+			a.splitterAfterKey(watch)
 		}
-		return pageKey(event)
+		// Viva stops Control key dispatch at the Control handler even when it returns Handled: false;
+		// allow an unhandled Escape from a console textview (with no selection) to close its find bar.
+		if !result.Handled && !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 {
+			if a.closeOutputFindOnEscape(event.Target) {
+				result.Handled, result.Repaint = true, true
+			}
+		}
+		return result
 	}
 	config.OnShortcut = func(event gfx.KeyEvent) gfx.EventResult {
-		if result := a.agentComposerKey(event); result.Handled {
-			return result
+		if a.processViewShortcut(event) {
+			return gfx.EventResult{Handled: true}
 		}
 		return pageShortcut(event)
 	}
 	config.TextInput = func(context app.TextInputContext) *app.TextInput {
 		input := pageText(context)
-		if conversation := a.agentComposerConversation(context.ID); conversation != nil {
-			return a.composerInput(conversation, input)
+		if view := a.focusedTerminal(context.ID); view != nil {
+			view.PlaceComposition(context, input)
 		}
 		return input
 	}
@@ -186,6 +192,7 @@ func (a *App) preparePaint() {
 func (a *App) beginDeclaration() {
 	a.logView.arrowTips.beginFrame()
 	a.logView.graphHover.active = false
+	a.logView.refsDrawn = false
 	a.chrome.beginFrame()
 	a.beginTerminalFrame()
 }
@@ -196,6 +203,9 @@ func (a *App) endPaint() {
 	a.finishFileVcsMenuPaint()
 	a.logView.arrowTips.endFrame()
 	a.logView.arrowPainters.endFrame()
+	if !a.logView.refsDrawn && (a.logView.refKey.project != nil || a.logView.refItems != nil) {
+		a.logView.releaseRefRows()
+	}
 	if !a.logView.graphHover.active {
 		a.logView.graphHover.chain = 0
 		a.logView.pressedGraphArrow = logGraphArrowPress{}
@@ -205,15 +215,16 @@ func (a *App) endPaint() {
 	a.endPluginPageFrame()
 	a.endPreviewFrame()
 	a.endPluginViews()
-	a.endAgentHistoryFrame()
-	a.endAgentRecordFrame()
-	a.endAgentChatFrame()
-	a.endGitHubMarkdownFrame()
+	a.endProcessViews()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
 // and an overlay that hangs off a point of the window is placed against the whole window.
 func (a *App) page() {
+	a.prepareShortcutUI()
+	a.shortcutUI.declaring = true
+	defer func() { a.shortcutUI.declaring = false }()
+	a.syncWindowTitle()
 	ui.Stack().Fill().Children(func() {
 		if a.documentOnly {
 			a.standaloneWorkbench()
@@ -252,12 +263,17 @@ func (a *App) workbench() {
 	// declared, and the panels must be declared for the same tool windows the sizes were
 	// worked out for.
 	open := a.chrome.open
-	a.syncWindowTitle()
 	a.layout.capture()
 	a.syncShellLayout()
 	// The strip of project tabs, when the window has several projects, takes its height from
 	// the main column.
-	a.layout.insetH = titleBarHeight + statusBarHeight + a.sessions.stripHeight()
+	m := a.chromeMetrics()
+	a.layout.insetH = m.titleHeight + statusBarHeight + a.sessions.stripHeight()
+	if a.toolStripesShown() {
+		a.layout.insetW = 2 * m.stripeWidth
+	} else {
+		a.layout.insetW = 0
+	}
 	plan := a.layout.arrange(ui.PageBounds(), open)
 	// The hide button is only noted while the paint is declared and acted on at its end, so
 	// the stripes and the status bar are declared with the same state as the panels.
@@ -275,12 +291,16 @@ func (a *App) workbench() {
 
 			a.titleBar()
 			ui.Row().Fill().Children(func() {
-				a.stripe(true)
+				if a.toolStripesShown() {
+					a.stripe(true)
+				}
 				ui.Column().Fill().Children(func() {
 					a.projectTabs()
 					a.shellMain(plan, open, &hidden)
 				})
-				a.stripe(false)
+				if a.toolStripesShown() {
+					a.stripe(false)
+				}
 			})
 			a.statusBar()
 			a.dragLayer()
@@ -303,23 +323,11 @@ func (a *App) workbench() {
 // which the keymap does not bind.
 func (a *App) windowShortcuts() {
 	fired := ""
+	focused := ui.Canvas().Focused()
 	enabledDebug := a.debugShortcutActions(a.project)
-	for _, action := range shortcuts.All() {
-		if action.ID == shortcuts.OpenSelected {
-			continue // The project tree and the search results bind it on their own elements.
-		}
-		// The keys of these belong to the control that has focus; their mouse chords act here.
-		mouseOnly := shortcuts.IsEditorAction(action.ID) || action.ID == shortcuts.NavigateBack || action.ID == shortcuts.NavigateForward
-		if shortcuts.IsDebugControl(action.ID) && (!slices.Contains(enabledDebug, action.ID) || a.focusedTerminal(ui.Canvas().Focused()) != nil) {
-			continue
-		}
-		for _, chord := range a.settings.Keymap.Effective(action) {
-			if mouseOnly && !chord.IsMouse() {
-				continue
-			}
-			if a.shortcutApplies(action.ID) && !a.vimOwnsChord(chord.Modifiers, chord.Name()) && ui.Shortcut(chord.Modifiers, chord.Name()) {
-				fired = action.ID
-			}
+	for key := range a.windowKeys {
+		if a.shortcutAppliesWith(key.id, focused, enabledDebug) && !a.vimOwnsChord(key.modifiers, key.name) && ui.Shortcut(key.modifiers, key.name) {
+			fired = key.id
 		}
 	}
 	if a.project != nil {
@@ -333,7 +341,6 @@ func (a *App) windowShortcuts() {
 	if fired == "" {
 		return
 	}
-	focused := ui.Canvas().Focused()
 	view, term := a.focusedDocument(focused), a.focusedTerminalTab(focused)
 	ui.After(func() { a.runShortcut(fired, view, term) })
 }
@@ -363,24 +370,16 @@ func (a *App) elementShortcut(element ui.Box, id string) bool {
 	return pressed
 }
 
-// shortcutApplies reports whether the action's chord acts where the focus is now.
-func (a *App) shortcutApplies(id string) bool {
-	focused := ui.Canvas().Focused()
-	switch id {
-	case shortcuts.InlineEdit:
-		return a.project != nil && !a.project.standalone && a.focusedDocument(focused) != nil
-	case shortcuts.GoToLine:
-		return a.project != nil && a.focusedTerminal(focused) == nil &&
-			(runtime.GOOS == "darwin" || a.focusedDocument(focused) != nil)
-	}
-	return true
-}
-
 // runShortcut runs the action a chord was pressed for. view is the editor that had the
 // focus, for the inline edit, and term the terminal that had it, whose tab Close Tab closes.
 func (a *App) runShortcut(id string, view *editorview.View, term *terminal) {
 	p := a.project
 	switch id {
+	case shortcuts.StartOrContinue:
+		id = "debug.start"
+		if p != nil && p.debug.activeSession() != nil {
+			id = shortcuts.Continue
+		}
 	case shortcuts.CloseTab:
 		if p != nil && term != nil && p.terms.find(term.id) == term {
 			a.performed("command."+id, surfaceShortcut)
@@ -436,12 +435,12 @@ func (a *App) overlays() {
 		a.everywherePopup()
 		a.remoteHostFilesPopup()
 		a.navigationPopup()
+		a.markdownPopup()
 		a.semanticPopups()
 		a.gitGutterPeekOverlay(a.project)
+		a.lineHistoryOverlay(a.project)
 		a.gitBlameHoverOverlay(a.project)
 	}
-	a.credentialImportView()
-	a.legacyImportView()
 	if p := a.project; p != nil {
 		a.drawBranchDialog(p)
 		a.drawCompareBranchPicker(p)
@@ -456,7 +455,6 @@ func (a *App) overlays() {
 		a.drawProjectReplace(p)
 		a.drawLocalHistory(p)
 		a.drawLocalHistoryCreate(p)
-		a.agentHistoryRemovalDialog(p)
 		a.drawCommitReviews(p)
 		a.inlineEditView(p)
 		a.reviewOverlays(p)

@@ -1,6 +1,53 @@
 package core
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
+
+// GitTag is one tag returned by git.tags, carrying the tag object's identity,
+// peeled target commit ID, optional subject line (annotation subject for
+// annotated tags, or the target commit subject for lightweight tags), creator
+// date (ISO-8601), and whether it is an annotated tag object rather than a
+// lightweight tag.
+type GitTag struct {
+	Name        string  `json:"name"`
+	ObjectID    string  `json:"objectId"`
+	TargetID    string  `json:"targetId"`
+	Message     *string `json:"message"`
+	Date        string  `json:"date"`
+	IsAnnotated bool    `json:"isAnnotated"`
+}
+
+func decodeGitTags(tags *[]GitTag) ([]GitTag, error) {
+	const command = "git.tags"
+	if tags == nil {
+		return nil, newParseError(command, "git.tags returned no tag list", "")
+	}
+	for i := range *tags {
+		tag := (*tags)[i]
+		if tag.Name == "" || tag.ObjectID == "" || tag.TargetID == "" {
+			return nil, newParseError(command, fmt.Sprintf("git.tags returned invalid tag entry %d", i), "")
+		}
+	}
+	return nonNil(*tags), nil
+}
+
+// GitTags returns the tags of the repository at root, including tag object ID,
+// peeled target commit ID, optional subject line (annotation subject for
+// annotated tags, or the target commit subject for lightweight tags), creator
+// date, and whether each tag is annotated.
+//
+// GitTags starts git and blocks; call it from a background goroutine.
+func (c *Client) GitTags(ctx context.Context, root string) ([]GitTag, error) {
+	var response struct {
+		Tags *[]GitTag `json:"tags"`
+	}
+	if err := c.Execute(ctx, "git.tags", gitRootRequest{Root: root}, &response); err != nil {
+		return nil, err
+	}
+	return decodeGitTags(response.Tags)
+}
 
 // GitCreateTag creates the tag name at revision in the repository at root. An empty message
 // makes a lightweight tag; a non-empty one makes an annotated tag with that message. Core

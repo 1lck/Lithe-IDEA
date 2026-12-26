@@ -112,7 +112,7 @@ type TitleMessages struct {
 	NewProjectItem   string
 	OpenItem         string
 	CloneItem        string
-	OpenProjects     string
+	CurrentWorkspace string
 	NoRecentProjects string
 }
 
@@ -124,8 +124,6 @@ type ToolMessages struct {
 	Structure     string
 	Find          string
 	Git           string
-	GitHub        string
-	GitHubToggle  string
 	Terminal      string
 	Problems      string
 	References    string
@@ -133,7 +131,6 @@ type ToolMessages struct {
 	Build         string
 	Agents        string
 	Tests         string
-	Security      string
 	Debug         string
 	Notifications string
 	Background    string
@@ -572,6 +569,7 @@ type SettingsMessages struct {
 	// The sidebar's groups and the pages under them.
 	AppearanceBehavior string
 	General            string
+	Theme              string
 	Network            string
 	Editor             string
 	FileTypeMappings   string
@@ -582,7 +580,6 @@ type SettingsMessages struct {
 	Plugins            string
 	VersionControl     string
 	Git                string
-	GitHub             string
 	Build              string
 	Toolchains         string
 	Debuggers          string
@@ -594,7 +591,6 @@ type SettingsMessages struct {
 	SearchPage         string
 	AI                 string
 	IDEAPI             string
-	Agents             string
 	// PageLater is the body of a page the new desktop client does not offer yet.
 	PageLater string
 

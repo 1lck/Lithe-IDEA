@@ -491,7 +491,8 @@ func (m *Model) changePrice(model string, price *agents.Price) {
 				d.edit = nil
 				m.choosePricesAgent(key)
 			}
-			m.costsChanged()
+			m.clearUsageSnapshotAsync()
+			m.recordsChanged()
 		})
 	})
 }
@@ -511,23 +512,4 @@ func withPrice(list []agents.AgentUsageSettings, pluginID, agentID, model string
 	}
 	out[i].Prices = prices
 	return out
-}
-
-// costsChanged reads every cost the window shows again, after the user changed a price: Core
-// prices the requests as it reads them. The cached answers of the Usage page are dropped, and every
-// page that shows a cost reads again the next time it shows, keeping its answer on screen until
-// then; the shown page reads at once.
-func (m *Model) costsChanged() {
-	m.cache.clear()
-	m.clearUsageSnapshotAsync()
-	u := &m.usage
-	u.overview.stale()
-	u.requests.stale()
-	u.sessions.stale()
-	u.heat.stale()
-	m.sessions.stale()
-	m.agentsPage.stale()
-	m.providers.byProvider.stale()
-	m.providers.byModel.stale()
-	m.refresh()
 }

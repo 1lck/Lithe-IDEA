@@ -143,7 +143,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 		}
 
 		h.app.updateBranchAt(p, dir, featureRef, surfaceContextMenu)
-		h.await("linked worktree branch update finishes", func() bool { return !p.log.sync.busy })
+		h.await("linked worktree branch update finishes", func() bool { return !p.log.sync.active() })
 
 		if want := h.app.text.Sync.Updated("feature"); h.app.notice != want {
 			t.Fatalf("notice = %q, want %q", h.app.notice, want)
@@ -194,7 +194,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 			t.Fatal("missing feature ref")
 		}
 		h.app.updateBranchAt(p, dir, featureRef, surfaceContextMenu)
-		h.await("blocked linked worktree update finishes", func() bool { return !p.log.sync.busy })
+		h.await("blocked linked worktree update finishes", func() bool { return !p.log.sync.active() })
 
 		if got := gitRun(t, wtFeature, "rev-parse", "HEAD"); got != beforeHead {
 			t.Fatalf("wt-feature HEAD moved to %s despite local changes", got)
@@ -223,7 +223,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 			t.Fatal("missing feature ref")
 		}
 		h.app.updateBranchAt(p, dir, featureRef, surfaceContextMenu)
-		h.await("diverged linked worktree update finishes", func() bool { return !p.log.sync.busy })
+		h.await("diverged linked worktree update finishes", func() bool { return !p.log.sync.active() })
 
 		if p.log.sync.dialog != syncDialogNone {
 			t.Fatalf("non-current linked worktree opened diverged dialog %v", p.log.sync.dialog)
@@ -251,7 +251,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 		beforeFetches := kernel.fetchCalls.Load()
 
 		h.app.updateBranchAt(p, dir, orphanRef, surfaceContextMenu)
-		h.await("no-upstream update finishes", func() bool { return !p.log.sync.busy })
+		h.await("no-upstream update finishes", func() bool { return !p.log.sync.active() })
 
 		if after := kernel.fetchCalls.Load(); after != beforeFetches {
 			t.Fatalf("GitFetch called %d times on noUpstream route, want 0", after-beforeFetches)
@@ -276,7 +276,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 			t.Fatalf("side ref = %+v (ok=%v)", sideRef, ok)
 		}
 		h.app.updateBranchAt(p, dir, sideRef, surfaceContextMenu)
-		h.await("unchecked-out branch update finishes", func() bool { return !p.log.sync.busy })
+		h.await("unchecked-out branch update finishes", func() bool { return !p.log.sync.active() })
 
 		if want := h.app.text.Sync.Updated("side"); h.app.notice != want {
 			t.Fatalf("notice = %q, want %q", h.app.notice, want)
@@ -304,7 +304,7 @@ func TestUpdateBranchAtRoutesLinkedWorktreeCheckoutThroughCorePlan(t *testing.T)
 		// Simulate stale UI state where IsCurrent is false even though main is checked out in dir.
 		mainRef.IsCurrent = false
 		h.app.updateBranchAt(p, dir, mainRef, surfaceContextMenu)
-		h.await("stale non-current diverged update finishes", func() bool { return !p.log.sync.busy })
+		h.await("stale non-current diverged update finishes", func() bool { return !p.log.sync.active() })
 
 		if p.log.sync.dialog != syncDialogDiverged || p.log.sync.branch != "main" {
 			t.Fatalf("dialog = %v branch = %q, want syncDialogDiverged for main", p.log.sync.dialog, p.log.sync.branch)
@@ -329,7 +329,7 @@ func TestSubmitPullAndRunRefPullGateThroughCoreUpdatePlan(t *testing.T) {
 
 		beforePulls := kernel.pullCalls.Load()
 		h.app.submitPull(p)
-		h.await("submitPull finishes", func() bool { return !p.log.sync.busy })
+		h.await("submitPull finishes", func() bool { return !p.log.sync.active() })
 
 		if after := kernel.pullCalls.Load(); after != beforePulls {
 			t.Fatalf("GitPullFrom called %d times despite local changes", after-beforePulls)
@@ -363,7 +363,7 @@ func TestSubmitPullAndRunRefPullGateThroughCoreUpdatePlan(t *testing.T) {
 			reference: core.GitReference{FullName: "refs/remotes/origin/feature", ShortName: "origin/feature", Kind: "remote"},
 		}
 		h.app.runRefIntegration(p)
-		h.await("runRefPull finishes", func() bool { return !p.log.sync.busy })
+		h.await("runRefPull finishes", func() bool { return !p.log.sync.active() })
 
 		if after := kernel.pullCalls.Load(); after != beforePulls {
 			t.Fatalf("GitPullFrom called %d times despite local changes", after-beforePulls)
@@ -402,7 +402,7 @@ func TestSubmitPullAndRunRefPullGateThroughCoreUpdatePlan(t *testing.T) {
 
 		beforePulls := kernel.pullCalls.Load()
 		h.app.submitPull(p)
-		h.await("submitPull ffOnly finishes", func() bool { return !p.log.sync.busy })
+		h.await("submitPull ffOnly finishes", func() bool { return !p.log.sync.active() })
 
 		if after := kernel.pullCalls.Load(); after != beforePulls {
 			t.Fatalf("GitPullFrom called %d times on diverged ffOnly pull", after-beforePulls)
@@ -435,7 +435,7 @@ func TestSubmitPullAndRunRefPullGateThroughCoreUpdatePlan(t *testing.T) {
 		p.log.sync.pull.branch = branchIdx
 
 		h.app.submitPull(p)
-		h.await("submitPull explicit source finishes", func() bool { return !p.log.sync.busy })
+		h.await("submitPull explicit source finishes", func() bool { return !p.log.sync.active() })
 
 		if want := h.app.text.Sync.Updated("origin/feature"); h.app.notice != want {
 			t.Fatalf("notice = %q, want %q", h.app.notice, want)
@@ -450,7 +450,7 @@ func TestSubmitPullAndRunRefPullGateThroughCoreUpdatePlan(t *testing.T) {
 			operation: refPullRebase,
 			reference: core.GitReference{FullName: "refs/remotes/origin/feature", ShortName: "origin/feature", Kind: "remote"},
 		})
-		h.await("runRefPull explicit source finishes", func() bool { return !p.log.sync.busy })
+		h.await("runRefPull explicit source finishes", func() bool { return !p.log.sync.active() })
 		if want := h.app.text.Sync.Updated("origin/feature"); h.app.notice != want {
 			t.Fatalf("notice after runRefPull = %q, want %q", h.app.notice, want)
 		}
@@ -488,7 +488,7 @@ func TestUpdateBranchCommandDisabledOnDetachedHead(t *testing.T) {
 	}
 
 	h.app.updateCurrentBranch(p, surfacePalette)
-	if p.log.sync.busy {
+	if p.log.sync.active() {
 		t.Fatal("updateCurrentBranch started sync on detached HEAD")
 	}
 
@@ -597,7 +597,7 @@ func TestLogMenuUpdateBranchMatchesCurrentBranchState(t *testing.T) {
 		}
 		h.sendClick(center(hit.Bounds))
 		h.await("updateCurrentBranch from Git menu finishes", func() bool {
-			return !p.log.sync.busy && h.app.notice == h.app.text.Sync.Updated("main")
+			return !p.log.sync.active() && h.app.notice == h.app.text.Sync.Updated("main")
 		})
 		kernel.release()
 		h.awaitLogReady(p)
@@ -619,14 +619,21 @@ func TestLogMenuUpdateBranchMatchesCurrentBranchState(t *testing.T) {
 		}
 		closeMenu(t, h, p)
 
-		// Disabled while a sync operation is busy.
-		p.log.sync.busy = true
+		// Another operation leaves it available; the update of the same branch does not.
+		run := &syncRun{root: p.logRepositoryRoot(), operation: "git_push", cancel: func() {}}
+		p.log.sync.runs = []*syncRun{run}
 		h.settle()
-		if hit := openMenuItem(t, h, p); !hit.Disabled {
-			t.Fatal("Update Current Branch unexpectedly enabled while sync is busy")
+		if hit := openMenuItem(t, h, p); hit.Disabled {
+			t.Fatal("Update Current Branch waits for a push")
 		}
 		closeMenu(t, h, p)
-		p.log.sync.busy = false
+		run.operation, run.label = "git_update_branch", h.app.text.Sync.Updating("main")
+		h.settle()
+		if hit := openMenuItem(t, h, p); !hit.Disabled {
+			t.Fatal("Update Current Branch can be started twice")
+		}
+		closeMenu(t, h, p)
+		p.log.sync.runs = nil
 		h.settle()
 
 		// External detach with stale log.current == "main" before log reloads.
@@ -641,7 +648,7 @@ func TestLogMenuUpdateBranchMatchesCurrentBranchState(t *testing.T) {
 		}
 		h.click(center(hit.Bounds))
 		h.settleChain()
-		if p.log.sync.busy {
+		if p.log.sync.active() {
 			t.Fatal("clicking disabled Update Current Branch started sync on detached HEAD")
 		}
 		closeMenu(t, h, p)

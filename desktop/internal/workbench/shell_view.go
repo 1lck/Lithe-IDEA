@@ -3,7 +3,6 @@ package workbench
 import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 )
@@ -72,7 +71,12 @@ func (a *App) shellColumn(open [slotCount]int, hidden *slot, top, bottom slot, w
 // shellSplitter declares one of the workbench's splitters. Its accessibility label is set
 // because Viva's own is an English word that would ignore the chosen language.
 func (a *App) shellSplitter(which shellSplit) ui.Box {
-	return ui.Splitter(&a.layout.split[which]).Label(a.text.Panel.Resize)
+	// A shell splitter is the gap between rounded islands, not a line: Viva's
+	// Splitter paints its theme border in the strip and thickens it on hover and
+	// press, which framed the editor and panels like cards. Opacity 0 fades the
+	// painted line and those highlights while the strip keeps its layout, hit
+	// target, cursor and keyboard routing.
+	return ui.Splitter(&a.layout.split[which]).Label(a.text.Panel.Resize).Opacity(0)
 }
 
 // tooltipSide is where the full text of a value the tool window in slot s cuts short with an
@@ -101,36 +105,42 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 	tool := a.chrome.catalog[index]
 	p := a.project
 	tabbed := tool.id == itemGit
-	header := float32(toolTitleHeight)
+	m := a.chromeMetrics()
+	header := m.headerHeight
 	if tabbed || tool.id == itemTerminal || tool.id == itemCommit || tool.id == itemRun || tool.id == itemReferences || tool.id == itemProblems {
-		header = panelHeaderHeight
+		header = min(header, panelHeaderHeight)
 	}
 	if tool.id == itemFind && p != nil {
-		header = 39
-	}
-	if tool.id == itemAgents {
-		header = 40
-		if a.agentShellLayout() >= agentLayoutTab {
-			header = agentTabHeaderHeight
-		}
+		header = min(header, 39)
 	}
 	ui.KeyInt(int(s))
 	return ui.Column().Background(a.colors.Panel).Radius(workbenchPanelRadius).Clip().
 		EllipsisTooltipOn(s.tooltipSide()).Children(func() {
-		// The header is a target of its own so a right-click on it offers to hide the tool
-		// window, as the earlier client's tool window headers did.
-		ui.Part("header")
+		// A process that supplies the header gets the full panel. Declare the host controls
+		// last, over its top right corner, without covering the rest of its input surface.
+		custom := p != nil && p.remote == nil && tool.tool != nil && tool.tool.ProcessView != nil && tool.tool.Header == "plugin"
+		if custom {
+			a.toolBody(tool, p)
+		}
 		title := tool.label(a.text)
-		headerRow := ui.Row().FillWidth().Height(header).Shrink(0).Items(ui.Center).Gap(shellHeaderGap).PadSides(0, 8, 0, 12).
-			HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
+		ui.Part("header")
+		headerRow := ui.Row().Height(header).Shrink(0).Items(ui.Center)
+		if custom {
+			headerRow = headerRow.Absolute().Top(0).Right(0).Width(m.headerButton+m.headerRight).PadSides(0, m.headerRight, 0, 0)
+		} else {
+			headerRow = headerRow.FillWidth().Gap(m.headerGap).PadSides(0, m.headerRight, 0, m.headerLeft)
+		}
+		headerRow = headerRow.HitWith(ui.ID(), i18n.Shared(a.language(), "desktop.panel.header"), gfx.HitOptions{Value: title, SkipFocus: true})
 		headerRow.Children(func() {
+			if custom {
+				a.panelHideButton(m, s, hidden)
+				return
+			}
 			// The Commit tool window's first tab carries its name, so a project's Commit tool
 			// window shows its tabs without the title, which would only repeat it.
-			// The Agent tool window shows the switcher of its conversations in place of its name
-			// while one is shown.
 			if tool.id == itemCommit && p != nil {
 				a.commitTabs()
-			} else if tool.id != itemAgents || !a.agentsSwitcherShown(p) {
+			} else {
 				ui.Text(tool.label(a.text)).Color(a.colors.Text).Weight(gfx.WeightBold).Ellipsis()
 			}
 			if tabbed {
@@ -150,27 +160,17 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				// The Problems window's File and Project tabs come before the spacer.
 				a.problemsScopeTabs()
 				ui.Spacer()
-			case tool.id == itemAgents && a.agentsSwitcherShown(p):
-				ui.Part("switcher")
-				a.agentSwitcher(p, a.sidebarConversation())
-				ui.Spacer()
 			default:
 				ui.Spacer()
 			}
 			if tool.id == itemProject && p != nil {
 				a.projectTreeActions(p)
 			}
-			if tool.id == itemGitHub && p != nil {
-				a.githubToolActions(p)
-			}
 			if tool.id == itemStructure && p != nil {
 				a.outlineActions(p)
 			}
 			if tool.id == itemBuild && p != nil {
 				a.buildToolActions(p)
-			}
-			if tool.id == itemAgents && a.agentsHeaderShown(p) {
-				a.agentsToolActions(p)
 			}
 			if tool.id == itemNotifications {
 				a.notificationClearButton()
@@ -181,11 +181,23 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 			if tabbed && p != nil {
 				a.drawGitActions(p)
 			}
-			hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(shellHideSize, shellHideSize).Shrink(0).
-				Tooltip(a.text.Panel.Hide)
-			if hide.Clicked() {
-				*hidden = s
+			if tool.id == itemTerminal && p != nil {
+				label := i18n.Shared(a.language(), "desktop.settings.terminal.wordWrap")
+				ui.Part("terminal-word-wrap")
+				wrap := ui.Button(label).Icon(icons.WrapText).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).Tooltip(label)
+				if a.settings.TerminalBehavior.DisableWordWrap {
+					wrap = wrap.Background(a.colors.Active)
+				}
+				if wrap.Clicked() {
+					ui.After(func() {
+						a.toggleTerminalWordWrap()
+						if t := a.project.terms.selected(toolGroup); t != nil {
+							a.focusTerminal(t.id)
+						}
+					})
+				}
 			}
+			a.panelHideButton(m, s, hidden)
 		})
 		ui.ContextMenu(headerRow, func(menu *ui.MenuItems) {
 			menu.WidthRange(180, 280)
@@ -196,8 +208,18 @@ func (a *App) shellPanel(s slot, index int, hidden *slot) ui.Box {
 				})
 			}
 		})
-		a.toolBody(tool, p)
+		if !custom {
+			a.toolBody(tool, p)
+		}
 	})
+}
+
+func (a *App) panelHideButton(m chromeMetrics, s slot, hidden *slot) {
+	hide := ui.Button(a.text.Panel.Hide).Icon(icons.Minus).IconOnly().Ghost().Size(m.headerButton, m.headerButton).Shrink(0).
+		Tooltip(a.text.Panel.Hide)
+	if hide.Clicked() {
+		*hidden = s
+	}
 }
 
 // remoteToolWindow reports whether the tool window id works in a remote workspace: the project
@@ -228,8 +250,6 @@ func (a *App) toolBody(tool item, p *project) {
 	}
 	body.Clip().Children(func() {
 		switch tool.id {
-		case itemGitHub:
-			a.githubPanel(p)
 		case itemGit:
 			switch a.layout.gitTab {
 			case gitTabLog:
@@ -262,8 +282,6 @@ func (a *App) toolBody(tool item, p *project) {
 			a.problemsPanel(p)
 		case itemBuild:
 			a.buildToolView(p)
-		case itemAgents:
-			a.agentsPanel(p)
 		case itemRun:
 			a.runView(p)
 		case itemTests:
@@ -277,8 +295,10 @@ func (a *App) toolBody(tool item, p *project) {
 			a.remotePortsView(p)
 		default:
 			switch {
-			case tool.tool != nil && tool.tool.View != "":
+			case tool.tool != nil && (tool.tool.View != "" || tool.tool.NativeView != nil):
 				a.pluginViewBody(p, tool.tool)
+			case tool.tool != nil && tool.tool.ProcessView != nil:
+				a.processViewBody(p, tool.tool)
 			case tool.tool != nil && tool.tool.Web != "":
 				a.pluginWebBody(tool, p)
 			case tool.tool != nil:
@@ -360,7 +380,7 @@ func (a *App) toolTabs(selected *int, labels []string) {
 // toolTabsWith is toolTabs for a selection the caller keeps its own way: selected is the
 // index of the selected tab, and choose takes the index of a clicked one after the frame.
 func (a *App) toolTabsWith(selected int, labels []string, choose func(int)) {
-	ui.Row().Shrink(1).MinWidth(0).Height(panelHeaderHeight).Items(ui.Center).Gap(2).Clip().Children(func() {
+	ui.Row().Shrink(1).MinWidth(0).Height(min(panelHeaderHeight, a.chromeMetrics().headerHeight)).Items(ui.Center).Gap(2).Clip().Children(func() {
 		for i, label := range labels {
 			ui.KeyInt(i)
 			on := i == selected
@@ -444,13 +464,7 @@ func (a *App) emptyEditorHints(hints []emptyEditorHint) {
 			// Labels end and shortcuts start at one line down the middle, so the two read as
 			// columns however long the words are.
 			for _, hint := range hints {
-				keys := a.settings.Keymap.Label(a.text, hint.command)
-				// The gesture, which the keymap does not bind, comes before the bindings.
-				if action, ok := shortcuts.Find(hint.command); ok {
-					if gesture := action.GestureText(a.text); gesture != "" {
-						keys = gesture + "  " + keys
-					}
-				}
+				keys := a.shortcutHint(hint.command).withGesture
 				ui.Row().Height(rowHeight).Items(ui.Center).Gap(12).Children(func() {
 					ui.Text(hint.label).Color(a.colors.Subtle).TextEnd().Ellipsis().FillWidth()
 					ui.Text(keys).Color(a.colors.Text).FillWidth()

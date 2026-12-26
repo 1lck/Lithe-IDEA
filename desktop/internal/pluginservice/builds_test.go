@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
@@ -102,6 +103,35 @@ func TestBuildPluginsReadsProviderTasksAndRuns(t *testing.T) {
 	if len(system.Runs) != 1 || system.Runs[0].ID != "application" || len(system.Runs[0].Tags) != 1 || system.Runs[0].Tags[0] != "application" {
 		t.Fatalf("runs = %+v", system.Runs)
 	}
+	if system.NativeConfiguration {
+		t.Fatal("build system without configuration declaration must have NativeConfiguration false")
+	}
+}
+
+func TestBuildPluginsReadsNativeConfigurationFlag(t *testing.T) {
+	manifest, err := os.ReadFile(contractfixture.Path("fixtures/build-providers/build-provider-configuration.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	directory := filepath.Join(root, "dev.lithe.fixture.build-provider-configuration", "0.1.0")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{kernel: &fakeKernel{}}
+	plugins, err := service.BuildPlugins(context.Background(), []pluginmanager.Entry{{
+		Installed: pluginpkg.Installed{ID: "dev.lithe.fixture.build-provider-configuration", Version: "0.1.0", Path: directory},
+		Enabled:   true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plugins) != 1 || !plugins[0].Systems["gradle"].NativeConfiguration {
+		t.Fatalf("plugins = %+v, want NativeConfiguration true", plugins)
+	}
 }
 
 func TestBuildPluginsSkipsDisabledPlugins(t *testing.T) {
@@ -143,5 +173,173 @@ func TestBuildRunNamesFollowTheirTarget(t *testing.T) {
 	}
 	if named.EntryName("Main") != "Tool Main" || named.ActionName("Main") != "Tool" {
 		t.Fatalf("the named run's entry %q, action %q", named.EntryName("Main"), named.ActionName("Main"))
+	}
+}
+
+func TestBuildPluginsReadsModelSharingAndSortedModelInputs(t *testing.T) {
+	root := t.TempDir()
+	writePlugin := func(id, version string, manifest []byte) pluginmanager.Entry {
+		dir := filepath.Join(root, id, version)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, pluginpkg.ManifestFile), manifest, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return pluginmanager.Entry{
+			Installed: pluginpkg.Installed{ID: id, Version: version, Path: dir},
+			Enabled:   true,
+		}
+	}
+
+	producerFixture, err := os.ReadFile(contractfixture.Path("fixtures/build-systems/build-model-producer.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumerFixture, err := os.ReadFile(contractfixture.Path("fixtures/build-systems/build-model-consumer.plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptySharing := []byte(`{
+		"schemaVersion": 0,
+		"id": "dev.lithe.test.empty-sharing",
+		"displayName": "Empty Sharing",
+		"version": "1.0.0",
+		"pluginAPIVersion": 0,
+		"requires": {"buildProviders": 0, "buildSystems": 0, "buildModelInputs": 0},
+		"vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+		"permissions": ["languageServer.launch", "process.build"],
+		"activationEvents": ["onBuildSystem:alpha", "onBuildSystem:private"],
+		"languages": [],
+		"buildSystems": [
+			{
+				"id": "alpha",
+				"displayName": "Alpha",
+				"detection": {"markers": ["alpha.marker"]},
+				"invocation": {"executables": [{"kind": "command", "command": "alpha"}]},
+				"provider": {"launch": {"kind": "packaged", "path": "provider"}, "arguments": [], "executesProjectCode": false, "mayUseNetwork": false},
+				"model": {"source": "provider"},
+				"modelSharing": {}
+			},
+			{
+				"id": "private",
+				"displayName": "Private",
+				"detection": {"markers": ["private.marker"]},
+				"invocation": {"executables": [{"kind": "command", "command": "private"}]},
+				"provider": {"launch": {"kind": "packaged", "path": "provider"}, "arguments": [], "executesProjectCode": false, "mayUseNetwork": false},
+				"model": {"source": "provider"}
+			}
+		]
+	}`)
+	unsortedConsumer := []byte(`{
+		"schemaVersion": 0,
+		"id": "dev.lithe.test.unsorted-consumer",
+		"displayName": "Unsorted Consumer",
+		"version": "1.0.0",
+		"pluginAPIVersion": 0,
+		"requires": {"buildProviders": 0, "buildSystems": 0, "buildModelInputs": 0},
+		"vendor": {"id": "dev.lithe.test", "displayName": "Test", "signatureRequirement": "publisherPackage"},
+		"permissions": ["languageServer.launch", "process.build"],
+		"activationEvents": ["onBuildSystem:consumer"],
+		"languages": [],
+		"buildSystems": [{
+			"id": "consumer",
+			"displayName": "Consumer",
+			"detection": {"markers": ["consumer.marker"]},
+			"invocation": {"executables": [{"kind": "command", "command": "consumer"}]},
+			"provider": {"launch": {"kind": "packaged", "path": "provider"}, "arguments": [], "executesProjectCode": false, "mayUseNetwork": false},
+			"model": {"source": "provider"},
+			"modelInputs": [
+				{"pluginID": "dev.lithe.test.z", "buildSystemID": "b"},
+				{"pluginID": "dev.lithe.test.a", "buildSystemID": "z"},
+				{"pluginID": "dev.lithe.test.a", "buildSystemID": "a"}
+			]
+		}]
+	}`)
+
+	entries := []pluginmanager.Entry{
+		writePlugin("dev.lithe.fixture.model-producer", "0.1.0", producerFixture),
+		writePlugin("dev.lithe.fixture.model-consumer", "0.1.0", consumerFixture),
+		writePlugin("dev.lithe.test.empty-sharing", "1.0.0", emptySharing),
+		writePlugin("dev.lithe.test.unsorted-consumer", "1.0.0", unsortedConsumer),
+	}
+	service := &Service{kernel: &fakeKernel{}}
+	plugins, err := service.BuildPlugins(context.Background(), entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]BuildPlugin, len(plugins))
+	for _, plugin := range plugins {
+		byID[plugin.PluginID] = plugin
+	}
+	if !byID["dev.lithe.fixture.model-producer"].Systems["source"].ModelSharing {
+		t.Fatal("model-producer source should set ModelSharing true")
+	}
+	wantFixtureInputs := []core.BuildModelInputSlot{{PluginID: "dev.lithe.fixture.model-producer", BuildSystemID: "source"}}
+	if got := byID["dev.lithe.fixture.model-consumer"].Systems["gradle"].ModelInputs; !slices.Equal(got, wantFixtureInputs) {
+		t.Fatalf("model-consumer ModelInputs = %+v, want %+v", got, wantFixtureInputs)
+	}
+	if !byID["dev.lithe.test.empty-sharing"].Systems["alpha"].ModelSharing {
+		t.Fatal("empty modelSharing object {} should opt into ModelSharing")
+	}
+	if byID["dev.lithe.test.empty-sharing"].Systems["private"].ModelSharing {
+		t.Fatal("omitted modelSharing should leave ModelSharing false")
+	}
+	wantSorted := []core.BuildModelInputSlot{
+		{PluginID: "dev.lithe.test.a", BuildSystemID: "a"},
+		{PluginID: "dev.lithe.test.a", BuildSystemID: "z"},
+		{PluginID: "dev.lithe.test.z", BuildSystemID: "b"},
+	}
+	if got := byID["dev.lithe.test.unsorted-consumer"].Systems["consumer"].ModelInputs; !slices.Equal(got, wantSorted) {
+		t.Fatalf("unsorted consumer ModelInputs = %+v, want %+v", got, wantSorted)
+	}
+}
+
+func TestDeclaredNativeConfigurationReportsDecodeError(t *testing.T) {
+	if configs, err := declaredNativeConfiguration(nil); configs != nil || err != nil {
+		t.Fatalf("empty manifest = (%v, %v), want (nil, nil)", configs, err)
+	}
+	for _, tc := range []struct {
+		name     string
+		manifest json.RawMessage
+		wantErr  func(error) bool
+	}{
+		{
+			name:     "malformed JSON",
+			manifest: json.RawMessage(`{`),
+			wantErr: func(err error) bool {
+				var target *json.SyntaxError
+				return errors.As(err, &target)
+			},
+		},
+		{
+			name:     "invalid configuration field type",
+			manifest: json.RawMessage(`{"buildSystems":[{"id":"fixture","configuration":"bad"}]}`),
+			wantErr: func(err error) bool {
+				var target *json.UnmarshalTypeError
+				return errors.As(err, &target)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot := InstalledSnapshot{
+				manifests: []installedManifest{{
+					entry:    pluginmanager.Entry{Installed: pluginpkg.Installed{ID: "dev.lithe.test.bad-config", Version: "1.0.0"}, Enabled: true},
+					manifest: tc.manifest,
+				}},
+				catalog: core.InstalledContributions{
+					Plugins: []core.PluginContributions{{
+						BuildSystems: []core.ContributedBuildSystem{{ID: "fixture", Provider: true}},
+					}},
+				},
+			}
+			plugins, err := snapshot.BuildPlugins()
+			if !tc.wantErr(err) {
+				t.Fatalf("BuildPlugins() error = %v, want matching JSON decode error", err)
+			}
+			if len(plugins) != 1 || plugins[0].Systems["fixture"].NativeConfiguration {
+				t.Fatalf("plugins = %+v, want fixture preserved with NativeConfiguration false", plugins)
+			}
+		})
 	}
 }

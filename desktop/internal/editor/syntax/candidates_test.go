@@ -3,12 +3,10 @@ package syntax
 import (
 	"context"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func candidateHighlighter(t *testing.T, source string) *Highlighter {
@@ -27,7 +25,7 @@ func TestCandidatesTimeoutPreservesEarlierSegments(t *testing.T) {
 	next := h.text.Insert(at, []byte(" "))
 	h.Edit(next, at, at, at+1)
 	// The worker receives a stopped tokenizer result without depending on clock resolution.
-	h.worker.tz = stoppedLineTokenizer{h.worker.tz}
+	h.worker.src = stoppedLineTokenizer{h.worker.src}
 	drain(t, h)
 	got, err := h.Candidates(t.Context(), next)
 	if err != nil {
@@ -39,12 +37,12 @@ func TestCandidatesTimeoutPreservesEarlierSegments(t *testing.T) {
 }
 
 type stoppedLineTokenizer struct {
-	lineTokenSource
+	lineSource
 }
 
-func (s stoppedLineTokenizer) TokenizeLine(dst []textmate.Token, line []byte, prev *textmate.StateStack, _ time.Duration) ([]textmate.Token, *textmate.StateStack, bool) {
-	tokens, end, _ := s.lineTokenSource.TokenizeLine(dst, line, prev, 0)
-	return tokens, end, true
+func (s stoppedLineTokenizer) tokenizeLine(t *lineTokenizer, text rope.Rope, line int, state lexState, long bool) (lexState, bool) {
+	end, _ := s.lineSource.tokenizeLine(t, text, line, state, long)
+	return end, true
 }
 
 func TestCandidatesFollowCheckpointInsertionAndRemoval(t *testing.T) {

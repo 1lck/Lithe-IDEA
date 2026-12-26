@@ -197,6 +197,7 @@ func (a *App) applyLoadedBranchOrganization(p *project, root string, loaded bran
 				a.branchOrg = map[string]branchOrgPrefs{}
 			}
 			a.branchOrg[orgKey] = merged
+			a.logView.invalidateRefRows()
 		}
 	}
 	if curGen.fav != plan.seenFavGen {
@@ -303,6 +304,7 @@ func (a *App) storeBranchOrg(orgKey string, org branchOrgPrefs, favChanged, grou
 		a.branchOrgGen = map[string]branchOrgGen{}
 	}
 	a.branchOrg[orgKey] = org
+	a.logView.invalidateRefRows()
 	gen := a.branchOrgGen[orgKey]
 	if favChanged {
 		gen.fav++
@@ -365,12 +367,16 @@ func (a *App) reprojectBranchOrganization(p *project, root string) {
 	kernel := a.kernel
 	a.background(p, gitTimeout, func(ctx context.Context) func(*App) {
 		var branchSections, logSections, nestedSections [3]logSection
+		var logIndex *logRefIndex
 		var err error
 		if hasBranch {
 			branchSections, _, err = buildReferenceSections(ctx, kernel, branchRefs, favs)
 		}
 		if err == nil && hasLog {
 			logSections, _, err = buildReferenceSections(ctx, kernel, logRefs, favs)
+			if err == nil {
+				logIndex = indexLogReferences(logRefs, &logSections)
+			}
 		}
 		if err == nil && nestedID != "" {
 			nestedSections, _, err = buildReferenceSections(ctx, kernel, nestedRefs, favs)
@@ -387,12 +393,13 @@ func (a *App) reprojectBranchOrganization(p *project, root string) {
 				a.branch.sections = branchSections
 			}
 			if hasLog && p.log.started && !p.log.loading && p.log.err == nil && p.log.gen == logGen && branchOrgRepoKey(p, p.logRepositoryRoot()) == orgKey {
-				p.log.sections = logSections
+				p.log.sections, p.log.refIndex = logSections, logIndex
 			}
 			if nestedID != "" && p.nested.refGen == nestedRefGen {
 				if nr, ok := p.nested.references[nestedID]; ok && nr.err == nil {
 					nr.sections = nestedSections
 					p.nested.references[nestedID] = nr
+					a.logView.invalidateRefRows()
 				}
 			}
 		}
@@ -732,22 +739,31 @@ func collectFlatSectionRefs(s *logSection) []core.GitReference {
 		return s.refs
 	}
 	out := make([]core.GitReference, 0, len(s.refs))
+	visitSectionRefs(s, func(r *core.GitReference) { out = append(out, *r) })
+	return out
+}
+
+// Keep Core's tree order without copying all references before filtering.
+func visitSectionRefs(s *logSection, visit func(*core.GitReference)) {
+	if len(s.nodes) == 0 {
+		for i := range s.refs {
+			visit(&s.refs[i])
+		}
+		return
+	}
 	var walk func([]core.ReferenceTreeNode)
 	walk = func(nodes []core.ReferenceTreeNode) {
 		for i := range nodes {
-			node := &nodes[i]
-			if node.Reference != nil {
-				if idx := *node.Reference; idx >= 0 && idx < len(s.refs) {
-					out = append(out, s.refs[idx])
-				}
+			n := &nodes[i]
+			if idx := n.Reference; idx != nil && *idx >= 0 && *idx < len(s.refs) {
+				visit(&s.refs[*idx])
 			}
-			if len(node.Children) > 0 {
-				walk(node.Children)
+			if len(n.Children) != 0 {
+				walk(n.Children)
 			}
 		}
 	}
 	walk(s.nodes)
-	return out
 }
 
 func filterFavoriteReferences(refs []core.GitReference, favorites map[string]bool) []core.GitReference {
@@ -778,19 +794,4 @@ func nodeHasFavorite(s *logSection, node *core.ReferenceTreeNode, favorites map[
 		}
 	}
 	return false
-}
-
-func favoriteReferencesOf(sections *[3]logSection, favorites map[string]bool) []core.GitReference {
-	if len(favorites) == 0 {
-		return nil
-	}
-	var out []core.GitReference
-	for i := range sections {
-		for _, r := range collectFlatSectionRefs(&sections[i]) {
-			if favorites[r.FullName] {
-				out = append(out, r)
-			}
-		}
-	}
-	return out
 }

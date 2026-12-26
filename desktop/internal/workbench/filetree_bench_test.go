@@ -44,6 +44,8 @@ func BenchmarkProjectTreeFirstExpand500(b *testing.B) {
 			return false
 		})
 		b.StopTimer()
+		// The project remembers an expanded folder and would open the next time with it.
+		h.sendClick(point)
 		h.app.closeProject()
 		h.settle()
 	}

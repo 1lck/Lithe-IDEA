@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { verifyCIGate } from "./verify-ci-gate.mjs";
 
-const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "macos", "windows"];
+const lanes = ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf", "macos", "windows"];
 const passed = () => Object.fromEntries(lanes.map((lane) => [lane, { result: "success" }]));
 
 test("ready PRs and main pushes require every lane to pass", { timeout: 1000 }, () => {
@@ -43,7 +43,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
     delete broken[lane];
     assert.throws(() => verifyCIGate(broken, true, false), /missing/);
   }
-  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server"]) {
+  for (const lane of ["prepare", "pins", "linux", "linux-test", "remote-server", "dependency-perf"]) {
     const broken = structuredClone(needs);
     broken[lane].result = "skipped";
     assert.throws(() => verifyCIGate(broken, true, false), new RegExp(lane));
@@ -52,7 +52,7 @@ test("drafts defer only native lanes and still require all Linux lanes", { timeo
 
 test("release-only commits skip heavy platform lanes but still require prepare, pins and linux", { timeout: 1000 }, () => {
   const needs = passed();
-  for (const lane of ["linux-test", "remote-server", "macos", "windows"]) {
+  for (const lane of ["linux-test", "remote-server", "dependency-perf", "macos", "windows"]) {
     needs[lane].result = "skipped";
   }
   assert.doesNotThrow(() => verifyCIGate(needs, false, true));
@@ -74,6 +74,64 @@ test("the gate job depends on exactly the lanes it requires", { timeout: 1000 },
   const needs = /\n    needs: \[([^\]]*)\]\n/.exec(gate);
   assert.ok(needs, "the gate job lists its dependencies on one line");
   assert.deepEqual(needs[1].split(",").map((lane) => lane.trim()), lanes);
+});
+
+test("heavy lanes fail fast on cheap checks and macOS/Windows avoid a second workbench vivahead build", { timeout: 1000 }, () => {
+  const workflow = readFileSync(new URL("../../../.github/workflows/desktop-ci.yml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const jobBlock = (name) => workflow.split(`\n  ${name}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
+  const jobNeeds = (name) => {
+    const match = /^    needs: \[([^\]]+)\]/m.exec(jobBlock(name));
+    return match ? match[1].split(",").map((item) => item.trim()) : [];
+  };
+
+  assert.deepEqual(jobNeeds("linux-test"), ["prepare", "pins", "linux"]);
+  assert.deepEqual(jobNeeds("remote-server"), ["prepare", "pins", "linux"]);
+  assert.deepEqual(jobNeeds("dependency-perf"), ["prepare", "linux-test"]);
+  assert.deepEqual(jobNeeds("wait-for-release"), ["prepare", "linux-test"]);
+  assert.deepEqual(jobNeeds("macos"), ["prepare", "linux-test", "wait-for-release"]);
+  assert.deepEqual(jobNeeds("windows"), ["prepare", "linux-test", "wait-for-release"]);
+
+  // Local checks are targeted. A platform job with only wrapper tests or screenshots
+  // must not count as full desktop coverage.
+  for (const lane of ["linux-test", "macos", "windows"]) {
+    const steps = jobBlock(lane).split(/^      - /m).slice(1);
+    const check = steps.find((step) => /^ +(?:run: )?(?:\/usr\/bin\/time -l )?\.\/scripts\/desktop\/check\.sh *$/m.test(step));
+    assert.ok(check, `${lane} must run the shared desktop check`);
+    assert.doesNotMatch(check, /^(?: {8})?(?:if|continue-on-error):/m, `${lane} must require the full check`);
+  }
+
+  // Pure software-rendered workbench visual captures run once on Linux's pre-compiled visual binary
+  // so macOS and Windows never pay for a second workbench compilation under vivahead.
+  const linuxTest = jobBlock("linux-test");
+  assert.match(linuxTest, /id: check/);
+  assert.match(linuxTest, /id: cjk-fonts/);
+  assert.match(linuxTest, /id: visual-bins/);
+  assert.ok(
+    linuxTest.indexOf("id: check") < linuxTest.indexOf("id: cjk-fonts")
+      && linuxTest.indexOf("id: cjk-fonts") < linuxTest.indexOf("id: visual-bins"),
+    "linux-test must run Vet and test before installing CJK fonts and building headless visual binaries",
+  );
+  assert.match(
+    linuxTest,
+    /id: visual-bins\n\s+if: \$\{\{ !cancelled\(\) && steps\.core-cache\.outcome == 'success' && steps\.cjk-fonts\.outcome == 'success' && \(steps\.check\.outcome == 'success' \|\| github\.event_name == 'pull_request'\) \}\}/,
+  );
+  assert.match(linuxTest, /test -c -tags 'vivahead lithevisual'/);
+  assert.match(linuxTest, /TestVisualDiagnosticUnderline\|TestVisualUpdateDialog/);
+  assert.match(linuxTest, /go tool test2json -t -p github\.com\/1lck\/Lithe-IDEA\/desktop\/internal\/workbench[\s\S]*-test\.paniconexit0 -test\.v=test2json/);
+  // Every direct invocation of a pre-compiled visual test binary must keep -test.paniconexit0.
+  const visualBinaryCalls = linuxTest.match(/(?<!-o )"\$RUNNER_TEMP\/lithe-visual-tests\/(?:workbench|settingswindow)\.test"[^\n]*/g) ?? [];
+  assert.equal(visualBinaryCalls.length, 12, `expected 12 direct visual binary calls, got ${visualBinaryCalls.length}`);
+  for (const call of visualBinaryCalls) {
+    assert.match(call, /-test\.paniconexit0/, `missing -test.paniconexit0 in ${call}`);
+  }
+  const macosJob = jobBlock("macos");
+  assert.match(macosJob, /GOMEMLIMIT: 3600MiB/);
+  assert.match(macosJob, /internal\/workbench=-dwarf=false -N -l -c=1/);
+  for (const nativeJob of ["macos", "windows"]) {
+    const block = jobBlock(nativeJob);
+    assert.doesNotMatch(block, /vivahead lithevisual.*internal\/workbench/, `${nativeJob} must not recompile internal/workbench under vivahead`);
+    assert.match(block, /TestVisualNativeSettingsForm\|TestVisualUpdatesPage/);
+  }
 });
 
 const script = fileURLToPath(new URL("./verify-ci-gate.mjs", import.meta.url));

@@ -20,6 +20,7 @@ var searchID = gfx.Item(1)
 // controls were given; what the user did is applied where the control is declared.
 func (w *window) view() {
 	w.checkRestoredPluginPage()
+	w.checkTerminalPageAvailability()
 	defer w.notePage()
 	// The language list and the help open over the page, on a layer of their own.
 	ui.PopupLayer(1)
@@ -41,6 +42,7 @@ func (w *window) view() {
 	w.toolDownloadModal()
 	w.declareWork()
 	w.endRegion()
+	w.endTerminalSettings()
 }
 
 // keys gives Escape its meaning of Cancel, or of emptying the search while the search has
@@ -151,11 +153,30 @@ func (w *window) chooseRow(r row) {
 		if ownsPage(r.page) {
 			w.sess.open[r.page] = true
 		}
+		if searching {
+			w.openSearchTab(r.page)
+		}
 		w.selectSettingsPage(r.page, r.dynamic)
 	}
 	if searching {
 		w.revealPage(r)
 		w.clearSearch()
+	}
+}
+
+// openSearchTab chooses the tab of page the search's words name by their keywords, so the
+// cards the search found are the ones the page opens on. A search for the page itself leaves
+// the tab the page was left on.
+func (w *window) openSearchTab(page pageID) {
+	tab, ok := searchTab(w.marketLanguage(), page, w.query)
+	if !ok {
+		return
+	}
+	switch page {
+	case pageGeneral:
+		w.generalTab = tab
+	case pageEditor:
+		w.editorTab = tab
 	}
 }
 
@@ -371,7 +392,11 @@ func (w *window) content() {
 			w.marketplacePage()
 			return
 		}
-		w.breadcrumb()
+		// The General and Editor pages head their content with their own title and tabs;
+		// every other page keeps the breadcrumb.
+		if !w.tabbedPage(w.sess.page) {
+			w.breadcrumb()
+		}
 		if kind := w.shownKind(); kind != "" {
 			ui.Part("kind")
 			w.buildKindPage(kind)
@@ -408,7 +433,7 @@ func (w *window) content() {
 			w.trustedLocationsPage()
 		case w.sess.page == pageRemoteWorkspace && w.toolchains.prefs.available():
 			w.remoteWorkspacePage()
-		case w.sess.page == pageTerminal && w.ctrl.opts.TerminalShells != nil:
+		case w.sess.page == pageTerminal && w.ctrl.opts.OpenTerminalSettings != nil:
 			w.terminalPage()
 		case w.sess.page == pageSearch:
 			w.searchPage()
@@ -419,8 +444,6 @@ func (w *window) content() {
 			w.versionControlPage()
 		case w.sess.page == pageGit:
 			w.gitPage()
-		case w.sess.page == pageGitHub:
-			w.gitHubPage()
 		case w.sess.page == pageNetwork && w.ctrl.opts.SetNetwork != nil:
 			w.networkPage()
 		case w.sess.page == pageKeymap:
@@ -429,14 +452,19 @@ func (w *window) content() {
 			w.processTerminationPage()
 		case w.sess.page == pageIDEAPI && w.ctrl.opts.IDEAPI != nil:
 			w.ideAPIPage()
-		case w.sess.page == pageAgents && w.ctrl.opts.Agents != nil:
-			w.agentsPage()
 		case w.sess.page == pageAbout:
 			w.aboutPage()
 		default:
 			w.unavailablePage()
 		}
 	})
+}
+
+// tabbedPage says whether page heads its content with its own title and tabs instead of the
+// breadcrumb: the General and Editor pages group their cards under tabs. A plugin's page
+// under the page it is contributed to keeps the breadcrumb, which names the page it belongs to.
+func (w *window) tabbedPage(page pageID) bool {
+	return (page == pageGeneral || page == pageEditor) && w.dynamicPage == ""
 }
 
 // breadcrumb is the prototype's .crumb: where the open page is, its group first and the page
@@ -522,7 +550,46 @@ func (w *window) unavailablePage() {
 // top each time the page is opened.
 func (w *window) pageScroll(page pageID, body func()) {
 	ui.KeyInt(int(page))
+	w.scrolled(body)
+}
+
+// tabScroll is the scroll area of one tab of a page that groups its cards under tabs. It is
+// named by the page and the tab, so choosing another tab starts it at its top instead of
+// keeping the place of the tab left.
+func (w *window) tabScroll(page pageID, tab int, body func()) {
+	ui.KeyInt(int(page)*tabScrollStride + tab)
+	w.scrolled(body)
+}
+
+// scrolled declares the scroll area the pages share: the margin of their cards and their
+// scrollbars.
+func (w *window) scrolled(body func()) {
 	ui.Scroll().Scrollbars().Grow(1).Shrink(1).MinHeight(0).PadSides(20, contentPad, 36, contentPad).Gap(cardGap).Children(body)
+}
+
+// pageHeader is the head of a page that groups its cards under tabs: the page's title in the
+// weight of a heading, over the row of its tabs. The General and Editor pages head their
+// content with it instead of the breadcrumb. open is the tab the page shows, which the bar
+// writes when another is pressed.
+func (w *window) pageHeader(page pageID, tabs []segment, open *string) {
+	b := &w.bp
+	ui.Column().FillWidth().Shrink(0).PadSides(pageTitlePadTop, contentPad, 0, contentPad).Children(func() {
+		ui.Text(titleOf(&w.text.Settings, page)).FontSize(pageTitleFont).Weight(gfx.WeightSemibold).Color(b.text).Shrink(1).Ellipsis()
+		ui.Row().Height(pageTitleGap).Shrink(0)
+		ui.Part("page-tabs")
+		w.tabsBar(tabs, open)
+	})
+}
+
+// tabOrder is the place of tab in values, 0 when it is not one of them: a page shows its
+// first tab then, which is the tab it opens on.
+func tabOrder(values []string, tab string) int {
+	for index, value := range values {
+		if value == tab {
+			return index
+		}
+	}
+	return 0
 }
 
 // card puts the section label outside its bounded settings rows, as in the native client.
@@ -591,165 +658,235 @@ func (w *window) radio(value *string, option, label string, disabled bool) bool 
 		})
 		ui.Text(label).FontSize(12).Color(words).Ellipsis()
 	}
+	target := value
+	var shown string
 	if disabled {
-		// A disabled option is still a radio button for assistive technology, which says
-		// it cannot be used.
-		inert := ui.Row().FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4).Opacity(0.45).
-			HitWith(ui.ID(), label, gfx.HitOptions{Role: gfx.RoleRadio, Value: label, Checked: chosen, Selected: chosen, Disabled: true})
-		inert.Children(body)
-		return false
+		// Viva's RadioBase binds its click handler before Disabled runs, so bind a local
+		// copy while disabled to prevent mutating *value on a transition frame.
+		shown = *value
+		target = &shown
 	}
-	choice := ui.RadioBase(value, option, label).FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4)
+	choice := ui.RadioBase(target, option, label).FillWidth().Height(radioHeight).Gap(8).Items(ui.Center).Justify(ui.Start).Radius(4)
+	if disabled {
+		choice = choice.Disabled(true).Opacity(0.45)
+	}
 	choice.Children(body)
-	return choice.Changed()
+	return !disabled && choice.Changed()
 }
 
-// generalPage is the general page: the cards that edit the look, the language and how
-// projects open and save. The version is on the About page.
+// The tabs of the General page, in the order they are shown. The first is the empty value,
+// which is the tab the page opens on.
+const (
+	generalTabAppearance   = ""
+	generalTabWorkbench    = "workbench"
+	generalTabMarkdown     = "markdown"
+	generalTabLocalHistory = "localHistory"
+	generalTabCLI          = "cliAndFiles"
+)
+
+// generalTabValues are the values of the General page's tabs, in the order they are shown.
+var generalTabValues = [...]string{generalTabAppearance, generalTabWorkbench, generalTabMarkdown, generalTabLocalHistory, generalTabCLI}
+
+// generalTabs are the General page's tabs as its tab bar declares them.
+func (w *window) generalTabs(language i18n.Language) []segment {
+	return []segment{
+		{value: generalTabAppearance, label: i18n.Shared(language, "desktop.settings.tabs.appearanceTheme")},
+		{value: generalTabWorkbench, label: i18n.Shared(language, "desktop.settings.tabs.workbench")},
+		{value: generalTabMarkdown, label: i18n.Shared(language, "desktop.settings.tabs.markdown")},
+		{value: generalTabLocalHistory, label: i18n.Shared(language, "desktop.settings.tabs.localHistory")},
+		{value: generalTabCLI, label: i18n.Shared(language, "desktop.settings.tabs.cliAndFiles")},
+	}
+}
+
+// generalPage is the general page: the cards that edit the look, the language, the workbench,
+// Markdown rendering, local history, the CLI and how projects open and save, grouped under
+// the tabs that head the page. The version is on the About page.
 func (w *window) generalPage() {
-	p := &w.pal
-	settings := &w.text.Settings
-	w.themePick = w.sess.values.Theme
+	language := w.marketLanguage()
 	w.languagePick = languageCode(languageIndex(w.sess.values.Language))
-	w.pageScroll(pageGeneral, func() {
-		w.cliCard()
-		w.associationsCard()
-		w.card(settings.Appearance, settings.AppearanceHelp, func() {
-			choice := func() {
-				ui.Choice(&w.themePick, themeValues[:], w.themeLabel).Width(420).Shrink(1).MinWidth(0)
+	w.generalTab = generalTabValues[tabOrder(generalTabValues[:], w.generalTab)]
+	tab := w.generalTab
+	w.pageHeader(pageGeneral, w.generalTabs(language), &w.generalTab)
+	if w.generalTab != generalTabAppearance {
+		w.leaveThemeCards()
+	}
+	w.tabScroll(pageGeneral, tabOrder(generalTabValues[:], tab), func() {
+		switch tab {
+		case generalTabAppearance:
+			w.languageCard()
+			w.appearanceCard()
+			w.themeCardsSection()
+		case generalTabWorkbench:
+			w.workbenchCard()
+			w.autoSaveCard()
+		case generalTabMarkdown:
+			w.markdownPreviewCard()
+			w.markdownEditingCard()
+		case generalTabLocalHistory:
+			if w.ctrl.opts.SetLocalHistory != nil {
+				w.localHistoryCard()
 			}
-			narrow := w.extent-2*contentPad-2*cardPad < 460
-			if narrow {
-				ui.Column().FillWidth().Gap(8).Children(func() {
-					ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text)
-					choice()
-				})
-			} else {
-				ui.Row().FillWidth().Height(28).Gap(12).Items(ui.Center).Children(func() {
-					ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-						ui.Text(settings.AppearanceMode).FontSize(12).Color(p.text).Ellipsis()
-					})
-					choice()
-				})
-			}
-			w.workbenchBackgroundRows(narrow)
-		})
-		w.card(settings.Language, "", func() {
-			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
-				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
-					ui.Text(settings.Language).FontSize(12).Color(p.text)
-					w.infoButton(settings.LanguageHelp)
-				})
-				ui.Select(&w.languagePick, w.languageCodes, w.languageLabel).Width(selectWidth).Label(settings.Language)
-			})
-		})
-		w.card(settings.Workbench, settings.LayoutHint, func() {
-			language := w.marketLanguage()
-			colors := !w.sess.values.HideProjectColors
-			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
-				ui.Part("project-colors")
-				if ui.Switch(&colors, i18n.Shared(language, "desktop.settings.projectColors")).Changed() {
-					w.sess.values.HideProjectColors = !colors
-					if w.ctrl.opts.SetHideProjectColors != nil {
-						w.ctrl.opts.SetHideProjectColors(!colors)
-					}
-				}
-				w.infoButton(i18n.Shared(language, "desktop.settings.projectColorsHelp"))
-			})
-			w.treeNameLimitRow()
-			w.treeNameDurationRow()
-			ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
-				label := i18n.Shared(language, "desktop.settings.projectOpen")
-				ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
-					ui.Text(label).FontSize(12).Color(p.text).Ellipsis()
-				})
-				// The control writes into the window's own copy, like the language choice.
-				w.projectOpenPick = w.sess.values.ProjectOpenDestination
-				ui.Part("project-open")
-				ui.Select(&w.projectOpenPick, projectOpenDestinations, func(value string) string {
-					return projectOpenLabel(language, value)
-				}).Width(selectWidth).Label(label)
-				if destination := w.projectOpenPick; destination != w.sess.values.ProjectOpenDestination {
-					w.sess.values.ProjectOpenDestination = destination
-					if w.ctrl.opts.SetProjectOpenDestination != nil {
-						w.ctrl.opts.SetProjectOpenDestination(destination)
-					}
-				}
-			})
-			ui.Row().FillWidth().Items(ui.Center).Children(func() {
-				// Pressing the button is its own confirmation, so it acts at once.
-				if ui.Button(settings.ResetLayout).Outline().Clicked() && w.ctrl.opts.ResetLayout != nil {
-					w.ctrl.opts.ResetLayout()
-				}
-			})
-		})
-		w.autoSaveCard()
-		w.markdownPreviewCard()
-		if w.ctrl.opts.SetLocalHistory != nil {
-			w.localHistoryCard()
+		case generalTabCLI:
+			w.cliCard()
+			w.associationsCard()
 		}
 	})
 	// A control wrote into a copy of the value: only what changed is told to the owner.
-	if w.themePick != w.sess.values.Theme {
-		w.setTheme(w.themePick, false)
-	}
 	if w.languagePick != languageCode(languageIndex(w.sess.values.Language)) {
 		w.setLanguage(w.languagePick, false)
 	}
 }
 
-// themeLabel and languageLabel are the words of a theme value and of a language code.
-func (w *window) themeLabel(value string) string {
-	return w.themeLabels[themeIndex(value)]
+// languageCard declares the language list of the General page. The control writes into the
+// window's own copy of the code; the page hands a change to the owner once the cards are
+// declared.
+func (w *window) languageCard() {
+	p := &w.pal
+	settings := &w.text.Settings
+	w.card(settings.Language, "", func() {
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+			ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Gap(6).Children(func() {
+				ui.Text(settings.Language).FontSize(12).Color(p.text)
+				w.infoButton(settings.LanguageHelp)
+			})
+			ui.Select(&w.languagePick, w.languageCodes, w.languageLabel).Width(selectWidth).Label(settings.Language)
+		})
+	})
 }
 
+// workbenchCard declares the workbench card of the General page: the tool window stripes, the
+// project colors, the length of a project tree's names and how long a short name stays, where a
+// project opens, and the button that puts the layout back as it was.
+func (w *window) workbenchCard() {
+	p := &w.pal
+	settings := &w.text.Settings
+	language := w.marketLanguage()
+	w.card(settings.Workbench, settings.LayoutHint, func() {
+		showStripes := !w.sess.values.HideToolStripes
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("tool-stripes")
+			if ui.Switch(&showStripes, i18n.Shared(language, "desktop.settings.toolStripes")).Changed() {
+				w.setHideToolStripes(!showStripes, false)
+			}
+			w.infoButton(i18n.Shared(language, "desktop.settings.toolStripesHelp"))
+		})
+		colors := !w.sess.values.HideProjectColors
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("project-colors")
+			if ui.Switch(&colors, i18n.Shared(language, "desktop.settings.projectColors")).Changed() {
+				w.sess.values.HideProjectColors = !colors
+				if w.ctrl.opts.SetHideProjectColors != nil {
+					w.ctrl.opts.SetHideProjectColors(!colors)
+				}
+			}
+			w.infoButton(i18n.Shared(language, "desktop.settings.projectColorsHelp"))
+		})
+		w.treeNameLimitRow()
+		w.treeNameDurationRow()
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(12).Children(func() {
+			label := i18n.Shared(language, "desktop.settings.projectOpen")
+			ui.Row().WidthPercent(34).Shrink(1).MinWidth(0).Items(ui.Center).Children(func() {
+				ui.Text(label).FontSize(12).Color(p.text).Ellipsis()
+			})
+			// The control writes into the window's own copy, like the language choice.
+			w.projectOpenPick = w.sess.values.ProjectOpenDestination
+			ui.Part("project-open")
+			ui.Select(&w.projectOpenPick, projectOpenDestinations, func(value string) string {
+				return projectOpenLabel(language, value)
+			}).Width(selectWidth).Label(label)
+			if destination := w.projectOpenPick; destination != w.sess.values.ProjectOpenDestination {
+				w.sess.values.ProjectOpenDestination = destination
+				if w.ctrl.opts.SetProjectOpenDestination != nil {
+					w.ctrl.opts.SetProjectOpenDestination(destination)
+				}
+			}
+		})
+		ui.Row().FillWidth().Items(ui.Center).Children(func() {
+			// Pressing the button is its own confirmation, so it acts at once.
+			if ui.Button(settings.ResetLayout).Outline().Clicked() && w.ctrl.opts.ResetLayout != nil {
+				w.ctrl.opts.ResetLayout()
+			}
+		})
+	})
+}
+
+func (w *window) setCompactMode(compact bool) {
+	if w.sess.finished.Load() || w.sess.values.CompactMode == compact {
+		return
+	}
+	w.sess.values.CompactMode = compact
+	if set := w.ctrl.opts.SetCompactMode; set != nil {
+		set(compact)
+	}
+}
+
+// appearanceCard holds workbench density and background, independent of the theme.
+func (w *window) appearanceCard() {
+	settings := &w.text.Settings
+	narrow := w.extent-2*contentPad-2*cardPad < 460
+	w.card(settings.Appearance, settings.AppearanceHelp, func() {
+		compact := w.sess.values.CompactMode
+		language := w.marketLanguage()
+		ui.Row().FillWidth().Height(28).Items(ui.Center).Gap(6).Children(func() {
+			ui.Part("compact-mode")
+			if ui.Switch(&compact, i18n.Shared(language, "desktop.settings.compactMode")).Changed() {
+				w.setCompactMode(compact)
+			}
+			w.infoButton(i18n.Shared(language, "desktop.settings.compactModeHelp"))
+		})
+		w.workbenchBackgroundRows(narrow)
+	})
+}
+
+// languageLabel is the word of a language code.
 func (w *window) languageLabel(code string) string {
 	return w.languageLabels[languageIndex(code)]
 }
 
-// editorPage is the editor page. Its card says where an editor group's tabs go when they
-// do not all fit, as the IDE's setting does: one row that scrolls, one row whose tabs are
-// squeezed, or as many rows as they need. One shared selector presents the three layouts;
-// choosing several rows retains the user's last overflow setting.
+// The tabs of the Editor page, in the order they are shown. The first is the empty value,
+// which is the tab the page opens on.
+const (
+	editorTabDisplay = ""
+	editorTabCode    = "code"
+	editorTabTabs    = "tabs"
+)
+
+// editorTabValues are the values of the Editor page's tabs, in the order they are shown.
+var editorTabValues = [...]string{editorTabDisplay, editorTabCode, editorTabTabs}
+
+// editorTabs are the Editor page's tabs as its tab bar declares them.
+func (w *window) editorTabs(language i18n.Language) []segment {
+	return []segment{
+		{value: editorTabDisplay, label: i18n.Shared(language, "desktop.settings.tabs.display")},
+		{value: editorTabCode, label: i18n.Shared(language, "desktop.settings.tabs.code")},
+		{value: editorTabTabs, label: i18n.Shared(language, "desktop.settings.tabs.tabs")},
+	}
+}
+
+// editorPage is the editor page: how the editor draws its text, what it highlights and folds,
+// and how an editor group's tabs are laid out, grouped under the tabs that head the page.
 func (w *window) editorPage() {
-	settings := &w.text.Settings
 	values := &w.sess.values
 	w.tabRowsPick, w.tabOverflowPick = values.EditorTabRows, values.EditorTabOverflow
-	w.pageScroll(pageEditor, func() {
-		w.card(settings.EditorTabs, settings.EditorTabsHelp, func() {
-			type placement struct{ rows, overflow string }
-			pick := placement{w.tabRowsPick, w.tabOverflowPick}
-			options := []placement{{"", ""}, {"", TabOverflowSqueeze}, {TabRowsMultiple, w.tabOverflowPick}}
-			label := func(option placement) string {
-				if option.rows == TabRowsMultiple {
-					return settings.TabsMultipleRows
-				}
-				if option.overflow == TabOverflowSqueeze {
-					return settings.TabsSqueeze
-				}
-				return settings.TabsScroll
-			}
-			w.settingsRow(settings.TabsShowIn, "", func() {
-				ui.Part("tab-layout")
-				if ui.Select(&pick, options, label).Width(selectWidth).Label(settings.TabsShowIn).Changed() {
-					w.tabRowsPick, w.tabOverflowPick = pick.rows, pick.overflow
-				}
-			})
-		})
-		w.editorPresentationCard()
-		ui.Part("rainbow-settings")
-		w.editorRainbowCard()
-		w.tabLimitCard()
-		semantic := !values.DisableSemanticHighlight
-		w.card(settings.EditorSemantic, settings.EditorSemanticHelp, func() {
-			ui.Part("semantic")
-			if ui.Switch(&semantic, settings.SemanticHighlight).Changed() {
-				w.setDisableSemanticHighlight(!semantic, false)
-			}
-		})
-		w.vimCard()
-		ui.Part("folding-settings")
-		w.editorFoldingCard()
+	w.editorTab = editorTabValues[tabOrder(editorTabValues[:], w.editorTab)]
+	tab := w.editorTab
+	w.pageHeader(pageEditor, w.editorTabs(w.marketLanguage()), &w.editorTab)
+	w.tabScroll(pageEditor, tabOrder(editorTabValues[:], tab), func() {
+		switch tab {
+		case editorTabDisplay:
+			w.syntaxThemeCard()
+			w.editorPresentationCard()
+			ui.Part("rainbow-settings")
+			w.editorRainbowCard()
+		case editorTabCode:
+			w.semanticHighlightCard()
+			w.vimCard()
+			ui.Part("folding-settings")
+			w.editorFoldingCard()
+		case editorTabTabs:
+			w.editorTabsCard()
+			w.tabLimitCard()
+		}
 	})
 	if w.tabRowsPick != values.EditorTabRows {
 		w.setTabRows(w.tabRowsPick, false)
@@ -757,6 +894,47 @@ func (w *window) editorPage() {
 	if w.tabOverflowPick != values.EditorTabOverflow {
 		w.setTabOverflow(w.tabOverflowPick, false)
 	}
+}
+
+// editorTabsCard declares the card that says where an editor group's tabs go when they do not
+// all fit, as the IDE's setting does: one row that scrolls, one row whose tabs are squeezed, or
+// as many rows as they need. One shared selector presents the three layouts; choosing several
+// rows retains the user's last overflow setting.
+func (w *window) editorTabsCard() {
+	settings := &w.text.Settings
+	w.card(settings.EditorTabs, settings.EditorTabsHelp, func() {
+		type placement struct{ rows, overflow string }
+		pick := placement{w.tabRowsPick, w.tabOverflowPick}
+		options := []placement{{"", ""}, {"", TabOverflowSqueeze}, {TabRowsMultiple, w.tabOverflowPick}}
+		label := func(option placement) string {
+			if option.rows == TabRowsMultiple {
+				return settings.TabsMultipleRows
+			}
+			if option.overflow == TabOverflowSqueeze {
+				return settings.TabsSqueeze
+			}
+			return settings.TabsScroll
+		}
+		w.settingsRow(settings.TabsShowIn, "", func() {
+			ui.Part("tab-layout")
+			if ui.Select(&pick, options, label).Width(selectWidth).Label(settings.TabsShowIn).Changed() {
+				w.tabRowsPick, w.tabOverflowPick = pick.rows, pick.overflow
+			}
+		})
+	})
+}
+
+// semanticHighlightCard declares the switch that turns semantic highlighting off, whose colors
+// the editor takes from the language server of the file.
+func (w *window) semanticHighlightCard() {
+	settings := &w.text.Settings
+	semantic := !w.sess.values.DisableSemanticHighlight
+	w.card(settings.EditorSemantic, settings.EditorSemanticHelp, func() {
+		ui.Part("semantic")
+		if ui.Switch(&semantic, settings.SemanticHighlight).Changed() {
+			w.setDisableSemanticHighlight(!semantic, false)
+		}
+	})
 }
 
 // footer is the bar along the bottom, after docs/design/build-execution-settings.html:
@@ -773,6 +951,10 @@ func (w *window) footer() {
 			// system default. Forward it so the owner's real setting is cleared.
 			w.setLanguage("", true)
 			w.setTheme("", true)
+			w.cancelThemePreview()
+			if p := w.themeEditor.current; p != nil && w.ctrl.opts.EditTheme != nil {
+				w.sendThemeEdit(core.ThemeCommand{Operation: "resetSelection"}, p)
+			}
 			w.setTreeNameLimit(defaultTreeNameLimit)
 			w.setTreeNameDurationMS(defaultTreeNameDurationMS)
 			w.setTabRows("", true)
@@ -781,23 +963,41 @@ func (w *window) footer() {
 			w.setDisableSemanticHighlight(false, true)
 			w.setDisableAutoCompletion(false)
 			w.setVimMode(false, true)
+			w.sess.values.HideMarkdownFloatingBar, w.sess.values.MarkdownToolbar = false, false
+			if w.ctrl.opts.SetMarkdownBars != nil {
+				w.ctrl.opts.SetMarkdownBars(false, false)
+			}
+			w.sess.values.MarkdownNativePreview = false
+			if w.ctrl.opts.SetMarkdownNativePreview != nil {
+				w.ctrl.opts.SetMarkdownNativePreview(false)
+			}
+			w.sess.values.DisableMarkdownRemoteImages = false
+			if w.ctrl.opts.SetDisableMarkdownRemoteImages != nil {
+				w.ctrl.opts.SetDisableMarkdownRemoteImages(false)
+			}
 			w.resetEditorPresentation()
 			w.setProcessTermination(ProcessTermination{}, true)
 			w.setConsoleEncoding("", true)
 			w.resetSteppingFilters()
 			w.setTerminalShell("", true)
 			w.setTerminalBehavior(TerminalBehavior{}, true)
-			w.setTerminalScrollback(DefaultScrollback, true)
-			w.setTerminalCursor(CursorShapeBlock, CursorThicknessNormal, true)
+			w.resetWorkbenchPreferences()
+			// A reset also discards an uncommitted draft inside the native view,
+			// even if the stored value was already the default.
+			w.closeTerminalSettings()
+			w.fontEdit = fontEditState{}
 			w.setFonts(fontprefs.Default(), true)
+			w.setInterfaceWeight(fontprefs.WeightRegular, true)
 			w.setHideGitGutter(false, true)
+			w.setCompactMode(false)
+			w.setHideToolStripes(false, true)
 			w.setInlineGitBlame(false, true)
 			w.setHideChangeLists(false, true)
 			w.setHideParentReferences(false, true)
 			w.setGitConsole(core.GitConsolePreferences{}, true)
-			w.setGitLogLimits(DefaultGitLogLimit, DefaultGitLogMergedLimit)
 			w.setAutoUpdateRejectedPush(false)
 			w.setGitAutoFetch(false, 0)
+			w.resetGitAutoFetchRepos()
 		}
 		ui.Part("message")
 		w.footerMessage(language, applying, count, targets)

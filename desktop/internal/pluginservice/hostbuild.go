@@ -68,10 +68,10 @@ func (s *Service) handleBuildGetOptions(ctx context.Context, params json.RawMess
 		var rejected *core.MarketplaceRejection
 		if errors.As(err, &rejected) {
 			switch rejected.Code {
-			case "plugin.build.unavailable":
+			case core.CodeBuildUnavailable:
 				return nil, failure("plugin.host.foreignContribution", "The calling plugin does not declare this build system.")
 			case "plugin.build.invalidRoot":
-				return nil, failure("plugin.host.invalidParams", "The root must be a workspace-relative path.")
+				return nil, failure(CodeInvalidParams, "The root must be a workspace-relative path.")
 			}
 		}
 		return nil, failure(pluginhost.CodeHostFailure, "Build preferences could not be resolved.")
@@ -104,11 +104,11 @@ func (s *Service) handleBuildWatchConfiguration(ctx context.Context, params json
 	paths := []string{filepath.Join(workspace.Path, buildprefs.TeamFile), s.preferences.Path(buildprefs.LocalFile)}
 	for _, file := range request.Files {
 		if len(file) > 4096 || !filepath.IsAbs(file) || filepath.Clean(file) != file || filepath.Dir(file) == file || strings.ContainsRune(file, 0) {
-			return nil, failure("plugin.host.invalidParams", "Each configuration file must be a normalized absolute file path.")
+			return nil, failure(CodeInvalidParams, "Each configuration file must be a normalized absolute file path.")
 		}
 		info, err := os.Stat(file)
 		if err == nil && !info.Mode().IsRegular() {
-			return nil, failure("plugin.host.invalidParams", "A configuration watch only accepts files.")
+			return nil, failure(CodeInvalidParams, "A configuration watch only accepts files.")
 		}
 		paths = append(paths, file)
 	}

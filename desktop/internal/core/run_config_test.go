@@ -255,3 +255,68 @@ func TestGeneratedRunTypeSnapshotResolvesAsDeclaredKind(t *testing.T) {
 		t.Fatalf("configuration = %+v key = %+v ok = %v", cfg, key, ok)
 	}
 }
+
+func TestProviderLaunchInputsDecodesActiveTools(t *testing.T) {
+	client := NewClient()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reference := RunProviderReference{
+		PluginID:      "dev.example.engine",
+		BuildSystemID: "engine",
+		Root:          "app",
+		Run:           "application",
+		ProjectID:     "app",
+		TargetID:      "main",
+		UserArguments: []string{},
+	}
+	runs, err := json.Marshal([]RunProviderRun{{ProjectPath: "app", Name: "Run Main", Reference: &reference}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.GenerateRunConfigurations(ctx, root, runs); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := client.ResolveRunConfigurations(ctx, root, nil)
+	if err != nil || len(resolved.Configurations) != 1 {
+		t.Fatalf("resolve = %+v, %v", resolved, err)
+	}
+	id := resolved.Configurations[0].ID
+	rawOptions, err := json.Marshal(ProviderRunOptionsSnapshot{
+		RuntimeArguments: []string{},
+		Options:          map[string]json.RawMessage{},
+		Tools: map[string]map[string]string{
+			"dev.example.runtime:sdk": {"home": "/fixture/run-sdk"},
+			"dev.example.runtime:cli": {"executable": "/fixture/run-cli/bin/cli"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, err := client.UpdateRunConfigurationOptions(ctx, RunOptionsEdit{
+		Root:               root,
+		Scope:              "local",
+		ConfigurationID:    id,
+		WorkingDirectory:   "app",
+		Arguments:          "",
+		Environment:        map[string]string{},
+		ProviderRunOptions: rawOptions,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRunConfigChanges(t, root, changes)
+	inputs, err := client.ProviderLaunchInputs(ctx, root, id, "app")
+	if err != nil {
+		t.Fatalf("ProviderLaunchInputs failed: %v", err)
+	}
+	if got := inputs.Tools["dev.example.runtime:sdk"]; got != (ToolchainFixed{Home: "/fixture/run-sdk"}) {
+		t.Fatalf("sdk tool = %+v, want /fixture/run-sdk", got)
+	}
+	if got := inputs.Tools["dev.example.runtime:cli"]; got != (ToolchainFixed{Executable: "/fixture/run-cli/bin/cli"}) {
+		t.Fatalf("cli tool = %+v, want /fixture/run-cli/bin/cli", got)
+	}
+}

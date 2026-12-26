@@ -1,0 +1,51 @@
+{
+  "id": "markdown-format-bars",
+  "area": "编辑器",
+  "group": "Markdown",
+  "capability": "独立控制选区浮栏和常驻工具栏，共用加粗、斜体、删除线、行内代码和链接动作",
+  "owner": "Editor",
+  "verification": "打开可写 Markdown 文档，在源码和分栏模式分别切换两项设置。选中文字，验证格式栏避让选区、两处动作一致、焦点和单次撤销。纯预览、只读和关闭的入口不修改文档。",
+  "notes": "操作只写入当前源码编辑器。仅在单光标且能确认 Markdown 上下文时提供。",
+  "macos": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/editorview/semantics.go"
+    ]
+  },
+  "windows": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/editorview/semantics.go"
+    ]
+  },
+  "linux": {
+    "implementationStatus": "implemented",
+    "verificationStatus": "pending",
+    "evidence": [
+      "desktop/internal/workbench/markdown_edit.go",
+      "desktop/internal/workbench/markdown_edit_view.go",
+      "desktop/internal/workbench/markdown_edit_test.go",
+      "desktop/internal/core/markdown.go",
+      "desktop/internal/core/markdown_test.go",
+      "desktop/internal/settingswindow/markdown_preview_view.go",
+      "desktop/internal/settingswindow/markdown_preview_test.go",
+      "desktop/internal/editorview/semantics.go"
+    ]
+  }
+}

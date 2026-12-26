@@ -21,6 +21,15 @@ func (a *App) terminalMessages() termview.Messages {
 	}
 }
 
+// styleTerminal hands the terminal the colors, font, cursor and switches in use now. A view
+// passes only what changed on to its provider, so every frame may call it.
+func (a *App) styleTerminal(v *termview.View) {
+	v.SetLook(a.terminalLook())
+	v.SetFont(a.terminalFont())
+	v.SetCursor(a.terminalCursor())
+	v.SetOptions(a.terminalOptions())
+}
+
 // terminalFailed records a failure of the terminal in the client's log. A shell that cannot
 // start is worth a warning; a write to a shell that has already ended is only debug noise.
 func (a *App) terminalFailed(f termview.Failure) {
@@ -46,13 +55,20 @@ func (a *App) terminalFailed(f termview.Failure) {
 // cursor and the selection are the macOS client's (MacTerminalTransport.swift), so both
 // clients show the same terminal.
 func (a *App) terminalLook() termview.Look {
+	look := bootstrapTerminalLook(a.colors)
+	return a.themedTerminal(look)
+}
+
+// The editor and terminal originally used the same caret and selection.
+// Keep their initial values independent of later terminal-only edits.
+func bootstrapTerminalLook(colors palette) termview.Look {
 	look := termview.Look{
-		Dark:       a.colors.Dark,
-		Background: a.colors.Editor,
+		Dark:       colors.Dark,
+		Background: colors.Editor,
 		// The editor color is clear behind a background image; the terminal measures its ink
 		// and answers color queries against the opaque one.
-		Solid:      a.colors.Ground,
-		Foreground: a.colors.Text,
+		Solid:      colors.Ground,
+		Foreground: colors.Text,
 		Cursor:     gfx.Color{Red: 0.18, Green: 0.43, Blue: 0.79, Alpha: 1},
 		Selection:  gfx.Color{Red: 0.69, Green: 0.82, Blue: 0.98, Alpha: 1},
 	}
@@ -60,7 +76,22 @@ func (a *App) terminalLook() termview.Look {
 		look.Cursor = gfx.Color{Red: 0.35, Green: 0.67, Blue: 0.98, Alpha: 1}
 		look.Selection = gfx.Color{Red: 0.16, Green: 0.31, Blue: 0.48, Alpha: 1}
 	}
-	look.Native = nativeTerminalColors()
+	return look
+}
+
+func (a *App) themedTerminal(look termview.Look) termview.Look {
+	if s := a.themes.rendered; s != nil {
+		look.Solid = s.Color("terminal.background", look.Solid)
+		if !a.backdropShown() || s.Changed("terminal.background") {
+			look.Background = look.Solid
+		}
+		look.Foreground = s.Color("terminal.foreground", look.Foreground)
+		look.Cursor = s.Color("terminal.cursor", look.Cursor)
+		look.Selection = s.Color("terminal.selection", look.Selection)
+		look.Resolved = &s.ANSI
+	} else {
+		look.Native = nativeTerminalColors()
+	}
 	return look
 }
 

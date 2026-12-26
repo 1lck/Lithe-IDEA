@@ -339,6 +339,39 @@ func TestTestsPanelDropsStaleResultAndBoundsOutput(t *testing.T) {
 	}
 }
 
+func TestStopTestsForProjectAdvancesGeneration(t *testing.T) {
+	h := newHarness(t, &testKernel{Client: core.NewClient()})
+	h.open(t.TempDir())
+	p := h.app.project
+
+	// Run 1 occupies generation 1.
+	p.tests.generation++
+	staleGen := p.tests.generation
+	if staleGen != 1 {
+		t.Fatalf("initial test generation = %d, want 1", staleGen)
+	}
+	p.tests.running = true
+
+	// Stopping for project close/invalidate must advance generation rather than reset to 0,
+	// so the next run never reuses generation 1 and late callbacks from run 1 are dropped.
+	h.app.stopTestsForProject(p)
+	if p.tests.generation <= staleGen {
+		t.Fatalf("after stopTestsForProject, generation = %d, want > %d", p.tests.generation, staleGen)
+	}
+
+	p.tests.generation++
+	nextGen := p.tests.generation
+	p.tests.running = true
+	p.tests.output = newOutputBuffer(testOutputMaxLines, testOutputBytes)
+	decoder := newOutputDecoder(h.app.kernel, h.app.outputEncodingPolicy())
+	h.app.streamTestOutput(p, staleGen, decoder, "stale-output\n")
+	h.settle()
+	h.app.finishTestRun(p, staleGen, testSelection{}, core.BuildTestResults{Summary: core.BuildTestSummary{Total: 1, Passed: 1}}, core.BuildTestTermination{Kind: "exited"})
+	if p.tests.hasResults || !p.tests.running || p.tests.generation != nextGen || len(p.tests.output.lines) != 0 {
+		t.Fatalf("stale generation %d mutated run at generation %d: hasResults=%v running=%v lines=%d", staleGen, nextGen, p.tests.hasResults, p.tests.running, len(p.tests.output.lines))
+	}
+}
+
 func TestGroupTestResultsIsBounded(t *testing.T) {
 	results := core.BuildTestResults{Tests: make([]core.BuildTestCase, testMaxRows+50)}
 	for index := range results.Tests {

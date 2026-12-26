@@ -6,39 +6,36 @@
   "owner": "Workbench",
   "verification": "在明暗主题分别滚动项目树、设置、日志、长文档和终端历史；悬停、拖动滑块并点击轨道，检查几何一致且滚动位置正确。",
   "macos": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/uistyle/uistyle.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/settingswindow/window.go",
       "desktop/internal/logwindow/window.go",
-      "desktop/internal/editorview/scrollbar.go",
-      "desktop/internal/termview/scrollbar.go"
+      "desktop/internal/editorview/scrollbar.go"
     ]
   },
   "windows": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/uistyle/uistyle.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/settingswindow/window.go",
       "desktop/internal/logwindow/window.go",
-      "desktop/internal/editorview/scrollbar.go",
-      "desktop/internal/termview/scrollbar.go"
+      "desktop/internal/editorview/scrollbar.go"
     ]
   },
   "linux": {
-    "implementationStatus": "implemented",
+    "implementationStatus": "partial",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/uistyle/uistyle.go",
       "desktop/internal/workbench/root.go",
       "desktop/internal/settingswindow/window.go",
       "desktop/internal/logwindow/window.go",
-      "desktop/internal/editorview/scrollbar.go",
-      "desktop/internal/termview/scrollbar.go"
+      "desktop/internal/editorview/scrollbar.go"
     ]
   },
   "legacy": {
@@ -61,5 +58,6 @@
       "implementationStatus": "platform-specific",
       "verificationStatus": "not-applicable"
     }
-  }
+  },
+  "notes": "终端滚动条随原生终端提供者迁移暂未恢复，待提供者指针输入接入后补回。"
 }

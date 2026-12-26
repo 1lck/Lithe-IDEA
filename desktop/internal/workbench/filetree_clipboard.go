@@ -143,61 +143,75 @@ type pastedTreeMove struct {
 }
 
 func (a *App) commitTreePaste(p *project, dir string, files []string, cut bool, clip treeClipboard) {
+	if cut && a.shouldRouteTreeFileOps(p) {
+		a.commitVcsAwareTreePaste(p, dir, files, clip)
+		return
+	}
 	root, kernel, tree := p.root, a.kernel, &p.tree
 	a.background(p, 0, func(ctx context.Context) func(*App) {
-		var moved []pastedTreeMove
-		var failed error
-		for _, source := range files {
-			if err := ctx.Err(); err != nil {
-				failed = err
-				break
-			}
-			if cut && filepath.Dir(source) == filepath.Join(root, filepath.FromSlash(dir)) {
-				continue
-			}
-			var from string
-			if cut {
-				// Cut paths originate in this project's selection. Resolve the native path
-				// before moving, so a conversion failure cannot leave a stale open tab.
-				var err error
-				from, err = filepath.Rel(root, source)
-				if err != nil {
-					failed = err
-					continue
-				}
-			}
-			entry, err := pasteTreeEntry(ctx, kernel, tree, root, dir, source, cut)
+		moved, failed := executeDiskTreePaste(ctx, kernel, tree, root, dir, files, cut)
+		return func(a *App) {
+			a.finishTreePaste(p, dir, moved, failed, cut, clip)
+		}
+	})
+}
+
+func executeDiskTreePaste(ctx context.Context, kernel Kernel, tree *fileTree, root, dir string, files []string, cut bool) ([]pastedTreeMove, error) {
+	var moved []pastedTreeMove
+	var failed error
+	for _, source := range files {
+		if err := ctx.Err(); err != nil {
+			failed = err
+			break
+		}
+		if cut && filepath.Dir(source) == filepath.Join(root, filepath.FromSlash(dir)) {
+			continue
+		}
+		var from string
+		if cut {
+			// Cut paths originate in this project's selection. Resolve the native path
+			// before moving, so a conversion failure cannot leave a stale open tab.
+			var err error
+			from, err = filepath.Rel(root, source)
 			if err != nil {
 				failed = err
 				continue
 			}
-			if cut {
-				moved = append(moved, pastedTreeMove{from: source, to: entry.FullPath, fromRel: filepath.ToSlash(from), toRel: entry.Path})
-			}
 		}
-		return func(a *App) {
-			defer p.tree.endWrite()
-			var roots []buildRootMove
-			for _, move := range moved {
-				a.moveOpenDocuments(p, move.from, move.to)
-				a.relocateDirectoryRules(p, move.fromRel, move.toRel)
-				roots = append(roots, buildRootMove{from: move.fromRel, to: move.toRel})
-				a.listTree(p, path.Dir(move.fromRel))
-			}
-			if len(roots) > 0 {
-				a.relocateBuildLinkedRootsBatch(p, roots)
-			}
-			if cut && p.tree.clip.cut && p.tree.clip.revision == clip.revision && slices.Equal(p.tree.clip.paths, clip.paths) {
-				// A cut is consumed once, as before. Do not erase a newer Copy.
-				p.tree.clip = treeClipboard{}
-			}
-			if failed != nil {
-				a.treePasteFailed(failed)
-			}
-			a.listTree(p, dir)
-			a.loadGit(p)
+		entry, err := pasteTreeEntry(ctx, kernel, tree, root, dir, source, cut)
+		if err != nil {
+			failed = err
+			continue
 		}
-	})
+		if cut {
+			moved = append(moved, pastedTreeMove{from: source, to: entry.FullPath, fromRel: filepath.ToSlash(from), toRel: entry.Path})
+		}
+	}
+	return moved, failed
+}
+
+func (a *App) finishTreePaste(p *project, dir string, moved []pastedTreeMove, failed error, cut bool, clip treeClipboard) {
+	defer p.tree.endWrite()
+	var roots []buildRootMove
+	for _, move := range moved {
+		a.moveOpenDocuments(p, move.from, move.to)
+		a.relocateDirectoryRules(p, move.fromRel, move.toRel)
+		roots = append(roots, buildRootMove{from: move.fromRel, to: move.toRel})
+		a.listTree(p, path.Dir(move.fromRel))
+	}
+	if len(roots) > 0 {
+		a.relocateBuildLinkedRootsBatch(p, roots)
+	}
+	if cut && p.tree.clip.cut && p.tree.clip.revision == clip.revision && slices.Equal(p.tree.clip.paths, clip.paths) {
+		// A cut is consumed once, as before. Do not erase a newer Copy.
+		p.tree.clip = treeClipboard{}
+	}
+	if failed != nil {
+		a.treePasteFailed(failed)
+	}
+	a.listTree(p, dir)
+	a.loadGit(p)
+	a.refreshActiveVcsStatuses(p)
 }
 
 // Native I/O supplies facts; Core chooses each name and performs exclusive writes.

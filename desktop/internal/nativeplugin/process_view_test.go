@@ -1,0 +1,417 @@
+//go:build cgo
+
+package nativeplugin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/vivaui/viva/app"
+	"github.com/vivaui/viva/capi"
+	"github.com/vivaui/viva/headless"
+	"github.com/vivaui/viva/ui"
+	"github.com/vivaui/viva/ui/desktop"
+)
+
+// viewPage shows a view as the workbench does.
+type viewPage struct {
+	OpenedView
+	t        testing.TB
+	h        *headless.Session
+	restarts int
+	err      error
+	failed   chan error // the backend's
+	release  chan struct{}
+	stopped  chan struct{}
+	hidden   bool
+	ticks    atomic.Int32
+	followed atomic.Int32
+}
+
+func isolated(t testing.TB) Execution {
+	t.Helper()
+	executable, err := os.Executable()
+	checkTerminal(t, err)
+	return Execution{Mode: Isolated, Executable: executable}
+}
+
+func viewOptions(t testing.TB, flags ...string) Options {
+	o := compileNative(t, t.TempDir(), "process_view", flags...)
+	o.Surface, o.Locale, o.EditorTitle = "toolWindow:test", "zh-CN", "Tab 标题"
+	return o
+}
+
+func openViewPage(t testing.TB, o Options) *viewPage {
+	t.Helper()
+	p := &viewPage{t: t, failed: make(chan error, 100), release: make(chan struct{}, 1), stopped: make(chan struct{}, 100)}
+	o.Failed = func(err error) { p.failed <- err }
+	o.Invoke = func(ctx context.Context, function string, params json.RawMessage) (json.RawMessage, error) {
+		switch function {
+		case "slow":
+			select {
+			case <-p.release:
+				return json.RawMessage(`"slow"`), nil
+			case <-ctx.Done():
+				p.stopped <- struct{}{}
+				return nil, ctx.Err()
+			}
+		case "fail":
+			return nil, errors.New("backend failed")
+		case "tick":
+			p.ticks.Add(1)
+		case "follow":
+			p.followed.Add(1)
+		}
+		return json.RawMessage(`{"function":"` + function + `","params":` + string(params) + `}`), nil
+	}
+	v, err := OpenView(t.Context(), o)
+	checkTerminal(t, err)
+	p.OpenedView = v
+	t.Cleanup(func() { checkTerminal(t, v.Close()) })
+	page := ui.NewPage(ui.PageConfig{View: func() { ui.Column().Fill().Children(p.view) }})
+	p.h, err = headless.Open(desktop.Configure(page, app.Config{Title: "Native", Width: 480, Height: 360}), nil, headless.Options{Strict: true})
+	checkTerminal(t, err)
+	t.Cleanup(p.h.Close)
+	return p
+}
+
+func (p *viewPage) view() {
+	if p.err != nil || p.hidden {
+		return
+	}
+	err := p.View()
+	if _, ok := errors.AsType[*RestartedError](err); ok {
+		p.restarts++
+	} else {
+		p.err = err
+	}
+}
+
+func (p *viewPage) process() *viewProcess { return p.OpenedView.(*viewProcess) }
+
+func (p *viewPage) click(label string) {
+	p.t.Helper()
+	if err := p.h.ClickLabel(label); err != nil {
+		p.t.Fatalf("%T: %v; %q", p.OpenedView, err, p.h.Texts())
+	}
+}
+
+func (p *viewPage) until(what string, done func() bool) {
+	p.t.Helper()
+	// test-stability: allow(go-real-sleep) reason: polls a real process and has a deadline.
+	for limit := time.Now().Add(10 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+		if p.err != nil || time.Now().After(limit) {
+			p.t.Fatalf("no %s; %q, restarts %d, %v, viva: %v", what, p.h.Texts(), p.restarts, p.err, capi.LastError())
+		}
+		checkTerminal(p.t, p.h.Frame())
+	}
+}
+
+func (p *viewPage) untilError() {
+	p.t.Helper()
+	for limit := time.Now().Add(5 * time.Second); p.err == nil; {
+		if time.Now().After(limit) {
+			p.t.Fatal("it went on")
+		}
+		checkTerminal(p.t, p.h.Frame())
+	}
+}
+
+func (p *viewPage) untilText(text string) {
+	p.t.Helper()
+	p.until(text, func() bool { return slices.Contains(p.h.Texts(), text) })
+}
+
+func setHangLimit(t *testing.T, limit time.Duration) {
+	last := processHangLimit
+	t.Cleanup(func() { processHangLimit = last })
+	processHangLimit = limit
+}
+
+// The process keeps the rules of lithe_native.h itself, as the library must learn at once
+// whether its call was taken.
+func TestViewProcessCalls(t *testing.T) {
+	lockSettingsTest(t)
+	setHangLimit(t, 2*time.Second)
+	o := viewOptions(t)
+	o.Execution = isolated(t)
+	p := openViewPage(t, o)
+	p.click("Slow")
+	p.click("Again")
+	p.untilText("refused 100: 5")                       // duplicate
+	time.Sleep(processHangLimit + 100*time.Millisecond) // test-stability: allow(go-real-sleep) reason: longer than a stuck library would get.
+	if p.click("Fail"); p.restarts != 0 {               // a slow backend is not a stuck library
+		t.Fatal("the process was replaced")
+	}
+	p.untilText("answer 1 to 101: 4 ")
+	if err := receive(t, p.failed); !strings.Contains(err.Error(), "backend failed") {
+		t.Fatal(err)
+	}
+	p.click("Stop")
+	p.untilText("cancelled: 0")
+	receive(t, p.stopped)
+	p.click("Stop")
+	p.untilText("cancelled: 3") // unavailable
+	p.until("its place", func() bool {
+		p.click("Again")
+		p.release <- struct{}{}
+		return !slices.Contains(p.h.Texts(), "refused 100: 5")
+	})
+	p.untilText(`answer 2 to 100: 0 "slow"`)
+
+	p.click("Slow")
+	link := p.process().link
+	p.until("call", func() bool { return len(p.release) == 0 })
+	checkTerminal(t, p.Close())
+	waitClosed(t, "the process to end", link.dead)
+	if p.View() == nil || p.Find() || !link.command.ProcessState.Success() {
+		t.Fatal("still open, or the library could not stop: ", link.command.ProcessState)
+	}
+
+	o.MaxPending = 1
+	p = openViewPage(t, o)
+	p.untilText("toolWindow:test, zh-CN, 1 calls, Tab 标题")
+	p.click("Slow")
+	p.click("Reload")
+	p.untilText("refused 1: 2") // busy
+	checkTerminal(t, p.Close())
+	receive(t, p.stopped)
+
+	old := viewOptions(t, "-DONE_CALL", "-DNO_FIND")
+	old.Execution = o.Execution
+	p = openViewPage(t, old)
+	p.untilText("toolWindow:test, zh-CN, Tab 标题")
+	p.click("Slow")
+	p.click("Again")
+	p.untilText("refused 100: 2")
+	if p.Find() {
+		t.Fatal("found without a hook")
+	}
+}
+
+func TestViewProcessCrash(t *testing.T) {
+	lockSettingsTest(t)
+	setHangLimit(t, 2*time.Second)
+	o := viewOptions(t)
+	o.Execution = isolated(t)
+	p := openViewPage(t, o)
+	for i, order := range []string{"Crash", "Hang"} {
+		p.click("Focus")
+		p.untilText("|")
+		checkTerminal(t, p.h.Type("abc"))
+		p.untilText("abc|")
+		p.click("Slow")
+		link := p.process().link
+		p.click(order)
+		p.until("restart", func() bool {
+			if !slices.Contains(p.h.Texts(), "Package 0") {
+				t.Fatalf("the view went away: %q", p.h.Texts())
+			}
+			return p.restarts == i+1 && !slices.Contains(p.h.Texts(), "abc")
+		})
+		waitClosed(t, "the process to end", link.dead)
+		receive(t, p.stopped) // nobody would hear the answer
+		p.click("Reload")     // the new process has to work, and must not get the order again
+		p.untilText(`answer 1 to 1: 0 {"function":"list","params":{"page":1}}`)
+	}
+	p.click("Crash")
+	p.untilError()
+	if p.restarts != 2 || !strings.HasSuffix(p.err.Error(), segfaultEnd) || p.View() == nil {
+		t.Fatal(p.restarts, p.err)
+	}
+}
+
+// macOS takes long to examine a library it has not seen, so all processes load one copy.
+// It is what was approved each time, whatever happened to it since.
+func TestProcessesShareTheLibrary(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t, "-DTEST_NAME=shared")
+	o.Execution = isolated(t)
+	cache := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cache)
+	t.Setenv("TMPDIR", cache)
+	loaded := func() (*viewPage, string) {
+		t.Helper()
+		p := openViewPage(t, o)
+		p.untilText("Package 0")
+		stagedLibraries.Lock()
+		name := stagedLibraries.names[o.SHA256]
+		stagedLibraries.Unlock()
+		return p, name
+	}
+	p1, first := loaded()
+	p2, again := loaded()
+	if first == "" || again != first {
+		t.Fatalf("loaded %q and then %q", first, again)
+	}
+	// Windows denies deleting a mapped DLL while a process still holds it.
+	l1, l2 := p1.process().link, p2.process().link
+	checkTerminal(t, p1.Close())
+	checkTerminal(t, p2.Close())
+	waitClosed(t, "first process to end", l1.dead)
+	waitClosed(t, "second process to end", l2.dead)
+	changeReleasedSnapshot(t, func() error { return os.Remove(first) })
+	p3, second := loaded()
+	if second == first {
+		t.Fatal("loaded a file that is gone")
+	}
+	l3 := p3.process().link
+	renamed := second + ".last"
+	checkTerminal(t, os.Rename(second, renamed)) // a process still has it
+	t.Cleanup(func() {
+		checkTerminal(t, p3.Close())
+		waitClosed(t, "renamed library process to end", l3.dead)
+		changeReleasedSnapshot(t, func() error { return removeSnapshot(renamed) })
+	})
+	checkTerminal(t, os.WriteFile(second, []byte("changed"), 0o600))
+	p4, third := loaded()
+	l4 := p4.process().link
+	t.Cleanup(func() {
+		checkTerminal(t, p4.Close())
+		waitClosed(t, "replacement library process to end", l4.dead)
+		changeReleasedSnapshot(t, func() error { return removeSnapshot(third) })
+	})
+	if third == second {
+		t.Fatal("loaded a changed file")
+	}
+	checkTerminal(t, os.WriteFile(filepath.Join(o.Package, o.Library), []byte("changed"), 0o600))
+	if v, err := OpenView(t.Context(), o); err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Fatal(v, err)
+	}
+}
+
+func TestViewProcessErrors(t *testing.T) {
+	lockSettingsTest(t)
+	for _, tc := range []struct{ name, flag, surface, title, step, cause string }{
+		{name: "entry", flag: "-DNO_ENTRY", step: "entry"},
+		{name: "crash", flag: "-DCRASH_OPEN", step: "initialize", cause: segfaultEnd},
+		{name: "open", flag: "-DREFUSE_OPEN", step: "mount"},
+		{name: "bind", surface: "toolWindow:refused", step: "bind"},
+		{name: "title", title: "refused", step: "editor title"},
+		{name: "kind", surface: "terminalProvider:test", step: "initialize", cause: "invalid plugin or surface"},
+	} {
+		flags := []string{"-DTEST_NAME=" + tc.name}
+		if tc.flag != "" {
+			flags = append(flags, tc.flag)
+		}
+		o := viewOptions(t, flags...)
+		o.Execution = isolated(t)
+		if tc.surface != "" {
+			o.Surface = tc.surface
+		}
+		if tc.title != "" {
+			o.EditorTitle = tc.title
+		}
+		v, err := OpenView(t.Context(), o)
+		if v != nil || err == nil || InitializationStep(err) != tc.step || !strings.Contains(err.Error(), tc.cause) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+
+	o := viewOptions(t, "-DUNSUPPORTED")
+	o.Execution = isolated(t)
+	p := openViewPage(t, o)
+	p.click("Reload")
+	p.untilError()
+	if e, ok := errors.AsType[*UnsupportedError](p.err); !ok || e.Operation != vivaCustomLayout {
+		t.Fatal(p.err)
+	}
+
+	o = viewOptions(t)
+	o.Execution = isolated(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	v, err := OpenView(ctx, o)
+	checkTerminal(t, err)
+	cancel()
+	if err := v.View(); !errors.Is(err, context.Canceled) || !errors.Is(v.View(), errSessionClosed) || v.Close() != nil {
+		t.Fatal(err)
+	}
+}
+
+// Both in-process and isolated views deliver lithe_native_notify on the UI thread,
+// coalesce notifications while hidden without waking or invoking the backend, and
+// report false cleanly for libraries that do not export the optional hook.
+func TestViewNotifyInProcessAndIsolated(t *testing.T) {
+	lockSettingsTest(t)
+	o := viewOptions(t)
+	for _, tc := range []struct {
+		name string
+		exec Execution
+	}{
+		{"inProcess", Execution{Mode: InProcess}},
+		{"isolated", isolated(t)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wakes atomic.Int32
+			opts := o
+			opts.Execution = tc.exec
+			opts.Wake = func() { wakes.Add(1) }
+			loadedBefore := Stats()
+			p := openViewPage(t, opts)
+			p.untilText("toolWindow:test, zh-CN, 64 calls, Tab 标题")
+
+			if !p.Notify("account", []byte(`{"rev":2}`)) {
+				t.Fatal("Notify returned false for view exporting lithe_native_notify")
+			}
+			p.untilText(`notify 1 account: {"rev":2}`)
+
+			if !p.Notify("auth", nil) {
+				t.Fatal("Notify with nil payload returned false")
+			}
+			p.untilText("notify 2 auth: ")
+
+			// Hide the view: repeated notifications coalesce by topic without waking
+			// repeatedly or calling the backend until the view is drawn again.
+			p.hidden = true
+			checkTerminal(t, p.h.Frame())
+			wakesBefore := wakes.Load()
+			followedBefore := p.followed.Load()
+			for i := 1; i <= 5; i++ {
+				if !p.Notify("account", []byte(`{"rev":`+string(rune('0'+i))+`}`)) {
+					t.Fatal("hidden account notify rejected")
+				}
+			}
+			for range 3 {
+				if !p.Notify("refresh", []byte(`{"seq":9}`)) {
+					t.Fatal("hidden refresh notify rejected")
+				}
+			}
+			if gotWakes := wakes.Load() - wakesBefore; gotWakes != 1 {
+				t.Fatalf("hidden notifies triggered %d wakes, want 1", gotWakes)
+			}
+			checkTerminal(t, p.h.Frame())
+			if p.followed.Load() != followedBefore {
+				t.Fatalf("hidden view invoked backend (%d calls)", p.followed.Load()-followedBefore)
+			}
+
+			// Show the view again: coalesced "account" (rev:5) and "refresh" (seq:9)
+			// arrive as 2 deliveries (notices 3 and 4) and trigger exactly one follow call.
+			p.hidden = false
+			p.untilText(`notify 4 refresh: {"seq":9} after draw 2`)
+			p.until("single follow after unhide", func() bool { return p.followed.Load() == followedBefore+1 })
+
+			if tc.exec.Mode == Isolated && Stats() != loadedBefore {
+				t.Fatalf("isolated view loaded the library in the host process: before=%+v after=%+v", loadedBefore, Stats())
+			}
+		})
+	}
+
+	// Libraries without lithe_native_notify remain compatible and report false.
+	plain := viewOptions(t, "-DNO_NOTIFY")
+	for _, exec := range []Execution{{Mode: InProcess}, isolated(t)} {
+		plain.Execution = exec
+		p := openViewPage(t, plain)
+		p.untilText("toolWindow:test, zh-CN, 64 calls, Tab 标题")
+		if p.Notify("account", []byte(`{"rev":1}`)) {
+			t.Fatalf("%v: Notify returned true without lithe_native_notify", exec.Mode)
+		}
+	}
+}

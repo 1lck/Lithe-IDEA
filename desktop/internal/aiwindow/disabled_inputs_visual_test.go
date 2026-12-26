@@ -6,8 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
@@ -614,5 +618,370 @@ func TestVisualAgentsModelFieldBusyReadOnly(t *testing.T) {
 				t.Fatal("providers model did not mark alpha model field busy")
 			}
 		},
+	})
+}
+
+func captureBlockingGlobalProvidersVisual(
+	t *testing.T,
+	out string,
+	prefix string,
+	setup func(*testing.T, *window, *blockingGlobalProviders, *headless.Session, i18n.Language),
+	trigger func(*testing.T, *window, *blockingGlobalProviders, *headless.Session, i18n.Language),
+	check func(*testing.T, *window),
+) {
+	t.Helper()
+	for _, tc := range []struct {
+		name     string
+		theme    string
+		language i18n.Language
+	}{
+		{name: "dark", theme: "dark", language: i18n.Chinese},
+		{name: "light", theme: "light", language: i18n.English},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := newFakeSource()
+			gp := &blockingGlobalProviders{
+				fakeGlobalProviders: &fakeGlobalProviders{providers: sampleGlobalProviders(), agents: source},
+			}
+			keyStore := credentials.NewProviderKeyStore(filepath.Join(t.TempDir(), "ai-provider-keys.json"), nil, credentials.ProviderKeyStorageFile)
+			_ = keyStore.Set(t.Context(), "lithe-relay", "primary", "sk-user-demo-secret-aszY")
+
+			w := &window{ctrl: NewController(WindowOptions{
+				Source:          source,
+				GlobalProviders: gp,
+				ProbeKernel:     ai.NewClient(core.NewClient()),
+				ProviderKeys:    keyStore,
+				Language:        func() i18n.Language { return tc.language },
+				Dark:            func() bool { return tc.theme == "dark" },
+				Agents:          func() []Agent { return testAgents() },
+				Now:             func() time.Time { return testNow },
+			})}
+			w.model = newModel(w.ctrl.opts, PageProviders, func() { w.inv.Invalidate() })
+			t.Cleanup(func() {
+				w.model.close()
+				w.model.running.Wait()
+			})
+			w.model.start()
+
+			config := w.config()
+			config.Height = 1040
+			session, err := headless.Open(config, nil, headless.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(session.Close)
+			t.Cleanup(gp.saveGate.Release)
+			t.Cleanup(gp.removeGate.Release)
+			t.Cleanup(gp.useGlobalModelGate.Release)
+
+			if err := session.Resize(windowWidth, 1040); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			settle(t, w.model)
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+
+			setup(t, w, gp, session, tc.language)
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Screenshot(filepath.Join(out, prefix+"-idle-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+
+			trigger(t, w, gp, session, tc.language)
+			w.inv.Invalidate()
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if err := session.Rest(); err != nil {
+				t.Fatal(err)
+			}
+			check(t, w)
+			if err := session.Screenshot(filepath.Join(out, prefix+"-busy-"+tc.name+".png")); err != nil {
+				t.Fatal(err)
+			}
+			gp.saveGate.Release()
+			settle(t, w.model)
+		})
+	}
+}
+
+func TestVisualGlobalProviderAndAgentSettingsBusyDisabledInputs(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("global-provider-edit", func(t *testing.T) {
+		captureBlockingGlobalProvidersVisual(t, out, "global-provider-edit",
+			func(t *testing.T, w *window, _ *blockingGlobalProviders, session *headless.Session, lang i18n.Language) {
+				w.model.openEditGlobalProvider("lithe-relay")
+				d := &w.model.globalProviders.edit
+				d.accounts = append(d.accounts, globalAccountDraft{id: "backup", label: "Backup", protocol: agents.WireProtocolResponses})
+				d.accounts[0].editing = true
+				d.builtinPickerOpen = true
+				d.detectionRows = []ai.ProtocolDetectionRow{
+					{Protocol: agents.WireProtocolChatCompletions, BaseURL: "https://chat.example.com/v1", Result: ai.ProbeOutcome{Category: "noKey"}},
+					{Protocol: agents.WireProtocolResponses, BaseURL: "https://api.example.com/v1", Result: ai.ProbeOutcome{Category: "ok", DurationMs: 2100}},
+				}
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				visualClick(t, session, visualTextFieldHit(t, session, i18n.Shared(lang, "desktop.aiWindow.globalProviders.field.name")))
+				if err := session.Driver().Type(" Pro"); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(t *testing.T, _ *window, gp *blockingGlobalProviders, session *headless.Session, lang i18n.Language) {
+				gp.saveGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+				gp.saveGate.Await(t, "SaveGlobalProvider")
+			},
+			func(t *testing.T, w *window) {
+				if !w.model.globalProviders.edit.saving {
+					t.Fatal("globalProviderDialog did not enter saving state")
+				}
+			},
+		)
+	})
+
+	t.Run("global-provider-import", func(t *testing.T) {
+		captureBlockingGlobalProvidersVisual(t, out, "global-provider-import",
+			func(t *testing.T, _ *window, _ *blockingGlobalProviders, session *headless.Session, lang i18n.Language) {
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.globalProviders.importAction"), gfx.RoleButton))
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(t *testing.T, _ *window, gp *blockingGlobalProviders, session *headless.Session, lang i18n.Language) {
+				gp.saveGate.Arm(nil)
+				var firstImport gfx.Hit
+				for _, hit := range session.Driver().Snapshot().Hits {
+					if hit.Label == i18n.Shared(lang, "desktop.aiWindow.globalProviders.importButton") && hit.Role == gfx.RoleButton {
+						firstImport = hit
+						break
+					}
+				}
+				if firstImport.ID.IsZero() {
+					t.Fatal("no import button found in import modal")
+				}
+				visualClick(t, session, firstImport)
+				gp.saveGate.Await(t, "SaveGlobalProvider")
+			},
+			func(t *testing.T, w *window) {
+				if !w.model.globalProviders.importDialog.busy {
+					t.Fatal("importDialog did not enter busy state")
+				}
+			},
+		)
+	})
+
+	t.Run("agent-settings", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "agent-settings",
+			page:   PageAgents,
+			configure: func(m *Model) {
+				m.opts.Agents = func() []Agent { return testAgents()[:1] }
+				base := m.opts.Source.(*blockingAIWindowSource).fakeSource
+				base.mu.Lock()
+				base.providers.Agents[0].Operations = append(base.providers.Agents[0].Operations, agents.ProviderOpSetSetting)
+				base.providers.Agents[0].Settings = []agents.AgentSetting{
+					{
+						ID:     "envLocked",
+						Label:  "Locked mode",
+						Kind:   agents.AgentSettingText,
+						Value:  "strict",
+						Source: &agents.ValueSource{Layer: agents.LayerEnvironment, Variable: "ALPHA_LOCKED"},
+					},
+					{
+						ID:     "notes",
+						Label:  "Notes",
+						Kind:   agents.AgentSettingText,
+						Value:  "",
+						Source: &agents.ValueSource{Layer: agents.LayerUser},
+					},
+					{
+						ID:     "autoApprove",
+						Label:  "Auto approve",
+						Kind:   agents.AgentSettingToggle,
+						Value:  "false",
+						Source: &agents.ValueSource{Layer: agents.LayerUser},
+					},
+				}
+				base.mu.Unlock()
+				m.toggleAgentDetail(alphaKey)
+			},
+			setup: func(t *testing.T, _ *window, _ *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+				visualClick(t, session, visualTextFieldHit(t, session, "Notes"))
+				if err := session.Driver().Type("Prefer minimal diff"); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				src.applyProvidersGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+				src.applyProvidersGate.Await(t, "ApplyProviders")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.providers.busy(settingItem(alphaKey, "notes")) {
+					t.Fatal("agent setting notes did not enter busy state")
+				}
+			},
+		})
+	})
+}
+
+func TestVisualFollowupBusyDisabledModalsAndRowActions(t *testing.T) {
+	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
+	if out == "" {
+		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
+	}
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("global-provider-folds", func(t *testing.T) {
+		captureBlockingGlobalProvidersVisual(t, out, "global-provider-folds",
+			func(t *testing.T, w *window, _ *blockingGlobalProviders, session *headless.Session, _ i18n.Language) {
+				w.model.openEditGlobalProvider("lithe-relay")
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Driver().Scroll(gfx.ScrollEvent{X: windowWidth / 2, Y: 480, DeltaY: 600, Precise: true}); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(t *testing.T, _ *window, gp *blockingGlobalProviders, session *headless.Session, lang i18n.Language) {
+				gp.saveGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.save"), gfx.RoleButton))
+				gp.saveGate.Await(t, "SaveGlobalProvider-folds")
+			},
+			func(t *testing.T, w *window) {
+				if !w.model.globalProviders.edit.saving {
+					t.Fatal("globalProviderDialog did not enter saving state")
+				}
+			},
+		)
+	})
+
+	t.Run("global-provider-row", func(t *testing.T) {
+		captureBlockingGlobalProvidersVisual(t, out, "global-provider-row",
+			func(t *testing.T, w *window, _ *blockingGlobalProviders, session *headless.Session, _ i18n.Language) {
+				w.model.revealGlobalRowKey("lithe-relay", "primary")
+				settle(t, w.model)
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			func(t *testing.T, _ *window, gp *blockingGlobalProviders, session *headless.Session, _ i18n.Language) {
+				gp.saveGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, "Lithe Relay", gfx.RoleSwitch))
+				gp.saveGate.Await(t, "SaveGlobalProvider-row")
+			},
+			func(t *testing.T, w *window) {
+				if !w.model.globalProviders.busy("lithe-relay") {
+					t.Fatal("globalProviders did not mark lithe-relay busy")
+				}
+			},
+		)
+	})
+
+	t.Run("plan-apply", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "plan-apply",
+			page:   PageAgents,
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+				w.model.previewPlan(focusPlan)
+				settle(t, w.model)
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				src.applyPlanGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.plans.apply"), gfx.RoleButton))
+				src.applyPlanGate.Await(t, "ApplyPlan")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.plans.apply.applying {
+					t.Fatal("planApplyDialog did not enter applying state")
+				}
+			},
+		})
+	})
+
+	t.Run("server-check-save", func(t *testing.T) {
+		captureAsyncFormVisual(t, out, asyncFormVisualSpec{
+			prefix: "server-check-save",
+			page:   PageLibrary,
+			configure: func(m *Model) {
+				m.showLibraryTab(libraryServers)
+			},
+			setup: func(t *testing.T, w *window, _ *blockingAIWindowSource, session *headless.Session, _ i18n.Language) {
+				w.model.checkServer("docs-search")
+				settle(t, w.model)
+				w.model.switchCheckedTool("search", false)
+				w.inv.Invalidate()
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				if err := session.Frame(); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: func(t *testing.T, _ *window, src *blockingAIWindowSource, session *headless.Session, lang i18n.Language) {
+				src.saveLibraryGate.Arm(nil)
+				visualClick(t, session, visualHitOfRole(t, session, i18n.Shared(lang, "desktop.aiWindow.library.check.saveTools"), gfx.RoleButton))
+				src.saveLibraryGate.Await(t, "SaveLibrary")
+			},
+			check: func(t *testing.T, w *window) {
+				if !w.model.library.check.saving {
+					t.Fatal("serverCheckDialog did not enter saving state")
+				}
+			},
+		})
 	})
 }

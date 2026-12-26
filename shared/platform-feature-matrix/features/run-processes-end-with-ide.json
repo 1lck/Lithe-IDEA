@@ -5,7 +5,7 @@
   "capability": "正常退出时停止宿主拥有的运行与辅助进程，下次启动可处理异常退出遗留的进程。",
   "owner": "Run",
   "verification": "用合成插件启动运行、语言服务、后端及调试进程并打开终端，正常退出后检查进程消失；强制结束宿主再重启，检查台账识别与清理，且不误杀进程号复用后的其他程序。",
-  "notes": "尚无跨平台的常驻监护进程保证崩溃瞬间清理；遗留进程依靠下次启动的台账检查。Windows 构建进程另有作业对象的关闭清理。",
+  "notes": "尚无跨平台的常驻监护进程保证崩溃瞬间清理；遗留进程依靠下次启动的台账检查。台账记录登记该子进程的宿主实例身份（ownerPid/ownerStarted/ownerCommand），并以 filelock 串行化多窗口并发读写、清理与共享锁检查残留（仅在账本文件存在时加共享锁读），仅在所属宿主已退出或为旧版无属主记录时才判定为残留，避免新开项目窗口误报或误杀仍在运行的兄弟窗口终端与进程；插件运行进程（Runs）亦共用精确记录跟踪与退出/提前关闭清理路径，且台账读写/跟踪失败会经背景失败边界记录。Windows 构建进程另有作业对象的关闭清理，本轮 Windows 测试仅在 macOS 交叉编译通过，Windows 实机仍待验收。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -16,10 +16,14 @@
       "desktop/internal/workbench/startup_sweep.go",
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/pluginservice/leftovers.go",
+      "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginbackend/pluginbackend.go",
       "desktop/internal/processledger/processledger_unix.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/processledger/processledger_unix_test.go",
+      "desktop/internal/pluginservice/runs_test.go",
+      "desktop/internal/workbench/startup_sweep_unix_test.go"
     ]
   },
   "windows": {
@@ -32,10 +36,14 @@
       "desktop/internal/workbench/startup_sweep.go",
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/pluginservice/leftovers.go",
+      "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginbackend/pluginbackend.go",
       "desktop/internal/processledger/processledger_windows.go",
-      "desktop/internal/buildprocess/process_windows.go"
+      "desktop/internal/buildprocess/process_windows.go",
+      "desktop/internal/processledger/processledger_windows_test.go",
+      "desktop/internal/pluginservice/runs_test.go",
+      "desktop/internal/localshell/shell_windows_test.go"
     ]
   },
   "linux": {
@@ -48,10 +56,14 @@
       "desktop/internal/workbench/startup_sweep.go",
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/pluginservice/leftovers.go",
+      "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/backendhost.go",
       "desktop/internal/pluginbackend/pluginbackend.go",
       "desktop/internal/processledger/processledger_unix.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/processledger/processledger_unix_test.go",
+      "desktop/internal/pluginservice/runs_test.go",
+      "desktop/internal/workbench/startup_sweep_unix_test.go"
     ]
   },
   "legacy": {

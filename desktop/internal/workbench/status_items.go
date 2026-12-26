@@ -3,6 +3,7 @@ package workbench
 import (
 	"strings"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 )
@@ -30,16 +31,21 @@ func (a *App) toggleIndentation(d *document) {
 	d.view.SetIndentUnit(strings.Repeat(" ", statusIndentSpaceCount))
 }
 
-// toggleLineEnding converts every line break of the document to the other style, as one undoable
-// edit. A document that is already consistent with the other style changes nothing, and a read-only
-// document is left alone.
+// toggleLineEnding converts every line break of the document (CRLF, lone CR, or LF) to the other
+// style reported by LineEnding, as one undoable edit. A document that is already consistent with
+// the other style changes nothing, and a read-only document is left alone.
 func (a *App) toggleLineEnding(d *document) {
 	if d == nil || d.virtual || d.view.ReadOnly() || a.refuseLarge(d) {
 		return
 	}
 	text, _ := d.view.Text()
 	current := string(text)
-	plain := strings.ReplaceAll(current, "\r\n", "\n")
+	withoutCRLF := strings.ReplaceAll(current, "\r\n", "\n")
+	hasLoneCR := strings.ContainsRune(withoutCRLF, '\r')
+	plain := withoutCRLF
+	if hasLoneCR {
+		plain = strings.ReplaceAll(withoutCRLF, "\r", "\n")
+	}
 	next := plain
 	if d.view.LineEnding() == "lf" {
 		next = strings.ReplaceAll(plain, "\n", "\r\n")
@@ -47,7 +53,19 @@ func (a *App) toggleLineEnding(d *document) {
 	if next == current {
 		return
 	}
+	// Rope only indexes LF, so ApplyEdits emits LF-based line/column deltas
+	// that Core's lsp.syncDocument would misalign on documents containing lone CR.
+	// Mark full sync before ApplyEdits so OnEdit queues a full document sync.
+	var wasFull bool
+	var wasPending []core.PluginTextChange
+	if hasLoneCR {
+		wasFull, wasPending = d.sync.full, d.sync.pending
+		d.sync.full, d.sync.pending = true, nil
+	}
 	if err := d.view.ApplyEdits([]editorview.TextEdit{{Range: editorview.Range{Start: 0, End: len(text)}, Text: next}}); err != nil {
+		if hasLoneCR {
+			d.sync.full, d.sync.pending = wasFull, wasPending
+		}
 		a.operationFailed("line_ending_toggle", err)
 		a.notifyError(a.text.Errors.OpenFailed(err.Error()))
 	}
@@ -66,5 +84,6 @@ func (a *App) toggleReadOnly(d *document) {
 		return
 	}
 	d.view.SetReadOnly(!d.view.ReadOnly())
+	a.syncSourcePreviewReadOnly(d)
 	a.updateDocCommentReadOnly(d)
 }

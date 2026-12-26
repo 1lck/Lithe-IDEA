@@ -2,6 +2,7 @@ package shortcuts
 
 import (
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -20,6 +21,41 @@ func TestKeycapsOnThisPlatform(t *testing.T) {
 	}
 	if got, want := Keycaps(chord(gfx.ModifierControl|gfx.ModifierShift, "o")), "Ctrl+Shift+O"; got != want {
 		t.Fatalf("other keycaps = %q, want %q", got, want)
+	}
+}
+
+// Tool window shortcuts follow IntelliJ IDEA's predefined macOS and Windows keymaps.
+func TestToolWindowShortcutsFollowIDEADefaults(t *testing.T) {
+	modifier := gfx.ModifierAlt
+	if runtime.GOOS == "darwin" {
+		modifier = keymap.Primary
+	}
+	for _, tc := range []struct {
+		id  string
+		mod gfx.Modifiers
+		key string
+	}{
+		{"tool.project", modifier, "1"},
+		{"tool.find", modifier, "3"},
+		{"tool.run", modifier, "4"},
+		{"tool.debug", modifier, "5"},
+		{"tool.problems", modifier, "6"},
+		{"tool.structure", modifier, "7"},
+		{"tool.git", modifier, "9"},
+		{"tool.commit", modifier, "0"},
+		{"tool.terminal", gfx.ModifierAlt, "f12"},
+	} {
+		action, ok := Find(tc.id)
+		if !ok {
+			t.Fatalf("%s is not registered in shortcuts.Catalog", tc.id)
+		}
+		chord, ok := keymap.Parse(tc.mod, tc.key)
+		if !ok {
+			t.Fatalf("invalid IDEA chord for %s", tc.id)
+		}
+		if !slices.Equal(action.Defaults, []keymap.Chord{chord}) {
+			t.Fatalf("%s defaults to %v, want %v", tc.id, action.Defaults, chord)
+		}
 	}
 }
 
@@ -72,5 +108,37 @@ func TestGitSyncShortcutsRegisteredWithoutDefaultConflicts(t *testing.T) {
 			}
 			seen[c] = action.ID
 		}
+	}
+}
+
+func TestEncodeDecodeSpaceRoundTripAndLegacy(t *testing.T) {
+	ctrlAltSpace := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: ' '}
+	if got := Encode(ctrlAltSpace); got != "ctrl+alt+space" {
+		t.Fatalf("Encode(ctrl+alt+space) = %q, want %q", got, "ctrl+alt+space")
+	}
+	if got, ok := Decode("ctrl+alt+space"); !ok || got != ctrlAltSpace {
+		t.Fatalf("Decode(%q) = (%v, %v), want (%v, true)", "ctrl+alt+space", got, ok, ctrlAltSpace)
+	}
+	if got, ok := Decode("ctrl+alt+ "); !ok || got != ctrlAltSpace {
+		t.Fatalf("Decode legacy %q = (%v, %v), want (%v, true)", "ctrl+alt+ ", got, ok, ctrlAltSpace)
+	}
+	ctrlSpace := keymap.Chord{Modifiers: gfx.ModifierControl, Char: ' '}
+	if got := Encode(ctrlSpace); got != "ctrl+space" {
+		t.Fatalf("Encode(ctrl+space) = %q, want %q", got, "ctrl+space")
+	}
+	if got, ok := Decode("ctrl+space"); !ok || got != ctrlSpace {
+		t.Fatalf("Decode(%q) = (%v, %v), want (%v, true)", "ctrl+space", got, ok, ctrlSpace)
+	}
+	for _, raw := range []string{"space", "shift+space", " "} {
+		if got, ok := Decode(raw); ok {
+			t.Fatalf("Decode(%q) = (%v, true), want false for unbindable space chord", raw, got)
+		}
+	}
+	if got := Encode(keymap.Chord{Char: ' ', Key: gfx.KeyEnter}); got != "" {
+		t.Fatalf("Encode(invalid space chord) = %q, want empty", got)
+	}
+	normalized := Normalize(Overrides{"settings.open": {"ctrl+alt+ "}})
+	if got := normalized["settings.open"]; !slices.Equal(got, []string{"ctrl+alt+space"}) {
+		t.Fatalf("Normalize legacy space = %v, want [ctrl+alt+space]", got)
 	}
 }

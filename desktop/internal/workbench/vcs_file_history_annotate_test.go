@@ -20,14 +20,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 )
 
-type vcsAndGitKernel struct {
-	*testKernel
-}
-
-func (k *vcsAndGitKernel) GitStatus(ctx context.Context, root string) (core.GitStatus, error) {
-	return k.testKernel.Client.GitStatus(ctx, root)
-}
-
 func newVcsAndGitHarness(t *testing.T, manifest string) *harness {
 	t.Helper()
 	dir := t.TempDir()
@@ -65,7 +57,7 @@ func newVcsAndGitHarness(t *testing.T, manifest string) *harness {
 	if err := pluginstate.New(preferences).SetEnabled("dev.lithe.test.provider-tests", true); err != nil {
 		t.Fatal(err)
 	}
-	kernel := &vcsAndGitKernel{testKernel: &testKernel{Client: core.NewClient()}}
+	kernel := newRealGitStatusKernel()
 	return newHarnessWithOptions(t, Options{
 		Kernel:                  kernel,
 		PluginKernel:            pluginservice.Kernel(kernel),
@@ -221,7 +213,7 @@ func TestVcsFileHistoryLoadsPaginatesAndClears(t *testing.T) {
 	}
 	h.popupClick(h.shared("desktop.files.showHistory"))
 	h.await("file history page 1", func() bool {
-		return view.history && state.historyLoaded && !state.historyLoading && len(state.history) == 1
+		return view.tab == vcsTabHistory && state.historyLoaded && !state.historyLoading && len(state.history) == 1
 	})
 	req := readVcsRawRequest(t, root, "fileHistory.json")
 	if req["path"] != "src/main.txt" {
@@ -275,7 +267,7 @@ func TestVcsFileHistoryOnlyWithoutRepoHistory(t *testing.T) {
 	h.rightClickNamed("src/main.txt")
 	h.popupClick(h.shared("desktop.files.showHistory"))
 	h.await("fileHistory-only page 1", func() bool {
-		return view.history && state.historyLoaded && !state.historyLoading && len(state.history) == 1
+		return view.tab == vcsTabHistory && state.historyLoaded && !state.historyLoading && len(state.history) == 1
 	})
 	h.clickNamed(h.shared("native.loadMore"))
 	h.await("fileHistory-only page 2", func() bool {
@@ -286,8 +278,8 @@ func TestVcsFileHistoryOnlyWithoutRepoHistory(t *testing.T) {
 	}
 	h.clickNamed(h.shared("desktop.vcs.closeFileHistory"))
 	h.settle()
-	if view.history || state.historyPath != "" {
-		t.Fatalf("expected Close to exit History tab, got history=%v path=%q", view.history, state.historyPath)
+	if view.tab == vcsTabHistory || state.historyPath != "" {
+		t.Fatalf("expected Close to exit History tab, got tab=%d path=%q", view.tab, state.historyPath)
 	}
 }
 
@@ -368,7 +360,7 @@ func TestVcsEditorAnnotateHoverJumpMenuAndModal(t *testing.T) {
 	// Primary click on line 0 (rev 6) opens provider History tab on page 2 and selects r6.
 	h.click(gfx.Point{X: blameX, Y: line0Y})
 	h.await("history jumped to r6", func() bool {
-		return view.history && !state.historyLoading && state.revision >= 0 && state.revision < len(state.history) && state.history[state.revision].Revision.ID == "6"
+		return view.tab == vcsTabHistory && !state.historyLoading && state.revision >= 0 && state.revision < len(state.history) && state.history[state.revision].Revision.ID == "6"
 	})
 
 	// Primary click on line 2 (uncommitted null) opens read-only VCS diff against baseContent.
@@ -809,4 +801,91 @@ func TestVcsAnnotateEdgeCasesAndRaceSafety(t *testing.T) {
 	}
 	h.settle()
 	h.app.kernel = origKernel
+}
+
+func vcsTabHitState(h *harness, label string) (found, selected bool) {
+	for _, hit := range h.driver.Snapshot().Hits {
+		if hit.Role == gfx.RoleTab && hit.Label == label && !hit.IsLabel && !hit.Backdrop && !hit.ID.IsZero() {
+			return true, hit.Selected
+		}
+	}
+	return false, false
+}
+
+func TestVcsHistoryTabMatchesPaneAcrossPendingAndFailedFileHistory(t *testing.T) {
+	caps := map[string]int{
+		core.VcsStatus: 0, core.VcsBaseContent: 0, core.VcsCheckin: 0, core.VcsRollback: 0,
+	}
+	h, _, p, view, state := setupVcsFixtureWorkspace(t, caps)
+	window := h.app.vcsWindowsShown()[0]
+	target, ok := p.vcsTarget(vcsFixtureID, window)
+	if !ok {
+		t.Fatal("missing fixture target")
+	}
+
+	historyLabel := h.shared("native.history")
+	changesLabel := h.shared("native.changes")
+	closeFileHistoryLabel := h.shared("desktop.vcs.closeFileHistory")
+
+	if (vcsTarget{id: vcsFixtureID, window: window, view: &vcsView{}, state: &vcsRootView{}}).showsHistory() {
+		t.Fatal("expected showsHistory() false without capabilities and without historyPath")
+	}
+
+	// 1. Pre-negotiation single-file history (len(capabilities) == 0, historyPath != ""):
+	// header History tab must be present & selected alongside the History pane.
+	view.capabilities = nil
+	view.tab = vcsTabHistory
+	state.historyPath = "src/main.txt"
+	state.historyLoading = true
+	state.historyLoaded = false
+	state.historyFailure = ""
+	h.redraw()
+
+	hasHistory, historySelected := vcsTabHitState(h, historyLabel)
+	hasChanges, changesSelected := vcsTabHitState(h, changesLabel)
+	if !hasHistory || !historySelected || !hasChanges || changesSelected {
+		t.Fatalf("pre-negotiation tabs mismatch: history=(%v,%v) changes=(%v,%v)",
+			hasHistory, historySelected, hasChanges, changesSelected)
+	}
+	if !h.shows(closeFileHistoryLabel) || !target.showsHistory() {
+		t.Fatal("expected History pane file-history bar to render during pre-negotiation load")
+	}
+
+	// 2. Failed fileHistory with capabilities populated (without history/fileHistory) and historyFailure set:
+	// header History tab stays visible & selected so the failure and Close button remain consistent with the pane.
+	view.capabilities = map[string]int{
+		core.VcsStatus: 0, core.VcsBaseContent: 0, core.VcsCheckin: 0, core.VcsRollback: 0,
+	}
+	state.historyLoading = false
+	state.historyFailure = "file history failed"
+	h.redraw()
+
+	hasHistory, historySelected = vcsTabHitState(h, historyLabel)
+	hasChanges, changesSelected = vcsTabHitState(h, changesLabel)
+	if !hasHistory || !historySelected || !hasChanges || changesSelected {
+		t.Fatalf("failed fileHistory tabs mismatch: history=(%v,%v) changes=(%v,%v)",
+			hasHistory, historySelected, hasChanges, changesSelected)
+	}
+	if !h.shows("file history failed") || !h.shows(closeFileHistoryLabel) {
+		t.Fatal("expected failure message and Close File History button in History pane")
+	}
+
+	// Clicking Close File History clears historyPath/historyFailure, hides History tab, and returns to Changes.
+	h.clickNamed(closeFileHistoryLabel)
+	h.settle()
+	hasHistory, _ = vcsTabHitState(h, historyLabel)
+	hasChanges, changesSelected = vcsTabHitState(h, changesLabel)
+	if view.tab != vcsTabChanges || state.historyPath != "" || state.historyFailure != "" || hasHistory || !hasChanges || !changesSelected {
+		t.Fatalf("after Close File History: tab=%d path=%q err=%q hasHistory=%v changesSelected=%v",
+			view.tab, state.historyPath, state.historyFailure, hasHistory, changesSelected)
+	}
+
+	// 3. Stale vcsTabHistory when !showsHistory(): header clamps visually to Changes and pane renders Changes.
+	view.tab = vcsTabHistory
+	h.redraw()
+	hasHistory, _ = vcsTabHitState(h, historyLabel)
+	hasChanges, changesSelected = vcsTabHitState(h, changesLabel)
+	if hasHistory || !hasChanges || !changesSelected || h.shows(closeFileHistoryLabel) {
+		t.Fatalf("stale vcsTabHistory mismatch: hasHistory=%v changes=(%v,%v)", hasHistory, hasChanges, changesSelected)
+	}
 }

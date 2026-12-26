@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -158,7 +157,11 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 			fmt.Printf("Firstchar search starting at %v stopping at %v\n", r.runtextpos, stoppos)
 		}
 
-		if r.findFirstChar() {
+		found, err := r.findStart(lastStart)
+		if err != nil {
+			return nil, err
+		}
+		if found {
 			if !r.re.RightToLeft() && r.runtextpos > lastStart {
 				r.searchedBefore = r.runtextpos
 				return nil, nil
@@ -183,6 +186,20 @@ func (r *runner) scan(rt []rune, textstart int, quick bool, timeout time.Duratio
 			if r.runmatch.matchcount[0] > 0 {
 				// We'll return a match even if it touches a previous empty match
 				return r.tidyMatch(quick), nil
+			}
+
+			// A failed greedy identifier already tested every possible suffix
+			// inside this run. Keep the first nonmember as a possible new start.
+			if first := r.re.identifierFirst; first != nil && r.runtextpos < len(rt) && first.CharIn(rt[r.runtextpos]) {
+				from := r.runtextpos
+				for r.runtextpos+1 < len(rt) && r.runtextpos < lastStart && r.re.identifierRest.CharIn(rt[r.runtextpos+1]) {
+					r.runtextpos++
+					if (r.runtextpos-from)&255 == 0 {
+						if err := r.checkTimeout(); err != nil {
+							return nil, err
+						}
+					}
+				}
 			}
 
 			// reset state for another go
@@ -1320,6 +1337,59 @@ func (r *runner) charAt(j int) rune {
 	return r.runtext[j]
 }
 
+// Lithe: test prefixes at the anchor, never scan past it to an unanchored hit.
+// Only starts are bounded; a boundary or literal may inspect text beyond lastStart.
+func (r *runner) findStart(lastStart int) (bool, error) {
+	a := r.code.Anchors
+	if r.code.RightToLeft || a&(syntax.AnchorBol|syntax.AnchorBolOrStart|syntax.AnchorBoundary|syntax.AnchorECMABoundary) == 0 {
+		return r.findFirstChar(), nil
+	}
+
+	last := min(lastStart, r.runtextend)
+	first := r.runtextpos
+	for pos := first; pos <= last; pos++ {
+		if pos != first && (pos-first)&255 == 0 {
+			if err := r.checkTimeout(); err != nil {
+				return false, err
+			}
+		}
+		switch a {
+		case syntax.AnchorBoundary:
+			if !r.isBoundary(pos, 0, r.runtextend) {
+				continue
+			}
+		case syntax.AnchorECMABoundary:
+			if !r.isECMABoundary(pos, 0, r.runtextend) {
+				continue
+			}
+		case syntax.AnchorBol, syntax.AnchorBolOrStart:
+			if pos != 0 && r.runtext[pos-1] != '\n' && !(a == syntax.AnchorBolOrStart && pos == r.runtextstart) {
+				continue
+			}
+		}
+		if bm := r.code.BmPrefix; bm != nil {
+			if !bm.IsMatch(r.runtext, pos, 0, r.runtextend) {
+				continue
+			}
+		} else if fc := r.code.FcPrefix; fc != nil {
+			if pos == r.runtextend {
+				continue
+			}
+			ch := r.runtext[pos]
+			if fc.CaseInsensitive {
+				ch = unicode.ToLower(ch)
+			}
+			if !fc.PrefixSet.CharIn(ch) {
+				continue
+			}
+		}
+		r.runtextpos = pos
+		return true, nil
+	}
+	r.runtextpos = last
+	return false, nil
+}
+
 func (r *runner) findFirstChar() bool {
 
 	if 0 != (r.code.Anchors & (syntax.AnchorBeginning | syntax.AnchorStart | syntax.AnchorEndZ | syntax.AnchorEnd)) {
@@ -1352,17 +1422,6 @@ func (r *runner) findFirstChar() bool {
 		}
 
 		return true // found a valid start or end anchor
-	}
-
-	// Lithe: a match that starts at a line start, as ^ does with Multiline, starts at the
-	// text's start or right after a line break, so the search moves to the next one.
-	if 0 != (r.code.Anchors&syntax.AnchorBol) && !r.code.RightToLeft && r.runtextpos > 0 && r.runtext[r.runtextpos-1] != '\n' {
-		i := slices.Index(r.runtext[r.runtextpos:r.runtextend], '\n')
-		if i < 0 {
-			r.runtextpos = r.runtextend
-			return false
-		}
-		r.runtextpos += i + 1
 	}
 
 	if r.code.BmPrefix != nil {

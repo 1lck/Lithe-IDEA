@@ -11,6 +11,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/rowkey"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -69,11 +70,16 @@ func (a *App) vcsView(p *project, it item) {
 			a.vcsDetectAgain(p, message, a.colors.Subtle)
 			return
 		}
+		a.syncVcsChangeListSettings(t.view, t.state)
 		a.drawVcsHeader(p, t)
 		ui.Divider()
+		if t.view.tab == vcsTabConsole {
+			a.drawVcsConsole(p, t)
+			return
+		}
 		a.drawVcsToolbar(p, t)
 		ui.Divider()
-		if t.view.history && (t.view.can(core.VcsCapabilityHistory) || (t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))) {
+		if t.view.tab == vcsTabHistory && t.showsHistory() {
 			a.drawVcsHistory(p, t)
 		} else {
 			a.drawVcsChanges(p, t)
@@ -85,6 +91,10 @@ func (a *App) vcsView(p *project, it item) {
 			a.drawVcsCommitChecks(p, t)
 		case t.view.rollback != nil:
 			a.drawVcsRollbackDialog(p, t)
+		case t.view.deleteModal != nil:
+			a.drawVcsDeleteDialog(p, t)
+		case t.state.lists.dialog != changeListNoDialog:
+			a.drawVcsChangeListDialog(p, t)
 		}
 	}
 }
@@ -148,6 +158,17 @@ func (a *App) drawVcsAmbiguous(p *project, window *vcsWindow) {
 	}
 }
 
+// showsHistory reports whether the History tab and pane are shown for t: either repository
+// history is negotiated, or single-file history is active (awaiting capability negotiation,
+// supported by fileHistory, or holding a failure to show and dismiss).
+func (t vcsTarget) showsHistory() bool {
+	if t.view == nil || t.state == nil {
+		return false
+	}
+	return t.view.can(core.VcsCapabilityHistory) ||
+		(t.state.historyPath != "" && (len(t.view.capabilities) == 0 || t.view.can(core.VcsCapabilityFileHistory) || t.state.historyFailure != ""))
+}
+
 // drawVcsHeader declares the working copy the window shows, a picker when Core found several,
 // where it is in the repository, and the tabs of the changes and the revisions.
 func (a *App) drawVcsHeader(p *project, t vcsTarget) {
@@ -183,21 +204,31 @@ func (a *App) drawVcsHeader(p *project, t vcsTarget) {
 			ui.Text(head).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Ellipsis().Shrink(1).MinWidth(0)
 		}
 		ui.Spacer()
-		if t.view.can(core.VcsCapabilityHistory) || (t.view.can(core.VcsCapabilityFileHistory) && t.state.historyPath != "") {
-			tab := "changes"
-			if t.view.history {
-				tab = "history"
-			}
-			ui.Part("vcs-tabs")
-			ui.Tabs(&tab, []string{"changes", "history"}, func(id string) string {
-				if id == "history" {
-					return i18n.Shared(lang, "native.history")
-				}
+		showHistory := t.showsHistory()
+		tabs := []vcsTab{vcsTabChanges}
+		if showHistory {
+			tabs = append(tabs, vcsTabHistory)
+		}
+		tabs = append(tabs, vcsTabConsole)
+		activeTab := t.view.tab
+		if activeTab == vcsTabHistory && !showHistory {
+			activeTab = vcsTabChanges
+		}
+		previousTab := activeTab
+		ui.Part("vcs-tabs")
+		ui.Tabs(&activeTab, tabs, func(tab vcsTab) string {
+			switch tab {
+			case vcsTabHistory:
+				return i18n.Shared(lang, "native.history")
+			case vcsTabConsole:
+				return i18n.Shared(lang, "git.console.title")
+			default:
 				return i18n.Shared(lang, "native.changes")
-			}).Shrink(0)
-			if history := tab == "history"; history != t.view.history {
-				ui.After(func() { t.view.history = history })
 			}
+		}).Shrink(0)
+		if activeTab != previousTab {
+			t.view.tab = activeTab
+			a.invalidator.Invalidate()
 		}
 	})
 }
@@ -283,8 +314,14 @@ func (a *App) drawVcsChanges(p *project, t vcsTarget) {
 		a.refreshVcsStatus(p, t)
 	}
 	view.commit.begin()
-	if state.status != nil && state.status.Truncated {
-		a.vcsWarning(i18n.Shared(lang, "native.thereAreTooManyChangesToListSomeAreNotShown"))
+	if state.status != nil {
+		if !state.lists.read && !state.lists.running && state.lists.failed == nil {
+			a.queueVcsChangeLists(p, t, changeListJob{})
+		}
+		if state.status.Truncated {
+			a.vcsWarning(i18n.Shared(lang, "native.thereAreTooManyChangesToListSomeAreNotShown"))
+		}
+		a.drawVcsChangeListBar(p, t)
 	}
 	// The commit area keeps its height and the changes take the rest, as in the Commit window,
 	// so a short tool window still shows the message and the Commit button.
@@ -315,36 +352,79 @@ func (a *App) drawVcsChangeList(p *project, t vcsTarget) ui.Box {
 		case len(state.rows) == 0:
 			a.gitEmpty(i18n.Shared(lang, "native.noLocalChanges"))
 		default:
-			ui.Scroll().Scrollbars().Grow(1).FillWidth().PadY(4).Children(func() {
-				for _, row := range state.rows {
-					if row.change < 0 {
-						a.drawVcsSection(p, t, row.section)
-						continue
+			var rowKeys rowkey.Keys
+			ui.List(&state.list, len(state.rows), func(item ui.ListRow) {
+				item.Element.Height(logItemHeight).FillWidth().Children(func() {
+					if state.rows[item.Index].change < 0 {
+						a.drawVcsSection(p, t, item.Index, &rowKeys)
+						return
 					}
-					a.drawVcsChangeRow(p, t, &state.status.Changes[row.change])
-				}
-			})
+					a.drawVcsChangeRow(p, t, item.Index, &rowKeys)
+				})
+			}).Scrollbars().Label(i18n.Shared(lang, "native.changes")).Grow(1).FillWidth().PadY(4)
 		}
 	})
 }
 
+// Refreshing status or regrouping files can leave the header and counts
+// unchanged. A deferred click only applies to the rows that were painted.
+func (a *App) vcsIncludeClick(p *project, t vcsTarget, index int, next bool) func() {
+	state := t.state
+	version := state.rowsVersion
+	return func() {
+		if !a.currentVcsTarget(p, t) || a.vcsChangeListsBusy(t) || state.rowsVersion != version {
+			return
+		}
+		row := state.rows[index]
+		if row.change >= 0 {
+			state.setIncluded(index, next)
+			return
+		}
+		for i := index + 1; i <= index+row.count; i++ {
+			state.setIncluded(i, next)
+		}
+	}
+}
+
 // drawVcsSection declares the title of a section of the changes, with how many it holds
 // and, for Conflicts when supported, the entry to open the conflict resolution dialog.
-func (a *App) drawVcsSection(p *project, t vcsTarget, section int) {
-	lang := a.language()
+func (a *App) drawVcsSection(p *project, t vcsTarget, index int, rowKeys *rowkey.Keys) {
+	lang, row := a.language(), t.state.rows[index]
+	if row.section == vcsSectionChangeList {
+		list, ok := t.state.lists.list(row.listID)
+		if !ok {
+			list = core.ChangeList{ID: row.listID}
+		}
+		title := a.changeListName(list)
+		if row.listID == t.state.lists.activeID() {
+			title += i18n.Shared(lang, "git.changelists.activeSuffix")
+		}
+		all := row.count > 0 && row.included == row.count
+		next := !all
+		busy := a.vcsChangeListsBusy(t) || row.count == 0
+		ui.Key(rowKeys.Next("changelist:" + row.listID))
+		ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
+			if a.treeCheckbox(&all, title).Disabled(busy).Clicked() {
+				ui.After(a.vcsIncludeClick(p, t, index, next))
+			}
+			ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
+			ui.Text(strconv.Itoa(row.count)).Muted().Shrink(0)
+		})
+		return
+	}
 	title := i18n.Shared(lang, "native.changes")
-	switch section {
+	switch row.section {
 	case vcsSectionConflicts:
 		title = i18n.Shared(lang, "native.conflicts")
 	case vcsSectionUnversioned:
 		title = i18n.Shared(lang, "native.unversionedFiles")
 	}
-	count := t.state.sectionCount(section)
-	ui.Key("section:" + strconv.Itoa(section))
+	count := row.count
+	ui.Key(rowKeys.Next("section:" + strconv.Itoa(row.section)))
 	ui.Row().MinHeight(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).PadX(8).Children(func() {
 		ui.Text(title).Weight(gfx.WeightMedium).Ellipsis().Shrink(1)
 		ui.Text(strconv.Itoa(count)).Muted().Shrink(0)
-		if section == vcsSectionConflicts && t.view.can(core.VcsCapabilityConflicts) && count > 0 {
+		if row.section == vcsSectionConflicts && t.view.can(core.VcsCapabilityConflicts) && count > 0 {
 			ui.Spacer()
 			ui.Part("resolveConflicts")
 			if ui.Button(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Small().Outline().Shrink(0).Disabled(t.view.isBusy()).Clicked() {
@@ -357,13 +437,14 @@ func (a *App) drawVcsSection(p *project, t vcsTarget, section int) {
 // drawVcsChangeRow declares the row of one change: whether it is in the commit, its name and
 // folder in the color of its status, what else the provider says of it, and its status. A click
 // selects it, a double click opens its diff, and its context menu has the actions on it.
-func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) {
+func (a *App) drawVcsChangeRow(p *project, t vcsTarget, index int, rowKeys *rowkey.Keys) {
 	lang, view, state := a.language(), t.view, t.state
+	change := &state.status.Changes[state.rows[index].change]
 	busy := view.isBusy()
-	selected := change.Path == state.selected
+	selected := change.Path == state.selected || state.lists.marked[change.Path]
 	section := vcsSection(change)
 	dir, name := path.Split(change.Path)
-	ui.Key(change.Path)
+	ui.Key(rowKeys.Next(change.Path))
 	row := ui.Row().Height(logItemHeight).FillWidth().Shrink(0).Items(ui.Center).Gap(6).
 		PadSides(0, 8, 0, float32(8+logIndent)).Hover(ui.Look{}.Background(a.colors.Hover)).
 		HitWith(ui.ID(), change.Path, gfx.HitOptions{Cursor: gfx.PointerCursorHand})
@@ -388,6 +469,12 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 				}
 			}
 		}
+		if current.Status == "unversioned" && view.can(core.VcsCapabilityFileOperations) {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.addToVcs")).Icon(a.actionIcon(actionicons.Add)).Disabled(busy).Clicked() {
+				ui.After(func() { a.addVcsPaths(p, t, []string{current.Path}, surfaceContextMenu) })
+			}
+		}
 		if section == vcsSectionConflicts && view.can(core.VcsCapabilityConflicts) {
 			if menu.Item(i18n.Shared(lang, "desktop.gitConflicts.resolve")).Icon(a.actionIcon(actionicons.Diff)).Disabled(busy).Clicked() {
 				ui.After(func() { a.showVcsConflicts(p, t, current.Path, surfaceContextMenu) })
@@ -396,24 +483,32 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 				ui.After(func() { a.resolveVcs(p, t, []string{current.Path}) })
 			}
 		}
+		if section != vcsSectionConflicts {
+			a.vcsChangeListMenuItems(p, t, current, menu)
+		}
 		if vcsVersioned(&current) {
 			menu.Separator()
 			if menu.Item(i18n.Shared(lang, "native.rollBack.variant2")).Destructive().Disabled(busy).Clicked() {
 				ui.After(func() { view.rollback = vcsPaths(&current) })
 			}
+			if current.Status != "deleted" && current.Status != "missing" && view.can(core.VcsCapabilityFileOperations) {
+				if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+					ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, true) })
+				}
+			}
+		} else if current.Status != "deleted" && current.Status != "missing" {
+			menu.Separator()
+			if menu.Item(i18n.Shared(lang, "vcs.commitFiles.deleteAction")).Icon(a.actionIcon(actionicons.Delete)).Destructive().Disabled(busy).Clicked() {
+				ui.After(func() { a.openVcsDeleteDialog(p, t, []string{current.Path}, false) })
+			}
 		}
 	})
 	row.Children(func() {
 		included := state.included(change)
+		next := !included
 		if ui.Checkbox(&included, "").Label(i18n.Shared(lang, "native.includeInCommit")).
-			Disabled(busy || section == vcsSectionConflicts).Clicked() {
-			path, include := change.Path, !state.included(change)
-			ui.After(func() {
-				if state.include == nil {
-					state.include = map[string]bool{}
-				}
-				state.include[path] = include
-			})
+			Disabled(a.vcsChangeListsBusy(t) || section == vcsSectionConflicts).Clicked() {
+			ui.After(a.vcsIncludeClick(p, t, index, next))
 		}
 		ui.Icon(fileicons.ForFile(name, a.colors.Dark)).Size(14, 14).Color(a.colors.Subtle)
 		ui.Text(name).Color(a.vcsStatusColor(change)).Ellipsis().Shrink(0).MaxWidth(320)
@@ -424,8 +519,9 @@ func (a *App) drawVcsChangeRow(p *project, t vcsTarget, change *core.VcsChange) 
 		ui.Text(a.vcsStatusTitle(change.Status)).FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 	})
 	if row.Clicked() {
-		path := change.Path
-		ui.After(func() { state.selected = path })
+		info, _ := ui.Canvas().ClickInfo()
+		mods := info.Modifiers
+		ui.After(func() { a.clickVcsChangeRow(p, t, current, mods) })
 	}
 	if row.DoubleClicked() {
 		ui.After(func() { a.showVcsDiff(p, t, current) })
@@ -506,8 +602,7 @@ func (a *App) vcsChangeDetail(change *core.VcsChange) string {
 func (a *App) drawVcsCommitArea(p *project, t vcsTarget) ui.Box {
 	view, state, text, lang := t.view, t.state, a.text.Commit, a.language()
 	busy := view.isBusy()
-	paths := state.commitPaths()
-	ready := !busy && view.checks == nil && len(paths) > 0 && strings.TrimSpace(view.message.Text()) != ""
+	ready := !a.vcsChangeListsBusy(t) && state.activeIncluded > 0 && strings.TrimSpace(view.message.Text()) != ""
 	return ui.Column().FillWidth().Clip().Pad(8).Gap(6).Children(func() {
 		message := ui.TextArea(&view.message, text.MessageLabel, text.MessagePlaceholder).FillWidth().Grow(1).Disabled(busy)
 		if message.Shortcut(ui.Primary, "enter") && ready {
@@ -527,14 +622,7 @@ func (a *App) drawVcsCommitArea(p *project, t vcsTarget) ui.Box {
 				ui.After(func() { a.commitVcs(p, t, surfaceButton) })
 			}
 			ui.Spacer()
-			count := 0
-			if state.status != nil {
-				for index := range state.status.Changes {
-					if state.included(&state.status.Changes[index]) {
-						count++
-					}
-				}
-			}
+			count := state.activeIncluded
 			ui.Text(i18n.SharedFormat(lang, "native.arg1FilesSelected", map[string]string{"arg1": strconv.Itoa(count)})).
 				FontSize(a.theme.Metrics.FontSizeS).Color(a.colors.Subtle).Shrink(0)
 			a.drawVcsCommitOptions(p, view)
@@ -555,7 +643,7 @@ func (a *App) drawVcsCommitOptions(p *project, view *vcsView) {
 	ui.Popover(button, &view.optionsOpen, spec, func() {
 		ui.Scroll().Scrollbars().FillWidth().MaxHeight(520).Children(func() {
 			ui.Column().FillWidth().Gap(8).Children(func() {
-				a.drawCommitCheckOptions(p, view.isBusy(), preCommitCheckCapabilities{
+				a.drawCommitCheckOptions(p, func() bool { return view.isBusy() }, preCommitCheckCapabilities{
 					allowAnalyze:     true,
 					allowCodeActions: true,
 					allowRunConfig:   true,

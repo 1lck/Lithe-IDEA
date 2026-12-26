@@ -586,11 +586,50 @@ test("desktop localization verifier resolves filesystem roots with spaces and Un
   assert.match(result.stderr, /desktop key missing from shared\/i18n/);
 });
 
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function runLocalizationVerifier(root) {
+  const res = spawnSync(
+    process.execPath,
+    [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+  assert.equal(res.error, undefined, res.error?.message);
+  return res;
+}
+
+// Each fixture Go file is analyzed independently by verify-app-language-localization.mjs, so
+// batching non-conflicting cases avoids spawning dozens of redundant Node/contract-load subprocesses
+// while still exercising the real CLI entry point and asserting every case's exact diagnostic.
+async function assertBatchVerifierViolations(root, cases, cleanRelPaths = []) {
+  for (const { relPath, content } of cases) {
+    const target = path.join(root, relPath);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, content);
+  }
+  const res = runLocalizationVerifier(root);
+  assert.notEqual(res.status, 0, `${res.stdout}\n${res.stderr}`);
+  for (const { relPath, label, pattern } of cases) {
+    assert.match(
+      res.stderr,
+      new RegExp(`^  ${escapeRegExp(relPath)}:\\d+ \\(${pattern.source}`, "m"),
+      label ?? relPath,
+    );
+  }
+  for (const cleanRelPath of cleanRelPaths) {
+    assert.doesNotMatch(
+      res.stderr,
+      new RegExp(`^  ${escapeRegExp(cleanRelPath)}:\\d+ \\(`, "m"),
+      `unexpected violation in ${cleanRelPath}:\n${res.stderr}`,
+    );
+  }
+}
+
 test("desktop localization verifier rejects modern Viva UI calls and uncovered UI packages", { timeout: 15000 }, async (t) => {
   const root = await fixture(t);
-  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
-
-  for (const [pkg, importUI, stmt] of [
+  const cases = [
     ["workbench", true, 'ui.Text("Settings")'],
     ["workbench", true, 'ui.Wrap("Warning details")'],
     ["workbench", true, 'ui.Paragraph("Description", 3)'],
@@ -619,17 +658,16 @@ test("desktop localization verifier rejects modern Viva UI calls and uncovered U
     ["aiwindow", true, 'ui.Text("AI Providers")'],
     ["pluginview", true, 'ui.Wrap("Plugin view error")'],
     ["custompanel", true, 'ui.Text("Custom Viva panel")'],
-  ]) {
-    const dir = path.join(root, "desktop/internal", pkg);
-    await mkdir(dir, { recursive: true });
-    const file = path.join(dir, "sample.go");
+  ].map(([pkg, importUI, stmt], index) => {
     const uiImport = importUI ? 'import "github.com/vivaui/viva/ui"\n' : "";
-    await writeFile(file, `package ${pkg}\n${uiImport}func draw() {\n\t${stmt}\n}\n`);
-    const res = verify();
-    assert.notEqual(res.status, 0, stmt);
-    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, stmt);
-    await rm(file);
-  }
+    return {
+      relPath: `desktop/internal/${pkg}/case_${index}.go`,
+      label: stmt,
+      content: `package ${pkg}\n${uiImport}func draw() {\n\t${stmt}\n}\n`,
+      pattern: /desktop interface text must use shared\/i18n/,
+    };
+  });
+  await assertBatchVerifierViolations(root, cases);
 });
 
 test("desktop localization verifier tracks indirect variables, concat, and fmt.Sprintf without false positives", { timeout: 15000 }, async (t) => {
@@ -806,16 +844,11 @@ func draw() {
 test("desktop localization verifier handles control-flow composite headers, collections, Toast/Dialog APIs, and catalog indirection", { timeout: 15000 }, async (t) => {
   const root = await fixture(t);
   const wbDir = path.join(root, "desktop/internal/workbench");
-  const appOnlyDir = path.join(root, "desktop/internal/customui");
   await mkdir(wbDir, { recursive: true });
-  await mkdir(appOnlyDir, { recursive: true });
-  const wbFile = path.join(wbDir, "edge_cases.go");
-  const appFile = path.join(appOnlyDir, "picker.go");
-  const catFile = path.join(root, "desktop/internal/i18n/edge_messages.go");
-  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+  const positiveRelPath = "desktop/internal/workbench/positive.go";
 
   // Positive control: valid map keys, anonymous non-text helper structs, Textf("%d"), and empty controls pass.
-  await writeFile(wbFile, `package workbench
+  await writeFile(path.join(root, positiveRelPath), `package workbench
 import "github.com/vivaui/viva/ui"
 func draw(n int) {
 	labels := map[string]string{"EnglishKey": i18n.Shared(lang, "menu.settings")}
@@ -827,7 +860,8 @@ func draw(n int) {
 	}
 }
 `);
-  assert.equal(verify().status, 0);
+  const clean = runLocalizationVerifier(root);
+  assert.equal(clean.status, 0, `${clean.stdout}\n${clean.stderr}`);
 
   // Control flow bodies after composite headers must not be skipped.
   const controlCases = [
@@ -849,20 +883,12 @@ func draw(n int) {
     ['true anonymous struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = struct{ Title string }{Title: "Hardcoded"}\n}\n'],
     ['ui.Textf format + arg', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\tui.Textf("%s", "Hardcoded")\n}\n'],
   ];
-  for (const [label, src] of controlCases) {
-    await writeFile(wbFile, src);
-    const res = verify();
-    assert.notEqual(res.status, 0, label);
-    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, label);
-  }
-  await rm(wbFile, { force: true });
 
   // Packages importing only viva/app are covered (SaveFileCheckbox + ShowFatalError).
-  await writeFile(appFile, 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\t_ = app.SaveFileCheckbox{Label: "Include logs"}\n}\n');
-  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
-  await writeFile(appFile, 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\tapp.ShowFatalError("Fatal", "Crash")\n}\n');
-  assert.match(verify().stderr, /desktop interface text must use shared\/i18n/);
-  await rm(appFile, { force: true });
+  const appCases = [
+    ['app.SaveFileCheckbox', 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\t_ = app.SaveFileCheckbox{Label: "Include logs"}\n}\n'],
+    ['app.ShowFatalError', 'package customui\nimport "github.com/vivaui/viva/app"\nfunc prompt() {\n\tapp.ShowFatalError("Fatal", "Crash")\n}\n'],
+  ];
 
   // Catalog files catch indirect vars, parens, concat, and fmt.Sprintf arguments.
   const catalogBadCases = [
@@ -872,11 +898,31 @@ func draw(n int) {
     ['paren field', 'package i18n\nfunc m() FooMessages { return FooMessages{Title: ("Hardcoded")} }\n'],
     ['fmt.Sprintf arg', 'package i18n\nimport "fmt"\nfunc m() string { return fmt.Sprintf("%s", "Hardcoded") }\n'],
   ];
-  for (const [label, src] of catalogBadCases) {
-    await writeFile(catFile, src);
-    assert.match(verify().stderr, /desktop catalog contains handwritten interface text/, label);
-  }
-  await rm(catFile, { force: true });
+
+  await assertBatchVerifierViolations(
+    root,
+    [
+      ...controlCases.map(([label, content], index) => ({
+        relPath: `desktop/internal/workbench/control_${index}.go`,
+        label,
+        content,
+        pattern: /desktop interface text must use shared\/i18n/,
+      })),
+      ...appCases.map(([label, content], index) => ({
+        relPath: `desktop/internal/customui/picker_${index}.go`,
+        label,
+        content,
+        pattern: /desktop interface text must use shared\/i18n/,
+      })),
+      ...catalogBadCases.map(([label, content], index) => ({
+        relPath: `desktop/internal/i18n/edge_messages_${index}.go`,
+        label,
+        content,
+        pattern: /desktop catalog contains handwritten interface text/,
+      })),
+    ],
+    [positiveRelPath],
+  );
 
   // Package-level var UI call is reported only once (no duplicate pre-pass reporting).
   const pkgVarRes = analyzeGoLocalization(
@@ -890,12 +936,10 @@ test("desktop localization verifier handles control header semicolons, func inte
   const root = await fixture(t);
   const wbDir = path.join(root, "desktop/internal/workbench");
   await mkdir(wbDir, { recursive: true });
-  const wbFile = path.join(wbDir, "syntax_cases.go");
-  const catFile = path.join(root, "desktop/internal/i18n/syntax_messages.go");
-  const verify = () => spawnSync(process.execPath, [path.join(root, "scripts/i18n/verify-app-language-localization.mjs")], { encoding: "utf8", timeout: 5000 });
+  const positiveRelPath = "desktop/internal/workbench/syntax_positive.go";
 
   // Positive control: control headers with ;, func returning interface{}/[]struct{}, forward decl, labels pass when localized.
-  await writeFile(wbFile, `package workbench
+  await writeFile(path.join(root, positiveRelPath), `package workbench
 import "github.com/vivaui/viva/ui"
 func forward() interface{}
 func items() []struct{ id string } {
@@ -917,7 +961,8 @@ func items() []struct{ id string } {
 	return nil
 }
 `);
-  assert.equal(verify().status, 0);
+  const clean = runLocalizationVerifier(root);
+  assert.equal(clean.status, 0, `${clean.stdout}\n${clean.stderr}`);
 
   const syntaxUIBadCases = [
     ['for init; cond; post', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw(n int) {\n\tfor i := 0; i < n; i++ {\n\t\tmsg := "Hardcoded"\n\t\tui.Text(msg)\n\t}\n}\n'],
@@ -933,13 +978,6 @@ func items() []struct{ id string } {
     ['pointer slice UI struct', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\t_ = []*ui.ModalSpec{{Description: "Hardcoded"}}\n}\n'],
     ['append slice taint', 'package workbench\nimport "github.com/vivaui/viva/ui"\nfunc draw() {\n\txs := []string{i18n.Shared(lang, "menu.settings")}\n\txs = append(xs, "Hardcoded")\n\tui.Text(xs[1])\n}\n'],
   ];
-  for (const [label, src] of syntaxUIBadCases) {
-    await writeFile(wbFile, src);
-    const res = verify();
-    assert.notEqual(res.status, 0, label);
-    assert.match(res.stderr, /desktop interface text must use shared\/i18n/, label);
-  }
-  await rm(wbFile, { force: true });
 
   // Catalog files with if/for header semicolons, interface{}/[]struct{} returns, and dangling exemptions.
   const catalogSyntaxBadCases = [
@@ -947,14 +985,31 @@ func items() []struct{ id string } {
     ['catalog for init; cond; post', 'package i18n\nfunc m() string {\n\tfor i := 0; i < 1; i++ {\n\t\tmsg := "Hardcoded"\n\t\treturn msg\n\t}\n\treturn Shared(English, "menu.settings")\n}\n'],
     ['catalog func returning interface{}', 'package i18n\nfunc m() interface{} {\n\treturn "Hardcoded"\n}\n'],
   ];
-  for (const [label, src] of catalogSyntaxBadCases) {
-    await writeFile(catFile, src);
-    assert.match(verify().stderr, /desktop catalog contains handwritten interface text/, label);
-  }
 
-  await writeFile(catFile, 'package i18n\n// i18n-exempt: example: not allowed in catalog\nfunc m(l Language) string { return Shared(l, "menu.settings") }\n');
-  assert.match(verify().stderr, /unattached or unused exemption comment/);
-  await rm(catFile, { force: true });
+  await assertBatchVerifierViolations(
+    root,
+    [
+      ...syntaxUIBadCases.map(([label, content], index) => ({
+        relPath: `desktop/internal/workbench/syntax_${index}.go`,
+        label,
+        content,
+        pattern: /desktop interface text must use shared\/i18n/,
+      })),
+      ...catalogSyntaxBadCases.map(([label, content], index) => ({
+        relPath: `desktop/internal/i18n/syntax_messages_${index}.go`,
+        label,
+        content,
+        pattern: /desktop catalog contains handwritten interface text/,
+      })),
+      {
+        relPath: "desktop/internal/i18n/syntax_exempt.go",
+        label: "catalog unused exemption",
+        content: 'package i18n\n// i18n-exempt: example: not allowed in catalog\nfunc m(l Language) string { return Shared(l, "menu.settings") }\n',
+        pattern: /invalid i18n-exempt annotation \(unattached or unused exemption comment/,
+      },
+    ],
+    [positiveRelPath],
+  );
 });
 
 test("desktop localization verifier covers expanded UI structs, exemption scoping, control-flow merging, switch/select isolation, parens, and multi-assign", { timeout: 15000 }, async (t) => {

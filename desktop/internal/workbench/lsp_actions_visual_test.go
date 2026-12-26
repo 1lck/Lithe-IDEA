@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,11 +237,28 @@ func main() {
 	clock := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	h.app.now = func() time.Time { return clock }
 	h.app.editorPreferences.InlayHints = true
+	// The right-clicks above prefetch the Refactor menu's code actions, so count the inlay
+	// requests from here and answer them with the operation IDs the kernel handed out.
+	base := kernel.requestCount()
+	inlayRequest := func(index int) (string, bool) {
+		if kernel.requestCount() != base+index {
+			return "", false
+		}
+		if got := kernel.request(base + index - 1).Operation; got != string(pluginSemanticInlayHints) {
+			t.Fatalf("request %d asked for %q, want inlay hints", base+index, got)
+		}
+		return fmt.Sprintf("op-%d", base+index), true
+	}
 	paint()
-	h.await("initial inlay hint request", func() bool { return kernel.requestCount() == 1 })
+	var firstOp, retryOp string
+	h.await("initial inlay hint request", func() bool {
+		var ok bool
+		firstOp, ok = inlayRequest(1)
+		return ok
+	})
 	h.settle()
 	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
-		Type: pluginSemanticCompleted, OperationID: "op-1", Method: pluginMethodInlayHints,
+		Type: pluginSemanticCompleted, OperationID: firstOp, Method: pluginMethodInlayHints,
 		Error: json.RawMessage(`{"code":-32801,"message":"Content modified"}`),
 	})
 	paint()
@@ -249,7 +267,11 @@ func main() {
 	if err := session.Advance(time.Second); err != nil {
 		t.Fatal(err)
 	}
-	h.await("inlay hint retry", func() bool { return kernel.requestCount() == 2 })
+	h.await("inlay hint retry", func() bool {
+		var ok bool
+		retryOp, ok = inlayRequest(2)
+		return ok
+	})
 
 	_, nameColumn := d.view.PositionOf(nameAt)
 	const nameHint = "name:"
@@ -268,7 +290,7 @@ func main() {
 	}
 	h.settle()
 	h.app.applyPluginSemanticEvent(server, core.BackendEvent{
-		Type: pluginSemanticCompleted, OperationID: "op-2", Method: pluginMethodInlayHints, Result: result,
+		Type: pluginSemanticCompleted, OperationID: retryOp, Method: pluginMethodInlayHints, Result: result,
 	})
 	paint()
 	for _, label := range session.Snapshot().Texts {

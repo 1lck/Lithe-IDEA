@@ -8,25 +8,24 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate"
 )
 
 type countingTokenSource struct {
-	lineTokenSource
+	lineSource
 	calls atomic.Int32
 }
 
-func (s *countingTokenSource) TokenizeLine(dst []textmate.Token, line []byte, state *textmate.StateStack, limit time.Duration) ([]textmate.Token, *textmate.StateStack, bool) {
+func (s *countingTokenSource) tokenizeLine(t *lineTokenizer, text rope.Rope, line int, state lexState, long bool) (lexState, bool) {
 	s.calls.Add(1)
-	return s.lineTokenSource.TokenizeLine(dst, line, state, limit)
+	return s.lineSource.tokenizeLine(t, text, line, state, long)
 }
 
 func TestHighlighterForegroundNeverTokenizes(t *testing.T) {
 	text := rope.FromString("package main\nvar answer = 42\n")
 	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{LineLimit: -1}, false)
 	defer h.Close()
-	ui := &countingTokenSource{lineTokenSource: h.ui.tz}
-	h.ui.tz = ui
+	ui := &countingTokenSource{lineSource: h.ui.src}
+	h.ui.src = ui
 	h.Prepare(0, 2)
 	h.Line(nil, 1)
 	next := text.Insert(0, []byte("// title\n"))
@@ -39,22 +38,22 @@ func TestHighlighterForegroundNeverTokenizes(t *testing.T) {
 }
 
 type gatedTokenSource struct {
-	lineTokenSource
+	lineSource
 	started chan struct{}
 	release chan struct{}
 	once    sync.Once
 }
 
-func (s *gatedTokenSource) TokenizeLine(dst []textmate.Token, line []byte, state *textmate.StateStack, limit time.Duration) ([]textmate.Token, *textmate.StateStack, bool) {
+func (s *gatedTokenSource) tokenizeLine(t *lineTokenizer, text rope.Rope, line int, state lexState, long bool) (lexState, bool) {
 	s.once.Do(func() { close(s.started); <-s.release })
-	return s.lineTokenSource.TokenizeLine(dst, line, state, limit)
+	return s.lineSource.tokenizeLine(t, text, line, state, long)
 }
 
 func TestHighlighterBlockedWorkerDoesNotBlockEditOrPublishStaleTokens(t *testing.T) {
 	text := rope.FromString("var answer = 42\n")
 	h := newHighlighter(testSyntax(t, "go"), text, HighlighterOptions{LineLimit: -1}, false)
-	gate := &gatedTokenSource{lineTokenSource: h.ui.tz, started: make(chan struct{}), release: make(chan struct{})}
-	h.ui.tz = gate
+	gate := &gatedTokenSource{lineSource: h.ui.src, started: make(chan struct{}), release: make(chan struct{})}
+	h.ui.src = gate
 	h.Prepare(0, 1)
 	done := make(chan struct{})
 	go func() { defer close(done); h.step() }()

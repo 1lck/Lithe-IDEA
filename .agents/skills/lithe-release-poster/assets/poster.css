@@ -1,0 +1,31 @@
+* {box-sizing:border-box;margin:0}
+body {background:#0d1017;color:#edf2fa;font:16px/1.55 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;overflow-wrap:anywhere}
+main {width:1176px;min-height:2048px;padding:62px; margin:auto;background:radial-gradient(ellipse 420px 390px at 85% 175px,#203046,transparent 80%),radial-gradient(ellipse 370px 370px at 10% 470px,#251f37,transparent 85%)}
+header,.meta,h2 {display:flex;align-items:center;gap:13px}
+header {font-size:18px;color:#a1acbc;letter-spacing:1px}
+b {background:linear-gradient(130deg,#61b9ff,#cc86ff);border-radius:12px;color:#121628;width:40px;text-align:center;font:800 22px/40px sans-serif}
+h1 {font-size:76px;line-height:1.18;letter-spacing:-2.5px;margin:14px 0}
+span {background:linear-gradient(105deg,#77baff,#aa95ff 55%,#ff7eab);background-clip:text;color:transparent}
+label {border:1px solid #ffffff0d;background:#ffffff09;padding:5px 14px;border-radius:30px;font-size:15px;color:#a8b4c4}
+.summary {margin:25px 0 40px;color:#d2dae6;font-size:23px;line-height:1.65;max-width:990px;text-wrap:balance}
+.grid {display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:16px}
+main>section,main>.grid:not(:empty) {margin-bottom:16px}
+section,article {background:#151b25;border:1px solid #ffffff0c;border-radius:18px;padding:26px 24px}
+main>.hero:not(:empty) {margin-bottom:36px}
+.hero article {background:linear-gradient(var(--c),var(--c)) top center/100% 3px no-repeat,#151b25;min-height:244px}
+.icon {font-size:26px;margin-bottom:14px}
+strong,h2 {font-size:21px;font-weight:600}
+article p {font-size:16px;color:#acb8c9;margin-top:7px}
+h2 {margin-bottom:17px}
+h2:before {content:'';border-radius:50%;width:10px;height:10px;background:var(--c);box-shadow:0 0 15px var(--c)}
+small {color:var(--c);background:color-mix(in srgb,var(--c) 15%,transparent);border-radius:24px;padding:2px 10px;font-size:14px;font-weight:500}
+ul {padding-left:21px;color:#d4dce8;font-size:17px;line-height:1.65}
+li::marker {color:var(--c)}
+li+li {margin-top:11px}
+section>.grid {gap:28px}
+section>.api {gap:10px}
+.api article {padding:15px 11px;border-radius:10px;background:#121923}
+.api strong {display:block;color:#7cdbde;font:14px/1.45 Menlo,monospace}
+.api p {font-size:15px}
+footer {padding-top:12px;white-space:pre-wrap;color:#8796aa;font-size:14px}
+footer div {color:#b3bfcf;margin-bottom:14px;font-size:15px}

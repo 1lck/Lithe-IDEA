@@ -5,7 +5,7 @@
   "capability": "退出、关闭项目或终端前按策略确认运行中程序，并在启动时检查上次遗留进程。",
   "owner": "Run",
   "verification": "分别启动合成运行、调试会话和忙碌终端，调整终止策略后退出或关闭项目，检查统一确认与取消；重新启动时检查遗留进程的保留或结束选择，确保不处理不属于本实例的进程；在设置页的终止等待时间输入框逐位键入数字，检查输入不被重绘覆盖，回车后按 Core 的上下限保存。",
-  "notes": "关闭确认统一选择全部结束或取消，没有逐项保留的后台任务卡片。启动时另行处理台账中的遗留进程。终端忙闲探测可能把替换终端解释器的程序视为空闲；Windows 的子系统终端没有忙闲探测。",
+  "notes": "关闭确认统一选择全部结束或取消，没有逐项保留的后台任务卡片。启动时另行处理台账中的遗留进程；台账登记所属宿主实例身份并跨进程加锁，仍在运行的兄弟窗口进程不会被新开项目窗口判定为残留。终端忙闲探测可能把替换终端解释器的程序视为空闲；Windows 的子系统终端没有忙闲探测，本轮 Windows 测试仅在 macOS 交叉编译通过。",
   "macos": {
     "implementationStatus": "partial",
     "verificationStatus": "pending",
@@ -20,7 +20,9 @@
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/localshell/backend_unix.go",
       "desktop/internal/processledger/processledger_unix.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/processledger/processledger_unix_test.go",
+      "desktop/internal/workbench/startup_sweep_unix_test.go"
     ]
   },
   "windows": {
@@ -37,7 +39,8 @@
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/localshell/backend_windows.go",
       "desktop/internal/processledger/processledger_windows.go",
-      "desktop/internal/buildprocess/process_windows.go"
+      "desktop/internal/buildprocess/process_windows.go",
+      "desktop/internal/processledger/processledger_windows_test.go"
     ]
   },
   "linux": {
@@ -54,7 +57,9 @@
       "desktop/internal/processledger/processledger.go",
       "desktop/internal/localshell/backend_unix.go",
       "desktop/internal/processledger/processledger_unix.go",
-      "desktop/internal/buildprocess/process_unix.go"
+      "desktop/internal/buildprocess/process_unix.go",
+      "desktop/internal/processledger/processledger_unix_test.go",
+      "desktop/internal/workbench/startup_sweep_unix_test.go"
     ]
   },
   "legacy": {

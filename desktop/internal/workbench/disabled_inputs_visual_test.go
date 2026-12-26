@@ -3,18 +3,13 @@
 package workbench
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/githubapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/store"
 	"github.com/vivaui/viva/app"
@@ -34,14 +29,14 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		open := func(t *testing.T, kernel Kernel, aiKernel ai.Kernel) (*harness, *headless.Session) {
+		open := func(t *testing.T, kernel Kernel) (*harness, *headless.Session) {
 			t.Helper()
 			prefs := store.At(t.TempDir())
 			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
 				t.Fatal(err)
 			}
 			var session *headless.Session
-			h := newHarnessWithDriver(t, Options{Kernel: kernel, AIKernel: aiKernel, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
+			h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: prefs, Languages: []string{look.language}}, func(config app.Config) (*app.Driver, func(), error) {
 				config.Width, config.Height = 1200, 760
 				var err error
 				session, err = headless.Open(config, nil, headless.Options{})
@@ -55,7 +50,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("clone-"+look.theme, func(t *testing.T) {
 			kernel := &blockingCloneKernel{testKernel: &testKernel{Client: core.NewClient()}, err: errors.New("clone blocked")}
-			h, session := open(t, kernel, nil)
+			h, session := open(t, kernel)
 			gate := newBlockingGate(t)
 			kernel.gate.Store(gate)
 
@@ -101,7 +96,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 		t.Run("commit-"+look.theme, func(t *testing.T) {
 			dir := newTestRepository(t)
 			kernel := &blockingCommitKernel{gitKernel: &gitKernel{Client: core.NewClient()}, err: errors.New("commit blocked")}
-			h, session := open(t, kernel, nil)
+			h, session := open(t, kernel)
 			p := h.openCommit(dir)
 			h.stageAll(p)
 			gate := newBlockingGate(t)
@@ -135,11 +130,10 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("inline-edit-"+look.theme, func(t *testing.T) {
 			client := core.NewClient()
-			aiKernel := &blockingAIKernel{Client: ai.NewClient(client)}
-			h, session := open(t, &testKernel{Client: client}, aiKernel)
+
+			h, session := open(t, &testKernel{Client: client})
 			h.open(t.TempDir())
-			gate := newBlockingGate(t)
-			aiKernel.gate.Store(gate)
+			gate := blockInlineExport(t, h)
 
 			p, d := openSyncDocumentText(t, h, h.app.project.root, "main.go", "package main\nfunc demo() {}\n")
 			d.view.GoToNavigation(0, 1, false)
@@ -163,7 +157,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 			if err := h.driver.Key(gfx.KeyEnter, 0); err != nil {
 				t.Fatal(err)
 			}
-			gate.AwaitStarted(t, "AI ConfigurationSources")
+			gate.AwaitStarted(t, "workspace ai.generate")
 			pumpBusyFrame(t, h)
 			if !h.app.inline.running {
 				t.Fatal("inline edit did not enter running state")
@@ -175,7 +169,7 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 
 		t.Run("rename-"+look.theme, func(t *testing.T) {
 			semKernel := &semanticTestKernel{testKernel: &testKernel{Client: core.NewClient()}}
-			h, session := open(t, semKernel, nil)
+			h, session := open(t, semKernel)
 			f := openSemanticFixture(t, h, semKernel)
 			f.d.view.GoToNavigation(0, 1, false)
 			if err := h.driver.Key(gfx.KeyF2, 0); err != nil {
@@ -215,10 +209,9 @@ func TestVisualBusyDisabledInputs(t *testing.T) {
 }
 
 // TestVisualRemainingWorkbenchBusyDisabledInputs captures paired idle (focused) and busy frames
-// across dark/zh-Hans and light/en for the remaining 7 workbench busy-disabled input sites
-// (#1821 Item 1 Batch 4): plugin VCS commit, Agent question answer, GitHub PR reply and create PR
-// markdown editors, Remote Dev Container form, Remote host browser path, Run Config copy/folder
-// name fields, and Build Options ignored paths.
+// across dark/zh-Hans and light/en for the remaining workbench busy-disabled input sites
+// (#1821 Item 1 Batch 4): plugin VCS commit, Remote Dev Container form, Remote host browser path,
+// Run Config copy/folder name fields, and Build Options ignored paths.
 func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
 	if out == "" {
@@ -247,18 +240,6 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 				return s.Driver(), s.Close, nil
 			}
 		}
-		open := func(t *testing.T, kernel Kernel, agentKernel *agents.Client) (*harness, *headless.Session) {
-			t.Helper()
-			var session *headless.Session
-			h := newHarnessWithDriver(t, Options{
-				Kernel:      kernel,
-				AgentKernel: agentKernel,
-				Store:       newPrefs(t),
-				Languages:   []string{look.language},
-			}, makeDriver(&session))
-			return h, session
-		}
-
 		t.Run("vcs-commit-"+look.theme, func(t *testing.T) {
 			kernel := &blockingVcsKernel{testKernel: &testKernel{Client: core.NewClient()}, err: errors.New("vcs checkin blocked")}
 			var session *headless.Session
@@ -293,126 +274,6 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			kernel.gate.Store(nil)
-		})
-
-		t.Run("agent-question-"+look.theme, func(t *testing.T) {
-			agentKernel := &blockingAgentCore{
-				agentCore: &agentCore{answers: map[string]string{"agents.prompt": `{"turn":1}`}},
-				err:       errors.New("question blocked"),
-			}
-			h, session := open(t, &testKernel{Client: core.NewClient()}, agents.NewClient(agentKernel))
-			h.open(t.TempDir())
-			gate := newBlockingGate(t)
-			agentKernel.gate.Store(gate)
-
-			conversation := sampleAgentConversation()
-			request := agents.QuestionRequest{
-				Turn:    1,
-				Request: "q1",
-				Questions: []agents.Question{{
-					ID:        "one",
-					Title:     "Scope",
-					Text:      "Which scope?",
-					AllowText: true,
-					Options:   []agents.QuestionOption{{ID: "a", Label: "Current file"}},
-				}},
-			}
-			fixtureEvent(conversation.transcript, agents.Event{
-				Kind: "interactionState",
-				InteractionState: agents.InteractionState{
-					ActiveTurn: 1,
-					CanStop:    true,
-					Questions:  []agents.QuestionRequest{request},
-				},
-			})
-			v := &h.app.agentsView
-			v.catalog = []agents.CatalogAgent{conversation.agent}
-			v.configured = true
-			v.conversations = []*agentConversation{conversation}
-			h.chromeAction(core.SetChromeOpen(itemAgents, true))
-			h.settle()
-
-			h.sendClick(center(h.pageHit("Scope").Bounds))
-			if err := h.driver.Type("include headless tests"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit("Scope").ID {
-				t.Fatalf("agent question idle focused ID = %v, want %v", got, h.pageHit("Scope").ID)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-question-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			h.app.answerAgentQuestion(h.app.project, conversation, request, false)
-			gate.AwaitStarted(t, "agents.respondQuestion")
-			pumpBusyFrame(t, h)
-			if conversation.questionAnswering != "q1" {
-				t.Fatalf("questionAnswering = %q, want q1", conversation.questionAnswering)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-question-busy-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			agentKernel.gate.Store(nil)
-		})
-
-		t.Run("github-reply-"+look.theme, func(t *testing.T) {
-			h, session := open(t, &testKernel{Client: core.NewClient()}, nil)
-			h.open(newTestRepository(t))
-			gate := newBlockingGate(t)
-			client := &pullRequestClientStub{
-				respond: func(ctx context.Context, request core.GitHubRequest) (json.RawMessage, error) {
-					if request.Operation == "createPullRequestComment" {
-						if err := gate.SignalAndWait(ctx); err != nil {
-							return nil, err
-						}
-						return nil, errors.New("comment blocked")
-					}
-					return pullRequestFixtureResponse(request)
-				},
-			}
-			h.app.github.mu.Lock()
-			h.app.github.client, h.app.github.token = client, "fixture-token"
-			h.app.github.mu.Unlock()
-			p := h.app.project
-			detail := fixtureMergeablePullRequest(7)
-			h.app.pullRequests = pullRequestState{
-				open: true, owner: p, root: p.git.repositoryRoot(p.root),
-				repo: &core.GitHubRepo{Owner: "fixture", Name: "workspace"}, filter: "open",
-				loaded: true, items: []githubapi.PullRequest{detail}, selected: 7,
-			}
-			installFixturePullRequestTab(h, &pullRequestTab{
-				open: true, root: p.root, repo: h.app.pullRequests.repo, selected: 7,
-				tab: pullRequestOverview, detail: &detail, detailGen: 1, mergeMethod: "squash",
-				descriptionText: newPullRequestMarkdown(detail.Body),
-			})
-			h.chromeAction(core.SetChromeOpen(itemGitHub, true))
-
-			lang := h.app.language()
-			pr := p.pullRequestTabs.list[0]
-			h.sendClick(center(h.pageHit(i18n.Shared(lang, "desktop.github.markdown.edit")).Bounds))
-			replyLabel := i18n.Shared(lang, "desktop.github.reply")
-			h.sendClick(center(h.pageHit(replyLabel).Bounds))
-			if err := h.driver.Type("Looks ready to merge"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(replyLabel).ID {
-				t.Fatalf("github reply idle focused ID = %v, want %v", got, h.pageHit(replyLabel).ID)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-reply-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			h.app.postPullRequestComment(p, pr)
-			gate.AwaitStarted(t, "createPullRequestComment")
-			pumpBusyFrame(t, h)
-			if !pr.replyPending {
-				t.Fatal("PR reply did not enter pending state")
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-reply-busy-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
 		})
 
 		t.Run("remote-devcontainer-"+look.theme, func(t *testing.T) {
@@ -487,7 +348,8 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 
 		t.Run("runconfig-folder-"+look.theme, func(t *testing.T) {
 			kernel := &blockingRunConfigKernel{testKernel: &testKernel{Client: core.NewClient()}}
-			h, session := open(t, kernel, nil)
+			var session *headless.Session
+			h := newHarnessWithDriver(t, Options{Kernel: kernel, Store: newPrefs(t), Languages: []string{look.language}}, makeDriver(&session))
 			h.open(t.TempDir())
 			p := h.app.project
 			h.app.post(func(a *App) { a.refreshRunConfigurations(p) })
@@ -569,241 +431,6 @@ func TestVisualRemainingWorkbenchBusyDisabledInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			kernel.editGate.Store(nil)
-		})
-	}
-}
-
-// TestVisualGitHubCreatePullRequestTitleDisabled captures paired idle (focused), busy
-// (submitting PR), and generating (AI drafting) frames for the Create Pull Request form controls
-// (#2911, #2914) across dark/zh-Hans and light/en at 1280x900.
-func TestVisualGitHubCreatePullRequestTitleDisabled(t *testing.T) {
-	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
-	if out == "" {
-		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
-	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		t.Run(look.theme, func(t *testing.T) {
-			prefs := store.At(t.TempDir())
-			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
-				t.Fatal(err)
-			}
-			var session *headless.Session
-			state := newCreatePRDisabledHarnessWithDriver(t, prefs, []string{look.language}, func(config app.Config) (*app.Driver, func(), error) {
-				config.Width, config.Height = 1280, 900
-				s, err := headless.Open(config, nil, headless.Options{})
-				if err != nil {
-					return nil, nil, err
-				}
-				session = s
-				return s.Driver(), s.Close, nil
-			})
-			h := state.h
-			p := h.app.project
-			cr := &h.app.prCreate
-			cr.body.SetText("Summary of changes")
-			h.app.invalidator.Invalidate()
-			h.settle()
-
-			lang := h.app.language()
-			titleLabel := i18n.Shared(lang, "desktop.github.prTitle")
-			baseLabel := i18n.Shared(lang, "desktop.github.create.base")
-			createLabel := i18n.Shared(lang, "desktop.github.createPullRequest")
-			h.sendClick(center(h.pageHit(titleLabel).Bounds))
-			if err := h.driver.Type("Fix disabled PR title input"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
-				t.Fatalf("create PR title idle focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
-			}
-			if h.pageHit(baseLabel).Disabled || h.pageHit(createLabel).Disabled {
-				t.Fatalf("create PR idle controls disabled = (base:%v create:%v), want both false", h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			busyGate := newBlockingGate(t)
-			state.submitGate.Store(busyGate)
-			h.app.submitCreatePullRequest(p)
-			busyGate.AwaitStarted(t, "createPullRequest")
-			pumpBusyFrame(t, h)
-			if !cr.busy || !h.pageHit(titleLabel).Disabled {
-				t.Fatalf("create PR busy state = (busy:%v titleDisabled:%v), want both true", cr.busy, h.pageHit(titleLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-busy-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			state.submitGate.Store(nil)
-			busyGate.Release()
-			h.settle()
-
-			h.sendClick(center(h.pageHit(titleLabel).Bounds))
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(titleLabel).ID {
-				t.Fatalf("create PR title pre-generating focused ID = %v, want %v", got, h.pageHit(titleLabel).ID)
-			}
-			genGate := newBlockingGate(t)
-			state.aiKernel.gate.Store(genGate)
-			h.app.generatePullRequestDescription(p)
-			genGate.AwaitStarted(t, "AI ConfigurationSources for PR description")
-			pumpBusyFrame(t, h)
-			if !cr.generating || !h.pageHit(titleLabel).Disabled || !h.pageHit(baseLabel).Disabled || !h.pageHit(createLabel).Disabled {
-				t.Fatalf("create PR generating state = (generating:%v titleDisabled:%v baseDisabled:%v createDisabled:%v), want all true", cr.generating, h.pageHit(titleLabel).Disabled, h.pageHit(baseLabel).Disabled, h.pageHit(createLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "github-create-pr-title-generating-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			state.aiKernel.gate.Store(nil)
-			genGate.Release()
-			h.settle()
-		})
-	}
-}
-
-// TestVisualAgentResumeReadOnlyComposers captures paired idle (focused) and continuing (ReadOnly)
-// frames across dark/zh-Hans and light/en at 1200x760 for the two Agent resuming prompt
-// composers (#1821 Item 1): History session viewer (agents_record.go:642) and dormant conversation
-// continuation (agents_chat_view.go:1431).
-func TestVisualAgentResumeReadOnlyComposers(t *testing.T) {
-	out := os.Getenv("LITHE_VISUAL_OUTPUT_DIR")
-	if out == "" {
-		t.Skip("set LITHE_VISUAL_OUTPUT_DIR")
-	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, look := range []struct{ theme, language string }{{"dark", "zh-Hans"}, {"light", "en"}} {
-		newPrefs := func(t *testing.T) *store.Store {
-			t.Helper()
-			prefs := store.At(t.TempDir())
-			if err := prefs.Save(settingsFile, settings{Theme: themeChoice(look.theme), Language: look.language, DisableAutoSave: true}); err != nil {
-				t.Fatal(err)
-			}
-			return prefs
-		}
-		makeDriver := func(session **headless.Session) func(app.Config) (*app.Driver, func(), error) {
-			return func(config app.Config) (*app.Driver, func(), error) {
-				config.Width, config.Height = 1200, 760
-				s, err := headless.Open(config, nil, headless.Options{})
-				if err != nil {
-					return nil, nil, err
-				}
-				*session = s
-				return s.Driver(), s.Close, nil
-			}
-		}
-
-		t.Run("agent-record-composer-"+look.theme, func(t *testing.T) {
-			var session *headless.Session
-			h, agentKernel, agent := newAgentResumeHarness(t, newPrefs(t), []string{look.language}, makeDriver(&session), errors.New("record resume blocked"))
-			record := openAgentRecordViewerForTest(h, agent)
-			now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC).UnixMilli()
-			recorded := agents.RecordPage{
-				Start: 0,
-				End:   1024,
-				Messages: []agents.RecordedMessage{
-					{ID: "u1", Role: "user", Text: "Explain why the retry check returned early.", AtMs: now - 120_000},
-					{ID: "a1", Role: "assistant", Text: "The handler exited on the first transient timeout before retrying.", AtMs: now - 60_000},
-				},
-			}
-			projected := agents.NewClient(core.NewClient())
-			viewID, err := projected.OpenRecordView(context.Background(), "", h.app.project.root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer projected.ReleaseView(context.Background(), viewID)
-			recorded, err = projected.InstallRecordPage(context.Background(), viewID, 1, recorded, true, false, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			h.app.applyRecordPage(record, recorded, true, nil)
-			h.chromeAction(core.SetChromeOpen(itemAgents, true))
-			h.settle()
-
-			lang := h.app.language()
-			promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
-			sendLabel := i18n.Shared(lang, "desktop.agents.send")
-
-			warmGate := newBlockingGate(t)
-			agentKernel.gate.Store(warmGate)
-			h.sendClick(center(h.pageHit(promptLabel).Bounds))
-			warmGate.AwaitStarted(t, "agents.start warm")
-			pumpBusyFrame(t, h)
-			if err := h.driver.Type("Also check backoff limits"); err != nil {
-				t.Fatal(err)
-			}
-			pumpBusyFrame(t, h)
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(promptLabel).ID {
-				t.Fatalf("record composer idle focused ID = %v, want %v", got, h.pageHit(promptLabel).ID)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-record-composer-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
-				t.Fatal(err)
-			}
-			pumpBusyFrame(t, h)
-			promptHit := h.pageHit(promptLabel)
-			if !record.continuing || !promptHit.ReadOnly || promptHit.Disabled || !h.pageHit(sendLabel).Disabled {
-				t.Fatalf("record composer continuing state = continuing:%v readOnly:%v disabled:%v sendDisabled:%v",
-					record.continuing, promptHit.ReadOnly, promptHit.Disabled, h.pageHit(sendLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-record-composer-continuing-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			agentKernel.gate.Store(nil)
-			warmGate.Release()
-			h.settle()
-		})
-
-		t.Run("agent-dormant-composer-"+look.theme, func(t *testing.T) {
-			var session *headless.Session
-			h, agentKernel, agent := newAgentResumeHarness(t, newPrefs(t), []string{look.language}, makeDriver(&session), errors.New("dormant resume blocked"))
-			conversation := openDormantAgentConversationForTest(h, agent)
-			fixturePrompt(conversation.transcript, "Check the existing retry guard.")
-			fixtureEvent(conversation.transcript, agents.Event{Kind: "message", Turn: 1, Role: "assistant", MessageID: "m1", Text: "The guard skips retries when the session is already closing."})
-			h.chromeAction(core.SetChromeOpen(itemAgents, true))
-			h.settle()
-
-			lang := h.app.language()
-			promptLabel := i18n.Shared(lang, "desktop.agents.promptLabel")
-			sendLabel := i18n.Shared(lang, "desktop.agents.send")
-
-			h.sendClick(center(h.pageHit(promptLabel).Bounds))
-			if err := h.driver.Type("Add a test for the closing guard"); err != nil {
-				t.Fatal(err)
-			}
-			h.settle()
-			if got := h.driver.Snapshot().Focused; got != h.pageHit(promptLabel).ID {
-				t.Fatalf("dormant composer idle focused ID = %v, want %v", got, h.pageHit(promptLabel).ID)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-dormant-composer-idle-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-
-			startGate := newBlockingGate(t)
-			agentKernel.gate.Store(startGate)
-			if err := h.driver.Key(gfx.KeyEnter, primaryModifier()); err != nil {
-				t.Fatal(err)
-			}
-			startGate.AwaitStarted(t, "agents.start dormant")
-			pumpBusyFrame(t, h)
-			promptHit := h.pageHit(promptLabel)
-			if !conversation.continuing || !promptHit.ReadOnly || promptHit.Disabled || !h.pageHit(sendLabel).Disabled {
-				t.Fatalf("dormant composer continuing state = continuing:%v readOnly:%v disabled:%v sendDisabled:%v",
-					conversation.continuing, promptHit.ReadOnly, promptHit.Disabled, h.pageHit(sendLabel).Disabled)
-			}
-			if err := session.Screenshot(filepath.Join(out, "agent-dormant-composer-continuing-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
-			}
-			agentKernel.gate.Store(nil)
-			startGate.Release()
-			h.settle()
 		})
 	}
 }

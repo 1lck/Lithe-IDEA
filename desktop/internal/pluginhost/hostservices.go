@@ -11,7 +11,8 @@ import (
 )
 
 // MethodPrefix is the namespace every host service method lives in. Grants in a
-// start request use full method names rather than service names.
+// start request may be service-level names or full method names as declared by
+// Core's `plugins.hostApi.describe` catalog.
 const MethodPrefix = "lithe/host/"
 
 // RequestTimeout is the deadline a machine host request gets. User-choice
@@ -20,6 +21,8 @@ const RequestTimeout = 30 * time.Second
 
 // Failure codes the contract defines for a refused host request.
 const (
+	// CodeUnavailable reports a method that does not exist or does not belong to the named service.
+	CodeUnavailable = "plugin.host.unavailable"
 	// CodeMethodNotDeclared reports a method this host never registered.
 	CodeMethodNotDeclared = "plugin.host.methodNotDeclared"
 	// CodePermissionDenied reports a method the plugin's permissions do not grant.
@@ -93,28 +96,11 @@ type serviceHandler struct {
 type Services struct {
 	mu       sync.RWMutex
 	handlers map[string]serviceHandler
-	// serviceGrants are service-level grant names a launch plan lists next to
-	// method names, such as "workspace" or "functions".
-	serviceGrants map[string]struct{}
 }
 
 // NewServices returns an empty registry.
 func NewServices() *Services {
-	return &Services{handlers: make(map[string]serviceHandler), serviceGrants: make(map[string]struct{})}
-}
-
-// GrantService makes a service-level grant name available, for a service whose
-// requests this host answers through registered handlers or Core itself (the
-// cross-plugin "functions" relay). A grant name is not a method name, so it is
-// kept apart from the handlers: Respond never dispatches on it.
-func (s *Services) GrantService(name string) error {
-	if name == "" || len(name) > 64 {
-		return fmt.Errorf("%w: %q is not a service grant", ErrServiceRegistration, name)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.serviceGrants[name] = struct{}{}
-	return nil
+	return &Services{handlers: make(map[string]serviceHandler)}
 }
 
 // Register adds one machine handler under its full method name.
@@ -161,12 +147,9 @@ func (s *Services) Grant() []string {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	methods := make([]string, 0, len(s.handlers)+len(s.serviceGrants))
+	methods := make([]string, 0, len(s.handlers))
 	for method := range s.handlers {
 		methods = append(methods, method)
-	}
-	for name := range s.serviceGrants {
-		methods = append(methods, name)
 	}
 	sort.Strings(methods)
 	return methods

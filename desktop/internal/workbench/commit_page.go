@@ -1,9 +1,6 @@
 package workbench
 
-import (
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
-)
+import "github.com/vivaui/viva/ui"
 
 // commitView is the window's state of the Commit tool window that is not the project's: the
 // splitter between the change list and the commit area, and what the last paint declared.
@@ -13,6 +10,7 @@ type commitView struct {
 	// paint that draws it.
 	focus bool
 	split ui.SplitterState
+	key   string
 	// areaHeight is the chosen height of the commit area; the change list takes what is
 	// left, so the commit area keeps its height when the tool window is resized.
 	areaHeight float32
@@ -45,6 +43,7 @@ func (v *commitView) begin() {
 // the splitter between them; the area keeps its chosen height while the list keeps its least,
 // and the list takes the rest.
 func (a *App) drawCommitBody(v *commitView, key string, list, area func() ui.Box) {
+	v.key = key
 	a.chosenSize(key, &v.areaHeight, v.split.Dragging())
 	height := v.areaHeight
 	if v.bodyHeight > 0 {
@@ -73,16 +72,6 @@ func (v *commitView) capture() {
 		v.adoptArea()
 	}
 	v.bodyHeight = height
-}
-
-// splitKey gives a key to the splitter between the list and the commit area, which a Page does
-// not route to the splitter.
-func (v *commitView) splitKey(event gfx.KeyEvent) gfx.EventResult {
-	r := v.split.Key(event)
-	if r.Handled {
-		v.adoptArea()
-	}
-	return r
 }
 
 // adoptArea takes the splitter's position as the height of the commit area.

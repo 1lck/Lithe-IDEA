@@ -3,16 +3,21 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginsettings"
 )
 
 // loadPluginPreferenceSources supplies one operation's real native layers to
-// Core. It runs on the operation worker; it never reads on the window thread.
-func (a *App) loadPluginPreferenceSources(ctx context.Context, manifest json.RawMessage, workspace string) (pluginsettings.Snapshot, error) {
+// Core. It runs on the operation worker with a kernel captured on the window
+// thread; it never reads a.kernel in the background or reads files on the window thread.
+func (a *App) loadPluginPreferenceSources(ctx context.Context, kernel Kernel, manifest json.RawMessage, workspace string) (pluginsettings.Snapshot, error) {
+	if kernel == nil {
+		return pluginsettings.Snapshot{}, errors.New("plugin settings kernel is unavailable")
+	}
 	root := ""
 	if a.store != nil {
 		root = a.store.Dir()
 	}
-	return pluginsettings.New(a.kernel, root).Load(ctx, manifest, workspace)
+	return pluginsettings.New(kernel, root).Load(ctx, manifest, workspace)
 }

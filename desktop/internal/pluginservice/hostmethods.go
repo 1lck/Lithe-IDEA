@@ -15,15 +15,11 @@ import (
 )
 
 // Host service grants and methods this client answers. A launch plan lists
-// service-level grants ("workspace", "functions") next to method-level ones, and
-// Core narrows the session to the intersection with what Register/GrantService
-// declared here, so a method is only advertised when a handler exists.
+// service-level grants ("workspace", "functions") next to method-level ones;
+// Core's `plugins.hostApi.describe` catalog determines which grants are
+// admitted from the registered native handlers and Core-served methods.
 const (
 	grantWorkspace = "workspace"
-	// grantFunctions is the cross-plugin relay. Core finds the provider, checks the
-	// declarations and dispatches the call itself; the host only supplies the
-	// plugin and context snapshot (SyncFunctionRelay) and starts a callee's backend.
-	grantFunctions = "functions"
 
 	methodListContexts   = pluginhost.MethodPrefix + "workspace/listContexts"
 	methodGetContext     = pluginhost.MethodPrefix + "workspace/getContext"
@@ -37,26 +33,33 @@ const (
 	notifyLSNotification = pluginhost.MethodPrefix + "languageServer/didReceiveNotification"
 )
 
-// registerHostServices wires the handlers of every host service this client
-// serves. A later service (run, debug, terminal, editor, documents, credentials)
-// adds one more register call here: a handler gets the caller from
-// pluginhost.CallerFrom, so per-plugin scoping never needs a second registry.
+// registerHostServices wires the baseline host service handlers served during
+// Open (workspace, build, recent projects, subscriptions, language server,
+// credentials, run, and debug). Workbench-backed services (browser, workflows,
+// workspace find/watch/read, documents, editor, terminals, content providers,
+// file changes, tests, editor actions/providers, search providers, and window
+// messages) register later through AttachWorkbench on the same HostServices
+// registry, where handlers get the caller from pluginhost.CallerFrom.
 func (s *Service) registerHostServices() error {
 	machine := []struct {
 		method  string
 		handler pluginhost.Handler
 	}{
 		{methodListContexts, s.handleListContexts},
+		{methodSettingsWatch, s.handleSettingsWatch},
 		{methodBuildGetOptions, s.handleBuildGetOptions},
 		{methodBuildWatchConfiguration, s.handleBuildWatchConfiguration},
 		{methodGetContext, s.handleGetContext},
 		{methodGetFolders, s.handleGetFolders},
+		{methodToolsResolve, s.handleToolsResolve},
 		{methodRecentProjectsList, s.handleRecentProjectsList},
 		{methodRecentProjectsEdit, s.handleRecentProjectsEdit},
 		{methodRecentProjectsSetCapacity, s.handleRecentProjectsSetCapacity},
 		{methodDisposeSub, s.handleDisposeSubscription},
 		{methodLSNotify, s.handleLanguageServerNotify},
 		{methodLSSetStatus, s.handleLanguageServerSetStatus},
+		{methodKeymapImportListInputs, s.handleKeymapImportListInputs},
+		{methodKeymapImportReadChunk, s.handleKeymapImportReadChunk},
 	}
 	for _, entry := range machine {
 		if err := s.HostServices.Register(entry.method, entry.handler); err != nil {
@@ -82,11 +85,6 @@ func (s *Service) registerHostServices() error {
 	if err := s.HostServices.Register(methodDebugStart, s.Runs.handleDebugStart); err != nil {
 		return err
 	}
-	for _, grant := range append([]string{grantWorkspace, grantFunctions}, agentHostMethods...) {
-		if err := s.HostServices.GrantService(grant); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -95,7 +93,7 @@ func failure(code, message string) *pluginhost.Failure {
 }
 
 func invalidParams(err error) *pluginhost.Failure {
-	return failure("plugin.host.invalidParams", err.Error())
+	return failure(CodeInvalidParams, err.Error())
 }
 
 func contextFailure(err error) *pluginhost.Failure {
@@ -111,6 +109,7 @@ type contextJSON struct {
 	Name           string         `json:"name"`
 	Authority      map[string]any `json:"authority"`
 	Folders        []folderJSON   `json:"folders"`
+	Trusted        bool           `json:"trusted"`
 	StateDirectory string         `json:"stateDirectory,omitempty"`
 }
 
@@ -127,6 +126,7 @@ func (s *Service) contextJSON(pluginID string, workspace WorkspaceContext) conte
 		Name:       workspace.Name,
 		Authority:  map[string]any{"kind": "local"},
 		Folders:    []folderJSON{{RootID: s.Contexts.RootID(pluginID, workspace.Path), Name: workspace.Name, Path: workspace.Path}},
+		Trusted:    workspace.Trusted,
 	}
 }
 

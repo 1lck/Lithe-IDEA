@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "messages": [
+    {
+      "id": "desktop.plugins.dependency.missing",
+      "description": "An installed plugin cannot run because the plugin it depends on is not installed. {name} is that plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.plugins.dependency.disabled",
+      "description": "An installed plugin cannot run because the plugin it depends on is switched off. {name} is that plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.plugins.dependency.version",
+      "description": "An installed plugin cannot run because it was written for another version of the plugin it depends on. {name} is that plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.plugins.dependency.blocked",
+      "description": "An installed plugin cannot run because the plugin it depends on lacks a dependency itself. {name} is that plugin.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "name": "string"
+      }
+    },
+    {
+      "id": "desktop.plugins.dependency.status",
+      "description": "Status of an enabled plugin that cannot run without another plugin. Keep it to a few words.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.plugins.dependency.cannotRun",
+      "description": "Error shown when a plugin is stopped or was just installed without the plugin it depends on. {reason} is one of the other desktop.plugins.dependency texts.",
+      "platforms": [
+        "desktop"
+      ],
+      "parameters": {
+        "plugin": "string",
+        "reason": "string"
+      }
+    }
+  ],
+  "locales": {
+    "en-US": {
+      "desktop.plugins.dependency.missing": "Depends on {name}. Install it first.",
+      "desktop.plugins.dependency.disabled": "Depends on {name}. Enable it first.",
+      "desktop.plugins.dependency.version": "Depends on another version of {name}. Update both plugins.",
+      "desktop.plugins.dependency.blocked": "Depends on {name}, which is missing a plugin it depends on.",
+      "desktop.plugins.dependency.status": "Missing dependency",
+      "desktop.plugins.dependency.cannotRun": "{plugin} can’t run. {reason}"
+    },
+    "zh-CN": {
+      "desktop.plugins.dependency.missing": "依赖于 {name}，请先安装它。",
+      "desktop.plugins.dependency.disabled": "依赖于 {name}，请先启用它。",
+      "desktop.plugins.dependency.version": "依赖于 {name} 的另一个版本，请更新这两个插件。",
+      "desktop.plugins.dependency.blocked": "依赖于 {name}，而它也缺少依赖的插件。",
+      "desktop.plugins.dependency.status": "缺少依赖",
+      "desktop.plugins.dependency.cannotRun": "{plugin} 无法运行：{reason}"
+    }
+  }
+}

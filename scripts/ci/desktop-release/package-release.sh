@@ -250,19 +250,13 @@ case "$GOOS" in
         ;;
     linux)
         if [[ "$ARCH" == "amd64" ]]; then
-            DEB_ARCH="amd64"
-            RPM_ARCH="x86_64"
             EXPECTED_MACHINE="x86-64"
             RUST_TARGET="x86_64-unknown-linux-gnu"
         else
-            DEB_ARCH="arm64"
-            RPM_ARCH="aarch64"
             EXPECTED_MACHINE="aarch64"
             RUST_TARGET="aarch64-unknown-linux-gnu"
         fi
         STEM="lithe-$VERSION-linux-$ARCH"
-        DEB_NAME="lithe_${VERSION}_${DEB_ARCH}.deb"
-        RPM_NAME="lithe-$VERSION-1.$RPM_ARCH.rpm"
         if [[ -n "${LITHE_LINUX_BUILD_ENV:-}" ]]; then
             "$LITHE_LINUX_BUILD_ENV" exec "$ROOT_DIR/scripts/desktop/package-desktop.sh" --arch "$ARCH" --format "$FORMATS" --out "$OUT_DIR" --stable
         else
@@ -270,10 +264,8 @@ case "$GOOS" in
         fi
 
         TARBALL="$OUT_DIR/$STEM.tar.gz"
-        DEB="$OUT_DIR/$DEB_NAME"
-        RPM="$OUT_DIR/$RPM_NAME"
-        if [[ ! -s "$TARBALL" || ! -s "$DEB" || ! -s "$RPM" ]]; then
-            printf '%s\n' 'The Linux tarball, Debian package or RPM is missing or empty.' >&2
+        if [[ ! -s "$TARBALL" ]]; then
+            printf '%s\n' 'The Linux tarball is missing or empty.' >&2
             exit 1
         fi
         if ! tar -tzf "$TARBALL" | awk -v program="$STEM/lithe" '$0 == program { found = 1 } END { exit !found }'; then
@@ -311,25 +303,7 @@ case "$GOOS" in
             node "$ROOT_DIR/scripts/desktop/verify/verify-linux-glibc.mjs" \
                 --max "$LITHE_LINUX_MAX_GLIBC" --arch "$ARCH" "${GLIBC_CHECK_TARGETS[@]}"
         fi
-        DEB_VERSION="$(dpkg-deb -f "$DEB" Version)"
-        DEB_ARCHITECTURE="$(dpkg-deb -f "$DEB" Architecture)"
-        if [[ "$DEB_VERSION" != "$VERSION" ]]; then
-            printf '%s\n' "The Debian package says version $DEB_VERSION, not $VERSION." >&2
-            exit 1
-        fi
-        if [[ "$DEB_ARCHITECTURE" != "$DEB_ARCH" ]]; then
-            printf '%s\n' "The Debian package says architecture $DEB_ARCHITECTURE, not $DEB_ARCH." >&2
-            exit 1
-        fi
         write_checksum "$STEM.tar.gz"
-        rpm --checksig --nosignature "$RPM"
-        RPM_METADATA="$(rpm -qp --queryformat '%{VERSION} %{RELEASE} %{ARCH}' "$RPM")"
-        if [[ "$RPM_METADATA" != "$VERSION 1 $RPM_ARCH" ]]; then
-            printf '%s\n' "The RPM metadata is $RPM_METADATA, expected $VERSION 1 $RPM_ARCH." >&2
-            exit 1
-        fi
-        write_checksum "$DEB_NAME"
-        write_checksum "$RPM_NAME"
         ;;
 esac
 

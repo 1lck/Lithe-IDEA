@@ -276,8 +276,11 @@ func (w pluginWorkbench) OpenPreview(ctx context.Context, root string, request p
 					if d.html != nil && d.html.entry != nil {
 						d.html.entry.close()
 					}
-					if d.markdown != nil && d.markdown.web != nil {
-						d.markdown.web.entry.close()
+					if d.markdown != nil {
+						d.markdown.cancelImages()
+						if d.markdown.web != nil {
+							d.markdown.web.entry.close()
+						}
 					}
 					d.html, d.markdown = nil, nil
 				}
@@ -355,6 +358,83 @@ func (w pluginWorkbench) ShowTextDiff(ctx context.Context, root string, request 
 		return struct{}{}, nil
 	})
 	return err
+}
+
+// OpenPluginView shows one of the calling plugin's own declared tool window views in an editor
+// tab (plugin_view_tab.go). Core has already refused a view the plugin does not declare.
+func (w pluginWorkbench) OpenPluginView(ctx context.Context, root string, request pluginservice.PluginViewRequest) error {
+	_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+		p, err := a.projectAt(root)
+		if err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, a.openPluginViewTab(p, request)
+	})
+	return err
+}
+
+// OpenSettings navigates only. Resolve installed IDs off the window thread, including
+// disabled plugins; opening their page must never enable or install anything.
+func (w pluginWorkbench) OpenSettings(ctx context.Context, root, target, pluginID string) error {
+	if target == "plugin" {
+		if w.app.plugins == nil {
+			return hostError(pluginservice.CodeUnavailable, "Plugin settings are unavailable.")
+		}
+		entries, err := w.app.plugins.CurrentInstalled(ctx)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Installed.ID == pluginID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return hostError(pluginservice.CodeNotFound, "The plugin is not installed.")
+		}
+	}
+	_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+		if _, err := a.projectAt(root); err != nil {
+			return struct{}{}, err
+		}
+		if a.application == nil || a.settingsWindow == nil {
+			return struct{}{}, hostError(pluginservice.CodeUnavailable, "Settings are unavailable.")
+		}
+		switch target {
+		case "settings":
+			a.openSettings(surfaceButton)
+		case "plugin":
+			a.openInstalledPluginSettings(surfaceButton, pluginID)
+		case "marketplace":
+			a.openSettingsPage(surfaceButton, settingsMarketplace)
+		default:
+			return struct{}{}, hostError(pluginservice.CodeUnsupportedOption, "Unknown settings page.")
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
+// ShowWorkspaceChanges opens the Changes tab, not a diff of a single repository or file.
+func (w pluginWorkbench) ShowWorkspaceChanges(ctx context.Context, root string) error {
+	_, err := onWindow(w.app, ctx, func(a *App) (struct{}, error) {
+		if _, err := a.projectAt(root); err != nil {
+			return struct{}{}, err
+		}
+		a.raiseWorkflowWindow()
+		a.showChanges()
+		return struct{}{}, nil
+	})
+	return err
+}
+
+func (a *App) raiseWorkflowWindow() {
+	if a.sessions != nil {
+		a.sessions.activate(a)
+	}
+	a.showMainWindow()
 }
 
 func (w pluginWorkbench) UpdateOutput(ctx context.Context, root string, update pluginservice.OutputUpdate) error {
@@ -609,7 +689,11 @@ func (a *App) pluginOutputView(p *project) {
 	console.Fill().MinWidth(runConsoleMinWidth)
 	if a.elementShortcut(console, "editor.find") {
 		focused := ui.Canvas().Focused()
-		ui.After(func() { a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut) })
+		ui.After(func() {
+			if a.project == p {
+				a.openOutputFind(&output.find, &output.view, focused, surfaceShortcut)
+			}
+		})
 	}
 }
 
@@ -642,7 +726,7 @@ func (a *App) pluginOutputRow(state *pluginWorkflowUI, output *pluginOutput, sel
 }
 
 // pluginOutputConsole declares a channel's console with the actions a run's console has on its
-// right: soft-wrap, scroll to the end and clear.
+// right: find, soft-wrap, scroll to the end and clear.
 func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 	if output.find.refocus {
 		if !output.find.returnFocus.IsZero() {
@@ -667,10 +751,18 @@ func (a *App) pluginOutputConsole(p *project, output *pluginOutput) {
 		a.outputListWithScroll(p, &output.view, scope, a.text.Build.Output, &output.buffer, 0, a.runWrap, &output.scrollToEnd, &output.find, menu).Grow(1)
 	})
 	ui.Divider()
-	a.runConsoleActions(output.buffer.empty(), &output.find, &output.view, func() {
+	a.runConsoleActions(p, output.buffer.empty(), &output.find, &output.view, func() {
+		if output.buffer.empty() {
+			return
+		}
 		output.view.ScrollToEnd()
 		output.scrollToEnd = true
-	}, output.clear)
+	}, func() {
+		if output.buffer.empty() {
+			return
+		}
+		output.clear()
+	})
 }
 
 func (a *App) pluginWorkflowStatus() {

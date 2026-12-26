@@ -20,6 +20,7 @@ func (a *App) drawCommitFiles(p *project) {
 		a.gitEmpty(a.text.Git.Loading)
 		return
 	}
+	previous := f.nestedSelection
 	f.collect(p)
 	clickedRow := -1
 	ui.Part("changes")
@@ -39,16 +40,29 @@ func (a *App) drawCommitFiles(p *project) {
 		f.list.Select(clickedRow)
 		ui.Canvas().RequestFocus(f.list.RowID(clickedRow))
 	}
-	if f.list.Changed() {
+	if clickedRow >= 0 || f.list.Changed() {
+		f.nestedSelection = nestedCommitFile{}
 		if sel := f.list.Selected(); sel >= 0 && sel < len(f.visible) {
 			r := f.data.rows[f.visible[sel]]
 			section := &f.data.sections[r.section]
-			if r.kind == commitFileLeaf && (section.repo == nil || section.repo.Role == core.RepositoryWorkspace) {
+			if r.kind == commitFileLeaf && section.repo != nil && section.repo.Role != core.RepositoryWorkspace {
+				p.lists.clearSelection()
+				f.nestedSelection = nestedCommitFile{section.repo.ID, section.changes[r.file].Path}
+				f.nestedRow = sel
+			} else if r.kind == commitFileLeaf && f.list.Changed() {
 				path := section.changes[r.file].Path
 				p.lists.selected, p.lists.anchor = path, path
 				p.lists.marked = map[string]bool{path: true}
 			}
 		}
+	} else if f.nestedSelection.repoID != "" && f.list.Selected() != f.nestedRow {
+		// Select after List has received the new row count. A refresh may
+		// move this file beyond the previous end of the list.
+		f.list.Select(f.nestedRow)
+	}
+	// The toolbar was drawn before a fold, refresh or key press changed the selection.
+	if previous != f.nestedSelection {
+		a.invalidator.Invalidate()
 	}
 	submitted := -1
 	if idx, ok := f.list.Submitted(); ok {
@@ -63,8 +77,10 @@ func (a *App) drawCommitFiles(p *project) {
 		case commitFileLeaf:
 			if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
 				a.openChange(p, section.changes[r.file], surfaceShortcut)
-				a.invalidator.Invalidate()
+			} else {
+				a.openNestedChange(p, section.repo.ID, section.changes[r.file], surfaceShortcut)
 			}
+			a.invalidator.Invalidate()
 		case commitFolder:
 			key := f.data.folderKey(r)
 			if f.closed == nil {
@@ -112,7 +128,16 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 	switch r.kind {
 	case commitWorkspaceHeader:
 		g := p.nested.groups
-		a.drawChangeListHeader(listRow, t.ChangeList, t.Files(g.FileCount), g.AllStaged, g.StageAll != nil, p.commit.busy, &p.nested.listFolded, func() {
+		stageable := false
+		if g.StageAll != nil {
+			for _, repo := range g.StageAll.Repositories {
+				if len(repo.Paths) > 0 && !p.nestedRepoUnavailable(repo.ID) {
+					stageable = true
+					break
+				}
+			}
+		}
+		a.drawChangeListHeader(listRow, t.ChangeList, t.Files(g.FileCount), g.AllStaged, stageable, p.commit.busy, &p.nested.listFolded, func() {
 			if g.StageAll != nil {
 				a.stageWorkspace(p, *g.StageAll)
 			}
@@ -153,7 +178,8 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 		if all {
 			checkLabel = t.UnstageFile(r.dir)
 		}
-		busy := p.commit.busy || (section.list != nil && !p.listsReady())
+		repoUnavailable := section.repo != nil && section.repo.Role != core.RepositoryWorkspace && p.nestedRepoUnavailable(section.repo.ID)
+		busy := p.commit.busy || repoUnavailable || (section.list != nil && !p.listsReady())
 		toggleFold := func() {
 			if f.closed == nil {
 				f.closed = make(map[commitFolderKey]bool)
@@ -196,13 +222,24 @@ func (a *App) drawCommitFileRow(p *project, rowIndex int, listRow gfx.ID) bool {
 		if section.repo == nil || section.repo.Role == core.RepositoryWorkspace {
 			return a.drawCommitChange(p, change, leafIndent, !grouped)
 		}
-		toggled, _, _, _ := a.drawChangeRow(change, p.commit.busy, false, leafIndent, !grouped, func() func(*ui.MenuItems) {
-			return func(*ui.MenuItems) {}
+		id := section.repo.ID
+		selected := f.nestedSelection == (nestedCommitFile{id, change.Path})
+		// A refresh can replace this list slot with the same path in another repository.
+		ui.Key(id + "\x00" + change.Path)
+		toggled, opened, clicked, _ := a.drawChangeRow(change, p.commit.busy || p.nestedRepoUnavailable(id), selected, leafIndent, !grouped, func() func(*ui.MenuItems) {
+			return a.nestedChangeMenuItems(p, id, change)
 		})
-		if repo, ok := p.nested.repo(section.repo.ID); toggled && ok {
-			target := *repo
-			ui.After(func() { a.stageNestedChange(p, target, change) })
+		if toggled {
+			if repo, ok := p.nested.repo(id); ok {
+				target := *repo
+				ui.After(func() { a.stageNestedChange(p, target, change) })
+			}
+			return false
 		}
+		if opened {
+			ui.After(func() { a.openNestedChange(p, id, change, surfaceButton) })
+		}
+		return clicked
 	}
 	return false
 }

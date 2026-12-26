@@ -23,6 +23,7 @@ type pluginPrompt struct {
 	// mono shows the text in a fixed-pitch font, for commands and paths.
 	mono    bool
 	actions []string
+	choices []string
 	// check, when set, is the label of a checkbox under the text, such as "Don't ask
 	// again"; checked is its state, which onAnswer reads. checkHelp, when set, is shown by an
 	// information button beside it.
@@ -141,6 +142,17 @@ func (a *App) pluginPromptView() {
 			return
 		}
 		ui.Scroll().Scrollbars().Grow(1).FillWidth().Children(func() {
+			if len(prompt.choices) > 0 {
+				ui.Column().FillWidth().Gap(4).Children(func() {
+					for i, label := range prompt.choices {
+						ui.KeyInt(i)
+						if ui.Button(label).FillWidth().Outline().Tooltip(label).Clicked() {
+							chosen = i
+						}
+					}
+				})
+				return
+			}
 			text := ui.Wrap(prompt.text).FontSize(13)
 			if prompt.mono {
 				text.Mono()

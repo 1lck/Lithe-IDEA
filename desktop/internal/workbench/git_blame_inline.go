@@ -66,7 +66,7 @@ func (a *App) refreshInlineBlame(p *project, d *document) {
 		return
 	}
 	root := p.git.repositoryRoot(p.root)
-	rel, ok := gitRelativePath(root, d.path)
+	rel, ok := p.gitRelativePath(d.path)
 	if !ok {
 		return
 	}

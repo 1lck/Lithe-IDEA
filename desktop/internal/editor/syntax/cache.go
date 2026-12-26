@@ -34,6 +34,10 @@ type cacheEntry struct {
 	n       uint32
 	used    uint32
 	pending bool
+	// An unchanged line after a single-line edit can be restored if the worker
+	// confirms its input state. Never expose its old colors before then.
+	unconfirmed bool
+	readPlain   bool
 }
 
 // defaultCacheLines is how many lines a highlighter keeps tokens for: dozens of screens.
@@ -74,6 +78,10 @@ func (c *tokenCache) get(line int) ([]uint32, bool) {
 		return nil, false
 	}
 	c.touch(i)
+	if c.entries[i].unconfirmed {
+		c.entries[i].readPlain = true
+		return plainLine[:], true
+	}
 	e := c.entries[i]
 	return c.arena[e.off : e.off+e.n], true
 }
@@ -93,10 +101,12 @@ func (c *tokenCache) put(line int, tokens []uint32) bool {
 			c.pending--
 			e.pending = false
 		}
+		readPlain := e.readPlain
+		e.unconfirmed, e.readPlain = false, false
 		old := c.arena[e.off : e.off+e.n]
 		if slices.Equal(old, tokens) {
 			c.touch(i)
-			return false
+			return readPlain && !slices.Equal(tokens, plainLine[:])
 		}
 		if len(tokens) <= len(old) {
 			copy(old, tokens)
@@ -120,6 +130,44 @@ func (c *tokenCache) put(line int, tokens []uint32) bool {
 	}
 	c.maybeCompact()
 	return true
+}
+
+// deferSuffix keeps only completed pinned lines for a possible early stop. Until
+// confirmed they behave like ordinary pending placeholders, including on scroll.
+func (c *tokenCache) deferSuffix(first int) {
+	at, _ := c.search(first)
+	kept := c.entries[:at]
+	for _, e := range c.entries[at:] {
+		if !c.pinned(e.line) {
+			c.live -= int(e.n)
+			continue
+		}
+		e.pending, e.unconfirmed = true, true
+		c.pending++
+		kept = append(kept, e)
+	}
+	c.entries = kept
+}
+
+// confirmSuffix restores only the edit's untouched lines, not new display requests.
+func (c *tokenCache) confirmSuffix(from int) (first, last int) {
+	first, last = -1, -1
+	at, _ := c.search(from)
+	for i := at; i < len(c.entries); i++ {
+		e := &c.entries[i]
+		if !e.unconfirmed {
+			continue
+		}
+		if e.readPlain && !slices.Equal(c.arena[e.off:e.off+e.n], plainLine[:]) {
+			if first < 0 {
+				first = int(e.line)
+			}
+			last = int(e.line)
+		}
+		e.pending, e.unconfirmed, e.readPlain = false, false, false
+		c.pending--
+	}
+	return first, last
 }
 
 // remove drops the lines from first to last.

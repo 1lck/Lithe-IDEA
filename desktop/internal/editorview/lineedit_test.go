@@ -41,6 +41,21 @@ func TestLineEditRejectsStaleWindow(t *testing.T) {
 	}
 }
 
+func TestLineEditSelectOnlyInWindow(t *testing.T) {
+	v := New(Config{Content: Prepare([]byte("skip\nprev\n[🙂](url)"))})
+	t.Cleanup(v.Close)
+	end := v.TextSnapshot().Len()
+	v.SetSelection(end, end)
+	in, ok := v.LineEditInput()
+	if !ok || in.StartByte() != len("skip\n") || !v.SelectLineRange(in, 10, 3) || v.SelectedText() != "url" || v.Undo() {
+		t.Fatal("selecting a link destination must preserve the buffer and undo history")
+	}
+	v.SetReadOnly(true)
+	if v.SelectLineRange(in, 0, 1) {
+		t.Fatal("selected in a read-only view")
+	}
+}
+
 func TestLineEditNeedsEditableView(t *testing.T) {
 	v := New(Config{Content: Prepare([]byte("a"))})
 	t.Cleanup(v.Close)

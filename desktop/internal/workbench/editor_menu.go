@@ -8,7 +8,6 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/fileicons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -114,16 +113,13 @@ func (a *App) editorMenuItems(p *project, d *document) func(*ui.MenuItems) {
 		a.editorCompareMenuItems(p, d, menu)
 		if !p.standalone {
 			menu.Separator()
-			item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
-			if item.Disabled(readOnly || !a.aiKernelReady()).Clicked() {
-				ui.After(func() {
-					a.selectDocument(p, d.id)
-					a.requestInlineEdit(p, d.view)
-				})
-			}
-			if a.canSendEditorContextToAgent(p, d) {
-				if menu.Item(a.sendToAgentLabel(d)).Icon(icons.Bot).Clicked() {
-					ui.After(func() { a.sendEditorContextToAgent(p, d, surfaceContextMenu) })
+			if a.inlineEditReady() {
+				item := a.withCommandKeys(menu.Item(a.text.Keymap.InlineEdit), shortcuts.InlineEdit)
+				if item.Disabled(readOnly).Clicked() {
+					ui.After(func() {
+						a.selectDocument(p, d.id)
+						a.requestInlineEdit(p, d.view)
+					})
 				}
 			}
 		}
@@ -468,11 +464,14 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 	}
 	lookup, suppressGit := a.resolveFileVcsMenu(p, menu, path)
 	inGitRepo := false
+	inPluginVcs := false
 	if suppressGit {
 		if lookup != nil && lookup.outcome == fileVcsOutcomePlugin {
 			if _, view, state, root, ok := a.lookupVcsTarget(p, lookup); ok && !(state.loading && view.capabilities == nil) {
+				inPluginVcs = true
 				ch := state.change(lookup.rel)
 				unversioned := ch != nil && !vcsVersioned(ch)
+				addedVcs := false
 				if view.can(core.VcsCapabilityAnnotate) && (!unversioned || d.annotate.active) {
 					if hasAbove {
 						menu.Separator()
@@ -490,11 +489,15 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 						})
 					}
 					hasAbove = true
+					addedVcs = true
+				}
+				if a.vcsHunkMenu(p, d, menu, line, hasAbove && !addedVcs) {
+					hasAbove = true
 				}
 			}
 		}
 	} else if p.git.isRepository() {
-		if rel, ok := gitRelativePath(p.git.repositoryRoot(p.root), path); ok {
+		if rel, ok := p.gitRelativePath(path); ok {
 			inGitRepo = true
 			if hasAbove {
 				menu.Separator()
@@ -528,6 +531,13 @@ func (a *App) gutterMenuItems(p *project, d *document, menu *ui.MenuItems, line 
 		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.git.settings.gutter")).Checked(on).Clicked() {
 			ui.After(func() {
 				a.performed("git.gutter.toggle", surfaceContextMenu)
+				a.setHideGitGutter(on)
+			})
+		}
+	} else if inPluginVcs {
+		if on := a.gitGutterEnabled(); menu.Item(i18n.Shared(language, "desktop.contextMenu.showChangeMarkers")).Checked(on).Clicked() {
+			ui.After(func() {
+				a.performed("vcs.gutter.toggle", surfaceContextMenu)
 				a.setHideGitGutter(on)
 			})
 		}

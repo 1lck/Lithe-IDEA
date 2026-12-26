@@ -21,6 +21,9 @@ type commitFiles struct {
 	first      *core.GitChange // first visible file the active scope can preview
 	listFolded bool
 	list       ui.ListState
+
+	nestedSelection nestedCommitFile
+	nestedRow       int // position in the current visible rows, valid for a nested selection
 }
 
 type commitFolderKey struct{ section, dir string }
@@ -72,11 +75,12 @@ func (f *commitFiles) invalidate() {
 }
 
 func (a *App) setCommitDirectoryView(grouped bool) {
-	for _, tab := range a.openTabs() {
-		tab.settings.GitChangesFolderView = grouped
-		if p := tab.project; p != nil {
-			p.commit.files.invalidate()
-		}
+	if a.settings.GitChangesFolderView == grouped {
+		return
+	}
+	a.settings.GitChangesFolderView = grouped
+	if p := a.project; p != nil {
+		p.commit.files.invalidate()
 	}
 	a.saveSettings()
 }
@@ -365,10 +369,15 @@ func (f *commitFiles) collect(p *project) {
 	f.visible = f.visible[:0]
 	f.first = nil
 	f.listFolded = n.listFolded
+	f.nestedRow = -1
 	for i := 0; i < len(f.data.rows); {
 		r := f.data.rows[i]
 		f.visible = append(f.visible, i)
 		section := f.data.sections[r.section]
+		if f.nestedSelection.repoID != "" && r.kind == commitFileLeaf && section.repo != nil &&
+			section.repo.ID == f.nestedSelection.repoID && section.changes[r.file].Path == f.nestedSelection.path {
+			f.nestedRow = len(f.visible) - 1
+		}
 		if f.first == nil && r.kind == commitFileLeaf &&
 			(section.repo == nil || section.repo.Role == core.RepositoryWorkspace) &&
 			(section.list == nil || section.list.ID == p.lists.activeID()) {
@@ -382,6 +391,10 @@ func (f *commitFiles) collect(p *project) {
 		default:
 			i++
 		}
+	}
+	if f.nestedSelection.repoID != "" && f.nestedRow < 0 {
+		f.list.Select(-1)
+		f.nestedSelection = nestedCommitFile{}
 	}
 	// Input can still address the last painted list after a status refresh or fold.
 	visible := f.visible
