@@ -136,8 +136,9 @@ test('local runs build and test modules side by side, time them and start whatev
     'env GOARCH') echo arm64 ;;
     *) : ;;
   esac`);
-  script('scripts/desktop/build-desktop-core.sh', `[[ $1 == --checkout-only ]]
-    [[ ! -e "$HOME/module/left/dist" ]]
+  script('scripts/desktop/build-desktop-core.sh', `[[ $1 == --checkout-only ]] || exit 1
+    [[ ! -e "$HOME/module/left/dist" ]] || exit 1
+    mkdir -p "$HOME/.artifacts/desktop/lithe-core-rust/source/.git"
     touch "$HOME/core.ready"`);
   script('scripts/desktop/desktop-go.sh', `if [[ $1 == run ]]; then
     mkdir -p "$5"
