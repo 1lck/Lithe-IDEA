@@ -4,6 +4,8 @@
 
 ## 先说结论
 
+**适用范围变更。** [#3527](https://github.com/1lck/Lithe-IDEA/pull/3527) 移除了宿主内置的 AI 管理入口。下文记录当时的提案，记忆页尚未落地。继续评估时，请从 [Agent Manager 模块](../../../../module/agent-manager/README.md)的窗口和[接入协议](../../../../module/agent-manager/protocol/README.md)开始，重新核对数据读写应由谁负责。
+
 AI 管理窗口要新增一个“记忆”页（Issue #2654 的最后一项）。参照项目 magpie 的记忆页管的是它自己建的“跨 Agent 共享记忆库”，并不读各 Agent 自己的记忆文件；而 Lithe 已接入的 Agent 都有自己的记忆（Claude Code 的自动记忆目录、Codex 的生成式记忆目录）。所以本提案推荐：记忆页直接读写各 Agent 自己的记忆文件，不另建共享库。
 
 记忆放在哪、什么格式、怎么解释，由 Agent 插件声明并用插件函数回答；列表、搜索、读写、冲突保护、备份和回收站这些通用逻辑都在 Rust Core；宿主只画界面。`CLAUDE.md`、`AGENTS.md` 这类指令文件仍归“资源库 → 指令”页，记忆页不改它们。
@@ -325,9 +327,9 @@ magpie 的“记忆”是资源库里的一个页签（和指令、MCP、技能�
 
 - `desktop/internal/aiwindow/`
 - `desktop/internal/agents/`
-- `desktop/internal/workbench/ai_window.go`
+- `module/agent-manager/window.go`
 - `shared/i18n/features/`
-- `shared/platform-feature-matrix/features/agent-management-window.json`
+- `module/agent-manager/protocol/README.md`
 - Lithe-core-rust 仓库的 `shared/plugins/contract/v1/`、`shared/plugins/reference/domains/agents.md` 和 `rust/crates/`（新增 `agentMemory.*` 命令与 `configuration.memory` 声明）
 - lithe-ai-plugins 仓库里 Claude Code 与 Codex 插件的清单和后端（新增 `memory.read`、`memory.edit` 函数）
 

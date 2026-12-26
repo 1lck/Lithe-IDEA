@@ -186,7 +186,11 @@ func (v *vcsView) selectRoot(rootID string) {
 	if v.root == rootID {
 		return
 	}
+	if old := v.roots[v.root]; old != nil {
+		old.lists.resetDialog()
+	}
 	v.reset()
+	v.rollback = nil
 	v.deleteModal = nil
 	v.optionsOpen = false
 	v.root = rootID
@@ -208,8 +212,15 @@ type vcsRootView struct {
 	include map[string]bool
 	// selected is the path of the selected change.
 	selected string
+	// lists tracks local ChangeLists for this working copy.
+	lists changeListState
 	// rows are the list of changes as it shows, collected when the status arrives.
-	rows []vcsRow
+	rows           []vcsRow
+	rowsVersion    uint64 // changes if the status, group membership or inclusion changes
+	list           ui.ListState
+	paths          []string // file rows in display order for Shift selection
+	byPath         map[string]int
+	activeIncluded int // changes, not paths: a rename counts once
 	// history is the loaded revisions, newest first, and cursor the next page's, nil at the end.
 	history        []core.VcsHistoryEntry
 	cursor         *string
@@ -242,6 +253,9 @@ func (s *vcsState) clearFailures() {
 // the status at its index.
 type vcsRow struct {
 	section, change int
+	listID          string
+	header          int // containing section's row
+	count, included int // section totals, maintained when a checkbox changes
 }
 
 // Sections of the list of changes, in their order.
@@ -249,6 +263,7 @@ const (
 	vcsSectionConflicts = iota
 	vcsSectionChanges
 	vcsSectionUnversioned
+	vcsSectionChangeList
 )
 
 // vcsSection is the section a change shows in.
@@ -275,47 +290,99 @@ func vcsIncludedByDefault(change *core.VcsChange) bool {
 
 // included reports whether change is in the commit.
 func (r *vcsRootView) included(change *core.VcsChange) bool {
+	if vcsSection(change) == vcsSectionConflicts {
+		return false
+	}
 	if include, ok := r.include[change.Path]; ok {
 		return include
 	}
 	return vcsIncludedByDefault(change)
 }
 
-// collectRows lists the changes under their sections, each section that has any.
+// collectRows rebuilds section totals and the Shift-selection order when the status
+// or membership changes. Scrolling and painting only visit the visible rows.
 func (r *vcsRootView) collectRows() {
-	r.rows = r.rows[:0]
+	r.rowsVersion++
+	r.rows, r.paths, r.activeIncluded = r.rows[:0], r.paths[:0], 0
 	if r.status == nil {
 		return
 	}
-	for _, section := range []int{vcsSectionConflicts, vcsSectionChanges, vcsSectionUnversioned} {
-		header := false
-		for index := range r.status.Changes {
-			if vcsSection(&r.status.Changes[index]) != section {
-				continue
+	var sections [vcsSectionChangeList][]int
+	grouped := r.lists.inUse()
+	var groups map[string][]int
+	if grouped {
+		groups = make(map[string][]int, len(r.lists.state.Lists))
+	}
+	for index := range r.status.Changes {
+		change := &r.status.Changes[index]
+		section := vcsSection(change)
+		if grouped && section != vcsSectionConflicts {
+			id := r.changeListOf(change)
+			groups[id] = append(groups[id], index)
+		} else {
+			sections[section] = append(sections[section], index)
+		}
+	}
+	add := func(section int, id string, indexes []int) {
+		header := len(r.rows)
+		r.rows = append(r.rows, vcsRow{section: section, change: -1, listID: id, count: len(indexes)})
+		for _, index := range indexes {
+			change := &r.status.Changes[index]
+			r.paths = append(r.paths, change.Path)
+			r.rows = append(r.rows, vcsRow{section: section, change: index, listID: id, header: header})
+			if r.included(change) {
+				r.rows[header].included++
 			}
-			if !header {
-				r.rows = append(r.rows, vcsRow{section: section, change: -1})
-				header = true
-			}
-			r.rows = append(r.rows, vcsRow{section: section, change: index})
+		}
+		if !grouped || id == r.lists.activeID() {
+			r.activeIncluded += r.rows[header].included
+		}
+	}
+	for section, indexes := range sections {
+		if len(indexes) != 0 {
+			add(section, "", indexes)
+		}
+	}
+	if grouped {
+		for _, list := range r.lists.state.Lists {
+			add(vcsSectionChangeList, list.ID, groups[list.ID])
 		}
 	}
 }
 
-// sectionCount is how many changes show in section.
-func (r *vcsRootView) sectionCount(section int) int {
-	count := 0
-	for _, row := range r.rows {
-		if row.section == section && row.change >= 0 {
-			count++
-		}
+func (r *vcsRootView) setIncluded(index int, included bool) {
+	row := r.rows[index]
+	if row.change < 0 || row.section == vcsSectionConflicts {
+		return
 	}
-	return count
+	change := &r.status.Changes[row.change]
+	if r.included(change) == included {
+		return
+	}
+	if r.include == nil {
+		r.include = make(map[string]bool)
+	}
+	r.include[change.Path] = included
+	r.rowsVersion++
+	delta := -1
+	if included {
+		delta = 1
+	}
+	r.rows[row.header].included += delta
+	if r.inActiveChangeList(change) {
+		r.activeIncluded += delta
+	}
 }
 
 // change is the change at path, nil when the status has none.
 func (r *vcsRootView) change(path string) *core.VcsChange {
 	if r.status == nil || path == "" {
+		return nil
+	}
+	if r.byPath != nil {
+		if index, ok := r.byPath[path]; ok {
+			return &r.status.Changes[index]
+		}
 		return nil
 	}
 	for index := range r.status.Changes {
@@ -326,8 +393,8 @@ func (r *vcsRootView) change(path string) *core.VcsChange {
 	return nil
 }
 
-// commitPaths are the paths a commit of the included changes names: each change's path, and the
-// old path of a move, which the commit also records.
+// commitPaths are the paths a commit of the included changes in the active ChangeList names:
+// each change's path, and the old path of a move, which the commit also records.
 func (r *vcsRootView) commitPaths() []string {
 	var paths []string
 	if r.status == nil {
@@ -335,20 +402,17 @@ func (r *vcsRootView) commitPaths() []string {
 	}
 	for index := range r.status.Changes {
 		change := &r.status.Changes[index]
-		if !r.included(change) {
+		if vcsSection(change) == vcsSectionConflicts || !r.inActiveChangeList(change) || !r.included(change) {
 			continue
 		}
-		paths = append(paths, change.Path)
-		if change.OldPath != nil && *change.OldPath != change.Path {
-			paths = append(paths, *change.OldPath)
-		}
+		paths = append(paths, vcsPaths(change)...)
 	}
 	slices.Sort(paths)
 	return slices.Compact(paths)
 }
 
-// checkPaths are the included working-copy paths that exist on disk for host pre-commit
-// analyzers such as language server diagnostics.
+// checkPaths are the included active-ChangeList working-copy paths that exist on disk for host
+// pre-commit analyzers such as language server diagnostics.
 func (r *vcsRootView) checkPaths() []string {
 	var paths []string
 	if r.status == nil {
@@ -356,7 +420,7 @@ func (r *vcsRootView) checkPaths() []string {
 	}
 	for index := range r.status.Changes {
 		change := &r.status.Changes[index]
-		if !r.included(change) || change.Status == "deleted" || change.Status == "missing" {
+		if vcsSection(change) == vcsSectionConflicts || !r.inActiveChangeList(change) || !r.included(change) || change.Status == "deleted" || change.Status == "missing" {
 			continue
 		}
 		paths = append(paths, change.Path)
@@ -1075,6 +1139,10 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 		if err == nil {
 			err = json.Unmarshal(decoded, &status)
 		}
+		byPath := make(map[string]int, len(status.Changes))
+		for i := range status.Changes {
+			byPath[status.Changes[i].Path] = i
+		}
 		var treeEntries []vcsTreeEntry
 		var treeOwnerErr error
 		var treeOwnerCanceled bool
@@ -1099,16 +1167,23 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 				}
 				return
 			}
-			t.state.status = &status
+			t.state.status, t.state.byPath = &status, byPath
 			t.state.statusVersion++
-			if t.state.change(t.state.selected) == nil {
+			present := func(path string) bool {
+				_, ok := byPath[path]
+				return ok
+			}
+			if !present(t.state.selected) {
 				t.state.selected = ""
 			}
+			t.state.lists.keepSelection(present)
 			for path := range t.state.include {
-				if t.state.change(path) == nil {
+				if !present(path) {
 					delete(t.state.include, path)
 				}
 			}
+			t.state.lists.hidden = a.settings.HideChangeLists
+			t.state.lists.statusGen++
 			t.state.collectRows()
 			if !p.safeMode() && p.trust.revision == trustRev {
 				if p.vcs.generation != vcsGen {
@@ -1127,6 +1202,7 @@ func (a *App) refreshVcsStatus(p *project, t vcsTarget) {
 					p.vcs.tree.setRoot(vcsGen, trustRev, vcsTreeStatusKey{vcs: t.window.Vcs, rootID: t.root.ID}, treeEntries, p.vcs.detection.Ambiguous)
 				}
 			}
+			a.queueVcsChangeLists(p, t, changeListJob{})
 			a.syncVcsConflictDialog(p, t)
 			a.reloadVcsDiffs(p, t)
 			a.refreshVcsAnnotates(p, t.window.Vcs, t.root.ID)
@@ -1276,7 +1352,7 @@ func (a *App) openVcsHistoryTarget(p *project, t vcsTarget, filePath, focusRevis
 		a.reduceChrome(core.SetChromeOpen(t.id, true))
 	}
 	t.view.tab = vcsTabHistory
-	t.view.root = t.root.ID
+	t.view.selectRoot(t.root.ID)
 	sameScope := t.state.historyPath == filePath
 	if sameScope && t.state.historyLoaded && !t.state.historyLoading {
 		if focusRevision == "" {
@@ -1401,13 +1477,49 @@ func (a *App) runVcsOperationWith(p *project, t vcsTarget, operation string, arg
 // commitVcs runs host and optional pre-commit checks, then commits the included changes with the
 // message in the window.
 func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
-	if t.view.isBusy() || t.view.checks != nil {
+	// A new detection can drop the last root without selecting a replacement.
+	// The retained view and draft alone cannot authorize a provider write.
+	if p == nil || p.vcs.detecting || p.vcs.failure != "" || !slices.Contains(p.vcs.detection.Roots, t.root) {
+		return
+	}
+	detection := p.vcs.generation
+	current := func() bool {
+		return a.currentVcsTarget(p, t) && !p.safeMode() && p.vcs.generation == detection
+	}
+	if !current() || a.vcsChangeListsBusy(t) || t.state.lists.dialog != changeListNoDialog {
 		return
 	}
 	message := strings.TrimSpace(t.view.message.Text())
 	paths := t.state.commitPaths()
 	if message == "" || len(paths) == 0 {
 		return
+	}
+	activeListID := t.state.lists.activeID()
+	listInUse := t.state.lists.inUse()
+	// Automation also calls valid while this view's own checks are running.
+	valid := func() bool {
+		return current() && a.vcsListsReady(t.state) &&
+			t.state.lists.inUse() == listInUse && (!listInUse || t.state.lists.activeID() == activeListID) &&
+			strings.TrimSpace(t.view.message.Text()) == message && slices.Equal(t.state.commitPaths(), paths)
+	}
+	// Re-read assignments just before check-in, even for Commit Anyway. Another
+	// window can move a file while this one displays the pre-commit report.
+	proceed := func(a *App) {
+		if !current() {
+			return
+		}
+		generation := t.view.checkGen
+		a.queueVcsChangeLists(p, t, changeListJob{then: func(a *App, err error) {
+			if err != nil || generation != t.view.checkGen || !current() {
+				return
+			}
+			if !valid() || a.vcsChangeListsBusy(t) || t.state.lists.dialog != changeListNoDialog {
+				a.operationRejected("vcs_commit", "changelist_changed")
+				a.notify(i18n.Shared(a.language(), "desktop.vcs.changelists.scopeChanged"))
+				return
+			}
+			a.executeVcsCommit(p, t, paths, message)
+		}})
 	}
 	a.performed("vcs.commit", surface)
 	checkPaths := t.state.checkPaths()
@@ -1425,17 +1537,12 @@ func (a *App) commitVcs(p *project, t vcsTarget, surface actionSurface) {
 			allowCodeActions: true,
 			allowRunConfig:   true,
 		},
-		valid: func() bool {
-			return p.vcs.views[t.id] == t.view && t.view.root == t.root.ID && p.stillShows(t)
-		},
-		onProceed: func(a *App) {
-			a.executeVcsCommit(p, t, paths, message)
-		},
+		valid:     valid,
+		onProceed: proceed,
 	})
-	if started {
-		return
+	if !started {
+		proceed(a)
 	}
-	a.executeVcsCommit(p, t, paths, message)
 }
 
 func (a *App) executeVcsCommit(p *project, t vcsTarget, paths []string, message string) {
@@ -1443,7 +1550,9 @@ func (a *App) executeVcsCommit(p *project, t vcsTarget, paths []string, message 
 		var reply core.VcsCheckinReply
 		_ = json.Unmarshal(decoded, &reply)
 		t.view.message.SetText("")
-		t.state.include = nil
+		for _, committed := range paths {
+			delete(t.state.include, committed)
+		}
 		if reply.Revision != nil {
 			return i18n.SharedFormat(a.language(), "native.committedRevisionArg1", map[string]string{"arg1": reply.Revision.Label()})
 		}
@@ -1495,7 +1604,7 @@ func (a *App) cleanupVcs(p *project, t vcsTarget) {
 // vcsPaths are the paths an operation on change names: its path, and the old path of a move.
 func vcsPaths(change *core.VcsChange) []string {
 	paths := []string{change.Path}
-	if change.OldPath != nil && *change.OldPath != change.Path {
+	if change.Status != "copied" && change.OldPath != nil && *change.OldPath != change.Path {
 		paths = append(paths, *change.OldPath)
 	}
 	return paths

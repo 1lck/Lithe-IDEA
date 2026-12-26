@@ -22,8 +22,14 @@ type countingDiscoveryKernel struct {
 	gitKernel
 	discoverCalls atomic.Int64
 	refreshCalls  atomic.Int64
+	classifyCalls atomic.Int64
 	overrideMu    sync.RWMutex
 	override      func(context.Context, string) (core.WorkspaceRepositoriesResult, error)
+}
+
+func (k *countingDiscoveryKernel) GitClassifyWorkspacePaths(ctx context.Context, platform string, paths, repositories []string) ([]core.GitWorkspacePath, error) {
+	k.classifyCalls.Add(1)
+	return k.gitKernel.GitClassifyWorkspacePaths(ctx, platform, paths, repositories)
 }
 
 func (k *countingDiscoveryKernel) RefreshIndexing(ctx context.Context, root, owner string, revision uint64) (core.IndexingStatus, error) {
@@ -86,6 +92,7 @@ func nestedDiscoveryIdle(p *project) bool {
 		!p.nested.discovering &&
 		!p.nested.discoveryPending &&
 		!p.nested.statusRefreshPending &&
+		!p.nested.structureRunning && len(p.nested.structurePending) == 0 &&
 		!p.nested.dirCheckRunning &&
 		len(p.nested.dirCheckPending) == 0
 }
@@ -325,6 +332,120 @@ func TestNestedRepoDiscoverySkipsGitStatusPublishedAndOrdinaryEdits(t *testing.T
 	}
 }
 
+// A batch of ordinary edits larger than one reading is classified in pages, not turned into a
+// full re-discovery (#3002 review P2).
+func TestNestedRepoDiscoveryLargeOrdinaryBatchIsClassifiedNotRescanned(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	kernel.discoverCalls.Store(0)
+	kernel.classifyCalls.Store(0)
+	names := make([]string, 0, 1500)
+	for i := 0; i < 1500; i++ {
+		names = append(names, fmt.Sprintf("bulk/file%04d.txt", i))
+	}
+	reportWorktreeChanges(h, p, names...)
+	awaitNestedDiscoveryStage(t, h, p, "large ordinary batch classified", func() bool {
+		return nestedDiscoverySettled(p)
+	})
+	h.settle()
+	if got := kernel.discoverCalls.Load(); got != 0 {
+		t.Fatalf("large ordinary batch called workspace.repositories %d times, want 0", got)
+	}
+	if got := kernel.classifyCalls.Load(); got < 2 {
+		t.Fatalf("large batch used %d classification tasks, want multiple bounded pages", got)
+	}
+	if !slices.Equal(nestedRepoIDs(p), []string{"sub"}) {
+		t.Fatalf("nestedRepoIDs = %v, want [sub]", nestedRepoIDs(p))
+	}
+}
+
+func TestNestedRepoDiscoveryRescansOnWatchBacklogOverflow(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	kernel.discoverCalls.Store(0)
+	kernel.classifyCalls.Store(0)
+	h.app.observeWorkspaceStructureChanges(p, make([]string, nestedWatchBacklog+1), false)
+	h.settleChain()
+	if calls, tasks := kernel.discoverCalls.Load(), kernel.classifyCalls.Load(); calls != 1 || tasks != 0 {
+		t.Fatalf("overflow triggered %d discoveries and %d classifications, want one discovery only", calls, tasks)
+	}
+	if len(p.nested.structurePending) != 0 || len(p.nested.dirCheckPending) != 0 {
+		t.Fatal("overflow retained pending watch paths")
+	}
+	kernel.discoverCalls.Store(0)
+	h.app.observeWorkspaceStructureChanges(p, []string{"sub"}, false)
+	if !p.nested.structureRunning {
+		t.Fatal("missing in-flight page")
+	}
+	h.app.observeWorkspaceStructureChanges(p, make([]string, nestedWatchBacklog+1), false)
+	h.settleChain()
+	if calls := kernel.discoverCalls.Load(); calls != 1 {
+		t.Fatalf("a page already covered by overflow ran a second scan: %d", calls)
+	}
+}
+
+func TestNestedRepoDiscoveryDiscardsInvalidatedWatchResults(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	kernel.discoverCalls.Store(0)
+	h.app.observeWorkspaceStructureChanges(p, []string{"sub"}, false)
+	h.app.observeWorkspaceStructureChanges(p, []string{"sub/.git/HEAD"}, false)
+	if !p.nested.structureRunning || len(p.nested.structurePending) == 0 {
+		t.Fatal("expected both an in-flight and a queued watch batch")
+	}
+	// Retire the workspace before the window can apply either batch.
+	p.nested.invalidateDiscovery()
+	h.settleChain()
+	if kernel.discoverCalls.Load() != 0 || p.nested.structureRunning || len(p.nested.structurePending) != 0 {
+		t.Fatal("invalidated events ran discovery or kept the old queue alive")
+	}
+}
+
+func TestNestedRepoDiscoveryRescansWhenDirectoryProbeFails(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	kernel.discoverCalls.Store(0)
+	// An embedded NUL makes Stat fail on every platform, independent of user permissions.
+	p.nested.dirCheckPending = []string{"unknown\x00dir"}
+	h.app.drainNestedRepoDirChecks(p)
+	h.settleChain()
+	if got := kernel.discoverCalls.Load(); got != 1 {
+		t.Fatalf("directory probe failure triggered %d rescans, want 1", got)
+	}
+}
+
+// A workspace with more repositories than one Core reading carries discovers again without
+// asking a call Core must refuse (#3002 review P3).
+func TestNestedRepoDiscoveryBeyondRepositoryLimitRescansWithoutCoreCall(t *testing.T) {
+	kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
+	h, p, _ := openNestedObservationWorkspace(t, kernel)
+	silenceWorkspaceFolderWatches(t, h, p)
+	beyond := make([]core.WorkspaceRepository, 0, core.MaxWatchRepositories+1)
+	for i := 0; i <= core.MaxWatchRepositories; i++ {
+		beyond = append(beyond, core.WorkspaceRepository{
+			Path: filepath.Join(p.root, fmt.Sprintf("fake%04d", i)),
+			ID:   fmt.Sprintf("fake%04d", i),
+			Name: fmt.Sprintf("fake%04d", i),
+		})
+	}
+	p.nested.discovered = beyond
+	kernel.discoverCalls.Store(0)
+	kernel.classifyCalls.Store(0)
+	reportWorktreeChanges(h, p, "parent.txt")
+	awaitNestedDiscoveryStage(t, h, p, "workspace beyond the repository limit rediscovered", func() bool {
+		return nestedDiscoverySettled(p) && slices.Equal(nestedRepoIDs(p), []string{"sub"}) &&
+			kernel.discoverCalls.Load() >= 1
+	})
+	h.settle()
+	if got := kernel.classifyCalls.Load(); got != 0 {
+		t.Fatalf("workspace beyond the repository limit asked Core to classify %d times, want 0", got)
+	}
+}
+
 func TestNestedRepoDiscoveryTriggersOnStructuralAndIgnoreChanges(t *testing.T) {
 	t.Run("directory add and remove", func(t *testing.T) {
 		kernel := &countingDiscoveryKernel{gitKernel: gitKernel{Client: core.NewClient()}}
@@ -452,9 +573,11 @@ func TestNestedRepoDiscoveryOverlappingRemovalWatchers(t *testing.T) {
 
 		// Entrypoint 2: per-directory tree watch reports the same removal while discovery #1 is in flight.
 		reportTreeWatchChangesForTest(t, h, p, "", "added")
-		if !p.nested.discoveryPending {
-			t.Fatalf("expected overlapping removal watch to mark discoveryPending: %s", nestedDiscoveryState(p))
-		}
+		// Core reads the batch off the window thread, so the queued discovery appears once its
+		// answer is applied; the second report must still not be lost.
+		awaitNestedDiscoveryStage(t, h, p, "overlapping removal watch queues discovery", func() bool {
+			return p.nested.discoveryPending
+		})
 
 		// Release discovery #1; repo list already drops `added`, while queued discovery #2 starts.
 		unlockFirst()
@@ -586,12 +709,12 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 
 	// Plain index write via metadata watcher must not trigger repository re-discovery.
 	kernel.discoverCalls.Store(0)
+	indexRepositories, _ := metadataAffects(t, *p.observe.metadata,
+		filepath.Join(p.observe.metadata.GitDirectory, "index"),
+		filepath.Join(p.observe.metadata.GitDirectory, "index.lock"))
 	h.app.finishGitObservation(p, gitChangeScope{
-		status: true,
-		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{
-			filepath.Join(p.observe.metadata.GitDirectory, "index"),
-			filepath.Join(p.observe.metadata.GitDirectory, "index.lock"),
-		}, []core.GitMetadataEvent{{Kind: "metadata", IndexOnly: true}, {Kind: "metadata", IndexOnly: true}}, nil),
+		status:           true,
+		nestedStructural: indexRepositories,
 	})
 	h.settle()
 	if got := kernel.discoverCalls.Load(); got != 0 {
@@ -606,10 +729,11 @@ func TestNestedRepoDiscoveryParentMetadataExcludeAndIndex(t *testing.T) {
 	if err := os.WriteFile(excludePath, []byte("sub/\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	excludeRepositories, _ := metadataAffects(t, *p.observe.metadata, excludePath)
 	h.app.finishGitObservation(p, gitChangeScope{
 		status:           true,
 		history:          true,
-		nestedStructural: gitMetadataPathsAffectRepos(*p.observe.metadata, []string{excludePath}, []core.GitMetadataEvent{{Kind: "metadata"}}, nil),
+		nestedStructural: excludeRepositories,
 	})
 	h.settleUntil("info/exclude metadata change triggers discovery", func() bool {
 		return kernel.discoverCalls.Load() == 1
@@ -747,6 +871,21 @@ func TestNestedRepoDiscoverySkipsParentMetadataHandledByObservation(t *testing.T
 }
 
 func TestParentGitMetadataHandledByObservationBoundaries(t *testing.T) {
+	// parentMatches asks Core, as the window does, which watched parent metadata entries a
+	// workspace path names.
+	parentMatches := func(p *project, rel string) []core.GitMetadataBaseMatch {
+		t.Helper()
+		metadata := core.GitMetadataEffectsContext{
+			GitDirectory:       p.observe.metadata.GitDirectory,
+			GitCommonDirectory: p.observe.metadata.GitCommonDirectory,
+		}
+		matches, err := parentMetadataMatches(t.Context(), core.NewClient(), metadata, parentObservationRoots(p),
+			[]core.GitWorkspacePath{{Path: rel, Effect: core.GitWorkspacePathGitStructural}}, workspacePathPlatform(true))
+		if err != nil {
+			t.Fatalf("parentMetadataMatches(%q): %v", rel, err)
+		}
+		return matches[0]
+	}
 	newActiveSlot := func() *documentWatch {
 		slot := &documentWatch{}
 		slot.finish(&stubGitDirWatch{}, nil)
@@ -804,39 +943,39 @@ func TestParentGitMetadataHandledByObservationBoundaries(t *testing.T) {
 
 	// Symlink alias + linked worktree: common info/exclude requires both common and info watches active.
 	p := newProject()
-	if !h.app.parentGitMetadataHandledByObservation(p, ".git/info/exclude", false) {
+	if !h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/info/exclude")) {
 		t.Fatal("expected common info/exclude via canonicalProject alias to be handled")
 	}
-	if !h.app.parentGitMetadataHandledByObservation(p, ".git/config.worktree", false) {
+	if !h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/config.worktree")) {
 		t.Fatal("expected common config.worktree via canonicalProject alias to be handled")
 	}
 	// Private linked-worktree info/exclude is not watched by git_observation.
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/worktrees/wt/info/exclude", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/worktrees/wt/info/exclude")) {
 		t.Fatal("private worktree info/exclude must not be skipped")
 	}
 	// Nested subrepo metadata is never handled by parent observation.
-	if h.app.parentGitMetadataHandledByObservation(p, "sub/.git/config.worktree", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, "sub/.git/config.worktree")) {
 		t.Fatal("nested subrepo config.worktree must not be skipped")
 	}
 	// Inactive common watch with still-active info watch falls back conservatively.
 	p.observe.watches[commonDir] = newClosedSlot()
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/info/exclude", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/info/exclude")) {
 		t.Fatal("info/exclude with closed common watch must fall back")
 	}
 	// Missing lease owner, zero revision, and safe mode all fall back conservatively.
 	p = newProject()
 	p.indexing.owner = ""
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/config")) {
 		t.Fatal("empty indexing owner must fall back")
 	}
 	p = newProject()
 	p.indexing.status.Revision = 0
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/config")) {
 		t.Fatal("zero indexing revision must fall back")
 	}
 	p = newProject()
 	p.trust.codeAllowed.Store(false)
-	if h.app.parentGitMetadataHandledByObservation(p, ".git/config", false) {
+	if h.app.parentGitMetadataHandledByObservation(p, parentMatches(p, ".git/config")) {
 		t.Fatal("safe mode must fall back")
 	}
 }

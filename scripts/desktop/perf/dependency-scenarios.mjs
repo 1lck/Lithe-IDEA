@@ -60,6 +60,7 @@ export const scenarios = {
     ...cases('GitLogAppend100', ['Projection', 'Page'], ['1000', '5000', '10000']),
     ...cases('ChromeEditorScroll', ['default', 'rebound']), 'BenchmarkChromeTooltips',
     'BenchmarkProjectTreeResize1000', 'BenchmarkProjectTreeFirstExpand500', 'BenchmarkOpenProjectWithSyntheticBuildBackend',
+    ...cases('VcsChangeLists', ['Paint', 'Scroll'], ['1000changes']),
     ...cases('GitPanels', ['CommitPaint/1000changes', 'CommitScroll/1000changes', 'DiffPaint/5000lines', 'DiffScroll/5000lines']),
     ...cases('LargeDocumentWindow', ['wheel', 'fling'], ['10MiB']), 'BenchmarkPluginProcessView/Paint/1000rows',
   ],

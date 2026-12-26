@@ -10,6 +10,7 @@ package settingswindow
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -1083,6 +1084,13 @@ type PluginFacts struct {
 	Unmet []core.UnmetDependency
 	// Execution is where its native code can run, which is nowhere when it has none.
 	Execution pluginservice.NativeExecution
+}
+
+// mayHaveSettings says whether the plugin's own Settings tab may show something: a declared
+// setting, or a settings region the plugin draws, which Settings leaves out. Only the loaded
+// form knows whether what the plugin draws is a region.
+func (f *PluginFacts) mayHaveSettings() bool {
+	return f.Settings > 0 || slices.Contains(f.Interfaces, PluginInterfaceView) || slices.Contains(f.Interfaces, PluginInterfaceNative)
 }
 
 // PluginReleaseSource names the releases a plugin's changelog lists: those of Repository, and,

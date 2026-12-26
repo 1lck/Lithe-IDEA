@@ -28,7 +28,10 @@ func TestInlineEditRequiresConfiguredWorkspaceExport(t *testing.T) {
 func TestInlineEditSettingsPreserveUnownedMigrationData(t *testing.T) {
 	const first, second = "dev.lithe.test.first", "dev.lithe.test.second"
 	prefs := newTestDarkStore(t)
+	// Save replaces the whole fixture. Keep the explicit appearance so a
+	// headless window never has to query the native UI thread.
 	old := map[string]any{
+		"theme":                  themeDark,
 		"aiGeneration":           map[string]string{"provider": "global:fixture", "model": "old"},
 		"agentSessionsMcpSearch": true, "providerKeyStorage": "keychain",
 	}
