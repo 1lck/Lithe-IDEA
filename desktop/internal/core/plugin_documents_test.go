@@ -207,3 +207,21 @@ func TestPluginSemanticBodyCarriesRangeFormatting(t *testing.T) {
 		t.Fatalf("body = %s", encoded)
 	}
 }
+
+func TestPluginDocumentPathsWithRemoteWorkspace(t *testing.T) {
+	client := NewClient()
+	for _, attached := range []bool{true, false} {
+		binding := NewRemoteWorkspace("/cache/remote/repo", "/srv/repo", nil)
+		if attached {
+			binding.Attach("session-7")
+		}
+		ctx := WithRemoteWorkspace(testContext(t), binding)
+		paths, err := client.PluginDocumentPaths(ctx, []string{"file:///cache/remote/repo/a%20b.go"}, "posix")
+		if err != nil {
+			t.Fatalf("attached=%v: %v", attached, err)
+		}
+		if len(paths) != 1 || paths[0] == nil || *paths[0] != "/cache/remote/repo/a b.go" {
+			t.Fatalf("attached=%v: paths = %v", attached, paths)
+		}
+	}
+}

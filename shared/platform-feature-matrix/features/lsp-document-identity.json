@@ -5,7 +5,7 @@
   "capability": "含空格和非英文字符的文档能保持语言服务路径身份，诊断只落在所属工作区。",
   "owner": "Language Intelligence",
   "verification": "用合成语言服务返回含空格、非英文字符和本机文件地址的诊断，核对文件定位；重开同名文档、相邻目录与越界地址不应错投，Windows 另查盘符和网络共享路径。",
-  "notes": "归属校验是词法路径校验，不授予符号链接访问权限；Windows 处理盘符和网络共享地址，macOS、Linux 采用本机绝对路径语义。file: 地址到本机路径的解析由 Core 的 lsp.documentPath 提供，宿主只消费结果。",
+  "notes": "归属校验是词法路径校验，不授予符号链接访问权限；Windows 处理盘符和网络共享地址，macOS、Linux 采用本机绝对路径语义。file: 地址到本机路径的解析由 Core 的 lsp.documentPath 提供，宿主只消费结果。即使项目绑定了远程工作区，解析也只用传入的地址和平台，不依赖连接状态。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
