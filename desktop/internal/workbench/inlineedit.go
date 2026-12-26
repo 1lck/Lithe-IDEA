@@ -5,14 +5,14 @@ import (
 	"errors"
 	"regexp"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginservice"
 	"github.com/vivaui/viva/ui"
 )
 
 // This file is the editor's AI inline edit (matrix id ai-inline-edit): the user selects code,
-// asks for a change, reviews a diff and accepts or rejects it. The ai package sends the
-// request with Core; this file keeps the dialog's state and applies an accepted edit as one
+// asks for a change, reviews a diff and accepts or rejects it. The configured workspace export
+// generates the replacement. The editor applies an accepted edit as one
 // undoable step. Nothing is applied before the user accepts, and nothing is applied if the file
 // changed in the meantime.
 
@@ -28,9 +28,6 @@ type inlineEditState struct {
 	revision   int
 
 	instruction ui.Field
-	// source is the configuration the edit is sent with: codex or claude. Empty follows the
-	// AI settings, as the commit message generation does (inlineEditSources).
-	source string
 	// currentLine says the edit covers the caret's line because nothing was selected.
 	currentLine bool
 	running     bool
@@ -50,7 +47,7 @@ func (a *App) inlineEditReady() bool {
 	if id := a.aiGenerationSettings().InlineEditPluginID; id != "" {
 		return a.plugins != nil && a.inlineGenerators[id]
 	}
-	return a.aiKernelReady()
+	return false
 }
 
 // requestInlineEdit opens the inline edit on the selection of the document that has the
@@ -97,12 +94,11 @@ func (a *App) requestInlineEdit(p *project, view *editorview.View) {
 // runInlineEdit sends the request. The answer replaces any earlier result.
 func (a *App) runInlineEdit(p *project) {
 	s := &a.inline
-	kernel := a.aiKernel
 	if s.running || s.doc == nil {
 		return
 	}
 	if !a.inlineEditReady() {
-		s.failure = a.inlineEditFailure(ai.ErrNoProvider)
+		s.failure = a.inlineEditFailure(pluginservice.ErrBackendUnavailable)
 		return
 	}
 	text, _ := s.doc.view.Text()
@@ -110,28 +106,22 @@ func (a *App) runInlineEdit(p *project) {
 		s.failure = a.text.AI.InlineEdit.Stale
 		return
 	}
-	before, after := ai.InlineContext(text, s.start, s.end)
-	edit := ai.InlineEdit{
-		BeforeSelection: before, SelectedText: s.selected, AfterSelection: after,
-		Instruction: s.instruction.Text(), FilePath: s.doc.path, LanguageID: s.doc.languageID,
+	edit := inlineEditPrompt{
+		SelectedText: s.selected,
+		Instruction:  s.instruction.Text(), LanguageID: s.doc.languageID,
+	}
+	// A larger file already exceeds the JSON budget before escaping. Do not
+	// copy its surroundings only to discard them in generateInlineEdit.
+	if len(text) <= inlineEditPromptLimit {
+		edit.BeforeSelection, edit.AfterSelection = string(text[:s.start]), string(text[s.end:])
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	s.running, s.cancel, s.failure, s.hasResult = true, cancel, "", false
 	s.request = ctx
 	id, plugins, root := a.aiGenerationSettings().InlineEditPluginID, a.plugins, p.root
-	var selection ai.Selection
-	if id == "" {
-		selection = a.inlineEditSelection()
-	}
 	a.background(p, 0, func(context.Context) func(*App) {
 		defer cancel()
-		var edited string
-		var err error
-		if id != "" {
-			edited, err = generateInlineEdit(ctx, plugins, root, id, edit)
-		} else {
-			edited, err = ai.EditInline(ctx, kernel, edit, selection)
-		}
+		edited, err := generateInlineEdit(ctx, plugins, root, id, edit)
 		return func(a *App) {
 			s := &a.inline
 			if s.request != ctx {
@@ -151,32 +141,17 @@ func (a *App) runInlineEdit(p *project) {
 	})
 }
 
-// inlineEditSelection is the provider of an inline edit: the AI CLI picked in the edit, else the
-// provider the generation settings name.
-func (a *App) inlineEditSelection() ai.Selection {
-	if source := a.inline.source; source != "" {
-		return ai.Selection{Sources: []string{source}}
-	}
-	return a.aiGenerationSelection()
-}
-
 // inlineEditFailure is the notice for a failed request: a stable code or a status, never a
 // response body or the request.
 func (a *App) inlineEditFailure(err error) string {
-	t, c := a.text.AI.InlineEdit, a.text.AI.Commit
-	var status *ai.HTTPError
-	var unavailable *ai.UnavailableError
+	t := a.text.AI.InlineEdit
 	switch {
-	case errors.Is(err, ai.ErrNoProvider):
-		return c.NoProvider
-	case errors.As(err, &unavailable):
-		return c.Unavailable(unavailable.Reason)
-	case errors.Is(err, ai.ErrResponseTooLarge):
-		return t.Failed(c.ResponseTooLarge)
-	case errors.Is(err, ai.ErrTimeout):
-		return t.Failed(c.Timeout)
-	case errors.As(err, &status):
-		return t.Failed(c.HTTPStatus(status.Status))
+	case errors.Is(err, pluginservice.ErrBackendUnavailable):
+		return t.Failed("AI_INLINE_EDIT_PLUGIN_UNAVAILABLE")
+	case errors.Is(err, errInlineResponseTooLarge):
+		return t.Failed("AI_INLINE_EDIT_RESPONSE_TOO_LARGE")
+	case errors.Is(err, context.DeadlineExceeded):
+		return t.Failed("AI_INLINE_EDIT_TIMEOUT")
 	}
 	if code := inlineEditCode.FindString(err.Error()); code != "" {
 		return t.Failed(code)

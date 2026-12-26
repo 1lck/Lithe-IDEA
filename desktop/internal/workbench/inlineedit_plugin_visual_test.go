@@ -19,7 +19,6 @@ func TestVisualInlineExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.plugins = service
-	a.aiKernel = nil
 	a.settings.AIGeneration.InlineEditPluginID = id
 	a.inlineGenerators = map[string]bool{id: true}
 	d.view.GoToNavigation(0, 0, false)

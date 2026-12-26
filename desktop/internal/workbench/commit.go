@@ -62,8 +62,6 @@ type commitState struct {
 	// pushAfter is set by Commit and Push while its commit runs or waits for a retry: once the
 	// commit succeeds, the Push Commits dialog opens on the repositories it committed.
 	pushAfter bool
-	// ai is the AI message generation of the commit area (aicommit.go).
-	ai aiCommitState
 	// action is the plugins' commit actions of the commit area (plugin_commit_actions.go).
 	action commitActionState
 	// preCommitCheckState tracks the commit options popover, async checking and findings dialog.
@@ -905,4 +903,11 @@ func (a *App) refreshChanges(p *project) {
 	a.performed("git.refreshChanges", surfaceButton)
 	p.nested.invalidateDiscovery()
 	a.reloadGit(p)
+}
+
+// setMessage replaces the commit message with value and puts the cursor after it.
+func (c *commitState) setMessage(value string) {
+	c.editor = text.NewEditor(value)
+	c.messageField = ui.Field{}
+	c.messageField.Bind(c.editor)
 }

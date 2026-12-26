@@ -100,9 +100,6 @@ func (a *App) sessionConfig() app.Config {
 				return result
 			}
 		}
-		if result := a.chat.ComposerKey(event); result.Handled {
-			return result
-		}
 		watch, tracked := a.splitterBeforeKey(event)
 		result := pageKey(event)
 		if result.Handled && tracked {
@@ -123,9 +120,6 @@ func (a *App) sessionConfig() app.Config {
 				return result
 			}
 		}
-		if result := a.chat.ComposerKey(event); result.Handled {
-			return result
-		}
 		if a.processViewShortcut(event) {
 			return gfx.EventResult{Handled: true}
 		}
@@ -142,7 +136,7 @@ func (a *App) sessionConfig() app.Config {
 		if c := a.activeConversation(); c != nil && c.owns(context.ID) {
 			return c.input(pageText)(context)
 		}
-		input := a.chat.ComposerInput(context.ID, pageText(context))
+		input := pageText(context)
 		if view := a.focusedTerminal(context.ID); view != nil {
 			view.PlaceComposition(context, input)
 		}
@@ -203,7 +197,6 @@ func (a *App) sessionConfig() app.Config {
 func (a *App) preparePaint() {
 	a.wakeForEarlyResults()
 	a.applyLook(a.settings.Theme)
-	a.paintAgentChat()
 	a.rememberWindowBackground(a.colors.Ground)
 	a.publishSharedText()
 	a.shared.dark.Store(a.colors.Dark)
@@ -243,7 +236,6 @@ func (a *App) endPaint() {
 	a.endPreviewFrame()
 	a.endPluginViews()
 	a.endProcessViews()
-	a.chat.EndFrame()
 }
 
 // page declares the window: one stack, so what is declared after the workbench lies over it
@@ -486,7 +478,6 @@ func (a *App) overlays() {
 		a.drawProjectReplace(p)
 		a.drawLocalHistory(p)
 		a.drawLocalHistoryCreate(p)
-		a.chat.RemovalDialog(p.chatProject())
 		a.drawCommitReviews(p)
 		a.inlineEditView(p)
 		a.reviewOverlays(p)

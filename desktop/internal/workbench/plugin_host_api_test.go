@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/agentstest"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/logstore"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginbackend"
@@ -157,64 +155,5 @@ func TestOpenPluginsWiresHostAPIFailureLoggingAndFailsClosed(t *testing.T) {
 		if !found[want] {
 			t.Fatalf("missing %s log entry; got operations=%v records=%d", want, found, len(collection.Result.Records))
 		}
-	}
-}
-
-func TestCanIdleStopPluginBackendLogsNonCancelFailures(t *testing.T) {
-	const pluginID = "dev.lithe.test.idle-probe"
-	for _, tc := range []struct {
-		name     string
-		answer   string
-		failure  error
-		wantStop bool
-		wantLog  bool
-	}{
-		{name: "deadline exceeded logs and keeps alive", failure: context.DeadlineExceeded, wantStop: false, wantLog: true},
-		{name: "kernel error logs and keeps alive", failure: errors.New("sessions unavailable"), wantStop: false, wantLog: true},
-		{name: "cancellation skips log and keeps alive", failure: context.Canceled, wantStop: false, wantLog: false},
-		{name: "matching live session keeps alive", answer: `{"sessions":[{"session":"s-1","pluginID":"dev.lithe.test.idle-probe","agentID":"a-1"}]}`, wantStop: false, wantLog: false},
-		{name: "other plugin session allows stop", answer: `{"sessions":[{"session":"s-2","pluginID":"dev.lithe.test.other","agentID":"a-2"}]}`, wantStop: true, wantLog: false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			logs, err := logstore.Open(logstore.Options{Kernel: core.NewClient(), Dir: t.TempDir(), Version: "0.1.0"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(logs.Close)
-			fake := &agentstest.Core{}
-			if tc.failure != nil {
-				fake.Failures = map[string]error{"agents.sessions": tc.failure}
-			}
-			if tc.answer != "" {
-				fake.Answers = map[string]string{"agents.sessions": tc.answer}
-			}
-			a := &App{
-				agentKernel: agents.NewClient(fake),
-				logSink:     logs,
-			}
-			if got := a.canIdleStopPluginBackend(pluginID); got != tc.wantStop {
-				t.Fatalf("canIdleStopPluginBackend = %v, want %v", got, tc.wantStop)
-			}
-			if total, recent := logs.Rejections(); total != 0 {
-				t.Fatalf("logstore rejected %d events: %+v", total, recent)
-			}
-			collection, err := logs.QueryWindow(t.Context(), logstore.Query{Session: "current"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var found int
-			for _, record := range collection.Result.Records {
-				if record.Event == "app.background.operation_failed" && record.Fields["operation"] == "plugin_backend_idle_probe" {
-					found++
-				}
-			}
-			wantCount := 0
-			if tc.wantLog {
-				wantCount = 1
-			}
-			if found != wantCount {
-				t.Fatalf("idle probe log count = %d, want %d (records=%d)", found, wantCount, len(collection.Result.Records))
-			}
-		})
 	}
 }

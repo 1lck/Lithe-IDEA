@@ -4,13 +4,15 @@
   "group": "IDE MCP",
   "capability": "按项目开启 IDE 连接，分别授权配置与执行，复制客户端配置并在关闭项目时撤销访问。",
   "owner": "Agent",
-  "verification": "在 AI 设置的 IDE 连接页开启项目连接，分别核对配置和执行授权，复制标准输入输出客户端配置并调用已发布工具；关闭项目后重试请求，确认连接撤销。",
+  "verification": "在 AI 设置的 IDE 连接页开启项目连接，分别核对配置和执行授权，复制标准输入输出客户端配置并调用构建和运行工具，确认不发布 lithe_sessions_search 和 lithe_sessions_read；关闭项目后重试请求，确认连接撤销。",
   "notes": "开发构建若未嵌入辅助程序，连接页会提示缺失；打包流程按目标平台嵌入辅助程序，并在运行时释放到用户数据目录。工具链专属接口未发布。",
   "macos": {
     "implementationStatus": "implemented",
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_dispatch.go",
+      "desktop/internal/workbench/ide_api_dispatch_test.go",
       "desktop/internal/workbench/settings_ide_api.go",
       "desktop/internal/settingswindow/ide_api_view.go",
       "desktop/internal/core/ide_host_helper.go",
@@ -23,6 +25,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_dispatch.go",
+      "desktop/internal/workbench/ide_api_dispatch_test.go",
       "desktop/internal/workbench/settings_ide_api.go",
       "desktop/internal/settingswindow/ide_api_view.go",
       "desktop/internal/core/ide_host_helper.go",
@@ -35,6 +39,8 @@
     "verificationStatus": "pending",
     "evidence": [
       "desktop/internal/workbench/ide_api.go",
+      "desktop/internal/workbench/ide_api_dispatch.go",
+      "desktop/internal/workbench/ide_api_dispatch_test.go",
       "desktop/internal/workbench/settings_ide_api.go",
       "desktop/internal/settingswindow/ide_api_view.go",
       "desktop/internal/core/ide_host_helper.go",

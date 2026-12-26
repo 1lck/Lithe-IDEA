@@ -153,10 +153,6 @@ func (a *App) groupBody(id string, doc *document) {
 		a.lspLogView()
 		return
 	}
-	if conversation := a.selectedAgentTab(id); conversation != nil {
-		a.chat.Body(a.project.chatProject(), conversation, true)
-		return
-	}
 	if tab := a.project.selectedPluginViewTab(id); tab != nil {
 		a.pluginViewTabBody(a.project, tab)
 		return

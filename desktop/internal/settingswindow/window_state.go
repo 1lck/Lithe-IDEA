@@ -57,7 +57,6 @@ var pageNames = map[pageID]string{
 	pageRemoteWorkspace:    "remoteWorkspace",
 	pageAIGeneration:       "aiGeneration",
 	pageIDEAPI:             "ideAPI",
-	pageAgents:             "agents",
 	pageAbout:              "about",
 }
 
