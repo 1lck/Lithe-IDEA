@@ -81,6 +81,17 @@ func (w *window) takePublishedValues() {
 	}
 	w.sess.values = sanitize(*next)
 
+	// Focus alone is not a draft. Otherwise the next frame treats the old
+	// number as typed input and writes it back when the field loses focus.
+	if stopTime := w.ctrl.opts.StopTime; stopTime != nil && !w.stopTimeEditing && w.sess.page == pageProcessTermination {
+		if rule, known := stopTime(); known {
+			before, after := rule.Seconds(prev.ProcessTermination), rule.Seconds(w.sess.values.ProcessTermination)
+			if before != after && w.stopTimeField.Text() == strconv.Itoa(before) {
+				w.stopTimeField.SetText(strconv.Itoa(after))
+			}
+		}
+	}
+
 	if w.stepping != nil && !reflect.DeepEqual(prev.SteppingFilters, next.SteppingFilters) {
 		for id, draft := range w.stepping.drafts {
 			if adapter := w.stepping.adapter(id); adapter != nil {

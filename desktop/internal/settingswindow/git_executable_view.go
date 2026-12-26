@@ -198,12 +198,12 @@ func (w *window) saveGitExecutable(path string) {
 	w.gitExecutable.testIsError = false
 	if trimmed == "" || w.ctrl.opts.ProbeGitExecutable == nil {
 		w.persistGitExecutable(trimmed)
+		// An explicit reset discards the draft before auto-detection inspects the new baseline.
+		w.gitExecutable.baseline = trimmed
+		w.gitExecutable.input.SetText(trimmed)
+		w.gitExecutable.ready = w.ctrl.opts.ProbeGitExecutable == nil
 		if w.ctrl.opts.ProbeGitExecutable != nil {
 			w.startGitExecutableProbeWith(trimmed, false, false)
-		} else {
-			w.gitExecutable.ready = true
-			w.gitExecutable.baseline = trimmed
-			w.gitExecutable.input.SetText(trimmed)
 		}
 		if w.ctrl.opts.GitIdentity != nil && !w.gitIdentity.busy {
 			w.startGitIdentityInspect(w.gitIdentity.scope)
