@@ -253,9 +253,11 @@ type localHistoryState struct {
 	// path is the file's or folder's absolute path, rel its project-relative path ("" for root).
 	path, rel string
 	// Single-file mode fields.
-	entries  []core.HistoryEntry
-	list     ui.ListState
-	selected int
+	entries          []core.HistoryEntry
+	list             ui.ListState
+	selected         int
+	selection        localHistorySelection
+	selectionRestore selectionRestorePlan
 	// Directory mode fields.
 	deletedOnly   bool
 	events        []core.HistoryDirectoryEvent
@@ -280,6 +282,7 @@ type localHistoryState struct {
 	label           ui.Field
 	failure         string
 	busy            bool
+	restoreOpening  bool
 	// want is the snapshot to select once a single file's list is read, empty for the newest.
 	want string
 	// wantEvent and wantFile preserve the selection across directory refreshes.
@@ -330,6 +333,10 @@ func (a *App) openLocalHistory(p *project, path string) {
 // want selected, or the newest when want is empty or not among them. Opened again on the same
 // file, after a rename or a delete, the window keeps its Diff page and its banner choice.
 func (a *App) openLocalHistoryAt(p *project, path, want string) {
+	a.openLocalHistoryWithSelection(p, path, want, localHistorySelection{})
+}
+
+func (a *App) openLocalHistoryWithSelection(p *project, path, want string, sel localHistorySelection) {
 	kernel, ok := a.kernel.(localHistoryKernel)
 	// A remote workspace keeps no local history yet (localHistoryJob), so there is none to show.
 	if !ok || p == nil || p.standalone || p.history.busy || a.refuseRemote(p, "local_history") {
@@ -349,11 +356,25 @@ func (a *App) openLocalHistoryAt(p *project, path, want string) {
 	gen := h.gen + 1
 	create := h.create
 	diff, hidden := h.diff, h.identicalHidden
-	if !h.open || h.directory || h.path != path {
+	if !h.open || h.directory || h.path != path || h.selection != sel {
 		a.releaseLocalHistoryDiff(p)
 		diff, hidden = nil, false
 	}
-	*h = localHistoryState{open: true, loading: true, gen: gen, path: path, rel: rel, selected: -1, selectedEvent: -1, selectedFile: -1, want: want, diff: diff, identicalHidden: hidden, create: create}
+	*h = localHistoryState{
+		open:            true,
+		loading:         true,
+		gen:             gen,
+		path:            path,
+		rel:             rel,
+		selected:        -1,
+		selection:       sel,
+		selectedEvent:   -1,
+		selectedFile:    -1,
+		want:            want,
+		diff:            diff,
+		identicalHidden: hidden,
+		create:          create,
+	}
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		entries, err := kernel.HistoryEntries(ctx, root, storage, rel)
 		return func(a *App) {
@@ -529,6 +550,8 @@ func (a *App) closeLocalHistory(p *project) {
 		return
 	}
 	p.history.open = false
+	p.history.restoreOpening = false
+	p.history.selectionRestore = selectionRestorePlan{}
 	a.releaseLocalHistoryDiff(p)
 }
 
@@ -545,13 +568,16 @@ func (a *App) selectLocalHistory(p *project, index int) {
 		return
 	}
 	h.text, h.textID, h.comparePath, h.ready = "", entry.ID, h.path, false
+	h.restoreOpening = false
+	h.selectionRestore = selectionRestorePlan{}
 	a.compareLocalHistoryEntry(p, h.path, entry)
 }
 
 // historyComparer is the part of Core the Local History Diff uses: it compares two texts the
-// client already holds.
+// client already holds, optionally restricted to a 1-based line range.
 type historyComparer interface {
 	CompareTexts(ctx context.Context, oldText, newText string) (core.GitDiffFile, error)
+	CompareSelection(ctx context.Context, oldText, newText string, startLine, endLine int) (core.SelectionDiff, error)
 }
 
 // compareLocalHistoryEntry reads the text of snapshot entry and shows it in the window's Diff page
@@ -585,6 +611,10 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 		rel = h.rel
 	}
 	gen := h.gen
+	sel := h.selection
+	if h.directory {
+		sel = localHistorySelection{}
+	}
 	decoder, _ := a.kernel.(editorKernel)
 	t := a.localHistoryDiff(p)
 	t.show(core.GitChange{Path: rel, Status: "M", Worktree: true})
@@ -594,32 +624,33 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 	h.failure = ""
 	a.background(p, 10*time.Second, func(ctx context.Context) func(*App) {
 		before, err := kernel.HistoryContent(ctx, storage, entry.ContentPath)
-		var file *core.GitDiffFile
-		var missing bool
-		var sideErr error
+		var (
+			file        *core.GitDiffFile
+			missing     bool
+			sideErr     error
+			restorePlan selectionRestorePlan
+		)
 		if err == nil {
-			file, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath)
+			file, restorePlan, missing, sideErr = compareLocalHistoryTexts(ctx, comparer, decoder, rel, before, current, read, filePath, sel)
 		}
 		return func(a *App) {
 			// The user may have selected another snapshot or closed the window meanwhile.
-			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath {
+			if !h.open || h.gen != gen || h.textID != entry.ID || h.comparePath != filePath || h.selection != sel || !p.live(t, diffGen) {
 				return
 			}
 			if err != nil {
 				a.operationFailed("local_history_compare", documentLogError(err))
 				h.failure = a.text.History.Failed(a.documentReason(err))
-				if p.live(t, diffGen) {
-					t.loading = false
-				}
+				t.loading = false
 				return
 			}
-			h.text, h.ready, h.missing = before, true, missing
+			h.text, h.ready, h.missing, h.selectionRestore = before, true, missing, restorePlan
 			if sideErr != nil {
 				a.operationFailed("local_history_compare", documentLogError(sideErr))
 				h.failure = a.text.History.Failed(a.documentReason(sideErr))
-			}
-			if !p.live(t, diffGen) {
-				return
+			} else if sel.active() && !restorePlan.valid && file != nil {
+				a.operationRejected("local_history_selection", "range_out_of_bounds")
+				h.failure = a.text.History.SelectionOutOfRange
 			}
 			if file == nil {
 				t.loading = false
@@ -635,8 +666,9 @@ func (a *App) compareLocalHistoryEntry(p *project, filePath string, entry core.H
 // when read is false, else the file at path decoded as the editor opens it, a file that is gone
 // being empty. When the current text cannot be read, before is compared with an empty text so the
 // snapshot can still be read, and the reason is returned. The file is nil, with the reason, only
-// when Core cannot compare the texts at all.
-func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string) (*core.GitDiffFile, bool, error) {
+// when Core cannot compare the texts at all. When sel is active, Core diff.compareSelection
+// performs both filtering and restore-edit planning under LF-only line semantics.
+func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, decoder editorKernel, rel, before string, current []byte, read bool, path string, sel localHistorySelection) (*core.GitDiffFile, selectionRestorePlan, bool, error) {
 	var missing bool
 	var sideErr error
 	if read {
@@ -650,9 +682,23 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 			current = document.text
 		}
 	}
-	compared, err := comparer.CompareTexts(ctx, before, string(current))
+	var (
+		compared    core.GitDiffFile
+		restorePlan selectionRestorePlan
+		err         error
+	)
+	if sel.active() {
+		var selected core.SelectionDiff
+		selected, err = comparer.CompareSelection(ctx, before, string(current), sel.start, sel.end)
+		if err == nil {
+			compared = selected.File
+			restorePlan = selectionRestorePlanFromCore(selected.Restore, current)
+		}
+	} else {
+		compared, err = comparer.CompareTexts(ctx, before, string(current))
+	}
 	if err != nil {
-		return nil, missing, errors.Join(sideErr, err)
+		return nil, selectionRestorePlan{}, missing, errors.Join(sideErr, err)
 	}
 	file := core.GitDiffFile{Path: rel, Status: "M", Lines: compared.Lines, Rows: compared.Rows,
 		Additions: compared.Additions, Deletions: compared.Deletions}
@@ -662,7 +708,7 @@ func compareLocalHistoryTexts(ctx context.Context, comparer historyComparer, dec
 	if file.Rows == nil {
 		file.Rows = []core.GitDiffRow{}
 	}
-	return &file, missing, sideErr
+	return &file, restorePlan, missing, sideErr
 }
 
 // localHistoryCurrentLimit is the most of a closed file the window reads to compare with a
@@ -732,6 +778,10 @@ func (a *App) restoreLocalHistory(p *project) {
 			return
 		}
 		a.restoreHistoryText(p, filePath, h.text, done)
+		return
+	}
+	if h.selection.active() {
+		a.restoreLocalHistorySelection(p)
 		return
 	}
 	if h.selected < 0 || h.selected >= len(h.entries) || h.textID != h.entries[h.selected].ID {
@@ -853,7 +903,7 @@ func (a *App) changeLocalHistory(p *project, change func(context.Context, localH
 				return
 			}
 			if h.open && h.path == path {
-				a.openLocalHistoryAt(p, path, entry.ID)
+				a.openLocalHistoryWithSelection(p, path, entry.ID, h.selection)
 			}
 		}
 	})
@@ -1060,7 +1110,7 @@ func (a *App) submitCreateLocalHistoryEntry(p *project) {
 
 func (a *App) refreshOpenLocalHistoryAfterCreate(p *project, path, rel, entryID string) {
 	if p.history.open && !p.history.directory && p.history.path == path {
-		a.openLocalHistoryAt(p, path, entryID)
+		a.openLocalHistoryWithSelection(p, path, entryID, p.history.selection)
 	} else if p.history.open && p.history.directory && (p.history.rel == "" || treePathWithin(p.history.rel, rel)) {
 		a.openDirectoryLocalHistoryAt(p, p.history.path, p.history.deletedOnly, entryID, rel)
 	}

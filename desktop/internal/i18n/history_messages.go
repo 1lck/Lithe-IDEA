@@ -26,6 +26,13 @@ type HistoryMessages struct {
 	CreateEntry, NamePrompt         string
 	OptionalName, EntryCreated      string
 	NoChanges, TextFilesOnly        string
+	ShowSelection                   string
+	TitleForSelection               func(file string) string
+	SelectionLines                  func(file string, start, end int) string
+	SelectionIdentical              string
+	RestoreSelection                string
+	SelectionChanged                string
+	SelectionOutOfRange             string
 	// Reason names the event that took a snapshot.
 	Reason func(reason string) string
 	// Actor names who caused a snapshot by its kind; plugin is the plugin's display name or
@@ -97,6 +104,27 @@ func historyMessages(language Language) HistoryMessages {
 		EntryCreated:  Shared(language, "localHistory.entryCreated"),
 		NoChanges:     Shared(language, "localHistory.noChanges"),
 		TextFilesOnly: Shared(language, "native.localHistoryIsAvailableForTextFiles"),
+		ShowSelection: Shared(language, "desktop.contextMenu.showSelectionHistory"),
+		TitleForSelection: func(file string) string {
+			return SharedFormat(language, "desktop.history.titleForSelection", map[string]string{"file": file})
+		},
+		SelectionLines: func(file string, start, end int) string {
+			if start == end {
+				return SharedFormat(language, "desktop.history.selectionLine", map[string]string{
+					"file": file,
+					"line": strconv.Itoa(start),
+				})
+			}
+			return SharedFormat(language, "desktop.history.selectionLines", map[string]string{
+				"file":  file,
+				"start": strconv.Itoa(start),
+				"end":   strconv.Itoa(end),
+			})
+		},
+		SelectionIdentical:  Shared(language, "desktop.history.selectionIdentical"),
+		RestoreSelection:    Shared(language, "desktop.history.restoreSelection"),
+		SelectionChanged:    Shared(language, "desktop.history.selectionChanged"),
+		SelectionOutOfRange: Shared(language, "desktop.history.selectionOutOfRange"),
 		Reason: func(reason string) string {
 			if text, ok := reasons[reason]; ok {
 				return text

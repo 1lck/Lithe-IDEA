@@ -41,6 +41,13 @@ func (a *App) drawLocalHistory(p *project) {
 	description := h.rel
 	if h.directory && description == "" {
 		description = h.path
+	} else if !h.directory && h.selection.active() {
+		title = t.TitleForSelection(filepath.Base(h.path))
+		start, end := h.selection.start, h.selection.end
+		if plan := h.selectionRestore; plan.valid {
+			start, end = plan.startLine, plan.endLine
+		}
+		description = t.SelectionLines(h.rel, start, end)
 	}
 	width := float32(localHistoryWidth)
 	if h.directory {
@@ -95,7 +102,13 @@ func (a *App) drawLocalHistory(p *project) {
 		if ui.Button(t.Close).Outline().Disabled(h.busy).Clicked() {
 			ui.After(func() { a.closeLocalHistory(p) })
 		}
-		if ui.Button(t.Restore).Primary().Icon(icons.RotateCcw).Disabled(!ready || !h.ready).Clicked() {
+		restoreLabel := t.Restore
+		canRestore := ready && h.ready
+		if h.selection.active() {
+			restoreLabel = t.RestoreSelection
+			canRestore = canRestore && !h.restoreOpening && h.selectionRestore.changesText()
+		}
+		if ui.Button(restoreLabel).Primary().Icon(icons.RotateCcw).Disabled(!canRestore).Clicked() {
 			ui.After(func() { a.restoreLocalHistory(p) })
 		}
 	})
@@ -385,7 +398,7 @@ func (a *App) localHistoryCompare(p *project) {
 		}
 		a.localHistoryToolbar(d)
 		ui.Divider()
-		if d.file != nil && !d.file.IsBinary && d.differences() == 0 && !h.identicalHidden {
+		if h.failure == "" && d.file != nil && !d.file.IsBinary && d.differences() == 0 && !h.identicalHidden && (!h.selection.active() || h.selectionRestore.valid) {
 			a.localHistoryIdentical(p)
 		}
 		a.diffSides(d)
@@ -435,10 +448,14 @@ func (a *App) localHistoryIdentical(p *project) {
 	h := &p.history
 	t := a.text.History
 	size := a.theme.Metrics.FontSizeS
+	message := t.Identical
+	if !h.directory && h.selection.active() {
+		message = t.SelectionIdentical
+	}
 	ui.Part("identical")
 	ui.Row().FillWidth().Shrink(0).Items(ui.Center).Gap(8).PadX(10).PadY(6).Background(a.colors.Panel).Children(func() {
 		ui.Icon(icons.Info).Size(14, 14).Color(a.colors.Accent).Shrink(0)
-		ui.Text(t.Identical).FontSize(size).Color(a.colors.Text).Grow(1).Ellipsis()
+		ui.Text(message).FontSize(size).Color(a.colors.Text).Grow(1).Ellipsis()
 		ui.Key("hide")
 		if ui.Button(t.Hide).Small().Ghost().Clicked() {
 			ui.After(func() { h.identicalHidden = true })
@@ -452,10 +469,23 @@ func localHistoryTime(seconds int64) string {
 	return time.Unix(seconds, 0).Local().Format("2006-01-02 15:04:05")
 }
 
-// localHistoryMenu declares the Local History submenu shared by the editor, its tab, and the
+// localHistoryMenu declares the Local History submenu shared by the editor tab and the
 // project tree: Show Local History for files and folders, and Create Local History Entry for
 // single files.
 func (a *App) localHistoryMenu(p *project, menu *ui.MenuItems, full string, isDir bool) {
+	a.localHistoryMenuWithDoc(p, menu, full, isDir, nil)
+}
+
+// editorLocalHistoryMenu declares the editor's Local History submenu, adding Show History for
+// Selection alongside Show Local History and Create Local History Entry.
+func (a *App) editorLocalHistoryMenu(p *project, menu *ui.MenuItems, d *document) {
+	if d == nil {
+		return
+	}
+	a.localHistoryMenuWithDoc(p, menu, d.path, false, d)
+}
+
+func (a *App) localHistoryMenuWithDoc(p *project, menu *ui.MenuItems, full string, isDir bool, doc *document) {
 	if p == nil || p.standalone || p.remote != nil {
 		return
 	}
@@ -474,6 +504,15 @@ func (a *App) localHistoryMenu(p *project, menu *ui.MenuItems, full string, isDi
 					a.openLocalHistory(p, full)
 				}
 			})
+		}
+		if !isDir && doc != nil {
+			sel, hasSelection := selectedEditorLineRange(doc)
+			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.showSelectionHistory")).Icon(a.actionIcon(actionicons.History)), "localHistory.showSelection").Disabled(!hasSelection).Clicked() {
+				ui.After(func() {
+					a.performed("localHistory.showSelection", surfaceContextMenu)
+					a.openLocalHistorySelection(p, full, sel)
+				})
+			}
 		}
 		if !isDir {
 			if a.withCommandKeys(sub.Item(i18n.Shared(language, "desktop.contextMenu.createLocalHistoryEntry")).Icon(a.actionIcon(actionicons.Add)), "localHistory.createEntry").Clicked() {

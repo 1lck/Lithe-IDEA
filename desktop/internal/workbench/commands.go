@@ -208,7 +208,9 @@ func (a *App) commands() []command {
 		if _, ok := a.kernel.(localHistoryKernel); ok && !p.standalone && p.remote == nil {
 			path := d.path
 			if _, inside := projectRelative(p.root, path); inside {
+				sel, hasSelection := selectedEditorLineRange(d)
 				add("localHistory.show", t.GroupProject, a.text.History.Show, "", true, func() { a.openLocalHistory(p, path) })
+				add("localHistory.showSelection", t.GroupProject, a.text.History.ShowSelection, "", hasSelection, func() { a.openLocalHistorySelection(p, path, sel) })
 				add("localHistory.createEntry", t.GroupProject, a.text.History.CreateEntry, "", true, func() { a.openCreateLocalHistoryEntry(p, path) })
 			}
 		}
