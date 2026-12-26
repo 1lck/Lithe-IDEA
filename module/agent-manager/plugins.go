@@ -34,7 +34,7 @@ type agentPlugin struct {
 
 // readAdapter turns the declaration of a plugin into the manifest the agent code reads. A picture
 // it cannot draw is part of the error, and leaves that agent the generic icon.
-func readAdapter(peer lithe.ChannelPeer) (agentPlugin, error) {
+func readAdapter(peer lithe.ChannelPeer, settings *agentSettings) (agentPlugin, error) {
 	if peer.Version != 1 {
 		return agentPlugin{}, fmt.Errorf("unsupported agent adapter version %d", peer.Version)
 	}
@@ -80,7 +80,7 @@ func readAdapter(peer lithe.ChannelPeer) (agentPlugin, error) {
 	})
 	plugin.configured = agents.ConfiguredPlugin{
 		Manifest:           manifest,
-		GrantedPermissions: agents.GrantedPermissions(declared.Permissions, true),
+		GrantedPermissions: agents.GrantedPermissions(declared.Permissions, settings.mayRead(peer.PluginID)),
 	}
 	return plugin, errors.Join(failure, err)
 }
