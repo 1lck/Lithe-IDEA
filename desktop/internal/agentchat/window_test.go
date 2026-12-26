@@ -80,7 +80,6 @@ type window struct {
 	programs  []Program
 	diffs     []Diff
 	changes   []core.GitChange
-	settings  []SettingsPage
 	plugins   []string
 	resumed   []aiwindow.Resume
 	recovered []agents.CLIRecovery
@@ -499,7 +498,7 @@ func (w *window) ShowDiff(_ *Project, diff Diff) bool {
 	return true
 }
 
-func (w *window) OpenSettings(page SettingsPage)     { w.settings = append(w.settings, page) }
+func (w *window) OpenMarketplace()                   {}
 func (w *window) OpenPluginSettings(pluginID string) { w.plugins = append(w.plugins, pluginID) }
 
 func (w *window) OpenAIWindow(recovery *agents.CLIRecovery) {

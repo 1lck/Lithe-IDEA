@@ -60,9 +60,6 @@ type WindowOptions struct {
 	// the words a search found when the request names the hit; nil hides the View Session
 	// button and leaves the sessions of other agents that a search found no longer clickable.
 	View func(View)
-	// OpenSessionSettings opens the settings page where the user allows an agent's plugin to read
-	// its sessions; nil leaves the consent card with only its explanation.
-	OpenSessionSettings func()
 	// Clipboard puts text on the clipboard; nil is the system clipboard.
 	Clipboard func(string) error
 	// ChooseDirectory asks the user for a directory and returns "" when they cancel; nil is the

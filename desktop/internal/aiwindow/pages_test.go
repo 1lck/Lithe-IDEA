@@ -96,18 +96,6 @@ func pageScenarios() []pageScenario {
 		{id: "sessions-folder-menu", page: PageSessions, captured: true, setUp: func(m *Model) {
 			m.sessions.menu, m.sessions.menuOpen = testHome+"/work/atlas", true
 		}},
-		// Beta's plugin reads sessions but the user has not allowed it; and no agent allowed yet.
-		{id: "sessions-consent", page: PageSessions, captured: true, setUp: func(m *Model) {
-			withoutConsent(m, betaKey)
-		}},
-		{id: "sessions-consent-none", page: PageSessions, captured: true, setUp: func(m *Model) {
-			source := m.opts.Source.(*fakeSource)
-			source.mu.Lock()
-			source.sessions = nil
-			source.mu.Unlock()
-			withoutConsent(m, alphaKey, betaKey)
-			m.refresh()
-		}},
 		{id: "agents", page: PageAgents, captured: true},
 		{id: "providers", page: PageProviders, captured: true},
 		{id: "providers-fold-open", page: PageProviders, setUp: func(m *Model) {
