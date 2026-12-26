@@ -2541,6 +2541,11 @@ export fn viva_plugin_open(call: c.VivaCall, abi: u64, owner: u64, generation: u
     instance.* = s;
     return c.VIVA_OK;
 }
+// The host delivers on this view's UI thread, immediately before drawing.
+export fn lithe_native_notify(raw: ?*anyopaque, topic: [*c]const u8, len: u32, _: [*c]const u8, _: u32) callconv(.c) void {
+    if (raw == null or topic == null or len == 0 or len > 128) return;
+    model.invalidate(Instance.from(raw), topic[0..len]);
+}
 export fn lithe_native_editor_title(raw: ?*anyopaque, title: [*c]const u8) callconv(.c) i32 {
     if (raw == null or title == null) return c.LITHE_NATIVE_INVALID;
     const m = &Instance.from(raw).model;
