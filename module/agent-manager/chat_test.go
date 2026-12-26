@@ -39,7 +39,11 @@ func (v *view) prompt(value string) {
 	if err != nil {
 		v.t.Fatal(err)
 	}
-	v.until("the typed prompt", func() bool { return v.shows(value) })
+	// A new session can show the draft before its first update enables Send.
+	v.until("the typed prompt and Send to be ready", func() bool {
+		_, ready := v.control(text("desktop.agents.send"))
+		return ready && v.shows(value)
+	})
 	if err := v.driver.Key(gfx.KeyEnter, ui.Primary); err != nil {
 		v.t.Fatal(err)
 	}
