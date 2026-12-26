@@ -736,20 +736,6 @@
       ]
     },
     {
-      "id": "desktop.agents.history.noConsent",
-      "description": "History tab message when reading session files is not allowed yet",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.history.openSettings",
-      "description": "Button that opens the Agents settings page",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.history.unsupported",
       "description": "History tab message when no agent records sessions",
       "platforms": [
@@ -1186,51 +1172,6 @@
       ]
     },
     {
-      "id": "desktop.agents.settings.title",
-      "description": "Settings page title for agent session reading",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.intro",
-      "description": "Introduction of the Agents settings page",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.readSessions",
-      "description": "Card title for the switches that allow reading session files",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.readSessionsHelp",
-      "description": "Information about the effect of turning a switch on or off",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.noPlugins",
-      "description": "Message when no installed plugin asks to read session files",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
-      "id": "desktop.agents.settings.roots",
-      "description": "Information listing the directories a plugin reads",
-      "platforms": [
-        "desktop"
-      ],
-      "parameters": {
-        "roots": "string"
-      }
-    },
-    {
       "id": "desktop.agents.settings.failed",
       "description": "Message when applying the choice failed",
       "platforms": [
@@ -1239,13 +1180,6 @@
       "parameters": {
         "reason": "string"
       }
-    },
-    {
-      "id": "desktop.agents.settings.mcpSearch",
-      "description": "Card title for letting MCP clients search agent sessions",
-      "platforms": [
-        "desktop"
-      ]
     },
     {
       "id": "desktop.agents.settings.mcpSearchSwitch",
@@ -1257,6 +1191,20 @@
     {
       "id": "desktop.agents.settings.mcpSearchHelp",
       "description": "Information about what the MCP session search switch exposes",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.mcpCommand",
+      "description": "Label of the read-only field with the command an MCP client runs to search sessions",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.settings.mcpCommandHelp",
+      "description": "Information about the command an MCP client runs",
       "platforms": [
         "desktop"
       ]
@@ -1914,13 +1862,6 @@
       ]
     },
     {
-      "id": "desktop.agents.settings.alertsLabel",
-      "description": "Label of the selector choosing how background agent alerts are shown",
-      "platforms": [
-        "desktop"
-      ]
-    },
-    {
       "id": "desktop.agents.settings.alertsHelp",
       "description": "Info tooltip explaining the three background agent alert modes",
       "platforms": [
@@ -2259,8 +2200,6 @@
       "desktop.agents.history.none": "No sessions.",
       "desktop.agents.history.failed": "Could not read the sessions: {reason}",
       "desktop.agents.history.resume": "Resume",
-      "desktop.agents.history.noConsent": "Lithe reads the session files of an agent's CLI only after you allow it in Settings.",
-      "desktop.agents.history.openSettings": "Open Settings",
       "desktop.agents.history.unsupported": "No installed agent records its sessions.",
       "desktop.agents.history.listSeparator": ", ",
       "desktop.agents.history.hostMac": "This Mac",
@@ -2312,16 +2251,11 @@
       "desktop.agents.record.changed": "The session file changed since Lithe read it. Read the sessions again to see it.",
       "desktop.agents.record.tooLong": "The rest of the session has a record line too long to show.",
       "desktop.agents.record.empty": "This part of the session holds no messages.",
-      "desktop.agents.settings.title": "Agents",
-      "desktop.agents.settings.intro": "Agent plugins can let Lithe read the session files their CLIs write, to list, search and resume past conversations. Lithe keeps what it reads in its cache and sends none of it anywhere.",
-      "desktop.agents.settings.readSessions": "Read session files",
-      "desktop.agents.settings.readSessionsHelp": "Turning a switch on lets Lithe read the files in the directories the plugin names. Turning it off stops reading them and drops what Lithe cached from them.",
-      "desktop.agents.settings.noPlugins": "No installed plugin asks to read session files.",
-      "desktop.agents.settings.roots": "Reads:\n{roots}",
       "desktop.agents.settings.failed": "The change could not be applied: {reason}",
-      "desktop.agents.settings.mcpSearch": "MCP Session Search",
-      "desktop.agents.settings.mcpSearchSwitch": "Allow MCP clients to search local sessions",
-      "desktop.agents.settings.mcpSearchHelp": "Lets the MCP clients of a project's IDE connection search and read the sessions of the agents allowed above, from every project. They get the agent, session ID, time and message text, never file paths. It takes effect while the IDE connection is on in Settings › Tools › IDE Connection; changing it reconnects the connection.",
+      "desktop.agents.settings.mcpSearchSwitch": "MCP session search",
+      "desktop.agents.settings.mcpSearchHelp": "Lets MCP clients on this computer search and read the recorded sessions of the installed agents, from every project. They get the agent, session ID, time and message text, never file paths. It works while Lithe runs with Agent Manager started.",
+      "desktop.agents.settings.mcpCommand": "MCP client command",
+      "desktop.agents.settings.mcpCommandHelp": "Add this as a stdio server in an MCP client such as Claude Code or Cursor, which runs it to search the sessions. The path can change when Agent Manager is updated; copy it again then.",
       "desktop.agents.settingFailed": "Couldn't change the setting: {reason}",
       "desktop.agents.reason.unknownSetting": "The agent no longer offers this setting",
       "desktop.agents.reason.unknownSettingValue": "The agent doesn't offer this value",
@@ -2412,12 +2346,11 @@
       "desktop.agents.focusTab": "Switch to editor tab",
       "desktop.agents.continueHint": "Stopped · send a message to continue",
       "desktop.agents.history.openInEditor": "Open in Editor Tab",
-      "desktop.agents.settings.alertsTitle": "Background session alerts",
-      "desktop.agents.settings.alertsLabel": "When a session needs attention",
-      "desktop.agents.settings.alertsHelp": "Choose how Lithe signals a background conversation waiting for permission approval or your answer:\n• Agent panel only: show status only inside the Agent rail and conversation switcher.\n• Status indicators (default): also show a quiet dot on editor tabs and the Agent sidebar button.\n• Indicators and toast: also show a notification with a button to jump directly to the waiting conversation.",
+      "desktop.agents.settings.alertsTitle": "Session alerts",
+      "desktop.agents.settings.alertsHelp": "How Lithe signals a conversation in the background that waits for a permission or an answer. Agent panel only: the status shows in the Agents window alone. Status dots: also a dot on editor tabs and on the sidebar button. Dots and toast: also a notification with a button that goes to the conversation.",
       "desktop.agents.settings.alertsPanel": "Agent panel only",
-      "desktop.agents.settings.alertsIndicators": "Status indicators (default)",
-      "desktop.agents.settings.alertsToast": "Indicators and toast",
+      "desktop.agents.settings.alertsIndicators": "Status dots (default)",
+      "desktop.agents.settings.alertsToast": "Dots and toast",
       "desktop.agents.attention.needsUser": "Needs attention",
       "desktop.agents.attention.paused": "Paused",
       "desktop.agents.alert.permissionTitle": "{agent} is waiting for permission",
@@ -2544,8 +2477,6 @@
       "desktop.agents.history.none": "没有会话。",
       "desktop.agents.history.failed": "无法读取会话：{reason}",
       "desktop.agents.history.resume": "继续",
-      "desktop.agents.history.noConsent": "只有在设置中允许后，Lithe 才会读取 Agent CLI 的会话文件。",
-      "desktop.agents.history.openSettings": "打开设置",
       "desktop.agents.history.unsupported": "已安装的 Agent 都不记录会话。",
       "desktop.agents.history.listSeparator": "、",
       "desktop.agents.history.hostMac": "本地 Mac",
@@ -2597,16 +2528,11 @@
       "desktop.agents.record.changed": "会话文件在 Lithe 读取后发生了变化。重新读取会话后再查看。",
       "desktop.agents.record.tooLong": "会话后面有一行记录太长，无法显示。",
       "desktop.agents.record.empty": "这部分会话没有消息。",
-      "desktop.agents.settings.title": "Agent",
-      "desktop.agents.settings.intro": "Agent 插件可以让 Lithe 读取其 CLI 写下的会话文件，用来列出、搜索和继续以前的对话。Lithe 只把读到的内容保存在本机缓存中，不会发送到任何地方。",
-      "desktop.agents.settings.readSessions": "读取会话文件",
-      "desktop.agents.settings.readSessionsHelp": "打开开关后，Lithe 会读取插件指定目录中的文件。关闭开关后，Lithe 停止读取，并删除从这些文件缓存的内容。",
-      "desktop.agents.settings.noPlugins": "没有已安装的插件请求读取会话文件。",
-      "desktop.agents.settings.roots": "读取：\n{roots}",
       "desktop.agents.settings.failed": "无法应用更改：{reason}",
-      "desktop.agents.settings.mcpSearch": "MCP 会话搜索",
-      "desktop.agents.settings.mcpSearchSwitch": "允许 MCP 客户端搜索本地会话",
-      "desktop.agents.settings.mcpSearchHelp": "让项目 IDE 连接上的 MCP 客户端搜索和读取上面已允许的 Agent 的会话，包括所有项目的会话。客户端拿到 Agent、会话 ID、时间和消息文字，拿不到文件路径。只在“设置 › 工具 › IDE 连接”打开时生效；改动后 IDE 连接会重新连接。",
+      "desktop.agents.settings.mcpSearchSwitch": "MCP 会话搜索",
+      "desktop.agents.settings.mcpSearchHelp": "让本机的 MCP 客户端搜索和读取已安装 Agent 的会话记录，包括所有项目的会话。客户端拿到 Agent、会话 ID、时间和消息文字，拿不到文件路径。Lithe 正在运行且 Agent Manager 已启动时可用。",
+      "desktop.agents.settings.mcpCommand": "MCP 客户端启动命令",
+      "desktop.agents.settings.mcpCommandHelp": "在 Claude Code、Cursor 等 MCP 客户端里把它添加为 stdio 服务，客户端运行它来搜索会话。更新 Agent Manager 后路径可能改变，需要重新复制。",
       "desktop.agents.settingFailed": "无法修改设置：{reason}",
       "desktop.agents.reason.unknownSetting": "Agent 不再提供这个设置",
       "desktop.agents.reason.unknownSettingValue": "Agent 不提供这个值",
@@ -2697,9 +2623,8 @@
       "desktop.agents.focusTab": "切换到编辑器标签页",
       "desktop.agents.continueHint": "已结束 · 发送消息即可继续",
       "desktop.agents.history.openInEditor": "在编辑器标签页中打开",
-      "desktop.agents.settings.alertsTitle": "后台会话提醒",
-      "desktop.agents.settings.alertsLabel": "会话需要处理时",
-      "desktop.agents.settings.alertsHelp": "选择后台会话等待权限审批或等待回答问题时的提醒方式：\n• 仅 Agent 面板内：只在编辑器左栏会话列表与侧栏切换菜单中显示状态。\n• 工作台状态点（默认）：同时在编辑器标签页与右侧 Agent 工具栏图标上显示静默提示点。\n• 状态点并弹出通知：额外弹出带「前往处理」按钮的轻量通知，一键跳到对应会话。",
+      "desktop.agents.settings.alertsTitle": "会话提醒",
+      "desktop.agents.settings.alertsHelp": "后台会话等待权限审批或等你回答时，Lithe 怎样提醒。仅 Agent 面板内：只在 Agents 窗口里显示状态。工作台状态点：还在编辑器标签和侧栏按钮上显示圆点。状态点并弹出通知：再弹出一条通知，点按钮可跳到该会话。",
       "desktop.agents.settings.alertsPanel": "仅 Agent 面板内",
       "desktop.agents.settings.alertsIndicators": "工作台状态点（默认）",
       "desktop.agents.settings.alertsToast": "状态点并弹出通知",

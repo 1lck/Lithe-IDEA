@@ -66,6 +66,9 @@ func (w *window) pluginSettingsPanel(id string, ruled bool) {
 	}
 	page := w.dynamic.selected(w.dynamicPage)
 	compiler := page != nil && page.Kind == "compiler"
+	// Without a setting of its own the plugin's tab is its region alone: there is nothing to save,
+	// and no scope or file the region's values belong to.
+	regionOnly := w.dynamicPage == "" && p.loaded && len(p.editor.Snapshot.State.Rows) == 0 && len(p.layout) == 0
 	ui.Column().FillWidth().Grow(1).Gap(10).Children(func() {
 		if !compiler {
 			if ruled {
@@ -73,6 +76,9 @@ func (w *window) pluginSettingsPanel(id string, ruled bool) {
 			}
 			ui.Row().FillWidth().Gap(8).Items(ui.Center).Children(func() {
 				ui.Text(i18n.Shared(language, "desktop.pluginSettings.title")).FontSize(14).Weight(gfx.WeightSemibold).Color(w.pal.text)
+				if regionOnly {
+					return
+				}
 				ui.Spacer()
 				reloadLabel := i18n.Shared(language, "desktop.pluginSettings.reload")
 				if p.hasDraft() {
@@ -143,6 +149,13 @@ func (w *window) pluginSettingsPanel(id string, ruled bool) {
 				if item.action {
 					w.pluginSettingActionRow(item.row)
 				}
+			}
+			return
+		}
+		if regionOnly {
+			w.pluginRegion(p, false)
+			if w.region == nil {
+				ui.Text(i18n.Shared(language, "desktop.pluginSettings.empty")).FontSize(12).Color(w.pal.muted)
 			}
 			return
 		}

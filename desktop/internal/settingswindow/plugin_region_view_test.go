@@ -337,6 +337,42 @@ func TestRegionViewSkipsUnavailableNodesWithoutRenamingTheirNeighbors(t *testing
 	}
 }
 
+// regionOnlySource is a plugin whose region is all it has on its Settings tab.
+type regionOnlySource struct{ regionSource }
+
+func (s *regionOnlySource) Load(context.Context, string, i18n.Language) (pluginservice.SettingsEditor, error) {
+	editor := regionEditor()
+	state := &editor.Snapshot.State
+	state.Rows, state.Editors = nil, core.PluginSettingsEditors{}
+	return editor, nil
+}
+
+// A plugin that declares no setting still shows the region it draws, without the parts of the page
+// that only settings need.
+func TestAPluginWithoutSettingsShowsItsRegion(t *testing.T) {
+	source := &regionOnlySource{regionSource{calls: make(chan regionCall, 32)}}
+	fetch := func(context.Context) (marketplace.Snapshot, error) {
+		return marketplace.Snapshot{Index: core.MarketplaceIndex{Plugins: []core.MarketplacePlugin{{ID: regionPlugin, Name: "Region Fixture", LatestVersion: "1.0.0"}}}}, nil
+	}
+	w := newWindow(NewController(Options{
+		Text:        func() *i18n.Messages { return i18n.For(i18n.English) },
+		Marketplace: fetch, MarketplaceInstalled: fetch, PluginSettings: source,
+		PluginState: func(string) PluginState { return PluginState{Installed: true, Enabled: true, Version: "1.0.0"} },
+		InstalledPlugins: func() []PluginFacts {
+			return []PluginFacts{{ID: regionPlugin, Name: "Region Fixture", Version: "1.0.0", Interfaces: []string{PluginInterfaceView}}}
+		},
+	}), Values{Theme: "dark"})
+	w.sess.page = pagePlugins
+	w.installed.tab = installedSettings
+	d := openWindow(t, w)
+	d.until("the region", func() bool { return d.has("Probe") })
+	for _, key := range []string{"scope", "save", "reload"} {
+		if label := i18n.Shared(i18n.English, "desktop.pluginSettings."+key); d.has(label) {
+			t.Errorf("the page offers %q for no setting", label)
+		}
+	}
+}
+
 // A region opens with the plugin's own Settings tab and carries the page's settings, a
 // changed draft rides on the next event, and the view closes when the tab is left or the
 // language changes, opening anew when it shows again.

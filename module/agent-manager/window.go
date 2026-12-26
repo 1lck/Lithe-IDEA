@@ -99,10 +99,7 @@ func (m *module) newController(language i18n.Language, region func() gfx.Rect, a
 		Appearance:   func() *appearance.Snapshot { return around.theme },
 		Agents:       func() []aiwindow.Agent { return m.plugins.Load().shown },
 		SyncRecords:  m.sync,
-		CheckLatest:  func() bool { return m.settings == nil || !m.settings.VersionCheckOff },
-		OpenSessionSettings: func() {
-			m.managementAction(language, "session_settings", "", func(w *workspace) { w.OpenPluginSettings("") })
-		},
+		CheckLatest:  func() bool { return !m.settings.get().VersionCheckOff },
 		OpenMarketplace: func() {
 			m.managementAction(language, "marketplace", "", func(w *workspace) { w.openSettings("marketplace", "") })
 		},
@@ -123,7 +120,7 @@ func shownAgent(agent agents.CatalogAgent, icon *agentIcon) aiwindow.Agent {
 	shown := aiwindow.Agent{
 		Key: agent.Key(), PluginID: agent.PluginID, AgentID: agent.AgentID, Name: agent.DisplayName,
 		Tool: agent.Tool, Forms: agent.Forms,
-		MayRun: agent.MayRun, MayReadSessions: agent.MayReadSessions, ReadsSessions: agent.ReadsSessions,
+		MayRun: agent.MayRun, MayReadSessions: agent.MayReadSessions,
 		ChecksLatestVersion: agent.ChecksLatestVersion,
 	}
 	if icon != nil {

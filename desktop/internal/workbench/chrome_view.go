@@ -900,8 +900,9 @@ func (a *App) menuProjectDismiss(label string) bool {
 // stripe, where it opens towards the workbench.
 func (a *App) gearMenu(anchor ui.Box, beside bool) {
 	open := true
+	pluginItems := a.pluginMenuCommands()
 	ui.Menu(anchor, &open, func(menu *ui.MenuItems) {
-		menu.WidthRange(gearMenuWidth, gearMenuWidth)
+		menu.WidthRange(gearMenuWidth, gearMenuMaxWidth)
 		if beside {
 			menu.Beside()
 		}
@@ -921,6 +922,18 @@ func (a *App) gearMenu(anchor ui.Box, beside bool) {
 		}
 		if menu.Item(a.text.Title.Keymap).Clicked() {
 			ui.After(func() { a.openKeymapSettings(surfaceMenu) })
+		}
+		if len(pluginItems) > 0 {
+			menu.Separator()
+			for _, item := range pluginItems {
+				item := item
+				if menu.Item(item.title).Clicked() {
+					ui.After(func() {
+						a.performed("command."+item.id, surfaceMenu)
+						item.run()
+					})
+				}
+			}
 		}
 	})
 	if !open {
