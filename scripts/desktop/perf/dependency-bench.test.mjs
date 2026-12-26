@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attempt, commands, dependencyChanged, effectiveModule, effectiveViva } from './dependency-bench.mjs';
@@ -71,6 +71,21 @@ test('dependency-only changes include replace, workspace and Core; effective ver
   assert.throws(() => effectiveViva({ ...mod, Replace: { Path: '../viva' } }), /unpinned/);
   assert.equal(effectiveModule({ Path: 'github.com/ekesti/limn', Version: 'v0.9.0' }, 'github.com/ekesti/limn'), 'github.com/ekesti/limn@v0.9.0');
   assert.throws(() => effectiveModule({ Path: 'github.com/ekesti/limn', Replace: { Path: '../limn' } }, 'github.com/ekesti/limn'), /unpinned/);
+});
+
+test('the workbench runner selects the packages defining all required workbench benchmarks', { timeout: 5000 }, () => {
+  const script = readFileSync(join(root, 'scripts/desktop/perf/workbench-bench.sh'), 'utf8');
+  const packages = script.match(/^\s*PERF_PACKAGES=\(([^)]+)\)/m)?.[1].trim().split(/\s+/);
+  assert.ok(packages, 'missing workbench package list');
+  const missing = new Set(scenarios.workbench.map(name => name.split('/')[0]));
+  for (const pkg of packages) {
+    const dir = join(root, 'desktop', pkg);
+    for (const file of readdirSync(dir).filter(name => name.endsWith('_test.go'))) {
+      const source = readFileSync(join(dir, file), 'utf8');
+      for (const [, name] of source.matchAll(/^func (BenchmarkWorkbench\w+)\(/gm)) missing.delete(name);
+    }
+  }
+  assert.deepEqual([...missing], []);
 });
 
 test('plan selects both original entries, Git and Chrome, 64MiB x 1, deterministic tests and six isolated RSS samples', () => {
