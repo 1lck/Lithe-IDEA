@@ -188,9 +188,8 @@ PART(orders) {
     if (p->follow && p->request != 103) call(p, 103, "follow", "[]");
 #ifdef UNSUPPORTED
     if (p->answers) {
-        VivaMenuArgs menu = {.size = sizeof menu};
-        uint32_t state = 0;
-        return viva_menu(p->call, ctx, &menu, &state);
+        VivaCustomLayoutArgs layout = {.size = sizeof layout};
+        return viva_custom_layout(p->call, ctx, &layout);
     }
 #endif
     return VIVA_OK;
