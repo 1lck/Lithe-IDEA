@@ -390,6 +390,10 @@ func (a agentHistoryView) agentHistoryList(p *Project, lang i18n.Language) {
 			a.agentHistoryGroupRow(row, item, home, lang)
 		case agentRowSession:
 			a.agentHistorySessionRow(row, p, h.sessions[item.session], lang)
+		case agentRowSubagent:
+			a.agentHistorySubagentRow(row, p, item, lang)
+		case agentRowSubagentNote:
+			a.agentHistorySubagentNoteRow(row, item, lang)
 		default:
 			a.agentHistoryMoreRow(row, p, lang)
 		}
@@ -402,6 +406,16 @@ func (a agentHistoryView) agentHistoryList(p *Project, lang i18n.Language) {
 		case agentRowSession:
 			session := h.sessions[item.session]
 			ui.After(func() { a.openHistorySession(p, session, false) })
+		case agentRowSubagent:
+			if session, subagent, ok := h.subagentOf(item); ok {
+				ui.After(func() { a.openHistorySubagent(p, session, subagent.Subagent, false) })
+			}
+		case agentRowSubagentNote:
+			session := h.sessions[item.session]
+			key := agentSessionKey(session.Agent, session.SessionID)
+			if read := h.subagents[key]; read != nil && read.failed {
+				ui.After(func() { a.retryHistorySubagents(key) })
+			}
 		}
 	}
 }
@@ -475,6 +489,10 @@ func (a agentHistoryView) agentHistorySessionRow(row ui.ListRow, p *Project, ses
 		Hover(ui.Look{}.Background(tokens.surfaceHover)).Children(func() {
 		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row().FillWidth().Height(18.75).Gap(2).Items(ui.Center).Children(func() {
+				if session.ParentSessionID != "" {
+					ui.Text(i18n.Shared(lang, "desktop.agents.history.forkTag")).FontSize(12.5).Weight(gfx.WeightMedium).
+						Color(tokens.accentText).Shrink(0).MarginRight(2)
+				}
 				ui.Text(title).FontSize(12.5).Weight(gfx.WeightMedium).Color(tokens.textPrimary).
 					Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 				// Keep the controls mounted as the pointer moves from the row onto a child button.
@@ -517,12 +535,8 @@ func (a agentHistoryView) agentHistorySessionRow(row ui.ListRow, p *Project, ses
 						Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
 					ui.Text(agentCount(lang, agentCountMessages, session.MessageCount)).
 						FontSize(11).Color(tokens.textMuted).Shrink(0)
-					if session.SubagentCount > 0 {
-						ui.Key("subagents")
-						ui.Row().Shrink(0).Height(18).PadX(5).Gap(3).Radius(agentRadiusXS).Background(tokens.surface2).Items(ui.Center).Children(func() {
-							ui.Text(agentCount(lang, agentCountSubagents, session.SubagentCount)).
-								FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.accentText)
-						})
+					if session.SubagentCount > 0 && a.agentHistorySubagentToggle(session, lang) {
+						action = true
 					}
 					if session.UpdatedAtMs > 0 {
 						age := agentRelativeTime(lang, time.Now(), time.UnixMilli(session.UpdatedAtMs))
@@ -632,6 +646,18 @@ func (a agentHistoryView) agentHistorySessionMenu(p *Project, menu *ui.MenuItems
 			a.h.menu = ""
 			a.resumeSessionRecord(p, session)
 		})
+	}
+	if session.SubagentCount > 0 && !a.h.searching() {
+		label := i18n.Shared(lang, "desktop.agents.history.subagentsShow")
+		if a.h.showsSubagents(session) {
+			label = i18n.Shared(lang, "desktop.agents.history.subagentsHide")
+		}
+		if menu.Item(label).Icon(icons.CornerDownRight).Clicked() {
+			ui.After(func() {
+				a.h.menu = ""
+				a.h.toggleSubagents(session)
+			})
+		}
 	}
 	menu.Separator()
 	if menu.Item(i18n.Shared(lang, "desktop.agents.history.copySessionID")).Icon(icons.Copy).Clicked() {

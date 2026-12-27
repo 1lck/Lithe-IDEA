@@ -100,6 +100,11 @@ type agentHistory struct {
 	syncs       []agentSyncResult
 
 	collapsed map[string]bool
+	// unfolded are the sessions, by agentSessionKey, whose subagents show under them; subagents
+	// is what was read of those, and wantsSubagents the ones to read (agents_history_subagents.go).
+	unfolded       map[string]bool
+	subagents      map[string]*agentHistorySubagents
+	wantsSubagents []agents.RecordedSession
 	// menu is the agentSessionKey of the row whose menu is open.
 	menu  string
 	popup agentHistoryPopup
@@ -126,14 +131,18 @@ const (
 	agentRowGroup agentHistoryRowKind = iota
 	agentRowSession
 	agentRowMore
+	agentRowSubagent
+	agentRowSubagentNote
 )
 
 // agentHistoryRow is one row of the list: a directory's heading, a session (index into
-// sessions) or the row that loads the next page.
+// sessions), one of its subagents or a note in their place, or the row that loads the next page.
 type agentHistoryRow struct {
 	kind    agentHistoryRowKind
 	cwd     string
 	session int
+	// subagent is the index of a subagent's row among those of its session.
+	subagent int
 	// count is how many loaded sessions a heading's directory has.
 	count int
 }
@@ -163,6 +172,7 @@ func (h *agentHistory) filtersActive() int {
 // appears, leaving out the rows of collapsed directories; a list with more pages ends in the row
 // that loads the next one.
 func (h *agentHistory) rebuildRows() {
+	h.wantsSubagents = nil
 	var order []string
 	members := map[string][]int{}
 	for i, session := range h.sessions {
@@ -179,6 +189,7 @@ func (h *agentHistory) rebuildRows() {
 		}
 		for _, index := range members[cwd] {
 			rows = append(rows, agentHistoryRow{kind: agentRowSession, cwd: cwd, session: index})
+			rows = append(rows, h.subagentRowsOf(index)...)
 		}
 	}
 	if h.hasMore() {
@@ -566,6 +577,7 @@ func (h *agentHistory) forgetUnreadable(readable []string) {
 	if h.removal != nil && !slices.Contains(readable, h.removal.session.Agent) {
 		h.removal = nil
 	}
+	h.forgetSubagents(readable)
 	h.sessions = slices.DeleteFunc(h.sessions, func(session agents.RecordedSession) bool {
 		return !slices.Contains(readable, session.Agent)
 	})
@@ -709,6 +721,7 @@ func (a *Chat) endAgentHistoryViewFrame(h *agentHistory) {
 	if wantsMore && h.loaded && !h.more && !h.moreFailed {
 		a.loadMoreAgentHistory(p, h)
 	}
+	a.loadHistorySubagents(p, h)
 	a.loadAgentPreviews(p, h)
 }
 

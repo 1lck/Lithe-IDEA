@@ -681,7 +681,12 @@ func TestAgentHistorySearchUsesTheSecondaryLine(t *testing.T) {
 	nameBounds := h.labelBounds(name)
 	if nameBounds.Width == 0 {
 		// The name is ellipsized when the packed count and age no longer fit beside it.
-		nameBounds = h.labelBounds("Sam…")
+		for _, label := range h.driver.Snapshot().Labels {
+			if shown, cut := strings.CutSuffix(label.Value, "…"); cut && shown != "" && strings.HasPrefix(name, shown) {
+				nameBounds = label.Bounds
+				break
+			}
+		}
 	}
 	age := func(updatedAt int64) gfx.Rect {
 		value := agentRelativeTime(i18n.English, time.Now(), time.UnixMilli(updatedAt))

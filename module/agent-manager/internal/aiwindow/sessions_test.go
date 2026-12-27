@@ -724,3 +724,33 @@ func TestSessionsOtherFoldersShowAHundredAtATime(t *testing.T) {
 		t.Fatalf("open folders %v, want only the one project", s.open)
 	}
 }
+
+// A fork has a tag before its title in the list and in a search's results of other agents; a
+// session that is none has not.
+func TestSessionsTagForks(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageSessions)
+	m := w.model
+	tag := i18n.Shared(i18n.English, "desktop.agents.history.forkTag")
+	withSearchHits(m)
+	m.showAgent(alphaKey)
+	settle(t, m)
+	searchFor(m, "search index")
+	settle(t, m)
+	paint(t, driver)
+	if paints(driver, tag) {
+		t.Fatal("a session that is no fork is tagged")
+	}
+	m.sessions.elsewhere[0].session.ParentSessionID = "b-0"
+	paint(t, driver)
+	if !paints(driver, tag) {
+		t.Fatal("a fork of another agent is not tagged")
+	}
+	m.sessions.elsewhere[0].session.ParentSessionID = ""
+	for i := range m.sessions.found {
+		m.sessions.found[i].ParentSessionID = "a-0"
+	}
+	paint(t, driver)
+	if !paints(driver, tag) {
+		t.Fatal("a fork in the list is not tagged")
+	}
+}

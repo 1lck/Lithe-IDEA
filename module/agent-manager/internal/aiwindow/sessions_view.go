@@ -17,6 +17,13 @@ const (
 	sessionRowHeight = 44
 	// sessionIndent is how far a session's row sits in from its folder's.
 	sessionIndent = 32
+	// subagentToggleWidth is the size of the chevron that unfolds a session's subagents.
+	subagentToggleWidth = 20
+	// subagentIndent is how far a subagent's row sits in: its mark is under its session's title.
+	// Each further level, of subagentLevels at most, adds subagentLevelIndent.
+	subagentIndent, subagentLevelIndent, subagentLevels = sessionIndent + 24, 21, 3
+	// subagentRowHeight is the height of a subagent's row.
+	subagentRowHeight = 30
 	// searchWidth is the width of the search field while the head has room for it, searchMinWidth
 	// the narrowest it shrinks to, and searchHeight its height.
 	searchWidth, searchMinWidth, searchHeight = 200, 110, 26
@@ -331,7 +338,7 @@ func (w *window) otherAgentRow(one foundSession) {
 			if session.Title == "" {
 				color = p.faint
 			}
-			ui.Text(title).FontSize(13).Color(color).Ellipsis()
+			w.sessionTitle(session, title, color)
 			var parts []string
 			parts = append(parts, w.agentName(session.Agent))
 			if session.UpdatedAtMs > 0 {
@@ -351,6 +358,17 @@ func (w *window) otherAgentRow(one foundSession) {
 		hit := one.hit
 		ui.After(func() { w.model.view(session, &hit) })
 	}
+}
+
+// sessionTitle is the title in a session's row. A fork of another session has a tag before it,
+// which the session's data does not hold.
+func (w *window) sessionTitle(session agents.RecordedSession, title string, color gfx.Color) {
+	ui.Row().FillWidth().Gap(4).Items(ui.Center).Children(func() {
+		if session.ParentSessionID != "" {
+			ui.Text(i18n.Shared(w.lang, "desktop.agents.history.forkTag")).FontSize(13).Color(w.pal.accent).Shrink(0)
+		}
+		ui.Text(title).FontSize(13).Color(color).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+	})
 }
 
 // folder is a folder's row and, when it is open or shows a search's results, its sessions under
@@ -505,9 +523,20 @@ func (w *window) sessionRow(session agents.RecordedSession, layout sessionLayout
 			ui.After(func() { w.model.resume(session) })
 		}
 	}
-	ui.Row().FillWidth().Height(height).Shrink(0).PadRight(12).Gap(8).Items(ui.Center).Children(func() {
+	const rowGap, toggleStart = 2, 8
+	// The chevron of a session with subagents takes its room from the indent, under its folder's
+	// chevron, so every session starts at the same place.
+	subagents := s.subagents[ref]
+	start, indent := float32(0), float32(sessionIndent)
+	if session.SubagentCount > 0 {
+		start, indent = toggleStart, sessionIndent-toggleStart-subagentToggleWidth-rowGap
+	}
+	ui.Row().FillWidth().Height(height).Shrink(0).PadSides(0, 12, 0, start).Gap(rowGap).Items(ui.Center).Children(func() {
+		if session.SubagentCount > 0 {
+			w.subagentToggle(session, subagents != nil)
+		}
 		ui.Part("session")
-		row := ui.ButtonBase(title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadSides(0, 8, 0, sessionIndent).
+		row := ui.ButtonBase(title).Grow(1).Shrink(1).MinWidth(0).FillHeight().PadSides(0, 14, 0, indent).
 			Gap(10).Items(ui.Center).Radius(7).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing())
 		row.Children(func() {
 			w.agentIcon(session.Agent, 14)
@@ -516,7 +545,7 @@ func (w *window) sessionRow(session agents.RecordedSession, layout sessionLayout
 				if session.Title == "" {
 					color = p.faint
 				}
-				ui.Text(title).FontSize(13).Color(color).Ellipsis()
+				w.sessionTitle(session, title, color)
 				ui.Text(w.sessionLine(session, usage, hasUsage)).FontSize(11.5).Color(p.faint).Ellipsis()
 				if snippet.Snippet != "" {
 					ui.Part("snippet")
@@ -540,6 +569,9 @@ func (w *window) sessionRow(session agents.RecordedSession, layout sessionLayout
 			figures()
 			resume()
 		})
+	}
+	if subagents != nil {
+		w.subagentLines(session, subagents, layout)
 	}
 	if open {
 		ui.Part("detail")
@@ -669,10 +701,6 @@ func (w *window) sessionDetailLines(session agents.RecordedSession, usage sessio
 	if session.MessageCount > 0 {
 		line(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailMessages"), count(session.MessageCount))
 	}
-	if session.SubagentCount > 0 {
-		ui.Part("subagents")
-		w.subagentLines(session)
-	}
 	total := usage.total
 	if t := sums(total.Tokens); known && t.total() > 0 {
 		tokens := compact(t.total()) + " · " + w.tokensBreakdown(t)
@@ -787,44 +815,70 @@ func (w *window) commandLine(command string) {
 	})
 }
 
-// subagentLines are the subagents of a session's panel: how many the list counts and, once Core
-// read them, one row each with its kind, its title, when it started and what it used. A row opens
-// the subagent's conversation at its first call.
-func (w *window) subagentLines(session agents.RecordedSession) {
+// subagentToggle is the chevron before a session's row, in the room its indent leaves, which
+// unfolds its subagents.
+func (w *window) subagentToggle(session agents.RecordedSession, open bool) {
 	p := &w.pal
-	sub := &w.model.sessions.subagents
-	mine := sub.ref == (sessionRef{session.Agent, session.SessionID})
-	ui.Row().FillWidth().Gap(16).Items(ui.Start).Children(func() {
-		ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.sessions.detailSubagents")).Width(120).Shrink(0).FontSize(12).Color(p.muted).Ellipsis()
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(count(session.SubagentCount)).FontSize(12).Color(p.fg)
-			switch {
-			case !mine || (sub.loading && !sub.answered):
-				ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.usage.menuLoading")).FontSize(11.5).Color(p.faint)
-			case sub.err != "" && !sub.answered:
-				ui.Text(w.failureText(sub.err)).FontSize(11.5).Color(p.red).Ellipsis()
-			default:
-				for i, subagent := range sub.list.Subagents {
-					ui.Key(strconv.Itoa(i) + "\x00" + subagent.ThreadID)
-					w.subagentRow(subagent)
-				}
-				if sub.list.Truncated {
-					ui.Text(i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentsTruncated")).FontSize(11.5).Color(p.faint)
-				}
-			}
-		})
+	chevron, tip := icons.ChevronRight, i18n.Shared(w.lang, "desktop.agents.history.subagentsShow")
+	if open {
+		chevron, tip = icons.ChevronDown, i18n.Shared(w.lang, "desktop.agents.history.subagentsHide")
+	}
+	ui.Part("fold")
+	button := ui.ButtonBase(tip).Size(subagentToggleWidth, subagentToggleWidth).Shrink(0).Items(ui.Center).Justify(ui.Center).
+		Radius(5).Hover(ui.Look{}.Background(p.card2)).Focus(w.focusRing()).Tooltip(tip)
+	button.Children(func() { ui.Icon(chevron).Size(13, 13).Color(p.faint).Shrink(0) })
+	if button.Clicked() {
+		ui.After(func() { w.model.toggleSubagents(session) })
+	}
+}
+
+// subagentLines are the unfolded subagents of a session under its row, one row each and those a
+// subagent started under it, or why there are none to show.
+func (w *window) subagentLines(session agents.RecordedSession, sub *sessionSubagents, layout sessionLayout) {
+	p := &w.pal
+	ui.Part("subagents")
+	ui.Column().FillWidth().PadSides(0, 12, 8, 0).Children(func() {
+		note := func(text string, color gfx.Color) {
+			ui.Row().FillWidth().Height(subagentRowHeight).PadLeft(subagentIndent).Items(ui.Center).Children(func() {
+				ui.Text(text).FontSize(11.5).Color(color).Ellipsis().Shrink(1).MinWidth(0)
+			})
+		}
+		for i, subagent := range sub.rows {
+			ui.Key(strconv.Itoa(i) + "\x00" + subagent.ThreadID)
+			w.subagentRow(subagent, layout)
+		}
+		switch {
+		case sub.err != "":
+			ui.Row().FillWidth().PadLeft(subagentIndent).Children(func() {
+				ui.Part("error")
+				ref := sessionRef{session.Agent, session.SessionID}
+				w.errorBanner(sub.err, func() {
+					if w.model.sessions.subagents[ref] != nil {
+						w.model.loadSubagents(ref)
+					}
+				})
+			})
+		case !sub.answered:
+			note(i18n.Shared(w.lang, "desktop.aiWindow.usage.menuLoading"), p.faint)
+		case len(sub.rows) == 0:
+			note(i18n.Shared(w.lang, "desktop.agents.history.subagentsNone"), p.faint)
+		case sub.truncated:
+			note(i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentsTruncated"), p.faint)
+		}
 	})
 }
 
-// subagentRow is one subagent of a session's panel.
-func (w *window) subagentRow(subagent agents.Subagent) {
+// subagentRow is one subagent under its session: its title, its kind, when it started and what it
+// used. The mark and the title start at the same place in every row of a level, so what differs
+// between the rows comes after the title. A click opens its conversation at its first call.
+func (w *window) subagentRow(subagent agents.NestedSubagent, layout sessionLayout) {
 	p := &w.pal
-	title := subagent.Title
+	title, color := subagent.Title, p.fg
 	if title == "" {
-		title = i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentUntitled")
+		title, color = i18n.Shared(w.lang, "desktop.aiWindow.sessions.subagentUntitled"), p.faint
 	}
 	var parts []string
-	if subagent.StartedAtMs > 0 {
+	if subagent.StartedAtMs > 0 && layout.inline {
 		parts = append(parts, w.clock(subagent.StartedAtMs))
 	}
 	if usage := subagent.Usage; usage != nil {
@@ -834,29 +888,28 @@ func (w *window) subagentRow(subagent agents.Subagent) {
 		}
 	}
 	open := w.model.opts.View != nil && len(subagent.Calls) > 0 && callLocatable(subagent.Calls[0])
+	inset := float32(subagentIndent + subagentLevelIndent*min(subagent.Level, subagentLevels))
 	ui.Part("open")
-	row := ui.ButtonBase(title).FillWidth().MinHeight(30).PadSides(4, 8, 4, 8).Gap(8).Items(ui.Center).Radius(6).
-		Background(p.card).Focus(w.focusRing())
+	row := ui.ButtonBase(title).FillWidth().Height(subagentRowHeight).Shrink(0).PadSides(0, 8, 0, inset).Gap(8).
+		Items(ui.Center).Radius(6).Focus(w.focusRing())
 	if open {
-		row = row.Hover(ui.Look{}.Background(p.pill))
+		row = row.Hover(ui.Look{}.Background(p.card2))
 	} else {
 		row = row.Disabled(true)
 	}
 	row.Children(func() {
+		ui.Icon(icons.CornerDownRight).Size(13, 13).Color(p.faint).Shrink(0)
+		ui.Text(title).FontSize(12).Color(color).Ellipsis().Shrink(1).MinWidth(0)
 		if subagent.Kind != "" {
 			ui.Part("kind")
 			ui.Row().Shrink(0).Background(p.accentSoft).Radius(4).PadSides(1, 6, 1, 6).Children(func() {
 				ui.Text(subagent.Kind).FontSize(11).Color(p.accent)
 			})
 		}
-		color := p.fg
-		if subagent.Title == "" {
-			color = p.faint
-		}
-		ui.Text(title).FontSize(12).Color(color).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+		ui.Row().Grow(1).MinWidth(0)
 		ui.Text(strings.Join(parts, " · ")).FontSize(11.5).Color(p.muted).Shrink(0)
 	})
 	if open && row.Clicked() {
-		ui.After(func() { w.model.viewSubagent(subagent) })
+		ui.After(func() { w.model.viewSubagent(subagent.Subagent) })
 	}
 }
