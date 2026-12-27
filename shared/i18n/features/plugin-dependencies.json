@@ -2,6 +2,13 @@
   "schemaVersion": 1,
   "messages": [
     {
+      "id": "desktop.plugins.dependency.label",
+      "description": "Label of the row that names the plugins an installed plugin depends on, next to Status and Provides.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.plugins.dependency.missing",
       "description": "An installed plugin cannot run because the plugin it depends on is not installed. {name} is that plugin.",
       "platforms": [
@@ -62,6 +69,7 @@
   ],
   "locales": {
     "en-US": {
+      "desktop.plugins.dependency.label": "Depends on",
       "desktop.plugins.dependency.missing": "Depends on {name}. Install it first.",
       "desktop.plugins.dependency.disabled": "Depends on {name}. Enable it first.",
       "desktop.plugins.dependency.version": "Depends on another version of {name}. Update both plugins.",
@@ -70,6 +78,7 @@
       "desktop.plugins.dependency.cannotRun": "{plugin} can’t run. {reason}"
     },
     "zh-CN": {
+      "desktop.plugins.dependency.label": "依赖于",
       "desktop.plugins.dependency.missing": "依赖于 {name}，请先安装它。",
       "desktop.plugins.dependency.disabled": "依赖于 {name}，请先启用它。",
       "desktop.plugins.dependency.version": "依赖于 {name} 的另一个版本，请更新这两个插件。",

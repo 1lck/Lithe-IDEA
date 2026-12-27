@@ -1080,6 +1080,8 @@ type PluginFacts struct {
 	Programs []string
 	// Path is the installed package's directory.
 	Path string
+	// Dependencies are the plugins it depends on, installed or not.
+	Dependencies []core.PluginDependency
 	// Unmet are the plugins it depends on that are missing; an enabled plugin does not run until
 	// there are none.
 	Unmet []core.UnmetDependency

@@ -26,8 +26,11 @@ func TestVisualInstalledDependencies(t *testing.T) {
 	}
 	facts := []PluginFacts{
 		{ID: "dev.lithe.test.themes", Name: "Chart Themes", Vendor: "Test", Version: "1.0.0", Source: PluginSourceBundled,
-			Unmet: []core.UnmetDependency{{Code: core.PluginDependencyMissing, ProviderID: "dev.lithe.test.charts", ProviderName: "Charts"}}},
+			Dependencies: []core.PluginDependency{{ID: "dev.lithe.test.charts", Name: "Charts"}},
+			Unmet:        []core.UnmetDependency{{Code: core.PluginDependencyMissing, ProviderID: "dev.lithe.test.charts", ProviderName: "Charts"}}},
 		{ID: "dev.lithe.test.tables", Name: "Tables", Vendor: "Test", Version: "2.1.0", Source: PluginSourceBundled},
+		{ID: "dev.lithe.test.tablethemes", Name: "Table Themes", Vendor: "Test", Version: "1.0.0", Source: PluginSourceMarketplace,
+			Dependencies: []core.PluginDependency{{ID: "dev.lithe.test.tables", Name: "Tables"}}},
 	}
 	for _, look := range []struct {
 		theme    string
@@ -54,10 +57,13 @@ func TestVisualInstalledDependencies(t *testing.T) {
 			t.Cleanup(session.Close)
 			d := &windowDriver{t: t, w: w, driver: session.Driver()}
 			d.until("the marketplace index", func() bool { return w.market.status == marketReady })
-			w.installed.selected = facts[0].ID
-			d.pump()
-			if err := session.Screenshot(filepath.Join(out, "installed-dependency-"+look.theme+".png")); err != nil {
-				t.Fatal(err)
+			for name, fact := range map[string]PluginFacts{"missing": facts[0], "met": facts[2]} {
+				w.installed.selected = fact.ID
+				w.inv.Invalidate()
+				d.pump()
+				if err := session.Screenshot(filepath.Join(out, "installed-dependency-"+name+"-"+look.theme+".png")); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}
