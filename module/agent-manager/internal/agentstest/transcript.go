@@ -7,7 +7,7 @@ import (
 )
 
 // Prompt, Accept and Event build the rows and header values of a transcript a window draws.
-// Core's merging, retention and streaming replacements are tested in agent-runtime.
+// The merging, retention and streaming of the real views are tested in package live.
 
 // Prompt adds a prompt the user sent, with the paths attached to it.
 func Prompt(t *agents.Transcript, text string, paths ...string) {

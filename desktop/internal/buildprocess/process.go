@@ -250,6 +250,10 @@ func (p *Process) Kill() {
 	p.platform.terminate(p.command.Process)
 }
 
+// Owns says whether the process with an identifier is in the tree of p, also when the one that started it
+// ended. Nothing is once p ended or was told to end.
+func (p *Process) Owns(pid int) bool { return pid > 0 && p.platform.owns(pid) }
+
 func (p *Process) drain() {
 	// The root has exited. Any descendant that still holds the write side is
 	// part of the build tree and must not keep Wait blocked.

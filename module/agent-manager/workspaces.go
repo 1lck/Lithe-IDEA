@@ -170,7 +170,7 @@ func (m *module) settle() {
 			return
 		}
 	}
-	releaseChannels()
+	m.channels.Release()
 }
 
 // management is the AI management window as the conversations of a workspace see it.

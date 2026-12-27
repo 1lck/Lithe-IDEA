@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"sync"
 
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/live"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 )
 
@@ -59,7 +60,7 @@ func runManagedSample() {
 			}
 			return nil, errCLI
 		})
-		err := errors.Join(served.Function(cliLaunch, func(json.RawMessage, *lithe.Context) (any, error) {
+		err := errors.Join(served.Function(live.LeaseFunction, func(json.RawMessage, *lithe.Context) (any, error) {
 			return map[string]any{"executable": map[string]string{"kind": "tool", "tool": agentTool}, "arguments": []string{}}, nil
 		}), served.Function(cliFunction, func(raw json.RawMessage, call *lithe.Context) (any, error) {
 			var q struct {

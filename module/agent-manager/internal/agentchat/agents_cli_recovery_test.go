@@ -24,11 +24,11 @@ func TestAgentCLIRecoveryRequiresTheProjectedCompatibilityNotice(t *testing.T) {
 	project := &Project{Root: "/example/project"}
 	for i, code := range []string{"failed", agents.CLIUpdateRequired} {
 		sequence := uint64(i + 1)
-		batch := fixtureProjections(&app.agentsView, agents.EventBatch{Next: sequence, Events: []agents.SessionEvent{
+		batch := fixtureViews(&app.agentsView, agents.EventBatch{Next: sequence, Events: []agents.SessionEvent{
 			{Sequence: sequence, Session: transcript.Session, Event: agents.Event{Kind: "notice", Code: code, Text: "Model unavailable", Level: "warning"}},
 		}})
 		applyAgentBatch(&app.agentsView, batch, time.Time{})
-		app.publishCLIRecoveries(project, batch.Projections)
+		app.publishCLIRecoveries(project, batch.Views)
 		entry := transcript.Entries[len(transcript.Entries)-1]
 		recovery, ok := app.conversationCLIRecovery(project, conversation, entry)
 		if i == 0 && ok {

@@ -18,14 +18,6 @@ import (
 // only makes sure that the plugin runs and has the function. A refusal is a *Failure.
 type Call func(plugin, function string, params, result any, timeout time.Duration) error
 
-// Failure is why an agent plugin did not do what it was asked.
-type Failure struct{ Code, Message string }
-
-func (f *Failure) Error() string { return f.Message }
-
-// Unavailable is the code of a call of a plugin that does not run or has no such function.
-const Unavailable = "plugin.function.unavailable"
-
 // Plugins are the connected plugins. Its agents may change while others read them.
 type Plugins struct {
 	Call
@@ -66,12 +58,21 @@ type Agent struct {
 // Declaration is the entry of an agent in the manifest of its plugin.
 type Declaration struct {
 	ID       string
+	Native   *Native
 	Sources  []Source `json:"sessionSources"`
 	Terminal *struct{ ResumeArguments []string }
 	// Usage is the functions that answer them, "" for one the plugin does not have.
 	Usage         struct{ RateLimits, ExchangeRates string }
 	LatestVersion *struct{ Function string }
 	Configuration *Configuration
+}
+
+// Native is how the CLI of an agent is started for a conversation.
+type Native struct {
+	Function            string
+	TimeoutMilliseconds int64
+	// ImageTypes are the media types of the images the agent takes as images.
+	ImageTypes []string
 }
 
 // Configuration is where the files are that an agent is configured by, and the functions of the plugin

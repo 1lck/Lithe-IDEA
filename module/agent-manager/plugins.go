@@ -9,6 +9,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/pluginicons"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/live"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/gfx"
 )
@@ -55,7 +56,7 @@ func readAdapter(peer lithe.ChannelPeer) (agentPlugin, error) {
 			if tool == "" || slices.Contains(tools, tool) || agent["native"] == nil || agent["terminal"] != nil || agent["update"] != nil || agent["install"] != nil || agent["latestVersion"] != nil {
 				return agentPlugin{}, errors.New("managed CLI requires a unique tool and native sessions without host actions")
 			}
-			agent["native"] = map[string]string{"function": cliLaunch}
+			agent["native"] = map[string]string{"function": live.LeaseFunction}
 		}
 		if !slices.Contains(tools, tool) {
 			tools = append(tools, tool)

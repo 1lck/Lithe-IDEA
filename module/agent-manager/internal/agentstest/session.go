@@ -27,9 +27,7 @@ type Session struct {
 
 	mu       sync.Mutex
 	revision uint64
-	// piece is what the last revision added, "" when it changed more than that; changed is
-	// closed at the next revision, and applied once the window has the last one.
-	piece            string
+	// changed is closed at the next revision, and applied once the window has the last one.
 	changed, applied chan struct{}
 }
 
@@ -51,15 +49,15 @@ func (s *Session) Append(piece string) (applied <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.View.Entries[len(s.View.Entries)-1].Text += piece
-	return s.publish(piece)
+	return s.publish()
 }
 
-// SetText is Append for a last row that reads text, for which the window reads View again.
+// SetText is Append for a last row that reads text from now on.
 func (s *Session) SetText(text string) (applied <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.View.Entries[len(s.View.Entries)-1].Text = text
-	return s.publish("")
+	return s.publish()
 }
 
 // Shown is closed once the window shows View as it is now and reads on, which it does not when
@@ -70,8 +68,8 @@ func (s *Session) Shown() <-chan struct{} {
 	return s.applied
 }
 
-func (s *Session) publish(piece string) <-chan struct{} {
-	s.revision, s.piece = s.revision+1, piece
+func (s *Session) publish() <-chan struct{} {
+	s.revision++
 	close(s.changed)
 	s.changed, s.applied = make(chan struct{}), make(chan struct{})
 	return s.applied
@@ -85,31 +83,30 @@ func (s *Session) Execute(ctx context.Context, command string, args, result any)
 		}
 		return answer(map[string]any{"session": s.View.Session}, result)
 	case "agents.projection":
-		if request, ok := args.(map[string]any); ok && request["op"] == "read" {
+		if args.(agents.ViewRequest).Op == agents.ViewRead {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return answer(map[string]any{
-				"reset": true, "revision": s.revision, "room": true,
-				"rows": s.View.Entries, "header": s.View.Header, "files": s.View.Files, "opening": s.View.Opening,
+			return answer(agents.ViewUpdate{
+				Reset: true, Revision: s.revision, Room: true,
+				Rows: s.View.Entries, Header: &s.View.Header, Files: &s.View.Files, Opening: s.View.Opening,
 			}, result)
 		}
 	case "agents.waitEvents":
-		if views, ok := args.(map[string]any)["views"].(map[string]uint64); ok {
-			return s.wait(ctx, views[s.View.Session], result)
-		}
-		return answer(map[string]any{"next": 1}, result)
+		return s.wait(ctx, args.(agents.WaitRequest), result)
 	}
 	return s.Core.Execute(ctx, command, args, result)
 }
 
-// wait answers a read of the window, which has View as of revision seen, zero for not at all.
-func (s *Session) wait(ctx context.Context, seen uint64, result any) error {
-	if seen == 0 {
-		return answer(map[string]any{"next": 1}, result)
-	}
+// wait answers a read of the window's events: one for each revision, by its number. The window has read
+// View when it asks for what follows the last.
+func (s *Session) wait(ctx context.Context, request agents.WaitRequest, result any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if seen == s.revision {
+	if len(request.Sessions) == 0 {
+		// The window asks where the events of the session it starts will begin.
+		return answer(agents.EventBatch{Next: s.revision - 1}, result)
+	}
+	if request.After == s.revision {
 		select {
 		case <-s.applied:
 		default:
@@ -126,14 +123,8 @@ func (s *Session) wait(ctx context.Context, seen uint64, result any) error {
 			return ctx.Err()
 		}
 	}
-	if s.piece != "" && seen == s.revision-1 {
-		return answer(map[string]any{"next": s.revision, "inline": map[string]any{
-			s.View.Session: map[string]any{"revision": s.revision, "room": true, "at": len(s.View.Entries) - 1, "text": s.piece},
-		}}, result)
-	}
-	// An event of the session has the window read the view.
-	return answer(map[string]any{"next": s.revision, "events": []any{
-		map[string]any{"sequence": s.revision, "session": s.View.Session, "event": map[string]any{"kind": "message"}},
+	return answer(agents.EventBatch{Next: s.revision, Events: []agents.SessionEvent{
+		{Sequence: s.revision, Session: s.View.Session, Event: agents.Event{Kind: "message"}},
 	}}, result)
 }
 

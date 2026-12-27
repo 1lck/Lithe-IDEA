@@ -137,25 +137,12 @@ func lineBatches(content []byte) [][]byte {
 	return batches
 }
 
-type pageRequest struct {
-	Agent, Path string
-	Size        uint64
-	Generation  int64
-	Cursor      uint64
-	Direction   string
-	// Projection is the view of Core that shows the page.
-	Projection *struct {
-		Session string
-		Ticket  uint64
-	}
-}
-
 func invalidPage() error {
 	return agents.Refuse(coreapi.CodeInvalidRequest, "agentSessions.invalidPage", "The session page or direction is invalid.")
 }
 
 // page is the messages next to a cursor, as many as a page has room for.
-func (r *Records) page(ctx context.Context, request pageRequest) (agents.RecordPage, error) {
+func (r *Records) page(ctx context.Context, request agents.PageRequest) (agents.RecordPage, error) {
 	var none agents.RecordPage
 	cursor, before := request.Cursor, request.Direction == "before"
 	if request.Size == 0 || cursor > request.Size || !before && request.Direction != "after" {
@@ -206,13 +193,9 @@ func (r *Records) page(ctx context.Context, request pageRequest) (agents.RecordP
 		if request.Projection == nil {
 			return page, nil
 		}
-		var shown struct{ Restarted bool }
-		err = r.core.Execute(ctx, "agents.projection", map[string]any{
-			"op": "page", "session": request.Projection.Session, "ticket": request.Projection.Ticket,
-			"messages": messages, "start": page.Start, "end": page.End, "before": before, "replace": false,
-		}, &shown)
+		restarted, err := agents.NewClient(r.core).ProjectRecord(ctx, request.Projection.Session, request.Projection.Ticket, page, before, false)
 		if err == nil {
-			return agents.RecordPage{Start: page.Start, End: page.End, Restarted: shown.Restarted}, nil
+			return agents.RecordPage{Start: page.Start, End: page.End, Restarted: restarted}, nil
 		}
 		if detailsOf(err) != "agentSessions.invalidPage" || !strings.HasPrefix(request.Projection.Session, "history-") {
 			return none, err

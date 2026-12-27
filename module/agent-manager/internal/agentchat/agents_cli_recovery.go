@@ -12,18 +12,18 @@ import (
 
 var errCLIModelsUnavailable = errors.New("updated agent CLI exited before reporting models")
 
-// publishCLIRecoveries uses the projected notice because compact events keep
-// only its kind. The serial binds the action to the original failure row.
-func (a *Chat) publishCLIRecoveries(p *Project, projections map[string]agents.ProjectionBatch) {
+// publishCLIRecoveries uses the notice in the view because the events keep only
+// its kind. The serial binds the action to the original failure row.
+func (a *Chat) publishCLIRecoveries(p *Project, views map[string]agents.ViewUpdate) {
 	if a.aiWindow == nil || p == nil {
 		return
 	}
-	for session, projection := range projections {
+	for session, update := range views {
 		conversation := a.agentsView.conversation(session)
 		if conversation == nil || conversation.agent.Update == nil || !conversation.agent.MayRun {
 			continue
 		}
-		serial := projection.CLIUpdateNotice()
+		serial := update.CLIUpdateNotice()
 		t := conversation.transcript
 		if serial <= conversation.cliUpdateNotice || conversation.cliPath == "" || t.AgentVersion == "" || t.Model == "" {
 			continue
@@ -69,16 +69,16 @@ func (a *Chat) CheckCLI(ctx context.Context, agent agents.CatalogAgent, root, ve
 func waitUpdatedCLIModels(ctx context.Context, kernel *agents.Client, session, version string, cursor uint64) error {
 	transcript := agents.NewTranscript(session, "", "")
 	for ctx.Err() == nil {
-		batch, err := kernel.WaitProjected(ctx, cursor, time.Second.Milliseconds(), agentEventLimit, nil, map[string]uint64{session: transcript.Revision})
+		batch, err := kernel.WaitEvents(ctx, cursor, time.Second, agentEventLimit, nil, []string{session})
 		if err != nil {
 			return err
 		}
 		cursor = batch.Next
-		projection, err := kernel.ReadProjection(ctx, session, transcript.Revision)
+		update, err := kernel.ReadView(ctx, session, transcript.Revision)
 		if err != nil {
 			return err
 		}
-		transcript.Install(projection)
+		transcript.Install(update)
 		if !transcript.Live() {
 			return errCLIModelsUnavailable
 		}

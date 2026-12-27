@@ -116,17 +116,7 @@ func TestVisualAgentResumeReadOnlyComposers(t *testing.T) {
 					{ID: "a1", Role: "assistant", Text: "The handler exited on the first transient timeout before retrying.", AtMs: now - 60_000},
 				},
 			}
-			projected := agents.NewClient(core.NewClient())
-			viewID, err := projected.OpenRecordView(context.Background(), "", h.app.project().Root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer projected.ReleaseView(context.Background(), viewID)
-			recorded, err = projected.InstallRecordPage(context.Background(), viewID, 1, recorded, true, false, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			h.app.applyRecordPage(record, recorded, true, nil)
+			h.app.applyRecordPage(record, agentstest.Shown(t, recorded, h.app.project().Root), true, nil)
 			h.window.setToolOpen(true)
 			h.settle()
 
