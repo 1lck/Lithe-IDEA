@@ -402,8 +402,9 @@ func appendNewSessions(loaded, page []agents.RecordedSession) []agents.RecordedS
 	return loaded
 }
 
-// listWorktrees answers the directories of a repository's worktrees (Host.Worktrees).
-type listWorktrees func(ctx context.Context, root string) ([]string, error)
+// listWorktrees answers the directories of the worktrees of the workspace's repository
+// (Host.Worktrees).
+type listWorktrees func(ctx context.Context) ([]string, error)
 
 // runAgentHistory answers a request off the window thread: a page of the list, or the sessions
 // of a search's hits in the scope the request keeps.
@@ -455,7 +456,7 @@ func agentScopeDirectoryList(ctx context.Context, worktrees listWorktrees, reque
 			return []string{request.root}
 		}
 		directories := []string{request.repository, request.root}
-		if found, err := worktrees(ctx, request.repository); err == nil {
+		if found, err := worktrees(ctx); err == nil {
 			directories = append(directories, found...)
 		}
 		return scopeDirectories(directories)

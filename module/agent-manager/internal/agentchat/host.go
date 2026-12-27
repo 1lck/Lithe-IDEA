@@ -133,8 +133,8 @@ type Host interface {
 	ResolveTool(ctx context.Context, root, pluginID, tool string) (Tool, error)
 	// FindFiles are the paths of the files of the workspace whose names match query.
 	FindFiles(ctx context.Context, query string, limit int) ([]string, error)
-	// Worktrees are the directories of the worktrees of the repository at root.
-	Worktrees(ctx context.Context, root string) ([]string, error)
+	// Worktrees are the directories of all worktrees of the repository the workspace is in.
+	Worktrees(ctx context.Context) ([]string, error)
 	// MoveToTrash moves a file to the system's trash.
 	MoveToTrash(ctx context.Context, path string) error
 }

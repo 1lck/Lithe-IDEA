@@ -549,7 +549,7 @@ PINNED_CORE_REPOSITORY="https://github.com/Lithe-IDEA/Lithe-core-rust.git"
 # Core main #423: bind branch updates to the reviewed Git commits.
 # Core main #428: retain the full upstream ref even before the first fetch.
 # Core main #433: diff.compareSelection filters selection diffs and plans minimal local-EOL restore edits.
-PINNED_CORE_REVISION="420af5119ffd6c3cd192693e772128746b7cf7ee"
+PINNED_CORE_REVISION="071597c429225f3bd34c4babaff03a6f17357c30"
 PROFILE="debug"
 CHECKOUT_ONLY="no"
 while [[ $# -gt 0 ]]; do

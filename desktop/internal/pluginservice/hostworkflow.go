@@ -135,6 +135,8 @@ type WorkflowHost interface {
 	// StagedChanges is Core's git.stagedChanges answer for what the commit button of the
 	// workspace would commit; zero maximumCharacters is Core's default.
 	StagedChanges(ctx context.Context, root string, maximumCharacters int) (json.RawMessage, error)
+	// GitRepositories reads the repositories the workspace is in, none outside a repository.
+	GitRepositories(ctx context.Context, root string) ([]GitRepository, error)
 	UpdateOutput(context.Context, string, OutputUpdate) error
 	UpdateProgress(context.Context, string, ProgressUpdate) error
 	UpdateStatus(context.Context, string, StatusUpdate) error
@@ -147,6 +149,22 @@ type WorkflowHost interface {
 	// ReleaseWorkflow queues idempotent removal without waiting for the window.
 	// Context closure may itself run on the window thread.
 	ReleaseWorkflow(root, kind, id string)
+}
+
+// GitRepository is one repository of a workspace in the answer of lithe/host/git/repositories.
+type GitRepository struct {
+	// Root is the absolute path of the checkout the workspace is in, and Branch the short name of
+	// its branch, empty while HEAD is detached.
+	Root   string `json:"root"`
+	Branch string `json:"branch,omitempty"`
+	// Worktrees are all checkouts of the repository, the main one first and this one among them.
+	Worktrees []GitCheckout `json:"worktrees"`
+}
+
+// GitCheckout is one worktree of a GitRepository, whose directory may be gone.
+type GitCheckout struct {
+	Root   string `json:"root"`
+	Branch string `json:"branch,omitempty"`
 }
 
 // PreviewResult preserves the existing document-open result for HTML previews.
@@ -184,7 +202,7 @@ func (s *Service) registerWorkflows(host WorkflowHost, kernel workflowKernel) er
 	s.workflow = &workflowResources{byID: map[string]*workflowResource{}}
 	methods := []string{"window/showQuickPick", "window/showInputBox", "window/showView",
 		"window/openSettings", "window/setViewBadge", "workspace/requestTrust", "workspace/openFolder", "editor/showWorkspaceChanges",
-		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
+		"preview/openMarkdown", "preview/openHTML", "editor/showDiff", "editor/openView", "git/stagedChanges", "git/repositories", "views/refresh", "views/notify", "output/create", "output/append", "output/clear", "output/show", "output/dispose", "progress/create", "progress/report", "progress/end", "statusBar/setItem", "statusBar/removeItem", "clipboard/readText", "clipboard/writeText", "workspace/reveal", "workspace/setDirectoryTypes", "workspace/setDirectoryMarks", "network/request"}
 	for _, method := range methods {
 		name := method
 		handler := func(ctx context.Context, params json.RawMessage) (json.RawMessage, *pluginhost.Failure) {
@@ -407,6 +425,15 @@ func (s *Service) handleWorkflow(ctx context.Context, host WorkflowHost, kernel 
 			return nil, hostFailureOf(err)
 		}
 		return snapshot, nil
+	case "git/repositories":
+		repositories, err := host.GitRepositories(ctx, root)
+		if err != nil {
+			return nil, hostFailureOf(err)
+		}
+		if repositories == nil {
+			repositories = []GitRepository{}
+		}
+		return marshalResult(map[string][]GitRepository{"repositories": repositories})
 	case "views/refresh":
 		if !s.refreshView(caller, workspace.ContextID, p.Instance) {
 			return nil, failure(CodeNotFound, "The view instance is no longer open.")

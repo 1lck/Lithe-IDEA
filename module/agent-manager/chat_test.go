@@ -140,6 +140,25 @@ func TestThePromptOffersFilesOfTheWorkspace(t *testing.T) {
 	}
 }
 
+// A conversation in an editor tab names the branch of the repository Lithe finds the workspace in.
+func TestAConversationNamesTheBranch(t *testing.T) {
+	lithe, root, _ := startChat(t)
+	lithe.window.repositories.Store(root, pluginservice.GitRepository{
+		Root: root, Branch: "feature/cart", Worktrees: []pluginservice.GitCheckout{{Root: root, Branch: "feature/cart"}},
+	})
+	window := lithe.conversations(root)
+	window.click("New Sample Agent conversation")
+	window.click(text("desktop.agents.openInEditor"))
+	select {
+	case request := <-lithe.window.tabs:
+		tab := lithe.open(conversationsFunction, pluginservice.ProcessViewSurface{ToolWindowID: request.ViewID, EditorTab: &pluginservice.ProcessViewTab{Key: request.Key}}, root, 720, 760)
+		where := filepath.Base(root) + " · feature/cart"
+		tab.until("the branch", func() bool { return tab.shows(where) })
+	case <-lithe.ctx.Done():
+		t.Fatal("timed out waiting for the editor tab")
+	}
+}
+
 // An agent's CLI may not be installed, or be a copy the user chose that is gone. Only the first is
 // answered with how to install it.
 func TestAConversationWithoutItsCLI(t *testing.T) {

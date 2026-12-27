@@ -1428,6 +1428,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionAIGenerate")
 	case "git.staged.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionGitStagedRead")
+	case "git.repositories.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionGitRepositoriesRead")
 	}
 	return ""
 }

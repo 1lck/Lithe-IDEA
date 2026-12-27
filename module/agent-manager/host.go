@@ -550,16 +550,14 @@ func (w *workspace) FindFiles(ctx context.Context, query string, limit int) ([]s
 	return paths, nil
 }
 
-func (w *workspace) Worktrees(ctx context.Context, root string) ([]string, error) {
-	worktrees, err := w.m.client.GitWorktrees(ctx, root)
+func (w *workspace) Worktrees(context.Context) ([]string, error) {
+	repository, err := w.readRepository()
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
-	for _, worktree := range worktrees {
-		if !worktree.IsBare && worktree.Path != "" {
-			paths = append(paths, worktree.Path)
-		}
+	paths := make([]string, len(repository.Worktrees))
+	for at, worktree := range repository.Worktrees {
+		paths[at] = worktree.Root
 	}
 	return paths, nil
 }

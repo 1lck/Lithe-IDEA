@@ -79,7 +79,7 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 | --- | --- |
 | 比较 Agent 改动前后的文本、文件 URI、搜索模型名 | `internal/agentchat` 里的 Go 代码 |
 | 按名称搜索工作区文件 | 直接调用 Core 的 `workspace.findFiles` |
-| 当前分支、仓库根目录、工作树列表 | 仍直接调用 Core。插件 API 缺少只读的 Git 仓库信息（API-42），补上后改用它 |
+| 当前分支、仓库根目录、工作树列表 | 宿主方法 `git/repositories`（API-42），权限 `git.repositories.read` |
 
 桌面端公共包曾经间接带入 Core，所以把其中不调用 Rust 的部分拆了出来：`coreapi`（错误、操作来源、日志、主题数据）、`themeslot`（主题编译）和 `keycaps`（快捷键文字），`loginenv` 和 `commandinstall` 也不再引用 Core。`internal/` 下的包除测试外都不引用 `desktop/internal/core`，对 Core 的调用集中在模块最外层。
 
