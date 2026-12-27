@@ -122,7 +122,7 @@ func testConversation(t *testing.T, lithe *running, root string, listener net.Li
 	}
 }
 
-// The prompt offers the files Lithe finds in the workspace for what follows an @.
+// The prompt offers the files of the workspace whose names match what follows an @.
 func TestThePromptOffersFilesOfTheWorkspace(t *testing.T) {
 	lithe, root, _ := startChat(t)
 	for _, name := range []string{"shopping-cart.go", "checkout.go"} {

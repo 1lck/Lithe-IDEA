@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
@@ -537,22 +537,15 @@ func (w *workspace) ResolveTool(ctx context.Context, root, plugin, tool string) 
 	return agentchat.Tool{Path: found.Executable, Environment: found.Environment}, nil
 }
 
-// FindFiles asks Lithe, whose search leaves out what the project excludes.
-func (w *workspace) FindFiles(_ context.Context, query string, limit int) ([]string, error) {
-	place := w.place.Load()
-	answer, err := w.host().Workspace().FindFiles(place.reference, map[string]any{
-		"resource": map[string]string{"rootID": place.rootID, "path": ""}, "query": query, "limit": limit,
-	})
+func (w *workspace) FindFiles(ctx context.Context, query string, limit int) ([]string, error) {
+	root := w.place.Load().root
+	page, err := w.m.client.FindWorkspaceFiles(ctx, core.WorkspaceFindRequest{Root: root, Query: query, Limit: &limit})
 	if err != nil {
 		return nil, err
 	}
-	var found struct{ Matches []struct{ Path string } }
-	if err := json.Unmarshal(answer, &found); err != nil {
-		return nil, err
-	}
-	paths := make([]string, len(found.Matches))
-	for at, match := range found.Matches {
-		paths[at] = filepath.Join(place.root, filepath.FromSlash(match.Path))
+	paths := make([]string, len(page.Matches))
+	for at, match := range page.Matches {
+		paths[at] = filepath.Join(root, filepath.FromSlash(match.Path))
 	}
 	return paths, nil
 }

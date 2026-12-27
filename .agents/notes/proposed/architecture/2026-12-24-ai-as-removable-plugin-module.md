@@ -73,15 +73,15 @@ AI 模块是一个普通的插件后端进程，界面和逻辑最终都用 Go �
 
 改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。
 
-模块不把 Core 当工具库用。它需要的编辑器能力向 Lithe 要，走插件 API；只和文本有关的计算自己用 Go 做。模块原来直接调用 Core 的地方按这条规则处理：
+“不用 Rust”指模块自己的代码，不限制它使用 Core。Core 已有的通用能力可以经 C ABI 直接调用，不为此增加插件 API 或权限；几十行就能写完的文本计算可以自己用 Go 做。目前的做法：
 
 | 用途 | 现在的做法 |
 | --- | --- |
 | 比较 Agent 改动前后的文本、文件 URI、搜索模型名 | `internal/agentchat` 里的 Go 代码 |
-| 按名称搜索工作区文件 | 插件 API `workspace/findFiles` |
+| 按名称搜索工作区文件 | 直接调用 Core 的 `workspace.findFiles` |
 | 当前分支、仓库根目录、工作树列表 | 仍直接调用 Core。插件 API 缺少只读的 Git 仓库信息（API-42），补上后改用它 |
 
-桌面端公共包曾经间接带入 Core，所以把其中不调用 Rust 的部分拆了出来：`coreapi`（错误、操作来源、日志、主题数据）、`themeslot`（主题编译）和 `keycaps`（快捷键文字），`loginenv` 和 `commandinstall` 也不再引用 Core。`internal/` 下的包除测试外都不能引用 `desktop/internal/core`，只有模块最外层为还没有改写的 Rust 部分引用它。
+桌面端公共包曾经间接带入 Core，所以把其中不调用 Rust 的部分拆了出来：`coreapi`（错误、操作来源、日志、主题数据）、`themeslot`（主题编译）和 `keycaps`（快捷键文字），`loginenv` 和 `commandinstall` 也不再引用 Core。`internal/` 下的包除测试外都不引用 `desktop/internal/core`，对 Core 的调用集中在模块最外层。
 
 代码全部在 `module/agent-manager/`：
 

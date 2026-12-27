@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -72,14 +71,6 @@ func (workbench) Documents(context.Context, string) ([]pluginservice.DocumentSum
 
 func (workbench) Active(context.Context, string) (*pluginservice.DocumentSummary, error) {
 	return nil, nil
-}
-
-func (workbench) FindFiles(ctx context.Context, request core.WorkspaceFindRequest) (core.WorkspaceFindPage, error) {
-	return core.NewClient().FindWorkspaceFiles(ctx, request)
-}
-
-func (workbench) FindText(context.Context, core.WorkspaceFindRequest) (core.WorkspaceFindPage, error) {
-	return core.WorkspaceFindPage{}, errors.ErrUnsupported
 }
 
 func (w workbench) Prompt(_ context.Context, request pluginservice.PromptRequest) (*int, error) {
