@@ -43,13 +43,22 @@ func TestManagedCLIUpdateRequiresConfirmation(t *testing.T) {
 			t.Fatalf("no prompt for %s", want)
 		}
 	}
+	// Opening the launcher in a trusted workspace auto-checks CLI status and surfaces the update badge.
+	v.until("update badge", func() bool {
+		_, ok := v.control("Update Sample Agent")
+		return ok
+	})
 	for _, answer := range []int{1, 0} {
 		r.window.choices <- answer
-		v.click("CLI · Sample Agent")
+		v.click("Update Sample Agent")
 		expect("outdated 1.0")
 	}
 	expect("ready 2.0")
-	v.click("CLI · Sample Agent")
+	v.until("updated status", func() bool {
+		_, hasUpdate := v.control("Update Sample Agent")
+		return !hasUpdate && v.shows("v2.0")
+	})
+	v.click("Check updates")
 	expect("ready 2.0")
 }
 
@@ -58,7 +67,10 @@ func TestManagedCLIUntrusted(t *testing.T) {
 	r.service.Contexts.OpenWithTrust(root, false)
 	v := r.conversations(root)
 	v.until("agent catalog", func() bool { return v.shows("Sample Agent") })
-	if _, ok := v.control("CLI · Sample Agent"); ok {
-		t.Fatal("CLI action offered without trust")
+	if _, ok := v.control("Update Sample Agent"); ok {
+		t.Fatal("CLI update badge offered without trust")
+	}
+	if _, ok := v.control("Check updates"); ok {
+		t.Fatal("CLI check action offered without trust")
 	}
 }

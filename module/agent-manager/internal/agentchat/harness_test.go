@@ -39,6 +39,7 @@ type harness struct {
 // driver, app.NewDriver when nil.
 type windowOptions struct {
 	core          agents.Executor
+	cli           AgentCLIProvider
 	language      string
 	light         bool
 	width, height int
@@ -60,7 +61,7 @@ func newHarness(t testing.TB, options windowOptions) *harness {
 	w := newWindow(lang, !options.light)
 	h := &harness{t: t, window: w}
 	start := time.Unix(1_700_000_000, 0)
-	w.chat = New(Options{Host: w, Kernel: agents.NewClient(options.core), AIWindow: aiwindow.NewController(aiwindow.WindowOptions{}), Now: func() time.Time {
+	w.chat = New(Options{Host: w, Kernel: agents.NewClient(options.core), AIWindow: aiwindow.NewController(aiwindow.WindowOptions{}), CLI: options.cli, Now: func() time.Time {
 		if h.driver == nil {
 			return start
 		}
