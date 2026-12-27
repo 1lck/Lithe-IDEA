@@ -52,7 +52,7 @@ func TestRecordedAndLiveRowsShareAView(t *testing.T) {
 		Texts, Files   []string
 		Output         string
 	}
-	sharedFixture(t, "session-projection-v1.json", &shared)
+	sharedFixture(t, "session-projection.json", &shared)
 	live := newView("", "")
 	live.applies(shared.Events...)
 	serial := live.rows[0].Serial

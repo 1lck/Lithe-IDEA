@@ -10,14 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
 func sharedFixture(t *testing.T, name string, to any) {
 	t.Helper()
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/" + name))
+	data, err := os.ReadFile("../../testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +40,7 @@ func TestTheSharedInteraction(t *testing.T) {
 		}
 		ExpectedPrompts []string
 	}
-	sharedFixture(t, "turn-interaction-v1.json", &shared)
+	sharedFixture(t, "turn-interaction.json", &shared)
 	id := f.start()
 	// The fixture counts every prompt; here only one that waits has a name.
 	names := map[string]string{"input-2": "input-1", "input-3": "input-2", "input-4": "input-3"}

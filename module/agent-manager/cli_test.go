@@ -17,8 +17,8 @@ func TestManagedCLIContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		plugin, err := readAdapter(lithe.ChannelPeer{PluginID: agentPluginID, Version: 1, Data: raw})
-		if (err == nil) != (version == 1) || (plugin.configured.Manifest != nil) != (version == 1) {
+		plugin, _, err := readAdapter(lithe.ChannelPeer{PluginID: agentPluginID, Version: 1, Data: raw})
+		if (err == nil) != (version == 1) || (plugin != nil) != (version == 1) {
 			t.Fatalf("v%d: %v", version, err)
 		}
 	}

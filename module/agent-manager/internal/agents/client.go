@@ -36,27 +36,6 @@ func NewClient(core Executor) *Client { return &Client{core: core} }
 // MaxWait is the longest wait for agents.waitEvents.
 const MaxWait = 30 * time.Second
 
-// Configure replaces the agents Core knows with the ones these plugins declare. The host calls it
-// whenever a plugin is installed, updated, enabled, disabled or removed, or a grant changes;
-// Core ends live sessions whose agent is gone or may no longer run.
-func (c *Client) Configure(ctx context.Context, plugins []ConfiguredPlugin) (Configured, error) {
-	if plugins == nil {
-		plugins = []ConfiguredPlugin{}
-	}
-	var out Configured
-	err := c.core.Execute(ctx, "agents.configure", map[string]any{"plugins": plugins}, &out)
-	return out, err
-}
-
-// Catalog lists the configured agents.
-func (c *Client) Catalog(ctx context.Context) ([]CatalogAgent, error) {
-	var out struct {
-		Agents []CatalogAgent `json:"agents"`
-	}
-	err := c.core.Execute(ctx, "agents.catalog", nil, &out)
-	return out.Agents, err
-}
-
 // Sessions lists the live sessions.
 func (c *Client) Sessions(ctx context.Context) ([]LiveSession, error) {
 	var out LiveSessions

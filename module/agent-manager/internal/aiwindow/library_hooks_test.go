@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -27,7 +26,7 @@ type hooksFixture struct {
 
 func readHooksFixture(t *testing.T) hooksFixture {
 	t.Helper()
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/library-hooks-v1.json"))
+	data, err := os.ReadFile("../library/testdata/hooks.json")
 	if err != nil {
 		t.Fatal(err)
 	}

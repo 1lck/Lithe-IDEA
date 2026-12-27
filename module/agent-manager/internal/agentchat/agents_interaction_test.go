@@ -7,14 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
 	"github.com/vivaui/viva/gfx"
 )
 
 func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/turn-interaction-v1.json"))
+	data, err := os.ReadFile("../../testdata/turn-interaction.json")
 	if err != nil {
 		t.Fatal(err)
 	}

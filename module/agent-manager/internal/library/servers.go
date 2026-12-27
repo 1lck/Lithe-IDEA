@@ -245,7 +245,7 @@ func serverSupport(configuration *adapter.Configuration) agents.ServerSupport {
 		support.Fields = append(support.Fields, declared.Fields...)
 	}
 	if support.Transports == nil {
-		support.Transports = []string{transportStdio, transportHTTP, transportSSE}
+		support.Transports = adapter.Transports
 	}
 	return support
 }

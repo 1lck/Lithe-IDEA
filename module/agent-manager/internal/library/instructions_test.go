@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -201,8 +202,8 @@ func TestHooksAreToldApartAsTheTableSays(t *testing.T) {
 		}
 	}
 	testdata(t, "hooks.json", &table)
-	if !reflect.DeepEqual(portableEvents, table.PortableEvents) {
-		t.Errorf("events = %+v", portableEvents)
+	if !reflect.DeepEqual(adapter.PortableEvents, table.PortableEvents) {
+		t.Errorf("events = %+v", adapter.PortableEvents)
 	}
 	seen := func(target string, declared *agents.HookSupport) *view {
 		read := &snapshot{HookEvents: table.HookEvents}

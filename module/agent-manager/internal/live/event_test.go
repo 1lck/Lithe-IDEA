@@ -109,7 +109,7 @@ func TestItemsForTheComposer(t *testing.T) {
 func TestSuggestions(t *testing.T) {
 	f := newFixture(t)
 	var shared struct{ Items []agents.ComposerItem }
-	sharedFixture(t, "composer-v1.json", &shared)
+	sharedFixture(t, "composer.json", &shared)
 	fromFiles := []agents.ComposerItem{{Kind: "skill", ID: "check", Name: "check", Source: "library"}}
 	f.Items = func(agent string) ([]agents.ComposerItem, error) {
 		if agent != sample {

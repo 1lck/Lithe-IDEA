@@ -6,12 +6,10 @@ import (
 	"os"
 	"reflect"
 	"testing"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 )
 
 func TestAgentHistoryContract(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/session-history-v1.json"))
+	data, err := os.ReadFile("../../testdata/session-history.json")
 	if err != nil {
 		t.Fatal(err)
 	}

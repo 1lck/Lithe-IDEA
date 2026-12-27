@@ -20,11 +20,6 @@ const (
 	leaseVariable = "LITHE_AGENT_SESSION_LEASE"
 )
 
-type cliContract struct {
-	Version int  `json:"version"`
-	Update  bool `json:"update"`
-}
-
 type cliStatus struct {
 	Version int    `json:"version"`
 	State   string `json:"state"`

@@ -77,16 +77,12 @@ type launch struct {
 	Arguments []string `json:"arguments"`
 }
 
-// LeaseFunction is the function of a plugin that runs its CLI itself. The process Lithe starts then only
-// lasts as long as the session, so what the plugin says about its arguments is not used.
-const LeaseFunction = "agentAdapter.lease"
-
 func readLaunch(data jsontext.Value, agent *adapter.Agent) ([]string, error) {
 	var fields map[string]jsontext.Value
 	if json.Unmarshal(data, &fields) == nil && (fields["environment"] != nil || fields["env"] != nil) {
 		return nil, invalid("plugin.agents.launchEnvironment", "An agent launch cannot set environment variables.")
 	}
-	lease := agent.Declared.Native.Function == LeaseFunction
+	lease := agent.Declared.Native.Function == adapter.LeaseFunction
 	options := []json.Options{strict}
 	if lease {
 		options = nil

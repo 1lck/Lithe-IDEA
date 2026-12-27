@@ -60,7 +60,7 @@ Lithe 的 AI 功能现在分在两处：界面在桌面端，会话、供应商�
 
 ### 2. AI 模块内部：一个 Go 程序
 
-AI 模块是一个普通的插件后端进程，界面和逻辑都用 Go 编写，模块里没有 Rust 和 C 代码。界面通过 `module/agent-manager/internal/agents` 的 `Execute(命令, 参数, 结果)` 接口使用这些逻辑。Core 的 AI crate 只剩清单校验一项还在用。
+AI 模块是一个普通的插件后端进程，界面和逻辑都用 Go 编写，模块里没有 Rust 和 C 代码。界面通过 `module/agent-manager/internal/agents` 的 `Execute(命令, 参数, 结果)` 接口使用这些逻辑。Core 的 AI crate 已经没有使用者。
 
 2026-12-27 维护者决定：自带模块尽可能不用 Rust。理由是 Rust 库不能交叉编译，编译慢，编译时内存占用高；模块里的其他代码又几乎都是 Go，两种语言之间还要多维护一层命令和字段。因此不再把 crate 原样搬进 `library/`，而是按功能逐块改写，改完一块就切换一块，不保留两套实现：
 
@@ -69,9 +69,9 @@ AI 模块是一个普通的插件后端进程，界面和逻辑都用 Go 编写�
 | 1 | `ai`：CLI 配置解析、文本和提交说明生成、供应商检测 | 已改写，在 `internal/ai/` |
 | 2 | `agent-sessions` 和 `agent-runtime` 的 `records`：会话记录和用量统计 | 已改写，在 `internal/sessions/`（缓存、索引、统计）和 `internal/records/`（命令、插件调用、用户设置） |
 | 3 | `agent-runtime`、`mcp-probe`：资源库、供应商、MCP 检查和运行中的对话 | 已改写：CLI 版本检查在 `internal/versions/`，资源库、供应商、方案、MCP 检查和服务器进程在 `internal/library/`、`internal/mcpcheck/` 和 `internal/processes/`，运行中的对话在 `internal/live/`，输入框解析在 `internal/agents/` |
-| 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 未开始 |
+| 4 | `plugin-agents`：Agent 插件的清单校验；从 Core 删除这些 crate | 清单校验已改写，在 `internal/adapter/declaration.go`；删除 crate 未开始 |
 
-改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。Core 里的 crate 等四块都切换后一次删除。
+改写时用同一批输入对照 Core 和 Go 的结果，一致后才切换。四块都已切换，Core 里的 crate 接下来一次删除。
 
 第 2 块沿用原来的缓存文件 `agent-sessions-v7.sqlite3` 和设置文件，升级后不用重新读取会话。SQLite 用纯 Go 的 `modernc.org/sqlite`，不引入新的 C 代码。
 
@@ -91,7 +91,7 @@ AI 模块是一个普通的插件后端进程，界面和逻辑都用 Go 编写�
 
 - **Go 程序用 `go.work` 加入桌面端模块**，直接引用桌面端的 `i18n`、`icons`、`coreapi` 等公共包，Viva 版本也跟着桌面端。`aiwindow`、`agentchat`、`agents`、`ai` 和测试用的 `agentstest` 只有模块在用，宿主入口删除后已搬进 `module/agent-manager/internal/`。桌面端改动公共包时，Desktop CI 会连同这些包一起检查。
 - **Go 模块路径写成 `github.com/1lck/Lithe-IDEA/desktop/module/agent-manager`。** Go 按导入路径判断 `internal` 包能不能用，前缀在 `desktop/` 下就可以。
-- **模块链接桌面端的 Core 静态库**，用同一个脚本 `scripts/desktop/desktop-go.sh` 构建，没有自己的 Rust 库。第 4 块切换前，`scripts/go.sh` 要求这份 Core 带上清单校验。
+- **模块链接桌面端的 Core 静态库**，用同一个脚本 `scripts/desktop/desktop-go.sh` 构建，没有自己的 Rust 库。模块不为自己单独编译一份不含 AI 的 Core：那样每次构建要多编译一次，从 Core 删除 AI crate 后两边会一起变小。
 
 #### 运行中的对话
 

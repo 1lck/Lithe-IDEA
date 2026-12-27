@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -84,7 +85,7 @@ type module struct {
 
 // pluginSet is what one configuration found.
 type pluginSet struct {
-	managed map[string]*cliContract
+	managed map[string]*adapter.ManagedCLI
 	catalog []agents.CatalogAgent
 	shown   []aiwindow.Agent
 	// icons are the agents' own, by agent key.
@@ -184,43 +185,33 @@ func (m *module) configure(again bool) error {
 	if err != nil {
 		return err
 	}
-	managed := map[string]*cliContract{}
-	var plugins []agents.ConfiguredPlugin
+	managed := map[string]*adapter.ManagedCLI{}
+	var plugins []*adapter.Plugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer)
+		plugin, drawn, err := readAdapter(peer)
 		m.failed("agent_plugin", err)
-		if plugin.configured.Manifest == nil {
+		if plugin == nil {
 			continue
 		}
-		if plugin.cli != nil {
-			managed[peer.PluginID] = plugin.cli
+		if plugin.CLI != nil {
+			managed[peer.PluginID] = plugin.CLI
 		}
-		plugins = append(plugins, plugin.configured)
-		for key, icon := range plugin.icons {
-			icons[key] = icon
-		}
+		plugins = append(plugins, plugin)
+		maps.Copy(icons, drawn)
 	}
-	configured, err := m.kernel.Configure(ctx, plugins)
-	if err != nil {
-		return err
-	}
-	for _, rejected := range configured.Rejected {
-		m.failedWith("agent_plugin", rejected.Code)
-	}
-	if err := m.adapters.Configure(plugins, configured.Agents); err != nil {
-		return err
-	}
+	m.adapters.Configure(plugins)
 	m.running.AgentsChanged()
-	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
-	for _, agent := range configured.Agents {
+	catalog := m.adapters.Agents().Catalog()
+	set := &pluginSet{catalog: catalog, icons: icons, managed: managed}
+	for _, agent := range catalog {
 		set.shown = append(set.shown, shownAgent(agent, icons[agent.Key()]))
 	}
 	m.plugins.Store(set)
 	m.configured = true
 
-	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(configured.Agents)))
-	m.failed("library_configure", m.configureLibrary(ctx, configured.Agents))
+	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(catalog)))
+	m.failed("library_configure", m.configureLibrary(ctx, catalog))
 	return nil
 }
 

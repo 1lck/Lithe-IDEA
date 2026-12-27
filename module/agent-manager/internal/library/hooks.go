@@ -5,18 +5,9 @@ import (
 	"slices"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
-
-// portableEvents are the events every CLI may have, with the matchers that narrow them. Their names
-// have a "-", which no name of a CLI has.
-var portableEvents = []agents.PortableHookEvent{
-	{Event: "turn-end", Matchers: []string{}},
-	{Event: "after-tool", Matchers: []string{"shell", "edit"}},
-	{Event: "before-tool", Matchers: []string{"shell", "edit"}},
-	{Event: "prompt-submit", Matchers: []string{}},
-	{Event: "session-start", Matchers: []string{"startup", "resume", "clear", "compact", "fork"}},
-}
 
 const (
 	reasonHooksUndeclared = "agentLibrary.hooksNotDeclared"
@@ -25,11 +16,11 @@ const (
 )
 
 func portableEvent(event string) *agents.PortableHookEvent {
-	at := slices.IndexFunc(portableEvents, func(known agents.PortableHookEvent) bool { return known.Event == event })
+	at := slices.IndexFunc(adapter.PortableEvents, func(known agents.PortableHookEvent) bool { return known.Event == event })
 	if at < 0 {
 		return nil
 	}
-	return &portableEvents[at]
+	return &adapter.PortableEvents[at]
 }
 
 func validCLIEvent(event string) bool { return event != "" && len(event) <= 64 && only(event, "_") }
@@ -96,7 +87,7 @@ func portableHook(hook *agents.AgentHook, declared *agents.HookSupport) *agents.
 	if declared == nil {
 		return nil
 	}
-	for _, known := range portableEvents {
+	for _, known := range adapter.PortableEvents {
 		event, ok := declared.Events[known.Event]
 		if !ok || event.Event != hook.Event {
 			continue

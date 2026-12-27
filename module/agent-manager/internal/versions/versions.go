@@ -10,10 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
@@ -30,7 +28,6 @@ const (
 	exchangeTimeout = 20 * time.Second
 	checkTimeout    = 30 * time.Second
 	maxResponse     = 1 << 20
-	maxPageURL      = 2048
 	// maxExactInteger is the largest integer every JSON reader takes exactly.
 	maxExactInteger = 1<<53 - 1
 )
@@ -256,27 +253,10 @@ func decode(data []byte) *agents.LatestVersion {
 		latest.PublishedAtMs = *at
 	}
 	if page := answer.ReleaseNotesURL; page != nil {
-		if !validPageURL(*page) {
+		if !adapter.ValidPageURL(*page) {
 			return nil
 		}
 		latest.ReleaseNotesURL = *page
 	}
 	return latest
-}
-
-// validPageURL says the user can be sent to page: https, with a host and without credentials.
-func validPageURL(page string) bool {
-	rest, secure := strings.CutPrefix(page, "https://")
-	if !secure || len(page) > maxPageURL || strings.ContainsFunc(page, func(r rune) bool { return r == '#' || unicode.IsControl(r) || unicode.IsSpace(r) }) {
-		return false
-	}
-	authority := rest
-	if end := strings.IndexAny(rest, "/?"); end >= 0 {
-		authority = rest[:end]
-	}
-	host, _, _ := strings.Cut(authority, ":")
-	if v6, bracketed := strings.CutPrefix(authority, "["); bracketed {
-		host, _, _ = strings.Cut(v6, "]")
-	}
-	return host != "" && !strings.Contains(authority, "@")
 }

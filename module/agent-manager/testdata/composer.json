@@ -1,0 +1,301 @@
+{
+  "description": "API-45 composer: offsets and match spans are UTF-8 bytes; source IDs are opaque.",
+  "analyze": [
+    {
+      "request": {
+        "text": "/",
+        "cursor": 1
+      },
+      "expected": {
+        "active": true,
+        "triggerKind": "command",
+        "replaceStart": 0,
+        "replaceEnd": 1,
+        "query": ""
+      }
+    },
+    {
+      "request": {
+        "text": "hi /review-tail next",
+        "cursor": 6
+      },
+      "expected": {
+        "active": true,
+        "triggerKind": "command",
+        "replaceStart": 3,
+        "replaceEnd": 15,
+        "query": "re"
+      }
+    },
+    {
+      "request": {
+        "text": "中 ¥检查 tail",
+        "cursor": 9
+      },
+      "expected": {
+        "active": true,
+        "triggerKind": "resource",
+        "replaceStart": 4,
+        "replaceEnd": 12,
+        "query": "检"
+      }
+    },
+    {
+      "request": {
+        "text": "go\n@src/main.rs",
+        "cursor": 7
+      },
+      "expected": {
+        "active": true,
+        "triggerKind": "file",
+        "replaceStart": 3,
+        "replaceEnd": 15,
+        "query": "src"
+      }
+    },
+    {
+      "request": {
+        "text": "mail@example",
+        "cursor": 12
+      },
+      "expected": {
+        "active": false,
+        "triggerKind": null,
+        "replaceStart": 12,
+        "replaceEnd": 12,
+        "query": ""
+      }
+    },
+    {
+      "request": {
+        "text": "https://example",
+        "cursor": 15
+      },
+      "expected": {
+        "active": false,
+        "triggerKind": null,
+        "replaceStart": 15,
+        "replaceEnd": 15,
+        "query": ""
+      }
+    },
+    {
+      "request": {
+        "text": "/review more",
+        "cursor": 12
+      },
+      "expected": {
+        "active": false,
+        "triggerKind": null,
+        "replaceStart": 12,
+        "replaceEnd": 12,
+        "query": ""
+      }
+    },
+    {
+      "request": {
+        "text": "a $skill",
+        "cursor": 10
+      },
+      "expected": {
+        "active": true,
+        "triggerKind": "resource",
+        "replaceStart": 4,
+        "replaceEnd": 10,
+        "query": "skill"
+      }
+    },
+    {
+      "request": {
+        "text": "/review",
+        "cursor": 0
+      },
+      "expected": {
+        "active": false,
+        "triggerKind": null,
+        "replaceStart": 0,
+        "replaceEnd": 0,
+        "query": ""
+      }
+    }
+  ],
+  "invalidAnalyze": [
+    {
+      "request": {
+        "text": "¥x",
+        "cursor": 1
+      },
+      "code": "agents.invalidComposerCursor"
+    },
+    {
+      "request": {
+        "text": "a",
+        "cursor": 2
+      },
+      "code": "agents.invalidComposerCursor"
+    },
+    {
+      "request": {
+        "text": "a",
+        "cursor": 1,
+        "extra": true
+      },
+      "code": "agents.invalidPayload"
+    }
+  ],
+  "reconcile": [
+    {
+      "request": {
+        "text": "/review $check $db",
+        "references": [
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          },
+          {
+            "kind": "skill",
+            "id": "s",
+            "name": "check"
+          },
+          {
+            "kind": "mcp",
+            "id": "m",
+            "name": "db"
+          },
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          }
+        ]
+      },
+      "expected": {
+        "references": [
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          },
+          {
+            "kind": "skill",
+            "id": "s",
+            "name": "check"
+          },
+          {
+            "kind": "mcp",
+            "id": "m",
+            "name": "db"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "text": "/reviewer ¥check ($db)",
+        "references": [
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          },
+          {
+            "kind": "skill",
+            "id": "s",
+            "name": "check"
+          },
+          {
+            "kind": "mcp",
+            "id": "m",
+            "name": "db"
+          }
+        ]
+      },
+      "expected": {
+        "references": []
+      }
+    },
+    {
+      "request": {
+        "text": "$db\n/review",
+        "references": [
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          },
+          {
+            "kind": "skill",
+            "id": "s",
+            "name": "check"
+          },
+          {
+            "kind": "mcp",
+            "id": "m",
+            "name": "db"
+          }
+        ]
+      },
+      "expected": {
+        "references": [
+          {
+            "kind": "command",
+            "id": "c",
+            "name": "review"
+          },
+          {
+            "kind": "mcp",
+            "id": "m",
+            "name": "db"
+          }
+        ]
+      }
+    }
+  ],
+  "items": [
+    {
+      "kind": "command",
+      "id": "b",
+      "name": "zReview"
+    },
+    {
+      "kind": "command",
+      "id": "a",
+      "name": "review"
+    },
+    {
+      "kind": "command",
+      "id": "d",
+      "name": "r-e-v"
+    },
+    {
+      "kind": "skill",
+      "id": "s",
+      "name": "检查Changes"
+    },
+    {
+      "kind": "mcp",
+      "id": "m",
+      "name": "database"
+    }
+  ],
+  "report": {
+    "kind": "composerItems",
+    "items": []
+  },
+  "prompt": {
+    "text": "$check /review",
+    "references": [
+      {
+        "kind": "command",
+        "id": "c",
+        "name": "review"
+      },
+      {
+        "kind": "skill",
+        "id": "s",
+        "name": "check"
+      }
+    ]
+  }
+}

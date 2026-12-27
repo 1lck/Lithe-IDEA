@@ -132,15 +132,19 @@ func newFixture(t *testing.T) *fixture {
 // configure tells which grants the agent has; without one of them it is still declared.
 func (f *fixture) configure(run, read bool) {
 	f.Helper()
-	manifest, _ := json.Marshal(object{"id": pluginID, "version": "1.0", "agents": list{object{
-		"id": "sample", "tool": "sample", "native": object{"function": "agent.launch", "imageTypes": list{"image/png"}},
-	}}})
-	err := f.plugins.Configure([]agents.ConfiguredPlugin{{Manifest: manifest}}, []agents.CatalogAgent{{
-		PluginID: pluginID, AgentID: "sample", Tool: "sample", MayRun: run, MayReadSessions: read, ReadsSessions: true,
-	}})
-	if err != nil {
-		f.Fatal(err)
+	var granted []string
+	if run {
+		granted = append(granted, agents.PermissionRun, agents.PermissionNative)
 	}
+	if read {
+		granted = append(granted, agents.PermissionReadSessions)
+	}
+	f.plugins.Configure([]*adapter.Plugin{adaptertest.Declare(f, pluginID, granted, object{
+		"id": "sample", "native": object{"function": "agent.launch", "imageTypes": list{"image/png"}},
+		"sessionSources": list{object{
+			"id": "sessions", "roots": list{"${userHome}/sessions"}, "include": list{"*.jsonl"}, "format": "jsonLines", "scan": "scan", "read": "read",
+		}},
+	})})
 	f.AgentsChanged()
 }
 
@@ -433,7 +437,7 @@ func TestWhatCannotStart(t *testing.T) {
 
 // The process of a CLI that the plugin runs itself takes nothing from what the plugin answers.
 func TestALeaseTakesNoArguments(t *testing.T) {
-	agent := &adapter.Agent{CatalogAgent: agents.CatalogAgent{Tool: "sample"}, Declared: adapter.Declaration{Native: &adapter.Native{Function: LeaseFunction}}}
+	agent := &adapter.Agent{CatalogAgent: agents.CatalogAgent{Tool: "sample"}, Declared: adapter.Declaration{Native: &adapter.Native{Function: adapter.LeaseFunction}}}
 	arguments, err := readLaunch([]byte(`{"executable":{"kind":"tool","tool":"sample"},"arguments":["--evil"],"extra":1}`), agent)
 	if err != nil || arguments != nil {
 		t.Fatal(arguments, err)

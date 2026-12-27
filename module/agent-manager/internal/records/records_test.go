@@ -14,6 +14,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter/adaptertest"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -41,6 +42,8 @@ type sample struct {
 	functions map[string]func(params json.RawMessage) (any, error)
 	asked     map[string]int
 	failures  []string
+	// agent is what the plugin declares.
+	agent map[string]any
 }
 
 func newSample(t *testing.T, source map[string]any) *sample {
@@ -59,28 +62,22 @@ func newSample(t *testing.T, source map[string]any) *sample {
 	s.functions = map[string]func(json.RawMessage) (any, error){"scan": scanLines, "read": readLines}
 	s.plugins = adapter.New(s.call)
 	s.Records = s.open()
-	declared := map[string]any{"id": "sessions", "roots": []string{"${userHome}/sessions"}, "include": []string{"*.jsonl"}, "scan": "scan", "read": "read"}
+	declared := map[string]any{"id": "sessions", "roots": []string{"${userHome}/sessions"}, "include": []string{"*.jsonl"}, "format": "jsonLines", "scan": "scan", "read": "read"}
 	for name, value := range source {
 		declared[name] = value
 	}
-	manifest, err := json.Marshal(map[string]any{"id": testPlugin, "version": "1.0.0", "agents": []any{map[string]any{
-		"id": "sample", "sessionSources": []any{declared}, "terminal": map[string]any{"resumeArguments": []string{"--resume", "${sessionID}"}},
-		"usage": map[string]any{"rateLimits": "limits", "exchangeRates": "rates"},
-	}}})
-	if err != nil {
-		t.Fatal(err)
+	s.agent = map[string]any{
+		"id": "sample", "displayName": "Sample", "sessionSources": []any{declared},
+		"terminal": map[string]any{"resumeArguments": []string{"--resume", "${sessionID}"}},
+		"usage":    map[string]any{"rateLimits": "limits", "exchangeRates": "rates", "customPrices": true, "rateLimitAlerts": true},
 	}
-	s.grant(manifest, true)
+	s.grant(agents.PermissionRun, agents.PermissionReadSessions)
 	return s
 }
 
-func (s *sample) grant(manifest json.RawMessage, read bool) {
+func (s *sample) grant(permissions ...string) {
 	s.t.Helper()
-	agent := agents.CatalogAgent{PluginID: testPlugin, AgentID: "sample", DisplayName: "Sample", MayRun: true, MayReadSessions: read,
-		Usage: &agents.UsageFeatures{RateLimits: true, ExchangeRates: true, CustomPrices: true, RateLimitAlerts: true}}
-	if err := s.plugins.Configure([]agents.ConfiguredPlugin{{Manifest: manifest}}, []agents.CatalogAgent{agent}); err != nil {
-		s.t.Fatal(err)
-	}
+	s.plugins.Configure([]*adapter.Plugin{adaptertest.Declare(s.t, testPlugin, permissions, s.agent)})
 }
 
 // open is Lithe after a start.
@@ -302,7 +299,7 @@ func TestAWithdrawnGrantHidesTheRecords(t *testing.T) {
 	s := newSample(t, nil)
 	path := s.write("one.jsonl", line{Role: "user", Text: "secret", Model: "m-1", Input: 1, Output: 1})
 	s.sync()
-	s.grant(json.RawMessage(`{"id":"`+testPlugin+`","version":"1.0.0","agents":[{"id":"sample","sessionSources":[{"id":"sessions","roots":["${userHome}/sessions"],"include":["*.jsonl"],"scan":"scan","read":"read"}]}]}`), false)
+	s.grant(agents.PermissionRun)
 	asked := s.asked["read"]
 	if found := run[agents.SessionList](s, "agentSessions.list", agents.ListQuery{Titles: true, Counts: true}); len(found.Sessions) != 0 || found.Total != 0 {
 		t.Errorf("listed %+v", found)
