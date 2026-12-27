@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -108,12 +107,7 @@ type Host interface {
 	// as NAME=value.
 	TerminalEnvironment() []string
 
-	// ShowsDiffs reports whether CompareTexts and ShowDiff work. OpenWorkingDiff opens the
-	// change of the working tree of the repository at root in a Diff tab, stepping through
-	// files, or every change when there are none; ShowDiff opens a comparison Core made. Both
-	// report whether the tab opened.
-	ShowsDiffs() bool
-	OpenWorkingDiff(p *Project, root string, change core.GitChange, files []core.GitChange) bool
+	// ShowDiff opens a comparison in a Diff tab, and reports whether the tab opened.
 	ShowDiff(p *Project, diff Diff) bool
 
 	// OpenMarketplace opens the plugin marketplace, and OpenPluginSettings the settings page of
@@ -137,14 +131,10 @@ type Host interface {
 	// ResolveTool finds the executable of a tool of a plugin for the workspace root, "" for the
 	// tools every workspace shares.
 	ResolveTool(ctx context.Context, root, pluginID, tool string) (Tool, error)
-	// DocumentURI is the URI of a path as Core writes it.
-	DocumentURI(ctx context.Context, path string) (string, error)
-	// CompareTexts is Core's comparison of two texts.
-	CompareTexts(ctx context.Context, before, after string) (core.GitDiffFile, error)
-	// FindFiles are the paths of the files of the workspace root whose names match query.
-	FindFiles(ctx context.Context, root, query string, limit int) ([]string, error)
-	// Worktrees are the directories of the worktrees of the repository at root.
-	Worktrees(ctx context.Context, root string) ([]string, error)
+	// FindFiles are the paths of the files of the workspace whose names match query.
+	FindFiles(ctx context.Context, query string, limit int) ([]string, error)
+	// Worktrees are the directories of all worktrees of the repository the workspace is in.
+	Worktrees(ctx context.Context) ([]string, error)
 	// MoveToTrash moves a file to the system's trash.
 	MoveToTrash(ctx context.Context, path string) error
 }
@@ -221,12 +211,12 @@ type Tool struct {
 	Environment map[string]string
 }
 
-// Diff is a comparison Core made of the files a session changed, for a read-only Diff tab that
+// Diff is the comparison of the files a session changed, for a read-only Diff tab that
 // opens at the file Target. ID tells the tabs apart; Before and After name the two sides.
 type Diff struct {
 	ID            string
 	Before, After string
-	Files         []core.GitDiffFile
+	Files         []DiffFile
 	Target        int
 }
 
@@ -248,8 +238,6 @@ type Workspace interface {
 	// Branch the branch checked out there.
 	Repository() string
 	Branch() string
-	// Changes are the changes Git lists in the repository.
-	Changes() []core.GitChange
 }
 
 // Look is how the window looks: the conversations take the one it last painted with.

@@ -88,6 +88,13 @@
       ]
     },
     {
+      "id": "desktop.marketplace.permissionGitRepositoriesRead",
+      "description": "Plugin permission list: what the git.repositories.read permission allows: the folders of the repository and its worktrees and the branch of each, no commits or files.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.plugins.capabilityCommitAction",
       "description": "Kind of what a plugin provides: a button beside the commit message. Keep it to a few words.",
       "platforms": [
@@ -107,6 +114,7 @@
       "desktop.commitAction.keep": "Keep mine",
       "desktop.commitAction.replace": "Replace",
       "desktop.marketplace.permissionGitStagedRead": "Read your staged changes, including their content",
+      "desktop.marketplace.permissionGitRepositoriesRead": "See your Git repository's folder, worktrees, and branches",
       "desktop.plugins.capabilityCommitAction": "Commit message action"
     },
     "zh-CN": {
@@ -120,6 +128,7 @@
       "desktop.commitAction.keep": "保留我的",
       "desktop.commitAction.replace": "替换",
       "desktop.marketplace.permissionGitStagedRead": "读取已暂存的更改及其内容",
+      "desktop.marketplace.permissionGitRepositoriesRead": "查看 Git 仓库的位置、工作树和分支",
       "desktop.plugins.capabilityCommitAction": "提交信息操作"
     }
   }

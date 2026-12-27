@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -41,7 +40,6 @@ func TestResolveModuleProviderAndDraftCompletion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := ai.NewClient(core.NewClient())
 	lister := fakeGlobalProviders{providers: []agents.GlobalProvider{{
 		ID:            "p1",
 		Name:          "Local Mock",
@@ -53,11 +51,11 @@ func TestResolveModuleProviderAndDraftCompletion(t *testing.T) {
 	}}}
 	keys := fakeProviderKeys{keys: map[string]string{"p1/default": "sk-test-key"}}
 
-	provider, err := resolveModuleProvider(t.Context(), client, lister, keys, "", "", false)
+	provider, err := resolveModuleProvider(t.Context(), lister, keys, "", "", false)
 	if err != nil {
 		t.Fatalf("resolveModuleProvider: %v", err)
 	}
-	text, err := ai.DraftCompletion(t.Context(), client, provider, ai.CompletionOptions{ReasoningEffort: "default"}, "Be concise.", "Say hello.")
+	text, err := ai.DraftCompletion(t.Context(), provider, "default", "Be concise.", "Say hello.")
 	if err != nil {
 		t.Fatalf("DraftCompletion: %v", err)
 	}
@@ -70,7 +68,7 @@ func TestResolveModuleProviderAndDraftCompletion(t *testing.T) {
 }
 
 func TestGenerateTextValidation(t *testing.T) {
-	m := &module{aiClient: ai.NewClient(core.NewClient())}
+	m := &module{}
 	cases := []struct {
 		name   string
 		params string
@@ -152,7 +150,6 @@ func TestCommitEvidenceFromStaged(t *testing.T) {
 		if len(files) != 1 || files[0].Path != "hello.go" {
 			t.Fatalf("unexpected evidence files: %+v", files)
 		}
-		client := ai.NewClient(core.NewClient())
 		provider := ai.Provider{
 			Source:         "global",
 			Name:           "Mock",
@@ -162,7 +159,7 @@ func TestCommitEvidenceFromStaged(t *testing.T) {
 			Authentication: "bearer",
 			APIKey:         "sk-test",
 		}
-		msg, err := ai.DraftCommitMessage(t.Context(), client, provider, ai.NewCommitOptions(commitLanguage("en-US"), false, ""), files)
+		msg, err := ai.DraftCommitMessage(t.Context(), provider, isChinese("en-US"), files)
 		if err != nil {
 			t.Fatalf("DraftCommitMessage: %v", err)
 		}

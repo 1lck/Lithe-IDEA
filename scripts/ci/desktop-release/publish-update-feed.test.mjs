@@ -12,7 +12,8 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 // A fake gh serves releases from <root>/releases/<tag>/ and logs each call with whether it could
 // see the signing key; uploads are listed in order. A fake viva records its arguments and writes
-// a feed, its signature and one patch per -patch-from. The tool script hands out the fake viva.
+// a feed, its signature and one patch per -patch-from. The tool script hands out the fake viva, and
+// a fake go builds a mirror-update-feed that records its arguments and copies the feed.
 const executables = {
   'bin/gh': `#!/bin/bash
 set -eu
@@ -56,6 +57,7 @@ set -eu
 key=no
 if [[ -n "\${VIVA_UPDATE_KEY:-}" ]]; then key=yes; fi
 printf '%s\\n' "$key" > "$FIXTURE_ROOT/viva-key"
+printf 'run\\n' >> "$FIXTURE_ROOT/viva-runs"
 printf '%s\\n' "$@" > "$FIXTURE_ROOT/viva-args"
 dir="" out="" version=""
 while [[ $# -gt 0 ]]; do
@@ -76,6 +78,26 @@ done
 ls "$dir" | grep -v '\\.patch$' > "$FIXTURE_ROOT/viva-archives"
 printf '{"version":"%s"}\\n' "$version" > "$out"
 printf sig > "$out.sig"
+`,
+  'bin/go': `#!/bin/bash
+set -eu
+printf '%s key=%s\\n' "$*" "\${VIVA_UPDATE_KEY:+yes}" >> "$FIXTURE_ROOT/go-log"
+while [[ "$1" != -o ]]; do shift; done
+cp "$FIXTURE_ROOT/bin/mirror-update-feed" "$2"
+`,
+  'bin/mirror-update-feed': `#!/bin/bash
+set -eu
+printf '%s\\n' "\${VIVA_UPDATE_KEY:+yes}" > "$FIXTURE_ROOT/mirror-key"
+printf '%s\\n' "$@" > "$FIXTURE_ROOT/mirror-args"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -in) in="$2"; shift 2 ;;
+    -out) out="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+cp "$in" "$out"
+printf mirror-sig > "$out.sig"
 `,
   'scripts/desktop/build-viva-tool.sh': `#!/bin/bash
 printf '%s\\n' "\${VIVA_UPDATE_KEY:+yes}" > "$FIXTURE_ROOT/tool-key"
@@ -159,10 +181,11 @@ async function check(options, body) {
   }
 }
 
-// Each published file is copied whole, so the key reaching anything but viva would show here.
+// Each published file is copied whole, so the key reaching anything but the signers would show here.
 async function assertKeyReachesVivaAlone(run) {
   assert.equal((await run.read('viva-key')).trim(), 'yes');
   assert.doesNotMatch(await run.read('gh-log'), /key=yes/);
+  assert.doesNotMatch(await run.read('go-log'), /key=yes/);
   assert.equal((await run.read('tool-key')).trim(), '');
 }
 
@@ -258,14 +281,18 @@ for (const [name, options] of [
   }));
 }
 
-test('CNB_FEED_OUT_DIR writes a separately signed CNB feed, notes, patches and previous version', { timeout: 30000 },
+test('CNB_FEED_OUT_DIR mirrors the signed feed to CNB with the patches cut once', { timeout: 30000 },
   () => check({ feed: stableFeed('0.8.2'), cnbOut: true }, async (run) => {
     assert.equal(run.code, 0, run.stderr);
-    const args = await run.read('viva-args');
-    assert.match(args, /^-base-url\nhttps:\/\/cnb\.cool\/lithe-idea\/Lithe-IDEA\/-\/releases\/download\/desktop-v0\.9\.0$/m);
+    // Cutting the patches is the slow part of a release's feed: a second viva feed would repeat it.
+    assert.equal(await run.read('viva-runs'), 'run\n');
+    const args = await run.read('mirror-args');
+    assert.match(args, new RegExp(`^-from\\nhttps://github.com/${REPO}/releases/download/desktop-v0.9.0$`, 'm'));
+    assert.match(args, /^-to\nhttps:\/\/cnb\.cool\/lithe-idea\/Lithe-IDEA\/-\/releases\/download\/desktop-v0\.9\.0$/m);
     assert.match(args, /^-notes\nhttps:\/\/cnb\.cool\/lithe-idea\/Lithe-IDEA\/-\/releases\/tag\/desktop-v0\.9\.0$/m);
     assert.equal(await run.exists('cnb-out/stable.json'), true);
-    assert.equal(await run.exists('cnb-out/stable.json.sig'), true);
+    assert.equal(await run.read('cnb-out/stable.json.sig'), 'mirror-sig');
+    assert.equal((await run.read('mirror-key')).trim(), 'yes');
     assert.equal(await run.read('cnb-out/stable.notes.md'),
       '<!-- lithe-update-notes version=0.9.0 -->\n## 中文\n\n新功能。\n\n## English\n\nNew things.\n');
     assert.equal((await run.read('cnb-out/previous-version.txt')).trim(), '0.8.2');

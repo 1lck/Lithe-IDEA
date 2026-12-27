@@ -1,26 +1,6 @@
 package ai
 
-import (
-	"context"
-	"errors"
-)
-
-// Selection is the provider one generation calls. Without Resolve it is the first usable
-// provider of the CLI Sources, in order. With Resolve it is the one provider Resolve returns, a
-// global provider of AI management; a resolved provider never falls back to a CLI, so a request
-// never goes to an address the user did not pick.
-type Selection struct {
-	Sources []string
-	Resolve func(context.Context) (Provider, error)
-}
-
-// Provider returns the provider the selection names, or why there is none.
-func (s Selection) Provider(ctx context.Context, k Kernel) (Provider, error) {
-	if s.Resolve != nil {
-		return s.Resolve(ctx)
-	}
-	return Choose(ctx, k, s.Sources)
-}
+import "errors"
 
 // Reasons a global provider picked for generation cannot be used.
 const (
@@ -46,10 +26,10 @@ func (e *UnavailableError) Error() string { return "AI_PROVIDER_UNAVAILABLE_" + 
 func (e *UnavailableError) Unwrap() error { return ErrProviderUnavailable }
 
 // GenerationProtocol reports whether generation can call a provider of this wire protocol:
-// Core plans commit messages and inline edits for these three.
+// commit messages and texts are encoded for these three.
 func GenerationProtocol(protocol string) bool {
 	switch protocol {
-	case "chatCompletions", "responses", "anthropicMessages":
+	case protocolChat, protocolResponses, protocolAnthropic:
 		return true
 	}
 	return false
@@ -57,7 +37,7 @@ func GenerationProtocol(protocol string) bool {
 
 // ProtocolAuthentication is the header a provider of this protocol takes its key in.
 func ProtocolAuthentication(protocol string) string {
-	if protocol == "anthropicMessages" {
+	if protocol == protocolAnthropic {
 		return "apiKey"
 	}
 	return "bearer"

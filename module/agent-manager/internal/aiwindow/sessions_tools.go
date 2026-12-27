@@ -264,34 +264,51 @@ func snippetParts(snippet string, matches [][2]int) []snippetPart {
 	return parts
 }
 
-// sessionSubagents are the subagents of the open session, which its panel lists.
+// sessionSubagents are the subagents shown under the row of a session.
 type sessionSubagents struct {
 	loadState
-	ref  sessionRef
-	list agents.Subagents
+	rows      []agents.NestedSubagent
+	truncated bool
 }
 
-// loadSubagents reads the subagents of session when the list says it has any.
-func (m *Model) loadSubagents(session agents.RecordedSession) {
+// toggleSubagents unfolds the subagents of session under its row and reads them, or folds them.
+func (m *Model) toggleSubagents(session agents.RecordedSession) {
 	s := &m.sessions
-	seq := s.subagents.seq
-	s.subagents = sessionSubagents{ref: sessionRef{session.Agent, session.SessionID}}
-	s.subagents.seq = seq
-	if session.SubagentCount == 0 {
-		s.subagents.seq++
+	ref := sessionRef{session.Agent, session.SessionID}
+	if sub := s.subagents[ref]; sub != nil {
+		// A read still running answers to nobody.
+		sub.stale()
+		delete(s.subagents, ref)
 		return
 	}
+	if s.subagents == nil {
+		s.subagents = map[sessionRef]*sessionSubagents{}
+	}
+	s.subagents[ref] = &sessionSubagents{}
+	m.loadSubagents(ref)
+}
+
+// loadSubagents reads the subagents of an unfolded session; the ones read before stay until the
+// answer.
+func (m *Model) loadSubagents(ref sessionRef) {
+	sub := m.sessions.subagents[ref]
 	source := m.opts.Source
-	sub := &s.subagents
 	sub.begin()
 	load(m, &sub.seq, "agentSessions.subagents", func(ctx context.Context) (agents.Subagents, error) {
-		return source.Subagents(ctx, session.Agent, session.SessionID)
+		return source.Subagents(ctx, ref.agent, ref.id)
 	}, func(list agents.Subagents, err error) {
 		sub.finish(err)
 		if err == nil {
-			sub.list = list
+			sub.rows, sub.truncated = agents.NestSubagents(list.Subagents), list.Truncated
 		}
 	})
+}
+
+// reloadSubagents reads the subagents of every unfolded session again.
+func (m *Model) reloadSubagents() {
+	for ref := range m.sessions.subagents {
+		m.loadSubagents(ref)
+	}
 }
 
 // viewSubagent shows the conversation of a subagent at its first call.

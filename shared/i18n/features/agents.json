@@ -2094,13 +2094,6 @@
       "platforms": [
         "desktop"
       ]
-    },
-    {
-      "id": "desktop.agents.session.searchFailed",
-      "description": "Error while searching agent session models",
-      "platforms": [
-        "desktop"
-      ]
     }
   ],
   "locales": {
@@ -2378,8 +2371,7 @@
       "desktop.agents.composer.unavailable": "Suggestions unavailable. Edit to retry.",
       "desktop.agents.composer.referencesFull": "This prompt already has 64 command, skill or MCP references. Remove a reference before adding another.",
       "desktop.agents.session.searchModels": "Search models…",
-      "desktop.agents.session.noModels": "No models found",
-      "desktop.agents.session.searchFailed": "Could not search models. Try again."
+      "desktop.agents.session.noModels": "No models found"
     },
     "zh-CN": {
       "desktop.agents.title": "Agent",
@@ -2655,8 +2647,7 @@
       "desktop.agents.composer.unavailable": "建议暂不可用，请修改输入后重试。",
       "desktop.agents.composer.referencesFull": "这条提示已有 64 个指令、技能或 MCP 引用，请先移除一个再添加。",
       "desktop.agents.session.searchModels": "搜索模型…",
-      "desktop.agents.session.noModels": "未找到模型",
-      "desktop.agents.session.searchFailed": "无法搜索模型，请重试。"
+      "desktop.agents.session.noModels": "未找到模型"
     }
   }
 }

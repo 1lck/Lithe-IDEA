@@ -1,0 +1,148 @@
+name: Desktop Release Performance
+
+# Measures the exact source, Viva and Core a Desktop Release ships against the previous release, on
+# Linux only. Desktop Release starts it and does not wait: a regression, a failure or a slow run
+# never delays or stops a release. Regressions are warnings with their source; the report is printed
+# in the job log and on the run's summary page.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version being released, for example 0.9.0"
+        required: true
+        type: string
+      source:
+        description: "Commit the release is built from"
+        required: true
+        type: string
+      viva_revision:
+        description: "Lithe-viva commit the release ships, or \"pinned\""
+        required: true
+        type: string
+      core_revision:
+        description: "Lithe-core-rust commit the release ships (40 characters)"
+        required: true
+        type: string
+
+run-name: Performance of Desktop ${{ inputs.version }}
+
+permissions:
+  contents: read
+
+# Running a release again measures it again; the older measurement is no longer needed.
+concurrency:
+  group: desktop-release-performance-${{ inputs.version }}
+  cancel-in-progress: true
+
+jobs:
+  performance:
+    name: Compare release performance
+    runs-on: ubuntu-22.04
+    timeout-minutes: 200
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source }}
+          persist-credentials: false
+
+      - name: Find the previous release
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_VERSION: ${{ inputs.version }}
+        run: |
+          previous="$({ gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName' | sed -n 's/^desktop-v//p'; printf '%s\n' "$DESKTOP_VERSION"; } |
+            sort -Vu | awk -v version="$DESKTOP_VERSION" '$0 == version { print before } { before = $0 }')"
+          [[ -n "$previous" ]] || { echo 'no release is older than this one' >&2; exit 1; }
+          printf 'version=%s\n' "$previous" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Set up Rust
+        id: rust
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Check out the previous release
+        uses: actions/checkout@v7
+        with:
+          ref: desktop-v${{ steps.previous.outputs.version }}
+          path: .artifacts/perf-base
+          persist-credentials: false
+
+      - name: Check out this release
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source }}
+          path: .artifacts/perf-head
+          persist-credentials: false
+
+      - name: Use the Viva the release resolved
+        env:
+          LITHE_VIVA_REVISION: ${{ inputs.viva_revision }}
+        run: .artifacts/perf-head/scripts/desktop/follow-viva.sh > /dev/null
+
+      - name: Read the Core of the previous release
+        id: core
+        run: |
+          rev="$(sed -n 's/^PINNED_CORE_REVISION="\([0-9a-f]\{40\}\)"$/\1/p' .artifacts/perf-base/scripts/desktop/build-desktop-core.sh)"
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo 'cannot read the previous Core pin' >&2; exit 1; }
+          printf 'base=%s\n' "$rev" >> "$GITHUB_OUTPUT"
+          command -v /usr/bin/time >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends time; }
+
+      # As in Desktop CI's dependency comparison: restore at the path the cache was saved from, then
+      # move it into each tree. A miss only costs a host Core build of that side.
+      - name: Restore the previous staged release Core
+        id: base-core
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: desktop-core-staged-x86_64-unknown-linux-gnu-glibc2.28-${{ steps.rust.outputs.cachekey }}-release-${{ steps.core.outputs.base }}
+
+      - name: Stage the previous Core
+        if: steps.base-core.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p .artifacts/perf-base/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu
+          mv .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release .artifacts/perf-base/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/
+
+      - name: Restore this release's staged Core
+        id: head-core
+        uses: actions/cache/restore@v6
+        with:
+          path: .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release
+          key: desktop-core-staged-x86_64-unknown-linux-gnu-glibc2.28-${{ steps.rust.outputs.cachekey }}-release-${{ inputs.core_revision }}
+
+      - name: Stage this release's Core
+        if: steps.head-core.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p .artifacts/perf-head/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu
+          mv .artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/release .artifacts/perf-head/.artifacts/desktop/lithe-core/x86_64-unknown-linux-gnu/
+
+      - name: Compare with the previous release
+        timeout-minutes: 180
+        env:
+          LITHE_CORE_LINUX_GLIBC: ${{ steps.base-core.outputs.cache-hit == 'true' && steps.head-core.outputs.cache-hit == 'true' && '2.28' || '' }}
+          BASE_VERSION: ${{ steps.previous.outputs.version }}
+          HEAD_VERSION: ${{ inputs.version }}
+          HEAD_CORE: ${{ inputs.core_revision }}
+        run: |
+          node scripts/desktop/perf/release-bench.mjs \
+            --base .artifacts/perf-base --head .artifacts/perf-head \
+            --base-sha "$(git -C .artifacts/perf-base rev-parse HEAD)" --head-sha "$(git -C .artifacts/perf-head rev-parse HEAD)" \
+            --head-core "$HEAD_CORE" --base-name "$BASE_VERSION" --head-name "$HEAD_VERSION" \
+            --machine github-hosted-ubuntu-22.04 --out .artifacts/release-perf
+
+      - name: Upload the report and raw results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-performance
+          path: .artifacts/release-perf/
+          if-no-files-found: warn
+          retention-days: 90

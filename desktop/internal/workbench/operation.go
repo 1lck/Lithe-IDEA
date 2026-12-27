@@ -39,6 +39,7 @@ func (a *App) operationContext(parent context.Context) context.Context {
 func (a *App) within(op operation, apply func(*App)) {
 	previous := a.op
 	a.op = op
+	a.noteFrameOperation(op.id)
 	defer func() { a.op = previous }()
 	apply(a)
 }

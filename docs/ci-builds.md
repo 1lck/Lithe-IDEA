@@ -14,7 +14,8 @@ CI 构建缓存、架构并行、测试产物和 artifact 保留策略见
 | [Verify Agent Notes](../.github/workflows/verify-agent-notes.yml) | 仅对命中路径过滤的 PR 单独运行。Desktop CI 的格式与脚本作业也校验笔记 |
 | [Verify Platform Feature Matrix](../.github/workflows/verify-platform-feature-matrix.yml) | 有路径过滤，PR 标签变动也会触发。检查源记录、生成历史版本视图。见[矩阵维护](development/platform-parity.md) |
 | [Desktop Release](../.github/workflows/desktop-release.yml) | `desktop-v*.*.*` 标签或手动指定版本。验证并按参数发布稳定版和签名更新源 |
-| [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 10:00 或手动构建滚动预发布版 |
+| [Desktop Release Performance](../.github/workflows/desktop-release-performance.yml) | 由 Desktop Release 启动，发版不等它。见[发版性能对比](#发版性能对比) |
+| [Desktop AutoBuild](../.github/workflows/desktop-autobuild.yml) | 每天 UTC 04:00（北京时间 12:00）或手动构建滚动预发布版 |
 | [Desktop Core cache](../.github/workflows/desktop-core-cache.yml) | `main` 上固定版本、环境或工作流等指定路径变更，或手动触发。补编 Intel Mac 和 Linux ARM64 需要的 Core |
 
 ### 依赖变更的同机双基线
@@ -57,7 +58,7 @@ CI 在 ubuntu-22.04 托管机上运行，机器标签为 `github-hosted-ubuntu-2
 
 ### 发版性能对比
 
-Desktop Release 的 `Compare release performance` 任务在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：Viva 用本次运行解析到的提交，Core 用打包所用的修订。标签发布和 `publish=false` 的预检都会运行，`publish` 等它结束后再发布。任务只给警告，变差或没有测成都不会阻止发布。
+独立工作流 `desktop-release-performance.yml` 在 ubuntu-22.04 上比较上一个已发布版本和本次要发的组合：源码、Viva 和 Core 都用这次发版的提交。Desktop Release 在标签发布和 `publish=false` 的预检中用 `start-performance` 启动它，之后不等它，也不读取结果；变慢、失败或启动不了都不影响发布。报告通常在发布之后才出来。重跑同一版本的发版会取消旧的对比并重新测。
 
 1. 两端按套件交替，各测一轮全部场景，范围与上一节的双基线相同。上一版没有的基准只列出，不算失败。
 2. 只对变差的场景再测两轮：上一版、本版代码配上一版依赖、本版，第三轮把先后顺序倒过来，避免机器一时变慢被当成退化。三轮都超过门限、且两端六个样本基本不重叠才警告。
@@ -92,31 +93,32 @@ AutoBuild 和稳定版不直接使用 `desktop/go.mod` 固定的 Viva，而是�
 
 ### AutoBuild 每日发布
 
-`desktop-autobuild.yml` 每天 UTC 10:00（北京时间 18:00）定时运行，也可以在 Actions 页手动运行，并通过 `source_branch` 选择要构建的分支（默认 `main`）。定时任务使用默认分支 `main` 上的工作流文件，并构建 `main` 的源码；手动运行可以通过 `source_branch` 覆盖源码分支。工作流修复通过 PR 直接合入 `main`。
+`desktop-autobuild.yml` 每天 UTC 04:00（北京时间 12:00）定时运行，也可以在 Actions 页手动运行，并通过 `source_branch` 选择要构建的分支（默认 `main`）。定时任务使用默认分支 `main` 上的工作流文件，并构建 `main` 的源码；手动运行可以通过 `source_branch` 覆盖源码分支。工作流修复通过 PR 直接合入 `main`。
 
 流程分三步：
 
 1. `prepare` 固定源码提交与 Actions 运行的创建时间（UTC）。版本为 `X.Y.Z-autobuild.YYYYMMDDHHMMSS`，重试同一次运行沿用该时间。定时任务仅在滚动标签和所有已启用下载源的有效签名清单都指向该提交时跳过。
-2. `build` 在 macOS arm64 与 x64（`macos-26`）、Windows x64（`windows-2022`）、Linux x64 和 arm64 上检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
+2. `build`（macOS arm64 与 x64、Linux x64 和 arm64）和 `build-windows`（Windows x64）检出同一提交，运行 `scripts/ci/desktop-autobuild/package-autobuild.sh` 打包。macOS 有完整证书时使用 Developer ID 签名，否则使用 Viva 的临时签名（ad hoc）封装完整应用包，并在上传前校验签名。临时签名不等于 Apple 公证，首次打开仍可能被系统拦截；Windows 没有证书时保持未签名。每个平台只拿到自己的签名密钥。打包产物作为 artifact 保留 3 天。
 3. `publish` 从工作流自身的提交运行发布脚本，并用安装包所用的同一个 Viva 提交构建 CLI。按版本名上传安装包，已存在的同名包必须具有相同的 SHA-256。旧包继续服务当前清单。在单独的签名步骤用 `VIVA_UPDATE_KEY` 签名 `autobuild.json`；先传补丁，再传更新说明、清单与签名。配置 CNB 时，镜像发布引用自身下载地址的签名清单。滚动标签始终为 `desktop-AutoBuild`。
 
 同渠道补丁使用上次清单列出的归档原件。某一架构取不到基线时，它的客户端改下完整包。清理滚动资产时保留有效清单引用的文件和补丁基线。客户端在“关于”里显示并比较完整预发布版本。旧的纯数字 AutoBuild 首次接入可手动安装。
 
 ### 随包插件
 
-`official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建和签名。发布者点 “Run workflow” 才把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
+`official-plugins.yml` 构建、签名并发布随桌面预装的插件，让桌面发版不用等插件构建。`module/official-plugins.json` 里的新版本合入 main 后自动构建。发布者点 “Run workflow” 才签名并把包追加到现有的 `official-plugins-N`，然后再运行桌面发版，见[随桌面打包](../module/README.md#随桌面打包)。
 
 ### 稳定版
 
-`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。第一个任务先核对随包插件都已发布，缺少时停止，预检也一样。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
+`desktop-release.yml` 由 `desktop-v*.*.*` 标签或手动指定版本触发。推送标签即进入稳定版发布流程。手动运行默认 `publish=true`，仅预检打包时要显式设 `publish=false`、`feed_only=false`。第一个任务先核对随包插件都已发布，缺少时停止，预检也一样。版本必须与 `desktop/viva.toml` 相同，发布说明文件名为 `docs/releases/v<version>.md`。`build` 打包 macOS 和 Linux，`build-windows` 用同一份步骤打包 Windows；只有后者要等 `windows-core` 在 Linux 上交叉编译的 Core，缓存未命中时不拖住其他平台。两者都成功且三平台产物通过校验后，`publish` 使用 `--prerelease=false` 发布，最高桌面版本标为 Latest。目标与文件名见[打包清单](../scripts/ci/common/desktop-packages.mjs)。发版前按 [release-lithe](../.agents/skills/release-lithe/SKILL.md) 验证。
 
 正式版的应用内更新读取滚动 Release `desktop-update-feed` 中的 `stable.json`、`stable.json.sig` 和 `stable.notes.md`。`publish` 把安装包上传到版本 Release 后，`update-feed` 作业运行 `scripts/ci/desktop-release/publish-update-feed.sh`：
 
 - 用 `scripts/desktop/build-viva-tool.sh` 编译本次发布所用的 Viva 提交，再用 `viva feed` 写出更新源。更新源列出本版的 macOS zip、Windows 安装程序和 zip、Linux tar.gz，下载地址指向版本 Release；dmg 不进更新源。
 - 增量补丁以当前更新源提供的版本为基线：下载该版本 Release 中各平台的 zip 或 tar.gz，同时核对更新源里的摘要和 Release 的 `.sha256`，一致后传给 `viva feed -patch-from`，生成的 `.patch` 上传到本版 Release。下载失败或摘要不符的平台只发完整包；还没有更新源时全部发完整包。更新源已经提供更新的版本时保持不变；对同一版本重新运行时，沿用原补丁的基线版本。
+- 补丁只生成一次。CNB 镜像的更新源由 `desktop/cmd/mirror-update-feed` 从刚写好的更新源改写：只换下载地址和说明页，再用同一把私钥签名，不重跑 `viva feed`。
 - Windows 客户端安装 NSIS 安装程序，补丁只挂在同平台的 zip 上；两者的文件布局相同，客户端对 NSIS 安装版使用 zip 的补丁。
 - `stable.notes.md` 是 `docs/releases/v<version>.md`，首行为 `<!-- lithe-update-notes version=<version> -->`。更新对话框在用户决定下载前显示它；它不签名，安装哪个文件只由签名的更新源决定。
-- 私钥是 Actions secret `VIVA_UPDATE_KEY`（`viva update-keygen` 生成，base64），只交给各自渠道的签名步骤；打包作业只拿到公钥 `vars.LITHE_UPDATE_PUBLIC_KEYS`。没有私钥时跳过更新源发布，Release 照常完成。同一时间只有一次运行写正式版更新源。
+- 私钥是 Actions secret `VIVA_UPDATE_KEY`（`viva update-keygen` 生成，base64），只交给各自渠道的签名步骤，步骤内也只传给 `viva feed` 和 `mirror-update-feed`；打包作业只拿到公钥 `vars.LITHE_UPDATE_PUBLIC_KEYS`。没有私钥时跳过更新源发布，Release 照常完成。同一时间只有一次运行写正式版更新源。
 - `LITHE_UPDATE_PUBLIC_KEYS` 里还要有一把备用公钥，对应的私钥离线保存，不进 GitHub。客户端接受任何一把内置公钥签的更新源。私钥丢失时，换用备用私钥签名。私钥泄露时，从变量里删掉对应的公钥，并尽快发布一个用剩下那把钥签名的版本；只加新公钥不会撤销旧钥。完整步骤见 [Agent 笔记第 7 节](../.agents/notes/implemented/feature/2026-11-15-desktop-update-channels-and-dialog.md)。
 
 ### 手动重建 AutoBuild

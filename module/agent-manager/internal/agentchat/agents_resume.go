@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -630,7 +630,7 @@ func readResumeHistory(ctx context.Context, kernel *agents.Client, service Backe
 	}
 	sessions, err := kernel.List(ctx, agents.ListQuery{Agents: []string{agent.Key()}, SessionID: resume, Limit: 1, Titles: true})
 	if err == nil && len(sessions) == 0 {
-		err = &core.Error{Details: "agents.unknownSession"}
+		err = &coreapi.Error{Details: "agents.unknownSession"}
 	}
 	if err != nil {
 		result.err = err

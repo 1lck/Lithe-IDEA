@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -26,6 +27,12 @@ DRAFT = dict(id=3, tag_name='official-plugins-3', draft=True, prerelease=True)
 
 def asset(name, digit):
     return dict(name=name, digest='sha256:' + digit * 64)
+
+
+def run(number, names, expired=False, event='push', head_repository=None):
+    return dict(id=number, head_sha=f'sha{number}', event=event, repository={'id': 1},
+                head_repository=head_repository or {'id': 1},
+                artifacts=[dict(name='unsigned-' + n, expired=expired) for n in names])
 
 
 @contextlib.contextmanager
@@ -56,8 +63,7 @@ class GitHub:
         if args[0] == 'api' and '/workflows/' in args[1]:
             return json.dumps({'workflow_runs': self.runs})
         if args[0] == 'api':
-            run = next(r for r in self.runs if f"/runs/{r['id']}/" in args[1])
-            return json.dumps({'artifacts': [{'expired': run['expired']}]})
+            return json.dumps(next(r for r in self.runs if f"/runs/{r['id']}/" in args[1]))
         self.calls.append(args)
         return ''
 
@@ -97,33 +103,37 @@ class OfficialPackages(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Duplicate release asset'):
                 p.volumes(p.pages('releases'))
 
-    def test_plan_builds_unpublished_packages_or_reuses_signed_ones(self):
-        def planned(published, event='push', runs=(), changed=False):
+    def test_plan_builds_only_what_no_trusted_run_built(self):
+        def planned(published=(), runs=(), changed=()):
+            def git(command, **_):
+                self.assertEqual(command[:3] + command[4:6], ['git', 'diff', '--quiet', 'HEAD', '--'])
+                return subprocess.CompletedProcess(command, int((command[3], command[6]) in changed))
+
             out = Path('output.txt')
             out.write_text('')
-            with GitHub([VOLUME, DRAFT], {1: published, 3: [asset(BETA_ZIP, '2')]}, runs=runs), \
-                    patch.object(p.subprocess, 'run') as git, \
-                    patch.dict(os.environ, GITHUB_OUTPUT=str(out), GITHUB_EVENT_NAME=event):
-                git.return_value.returncode = int(changed)
+            with GitHub([VOLUME, DRAFT], {1: list(published), 3: [asset(BETA_ZIP, '2')]}, runs=runs), \
+                    patch.object(p.subprocess, 'run', git), patch.dict(os.environ, GITHUB_OUTPUT=str(out)):
                 p.plan()
-            values = dict(line.split('=', 1) for line in out.read_text().splitlines())
-            return json.loads(values['matrix']), list(json.loads(values['plan'])), values['run'], git
+            values = {k: json.loads(v) for k, v in (line.split('=', 1) for line in out.read_text().splitlines())}
+            return [m['name'] for m in values['matrix']], list(values['plan']), values['reuse']
 
-        beta = dict(name=BETA_ZIP, module='beta', target='darwin-arm64', runner='macos-15', arch='arm64')
-        alpha = [asset(ALPHA_ZIP, '1')]
-        # The newest run kept nothing, for example because it had nothing to build.
-        runs = [dict(id=9, head_sha='new', expired=True), dict(id=8, head_sha='old', expired=False)]
+        both = [ALPHA_ZIP, BETA_ZIP]
         with checkout([ALPHA, BETA]):
-            self.assertEqual(planned(alpha, runs=runs)[:3], ([beta], [BETA_ZIP], ''))
-            matrix, names, run, git = planned(alpha, 'workflow_dispatch', runs)
-            self.assertEqual((matrix, names, run), ([], [BETA_ZIP], '8'))
-            command = git.call_args.args[0]
-            self.assertEqual(command[:5], ['git', 'diff', '--quiet', 'old', 'HEAD'])
-            self.assertIn('module/beta', command)
-            self.assertIn(str(p.CATALOG), command)
-            self.assertEqual(planned(alpha, 'workflow_dispatch', runs, changed=True)[:3], ([beta], [BETA_ZIP], ''))
-            self.assertEqual(planned(alpha, 'workflow_dispatch', runs[:1])[:3], ([beta], [BETA_ZIP], ''))
-            self.assertEqual(planned([*alpha, asset(BETA_ZIP, '2')], 'workflow_dispatch', runs)[:3], ([], [], ''))
+            self.assertEqual(planned(), (both, both, {}))
+            self.assertEqual(planned([asset(ALPHA_ZIP, '1')]), ([BETA_ZIP], [BETA_ZIP], {}))
+            self.assertEqual(planned([asset(ALPHA_ZIP, '1'), asset(BETA_ZIP, '2')], [run(9, both)]), ([], [], {}))
+            # A run that lost one build still provides the others. The newest one wins.
+            self.assertEqual(planned(runs=[run(9, [ALPHA_ZIP]), run(8, [ALPHA_ZIP])]), ([BETA_ZIP], both, {ALPHA_ZIP: 9}))
+            self.assertEqual(planned(runs=[run(9, [ALPHA_ZIP]), run(8, both)]), ([], both, {ALPHA_ZIP: 9, BETA_ZIP: 8}))
+            self.assertEqual(planned(runs=[run(9, both)], changed={('sha9', 'module/beta')}), ([BETA_ZIP], both, {ALPHA_ZIP: 9}))
+            for untrusted in (run(9, both, expired=True), run(9, both, event='pull_request'),
+                              run(9, both, head_repository={'id': 2})):
+                self.assertEqual(planned(runs=[untrusted]), (both, both, {}))
+
+    def test_fetch(self):
+        with patch.object(p, 'gh') as gh:
+            p.fetch({ALPHA_ZIP: 9})
+            gh.assert_called_once_with('run', 'download', '9', '-n', 'unsigned-' + ALPHA_ZIP, '-D', 'unsigned')
 
     def test_lock_needs_every_package_published(self):
         def locked(assets, previous=None):

@@ -1,7 +1,7 @@
 // Package agents is the desktop side of API-45 (Agent, matrix id agent-native-sessions). Core
-// runs every agent CLI, relays its lines to the plugin backend that translates them, and keeps
-// the local session records; this package names Core's agents.* and agentSessions.* commands,
-// decodes their bounded transcript updates and works out the
+// runs every agent CLI and relays its lines to the plugin backend that translates them; package
+// records keeps what the CLIs recorded. This package names the agents.*, agentSessions.* and
+// agentUsage.* commands of both, decodes their bounded transcript updates and works out the
 // permissions each plugin is granted.
 //
 // Nothing here draws, logs conversation text or knows any particular agent: CLI names, protocols
@@ -12,10 +12,12 @@ package agents
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 )
 
-// Executor is the one Core call the client needs; *core.Client implements it.
+// Executor runs commands. *core.Client does in Core, and *records.Records answers those about records
+// and usage itself.
 type Executor interface {
 	Execute(ctx context.Context, command string, payload, result any) error
 }
@@ -25,10 +27,18 @@ type Executor interface {
 var ErrNotActivating = errors.New("the plugin's backend is stopped and does not activate on this agent")
 
 // Client sends the agents commands over a Core client.
-type Client struct{ core Executor }
+type Client struct {
+	core Executor
+	// RateLimits takes over the rate limits a running agent reported. Set it before any call.
+	RateLimits func(plugin, agent string, windows []RateWindow, plan string)
+
+	reporting sync.Mutex
+	// reported are the sessions that reported some since their projection was last read.
+	reported map[string]bool
+}
 
 // NewClient is the agents client of one Core client.
-func NewClient(core Executor) *Client { return &Client{core: core} }
+func NewClient(core Executor) *Client { return &Client{core: core, reported: map[string]bool{}} }
 
 // MaxWait is the longest wait Core accepts for agents.waitEvents.
 const MaxWait = 30 * time.Second
@@ -341,7 +351,7 @@ func (c *Client) Read(ctx context.Context, agent, path string, span ByteRange) (
 	return out, err
 }
 
-// Page reads the window before or after cursor. Core aligns lines, grows long-line
+// Page reads the window before or after cursor. It aligns lines, grows long-line
 // reads and bounds the plugin's answer; the window never interprets source bytes.
 func (c *Client) Page(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool) (RecordPage, error) {
 	return c.readPage(ctx, agent, path, size, generation, cursor, before, nil)
@@ -373,7 +383,7 @@ func (c *Client) Stats(ctx context.Context, query StatsQuery) (Stats, error) {
 // the installed one the host found, and lists in updates the agents that are behind and may run.
 // check says whether Core asks plugins: CheckCached asks none, CheckIfStale asks the agents whose
 // last answer is missing or old, and CheckNow asks every one and is accepted only from a request
-// of a user action (a context carrying core.WithOrigin). Core refuses the whole request when one
+// of a user action (a context carrying coreapi.WithOrigin). Core refuses the whole request when one
 // query is malformed (agents.invalidVersionQuery) or names an agent no plugin declares
 // (agents.unknownAgent); a check that fails is the agent's CheckFailed, not an error.
 func (c *Client) CLIVersions(ctx context.Context, check string, queries []CLIVersionQuery) (CLIVersions, error) {

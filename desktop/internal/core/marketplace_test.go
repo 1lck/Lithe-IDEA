@@ -101,7 +101,7 @@ func TestMarketplaceIndexFixture(t *testing.T) {
 	client := NewClient()
 	for _, item := range fixture.Cases {
 		t.Run(item.Name, func(t *testing.T) {
-			result, err := client.ValidateMarketplaceIndex(testContext(t), index, nil, item.SourceKind, item.Platform, item.HostCapabilities)
+			result, err := client.ValidateMarketplaceIndex(testContext(t), MarketplaceFiles{Index: index}, item.SourceKind, item.Platform, item.HostCapabilities)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -172,7 +172,7 @@ func TestMarketplaceUnreviewedFixture(t *testing.T) {
 	client := NewClient()
 	validate := func(t *testing.T, unreviewed json.RawMessage) MarketplaceIndex {
 		t.Helper()
-		result, err := client.ValidateMarketplaceIndex(testContext(t), index, unreviewed, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
+		result, err := client.ValidateMarketplaceIndex(testContext(t), MarketplaceFiles{Index: index, Unreviewed: unreviewed}, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +234,7 @@ func TestMarketplaceValidatesCommunityStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := NewClient().ValidateMarketplaceIndex(testContext(t), index, nil, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
+	result, err := NewClient().ValidateMarketplaceIndex(testContext(t), MarketplaceFiles{Index: index}, MarketplaceThirdParty, "darwin-arm64", map[string][]int{})
 	if err != nil {
 		t.Fatal(err)
 	}

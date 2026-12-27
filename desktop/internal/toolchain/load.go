@@ -15,24 +15,15 @@ import (
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 )
 
 // loadSequence makes every operation ID unique across concurrent loads and
 // run-time resolutions. Core keeps a process-wide cancellation registry.
 var loadSequence atomic.Uint64
 
-// UnavailableError reports that Core refused to select an installation. Code is
-// a stable Core reason; callers localize it rather than parsing the text.
-type UnavailableError struct {
-	// Terminal preserves Core's refusal of a fixed or pinned installation.
-	Terminal bool
-	Tool     string
-	Code     string
-}
-
-func (e *UnavailableError) Error() string {
-	return fmt.Sprintf("toolchain %s is unavailable: %s", e.Tool, e.Code)
-}
+// UnavailableError reports that Core refused to select an installation.
+type UnavailableError = coreapi.ToolUnavailableError
 
 // RegistryInput is the request shape every registry input expects. Core treats it
 // as inert data and revalidates the complete manifests.

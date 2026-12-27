@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/ui"
 )
@@ -14,7 +13,7 @@ import (
 // section the tool window shows under the chat once the agent's work has come to rest. A tool's
 // diff may carry only the snippet it replaced (an Edit), so the edits of one file cannot be
 // folded into a net change of the file: each completed edit is listed under its file, in the
-// order the agent made them, with the lines Core compared for it.
+// order the agent made them, with the lines compared for it.
 type agentSidebarDiffState struct {
 	list ui.ListState
 	// transcript, revision, entries and session are what the files were last gathered from;
@@ -48,7 +47,7 @@ type agentSidebarDiffEdit struct {
 	hunks       []agentSidebarHunk
 }
 
-// A hunk points into the existing Core result, so expanding a file does not copy its lines.
+// A hunk points into the existing comparison, so expanding a file does not copy its lines.
 // row counts the hunk headers as well as the code rows before it, relative to the edit's body.
 type agentSidebarHunk struct {
 	start, end, row int
@@ -143,7 +142,7 @@ func (s *agentSidebarDiffState) updateFiles(p *Project, conversation *Conversati
 
 // layoutRows numbers the rows: each file's header, then for an open file each edit's header
 // when it has several, and its hunks, or one row saying the comparison is loading or has no
-// lines. It has Core compare the edits of the open files, whose rows depend on the result.
+// lines. It queues the comparison of the open files' edits, whose rows depend on the result.
 func (a *Chat) layoutAgentSidebarDiff(p *Project, conversation *Conversation, s *agentSidebarDiffState) {
 	if !s.dirty {
 		return
@@ -179,9 +178,9 @@ func (a *Chat) layoutAgentSidebarDiff(p *Project, conversation *Conversation, s 
 	}
 }
 
-// Core supplies the changed lines and the line numbers. Limit only the displayed context,
+// The comparison supplies the changed lines and the line numbers. Limit only the displayed context,
 // as in the tool-card preview, and separate disjoint visible ranges into hunks.
-func agentSidebarHunks(lines []core.GitDiffLine) (hunks []agentSidebarHunk) {
+func agentSidebarHunks(lines []DiffLine) (hunks []agentSidebarHunk) {
 	for i, line := range lines {
 		if line.LineType != "added" && line.LineType != "removed" {
 			continue

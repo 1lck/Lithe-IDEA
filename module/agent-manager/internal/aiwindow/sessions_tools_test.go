@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -308,51 +309,104 @@ func (f *fakeSource) Subagents(_ context.Context, agent, sessionID string) (agen
 		{ThreadID: "r1", Kind: "reviewer", Title: "Check the diff of the index rebuild", StartedAtMs: first.Call.StartedAtMs,
 			Usage: &agents.Summary{Calls: 2, Tokens: agents.Tokens{Input: 1500, Output: 200}}, Calls: []agents.CallRow{first}},
 		{ThreadID: "t2", StartedAtMs: session.StartedAtMs + 600_000},
+		{ThreadID: "r3", ParentThreadID: "r1", Kind: "explorer", Title: "List the callers of the index", StartedAtMs: session.StartedAtMs + 700_000},
+		{ThreadID: "r4", Title: "Measure the search before and after", StartedAtMs: session.StartedAtMs + 800_000},
 	}}, nil
 }
 
-// Opening the panel of a session with subagents reads them, and a row opens the subagent's
-// conversation at its first call; a session without subagents asks for none.
-func TestSessionsPanelListsTheSubagents(t *testing.T) {
+// Subagents are read once their session unfolds; one with calls opens its conversation at the
+// first. Folding drops them, a refresh reads the unfolded ones again, and a failed read keeps what
+// was shown.
+func TestSessionsUnfoldTheSubagents(t *testing.T) {
 	source := newFakeSource()
 	source.withSubagents = true
 	m, log := startedModel(t, source, PageSessions)
-	m.toggleDetail(sessionOf(t, "a-2"))
+	session, ref := sessionOf(t, "a-1"), sessionRef{alphaKey, "a-1"}
+	m.toggleDetail(session)
 	settle(t, m)
 	if len(source.subagentQueries) != 0 {
-		t.Fatalf("a session without subagents asked %v", source.subagentQueries)
+		t.Fatalf("the details of a session asked for its subagents: %v", source.subagentQueries)
 	}
 
-	m.toggleDetail(sessionOf(t, "a-1"))
+	m.toggleSubagents(session)
 	settle(t, m)
-	sub := m.sessions.subagents
-	if !reflect.DeepEqual(source.subagentQueries, []string{alphaKey + "\x00a-1"}) || sub.ref != (sessionRef{alphaKey, "a-1"}) ||
-		len(sub.list.Subagents) != 2 || sub.list.Subagents[0].Kind != "reviewer" {
-		t.Fatalf("queries %q, subagents %+v", source.subagentQueries, sub)
+	var order []string
+	for _, row := range m.sessions.subagents[ref].rows {
+		order = append(order, strings.Repeat("-", row.Level)+row.ThreadID)
 	}
-	m.viewSubagent(sub.list.Subagents[0])
+	if want := []string{"r1", "-r3", "t2", "r4"}; !reflect.DeepEqual(order, want) || !reflect.DeepEqual(source.subagentQueries, []string{alphaKey + "\x00a-1"}) {
+		t.Fatalf("queries %q, subagents %q, want %q", source.subagentQueries, order, want)
+	}
+	rows := m.sessions.subagents[ref].rows
+	m.viewSubagent(rows[0].Subagent)
 	if len(log.views) != 1 || log.views[0].Hit == nil || log.views[0].Hit.Path != testHome+"/.records/alpha/a-1/subagent-r1.jsonl" ||
 		log.views[0].Hit.Range != (agents.ByteRange{Start: 300, End: 900}) || log.views[0].Hit.Generation != 41 {
 		t.Fatalf("views = %+v", log.views)
 	}
 	wantActions(t, log, "aiWindow.sessions.viewSubagent")
 	// A subagent without calls has nowhere to open.
-	m.viewSubagent(sub.list.Subagents[1])
+	m.viewSubagent(rows[1].Subagent)
 	if len(log.views) != 1 {
 		t.Fatalf("a subagent without calls opened %+v", log.views)
 	}
 
-	// Closing the panel drops them; a failed read is logged by its code.
-	m.toggleDetail(sessionOf(t, "a-1"))
-	if len(m.sessions.subagents.list.Subagents) != 0 {
-		t.Fatal("closing the panel kept the subagents")
+	m.reloadSessions()
+	settle(t, m)
+	if len(source.subagentQueries) != 2 {
+		t.Fatalf("a refresh asked %q", source.subagentQueries)
 	}
 	source.mu.Lock()
 	source.fail["Subagents"] = refusal("agentSessions.unknownSession")
 	source.mu.Unlock()
-	m.toggleDetail(sessionOf(t, "a-1"))
+	m.loadSubagents(ref)
 	settle(t, m)
-	if m.sessions.subagents.err != "agentSessions.unknownSession" || len(log.failures) != 1 {
-		t.Fatalf("failed read = %+v, failures %v", m.sessions.subagents, log.failures)
+	if sub := m.sessions.subagents[ref]; sub.err != "agentSessions.unknownSession" || len(sub.rows) != 4 || len(log.failures) != 1 {
+		t.Fatalf("failed read = %+v, failures %v", sub, log.failures)
+	}
+
+	m.toggleSubagents(session)
+	if m.sessions.subagents[ref] != nil {
+		t.Fatal("folding kept the subagents")
+	}
+}
+
+// The chevron of a session unfolds its subagents without opening its details and moves no title:
+// sessions start at one place, and so do the titles of the subagents of a level, whatever kind
+// they have.
+func TestSessionsSubagentsAlignByLevel(t *testing.T) {
+	w, driver, _ := paintedWindow(t, PageSessions)
+	source := w.model.opts.Source.(*fakeSource)
+	source.mu.Lock()
+	source.withSubagents = true
+	source.mu.Unlock()
+	// at is where a row's title starts; its folder's row shows the latest title too, further right.
+	at := func(value string) float32 {
+		t.Helper()
+		var found []float32
+		for _, text := range driver.Snapshot().Texts {
+			if text.Value == value {
+				found = append(found, text.Bounds.X)
+			}
+		}
+		if len(found) == 0 {
+			t.Fatalf("%q is not painted", value)
+		}
+		return slices.Min(found)
+	}
+	session, plain := at("Speed up the search index"), at("Fix the flaky watcher test")
+	if session != plain {
+		t.Fatalf("a session with subagents starts at %v, one without at %v", session, plain)
+	}
+	clickLabeled(t, driver, i18n.Shared(i18n.English, "desktop.agents.history.subagentsShow"))
+	settle(t, w.model)
+	paint(t, driver)
+	if w.model.sessions.detail != nil {
+		t.Fatal("unfolding the subagents opened the session's details")
+	}
+	first, last := at("Check the diff of the index rebuild"), at("Measure the search before and after")
+	untitled := at(i18n.Shared(i18n.English, "desktop.aiWindow.sessions.subagentUntitled"))
+	nested := at("List the callers of the index")
+	if first != last || first != untitled || first <= session || nested <= first {
+		t.Fatalf("session at %v, its subagents at %v, %v and %v, a nested one at %v", session, first, untitled, last, nested)
 	}
 }

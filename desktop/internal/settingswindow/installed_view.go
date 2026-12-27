@@ -979,6 +979,9 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	none := i18n.Shared(language, "desktop.newProject.none")
 	ui.Column().FillWidth().Gap(9).Children(func() {
 		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
+		if len(fact.Dependencies) > 0 {
+			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyPills(language, fact.Dependencies) })
+		}
 		w.installedField(i18n.Shared(language, "native.provides"), func() {
 			w.installedTags(w.providedKinds(language, fact), none)
 		})
@@ -1026,6 +1029,58 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	})
 	w.configureInSettings(language, fact)
 	w.marketOverview(entry)
+}
+
+// dependencyPills names the plugins one depends on, each in a pill that leads to that plugin: to
+// its details when it is installed, else to its listing, which installs it.
+func (w *window) dependencyPills(language i18n.Language, dependencies []core.PluginDependency) {
+	facts := w.installedFacts()
+	ui.Flow().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+		for index, dependency := range dependencies {
+			ui.KeyInt(index)
+			at := slices.IndexFunc(facts, func(other PluginFacts) bool { return other.ID == dependency.ID })
+			name := dependency.Name
+			if at >= 0 {
+				name = installedName(facts[at])
+			}
+			pill := ui.ButtonBase(name).Shrink(1).MinWidth(0).Height(24).PadLeft(5).PadRight(10).Gap(6).Radius(gfx.RadiusFull).Items(ui.Center).
+				Background(w.pal.card).Border(1, w.pal.border).Hover(ui.Look{}.Background(w.pal.hover).Border(w.pal.accent))
+			pill.Children(func() {
+				if at >= 0 {
+					w.installedPluginIcon(facts[at], 14)
+				} else {
+					entry, _ := w.marketEntry(dependency.ID)
+					w.pluginIcon(entry.Icon, dependency.ID, name, 14, nil)
+				}
+				ui.Text(name).FontSize(12).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+				if at < 0 {
+					ui.Text(i18n.Shared(language, "desktop.marketplace.install")).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.accent).Shrink(0)
+				}
+			})
+			if !pill.Clicked() {
+				continue
+			}
+			// The page showing the pill still draws what it started with.
+			ui.After(func() {
+				if at < 0 {
+					w.showDependencyListing(dependency.ID)
+					return
+				}
+				w.showInstalled(dependency.ID)
+				w.installed.tab = installedOverview
+			})
+		}
+	})
+}
+
+// showDependencyListing shows pluginID on the Marketplace: in the official store when this client
+// ships the plugin, else in the community store.
+func (w *window) showDependencyListing(pluginID string) {
+	w.showMarketplacePlugin(pluginID)
+	if _, shipped := w.market.bundledListing(pluginID); shipped {
+		w.market.chooseSource(officialSource)
+		w.market.selected, w.market.linked = pluginID, pluginID
+	}
 }
 
 // configureInSettings lists the settings pages the plugin adds its settings to, each a
@@ -1373,6 +1428,8 @@ func permissionDescription(language i18n.Language, permission string) string {
 		return i18n.Shared(language, "desktop.marketplace.permissionAIGenerate")
 	case "git.staged.read":
 		return i18n.Shared(language, "desktop.marketplace.permissionGitStagedRead")
+	case "git.repositories.read":
+		return i18n.Shared(language, "desktop.marketplace.permissionGitRepositoriesRead")
 	}
 	return ""
 }

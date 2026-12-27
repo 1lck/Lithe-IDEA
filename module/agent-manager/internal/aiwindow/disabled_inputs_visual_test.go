@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -649,7 +648,6 @@ func captureBlockingGlobalProvidersVisual(
 			w := &window{ctrl: NewController(WindowOptions{
 				Source:          source,
 				GlobalProviders: gp,
-				ProbeKernel:     ai.NewClient(core.NewClient()),
 				ProviderKeys:    keyStore,
 				Language:        func() i18n.Language { return tc.language },
 				Dark:            func() bool { return tc.theme == "dark" },

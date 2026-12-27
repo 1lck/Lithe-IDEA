@@ -1,4 +1,4 @@
-package core
+package coreapi
 
 import (
 	"runtime/debug"
@@ -64,8 +64,8 @@ func recoveredStack() (stack []byte) {
 
 func TestLogPanicStackStartsAtThePanickingFrame(t *testing.T) {
 	got := LogPanicStack(recoveredStack())
-	if !strings.HasPrefix(got, "core.panicFixture log_text_test.go:") ||
-		!strings.Contains(got, " < core.recoveredStack log_text_test.go:") {
+	if !strings.HasPrefix(got, "coreapi.panicFixture log_text_test.go:") ||
+		!strings.Contains(got, " < coreapi.recoveredStack log_text_test.go:") {
 		t.Fatalf("LogPanicStack = %q", got)
 	}
 	for _, leaked := range []string{"debug.Stack", "panic ", "/", "+0x", "\t"} {

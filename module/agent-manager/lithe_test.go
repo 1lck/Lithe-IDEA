@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,6 +55,15 @@ type workbench struct {
 	messages chan string
 	tabs     chan pluginservice.PluginViewRequest
 	badges   chan *pluginservice.ViewBadge
+	// repositories are the repositories Lithe finds workspaces in, by the workspace's folder.
+	repositories *sync.Map
+}
+
+func (w workbench) GitRepositories(_ context.Context, root string) ([]pluginservice.GitRepository, error) {
+	if found, ok := w.repositories.Load(root); ok {
+		return []pluginservice.GitRepository{found.(pluginservice.GitRepository)}, nil
+	}
+	return nil, nil
 }
 
 func (w workbench) OpenPluginView(ctx context.Context, _ string, request pluginservice.PluginViewRequest) error {
@@ -102,7 +112,7 @@ func startWithAgent(t *testing.T, agent map[string]any) *running {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { service.DetachWorkspaces()() })
-	window := workbench{choices: make(chan int, 1), messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32)}
+	window := workbench{choices: make(chan int, 1), messages: make(chan string, 8), tabs: make(chan pluginservice.PluginViewRequest, 4), badges: make(chan *pluginservice.ViewBadge, 32), repositories: &sync.Map{}}
 	if err := service.AttachWorkbench(window); err != nil {
 		t.Fatal(err)
 	}

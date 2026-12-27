@@ -11,7 +11,7 @@ import (
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/icons"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
@@ -663,7 +663,7 @@ func (w *window) instructionsTab() {
 	d := &l.draft
 	w.intro(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.intro"))
 	chord, _ := keymap.Parse(ui.Primary, "s")
-	note := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.note", map[string]string{"shortcut": shortcuts.Keycaps(chord)})
+	note := i18n.SharedFormat(w.lang, "desktop.aiWindow.library.instructions.note", map[string]string{"shortcut": keycaps.Of(chord)})
 	w.sectionHead(i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.shared"), note, func() {
 		label := i18n.Shared(w.lang, "desktop.aiWindow.library.instructions.newSet")
 		ui.Part("newSet")

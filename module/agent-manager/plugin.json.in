@@ -11,7 +11,8 @@
     "signatureRequirement": "publisherPackage"
   },
   "permissions": [
-    "backend.launch", "documents.read", "editor.edit", "editor.open", "git.staged.read", "terminal.create", "ui.contribute",
+    "backend.launch", "documents.read", "editor.edit", "editor.open", "git.repositories.read",
+    "git.staged.read", "terminal.create", "ui.contribute",
     "window.messages", "window.openSettings", "window.show", "workspace.metadata",
     "workspace.openFolder", "workspace.requestTrust"
   ],

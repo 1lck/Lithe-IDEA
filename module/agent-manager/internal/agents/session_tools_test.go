@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -76,5 +77,28 @@ func TestSubagentsReadsTheThreads(t *testing.T) {
 	if !got.Truncated || len(got.Subagents) != 1 || got.Subagents[0].Usage == nil || got.Subagents[0].Usage.Calls != 2 ||
 		len(got.Subagents[0].Calls) != 1 || got.Subagents[0].Calls[0].Call.Range.End != 380 || got.Subagents[0].Calls[0].Generation != 7 {
 		t.Fatalf("subagents = %+v", got)
+	}
+}
+
+// Each subagent follows the one that started it, one level deeper. One whose parent is not
+// listed is the session's own, and a cycle loses none.
+func TestNestSubagentsPutsThemUnderTheirParent(t *testing.T) {
+	rows := NestSubagents([]Subagent{
+		{ThreadID: "a"}, {ThreadID: "b"}, {ThreadID: "a1", ParentThreadID: "a"},
+		{ThreadID: "a2", ParentThreadID: "a1"}, {ThreadID: "lost", ParentThreadID: "gone"},
+		{ThreadID: "self", ParentThreadID: "self"},
+		{ThreadID: "x", ParentThreadID: "y"}, {ThreadID: "y", ParentThreadID: "x"},
+	})
+	type placed struct {
+		thread string
+		level  int
+	}
+	var got []placed
+	for _, row := range rows {
+		got = append(got, placed{row.ThreadID, row.Level})
+	}
+	want := []placed{{"a", 0}, {"a1", 1}, {"a2", 2}, {"b", 0}, {"lost", 0}, {"self", 0}, {"x", 0}, {"y", 0}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("rows = %v\nwant %v", got, want)
 	}
 }

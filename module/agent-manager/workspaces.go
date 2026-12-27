@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"sync/atomic"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -31,8 +29,9 @@ type workspace struct {
 	acting   *chatWindow
 	language i18n.Language
 	op       agentchat.Operation
-	git      core.GitStatus
 	editor   editor
+	// repository is what the workspace is checked out from, the zero value for none.
+	repository lithe.GitRepository
 	// The window thread coalesces changes while one batch is on the wire.
 	stripeBadge, sendingBadges bool
 }
@@ -200,35 +199,31 @@ func (management) CLIRecovery(string) (agents.CLIRecovery, bool) { return agents
 
 func (w *workspace) SafeMode() bool { return !w.place.Load().trusted }
 
-func (w *workspace) Repository() string {
-	switch root := w.git.RepositoryRoot; {
-	case root == "":
-		return ""
-	case filepath.IsAbs(root):
-		return root
-	default:
-		return filepath.Join(w.project.Root, root)
+func (w *workspace) Repository() string { return w.repository.Root }
+
+func (w *workspace) Branch() string { return w.repository.Branch }
+
+// readRepository asks Lithe which repository the workspace is in, the zero value for none. It
+// waits for the answer, so it does not run on the windows' thread.
+func (w *workspace) readRepository() (lithe.GitRepository, error) {
+	found, err := w.host().Git().Repositories(w.place.Load().reference)
+	if err != nil || len(found) == 0 {
+		return lithe.GitRepository{}, err
 	}
+	return found[0], nil
 }
 
-func (w *workspace) Branch() string { return w.git.Branch }
-
-// Changes are none: Lithe cannot open the diff of the working tree for a plugin yet, and the
-// conversations then show the changes their agents reported.
-func (w *workspace) Changes() []core.GitChange { return nil }
-
-// readGit reads the repository the workspace is in.
+// readGit shows the repository the workspace is in now.
 func (w *workspace) readGit() {
 	if w.project.Remote || w.SafeMode() {
 		return
 	}
-	root := w.project.Root
 	w.Background(w.project.Context, hostTimeout, func(ctx context.Context) func() {
-		status, err := w.m.client.GitStatus(ctx, root)
+		repository, err := w.readRepository()
 		if err != nil {
 			w.BackgroundFailedIn(ctx, "chat_repository", err)
 			return nil
 		}
-		return func() { w.git = status }
+		return func() { w.repository = repository }
 	})
 }

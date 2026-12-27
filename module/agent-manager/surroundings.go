@@ -3,15 +3,15 @@ package main
 import (
 	"encoding/json"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/appearance"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/themeslot"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat"
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 )
 
 // themedLook is the look of theme, for a window outside the workbench that was told Lithe's.
-func themedLook(theme *appearance.Snapshot) agentchat.Look {
+func themedLook(theme *themeslot.Snapshot) agentchat.Look {
 	look := agentchat.OwnLook(theme.Slot.Dark)
 	p, t := &look.Colors, &look.Theme
 	for id, color := range map[string]*gfx.Color{
@@ -35,7 +35,7 @@ func themedLook(theme *appearance.Snapshot) agentchat.Look {
 // "Process views" in the plugin contract. It belongs to the windows' thread.
 type surroundings struct {
 	// theme is what Lithe draws with, nil until it told, and mono the font of its code editor.
-	theme *appearance.Snapshot
+	theme *themeslot.Snapshot
 	mono  gfx.MonoFace
 	// hidden says that the window is out of sight, such as behind another editor tab.
 	hidden bool
@@ -60,7 +60,7 @@ func (m *module) hear(data []byte, s *surroundings) {
 	var message struct {
 		Type       string
 		Visible    bool
-		Theme      core.ThemeSlot
+		Theme      coreapi.ThemeSlot
 		EditorFont struct{ Family string }
 	}
 	if err := json.Unmarshal(data, &message); err != nil {
@@ -72,7 +72,7 @@ func (m *module) hear(data []byte, s *surroundings) {
 		s.hidden = !message.Visible
 	case "theme":
 		if m.theme.message != string(data) {
-			compiled, err := appearance.Compile(message.Theme)
+			compiled, err := themeslot.Compile(message.Theme)
 			if err != nil {
 				m.failed("window_theme", err)
 				return

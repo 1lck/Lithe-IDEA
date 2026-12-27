@@ -5,7 +5,7 @@ import "context"
 // ResumeCommand is how the user continues a recorded session in the agent's own terminal
 // interface: Executable with Arguments in Cwd, and CommandLine, the same quoted for Shell, to
 // copy. CommandLine is empty when a part cannot be quoted safely; Cwd is empty when the record
-// names no directory. Core starts nothing.
+// names no directory. Lithe starts nothing.
 type ResumeCommand struct {
 	PluginID    string   `json:"pluginID"`
 	AgentID     string   `json:"agentID"`
@@ -17,8 +17,8 @@ type ResumeCommand struct {
 	CommandLine string   `json:"commandLine,omitempty"`
 }
 
-// ResumeCommand asks Core how to continue the session of agent in a terminal with the CLI the
-// host resolved at toolPath, quoted for the host platform's shell. Core refuses an agent whose
+// ResumeCommand asks Lithe how to continue the session of agent in a terminal with the CLI the
+// host resolved at toolPath, quoted for the host platform's shell. Lithe refuses an agent whose
 // plugin declares no resume arguments, or that the user did not allow to run.
 func (c *Client) ResumeCommand(ctx context.Context, agent, sessionID, toolPath string) (ResumeCommand, error) {
 	var out ResumeCommand
@@ -27,7 +27,7 @@ func (c *Client) ResumeCommand(ctx context.Context, agent, sessionID, toolPath s
 	return out, err
 }
 
-// ExportLabels are the words an exported session shows, in the interface language: Core writes
+// ExportLabels are the words an exported session shows, in the interface language: Lithe writes
 // only Markdown syntax and the session's own text. Each is required, 1–256 bytes.
 type ExportLabels struct {
 	Untitled       string `json:"untitled"`
@@ -46,7 +46,7 @@ type ExportLabels struct {
 }
 
 // ExportQuery is agentSessions.export's payload. MaxBytes bounds the text, 4 KiB to 4 MiB, 0 for
-// Core's 1 MiB; Keep is "start" or "end", the side whole messages are kept from, empty for the
+// Lithe's 1 MiB; Keep is "start" or "end", the side whole messages are kept from, empty for the
 // start; UTCOffsetSeconds sets the times.
 type ExportQuery struct {
 	Agent            string       `json:"agent"`
@@ -57,7 +57,7 @@ type ExportQuery struct {
 	UTCOffsetSeconds int          `json:"utcOffsetSeconds"`
 }
 
-// Exported is a session as Markdown. Changed says the file changed while Core read it, with no
+// Exported is a session as Markdown. Changed says the file changed while Lithe read it, with no
 // Markdown; Messages counts the messages kept, and Truncated says some were left out.
 type Exported struct {
 	Changed   bool   `json:"changed"`
@@ -102,4 +102,50 @@ func (c *Client) Subagents(ctx context.Context, agent, sessionID string) (Subage
 	var out Subagents
 	err := c.core.Execute(ctx, "agentSessions.subagents", map[string]any{"agent": agent, "sessionID": sessionID}, &out)
 	return out, err
+}
+
+// NestedSubagent is a subagent and how many subagents it runs under.
+type NestedSubagent struct {
+	Subagent
+	Level int
+}
+
+// NestSubagents puts each subagent after the one that started it, with its level. Core lists
+// them by their start; one whose parent is not listed counts as the session's own.
+func NestSubagents(list []Subagent) []NestedSubagent {
+	children := make(map[string][]int, len(list))
+	known := make(map[string]bool, len(list))
+	for _, subagent := range list {
+		known[subagent.ThreadID] = true
+	}
+	for i, subagent := range list {
+		parent := subagent.ParentThreadID
+		if parent == subagent.ThreadID || !known[parent] {
+			parent = ""
+		}
+		children[parent] = append(children[parent], i)
+	}
+	rows := make([]NestedSubagent, 0, len(list))
+	placed := make([]bool, len(list))
+	var place func(parent string, level int)
+	place = func(parent string, level int) {
+		for _, i := range children[parent] {
+			if placed[i] {
+				continue
+			}
+			placed[i] = true
+			rows = append(rows, NestedSubagent{Subagent: list[i], Level: level})
+			if list[i].ThreadID != "" {
+				place(list[i].ThreadID, level+1)
+			}
+		}
+	}
+	place("", 0)
+	// Subagents that name each other as parents hang under none.
+	for i := range list {
+		if !placed[i] {
+			rows = append(rows, NestedSubagent{Subagent: list[i]})
+		}
+	}
+	return rows
 }

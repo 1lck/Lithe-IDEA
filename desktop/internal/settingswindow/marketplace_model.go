@@ -443,6 +443,9 @@ func (m *marketplaceState) chooseSource(source int) {
 // Lithe website lists.
 const linkedSource = 0
 
+// officialSource is the store of the plugins Lithe maintains, those this client ships among them.
+const officialSource = 1
+
 // showLinked selects the plugin id of the community store, switching to that store when another
 // is shown. The list scrolls to it once its index is shown, even when it was already selected.
 func (m *marketplaceState) showLinked(id string) {

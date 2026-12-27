@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // InstalledPluginManifest is one installed package sent to plugins.installed.contributions:
@@ -63,6 +64,35 @@ type PluginContributions struct {
 	TerminalProviders  []ContributedTerminalProvider `json:"terminalProviders"`
 	// PluginExtensions is the declared section, which SelectInstalledPluginVersions reads.
 	PluginExtensions json.RawMessage `json:"pluginExtensions"`
+}
+
+// PluginDependency names a plugin another one extends, by its ID and the name to show.
+type PluginDependency struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Dependencies are the plugins this one extends, each once in the order it names them, whether or
+// not they are installed. Which of them are missing is Core's answer: InstalledPluginSelection.Unmet.
+func (c PluginContributions) Dependencies() ([]PluginDependency, error) {
+	if len(c.PluginExtensions) == 0 {
+		return nil, nil
+	}
+	var section struct {
+		Extensions []struct {
+			Provider PluginDependency `json:"provider"`
+		} `json:"extensions"`
+	}
+	if err := json.Unmarshal(c.PluginExtensions, &section); err != nil {
+		return nil, err
+	}
+	var dependencies []PluginDependency
+	for _, extension := range section.Extensions {
+		if !slices.ContainsFunc(dependencies, func(known PluginDependency) bool { return known.ID == extension.Provider.ID }) {
+			dependencies = append(dependencies, extension.Provider)
+		}
+	}
+	return dependencies, nil
 }
 
 // PluginIdentity comes from the validated manifest, not its installation path.

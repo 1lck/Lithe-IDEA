@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/keycaps"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
@@ -496,15 +497,8 @@ func Normalize(o Overrides) Overrides {
 	return out
 }
 
-// Keycaps is a chord as a menu writes it on this platform: "⌘⇧O" on macOS, "Ctrl+Shift+O"
-// elsewhere.
-func Keycaps(c keymap.Chord) string {
-	caps := c.Keycaps(nil)
-	if runtime.GOOS == "darwin" {
-		return strings.Join(caps, "")
-	}
-	return strings.Join(caps, "+")
-}
+// Keycaps is a chord as a menu writes it on this platform (keycaps.Of).
+func Keycaps(c keymap.Chord) string { return keycaps.Of(c) }
 
 // Text is a chord as the Keymap page, Find Action and the editor hints show it: Keycaps,
 // except that a mouse button is named in the language of messages ("⌥Middle Click" on

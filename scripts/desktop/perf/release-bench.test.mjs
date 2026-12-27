@@ -101,19 +101,29 @@ test('the report names every warning with its source, the updates and what was n
   assert.match(text, /compare\/a{40}\.\.\.b{40}/);
 });
 
-test('a release measures what it ships before publishing and is never stopped by it', () => {
-  const yaml = readFileSync(join(root, '.github/workflows/desktop-release.yml'), 'utf8').replaceAll('\r\n', '\n');
+test('a release starts the measurement of what it ships and never waits for it', () => {
+  const read = name => readFileSync(join(root, '.github/workflows', name), 'utf8').replaceAll('\r\n', '\n');
+  const yaml = read('desktop-release.yml');
   const jobs = Object.fromEntries(yaml.split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/).map(text => [text.trim().split(':')[0], text]));
-  assert.match(jobs.performance, /runs-on: ubuntu-22\.04/);
-  assert.match(jobs.performance, /LITHE_VIVA_REVISION: \$\{\{ needs\.prepare\.outputs\.viva \}\}/);
-  assert.match(jobs.performance, /--head-core "\$HEAD_CORE"/);
-  assert.match(jobs.performance, /release-bench\.mjs/);
-  assert.match(jobs.publish, /needs:[\s\S]*- performance\n/);
-  assert.doesNotMatch(jobs.publish.match(/\n    if: .*/)[0], /performance/);
-  // The report is printed by CI and stays out of the release users see.
-  assert.doesNotMatch(jobs.publish, /report\.md|release-performance/);
-  // publish merges every desktop-* artifact into the verified package set.
-  assert.doesNotMatch(jobs.performance, /name: desktop-/);
+  const start = jobs['start-performance'];
+  assert.match(start, /continue-on-error: true/);
+  assert.match(start, /gh workflow run desktop-release-performance\.yml/);
+  assert.match(start, /VIVA_REVISION: \$\{\{ needs\.prepare\.outputs\.viva \}\}/);
+  assert.match(start, /CORE_REVISION: \$\{\{ needs\.remote-server\.outputs\.revision \}\}/);
+  // No release job runs the comparison, waits for it or reads its result.
+  assert.doesNotMatch(yaml, /release-bench|release-performance\/|- (start-)?performance\n|needs\.(start-)?performance/);
+  for (const [name, text] of Object.entries(jobs)) assert.doesNotMatch(text, /needs: \[[^\]]*performance/, name);
+
+  const measure = read('desktop-release-performance.yml');
+  // Every input the release passes is one the workflow declares and requires, and the other way round.
+  const passed = [...start.matchAll(/-f (\w+)=/g)].map(match => match[1]).sort();
+  const declared = [...measure.matchAll(/\n      (\w+):\n        description:.*\n        required: true/g)].map(match => match[1]).sort();
+  assert.deepEqual(passed, declared);
+  assert.match(measure, /runs-on: ubuntu-22\.04/);
+  assert.match(measure, /ref: \$\{\{ inputs\.source \}\}\n          path: \.artifacts\/perf-head/);
+  assert.match(measure, /LITHE_VIVA_REVISION: \$\{\{ inputs\.viva_revision \}\}/);
+  assert.match(measure, /HEAD_CORE: \$\{\{ inputs\.core_revision \}\}/);
+  assert.match(measure, /--head-core "\$HEAD_CORE"/);
   const priority = readFileSync(join(root, 'scripts/ci/common/release-priority.mjs'), 'utf8');
-  assert.ok(priority.includes(`"${jobs.performance.match(/\n    name: (.*)/)[1]}"`));
+  assert.ok(priority.includes(`"${start.match(/\n    name: (.*)/)[1]}"`));
 });

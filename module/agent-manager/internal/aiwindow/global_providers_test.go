@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
@@ -306,7 +305,6 @@ func newGlobalProvidersWindow(t *testing.T, lang i18n.Language, dark bool, list 
 	w := &window{ctrl: NewController(WindowOptions{
 		Source:          source,
 		GlobalProviders: gp,
-		ProbeKernel:     ai.NewClient(core.NewClient()),
 		ProviderKeys:    keyStore,
 		Language:        func() i18n.Language { return lang },
 		Dark:            func() bool { return dark },

@@ -37,6 +37,7 @@
 | 显示给用户的错误和警告：通知、弹窗、行内错误、状态栏错误 | 按处理结果 ERROR 或 WARN | 与提示出自同一边界、同一 op。提示文案走 i18n，事件消息是目录里的英文事实，两者分开维护。只有界面提示、没有日志的警告和错误不得合入。 |
 | 失败后自动恢复，或重试后成功 | WARN | 记录尝试次数和最终结果；不逐次记录每一次重试。 |
 | 重试耗尽后放弃 | 用户受影响时 ERROR，否则 WARN | 一条终态，带尝试次数和最后一次错误。 |
+| 窗口掉帧 | ERROR | 由帧率计量汇总后限频记录 `perf.frames.skipped`；其他代码不为单次卡顿另记。 |
 | 清理、关闭、终止失败，留下了残留（文件、目录、仍在运行的进程、未释放的远端资源） | WARN | 记录阶段和稳定错误类别。超时后仍未退出的进程可能成为孤儿进程，必须记录。 |
 | 丢弃错误的写法（`_ =`、`_, _ =`、只有 `return`/`continue`/`break` 的 `if err != nil`、只检查不使用的错误） | 按上面各行判断 | 记录事件，或者属于第二节的例外并写豁免标记。 |
 | 上游组件报告的警告和错误（LSP `window/logMessage`、语言服务器 stderr、插件会话事件） | 按上游严重度映射 | 由 Core 映射为目录事实，宿主按 7.8 转发，不另建自由文本通道。 |
@@ -155,7 +156,7 @@ if errors.Is(err, app.ErrCanceled) {
 ## 六、一个操作、一条终态、一个错误处理边界
 
 - 一个操作只有一条终态。不要在开始时记一条、结束时再记一条；需要耗时时在目录里给终态声明 `duration` 字段，宿主传磁盘键 `<name>_ms`，用单调时钟（`time.Since`）计算，不用墙钟差值。
-- 需要同时记录开始与结果并统计耗时的 span 事件，统一使用 `desktop/internal/core/log_span.go` 的 `core.StartLogSpan`（写入 `DEBUG` 级别的 `.started`，通过互斥与单次终态保护以单调时钟 `time.Now()`/`time.Since` 生成 `duration_ms` 并发出 `Finish` / `Fail`；写入器打开前使用 `core.BufferedLogEmitter` 缓冲并在 `Attach` 时按 FIFO 回放）；桌面端不得绕过 `StartLogSpan` 手工拼 begin/finish 两条记录。`TestEveryLoggedEventIsAcceptedByTheKernel`（`desktop/internal/core/log_sites_test.go`）会自动展开目录中的 span 事件，检查每个宿主 span 事件的 `.started`/`.finished`/`.failed` 调用点与错误/耗时字段。登录环境读取使用 `app.shell.environment`，进程执行使用 `run.process.execution`。旧日志中的 `editor.sync.freeze` 只用于网页编辑器与原生文档之间的同步，Viva 原生编辑器不发出这组事件。
+- 需要同时记录开始与结果并统计耗时的 span 事件，统一使用 `desktop/internal/coreapi/log_span.go` 的 `core.StartLogSpan`（不引用 Core 的包用 `coreapi.StartLogSpan`）（写入 `DEBUG` 级别的 `.started`，通过互斥与单次终态保护以单调时钟 `time.Now()`/`time.Since` 生成 `duration_ms` 并发出 `Finish` / `Fail`；写入器打开前使用 `core.BufferedLogEmitter` 缓冲并在 `Attach` 时按 FIFO 回放）；桌面端不得绕过 `StartLogSpan` 手工拼 begin/finish 两条记录。`TestEveryLoggedEventIsAcceptedByTheKernel`（`desktop/internal/core/log_sites_test.go`）会自动展开目录中的 span 事件，检查每个宿主 span 事件的 `.started`/`.finished`/`.failed` 调用点与错误/耗时字段。登录环境读取使用 `app.shell.environment`，进程执行使用 `run.process.execution`。旧日志中的 `editor.sync.freeze` 只用于网页编辑器与原生文档之间的同步，Viva 原生编辑器不发出这组事件。
 - 有实际操作上下文时用同一个 op，持久化层用 `op` 关联跨模块证据。不得把 op 重新声明为普通字段，不得用用户内容作为操作编号。
 - 错误只在处理它的边界记录一次。下层把错误和稳定分类返回；上层决定恢复、降级或告知用户时记录。不得“记录后再返回”。
 - 一次失败引发的后续收尾失败，属于第二节第 4 类，不再单独记录。

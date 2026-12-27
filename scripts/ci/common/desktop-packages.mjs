@@ -14,8 +14,12 @@ export const packageTargets = [
 ];
 
 // Each target runs as its own workflow matrix job so macOS arm64 and amd64 package in parallel.
-export function packageMatrix() {
-  return packageTargets.map((entry) => ({
+// Naming systems keeps only their targets: Windows is a separate job that also waits for its Core.
+export function packageMatrix(...systems) {
+  for (const os of systems) {
+    if (!packageTargets.some((entry) => entry.os === os)) throw new Error(`Unsupported desktop package system ${os}`);
+  }
+  return packageTargets.filter((entry) => systems.length === 0 || systems.includes(entry.os)).map((entry) => ({
     os: entry.os,
     arch: entry.arch,
     arches: entry.arch,
@@ -75,11 +79,11 @@ export async function verifyPackages(version, directory) {
 
 async function main([command, ...args]) {
   switch (command) {
-    case 'matrix': console.log(JSON.stringify({ include: packageMatrix() })); break;
+    case 'matrix': console.log(JSON.stringify({ include: packageMatrix(...args) })); break;
     case 'formats': console.log(packageFormats(...args)); break;
     case 'names': console.log(packageNames(...args).join('\n')); break;
     case 'verify': await verifyPackages(...args); console.log('Verified all 8 desktop packages and 8 checksums.'); break;
-    default: throw new Error('Usage: desktop-packages.mjs matrix | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
+    default: throw new Error('Usage: desktop-packages.mjs matrix [OS...] | formats OS ARCH | names VERSION [OS ARCH] | verify VERSION DIR');
   }
 }
 

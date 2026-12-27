@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
+	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/credentials"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/loginenv"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
-	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/ai"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
 	"github.com/vivaui/viva/remote"
 )
@@ -34,7 +35,7 @@ type module struct {
 	guest        *remote.Guest
 	client       *core.Client
 	kernel       *agents.Client
-	aiClient     ai.Kernel
+	records      *records.Records
 	providerKeys *credentials.ProviderKeyStore
 	settings     preferences
 	streams      generationStreams
@@ -90,13 +91,14 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	}
 	client := core.NewClient()
 	m := &module{
-		backend: backend, guest: guest, client: client, kernel: agents.NewClient(client),
-		aiClient:     ai.NewClient(client),
-		providerKeys: newProviderKeys(state, settings),
-		state:        state, home: home, syncs: make(chan struct{}, 1),
+		backend: backend, guest: guest, client: client, providerKeys: newProviderKeys(state, settings),
+		state: state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
+	m.records = records.New(client, callPlugin, m.failed)
+	m.kernel = agents.NewClient(m.records)
+	m.kernel.RateLimits = m.records.KeepRateLimits
 	m.settings.current.Store(settings)
 	m.plugins.Store(&pluginSet{})
 	return m, nil
@@ -120,7 +122,7 @@ func (m *module) failedWith(operation, code string) {
 }
 
 func failureCode(err error) string {
-	var coreErr *core.Error
+	var coreErr *coreapi.Error
 	var refused *lithe.SdkError
 	switch {
 	case errors.As(err, &coreErr):
@@ -186,6 +188,9 @@ func (m *module) configure(again bool) error {
 	}
 	for _, rejected := range configured.Rejected {
 		m.failedWith("agent_plugin", rejected.Code)
+	}
+	if err := m.records.SetAgents(plugins, configured.Agents); err != nil {
+		return err
 	}
 	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
 	for _, agent := range configured.Agents {

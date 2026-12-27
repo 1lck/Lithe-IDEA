@@ -24,11 +24,20 @@ import (
 // stuck thread reads less, down to zero, for a second after it comes back. While it is stuck
 // nothing paints at all, the readout included.
 //
-// Viva does not say what the display's rate is. A window presents on the display's beat, so
-// the frame after a paint that left a transition running starts one period after it; the
-// meter takes the period from those intervals, and assumes 60 Hz until it has seen enough of
-// them. Viva's own work after a paint (handing the scene to the renderer and presenting it) is
-// not a callback and is not timed.
+// The display's rate is the one the system reports (display_rate.go), whatever it is: 60, 165
+// or 540. The intervals between paints cannot stand for it there. On macOS a window with a free
+// drawable is painted again without waiting for the display, every 5 ms or so on a 60 Hz one,
+// which would read as 165 or 195. Linux does not say the rate, and Viva paces a window by the
+// display's period there; the meter takes the period from the intervals between a paint that left
+// a transition running and the next one. Until the rate is known it is taken as 60 Hz.
+//
+// Viva's own work after a paint, handing the scene to the renderer and presenting it, is not a
+// callback. It shows in the next paint instead: one that a running transition asked for at once
+// and that starts late held back the frames in between, whatever took the time. What the
+// callbacks since account for is not counted twice. Without a transition no frame is waited for,
+// so a pause is not a drop, and neither is the time a hidden window goes unpainted.
+//
+// Every hold-up is logged as well (frame_report.go).
 //
 // Like the rest of the workbench the meter asks for no frame while nothing changes. It asks
 // for one when work it has not shown yet ended, and one when the oldest stretch it shows
@@ -44,21 +53,26 @@ const (
 	// frameRateAssumed is the rate before the meter has measured the display's.
 	frameRateAssumed = 60
 	// framePeriodMin and framePeriodMax bound the intervals taken as the display's period, so
-	// a second paint of the same repaint or a pause between two transitions is not one.
-	framePeriodMin = time.Second / 250
+	// a second paint of the same repaint or a pause between two transitions is not one. The
+	// shortest is beyond any display, so it does not limit the rate.
+	framePeriodMin = time.Millisecond
 	framePeriodMax = time.Second / 24
 	// framePeriods is how many intervals the period is the median of, and framePeriodsNeeded
 	// how many it takes before the measured rate replaces the assumed one.
 	framePeriods       = 16
 	framePeriodsNeeded = 5
+	// frameViva is the shortest time Viva leaves between two frames of a transition where the
+	// display paces them. On a display above 240 Hz a frame is late only against it.
+	frameViva = time.Second / 240
 	// frameHeldCap bounds the stretches kept. They do not overlap and each lasts longer than
-	// one period, so one second holds fewer than this.
-	frameHeldCap = 256
+	// one period, so one second of a 1000 Hz display holds fewer than this.
+	frameHeldCap = 1024
 )
 
 // frameRates are the refresh rates displays run at. A measured rate within 5% of one of them is
-// taken as it, so the jitter of the measurement does not show as 119 and 121.
-var frameRates = [...]int{24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240}
+// taken as the closest, so the jitter of the measurement does not show as 119 and 121; any other
+// is taken as measured.
+var frameRates = [...]int{24, 30, 48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 155, 165, 175, 180, 200, 240, 280, 300, 360, 390, 480, 500, 540}
 
 // frameMeter measures the window thread for the status bar's frame readout. Its zero value is
 // ready; it runs on the window thread only.
@@ -82,6 +96,13 @@ type frameMeter struct {
 	// the first of a redraw. Viva wakes the workbench before every redraw; the further paints
 	// of one redraw, and the passes that deliver an event to a control, come without one.
 	woke bool
+	// unpainted says a wake came that no paint followed yet. Another wake then means the window
+	// is hidden, as Viva skips its paints.
+	unpainted bool
+	// display is the rate the system reports for the window's display, zero while it is not
+	// known. reported says the system does report it, so the rate is not measured.
+	display  int
+	reported bool
 	// periods is a ring of the last intervals between two frames on the display's beat;
 	// counted is how many it holds, next where the next one goes and rate what they measure,
 	// zero until there are framePeriodsNeeded.
@@ -94,6 +115,18 @@ type frameMeter struct {
 	paintStart  time.Time
 	paintLength time.Duration
 	paced       bool
+	// callback is when the running callback started, phase what it is and op the user action it
+	// ran under, which is none when it ran under several, as a wake with many results may.
+	callback time.Time
+	phase    framePhase
+	op       string
+	opMixed  bool
+	// hidden says the window's wakes come without a paint, so what holds it up drops no frame
+	// the user would see.
+	hidden bool
+	// report is what the next log record says and reportedAt when the last one was written.
+	report     frameReport
+	reportedAt time.Time
 	// shown is what the paint being declared shows, and shownHeld the frames it subtracted.
 	shown     int
 	shownHeld int
@@ -104,6 +137,10 @@ type frameStretch struct {
 	start, end time.Time
 	// own says the stretch is a paint the meter asked for, which is not counted.
 	own bool
+	// longest is its longest callback, phase what that was and op the user action it ran under.
+	longest time.Duration
+	phase   framePhase
+	op      string
 }
 
 // frameHeld is a stretch that held back frames: when it ended and how many.
@@ -137,11 +174,21 @@ func (m *frameMeter) begin(event bool) {
 	}
 	if m.depth == 0 {
 		m.woke = !event
+		if !event {
+			if m.unpainted {
+				m.paced, m.hidden = false, true
+			}
+			m.unpainted = true
+		}
 	}
-	m.beginAt(m.clock(), event, false)
+	phase := frameWake
+	if event {
+		phase = frameEvent
+	}
+	m.beginAt(m.clock(), phase, false)
 }
 
-func (m *frameMeter) beginAt(now time.Time, event, own bool) {
+func (m *frameMeter) beginAt(now time.Time, phase framePhase, own bool) {
 	m.depth++
 	if m.depth == 1 {
 		if own || m.open.start.IsZero() || m.open.end.IsZero() || now.Sub(m.open.end) >= frameJoin {
@@ -152,8 +199,9 @@ func (m *frameMeter) beginAt(now time.Time, event, own bool) {
 		} else {
 			m.open.end = time.Time{}
 		}
+		m.callback, m.phase, m.op, m.opMixed = now, phase, "", false
 	}
-	if event {
+	if phase == frameEvent {
 		m.open.own = false
 	}
 }
@@ -163,6 +211,9 @@ func (m *frameMeter) end() {
 	m.depth--
 	if m.depth == 0 {
 		m.open.end = m.clock()
+		if length := m.open.end.Sub(m.callback); length > m.open.longest {
+			m.open.longest, m.open.phase, m.open.op = length, m.phase, m.op
+		}
 	}
 }
 
@@ -173,11 +224,12 @@ func (m *frameMeter) close(now time.Time) {
 		return
 	}
 	m.prune(now)
-	if frames := m.frames(m.open.end.Sub(m.open.start)); frames > 0 {
-		if len(m.held) == frameHeldCap {
-			m.held = slices.Delete(m.held, 0, 1)
+	length := m.open.end.Sub(m.open.start)
+	if frames := m.frames(length); frames > 0 {
+		m.hold(frameHeld{end: m.open.end, frames: frames})
+		if !m.hidden {
+			m.report.add(m.open.end, frames, length, m.open.phase, m.open.op)
 		}
-		m.held = append(m.held, frameHeld{end: m.open.end, frames: frames})
 	}
 	m.open = frameStretch{}
 }
@@ -191,20 +243,61 @@ func (m *frameMeter) beginPaint() {
 	redraw := top && m.woke
 	own := redraw && !m.due.IsZero() && !now.Before(m.due) && !m.event
 	if top {
+		if m.hidden && now.Sub(m.open.end) >= frameJoin {
+			// The work done while the window was hidden is told apart from this paint.
+			m.close(now)
+		}
+		m.hidden = false
 		// A request lasts for the paint that made it: the paint asks again when it still
 		// wants one.
-		m.due, m.event, m.woke = time.Time{}, false, false
+		m.due, m.event, m.woke, m.unpainted = time.Time{}, false, false, false
 	}
 	if redraw {
-		if interval := now.Sub(m.paintStart); m.paced && !m.paintStart.IsZero() &&
+		if interval := now.Sub(m.paintStart); !m.reported && m.paced && !m.paintStart.IsZero() &&
 			interval >= framePeriodMin && interval <= framePeriodMax && 2*m.paintLength < interval {
 			m.notePeriod(interval)
 		}
+		m.noteLate(now)
 		m.paintStart = now
 	}
-	m.beginAt(now, false, own)
+	m.beginAt(now, framePaint, own)
 	m.shownHeld = m.heldFrames(now)
 	m.shown = max(m.frameRate()-m.shownHeld, 0)
+}
+
+// noteLate records the frames that the redraw starting at now came late by, when a transition was
+// waiting for it, less those the callbacks since the last redraw began held back.
+func (m *frameMeter) noteLate(now time.Time) {
+	if !m.paced || m.paintStart.IsZero() {
+		return
+	}
+	period := time.Second / time.Duration(m.frameRate())
+	interval := now.Sub(m.paintStart)
+	// Half a frame allows for the jitter of the timer and the event loop.
+	if interval <= max(period, frameViva)*3/2 {
+		return
+	}
+	late := int((interval+period/2)/period) - 1
+	for _, held := range m.held {
+		if held.end.After(m.paintStart) {
+			late -= held.frames
+		}
+	}
+	if !m.open.own && m.open.end.After(m.paintStart) {
+		late -= m.frames(m.open.end.Sub(m.open.start))
+	}
+	if late > 0 {
+		m.hold(frameHeld{end: now, frames: late})
+		m.report.add(now, late, interval, framePresent, "")
+	}
+}
+
+// hold keeps a stretch that held back frames.
+func (m *frameMeter) hold(held frameHeld) {
+	if len(m.held) == frameHeldCap {
+		m.held = slices.Delete(m.held, 0, 1)
+	}
+	m.held = append(m.held, held)
 }
 
 // endPaint marks the end of a paint, asking canvas for the paint that shows what the readout
@@ -282,8 +375,11 @@ func (m *frameMeter) frames(length time.Duration) int {
 	return int((length*time.Duration(m.frameRate()) - 1) / time.Second)
 }
 
-// frameRate is the display's rate, measured or assumed.
+// frameRate is the display's rate: reported by the system, measured or assumed.
 func (m *frameMeter) frameRate() int {
+	if m.display > 0 {
+		return m.display
+	}
 	if m.rate > 0 {
 		return m.rate
 	}

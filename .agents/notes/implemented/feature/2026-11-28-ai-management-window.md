@@ -45,7 +45,7 @@ magpie 里还有一些是 Core 或插件没有的数据，这一版没做：子�
 - **“其他 Agent”区。** 选中某个 Agent 搜索时，再用同一个词对目录里其他已授权读取会话的 Agent 搜一次（最多 20 条，`otherAgentsShown`），结果单独列在“其他 Agent”标题下，每行是标题、Agent 名、时间和文件夹，点一下带着命中在编辑器里打开会话。选“全部”时所有命中已在主结果里，不再有这一区。没有授权的 Agent 不搜：Core 不会读它们的会话。
 - **文件夹。** 第一次读到列表时只展开最近一个有文件夹的组（没有文件夹的组不算，也不分类“临时目录、根目录、隐藏目录”：这需要 Core 的分类，没有做）；文件夹每次显示 100 个（`foldersPage`），每个文件夹每次读 100 个会话（`folderPage`），超出时底部是“再显示 N 个”（N 为剩余数和 100 的较小者）。文件夹行右端的 ⋯ 在指针或键盘到达该行或菜单打开时出现，菜单只有现成回调能做的两项：复制路径（`Options.Clipboard`）、在文件管理器中显示（`Options.Reveal`）；没有路径的组没有菜单，但保留按钮的位置，各行的时间对齐。
 - **会话行。** 一行的第二行依次是时间、Agent、模型（“前两个 +N”）、消息数、子代理数、记录大小（`RecordedSession.ReadBytes`，十进制单位）和短会话 ID。magpie 的窄窗口阈值按列表容器的宽度判断（Viva 的 `Container`，不是窗口宽度）：列表窄于 701 隐藏令牌列，窄于 601 把令牌、费用和“继续”换到标题下一行。窗口最窄 900 时列表约 628，只会隐藏令牌列；601 以下只在窗口小于最小宽度时才出现，由测试覆盖。
-- **展开详情。** 在原有的时间、文件夹、Agent、消息、子代理、令牌、调用、费用之外，加按模型的表（模型名、“输入 · 输出 · 缓存”、费用，没有价格的显示破折号，数据来自上面那次 `splitBy: "model"` 的统计，不多发请求），文件路径（点击在文件管理器中显示）、记录大小，以及“查看会话”按钮（宿主没提供回调时不显示）。用量是附加信息：读不到时不显示这些行，也不报错。
+- **展开详情。** 在原有的时间、文件夹、Agent、消息、令牌、调用、费用之外，加按模型的表（模型名、“输入 · 输出 · 缓存”、费用，没有价格的显示破折号，数据来自上面那次 `splitBy: "model"` 的统计，不多发请求），文件路径（点击在文件管理器中显示）、记录大小，以及“查看会话”按钮（宿主没提供回调时不显示）。用量是附加信息：读不到时不显示这些行，也不报错。
 - **授权卡片。** 插件声明能读某个 Agent 的会话（`CatalogAgent.ReadsSessions`，经新增的 `Agent.ReadsSessions` 发布给窗口）、用户还没允许（`MayReadSessions` 为假）时，页面顶部出现卡片，写明“只有在设置中允许后才会读取”，列出这些 Agent 的名字，有“打开设置”回调时带按钮。一个 Agent 都读不到时卡片就是整页的回答，不再显示“没有会话”。现有入口只有“打开设置页”，没有从这里直接允许的流程，所以不做“允许”按钮；要做先在工作台提供直接授权的入口。
 
 用户的操作经 `aiWindowRecorded` 记为固定动作：`aiWindow.sessions.view`、`aiWindow.sessions.viewHit`、`aiWindow.sessions.reveal`、`aiWindow.sessions.openSettings`，不带路径、标题或搜索词。
@@ -348,11 +348,16 @@ Core-10（Lithe-core-rust #262）已经给出这三项，桌面端这次接上�
 
 **验证。** `sessions_tools_test.go` 覆盖：终端命令的查询和显示、没有恢复参数时不记日志、意外拒绝只记错误码、不能运行的 Agent 不问 Core；导出的查询（13 个标签都有值、界面语言）、文件内容、`changed` 不覆盖已有文件、取消保存面板时不问 Core、失败只记错误码；`writeTextFile` 要么写完整要么不写，且保留原权限；文件名清理；搜索带 `snippets` 以及 `snippetParts` 的各种区间。`agents` 包的 `session_tools_test.go` 核对两条命令的载荷。截图场景 `sessions-search`（片段）和 `sessions-detail-command`（终端命令和导出按钮），截图在 `docs/assets/ai-window-sessions-tools/`。
 
-### 会话详情：子代理明细（2026-12-05，#2654）
+### 会话列表：子代理折叠在会话下，分叉同级带标签（2026-12-27）
 
-会话行说有子代理（`subagentCount > 0`）时，打开详情会调 Core-10 的 `agentSessions.subagents`，在“子代理”一行的数量下面逐个列出：插件报的类型（徽标）、标题（插件没给时写“未命名子代理”）、开始时间、调用次数和令牌。类型、标题和线程关系都来自插件的扫描结果，宿主不按 Agent 名字解析文件。点击一行打开该子代理第一次调用所在的会话位置，和用量请求页的“定位”走同一个 `showCall`（按调用的文件、字节范围和文件版本打开）；没有可定位的调用时这一行不可点。Core 最多返回 256 个，超出时在列表下注明只列出前 256 个。读取用 `load(…)` 的序号，关闭详情或换一个会话时作废旧的回答；读取失败只记错误码，列表处显示错误。没有子代理的会话不问 Core。
+一段会话派生出来的对话有两种，列表按来源区分：
 
-**验证。** `TestSessionsPanelListsTheSubagents` 覆盖读取、显示（标题、未命名、调用次数）、点击打开第一次调用和关闭面板作废旧读取；`agents` 包的 `TestSubagentsReadsTheThreads` 核对载荷与解码。截图场景 `sessions-detail-subagents`，截图在 `docs/assets/ai-window-sessions-subagents/`。
+- **子代理**属于启动它的会话。会话行说有子代理（`subagentCount > 0`）时，行首缩进里出现箭头，点开才调 Core-10 的 `agentSessions.subagents`，在会话行下逐个列出标题、类型（徽标）、开始时间、调用次数和令牌；再点收起并丢弃。子代理启动的子代理排在它下面，多缩进一层（`agents.NestSubagents` 按 `parentThreadID` 排，最多三层缩进）。同一层的符号和标题左边必须对齐，所以长度不一的类型徽标放在标题后面。点击一行打开该子代理第一次调用所在的位置，和用量请求页的“定位”走同一个 `showCall`；没有可定位的调用时不可点。刷新时重读已展开的；读取失败保留原有的行，并给出重试。Core 最多返回 256 个，超出时注明。原来放在详情面板里的子代理列表已去掉，不再有两份。
+- **分叉**是一段独立的会话，和原会话同级。插件报了 `parentSessionID` 时，标题前显示 `[Fork]`。标签只是 Lithe 的显示，不写进会话标题，搜索、导出和复制都不带它。
+
+类型、标题和线程关系都来自插件的扫描结果，宿主不按 Agent 名字解析文件。Agent 工具窗口的历史列表用同样的规则（`agentchat/agents_history_subagents.go`）。
+
+**验证。** `TestNestSubagentsPutsThemUnderTheirParent`、`TestSessionsUnfoldTheSubagents`、`TestSessionsSubagentsAlignByLevel`、`TestSessionsTagForks`，以及 `agentchat` 的 `agents_history_subagents_test.go`。截图场景 `sessions-subagents-forks` 和 `history-subagents-forks`。
 
 ### 用量按用途筛选和拆分（2026-12-05，#2654）
 

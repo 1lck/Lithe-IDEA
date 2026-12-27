@@ -29,11 +29,15 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
 | `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库 |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
-| `internal/agents/`、`internal/ai/` | 会话、用量、资源库和供应商命令的客户端；提交说明与文本生成 |
-| `library/` | Rust 库：在通道上实现接入协议，其余 Agent 逻辑引用 Core 的 crate |
+| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，其余调用 `library/` |
+| `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记。全部是 Go |
+| `internal/sessions/` | `internal/records/` 用的 SQLite 缓存（纯 Go 的 `modernc.org/sqlite`）、增量读取、全文索引、计价和统计 |
+| `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商。全部是 Go，不经过 Rust 库 |
+| `library/` | Rust 库：在通道上实现接入协议，引用 Core 里还没有改写成 Go 的 Agent 逻辑（见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节） |
 | `protocol/` | Agent 接入协议 |
 
-- `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、Core 桥接等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
+- `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、主题等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
+- 模块自己的代码用 Go 写，可以经 Core 的 C ABI（`desktop/internal/core`）使用 Core 已有的能力，例如按名称搜索文件。Core 只在模块最外层调用；`internal/` 下的包（测试除外）通过接口拿到结果，错误和操作来源用 `coreapi`。
 - Rust 库的产物也叫 `liblithe_core.a`，它包含 Core，桌面端的 cgo 代码不用改就能链接。
 - 窗口都关了、也没有正在使用的对话时，模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
 

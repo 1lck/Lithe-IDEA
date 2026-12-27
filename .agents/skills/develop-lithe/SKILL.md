@@ -52,7 +52,7 @@ description: 在 Lithe 仓库开始实现、重构、修复、评审、调试、
 | 插件 API、内置工具迁移、插件测试/矩阵/i18n/资源边界 | [插件架构与零依赖](references/plugin-architecture.md) 及 `.agents/notes/implemented/architecture/2026-10-31-plugin-capability-and-domain-boundaries.md` |
 | 创建插件或为已有插件新增提供者 | [create-lithe-plugin](../create-lithe-plugin/SKILL.md) |
 | 新增或修改语言服务器插件 | [LSP 插件构建与资源归属](../../notes/implemented/architecture/2026-09-30-lsp-plugin-build-and-distribution.md) |
-| 界面、控件、Viva 写法或视觉交互 | [Viva 界面基线与高频易错点](references/viva-ui.md) |
+| 界面、控件、Viva 写法或视觉交互 | [building-with-viva](../building-with-viva/SKILL.md) 与 [Viva 界面基线与高频易错点](references/viva-ui.md) |
 | 滚动列表、树、表格、日志、长文本或分页列表 | [滚动内容与连续列表](references/scrolling-content.md) |
 | 编辑器模块（`desktop/internal/editor/**`、`editorview/**`）或基线 | [编辑器性能基线](references/editor-performance.md) |
 | 工作台启动、打开项目、项目树、搜索、控制台、Agent 对话或输入 | [工作台性能基线](references/workbench-performance.md) |
@@ -91,17 +91,19 @@ Agent Note、发布、提 Issue、审查、Windows 虚拟机诊断按 `AGENTS.md
 | --- | --- |
 | 成熟上游工具已提供的事实（符号、源码根、模块归属、classpath、编译状态、调试目标等） | 上游工具；Core 只校验、规范化与编排，不存第二份 |
 | 单个工具或运行时专属知识（配置格式解析、版本别名、框架参数、工具专属规则） | 该工具的插件 |
+| 只为一个可整体卸载的自带模块服务的逻辑（如 Agent Manager 的会话、供应商和文本生成） | 该模块（`module/<名称>/`），用 Go 编写，不进 Core |
 | 必须调用 OS 或 UI 框架 API 的操作（文件系统、进程、终端、监听、凭据、持久化、窗口、渲染、焦点、动画） | 平台层的原生适配器或视图 |
 | 其余全部逻辑（解析、校验、规范化、匹配、过滤、排序、分组、去重、默认值/“自动”/优先级、状态机、可用性判断、错误码、限额、树/列表投影、分页与差异计算） | **Core** |
 
 平台层只保留三类逻辑：单平台系统概念（如 macOS 应用菜单、Windows 注册表）、视图自身呈现状态（布局/动画/焦点/悬停/逐帧偏移）、把 Core 错误/诊断码与参数本地化。
 
 - 新功能的可共享逻辑必须先在 Core 实现并补齐契约与 fixture，再接入平台层，不得先写在 Go 平台层“以后迁移”。
+- 自带模块尽可能不用 Rust：Rust 库不能交叉编译，编译慢，编译时内存占用高。新模块用 Go；现有的 Rust 部分在改到它时按[模块设计](../../notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)逐块改写。确需 Rust 时在 PR 写明原因。
 - 修改平台层已有的可共享逻辑时必须把改动部分迁入 Core；紧急修复确无法当次迁移时，在 PR 说明理由并建 `refactor` Issue，不得扩大平台层逻辑。
 
 ### 分层边界与复用成熟上游
 
-- Viva 视图只做呈现和输入转发，不直接管理平台进程或重复共享规则；`desktop/internal/core/` 只做类型化 C ABI 桥接；后台 I/O 不阻塞主线程。
+- Viva 视图只做呈现和输入转发，不直接管理平台进程或重复共享规则；`desktop/internal/core/` 只做类型化 C ABI 桥接，不调用 Rust 的错误、操作来源、日志和主题类型在 `desktop/internal/coreapi/`，不执行 Core 命令的包引用后者；后台 I/O 不阻塞主线程。
 - 语言智能、项目导入、构建建模、依赖解析、编译、格式化、重构、测试发现、运行调试与 LSP/DAP 优先复用完整成熟上游子系统，不重建其项目状态或依赖图。只有上游缺失、实测不满足需求/性能/内存或受许可限制时才可自研，并在 Agent Note 记录证据与迁移路径；始终验证完整端到端用户流程。
 
 ### 插件能力
@@ -185,7 +187,7 @@ rg -n -i 'io\.github\.lithe-idea\.|lithe-idea/lithe-plugin-|PLUGIN_(ARCHIVE|MANI
 
 - 用 `gofmt` 格式化，依赖固定在 `desktop/go.mod`。桌面项目的 Go 命令统一由 `scripts/desktop/desktop-go.sh` 执行。查询工具链本身的 `go version`、`go env` 不需要构建 Core。
 - Viva 固定到 fork [Lithe-IDEA/Lithe-viva](https://github.com/Lithe-IDEA/Lithe-viva) `main` 的 commit（见 `.agents/notes/implemented/process/2026-11-11-viva-fork-maintenance-and-commit-pin.md`）：Viva 缺陷在 fork 修复、向 `vivaui/viva` 提 PR 后再升 `replace`，不在应用层绕过；fork `main` 只用 merge；脚本调用 Viva CLI 不得用 `go run`/`go install ...@<版本>`（会忽略 `replace`）。
-- 一窗一 Page。Viva 0.7 的 `ui.PageConfig.View` 接受无参函数，命名与事件用 `ui.Key`、`ui.Part`、`ui.After` 等包函数。以 `desktop/go.mod` 固定提交的 `docs/skills/building-with-viva/SKILL.md` 和[工作台入口](../../../desktop/internal/workbench/root.go)为准。
+- 一窗一 Page。Viva 0.7 的 `ui.PageConfig.View` 接受无参函数，命名与事件用 `ui.Key`、`ui.Part`、`ui.After` 等包函数。以 [building-with-viva](../building-with-viva/SKILL.md)（同步自 `desktop/go.mod` 固定提交的 Viva `docs/skills/building-with-viva/SKILL.md`）和[工作台入口](../../../desktop/internal/workbench/root.go)为准。
 - 写 UI 前读[Viva 界面基线与常见故障](references/viva-ui.md)。重点复核重名或误挂的键、键盘输入和焦点、异步结果回写、滚动与裁切。定向 UI 测试带 `-tags dev`。
 
 ### Rust

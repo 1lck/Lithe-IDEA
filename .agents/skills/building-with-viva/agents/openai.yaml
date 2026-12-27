@@ -1,0 +1,4 @@
+interface:
+  display_name: "Viva 界面开发"
+  short_description: "按 Viva 声明式页面模型编写、修改和调试 Lithe 桌面端及插件 UI，并用无头测试验证"
+  default_prompt: "使用 $building-with-viva 按 Viva 页面模型完成本次界面改动，并用无头测试验证。"

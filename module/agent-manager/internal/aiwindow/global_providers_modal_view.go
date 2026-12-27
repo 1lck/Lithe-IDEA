@@ -189,7 +189,7 @@ func (w *window) globalProviderBaseURLSection(d *globalProviderDialog) {
 				detectLabel = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.detecting")
 			}
 			ui.Part("detect")
-			if w.textButton(detectLabel, gfx.Icon{}, buttonAction, d.saving || d.detecting || m.opts.ProbeKernel == nil) {
+			if w.textButton(detectLabel, gfx.Icon{}, buttonAction, d.saving || d.detecting) {
 				ui.After(m.detectGlobalProviderProtocols)
 			}
 			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.detectProtocolHelp"))
@@ -204,7 +204,7 @@ func (w *window) globalProviderBaseURLSection(d *globalProviderDialog) {
 			if d.testingModels {
 				testLabel = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.testingModels")
 			}
-			if w.textButton(testLabel, gfx.Icon{}, buttonAction, d.saving || d.testingModels || m.opts.ProbeKernel == nil) {
+			if w.textButton(testLabel, gfx.Icon{}, buttonAction, d.saving || d.testingModels) {
 				ui.After(func() { m.testGlobalProviderModels(true) })
 			}
 		})
@@ -498,7 +498,7 @@ func (w *window) globalProviderIconSection(d *globalProviderDialog) {
 				fetchLabel = i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.fetchingIcon")
 			}
 			ui.Part("fetch")
-			if w.textButton(fetchLabel, gfx.Icon{}, buttonGhost, d.saving || d.fetchingIcon || m.opts.ProbeKernel == nil) {
+			if w.textButton(fetchLabel, gfx.Icon{}, buttonGhost, d.saving || d.fetchingIcon) {
 				ui.After(m.fetchGlobalProviderIcon)
 			}
 			w.infoButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.fetchIconHelp"))
@@ -575,11 +575,11 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 					i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.modelsPlaceholder"),
 				).Grow(1).MinWidth(0).Mono().Disabled(d.saving)
 				ui.Part("fetch")
-				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.fetchModels"), gfx.Icon{}, buttonAction, d.saving || d.fetchingModels || m.opts.ProbeKernel == nil) {
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.fetchModels"), gfx.Icon{}, buttonAction, d.saving || d.fetchingModels) {
 					ui.After(m.fetchGlobalProviderModels)
 				}
 				ui.Part("test")
-				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.testModels"), gfx.Icon{}, buttonAction, d.saving || d.testingModels || m.opts.ProbeKernel == nil) {
+				if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.testModels"), gfx.Icon{}, buttonAction, d.saving || d.testingModels) {
 					ui.After(func() { m.testGlobalProviderModels(false) })
 				}
 			})
@@ -731,11 +731,11 @@ func (w *window) globalProviderModelsSection(d *globalProviderDialog, editing bo
 				})
 			}
 			ui.Part("refetch")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.refetchModels"), gfx.Icon{}, buttonAction, d.saving || d.fetchingModels || m.opts.ProbeKernel == nil) {
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.refetchModels"), gfx.Icon{}, buttonAction, d.saving || d.fetchingModels) {
 				ui.After(m.fetchGlobalProviderModels)
 			}
 			ui.Part("test")
-			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.testModels"), gfx.Icon{}, buttonAction, d.saving || d.testingModels || m.opts.ProbeKernel == nil) {
+			if w.textButton(i18n.Shared(w.lang, "desktop.aiWindow.globalProviders.testModels"), gfx.Icon{}, buttonAction, d.saving || d.testingModels) {
 				ui.After(func() { m.testGlobalProviderModels(true) })
 			}
 			ui.Part("clear")

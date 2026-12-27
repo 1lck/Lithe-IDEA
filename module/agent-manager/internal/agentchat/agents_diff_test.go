@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/i18n"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
@@ -37,7 +36,7 @@ func awaitAgentDiff(h *harness, conversation *Conversation, id string) *agentEnt
 	serial := call.Serial
 	h.await("the change compared", func() bool {
 		d := conversation.diffs[serial]
-		return d != nil && (d.ready || d.failed)
+		return d != nil && (d.ready)
 	})
 	d := conversation.diffs[serial]
 	if !d.ready {
@@ -91,10 +90,9 @@ func TestAgentToolDiffPreviewAndPermissionCardShowComputedDiff(t *testing.T) {
 	}
 }
 
-// A changed file Git lists opens the working tree's change; one it does not opens Core's
-// comparison of the last change the conversation made to it, read only, stepping through the
-// files the conversation changed.
-func TestAgentChangedFileOpensWorkingDiffOrSavedDiffTab(t *testing.T) {
+// A changed file opens the comparison of the last change the conversation made to it, read only,
+// stepping through the files the conversation changed.
+func TestAgentChangedFileOpensItsLastChangeInADiffTab(t *testing.T) {
 	conversation := sampleAgentConversation()
 	h, _ := showAgentConversationWith(t, conversation)
 	p := h.app.project()
@@ -114,18 +112,8 @@ func TestAgentChangedFileOpensWorkingDiffOrSavedDiffTab(t *testing.T) {
 		t.Fatalf("changed files = %v, want cart.go then util.go", files)
 	}
 
-	h.window.workspace.repository = root
-	h.window.workspace.changes = []core.GitChange{{Path: "cart.go", Status: "M", Worktree: true}}
-	if !h.app.openAgentChangedFileDiff(p, conversation, cart, files) {
-		t.Fatal("the file Git lists did not open a Diff tab")
-	}
-	h.settle()
-	if opened := h.window.changes; len(opened) != 1 || opened[0].Path != "cart.go" || len(h.window.diffs) != 0 {
-		t.Fatalf("opened %+v and %d comparisons, want the working tree's change to cart.go", opened, len(h.window.diffs))
-	}
-
 	if !h.app.openAgentChangedFileDiff(p, conversation, util, files) {
-		t.Fatal("the file Git does not list did not open the agent's change")
+		t.Fatal("a changed file did not open the agent's change")
 	}
 	h.await("the agent's changes compared", func() bool { return len(h.window.diffs) == 1 })
 	saved := h.window.diffs[0]

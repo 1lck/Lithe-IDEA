@@ -50,6 +50,41 @@
       ]
     },
     {
+      "id": "desktop.agents.history.forkTag",
+      "description": "Tag before the title of a recorded Agent session that was forked off another one. Keep the brackets and the word Fork.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.subagentsShow",
+      "description": "Command that unfolds a recorded Agent session's subagents under its row.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.subagentsHide",
+      "description": "Command that folds a recorded Agent session's subagents.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.subagentsNone",
+      "description": "Row under a recorded Agent session whose subagents have no record.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
+      "id": "desktop.agents.history.subagentsFailed",
+      "description": "Row under a recorded Agent session whose subagents could not be read; a click tries again.",
+      "platforms": [
+        "desktop"
+      ]
+    },
+    {
       "id": "desktop.agents.history.metaAge",
       "description": "Relative update age in a recorded Agent session metadata row.",
       "platforms": [
@@ -342,6 +377,11 @@
       "desktop.agents.history.messageCountOne": "· 1 message",
       "desktop.agents.history.subagentCount": "{count} subagents",
       "desktop.agents.history.subagentCountOne": "1 subagent",
+      "desktop.agents.history.forkTag": "[Fork]",
+      "desktop.agents.history.subagentsShow": "Show Subagents",
+      "desktop.agents.history.subagentsHide": "Hide Subagents",
+      "desktop.agents.history.subagentsNone": "No subagent records",
+      "desktop.agents.history.subagentsFailed": "Couldn't read the subagents. Click to try again.",
       "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "Read-only preview · Send to continue",
       "desktop.agents.record.warmingBanner": "Starting the CLI…",
@@ -390,6 +430,11 @@
       "desktop.agents.history.messageCountOne": "· 1 条消息",
       "desktop.agents.history.subagentCount": "{count} 个子代理",
       "desktop.agents.history.subagentCountOne": "1 个子代理",
+      "desktop.agents.history.forkTag": "[Fork]",
+      "desktop.agents.history.subagentsShow": "展开子代理",
+      "desktop.agents.history.subagentsHide": "收起子代理",
+      "desktop.agents.history.subagentsNone": "没有子代理记录",
+      "desktop.agents.history.subagentsFailed": "无法读取子代理，点按重试",
       "desktop.agents.history.metaAge": "· {age}",
       "desktop.agents.record.readOnlyPreview": "历史只读预览 · 发送消息即无缝续聊",
       "desktop.agents.record.warmingBanner": "正在后台预热 CLI…",
