@@ -46,6 +46,10 @@ type line struct {
 	Input    *uint64 `json:"input,omitempty"`
 	Output   *uint64 `json:"output,omitempty"`
 	Duration *uint64 `json:"duration,omitempty"`
+	First    *uint64 `json:"first,omitempty"`
+	Error    string  `json:"error,omitempty"`
+	Purpose  string  `json:"purpose,omitempty"`
+	Cancel   bool    `json:"cancel,omitempty"`
 	Text     string  `json:"text,omitempty"`
 	Bad      string  `json:"bad,omitempty"`
 }
@@ -118,7 +122,8 @@ func (p *testParser) Scan(_ context.Context, chunk ScanChunk) (ScanOutput, error
 			state.Prompt = &at
 		case "call":
 			call := CallRecord{Key: line.Key, SessionID: state.Session, ThreadID: line.Thread, Model: line.Model, Provider: line.Provider,
-				Tokens: Tokens{Input: line.Input, Output: line.Output}, DurationMs: line.Duration, Range: at, PromptRange: state.Prompt}
+				Tokens: Tokens{Input: line.Input, Output: line.Output}, DurationMs: line.Duration, FirstTokenMs: line.First,
+				ErrorCategory: line.Error, Purpose: line.Purpose, Cancelled: line.Cancel, Range: at, PromptRange: state.Prompt}
 			if line.At != nil {
 				call.StartedAtMs = *line.At
 			}
