@@ -763,6 +763,14 @@ func installedPluginFacts(ctx context.Context, service *pluginservice.Service, e
 			Path:        row.Entry.Installed.Path,
 			Unmet:       row.Entry.Unmet,
 		}
+		// A manifest that cannot be read is among the failures of the summaries already.
+		if declared, err := row.Entry.Contributions(); err == nil {
+			dependencies, err := declared.Dependencies()
+			if err != nil {
+				failures = append(failures, fmt.Errorf("dependencies of plugin %s: %w", item.ID, err))
+			}
+			item.Dependencies = dependencies
+		}
 		for _, capability := range summary.Capabilities {
 			item.Capabilities = append(item.Capabilities, settingswindow.PluginCapability(capability))
 		}

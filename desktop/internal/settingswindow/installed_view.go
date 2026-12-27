@@ -979,6 +979,9 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	none := i18n.Shared(language, "desktop.newProject.none")
 	ui.Column().FillWidth().Gap(9).Children(func() {
 		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
+		if len(fact.Dependencies) > 0 {
+			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyLinks(language, fact) })
+		}
 		w.installedField(i18n.Shared(language, "native.provides"), func() {
 			w.installedTags(w.providedKinds(language, fact), none)
 		})
@@ -1026,6 +1029,39 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	})
 	w.configureInSettings(language, fact)
 	w.marketOverview(entry)
+}
+
+// dependencyLinks names the plugins fact depends on. The name leads to that plugin: to its details
+// when it is installed, else to its listing, which installs it.
+func (w *window) dependencyLinks(language i18n.Language, fact PluginFacts) {
+	facts := w.installedFacts()
+	for index, dependency := range fact.Dependencies {
+		ui.KeyInt(index)
+		ui.Row().Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+			at := slices.IndexFunc(facts, func(other PluginFacts) bool { return other.ID == dependency.ID })
+			if at >= 0 {
+				if w.installedLink(installedName(facts[at])).Clicked() {
+					w.showInstalled(dependency.ID)
+					w.installed.tab = installedOverview
+				}
+				return
+			}
+			named := w.installedLink(dependency.Name).Clicked()
+			if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Small().Outline().Clicked() || named {
+				w.showDependencyListing(dependency.ID)
+			}
+		})
+	}
+}
+
+// showDependencyListing shows pluginID on the Marketplace: in the official store when this client
+// ships the plugin, else in the community store.
+func (w *window) showDependencyListing(pluginID string) {
+	w.showMarketplacePlugin(pluginID)
+	if _, shipped := w.market.bundledListing(pluginID); shipped {
+		w.market.chooseSource(officialSource)
+		w.market.selected, w.market.linked = pluginID, pluginID
+	}
 }
 
 // configureInSettings lists the settings pages the plugin adds its settings to, each a

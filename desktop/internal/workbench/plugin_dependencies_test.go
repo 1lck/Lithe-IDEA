@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -88,6 +89,16 @@ func TestAPluginWaitsForThePluginItDependsOn(t *testing.T) {
 		states := h.app.pluginState.Load()
 		return states != nil && (*states)[charts].Enabled && unmet() == "" && !suppressed()
 	})
+
+	for _, fact := range *h.app.pluginFacts.Load() {
+		var want []core.PluginDependency
+		if fact.ID == themes {
+			want = []core.PluginDependency{{ID: charts, Name: "Charts"}}
+		}
+		if !slices.Equal(fact.Dependencies, want) {
+			t.Fatalf("%s depends on %v, want %v", fact.ID, fact.Dependencies, want)
+		}
+	}
 
 	h.app.setPluginEnabled(charts, false)
 	stopped(core.PluginDependencyDisabled)
