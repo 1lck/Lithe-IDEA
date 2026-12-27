@@ -161,9 +161,9 @@ func (a *Chat) agentsLauncher(p *Project) {
 				if len(available) > 0 {
 					ui.Part("launcher-available")
 					ui.Column().FillWidth().Gap(7).Children(func() {
-						ui.Row().FillWidth().Items(ui.Center).Justify(ui.Between).PadSides(0, 2, 0, 2).Children(func() {
+						ui.Row().FillWidth().Items(ui.Center).Justify(ui.Between).Gap(6).PadSides(0, 2, 0, 2).Children(func() {
 							ui.Text(fmt.Sprintf(copyText.availableHeading, len(available))).
-								FontSize(11).Weight(gfx.WeightSemibold).Color(tokens.textMuted)
+								FontSize(11).Weight(gfx.WeightSemibold).Color(tokens.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
 							if hasManaged && a.cli != nil {
 								checkLabel := copyText.checkUpdates
 								if anyChecking {
@@ -171,7 +171,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 								}
 								ui.Part("check-updates")
 								btn := ui.ButtonBase(copyText.checkUpdates).Height(22).PadX(6).Gap(4).Radius(agentRadiusXS).
-									Items(ui.Center).Disabled(anyChecking).
+									Items(ui.Center).Shrink(0).Disabled(anyChecking).
 									Hover(ui.Look{}.Background(tokens.surfaceHover)).
 									Focus(ui.Look{}.Ring(focused.RingWidth, focused.Ring))
 								btn.Children(func() {
@@ -180,7 +180,7 @@ func (a *Chat) agentsLauncher(p *Project) {
 									} else {
 										ui.Icon(icons.RefreshCw).Size(11, 11).Color(tokens.textMuted)
 									}
-									ui.Text(checkLabel).FontSize(11).Weight(gfx.WeightMedium).Color(tokens.textMuted)
+									ui.Text(checkLabel).FontSize(11).Weight(gfx.WeightMedium).Color(tokens.textMuted).Shrink(0)
 								})
 								if btn.Clicked() {
 									ui.After(a.cli.CheckAllAgentCLIs)
@@ -271,7 +271,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 	startLabel := i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": agent.DisplayName})
 	card := ui.ButtonBase(startLabel).FillWidth().Radius(agentRadiusMD).
 		Border(1, tokens.borderSubtle).Background(tokens.elevated).
-		PadSides(9, 10, 9, 10).Gap(10).Items(ui.Center).
+		PadSides(9, 10, 9, 10).Gap(10).Items(ui.Center).Justify(ui.Between).Clip().
 		Hover(ui.Look{}.Background(tokens.surface).Border(tokens.borderStrong)).
 		Focus(ui.Look{}.Ring(ringWidth, ringColor))
 
@@ -279,37 +279,40 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 	checkClicked := false
 
 	card.Children(func() {
-		// Agent icon badge + optional update indicator dot
-		tint := a.agentBadgeTintOf(agent.Key())
-		iconWrap := ui.Row().Size(launcherIconBoxSize, launcherIconBoxSize).Radius(agentRadiusMD).
-			Background(tint.background).Shrink(0).Items(ui.Center).Justify(ui.Center)
-		if cli.State == "outdated" {
-			iconWrap = iconWrap.Draw(func(dc *ui.DrawContext) {
-				dot := float32(8)
-				ring := float32(11)
-				cx := dc.Rect.X + dc.Rect.Width - 1.5
-				cy := dc.Rect.Y + 1.5
-				dc.Canvas.Rounded(gfx.Rect{X: cx - ring/2, Y: cy - ring/2, Width: ring, Height: ring}, ring/2, tokens.elevated)
-				dc.Canvas.Rounded(gfx.Rect{X: cx - dot/2, Y: cy - dot/2, Width: dot, Height: dot}, dot/2, tokens.warning)
+		// Left: icon + name + status
+		ui.Row().Grow(1).Shrink(1).MinWidth(0).Gap(10).Items(ui.Center).Clip().Children(func() {
+			// Agent icon badge + optional update indicator dot
+			tint := a.agentBadgeTintOf(agent.Key())
+			iconWrap := ui.Row().Size(launcherIconBoxSize, launcherIconBoxSize).Radius(agentRadiusMD).
+				Background(tint.background).Shrink(0).Items(ui.Center).Justify(ui.Center)
+			if cli.State == "outdated" {
+				iconWrap = iconWrap.Draw(func(dc *ui.DrawContext) {
+					dot := float32(7.5)
+					ring := float32(10.5)
+					cx := dc.Rect.X + dc.Rect.Width - 2.5
+					cy := dc.Rect.Y + 2.5
+					dc.Canvas.Rounded(gfx.Rect{X: cx - ring/2, Y: cy - ring/2, Width: ring, Height: ring}, ring/2, tokens.elevated)
+					dc.Canvas.Rounded(gfx.Rect{X: cx - dot/2, Y: cy - dot/2, Width: dot, Height: dot}, dot/2, tokens.warning)
+				})
+			}
+			iconWrap.Children(func() {
+				ui.Icon(a.Icon(agent.Key())).Size(launcherIconGlyphSize, launcherIconGlyphSize).Color(tint.ink)
 			})
-		}
-		iconWrap.Children(func() {
-			ui.Icon(a.Icon(agent.Key())).Size(launcherIconGlyphSize, launcherIconGlyphSize).Color(tint.ink)
-		})
 
-		// Name + version/status subtitle
-		ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(agent.DisplayName).FillWidth().FontSize(13).Weight(gfx.WeightSemibold).
-				Color(tokens.textPrimary).Ellipsis()
+			// Name + version/status subtitle
+			ui.Column().Grow(1).Shrink(1).MinWidth(0).Gap(2).Clip().Children(func() {
+				ui.Text(agent.DisplayName).FillWidth().FontSize(13).Weight(gfx.WeightSemibold).
+					Color(tokens.textPrimary).Ellipsis()
 
-			dotColor, versionText, statusText := launcherStatusLine(cli, tokens, copyText)
-			ui.Row().FillWidth().Gap(5).Items(ui.Center).Children(func() {
-				ui.Row().Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+				dotColor, versionText, statusText := launcherStatusLine(cli, tokens, copyText)
+				sub := statusText
 				if versionText != "" {
-					ui.Text(versionText).Mono().FontSize(10.5).Color(tokens.textMuted).Shrink(0)
-					ui.Text("·").FontSize(10.5).Color(tokens.textMuted).Shrink(0)
+					sub = versionText + " · " + statusText
 				}
-				ui.Text(statusText).FontSize(11).Color(tokens.textMuted).Ellipsis().Shrink(1).MinWidth(0)
+				ui.Row().FillWidth().MinWidth(0).Gap(5).Items(ui.Center).Children(func() {
+					ui.Row().Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+					ui.Text(sub).FillWidth().FontSize(11).Color(tokens.textMuted).Ellipsis().Grow(1).Shrink(1).MinWidth(0)
+				})
 			})
 		})
 
@@ -321,7 +324,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 					Background(tokens.warningSoft).Border(1, tokens.warningBorder).
 					Items(ui.Center).Shrink(0).Children(func() {
 					ui.Spinner().Size(10, 10)
-					ui.Text(copyText.updating).FontSize(10.5).Weight(gfx.WeightSemibold).Color(tokens.warningText)
+					ui.Text(copyText.updating).FontSize(10.5).Weight(gfx.WeightSemibold).Color(tokens.warningText).Shrink(0)
 				})
 			case cli.State == "outdated" && cli.CanUpdate && a.cli != nil:
 				badgeLabel := i18n.SharedFormat(lang, "desktop.agents.updateCli", map[string]string{"agent": agent.DisplayName})
@@ -332,8 +335,8 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 					Hover(ui.Look{}.Background(tokens.warningBorder)).
 					Focus(ui.Look{}.Ring(ringWidth, ringColor))
 				badge.Children(func() {
-					ui.Icon(icons.ArrowUp).Size(10, 10).Color(tokens.warningText)
-					ui.Text(cli.Latest).Mono().FontSize(10.5).Weight(gfx.WeightSemibold).Color(tokens.warningText)
+					ui.Icon(icons.ArrowUp).Size(10, 10).Color(tokens.warningText).Shrink(0)
+					ui.Text(cli.Latest).Mono().FontSize(10.5).Weight(gfx.WeightSemibold).Color(tokens.warningText).Shrink(0)
 				})
 				updateClicked = badge.Clicked()
 			case cli.State == "missing" && a.cli != nil:
@@ -341,7 +344,7 @@ func (a *Chat) launcherAgentCard(p *Project, agent agents.CatalogAgent, tokens a
 					Background(tokens.warningSoft).Items(ui.Center).Shrink(0).
 					Hover(ui.Look{}.Background(tokens.warningBorder))
 				badge.Children(func() {
-					ui.Text(copyText.missingBadge).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.warningText)
+					ui.Text(copyText.missingBadge).FontSize(10.5).Weight(gfx.WeightMedium).Color(tokens.warningText).Shrink(0)
 				})
 				checkClicked = badge.Clicked()
 			}
