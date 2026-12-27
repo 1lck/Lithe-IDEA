@@ -13,7 +13,7 @@
       "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/runs_test.go",
       "desktop/internal/core/run_start.go",
-      "desktop/internal/core/log_span.go",
+      "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/debug_start.go"
     ]
@@ -25,7 +25,7 @@
       "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/runs_test.go",
       "desktop/internal/core/run_start.go",
-      "desktop/internal/core/log_span.go",
+      "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/debug_start.go"
     ]
@@ -37,7 +37,7 @@
       "desktop/internal/pluginservice/runs.go",
       "desktop/internal/pluginservice/runs_test.go",
       "desktop/internal/core/run_start.go",
-      "desktop/internal/core/log_span.go",
+      "desktop/internal/coreapi/log_span.go",
       "desktop/internal/workbench/runs.go",
       "desktop/internal/workbench/debug_start.go",
       "desktop/internal/buildprocess/process_unix.go"
