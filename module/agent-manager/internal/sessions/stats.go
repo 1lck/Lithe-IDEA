@@ -167,8 +167,8 @@ func (s CallSelector) keepsLabels(l labels) bool {
 	return listed(s.Models, l.Model) && listed(s.Providers, l.Provider) && listed(s.Purposes, l.Purpose) && (s.Failed == nil || *s.Failed == l.Failed)
 }
 
-// matcher is Keeps for many calls.
-func (s CallSelector) matcher() func(entry *CallEntry) bool {
+// Matcher tells of each call whether the selector keeps it.
+func (s CallSelector) Matcher() func(entry *CallEntry) bool {
 	words := strings.Fields(strings.ToLower(s.Search))
 	return func(entry *CallEntry) bool {
 		if !s.keepsLabels(labelsOf(entry)) || len(s.Cwds) > 0 && !slices.Contains(s.Cwds, entry.CWD) {
@@ -329,7 +329,7 @@ func (t *tally) add(entry *CallEntry, prices *PriceTable) {
 	t.First, t.Last = min(t.First, call.StartedAtMs), max(t.Last, call.StartedAtMs)
 	totals := Totals{count(tokens.Input), count(tokens.Output), count(tokens.CacheRead), count(tokens.CacheWrite5m), count(tokens.CacheWrite1h), count(tokens.Reasoning)}
 	t.Tokens.add(totals)
-	if tokens.reportsCache() {
+	if tokens.ReportsCache() {
 		t.CacheRead += totals.CacheRead
 		t.CacheInput += totals.Total() - totals.Output
 	}
@@ -397,25 +397,30 @@ func (g groups) of(key, split GroupKey) *tally {
 	return sum
 }
 
-// summaries are the groups in the order of their keys. detail adds what only some views show.
+// summary shows a tally under a key. detail adds what only some views show.
+func (t *tally) summary(key GroupKey, prices *PriceTable, detail bool) Summary {
+	summary := Summary{Key: key, Calls: t.Calls, FailedCalls: t.Failed, CompactionCalls: t.Compaction, CancelledCalls: t.Cancelled,
+		ToolUses: t.ToolUses, Tokens: t.Tokens, Cost: t.cost(prices), FirstStartedAt: t.First, LastStartedAt: t.Last}
+	if t.CacheInput > 0 {
+		rate := float64(t.CacheRead) / float64(t.CacheInput)
+		summary.CacheHitRate = &rate
+	}
+	if detail {
+		summary.Speed = t.speed()
+		if t.FirstToken.Calls > 0 {
+			summary.FirstToken = &FirstTokenSummary{t.FirstToken.Calls, float64(t.FirstToken.Ms) / float64(t.FirstToken.Calls)}
+		}
+	}
+	return summary
+}
+
+// summaries are the groups in the order of their keys.
 func (g groups) summaries(prices *PriceTable, detail bool) []Summary {
 	summaries := make([]Summary, 0, len(g))
 	for _, group := range slices.SortedFunc(maps.Keys(g), func(a, b group) int { return cmp.Or(a.key.compare(b.key), a.split.compare(b.split)) }) {
-		t := g[group]
-		summary := Summary{Key: group.key, Calls: t.Calls, FailedCalls: t.Failed, CompactionCalls: t.Compaction, CancelledCalls: t.Cancelled,
-			ToolUses: t.ToolUses, Tokens: t.Tokens, Cost: t.cost(prices), FirstStartedAt: t.First, LastStartedAt: t.Last}
+		summary := g[group].summary(group.key, prices, detail)
 		if group.split.Kind != "" {
 			summary.Split = &group.split
-		}
-		if t.CacheInput > 0 {
-			rate := float64(t.CacheRead) / float64(t.CacheInput)
-			summary.CacheHitRate = &rate
-		}
-		if detail {
-			summary.Speed = t.speed()
-			if t.FirstToken.Calls > 0 {
-				summary.FirstToken = &FirstTokenSummary{t.FirstToken.Calls, float64(t.FirstToken.Ms) / float64(t.FirstToken.Calls)}
-			}
 		}
 		summaries = append(summaries, summary)
 	}
@@ -460,7 +465,7 @@ type Usage struct {
 // Usage reads the calls once for all of its figures.
 func (s *Store) Usage(ctx context.Context, query UsageQuery) (Usage, error) {
 	grouped, models, sessions := groups{}, groups{}, sessionTallies{}
-	keeps := query.Select.matcher()
+	keeps := query.Select.Matcher()
 	err := s.EachCall(ctx, query.Filter, func(entry CallEntry) error {
 		if !keeps(&entry) {
 			return nil
@@ -485,6 +490,30 @@ func (s *Store) Usage(ctx context.Context, query UsageQuery) (Usage, error) {
 		usage.Sessions = &figures
 	}
 	return usage, nil
+}
+
+// ThreadUsage is the usage of the threads of a session besides its main one, by their IDs. It visits
+// their calls by the time they started.
+func (s *Store) ThreadUsage(ctx context.Context, filter CallFilter, prices *PriceTable, visit func(CallEntry)) (map[string]Summary, error) {
+	threads := map[string]*tally{}
+	err := s.EachCall(ctx, filter, func(entry CallEntry) error {
+		if entry.Call.ThreadID == "" {
+			return nil
+		}
+		of := threads[entry.Call.ThreadID]
+		if of == nil {
+			of = newTally()
+			threads[entry.Call.ThreadID] = of
+		}
+		of.add(&entry, prices)
+		visit(entry)
+		return nil
+	})
+	usage := make(map[string]Summary, len(threads))
+	for id, of := range threads {
+		usage[id] = of.summary(GroupKey{}, prices, false)
+	}
+	return usage, err
 }
 
 // The orders of SortSummaries. Groups without a price come after the others, by their tokens.

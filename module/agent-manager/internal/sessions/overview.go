@@ -300,7 +300,7 @@ func (r *overviewRead) agent(agent string, reusable bool) error {
 func (r *overviewRead) day(agent string, date GroupKey, since, until int64, finished bool) error {
 	filter := r.Filter
 	filter.Agents, filter.SinceMs, filter.UntilMs = []string{agent}, &since, &until
-	keeps := r.Select.matcher()
+	keeps := r.Select.Matcher()
 	times := map[GroupKey]map[labels]*tally{}
 	if err := r.eachCall(r.ctx, r.tx, filter, r.Filter.Agents, func(entry CallEntry) error {
 		if !finished && !keeps(&entry) {

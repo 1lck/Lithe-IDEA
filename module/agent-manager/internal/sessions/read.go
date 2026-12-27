@@ -101,8 +101,8 @@ func (s *Store) ReadRanges(ctx context.Context, agent, path string, ranges []Byt
 // readOnePass reads ranges that are in order and do not overlap, or nothing when the file changed.
 func (s *Store) readOnePass(ctx context.Context, path string, last cursor, ranges []ByteRange) ([][]byte, error) {
 	contents := make([][]byte, 0, len(ranges))
-	if within(s.snapshotRoot, path) {
-		content, err := readSnapshot(path)
+	if Within(s.snapshotRoot, path) {
+		content, err := ReadSnapshot(path)
 		if err != nil || uint64(len(content)) != last.offset {
 			return nil, err
 		}

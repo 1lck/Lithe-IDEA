@@ -384,7 +384,7 @@ type RateAlert struct {
 	Reached    uint8   `json:"reached,omitempty"`
 }
 
-// RateHistory is the readings Core kept of one rate-limit window, oldest first.
+// RateHistory is the readings Lithe kept of one rate-limit window, oldest first.
 type RateHistory struct {
 	Window        string      `json:"window"`
 	Label         string      `json:"label,omitempty"`
@@ -409,8 +409,8 @@ type RecordsConfig struct {
 	Environment map[string]string `json:"environment"`
 	PricesFile  string            `json:"pricesFile,omitempty"`
 	// DataDirectory is an absolute directory of the platform's application data, never the cache
-	// directory, where Core keeps what the user sets for usage (prices, currency, alerts) and the
-	// rate-limit history and session archive marks. Core creates it on the first write.
+	// directory, where Lithe keeps what the user sets for usage (prices, currency, alerts) and the
+	// rate-limit history and session archive marks. Lithe creates it on the first write.
 	DataDirectory string `json:"dataDirectory,omitempty"`
 }
 
@@ -420,7 +420,7 @@ type RecordsConfigured struct {
 	PricesError  string `json:"pricesError,omitempty"`
 }
 
-// SyncReport is agentSessions.sync's answer: the counts, and the sources Core listed only in part.
+// SyncReport is agentSessions.sync's answer: the counts, and the sources Lithe listed only in part.
 type SyncReport struct {
 	FilesListed    int   `json:"filesListed"`
 	FilesUnchanged int   `json:"filesUnchanged"`
@@ -433,7 +433,7 @@ type SyncReport struct {
 	Sessions       int   `json:"sessions"`
 	Calls          int   `json:"calls"`
 	Spans          int   `json:"spans"`
-	// TruncatedSources names the session sources whose file listing stopped at Core's limit.
+	// TruncatedSources names the session sources whose file listing stopped at Lithe's limit.
 	TruncatedSources  []string `json:"truncatedSources"`
 	UnreadableEntries int      `json:"unreadableEntries"`
 }
@@ -515,7 +515,7 @@ type SearchQuery struct {
 	Agents    []string `json:"agents,omitempty"`
 	SessionID string   `json:"sessionID,omitempty"`
 	Limit     int      `json:"limit,omitempty"`
-	// Snippets asks Core for a piece of each hit's message with the searched words marked, which it
+	// Snippets asks Lithe for a piece of each hit's message with the searched words marked, which it
 	// reads through the agent's plugin.
 	Snippets bool `json:"snippets,omitempty"`
 }
@@ -535,7 +535,7 @@ type SearchHit struct {
 	Generation int64  `json:"generation,omitempty"`
 	// Snippet is a piece of the hit's first message that holds a searched word, on one line, with
 	// "…" where the message goes on; SnippetMatches are where the words are in it, as [start, end)
-	// UTF-8 byte offsets in order. Both are empty when the query asked for none or Core could not
+	// UTF-8 byte offsets in order. Both are empty when the query asked for none or Lithe could not
 	// read the hit.
 	Snippet        string   `json:"snippet,omitempty"`
 	SnippetMatches [][2]int `json:"snippetMatches,omitempty"`

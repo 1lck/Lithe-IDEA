@@ -2,7 +2,7 @@ package agents
 
 import "context"
 
-// RefreshRateLimits asks the agent's plugin for its rate limits now. Core keeps the answer as the
+// RefreshRateLimits asks the agent's plugin for its rate limits now. Lithe keeps the answer as the
 // agent's latest snapshot and answers it as agentSessions.stats gives it, alerts marked. It runs
 // only for a context carrying the origin of a user action (coreapi.WithOrigin) and refuses with
 // agentUsage.notDeclared when the plugin does not implement it.
@@ -15,7 +15,7 @@ func (c *Client) RefreshRateLimits(ctx context.Context, pluginID, agentID string
 }
 
 // SetRateAlert sets the alert thresholds of one rate-limit window of an agent, at most four
-// percentages from 1 to 100; none removes the alert. Core keeps them in the data directory and
+// percentages from 1 to 100; none removes the alert. Lithe keeps them in the data directory and
 // takes them only from a user action, and only for a plugin that declares rateLimitAlerts.
 func (c *Client) SetRateAlert(ctx context.Context, pluginID, agentID, window string, thresholds []uint8) error {
 	// The thresholds go as numbers: encoding/json writes a []uint8 as base64 text. None goes as
@@ -28,7 +28,7 @@ func (c *Client) SetRateAlert(ctx context.Context, pluginID, agentID, window str
 	return c.core.Execute(ctx, "agentUsage.setAlert", payload, nil)
 }
 
-// RateLimitHistory answers the readings Core kept of the agent's rate-limit windows from sinceMs
+// RateLimitHistory answers the readings Lithe kept of the agent's rate-limit windows from sinceMs
 // (inclusive) to untilMs (exclusive), each window's oldest first; zero leaves a bound open.
 func (c *Client) RateLimitHistory(ctx context.Context, pluginID, agentID string, sinceMs, untilMs int64) ([]RateHistory, error) {
 	payload := map[string]any{"pluginID": pluginID, "agentID": agentID}
@@ -58,7 +58,7 @@ type UsageSettings struct {
 }
 
 // ExchangeRate is the last rate of a currency a plugin reported: units of it per US dollar, when
-// Core received it and the agent whose plugin gave it.
+// Lithe received it and the agent whose plugin gave it.
 type ExchangeRate struct {
 	Currency string  `json:"currency"`
 	PerUSD   float64 `json:"perUSD"`
@@ -77,7 +77,7 @@ type AgentUsageSettings struct {
 }
 
 // ModelPrice is the price the user set for one model, in US dollars per million tokens. Input and
-// output are always there. Without a cache price Core charges cache tokens at the input price and
+// output are always there. Without a cache price Lithe charges cache tokens at the input price and
 // marks the cost approximate; without a reasoning price reasoning is charged as output.
 type ModelPrice struct {
 	Model string `json:"model"`
@@ -99,7 +99,7 @@ func (c *Client) ReadUsage(ctx context.Context) (UsageSettings, error) {
 }
 
 // SetPrice sets the price of one model for the agent's calls, or with price nil removes it. Costs
-// change at once. Core takes it only from a user action and only for a plugin that declares
+// change at once. The plugin must declare
 // customPrices.
 func (c *Client) SetPrice(ctx context.Context, pluginID, agentID, model string, price *Price) error {
 	payload := map[string]any{"pluginID": pluginID, "agentID": agentID, "model": model, "price": price}
@@ -107,7 +107,7 @@ func (c *Client) SetPrice(ctx context.Context, pluginID, agentID, model string, 
 }
 
 // SetCurrency chooses the currency costs are shown in: a code with a kept rate, or empty for US
-// dollars. Core takes it only from a user action.
+// dollars.
 func (c *Client) SetCurrency(ctx context.Context, currency string) error {
 	var code any
 	if currency != "" {
@@ -118,14 +118,14 @@ func (c *Client) SetCurrency(ctx context.Context, currency string) error {
 
 // SetGateway marks provider as a gateway, or unmarks it. Calls through a gateway count under the
 // provider the model ID names before its first "/", with the rest as the model; every statistic
-// changes at once. Core takes it only from a user action.
+// changes at once.
 func (c *Client) SetGateway(ctx context.Context, provider string, gateway bool) error {
 	return c.core.Execute(ctx, "agentUsage.setGateway", map[string]any{"provider": provider, "gateway": gateway}, nil)
 }
 
 // RefreshExchangeRates asks the agent's plugin for the rates of currencies, 1 to 32 ISO 4217 codes
-// other than USD, and answers every rate Core keeps. Core takes it only from a user action and only
-// for a plugin that declares exchangeRates.
+// other than USD, and answers every rate Lithe keeps. The plugin must declare
+// exchangeRates.
 func (c *Client) RefreshExchangeRates(ctx context.Context, pluginID, agentID string, currencies []string) ([]ExchangeRate, error) {
 	var out struct {
 		ExchangeRates []ExchangeRate `json:"exchangeRates"`

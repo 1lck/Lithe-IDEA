@@ -30,9 +30,9 @@ func SnapshotDigest(name string, content []byte) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// readSnapshot reads a converted file and compares all of it with its digest, as a change in the
+// ReadSnapshot reads a converted file and compares all of it with its digest, as a change in the
 // middle would go unnoticed by the fingerprint of a file that only grows.
-func readSnapshot(path string) ([]byte, error) {
+func ReadSnapshot(path string) ([]byte, error) {
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return nil, invalidSnapshot()
 	}
@@ -53,7 +53,7 @@ func (s *Store) SnapshotPaths(ctx context.Context, agent string) ([]string, erro
 	files, err := s.knownFiles(ctx, agent)
 	var paths []string
 	for _, file := range files {
-		if within(s.snapshotRoot, file.path) {
+		if Within(s.snapshotRoot, file.path) {
 			paths = append(paths, file.path)
 		}
 	}
@@ -79,7 +79,7 @@ func (s *Store) SyncSnapshot(ctx context.Context, agent string, files []string, 
 	var scanned []converted
 	var ordinary, snapshots []string
 	for _, path := range listed {
-		if !within(s.snapshotRoot, path) {
+		if !Within(s.snapshotRoot, path) {
 			ordinary = append(ordinary, path)
 			continue
 		}
@@ -99,7 +99,7 @@ func (s *Store) SyncSnapshot(ctx context.Context, agent string, files []string, 
 		if err := parser.Prepare(ctx, path); err != nil {
 			return report, err
 		}
-		content, err := readSnapshot(path)
+		content, err := ReadSnapshot(path)
 		if err != nil {
 			return report, err
 		}

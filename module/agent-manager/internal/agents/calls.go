@@ -26,7 +26,7 @@ type CallsQuery struct {
 	Search    string   `json:"search,omitempty"`
 	Offset    int      `json:"offset"`
 	Limit     int      `json:"limit"`
-	// Previews asks Core for the start of each call's prompt, which it reads through the agent's
+	// Previews asks Lithe for the start of each call's prompt, which it reads through the agent's
 	// plugin: only for the page the table shows, never for an export.
 	Previews bool `json:"previews,omitempty"`
 }
@@ -38,7 +38,7 @@ type CallList struct {
 	Total uint64    `json:"total"`
 }
 
-// CallRow is one recorded model request with what Core derives from it. Cost is absent without a
+// CallRow is one recorded model request with what Lithe derives from it. Cost is absent without a
 // price for the model, CacheHitRate when the call reports no cache count, and Speed when the call
 // failed or its timing says nothing reliable.
 type CallRow struct {
@@ -57,7 +57,7 @@ type CallRow struct {
 	ReadBytes  uint64 `json:"readBytes,omitempty"`
 	Generation int64  `json:"generation,omitempty"`
 	// PromptPreview is the start of the prompt that opened the call's turn, on one line, when the
-	// query asked for previews and Core could read it; Core keeps no copy of it.
+	// query asked for previews and Lithe could read it; Lithe keeps no copy of it.
 	PromptPreview string `json:"promptPreview,omitempty"`
 	// Context is how full the call's context was, absent when the call reports no input.
 	Context *CallContext `json:"context,omitempty"`
@@ -65,7 +65,7 @@ type CallRow struct {
 
 // CallContext is how full a call's context was. Tokens is the prompt it sent: its input, cache
 // reads and cache writes. Window is the model's context window from the models the agent's plugin
-// last listed in this run of Core, and Share is Tokens over Window; both are absent when Core has
+// last listed in this run of Lithe, and Share is Tokens over Window; both are absent when Lithe has
 // no window for the model.
 type CallContext struct {
 	Tokens uint64   `json:"tokens"`

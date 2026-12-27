@@ -77,7 +77,7 @@ type Discovery struct {
 // listed, and nothing in the directory cache is.
 func (s Source) Discover(cache string) Discovery {
 	var found Discovery
-	if info, err := os.Stat(s.root); err != nil || !info.IsDir() || len(s.patterns) == 0 || within(cache, s.root) {
+	if info, err := os.Stat(s.root); err != nil || !info.IsDir() || len(s.patterns) == 0 || Within(cache, s.root) {
 		return found
 	}
 	// A directory that cannot hold a match is never read: a broad root can hold a whole home.
@@ -91,7 +91,7 @@ func (s Source) Discover(cache string) Discovery {
 			path := filepath.Join(directory, entry.Name())
 			relative, ok := s.relative(path)
 			switch {
-			case within(cache, path):
+			case Within(cache, path):
 			case !ok:
 				if entry.IsDir() || entry.Type().IsRegular() {
 					found.Unreadable++
@@ -133,7 +133,7 @@ func (s Source) Discover(cache string) Discovery {
 func (s Source) Inputs(cache string, limit int) ([]string, error) {
 	failed := failure(coreapi.CodePermissionDenied, "Could not safely list session inputs.", "agentSessions.discoveryFailed")
 	tooMany := failure(coreapi.CodeInvalidRequest, "Too many session inputs or directory levels.", "agentSessions.conversionLimit")
-	if !filepath.IsAbs(s.root) || within(cache, s.root) {
+	if !filepath.IsAbs(s.root) || Within(cache, s.root) {
 		return nil, failed
 	}
 	switch info, err := os.Lstat(s.root); {
@@ -152,7 +152,7 @@ func (s Source) Inputs(cache string, limit int) ([]string, error) {
 			return nil
 		}
 		relative, ok := s.relative(path)
-		if within(cache, path) || ok && entry.IsDir() && !s.enters(relative) {
+		if Within(cache, path) || ok && entry.IsDir() && !s.enters(relative) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
