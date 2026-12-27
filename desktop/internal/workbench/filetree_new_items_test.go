@@ -164,11 +164,11 @@ func TestNewItemTreeShortcutSharesMenuAndCreationTarget(t *testing.T) {
 	if !p.tree.rowFocused(h.driver.Snapshot().Focused) {
 		t.Fatal("no keyboard focus on source row")
 	}
-	mods, key := gfx.ModifierAlt, "insert"
 	if primaryModifier() == gfx.ModifierMeta {
-		mods, key = gfx.ModifierMeta, "n"
-	}
-	if err := h.driver.Chord(mods, key); err != nil {
+		if err := h.driver.Chord(gfx.ModifierMeta, "n"); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := h.driver.Key(gfx.KeyInsert, gfx.ModifierAlt); err != nil {
 		t.Fatal(err)
 	}
 	h.settleChain()
