@@ -26,7 +26,8 @@ if [[ "$FEED_NAME" == stable && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; the
 fi
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
-# The key goes to viva feed alone, not to gh, go or anything else this script starts.
+# The key goes to viva feed and mirror-update-feed alone, not to gh, go or anything else this
+# script starts.
 SIGNING_KEY="${VIVA_UPDATE_KEY:-}"
 unset VIVA_UPDATE_KEY
 if [[ -z "$SIGNING_KEY" ]]; then
@@ -203,14 +204,14 @@ fi
 CNB_OUT="${CNB_FEED_OUT_DIR:-}"
 CNB_REPO="${CNB_MIRROR_REPO:-lithe-idea/Lithe-IDEA}"
 if [[ -n "$CNB_OUT" ]]; then
-    mkdir -p "$WORK/cnb-archives" "$CNB_OUT/patches"
-    cp -a "$WORK/archives/"* "$WORK/cnb-archives/"
+    mkdir -p "$CNB_OUT/patches"
 fi
 
+GH_DOWNLOADS="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
 VIVA_BIN="$("$ROOT_DIR/scripts/desktop/build-viva-tool.sh")"
 VIVA_UPDATE_KEY="$SIGNING_KEY" "$VIVA_BIN" feed -C "$ROOT_DIR/desktop" -dir "$WORK/archives" \
     -out "$WORK/out/$FEED_NAME.json" -version "$VERSION" -channel "$FEED_NAME" \
-    -base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG" \
+    -base-url "$GH_DOWNLOADS" \
     -notes "$GH_NOTES" \
     "${PATCH_ARGS[@]+"${PATCH_ARGS[@]}"}"
 if [[ ! -s "$WORK/out/$FEED_NAME.json" || ! -s "$WORK/out/$FEED_NAME.json.sig" ]]; then
@@ -219,15 +220,16 @@ if [[ ! -s "$WORK/out/$FEED_NAME.json" || ! -s "$WORK/out/$FEED_NAME.json.sig" ]
     exit 1
 fi
 
+# CNB serves the same archives and patches. Its feed is the one above at CNB's addresses, so the
+# patches, minutes of work each, are cut once.
 if [[ -n "$CNB_OUT" ]]; then
-    VIVA_UPDATE_KEY="$SIGNING_KEY" "$VIVA_BIN" feed -C "$ROOT_DIR/desktop" -dir "$WORK/cnb-archives" \
-        -out "$CNB_OUT/$FEED_NAME.json" -version "$VERSION" -channel "$FEED_NAME" \
-        -base-url "https://cnb.cool/$CNB_REPO/-/releases/download/$RELEASE_TAG" \
-        -notes "$CNB_NOTES" \
-        "${PATCH_ARGS[@]+"${PATCH_ARGS[@]}"}"
+    go -C "$ROOT_DIR/desktop" build -o "$WORK/mirror-update-feed" ./cmd/mirror-update-feed
+    VIVA_UPDATE_KEY="$SIGNING_KEY" "$WORK/mirror-update-feed" -in "$WORK/out/$FEED_NAME.json" \
+        -out "$CNB_OUT/$FEED_NAME.json" -from "$GH_DOWNLOADS" \
+        -to "https://cnb.cool/$CNB_REPO/-/releases/download/$RELEASE_TAG" -notes "$CNB_NOTES"
     if [[ ! -s "$CNB_OUT/$FEED_NAME.json" || ! -s "$CNB_OUT/$FEED_NAME.json.sig" ]]; then
         SIGNING_KEY=""
-        printf '%s\n' "viva feed did not write CNB $FEED_NAME.json and its signature." >&2
+        printf '%s\n' "mirror-update-feed did not write CNB $FEED_NAME.json and its signature." >&2
         exit 1
     fi
 fi
@@ -301,11 +303,8 @@ fi
 
 if [[ -n "$CNB_OUT" ]]; then
     cp -- "$WORK/out/$FEED_NAME.notes.md" "$CNB_OUT/$FEED_NAME.notes.md"
-    shopt -s nullglob
-    CNB_PATCHES=("$WORK/cnb-archives/"*.patch)
-    shopt -u nullglob
-    if [[ ${#CNB_PATCHES[@]} -gt 0 ]]; then
-        cp -- "${CNB_PATCHES[@]}" "$CNB_OUT/patches/"
+    if [[ ${#PATCHES[@]} -gt 0 ]]; then
+        cp -- "${PATCHES[@]}" "$CNB_OUT/patches/"
     fi
     printf '%s\n' "$PREVIOUS" > "$CNB_OUT/previous-version.txt"
 fi
