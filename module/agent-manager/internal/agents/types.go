@@ -366,21 +366,6 @@ type PermissionOption struct {
 	OptionKind string `json:"optionKind"`
 }
 
-// Tokens counts the tokens of a call or a turn.
-type Tokens struct {
-	Input        uint64 `json:"input,omitempty"`
-	Output       uint64 `json:"output,omitempty"`
-	CacheRead    uint64 `json:"cacheRead,omitempty"`
-	CacheWrite5m uint64 `json:"cacheWrite5m,omitempty"`
-	CacheWrite1h uint64 `json:"cacheWrite1h,omitempty"`
-	Reasoning    uint64 `json:"reasoning,omitempty"`
-}
-
-// Total is every token counted once.
-func (t Tokens) Total() uint64 {
-	return t.Input + t.Output + t.CacheRead + t.CacheWrite5m + t.CacheWrite1h + t.Reasoning
-}
-
 // RateWindow is the share of one rate-limit window the account has used.
 type RateWindow struct {
 	ID            string  `json:"id"`
@@ -453,12 +438,6 @@ type SyncReport struct {
 	UnreadableEntries int      `json:"unreadableEntries"`
 }
 
-// ByteRange is a range of bytes of a session file.
-type ByteRange struct {
-	Start uint64 `json:"start"`
-	End   uint64 `json:"end"`
-}
-
 // ListQuery is agentSessions.list's payload.
 type ListQuery struct {
 	Archived   string   `json:"archived,omitempty"` // hide, only, or include (default)
@@ -496,16 +475,6 @@ type SessionGroup struct {
 	UpdatedAtMs int64  `json:"updatedAtMs,omitempty"`
 	Category    string `json:"category,omitempty"`
 }
-
-// The categories Core gives a directory that is not a project folder, by its path alone: the
-// root of a disk or share, a temporary folder and everything below it, and a folder whose first
-// part below a home starts with a dot, as worktrees under ~/.codex/worktrees do. The session
-// list's groups and the cwd keys of usage statistics carry the same one.
-const (
-	FolderRoot      = "root"
-	FolderTemporary = "temporary"
-	FolderHidden    = "hidden"
-)
 
 // RecordedSession is one recorded session.
 type RecordedSession struct {
@@ -621,12 +590,6 @@ type UsageCalendar struct {
 	Speeds bool `json:"speeds,omitempty"`
 }
 
-// CalendarOffset begins a new UTC offset at an absolute time.
-type CalendarOffset struct {
-	AtMs    int64 `json:"atMs"`
-	Seconds int   `json:"seconds"`
-}
-
 // StatsQuery is agentSessions.stats' payload. GroupBy is hour, day, agent, model, provider,
 // modelProvider, purpose, session, cwd or all (every call as one group, for the figures that do not
 // add up across groups). SplitBy, when set, splits each group further by agent, model, provider,
@@ -668,56 +631,10 @@ type StatsQuery struct {
 	Messages bool `json:"messages,omitempty"`
 }
 
-// MessageCount is how many messages of the sessions fall in one hour or day, keyed like the
-// summaries of that grouping. A message is a searchable span the agent's plugin dated, counted once
-// even when a copied or subagent file holds it too.
-type MessageCount struct {
-	Key      GroupKey `json:"key"`
-	Messages uint64   `json:"messages"`
-}
-
 // SessionsQuery asks a stats read for its figures per session; Top is how many of the costliest
 // sessions to list, 0 for none.
 type SessionsQuery struct {
 	Top int `json:"top"`
-}
-
-// SessionFigures are the figures per session of the calls a stats read kept: how many sessions they
-// belong to, and the quantiles over those sessions of each session's calls, tokens with and without
-// the cache's, cost and duration (from its first call's start to its last call's end). A session
-// counts only its calls in the range. A figure no session has is nil; CostUSD covers only the
-// sessions with a priced call.
-type SessionFigures struct {
-	Count          uint64          `json:"count"`
-	Calls          *Quantiles      `json:"calls,omitempty"`
-	Tokens         *Quantiles      `json:"tokens,omitempty"`
-	UncachedTokens *Quantiles      `json:"uncachedTokens,omitempty"`
-	CostUSD        *Quantiles      `json:"costUSD,omitempty"`
-	DurationMs     *Quantiles      `json:"durationMs,omitempty"`
-	Costliest      []SessionTotals `json:"costliest"`
-}
-
-// Quantiles are the nearest-rank quantiles of one figure over Sessions sessions: each is a value a
-// real session has.
-type Quantiles struct {
-	Sessions uint64  `json:"sessions"`
-	Mean     float64 `json:"mean"`
-	P50      float64 `json:"p50"`
-	P90      float64 `json:"p90"`
-	P99      float64 `json:"p99"`
-	Max      float64 `json:"max"`
-}
-
-// SessionTotals is one session's calls in the range, added up.
-type SessionTotals struct {
-	Agent          string     `json:"agent"`
-	SessionID      string     `json:"sessionID"`
-	Cwd            string     `json:"cwd,omitempty"`
-	Calls          uint64     `json:"calls"`
-	Tokens         Tokens     `json:"tokens"`
-	Cost           *CostTotal `json:"cost,omitempty"`
-	FirstStartedAt int64      `json:"firstStartedAtMs"`
-	LastEndedAt    int64      `json:"lastEndedAtMs"`
 }
 
 // Stats is agentSessions.stats' answer. Speeds ranks the models of the same calls by median
@@ -731,82 +648,6 @@ type Stats struct {
 	Sessions       *SessionFigures `json:"sessions,omitempty"`
 	Messages       []MessageCount  `json:"messages,omitempty"`
 	RateLimits     []RateSnapshot  `json:"rateLimits"`
-}
-
-// SpeedRank is one model's median output speed over the calls a stats query kept. LowerBound
-// says a call whose first-token time is unknown is among them, so the median may be low.
-type SpeedRank struct {
-	Model                 string  `json:"model"`
-	Calls                 uint64  `json:"calls"`
-	MedianTokensPerSecond float64 `json:"medianTokensPerSecond"`
-	LowerBound            bool    `json:"lowerBound,omitempty"`
-}
-
-// Summary is the usage of one group of calls. Split is the second key of a query that split its
-// groups; Speed and FirstToken are there for a query that asked for detail, when a call of the group
-// has them.
-type Summary struct {
-	Key             GroupKey  `json:"key"`
-	Split           *GroupKey `json:"split,omitempty"`
-	Calls           uint64    `json:"calls"`
-	FailedCalls     uint64    `json:"failedCalls"`
-	CompactionCalls uint64    `json:"compactionCalls"`
-	// CancelledCalls stopped before they finished; they are not among the failed ones. ToolUses is
-	// the tool calls the responses asked for, over the calls whose agent records it.
-	CancelledCalls uint64     `json:"cancelledCalls"`
-	ToolUses       uint64     `json:"toolUses"`
-	Tokens         Tokens     `json:"tokens"`
-	CacheHitRate   *float64   `json:"cacheHitRate,omitempty"`
-	Cost           *CostTotal `json:"cost,omitempty"`
-	FirstStartedAt int64      `json:"firstStartedAtMs"`
-	LastStartedAt  int64      `json:"lastStartedAtMs"`
-	// Speed is the median output speed of the group's calls that have one, over those with enough
-	// output to rank.
-	Speed *SpeedSummary `json:"speed,omitempty"`
-	// FirstToken is the average wait for the first token of the group's successful calls that
-	// report it.
-	FirstToken *FirstTokenSummary `json:"firstToken,omitempty"`
-}
-
-// SpeedSummary is the median output speed of a group, over Calls calls. LowerBound says a call whose
-// first-token time is unknown is among them, so the median may be low.
-type SpeedSummary struct {
-	Calls                 uint64  `json:"calls"`
-	MedianTokensPerSecond float64 `json:"medianTokensPerSecond"`
-	LowerBound            bool    `json:"lowerBound,omitempty"`
-}
-
-// FirstTokenSummary is the average wait for the first output token of a group, over Calls calls.
-type FirstTokenSummary struct {
-	Calls     uint64  `json:"calls"`
-	AverageMs float64 `json:"averageMs"`
-}
-
-// GroupKey names the group a summary covers; Kind is hour, day, agent, model, provider,
-// modelProvider, session, cwd or all. A model or provider a call does not name is the empty string.
-type GroupKey struct {
-	Kind      string `json:"kind"`
-	Date      string `json:"date,omitempty"`
-	StartMs   int64  `json:"startMs,omitempty"`
-	Agent     string `json:"agent,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Provider  string `json:"provider,omitempty"`
-	SessionID string `json:"sessionID,omitempty"`
-	Cwd       string `json:"cwd,omitempty"`
-	// Purpose is the purpose of a purpose key, empty for the calls that name none.
-	Purpose string `json:"purpose,omitempty"`
-	// Category is the folder category of a cwd key whose directory is not a project folder, as the
-	// session list's groups give it.
-	Category string `json:"category,omitempty"`
-}
-
-// CostTotal is the API-price equivalent of a group's priced calls.
-type CostTotal struct {
-	USD              float64 `json:"usd"`
-	Basis            string  `json:"basis"`
-	PricedCalls      uint64  `json:"pricedCalls"`
-	UnpricedCalls    uint64  `json:"unpricedCalls"`
-	ApproximateCalls uint64  `json:"approximateCalls"`
 }
 
 // RateSnapshot is an agent's latest rate-limit state.

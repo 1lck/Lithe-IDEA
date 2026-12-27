@@ -84,15 +84,6 @@ type ModelPrice struct {
 	Price
 }
 
-// Price is a price in US dollars per million tokens, each from 0 to 100000.
-type Price struct {
-	Input      float64  `json:"input"`
-	Output     float64  `json:"output"`
-	CacheRead  *float64 `json:"cacheRead,omitempty"`
-	CacheWrite *float64 `json:"cacheWrite,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
-}
-
 // WindowAlert is the thresholds the user set on one rate-limit window.
 type WindowAlert struct {
 	Window     string  `json:"window"`

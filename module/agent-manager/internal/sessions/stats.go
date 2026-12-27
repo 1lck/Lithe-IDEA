@@ -202,8 +202,8 @@ func (t *Totals) add(other Totals) {
 	t.Reasoning += other.Reasoning
 }
 
-// all is every token. Reasoning is part of the output.
-func (t Totals) all() uint64 {
+// Total is every token. Reasoning is part of the output.
+func (t Totals) Total() uint64 {
 	return t.Input + t.Output + t.CacheRead + t.CacheWrite5m + t.CacheWrite1h
 }
 
@@ -331,7 +331,7 @@ func (t *tally) add(entry *CallEntry, prices *PriceTable) {
 	t.Tokens.add(totals)
 	if tokens.reportsCache() {
 		t.CacheRead += totals.CacheRead
-		t.CacheInput += totals.all() - totals.Output
+		t.CacheInput += totals.Total() - totals.Output
 	}
 	if cost, ok := prices.CostOf(*entry); ok {
 		t.USD += cost.USD
@@ -499,7 +499,7 @@ const (
 // SortSummaries puts the largest first, and equal ones in the order of their keys. It is false for an
 // order it does not know.
 func SortSummaries(summaries []Summary, order string) bool {
-	all := func(s Summary) uint64 { return s.Tokens.all() }
+	all := func(s Summary) uint64 { return s.Tokens.Total() }
 	uncached := func(s Summary) uint64 { return s.Tokens.Input + s.Tokens.Output }
 	cost := func(s Summary) float64 {
 		if s.Cost == nil || s.Cost.PricedCalls == 0 {
