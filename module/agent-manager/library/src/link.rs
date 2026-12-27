@@ -97,7 +97,11 @@ impl Link {
         if !session.serves(function) {
             return Err(unavailable("The agent plugin has no such function."));
         }
-        session.call(function, params, timeout, invocation_outcome)
+        // Without parameters it was only asked whether the plugin has the function.
+        if params.is_null() {
+            return Ok(Value::Null);
+        }
+        session.call(function, params, timeout, conversion_outcome)
     }
 
     /// The open channel to `plugin`, opened now if there is none.
