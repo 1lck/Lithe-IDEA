@@ -40,7 +40,7 @@ func (a *App) debugView(p *project) {
 		a.debugToolbar(p)
 		ui.Divider()
 		waiting := p.waitingForDebug()
-		if !waiting && d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
+		if d.activeSession() == nil && len(d.adapters) > 0 && debugAttachOnly(d.adapters[d.selectedAdapter]) {
 			a.debugAttachForm(p)
 		}
 		a.debugRemotePrompt(p)
