@@ -43,7 +43,7 @@ type CallRecord struct {
 	Key         string `json:"key"`
 	SessionID   string `json:"sessionID"`
 	ThreadID    string `json:"threadID,omitempty"`
-	StartedAtMs *int64 `json:"startedAtMs"`
+	StartedAtMs int64  `json:"startedAtMs"`
 	// RequestedModel may be an alias; Model is the one that answered, without a context window.
 	RequestedModel string `json:"requestedModel,omitempty"`
 	Model          string `json:"model,omitempty"`
