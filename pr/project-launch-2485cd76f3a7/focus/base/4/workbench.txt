@@ -1,0 +1,10 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkWorkbenchSearch/warm/1000files-10         	      22	   9852453 ns/op	   36802 B/op	     318 allocs/op
+BenchmarkWorkbenchType/breakpointEnd/10MiB-10      	     282	    856564 ns/op	   14741 B/op	     178 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	2.363s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.471s

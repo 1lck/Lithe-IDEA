@@ -1,0 +1,39 @@
+{"ImportPath":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview.test","Action":"build-output","Output":"# github.com/1lck/Lithe-IDEA/desktop/internal/editorview.test\nld: warning: ignoring duplicate libraries: '-lSystem', '-lc', '-liconv', '-llithe_core', '-lm'\n"}
+{"Time":"2026-12-27T08:24:57.350427-08:00","Action":"start","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview"}
+{"ImportPath":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts.test","Action":"build-output","Output":"# github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts.test\nld: warning: ignoring duplicate libraries: '-lSystem', '-lc', '-liconv', '-llithe_core', '-lm'\n"}
+{"Time":"2026-12-27T08:24:57.882048-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelFollowsFrameTime"}
+{"Time":"2026-12-27T08:24:57.882095-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelFollowsFrameTime","Output":"=== RUN   TestWheelFollowsFrameTime\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.884412-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelFollowsFrameTime","Output":"--- PASS: TestWheelFollowsFrameTime (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.884425-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelFollowsFrameTime","Elapsed":0}
+{"Time":"2026-12-27T08:24:57.884437-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelStopsAtBounds"}
+{"Time":"2026-12-27T08:24:57.884444-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelStopsAtBounds","Output":"=== RUN   TestWheelStopsAtBounds\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.885454-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelStopsAtBounds","Output":"--- PASS: TestWheelStopsAtBounds (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.885474-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelStopsAtBounds","Elapsed":0}
+{"Time":"2026-12-27T08:24:57.885482-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelMotionDoesNotAllocate"}
+{"Time":"2026-12-27T08:24:57.885488-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelMotionDoesNotAllocate","Output":"=== RUN   TestWheelMotionDoesNotAllocate\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.887365-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelMotionDoesNotAllocate","Output":"--- PASS: TestWheelMotionDoesNotAllocate (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.887459-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Test":"TestWheelMotionDoesNotAllocate","Elapsed":0}
+{"Time":"2026-12-27T08:24:57.887484-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:24:57.888281-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Output":"ok  \tgithub.com/1lck/Lithe-IDEA/desktop/internal/editorview\t0.538s\n"}
+{"Time":"2026-12-27T08:24:57.888307-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/editorview","Elapsed":0.538}
+{"ImportPath":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench.test","Action":"build-output","Output":"# github.com/1lck/Lithe-IDEA/desktop/internal/workbench.test\nld: warning: ignoring duplicate libraries: '-lSystem', '-lc', '-liconv', '-llithe_core', '-lm'\n"}
+{"Time":"2026-12-27T08:26:50.758188-08:00","Action":"start","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench"}
+{"Time":"2026-12-27T08:26:50.758273-08:00","Action":"start","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts"}
+{"Time":"2026-12-27T08:26:51.609513-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Test":"TestFindDoesNotAllocateDuringPaint"}
+{"Time":"2026-12-27T08:26:51.609577-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Test":"TestFindDoesNotAllocateDuringPaint","Output":"=== RUN   TestFindDoesNotAllocateDuringPaint\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:51.609791-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Test":"TestFindDoesNotAllocateDuringPaint","Output":"--- PASS: TestFindDoesNotAllocateDuringPaint (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:51.609809-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Test":"TestFindDoesNotAllocateDuringPaint","Elapsed":0}
+{"Time":"2026-12-27T08:26:51.609818-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:51.610479-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Output":"ok  \tgithub.com/1lck/Lithe-IDEA/desktop/internal/shortcuts\t0.852s\n"}
+{"Time":"2026-12-27T08:26:51.610507-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/shortcuts","Elapsed":0.852}
+{"Time":"2026-12-27T08:26:53.481113-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestLogViewportPrefetchesAheadOfFastScroll"}
+{"Time":"2026-12-27T08:26:53.481197-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestLogViewportPrefetchesAheadOfFastScroll","Output":"=== RUN   TestLogViewportPrefetchesAheadOfFastScroll\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:53.488437-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestLogViewportPrefetchesAheadOfFastScroll","Output":"--- PASS: TestLogViewportPrefetchesAheadOfFastScroll (0.01s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:53.488473-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestLogViewportPrefetchesAheadOfFastScroll","Elapsed":0.01}
+{"Time":"2026-12-27T08:26:53.488547-08:00","Action":"run","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestChromeTooltipSteadyPaint"}
+{"Time":"2026-12-27T08:26:53.488553-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestChromeTooltipSteadyPaint","Output":"=== RUN   TestChromeTooltipSteadyPaint\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:53.488774-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestChromeTooltipSteadyPaint","Output":"--- PASS: TestChromeTooltipSteadyPaint (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:53.488785-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Test":"TestChromeTooltipSteadyPaint","Elapsed":0}
+{"Time":"2026-12-27T08:26:53.48882-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-12-27T08:26:53.4898-08:00","Action":"output","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Output":"ok  \tgithub.com/1lck/Lithe-IDEA/desktop/internal/workbench\t2.732s\n"}
+{"Time":"2026-12-27T08:26:53.489814-08:00","Action":"pass","Package":"github.com/1lck/Lithe-IDEA/desktop/internal/workbench","Elapsed":2.732}

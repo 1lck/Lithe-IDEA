@@ -1,0 +1,79 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope
+cpu: Apple M4
+BenchmarkEditorRopeBuild/go/100KiB-10         	   23572	      9788 ns/op	10464.00 MB/s	  114234 B/op	      69 allocs/op
+BenchmarkEditorRopeBuild/go/10MiB-10          	     291	    806863 ns/op	12995.73 MB/s	11315273 B/op	    5897 allocs/op
+BenchmarkEditorRopeTypePair/go/100KiB-10      	 1040930	       229.8 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorRopeTypePair/go/10MiB-10       	  640077	       320.9 ns/op	    2976 B/op	      10 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope	1.845s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkEditorSyntaxCandidates/go/100KiB-10         	    2769	     85720 ns/op	   18009 B/op	      54 allocs/op
+BenchmarkEditorSyntaxCandidates/java/100KiB-10       	    3014	     81738 ns/op	   17173 B/op	      58 allocs/op
+BenchmarkEditorSyntaxCandidates/markdown/100KiB-10   	    3070	     81037 ns/op	   11035 B/op	     170 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/100KiB-10       	    2823	     87381 ns/op	   92430 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/go/10MiB-10        	    2666	     89426 ns/op	  111605 B/op	      84 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/100KiB-10     	    2584	     94774 ns/op	  111885 B/op	      83 allocs/op
+BenchmarkEditorSyntaxViewportCold/java/10MiB-10      	    2793	     87891 ns/op	   95598 B/op	      81 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/100KiB-10 	    2912	     83017 ns/op	  110945 B/op	     224 allocs/op
+BenchmarkEditorSyntaxViewportCold/markdown/10MiB-10  	    3000	     75266 ns/op	  101899 B/op	     166 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/100KiB-10       	  234129	      1021 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/go/10MiB-10        	  224865	      1089 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/100KiB-10     	  229470	      1052 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/java/10MiB-10      	  238437	      1004 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/100KiB-10 	  251043	       926.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxViewportWarm/markdown/10MiB-10  	  260148	       935.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/100KiB-10         	   87706	      2604 ns/op	    2529 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/go/10MiB-10          	   88344	      2709 ns/op	    2961 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/100KiB-10       	   99882	      2435 ns/op	    2528 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/java/10MiB-10        	   92415	      2553 ns/op	    2961 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/100KiB-10   	   97407	      2465 ns/op	    2529 B/op	       6 allocs/op
+BenchmarkEditorSyntaxTypeInLine/markdown/10MiB-10    	   92912	      2575 ns/op	    2961 B/op	      10 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/100KiB-10        	    6675	     37118 ns/op	    3089 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/go/10MiB-10         	    5804	     42310 ns/op	    3562 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/100KiB-10      	    5696	     43133 ns/op	    3108 B/op	      19 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/java/10MiB-10       	    6843	     34237 ns/op	    3554 B/op	      23 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/100KiB-10  	    6318	     39106 ns/op	    4848 B/op	     114 allocs/op
+BenchmarkEditorSyntaxTypeCatchUp/markdown/10MiB-10   	    7381	     33973 ns/op	    4650 B/op	      83 allocs/op
+BenchmarkEditorSyntaxFullPass/go/100KiB-10           	     199	   1195051 ns/op	  85.71 MB/s	  122751 B/op	     599 allocs/op
+BenchmarkEditorSyntaxFullPass/java/100KiB-10         	     211	   1126051 ns/op	  90.96 MB/s	  104712 B/op	     573 allocs/op
+BenchmarkEditorSyntaxFullPass/markdown/100KiB-10     	     382	    628839 ns/op	 163.00 MB/s	   98848 B/op	    1213 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/100KiB-10      	    5683	     40163 ns/op	   36272 B/op	     157 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/go/10MiB-10       	      40	   5657569 ns/op	 3543920 B/op	   13853 allocs/op
+BenchmarkEditorSyntaxSemanticBuild/longline/100KiB-10         	    2751	     87997 ns/op	  622976 B/op	      16 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	9.296s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editorview
+cpu: Apple M4
+BenchmarkEditorViewMinimapEdit/enter/100KiB-10         	     664	    312850 ns/op	    320000 minimap-px/op	       372.5 minimap-rows/op	    3474 B/op	       6 allocs/op
+BenchmarkEditorViewMinimapEdit/enter/10MiB-10          	     771	    305350 ns/op	    320000 minimap-px/op	       377.5 minimap-rows/op	    4065 B/op	      10 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/100KiB-10         	   16762	     14355 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewMinimapEdit/caret/10MiB-10          	   18031	     13379 ns/op	         0 minimap-px/op	         0 minimap-rows/op	      32 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/100KiB-10          	   12865	     18590 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/large-fold/10MiB-10           	   11875	     20158 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/100KiB-10                  	   16875	     14246 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/go/10MiB-10                   	   20497	     11693 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/100KiB-10                	   15300	     15685 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/java/10MiB-10                 	   20456	     11737 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/100KiB-10             	   16576	     14486 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/minimap/10MiB-10              	   20757	     11716 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/100KiB-10            	   43035	      5278 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/longline/10MiB-10             	   58743	      4189 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/100KiB-10                 	   13178	     18184 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/cjk/10MiB-10                  	   15891	     15080 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/100KiB-10               	   12483	     19188 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/mixed/10MiB-10                	   10000	     20232 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/100KiB-10           	   16526	     14557 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/selection/10MiB-10            	   20400	     11716 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/100KiB-10             	   12061	     19869 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewPaint/markers/10MiB-10              	   14540	     16491 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/100KiB-10      	     600	    379330 ns/op	    504000 p99-ns	    657750 worst-ns	  202590 B/op	     627 allocs/op
+BenchmarkEditorViewWorstFrame/open-wrap/10MiB-10       	      75	   3017491 ns/op	    353333 p99-ns	    353333 worst-ns	  287269 B/op	     620 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	9.906s

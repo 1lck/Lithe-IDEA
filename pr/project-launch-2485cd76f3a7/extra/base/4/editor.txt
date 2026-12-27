@@ -1,0 +1,17 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/rope	0.377s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax
+cpu: Apple M4
+BenchmarkEditorSyntaxFirstUse/java-10         	    4188	     55403 ns/op	   87847 B/op	     137 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	0.778s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/editorview
+cpu: Apple M4
+BenchmarkEditorViewWrapSettle/100KiB-10         	     758	    314346 ns/op	         1.000 frames	    221208 gc-pause-max-ns	   1260959 max-cpu-ns	   7732336 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	   1260959 worst-cpu-ns	   1281625 worst-ns	  208351 B/op	     640 allocs/op
+BenchmarkEditorViewWrapSettle/10MiB-10          	      30	   7000243 ns/op	       345.4 frames	    116375 gc-pause-max-ns	    206750 max-cpu-ns	    908008 mutex-wait-ns	         0 over-25ms	         0 over-5ms	         0 sched-wait-over-1ms	         0 sched-wait-over-5ms	    191042 worst-cpu-ns	    236291 worst-ns	 2635788 B/op	    2220 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	1.435s

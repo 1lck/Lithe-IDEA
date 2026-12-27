@@ -1,0 +1,11 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/workbench
+cpu: Apple M4
+BenchmarkLargeDocumentEncoding/read/utf-16le/64MiB-10         	       1	 190427291 ns/op	 599.70 MB/s	587681560 B/op	   41717 allocs/op
+BenchmarkLargeDocumentEncoding/firstFrame/utf-16le/64MiB-10   	       1	 201337375 ns/op	 567.20 MB/s	579086272 B/op	   48022 allocs/op
+BenchmarkLargeDocumentEncoding/write/utf-16le/64MiB-10        	       1	 189582417 ns/op	 602.37 MB/s	514614504 B/op	    1728 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/workbench	3.242s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentchat	0.473s

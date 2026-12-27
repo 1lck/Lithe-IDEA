@@ -1,0 +1,27 @@
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editorview	0.217s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/logwindow	0.355s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/core
+cpu: Apple M4
+BenchmarkOutputEncodingBridge/ascii/4096/text-10   	      66	   3622286 ns/op	  72.38 MB/s	 1928839 B/op	    1531 allocs/op
+BenchmarkOutputEncodingBridge/ascii/4096/bytes-10  	      58	   4290536 ns/op	  61.11 MB/s	 2644927 B/op	    1684 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/text-10  	      76	   3187962 ns/op	  82.25 MB/s	 2007880 B/op	     249 allocs/op
+BenchmarkOutputEncodingBridge/ascii/32768/bytes-10 	      64	   3749345 ns/op	  69.93 MB/s	 2681246 B/op	     274 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/core	2.730s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/textmate	0.149s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/editor/syntax	0.160s
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/settingswindow	0.471s
+goos: darwin
+goarch: arm64
+pkg: github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin
+cpu: Apple M4
+BenchmarkPluginNativeView/Scroll/inside/2000rows-10         	    1363	    160906 ns/op	   33858 B/op	     777 allocs/op
+PASS
+ok  	github.com/1lck/Lithe-IDEA/desktop/internal/nativeplugin	0.774s
