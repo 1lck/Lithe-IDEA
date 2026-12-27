@@ -980,7 +980,7 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	ui.Column().FillWidth().Gap(9).Children(func() {
 		w.installedField(i18n.Shared(language, "native.status"), func() { w.statusPill(language, fact) })
 		if len(fact.Dependencies) > 0 {
-			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyLinks(language, fact.Dependencies) })
+			w.installedField(i18n.Shared(language, "desktop.plugins.dependency.label"), func() { w.dependencyPills(language, fact.Dependencies) })
 		}
 		w.installedField(i18n.Shared(language, "native.provides"), func() {
 			w.installedTags(w.providedKinds(language, fact), none)
@@ -1031,28 +1031,46 @@ func (w *window) installedOverview(language i18n.Language, fact PluginFacts) {
 	w.marketOverview(entry)
 }
 
-// dependencyLinks names the plugins one depends on. The name leads to that plugin: to its details
-// when it is installed, else to its listing, which installs it.
-func (w *window) dependencyLinks(language i18n.Language, dependencies []core.PluginDependency) {
+// dependencyPills names the plugins one depends on, each in a pill that leads to that plugin: to
+// its details when it is installed, else to its listing, which installs it.
+func (w *window) dependencyPills(language i18n.Language, dependencies []core.PluginDependency) {
 	facts := w.installedFacts()
-	for index, dependency := range dependencies {
-		ui.KeyInt(index)
-		ui.Row().Shrink(1).MinWidth(0).Gap(8).Items(ui.Center).Children(func() {
+	ui.Flow().Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+		for index, dependency := range dependencies {
+			ui.KeyInt(index)
 			at := slices.IndexFunc(facts, func(other PluginFacts) bool { return other.ID == dependency.ID })
+			name := dependency.Name
 			if at >= 0 {
-				if w.installedLink(installedName(facts[at])).Clicked() {
-					w.showInstalled(dependency.ID)
-					w.installed.tab = installedOverview
+				name = installedName(facts[at])
+			}
+			pill := ui.ButtonBase(name).Shrink(1).MinWidth(0).Height(24).PadLeft(5).PadRight(10).Gap(6).Radius(gfx.RadiusFull).Items(ui.Center).
+				Background(w.pal.card).Border(1, w.pal.border).Hover(ui.Look{}.Background(w.pal.hover).Border(w.pal.accent))
+			pill.Children(func() {
+				if at >= 0 {
+					w.installedPluginIcon(facts[at], 14)
+				} else {
+					entry, _ := w.marketEntry(dependency.ID)
+					w.pluginIcon(entry.Icon, dependency.ID, name, 14, nil)
 				}
-				return
+				ui.Text(name).FontSize(12).Color(w.pal.text).Shrink(1).MinWidth(0).Ellipsis()
+				if at < 0 {
+					ui.Text(i18n.Shared(language, "desktop.marketplace.install")).FontSize(12).Weight(gfx.WeightMedium).Color(w.pal.accent).Shrink(0)
+				}
+			})
+			if !pill.Clicked() {
+				continue
 			}
-			named := w.installedLink(dependency.Name).Clicked()
-			if ui.Button(i18n.Shared(language, "desktop.marketplace.install")).Small().Outline().Clicked() || named {
-				// The page showing the link still draws what it started with.
-				ui.After(func() { w.showDependencyListing(dependency.ID) })
-			}
-		})
-	}
+			// The page showing the pill still draws what it started with.
+			ui.After(func() {
+				if at < 0 {
+					w.showDependencyListing(dependency.ID)
+					return
+				}
+				w.showInstalled(dependency.ID)
+				w.installed.tab = installedOverview
+			})
+		}
+	})
 }
 
 // showDependencyListing shows pluginID on the Marketplace: in the official store when this client

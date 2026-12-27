@@ -551,9 +551,9 @@ func (w *window) marketDetail(language i18n.Language) {
 					w.marketMetadata(i18n.Shared(language, "native.platforms"), strings.Join(selected.Platforms, ", "))
 				}
 				if len(selected.Dependencies) > 0 {
-					ui.Row().FillWidth().Gap(12).Children(func() {
+					ui.Row().FillWidth().Gap(12).Items(ui.Baseline).Children(func() {
 						ui.Text(i18n.Shared(language, "desktop.plugins.dependency.label")).Width(96).Shrink(0).FontSize(12).Color(w.pal.muted)
-						ui.Flow().Grow(1).Shrink(1).MinWidth(0).Gap(12).Children(func() { w.dependencyLinks(language, selected.Dependencies) })
+						w.dependencyPills(language, selected.Dependencies)
 					})
 				}
 				if state := w.pluginState(selected.ID); state.Installed {
