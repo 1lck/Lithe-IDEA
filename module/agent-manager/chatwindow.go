@@ -302,7 +302,6 @@ func (c *chatWindow) toolView() {
 				chat.Actions(p)
 			}
 		})
-		c.cliActions()
 		ui.Column().FillWidth().Grow(1).Shrink(1).MinHeight(0).Clip().EllipsisTooltipOn(ui.TooltipLeft).Children(func() { chat.Panel(p) })
 	})
 }

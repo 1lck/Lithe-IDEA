@@ -34,6 +34,9 @@ type workspace struct {
 	repository lithe.GitRepository
 	// The window thread coalesces changes while one batch is on the wire.
 	stripeBadge, sendingBadges bool
+	// Managed CLI status per agent key, owned by the windows' thread.
+	cliStates      map[string]agentchat.AgentCLIStatus
+	cliAutoChecked bool
 }
 
 // place is how Lithe describes an open workspace.
@@ -108,6 +111,9 @@ func (m *module) contextsChanged(json.RawMessage) error {
 					if previous.trusted && (!place.trusted || previous.reference != place.reference || previous.root != place.root || previous.remote != place.remote) {
 						w.chat.CloseProject()
 					}
+					if previous.trusted != place.trusted || previous.reference != place.reference || previous.root != place.root || previous.remote != place.remote {
+						w.resetCLIStates()
+					}
 					w.Invalidate()
 				} else {
 					delete(m.workspaces, id)
@@ -132,7 +138,7 @@ func (m *module) keep(place *place) {
 	w := &workspace{m: m, close: cancel, tabs: map[int]*chatTab{}}
 	w.place.Store(place)
 	w.project = &agentchat.Project{Root: place.root, Context: ctx, Remote: place.remote, Workspace: w}
-	w.chat = agentchat.New(agentchat.Options{Host: w, Kernel: m.kernel, AIWindow: management{m, w}})
+	w.chat = agentchat.New(agentchat.Options{Host: w, Kernel: m.kernel, AIWindow: management{m, w}, CLI: w})
 	m.workspaces[id] = w
 	w.chat.SetCatalog(m.plugins.Load().catalog, true)
 }
@@ -141,6 +147,7 @@ func (m *module) keep(place *place) {
 func (m *module) catalogChanged() {
 	m.guest.Post(func() {
 		for _, w := range m.workspaces {
+			w.resetCLIStates()
 			w.chat.SetCatalog(m.plugins.Load().catalog, true)
 			w.Invalidate()
 		}

@@ -310,44 +310,13 @@ func (a *Chat) agentsEmpty() {
 // editor-tab conversations when every open conversation lives in the editor area, or how to
 // start a new conversation.
 func (a *Chat) agentsChat(p *Project) {
-	v := &a.agentsView
-	lang := a.language()
 	conversation := a.SidebarConversation()
 	if conversation == nil {
 		if editorList := a.editorConversations(); len(editorList) > 0 {
 			a.agentsEditorSessionsOverview(p, editorList)
 			return
 		}
-		ui.Column().Fill().Center().Gap(10).PadX(contentPad).Children(func() {
-			message := i18n.Shared(lang, "desktop.agents.noConversation")
-			if v.starting() {
-				message = i18n.Shared(lang, "desktop.agents.starting")
-			}
-			ui.Paragraph(message, 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-			if v.starting() {
-				return
-			}
-			unable := false
-			for i, agent := range v.catalog {
-				ui.KeyInt(i)
-				start := ui.Button(i18n.SharedFormat(lang, "desktop.agents.newSession", map[string]string{"agent": agent.DisplayName})).
-					Outline().Disabled(!a.canStartConversation(agent))
-				if start.Clicked() {
-					ui.After(func() { a.startConversation(p, agent, "") })
-				}
-				unable = unable || !agent.MayRun || !agent.HasMode("native") || !agent.HasForm("conversation")
-			}
-			if len(v.catalog) == 1 && a.canStartConversation(v.catalog[0]) {
-				ui.Key("new-editor")
-				if ui.Button(i18n.Shared(lang, "desktop.agents.newInEditor")).Ghost().Clicked() {
-					agent := v.catalog[0]
-					ui.After(func() { a.startConversationIn(p, agent, "", true) })
-				}
-			}
-			if unable {
-				ui.Paragraph(i18n.Shared(lang, "desktop.agents.noNativeMode"), 3).FillWidth().TextCenter().Color(a.colors.Subtle)
-			}
-		})
+		a.agentsLauncher(p)
 		return
 	}
 	ui.Column().Fill().Children(func() {
