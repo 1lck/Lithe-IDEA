@@ -4,18 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
-	"time"
-
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
-	"github.com/1lck/Lithe-IDEA/desktop/internal/core"
 )
 
 func TestComposerSharedFixture(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/composer-v1.json"))
+	data, err := os.ReadFile("../../testdata/composer.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +38,6 @@ func TestComposerSharedFixture(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	client := NewClient(core.NewClient())
-	ctx := context.Background()
 	for _, tc := range fixture.Analyze {
 		if got := AnalyzeComposer(tc.Request.Text, tc.Request.Cursor); !reflect.DeepEqual(got, tc.Expected) {
 			t.Fatalf("analyze %q at %d = %+v; want %+v", tc.Request.Text, tc.Request.Cursor, got, tc.Expected)
@@ -60,10 +53,6 @@ func TestComposerSharedFixture(t *testing.T) {
 			t.Fatalf("reconcile = %+v", got)
 		}
 	}
-	got, err := client.ComposerSuggest(ctx, ComposerSuggestRequest{Text: "@file", Cursor: 5})
-	if err != nil || got.Source != "none" || len(got.Items) != 0 || got.Analysis.TriggerKind == nil || *got.Analysis.TriggerKind != "file" {
-		t.Fatalf("file suggestion = %+v, %v", got, err)
-	}
 	if len(fixture.Items) != 5 || fixture.Items[3].Name != "检查Changes" {
 		t.Fatalf("items = %+v", fixture.Items)
 	}
@@ -77,7 +66,7 @@ func TestComposerSharedFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		transcript := NewTranscript("fixture", "dev.lithe.test.agent", "sample")
-		transcript.Install(ProjectionBatch{Pages: []projectionPage{{Reset: true, Revision: 1, Header: &h}}})
+		transcript.Install(ViewUpdate{Reset: true, Revision: 1, Header: &h})
 		if (transcript.ComposerItems != nil) != tc.reported {
 			t.Fatalf("header %s lost reported state", tc.header)
 		}
@@ -86,39 +75,6 @@ func TestComposerSharedFixture(t *testing.T) {
 	transcript.ShowPending(fixture.Prompt.Text, nil, fixture.Prompt.References...)
 	if !slices.Equal(transcript.Entries[0].References, fixture.Prompt.References) {
 		t.Fatal("pending prompt lost references")
-	}
-}
-
-func TestComposerColdStartReadsEnabledSyntheticSkill(t *testing.T) {
-	client := NewClient(core.NewClient())
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	manifest := json.RawMessage(`{"schemaVersion":0,"id":"dev.lithe.test.composer","displayName":"Composer test","version":"1.0.0","pluginAPIVersion":0,"requires":{"agents":0,"backend":0},"requiresTools":["sample-cli"],"vendor":{"id":"dev.lithe.test","displayName":"Tests","signatureRequirement":"publisherPackage"},"permissions":["agents.native","agents.run","agents.configuration","backend.launch"],"activationEvents":["onAgent:sample"],"agents":[{"id":"sample","displayName":"Sample","tool":"sample-cli","native":{"function":"agent.launch"},"configuration":{"skills":{"roots":["${userHome}/skills"]}}}],"backend":{"launch":{"kind":"packaged","path":"bin/backend"}}}`)
-	configured, err := client.Configure(ctx, []ConfiguredPlugin{{Manifest: manifest, GrantedPermissions: []string{PermissionNative, PermissionRun, PermissionConfiguration, "backend.launch"}}})
-	if err != nil || len(configured.Rejected) != 0 || len(configured.Agents) != 1 {
-		t.Fatalf("configure=%+v %v", configured, err)
-	}
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
-		defer stop()
-		if _, err := client.Configure(cleanup, nil); err != nil {
-			t.Error(err)
-		}
-	})
-	home, library := t.TempDir(), t.TempDir()
-	skill := filepath.Join(home, "skills", "check")
-	if err := os.MkdirAll(skill, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: check\ndescription: Check changes\n---\n\nCheck the changes."), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.ConfigureLibrary(ctx, LibraryConfig{Directory: library, UserHome: home}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := client.ComposerSuggest(ctx, ComposerSuggestRequest{Text: "¥ch", Cursor: 4, Agent: "dev.lithe.test.composer/sample"})
-	if err != nil || got.Source != "library" || len(got.Items) != 1 || got.Items[0].InsertText != "$check " || !slices.Equal(got.Items[0].MatchSpans, [][2]int{{0, 2}}) {
-		t.Fatalf("cold start=%+v %v", got, err)
 	}
 }
 

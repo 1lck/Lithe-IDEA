@@ -108,3 +108,16 @@ func (c *Client) ComposerSuggest(ctx context.Context, request ComposerSuggestReq
 	err := c.core.Execute(ctx, "agents.composerSuggest", request, &out)
 	return out, err
 }
+
+// Valid says whether an agent can offer the item.
+func (i ComposerItem) Valid() bool {
+	return ComposerReference{Kind: i.Kind, ID: i.ID, Name: i.Name}.Valid() &&
+		len(i.Description) <= 1024 && len(i.ArgumentHint) <= 256 && len(i.Source) <= 64
+}
+
+// Valid says whether the name can be written as one word after a / or $.
+func (r ComposerReference) Valid() bool {
+	return slices.Contains([]string{"command", "skill", "mcp"}, r.Kind) && r.ID != "" && len(r.ID) <= 256 &&
+		r.Name != "" && len(r.Name) <= 128 && r.Name[0] != '/' && r.Name[0] != '$' &&
+		!strings.ContainsFunc(r.Name, func(letter rune) bool { return unicode.IsSpace(letter) || unicode.IsControl(letter) })
+}

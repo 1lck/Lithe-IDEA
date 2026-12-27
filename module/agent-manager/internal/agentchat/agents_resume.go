@@ -176,13 +176,13 @@ func (a *Chat) resumeInPlace(p *Project, conversation *Conversation, agent agent
 		if reader != nil {
 			previous, err = reader.Open(ctx, kernel, agent.Key(), cwd)
 		}
-		var update agents.ProjectionBatch
+		var update agents.ViewUpdate
 		var transfer func() bool
 		if err == nil {
 			session, probe, path, err = a.startAgentSession(ctx, kernel, service, agent, root, sessionID, previous, base)
 			if err == nil {
 				transfer = context.AfterFunc(p.Context, func() { a.closeUnclaimedAgentSession(kernel, session) })
-				update, err = kernel.ReadProjection(ctx, session, 0)
+				update, err = kernel.ReadView(ctx, session, 0)
 				if err != nil && transfer() {
 					a.closeUnclaimedAgentSession(kernel, session)
 					transfer = nil
@@ -263,7 +263,7 @@ func (conversation *Conversation) installResumedTranscript(next *agents.Transcri
 		}
 	}
 	conversation.clearRecordTicket = 0
-	conversation.projectionRetryAt = time.Time{}
+	conversation.viewRetryAt = time.Time{}
 	conversation.transcript = next
 	conversation.prunedCount = -1
 	conversation.timed = 0

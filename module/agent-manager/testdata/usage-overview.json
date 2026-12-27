@@ -1,0 +1,22 @@
+{
+  "callStartMs": 1793593800000,
+  "query": {
+    "groupBy": "day",
+    "splitBy": "model",
+    "detail": true,
+    "sinceMs": 1793332800000,
+    "untilMs": 1793682000000,
+    "utcOffsetSeconds": -18000,
+    "overview": {
+      "todayMs": 1796101200000,
+      "initialOffset": -14400,
+      "offsets": [
+        {
+          "atMs": 1793512800000,
+          "seconds": -18000
+        }
+      ]
+    }
+  },
+  "date": "2026-11-01"
+}

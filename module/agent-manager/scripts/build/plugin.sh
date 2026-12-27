@@ -7,14 +7,10 @@ mode=${1:-package}
 # Only the dev tag turns on Viva's attribute checks, which the window tests rely on.
 case "$mode" in
     test)
-        scripts/library.sh test
         exec scripts/go.sh test -tags dev -count=1 ./...
         ;;
     check)
-        scripts/library.sh fmt
-        scripts/library.sh clippy
         scripts/go.sh vet -tags dev ./...
-        scripts/library.sh test
         scripts/go.sh test -tags dev -count=1 ./...
         ;;
     package) ;;
@@ -42,7 +38,7 @@ work=$(mktemp -d .artifacts/build.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/package/bin"
 build=(bash scripts/go.sh build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/package/$backend" .)
-# The backend links Rust and cgo code, so it needs at least the glibc it was built with. What CI
+# The backend links Core and cgo code, so it needs at least the glibc it was built with. What CI
 # ships is built like the Linux client; a local build only has to run on this computer.
 if [[ $os == linux && -n ${CI:-} ]]; then
     build=(../../scripts/ci/common/linux-glibc228-env.sh exec "${build[@]}")

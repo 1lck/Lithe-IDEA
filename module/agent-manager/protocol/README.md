@@ -39,6 +39,8 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 | `agents[].icon` | `svg` 是图标本身，`darkSvg` 可选，用于深色主题。模块读不到插件包里的文件，所以要写在这里。只能用填充，不能用描边、文字和图片。画不出来的图标换成通用图标，不影响 Agent |
 
 - `data` 最多 16 KiB。
+- 模块读取 `data` 时逐个检查 Agent 的字段。有一个字段不符合契约，或者写了契约里没有的字段，整个插件就不可用，错误信息指出是哪个字段。`data` 顶层不认识的字段会被忽略。
+- 少写一个权限只关闭对应的能力，Agent 仍然列出来：运行会话要 `agents.run`，声明了 `native` 时还要 `agents.native`；读取会话记录要 `agents.sessions.read`；读写配置要 `agents.configuration`。
 - 顶层的 `requiresTools` 列出各 Agent 的 `tool`。Lithe 只回答插件自己列出的工具在哪里。
 - 清单顶层不再写 `agents`，也不再写 `agents.*` 权限和 `onAgent:` 事件。
 - 没装提供这个扩展点的模块时，Lithe 不运行插件，并说明缺少哪个模块。`provider` 就是提示里的名字。
@@ -109,7 +111,7 @@ Agent 插件在 `plugin.json` 里扩展 `lithe.agentAdapter`，Agent 的信息�
 
 ### 原生会话
 
-固定 Core 需要一个存活进程来维持会话。模块将 `native` 映射为 `agentAdapter.lease`，插件用原 launch 参数应答 `{"executable":{"kind":"tool","tool":"sample"},"arguments":[]}`。这只确认工具标识；模块用自己的程序持有会话，丢弃插件提供的启动参数、环境，不把输入传给实际 CLI。插件不需注册 `agentAdapter.resolveTool`。
+模块靠一个存活的进程来维持会话。模块将 `native` 映射为 `agentAdapter.lease`，插件用原 launch 参数应答 `{"executable":{"kind":"tool","tool":"sample"},"arguments":[]}`。这只确认工具标识；模块用自己的程序持有会话，丢弃插件提供的启动参数、环境，不把输入传给实际 CLI。插件不需注册 `agentAdapter.resolveTool`。
 
 插件在 `didStart` 按 `agentID`、`cwd` 核验当前可信本地工作区，自行解析并启动真正的 CLI，按通道和 session 隔离。`didPrompt`、权限决定和取消由插件直接写子进程，输出翻译成 `lithe/host/agents/report` 事件。取消一轮不等于结束会话。工作区关闭、信任丢失、`didExit` 或通道断开后必须关闭管道、终止子进程及其后代并等待回收；异常退出要结束正在进行的轮次。不要把 CLI 凭据或环境回传模块。
 

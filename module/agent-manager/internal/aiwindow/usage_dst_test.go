@@ -10,7 +10,6 @@ import (
 	// run the same on a machine that has none.
 	_ "time/tzdata"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -228,7 +227,7 @@ func TestUsageCustomRangeAcrossAClockChangeCountsEveryRequestOnItsOwnDate(t *tes
 	if o := m.usage.overview; o.calls != 7 || o.totals.input != 280 {
 		t.Fatalf("the total is %d requests and %d input, want 7 and 280", o.calls, o.totals.input)
 	}
-	data, err := os.ReadFile(contractfixture.CoreFixture("ai/agent-usage-overview-v1.json"))
+	data, err := os.ReadFile("../../testdata/usage-overview.json")
 	if err != nil {
 		t.Fatal(err)
 	}

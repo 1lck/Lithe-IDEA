@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,9 +87,6 @@ type agentsState struct {
 	starts map[string]bool
 	// recoveryAcks are retained until Core confirms the wait carrying them.
 	recoveryAcks []uint64
-	// undecoded are the kinds of the events this build could not decode that were reported
-	// already (reportUndecodedAgentEvents).
-	undecoded map[string]bool
 
 	// resumePrompts and resumeAttachments are the message and attachments typed under recorded
 	// sessions, by agentResumeKey, waiting for the conversation that resumes the session
@@ -155,7 +152,7 @@ type Conversation struct {
 	recordTicket uint64
 	// A failed view read retries independently. A withheld history ticket also requires a full snapshot.
 	clearRecordTicket uint64
-	projectionRetryAt time.Time
+	viewRetryAt       time.Time
 	resumeAfterPage   Surface
 	agent             agents.CatalogAgent
 	transcript        *agents.Transcript
@@ -576,7 +573,7 @@ func (a *Chat) SetCatalog(catalog []agents.CatalogAgent, known bool) {
 			conversation.resumeAfterPage = ""
 			if conversation.transcript.Session != "" {
 				conversation.clearRecordTicket = conversation.recordTicket
-				conversation.projectionRetryAt = time.Time{}
+				conversation.viewRetryAt = time.Time{}
 			}
 		}
 	}
@@ -764,17 +761,13 @@ func (a *Chat) startAgentSession(ctx context.Context, kernel *agents.Client, ser
 		return "", 0, "", err
 	}
 	environment, _ := agents.LaunchEnvironment(base, tool.Environment)
-	rootURI, err := fileURI(root)
-	if err != nil {
-		return "", 0, "", err
-	}
 	probe, err := kernel.Latest(ctx)
 	if err != nil {
 		return "", 0, "", err
 	}
 	session, err = kernel.Start(ctx, agents.StartRequest{
 		PluginID: agent.PluginID, AgentID: agent.AgentID, Cwd: root, ToolPath: tool.Path,
-		RootURI: rootURI, Resume: resume, WorkspaceTrusted: true, Environment: environment, Projection: true, PreviousView: previousView,
+		Resume: resume, WorkspaceTrusted: true, Environment: environment, PreviousView: previousView,
 	})
 	return session, probe, tool.Path, err
 }
@@ -859,30 +852,29 @@ func (v *agentsState) liveConversations() bool {
 }
 
 func (c *Conversation) needsAgentRead(cursor uint64) bool {
-	return c.transcript.Live() || c.transcript.More || c.transcript.ExitSequence > cursor || c.clearRecordTicket != 0 || !c.projectionRetryAt.IsZero()
+	return c.transcript.Live() || c.transcript.More || c.transcript.ExitSequence > cursor || c.clearRecordTicket != 0 || !c.viewRetryAt.IsZero()
 }
 
 // One pump takes a UI-thread snapshot of each session's unfinished work.
-type agentProjectionRead struct {
-	clear            uint64
+type agentViewRead struct {
+	// after is the revision the window has.
+	after, clear     uint64
 	pending, delayed bool
 	err              error
 }
 
-func (v *agentsState) projectionReads(now time.Time) (map[string]uint64, map[string]*agentProjectionRead, time.Duration) {
-	versions := map[string]uint64{}
-	reads := map[string]*agentProjectionRead{}
+func (v *agentsState) viewReads(now time.Time) (map[string]*agentViewRead, time.Duration) {
+	reads := map[string]*agentViewRead{}
 	timeout := agentWaitTimeout
 	for _, c := range v.conversations {
 		if !c.needsAgentRead(v.cursor) {
 			continue
 		}
 		t := c.transcript
-		read := &agentProjectionRead{clear: c.clearRecordTicket, pending: t.More || c.clearRecordTicket != 0 || !c.projectionRetryAt.IsZero(), delayed: now.Before(c.projectionRetryAt)}
+		read := &agentViewRead{after: t.Revision, clear: c.clearRecordTicket, pending: t.More || c.clearRecordTicket != 0 || !c.viewRetryAt.IsZero(), delayed: now.Before(c.viewRetryAt)}
 		reads[t.Session] = read
-		versions[t.Session] = t.Revision
 		if read.delayed {
-			timeout = min(timeout, max(time.Millisecond, c.projectionRetryAt.Sub(now)))
+			timeout = min(timeout, max(time.Millisecond, c.viewRetryAt.Sub(now)))
 		} else if read.pending {
 			timeout = 0
 		}
@@ -890,51 +882,44 @@ func (v *agentsState) projectionReads(now time.Time) (map[string]uint64, map[str
 	if len(reads) == 0 {
 		timeout = 0
 	} // Flush restored drafts after the last CLI exits.
-	return versions, reads, timeout
+	return reads, timeout
 }
 
-// Read each changed session independently so an expired chunk cannot discard another
-// session's update, replay events, or recovery acknowledgements.
-func readAgentProjections(ctx context.Context, kernel *agents.Client, batch *agents.EventBatch, versions map[string]uint64, reads map[string]*agentProjectionRead) {
+// Read each changed session independently, so one that fails cannot discard another session's
+// update, replay events, or recovery acknowledgements.
+func readAgentViews(ctx context.Context, kernel *agents.Client, batch *agents.EventBatch, reads map[string]*agentViewRead) {
 	changed := map[string]bool{}
 	for _, e := range batch.Events {
 		changed[e.Session] = true
 	}
 	for id, read := range reads {
-		if read.delayed {
-			delete(batch.Projections, id)
+		if read.delayed || !read.pending && !changed[id] && !batch.Missed && read.after != 0 {
 			continue
 		}
-		after := versions[id]
-		if !read.pending {
-			if _, inline := batch.Projections[id]; inline || (!changed[id] && !batch.Missed && after != 0) {
-				continue
-			}
-		}
-		delete(batch.Projections, id)
+		after := read.after
 		call, cancel := context.WithTimeout(ctx, agentCallTimeout)
 		if read.clear != 0 {
 			read.err = kernel.ClearRecord(call, id, read.clear)
 			after = 0
 		}
-		var update agents.ProjectionBatch
+		var update agents.ViewUpdate
 		if read.err == nil {
-			update, read.err = kernel.ReadProjection(call, id, after)
+			update, read.err = kernel.ReadView(call, id, after)
 		}
 		cancel()
 		if read.err == nil {
-			batch.Projections[id] = update
+			batch.Views[id] = update
 		}
 	}
 }
 
 // A newer revocation wins over an in-flight read. Keep the local privacy fence
 // until Core acknowledges the same ticket, including when a clear has to be retried.
-func (a *Chat) finishAgentProjectionReads(batch *agents.EventBatch, reads map[string]*agentProjectionRead, now time.Time) {
+func (a *Chat) finishAgentViewReads(batch *agents.EventBatch, reads map[string]*agentViewRead, now time.Time) {
 	for id, read := range reads {
 		c := a.agentsView.conversation(id)
 		if c == nil || c.clearRecordTicket != read.clear {
-			delete(batch.Projections, id)
+			delete(batch.Views, id)
 			continue
 		}
 		if read.delayed {
@@ -944,22 +929,22 @@ func (a *Chat) finishAgentProjectionReads(batch *agents.EventBatch, reads map[st
 			var ce *coreapi.Error
 			if errors.As(read.err, &ce) && ce.Details == "agents.unknownSession" {
 				c.clearRecordTicket = 0
-				c.projectionRetryAt = time.Time{}
+				c.viewRetryAt = time.Time{}
 				c.transcript.More = false
 			} else {
 				a.backgroundFailed("agents_events", read.err)
-				c.projectionRetryAt = now.Add(agentRetryDelay)
+				c.viewRetryAt = now.Add(agentRetryDelay)
 			}
 			continue
 		}
-		if update, ok := batch.Projections[id]; ok {
-			if read.clear != 0 && (len(update.Pages) == 0 || update.Pages[len(update.Pages)-1].Ticket < read.clear) {
-				delete(batch.Projections, id)
-				c.projectionRetryAt = now.Add(agentRetryDelay)
+		if update, ok := batch.Views[id]; ok {
+			if update.Ticket < read.clear {
+				delete(batch.Views, id)
+				c.viewRetryAt = now.Add(agentRetryDelay)
 				continue
 			}
 			c.clearRecordTicket = 0
-			c.projectionRetryAt = time.Time{}
+			c.viewRetryAt = time.Time{}
 		}
 	}
 }
@@ -973,13 +958,14 @@ func (a *Chat) pumpAgentEvents(p *Project) {
 	}
 	v.pumping = true
 	kernel, after := a.agentKernel, v.cursor
-	versions, reads, timeout := v.projectionReads(a.now())
+	reads, timeout := v.viewReads(a.now())
+	sessions := slices.Collect(maps.Keys(reads))
 	acknowledge := slices.Clone(v.recoveryAcks)
 	a.within(Operation{}, func(a *Chat) {
 		a.background(p, 0, func(ctx context.Context) func(*Chat) {
-			batch, err := kernel.WaitProjected(ctx, after, timeout.Milliseconds(), agentEventLimit, acknowledge, versions)
+			batch, err := kernel.WaitEvents(ctx, after, timeout, agentEventLimit, acknowledge, sessions)
 			if err == nil {
-				readAgentProjections(ctx, kernel, &batch, versions, reads)
+				readAgentViews(ctx, kernel, &batch, reads)
 			}
 			if err != nil && ctx.Err() == nil {
 				// The next read waits a moment, so a Core that keeps failing is not asked in a loop.
@@ -995,7 +981,7 @@ func (a *Chat) pumpAgentEvents(p *Project) {
 			}
 			return func(a *Chat) {
 				if err == nil {
-					a.finishAgentProjectionReads(&batch, reads, a.now())
+					a.finishAgentViewReads(&batch, reads, a.now())
 					a.agentsView.recoveryAcks = slices.DeleteFunc(a.agentsView.recoveryAcks, func(sequence uint64) bool {
 						return slices.Contains(acknowledge, sequence)
 					})
@@ -1014,56 +1000,28 @@ func (a *Chat) applyAgentEvents(p *Project, batch agents.EventBatch, err error) 
 	if err != nil {
 		a.backgroundFailed("agents_events", err)
 	} else {
-		a.reportUndecodedAgentEvents(batch)
 		for _, event := range batch.Events {
 			conversation := v.conversation(event.Session)
-			if conversation == nil || event.Undecoded != nil || event.Sequence <= conversation.seen {
+			if conversation == nil || event.Sequence <= conversation.seen {
 				continue
 			}
-			// Core owns transport failures and the SDK owns handler failures. Their
-			// events supply the user-facing outcome without logging it a second time.
-			switch {
-			case event.Event.Kind == "questionAnswered" && !event.Event.Accepted:
+			if event.Event.Kind == "questionAnswered" && !event.Event.Accepted {
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.question.failed"))
-			case event.Event.Kind == "interactionFailed":
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.requestFailed", map[string]string{"reason": i18n.Shared(a.language(), "desktop.agents.reason.backendUnavailable")}))
 			}
 		}
 		for _, event := range batch.Recoveries {
 			conversation := v.conversation(event.Session)
-			if conversation != nil && event.Undecoded == nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
+			if conversation != nil && event.Sequence > conversation.recovered && event.Event.Code != "cancelled" {
 				a.notifyError(i18n.Shared(a.language(), "desktop.agents.input.rejected"))
 			}
 		}
 		applyAgentBatch(v, batch, a.now())
 		a.tendAgentRests(p)
-		a.publishCLIRecoveries(p, batch.Projections)
+		a.publishCLIRecoveries(p, batch.Views)
 		a.notifyAgentBackgroundAttention(p)
 		a.readAgentTitles(p)
 	}
 	a.pumpAgentEvents(p)
-}
-
-// reportUndecodedAgentEvents logs the events of batch this build could not decode and tells the
-// user that one was skipped, once for each kind while the project is open: the events after it
-// still arrive, but what the skipped one said is missing from its conversation.
-func (a *Chat) reportUndecodedAgentEvents(batch agents.EventBatch) {
-	v := &a.agentsView
-	for _, events := range [][]agents.SessionEvent{batch.Events, batch.Recoveries} {
-		for _, event := range events {
-			if event.Undecoded == nil || v.undecoded[event.Event.Kind] {
-				continue
-			}
-			if v.undecoded == nil {
-				v.undecoded = map[string]bool{}
-			}
-			v.undecoded[event.Event.Kind] = true
-			a.backgroundFailed("agents_event_decode", fmt.Errorf("event kind %q: %w", event.Event.Kind, event.Undecoded))
-			if v.conversation(event.Session) != nil {
-				a.notifyError(i18n.SharedFormat(a.language(), "desktop.agents.eventSkipped", map[string]string{"kind": event.Event.Kind}))
-			}
-		}
-	}
 }
 
 // applyAgentBatch folds batch into the conversations of v and moves the cursor past it.
@@ -1075,7 +1033,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			}
 		}
 	}
-	for session, update := range batch.Projections {
+	for session, update := range batch.Views {
 		c := v.conversation(session)
 		if c == nil {
 			continue
@@ -1102,10 +1060,6 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			continue
 		}
 		conversation.seen = event.Sequence
-		if event.Undecoded != nil {
-			// Nothing of the event is known but its kind (reportUndecodedAgentEvents).
-			continue
-		}
 		t := conversation.transcript
 
 		if event.Event.Kind == "interactionState" {
@@ -1132,7 +1086,7 @@ func applyAgentBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
 			}
 		}
 	}
-	for session := range batch.Projections {
+	for session := range batch.Views {
 		if c := v.conversation(session); c != nil {
 			c.timeTurns(now)
 		}

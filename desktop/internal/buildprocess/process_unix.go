@@ -73,3 +73,10 @@ func (p *processPlatform) terminate(process *os.Process) {
 	// sent SIGKILL once; release only clears ownership.
 	p.active = false
 }
+
+func (p *processPlatform) owns(pid int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	group, err := syscall.Getpgid(pid)
+	return p.active && err == nil && group == p.pid
+}

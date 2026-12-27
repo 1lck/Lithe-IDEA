@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter/adaptertest"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -86,18 +87,14 @@ func newFakeWith(t *testing.T, installed ...fakePlugin) *fake {
 	t.Helper()
 	f := &fake{T: t, home: t.TempDir(), keys: map[string]string{}}
 	plugins := adapter.New(f.call)
-	var configured []agents.ConfiguredPlugin
-	var catalog []agents.CatalogAgent
+	var declared []*adapter.Plugin
 	for _, plugin := range installed {
-		for _, declared := range plugin.agents {
-			id := declared["id"].(string)
-			catalog = append(catalog, agents.CatalogAgent{PluginID: plugin.id, AgentID: id, DisplayName: strings.ToUpper(id)})
+		for _, agent := range plugin.agents {
+			agent["displayName"] = strings.ToUpper(agent["id"].(string))
 		}
-		manifest, err := json.Marshal(object{"id": plugin.id, "version": "1.0.0", "agents": plugin.agents})
-		f.must(err)
-		configured = append(configured, agents.ConfiguredPlugin{Manifest: manifest, GrantedPermissions: plugin.granted})
+		declared = append(declared, adaptertest.Declare(t, plugin.id, plugin.granted, plugin.agents...))
 	}
-	f.must(plugins.Configure(configured, catalog))
+	plugins.Configure(declared)
 	f.library = New(redactor{}, plugins, func(operation string, err error) { f.failures = append(f.failures, operation+": "+err.Error()) })
 	f.client = agents.NewClient(f.library)
 	f.must(f.client.ConfigureLibrary(f.Context(), agents.LibraryConfig{Directory: filepath.Join(f.home, "library"), UserHome: f.home}))
@@ -586,8 +583,17 @@ func TestALibraryFileThatIsNoneIsNotReplacedUnseen(t *testing.T) {
 	view.Library.MCPServers[0].Command = ""
 	_, err = f.client.SaveLibrary(t.Context(), view.Revision, view.Library)
 	f.refuses(err, "agentLibrary.invalidLibrary")
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("others may read the values: %v %v", info, err)
+	// Windows reports the read-only attribute in Mode, not a POSIX
+	// permission mask. Compare with an independent 0600 file on the same
+	// filesystem. This does not make any claims about the Windows ACL.
+	private := filepath.Join(f.home, "private-mode")
+	f.must(os.WriteFile(private, nil, 0o600))
+	reference, err := os.Stat(private)
+	f.must(err)
+	info, err := os.Lstat(path)
+	f.must(err)
+	if !info.Mode().IsRegular() || info.Mode().Perm() != reference.Mode().Perm() {
+		t.Fatalf("library mode = %v, want private file mode %v", info.Mode(), reference.Mode())
 	}
 	f.write(path, `{"version":1}`)
 	_, err = f.client.ReadLibrary(t.Context(), agents.LibraryQuery{})

@@ -1,4 +1,4 @@
-// Package agents is the desktop side of API-45 (Agent, matrix id agent-native-sessions). Core
+// Package agents is the desktop side of API-45 (Agent, matrix id agent-native-sessions). Package live
 // runs every agent CLI and relays its lines to the plugin backend that translates them; package
 // records keeps what the CLIs recorded. This package names the agents.*, agentSessions.* and
 // agentUsage.* commands of both, decodes their bounded transcript updates and works out the
@@ -12,12 +12,11 @@ package agents
 import (
 	"context"
 	"errors"
-	"sync"
 	"time"
 )
 
-// Executor runs commands. *core.Client does in Core, and *records.Records answers those about records
-// and usage itself.
+// Executor runs commands. *core.Client does in Core; the packages live, library, records and versions
+// answer theirs and hand on the others.
 type Executor interface {
 	Execute(ctx context.Context, command string, payload, result any) error
 }
@@ -29,46 +28,17 @@ var ErrNotActivating = errors.New("the plugin's backend is stopped and does not 
 // Client sends the agents commands over a Core client.
 type Client struct {
 	core Executor
-	// RateLimits takes over the rate limits a running agent reported. Set it before any call.
-	RateLimits func(plugin, agent string, windows []RateWindow, plan string)
-
-	reporting sync.Mutex
-	// reported are the sessions that reported some since their projection was last read.
-	reported map[string]bool
 }
 
 // NewClient is the agents client of one Core client.
-func NewClient(core Executor) *Client { return &Client{core: core, reported: map[string]bool{}} }
+func NewClient(core Executor) *Client { return &Client{core: core} }
 
-// MaxWait is the longest wait Core accepts for agents.waitEvents.
+// MaxWait is the longest wait for agents.waitEvents.
 const MaxWait = 30 * time.Second
-
-// Configure replaces the agents Core knows with the ones these plugins declare. The host calls it
-// whenever a plugin is installed, updated, enabled, disabled or removed, or a grant changes;
-// Core ends live sessions whose agent is gone or may no longer run.
-func (c *Client) Configure(ctx context.Context, plugins []ConfiguredPlugin) (Configured, error) {
-	if plugins == nil {
-		plugins = []ConfiguredPlugin{}
-	}
-	var out Configured
-	err := c.core.Execute(ctx, "agents.configure", map[string]any{"plugins": plugins}, &out)
-	return out, err
-}
-
-// Catalog lists the configured agents.
-func (c *Client) Catalog(ctx context.Context) ([]CatalogAgent, error) {
-	var out struct {
-		Agents []CatalogAgent `json:"agents"`
-	}
-	err := c.core.Execute(ctx, "agents.catalog", nil, &out)
-	return out.Agents, err
-}
 
 // Sessions lists the live sessions.
 func (c *Client) Sessions(ctx context.Context) ([]LiveSession, error) {
-	var out struct {
-		Sessions []LiveSession `json:"sessions"`
-	}
+	var out LiveSessions
 	err := c.core.Execute(ctx, "agents.sessions", nil, &out)
 	return out.Sessions, err
 }
@@ -79,9 +49,7 @@ func (c *Client) Start(ctx context.Context, request StartRequest) (string, error
 	if request.Environment == nil {
 		request.Environment = map[string]string{}
 	}
-	var out struct {
-		Session string `json:"session"`
-	}
+	var out Started
 	err := c.core.Execute(ctx, "agents.start", request, &out)
 	return out.Session, err
 }
@@ -106,27 +74,14 @@ func (c *Client) Retry(ctx context.Context, session, text string, attachments []
 }
 
 func (c *Client) input(ctx context.Context, session, text string, attachments []string, mode string, expectedTurn, retry uint64, references []ComposerReference) (uint64, error) {
-	payload := map[string]any{"session": session, "text": text}
-	if len(references) > 0 {
-		payload["references"] = references
+	if mode == "send" {
+		mode = ""
 	}
-	if retry != 0 {
-		payload["retrySerial"] = retry
+	request := InputRequest{Session: session, Text: text, Mode: mode, ExpectedTurn: expectedTurn, RetrySerial: retry, References: references}
+	for _, path := range attachments {
+		request.Attachments = append(request.Attachments, InputAttachment{Path: path})
 	}
-	if mode != "send" {
-		payload["mode"] = mode
-	}
-	if expectedTurn != 0 {
-		payload["expectedTurn"] = expectedTurn
-	}
-	if len(attachments) > 0 {
-		attached := make([]map[string]string, len(attachments))
-		for at, path := range attachments {
-			attached[at] = map[string]string{"path": path}
-		}
-		payload["attachments"] = attached
-	}
-	return c.turn(ctx, "agents.prompt", payload)
+	return c.turn(ctx, "agents.prompt", request)
 }
 
 // QueueUpdate is one change the user makes to a session's queue. Core takes at most one of
@@ -146,20 +101,14 @@ type QueueUpdate struct {
 
 // UpdateQueue asks Core for one change to the queue; Core checks it against the queue it holds.
 func (c *Client) UpdateQueue(ctx context.Context, session string, update QueueUpdate) error {
-	payload := map[string]any{"session": session, "resume": update.Resume}
-	if update.Remove != "" {
-		payload["remove"] = update.Remove
-	}
+	request := QueueRequest{Session: session, Remove: update.Remove, Steer: update.Steer, Resume: update.Resume}
 	if update.Move != "" {
-		payload["move"] = map[string]any{"input": update.Move, "to": update.To}
+		request.Move = &QueueMove{Input: update.Move, To: update.To}
 	}
 	if update.Steer != "" {
-		payload["steer"] = update.Steer
-		if update.ExpectedTurn != 0 {
-			payload["expectedTurn"] = update.ExpectedTurn
-		}
+		request.ExpectedTurn = update.ExpectedTurn
 	}
-	return c.core.Execute(ctx, "agents.updateQueue", payload, nil)
+	return c.core.Execute(ctx, "agents.updateQueue", request, nil)
 }
 
 // RespondQuestion answers the exact request Core still considers pending.
@@ -167,42 +116,36 @@ func (c *Client) RespondQuestion(ctx context.Context, session, request string, a
 	if answers == nil {
 		answers = []QuestionAnswer{}
 	}
-	return c.core.Execute(ctx, "agents.respondQuestion", map[string]any{"session": session, "request": request, "answers": answers, "cancelled": cancelled}, nil)
+	return c.core.Execute(ctx, "agents.respondQuestion", QuestionResponse{Session: session, Request: request, Answers: answers, Cancelled: cancelled}, nil)
 }
 
 // Cancel asks the backend to stop the turn in progress.
 func (c *Client) Cancel(ctx context.Context, session string) (uint64, error) {
-	return c.turn(ctx, "agents.cancel", map[string]any{"session": session})
+	return c.turn(ctx, "agents.cancel", SessionRequest{Session: session})
 }
 
 // RespondPermission answers a pending permission request with one of the options the backend
 // listed.
 func (c *Client) RespondPermission(ctx context.Context, session, permission, option string) (uint64, error) {
-	return c.turn(ctx, "agents.respondPermission", map[string]any{
-		"session": session, "permission": permission, "option": option,
-	})
+	return c.turn(ctx, "agents.respondPermission", PermissionResponse{Session: session, Permission: permission, Option: option})
 }
 
 // SetConfigOption picks value for one of the settings the backend last reported. ctx must carry
 // the user's operation: Core takes a pick only for origin.source=user. The backend applies it
 // and reports the settings again.
 func (c *Client) SetConfigOption(ctx context.Context, session, option, value string) error {
-	return c.core.Execute(ctx, "agents.setConfigOption", map[string]any{
-		"session": session, "option": option, "value": value,
-	}, nil)
+	return c.core.Execute(ctx, "agents.setConfigOption", ConfigChange{Session: session, Option: option, Value: value}, nil)
 }
 
 func (c *Client) turn(ctx context.Context, command string, payload any) (uint64, error) {
-	var out struct {
-		Turn uint64 `json:"turn"`
-	}
+	var out TurnAnswer
 	err := c.core.Execute(ctx, command, payload, &out)
 	return out.Turn, err
 }
 
 // Close ends a session: Core closes the CLI's input and ends it after three seconds.
 func (c *Client) Close(ctx context.Context, session string) error {
-	return c.core.Execute(ctx, "agents.close", map[string]any{"session": session}, nil)
+	return c.core.Execute(ctx, "agents.close", SessionRequest{Session: session}, nil)
 }
 
 // IdleClose is Core's answer to CloseIdle. A session that goes on says why in Reason, and
@@ -217,36 +160,30 @@ type IdleClose struct {
 // nothing it does or started is cut short. Core decides that; the answer says whether it did.
 func (c *Client) CloseIdle(ctx context.Context, session string, idle time.Duration) (IdleClose, error) {
 	var answer IdleClose
-	err := c.core.Execute(ctx, "agents.close", map[string]any{"session": session, "idleMilliseconds": idle.Milliseconds()}, &answer)
+	milliseconds := idle.Milliseconds()
+	err := c.core.Execute(ctx, "agents.close", SessionRequest{Session: session, IdleMilliseconds: &milliseconds}, &answer)
 	return answer, err
 }
 
-// WaitEvents waits up to timeout for events after after. Replay is bounded by
-// count and bytes; current interaction snapshots and unacknowledged recoveries
-// remain available separately. Acknowledge only recoveries already restored.
-func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int, acknowledge ...uint64) (EventBatch, error) {
-	timeout = min(max(timeout, 0), MaxWait)
-	payload := map[string]any{"after": after, "timeoutMilliseconds": timeout.Milliseconds()}
-	if limit > 0 {
-		payload["limit"] = limit
-	}
-	if len(acknowledge) > 0 {
-		payload["acknowledge"] = acknowledge
-	}
+// WaitEvents waits up to timeout for events of sessions after after. How many are kept is bounded; the
+// recoveries stay until they are acknowledged, which is for those already restored.
+func (c *Client) WaitEvents(ctx context.Context, after uint64, timeout time.Duration, limit int, acknowledge []uint64, sessions []string) (EventBatch, error) {
 	var out EventBatch
-	err := c.core.Execute(ctx, "agents.waitEvents", payload, &out)
+	err := c.core.Execute(ctx, "agents.waitEvents", WaitRequest{
+		After: after, TimeoutMilliseconds: min(max(timeout, 0), MaxWait).Milliseconds(), Limit: limit, Acknowledge: acknowledge, Sessions: sessions,
+	}, &out)
+	out.Views = map[string]ViewUpdate{}
 	return out, err
 }
 
-// latestProbe is an after past any sequence Core will reach. Waiting after it without a timeout
-// answers no events and, as next, the latest sequence; it stays far below the largest u64 so
-// Core's own after+1 cannot overflow.
+// latestProbe is an after past any sequence there will be: waiting after it without a timeout
+// answers no events and, as next, the latest sequence.
 const latestProbe = 1 << 53
 
-// Latest is the sequence of the latest event Core queued. A window that starts its first
-// session waits after it, so it never reads the events of sessions other windows ran before.
+// Latest is the sequence of the latest event. A window that starts its first session waits after it,
+// so it never reads the events of sessions other windows ran before.
 func (c *Client) Latest(ctx context.Context) (uint64, error) {
-	batch, err := c.WaitEvents(ctx, latestProbe, 0, 1)
+	batch, err := c.WaitEvents(ctx, latestProbe, 0, 1, nil, nil)
 	return batch.Next, err
 }
 
@@ -357,17 +294,13 @@ func (c *Client) Page(ctx context.Context, agent, path string, size uint64, gene
 	return c.readPage(ctx, agent, path, size, generation, cursor, before, nil)
 }
 
-func (c *Client) readPage(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool, target map[string]any) (RecordPage, error) {
-	direction := "after"
+func (c *Client) readPage(ctx context.Context, agent, path string, size uint64, generation int64, cursor uint64, before bool, target *PageTarget) (RecordPage, error) {
+	request := PageRequest{Agent: agent, Path: path, Size: size, Generation: generation, Cursor: cursor, Direction: "after", Projection: target}
 	if before {
-		direction = "before"
-	}
-	req := map[string]any{"agent": agent, "path": path, "size": size, "generation": generation, "cursor": cursor, "direction": direction}
-	if target != nil {
-		req["projection"] = target
+		request.Direction = "before"
 	}
 	var page RecordPage
-	err := c.core.Execute(ctx, "agentSessions.page", req, &page)
+	err := c.core.Execute(ctx, "agentSessions.page", request, &page)
 	return page, err
 }
 

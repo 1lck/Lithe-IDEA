@@ -59,24 +59,6 @@ func TestCLIVersionsSendsTheQueriesAndDecodesTheAnswer(t *testing.T) {
 	}
 }
 
-func TestCatalogDecodesWhatTheHostOffersForAMissingCLI(t *testing.T) {
-	core := &fakeCore{answers: map[string]string{"agents.catalog": `{"agents":[
-		{"pluginID":"dev.lithe.test.agent","agentID":"sample","displayName":"Sample","tool":"sample-cli","modes":["native"],"forms":["terminal"],"readsSessions":false,"checksLatestVersion":true,"mayRun":true,"mayReadSessions":false,"install":{"installers":["first","second"],"url":"https://example.com/agent/install"}},
-		{"pluginID":"dev.lithe.test.agent","agentID":"bare","displayName":"Bare","tool":"bare-cli","modes":["native"],"forms":["terminal"],"readsSessions":false,"checksLatestVersion":false,"mayRun":true,"mayReadSessions":false}
-	]}`}}
-	catalog, err := NewClient(core).Catalog(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	sample, bare := catalog[0], catalog[1]
-	if !sample.ChecksLatestVersion || sample.Install == nil || strings.Join(sample.Install.Installers, ",") != "first,second" || sample.Install.URL != "https://example.com/agent/install" {
-		t.Fatalf("sample = %+v", sample)
-	}
-	if bare.ChecksLatestVersion || bare.Install != nil {
-		t.Fatalf("bare = %+v", bare)
-	}
-}
-
 // What Core accepts as a version and a path is decided before a request goes out: one malformed
 // query makes Core refuse every agent of the request.
 func TestValidVersionAndToolPathFollowTheContract(t *testing.T) {

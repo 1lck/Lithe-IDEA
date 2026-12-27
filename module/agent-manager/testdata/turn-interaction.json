@@ -1,0 +1,90 @@
+{
+  "description": "Core and desktop share this synthetic session: queued prompts appear only on dispatch, rejected steering returns its content, failed answers remain retryable, and stopping wins over a racing completed result.",
+  "initialPrompt": "First task",
+  "phases": [
+    {
+      "actions": [
+        {"command": "agents.prompt", "payload": {"text": "First task"}},
+        {"command": "agents.prompt", "payload": {"mode": "queue", "text": "Second task"}},
+        {"command": "agents.prompt", "payload": {"mode": "queue", "text": "Third task"}},
+        {"report": [
+          {"kind": "interactionCapabilities", "steering": true, "questions": true},
+          {"kind": "questionRequested", "turn": 1, "request": "q1", "questions": [
+            {"id": "scope", "title": "Scope", "text": "Which scope?", "options": [{"id": "file", "label": "Current file"}], "allowText": true}
+          ]}
+        ]}
+      ],
+      "events": [
+        {"kind": "turnStarted", "turn": 1},
+        {"kind": "questionRequested", "turn": 1, "request": "q1", "questions": [
+          {"id": "scope", "title": "Scope", "text": "Which scope?", "options": [{"id": "file", "label": "Current file", "description": ""}], "multiple": false, "allowText": true}
+        ]}
+      ],
+      "interaction": {
+        "kind": "interactionState", "activeTurn": 1, "canPrompt": false, "canSteer": true, "canQueue": true, "canStop": true,
+        "stopping": false, "paused": false,
+        "queue": [{"id": "input-2", "text": "Second task", "attachments": []}, {"id": "input-3", "text": "Third task", "attachments": []}],
+        "questions": [{"turn": 1, "request": "q1", "questions": [
+          {"id": "scope", "title": "Scope", "text": "Which scope?", "options": [{"id": "file", "label": "Current file", "description": ""}], "multiple": false, "allowText": true}
+        ]}], "steering": null, "answering": []
+      }
+    },
+    {
+      "actions": [
+        {"command": "agents.prompt", "payload": {"mode": "steer", "expectedTurn": 1, "text": "Keep this input"}},
+        {"report": [{"kind": "inputResolved", "turn": 1, "input": "input-4", "accepted": false}]},
+        {"command": "agents.respondQuestion", "payload": {"request": "q1", "answers": [{"question": "scope", "options": ["file"]}]}},
+        {"report": [{"kind": "questionAnswered", "turn": 1, "request": "q1", "accepted": false}]}
+      ],
+      "events": [
+        {"kind": "inputResolved", "turn": 1, "input": "input-4", "accepted": false, "content": {"id": "input-4", "text": "Keep this input", "attachments": []}},
+        {"kind": "questionAnswered", "turn": 1, "request": "q1", "accepted": false}
+      ],
+      "interaction": {
+        "kind": "interactionState", "activeTurn": 1, "canPrompt": false, "canSteer": true, "canQueue": true, "canStop": true,
+        "stopping": false, "paused": false,
+        "queue": [{"id": "input-2", "text": "Second task", "attachments": []}, {"id": "input-3", "text": "Third task", "attachments": []}],
+        "questions": [{"turn": 1, "request": "q1", "questions": [
+          {"id": "scope", "title": "Scope", "text": "Which scope?", "options": [{"id": "file", "label": "Current file", "description": ""}], "multiple": false, "allowText": true}
+        ]}], "steering": null, "answering": []
+      }
+    },
+    {
+      "actions": [
+        {"command": "agents.respondQuestion", "payload": {"request": "q1", "answers": [{"question": "scope", "options": ["file"]}]}},
+        {"report": [{"kind": "questionAnswered", "turn": 1, "request": "q1", "accepted": true}]},
+        {"report": [{"kind": "turnEnded", "turn": 1, "reason": "completed"}]}
+      ],
+      "events": [
+        {"kind": "questionAnswered", "turn": 1, "request": "q1", "accepted": true},
+        {"kind": "turnEnded", "turn": 1, "reason": "completed"},
+        {"kind": "promptDispatched", "turn": 2, "input": "input-2", "content": {"id": "input-2", "text": "Second task", "attachments": []}},
+        {"kind": "turnStarted", "turn": 2}
+      ],
+      "interaction": {
+        "kind": "interactionState", "activeTurn": 2, "canPrompt": false, "canSteer": true, "canQueue": true, "canStop": true,
+        "stopping": false, "paused": false,
+        "queue": [{"id": "input-3", "text": "Third task", "attachments": []}], "questions": [], "steering": null, "answering": []
+      }
+    },
+    {
+      "actions": [
+        {"command": "agents.cancel", "payload": {}},
+        {"report": [
+          {"kind": "questionRequested", "turn": 2, "request": "late", "questions": [
+            {"id": "scope", "title": "Scope", "text": "Which scope?", "allowText": true}
+          ]},
+          {"kind": "turnEnded", "turn": 2, "reason": "completed"}
+        ]}
+      ],
+      "events": [{"kind": "turnEnded", "turn": 2, "reason": "completed"}],
+      "interaction": {
+        "kind": "interactionState", "activeTurn": 0, "canPrompt": false, "canSteer": false, "canQueue": true, "canStop": false,
+        "stopping": false, "paused": true,
+        "queue": [{"id": "input-3", "text": "Third task", "attachments": []}], "questions": [], "steering": null, "answering": []
+      }
+    }
+  ],
+  "expectedPrompts": ["First task", "Second task"],
+  "expectedDraft": "Keep this input"
+}

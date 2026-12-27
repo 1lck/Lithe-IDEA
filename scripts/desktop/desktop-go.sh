@@ -7,7 +7,6 @@
 #   GOARCH=amd64 scripts/desktop/desktop-go.sh build ./cmd/lithe
 #   scripts/desktop/desktop-go.sh --exec PROGRAM [ARGS...]
 #   scripts/desktop/desktop-go.sh --print-core-stage
-#   scripts/desktop/desktop-go.sh --module-library build .  (from the module directory)
 #
 # The core is staged before every run so a changed pin or local LITHE_CORE_RUST_DIR cannot leave
 # cgo linking the previous revision. GOOS must be the host OS; GOARCH selects a supported core
@@ -102,20 +101,7 @@ fi
 if [[ "$GO_DEBUG" == "1" ]]; then
     export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-true}"
 fi
-# A module that supplies the Core ABI builds its own archive, not the desktop
-# archive. Share the platform mapping, Cargo import lookup and cgo cache key.
-GO_DIR="$ROOT_DIR/desktop"
-if [[ "${1:-}" == --module-library ]]; then
-    shift
-    if [[ "$LITHE_CORE_TARGET" != "$MAPPED_CORE_TARGET" ]]; then
-        echo "Expected LITHE_CORE_TARGET=$MAPPED_CORE_TARGET for $GOOS-$GOARCH." >&2
-        exit 2
-    fi
-    GO_DIR="$PWD"
-    STAGE_DIR="$(scripts/library.sh build "$PROFILE_FLAG")"
-else
-    STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
-fi
+STAGE_DIR="$("$ROOT_DIR/scripts/desktop/build-desktop-core.sh" "$PROFILE_FLAG")"
 if [[ "${1:-}" == "--print-core-stage" ]]; then
     printf '%s\n' "$STAGE_DIR"
     exit 0
@@ -242,7 +228,7 @@ if command -v node >/dev/null 2>&1 && [[ -f "$ROOT_DIR/scripts/desktop/trim-go-b
     fi
 fi
 
-cd "$GO_DIR"
+cd "$ROOT_DIR/desktop"
 if [[ "${1:-}" == "--exec" ]]; then
     if [[ $# -lt 2 ]]; then
         printf '%s\n' "Usage: $0 --exec PROGRAM [ARGS...]" >&2

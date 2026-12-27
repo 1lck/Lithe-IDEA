@@ -306,15 +306,9 @@ func TestAgentPromptSendsItsAttachmentsAndARefusedOneGivesThemBack(t *testing.T)
 
 	kernel.Fail("agents.prompt", errors.New("session closed"))
 	// A real send is confirmed by the projected user row before another send.
-	var confirmed agents.ProjectionBatch
-	encoded, err := json.Marshal(map[string]any{"Pages": []any{map[string]any{"reset": true, "revision": 1, "rows": []agents.Entry{{Kind: agents.EntryUser, Serial: 1, Turn: 1, Text: entries[0].Text, Attachments: attached}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(encoded, &confirmed); err != nil {
-		t.Fatal(err)
-	}
-	conversation.transcript.Install(confirmed)
+	conversation.transcript.Install(agents.ViewUpdate{Reset: true, Revision: 1, Rows: []agents.Entry{
+		{Kind: agents.EntryUser, Serial: 1, Turn: 1, Text: entries[0].Text, Attachments: attached},
+	}})
 	agentstest.Event(conversation.transcript, agents.Event{Kind: "turnEnded", Turn: 1, Reason: "completed"})
 	conversation.prompt = "and this one?"
 	conversation.attach(attached...)

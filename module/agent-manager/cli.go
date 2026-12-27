@@ -16,15 +16,9 @@ import (
 )
 
 const (
-	cliLaunch     = "agentAdapter.lease"
 	cliFunction   = "agentAdapter.cli"
 	leaseVariable = "LITHE_AGENT_SESSION_LEASE"
 )
-
-type cliContract struct {
-	Version int  `json:"version"`
-	Update  bool `json:"update"`
-}
 
 type cliStatus struct {
 	Version int    `json:"version"`
@@ -79,7 +73,7 @@ func (w *workspace) requestCLI(ctx context.Context, set *pluginSet, p *place, a 
 	if timeout < time.Millisecond {
 		return status, context.DeadlineExceeded
 	}
-	if err := callPlugin(a.PluginID, cliFunction, params, &status, timeout); err != nil {
+	if err := w.m.channels.Call(a.PluginID, cliFunction, params, &status, timeout); err != nil {
 		return status, err
 	}
 	if !status.valid() || ctx.Err() != nil || w.m.plugins.Load() != set || *w.place.Load() != *p ||

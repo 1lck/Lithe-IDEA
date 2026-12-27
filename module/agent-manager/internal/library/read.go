@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -57,7 +58,7 @@ func (l *Library) read(at *place, asked agents.LibraryQuery) (answer agents.Libr
 	}
 	views := l.views(at, library)
 	answer = agents.LibraryView{
-		Directory: at.directory, Revision: revision, Library: hidden(library), PortableHookEvents: portableEvents,
+		Directory: at.directory, Revision: revision, Library: hidden(library), PortableHookEvents: adapter.PortableEvents,
 		Skills: at.skills(), Found: found(library, views), Agents: []agents.LibraryAgent{},
 	}
 	for _, seen := range views {
@@ -112,7 +113,7 @@ func (l *Library) view(to *target, library *agents.Library, held *state) *view {
 	agent, declared := to.agent, to.configuration
 	seen := &view{
 		entry: agents.LibraryAgent{
-			Agent: agent.Key, PluginID: agent.PluginID, AgentID: agent.AgentID, DisplayName: agent.DisplayName, Icon: agent.Icon,
+			Agent: agent.Key, PluginID: agent.PluginID, AgentID: agent.AgentID, DisplayName: agent.DisplayName,
 			MayConfigure: agent.MayConfigure, Editable: declared.Edit != "",
 		},
 		support: serverSupport(declared), hooks: declared.Hooks, records: held.Documents[agent.Key],

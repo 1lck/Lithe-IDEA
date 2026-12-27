@@ -62,7 +62,7 @@ func TestAgentBackgroundAttentionModesAndToastJump(t *testing.T) {
 		}},
 	}
 	deliver := func(batch agents.EventBatch) {
-		h.app.applyAgentEvents(h.app.project(), fixtureProjections(&h.app.agentsView, batch), nil)
+		h.app.applyAgentEvents(h.app.project(), fixtureViews(&h.app.agentsView, batch), nil)
 	}
 	deliver(permBatch)
 	h.redraw()

@@ -26,37 +26,37 @@ Lithe 的 AI 模块，一个普通的插件后端进程。Lithe 提供窗口、�
 | `workspaces.go` | 每个打开的工作区一份对话状态 |
 | `host.go` | 用插件 API 实现对话需要的编辑器能力，例如打开文件、开终端、显示通知 |
 | `settings.go`、`settings_view.go` | 模块自己的设置和设置页 |
-| `plugins.go` | 把 Agent 插件的声明转换成 Agent 代码能读的清单 |
-| `channels.go`、`bridge.c` | 把 Lithe 的插件间通道交给 Rust 库，供运行中的对话使用 |
+| `plugins.go` | 找出已启用的 Agent 插件，读取它们的声明和图标，管理到插件的通道 |
 | `internal/aiwindow/`、`internal/agentchat/` | AI 管理窗口、对话窗口的界面 |
-| `internal/agents/` | 会话、用量、资源库和供应商命令的客户端。会话记录和用量交给 `internal/records/`，CLI 版本检查交给 `internal/versions/`，资源库、供应商和方案交给 `internal/library/`，输入框的 `@`、`/`、`$` 解析在本包，运行中的对话调用 `library/` |
-| `internal/adapter/` | 已连接的 Agent 插件：清单里声明了什么，以及怎样调用它们 |
+| `internal/agents/` | 界面使用的命令客户端和数据类型，以及输入框里 `@`、`/`、`$` 的解析。命令由下面几个包回答 |
+| `internal/adapter/` | 已连接的 Agent 插件：校验并保存插件的声明（`declaration.go`），以及怎样在插件间通道上调用它们 |
+| `internal/live/` | 运行中的对话：启动和结束 CLI、排队和追加输入、权限和提问、附件、闲置检测，把事件和会话记录整理成界面显示的行 |
 | `internal/library/` | 资源库（MCP 服务器、Hook、指令、技能、子代理、命令、规则、环境变量）、供应商、模型和方案：保存用户的条目，请 Agent 插件把它们写进各 CLI 的配置，改动前备份，失败时还原 |
 | `internal/mcpcheck/` | 连接一个 MCP 服务器并列出它的工具，支持 stdio、streamable HTTP 和 SSE |
 | `internal/processes/` | 读取进程列表，找出并结束 CLI 启动的 MCP 服务器进程 |
 | `internal/versions/` | 决定何时请插件查询 CLI 的最新版本，校验并保存答案，与已安装版本比较 |
-| `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记。全部是 Go |
+| `internal/records/` | 会话记录和用量：经 Agent 插件读取和转换会话文件，回答列表、搜索、分页、导出和统计，保存用户设的价格、提醒、币种和归档标记 |
 | `internal/sessions/` | `internal/records/` 用的 SQLite 缓存（纯 Go 的 `modernc.org/sqlite`）、增量读取、全文索引、计价和统计 |
-| `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商。全部是 Go，不经过 Rust 库 |
-| `library/` | Rust 库：在通道上实现接入协议，引用 Core 里运行中对话的逻辑，它是最后一块还没有改写成 Go 的部分（见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节） |
+| `internal/ai/` | 读取 Codex 和 Claude 的配置、生成文本和提交说明、检测供应商 |
 | `protocol/` | Agent 接入协议 |
 
 - `go.work` 加入了 `desktop/`，模块直接使用这个检出里桌面端的图标、文案、主题等公共包和 Viva 版本。桌面端改动这些包时，Desktop CI（`scripts/desktop/check.sh`）会同时检查 `internal/` 下的包。
-- 模块自己的代码用 Go 写，可以经 Core 的 C ABI（`desktop/internal/core`）使用 Core 已有的能力，例如按名称搜索文件。Core 只在模块最外层调用；`internal/` 下的包（测试除外）通过接口拿到结果，错误和操作来源用 `coreapi`。
-- Rust 库的产物也叫 `liblithe_core.a`，它包含 Core，桌面端的 cgo 代码不用改就能链接。
+- 模块自己的代码全部用 Go 写，可以经 Core 的 C ABI（`desktop/internal/core`）使用 Core 已有的能力，例如按名称搜索文件。Core 只在模块最外层调用；`internal/` 下的包（测试除外）通过接口拿到结果，错误和操作来源用 `coreapi`。
+- 模块和桌面端链接同一份 Core 静态库，不使用其中的 AI 代码。改写经过见[设计稿](../../.agents/notes/proposed/architecture/2026-12-24-ai-as-removable-plugin-module.md)第 2 节。
 - 窗口都关了、也没有正在使用的对话时，模块释放全部通道，Lithe 可以停掉没人用的 Agent 插件。
 
 ## 构建和测试
 
-需要 Go、Rust 和 Python 3。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和 `official-plugins.yml` 在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
+需要 Go、Python 3 和编译 Core 用的 Rust 工具链。打包脚本支持 macOS 和 Linux 的 arm64、amd64，以及 Windows amd64，只能在对应平台上构建。模块随桌面预装，`native-modules.yml` 和 `official-plugins.yml` 在五个平台上运行 `scripts/build/ci.sh`。CI 上的 Linux 包在 glibc 2.28 容器里编译，与桌面端的最低要求一致；本机构建直接用本机的 glibc，不能用于分发。
 
 ```sh
 make package   # 生成 dist/package 和 ZIP
-make test      # Rust 库和 Go 测试
-make check     # 再加格式和静态检查
+make test      # 测试
+make check     # 再加静态检查
 ```
 
 - 默认使用桌面端固定的 Core 版本；`LITHE_CORE_RUST_DIR` 可以指定另一个 Core 检出。
+- 多个包共用的测试示例在 `testdata/`，只有一个包使用的放在该包的 `testdata/`。
 - 单独运行 Go 命令用 `scripts/go.sh`，例如 `scripts/go.sh test -run TestTheWindow ./...`。
 
 ## 试用
@@ -78,4 +78,4 @@ scripts/try.sh <Agent 插件的包目录>... -- <项目目录>
 
 ## 已知问题
 
-- 自管模式限原生会话；固定 Core 仍需每个会话一个模块租约进程。真实 CLI 的安装、升级实现和异常恢复由各插件负责，样例不修改机器上的安装。
+- 自管模式限原生会话；每个会话仍需一个模块租约进程。真实 CLI 的安装、升级实现和异常恢复由各插件负责，样例不修改机器上的安装。

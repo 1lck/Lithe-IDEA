@@ -1,7 +1,6 @@
 package agentchat
 
 import (
-	"encoding/json"
 	"slices"
 	"time"
 
@@ -9,21 +8,21 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
 )
 
-// fixtureBatch applies a batch as the window does once Core answered it: the notifications, with
-// the rows Core made of them.
+// fixtureBatch applies a batch as the window does: the notifications, with the rows of the views they
+// changed.
 func fixtureBatch(v *agentsState, batch agents.EventBatch, now time.Time) {
-	applyAgentBatch(v, fixtureProjections(v, batch), now)
+	applyAgentBatch(v, fixtureViews(v, batch), now)
 }
 
-// fixtureProjections is batch with the rows Core would answer for its events.
-func fixtureProjections(v *agentsState, batch agents.EventBatch) agents.EventBatch {
-	batch.Projections = map[string]agents.ProjectionBatch{}
+// fixtureViews is batch with what the views would answer after its events.
+func fixtureViews(v *agentsState, batch agents.EventBatch) agents.EventBatch {
+	batch.Views = map[string]agents.ViewUpdate{}
 	for _, c := range v.conversations {
 		view := *c.transcript
 		view.Entries = slices.Clone(view.Entries)
 		changed := false
 		for _, e := range batch.Events {
-			if e.Undecoded == nil && e.Session == view.Session && e.Sequence > c.seen {
+			if e.Session == view.Session && e.Sequence > c.seen {
 				agentstest.Event(&view, e.Event)
 				changed = true
 			}
@@ -31,15 +30,9 @@ func fixtureProjections(v *agentsState, batch agents.EventBatch) agents.EventBat
 		if !changed {
 			continue
 		}
-		raw, err := json.Marshal(map[string]any{"Pages": []any{map[string]any{"reset": true, "revision": batch.Next, "rows": view.Entries, "header": view, "files": view.Files, "room": true, "opening": view.Opening}}})
-		if err != nil {
-			panic(err)
+		batch.Views[view.Session] = agents.ViewUpdate{
+			Reset: true, Revision: batch.Next, Rows: view.Entries, Header: &view.Header, Files: &view.Files, Room: true, Opening: view.Opening,
 		}
-		var update agents.ProjectionBatch
-		if err = json.Unmarshal(raw, &update); err != nil {
-			panic(err)
-		}
-		batch.Projections[view.Session] = update
 	}
 	return batch
 }

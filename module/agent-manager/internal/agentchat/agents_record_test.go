@@ -68,8 +68,8 @@ func TestAgentHistoryViewShowsTheSessionAsAConversation(t *testing.T) {
 	fake.Mu.Lock()
 	page := fake.Pages[0]
 	fake.Mu.Unlock()
-	if page["generation"] != int64(7) || page["direction"] != "before" || page["cursor"] != fake.Size() {
-		t.Fatalf("the viewer did not read the last page of the listed file version: %v", page)
+	if page.Generation != 7 || page.Direction != "before" || page.Cursor != fake.Size() {
+		t.Fatalf("the viewer did not read the last page of the listed file version: %+v", page)
 	}
 	h.click(center(h.hitLabeled(i18n.Shared(i18n.English, "desktop.agents.record.bannerBack"))))
 	h.settle()
@@ -153,8 +153,8 @@ func TestAgentHistoryHitOpensAtTheHit(t *testing.T) {
 	fake.Mu.Lock()
 	page := fake.Pages[0]
 	fake.Mu.Unlock()
-	if page["generation"] != int64(7) || page["cursor"] != uint64(20) || page["size"] != uint64(30) || page["direction"] != "after" {
-		t.Fatalf("the hit was not read from the hit in the file version it was found in: %v", page)
+	if page.Generation != 7 || page.Cursor != 20 || page.Size != 30 || page.Direction != "after" {
+		t.Fatalf("the hit was not read from the hit in the file version it was found in: %+v", page)
 	}
 	h.click(center(h.hitLabeled("View from the Start")))
 	h.settleUntil("the session from its start", func() bool { return h.shows("line 0") })

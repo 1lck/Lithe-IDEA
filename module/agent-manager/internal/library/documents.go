@@ -31,13 +31,12 @@ type category struct {
 	change string
 	// described and needsDescription say whether a document may and must have a description.
 	described, needsDescription bool
-	fields                      []string
 }
 
 var categories = map[string]category{
-	agents.CategorySubagents: {"subagent", true, true, []string{agents.FieldModel, agents.FieldEffort, agents.FieldTools, agents.FieldSkills, agents.FieldMCPServers}},
-	agents.CategoryCommands:  {"command", true, false, []string{agents.FieldArgumentHint, agents.FieldModel}},
-	agents.CategoryRules:     {"rule", false, false, []string{agents.FieldPaths}},
+	agents.CategorySubagents: {"subagent", true, true},
+	agents.CategoryCommands:  {"command", true, false},
+	agents.CategoryRules:     {"rule", false, false},
 }
 
 // narrowing are the fields without which a document would do more than the user said.
@@ -84,7 +83,7 @@ func brokenDocument(document *agents.LibraryDocument, of string) string {
 		return "body"
 	}
 	for name, values := range valuesOf(&document.Fields) {
-		if !slices.Contains(kind.fields, name) || len(values) > maxSmallList || repeats(values) ||
+		if !slices.Contains(adapter.DocumentFields[of], name) || len(values) > maxSmallList || repeats(values) ||
 			slices.ContainsFunc(values, func(line string) bool {
 				return line == "" || strings.TrimSpace(line) != line || !fits(line, maxField) || hasControl(line)
 			}) {
@@ -284,7 +283,7 @@ func documentState(document *agents.LibraryDocument, of string, seen *view) (str
 	if in != nil {
 		declared = in.declared
 		used := valuesOf(&document.Fields)
-		for _, name := range categories[of].fields {
+		for _, name := range adapter.DocumentFields[of] {
 			if len(used[name]) > 0 && !slices.Contains(declared.Fields, name) {
 				detail.UnsupportedFields = append(detail.UnsupportedFields, name)
 			}

@@ -7,14 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agentstest"
 	"github.com/vivaui/viva/gfx"
 )
 
 func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
-	data, err := os.ReadFile(contractfixture.CoreFixture("agents/turn-interaction-v1.json"))
+	data, err := os.ReadFile("../../testdata/turn-interaction.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +44,7 @@ func TestAgentInteractionSharedFixturePreservesDraftAndQueue(t *testing.T) {
 		fixtureBatch(state, batch, time.Time{})
 		fixtureBatch(state, batch, time.Time{})
 		if !reflect.DeepEqual(conversation.transcript.Interaction, &phase.Interaction.InteractionState) {
-			t.Fatalf("interaction projection differs from Core: %#v", conversation.transcript.Interaction)
+			t.Fatalf("interaction state differs: %#v", conversation.transcript.Interaction)
 		}
 	}
 	var prompts []string

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/aiwindow"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/library"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/live"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/records"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/versions"
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
@@ -26,6 +28,9 @@ import (
 )
 
 const (
+	// adapterPoint is the extension point agent plugins connect to Lithe Agent Manager with; what
+	// they say on its channels is in protocol/README.md.
+	adapterPoint = "lithe.agentAdapter"
 	// configureTimeout bounds asking for the agent plugins and reading what they declare,
 	// syncTimeout one reading of the agents' new session files.
 	configureTimeout = 30 * time.Second
@@ -38,8 +43,11 @@ type module struct {
 	guest   *remote.Guest
 	client  *core.Client
 	kernel  *agents.Client
-	// adapters are the plugins themselves, for the agent code to call.
-	adapters     *adapter.Plugins
+	// adapters are the plugins themselves, for the agent code to call, and channels leads to them.
+	adapters *adapter.Plugins
+	channels *adapter.Channels
+	// running are the conversations.
+	running      *live.Runtime
 	providerKeys *credentials.ProviderKeyStore
 	settings     preferences
 	streams      generationStreams
@@ -77,7 +85,7 @@ type module struct {
 
 // pluginSet is what one configuration found.
 type pluginSet struct {
-	managed map[string]*cliContract
+	managed map[string]*adapter.ManagedCLI
 	catalog []agents.CatalogAgent
 	shown   []aiwindow.Agent
 	// icons are the agents' own, by agent key.
@@ -93,16 +101,21 @@ func newModule(backend *lithe.Backend, guest *remote.Guest, state string) (*modu
 	if err != nil {
 		return nil, err
 	}
+	channels := adapter.NewChannels(func(plugin string) (adapter.Channel, error) {
+		return backend.Handle().Host().Channels().Open(plugin, adapterPoint)
+	})
 	client := core.NewClient()
 	m := &module{
-		backend: backend, guest: guest, client: client, adapters: adapter.New(callPlugin), providerKeys: newProviderKeys(state, settings),
+		backend: backend, guest: guest, client: client, channels: channels, adapters: adapter.New(channels.Call), providerKeys: newProviderKeys(state, settings),
 		state: state, home: home, syncs: make(chan struct{}, 1),
 		grammars: sync.OnceValue(syntax.NewRegistry), workspaces: map[string]*workspace{}, sizes: map[string]float32{},
 		run: strconv.FormatInt(time.Now().UnixNano(), 36),
 	}
-	recorded := records.New(library.New(client, m.adapters, m.failed), m.adapters, m.failed)
+	m.running = live.New(client, m.adapters, channels, m.failed)
+	kept := library.New(m.running, m.adapters, m.failed)
+	recorded := records.New(kept, m.adapters, m.failed)
+	m.running.Items, m.running.KeepRateLimits = kept.ComposerItems, recorded.KeepRateLimits
 	m.kernel = agents.NewClient(versions.New(recorded, m.adapters))
-	m.kernel.RateLimits = recorded.KeepRateLimits
 	m.settings.current.Store(settings)
 	m.plugins.Store(&pluginSet{})
 	return m, nil
@@ -128,11 +141,14 @@ func (m *module) failedWith(operation, code string) {
 func failureCode(err error) string {
 	var coreErr *coreapi.Error
 	var refused *lithe.SdkError
+	var failure *adapter.Failure
 	switch {
 	case errors.As(err, &coreErr):
 		return string(coreErr.Code)
 	case errors.As(err, &refused):
 		return refused.Code()
+	case errors.As(err, &failure):
+		return failure.Code
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	}
@@ -169,53 +185,40 @@ func (m *module) configure(again bool) error {
 	if err != nil {
 		return err
 	}
-	managed := map[string]*cliContract{}
-	var plugins []agents.ConfiguredPlugin
+	managed := map[string]*adapter.ManagedCLI{}
+	var plugins []*adapter.Plugin
 	icons := map[string]*agentIcon{}
 	for _, peer := range peers {
-		plugin, err := readAdapter(peer)
+		plugin, drawn, err := readAdapter(peer)
 		m.failed("agent_plugin", err)
-		if plugin.configured.Manifest == nil {
+		if plugin == nil {
 			continue
 		}
-		if plugin.cli != nil {
-			managed[peer.PluginID] = plugin.cli
+		if plugin.CLI != nil {
+			managed[peer.PluginID] = plugin.CLI
 		}
-		plugins = append(plugins, plugin.configured)
-		for key, icon := range plugin.icons {
-			icons[key] = icon
-		}
+		plugins = append(plugins, plugin)
+		maps.Copy(icons, drawn)
 	}
-	configured, err := m.kernel.Configure(ctx, plugins)
-	if err != nil {
-		return err
-	}
-	for _, rejected := range configured.Rejected {
-		m.failedWith("agent_plugin", rejected.Code)
-	}
-	if err := m.adapters.Configure(plugins, configured.Agents); err != nil {
-		return err
-	}
-	set := &pluginSet{catalog: configured.Agents, icons: icons, managed: managed}
-	for _, agent := range configured.Agents {
+	m.adapters.Configure(plugins)
+	m.running.AgentsChanged()
+	catalog := m.adapters.Agents().Catalog()
+	set := &pluginSet{catalog: catalog, icons: icons, managed: managed}
+	for _, agent := range catalog {
 		set.shown = append(set.shown, shownAgent(agent, icons[agent.Key()]))
 	}
 	m.plugins.Store(set)
 	m.configured = true
 
-	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(configured.Agents)))
-	m.failed("library_configure", m.configureLibrary(ctx, configured.Agents))
-	// The conversations, still Core's, offer the skills, commands and servers of the library.
-	m.failed("library_configure", agents.NewClient(m.client).ConfigureLibrary(ctx, m.libraryConfig(configured.Agents)))
+	m.failed("records_configure", m.configureRecords(ctx, pathEnvironment(catalog)))
+	m.failed("library_configure", m.configureLibrary(ctx, catalog))
 	return nil
 }
 
 func (m *module) configureLibrary(ctx context.Context, catalog []agents.CatalogAgent) error {
-	return m.kernel.ConfigureLibrary(ctx, m.libraryConfig(catalog))
-}
-
-func (m *module) libraryConfig(catalog []agents.CatalogAgent) agents.LibraryConfig {
-	return agents.LibraryConfig{Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: pathEnvironment(catalog)}
+	return m.kernel.ConfigureLibrary(ctx, agents.LibraryConfig{
+		Directory: filepath.Join(m.state, "agent-library"), UserHome: m.home, Environment: pathEnvironment(catalog),
+	})
 }
 
 // configureRecords opens the cache of the recorded sessions, with the prices of the models.

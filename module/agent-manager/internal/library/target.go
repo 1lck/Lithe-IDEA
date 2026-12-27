@@ -170,10 +170,7 @@ func (s *snapshot) check(declared *adapter.Configuration, listed []documentFile,
 		valid = valid && s.Environment[i].check()
 	}
 	for _, target := range []string{s.Targets.MCPServers, s.Targets.Hooks, s.Targets.Environment} {
-		valid = valid && (target == "" || slices.ContainsFunc(declared.Files, func(file struct {
-			ID    string
-			Roots []string
-		}) bool {
+		valid = valid && (target == "" || slices.ContainsFunc(declared.Files, func(file adapter.ConfigurationFile) bool {
 			return file.ID == target
 		}))
 	}

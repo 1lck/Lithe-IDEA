@@ -170,17 +170,7 @@ func TestVisualAgentRecordComposerPopover(t *testing.T) {
 					{ID: "a2", Role: "assistant", Text: "Changed `Total` to sum cents and added a test with a 10,000-item cart.", AtMs: now - 420_000},
 				},
 			}
-			projected := agents.NewClient(core.NewClient())
-			id, err := projected.OpenRecordView(context.Background(), "", root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer projected.ReleaseView(context.Background(), id)
-			recorded, err = projected.InstallRecordPage(context.Background(), id, 1, recorded, true, false, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			h.app.applyRecordPage(record, recorded, true, nil)
+			h.app.applyRecordPage(record, agentstest.Shown(t, recorded, root), true, nil)
 			v.history.record = record
 			v.tab = agentsTabHistory
 

@@ -38,7 +38,7 @@ const (
 	// refresh is attempted.
 	pricesRefreshInterval = 24 * time.Hour
 
-	// maxPricesBytes matches Rust Core's MAX_PRICE_TABLE_BYTES (32 MiB).
+	// maxPricesBytes bounds the downloaded table.
 	maxPricesBytes = 32 << 20
 )
 

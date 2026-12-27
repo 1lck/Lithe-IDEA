@@ -16,6 +16,7 @@ import (
 	"github.com/1lck/Lithe-IDEA/desktop/internal/contractfixture"
 	"github.com/1lck/Lithe-IDEA/desktop/internal/coreapi"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter"
+	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/adapter/adaptertest"
 	"github.com/1lck/Lithe-IDEA/desktop/module/agent-manager/internal/agents"
 )
 
@@ -71,10 +72,10 @@ func TestAnswersFollowTheContract(t *testing.T) {
 	for page, valid := range map[string]bool{
 		"https://example.com": true, "https://[::1]:8443/notes": true, "https://example.com?a=@b": true,
 		"https://": false, "https://:443/notes": false, "https:///notes": false, "https://[]/": false, "https://example.com/a b": false,
-		"https://example.com/" + strings.Repeat("a", maxPageURL): false,
+		"https://example.com/" + strings.Repeat("a", 2048): false,
 	} {
-		if validPageURL(page) != valid {
-			t.Errorf("validPageURL(%.40q) = %t", page, !valid)
+		if adapter.ValidPageURL(page) != valid {
+			t.Errorf("ValidPageURL(%.40q) = %t", page, !valid)
 		}
 	}
 }
@@ -103,15 +104,13 @@ func connect(t *testing.T, call func(function string, params map[string]any) (st
 		}
 		return json.Unmarshal([]byte(answer), result)
 	})
-	manifest := `{"id":"` + pluginID + `","version":"1.0.0","agents":[{"id":"alpha","latestVersion":{"function":"latest"}},{"id":"silent"},{"id":"denied","latestVersion":{"function":"latest"}}]}`
-	update := &agents.Update{Arguments: []string{"update"}}
-	if err := plugins.Configure([]agents.ConfiguredPlugin{{Manifest: json.RawMessage(manifest)}}, []agents.CatalogAgent{
-		{PluginID: pluginID, AgentID: "alpha", DisplayName: "Alpha", MayRun: true, Update: update},
-		{PluginID: pluginID, AgentID: "silent", DisplayName: "Silent", MayRun: true, Update: update},
-		{PluginID: pluginID, AgentID: "denied", DisplayName: "Denied", Update: update},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	update, latest := map[string]any{"arguments": []string{"update"}}, map[string]any{"function": "latest"}
+	// The plugin may not start the conversations of the agent denied has.
+	plugins.Configure([]*adapter.Plugin{adaptertest.Declare(t, pluginID, []string{agents.PermissionRun},
+		map[string]any{"id": "alpha", "displayName": "Alpha", "latestVersion": latest, "update": update},
+		map[string]any{"id": "silent", "displayName": "Silent", "update": update},
+		map[string]any{"id": "denied", "displayName": "Denied", "latestVersion": latest, "update": update, "native": map[string]any{"function": "launch"}},
+	)})
 	return agents.NewClient(New(&nextCommands{}, plugins))
 }
 

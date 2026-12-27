@@ -14,9 +14,9 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
-// This file reads recorded sessions page by page through Core, which hands the agent's plugin
+// This file reads recorded sessions page by page, of which the agent's plugin is given
 // only whole lines of the session file. Each page folds into a conversation's transcript the way
-// live events do in Rust Core, so a recorded turn shows with the rows of a live one: the
+// live events do in internal/live, so a recorded turn shows with the rows of a live one: the
 // History tab's session viewer is an ended conversation of recorded turns, and a resumed
 // conversation shows its record before its live turns. What it shows lives in memory only and is
 // never logged.
@@ -452,8 +452,8 @@ func (a *Chat) applyRecordPage(record *agentRecord, page agents.RecordPage, befo
 			record.low = page.Start
 		}
 	}
-	if page.Projection != nil {
-		t.Install(*page.Projection)
+	if page.View != nil {
+		t.Install(*page.View)
 		if record.viewer {
 			t.Exit = &agents.Exit{Reason: "recorded"}
 		}

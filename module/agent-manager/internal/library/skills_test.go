@@ -102,8 +102,18 @@ func TestASkillFromAFolderIsInstalledAgain(t *testing.T) {
 		t.Fatalf("imported = %+v", imported)
 	}
 	kept := f.library.at.Load().skill("review")
-	if info, err := os.Stat(filepath.Join(kept, "scripts", "run.sh")); err != nil || info.Mode()&0o100 == 0 || exists(filepath.Join(kept, "link")) {
-		t.Fatalf("the copy is wrong: %v %v", info, err)
+	// Chmod marks the fixture executable on Unix. Windows file modes
+	// do not expose execute bits, so check the mode of the actual source.
+	script := filepath.Join("scripts", "run.sh")
+	source, err := os.Stat(filepath.Join(folder, script))
+	f.must(err)
+	copied, err := os.Lstat(filepath.Join(kept, script))
+	f.must(err)
+	if !copied.Mode().IsRegular() || copied.Mode()&0o100 != source.Mode()&0o100 {
+		t.Fatalf("script mode = %v, source = %v", copied.Mode(), source.Mode())
+	}
+	if _, err := os.Lstat(filepath.Join(kept, "link")); !os.IsNotExist(err) {
+		t.Fatalf("expected the link to be omitted, got %v", err)
 	}
 	read, err := f.client.ReadSkill(t.Context(), "review")
 	f.must(err)
