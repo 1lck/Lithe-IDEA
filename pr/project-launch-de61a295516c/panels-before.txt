@@ -1,0 +1,6 @@
+BenchmarkProjectStructure/Paint/1000modules-10         	      64	   3283923 ns/op	     440 B/op	       6 allocs/op
+BenchmarkProjectStructure/Paint/1000modules-10         	      67	   3408189 ns/op	     344 B/op	       6 allocs/op
+BenchmarkProjectStructure/Paint/1000modules-10         	      66	   3336261 ns/op	     344 B/op	       6 allocs/op
+BenchmarkProjectStructure/Paint/1000modules-10         	      66	   3391080 ns/op	     344 B/op	       6 allocs/op
+BenchmarkProjectStructure/Paint/1000modules-10         	      70	   3255960 ns/op	     344 B/op	       6 allocs/op
+BenchmarkProjectStructure/Paint/1000modules-10         	      69	   3268186 ns/op	     344 B/op	       6 allocs/op
